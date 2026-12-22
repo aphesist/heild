@@ -16,8 +16,10 @@ export class PrecisaCarregar extends Error {
   constructor(
     readonly tabela: NomeTabela,
     readonly id?: Id,
+    /** Só as linhas com `coluna = valor` (E7-B): os filhos de um registro, sem carregar a tabela inteira. */
+    readonly filtro?: { coluna: string; valor: string },
   ) {
-    super(`precisa carregar ${tabela}${id ? `/${id}` : ''}`)
+    super(`precisa carregar ${tabela}${id ? `/${id}` : ''}${filtro ? `[${filtro.coluna}]` : ''}`)
   }
 }
 
@@ -40,6 +42,10 @@ export class BancoServidor extends Banco {
   escritas: Escrita[] = []
   /** Jobs que a operação pediu (pedirJob), gravados na mesma transação do efeito. */
   jobs: PedidoJob[] = []
+  /** Filtros já carregados por `lerPor`: "tabela|coluna|valor". */
+  private readonly filtrados = new Set<string>()
+  /** O cartão que uma pessoa decidiu e que liberou este pedido (aprovacao.decidir). */
+  decisao: { cartao_id: string; ferramentas: ReadonlySet<string> } | null = null
 
   constructor(escritorioId: Id) {
     super(adaptadorMemoria())
@@ -71,6 +77,21 @@ export class BancoServidor extends Banco {
       s.add(id)
       this.ausentes.set(tabela, s)
     }
+  }
+
+  carregarFiltro(tabela: NomeTabela, filtro: { coluna: string; valor: string }, linhas: Registro[]) {
+    const m = this.base.get(tabela) ?? new Map<Id, Registro>()
+    for (const l of linhas) if (!m.has(l.id)) m.set(l.id, l)
+    this.base.set(tabela, m)
+    this.filtrados.add(`${tabela}|${filtro.coluna}|${filtro.valor}`)
+  }
+
+  /** As linhas com `coluna = valor`, travadas até o fim da transação (E7-B: parcelas de uma cobrança). */
+  lerPor(tabela: NomeTabela, coluna: string, valor: string): Registro[] {
+    if (!this.completas.has(tabela) && !this.filtrados.has(`${tabela}|${coluna}|${valor}`)) throw new PrecisaCarregar(tabela, undefined, { coluna, valor })
+    const camada = this.camada.get(tabela)
+    const vistas = new Map<Id, Registro | null>([...(this.base.get(tabela) ?? new Map<Id, Registro>()), ...(camada ?? new Map<Id, Registro | null>())])
+    return [...vistas.values()].filter((l): l is Registro => !!l && (l as unknown as Record<string, unknown>)[coluna] === valor)
   }
 
   /** A linha como estava antes da operação (para saber se é inserção ou atualização). */

@@ -28,6 +28,15 @@
       ],
       "@heild/processos": [
         "../processos/src/index.ts"
+      ],
+      "@heild/financeiro": [
+        "../financeiro/src/index.ts"
+      ],
+      "@heild/conectores": [
+        "../conectores/src/index.ts"
+      ],
+      "@heild/cofre": [
+        "../cofre/src/index.ts"
       ]
     }
   },

@@ -29,6 +29,7 @@ import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
 import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
 import type { Processos } from '@heild/processos'
+import { operacaoGenericaDoFinanceiro, receberWebhook, TETO_CORPO } from '@heild/financeiro'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
 
@@ -198,7 +199,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
 
   /* ---------- Escrita: operações de repositório (adaptador `api` do app) ---------- */
 
-  app.get('/v1/operacoes', async () => ({ operacoes: [...operacoes.keys()].sort(), tabelas: tabelasComRepositorio() }))
+  app.get('/v1/operacoes', async () => ({ operacoes: [...operacoes.values()].filter((o) => !o.interna).map((o) => o.nome).sort(), tabelas: tabelasComRepositorio() }))
 
   app.post('/v1/operacoes', async (req, rep) => {
     const s = await sessao(req)
@@ -215,6 +216,9 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         acao_sugerida: sugestao ? { ferramenta: sugestao.ferramenta, entrada: sugestao.entrada } : null,
       })
     }
+    // E7-B: o mesmo fechamento para o Financeiro do escritório (fora da demonstração).
+    if ((comando.tipo === 'operacao' && operacoes.get(comando.operacao)?.interna) || (config.financeiroEstrito && (comando.tipo === 'operacao' ? operacaoGenericaDoFinanceiro(comando.operacao) : comando.tipo === 'linhas' && operacaoGenericaDoFinanceiro(comando))))
+      throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando', mensagem: 'O Financeiro do escritório só é escrito pelas ferramentas tipadas (docs/backend/entregas/BE-E7B.md).' })
     const rotulo = comando.tipo === 'operacao' ? comando.operacao : 'linhas.gravar'
     const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!corpo.data.validar_apenas, rotulo, confiavel: false, entradaOriginal: comando })
     return responder(rep, r)
@@ -297,6 +301,19 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       return responder(rep, { status: 202, repetida: r.repetida, corpo: { resultado: 'em_execucao', execucao_id: c.dados.execucao_id, estado: c.dados.estado, evento_id: c.evento_id } })
     }
     return responder(rep, r)
+  })
+
+  // E7-B: aviso do provedor de cobrança. Sem sessão: quem prova quem é são o endereço e o segredo.
+  // Corpo cru (a Efí manda formulário), com leitor próprio, só neste escopo.
+  app.register(async (w) => {
+    w.removeAllContentTypeParsers()
+    w.addContentTypeParser('*', { parseAs: 'string' }, (_req, corpo, pronto) => pronto(null, corpo))
+    w.post('/v1/webhooks/cobranca/:endereco', { bodyLimit: TETO_CORPO }, async (req, rep) => {
+      if (consumir(`webhook:${req.ip}`, LIMITES.webhook)) return rep.code(429).send({ recebido: false })
+      if (!b2) return rep.code(503).send({ recebido: false })
+      const r = await receberWebhook({ sql: sql as never, boss: b2.boss }, { endereco: (req.params as { endereco: string }).endereco, cabecalhos: req.headers, corpo: typeof req.body === 'string' ? req.body : '', tipo: req.headers['content-type'] ?? '' })
+      return rep.code(r.status).send(r.corpo)
+    })
   })
 
   app.get('/v1/openapi.json', async () => gerarOpenApi())

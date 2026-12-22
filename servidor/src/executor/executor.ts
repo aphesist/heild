@@ -71,6 +71,8 @@ export interface Resultado {
 }
 
 const MAX_TENTATIVAS = 60
+/** Teto de linhas de uma leitura filtrada dentro de uma operação (E7-B). */
+const TETO_FILTRO = 2_000
 const SO_INSERCAO = new Set(['evento', 'registro_entrega'])
 
 export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
@@ -137,6 +139,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
 
 /** Roda a operação no banco do pedido; carrega o que ela pedir e roda de novo (sem efeito até o fim). */
 export async function rodar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<unknown> {
+  bs.decisao = p.aprovacaoId && p.aprovadas?.length ? { cartao_id: p.aprovacaoId, ferramentas: new Set(p.aprovadas) } : null
   for (let i = 0; i < MAX_TENTATIVAS; i++) {
     bs.recomecar()
     try {
@@ -196,6 +199,11 @@ async function carregar(tx: Tx, bs: BancoServidor, e: PrecisaCarregar) {
       ? await tx`select * from ${tx(e.tabela)} where id = ${e.id}`
       : await tx`select * from ${tx(e.tabela)} where id = ${e.id} for update`
     bs.carregarLinha(e.tabela, e.id, linha ? (paraJson(linha) as unknown as Registro) : undefined)
+  } else if (e.filtro) {
+    if (!colunas.get(e.tabela)!.has(e.filtro.coluna)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Filtro em coluna inexistente: ${e.filtro.coluna}` })
+    const linhas = await tx`select * from ${tx(e.tabela)} where ${tx(e.filtro.coluna)} = ${e.filtro.valor} order by id limit ${TETO_FILTRO + 1} for update`
+    if (linhas.length > TETO_FILTRO) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: `Há mais de ${TETO_FILTRO} registros de ${e.tabela} para esta operação: resolva em partes.` })
+    bs.carregarFiltro(e.tabela, e.filtro, linhas.map((l) => paraJson(l) as unknown as Registro))
   } else {
     const linhas = await tx`select * from ${tx(e.tabela)} order by ordem nulls last, criado_em, id`
     bs.carregarTabela(e.tabela, linhas.map((l) => paraJson(l) as unknown as Registro))
@@ -303,7 +311,9 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   const dono = ator.tipo === 'integrante' ? (ator.dono?.usuario_id ?? null) : null
   const bs = new BancoServidor(esc)
   const expira = new Date(Date.now() + 48 * 3600_000).toISOString()
-  const resumo = `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
+  // Cartão por alçada (E7-B): a operação diz quem decide e o que a pessoa lê; quem aprova é quem executa.
+  const alcada = e as ErroAprovacao & { pode_aprovar?: string[]; resumo?: string }
+  const resumo = alcada.resumo ?? `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {
     bs.recomecar()
@@ -320,10 +330,11 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
               ...(p.confiavel ? { entrada: p.entradaOriginal } : {}),
               ...(p.texto !== undefined ? { texto: p.texto } : {}),
               versoes: lido ? versoesLidas(lido, e.registro) : {},
+              ...(alcada.pode_aprovar ? { executa_como: 'decisor' } : {}),
             },
             // Coluna da B2 (o hash do que o cartão executa), fora do tipo do wireframe.
             ...({ argumentos_hash: hashDoComando(p.rotulo, p.comando) } as object),
-            resumo_humano: resumo, pedido_por_tipo: 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : null, usuario_dono_id: dono, pode_aprovar: dono ? [dono] : [], status: 'pendente', expira_em: expira },
+            resumo_humano: resumo, pedido_por_tipo: ator.tipo === 'pessoa' ? 'usuario' : ator.tipo === 'sistema' ? 'sistema' : 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, usuario_dono_id: dono, pode_aprovar: alcada.pode_aprovar ?? (dono ? [dono] : []), status: 'pendente', expira_em: expira },
           { ctx: p.sessao.ctx, semAutorizar: true, texto: `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
         ),
       )

@@ -1,0 +1,196 @@
+import { agora, deReais, diasEntre, emReais, hoje, paraReais, percentual } from '../dinheiro.ts'
+import { autorizado, banco, exigirCartao, exigirLinha, gravar, novoId, pessoaAtual, quem, recusar, type Reg } from '../banco-pedido.ts'
+import type { E } from '../entradas.ts'
+import { setorDe, valeNa } from '../regras.ts'
+
+/** Contrato, aditivo, reajuste, avulso e despesa. Mudança de contrato é aditivo, daqui para a frente (09, 4). */
+const mesDeHoje = () => hoje().slice(0, 7)
+const itensDe = (id: string) => banco().lerPor('item_contrato', 'contrato_id', id)
+const novoItem = (contrato_id: string, i: { servico: string; descricao: string; valor_centavos: number; tipo_cobranca: string; faixa?: string }, de: string): Reg => ({
+  id: novoId('ic'), contrato_id, servico: i.servico, descricao: i.descricao, setor_id: setorDe(i.servico), valor: paraReais(i.valor_centavos), tipo_cobranca: i.tipo_cobranca, faixa: i.faixa ?? null, vigente_de: de, vigente_ate: null,
+})
+const contratoAtivo = (id: string) => {
+  const c = exigirLinha('contrato_honorarios', id, 'o contrato')
+  if (c.situacao !== 'ativo') recusar('Só contrato ativo recebe aditivo.')
+  return c
+}
+/** Integrante em ação que pede pessoa: sem cartão próprio aqui, é proposta que uma pessoa registra. */
+const soPessoa = (oque: string) => pessoaAtual() ?? recusar(`${oque} é de uma pessoa: o integrante propõe, quem registra é a equipe.`, 'SO_PESSOA_DECIDE')
+
+/** O que muda no contrato quando o aditivo passa a valer. Guardado no próprio aditivo. */
+interface Mudanca {
+  incluir: { servico: string; descricao: string; valor_centavos: number; tipo_cobranca: string; faixa?: string }[]
+  alterar: { item_id: string; valor_centavos: number }[]
+  encerrar: string[]
+  dia_vencimento?: number
+}
+function vigorar(a: Reg, c: Reg): [string, Reg][] {
+  const m = a.extras?.mudanca as Mudanca
+  // Competência que já tem fatura não é recalculada: aditivo nunca volta no tempo.
+  const faturada = banco().lerPor('cobranca', 'cliente_id', c.cliente_id).find((x) => x.contrato_id === c.id && x.competencia >= a.vigente_de && x.situacao !== 'cancelada' && x.situacao !== 'substituida')
+  if (faturada) recusar(`A competência ${faturada.competencia} já foi faturada: o aditivo vale a partir da próxima.`)
+  const itens = itensDe(c.id)
+  const item = (id: string) => itens.find((i) => i.id === id) ?? recusar(`O item ${id} não é deste contrato.`)
+  return [
+    ...m.encerrar.map((id) => ['item_contrato', { ...item(id), vigente_ate: a.vigente_de }] as [string, Reg]),
+    ...m.alterar.flatMap((x) => {
+      const i = item(x.item_id)
+      return [['item_contrato', { ...i, vigente_ate: a.vigente_de }], ['item_contrato', { ...i, id: novoId('ic'), valor: paraReais(x.valor_centavos), vigente_de: a.vigente_de, vigente_ate: null, versao_linha: undefined, criado_em: agora().toISOString() }]] as [string, Reg][]
+    }),
+    ...m.incluir.map((i) => ['item_contrato', novoItem(c.id, i, a.vigente_de)] as [string, Reg]),
+    ['contrato_honorarios', { ...c, versao: a.versao_para, ...(m.dia_vencimento ? { dia_vencimento: m.dia_vencimento } : {}) }],
+  ]
+}
+
+export const contratos = {
+  criar(e: E<'contrato.criar'>) {
+    autorizado('contrato.criar', e.cliente_id)
+    const cliente = exigirLinha('cliente', e.cliente_id, 'o cliente')
+    if (banco().lerPor('contrato_honorarios', 'cliente_id', e.cliente_id).some((c) => ['ativo', 'aguardando_assinatura', 'suspenso'].includes(c.situacao))) recusar(`${cliente.nome} já tem contrato: mude por aditivo.`)
+    const n = banco().obter('numerador', 'contrato')
+    const ultimo = (n?.ultimo ?? 0) + 1
+    const c: Reg = {
+      id: novoId('ch'), cliente_id: e.cliente_id, numero: `CH-${hoje().slice(0, 4)}-${String(ultimo).padStart(4, '0')}`, versao: 1, vigente_de: e.vigente_de, vigente_ate: null, situacao: 'aguardando_assinatura', dia_vencimento: e.dia_vencimento,
+      meio_pagamento: e.meio_pagamento, indice: e.indice, data_base: e.data_base, politica_13o: e.politica_13o, retencoes: e.retencoes,
+    }
+    gravar([['numerador', { ...(n ?? {}), id: 'contrato', ultimo }], ['contrato_honorarios', c], ...e.itens.map((i) => ['item_contrato', novoItem(c.id, i, e.vigente_de)] as [string, Reg])], { nome: 'contrato.criar', ferramenta: 'contrato.criar', cliente_id: e.cliente_id, ref: c.id, texto: `${quem()} montou o contrato ${c.numero} de ${cliente.nome}: ${emReais(e.itens.reduce((s, i) => s + i.valor_centavos, 0))} por mês, esperando a assinatura` })
+    return { id: c.id, numero: c.numero }
+  },
+
+  registrarAssinatura(e: E<'contrato.registrar_assinatura'>) {
+    const c = exigirLinha('contrato_honorarios', e.contrato_id, 'o contrato')
+    autorizado('contrato.aditar', c.cliente_id)
+    soPessoa('Registrar a assinatura')
+    if (c.situacao !== 'aguardando_assinatura') recusar('Este contrato não está esperando assinatura.')
+    if (banco().lerPor('contrato_honorarios', 'cliente_id', c.cliente_id).some((x) => x.id !== c.id && x.situacao === 'ativo')) recusar('O cliente já tem um contrato ativo.')
+    gravar([['contrato_honorarios', { ...c, situacao: 'ativo', extras: { ...(c.extras ?? {}), assinatura_ref: e.assinatura_ref } }]], { nome: 'contrato.ativar', ferramenta: 'contrato.aditar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} registrou a assinatura do contrato ${c.numero}: ativo` })
+    return { id: c.id }
+  },
+
+  aditar(e: E<'contrato.aditar'>) {
+    const c = contratoAtivo(e.contrato_id)
+    autorizado('contrato.aditar', c.cliente_id)
+    if (e.vigente_de < mesDeHoje()) recusar('Aditivo não é retroativo: escolha a competência atual ou uma futura.')
+    if (!e.incluir.length && !e.alterar.length && !e.encerrar_itens.length && !e.dia_vencimento) recusar('O aditivo não muda nada.')
+    const itens = itensDe(c.id)
+    const item = (id: string) => itens.find((i) => i.id === id && !i.vigente_ate) ?? recusar(`O item ${id} não está vigente neste contrato.`)
+    const diff = [
+      ...e.encerrar_itens.map((id) => ({ campo: item(id).descricao, de: item(id).valor, para: null })),
+      ...e.alterar.map((x) => ({ campo: item(x.item_id).descricao, de: item(x.item_id).valor, para: paraReais(x.valor_centavos) })),
+      ...e.incluir.map((i) => ({ campo: i.descricao, de: null, para: paraReais(i.valor_centavos) })),
+      ...(e.dia_vencimento ? [{ campo: 'dia de vencimento', de: c.dia_vencimento, para: e.dia_vencimento }] : []),
+    ]
+    const mudanca: Mudanca = { incluir: e.incluir, alterar: e.alterar, encerrar: e.encerrar_itens, ...(e.dia_vencimento ? { dia_vencimento: e.dia_vencimento } : {}) }
+    const a: Reg = { id: novoId('ad'), contrato_id: c.id, tipo: e.tipo, situacao: 'proposto', vigente_de: e.vigente_de, resumo: e.resumo, diff, versao_para: c.versao + 1, extras: { mudanca } }
+    gravar([['aditivo', a]], { nome: 'contrato.aditar', ferramenta: 'contrato.aditar', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} preparou um aditivo de ${c.numero}: ${e.resumo}` })
+    return { id: a.id }
+  },
+
+  enviarAditivo(e: E<'contrato.enviar_aditivo'>) {
+    const a = exigirLinha('aditivo', e.aditivo_id, 'o aditivo')
+    const c = contratoAtivo(a.contrato_id)
+    if (a.situacao !== 'proposto' || a.tipo === 'reajuste') recusar('Este aditivo não está para enviar.')
+    exigirCartao({ ferramenta: 'contrato.enviar_aditivo', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'aditivo', id: a.id }, resumo: `Enviar para assinatura o aditivo de ${c.numero}: ${a.resumo}, a partir de ${a.vigente_de}` })
+    gravar([['aditivo', { ...a, situacao: 'aguardando_assinatura', comunicado_em: agora().toISOString() }]], { nome: 'contrato.enviar_aditivo', ferramenta: 'contrato.enviar_aditivo', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aprovou o envio do aditivo de ${c.numero}` })
+    return { id: a.id }
+  },
+
+  registrarAceite(e: E<'contrato.registrar_aceite'>) {
+    const a = exigirLinha('aditivo', e.aditivo_id, 'o aditivo')
+    const c = contratoAtivo(a.contrato_id)
+    autorizado('contrato.aditar', c.cliente_id)
+    soPessoa('Registrar o aceite')
+    if (a.situacao !== 'aguardando_assinatura') recusar('Este aditivo não está esperando aceite.')
+    if (e.aceito && a.versao_para !== c.versao + 1) recusar('Outro aditivo passou na frente: prepare este de novo sobre a versão atual.')
+    gravar([['aditivo', { ...a, situacao: e.aceito ? 'vigente' : 'recusado', assinatura: { ref: e.aceite_ref, em: agora().toISOString() } }], ...(e.aceito ? vigorar(a, c) : [])], { nome: 'contrato.registrar_aceite', ferramenta: 'contrato.aditar', cliente_id: c.cliente_id, ref: a.id, texto: `Aditivo de ${c.numero} ${e.aceito ? `aceito: vale a partir de ${a.vigente_de}` : 'recusado pelo cliente'} (registrado por ${quem()})` })
+    return { id: a.id }
+  },
+
+  encerrar(e: E<'contrato.encerrar'>) {
+    const c = exigirLinha('contrato_honorarios', e.contrato_id, 'o contrato')
+    if (c.situacao !== 'ativo' && c.situacao !== 'suspenso') recusar('Este contrato não está ativo.')
+    if (e.vigente_ate < mesDeHoje()) recusar('O encerramento não é retroativo.')
+    exigirCartao({ ferramenta: 'contrato.encerrar', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'contrato_honorarios', id: c.id }, resumo: `Encerrar o contrato ${c.numero} em ${e.vigente_ate}. Motivo: ${e.motivo}` })
+    gravar([['contrato_honorarios', { ...c, situacao: 'encerrado', vigente_ate: e.vigente_ate, encerrado_motivo: e.motivo }]], { nome: 'contrato.encerrar', ferramenta: 'contrato.encerrar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} encerrou o contrato ${c.numero} em ${e.vigente_ate}: ${e.motivo}` })
+    return { id: c.id }
+  },
+
+  /** Reajuste em dois passos (09, 4.4): comunica com cartão, e só depois aplica, com outro. */
+  comunicarReajuste(e: E<'reajuste.comunicar'>) {
+    const c = contratoAtivo(e.contrato_id)
+    if (e.vigente_de <= mesDeHoje()) recusar('O reajuste vale de uma competência futura: o cliente é avisado antes.')
+    if (c.indice === 'sem reajuste') recusar('Este contrato é sem reajuste: mude por aditivo.')
+    const itens = itensDe(c.id).filter((i) => valeNa(i as never, e.vigente_de))
+    if (banco().lerPor('aditivo', 'contrato_id', c.id).some((a) => a.tipo === 'reajuste' && a.situacao === 'comunicado')) recusar('Já há um reajuste comunicado para este contrato.')
+    const alterar = itens.map((i) => ({ item_id: i.id, valor_centavos: deReais(i.valor) + percentual(deReais(i.valor), e.percentual) }))
+    const de = itens.reduce((s, i) => s + deReais(i.valor), 0)
+    const para = alterar.reduce((s, i) => s + i.valor_centavos, 0)
+    exigirCartao({ ferramenta: 'reajuste.aplicar', papel: 'administrador', cliente_id: c.cliente_id, registro: { tabela: 'contrato_honorarios', id: c.id }, resumo: `Comunicar reajuste de ${e.percentual}% (${c.indice}) no contrato ${c.numero}: de ${emReais(de)} para ${emReais(para)}, a partir de ${e.vigente_de}` })
+    const a: Reg = {
+      id: novoId('ad'), contrato_id: c.id, tipo: 'reajuste', situacao: 'comunicado', vigente_de: e.vigente_de, resumo: `Reajuste de ${e.percentual}% (${c.indice})`, versao_para: c.versao + 1, comunicado_em: agora().toISOString(),
+      diff: itens.map((i, k) => ({ campo: i.descricao, de: i.valor, para: paraReais(alterar[k]!.valor_centavos) })), extras: { mudanca: { incluir: [], alterar, encerrar: [] }, percentual: e.percentual },
+    }
+    gravar([['aditivo', a]], { nome: 'reajuste.comunicar', ferramenta: 'reajuste.aplicar', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aprovou comunicar o reajuste de ${e.percentual}% em ${c.numero}`, dados: { de_centavos: de, para_centavos: para } })
+    return { id: a.id }
+  },
+
+  aplicarReajuste(e: E<'reajuste.aplicar'>) {
+    const a = exigirLinha('aditivo', e.aditivo_id, 'o reajuste')
+    const c = contratoAtivo(a.contrato_id)
+    if (a.tipo !== 'reajuste' || a.situacao !== 'comunicado') recusar('Só se aplica reajuste já comunicado ao cliente.')
+    if (a.versao_para !== c.versao + 1) recusar('O contrato mudou depois do comunicado: comunique o reajuste de novo.')
+    const linhas = vigorar(a, c)
+    exigirCartao({ ferramenta: 'reajuste.aplicar', papel: 'administrador', cliente_id: c.cliente_id, registro: { tabela: 'aditivo', id: a.id }, resumo: `Aplicar em ${c.numero}: ${a.resumo}, a partir de ${a.vigente_de}` })
+    gravar([...linhas, ['aditivo', { ...a, situacao: 'vigente' }]], { nome: 'reajuste.aplicar', ferramenta: 'reajuste.aplicar', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aplicou ${a.resumo} em ${c.numero}, a partir de ${a.vigente_de}` })
+    return { id: a.id }
+  },
+
+  registrarAvulso(e: E<'avulso.registrar'>) {
+    const cliente = exigirLinha('cliente', e.cliente_id, 'o cliente')
+    autorizado('avulso.registrar', e.cliente_id)
+    // O aceite do cliente é registrado por uma pessoa; sem ele, fica como proposta e não entra na fatura.
+    const aceito = !!e.aceite_ref && !!pessoaAtual()
+    const a: Reg = { id: novoId('sa'), cliente_id: e.cliente_id, atividade_id: e.atividade_id ?? null, descricao: e.descricao, valor: paraReais(e.valor_centavos), origem: e.tarefa_id ? 'tarefa' : 'manual', tarefa_id: e.tarefa_id ?? null, situacao: aceito ? 'a_faturar' : 'proposto', aceite_ref: aceito ? e.aceite_ref : null }
+    gravar([['servico_avulso', a]], { nome: 'avulso.registrar', ferramenta: 'avulso.registrar', cliente_id: e.cliente_id, ref: a.id, texto: `${quem()} registrou o serviço avulso "${e.descricao}" de ${cliente.nome}: ${emReais(e.valor_centavos)}${aceito ? ', com aceite' : ', esperando o aceite do cliente'}` })
+    return { id: a.id, situacao: a.situacao }
+  },
+
+  decidirAvulso(e: E<'avulso.decidir'>) {
+    const a = exigirLinha('servico_avulso', e.avulso_id, 'o serviço avulso')
+    autorizado('avulso.decidir', a.cliente_id)
+    soPessoa('Decidir o serviço avulso')
+    if (a.situacao === 'faturado') recusar('Já está numa fatura: cancele ou substitua a cobrança.')
+    if (a.situacao === 'cancelado') recusar('Este serviço já foi cancelado.', 'JA_DECIDIDO')
+    if (e.decisao === 'aceito' && !e.aceite_ref) recusar('Diga onde está o aceite do cliente (mensagem, assinatura ou documento).')
+    if (e.decisao === 'cancelado' && !e.motivo) recusar('Cancelar pede motivo.')
+    gravar([['servico_avulso', { ...a, situacao: e.decisao === 'aceito' ? 'a_faturar' : 'cancelado', aceite_ref: e.aceite_ref ?? a.aceite_ref, motivo: e.motivo ?? null }]], { nome: 'avulso.decidir', ferramenta: 'avulso.decidir', cliente_id: a.cliente_id, ref: a.id, texto: `${quem()} ${e.decisao === 'aceito' ? 'registrou o aceite de' : 'cancelou'} "${a.descricao}"${e.motivo ? `: ${e.motivo}` : ''}` })
+    return { id: a.id }
+  },
+
+  registrarDespesa(e: E<'despesa.registrar'>) {
+    const cliente = exigirLinha('cliente', e.cliente_id, 'o cliente')
+    autorizado('despesa.registrar', e.cliente_id)
+    if (diasEntre(hoje(), e.pago_em) > 0) recusar('A despesa ainda não foi paga: a data está no futuro.')
+    const d: Reg = { id: novoId('da'), cliente_id: e.cliente_id, tipo: e.tipo, descricao: e.descricao, valor: paraReais(e.valor_centavos), pago_em: e.pago_em, adiantado_por: quem(), comprovante: e.comprovante ?? null, situacao: 'registrada' }
+    gravar([['despesa_adiantada', d]], { nome: 'despesa.registrar', ferramenta: 'despesa.registrar', cliente_id: e.cliente_id, ref: d.id, texto: `${quem()} registrou ${emReais(e.valor_centavos)} adiantados para ${cliente.nome}: ${e.descricao}` })
+    return { id: d.id }
+  },
+
+  conferirDespesa(e: E<'despesa.conferir'>) {
+    const d = exigirLinha('despesa_adiantada', e.despesa_id, 'a despesa')
+    autorizado('despesa.registrar', d.cliente_id)
+    soPessoa('Conferir o comprovante')
+    if (d.situacao !== 'registrada') recusar('Esta despesa já foi tratada.', 'JA_DECIDIDO')
+    const comprovante = e.comprovante ?? d.comprovante ?? recusar('Sem comprovante a despesa não vai para a fatura do cliente.')
+    gravar([['despesa_adiantada', { ...d, situacao: 'conferida', comprovante }]], { nome: 'despesa.conferir', ferramenta: 'despesa.registrar', cliente_id: d.cliente_id, ref: d.id, texto: `${quem()} conferiu o comprovante de "${d.descricao}": entra na próxima fatura` })
+    return { id: d.id }
+  },
+
+  perdoarDespesa(e: E<'despesa.perdoar'>) {
+    const d = exigirLinha('despesa_adiantada', e.despesa_id, 'a despesa')
+    if (autorizado('despesa.perdoar', d.cliente_id).aprovacao || !pessoaAtual()) recusar('Perdoar despesa é de uma pessoa.', 'SO_PESSOA_DECIDE')
+    if (d.situacao !== 'registrada' && d.situacao !== 'conferida') recusar('Só se perdoa despesa que ainda não foi para a fatura.')
+    gravar([['despesa_adiantada', { ...d, situacao: 'perdoada', motivo: e.motivo }]], { nome: 'despesa.perdoar', ferramenta: 'despesa.perdoar', cliente_id: d.cliente_id, ref: d.id, texto: `${quem()} perdoou ${emReais(deReais(d.valor))} de "${d.descricao}": ${e.motivo}` })
+    return { id: d.id }
+  },
+}

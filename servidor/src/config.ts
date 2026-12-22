@@ -36,6 +36,11 @@ export const config = {
   mfaPapeis: (env.HEILD_MFA_PAPEIS ?? 'administrador,gestor').split(',').map((x) => x.trim()).filter(Boolean),
   /** Liga login por papel, restaurar demonstração e o cabeçalho de integrante simulado. */
   demonstracao: (env.HEILD_DEMONSTRACAO ?? '1') === '1',
+  /**
+   * Fecha as operações genéricas do Financeiro do escritório em /v1/operacoes (E7-B): fora da
+   * demonstração, dinheiro só se mexe pelas ferramentas tipadas, que têm alçada e cartão.
+   */
+  financeiroEstrito: env.HEILD_FINANCEIRO_ESTRITO ? env.HEILD_FINANCEIRO_ESTRITO === '1' : (env.HEILD_DEMONSTRACAO ?? '1') !== '1',
   /** Origens aceitas pelo CORS (o Vite do app). */
   origens: (env.HEILD_ORIGENS ?? 'http://localhost:6100,http://127.0.0.1:6100,http://localhost:5173').split(','),
   logs: env.HEILD_LOGS ?? 'info',

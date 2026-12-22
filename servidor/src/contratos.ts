@@ -76,7 +76,10 @@ export function esquemaDasFerramentas() {
   ].sort((a, b) => a.nome.localeCompare(b.nome))
 }
 
-export const catalogoHash = () => sha256Hex(canonizar({ ferramentas: esquemaDasFerramentas(), operacoes: [...operacoes.keys()].sort(), catalogo: catalogo.map((c) => c.nome).sort() })).slice(0, 16)
+/** As operações que `/v1/operacoes` aceita (as internas, só por ferramenta tipada, ficam fora). */
+const publicas = () => [...operacoes.values()].filter((o) => !o.interna).map((o) => o.nome).sort()
+
+export const catalogoHash = () => sha256Hex(canonizar({ ferramentas: esquemaDasFerramentas(), operacoes: publicas(), catalogo: catalogo.map((c) => c.nome).sort() })).slice(0, 16)
 
 export function gerarOpenApi() {
   const erro = json(RespostaErro)
@@ -118,7 +121,7 @@ export function gerarOpenApi() {
       parameters: cabecalhos,
       requestBody: { required: true, content: { 'application/json': { schema: json(PedidoOperacao, 'input') } } },
       responses: { 200: { description: 'ok ou validado', content: { 'application/json': { schema: { oneOf: [json(RespostaOk), json(RespostaValidado)] } } } }, 202: { description: 'aguardando_aprovacao' }, ...respostasErro },
-      'x-heild-operacoes': [...operacoes.keys()].sort(),
+      'x-heild-operacoes': publicas(),
     },
   }
   // Contas da equipe (decisão (b) de 15/11/2026): convite por e-mail ou criação manual com código.

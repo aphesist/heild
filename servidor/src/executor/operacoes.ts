@@ -12,6 +12,8 @@ export interface Operacao {
   /** O repositório, ou o objeto de operações (S08b: `filaOperacao`, `documentosBpo`...). */
   repositorio: Repositorio<NomeTabela> | Record<string, unknown>
   metodo: string
+  /** Só o servidor chama (ferramenta tipada): `/v1/operacoes` recusa. */
+  interna?: boolean
 }
 
 /** Métodos que só leem, ajudam por dentro ou não fazem sentido vindos de fora. */

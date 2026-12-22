@@ -7,6 +7,7 @@
  * Com o modelo real: HEILD_IA_FORNECEDOR=anthropic HEILD_DOLAR_REAIS=... ANTHROPIC_API_KEY=... npm run worker -w @heild/integrantes
  */
 import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
+import { extensaoFinanceiro } from '@heild/financeiro'
 import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '../src/index.ts'
 
 const url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild'
@@ -18,7 +19,8 @@ const p = await criarProcessos({
   // Os contratos que o portão liberou para o Haiku (src/modelos.ts).
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
   procedimentos: procedimentosDosIntegrantes,
-  extensoes: [extensaoIntegrantes()],
+  // E7-B: as portas (conectores e notas) entram aqui quando a E4-A ligar a execução.
+  extensoes: [extensaoIntegrantes(), extensaoFinanceiro()],
 })
 await p.iniciarWorkers()
 console.log(`Worker dos integrantes no ar (${real ? 'modelo real' : 'operário de demonstração'}), banco ${new URL(url).pathname.slice(1)}.`)

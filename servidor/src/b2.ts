@@ -13,6 +13,7 @@ import {
   type Processos,
 } from '@heild/processos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
+import { extensaoFinanceiro, ferramentasDoFinanceiro, operacoesDoFinanceiro } from '@heild/financeiro'
 import type { Sql, Tx } from './banco/pg.ts'
 import { config } from './config.ts'
 import { operacoes } from './executor/operacoes.ts'
@@ -38,6 +39,10 @@ for (const o of ligacao.operacoes) {
   if (!operacoes.has(o.nome)) operacoes.set(o.nome, { nome: o.nome, metodo: o.metodo, repositorio: o.repositorio as unknown as Repositorio<NomeTabela> })
 }
 
+// E7-B: as escritas do Financeiro do escritório, no mesmo executor.
+for (const f of ferramentasDoFinanceiro) registrarFerramentaTipada(f)
+for (const o of operacoesDoFinanceiro) operacoes.set(o.nome, { nome: o.nome, metodo: o.metodo, repositorio: o.repositorio as unknown as Repositorio<NomeTabela>, interna: true })
+
 /** Nomes das operações de processo (a rota responde 202 `em_execucao`). */
 export const operacoesDeProcesso = new Set(ligacao.ferramentas.map((f) => f.nome))
 
@@ -54,7 +59,7 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     fornecedor: new FornecedorDemonstracao(),
     procedimentos: procedimentosDosIntegrantes,
     // B3: assistente.pedir, assistente.obter, integrante.listar e integrante.aprender na mesma rota.
-    extensoes: [extensaoIntegrantes()],
+    extensoes: [extensaoIntegrantes(), extensaoFinanceiro()],
   })
   ligarFila({
     enfileirar: async (tx: Tx, j) => {
@@ -93,6 +98,5 @@ export { envelopeParaHttp }
 export function definicoesDoMotor(): DefinicaoFerramenta[] {
   const vazio = null as never
   const base = { sql: vazio, boss: vazio, eventos: vazio, motor: vazio, registro: vazio, fornecedor: new FornecedorDemonstracao(), modelos: configDemonstracao, modo: 'api' } as unknown as BaseExtensao
-  const extensao = extensaoIntegrantes()
-  return [...ferramentasDoMotor(vazio, vazio, vazio), ...(extensao.ferramentas?.(base) ?? [])]
+  return [...ferramentasDoMotor(vazio, vazio, vazio), ...[extensaoIntegrantes(), extensaoFinanceiro()].flatMap((x) => x.ferramentas?.(base) ?? [])]
 }

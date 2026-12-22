@@ -40,6 +40,8 @@ interface ArgumentosDoCartao {
   entrada?: Record<string, unknown>
   texto?: string
   versoes?: Record<string, Record<string, number>>
+  /** Cartão por alçada (E7-B): quem aprova é quem responde pelo ato; o comando roda com o perfil dele. */
+  executa_como?: 'decisor'
 }
 
 /** O cartão é do executor (e não de execução da B2 nem de memória do setor)? */
@@ -91,9 +93,18 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   // Quem pediu: o integrante, com o dono de agora (as permissões são conferidas de novo ao executar).
   const dono = c.usuario_dono_id ? await carregarPerfil(tx, String(c.usuario_dono_id)) : null
   const ctxIntegrante = c.pedido_por_tipo === 'integrante' && c.pedido_por_id && dono ? await contextoDoIntegrante(tx, String(c.pedido_por_id), dono) : null
-  if (!ctxIntegrante || !dono) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O integrante que pediu (ou o dono dele) não está mais ativo: o cartão não executa.' })
+  const porAlcada = a.executa_como === 'decisor'
+  // Quem pede de novo, se o registro mudou: a pessoa ou o integrante do cartão original.
+  const pessoaQuePediu = porAlcada && c.pedido_por_tipo === 'usuario' && c.pedido_por_id ? await carregarPerfil(tx, String(c.pedido_por_id)) : null
+  if (!porAlcada && (!ctxIntegrante || !dono)) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O integrante que pediu (ou o dono dele) não está mais ativo: o cartão não executa.' })
   const pedidoDoIntegrante = (comando: ComandoValidado, aprovadas: string[]): Pedido => ({
-    sessao: { claims: s.claims, perfil: dono, ctx: ctxIntegrante },
+    sessao: !porAlcada
+      ? { claims: s.claims, perfil: dono!, ctx: ctxIntegrante! }
+      : !aprovadas.length && pessoaQuePediu
+        ? { claims: s.claims, perfil: pessoaQuePediu, ctx: { ...s.ctx, ator: { tipo: 'pessoa', perfil: pessoaQuePediu } } }
+        : !aprovadas.length && ctxIntegrante && dono
+          ? { claims: s.claims, perfil: dono, ctx: ctxIntegrante }
+          : s,
     comando,
     chave: null,
     validarApenas: false,

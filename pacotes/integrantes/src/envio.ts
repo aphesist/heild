@@ -24,6 +24,7 @@ export const CATEGORIAS_DE_ENVIO = {
   prazo_chegando: { nome: 'Prazo chegando', usada_por: [] as string[] },
   tarefa_concluida: { nome: 'Serviço concluído (tarefa visível ao cliente)', usada_por: [] as string[] },
   admissao_feita: { nome: 'Admissão feita', usada_por: [] as string[] },
+  cobranca_honorarios: { nome: 'Cobrança de honorários (régua do Financeiro)', usada_por: [] as string[] },
 } as const
 export type CategoriaEnvio = keyof typeof CATEGORIAS_DE_ENVIO
 export const CategoriaEnvio = z.enum(Object.keys(CATEGORIAS_DE_ENVIO) as [CategoriaEnvio, ...CategoriaEnvio[]])

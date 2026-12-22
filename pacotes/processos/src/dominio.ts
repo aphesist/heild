@@ -23,7 +23,8 @@ const noCatalogo = new Set(catalogo.map((f) => f.nome))
 export const estaNoCatalogo = (nome: string) => noCatalogo.has(nome)
 
 export function metadadosDoCatalogo(nome: string): Ferramenta | undefined {
-  return catalogo.find((f) => f.nome === nome)
+  // Nome repetido (Financeiro e BPO): vale o último, como no índice do catálogo (`ferramenta()`).
+  return catalogo.findLast((f) => f.nome === nome)
 }
 
 export interface Alvo {

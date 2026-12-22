@@ -1,0 +1,522 @@
+import { ErroConector } from '@heild/conectores'
+import { hashDoComando } from './cartao.ts'
+import { comEscritorio, enfileirar, ErroPassageiro, type BaseExtensao, type ContextoExec, type NovoEvento, type Tx } from '@heild/processos'
+import { FILAS_FIN, novoId } from './banco-pedido.ts'
+import { agora, dataCurta, deReais, dia, emReais, hoje, paraReais, type Centavos } from './dinheiro.ts'
+import type { PortaConectores, PortaNotas } from './portas.ts'
+import { Achado, provedores, Titulo, type AvisoPagamento } from './provedores/index.ts'
+import { aceitaPagamento, canalDe, CATEGORIA_COBRANCA, chaveDeEmissao, gruposDeNota, hashDasLinhas, montarFatura, passoDeHoje, planejarBaixa, planejarEstorno, SETOR, soDigitos, textoDoPasso, type Linha, type PassoRegua } from './regras.ts'
+import { agrupar, aprovadoresSql, avisar, centavos, inserir, mudar, paraParcela, type L } from './sql.ts'
+
+/**
+ * O que roda na fila. Regras que valem em todo job:
+ *  - chamada ao provedor nunca com transação aberta;
+ *  - repetir o job não repete o efeito (situação e unicidade no banco);
+ *  - a ordem das travas é sempre cobrança, parcela, emissão.
+ */
+export interface Portas {
+  conectores: PortaConectores | null
+  notas: PortaNotas | null
+}
+export type Base = Pick<BaseExtensao, 'sql' | 'boss' | 'eventos'> & Portas
+/** Reivindicação sem resposta depois disto é queda no meio: fica em dúvida. Passa dos 45 s do provedor. */
+const ARRENDAMENTO = '90 seconds'
+
+const sistema = (escritorio_id: string): ContextoExec => ({ escritorio_id, origem: 'job', ator: { tipo: 'sistema', nome: 'Financeiro' } as never })
+const evento = (b: Base, tx: Tx, esc: string, e: Omit<NovoEvento, 'nivel' | 'resultado' | 'setor'>) => b.eventos.gravar(tx, sistema(esc), { nivel: 'executar', resultado: 'ok', setor: SETOR, ...e })
+const historico = (tx: Tx, texto: string) => tx.json([{ quando: agora().toISOString(), texto }] as never)
+const mensagemDe = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500)
+
+/* ---------- Emissão e cancelamento no provedor ---------- */
+
+export async function emitir(b: Base, j: { escritorio_id: string; emissao_id: string }) {
+  const esc = j.escritorio_id
+  const r = await comEscritorio(b.sql, esc, async (tx) => {
+    const [e] = await tx`select * from emissao_cobranca where id = ${j.emissao_id} for update`
+    if (!e) return null
+    const parado = e.situacao === 'em_duvida' || (e.situacao === 'emitindo' && (await tx`select 1 from emissao_cobranca where id = ${e.id} and atualizado_em < now() - ${ARRENDAMENTO}::interval`).length > 0)
+    if (e.situacao === 'cancelar') {
+      if (e.erro_codigo === 'NAO_VALE_NO_PROVEDOR') {
+        await encerrar(b, tx, esc, e)
+        return null
+      }
+    } else if (e.situacao !== 'pendente' && !parado) return null
+    const [cx] = e.conexao_id && e.situacao !== 'pendente' ? await tx`select * from conexao_cobranca where id = ${e.conexao_id}` : await tx`select * from conexao_cobranca where situacao = 'ativa'`
+    if (!cx || !b.conectores || cx.situacao === 'desligada') {
+      await tx`update emissao_cobranca set erro_codigo = 'SEM_CONEXAO', erro = 'Sem conexão de cobrança ativa: conecte o provedor nas configurações do Financeiro.' where id = ${e.id} and erro_codigo is distinct from 'SEM_CONEXAO'`
+      return null
+    }
+    const [c] = await tx`select numero, competencia from cobranca where id = ${e.cobranca_id}`
+    const [k] = await tx`select nome, documento from cliente where id = ${e.cliente_id}`
+    const [p] = await tx`select juros_mes, multa from politica_financeira where arquivado_em is null limit 1`
+    if (e.situacao !== 'cancelar') await tx`update emissao_cobranca set situacao = 'emitindo', tentativas = tentativas + 1, conexao_id = ${cx.id} where id = ${e.id}`
+    return { e, cx, c: c!, k: k!, p, duvida: parado }
+  })
+  if (!r) return
+  const { e, cx } = r
+  const chamar = (capacidade: string, dados: Record<string, unknown>) =>
+    b.conectores!.chamar({ escritorio_id: esc, conector: provedores[cx.provedor]!.conector.id, capacidade, entrada: dados, conexao_ref: cx.conexao_ref, configuracao: cx.configuracao, ambiente: cx.ambiente })
+  const entrada = {
+    chave: e.chave, numero: r.c.numero, descricao: `Honorários ${r.c.competencia.slice(5, 7)}/${r.c.competencia.slice(0, 4)}: fatura ${r.c.numero}`, valor_centavos: centavos(e.valor_centavos), moeda: 'BRL', vencimento: dia(e.vencimento), meio: e.meio === 'pix' || e.meio === 'pix_automatico' ? 'pix' : 'boleto',
+    pagador: { nome: r.k.nome, documento: soDigitos(r.k.documento) }, multa_pct: Number(r.p?.multa ?? 0), juros_mes_pct: Number(r.p?.juros_mes ?? 0),
+  }
+
+  if (e.situacao === 'cancelar') {
+    try {
+      let id = e.id_externo as string | null
+      // Caiu no meio da emissão e já não se quer mais: procura antes, para não deixar boleto solto.
+      if (!id) id = Achado.parse((await chamar('cobranca.procurar', entrada)).dados).titulo?.id_externo ?? null
+      if (id) await chamar('cobranca.cancelar', { id_externo: id, meio: entrada.meio })
+    } catch (x) {
+      await falhou(b, esc, e, x, 'cancelar')
+      return
+    }
+    await comEscritorio(b.sql, esc, async (tx) => {
+      const [m] = await tx`select * from emissao_cobranca where id = ${e.id} for update`
+      if (m?.situacao === 'cancelar') await encerrar(b, tx, esc, m)
+    })
+    return
+  }
+
+  let titulo: Titulo | null = null
+  try {
+    if (r.duvida) titulo = Achado.parse((await chamar('cobranca.procurar', entrada)).dados).titulo
+    titulo ??= Titulo.parse((await chamar('cobranca.emitir', entrada)).dados)
+  } catch (x) {
+    await falhou(b, esc, e, x, 'emitir')
+    return
+  }
+  const t = titulo
+  await comEscritorio(b.sql, esc, async (tx) => {
+    await tx`select 1 from cobranca where id = ${e.cobranca_id} for update`
+    await tx`select 1 from parcela where id = ${e.parcela_id} for update`
+    const [m] = await tx`select situacao from emissao_cobranca where id = ${e.id} for update`
+    // Cancelaram enquanto o provedor respondia: guarda o número e cancela lá.
+    const desistiu = m!.situacao === 'cancelar'
+    if (m!.situacao !== 'emitindo' && !desistiu) return
+    await mudar(tx, 'emissao_cobranca', e.id, { ...t, erro: null, erro_codigo: null, emitida_em: agora().toISOString(), ...(desistiu ? {} : { situacao: 'emitida' }) })
+    if (desistiu) {
+      await enfileirar(b.boss, tx, FILAS_FIN.emitir, j)
+      return
+    }
+    await tx`update parcela set linha_digitavel = ${t.linha_digitavel}, pix_copia_cola = ${t.pix_copia_cola} where id = ${e.parcela_id}`
+    await evento(b, tx, esc, { nome: 'cobranca.emitida', ferramenta: 'cobranca.criar', cliente_id: e.cliente_id, resultado_ref: e.cobranca_id, texto: `${provedores[cx.provedor]!.conector.nome} emitiu ${r.c.numero}: ${emReais(centavos(e.valor_centavos))}, vence ${dataCurta(dia(e.vencimento))}`, argumentos_resumo: { emissao_id: e.id, via: e.via } })
+  })
+}
+
+/** Cancelada no provedor: encerra a via e, se há 2ª via esperando, ela sai agora. */
+async function encerrar(b: Base, tx: Tx, esc: string, e: L) {
+  await tx`update emissao_cobranca set situacao = 'cancelada', erro = null, erro_codigo = null where id = ${e.id}`
+  const nova = (e.extras as { sucessora?: L } | null)?.sucessora
+  if (!nova) return
+  const [c] = await tx`select situacao from cobranca where id = ${e.cobranca_id}`
+  const [p] = await tx`select situacao from parcela where id = ${e.parcela_id}`
+  if (!c || !aceitaPagamento(c.situacao) || p?.situacao !== 'aberta') return
+  await inserir(tx, esc, 'emissao_cobranca', [{ ...nova, escritorio_id: esc }])
+  await enfileirar(b.boss, tx, FILAS_FIN.emitir, { escritorio_id: esc, emissao_id: nova.id })
+}
+
+/** O que cada erro do provedor quer dizer: esperar, repetir com cuidado, ou chamar uma pessoa. */
+async function falhou(b: Base, esc: string, e: L, x: unknown, acao: 'emitir' | 'cancelar') {
+  const c = x instanceof ErroConector ? x : null
+  const naoSaiu = c && ['CREDENCIAL', 'LIMITE_EXTERNO', 'RECUSADO', 'ENTRADA_INVALIDA', 'TETO_CUSTO', 'CONEXAO_INATIVA', 'CONECTOR_DESCONHECIDO'].includes(c.codigo)
+  // `EM_DUVIDA` é da execução da E4-A: pode ter saído e ela não tem como conferir. Quem decide é uma pessoa.
+  const semConsulta = c?.codigo_externo === 'SEM_CONSULTA' || (c?.codigo as string | undefined) === 'EM_DUVIDA'
+  const espera = c && ['LIMITE_EXTERNO', 'TETO_CUSTO', 'CONEXAO_INATIVA'].includes(c.codigo)
+  const situacao = acao === 'cancelar' ? 'cancelar' : semConsulta ? 'em_duvida' : espera ? 'pendente' : naoSaiu ? 'falhou' : 'em_duvida'
+  // Só fica marcado com código o que espera uma pessoa: o resto a varredura tenta de novo.
+  const pessoa = semConsulta || (naoSaiu && !espera)
+  await comEscritorio(b.sql, esc, async (tx) => {
+    const [m] = await tx`select situacao from emissao_cobranca where id = ${e.id} for update`
+    if (!m || (m.situacao !== 'emitindo' && m.situacao !== 'cancelar')) return
+    // Pediram o cancelamento durante a chamada: se não saiu, acabou; se há dúvida, segue em `cancelar`.
+    const final = m.situacao === 'cancelar' && acao === 'emitir' ? (naoSaiu && !semConsulta ? 'cancelada' : 'cancelar') : situacao
+    await tx`update emissao_cobranca set situacao = ${final}, erro_codigo = ${pessoa ? (semConsulta ? 'SEM_CONSULTA' : c!.codigo) : null}, erro = ${mensagemDe(x)} where id = ${e.id}`
+    if (pessoa && final !== 'cancelada') {
+      await avisar(tx, esc, { id: `fin-emissao-${e.id}-${acao}`, cliente_id: e.cliente_id, titulo: acao === 'cancelar' ? 'Cobrança não foi cancelada no provedor' : semConsulta ? 'Confira se a cobrança saiu' : 'Cobrança não emitida', corpo: mensagemDe(x), acao: { modulo: 'financeiro', cobranca_id: e.cobranca_id } })
+    }
+    if (espera) await enfileirar(b.boss, tx, FILAS_FIN.emitir, { escritorio_id: esc, emissao_id: e.id }, { depois: c!.tentar_de_novo_em ?? 600 })
+  })
+  if (!pessoa && !espera) throw new ErroPassageiro(mensagemDe(x))
+}
+
+/* ---------- Avisos do provedor (webhook) ---------- */
+
+export async function processarAviso(b: Base, j: { escritorio_id: string; evento_id: string }) {
+  const esc = j.escritorio_id
+  const r = await comEscritorio(b.sql, esc, async (tx) => {
+    const [v] = await tx`select e.id, e.corpo, e.situacao, e.vezes, c.id as conexao_id, c.provedor, c.ambiente, c.configuracao, c.conexao_ref, c.conta_bancaria_id from evento_provedor e join conexao_cobranca c on c.escritorio_id = e.escritorio_id and c.id = e.conexao_id where e.id = ${j.evento_id}`
+    return v && (v.situacao === 'recebido' || v.situacao === 'falhou') ? v : null
+  })
+  if (!r) return
+  try {
+    const p = provedores[r.provedor]!
+    const avisos = await p.interpretar(r.corpo, async (entrada) => {
+      if (!b.conectores) throw new ErroConector('CONEXAO_INATIVA', 'Sem conexão para consultar o aviso.')
+      return (await b.conectores.chamar({ escritorio_id: esc, conector: p.conector.id, capacidade: 'aviso.consultar', entrada, conexao_ref: r.conexao_ref, configuracao: r.configuracao, ambiente: r.ambiente })).dados
+    })
+    const feitos: string[] = []
+    // Um aviso por transação: o dinheiro de um não espera o problema de outro.
+    for (const a of avisos) feitos.push(await comEscritorio(b.sql, esc, (tx) => aplicarAviso(b, tx, esc, r, a)))
+    await comEscritorio(b.sql, esc, async (tx) => {
+      // Chegou outra vez enquanto processava (a Efí repete o mesmo token): fica para a próxima volta.
+      await tx`update evento_provedor set situacao = case when vezes > ${r.vezes} then 'recebido' else ${avisos.some((a) => a.tipo !== 'ignorado') ? 'processado' : 'ignorado'} end, resultado = ${feitos.join('; ').slice(0, 1000)}, processado_em = now() where id = ${r.id}`
+    })
+  } catch (x) {
+    await comEscritorio(b.sql, esc, (tx) => tx`update evento_provedor set situacao = 'falhou', resultado = ${mensagemDe(x)} where id = ${r.id}`)
+    throw x
+  }
+}
+
+async function aplicarAviso(b: Base, tx: Tx, esc: string, cx: L, a: AvisoPagamento): Promise<string> {
+  if (a.tipo === 'ignorado') return `${a.detalhe}: nada a fazer`
+  // Dois avisos do mesmo dinheiro esperam a vez aqui: nunca duas baixas.
+  await tx`select pg_advisory_xact_lock(hashtextextended(${`recebimento|${esc}|${a.id_pagamento}`}, 0))`
+  const [m] = await tx`
+    select id, cobranca_id, parcela_id, cliente_id from emissao_cobranca
+    where (chave = ${a.chave ?? ''}) or (conexao_id = ${cx.conexao_id} and id_externo = ${a.id_externo ?? ''}) order by (chave = ${a.chave ?? ''}) desc limit 1`
+  const c = m ? await travar(tx, m.cobranca_id) : null
+  const [antes] = await tx`select * from recebimento where id_externo = ${a.id_pagamento} for update`
+  if (a.tipo === 'pago') {
+    if (antes) return `pagamento já registrado (${antes.situacao})`
+    if (a.valor_centavos <= 0) return 'pagamento sem valor: ignorado'
+    const base = { id: novoId('rc'), valor: paraReais(a.valor_centavos), moeda: 'BRL', pago_em: a.pago_em || hoje(), meio: a.meio, tarifa: paraReais(a.tarifa_centavos), pagador: a.pagador.nome ?? (c?.cliente_nome as string | undefined) ?? 'Não informado', pagador_documento: a.pagador.documento, origem: 'webhook', id_externo: a.id_pagamento, conexao_id: cx.conexao_id, emissao_id: m?.id ?? null }
+    return receber(b, tx, esc, { recebimento: base, cobranca: c, parcela_id: m?.parcela_id ?? null, valor: a.valor_centavos, emissao_id: m?.id ?? null })
+  }
+  // Estorno
+  if (!antes) {
+    // Chegou antes do pagamento: guarda já estornado, e o pagamento que vier depois não baixa nada.
+    const valor = a.valor_centavos || (m ? centavos((await tx`select valor_centavos from emissao_cobranca where id = ${m.id}`)[0]?.valor_centavos) : 0)
+    if (valor <= 0) return 'estorno sem valor e sem pagamento: ignorado'
+    await inserir(tx, esc, 'recebimento', [{ id: novoId('rc'), cobranca_id: null, sugestao_cobranca_id: m?.cobranca_id ?? null, valor: paraReais(valor), moeda: 'BRL', pago_em: a.pago_em || hoje(), meio: a.meio, tarifa: 0, pagador: a.pagador.nome ?? 'Não informado', origem: 'webhook', situacao: 'estornado', estornado_em: hoje(), motivo: `Estorno no provedor (${a.detalhe})`, id_externo: a.id_pagamento, conexao_id: cx.conexao_id, emissao_id: m?.id ?? null }])
+    return 'estorno antes do pagamento: guardado sem baixa'
+  }
+  if (antes.situacao === 'estornado') return 'estorno já registrado'
+  if (a.valor_centavos > 0 && a.valor_centavos < deReais(antes.valor)) {
+    await avisar(tx, esc, { id: `fin-devolucao-${antes.id}-${a.valor_centavos}`, cliente_id: m?.cliente_id ?? null, titulo: 'Devolução de parte de um pagamento', corpo: `O provedor devolveu ${emReais(a.valor_centavos)} de ${emReais(deReais(antes.valor))}. Decida como fica a cobrança.`, acao: { modulo: 'financeiro', recebimento_id: antes.id } })
+    return 'devolução parcial: foi para uma pessoa'
+  }
+  await tx`update recebimento set situacao = 'estornado', estornado_em = ${hoje()}, motivo = ${`Estorno no provedor (${a.detalhe})`} where id = ${antes.id}`
+  // A cobrança do recebimento pode ser outra (uma pessoa pode ter ligado à mão).
+  const alvo = antes.cobranca_id ? (antes.cobranca_id === c?.id ? c : await travar(tx, antes.cobranca_id)) : null
+  if (alvo && ['paga', 'paga_parcial', 'em_acordo', 'emitida'].includes(alvo.situacao)) {
+    const alocacao = (antes.extras as { alocacao?: { parcela_id: string | null; centavos: Centavos }[] } | null)?.alocacao ?? [{ parcela_id: antes.parcela_id ?? alvo.parcelas[0]?.id ?? null, centavos: deReais(antes.valor) - deReais(antes.excedente) }]
+    const pl = planejarEstorno({ parcelas: alvo.parcelas, alocacao, acordo: alvo.acordo })
+    for (const p of pl.parcelas) if (p.id) await mudar(tx, 'parcela', p.id, { valor_pago: paraReais(p.pago), situacao: p.situacao })
+    await tx`update cobranca set situacao = ${pl.situacao}, valor_pago = ${paraReais(pl.pago_total)}, paga_em = ${pl.situacao === 'paga' ? alvo.paga_em : null}, historico = historico || ${historico(tx, `Pagamento de ${emReais(deReais(antes.valor))} estornado no provedor`)} where id = ${alvo.id}`
+    await tx`update despesa_adiantada set situacao = 'na_fatura' where cobranca_id = ${alvo.id} and situacao = 'reembolsada'`
+    await tx`update emissao_cobranca set situacao = 'falhou', erro_codigo = 'ESTORNADA', erro = 'O pagamento foi estornado: emita a 2ª via para cobrar de novo.' where id = ${antes.emissao_id ?? ''} and situacao = 'paga'`
+  }
+  await avisar(tx, esc, { id: `fin-estorno-${antes.id}`, cliente_id: alvo?.cliente_id ?? null, titulo: 'Pagamento estornado', corpo: `${emReais(deReais(antes.valor))}${alvo ? ` de ${alvo.numero} voltaram: a cobrança está em aberto de novo` : ' estornados no provedor'}.`, acao: { modulo: 'financeiro', recebimento_id: antes.id } })
+  await evento(b, tx, esc, { nome: 'recebimento.estornar', ferramenta: 'cobranca.ajustar', cliente_id: alvo?.cliente_id ?? null, resultado_ref: antes.id, texto: `O provedor estornou ${emReais(deReais(antes.valor))}${alvo ? ` de ${alvo.numero}` : ''}`, argumentos_resumo: { valor_centavos: deReais(antes.valor) } })
+  return 'estornado'
+}
+
+async function travar(tx: Tx, cobranca_id: string) {
+  const [c] = await tx`select c.*, k.nome as cliente_nome from cobranca c left join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id where c.id = ${cobranca_id} for update of c`
+  if (!c) return null
+  const ps = await tx`select * from parcela where cobranca_id = ${cobranca_id} order by numero for update`
+  const parcelas = ps.length ? ps.map(paraParcela) : [{ id: null, numero: 1, vencimento: dia(c.vencimento), valor: deReais(c.valor), pago: deReais(c.valor_pago), situacao: c.situacao === 'paga' ? 'paga' : 'aberta' }]
+  return { ...c, parcelas, acordo: c.situacao === 'em_acordo' || !!c.extras?.acordo } as L
+}
+
+/** A baixa do worker: o mesmo plano da baixa manual (`planejarBaixa`), aplicado em SQL. */
+async function receber(b: Base, tx: Tx, esc: string, o: { recebimento: L; cobranca: L | null; parcela_id: string | null; valor: Centavos; emissao_id: string | null }): Promise<string> {
+  const { cobranca: c } = o
+  const [pol] = await tx`select juros_mes, multa, nfse from politica_financeira where arquivado_em is null limit 1`
+  const plano = c && aceitaPagamento(c.situacao) ? planejarBaixa({ parcelas: c.parcelas, parcela_id: o.parcela_id, acordo: c.acordo, valor: o.valor, pago_em: dia(o.recebimento.pago_em), politica: { juros_mes: Number(pol?.juros_mes ?? 0), multa: Number(pol?.multa ?? 0) } }) : null
+  if (!plano || !c) {
+    await inserir(tx, esc, 'recebimento', [{ ...o.recebimento, cobranca_id: null, situacao: 'nao_localizado', sugestao_cobranca_id: c?.id ?? null }])
+    await avisar(tx, esc, { id: `fin-solto-${o.recebimento.id}`, cliente_id: c?.cliente_id ?? null, titulo: 'Recebimento sem cobrança', corpo: c ? `Entrou ${emReais(o.valor)} para ${c.numero}, que está ${String(c.situacao).replaceAll('_', ' ')}: pode ser pagamento repetido.` : `Entrou ${emReais(o.valor)} sem cobrança correspondente.`, acao: { modulo: 'financeiro', recebimento_id: o.recebimento.id } })
+    await evento(b, tx, esc, { nome: 'recebimento.nao_localizado', ferramenta: 'recebimento.baixar', cliente_id: c?.cliente_id ?? null, resultado_ref: o.recebimento.id, texto: `Entrou ${emReais(o.valor)} sem cobrança em aberto: foi para uma pessoa` })
+    return 'recebimento sem cobrança em aberto'
+  }
+  await inserir(tx, esc, 'recebimento', [{ ...o.recebimento, cobranca_id: c.id, parcela_id: plano.alocacao[0]?.parcela_id ?? null, situacao: 'confirmado', excedente: paraReais(plano.excedente), extras: { alocacao: plano.alocacao, encargos_centavos: plano.encargos } }])
+  for (const p of plano.parcelas) if (p.id) await mudar(tx, 'parcela', p.id, { valor_pago: paraReais(p.pago), situacao: p.situacao })
+  const paga = plano.situacao === 'paga'
+  const texto = `Recebido ${emReais(o.valor)} (${o.recebimento.meio}): ${paga ? 'paga' : plano.situacao === 'em_acordo' ? 'parcela do acordo' : 'paga em parte'}${plano.excedente ? `, ${emReais(plano.excedente)} a mais` : ''}`
+  await tx`update cobranca set situacao = ${plano.situacao}, valor_pago = ${paraReais(plano.pago_total)}, paga_em = ${paga ? o.recebimento.pago_em : (c.paga_em ?? null)}, regua_pausada_ate = null, regua_pausa_motivo = ${plano.situacao === 'em_acordo' ? 'acordo' : null}, historico = historico || ${historico(tx, texto)} where id = ${c.id}`
+  await tx`update recebimento set arquivado_em = now(), cobranca_id = null, situacao = 'nao_localizado', motivo = ${`Confirmado por ${o.recebimento.id}`} where cobranca_id = ${c.id} and situacao = 'informado'`
+  // A via paga encerra; outra via viva da mesma parcela sai do provedor.
+  if (o.emissao_id) await tx`update emissao_cobranca set situacao = 'paga' where id = ${o.emissao_id} and situacao in ('emitida','emitindo','em_duvida','cancelar')`
+  const mexidas = plano.alocacao.map((a) => a.parcela_id).filter((x): x is string => !!x)
+  await tx`update emissao_cobranca set situacao = 'cancelada' where parcela_id = any(${mexidas}) and situacao = 'pendente'`
+  for (const e of await tx`update emissao_cobranca set situacao = 'cancelar' where parcela_id = any(${mexidas}) and situacao in ('emitindo','em_duvida','emitida') returning id`) await enfileirar(b.boss, tx, FILAS_FIN.emitir, { escritorio_id: esc, emissao_id: e.id })
+  if (paga) {
+    await cancelarCartoes(tx, c.id, 'A cobrança foi paga.')
+    await tx`update despesa_adiantada set situacao = 'reembolsada' where cobranca_id = ${c.id} and situacao = 'na_fatura'`
+    if (pol?.nfse?.envio === 'apos_liquidacao') await criarNotas(b, tx, esc, c)
+  }
+  if (plano.excedente > 0) await avisar(tx, esc, { id: `fin-excedente-${o.recebimento.id}`, cliente_id: c.cliente_id, prioridade: 'normal', titulo: 'Pagamento a mais', corpo: `${c.numero} recebeu ${emReais(plano.excedente)} além do devido: devolva ou abata na próxima.`, acao: { modulo: 'financeiro', recebimento_id: o.recebimento.id } })
+  await evento(b, tx, esc, { nome: 'recebimento.confirmar', ferramenta: 'recebimento.baixar', cliente_id: c.cliente_id, resultado_ref: o.recebimento.id, texto: `${c.numero}: ${texto.charAt(0).toLowerCase()}${texto.slice(1)}`, argumentos_resumo: { valor_centavos: o.valor, principal_centavos: plano.principal, encargos_centavos: plano.encargos, excedente_centavos: plano.excedente } })
+  return `${c.numero}: ${plano.situacao}`
+}
+
+async function cancelarCartoes(tx: Tx, cobranca_id: string, motivo: string) {
+  await tx`update cartao_aprovacao set status = 'cancelado', comentario = ${motivo} where status = 'pendente' and id in (select cartao_id from passo_regua where cobranca_id = ${cobranca_id} and situacao = 'cartao')`
+  await tx`update passo_regua set situacao = 'cancelado' where cobranca_id = ${cobranca_id} and situacao = 'cartao'`
+}
+
+async function criarNotas(b: Base, tx: Tx, esc: string, c: L) {
+  if ((await tx`select 1 from nota_servico_escritorio where cobranca_id = ${c.id} and situacao <> 'cancelada' limit 1`).length) return
+  const [k] = c.contrato_id ? await tx`select retencoes from contrato_honorarios where id = ${c.contrato_id}` : []
+  const notas = gruposDeNota(c.linhas as Linha[]).map((g) => ({
+    id: novoId('ne'), cobranca_id: c.id, cliente_id: c.cliente_id, numero: 'a emitir', competencia: c.competencia, servico: g.servico, codigo: g.codigo, iss: g.iss, valor: paraReais(g.valor), moeda: 'BRL', retencoes: k?.retencoes ?? [], situacao: 'rascunho', emissao: 'pendente', chave_emissao: `${c.id}:${g.codigo}:1`,
+  }))
+  await inserir(tx, esc, 'nota_servico_escritorio', notas)
+  for (const n of notas) await enfileirar(b.boss, tx, FILAS_FIN.nota, { escritorio_id: esc, nota_id: n.id })
+}
+
+/* ---------- Faturamento do mês ---------- */
+
+/** O que um cliente vai pagar na competência, lido agora. O lote guarda, e a emissão confere. */
+export async function faturasDaCompetencia(tx: Tx, competencia: string, clientes?: string[]) {
+  const contratos = await tx`
+    select k.*, c.nome as cliente_nome, c.documento from contrato_honorarios k join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id
+    where (k.situacao = 'ativo' or (k.situacao = 'encerrado' and k.vigente_ate > ${competencia})) and k.arquivado_em is null and k.vigente_de <= ${competencia} and (k.vigente_ate is null or k.vigente_ate > ${competencia}) ${clientes ? tx`and k.cliente_id = any(${clientes})` : tx``} order by c.nome, k.id limit 5000`
+  const ids = contratos.map((k) => k.id as string)
+  const donos = contratos.map((k) => k.cliente_id as string)
+  const [itens, avulsos, despesas, existentes] = await Promise.all([
+    tx`select * from item_contrato where contrato_id = any(${ids}) and arquivado_em is null order by criado_em, id`,
+    tx`select id, cliente_id, descricao, valor from servico_avulso where cliente_id = any(${donos}) and situacao in ('a_faturar','aceito') and cobranca_id is null and arquivado_em is null order by criado_em, id`,
+    tx`select id, cliente_id, descricao, valor from despesa_adiantada where cliente_id = any(${donos}) and situacao = 'conferida' and comprovante is not null and cobranca_id is null and arquivado_em is null order by criado_em, id`,
+    tx`select cliente_id, numero from cobranca where cliente_id = any(${donos}) and competencia = ${competencia} and origem = 'lote' and situacao not in ('cancelada','substituida')`,
+  ])
+  const [pi, pa, pd, pe] = [agrupar(itens, 'contrato_id'), agrupar(avulsos, 'cliente_id'), agrupar(despesas, 'cliente_id'), agrupar(existentes, 'cliente_id')]
+  return contratos.map((k) => {
+    const f = montarFatura({ competencia, itens: (pi.get(k.id) ?? []) as never, politica_13o: k.politica_13o, avulsos: (pa.get(k.cliente_id) ?? []) as never, despesas: (pd.get(k.cliente_id) ?? []) as never })
+    const vencimento = `${competencia}-${String(k.dia_vencimento).padStart(2, '0')}`
+    const doc = soDigitos(k.documento)
+    const problema = pe.has(k.cliente_id) ? `Já existe a cobrança ${pe.get(k.cliente_id)![0]!.numero} para este mês.` : f.total <= 0 ? 'Não há item de contrato valendo neste mês.' : doc.length !== 11 && doc.length !== 14 ? 'O cadastro do cliente está sem CPF ou CNPJ.' : null
+    return { contrato: k as L, linhas: f.linhas, total: f.total, vencimento, problema, hash: hashDasLinhas(f.linhas) }
+  })
+}
+
+/** Lote aprovado: uma transação por cliente. Cair no meio e voltar não cobra ninguém duas vezes. */
+export async function faturarLote(b: Base, j: { escritorio_id: string; lote_id: string }) {
+  const esc = j.escritorio_id
+  const l = await comEscritorio(b.sql, esc, async (tx) => (await tx`select * from lote_faturamento where id = ${j.lote_id}`)[0])
+  if (!l || l.situacao !== 'aprovado') return
+  for (;;) {
+    const itens = await comEscritorio(b.sql, esc, (tx) => tx`select id from lote_item where lote_id = ${l.id} and situacao = 'incluido' order by id limit 50`)
+    if (!itens.length) break
+    for (const { id } of itens) await comEscritorio(b.sql, esc, (tx) => faturarItem(b, tx, esc, l, id))
+  }
+  await comEscritorio(b.sql, esc, async (tx) => {
+    const [x] = await tx`select situacao from lote_faturamento where id = ${l.id} for update`
+    if (x?.situacao !== 'aprovado') return
+    const [n] = await tx`select count(*) filter (where situacao = 'emitido')::int as emitidos, count(*) filter (where situacao = 'excecao')::int as fora from lote_item where lote_id = ${l.id}`
+    await tx`update lote_faturamento set situacao = ${n!.fora ? 'parcial' : 'emitido'} where id = ${l.id}`
+    await evento(b, tx, esc, { nome: 'faturamento.emitir_lote', ferramenta: 'aprovacao.decidir_lote', resultado_ref: l.id, aprovacao_id: l.cartao_id, texto: `Faturamento de ${l.competencia}: ${n!.emitidos} cobranças criadas${n!.fora ? `, ${n!.fora} fora do lote` : ''}` })
+  })
+}
+
+async function faturarItem(b: Base, tx: Tx, esc: string, l: L, item_id: string) {
+  const [i] = await tx`select * from lote_item where id = ${item_id} and situacao = 'incluido' for update`
+  if (!i) return
+  await tx`select 1 from contrato_honorarios where id = ${i.contrato_id} for update`
+  const [f] = await faturasDaCompetencia(tx, l.competencia, [i.cliente_id])
+  const [fechado] = await tx`select 1 from fechamento_financeiro where competencia = ${l.competencia} and situacao = 'fechado'`
+  // A pessoa aprovou um valor: se o contrato, um avulso ou um reembolso mudou, não sai com outro.
+  const motivo = fechado ? 'O mês foi fechado.' : !f ? 'O contrato não está mais ativo.' : (f.problema ?? (f.hash !== i.extras?.hash ? 'O valor mudou depois da aprovação: prepare o lote de novo.' : null))
+  if (motivo || !f) {
+    await tx`update lote_item set situacao = 'excecao', motivo = ${motivo} where id = ${i.id}`
+    return
+  }
+  const [num] = await tx`insert into numerador (escritorio_id, id, ultimo) values (${esc}, ${`fatura:${l.competencia}`}, 1) on conflict (escritorio_id, id) do update set ultimo = numerador.ultimo + 1 returning ultimo`
+  const vencimento = dia(i.vencimento)
+  const c = { id: novoId('cb'), cliente_id: i.cliente_id, numero: `FAT-${l.competencia.replace('-', '')}-A${String(num!.ultimo).padStart(4, '0')}`, competencia: l.competencia, origem: 'lote', linhas: f.linhas, valor: paraReais(f.total), moeda: 'BRL', vencimento, meio: i.meio, situacao: 'emitida', lote_id: l.id, contrato_id: i.contrato_id, solicitada_por: l.extras?.aprovado_por ?? null, historico: [{ quando: agora().toISOString(), texto: `Criada pelo faturamento de ${l.competencia}, aprovado por ${l.extras?.aprovado_por ?? 'uma pessoa'}` }] }
+  const p = { id: novoId('pc'), cobranca_id: c.id, numero: 1, vencimento, valor: c.valor, situacao: 'aberta' }
+  const e = { id: novoId('em'), cobranca_id: c.id, parcela_id: p.id, cliente_id: i.cliente_id, chave: chaveDeEmissao(esc, p.id, 1), via: 1, meio: i.meio, valor_centavos: f.total, moeda: 'BRL', vencimento, situacao: 'pendente' }
+  await inserir(tx, esc, 'cobranca', [c])
+  await inserir(tx, esc, 'parcela', [p])
+  await inserir(tx, esc, 'emissao_cobranca', [e])
+  await enfileirar(b.boss, tx, FILAS_FIN.emitir, { escritorio_id: esc, emissao_id: e.id })
+  const refs = (t: string) => f.linhas.filter((x) => x.tipo === t).map((x) => x.id)
+  await tx`update servico_avulso set situacao = 'faturado', cobranca_id = ${c.id} where id = any(${refs('avulso')})`
+  await tx`update despesa_adiantada set situacao = 'na_fatura', cobranca_id = ${c.id} where id = any(${refs('reembolso')})`
+  await tx`update lote_item set situacao = 'emitido', cobranca_id = ${c.id} where id = ${i.id}`
+  const [pol] = await tx`select nfse from politica_financeira where arquivado_em is null limit 1`
+  if (pol?.nfse?.envio === 'com_a_cobranca') await criarNotas(b, tx, esc, c)
+  await evento(b, tx, esc, { nome: 'cobranca.criar', ferramenta: 'aprovacao.decidir_lote', cliente_id: i.cliente_id, resultado_ref: c.id, aprovacao_id: l.cartao_id, texto: `Cobrança ${c.numero} criada: ${emReais(f.total)}, vence ${dataCurta(vencimento)}` })
+}
+
+/* ---------- NFS-e ---------- */
+
+/** Emite ou cancela pela porta de notas. Sem porta (E4-A), a intenção fica gravada e à vista. */
+export async function tratarNota(b: Base, j: { escritorio_id: string; nota_id: string }) {
+  const esc = j.escritorio_id
+  if (!b.notas) return
+  const r = await comEscritorio(b.sql, esc, async (tx) => {
+    const [n] = await tx`select n.*, (n.atualizado_em < now() - ${ARRENDAMENTO}::interval) as velha, c.nome, c.documento from nota_servico_escritorio n join cliente c on c.escritorio_id = n.escritorio_id and c.id = n.cliente_id where n.id = ${j.nota_id} for update of n`
+    if (!n) return null
+    if (n.emissao === 'cancelando') return n
+    if (n.emissao !== 'pendente' && n.emissao !== 'em_duvida' && !(n.emissao === 'emitindo' && n.velha)) return null
+    await tx`update nota_servico_escritorio set emissao = 'emitindo', tentativas = tentativas + 1 where id = ${n.id}`
+    return n
+  })
+  if (!r) return
+  const marcar = (l: L, ev?: string) =>
+    comEscritorio(b.sql, esc, async (tx) => {
+      const [n] = await tx`select emissao from nota_servico_escritorio where id = ${r.id} for update`
+      // Pediram o cancelamento durante a emissão: guarda o número, e a fila cancela.
+      const desistiu = r.emissao !== 'cancelando' && n!.emissao === 'cancelando'
+      await mudar(tx, 'nota_servico_escritorio', r.id, desistiu ? { ...l, emissao: 'cancelando' } : l)
+      if (desistiu) await enfileirar(b.boss, tx, FILAS_FIN.nota, j)
+      if (l.situacao === 'rejeitada') await avisar(tx, esc, { id: `fin-nota-${r.id}-${r.tentativas}`, cliente_id: r.cliente_id, titulo: 'NFS-e rejeitada', corpo: String(l.motivo), acao: { modulo: 'financeiro', cobranca_id: r.cobranca_id } })
+      if (ev) await evento(b, tx, esc, { nome: l.situacao === 'cancelada' ? 'nfse.escritorio.cancelada' : 'nfse.escritorio.emitida', ferramenta: 'nfse.escritorio.emitir', cliente_id: r.cliente_id, resultado_ref: r.id, texto: ev })
+    })
+  try {
+    if (r.emissao === 'cancelando') {
+      const id = r.id_externo ?? (await b.notas.consultar({ escritorio_id: esc, chave: r.chave_emissao }))?.id_externo
+      if (id) await b.notas.cancelar({ escritorio_id: esc, id_externo: id, motivo: r.motivo ?? 'Cancelada pelo escritório' })
+      await marcar({ situacao: 'cancelada', emissao: 'cancelada' }, `NFS-e ${r.numero} cancelada`)
+      return
+    }
+    const antes = r.emissao === 'pendente' ? null : await b.notas.consultar({ escritorio_id: esc, chave: r.chave_emissao })
+    const n = antes ?? (await b.notas.emitir({ escritorio_id: esc, chave: r.chave_emissao, tomador: { nome: r.nome, documento: soDigitos(r.documento) }, competencia: r.competencia, codigo_servico: r.codigo, descricao: `${r.servico} ${r.competencia}`, valor_centavos: deReais(r.valor), moeda: 'BRL', retencoes: r.retencoes }))
+    await marcar({ situacao: 'emitida', emissao: 'emitida', numero: n.numero, id_externo: n.id_externo, motivo: null }, `NFS-e ${n.numero} emitida: ${emReais(deReais(r.valor))}`)
+  } catch (x) {
+    if (r.emissao !== 'cancelando' && x instanceof ErroConector && (x.codigo === 'RECUSADO' || x.codigo === 'ENTRADA_INVALIDA')) {
+      await marcar({ situacao: 'rejeitada', emissao: 'rejeitada', motivo: mensagemDe(x) })
+      return
+    }
+    if (r.emissao !== 'cancelando') await marcar({ emissao: 'em_duvida', motivo: mensagemDe(x) })
+    throw x
+  }
+}
+
+/* ---------- Régua ---------- */
+
+/** Anda a régua de um escritório. Só depois de aprovada uma vez; um passo por cobrança, nunca em rajada. */
+export async function andarRegua(b: Base, j: { escritorio_id: string }) {
+  const esc = j.escritorio_id
+  const cfg = await comEscritorio(b.sql, esc, async (tx) => {
+    const [p] = await tx`select regua, regua_aprovada_em from politica_financeira where arquivado_em is null limit 1`
+    const [e] = await tx`select configuracao->'envio_ao_cliente'->>${CATEGORIA_COBRANCA} as modo from escritorio where id = ${esc}`
+    return p?.regua_aprovada_em ? { regua: p.regua as PassoRegua[], modo: ['automatico', 'desligado'].includes(e?.modo) ? (e!.modo as string) : 'cartao', aprovadores: await aprovadoresSql(tx) } : null
+  })
+  if (!cfg) return 0
+  const d = hoje()
+  const limite = new Date(Date.parse(`${d}T12:00:00Z`) - Math.min(0, ...cfg.regua.map((p) => p.dias)) * 864e5).toISOString().slice(0, 10)
+  let feitos = 0
+  let apos = { v: '0001-01-01', id: '' }
+  for (;;) {
+    const cs = await comEscritorio(b.sql, esc, (tx) => tx`
+      select id, vencimento::text as vencimento from cobranca where situacao in ('emitida','paga_parcial','em_acordo') and vencimento <= ${limite} and (vencimento, id) > (${apos.v}::date, ${apos.id})
+      and situacao <> 'em_acordo' and (regua_pausada_ate is null or regua_pausada_ate < ${d}) order by vencimento, id limit 200`)
+    if (!cs.length) break
+    for (const c of cs) if (passoDeHoje(cfg.regua, c.vencimento, d)) feitos += await comEscritorio(b.sql, esc, (tx) => darPasso(b, tx, esc, c.id, d, cfg))
+    apos = { v: cs.at(-1)!.vencimento, id: cs.at(-1)!.id }
+  }
+  return feitos
+}
+
+async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: string, cfg: { regua: PassoRegua[]; modo: string; aprovadores: { id: string; papel: string }[] }): Promise<number> {
+  const [c] = await tx`select c.*, k.nome as cliente_nome from cobranca c join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id where c.id = ${cobranca_id} for update of c`
+  // Pagou, pausou ou virou acordo entre a lista e agora.
+  if (!c || (c.situacao !== 'emitida' && c.situacao !== 'paga_parcial') || (c.regua_pausada_ate && dia(c.regua_pausada_ate) >= d) || c.extras?.acordo) return 0
+  const vencimento = dia(c.vencimento)
+  const p = passoDeHoje(cfg.regua, vencimento, d)
+  if (!p) return 0
+  const passo: L = { id: novoId('pr'), cobranca_id: c.id, cliente_id: c.cliente_id, passo: p.id, dias: p.dias, vencimento }
+  const [novo] = await tx`insert into passo_regua (escritorio_id, id, cobranca_id, cliente_id, passo, dias, vencimento, situacao) values (${esc}, ${passo.id}, ${c.id}, ${c.cliente_id}, ${p.id}, ${p.dias}, ${vencimento}, 'avisado') on conflict (escritorio_id, cobranca_id, passo, vencimento) do nothing returning id`
+  if (!novo) return 0
+  // O passo novo toma o lugar do que ainda esperava decisão.
+  await tx`update cartao_aprovacao set status = 'cancelado', comentario = 'A régua andou para o passo seguinte.' where status = 'pendente' and id in (select cartao_id from passo_regua where cobranca_id = ${c.id} and situacao = 'cartao')`
+  await tx`update passo_regua set situacao = 'cancelado' where cobranca_id = ${c.id} and situacao = 'cartao'`
+
+  const falta = deReais(c.valor) - deReais(c.valor_pago)
+  const contar = (situacao: string, l: L = {}) => mudar(tx, 'passo_regua', passo.id, { situacao, ...l })
+  const registrar = (texto: string, dados: L = {}) => evento(b, tx, esc, { nome: 'cobranca.regua', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, resultado_ref: c.id, texto: `Régua de ${c.numero} (${p.dias >= 0 ? `D+${p.dias}` : `D${p.dias}`}): ${texto}`, argumentos_resumo: { passo: p.id, ...dados } })
+  const aviso = (titulo: string, corpo: string) => avisar(tx, esc, { id: `fin-regua-${passo.id}`, cliente_id: c.cliente_id, titulo, corpo, prioridade: 'normal', acao: { modulo: 'financeiro', cobranca_id: c.id } })
+  await tx`update cobranca set regua_etapa = ${p.id} where id = ${c.id}`
+
+  if (p.quem === 'administrador') {
+    // A pausa parcial só depois do aviso formal; se ele não saiu, é ele que se propõe de novo.
+    const medida = p.tom === 'pausa' && c.aviso_formal_em ? 'pausa_parcial' : 'aviso_formal'
+    if (medida === 'aviso_formal' && c.aviso_formal_em) return 0
+    const adms = cfg.aprovadores.filter((a) => a.papel === 'administrador').map((a) => a.id)
+    if (!adms.length) return 0
+    const resumo = medida === 'pausa_parcial' ? `Pausa parcial de ${c.cliente_nome} por ${c.numero} (${emReais(falta)} em aberto). Obrigações, prazos legais, guias e documentos devidos continuam` : `Aviso formal de débito a ${c.cliente_nome}: ${c.numero}, ${emReais(falta)} em aberto desde ${dataCurta(vencimento)}`
+    const cartao = await pedirCartao(tx, esc, { ferramenta: 'suspensao.aplicar', nome: 'suspensao.aplicar', entrada: { cobranca_id: c.id, medida }, resumo, pode_aprovar: adms, cliente_id: c.cliente_id })
+    await contar('cartao', { cartao_id: cartao })
+    await registrar(`${medida === 'pausa_parcial' ? 'pausa parcial' : 'aviso formal'} esperando o Administrador`, { cartao_id: cartao })
+    return 1
+  }
+  if (p.tom === 'gestor') {
+    await aviso(`${c.cliente_nome} está com atraso`, `${c.numero}: ${emReais(falta)} em aberto desde ${dataCurta(vencimento)}.`)
+    await registrar('aviso à gestão')
+    return 1
+  }
+  const [cv] = await tx`select id, canal_resposta_atual, pessoa_id from conversa where cliente_id = ${c.cliente_id} and arquivado_em is null order by ultima_mensagem_em desc limit 1`
+  const [pc] = await tx`select p.linha_digitavel, p.pix_copia_cola, e.url from parcela p left join emissao_cobranca e on e.escritorio_id = p.escritorio_id and e.parcela_id = p.id and e.situacao = 'emitida' where p.cobranca_id = ${c.id} and p.situacao = 'aberta' order by p.numero limit 1`
+  const modo = p.quem === 'gestor' ? (cfg.modo === 'desligado' ? 'desligado' : 'cartao') : cfg.modo
+  const parado = modo === 'desligado' ? 'desligado' : !cv ? 'sem_conversa' : !(pc?.linha_digitavel || pc?.pix_copia_cola || pc?.url) ? 'avisado' : null
+  if (parado) {
+    const porque = parado === 'desligado' ? 'o envio desta categoria está desligado' : parado === 'sem_conversa' ? 'o cliente não tem conversa no CRM' : 'ainda não há boleto nem Pix emitido'
+    await contar(parado)
+    await aviso(`Lembrete de cobrança não enviado a ${c.cliente_nome}`, `${c.numero}: ${porque}.`)
+    await registrar(`sem envio: ${porque}`)
+    return 1
+  }
+  const [pessoa] = cv!.pessoa_id ? await tx`select nome from pessoa where id = ${cv!.pessoa_id}` : []
+  const texto = textoDoPasso({ texto: p.texto, contato: String(pessoa?.nome ?? c.cliente_nome).split(' ')[0]!, competencia: c.competencia, vencimento, linha_digitavel: pc!.linha_digitavel, pix_copia_cola: pc!.pix_copia_cola, url: pc!.url })
+  if (modo === 'cartao') {
+    const quem = cfg.aprovadores.map((a) => a.id)
+    if (!quem.length) return 0
+    const cartao = await pedirCartao(tx, esc, { ferramenta: 'cobranca.pausar_regua', nome: 'cobranca.enviar_lembrete', entrada: { cobranca_id: c.id, passo_id: passo.id, texto }, resumo: `Enviar a ${c.cliente_nome} (${c.numero}, ${emReais(falta)}): ${texto}`, pode_aprovar: quem, cliente_id: c.cliente_id })
+    await contar('cartao', { cartao_id: cartao })
+    await registrar('mensagem esperando aprovação', { cartao_id: cartao })
+    return 1
+  }
+  const m = { id: novoId('ms'), conversa_id: cv!.id, direcao: 'saida', canal: canalDe(cv!.canal_resposta_atual), autor_tipo: 'sistema', autor_id: null, corpo: texto, extras: { tipo: 'mensagem_padronizada', categoria: CATEGORIA_COBRANCA, modo, cobranca_id: c.id } }
+  await inserir(tx, esc, 'mensagem', [m])
+  await contar('enviado', { mensagem_id: m.id })
+  await registrar('mensagem enviada na conversa do cliente', { mensagem_id: m.id })
+  return 1
+}
+
+/** Cartão no formato do executor: aprovar roda a ferramenta tipada com o perfil de quem aprovou. */
+async function pedirCartao(tx: Tx, esc: string, o: { ferramenta: string; nome: string; entrada: L; resumo: string; pode_aprovar: string[]; cliente_id: string }) {
+  const comando = { tipo: 'operacao', operacao: `financeiro.${o.nome}`, argumentos: [o.entrada], ids: [] }
+  const id = novoId('ca')
+  await tx`
+    insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pode_aprovar, status, expira_em)
+    values (${esc}, ${id}, ${o.ferramenta}, ${tx.json({ rotulo: o.nome, comando, alvo: { setor_id: SETOR, cliente_id: o.cliente_id }, confiavel: true, entrada: o.entrada, versoes: {}, executa_como: 'decisor' } as never)}, ${hashDoComando(o.nome, comando)}, ${o.resumo}, 'sistema', ${o.pode_aprovar}, 'pendente', now() + interval '5 days')`
+  return id
+}
+
+/* ---------- Varredura ---------- */
+
+/** O que ficou para trás num escritório (fila fora, conexão ligada depois, queda no meio) volta à fila. */
+export async function varrerEscritorio(b: Base, j: { escritorio_id: string }) {
+  const esc = j.escritorio_id
+  await comEscritorio(b.sql, esc, async (tx) => {
+    const emissoes = await tx`
+      select m.id from emissao_cobranca m where (
+        (m.situacao = 'pendente' and exists (select 1 from conexao_cobranca c where c.situacao = 'ativa'))
+        or (m.situacao = 'emitindo' and m.atualizado_em < now() - ${ARRENDAMENTO}::interval)
+        or (m.situacao in ('em_duvida','cancelar') and (m.erro_codigo is null or m.erro_codigo in ('SEM_CONEXAO','NAO_VALE_NO_PROVEDOR'))))
+        and m.atualizado_em < now() - interval '1 minute' order by m.criado_em limit 500`
+    for (const e of emissoes) await enfileirar(b.boss, tx, FILAS_FIN.emitir, { escritorio_id: esc, emissao_id: e.id })
+    const avisos = await tx`select id from evento_provedor where situacao in ('recebido','falhou') and atualizado_em < now() - interval '1 minute' and criado_em > now() - interval '7 days' order by criado_em limit 500`
+    for (const e of avisos) await enfileirar(b.boss, tx, FILAS_FIN.aviso, { escritorio_id: esc, evento_id: e.id })
+    const lotes = await tx`select id from lote_faturamento where situacao = 'aprovado' and atualizado_em < now() - interval '5 minutes' limit 5`
+    for (const l of lotes) await enfileirar(b.boss, tx, FILAS_FIN.lote, { escritorio_id: esc, lote_id: l.id })
+    if (b.notas) {
+      const notas = await tx`select id from nota_servico_escritorio where emissao in ('pendente','emitindo','em_duvida','cancelando') and atualizado_em < now() - interval '2 minutes' order by criado_em limit 500`
+      for (const n of notas) await enfileirar(b.boss, tx, FILAS_FIN.nota, { escritorio_id: esc, nota_id: n.id })
+    }
+  })
+}
+
+/** Um job por escritório com trabalho: um não atrasa o outro. */
+export async function distribuir(b: Base, fila: string) {
+  const es = await b.sql.begin(async (tx) => {
+    await tx`select set_config('role', 'api_executor', true)`
+    return tx`select escritorio_id from heild_interno.escritorios_do_financeiro()`
+  })
+  for (const e of es) await b.boss.send(fila, { escritorio_id: e.escritorio_id })
+  return es.length
+}
