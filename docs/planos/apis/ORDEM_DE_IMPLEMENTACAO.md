@@ -270,3 +270,15 @@ O modelo A do SERPRO continua sendo a maior alavanca: com 1.000 escritórios, a 
 | Agente local | Critérios do [`ARMAZENAMENTO.md`](ARMAZENAMENTO.md), 3.4: índice em < 24 h, mudança em até 15 min, busca sob demanda < 10 s, nenhuma escrita fora da pasta da Heild, revogação em < 1 min |
 | Operação de processo | Casos de gabarito passando; resposta compacta abaixo do teto |
 | App do cliente | Teste de vazamento: uma pessoa do cliente A nunca lê dado do cliente B nem do escritório |
+
+---
+
+## Adendo: entregas desenvolvidas em paralelo (22/12/2026)
+
+Decisão do dono de 22/12/2026 (retomar o desenvolvimento com várias sessões ao mesmo tempo), registrada pela coordenação.
+
+- **O que muda:** a sequência E1 a E9 de 2.1 continua valendo como ordem de **pronto** (cada entrega só conta quando passa no critério, e o piloto começa em bloco depois da E9). O **desenvolvimento** das entregas que não dependem uma da outra passa a correr em paralelo: E2 (arquivos e app do cliente), E4 (cofre, estrutura de conectores, captura de notas e agente local), E6 (CRM, WhatsApp e e-mail), E7 (Timesheet, Financeiro e extensão) e o MCP aberto da E8, mais os conectores de fontes públicas gratuitas do catálogo.
+- **O que não muda:** a E1 e a E3 já estão cumpridas e são a base de todas. Nada é ligado a serviço externo de verdade sem a credencial e o contrato de 2.3: cada conector entra testado contra simulador, com a resposta validada por esquema, e pronto para ligar por configuração. Os critérios de pronto que pedem dado real (um mês de notas conferido no portal, dois números estáveis por 14 dias, cobrança baixada em produção, extensão publicada) continuam abertos até os itens de fora chegarem.
+- **Fica para a onda seguinte,** por depender de fora: Integra Contador, InfoSimples, eSocial e Reinf (E5), conectores de armazenamento em nuvem com conta de desenvolvedor, cores, assinatura eletrônica (E8), BPO com ERPs, e o endurecimento (E9).
+- **Como está dividido:** [`../../coordenacao/ONDA_2.md`](../../coordenacao/ONDA_2.md) (trilhas, posse de pastas e regras de entrega).
+
