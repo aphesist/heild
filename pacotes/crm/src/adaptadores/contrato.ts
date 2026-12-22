@@ -20,13 +20,15 @@ export type EventoCanal =
       em: Date
       nome: string | null
       telefone: string | null
+      /** O número da sessão que recebeu, quando o fornecedor diz. */
+      numero?: string | null
       /** `rfc_id`: o Message-ID, que a resposta cita para o fio não se partir no cliente. */
       email?: { assunto: string; fio: string; rfc_id: string | null }
     }
   | { tipo: 'entrega'; id: string; situacao: 'enviada' | 'entregue' | 'lida' | 'falhou'; referencia: string | null; erro: { codigo: string; mensagem: string } | null; em: Date }
   | { tipo: 'apagada'; id: string; em: Date }
   | { tipo: 'editada'; id: string; texto: string; em: Date }
-  | { tipo: 'sessao'; situacao: SituacaoSessao; motivo: string | null; restricao: Restricao | null; em: Date }
+  | { tipo: 'sessao'; situacao: SituacaoSessao; motivo: string | null; restricao: Restricao | null; em: Date; numero?: string | null }
 
 export type SituacaoSessao = 'conectando' | 'aguardando_qr' | 'conectado' | 'caido' | 'desligado'
 export interface Restricao {
@@ -89,5 +91,6 @@ export interface AdaptadorCanal {
   conectar(x: ContextoCanal): Promise<{ situacao: SituacaoSessao; endereco?: string }>
   qr?(x: ContextoCanal): Promise<{ mime: string; base64: string } | null>
   desconectar?(x: ContextoCanal): Promise<void>
-  saude(x: ContextoCanal): Promise<{ situacao: SituacaoSessao; motivo: string | null; restricao: Restricao | null }>
+  /** `numero`: o que está de fato na sessão, quando o fornecedor diz (só vale se for o do cadastro). */
+  saude(x: ContextoCanal): Promise<{ situacao: SituacaoSessao; motivo: string | null; restricao: Restricao | null; numero?: string | null }>
 }

@@ -27,7 +27,7 @@ const Mensagem = z.looseObject({
   replyTo: z.looseObject({ id: z.string() }).nullish(),
   _data: z.unknown().optional(),
 })
-const Evento = z.looseObject({ id: z.string().min(1), timestamp: z.number(), session: z.string().min(1), event: z.string().min(1), payload: z.looseObject({}) })
+const Evento = z.looseObject({ id: z.string().min(1), timestamp: z.number(), session: z.string().min(1), event: z.string().min(1), me: z.looseObject({ id: z.string() }).nullish(), payload: z.looseObject({}) })
 const Bloqueio = z.looseObject({ isActive: z.boolean(), enforcementType: z.string().nullish(), timeEnforcementEnds: z.number().nullish() })
 const EstadoSessao = z.looseObject({
   status: Status,
@@ -125,6 +125,7 @@ export function adaptadorWaha(base = process.env.HEILD_WAHA_URL ?? 'http://wa-ga
     normalizar({ tipo, conteudo }): EventoCanal | null {
       const e = Evento.parse(conteudo)
       const em = new Date(e.timestamp)
+      const numero = e.me ? numeroDe(e.me.id) : null
       if (tipo === 'message' || tipo === 'message.any') {
         const m = Mensagem.parse(e.payload)
         const chat = chatDaMensagem(m)
@@ -133,7 +134,7 @@ export function adaptadorWaha(base = process.env.HEILD_WAHA_URL ?? 'http://wa-ga
         if (!m.body?.trim() && !midia.length) return null
         return {
           tipo: 'mensagem', id: curto(m.id), chat_id: chat, de_mim: m.fromMe, pela_api: m.fromMe && m.source === 'api', referencia: null, texto: m.body ?? '', midias: midia,
-          responde_a: m.replyTo ? curto(m.replyTo.id) : null, em: new Date(m.timestamp * 1000), nome: m.fromMe ? null : nomeDe(m), telefone: numeroDe(chat) ?? numeroAoLado(m),
+          responde_a: m.replyTo ? curto(m.replyTo.id) : null, em: new Date(m.timestamp * 1000), nome: m.fromMe ? null : nomeDe(m), telefone: numeroDe(chat) ?? numeroAoLado(m), numero,
         }
       }
       if (tipo === 'message.ack') {
@@ -156,7 +157,7 @@ export function adaptadorWaha(base = process.env.HEILD_WAHA_URL ?? 'http://wa-ga
         const trava = s.data?.reachoutTimelock
         const teto = s.data?.messageCapping?.cappingStatus
         const restricao: Restricao | null = trava?.isActive ? { codigo: '463', ate: trava.timeEnforcementEnds ? new Date(trava.timeEnforcementEnds * 1000) : null } : teto === 'CAPPED' ? { codigo: '475', ate: null } : null
-        return { tipo: 'sessao', situacao: SITUACAO[s.status], motivo: MOTIVO[s.status] ?? null, restricao, em }
+        return { tipo: 'sessao', situacao: SITUACAO[s.status], motivo: MOTIVO[s.status] ?? null, restricao, em, numero: s.status === 'WORKING' ? numero : null }
       }
       return null
     },
@@ -235,7 +236,7 @@ export function adaptadorWaha(base = process.env.HEILD_WAHA_URL ?? 'http://wa-ga
     async saude(x) {
       const s = await estado(x)
       if (!s) return { situacao: 'caido', motivo: 'A sessão não existe no gateway.', restricao: null }
-      return { situacao: SITUACAO[s.status], motivo: MOTIVO[s.status] ?? null, restricao: null }
+      return { situacao: SITUACAO[s.status], motivo: MOTIVO[s.status] ?? null, restricao: null, numero: s.me ? numeroDe(s.me.id) : null }
     },
   }
 }

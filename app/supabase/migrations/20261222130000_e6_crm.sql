@@ -100,6 +100,9 @@ create table public.canal (
 -- Um número (ou caixa) ligado uma vez só na plataforma: o webhook acha o canal por aqui.
 -- Só vale para canal ligado (o conectar prova a posse): cadastrar o número de outro não o reserva.
 create unique index canal_por_ref on public.canal (conector, ref_externa) where arquivado_em is null and situacao not in ('nao_conectado', 'desligado');
+-- E o número em si, em qualquer escritório ou provedor, depois de provado (o celular leu o QR ou a
+-- credencial é dele): `conectado_em` só nasce com a prova, então pedir para ligar não reserva nada.
+create unique index canal_provado on public.canal (endereco) where arquivado_em is null and conectado_em is not null and situacao not in ('nao_conectado', 'desligado');
 -- O mesmo número nunca nos dois provedores (WHATSAPP.md, resumo 7).
 create unique index canal_por_endereco on public.canal (escritorio_id, endereco) where arquivado_em is null;
 create unique index canal_principal on public.canal (escritorio_id, (conector in ('gmail', 'graph', 'email_local'))) where principal and arquivado_em is null;
@@ -274,6 +277,8 @@ create index conversa_recentes on public.conversa (escritorio_id, ultima_mensage
 create index conversa_do_contato on public.conversa (escritorio_id, canal_id, identidade_id, ultima_mensagem_em desc) where canal_id is not null;
 create index conversa_por_fio on public.conversa (escritorio_id, canal_id, fio_externo, ultima_mensagem_em desc) where fio_externo is not null;
 create index conversa_do_responsavel on public.conversa (escritorio_id, responsavel_id, ultima_mensagem_em desc) where responsavel_id is not null and arquivado_em is null;
+create index conversa_da_tarefa on public.conversa (escritorio_id, tarefa_id) where tarefa_id is not null;
+create index documento_da_mensagem on public.documento (escritorio_id, mensagem_id) where mensagem_id is not null;
 create index conversa_aguardando on public.conversa (aguardando_ate) where aguardando_ate is not null;
 create index mensagem_da_conversa on public.mensagem (escritorio_id, conversa_id, criado_em desc, id desc);
 -- A mesma mensagem do provedor nunca entra duas vezes, venha por que evento vier.
@@ -385,6 +390,10 @@ create trigger tocar before update on public.execucao_fluxo for each row execute
 -- O webhook chega sem sessão e o worker cuida de todos os escritórios: estas funções devolvem só
 -- ids (nunca conteúdo); o trabalho em si roda sob a RLS do escritório.
 
+create or replace function heild_interno.crm_endereco_em_uso(p_endereco text, p_canal_id text) returns boolean
+  language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.canal c where c.endereco = p_endereco and c.id <> p_canal_id and c.arquivado_em is null and c.conectado_em is not null and c.situacao not in ('nao_conectado', 'desligado'))
+$$;
 create or replace function heild_interno.crm_canal_por_ref(p_conector text, p_ref text)
 returns table (escritorio_id text, canal_id text)
 language sql stable security definer set search_path = public as $$
@@ -442,7 +451,7 @@ $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['crm_canal_por_ref(text, text)', 'crm_entradas_pendentes(integer)', 'crm_canais_com_saida(integer)', 'crm_entregas_presas(integer)', 'crm_fluxos_vencidos(integer)', 'crm_aguardando_vencidas(integer)', 'crm_canais(text[])'] loop
+  foreach f in array array['crm_canal_por_ref(text, text)', 'crm_endereco_em_uso(text, text)', 'crm_entradas_pendentes(integer)', 'crm_canais_com_saida(integer)', 'crm_entregas_presas(integer)', 'crm_fluxos_vencidos(integer)', 'crm_aguardando_vencidas(integer)', 'crm_canais(text[])'] loop
     execute format('revoke all on function heild_interno.%s from public', f);
     execute format('grant execute on function heild_interno.%s to api_executor', f);
   end loop;

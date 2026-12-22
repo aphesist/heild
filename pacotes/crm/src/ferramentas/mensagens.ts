@@ -1,0 +1,285 @@
+import { z } from 'zod'
+import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
+import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modosDeEnvio } from '@heild/integrantes'
+import { ehEmail, type Canal } from '../canal.ts'
+import { alvoDa, canalDoSetor, contatoDaIdentidade, criarConversa, lerConversa, quemFala, responsavelDaCarteira, type Contato, type Conversa } from '../conversa.ts'
+import { ErroConector } from '../externo.ts'
+import { ferramentaCrm, Id, setoresVisiveis, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
+import { chaveTelefone, cortar, normal } from '../texto.ts'
+import { canalParaResponder, conferirAnexos, conferirEnvio, conferirTexto, mandar, Setor, Texto, umaConversa } from './conversas.ts'
+
+const Variavel = z.string().regex(/^[a-z][a-z0-9_]{0,30}$/)
+/** O valor não pode virar o texto: uma linha curta, para a mensagem padronizada continuar padronizada. */
+const Valor = z.string().trim().min(1).max(200).regex(/^[^\n\r{}]*$/, 'Uma linha, sem chaves.')
+
+export function preencher(modelo: { textos: string[]; variaveis: string[] }, valores: Record<string, string>, qual: number): string {
+  const falta = modelo.variaveis.find((v) => !valores[v])
+  if (falta) throw new ErroRegra('FALTA_VARIAVEL', `Falta preencher {${falta}}.`, 'variaveis')
+  const sobra = Object.keys(valores).find((v) => !modelo.variaveis.includes(v))
+  if (sobra) throw new ErroRegra('VARIAVEL_DESCONHECIDA', `O modelo não usa {${sobra}}.`, 'variaveis')
+  return modelo.textos[qual % modelo.textos.length]!.replace(/\{([a-z0-9_]+)\}/g, (_, v: string) => valores[v] ?? `{${v}}`)
+}
+const soma = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)
+
+interface Destino { conversa: Conversa | null; contato: Contato | null; setor_id: string; cliente_id: string | null }
+type Modelo = { id: string; nome: string; setor_id: string; textos: string[]; variaveis: string[]; nome_externo: string | null; categoria: string | null; idioma: string }
+
+export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
+  return [
+    ferramentaCrm(d, {
+      nome: 'mensagem.enviar_modelo',
+      descricao: 'Envia ao cliente uma mensagem padronizada do escritório, com as variáveis preenchidas. Do integrante, segue o modo da categoria: cartão, automático ou desligado.',
+      meta: { nivel: 'executar', irreversivel: true, exige_aprovacao: 'se_integrante' },
+      entrada: z
+        .object({ conversa_id: Id.optional(), identidade_id: Id.optional(), setor: Setor.optional(), modelo_id: Id, variaveis: z.record(Variavel, Valor).default({}), documento_ids: z.array(Id).max(5).default([]), quando: z.iso.datetime({ offset: true }).optional(), em_lote: z.boolean().default(false) }),
+      carregar: async (tx, e): Promise<{ alvo: { setor_id: string; cliente_id: string | null }; s: Destino & { modelo: Modelo } }> => {
+        const [m] = await tx`select id, nome, setor_id, textos, variaveis, nome_externo, categoria, idioma from modelo_mensagem where id = ${e.modelo_id} and arquivado_em is null`
+        if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Modelo de mensagem não encontrado.', 'modelo_id')
+        const modelo = m as unknown as Modelo
+        if (e.conversa_id) {
+          const c = await lerConversa(tx, e.conversa_id)
+          return { alvo: alvoDa(c), s: { conversa: c, contato: null, setor_id: c.setor_id, cliente_id: c.cliente_id, modelo } }
+        }
+        if (!e.identidade_id) throw new ErroRegra('FALTA_CAMPO', 'Diga a conversa ou o contato.', 'conversa_id')
+        const k = await contatoDaIdentidade(tx, e.identidade_id)
+        const setor_id = e.setor ?? modelo.setor_id
+        return { alvo: { setor_id, cliente_id: k.cliente_id }, s: { conversa: null, contato: k, setor_id, cliente_id: k.cliente_id, modelo } }
+      },
+      resumo: (e, s) => `Enviar ao cliente o modelo “${s.modelo.nome}”: “${cortar(preencher(s.modelo, e.variaveis, 0), 200)}”`,
+      quem_aprova: (s) => ({ responsavel_id: s.conversa?.responsavel_id ?? null, setor_id: s.setor_id }),
+      dispensa_cartao: async (tx, _e, s) => {
+        const c = CategoriaEnvio.safeParse(s.modelo.categoria)
+        if (!c.success) return false
+        const modo = (await modosDeEnvio(tx))[c.data]
+        if (modo === 'desligado') throw new ErroRegra('ENVIO_DESLIGADO', `O envio de "${CATEGORIAS_DE_ENVIO[c.data].nome}" pela IA está desligado: o aviso fica com uma pessoa.`)
+        return modo === 'automatico'
+      },
+      executar: async ({ tx, ctx, e, s, aprovada_por, evento }) => {
+        const texto = preencher(s.modelo, e.variaveis, soma(`${s.conversa?.id ?? e.identidade_id}:${d.agora().toISOString().slice(0, 10)}`))
+        conferirTexto(texto)
+        let c = s.conversa && s.conversa.status !== 'resolvida' ? s.conversa : null
+        if (s.conversa && !c && s.conversa.motivo_resolucao === 'transferida') throw new ErroRegra('CONVERSA_RESOLVIDA', 'Esta conversa foi transferida: aqui ela é só leitura.', 'conversa_id')
+        let canal: Canal
+        if (c) canal = await canalParaResponder(tx, c)
+        else {
+          const k = s.contato ?? (await contatoDaIdentidade(tx, s.conversa!.identidade_id ?? ''))
+          const [i] = await tx`select tipo from identidade where id = ${k.identidade_id}`
+          const email = i!.tipo === 'email'
+          const doSetor = await canalDoSetor(tx, s.setor_id, email)
+          if (!doSetor) throw new ErroRegra('SEM_CANAL', email ? 'O setor não tem caixa de e-mail ligada.' : 'O setor não tem número de WhatsApp ligado.')
+          canal = doSetor
+          // Já há conversa aberta com o contato neste canal e setor? O aviso entra nela (um fio só).
+          const [ja] = await tx`select id from conversa where canal_id = ${canal.id} and identidade_id = ${k.identidade_id} and setor_id = ${s.setor_id} and status <> 'resolvida' and arquivado_em is null order by ultima_mensagem_em desc limit 1`
+          c = ja
+            ? await lerConversa(tx, String(ja.id))
+            : await criarConversa(tx, { canal, setor_id: s.setor_id, identidade_id: k.identidade_id, pessoa_id: k.pessoa_id, cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, lead_id: k.lead_id, responsavel_id: await responsavelDaCarteira(tx, k.cliente_id, s.setor_id), status: 'aguardando_cliente', etiquetas: ['triada'], origem: 'regra', assunto: s.modelo.nome })
+        }
+        const natureza = await conferirEnvio(d, tx, c, canal, { tem_modelo: Boolean(s.modelo.nome_externo) })
+        if (e.em_lote) {
+          // Muitos destinatários só com consentimento registrado (WHATSAPP.md, 3).
+          const [i] = await tx`select opt_in_em, opt_out_em from identidade where id = ${c.identidade_id}`
+          if (!i?.opt_in_em || i.opt_out_em) throw new ErroRegra('SEM_OPT_IN', 'O contato não autorizou receber avisos em lote.', 'identidade_id')
+        }
+        const anexos = await conferirAnexos(tx, c, e.documento_ids)
+        const quando = e.quando ? new Date(e.quando) : null
+        if (quando && quando.getTime() > d.agora().getTime() + 90 * 86_400_000) throw new ErroRegra('DATA_INVALIDA', 'Agende para no máximo 90 dias.', 'quando')
+        const { quem, autor } = quemFala(ctx, c.setor_id)
+        const mensagem_id = await mandar(tx, c, canal, quem, autor, texto, {
+          tipo: 'modelo', modelo_id: s.modelo.id, categoria: s.modelo.categoria, natureza: e.em_lote ? 'iniciada' : natureza, ...(e.em_lote ? { em_lote: true } : {}), ...(quando && quando > d.agora() ? { sair_em: quando.toISOString() } : {}), ...(aprovada_por ? { aprovada_por } : {}),
+          ...(s.modelo.nome_externo && canal.conector === 'whatsapp_cloud' ? { modelo: { nome: s.modelo.nome_externo, idioma: s.modelo.idioma, variaveis: s.modelo.variaveis.map((v) => e.variaveis[v]!) } } : {}),
+        }, anexos)
+        await evento({ nome: 'mensagem.enviar', texto: `${nomeDoAtor(ctx.ator)} enviou o modelo ${s.modelo.nome}`, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: c.id, argumentos_resumo: { conversa_id: c.id, mensagem_id, modelo_id: s.modelo.id, categoria: s.modelo.categoria, natureza, quando: e.quando ?? null, aprovada_por: aprovada_por?.usuario_id ?? null } })
+        return { mensagem_id, conversa_id: c.id, texto, entrega: 'na_fila' }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'modelo_mensagem.listar',
+      descricao: 'Mensagens padronizadas do escritório, com variáveis e categoria de envio.',
+      meta: { nivel: 'ler', setor: 'geral' },
+      mcp: true,
+      entrada: z.object({ setor: Setor.optional() }),
+      executar: async ({ tx, ctx, e }) => {
+        const v = await setoresVisiveis(tx, ctx, metadadosDoCatalogo('conversa.listar')!)
+        return { linhas: await tx`select id, nome, setor_id, textos, variaveis, nome_externo, categoria, idioma from modelo_mensagem where arquivado_em is null and setor_id = any(${[...v.livres, ...v.restritos]}) ${e.setor ? tx`and setor_id = ${e.setor}` : tx``} order by nome limit 200` }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'modelo_mensagem.salvar',
+      descricao: 'Cria ou muda uma mensagem padronizada do setor. Só quem gere o setor.',
+      meta: { nivel: 'executar', gestao: true },
+      entrada: z.object({ modelo_id: Id.optional(), setor: Setor, nome: z.string().trim().min(3).max(80), textos: z.array(z.string().trim().min(5).max(1024)).min(1).max(5), nome_externo: z.string().regex(/^[a-z0-9_]{1,512}$/).nullable().default(null), categoria: CategoriaEnvio.nullable().default(null), idioma: z.string().regex(/^[a-z]{2}(_[A-Z]{2})?$/).default('pt_BR'), arquivar: z.boolean().default(false) }),
+      carregar: async (tx, e, ctx) => {
+        if (e.modelo_id) {
+          const [m] = await tx`select setor_id from modelo_mensagem where id = ${e.modelo_id} for update`
+          if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Modelo não encontrado.', 'modelo_id')
+          // Trazer o modelo de outro setor exige gerir os dois.
+          const dec = autorizarFerramenta(ctx, { nome: 'modelo_mensagem.salvar', modulo: 'crm', nivel: 'executar', setor: 'alvo', gestao: true }, { setor_id: String(m.setor_id) })
+          if (!dec.permitido) throw new ErroPermissao('modelo_mensagem.salvar', dec.motivo)
+        }
+        return { alvo: { setor_id: e.setor }, s: null }
+      },
+      conferir: (ctx) => {
+        if (ctx.ator.tipo !== 'pessoa') throw new ErroPermissao('modelo_mensagem.salvar', 'Modelo de mensagem é escrito por uma pessoa.')
+      },
+      executar: async ({ tx, ctx, e, evento }) => {
+        const porTexto = e.textos.map((t) => [...new Set([...t.matchAll(/\{([^{}]*)\}/g)].map((x) => x[1]!))])
+        const ruim = porTexto.flat().find((v) => !Variavel.safeParse(v).success)
+        if (ruim !== undefined) throw new ErroRegra('VARIAVEL_INVALIDA', `A variável {${ruim}} só pode ter letras minúsculas, números e _.`, 'textos')
+        const variaveis = porTexto[0]!
+        // Redação que pede outra variável sairia incompleta em parte dos envios.
+        if (porTexto.some((x) => [...x].sort().join() !== [...variaveis].sort().join())) throw new ErroRegra('VARIAVEIS_DIFERENTES', 'Todas as redações usam as mesmas variáveis.', 'textos')
+        for (const t of e.textos) conferirTexto(t)
+        const [m] = e.modelo_id
+          ? await tx`update modelo_mensagem set nome = ${e.nome}, setor_id = ${e.setor}, textos = ${e.textos}, variaveis = ${variaveis}, nome_externo = ${e.nome_externo}, categoria = ${e.categoria}, idioma = ${e.idioma}, arquivado_em = ${e.arquivar ? d.agora() : null} where id = ${e.modelo_id} returning id`
+          : await tx`insert into modelo_mensagem (escritorio_id, nome, setor_id, textos, variaveis, nome_externo, categoria, idioma) values (${ctx.escritorio_id}, ${e.nome}, ${e.setor}, ${e.textos}, ${variaveis}, ${e.nome_externo}, ${e.categoria}, ${e.idioma}) returning id`
+        await evento({ nome: 'modelo_mensagem.salvar', texto: `Modelo de mensagem ${e.nome} ${e.arquivar ? 'arquivado' : 'guardado'}`, resultado_ref: String(m!.id), argumentos_resumo: { categoria: e.categoria, variaveis } })
+        return { modelo_id: m!.id, variaveis }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'mensagem.mover',
+      descricao: 'Leva uma mensagem que caiu na conversa errada para outra conversa da mesma pessoa.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ mensagem_id: Id, conversa_destino_id: Id }),
+      carregar: async (tx, e) => {
+        const [m] = await tx`select id, conversa_id, direcao, extras from mensagem where id = ${e.mensagem_id}`
+        if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Mensagem não encontrada.', 'mensagem_id')
+        // Trava as duas na mesma ordem sempre.
+        const ids = [String(m.conversa_id), e.conversa_destino_id].sort()
+        const l: Conversa[] = []
+        for (const id of new Set(ids)) l.push(await lerConversa(tx, id))
+        const origem = l.find((c) => c.id === m.conversa_id)!
+        return { alvo: alvoDa(origem), s: { m, origem, destino: l.find((c) => c.id === e.conversa_destino_id)! } }
+      },
+      executar: async ({ tx, ctx, e, s, evento }) => {
+        const dec = autorizarFerramenta(ctx, { nome: 'mensagem.mover', modulo: 'crm', nivel: 'executar', setor: 'alvo' }, alvoDa(s.destino))
+        if (!dec.permitido) throw new ErroPermissao('mensagem.mover', dec.motivo)
+        if (s.origem.id === s.destino.id) throw new ErroRegra('MESMA_CONVERSA', 'A mensagem já está nessa conversa.', 'conversa_destino_id')
+        if (!s.origem.pessoa_id || s.origem.pessoa_id !== s.destino.pessoa_id) throw new ErroRegra('OUTRA_PESSOA', 'Só se move mensagem entre conversas da mesma pessoa.', 'conversa_destino_id')
+        if (s.m.direcao !== 'entrada') throw new ErroRegra('SO_ENTRADA', 'Só se move mensagem recebida: a que saiu fica onde foi enviada.', 'mensagem_id')
+        await tx`update mensagem set conversa_id = ${s.destino.id}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ movida_de: s.origem.id, movida_por: idDoAtor(ctx.ator) } as never)} where id = ${e.mensagem_id}`
+        await tx`update conversa c set ultima_mensagem_em = coalesce((select max(criado_em) from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id and m.direcao <> 'nota_interna'), c.criado_em) where c.id = any(${[s.origem.id, s.destino.id]})`
+        await evento({ nome: 'mensagem.mover', texto: 'Mensagem levada a outra conversa da mesma pessoa', resultado_ref: s.destino.id, argumentos_resumo: { mensagem_id: e.mensagem_id, de: s.origem.id, para: s.destino.id } })
+        return { mensagem_id: e.mensagem_id, conversa_id: s.destino.id }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'mensagem.transcrever',
+      descricao: 'Transcreve o áudio de uma mensagem recebida, pelo serviço de transcrição ligado.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ mensagem_id: Id }),
+      carregar: async (tx, e) => {
+        const [m] = await tx`select id, conversa_id, transcricao, extras from mensagem where id = ${e.mensagem_id}`
+        if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Mensagem não encontrada.', 'mensagem_id')
+        return { alvo: alvoDa(await lerConversa(tx, String(m.conversa_id), false)), s: m }
+      },
+      fora: async (_e, ctx, m) => {
+        if (m.transcricao) return null
+        if (!d.transcrever) throw new ErroRegra('TRANSCRICAO_DESLIGADA', 'Ainda não há serviço de transcrição ligado.')
+        const [doc] = await comEscritorio(d.sql, ctx.escritorio_id, (tx) => tx`select caminho, mime from documento where mensagem_id = ${m.id} and mime like 'audio/%' order by criado_em limit 1`)
+        if (!doc) throw new ErroRegra('SEM_AUDIO', 'Esta mensagem não tem áudio guardado.', 'mensagem_id')
+        try {
+          return await d.transcrever({ bytes: await d.armazem.ler({ escritorio_id: ctx.escritorio_id, caminho: String(doc.caminho) }), mime: String(doc.mime) })
+        } catch (erro) {
+          if (erro instanceof ErroConector) throw new ErroRegra(erro.codigo, erro.message)
+          throw erro
+        }
+      },
+      executar: async ({ tx, e, s, r, evento }) => {
+        if (r === null) return { mensagem_id: e.mensagem_id, transcricao: s.transcricao }
+        const texto = cortar(r.trim(), 20_000)
+        await tx`update mensagem set transcricao = ${texto} where id = ${e.mensagem_id}`
+        await evento({ nome: 'mensagem.transcrever', texto: 'Áudio transcrito', resultado_ref: String(s.conversa_id), argumentos_resumo: { mensagem_id: e.mensagem_id, letras: texto.length } })
+        return { mensagem_id: e.mensagem_id, transcricao: texto }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'email.enviar',
+      descricao: 'Escreve um e-mail novo a um contato, pela caixa do setor. Para responder um e-mail recebido, use conversa.responder. Do integrante, vira cartão.',
+      meta: { nivel: 'executar', irreversivel: true, exige_aprovacao: 'se_integrante' },
+      entrada: z.object({ setor: Setor, identidade_id: Id, assunto: z.string().trim().min(3).max(200).regex(/^[^\r\n]*$/), texto: Texto, documento_ids: z.array(Id).max(5).default([]) }),
+      carregar: async (tx, e) => {
+        const k = await contatoDaIdentidade(tx, e.identidade_id)
+        return { alvo: { setor_id: e.setor, cliente_id: k.cliente_id }, s: k }
+      },
+      resumo: (e) => `Enviar e-mail “${e.assunto}”: “${cortar(e.texto, 160)}”`,
+      quem_aprova: () => ({ responsavel_id: null, setor_id: null }),
+      executar: async ({ tx, ctx, e, s: k, aprovada_por, evento }) => {
+        conferirTexto(e.texto)
+        const [i] = await tx`select tipo from identidade where id = ${e.identidade_id}`
+        if (i!.tipo !== 'email') throw new ErroRegra('IDENTIDADE_SEM_CANAL', 'Escolha um e-mail do contato.', 'identidade_id')
+        const canal = await canalDoSetor(tx, e.setor, true)
+        if (!canal || !ehEmail(canal)) throw new ErroRegra('SEM_CANAL', 'O setor não tem caixa de e-mail ligada.')
+        const dono = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : await responsavelDaCarteira(tx, k.cliente_id, e.setor)
+        const c = await criarConversa(tx, { canal, setor_id: e.setor, identidade_id: k.identidade_id, pessoa_id: k.pessoa_id, cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, lead_id: k.lead_id, responsavel_id: dono, status: 'aguardando_cliente', etiquetas: ['triada'], origem: 'pessoa', assunto: e.assunto })
+        const natureza = await conferirEnvio(d, tx, c, canal)
+        const anexos = await conferirAnexos(tx, c, e.documento_ids)
+        const { quem, autor } = quemFala(ctx, e.setor)
+        const mensagem_id = await mandar(tx, c, canal, quem, autor, e.texto, { assunto: e.assunto, natureza, ...(aprovada_por ? { aprovada_por } : {}) }, anexos)
+        await evento({ nome: 'mensagem.enviar', texto: `${nomeDoAtor(ctx.ator)} escreveu um e-mail: ${e.assunto}`, resultado_ref: c.id, argumentos_resumo: { conversa_id: c.id, mensagem_id, natureza, aprovada_por: aprovada_por?.usuario_id ?? null } })
+        return { mensagem_id, conversa_id: c.id, entrega: 'na_fila' }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'identidade.resolver',
+      descricao: 'De um número, e-mail, CPF ou nome, acha a pessoa, os clientes por quem ela responde e a conversa aberta.',
+      meta: { nivel: 'ler', setor: 'geral' },
+      mcp: true,
+      entrada: z.object({ busca: z.string().trim().min(3).max(120) }),
+      executar: async ({ tx, ctx, e }) => {
+        const v = await setoresVisiveis(tx, ctx, metadadosDoCatalogo('conversa.listar')!)
+        const so_digitos = e.busca.replace(/\D/g, '')
+        const cpf = so_digitos.length === 11 ? so_digitos : null
+        const chave = e.busca.includes('@') ? e.busca.toLowerCase() : so_digitos.length >= 8 ? chaveTelefone(e.busca) : null
+        const nome = !chave && normal(e.busca).length >= 3 ? `%${e.busca.replace(/[\\%_]/g, '\\$&')}%` : null
+        const l = await tx`
+          select p.id as pessoa_id, p.nome, p.tipo from pessoa p where p.arquivado_em is null and p.tipo <> 'equipe' and (
+            ${chave ? tx`p.id in (select pessoa_id from identidade where identidade_chave(tipo, valor) = ${chave} and ativa and arquivado_em is null)` : tx`false`} or ${cpf ? tx`regexp_replace(coalesce(p.cpf, ''), '\\D', '', 'g') = ${cpf}` : tx`false`} or ${nome ? tx`p.nome ilike ${nome}` : tx`false`})
+          order by p.nome, p.id limit 10`
+        const ids = l.map((x) => String(x.pessoa_id))
+        // Pessoa que só fala por cliente fora da carteira de quem busca não aparece.
+        const visivelCliente = v.livres.length ? tx`true` : tx`cc.cliente_id = any(${v.carteira})`
+        const clientes = await tx`select cc.pessoa_id, cl.id, cl.nome, ${visivelCliente} as visivel from contato_cliente cc join cliente cl on cl.escritorio_id = cc.escritorio_id and cl.id = cc.cliente_id where cc.pessoa_id = any(${ids}) and cc.arquivado_em is null order by cl.nome limit 100`
+        const identidades = await tx`select id, pessoa_id, tipo, valor, opt_in_em, opt_out_em, bloqueada_em from identidade where pessoa_id = any(${ids}) and tipo in ('telefone', 'whatsapp_id', 'email') and ativa and arquivado_em is null order by principal desc limit 100`
+        const conversas = await tx`select c.id, c.pessoa_id, c.setor_id, c.status from conversa c where c.pessoa_id = any(${ids}) and c.status <> 'resolvida' and c.arquivado_em is null and (c.setor_id = any(${v.livres}) or (c.setor_id = any(${v.restritos}) and (c.cliente_id is null or c.cliente_id = any(${v.carteira})))) order by c.ultima_mensagem_em desc limit 50`
+        const da = (x: Iterable<Record<string, unknown>>, id: unknown) => [...x].filter((y) => y.pessoa_id === id).map(({ pessoa_id: _p, visivel: _v, ...r }) => r)
+        const some = (id: unknown) => { const c = clientes.filter((x) => x.pessoa_id === id); return c.length > 0 && !c.some((x) => x.visivel) }
+        return { linhas: l.filter((p) => !some(p.pessoa_id)).map((p) => ({ ...p, clientes: da(clientes.filter((x) => x.visivel), p.pessoa_id), identidades: da(identidades, p.pessoa_id), conversas: da(conversas, p.pessoa_id) })) }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'identidade.bloquear',
+      descricao: 'Bloqueia (ou desbloqueia) o contato de uma conversa: o que ele mandar não entra mais, e nada sai para ele. Só quem gere o setor.',
+      meta: { nivel: 'executar', gestao: true },
+      entrada: z.object({ conversa_id: Id, bloquear: z.boolean().default(true), motivo: z.string().trim().min(3).max(200).optional() }),
+      carregar: umaConversa,
+      conferir: (ctx) => {
+        if (ctx.ator.tipo !== 'pessoa') throw new ErroPermissao('identidade.bloquear', 'Só quem gere o setor bloqueia um contato.')
+      },
+      executar: async ({ tx, ctx, e, s: c, evento }) => {
+        if (!c.identidade_id) throw new ErroRegra('SEM_CONTATO', 'A conversa não tem contato para bloquear.', 'conversa_id')
+        if (e.bloquear && !e.motivo) throw new ErroRegra('FALTA_CAMPO', 'Diga o motivo do bloqueio.', 'motivo')
+        await tx`update identidade set bloqueada_em = ${e.bloquear ? d.agora() : null}, bloqueada_motivo = ${e.bloquear ? e.motivo! : null}, bloqueada_por = ${e.bloquear ? idDoAtor(ctx.ator) : null} where id = ${c.identidade_id}`
+        await evento({ nome: e.bloquear ? 'identidade.bloquear' : 'identidade.desbloquear', texto: e.bloquear ? `Contato bloqueado: ${e.motivo}` : 'Contato desbloqueado', resultado_ref: c.identidade_id })
+        return { identidade_id: c.identidade_id, bloqueada: e.bloquear }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'identidade.registrar_consentimento',
+      descricao: 'Registra que o contato autorizou (ou deixou de autorizar) receber avisos, com o texto e a origem.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ conversa_id: Id, autorizou: z.boolean(), origem: z.string().trim().min(3).max(200) }),
+      carregar: umaConversa,
+      conferir: (ctx) => {
+        if (ctx.ator.tipo !== 'pessoa') throw new ErroPermissao('identidade.registrar_consentimento', 'O consentimento é registrado por uma pessoa.')
+      },
+      executar: async ({ tx, e, s: c, evento }) => {
+        if (!c.identidade_id) throw new ErroRegra('SEM_CONTATO', 'A conversa não tem contato.', 'conversa_id')
+        if (e.autorizou) await tx`update identidade set opt_in_em = ${d.agora()}, opt_in_origem = ${e.origem}, opt_out_em = null, opt_out_texto = null where id = ${c.identidade_id}`
+        else await tx`update identidade set opt_out_em = ${d.agora()}, opt_out_texto = ${cortar(e.origem, 60)} where id = ${c.identidade_id}`
+        await evento({ nome: e.autorizou ? 'opt_in.registrar' : 'opt_in.revogar', texto: e.autorizou ? 'Consentimento para avisos registrado' : 'Consentimento para avisos revogado', resultado_ref: c.identidade_id, argumentos_resumo: { conversa_id: c.id, origem: e.origem } })
+        return { identidade_id: c.identidade_id, autorizou: e.autorizou }
+      },
+    }),
+  ]
+}

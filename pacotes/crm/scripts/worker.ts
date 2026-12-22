@@ -1,0 +1,30 @@
+/**
+ * O worker com o CRM (E6): tudo do worker dos integrantes (B3) mais a entrada e a saída dos canais, os
+ * relógios do atendimento e a triagem de e-mail. É este que roda junto com a API quando há canal ligado.
+ *
+ * Uso: npm run worker -w @heild/crm   (DATABASE_URL padrão: o banco `heild` da API local)
+ * Variáveis: docs/backend/entregas/BE-E6.md.
+ */
+import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
+import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
+import { extensaoCrm, gesEmailTriar } from '../src/index.ts'
+
+const url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild'
+const real = fornecedorDoAmbiente()
+const crm = extensaoCrm()
+const p = await criarProcessos({
+  url,
+  modo: 'worker',
+  fornecedor: real?.fornecedor ?? new FornecedorDemonstracao(),
+  ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
+  procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar],
+  extensoes: [extensaoIntegrantes(), crm],
+})
+await p.iniciarWorkers()
+console.log(`Worker do CRM e dos integrantes no ar (${real ? 'modelo real' : 'operário de demonstração'}), banco ${new URL(url).pathname.slice(1)}.`)
+for (const sinal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(sinal, () => {
+    console.log(`${sinal}: terminando o que está em andamento`)
+    void crm.parar().then(() => p.parar({ graceful: true })).finally(() => process.exit(0))
+  })
+}

@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import { comEscritorio, ErroRegra, integranteDoSetor, type Tx } from '@heild/processos'
 import { dentroDoHorario, horarioDe, textoDoHorario, type HorarioAtendimento } from '@heild/integrantes'
-import type { AdaptadorCanal, Conector } from './adaptadores/contrato.ts'
+import type { AdaptadorCanal, Conector, SituacaoSessao } from './adaptadores/contrato.ts'
 import { criarHttp, type ContextoCanal } from './externo.ts'
 import { ctxSistema, type DepsCrm } from './nucleo.ts'
+import { chaveTelefone } from './texto.ts'
 
 export interface Canal {
   id: string
@@ -107,6 +108,11 @@ export async function situacaoDoAceite(tx: Tx, agora: Date, clausula = CLAUSULA_
 
 /* ---------- Situação do canal ---------- */
 
+/** O celular que leu o QR é o do cadastro? Outro número na sessão não envia nem recebe por este canal. */
+export const outroNumero = (c: Canal, numero: string | null | undefined) => Boolean(numero) && c.conector === 'whatsapp_web' && chaveTelefone(numero!) !== chaveTelefone(c.endereco)
+export const conforme = <S extends { situacao: Canal['situacao'] | SituacaoSessao; motivo: string | null; numero?: string | null }>(c: Canal, s: S): S =>
+  s.situacao === 'conectado' && outroNumero(c, s.numero) ? { ...s, situacao: 'caido', motivo: 'O celular que leu o QR é de outro número. Desligue o canal e leia de novo com o celular do número cadastrado.' } : s
+
 /** Muda a situação e grava o evento só quando muda de verdade. */
 export async function mudarSituacao(d: DepsCrm, tx: Tx, c: Canal, situacao: Canal['situacao'], motivo: string | null) {
   if (c.situacao === situacao) {
@@ -114,12 +120,24 @@ export async function mudarSituacao(d: DepsCrm, tx: Tx, c: Canal, situacao: Cana
     return
   }
   const primeira = situacao === 'conectado' && !c.conectado_em
+  if (primeira && (await enderecoEmUso(tx, c))) {
+    // Provado por outro escritório antes: aqui não liga, e o aviso não diz onde.
+    if (c.situacao === 'caido' && c.situacao_motivo === NUMERO_EM_USO) return
+    return mudarSituacao(d, tx, c, 'caido', NUMERO_EM_USO)
+  }
   await tx`
     update canal set situacao = ${situacao}, situacao_desde = now(), situacao_motivo = ${motivo}, alerta_queda_em = null,
       conectado_em = case when ${primeira} then now() else conectado_em end,
       aquecimento_ate = case when ${primeira && c.conector === 'whatsapp_web'} and aquecimento_ate is null then now() + make_interval(days => ${d.config.aquecimento_dias}) else aquecimento_ate end
     where id = ${c.id}`
   await d.eventos.gravar(tx, ctxSistema(c.escritorio_id, 'Canais'), { nome: `canal.${situacao === 'conectado' ? 'conectar' : situacao === 'caido' ? 'cair' : 'mudar_situacao'}`, ferramenta: 'canal.saude', nivel: 'executar', resultado: 'ok', texto: `${c.nome}: ${TEXTO_SITUACAO[situacao]}${motivo ? ` (${motivo})` : ''}`, setor: c.setor_entrada_id, resultado_ref: c.id, argumentos_resumo: { canal_id: c.id, de: c.situacao, para: situacao } })
+}
+export const NUMERO_EM_USO = 'Este número ou caixa já está ligado em outro lugar da Heild.'
+/** A trava por número deixa dois escritórios que provam o mesmo ao mesmo tempo um depois do outro. */
+export async function enderecoEmUso(tx: Tx, c: Canal): Promise<boolean> {
+  await tx`select pg_advisory_xact_lock(hashtextextended(${`canal:${c.endereco}`}, 0))`
+  const [r] = await tx`select heild_interno.crm_endereco_em_uso(${c.endereco}, ${c.id}) as em_uso`
+  return Boolean(r!.em_uso)
 }
 const TEXTO_SITUACAO: Record<Canal['situacao'], string> = { nao_conectado: 'não conectado', conectando: 'conectando', aguardando_qr: 'aguardando a leitura do QR', conectado: 'conectado', caido: 'fora do ar', pausado: 'pausado', desligado: 'desligado' }
 
@@ -155,7 +173,7 @@ export async function avisar(tx: Tx, escritorio_id: string, para: (string | null
 export async function conferirSaude(d: DepsCrm, escritorio_id: string, canal_id: string) {
   const c = await comEscritorio(d.sql, escritorio_id, (tx) => lerCanal(tx, canal_id))
   if (['nao_conectado', 'pausado', 'desligado'].includes(c.situacao)) return
-  const s = await adaptadorDe(d, c).saude(contextoDoCanal(d, c)).catch((e: Error) => ({ situacao: 'caido' as const, motivo: e.message.slice(0, 200), restricao: null }))
+  const s = conforme(c, await adaptadorDe(d, c).saude(contextoDoCanal(d, c)).catch((e: Error) => ({ situacao: 'caido' as const, motivo: e.message.slice(0, 200), restricao: null })))
   await comEscritorio(d.sql, escritorio_id, async (tx) => {
     const atual = await lerCanal(tx, canal_id, true)
     if (['nao_conectado', 'pausado', 'desligado'].includes(atual.situacao)) return

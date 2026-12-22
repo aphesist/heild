@@ -3,7 +3,7 @@ import { comEscritorio, enfileirar, type Tx } from '@heild/processos'
 import { setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, responsavelValido, rotear, setorPeloContexto } from './atendimento.ts'
-import { adaptadorDe, avisar, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, restringir, triagemDo, type Canal } from './canal.ts'
+import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, outroNumero, restringir, triagemDo, type Canal } from './canal.ts'
 import { criarConversa, gravarMensagem, interromperFluxo, lerConversa, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { conferirHmac, type PedidoWebhook } from './externo.ts'
 import { ctxSistema, semEscritorio, type DepsCrm } from './nucleo.ts'
@@ -133,13 +133,15 @@ async function processarProxima(d: DepsCrm, escritorio_id: string, canal_id: str
 
 /** Aplica um evento do canal. Devolve o motivo quando não há o que fazer com ele. */
 async function aplicar(d: DepsCrm, tx: Tx, canal: Canal, ev: EventoCanal, tentativas: number): Promise<string | null> {
+  if (ev.tipo === 'mensagem' && outroNumero(canal, ev.numero)) return 'a sessão está com outro número'
   if (ev.tipo === 'mensagem') return ev.de_mim ? mensagemNossa(d, tx, canal, ev, tentativas) : mensagemDoCliente(d, tx, canal, ev)
   if (ev.tipo === 'sessao') {
     // Avisos de sessão podem chegar fora de ordem: só vale o que for mais novo que a situação atual.
     if (['pausado', 'desligado', 'nao_conectado'].includes(canal.situacao)) return 'canal parado pelo escritório'
     const [t] = await tx`select max(ocorrido_em) as em from webhook_recebido where canal_id = ${canal.id} and chave_ordem = 'sessao' and situacao = 'processado'`
     if (t?.em && new Date(t.em) > ev.em) return 'aviso antigo da sessão'
-    await mudarSituacao(d, tx, canal, ev.situacao, ev.motivo)
+    const s = conforme(canal, ev)
+    await mudarSituacao(d, tx, canal, s.situacao, s.motivo)
     if (ev.restricao) await restringir(d, tx, canal, ev.restricao.codigo, ev.restricao.ate)
     return null
   }
@@ -297,7 +299,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'mensagem.receber', ferramenta: 'mensagem.receber', nivel: 'executar', resultado: 'ok', texto: `Mensagem recebida por ${canal.nome}`, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: id, argumentos_resumo: { conversa_id: c.id, canal_id: canal.id, midias: m.midias.length } })
 
   if (!email && ehOptOut(m.texto)) {
-    await tx`update identidade set opt_out_em = coalesce(opt_out_em, now()), opt_out_texto = ${cortar(m.texto, 60)} where id = ${contato.identidade_id}`
+    await tx`update identidade set opt_out_em = greatest(opt_out_em, ${m.em}::timestamptz), opt_out_texto = ${cortar(m.texto, 60)} where id = ${contato.identidade_id}`
     if (!contato.opt_out) await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'opt_in.revogar', ferramenta: 'opt_in.revogar', nivel: 'executar', resultado: 'ok', texto: 'O contato pediu para não receber mais avisos', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: contato.identidade_id, argumentos_resumo: { canal_id: canal.id, origem: 'mensagem' } })
     await interromperFluxo(tx, c.id)
     return null

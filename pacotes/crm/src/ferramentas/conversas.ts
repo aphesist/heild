@@ -1,0 +1,551 @@
+import { z } from 'zod'
+import { autorizarFerramenta, enfileirar, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
+import { NOME_DO_SETOR } from '@heild/integrantes'
+import { rotear } from '../atendimento.ts'
+import { avisar, ehEmail, lerCanal, lerEscritorio, type Canal } from '../canal.ts'
+import { alvoDa, atendeSetor, canalDaConversa, canalDoSetor, clienteDaPessoa, contatoDaIdentidade, criarConversa, falar, gravarMensagem, interromperFluxo, lerConversa, quemFala, responsavelDaCarteira, type Conversa } from '../conversa.ts'
+import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
+import { impedimento } from '../saida.ts'
+import { FILA_LEMBRETE } from '../tempos.ts'
+import { cortar, problemaDeLink, temLacuna } from '../texto.ts'
+
+export const Setor = z.string().regex(/^[a-z_]{2,40}$/)
+export const Texto = z.string().trim().min(1).max(4000)
+const Etiqueta = z.string().trim().toLowerCase().regex(/^[\p{L}\p{N}_ -]{2,40}$/u)
+/** Marcas do próprio atendimento: a triagem decide por elas, então a mão da pessoa não as põe nem tira. */
+const DO_SISTEMA = ['triada', 'sem_escolha', 'triagem_perguntou', 'lead', 'opt_out', 'conversa_em_duvida']
+const LOTE = 50
+
+/** Uma conversa, ou a seleção (4.3): cada uma é autorizada por si, e todas passam ou nenhuma. */
+export const umaConversa = async (tx: Tx, e: { conversa_id: string }) => {
+  const c = await lerConversa(tx, e.conversa_id)
+  return { alvo: alvoDa(c), s: c }
+}
+const variasConversas = (nome: string) => async (tx: Tx, e: { conversa_ids: string[] }, ctx: ContextoExec) => {
+  const s: Conversa[] = []
+  // Em ordem de id: duas seleções cruzadas não se travam.
+  for (const id of [...new Set(e.conversa_ids)].sort()) s.push(await lerConversa(tx, id))
+  for (const c of s) {
+    const dec = autorizarFerramenta(ctx, metadadosDoCatalogo(nome) ?? { nome, modulo: 'crm', nivel: 'executar', setor: 'alvo' }, alvoDa(c))
+    if (!dec.permitido) throw new ErroPermissao(nome, dec.motivo)
+  }
+  return { alvo: alvoDa(s[0]!), s }
+}
+const Selecao = z.array(Id).min(1).max(LOTE)
+
+export const aberta = (c: Conversa) => {
+  if (c.status === 'resolvida') throw new ErroRegra('CONVERSA_RESOLVIDA', c.motivo_resolucao === 'transferida' ? 'Esta conversa foi transferida: aqui ela é só leitura.' : 'Esta conversa já foi resolvida.', 'conversa_id')
+}
+const pessoaDe = (ctx: ContextoExec, nome: string) => {
+  if (ctx.ator.tipo !== 'pessoa') throw new ErroPermissao(nome, 'Só uma pessoa da equipe faz isto.')
+  return ctx.ator.perfil
+}
+/** Quem gere o setor (ou o Administrador) mexe na conversa dos outros. */
+const gere = (ctx: ContextoExec, setor: string) => ctx.ator.tipo === 'pessoa' && (ctx.ator.perfil.papel === 'administrador' || ctx.ator.perfil.vinculos.some((v) => v.setor === setor && v.modo === 'gestao'))
+const daConversa = (c: Conversa, acao: string, texto: string, extra: Record<string, unknown> = {}) => ({ nome: `conversa.${acao}`, texto, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: c.id, argumentos_resumo: { conversa_id: c.id, ...extra } })
+
+/* ---------- O que sai ao cliente ---------- */
+
+/** O texto pode sair? (lacuna, link) A mesma régua para pessoa, integrante e modelo. */
+export function conferirTexto(texto: string) {
+  if (temLacuna(texto)) throw new ErroRegra('TEXTO_COM_LACUNA', 'O texto tem campo sem preencher. Complete antes de enviar.', 'texto')
+  const link = problemaDeLink(texto)
+  if (link) throw new ErroRegra('LINK_RECUSADO', link, 'texto')
+}
+
+/** Resposta a quem escreveu na última semana, depois de qualquer descadastro; o resto é iniciativa nossa. */
+export async function naturezaDoEnvio(d: DepsCrm, tx: Tx, canal: Canal, identidade_id: string | null): Promise<'resposta' | 'iniciada'> {
+  if (!identidade_id) return 'iniciada'
+  const [k] = await tx`
+    select max(k.ultima_entrada_em) > ${d.agora()}::timestamptz - interval '7 days' and (max(i.opt_out_em) is null or max(k.ultima_entrada_em) > max(i.opt_out_em)) as responde
+    from contato_canal k join identidade i on i.id = k.identidade_id where k.canal_id = ${canal.id} and k.identidade_id = ${identidade_id}`
+  return k?.responde ? 'resposta' : 'iniciada'
+}
+
+export async function conferirEnvio(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal, o: { em_lote?: boolean; tem_modelo?: boolean } = {}) {
+  const natureza = await naturezaDoEnvio(d, tx, canal, c.identidade_id)
+  const i = await impedimento(d, tx, { canal, identidade_id: c.identidade_id, natureza, em_lote: false, tem_modelo: o.tem_modelo ?? false })
+  if (i) throw new ErroRegra(i.codigo, i.tentar_de_novo_em ? `${i.mensagem} Tente a partir de ${i.tentar_de_novo_em.toISOString()}.` : i.mensagem, undefined, i.codigo === 'MODELO_OBRIGATORIO' ? 'Use mensagem.enviar_modelo com um modelo aprovado.' : undefined)
+  return natureza
+}
+
+/** Anexo é do cliente da conversa, e só quando se sabe qual é: guia da empresa A não vai na conversa da B. */
+export async function conferirAnexos(tx: Tx, c: Conversa, ids: string[]) {
+  if (!ids.length) return []
+  const docs = await tx`select id, cliente_id, nome_arquivo from documento where id = any(${ids}) and arquivado_em is null`
+  if (docs.length !== new Set(ids).size) throw new ErroRegra('DOCUMENTO_INEXISTENTE', 'Um dos anexos não foi encontrado.', 'documento_ids')
+  if (docs.some((x) => x.cliente_id !== null)) {
+    if (c.cliente_inferido) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'Esta pessoa responde por mais de uma empresa. Confirme o cliente da conversa antes de anexar documento.', 'conversa_id')
+    if (docs.some((x) => x.cliente_id !== null && x.cliente_id !== c.cliente_id)) throw new ErroRegra('DOCUMENTO_DE_OUTRO_CLIENTE', 'Um dos anexos é de outro cliente.', 'documento_ids')
+  }
+  const nome = new Map(docs.map((x) => [String(x.id), String(x.nome_arquivo)]))
+  return [...new Set(ids)].map((documento_id) => ({ documento_id, nome: nome.get(documento_id)! }))
+}
+
+/**
+ * Grava a saída com os anexos. No e-mail vão todos juntos; no WhatsApp, um arquivo por mensagem: o
+ * primeiro leva o texto e os outros seguem na ordem, com o nome do arquivo como corpo.
+ */
+export async function mandar(tx: Tx, c: Conversa, canal: Canal, quem: Parameters<typeof falar>[3], autor: Parameters<typeof falar>[4], texto: string, extras: Record<string, unknown>, anexos: { documento_id: string; nome: string }[]) {
+  const juntos = ehEmail(canal) ? anexos : anexos.slice(0, 1)
+  const so_id = (l: typeof anexos) => l.map(({ documento_id }) => ({ documento_id }))
+  const id = await falar(tx, c, canal, quem, autor, texto, { ...extras, ...(juntos.length ? { anexos: so_id(juntos) } : {}) })
+  const { responde_a: _r, modelo: _m, ...resto } = extras
+  for (const a of anexos.slice(juntos.length)) await falar(tx, c, canal, quem, autor, a.nome, { ...resto, anexos: so_id([a]), junto_de: id })
+  return id
+}
+
+export async function canalParaResponder(tx: Tx, c: Conversa): Promise<Canal> {
+  const canal = await canalDaConversa(tx, c)
+  if (!canal || ['nao_conectado', 'desligado'].includes(canal.situacao)) throw new ErroRegra('CANAL_DESLIGADO', 'O número ou a caixa desta conversa está desligado.', 'conversa_id', 'Peça ao Administrador para ligar o número em CRM › Números.')
+  return canal
+}
+
+/* ---------- Leitura ---------- */
+
+/** O corte de quem vê: setor inteiro, ou a carteira e as sem cliente. Vale em toda leitura do CRM. */
+export const visivel = (tx: Tx, v: Visiveis) => tx`(c.setor_id = any(${v.livres}) or (c.setor_id = any(${v.restritos}) and (c.cliente_id is null or c.cliente_id = any(${v.carteira}))))`
+
+async function transferir(d: DepsCrm, tx: Tx, ctx: ContextoExec, c: Conversa, e: { setor: string; usuario_id?: string; manter_numero?: boolean; avisar_cliente: boolean; motivo?: string }) {
+  aberta(c)
+  if (e.setor === c.setor_id) throw new ErroRegra('MESMO_SETOR', 'A conversa já está neste setor. Para mudar de pessoa, repasse.', 'setor')
+  const origem = await canalDaConversa(tx, c)
+  // Mesmo número por padrão no compartilhado; número de setor troca para o do destino (A.6).
+  const manter = e.manter_numero ?? origem?.modo === 'compartilhado'
+  const destino = !origem ? null : manter && (origem.modo === 'compartilhado' || e.manter_numero) ? origem : ((await canalDoSetor(tx, e.setor, ehEmail(origem))) ?? origem)
+  const quem = e.usuario_id ? await atendeSetor(tx, e.usuario_id, e.setor) : null
+  if (e.usuario_id && !quem) throw new ErroRegra('DESTINO_INVALIDO', 'Essa pessoa não atende o setor de destino.', 'usuario_id')
+  const nome = NOME_DO_SETOR[e.setor] ?? e.setor
+  const trocou = Boolean(origem && destino && destino.id !== origem.id)
+  // Quem nunca foi atendido não precisa saber que mudou de setor; quem precisa ligar a outro número, precisa.
+  const avisa = Boolean(origem && (trocou || (e.avisar_cliente && c.responsavel_id)))
+  if (avisa) {
+    const texto = trocou ? `Seu assunto passou ao setor ${nome}; fale por ${ehEmail(destino!) ? destino!.endereco : `+${destino!.endereco}`}.` : `Seu assunto passou ao setor ${nome}; continue por aqui.`
+    await falar(tx, c, origem, { tipo: 'sistema', escritorio: (await lerEscritorio(tx)).nome }, { tipo: 'sistema', id: null }, texto, { tipo: 'aviso_transferencia', natureza: await naturezaDoEnvio(d, tx, origem!, c.identidade_id) })
+  }
+  await interromperFluxo(tx, c.id)
+  await tx`update conversa set status = 'resolvida', resolvida_em = now(), motivo_resolucao = 'transferida', aguardando_ate = null where id = ${c.id}`
+  const responsavel_id = quem?.id ?? (await responsavelDaCarteira(tx, c.cliente_id, e.setor))
+  const etiquetas = [...new Set([...c.etiquetas.filter((x) => x !== 'sem_escolha' && x !== 'triagem_perguntou'), 'triada'])]
+  const [n] = await tx`
+    insert into conversa (escritorio_id, cliente_id, lead_id, pessoa_id, setor_id, responsavel_id, status, tarefa_id, canal_resposta_atual, etiquetas, resumo, conversa_anterior_id, ultima_mensagem_em, canal_id, identidade_id, assunto, fio_externo, origem_roteamento, cliente_inferido)
+    select escritorio_id, cliente_id, lead_id, pessoa_id, ${e.setor}, ${responsavel_id}, 'nova', tarefa_id, canal_resposta_atual, ${etiquetas}, resumo, id, now(), ${destino?.id ?? null}, identidade_id, assunto, ${trocou ? null : c.fio_externo}, 'pessoa', cliente_inferido from conversa where id = ${c.id} returning *`
+  const nova = n as unknown as Conversa
+  await d.eventos.gravar(tx, ctx, { ...daConversa(c, 'transferir', `Conversa transferida ao setor ${nome}${quem ? `, com ${quem.nome}` : ''}`, { para: e.setor, conversa_nova_id: nova.id, trocou_numero: trocou, avisou_cliente: avisa, motivo: e.motivo ?? null }), ferramenta: 'conversa.transferir', nivel: 'executar', resultado: 'ok' })
+  if (responsavel_id) await avisar(tx, c.escritorio_id, [responsavel_id], { categoria: 'conversa', prioridade: 'alta', titulo: 'Conversa transferida para você', cliente_id: c.cliente_id, setor_id: e.setor, acao: { tela: 'crm.conversa', conversa_id: nova.id } })
+  return { conversa_id: nova.id, conversa_anterior_id: c.id, setor: e.setor, responsavel_id, canal_id: destino?.id ?? null, trocou_numero: trocou, avisou_cliente: avisa }
+}
+
+export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
+  const leitura = metadadosDoCatalogo('conversa.listar')!
+  return [
+    ferramentaCrm(d, {
+      nome: 'conversa.listar',
+      descricao: 'Conversas dos setores que a pessoa vê, da mais recente para a mais antiga, com filtros e cursor. A visão compacta não traz corpo de mensagem.',
+      mcp: true,
+      entrada: z.object({
+        setor: Setor.optional(), status: z.array(z.enum(['nova', 'em_atendimento', 'aguardando_cliente', 'aguardando_interno', 'resolvida'])).min(1).max(5).optional(), responsavel: z.union([z.enum(['eu', 'ninguem']), Id]).optional(),
+        canal_id: Id.optional(), cliente_id: Id.optional(), lead_id: Id.optional(), pessoa_id: Id.optional(), etiqueta: z.string().max(40).optional(), no_fluxo: z.boolean().default(false), busca: z.string().trim().min(2).max(80).optional(),
+        cursor: Cursor, limite: z.number().int().min(1).max(100).optional(), visao: z.enum(['compacta', 'tela']).default('compacta'),
+      }),
+      // O corte é na consulta, não aqui: quem tem ao menos um setor lista o que é dele.
+      carregar: async (tx, e, ctx) => {
+        const v = await setoresVisiveis(tx, ctx, leitura)
+        const setor = e.setor ?? v.livres[0] ?? v.restritos[0] ?? null
+        return { alvo: { setor_id: setor }, s: v }
+      },
+      executar: async ({ tx, ctx, e, s: v }) => {
+        const limite = Math.min(e.limite ?? (e.visao === 'tela' ? 50 : 20), e.visao === 'tela' ? 100 : 20)
+        const cur = lerCursor(e.cursor)
+        const eu = idDoAtor(ctx.ator)
+        const busca = e.busca ? `%${e.busca.replace(/[\\%_]/g, '\\$&')}%` : null
+        const l = await tx`
+          select c.id, c.setor_id, c.status, c.cliente_id, cl.nome as cliente, c.cliente_inferido, c.lead_id, c.pessoa_id, p.nome as contato, c.responsavel_id, u.nome as responsavel, c.canal_id, c.canal_resposta_atual as canal, c.assunto, c.etiquetas, c.resumo, c.no_fluxo, c.tarefa_id,
+            c.origem_roteamento, c.escolha_cliente, c.sugestao_integrante, c.aguardando_ate, c.motivo_resolucao, c.ultima_mensagem_em, c.criado_em, ${instante(tx, 'c.ultima_mensagem_em')} as marca ${e.visao === 'tela' ? tx`, um.direcao as ultima_direcao, um.autor_tipo as ultima_autor, left(um.corpo, 140) as ultima_previa, um.status_entrega as ultima_entrega` : tx``}
+          from conversa c left join pessoa p on p.escritorio_id = c.escritorio_id and p.id = c.pessoa_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.responsavel_id
+            ${e.visao === 'tela' ? tx`left join lateral (select direcao, autor_tipo, corpo, status_entrega from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id and m.direcao <> 'nota_interna' order by m.criado_em desc, m.id desc limit 1) um on true` : tx``}
+          where c.arquivado_em is null and c.no_fluxo = ${e.no_fluxo} and ${visivel(tx, v)}
+            ${e.setor ? tx`and c.setor_id = ${e.setor}` : tx``} ${e.status ? tx`and c.status = any(${e.status})` : tx``} ${e.canal_id ? tx`and c.canal_id = ${e.canal_id}` : tx``} ${e.cliente_id ? tx`and c.cliente_id = ${e.cliente_id}` : tx``}
+            ${e.lead_id ? tx`and c.lead_id = ${e.lead_id}` : tx``} ${e.pessoa_id ? tx`and c.pessoa_id = ${e.pessoa_id}` : tx``} ${e.etiqueta ? tx`and ${e.etiqueta} = any(c.etiquetas)` : tx``}
+            ${e.responsavel === 'eu' ? tx`and c.responsavel_id = ${eu}` : e.responsavel === 'ninguem' ? tx`and c.responsavel_id is null` : e.responsavel ? tx`and c.responsavel_id = ${e.responsavel}` : tx``}
+            ${busca ? tx`and (p.nome ilike ${busca} or cl.nome ilike ${busca} or c.assunto ilike ${busca})` : tx``}
+            ${cur ? tx`and (c.ultima_mensagem_em, c.id) < (${cur.em}::text::timestamptz, ${cur.id})` : tx``}
+          order by c.ultima_mensagem_em desc, c.id desc limit ${limite + 1}`
+        const ult = l[limite - 1]
+        const linhas = l.slice(0, limite).map(({ marca: _m, ...x }) => x)
+        requisicaoAtual()?.leu?.({ ferramenta: 'conversa.listar', tabela: 'conversa', ids: linhas.map((x) => String(x.id)), quantidade: linhas.length, filtros: { setor: e.setor, status: e.status, cliente_id: e.cliente_id, canal_id: e.canal_id } })
+        return { linhas, proximo_cursor: l.length > limite && ult ? cursorDe(String(ult.marca), String(ult.id)) : null }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.contar',
+      descricao: 'Contagem das conversas abertas por setor e situação, mais quantas há em outros setores, sem conteúdo.',
+      meta: { nivel: 'ler', setor: 'geral' },
+      mcp: true,
+      entrada: z.object({}),
+      executar: async ({ tx, ctx }) => {
+        const v = await setoresVisiveis(tx, ctx, leitura)
+        const l = await tx`select c.setor_id, c.status, c.no_fluxo, c.responsavel_id is null as sem_dono, count(*)::int as n, count(*) filter (where c.responsavel_id = ${idDoAtor(ctx.ator)})::int as minhas from conversa c where c.arquivado_em is null and c.status <> 'resolvida' and ${visivel(tx, v)} group by 1, 2, 3, 4`
+        const [o] = await tx`select count(*)::int as n from conversa c where c.arquivado_em is null and c.status <> 'resolvida' and not (${visivel(tx, v)})`
+        return { linhas: l, em_outros_setores: o!.n }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.obter',
+      descricao: 'Uma conversa com contato, cliente, resumo e as mensagens mais recentes (cursor para as anteriores). Inclui o histórico das conversas que foram transferidas até ela.',
+      meta: { nivel: 'ler' },
+      mcp: true,
+      entrada: z.object({ conversa_id: Id, visao: z.enum(['compacta', 'tela']).default('compacta'), cursor: Cursor, limite: z.number().int().min(0).max(100).optional() }),
+      carregar: async (tx, e) => {
+        const c = await lerConversa(tx, e.conversa_id, false)
+        return { alvo: alvoDa(c), s: c }
+      },
+      executar: async ({ tx, e, s: c }) => {
+        const cadeia = await cadeiaDe(tx, c.id)
+        const [ficha] = await tx`
+          select p.nome as contato, p.tipo as contato_tipo, i.valor as endereco, i.opt_in_em, i.opt_out_em, i.bloqueada_em, cl.nome as cliente, u.nome as responsavel, k.nome as canal_nome, k.modo as canal_modo, l.etapa as lead_etapa,
+            (select n.id from conversa n where n.escritorio_id = c.escritorio_id and n.conversa_anterior_id = c.id order by n.criado_em desc limit 1) as conversa_seguinte_id
+          from conversa c left join pessoa p on p.escritorio_id = c.escritorio_id and p.id = c.pessoa_id left join identidade i on i.escritorio_id = c.escritorio_id and i.id = c.identidade_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id
+            left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.responsavel_id left join canal k on k.escritorio_id = c.escritorio_id and k.id = c.canal_id left join lead l on l.escritorio_id = c.escritorio_id and l.id = c.lead_id where c.id = ${c.id}`
+        const mensagens = await lerMensagens(tx, cadeia, e)
+        requisicaoAtual()?.leu?.({ ferramenta: 'conversa.obter', tabela: 'conversa', ids: cadeia, quantidade: mensagens.linhas.length })
+        const { extras, escritorio_id: _e, ...resto } = c as Conversa & Record<string, unknown>
+        const { versao_linha: _v, ordem: _o, ...limpa } = resto as Record<string, unknown>
+        return { ...limpa, ...ficha, rascunho: extras?.rascunho ?? null, conversas: cadeia, mensagens: mensagens.linhas, proximo_cursor: mensagens.proximo_cursor }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'mensagem.listar',
+      descricao: 'Mensagens de uma conversa, da mais recente para a mais antiga, com cursor.',
+      meta: { nivel: 'ler' },
+      mcp: true,
+      entrada: z.object({ conversa_id: Id, visao: z.enum(['compacta', 'tela']).default('tela'), cursor: Cursor, limite: z.number().int().min(1).max(100).optional() }),
+      carregar: async (tx, e) => {
+        const c = await lerConversa(tx, e.conversa_id, false)
+        return { alvo: alvoDa(c), s: c }
+      },
+      executar: async ({ tx, e, s }) => {
+        const cadeia = await cadeiaDe(tx, s.id)
+        const r = await lerMensagens(tx, cadeia, e)
+        requisicaoAtual()?.leu?.({ ferramenta: 'mensagem.listar', tabela: 'conversa', ids: cadeia, quantidade: r.linhas.length })
+        return r
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.criar',
+      descricao: 'Abre uma conversa com um contato pelo número ou caixa do setor; se já houver uma aberta no setor, devolve essa.',
+      entrada: z.object({ setor: Setor, identidade_id: Id, canal_id: Id.optional(), assunto: z.string().trim().max(200).optional() }),
+      carregar: async (tx, e) => {
+        const contato = await contatoDaIdentidade(tx, e.identidade_id)
+        return { alvo: { setor_id: e.setor, cliente_id: contato.cliente_id }, s: contato }
+      },
+      executar: async ({ tx, ctx, e, s: k, evento }) => {
+        const [i] = await tx`select tipo from identidade where id = ${e.identidade_id}`
+        const email = i!.tipo === 'email'
+        if (!email && i!.tipo !== 'telefone' && i!.tipo !== 'whatsapp_id') throw new ErroRegra('IDENTIDADE_SEM_CANAL', 'Escolha um telefone ou e-mail do contato.', 'identidade_id')
+        const canal = e.canal_id ? await lerCanal(tx, e.canal_id) : await canalDoSetor(tx, e.setor, email)
+        if (!canal || ehEmail(canal) !== email) throw new ErroRegra('SEM_CANAL', email ? 'O setor não tem caixa de e-mail ligada.' : 'O setor não tem número de WhatsApp ligado.', 'canal_id')
+        const [ja] = await tx`select id from conversa where canal_id = ${canal.id} and identidade_id = ${e.identidade_id} and setor_id = ${e.setor} and status <> 'resolvida' and arquivado_em is null ${email ? tx`and false` : tx``} order by ultima_mensagem_em desc limit 1`
+        if (ja) return { conversa_id: ja.id, nova: false }
+        const p = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil : null
+        const dono = p && (await atendeSetor(tx, p.usuario_id, e.setor)) ? p.usuario_id : null
+        const c = await criarConversa(tx, { canal, setor_id: e.setor, identidade_id: k.identidade_id, pessoa_id: k.pessoa_id, cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, lead_id: k.lead_id, responsavel_id: dono, status: dono ? 'em_atendimento' : 'nova', etiquetas: ['triada'], origem: 'pessoa', assunto: e.assunto ?? null })
+        await evento(daConversa(c, 'criar', 'Conversa aberta pelo escritório'))
+        return { conversa_id: c.id, nova: true }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.assumir',
+      descricao: 'Assume a conversa: a pessoa passa a ser a responsável e o fluxo automático para. De outra pessoa, só quem gere o setor.',
+      entrada: z.object({ conversa_id: Id }),
+      carregar: umaConversa,
+      executar: async ({ tx, ctx, s: c, evento }) => {
+        const p = pessoaDe(ctx, 'conversa.assumir')
+        aberta(c)
+        if (c.responsavel_id === p.usuario_id && c.status === 'em_atendimento') return { conversa_id: c.id, responsavel_id: p.usuario_id, status: c.status }
+        if (c.responsavel_id && c.responsavel_id !== p.usuario_id && c.status !== 'nova' && !gere(ctx, c.setor_id)) throw new ErroRegra('JA_ASSUMIDA', 'Outra pessoa já está atendendo esta conversa. Peça para ela repassar.', 'conversa_id')
+        await assumir(tx, c, p.usuario_id)
+        await evento(daConversa(c, 'assumir', `${p.nome} assumiu a conversa`, { de: c.responsavel_id }))
+        return { conversa_id: c.id, responsavel_id: p.usuario_id, status: 'em_atendimento' }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.repassar',
+      descricao: 'Repassa uma ou várias conversas a outra pessoa do mesmo setor. O cliente não é avisado.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ conversa_ids: Selecao, usuario_id: Id, nota: Texto.optional() }),
+      carregar: variasConversas('conversa.repassar'),
+      executar: async ({ tx, ctx, e, s, evento }) => {
+        for (const c of s) {
+          aberta(c)
+          // De outra pessoa, só quem gere o setor; da fila ou minha, qualquer um do setor.
+          if (ctx.ator.tipo === 'pessoa' && c.responsavel_id && c.responsavel_id !== ctx.ator.perfil.usuario_id && !gere(ctx, c.setor_id)) throw new ErroPermissao('conversa.repassar', 'Só quem atende a conversa ou gere o setor repassa.')
+          const u = await atendeSetor(tx, e.usuario_id, c.setor_id)
+          if (!u) throw new ErroRegra('DESTINO_INVALIDO', 'Essa pessoa não atende o setor da conversa. Para outro setor, transfira.', 'usuario_id')
+          await assumir(tx, c, u.id)
+          if (e.nota) await gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'nota_interna', canal: 'sistema', ...autorDaNota(ctx), corpo: e.nota })
+          await evento(daConversa(c, 'repassar', `Conversa repassada a ${u.nome}`, { de: c.responsavel_id, para: u.id }))
+        }
+        await avisar(tx, ctx.escritorio_id, [e.usuario_id], { categoria: 'conversa', prioridade: 'alta', titulo: s.length === 1 ? 'Conversa repassada para você' : `${s.length} conversas repassadas para você`, corpo: e.nota?.slice(0, 200), cliente_id: s.length === 1 ? s[0]!.cliente_id : null, setor_id: s[0]!.setor_id, acao: { tela: 'crm.conversa', conversa_id: s[0]!.id } })
+        return { repassadas: s.map((c) => c.id), responsavel_id: e.usuario_id }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.transferir',
+      descricao: 'Transfere uma ou várias conversas a outro setor, com o histórico. No número compartilhado o cliente continua no mesmo número.',
+      entrada: z.object({ conversa_ids: Selecao, setor: Setor, usuario_id: Id.optional(), manter_numero: z.boolean().optional(), avisar_cliente: z.boolean().default(false), motivo: z.string().trim().max(300).optional() }),
+      carregar: variasConversas('conversa.transferir'),
+      executar: async ({ tx, ctx, e, s }) => {
+        const [existe] = await tx`select 1 from setor where id = ${e.setor} and arquivado_em is null`
+        if (!existe) throw new ErroRegra('SETOR_INEXISTENTE', 'O escritório não tem esse setor.', 'setor')
+        const transferidas = []
+        for (const c of s) transferidas.push(await transferir(d, tx, ctx, c, e))
+        return { transferidas }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.rotear',
+      descricao: 'Põe uma conversa ainda sem atendente na caixa do setor certo, no mesmo número. Interna: o cliente não é avisado.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ conversa_id: Id, setor: Setor, resumo: z.string().trim().max(600).optional(), confianca: z.number().min(0).max(1).optional() }),
+      carregar: umaConversa,
+      executar: async ({ tx, ctx, e, s: c }) => {
+        aberta(c)
+        if (c.status !== 'nova') throw new ErroRegra('JA_EM_ATENDIMENTO', 'Alguém já atende esta conversa: use transferir.', 'conversa_id')
+        const [existe] = await tx`select 1 from setor where id = ${e.setor} and arquivado_em is null`
+        if (!existe) throw new ErroRegra('SETOR_INEXISTENTE', 'O escritório não tem esse setor.', 'setor')
+        await interromperFluxo(tx, c.id)
+        const n = await rotear(d, tx, ctx, c, { setor: e.setor, origem: ctx.ator.tipo === 'integrante' ? 'integrante' : 'pessoa', resumo: e.resumo ?? null, confianca: e.confianca ?? null })
+        return { conversa_id: n.id, setor: n.setor_id, responsavel_id: n.responsavel_id }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.resolver',
+      descricao: 'Encerra a conversa. Se o cliente escrever de novo em poucos dias, ela reabre.',
+      entrada: z.object({ conversa_id: Id, motivo: z.string().trim().min(2).max(200).refine((m) => m !== 'transferida', 'Para mandar a outro setor, transfira.').optional() }),
+      carregar: umaConversa,
+      executar: async ({ tx, e, s: c, evento }) => {
+        if (c.status === 'resolvida') return { conversa_id: c.id, status: 'resolvida' }
+        await interromperFluxo(tx, c.id)
+        await tx`update conversa set status = 'resolvida', resolvida_em = now(), motivo_resolucao = ${e.motivo ?? null}, aguardando_ate = null where id = ${c.id}`
+        await evento(daConversa(c, 'resolver', `Conversa resolvida${e.motivo ? `: ${e.motivo}` : ''}`))
+        return { conversa_id: c.id, status: 'resolvida' }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.marcar_aguardando',
+      descricao: 'Marca que a conversa espera o cliente (até uma data, se houver) ou uma tarefa interna. Volta sozinha quando o cliente responde, a data chega ou a tarefa termina.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ conversa_id: Id, quem: z.enum(['cliente', 'interno']), ate: z.iso.datetime({ offset: true }).optional(), tarefa_id: Id.optional() }),
+      carregar: umaConversa,
+      executar: async ({ tx, e, s: c, evento }) => {
+        aberta(c)
+        if (c.no_fluxo) throw new ErroRegra('NO_FLUXO', 'A conversa ainda está no atendimento automático. Assuma primeiro.', 'conversa_id')
+        const ate = e.ate ? new Date(e.ate) : null
+        if (ate && (ate <= d.agora() || ate.getTime() > d.agora().getTime() + 180 * 86_400_000)) throw new ErroRegra('DATA_INVALIDA', 'A data de espera é futura e de no máximo 180 dias.', 'ate')
+        const tarefa_id = e.tarefa_id ?? c.tarefa_id
+        if (e.quem === 'interno') {
+          if (!tarefa_id) throw new ErroRegra('FALTA_TAREFA', 'Para aguardar internamente, diga de qual tarefa a conversa depende.', 'tarefa_id')
+          await tarefaDaConversa(tx, c, tarefa_id, true)
+        }
+        await tx`update conversa set status = ${e.quem === 'cliente' ? 'aguardando_cliente' : 'aguardando_interno'}, aguardando_ate = ${ate}, tarefa_id = ${e.quem === 'interno' ? tarefa_id : c.tarefa_id} where id = ${c.id}`
+        await evento(daConversa(c, 'marcar_aguardando', e.quem === 'cliente' ? 'Conversa aguardando o cliente' : 'Conversa aguardando tarefa interna', { quem: e.quem, ate, tarefa_id: e.quem === 'interno' ? tarefa_id : null }))
+        return { conversa_id: c.id, status: e.quem === 'cliente' ? 'aguardando_cliente' : 'aguardando_interno', ate }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.etiquetar',
+      descricao: 'Põe ou tira etiquetas da conversa.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ conversa_id: Id, por: z.array(Etiqueta).max(10).default([]), tirar: z.array(z.string().max(40)).max(10).default([]) }),
+      carregar: umaConversa,
+      executar: async ({ tx, e, s: c, evento }) => {
+        const presa = [...e.por, ...e.tirar].find((x) => DO_SISTEMA.includes(x))
+        if (presa) throw new ErroRegra('ETIQUETA_DO_SISTEMA', `A etiqueta "${presa}" é do atendimento automático.`, 'por')
+        const etiquetas = [...new Set([...c.etiquetas.filter((x) => !e.tirar.includes(x)), ...e.por])]
+        if (etiquetas.length > 20) throw new ErroRegra('ETIQUETAS_DEMAIS', 'Até 20 etiquetas por conversa.', 'por')
+        await tx`update conversa set etiquetas = ${etiquetas} where id = ${c.id}`
+        await evento(daConversa(c, 'etiquetar', 'Etiquetas da conversa mudaram', { por: e.por, tirar: e.tirar }))
+        return { conversa_id: c.id, etiquetas }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.agendar_lembrete',
+      descricao: 'Agenda um lembrete da conversa para quem a atende na hora marcada. Não muda a situação.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ conversa_id: Id, quando: z.iso.datetime({ offset: true }), texto: z.string().trim().min(2).max(300) }),
+      carregar: umaConversa,
+      executar: async ({ tx, ctx, e, s: c, evento }) => {
+        const quando = new Date(e.quando)
+        if (quando <= d.agora() || quando.getTime() > d.agora().getTime() + 180 * 86_400_000) throw new ErroRegra('DATA_INVALIDA', 'O lembrete é para uma hora futura, em até 180 dias.', 'quando')
+        const pediu = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : null
+        await enfileirar(d.boss, tx, FILA_LEMBRETE, { escritorio_id: c.escritorio_id, conversa_id: c.id, texto: e.texto, pediu }, { depois: quando })
+        await evento(daConversa(c, 'agendar_lembrete', 'Lembrete agendado na conversa', { quando: e.quando }))
+        return { conversa_id: c.id, quando }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.virar_tarefa',
+      descricao: 'Cria uma tarefa a partir da conversa, ou liga a conversa a uma tarefa que já existe. Tarefa e conversa ficam ligadas.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ conversa_id: Id, tarefa_id: Id.optional(), titulo: z.string().trim().min(3).max(160).optional(), descricao: z.string().trim().max(4000).optional(), setor: Setor.optional(), atividade_id: z.string().regex(/^[A-Z]{2,4}-\d{3}$/).default('GES-025'), prazo: z.iso.date().optional(), prioridade: z.enum(['baixa', 'normal', 'alta', 'urgente']).default('normal'), responsavel_id: Id.optional(), checklist: z.array(z.string().trim().min(2).max(200)).max(30).default([]) }),
+      carregar: umaConversa,
+      executar: async ({ tx, ctx, e, s: c, evento }) => {
+        let tarefa_id = e.tarefa_id
+        if (tarefa_id) await tarefaDaConversa(tx, c, tarefa_id, false)
+        else {
+          if (!e.titulo) throw new ErroRegra('FALTA_CAMPO', 'Dê um título à tarefa.', 'titulo')
+          const setor = e.setor ?? c.setor_id
+          // Quem cria a tarefa precisa poder criá-la no setor dela, não só no da conversa.
+          const dec = autorizarFerramenta(ctx, metadadosDoCatalogo('tarefa.criar')!, { setor_id: setor, cliente_id: c.cliente_id })
+          if (!dec.permitido) throw new ErroPermissao('tarefa.criar', dec.motivo)
+          if (e.responsavel_id && !(await atendeSetor(tx, e.responsavel_id, setor))) throw new ErroRegra('DESTINO_INVALIDO', 'Essa pessoa não atende o setor da tarefa.', 'responsavel_id')
+          const [t] = await tx`
+            insert into tarefa (escritorio_id, cliente_id, setor_id, atividade_id, titulo, descricao, origem, origem_ref, responsavel_tipo, responsavel_id, quem_conclui, status, status_desde, prazo_interno, prioridade, checklist, conversa_id)
+            values (${c.escritorio_id}, ${c.cliente_inferido ? null : c.cliente_id}, ${setor}, ${e.atividade_id}, ${e.titulo}, ${e.descricao ?? null}, 'conversa', ${c.id}, ${e.responsavel_id ? 'usuario' : null}, ${e.responsavel_id ?? null}, 'pessoa', 'a_fazer', now(), ${e.prazo ?? null}, ${e.prioridade}, ${tx.json(e.checklist.map((texto, i) => ({ id: `i${i + 1}`, texto, feito: false })) as never)}, ${c.id}) returning id`
+          tarefa_id = String(t!.id)
+        }
+        await tx`update conversa set tarefa_id = ${tarefa_id} where id = ${c.id}`
+        await evento(daConversa(c, 'virar_tarefa', e.tarefa_id ? 'Conversa ligada a uma tarefa' : `Conversa virou tarefa: ${e.titulo}`, { tarefa_id }))
+        return { conversa_id: c.id, tarefa_id }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.ligar_cliente',
+      descricao: 'Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ conversa_id: Id, cliente_id: Id }),
+      carregar: umaConversa,
+      executar: async ({ tx, ctx, e, s: c, evento }) => {
+        // O cliente de destino também precisa ser visível para quem liga (carteira).
+        const dec = autorizarFerramenta(ctx, { nome: 'conversa.ligar_cliente', modulo: 'crm', nivel: 'executar', setor: 'alvo' }, { setor_id: c.setor_id, cliente_id: e.cliente_id })
+        if (!dec.permitido) throw new ErroPermissao('conversa.ligar_cliente', dec.motivo)
+        const [cl] = await tx`select nome from cliente where id = ${e.cliente_id} and arquivado_em is null and fundido_em is null`
+        if (!cl) throw new ErroRegra('CLIENTE_INEXISTENTE', 'Cliente não encontrado.', 'cliente_id')
+        if (ctx.ator.tipo === 'integrante' && !(await clienteDaPessoa(tx, c.pessoa_id ?? '')).quantos) throw new ErroPermissao('conversa.ligar_cliente', 'Contato sem cadastro só é ligado a cliente por uma pessoa.')
+        await tx`update conversa set cliente_id = ${e.cliente_id}, cliente_inferido = false, lead_id = null where id = ${c.id}`
+        if (c.pessoa_id) {
+          await tx`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${c.escritorio_id}, ${c.pessoa_id}, ${e.cliente_id}) on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null`
+          await tx`update pessoa set tipo = 'cliente' where id = ${c.pessoa_id} and tipo in ('terceiro', 'lead')`
+        }
+        await tx`update documento set cliente_id = ${e.cliente_id} where cliente_id is null and mensagem_id in (select id from mensagem where conversa_id = ${c.id})`
+        await evento({ ...daConversa(c, 'ligar_cliente', `Conversa ligada ao cliente ${cl.nome}`, { de: c.cliente_id, para: e.cliente_id }), cliente_id: e.cliente_id })
+        return { conversa_id: c.id, cliente_id: e.cliente_id }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.registrar_autorizacao',
+      descricao: 'Guarda a mensagem em que o cliente autorizou um ato ("pode transmitir") como prova na tarefa.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ conversa_id: Id, mensagem_id: Id, tarefa_id: Id, ato: z.string().trim().min(3).max(200) }),
+      carregar: umaConversa,
+      executar: async ({ tx, ctx, e, s: c, evento }) => {
+        const [m] = await tx`select id, corpo, criado_em, autor_id from mensagem where id = ${e.mensagem_id} and conversa_id = ${c.id} and direcao = 'entrada'`
+        if (!m) throw new ErroRegra('MENSAGEM_INVALIDA', 'A autorização é uma mensagem do cliente nesta conversa.', 'mensagem_id')
+        if (!c.cliente_id || c.cliente_inferido) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'Confirme de qual cliente é a conversa antes de registrar a autorização.', 'conversa_id')
+        await tarefaDaConversa(tx, c, e.tarefa_id, false)
+        const prova = { mensagem_id: m.id, conversa_id: c.id, ato: e.ato, texto: cortar(String(m.corpo ?? ''), 500), recebida_em: m.criado_em, registrada_por: idDoAtor(ctx.ator), registrada_em: d.agora() }
+        await tx`update tarefa set extras = jsonb_set(coalesce(extras, '{}'::jsonb), '{autorizacoes}', coalesce(extras->'autorizacoes', '[]'::jsonb) || ${tx.json([prova] as never)}) where id = ${e.tarefa_id} and not coalesce(extras->'autorizacoes', '[]'::jsonb) @> ${tx.json([{ mensagem_id: m.id, ato: e.ato }] as never)}`
+        await evento(daConversa(c, 'registrar_autorizacao', `Autorização do cliente registrada: ${e.ato}`, { mensagem_id: m.id, tarefa_id: e.tarefa_id, ato: e.ato }))
+        return { tarefa_id: e.tarefa_id, mensagem_id: m.id, ato: e.ato }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.responder',
+      descricao: 'Envia uma mensagem ao cliente pela conversa, identificada com quem fala. Do integrante, vira cartão para uma pessoa aprovar.',
+      entrada: z.object({ conversa_id: Id, texto: Texto, documento_ids: z.array(Id).max(5).default([]), responde_a: Id.optional() }),
+      carregar: umaConversa,
+      resumo: (e) => `Enviar ao cliente: “${cortar(e.texto, 200)}”${e.documento_ids.length ? ` com ${e.documento_ids.length} anexo(s)` : ''}`,
+      quem_aprova: (c) => ({ responsavel_id: c.responsavel_id, setor_id: c.setor_id }),
+      executar: async ({ tx, ctx, e, s: c, aprovada_por, evento }) => {
+        aberta(c)
+        conferirTexto(e.texto)
+        const canal = await canalParaResponder(tx, c)
+        const natureza = await conferirEnvio(d, tx, c, canal)
+        const anexos = await conferirAnexos(tx, c, e.documento_ids)
+        let citada: string | null = null
+        if (e.responde_a) {
+          const [m] = await tx`select id_externo from mensagem where id = ${e.responde_a} and conversa_id = ${c.id} and direcao = 'entrada'`
+          if (!m) throw new ErroRegra('MENSAGEM_INVALIDA', 'Só se cita uma mensagem do cliente nesta conversa.', 'responde_a')
+          citada = (m.id_externo as string | null) ?? null
+        }
+        await interromperFluxo(tx, c.id)
+        const { quem, autor } = quemFala(ctx, c.setor_id)
+        const mensagem_id = await mandar(tx, c, canal, quem, autor, e.texto, { natureza, ...(citada ? { responde_a: citada } : {}), ...(aprovada_por ? { aprovada_por } : {}) }, anexos)
+        // Responder é atender: conversa sem dono passa a ser de quem respondeu.
+        if (ctx.ator.tipo === 'pessoa' && (!c.responsavel_id || c.status === 'nova')) await assumir(tx, c, c.responsavel_id ?? ctx.ator.perfil.usuario_id)
+        else if (c.status === 'aguardando_cliente' || c.status === 'aguardando_interno') await tx`update conversa set status = ${c.responsavel_id ? 'em_atendimento' : c.status} where id = ${c.id}`
+        await tx`update conversa set extras = extras - 'rascunho' where id = ${c.id} and extras ? 'rascunho'`
+        await evento({ ...daConversa(c, 'responder', `${nomeDoAtor(ctx.ator)} respondeu ao cliente`, { mensagem_id, anexos: anexos.length, natureza, aprovada_por: aprovada_por?.usuario_id ?? null }), nome: 'mensagem.enviar' })
+        return { mensagem_id, conversa_id: c.id, entrega: 'na_fila' }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.rascunhar_resposta',
+      descricao: 'Deixa um rascunho de resposta na conversa para uma pessoa revisar e enviar.',
+      meta: { nivel: 'rascunhar' },
+      entrada: z.object({ conversa_id: Id, texto: Texto }),
+      carregar: umaConversa,
+      executar: async ({ tx, ctx, e, s: c, evento }) => {
+        aberta(c)
+        const rascunho = { texto: e.texto, por: { tipo: ctx.ator.tipo, id: idDoAtor(ctx.ator), nome: nomeDoAtor(ctx.ator) }, em: d.agora() }
+        await tx`update conversa set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ rascunho } as never)} where id = ${c.id}`
+        await evento(daConversa(c, 'rascunhar_resposta', 'Rascunho de resposta guardado'))
+        return { conversa_id: c.id, rascunho }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.nota_interna',
+      descricao: 'Anota na conversa, só para a equipe. Nunca sai pelo canal. Pode mencionar pessoas.',
+      entrada: z.object({ conversa_id: Id, texto: Texto, mencoes: z.array(Id).max(10).default([]) }),
+      carregar: umaConversa,
+      executar: async ({ tx, ctx, e, s: c, evento }) => {
+        const quem = e.mencoes.length ? await tx`select id from usuario where id = any(${e.mencoes}) and situacao = 'ativo' and arquivado_em is null` : []
+        const mensagem_id = await gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'nota_interna', canal: 'sistema', ...autorDaNota(ctx), corpo: e.texto, extras: quem.length ? { mencoes: quem.map((u) => u.id) } : undefined })
+        await avisar(tx, c.escritorio_id, quem.map((u) => String(u.id)).filter((id) => id !== idDoAtor(ctx.ator)), { categoria: 'conversa', prioridade: 'normal', titulo: `${nomeDoAtor(ctx.ator)} mencionou você`, corpo: cortar(e.texto, 200), cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id } })
+        await evento(daConversa(c, 'nota_interna', 'Nota interna na conversa', { mensagem_id }))
+        return { mensagem_id }
+      },
+    }),
+  ]
+}
+
+const autorDaNota = (ctx: ContextoExec) => ({ autor_tipo: ctx.ator.tipo === 'integrante' ? ('integrante' as const) : ctx.ator.tipo === 'pessoa' ? ('usuario' as const) : ('sistema' as const), autor_id: idDoAtor(ctx.ator) })
+
+async function assumir(tx: Tx, c: Conversa, usuario_id: string) {
+  await interromperFluxo(tx, c.id)
+  await tx`update conversa set responsavel_id = ${usuario_id}, status = 'em_atendimento', assumida_em = coalesce(assumida_em, now()), aguardando_ate = null where id = ${c.id}`
+}
+
+/** Tarefa que se liga à conversa: existe, é do mesmo cliente e, para esperar, ainda está aberta. */
+async function tarefaDaConversa(tx: Tx, c: Conversa, tarefa_id: string, precisa_aberta: boolean) {
+  const [t] = await tx`select cliente_id, status from tarefa where id = ${tarefa_id} and arquivado_em is null`
+  if (!t || (t.cliente_id && c.cliente_id && t.cliente_id !== c.cliente_id) || (t.cliente_id && !c.cliente_id)) throw new ErroRegra('TAREFA_INVALIDA', 'A tarefa não existe ou é de outro cliente.', 'tarefa_id')
+  if (precisa_aberta && (t.status === 'concluida' || t.status === 'cancelada')) throw new ErroRegra('TAREFA_ENCERRADA', 'Essa tarefa já terminou.', 'tarefa_id')
+}
+
+/** A conversa e as que foram transferidas até chegar nela (o histórico segue; o de antes de resolvida, não). */
+async function cadeiaDe(tx: Tx, id: string): Promise<string[]> {
+  const l = await tx`
+    with recursive h as (
+      select c.id, c.conversa_anterior_id, 0 as n from conversa c where c.id = ${id}
+      union all select a.id, a.conversa_anterior_id, h.n + 1 from h join conversa a on a.id = h.conversa_anterior_id and a.escritorio_id = escritorio_atual() and a.motivo_resolucao = 'transferida' where h.n < 20
+    ) select id from h order by n`
+  return l.map((x) => String(x.id))
+}
+
+async function lerMensagens(tx: Tx, conversas: string[], e: { visao: 'compacta' | 'tela'; cursor?: string; limite?: number }) {
+  const limite = e.limite ?? (e.visao === 'tela' ? 50 : 10)
+  if (limite === 0) return { linhas: [], proximo_cursor: null }
+  const cur = lerCursor(e.cursor)
+  const l = await tx`
+    select m.id, m.conversa_id, m.criado_em, ${instante(tx, 'm.criado_em')} as marca, m.direcao, m.canal, m.autor_tipo, m.autor_id, m.extras->>'quem_fala' as quem_fala, m.extras->>'tipo' as tipo, ${e.visao === 'tela' ? tx`m.corpo` : tx`left(m.corpo, 500) as corpo`}, left(m.transcricao, ${e.visao === 'tela' ? 20000 : 500}) as transcricao,
+      m.status_entrega, m.origem_externa, m.editada_em, m.apagada_no_canal_em ${e.visao === 'tela' ? tx`, m.extras->'midias' as midias, m.extras->'anexos' as anexos, m.extras->'versoes' as versoes, m.extras->>'assunto' as assunto, (select r.id from mensagem r where r.escritorio_id = m.escritorio_id and r.canal_id = m.canal_id and r.id_externo = m.extras->>'responde_a') as responde_a, m.extras->'aprovada_por' as aprovada_por, en.estado as entrega, en.sair_em, en.erro_codigo, en.erro_mensagem` : tx``}
+    from mensagem m ${e.visao === 'tela' ? tx`left join entrega_mensagem en on en.escritorio_id = m.escritorio_id and en.mensagem_id = m.id` : tx``}
+    where m.conversa_id = any(${conversas}) ${cur ? tx`and (m.criado_em, m.id) < (${cur.em}::text::timestamptz, ${cur.id})` : tx``}
+    order by m.criado_em desc, m.id desc limit ${limite + 1}`
+  const ult = l[limite - 1]
+  // Da mídia, só o que a tela mostra: a referência do fornecedor (endereço interno, id de download) não sai.
+  const linhas = l.slice(0, limite).map(({ marca: _m, ...x }) => (x.midias ? { ...x, midias: (x.midias as Record<string, unknown>[]).map((m) => ({ nome: m.nome ?? null, mime: m.mime, estado: m.estado, documento_id: m.documento_id ?? null })) } : x))
+  return { linhas, proximo_cursor: l.length > limite && ult ? cursorDe(String(ult.marca), String(ult.id)) : null }
+}

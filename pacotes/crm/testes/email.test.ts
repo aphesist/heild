@@ -1,0 +1,177 @@
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { processarEntradas } from '../src/entrada.ts'
+import { lerCaixa } from '../src/tempos.ts'
+import type { EmailLocal } from '../src/adaptadores/local.ts'
+import { chamar, conversasDe, drenar, entregasDe, esperar, mensagensDe, montar, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+
+const sql = sqlAdmin()
+let m: Montagem
+beforeAll(async () => { m = await montar() })
+afterAll(async () => { await m.fechar(); await sql.end() })
+
+let serie = 0
+async function caixa(q: Montagem, conector: 'gmail' | 'graph' | 'email_local', o: Record<string, unknown> = {}) {
+  const s = await semear(sql)
+  const endereco = `caixa${Date.now()}${++serie}@escritorio.test`
+  const c = await ok(q, s.esc, 'u-admin', 'canal.criar', { nome: 'Caixa', conector, endereco, ...o })
+  if (conector !== 'email_local') q.segredos[`HEILD_SEGREDO_CANAL_${String(c.id).replace(/\W/g, '_').toUpperCase()}_REFRESH_TOKEN`] = 'renovacao-boa'
+  q.sim.gmail.caixa = endereco
+  q.sim.graph.caixa = endereco
+  await ok(q, s.esc, 'u-admin', 'canal.conectar', { canal_id: c.id })
+  return { ...s, id: String(c.id), endereco }
+}
+async function clienteCom(esc: string, email: string) {
+  const [p] = await sql`insert into pessoa (escritorio_id, nome, tipo) values (${esc}, 'Marina Souza', 'cliente') returning id`
+  await sql`insert into identidade (escritorio_id, pessoa_id, tipo, valor, principal, ativa) values (${esc}, ${p!.id}, 'email', ${email}, true, true)`
+  await sql`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${esc}, ${p!.id}, 'c-1')`
+}
+const ler = async (c: { esc: string; id: string }) => {
+  await lerCaixa(m.d, c.esc, c.id)
+  while (await processarEntradas(m.d)) { /* até esvaziar */ }
+}
+
+describe('Gmail', () => {
+  it('a primeira leitura só marca o ponto; depois entra o que chega, com fio, anexo e texto do HTML', async () => {
+    const c = await caixa(m, 'gmail')
+    await clienteCom(c.esc, 'marina@padaria.test')
+    m.sim.chegarNoGmail({ id: 'g0', fio: 'f0', de: 'antigo@x.test', assunto: 'antigo', texto: 'antes de ligar' })
+    await ler(c)
+    expect(await conversasDe(sql, c.esc)).toHaveLength(0)
+    m.sim.chegarNoGmail({ id: 'g1', fio: 'f1', de: 'Marina Souza <Marina@Padaria.test>', assunto: 'Guia de novembro', texto: '<p>Bom dia,</p><p>cadê a <b>guia</b>?</p><script>alert(1)</script>', html: true, anexo: { nome: 'nota.pdf', mime: 'application/pdf', bytes: Buffer.from('%PDF') } })
+    m.sim.chegarNoGmail({ id: 'g2', fio: 'f2', de: 'x@spam.test', assunto: 'ganhe', texto: 'x', marcadores: ['SPAM'] })
+    await ler(c); await ler(c)
+    const l = await conversasDe(sql, c.esc)
+    expect(l).toHaveLength(1)
+    expect(l[0]).toMatchObject({ cliente_id: 'c-1', assunto: 'Guia de novembro', fio_externo: 'f1' })
+    const [msg] = await mensagensDe(sql, c.esc, l[0].id)
+    expect(msg).toMatchObject({ canal: 'email', direcao: 'entrada' })
+    expect(msg.corpo).toMatch(/Bom dia,[\s\S]*cadê a guia\?/)
+    expect(msg.corpo).not.toContain('alert')
+    expect(msg.extras.midias).toHaveLength(1)
+    m.sim.chegarNoGmail({ id: 'g3', fio: 'f1', de: 'marina@padaria.test', assunto: 'Re: Guia de novembro', texto: 'alguma novidade?' })
+    await ler(c)
+    expect(await conversasDe(sql, c.esc)).toHaveLength(1)
+    expect(await mensagensDe(sql, c.esc, l[0].id)).toHaveLength(2)
+  })
+  it('responde no mesmo fio, com a caixa do escritório; o próprio envio lido de volta não duplica', async () => {
+    const c = await caixa(m, 'gmail')
+    await ler(c)
+    m.sim.chegarNoGmail({ id: 'r1', fio: 'fr1', de: 'joao@cliente.test', assunto: 'Dúvida', texto: 'oi' })
+    await ler(c)
+    const [cv] = await conversasDe(sql, c.esc)
+    const r = await ok(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto: 'Olá, João.' })
+    await drenar(m, c.esc, c.id)
+    const e = m.sim.gmail.enviadas.at(-1)!
+    expect(e.threadId).toBe('fr1')
+    const mime = Buffer.from(e.raw, 'base64url').toString('utf8')
+    expect(mime).toMatch(new RegExp(`^From: .*${c.endereco}`, 'im'))
+    expect(mime).toMatch(/^To: .*joao@cliente\.test/im)
+    expect(mime).toMatch(/^In-Reply-To: <r1@exemplo\.test>/im)
+    m.sim.chegarNoGmail({ id: `env-${m.sim.gmail.enviadas.length}`, fio: 'fr1', de: c.endereco, para: 'joao@cliente.test', assunto: 'Re: Dúvida', texto: 'Olá, João.', marcadores: ['SENT'], cabecalhos: { 'X-Heild-Mensagem': r.mensagem_id } })
+    m.sim.chegarNoGmail({ id: 'manual1', fio: 'fr1', de: c.endereco, para: 'joao@cliente.test', assunto: 'Re: Dúvida', texto: 'escrito no Gmail', marcadores: ['SENT'] })
+    await ler(c)
+    expect((await mensagensDe(sql, c.esc, cv.id)).map((x) => x.direcao)).toEqual(['entrada', 'saida', 'saida'])
+  })
+  it('histórico vencido relê os últimos dias sem duplicar; autorização revogada derruba a caixa e avisa', async () => {
+    const c = await caixa(m, 'gmail')
+    await ler(c)
+    m.sim.chegarNoGmail({ id: 'h1', fio: 'fh1', de: 'a@b.test', assunto: 'um', texto: 'um' })
+    await ler(c)
+    m.sim.chegarNoGmail({ id: 'h2', fio: 'fh2', de: 'a@b.test', assunto: 'dois', texto: 'dois' })
+    m.sim.gmail.vencido = true
+    await ler(c)
+    const mine = (await conversasDe(sql, c.esc)).map((x) => x.assunto)
+    expect(mine.filter((x) => x === 'um')).toHaveLength(1)
+    expect(mine).toContain('dois')
+    for (const rota of [/me\/history/, /me\/profile/]) m.sim.falhar(rota, { status: 401, corpo: { error: { code: 401, message: 'Invalid Credentials', status: 'UNAUTHENTICATED' } } })
+    await lerCaixa(m.d, c.esc, c.id)
+    expect((await sql`select situacao from canal where escritorio_id = ${c.esc}`)[0]!.situacao).toBe('caido')
+    // A autorização volta: a leitura seguinte religa a caixa e traz o que ficou.
+    m.sim.chegarNoGmail({ id: 'h3', fio: 'fh3', de: 'a@b.test', assunto: 'três', texto: 'três' })
+    await ler(c)
+    expect((await sql`select situacao from canal where escritorio_id = ${c.esc}`)[0]!.situacao).toBe('conectado')
+    expect((await conversasDe(sql, c.esc)).map((x) => x.assunto)).toContain('três')
+  })
+})
+
+describe('Microsoft Graph', () => {
+  it('lê a caixa por delta, com anexo; resposta nasce da mensagem recebida; estado vencido recomeça', async () => {
+    const c = await caixa(m, 'graph')
+    await ler(c)
+    m.sim.chegarNoGraph({ id: 'AAMk=1', fio: 'conv1', de: 'Paulo@Cliente.test', nome: 'Paulo', assunto: 'Folha', texto: 'segue a folha', anexo: { nome: 'folha.xlsx', mime: 'application/vnd.ms-excel', bytes: Buffer.from('xls') } })
+    await ler(c); await ler(c)
+    const [cv, ...r] = await conversasDe(sql, c.esc)
+    expect(r).toHaveLength(0)
+    expect((await mensagensDe(sql, c.esc, cv.id))[0].extras.midias).toHaveLength(1)
+    await ok(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto: 'Recebido!' })
+    await drenar(m, c.esc, c.id)
+    expect(m.sim.graph.rascunhos.at(-1)).toMatchObject({ resposta_a: 'AAMk=1' })
+    expect(m.sim.graph.enviadas).toHaveLength(1)
+    m.sim.graph.vencido = true
+    m.sim.chegarNoGraph({ id: 'AAMk=2', fio: 'conv2', de: 'z@w.test', assunto: 'Depois', texto: 'oi' })
+    await ler(c)
+    expect((await conversasDe(sql, c.esc)).map((x) => x.assunto).sort()).toEqual(['Depois', 'Folha'])
+  })
+  it('autorização de outra caixa não liga', async () => {
+    const s = await semear(sql)
+    const c = await ok(m, s.esc, 'u-admin', 'canal.criar', { nome: 'Caixa', conector: 'graph', endereco: 'certa@escritorio.test' })
+    m.segredos[`HEILD_SEGREDO_CANAL_${String(c.id).replace(/\W/g, '_').toUpperCase()}_REFRESH_TOKEN`] = 'renovacao-boa'
+    m.sim.graph.caixa = 'outra@escritorio.test'
+    expect(await chamar(m, s.esc, 'u-admin', 'canal.conectar', { canal_id: c.id })).toMatchObject({ resultado: 'erro', codigo: 'CREDENCIAL' })
+  })
+})
+
+describe('caixa local e e-mail que vira tarefa', () => {
+  let w: Montagem
+  beforeAll(async () => {
+    w = await montar({
+      workers: true,
+      responder: (f) => f.responder('ges.email.classificar', (e: any) => {
+        const t = `${JSON.stringify(e.email)}`.toLowerCase()
+        if (t.includes('newsletter')) return { acao: 'arquivar', setor: 'gestao_atendimento', titulo: 'Boletim', urgente: false, confianca: 0.95 }
+        if (t.includes('confuso')) return { acao: 'tarefa', setor: 'fiscal', titulo: 'Ver e-mail', urgente: false, confianca: 0.4 }
+        return { acao: 'tarefa', setor: 'fiscal', titulo: 'Enviar a guia do Simples', urgente: true, confianca: 0.93 }
+      }),
+    })
+  })
+  afterAll(() => w.fechar())
+  async function chega(c: { endereco: string; esc: string; id: string }, e: Partial<EmailLocal> & { id: string }) {
+    const p = path.join(w.raiz, 'email', c.endereco, 'entrada')
+    await mkdir(p, { recursive: true })
+    await writeFile(path.join(p, `${e.id}.json`), JSON.stringify({ de: 'marina@padaria.test', para: c.endereco, assunto: 'Assunto', texto: 'texto', fio: `fio-${e.id}`, em: new Date().toISOString(), ...e }))
+    await sql`update canal set proxima_leitura_em = null where escritorio_id = ${c.esc}`
+  }
+  const tarefas = (esc: string) => sql`select * from tarefa where escritorio_id = ${esc} and origem = 'conversa'`
+
+  it('pedido vira tarefa no setor, com cliente, anexo e conversa; outro e-mail do fio se junta a ela', async () => {
+    const c = await caixa(w, 'email_local')
+    await clienteCom(c.esc, 'marina@padaria.test')
+    await chega(c, { id: 'e1', assunto: 'Guia do Simples', texto: 'Preciso da guia até amanhã', fio: 'fx', anexos: [{ nome: 'extrato.pdf', mime: 'application/pdf', base64: Buffer.from('%PDF').toString('base64') }] })
+    const [t] = await esperar(() => tarefas(c.esc), (l) => l.length === 1, 60_000)
+    expect(t).toMatchObject({ setor_id: 'fiscal', cliente_id: 'c-1', titulo: 'Enviar a guia do Simples', prioridade: 'alta', atividade_id: 'GES-027', status: 'a_fazer' })
+    await esperar(() => sql`select tarefa_id from documento where escritorio_id = ${c.esc} and nome_arquivo = 'extrato.pdf'`, (l) => l.length === 1)
+    await chega(c, { id: 'e2', assunto: 'Re: Guia do Simples', texto: 'alguma notícia?', fio: 'fx' })
+    await esperar(() => sql`select extras->'triagem_email'->>'acao' as acao from mensagem where escritorio_id = ${c.esc} order by criado_em`, (l) => l.length === 2 && l.every((x) => x.acao), 60_000)
+    expect(await tarefas(c.esc)).toHaveLength(1)
+    expect(await entregasDe(sql, c.esc)).toHaveLength(0)
+  })
+  it('propaganda é arquivada sem tarefa; na dúvida pede a uma pessoa e nada é criado', async () => {
+    const c = await caixa(w, 'email_local')
+    await chega(c, { id: 'n1', de: 'news@loja.test', assunto: 'Newsletter', texto: 'newsletter da semana' })
+    await chega(c, { id: 'n2', de: 'xx@loja.test', assunto: 'confuso', texto: 'confuso' })
+    await esperar(() => sql`select 1 from conversa where escritorio_id = ${c.esc} and motivo_resolucao = 'sem_acao'`, (l) => l.length === 1, 60_000)
+    await esperar(() => sql`select 1 from cartao_aprovacao where escritorio_id = ${c.esc} and status = 'pendente'`, (l) => l.length === 1, 60_000)
+    expect(await tarefas(c.esc)).toHaveLength(0)
+  })
+  it('e-mail novo pela caixa: sai para a pasta com o remetente certo', async () => {
+    const c = await caixa(w, 'email_local')
+    await clienteCom(c.esc, 'marina@padaria.test')
+    const [i] = await sql`select id from identidade where escritorio_id = ${c.esc} and tipo = 'email'`
+    const r = await ok(w, c.esc, 'u-ana', 'email.enviar', { setor: 'fiscal', identidade_id: i!.id, assunto: 'Documentos do mês', texto: 'Olá, Marina.' })
+    const p = path.join(w.raiz, 'email', c.endereco, 'saida')
+    await esperar(() => readdir(p).catch(() => []), (l) => l.length === 1)
+    expect(JSON.parse(await readFile(path.join(p, `${r.mensagem_id}.json`), 'utf8'))).toMatchObject({ de: c.endereco, para: 'marina@padaria.test', assunto: 'Documentos do mês' })
+  })
+})

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { comEscritorio, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { HORARIO_PADRAO, horarioDe, HorarioAtendimento, SETORES_DE_DESTINO, textoDoHorario } from '@heild/integrantes'
 import { CONECTORES } from '../adaptadores/contrato.ts'
-import { adaptadorDe, CLAUSULA_RISCO, conferirSaude, contextoDoCanal, ehEmail, hashDaClausula, lerCanal, mudarSituacao, situacaoDoAceite, triagemDo, type Canal } from '../canal.ts'
+import { adaptadorDe, CLAUSULA_RISCO, conferirSaude, conforme, contextoDoCanal, ehEmail, enderecoEmUso, hashDaClausula, lerCanal, mudarSituacao, NUMERO_EM_USO, situacaoDoAceite, triagemDo, type Canal } from '../canal.ts'
 import { fluxoDoCanal } from '../atendimento.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, requisicaoAtual, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
@@ -206,11 +206,12 @@ export function ferramentasDeCanal(d: DepsCrm): FerramentaCrm[] {
             const a = await situacaoDoAceite(tx, d.agora())
             if (a.situacao === 'sem_aceite' || a.situacao === 'vencido') throw new ErroRegra('SEM_ACEITE', 'Antes de ligar o número, o Administrador precisa ler e aceitar o risco da integração não oficial.', null as never, 'Abra CRM › Números e aceite o texto.')
           }
+          if (await enderecoEmUso(tx, s)) throw new ErroRegra('CANAL_EM_USO', NUMERO_EM_USO)
           // Reserva a referência antes de ir lá fora: o webhook já acha o canal, e o mesmo número em outro escritório é recusado.
           try {
             await tx.savepoint((sp) => sp`update canal set situacao = 'conectando', situacao_desde = now(), situacao_motivo = null where id = ${s.id} and situacao not in ('conectado', 'aguardando_qr')`)
           } catch (e) {
-            if ((e as { code?: string }).code === '23505') throw new ErroRegra('CANAL_EM_USO', 'Este número ou caixa já está ligado em outro lugar da Heild.')
+            if ((e as { code?: string }).code === '23505') throw new ErroRegra('CANAL_EM_USO', NUMERO_EM_USO)
             throw e
           }
         })
@@ -224,7 +225,8 @@ export function ferramentasDeCanal(d: DepsCrm): FerramentaCrm[] {
       executar: async ({ tx, e, r, evento }) => {
         const c = await lerCanal(tx, e.canal_id, true)
         await evento({ nome: 'canal.ligar', texto: `Pediu para ligar ${c.nome}`, resultado_ref: c.id, argumentos_resumo: { conector: c.conector } })
-        await mudarSituacao(d, tx, c, r.situacao, null)
+        const s = conforme(c, { situacao: r.situacao, motivo: null as string | null, numero: r.endereco })
+        await mudarSituacao(d, tx, c, s.situacao, s.motivo)
         if (c.modo === 'compartilhado' && !ehEmail(c) && (await triagemDo(tx, c)) === 'menu') await fluxoDoCanal(d, tx, c)
         return publico(await lerCanal(tx, e.canal_id))
       },

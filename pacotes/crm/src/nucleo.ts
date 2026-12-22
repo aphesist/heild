@@ -69,6 +69,8 @@ export interface DepsCrm {
   segredos: PortaSegredos
   armazem: Armazem
   buscar?: Buscar
+  /** Áudio em texto. O fornecedor ainda não foi escolhido (API_INTERNA, API-02): sem ele, a ferramenta avisa. */
+  transcrever?: (a: { bytes: Uint8Array; mime: string }) => Promise<string>
   agora: () => Date
   config: ConfigCrm
 }
@@ -78,6 +80,8 @@ export interface Requisicao {
   ip: string | null
   agente: string | null
   chave: string | null
+  /** Registro de leituras da porta: quem abriu qual conversa (04, 10.3). */
+  leu?: (l: { ferramenta: string; tabela: string; ids: string[]; quantidade: number; filtros?: Record<string, unknown> }) => void
 }
 const requisicoes = new AsyncLocalStorage<Requisicao>()
 export const comRequisicao = <T>(r: Requisicao, fn: () => Promise<T>) => requisicoes.run(r, fn)
@@ -335,13 +339,17 @@ export async function setoresVisiveis(tx: Tx, ctx: ContextoExec, meta: Ferrament
   return { livres, restritos: ids.filter((s) => !livres.includes(s) && pode(s, null)), carteira: perfil?.carteira ?? [] }
 }
 
-/** Cursor opaco por (data, id). */
-export const cursorDe = (em: Date | string, id: string) => Buffer.from(JSON.stringify([new Date(em).toISOString(), id])).toString('base64url')
-export function lerCursor(c: string | undefined): { em: Date; id: string } | null {
+/**
+ * Cursor opaco por (data, id). A data vai em texto, com os microssegundos do banco: `Date` corta em
+ * milissegundos e pularia linhas gravadas no mesmo instante. Na consulta, `${cur.em}::text::timestamptz`.
+ */
+export const instante = (tx: Tx, coluna: string) => tx`to_char(${tx(coluna)} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+export const cursorDe = (em: string, id: string) => Buffer.from(JSON.stringify([em, id])).toString('base64url')
+export function lerCursor(c: string | undefined): { em: string; id: string } | null {
   if (!c) return null
   try {
     const v = z.tuple([z.iso.datetime(), z.string().min(1).max(80)]).parse(JSON.parse(Buffer.from(c, 'base64url').toString('utf8')))
-    return { em: new Date(v[0]), id: v[1] }
+    return { em: v[0], id: v[1] }
   } catch {
     throw new ErroRegra('CURSOR_INVALIDO', 'O cursor não é desta lista. Comece de novo.', 'cursor')
   }

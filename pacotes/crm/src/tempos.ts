@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { comEscritorio, contextoDeIntegrante, ErroHeild, enfileirar, integranteDoSetor } from '@heild/processos'
 import { CONECTORES, type MidiaExterna } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarResponsavel, responsavelValido } from './atendimento.ts'
-import { adaptadorDe, conferirSaude, contextoDoCanal, lerCanal, mudarSituacao, triagemDo } from './canal.ts'
+import { adaptadorDe, avisar, conferirSaude, contextoDoCanal, lerCanal, mudarSituacao, triagemDo } from './canal.ts'
 import { lerConversa } from './conversa.ts'
 import { FILA_TRIAR, guardarItens } from './entrada.ts'
 import { ErroConector } from './externo.ts'
@@ -174,3 +174,29 @@ export async function baixarMidia(d: DepsCrm, j: { escritorio_id: string; mensag
   }
 }
 const EXTENSAO: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'video/mp4': 'mp4', 'text/xml': 'xml', 'application/xml': 'xml' }
+
+/** `conversa.agendar_lembrete`: na hora marcada, aviso de prioridade alta a quem atende (4.3). */
+export const FILA_LEMBRETE = 'crm.lembrete'
+export async function lembrar(d: DepsCrm, j: { escritorio_id: string; conversa_id: string; texto: string; pediu: string | null }) {
+  await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
+    const c = await lerConversa(tx, j.conversa_id)
+    await avisar(tx, c.escritorio_id, [(await responsavelValido(tx, c)) ?? j.pediu], { categoria: 'conversa', prioridade: 'alta', titulo: 'Lembrete da conversa', corpo: j.texto, cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id } })
+  })
+}
+
+/** Tarefa encerrada: as conversas que esperavam por ela voltam a quem atende (4.4). */
+export async function tarefaEncerrada(d: DepsCrm, j: { escritorio_id: string; tarefa_id: string }) {
+  await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
+    const [t] = await tx`select titulo from tarefa where id = ${j.tarefa_id} and status in ('concluida', 'cancelada')`
+    if (!t) return
+    const l = await tx`select id from conversa where tarefa_id = ${j.tarefa_id} and status = 'aguardando_interno' order by id limit 50`
+    for (const x of l) {
+      const c = await lerConversa(tx, String(x.id))
+      if (c.status !== 'aguardando_interno') continue
+      const responsavel_id = await responsavelValido(tx, c)
+      await tx`update conversa set status = ${responsavel_id ? 'em_atendimento' : 'nova'}, responsavel_id = ${responsavel_id}, aguardando_ate = null where id = ${c.id}`
+      await d.eventos.gravar(tx, ctxSistema(c.escritorio_id), { nome: 'conversa.retomar', ferramenta: 'conversa.retomar', nivel: 'executar', resultado: 'ok', texto: 'A tarefa que a conversa esperava terminou', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: c.id, argumentos_resumo: { conversa_id: c.id, tarefa_id: j.tarefa_id } })
+      await avisarResponsavel(tx, { ...c, responsavel_id }, 'Conversa de volta: a tarefa terminou', String(t.titulo))
+    }
+  })
+}
