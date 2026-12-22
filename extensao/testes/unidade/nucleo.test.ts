@@ -1,14 +1,15 @@
 import { deflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { Configuracao, Dominio, EntradaPulso, hashDaConfiguracao } from '../../src/contrato.ts'
+import { createHash } from 'node:crypto'
+import { Dominio, EntradaPulso, hashDaConfiguracao, type Configuracao } from '../../src/contrato.ts'
 import { acharCnpjs, cnpjValido } from '../../src/nucleo/cnpj.ts'
 import { daUrl, doTexto, doTitulo } from '../../src/nucleo/deteccao.ts'
 import { classificar, competenciaDoNome, copiaConfere, nomeBase, podeRepetir, portalDoDownload } from '../../src/nucleo/downloads.ts'
 import { downloadsLigados, estadoDe, type Fatos } from '../../src/nucleo/estado.ts'
-import { desfecho, enfileirar, FILA_MAXIMO, podar, type ItemFila } from '../../src/nucleo/fila.ts'
+import { desfecho, enfileirar, esperaDoRecuo, FILA_MAXIMO, podar, type ItemFila } from '../../src/nucleo/fila.ts'
 import { cnpjsDoArquivo } from '../../src/nucleo/leitor.ts'
-import { emPausa, novaPausa } from '../../src/nucleo/pausa.ts'
-import { casaDominio, portalDaUrl, PORTAIS_PADRAO } from '../../src/nucleo/portais.ts'
+import { emPausa, NA_API, novaPausa, pausaDoServidor } from '../../src/nucleo/pausa.ts'
+import { casaDominio, dominiosForaDoManifesto, portaisDoServidor, portalDaUrl, PORTAIS_PADRAO } from '../../src/nucleo/portais.ts'
 import { devePulsar, type Condicoes } from '../../src/nucleo/pulso.ts'
 
 const CNPJ = '11222333000181'
@@ -41,8 +42,24 @@ describe('lista de portais', () => {
     expect(portalDaUrl('https://cav.receita.fazenda.gov.br/', PORTAIS_PADRAO.map((p) => ({ ...p, ligado: false })))).toBeNull()
   })
   it('o contrato recusa domínio solto', () => {
-    for (const d of ['*', '*.br', '*.com', 'https://x.gov.br', 'x.gov.br/caminho']) expect(Dominio.safeParse(d).success).toBe(false)
+    for (const d of ['*', '*.br', '*.com', '*.com.br', '*.gov.br', 'gov.br', '*.sp.gov.br', 'https://x.gov.br', 'x.gov.br/caminho', 'outros'])
+      expect(Dominio.safeParse(d).success, d).toBe(false)
     for (const p of PORTAIS_PADRAO) for (const d of p.dominios) expect(Dominio.safeParse(d).success).toBe(true)
+  })
+  it('lê o domínio em texto livre do servidor e só fica com o que é domínio', () => {
+    const [p, ...resto] = portaisDoServidor([
+      { id: 'px-1', portal: 'eSocial e FGTS Digital', dominio: 'login.esocial.gov.br, fgtsdigital.sistema.gov.br e *.gov.br' },
+      { id: 'px-2', portal: 'Sem domínio', dominio: 'lista municipal' },
+    ])
+    expect(resto).toEqual([])
+    expect(p!.dominios).toEqual(['login.esocial.gov.br', 'fgtsdigital.sistema.gov.br'])
+    expect(p!.identificacao.rotulos).toEqual(['empregador'])
+  })
+  it('só há o que pedir ao navegador para domínio da lista fora do manifesto', () => {
+    const manifesto = PORTAIS_PADRAO.flatMap((p) => p.dominios)
+    const lista = portaisDoServidor([{ id: 'px-1', portal: 'X', dominio: 'portal.fazenda.sp.gov.br www.nfse.gov.br iss.exemplo.com.br *.onvio.com.br *.com.br' }])
+    expect(dominiosForaDoManifesto(lista, manifesto)).toEqual([{ dominio: 'iss.exemplo.com.br', portal: 'X' }])
+    expect(dominiosForaDoManifesto([], manifesto)).toEqual([])
   })
 })
 
@@ -59,7 +76,7 @@ describe('identificação do cliente', () => {
     expect(doTexto(`CNPJ ${CNPJ} ... CNPJ 45723174000110`, ['CNPJ'])).toBeNull()
   })
   it('o contrato do pulso não aceita campo a mais', () => {
-    const base = { portal: 'ecac', metodo_deteccao: 'nenhum', em: new Date(agora).toISOString() }
+    const base = { versao_extensao: '1.0.0', portal: 'px-1', metodo_deteccao: 'nenhum', em: new Date(agora).toISOString() }
     expect(EntradaPulso.safeParse(base).success).toBe(true)
     expect(EntradaPulso.safeParse({ ...base, url: 'https://x' }).success).toBe(false)
   })
@@ -83,6 +100,15 @@ describe('pausa', () => {
     expect([fim.getHours(), fim.getMinutes()]).toEqual([0, 0])
     expect(emPausa(novaPausa('ate_religar', d), agora + 1e10)).toBe(true)
   })
+  it('na API, "até religar" é religar e voltar é retomar', () => {
+    expect([NA_API.ate_religar, NA_API.religar]).toEqual(['religar', 'retomar'])
+  })
+  it('segue a pausa feita na plataforma', () => {
+    expect(pausaDoServidor(null, agora)).toBeNull()
+    expect(pausaDoServidor('2026-12-22T14:00:00Z', agora)).toBeNull()
+    expect(pausaDoServidor('2026-12-22T16:00:00Z', agora)).toEqual({ modo: '30_min', ate: '2026-12-22T16:00:00.000Z' })
+    expect(pausaDoServidor('9999-01-01T00:00:00.000Z', agora)).toEqual({ modo: 'ate_religar', ate: null })
+  })
 })
 
 describe('fila', () => {
@@ -101,16 +127,20 @@ describe('fila', () => {
   })
 })
 
+describe('recuo', () => {
+  it('espera cada vez mais, até 15 min', () => {
+    expect([1, 2, 3, 4, 5, 9].map((n) => esperaDoRecuo(n) / 60_000)).toEqual([1, 2, 4, 8, 15, 15])
+  })
+})
+
 describe('estado', () => {
-  const vinculo = { dispositivo_id: 'd', pessoa: 'Ana', escritorio: 'E', ciencia: { termo_versao: 't1', aceito_em: '2026-12-01T00:00:00Z' } }
-  const configuracao = Configuracao.parse({ versao: 1, hash: '', termo_versao: 't1', versao_minima: '1.0.0', portais: PORTAIS_PADRAO, captura_downloads: { ligada: true, termo_versao: 'd1', ciencia_aceita_em: '2026-12-01T00:00:00Z' } })
+  const vinculo = { dispositivo_id: 'd' }
+  const configuracao: Configuracao = { versao: 1, hash: '', ligada: true, portais: PORTAIS_PADRAO, captura_downloads: { ligada: true, termo_versao: 'd1', ciencia_aceita_em: '2026-12-01T00:00:00Z' } }
   const f: Fatos = { vinculo, revogada: false, desatualizada: false, vinculandoDesde: null, semConexao: false, pausa: null, configuracao, agora }
   it('precedência', () => {
     expect(estadoDe({ ...f, vinculo: null })).toBe('desvinculada')
     expect(estadoDe({ ...f, vinculo: null, vinculandoDesde: agora - 1000 })).toBe('aguardando_ciencia')
-    expect(estadoDe({ ...f, vinculo: { ...vinculo, ciencia: { termo_versao: 't1', aceito_em: null } } })).toBe('aguardando_ciencia')
-    // Mudou a lista do que se coleta: pede ciência de novo.
-    expect(estadoDe({ ...f, configuracao: { ...configuracao, termo_versao: 't2' } })).toBe('aguardando_ciencia')
+    expect(estadoDe({ ...f, configuracao: { ...configuracao, ligada: false } })).toBe('desligada')
     expect(estadoDe({ ...f, revogada: true })).toBe('revogada')
     expect(estadoDe({ ...f, pausa: novaPausa('ate_religar', new Date(agora)), semConexao: true })).toBe('pausada')
     expect(estadoDe({ ...f, semConexao: true })).toBe('sem_conexao')
@@ -122,9 +152,10 @@ describe('estado', () => {
     expect(downloadsLigados({ ...f, configuracao: { ...configuracao, captura_downloads: { ligada: true, termo_versao: 'd1', ciencia_aceita_em: null } } })).toBe(false)
     expect(downloadsLigados({ ...f, pausa: novaPausa('30_min', new Date(agora)) })).toBe(false)
   })
-  it('o hash da configuração não depende da ordem das chaves', async () => {
-    const invertida = { captura_downloads: configuracao.captura_downloads, portais: configuracao.portais, termo_versao: configuracao.termo_versao }
-    expect(await hashDaConfiguracao(invertida)).toBe(await hashDaConfiguracao(configuracao))
+  it('o hash é o do servidor: o corpo na ordem em que veio, sem versão e hash', async () => {
+    const corpo = { ligada: true, pulso_segundos: 60, portais: [{ id: 'px-1', portal: 'e-CAC' }] }
+    const esperado = createHash('sha256').update(JSON.stringify(corpo)).digest('hex').slice(0, 16)
+    expect(await hashDaConfiguracao({ ...corpo, versao: 3, hash: 'x' })).toBe(esperado)
   })
 })
 

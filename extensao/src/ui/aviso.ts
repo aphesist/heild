@@ -82,7 +82,7 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
         h('div', { class: 'linha' }, dispensar()),
       )
     const competencia = competenciaDoNome(a.nome)
-    const destino = [cliente.nome, ...(competencia ? competencia.split('-') : []), classificar(a.nome, c.portal)].join(' › ')
+    const destino = [cliente.nome, ...(competencia ? competencia.split('-') : []), classificar(a.nome, c.portalNome)].join(' › ')
     const conferido = cnpjs.length > 0 && !!cliente.cnpj
     const guardar = botao('Guardar', async () => {
       guardar.disabled = true
@@ -97,6 +97,7 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
       h('p', { 'data-destino': true }, `Guardar em ${destino}?`),
       h('p', { class: conferido ? 'suave rotulo' : 'atencao rotulo' },
         conferido ? `CNPJ lido no arquivo: ${formatarCnpj(cliente.cnpj!)}` : 'Não consegui ler o CNPJ no arquivo: confira o cliente antes de guardar.'),
+      c.portalDiverge && !conferido && h('p', { class: 'atencao rotulo' }, 'O portal mostrava o CNPJ de outra empresa há pouco.'),
       c.variasEmpresas && !conferido && h('p', { class: 'atencao rotulo' }, 'Você abriu mais de uma empresa neste portal há pouco.'),
       h('div', { class: 'linha' }, guardar, dispensar()),
     )

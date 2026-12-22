@@ -1,10 +1,8 @@
 /** A lista de portais e as chaves chegam como dado, com versão e hash (EXTENSAO, 3.4). */
-import { Configuracao, hashDaConfiguracao, type Portal } from '../contrato.ts'
-import { casaDominio, padraoDeHost, PORTAIS_PADRAO } from '../nucleo/portais.ts'
+import { ConfiguracaoDoServidor, hashDaConfiguracao, type Configuracao, type Portal } from '../contrato.ts'
+import { dominiosForaDoManifesto, padraoDeHost, portaisDoServidor } from '../nucleo/portais.ts'
 import { chamar, FalhaApi } from './api.ts'
 import { gravar, ler } from './armazem.ts'
-
-const menorQue = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true }) < 0
 
 export async function atualizarConfiguracao() {
   const { vinculo, revogada } = await ler('vinculo', 'revogada')
@@ -19,14 +17,16 @@ export async function atualizarConfiguracao() {
     }
     throw e
   }
-  const c = Configuracao.safeParse(dados)
+  const c = ConfiguracaoDoServidor.safeParse(dados)
   // Fica a última boa: só troca se o esquema e o hash valerem.
-  if (!c.success || c.data.hash !== (await hashDaConfiguracao(c.data))) return
-  await gravar({ configuracao: c.data, semConexao: false, desatualizada: menorQue(chrome.runtime.getManifest().version, c.data.versao_minima) })
+  if (!c.success || c.data.hash !== (await hashDaConfiguracao(dados as Record<string, unknown>))) return
+  const { versao, hash, ligada, portais, captura_downloads = null } = c.data
+  await gravar({ configuracao: { versao, hash, ligada, portais: portaisDoServidor(portais), captura_downloads }, semConexao: false })
   await registrarPortaisExtras()
 }
 
-export const portaisDe = (c: Configuracao | null): Portal[] => c?.portais ?? PORTAIS_PADRAO
+/** Antes da primeira lista do servidor não há portal: nada é capturado. */
+export const portaisDe = (c: Configuracao | null): Portal[] => c?.portais ?? []
 
 export const dominiosDoManifesto = () =>
   (chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? []).map((m) => m.replace(/^https:\/\//, '').replace(/\/\*$/, ''))
@@ -34,11 +34,7 @@ export const dominiosDoManifesto = () =>
 /** Domínios que a lista trouxe depois da instalação: precisam do aceite do navegador. */
 export async function dominiosExtras(): Promise<{ dominio: string; portal: string; permitido: boolean }[]> {
   const { configuracao } = await ler('configuracao')
-  const base = dominiosDoManifesto()
-  const coberto = (d: string) => base.some((b) => b === d || casaDominio(d.replace(/^\*\./, ''), b))
-  const extras = portaisDe(configuracao)
-    .filter((p) => p.ligado)
-    .flatMap((p) => p.dominios.filter((d) => !coberto(d)).map((dominio) => ({ dominio, portal: p.nome })))
+  const extras = dominiosForaDoManifesto(portaisDe(configuracao), dominiosDoManifesto())
   return Promise.all(extras.map(async (e) => ({ ...e, permitido: await chrome.permissions.contains({ origins: [padraoDeHost(e.dominio)] }) })))
 }
 

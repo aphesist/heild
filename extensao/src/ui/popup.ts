@@ -10,7 +10,7 @@ async function desenhar() {
   document.querySelector('main')!.replaceChildren(
     cabecalho(p, desenhar),
     ...pendentes.slice(-3).map((x) => aviso(x, async () => desenhar())),
-    ...(extras && p.pessoa ? [h('p', { class: 'atencao rotulo' }, 'Há portal novo na lista esperando a sua permissão. Veja em Opções.')] : []),
+    ...(extras && p.vinculada ? [h('p', { class: 'atencao rotulo' }, 'Há portal novo na lista esperando a sua permissão. Veja em Opções.')] : []),
     h('div', { class: 'linha' }, botao('O que é registrado e opções', () => chrome.runtime.openOptionsPage())),
   )
 }

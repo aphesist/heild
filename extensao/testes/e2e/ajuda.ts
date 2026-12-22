@@ -6,9 +6,9 @@ import { chromium, type BrowserContext, type Page } from 'playwright'
 import { construir } from '../../scripts/construir.mjs'
 import { subirServidor } from './servidor.ts'
 
-export async function montar() {
+export async function montar(apiReal?: string) {
   const pacote = (await (construir as (a: string, s: string) => Promise<string>)('teste', mkdtempSync(join(tmpdir(), 'heild-ext-')))) as string
-  const servidor = await subirServidor()
+  const servidor = await subirServidor(apiReal)
   const destino = `127.0.0.1:${servidor.porta}`
   const contexto = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'heild-perfil-')), {
     channel: 'chromium',

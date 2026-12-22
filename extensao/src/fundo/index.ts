@@ -2,32 +2,31 @@
  * O service worker. Não guarda estado próprio (só o token de acesso, que se renova): cada
  * acordada lê o `chrome.storage`. Os ouvintes são registrados de cara, como o MV3 pede.
  */
-import { MensagemVincular, SaidaVincular, type ModoPausa } from '../contrato.ts'
+import { MensagemVincular, SaidaVincular } from '../contrato.ts'
 import { ORIGENS_APP } from '../ambiente.ts'
 import { ESPERA_VINCULO_MS, estadoDe } from '../nucleo/estado.ts'
-import { novaPausa } from '../nucleo/pausa.ts'
+import { NA_API, novaPausa, type ModoPausa } from '../nucleo/pausa.ts'
+import { PORTAIS_PADRAO } from '../nucleo/portais.ts'
 import type { Identificacao } from '../nucleo/deteccao.ts'
 import { apagarChave } from './cofre.ts'
-import { chamarAberta, esquecerAcesso, FalhaApi, guardarTokens } from './api.ts'
+import { chamar, chamarAberta, esquecerAcesso, FalhaApi, guardarTokens, renovar } from './api.ts'
 import { gravar, ler, lerTudo, trancarArmazem } from './armazem.ts'
 import { registrarEntrada, situacaoDaAba, tique } from './captura.ts'
 import { atualizarConfiguracao, dominiosExtras, portaisDe, registrarPortaisExtras } from './configuracao.ts'
 import { colocarNaFila, escoar } from './envio.ts'
 import * as downloads from './downloads.ts'
 
-const navegador = () => (navigator.userAgent.includes('Edg/') ? 'edge' : 'chrome')
-
 export const enderecoDeVinculo = () => `${ORIGENS_APP[0]}/extensao/vincular?extensao=${chrome.runtime.id}`
 
 async function vincular(codigo: string) {
-  const d = SaidaVincular.parse(await chamarAberta('extensao.vincular', { codigo, navegador: navegador() }))
+  const d = SaidaVincular.parse(await chamarAberta('extensao.vincular', { codigo }))
   esquecerAcesso()
   // Pode ser outra conta: nada do vínculo anterior segue. A pausa fica, porque é da pessoa.
-  await gravar({ revogada: false, desatualizada: false, semConexao: false, fila: [], configuracao: null, ultimoMinuto: null })
+  await gravar({ revogada: false, desatualizada: false, semConexao: false, fila: [], configuracao: null, ultimoMinuto: null, recuo: null, ultimoLote: 0, tamanhoLote: null })
   await chrome.storage.session.clear()
   await guardarTokens(d)
   await gravar({
-    vinculo: { dispositivo_id: d.dispositivo_id, pessoa: d.pessoa.nome, escritorio: d.escritorio.nome, ciencia: d.ciencia },
+    vinculo: { dispositivo_id: d.dispositivo_id },
     vinculandoDesde: null,
   })
   await atualizarConfiguracao()
@@ -35,6 +34,10 @@ async function vincular(codigo: string) {
 }
 
 async function desvincular() {
+  const { vinculo, revogada } = await ler('vinculo', 'revogada')
+  // Avisa o servidor, se der. A limpeza local acontece de qualquer jeito.
+  if (vinculo && !revogada)
+    await chamar('extensao.revogar', { dispositivo_id: vinculo.dispositivo_id }, `desvincular:${vinculo.dispositivo_id}`).catch(() => {})
   esquecerAcesso()
   await apagarChave()
   await chrome.storage.local.clear()
@@ -51,12 +54,12 @@ async function pausar(modo: ModoPausa) {
   await gravar({ pausa })
   await colocarNaFila({
     ferramenta: 'extensao.pausar',
-    entrada: { modo, ate: pausa?.ate ?? null, em: agora.toISOString() },
+    entrada: { ate: NA_API[modo] },
     chave: `pausa:${vinculo.dispositivo_id}:${agora.getTime()}`,
     criado_em: agora.getTime(),
   })
   await atualizarIcone()
-  await escoar()
+  await escoar(true)
 }
 
 /** O ícone diz o estado; o título, se a aba é de um portal da lista (05, 3.6). */
@@ -78,11 +81,10 @@ async function painel(url: string | undefined) {
     estado,
     ativo,
     portal: portal?.nome ?? null,
-    pessoa: tudo.vinculo?.pessoa ?? null,
-    escritorio: tudo.vinculo?.escritorio ?? null,
+    vinculada: !!tudo.vinculo,
     pausa: tudo.pausa,
     naFila: tudo.fila.length,
-    portais: portaisDe(tudo.configuracao).map((p) => ({ nome: p.nome, dominios: p.dominios, ligado: p.ligado })),
+    portais: (tudo.configuracao ? portaisDe(tudo.configuracao) : PORTAIS_PADRAO).map((p) => ({ nome: p.nome, dominios: p.dominios, ligado: p.ligado })),
     captura: tudo.configuracao?.captura_downloads ?? null,
     extras: await dominiosExtras(),
     enderecoDeVinculo: enderecoDeVinculo(),
@@ -118,7 +120,7 @@ async function daExtensao(m: Pedido): Promise<unknown> {
       return pausar(m.modo)
     case 'atualizar':
       await atualizarConfiguracao()
-      await escoar()
+      await escoar(true)
       return atualizarIcone()
     case 'permissoes_mudaram':
       downloads.escutarDownloads()
@@ -184,6 +186,9 @@ async function acordar() {
   await chrome.action.setBadgeBackgroundColor({ color: COR_AVISO })
   if (!(await chrome.alarms.get('minuto'))) await chrome.alarms.create('minuto', { periodInMinutes: 1 })
   if (!(await chrome.alarms.get('configuracao'))) await chrome.alarms.create('configuracao', { periodInMinutes: 15 })
+  // O service worker morreu no meio de uma renovação: repete já, com o que está gravado.
+  const { renovando } = await ler('renovando')
+  if (renovando !== null) await renovar().catch(() => {})
 }
 
 declare const __COR_AVISO__: string
@@ -204,7 +209,7 @@ chrome.runtime.onInstalled.addListener(() => {
     await atualizarConfiguracao()
   })()
 })
-chrome.runtime.onStartup.addListener(() => void atualizarConfiguracao().then(escoar).then(atualizarIcone))
+chrome.runtime.onStartup.addListener(() => void atualizarConfiguracao().then(() => escoar()).then(atualizarIcone))
 chrome.tabs.onActivated.addListener(() => void atualizarIcone())
 chrome.tabs.onUpdated.addListener((_id, mudanca) => {
   if (mudanca.status === 'complete') void atualizarIcone()

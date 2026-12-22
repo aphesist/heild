@@ -15,6 +15,13 @@ export interface Local {
   configuracao: Configuracao | null
   fila: ItemFila[]
   ultimoMinuto: string | null
+  /** Espera depois de erro no envio. */
+  recuo: { falhas: number; ate: number } | null
+  ultimoLote: number
+  /** Encolhe quando o servidor recusa um lote, até achar o item ruim. */
+  tamanhoLote: number | null
+  /** Uma renovação em andamento: se o service worker morrer no meio, ele a repete ao acordar. */
+  renovando: number | null
 }
 
 export interface Deteccao {
@@ -52,6 +59,10 @@ const PADRAO_LOCAL: Local = {
   configuracao: null,
   fila: [],
   ultimoMinuto: null,
+  recuo: null,
+  ultimoLote: 0,
+  tamanhoLote: null,
+  renovando: null,
 }
 const PADRAO_SESSAO: Sessao = { entradas: {}, deteccoes: {}, baixando: {}, pendentes: [] }
 

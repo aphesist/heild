@@ -3,7 +3,7 @@ import type { Identificacao } from '../nucleo/deteccao.ts'
 import { estadoDe, estaCapturando } from '../nucleo/estado.ts'
 import { devePulsar, minutoDe } from '../nucleo/pulso.ts'
 import { portalDaUrl } from '../nucleo/portais.ts'
-import { EntradaPulso, MetodoDeteccao, Cnpj } from '../contrato.ts'
+import { Cnpj, MetodoDeteccao, Pulso } from '../contrato.ts'
 import { emSerie, gravar, gravarSessao, lerSessao, lerTudo } from './armazem.ts'
 import { portaisDe } from './configuracao.ts'
 import { colocarNaFila, escoar } from './envio.ts'
@@ -43,7 +43,6 @@ export async function tique(sender: chrome.runtime.MessageSender, i: Identificac
   // O que veio da página é conferido de novo aqui: só identificador com formato de identificador.
   const metodo = MetodoDeteccao.catch('nenhum').parse(i.metodo_deteccao)
   const cnpj = Cnpj.safeParse(i.cnpj_detectado)
-  const inscricao = /^\d{8,14}$/.test(i.inscricao_detectada ?? '') ? i.inscricao_detectada : undefined
   await lembrar(portal.id, { metodo_deteccao: metodo, cnpj_detectado: cnpj.data })
 
   const janela = await chrome.windows.get(aba.windowId)
@@ -59,11 +58,11 @@ export async function tique(sender: chrome.runtime.MessageSender, i: Identificac
       agora,
     }
     if (!devePulsar(condicoes)) return false
-    const entrada = EntradaPulso.parse({
+    // O servidor não recebe inscrição estadual: sem CNPJ, o pulso vai sem identificador.
+    const entrada = Pulso.parse({
       portal: portal.id,
-      metodo_deteccao: cnpj.success || inscricao ? metodo : 'nenhum',
-      cnpj_detectado: cnpj.data,
-      inscricao_detectada: inscricao,
+      metodo_deteccao: cnpj.success ? metodo : 'nenhum',
+      ...(cnpj.success ? { cnpj_detectado: cnpj.data } : {}),
       em: new Date(agora).toISOString(),
     })
     await colocarNaFila({ ferramenta: 'extensao.pulso', entrada, chave: `pulso:${tudo.vinculo!.dispositivo_id}:${minutoDe(agora)}`, criado_em: agora })

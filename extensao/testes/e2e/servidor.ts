@@ -33,7 +33,8 @@ export interface Chamada {
   versao: string | null
 }
 
-export async function subirServidor() {
+/** Com `apiReal`, a API é o servidor da BE-E7A (em demonstração); o resto continua simulado. */
+export async function subirServidor(apiReal?: string) {
   const dir = mkdtempSync(join(tmpdir(), 'heild-cert-'))
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=heild.test', '-keyout', join(dir, 'k.pem'), '-out', join(dir, 'c.pem')], { stdio: 'ignore' })
 
@@ -43,40 +44,83 @@ export async function subirServidor() {
     recusas: [] as string[],
     foraDoAr: false,
     revogado: false,
-    cienciaAceita: true,
     capturaDownloads: true,
-    termo: 't1',
-    versaoMinima: '1.0.0',
+    ligada: true,
+    /** O giro do token (decisão da coordenação): o anterior vale por `toleranciaMs`. */
+    toleranciaMs: 10_000,
+    /** Gira o token e não responde: a resposta que se perde. */
+    perderRenovacao: false,
+    /** Faz a configuração vir com o hash errado. */
+    hashErrado: false,
+    portais: PORTAIS_PADRAO.map((p, i) => ({ id: `px-${i + 1}`, portal: p.nome, dominio: p.dominios.join(', '), leitura: 'a definir' })),
+    pausadaAte: null as string | null,
     enviados: new Map<string, Buffer>(),
     /** Chave de idempotência → corpo. O teste limpa quando "avança o minuto" à mão. */
     chaves: new Map<string, string>(),
     registrados: [] as Record<string, unknown>[],
+    /** O que o servidor real respondeu. */
+    reais: [] as { caminho: string; entrada: Record<string, unknown>; status: number; resposta: { resultado: string; dados?: Record<string, unknown>; codigo?: string; mensagem?: string } }[],
   }
+  /** Sessão de demonstração de uma pessoa da equipe, como a plataforma teria. */
+  const sessaoReal = async () => {
+    const r = await fetch(`${apiReal}/v1/auth/demonstracao`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ escritorio_id: 'esc-andrade', usuario_id: 'u7' }) })
+    return ((await r.json()) as { token: string }).token
+  }
+  const comSessao = async (caminho: string, corpo: unknown) => {
+    const r = await fetch(`${apiReal}${caminho}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await sessaoReal()}`, 'idempotency-key': `teste-${randomBytes(8).toString('hex')}` }, body: JSON.stringify(corpo) })
+    return (await r.json()) as { resultado: string; dados: Record<string, unknown> }
+  }
+  const codigoReal = async () => String((await comSessao('/v1/ferramentas/extensao.vincular', { termo_versao: '2026-12', navegador: 'chrome' })).dados.codigo)
   const codigos = new Set<string>()
   const acessos = new Set<string>()
-  const renovacoes = new Set<string>()
-  const giradas = new Set<string>()
+  const em = (ms: number) => new Date(Date.now() + ms).toISOString()
+  const segredo = () => randomBytes(24).toString('hex')
+  /** O único dispositivo do teste. Um só token de renovação ativo; o anterior, só na tolerância. */
+  let atual = ''
+  let anterior = { token: '', ate: 0 }
+  const usados = new Set<string>()
   const envios = new Map<string, z.infer<typeof c.EntradaPrepararEnvio>>()
 
-  const tokens = () => {
-    const a = randomBytes(16).toString('hex')
-    const r = randomBytes(16).toString('hex')
-    acessos.add(a)
-    renovacoes.add(r)
-    const em = (ms: number) => new Date(Date.now() + ms).toISOString()
-    return { token_acesso: a, expira_em: em(15 * 60_000), token_renovacao: r, renovacao_expira_em: em(30 * 86_400_000) }
+  const acesso = () => {
+    const token = segredo()
+    acessos.add(token)
+    return { token, expira_em: em(15 * 60_000) }
+  }
+  const renovacaoNova = () => {
+    atual = segredo()
+    return { renovacao: atual, renovacao_expira_em: em(30 * 86_400_000) }
   }
 
-  const configuracao = async () => {
+  const configuracao = () => {
     const corpo = {
-      termo_versao: estado.termo,
-      portais: PORTAIS_PADRAO,
+      ligada: estado.ligada,
+      pulso_segundos: 60,
+      entrada_recente_segundos: 60,
+      inatividade_min: 15,
+      portais: estado.portais,
       captura_downloads: { ligada: estado.capturaDownloads, termo_versao: 'd1', ciencia_aceita_em: estado.capturaDownloads ? new Date(0).toISOString() : null },
     }
-    return { versao: 1, hash: await c.hashDaConfiguracao(corpo), versao_minima: estado.versaoMinima, ...corpo }
+    const hash = createHash('sha256').update(JSON.stringify(corpo)).digest('hex').slice(0, 16)
+    return { ...corpo, versao: 3, hash: estado.hashErrado ? '0'.repeat(16) : hash }
   }
 
-  const cliente = { id: 'c1', nome: 'Padaria Pão Quente', cnpj: CNPJ_CLIENTE }
+  function renovar(entrada: unknown) {
+    const e = c.EntradaRenovar.safeParse(entrada)
+    if (!e.success) {
+      estado.recusas.push(`token: ${e.error.message}`)
+      return falha(400, 'ENTRADA_INVALIDA')
+    }
+    const t = e.data.renovacao
+    const naTolerancia = t === anterior.token && Date.now() <= anterior.ate
+    // Reuso de um token já girado, fora da tolerância, é sinal de cópia: revoga o dispositivo.
+    if (!estado.revogado && t !== atual && !naTolerancia && usados.has(t)) estado.revogado = true
+    if (estado.revogado || (t !== atual && !naTolerancia)) return falha(401, 'SESSAO_INVALIDA')
+    if (t === atual) anterior = { token: t, ate: Date.now() + estado.toleranciaMs }
+    usados.add(t)
+    return ok({ ...acesso(), ...renovacaoNova() })
+  }
+
+  const cliente = { id: 'c1', nome: 'Padaria Pão Quente', documento: '11.222.333/0001-81' }
   const falha = (status: number, codigo: string) => ({ status, corpo: { resultado: 'erro', codigo, campo: null, mensagem: `Recusado: ${codigo}.`, acao_sugerida: null, tentar_de_novo_em: null } })
   const ok = (dados: unknown) => ({ status: 200, corpo: { resultado: 'ok', dados } })
 
@@ -90,32 +134,25 @@ export async function subirServidor() {
       return falha(status, codigo)
     }
     if (!versao) return recusar(400, 'ENTRADA_INVALIDA', 'sem a versão da extensão')
-    const valida = <T>(esquema: z.ZodType<T>) => {
+    const valida = (esquema: z.ZodType) => {
       const r = esquema.safeParse(entrada)
       if (!r.success) estado.recusas.push(`${nome}: ${r.error.message}`)
-      return r.success ? r.data : null
+      return r.success
     }
 
     if (nome === 'extensao.vincular') {
-      const e = valida(c.EntradaVincular)
-      if (!e || !codigos.delete(e.codigo)) return falha(401, 'CODIGO_INVALIDO')
+      if (!valida(c.EntradaVincular) || !codigos.delete(String(entrada.codigo))) return falha(401, 'SESSAO_INVALIDA')
       estado.revogado = false
-      return ok({ ...tokens(), dispositivo_id: 'disp1', pessoa: { nome: 'Ana' }, escritorio: { nome: 'Escritório de teste' }, ciencia: { termo_versao: estado.termo, aceito_em: estado.cienciaAceita ? new Date().toISOString() : null } })
+      anterior = { token: '', ate: 0 }
+      return ok({ dispositivo_id: 'dsp-1', usuario_id: 'u1', escopo: 'extensao', ...acesso(), ...renovacaoNova() })
     }
-    if (nome === 'extensao.renovar') {
-      const e = valida(c.EntradaRenovar)
-      // Reuso de um token já girado é sinal de cópia: o dispositivo inteiro é revogado.
-      if (e && giradas.has(e.token_renovacao)) estado.revogado = true
-      if (!e || estado.revogado || !renovacoes.delete(e.token_renovacao)) return falha(401, 'SESSAO_INVALIDA')
-      giradas.add(e.token_renovacao)
-      return ok(tokens())
-    }
-    const acesso = req.headers.authorization?.replace('Bearer ', '') ?? ''
-    if (estado.revogado || !acessos.has(acesso)) return falha(401, 'SESSAO_INVALIDA')
+    const portador = req.headers.authorization?.replace('Bearer ', '') ?? ''
+    if (estado.revogado || !acessos.has(portador)) return falha(401, 'SESSAO_INVALIDA')
     const esquemas: Record<string, z.ZodType> = {
-      'extensao.configuracao': z.object({}).strict(),
-      'extensao.pulso': c.EntradaPulso,
+      'extensao.configuracao': z.object({ versao_extensao: z.string() }).strict(),
+      'extensao.pulso': z.union([c.EntradaPulso, c.EntradaLote]),
       'extensao.pausar': c.EntradaPausar,
+      'extensao.revogar': c.EntradaRevogar,
       'timesheet.contexto_atual': c.EntradaContexto,
       'documento.preparar_envio': c.EntradaPrepararEnvio,
       'documento.registrar': c.EntradaRegistrar,
@@ -123,25 +160,28 @@ export async function subirServidor() {
     const esquema = esquemas[nome]
     if (!esquema) return recusar(404, 'FERRAMENTA_DESCONHECIDA', 'ferramenta fora do escopo da extensão')
     if (!valida(esquema)) return falha(400, 'ENTRADA_INVALIDA')
-    const escrita = !['extensao.configuracao', 'timesheet.contexto_atual'].includes(nome)
-    if (escrita) {
+    if (!['extensao.configuracao', 'timesheet.contexto_atual'].includes(nome)) {
       if (!chave || !/^[A-Za-z0-9_.:-]{8,200}$/.test(chave)) return recusar(400, 'FALTA_CHAVE_IDEMPOTENCIA')
-      const anterior = estado.chaves.get(`${nome} ${chave}`)
-      if (anterior && anterior !== bruto) return recusar(409, 'CHAVE_REUSADA')
+      const anteriorCorpo = estado.chaves.get(`${nome} ${chave}`)
+      if (anteriorCorpo && anteriorCorpo !== bruto) return recusar(409, 'CHAVE_REUSADA')
       estado.chaves.set(`${nome} ${chave}`, bruto)
     }
     switch (nome) {
       case 'extensao.configuracao':
-        return ok(await configuracao())
+        return ok(configuracao())
       case 'extensao.pulso':
+        return ok({ recebidos: Array.isArray(entrada.pulsos) ? entrada.pulsos.length : 1, descartados: {}, pausada_ate: estado.pausadaAte })
       case 'extensao.pausar':
-        return ok({})
+        return ok({ id: 've-1' })
+      case 'extensao.revogar':
+        estado.revogado = true
+        return ok({ id: entrada.dispositivo_id })
       case 'timesheet.contexto_atual':
-        return ok({ tarefa: null, cliente })
+        return ok({ tarefa: null, cliente, hoje: '2026-12-22', proxima_virada: '2026-12-23' })
       case 'documento.preparar_envio': {
         const id = `env${envios.size + 1}`
         envios.set(id, entrada as z.infer<typeof c.EntradaPrepararEnvio>)
-        return ok({ envio_id: id, url: `https://upload.heild.test/${id}`, cabecalhos: { 'Content-Type': String(entrada.mime) }, expira_em: new Date(Date.now() + 300_000).toISOString() })
+        return ok({ envio_id: id, url: `https://upload.heild.test/${id}`, cabecalhos: { 'Content-Type': String(entrada.mime) }, expira_em: em(300_000) })
       }
       default: {
         const enviado = estado.enviados.get(String(entrada.envio_id))
@@ -174,8 +214,24 @@ export async function subirServidor() {
         const corpo = Buffer.concat(partes)
         if (host === 'api.heild.test') {
           if (estado.foraDoAr) return req.socket.destroy()
-          const nome = url.pathname.replace('/v1/ferramentas/', '')
-          const r = await ferramenta(nome, req, corpo.toString('utf8'))
+          if (apiReal) {
+            const cabecalhos = Object.fromEntries(['content-type', 'authorization', 'idempotency-key', c.CABECALHO_VERSAO.toLowerCase()].flatMap((k) => (req.headers[k] ? [[k, String(req.headers[k])]] : [])))
+            const r = await fetch(`${apiReal}${url.pathname}`, { method: req.method, headers: cabecalhos, body: corpo.length ? corpo : undefined })
+            const resposta = await r.text()
+            estado.reais.push({ caminho: url.pathname, entrada: JSON.parse(corpo.toString('utf8') || '{}'), status: r.status, resposta: JSON.parse(resposta) })
+            res.writeHead(r.status, { 'content-type': 'application/json' })
+            return res.end(resposta)
+          }
+          let r
+          if (url.pathname === '/v1/extensao/token') {
+            const entrada = JSON.parse(corpo.toString('utf8')) as Record<string, unknown>
+            estado.chamadas.push({ nome: 'token', entrada, chave: null, versao: (req.headers[c.CABECALHO_VERSAO.toLowerCase()] as string | undefined) ?? null })
+            r = renovar(entrada)
+            if (estado.perderRenovacao) {
+              estado.perderRenovacao = false
+              return
+            }
+          } else r = await ferramenta(url.pathname.replace('/v1/ferramentas/', ''), req, corpo.toString('utf8'))
           res.writeHead(r.status, { 'content-type': 'application/json' })
           return res.end(JSON.stringify(r.corpo))
         }
@@ -185,7 +241,7 @@ export async function subirServidor() {
           return res.end()
         }
         if (host === 'app.heild.test') {
-          const codigo = randomBytes(12).toString('hex')
+          const codigo = apiReal ? await codigoReal() : randomBytes(12).toString('hex')
           codigos.add(codigo)
           return html(res, `<button id="aceitar">Li e estou ciente</button><output></output><script>
             document.getElementById('aceitar').onclick = () => chrome.runtime.sendMessage(
@@ -212,5 +268,5 @@ export async function subirServidor() {
   })
   await new Promise<void>((r) => servidor.listen(0, '127.0.0.1', r))
   const porta = (servidor.address() as { port: number }).port
-  return { porta, estado, fechar: () => new Promise((r) => { servidor.closeAllConnections(); servidor.close(r) }) }
+  return { porta, estado, comSessao, fechar: () => new Promise((r) => { servidor.closeAllConnections(); servidor.close(r) }) }
 }

@@ -8,6 +8,7 @@ npm ci
 npm run typecheck
 npm test              # unidade (a leitura de página usa o Chromium)
 npm run test:e2e      # extensão carregada no Chromium, contra o servidor simulado (~3 min; precisa de openssl)
+                      # com HEILD_API_REAL=<url>, também contra o servidor do Timesheet em demonstração
 npm run construir     # dist/producao/, para "carregar sem compactação"
 npm run empacotar     # dist/heild-extensao-<versão>-{chrome,edge}.zip
 ```

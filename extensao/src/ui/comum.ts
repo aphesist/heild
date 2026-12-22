@@ -63,6 +63,8 @@ export function cabecalho(p: Painel, recarregar: () => Promise<void>): Node {
         h('div', { class: 'linha' }, botao('Vincular de novo', abrir, true)))
     case 'desatualizada':
       return bloco('Atualize a extensão', 'Esta versão é antiga demais para a Heild. A loja atualiza sozinha; reinicie o navegador se demorar.')
+    case 'desligada':
+      return bloco('Desligada pelo escritório', 'O Administrador desligou a extensão. Nada é registrado.')
     case 'pausada':
       return bloco(`Pausada ${textoDaPausa(p.pausa)}`, 'Nada é registrado nem sugerido enquanto está pausada.',
         h('div', { class: 'linha' }, botao('Religar', () => pausar('religar'), true)))
@@ -70,6 +72,6 @@ export function cabecalho(p: Painel, recarregar: () => Promise<void>): Node {
       return bloco('Sem conexão', `Continua registrando. ${p.naFila} ${p.naFila === 1 ? 'sinal guardado' : 'sinais guardados'} neste navegador por até 24 h; o envio é automático.`,
         aqui(), pausas())
     case 'capturando':
-      return bloco('Registrando atividade', `Conta de ${p.pessoa}, ${p.escritorio}.`, aqui(), pausas())
+      return bloco('Registrando atividade', 'Este navegador está ligado à sua conta da Heild.', aqui(), pausas())
   }
 }

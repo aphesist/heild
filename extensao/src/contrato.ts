@@ -1,9 +1,9 @@
 /**
- * O formato das chamadas entre a extensão e a API da Heild.
+ * O formato das chamadas entre a extensão e a API da Heild: tudo num módulo só.
  *
- * PROPOSTA (enviada à coordenação em 22/12/2026): o EXTENSAO.md nomeia as ferramentas, mas
- * não fixa a entrada nem a saída. Quando as ferramentas `extensao.*` entrarem no
- * `pacotes/dominio`, estes esquemas passam a ser importados de lá (EXTENSAO, 3.1).
+ * Segue o servidor da trilha do Timesheet (BE-E7A, `be-e7a-timesheet` em 5c62fc0:
+ * `servidor/src/timesheet.ts` e `pacotes/timesheet/src/{diretas,extensao}.ts`), como manda o
+ * adendo do EXTENSAO.md. O que ainda não foi publicado lá está marcado como PENDENTE.
  */
 import * as z from 'zod'
 
@@ -12,41 +12,53 @@ z.config({ jitless: true })
 
 export const CABECALHO_VERSAO = 'X-Heild-Extensao-Versao'
 
+/** Pulsos numa chamada. PENDENTE: a coordenação decidiu 120; o servidor publicado aceita 60. */
+export const LOTE_MAXIMO = 60
+
 const Id = z.string().min(1).max(120)
 const Instante = z.iso.datetime({ offset: true })
+const Versao = z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)
 
 export const MetodoDeteccao = z.enum(['url', 'titulo', 'identificacao', 'nenhum'])
 export type MetodoDeteccao = z.infer<typeof MetodoDeteccao>
 
 export const Cnpj = z.string().regex(/^[A-Z0-9]{12}\d{2}$/)
 
-export const Tokens = z.object({
-  token_acesso: z.string().min(1),
+const Codigo = z.string().min(20).max(100)
+export const EntradaVincular = z.object({ codigo: Codigo, versao_extensao: Versao, nome: z.string().min(1).max(80).optional() }).strict()
+/** O código só é gerado pela página depois da ciência (`termo_versao` é obrigatório lá). */
+export const SaidaVincular = z.object({
+  dispositivo_id: Id,
+  token: z.string().min(1),
   expira_em: Instante,
-  token_renovacao: z.string().min(1),
+  renovacao: z.string().min(1),
   renovacao_expira_em: Instante,
 })
-export type Tokens = z.infer<typeof Tokens>
 
-export const Ciencia = z.object({ termo_versao: z.string().min(1), aceito_em: Instante.nullable() })
-
-export const EntradaVincular = z.object({ codigo: z.string().min(8).max(200), navegador: z.enum(['chrome', 'edge']) }).strict()
-export const SaidaVincular = Tokens.extend({
-  dispositivo_id: Id,
-  pessoa: z.object({ nome: z.string() }),
-  escritorio: z.object({ nome: z.string() }),
-  ciencia: Ciencia,
+/** `POST /v1/extensao/token`. */
+export const EntradaRenovar = z.object({ renovacao: z.string().min(1), versao_extensao: Versao }).strict()
+/** PENDENTE: o giro do token (decisão da coordenação). Quando vier `renovacao`, ela substitui a guardada. */
+export const SaidaRenovar = z.object({
+  token: z.string().min(1),
+  expira_em: Instante,
+  renovacao: z.string().min(1).optional(),
+  renovacao_expira_em: Instante.optional(),
 })
-export type SaidaVincular = z.infer<typeof SaidaVincular>
 
-export const EntradaRenovar = z.object({ token_renovacao: z.string().min(1) }).strict()
+/**
+ * Só `host` ou `*.host` com um nome antes do sufixo público: nada de caminho, porta, `*` solto,
+ * `*.com.br`, `*.gov.br` nem `*.sp.gov.br`.
+ */
+export const Dominio = z
+  .string()
+  .max(253)
+  .regex(/^(\*\.)?([a-z0-9-]+\.)+(br|com|net|org|test)$/)
+  .refine((d) => !/^(\*\.)?(gov|com|net|org|jus|leg|mp|edu)\.br$/.test(d) && !/^\*\.[a-z]{2}\.(gov|jus|leg|mp)\.br$/.test(d))
 
-/** Só `host` ou `*.host`: nada de caminho, porta, `*` solto ou TLD inteiro. */
-export const Dominio = z.string().regex(/^(\*\.)?([a-z0-9-]+\.)+(gov\.br|com\.br|net\.br|org\.br|br|com|net|org|test)$/)
-
+/** O portal como a extensão o usa (montado a partir da lista do servidor). */
 export const Portal = z.object({
-  id: z.string().regex(/^[a-z0-9_]+$/),
-  nome: z.string().min(1).max(80),
+  id: z.string().min(1).max(80),
+  nome: z.string().min(1).max(200),
   dominios: z.array(Dominio).min(1),
   ligado: z.boolean(),
   identificacao: z.object({
@@ -58,43 +70,61 @@ export const Portal = z.object({
 })
 export type Portal = z.infer<typeof Portal>
 
-export const Configuracao = z.object({
-  versao: z.number().int().min(0),
-  hash: z.string(),
+/** PENDENTE: o servidor publicado não manda este campo; sem ele a captura fica desligada. */
+export const CapturaDownloads = z.object({
+  ligada: z.boolean(),
   termo_versao: z.string().min(1),
-  versao_minima: z.string().regex(/^\d+\.\d+\.\d+$/),
-  portais: z.array(Portal).max(300),
-  captura_downloads: z.object({
-    ligada: z.boolean(),
-    termo_versao: z.string().min(1),
-    ciencia_aceita_em: Instante.nullable(),
-  }),
-  pausada_ate: Instante.nullable().optional(),
+  ciencia_aceita_em: Instante.nullable(),
 })
-export type Configuracao = z.infer<typeof Configuracao>
 
-export const EntradaPulso = z
+/** Resposta de `extensao.configuracao`. `dominio` é texto do Administrador: pode trazer vários. */
+export const ConfiguracaoDoServidor = z.object({
+  ligada: z.boolean(),
+  portais: z.array(z.object({ id: z.string().min(1).max(80), portal: z.string().max(200), dominio: z.string().max(400), leitura: z.string().max(200) })).max(300),
+  versao: z.number().int().min(0),
+  hash: z.string().regex(/^[0-9a-f]{16}$/),
+  captura_downloads: CapturaDownloads.optional(),
+})
+
+/** O que fica guardado no navegador. */
+export interface Configuracao {
+  versao: number
+  hash: string
+  ligada: boolean
+  portais: Portal[]
+  captura_downloads: z.infer<typeof CapturaDownloads> | null
+}
+
+/** Um pulso. Esquema fechado: não há onde pôr URL, título ou conteúdo. */
+export const Pulso = z
   .object({
-    portal: z.string().regex(/^[a-z0-9_]+$/),
-    metodo_deteccao: MetodoDeteccao,
-    cnpj_detectado: Cnpj.optional(),
-    inscricao_detectada: z.string().regex(/^\d{8,14}$/).optional(),
     em: Instante,
+    portal: z.string().min(1).max(80),
+    cnpj_detectado: Cnpj.optional(),
+    metodo_deteccao: MetodoDeteccao,
   })
   .strict()
-export type EntradaPulso = z.infer<typeof EntradaPulso>
+export type Pulso = z.infer<typeof Pulso>
+/** `extensao.pulso`: ao vivo, um; o que ficou na fila, em `pulsos`. */
+export const EntradaPulso = Pulso.extend({ versao_extensao: Versao }).strict()
+export const EntradaLote = z.object({ versao_extensao: Versao, pulsos: z.array(Pulso).min(1).max(LOTE_MAXIMO) }).strict()
+export const SaidaPulso = z.object({ recebidos: z.number(), descartados: z.record(z.string(), z.number()), pausada_ate: z.string().nullable() })
 
-export const ModoPausa = z.enum(['30_min', 'fim_do_dia', 'ate_religar', 'religar'])
-export type ModoPausa = z.infer<typeof ModoPausa>
-export const EntradaPausar = z.object({ modo: ModoPausa, ate: Instante.nullable(), em: Instante }).strict()
+/** `religar` é "pausada até eu religar"; `retomar` é voltar a registrar. */
+export const AteDaPausa = z.enum(['30min', 'fim_do_dia', 'religar', 'retomar'])
+export type AteDaPausa = z.infer<typeof AteDaPausa>
+export const EntradaPausar = z.object({ ate: AteDaPausa, versao_extensao: Versao }).strict()
 
-export const EntradaContexto = z.object({ portal: z.string().optional(), cnpj_detectado: Cnpj.optional() }).strict()
+/** O "sair": o dispositivo desliga a si mesmo. PENDENTE: `extensao.desvincular`. */
+export const EntradaRevogar = z.object({ dispositivo_id: Id, versao_extensao: Versao }).strict()
+
+export const EntradaContexto = z.object({ versao_extensao: Versao }).strict()
 export const SaidaContexto = z.object({
   tarefa: z.object({ id: Id, titulo: z.string() }).nullable(),
-  cliente: z.object({ id: Id, nome: z.string(), cnpj: z.string().nullable() }).nullable(),
+  cliente: z.object({ id: Id, nome: z.string(), documento: z.string().nullable() }).nullable(),
 })
-export type SaidaContexto = z.infer<typeof SaidaContexto>
 
+/* PENDENTE (BE-E2): as duas ferramentas de documento não existem para o token do dispositivo. */
 export const EntradaPrepararEnvio = z
   .object({
     cliente_id: Id,
@@ -116,7 +146,7 @@ export const EntradaRegistrar = z
     envio_id: Id,
     cliente_id: Id,
     nome_arquivo: z.string().min(1).max(255),
-    origem_portal: z.string().regex(/^[a-z0-9_]+$/),
+    origem_portal: z.string().min(1).max(80),
     competencia: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
   })
   .strict()
@@ -127,22 +157,10 @@ export const RespostaErro = z.object({
   resultado: z.enum(['erro', 'negado']),
   codigo: z.string(),
   mensagem: z.string(),
-  tentar_de_novo_em: z.string().nullable().optional(),
 })
 
 /** Mensagem que a página da Heild manda por `externally_connectable` (EXTENSAO, 3.2). */
-export const MensagemVincular = z.object({ tipo: z.literal('heild:vincular'), codigo: z.string().min(8).max(200) }).strict()
-
-/** JSON com as chaves ordenadas, para o hash da configuração. */
-export function canonico(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonico).join(',')}]`
-  if (v && typeof v === 'object')
-    return `{${Object.keys(v)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${canonico((v as Record<string, unknown>)[k])}`)
-      .join(',')}}`
-  return JSON.stringify(v)
-}
+export const MensagemVincular = z.object({ tipo: z.literal('heild:vincular'), codigo: Codigo }).strict()
 
 export async function sha256Hex(dados: Uint8Array | ArrayBuffer | string): Promise<string> {
   const bytes = typeof dados === 'string' ? new TextEncoder().encode(dados) : dados
@@ -150,5 +168,11 @@ export async function sha256Hex(dados: Uint8Array | ArrayBuffer | string): Promi
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-export const hashDaConfiguracao = (c: Pick<Configuracao, 'termo_versao' | 'portais' | 'captura_downloads'>) =>
-  sha256Hex(canonico({ termo_versao: c.termo_versao, portais: c.portais, captura_downloads: c.captura_downloads }))
+/**
+ * O hash como o servidor calcula: o JSON do corpo, na ordem em que veio, sem `versao` e `hash`.
+ * Confere integridade; não é assinatura (a origem é garantida pelo HTTPS autenticado).
+ */
+export async function hashDaConfiguracao(corpo: Record<string, unknown>): Promise<string> {
+  const { versao: _v, hash: _h, ...resto } = corpo
+  return (await sha256Hex(JSON.stringify(resto))).slice(0, 16)
+}

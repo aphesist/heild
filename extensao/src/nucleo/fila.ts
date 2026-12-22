@@ -27,3 +27,8 @@ export function desfecho(status: number | null): Desfecho {
   if (status === 401 || status === 408 || status === 429 || status >= 500) return 'tentar_depois'
   return 'descartar'
 }
+
+/** Espera crescente depois de erro: 1, 2, 4, 8 e no máximo 15 minutos. */
+export const esperaDoRecuo = (falhas: number) => Math.min(60_000 * 2 ** Math.max(0, falhas - 1), 15 * 60_000)
+/** Um lote por minuto (com folga para o alarme, que não é exato). */
+export const ENTRE_LOTES_MS = 58_000

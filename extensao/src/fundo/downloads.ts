@@ -82,10 +82,13 @@ export async function contexto(id: number) {
   const portais = (await ligados())!
   const pistas = ((await lerSessao('deteccoes'))[p.portal] ?? []).filter((d) => p.em - d.em < PISTA_MS)
   const ultima = pistas.at(-1)
-  const r = SaidaContexto.parse(await chamar('timesheet.contexto_atual', { portal: p.portal, cnpj_detectado: ultima?.cnpj }))
+  const r = SaidaContexto.parse(await chamar('timesheet.contexto_atual', {}))
+  const cnpj = r.cliente?.documento?.toUpperCase().replace(/[^A-Z0-9]/g, '') || null
   return {
     ...p,
-    ...r,
+    cliente: r.cliente ? { id: r.cliente.id, nome: r.cliente.nome, cnpj } : null,
+    /** O portal mostrou há pouco um CNPJ que não é o do cliente da tarefa. */
+    portalDiverge: !!ultima && !!cnpj && ultima.cnpj !== cnpj,
     repetivel: podeRepetir(p.url, portais) && p.tamanho <= TAMANHO_MAXIMO,
     /** Mais de uma empresa vista neste portal há pouco: a pista pede atenção. */
     variasEmpresas: pistas.length > 1,

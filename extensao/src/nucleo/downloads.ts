@@ -33,7 +33,7 @@ export function classificar(nome: string, portal: string): TipoArquivo {
   if (tem('recibo', 'comprovante', 'protocolo')) return 'recibos'
   if (tem('certidao', 'cnd', 'crf')) return 'certidões'
   if (tem('das([^a-z]|$)', 'darf', 'dae([^a-z]|$)', 'gare', 'gnre', 'gfd', 'gps([^a-z]|$)', 'dam([^a-z]|$)', 'guia', 'boleto')) return 'guias'
-  if (tem('relatorio', 'extrato', 'resumo') || portal === 'onvio') return 'relatórios'
+  if (tem('relatorio', 'extrato', 'resumo') || /onvio/i.test(portal)) return 'relatórios'
   return 'outros'
 }
 

@@ -1,4 +1,4 @@
-import type { Portal } from '../contrato.ts'
+import { Dominio, type Portal } from '../contrato.ts'
 
 /** Os portais da primeira versão (subplano 05, 3.2). Depois do vínculo, vale a lista da plataforma. */
 const p = (id: string, nome: string, dominios: string[], rotulos: string[] = []): Portal => ({
@@ -40,3 +40,27 @@ export function portalDaUrl(url: string | undefined, portais: Portal[]): Portal 
 }
 
 export const padraoDeHost = (dominio: string) => `https://${dominio}/*`
+
+/**
+ * A lista do servidor virando portais. O domínio é texto livre do Administrador ("a.gov.br,
+ * b.gov.br e outros"): só entra o que passa por `Dominio`. Os rótulos de identificação vêm dos
+ * portais embutidos de mesmo domínio, porque o servidor ainda não os manda.
+ */
+export function portaisDoServidor(lista: { id: string; portal: string; dominio: string }[]): Portal[] {
+  return lista.flatMap((x) => {
+    const dominios = [...new Set(x.dominio.toLowerCase().split(/[\s,;]+/))].filter((d) => Dominio.safeParse(d).success)
+    if (!dominios.length) return []
+    const rotulos = PORTAIS_PADRAO.filter((b) => b.dominios.some((bd) => dominios.some((d) => casaDominio(d.replace(/^\*\./, ''), bd)))).flatMap((b) => b.identificacao.rotulos)
+    return [{ id: x.id, nome: x.portal.trim() || dominios[0]!, dominios, ligado: true, identificacao: { seletores: [], rotulos: [...new Set(rotulos)] } }]
+  })
+}
+
+/**
+ * Os domínios que se pode pedir ao navegador: só os da lista que o servidor mandou e que o
+ * manifesto ainda não cobre. É a única fonte do `permissions.request` de domínios.
+ */
+export function dominiosForaDoManifesto(portais: Portal[], doManifesto: string[]): { dominio: string; portal: string }[] {
+  const coberto = (d: string) =>
+    doManifesto.some((b) => b === d || (d.startsWith('*.') ? b.startsWith('*.') && casaDominio(d.slice(2), b) : casaDominio(d, b)))
+  return portais.filter((p) => p.ligado).flatMap((p) => p.dominios.filter((d) => Dominio.safeParse(d).success && !coberto(d)).map((dominio) => ({ dominio, portal: p.nome })))
+}

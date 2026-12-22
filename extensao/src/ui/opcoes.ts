@@ -34,7 +34,7 @@ async function desenhar() {
     secao('O que é registrado',
       lista([
         'Um sinal por minuto, só com a aba de um portal da lista à frente e se houve tecla ou clique no último minuto (sim ou não).',
-        'O nome do portal e o CNPJ ou a inscrição do cliente. A página é lida aqui no navegador só para achar esse identificador.',
+        'O portal da lista e o CNPJ do cliente. A página é lida aqui no navegador só para achar esse identificador.',
         'As pausas, que aparecem só no seu Meu tempo.',
       ])),
     secao('O que nunca é registrado',

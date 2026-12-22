@@ -66,42 +66,36 @@ describe('extensão', () => {
     expect(chamadas('extensao.vincular')).toEqual([])
   })
 
-  it('sem a ciência, fica aguardando e não captura', async () => {
-    a.servidor.estado.cienciaAceita = false
+  let paginaDeVinculo: Page
+  it('sem a ciência na página, fica aguardando e não captura', async () => {
     await popup.bringToFront()
-    const [vinculo] = await Promise.all([a.contexto.waitForEvent('page'), popup.click('button:has-text("Vincular")')])
-    expect(await abrirPopup()).toBe('aguardando_ciencia')
-    await vinculo.bringToFront()
-    await vinculo.click('#aceitar')
-    await ateQue(async () => (await vinculo.textContent('output'))?.includes('"ok":true'), 'resposta do vínculo')
-    await vinculo.close()
+    ;[paginaDeVinculo] = await Promise.all([a.contexto.waitForEvent('page'), popup.click('button:has-text("Vincular")')])
     expect(await abrirPopup()).toBe('aguardando_ciencia')
     await foto('2-aguardando-ciencia')
     await usarPortal()
     await portal.waitForTimeout(12_000)
-    expect(chamadas('extensao.pulso')).toEqual([])
+    expect(a.servidor.estado.chamadas).toEqual([])
   })
 
   it('com a ciência, vincula e guarda o token só cifrado', async () => {
-    a.servidor.estado.cienciaAceita = true
-    await popup.bringToFront()
-    const [vinculo] = await Promise.all([a.contexto.waitForEvent('page'), popup.click('button:has-text("Abrir a página")')])
-    await vinculo.click('#aceitar')
-    await ateQue(async () => (await vinculo.textContent('output'))?.includes('"ok":true'), 'resposta do vínculo')
-    await vinculo.close()
+    await paginaDeVinculo.bringToFront()
+    await paginaDeVinculo.click('#aceitar')
+    await ateQue(async () => (await paginaDeVinculo.textContent('output'))?.includes('"ok":true'), 'resposta do vínculo')
+    await paginaDeVinculo.close()
     expect(await abrirPopup()).toBe('capturando')
     await foto('3-capturando')
     const disco = await armazem()
     expect(Object.keys(disco.renovacao as object).sort()).toEqual(['dados', 'expira_em', 'iv'])
-    expect(JSON.stringify(disco)).not.toContain('token_')
+    const [vinculado] = chamadas('extensao.vincular').slice(-1)
+    expect(Object.keys(vinculado!.entrada).sort()).toEqual(['codigo', 'versao_extensao'])
   })
 
   it('envia o pulso só com o identificador, uma vez por minuto', async () => {
     await usarPortal()
     const [pulso] = await ateQue(() => (chamadas('extensao.pulso').length ? chamadas('extensao.pulso') : null), 'primeiro pulso')
-    expect(Object.keys(pulso!.entrada).sort()).toEqual(['cnpj_detectado', 'em', 'metodo_deteccao', 'portal'])
-    expect(pulso!.entrada).toMatchObject({ portal: 'ecac', cnpj_detectado: CNPJ_CLIENTE, metodo_deteccao: 'identificacao' })
-    expect(pulso!.chave).toBe(`pulso:disp1:${String(pulso!.entrada.em).slice(0, 16)}`)
+    expect(Object.keys(pulso!.entrada).sort()).toEqual(['cnpj_detectado', 'em', 'metodo_deteccao', 'portal', 'versao_extensao'])
+    expect(pulso!.entrada).toMatchObject({ portal: 'px-1', cnpj_detectado: CNPJ_CLIENTE, metodo_deteccao: 'identificacao' })
+    expect(pulso!.chave).toBe(`pulso:dsp-1:${String(pulso!.entrada.em).slice(0, 16)}`)
     expect(pulso!.versao).toBe('1.0.0')
     const titulo = await popup.evaluate(async () => {
       const [aba] = await chrome.tabs.query({ url: 'https://cav.receita.fazenda.gov.br/*' })
@@ -131,6 +125,7 @@ describe('extensão', () => {
     await popup.click('button:has-text("Religar")')
     await popup.waitForSelector('[data-estado="capturando"]')
     await ateQue(() => chamadas('extensao.pausar').length === 2, 'evento de religar')
+    expect(chamadas('extensao.pausar').map((c) => c.entrada.ate)).toEqual(['30min', 'retomar'])
   })
 
   it('vincular de novo não desfaz a pausa', async () => {
@@ -146,24 +141,91 @@ describe('extensão', () => {
     await popup.waitForSelector('[data-estado="capturando"]')
   })
 
-  it('sem conexão, guarda na fila; com o service worker encerrado, reenvia quando volta', async () => {
+  const pararServiceWorker = async () => {
+    const cdp = await a.contexto.newCDPSession(popup)
+    await cdp.send('ServiceWorker.enable')
+    await cdp.send('ServiceWorker.stopAllWorkers')
+    await cdp.detach()
+  }
+  const fila = async () => (await armazem()).fila as { entrada: { em?: string } }[]
+
+  it('sem conexão, guarda na fila; com o service worker encerrado, o atraso vai num lote', async () => {
     a.servidor.estado.foraDoAr = true
     const antes = chamadas('extensao.pulso').length
     await novoMinuto()
     await usarPortal()
-    await ateQue(async () => ((await armazem()).fila as unknown[])?.length === 1, 'pulso na fila')
+    await ateQue(async () => (await fila())?.length === 1, 'pulso na fila')
+    // Mais dois minutos de atraso, plantados como a extensão os guardaria.
+    await popup.evaluate(async () => {
+      const { fila } = (await chrome.storage.local.get('fila')) as { fila: { entrada: { em: string }; chave: string; criado_em: number }[] }
+      const velhos = [1, 2].map((m) => {
+        const t = Date.now() - m * 3_600_000
+        return { ...fila[0]!, entrada: { ...fila[0]!.entrada, em: new Date(t).toISOString() }, chave: `pulso:velho:${m}`, criado_em: t }
+      })
+      await chrome.storage.local.set({ fila: [...velhos.reverse(), ...fila] })
+    })
     expect(await abrirPopup()).toBe('sem_conexao')
     await foto('5-sem-conexao')
-    const cdp = await a.contexto.newCDPSession(popup)
-    await cdp.send('ServiceWorker.enable')
-    await cdp.send('ServiceWorker.stopAllWorkers')
+    expect((await armazem()).recuo).toMatchObject({ falhas: expect.any(Number) })
+    await pararServiceWorker()
     a.servidor.estado.foraDoAr = false
+    const tokens = chamadas('token').length
+    await popup.evaluate(() => chrome.storage.local.set({ ultimoLote: 0 }))
     await pedir({ tipo: 'atualizar' })
-    await ateQue(async () => ((await armazem()).fila as unknown[]).length === 0, 'fila escoada')
-    expect(chamadas('extensao.pulso').length).toBeGreaterThan(antes)
+    await ateQue(async () => (await fila()).length === 0, 'fila escoada')
+    const novas = chamadas('extensao.pulso').slice(antes)
+    const lote = novas.find((c) => c.entrada.pulsos)
+    expect((lote!.entrada.pulsos as unknown[]).length).toBeGreaterThanOrEqual(2)
+    expect(novas.filter((c) => c.entrada.pulsos)).toHaveLength(1)
+    expect((await armazem()).recuo).toBeNull()
     // O token de acesso se perdeu com o service worker: foi renovado.
-    expect(chamadas('extensao.renovar').length).toBeGreaterThan(0)
+    expect(chamadas('token').length).toBeGreaterThan(tokens)
     expect(await abrirPopup()).toBe('capturando')
+  })
+
+  it('resposta da renovação perdida e service worker encerrado: repete com o token guardado', async () => {
+    await pararServiceWorker()
+    const antes = chamadas('token').length
+    a.servidor.estado.perderRenovacao = true
+    const pendurado = pedir({ tipo: 'atualizar' }).catch(() => {})
+    await ateQue(() => chamadas('token').length === antes + 1, 'renovação que o servidor não responde')
+    await pararServiceWorker()
+    await pendurado
+    // Acorda o service worker: ele vê a renovação pela metade e repete.
+    await abrirPopup()
+    await ateQue(() => chamadas('token').length >= antes + 2, 'renovação repetida')
+    await ateQue(async () => (await armazem()).renovando === null, 'token novo gravado')
+    expect(chamadas('token')[antes + 1]!.entrada.renovacao).toBe(chamadas('token')[antes]!.entrada.renovacao)
+    expect(a.servidor.estado.revogado).toBe(false)
+    expect((await armazem()).revogada).not.toBe(true)
+  })
+
+  it('a configuração com hash errado não substitui a última boa', async () => {
+    const antes = (await armazem()).configuracao
+    a.servidor.estado.hashErrado = true
+    a.servidor.estado.portais = [...a.servidor.estado.portais, { id: 'px-99', portal: 'Intruso', dominio: 'intruso.com.br', leitura: '' }]
+    await pedir({ tipo: 'atualizar' })
+    expect((await armazem()).configuracao).toEqual(antes)
+    a.servidor.estado.hashErrado = false
+  })
+
+  it('só pede ao navegador os domínios da lista do servidor, e nenhum amplo', async () => {
+    a.servidor.estado.portais = [
+      ...a.servidor.estado.portais.filter((p) => p.id !== 'px-99'),
+      { id: 'px-20', portal: 'ISS do município', dominio: 'iss.campinas.sp.gov.br, *.gov.br, *.com.br e outros', leitura: 'a definir' },
+    ]
+    await pedir({ tipo: 'atualizar' })
+    const opcoes = await paginaDaExtensao(a.contexto, a.id, 'opcoes.html')
+    await opcoes.waitForSelector('[data-estado]')
+    await opcoes.evaluate(() => {
+      const w = window as unknown as { pedidos: unknown[] }
+      w.pedidos = []
+      chrome.permissions.request = (async (p: unknown) => (w.pedidos.push(p), false)) as typeof chrome.permissions.request
+    })
+    await opcoes.click('section:has(h2:text("Portais da lista")) button:has-text("Permitir")')
+    expect(await opcoes.evaluate(() => (window as unknown as { pedidos: unknown[] }).pedidos)).toEqual([{ origins: ['https://iss.campinas.sp.gov.br/*'] }])
+    expect(await opcoes.evaluate(async () => (await chrome.permissions.getAll()).origins)).not.toContain('https://*/*')
+    await opcoes.close()
   })
 
   const baixar = async (seletor: string) => {
@@ -182,7 +244,7 @@ describe('extensão', () => {
     expect(chamadas('documento.preparar_envio')).toEqual([])
     await popup.click('button:has-text("Guardar")')
     await ateQue(() => a.servidor.estado.registrados.length === 1, 'documento registrado')
-    expect(a.servidor.estado.registrados[0]).toMatchObject({ cliente_id: 'c1', origem_portal: 'ecac', competencia: '2026-10' })
+    expect(a.servidor.estado.registrados[0]).toMatchObject({ cliente_id: 'c1', origem_portal: 'px-1', competencia: '2026-10' })
     expect(JSON.stringify(a.servidor.estado.chamadas)).not.toContain('URL-SECRETA')
   })
 
@@ -248,6 +310,48 @@ describe('extensão', () => {
     await usarPortal()
     await portal.waitForTimeout(12_000)
     expect(a.servidor.estado.chamadas.length).toBe(antes)
+  })
+
+  it('renovação repetida depois da tolerância revoga o dispositivo', async () => {
+    await pedir({ tipo: 'vincular_abrir' })
+    const vinculo = await ateQue(() => a.contexto.pages().find((p) => p.url().startsWith('https://app.heild.test/extensao')), 'página de vínculo')
+    await vinculo.click('#aceitar')
+    await ateQue(async () => (await vinculo.textContent('output'))?.includes('"ok":true'), 'resposta do vínculo')
+    await vinculo.close()
+    a.servidor.estado.toleranciaMs = 0
+    await pararServiceWorker()
+    a.servidor.estado.perderRenovacao = true
+    const antes = chamadas('token').length
+    const pendurado = pedir({ tipo: 'atualizar' }).catch(() => {})
+    await ateQue(() => chamadas('token').length === antes + 1, 'renovação sem resposta')
+    await pararServiceWorker()
+    await pendurado
+    await abrirPopup()
+    await ateQue(async () => (await armazem()).revogada === true, 'revogação por reuso')
+    expect((await armazem()).renovacao).toBeNull()
+    a.servidor.estado.toleranciaMs = 10_000
+  })
+
+  const vincular = async () => {
+    await pedir({ tipo: 'vincular_abrir' })
+    const vinculo = await ateQue(() => a.contexto.pages().find((p) => p.url().startsWith('https://app.heild.test/extensao')), 'página de vínculo')
+    await vinculo.click('#aceitar')
+    await ateQue(async () => (await vinculo.textContent('output'))?.includes('"ok":true'), 'resposta do vínculo')
+    await vinculo.close()
+  }
+
+  it('desvincular avisa o servidor e apaga tudo; sem conexão, apaga do mesmo jeito', async () => {
+    for (const foraDoAr of [false, true]) {
+      await vincular()
+      a.servidor.estado.foraDoAr = foraDoAr
+      const antes = chamadas('extensao.revogar').length
+      await pedir({ tipo: 'desvincular' })
+      expect(chamadas('extensao.revogar').length).toBe(antes + (foraDoAr ? 0 : 1))
+      const disco = await armazem()
+      expect([disco.vinculo, disco.renovacao, disco.fila]).toEqual([undefined, undefined, undefined])
+      expect(await abrirPopup()).toBe('desvinculada')
+      a.servidor.estado.foraDoAr = false
+    }
   })
 
   it('o servidor simulado não recusou nenhuma chamada fora do contrato', () => {
