@@ -20,7 +20,7 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { salvarContas, useContas, useLoja, useNavegacao } from '@/ambiente/loja'
 import { perfilDe, useSessao } from '@/ambiente/sessao'
-import { EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/components/kit'
+import { ListaComTeto, EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
@@ -527,8 +527,42 @@ function Processos() {
       { sucesso: `Tarefas de “${p.nome}” geradas com o checklist padrão` },
     )
   return (
-    // Uma coluna: a lista de processos cresce e os moldes são um campo só; lado a lado, sobrava um vão sob os moldes.
+    // P-4: o molde é um campo só e vem primeiro; embaixo da lista, ficava cortado pela altura do widget.
     <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="text-xs font-medium">Moldes das trilhas</span>
+        <select aria-label="Molde" className="bg-popover h-8 max-w-full min-w-0 rounded-md border px-1 text-xs" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
+          <option value="">escolha um molde</option>
+          {Object.values(moldes).map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.nome} · versão {g.moldes[m.id]?.versao ?? 1}
+            </option>
+          ))}
+        </select>
+        </div>
+        {molde && (
+          <AreaRolagem as="ul" className="flex max-h-56 flex-col gap-0.5 text-xs">
+            {moldes[molde].marcos.map((mc) => (
+              <li key={mc.codigo} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">
+                  {mc.codigo} · {mc.nome} <span className="text-muted-foreground">({mc.atividade}{mc.depende ? `, depende de ${mc.depende.join(', ')}` : ''})</span>
+                </span>
+                <input
+                  type="number"
+                  aria-label={`Prazo relativo de ${mc.codigo}`}
+                  disabled={!admin}
+                  className="bg-background w-14 rounded border px-1 text-right"
+                  value={g.moldes[molde]?.dias[mc.codigo] ?? mc.dias}
+                  onChange={(e) => gravarGestao((x) => ({ moldes: { ...x.moldes, [molde]: { versao: (x.moldes[molde]?.versao ?? 1) + (x.moldes[molde]?.editado_em === HOJE_ISO ? 0 : 1), dias: { ...x.moldes[molde]?.dias, [mc.codigo]: +e.target.value }, editado_em: HOJE_ISO, por: usuario.nome } } }))}
+                />
+                <span className="text-muted-foreground">dias</span>
+              </li>
+            ))}
+          </AreaRolagem>
+        )}
+        <span className="text-muted-foreground text-xs">Mudar o molde cria versão nova; trilhas já geradas não mudam. {admin ? '' : 'Só o Administrador edita.'}</span>
+      </div>
       <div className="flex flex-col gap-2">
         <TetoDeFilhos classeLista="flex flex-col gap-1.5" vazio={<p className="text-muted-foreground text-sm">Nenhum processo recorrente ainda.</p>}>
           {g.processos.map((p) => (
@@ -583,38 +617,6 @@ function Processos() {
             + Novo processo
           </Mini>
         )}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-medium">Moldes das trilhas (versionados)</span>
-        <select aria-label="Molde" className="bg-popover h-8 rounded-md border px-1 text-xs" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
-          <option value="">escolha um molde</option>
-          {Object.values(moldes).map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.nome} · versão {g.moldes[m.id]?.versao ?? 1}
-            </option>
-          ))}
-        </select>
-        {molde && (
-          <AreaRolagem as="ul" className="flex max-h-56 flex-col gap-0.5 text-xs">
-            {moldes[molde].marcos.map((mc) => (
-              <li key={mc.codigo} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate">
-                  {mc.codigo} · {mc.nome} <span className="text-muted-foreground">({mc.atividade}{mc.depende ? `, depende de ${mc.depende.join(', ')}` : ''})</span>
-                </span>
-                <input
-                  type="number"
-                  aria-label={`Prazo relativo de ${mc.codigo}`}
-                  disabled={!admin}
-                  className="bg-background w-14 rounded border px-1 text-right"
-                  value={g.moldes[molde]?.dias[mc.codigo] ?? mc.dias}
-                  onChange={(e) => gravarGestao((x) => ({ moldes: { ...x.moldes, [molde]: { versao: (x.moldes[molde]?.versao ?? 1) + (x.moldes[molde]?.editado_em === HOJE_ISO ? 0 : 1), dias: { ...x.moldes[molde]?.dias, [mc.codigo]: +e.target.value }, editado_em: HOJE_ISO, por: usuario.nome } } }))}
-                />
-                <span className="text-muted-foreground">dias</span>
-              </li>
-            ))}
-          </AreaRolagem>
-        )}
-        <span className="text-muted-foreground text-xs">Mudar o molde cria versão nova; trilhas já geradas não mudam. {admin ? '' : 'Só o Administrador edita.'}</span>
       </div>
     </div>
   )
@@ -765,7 +767,7 @@ function Auditoria() {
   }
   if (!admin) return <EstadoVazio compacto titulo="Auditoria é do Administrador." descricao="Os relatórios dos seus setores estão em cada aba." />
   return (
-    <div className="flex h-full flex-col gap-2">
+    <div className="flex flex-col gap-2">
       <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
         <Kpi v="74%" r="clientes usando o app" />
         <Kpi v="61%" r="pendências resolvidas pelo app" />
@@ -794,15 +796,20 @@ function Auditoria() {
           Exportar CSV
         </Mini>
       </div>
-      <AreaRolagem as="ol" className="flex flex-col gap-0.5 text-xs">
-        {filtrados.map((e) => (
-          <li key={e.id} className="truncate">
+      <ListaComTeto
+        itens={filtrados}
+        chave={(e) => e.id}
+        teto={6}
+        titulo="Eventos da auditoria"
+        classeLista="flex flex-col gap-1 text-xs"
+        vazio={<p className="text-muted-foreground text-xs">Nenhum evento com estes filtros.</p>}
+        render={(e) => (
+          <div className="truncate" title={`${e.ator_nome ?? ''} · ${e.texto}`}>
             <span className="text-muted-foreground tabular-nums">{new Date(e.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span> · <span className="font-mono">{e.ferramenta}</span> · {e.texto}
             {e.resultado === 'negado' && <Badge variant="erro">negado</Badge>}
-          </li>
-        ))}
-        {!filtrados.length && <li className="text-muted-foreground">Nenhum evento com estes filtros.</li>}
-      </AreaRolagem>
+          </div>
+        )}
+      />
       <span className="text-muted-foreground text-xs">
         Métricas do app e custo: dados da demonstração <SeloDemonstracao fonte="indicadores" />
       </span>
@@ -945,7 +952,7 @@ const fase3: DefWidget = { id: 'fase3', titulo: 'Fase 3 e seguintes', atividades
 function Atalhos({ itens }: { itens: [string, string, string][] }) {
   const nav = useNavegacao()
   return (
-    <div className="flex h-full flex-wrap content-end gap-1.5">
+    <div className="flex flex-wrap gap-1.5">
       {itens.map(([r, m, a]) => (
         <Mini key={r} onClick={() => nav.irPara({ modulo: m as never, aba: a })}>
           {r} <ArrowRightIcon />
