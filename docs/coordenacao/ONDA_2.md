@@ -77,3 +77,14 @@ A passada de beleza (hierarquia, tipografia, ritmo e destaques no sistema inteir
 ## 4. Decisões do dono que valem para todas
 
 Estão nos planos; as mais recentes: piloto em bloco com tudo ligado, menos a Pluggy; arquivos no armazenamento do escritório (a Heild guarda índice, texto e miniaturas); WhatsApp não oficial (WAHA) com cláusula de aceite; triagem do número compartilhado conversando, sem menu, com resposta fixa fora do horário (horário desligado por padrão); chatbot de menu só como reserva para quem não tem integrantes; envio ao cliente configurável por categoria (cartão, automático ou desligado); edição no lugar em todo o sistema; suposições antes de enviar e lacunas nos rascunhos; aprovar um cartão executa a ação guardada; contas por convite ou por código de uso único de 48 horas; diretório da equipe visível a todos, sem custo-hora nem salário; verificação em duas etapas para Administrador e Gestor; app do cliente como webapp.
+
+## 5. Encaixes a fazer na integração
+
+O que as trilhas descobriram e que não é de nenhuma delas. A coordenação faz ao integrar, ou passa a uma trilha quando ela terminar.
+
+| Data | De onde veio | O que fazer | Onde | Situação |
+| --- | --- | --- | --- | --- |
+| 22/12 | WF-EQUIPE | Eventos do código de primeiro acesso com os nomes do plano: `conta.codigo_acesso.gerar`, `.usar` e `.revogar` (o backend grava `conta.codigo.gerar` e `.revogar`) | `servidor/src/auth/contas.ts` | aberto |
+| 22/12 | WF-EQUIPE | Distinguir `CODIGO_VENCIDO` e `CODIGO_JA_USADO` só quando o código confere; código errado continua `CODIGO_INVALIDO`. Catálogo de erros e contratos regenerados | `servidor/src/auth/contas.ts`, `pacotes/dominio/src/erros.ts` | aberto |
+| 22/12 | EXT | Página `extensao/vincular` na aplicação (lista de domínios, ciência, código de 60 s enviado à extensão) | `app/` (tela) | aberto, depois da EXT e da BE-E7A |
+| 22/12 | BE-E4A e BE-ABERTOS | `cadastro.consultar_cnpj` tenta a fonte gratuita antes da paga (SERPRO) quando as duas estiverem registradas | `pacotes/notas`, `pacotes/conectores-abertos` | aberto, na integração das duas |
