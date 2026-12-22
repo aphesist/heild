@@ -1,6 +1,133 @@
 {
-  "catalogo_hash": "e22251a47d57b79c",
+  "catalogo_hash": "5155b3fab24429f9",
   "ferramentas": [
+    {
+      "name": "agente_gerar_codigo",
+      "nome": "agente.gerar_codigo",
+      "description": "Gera o código de uso único (1 hora) para instalar o agente no servidor do escritório.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "agente_revogar",
+      "nome": "agente.revogar",
+      "description": "Revoga o agente do servidor do escritório: o canal cai na hora e ele não entra mais.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dispositivo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "dispositivo_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "agente_saude",
+      "nome": "agente.saude",
+      "description": "Mostra os servidores do escritório vinculados: se estão ligados, a versão do agente, as pastas e os erros recentes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dispositivo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "visao": {
+            "default": "compacta",
+            "type": "string",
+            "enum": [
+              "compacta",
+              "tela"
+            ]
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "CURSOR_INVALIDO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
     {
       "name": "aprovacao_decidir",
       "nome": "aprovacao.decidir",
@@ -126,6 +253,79 @@
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [
         "CURSOR_INVALIDO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "armazenamento_raizes_definir",
+      "nome": "armazenamento.raizes_definir",
+      "description": "Define as pastas do servidor do escritório que a Heild indexa e onde pode gravar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dispositivo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "raizes": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "caminho": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "pastas_de_gravacao": {
+                  "maxItems": 5,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                }
+              },
+              "required": [
+                "caminho"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "canal_atualizacao": {
+            "type": "string",
+            "enum": [
+              "estavel",
+              "piloto"
+            ]
+          }
+        },
+        "required": [
+          "dispositivo_id",
+          "raizes"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO"
       ],
       "x-heild-origem": "catalogo"
     },
