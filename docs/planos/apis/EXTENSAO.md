@@ -174,3 +174,15 @@ Como segunda etapa, pode **preencher um campo quando a pessoa clica**, com prév
 | Captura de downloads | Arquivos guardados ÷ downloads em domínios da lista; arquivos no cliente errado | Nenhum arquivo no cliente errado |
 | Aceitação | Pessoas com a extensão ativa, pausas por dia, desinstalações | Pausa não é falha; desinstalação pede conversa |
 | Copiloto | Tempo da tarefa no portal com e sem o painel; erros de preenchimento | Ganho ≥ 20% sem nenhum erro de preenchimento enviado |
+
+---
+
+## Adendo: ajustes do desenho na construção da v1 (22/12/2026)
+
+Achados da sessão que constrói a extensão, aceitos pela coordenação. O terceiro ponto tem uma parte que espera a confirmação do dono.
+
+- **Guarda do token de renovação (revê 3.2, item 5).** A chave em `chrome.storage.session` some a cada reinício do navegador, o que obrigaria a pessoa a vincular de novo todo dia e contradiz a renovação de 30 dias. Passa a valer: o token de renovação continua em `chrome.storage.local`, cifrado com uma chave AES-GCM **não extraível** guardada no IndexedDB da extensão; o JWT de acesso continua só na memória. Em troca, o servidor gira o token de renovação a cada uso e, se um token já girado reaparecer, revoga o dispositivo e grava evento. Isso não protege contra quem tem acesso ao perfil do navegador em disco; para esse caso valem o escopo estreito do token (3.2, item 4) e a revogação.
+- **Permissão `scripting` (completa 3.3).** Entra na tabela, só para registrar o script de conteúdo nos domínios novos que a pessoa aceitar sob demanda. Continua sem `tabs` amplo e sem `<all_urls>`.
+- **Domínios.** A aplicação fica em `painel.heild.com.br` (decisão do dono). O endereço da API não estava decidido: a proposta é `api.heild.com.br`, **a confirmar pelo dono**. Os dois são variáveis do build da extensão, e os domínios de marca branca entram por lista, sem curinga amplo.
+- **Formato das chamadas.** O documento não fixava os corpos de `extensao.vincular`, `extensao.renovar` (nova), `extensao.configuracao`, `extensao.pulso` e `extensao.pausar`. Ficam definidos pelos esquemas do servidor (trilha do Timesheet), com a versão da extensão no cabeçalho `X-Heild-Extensao-Versao`.
+
