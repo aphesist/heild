@@ -53,7 +53,7 @@ import { useDesvioCampo } from '@/lib/desvio-campo'
 import { RascunhoComLacunas, lacunasEmBranco, numeroPorExtenso, type ParteRascunho, type QualquerValor } from '@/components/kit'
 import { sugestaoDoIntegrante, textoDaSugestao } from './s05/sugestao'
 import { numeroDaConversa, numeroNoAr, useNumeros } from './numero-unico/canais'
-import { comIdentificacao, lerConversa, precisaIdentificar, retomarTriagem, transferir } from './numero-unico/motor'
+import { comIdentificacao, lerConversa, precisaIdentificar, transferir } from './numero-unico/motor'
 import { AvisoForaDoAr, ConversaAnterior, FaixaNumero, GavetaTransferir, rotuloNoFluxo } from './numero-unico/PecasConversa'
 import { nomeDeQuemFala } from './numero-unico/triagem'
 import { registrar, repos } from '@/nucleo/repositorios'
@@ -98,9 +98,9 @@ function Prazo({ c, compacto }: { c: ConversaCrm; compacto?: boolean }) {
     if (c.prazoMin <= 15) classe = 'bg-warning/15 text-foreground'
   }
   return (
-    <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums whitespace-nowrap', classe)}>
+    <span title={texto} className={cn('inline-flex max-w-1/2 shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums whitespace-nowrap [&>svg]:shrink-0', classe)}>
       {icone}
-      {texto}
+      <span className="min-w-0 truncate">{texto}</span>
     </span>
   )
 }
@@ -175,7 +175,8 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
         {/* Lista */}
         <section aria-label="Lista de conversas" className={cn('flex w-full shrink-0 flex-col border-r md:w-80 lg:w-96', aberta && !largo && 'hidden')}>
           <div className="flex flex-col gap-2 p-3 pb-2">
-            <div className="bg-sunken flex rounded-full p-0.5 text-xs" role="tablist" aria-label="Visões">
+            {/* Com contagem grande ou letra grande, as visões rolam para o lado em vez de vazar. */}
+            <AreaRolagem eixo="x" className="bg-sunken flex rounded-full p-0.5 text-xs" role="tablist" aria-label="Visões">
               {(
                 [
                   ['sem', 'Sem resp.'],
@@ -190,7 +191,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                   aria-selected={visao === id}
                   onClick={() => setVisao(id)}
                   className={cn(
-                    'flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-full px-1.5 py-1.5 whitespace-nowrap',
+                    'flex shrink-0 grow cursor-pointer items-center justify-center gap-1 rounded-full px-1.5 py-1.5 whitespace-nowrap',
                     visao === id ? 'bg-raised shadow-pilula font-medium' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -198,7 +199,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                   <span className={cn('tabular-nums', id === 'sem' && porVisao.sem.length ? 'text-destructive-text' : 'text-muted-foreground')}>{porVisao[id].length}</span>
                 </button>
               ))}
-            </div>
+            </AreaRolagem>
             {(porVisao.fluxo.length > 0 || visao === 'fluxo') && (
               <button type="button" aria-pressed={visao === 'fluxo'} onClick={() => setVisao(visao === 'fluxo' ? 'todas' : 'fluxo')} className={cn('flex min-h-8 cursor-pointer items-center gap-2 rounded-full px-3 text-left text-xs', visao === 'fluxo' ? 'bg-primary text-primary-foreground' : 'bg-sunken hover:bg-accent')}>
                 <ChatsCircleIcon className="size-4 shrink-0" aria-hidden />
@@ -294,7 +295,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                     </span>
                     <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
                       <span className={cn('min-w-0 truncate', !c.responsavel && !c.no_fluxo && c.status !== 'resolvida' && 'text-warning-text font-medium')}>{c.responsavel ?? (c.status === 'resolvida' ? '' : c.no_fluxo ? rotuloNoFluxo[c.no_fluxo] : 'sem responsável')}</span>
-                      <span className="ml-auto">{rotuloStatus[c.status]}</span>
+                      <span className="ml-auto shrink-0">{rotuloStatus[c.status]}</span>
                     </span>
                   </button>
                 </li>
@@ -783,7 +784,7 @@ function Conversa({
             ))}
           </div>
         )}
-        <FaixaNumero c={c} numero={numero} onVerNumeros={verNumeros} onAtenderAgora={() => retomarTriagem(lojaConv, c.id)} />
+        <FaixaNumero c={c} numero={numero} onVerNumeros={verNumeros} />
       </header>
 
       {/* Histórico */}

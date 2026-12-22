@@ -117,7 +117,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
 
       {comIntegrante ? (
         <Aviso tom="neutro">
-          <strong className="font-medium">Este fluxo é a reserva: nenhum cliente vê este menu hoje.</strong> O integrante de Atendimento conversa e repassa ao setor certo, porque cliente não gosta de menu. O chatbot só entra se o escritório ficar sem integrantes.
+          <strong className="font-medium">Este fluxo é a reserva: nenhum cliente vê este menu hoje.</strong> O integrante de Atendimento conversa e repassa ao setor certo, porque cliente não gosta de menu. O chatbot só entra se o escritório ficar sem integrantes ou se a triagem do número mudar.
         </Aviso>
       ) : (
         <Aviso tom="atencao">
@@ -142,7 +142,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
           className="bg-raised lg:sticky lg:top-0"
           ctx={{
             nome: 'João',
-            escritorio: escritorio.nomeFantasia,
+            escritorio: numero?.nome || escritorio.nomeFantasia,
             setor_entrada: numero.setor_entrada_id,
             foraDoHorario: (s) => (estaAberto(horario, new Date(), s, porSetor, feriados) ? null : textoForaDoHorario(horario, 'João', janelaDoSetor(horario, s, porSetor))),
           }}

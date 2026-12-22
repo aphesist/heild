@@ -12,7 +12,7 @@ import { registrar } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useNumeros, type CanalNumero } from '../numero-unico/canais'
 import { saudeDoCanal, setoresResumidos } from '../numero-unico/CartaoNumero'
-import { EnvioPorCategoria } from '../numero-unico/Envio'
+import { EnvioPorCategoria } from '../numero-unico/EnvioPorCategoria'
 import { assinar, useBloqueados, useCaixasEmail, useCfgAtendimento, useProvedores } from './config'
 
 function SoAdministrador() {

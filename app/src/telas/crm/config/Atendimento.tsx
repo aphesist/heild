@@ -5,6 +5,7 @@ import { ValorEditavel, type Opcao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { CabecalhoSecao, Campo, CampoArea, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { diasSemana, equipeCrm, feriados as feriadosIniciais, horarios as horariosIniciais, mensagensAutomaticas, regrasSla, rotuloSetor, type DiaSemana, type HorarioSetor, type MensagemAutomatica, type RegraSla } from '@/dados/crm'
+import { useHorarioEscritorio } from '../numero-unico/horario'
 import type { SetorIntegrante } from '@/theme/tipos'
 
 /** "seg a sex" quando os dias são seguidos; senão, a lista. */
@@ -169,6 +170,7 @@ const validarEtiqueta = (v: string) => (!v.startsWith('Etiqueta #') || v.trim().
 
 /** Prazos de resposta (SLA) por setor e por etiqueta (04, 4.6). Os prazos mudam no lugar; a gaveta só cria regra nova. */
 export function Sla() {
+  const [horario] = useHorarioEscritorio()
   const loja = useLoja()
   const [regras, setRegras] = usePersistente('crm.cfg.atend.regras', regrasSla)
   const [ed, setEd] = useState<RegraSla | null>(null)
@@ -182,7 +184,7 @@ export function Sla() {
     <div className="flex flex-col gap-3">
       <CabecalhoSecao
         titulo="Prazos de resposta (SLA)"
-        descricao="Ordenam a caixa e avisam quando estouram. Correm só no horário do setor e pausam em “aguardando cliente”."
+        descricao={`Ordenam a caixa e avisam quando estouram. ${horario.ligado ? 'Correm só no horário de atendimento' : 'Correm a qualquer hora, porque o horário de atendimento está desligado,'} e pausam em “aguardando cliente”.`}
         acao={
           <Button size="sm" className="rounded-full" onClick={() => setEd({ id: '', onde: 'Etiqueta #', respostaMin: 30, resolucaoDias: 1, tipo: 'etiqueta' })}>
             <PlusIcon /> Regra por etiqueta

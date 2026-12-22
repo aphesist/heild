@@ -1438,3 +1438,66 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `theme/temas.ts` (areia-700 no claro da fábrica), `theme/variaveis.ts` (`comContraste` também sobre o `texto_suave` definido pelo tema).
 - **Situação:** (1) aprovada; (2) decidida pelo coordenador.
+
+#### 2026-12-22 · WF-CRM · Números: compartilhado e de setor na mesma lista, com aceite obrigatório
+
+- **Decisão:** cada número é um cartão com o uso (compartilhado ou de um setor), quem faz a triagem, a saúde da conexão e o aceite do risco, tudo mudado no próprio valor. Conectar por QR passa por três passos: uso, aceite do risco e QR; sem o aceite, o QR não aparece. O aceite guarda quem, quando, a versão e o texto inteiro, só o Administrador dá, e religar um número com aceite válido não pergunta de novo. A API oficial da Meta não pede aceite. Número caído ou desligado bloqueia o envio pelo WhatsApp na conversa, e o envio aprovado que não sai fica na conversa como "não saiu".
+- **Por quê:** 04-CRM, adendo A.1 e a cláusula de WhatsApp não oficial. Dizer que enviou com o número fora do ar seria falso.
+- **Telas e ações:** CRM › Números, Conversas.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (ferramentas do A.7), `dados/crm.ts` (campos opcionais da conversa e duas conversas novas no fim).
+- **Situação:** segue o adendo.
+
+#### 2026-12-22 · WF-CRM · Quem fala aparece por extenso; o prefixo só volta quando muda quem fala
+
+- **Decisão:** toda mensagem que sai diz quem escreveu: a pessoa, "Integrante de Atendimento (IA)", "chatbot, sem IA" ou "resposta automática, sem IA" com o motivo. No número compartilhado, o cliente também vê ("DP · Ana:"), só na primeira mensagem da sequência e quando muda quem fala. O topo da conversa diz por qual número ela corre, quem repassou e por quê. "Em triagem" é o nome do filtro das conversas que ainda não chegaram a um setor.
+- **Por quê:** A.3 e A.6 pedem a identificação; repeti-la a cada balão seria ruído. "No fluxo" é nome interno.
+- **Telas e ações:** Conversas.
+- **Impacto no plano:** A.3 pode fixar a regra do prefixo.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-22 · WF-CRM · Transferir sempre mostra antes o que o cliente recebe
+
+- **Decisão:** transferir abre uma gaveta com o aviso que o cliente recebe, o motivo (opcional, só a equipe vê) e a opção de não avisar. O número continua o mesmo; só há escolha quando o setor de destino tem número próprio no ar. A origem fica só para leitura e o destino abre com a conversa anterior junto. No cartão "Parece ser do X", aprovar já transfere e avisa, com o texto à vista; recusar fica registrado como divergência da triagem.
+- **Por quê:** A.6. Mensagem ao cliente não sai sem a pessoa ver o texto.
+- **Telas e ações:** Conversas › Transferir.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-22 · WF-CRM · A triagem atende todos os clientes; clientes-piloto limitam só o envio automático
+
+- **Decisão:** no número compartilhado, a triagem do integrante conversa com qualquer cliente. A lista de clientes-piloto, agora uma só (Configurações › Integrantes e CRM leem a mesma), continua limitando o que sai sozinho.
+- **Por quê:** se a triagem valesse só para pilotos, os outros cairiam no menu ou ficariam sem setor no número compartilhado. Havia duas listas de pilotos que podiam discordar.
+- **Telas e ações:** CRM › Números › Respostas do integrante; Configurações › Integrantes.
+- **Impacto no plano:** A.10 precisa dizer a quem o piloto se aplica.
+- **Arquivos compartilhados:** `telas/config/integrantes-s09.tsx` (só o bloco de envio ao cliente).
+- **Situação:** proposta; pergunta de produto enviada à coordenação.
+
+#### 2026-12-22 · WF-CRM · Envio por categoria no lugar da liberação no atendimento
+
+- **Decisão:** nove categorias (cinco avisos do escritório e quatro respostas) com três modos: cartão (padrão), automático e desligado. A mesma lista aparece em Configurações › Integrantes e em CRM › Números. No cartão, a mensagem como o cliente recebe vem antes dos valores, que mudam no lugar. "Marcar reunião" e "Horário e endereço", que existiam na lista antiga, saem: reunião já tem fluxo próprio, e horário e endereço são resposta da triagem.
+- **Por quê:** A.11.
+- **Telas e ações:** as duas telas acima, Conversas, central de aprovações.
+- **Impacto no plano:** A.11 pode listar as nove categorias.
+- **Arquivos compartilhados:** `ambiente/efeitos.tsx` (uma linha: cartões `s05b-`), `telas/config/integrantes-s09.tsx`.
+- **Situação:** segue o adendo; a retirada das duas categorias é proposta.
+
+#### 2026-12-22 · WF-CRM · Horário desligado: a tela de prazos diz que eles correm a qualquer hora
+
+- **Decisão:** Prazos de resposta explica como o prazo corre: em horas corridas com o horário de atendimento desligado (padrão) e só dentro dele quando ligado. Fora do horário, a triagem não começa até abrir, sem atalho na conversa; o painel Demonstração tem "O expediente abre".
+- **Por quê:** proposta do próprio A.12 e regra de A.10.
+- **Telas e ações:** CRM › Números › Horário e Prazos de resposta; Conversas.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `ambiente/lab-s05.tsx`.
+- **Situação:** segue a proposta do adendo.
+
+#### 2026-12-22 · WF-CRM · Resposta automática assina com o nome do número
+
+- **Decisão:** no número compartilhado, a resposta automática e o chatbot assinam com o nome do número ("Andrade & Lima:"), que é o que o cliente vê no WhatsApp. O nome fantasia do cadastro só entra se o número não tiver nome.
+- **Por quê:** o nome fantasia do escritório de exemplo é "Contábil"; na mensagem, parecia ser o setor.
+- **Telas e ações:** Conversas; Números › Horário e Fluxo do chatbot.
+- **Impacto no plano:** A.6 pode dizer qual nome assina a mensagem automática.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.

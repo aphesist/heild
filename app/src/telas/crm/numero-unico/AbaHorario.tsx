@@ -6,6 +6,7 @@ import { CabecalhoSecao, Interruptor } from '@/components/ui/formulario'
 import { diasSemana, feriados as feriadosIniciais, horarios as horariosIniciais, type DiaSemana } from '@/dados/crm'
 import { registrar } from '@/nucleo/repositorios'
 import { Horario } from '../config/Atendimento'
+import { useNumeros } from './canais'
 import { diasPorExtenso, estaAberto, horarioPorExtenso, proximaAbertura, textoForaDoHorario, useHorarioEscritorio } from './horario'
 
 const horas: Opcao[] = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`).map((h) => ({ valor: h, rotulo: h }))
@@ -22,6 +23,9 @@ export function AbaHorario() {
   const [porSetor] = usePersistente('crm.cfg.atend.horarios', horariosIniciais)
   const [feriados] = usePersistente('crm.cfg.atend.feriados', feriadosIniciais)
   const [escritorio] = useEscritorioCfg()
+  const [numeros] = useNumeros()
+  // O nome que o cliente vê é o do número compartilhado; sem ele, o do escritório.
+  const nomeVisto = numeros.find((n) => n.modo === 'compartilhado')?.nome || escritorio.nomeFantasia
   const { usuario } = useSessao()
   const pode = usePode('canal.configurar')
   const agora = new Date()
@@ -86,7 +90,7 @@ export function AbaHorario() {
             <div className="flex flex-col gap-1">
               <span className="text-muted-foreground text-xs">Como o João recebe, sem IA:</span>
               <p className="bg-secondary text-secondary-foreground w-fit max-w-full rounded-lg rounded-tl-sm px-3 py-2 text-sm break-words" data-previa-horario>
-                <strong className="font-medium">{escritorio.nomeFantasia}:</strong> {textoForaDoHorario(h, 'João')}
+                <strong className="font-medium">{nomeVisto}:</strong> {textoForaDoHorario(h, 'João')}
               </p>
             </div>
           </section>

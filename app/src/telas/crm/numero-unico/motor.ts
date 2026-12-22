@@ -57,7 +57,8 @@ const lerHorario = () => guardado<HorarioEscritorio>('crm.horario', horarioInici
 const lerPorSetor = () => guardado('crm.cfg.atend.horarios', horariosIniciais)
 const lerFeriados = () => guardado('crm.cfg.atend.feriados', feriadosIniciais)
 const lerCfg = () => guardado<CfgAtendimento>('s05:crm:atendimento', cfgInicial)
-const nomeDoEscritorio = () => banco.ler('escritorio')[0]?.nome_fantasia ?? 'escritório'
+/** O nome que o cliente já vê no WhatsApp: o do número da conversa; sem número, o do escritório. */
+const nomeDoEscritorio = (c?: Pick<ConversaCrm, 'canal' | 'canal_id' | 'setor'>) => (c && numeroDaConversa(c, lerNumeros())?.nome) || (banco.ler('escritorio')[0]?.nome_fantasia ?? 'escritório')
 
 /** O escritório contratou integrantes e o de Atendimento está ativo? (sem ele, o compartilhado usa o chatbot) */
 export function integranteDeAtendimento(assinatura = banco.ler('assinatura'), integrantes = banco.ler('integrante')) {
@@ -73,7 +74,7 @@ export function ultimoQueFalou(c: ConversaCrm): string | undefined {
   if (!m) return undefined
   if (m.de === 'atendente') return nomeDeQuemFala({ tipo: 'pessoa', nome: m.autor ?? '', setor: m.setor ?? c.setor })
   if (m.de === 'integrante') return nomeDeQuemFala({ tipo: 'integrante', nome: m.autor ?? NOME_TRIAGEM })
-  return nomeDoEscritorio()
+  return nomeDoEscritorio(c)
 }
 
 /**
@@ -200,10 +201,10 @@ function responderForaDoHorario(loja: Loja, c: ConversaCrm, h: HorarioEscritorio
   const porSetor = lerPorSetor()
   if (estaAberto(h, agora, c.setor, porSetor, lerFeriados())) return
   const texto = textoForaDoHorario(h, c.lead ? '' : chamar(c.pessoa.nome), janelaDoSetor(h, c.setor, porSetor))
-  loja.salvarConversa({ ...c, status: 'nova', previa: texto, itens: [...c.itens, { tipo: 'mensagem', id: novo('fh'), de: 'auto', hora: horaAgora(), canal: 'whatsapp', texto: comIdentificacao(c, texto, { tipo: 'automatica', escritorio: nomeDoEscritorio() }), modelo: 'fora_de_horario', entrega: 'entregue' }] })
+  loja.salvarConversa({ ...c, status: 'nova', previa: texto, itens: [...c.itens, { tipo: 'mensagem', id: novo('fh'), de: 'auto', hora: horaAgora(), canal: 'whatsapp', texto: comIdentificacao(c, texto, { tipo: 'automatica', escritorio: nomeDoEscritorio(c) }), modelo: 'fora_de_horario', entrega: 'entregue' }] })
 }
 
-/** Abriu o expediente (ou alguém pediu): a triagem lê o que o cliente já escreveu e segue. */
+/** Abriu o expediente: a triagem lê o que o cliente já escreveu e segue. */
 export function retomarTriagem(loja: Loja, id: string) {
   const c = lerConversa(id)
   const canal = c && numeroDaConversa(c, lerNumeros())
@@ -258,7 +259,7 @@ function contextoFluxo(c: ConversaCrm, canal: CanalNumero, versao: number): CtxF
   const porSetor = lerPorSetor()
   return {
     nome: c.pessoa.nome === SEM_NOME ? undefined : chamar(c.pessoa.nome),
-    escritorio: nomeDoEscritorio(),
+    escritorio: nomeDoEscritorio(c),
     setor_entrada: canal.setor_entrada_id,
     versao,
     foraDoHorario: (s) => (estaAberto(h, new Date(), s, porSetor, lerFeriados()) ? null : textoForaDoHorario(h, c.lead ? '' : chamar(c.pessoa.nome), janelaDoSetor(h, s, porSetor))),
@@ -281,7 +282,7 @@ function aplicarPasso(loja: Loja, c: ConversaCrm, passo: PassoFluxo) {
   const e = passo.execucao
   let atual: ConversaCrm = { ...c, execucao_fluxo: e as unknown as Record<string, unknown>, escolha_cliente: e.escolha ?? c.escolha_cliente }
   for (const t of passo.mensagens) {
-    const texto = comIdentificacao(atual, t, { tipo: 'automatica', escritorio: nomeDoEscritorio() })
+    const texto = comIdentificacao(atual, t, { tipo: 'automatica', escritorio: nomeDoEscritorio(atual) })
     atual = { ...atual, previa: t.split('\n')[0], itens: [...atual.itens, { tipo: 'mensagem', id: novo('mf'), de: 'auto', hora: horaAgora(), canal: 'whatsapp', texto, modelo: 'fluxo', fluxo: true, entrega: 'entregue' }] }
   }
   if (!e.resultado) return loja.salvarConversa(atual)
@@ -406,7 +407,7 @@ export function avisoDeTransferencia(setor: SetorIntegrante, op: { manter_numero
 export function transferir(loja: Loja, c: ConversaCrm, setor: SetorIntegrante, op: OpcoesTransferir): string {
   if (c.no_fluxo) {
     const t = op.avisar ? avisoDeTransferencia(setor, { manter_numero: true }) : null
-    const comAviso: ConversaCrm = t ? { ...c, itens: [...c.itens, { tipo: 'mensagem', id: novo('tr'), de: 'auto', hora: horaAgora(), canal: c.canal, texto: comIdentificacao(c, t, { tipo: 'automatica', escritorio: nomeDoEscritorio() }), modelo: 'transferencia', entrega: 'entregue' }] } : c
+    const comAviso: ConversaCrm = t ? { ...c, itens: [...c.itens, { tipo: 'mensagem', id: novo('tr'), de: 'auto', hora: horaAgora(), canal: c.canal, texto: comIdentificacao(c, t, { tipo: 'automatica', escritorio: nomeDoEscritorio(c) }), modelo: 'transferencia', entrega: 'entregue' }] } : c
     rotear(loja, comAviso, setor, { origem: 'pessoa', motivo: op.motivo?.trim() || 'decisão de quem estava na triagem', quem: op.quem })
     return c.id
   }
@@ -452,7 +453,7 @@ export function transferir(loja: Loja, c: ConversaCrm, setor: SetorIntegrante, o
     transferida_conversa_id: id,
     itens: [
       ...c.itens,
-      ...(aviso ? [{ tipo: 'mensagem' as const, id: novo('tr'), de: 'auto' as const, hora: horaAgora(), canal: c.canal, texto: comIdentificacao(c, aviso, { tipo: 'automatica', escritorio: nomeDoEscritorio() }), modelo: 'transferencia', entrega: 'entregue' as const }] : []),
+      ...(aviso ? [{ tipo: 'mensagem' as const, id: novo('tr'), de: 'auto' as const, hora: horaAgora(), canal: c.canal, texto: comIdentificacao(c, aviso, { tipo: 'automatica', escritorio: nomeDoEscritorio(c) }), modelo: 'transferencia', entrega: 'entregue' as const }] : []),
       marco(`transferida para ${destino}, por ${op.quem}${aviso ? '' : ' · o cliente não foi avisado'}`),
     ],
   })

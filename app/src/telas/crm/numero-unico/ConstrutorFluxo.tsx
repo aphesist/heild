@@ -252,8 +252,8 @@ export function ConstrutorFluxo({ fluxo: f, setores, setorEntrada, problemas, on
       <p className="text-muted-foreground flex items-start gap-1.5 text-sm">
         <UserIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
         <span className="min-w-0">
-          Quando o cliente pede uma pessoa, recebe: “
-          <ValorEditavel rotulo="Texto de falar com uma pessoa" valor={f.texto_pessoa} desabilitado={somenteLeitura} config={{ tipo: 'texto', multilinha: true, validar: (v) => (v.trim() ? null : 'Escreva a mensagem.') }} onMudar={(v) => onMudar({ ...f, texto_pessoa: v })} />”
+          Quando o cliente pede uma pessoa, recebe:{' '}
+          <ValorEditavel rotulo="Texto de falar com uma pessoa" valor={f.texto_pessoa} desabilitado={somenteLeitura} config={{ tipo: 'texto', multilinha: true, validar: (v) => (v.trim() ? null : 'Escreva a mensagem.') }} onMudar={(v) => onMudar({ ...f, texto_pessoa: v })} />
         </span>
       </p>
       <p className="text-muted-foreground flex items-start gap-1.5 text-sm">

@@ -1,9 +1,9 @@
-import { ChatsCircleIcon, ChatsTeardropIcon, EnvelopeSimpleIcon, EyeSlashIcon, HourglassIcon, LinkBreakIcon, NewspaperIcon, PencilSimpleIcon, QuestionIcon, ReceiptIcon, TrafficSignalIcon, WarningIcon } from '@phosphor-icons/react'
+import { ClockIcon, ChatsCircleIcon, ChatsTeardropIcon, EnvelopeSimpleIcon, EyeSlashIcon, HourglassIcon, LinkBreakIcon, NewspaperIcon, PencilSimpleIcon, QuestionIcon, ReceiptIcon, TrafficSignalIcon, WarningIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import type { ItemConversa } from '@/dados/crm'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { numeroNoAr, useNumeros } from '@/telas/crm/numero-unico/canais'
-import { passarTempoNoFluxo, prepararEnvio, receber } from '@/telas/crm/numero-unico/motor'
+import { passarTempoNoFluxo, retomarTriagem, prepararEnvio, receber } from '@/telas/crm/numero-unico/motor'
 import { useAcoesInternas } from './interna'
 import { useLoja } from './loja'
 import { useSessaoBruta } from './sessao'
@@ -48,6 +48,12 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
       const lembrou = !!(c.execucao_fluxo as { lembrete_enviado?: boolean } | undefined)?.lembrete_enviado
       passarTempoNoFluxo(loja, c.id, lembrou ? 30 : 10)
       loja.toast(lembrou ? 'Passou o tempo: a conversa foi para uma pessoa.' : 'Passaram 10 minutos: saiu o lembrete.', { modulo: 'crm', aba: 'conversas', conversa: c.id }, 'Ver')
+    }],
+    [<ClockIcon key="n8" />, 'O expediente abre', () => {
+      const esperando = loja.conversas.filter((x) => x.no_fluxo === 'aguardando_abertura')
+      if (!esperando.length) throw new Error('Nenhuma conversa à espera de abrir. Ligue o horário de atendimento e mande uma mensagem fora dele.')
+      for (const c of esperando) retomarTriagem(loja, c.id)
+      loja.toast('O escritório abriu: a triagem começou de onde o cliente parou.', { modulo: 'crm', aba: 'conversas', conversa: esperando.at(-1)!.id }, 'Ver')
     }],
     [<ReceiptIcon key="n6" />, 'Guia emitida: avisar o cliente', () => {
       const r = prepararEnvio(loja, { categoria: 'guia_emitida', clienteId: 'c1' })

@@ -1,4 +1,4 @@
-import { ArrowsLeftRightIcon, CaretDownIcon, ClockIcon, FlowArrowIcon, SunHorizonIcon, UserSwitchIcon, WarningIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
+import { ArrowsLeftRightIcon, CaretDownIcon, FlowArrowIcon, SunHorizonIcon, UserSwitchIcon, WarningIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import { Aviso } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -21,7 +21,7 @@ export const rotuloNoFluxo: Record<NonNullable<ConversaCrm['no_fluxo']>, string>
  * A linha do número único no topo da conversa (04, A.3): por qual número ela
  * corre, quem está falando com o cliente agora, para qual setor foi e por quê.
  */
-export function FaixaNumero({ c, numero, onAtenderAgora, onVerNumeros, className }: { c: ConversaCrm; numero?: CanalNumero; /** Fora do horário: começar a triagem já. */ onAtenderAgora?: () => void; onVerNumeros?: () => void; className?: string }) {
+export function FaixaNumero({ c, numero, onVerNumeros, className }: { c: ConversaCrm; numero?: CanalNumero; onVerNumeros?: () => void; className?: string }) {
   const aparencia = useAparencia()
   if (!numero && !c.origem_roteamento) return null
   const t = aparencia({ setor: 'gestao_atendimento' })
@@ -69,11 +69,6 @@ export function FaixaNumero({ c, numero, onAtenderAgora, onVerNumeros, className
           <span className="mt-px shrink-0 [&_svg]:size-4">{icone}</span>
           <span className="min-w-0 break-words">{texto}</span>
         </p>
-      )}
-      {c.no_fluxo === 'aguardando_abertura' && onAtenderAgora && (
-        <Button size="sm" variant="outline" className="h-7 rounded-full px-2.5 text-xs" onClick={onAtenderAgora}>
-          <ClockIcon /> Começar a triagem agora
-        </Button>
       )}
       {numero && (
         <button type="button" onClick={onVerNumeros} disabled={!onVerNumeros} title={`${numero.nome} · ${saudeDoCanal(numero.estado).palavra}`} className="text-muted-foreground enabled:hover:text-foreground flex min-w-0 items-center gap-1.5 enabled:cursor-pointer">

@@ -254,9 +254,9 @@ const blocos = {
     ok(/resposta automática, sem IA · fora do horário/.test(hist) && hist.includes(outro), 'fora do horário, sai a resposta fixa, sem IA, com o horário')
     ok((await p.locator('[data-quem-fala="integrante"]').count()) === 0 && (await visivel(p.locator('[data-faixa-numero="aguardando_abertura"]'))), 'a triagem não começa até abrir')
     await shot('31-fora-do-horario')
-    await p.getByRole('button', { name: 'Começar a triagem agora' }).click()
+    await demo('O expediente abre')
     await espera(1900)
-    ok((await p.locator('[data-quem-fala="integrante"]').count()) >= 1, 'começar agora: o integrante retoma do que o cliente escreveu')
+    ok((await p.locator('[data-quem-fala="integrante"]').count()) >= 1, 'quando abre: o integrante retoma do que o cliente escreveu')
   },
 
   async envio({ p, ok, espera, shot, visivel, demo }) {

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Campo, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import { registrar } from '@/nucleo/repositorios'
-import { EnvioPorCategoria } from '../crm/numero-unico/Envio'
+import { EnvioPorCategoria } from '../crm/numero-unico/EnvioPorCategoria'
 import { useCfgAtendimento } from '../crm/s05/config'
 import { reais } from './comum-s09'
 

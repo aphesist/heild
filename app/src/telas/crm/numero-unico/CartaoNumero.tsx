@@ -189,7 +189,7 @@ export function CartaoNumero({ numero: n, temIntegrante, podeMudar, onMudar, onL
           ) : (
             <>
               <span className="flex min-w-0 grow basis-40 items-start gap-1.5">
-                <ShieldWarningIcon className="text-warning mt-px size-4 shrink-0" /> {aceite === 'renovar' ? 'O texto do aceite mudou: aceite a versão nova em até 30 dias, ou o número pausa.' : aceite === 'vencido' ? 'O prazo do aceite novo passou: o número está em pausa.' : 'Falta o aceite do risco: sem ele, o número não liga.'}
+                <ShieldWarningIcon className="text-warning mt-px size-4 shrink-0" /> {aceite === 'renovar' ? 'O texto do aceite mudou: aceite a versão nova em até 30 dias, ou o número pausa.' : aceite === 'vencido' ? 'O prazo do aceite novo passou: o número está em pausa.' : n.estado === 'conectada' || n.estado === 'restrita' ? 'Falta o aceite do risco deste número. Leia e aceite para ele continuar ligado.' : 'Falta o aceite do risco: sem ele, o número não liga.'}
               </span>
               {podeMudar && (
                 <Button size="sm" variant="outline" className="rounded-full" onClick={onAceitar}>

@@ -13,7 +13,7 @@ import { CartaoEnvioVista } from '@/telas/crm/numero-unico/CartaoEnvio'
 import { CartaoNumero, SeletorModo } from '@/telas/crm/numero-unico/CartaoNumero'
 import { AceiteDoRisco, QrDemonstracao } from '@/telas/crm/numero-unico/ConectarNumero'
 import { ConstrutorFluxo, ProblemasDoFluxo } from '@/telas/crm/numero-unico/ConstrutorFluxo'
-import { LinhaCategoriaEnvio } from '@/telas/crm/numero-unico/Envio'
+import { LinhaCategoriaEnvio } from '@/telas/crm/numero-unico/EnvioPorCategoria'
 import { argumentosDoEnvio, categoriasEnvio, envioInicial, exemploEnvio, modoDe, type ArgumentosEnvio } from '@/telas/crm/numero-unico/envio'
 import { conferirFluxo, fluxoDePartida, type FluxoAtendimento } from '@/telas/crm/numero-unico/fluxo'
 import { AvisoForaDoAr, ConversaAnterior, FaixaNumero } from '@/telas/crm/numero-unico/PecasConversa'
@@ -167,7 +167,7 @@ function FichaConversa({ p }: { p: ParamsLab }) {
   const render = (i: ItemConversa, k: number) => <ItemHistorico key={k} item={i} />
   return (
     <Caixa>
-      <FaixaNumero c={c} numero={numero} onAtenderAgora={nada} onVerNumeros={nada} />
+      <FaixaNumero c={c} numero={numero} onVerNumeros={nada} />
       {p.estado === 'erro' && <AvisoForaDoAr numero={{ ...numero, estado: 'caida' }} onVerNumeros={nada} />}
       {p.estado === 'so-leitura' ? <ConversaAnterior anterior={{ ...c, responsavel: 'Ana Souza' }} renderItem={render} /> : <div className="flex flex-col gap-3">{itens.map(render)}</div>}
     </Caixa>
