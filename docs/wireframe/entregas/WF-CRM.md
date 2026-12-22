@@ -35,10 +35,22 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 
 ## Testes
 
-RESULTADOS
+| Verificação | Resultado |
+| --- | --- |
+| `npm run build` (regras de rolagem e raios) e typecheck | passam |
+| `s05b-crm-numero-unico.cjs` (novo, os seis itens, cerca de 40 s) | 66 de 66 |
+| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 870 verificações passam, nenhuma falha; `s09-arquivos-config` para no meio (abaixo) |
+| `ui-lab-qa.cjs`, fichas do CRM, cinco larguras | 2.055 casos, 0 achados |
+| `ui-lab-qa.cjs`, Conversas, Números e Configurações › Integrantes, cinco larguras e quatro variantes | 60 casos, 0 achados (igual à base) |
+| Mesmo detector nas outras abas de Números e nas gavetas, cinco larguras, claro e escuro | 110 telas, 0 achados |
+| Mesmo detector com o banco do cenário (0, 1, 3, 15, 50 e 200 itens), em 390, 1024 e 1440 | 36 casos, 0 achados |
+| `qa-edicao.cjs` em 390, 768, 1024 e 1440 | passa |
+
+`s09-arquivos-config` para no primeiro acesso por convite, e para no mesmo ponto na base `wireframe`: o convite da semente (`cv-carla`, em `nucleo/semente/andrade.ts`) venceu em novembro de 2026 e a tela mostra "convite vencido". Com o relógio do navegador em 18/11/2026, o mesmo teste passa inteiro (48 de 48). A semente e o teste não foram mexidos, porque são de outra trilha.
 
 ## O que falta
 
 - Pergunta de produto, com a recomendação já aplicada como proposta em `DECISOES.md`: a lista de clientes-piloto limita só o envio automático ou também a triagem?
+- O convite vencido da semente, que trava o `s09-arquivos-config` desde a base.
 - O serviço de WhatsApp, o QR e a leitura da saúde do número são simulados; o texto do aceite é o do plano e precisa da revisão jurídica prevista.
 - O modo Supabase não foi exercitado nesta sessão (sem `.env.local`, por regra da onda); usa o mesmo caminho de gravação das outras telas.
