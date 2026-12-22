@@ -657,9 +657,11 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
                     return (
                       <li key={e.clienteId} className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5 min-[1400px]:grid min-[1400px]:grid-cols-[minmax(0,1fr)_19rem_9.5rem_9.5rem_auto]', empresa?.clienteId === e.clienteId && 'bg-raised/50')}>
                         <button type="button" onClick={() => setFicha({ id: e.clienteId })} className="min-w-0 flex-1 basis-64 cursor-pointer text-left" aria-label={`Ver a ficha BPO de ${e.nome}`}>
-                          <span className="flex items-center gap-2">
-                            <span className="size-2.5 shrink-0 rounded-full" style={{ background: corAudit[e.audit.cor] }} aria-hidden />
-                            <span className="truncate text-sm font-medium" title={e.nome}>{e.nome}</span>
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="flex max-w-full min-w-0 items-center gap-2">
+                              <span className="size-2.5 shrink-0 rounded-full" style={{ background: corAudit[e.audit.cor] }} aria-hidden />
+                              <span className="truncate text-sm font-medium" title={e.nome}>{e.nome}</span>
+                            </span>
                             {e.contabil && (
                               <Badge variant="outline" className="hidden sm:inline-flex">
                                 também contábil

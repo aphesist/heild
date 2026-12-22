@@ -17,7 +17,7 @@ import { agoraBpo, dataCurta, dataHora, diasAte, hojeBpo, quando, type Contratan
 import { usePedirS08d, useTrabalhandoS08d } from './efeitos-s08d'
 import { BlocoAssinatura, margemPorDepto, qtdUnidade } from './GestaoBpo'
 import { rotuloBola, slaDe, useAcoesFila } from './OperacaoBpo'
-import { COMPETENCIA_FECHAR, RelatorioContratante } from './RelatorioBpo'
+import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 export const rotuloDepto: Record<string, string> = { dp: 'DP', fiscal: 'Fiscal', contabil: 'Contábil', societario: 'Societário' }
@@ -945,7 +945,7 @@ function VolumeContratantes({ contratantes, todos }: { contratantes: Contratante
           const total = v.itens.reduce((s, i) => s + (i.quantidade - glosas.filter((g) => g.unidade === i.unidade).reduce((t, g) => t + g.quantidade, 0)) * i.preco, 0)
           return (
             <Caixa key={c.id}>
-              <TituloBloco descricao={`${v.competencia} · ${v.situacao}`}>{c.nome}</TituloBloco>
+              <TituloBloco descricao={`${rotuloCompetencia(v.competencia)} · ${v.situacao}`}>{c.nome}</TituloBloco>
               <ul className="flex flex-col gap-1 text-sm">
                 {v.itens.map((i) => (
                   <li key={i.unidade} className="flex gap-2">

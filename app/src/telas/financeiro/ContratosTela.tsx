@@ -330,7 +330,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                   <button
                     type="button"
                     onClick={() => setAberto(c.id)}
-                    className="hover:bg-sunken/60 -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-md px-2 py-2.5 text-left text-sm md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.5fr)_9.5rem_7rem]"
+                    className="hover:bg-sunken/60 -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-md px-2 py-2.5 text-left text-sm md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.5fr)_9.5rem_10rem]"
                   >
                     <span className="min-w-0">
                       <span className="block truncate font-medium" title={c.cliente}>{c.cliente}</span>

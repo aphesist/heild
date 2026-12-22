@@ -297,6 +297,7 @@ function Regras({ fin, pode }: { fin: Fin; pode: boolean }) {
   return (
     <Caixa>
       <Pergunta descricao="O integrante aprende com o que você confirma. A regra só vale daí em diante, depois de aprovada.">Regras de categorização</Pergunta>
+      {!propostas.length && !ativas.length && <p className="text-muted-foreground text-sm">Nenhuma regra ainda: a primeira nasce quando você confirma uma sugestão.</p>}
       {propostas.length > 0 && (
         <ListaRolavel>
           <ul className="flex flex-col gap-2">
