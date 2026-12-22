@@ -49,6 +49,8 @@ npm run ao-vivo -w @heild/conectores-abertos          # cada fonte de verdade, u
 
 Em 22/12/2026 o roteiro ao vivo passou nas 12 conferências (11 ferramentas e a listagem da Receita), cada uma entre 70 ms e 2,6 s. O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo; `calculo.dias_uteis`, `calculo.correcao_selic` e `calculo.multa_juros` usam as fontes já conferidas e não têm chamada própria no roteiro.
 
+Resultado em 22/12/2026: `npm test` com 151 aprovados e 2 pulados e `test:abertos` com 48 aprovados (3 rodadas); `test:b2` com 38. Em `test:b3`, 77 passam e falha `triagem.test.ts` › "horário ligado", que também falha no `backend` sem estas mudanças: o teste usa a data fixa 23/11/2026, já passada, e a fila executa o job na hora. Não é desta trilha e não foi alterado.
+
 ## Carga completa do CNPJ (passo de operação, não executado)
 
 1. Aplicar as migrações no banco de destino.
