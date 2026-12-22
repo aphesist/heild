@@ -69,7 +69,7 @@ O detalhe por módulo (serviços, roteiros, operações sem ferramenta tipada) s
 
 ## 5. Desvios e propostas (para a coordenação)
 
-1. **`usar_modelo: false`.** A tela pede ao Assistente sem modelo, porque a API sobe com o fornecedor de demonstração, que não tem respostas para isso. Proposta: a API decide pelo ambiente e a tela deixa de mandar o campo.
+1. **`usar_modelo: false` na prévia.** A prévia das suposições roda a cada pausa de digitação e a API sobe com o fornecedor de demonstração, que não tem resposta para ela: a tela pede só as regras. O pedido em si não manda o campo. Proposta: a API decide pelo ambiente e a tela deixa de mandar.
 2. **Cartão corrigível.** `cartao.atualizar` passou a aceitar `argumentos`, `comentario` e `extras` (a fase 6 do `wireframe` corrige no próprio cartão). A regra do repositório segura o resto: cartão do executor, do motor, de memória ou já decidido não muda por ali.
 3. **Fusão de clientes (já era assim na B5).** `cliente.fundir` marca o duplicado, mas o servidor recusa religar as tarefas, porque `cliente_id` não muda por ferramenta. No modo `api` elas ficam no cadastro fundido. Proposta: a ferramenta religar tarefas, conversas e documentos na mesma transação (mora em `pacotes/dominio`; não mexi).
 4. **Cartão do Financeiro preparado de novo.** No servidor, cartão decidido não volta a pendente: no modo `api`, preparar de novo cria outro cartão e a decisão antiga fica.
