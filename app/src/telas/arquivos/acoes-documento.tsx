@@ -12,6 +12,7 @@ import { pastaDoCliente, rotuloTipoDoc, type Documento, type VersaoDocumento } f
 import { registrar } from '@/nucleo/repositorios'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /**
  * Ações sobre um documento (S09-T01 e T02; 01, 7.4, 7.7 e 7.8; D-16; D-34),
@@ -88,9 +89,9 @@ export function DialogoVersoes({ d, onFechar }: { d: Documento; onFechar: () => 
     <DialogPrimitive.Root open onOpenChange={(v) => !v && onFechar()}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-[65] bg-black/45" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-[65] flex flex-col overflow-hidden rounded-[24px] shadow-2xl outline-none sm:inset-6">
+        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-[65] flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-6">
           <header className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2.5">
-            <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-sm font-medium sm:text-base">Versões · {d.nome}</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="min-w-0 grow basis-40 truncate text-sm font-medium sm:text-base">Versões · {d.nome}</DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
               <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label="Fechar">
                 <XIcon />
@@ -100,7 +101,7 @@ export function DialogoVersoes({ d, onFechar }: { d: Documento; onFechar: () => 
           {versoes.length < 2 ? (
             <p className="text-muted-foreground p-6 text-sm">Este arquivo tem uma versão só. Quando alguém alterar na nuvem, a anterior fica guardada aqui.</p>
           ) : (
-            <div className="area-rolagem-dupla grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-2">
+            <AreaRolagem className="grid flex-1 gap-4 p-4 md:grid-cols-2">
               {[
                 [ve, esq, setEsq],
                 [vd, dir, setDir],
@@ -117,7 +118,7 @@ export function DialogoVersoes({ d, onFechar }: { d: Documento; onFechar: () => 
                   </div>
                 )
               })}
-            </div>
+            </AreaRolagem>
           )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
@@ -238,7 +239,7 @@ export function DialogoComprovante({ d, onFechar }: { d: Documento; onFechar: ()
     <DialogPrimitive.Root open onOpenChange={(v) => !v && onFechar()}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-[65] bg-black/45" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-[65] flex flex-col overflow-hidden rounded-[24px] shadow-2xl outline-none sm:inset-x-[12vw] sm:inset-y-6">
+        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-[65] flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-x-[12vw] sm:inset-y-6">
           <header className="flex shrink-0 items-center gap-2 border-b px-4 py-2.5">
             <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-sm font-medium">Comprovante de entrega</DialogPrimitive.Title>
             <Button
@@ -258,16 +259,16 @@ export function DialogoComprovante({ d, onFechar }: { d: Documento; onFechar: ()
               </Button>
             </DialogPrimitive.Close>
           </header>
-          <div className="bg-sunken/60 area-rolagem-dupla min-h-0 flex-1 overflow-y-auto p-4 sm:p-8">
+          <AreaRolagem className="bg-sunken/60 flex-1 p-4 sm:p-8">
             {/* A folha é sempre clara, como papel, com o cabeçalho do tema do escritório. */}
             <div className="mx-auto flex w-full max-w-[560px] flex-col gap-3 bg-white p-[7%] text-black shadow-[0_1px_2px_rgba(0,0,0,.12),0_12px_32px_-12px_rgba(0,0,0,.35)]">
               <header className="flex items-center gap-2 border-b border-black/10 pb-2">
                 <span className="font-heading text-lg leading-none font-semibold tracking-tighter">{tema.sigla}</span>
-                <span className="text-[11px] text-black/60">{tema.nome_produto}</span>
-                <span className="ml-auto text-[10px] text-black/50">Comprovante de entrega</span>
+                <span className="text-xs text-black/60">{tema.nome_produto}</span>
+                <span className="ml-auto text-xs text-black/50">Comprovante de entrega</span>
               </header>
               <p className="text-[13px] font-semibold">{d.nome}</p>
-              <table className="w-full text-[11px]">
+              <table className="w-full text-xs">
                 <tbody>
                   {[
                     ['Cliente', cliente ? `${cliente.nome} · ${cliente.documento}` : 'Documento do escritório'],
@@ -283,11 +284,11 @@ export function DialogoComprovante({ d, onFechar }: { d: Documento; onFechar: ()
                   ))}
                 </tbody>
               </table>
-              <p className="text-[11px] font-semibold">Registro</p>
+              <p className="text-xs font-semibold">Registro</p>
               {(d.entregas ?? []).length === 0 ? (
-                <p className="text-[11px] text-black/55">Sem entrega registrada até agora.</p>
+                <p className="text-xs text-black/55">Sem entrega registrada até agora.</p>
               ) : (
-                <ol className="flex flex-col gap-1 text-[11px]">
+                <ol className="flex flex-col gap-1 text-xs">
                   {(d.entregas ?? []).map((e, i) => (
                     <li key={i} className="flex justify-between gap-2 border-b border-black/5 pb-1">
                       <span>
@@ -300,7 +301,7 @@ export function DialogoComprovante({ d, onFechar }: { d: Documento; onFechar: ()
               )}
               <footer className="mt-4 border-t border-black/10 pt-1.5 font-mono text-[8.5px] text-black/45">Gerado em {new Date().toLocaleString('pt-BR')} por {usuario.nome}. O registro de entrega só cresce e segue a impressão digital do arquivo.</footer>
             </div>
-          </div>
+          </AreaRolagem>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -345,11 +346,11 @@ export function GavetaEnviarCliente({ d, onFechar, onEscrever }: { d: Documento;
       }
     >
       {confere ? (
-        <p className="bg-success/15 flex items-start gap-2 rounded-[14px] px-3 py-2.5 text-sm">
+        <p className="bg-success/15 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
           <CheckCircleIcon weight="fill" className="text-success mt-0.5 size-4 shrink-0" /> CNPJ do documento ({cnpjDoc}) é o de {cliente?.nome}.
         </p>
       ) : (
-        <p className="bg-destructive/10 text-destructive flex items-start gap-2 rounded-[14px] px-3 py-2.5 text-sm">
+        <p className="bg-destructive/10 text-foreground flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
           <WarningIcon className="mt-0.5 size-4 shrink-0" /> {cliente ? `O CNPJ do documento (${cnpjDoc || 'sem CNPJ'}) não é o de ${cliente.nome} (${cliente.documento}). Envio bloqueado.` : 'Documento do escritório: não tem cliente para enviar.'}
         </p>
       )}
@@ -373,7 +374,7 @@ export function conferirAssinatura(d: Documento): { resultado: 'valida' | 'ausen
 export function SeloAssinatura({ a }: { a: NonNullable<Documento['s09']>['assinatura'] }) {
   if (!a) return null
   return (
-    <p className={a.resultado === 'valida' ? 'flex items-start gap-1.5 text-sm' : 'text-destructive flex items-start gap-1.5 text-sm'}>
+    <p className={a.resultado === 'valida' ? 'flex items-start gap-1.5 text-sm' : 'text-destructive-text flex items-start gap-1.5 text-sm'}>
       {a.resultado === 'valida' ? <SealCheckIcon weight="fill" className="text-success mt-0.5 size-4 shrink-0" /> : <WarningIcon className="mt-0.5 size-4 shrink-0" />}
       <span>
         {a.detalhe} <span className="text-muted-foreground text-xs">· conferido {a.quando}</span>

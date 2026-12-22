@@ -1,4 +1,4 @@
-import { CaretLeftIcon, CaretRightIcon, ChatCircleIcon, GlobeIcon, PauseIcon, PlayIcon, PuzzlePieceIcon, ShieldCheckIcon, TagIcon } from '@phosphor-icons/react'
+import { CaretLeftIcon, CaretRightIcon, ChatCircleIcon, GlobeIcon, PauseIcon, PlayIcon, PuzzlePieceIcon, ShieldCheckIcon, TagIcon, TimerIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useNavegacao } from '@/ambiente/loja'
 import { useAcao } from '@/components/kit'
@@ -14,6 +14,8 @@ import { useAparencia } from '@/hooks/useAparencia'
 import { repos, rotuloMotivoContestacao } from '@/nucleo/repositorios'
 import { cn } from '@/lib/utils'
 import { DetalheLinha } from './acoes'
+import { Cronometro, LancarTempo, SemanaManual, type ContextoLancamento } from './lancamento'
+import type { SessaoTrabalho } from '@/nucleo/modelo/entidades'
 import { Caixa, CabecalhoTs, Faixa, Numero, TimesheetVazio, usePacote } from './comum'
 import { PausarExtensao, Dominios, religarExtensao, TermoCiencia, VincularExtensao } from './configuracao'
 import { agrupar, confiancaDaLinha, doPacote, linhaDoDia, registrada, resumoDe, rotuloConfianca, rotuloOrigem, semanaDe, useTimesheet, type LinhaDia, type PapelTs } from './dados'
@@ -44,6 +46,10 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
   const [aberta, setAberta] = useState<LinhaDia | null>(null)
   const [modal, setModal] = useState<'vincular' | 'pausar' | 'dominios' | 'termo' | null>(null)
   const [filtroMes, setFiltroMes] = useState<string | null>(null)
+  // S06b: lançamento manual (novo, com o contexto) e edição (cria versão).
+  const [lancar, setLancar] = useState<ContextoLancamento | null>(null)
+  const [editando, setEditando] = useState<SessaoTrabalho | null>(null)
+  const abrir = (l: LinhaDia) => (l.tipo === 'sessao' && l.s.origem === 'manual' ? setEditando(l.s) : setAberta(l))
   const { pacote, chip } = usePacote()
   const u = ts.usuario.id
   const vinculo = ts.vinculoDe(u)
@@ -75,8 +81,8 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
   const rotuloLinha = (l: LinhaDia) => (l.tipo === 'sessao' ? `${l.s.atividade_id ? `${l.s.atividade_id} ` : ''}${l.s.rotulo}${l.s.cliente_id ? ` · ${ts.nomeCliente(l.s.cliente_id)}` : l.s.ator_tipo === 'pessoa' && !l.s.cliente_id ? ' · interno' : ''}` : l.tipo === 'item' ? `${l.i.texto}${l.i.sugestao?.cliente_id ? ` · ${ts.nomeCliente(l.i.sugestao.cliente_id)}?` : ''}` : 'sem classificação')
 
   return (
-    <AreaRolagem className="h-full px-3 pb-10 sm:px-5">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 pt-1 ultra:max-w-[1600px]">
+    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+      <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoTs titulo="Meu tempo" sub={clienteNome ? `Só ${clienteNome} · troque o cliente no topo para ver tudo` : `${ts.usuario.nome} · o que o sistema registrou; você confirma ou contesta`} papel={papel}>
           {chip}
           <Segmentado
@@ -89,6 +95,9 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
               { valor: 'mes', rotulo: 'Mês' },
             ]}
           />
+          <Button size="sm" className="rounded-full" onClick={() => setLancar({ cliente_id: clienteId ?? undefined, dia: vista === 'dia' ? dia : HOJE_TS })}>
+            <TimerIcon /> Lançar tempo
+          </Button>
           <div className="flex items-center gap-1 text-sm">
             <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label="Período anterior" onClick={() => setDesvio((d) => d - 1)}>
               <CaretLeftIcon />
@@ -104,7 +113,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
 
         {!termo && (
           <Faixa
-            icone={<ShieldCheckIcon weight="duotone" className="text-warning size-5 shrink-0" />}
+            icone={<ShieldCheckIcon className="text-warning size-5 shrink-0" />}
             acao={
               <Button size="sm" className="rounded-full" onClick={() => setModal('termo')}>
                 Ler e aceitar
@@ -131,13 +140,13 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
             {vista === 'dia' && (
               <Caixa>
                 <Pergunta>Onde foi o meu dia?</Pergunta>
-                <LinhaDoDia linhas={visiveis} rotulo={rotuloLinha} onAbrir={setAberta} agente={agente.map((a) => ({ inicio: a.inicio, minutos: Math.round((a.custo?.maquina_seg ?? 60) / 60), cor: aparencia({ setor: a.setor_id as never }).cor, texto: a.rotulo }))} />
+                <LinhaDoDia linhas={visiveis} rotulo={rotuloLinha} onAbrir={abrir} agente={agente.map((a) => ({ inicio: a.inicio, minutos: Math.round((a.custo?.maquina_seg ?? 60) / 60), cor: aparencia({ setor: a.setor_id as never }).cor, texto: a.rotulo }))} />
                 <Legenda
                   itens={['automatica', 'confirmada', 'estimada', 'sem', 'contestada']}
                   extra={
                     <>
                       <li className="flex items-center gap-1.5">
-                        <span className="ring-warning size-3 rounded-[3px] ring-2 ring-inset" /> fora da jornada
+                        <span className="ring-warning size-3 rounded-xs ring-2 ring-inset" /> fora da jornada
                       </li>
                       <li className="flex items-center gap-1.5">
                         <span className="h-1.5 w-4 rounded-full" style={{ background: aparencia({ setor: 'fiscal' }).cor }} /> agente (série à parte)
@@ -152,7 +161,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                     const i = l.tipo === 'item' ? l.i : undefined
                     return (
                       <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5" data-linha={l.tipo}>
-                        <button type="button" onClick={() => setAberta(l)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left">
+                        <button type="button" onClick={() => abrir(l)} className="flex min-w-0 grow basis-40 cursor-pointer items-center gap-3 text-left">
                           <Amostra c={c} />
                           <span className="w-24 shrink-0 text-xs tabular-nums sm:text-sm">
                             {hm(l.inicio)}–{hm(l.fim)}
@@ -168,6 +177,11 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                               {s?.contestacao && ` · contestada (${s.contestacao.status === 'pendente' ? 'aguardando o Gestor' : s.contestacao.status})`}
                             </span>
                           </span>
+                          {s?.origem === 'manual' && (
+                            <Badge variant="outline" className="shrink-0">
+                              {s.ao_vivo ? 'cronômetro' : 'manual'}
+                            </Badge>
+                          )}
                           {s && ts.ehExtra(s) && (
                             <Badge variant="outline" className="shrink-0">
                               <TagIcon /> extra
@@ -225,6 +239,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                 <p className="text-muted-foreground text-xs">Clique num dia para ver a linha do dia.</p>
               </Caixa>
             )}
+            {vista === 'semana' && <SemanaManual dias={semana.map((x) => x.d)} onLancar={setLancar} onAbrir={setEditando} />}
 
             {vista === 'mes' && (
               <>
@@ -286,9 +301,42 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                 </Caixa>
               </>
             )}
+
+            {/* T-1: os integrantes vão para a coluna larga, sob o dia; a lateral fica com cronômetro, extensão e contestações. */}
+            <Caixa>
+              <Pergunta>O que os meus integrantes fizeram {dia === HOJE_TS ? 'hoje' : 'no dia'}?</Pergunta>
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                <Numero valor={`${Math.round(maquina)} min`} rotulo="de máquina" />
+                <Numero valor={fmtHoras(poupadas)} rotulo="poupadas (estim.)" />
+                <Numero valor={`${limitesIa.cincoHoras}%`} rotulo="do limite de 5 h" />
+                <Numero valor={`${limitesIa.seteDias}%`} rotulo="do limite de 7 dias" />
+              </div>
+              <ul className="grid gap-x-6 gap-y-2 md:grid-cols-2">
+                {agente.map((a) => {
+                  const t = aparencia({ setor: a.setor_id as never })
+                  return (
+                    <li key={a.id} className="flex items-start gap-2.5 text-sm">
+                      <Orb cor={t.cor} corOlhos={t.corOlhos} tamanho={22} cutucavel={false} extras={false} />
+                      <span className="min-w-0 flex-1">
+                        {t.nome}: {a.rotulo}
+                        <span className="text-muted-foreground block text-xs tabular-nums">
+                          {hm(a.inicio)} · {Math.round((a.custo?.maquina_seg ?? 0) / 60)} min de máquina
+                        </span>
+                      </span>
+                      <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Abrir o chat de ${t.nome}`} onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: a.ator_id })}>
+                        <ChatCircleIcon />
+                      </Button>
+                    </li>
+                  )
+                })}
+                {!agente.length && <li className="text-muted-foreground text-sm md:col-span-2">Nada neste dia.</li>}
+              </ul>
+              <p className="text-muted-foreground text-xs">Série separada: nunca soma com as suas horas. Você vê o % do limite, nunca tokens nem custo.</p>
+            </Caixa>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-0 lg:self-start">
+            <Cronometro clienteId={clienteId} />
             <Caixa>
               <Pergunta acao={vinculada ? <Badge variant={pausada ? 'outline' : 'sucesso'}>{pausada ? `pausada ${pausada}` : 'ativa'}</Badge> : <Badge variant="outline">não vinculada</Badge>}>Extensão</Pergunta>
               {vinculada ? (
@@ -323,7 +371,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                       Ver portais
                     </Button>
                   </div>
-                  {!!vinculo?.pausas.length && <p className="text-muted-foreground text-[11px]">Pausas: {vinculo.pausas.slice(-3).map((p) => `${rotuloDia(diaDe(p.de))} ${hm(p.de)} (${p.rotulo})`).join(', ')}. Só você vê.</p>}
+                  {!!vinculo?.pausas.length && <p className="text-muted-foreground text-xs">Pausas: {vinculo.pausas.slice(-3).map((p) => `${rotuloDia(diaDe(p.de))} ${hm(p.de)} (${p.rotulo})`).join(', ')}. Só você vê.</p>}
                 </>
               ) : (
                 <>
@@ -352,7 +400,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                         </span>
                         <span className="text-muted-foreground text-xs">
                           {rotuloMotivoContestacao(c.motivo)} → {c.correcao} ·{' '}
-                          <span className={cn(c.status === 'aceita' && 'text-success', c.status === 'recusada' && 'text-destructive')}>{c.status === 'pendente' ? 'aguardando o Gestor' : c.status === 'aceita' ? `aceita por ${c.decidido_por_nome}` : `recusada por ${c.decidido_por_nome}: ${c.motivo_recusa}`}</span>
+                          <span className={cn(c.status === 'aceita' && 'text-success-text', c.status === 'recusada' && 'text-destructive-text')}>{c.status === 'pendente' ? 'aguardando o Gestor' : c.status === 'aceita' ? `aceita por ${c.decidido_por_nome}` : `recusada por ${c.decidido_por_nome}: ${c.motivo_recusa}`}</span>
                         </span>
                       </li>
                     )
@@ -363,41 +411,13 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
               )}
             </Caixa>
 
-            <Caixa>
-              <Pergunta>O que os meus integrantes fizeram {dia === HOJE_TS ? 'hoje' : 'no dia'}?</Pergunta>
-              <div className="grid grid-cols-2 gap-4">
-                <Numero valor={`${Math.round(maquina)} min`} rotulo="de máquina" />
-                <Numero valor={fmtHoras(poupadas)} rotulo="poupadas (estim.)" />
-                <Numero valor={`${limitesIa.cincoHoras}%`} rotulo="do limite de 5 h" />
-                <Numero valor={`${limitesIa.seteDias}%`} rotulo="do limite de 7 dias" />
-              </div>
-              <ul className="flex flex-col gap-2">
-                {agente.map((a) => {
-                  const t = aparencia({ setor: a.setor_id as never })
-                  return (
-                    <li key={a.id} className="flex items-start gap-2.5 text-sm">
-                      <Orb cor={t.cor} corOlhos={t.corOlhos} tamanho={22} cutucavel={false} extras={false} />
-                      <span className="min-w-0 flex-1">
-                        {t.nome}: {a.rotulo}
-                        <span className="text-muted-foreground block text-xs tabular-nums">
-                          {hm(a.inicio)} · {Math.round((a.custo?.maquina_seg ?? 0) / 60)} min de máquina
-                        </span>
-                      </span>
-                      <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Abrir o chat de ${t.nome}`} onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: a.ator_id })}>
-                        <ChatCircleIcon />
-                      </Button>
-                    </li>
-                  )
-                })}
-                {!agente.length && <li className="text-muted-foreground text-sm">Nada neste dia.</li>}
-              </ul>
-              <p className="text-muted-foreground text-xs">Série separada: nunca soma com as suas horas. Você vê o % do limite, nunca tokens nem custo.</p>
-            </Caixa>
           </div>
         </div>
       </div>
 
       {aberta && <DetalheLinha linha={aberta} onFechar={() => setAberta(null)} />}
+      {lancar && <LancarTempo inicial={lancar} onFechar={() => setLancar(null)} />}
+      {editando && <LancarTempo editar={ts.sessoes.find((x) => x.id === editando.id) ?? editando} onFechar={() => setEditando(null)} />}
       {modal === 'termo' && <TermoCiencia onFechar={() => setModal(null)} />}
       {modal === 'vincular' && <VincularExtensao onFechar={() => setModal(null)} />}
       {modal === 'pausar' && <PausarExtensao onFechar={() => setModal(null)} />}

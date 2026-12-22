@@ -61,7 +61,7 @@ export function SecaoFechamento({ e, onSecao, onEscolher }: { e: EmpresaVista; o
         </TituloBloco>
         {fechado && fch && <p className="text-sm">Fechado por {fch.enviado_por} em {dataHora(fch.enviado_em)}.</p>}
         {!fechado && reaberto && (
-          <p className="bg-warning/10 rounded-[12px] px-3 py-2 text-sm">
+          <p className="bg-warning/10 rounded-md px-3 py-2 text-sm">
             Reaberto por {reaberto.por} em {dataHora(reaberto.em)}: {reaberto.motivo}
           </p>
         )}
@@ -69,7 +69,7 @@ export function SecaoFechamento({ e, onSecao, onEscolher }: { e: EmpresaVista; o
           {passos.map((p) => (
             <li key={p.chave} className="flex flex-wrap items-center gap-2 text-sm">
               {p.ok ? <CheckCircleIcon weight="fill" className="text-success size-4 shrink-0" /> : <CircleIcon className="text-muted-foreground size-4 shrink-0" />}
-              <span className={cn('min-w-0 flex-1', p.ok && 'text-muted-foreground')}>{p.texto}</span>
+              <span className={cn('min-w-0 grow basis-40', p.ok && 'text-muted-foreground')}>{p.texto}</span>
               {!p.ok && p.secao !== 'fechamento' && !fechado && (
                 <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onSecao(p.secao)}>
                   Resolver <ArrowRightIcon />
@@ -198,7 +198,7 @@ export function RelatorioGerencial({ dre }: { dre: RascunhoGerencial }) {
             <th scope="row" className="py-2 text-left font-medium">
               Resultado
             </th>
-            <td className={cn('py-2 text-right font-medium tabular-nums', dre.resultado < 0 && 'text-destructive')}>{brl(dre.resultado).replace('-', '−')}</td>
+            <td className={cn('py-2 text-right font-medium tabular-nums', dre.resultado < 0 && 'text-destructive-text')}>{brl(dre.resultado).replace('-', '−')}</td>
           </tr>
         </tbody>
       </table>

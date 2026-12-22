@@ -57,11 +57,11 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   if (ts.vazio) return <TimesheetVazio />
 
   return (
-    <AreaRolagem className="h-full px-3 pb-10 sm:px-5">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 pt-1 ultra:max-w-[1600px]">
+    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+      <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoTs titulo="Confirmações" sub={`${pendentes.length} pendentes · leva uns 2 min · o que não for confirmado em 7 dias fica como sem classificação, sem cobrança`} papel={papel} />
-        <div className={cn('grid gap-4', gestor && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
-          <div className="flex min-w-0 flex-col gap-4">
+        <div className={cn('grid items-start gap-4', gestor && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
+          <div data-pilha className="flex min-w-0 flex-col gap-4">
             {dias.map((dia) => {
               const { mostrar, fora } = doDia(dia)
               return (
@@ -72,12 +72,12 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                       const fechado = i.situacao !== 'pendente' && i.situacao !== 'marcado'
                       const temSugestao = !!(i.sugestao?.cliente_id || i.sugestao?.atividade_id)
                       return (
-                        <li key={i.id} className={cn('flex flex-col gap-2 px-2 py-3 xl:flex-row xl:items-center', fechado && 'opacity-60')} data-item={i.id}>
+                        <li key={i.id} className={cn('flex flex-col gap-2 px-2 py-3 xl:flex-row xl:items-center', fechado && 'text-muted-foreground grayscale')} data-item={i.id}>
                           <div className="flex min-w-0 flex-1 items-start gap-3">
                             {!fechado ? (
                               <input type="checkbox" aria-label={`Marcar ${hm(i.inicio)}`} className="accent-foreground mt-1 size-4 shrink-0" checked={i.situacao === 'marcado'} disabled={!temSugestao} onChange={(ev) => executar(() => repos.itensConfirmacao.marcar(i.id, ev.target.checked))} />
                             ) : (
-                              <CheckIcon className={cn('mt-1 size-4 shrink-0', i.situacao === 'confirmado' ? 'text-success' : 'text-muted-foreground')} />
+                              <CheckIcon className={cn('mt-1 size-4 shrink-0', i.situacao === 'confirmado' ? 'text-success-text' : 'text-muted-foreground')} />
                             )}
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-x-2 text-sm">
@@ -136,7 +136,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
           </div>
 
           {gestor && (
-            <div className="flex min-w-0 flex-col gap-4">
+            <div data-pilha className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-0 lg:self-start">
               <Caixa>
                 <Pergunta>Arquivos sem pessoa</Pergunta>
                 <p className="text-muted-foreground -mt-1 text-xs">A nuvem não disse quem salvou. Atribua e a pessoa confirma (“foi você?”).</p>

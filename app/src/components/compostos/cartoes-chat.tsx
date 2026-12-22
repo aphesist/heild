@@ -1,15 +1,21 @@
-import { ArrowRightIcon, ArrowBendDownRightIcon, ShieldCheckIcon, TableIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon, ArrowBendDownRightIcon, ShieldCheckIcon, TableIcon, XIcon } from '@phosphor-icons/react'
+import { CartaoRascunho } from './cartao-rascunho'
 import { ArrowsLeftRightIcon, ChatCircleTextIcon, FileTextIcon, ReceiptIcon } from '@phosphor-icons/react'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useDocumentos } from '@/ambiente/documentos'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { clientePorNome, integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
 import { usePedirIntegrante } from '@/ambiente/pedir'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
+import { useSessao } from '@/ambiente/sessao'
+import { ValorEditavel, textoDoValor, type QualquerValor } from '@/components/kit/valor-editavel'
+import { banco } from '@/nucleo/banco'
+import { repos } from '@/nucleo/repositorios'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Orb } from '@/components/ui/orb'
-import type { Cartao } from '@/dados/tipos'
+import type { ArgumentoCartao, Cartao } from '@/dados/tipos'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
@@ -19,47 +25,141 @@ import { ProgressoTrabalho } from './progresso-trabalho'
 import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
 import { CartaoTarefa } from './cartao-tarefa'
 import { CartaoAjuda, CartaoCalculo, CartaoEscolha, CartaoPreviaMensagem, CartaoRegra } from './cartoes-s01'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 type Por<T extends Cartao['tipo']> = Extract<Cartao, { tipo: T }>
 
 const casca = 'bg-card flex flex-col gap-3 rounded-xl border p-4'
 
-/** Cartão de aprovação (Fundações 6.4): resumo, argumentos, sim / editar / não, expira em. */
-export function CartaoAprovacao({ cartao, onDecidir, semEditar, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao) => void; semEditar?: boolean; className?: string }) {
+/** Assinatura curta dos argumentos (FNV-1a): muda quando a pessoa corrige um argumento. */
+function assinatura(args: ArgumentoCartao[]): string {
+  let h = 0x811c9dc5
+  for (const ch of JSON.stringify(args.map((a) => [a.rotulo, a.bruto ?? a.valor]))) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0
+  return h.toString(16).padStart(8, '0').slice(0, 7)
+}
+
+/** Alterações já registradas no cartão do banco (corrigido em outro lugar: chat, sino, central). */
+function alteracoesGuardadas(id: string): { rotulo: string; de: string; para: string }[] {
+  const lista = (banco.obter('cartao_aprovacao', id)?.extras?.alteracoes as { rotulo: string; de: string; para: string }[] | undefined) ?? []
+  const porRotulo = new Map<string, { rotulo: string; de: string; para: string }>()
+  for (const x of lista) porRotulo.set(x.rotulo, { rotulo: x.rotulo, de: porRotulo.get(x.rotulo)?.de ?? x.de, para: x.para })
+  return [...porRotulo.values()]
+}
+
+/**
+ * Cartão de aprovação (Fundações 6.4; fase 6): resumo, argumentos, aprovar ou
+ * recusar, expira em. Os argumentos ligados a um campo da ação são editáveis no
+ * próprio cartão (ValorEditavel): a correção muda a ação guardada no cartão, a
+ * assinatura dos argumentos muda e a alteração fica registrada; aprovar depois
+ * de corrigir vale como "aprovado com edição". Não há mais "Editar e aprovar".
+ *
+ * Com `comentario` (central de aprovações), a pessoa pode deixar um porquê:
+ * opcional ao aprovar ("Comentar") e oferecido ao recusar. O comentário segue
+ * com a decisão e vira lição do integrante.
+ */
+export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao, comentario?: string) => void; semEditar?: boolean; /** Campo curto e opcional de comentário (vira lição do integrante). */ comentario?: boolean; className?: string }) {
   const loja = useLoja()
+  const { usuario } = useSessao()
   const [local, setDecidido] = useState<Decisao | null>(null)
   const decidido = (loja.estado.decisoes[cartao.id] as Decisao | undefined) ?? local
+  const [args, setArgs] = useState<ArgumentoCartao[]>(cartao.argumentos ?? [])
+  const [alteracoes, setAlteracoes] = useState<{ rotulo: string; de: string; para: string }[]>(() => alteracoesGuardadas(cartao.id))
+  // A assinatura de origem é a de quando o cartão chegou: a correção gravada no banco não a muda.
+  const [original] = useState(() => assinatura(cartao.argumentos ?? []))
+  const atual = assinatura(args)
+  const [etapa, setEtapa] = useState<'botoes' | 'comentando' | 'recusando'>('botoes')
+  const [nota, setNota] = useState('')
+  const campoNota = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (etapa !== 'botoes') campoNota.current?.focus()
+  }, [etapa])
+  const corrigir = (i: number, v: QualquerValor) => {
+    const a = args[i]
+    if (!a.editavel || !a.campo) return
+    const texto = textoDoValor(a.editavel, v)
+    const novos = args.map((x, k) => (k === i ? { ...x, valor: texto, bruto: v } : x))
+    const alteracao = { rotulo: a.rotulo, de: a.valor, para: texto }
+    setArgs(novos)
+    setAlteracoes((xs) => [...xs.filter((x) => x.rotulo !== a.rotulo), { ...alteracao, de: xs.find((x) => x.rotulo === a.rotulo)?.de ?? a.valor }])
+    // A ação guardada no cartão muda junto: aprovar (aqui, no sino ou na Visão geral) executa o corrigido.
+    const linha = banco.obter('cartao_aprovacao', cartao.id)
+    if (linha)
+      repos.cartoes.atualizar(
+        cartao.id,
+        { argumentos: { ...(linha.argumentos as Record<string, unknown>), [a.campo]: v }, extras: { ...linha.extras, alteracoes: [...((linha.extras?.alteracoes as unknown[]) ?? []), { ...alteracao, por: usuario.nome, em: new Date().toISOString() }], assinatura_argumentos: assinatura(novos) } },
+        { texto: `${usuario.nome} alterou “${a.rotulo}” de ${a.valor} para ${texto} antes de aprovar: ${cartao.resumo}` },
+      )
+  }
+  const decidir = (d: Decisao) => {
+    const final: Decisao = d === 'aprovar' && alteracoes.length ? 'editar_e_aprovar' : d
+    setDecidido(final)
+    onDecidir?.(final, nota.trim() || undefined)
+  }
+  const idNota = `nota-${cartao.id}`
   return (
     <div data-cartao-pendente={!decidido || undefined} className={cn(casca, !decidido && 'border-warning/60', className)}>
       <div className="flex items-start gap-2">
         <ShieldCheckIcon className="text-warning mt-0.5 size-4 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="text-muted-foreground text-xs">Pede sua aprovação{cartao.lote ? ` · lote de ${cartao.lote}` : ''}</div>
-          <div className="text-sm font-medium">{cartao.resumo}</div>
+          <div className="text-sm font-medium break-words">{cartao.resumo}</div>
         </div>
         {cartao.expiraEm && !decidido && <span className="text-muted-foreground shrink-0 text-xs">{cartao.expiraEm}</span>}
       </div>
-      {cartao.argumentos && (
-        <dl className="bg-muted/60 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
-          {cartao.argumentos.map((a) => (
+      {args.length > 0 && (
+        <dl className="bg-muted/60 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
+          {args.map((a, i) => (
             <div key={a.rotulo} className="contents">
               <dt className="text-muted-foreground">{a.rotulo}</dt>
-              <dd className="font-medium tabular-nums">{a.valor}</dd>
+              <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
             </div>
           ))}
         </dl>
       )}
+      {alteracoes.length > 0 && (
+        <p className="text-muted-foreground text-xs" aria-live="polite">
+          Você corrigiu {alteracoes.map((x) => `${x.rotulo.toLowerCase()} (${x.de} → ${x.para})`).join(', ')}. Assinatura dos argumentos: <code className="font-mono">{original}</code> → <code className="font-mono">{atual}</code>.
+        </p>
+      )}
+      {!decidido && comComentario && etapa !== 'botoes' && (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={idNota} className="text-xs font-medium">
+            {etapa === 'recusando' ? 'Por quê? O integrante aprende com isso' : 'Comentário'} <span className="text-muted-foreground font-normal">(opcional)</span>
+          </label>
+          <Input
+            ref={campoNota}
+            id={idNota}
+            value={nota}
+            maxLength={280}
+            placeholder={etapa === 'recusando' ? 'Ex.: o cliente pediu para esperar a nota corrigida' : 'Ex.: da próxima vez, mande pelo WhatsApp'}
+            onChange={(e) => setNota(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.preventDefault(), decidir(etapa === 'recusando' ? 'recusar' : 'aprovar'))
+              if (e.key === 'Escape') (e.stopPropagation(), setEtapa('botoes'))
+            }}
+          />
+        </div>
+      )}
       {decidido ? (
         <ResultadoDecisao decisao={decidido} />
+      ) : comComentario && etapa === 'recusando' ? (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => decidir('recusar')}>
+            <XIcon /> {nota.trim() ? 'Recusar' : 'Recusar sem comentário'}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setEtapa('botoes')}>
+            Voltar
+          </Button>
+        </div>
       ) : (
-        <BotoesDecisao
-          lote={cartao.lote}
-          semEditar={semEditar}
-          onDecidir={(d) => {
-            if (d !== 'editar_e_aprovar') setDecidido(d)
-            onDecidir?.(d)
-          }}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <BotoesDecisao lote={cartao.lote} semEditar rotuloAprovar={alteracoes.length ? 'Aprovar com a correção' : undefined} onDecidir={(d) => (comComentario && d === 'recusar' ? setEtapa('recusando') : decidir(d))} />
+          {comComentario && etapa === 'botoes' && (
+            <Button size="sm" variant="link" className="text-muted-foreground px-1" onClick={() => setEtapa('comentando')}>
+              <ChatCircleTextIcon /> Comentar
+            </Button>
+          )}
+        </div>
       )}
     </div>
   )
@@ -161,7 +261,7 @@ export function CartaoTabela({ cartao, onVerNaAba, className }: { cartao: Por<'t
           </Button>
         )}
       </div>
-      <div className="overflow-x-auto">
+      <AreaRolagem eixo="x" className="">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-muted-foreground text-xs">
@@ -184,7 +284,7 @@ export function CartaoTabela({ cartao, onVerNaAba, className }: { cartao: Por<'t
             ))}
           </tbody>
         </table>
-      </div>
+      </AreaRolagem>
     </div>
   )
 }
@@ -193,11 +293,11 @@ export function CartaoTabela({ cartao, onVerNaAba, className }: { cartao: Por<'t
 export function CartaoDocumento({ cartao, onAbrir, onBaixar, onVer, className }: { cartao: Por<'documento'>; onAbrir?: () => void; onBaixar?: () => void; /** Abre o documento no visualizador. */ onVer?: () => void; className?: string }) {
   const Icone = cartao.especie === 'guia' ? ReceiptIcon : FileTextIcon
   return (
-    <div className={cn(casca, 'flex-row items-center gap-4', className)}>
-      <span className="bg-sunken flex size-11 shrink-0 items-center justify-center rounded-[14px]">
-        <Icone weight="duotone" className="text-muted-foreground size-6" />
+    <div className={cn(casca, 'flex-row flex-wrap items-center gap-4', className)}>
+      <span className="bg-sunken flex size-11 shrink-0 items-center justify-center rounded-md">
+        <Icone className="text-muted-foreground size-6" />
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-40">
         {onVer ? (
           <button type="button" onClick={onVer} className="block max-w-full cursor-pointer truncate text-left text-sm font-medium underline-offset-2 hover:underline">
             {cartao.nome}
@@ -212,7 +312,7 @@ export function CartaoDocumento({ cartao, onAbrir, onBaixar, onVer, className }:
           {cartao.pago != null && <Badge variant={cartao.pago ? 'sucesso' : 'outline'}>{cartao.pago ? 'paga' : 'não paga'}</Badge>}
         </div>
       </div>
-      <span className="flex shrink-0 gap-1">
+      <span className="ml-auto flex shrink-0 flex-wrap justify-end gap-1">
         {onVer && (
           <Button size="sm" variant="ghost" onClick={onVer}>
             Abrir
@@ -240,8 +340,8 @@ export function CartaoConversaCrm({ cartao, onAbrir, className }: { cartao: Por<
   return (
     <div className={cn(casca, className)}>
       <div className="flex items-start gap-3">
-        <span className="bg-sunken flex size-11 shrink-0 items-center justify-center rounded-[14px]">
-          <ChatCircleTextIcon weight="duotone" className="text-muted-foreground size-6" />
+        <span className="bg-sunken flex size-11 shrink-0 items-center justify-center rounded-md">
+          <ChatCircleTextIcon className="text-muted-foreground size-6" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -251,7 +351,7 @@ export function CartaoConversaCrm({ cartao, onAbrir, className }: { cartao: Por<
           <div className="text-muted-foreground text-xs">
             {cartao.cliente} · {cartao.canal}
           </div>
-          <p className="bg-sunken mt-2 rounded-[12px] px-3 py-2 text-sm">“{cartao.ultima}”</p>
+          <p className="bg-sunken mt-2 rounded-md px-3 py-2 text-sm">“{cartao.ultima}”</p>
         </div>
       </div>
       {onAbrir && (
@@ -274,7 +374,7 @@ export function CartaoPassagem({ cartao, onAbrir, className }: { cartao: Por<'pa
   const de = integrante(cartao.de.setor)
   const para = integrante(cartao.para.setor)
   return (
-    <div className={cn('bg-surface flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[18px] px-4 py-3 text-sm shadow-contorno', className)}>
+    <div className={cn('bg-surface flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-4 py-3 text-sm shadow-contorno', className)}>
       <ArrowsLeftRightIcon className="text-muted-foreground size-4 shrink-0" />
       <span className="flex items-center gap-1.5">
         <Orb cor={de.cor} corOlhos={de.corOlhos} tamanho={18} extras={false} cutucavel={false} />
@@ -304,7 +404,7 @@ export function CartaoRetorno({ cartao, className }: { cartao: Por<'retorno'>; c
   const de = integrante(cartao.de)
   const geral = integrante('geral')
   return (
-    <div className={cn('bg-sunken flex flex-col gap-1.5 rounded-[16px] px-4 py-3 text-sm', className)}>
+    <div className={cn('bg-sunken flex flex-col gap-1.5 rounded-lg px-4 py-3 text-sm', className)}>
       <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
         <ArrowBendDownRightIcon className="size-3.5 -scale-x-100" />
         {de.nome} devolveu ao {geral.nome}
@@ -405,6 +505,8 @@ export function CartaoChat({ cartao, acoes }: { cartao: Cartao; acoes?: AcoesCar
       return <CartaoPreviaMensagem cartao={cartao} />
     case 'escolha':
       return <CartaoEscolha cartao={cartao} onEscolher={acoes?.onEnviar} />
+    case 'rascunho':
+      return <CartaoRascunho cartao={cartao} />
     case 'passagem':
       return <CartaoPassagem cartao={cartao} onAbrir={vitrine ? undefined : () => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: integranteDoSetor(cartao.para.setor) })} />
   }

@@ -5,6 +5,9 @@ import { duracaoEscrita, useEscritaTexto } from '@/lib/escrita'
 import { cn } from '@/lib/utils'
 import { useAparencia } from '@/hooks/useAparencia'
 import { CartaoChat, type AcoesCartao } from './cartoes-chat'
+import { ResumoSuposicoes } from '@/components/kit/valor-editavel'
+import { useLinhasSuposicao } from '@/hooks/useSuposicoes'
+import type { Suposicao } from '@/lib/suposicoes'
 import { OrbMensagem } from './orb-mensagem'
 
 /**
@@ -46,7 +49,7 @@ export function BolhaChat({ mensagem, acoes, className }: { mensagem: Mensagem; 
             <ArrowBendDownRightIcon className="size-3" /> veio do Geral
           </span>
         )}
-        <div className="bg-secondary text-secondary-foreground max-w-[80%] rounded-[18px] rounded-br-[6px] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">{mensagem.texto}</div>
+        <div className="bg-secondary text-secondary-foreground max-w-[80%] rounded-lg rounded-br-sm px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">{mensagem.texto}</div>
         {mensagem.anexos && mensagem.anexos.length > 0 && (
           <div className="flex flex-wrap justify-end gap-1.5">
             {mensagem.anexos.map((a) => (
@@ -89,6 +92,7 @@ function BolhaIntegrante({ mensagem, acoes, className, nome, cor, corOlhos }: { 
             </span>
           </p>
         )}
+        {!mensagem.pendente && !!mensagem.suposicoes?.length && <ResumoDaResposta suposicoes={mensagem.suposicoes} />}
         {mensagem.texto && (
           <p className="text-sm leading-relaxed whitespace-pre-wrap">
             {visivel}
@@ -111,3 +115,9 @@ function useEscrita(m: Mensagem) {
 }
 /** A mensagem acabou de chegar? Só aí os cartões entram animados; aberta depois, já está no lugar. */
 const recente = (m: Mensagem) => m.escreverDesde === undefined || Date.now() - m.escreverDesde < duracaoEscrita(m.texto) + 1500
+
+/** O resumo do que o integrante supôs, no topo da resposta (o mesmo da faixa acima do campo). */
+function ResumoDaResposta({ suposicoes }: { suposicoes: Suposicao[] }) {
+  const linhas = useLinhasSuposicao(suposicoes)
+  return <ResumoSuposicoes linhas={linhas} />
+}

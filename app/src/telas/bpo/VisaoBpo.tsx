@@ -226,7 +226,9 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
         </div>
       </Caixa>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        {/* Duas pilhas (como a DuasPilhas): cada coluna tem a altura do que carrega, alinhadas pelo topo. */}
+        <div data-pilha className="flex min-w-0 flex-col gap-4">
         <Caixa>
           <TituloBloco descricao="Só o que pede uma pessoa; captura, conciliação e lembretes o integrante faz sozinho.">Precisa de decisão</TituloBloco>
           {decisoes.length === 0 && (
@@ -236,7 +238,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
           )}
           <ul className="flex flex-col gap-2" aria-label="Precisa de decisão">
             {visiveis.map((d) => (
-              <li key={d.id} className="bg-sunken/50 flex items-center gap-3 rounded-[14px] p-3 text-sm">
+              <li key={d.id} className="bg-sunken/50 flex items-center gap-3 rounded-lg p-3 text-sm">
                 <span className="size-2.5 shrink-0 rounded-full" style={{ background: corAudit[d.cor] }} aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block">
@@ -262,7 +264,8 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
             </Button>
           )}
         </Caixa>
-        <div className="flex flex-col gap-4">
+        </div>
+        <div data-pilha className="flex min-w-0 flex-col gap-4">
           {empresa ? (
             <Caixa>
               <TituloBloco descricao="Por que a empresa está nesta cor (critérios e pesos).">Auditoria contínua</TituloBloco>
@@ -361,7 +364,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
                     <button type="button" className="flex w-full cursor-pointer flex-col gap-1 text-left" onClick={() => onEscolher(e.clienteId, 'visao')}>
                       <span className="flex items-baseline gap-2">
                         <span className="min-w-0 flex-1 truncate">{e.nome}</span>
-                        <span className={cn('text-xs tabular-nums', e.caixa < e.perfil.caixa_minimo ? 'text-destructive' : 'text-muted-foreground')}>
+                        <span className={cn('text-xs tabular-nums', e.caixa < e.perfil.caixa_minimo ? 'text-destructive-text' : 'text-muted-foreground')}>
                           {brl(e.caixa)} <span className="text-muted-foreground">/ {brl(e.perfil.caixa_minimo)}</span>
                         </span>
                       </span>
@@ -379,7 +382,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
                   <li key={a.nome}>
                     <button
                       type="button"
-                      className="hover:bg-raised/50 flex w-full cursor-pointer items-center gap-3 rounded-[10px] px-1 py-2 text-left"
+                      className="hover:bg-raised/50 flex w-full cursor-pointer items-center gap-3 rounded-md px-1 py-2 text-left"
                       onClick={() => {
                         setFiltroCarteira({ ...filtrosPadrao, analista: a.nome })
                         onEscolher(null, 'carteira')
@@ -409,7 +412,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
       )}
 
       {empresa && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           <Caixa>
             <TituloBloco descricao="Em mil reais; dois meses de histórico e quatro projetados (Gerencial).">Fluxo de caixa</TituloBloco>
             <FluxoMensal d={{ meses: ['set', 'out', 'nov', 'dez', 'jan', 'fev'], entradas: empresa.perfil.fluxo.entradas, saidas: empresa.perfil.fluxo.saidas, inicio: 2, marcos: [{ mes: 3, texto: '13º e férias' }] }} />
@@ -648,9 +651,9 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
                         </span>
                       </button>
                       <SeloErp e={e} />
-                      <span className="w-32 text-right text-sm tabular-nums">
-                        {e.bancos.length ? <span className={e.caixa < e.perfil.caixa_minimo ? 'text-destructive' : undefined}>{brl(e.caixa)}</span> : <span className="text-muted-foreground text-xs">sem banco</span>}
-                        <span className="text-muted-foreground block text-[11px]">mínimo {brl(e.perfil.caixa_minimo)}</span>
+                      <span className="min-w-32 shrink-0 whitespace-nowrap text-right text-sm tabular-nums">
+                        {e.bancos.length ? <span className={e.caixa < e.perfil.caixa_minimo ? 'text-destructive-text' : undefined}>{brl(e.caixa)}</span> : <span className="text-muted-foreground text-xs">sem banco</span>}
+                        <span className="text-muted-foreground block text-xs">mínimo {brl(e.perfil.caixa_minimo)}</span>
                       </span>
                       <span className="text-muted-foreground w-36 text-xs">
                         {e.lotesAbertos.length === 0 ? 'nenhum lote' : `${e.lotesAbertos.length} lote${e.lotesAbertos.length === 1 ? '' : 's'}`} com o cliente

@@ -7,7 +7,8 @@ import { BarraLote, CaixaSelecao, EstadoErro, EstadoVazio, SeloDemonstracao, use
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
-import { useEstadoConector } from '@/dados/conectores'
+import { useConectores, type IdConector } from '@/dados/conectores'
+import { CampoEscolha as Escolha } from '@/components/ui/formulario'
 import {
   achadosDe,
   CHAVE_RAIOX,
@@ -28,6 +29,7 @@ import { registrar } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { Ficha } from '../config/comum-s09'
 import { MolduraTelaCheia } from '../config/telas-cheias'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 type Aba = 'achados' | 'clientes' | 'estrutura' | 'padroes' | 'orgaos' | 'dicionario'
 
@@ -47,8 +49,13 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
   const podeRodar = usePode('raiox.rodar')
   const podeDecidir = usePode('raiox.decidir')
   const veNomes = usePode('raiox.ver_nomes')
-  const drive = useEstadoConector('drive_antigo')
+  // S09b: o Raio-X lê qualquer armazenamento conectado (nuvens, servidor local, S3).
+  const nuvens = useConectores().filter((c) => c.familia === 'nuvem')
   const [rx, setRx] = usePersistente<EstadoRaioX>(CHAVE_RAIOX, estadoRaioXInicial)
+  const prontos = nuvens.filter((c) => c.funcionando)
+  const [provedor, setProvedor] = useState<IdConector>((rx.provedor as IdConector | undefined) ?? prontos.find((c) => c.id === 'drive_antigo' || c.id === 'servidor_local')?.id ?? prontos[0]?.id ?? 'drive_antigo')
+  const drive = nuvens.find((c) => c.id === provedor) ?? nuvens[0]
+  const nomeOrigem = drive?.nome ?? 'Drive'
   const [fase, setFase] = useState<'parado' | 'lendo' | 'erro'>('parado')
   const [progresso, setProgresso] = useState({ lidas: 0, total: 1 })
   const [erro, setErro] = useState('')
@@ -69,26 +76,26 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
         id: `s09-raiox-${Date.now()}`,
         integrante: 'i-geral',
         setor: 'geral',
-        titulo: 'Raio-X do Drive',
-        inicio: 'Vou ler só a lista de pastas e arquivos do Drive, sem abrir nenhum documento.',
+        titulo: `Raio-X de ${nomeOrigem}`,
+        inicio: `Vou ler só a lista de pastas e arquivos de ${nomeOrigem}, sem abrir nenhum documento.`,
         etapas: ['Lendo a lista de pastas e arquivos', 'Casando pastas com clientes pelo CNPJ e pelo nome', 'Reconhecendo departamentos e órgãos', 'Comparando os padrões de nome', 'Montando os achados para você decidir'],
         seg: 1.1,
         fim: {
           texto: `Raio-X pronto: ${resumo.pastasCliente} pastas de cliente; ${resumo.casaram} casaram pelo CNPJ ou nome; ${resumo.semCliente} sem cliente; ${resumo.exClientes} parecem ex-clientes; Fiscal em ${resumo.padroesFiscal} padrões; ${resumo.mesesFora} pastas de mês fora do padrão. Nada muda sem o seu sim.`,
-          cartoes: [{ tipo: 'aprovacao', id: 's09-raiox-lote', resumo: `Aceitar as ${achados.length} sugestões do Raio-X do Drive`, argumentos: [{ rotulo: 'Ligar a clientes', valor: String(achados.filter((a) => a.cliente_id).length) }, { rotulo: 'Ex-clientes', valor: String(achados.filter((a) => a.tipo === 'ex_cliente').length) }, { rotulo: 'Padrões e dicionário', valor: String(achados.filter((a) => ['padrao', 'mes_fora', 'departamento', 'orgao'].includes(a.tipo)).length) }], lote: achados.length, expiraEm: 'expira em 7 dias' }],
-          aviso: 'Raio-X do Drive pronto para decidir',
+          cartoes: [{ tipo: 'aprovacao', id: 's09-raiox-lote', resumo: `Aceitar as ${achados.length} sugestões do Raio-X (${nomeOrigem})`, argumentos: [{ rotulo: 'Ligar a clientes', valor: String(achados.filter((a) => a.cliente_id).length) }, { rotulo: 'Ex-clientes', valor: String(achados.filter((a) => a.tipo === 'ex_cliente').length) }, { rotulo: 'Padrões e dicionário', valor: String(achados.filter((a) => ['padrao', 'mes_fora', 'departamento', 'orgao'].includes(a.tipo)).length) }], lote: achados.length, expiraEm: 'expira em 7 dias' }],
+          aviso: `Raio-X de ${nomeOrigem} pronto para decidir`,
         },
       },
-      { origem: 'Raio-X do Drive' },
+      { origem: 'Raio-X das pastas' },
     )
     try {
-      await servicos.arvore.ler('Meu Drive/Clientes', (lidas, total) => setProgresso({ lidas, total }))
-      setRx((x) => ({ ...x, rodado_em: new Date().toISOString(), decisoes: {}, aplicado_em: null }))
-      registrar(`${usuario.nome} rodou o Raio-X do Drive (só a lista de pastas e arquivos)`, 'raiox.rodar')
+      await servicos.arvore.ler(provedor === 'servidor_local' ? 'pastas compartilhadas do agente' : 'Clientes', (lidas, total) => setProgresso({ lidas, total }), provedor)
+      setRx((x) => ({ ...x, rodado_em: new Date().toISOString(), decisoes: {}, aplicado_em: null, provedor }))
+      registrar(`${usuario.nome} rodou o Raio-X em ${nomeOrigem} (só a lista de pastas e arquivos)`, 'raiox.rodar')
       setFase('parado')
     } catch (e) {
       setFase('erro')
-      setErro(e instanceof Error ? e.message : 'A leitura do Drive não respondeu.')
+      setErro(e instanceof Error ? e.message : 'A leitura das pastas não respondeu.')
     }
   }
 
@@ -101,18 +108,23 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
   const aplicar = () => {
     const n = Object.keys(rx.decisoes).length
     setRx((x) => ({ ...x, aplicado_em: new Date().toISOString() }))
-    registrar(`${usuario.nome} aplicou ${n} decisões do Raio-X do Drive`, 'raiox.decidir')
-    loja.toast(`${n} decisões aplicadas: o mapeamento do Drive passa a valer e os arquivos entram na árvore.`, { modulo: 'arquivos', aba: 'pastas' }, 'Ver em Arquivos')
+    registrar(`${usuario.nome} aplicou ${n} decisões do Raio-X (${nomeOrigem})`, 'raiox.decidir')
+    loja.toast(`${n} decisões aplicadas: o mapeamento das pastas passa a valer e os arquivos entram na árvore.`, { modulo: 'arquivos', aba: 'pastas' }, 'Ver em Arquivos')
   }
 
   return (
-    <MolduraTelaCheia titulo="Raio-X do Drive" sub="Lê só os nomes de pastas e arquivos, nunca o conteúdo (D-10)" onFechar={onFechar} acao={<SeloDemonstracao fonte="Google Drive (só a lista)" className="hidden sm:inline-flex" />}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-4">
+    <MolduraTelaCheia titulo="Raio-X das pastas" sub={`${nomeOrigem} · lê só os nomes de pastas e arquivos, nunca o conteúdo (D-10)`} onFechar={onFechar} acao={<SeloDemonstracao fonte={`${nomeOrigem} (só a lista)`} className="hidden sm:inline-flex" />}>
+      <div className="pagina flex flex-col gap-4">
         {!rx.rodado_em || fase !== 'parado' ? (
           <Caixa className="items-start">
-            <TituloBloco descricao="O Geral percorre as pastas de todos os clientes no Drive antigo, casa cada uma com o cadastro e aponta o que precisa de decisão. Ele não abre nenhum documento e não muda nada no Drive.">Diagnóstico das pastas</TituloBloco>
-            {!drive.funcionando ? (
-              <EstadoErro titulo="O Drive antigo não está conectado" descricao={drive.frase} onTentar={() => (onFechar(), nav.irPara({ modulo: 'config', aba: 'conectores' }))} />
+            <TituloBloco descricao="O Geral percorre as pastas de todos os clientes no armazenamento escolhido (Google Drive, OneDrive/SharePoint, Dropbox, Box, servidor local, S3), casa cada uma com o cadastro e aponta o que precisa de decisão. Ele não abre nenhum documento e não muda nada na origem.">Diagnóstico das pastas</TituloBloco>
+            {fase !== 'lendo' && nuvens.length > 0 && (
+              <span className="w-full max-w-sm">
+                <Escolha rotulo="Onde ler" valor={provedor} onMudar={setProvedor} opcoes={nuvens.map((c) => ({ valor: c.id, rotulo: `${c.nome}${c.funcionando ? '' : ` · ${c.rotulo.toLowerCase()}`}` }))} />
+              </span>
+            )}
+            {!drive?.funcionando ? (
+              <EstadoErro titulo={`${nomeOrigem} não está conectado`} descricao={drive?.frase} onTentar={() => (onFechar(), nav.irPara({ modulo: 'config', aba: 'armazenamento' }))} />
             ) : fase === 'erro' ? (
               <EstadoErro titulo="A leitura parou" descricao={erro} onTentar={() => void rodar()} />
             ) : fase === 'lendo' ? (
@@ -198,7 +210,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                   {achados.map((a) => {
                     const d = rx.decisoes[a.id]
                     return (
-                      <li key={a.id} data-achado={a.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 py-3', d && 'opacity-70')}>
+                      <li key={a.id} data-achado={a.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 py-3', d && 'text-muted-foreground grayscale')}>
                         {podeDecidir && !d ? <CaixaSelecao marcado={sel.marcado(a.id)} onMudar={(intervalo) => sel.alternar(a.id, intervalo)} rotulo={`Marcar ${a.pasta}`} /> : <span className="w-[18px]" />}
                         <FolderSimpleIcon className="text-muted-foreground size-5 shrink-0" weight="duotone" />
                         <span className="min-w-0 flex-1 basis-64">
@@ -258,7 +270,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                 {clientes.length === 0 ? (
                   <EstadoVazio titulo="Nenhum cliente cadastrado" descricao="Importe os clientes no passo 4 da implantação." compacto />
                 ) : (
-                  <div className="-mx-1 overflow-x-auto px-1">
+                  <AreaRolagem eixo="x" className="-mx-1 px-1">
                     <table className="w-full min-w-[560px] text-sm">
                       <thead>
                         <tr className="text-muted-foreground text-left text-xs">
@@ -274,7 +286,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                         {porCliente(clientes).map((l) => (
                           <tr key={l.cliente.id} className="border-border/70 border-t">
                             <td className="py-1.5">{veNomes ? l.cliente.nome : `Cliente ${l.cliente.id.replace(/\D/g, '')}`}</td>
-                            <td>{l.casouPor ?? <span className="text-destructive">sem pasta</span>}</td>
+                            <td>{l.casouPor ?? <span className="text-destructive-text">sem pasta</span>}</td>
                             {[l.contabil, l.fiscal, l.pessoal, l.legalizacao].map((v, i) => (
                               <td key={i}>{v ? 'tem' : <span className="text-muted-foreground">não tem</span>}</td>
                             ))}
@@ -282,7 +294,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </AreaRolagem>
                 )}
               </Caixa>
             )}
@@ -292,7 +304,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                 <TituloBloco descricao="Como cada departamento está organizado hoje, em % das pastas de cliente.">Estrutura por departamento</TituloBloco>
                 <ul className="grid gap-3 sm:grid-cols-2">
                   {estrutura.map((e) => (
-                    <li key={e.depto} className="bg-sunken/50 flex flex-col gap-1.5 rounded-[14px] p-3">
+                    <li key={e.depto} className="bg-sunken/50 flex flex-col gap-1.5 rounded-md p-3">
                       <span className="text-sm font-medium">{e.depto}</span>
                       {e.jeitos.map(([j, pct]) => (
                         <span key={j} className="flex flex-col gap-0.5 text-xs">
@@ -330,7 +342,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                 <TituloBloco descricao="Pastas reconhecidas como de um órgão (pelo dicionário).">Órgãos</TituloBloco>
                 <ul className="grid gap-2 sm:grid-cols-2">
                   {orgaos.map((o) => (
-                    <li key={o.nome} className="bg-sunken/50 flex justify-between gap-3 rounded-[12px] px-3 py-2 text-sm">
+                    <li key={o.nome} className="bg-sunken/50 flex justify-between gap-3 rounded-md px-3 py-2 text-sm">
                       {o.nome} <span className="text-muted-foreground tabular-nums">{o.pastas}</span>
                     </li>
                   ))}
@@ -382,7 +394,7 @@ function DicionarioEditavel({ d, podeEditar, onMudar }: { d: Dicionario; podeEdi
           <div key={g} className="flex flex-col gap-2">
             <span className="text-sm font-medium">{rotulo}</span>
             {d[g].map((item) => (
-              <div key={item.nome} className="bg-sunken/50 flex flex-col gap-1.5 rounded-[12px] p-2.5">
+              <div key={item.nome} className="bg-sunken/50 flex flex-col gap-1.5 rounded-md p-2.5">
                 <span className="flex items-center justify-between gap-2 text-sm">
                   {item.nome}
                   {podeEditar && (
@@ -393,7 +405,7 @@ function DicionarioEditavel({ d, podeEditar, onMudar }: { d: Dicionario; podeEdi
                 </span>
                 <span className="flex flex-wrap gap-1">
                   {item.sinonimos.map((s) => (
-                    <span key={s} className="bg-raised shadow-contorno flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]">
+                    <span key={s} className="bg-raised shadow-contorno flex items-center gap-1 rounded-full px-2 py-0.5 text-xs">
                       {s}
                       {podeEditar && (
                         <button type="button" aria-label={`Tirar ${s}`} className="cursor-pointer" onClick={() => onMudar({ ...d, [g]: d[g].map((x) => (x.nome === item.nome ? { ...x, sinonimos: x.sinonimos.filter((y) => y !== s) } : x)) })}>

@@ -1,3 +1,4 @@
+import type { Suposicao } from '@/lib/suposicoes'
 import type { EstadoIntegrante } from '@/lib/integrante'
 import type { SetorIntegrante } from '@/theme/tipos'
 
@@ -115,12 +116,27 @@ export interface ColunaTabela {
   alinhamento?: 'esquerda' | 'direita'
 }
 
+/**
+ * Argumento do cartão de aprovação. Com `campo` e `editavel`, é editável no
+ * próprio cartão (fase 6): a correção muda esse campo da ação guardada no
+ * cartão, recalcula a assinatura dos argumentos e fica registrada.
+ */
+export interface ArgumentoCartao {
+  rotulo: string
+  valor: string
+  /** Campo da ação (`cartao_aprovacao.argumentos`) que este argumento muda. */
+  campo?: string
+  editavel?: import('@/components/kit/valor-editavel').ConfigValor
+  /** O valor como a ação guarda (id do cliente, número), quando difere do texto. */
+  bruto?: import('@/components/kit/valor-editavel').QualquerValor
+}
+
 export type Cartao =
   | {
       tipo: 'aprovacao'
       id: string
       resumo: string
-      argumentos?: { rotulo: string; valor: string }[]
+      argumentos?: ArgumentoCartao[]
       expiraEm?: string
       lote?: number
     }
@@ -159,6 +175,13 @@ export type Cartao =
   | { tipo: 'previa_mensagem'; id: string; cliente: string; para: string; setor: SetorIntegrante; canal: 'whatsapp' | 'email' | 'app'; texto: string }
   /** S01: confiança baixa no roteamento (07, 2): pergunta com botões. */
   | { tipo: 'escolha'; id: string; pergunta: string; opcoes: { rotulo: string; texto: string }[] }
+  /**
+   * Fase 6: rascunho com lacunas (resposta, relatório, ata). O que o integrante
+   * não sabe fica em branco; preenchido, vira o texto final (e, com `depois`,
+   * a prévia de mensagem que segue para aprovação). Só configs sem função: o
+   * cartão é guardado na conversa.
+   */
+  | { tipo: 'rascunho'; id: string; titulo: string; partes: import('@/components/kit/valor-editavel').ParteRascunho[]; depois?: { tipo: 'previa_mensagem'; cliente: string; para: string; setor: SetorIntegrante; canal: 'whatsapp' | 'email' | 'app' } }
 
 /** Saída do `legal.consultar` mostrada ao usuário (07, 3.2 e 02, 9.3: cartão de citação e de cálculo). */
 export interface RespostaLegal {
@@ -199,6 +222,8 @@ export interface Mensagem {
   em?: number
   /** Gerada ao vivo por um serviço simulado (src/servicos): a bolha mostra o selo "demonstração". */
   demonstracao?: boolean
+  /** O que o integrante supôs do pedido (fase 6, feedforward): a resposta começa com esse resumo. */
+  suposicoes?: Suposicao[]
 }
 
 /** Widgets da Visão geral (Home do subplano 03, seção 4). */

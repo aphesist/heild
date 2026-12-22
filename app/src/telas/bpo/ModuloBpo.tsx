@@ -21,6 +21,7 @@ import { FilaBpoTela, RotinasBpoTela } from './OperacaoBpo'
 import { useEfeitosOperacaoBpo } from './operacao/integrantes' // S08b
 import { PortalConvidado } from './PortalConvidado'
 import { CarteiraBpoTela, VisaoBpoTela } from './VisaoBpo'
+import { useEfeitosS08d } from './efeitos-s08d' // S08d
 
 export type Frente = 'empresas' | 'contratantes'
 
@@ -50,6 +51,7 @@ export function ModuloBpo({ aba, clienteId, onEscolher }: { aba: string; cliente
   useEfeitosBpo()
   useEfeitosS08a() // S08a: trabalhos da Visão geral, da Carteira e da implantação
   useEfeitosOperacaoBpo() // S08b: trabalho dos integrantes na Fila e nas Rotinas
+  useEfeitosS08d() // S08d: integrantes de Entregas, Volume, Rentabilidade e da frente entre escritórios
   const loja = useLoja()
   const contratantes = useContratantes()
   const empresa = useEmpresaBpo(clienteId)
@@ -71,8 +73,8 @@ export function ModuloBpo({ aba, clienteId, onEscolher }: { aba: string; cliente
   return (
     <div className="flex h-full flex-col">
       {temC2 && (
-        <div className="flex flex-wrap items-center gap-2 px-3 pb-2 sm:px-5">
-          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 ultra:max-w-[1600px]">
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-2 sm:px-5">
+          <div className="pagina flex w-full flex-wrap items-center gap-2">
             <Segmentado
               rotulo="Frente do BPO"
               valor={frente}

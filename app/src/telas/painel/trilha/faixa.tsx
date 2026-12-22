@@ -47,7 +47,7 @@ export function FaixaCicloDeVida({ cliente, className }: { cliente: Cliente; cla
   const feitas = filhas.filter((t) => t.status === 'concluida').length
   const encerrado = c.estado_ciclo === 'encerrado'
   return (
-    <div role="status" aria-label="Ciclo de vida do cliente" className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[14px] px-3 py-2 text-sm', excecao ? 'bg-destructive/10' : encerrado ? 'bg-sunken' : 'bg-warning/10', className)}>
+    <div role="status" aria-label="Ciclo de vida do cliente" className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-3 py-2 text-sm', excecao ? 'bg-destructive/10' : encerrado ? 'bg-sunken' : 'bg-warning/10', className)}>
       {excecao ? <WarningOctagonIcon className="text-destructive size-4" /> : encerrado ? <LockSimpleIcon className="size-4" /> : <FlowArrowIcon className="text-warning size-4" />}
       {comFaixa.includes(c.estado_ciclo) && (
         <span>
@@ -124,7 +124,7 @@ export function CicloDeVida({ clienteId, compacto }: { clienteId: string; compac
           ))}
         </div>
       )}
-      <ol className="flex flex-wrap items-center gap-1 text-[11px]" aria-label="Estados do ciclo">
+      <ol className="flex flex-wrap items-center gap-1 text-xs" aria-label="Estados do ciclo">
         {ordemCiclo.map((e) => (
           <li key={e} className={cn('rounded-full px-2 py-0.5', e === atual ? 'bg-foreground text-background font-medium' : 'bg-sunken text-muted-foreground')} aria-current={e === atual ? 'step' : undefined}>
             {rotuloCiclo[e]}
@@ -168,7 +168,7 @@ export function CicloDeVida({ clienteId, compacto }: { clienteId: string; compac
               ))}
             </div>
           )}
-          <ol className="text-muted-foreground flex flex-col gap-0.5 text-[11px]">
+          <ol className="text-muted-foreground flex flex-col gap-0.5 text-xs">
             {historico.map((e) => (
               <li key={e.id}>
                 {diaMes(e.criado_em.slice(0, 10))} · {e.ator_nome}: {e.texto}

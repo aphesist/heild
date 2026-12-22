@@ -27,7 +27,7 @@ export interface AcaoMenu {
 }
 
 const classeItem = 'data-[highlighted]:bg-accent flex w-full cursor-pointer items-start gap-2.5 rounded-md px-3 py-2 text-left text-sm outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 [&_svg]:mt-0.5 [&_svg]:size-4'
-const classeConteudo = 'bg-popover text-popover-foreground shadow-campo z-50 min-w-52 rounded-[14px] p-1'
+const classeConteudo = 'bg-popover text-popover-foreground shadow-campo z-50 min-w-52 rounded-md p-1'
 
 function Itens({ acoes, Item, Separador }: { acoes: AcaoMenu[]; Item: typeof ContextMenu.Item | typeof DropdownMenu.Item; Separador: typeof ContextMenu.Separator | typeof DropdownMenu.Separator }) {
   return (
@@ -35,8 +35,8 @@ function Itens({ acoes, Item, Separador }: { acoes: AcaoMenu[]; Item: typeof Con
       {acoes.map((a, i) => (
         <div key={a.rotulo} className="contents">
           {a.separar && i > 0 && <Separador className="bg-border my-1 h-px" />}
-          <Item disabled={!!a.motivo} onSelect={a.onSelecionar} className={cn(classeItem, a.perigo && 'text-destructive')}>
-            {a.icone && <span className={a.perigo ? 'text-destructive' : 'text-muted-foreground'}>{a.icone}</span>}
+          <Item disabled={!!a.motivo} onSelect={a.onSelecionar} className={cn(classeItem, a.perigo && 'text-destructive-text')}>
+            {a.icone && <span className={a.perigo ? 'text-destructive-text' : 'text-muted-foreground'}>{a.icone}</span>}
             <span className="min-w-0 flex-1">
               <span className="block">{a.rotulo}</span>
               {a.motivo && <span className="text-muted-foreground block text-xs">{a.motivo}</span>}

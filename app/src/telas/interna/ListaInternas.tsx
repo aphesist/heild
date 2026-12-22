@@ -13,6 +13,7 @@ import type { ConversaInterna, Id } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import { useConsulta } from '@/nucleo/consulta'
 import { PontoPresenca } from './pecas'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 const icone = { pessoal: UserIcon, grupo: UsersThreeIcon, canal_setor: HashIcon, canal_geral: MegaphoneIcon }
 type Periodo = 'todos' | 'hoje' | '7' | '30'
@@ -144,12 +145,12 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
         )}
       </div>
 
-      <div className="area-rolagem-dupla flex-1 overflow-y-auto px-2 pb-3">
+      <AreaRolagem className="flex-1 px-2 pb-3">
         {conversas.length === 0 && <EstadoVazio icone={UsersThreeIcon} titulo="Nenhuma conversa ainda" descricao="Comece com um colega ou use o canal do seu setor." acao={<Button size="sm" className="rounded-full" onClick={() => onNova('pessoal')}>Começar conversa</Button>} />}
 
         {buscando && (
           <section aria-label="Resultados da busca" className="mb-3">
-            <h3 className="text-muted-foreground px-3 py-1.5 text-[11px] font-medium tracking-wide uppercase">Mensagens · {resultados.length}</h3>
+            <h3 className="text-muted-foreground px-3 py-1.5 text-xs font-medium tracking-wide uppercase">Mensagens · {resultados.length}</h3>
             {resultados.length === 0 ? (
               <p className="text-muted-foreground px-3 py-2 text-sm">Nada encontrado no que você pode ver.</p>
             ) : (
@@ -158,8 +159,8 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
                   const c = conversas.find((x) => x.id === m.conversa_interna_id)!
                   return (
                     <li key={m.id}>
-                      <button type="button" onClick={() => onAbrir(c.id, m.id)} className="hover:bg-sunken flex w-full cursor-pointer flex-col gap-0.5 rounded-[14px] px-3 py-2 text-left">
-                        <span className="text-muted-foreground flex justify-between gap-2 text-[11px]">
+                      <button type="button" onClick={() => onAbrir(c.id, m.id)} className="hover:bg-sunken flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left">
+                        <span className="text-muted-foreground flex justify-between gap-2 text-xs">
                           <span className="truncate">
                             {rotulo(c)} · {nomeAutor(m)}
                           </span>
@@ -172,7 +173,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
                 })}
               </ul>
             )}
-            {termo && <h3 className="text-muted-foreground px-3 pt-3 pb-1.5 text-[11px] font-medium tracking-wide uppercase">Conversas com esse nome</h3>}
+            {termo && <h3 className="text-muted-foreground px-3 pt-3 pb-1.5 text-xs font-medium tracking-wide uppercase">Conversas com esse nome</h3>}
           </section>
         )}
 
@@ -183,7 +184,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
           const naoLidas = lista.reduce((s, c) => s + (porConversa[c.id] ?? 0), 0)
           return (
             <section key={g.id} aria-label={g.rotulo} className="mb-2">
-              <button type="button" aria-expanded={!fechado} onClick={() => setFechados((x) => (fechado ? x.filter((y) => y !== g.id) : [...x, g.id]))} className="text-muted-foreground hover:text-foreground flex w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium tracking-wide uppercase">
+              <button type="button" aria-expanded={!fechado} onClick={() => setFechados((x) => (fechado ? x.filter((y) => y !== g.id) : [...x, g.id]))} className="text-muted-foreground hover:text-foreground flex w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-xs font-medium tracking-wide uppercase">
                 <CaretDownIcon className={cn('size-3 transition-transform', fechado && '-rotate-90')} />
                 {g.rotulo}
                 {fechado && <Contador valor={naoLidas} className="ml-auto" />}
@@ -203,7 +204,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
                           type="button"
                           aria-current={ativa === c.id ? 'true' : undefined}
                           onClick={() => onAbrir(c.id)}
-                          className={cn('flex w-full cursor-pointer items-center gap-3 rounded-[16px] px-3 py-2 text-left', ativa === c.id ? 'bg-raised shadow-pilula' : 'hover:bg-sunken')}
+                          className={cn('flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left', ativa === c.id ? 'bg-raised shadow-pilula' : 'hover:bg-sunken')}
                         >
                           <span className="bg-sunken text-muted-foreground relative flex size-8 shrink-0 items-center justify-center rounded-full">
                             <Icone className="size-4" />
@@ -217,7 +218,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
                             </span>
                             <span className="flex items-center gap-2">
                               <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">{u ? `${extrasDe(u).sistema ? '' : `${nomeAutor(u)}: `}${u.corpo}` : 'Sem mensagens'}</span>
-                              {silenciada ? n > 0 && <span className="bg-sunken text-muted-foreground rounded-full px-1.5 text-[10px] tabular-nums">{n}</span> : <Contador valor={n} />}
+                              {silenciada ? n > 0 && <span className="bg-sunken text-muted-foreground rounded-full px-1.5 text-xs tabular-nums">{n}</span> : <Contador valor={n} />}
                             </span>
                           </span>
                         </button>
@@ -229,7 +230,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
             </section>
           )
         })}
-      </div>
+      </AreaRolagem>
     </div>
   )
 }
