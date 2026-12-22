@@ -1,0 +1,92 @@
+import { z } from 'zod'
+import { hojeEmBrasilia, somarDias } from '../nucleo/datas.ts'
+import { jsonComNumerosEmTexto } from '../nucleo/decimal.ts'
+import { ErroFonte } from '../nucleo/erro.ts'
+import { DIA, HORA, type Fonte, type Procedencia } from '../nucleo/fonte.ts'
+
+/** Banco Central: séries do SGS e a PTAX (Olinda). Públicas e sem cadastro. */
+
+export const SERIES = {
+  selic_meta: { codigo: 432, diaria: true, unidade: '% a.a.' },
+  selic_diaria: { codigo: 11, diaria: true, unidade: '% a.d.' },
+  selic_mensal: { codigo: 4390, diaria: false, unidade: '% no mês' },
+  ipca: { codigo: 433, diaria: false, unidade: '% no mês' },
+  inpc: { codigo: 188, diaria: false, unidade: '% no mês' },
+  igpm: { codigo: 189, diaria: false, unidade: '% no mês' },
+} as const
+export type Indice = keyof typeof SERIES
+
+const PontoBruto = z.object({ data: z.string().regex(/^\d{2}\/\d{2}\/\d{4}$/), valor: z.string().regex(/^-?\d+(\.\d+)?$/) })
+const Pontos = z.array(z.object({ data: z.string(), valor: z.string() }))
+export type Ponto = { data: string; valor: string }
+
+const isoDe = (br: string) => `${br.slice(6)}-${br.slice(3, 5)}-${br.slice(0, 2)}`
+
+/** O SGS responde "sem valores no período" como erro 404: é lista vazia, não falha. */
+async function ano(fonte: Fonte, indice: Indice, ano: number): Promise<{ pontos: Ponto[]; procedencia: Procedencia }> {
+  const { codigo } = SERIES[indice]
+  const hoje = hojeEmBrasilia(fonte.agora())
+  // Ano encerrado há mais de um mês quase não muda (só revisão de índice).
+  const fechado = hoje > `${ano + 1}-01-31`
+  try {
+    const r = await fonte.obter({
+      chave: `sgs:${codigo}:${ano}`,
+      pedido: { url: `https://api.bcb.gov.br/dados/serie/bcdata.sgs.${codigo}/dados?formato=json&dataInicial=01/01/${ano}&dataFinal=31/12/${ano}` },
+      interpretar: (corpo) => z.array(PontoBruto).parse(JSON.parse(corpo)).map((p) => ({ data: isoDe(p.data), valor: p.valor })),
+      esquema: Pontos,
+      validadeMs: () => (fechado ? 30 * DIA : SERIES[indice].diaria ? 3 * HORA : 12 * HORA),
+    })
+    return { pontos: r.valor, procedencia: r.procedencia }
+  } catch (e) {
+    if (e instanceof ErroFonte && e.codigo === 'NAO_ENCONTRADO') return { pontos: [], procedencia: { fonte: fonte.nome, obtido_em: fonte.agora().toISOString(), degradado: null } }
+    throw e
+  }
+}
+
+/** Pontos da série entre `de` e `ate` (inclusive). Nas mensais, a data é o primeiro dia do mês. */
+export async function serie(fonte: Fonte, indice: Indice, de: string, ate: string): Promise<{ pontos: Ponto[]; procedencias: Procedencia[] }> {
+  const primeiro = Number(de.slice(0, 4))
+  const ultimo = Number(ate.slice(0, 4))
+  if (ultimo - primeiro > 30 || primeiro < 1980) throw new ErroFonte('ENTRADA_INVALIDA', 'Período grande demais para a série (até 30 anos, a partir de 1980).', fonte.nome)
+  const pontos: Ponto[] = []
+  const procedencias: Procedencia[] = []
+  for (let a = primeiro; a <= ultimo; a++) {
+    const r = await ano(fonte, indice, a)
+    pontos.push(...r.pontos.filter((p) => p.data >= de && p.data <= ate))
+    procedencias.push(r.procedencia)
+  }
+  return { pontos, procedencias }
+}
+
+const Cotacao = z.object({ cotacaoCompra: z.string(), cotacaoVenda: z.string(), dataHoraCotacao: z.string().min(10), tipoBoletim: z.string() })
+const Ptax = z.object({ value: z.array(Cotacao) })
+
+export interface CotacaoFechamento {
+  data_da_cotacao: string
+  compra: string
+  venda: string
+}
+
+/** A PTAX de fechamento mais recente em `data` ou antes (fim de semana e feriado não têm boletim). */
+export async function ptax(fonte: Fonte, moeda: string, data: string): Promise<{ cotacao: CotacaoFechamento; procedencia: Procedencia }> {
+  const hoje = hojeEmBrasilia(fonte.agora())
+  if (data > hoje) throw new ErroFonte('DADO_NAO_PUBLICADO', 'Não há cotação para data futura.', fonte.nome)
+  const mdy = (d: string) => `${d.slice(5, 7)}-${d.slice(8, 10)}-${d.slice(0, 4)}`
+  const url =
+    'https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoMoedaPeriodo(moeda=@m,dataInicial=@di,dataFinalCotacao=@df)' +
+    `?@m='${moeda}'&@di='${mdy(somarDias(data, -12))}'&@df='${mdy(data)}'&$format=json`
+  const r = await fonte.obter({
+    chave: `ptax:${moeda}:${data}`,
+    pedido: { url },
+    interpretar: (corpo) => {
+      const v = Ptax.parse(jsonComNumerosEmTexto(corpo))
+      return { value: v.value.filter((c) => c.tipoBoletim.startsWith('Fechamento')) }
+    },
+    esquema: Ptax,
+    // Dia passado não muda; o de hoje muda quando sai o fechamento.
+    validadeMs: (v) => (data < hoje || v.value.some((c) => c.dataHoraCotacao.slice(0, 10) === data) ? 30 * DIA : HORA / 6),
+  })
+  const ultima = [...r.valor.value].sort((a, b) => a.dataHoraCotacao.localeCompare(b.dataHoraCotacao)).at(-1)
+  if (!ultima) throw new ErroFonte('NAO_ENCONTRADO', `O Banco Central não tem cotação de ${moeda} perto dessa data.`, fonte.nome)
+  return { cotacao: { data_da_cotacao: ultima.dataHoraCotacao.slice(0, 10), compra: ultima.cotacaoCompra, venda: ultima.cotacaoVenda }, procedencia: r.procedencia }
+}

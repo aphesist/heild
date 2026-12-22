@@ -1,0 +1,213 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { crc32, deflateRawSync } from 'node:zlib'
+import postgres from 'postgres'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { conteudoDoZip, registros } from '../src/cnpj/arquivo.ts'
+import { lerListagem, baixar } from '../src/cnpj/baixar.ts'
+import { carregar } from '../src/cnpj/carga.ts'
+import { consultarBase, estabelecimentosDaRaiz } from '../src/cnpj/consulta.ts'
+import { ARQUIVOS_DO_MES } from '../src/cnpj/leiaute.ts'
+import { CachePostgres } from '../src/nucleo/cache.ts'
+import { URL_ADMIN } from './preparar.ts'
+
+// Dados inventados, no leiaute da Receita. Nenhuma empresa nem pessoa de verdade.
+const csv = (linhas: string[][]) => Buffer.from(linhas.map((l) => l.map((c) => `"${c.replace(/"/g, '""')}"`).join(';')).join('\n') + '\n', 'latin1')
+
+function zip(conteudo: Buffer, crc = crc32(conteudo)) {
+  const nome = Buffer.from('DADOS')
+  const dados = deflateRawSync(conteudo)
+  const cab = Buffer.alloc(30)
+  cab.writeUInt32LE(0x04034b50, 0)
+  cab.writeUInt16LE(8, 8)
+  cab.writeUInt32LE(crc >>> 0, 14)
+  cab.writeUInt32LE(dados.length, 18)
+  cab.writeUInt32LE(conteudo.length, 22)
+  cab.writeUInt16LE(nome.length, 26)
+  // O rabo (diretório central) não pode atrapalhar o leitor.
+  return Buffer.concat([cab, nome, dados, Buffer.from('PK\u0001\u0002 diretorio central')])
+}
+
+const estab = (basico: string, ordem: string, dv: string, o: Partial<Record<'fantasia' | 'situacao' | 'email' | 'logradouro', string>> = {}) => [
+  basico, ordem, dv, ordem === '0001' ? '1' : '2', o.fantasia ?? '', o.situacao ?? '02', '20200101', '00', '', '', '20150310', '6920601', '8211300,6920602', 'RUA', o.logradouro ?? 'DAS FLORES', '10', '', 'CENTRO', '90000000', 'RS', '8801', '51', '30000000', '', '', '', '', o.email ?? '', '', '00000000',
+]
+
+const MES: Record<string, string[][]> = {
+  'Cnaes.zip': [['6920601', 'Atividades de contabilidade'], ['6920602', 'Consultoria contábil'], ['8211300', 'Apoio administrativo']],
+  'Municipios.zip': [['8801', 'PORTO ALEGRE']],
+  'Naturezas.zip': [['2062', 'Sociedade Empresária Limitada']],
+  'Qualificacoes.zip': [['49', 'Sócio-Administrador']],
+  'Motivos.zip': [['00', 'SEM MOTIVO']],
+  'Paises.zip': [['105', 'BRASIL']],
+  'Empresas0.zip': [['11222333', 'CONTAS "EXEMPLO"; LTDA', '2062', '49', '1500,50', '01', ''], ['12ABC345', 'ALFA NUMÉRICA LTDA', '2062', '49', '0,00', '03', '']],
+  'Estabelecimentos0.zip': [
+    estab('11222333', '0001', '81', { fantasia: 'Exemplo', email: 'CONTATO@EXEMPLO.INVALID', logradouro: 'SÃO JOÃO; FUNDOS\nSALA "A" \\ B\t2' }),
+    estab('11222333', '0002', '62', { situacao: '08' }),
+    estab('12ABC345', '01DE', '35'),
+    ['linha', 'torta'],
+  ],
+  'Socios0.zip': [['11222333', '2', 'PESSOA DE EXEMPLO', '***000000**', '49', '20150310', '', '***000000**', '', '00', '5']],
+  'Simples.zip': [['11222333', 'S', '20150310', '00000000', 'N', '00000000', '00000000']],
+}
+
+let pasta: string
+let sql: postgres.Sql
+let arquivos: string[]
+const escrever = (nome: string, linhas: string[][], dir = pasta) => {
+  const p = path.join(dir, nome)
+  writeFileSync(p, zip(csv(linhas)))
+  return p
+}
+
+beforeAll(() => {
+  pasta = mkdtempSync(path.join(tmpdir(), 'cnpj-'))
+  sql = postgres(URL_ADMIN, { onnotice: () => {}, max: 3 })
+  arquivos = ARQUIVOS_DO_MES.map((n) => escrever(n, MES[n] ?? []))
+})
+afterAll(async () => {
+  await sql.end()
+  rmSync(pasta, { recursive: true, force: true })
+})
+
+const tudo = async (g: AsyncIterable<string[]>) => {
+  const r = []
+  for await (const x of g) r.push(x)
+  return r
+}
+async function* pedacos(b: Buffer, n: number) {
+  for (let i = 0; i < b.length; i += n) yield b.subarray(i, i + n)
+}
+
+describe('leitura do arquivo', () => {
+  it('o CSV sai igual seja qual for o corte dos pedaços', async () => {
+    const texto = Buffer.from('"a;b";"c\nd";"e""f";"g "h" i";""\r\n"j";"ç";k;;\n', 'latin1')
+    const esperado = [['a;b', 'c\nd', 'e"f', 'g "h" i', ''], ['j', 'ç', 'k', '', '']]
+    for (const n of [1, 2, 3, 7, 1000]) expect(await tudo(registros(pedacos(texto, n)))).toEqual(esperado)
+  })
+  it('recusa zip com CRC errado', async () => {
+    const p = path.join(pasta, 'ruim.zip')
+    writeFileSync(p, zip(csv([['1', '2']]), 123))
+    await expect(tudo(registros(conteudoDoZip(p)))).rejects.toThrow('CRC')
+  })
+})
+
+describe('carga e consulta', () => {
+  it('sem carga, a base diz que não existe', async () => {
+    expect(await consultarBase(sql, '11222333000181', 'basica')).toEqual({ versao: null, cadastro: null })
+  })
+
+  it('mês incompleto não é publicado', async () => {
+    const r = await carregar(sql, { mes: '2026-11', arquivos: arquivos.slice(0, 3) })
+    expect(r.publicada).toBe(false)
+    expect((await sql`select 1 from fontes.cnpj_versao`).length).toBe(0)
+  })
+
+  it('retoma do último lote confirmado depois de uma queda, sem repetir linha', async () => {
+    let lotes = 0
+    const queda = carregar(sql, {
+      mes: '2026-12',
+      arquivos,
+      lote: 1,
+      aposLote: (a) => {
+        if (a === 'Estabelecimentos0.zip' && ++lotes === 2) throw new Error('queda')
+      },
+    })
+    await expect(queda).rejects.toThrow('queda')
+    const [p] = await sql`select linhas, concluido_em from fontes.cnpj_carga where arquivo = 'Estabelecimentos0.zip'`
+    expect(p).toMatchObject({ concluido_em: null })
+    expect(Number(p!.linhas)).toBe(2)
+
+    const r = await carregar(sql, { mes: '2026-12', arquivos, lote: 1 })
+    expect(r.publicada).toBe(true)
+    expect(r.arquivos.map((a) => a.arquivo)).not.toContain('Cnaes.zip')
+    expect((await sql`select count(*)::int as n from fontes.cnpj_estabelecimento`)[0]!.n).toBe(3)
+    expect(r.arquivos.find((a) => a.arquivo === 'Estabelecimentos0.zip')).toMatchObject({ descartadas: 1 })
+  })
+
+  it('consulta por CNPJ, com os nomes dos códigos e o nível pedido', async () => {
+    const { versao, cadastro } = await consultarBase(sql, '11222333000181', 'empresa')
+    expect(versao).toEqual({ mes: '2026-12', amostra: false })
+    expect(cadastro).toMatchObject({
+      razao_social: 'CONTAS "EXEMPLO"; LTDA',
+      nome_fantasia: 'Exemplo',
+      situacao: { codigo: '02', descricao: 'ATIVA' },
+      data_inicio: '2015-03-10',
+      natureza: { codigo: '2062', descricao: 'Sociedade Empresária Limitada' },
+      porte: 'MICRO EMPRESA',
+      capital_social: '1500.50',
+      cnae_principal: { codigo: '6920601', descricao: 'Atividades de contabilidade' },
+      endereco: { logradouro: 'RUA SÃO JOÃO; FUNDOS\nSALA "A" \\ B\t2', municipio: 'PORTO ALEGRE', uf: 'RS' },
+      email: 'contato@exemplo.invalid',
+      telefone: '51 30000000',
+      simples: true,
+      mei: false,
+      socios: [{ nome: 'PESSOA DE EXEMPLO', qualificacao: { descricao: 'Sócio-Administrador' } }],
+      cnaes_secundarios: [{ codigo: '8211300' }, { codigo: '6920602', descricao: 'Consultoria contábil' }],
+    })
+    expect((await consultarBase(sql, '11222333000181', 'basica')).cadastro!.socios).toBeUndefined()
+    expect((await consultarBase(sql, '12ABC34501DE35', 'basica')).cadastro!.razao_social).toBe('ALFA NUMÉRICA LTDA')
+    expect((await consultarBase(sql, '11222333000999', 'basica')).cadastro).toBeNull()
+  })
+
+  it('lista os estabelecimentos da raiz, paginados', async () => {
+    expect((await estabelecimentosDaRaiz(sql, '11222333', '', 1)).map((e) => e.cnpj)).toEqual(['11222333000181', '11222333000262'])
+    expect((await estabelecimentosDaRaiz(sql, '11222333', '0001', 1)).map((e) => e.situacao)).toEqual(['BAIXADA'])
+  })
+
+  it('o mês seguinte substitui a base inteira; o mesmo mês não recarrega', async () => {
+    expect((await carregar(sql, { mes: '2026-12', arquivos })).arquivos).toEqual([])
+    const outra = mkdtempSync(path.join(tmpdir(), 'cnpj2-'))
+    try {
+      const novos = ARQUIVOS_DO_MES.map((n) => escrever(n, n === 'Estabelecimentos0.zip' ? [estab('11222333', '0001', '81', { fantasia: 'Novo nome' })] : (MES[n] ?? []), outra))
+      await carregar(sql, { mes: '2027-01', arquivos: novos })
+    } finally {
+      rmSync(outra, { recursive: true, force: true })
+    }
+    expect((await consultarBase(sql, '11222333000181', 'basica'))).toMatchObject({ versao: { mes: '2027-01' }, cadastro: { nome_fantasia: 'Novo nome' } })
+    expect((await consultarBase(sql, '11222333000262', 'basica')).cadastro).toBeNull()
+  })
+
+  it('a API (api_executor) só lê a base e não grava; o navegador nem vê o esquema', async () => {
+    await sql.begin(async (tx) => {
+      await tx`set local role api_executor`
+      await expect(tx.savepoint((s) => s`delete from fontes.cnpj_empresa`)).rejects.toThrow(/permission denied/)
+    })
+    for (const papel of ['anon', 'authenticated'])
+      await sql.begin(async (tx) => {
+        await tx.unsafe(`set local role ${papel}`)
+        await expect(tx.savepoint((s) => s`select 1 from fontes.cnpj_empresa`)).rejects.toThrow(/permission denied/)
+      })
+  })
+
+  it('o cache no Postgres grava e lê como api_executor', async () => {
+    const c = new CachePostgres(sql)
+    const g = { dados: [{ a: 'ç' }], obtido_em: '2026-12-22T10:00:00.000Z', expira_em: '2026-12-23T10:00:00.000Z' }
+    await c.gravar('f', 'k', g)
+    await c.gravar('f', 'k', g)
+    expect(await c.ler('f', 'k')).toEqual(g)
+    expect(await c.ler('f', 'x')).toBeNull()
+  })
+})
+
+describe('download', () => {
+  const xml = `<d:multistatus><d:response><d:href>/dav/x/2026-12/Cnaes.zip</d:href><d:propstat><d:prop><d:getcontentlength>10</d:getcontentlength><d:getetag>&quot;abc&quot;</d:getetag></d:prop></d:propstat></d:response></d:multistatus>`
+  it('lê a listagem e retoma o arquivo de onde parou', async () => {
+    const [a] = lerListagem(xml)
+    expect(a).toEqual({ nome: 'Cnaes.zip', bytes: 10, etag: 'abc' })
+    const dir = mkdtempSync(path.join(tmpdir(), 'baixa-'))
+    try {
+      writeFileSync(path.join(dir, 'Cnaes.zip.abc.parcial'), '01234')
+      let cabecalhos: Record<string, string> = {}
+      const f = (async (_u: unknown, o: RequestInit) => {
+        cabecalhos = o.headers as Record<string, string>
+        return new Response('56789', { status: 206 })
+      }) as typeof fetch
+      const destino = await baixar('2026-12', a!, dir, f)
+      expect(cabecalhos).toMatchObject({ range: 'bytes=5-', 'if-range': '"abc"' })
+      expect((await import('node:fs')).readFileSync(destino, 'utf8')).toBe('0123456789')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
