@@ -1,0 +1,275 @@
+import type { z } from 'zod'
+import type { Autenticacao, PedidoHttps, RespostaHttps, ServicoAutorizado, TipoCredencial } from '@heild/cofre/contrato'
+import type { Tx } from '@heild/processos'
+
+/**
+ * CONTRATO DOS CONECTORES (subplano 08, 2.1 a 2.4; ARQUITETURA, F4).
+ *
+ * Quem escreve um conector declara uma `DefinicaoConector` e nada mais: a estrutura cuida de
+ * conexão, credencial, cursor, retentativa, fila morta, teto de custo, cache, ritmo, saúde,
+ * deduplicação e eventos. O conector só fala o protocolo do fornecedor e normaliza.
+ *
+ *   export const meuConector = definirConector({
+ *     id: 'waha', familia: 'mercado', hosts: ['waha.interno'], ...,
+ *     capacidades: {
+ *       'mensagem.enviar': envio({ ... chave: (e) => e.mensagem_id, executar: async (e, x) => ... }),
+ *       'mensagens': captura({ ... buscar: async (x) => ({ itens, cursor, ha_mais }), processar: ... }),
+ *       'numero.situacao': consulta({ ... cache_segundos: 60, executar: ... }),
+ *     },
+ *   })
+ *
+ * Três formas de capacidade:
+ *  - `consulta`: pergunta e resposta. Tem cache, custo e ritmo. Pode repetir.
+ *  - `captura`: lê uma fila externa a partir de um cursor. O que chega é gravado bruto, na mesma
+ *    transação do cursor, ANTES de processar; o processamento roda depois e pode ser refeito.
+ *  - `envio`: tem efeito lá fora. Exige chave natural: a mesma chave nunca sai duas vezes.
+ *
+ * Regras: nenhuma chamada externa com transação aberta; toda resposta passa por esquema (Zod) e é
+ * dado, nunca instrução; host fora de `hosts` é recusado; segredo nunca chega ao conector.
+ */
+
+export type FamiliaConector = 'governo_federal' | 'estadual' | 'municipal' | 'core' | 'mercado' | 'armazenamento' | 'robo'
+export type NivelCapacidade = 'A' | 'A$' | 'B' | 'F' | 'C-cert' | 'C-crc' | 'C-captcha'
+
+export type SituacaoConexao = 'nao_habilitada' | 'aguardando_credencial' | 'teste_pendente' | 'ativa' | 'pausada' | 'erro_credencial' | 'erro_fornecedor' | 'desligada'
+
+/* ---------- Erros ---------- */
+
+/** Códigos fixos (API_INTERNA 2.4, grupo Externo). A tela e o agente decidem por eles. */
+export type CodigoConector =
+  /** Fora do ar, tempo esgotado, 5xx. Repete com espera crescente. */
+  | 'INDISPONIVEL'
+  /** Vencida, revogada, recusada, sem serviço autorizado. Não repete: pausa só o cliente (ou a conexão) e avisa. */
+  | 'CREDENCIAL'
+  /** Limite do órgão ou do fornecedor. Espera até `tentar_de_novo_em` inteiro, sem gastar tentativa. */
+  | 'LIMITE_EXTERNO'
+  /** Resposta fora do esquema. Não repete: alerta de mudança não anunciada. */
+  | 'ESQUEMA_EXTERNO'
+  /** O órgão ou o fornecedor respondeu não (regra dele). Não repete. */
+  | 'RECUSADO'
+  | 'CAPTCHA'
+  /** A capacidade dá ciência e precisa de cartão aprovado. */
+  | 'DA_CIENCIA'
+  /** A conexão ou o escritório chegou ao teto do mês. */
+  | 'TETO_CUSTO'
+  | 'CONEXAO_INATIVA'
+  | 'CONECTOR_DESCONHECIDO'
+  | 'ENTRADA_INVALIDA'
+
+export class ErroConector extends Error {
+  readonly codigo: CodigoConector
+  readonly tentar_de_novo_em: Date | null
+  /** Código do fornecedor (cStat 656, HTTP 429), para o diagnóstico. */
+  readonly codigo_externo: string | null
+  constructor(codigo: CodigoConector, mensagem: string, o: { tentar_de_novo_em?: Date | null; codigo_externo?: string | null } = {}) {
+    super(mensagem)
+    this.name = 'ErroConector'
+    this.codigo = codigo
+    this.tentar_de_novo_em = o.tentar_de_novo_em ?? null
+    this.codigo_externo = o.codigo_externo ?? null
+  }
+}
+
+/* ---------- O que o conector recebe ---------- */
+
+export interface Cliente {
+  id: string
+  nome: string
+  documento: string
+}
+
+/** O contexto de uma chamada. Sem banco: aqui só se fala com fora. */
+export interface ContextoConector {
+  readonly escritorio_id: string
+  readonly conexao_id: string
+  readonly execucao_id: string
+  readonly cliente: Cliente | null
+  /** Configuração da conexão (validada por `configuracao` da definição). */
+  readonly configuracao: Record<string, unknown>
+  readonly ambiente: 'producao' | 'teste'
+  readonly sinal: AbortSignal
+  agora(): Date
+  /**
+   * A única saída de rede. Com `autenticacao`, o pedido sai pelo cofre (o segredo não passa por
+   * aqui); sem ela, sai direto. Nos dois casos o host tem de estar em `hosts` e redirecionamento
+   * não é seguido. Rede, tempo esgotado e credencial recusada já viram `ErroConector`; status HTTP
+   * de erro volta como resposta, para o conector ler.
+   */
+  http(p: PedidoHttps & { autenticacao?: Autenticacao[] }): Promise<RespostaHttps>
+  /** Assina com o certificado da credencial (NF-e, NFS-e). */
+  assinarXml(p: { xml: string; id: string; algoritmo?: 'rsa-sha1' | 'rsa-sha256' }): Promise<string>
+}
+
+/* ---------- Capacidades ---------- */
+
+interface CapacidadeBase {
+  nome: string
+  nivel: NivelCapacidade
+  descricao: string
+  /** O serviço do termo que a credencial precisa ter. */
+  servico: ServicoAutorizado
+  /** Credencial exigida, na ordem de preferência; `null` para fonte pública. */
+  credencial: TipoCredencial[] | null
+  irreversivel?: boolean
+  da_ciencia?: boolean
+  /** Preço de tabela por chamada, em centavos (aceita fração), com a referência da tabela. */
+  custo?: { centavos: number; tabela_ref: string }
+  /** Limites do fornecedor, além dos do conector. */
+  ritmo?: LimiteRitmo[]
+  /** Teto de tempo da chamada inteira. Padrão 60 s. */
+  tempo_ms?: number
+}
+
+export interface LimiteRitmo {
+  /** Sobre o que o limite conta. `cliente` usa a raiz do CNPJ. */
+  escopo: 'escritorio' | 'conexao' | 'cliente'
+  maximo: number
+  janela_segundos: number
+}
+
+export interface Consulta<E extends z.ZodObject = z.ZodObject, S extends z.ZodType = z.ZodType> extends CapacidadeBase {
+  tipo: 'consulta'
+  entrada: E
+  saida: S
+  /** Resposta guardada: repetir dentro da janela custa zero e volta com `cache: true` (API_INTERNA 2.8). */
+  cache_segundos?: number
+  executar: (entrada: z.output<E>, x: ContextoConector) => Promise<z.input<S>>
+}
+
+export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType = z.ZodType> extends CapacidadeBase {
+  tipo: 'envio'
+  entrada: E
+  saida: S
+  /** Chave natural do efeito (id da mensagem, da cobrança, do evento). Única por conexão e capacidade. */
+  chave: (entrada: z.output<E>) => string
+  executar: (entrada: z.output<E>, x: ContextoConector & { chave: string }) => Promise<z.input<S>>
+  /**
+   * Pergunta ao fornecedor se a chave já entrou, antes de repetir um envio que caiu no meio.
+   * Sem ela, um envio em dúvida para em `em_duvida` e uma pessoa decide: nunca repete às cegas.
+   */
+  consultar?: (chave: string, entrada: z.output<E>, x: ContextoConector) => Promise<z.input<S> | null>
+}
+
+/** Um item que chegou de fora, como veio. */
+export interface ItemBruto {
+  /** Id do fornecedor (NSU, id da mensagem). Repetido na mesma conexão e cliente é contado, não gravado. */
+  id_externo: string
+  /** Rótulo do tipo do item (`resNFe`, `procNFe`, `mensagem`). */
+  tipo: string
+  /** O conteúdo como chegou (a estrutura comprime e guarda). */
+  conteudo: string | Uint8Array
+  metadados?: Record<string, unknown>
+}
+
+export interface PaginaCaptura {
+  itens: ItemBruto[]
+  /** Cursor depois desta página. Só é gravado junto com os itens dela. */
+  cursor: Record<string, unknown>
+  ha_mais: boolean
+  /** Quando dá para perguntar de novo (o 137 do DF-e pede 1 h). Sem ela, vale a frequência da capacidade. */
+  proxima_em?: Date | null
+}
+
+export interface Captura extends CapacidadeBase {
+  tipo: 'captura'
+  /** `cliente`: um cursor por cliente. `conexao`: um só. */
+  por: 'cliente' | 'conexao'
+  cursor_inicial: Record<string, unknown>
+  /** De quanto em quanto tempo procurar quando nada diz o contrário. */
+  frequencia_segundos: number
+  /** Teto de páginas por execução; o resto continua na próxima. Padrão 20. */
+  max_paginas?: number
+  buscar: (cursor: Record<string, unknown>, x: ContextoConector) => Promise<PaginaCaptura>
+  /** Transforma o bruto em dado da plataforma. Idempotente: pode rodar de novo sobre o mesmo item. */
+  processar: (item: ItemGuardado, f: FacilidadesProcessamento) => Promise<ResultadoProcessamento>
+}
+
+export interface ItemGuardado extends Omit<ItemBruto, 'conteudo'> {
+  id: string
+  escritorio_id: string
+  conexao_id: string
+  cliente_id: string | null
+  conteudo: Buffer
+  recebido_em: Date
+}
+
+/** O processamento grava na transação da estrutura (RLS do escritório): item, dado e evento juntos. */
+export interface FacilidadesProcessamento {
+  tx: Tx
+  agora(): Date
+  evento: (e: { nome: string; texto: string; ferramenta?: string; cliente_id?: string | null; setor?: string | null; resultado_ref?: string | null; argumentos_resumo?: unknown; visivel?: boolean }) => Promise<string>
+  /** Pede uma capacidade de envio ou consulta para depois do commit (nunca chama fora com a transação aberta). */
+  pedir: (p: { capacidade: string; entrada: Record<string, unknown>; depois?: Date }) => Promise<void>
+}
+
+export type ResultadoProcessamento = { situacao: 'novo' | 'duplicado' | 'ignorado'; ref?: string | null }
+
+export type Capacidade = Consulta | Envio | Captura
+
+/* ---------- Webhook ---------- */
+
+export interface PedidoWebhook {
+  cabecalhos: Record<string, string>
+  corpo: Uint8Array
+  recebido_em: Date
+}
+
+export interface Webhook {
+  /** Captura que processa o que chega (os itens entram na mesma fila, com a mesma deduplicação). */
+  capacidade: string
+  /** Confere a assinatura. `hmac` pergunta ao cofre; o segredo não aparece. */
+  verificar: (p: PedidoWebhook, f: { hmac: (o: { algoritmo: 'sha256' | 'sha512'; mensagem: Uint8Array; assinatura: string; codificacao: 'hex' | 'base64'; campo?: string }) => Promise<boolean> }) => Promise<boolean>
+  extrair: (p: PedidoWebhook) => (ItemBruto & { cliente_id?: string | null })[]
+}
+
+/* ---------- Conector ---------- */
+
+export interface DefinicaoConector {
+  id: string
+  nome: string
+  familia: FamiliaConector
+  perfil: 'nacional' | 'por_uf' | 'por_municipio'
+  versao_adaptador: string
+  versao_api_externa: string
+  /** Setor dono (recebe o aviso da fila morta), pelo código. */
+  setor: string
+  /** Lista fechada de hosts. A do ambiente de teste vale só em `ambiente: 'teste'`. */
+  hosts: string[]
+  hosts_teste?: string[]
+  credenciais_aceitas: TipoCredencial[]
+  modo_teste: 'sandbox' | 'producao_restrita' | 'credito_de_teste' | 'nenhum'
+  risco_mudanca: 'baixo' | 'medio' | 'alto'
+  /** Teto mensal que a conexão nasce com (centavos). Sem custo, não se aplica. */
+  teto_padrao_centavos?: number
+  /** Esquema da configuração da conexão (nunca segredo). */
+  configuracao?: z.ZodObject
+  capacidades: Record<string, Capacidade>
+  webhook?: Webhook
+  /** Prova barata de que a conexão funciona (`conector.testar`). Sem ela, a conexão fica ativa ao vincular a credencial. */
+  testar?: (x: ContextoConector) => Promise<{ detalhe: string }>
+}
+
+/* ---------- Como se chama ---------- */
+
+export interface PedidoChamada {
+  escritorio_id: string
+  conector: string
+  capacidade: string
+  entrada: Record<string, unknown>
+  cliente_id?: string | null
+  /** Ignora o cache; exige motivo (API_INTERNA 2.8). */
+  forcar?: { motivo: string }
+  /** Pessoa que autorizou passar do teto do mês. Job e integrante não passam. */
+  acima_do_teto?: { usuario_id: string; motivo: string }
+  /** Cartão aprovado, exigido por capacidade que dá ciência ou é irreversível. */
+  cartao_id?: string | null
+}
+
+export interface RespostaChamada<S = unknown> {
+  dados: S
+  cache: boolean
+  /** Envio repetido: o efeito já tinha saído e esta é a resposta dele. */
+  repetido: boolean
+  custo_centavos: number
+  execucao_id: string
+}

@@ -1,0 +1,29 @@
+{
+  "name": "@heild/conectores",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Estrutura de conectores: conexão, execução, cursor, retentativa, fila morta, teto de custo, cache, ritmo e saúde (fase F4).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contrato": "./src/contrato.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@heild/cofre": "0.1.0",
+    "@heild/dominio": "0.1.0",
+    "@heild/processos": "0.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

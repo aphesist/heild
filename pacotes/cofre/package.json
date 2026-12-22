@@ -1,0 +1,26 @@
+{
+  "name": "@heild/cofre",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Cofre de credenciais: envelope com KMS, A1, uso sem entregar o segredo, rotação, validade e trilha (fase F4).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contrato": "./src/contrato.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0"
+  }
+}
