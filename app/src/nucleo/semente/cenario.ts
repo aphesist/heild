@@ -1,5 +1,7 @@
 import fonteEntidades from '../modelo/entidades.ts?raw'
 import type { Fotografia, NomeTabela } from '../modelo/entidades'
+import { cenarioBpo } from './cenarios/bpo'
+import { cenarioFinanceiro } from './cenarios/financeiro'
 
 /**
  * Cenários do UI Lab: o mesmo escritório de exemplo (Andrade & Lima) com os
@@ -241,6 +243,13 @@ function transformar<T>(v: T, c: Cenario, chave: string, i = 0, nivel = 0): T {
 
 /* ---------- O banco do cenário ---------- */
 
+/** Módulos que montam as próprias tabelas no cenário (semente/cenarios/<modulo>.ts), depois da transformação genérica. */
+type CenarioDeModulo = (foto: Fotografia, base: Fotografia, c: Cenario, escritorioId: string) => void
+const MODULOS: CenarioDeModulo[] = [
+  cenarioFinanceiro,
+  cenarioBpo,
+]
+
 /** Tabelas que são a estrutura do escritório: não mudam de tamanho (as listas, sim). */
 const ESTRUTURA = new Set<string>(['escritorio', 'assinatura', 'pessoa', 'identidade', 'usuario', 'vinculo_setor', 'excecao_tela', 'setor', 'carteira_cliente', 'integrante', 'registro_tela'])
 
@@ -280,5 +289,6 @@ export function fotografiaDoCenario(base: Fotografia, c: Cenario, escritorioId: 
     })
     ;(foto as Record<string, unknown>)[tabela] = novas
   }
+  for (const montar of MODULOS) montar(foto, base, c, escritorioId)
   return foto
 }
