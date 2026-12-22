@@ -3,7 +3,7 @@ import { usePersistente } from '@/ambiente/loja'
 import { BotaoAlternar, BotaoIr } from '@/ambiente/interface'
 import { useState } from 'react'
 import { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
-import { ValorEditavel } from '@/components/kit'
+import { EstadoVazio, ListaComTeto, ValorEditavel } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -64,12 +64,16 @@ export function IntegrantesTela() {
         {perguntas.some((p) => !p.decisao) && (
           <Caixa className="ring-warning/40 ring-1">
             <TituloBloco descricao="Quando um integrante acerta sempre numa atividade reversível, ele pergunta uma vez. Um sim vale para sempre no escritório; um não silencia por 90 dias.">Perguntas para você</TituloBloco>
-            {perguntas
-              .filter((p) => !p.decisao)
-              .map((p) => {
+            <ListaComTeto
+              teto={3}
+              itens={perguntas.filter((p) => !p.decisao)}
+              chave={(p) => p.id}
+              titulo="Perguntas para você"
+              vazio={null}
+              render={(p) => {
                 const t = aparencia({ setor: 'fiscal' })
                 return (
-                  <div key={p.id} className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3 py-2.5 first:pt-0">
                     <Orb cor={t.cor} corOlhos={t.corOlhos} estado="precisa_de_voce" tamanho={32} cutucavel={false} extras={false} />
                     <span className="min-w-0 grow basis-40 text-sm">
                       <span className="block">
@@ -85,7 +89,8 @@ export function IntegrantesTela() {
                     </Button>
                   </div>
                 )
-              })}
+              }}
+            />
           </Caixa>
         )}
 
@@ -177,9 +182,15 @@ export function IntegrantesTela() {
             >
               Modelos do escritório
             </TituloBloco>
-            <ul className="flex flex-col gap-2 text-sm">
-              {modelos.map((m) => (
-                <li key={m.id} className="flex items-center gap-2">
+            <ListaComTeto
+              teto={5}
+              itens={modelos}
+              chave={(m) => m.id}
+              titulo="Modelos do escritório"
+              vazio={<EstadoVazio titulo="Nenhum modelo publicado" descricao="Publique um integrante bem ajustado para os outros usarem." compacto />}
+              classeLista="flex flex-col gap-2 text-sm"
+              render={(m) => (
+                <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1">
                     <span className="block">
                       {m.nome} <span className="text-muted-foreground text-xs">v{m.versao}</span>
@@ -188,17 +199,22 @@ export function IntegrantesTela() {
                       {m.setores} · de {m.autor} · {m.instancias} {m.instancias === 1 ? 'pessoa usa' : 'pessoas usam'}
                     </span>
                   </span>
-                </li>
-              ))}
-            </ul>
+                </div>
+              )}
+            />
           </Caixa>
         </div>
 
         <Caixa>
           <TituloBloco descricao="O que os integrantes aprenderam e vale para todos do setor. Já está valendo; você confirma ou apaga.">Memória do escritório para revisar</TituloBloco>
-          <ul className="divide-border/70 flex flex-col divide-y">
-            {memoria.map((m) => (
-              <li key={m.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5', m.decisao && 'text-muted-foreground grayscale')}>
+          <ListaComTeto
+            teto={6}
+            itens={memoria}
+            chave={(m) => m.id}
+            titulo="Memória do escritório para revisar"
+            vazio={<EstadoVazio titulo="Nada para revisar" descricao="O que os integrantes aprenderem para todos aparece aqui." compacto />}
+            render={(m) => (
+              <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5', m.decisao && 'text-muted-foreground grayscale')}>
                 <BrainIcon className="text-muted-foreground size-5 shrink-0" />
                 <span className="min-w-0 grow basis-40 text-sm">
                   <span className="block">{m.regra}</span>
@@ -223,9 +239,9 @@ export function IntegrantesTela() {
                     </Button>
                   </span>
                 )}
-              </li>
-            ))}
-          </ul>
+              </div>
+            )}
+          />
         </Caixa>
 
         <LiberacaoAtendimento />

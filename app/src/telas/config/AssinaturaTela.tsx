@@ -2,7 +2,7 @@ import { CheckIcon, DownloadSimpleIcon, PlusIcon, WarningIcon } from '@phosphor-
 import { BotaoBaixar } from '@/ambiente/interface'
 import { useState } from 'react'
 import { BarraUso, Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
-import { ValorEditavel } from '@/components/kit'
+import { ListaComTeto, ValorEditavel } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -131,9 +131,15 @@ export function AssinaturaTela() {
 
         <Caixa>
           <TituloBloco>Faturas</TituloBloco>
-          <ul className="flex flex-col gap-1.5 text-sm">
-            {a.faturas.map((f) => (
-              <li key={f.mes} className="flex items-center gap-3">
+          <ListaComTeto
+            teto={6}
+            itens={a.faturas}
+            chave={(f, i) => `${f.mes}-${i}`}
+            titulo="Faturas"
+            vazio={<p className="text-muted-foreground text-sm">Nenhuma fatura ainda: a primeira chega no fim do mês.</p>}
+            classeLista="flex flex-col gap-1.5 text-sm"
+            render={(f) => (
+              <div className="flex items-center gap-3">
                 <span className="flex-1">
                   {f.mes} {f.obs && <span className="text-muted-foreground text-xs">· {f.obs}</span>}
                 </span>
@@ -142,9 +148,9 @@ export function AssinaturaTela() {
                 <BotaoBaixar nome={`Fatura da plataforma · ${f.mes}.pdf`} size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Baixar fatura de ${f.mes}`}>
                   <DownloadSimpleIcon />
                 </BotaoBaixar>
-              </li>
-            ))}
-          </ul>
+              </div>
+            )}
+          />
           <div className="border-t pt-2">
             <span className="text-muted-foreground text-xs">Histórico do plano: {a.historico.map((h) => `${h.plano} desde ${h.de}`).join(' · ')}</span>
           </div>

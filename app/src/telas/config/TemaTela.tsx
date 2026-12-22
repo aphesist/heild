@@ -3,7 +3,7 @@ import { usePersistente } from '@/ambiente/loja'
 import { BotaoFeito } from '@/ambiente/interface'
 import { useState, type CSSProperties } from 'react'
 import { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
-import { ValorEditavel } from '@/components/kit'
+import { ListaComTeto, ValorEditavel } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -313,9 +313,15 @@ export function TemaTela() {
             </Caixa>
             <Caixa>
               <TituloBloco descricao="Cada documento gerado guarda a versão do tema com que saiu.">Versões</TituloBloco>
-              <ul className="flex flex-col gap-2 text-sm">
-                {versoes.map((v, i) => (
-                  <li key={v.versao} className="flex items-start gap-3">
+              <ListaComTeto
+                teto={4}
+                itens={versoes}
+                chave={(v) => String(v.versao)}
+                titulo="Versões do tema"
+                vazio={null}
+                classeLista="flex flex-col gap-2 text-sm"
+                render={(v, i) => (
+                  <div className="flex items-start gap-3">
                     <ClockCounterClockwiseIcon className="text-muted-foreground mt-0.5 size-4" />
                     <span className="min-w-0 flex-1">
                       <span className="block">
@@ -325,11 +331,10 @@ export function TemaTela() {
                         {v.quando} · {v.por}
                       </span>
                     </span>
-                  </li>
-                ))}
-              </ul>
+                  </div>
+                )}
+              />
             </Caixa>
-            <NomeWhatsapp />
           </div>
 
           <div data-pilha className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-0">
@@ -393,8 +398,7 @@ export function TemaTela() {
                 )}
               </Campo>
             </Caixa>
-            <ModelosDocumento />
-            <Caixa className="flex-1">
+            <Caixa>
               <TituloBloco descricao="Textos com variáveis entre chaves: {nome}, {empresa}, {escritorio}, {competencia}, {link}, {crc}, {telefone}. Mudar um texto publica com a próxima versão do tema. Os do atendimento ficam em CRM › Números › Mensagens automáticas.">
                 Modelos de texto
               </TituloBloco>
@@ -413,6 +417,9 @@ export function TemaTela() {
             </Caixa>
           </div>
         </div>
+        {/* Largura cheia: a grade de modelos e a lista de números não desequilibram as pilhas. */}
+        <ModelosDocumento />
+        <NomeWhatsapp />
       </div>
 
       {modal === 'publicar' && (

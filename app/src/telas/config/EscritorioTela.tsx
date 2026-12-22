@@ -2,7 +2,7 @@ import { BuildingsIcon, PlusIcon, WarningIcon } from '@phosphor-icons/react'
 import { usePersistente } from '@/ambiente/loja'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
-import { ValorEditavel } from '@/components/kit'
+import { ListaComTeto, ValorEditavel } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -209,9 +209,15 @@ export function EscritorioTela() {
             </TituloBloco>
             <Interruptor ligado={e.modoBpo} onMudar={(v) => setE({ ...e, modoBpo: v })} rotulo="Permitir subinquilinos" detalhe="Cada um tem assinatura e tema próprios; a mãe só vê o que o subinquilino deixar." />
             {e.modoBpo && (
-              <ul className="flex flex-col gap-2">
-                {subs.map((s) => (
-                  <li key={s.id} className="bg-sunken/60 flex items-center gap-3 rounded-md px-3 py-2 text-sm">
+              <ListaComTeto
+                teto={5}
+                itens={subs}
+                chave={(s) => s.id}
+                titulo="Subinquilinos"
+                vazio={<p className="text-muted-foreground text-sm">Nenhum subinquilino ainda.</p>}
+                classeLista="flex flex-col gap-2"
+                render={(s) => (
+                  <div className="bg-sunken/60 flex items-center gap-3 rounded-md px-3 py-2 text-sm">
                     <BuildingsIcon className="text-muted-foreground size-5" />
                     <span className="min-w-0 flex-1">
                       <span className="block">{s.nome}</span>
@@ -220,9 +226,9 @@ export function EscritorioTela() {
                       </span>
                     </span>
                     <Badge variant="sucesso">{s.situacao}</Badge>
-                  </li>
-                ))}
-              </ul>
+                  </div>
+                )}
+              />
             )}
           </Caixa>
         </div>

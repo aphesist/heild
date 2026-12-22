@@ -1,5 +1,6 @@
 import { ArrowsLeftRightIcon, CheckCircleIcon, DatabaseIcon, EyeIcon, EyeSlashIcon, FolderIcon, FolderOpenIcon, PlusIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
+import { ListaComTeto, usePode, ValorEditavel } from '@/components/kit'
 import { BarraUso, Caixa, TituloBloco } from '@/components/compostos/blocos'
 import { useNavegacao, usePersistente } from '@/ambiente/loja'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -29,8 +30,9 @@ export function ArmazenamentoTela() {
   const [conectores, setConectores] = usePersistente('cfg.arm.conectores', conectoresDoEscritorio)
   const [arvore, setArvore] = usePersistente('cfg.arm.arvore', arvoreModelo)
   const [destinos, setDestinos] = usePersistente('cfg.arm.destinos', destinosIniciais)
-  const [modal, setModal] = useState<'conectar' | 'migrar' | 'destino' | null>(null)
-  const [destinoEd, setDestinoEd] = useState<number | null>(null)
+  const [modal, setModal] = useState<'conectar' | 'migrar' | null>(null)
+  const pode = usePode('armazenamento.configurar')
+  const pastasDeDestino = [...new Set([...destinos.map((d) => d.pasta), 'Entregáveis/Fiscal', 'Entregáveis/Folha', 'Entregáveis/Contábil', '<ano>/<competência>/trabalho interno', ...arvore.filter((p) => p.nivel > 0).map((p) => p.caminho)])]
   const plataforma = conectores.find((c) => c.tipo === 'plataforma')
   const [semCliente, setSemCliente] = usePersistente('cfg.arm.semCliente', () => pastasSemCasamentoDoEscritorio().map((p) => ({ ...p, escolha: p.sugestao })))
   const [, setAgentes] = useAgentes()
@@ -112,23 +114,30 @@ export function ArmazenamentoTela() {
               <span className="font-medium">Pastas sem cliente</span>
               <span className="text-muted-foreground block text-xs">Não casaram com nenhum cliente pelo nome ou CNPJ. Até você decidir, ficam fora da busca.</span>
             </span>
-            <ul className="grid gap-2.5 md:grid-cols-3">
-              {semCliente.map((p, i) => (
-                <li key={p.pasta} className="flex min-w-0 flex-col gap-1">
-                  <label htmlFor={`sem-cliente-${i}`} className="text-muted-foreground truncate font-mono text-xs">
+            <ListaComTeto
+              teto={6}
+              itens={semCliente}
+              chave={(p) => p.pasta}
+              titulo="Pastas sem cliente"
+              vazio={<p className="text-muted-foreground text-xs">Todas as pastas casaram com um cliente.</p>}
+              classeLista="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr))]"
+              render={(p, i) => (
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="text-muted-foreground truncate font-mono text-xs" title={p.pasta}>
                     {p.pasta}
-                  </label>
-                  <CampoEscolha id={`sem-cliente-${i}`} valor={p.escolha} onMudar={(v) => setSemCliente((xs) => xs.map((x, k) => (k === i ? { ...x, escolha: v } : x)))} opcoes={opcoesCliente} />
-                </li>
-              ))}
-            </ul>
+                  </span>
+                  <CampoEscolha rotulo={`Cliente da pasta ${p.pasta}`} valor={p.escolha} onMudar={(v) => setSemCliente((xs) => xs.map((x, k) => (k === i ? { ...x, escolha: v } : x)))} opcoes={opcoesCliente} />
+                </div>
+              )}
+            />
           </div>
           {plataforma?.usadoGb && plataforma.cotaGb && plataforma.usadoGb / plataforma.cotaGb > 0.8 && (
             <p className="text-muted-foreground text-xs">A 90% você recebe um aviso; a 100% a gravação segue por uma tolerância e depois para. Arquivos repetidos (mesmo conteúdo) contam uma vez.</p>
           )}
         </Caixa>
 
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        {/* Árvore de um lado; Raio-X e Manutenção empilhados do outro (mesma altura, sem vão). */}
+        <div className="grid items-start gap-4 xl:grid-cols-2">
           <Caixa>
             <TituloBloco descricao="Vale para clientes novos; dá para ajustar por cliente. Marcar uma pasta vale para tudo dentro dela, por qualquer caminho que o arquivo chegue.">Árvore-modelo e o que o cliente vê</TituloBloco>
             <ul className="flex flex-col">
@@ -154,32 +163,32 @@ export function ArmazenamentoTela() {
               Quem vê dentro da empresa segue o papel: a pasta de folha aparece para o RH e o sócio, não para o financeiro. Um arquivo pode ser forçado (ocultar ou mostrar) com registro de quem forçou.
             </p>
           </Caixa>
-          <Caixa>
-            <TituloBloco descricao="Gerar uma guia ou um holerite já grava na pasta certa; é assim que “entregar” vira só gravar.">Para onde vai cada tipo</TituloBloco>
-            <ul className="divide-border/70 flex flex-col divide-y">
-              {destinos.map((d, i) => (
-                <li key={d.tipo}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDestinoEd(i)
-                      setModal('destino')
-                    }}
-                    className="hover:bg-sunken/60 -mx-2 flex w-[calc(100%+1rem)] cursor-pointer flex-col rounded-md px-2 py-2 text-left text-sm"
-                  >
-                    <span>{d.tipo}</span>
-                    <span className="text-muted-foreground font-mono text-xs">
-                      {d.setor} → {d.pasta}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </Caixa>
+          <div data-pilha className="flex min-w-0 flex-col gap-4">
+            <BlocoRaioX />
+            <BlocoManutencao />
+          </div>
         </div>
-        {/* A-2: o Raio-X em faixa e a Manutenção com a altura da lista, cada um na sua linha. */}
-        <BlocoRaioX />
-        <BlocoManutencao />
+        <Caixa>
+          <TituloBloco descricao="Gerar uma guia ou um holerite já grava na pasta certa; é assim que “entregar” vira só gravar. Se a pasta for visível, o documento aparece no app do cliente na hora.">Para onde vai cada tipo</TituloBloco>
+          <ul className="grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
+            {destinos.map((d, i) => (
+              <li key={d.tipo} className="border-border/70 flex min-w-0 flex-col gap-0.5 border-b py-2 text-sm">
+                <span className="truncate" title={d.tipo}>{d.tipo}</span>
+                <span className="text-muted-foreground flex min-w-0 flex-wrap items-baseline gap-x-1.5 font-mono text-xs">
+                  {d.setor} →
+                  <ValorEditavel
+                    rotulo={`Pasta de ${d.tipo}`}
+                    valor={d.pasta}
+                    desabilitado={!pode}
+                    config={{ tipo: 'escolha', opcoes: pastasDeDestino.map((p) => ({ valor: p, rotulo: p })), outra: false }}
+                    onMudar={(v) => setDestinos((xs) => xs.map((x, k) => (k === i ? { ...x, pasta: v } : x)))}
+                    className="min-w-0 break-all"
+                  />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Caixa>
       </div>
 
       {modal === 'conectar' && (
@@ -202,17 +211,6 @@ export function ArmazenamentoTela() {
           onFechar={() => setModal(null)}
           onMigrar={(origem) => {
             setConectores((xs) => xs.map((x) => (x.id === origem ? { ...x, situacao: 'migrando' } : x)))
-            setModal(null)
-          }}
-        />
-      )}
-      {modal === 'destino' && destinoEd != null && (
-        <EditarDestino
-          d={destinos[destinoEd]}
-          pastas={arvore.filter((p) => p.nivel > 0).map((p) => p.caminho)}
-          onFechar={() => setModal(null)}
-          onSalvar={(n) => {
-            setDestinos((xs) => xs.map((x, k) => (k === destinoEd ? n : x)))
             setModal(null)
           }}
         />
@@ -396,18 +394,6 @@ function Migrar({ conectores, onFechar, onMigrar }: { conectores: ConectorArmaze
         )}
       </Campo>
       <p className="text-muted-foreground text-xs">Se o hash não bater em algum arquivo, a migração para naquele ponto e avisa. Ao terminar, a origem vira somente leitura.</p>
-    </GavetaFormulario>
-  )
-}
-
-function EditarDestino({ d, pastas, onFechar, onSalvar }: { d: (typeof destinosIniciais)[number]; pastas: string[]; onFechar: () => void; onSalvar: (d: (typeof destinosIniciais)[number]) => void }) {
-  const [pasta, setPasta] = useState(d.pasta)
-  const opcoes = [...new Set([d.pasta, 'Entregáveis/Fiscal', 'Entregáveis/Folha', 'Entregáveis/Contábil', '<ano>/<competência>/trabalho interno', ...pastas])]
-  return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo={d.tipo} descricao={`Gerado pelo setor ${d.setor}.`} acao="Salvar" onAcao={() => onSalvar({ ...d, pasta })}>
-      <Campo rotulo="Gravar em" ajuda="Se a pasta for visível, o documento aparece no app do cliente na hora.">
-        {(id) => <CampoEscolha id={id} valor={pasta} onMudar={setPasta} opcoes={opcoes.map((p) => ({ valor: p, rotulo: p }))} />}
-      </Campo>
     </GavetaFormulario>
   )
 }

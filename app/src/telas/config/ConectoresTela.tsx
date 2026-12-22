@@ -19,7 +19,7 @@ import { useMemo, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { BarraUso, Caixa, Numero, TituloBloco } from '@/components/compostos/blocos'
-import { BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
+import { ListaComTeto, ValorEditavel, BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -465,12 +465,17 @@ function Cofre() {
         {lista.length === 0 ? (
           <EstadoVazio icone={LockKeyIcon} titulo="Cofre vazio" descricao="Comece pelo e-CNPJ do escritório: ele abre o Integra Contador, o eSocial e as notas." />
         ) : (
-          <ul className="divide-border/70 flex flex-col divide-y">
-            {lista.map((c) => {
+          <ListaComTeto
+            teto={8}
+            itens={lista}
+            chave={(c) => c.id}
+            titulo="Cofre de credenciais"
+            vazio={null}
+            render={(c) => {
               const sit = situacaoPelaValidade(c)
               const dias = diasAte(c.validade)
               return (
-                <li key={c.id} data-credencial={c.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 py-3', sit === 'revogada' && 'text-muted-foreground grayscale')}>
+                <div data-credencial={c.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 py-3', sit === 'revogada' && 'text-muted-foreground grayscale')}>
                   {c.tipo.includes('procuracao') ? <ShieldCheckIcon className="text-muted-foreground size-5 shrink-0" /> : c.tipo === 'ecnpj_escritorio' || c.tipo === 'a1_cliente' ? <CertificateIcon className="text-muted-foreground size-5 shrink-0" /> : <KeyIcon className="text-muted-foreground size-5 shrink-0" />}
                   <span className="min-w-0 flex-1 basis-60">
                     <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
@@ -504,10 +509,10 @@ function Cofre() {
                       />
                     )}
                   </span>
-                </li>
+                </div>
               )
-            })}
-          </ul>
+            }}
+          />
         )}
         <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setMostrarRevogadas((v) => !v)}>
           {mostrarRevogadas ? 'Esconder revogadas' : 'Mostrar revogadas'}
@@ -651,9 +656,14 @@ function Rotinas() {
       {rotinas.length === 0 ? (
         <EstadoVazio titulo="Nenhuma rotina" descricao="As rotinas aparecem quando os conectores são ligados." />
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {rotinas.map((r) => (
-            <li key={r.id} data-rotina={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+        <ListaComTeto
+          teto={8}
+          itens={rotinas}
+          chave={(r) => r.id}
+          titulo="Saúde das rotinas"
+          vazio={null}
+          render={(r) => (
+            <div data-rotina={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
               <span className="min-w-0 flex-1 basis-60">
                 <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                   {r.nome}
@@ -675,9 +685,9 @@ function Rotinas() {
                   </Button>
                 )}
               </span>
-            </li>
-          ))}
-        </ul>
+            </div>
+          )}
+        />
       )}
       {vendo && (
         <GavetaFormulario aberta onFechar={() => setVendo(null)} titulo={`Com erro · ${vendo.nome}`} descricao="O que a rotina não conseguiu na última execução. Reprocessar tenta de novo." acao="Fechar" onAcao={() => setVendo(null)}>
@@ -701,7 +711,6 @@ function Custo() {
   const { usuario } = useSessao()
   const pode = usePode('conector.teto')
   const [teto, setTeto] = usePersistente<number>('s09:conectores:teto', tetoInicial)
-  const [editando, setEditando] = useState(false)
   const custos = custosIniciais()
   const total = custos.reduce((s, c) => s + c.valor, 0)
   const porCliente = custoPorCliente()
@@ -722,21 +731,14 @@ function Custo() {
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
       <Caixa>
-        <TituloBloco
-          descricao="Ao chegar no teto, o que é pago pausa e você é avisado; o gratuito continua."
-          acao={
-            pode && (
-              <Button size="sm" variant="outline" className="rounded-full" onClick={() => setEditando(true)}>
-                Definir teto
-              </Button>
-            )
-          }
-        >
-          Custo do mês por conector
-        </TituloBloco>
+        <TituloBloco descricao="Ao chegar no teto, o que é pago pausa e você é avisado; o gratuito continua.">Custo do mês por conector</TituloBloco>
         <BarraUso rotulo="Total do mês" usado={Math.round(total)} total={teto} unidade="" />
+        <p className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 text-xs">
+          Teto do mês
+          <ValorEditavel rotulo="Teto de custo do mês" valor={teto} desabilitado={!pode} desfazer={false} config={{ tipo: 'dinheiro', min: 1 }} onMudar={(v) => aplicarTeto(v as number)} className="text-foreground tabular-nums" />
+        </p>
         {custos.length === 0 ? (
           <EstadoVazio titulo="Sem custo neste mês" compacto />
         ) : (
@@ -759,31 +761,23 @@ function Custo() {
         {porCliente.length === 0 ? (
           <EstadoVazio titulo="Ainda sem consumo por cliente" compacto />
         ) : (
-          <ul className="divide-border/70 flex flex-col divide-y text-sm">
-            {porCliente.map((c) => (
-              <li key={c.cliente} className="flex justify-between gap-3 py-2">
-                <span className="truncate">{c.cliente}</span>
-                <span className="tabular-nums">{reais(c.valor)}</span>
-              </li>
-            ))}
-          </ul>
+          <ListaComTeto
+            teto={8}
+            itens={porCliente}
+            chave={(c) => c.cliente}
+            titulo="Custo por cliente"
+            vazio={null}
+            classeLista="divide-border/70 flex flex-col divide-y text-sm"
+            render={(c) => (
+              <div className="flex justify-between gap-3 py-2">
+                <span className="min-w-0 truncate" title={c.cliente}>{c.cliente}</span>
+                <span className="shrink-0 tabular-nums">{reais(c.valor)}</span>
+              </div>
+            )}
+          />
         )}
       </Caixa>
-      {editando && <EditarTeto teto={teto} total={total} onFechar={() => setEditando(false)} onSalvar={(v) => (aplicarTeto(v), setEditando(false))} />}
     </div>
-  )
-}
-
-function EditarTeto({ teto, total, onFechar, onSalvar }: { teto: number; total: number; onFechar: () => void; onSalvar: (v: number) => void }) {
-  const [v, setV] = useState(String(teto))
-  const n = Number(v.replace(/\./g, '').replace(',', '.'))
-  const valido = Number.isFinite(n) && n > 0
-  return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo="Teto de custo do mês" descricao={`Gasto até agora: ${reais(total)}. Abaixo disso, os conectores pagos pausam na hora.`} acao="Salvar teto" acaoDesabilitada={!valido} onAcao={() => onSalvar(n)}>
-      <Campo rotulo="Teto em reais" erro={!valido ? 'Informe um valor maior que zero.' : n <= total ? 'Abaixo do gasto do mês: os conectores pagos pausam ao salvar.' : undefined}>
-        {(id) => <CampoTexto id={id} valor={v} onMudar={setV} mono />}
-      </Campo>
-    </GavetaFormulario>
   )
 }
 
@@ -802,9 +796,14 @@ function CoberturaClientes() {
       {visiveis.length === 0 ? (
         <EstadoVazio icone={CheckCircleIcon} titulo="Cobertura completa" descricao="Nenhum cliente com captura faltando." compacto />
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {visiveis.map(({ c, cob }) => (
-            <li key={c.id} className="flex flex-col gap-1.5 py-3">
+        <ListaComTeto
+          teto={8}
+          itens={visiveis}
+          chave={(l) => l.c.id}
+          titulo="Cobertura por cliente"
+          vazio={null}
+          render={({ c, cob }) => (
+            <div className="flex flex-col gap-1.5 py-3">
               <span className="text-sm font-medium">
                 {c.codigo} · {c.nome} <span className="text-muted-foreground text-xs font-normal">· {cob.municipio}/{cob.uf}</span>
               </span>
@@ -816,9 +815,9 @@ function CoberturaClientes() {
                   </span>
                 ))}
               </span>
-            </li>
-          ))}
-        </ul>
+            </div>
+          )}
+        />
       )}
     </Caixa>
   )
@@ -836,17 +835,22 @@ function Auditoria({ onIr }: { onIr: (s: Secao) => void }) {
       {achados.length === 0 ? (
         <EstadoVazio icone={ShieldCheckIcon} titulo="Nada a corrigir" descricao="Credenciais em uso, válidas, com termo e rotação em dia." compacto />
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {achados.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+        <ListaComTeto
+          teto={8}
+          itens={achados}
+          chave={(a) => a.id}
+          titulo="Auditoria mensal"
+          vazio={null}
+          render={(a) => (
+            <div className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
               <Badge variant={a.tipo === 'vencendo' ? 'erro' : 'destaque'}>{rotulo[a.tipo]}</Badge>
               <span className="min-w-0 grow basis-40">{a.texto}</span>
               <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onIr('cofre')}>
                 Abrir no cofre
               </Button>
-            </li>
-          ))}
-        </ul>
+            </div>
+          )}
+        />
       )}
     </Caixa>
   )

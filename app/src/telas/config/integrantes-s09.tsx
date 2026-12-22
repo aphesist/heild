@@ -3,10 +3,9 @@ import { useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { BarraUso, Caixa, TituloBloco } from '@/components/compostos/blocos'
-import { usePode } from '@/components/kit'
-import { Badge } from '@/components/ui/badge'
+import { usePode, ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
+import { CampoEscolha, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import { registrar } from '@/nucleo/repositorios'
 import { reais } from './comum-s09'
@@ -139,8 +138,6 @@ export function TetoEscritorio() {
   const { usuario } = useSessao()
   const pode = usePode('integrante.configurar')
   const [teto, setTeto] = usePersistente('s09:int:teto', { valor: 2400, gasto: 1612.4, caiParaPessoa: true, atingido: false })
-  const [editando, setEditando] = useState(false)
-  const [v, setV] = useState(String(teto.valor))
   const simular = () => {
     setTeto({ ...teto, gasto: teto.valor, atingido: true })
     loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de IA do escritório atingido', detalhe: teto.caiParaPessoa ? 'as conversas de clientes caíram para o responsável humano de cada setor' : 'os integrantes pararam até o próximo mês', destino: { modulo: 'config', aba: 'integrantes' } })
@@ -148,21 +145,12 @@ export function TetoEscritorio() {
   }
   return (
     <Caixa>
-      <TituloBloco
-        descricao="O limite de gasto com IA do escritório no mês, por cima dos limites de cada pessoa."
-        acao={
-          pode && (
-            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setEditando(true)}>
-              Editar
-            </Button>
-          )
-        }
-      >
-        Teto do escritório
-      </TituloBloco>
+      <TituloBloco descricao="O limite de gasto com IA do escritório no mês, por cima dos limites de cada pessoa.">Teto do escritório</TituloBloco>
       <BarraUso rotulo="Gasto de IA no mês" usado={Math.round(teto.gasto)} total={teto.valor} />
-      <p className="text-muted-foreground text-xs">
-        {reais(teto.gasto)} de {reais(teto.valor)}
+      <p className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 text-xs">
+        {reais(teto.gasto)} de
+        <ValorEditavel rotulo="Teto de IA do mês" valor={teto.valor} desabilitado={!pode} config={{ tipo: 'dinheiro', min: 1 }} onMudar={(v) => setTeto({ ...teto, valor: v as number })} className="text-foreground tabular-nums" />
+        · zera no dia 1º
       </p>
       <Interruptor ligado={teto.caiParaPessoa} desabilitado={!pode} onMudar={(x) => setTeto({ ...teto, caiParaPessoa: x })} rotulo="Ao atingir, a conversa cai para uma pessoa" detalhe="O cliente nunca fica sem resposta: vai para o responsável do setor (D-32)." />
       {teto.atingido ? (
@@ -178,23 +166,6 @@ export function TetoEscritorio() {
             Simular teto atingido
           </Button>
         )
-      )}
-      {editando && (
-        <GavetaFormulario
-          aberta
-          onFechar={() => setEditando(false)}
-          titulo="Teto de IA do escritório"
-          descricao="Vale para o mês corrente; zera no dia 1º."
-          acao="Salvar"
-          acaoDesabilitada={!(Number(v) > 0)}
-          onAcao={() => {
-            setTeto({ ...teto, valor: Number(v) })
-            setEditando(false)
-          }}
-        >
-          <Campo rotulo="Teto em reais">{(id) => <CampoTexto id={id} valor={v} onMudar={setV} mono />}</Campo>
-          <Badge variant="outline">gasto atual {reais(teto.gasto)}</Badge>
-        </GavetaFormulario>
       )}
     </Caixa>
   )

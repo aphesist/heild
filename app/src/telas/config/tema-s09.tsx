@@ -139,7 +139,7 @@ export function ModelosDocumento() {
       <TituloBloco descricao="Cabeçalho e rodapé dos documentos que o sistema gera, com a marca do tema. Variáveis entre chaves: {escritorio}, {empresa}, {competencia}, {crc}, {telefone}, {documento}, {pessoa}, {data}. Cada mudança entra na próxima versão do tema; cada documento guarda a versão com que saiu.">
         Modelos de documento
       </TituloBloco>
-      <ul className="grid gap-2 sm:grid-cols-2">
+      <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {modelos.map((m) => (
           <li key={m.id} className="bg-sunken/50 flex flex-col gap-2 rounded-lg p-2.5">
             <span aria-hidden className="flex aspect-[1/0.55] w-full flex-col gap-1 rounded-sm bg-white p-2 text-black shadow-[0_1px_2px_rgba(0,0,0,.12)]">
