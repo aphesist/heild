@@ -1,10 +1,8 @@
-const { chromium } = require('playwright');
-(async () => { const out = process.argv[2]; const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } }); p.setDefaultTimeout(6000); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
-  const ok = (r, m) => console.log((r ? 'ok   ' : 'FALHA') + ' ' + m);
+// Suporte da plataforma: perguntas do mês, resposta que leva à tela, fora do escopo, limite, fila, atendente, histórico e fora do horário.
+const { abrir } = require('./lib/teste.cjs')
+;(async () => {
+  const { p, ok, fim, shot } = await abrir('suporte', { pessoa: /Rafael ?Nunes/ })
   const dlg = () => p.getByRole('dialog');
-  const shot = (n) => p.screenshot({ path: `${out}/${n}.png` });
-  await p.goto('http://localhost:6100/'); await p.waitForTimeout(800);
-  await p.getByRole('button', { name: /Rafael Nunes/ }).first().click(); await p.getByRole('button', { name: 'Entrar', exact: true }).click(); await p.waitForTimeout(1200);
   await p.getByRole('button', { name: 'Suporte', exact: true }).click(); await p.waitForTimeout(500); await shot('ajuda');
   ok(await dlg().getByText(/26 de 30 em novembro/).count() > 0, 'contador de perguntas do mês, fora do limite de IA');
   await dlg().getByRole('button', { name: 'Como conecto o Google Drive?' }).click(); await p.waitForTimeout(5500);
@@ -28,5 +26,5 @@ const { chromium } = require('playwright');
   await p.getByRole('button', { name: 'Suporte', exact: true }).click(); await dlg().getByRole('radio', { name: 'Falar com a equipe' }).click(); await p.waitForTimeout(200);
   await dlg().getByLabel('Mensagem para a equipe').fill('Teste fora do horário'); await p.keyboard.press('Enter'); await p.waitForTimeout(400); await shot('fora');
   ok(await dlg().getByText(/fora do horário/).count() > 0, 'fora do horário deixa a mensagem');
-  console.log('erros', JSON.stringify(errs.slice(0, 5))); await b.close();
-})();
+  await fim()
+})()

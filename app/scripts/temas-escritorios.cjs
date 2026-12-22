@@ -1,12 +1,13 @@
 // Temas dos escritórios parceiros (Condesp e Requinte): capturas e contraste.
-// Uso, com o app rodando (npm run app):
-//   node scripts/temas-escritorios.cjs <pasta-das-capturas> [url, padrão http://localhost:5173/]
+// Uso, com o app rodando (npm run build && npm run preview):
+//   node scripts/temas-escritorios.cjs <pasta-das-capturas> [url, padrão URL_APP ou http://localhost:6300/]
 // Tira Início, Painel e Financeiro de cada tema, claro e escuro, em 1440x900, e mede o
 // contraste WCAG nas variáveis CSS que o ThemeProvider aplicou de fato. Detalhes em
 // src/theme/TEMAS-ESCRITORIOS.md.
 const { chromium } = require('playwright')
-const out = process.argv[2]
-const url = process.argv[3] || 'http://localhost:5173/'
+const out = process.argv[2] || require('path').join(require('os').tmpdir(), 'heild-temas')
+require('fs').mkdirSync(out, { recursive: true })
+const url = process.argv[3] || process.env.URL_APP || 'http://localhost:6300/'
 const temas = ['condesp', 'requinte']
 const telas = ['Início', 'Painel', 'Financeiro']
 

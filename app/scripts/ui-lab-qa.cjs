@@ -203,7 +203,7 @@ async function fotografar(p, arquivo, largura) {
     await p.setViewportSize({ width: largura, height: Math.min(h + alto, 4000) })
     await espera(p, 350)
   }
-  await p.screenshot({ path: arquivo })
+  await p.screenshot({ path: arquivo, timeout: 60000 })
   if (alto > 40) await p.setViewportSize({ width: largura, height: h })
 }
 
@@ -287,7 +287,7 @@ async function frenteTelas(navegador) {
   // Até cinco navegadores em paralelo.
   let i = 0
   await Promise.all(
-    Array.from({ length: Math.min(5, tarefas.length) }, async () => {
+    Array.from({ length: Math.min(Number(process.env.QA_PARALELO) || 5, tarefas.length) }, async () => {
       while (i < tarefas.length) {
         const { variante, largura } = tarefas[i++]
         const { ctx, p } = await novoContexto(navegador, largura, variante === 'escuro' ? { colorScheme: 'dark' } : {})
@@ -326,7 +326,8 @@ async function frenteTelas(navegador) {
           }
           const nomeRota = r.rota.replace(/^#\//, '').replace(/[?=&/]+/g, '_')
           const arquivo = path.join(pasta, 'telas', nomeRota, `${variante}__${largura}.png`)
-          await fotografar(p, arquivo, largura)
+          // Uma foto que falha (página muito alta, pouca memória) não derruba a rodada: fica registrada.
+          await fotografar(p, arquivo, largura).catch((e) => erros.push(`sem print: ${e.message.split('\n')[0]}`))
           for (const a of achados) resultado.telas.achados.push({ rota: r.rota, grupo: r.grupo, variante, largura, print: path.relative(pasta, arquivo), ...a })
           if (erros.length) resultado.errosDePagina.push({ rota: r.rota, variante, largura, erros: [...new Set(erros)].slice(0, 5) })
           resultado.telas.casos++

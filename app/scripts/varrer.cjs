@@ -1,47 +1,74 @@
-// Varre todos os botões de cada tela e aponta os que não mudam nada.
-const { chromium } = require('playwright');
-const telas = [
-  ['Início', ['Assistente', 'Time', 'Visão geral']],
-  ['Painel', ['Societário', 'Obrigações', 'Notas', 'Fiscal', 'DP', 'Contábil', 'Consultoria', 'Gestão']],
-  ['CRM', ['Conversas', 'Leads', 'Comunicados', 'Números']],
-  ['Timesheet', ['Meu tempo', 'Equipe', 'Rentabilidade', 'Confirmações']],
-  ['Financeiro', ['Contratos', 'Cobrança', 'Caixa', 'Resultado']],
-  ['Configurações', ['Escritório', 'Usuários', 'Armazenamento', 'Tema', 'Integrantes', 'Assinatura']],
-];
-const pular = /^(Início|Painel|CRM|Timesheet|Financeiro|Configurações|Conta|Recolher|Expandir|Demonstração|Abrir menu)/;
-(async () => {
-  const filtroModulo = process.argv[2]; const comCliente = process.argv[3] === 'cliente';
-  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1440, height: 900 } }); const erros = [];
-  p.on('pageerror', (e) => erros.push(e.message));
-  await p.goto('http://localhost:6100/'); await p.waitForTimeout(800);
-  await p.getByRole('button', { name: /Fernanda Lima/ }).click(); await p.getByRole('button', { name: 'Entrar', exact: true }).click(); await p.getByLabel('Código').fill('123456'); await p.getByRole('button', { name: 'Confirmar' }).click(); await p.waitForTimeout(1200);
-  await p.evaluate(() => { window.__m = 0; new MutationObserver((ms) => { for (const m of ms) { const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (el && el.closest && el.closest('[role=tooltip],[data-slot=tooltip-content]')) continue; if (m.type === 'attributes' && (m.attributeName === 'data-state' || m.attributeName === 'style' || m.attributeName === 'class') && el && el.closest && el.closest('[data-radix-popper-content-wrapper]')) continue; window.__m++ } }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }) });
-  const mortos = [];
-  for (const [mod, abas] of telas) {
-    if (filtroModulo && mod !== filtroModulo) continue;
-    for (const aba of abas) {
-      const ir = async () => { await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.getByRole('button', { name: mod, exact: true }).first().click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(300); await p.getByRole('tab', { name: new RegExp('^' + aba) }).first().click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(500);
-        if (comCliente && !['CRM', 'Financeiro', 'Configurações'].includes(mod)) { const sel = p.getByRole('button', { name: /Carteira|Metalúrgica/ }).first(); if (await sel.count()) { await sel.click(); await p.getByRole('option', { name: /Metalúrgica/ }).first().click().catch(() => {}); await p.waitForTimeout(400) } } };
-      await ir();
-      const total = await p.locator('main button:visible').count();
-      for (let i = 0; i < total; i++) {
-        const bt = p.locator('main button:visible').nth(i);
-        if (!(await bt.count())) break;
-        const nome = ((await bt.getAttribute('aria-label')) || (await bt.innerText().catch(() => '')) || '').trim().replace(/\s+/g, ' ').slice(0, 60);
-        if (!nome || pular.test(nome) || (await bt.isDisabled())) continue;
-        await p.mouse.move(5, 5); await p.waitForTimeout(80); await p.evaluate(() => (window.__m = 0));
-        await bt.click({ timeout: 1500 }).catch(() => {});
-        await p.waitForTimeout(220);
-        const m = await p.evaluate(() => window.__m);
-        if (m === 0) mortos.push(`${mod} › ${aba}: "${nome}"`);
-        const dlg = await p.getByRole('dialog').count(); const menu = await p.getByRole('menu').count();
-        if (dlg || menu) { await p.keyboard.press('Escape'); await p.waitForTimeout(200) }
-        // se saiu da aba, volta
-        const ativo = await p.getByRole('tab', { name: new RegExp('^' + aba) }).first().getAttribute('aria-selected', { timeout: 1000 }).catch(() => null);
-        if (ativo !== 'true') await ir();
-      }
-      console.log(`varrido ${mod} › ${aba} (${total} botões)`);
+// Varre os botões de cada rota (a lista do QA) e aponta os que não fazem nada:
+// sem mudança na tela, no endereço, sem download, escolha de arquivo ou janela.
+// Uso: node scripts/varrer.cjs [filtro-de-rota]   (URL_APP, padrão http://localhost:6300/)
+// Ex.: node scripts/varrer.cjs '^#/(arquivos|config)'. Sai com código 1 se achar botão sem efeito.
+const { chromium } = require('playwright')
+const { entrar } = require('./lib/entrar.cjs')
+const { rotas } = require('./lib/rotas-qa.cjs')
+
+const base = process.env.URL_APP || 'http://localhost:6300/'
+const filtro = new RegExp(process.argv[2] || '.')
+
+;(async () => {
+  const b = await chromium.launch()
+  const contexto = await b.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] })
+  const p = await contexto.newPage()
+  const erros = []
+  p.on('pageerror', (e) => erros.push(e.message))
+  let saiu = 0
+  p.on('download', () => saiu++)
+  p.on('filechooser', () => saiu++)
+  p.on('popup', (j) => (saiu++, j.close()))
+  await entrar(p, base)
+  const vigiar = () =>
+    p.evaluate(() => {
+      window.__mudou = 0
+      if (window.__vigia) return
+      window.__vigia = new MutationObserver((ms) => {
+        for (const m of ms) {
+          const el = m.target.nodeType === 1 ? m.target : m.target.parentElement
+          if (el?.closest('[role=tooltip],[data-slot=tooltip-content],orb-avatar')) continue
+          window.__mudou++
+        }
+      })
+      window.__vigia.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
+    })
+  const mortos = []
+  for (const { rota } of rotas.filter((r) => filtro.test(r.rota))) {
+    const ir = async () => {
+      await p.goto(base + '#/inicio/assistente')
+      await p.goto(base + rota)
+      await p.waitForTimeout(900)
     }
+    await ir()
+    const botoes = p.locator('main button:visible')
+    const total = await botoes.count()
+    for (let i = 0; i < total; i++) {
+      const bt = botoes.nth(i)
+      if (!(await bt.count())) break
+      // Desligado, já escolhido (aba, ficha, segmento) ou fora de ordem: não mudar nada é o certo.
+      const info = await bt
+        .evaluate((el) => ({
+          nome: (el.getAttribute('aria-label') || el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 60),
+          parado: el.disabled || el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-current') !== null || el.getAttribute('aria-disabled') === 'true',
+        }))
+        .catch(() => null)
+      if (!info || info.parado) continue
+      await p.mouse.move(5, 5)
+      await vigiar()
+      const antes = { url: p.url(), saiu }
+      const clicou = await bt.click({ timeout: 1500 }).then(() => true, () => false)
+      if (!clicou) continue
+      await p.waitForTimeout(250)
+      const mudou = await p.evaluate(() => window.__mudou).catch(() => 1)
+      if (!mudou && p.url() === antes.url && saiu === antes.saiu) mortos.push(`${rota}: "${info.nome}"`)
+      // Volta à rota limpa quando o clique abriu algo ou saiu dela.
+      if (p.url() !== antes.url || (await p.locator('[role=dialog], [role=menu], [data-radix-popper-content-wrapper]').count())) await ir()
+    }
+    console.log(`varrida ${rota} (${total} botões)`)
   }
-  console.log('\nSEM EFEITO:\n' + mortos.join('\n')); console.log('erros', erros.slice(0, 5)); await b.close();
-})();
+  console.log(mortos.length ? `\nSEM EFEITO (${mortos.length}):\n${mortos.join('\n')}` : '\nNenhum botão sem efeito.')
+  console.log('erros', JSON.stringify([...new Set(erros)].slice(0, 5)))
+  process.exitCode = mortos.length || erros.length ? 1 : 0
+  await b.close()
+})()

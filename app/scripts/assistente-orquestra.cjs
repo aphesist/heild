@@ -1,12 +1,9 @@
-// Assistente orquestra o pedido (pedido, trabalho, retorno, passagem, fechamento), chats sem "foto" e perguntas jurídicas.
-const { chromium } = require('playwright');
-(async () => { const out = process.argv[2]; const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 1000 } }); p.setDefaultTimeout(8000); const errs = []; p.on('pageerror', e => errs.push(e.message));
-  const ok = (r, m) => console.log((r ? 'ok   ' : 'FALHA') + ' ' + m);
-  const shot = (n) => p.screenshot({ path: `${out}/orq-${n}.png` });
+// O Assistente orquestra o pedido (trabalho, retorno, passagem, fechamento) e responde a pergunta jurídica no modelo.
+const { abrir } = require('./lib/teste.cjs')
+;(async () => {
+  const { p, ok, fim, shot, out } = await abrir('assistente-orquestra', { altura: 1000 })
   const aba = async (a) => { await p.getByRole('tab', { name: new RegExp('^' + a) }).click(); await p.waitForTimeout(400) };
   const espera = async (f, ms) => { for (let i = 0; i < ms / 400; i++) { if (await f()) return true; await p.waitForTimeout(400) } return false };
-  await p.goto('http://localhost:6100/'); await p.waitForTimeout(800);
-  await p.getByRole('button', { name: /Fernanda Lima/ }).first().click(); await p.getByRole('button', { name: 'Entrar', exact: true }).click(); await p.waitForTimeout(400); await p.getByLabel('Código').fill('123456'); await p.getByRole('button', { name: 'Confirmar' }).click(); await p.waitForTimeout(1200);
   // Chat do BPO: rotinas andando, fila e cartões contados de verdade
   await aba('Time'); await p.locator('main').getByText('Conciliação', { exact: true }).first().click(); await p.waitForTimeout(600);
   ok(await p.getByText(/Conciliação está fazendo: Conciliar o extrato/).count() > 0, 'Conciliação (BPO): rotina andando no chat'); await shot('1-bpo');
@@ -31,7 +28,7 @@ const { chromium } = require('playwright');
   ok(await espera(async () => (await p.getByText(/Consultor está fazendo/).count()) > 0, 15000), 'Consultor trabalha (cascata)'); await shot('5-consultor');
   ok(await espera(async () => (await p.getByText('Trechos citados').count()) > 0, 50000), 'resposta jurídica no modelo');
   await p.waitForTimeout(1000);
-  for (const t of ['Fundamento', 'Cálculo', 'Divergências', 'Grau de segurança: alto', 'Data considerada: 01/01/2027', 'LC 123/2006, art. 18, § 5º-J']) ok(await p.getByText(t, { exact: false }).count() > 0, 'modelo: ' + t);
+  for (const t of ['Fundamento', 'Cálculo', 'Divergências', 'Grau de segurança: alto', 'Data considerada: 01/01/2027', 'LC 123/2006, art. 18, § 5º-B, XX']) ok(await p.getByText(t, { exact: false }).count() > 0, 'modelo: ' + t);
   await shot('6-legal');
   // Notificação: no chat do Consultor, sem toast ao terminar
   await aba('Time'); await p.locator('main').getByText('Consultor', { exact: true }).first().click(); await p.waitForTimeout(500);
@@ -39,5 +36,5 @@ const { chromium } = require('playwright');
   ok(await espera(async () => (await p.getByText(/Grau de segurança: médio/).count()) > 0, 50000), 'Consultor responde no chat dele');
   const t2 = await p.getByText('Consultor respondeu sobre o sublimite da Loja Bela Vista').count(); ok(t2 === 0, `sem toast no chat de quem terminou (${t2})`);
   await shot('7-consultor-chat');
-  console.log('erros', JSON.stringify(errs.slice(0, 5))); await b.close();
-})();
+  await fim()
+})()

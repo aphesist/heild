@@ -1,8 +1,7 @@
-const { chromium } = require('playwright');
-(async () => { const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } }); p.setDefaultTimeout(5000); const errs = []; p.on('pageerror', e => errs.push(e.message));
-  const ok = (r, m) => console.log((r ? 'ok   ' : 'FALHA') + ' ' + m);
-  await p.goto('http://localhost:6100/'); await p.waitForTimeout(800);
-  await p.getByRole('button', { name: /Fernanda Lima/ }).first().click(); await p.getByRole('button', { name: 'Entrar', exact: true }).click(); await p.waitForTimeout(400); await p.getByLabel('Código').fill('123456'); await p.getByRole('button', { name: 'Confirmar' }).click(); await p.waitForTimeout(1200);
+// Orbs espelhados (grande, cabeçalho e lateral do mesmo integrante) cochilam, acordam e reagem juntos; os outros não.
+const { abrir } = require('./lib/teste.cjs')
+;(async () => {
+  const { p, ok, fim } = await abrir('espelho-orbs')
   await p.getByRole('tab', { name: /^Time/ }).click(); await p.waitForTimeout(600);
   await p.locator('button:not([role=tab]):visible', { hasText: 'Vigia do ISS' }).first().click(); await p.mouse.move(5, 890); await p.waitForTimeout(6500);
   // instala contadores de emote/poke em todos os orbs com espelho
@@ -26,5 +25,5 @@ const { chromium } = require('playwright');
   await p.locator('orb-avatar[data-espelho="i-fiscal:cabecalho"]').click(); await p.waitForTimeout(300);
   ev = await p.evaluate(() => window.__ev); console.log(JSON.stringify(ev));
   ok(ev.includes('i-fiscal:lateral poke') && !ev.some(x => x.startsWith('i-iss')), 'no chat do Fiscal: cabeçalho → lateral do Fiscal; o Vigia não reage');
-  console.log('erros', JSON.stringify(errs)); await b.close();
-})();
+  await fim()
+})()
