@@ -163,16 +163,17 @@ export async function testar(d: Dependencias, ctx: ContextoExec, e: { conector: 
   exigirPessoa(ctx, 'conector.testar')
   const def = d.conectores.get(e.conector)
   if (!def) throw new ErroHeild('NAO_ENCONTRADO', 'Este conector não existe.', 'conector')
-  const { conexao, credencial_id } = await comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+  const { conexao, credencial } = await comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
     const l = await acharConexao(d, tx, def, ctx.escritorio_id, e.conexao_id, true)
-    return { conexao: l, credencial_id: l.credencial_id as string | null }
+    const [c] = l.credencial_id ? await tx`select id, titular_nome, titular_documento from credencial where id = ${l.credencial_id}` : []
+    return { conexao: l, credencial: c ? { id: c.id as string, nome: c.titular_nome as string | null, documento: c.titular_documento as string | null } : null }
   })
   if (!def.testar) return { ok: true, detalhe: 'Este conector não tem teste próprio: a primeira execução confirma.', situacao: conexao.situacao as string }
   const cap = { ...Object.values(def.capacidades)[0]!, nome: 'testar', custo: undefined }
   let falha: ErroConector | null = null
   let detalhe = ''
   try {
-    detalhe = (await def.testar(contexto(d, { def, cap, conexao, execucao_id: 'teste', cliente: null, credencial_id, tempo_ms: 30_000 }))).detalhe
+    detalhe = (await def.testar(contexto(d, { def, cap, conexao, execucao_id: 'teste', cliente: null, credencial, tempo_ms: 30_000 }))).detalhe
   } catch (x) {
     falha = traduzirErro(x)
     detalhe = falha.message
@@ -282,7 +283,7 @@ export async function definirCapturaDoCliente(d: Dependencias, tx: Tx, e: { escr
   const conexao = await garantirConexao(tx, def, e.escritorio_id)
   await criarCursor(d, tx, conexao, cap, e.cliente_id, !e.ativa)
   const r = e.ativa
-    ? await tx`update conexao_cursor set situacao = 'ativo', motivo = null, tentativas = 0, proxima_em = greatest(least(proxima_em, ${d.agora()}), nao_antes_de) where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${e.cliente_id} and motivo = 'escritorio' returning 1`
+    ? await tx`update conexao_cursor set situacao = 'ativo', motivo = null, tentativas = 0, proxima_em = greatest(least(proxima_em, ${d.agora()}), nao_antes_de) where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${e.cliente_id} and situacao = 'pausado' returning 1`
     : await tx`update conexao_cursor set situacao = 'pausado', motivo = 'escritorio' where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${e.cliente_id} and motivo is distinct from 'escritorio' returning 1`
   return r.length > 0
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { hashDe, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { acharCapacidade, comEscritorio, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, lerCliente, mais, traduzirErro, type Dependencias, type Linha } from './base.ts'
+import { acharCapacidade, comEscritorio, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, facilidades, lerCliente, mais, traduzirErro, type Dependencias, type Escolhida, type Linha } from './base.ts'
 import { acharConexao } from './conexoes.ts'
 import { ErroConector, type Capacidade, type Cliente, type Consulta, type DefinicaoConector, type Envio, type PedidoChamada, type RespostaChamada } from './contrato.ts'
 import { cobrado, consumirRitmo, devolverCusto, reservarCusto } from './limites.ts'
@@ -11,7 +11,7 @@ interface Preparo {
   cap: Consulta | Envio
   conexao: Linha
   cliente: Cliente | null
-  credencial_id: string | null
+  credencial: Escolhida | null
   execucao_id: string
   custo: number
   tentativa: number
@@ -42,13 +42,13 @@ const motivoDe = (p: PedidoChamada) => p.acima_do_teto?.motivo ?? p.forcar?.moti
 async function preparar(d: Dependencias, tx: Tx, def: DefinicaoConector, cap: Consulta | Envio, conexao: Linha, p: PedidoChamada, execucao: { id: string; tentativa: number }): Promise<Preparo> {
   await exigirCartao(tx, cap, p.cartao_id)
   const cliente = await lerCliente(tx, p.cliente_id ?? null)
-  const credencial_id = await escolherCredencial(d, tx, def, cap, conexao, cliente?.id ?? null)
+  const credencial = await escolherCredencial(d, tx, def, cap, conexao, cliente?.id ?? null)
   const custo = await reservarCusto(d, tx, def, cap, conexao, cliente?.id ?? null, Boolean(p.acima_do_teto))
   await consumirRitmo(d, tx, def, cap, conexao, cliente)
-  return { def, cap, conexao, cliente, credencial_id, execucao_id: execucao.id, custo, tentativa: execucao.tentativa }
+  return { def, cap, conexao, cliente, credencial, execucao_id: execucao.id, custo, tentativa: execucao.tentativa }
 }
 
-const contextoDe = (d: Dependencias, x: Preparo) => contexto(d, { def: x.def, cap: x.cap, conexao: x.conexao, execucao_id: x.execucao_id, cliente: x.cliente, credencial_id: x.credencial_id, tempo_ms: x.cap.tempo_ms ?? 60_000 })
+const contextoDe = (d: Dependencias, x: Preparo) => contexto(d, { def: x.def, cap: x.cap, conexao: x.conexao, execucao_id: x.execucao_id, cliente: x.cliente, credencial: x.credencial, tempo_ms: x.cap.tempo_ms ?? 60_000 })
 
 /** O teto recusa DEPOIS de gravar o aviso dele: a transação fecha, e só então o erro sobe. */
 async function ateOTeto<T>(f: () => Promise<T>): Promise<T | { recusa: ErroConector }> {
@@ -182,6 +182,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     const dados = conferirSaida(x, bruto)
     await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
       await tx`update conexao_execucao set situacao = 'ok', resposta = ${tx.json(dados as never)}, erro_codigo = null, erro_texto = null, codigo_externo = null, em_execucao_ate = null, duracao_ms = ${Date.now() - inicio}, terminado_em = ${d.agora()} where id = ${x.execucao_id}`
+      await cap.aoConcluir?.({ entrada: entrada as never, dados: dados as never, cliente_id: x.cliente?.id ?? null }, facilidades(d, tx, { escritorio_id: p.escritorio_id, def, cliente_id: x.cliente?.id ?? null, pedir: (q) => pedirNaFila(d, tx, { escritorio_id: p.escritorio_id, conexao_id: x.conexao.id, conector: def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? (x.cliente?.id ?? null) : q.cliente_id, depois: q.depois }) }))
       await anotarSucesso(d, tx, def, x.conexao)
     })
     return { dados, cache: false, repetido: jaTinha, custo_centavos: x.custo, execucao_id: x.execucao_id }

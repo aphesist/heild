@@ -1,0 +1,261 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { ContextoExec, Envelope } from '@heild/processos'
+import { cnpjValido, type CadastroCnpj } from '../src/index.ts'
+import { comA1, esperar, eventosDe, integrante, montar, notas, pessoa, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
+import { FORNECEDOR, nfse, procCTe, procNFe, resNFe } from './documentos.ts'
+import { simulador, type Simulador } from './simulador.ts'
+
+let m: Simulador
+let a: Ambiente
+let s: Semente & { admin: ContextoExec }
+let aberta: ((p: { cnpj: string }) => Promise<CadastroCnpj | null>) | null = null
+
+beforeAll(async () => {
+  m = await simulador()
+  a = await montar(m, { workers: true, fonte_aberta: (p) => aberta?.(p) ?? Promise.resolve(null) })
+})
+afterAll(async () => {
+  await a.parar()
+  await m.fechar()
+})
+beforeEach(async () => {
+  m.limpar()
+  aberta = null
+  a.relogio.adiantado = 0
+  s = await semearNotas(a)
+})
+
+const ha = (dias: number) => `${new Date(Date.now() - dias * 86_400_000).toISOString().slice(0, 11)}10:00:00-03:00`
+const chamar = (nome: string, e: object, ctx = s.admin) => a.registro.chamar(ctx, nome, e)
+const dados = async (p: Promise<Envelope>) => {
+  const r = await p
+  if (r.resultado !== 'ok') throw new Error(JSON.stringify(r))
+  return r.dados as any
+}
+const compra = (numero: number, o: object = {}) => ({ destinatario: s.cnpj, numero, em: ha(2), ...o })
+
+describe('captura pelo worker', () => {
+  it('aceitar o termo basta: o evento liga a captura, a fila busca e as notas aparecem na lista', async () => {
+    m.publicar('nfe', s.cnpj, 'resNFe_v1.01.xsd', resNFe(compra(1)))
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(2, { valor: 5_000 })))
+    m.publicar('nfse', s.cnpj, 'NFSE', nfse({ prestador: s.cnpj, tomador: FORNECEDOR, numero: 3, em: ha(1) }))
+    await comA1(a, s, { ligar: false })
+    await esperar(async () => {
+      await a.c.agendar()
+      const n = await notas(a, s.esc)
+      return n.length === 3 && n[0]!.manifestacao === 'ciencia'
+    }, 20_000)
+    const l = await dados(chamar('nota.listar_entradas', { cliente_id: s.cliente }))
+    expect(l).toMatchObject({ totais: [{ modelo: 'nfe', quantidade: 2, valor_centavos: 15_000, so_resumo: 1 }], proximo: null })
+    expect(l.notas).toHaveLength(2)
+    expect(JSON.stringify(l)).not.toContain('<')
+    expect(await dados(chamar('captura.saude', { cliente_id: s.cliente }))).toMatchObject({ capturas: [{ capacidade: 'cte.distribuir', situacao: 'ok' }, { capacidade: 'nfe.distribuir', situacao: 'ok', documentos: 2, frase: expect.stringMatching(/^captura ok hoje \d\d:\d\d · NSU \d/) }, { capacidade: 'nfse.distribuir', situacao: 'ok' }] })
+  })
+
+  it('capturar agora: na fila, LIMITE_EXTERNO com a hora, desligada, sem certificado; de outro escritório não existe', async () => {
+    expect(await chamar('notas.capturar_agora', { cliente_id: s.cliente })).toMatchObject({ resultado: 'erro', codigo: 'CREDENCIAL' })
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    const r = await chamar('notas.capturar_agora', { cliente_id: s.cliente })
+    expect(r).toMatchObject({ resultado: 'erro', codigo: 'LIMITE_EXTERNO', acao_sugerida: { tentar_de_novo_em: expect.any(String) } })
+    const antes = m.pedidos('nfe').length
+    a.relogio.passar(3700)
+    expect(await dados(chamar('notas.forcar_captura', { cliente_id: s.cliente, documento: 'nfe' }))).toEqual({ capturas: [{ capacidade: 'nfe.distribuir', situacao: 'na_fila', tentar_de_novo_em: null }] })
+    await esperar(() => Promise.resolve(m.pedidos('nfe').length === antes + 1))
+    expect(await dados(chamar('notas.configurar_captura', { cliente_id: s.cliente, documento: 'nfe', ativa: false }))).toMatchObject({ mudou: true })
+    expect(await chamar('notas.capturar_agora', { cliente_id: s.cliente, documento: 'nfe' })).toMatchObject({ codigo: 'CONEXAO_INATIVA' })
+    expect((await dados(chamar('captura.saude', { cliente_id: s.cliente }))).capturas[1]).toMatchObject({ situacao: 'desligada' })
+    expect(await dados(chamar('notas.configurar_captura', { cliente_id: s.cliente, documento: 'nfe', ativa: true }))).toMatchObject({ mudou: true })
+    expect(await eventosDe(a, s.esc, 'notas.configurar_captura')).toHaveLength(2)
+    const o = await semearNotas(a)
+    expect(await chamar('notas.capturar_agora', { cliente_id: 'c-nao-existe' }, o.admin)).toMatchObject({ codigo: 'NAO_ENCONTRADO' })
+  })
+})
+
+describe('leitura', () => {
+  it('lista em páginas de 20 sem repetir nem pular, com filtro; nota de outro escritório não aparece por id', async () => {
+    for (let i = 1; i <= 45; i++) m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(i, { em: ha(i % 3) })))
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    await esperar(async () => (await notas(a, s.esc)).length === 45, 15_000)
+    const vistos: string[] = []
+    let depois_de: string | undefined
+    do {
+      const p = await dados(chamar('nota.listar_entradas', { cliente_id: s.cliente, ...(depois_de ? { depois_de } : {}) }))
+      vistos.push(...p.notas.map((n: { id: string }) => n.id))
+      depois_de = p.proximo ?? undefined
+    } while (depois_de)
+    expect(new Set(vistos).size).toBe(45)
+    expect(vistos).toHaveLength(45)
+    expect((await dados(chamar('nota.listar_entradas', { cliente_id: s.cliente, busca: '7' }))).notas.map((n: { numero: string }) => n.numero)).toEqual(['7'])
+    expect((await dados(chamar('nota.listar_entradas', { cliente_id: s.cliente, busca: '%' }))).notas).toEqual([])
+    expect(await chamar('nota.listar_entradas', { cliente_id: s.cliente, depois_de: 'xx' })).toMatchObject({ codigo: 'CURSOR_INVALIDO' })
+    expect(await dados(chamar('nota.obter', { nota_id: vistos[0] }))).toMatchObject({ id: vistos[0], original_guardado: true, eventos: [] })
+    const o = await semearNotas(a)
+    expect(await chamar('nota.obter', { nota_id: vistos[0] }, o.admin)).toMatchObject({ codigo: 'NAO_ENCONTRADO' })
+    expect((await dados(chamar('nota.listar_entradas', { cliente_id: s.cliente }, o.admin))).notas).toEqual([])
+  })
+
+  it('completude: acha o buraco da numeração (inclusive na virada do mês), o resumo sem XML e a diferença da receita', async () => {
+    const venda = (numero: number, em: string, serie = 1) => m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe({ emitente: s.cnpj, destinatario: FORNECEDOR, numero, serie, em, valor: 1_000 }))
+    venda(8, '2026-09-28T10:00:00-03:00')
+    for (const n of [10, 11, 15, 16]) venda(n, '2026-10-05T10:00:00-03:00')
+    venda(1, '2026-10-06T10:00:00-03:00', 2)
+    m.publicar('nfe', s.cnpj, 'resNFe_v1.01.xsd', resNFe(compra(70, { em: '2026-10-07T10:00:00-03:00' })))
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    await esperar(async () => (await notas(a, s.esc)).length === 7, 10_000)
+    const r = await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: '2026-10', receita_declarada_centavos: 6_000 }))
+    expect(r).toMatchObject({ completa: false, notas: 6, so_resumo: 1, saidas_centavos: 5_000, alertas: [], receita: { diferenca_centavos: 1_000 } })
+    expect(r.buracos).toEqual([{ modelo: 'nfe', serie: '1', de: '9', ate: '9', faltam: 1 }, { modelo: 'nfe', serie: '1', de: '12', ate: '14', faltam: 3 }])
+    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: '2026-09' }))).toMatchObject({ completa: true, buracos: [] })
+  })
+
+  it('perfil: sem A1 diz o que falta; com A1 e autXML, a cobertura das saídas', async () => {
+    expect(await dados(chamar('perfil_captura.obter', { cliente_id: s.cliente }))).toMatchObject({ precisa_de_a1: true, frase: 'NF-e entradas: A1 pendente · saídas: autXML pendente · NFS-e: A1 pendente' })
+    const escritorio = `${s.cnpj.slice(0, 8)}000271`.replace(/^../, '55')
+    await a.sql`update escritorio set cnpj = ${escritorio} where id = ${s.esc}`
+    // Quatro notas, da 1 à 5: falta a 3.
+    for (const n of [1, 2, 4, 5]) m.publicar('nfe', escritorio, 'procNFe_v4.00.xsd', procNFe({ emitente: s.cnpj, destinatario: FORNECEDOR, numero: n, em: ha(3), autxml: escritorio }))
+    await comA1(a, s)
+    await comA1(a, s, { tipo: 'ecnpj_escritorio', cnpj: escritorio, servicos: ['captura'] })
+    await rodar(a, s.esc)
+    await esperar(async () => (await notas(a, s.esc)).length === 4, 10_000)
+    const p = await dados(chamar('perfil_captura.obter', { cliente_id: s.cliente }))
+    expect(p).toMatchObject({ precisa_de_a1: false, frase: 'NF-e entradas: A1 ativo · saídas: autXML em 80% das notas · NFS-e: A1 ativo' })
+    expect(p.documentos.map((d: { documento: string; caminho: string }) => [d.documento, d.caminho])).toEqual([['nfe_entrada', 'a1_cliente'], ['nfe_saida', 'autxml_escritorio'], ['cte', 'a1_cliente'], ['nfse', 'a1_cliente']])
+  })
+
+  it('quem não é de Notas não lê nem captura', async () => {
+    const fiscal = await pessoa(a.sql, s.esc, 'u-ana', 'tela')
+    expect(await chamar('nota.listar_entradas', { cliente_id: s.cliente }, fiscal)).toMatchObject({ resultado: 'negado' })
+    expect(await chamar('notas.capturar_agora', { cliente_id: s.cliente }, fiscal)).toMatchObject({ resultado: 'negado' })
+  })
+})
+
+describe('manifestação conclusiva', () => {
+  const comNota = async () => {
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(1, { valor: 70_000 })))
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    await esperar(async () => (await notas(a, s.esc)).length === 1, 10_000)
+    return (await notas(a, s.esc))[0]!
+  }
+  const execucao = async (r: Envelope) => {
+    const id = (r as { execucao_id: string }).execucao_id
+    const ver = async () => (await a.sql`select estado, saida, erro, cartao_id from execucao where id = ${id}`)[0]!
+    return { id, ver, em: (estado: string) => esperar(async () => (await ver()).estado === estado, 20_000).catch(async () => { throw new Error(`esperava ${estado}: ${JSON.stringify(await ver())}`) }) }
+  }
+
+  it('só sai com o cartão de uma pessoa; sai uma vez, assinada, e a nota fica manifestada', async () => {
+    const n = await comNota()
+    const x = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'nao_realizada', justificativa: 'Mercadoria não foi entregue' }))
+    await x.em('aguardando_cartao')
+    expect(m.eventos.size).toBe(0)
+    const cartao_id = (await x.ver()).cartao_id as string
+    const [cartao] = await a.sql`select resumo_humano from cartao_aprovacao where id = ${cartao_id}`
+    expect(cartao!.resumo_humano).toMatch(/Declarar operação não realizada: NF-e 1 de Empresa 11222333000181, R\$\s700,00, para Padaria Exemplo Ltda\. Não se desfaz\./)
+    await a.motor.decidirCartao(s.admin, { cartao_id: cartao_id, decisao: 'aprovar' })
+    await x.em('concluida')
+    expect([...m.eventos.values()]).toEqual([{ tipo: '210240', documento: s.cnpj, justificativa: 'Mercadoria não foi entregue' }])
+    expect((await x.ver()).saida).toMatchObject({ manifestacao: 'nao_realizada', protocolo: expect.stringMatching(/^891/) })
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('nao_realizada')
+    expect((await dados(chamar('nota.obter', { nota_id: n.id }))).eventos).toHaveLength(1)
+    // De novo: já está manifestada, nem cartão pede.
+    const y = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'confirmada' }))
+    await y.em('falhou')
+    expect((await y.ver()).erro).toMatchObject({ codigo: 'JA_MANIFESTADA' })
+  })
+
+  it('direto na estrutura, sem cartão, não sai; recusada no cartão ou pela SEFAZ, a nota não muda', async () => {
+    const n = await comNota()
+    await expect(a.c.chamar({ escritorio_id: s.esc, conector: 'nfe_distribuicao', capacidade: 'nfe.manifestar', cliente_id: s.cliente, entrada: { chave: n.chave, evento: 'confirmada', justificativa: null } }, s.admin)).rejects.toMatchObject({ codigo: 'DA_CIENCIA' })
+    const x = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'confirmada' }))
+    await x.em('aguardando_cartao')
+    await a.motor.decidirCartao(s.admin, { cartao_id: (await x.ver()).cartao_id as string, decisao: 'recusar', comentario: 'vamos conferir antes' })
+    await esperar(async () => ['cancelada', 'falhou', 'concluida'].includes((await x.ver()).estado as string), 10_000)
+    m.estado.recusa_evento = { cStat: '596', xMotivo: 'Rejeicao: Evento apresentado fora do prazo' }
+    const y = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'desconhecida' }))
+    await y.em('aguardando_cartao')
+    await a.motor.decidirCartao(s.admin, { cartao_id: (await y.ver()).cartao_id as string, decisao: 'aprovar' })
+    await y.em('falhou')
+    expect((await y.ver()).erro).toMatchObject({ codigo: 'RECUSADO', mensagem: expect.stringContaining('fora do prazo') })
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('nenhuma')
+    expect(m.eventos.size).toBe(0)
+  })
+
+  it('recusa antes do cartão: nota de outro cliente, sem justificativa, CT-e e termo que não autoriza', async () => {
+    const n = await comNota()
+    m.publicar('cte', s.cnpj, 'procCTe_v4.00.xsd', procCTe({ remetente: FORNECEDOR, destinatario: s.cnpj, toma: '3', numero: 9, em: ha(1) }))
+    a.relogio.passar(3700)
+    await rodar(a, s.esc)
+    await esperar(async () => (await notas(a, s.esc)).length === 2, 10_000)
+    await a.sql`insert into cliente (escritorio_id, id, tipo, codigo, documento, nome, estado_ciclo, estado_ciclo_desde, regime) values (${s.esc}, 'c-2', 'pj', '002', '22333444000155', 'Mercado Dois', 'ativo', '2024-01-01', 'simples')`
+    const erro = async (e: object) => {
+      const x = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'confirmada', ...e }))
+      await x.em('falhou')
+      return ((await x.ver()).erro as { codigo: string }).codigo
+    }
+    expect(await Promise.all([erro({ cliente_id: 'c-2' }), erro({ evento: 'nao_realizada' }), erro({ nota_id: (await notas(a, s.esc))[0]!.id })])).toEqual(['NAO_ENCONTRADO', 'JUSTIFICATIVA_OBRIGATORIA', 'NAO_MANIFESTAVEL'])
+    await a.sql`update credencial set servicos_autorizados = '{captura}' where escritorio_id = ${s.esc}`
+    expect(await erro({})).toBe('CREDENCIAL')
+  })
+})
+
+describe('Consulta CNPJ', () => {
+  const CNPJ = '33683111000280'
+  const cadastro = { ni: CNPJ, tipoEstabelecimento: '2', nomeEmpresarial: 'SERVICO DE TESTE', nomeFantasia: '', situacaoCadastral: { codigo: '2', data: '2004-05-22', motivo: '' }, naturezaJuridica: { codigo: '2011', descricao: 'Empresa Pública' }, dataAbertura: '1967-06-30', cnaePrincipal: { codigo: '6204000', descricao: 'Consultoria em TI' }, cnaeSecundarias: [], endereco: { tipoLogradouro: 'AVENIDA', logradouro: 'UM', numero: '1', complemento: '', cep: '70836900', bairro: 'ASA NORTE', municipio: { codigo: '9701', descricao: 'BRASILIA' }, uf: 'DF' }, correioEletronico: '', capitalSocial: 106100486250, porte: '05', socios: [{ tipoSocio: '2', cpf: '12345678901', nome: 'FULANA DE TESTE', qualificacao: '16', dataInclusao: '2020-01-02' }] }
+  const comSerpro = async () => {
+    const d = await a.cofre.depositar(s.admin, { tipo: 'token_api', destino: 'serpro_cnpj', campos: { client_id: 'consumidor', client_secret: 'segredo-do-consumidor' } })
+    await a.c.credenciais.vincular(s.admin, { credencial_id: d.id, servicos_autorizados: ['consultas'], termo_versao: 'v1' })
+    await a.c.habilitar(s.admin, { conector: 'serpro_cnpj', aceita_termo: true })
+  }
+
+  it('paga uma vez, guarda 30 dias, mascara o CPF do sócio e respeita o teto', async () => {
+    m.cadastros.set(CNPJ, cadastro)
+    expect(await chamar('cadastro.consultar_cnpj', { cnpj: CNPJ })).toMatchObject({ resultado: 'erro', codigo: 'CONEXAO_INATIVA' })
+    await comSerpro()
+    const r = await dados(chamar('cadastro.consultar_cnpj', { cnpj: '33.683.111/0002-80', nivel: 'qsa' }))
+    expect(r).toMatchObject({ encontrado: true, razao_social: 'SERVICO DE TESTE', situacao: 'ativa', matriz: false, nome_fantasia: null, custo_centavos: 86.83, cache: false, endereco: { logradouro: 'AVENIDA UM', municipio: 'BRASILIA' }, socios: [{ nome: 'FULANA DE TESTE', documento: '***.456.789-**' }] })
+    expect(await dados(chamar('cadastro.consultar_cnpj', { cnpj: CNPJ, nivel: 'qsa' }))).toMatchObject({ custo_centavos: 0, cache: true })
+    expect(m.pedidos('serpro').filter((p) => p.caminho !== '/token')).toHaveLength(1)
+    // Nem o CPF inteiro fica no banco.
+    expect(JSON.stringify(await a.sql`select resposta from conexao_cache where escritorio_id = ${s.esc}`)).not.toContain('12345678901')
+    await a.c.mudarTeto(s.admin, { conector: 'serpro_cnpj', teto_centavos: 100 })
+    expect(await chamar('cadastro.consultar_cnpj', { cnpj: '11222333000181' })).toMatchObject({ resultado: 'erro', codigo: 'TETO_CUSTO' })
+    expect(await chamar('cadastro.consultar_cnpj', { cnpj: '11222333000182' })).toMatchObject({ codigo: 'ENTRADA_INVALIDA', campo: 'cnpj' })
+  })
+
+  it('a fonte gratuita vem antes; fora do ar ou sem o CNPJ, segue para a paga', async () => {
+    m.cadastros.set(CNPJ, cadastro)
+    await comSerpro()
+    const doAberto = { encontrado: true, cnpj: CNPJ, razao_social: 'DOS DADOS ABERTOS' } as CadastroCnpj
+    aberta = () => Promise.resolve(doAberto)
+    expect(await dados(chamar('cadastro.consultar_cnpj', { cnpj: CNPJ }))).toMatchObject({ razao_social: 'DOS DADOS ABERTOS', custo_centavos: 0 })
+    expect(m.pedidos('serpro')).toHaveLength(0)
+    aberta = () => Promise.reject(new Error('fora do ar'))
+    expect(await dados(chamar('cadastro.consultar_cnpj', { cnpj: CNPJ }))).toMatchObject({ razao_social: 'SERVICO DE TESTE', custo_centavos: 65.91 })
+    aberta = null
+    expect(await dados(chamar('cadastro.consultar_cnpj', { cnpj: '11222333000181' }))).toMatchObject({ encontrado: false })
+  })
+
+  it('dígito do CNPJ, com letra', () => {
+    expect(['11222333000181', '33683111000280', '12ABC34501DE35'].map(cnpjValido)).toEqual([true, true, true])
+    expect(['11222333000180', '00000000000000', '12ABC34501DE36', '1122233300018', '12abc34501de35'].map(cnpjValido)).toEqual([false, false, false, false, false])
+  })
+})
+
+it('o integrante de Notas pede a manifestação, mas quem decide o cartão é uma pessoa', async () => {
+  await a.sql`insert into integrante (escritorio_id, id, tipo, setor, nome_exibido, canal_aviso, situacao) values (${s.esc}, 'i-notas', 'padrao_setor', 'notas', 'Notas', 'chat', 'ativo')`
+  m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(1)))
+  await comA1(a, s)
+  await rodar(a, s.esc)
+  await esperar(async () => (await notas(a, s.esc)).length === 1, 10_000)
+  const ctx = await integrante(a, s.esc, 'i-notas')
+  const r = await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: (await notas(a, s.esc))[0]!.id, evento: 'confirmada' }, ctx)
+  const id = (r as { execucao_id: string }).execucao_id
+  await esperar(async () => (await a.sql`select estado from execucao where id = ${id}`)[0]?.estado === 'aguardando_cartao', 15_000)
+  const [e] = await a.sql`select cartao_id from execucao where id = ${id}`
+  await expect(a.motor.decidirCartao(ctx, { cartao_id: e!.cartao_id as string, decisao: 'aprovar' })).rejects.toThrow()
+  expect(m.eventos.size).toBe(0)
+})

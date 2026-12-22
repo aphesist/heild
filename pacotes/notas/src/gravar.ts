@@ -1,0 +1,130 @@
+import { createHash } from 'node:crypto'
+import { soDocumento } from '@heild/cofre'
+import type { FacilidadesProcessamento, ItemGuardado, ResultadoProcessamento } from '@heild/conectores'
+import type { Tx } from '@heild/processos'
+import { lerDocumento, type EventoLido, type NotaLida } from './documentos.ts'
+
+/**
+ * A porta do armazenamento (E2): recebe o XML original e devolve o id do documento da plataforma.
+ * Sem ela, o original fica no item bruto da captura, com o mesmo hash.
+ */
+export type DepositarOriginal = (tx: Tx, o: { escritorio_id: string; cliente_id: string; nota_id: string; modelo: string; chave: string; competencia: string; xml: Buffer; hash: string }) => Promise<string | null>
+
+interface Cliente {
+  id: string
+  documento: string
+}
+
+const raiz = (d: string) => (d.length === 14 ? d.slice(0, 8) : d)
+
+/** Em que papel o cliente aparece no documento: primeiro o CNPJ inteiro, depois a mesma raiz. */
+function papelDe(n: NotaLida, documento: string): string | null {
+  return (n.partes.find((p) => p.documento === documento) ?? n.partes.find((p) => raiz(p.documento) === raiz(documento)))?.papel ?? null
+}
+
+/** Quem emite vende (saída); na NF-e de entrada (`tpNF` 0), quem emite é quem recebe a mercadoria. */
+const sentidoDe = (n: NotaLida, papel: string) => ((papel === 'emitente' || papel === 'prestador') !== n.invertida ? 'saida' : 'entrada')
+
+export async function processarDocumento(item: ItemGuardado, f: FacilidadesProcessamento, o: { origem: string; depositar?: DepositarOriginal }): Promise<ResultadoProcessamento> {
+  const lido = lerDocumento(item.tipo, item.conteudo.toString('utf8'))
+  if (!lido) return { situacao: 'ignorado' }
+  const clientes = await donosDe(f.tx, item.cliente_id, lido)
+  if (!clientes.length) return { situacao: 'ignorado' }
+  let novo = false
+  let ref: string | null = null
+  for (const c of clientes) {
+    const r = lido.oque === 'nota' ? await gravarNota(f, item, c, lido, o) : await gravarEvento(f, item, c, lido)
+    novo ||= r.novo
+    ref ??= r.ref
+  }
+  return { situacao: novo ? 'novo' : 'duplicado', ref }
+}
+
+/** O cliente do cursor; no certificado do escritório (autXML), os clientes que participam do documento. */
+async function donosDe(tx: Tx, cliente_id: string | null, lido: NotaLida | EventoLido): Promise<Cliente[]> {
+  if (cliente_id) {
+    const [c] = await tx`select id, documento from cliente where id = ${cliente_id}`
+    return c ? [{ id: c.id, documento: soDocumento(c.documento) }] : []
+  }
+  const linhas =
+    lido.oque === 'nota'
+      ? await tx`select id, documento from cliente where regexp_replace(documento, '[^0-9A-Za-z]', '', 'g') = any(${lido.partes.map((p) => p.documento)}) and arquivado_em is null`
+      : await tx`select c.id, c.documento from nota n join cliente c on c.escritorio_id = n.escritorio_id and c.id = n.cliente_id where n.chave = ${lido.chave}`
+  return linhas.map((c) => ({ id: c.id, documento: soDocumento(c.documento) }))
+}
+
+async function gravarNota(f: FacilidadesProcessamento, item: ItemGuardado, c: Cliente, n: NotaLida, o: { origem: string; depositar?: DepositarOriginal }): Promise<{ novo: boolean; ref: string }> {
+  const { tx } = f
+  // O resumo só vem para quem não é o emitente: sem outro papel, é o destinatário.
+  const papel = n.completude === 'resumo' && papelDe(n, c.documento) === null ? 'destinatario' : (papelDe(n, c.documento) ?? 'autorizado')
+  const hash = createHash('sha256').update(item.conteudo).digest('hex')
+  const destinatario = n.completude === 'resumo' ? { documento: c.documento, nome: null } : n.destinatario
+  const dados = {
+    papel, sentido: sentidoDe(n, papel), completude: n.completude, numero: n.numero, serie: n.serie, emitida_em: n.emitida_em, competencia: n.competencia,
+    emitente_documento: n.emitente.documento, emitente_nome: n.emitente.nome, destinatario_documento: destinatario.documento, destinatario_nome: destinatario.nome,
+    valor_centavos: n.valor_centavos, tributos: tx.json(n.tributos as never), detalhe: tx.json(n.detalhe as never), protocolo: n.protocolo, item_id: item.id, hash_xml: hash, origem: o.origem, nsu: item.id_externo,
+  }
+  const [criada] = await tx`insert into nota ${tx({ escritorio_id: item.escritorio_id, cliente_id: c.id, modelo: n.modelo, chave: n.chave, situacao: n.situacao, ...dados } as never)} on conflict (escritorio_id, cliente_id, chave) do nothing returning id`
+  const [atual] = await tx`select id, completude, situacao, documento_id from nota where cliente_id = ${c.id} and chave = ${n.chave} for update`
+  const id = atual!.id as string
+  let novo = Boolean(criada)
+  if (!criada && atual!.completude === 'resumo' && n.completude === 'completa') {
+    // O XML inteiro substitui o resumo; a situação já conhecida (cancelada) não volta atrás.
+    await tx`update nota set ${tx(dados as never)} where id = ${id}`
+    novo = true
+  }
+  if (n.situacao !== 'autorizada' && atual!.situacao === 'autorizada') await tx`update nota set situacao = ${n.situacao} where id = ${id}`
+  // O evento pode ter chegado antes da nota.
+  if (criada) for (const e of await tx`select tipo from nota_evento where cliente_id = ${c.id} and chave = ${n.chave} order by registrado_em nulls first`) await aplicarEvento(tx, c.id, n.chave, n.modelo, e.tipo as string, null)
+  if (novo && n.completude === 'completa' && o.depositar) {
+    const documento_id = await o.depositar(tx, { escritorio_id: item.escritorio_id, cliente_id: c.id, nota_id: id, modelo: n.modelo, chave: n.chave, competencia: n.competencia, xml: item.conteudo, hash })
+    if (documento_id) await tx`update nota set documento_id = ${documento_id} where id = ${id}`
+  }
+  return { novo, ref: id }
+}
+
+async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: Cliente, e: EventoLido): Promise<{ novo: boolean; ref: string | null }> {
+  const { tx } = f
+  const [novo] = await tx`
+    insert into nota_evento (escritorio_id, cliente_id, chave, tipo, sequencia, descricao, registrado_em, protocolo, item_id)
+    values (${item.escritorio_id}, ${c.id}, ${e.chave}, ${e.tipo}, ${e.sequencia}, ${e.descricao}, ${e.registrado_em}, ${e.protocolo}, ${item.id})
+    on conflict (escritorio_id, cliente_id, chave, tipo, sequencia) do nothing returning id`
+  if (!novo) return { novo: false, ref: null }
+  const nota = await aplicarEvento(tx, c.id, e.chave, e.modelo, e.tipo, e.registrado_em)
+  // Nota cancelada depois de capturada pode já estar escriturada: a linha do tempo mostra.
+  if (nota && e.situacao) await f.evento({ nome: 'nota.cancelar', texto: `${NOME_DO_MODELO[e.modelo]} ${nota.numero ?? ''} de ${nota.emitente_nome ?? nota.emitente_documento ?? 'emitente'} foi ${e.situacao}`, cliente_id: c.id, setor: 'notas', resultado_ref: nota.id as string, argumentos_resumo: { nota_id: nota.id, chave: e.chave, tipo: e.tipo, competencia: nota.competencia, valor_centavos: Number(nota.valor_centavos) } })
+  return { novo: true, ref: (nota?.id as string | undefined) ?? null }
+}
+
+export const NOME_DO_MODELO = { nfe: 'NF-e', cte: 'CT-e', nfse: 'NFS-e' } as const
+
+const EFEITO: Record<string, { situacao?: 'cancelada' | 'substituida'; manifestacao?: string }> = {
+  'nfe:110111': { situacao: 'cancelada' }, 'nfe:110112': { situacao: 'cancelada' }, 'cte:110111': { situacao: 'cancelada' },
+  'nfse:101101': { situacao: 'cancelada' }, 'nfse:105102': { situacao: 'substituida' }, 'nfse:105104': { situacao: 'cancelada' }, 'nfse:305101': { situacao: 'cancelada' },
+  'nfe:210210': { manifestacao: 'ciencia' }, 'nfe:210200': { manifestacao: 'confirmada' }, 'nfe:210220': { manifestacao: 'desconhecida' }, 'nfe:210240': { manifestacao: 'nao_realizada' },
+}
+
+/** O efeito de um evento na nota. Ciência nunca rebaixa uma manifestação conclusiva. */
+export async function aplicarEvento(tx: Tx, cliente_id: string, chave: string, modelo: string, tipo: string, em: Date | null) {
+  const ef = EFEITO[`${modelo}:${tipo}`]
+  const [n] = ef
+    ? await tx`
+        update nota set situacao = coalesce(${ef.situacao ?? null}, situacao),
+          manifestacao = case when ${ef.manifestacao ?? null}::text is null or (${ef.manifestacao ?? null} = 'ciencia' and manifestacao <> 'nenhuma') then manifestacao else ${ef.manifestacao ?? null} end,
+          manifestacao_em = case when ${ef.manifestacao ?? null}::text is null then manifestacao_em else coalesce(${em}, manifestacao_em, now()) end
+        where cliente_id = ${cliente_id} and chave = ${chave} returning id, numero, emitente_nome, emitente_documento, competencia, valor_centavos`
+    : await tx`select id, numero, emitente_nome, emitente_documento, competencia, valor_centavos from nota where cliente_id = ${cliente_id} and chave = ${chave}`
+  return n ?? null
+}
+
+/** O evento agrupado de um lote: é ele que acorda a conferência e aparece na linha do tempo. */
+export async function anunciarLote(modelo: keyof typeof NOME_DO_MODELO, r: { cliente_id: string | null; resultados: (ResultadoProcessamento & { item: ItemGuardado })[] }, f: FacilidadesProcessamento) {
+  const novos = r.resultados.filter((x) => x.situacao === 'novo' && x.ref)
+  if (!novos.length) return
+  const ids = [...new Set(novos.map((x) => x.ref!))]
+  const porCliente = await f.tx`select n.cliente_id, c.nome, array_agg(n.id) as ids, array_agg(distinct n.competencia) as competencias from nota n join cliente c on c.escritorio_id = n.escritorio_id and c.id = n.cliente_id where n.id = any(${ids}) group by 1, 2`
+  for (const c of porCliente) {
+    const n = (c.ids as string[]).length
+    await f.evento({ nome: 'captura.documento.receber', texto: `${n} ${n === 1 ? 'documento novo' : 'documentos novos'} de ${NOME_DO_MODELO[modelo]}: ${c.nome}`, cliente_id: c.cliente_id, setor: 'notas', argumentos_resumo: { modelo, quantidade: n, nota_ids: c.ids, competencias: c.competencias } })
+  }
+}

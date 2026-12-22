@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { avisar } from '@heild/cofre'
 import type { Tx } from '@heild/processos'
-import { acharCapacidade, comEscritorio, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, FILAS_CONECTORES, lerCliente, mais, traduzirErro, type Dependencias, type Linha } from './base.ts'
-import { ErroConector, type Captura, type Cliente, type DefinicaoConector, type FacilidadesProcessamento, type ItemBruto, type ItemGuardado, type PedidoWebhook, type ResultadoProcessamento } from './contrato.ts'
+import { acharCapacidade, comEscritorio, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, facilidades, FILAS_CONECTORES, lerCliente, mais, traduzirErro, type Dependencias, type Linha } from './base.ts'
+import { ErroConector, type Captura, type Cliente, type DefinicaoConector, type ItemBruto, type ItemGuardado, type PedidoWebhook, type ResultadoProcessamento } from './contrato.ts'
 import { pedirNaFila } from './chamada.ts'
 import { cobrado, consumirRitmo, devolverCusto, reservarCusto } from './limites.ts'
 import { anotarFalha, anotarSucesso, avisarFilaMorta } from './saude.ts'
@@ -91,7 +91,7 @@ export async function executarCaptura(d: Dependencias, a: AlvoCaptura, o: { pedi
     for (;;) {
       const preparo = await comEscritorio(d.sql, a.escritorio_id, async (tx) => {
         cliente = await lerCliente(tx, k.cliente_id)
-        const credencial_id = await escolherCredencial(d, tx, def, cap, conexao, cliente?.id ?? null)
+        const credencial = await escolherCredencial(d, tx, def, cap, conexao, cliente?.id ?? null)
         let custo: number
         try {
           custo = await reservarCusto(d, tx, def, cap, conexao, cliente?.id ?? null, false)
@@ -101,12 +101,12 @@ export async function executarCaptura(d: Dependencias, a: AlvoCaptura, o: { pedi
           throw e
         }
         await consumirRitmo(d, tx, def, cap, conexao, cliente)
-        return { credencial_id, custo }
+        return { credencial, custo }
       })
       if ('recusa' in preparo) throw preparo.recusa
       let pagina
       try {
-        pagina = await cap.buscar(cursor, contexto(d, { def, cap, conexao, execucao_id, cliente, credencial_id: preparo.credencial_id!, tempo_ms: cap.tempo_ms ?? 60_000 }))
+        pagina = await cap.buscar(cursor, contexto(d, { def, cap, conexao, execucao_id, cliente, credencial: preparo.credencial!, tempo_ms: cap.tempo_ms ?? 60_000 }))
       } catch (e) {
         const erro = traduzirErro(e)
         if (preparo.custo && !cobrado(erro)) await comEscritorio(d.sql, a.escritorio_id, async (tx) => void (await devolverCusto(d, tx, conexao, k.cliente_id, preparo.custo)))
@@ -186,7 +186,7 @@ async function falharCaptura(d: Dependencias, a: AlvoCaptura, x: { def: Definica
       const manter = antes.situacao === 'pausado'
       await tx`
         update conexao_cursor set execucao_id = null, em_execucao_ate = null, tentativas = ${tentativas}, situacao = ${manter ? 'pausado' : cursor}, motivo = ${manter ? antes.motivo : cursor === 'pausado' ? 'credencial' : null},
-          proxima_em = coalesce(${proxima_em}, proxima_em), nao_antes_de = ${erro.codigo === 'LIMITE_EXTERNO' ? proxima_em : null}, ultima_falha_codigo = ${erro.codigo}, ultima_falha_texto = ${erro.message}
+          proxima_em = coalesce(${proxima_em}, proxima_em), nao_antes_de = ${erro.codigo === 'LIMITE_EXTERNO' ? proxima_em : null}, ultima_falha_codigo = ${erro.codigo}, ultima_falha_texto = ${erro.message}, cursor = coalesce(${erro.cursor ? tx.json(erro.cursor as never) : null}::jsonb, cursor)
         where conexao_id = ${a.conexao_id} and capacidade = ${a.capacidade} and alvo = ${a.alvo}`
     }
     await tx`
@@ -235,17 +235,14 @@ export async function processarPendentes(d: Dependencias, a: AlvoCaptura, o: { l
       select * from conexao_item where conexao_id = ${a.conexao_id} and capacidade = ${a.capacidade} and alvo = ${a.alvo} and situacao = 'recebido' and proxima_em <= ${d.agora()}
       order by ordem limit ${limite + 1} for update skip locked`
     res.resta = linhas.length > limite
-    const facilidades = (t: Tx): FacilidadesProcessamento => ({
-      tx: t,
-      agora: d.agora,
-      evento: (e) => d.eventos.gravar(t, ctxSistema(a.escritorio_id, def.nome), { nome: e.nome, ferramenta: e.ferramenta ?? e.nome, nivel: 'executar', resultado: 'ok', texto: e.texto, cliente_id: e.cliente_id ?? null, setor: e.setor ?? null, resultado_ref: e.resultado_ref ?? null, argumentos_resumo: e.argumentos_resumo, visivel: e.visivel }),
-      pedir: (p) => pedirNaFila(d, t, { escritorio_id: a.escritorio_id, conexao_id: a.conexao_id, conector: def.id, capacidade: p.capacidade, entrada: p.entrada, cliente_id: p.cliente_id === undefined ? (linhas[0]?.cliente_id ?? null) : p.cliente_id, depois: p.depois }),
-    })
+    const cliente_id = (linhas[0]?.cliente_id as string | null | undefined) ?? null
+    const doLote = (t: Tx) =>
+      facilidades(d, t, { escritorio_id: a.escritorio_id, def, cliente_id, pedir: (p) => pedirNaFila(d, t, { escritorio_id: a.escritorio_id, conexao_id: a.conexao_id, conector: def.id, capacidade: p.capacidade, entrada: p.entrada, cliente_id: p.cliente_id === undefined ? cliente_id : p.cliente_id, depois: p.depois }) })
     const feitos: (ResultadoProcessamento & { item: ItemGuardado })[] = []
     for (const l of linhas.slice(0, limite)) {
       const item: ItemGuardado = { id: l.id, escritorio_id: l.escritorio_id, conexao_id: l.conexao_id, cliente_id: l.cliente_id, id_externo: l.id_externo, tipo: l.tipo, metadados: l.metadados, conteudo: gunzipSync(l.conteudo_gz, { maxOutputLength: MAX_ITEM_BYTES }), recebido_em: l.recebido_em }
       try {
-        const r = await (tx as unknown as { savepoint: <T>(f: (t: Tx) => Promise<T>) => Promise<T> }).savepoint((t) => cap.processar(item, facilidades(t)))
+        const r = await (tx as unknown as { savepoint: <T>(f: (t: Tx) => Promise<T>) => Promise<T> }).savepoint((t) => cap.processar(item, doLote(t)))
         await tx`update conexao_item set situacao = ${r.situacao === 'novo' ? 'processado' : r.situacao}, ref = ${r.ref ?? null}, processado_em = ${d.agora()}, erro_codigo = null, erro_texto = null, tentativas = tentativas + 1 where id = ${l.id}`
         res.processados++
         res[r.situacao === 'novo' ? 'novos' : r.situacao === 'duplicado' ? 'duplicados' : 'ignorados']++
@@ -263,7 +260,7 @@ export async function processarPendentes(d: Dependencias, a: AlvoCaptura, o: { l
         }
       }
     }
-    if (feitos.length && cap.aoConcluirLote) await cap.aoConcluirLote({ cliente_id: linhas[0]!.cliente_id, resultados: feitos }, facilidades(tx))
+    if (feitos.length && cap.aoConcluirLote) await cap.aoConcluirLote({ cliente_id, resultados: feitos }, doLote(tx))
     if (res.resta) await d.enfileirar(tx, FILAS_CONECTORES.processar, a, { singleton: chaveDe(a) })
     return res
   })
@@ -291,9 +288,9 @@ export async function receberWebhook(d: Dependencias, conector: string, chave: s
   try {
     confere = await w.verificar(p, {
       hmac: async (o) => {
-        const credencial_id = await comEscritorio(d.sql, escritorio_id, (tx) => escolherCredencial(d, tx, def, { ...cap, credencial: cap.credencial ?? def.credenciais_aceitas }, conexao, null))
-        if (!credencial_id) return false
-        const r = await d.cofre.usar({ escritorio_id, credencial_id, conector: def.id, capacidade: w.capacidade, servico: cap.servico, cliente_id: null, uso: { tipo: 'verificar_hmac', ...o } })
+        const credencial = await comEscritorio(d.sql, escritorio_id, (tx) => escolherCredencial(d, tx, def, { ...cap, credencial: cap.credencial ?? def.credenciais_aceitas }, conexao, null))
+        if (!credencial) return false
+        const r = await d.cofre.usar({ escritorio_id, credencial_id: credencial.id, conector: def.id, capacidade: w.capacidade, servico: cap.servico, cliente_id: null, uso: { tipo: 'verificar_hmac', ...o } })
         return (r as { confere: boolean }).confere
       },
     })

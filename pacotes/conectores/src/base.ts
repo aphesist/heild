@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { pedirHttps, ErroCofre, type Credenciais, type OpcoesRede, type PedidoHttps, type UsoDoCofre } from '@heild/cofre'
 import type { Autenticacao, TipoCredencial } from '@heild/cofre/contrato'
 import { comEscritorio, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
-import { ErroConector, type Capacidade, type Cliente, type ContextoConector, type DefinicaoConector } from './contrato.ts'
+import { ErroConector, type Capacidade, type Cliente, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento } from './contrato.ts'
 
 export const FILAS_CONECTORES = {
   /** A cada minuto: varre o que venceu e põe nas filas abaixo. */
@@ -60,14 +60,20 @@ export function traduzirErro(e: unknown): ErroConector {
   return new ErroConector('INDISPONIVEL', 'O conector falhou de um jeito inesperado.')
 }
 
+export interface Escolhida {
+  id: string
+  nome: string | null
+  documento: string | null
+}
+
 /** O contexto que o conector recebe: rede só para os hosts dele, segredo só pelo cofre. */
-export function contexto(d: Dependencias, o: { def: DefinicaoConector; cap: Capacidade; conexao: Linha; execucao_id: string; cliente: Cliente | null; credencial_id: string | null; tempo_ms: number }): ContextoConector {
+export function contexto(d: Dependencias, o: { def: DefinicaoConector; cap: Capacidade; conexao: Linha; execucao_id: string; cliente: Cliente | null; credencial: Escolhida | null; tempo_ms: number }): ContextoConector {
   const hosts = o.conexao.ambiente === 'teste' ? (o.def.hosts_teste ?? []) : o.def.hosts
   const sinal = AbortSignal.timeout(o.tempo_ms)
   const inicio = Date.now()
   const usar = (uso: Parameters<UsoDoCofre['usar']>[0]['uso']) => {
-    if (!o.credencial_id) throw new ErroConector('CREDENCIAL', 'Esta chamada precisa de credencial e a conexão não tem.')
-    return d.cofre.usar({ escritorio_id: o.conexao.escritorio_id, credencial_id: o.credencial_id, conector: o.def.id, capacidade: o.cap.nome, servico: o.cap.servico, cliente_id: o.cliente?.id ?? null, uso })
+    if (!o.credencial) throw new ErroConector('CREDENCIAL', 'Esta chamada precisa de credencial e a conexão não tem.')
+    return d.cofre.usar({ escritorio_id: o.conexao.escritorio_id, credencial_id: o.credencial.id, conector: o.def.id, capacidade: o.cap.nome, servico: o.cap.servico, cliente_id: o.cliente?.id ?? null, uso })
   }
   const rodar = async <T>(f: () => Promise<T>): Promise<T> => {
     if (sinal.aborted) throw new ErroConector('INDISPONIVEL', `${o.def.nome} demorou demais.`)
@@ -82,6 +88,7 @@ export function contexto(d: Dependencias, o: { def: DefinicaoConector; cap: Capa
     conexao_id: o.conexao.id,
     execucao_id: o.execucao_id,
     cliente: o.cliente,
+    titular: o.credencial && { nome: o.credencial.nome, documento: o.credencial.documento },
     configuracao: o.conexao.configuracao,
     ambiente: o.conexao.ambiente,
     sinal,
@@ -106,12 +113,22 @@ export async function lerCliente(tx: Tx, cliente_id: string | null): Promise<Cli
   return { id: c.id, nome: c.nome, documento: c.documento }
 }
 
-export async function escolherCredencial(d: Dependencias, tx: Tx, def: DefinicaoConector, cap: Capacidade, conexao: Linha, cliente_id: string | null): Promise<string | null> {
+export async function escolherCredencial(d: Dependencias, tx: Tx, def: DefinicaoConector, cap: Capacidade, conexao: Linha, cliente_id: string | null): Promise<Escolhida | null> {
   if (!cap.credencial?.length) return null
   const l = await d.credenciais.escolher(tx, { tipos: cap.credencial as TipoCredencial[], cliente_id, credencial_id: conexao.credencial_id, destino: def.id })
   if (!l) throw new ErroConector('CREDENCIAL', cap.credencial.includes('a1_cliente') && cliente_id ? 'Este cliente ainda não tem certificado A1 ativo no cofre.' : `${def.nome} está sem credencial ativa.`)
   if (!(l.servicos_autorizados as string[]).includes(cap.servico)) throw new ErroConector('CREDENCIAL', 'O termo da credencial não autoriza este serviço.', { codigo_externo: 'SERVICO_NAO_AUTORIZADO' })
-  return l.id as string
+  return { id: l.id, nome: l.titular_nome, documento: l.titular_documento }
+}
+
+/** O que um conector pode fazer ao gravar: na transação do escritório, com evento e pedido para depois. */
+export function facilidades(d: Dependencias, tx: Tx, o: { escritorio_id: string; def: DefinicaoConector; cliente_id: string | null; pedir: FacilidadesProcessamento['pedir'] }): FacilidadesProcessamento {
+  return {
+    tx,
+    agora: d.agora,
+    evento: (e) => d.eventos.gravar(tx, ctxSistema(o.escritorio_id, o.def.nome), { nome: e.nome, ferramenta: e.ferramenta ?? e.nome, nivel: 'executar', resultado: 'ok', texto: e.texto, cliente_id: e.cliente_id === undefined ? o.cliente_id : e.cliente_id, setor: e.setor ?? null, resultado_ref: e.resultado_ref ?? null, argumentos_resumo: e.argumentos_resumo, visivel: e.visivel }),
+    pedir: o.pedir,
+  }
 }
 
 export { comEscritorio }

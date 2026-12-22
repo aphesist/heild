@@ -63,12 +63,15 @@ export class ErroConector extends Error {
   readonly tentar_de_novo_em: Date | null
   /** Código do fornecedor (cStat 656, HTTP 429), para o diagnóstico. */
   readonly codigo_externo: string | null
-  constructor(codigo: CodigoConector, mensagem: string, o: { tentar_de_novo_em?: Date | null; codigo_externo?: string | null } = {}) {
+  /** Captura: o cursor corrigido pela própria recusa (o 656 informa o NSU certo). Grava junto com a espera. */
+  readonly cursor: Record<string, unknown> | null
+  constructor(codigo: CodigoConector, mensagem: string, o: { tentar_de_novo_em?: Date | null; codigo_externo?: string | null; cursor?: Record<string, unknown> } = {}) {
     super(mensagem)
     this.name = 'ErroConector'
     this.codigo = codigo
     this.tentar_de_novo_em = o.tentar_de_novo_em ?? null
     this.codigo_externo = o.codigo_externo ?? null
+    this.cursor = o.cursor ?? null
   }
 }
 
@@ -86,6 +89,8 @@ export interface ContextoConector {
   readonly conexao_id: string
   readonly execucao_id: string
   readonly cliente: Cliente | null
+  /** De quem é a credencial escolhida (o CNPJ do certificado do escritório). Nunca o segredo. */
+  readonly titular: { nome: string | null; documento: string | null } | null
   /** Configuração da conexão (validada por `configuracao` da definição). */
   readonly configuracao: Record<string, unknown>
   readonly ambiente: 'producao' | 'teste'
@@ -150,6 +155,8 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
    * Sem ela, um envio em dúvida para em `em_duvida` e uma pessoa decide: nunca repete às cegas.
    */
   consultar?: (chave: string, entrada: z.output<E>, x: ContextoConector) => Promise<z.input<S> | null>
+  /** Grava o efeito na plataforma, na mesma transação que marca o envio como feito. Roda uma vez por chave. */
+  aoConcluir?: (r: { entrada: z.output<E>; dados: z.output<S>; cliente_id: string | null }, f: FacilidadesProcessamento) => Promise<void>
 }
 
 /** Um item que chegou de fora, como veio. */

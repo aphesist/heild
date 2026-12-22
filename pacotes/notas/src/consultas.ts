@@ -1,0 +1,170 @@
+import { ErroHeild, type Tx } from '@heild/processos'
+
+/** Leituras sobre `nota`. Só SQL do escritório da transação (RLS); nenhuma fala com fora. */
+
+const numero = (v: unknown) => Number(v ?? 0)
+export const DOCUMENTOS = { nfe: { conector: 'nfe_distribuicao', capacidade: 'nfe.distribuir', nome: 'NF-e' }, cte: { conector: 'cte_distribuicao', capacidade: 'cte.distribuir', nome: 'CT-e' }, nfse: { conector: 'adn_nfse', capacidade: 'nfse.distribuir', nome: 'NFS-e' } } as const
+export type Documento = keyof typeof DOCUMENTOS
+
+export interface FiltroNotas {
+  cliente_id: string
+  competencia?: string
+  modelo?: Documento
+  situacao?: string
+  busca?: string
+  depois_de?: string
+}
+
+const marca = (emitida: Date, id: string) => Buffer.from(JSON.stringify([emitida.toISOString(), id])).toString('base64url')
+function lerMarca(v: string | undefined): [string, string] | null {
+  if (!v) return null
+  try {
+    const [d, id] = JSON.parse(Buffer.from(v, 'base64url').toString()) as [string, string]
+    if (typeof id === 'string' && !Number.isNaN(Date.parse(d))) return [new Date(d).toISOString(), id]
+  } catch {
+    // cai no erro abaixo
+  }
+  throw new ErroHeild('CURSOR_INVALIDO', 'O cursor da lista não vale mais; comece do início.', 'depois_de')
+}
+
+const LINHAS = 20
+
+/** Totais do filtro e 20 linhas, da mais nova para a mais velha. O XML nunca sai por aqui. */
+export async function listarNotas(tx: Tx, sentido: 'entrada' | 'saida', f: FiltroNotas) {
+  const de = lerMarca(f.depois_de)
+  const busca = f.busca ? `%${f.busca.replaceAll(/[\\%_]/g, '\\$&')}%` : null
+  const onde = tx`cliente_id = ${f.cliente_id} and sentido = ${sentido}
+    and (${f.competencia ?? null}::text is null or competencia = ${f.competencia ?? null}) and (${f.modelo ?? null}::text is null or modelo = ${f.modelo ?? null}) and (${f.situacao ?? null}::text is null or situacao = ${f.situacao ?? null})
+    and (${busca}::text is null or ${sentido === 'entrada' ? tx`emitente_nome` : tx`destinatario_nome`} ilike ${busca} or numero = ${f.busca ?? null} or chave = ${f.busca ?? null})`
+  const linhas = await tx`
+    select id, modelo, chave, numero, serie, emitida_em, competencia, emitente_nome, emitente_documento, destinatario_nome, destinatario_documento, valor_centavos, situacao, completude, manifestacao, papel
+    from nota where ${onde} and (${de?.[0] ?? null}::timestamptz is null or (emitida_em, id) < (${de?.[0] ?? null}::timestamptz, ${de?.[1] ?? null}::text)) order by emitida_em desc, id desc limit ${LINHAS + 1}`
+  const pagina = linhas.slice(0, LINHAS)
+  const ultima = pagina.at(-1)
+  // Os totais são do filtro inteiro e só vão na primeira página.
+  const totais = de ? null : await tx`select modelo, count(*)::int as quantidade, coalesce(sum(valor_centavos) filter (where situacao = 'autorizada'), 0) as valor_centavos, count(*) filter (where situacao <> 'autorizada')::int as canceladas, count(*) filter (where completude = 'resumo')::int as so_resumo from nota where ${onde} group by modelo order by modelo`
+  return {
+    ...(totais ? { totais: totais.map((t) => ({ modelo: t.modelo, quantidade: t.quantidade, valor_centavos: numero(t.valor_centavos), canceladas: t.canceladas, so_resumo: t.so_resumo })) } : {}),
+    notas: pagina.map(({ emitida_em, valor_centavos, emitente_nome, emitente_documento, destinatario_nome, destinatario_documento, ...l }) => ({ ...l, emitida_em: (emitida_em as Date).toISOString(), valor_centavos: numero(valor_centavos), outra_parte: sentido === 'entrada' ? { nome: emitente_nome, documento: emitente_documento } : { nome: destinatario_nome, documento: destinatario_documento } })),
+    proximo: linhas.length > LINHAS && ultima ? marca(ultima.emitida_em as Date, ultima.id as string) : null,
+  }
+}
+
+export async function obterNota(tx: Tx, id: string) {
+  const [n] = await tx`select * from nota where id = ${id}`
+  if (!n) throw new ErroHeild('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
+  const eventos = await tx`select tipo, sequencia, descricao, registrado_em, protocolo from nota_evento where cliente_id = ${n.cliente_id} and chave = ${n.chave} order by registrado_em nulls first, sequencia limit 50`
+  const { escritorio_id: _, item_id, valor_centavos, ...resto } = n
+  return { ...resto, valor_centavos: numero(valor_centavos), original_guardado: Boolean(item_id), eventos: eventos.map((e) => ({ ...e })) }
+}
+
+/**
+ * Completude da competência (NFE-020 a 022): buracos na numeração das saídas, resumos sem o XML
+ * inteiro, trecho que a SEFAZ pulou e, quando informada, a receita declarada contra a das notas.
+ */
+export async function verificarCompletude(tx: Tx, e: { cliente_id: string; competencia: string; receita_declarada_centavos?: number }) {
+  // A série continua de um mês para o outro: o último número anterior entra na conta.
+  const buracos = await tx`
+    with s as (select distinct modelo, coalesce(serie, '') as serie, numero::bigint as n, competencia from nota where cliente_id = ${e.cliente_id} and sentido = 'saida' and papel in ('emitente', 'prestador') and competencia <= ${e.competencia} and numero ~ '^\\d{1,15}$'),
+      m as (select modelo, serie, n, competencia, lag(n) over (partition by modelo, serie order by n) as anterior from s)
+    select modelo, serie, (anterior + 1)::text as de, (n - 1)::text as ate, (n - anterior - 1)::float8 as faltam from m where competencia = ${e.competencia} and n > anterior + 1 order by modelo, serie, n limit 51`
+  const [t] = await tx`
+    select count(*)::int as notas, count(*) filter (where completude = 'resumo' and situacao = 'autorizada')::int as so_resumo,
+      coalesce(sum(valor_centavos) filter (where sentido = 'saida' and situacao = 'autorizada'), 0) as saidas, coalesce(sum(valor_centavos) filter (where sentido = 'entrada' and situacao = 'autorizada'), 0) as entradas
+    from nota where cliente_id = ${e.cliente_id} and competencia = ${e.competencia}`
+  const cursores = await tx`select capacidade, situacao, motivo, ultimo_sucesso_em, ultima_falha_texto, cursor->'lacuna' as lacuna from conexao_cursor where cliente_id = ${e.cliente_id} order by capacidade`
+  // Mês fechado só está completo se alguém consultou o órgão depois que ele acabou.
+  const [ano, mes] = e.competencia.split('-').map(Number) as [number, number]
+  const fim = new Date(Date.UTC(ano, mes, 1, 3))
+  const alertas: string[] = []
+  if (!cursores.length) alertas.push('Nenhuma captura automática ligada para este cliente.')
+  for (const c of cursores) {
+    const doc = Object.values(DOCUMENTOS).find((d) => d.capacidade === c.capacidade)?.nome ?? c.capacidade
+    if (c.situacao !== 'ativo') alertas.push(`Captura de ${doc} parada${c.ultima_falha_texto ? `: ${c.ultima_falha_texto as string}` : '.'}`)
+    else if (!c.ultimo_sucesso_em || (c.ultimo_sucesso_em as Date) < fim) alertas.push(`A captura de ${doc} ainda não consultou o órgão depois do fim do mês.`)
+    if (c.lacuna) alertas.push(`${doc}: os NSU ${(c.lacuna as { de: string }).de} a ${(c.lacuna as { ate: string }).ate} foram lidos por outro sistema e não chegaram aqui.`)
+  }
+  const saidas = numero(t!.saidas)
+  const diferenca = e.receita_declarada_centavos === undefined ? null : e.receita_declarada_centavos - saidas
+  const lista = buracos.slice(0, 50).map((b) => ({ ...b }))
+  return {
+    competencia: e.competencia, completa: !lista.length && !t!.so_resumo && !alertas.length && !diferenca,
+    notas: t!.notas, entradas_centavos: numero(t!.entradas), saidas_centavos: saidas,
+    /** Número que falta pode ter sido inutilizado: a pessoa confere antes de cobrar o cliente. */
+    buracos: lista, mais_buracos: buracos.length > 50, so_resumo: t!.so_resumo, alertas,
+    receita: diferenca === null ? null : { declarada_centavos: e.receita_declarada_centavos, notas_centavos: saidas, diferenca_centavos: diferenca },
+  }
+}
+
+type SituacaoCaptura = 'ok' | 'esperando_primeira' | 'com_falha' | 'parada' | 'desligada'
+const hora = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+const dia = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' })
+
+function quando(d: Date, agora: Date) {
+  const dias = Math.floor((agora.getTime() - d.getTime()) / 86_400_000)
+  return dia.format(d) === dia.format(agora) ? `hoje ${hora.format(d)}` : dias < 2 ? `${dia.format(d)} ${hora.format(d)}` : `há ${dias} dias`
+}
+
+/** "captura ok hoje 03:12 · NSU 18.442", "parada há 2 dias: certificado vencido" (08, ficha da captura). */
+export function fraseDaCaptura(k: Record<string, any>, agora: Date): { situacao: SituacaoCaptura; frase: string } {
+  const nsu = k.cursor?.ult_nsu ?? k.cursor?.nsu
+  const ate = nsu !== undefined && String(nsu) !== '0' ? ` · NSU ${BigInt(nsu as string).toLocaleString('pt-BR')}` : ''
+  const ultimo = k.ultimo_sucesso_em as Date | null
+  const causa = (k.ultima_falha_texto as string | null)?.replace(/\.$/, '') ?? null
+  if (k.situacao === 'pausado' && k.motivo === 'escritorio') return { situacao: 'desligada', frase: 'desligada pelo escritório' }
+  if (k.situacao !== 'ativo') return { situacao: 'parada', frase: `parada${ultimo ? ` desde ${quando(ultimo, agora)}` : ''}: ${causa ?? (k.motivo === 'credencial' ? 'falta um certificado ativo' : 'sem resposta do órgão')}` }
+  if (k.ultima_falha_codigo) return { situacao: 'com_falha', frase: `tentando de novo ${quando(k.proxima_em as Date, agora)}: ${causa}` }
+  if (!ultimo) return { situacao: 'esperando_primeira', frase: 'primeira consulta na fila' }
+  return { situacao: 'ok', frase: `captura ok ${quando(ultimo, agora)}${ate}` }
+}
+
+export async function saudeDaCaptura(tx: Tx, agora: Date, f: { cliente_id?: string; so_com_problema?: boolean; depois_de?: string }) {
+  const linhas = await tx`
+    select k.*, c.nome as cliente from conexao_cursor k join conexao x on x.escritorio_id = k.escritorio_id and x.id = k.conexao_id left join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id
+    where x.conector_id = any(${[...new Set(Object.values(DOCUMENTOS).map((d) => d.conector))]}) and (${f.cliente_id ?? null}::text is null or k.cliente_id = ${f.cliente_id ?? null})
+      and (not ${f.so_com_problema ?? false} or k.situacao = 'morta' or k.motivo = 'credencial' or k.ultima_falha_codigo is not null)
+      and (${f.depois_de ?? null}::text is null or k.alvo || ':' || k.capacidade > ${f.depois_de ?? null}) order by k.alvo || ':' || k.capacidade limit 101`
+  const pagina = linhas.slice(0, 100)
+  const ultima = pagina.at(-1)
+  return {
+    capturas: pagina.map((k) => ({ cliente_id: k.cliente_id, cliente: k.cliente ?? 'Escritório (autXML)', capacidade: k.capacidade, ...fraseDaCaptura(k, agora), ultimo_sucesso_em: k.ultimo_sucesso_em, proxima_em: k.proxima_em, pode_consultar_em: k.nao_antes_de && k.nao_antes_de > agora ? k.nao_antes_de : null, documentos: numero(k.itens_total), codigo: k.ultima_falha_codigo })),
+    proximo: linhas.length > 100 && ultima ? `${ultima.alvo as string}:${ultima.capacidade as string}` : null,
+  }
+}
+
+/** Por documento: o caminho da captura, a credencial que ele usa e quanto cobre (NFE-001, NFE-003; 08, 6.1). */
+export async function perfilDeCaptura(tx: Tx, agora: Date, cliente_id: string) {
+  const [cliente] = await tx`select documento from cliente where id = ${cliente_id}`
+  if (!cliente) throw new ErroHeild('NAO_ENCONTRADO', 'Cliente não encontrado.', 'cliente_id')
+  const cursores = await tx`select capacidade, situacao, motivo, cursor, ultimo_sucesso_em, ultima_falha_codigo, ultima_falha_texto, proxima_em from conexao_cursor where cliente_id = ${cliente_id} and capacidade = any(${Object.values(DOCUMENTOS).map((d) => d.capacidade)})`
+  const [autxml] = await tx`select situacao, motivo, cursor, ultimo_sucesso_em, ultima_falha_codigo, ultima_falha_texto, proxima_em from conexao_cursor where capacidade = 'nfe.distribuir_autxml' and cliente_id is null limit 1`
+  const [a1] = await tx`select id, valido_ate from credencial where cliente_id = ${cliente_id} and tipo = 'a1_cliente' and situacao = 'ativa' limit 1`
+  const desde = new Date(agora.getTime() - 90 * 86_400_000)
+  const [s] = await tx`
+    select count(*)::int as notas, count(*) filter (where origem = 'nfe_autxml')::int as autxml, coalesce(sum(vao), 0)::float8 as faltam from (
+      select origem, greatest(numero::bigint - lag(numero::bigint) over (partition by serie order by numero::bigint) - 1, 0) as vao
+      from nota where cliente_id = ${cliente_id} and modelo = 'nfe' and sentido = 'saida' and papel = 'emitente' and emitida_em > ${desde} and numero ~ '^\\d{1,15}$') x`
+  const peloA1 = (doc: Documento) => {
+    const k = cursores.find((c) => c.capacidade === DOCUMENTOS[doc].capacidade)
+    if (k && a1) return { caminho: 'a1_cliente' as const, credencial_id: a1.id as string, ...fraseDaCaptura(k, agora) }
+    return { caminho: null, credencial_id: null, situacao: 'pendente' as const, frase: 'falta o certificado A1 do cliente' }
+  }
+  const entradas = peloA1('nfe'), cte = peloA1('cte'), nfse = peloA1('nfse')
+  // A distribuição não devolve a nota a quem a emitiu: a saída vem do autXML do escritório.
+  const cobertura = s!.notas ? Math.round((s!.autxml / (s!.notas + Number(s!.faltam))) * 100) : null
+  const saidas = autxml
+    ? { caminho: 'autxml_escritorio' as const, credencial_id: null, ...fraseDaCaptura(autxml, agora), cobertura_percentual: cobertura }
+    : { caminho: null, credencial_id: null, situacao: 'pendente' as const, frase: 'falta o e-CNPJ do escritório e o CNPJ dele no autXML do emissor', cobertura_percentual: null }
+  return {
+    documentos: [
+      { documento: 'nfe_entrada', ...entradas },
+      { documento: 'nfe_saida', ...saidas },
+      { documento: 'cte', ...cte },
+      { documento: 'nfse', ...nfse },
+    ],
+    /** Entradas de NF-e só chegam pelo certificado do cliente: sem ele, é a pendência a abrir. */
+    precisa_de_a1: !a1,
+    a1_vence_em: a1?.valido_ate ?? null,
+    frase: [`NF-e entradas: ${a1 ? `A1 ${entradas.situacao === 'ok' || entradas.situacao === 'esperando_primeira' ? 'ativo' : entradas.frase}` : 'A1 pendente'}`, `saídas: ${autxml ? (cobertura === null ? 'autXML sem notas ainda' : `autXML em ${cobertura}% das notas`) : 'autXML pendente'}`, `NFS-e: ${a1 ? (nfse.situacao === 'ok' || nfse.situacao === 'esperando_primeira' ? 'A1 ativo' : nfse.frase) : 'A1 pendente'}`].join(' · '),
+  }
+}

@@ -1,0 +1,72 @@
+import { Cofre, GuardaMemoria, KmsLocal, type ServicoAutorizado } from '@heild/cofre'
+import { extensaoConectores, politicasDoCofre } from '@heild/conectores'
+import { comEscritorio, conectar, contextoDeIntegrante, criarProcessos, FornecedorDemonstracao, type ContextoExec } from '@heild/processos'
+import { pessoa, semear, type Semente } from '../../processos/testes/ambiente.ts'
+import { gerarA1 } from '../../cofre/testes/a1.ts'
+import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas, type DepositarOriginal, type DependenciasNotas } from '../src/index.ts'
+import type { Simulador } from './simulador.ts'
+
+export const URL_BANCO = process.env.DATABASE_URL!
+export { pessoa, type Semente }
+
+/** Espera a fila até a condição valer. */
+export async function esperar(ok: () => Promise<boolean>, ms = 15_000) {
+  for (const fim = Date.now() + ms; !(await ok()); ) {
+    if (Date.now() > fim) throw new Error('Tempo esgotado esperando a condição.')
+    await new Promise((r) => setTimeout(r, 100))
+  }
+}
+export const integrante = (a: Ambiente, esc: string, id: string) => comEscritorio(a.sql, esc, (tx) => contextoDeIntegrante(tx, esc, id, 'chat', null))
+
+/** O worker inteiro com as notas, sobre o banco de teste e o governo simulado, com relógio que o teste adianta. */
+export async function montar(m: Simulador, o: { workers?: boolean; depositar?: DepositarOriginal; fonte_aberta?: DependenciasNotas['fonte_aberta'] } = {}) {
+  const relogio = { adiantado: 0, agora: () => new Date(Date.now() + relogio.adiantado), passar: (segundos: number) => void (relogio.adiantado += segundos * 1000) }
+  m.estado.agora = relogio.agora
+  const conectores = conectoresDeNotas({ depositar: o.depositar })
+  const sql = conectar(URL_BANCO, 12)
+  const registros: Record<string, unknown>[] = []
+  let cofre: Cofre | null = null
+  const ext = extensaoConectores({ conectores, sem_agenda: true, agora: relogio.agora, rede: m.rede, registrar: (d) => void registros.push(d), cofre: { usar: (p) => cofre!.usar(p) as never } })
+  const p = await criarProcessos({ url: URL_BANCO, sql, fornecedor: new FornecedorDemonstracao(), procedimentos: procedimentosDeNotas, extensoes: [ext, extensaoNotas({ conectores: () => ext.conectores, fonte_aberta: o.fonte_aberta })], conectores: ext.paraOMotor })
+  cofre = new Cofre({ sql, eventos: p.eventos, kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), agora: relogio.agora, rede: m.rede })
+  if (o.workers) {
+    await sql`delete from pgboss.job`
+    await p.iniciarWorkers({ intervalo: 0.5 })
+  }
+  return { ...p, c: ext.conectores, cofre, relogio, registros, parar: async () => (await p.parar({ fecharSql: false }), await sql.end()) }
+}
+export type Ambiente = Awaited<ReturnType<typeof montar>>
+
+/** Escritório com o setor de Notas e uma pessoa nele. */
+export async function semearNotas(a: Ambiente): Promise<Semente & { admin: ContextoExec }> {
+  const s = await semear(a.sql)
+  await a.sql`insert into setor (escritorio_id, id, codigo, nome_padrao, nome_exibido, tem_equipe) values (${s.esc}, 'notas', 'notas', 'Notas', 'Notas', true)`
+  return { ...s, admin: await pessoa(a.sql, s.esc, 'u-admin', 'tela') }
+}
+
+export const TODOS: ServicoAutorizado[] = ['captura', 'manifestacao_ciencia', 'manifestacao_conclusiva']
+
+/** O cliente envia o A1 e aceita o termo. É tudo o que alguém faz para a captura ligar. */
+export async function comA1(a: Ambiente, s: Semente & { admin: ContextoExec }, o: { cliente_id?: string; cnpj?: string; ate?: Date; servicos?: ServicoAutorizado[]; tipo?: 'a1_cliente' | 'ecnpj_escritorio'; ligar?: boolean } = {}) {
+  const a1 = gerarA1({ cnpj: o.cnpj ?? s.cnpj, ate: o.ate })
+  const tipo = o.tipo ?? 'a1_cliente'
+  const d = await a.cofre.depositar(s.admin, { tipo, ...(tipo === 'a1_cliente' ? { cliente_id: o.cliente_id ?? s.cliente } : {}), pfx: a1.pfx, senha: a1.senha } as never)
+  const c = await a.c.credenciais.vincular(s.admin, { credencial_id: d.id, servicos_autorizados: o.servicos ?? TODOS, termo_versao: 'v1' })
+  // Com os workers no ar, é o evento `credencial.vincular` que liga (testado em `ferramentas.test.ts`).
+  if (o.ligar !== false) await a.c.ligarPelaCredencial(s.esc, c.id)
+  return { credencial: c, segredos: a1.segredos }
+}
+
+/** Faz à mão o que a agenda e os workers fazem: captura o que venceu, processa e envia o que foi pedido. */
+export async function rodar(a: Ambiente, esc: string) {
+  const agora = a.relogio.agora()
+  const capturas = []
+  for (const k of await a.sql`select escritorio_id, conexao_id, capacidade, alvo from conexao_cursor where escritorio_id = ${esc} and situacao <> 'pausado' and proxima_em <= ${agora} order by capacidade, alvo`) capturas.push({ capacidade: k.capacidade as string, ...(await a.c.capturar({ ...(k as never as Parameters<typeof a.c.capturar>[0]) })) })
+  for (const k of await a.sql`select distinct escritorio_id, conexao_id, capacidade, alvo from conexao_item where escritorio_id = ${esc} and situacao = 'recebido'`) while ((await a.c.processar({ ...(k as never as Parameters<typeof a.c.processar>[0]) })).resta);
+  for (const p of await a.sql`select escritorio_id, id as execucao_id from conexao_execucao where escritorio_id = ${esc} and tipo <> 'captura' and situacao = 'na_fila' order by criado_em`) await a.c.pedido(p as never)
+  return capturas
+}
+
+export const notas = (a: Ambiente, esc: string) => a.sql`select * from nota where escritorio_id = ${esc} order by modelo, sentido, numero::bigint`
+export const eventosDe = (a: Ambiente, esc: string, nome: string) => a.sql`select * from evento where escritorio_id = ${esc} and nome = ${nome} order by seq`
+export const doBanco = comEscritorio

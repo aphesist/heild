@@ -1,0 +1,290 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { ContextoExec } from '@heild/processos'
+import { comA1, doBanco, eventosDe, montar, notas, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
+import { chaveNFe, chaveNFSe, eventoNFSe, FORNECEDOR, nfse, procCTe, procEventoCTe, procEventoNFe, procNFe, resEvento, resNFe } from './documentos.ts'
+import { errosDoEsquema } from './esquema.ts'
+import { simulador, type Simulador } from './simulador.ts'
+
+let m: Simulador
+let a: Ambiente
+let s: Semente & { admin: ContextoExec }
+
+beforeAll(async () => {
+  m = await simulador()
+  a = await montar(m)
+})
+afterAll(async () => {
+  await a.parar()
+  await m.fechar()
+})
+beforeEach(async () => {
+  m.limpar()
+  a.relogio.adiantado = 0
+  s = await semearNotas(a)
+})
+
+/** Emissão recente, para caber no prazo da ciência. */
+const ha = (dias: number) => `${new Date(Date.now() - dias * 86_400_000).toISOString().slice(0, 11)}10:00:00-03:00`
+const compra = (numero: number, o: object = {}) => ({ destinatario: s.cnpj, numero, em: ha(2), ...o })
+const cursor = async (capacidade: string, esc = s.esc) => (await a.sql`select * from conexao_cursor where escritorio_id = ${esc} and capacidade = ${capacidade}`)[0]!
+const HORA = 3661
+
+describe('NF-e por NSU', () => {
+  it('com o A1 aceito e nada mais, os quatro caminhos do cliente ligam e a nota chega inteira', async () => {
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(1, { valor: 15_050 })))
+    m.publicar('cte', s.cnpj, 'procCTe_v4.00.xsd', procCTe({ remetente: FORNECEDOR, destinatario: s.cnpj, toma: '3', numero: 2, em: ha(2) }))
+    m.publicar('nfse', s.cnpj, 'NFSE', nfse({ prestador: s.cnpj, tomador: FORNECEDOR, numero: 3, em: ha(1) }))
+    await comA1(a, s)
+    const r = await rodar(a, s.esc)
+    expect(r.map((x) => [x.capacidade, x.situacao, x.novos])).toEqual([['cte.distribuir', 'ok', 1], ['nfe.distribuir', 'ok', 1], ['nfse.distribuir', 'ok', 1]])
+    expect((await notas(a, s.esc)).map((n) => [n.modelo, n.sentido, n.papel, n.completude, Number(n.valor_centavos)])).toEqual([['cte', 'entrada', 'tomador', 'completa', 5_000], ['nfe', 'entrada', 'destinatario', 'completa', 15_050], ['nfse', 'saida', 'prestador', 'completa', 100_000]])
+    // Um evento por lote, com a frase para a linha do tempo.
+    expect((await eventosDe(a, s.esc, 'captura.documento.receber')).map((e) => e.texto).sort()).toEqual(['1 documento novo de CT-e: Padaria Exemplo Ltda', '1 documento novo de NF-e: Padaria Exemplo Ltda', '1 documento novo de NFS-e: Padaria Exemplo Ltda'])
+  })
+
+  it('lote de 50 em 50 até o fim da fila; depois espera uma hora, e o cursor retoma de onde parou', async () => {
+    for (let i = 1; i <= 120; i++) m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(i)))
+    await comA1(a, s)
+    const [r] = (await rodar(a, s.esc)).filter((x) => x.capacidade === 'nfe.distribuir')
+    expect(r).toMatchObject({ situacao: 'ok', paginas: 3, novos: 120, repetidos: 0 })
+    expect(await notas(a, s.esc)).toHaveLength(120)
+    // Antes de uma hora ninguém pergunta, nem uma pessoa mandando.
+    const alvo = { escritorio_id: s.esc, conexao_id: (await cursor('nfe.distribuir')).conexao_id as string, capacidade: 'nfe.distribuir', alvo: s.cliente }
+    expect(await a.c.capturar(alvo, { pedido_por: 'u-admin' })).toMatchObject({ situacao: 'esperando', codigo: 'LIMITE_EXTERNO' })
+    expect(m.pedidos('nfe')).toHaveLength(3)
+    // O 137 (nada novo) também pede uma hora, e não anda com o cursor.
+    a.relogio.passar(HORA)
+    const antes = (await cursor('nfe.distribuir')).cursor
+    expect(await a.c.capturar(alvo)).toMatchObject({ situacao: 'ok', novos: 0 })
+    expect((await cursor('nfe.distribuir')).cursor).toEqual(antes)
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(121)))
+    a.relogio.passar(HORA)
+    expect(await a.c.capturar(alvo)).toMatchObject({ paginas: 1, novos: 1 })
+    expect(m.pedidos('nfe')).toHaveLength(5)
+  })
+
+  it('656: espera a hora inteira sem insistir, adota o NSU que a SEFAZ informou e anota o trecho pulado', async () => {
+    for (let i = 1; i <= 3; i++) m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(i)))
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    const meu = Number((await cursor('nfe.distribuir')).cursor.ult_nsu)
+    // Outro sistema do cliente consome a fila com o mesmo certificado.
+    const pulado = m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(4)))
+    m.fila('nfe', s.cnpj).entregue = pulado
+    a.relogio.passar(HORA)
+    const [r] = await rodar(a, s.esc).then((l) => l.filter((x) => x.capacidade === 'nfe.distribuir'))
+    expect(r).toMatchObject({ situacao: 'esperando', codigo: 'LIMITE_EXTERNO' })
+    const k = await cursor('nfe.distribuir')
+    expect(k).toMatchObject({ situacao: 'ativo', tentativas: 0, ultima_falha_codigo: 'LIMITE_EXTERNO', cursor: { ult_nsu: String(pulado), lacuna: { de: String(meu + 1), ate: String(pulado) } } })
+    expect((k.nao_antes_de as Date).getTime()).toBeGreaterThan(a.relogio.agora().getTime() + 3_590_000)
+    const feitos = m.pedidos('nfe').length
+    a.relogio.passar(1800)
+    await rodar(a, s.esc)
+    expect(m.pedidos('nfe')).toHaveLength(feitos)
+    // Passada a hora, volta ao normal sem ninguém mexer.
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(5)))
+    a.relogio.passar(1900)
+    await rodar(a, s.esc)
+    expect((await notas(a, s.esc)).map((n) => n.numero)).toEqual(['1', '2', '3', '5'])
+    expect(await cursor('nfe.distribuir')).toMatchObject({ ultima_falha_codigo: null })
+  })
+
+  it('a queda no meio não perde nem duplica: repete a página e reconhece o que já tem', async () => {
+    for (let i = 1; i <= 60; i++) m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(i)))
+    await comA1(a, s)
+    let n = 0
+    m.estado.antes = (p) => (p.caminho.includes('NFeDistribuicao') && ++n === 2 ? { status: 503 } : null)
+    expect((await rodar(a, s.esc)).find((x) => x.capacidade === 'nfe.distribuir')).toMatchObject({ situacao: 'falhou', codigo: 'INDISPONIVEL', novos: 50 })
+    expect(await notas(a, s.esc)).toHaveLength(50)
+    a.relogio.passar(120)
+    expect((await rodar(a, s.esc)).find((x) => x.capacidade === 'nfe.distribuir')).toMatchObject({ situacao: 'ok', novos: 10 })
+    // O mesmo documento de novo, com outro NSU: conta como repetido e não muda a nota.
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(1)))
+    a.relogio.passar(HORA)
+    await rodar(a, s.esc)
+    expect(await notas(a, s.esc)).toHaveLength(60)
+    expect((await a.sql`select situacao, count(*)::int as n from conexao_item where escritorio_id = ${s.esc} group by 1 order by 1`).map((x) => [x.situacao, x.n])).toEqual([['duplicado', 1], ['processado', 60]])
+  })
+
+  it('fila morta: documento estragado para sozinho, os outros seguem, e uma pessoa reprocessa', async () => {
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(1)))
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', 'CRU:AAAA')
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(3)))
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    expect((await notas(a, s.esc)).map((n) => n.numero)).toEqual(['1', '3'])
+    const parados = (await a.c.parados(s.admin, {})) as unknown as { itens?: unknown[] } | unknown[]
+    expect(JSON.stringify(parados)).toContain('formato que não conhecemos')
+    expect((await a.sql`select situacao from conexao_item where escritorio_id = ${s.esc} order by ordem`).map((x) => x.situacao)).toEqual(['processado', 'morta', 'processado'])
+  })
+
+  it('certificado de outro CNPJ (593) para a captura e avisa, sem ficar batendo na SEFAZ', async () => {
+    await comA1(a, s)
+    await a.sql`update cliente set documento = '99888777000166' where escritorio_id = ${s.esc} and id = ${s.cliente}`
+    const [r] = (await rodar(a, s.esc)).filter((x) => x.capacidade === 'nfe.distribuir')
+    expect(r).toMatchObject({ codigo: 'CREDENCIAL' })
+    a.relogio.passar(HORA)
+    const antes = m.pedidos('nfe').length
+    await rodar(a, s.esc)
+    expect(m.pedidos('nfe')).toHaveLength(antes)
+  })
+
+  it('certificado vencido: a captura para antes de falar com o órgão, o aviso sai, e o novo A1 religa do mesmo ponto', async () => {
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(1)))
+    await comA1(a, s, { ate: new Date(Date.now() + 2 * 86_400_000) })
+    await rodar(a, s.esc)
+    a.relogio.passar(3 * 86_400)
+    const antes = m.pedidos('nfe').length
+    await rodar(a, s.esc)
+    expect(m.pedidos('nfe')).toHaveLength(antes)
+    const k = await cursor('nfe.distribuir')
+    expect(k).toMatchObject({ situacao: 'pausado', motivo: 'credencial' })
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(2)))
+    await comA1(a, s, { ate: new Date(Date.now() + 300 * 86_400_000) })
+    await rodar(a, s.esc)
+    expect((await notas(a, s.esc)).map((n) => n.numero)).toEqual(['1', '2'])
+  })
+})
+
+describe('resumo, ciência e eventos', () => {
+  it('o resumo pede a ciência sozinho quando o termo autoriza; o XML inteiro chega depois e completa a mesma nota', async () => {
+    const n = compra(10, { valor: 9_900 })
+    m.publicar('nfe', s.cnpj, 'resNFe_v1.01.xsd', resNFe(n))
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    expect([...m.eventos.values()]).toEqual([{ tipo: '210210', documento: s.cnpj, justificativa: null }])
+    expect((await notas(a, s.esc))[0]).toMatchObject({ completude: 'resumo', manifestacao: 'ciencia', papel: 'destinatario', destinatario_documento: s.cnpj })
+    // A distribuição devolve a própria ciência e o documento inteiro.
+    m.publicar('nfe', s.cnpj, 'resEvento_v1.01.xsd', resEvento({ ...n }, '210210', 'Ciencia da Operacao'))
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(n))
+    a.relogio.passar(HORA)
+    await rodar(a, s.esc)
+    const todas = await notas(a, s.esc)
+    expect(todas).toHaveLength(1)
+    expect(todas[0]).toMatchObject({ completude: 'completa', manifestacao: 'ciencia', chave: chaveNFe(n) })
+    expect(todas[0]!.tributos).toMatchObject({ produtos: 9_900 })
+    expect(m.eventos.size).toBe(1)
+  })
+
+  it('sem a autorização no termo, com o prazo passado ou com a nota cancelada, ninguém dá ciência', async () => {
+    m.publicar('nfe', s.cnpj, 'resNFe_v1.01.xsd', resNFe(compra(1)))
+    await comA1(a, s, { servicos: ['captura'] })
+    await rodar(a, s.esc)
+    const o = await semearNotas(a)
+    m.publicar('nfe', o.cnpj, 'resNFe_v1.01.xsd', resNFe({ destinatario: o.cnpj, numero: 2, em: ha(30) }))
+    m.publicar('nfe', o.cnpj, 'resNFe_v1.01.xsd', resNFe({ destinatario: o.cnpj, numero: 3, em: ha(1) }, { situacao: '3' }))
+    await comA1(a, o)
+    await rodar(a, o.esc)
+    expect(m.eventos.size).toBe(0)
+    expect((await notas(a, o.esc)).map((n) => n.situacao)).toEqual(['autorizada', 'cancelada'])
+  })
+
+  it('a ciência que entrou e perdeu a resposta não sai duas vezes: a repetição volta 573 e vale como feita', async () => {
+    m.publicar('nfe', s.cnpj, 'resNFe_v1.01.xsd', resNFe(compra(1)))
+    await comA1(a, s)
+    m.estado.derrubar_evento = true
+    await rodar(a, s.esc)
+    m.estado.derrubar_evento = false
+    a.relogio.passar(600)
+    await rodar(a, s.esc)
+    expect(m.eventos.size).toBe(1)
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('ciencia')
+    expect((await a.sql`select resposta from conexao_execucao where escritorio_id = ${s.esc} and tipo = 'envio'`).map((x) => (x.resposta as { repetido?: boolean } | null)?.repetido)).toEqual([true])
+  })
+
+  it('cancelamento muda a nota, antes ou depois dela, e aparece na linha do tempo; a de cima não volta atrás', async () => {
+    const n1 = compra(1), n2 = compra(2)
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(n1))
+    m.publicar('nfe', s.cnpj, 'procEventoNFe_v1.00.xsd', procEventoNFe(n1))
+    m.publicar('nfe', s.cnpj, 'resEvento_v1.01.xsd', resEvento(n2, '110111', 'Cancelamento'))
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(n2))
+    const frete = { remetente: FORNECEDOR, destinatario: s.cnpj, toma: '3' as const, numero: 3, em: ha(2) }
+    m.publicar('cte', s.cnpj, 'procCTe_v4.00.xsd', procCTe(frete))
+    m.publicar('cte', s.cnpj, 'procEventoCTe_v4.00.xsd', procEventoCTe(frete))
+    const servico = { prestador: FORNECEDOR, tomador: s.cnpj, numero: 4, em: ha(1) }
+    m.publicar('nfse', s.cnpj, 'NFSE', nfse(servico))
+    m.publicar('nfse', s.cnpj, 'EVENTO', eventoNFSe(servico))
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    expect((await notas(a, s.esc)).map((n) => [n.modelo, n.numero, n.situacao])).toEqual([['cte', '3', 'cancelada'], ['nfe', '1', 'cancelada'], ['nfe', '2', 'cancelada'], ['nfse', '4', 'cancelada']])
+    expect((await notas(a, s.esc))[3]).toMatchObject({ chave: chaveNFSe(servico), sentido: 'entrada', papel: 'tomador' })
+    expect((await eventosDe(a, s.esc, 'nota.cancelar')).length).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('autXML e NFS-e', () => {
+  it('uma conexão do escritório serve todos os clientes: a saída vai para o emitente dela, a de quem não é cliente é ignorada', async () => {
+    const escritorio = `${s.cnpj.slice(0, 8)}000271`.replace(/^../, '55')
+    await a.sql`update escritorio set cnpj = ${escritorio} where id = ${s.esc}`
+    await a.sql`insert into cliente (escritorio_id, id, tipo, codigo, documento, nome, estado_ciclo, estado_ciclo_desde, regime) values (${s.esc}, 'c-2', 'pj', '002', '22.333.444/0001-55', 'Mercado Dois', 'ativo', '2024-01-01', 'simples')`
+    m.publicar('nfe', escritorio, 'procNFe_v4.00.xsd', procNFe({ emitente: s.cnpj, destinatario: '99999999000199', numero: 1, em: ha(1), autxml: escritorio }))
+    // Venda de um cliente para o outro: é saída de um e entrada do outro.
+    m.publicar('nfe', escritorio, 'procNFe_v4.00.xsd', procNFe({ emitente: '22333444000155', destinatario: s.cnpj, numero: 2, em: ha(1), autxml: escritorio }))
+    m.publicar('nfe', escritorio, 'procNFe_v4.00.xsd', procNFe({ emitente: FORNECEDOR, destinatario: '99999999000199', numero: 3, em: ha(1), autxml: escritorio }))
+    await comA1(a, s, { tipo: 'ecnpj_escritorio', cnpj: escritorio, servicos: ['captura'] })
+    const r = await rodar(a, s.esc)
+    expect(r.map((x) => [x.capacidade, x.novos])).toEqual([['nfe.distribuir_autxml', 3]])
+    expect((await notas(a, s.esc)).map((n) => [n.cliente_id, n.sentido, n.numero, n.origem])).toEqual([[s.cliente, 'entrada', '2', 'nfe_autxml'], [s.cliente, 'saida', '1', 'nfe_autxml'], ['c-2', 'saida', '2', 'nfe_autxml']])
+  })
+
+  it('NF-e de entrada emitida pelo próprio cliente (tpNF 0) é entrada dele', async () => {
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe({ emitente: s.cnpj, destinatario: FORNECEDOR, numero: 1, em: ha(1), tpNF: '0' }))
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    expect((await notas(a, s.esc))[0]).toMatchObject({ sentido: 'entrada', papel: 'emitente' })
+  })
+
+  it('ADN: mais de um lote, fila vazia (404 com corpo), 429 com Retry-After e endereço que mudou (404 sem corpo)', async () => {
+    for (let i = 1; i <= 55; i++) m.publicar('nfse', s.cnpj, 'NFSE', nfse({ prestador: s.cnpj, tomador: FORNECEDOR, numero: i, em: ha(1) }))
+    await comA1(a, s)
+    const nfseDe = async () => (await rodar(a, s.esc)).find((x) => x.capacidade === 'nfse.distribuir')
+    expect(await nfseDe()).toMatchObject({ situacao: 'ok', paginas: 2, novos: 55 })
+    a.relogio.passar(HORA)
+    expect(await nfseDe()).toMatchObject({ situacao: 'ok', paginas: 1, novos: 0 })
+    a.relogio.passar(HORA)
+    m.estado.antes = (p) => (p.caminho.startsWith('/contribuintes') ? { status: 429, cabecalhos: { 'retry-after': '120' } } : null)
+    expect(await nfseDe()).toMatchObject({ situacao: 'esperando', codigo: 'LIMITE_EXTERNO' })
+    a.relogio.passar(121)
+    m.estado.antes = (p) => (p.caminho.startsWith('/contribuintes') ? { status: 404, corpo: '<html>Not found</html>' } : null)
+    expect(await nfseDe()).toMatchObject({ codigo: 'ESQUEMA_EXTERNO' })
+    expect((await cursor('nfse.distribuir')).cursor.nsu).toBeGreaterThan(0)
+  })
+})
+
+describe('isolamento e segredo', () => {
+  it('dois escritórios com o mesmo CNPJ: cada um tem o seu cursor e as suas notas, e nenhum vê as do outro', async () => {
+    const o = await semearNotas(a)
+    await a.sql`update cliente set documento = ${s.cnpj} where escritorio_id = ${o.esc}`
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(1)))
+    await comA1(a, s)
+    await comA1(a, o, { cnpj: s.cnpj })
+    await rodar(a, s.esc)
+    expect(await notas(a, o.esc)).toHaveLength(0)
+    expect(await doBanco(a.sql, o.esc, (tx) => tx`select 1 from nota`)).toHaveLength(0)
+    expect(await doBanco(a.sql, s.esc, (tx) => tx`select 1 from nota`)).toHaveLength(1)
+    // O papel da API não escreve no escritório alheio nem com o id certo.
+    await expect(doBanco(a.sql, o.esc, (tx) => tx`insert into nota (escritorio_id, cliente_id, modelo, chave, sentido, papel, completude, origem) values (${s.esc}, ${s.cliente}, 'nfe', 'x', 'entrada', 'destinatario', 'completa', 'x')`)).rejects.toThrow(/row-level security/)
+    // A SEFAZ conta por CNPJ, não por escritório: o segundo espera a hora dele e não perde o lugar.
+    expect((await rodar(a, o.esc)).find((x) => x.capacidade === 'nfe.distribuir')).toMatchObject({ situacao: 'esperando', codigo: 'LIMITE_EXTERNO' })
+  })
+
+  it('nada do certificado aparece no banco, nos registros nem no que sai para o órgão', async () => {
+    m.publicar('nfe', s.cnpj, 'resNFe_v1.01.xsd', resNFe(compra(1)))
+    const { segredos } = await comA1(a, s)
+    await rodar(a, s.esc)
+    const saiu = m.pedidos('nfe').map((p) => p.corpo.toString()).join('\n') + JSON.stringify(a.registros)
+    const banco: string[] = []
+    for (const { tablename: t } of await a.sql`select tablename from pg_tables where schemaname = 'public' and exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = tablename and c.column_name = 'escritorio_id')`) banco.push(JSON.stringify(await a.sql`select to_jsonb(t) as l from ${a.sql(t as string)} t where escritorio_id = ${s.esc}`))
+    for (const x of segredos) {
+      expect(saiu).not.toContain(x)
+      expect(banco.join('\n')).not.toContain(x)
+    }
+  })
+})
+
+it('tudo o que saiu e voltou da SEFAZ nesta rodada passa no XSD oficial', async () => {
+  for (const [xsd, l] of [['nfe/distDFeInt_v1.01.xsd', m.xmls.distDFeInt], ['nfe/retDistDFeInt_v1.01.xsd', m.xmls.retDistDFeInt], ['nfe/envConfRecebto_v1.00.xsd', m.xmls.envEvento], ['nfe/retEnvConfRecebto_v1.00.xsd', m.xmls.retEnvEvento]] as const) {
+    expect(l.size, xsd).toBeGreaterThan(0)
+    expect(await errosDoEsquema(xsd, [...l].slice(0, 25)), xsd).toEqual([])
+  }
+})

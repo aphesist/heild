@@ -53,7 +53,8 @@ export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date;
   const p12 = forge.pkcs12.toPkcs12Asn1(t.chave, [t.cert, AC_TESTE.cert], senha, { algorithm: o.algoritmo ?? '3des' })
   const pem = pki.privateKeyToPem(t.chave)
   const miolo = pem.split('\n').filter((l) => !l.startsWith('-') && l.trim().length > 20).map((l) => l.trim())
-  return { pfx: Buffer.from(asn1.toDer(p12).getBytes(), 'binary'), senha, segredos: [senha, miolo[3]!, miolo[9]!, t.chave.d.toString(16).slice(0, 40)] }
+  // As primeiras linhas são o módulo RSA, que é público e viaja no certificado: segredo é daí para a frente.
+  return { pfx: Buffer.from(asn1.toDer(p12).getBytes(), 'binary'), senha, segredos: [senha, miolo[9]!, miolo[14]!, t.chave.d.toString(16).slice(0, 40)] }
 }
 
 export interface PedidoRecebido {
