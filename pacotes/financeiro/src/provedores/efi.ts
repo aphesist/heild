@@ -48,7 +48,9 @@ const PixRecebido = z.looseObject({
 })
 
 export const efi: Provedor = {
-  conferido: true,
+  // Faltam conferir na homologação: caminho e valores da consulta do aviso de boleto, formato de erro
+  // da API Cobranças e o CNPJ do devedor no Pix (BE-E7B.md, roteiro da Efí). Até lá, só em teste.
+  conferido: false,
   // A Efí não assina o aviso: a prova é o mTLS (na borda) e o endereço secreto.
   cabecalho_segredo: null,
   conector: conectorDeCobranca({

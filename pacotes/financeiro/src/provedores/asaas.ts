@@ -39,6 +39,9 @@ const Evento = z.looseObject({
 const PAGO = new Set(['PAYMENT_RECEIVED'])
 const ESTORNO = new Set(['PAYMENT_REFUNDED', 'PAYMENT_RECEIVED_IN_CASH_UNDONE'])
 
+/** Dinheiro que volta em parte, contestação ou cobrança apagada no painel: uma pessoa olha. */
+const CONFERIR = new Set(['PAYMENT_PARTIALLY_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE', 'PAYMENT_DELETED'])
+
 export const asaas: Provedor = {
   conferido: true,
   cabecalho_segredo: 'asaas-access-token',
@@ -77,7 +80,7 @@ export const asaas: Provedor = {
     const v = Evento.parse(corpo)
     const p = v.payment
     // PAYMENT_CONFIRMED não baixa: no Pix pode ficar bloqueado por até 72 h. Vale o PAYMENT_RECEIVED.
-    const tipo: AvisoPagamento['tipo'] = !p ? 'ignorado' : PAGO.has(v.event) ? 'pago' : ESTORNO.has(v.event) ? 'estornado' : 'ignorado'
+    const tipo: AvisoPagamento['tipo'] = !p ? 'ignorado' : PAGO.has(v.event) ? 'pago' : ESTORNO.has(v.event) ? 'estornado' : CONFERIR.has(v.event) ? 'conferir' : 'ignorado'
     const valor = deReais(p?.value)
     return [{
       tipo, id_pagamento: `asaas:${p?.id ?? createHash('sha256').update(v.id).digest('hex')}`, chave: p?.externalReference ?? null, id_externo: p?.id ?? null, valor_centavos: valor,

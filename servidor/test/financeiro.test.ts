@@ -27,6 +27,7 @@ let fernanda: string // Administradora
 let joao: string // Gestor, sem o Financeiro
 let fabia: string // Gestora do Financeiro
 let conexao: { id: string; caminho: string }
+let inicio: Date
 
 const f = (t: string, nome: string, e: Record<string, unknown>, o?: Parameters<typeof ferramenta>[4]) => ferramenta(app, t, nome, e, o)
 const ok = (r: Chamada) => {
@@ -67,6 +68,7 @@ async function cobrar(o: { cliente_id?: string; valor?: number; vencimento?: str
 }
 
 beforeAll(async () => {
+  inicio = (await um(adm`select now() as t`)).t as Date
   definirRelogio(() => new Date('2026-11-23T15:00:00Z'))
   dono = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao() })
   p = await ligarProcessos(sqlApi())
@@ -90,6 +92,8 @@ afterAll(async () => {
   const r = await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${fernanda}` } })
   await adm`delete from vinculo_setor where escritorio_id = ${ESC} and usuario_id = 'u-fabia'`
   await adm`delete from usuario where escritorio_id = ${ESC} and id = 'u-fabia'`
+  // Os jobs daqui não têm worker: sem isto, o despachante do próximo arquivo começa atrasado.
+  await adm`delete from pgboss.job where state = 'created' and created_on >= ${inicio} and (name = 'evento.despachar' or name like 'financeiro.%')`
   await app.close()
   await desligarProcessos(p)
   await dono.parar()
@@ -216,6 +220,16 @@ describe('emissão', () => {
   })
 })
 
+describe('conexão', () => {
+  it('segredo não entra; adaptador ainda não conferido por inteiro não ativa em produção; uma ativa por vez', async () => {
+    const e = { nome: 'Outra', ambiente: 'teste', situacao: 'pausada', conexao_ref: 'cx-9' }
+    expect((await f(fernanda, 'conexao_cobranca.configurar', { ...e, provedor: 'efi', configuracao: { client_secret: 'x' } })).status).toBe(400)
+    for (const provedor of ['efi', 'inter']) expect((await f(fernanda, 'conexao_cobranca.configurar', { ...e, provedor, ambiente: 'producao', situacao: 'ativa' })).corpo.mensagem).toContain('não ativa em produção')
+    expect((await f(fernanda, 'conexao_cobranca.configurar', { ...e, provedor: 'inter', situacao: 'ativa' })).corpo.mensagem).toContain('já está ativa')
+    expect((await f(fabia, 'conexao_cobranca.configurar', { ...e, provedor: 'inter' })).status).toBe(403)
+  })
+})
+
 describe('webhook', () => {
   it('sem o segredo certo, sem endereço certo ou fora do formato: recusa sem gravar nada', async () => {
     const c = await cobrar()
@@ -269,6 +283,14 @@ describe('webhook', () => {
     await aviso(asaas.evento('PAYMENT_REFUNDED', b.chave, { valor: 1100, id: 'evt_estorno_de_novo' }))
     expect(await cobranca(b.id)).toMatchObject({ situacao: 'emitida', valor_pago: 0, paga_em: null })
     expect((await emissoes(b.id))[0]).toMatchObject({ situacao: 'falhou', erro_codigo: 'ESTORNADA' })
+  })
+  it('devolução parcial, contestação e cobrança apagada no painel vão para uma pessoa; a apagada por nós, não', async () => {
+    const c = await cobrar()
+    await aviso(asaas.evento('PAYMENT_RECEIVED', c.chave))
+    await aviso(asaas.evento('PAYMENT_PARTIALLY_REFUNDED', c.chave))
+    await aviso(asaas.evento('PAYMENT_DELETED', c.chave))
+    expect((await cobranca(c.id)).situacao).toBe('paga')
+    expect(await adm`select id from notificacao where escritorio_id = ${ESC} and id like ${`fin-conferir-${c.emissao}%`}`).toEqual([{ id: `fin-conferir-${c.emissao}-PAYMENT_PARTIALLY_REFUNDED` }])
   })
   it('dinheiro sem cobrança (ou de cobrança já paga) vira recebimento solto, que uma pessoa liga', async () => {
     const a = await cobrar()

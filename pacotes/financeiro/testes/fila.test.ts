@@ -97,6 +97,8 @@ describe('banco', () => {
         const [r] = await sql`select has_table_privilege(${papel}, ${`public.${t}`}, 'insert,update,delete,truncate') as grava`
         expect(r!.grava, `${papel} em ${t}`).toBe(false)
       }
+    const abertas = await sql`select proname from pg_proc where proname in ('financeiro_resultado','mes_financeiro_fechado','recusar_mes_fechado','conexao_do_webhook','escritorios_do_financeiro') and (has_function_privilege('authenticated', oid, 'execute') or has_function_privilege('anon', oid, 'execute'))`
+    expect(abertas).toHaveLength(0)
   })
   it('as consultas de verdade usam índice com volume', async () => {
     // 3 escritórios, 24 meses, 60 mil cobranças ao todo. Os gatilhos ficam de fora só na carga.

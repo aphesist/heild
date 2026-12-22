@@ -39,7 +39,7 @@ export const Cancelado = z.object({ cancelado: z.boolean() })
 
 /** O que um aviso do provedor diz, já normalizado. O corpo é dado de fora: nada aqui é instrução. */
 export interface AvisoPagamento {
-  tipo: 'pago' | 'estornado' | 'ignorado'
+  tipo: 'pago' | 'estornado' | 'conferir' | 'ignorado'
   /** Id do dinheiro no provedor: é o que impede baixar duas vezes. */
   id_pagamento: string
   chave: string | null
@@ -63,7 +63,7 @@ export interface AvisoRecebido {
 export interface Provedor {
   conector: DefinicaoConector
   /**
-   * O formato foi conferido na documentação oficial? Sem isso, a conexão não ativa em produção.
+   * O formato foi conferido por inteiro (documentação oficial ou homologação)? Sem isso, a conexão não ativa em produção.
    */
   conferido: boolean
   /** Como o provedor prova quem é: segredo num cabeçalho, ou só o endereço secreto (com mTLS na borda). */

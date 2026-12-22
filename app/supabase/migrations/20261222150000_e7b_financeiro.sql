@@ -342,6 +342,16 @@ language sql stable set search_path = public as $$
   )
 $$;
 
+-- Só a API chama: nada disto fica ao alcance de quem entra direto no banco.
+do $$
+declare f text;
+begin
+  foreach f in array array['mes_financeiro_fechado(text, text)', 'recusar_mes_fechado(text)', 'financeiro_resultado(text, text)'] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', f);
+    execute format('grant execute on function public.%s to api_executor', f);
+  end loop;
+end $$;
+
 create or replace function public.fechar_mes_com_trava() returns trigger
 language plpgsql as $$
 begin

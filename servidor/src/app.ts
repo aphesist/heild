@@ -304,11 +304,12 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
   })
 
   // E7-B: aviso do provedor de cobrança. Sem sessão: quem prova quem é são o endereço e o segredo.
-  // Corpo cru (a Efí manda formulário), com leitor próprio, só neste escopo.
+  // Corpo cru (a Efí manda formulário), com leitor próprio, só neste escopo. O endereço é segredo:
+  // não vai ao log.
   app.register(async (w) => {
     w.removeAllContentTypeParsers()
     w.addContentTypeParser('*', { parseAs: 'string' }, (_req, corpo, pronto) => pronto(null, corpo))
-    w.post('/v1/webhooks/cobranca/:endereco', { bodyLimit: TETO_CORPO }, async (req, rep) => {
+    w.post('/v1/webhooks/cobranca/:endereco', { bodyLimit: TETO_CORPO, logLevel: 'warn', logSerializers: { req: (r) => ({ method: r.method, url: '/v1/webhooks/cobranca/:endereco' }) } }, async (req, rep) => {
       if (consumir(`webhook:${req.ip}`, LIMITES.webhook)) return rep.code(429).send({ recebido: false })
       if (!b2) return rep.code(503).send({ recebido: false })
       const r = await receberWebhook({ sql: sql as never, boss: b2.boss }, { endereco: (req.params as { endereco: string }).endereco, cabecalhos: req.headers, corpo: typeof req.body === 'string' ? req.body : '', tipo: req.headers['content-type'] ?? '' })

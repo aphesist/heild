@@ -173,10 +173,16 @@ async function aplicarAviso(b: Base, tx: Tx, esc: string, cx: L, a: AvisoPagamen
   // Dois avisos do mesmo dinheiro esperam a vez aqui: nunca duas baixas.
   await tx`select pg_advisory_xact_lock(hashtextextended(${`recebimento|${esc}|${a.id_pagamento}`}, 0))`
   const [m] = await tx`
-    select id, cobranca_id, parcela_id, cliente_id from emissao_cobranca
+    select id, cobranca_id, parcela_id, cliente_id, situacao from emissao_cobranca
     where (chave = ${a.chave ?? ''}) or (conexao_id = ${cx.conexao_id} and id_externo = ${a.id_externo ?? ''}) order by (chave = ${a.chave ?? ''}) desc limit 1`
   const c = m ? await travar(tx, m.cobranca_id) : null
   const [antes] = await tx`select * from recebimento where id_externo = ${a.id_pagamento} for update`
+  if (a.tipo === 'conferir') {
+    // A cobrança apagada lá por nós mesmos (cancelamento, 2ª via) não é novidade.
+    if (!m || (a.detalhe === 'PAYMENT_DELETED' && !['emitida', 'emitindo', 'em_duvida'].includes(m.situacao))) return `${a.detalhe}: nada a fazer`
+    await avisar(tx, esc, { id: `fin-conferir-${m.id}-${a.detalhe}`, cliente_id: m.cliente_id, titulo: 'Confira uma cobrança no provedor', corpo: `${c?.numero ?? 'Uma cobrança'}: ${a.detalhe === 'PAYMENT_DELETED' ? 'foi apagada no painel do provedor' : a.detalhe === 'PAYMENT_PARTIALLY_REFUNDED' ? 'parte do pagamento foi devolvida' : 'o pagamento foi contestado'}. Nada mudou aqui: decida como fica.`, acao: { modulo: 'financeiro', cobranca_id: m.cobranca_id } })
+    return `${a.detalhe}: foi para uma pessoa`
+  }
   if (a.tipo === 'pago') {
     if (antes) return `pagamento já registrado (${antes.situacao})`
     if (a.valor_centavos <= 0) return 'pagamento sem valor: ignorado'

@@ -60,6 +60,8 @@ export function portaLocal(o: { conectores: DefinicaoConector[]; http: ContextoC
           if (u.protocol !== 'https:' || !hosts.has(u.hostname)) throw new ErroConector('RECUSADO', `Host fora da lista do conector: ${u.hostname}`)
           return o.http(r)
         },
+        // Campo que o contrato ganha no branch da E4-A: assim compila antes e depois da junção.
+        ...{ titular: null },
         assinarXml: () => Promise.reject(new ErroConector('CREDENCIAL', 'Sem cofre na execução local.')),
       }
       const bruto: unknown = cap.tipo === 'envio' ? await cap.executar(e.data as never, { ...x, chave: cap.chave(e.data as never) }) : await cap.executar(e.data as never, x)
