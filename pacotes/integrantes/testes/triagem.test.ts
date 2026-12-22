@@ -20,6 +20,19 @@ const SP = 'America/Sao_Paulo'
 const EXPEDIENTE = '2026-11-16T14:00:00-03:00'
 /** Sábado, 21/11/2026, 10h: fora do horário padrão. */
 const SABADO = '2026-11-21T10:00:00-03:00'
+/**
+ * O próximo sábado às 10h de São Paulo e a segunda seguinte às 8h, contados do relógio de verdade.
+ * O teste do horário ligado enfileira a retomada para a abertura: com data fixa no passado, a fila
+ * roda a retomada na hora, com o relógio de verdade, e o resultado passa a depender do dia em que o teste roda.
+ */
+function fimDeSemanaQueVem() {
+  const dia = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: SP }).format(d)
+  let d = new Date()
+  do d = new Date(d.getTime() + 86_400_000)
+  while (new Intl.DateTimeFormat('en-US', { timeZone: SP, weekday: 'short' }).format(d) !== 'Sat')
+  const segunda = new Date(d.getTime() + 2 * 86_400_000)
+  return { sabado: `${dia(d)}T10:00:00-03:00`, segunda: `${dia(segunda)}T08:00:00-03:00` }
+}
 
 beforeAll(async () => {
   admin = sqlAdmin()
@@ -187,9 +200,11 @@ describe('triagem como conversa (v3)', () => {
     const s = await semear(admin, { executa_sozinho: ['GES-TRIAR-REPASSAR'] })
     // Ligado sem dias e horas: o padrão sugerido, de segunda a sexta, das 8h às 18h.
     await admin`update escritorio set configuracao = ${admin.json({ horario_atendimento: { ligado: true } })} where id = ${s.esc}`
+    const { sabado, segunda } = fimDeSemanaQueVem()
+    const abertura = new Date(segunda).toISOString()
     const id = await conversa(s.esc, ['Oi, preciso de uma ajuda com a empresa.'])
-    const ex = await triar(s.esc, id, SABADO)
-    expect(ex.saida).toMatchObject({ acao: 'fora_do_horario', setor: null, retomar_em: '2026-11-23T11:00:00.000Z' })
+    const ex = await triar(s.esc, id, sabado)
+    expect(ex.saida).toMatchObject({ acao: 'fora_do_horario', setor: null, retomar_em: abertura })
     expect(await admin`select 1 from chamada_modelo where execucao_id = ${ex.id}`).toHaveLength(0)
     const [f] = await falas(id)
     expect(f).toMatchObject({ autor_tipo: 'sistema' })
@@ -199,14 +214,14 @@ describe('triagem como conversa (v3)', () => {
     expect(c!.etiquetas).toContain('fora_do_horario')
     const jobs = await admin`select start_after, data from pgboss.job where name = ${FILA_RETOMAR_TRIAGEM} and data->>'conversa_id' = ${id}`
     expect(jobs).toHaveLength(1)
-    expect(new Date(jobs[0]!.start_after).toISOString()).toBe('2026-11-23T11:00:00.000Z')
+    expect(new Date(jobs[0]!.start_after).toISOString()).toBe(abertura)
 
     // Outra mensagem no fim de semana: nada de segunda resposta automática.
     await cliente(s.esc, id, 'É sobre o imposto da empresa.')
-    await triar(s.esc, id, SABADO)
+    await triar(s.esc, id, sabado)
     expect(await falas(id)).toHaveLength(1)
     // Na primeira hora do expediente, a triagem roda sobre o que ficou sem resposta.
-    const seg = await triar(s.esc, id, '2026-11-23T08:00:00-03:00')
+    const seg = await triar(s.esc, id, segunda)
     expect(seg.saida).toMatchObject({ acao: 'repassar', setor: 'fiscal' })
     const [, aviso] = await falas(id)
     expect(aviso!.corpo.startsWith('*Atendimento (IA)*\n')).toBe(true)
