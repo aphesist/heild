@@ -13,7 +13,7 @@ async function abrir(p, base) {
  * Lima no escritório completo (Andrade & Lima); `{ escritorio: 'esc-horizonte',
  * pessoa: /Helena Duarte/ }` entra no escritório pequeno (listas quase vazias).
  */
-async function entrar(p, base, { escritorio, pessoa = /Fernanda Lima/ } = {}) {
+async function entrar(p, base, { escritorio, pessoa = /Fernanda ?Lima/ } = {}) {
   await abrir(p, base)
   await p.evaluate((esc) => {
     Object.keys(localStorage).filter((k) => k.startsWith('heild:') || k.startsWith('ui-lab:')).forEach((k) => localStorage.removeItem(k))
@@ -39,7 +39,7 @@ async function entrarApp(p, base) {
   await p.goto(base + '#/app')
   await espera(p, 1200)
   if (await p.getByLabel('WhatsApp ou e-mail').count()) {
-    await p.getByRole('button', { name: /^João Batista/ }).click()
+    await p.getByRole('button', { name: /^João ?Batista/ }).click()
     await p.getByRole('button', { name: 'Receber código' }).click()
     await espera(p, 1200)
     await p.getByLabel('Código').fill('123456')

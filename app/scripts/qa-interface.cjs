@@ -151,6 +151,9 @@ function medir(toque) {
         const n = (v) => parseFloat(v) || 0
         w = Math.max(w, b.width - n(cs.left) - n(cs.right))
         h = Math.max(h, b.height - n(cs.top) - n(cs.bottom))
+        // Área com tamanho próprio (ex.: a do .valor-editavel, 44 px centrada no toque), como no detector.cjs.
+        w = Math.max(w, n(cs.width), n(cs.minWidth))
+        h = Math.max(h, n(cs.height), n(cs.minHeight))
       }
       // Caixa e rádio nativos: 24px bastam (WCAG 2.5.8) quando não há rótulo maior em volta.
       const minimo = el.type === 'checkbox' || el.type === 'radio' ? 23.5 : 43.5
