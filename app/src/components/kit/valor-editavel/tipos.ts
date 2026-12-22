@@ -29,10 +29,14 @@ export type ConfigValor =
   | { tipo: 'intervalo'; min: number; max: number; passo?: number; unidade?: string }
   | { tipo: 'numero'; min?: number; max?: number; passo?: number; unidade?: string; limpar?: string }
   | { tipo: 'dinheiro'; min?: number; max?: number; limpar?: string }
-  | { tipo: 'data' }
-  | { tipo: 'competencia' }
+  /** `limpar`: rótulo do botão que tira a data ("Sem prazo", "Fora do paralelo"); sem ele, não se limpa. O valor vira ''. */
+  | { tipo: 'data'; limpar?: string }
+  | { tipo: 'competencia'; limpar?: string }
+  /** Hora do dia, '08:30' (24 h). `passo` em minutos (padrão 15): o que os botões somam e os minutos à vista; digitar aceita qualquer minuto. */
+  | { tipo: 'hora'; min?: string; max?: string; passo?: number; limpar?: string }
   | ({ tipo: 'entidade'; opcoes: Opcao[]; buscar?: string; outra?: boolean } & EstadoOpcoes)
-  | { tipo: 'cor'; opcoes: Opcao[] }
+  /** `livre`: além da paleta, qualquer cor (área, matiz e código). O valor é '#rrggbb'. Sem opções, abre direto na cor livre. */
+  | { tipo: 'cor'; opcoes: Opcao[]; livre?: boolean; limpar?: string }
   | { tipo: 'texto'; multilinha?: boolean; validar?: (v: string) => string | null; placeholder?: string }
   | { tipo: 'plano'; eixoX: [string, string]; eixoY: [string, string]; previa?: (p: PontoPlano) => ReactNode }
 
@@ -55,6 +59,14 @@ export type ValorDe<C extends ConfigValor> = C extends { tipo: 'multipla' }
 
 export type QualquerValor = string | string[] | number | [number, number] | PontoPlano
 
+/** O que todo seletor recebe: o valor atual e como devolver o novo (`fechar` fecha o popover ou a folha). */
+export interface PropsSeletor {
+  config: ConfigValor
+  valor: QualquerValor | null | undefined
+  rotulo: string
+  aplicar: (v: QualquerValor, fechar?: boolean) => void
+}
+
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const ddmmaaaa = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso)
 
@@ -65,8 +77,11 @@ export function textoDoValor(config: ConfigValor, valor: QualquerValor | null | 
   switch (config.tipo) {
     case 'escolha':
     case 'entidade':
-    case 'cor':
       return rotuloDe(valor as string)
+    case 'cor': {
+      const r = rotuloDe(valor as string)
+      return /^#[0-9a-f]{3,8}$/i.test(r) ? r.toUpperCase() : r
+    }
     case 'multipla':
       return (valor as string[]).map(rotuloDe).join(', ')
     case 'intervalo': {

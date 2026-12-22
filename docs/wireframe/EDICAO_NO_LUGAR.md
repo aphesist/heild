@@ -9,6 +9,9 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
 | Primitiva | O que faz |
 | --- | --- |
 | `ValorEditavel` | Valor sublinhado que abre o seletor. Tipos: escolha, múltipla (chips), intervalo, número, dinheiro, data, competência, entidade (cliente, pessoa ou setor, com busca), cor, texto curto ou de várias linhas, e plano de dois eixos. Mostra "+ Outra coisa" quando a lista não basta. Tem estados de carregando, vazio e erro (com "Tentar de novo"). Se a gravação falha, o valor volta e o erro aparece ao lado. O leitor de tela lê "Cliente: Padaria, alterar". No toque, a área de clique tem 44 px. |
+| Hora | `{ tipo: 'hora', min?, max?, passo?, limpar? }`, valor `'08:30'`. O campo aceita "8", "830", "8h30" e "08:30"; botões e setas somam o passo (15 minutos se não disser; Shift, uma hora); hora e minutos à vista para um toque, com o que fica fora de `min` e `max` apagado. |
+| Limpar na data | `{ tipo: 'data', limpar: 'Fora do paralelo' }` (e na competência). O botão leva o nome do que fica no lugar, só aparece quando há o que tirar, grava `''` e o aviso traz "Desfazer". |
+| Cor livre | `{ tipo: 'cor', opcoes, livre: true, limpar? }`, valor `'#rrggbb'`. A paleta e, em "Outra cor", área de saturação e brilho, matiz e código; sem opções, abre direto na cor livre. O valor no lugar mostra a amostra antes do nome. |
 | `Suposicoes` | `FaixaSuposicoes` fica acima do campo de pedido ("Vou supor: Para **Padaria** · Competência **10/2026** · Setor **Fiscal**"), com cada valor editável. `CampoComSuposicoes` sublinha as palavras do pedido que geraram cada suposição, e clicar nelas abre o seletor. `ResumoSuposicoes` repete o resumo no topo da resposta. |
 | `Lacuna` | `RascunhoComLacunas` mostra o rascunho com o que o integrante não sabe em branco. Cada lacuna abre o seletor do tipo e, preenchida, vira valor editável. O rodapé conta: "Preencha as três lacunas e eu continuo", "Faltam duas". A lacuna marcada `opcional` não entra na conta e, em branco, sai do texto. |
 
@@ -62,9 +65,5 @@ Também foram corrigidos no kit, durante a conversão:
 ## Em aberto
 
 - **Esperando o dono.** A manipulação direta no "Editar painel" (pergunta (b)). O "Editar painel" segue como estava. As lacunas do "integrante sugere" no CRM (pergunta (a)) foram decididas e entraram.
-- **O kit ainda não tem:**
-  - seletor de hora (horários aparecem como texto validado em 00:00);
-  - "limpar" na data (a ficha BPO não volta a "fora do paralelo");
-  - cor livre (o tipo cor só oferece paleta fixa; a cor do integrante padrão usa o seletor do navegador, como no bloco Cores).
 - **Ainda em gaveta de edição.** Alçadas de aprovação e NFS-e do escritório (Financeiro), e a decisão com argumentos na ficha da tarefa.
 - **Dado perdido.** O interruptor "Travar estas regras" (time padrão) nunca era gravado e saiu junto com a gaveta. Se for para existir, precisa de um campo no modelo de dados.
