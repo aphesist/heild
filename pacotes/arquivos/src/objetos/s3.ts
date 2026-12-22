@@ -44,6 +44,7 @@ export function armazenamentoS3(o: OpcoesS3): ArmazenamentoObjetos {
         'content-type': p.tipo_conteudo,
         ...(p.tamanho !== undefined ? { 'content-length': String(p.tamanho) } : {}),
         ...(p.sha256 ? { 'x-amz-checksum-sha256': Buffer.from(p.sha256, 'hex').toString('base64') } : {}),
+        ...(p.uma_vez ? { 'if-none-match': '*' } : {}),
         ...cripto(p.chave),
       }
       const agora = new Date()

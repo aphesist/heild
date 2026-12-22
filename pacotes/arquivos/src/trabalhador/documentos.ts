@@ -95,8 +95,10 @@ export async function ler(b: Base, j: JobDocumento) {
     const r = await carregarDocumento(tx, j.documento_id, true)
     if (!r || r.arq.leitura_estado !== 'pendente') return
     const l = lido?.leitura
-    // O leitor só preenche o que ninguém disse: tipo "outro" e competência vazia.
-    const tipo = l?.tipo && r.doc.tipo === 'outro' && l.confianca >= 0.8 ? l.tipo : r.doc.tipo
+    // O leitor só preenche o que ninguém disse: tipo "outro" ou deduzido do nome, e competência vazia.
+    // Folha e holerite têm acesso mais restrito: o que o nome disse ser um deles não afrouxa pela leitura.
+    const deduzido = r.doc.tipo === 'outro' || (r.doc.extras?.tipo_deduzido === true && r.doc.tipo !== 'holerite' && r.doc.tipo !== 'folha')
+    const tipo = l?.tipo && deduzido && l.confianca >= 0.8 ? l.tipo : r.doc.tipo
     const competencia = r.doc.competencia ?? (l && l.confianca >= 0.8 ? competenciaDaTela(competenciaIso(l.campos.competencia)) : null)
     const pasta = tipo !== r.doc.tipo && !r.arq.pasta_fixada && !r.arq.id_externo && r.doc.origem !== 'upload_cliente_app' && r.arq.gravacao !== 'gravado' ? pastaDoTipo(tipo) : r.arq.pasta
     const p = posicao({ ...r.doc, tipo }, { ...r.arq, pasta }, await carregarMarcas(tx, [{ pasta, cliente_id: r.doc.cliente_id }]))
@@ -241,7 +243,7 @@ export async function recalcular(b: Base, j: JobRecalcular): Promise<number> {
   for (;;) {
     const n = await em(b, j.escritorio_id, async (tx) => {
       const ls = await tx`select a.id, a.pasta, a.estado, a.conferencia, a.visibilidade_forcada, d.cliente_id, d.tipo, d.origem, d.arquivado_em, d.visivel_ao_cliente, d.extras from documento_arquivo a join documento d on d.escritorio_id = a.escritorio_id and d.id = a.id
-        where a.id > ${depois} and d.cliente_id is not null and d.arquivado_em is null ${j.cliente_id ? tx`and d.cliente_id = ${j.cliente_id}` : tx``} order by a.id limit 500 for update of a, d`
+        where a.id > ${depois} and d.cliente_id is not null and d.arquivado_em is null ${j.cliente_id ? tx`and d.cliente_id = ${j.cliente_id}` : tx``} order by a.id limit 500 for update of d`
       if (!ls.length) return 0
       const marcas = await carregarMarcas(tx, ls.map((l) => ({ pasta: l.pasta, cliente_id: l.cliente_id })))
       const grupos = new Map<string, { ids: string[]; visivel: boolean; area: string }>()

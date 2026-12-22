@@ -52,6 +52,7 @@ export const CODIGOS = {
   RESTRICAO_DO_BANCO: 'O banco recusou o valor (restrição de integridade).',
   CURSOR_INVALIDO: 'O cursor não vale para estes filtros (ou venceu).',
   LIMITE_TAXA: 'Limite de chamadas atingido.',
+  ORIGEM_INDISPONIVEL: 'O armazenamento do escritório não respondeu, ou o arquivo não está mais lá.',
   DEMONSTRACAO_DESLIGADA: 'Só existe no ambiente de demonstração.',
   ERRO_INTERNO: 'Erro interno do servidor (registrado).',
 } as const
@@ -129,6 +130,8 @@ export function statusDoCodigo(c: CodigoErro): number {
       return 409
     case 'LIMITE_TAXA':
       return 429
+    case 'ORIGEM_INDISPONIVEL':
+      return 503
     case 'ERRO_INTERNO':
       return 500
     case 'NEGADO':

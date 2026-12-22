@@ -315,6 +315,16 @@ begin
   end loop;
 end $$;
 
+-- As contas do app entram na cauda de mudanças: revogar derruba na hora quem está com o app aberto.
+do $$
+declare t text;
+begin
+  foreach t in array array['login_cliente','conta_cliente'] loop
+    execute format('create trigger mudanca_inserir after insert on public.%I referencing new table as novas for each statement execute function public.anotar_mudanca()', t);
+    execute format('create trigger mudanca_atualizar after update on public.%I referencing new table as novas for each statement execute function public.anotar_mudanca()', t);
+  end loop;
+end $$;
+
 -- 8. O que atravessa escritórios, e só por estas funções ----------------------------------------
 -- Quem chega sem sessão (convite, link compartilhado) traz um token; a busca é pelo hash dele e
 -- devolve só o escritório e o id. O resto é lido depois, sob a RLS daquele escritório.

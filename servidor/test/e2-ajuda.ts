@@ -1,0 +1,96 @@
+import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import type { FastifyInstance } from 'fastify'
+import { FornecedorDemonstracao, criarProcessos, type Processos } from '@heild/processos'
+import { emailLocal, extensaoArquivos, iniciarObjetosLocais, leitorPython, ligarPastaLocal, type ObjetosLocais, type Recursos } from '@heild/arquivos'
+import { criarApp } from '../src/app.ts'
+import { config } from '../src/config.ts'
+import { sqlApi } from '../src/banco/pg.ts'
+import { desligarProcessos, ligarProcessos } from '../src/b2.ts'
+import { entrar, ferramenta } from './ajuda.ts'
+
+/** A E2 inteira numa máquina: objetos locais, pasta do escritório, caixa de saída, worker com o leitor Python e a API. */
+export interface Mundo {
+  app: FastifyInstance
+  api: Processos
+  worker: Processos
+  objetos: ObjetosLocais
+  recursos: Recursos
+  email: ReturnType<typeof emailLocal>
+  /** A pasta que faz de armazenamento do escritório. */
+  pasta: string
+  exemplos: string
+  parar(): Promise<void>
+}
+
+const raiz = path.resolve(import.meta.dirname, '../..')
+export async function montarMundo(): Promise<Mundo> {
+  const base = await mkdtemp(path.join(tmpdir(), 'heild-e2-'))
+  const pasta = path.join(base, 'escritorios')
+  const exemplos = path.join(base, 'exemplos')
+  await mkdir(pasta)
+  execFileSync('python3', [path.join(raiz, 'trabalhadores/documentos/testes/exemplos.py'), exemplos])
+  const objetos = await iniciarObjetosLocais({ pasta: path.join(base, 'objetos') })
+  const email = emailLocal(path.join(base, 'caixa'))
+  ligarPastaLocal(pasta)
+  const recursos: Recursos = { objetos: objetos.objetos, email, leitor: leitorPython({ python: 'python3', programa: path.join(raiz, 'trabalhadores/documentos/leitor.py') }), url_app: 'http://app.local' }
+  const worker = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), extensoes: [extensaoArquivos(recursos, { relogio: false })], filas: { esperaInicialSegundos: 1 } })
+  await worker.iniciarWorkers({ intervalo: 0.5 })
+  const api = await ligarProcessos(sqlApi(), undefined, { recursos, espera_ms: 10_000 })
+  const app = criarApp({ logs: false, processos: api })
+  return {
+    app, api, worker, objetos, recursos, email, pasta, exemplos,
+    async parar() {
+      await app.close()
+      await desligarProcessos(api)
+      await worker.parar()
+      await objetos.parar()
+      await rm(base, { recursive: true, force: true })
+    },
+  }
+}
+
+export async function esperar<T>(ler: () => Promise<T>, ok: (v: T) => boolean, ms = 40_000): Promise<T> {
+  const fim = Date.now() + ms
+  let v = await ler()
+  while (!ok(v)) {
+    if (Date.now() > fim) throw new Error(`Tempo esgotado. Último valor: ${JSON.stringify(v)?.slice(0, 1500)}`)
+    await new Promise((r) => setTimeout(r, 100))
+    v = await ler()
+  }
+  return v
+}
+
+export const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
+export const TIPOS: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', ofx: 'application/x-ofx', csv: 'text/csv', xml: 'application/xml' }
+
+/** Pede a URL, manda os bytes direto ao armazenamento e devolve o id do envio. */
+export async function enviar(m: Mundo, token: string, nome: string, o: { cliente_id?: string; bytes?: Uint8Array } = {}) {
+  const bytes = o.bytes ?? (await readFile(path.join(m.exemplos, nome)))
+  const tipo = TIPOS[nome.split('.').pop()!]!
+  const p = await ferramenta(m.app, token, 'documento.preparar_envio', { nome_arquivo: nome, tipo_conteudo: tipo, tamanho_bytes: bytes.length, sha256: sha(bytes), ...(o.cliente_id ? { cliente_id: o.cliente_id } : {}) }, { chave: null })
+  if (p.status !== 200) throw new Error(`preparar_envio: ${p.status} ${JSON.stringify(p.corpo)}`)
+  const { 'content-length': _n, ...cabecalhos } = p.corpo.dados.cabecalhos
+  void _n
+  const r = await fetch(p.corpo.dados.url, { method: 'PUT', headers: cabecalhos, body: bytes as BodyInit })
+  if (r.status !== 200) throw new Error(`PUT: ${r.status} ${await r.text()}`)
+  return { envio_id: p.corpo.dados.envio_id as string, bytes, url: p.corpo.dados.url as string }
+}
+
+/** Convida e aceita pelo e-mail que chegou na caixa de saída: devolve a sessão da pessoa do cliente. */
+export async function convidarEAceitar(m: Mundo, equipe: string, e: { cliente_id: string; nome: string; email: string; papel: string; servico?: string; areas?: string[] }) {
+  const c = await ferramenta(m.app, equipe, 'conta_cliente.convidar', e)
+  if (c.status !== 200) throw new Error(`convidar: ${c.status} ${JSON.stringify(c.corpo)}`)
+  const token = await tokenDoConvite(m, e.email)
+  const a = await m.app.inject({ method: 'POST', url: '/v1/app-cliente/convite/aceitar', payload: { token, senha: 'senha-de-teste-1' } })
+  if (a.statusCode !== 200) throw new Error(`aceitar: ${a.statusCode} ${a.body}`)
+  return { token: a.json().dados.token as string, login_id: c.corpo.dados.login_id as string, convite: token }
+}
+export async function tokenDoConvite(m: Mundo, para: string, n = 1): Promise<string> {
+  const cs = await esperar(async () => (await m.email.caixa()).filter((x) => x.para === para && x.texto.includes('/convite#')), (l) => l.length >= n)
+  return /\/convite#([\w-]+)/.exec(cs.at(-1)!.texto)![1]!
+}
+export { entrar, ferramenta }

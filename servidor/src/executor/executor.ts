@@ -30,7 +30,9 @@ import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
 import { aplicarLinhas } from './linhas.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
+import { TABELAS_INTERNAS } from '@heild/arquivos'
 import { limparArgumentos, operacoes } from './operacoes.ts'
+import { conferirRecorte } from './recorte.ts'
 
 /**
  * O executor (AGENTICO 11): a única porta de escrita. A tela (adaptador `api`), as
@@ -98,6 +100,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
         if (e instanceof ErroAprovacao && !p.validarApenas) return pedirAprovacao(tx, p, e, bs)
         throw e
       }
+      await conferirRecorte(tx, bs, p)
       if (p.validarApenas) {
         const corpo: RespostaValidado = { resultado: 'validado', erros: [], previa: contarPorTabela(bs) }
         return { status: 200, corpo }
@@ -222,7 +225,8 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Apl
   }
   const r: Aplicado = { linhas: {}, removidas: {}, eventos: [], versao: null }
   const anotar = (t: string, l: Record<string, unknown>) => {
-    ;(r.linhas[t] ??= []).push(l)
+    // Tabela interna (chave de objeto, hash de convite) não volta na resposta nem fica na idempotência.
+    if (!TABELAS_INTERNAS.has(t)) (r.linhas[t] ??= []).push(l)
     const v = Number(l.versao_linha)
     if (Number.isFinite(v)) r.versao = Math.max(r.versao ?? 0, v)
   }

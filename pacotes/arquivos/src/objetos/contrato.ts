@@ -14,6 +14,8 @@ export interface PedidoPut {
   tamanho?: number
   /** SHA-256 em hexadecimal; entra na assinatura, e o armazenamento recusa outro conteúdo. */
   sha256?: string
+  /** Recusa (412) se já existe objeto na chave: a URL não troca o que foi conferido. */
+  uma_vez?: boolean
   validade_s: number
 }
 

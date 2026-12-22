@@ -28,6 +28,9 @@
       ],
       "@heild/processos": [
         "../processos/src/index.ts"
+      ],
+      "@heild/arquivos": [
+        "../arquivos/src/index.ts"
       ]
     }
   },

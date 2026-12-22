@@ -12,6 +12,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "objetos": "tsx scripts/objetos.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

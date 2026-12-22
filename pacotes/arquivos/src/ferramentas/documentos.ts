@@ -58,7 +58,7 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
     backend_id: 'arq:processamento', caminho: pasta ? `${pasta}/${nome}` : nome,
     visivel_ao_cliente: c.cliente ? true : false,
     versao: anterior ? Number(anterior.versao) + 1 : 1, versao_de: anterior?.id ?? null, tarefa_id: e.tarefa_id ?? null, mensagem_id: e.mensagem_id ?? null,
-    extras: { area: v.area, pasta, ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}) },
+    extras: { area: v.area, pasta, ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}) },
   } as unknown as Linha
   gravar(tx, 'documento', doc)
   gravar(tx, 'documento_arquivo', {
@@ -85,7 +85,7 @@ function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: s
   const visivel = arq.estado === 'disponivel' && v.visivel
   const novo = {
     ...doc, cliente_id, tipo, visivel_ao_cliente: visivel || (doc.origem === 'upload_cliente_app' && cliente_id === doc.cliente_id), ...(m.competencia !== undefined ? { competencia: m.competencia } : {}),
-    extras: { ...doc.extras, area: v.area, pasta, ...m.extras }, atualizado_em: agora(),
+    extras: { ...doc.extras, area: v.area, pasta, ...(m.tipo ? { tipo_deduzido: false } : {}), ...m.extras }, atualizado_em: agora(),
   } as Linha
   gravar(tx, 'documento', novo)
   gravar(tx, 'documento_arquivo', { ...arq, cliente_id, pasta, visibilidade_forcada: forcada, ...m.arquivo })

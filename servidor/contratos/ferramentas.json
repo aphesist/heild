@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "e22251a47d57b79c",
+  "catalogo_hash": "940dc9f0f3233b52",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -128,6 +128,147 @@
         "CURSOR_INVALIDO"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "armazenamento_configurar",
+      "nome": "armazenamento.configurar",
+      "description": "Liga ou muda a conexão com o armazenamento do escritório: tipo, pastas raiz e as duas pastas em que a Heild pode gravar. Só o Administrador.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "pasta_local",
+              "agente_local",
+              "google_drive",
+              "onedrive",
+              "dropbox",
+              "box",
+              "s3",
+              "webdav",
+              "sftp",
+              "plataforma"
+            ]
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "situacao": {
+            "default": "ativa",
+            "type": "string",
+            "enum": [
+              "ativa",
+              "pausada",
+              "revogada"
+            ]
+          },
+          "credencial_ref": {
+            "description": "Referência no cofre; nunca o segredo.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "raizes": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "localizacao": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "nome": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "pasta_recebidos": {
+                  "default": "Heild/Recebidos",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "pasta_entregas": {
+                  "default": "Heild/Entregáveis",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "situacao": {
+                  "default": "ativa",
+                  "type": "string",
+                  "enum": [
+                    "ativa",
+                    "pausada"
+                  ]
+                }
+              },
+              "required": [
+                "localizacao"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "tipo",
+          "nome"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "PAPEL_INSUFICIENTE",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "armazenamento_obter",
+      "nome": "armazenamento.obter",
+      "description": "As conexões com o armazenamento do escritório, as pastas raiz, quando foram varridas e o que está na fila de gravação.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "assinatura_atualizar",
@@ -1505,6 +1646,276 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "conta_cliente_aceitar_termo",
+      "nome": "conta_cliente.aceitar_termo",
+      "description": "Registra o aceite do termo de uso do app, com a versão e a hora.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "versao": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,30}$"
+          }
+        },
+        "required": [
+          "versao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conta_cliente_convidar",
+      "nome": "conta_cliente.convidar",
+      "description": "Dá acesso ao app do cliente a uma pessoa da empresa: papel e áreas por serviço contratado. Quem ainda não tem login recebe o convite por e-mail (7 dias, uso único); quem já tem só ganha a empresa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 200,
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "papel": {
+            "type": "string",
+            "enum": [
+              "socio",
+              "financeiro",
+              "rh",
+              "contador_interno"
+            ]
+          },
+          "servico": {
+            "default": "contabil",
+            "type": "string",
+            "enum": [
+              "contabil",
+              "bpo_financeiro"
+            ]
+          },
+          "areas": {
+            "description": "Sem isto, valem as áreas padrão do papel.",
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "documentos",
+                "guias",
+                "financeiro",
+                "folha",
+                "societario",
+                "pedidos",
+                "chat",
+                "bpo"
+              ]
+            }
+          },
+          "pessoa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "cliente_id",
+          "nome",
+          "email",
+          "papel"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conta_cliente_listar",
+      "nome": "conta_cliente.listar",
+      "description": "Quem da empresa tem acesso ao app: papel, áreas, situação e se já aceitou o termo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conta_cliente_reenviar_convite",
+      "nome": "conta_cliente.reenviar_convite",
+      "description": "Manda outro convite do app por e-mail. O link anterior deixa de valer.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "login_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "login_id",
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conta_cliente_revogar",
+      "nome": "conta_cliente.revogar",
+      "description": "Tira o acesso de uma pessoa ao app: de um serviço, da empresa inteira ou de tudo. Vale no pedido seguinte dela.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "login_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "cliente_id": {
+            "description": "Sem isto, revoga o login inteiro.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "servico": {
+            "type": "string",
+            "enum": [
+              "contabil",
+              "bpo_financeiro"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "login_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "ENTRADA_INVALIDA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "contabil_documento_classificar_competencia",
       "nome": "contabil.documento.classificar_competencia",
       "description": "Define o mês de competência de um documento recebido, por regra ou escolha conferida.",
@@ -1769,6 +2180,101 @@
         "CAMPO_OBRIGATORIO",
         "ID_EM_USO",
         "RESTRICAO_DO_BANCO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conversa_responder",
+      "nome": "conversa.responder",
+      "description": "A pessoa do cliente escreve ao escritório pelo app. Sem conversa_id, abre uma conversa nova no Atendimento.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "corpo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "envios": {
+            "default": [],
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "envio_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$",
+                  "description": "Id devolvido por documento.preparar_envio, depois de o arquivo subir."
+                },
+                "tipo": {
+                  "type": "string",
+                  "enum": [
+                    "guia",
+                    "holerite",
+                    "folha",
+                    "balancete",
+                    "contrato",
+                    "procuracao",
+                    "certidao",
+                    "cadastro",
+                    "extrato",
+                    "recibo",
+                    "xml",
+                    "nfse",
+                    "relatorio",
+                    "intimacao",
+                    "parecer",
+                    "outro"
+                  ]
+                },
+                "nome_arquivo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "competencia": {
+                  "type": "string",
+                  "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+                }
+              },
+              "required": [
+                "envio_id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "corpo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "FORA_DO_APP_CLIENTE"
       ],
       "x-heild-origem": "catalogo"
     },
@@ -2061,6 +2567,1263 @@
       "x-heild-erros": [
         "NAO_ENCONTRADO",
         "EXCLUSAO_PROIBIDA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_arquivar",
+      "nome": "documento.arquivar",
+      "description": "Tira o documento das listas e do app do cliente. O arquivo continua no armazenamento do escritório e o registro de entrega fica.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "documento_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_assinar_ciencia",
+      "nome": "documento.assinar_ciencia",
+      "description": "A pessoa do cliente declara que leu e está ciente. Fica com a identidade dela, a hora e o hash do documento.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "documento_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_atualizar",
+      "nome": "documento.atualizar",
+      "description": "Muda nome, competência, tarefa ou metadados do documento no índice. Não mexe no arquivo do escritório.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "nome_arquivo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "competencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tarefa_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadados": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 500
+            }
+          }
+        },
+        "required": [
+          "documento_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "CAMPO_OBRIGATORIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_baixar_mes",
+      "nome": "documento.baixar_mes",
+      "description": "Zip com os documentos visíveis da competência e um manifesto com o SHA-256 de cada um. Pode responder em_execucao: chame de novo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "documento_classificar",
+      "nome": "documento.classificar",
+      "description": "Diz o tipo e a competência do documento. Com confiança abaixo de 0,7, não muda o tipo: o documento fica marcado para uma pessoa triar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "guia",
+              "holerite",
+              "folha",
+              "balancete",
+              "contrato",
+              "procuracao",
+              "certidao",
+              "cadastro",
+              "extrato",
+              "recibo",
+              "xml",
+              "nfse",
+              "relatorio",
+              "intimacao",
+              "parecer",
+              "outro"
+            ]
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+          },
+          "confianca": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "setor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "documento_id",
+          "tipo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_compartilhar",
+      "nome": "documento.compartilhar",
+      "description": "Cria um link com validade (7 dias; no máximo 30) para alguém de fora baixar os documentos. Holerite nunca. Cada acesso fica registrado e o link pode ser revogado.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_ids": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+            }
+          },
+          "destinatario_nome": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "dias": {
+            "default": 7,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          }
+        },
+        "required": [
+          "documento_ids",
+          "destinatario_nome"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_confirmar_origem",
+      "nome": "documento.confirmar_origem",
+      "description": "Confirma de que cliente é um arquivo achado no armazenamento do escritório (pasta sem dono claro ou que mudou de cliente).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "cliente_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "guia",
+              "holerite",
+              "folha",
+              "balancete",
+              "contrato",
+              "procuracao",
+              "certidao",
+              "cadastro",
+              "extrato",
+              "recibo",
+              "xml",
+              "nfse",
+              "relatorio",
+              "intimacao",
+              "parecer",
+              "outro"
+            ]
+          }
+        },
+        "required": [
+          "documento_id",
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_enviar_cliente",
+      "nome": "documento.enviar_cliente",
+      "description": "Publica o documento no app do cliente e avisa por e-mail quem tem acesso à área. Irreversível: feito por integrante, vira cartão de aprovação.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "avisar_por_email": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documento_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO",
+        "EXIGE_APROVACAO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_enviar_para_mim",
+      "nome": "documento.enviar_para_mim",
+      "description": "Manda ao e-mail da própria pessoa o endereço dos documentos no app. O arquivo não vai no e-mail.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_ids": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+            }
+          }
+        },
+        "required": [
+          "documento_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_forcar_visibilidade",
+      "nome": "documento.forcar_visibilidade",
+      "description": "Mostra ou esconde um documento no app do cliente, contra a marca da pasta. `visivel: null` volta a seguir a pasta.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "visivel": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "documento_id",
+          "visivel",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_listar",
+      "nome": "documento.listar",
+      "description": "Documentos do escritório por cliente, tipo, competência, tarefa ou busca no nome e no texto lido. `conferencia` traz os que esperam alguém dizer de quem são.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "guia",
+              "holerite",
+              "folha",
+              "balancete",
+              "contrato",
+              "procuracao",
+              "certidao",
+              "cadastro",
+              "extrato",
+              "recibo",
+              "xml",
+              "nfse",
+              "relatorio",
+              "intimacao",
+              "parecer",
+              "outro"
+            ]
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+          },
+          "busca": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "limite": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "conferencia": {
+            "type": "string",
+            "enum": [
+              "cliente_desconhecido",
+              "cliente_mudou",
+              "conflito"
+            ]
+          },
+          "arquivados": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "documento_listar_entregas",
+      "nome": "documento.listar_entregas",
+      "description": "Quem viu, baixou ou confirmou o documento, quando e com qual hash. Serve de prova da entrega.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "limite": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "documento_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "documento_listar_links",
+      "nome": "documento.listar_links",
+      "description": "Os links compartilhados: com quem, até quando, quantos acessos e se já foi revogado.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "limite": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "documento_listar_no_app",
+      "nome": "documento.listar_no_app",
+      "description": "Os documentos que a pessoa do cliente vê: das pastas visíveis, nas áreas dela, e os que ela enviou.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "guia",
+              "holerite",
+              "folha",
+              "balancete",
+              "contrato",
+              "procuracao",
+              "certidao",
+              "cadastro",
+              "extrato",
+              "recibo",
+              "xml",
+              "nfse",
+              "relatorio",
+              "intimacao",
+              "parecer",
+              "outro"
+            ]
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+          },
+          "busca": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "limite": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "documento_mover",
+      "nome": "documento.mover",
+      "description": "Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. O arquivo do escritório fica onde está.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "pasta": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "cliente_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "competencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "documento_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "CAMPO_OBRIGATORIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_obter",
+      "nome": "documento.obter",
+      "description": "O documento com o que o leitor achou (campos, extrato), a miniatura e, para a equipe, onde ele está. `texto: true` traz o texto lido, em partes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "texto": {
+            "default": false,
+            "type": "boolean"
+          },
+          "a_partir_de": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5000000
+          }
+        },
+        "required": [
+          "documento_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "documento_obter_link",
+      "nome": "documento.obter_link",
+      "description": "URL de 5 minutos para abrir ou baixar o documento. Sem cópia recente, busca o original no armazenamento do escritório (pode responder em_execucao: chame de novo). Anota a entrega quando é o cliente que abre.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "baixar": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documento_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "documento_preparar_envio",
+      "nome": "documento.preparar_envio",
+      "description": "Abre um envio e devolve a URL pré-assinada (5 minutos) para o navegador mandar o arquivo direto ao armazenamento. Depois, documento.registrar com o envio_id.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "nome_arquivo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "tipo_conteudo": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "tamanho_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52428800
+          },
+          "sha256": {
+            "description": "Se vier, o armazenamento recusa qualquer outro conteúdo.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "cliente_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "nome_arquivo",
+          "tipo_conteudo",
+          "tamanho_bytes"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "documento_registrar",
+      "nome": "documento.registrar",
+      "description": "Registra no índice o arquivo que subiu pela URL de documento.preparar_envio. O worker confere tamanho, tipo e SHA-256, lê o conteúdo e grava o original no armazenamento do escritório.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "envio_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$",
+            "description": "Id devolvido por documento.preparar_envio, depois de o arquivo subir."
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "guia",
+              "holerite",
+              "folha",
+              "balancete",
+              "contrato",
+              "procuracao",
+              "certidao",
+              "cadastro",
+              "extrato",
+              "recibo",
+              "xml",
+              "nfse",
+              "relatorio",
+              "intimacao",
+              "parecer",
+              "outro"
+            ]
+          },
+          "nome_arquivo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+          },
+          "pasta": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "mensagem_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "versao_de": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "envio_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "ID_EM_USO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_registrar_entrega",
+      "nome": "documento.registrar_entrega",
+      "description": "Anota que o documento foi visto, baixado, enviado ou confirmado, com o hash do momento. Abrir pelo app já anota sozinho.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "acao": {
+            "type": "string",
+            "enum": [
+              "visto",
+              "baixado",
+              "enviado_whatsapp",
+              "enviado_email",
+              "confirmado"
+            ]
+          },
+          "pessoa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "documento_id",
+          "acao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_resolver_conflito",
+      "nome": "documento.resolver_conflito",
+      "description": "Resolve o caso em que já havia, na pasta do escritório, outro arquivo com o mesmo nome. Nada foi sobrescrito: os dois existem.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "decisao": {
+            "type": "string",
+            "enum": [
+              "manter_os_dois",
+              "arquivar_este"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "documento_id",
+          "decisao",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "documento_revogar_link",
+      "nome": "documento.revogar_link",
+      "description": "Desliga um link compartilhado. Vale na hora.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "link_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "link_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO"
       ],
       "x-heild-origem": "catalogo"
     },
@@ -2862,6 +4625,102 @@
       "x-heild-versao": 3,
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "guia_informar_pagamento",
+      "nome": "guia.informar_pagamento",
+      "description": "A pessoa do cliente avisa que pagou a guia, com o comprovante se tiver. O Fiscal confere: a guia não muda sozinha.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "pago_em": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 10000000000
+          },
+          "comprovante": {
+            "type": "object",
+            "properties": {
+              "envio_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$",
+                "description": "Id devolvido por documento.preparar_envio, depois de o arquivo subir."
+              },
+              "tipo": {
+                "type": "string",
+                "enum": [
+                  "guia",
+                  "holerite",
+                  "folha",
+                  "balancete",
+                  "contrato",
+                  "procuracao",
+                  "certidao",
+                  "cadastro",
+                  "extrato",
+                  "recibo",
+                  "xml",
+                  "nfse",
+                  "relatorio",
+                  "intimacao",
+                  "parecer",
+                  "outro"
+                ]
+              },
+              "nome_arquivo": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "competencia": {
+                "type": "string",
+                "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+              }
+            },
+            "required": [
+              "envio_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "documento_id",
+          "pago_em"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
       "x-heild-origem": "catalogo"
     },
     {
@@ -4233,6 +6092,743 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "pasta_definir_visibilidade",
+      "nome": "pasta.definir_visibilidade",
+      "description": "Marca uma pasta como visível ou não no app do cliente. Sem cliente_id, muda a árvore-modelo do escritório; com ele, só naquele cliente. As pastas de dentro herdam.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pasta": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "visivel": {
+            "type": "boolean"
+          },
+          "cliente_id": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "area": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "documentos",
+                  "guias",
+                  "financeiro",
+                  "folha",
+                  "societario",
+                  "pedidos",
+                  "chat",
+                  "bpo"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "pasta",
+          "visivel"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "ENTRADA_INVALIDA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "pasta_listar",
+      "nome": "pasta.listar",
+      "description": "As pastas do cliente (ou da árvore-modelo) com quantos documentos cada uma tem e a marca de visível.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "pedido_abrir",
+      "nome": "pedido.abrir",
+      "description": "Abre um pedido do cliente ao escritório (admissão, férias, certidão, nota, dúvida...). Vira tarefa no setor certo, com previsão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "admissao",
+              "ferias",
+              "simulado_rescisao",
+              "rescisao",
+              "variaveis_folha",
+              "certidao",
+              "documento_vigente",
+              "nota_fiscal",
+              "recalculo_guia",
+              "alteracao_empresa",
+              "declaracao_faturamento",
+              "duvida",
+              "segunda_via",
+              "outro"
+            ]
+          },
+          "campos": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z_]{1,30}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          "envios": {
+            "default": [],
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "envio_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$",
+                  "description": "Id devolvido por documento.preparar_envio, depois de o arquivo subir."
+                },
+                "tipo": {
+                  "type": "string",
+                  "enum": [
+                    "guia",
+                    "holerite",
+                    "folha",
+                    "balancete",
+                    "contrato",
+                    "procuracao",
+                    "certidao",
+                    "cadastro",
+                    "extrato",
+                    "recibo",
+                    "xml",
+                    "nfse",
+                    "relatorio",
+                    "intimacao",
+                    "parecer",
+                    "outro"
+                  ]
+                },
+                "nome_arquivo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "competencia": {
+                  "type": "string",
+                  "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+                }
+              },
+              "required": [
+                "envio_id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "tipo",
+          "campos"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "CAMPO_OBRIGATORIO",
+        "FORA_DO_APP_CLIENTE",
+        "NAO_ENCONTRADO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "pedido_cancelar",
+      "nome": "pedido.cancelar",
+      "description": "Cancela um pedido que ninguém começou. Depois de iniciado, fale com o escritório.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pedido_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "pedido_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "TAREFA_FINAL",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "pedido_confirmar_implicito",
+      "nome": "pedido.confirmar_implicito",
+      "description": "Confirma o pedido que o integrante percebeu na conversa (\"contratei dois funcionários\"). Nada abre sem essa confirmação, do cliente ou de alguém da equipe.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "admissao",
+              "ferias",
+              "simulado_rescisao",
+              "rescisao",
+              "variaveis_folha",
+              "certidao",
+              "documento_vigente",
+              "nota_fiscal",
+              "recalculo_guia",
+              "alteracao_empresa",
+              "declaracao_faturamento",
+              "duvida",
+              "segunda_via",
+              "outro"
+            ]
+          },
+          "campos": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z_]{1,30}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          "envios": {
+            "default": [],
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "envio_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$",
+                  "description": "Id devolvido por documento.preparar_envio, depois de o arquivo subir."
+                },
+                "tipo": {
+                  "type": "string",
+                  "enum": [
+                    "guia",
+                    "holerite",
+                    "folha",
+                    "balancete",
+                    "contrato",
+                    "procuracao",
+                    "certidao",
+                    "cadastro",
+                    "extrato",
+                    "recibo",
+                    "xml",
+                    "nfse",
+                    "relatorio",
+                    "intimacao",
+                    "parecer",
+                    "outro"
+                  ]
+                },
+                "nome_arquivo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "competencia": {
+                  "type": "string",
+                  "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+                }
+              },
+              "required": [
+                "envio_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "tipo",
+          "campos",
+          "conversa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "CAMPO_OBRIGATORIO",
+        "FORA_DO_APP_CLIENTE",
+        "NAO_ENCONTRADO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "pedido_listar",
+      "nome": "pedido.listar",
+      "description": "Os pedidos do cliente com a situação em palavras simples, a previsão e os documentos da resposta.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "limite": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "pendencia_conferir",
+      "nome": "pendencia.conferir",
+      "description": "O escritório confere o que o cliente respondeu: aceita ou devolve com o motivo. Devolvida, a tarefa volta a aguardar o cliente.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "decisao": {
+            "type": "string",
+            "enum": [
+              "aceitar",
+              "devolver"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "tarefa_id",
+          "item",
+          "decisao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "MOTIVO_OBRIGATORIO",
+        "TAREFA_FINAL",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "pendencia_enviar",
+      "nome": "pendencia.enviar",
+      "description": "Responde um item que o escritório pediu, com arquivos ou com uma informação. Devolve o recibo com protocolo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "envios": {
+            "default": [],
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "envio_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$",
+                  "description": "Id devolvido por documento.preparar_envio, depois de o arquivo subir."
+                },
+                "tipo": {
+                  "type": "string",
+                  "enum": [
+                    "guia",
+                    "holerite",
+                    "folha",
+                    "balancete",
+                    "contrato",
+                    "procuracao",
+                    "certidao",
+                    "cadastro",
+                    "extrato",
+                    "recibo",
+                    "xml",
+                    "nfse",
+                    "relatorio",
+                    "intimacao",
+                    "parecer",
+                    "outro"
+                  ]
+                },
+                "nome_arquivo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "competencia": {
+                  "type": "string",
+                  "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+                }
+              },
+              "required": [
+                "envio_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "informacao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "tarefa_id",
+          "item"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "CAMPO_OBRIGATORIO",
+        "TAREFA_FINAL",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "pendencia_ja_fiz",
+      "nome": "pendencia.ja_fiz",
+      "description": "Avisa que fez a ação pedida fora do app (autorizar no e-CAC, por exemplo). O escritório confere.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "tarefa_id",
+          "item"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "TAREFA_FINAL",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "pendencia_listar",
+      "nome": "pendencia.listar",
+      "description": "O que o escritório espera do cliente, item por item, com a resposta dada e o motivo quando foi devolvida.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "abertas": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "pendencia_nao_tenho",
+      "nome": "pendencia.nao_tenho",
+      "description": "Diz que não tem o que foi pedido, com a justificativa. Quem decide se o item cai é o escritório.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "justificativa": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "tarefa_id",
+          "item",
+          "justificativa"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "TAREFA_FINAL",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "pessoa_atualizar",
       "nome": "pessoa.atualizar",
       "description": "Muda campos editáveis (nome, cpf, observacoes, extras). O resto muda só pela ferramenta da transição.",
@@ -4446,6 +7042,299 @@
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
+    },
+    {
+      "name": "raiox_decidir",
+      "nome": "raiox.decidir",
+      "description": "Diz de que cliente é uma pasta do armazenamento, ou manda ignorá-la. Vale para os arquivos já achados e para os próximos.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "raiz_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "pasta": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "cliente_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "raiz_id",
+          "pasta",
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "raiox_obter",
+      "nome": "raiox.obter",
+      "description": "O resultado do raio-X: quantos arquivos foram achados e as pastas do primeiro nível sem cliente reconhecido, só com o nome.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "raiz_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "raiz_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "raiox_rodar",
+      "nome": "raiox.rodar",
+      "description": "Lê a árvore de pastas da raiz (só nomes, sem abrir arquivo) e aponta as pastas sem cliente reconhecido.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "raiz_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "raiz_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "raiox_ver_nomes",
+      "nome": "raiox.ver_nomes",
+      "description": "Os nomes dos arquivos de uma pasta sem cliente, para decidir de quem ela é. Não abre nenhum arquivo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "raiz_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "pasta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "raiz_id",
+          "pasta"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "configuracoes",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "servico_avulso_autorizar",
+      "nome": "servico_avulso.autorizar",
+      "description": "A pessoa do cliente autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "servico_avulso_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "O valor que apareceu na tela: se mudou, não autoriza."
+          }
+        },
+        "required": [
+          "servico_avulso_id",
+          "valor_centavos"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO",
+        "VERSAO_DESATUALIZADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "sessao_empresas",
+      "nome": "sessao.empresas",
+      "description": "As empresas em que a pessoa tem conta neste escritório, com as áreas de cada uma.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "arquivos",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "sessao_trocar_empresa",
+      "nome": "sessao.trocar_empresa",
+      "description": "Troca a empresa ativa de quem tem conta em mais de uma. O token novo vem na resposta (demonstração) ou na renovação do login (produção).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO"
+      ],
+      "x-heild-origem": "catalogo"
     },
     {
       "name": "setor_atualizar",

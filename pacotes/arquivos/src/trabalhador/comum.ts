@@ -13,10 +13,11 @@ export const em = <T>(b: Pick<Base, 'sql'>, escritorio_id: string, fn: (tx: Tx) 
 
 /** Documento e parte física numa linha só (`a_*` é a física). */
 export async function carregarDocumento(tx: Tx, id: string, travar = false): Promise<{ doc: L; arq: L } | null> {
-  const [arq] = travar ? await tx`select * from documento_arquivo where id = ${id} for update` : await tx`select * from documento_arquivo where id = ${id}`
-  if (!arq) return null
+  // Trava o documento antes da parte física, como o executor faz: a mesma ordem evita impasse.
   const [doc] = travar ? await tx`select * from documento where id = ${id} for update` : await tx`select * from documento where id = ${id}`
-  return doc ? { doc, arq } : null
+  if (!doc) return null
+  const [arq] = travar ? await tx`select * from documento_arquivo where id = ${id} for update` : await tx`select * from documento_arquivo where id = ${id}`
+  return arq ? { doc, arq } : null
 }
 
 /** As marcas de pasta que interessam a um conjunto de documentos, numa consulta. */

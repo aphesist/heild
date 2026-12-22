@@ -6,6 +6,7 @@ import { canonizar, catalogo, ferramentaDoCatalogo, ferramentasTipadas, PedidoOp
 import { operacoes } from './executor/operacoes.ts'
 // As operações de processo da B2 entram no catálogo na carga deste módulo (mesma fonte dos contratos).
 import { definicoesDoMotor } from './b2.ts'
+import { EntradasSemSessao } from './arquivos.ts'
 
 /**
  * Contratos gerados de uma fonte só (AGENTICO 7): o Zod das ferramentas tipadas e do
@@ -135,6 +136,7 @@ export function gerarOpenApi() {
   paths['/v1/equipe/acesso'] = postJson('equipe_acesso', 'Reenvia o convite por e-mail ou gera outro código (o anterior deixa de valer). Só antes do primeiro acesso.', EntradaAcesso)
   paths['/v1/equipe/acesso/revogar'] = postJson('equipe_acesso_revogar', 'Revoga o código de primeiro acesso ainda não usado.', EntradaRevogar)
   paths['/v1/auth/primeiro-acesso'] = postJson('auth_primeiro_acesso', 'Primeiro acesso por código (sem sessão): e-mail, código e a senha nova. Depois, a pessoa entra pelo Supabase Auth; Administrador e Gestor configuram o MFA.', EntradaPrimeiroAcesso, true)
+  for (const [p, r] of Object.entries(EntradasSemSessao)) paths[p] = postJson(r.operacao, r.resumo, r.entrada, true)
   for (const [p, d] of [
     ['/v1/sessao', 'Perfil materializado, permissões e catalogo_hash'],
     ['/v1/sincronizar', 'Linhas das classes 1 e 2 (classes=1,2), filtradas pela regra de leitura; com desde=versão, só o que mudou e o que saiu do escopo'],

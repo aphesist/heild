@@ -1,10 +1,11 @@
-import { autorizar, canonizar, codigoDaNegacao, podeLerLinha, sha256Hex, type FerramentaLeitura, type Registro } from '@heild/dominio'
+import { autorizar, canonizar, codigoDaNegacao, sha256Hex, type FerramentaLeitura, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { colunasDe } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import type { Resultado } from './executor.ts'
 import { traduzir } from './executor.ts'
+import { podeLer } from './recorte.ts'
 import { escopoDaSessao } from './sincronizar.ts'
 
 /**
@@ -51,7 +52,7 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       if (!geral.permitido) throw new ErroApi(codigoDaNegacao(geral.motivo), { mensagem: geral.motivo, ferramenta: f.autorizar_com })
       // A mesma regra do sincronizar e do SSE (o que é da pessoa, o que é do cliente) por cima da ferramenta.
       const escopo = await escopoDaSessao(tx, sessao)
-      const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && podeLerLinha(escopo, f.tabela, l)
+      const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && podeLer(escopo, f.tabela, l)
       const visao = entrada.visao === 'tela' ? 'tela' : 'compacta'
       const mostrar = (l: Registro & Record<string, unknown>) => (visao === 'tela' ? l : f.compacta(l))
 
@@ -62,7 +63,7 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
         const l = paraJson(linha) as Registro & Record<string, unknown>
         const d = autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler')
         if (!d.permitido) throw new ErroApi(codigoDaNegacao(d.motivo), { mensagem: d.motivo, ferramenta: f.autorizar_com })
-        if (!podeLerLinha(escopo, f.tabela, l)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'id', mensagem: `Não encontrei ${id}.` })
+        if (!podeLer(escopo, f.tabela, l)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'id', mensagem: `Não encontrei ${id}.` })
         return { status: 200, corpo: { resultado: 'ok', dados: mostrar(l) } }
       }
 

@@ -1,0 +1,196 @@
+import { copyFile, mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { ErroConector, limpar, registrarConector, varrer, type Base, type ItemOrigem, type MudancaOrigem } from '@heild/arquivos'
+import { banco } from './ajuda.ts'
+import { entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
+
+/** O índice sem cópia: os arquivos ficam na pasta do escritório; aqui só o índice, o texto e as miniaturas. */
+const ESC = 'esc-horizonte'
+const CASA = 'Contabilidade'
+const c1 = '81.234.567-0001-10 - Oficina Ponte Alta'
+let m: Mundo
+let adm: string
+let base: Base
+let raiz_id: string
+let clientes: string
+const linhas = async () => (await banco()`select d.*, to_jsonb(a) as arq from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.escritorio_id = ${ESC} order by d.nome_arquivo, d.versao`) as unknown as Record<string, any>[]
+const um = async (nome: string) => (await linhas()).filter((d) => d.nome_arquivo === nome && !d.arquivado_em)[0]!
+const passar = () => varrer(base, { escritorio_id: ESC, raiz_id })
+const lerTool = async (nome: string, e: Record<string, unknown>) => (await ferramenta(m.app, adm, nome, e, { chave: null })).corpo.dados
+
+beforeAll(async () => {
+  m = await montarMundo()
+  base = { ...m.recursos, sql: m.worker.sql, boss: m.worker.boss, eventos: m.worker.eventos } as Base
+  adm = await entrar(m.app, { escritorio_id: ESC, papel: 'administrador' })
+  clientes = path.join(m.pasta, ESC, CASA)
+  const mes = path.join(clientes, c1, '2026', '2026-10', 'Entregáveis')
+  await mkdir(mes, { recursive: true })
+  await mkdir(path.join(clientes, 'Farmácia Vida Plena Ltda', '2026-10', 'Interno'), { recursive: true })
+  await mkdir(path.join(clientes, 'Pasta sem dono'), { recursive: true })
+  await copyFile(path.join(m.exemplos, 'das-10-2026.pdf'), path.join(mes, 'arquivo.pdf'))
+  await copyFile(path.join(m.exemplos, 'extrato.csv'), path.join(clientes, 'Farmácia Vida Plena Ltda', '2026-10', 'Interno', 'banco.csv'))
+  await copyFile(path.join(m.exemplos, 'nota.xml'), path.join(clientes, 'Pasta sem dono', 'nota.xml'))
+  await writeFile(path.join(clientes, c1, 'programa.exe'), 'MZ')
+  // Um atalho para fora da raiz não é seguido.
+  await writeFile(path.join(m.pasta, 'segredo.pdf'), 'fora')
+  await symlink(path.join(m.pasta, 'segredo.pdf'), path.join(clientes, c1, 'atalho.pdf'))
+  const r = await ferramenta(m.app, adm, 'armazenamento.configurar', { tipo: 'pasta_local', nome: 'Servidor', raizes: [{ localizacao: CASA }] })
+  raiz_id = r.corpo.dados.raizes[0]
+  await esperar(async () => (await banco()`select varrida_em from raiz_armazenamento where escritorio_id = ${ESC} and id = ${raiz_id}`)[0], (x) => Boolean(x?.varrida_em))
+})
+afterAll(() => m?.parar())
+
+describe('pasta local', () => {
+  it('a primeira varredura monta o índice e reconhece o cliente pela pasta', async () => {
+    const ls = await linhas()
+    expect(ls.map((d) => d.nome_arquivo)).toEqual(['arquivo.pdf', 'banco.csv', 'nota.xml', 'programa.exe'])
+    const a = await esperar(() => um('arquivo.pdf'), (d) => d.arq.leitura_estado === 'lida')
+    // O tipo saiu do conteúdo (o nome não dizia), e o hash, dos bytes.
+    expect(a).toMatchObject({ cliente_id: 'h-c1', tipo: 'guia', competencia: '10/2026', origem: 'nuvem_escritorio', visivel_ao_cliente: true })
+    expect(a.hash_sha256).toMatch(/^[0-9a-f]{64}$/)
+    const b = await um('banco.csv')
+    expect(b).toMatchObject({ cliente_id: 'h-c2', visivel_ao_cliente: false })
+    expect((await um('programa.exe')).arq.leitura_estado).toBe('sem_leitor')
+  })
+
+  it('a cópia de processamento vive 72 horas; o índice, o texto e a miniatura ficam', async () => {
+    const a = await um('arquivo.pdf')
+    const chave = a.arq.chave_processamento
+    const horas = (Date.parse(a.arq.processamento_expira_em) - Date.now()) / 3_600_000
+    expect(horas).toBeGreaterThan(71)
+    expect(horas).toBeLessThanOrEqual(72)
+    await limpar(base)
+    expect(await m.recursos.objetos.ler(chave, 1e8)).not.toBeNull()
+    await limpar(base, new Date(Date.now() + 73 * 3_600_000))
+    expect(await m.recursos.objetos.ler(chave, 1e8)).toBeNull()
+    const d = await um('arquivo.pdf')
+    expect(d.arq.chave_processamento).toBeNull()
+    expect(await m.recursos.objetos.ler(d.arq.chave_texto, 1e8)).not.toBeNull()
+    expect(await m.recursos.objetos.ler(d.arq.chave_miniatura, 1e8)).not.toBeNull()
+  })
+
+  it('abrir busca o original e guarda a cópia de entrega por 7 dias', async () => {
+    const a = await um('arquivo.pdf')
+    const r = await ferramenta(m.app, adm, 'documento.obter_link', { documento_id: a.id }, { chave: null })
+    expect(r.status).toBe(200)
+    expect(sha(new Uint8Array(await (await fetch(r.corpo.dados.url)).arrayBuffer()))).toBe(a.hash_sha256)
+    const d = await um('arquivo.pdf')
+    const dias = (Date.parse(d.arq.entrega_expira_em) - Date.now()) / 86_400_000
+    expect(dias).toBeGreaterThan(6.9)
+    expect(dias).toBeLessThanOrEqual(7)
+    await limpar(base, new Date(Date.now() + 8 * 86_400_000))
+    expect((await um('arquivo.pdf')).arq.chave_entrega).toBeNull()
+  })
+
+  it('pasta sem dono espera o raio-X; decidida, entra no cliente e é lida', async () => {
+    const x = await lerTool('raiox.obter', { raiz_id })
+    expect(x).toMatchObject({ arquivos: 4, em_conferencia: 1, sem_cliente: [{ pasta: 'Pasta sem dono', arquivos: 1 }] })
+    expect((await um('nota.xml'))).toMatchObject({ cliente_id: null, visivel_ao_cliente: false })
+    expect((await um('nota.xml')).arq.leitura_estado).toBe('sem_leitor')
+    await ferramenta(m.app, adm, 'raiox.decidir', { raiz_id, pasta: 'Pasta sem dono', cliente_id: 'h-c4' })
+    const n = await esperar(() => um('nota.xml'), (d) => d.cliente_id === 'h-c4' && d.arq.leitura_estado === 'lida')
+    expect(n.tipo).toBe('nfse')
+    expect((await lerTool('raiox.obter', { raiz_id })).sem_cliente).toEqual([])
+  })
+
+  it('mover acompanha; outro conteúdo vira versão; sumir não apaga', async () => {
+    const antes = await um('arquivo.pdf')
+    const de = path.join(clientes, c1, '2026', '2026-10', 'Entregáveis', 'arquivo.pdf')
+    const para = path.join(clientes, c1, '2026', '2026-10', 'Interno', 'das outubro.pdf')
+    await mkdir(path.dirname(para), { recursive: true })
+    await rename(de, para)
+    expect(await passar()).toMatchObject({ movidos: 1, novos: 0, versoes: 0, ausentes: 0 })
+    const movido = await um('das outubro.pdf')
+    // A pasta nova é interna: some do app do cliente junto.
+    expect(movido).toMatchObject({ id: antes.id, visivel_ao_cliente: false })
+    await copyFile(path.join(m.exemplos, 'guia-digitalizada.pdf'), para)
+    expect(await passar()).toMatchObject({ versoes: 1 })
+    const nova = await esperar(() => um('das outubro.pdf'), (d) => d.versao === 2 && d.arq.leitura_estado === 'lida')
+    expect(nova).toMatchObject({ versao_de: antes.id, tipo: 'guia' })
+    const velho = (await linhas()).find((d) => d.id === antes.id)!
+    expect(velho.arquivado_em).not.toBeNull()
+    expect(velho.hash_sha256).toBe(antes.hash_sha256)
+    await rm(para)
+    expect(await passar()).toMatchObject({ ausentes: 1 })
+    const sumiu = await um('das outubro.pdf')
+    expect(sumiu.arq.bytes_ausentes_desde).not.toBeNull()
+    // Sem mudança nenhuma, a passada seguinte não mexe em nada.
+    expect(await passar()).toEqual({ novos: 0, versoes: 0, movidos: 0, ausentes: 0, em_conferencia: 0 })
+  })
+
+  it('foi para a pasta de outro cliente: fica com o dono, some do app e espera conferência', async () => {
+    const de = path.join(clientes, c1, '2026', '2026-10', 'Entregáveis', 'guia fgts.pdf')
+    await copyFile(path.join(m.exemplos, 'das-10-2026.pdf'), de)
+    await passar()
+    expect((await um('guia fgts.pdf'))).toMatchObject({ cliente_id: 'h-c1', visivel_ao_cliente: true })
+    await mkdir(path.join(clientes, 'Farmácia Vida Plena Ltda', '2026-10', 'Entregáveis'), { recursive: true })
+    await rename(de, path.join(clientes, 'Farmácia Vida Plena Ltda', '2026-10', 'Entregáveis', 'guia fgts.pdf'))
+    expect(await passar()).toMatchObject({ em_conferencia: 1 })
+    const d = await um('guia fgts.pdf')
+    expect(d).toMatchObject({ cliente_id: 'h-c1', visivel_ao_cliente: false })
+    expect(d.arq).toMatchObject({ conferencia: 'cliente_mudou', conferencia_detalhe: { cliente_sugerido: 'h-c2' } })
+  })
+
+  it('pasta do escritório fora do ar: o índice fica e o erro aparece', async () => {
+    const n = (await linhas()).length
+    await rename(clientes, `${clientes}-fora`)
+    expect(await passar()).toBeNull()
+    expect((await lerTool('armazenamento.obter', {})).conexoes[0].ultimo_erro).toBe('ORIGEM_INDISPONIVEL')
+    expect(await linhas()).toHaveLength(n)
+    expect((await linhas()).filter((d) => d.arq.bytes_ausentes_desde && !d.arquivado_em)).toHaveLength(1)
+    await rename(`${clientes}-fora`, clientes)
+    await passar()
+    expect((await lerTool('armazenamento.obter', {})).conexoes[0].ultimo_erro).toBeNull()
+    // Nada foi gravado nem apagado na pasta do escritório pela varredura.
+    expect(await readdir(clientes)).not.toContain('Heild')
+  })
+})
+
+describe('origem que avisa mudança (conector falso no lugar do Drive)', () => {
+  it('lê só o que mudou, uma vez, e recomeça quando o cursor vence', async () => {
+    const arquivos = new Map<string, ItemOrigem>()
+    const fila: MudancaOrigem[] = []
+    let venceu = false
+    let listagens = 0
+    const item = (n: string, versao: string): ItemOrigem => ({ raiz_id: rz, id_externo: `f-${n}`, caminho: `Farmácia Vida Plena Ltda/2026-11/Entregáveis/${n}`, tamanho: 0, modificado_em: '2026-11-20T10:00:00Z', tipo_conteudo: null, sha256: null, versao_externa: versao })
+    registrarConector('google_drive', (conexao) => ({
+      tipo: 'google_drive', conexao,
+      saude: async () => ({ disponivel: true, visto_em: null, detalhe: null }),
+      listar: async () => (listagens++, { itens: [...arquivos.values()], proximo: null, cursor_mudancas: `c${fila.length}` }),
+      mudancas: async (p) => {
+        if (venceu) {
+          venceu = false
+          throw new ErroConector('CURSOR_VENCIDO', 'venceu')
+        }
+        const i = Number(p.cursor!.slice(1))
+        return { mudancas: fila.slice(i, i + 1), cursor: `c${Math.min(i + 1, fila.length)}`, tem_mais: i + 1 < fila.length }
+      },
+      obter: async () => { throw new Error('sem bytes') },
+      gravar: async () => { throw new Error('sem bytes') },
+    }))
+    const cfg = await ferramenta(m.app, adm, 'armazenamento.configurar', { tipo: 'google_drive', nome: 'Drive', raizes: [{ localizacao: 'drive' }] })
+    const rz: string = cfg.corpo.dados.raizes[0]
+    const passarDrive = () => varrer(base, { escritorio_id: ESC, raiz_id: rz })
+    await esperar(async () => (await banco()`select varrida_em from raiz_armazenamento where escritorio_id = ${ESC} and id = ${rz}`)[0], (x) => Boolean(x?.varrida_em))
+    const antes = listagens
+    for (const [n, v] of [['a.pdf', '1'], ['b.pdf', '1'], ['a.pdf', '2']] as const) {
+      arquivos.set(n, item(n, v))
+      fila.push({ tipo: 'gravado', item: item(n, v) })
+    }
+    expect(await passarDrive()).toMatchObject({ novos: 2, versoes: 1 })
+    expect(await passarDrive()).toMatchObject({ novos: 0, versoes: 0 })
+    expect(listagens).toBe(antes)
+    arquivos.delete('b.pdf')
+    fila.push({ tipo: 'removido', raiz_id: rz, id_externo: 'f-b.pdf', em: '2026-11-21T10:00:00Z' })
+    expect(await passarDrive()).toMatchObject({ ausentes: 1 })
+    venceu = true
+    arquivos.set('c.pdf', item('c.pdf', '1'))
+    expect(await passarDrive()).toMatchObject({ novos: 1, versoes: 0, ausentes: 0 })
+    expect(listagens).toBe(antes + 1)
+    // Item de outra raiz, vindo de um conector com defeito, é ignorado.
+    fila.push({ tipo: 'gravado', item: { ...item('x.pdf', '1'), raiz_id } })
+    await banco()`update raiz_armazenamento set cursor_mudancas = 'c4' where escritorio_id = ${ESC} and id = ${rz}`
+    expect(await passarDrive()).toMatchObject({ novos: 0 })
+  })
+})

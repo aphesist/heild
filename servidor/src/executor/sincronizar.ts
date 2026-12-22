@@ -1,12 +1,13 @@
-import { classeDaTabela, JANELA_DIAS, nomesTabelas, podeLerLinha, projetarParaCliente, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { classeDaTabela, JANELA_DIAS, nomesTabelas, projetarParaCliente, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { paraJson, type Tx } from '../banco/pg.ts'
 import { colunasDe } from './colunas.ts'
+import { podeLer } from './recorte.ts'
 
 /**
  * `GET /v1/sincronizar?desde=&classes=` (ARQUITETURA 6.3): as linhas das classes pedidas
  * (padrão 1 e 2; a classe 3 nunca vem, é por consulta), filtradas linha a linha pela regra
- * de leitura do domínio (`podeLerLinha`: setor, carteira, exceção por tela, o que é da
+ * de leitura do domínio (`podeLerLinha`, mais o recorte do app do cliente em `podeLer`: setor, carteira, exceção por tela, o que é da
  * pessoa e o que é do cliente). A classe 2 vem na janela do trabalho aberto.
  *
  * Com `desde`, só o que mudou depois da versão; a linha que mudou e saiu do escopo da
@@ -59,7 +60,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
-      if (podeLerLinha(escopo, t, l)) visiveis.push(cliente ? projetarParaCliente(t, l) : l)
+      if (podeLer(escopo, t, l)) visiveis.push(cliente ? projetarParaCliente(t, l) : l)
       else if (o.desde != null) removidas.push({ tabela: t, id: l.id })
     }
     tabelas[t] = visiveis

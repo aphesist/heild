@@ -136,7 +136,7 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
       Object.assign(n.arq, { cliente_id: doc.cliente_id ?? null, pasta: arq.pasta, pasta_fixada: a.pasta_fixada, visibilidade_forcada: a.visibilidade_forcada, visibilidade_motivo: a.visibilidade_motivo, visibilidade_por: a.visibilidade_por, conferencia: arq.conferencia, conferencia_detalhe: arq.conferencia_detalhe })
       const p = posicao(n.doc, n.arq, marcas)
       n.doc.visivel_ao_cliente = p.visivel
-      n.doc.extras = { ...n.doc.extras, area: p.area, pasta: arq.pasta }
+      n.doc.extras = { area: p.area, pasta: arq.pasta, tipo_deduzido: doc.extras?.tipo_deduzido === true }
       await tx`update documento_arquivo set id_externo = null, bytes_ausentes_desde = ${a.bytes_ausentes_desde ?? new Date().toISOString()} where id = ${doc.id}`
       await inserir(tx, [n.doc], [n.arq])
       await substituirAnterior(tx, n.doc)
@@ -163,7 +163,7 @@ function montar(escritorio_id: string, raiz: L, i: ItemOrigem, lido: ReturnType<
   const processa = raiz.processar && dono.claro && i.tamanho > 0 && i.tamanho <= TAMANHO_MAXIMO && legivel(mime)
   const doc: L = {
     escritorio_id, id, cliente_id: dono.cliente_id, tipo, competencia: competenciaDaTela(lido.competencia), nome_arquivo: lido.nome, mime, tamanho_bytes: i.tamanho, hash_sha256: i.sha256 ?? 'nao_calculado', origem: 'nuvem_escritorio',
-    enviado_por_tipo: 'sistema', enviado_por_id: null, backend_id: `arq:${raiz.id}`, caminho: i.caminho, visivel_ao_cliente: dono.claro && v.visivel, versao: 1, versao_de: null, tarefa_id: null, extras: { area: v.area, pasta: lido.pasta },
+    enviado_por_tipo: 'sistema', enviado_por_id: null, backend_id: `arq:${raiz.id}`, caminho: i.caminho, visivel_ao_cliente: dono.claro && v.visivel, versao: 1, versao_de: null, tarefa_id: null, extras: { area: v.area, pasta: lido.pasta, tipo_deduzido: true },
   }
   const arq: L = {
     escritorio_id, id, cliente_id: dono.cliente_id, estado: 'disponivel', pasta: lido.pasta, pasta_fixada: false, visibilidade_forcada: null, visibilidade_motivo: null, visibilidade_por: null, conferencia: dono.claro ? null : 'cliente_desconhecido', conferencia_detalhe: dono.claro ? null : { pasta: lido.pasta_cliente },

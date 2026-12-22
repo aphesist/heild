@@ -111,7 +111,8 @@ export function definirEscrita<E extends z.ZodObject>(d: {
 }) {
   const m = meta(d.nome, { ...d.meta, ...(d.so === 'cliente' ? { exposta_ao_cliente: true } : {}) })
   metas.set(d.nome, m)
-  const operacao = `arquivos.${d.nome}`
+  // Uma palavra só depois do prefixo: não se confunde com método de repositório (`x.autorizar`).
+  const operacao = `arquivos.${d.nome.replace(/[._]([a-z])/g, (_x, l: string) => l.toUpperCase())}`
   ferramentas.push({
     tipo: 'escrita', nome: d.nome, versao: 1, descricao_modelo: d.descricao, entrada: d.entrada.strict(), erros: d.erros ?? [],
     exposta_mcp: d.exposta_mcp ?? !d.so,

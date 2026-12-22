@@ -28,6 +28,7 @@ import { operacoes, tabelasComRepositorio } from './executor/operacoes.ts'
 import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
 import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
+import { completarResposta, rotasDeArquivos } from './arquivos.ts'
 import type { Processos } from '@heild/processos'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
@@ -114,7 +115,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
 
   const sessao = async (req: FastifyRequest): Promise<Sessao> => {
     const claims = await verificarToken(req.headers.authorization)
-    const espera = consumir(`${claims.tipo}:${claims.escritorio_id}:${claims.sub}`, claims.tipo === 'cliente' ? LIMITES.cliente : LIMITES.equipe)
+    const espera = consumir(`${claims.tipo}:${claims.escritorio_id}:${claims.login_id ?? claims.sub}`, claims.tipo === 'cliente' ? LIMITES.cliente : LIMITES.equipe)
     if (espera) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: espera } })
     const integrante = typeof req.headers['x-heild-integrante'] === 'string' ? req.headers['x-heild-integrante'] : undefined
     return abrirSessao(sql, claims, integrante)
@@ -215,6 +216,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         acao_sugerida: sugestao ? { ferramenta: sugestao.ferramenta, entrada: sugestao.entrada } : null,
       })
     }
+    // As escritas da E2 têm uma porta só, a da ferramenta (validação, resposta completa e recorte).
+    if (comando.tipo === 'operacao' && comando.operacao.startsWith('arquivos.')) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: 'Documentos, arquivos e app do cliente: chame a ferramenta em /v1/ferramentas.' })
     const rotulo = comando.tipo === 'operacao' ? comando.operacao : 'linhas.gravar'
     const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!corpo.data.validar_apenas, rotulo, confiavel: false, entradaOriginal: comando })
     return responder(rep, r)
@@ -296,7 +299,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       const c = r.corpo as { dados: { execucao_id: string; estado: string }; evento_id: string | null }
       return responder(rep, { status: 202, repetida: r.repetida, corpo: { resultado: 'em_execucao', execucao_id: c.dados.execucao_id, estado: c.dados.estado, evento_id: c.evento_id } })
     }
-    return responder(rep, r)
+    return responder(rep, await completarResposta(f.nome, s, r))
   })
 
   app.get('/v1/openapi.json', async () => gerarOpenApi())
@@ -321,6 +324,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         usuario_id: z.string().min(1).max(80).optional(),
         papel: z.enum(['administrador', 'gestor', 'colaborador']).optional(),
         cliente_id: z.string().min(1).max(80).optional(),
+        login_id: z.string().min(1).max(80).optional(),
         nome: z.string().min(1).max(120).optional(),
       })
       .strict()
@@ -328,6 +332,12 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     if (!corpo.success) throw erroDeEntrada(corpo.error.issues)
     const b = corpo.data
     return noEscritorio(sql, { sub: 'demonstracao', escritorio_id: b.escritorio_id }, async (tx) => {
+      if (b.login_id) {
+        const [l] = await tx`select l.id, l.nome, l.cliente_ativo_id from login_cliente l where l.id = ${b.login_id} and l.situacao = 'ativo'`
+        if (!l) throw new ErroApi('CONTA_INATIVA', { mensagem: 'Não há login ativo do app com esse id.' })
+        const t = await emitirToken({ sub: `cliente:${l.cliente_ativo_id}`, escritorio_id: b.escritorio_id, tipo: 'cliente', cliente_id: String(l.cliente_ativo_id), login_id: String(l.id), nome: String(l.nome) })
+        return { ...t, tipo: 'cliente', cliente_id: l.cliente_ativo_id }
+      }
       if (b.cliente_id) {
         const [c] = await tx`select id, nome from cliente where id = ${b.cliente_id}`
         if (!c) throw new ErroApi('NAO_ENCONTRADO', { campo: 'cliente_id' })
@@ -341,6 +351,13 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       const t = await emitirToken({ sub: String(u.id), escritorio_id: b.escritorio_id, tipo: 'equipe' })
       return { ...t, tipo: 'equipe', usuario: u }
     })
+  })
+
+  /* ---------- App do cliente e link compartilhado (E2, sem sessão) ---------- */
+
+  rotasDeArquivos(app, sql, b2, (req, chave) => {
+    const espera = consumir(`${chave}:${req.ip}`, LIMITES.login)
+    if (espera) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: espera } })
   })
 
   /* ---------- Contas da equipe (decisão (b) do Enzo, 15/11/2026) ---------- */

@@ -17,6 +17,7 @@ import type { Sql, Tx } from './banco/pg.ts'
 import { config } from './config.ts'
 import { operacoes } from './executor/operacoes.ts'
 import { ligarFila } from './executor/jobs.ts'
+import { definicoesDeArquivos, ligarArquivos, type OpcoesArquivos } from './arquivos.ts'
 
 /**
  * A B2 dentro da API (docs/backend/IMPLEMENTACAO.md, B2 › O encaixe com a B1).
@@ -45,7 +46,8 @@ export const operacoesDeProcesso = new Set(ligacao.ferramentas.map((f) => f.nome
  * Liga o pg-boss no processo da API, no modo produtor: só enfileira e consulta (o worker,
  * `npm run worker -w @heild/processos`, é o dono do esquema da fila e roda os passos).
  */
-export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Processos> {
+export async function ligarProcessos(sql: Sql, url = config.pgApi, o: OpcoesArquivos = {}): Promise<Processos> {
+  const arquivos = ligarArquivos(o)
   const p = await criarProcessos({
     url,
     sql: sql as never,
@@ -54,8 +56,10 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     fornecedor: new FornecedorDemonstracao(),
     procedimentos: procedimentosDosIntegrantes,
     // B3: assistente.pedir, assistente.obter, integrante.listar e integrante.aprender na mesma rota.
-    extensoes: [extensaoIntegrantes()],
+    // E2: as leituras de documentos e o que devolve URL pré-assinada.
+    extensoes: [extensaoIntegrantes(), ...(arquivos ? [arquivos.extensao] : [])],
   })
+  arquivos?.lembrar(p)
   ligarFila({
     enfileirar: async (tx: Tx, j) => {
       await p.boss.send(j.fila, j.dados, {
@@ -94,5 +98,5 @@ export function definicoesDoMotor(): DefinicaoFerramenta[] {
   const vazio = null as never
   const base = { sql: vazio, boss: vazio, eventos: vazio, motor: vazio, registro: vazio, fornecedor: new FornecedorDemonstracao(), modelos: configDemonstracao, modo: 'api' } as unknown as BaseExtensao
   const extensao = extensaoIntegrantes()
-  return [...ferramentasDoMotor(vazio, vazio, vazio), ...(extensao.ferramentas?.(base) ?? [])]
+  return [...ferramentasDoMotor(vazio, vazio, vazio), ...(extensao.ferramentas?.(base) ?? []), ...definicoesDeArquivos(base)]
 }

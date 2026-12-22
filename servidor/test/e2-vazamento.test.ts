@@ -1,0 +1,237 @@
+import { mkdir } from 'node:fs/promises'
+import path from 'node:path'
+import postgres from 'postgres'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { TABELAS_INTERNAS } from '@heild/arquivos'
+import { config } from '../src/config.ts'
+import { banco, operacao } from './ajuda.ts'
+import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
+
+/** Vazamento entre escritórios e entre clientes: documentos, índice, URLs, contas e as portas genéricas. */
+let m: Mundo
+let andrade: string
+let horizonte: string
+let colaborador: string
+let doc: string
+let guiaC3: string
+const login: Record<string, { token: string; login_id: string }> = {}
+const alvo = { tarefa: '', link: '', raiz: '', envio: '', conversa: '', servico: '' }
+const get = (t: string, url: string) => m.app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${t}` } })
+async function documento(token: string, esc: string, cliente_id: string, nome = 'das-10-2026.pdf') {
+  const e = await enviar(m, token, nome, { cliente_id })
+  const r = await ferramenta(m.app, token, 'documento.registrar', { envio_id: e.envio_id })
+  const id = r.corpo.dados.documento_id as string
+  await esperar(async () => (await banco()`select leitura_estado, estado from documento_arquivo where escritorio_id = ${esc} and id = ${id}`)[0]!, (x) => x.leitura_estado !== 'pendente' && x.estado === 'disponivel')
+  return id
+}
+
+beforeAll(async () => {
+  m = await montarMundo()
+  andrade = await entrar(m.app, { escritorio_id: 'esc-andrade', papel: 'administrador' })
+  horizonte = await entrar(m.app, { escritorio_id: 'esc-horizonte', papel: 'administrador' })
+  colaborador = await entrar(m.app, { escritorio_id: 'esc-andrade', usuario_id: 'u7' })
+  await mkdir(path.join(m.pasta, 'esc-andrade', 'V'), { recursive: true })
+  alvo.raiz = (await ferramenta(m.app, andrade, 'armazenamento.configurar', { tipo: 'pasta_local', nome: 'Servidor', raizes: [{ localizacao: 'V' }] })).corpo.dados.raizes[0]
+  doc = await documento(andrade, 'esc-andrade', 'c2')
+  guiaC3 = await documento(andrade, 'esc-andrade', 'c3')
+  login.c2 = await convidarEAceitar(m, andrade, { cliente_id: 'c2', nome: 'Vera Fictícia', email: 'vera@exemplo.test', papel: 'socio' })
+  login.c3 = await convidarEAceitar(m, andrade, { cliente_id: 'c3', nome: 'Tito Fictício', email: 'tito@exemplo.test', papel: 'socio' })
+  login.h = await convidarEAceitar(m, horizonte, { cliente_id: 'h-c1', nome: 'Hugo Fictício', email: 'hugo@exemplo.test', papel: 'socio' })
+  alvo.envio = (await enviar(m, login.c2.token, 'extrato.ofx')).envio_id
+  alvo.link = (await ferramenta(m.app, login.c2.token, 'documento.compartilhar', { documento_ids: [doc], destinatario_nome: 'Banco' })).corpo.dados.link_id
+  const [t] = await banco()`select id from tarefa where escritorio_id = 'esc-andrade' and cliente_id = 'c2' and arquivado_em is null order by id limit 1`
+  alvo.tarefa = t.id
+  await banco()`update tarefa set status = 'aguardando_cliente', setor_id = 'contabil', aguardando_detalhe = ${banco().json({ itens: ['Extrato'] })} where escritorio_id = 'esc-andrade' and id = ${t.id}`
+  alvo.conversa = (await ferramenta(m.app, login.c2.token, 'conversa.responder', { corpo: 'Oi' })).corpo.dados.conversa_id
+  expect(alvo.link && alvo.envio && alvo.conversa && alvo.raiz).toBeTruthy()
+})
+afterAll(() => m?.parar())
+
+/** Toda ferramenta da E2 que recebe id, com o id de c2 da Andrade. */
+const comIdAlheio = (): [string, Record<string, unknown>][] => [
+  ['documento.obter_link', { documento_id: doc }], ['documento.obter_link', { documento_id: doc, baixar: true }], ['documento.obter', { documento_id: doc, texto: true }], ['documento.listar_entregas', { documento_id: doc }],
+  ['documento.atualizar', { documento_id: doc, nome_arquivo: 'x.pdf' }], ['documento.classificar', { documento_id: doc, tipo: 'guia' }], ['documento.mover', { documento_id: doc, pasta: 'Interno' }], ['documento.arquivar', { documento_id: doc, motivo: 'teste de acesso' }],
+  ['documento.forcar_visibilidade', { documento_id: doc, visivel: true, motivo: 'teste de acesso' }], ['documento.confirmar_origem', { documento_id: doc, cliente_id: null }], ['documento.registrar_entrega', { documento_id: doc, acao: 'visto' }], ['documento.enviar_cliente', { documento_id: doc }],
+  ['documento.assinar_ciencia', { documento_id: doc }], ['documento.enviar_para_mim', { documento_ids: [doc] }], ['documento.compartilhar', { documento_ids: [doc], destinatario_nome: 'Alguém' }], ['documento.revogar_link', { link_id: alvo.link }],
+  ['guia.informar_pagamento', { documento_id: doc, pago_em: '2026-11-20', valor_centavos: 100 }], ['documento.registrar', { envio_id: alvo.envio }], ['raiox.obter', { raiz_id: alvo.raiz }], ['raiox.rodar', { raiz_id: alvo.raiz }], ['raiox.decidir', { raiz_id: alvo.raiz, pasta: 'x', cliente_id: null }],
+  ['conta_cliente.revogar', { login_id: login.c2.login_id, motivo: 'teste de acesso' }], ['conta_cliente.reenviar_convite', { login_id: login.c2.login_id, cliente_id: 'c2' }], ['conta_cliente.convidar', { cliente_id: 'c2', nome: 'Intruso', email: 'intruso@exemplo.test', papel: 'socio' }],
+  ['pendencia.enviar', { tarefa_id: alvo.tarefa, item: 'Extrato', informacao: 'x' }], ['pendencia.nao_tenho', { tarefa_id: alvo.tarefa, item: 'Extrato', justificativa: 'não tenho mesmo' }], ['pendencia.conferir', { tarefa_id: alvo.tarefa, item: 'Extrato', decisao: 'aceitar' }], ['pedido.cancelar', { pedido_id: alvo.tarefa, motivo: 'teste de acesso' }],
+  ['conversa.responder', { conversa_id: alvo.conversa, corpo: 'invasão' }], ['sessao.trocar_empresa', { cliente_id: 'c2' }], ['documento.preparar_envio', { cliente_id: 'c2', nome_arquivo: 'a.pdf', tipo_conteudo: 'application/pdf', tamanho_bytes: 10 }],
+]
+const estado = async () =>
+  (await banco()`select (select md5(string_agg(d::text, '' order by id)) from documento d where escritorio_id = 'esc-andrade' and cliente_id = 'c2') as d, (select count(*)::int from registro_entrega where escritorio_id = 'esc-andrade') as e,
+    (select md5(string_agg(t::text, '' order by id)) from tarefa t where escritorio_id = 'esc-andrade' and cliente_id = 'c2') as t, (select count(*)::int from mensagem where escritorio_id = 'esc-andrade') as m, (select md5(string_agg(c::text, '' order by id)) from conta_cliente c where escritorio_id = 'esc-andrade') as c,
+    (select md5(string_agg(l::text, '' order by id)) from link_compartilhado l) as l, (select count(*)::int from envio_arquivo where escritorio_id = 'esc-andrade' and cliente_id = 'c2') as v`)[0]
+
+describe('id de outro', () => {
+  it.each([['administrador de outro escritório', () => horizonte], ['cliente de outro escritório', () => login.h!.token], ['outro cliente do mesmo escritório', () => login.c3!.token]] as const)('%s não passa por nenhuma ferramenta', async (_n, quem) => {
+    const antes = await estado()
+    for (const [nome, e] of comIdAlheio()) {
+      const r = await ferramenta(m.app, quem(), nome, e)
+      expect([nome, r.status, r.corpo.resultado]).toEqual([nome, expect.any(Number), expect.stringMatching(/^(erro|negado)$/)])
+      // Recusado por ser de outro, e não por entrada malfeita.
+      expect(['NAO_ENCONTRADO', 'NEGADO', 'FORA_DO_APP_CLIENTE'], nome).toContain(r.corpo.codigo)
+      expect(r.status, nome).toBeGreaterThanOrEqual(400)
+      expect(r.status, `${nome}: ${JSON.stringify(r.corpo)}`).toBeLessThan(500)
+      expect(JSON.stringify(r.corpo), nome).not.toMatch(/das-10-2026|tmp\/|X-Amz|Padaria/)
+    }
+    expect(await estado()).toEqual(antes)
+  })
+
+  it('listas, busca e sincronização só trazem o próprio', async () => {
+    for (const [t, nome] of [[horizonte, 'documento.listar'], [login.c3.token, 'documento.listar_no_app'], [login.h.token, 'documento.listar_no_app']] as const) {
+      const r = await ferramenta(m.app, t, nome, { busca: 'padaria exemplo', limite: 100 }, { chave: null })
+      expect(r.status).toBe(200)
+      expect(r.corpo.dados.documentos.map((d: { id: string }) => d.id)).not.toContain(doc)
+    }
+    // Filtrar pelo cliente do outro não atravessa: nada, ou recusa.
+    const f = await ferramenta(m.app, horizonte, 'documento.listar', { cliente_id: 'c2' }, { chave: null })
+    expect(f.corpo.dados?.documentos ?? []).toEqual([])
+    const s = (await get(login.c3.token, '/v1/sincronizar')).json().tabelas as Record<string, Record<string, unknown>[]>
+    for (const [t, ls] of Object.entries(s)) for (const l of ls) if (l.cliente_id) expect([t, l.cliente_id]).toEqual([t, 'c3'])
+    for (const t of ['fechamento_timesheet', 'sessao_trabalho', 'lead', 'item_confirmacao', ...TABELAS_INTERNAS]) expect(s[t] ?? [], t).toEqual([])
+    expect(s.documento!.every((d) => d.visivel_ao_cliente === true || d.origem === 'upload_cliente_app')).toBe(true)
+    for (const t of TABELAS_INTERNAS) expect(Object.keys((await get(andrade, '/v1/sincronizar')).json().tabelas)).not.toContain(t)
+  })
+
+  it('cursor de uma lista não serve em outra nem em outra sessão de cliente', async () => {
+    const a = await ferramenta(m.app, andrade, 'documento.listar', { limite: 1 }, { chave: null })
+    expect(a.corpo.dados.cursor).toBeTruthy()
+    const r = await ferramenta(m.app, login.c3.token, 'documento.listar_no_app', { cursor: a.corpo.dados.cursor }, { chave: null })
+    expect(r.status).toBe(400)
+    expect(r.corpo.codigo).toBe('CURSOR_INVALIDO')
+  })
+
+  it('por baixo da API, a RLS esconde as tabelas internas do outro escritório', async () => {
+    const cru = postgres(config.pgApi, { max: 1 })
+    const jwt = (e: string) => JSON.stringify({ sub: 'x', role: 'authenticated', app_metadata: { escritorio_id: e } })
+    try {
+      for (const t of TABELAS_INTERNAS) {
+        const [n] = await cru.begin(async (tx) => {
+          await tx`select set_config('request.jwt.claims', ${jwt('esc-horizonte')}, true), set_config('role', 'api_executor', true)`
+          return tx`select count(*)::int as n from ${tx(t)} where escritorio_id <> 'esc-horizonte'`
+        })
+        expect([t, n!.n]).toEqual([t, 0])
+        // O navegador (papel authenticated) não lê nem do próprio escritório.
+        await expect(cru.begin(async (tx) => {
+          await tx`select set_config('request.jwt.claims', ${jwt('esc-andrade')}, true), set_config('role', 'authenticated', true)`
+          return tx`select 1 from ${tx(t)} limit 1`
+        }), t).rejects.toThrow(/permission denied/)
+      }
+      const [{ sem }] = await banco()`select count(*)::int as sem from pg_class where relname = any(${[...TABELAS_INTERNAS]}) and not (relrowsecurity and relforcerowsecurity)` as unknown as [{ sem: number }]
+      expect(sem).toBe(0)
+    } finally {
+      await cru.end()
+    }
+  })
+})
+
+describe('URL pré-assinada', () => {
+  const link = async () => (await ferramenta(m.app, login.c2.token, 'documento.obter_link', { documento_id: doc }, { chave: null })).corpo.dados
+  it('é de um objeto só, por 5 minutos, só para ler', async () => {
+    const l = await link()
+    const u = new URL(l.url)
+    expect(u.pathname).toContain('/esc-andrade/')
+    expect((Date.parse(l.expira_em) - Date.now()) / 1000).toBeLessThanOrEqual(300)
+    expect((await fetch(u)).status).toBe(200)
+    // Trocar o objeto, a validade, o nome ou o método quebra a assinatura.
+    const [outro] = await banco()`select chave_processamento as k from documento_arquivo where escritorio_id = 'esc-andrade' and id = ${guiaC3}`
+    const trocas: [string, (x: URL) => void][] = [['objeto', (x) => void (x.pathname = x.pathname.replace(/tmp\/.*/, outro!.k))], ['validade', (x) => x.searchParams.set('X-Amz-Expires', '600000')], ['nome', (x) => x.searchParams.set('response-content-disposition', 'inline')], ['sem assinatura', (x) => x.searchParams.delete('X-Amz-Signature')]]
+    for (const [n, mudar] of trocas) {
+      const x = new URL(u)
+      mudar(x)
+      expect([n, (await fetch(x)).status]).toEqual([n, 403])
+    }
+    expect((await fetch(u, { method: 'PUT', body: 'x' })).status).toBe(403)
+    m.objetos.definirAgora(() => new Date(Date.now() + 301_000))
+    expect((await fetch(u)).status).toBe(403)
+    m.objetos.definirAgora(null)
+  })
+
+  it('a de envio só aceita os bytes, o tamanho e o tipo combinados, dentro do prazo', async () => {
+    const bytes = Buffer.from('%PDF-1.4 combinado')
+    const p = (await ferramenta(m.app, login.c2.token, 'documento.preparar_envio', { nome_arquivo: 'a.pdf', tipo_conteudo: 'application/pdf', tamanho_bytes: bytes.length, sha256: sha(bytes) }, { chave: null })).corpo.dados
+    expect(new URL(p.url).pathname).toContain('/esc-andrade/')
+    const { 'content-length': _n, ...h } = p.cabecalhos
+    void _n
+    const put = async (corpo: Uint8Array, cab: Record<string, string> = h) => (await fetch(p.url, { method: 'PUT', headers: cab, body: corpo as BodyInit })).status
+    expect(await put(Buffer.from('%PDF-1.4 combinadX'))).toBe(400)
+    expect(await put(Buffer.concat([bytes, bytes]))).toBeGreaterThanOrEqual(400)
+    expect(await put(bytes, { ...h, 'content-type': 'text/html' })).toBe(403)
+    m.objetos.definirAgora(() => new Date(Date.now() + 3_600_000))
+    expect(await put(bytes)).toBe(403)
+    m.objetos.definirAgora(null)
+    expect(await put(bytes)).toBe(200)
+    expect(await put(bytes)).toBe(412) // uma vez só: nada troca o que já foi conferido
+  })
+})
+
+describe('as portas genéricas', () => {
+  const agora = new Date().toISOString()
+  const gravar = (t: string, tabela: string, linha: object) => operacao(m.app, t, { tipo: 'linhas', gravar: [{ tabela, linha: { criado_em: agora, atualizado_em: agora, escritorio_id: 'esc-andrade', ...linha } }], remover: [] })
+  it('com login, o cliente não grava documento, tarefa nem conversa por fora da ferramenta', async () => {
+    const [t] = await banco()`select * from tarefa where escritorio_id = 'esc-andrade' and cliente_id = 'c2' order by id limit 1`
+    const r = await gravar(login.c2.token, 'tarefa', { ...t, titulo: 'mudei' })
+    expect(r.status).toBeGreaterThanOrEqual(400)
+    expect((await banco()`select titulo from tarefa where escritorio_id = 'esc-andrade' and id = ${t.id}`)[0]!.titulo).toBe(t.titulo)
+    const [d] = await banco()`select * from documento where escritorio_id = 'esc-andrade' and id = ${doc}`
+    const { versao_linha: _v, busca: _b, ...linha } = d as Record<string, unknown>
+    void [_v, _b]
+    expect((await gravar(login.c2.token, 'documento', { ...linha, id: 'doc-plantado', cliente_id: 'c3' })).status).toBeGreaterThanOrEqual(400)
+    expect((await gravar(login.c2.token, 'documento', { ...linha, id: 'doc-plantado', backend_id: null })).status).toBeGreaterThanOrEqual(400)
+    expect(await banco()`select id from documento where id = 'doc-plantado'`).toHaveLength(0)
+  })
+
+  it('a entrada de demonstração por empresa também não alcança outra empresa', async () => {
+    const c2 = await entrar(m.app, { escritorio_id: 'esc-andrade', cliente_id: 'c2' })
+    const [n] = await banco()`select * from notificacao where escritorio_id = 'esc-andrade' limit 1`
+    void n
+    const [t] = await banco()`select * from tarefa where escritorio_id = 'esc-andrade' and cliente_id = 'c3' order by id limit 1`
+    const { versao_linha: _v, ...linha } = t as Record<string, unknown>
+    void _v
+    expect((await gravar(c2, 'tarefa', { ...linha, titulo: 'invadida' })).status).toBeGreaterThanOrEqual(400)
+    expect((await gravar(c2, 'tarefa', { ...linha, id: 't-plantada' })).status).toBeGreaterThanOrEqual(400)
+    expect(await banco()`select id from tarefa where id = 't-plantada' or (id = ${t.id} and titulo = 'invadida')`).toHaveLength(0)
+    const s = (await get(c2, '/v1/sincronizar')).json().tabelas as Record<string, Record<string, unknown>[]>
+    expect(s.documento!.every((d) => d.cliente_id === 'c2' && (d.visivel_ao_cliente || d.origem === 'upload_cliente_app'))).toBe(true)
+    expect(s.fechamento_timesheet ?? []).toEqual([])
+  })
+
+  it('a equipe não muda dono, visibilidade ou hash do documento do índice por fora', async () => {
+    for (const mud of [{ visivel_ao_cliente: false }, { hash_sha256: '0'.repeat(64) }, { cliente_id: 'c3' }]) {
+      const r = await operacao(m.app, colaborador, { tipo: 'operacao', operacao: 'documentos.atualizar', argumentos: [doc, mud] })
+      expect([r.status, r.corpo.codigo]).toEqual([400, 'USE_FERRAMENTA_TIPADA'])
+    }
+    const x = await operacao(m.app, colaborador, { tipo: 'operacao', operacao: 'arquivos.documentoArquivar', argumentos: [{ documento_id: doc, motivo: 'por fora' }] })
+    expect(x.corpo.codigo).toBe('USE_FERRAMENTA_TIPADA')
+    expect((await banco()`select arquivado_em from documento where escritorio_id = 'esc-andrade' and id = ${doc}`)[0]!.arquivado_em).toBeNull()
+  })
+
+  it('tabela interna não se lê nem se grava pela porta genérica', async () => {
+    for (const t of TABELAS_INTERNAS) {
+      const r = await gravar(andrade, t, { id: 'x-plantado' })
+      expect(r.status, t).toBeGreaterThanOrEqual(400)
+      expect(r.status, `${t}: ${JSON.stringify(r.corpo)}`).toBeLessThan(500)
+    }
+  })
+})
+
+describe('revogação com o app aberto', () => {
+  it('a conexão de eventos cai e o token não serve mais', async () => {
+    const x = await convidarEAceitar(m, andrade, { cliente_id: 'c2', nome: 'Nina Fictícia', email: 'nina@exemplo.test', papel: 'financeiro' })
+    const base = await m.app.listen({ port: 0, host: '127.0.0.1' })
+    const ctl = new AbortController()
+    const r = await fetch(`${base}/v1/eventos/fluxo`, { headers: { authorization: `Bearer ${x.token}` }, signal: ctl.signal })
+    expect(r.status).toBe(200)
+    const fim = (async () => {
+      const leitor = r.body!.getReader()
+      while (!(await leitor.read()).done);
+      return 'fechou'
+    })().catch(() => 'fechou')
+    await new Promise((ok) => setTimeout(ok, 600))
+    await ferramenta(m.app, andrade, 'conta_cliente.revogar', { login_id: x.login_id, motivo: 'Saiu da empresa' })
+    expect(await Promise.race([fim, new Promise((ok) => setTimeout(() => ok('aberta'), 8000))])).toBe('fechou')
+    ctl.abort()
+    expect((await get(x.token, '/v1/sincronizar')).statusCode).toBe(403)
+  })
+})

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { link, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
@@ -79,6 +79,11 @@ export async function iniciarObjetosLocais(o: { pasta: string; porta?: number; c
       const soma = req.headers['x-amz-checksum-sha256']
       if (soma !== undefined && soma !== d.toString('base64')) return recusar('BadDigest')
       if (c.hash_corpo !== 'UNSIGNED-PAYLOAD' && c.hash_corpo !== d.toString('hex')) return recusar('XAmzContentSHA256Mismatch')
+      if (req.headers['if-none-match'] === '*') {
+        // `link` falha se já existe: dois envios ao mesmo tempo, um só entra.
+        const entrou = await link(temporario, destino).then(() => true, () => false)
+        if (!entrou) return (await rm(temporario, { force: true }), responder(res, 412, 'PreconditionFailed'))
+      }
       await writeFile(`${destino}.json`, JSON.stringify({ tipo: req.headers['content-type'] ?? 'application/octet-stream', kms: req.headers['x-amz-server-side-encryption-aws-kms-key-id'] ?? null }))
       await rename(temporario, destino)
       return responder(res, 200)

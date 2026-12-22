@@ -5,6 +5,7 @@ import { noEscritorio, type Sql, type Tx } from '../banco/pg.ts'
 import { ErroApi } from '../executor/erro.ts'
 import { guardarPerfil, lerPerfil } from './cache-perfil.ts'
 import { ativarNoPrimeiroAcesso } from './contas.ts'
+import type { Area, AtorCliente } from '@heild/arquivos'
 
 /**
  * Sessão: quem chama e de que escritório. O escritório vem SÓ do token (R3), nunca da URL
@@ -33,6 +34,8 @@ export interface ClaimsToken {
   tipo: TipoSessao
   /** Só no app do cliente: o cliente e o nome da pessoa. */
   cliente_id?: string | null
+  /** Só no app do cliente: o login da pessoa (E2). É dele que saem as empresas e as áreas. */
+  login_id?: string
   nome?: string
   /** Id da sessão de autenticação (vai para o evento: `sessao_auth_id`). */
   sid: string
@@ -51,7 +54,7 @@ const EMISSOR = 'heild-api-local'
 export async function emitirToken(c: Omit<ClaimsToken, 'sid'>, horas = 12): Promise<{ token: string; expira_em: string }> {
   const sid = `sa${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
   const exp = Math.floor(Date.now() / 1000) + horas * 3600
-  const token = await new SignJWT({ escritorio_id: c.escritorio_id, tipo: c.tipo, cliente_id: c.cliente_id ?? null, nome: c.nome, sid, app_metadata: { escritorio_id: c.escritorio_id } })
+  const token = await new SignJWT({ escritorio_id: c.escritorio_id, tipo: c.tipo, cliente_id: c.cliente_id ?? null, login_id: c.login_id, nome: c.nome, sid, app_metadata: { escritorio_id: c.escritorio_id } })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(c.sub)
     .setIssuer(EMISSOR)
@@ -90,7 +93,7 @@ function claimsDoSupabase(p: JWTPayload): ClaimsToken {
   const aal = p.aal === 'aal2' ? 'aal2' : 'aal1'
   const sid = typeof p.session_id === 'string' ? p.session_id : `sb-${p.sub}`
   return tipo === 'cliente'
-    ? { sub: `cliente:${conta}`, auth_sub: p.sub, aal, escritorio_id: escritorio, tipo, cliente_id: conta, nome: typeof meta.nome === 'string' ? meta.nome : undefined, sid }
+    ? { sub: `cliente:${conta}`, auth_sub: p.sub, aal, escritorio_id: escritorio, tipo, cliente_id: conta, login_id: typeof meta.login_id === 'string' ? meta.login_id : undefined, nome: typeof meta.nome === 'string' ? meta.nome : undefined, sid }
     : { sub: conta, auth_sub: p.sub, aal, escritorio_id: escritorio, tipo, sid }
 }
 
@@ -111,7 +114,7 @@ export async function verificarToken(autorizacao: string | undefined): Promise<C
       const escritorio = typeof payload.escritorio_id === 'string' ? payload.escritorio_id : null
       const tipo = payload.tipo === 'cliente' ? 'cliente' : payload.tipo === 'equipe' ? 'equipe' : null
       if (!payload.sub || !escritorio || !tipo || typeof payload.sid !== 'string') throw new Error('claims incompletas')
-      const claims: ClaimsToken = { sub: payload.sub, escritorio_id: escritorio, tipo, cliente_id: (payload.cliente_id as string | null) ?? null, nome: payload.nome as string | undefined, sid: payload.sid, aal: payload.aal === 'aal2' ? 'aal2' : 'aal1' }
+      const claims: ClaimsToken = { sub: payload.sub, escritorio_id: escritorio, tipo, cliente_id: (payload.cliente_id as string | null) ?? null, login_id: typeof payload.login_id === 'string' ? payload.login_id : undefined, nome: payload.nome as string | undefined, sid: payload.sid, aal: payload.aal === 'aal2' ? 'aal2' : 'aal1' }
       lembrar(token, claims, payload.exp)
       return claims
     }
@@ -160,10 +163,26 @@ export async function contextoDoIntegrante(tx: Tx, integranteId: string, dono: P
   return { ator: { tipo: 'integrante', id: String(i.id), nome: `${nome} (integrante)`, dono }, origem: 'chat' }
 }
 
+/**
+ * A pessoa do cliente (E2): o login e a conta na empresa do token são lidos a cada pedido, então
+ * revogar vale na hora. As áreas são a soma das contas dela naquela empresa.
+ * Sem login (entrada de demonstração por empresa), só existe com a demonstração ligada.
+ */
+async function pessoaDoCliente(sql: Sql, claims: ClaimsToken): Promise<Contexto['ator']> {
+  if (!claims.login_id) {
+    if (!config.demonstracao) throw new ErroApi('CONTA_SEM_VINCULO')
+    return { tipo: 'pessoa_cliente', nome: claims.nome ?? 'Cliente', cliente_id: claims.cliente_id ?? undefined }
+  }
+  const contas = await noEscritorio(sql, { sub: claims.sub, escritorio_id: claims.escritorio_id }, (tx) => tx`select l.nome, c.areas from login_cliente l join conta_cliente c on c.escritorio_id = l.escritorio_id and c.login_id = l.id
+    where l.id = ${claims.login_id!} and l.situacao = 'ativo' and c.cliente_id = ${claims.cliente_id ?? null} and c.situacao = 'ativa'`)
+  if (!contas.length) throw new ErroApi('CONTA_INATIVA', { mensagem: 'Seu acesso a essa empresa não está ativo. Fale com o escritório.' })
+  return { tipo: 'pessoa_cliente', nome: String(contas[0].nome), cliente_id: claims.cliente_id ?? undefined, login_id: claims.login_id, areas: [...new Set(contas.flatMap((c) => c.areas as Area[]))] } as AtorCliente as Contexto['ator']
+}
+
 export async function abrirSessao(sql: Sql, claims: ClaimsToken, integranteId?: string): Promise<Sessao> {
   if (claims.tipo === 'cliente') {
     if (integranteId) throw new ErroApi('NEGADO', { mensagem: 'O app do cliente não age como integrante.' })
-    return { claims, perfil: null, ctx: { ator: { tipo: 'pessoa_cliente', nome: claims.nome ?? 'Cliente', cliente_id: claims.cliente_id ?? undefined }, origem: 'tela' } }
+    return { claims, perfil: null, ctx: { ator: await pessoaDoCliente(sql, claims), origem: 'tela' } }
   }
   // Perfil em cache: o pedido comum não abre transação só para montar a sessão.
   const guardado = lerPerfil(claims.escritorio_id, claims.sub)

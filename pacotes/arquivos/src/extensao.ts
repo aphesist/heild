@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { autorizarFerramenta, comEscritorio, definirFerramenta, ErroHeild, estaNoCatalogo, metadadosDoCatalogo, type Alvo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Envelope, type ExtensaoProcessos, type Ferramenta, type Tx } from '@heild/processos'
+import { autorizarFerramenta, comEscritorio, definirFerramenta, ErroHeild, ErroPermissao, estaNoCatalogo, metadadosDoCatalogo, type Alvo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Envelope, type ExtensaoProcessos, type Ferramenta, type Tx } from '@heild/processos'
 import { z } from 'zod'
 import type { Base, Recursos } from './ambiente.ts'
 import { idDaPendencia, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
@@ -86,7 +86,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         nome: d.nome, versao: 1, descricao_modelo: d.descricao, entrada: d.entrada.strict(), meta, exposta_mcp: d.mcp ?? d.so !== 'cliente', recorte: 'geral',
         executar: async (e, ctx) => {
           const a = atorCliente(ctx)
-          if (d.so === 'cliente' && !a) throw new ErroHeild('NEGADO', 'Isso é do app do cliente.')
+          if (d.so === 'cliente' && !a) throw new ErroPermissao(d.nome, 'Isso é do app do cliente.')
           return d.executar(e as z.output<E>, ctx, a)
         },
       }) as unknown as DefinicaoFerramenta,
@@ -95,7 +95,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
   const exigir = (ctx: ContextoExec, nome: string, alvo: Alvo) => {
     const meta = metadadosDoCatalogo(nome) ?? defs.find((x) => x.nome === nome)!.meta
     const r = autorizarFerramenta(ctx, meta, alvo, estaNoCatalogo(nome) ? 'ler' : undefined)
-    if (!r.permitido) throw new ErroHeild('NEGADO', r.motivo)
+    if (!r.permitido) throw new ErroPermissao(nome, r.motivo)
   }
   /** O documento se quem pede pode vê-lo. Para quem não pode, a resposta é a de um id que não existe. */
   async function ver(tx: Tx, ctx: ContextoExec, a: AtorCliente | null, nome: string, id: string): Promise<{ doc: L; arq: L }> {
@@ -134,7 +134,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       if (!tipo) throw new ErroHeild('ENTRADA_INVALIDA', 'Esse tipo de arquivo não é aceito. Envie PDF, imagem, XML, OFX, CSV, planilha, texto, Word ou zip.', 'tipo_conteudo')
       const id = `en${randomUUID().replaceAll('-', '')}`
       const chave = chaveDoObjeto('processamento', ctx.escritorio_id, `${id}/${randomUUID()}`)
-      const envio = await b.objetos.assinarPut({ chave, tipo_conteudo: tipo, tamanho: e.tamanho_bytes, sha256: e.sha256, validade_s: VALIDADE.url_s })
+      const envio = await b.objetos.assinarPut({ chave, tipo_conteudo: tipo, tamanho: e.tamanho_bytes, sha256: e.sha256, uma_vez: true, validade_s: VALIDADE.url_s })
       await em(ctx, async (tx) => {
         if (cliente_id && !(await tx`select 1 from cliente where id = ${cliente_id} and arquivado_em is null`).length) throw nao('esse cliente')
         // Teto de envios abertos por pessoa: URL assinada não vira depósito.
@@ -147,6 +147,14 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
   })
 
   /* ---------- Abrir ---------- */
+
+  /** O cliente abriu ou baixou: fica quem, quando e com qual hash, no registro de entrega e na cadeia. */
+  async function anotarEntrega(tx: Tx, ctx: ContextoExec, a: AtorCliente, doc: L, baixou: boolean) {
+    const acao = baixou ? 'baixado' : 'visto'
+    const [login] = a.login_id ? await tx`select pessoa_id from login_cliente where id = ${a.login_id}` : []
+    await tx`insert into registro_entrega ${tx({ escritorio_id: ctx.escritorio_id, id: `re${randomUUID().replaceAll('-', '')}`, documento_id: doc.id, pessoa_id: login?.pessoa_id ?? null, acao, em: new Date().toISOString(), hash_no_momento: doc.hash_sha256, extras: tx.json({ nome: a.nome, login_id: a.login_id ?? null }) })}`
+    await b.eventos.gravar(tx, ctx, { nome: 'documento.registrar_entrega', ferramenta: 'documento.obter_link', nivel: 'executar', resultado: 'ok', texto: `${a.nome} ${baixou ? 'baixou' : 'abriu'} ${doc.nome_arquivo}`, cliente_id: doc.cliente_id, resultado_ref: doc.id, argumentos_resumo: { acao, hash: doc.hash_sha256 } })
+  }
 
   def({
     nome: 'documento.obter_link',
@@ -173,12 +181,8 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       await em(ctx, async (tx) => {
         // Confere de novo na hora de entregar: a visibilidade pode ter mudado enquanto a busca corria.
         const v = await ver(tx, ctx, a, 'documento.obter_link', e.documento_id)
+        if (a) await anotarEntrega(tx, ctx, a, v.doc, e.baixar)
         if (chave === v.arq.chave_entrega) await tx`update documento_arquivo set entrega_expira_em = ${new Date(Date.now() + VALIDADE.entrega).toISOString()} where id = ${v.doc.id} and chave_entrega = ${chave}`
-        if (!a) return
-        const acao = e.baixar ? 'baixado' : 'visto'
-        const [login] = a.login_id ? await tx`select pessoa_id from login_cliente where id = ${a.login_id}` : []
-        await tx`insert into registro_entrega ${tx({ escritorio_id: ctx.escritorio_id, id: `re${randomUUID().replaceAll('-', '')}`, documento_id: v.doc.id, pessoa_id: login?.pessoa_id ?? null, acao, em: new Date().toISOString(), hash_no_momento: v.doc.hash_sha256, extras: tx.json({ nome: a.nome, login_id: a.login_id ?? null }) })}`
-        await b.eventos.gravar(tx, ctx, { nome: 'documento.registrar_entrega', ferramenta: 'documento.obter_link', nivel: 'executar', resultado: 'ok', texto: `${a.nome} ${e.baixar ? 'baixou' : 'abriu'} ${v.doc.nome_arquivo}`, cliente_id: v.doc.cliente_id, resultado_ref: v.doc.id, argumentos_resumo: { acao, hash: v.doc.hash_sha256 } })
       })
       return ok({ ...link, nome_arquivo: x.doc.nome_arquivo, tipo_conteudo: x.doc.mime, tamanho_bytes: Number(x.doc.tamanho_bytes), sha256: x.doc.hash_sha256 })
     },
