@@ -295,7 +295,9 @@ export function IntegrantesTela() {
 /** Lista "faz sozinho" (Fundações 3.3; 02, 3.3): vem cheia com o que o mapa marca; o Administrador só tira. */
 function FazSozinho({ p, onFechar }: { p: IntegrantePadraoCfg; onFechar: () => void }) {
   const aparencia = useAparencia()
-  const [lista, setLista] = usePersistente('cfg.int.lista', sozinhoFiscal)
+  const [salva, setSalva] = usePersistente('cfg.int.lista', sozinhoFiscal)
+  // Rascunho: "Cancelar" descarta de verdade; só "Salvar" grava.
+  const [lista, setLista] = useState(salva)
   const [busca, setBusca] = useState('')
   const t = aparencia({ setor: p.setor })
   const visiveis = lista.filter((a) => !busca || `${a.id} ${a.nome}`.toLowerCase().includes(busca.toLowerCase()))
@@ -307,7 +309,10 @@ function FazSozinho({ p, onFechar }: { p: IntegrantePadraoCfg; onFechar: () => v
       titulo={`${t.nome}: o que faz sozinho`}
       descricao={`${p.sozinho} atividades vieram ligadas pelo mapa. As que transmitem, pagam ou assinam nunca entram aqui: nelas o integrante prepara e uma pessoa conclui.`}
       acao="Salvar"
-      onAcao={onFechar}
+      onAcao={() => {
+        setSalva(lista)
+        onFechar()
+      }}
     >
       <CampoTexto valor={busca} onMudar={setBusca} placeholder="Buscar atividade (FIS-010, DAS…)" />
       <ul className="divide-border/70 flex flex-col divide-y">
@@ -324,7 +329,7 @@ function FazSozinho({ p, onFechar }: { p: IntegrantePadraoCfg; onFechar: () => v
             <Interruptor ocultarRotulo rotulo={`${a.id} sozinho`} ligado={a.ligado} onMudar={(v) => setLista((xs) => xs.map((x) => (x.id === a.id ? { ...x, ligado: v } : x)))} />
           </li>
         ))}
-        <li className="text-muted-foreground py-2.5 text-xs">e mais {p.sozinho - lista.length} atividades ligadas…</li>
+        {p.sozinho > lista.length && <li className="text-muted-foreground py-2.5 text-xs">e mais {p.sozinho - lista.length} atividades ligadas…</li>}
       </ul>
     </GavetaFormulario>
   )

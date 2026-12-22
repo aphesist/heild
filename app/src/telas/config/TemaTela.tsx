@@ -215,22 +215,14 @@ export function TemaTela() {
                 {camposCor.map((c) => {
                   const valor = (t[c.chave] as string) || '#999999'
                   return (
-                    <li key={c.chave}>
-                      <label className="bg-sunken/50 flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-2">
-                        <input
-                          type="color"
-                          value={valor.length === 7 ? valor : '#999999'}
-                          onChange={(e) => setToken(c.chave, e.target.value)}
-                          className="size-8 shrink-0 cursor-pointer rounded-md border-0 bg-transparent p-0"
-                          aria-label={c.rotulo}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm">{c.rotulo}</span>
-                          <span className="text-muted-foreground block truncate text-xs">
-                            {valor} · {c.ajuda}
-                          </span>
-                        </span>
-                      </label>
+                    <li key={c.chave} className="bg-sunken/50 flex min-w-0 flex-col gap-1 rounded-md px-2.5 py-2">
+                      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
+                        <span className="text-sm">{c.rotulo}</span>
+                        <ValorEditavel rotulo={`Cor ${c.rotulo}`} valor={valor} config={{ tipo: 'cor', opcoes: [], livre: true }} desfazer={false} onMudar={(v) => setToken(c.chave, v)} className="font-mono text-xs" />
+                      </span>
+                      <span className="text-muted-foreground truncate text-xs" title={c.ajuda}>
+                        {c.ajuda}
+                      </span>
                     </li>
                   )
                 })}
@@ -346,11 +338,10 @@ export function TemaTela() {
                   const i = r.integrantes_padrao[s]!
                   return (
                     <li key={s} className="bg-sunken/50 flex items-center gap-2 rounded-md px-2.5 py-2">
-                      {/* O orb é a amostra da cor: clicar abre o seletor de cor do navegador, como nas Cores acima. */}
-                      <span className="relative shrink-0">
+                      {/* O orb é a amostra da cor: tocar abre o seletor, como nas Cores acima. */}
+                      <ValorEditavel rotulo={`Cor do orb de ${i.nome}`} valor={i.avatar.cor} config={{ tipo: 'cor', opcoes: [], livre: true }} desfazer={false} onMudar={(v) => setIntegrante(s, { cor: v })} className="shrink-0">
                         <Orb cor={(modo === 'escuro' && i.avatar.cor_escuro) || i.avatar.cor} corOlhos={i.avatar.cor_olhos} tamanho={26} cutucavel={false} extras={false} />
-                        <input type="color" aria-label={`Cor do orb de ${i.nome}`} title="Cor do orb" value={i.avatar.cor.length === 7 ? i.avatar.cor : '#999999'} onChange={(e) => setIntegrante(s, { cor: e.target.value })} className="absolute inset-0 size-full cursor-pointer opacity-0" />
-                      </span>
+                      </ValorEditavel>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm">
                           <ValorEditavel rotulo={`Nome do integrante do ${rotuloSetor[s] ?? s}`} valor={i.nome} config={{ tipo: 'texto', validar: exigeTexto }} onMudar={(v) => setIntegrante(s, { nome: v.trim() })} />

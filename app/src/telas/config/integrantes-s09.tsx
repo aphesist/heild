@@ -1,12 +1,10 @@
-import { FlaskIcon, UsersThreeIcon, WarningIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { FlaskIcon, WarningIcon } from '@phosphor-icons/react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { BarraUso, Caixa, TituloBloco } from '@/components/compostos/blocos'
 import { usePode, ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import { CampoEscolha, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
-import { cn } from '@/lib/utils'
+import { CampoEscolha, Interruptor } from '@/components/ui/formulario'
 import { registrar } from '@/nucleo/repositorios'
 import { reais } from './comum-s09'
 
@@ -40,8 +38,6 @@ export function LiberacaoAtendimento() {
   const [cats, setCats] = usePersistente<Categoria[]>('s09:int:categorias', categoriasIniciais)
   const [pilotos, setPilotos] = usePersistente<{ ligado: boolean; clientes: string[] }>('s09:int:pilotos', { ligado: true, clientes: [] })
   const [simulacao, setSimulacao] = usePersistente<boolean>('s09:int:simulacao', false)
-  const [editandoPilotos, setEditandoPilotos] = useState(false)
-  const nomes = pilotos.clientes.map((id) => loja.clientes.find((c) => c.id === id)?.nome).filter(Boolean)
 
   return (
     <>
@@ -53,19 +49,23 @@ export function LiberacaoAtendimento() {
       {/* A-5: os dois interruptores do escritório lado a lado, da mesma altura; a liberação por assunto embaixo, em largura inteira. */}
       <div className="grid gap-4 md:grid-cols-2">
         <Caixa>
-          <TituloBloco
-            descricao="No começo, a IA só fala com cliente real desta lista (D-31). Os outros clientes recebem resposta de uma pessoa."
-            acao={
-              pode && (
-                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setEditandoPilotos(true)}>
-                  <UsersThreeIcon /> Escolher
-                </Button>
-              )
-            }
-          >
-            Clientes-piloto
-          </TituloBloco>
-          <Interruptor ligado={pilotos.ligado} desabilitado={!pode} onMudar={(v) => setPilotos({ ...pilotos, ligado: v })} rotulo="Só com os clientes-piloto" detalhe={pilotos.ligado ? (nomes.length ? nomes.join(', ') : 'nenhum escolhido: a IA não fala com cliente nenhum') : 'desligado: a IA fala com todos, dentro das categorias liberadas'} />
+          <TituloBloco descricao="No começo, a IA só fala com cliente real desta lista (D-31). Os outros clientes recebem resposta de uma pessoa.">Clientes-piloto</TituloBloco>
+          <Interruptor ligado={pilotos.ligado} desabilitado={!pode} onMudar={(v) => setPilotos({ ...pilotos, ligado: v })} rotulo="Só com os clientes-piloto" detalhe={pilotos.ligado ? (pilotos.clientes.length ? undefined : 'nenhum escolhido: a IA não fala com cliente nenhum') : 'desligado: a IA fala com todos, dentro das categorias liberadas'} />
+          {pilotos.ligado && (
+            <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-sm">
+              <span className="text-muted-foreground">Falam com a IA:</span>
+              <ValorEditavel
+                rotulo="Clientes-piloto"
+                valor={pilotos.clientes}
+                desabilitado={!pode}
+                vazio="escolher"
+                formatar={(v) => resumoNomes((v as string[]).map((id) => loja.clientes.find((c) => c.id === id)?.nome ?? id))}
+                config={{ tipo: 'multipla', opcoes: loja.clientes.map((c) => ({ valor: c.id, rotulo: c.nome })), outra: false }}
+                onMudar={(v) => setPilotos({ ...pilotos, clientes: v as string[] })}
+                className="min-w-0"
+              />
+            </p>
+          )}
         </Caixa>
         <Caixa>
           <TituloBloco descricao="Para treinar a equipe: os integrantes respondem e preparam, mas nada é gravado nem enviado (D-30).">Modo simulação</TituloBloco>
@@ -114,23 +114,12 @@ export function LiberacaoAtendimento() {
           ))}
         </ul>
       </Caixa>
-      {editandoPilotos && (
-        <GavetaFormulario aberta onFechar={() => setEditandoPilotos(false)} titulo="Clientes-piloto" descricao="Escolha os clientes com quem a IA pode falar no começo." acao="Salvar" onAcao={() => setEditandoPilotos(false)}>
-          <div className="flex flex-wrap gap-1.5">
-            {loja.clientes.map((c) => {
-              const on = pilotos.clientes.includes(c.id)
-              return (
-                <button key={c.id} type="button" aria-pressed={on} onClick={() => setPilotos({ ...pilotos, clientes: on ? pilotos.clientes.filter((x) => x !== c.id) : [...pilotos.clientes, c.id] })} className={cn('cursor-pointer rounded-full border px-3 py-1 text-xs', on ? 'border-foreground/30 bg-raised font-medium' : 'text-muted-foreground')}>
-                  {c.nome}
-                </button>
-              )
-            })}
-          </div>
-        </GavetaFormulario>
-      )}
     </>
   )
 }
+
+/** Com muitos pilotos, os três primeiros e a conta do resto (a lista toda está no seletor). */
+const resumoNomes = (n: string[]) => (n.length > 3 ? `${n.slice(0, 3).join(', ')} e mais ${n.length - 3}` : n.join(', '))
 
 /** Teto de gasto do escritório (02, 11.2; D-32): ao chegar, o integrante para e a conversa do cliente cai para uma pessoa. */
 export function TetoEscritorio() {

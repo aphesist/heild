@@ -19,7 +19,6 @@ const usePessoas = () => useContas().filter((u) => u.situacao === 'ativo').map((
 const fusos = ['America/Sao_Paulo', 'America/Manaus', 'America/Cuiaba', 'America/Recife', 'America/Noronha'].map((f) => ({ valor: f, rotulo: f.replace('America/', '').replace('_', ' ') }))
 const exigeTexto = (v: string) => (v.trim() ? null : 'Não pode ficar vazio.')
 const exigeCnpj = (v: string) => (v.replace(/\D/g, '').length === 14 ? null : 'CNPJ com 14 dígitos.')
-const exigeHora = (v: string) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v.trim()) ? null : 'Hora no formato 00:00.')
 
 /** Cabeçalho comum das abas de Configurações. */
 export function CabecalhoConfig({ titulo, sub, acao }: { titulo: string; sub: string; acao?: React.ReactNode }) {
@@ -172,11 +171,11 @@ export function EscritorioTela() {
             <TituloBloco descricao="Padrão para quem não mudou as próprias preferências. Urgente vai a todos os canais e fura o silêncio; alta respeita o silêncio; normal vai para o resumo.">Notificações</TituloBloco>
             <dl className="divide-border/70 flex flex-col divide-y">
               <Propriedade rotulo="Resumo diário">
-                às <ValorEditavel rotulo="Hora do resumo diário" valor={e.resumoHora} config={{ tipo: 'texto', validar: exigeHora, placeholder: '18:00' }} className="tabular-nums" onMudar={(v) => mudarE({ resumoHora: v.trim() })} />, com o que não foi urgente
+                às <ValorEditavel rotulo="Hora do resumo diário" valor={e.resumoHora} config={{ tipo: 'hora' }} className="tabular-nums" onMudar={(v) => mudarE({ resumoHora: v })} />, com o que não foi urgente
               </Propriedade>
               <Propriedade rotulo="Silêncio">
-                <ValorEditavel rotulo="Silêncio de" valor={e.silencio.de} config={{ tipo: 'texto', validar: exigeHora, placeholder: '20:00' }} className="tabular-nums" onMudar={(v) => mudarE({ silencio: { ...ultimo.current.e.silencio, de: v.trim() } })} /> às{' '}
-                <ValorEditavel rotulo="Silêncio até" valor={e.silencio.ate} config={{ tipo: 'texto', validar: exigeHora, placeholder: '08:00' }} className="tabular-nums" onMudar={(v) => mudarE({ silencio: { ...ultimo.current.e.silencio, ate: v.trim() } })} />{' '}
+                <ValorEditavel rotulo="Silêncio de" valor={e.silencio.de} config={{ tipo: 'hora' }} className="tabular-nums" onMudar={(v) => mudarE({ silencio: { ...ultimo.current.e.silencio, de: v } })} /> às{' '}
+                <ValorEditavel rotulo="Silêncio até" valor={e.silencio.ate} config={{ tipo: 'hora' }} className="tabular-nums" onMudar={(v) => mudarE({ silencio: { ...ultimo.current.e.silencio, ate: v } })} />{' '}
                 <ValorEditavel
                   rotulo="Silêncio nos fins de semana"
                   valor={e.silencio.fimDeSemana ? 'sim' : 'nao'}

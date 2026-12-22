@@ -185,7 +185,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
                 <span className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
                   {a.quando} · {rotuloCategoria[a.categoria]}
                   {a.prioridade === 'urgente' && <Selo tom="erro">urgente</Selo>}
-                  {a.quantidade && a.quantidade > 1 && <Selo>{a.quantidade} itens</Selo>}
+                  {(a.quantidade ?? 0) > 1 && <Selo>{a.quantidade} itens</Selo>}
                   {a.silenciado && <Selo>silenciado</Selo>}
                 </span>
               </span>
