@@ -1,0 +1,197 @@
+import { useMemo, useState } from 'react'
+import { Caixa } from '@/components/compostos/blocos'
+import { useLoja } from '@/ambiente/loja'
+import { Carregando, EstadoErro, EstadoVazio } from '@/components/kit'
+import type { ConversaCrm, ItemConversa } from '@/dados/crm'
+import type { CartaoAprovacao } from '@/nucleo/modelo/entidades'
+import { numerosDoCenario } from '@/nucleo/semente/cenarios/crm'
+import { ConversasTela } from '@/telas/crm/ConversasTela'
+import { ItemHistorico } from '@/telas/crm/itens'
+import { NumerosTela } from '@/telas/crm/NumerosTela'
+import { comModo, type CanalNumero, type EstadoCanal, type ModoCanal } from '@/telas/crm/numero-unico/canais'
+import { CartaoEnvioVista } from '@/telas/crm/numero-unico/CartaoEnvio'
+import { CartaoNumero, SeletorModo } from '@/telas/crm/numero-unico/CartaoNumero'
+import { AceiteDoRisco, QrDemonstracao } from '@/telas/crm/numero-unico/ConectarNumero'
+import { ConstrutorFluxo, ProblemasDoFluxo } from '@/telas/crm/numero-unico/ConstrutorFluxo'
+import { LinhaCategoriaEnvio } from '@/telas/crm/numero-unico/Envio'
+import { argumentosDoEnvio, categoriasEnvio, envioInicial, exemploEnvio, modoDe, type ArgumentosEnvio } from '@/telas/crm/numero-unico/envio'
+import { conferirFluxo, fluxoDePartida, type FluxoAtendimento } from '@/telas/crm/numero-unico/fluxo'
+import { AvisoForaDoAr, ConversaAnterior, FaixaNumero } from '@/telas/crm/numero-unico/PecasConversa'
+import { SimuladorFluxo } from '@/telas/crm/numero-unico/SimuladorFluxo'
+import type { SetorIntegrante } from '@/theme/tipos'
+import type { FichaLab } from './fichas'
+import { quantos, textoDe, type ParamsLab } from './parametros'
+
+/**
+ * CRM com número único (04, adendo A.1 a A.13) no Lab: as mesmas peças de CRM ›
+ * Números, Conversas e Configurações › Integrantes, com todos os estados, de 0 a
+ * 200 itens, textos e valores extremos. O contrato de transbordo de cada uma
+ * está na descrição.
+ */
+const nada = () => {}
+const setoresFluxo: SetorIntegrante[] = ['fiscal', 'dp', 'contabil', 'societario', 'gestao_atendimento']
+
+/** Os eixos do Lab no vocabulário do banco de cenário. */
+const textoCenario = (p: ParamsLab) => (p.texto === 'sem-espaco' ? 'sem-espaco' : p.texto === 'curto' ? 'curto' : 'longo') as 'curto' | 'longo' | 'sem-espaco'
+
+/* ---------- Cartão de número ---------- */
+
+function FichaNumero({ p }: { p: ParamsLab }) {
+  const estado = p.variante as EstadoCanal
+  const [ns, setNs] = useState<CanalNumero[]>(() =>
+    (numerosDoCenario({ itens: quantos(p.itens, 15), texto: textoCenario(p) }) as CanalNumero[]).map((n) => ({ ...n, estado, estado_detalhe: undefined, nome: p.texto === 'numeros' ? '11930000001 11930000002 11930000003' : n.nome })),
+  )
+  if (p.estado === 'carregando') return <Caixa><Carregando linhas={4} /></Caixa>
+  if (p.estado === 'erro') return <EstadoErro titulo="Não deu para carregar os números" onTentar={nada} />
+  if (!ns.length || p.estado === 'vazio') return <Caixa><EstadoVazio titulo="Nenhum número conectado" descricao="Conecte o WhatsApp do escritório para as conversas dos clientes entrarem no CRM." /></Caixa>
+  return (
+    <div className={ns.length > 1 ? '-mb-4 lg:columns-2 lg:gap-4' : undefined}>
+      {ns.map((n) => (
+        <CartaoNumero key={n.id} numero={n} temIntegrante={p.estado !== 'desabilitado'} podeMudar={p.estado !== 'sem-permissao' && p.estado !== 'so-leitura'} verificando={p.estado === 'selecionado'} className="mb-4 break-inside-avoid" onMudar={(x) => setNs((l) => l.map((y) => (y.id === x.id ? x : y)))} onLigar={nada} onDesligar={nada} onVerificar={nada} onVerAceite={nada} onAceitar={nada} onAbrirFluxo={nada} onPrincipal={nada} />
+      ))}
+    </div>
+  )
+}
+
+/* ---------- Seletor de modo, aceite e QR ---------- */
+
+function FichaModo({ p }: { p: ParamsLab }) {
+  const [n, setN] = useState(() => comModo(numerosDoCenario({ itens: 1 })[0] as CanalNumero, p.variante as ModoCanal, true))
+  return (
+    <Caixa>
+      <SeletorModo valor={n.modo} onMudar={(m) => setN((x) => comModo(x, m, true))} desabilitado={p.estado === 'desabilitado'} />
+    </Caixa>
+  )
+}
+
+function FichaAceite({ p }: { p: ParamsLab }) {
+  const [aceito, setAceito] = useState(p.estado === 'selecionado')
+  return (
+    <Caixa>
+      <AceiteDoRisco aceito={aceito} onAceitar={setAceito} podeAceitar={p.estado !== 'sem-permissao'} />
+      {aceito && <QrDemonstracao semente="lab" />}
+    </Caixa>
+  )
+}
+
+/* ---------- Construtor do fluxo e o teste ---------- */
+
+/** O fluxo de partida com a quantidade e os textos pedidos; `erro` traz opção sem destino, laço e beco sem saída. */
+function fluxoDoLab(p: ParamsLab): FluxoAtendimento {
+  const f = structuredClone(fluxoDePartida)
+  const menu = f.blocos.find((b) => b.tipo === 'menu')
+  if (!menu || menu.tipo !== 'menu') return f
+  const n = p.estado === 'vazio' ? 0 : quantos(p.itens, 9)
+  menu.opcoes = Array.from({ length: n }, (_, i) => {
+    const o = menu.opcoes[i % menu.opcoes.length]
+    return { ...o, id: `op${i}`, rotulo: p.texto === 'curto' ? o.rotulo : textoDe(p.texto, i), palavras: i < menu.opcoes.length ? o.palavras : [] }
+  })
+  if (p.texto !== 'curto') menu.texto = textoDe(p.texto, 1)
+  if (p.estado === 'erro' && menu.opcoes.length) {
+    menu.opcoes[0] = { ...menu.opcoes[0], destino: null }
+    if (menu.opcoes[1]) menu.opcoes[1] = { ...menu.opcoes[1], destino: 'lab-m1' }
+    if (menu.opcoes[2]) menu.opcoes[2] = { ...menu.opcoes[2], destino: 'lab-m3' }
+    f.blocos.push({ id: 'lab-m1', tipo: 'mensagem', texto: textoDe(p.texto, 2), seguinte: 'lab-m2' }, { id: 'lab-m2', tipo: 'mensagem', texto: textoDe(p.texto, 3), seguinte: 'lab-m1' }, { id: 'lab-m3', tipo: 'coletar', texto: 'Qual é o CNPJ da empresa?', dado: 'cnpj', seguinte: null })
+  }
+  if (p.variante === 'niveis' && menu.opcoes[0]) {
+    menu.opcoes[0] = { ...menu.opcoes[0], destino: 'lab-n2' }
+    f.blocos.push(
+      { id: 'lab-n2', tipo: 'menu', texto: textoDe(p.texto, 4), opcoes: [{ ...menu.opcoes[0], id: 'n2a', palavras: [], destino: 'lab-n3' }, { ...menu.opcoes[0], id: 'n2b', palavras: [], destino: 'r-dp' }] },
+      { id: 'lab-n3', tipo: 'menu', texto: textoDe(p.texto, 5), opcoes: [{ ...menu.opcoes[0], id: 'n3a', palavras: [], destino: 'r-fiscal' }, { ...menu.opcoes[0], id: 'n3b', palavras: [], destino: 'r-contabil' }] },
+    )
+  }
+  return f
+}
+
+function FichaFluxo({ p }: { p: ParamsLab }) {
+  const [f, setF] = useState(() => fluxoDoLab(p))
+  const problemas = useMemo(() => conferirFluxo(f, { setores: setoresFluxo, horarioLigado: false }), [f])
+  if (p.estado === 'carregando') return <Caixa><Carregando linhas={6} /></Caixa>
+  return (
+    <div className="flex flex-col gap-4">
+      <ProblemasDoFluxo problemas={problemas} />
+      <ConstrutorFluxo fluxo={f} setores={setoresFluxo} setorEntrada="gestao_atendimento" problemas={problemas} onMudar={setF} somenteLeitura={p.estado === 'so-leitura' || p.estado === 'sem-permissao'} />
+    </div>
+  )
+}
+
+function FichaSimulador({ p }: { p: ParamsLab }) {
+  const [f] = useState(() => fluxoDoLab(p))
+  return <SimuladorFluxo fluxo={f} ctx={{ nome: 'João', escritorio: p.texto === 'curto' ? 'Andrade & Lima' : textoDe(p.texto, 0, 'detalhe'), setor_entrada: 'gestao_atendimento' }} bloqueado={p.estado === 'erro'} />
+}
+
+/* ---------- Envio ao cliente ---------- */
+
+function FichaCategorias({ p }: { p: ParamsLab }) {
+  const [cfg, setCfg] = useState(envioInicial)
+  const linhas = Array.from({ length: p.estado === 'vazio' ? 0 : quantos(p.itens, categoriasEnvio.length) }, (_, i) => {
+    const c = categoriasEnvio[i % categoriasEnvio.length]
+    return p.texto === 'curto' ? { ...c, chave: `${c.id}-${i}` } : { ...c, chave: `${c.id}-${i}`, nome: textoDe(p.texto, i), quando: textoDe(p.texto, i + 1) }
+  })
+  if (p.estado === 'carregando') return <Caixa><Carregando linhas={4} /></Caixa>
+  if (p.estado === 'erro') return <EstadoErro titulo="Não deu para carregar as categorias" onTentar={nada} />
+  if (!linhas.length) return <Caixa><EstadoVazio titulo="Nenhuma categoria de envio" descricao="O integrante só envia com aprovação no cartão." /></Caixa>
+  return (
+    <Caixa>
+      <div className="divide-y">
+        {linhas.map((c) => (
+          <LinhaCategoriaEnvio key={c.chave} categoria={c} modo={p.variante === 'cada' ? modoDe(cfg, c.id) : (p.variante as 'automatico' | 'desligado')} onMudar={(m) => setCfg((x) => ({ ...x, [c.id]: m }))} desabilitado={p.estado === 'desabilitado' || p.estado === 'sem-permissao'} />
+        ))}
+      </div>
+    </Caixa>
+  )
+}
+
+function FichaCartaoEnvio({ p }: { p: ParamsLab }) {
+  const nome = p.texto === 'curto' ? 'João' : textoDe(p.texto, 0, 'detalhe')
+  const args: ArgumentosEnvio = { ...exemploEnvio, categoria: p.variante, nome, ...(p.texto === 'numeros' ? { valor: 12345678901.23 } : {}), ...(p.texto === 'curto' ? {} : { documento: textoDe(p.texto, 3), servico: textoDe(p.texto, 4), funcionario: textoDe(p.texto, 1, 'detalhe') }) }
+  const status: CartaoAprovacao['status'] = p.estado === 'selecionado' ? 'aprovado' : p.estado === 'erro' ? 'expirado' : p.estado === 'desabilitado' ? 'recusado' : 'pendente'
+  const linha = { id: `lab-envio-${p.variante}`, escritorio_id: 'lab', criado_em: '2026-11-18T12:00:00.000Z', atualizado_em: '2026-11-18T12:00:00.000Z', ferramenta: 'mensagem.enviar_modelo', argumentos: args as unknown as Record<string, unknown>, resumo_humano: `Enviar a ${nome}: ${categoriasEnvio.find((c) => c.id === p.variante)?.nome.toLowerCase()}`, pedido_por_tipo: 'integrante', pode_aprovar: [], status, extras: { expira: 'expira em 2 dias', argumentos_exibidos: argumentosDoEnvio(args, `${nome}, Metalúrgica Andrade Ltda`) } } as unknown as CartaoAprovacao
+  return <CartaoEnvioVista linha={linha} nomeCliente={() => 'Metalúrgica Andrade Ltda'} podeDecidir={p.estado !== 'sem-permissao'} onDecidir={nada} />
+}
+
+/* ---------- Na conversa: a faixa do número, quem fala, a conversa anterior ---------- */
+
+function itensDoLab(p: ParamsLab): ItemConversa[] {
+  const t = (i: number) => (p.texto === 'curto' ? ['Oi! Preciso de ajuda com a folha', '*Integrante de Atendimento (IA):*\nOi, Rogério! É admissão, férias ou o pagamento do mês?', 'Recebemos a sua mensagem. Atendemos de segunda a sexta, das 8h às 18h.', '*DP · Ana:*\nOi, Rogério! Já vou abrir a admissão.', 'Sobre o que você quer falar?\n1. Impostos\n2. Folha\n3. Falar com uma pessoa'][i % 5] : textoDe(p.texto, i))
+  const de = [{ de: 'cliente', autor: 'Rogério' }, { de: 'integrante', autor: 'Integrante de Atendimento', setor: 'gestao_atendimento' }, { de: 'auto', automatico: 'horario' }, { de: 'atendente', autor: 'Ana Souza' }, { de: 'auto', automatico: 'fluxo' }]
+  return Array.from({ length: quantos(p.itens, 25) }, (_, i) => ({ tipo: 'mensagem', id: `lab-${i}`, hora: '10:0' + (i % 10), canal: 'whatsapp', texto: t(i), entrega: 'entregue', ...de[i % 5] }) as unknown as ItemConversa)
+}
+
+function FichaConversa({ p }: { p: ParamsLab }) {
+  const numero = numerosDoCenario({ itens: 1, texto: textoCenario(p) })[0] as CanalNumero
+  const motivo = p.texto === 'curto' ? 'falou de admissão' : textoDe(p.texto, 2)
+  const ponto: Partial<ConversaCrm> = p.variante === 'triagem' || p.variante === 'menu' || p.variante === 'aguardando_abertura' ? { no_fluxo: p.variante } : { origem_roteamento: p.variante as 'integrante', motivo_roteamento: motivo }
+  const itens = itensDoLab(p)
+  const c: ConversaCrm = { id: 'lab', cliente: 'Metalúrgica Andrade Ltda', pessoa: { nome: 'Rogério Silva', papel: 'sócio', contato: '+55 11 90000-0000' }, setor: 'dp', status: 'nova', canal: 'whatsapp', canal_id: numero.id, prazoMin: 40, etiquetas: [], previa: '', janelaAberta: true, itens, ...ponto }
+  const render = (i: ItemConversa, k: number) => <ItemHistorico key={k} item={i} />
+  return (
+    <Caixa>
+      <FaixaNumero c={c} numero={numero} onAtenderAgora={nada} onVerNumeros={nada} />
+      {p.estado === 'erro' && <AvisoForaDoAr numero={{ ...numero, estado: 'caida' }} onVerNumeros={nada} />}
+      {p.estado === 'so-leitura' ? <ConversaAnterior anterior={{ ...c, responsavel: 'Ana Souza' }} renderItem={render} /> : <div className="flex flex-col gap-3">{itens.map(render)}</div>}
+    </Caixa>
+  )
+}
+
+/* ---------- As telas inteiras com o banco do cenário ---------- */
+
+function FichaTelas({ p }: { p: ParamsLab }) {
+  const loja = useLoja()
+  return <div className="h-[80vh] min-h-[600px]">{p.variante === 'conversas' ? <ConversasTela conversas={loja.conversas} clientes={loja.clientes} tarefas={loja.tarefas} onAbrirLead={nada} /> : <NumerosTela />}</div>
+}
+
+const grupo = 'CRM com número único'
+const curta = [{ valor: 'guia_emitida', rotulo: 'Guia emitida' }, { valor: 'documento_faltando', rotulo: 'Documento faltando' }, { valor: 'admissao_feita', rotulo: 'Admissão feita' }]
+
+export const fichasCrm: FichaLab[] = [
+  { id: 'crm-numero', nome: 'Cartão de número', grupo, descricao: 'Um número de WhatsApp: modo, setores, triagem, saúde e o aceite do risco, com os valores mudando no lugar. Altura do conteúdo; o telefone nunca quebra no meio; nome e setores quebram linha; acima de 6, a tela mostra “Ver todos”.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'selecionado', 'desabilitado', 'sem-permissao'], itens: true, texto: true, variantes: [{ valor: 'conectada', rotulo: 'Conectado' }, { valor: 'restrita', rotulo: 'Restrito' }, { valor: 'pedindo_qr', rotulo: 'Pede o QR' }, { valor: 'caida', rotulo: 'Caiu' }, { valor: 'desconectada', rotulo: 'Desligado' }] }, render: (p) => <FichaNumero p={p} /> },
+  { id: 'crm-modo', nome: 'Seletor de modo do número', grupo, descricao: 'Compartilhado ou de um setor, com o que cada um significa para o cliente. Duas colunas a partir de 640 px; uma no celular.', eixos: { estados: ['padrao', 'desabilitado'], variantes: [{ valor: 'compartilhado', rotulo: 'Compartilhado' }, { valor: 'setor', rotulo: 'De um setor' }] }, render: (p) => <FichaModo p={p} /> },
+  { id: 'crm-aceite', nome: 'Aceite do risco e QR', grupo, descricao: 'O texto inteiro do aceite, a caixa que só o Administrador marca e o QR, que só aparece depois. O texto rola com esmaecido.', eixos: { estados: ['padrao', 'selecionado', 'sem-permissao'] }, render: (p) => <FichaAceite p={p} /> },
+  { id: 'crm-fluxo', nome: 'Construtor do fluxo do chatbot', grupo, descricao: 'Perguntas, opções, destinos e mensagens editados no lugar, com a conferência. Até 10 opções e 3 níveis; o que passa disso a conferência acusa, sem cortar nada. Cresce com o conteúdo.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'so-leitura', 'sem-permissao'], itens: true, texto: true, variantes: [{ valor: 'simples', rotulo: 'Um nível' }, { valor: 'niveis', rotulo: 'Três níveis' }] }, render: (p) => <FichaFluxo p={p} /> },
+  { id: 'crm-simulador', nome: 'Teste do fluxo', grupo, descricao: 'A conversa de teste do chatbot, sem gravar nem enviar. A conversa rola com esmaecido; o campo fica fixo embaixo.', eixos: { estados: ['padrao', 'erro'], itens: true, texto: true }, render: (p) => <FichaSimulador p={p} /> },
+  { id: 'crm-categoria', nome: 'Linha de categoria de envio', grupo, descricao: 'Cartão, automático ou desligado por tipo de mensagem, com a mensagem de exemplo. O seletor desce para a linha de baixo quando falta largura.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado', 'sem-permissao'], itens: true, texto: true, variantes: [{ valor: 'cada', rotulo: 'Cada uma no seu modo' }, { valor: 'automatico', rotulo: 'Automático' }, { valor: 'desligado', rotulo: 'Desligado' }] }, render: (p) => <FichaCategorias p={p} /> },
+  { id: 'crm-cartao-envio', nome: 'Cartão de envio ao cliente', grupo, descricao: 'A aprovação de um envio: a mensagem como o cliente recebe e os valores editáveis no lugar. Selecionado = aprovado; erro = passou do prazo; desabilitado = recusado.', eixos: { estados: ['padrao', 'selecionado', 'erro', 'desabilitado', 'sem-permissao'], texto: true, variantes: curta }, render: (p) => <FichaCartaoEnvio p={p} /> },
+  { id: 'crm-conversa', nome: 'Faixa do número e quem fala', grupo, descricao: 'Por qual número a conversa corre, quem repassou e por quê, e quem escreveu cada mensagem. Erro = número fora do ar; só leitura = conversa anterior, do outro setor.', eixos: { estados: ['padrao', 'erro', 'so-leitura'], itens: true, texto: true, variantes: [{ valor: 'integrante', rotulo: 'Repassada pelo integrante' }, { valor: 'triagem', rotulo: 'Em triagem' }, { valor: 'menu', rotulo: 'No chatbot' }, { valor: 'aguardando_abertura', rotulo: 'Fora do horário' }, { valor: 'pessoa', rotulo: 'Transferida por uma pessoa' }] }, render: (p) => <FichaConversa p={p} /> },
+  { id: 'crm-telas', nome: 'Números e Conversas com o cenário', grupo, descricao: 'As telas inteiras lendo o banco do cenário: 0, 1, 3, 15, 50 ou 200 itens; textos e valores extremos; opcionais ausentes.', eixos: { estados: ['padrao'], cenario: true, variantes: [{ valor: 'numeros', rotulo: 'Números' }, { valor: 'conversas', rotulo: 'Conversas' }] }, render: (p) => <FichaTelas p={p} /> },
+]

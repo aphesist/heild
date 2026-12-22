@@ -1,5 +1,6 @@
 import fonteEntidades from '../modelo/entidades.ts?raw'
 import type { Fotografia, NomeTabela } from '../modelo/entidades'
+import { cenarioCrm } from './cenarios/crm'
 
 /**
  * Cenários do UI Lab: o mesmo escritório de exemplo (Andrade & Lima) com os
@@ -280,5 +281,5 @@ export function fotografiaDoCenario(base: Fotografia, c: Cenario, escritorioId: 
     })
     ;(foto as Record<string, unknown>)[tabela] = novas
   }
-  return foto
+  return cenarioCrm(foto, c, escritorioId) // CRM: números, triagem e fluxo (cenarios/crm.ts)
 }

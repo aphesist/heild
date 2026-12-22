@@ -1,0 +1,406 @@
+// Teste de ponta a ponta do CRM com número único (04-CRM, adendo A.1 a A.13):
+// os números e os modos com o aceite do risco, a triagem do integrante, o
+// repasse e a transferência sem trocar de número, o chatbot sem IA (edição,
+// conferência, teste e publicação), o horário de atendimento, o envio ao
+// cliente por categoria e a sugestão com lacunas. Cada bloco roda num navegador
+// próprio, em paralelo, com o banco de demonstração limpo.
+// Uso: app servido em URL_APP (padrão http://localhost:6100/) e
+//      node scripts/s05b-crm-numero-unico.cjs <pasta-das-capturas> [--so=numeros,triagem,...]
+const { chromium } = require('playwright')
+const { entrar } = require('./lib/entrar.cjs')
+
+const out = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : '.'
+const base = process.env.URL_APP || 'http://localhost:6100/'
+const so = (process.argv.find((a) => a.startsWith('--so=')) || '').slice(5).split(',').filter(Boolean)
+let falhas = 0
+
+const blocos = {
+  async numeros({ p, ok, espera, shot, visivel }) {
+    await p.goto(base + '#/crm/numeros')
+    await espera(1200)
+    const cartoes = p.locator('[data-numero]')
+    ok((await cartoes.count()) === 3 && (await visivel(cartoes.filter({ hasText: 'Compartilhado' }))) && (await visivel(cartoes.filter({ hasText: 'De um setor' }))), 'números compartilhado e de setor convivem na mesma tela')
+    ok(await visivel(cartoes.first().getByText(/Risco aceito por .+ versão \d/)), 'o cartão mostra quem aceitou o risco, quando e a versão do texto')
+
+    // Conectar: sem o aceite, o QR não aparece.
+    await p.getByRole('button', { name: 'Conectar número' }).click()
+    await espera(300)
+    ok(await p.getByRole('radio', { name: /De um setor/ }).isVisible() && await p.getByRole('radio', { name: /Compartilhado/ }).isVisible(), 'conectar começa pelo uso do número: compartilhado ou de um setor')
+    await p.getByRole('radio', { name: /De um setor/ }).click()
+    await p.getByRole('dialog').getByLabel('Setor', { exact: true }).selectOption({ label: 'Contábil' }).catch(async () => {
+      await p.getByRole('dialog').getByLabel('Setor', { exact: true }).click()
+      await p.getByRole('option', { name: 'Contábil' }).click()
+    })
+    await p.getByRole('button', { name: 'Continuar' }).click()
+    await espera(300)
+    const aceitar = p.getByRole('button', { name: 'Aceitar e mostrar o QR' })
+    ok((await aceitar.isDisabled()) && !(await visivel(p.getByRole('img', { name: /QR/ }))), 'sem marcar “Li e aceito”, o QR não aparece e não dá para seguir')
+    await shot('01-aceite')
+    await p.getByRole('checkbox', { name: /Li e aceito/ }).check()
+    await aceitar.click()
+    await espera(400)
+    ok(await visivel(p.getByRole('img', { name: /QR/ })), 'com o aceite, o QR aparece')
+    await p.getByRole('button', { name: /Simular a leitura/ }).click()
+    await espera(1900)
+    await p.getByRole('button', { name: 'Concluir' }).click()
+    await espera(500)
+    const novo = p.locator('[data-numero]').filter({ hasText: 'Contábil' }).filter({ hasText: 'De um setor' })
+    ok((await visivel(novo)) && /Risco aceito por Fernanda Lima/.test(await novo.innerText()), 'o número novo entra ligado, com o aceite de quem conectou')
+    await novo.getByRole('button', { name: 'Ver o texto aceito' }).click()
+    await espera(300)
+    ok(/Fernanda Lima/.test(await p.getByRole('dialog').innerText()) && (await p.getByRole('dialog').innerText()).length > 400, 'o texto aceito fica guardado inteiro')
+    await shot('02-texto-aceito')
+    await p.keyboard.press('Escape')
+    await espera(300)
+
+    // O modo muda no lugar.
+    await novo.getByRole('button', { name: /^Uso do número/ }).click()
+    await p.getByRole('option', { name: /Compartilhado/ }).or(p.getByRole('radio', { name: /Compartilhado/ })).or(p.getByRole('dialog').getByRole('button', { name: /Compartilhado/ })).first().click()
+    await espera(500)
+    ok((await p.locator('[data-numero]').filter({ hasText: 'Triagem:' }).count()) === 2, 'mudar o uso no próprio cartão: o de setor vira compartilhado, com a triagem do integrante')
+
+    // Desconectar e religar: o aceite vale, não pergunta de novo.
+    const primeiro = p.locator('[data-numero="num-principal"]')
+    await primeiro.getByRole('button', { name: /Mais ações/ }).click()
+    await p.getByRole('menuitem', { name: /Desconectar/ }).click()
+    await p.getByRole('button', { name: 'Desconectar', exact: true }).click()
+    await espera(500)
+    ok((await primeiro.getAttribute('data-estado')) === 'desconectada', 'desconectar pede confirmação e o cartão diz que está desligado')
+    await p.goto(base + '#/crm/conversas?conversa=cv10')
+    await espera(1000)
+    ok((await visivel(p.getByText(/nada sai pelo WhatsApp até reconectar/))) && (await p.getByRole('button', { name: 'Enviar', exact: true }).isDisabled()), 'com o número desligado, a conversa explica e não envia')
+    await p.goto(base + '#/crm/numeros')
+    await espera(900)
+    await primeiro.getByRole('button', { name: 'Ligar de novo' }).click()
+    await espera(300)
+    ok(await visivel(p.getByRole('img', { name: /QR/ })), 'religar vai direto ao QR: o aceite continua valendo')
+    await p.getByRole('button', { name: /Simular a leitura/ }).click()
+    await espera(1900)
+    await p.getByRole('button', { name: 'Concluir' }).click()
+    await espera(400)
+    ok((await primeiro.getAttribute('data-estado')) === 'conectada', 'o número volta a enviar e receber')
+    await p.reload()
+    await espera(1500)
+    ok((await p.locator('[data-numero]').count()) === 4, 'depois de recarregar, o número conectado continua')
+    await shot('03-numeros')
+  },
+
+  async semPermissao({ p, ok, espera, visivel }) {
+    await p.goto(base + '#/crm/numeros')
+    await espera(1200)
+    ok((await visivel(p.getByText(/Só o Administrador muda/).first())) && (await p.locator('[data-numero] [data-valor-editavel]').count()) === 0, 'quem não é Administrador lê os números, sem mudar')
+  },
+
+  async triagem({ p, ok, espera, shot, visivel, demo }) {
+    await demo('Cliente escreve no número compartilhado')
+    const id = (await p.evaluate(() => location.hash)).match(/conversa=([^&]+)/)?.[1]
+    ok(!!id, `a mensagem no compartilhado abre uma conversa (${id})`)
+    ok(await visivel(p.locator('[data-faixa-numero="triagem"]')), 'enquanto não chega a um setor, a conversa diz que o integrante está na triagem')
+    await espera(1800)
+    const falas = p.locator('[data-quem-fala="integrante"]')
+    ok((await falas.count()) >= 1, 'o integrante responde conversando')
+    const hist = await p.getByRole('region', { name: 'Conversa', exact: true }).innerText()
+    ok(!/\n\s*[1-9][.)-] /.test(hist) && /\?/.test(hist), 'a triagem faz uma pergunta, sem menu nem lista de opções')
+    ok(/Integrante de Atendimento \(IA\)/.test(hist), 'o cliente vê que fala com o integrante (IA)')
+    await shot('10-triagem')
+    await demo('O mesmo cliente responde: é da folha')
+    await espera(1900)
+    const faixa = p.locator('[data-faixa-numero="integrante"]')
+    ok((await visivel(faixa)) && /para DP/.test(await faixa.innerText()) && /falou de/.test(await faixa.innerText()), `com certeza, repassa ao DP e diz por quê (${(await faixa.innerText().catch(() => '')).split('\n')[0]})`)
+    await shot('11-repassada')
+
+    // Responder: no compartilhado, a mensagem diz o setor e o nome.
+    await p.getByPlaceholder(/^Responder/).fill('Oi, Rogério! Já vou abrir a admissão.')
+    await p.getByRole('button', { name: 'Enviar', exact: true }).click()
+    await espera(500)
+    ok(await visivel(p.getByText(/^DP · Fernanda:$/).last()), 'a resposta da pessoa leva o setor e o nome (DP · Fernanda)')
+    const antes = await p.locator('[data-quem-fala]').count()
+
+    // Transferir a outro setor, sem trocar de número.
+    await p.getByRole('button', { name: 'Transferir' }).click()
+    await p.getByRole('menuitem', { name: /^Contábil/ }).click()
+    await espera(400)
+    ok(/continue por aqui/.test(await p.locator('[data-previa-transferencia]').innerText()), 'antes de transferir, a pessoa vê o que o cliente recebe')
+    await p.getByLabel('Motivo (opcional)').fill('a dúvida é do balanço')
+    await shot('12-transferir')
+    await p.getByRole('button', { name: 'Transferir e avisar o cliente' }).click()
+    await espera(600)
+    ok(await visivel(p.getByText(/Transferida para Contábil/).first()), 'a origem fica só para leitura e diz para onde foi')
+    ok((await p.locator('[data-quem-fala]').count()) >= antes + 1, 'nenhuma mensagem some da origem')
+    await p.getByRole('button', { name: 'Abrir a conversa de lá' }).click()
+    await espera(700)
+    ok((await visivel(p.locator('[data-conversa-anterior]'))) && /Já vou abrir a admissão/.test(await p.locator('[data-conversa-anterior]').innerText()), 'no destino, a conversa anterior aparece junto')
+    ok(/a dúvida é do balanço/.test(await p.locator('[data-faixa-numero]').innerText()) && /93000-0001/.test(await p.locator('[data-faixa-numero]').innerText()), 'o destino mostra o motivo e continua no mesmo número')
+    await shot('13-destino')
+
+    // Assunto delicado vai a uma pessoa.
+    await demo('Cliente reclama no compartilhado')
+    await espera(1900)
+    ok(/assunto delicado/.test(await p.locator('[data-faixa-numero]').innerText()), 'reclamação vai direto a uma pessoa')
+
+    // Desconhecido: pergunta quem é antes de repassar.
+    await demo('Número desconhecido escreve')
+    await espera(1900)
+    ok(await visivel(p.getByText(/Com quem eu falo, e de qual empresa/).last()), 'número desconhecido: o integrante pergunta quem é')
+    await p.goto(base + '#/crm/conversas')
+    await espera(900)
+    const filtro = p.getByRole('button', { name: /Em triagem/ })
+    ok(await visivel(filtro), 'a lista tem o filtro das conversas em triagem')
+    await filtro.click()
+    await espera(300)
+    await shot('14-em-triagem')
+  },
+
+  async chatbot({ p, ok, espera, shot, visivel, demo }) {
+    await p.goto(base + '#/crm/numeros')
+    await espera(1000)
+    await p.getByRole('tab', { name: 'Fluxo do chatbot' }).click()
+    await espera(400)
+    ok(await visivel(p.getByText(/nenhum cliente vê este menu hoje/)), 'com integrante, a tela diz que o chatbot é reserva e o cliente não vê o menu')
+    ok(await p.getByRole('button', { name: 'Publicar' }).isDisabled(), 'sem mudança, não há o que publicar')
+
+    // Opção nova sem destino: acusa e não publica.
+    await p.getByRole('button', { name: 'Opção', exact: true }).first().click()
+    await espera(400)
+    const linha = p.locator('[data-opcao="6"]').first()
+    ok((await visivel(p.getByRole('status', { name: 'Conferência do fluxo' }))) && (await p.getByRole('button', { name: 'Publicar' }).isDisabled()), 'opção sem nome e sem destino: a conferência acusa e não deixa publicar')
+    await shot('20-conferencia')
+    await linha.getByRole('button', { name: /^Opção 6/ }).click()
+    await p.getByRole('textbox', { name: /Opção 6/ }).fill('Certidões')
+    await p.keyboard.press('Enter')
+    await espera(300)
+    await linha.getByRole('button', { name: /^Destino da opção 6/ }).click()
+    await espera(200)
+    await p.locator('[data-radix-popper-content-wrapper]').getByText('Societário', { exact: true }).click()
+    await espera(400)
+    ok(!(await visivel(p.getByText(/Falta 1 acerto|Faltam \d+ acertos/))), 'com nome e setor, a conferência fica limpa')
+
+    // Teste do fluxo na própria tela.
+    const sim = p.getByRole('region', { name: 'Testar o fluxo' })
+    const falar = async (t) => {
+      await sim.getByLabel('Mensagem como cliente no teste do fluxo').fill(t)
+      await p.keyboard.press('Enter')
+      await espera(300)
+    }
+    await falar('Oi')
+    ok(/6 ?[-.)–] ?Certidões|Certidões/.test(await sim.innerText()) && /Falar com uma pessoa/.test(await sim.innerText()), 'o teste mostra o menu do rascunho, com “Falar com uma pessoa” no fim')
+    await falar('banana')
+    await falar('6')
+    ok(/Societário/.test(await sim.locator('[data-desfecho]').innerText()), 'o teste chega ao setor da opção escolhida')
+    await sim.scrollIntoViewIfNeeded()
+    await shot('21-teste')
+    await p.getByRole('button', { name: 'Publicar' }).click()
+    await espera(400)
+    ok(await visivel(p.getByText(/Versão 2 no ar/).first()), 'publicar cria a versão 2')
+
+    // Laço: duas mensagens que apontam uma para a outra.
+    await p.getByRole('button', { name: /^Destino da opção 1/ }).first().click()
+    await p.locator('[data-radix-popper-content-wrapper]').getByText('Uma mensagem', { exact: true }).click()
+    await espera(400)
+    await p.getByRole('button', { name: /^Depois de mensagem/ }).first().click()
+    await p.locator('[data-radix-popper-content-wrapper]').getByText('Uma mensagem', { exact: true }).first().click()
+    await espera(400)
+    await p.getByRole('button', { name: /^Depois de mensagem/ }).last().click()
+    await p.locator('[data-radix-popper-content-wrapper]').getByText('já existe no fluxo').last().click()
+    await espera(400)
+    const conf = await p.getByRole('status', { name: 'Conferência do fluxo' }).innerText()
+    ok(/volta|laço|círculo|repete/i.test(conf), `caminho que dá voltas é acusado (${conf.split('\n').slice(1, 3).join(' / ')})`)
+    await p.getByRole('button', { name: 'Descartar' }).click()
+    await espera(300)
+
+    // Triagem do número no chatbot: o cliente recebe o menu e o relógio anda.
+    const cartao = p.locator('[data-numero="num-principal"]')
+    await cartao.getByRole('button', { name: /^Quem faz a triagem/ }).click()
+    await p.locator('[data-radix-popper-content-wrapper]').getByText(/chatbot|menu/i).first().click()
+    await espera(400)
+    await demo('Cliente escreve no número compartilhado')
+    await espera(600)
+    ok((await visivel(p.locator('[data-quem-fala="chatbot"]'))) && (await visivel(p.locator('[data-faixa-numero="menu"]'))), 'com a triagem no chatbot, o menu sai marcado como “chatbot, sem IA”')
+    await shot('22-chatbot-na-conversa')
+    await demo('Cliente some no meio do chatbot')
+    await demo('Cliente some no meio do chatbot')
+    await espera(500)
+    ok(/não escolheu uma opção a tempo/.test(await p.locator('[data-faixa-numero]').innerText()), 'sem resposta: lembrete e, depois, uma pessoa assume')
+  },
+
+  async horario({ p, ok, espera, shot, visivel, demo }) {
+    await p.goto(base + '#/crm/numeros')
+    await espera(1000)
+    await p.getByRole('tab', { name: 'Horário', exact: true }).click()
+    await espera(300)
+    const chave = p.getByRole('switch', { name: /Atender só dentro do horário/ })
+    ok((await chave.getAttribute('aria-checked')) === 'false', 'o horário de atendimento nasce desligado')
+    await chave.click()
+    await espera(300)
+    ok(/segunda a sexta/.test(await p.locator('main, body').first().innerText()) && (await visivel(p.locator('[data-previa-horario]'))), 'ligar sugere segunda a sexta, das 8h às 18h, com a resposta fixa à vista')
+    // Deixa aberto só num dia que não é hoje: agora está fora do horário, seja qual for a hora do teste.
+    const dias = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
+    const hoje = new Date().getDay()
+    const outro = dias[(hoje + 3) % 7]
+    await p.getByRole('button', { name: /^Dias de atendimento/ }).click()
+    await espera(200)
+    const caixa = p.locator('[data-radix-popper-content-wrapper]')
+    for (const [d, marcado] of dias.map((d, i) => [d, i >= 1 && i <= 5])) if (marcado !== (d === outro) && d === outro) await caixa.getByText(d, { exact: true }).click()
+    for (const [d, marcado] of dias.map((d, i) => [d, i >= 1 && i <= 5])) if (marcado && d !== outro) await caixa.getByText(d, { exact: true }).click()
+    const aplicar = caixa.getByRole('button', { name: /Aplicar|Pronto|OK/ })
+    if (await aplicar.count()) await aplicar.first().click()
+    else await p.keyboard.press('Escape')
+    await espera(400)
+    ok(await visivel(p.getByText(/Está fechado agora; abre/)), 'a tela diz que está fechado e quando abre')
+    await shot('30-horario')
+    await demo('Cliente escreve no número compartilhado')
+    await espera(1900)
+    const hist = await p.getByRole('region', { name: 'Conversa', exact: true }).innerText()
+    ok(/resposta automática, sem IA · fora do horário/.test(hist) && hist.includes(outro), 'fora do horário, sai a resposta fixa, sem IA, com o horário')
+    ok((await p.locator('[data-quem-fala="integrante"]').count()) === 0 && (await visivel(p.locator('[data-faixa-numero="aguardando_abertura"]'))), 'a triagem não começa até abrir')
+    await shot('31-fora-do-horario')
+    await p.getByRole('button', { name: 'Começar a triagem agora' }).click()
+    await espera(1900)
+    ok((await p.locator('[data-quem-fala="integrante"]').count()) >= 1, 'começar agora: o integrante retoma do que o cliente escreveu')
+  },
+
+  async envio({ p, ok, espera, shot, visivel, demo }) {
+    await p.goto(base + '#/config/integrantes')
+    await espera(1200)
+    const linha = p.locator('[data-categoria-envio="guia_emitida"]')
+    ok((await linha.count()) === 1 && (await p.locator('[data-categoria-envio][data-modo="cartao"]').count()) === (await p.locator('[data-categoria-envio]').count()), 'Configurações › Integrantes: todas as categorias começam no cartão')
+    await linha.scrollIntoViewIfNeeded()
+    await shot('40-categorias')
+
+    await demo('Guia emitida: avisar o cliente')
+    await espera(500)
+    const cartao = p.locator('[data-cartao-envio]').last()
+    ok((await visivel(cartao)) && /R\$\s?1\.284,10/.test(await cartao.locator('[data-previa-envio]').innerText()), 'no cartão: o envio espera a pessoa, com a prévia do que o cliente recebe')
+    await cartao.getByRole('button', { name: /^Valor/ }).click()
+    await espera(200)
+    const campo = p.locator('[data-radix-popper-content-wrapper] input').first()
+    await campo.fill('1500,00')
+    await p.keyboard.press('Enter')
+    await espera(500)
+    ok(/R\$\s?1\.500,00/.test(await cartao.locator('[data-previa-envio]').innerText()), 'corrigir o valor no próprio cartão muda a mensagem')
+    await shot('41-cartao')
+    await cartao.getByRole('button', { name: /^Aprovar/ }).click()
+    await espera(700)
+    const conversa = p.getByRole('region', { name: 'Conversa', exact: true })
+    ok(/aprovado e enviado/.test(await conversa.innerText()) && /1\.500,00/.test(await conversa.innerText()), 'aprovar envia ao cliente com o valor corrigido')
+    const enviadas = await p.locator('[data-quem-fala="integrante"]').count()
+
+    // A mesma lista em CRM › Números: automático e desligado.
+    await p.goto(base + '#/crm/numeros')
+    await espera(900)
+    await linha.getByRole('radio', { name: 'Automático' }).click()
+    await espera(300)
+    await demo('Guia emitida: avisar o cliente')
+    await espera(600)
+    ok((await p.locator('[data-quem-fala="integrante"]').count()) === enviadas + 1 && (await p.locator('[data-cartao-envio]').count()) === 1, 'no automático, a mensagem sai sozinha, sem cartão')
+    await p.goto(base + '#/crm/numeros')
+    await espera(900)
+    await linha.getByRole('radio', { name: 'Desligado' }).click()
+    await espera(300)
+    await demo('Guia emitida: avisar o cliente', false)
+    ok(await visivel(p.getByText(/está desligado: nada foi ao cliente/)), 'desligado: nada vai ao cliente')
+  },
+
+  async sugestao({ p, ok, espera, shot, visivel }) {
+    await p.goto(base + '#/crm/conversas?conversa=cv10')
+    await espera(1200)
+    await p.getByRole('button', { name: /integrante sugere/ }).click()
+    await espera(2100)
+    const grupo = p.getByRole('group', { name: /Sugestão do integrante/ })
+    const enviar = p.getByRole('button', { name: 'Enviar', exact: true })
+    const lacunas = grupo.locator('button.lacuna')
+    const n = await lacunas.count()
+    ok(n > 0 && (await enviar.getAttribute('aria-disabled')) === 'true', `a sugestão chega com ${n} lacuna(s) e o envio travado`)
+    await shot('50-lacunas')
+    const antes = await p.locator('[data-quem-fala="atendente"]').count()
+    await enviar.click({ force: true })
+    await espera(300)
+    ok((await p.locator('[data-quem-fala="atendente"]').count()) === antes, 'com lacuna obrigatória aberta, nada sai')
+    for (let i = 0; i < 8 && (await enviar.getAttribute('aria-disabled')) === 'true'; i++) {
+      await grupo.locator('button.lacuna').filter({ hasNotText: /^\s*\S.*\d/ }).first().click()
+      await espera(250)
+      const caixa = p.locator('[data-radix-popper-content-wrapper]')
+      const dia = caixa.locator('button:not([disabled])').filter({ hasText: /^(1?\d|2\d)$/ })
+      const entrada = caixa.locator('input:not([type=search])')
+      if (await dia.count()) await dia.last().click()
+      else if (await caixa.getByRole('option').count()) await caixa.getByRole('option').first().click()
+      else if (await entrada.count()) {
+        if ((await entrada.first().getAttribute('type')) === 'date') await caixa.getByRole('button', { name: 'Amanhã' }).click()
+        else {
+          await entrada.first().fill('150')
+          await p.keyboard.press('Enter')
+        }
+      } else await caixa.getByRole('button').first().click()
+      await espera(250)
+      if (await caixa.count()) await p.keyboard.press('Escape')
+      await espera(150)
+    }
+    ok((await enviar.getAttribute('aria-disabled')) !== 'true', 'preenchidas as lacunas, o envio libera')
+    await enviar.click()
+    await espera(500)
+    ok((await p.locator('[data-quem-fala="atendente"]').count()) === antes + 1 && !/·····|\{|lacuna/.test(await p.getByRole('region', { name: 'Conversa', exact: true }).innerText()), 'o cliente recebe texto puro, sem marcas')
+    ok(await visivel(p.getByText(/^Contábil · Fernanda:$/).last()), 'e a mensagem diz quem escreve')
+  },
+
+  async celular({ p, ok, espera, shot, demo }) {
+    await p.setViewportSize({ width: 390, height: 844 })
+    for (const [rota, nome] of [['crm/numeros', 'numeros'], ['crm/conversas?conversa=cv10', 'conversa']]) {
+      await p.goto(base + '#/' + rota)
+      await espera(1100)
+      const sobra = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      ok(sobra <= 0, `celular: ${nome} sem rolagem para o lado (${sobra})`)
+      await shot(`60-celular-${nome}`)
+    }
+    void demo
+  },
+}
+
+;(async () => {
+  const b = await chromium.launch()
+  const nomes = Object.keys(blocos).filter((n) => !so.length || so.includes(n))
+  const saidas = {}
+  const fila = [...nomes]
+  const rodar = async () => {
+    for (let nome = fila.shift(); nome; nome = fila.shift()) {
+      const linhas = (saidas[nome] = [])
+      const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR' })
+      const p = await ctx.newPage()
+      p.setDefaultTimeout(8000)
+      const erros = []
+      p.on('pageerror', (e) => erros.push(e.message))
+      p.on('console', (m) => m.type() === 'error' && erros.push(m.text().slice(0, 300)))
+      const ok = (r, m) => {
+        if (!r) falhas++
+        linhas.push(`${r ? 'ok   ' : 'FALHA'} ${m}`)
+      }
+      const espera = (ms = 400) => p.waitForTimeout(ms)
+      const visivel = async (loc) => (await loc.count()) > 0 && (await loc.first().isVisible())
+      const shot = (n) => p.screenshot({ path: `${out}/s05b-${n}.png` })
+      /** Botão do painel Demonstração; abre a conversa que ele cria pelo aviso "Ver". */
+      const demo = async (rotulo, abrir = true) => {
+        if (!(await p.getByRole('button', { name: /Demonstração/ }).count())) await p.keyboard.press('Control+Shift+D')
+        await p.getByRole('button', { name: /Demonstração/ }).first().click()
+        await espera(300)
+        await p.getByRole('button', { name: rotulo, exact: true }).click()
+        await espera(350)
+        if (!abrir) return
+        await p.getByText('Ver', { exact: true }).last().click()
+        await espera(700)
+      }
+      try {
+        await entrar(p, base, nome === 'semPermissao' ? { pessoa: /João Pereira/ } : {})
+        await blocos[nome]({ p, ok, espera, shot, visivel, demo })
+      } catch (e) {
+        ok(false, `parou: ${String(e.message).split('\n').slice(0, 3).join(' ')}`)
+        await shot(`erro-${nome}`).catch(() => {})
+      }
+      ok(!erros.length, `sem erros no console${erros.length ? `: ${[...new Set(erros)].slice(0, 3).join(' | ')}` : ''}`)
+      await ctx.close()
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, nomes.length) }, rodar))
+  await b.close()
+  for (const n of nomes) console.log(`\n[${n}]\n${saidas[n].join('\n')}`)
+  console.log(`\n${falhas ? `${falhas} falha(s)` : 'Tudo certo.'}`)
+  process.exit(falhas ? 1 : 0)
+})()

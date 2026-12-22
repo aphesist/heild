@@ -12,7 +12,10 @@ import { rotuloSetor, type ConversaCrm, type ItemConversa } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { useTema } from '@/theme/ThemeProvider'
-import { categoriasAtendimento, useCfgAtendimento } from './config'
+import { setoresDoAtendimento } from '../numero-unico/CartaoNumero'
+import { useNumeros } from '../numero-unico/canais'
+import { categoriasEnvio, exemploEnvio, modoDe, textoDoEnvio, useEnvio, type ConfigEnvio } from '../numero-unico/envio'
+import { proximoPasso, type CtxTriagem } from '../numero-unico/triagem'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 type Atualizar = (f: (c: ConversaCrm) => ConversaCrm) => void
@@ -295,22 +298,31 @@ interface FalaSim {
   de: 'cliente' | 'integrante'
   texto: string
   nota?: string
+  /** A triagem acabou aqui: a próxima mensagem começa outra. */
+  repassou?: boolean
 }
 
-function respostaSimulada(texto: string, categorias: Record<string, boolean>): FalaSim {
-  const t = texto.toLowerCase()
-  if (/quanto custa|pre[cç]o|valor|honor[aá]rio/.test(t)) return { de: 'integrante', texto: 'Quem passa valores é o nosso responsável comercial: já avisei e ele fala com você ainda hoje. Para adiantar: a empresa já tem CNPJ? Qual o regime?', nota: 'nunca cita preço a lead (04, 8.4)' }
-  if (/(2|segunda)[ªa]? via|boleto|guia|das\b/.test(t))
-    return categorias.segunda_via
-      ? { de: 'integrante', texto: 'Mandei a guia de novo aqui: DAS 10/2026, vence dia 20. Qualquer dúvida, é só chamar.', nota: 'categoria liberada: respondeu sozinho' }
-      : { de: 'integrante', texto: '(rascunho para a equipe revisar) Oi! Vou te mandar a guia de novo agora.', nota: 'categoria não liberada: só sugere, uma pessoa envia (D-33)' }
-  if (/recebe|chegou|mandei/.test(t)) return categorias.recebimento ? { de: 'integrante', texto: 'Chegou sim, obrigado! Já está com o setor.', nota: 'categoria liberada' } : { de: 'integrante', texto: '(rascunho) Recebemos, obrigado!', nota: 'categoria não liberada: só sugere' }
-  if (/vou (ser|ter)|devo|posso deduzir|opini|acha que/.test(t)) return { de: 'integrante', texto: 'Essa pergunta precisa de um contador. Já passei para o responsável, com a sua dúvida, e ele te responde por aqui.', nota: 'nunca opina sem contador' }
-  return { de: 'integrante', texto: 'Recebi. Para te ajudar melhor: você é cliente ou quer conhecer os serviços? [Sou cliente] [Quero conhecer] [Outro assunto]', nota: 'triagem por botões para número desconhecido (04, 5.2)' }
+/**
+ * A resposta do integrante na simulação: preço nunca; pergunta que já tem
+ * resposta no sistema segue o envio por categoria (A.11); o resto é a triagem
+ * de verdade, a mesma do número compartilhado (A.10): conversa, sem menu.
+ */
+function respostaSimulada(falas: string[], perguntas: number, envio: ConfigEnvio, ctx: CtxTriagem): FalaSim {
+  const t = (falas.at(-1) ?? '').toLowerCase()
+  if (/quanto custa|pre[cç]o|valor (d|p)|or[cç]amento/.test(t)) return { de: 'integrante', texto: 'Quem passa valores é o nosso responsável comercial: já avisei e ele fala com você ainda hoje. Para adiantar: a empresa já tem CNPJ?', nota: 'nunca cita preço' }
+  if (/vou (ser|ter)|devo|posso deduzir|opini|acha que/.test(t)) return { de: 'integrante', texto: 'Essa pergunta precisa de um contador. Já passei para o responsável, com a sua dúvida, e ele te responde por aqui.', nota: 'nunca opina: passa a uma pessoa' }
+  const categoria = /(2|segunda)[ªa]? via|(manda|envia).{0,30}guia/.test(t) ? 'resposta_guia' : /recebe(ram|u)|chegou/.test(t) ? 'resposta_documento' : null
+  if (categoria) {
+    const modo = modoDe(envio, categoria)
+    if (modo !== 'desligado') return { de: 'integrante', texto: textoDoEnvio({ ...exemploEnvio, categoria }), nota: modo === 'cartao' ? 'vai no cartão: uma pessoa aprova antes' : 'no automático: sai sozinha' }
+  }
+  const passo = proximoPasso(falas, perguntas, ctx)
+  return { de: 'integrante', texto: passo.texto, nota: passo.acao === 'perguntar' ? undefined : `passa para ${rotuloSetor[passo.setor]}: ${passo.motivo}`, repassou: passo.acao !== 'perguntar' }
 }
 
 export function SimulacaoAtendimento({ aberto, onFechar }: { aberto: boolean; onFechar: () => void }) {
-  const [cfg] = useCfgAtendimento()
+  const [envio] = useEnvio()
+  const [numeros] = useNumeros()
   const { integrante } = useTema()
   const t = integrante('gestao_atendimento')
   const [falas, setFalas] = useState<FalaSim[]>([])
@@ -319,25 +331,30 @@ export function SimulacaoAtendimento({ aberto, onFechar }: { aberto: boolean; on
   const enviar = () => {
     const v = texto.trim()
     if (!v) return
+    // Desde o último repasse: é o que o integrante sabe desta conversa.
+    const desta = falas.slice(falas.map((f) => !!f.repassou).lastIndexOf(true) + 1)
+    const doCliente = [...desta.filter((f) => f.de === 'cliente').map((f) => f.texto), v]
+    const canal = numeros.find((n) => n.modo === 'compartilhado')
+    const ctx: CtxTriagem = { nome: 'João', empresa: 'Café Central ME', setores_atendidos: canal?.setores_atendidos ?? setoresDoAtendimento, setor_entrada: canal?.setor_entrada_id ?? 'gestao_atendimento', responsavel: () => undefined }
     setFalas((x) => [...x, { de: 'cliente', texto: v }])
     setTexto('')
     setPensando(true)
     window.setTimeout(() => {
-      setFalas((x) => [...x, respostaSimulada(v, cfg.categorias)])
+      setFalas((x) => [...x, respostaSimulada(doCliente, desta.filter((f) => f.de === 'integrante').length, envio, ctx)])
       setPensando(false)
     }, 1200)
   }
-  const liberadas = categoriasAtendimento.filter((c) => cfg.categorias[c.id])
+  const automaticas = categoriasEnvio.filter((c) => modoDe(envio, c.id) === 'automatico')
   return (
     <Modal aberto={aberto} onFechar={onFechar} largo titulo="Modo simulação do atendimento" descricao="Você faz o papel do cliente e vê como o integrante responderia. Nada é gravado nem enviado, e nenhuma conversa é aberta (D-30).">
       <div className="bg-warning/12 flex items-start gap-2 rounded-md px-3 py-2 text-xs">
         <FlaskIcon className="text-warning mt-0.5 size-4 shrink-0" />
         <span>
-          Simulação · categorias liberadas: {liberadas.length ? liberadas.map((c) => c.rotulo).join(', ') : 'nenhuma (o integrante só sugere; começa assim, D-33)'}.
+          {automaticas.length ? `No automático: ${automaticas.map((c) => c.nome.toLowerCase()).join(', ')}. O resto uma pessoa aprova.` : 'Nada sai sozinho hoje: o que responde ao cliente vai no cartão, e a triagem só descobre o assunto.'}
         </span>
       </div>
       <AreaRolagem as="ol" className="bg-sunken/60 flex max-h-80 min-h-48 flex-col gap-2 rounded-lg p-3">
-        {falas.length === 0 && <li className="text-muted-foreground m-auto text-center text-xs">Escreva como um cliente escreveria. Ex.: "Manda a segunda via do DAS?", "Quanto custa a contabilidade?"</li>}
+        {falas.length === 0 && <li className="text-muted-foreground m-auto text-center text-xs">Escreva como um cliente escreveria. Ex.: “Preciso ver uma coisa da folha”, “Manda a segunda via do DAS?”</li>}
         {falas.map((f, i) => (
           <li key={i} className={cn('flex max-w-[85%] flex-col gap-1', f.de === 'cliente' ? 'self-start' : 'self-end items-end')}>
             <span className="text-muted-foreground flex items-center gap-1 text-xs">
