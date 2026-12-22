@@ -8,8 +8,8 @@ import { criarFontes } from '../src/fontes/todas.ts'
 import { CacheMemoria } from '../src/nucleo/cache.ts'
 import { ambientePadrao } from '../src/nucleo/http.ts'
 
-const fontes = criarFontes(new CacheMemoria(), ambientePadrao)
-const defs = ferramentasAbertas({ fontes: () => fontes, sql: () => null, reservaCnpj: true, calculadoraBase: 'https://piloto-cbs.tributos.gov.br/servico/calculadora-consumo/api', tempoMs: 30_000 })
+/** Cache vazio a cada conferência: o tempo medido é o do pior caso comum. */
+const definicoes = (fontes = criarFontes(new CacheMemoria(), ambientePadrao)) => ferramentasAbertas({ fontes: () => fontes, sql: () => null, reservaCnpj: true, calculadoraBase: 'https://piloto-cbs.tributos.gov.br/servico/calculadora-consumo/api', tempoMs: 30_000 })
 
 const hoje = new Date()
 const dia = (atras: number) => new Date(hoje.getTime() - atras * 86_400_000).toISOString().slice(0, 10)
@@ -20,6 +20,9 @@ const CONFERENCIAS: [string, Record<string, unknown>][] = [
   ['calculo.cambio', { moeda: 'USD' }],
   ['calculo.indice_acumulado', { indice: 'ipca', competencia_inicial: mes(4), competencia_final: mes(2) }],
   ['calendario.feriados', { ano: hoje.getUTCFullYear() }],
+  ['calculo.dias_uteis', { operacao: 'somar', data: dia(0), dias: 5 }],
+  ['calculo.correcao_selic', { valor_centavos: 100_000, data_inicial: dia(90), data_final: dia(5) }],
+  ['calculo.multa_juros', { valor_centavos: 100_000, vencimento: `${mes(3)}-20`, pagamento: `${mes(1)}-10` }],
   ['cadastro.buscar_municipio', { codigo_ibge: '4314902' }],
   ['cadastro.consultar_cnae', { codigo: '6920601' }],
   ['fiscal.consultar_ncm', { codigo: '48202000' }],
@@ -43,7 +46,7 @@ async function conferir(nome: string, f: () => Promise<string>) {
 
 for (const [nome, entrada] of CONFERENCIAS) {
   await conferir(nome, async () => {
-    const d = defs.find((x) => x.nome === nome)!
+    const d = definicoes().find((x) => x.nome === nome)!
     const r = (await d.executar(d.entrada.parse(entrada) as never, undefined as never)) as { dados: unknown }
     return JSON.stringify(r.dados).slice(0, 160)
   })

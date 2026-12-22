@@ -35,6 +35,35 @@ Os cálculos usam decimal exato (`BigInt`), valores em centavos, e devolvem a me
 
 A validação e a normalização são as do domínio (`normalizarCnpj`, `cnpjValido`, do PR #61, trazido por cherry-pick). Na base, básico, ordem e dígito são texto.
 
+### Tempo medido e teto
+
+Roteiro ao vivo de 22/12/2026, cada ferramenta com o cache vazio (uma medida; do cache a resposta não vai à fonte):
+
+| Ferramenta | Tempo |
+|---|---|
+| `cadastro.consultar_cnpj` (reserva) | 90 ms (pela base local: mediana 0,8 ms) |
+| `calculo.dias_uteis` | 66 ms |
+| `calculo.indice_acumulado` | 214 ms |
+| `calculo.multa_juros` | 272 ms |
+| `calendario.feriados` | 371 ms |
+| `cadastro.consultar_cep` | 472 ms |
+| `cadastro.buscar_municipio` | 831 ms |
+| `calculo.cambio` | 938 ms |
+| `bcb.serie` | 967 ms |
+| `calculo.correcao_selic` | 1,0 s |
+| `reforma.simular` | 1,7 s |
+| `cadastro.consultar_cnae` | 1,7 s |
+| `legislacao.norma_federal` | 1,8 s |
+| `fiscal.consultar_ncm` | 2,7 s |
+
+Nenhuma passou de 3 s. O pior caso do CEP é maior: se a BrasilAPI demorar, ela tem até 7 s e o ViaCEP mais 5 s.
+
+O teto da ferramenta é 13 s. Ao estourar, ou com a fonte fora e sem cache, o retorno é o erro `INDISPONIVEL` (ou `LIMITE_EXTERNO`) com "Tente de novo em instantes", nunca número parcial. Com cache vencido, o resultado é completo e vem marcado em `fontes[].degradado`, com a data do dado.
+
+### Reserva de CNPJ pela BrasilAPI
+
+Ligada por padrão, como o plano prevê; `HEILD_ABERTOS_BRASILAPI=0` desliga. É um serviço comunitário, sem contrato nem SLA. Só o CNPJ consultado sai: nenhum dado do escritório, do usuário ou do cliente.
+
 ## Como rodar
 
 - `HEILD_ABERTOS_BRASILAPI=0` desliga a reserva de CNPJ pela BrasilAPI.
@@ -51,7 +80,7 @@ npm test -w @heild/servidor -- abertos                # pela API, com login app_
 npm run ao-vivo -w @heild/conectores-abertos          # cada fonte de verdade, uma vez (fora do CI)
 ```
 
-Em 22/12/2026 o roteiro ao vivo passou nas 12 conferências (11 ferramentas e a listagem da Receita), cada uma entre 70 ms e 2,6 s. O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo; `calculo.dias_uteis`, `calculo.correcao_selic` e `calculo.multa_juros` usam as fontes já conferidas e não têm chamada própria no roteiro.
+Em 22/12/2026 o roteiro ao vivo passou nas 15 conferências (as 14 ferramentas e a listagem da Receita). O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo.
 
 Resultado em 22/12/2026: `npm test` com 159 aprovados e 2 pulados e `test:abertos` com 48 aprovados (3 rodadas); `test:b2` com 38. Em `test:b3`, 77 passam e falha `triagem.test.ts` › "horário ligado", que também falha no `backend` sem estas mudanças: o teste usa a data fixa 23/11/2026, já passada, e a fila executa o job na hora. Não é desta trilha e não foi alterado.
 

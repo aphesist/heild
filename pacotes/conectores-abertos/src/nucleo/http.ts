@@ -71,7 +71,7 @@ export class ClienteFonte {
     const p = this.politica
     const agora = () => this.amb.agora().getTime()
     if (agora() < this.abertoAte)
-      throw new ErroFonte('INDISPONIVEL', `A fonte ${p.fonte} está fora do ar; tento de novo daqui a pouco.`, p.fonte, new Date(this.abertoAte).toISOString())
+      throw new ErroFonte('INDISPONIVEL', `A fonte ${p.fonte} está fora do ar.`, p.fonte, new Date(this.abertoAte).toISOString())
     const fim = agora() + p.tempoTotalMs
     let ultimo: ErroFonte = new ErroFonte('INDISPONIVEL', `A fonte ${p.fonte} não respondeu a tempo.`, p.fonte)
 

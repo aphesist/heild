@@ -174,6 +174,11 @@ describe('cadastro, tabelas, reforma e legislação', () => {
 
   it('a ferramenta inteira tem teto de tempo', async () => {
     const t = ferramentas([[/./, () => new Promise<Response>(() => {})]], { tempoMs: 50 })
-    await expect(t.chamar('legislacao.norma_federal', { tipo: 'LEI', numero: 1, ano: 2000 })).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    await expect(t.chamar('legislacao.norma_federal', { tipo: 'LEI', numero: 1, ano: 2000 })).rejects.toMatchObject({ codigo: 'INDISPONIVEL', message: expect.stringContaining('Tente de novo') })
+  })
+
+  it('com a fonte fora e sem cache, o cálculo não devolve número: erro que manda tentar de novo', async () => {
+    const t = ferramentas([[/bcdata/, caiu() as never], ...rotasGravadas()])
+    await expect(t.chamar('calculo.multa_juros', { valor_centavos: 100_000, vencimento: '2026-09-20', pagamento: '2026-11-10' })).rejects.toMatchObject({ codigo: 'INDISPONIVEL', message: expect.stringContaining('Tente de novo') })
   })
 })

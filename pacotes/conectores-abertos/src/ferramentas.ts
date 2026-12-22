@@ -67,7 +67,9 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
         } catch (erro) {
           if (!(erro instanceof ErroFonte)) throw erro
           // O envelope do motor não tem `tentar_de_novo_em`; a hora vai na ação sugerida.
-          throw new ErroHeild(erro.codigo, erro.message, null, erro.tentar_de_novo_em ? { tentar_de_novo_em: erro.tentar_de_novo_em } : null)
+          // Fonte fora ou no limite: a mensagem diz o que fazer. Base própria não carregada não se resolve tentando.
+          const repetir = (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'LIMITE_EXTERNO') && erro.fonte !== 'dados_abertos_cnpj' && !erro.message.includes('Tente de novo')
+          throw new ErroHeild(erro.codigo, repetir ? `${erro.message} Tente de novo em instantes.` : erro.message, null, erro.tentar_de_novo_em ? { tentar_de_novo_em: erro.tentar_de_novo_em } : null)
         } finally {
           clearTimeout(relogio)
         }
