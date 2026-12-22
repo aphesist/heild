@@ -10,7 +10,7 @@
 - **Pulso:** aba ativa de portal da lista, janela em foco, tecla ou clique nos últimos 60 s, no máximo 1 por minuto. Vai o id do portal, o método e o CNPJ; nunca URL, título ou conteúdo.
 - **Pausa** a um clique (30 min, até o fim do dia, até religar); também desliga os downloads.
 - **Fila local** com reenvio, 24 h e 1.500 itens no máximo. O pulso do minuto vai sozinho; o atraso vai em lote (um por minuto, até 60); em erro, a espera cresce (1, 2, 4, 8, 15 min). Lote recusado em definitivo é dividido até sobrar o item ruim, que sai.
-- **Renovação do token:** o novo é gravado antes de qualquer uso; o pedido tem prazo curto, com uma nova tentativa imediata; se o service worker morrer no meio, ele repete ao acordar, com o que está gravado.
+- **Renovação do token:** o novo é gravado antes de qualquer uso; se o service worker morrer no meio, a próxima renovação usa o que está gravado.
 - **Desvincular** revoga o próprio dispositivo no servidor e apaga chave, token e fila mesmo que a chamada falhe.
 - **Downloads:** só de portal da lista; a extensão busca de novo o arquivo, lê o CNPJ no navegador, mostra o destino e só envia com o clique. `blob:`, `data:` e o que não se repete vão para a página de arrastar. CNPJ divergente não sugere destino.
 - **Interface** em português com tokens, fontes e `<heild-logo>` do design system. Estados: desvinculada, aguardando ciência, capturando, pausada, sem conexão, credencial revogada, desligada pelo escritório e versão desatualizada.
@@ -18,11 +18,11 @@
 
 ## Testes
 
-`npm run typecheck`, `npm test` (28 de unidade) e `npm run test:e2e` (20 ponta a ponta contra o servidor simulado, com a extensão desempacotada no Chromium e os domínios reais dos portais resolvidos para um servidor local).
+`npm run typecheck`, `npm test` (32 de unidade) e `npm run test:e2e` (20 ponta a ponta contra o servidor simulado, com a extensão desempacotada no Chromium e os domínios reais dos portais resolvidos para um servidor local).
 
-**Contra o servidor da BE-E7A** (`be-e7a-timesheet` em 5c62fc0, em demonstração, com Postgres local): 7 cenários em `testes/e2e/real.e2e.ts`, todos passando: vínculo, lista de portais com o hash conferido, pulso aceito, lote aceito, renovação do token, pausa e volta, `timesheet.contexto_atual`, desvincular e revogação pela plataforma. Para repetir, subir aquele servidor (`npm run preparar && npm start`, Node 24) e rodar `HEILD_API_REAL=http://127.0.0.1:8787 npm run test:e2e`.
+**Contra o servidor da BE-E7A** (`be-e7a-timesheet` em 5c62fc0 e 7a189be, em demonstração, com Postgres local): 7 cenários em `testes/e2e/real.e2e.ts`, todos passando: vínculo, lista de portais com o hash conferido, pulso aceito, lote aceito, renovação do token, pausa e volta, `timesheet.contexto_atual`, desvincular e revogação pela plataforma. Para repetir, subir aquele servidor (`npm run preparar && npm start`, Node 24) e rodar `HEILD_API_REAL=http://127.0.0.1:8787 npm run test:e2e`.
 
-**Só contra o simulado** (o servidor publicado ainda não tem): giro do token e tolerância de 10 s, incluindo a resposta perdida com o service worker encerrado; captura de downloads.
+**Só contra o simulado** (o servidor publicado ainda não tem): giro do token (o anterior vale enquanto o sucessor não foi usado; token morto reapresentado revoga), incluindo a resposta perdida com o service worker encerrado; captura de downloads.
 
 **Não testado:**
 
@@ -37,14 +37,12 @@
 | --- | --- | --- | --- |
 | 1 | `documento.preparar_envio` e `documento.registrar` para o token do dispositivo (o publicado recusa) e o campo `captura_downloads` na configuração | A captura fica **desligada** contra o servidor atual | BE-E2 e BE-E7A |
 | 2 | Lote de 120 pulsos com resultado por item | Lote de 60, o máximo publicado; é a constante `LOTE_MAXIMO` | BE-E7A |
-| 3 | Giro do token, tolerância de 10 s e revogação no reuso | Já aceita `renovacao` nova na resposta; sem ela, mantém a atual | BE-E7A |
+| 3 | Giro do token: o anterior vale enquanto o sucessor nunca foi usado; token morto reapresentado revoga e grava evento | Já aceita `renovacao` nova na resposta; sem ela, mantém a atual | BE-E7A |
 | 4 | `extensao.desvincular` | Usa `extensao.revogar` com o próprio `dispositivo_id` | BE-E7A |
 | 5 | CORS do PUT de upload para `chrome-extension://<id>` do Chrome e do Edge, por configuração | O domínio do armazenamento **não** está nas permissões | BE-E2 |
-| 6 | CNPJ alfanumérico: o servidor tira as letras e exige 14 dígitos | Envia como leu; o cliente não é reconhecido | BE-E7A |
+| 6 | CNPJ alfanumérico: o servidor tira as letras e exige 14 dígitos (correção pedida, com a regra de `be-dominio-cnpj`) | Envia como leu; a regra da extensão é a do domínio, com os casos dele nos testes | BE-E7A |
 | 7 | Inscrição estadual no pulso | Não é enviada (o esquema não tem o campo) | BE-E7A |
 | 8 | Seletores e rótulos de identificação na lista (o publicado manda só `leitura`, em texto) | Usa os rótulos embutidos de mesmo domínio | BE-E7A |
-
-**Risco que sobra no giro do token:** se o service worker morrer entre a resposta e a gravação e nada o acordar em 10 s, a próxima renovação usa o token antigo e o dispositivo é revogado. A pessoa vincula de novo; nada vaza. Se isso aparecer no piloto, a correção é no servidor: aceitar o anterior enquanto o novo nunca tiver sido usado.
 
 ## Permissões e justificativas
 

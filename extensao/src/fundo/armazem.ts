@@ -20,8 +20,6 @@ export interface Local {
   ultimoLote: number
   /** Encolhe quando o servidor recusa um lote, até achar o item ruim. */
   tamanhoLote: number | null
-  /** Uma renovação em andamento: se o service worker morrer no meio, ele a repete ao acordar. */
-  renovando: number | null
 }
 
 export interface Deteccao {
@@ -62,7 +60,6 @@ const PADRAO_LOCAL: Local = {
   recuo: null,
   ultimoLote: 0,
   tamanhoLote: null,
-  renovando: null,
 }
 const PADRAO_SESSAO: Sessao = { entradas: {}, deteccoes: {}, baixando: {}, pendentes: [] }
 

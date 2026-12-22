@@ -2,7 +2,7 @@ import { deflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { Dominio, EntradaPulso, hashDaConfiguracao, type Configuracao } from '../../src/contrato.ts'
-import { acharCnpjs, cnpjValido } from '../../src/nucleo/cnpj.ts'
+import { acharCnpjs, cnpjValido, formatarCnpj, normalizarCnpj } from '../../src/nucleo/cnpj.ts'
 import { daUrl, doTexto, doTitulo } from '../../src/nucleo/deteccao.ts'
 import { classificar, competenciaDoNome, copiaConfere, nomeBase, podeRepetir, portalDoDownload } from '../../src/nucleo/downloads.ts'
 import { downloadsLigados, estadoDe, type Fatos } from '../../src/nucleo/estado.ts'
@@ -25,6 +25,34 @@ describe('CNPJ', () => {
   it('acha com e sem máscara, sem repetir e sem pegar pedaço de número maior', () => {
     expect(acharCnpjs(`a 11.222.333/0001-81 b ${CNPJ} c 45723174000110`)).toEqual([CNPJ, '45723174000110'])
     expect(acharCnpjs(`9${CNPJ}`)).toEqual([])
+  })
+})
+
+/** Os casos de `servidor/test/cnpj.test.ts` do domínio (d2f621c), para as funções que a extensão usa. */
+describe('CNPJ: a mesma regra do domínio', () => {
+  const ALFA = '12ABC34501DE35'
+  it('normaliza sem tirar as letras', () => {
+    for (const t of ['12.ABC.345/01DE-35', ' 12.abc.345/01de-35 ']) expect(normalizarCnpj(t)).toBe(ALFA)
+    expect(normalizarCnpj('11.222.333/0001-81')).toBe(CNPJ)
+    for (const ruim of ['', null, undefined, '1122233300018', '112223330001811', '12ABC34501DE3X', '12ABC34501DEAB', '11.222.333/0001_81', '12ÃBC34501DE35'])
+      expect(normalizarCnpj(ruim)).toBeNull()
+  })
+  it('valida os dois formatos', () => {
+    for (const bom of [ALFA, '12.ABC.345/01DE-35', '12.abc.345/01de-35', '11.222.333/0001-81', '00.000.000/0001-91']) expect(cnpjValido(bom), bom).toBe(true)
+    for (const ruim of ['12ABC34501DE36', '12ABD34501DE35', '11.222.333/0001-82', '00000000000000', '11111111111111', 'AAAAAAAAAAAA00', '', null])
+      expect(cnpjValido(ruim), String(ruim)).toBe(false)
+  })
+  it('formata, e devolve como veio o que não é CNPJ', () => {
+    expect(formatarCnpj(ALFA)).toBe('12.ABC.345/01DE-35')
+    expect(formatarCnpj(' 123 ')).toBe('123')
+    expect(formatarCnpj(null)).toBe('')
+  })
+  it('acha num texto corrido, sem confundir palavra com CNPJ', () => {
+    const texto = 'Tomador: Padaria Pão Quente Ltda, CNPJ 11.222.333/0001-81. Prestador 12.abc.345/01de-35 (filial). Protocolo 11222333000182; RESPONSABILIDADE; de novo 11222333000181.'
+    expect(acharCnpjs(texto)).toEqual([CNPJ, ALFA])
+    expect(acharCnpjs('https://portal.exemplo.gov.br/empresa/12ABC34501DE35/guias?ie=123456789')).toEqual([ALFA])
+    expect(acharCnpjs('sem nada aqui')).toEqual([])
+    expect(acharCnpjs(null)).toEqual([])
   })
 })
 

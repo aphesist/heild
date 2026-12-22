@@ -191,10 +191,9 @@ describe('extensão', () => {
     await ateQue(() => chamadas('token').length === antes + 1, 'renovação que o servidor não responde')
     await pararServiceWorker()
     await pendurado
-    // Acorda o service worker: ele vê a renovação pela metade e repete.
-    await abrirPopup()
+    // A próxima chamada renova com o token que está gravado, que ainda vale.
+    await pedir({ tipo: 'atualizar' })
     await ateQue(() => chamadas('token').length >= antes + 2, 'renovação repetida')
-    await ateQue(async () => (await armazem()).renovando === null, 'token novo gravado')
     expect(chamadas('token')[antes + 1]!.entrada.renovacao).toBe(chamadas('token')[antes]!.entrada.renovacao)
     expect(a.servidor.estado.revogado).toBe(false)
     expect((await armazem()).revogada).not.toBe(true)
@@ -312,26 +311,6 @@ describe('extensão', () => {
     expect(a.servidor.estado.chamadas.length).toBe(antes)
   })
 
-  it('renovação repetida depois da tolerância revoga o dispositivo', async () => {
-    await pedir({ tipo: 'vincular_abrir' })
-    const vinculo = await ateQue(() => a.contexto.pages().find((p) => p.url().startsWith('https://app.heild.test/extensao')), 'página de vínculo')
-    await vinculo.click('#aceitar')
-    await ateQue(async () => (await vinculo.textContent('output'))?.includes('"ok":true'), 'resposta do vínculo')
-    await vinculo.close()
-    a.servidor.estado.toleranciaMs = 0
-    await pararServiceWorker()
-    a.servidor.estado.perderRenovacao = true
-    const antes = chamadas('token').length
-    const pendurado = pedir({ tipo: 'atualizar' }).catch(() => {})
-    await ateQue(() => chamadas('token').length === antes + 1, 'renovação sem resposta')
-    await pararServiceWorker()
-    await pendurado
-    await abrirPopup()
-    await ateQue(async () => (await armazem()).revogada === true, 'revogação por reuso')
-    expect((await armazem()).renovacao).toBeNull()
-    a.servidor.estado.toleranciaMs = 10_000
-  })
-
   const vincular = async () => {
     await pedir({ tipo: 'vincular_abrir' })
     const vinculo = await ateQue(() => a.contexto.pages().find((p) => p.url().startsWith('https://app.heild.test/extensao')), 'página de vínculo')
@@ -339,6 +318,22 @@ describe('extensão', () => {
     await ateQue(async () => (await vinculo.textContent('output'))?.includes('"ok":true'), 'resposta do vínculo')
     await vinculo.close()
   }
+
+  it('token de renovação já substituído e usado, apresentado de novo, revoga o dispositivo', async () => {
+    await vincular()
+    const { renovacao: copia } = await armazem()
+    for (let i = 0; i < 2; i++) {
+      // Cada volta renova: a segunda usa o sucessor, e o token copiado morre.
+      await pararServiceWorker()
+      await pedir({ tipo: 'atualizar' })
+    }
+    expect((await armazem()).revogada).not.toBe(true)
+    await popup.evaluate((r) => chrome.storage.local.set({ renovacao: r }), copia)
+    await pararServiceWorker()
+    await pedir({ tipo: 'atualizar' })
+    await ateQue(async () => (await armazem()).revogada === true, 'revogação por reuso')
+    expect((await armazem()).renovacao).toBeNull()
+  })
 
   it('desvincular avisa o servidor e apaga tudo; sem conexão, apaga do mesmo jeito', async () => {
     for (const foraDoAr of [false, true]) {

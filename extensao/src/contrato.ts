@@ -37,7 +37,10 @@ export const SaidaVincular = z.object({
 
 /** `POST /v1/extensao/token`. */
 export const EntradaRenovar = z.object({ renovacao: z.string().min(1), versao_extensao: Versao }).strict()
-/** PENDENTE: o giro do token (decisão da coordenação). Quando vier `renovacao`, ela substitui a guardada. */
+/**
+ * PENDENTE: o giro do token. Quando vier `renovacao`, ela substitui a guardada; o anterior vale
+ * no servidor enquanto o sucessor nunca foi usado.
+ */
 export const SaidaRenovar = z.object({
   token: z.string().min(1),
   expira_em: Instante,

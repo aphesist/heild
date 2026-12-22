@@ -2,6 +2,7 @@
 import { SaidaContexto, SaidaPrepararEnvio, SaidaRegistrar, EntradaPrepararEnvio, EntradaRegistrar } from '../contrato.ts'
 import { nomeBase, podeRepetir, portalDoDownload, TAMANHO_MAXIMO } from '../nucleo/downloads.ts'
 import { downloadsLigados } from '../nucleo/estado.ts'
+import { normalizarCnpj } from '../nucleo/cnpj.ts'
 import { chamar } from './api.ts'
 import { emSerie, gravarSessao, lerSessao, lerTudo, type Pendente } from './armazem.ts'
 import { PISTA_MS } from './captura.ts'
@@ -83,7 +84,7 @@ export async function contexto(id: number) {
   const pistas = ((await lerSessao('deteccoes'))[p.portal] ?? []).filter((d) => p.em - d.em < PISTA_MS)
   const ultima = pistas.at(-1)
   const r = SaidaContexto.parse(await chamar('timesheet.contexto_atual', {}))
-  const cnpj = r.cliente?.documento?.toUpperCase().replace(/[^A-Z0-9]/g, '') || null
+  const cnpj = normalizarCnpj(r.cliente?.documento)
   return {
     ...p,
     cliente: r.cliente ? { id: r.cliente.id, nome: r.cliente.nome, cnpj } : null,

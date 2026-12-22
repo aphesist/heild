@@ -9,7 +9,7 @@ import { NA_API, novaPausa, type ModoPausa } from '../nucleo/pausa.ts'
 import { PORTAIS_PADRAO } from '../nucleo/portais.ts'
 import type { Identificacao } from '../nucleo/deteccao.ts'
 import { apagarChave } from './cofre.ts'
-import { chamar, chamarAberta, esquecerAcesso, FalhaApi, guardarTokens, renovar } from './api.ts'
+import { chamar, chamarAberta, esquecerAcesso, FalhaApi, guardarTokens } from './api.ts'
 import { gravar, ler, lerTudo, trancarArmazem } from './armazem.ts'
 import { registrarEntrada, situacaoDaAba, tique } from './captura.ts'
 import { atualizarConfiguracao, dominiosExtras, portaisDe, registrarPortaisExtras } from './configuracao.ts'
@@ -186,9 +186,6 @@ async function acordar() {
   await chrome.action.setBadgeBackgroundColor({ color: COR_AVISO })
   if (!(await chrome.alarms.get('minuto'))) await chrome.alarms.create('minuto', { periodInMinutes: 1 })
   if (!(await chrome.alarms.get('configuracao'))) await chrome.alarms.create('configuracao', { periodInMinutes: 15 })
-  // O service worker morreu no meio de uma renovação: repete já, com o que está gravado.
-  const { renovando } = await ler('renovando')
-  if (renovando !== null) await renovar().catch(() => {})
 }
 
 declare const __COR_AVISO__: string

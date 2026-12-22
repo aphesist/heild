@@ -46,8 +46,6 @@ export async function subirServidor(apiReal?: string) {
     revogado: false,
     capturaDownloads: true,
     ligada: true,
-    /** O giro do token (decisão da coordenação): o anterior vale por `toleranciaMs`. */
-    toleranciaMs: 10_000,
     /** Gira o token e não responde: a resposta que se perde. */
     perderRenovacao: false,
     /** Faz a configuração vir com o hash errado. */
@@ -75,10 +73,13 @@ export async function subirServidor(apiReal?: string) {
   const acessos = new Set<string>()
   const em = (ms: number) => new Date(Date.now() + ms).toISOString()
   const segredo = () => randomBytes(24).toString('hex')
-  /** O único dispositivo do teste. Um só token de renovação ativo; o anterior, só na tolerância. */
+  /**
+   * O único dispositivo do teste, com o giro decidido pela coordenação: o token anterior vale
+   * enquanto o sucessor nunca foi usado; token morto apresentado de novo revoga.
+   */
   let atual = ''
-  let anterior = { token: '', ate: 0 }
-  const usados = new Set<string>()
+  let anterior = ''
+  const emitidos = new Set<string>()
   const envios = new Map<string, z.infer<typeof c.EntradaPrepararEnvio>>()
 
   const acesso = () => {
@@ -88,6 +89,7 @@ export async function subirServidor(apiReal?: string) {
   }
   const renovacaoNova = () => {
     atual = segredo()
+    emitidos.add(atual)
     return { renovacao: atual, renovacao_expira_em: em(30 * 86_400_000) }
   }
 
@@ -111,12 +113,10 @@ export async function subirServidor(apiReal?: string) {
       return falha(400, 'ENTRADA_INVALIDA')
     }
     const t = e.data.renovacao
-    const naTolerancia = t === anterior.token && Date.now() <= anterior.ate
-    // Reuso de um token já girado, fora da tolerância, é sinal de cópia: revoga o dispositivo.
-    if (!estado.revogado && t !== atual && !naTolerancia && usados.has(t)) estado.revogado = true
-    if (estado.revogado || (t !== atual && !naTolerancia)) return falha(401, 'SESSAO_INVALIDA')
-    if (t === atual) anterior = { token: t, ate: Date.now() + estado.toleranciaMs }
-    usados.add(t)
+    if (!estado.revogado && t !== atual && t !== anterior && emitidos.has(t)) estado.revogado = true
+    if (estado.revogado || (t !== atual && t !== anterior)) return falha(401, 'SESSAO_INVALIDA')
+    // Usar o sucessor mata o anterior. Repetir o anterior gera outro sucessor e mata o não usado.
+    anterior = t
     return ok({ ...acesso(), ...renovacaoNova() })
   }
 
@@ -143,7 +143,7 @@ export async function subirServidor(apiReal?: string) {
     if (nome === 'extensao.vincular') {
       if (!valida(c.EntradaVincular) || !codigos.delete(String(entrada.codigo))) return falha(401, 'SESSAO_INVALIDA')
       estado.revogado = false
-      anterior = { token: '', ate: 0 }
+      anterior = ''
       return ok({ dispositivo_id: 'dsp-1', usuario_id: 'u1', escopo: 'extensao', ...acesso(), ...renovacaoNova() })
     }
     const portador = req.headers.authorization?.replace('Bearer ', '') ?? ''
