@@ -16,7 +16,8 @@ import { z } from 'zod'
 export const TipoCredencial = z.enum(['ecnpj_escritorio', 'a1_cliente', 'procuracao_rfb', 'procuracao_estadual', 'token_api', 'oauth', 'chave_nuvem'])
 export type TipoCredencial = z.infer<typeof TipoCredencial>
 
-export const SituacaoCredencial = z.enum(['ativa', 'vencida', 'revogada', 'substituida'])
+/** `a_vincular`: o segredo já está no cofre e falta o aceite do termo (`credencial.vincular`). */
+export const SituacaoCredencial = z.enum(['a_vincular', 'ativa', 'vencida', 'revogada', 'substituida'])
 export type SituacaoCredencial = z.infer<typeof SituacaoCredencial>
 
 /** Serviços que o termo autoriza. O uso fora deles é recusado (08, 3.2, regra 4). */
@@ -83,6 +84,8 @@ export interface CredencialPublica {
   tipo: TipoCredencial
   titular_tipo: 'escritorio' | 'cliente' | 'usuario'
   cliente_id: string | null
+  /** O que a credencial abre, quando não é certificado (id do conector). */
+  destino: string | null
   titular_nome: string | null
   titular_documento: string | null
   emissor: string | null

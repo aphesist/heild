@@ -1,0 +1,103 @@
+import https from 'node:https'
+import type { AddressInfo } from 'node:net'
+import type { TLSSocket } from 'node:tls'
+import forge from 'node-forge'
+
+/**
+ * Autoridade e certificados A1 de TESTE, gerados na memória a cada rodada, com o nome alternativo no
+ * formato da ICP-Brasil (CNPJ no código 2.16.76.1.3.3). Nada aqui é de verdade nem vai a arquivo.
+ */
+const { asn1, pki } = forge
+const OTHER = (oid: string, valor: string) =>
+  asn1.create(asn1.Class.CONTEXT_SPECIFIC, 0, true, [
+    asn1.create(asn1.Class.UNIVERSAL, asn1.Type.OID, false, asn1.oidToDer(oid).getBytes()),
+    asn1.create(asn1.Class.CONTEXT_SPECIFIC, 0, true, [asn1.create(asn1.Class.UNIVERSAL, asn1.Type.PRINTABLESTRING, false, valor)]),
+  ])
+
+let serie = 1
+function certificado(o: { cn: string; emissor?: { cert: forge.pki.Certificate; chave: forge.pki.rsa.PrivateKey }; de?: Date; ate?: Date; extensoes: object[] }) {
+  const par = pki.rsa.generateKeyPair({ bits: 2048 })
+  const c = pki.createCertificate()
+  c.publicKey = par.publicKey
+  c.serialNumber = `0${(serie++).toString(16)}`
+  c.validity.notBefore = o.de ?? new Date(Date.now() - 86_400_000)
+  c.validity.notAfter = o.ate ?? new Date(Date.now() + 365 * 86_400_000)
+  const nome = [{ name: 'countryName', value: 'BR' }, { name: 'organizationName', value: 'ICP-Brasil' }, { name: 'commonName', value: o.cn }]
+  c.setSubject(nome)
+  c.setIssuer(o.emissor ? o.emissor.cert.subject.attributes : nome)
+  c.setExtensions(o.extensoes)
+  c.sign(o.emissor?.chave ?? par.privateKey, forge.md.sha256.create())
+  return { cert: c, chave: par.privateKey }
+}
+
+export const AC_TESTE = certificado({ cn: 'AC TESTE HEILD', extensoes: [{ name: 'basicConstraints', cA: true }, { name: 'keyUsage', keyCertSign: true, cRLSign: true }] })
+export const AC_TESTE_PEM = pki.certificateToPem(AC_TESTE.cert)
+
+export interface A1DeTeste {
+  pfx: Buffer
+  senha: string
+  /** Trechos da chave privada e a senha: o que nenhum log, erro, evento ou resposta pode conter. */
+  segredos: string[]
+}
+
+export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date; algoritmo?: '3des' | 'aes256'; sem_icp?: boolean; senha?: string }): A1DeTeste {
+  const senha = o.senha ?? `senha-secreta-${Math.random().toString(36).slice(2, 10)}`
+  const san = asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, [OTHER('2.16.76.1.3.4', '01011980111111111110000000000000000000000000000SSPSP'), OTHER('2.16.76.1.3.3', o.cnpj)])
+  const t = certificado({
+    cn: o.sem_icp ? 'servidor qualquer' : `${o.nome ?? 'EMPRESA DE TESTE LTDA'}:${o.cnpj}`,
+    emissor: AC_TESTE,
+    de: o.de,
+    ate: o.ate,
+    extensoes: [{ name: 'keyUsage', digitalSignature: true, nonRepudiation: true, keyEncipherment: true }, { name: 'extKeyUsage', clientAuth: true, emailProtection: true }, ...(o.sem_icp ? [] : [{ id: '2.5.29.17', value: san }])],
+  })
+  const p12 = forge.pkcs12.toPkcs12Asn1(t.chave, [t.cert, AC_TESTE.cert], senha, { algorithm: o.algoritmo ?? '3des' })
+  const pem = pki.privateKeyToPem(t.chave)
+  const miolo = pem.split('\n').filter((l) => !l.startsWith('-') && l.trim().length > 20).map((l) => l.trim())
+  return { pfx: Buffer.from(asn1.toDer(p12).getBytes(), 'binary'), senha, segredos: [senha, miolo[3]!, miolo[9]!, t.chave.d.toString(16).slice(0, 40)] }
+}
+
+export interface PedidoRecebido {
+  metodo: string
+  caminho: string
+  cabecalhos: Record<string, string | string[] | undefined>
+  corpo: Buffer
+  /** Nome comum do certificado apresentado (mTLS), já conferido contra a AC de teste. */
+  certificado: string | null
+}
+
+export interface RespostaSimulada {
+  status?: number
+  cabecalhos?: Record<string, string>
+  corpo?: string | Buffer
+  atraso_ms?: number
+  derrubar?: boolean
+}
+
+/** Servidor HTTPS local que faz as vezes de um host de fora. Com `mtls`, só atende quem mostra certificado da AC. */
+export async function servidorHttps(hosts: string[], atender: (p: PedidoRecebido) => RespostaSimulada, o: { mtls?: boolean } = {}) {
+  const s = certificado({ cn: hosts[0]!, emissor: AC_TESTE, extensoes: [{ name: 'extKeyUsage', serverAuth: true }, { name: 'subjectAltName', altNames: hosts.map((h) => ({ type: 2, value: h })) }] })
+  const recebidos: PedidoRecebido[] = []
+  const srv = https.createServer({ key: pki.privateKeyToPem(s.chave), cert: pki.certificateToPem(s.cert), ca: AC_TESTE_PEM, requestCert: o.mtls ?? false, rejectUnauthorized: o.mtls ?? false }, (req, res) => {
+    const partes: Buffer[] = []
+    req.on('data', (d: Buffer) => partes.push(d))
+    req.on('end', () => {
+      const cert = o.mtls ? (req.socket as TLSSocket).getPeerCertificate() : null
+      const p: PedidoRecebido = { metodo: req.method!, caminho: req.url!, cabecalhos: req.headers, corpo: Buffer.concat(partes), certificado: cert?.subject?.CN ? String(cert.subject.CN) : null }
+      recebidos.push(p)
+      const r = atender(p)
+      if (r.derrubar) return void req.socket.destroy()
+      setTimeout(() => {
+        res.writeHead(r.status ?? 200, r.cabecalhos ?? {})
+        res.end(r.corpo ?? '')
+      }, r.atraso_ms ?? 0)
+    })
+  })
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok))
+  const porta = (srv.address() as AddressInfo).port
+  return {
+    recebidos,
+    /** Para as opções de rede do cofre: os hosts deste servidor resolvem para cá, com a AC de teste. */
+    resolver: (host: string) => (hosts.includes(host) ? { host: '127.0.0.1', porta } : null),
+    fechar: () => new Promise<void>((ok) => { srv.closeAllConnections(); srv.close(() => ok()) }),
+  }
+}

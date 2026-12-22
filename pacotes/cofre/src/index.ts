@@ -1,1 +1,8 @@
 export * from './contrato.ts'
+export { Cofre, type Deposito, type OpcoesCofre, type PoliticaConector } from './cofre.ts'
+export { avisar, Credenciais, exigirPessoa, NOME_DO_TIPO, publica, REGUA_VENCIMENTO } from './credenciais.ts'
+export { KmsAws, KmsLocal, type ContextoCifra, type Kms } from './kms.ts'
+export { GuardaMemoria, GuardaPasta, GuardaS3, type GuardaCifrado } from './guarda.ts'
+export { soDocumento } from './pfx.ts'
+export { atenderUso, CofreRemoto, cofreAusente, tokenDeServicoConfere } from './remoto.ts'
+export { pedirHttps, type OpcoesRede } from './rede.ts'
