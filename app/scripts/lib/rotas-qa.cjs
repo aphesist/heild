@@ -27,4 +27,6 @@ for (const a of abas.bpo) {
 for (const a of abas.arquivos) rotas.push({ grupo: 'Arquivos e Config', rota: `#/arquivos/${a}` })
 for (const a of abas.config) rotas.push({ grupo: 'Arquivos e Config', rota: `#/config/${a}` })
 const rotasApp = ['inicio', 'pendencias', 'documentos', 'pedidos', 'assinaturas', 'financeiro', 'avisos', 'mais'].map((a) => ({ grupo: 'App do cliente', rota: `#/app/${a}`, app: true }))
-module.exports = { abas, rotas, rotasApp }
+// A frente entre escritórios do BPO: o mesmo endereço, com a frente "Contratantes" e o contexto (mãe ou um contratante). Só o ui-lab-qa.cjs percorre.
+const rotasContratantes = ['', 'sb-alfa'].flatMap((contratante) => abas.bpo.map((a) => ({ grupo: 'BPO entre escritórios', rota: `#/bpo/${a}`, contratante })))
+module.exports = { abas, rotas, rotasApp, rotasContratantes }
