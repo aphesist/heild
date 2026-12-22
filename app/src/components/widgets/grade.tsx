@@ -1,9 +1,10 @@
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type Announcements, type DragEndEvent, type DragOverEvent, type DragStartEvent, type PointerSensorOptions, type UniqueIdentifier } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
-import { ArrowCounterClockwiseIcon, ArrowsOutSimpleIcon, CheckIcon, DotsSixIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react'
+import { ArrowCounterClockwiseIcon, ArrowDownIcon, ArrowsOutSimpleIcon, ArrowUpIcon, CheckIcon, DotsSixIcon, DotsThreeIcon, EyeSlashIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useLoja } from '@/ambiente/loja'
 import { usePreferencia } from '@/hooks/usePreferencia'
@@ -121,12 +122,15 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
  */
 interface OpcoesPonteiro extends PointerSensorOptions {
   organizando?: boolean
+  /** Largura estreita (celular): nada se arrasta; quem move é o menu do widget (03, adendo de 15/11/2026). */
+  parado?: boolean
 }
 class SensorPonteiro extends PointerSensor {
   static activators = [
     {
       eventName: 'onPointerDown' as const,
-      handler: ({ nativeEvent: e }: React.PointerEvent, { onActivation, organizando }: OpcoesPonteiro): boolean => {
+      handler: ({ nativeEvent: e }: React.PointerEvent, { onActivation, organizando, parado }: OpcoesPonteiro): boolean => {
+        if (parado) return false
         if (!e.isPrimary || e.button !== 0) return false
         if (!organizando && e.pointerType === 'touch' && !(e.target as Element).closest('[data-alca-mover]')) return false
         onActivation?.({ event: e })
@@ -167,7 +171,11 @@ interface Props {
  *   Levantado, o widget mostra as duas alças até o próximo toque fora dele;
  * - teclado: Tab chega à alça de mover (Espaço ou Enter pega, setas movem,
  *   Espaço ou Enter solta, Esc cancela) e à de tamanho (setas trocam).
- * Todo gesto que muda o arranjo grava na hora e mostra o aviso com "Desfazer".
+ * - menu do widget (os três pontos na borda de cima, com as alças): mover um
+ *   lugar, tamanho, esconder e abrir a galeria, para quem não arrasta.
+ * No celular (duas colunas) nada se arrasta: a página rola, e o menu de cada
+ * widget, no modo Organizar, faz tudo por toque simples (03, adendo de 15/11/2026).
+ * Toda mudança do arranjo grava na hora e mostra o aviso com "Desfazer".
  *
  * Modo Organizar (botão no cabeçalho): a alternativa por teclado e o lugar de
  * esconder, adicionar pela galeria e restaurar o padrão. O widget inteiro
@@ -193,6 +201,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
   // O arranjo de antes do gesto, para o "Desfazer" e para o Esc durante o arrasto.
   const antes = useRef<{ salvo: ItemGrade[] | null; ordem: string } | null>(null)
   const { ref, colunas, largura, celula } = useColunas()
+  const estreita = colunas === 2
   const reduzir = useReducedMotion()
 
   useEffect(() => {
@@ -219,7 +228,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
   }, [levantado])
 
   const sensores = useSensors(
-    useSensor(SensorPonteiro, { activationConstraint: { distance: 6 }, organizando: editando } as OpcoesPonteiro),
+    useSensor(SensorPonteiro, { activationConstraint: { distance: 6 }, organizando: editando, parado: estreita } as OpcoesPonteiro),
     useSensor(TouchSensor, { activationConstraint: { delay: TOQUE_LONGO_MS, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
@@ -284,6 +293,25 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
     if (a && a.ordem !== ordemDe(itensRef.current)) setSalvo(a.salvo)
   }
 
+  // Toda mudança que não é arrasto passa por aqui: grava e oferece desfazer.
+  const mudarCom = (f: (xs: ItemGrade[]) => ItemGrade[], aviso: string) => {
+    const anterior = salvo
+    setItens(f)
+    loja.toastDesfazer(aviso, () => setSalvo(anterior))
+  }
+  const moverUm = (id: string, passo: 1 | -1) => {
+    const de = itens.findIndex((x) => x.id === id)
+    const para = de + passo
+    if (de < 0 || para < 0 || para >= itens.length) return
+    mudarCom((xs) => arrayMove(xs, de, para), `${tituloDe(id)} foi para a posição ${para + 1} de ${itens.length}.`)
+  }
+  const esconder = (id: string) => {
+    const vizinho = itens[itens.findIndex((x) => x.id === id) + 1] ?? itens[itens.findIndex((x) => x.id === id) - 1]
+    mudarCom((xs) => xs.filter((x) => x.id !== id), `${tituloDe(id)} escondido. Volta pela galeria.`)
+    // O foco não se perde com o widget: vai para o vizinho.
+    if (vizinho) requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(`[data-item-grade="${CSS.escape(vizinho.id)}"] :is([data-menu-widget], article[tabindex])`)?.focus({ preventScroll: true }))
+  }
+
   const mudarTamanho = (item: ItemGrade, t: TamanhoWidget, avisar: boolean) => {
     if (t === item.tamanho) return
     const anterior = salvo
@@ -293,7 +321,8 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
 
   const anuncios: Announcements = {
     onDragStart: ({ active }) => `${tituloDe(active.id)} pego, na ${posicaoDe(active.id)}.`,
-    onDragOver: ({ active, over }) => (over ? `${tituloDe(active.id)} foi para a ${posicaoDe(over.id)}.` : `${tituloDe(active.id)} está fora da grade.`),
+    // Sobre ele mesmo não há o que dizer: não atropela o "pego".
+    onDragOver: ({ active, over }) => (over?.id === active.id ? undefined : over ? `${tituloDe(active.id)} foi para a ${posicaoDe(over.id)}.` : `${tituloDe(active.id)} está fora da grade.`),
     onDragEnd: ({ active }) => `${tituloDe(active.id)} solto na ${posicaoDe(active.id)}.`,
     onDragCancel: ({ active }) => `Movimento cancelado. ${tituloDe(active.id)} voltou ao lugar de antes.`,
   }
@@ -304,7 +333,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
         <div className="min-w-0 grow basis-40">{titulo}</div>
         {editando ? (
           <>
-            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setSalvo(null)}>
+            <Button size="sm" variant="ghost" className="rounded-full" disabled={!salvo} onClick={() => { const anterior = salvo; setSalvo(null); loja.toastDesfazer('Arranjo padrão de volta.', () => setSalvo(anterior)) }}>
               <ArrowCounterClockwiseIcon /> Restaurar padrão
             </Button>
             <Button size="sm" variant="outline" className="rounded-full" onClick={() => setGaleria(true)} disabled={!ocultos.length}>
@@ -321,7 +350,13 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
         )}
       </div>
 
-      {editando && <p className="text-muted-foreground -mt-1 text-xs">Arraste para trocar de lugar, ou Tab até o widget, Espaço pega, setas movem e Espaço solta · escolha o tamanho no canto · o botão de menos esconde · Esc conclui</p>}
+      {editando && (
+        <p className="text-muted-foreground -mt-1 text-xs">
+          {estreita
+            ? 'Toque nos três pontos do widget para mover, mudar o tamanho ou esconder.'
+            : 'Arraste para trocar de lugar, ou Tab até o widget, Espaço pega, setas movem e Espaço solta · escolha o tamanho no canto (setas trocam) · o botão de menos esconde · Esc conclui.'}
+        </p>
+      )}
 
       <DndContext
         sensors={sensores}
@@ -352,9 +387,15 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
                 arrastando={ativo === item.id}
                 levantado={levantado === item.id}
                 movivel={itens.length > 1}
+                estreita={estreita}
+                primeiro={itens[0]?.id === item.id}
+                ultimo={itens[itens.length - 1]?.id === item.id}
+                escondidos={ocultos.length}
+                onMover={(passo) => moverUm(item.id, passo)}
+                onGaleria={() => setGaleria(true)}
                 animar={!reduzir}
                 medida={{ colunas, celula, mpc }}
-                onRemover={() => setItens((xs) => xs.filter((x) => x.id !== item.id))}
+                onRemover={() => esconder(item.id)}
                 onTamanho={(t, avisar) => mudarTamanho(item, t, avisar)}
               />
             ))}
@@ -385,7 +426,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
         <SheetContent className="gap-0 sm:max-w-md">
           <SheetHeader>
             <SheetTitle>Adicionar widget</SheetTitle>
-            <SheetDescription>Os que estão escondidos nesta tela. Entram no fim; arraste para onde quiser.</SheetDescription>
+            <SheetDescription>Os que estão escondidos nesta tela. Entram no fim; depois, é só mover.</SheetDescription>
           </SheetHeader>
           <AreaRolagem as="ul" className="flex flex-col gap-2 p-4">
             {ocultos.map((d) => {
@@ -405,7 +446,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
                         variant="outline"
                         className="rounded-full"
                         onClick={() => {
-                          setItens((xs) => [...xs, { id: d.id, tamanho: t }])
+                          mudarCom((xs) => [...xs, { id: d.id, tamanho: t }], `${d.titulo} entrou no fim da grade.`)
                           if (ocultos.length === 1) setGaleria(false)
                         }}
                       >
@@ -440,8 +481,14 @@ function ItemSortavel({
   arrastando,
   levantado,
   movivel,
+  estreita,
+  primeiro,
+  ultimo,
+  escondidos,
   animar,
   medida,
+  onMover,
+  onGaleria,
   onRemover,
   onTamanho,
 }: {
@@ -452,18 +499,76 @@ function ItemSortavel({
   arrastando: boolean
   levantado: boolean
   movivel: boolean
+  /** Celular: sem alças nem arrasto. */
+  estreita: boolean
+  primeiro: boolean
+  ultimo: boolean
+  /** Quantos widgets há na galeria. */
+  escondidos: number
   animar: boolean
   medida: MedidaGrade
+  onMover: (passo: 1 | -1) => void
+  onGaleria: () => void
   onRemover: () => void
   onTamanho: (t: TamanhoWidget, avisar: boolean) => void
 }) {
-  const { setNodeRef, setActivatorNodeRef, attributes, listeners } = useSortable({ id: item.id, attributes: { roleDescription: 'widget arrastável' } })
+  const { setNodeRef, setActivatorNodeRef, attributes, listeners } = useSortable({
+    id: item.id,
+    // No Organizar, o artigo inteiro recebe estes atributos e tem botões dentro: é um grupo, não um botão.
+    attributes: { roleDescription: 'widget arrastável', role: editando ? 'group' : 'button' },
+  })
   const [redimensionando, setRedimensionando] = useState(false)
   const v = posicao
   // Fora do modo Organizar: o toque longo vale no widget inteiro; mouse e teclado, só na alça.
-  const toque = !editando && movivel && listeners?.onTouchStart ? { onTouchStart: listeners.onTouchStart } : undefined
-  const alcas = editando ? null : (
+  const toque = !editando && !estreita && movivel && listeners?.onTouchStart ? { onTouchStart: listeners.onTouchStart } : undefined
+  const menu = (
+    <Menu
+      align="end"
+      gatilho={
+        <button
+          type="button"
+          data-menu-widget
+          aria-label={`Opções de ${def.titulo}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          className={cn(
+            'absolute top-0 right-3 z-10 flex h-6 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full data-[state=open]:pointer-events-auto data-[state=open]:opacity-100 pointer-coarse:right-1 pointer-coarse:h-11 pointer-coarse:w-12',
+            !editando && revelarAlca,
+          )}
+        >
+          <span className="bg-raised shadow-pilula text-muted-foreground flex h-5 items-center rounded-full px-1.5" aria-hidden>
+            <DotsThreeIcon weight="bold" className="size-4" />
+          </span>
+        </button>
+      }
+    >
+      <RotuloMenu>{def.titulo}</RotuloMenu>
+      <ItemMenu icone={<ArrowUpIcon />} desabilitado={primeiro} onClick={() => onMover(-1)}>
+        Mover para antes
+      </ItemMenu>
+      <ItemMenu icone={<ArrowDownIcon />} desabilitado={ultimo} onClick={() => onMover(1)}>
+        Mover para depois
+      </ItemMenu>
+      {def.tamanhos.length > 1 &&
+        def.tamanhos.map((t) => (
+          <ItemMenu key={t} icone={t === item.tamanho ? <CheckIcon /> : <span className="block size-4" />} desabilitado={t === item.tamanho} onClick={() => onTamanho(t, true)}>
+            Tamanho {dimensoes[t].rotulo.toLowerCase()}
+          </ItemMenu>
+        ))}
+      <ItemMenu icone={<EyeSlashIcon />} onClick={onRemover}>
+        Esconder
+      </ItemMenu>
+      <ItemMenu icone={<PlusIcon />} desabilitado={!escondidos} detalhe={escondidos ? `${escondidos} ${escondidos === 1 ? 'escondido' : 'escondidos'} na galeria` : 'todos já estão na tela'} onClick={onGaleria}>
+        Adicionar widget
+      </ItemMenu>
+    </Menu>
+  )
+  const alcas = editando ? (
+    estreita ? menu : null
+  ) : estreita ? null : (
     <>
+      {menu}
       {movivel && (
         <button
           type="button"
@@ -499,9 +604,10 @@ function ItemSortavel({
         editando={editando}
         arrastando={arrastando}
         onRemover={onRemover}
-        onTamanho={(t) => onTamanho(t, false)}
-        alca={{ ...attributes, ...listeners }}
-        refArtigo={editando ? setActivatorNodeRef : undefined}
+        fixo={estreita}
+        onTamanho={(t) => onTamanho(t, true)}
+        alca={estreita ? undefined : { ...attributes, ...listeners }}
+        refArtigo={editando && !estreita ? setActivatorNodeRef : undefined}
         toque={toque}
         alcas={alcas}
         alcasVisiveis={(levantado || redimensionando) && !arrastando}

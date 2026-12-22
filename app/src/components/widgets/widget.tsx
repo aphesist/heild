@@ -56,6 +56,8 @@ interface Props {
   alcas?: ReactNode
   /** Mostra as alças sem hover nem foco (widget levantado pelo toque, ou no meio do gesto de tamanho). */
   alcasVisiveis?: boolean
+  /** No celular, o modo Organizar não arrasta: sem tremer, sem travar a rolagem; o menu do widget faz tudo. */
+  fixo?: boolean
 }
 
 /**
@@ -103,7 +105,7 @@ function useTransbordo(corpo: React.RefObject<HTMLDivElement | null>, ativo: boo
   return estado
 }
 
-export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover, onTamanho, className, alca, refArtigo, toque, alcas, alcasVisiveis }: Props) {
+export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover, onTamanho, className, alca, refArtigo, toque, alcas, alcasVisiveis, fixo }: Props) {
   const Icone = def.icone
   const usado = conteudo ?? tamanho
   const corpo = useRef<HTMLDivElement>(null)
@@ -120,7 +122,7 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
         data-levantavel={toque ? '' : undefined}
         className={cn(
           'group/widget bg-surface shadow-cartao rounded-cartao relative flex h-full min-h-0 flex-col gap-3 p-4 transition-shadow',
-          editando && 'widget-tremendo cursor-grab touch-none select-none active:cursor-grabbing',
+          editando && (fixo ? 'select-none' : 'widget-tremendo cursor-grab touch-none select-none active:cursor-grabbing'),
           arrastando && 'opacity-40',
           className,
         )}
@@ -145,7 +147,7 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
             )}
           </div>
           {!editando && def.acao && <div className="ml-auto flex shrink-0 items-center">{def.acao}</div>}
-          {editando && <ArrowsOutCardinalIcon className="text-muted-foreground ml-auto size-4" aria-hidden />}
+          {editando && !fixo && <ArrowsOutCardinalIcon className="text-muted-foreground ml-auto size-4" aria-hidden />}
         </header>
         <AreaRolagem ref={corpo} data-corpo-widget className={cn('@container flex-1', editando && 'pointer-events-none')}>
           {dados.estado === 'pronto' ? (
@@ -178,8 +180,8 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
           </Sheet>
         )}
 
-        {!editando && alcas}
-        {editando && (
+        {alcas}
+        {editando && !fixo && (
           <>
             <button
               type="button"
@@ -196,6 +198,15 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
                 onPointerDown={(e) => e.stopPropagation()}
                 role="radiogroup"
                 aria-label={`Tamanho de ${def.titulo}`}
+                onKeyDown={(e) => {
+                  const passo = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]
+                  if (!passo) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  const i = Math.max(0, Math.min(def.tamanhos.length - 1, def.tamanhos.indexOf(tamanho) + passo))
+                  onTamanho?.(def.tamanhos[i])
+                  e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[i]?.focus()
+                }}
               >
                 {def.tamanhos.map((t) => (
                   <button
@@ -203,6 +214,7 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
                     type="button"
                     role="radio"
                     aria-checked={t === tamanho}
+                    tabIndex={t === tamanho ? 0 : -1}
                     title={dimensoes[t].rotulo}
                     onClick={() => onTamanho?.(t)}
                     className={cn('h-6 min-w-7 cursor-pointer rounded-full px-1.5 text-xs font-medium', t === tamanho ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}
