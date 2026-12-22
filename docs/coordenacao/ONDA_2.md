@@ -1,0 +1,75 @@
+# Onda 2 de desenvolvimento (22/12/2026)
+
+Como o trabalho em paralelo está dividido, quem é dono de quê e como cada trilha entrega. Vale para toda sessão desta onda. A coordenação é a sessão `session_0186DtGwhriFjA9R6P9ysEwa`: fale com ela por `send_message`.
+
+## 1. De onde partimos
+
+- **Planos** (fonte da verdade): `docs/planos/` no `main`. Mudança de plano só entra ali, com adendo datado e linha em `ATUALIZACOES.md`.
+- **Wireframe interativo** (branch `wireframe`, no ar na Vercel): todas as telas do Contábil e do BPO, o UI Lab (`#/lab/ui`) com QA automatizado, edição no lugar (sem botão "Editar"), suposições e lacunas, central de aprovações. Suíte de 17 scripts verde.
+- **Backend** (branch `backend`): entrega **E1 cumprida** (API Fastify, `autorizar` compartilhado, porta única de escrita, cadeia de hash, sincronização filtrada, 75 ferramentas tipadas, SSE, JWT do Supabase, contas da equipe) e **E3 praticamente cumprida** (motor de procedimentos, fila, cinco integrantes, Assistente, triagem conversando, suposições e lacunas, aprovação que executa). O banco do backend é o projeto Supabase **HEILD-BACKEND** (São Paulo); o **HEILD-PROD** é só do wireframe.
+- **Design system** (branch `design-system`): seis propostas aplicadas em 15/11 (raios proporcionais, `numero-medio`, cartão clicável, célula de widget, ícones da navegação, texto suave em areia 700).
+
+## 2. Regras comuns
+
+1. Leia `CLAUDE.md`, `README.md` e `docs/branches.md`. Tudo em português do Brasil.
+2. Commits em nome do dono, sem coautoria e sem citar agente ou modelo: `git -c user.name=aphesist -c user.email=126630868+aphesist@users.noreply.github.com commit ...`.
+3. **Siga o desenho.** Nada de escopo novo. Dúvida de arquitetura ou conflito entre documentos: escreva a dúvida com a sua recomendação, mande à coordenação e siga a recomendação marcada como proposta; não pare.
+4. **Posse de arquivos.** Cada trilha tem as suas pastas (seção 3). Arquivo compartilhado só recebe acréscimo mínimo, listado no documento de entrega. Precisa mexer no que é de outra trilha? Combine antes com ela ou com a coordenação.
+5. **Nada em nuvem.** Não aplique migração nem mude configuração no HEILD-BACKEND nem no HEILD-PROD; deixe o caminho pronto e documentado. Não leia endpoints da API de gestão do Supabase que devolvem segredos. Segredo nunca vai a log, arquivo versionado, commit ou mensagem.
+6. **Modelo de IA de verdade** só por variável de ambiente e só se o dono confirmar na própria sessão. O padrão dos testes é o simulado. Não trave por isso: entregue com o simulado e deixe o roteiro real pronto.
+7. **Entrega:** push no branch da trilha, PR para o branch de integração (`backend` ou `wireframe`) aberto com `gh api` (REST), sem merge, e mensagem à coordenação com: o que foi feito, testes, desvios do desenho com o motivo, o que falta e o número do PR.
+8. A coordenação integra na ordem de chegada e avisa quando for preciso trazer o branch de integração.
+
+### Backend
+
+- Leia `docs/backend/ARQUITETURA.md`, `PADROES.md` (checklist por endpoint e serviço), `AGENTICO.md` e `IMPLEMENTACAO.md` (como rodar e testar, encaixes), e no `main` `docs/planos/apis/` (`API_INTERNA.md`, `CATALOGO_CONTABIL.md`, `ORDEM_DE_IMPLEMENTACAO.md` seção 2.1, e o documento da sua entrega).
+- **Pacote próprio** em `pacotes/<nome>` (ou a pasta indicada). Ferramentas entram pelo registro de extensões (`registrarFerramentaTipada` e os observadores do despachante), não editando o catálogo dos outros.
+- **Migração própria**, com o prefixo reservado da trilha (seção 3). Nunca edite migração existente.
+- **Documento de entrega próprio:** `docs/backend/entregas/<ID>.md` (feito, como rodar, como testar, desvios, o que falta). **Não edite o `IMPLEMENTACAO.md`.**
+- **Contratos gerados** (`servidor/contratos/*`): só pelo script (`npm run contratos`), nunca à mão. Em conflito, regenere.
+- **Não mexa em `app/`** (só a trilha BE-SYNC mexe), salvo acréscimo em arquivo de catálogo quando não houver outro jeito.
+- Testes contra Postgres real local, várias rodadas seguidas verdes, nenhum teste intermitente. Typecheck e lint sem aviso. Serviço externo sem credencial: conector com a resposta validada por esquema, testado contra simulador ou respostas gravadas, e pronto para ligar por configuração.
+- Desempenho e segurança são requisito: paginação por cursor, tetos de tempo, sem N+1, índices conferidos, RLS forçada, só a API grava, OWASP API Top 10.
+
+### Wireframe
+
+- Leia `docs/wireframe/PADRAO_DE_INTERFACE.md`, `DIRECAO_VISUAL.md`, `EDICAO_NO_LUGAR.md`, `UI_LAB_QA.md`, `INVENTARIO_UI.md`, `DECISOES.md` e `ARQUITETURA.md`, e o design system (`git show origin/design-system:design-system/README.md` e as seções).
+- Use os componentes do kit. Toda rolagem pela `AreaRolagem`; todo valor editável pelo `ValorEditavel` (nenhum botão "Editar"); raios e cores só por token. O build barra rolagem e raio soltos.
+- Peça ou widget novo entra com **ficha no UI Lab, cenários (0, 1, 3, 15, 50, 200 itens; textos e valores extremos; todos os estados) e contrato de transbordo**.
+- Não mude componente compartilhado (`components/`, `index.css`, grade de widgets) sem combinar com a coordenação.
+- Dados pelo núcleo (adaptadores local e Supabase). **Sem migração no HEILD-PROD:** guarde no que já existe (`registro_tela` e entidades atuais); se uma tabela for mesmo necessária, escreva a migração e não aplique.
+- Fechamento: `npm run build` (com as regras), typecheck, `ui-lab-qa.cjs` nas suas rotas e fichas sem achado novo, `qa-edicao.cjs`, e a suíte completa verde (`fundacao-fumaca`, `s01` a `s10`, `s06b`, `s08a` a `s08d`, `s09b`). Teste novo para o que você fez. Registre decisões em `DECISOES.md` e a entrega em `docs/wireframe/entregas/<ID>.md`.
+
+## 3. Trilhas
+
+### Backend (integração no branch `backend`)
+
+| ID | Trilha | Entrega do plano | Branch | Pastas da trilha | Prefixo de migração |
+| --- | --- | --- | --- | --- | --- |
+| BE-SYNC | Trazer o `wireframe` atual para o `backend` e ligar a tela à API (central de aprovações, suposições, lacunas, chats) | E1 e E3 (encaixe da tela) | `be-sync` | `app/` (adaptador `api` e o que o merge pedir) | `20261222090000_sync_` |
+| BE-E2 | Documentos, arquivos e app do cliente | E2 (F2 e índice sem cópia) | `be-e2-arquivos` | `pacotes/arquivos`, `trabalhadores/documentos` (Python) | `20261222100000_e2_` |
+| BE-E4A | Cofre, estrutura de conectores e captura de notas | E4 (F4, sem o agente) | `be-e4a-cofre-notas` | `pacotes/cofre`, `pacotes/conectores`, `pacotes/notas` | `20261222110000_e4a_` |
+| BE-E4B | Agente local do servidor do escritório (Go) | E4 (agente local) | `be-e4b-agente-local` | `agente/` (Go), `pacotes/agente-servidor` | `20261222120000_e4b_` |
+| BE-E6 | CRM, WhatsApp e e-mail | E6 (F5) | `be-e6-crm` | `pacotes/crm` | `20261222130000_e6_` |
+| BE-E7A | Timesheet | E7 (F6, Timesheet) | `be-e7a-timesheet` | `pacotes/timesheet` | `20261222140000_e7a_` |
+| BE-E7B | Financeiro do escritório | E7 (F6, Financeiro) | `be-e7b-financeiro` | `pacotes/financeiro` | `20261222150000_e7b_` |
+| BE-MCP | MCP aberto a assistentes de IA, com OAuth 2.1 | E8 (MCP aberto) | `be-mcp-aberto` | `pacotes/mcp-aberto` | `20261222160000_mcp_` |
+| BE-ABERTOS | Conectores de fontes públicas gratuitas | E4 e E5 (classe gratuita do catálogo) | `be-conectores-abertos` | `pacotes/conectores-abertos` | `20261222170000_abertos_` |
+| EXT | Extensão de navegador v1 | E7 (extensão) | `ext-navegador` | `extensao/` | — |
+
+O que fica para a onda seguinte por depender de fora: Integra Contador, InfoSimples, eSocial e Reinf (E5), conectores de nuvem com conta de desenvolvedor (Drive, OneDrive, Dropbox, Box), cores contábeis, assinatura eletrônica, BPO com ERPs, e o endurecimento (E9).
+
+### Wireframe (integração no branch `wireframe`)
+
+| ID | Trilha | Branch | Telas e pastas da trilha |
+| --- | --- | --- | --- |
+| WF-CRM | CRM com número único: modos por número, construtor do chatbot sem IA, triagem, horário de atendimento, aceite de risco, quem fala, envio ao cliente por categoria | `wf-crm-numero-unico` | `telas/crm`, a parte de CRM e de envio ao cliente em Configurações |
+| WF-EQUIPE | Contas da equipe: convite, criação manual com código de primeiro acesso, verificação em duas etapas, diretório da equipe | `wf-equipe-contas` | Configurações › Equipe e a entrada (login, primeiro acesso) |
+| WF-QA-A | Fechar o QA de tela e a edição no lugar em Início, Painéis e Timesheet | `wf-qa-a` | `telas/inicio`, `telas/painel`, `telas/tarefas`, `telas/timesheet` |
+| WF-QA-B | Fechar o QA de tela e a edição no lugar em Financeiro, BPO, Arquivos, Configurações (menos Equipe e CRM) e app do cliente | `wf-qa-b` | `telas/financeiro`, `telas/bpo`, `telas/arquivos`, `telas/config`, `cliente/` |
+
+A passada de beleza (hierarquia, tipografia, ritmo e destaques no sistema inteiro) vem depois que estas quatro entrarem, sobre a base estável.
+
+## 4. Decisões do dono que valem para todas
+
+Estão nos planos; as mais recentes: piloto em bloco com tudo ligado, menos a Pluggy; arquivos no armazenamento do escritório (a Heild guarda índice, texto e miniaturas); WhatsApp não oficial (WAHA) com cláusula de aceite; triagem do número compartilhado conversando, sem menu, com resposta fixa fora do horário (horário desligado por padrão); chatbot de menu só como reserva para quem não tem integrantes; envio ao cliente configurável por categoria (cartão, automático ou desligado); edição no lugar em todo o sistema; suposições antes de enviar e lacunas nos rascunhos; aprovar um cartão executa a ação guardada; contas por convite ou por código de uso único de 48 horas; diretório da equipe visível a todos, sem custo-hora nem salário; verificação em duas etapas para Administrador e Gestor; app do cliente como webapp.
