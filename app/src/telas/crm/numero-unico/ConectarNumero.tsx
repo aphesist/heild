@@ -29,7 +29,7 @@ export function AceiteDoRisco({ aceito, onAceitar, podeAceitar }: { aceito: bool
         </p>
       </AreaRolagem>
       <label className={cn('flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm', !podeAceitar && 'cursor-not-allowed opacity-60')}>
-        <input type="checkbox" checked={aceito} disabled={!podeAceitar} onChange={(e) => onAceitar(e.target.checked)} className="accent-foreground mt-0.5 size-4 shrink-0" />
+        <input type="checkbox" checked={aceito} disabled={!podeAceitar} onChange={(e) => onAceitar(e.target.checked)} className="accent-foreground dark:[color-scheme:dark] mt-0.5 size-4 shrink-0" />
         <span className="min-w-0">
           Li e aceito, em nome do escritório.
           <span className="text-muted-foreground block text-xs">{podeAceitar ? `Fica registrado o seu nome, a data, a hora e a versão ${VERSAO_CLAUSULA} do texto.` : 'Só o Administrador aceita: peça a ele para abrir esta tela.'}</span>
@@ -73,7 +73,7 @@ export function QrDemonstracao({ semente }: { semente: string }) {
 }
 
 type Passo = 'uso' | 'aceite' | 'qr' | 'meta' | 'pronto'
-const rotuloPasso: Record<Passo, string> = { uso: 'Uso', aceite: 'Aceite do risco', qr: 'Ler o QR', meta: 'Conexão da Meta', pronto: 'Pronto' }
+const rotuloPasso: Record<Passo, string> = { uso: 'Uso', aceite: 'Aceite', qr: 'Ler o QR', meta: 'Meta', pronto: 'Pronto' }
 
 /**
  * Conectar um número (04, A.1; WHATSAPP.md, 4.1): o uso (compartilhado ou de um
@@ -180,15 +180,15 @@ export function ConectarNumero({ inicial, existentes, temIntegrante, podeAceitar
           <Campo rotulo="Nome no WhatsApp" ajuda="É o que o cliente vê.">
             {(id) => <CampoTexto id={id} valor={nome} onMudar={setNome} placeholder={nomePadrao} />}
           </Campo>
-          <Campo rotulo="Conexão">
+          <Campo rotulo="Conexão" ajuda={provedor === 'whatsapp_web' ? 'Com o celular do escritório. Incluída no plano; pede o aceite do risco.' : 'Para enviar em massa. Paga à Meta, sem risco de bloqueio por conexão não oficial.'}>
             {(id) => (
               <CampoEscolha
                 id={id}
                 valor={provedor}
                 onMudar={setProvedor}
                 opcoes={[
-                  { valor: 'whatsapp_web', rotulo: 'Por QR, com o celular do escritório (não oficial, incluída no plano)' },
-                  { valor: 'whatsapp_cloud', rotulo: 'API oficial da Meta (para enviar em massa, paga à Meta)' },
+                  { valor: 'whatsapp_web', rotulo: 'Por QR (não oficial)' },
+                  { valor: 'whatsapp_cloud', rotulo: 'API oficial da Meta' },
                 ]}
               />
             )}

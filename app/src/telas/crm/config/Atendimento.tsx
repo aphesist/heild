@@ -184,13 +184,16 @@ export function Sla() {
     <div className="flex flex-col gap-3">
       <CabecalhoSecao
         titulo="Prazos de resposta (SLA)"
-        descricao={`Ordenam a caixa e avisam quando estouram. ${horario.ligado ? 'Correm só no horário de atendimento' : 'Correm a qualquer hora, porque o horário de atendimento está desligado,'} e pausam em “aguardando cliente”.`}
+        descricao="Ordenam a caixa e avisam quando estouram."
         acao={
           <Button size="sm" className="rounded-full" onClick={() => setEd({ id: '', onde: 'Etiqueta #', respostaMin: 30, resolucaoDias: 1, tipo: 'etiqueta' })}>
             <PlusIcon /> Regra por etiqueta
           </Button>
         }
       />
+      <p className="text-muted-foreground text-xs">
+        {horario.ligado ? 'Correm só no horário de atendimento' : 'Correm a qualquer hora, porque o horário de atendimento está desligado'}; pausam em “aguardando cliente”.
+      </p>
       <table className="w-full text-sm">
         <thead>
           <tr className="text-muted-foreground text-left text-xs">

@@ -24,7 +24,7 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 ## Arquivos compartilhados tocados
 
 - `nucleo/semente/cenario.ts`: importação e uma linha.
-- `nucleo/permissoes/ferramentas.ts`: ferramentas do A.7; o nível de `rascunhar` foi corrigido.
+- `nucleo/permissoes/ferramentas.ts`: só acréscimo, as ferramentas do A.7.
 - `ambiente/efeitos.tsx`: os cartões `s05b-` vão para o CRM.
 - `ambiente/lab-s05.tsx`: botões de demonstração.
 - `dados/crm.ts`: campos opcionais e duas conversas novas no fim (Loja Bela Vista e Café Central).

@@ -127,7 +127,7 @@ export function GavetaTransferir({ c, setor, numeros, responsavel, onFechar, onC
             { v: false, titulo: `Passar ao ${proprio.numero}`, texto: `É o número do ${nomeSetor(setor)}. O cliente precisa escrever lá.` },
           ].map((o) => (
             <label key={String(o.v)} className={cn('bg-raised flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm', manter === o.v ? 'border-foreground' : 'border-border')}>
-              <input type="radio" name="numero" checked={manter === o.v} onChange={() => setManter(o.v)} className="accent-foreground mt-0.5 size-4 shrink-0" />
+              <input type="radio" name="numero" checked={manter === o.v} onChange={() => setManter(o.v)} className="accent-foreground dark:[color-scheme:dark] mt-0.5 size-4 shrink-0" />
               <span className="min-w-0">
                 <span className="block font-medium break-words">{o.titulo}</span>
                 <span className="text-muted-foreground block text-xs">{o.texto}</span>

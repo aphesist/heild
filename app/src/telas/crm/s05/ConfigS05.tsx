@@ -31,7 +31,7 @@ export function NomeQuemAtende() {
   const compartilhado = numeros.some((n) => n.modo === 'compartilhado')
   return (
     <div className="flex flex-col gap-4">
-      <CabecalhoSecao titulo="Nome de quem atende" descricao="Toda mensagem que uma pessoa manda ao cliente leva o nome dela, para o cliente saber com quem fala. O integrante assina como assistente." />
+      <CabecalhoSecao titulo="Nome de quem atende" descricao="Toda mensagem que uma pessoa manda ao cliente leva o nome dela, para o cliente saber com quem fala. O integrante sempre se identifica como IA." />
       <Segmentado
         rotulo="Onde o nome entra"
         valor={cfg.assinatura.modo}

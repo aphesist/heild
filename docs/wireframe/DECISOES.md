@@ -1445,7 +1445,7 @@ Formato de cada registro:
 - **Por quê:** 04-CRM, adendo A.1 e a cláusula de WhatsApp não oficial. Dizer que enviou com o número fora do ar seria falso.
 - **Telas e ações:** CRM › Números, Conversas.
 - **Impacto no plano:** nenhum.
-- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (ferramentas do A.7), `dados/crm.ts` (campos opcionais da conversa e duas conversas novas no fim).
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (acréscimo das ferramentas do A.7), `dados/crm.ts` (campos opcionais da conversa e duas conversas novas no fim).
 - **Situação:** segue o adendo.
 
 #### 2026-12-22 · WF-CRM · Quem fala aparece por extenso; o prefixo só volta quando muda quem fala
