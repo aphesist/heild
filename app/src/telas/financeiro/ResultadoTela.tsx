@@ -2,7 +2,7 @@ import { CalculatorIcon, ChartBarIcon, LockSimpleIcon, LockSimpleOpenIcon, Users
 import { useState } from 'react'
 import { usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { EstadoVazio, useAcao, useConfirmar } from '@/components/kit'
+import { Deslizante, DuasPilhas, EstadoVazio, useAcao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
@@ -10,7 +10,7 @@ import { comissoes, custosVariaveis, dre, indicadores, orcamento, socios } from 
 import { custoHora } from '@/dados/timesheet'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
-import { brl, CabecalhoFin, Caixa, CartoesDaAba, Nota, Numero, PaginaFin, Pergunta } from './comum'
+import { brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { projecaoCaixa, useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { COMPETENCIA_ATUAL, rotuloCompetencia } from './dominio'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -61,7 +61,7 @@ export function ResultadoTela() {
         { rotulo: 'Custo-hora', valor: brl(custoProposto) },
         { rotulo: 'Depois', valor: 'sem lançamento retroativo' },
       ],
-      texto: `Conferi ${rotuloCompetencia(COMPETENCIA_ATUAL)}: ${pendencias ? `${pendencias} pendência(s) de conciliação ou aprovação continuam abertas` : 'conciliação e contas em dia'}. Fechar é sempre seu (nunca promovido): depois disso, nada retroativo entra sem reabrir com motivo.`,
+      texto: `Conferi ${rotuloCompetencia(COMPETENCIA_ATUAL)}: ${pendencias ? `${plural(pendencias, 'pendência de conciliação ou aprovação continua aberta', 'pendências de conciliação ou aprovação continuam abertas')}` : 'conciliação e contas em dia'}. Fechar é sempre seu (nunca promovido): depois disso, nada retroativo entra sem reabrir com motivo.`,
       aba: 'resultado',
       alcada: 'administrador',
       ferramenta: 'fechamento.fechar',
@@ -89,7 +89,7 @@ export function ResultadoTela() {
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
           <Numero valor={brl(indicadores.mrr)} rotulo="receita recorrente" detalhe={`+${indicadores.mrrVar.toLocaleString('pt-BR')}% no mês`} />
-          <Numero valor={indicadores.clientes} rotulo="clientes" detalhe={`${indicadores.entradas} entraram · ${indicadores.saidas} saiu`} />
+          <Numero valor={indicadores.clientes} rotulo="clientes" detalhe={`${plural(indicadores.entradas, 'entrou', 'entraram')} · ${plural(indicadores.saidas, 'saiu', 'saíram')}`} />
           <Numero valor={brl(indicadores.ticket)} rotulo="ticket médio" />
           <Numero valor={brl(ultimoFechado?.custo_hora ?? custoHora.valor)} rotulo="custo-hora vigente" detalhe={`proposta de ${rotuloCompetencia(COMPETENCIA_ATUAL)}: ${brl(custoProposto)}`} />
           <Numero valor={`${(Math.round((resultadoMes / tot.receita) * 1000) / 10).toLocaleString('pt-BR')}%`} rotulo="margem do mês" detalhe={sinal(resultadoMes)} />
@@ -142,163 +142,168 @@ export function ResultadoTela() {
         </AreaRolagem>
       </Caixa>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Fechamentos fin={fin} admin={admin} podeFechar={podeFechar} onFechar={fecharMes} atualAberto={atual?.situacao !== 'fechado'} />
-        <Caixa>
-          <Pergunta descricao={`Gastos do mês ÷ ${custoHora.horasProdutivas} horas produtivas; centros marcados "entra no custo-hora".`}>Custo-hora de {rotuloCompetencia(COMPETENCIA_ATUAL)}</Pergunta>
-          <ul className="flex flex-col gap-1 text-sm">
-            {custoHora.gastos.map((g) => (
-              <li key={g.nome} className="flex justify-between">
-                <span>{g.nome}</span>
-                <span className="tabular-nums">{brl(g.valor)}</span>
-              </li>
-            ))}
-            <li className="flex justify-between border-t pt-1 font-medium">
-              <span>Custo-hora proposto</span>
-              <span className="tabular-nums">{brl(custoProposto)}</span>
-            </li>
-          </ul>
-          {admin && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="w-fit rounded-full"
-              disabled={integrante.fazendo('custo-hora')}
-              onClick={() =>
-                integrante.trabalhar({
-                  id: 'custo-hora',
-                  titulo: `Propor o custo-hora de ${rotuloCompetencia(COMPETENCIA_ATUAL)}`,
-                  inicio: 'Vou somar os gastos do mês por centro e dividir pelas horas produtivas do Timesheet.',
-                  etapas: ['Somando folha, pró-labore e estrutura', 'Lendo as horas produtivas do Timesheet', 'Comparando com o mês anterior'],
-                  fim: `Custo-hora proposto: ${brl(custoProposto)} (${custoProposto > custoHora.valor ? 'acima' : 'abaixo'} dos ${brl(custoHora.valor)} de ${custoHora.mes}). Vai ao Timesheet quando o mês fechar; até lá, a Rentabilidade mostra como "proposto".`,
-                  aviso: 'Financeiro propôs o custo-hora do mês',
-                  aoTerminar: () => {
-                    if (atual) executar(() => repos.fechamentos.atualizar(atual.id, { custo_hora: custoProposto }, { ferramenta: 'custo_hora.propor', texto: `Custo-hora de ${rotuloCompetencia(COMPETENCIA_ATUAL)} proposto: ${brl(custoProposto)}` }))
-                  },
-                })
-              }
-            >
-              <CalculatorIcon /> {atual?.custo_hora ? 'Propor de novo' : 'Propor custo-hora'}
-            </Button>
-          )}
-          {atual?.custo_hora && <Nota>Proposta registrada: {brl(atual.custo_hora)}. O Timesheet lê do fechamento de {rotuloCompetencia(COMPETENCIA_ATUAL)}.</Nota>}
-        </Caixa>
-      </div>
-
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Caixa data-pilha>
-          <Pergunta acao={<Badge variant="outline">fase 4 · desligado</Badge>} descricao="Montado e desligado na v1: ainda não há dados suficientes para ativar (09, 7.4).">
-            Orçado × realizado
-          </Pergunta>
-          <Interruptor ligado={verOrcamento} onMudar={setVerOrcamento} rotulo="Mostrar como vai ficar" detalhe="Prévia com os números de outubro; não entra em nenhuma conta." />
-          {verOrcamento && (
-            <ul className="flex flex-col gap-2 text-sm">
-              {orcamento.map((o) => {
-                const pct = Math.round(((o.realizado - o.orcado) / o.orcado) * 1000) / 10
-                return (
-                  <li key={o.nome} className="grid grid-cols-[minmax(0,1fr)_7rem_7rem_4rem] items-center gap-2">
-                    <span>{o.nome}</span>
-                    <span className="text-muted-foreground text-right tabular-nums">{brl(o.orcado)}</span>
-                    <span className="text-right tabular-nums">{brl(o.realizado)}</span>
-                    <span className={cn('text-right text-xs tabular-nums', o.nome !== 'Receita' && pct > 0 && 'text-destructive-text')}>{pct > 0 ? '+' : ''}{pct.toLocaleString('pt-BR')}%</span>
+      {/* Duas pilhas pelo topo (F-2): o que se decide no mês; de onde vêm os números e quem recebe. */}
+      <DuasPilhas
+        esquerda={
+          <>
+            <Fechamentos fin={fin} admin={admin} podeFechar={podeFechar} onFechar={fecharMes} atualAberto={atual?.situacao !== 'fechado'} />
+            <Caixa>
+              <Pergunta descricao="Consultas pagas, mensagens e certidões por cliente (GES-010). Repassar vira extra na próxima fatura, pela cláusula do contrato.">Absorver ou repassar os custos variáveis?</Pergunta>
+              <ul className="divide-border/70 flex flex-col divide-y text-sm">
+                {custosVariaveis.map((c) => {
+                  const cli = fin.clientes.find((x) => x.nome === c.cliente)
+                  return (
+                    <li key={c.cliente} className="flex flex-wrap items-center gap-2 py-2">
+                      <span className="min-w-0 grow basis-40">
+                        <span className="block">{c.cliente}</span>
+                        <span className="text-muted-foreground block text-xs">{c.itens}</span>
+                      </span>
+                      <span className="min-w-16 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
+                      {admin ? (
+                        <Segmentado
+                          rotulo={`Decisão para ${c.cliente}`}
+                          valor={decisoes[c.cliente] ?? c.decisao}
+                          onMudar={(v) => {
+                            setDecisoes({ ...decisoes, [c.cliente]: v })
+                            if (v === 'repassar' && cli) executar(() => repos.servicosAvulsos.criar({ cliente_id: cli.id, descricao: `Custos variáveis repassados (${rotuloCompetencia(COMPETENCIA_ATUAL)})`, valor: c.valor, origem: 'manual', situacao: 'a_faturar', aceite_ref: 'cláusula de repasse de custos de terceiros' }), { sucesso: `Repasse de ${brl(c.valor)} entra na próxima fatura de ${c.cliente}.` })
+                          }}
+                          opcoes={[
+                            { valor: 'absorver', rotulo: 'Absorver' },
+                            { valor: 'repassar', rotulo: 'Repassar' },
+                          ]}
+                        />
+                      ) : (
+                        <Badge variant="outline">{decisoes[c.cliente] ?? c.decisao}</Badge>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </Caixa>
+            <Caixa>
+              <Pergunta acao={<Badge variant="outline">fase 4 · desligado</Badge>} descricao="Montado e desligado na v1: ainda não há dados suficientes para ativar (09, 7.4).">
+                Orçado × realizado
+              </Pergunta>
+              <Interruptor ligado={verOrcamento} onMudar={setVerOrcamento} rotulo="Mostrar como vai ficar" detalhe="Prévia com os números de outubro; não entra em nenhuma conta." />
+              {verOrcamento && (
+                <ul className="flex flex-col gap-2 text-sm">
+                  {orcamento.map((o) => {
+                    const pct = Math.round(((o.realizado - o.orcado) / o.orcado) * 1000) / 10
+                    return (
+                      <li key={o.nome} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_4rem]">
+                        <span>{o.nome}</span>
+                        <span className="text-muted-foreground order-last col-span-3 text-xs tabular-nums sm:order-none sm:col-span-1 sm:text-right sm:text-sm">{brl(o.orcado)}<span className="sm:hidden"> orçado</span></span>
+                        <span className="text-right tabular-nums">{brl(o.realizado)}</span>
+                        <span className={cn('text-right text-xs tabular-nums', o.nome !== 'Receita' && pct > 0 && 'text-destructive-text')}>{pct > 0 ? '+' : ''}{pct.toLocaleString('pt-BR')}%</span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </Caixa>
+          </>
+        }
+        direita={
+          <>
+            <Caixa>
+              <Pergunta descricao={`Gastos do mês ÷ ${custoHora.horasProdutivas} horas produtivas; centros marcados "entra no custo-hora".`}>Custo-hora de {rotuloCompetencia(COMPETENCIA_ATUAL)}</Pergunta>
+              <ul className="flex flex-col gap-1 text-sm">
+                {custoHora.gastos.map((g) => (
+                  <li key={g.nome} className="flex justify-between gap-3">
+                    <span>{g.nome}</span>
+                    <span className="tabular-nums">{brl(g.valor)}</span>
                   </li>
-                )
-              })}
-            </ul>
-          )}
-        </Caixa>
-        <Caixa data-pilha>
-          <Pergunta descricao="Só o Administrador. Cada um com memória de cálculo; o pagamento sai em contas a pagar, com aprovação.">Sócios, comissões e PLR</Pergunta>
-          <ul className="flex flex-col gap-1.5 text-sm">
-            {socios.map((s) => (
-              <li key={s.nome} className="flex justify-between gap-2">
-                <span>
-                  {s.nome} <span className="text-muted-foreground">· {s.participacao}%</span>
-                </span>
-                <span className="text-muted-foreground tabular-nums">pró-labore {brl(s.proLabore)}</span>
-              </li>
-            ))}
-          </ul>
-          <ul className="divide-border/70 flex flex-col divide-y text-sm">
-            {comissoes.map((c) => (
-              <li key={c.pessoa} className="flex flex-wrap justify-between gap-2 py-1.5">
-                <span className="min-w-0">
-                  <span className="block">{c.pessoa}</span>
-                  <span className="text-muted-foreground block text-xs">
-                    {c.regra} · {c.base}
-                  </span>
-                </span>
-                <span className="tabular-nums">{brl(c.valor)}</span>
-              </li>
-            ))}
-          </ul>
-          {admin && (
-            <span className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" className="rounded-full" onClick={() => setModal('distribuir')}>
-                <UsersThreeIcon /> Antecipar lucros
-              </Button>
-              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setModal('regras')}>
-                Regras de comissão e PLR
-              </Button>
-            </span>
-          )}
-        </Caixa>
-      </div>
-
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Caixa>
-          <Pergunta descricao="Consultas pagas, mensagens e certidões por cliente (GES-010). Repassar vira extra na próxima fatura, pela cláusula do contrato.">Absorver ou repassar os custos variáveis?</Pergunta>
-          <ul className="divide-border/70 flex flex-col divide-y text-sm">
-            {custosVariaveis.map((c) => {
-              const cli = fin.clientes.find((x) => x.nome === c.cliente)
-              return (
-                <li key={c.cliente} className="flex flex-wrap items-center gap-2 py-2">
-                  <span className="min-w-0 grow basis-40">
-                    <span className="block">{c.cliente}</span>
-                    <span className="text-muted-foreground block text-xs">{c.itens}</span>
-                  </span>
-                  <span className="min-w-16 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
-                  {admin ? (
-                    <Segmentado
-                      rotulo={`Decisão para ${c.cliente}`}
-                      valor={decisoes[c.cliente] ?? c.decisao}
-                      onMudar={(v) => {
-                        setDecisoes({ ...decisoes, [c.cliente]: v })
-                        if (v === 'repassar' && cli) executar(() => repos.servicosAvulsos.criar({ cliente_id: cli.id, descricao: `Custos variáveis repassados (${rotuloCompetencia(COMPETENCIA_ATUAL)})`, valor: c.valor, origem: 'manual', situacao: 'a_faturar', aceite_ref: 'cláusula de repasse de custos de terceiros' }), { sucesso: `Repasse de ${brl(c.valor)} entra na próxima fatura de ${c.cliente}.` })
-                      }}
-                      opcoes={[
-                        { valor: 'absorver', rotulo: 'Absorver' },
-                        { valor: 'repassar', rotulo: 'Repassar' },
-                      ]}
-                    />
-                  ) : (
-                    <Badge variant="outline">{decisoes[c.cliente] ?? c.decisao}</Badge>
-                  )}
+                ))}
+                <li className="flex justify-between border-t pt-1 font-medium">
+                  <span>Custo-hora proposto</span>
+                  <span className="tabular-nums">{brl(custoProposto)}</span>
                 </li>
-              )
-            })}
-          </ul>
-        </Caixa>
-        <Caixa>
-          <Pergunta descricao="Salvos no Fluxo de caixa: a sobra projetada de cada um contra o “como está”.">Cenários de caixa</Pergunta>
-          {!fin.cenarios.length ? (
-            <p className="text-muted-foreground text-sm">Nenhum cenário salvo. Salve um em Fluxo de caixa › E se…?</p>
-          ) : (
-            <ul className="flex flex-col gap-1.5 text-sm">
-              {[{ id: 'base', nome: 'Como está', ajuste_entradas: 0, ajuste_saidas: 0 }, ...fin.cenarios].map((c) => {
-                const x = projecaoCaixa(fin, c.ajuste_entradas, c.ajuste_saidas)
-                const s = x.entradas.reduce((t, v, i) => t + (i >= x.inicio ? v - x.saidas[i] : 0), 0)
-                return (
-                  <li key={c.id} className="flex justify-between gap-2">
-                    <span>{c.nome}</span>
-                    <span className={cn('tabular-nums', s < 0 && 'text-destructive-text')}>{sinal(s * 1000)}</span>
+              </ul>
+              {admin && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-fit rounded-full"
+                  disabled={integrante.fazendo('custo-hora')}
+                  onClick={() =>
+                    integrante.trabalhar({
+                      id: 'custo-hora',
+                      titulo: `Propor o custo-hora de ${rotuloCompetencia(COMPETENCIA_ATUAL)}`,
+                      inicio: 'Vou somar os gastos do mês por centro e dividir pelas horas produtivas do Timesheet.',
+                      etapas: ['Somando folha, pró-labore e estrutura', 'Lendo as horas produtivas do Timesheet', 'Comparando com o mês anterior'],
+                      fim: `Custo-hora proposto: ${brl(custoProposto)} (${custoProposto > custoHora.valor ? 'acima' : 'abaixo'} dos ${brl(custoHora.valor)} de ${custoHora.mes}). Vai ao Timesheet quando o mês fechar; até lá, a Rentabilidade mostra como "proposto".`,
+                      aviso: 'Financeiro propôs o custo-hora do mês',
+                      aoTerminar: () => {
+                        if (atual) executar(() => repos.fechamentos.atualizar(atual.id, { custo_hora: custoProposto }, { ferramenta: 'custo_hora.propor', texto: `Custo-hora de ${rotuloCompetencia(COMPETENCIA_ATUAL)} proposto: ${brl(custoProposto)}` }))
+                      },
+                    })
+                  }
+                >
+                  <CalculatorIcon /> {atual?.custo_hora ? 'Propor de novo' : 'Propor custo-hora'}
+                </Button>
+              )}
+              {atual?.custo_hora && <Nota>Proposta registrada: {brl(atual.custo_hora)}. O Timesheet lê do fechamento de {rotuloCompetencia(COMPETENCIA_ATUAL)}.</Nota>}
+            </Caixa>
+            <Caixa>
+              <Pergunta descricao="Só o Administrador. Cada um com memória de cálculo; o pagamento sai em contas a pagar, com aprovação.">Sócios, comissões e PLR</Pergunta>
+              <ul className="flex flex-col gap-1.5 text-sm">
+                {socios.map((s) => (
+                  <li key={s.nome} className="flex flex-wrap justify-between gap-x-3">
+                    <span>
+                      {s.nome} <span className="text-muted-foreground">· {s.participacao}%</span>
+                    </span>
+                    <span className="text-muted-foreground tabular-nums">pró-labore {brl(s.proLabore)}</span>
                   </li>
-                )
-              })}
-            </ul>
-          )}
-        </Caixa>
-      </div>
+                ))}
+              </ul>
+              <ul className="divide-border/70 flex flex-col divide-y text-sm">
+                {comissoes.map((c) => (
+                  <li key={c.pessoa} className="flex flex-wrap justify-between gap-2 py-1.5">
+                    <span className="min-w-0">
+                      <span className="block">{c.pessoa}</span>
+                      <span className="text-muted-foreground block text-xs">
+                        {c.regra} · {c.base}
+                      </span>
+                    </span>
+                    <span className="tabular-nums">{brl(c.valor)}</span>
+                  </li>
+                ))}
+              </ul>
+              {admin && (
+                <span className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => setModal('distribuir')}>
+                    <UsersThreeIcon /> Antecipar lucros
+                  </Button>
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setModal('regras')}>
+                    Regras de comissão e PLR
+                  </Button>
+                </span>
+              )}
+            </Caixa>
+            <Caixa>
+              <Pergunta descricao="Salvos no Fluxo de caixa: a sobra projetada de cada um contra o “como está”.">Cenários de caixa</Pergunta>
+              {!fin.cenarios.length ? (
+                <p className="text-muted-foreground text-sm">Nenhum cenário salvo. Salve um em Fluxo de caixa › E se…?</p>
+              ) : (
+                <ListaRolavel>
+                  <ul className="flex flex-col gap-1.5 text-sm">
+                    {[{ id: 'base', nome: 'Como está', ajuste_entradas: 0, ajuste_saidas: 0 }, ...fin.cenarios].map((c) => {
+                      const x = projecaoCaixa(fin, c.ajuste_entradas, c.ajuste_saidas)
+                      const s = x.entradas.reduce((t, v, i) => t + (i >= x.inicio ? v - x.saidas[i] : 0), 0)
+                      return (
+                        <li key={c.id} className="flex justify-between gap-3">
+                          <span className="min-w-0 truncate" title={c.nome}>{c.nome}</span>
+                          <span className={cn('shrink-0 whitespace-nowrap tabular-nums', s < 0 && 'text-destructive-text')}>{sinal(s * 1000)}</span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </ListaRolavel>
+              )}
+            </Caixa>
+          </>
+        }
+      />
 
       {modal === 'distribuir' && <Distribuir resultado={resultadoMes} onFechar={() => setModal(null)} />}
       {modal === 'regras' && <RegrasComissao onFechar={() => setModal(null)} />}
@@ -314,33 +319,35 @@ function Fechamentos({ fin, admin, podeFechar, onFechar, atualAberto = true }: {
   return (
     <Caixa>
       <Pergunta descricao="Fechado bloqueia lançamento retroativo (contas, ajustes, versões de contrato). Reabrir exige motivo e Administrador.">Fechamento do mês</Pergunta>
-      <ul className="divide-border/70 flex flex-col divide-y text-sm">
-        {lista.map((f) => (
-          <li key={f.id} className="flex flex-wrap items-center gap-2 py-2">
-            {f.situacao === 'fechado' ? <LockSimpleIcon className="size-4" /> : <LockSimpleOpenIcon className="text-muted-foreground size-4" />}
-            <span className="min-w-0 grow basis-40">
-              <span className="block">{rotuloCompetencia(f.competencia)}</span>
-              <span className="text-muted-foreground block text-xs">
-                {f.situacao === 'fechado' ? `fechado por ${f.fechado_por}${f.custo_hora ? ` · custo-hora ${brl(f.custo_hora)}` : ''}` : f.situacao === 'reaberto' ? `reaberto: ${f.motivo_reabertura}` : 'aberto'}
+      <ListaRolavel>
+        <ul className="divide-border/70 flex flex-col divide-y text-sm">
+          {lista.map((f) => (
+            <li key={f.id} className="flex flex-wrap items-center gap-2 py-2">
+              {f.situacao === 'fechado' ? <LockSimpleIcon className="size-4" /> : <LockSimpleOpenIcon className="text-muted-foreground size-4" />}
+              <span className="min-w-0 grow basis-40">
+                <span className="block">{rotuloCompetencia(f.competencia)}</span>
+                <span className="text-muted-foreground block text-xs">
+                  {f.situacao === 'fechado' ? `fechado por ${f.fechado_por}${f.custo_hora ? ` · custo-hora ${brl(f.custo_hora)}` : ''}` : f.situacao === 'reaberto' ? `reaberto: ${f.motivo_reabertura}` : 'aberto'}
+                </span>
               </span>
-            </span>
-            <Badge variant={f.situacao === 'fechado' ? 'sucesso' : 'outline'}>{f.situacao}</Badge>
-            {admin && f.situacao === 'fechado' && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="rounded-full"
-                onClick={async () => {
-                  const motivo = await confirmar({ titulo: `Reabrir ${rotuloCompetencia(f.competencia)}?`, descricao: 'Lançamentos retroativos voltam a entrar; o motivo fica no histórico.', acao: 'Reabrir', exigirMotivo: true })
-                  if (typeof motivo === 'string') executar(() => repos.fechamentos.reabrir(f.competencia, motivo), { sucesso: `${rotuloCompetencia(f.competencia)} reaberto.` })
-                }}
-              >
-                Reabrir
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
+              <Badge variant={f.situacao === 'fechado' ? 'sucesso' : 'outline'}>{f.situacao}</Badge>
+              {admin && f.situacao === 'fechado' && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="rounded-full"
+                  onClick={async () => {
+                    const motivo = await confirmar({ titulo: `Reabrir ${rotuloCompetencia(f.competencia)}?`, descricao: 'Lançamentos retroativos voltam a entrar; o motivo fica no histórico.', acao: 'Reabrir', exigirMotivo: true })
+                    if (typeof motivo === 'string') executar(() => repos.fechamentos.reabrir(f.competencia, motivo), { sucesso: `${rotuloCompetencia(f.competencia)} reaberto.` })
+                  }}
+                >
+                  Reabrir
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </ListaRolavel>
       {podeFechar && atualAberto && (
         <Button size="sm" variant="outline" className="w-fit rounded-full" onClick={onFechar}>
           <LockSimpleIcon /> Fechar {rotuloCompetencia(COMPETENCIA_ATUAL)}
@@ -370,7 +377,10 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
         onFechar()
       }}
     >
-      <Campo rotulo={`Reserva: ${reserva}%`} ajuda="Fica no caixa para 13º, férias e imprevistos.">{(id) => <input id={id} type="range" min={0} max={50} step={5} value={reserva} onChange={(e) => setReserva(Number(e.target.value))} className="accent-foreground w-full" />}</Campo>
+      <div className="flex flex-col gap-1">
+        <Deslizante rotulo="Reserva" valor={reserva} onMudar={setReserva} max={50} passo={5} formatar={(v) => `${v}%`} />
+        <p className="text-muted-foreground text-xs">Fica no caixa para 13º, férias e imprevistos.</p>
+      </div>
       <Campo rotulo="Regra">
         {() => (
           <Segmentado

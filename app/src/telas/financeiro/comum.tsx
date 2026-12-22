@@ -24,6 +24,18 @@ export const brl = (v: number, centavos = false) => v.toLocaleString('pt-BR', { 
 /** Milhares compactos para eixos: R$ 198 mil. */
 export const mil = (v: number) => `R$ ${Math.round(v / 1000).toLocaleString('pt-BR')} mil`
 
+/** "1 fatura", "3 faturas": a contagem no texto concorda com o número. */
+export const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`
+
+/**
+ * Lista que pode crescer muito: até o teto, a altura do que carrega; além dele,
+ * rola dentro do card, com o esmaecido (nunca empurra a página nem corta seco).
+ * O recuo de 8px deixa o realce das linhas (`-mx-2`) aparecer inteiro.
+ */
+export function ListaRolavel({ children, principal, className }: { children: ReactNode; /** A lista da tela (teto maior). */ principal?: boolean; className?: string }) {
+  return <AreaRolagem className={cn('-mx-2 px-2', principal ? 'max-h-[60vh]' : 'max-h-96', className)}>{children}</AreaRolagem>
+}
+
 /** Moldura das abas: rolagem, largura e o estado "carregando" enquanto o banco do Financeiro chega. */
 export function PaginaFin({ fin, children }: { fin: Fin; children: ReactNode }) {
   return (
@@ -149,10 +161,12 @@ export function CartoesDaAba({ fin, aba, todas }: { fin: Fin; aba?: string; toda
   useRelogio(2500)
   const efeitos = useEfeitosCartao()
   const lista = fin.pendentes.filter((c) => todas || c.extras?.aba === aba)
+  const [todos, setTodos] = useState(false)
   if (!lista.length) return null
+  const TETO = 4
   return (
-    <section aria-label="Cartões do integrante Financeiro" className="grid gap-3 md:grid-cols-2">
-      {lista.map((c) => (
+    <section aria-label="Cartões do integrante Financeiro" className={cn('grid items-start gap-3', lista.length > 1 && 'md:grid-cols-2')}>
+      {(todos ? lista : lista.slice(0, TETO)).map((c) => (
         <div key={c.id} className="flex flex-col gap-1">
           <CartaoAprovacao
             cartao={{ tipo: 'aprovacao', id: c.id, resumo: c.resumo_humano, argumentos: (c.extras?.argumentos_tela as { rotulo: string; valor: string }[]) ?? [], expiraEm: c.expira_em ? `expira em ${Math.max(1, Math.round((Date.parse(c.expira_em) - Date.parse('2026-11-18T12:00:00Z')) / 864e5))} dias` : undefined }}
@@ -161,6 +175,11 @@ export function CartoesDaAba({ fin, aba, todas }: { fin: Fin; aba?: string; toda
           <span className="text-muted-foreground px-2 text-xs">quem decide: {c.extras?.alcada === 'administrador' ? 'Administrador' : 'Gestor do Financeiro (na alçada) ou Administrador'}</span>
         </div>
       ))}
+      {lista.length > TETO && (
+        <Button variant="ghost" size="sm" className="w-fit rounded-full md:col-span-full" onClick={() => setTodos(!todos)}>
+          {todos ? 'Mostrar menos' : `Ver todos (${lista.length})`}
+        </Button>
+      )}
     </section>
   )
 }
@@ -213,7 +232,7 @@ export function BarrasReais({ dados }: { dados: { nome: string; h: number }[] })
     <ul className="flex flex-col gap-2">
       {dados.map((d) => (
         <li key={d.nome} className="grid grid-cols-[minmax(0,8rem)_1fr_minmax(7.5rem,max-content)] items-center gap-3 text-sm">
-          <span className="truncate">{d.nome}</span>
+          <span className="truncate" title={d.nome}>{d.nome}</span>
           <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: 'color-mix(in oklab, var(--foreground) 55%, transparent)' }} title={`${d.nome}: ${brl(d.h)}`} />
           <span className="text-right tabular-nums">
             {brl(d.h)} <span className="text-muted-foreground text-xs">{Math.round((d.h / total) * 100)}%</span>

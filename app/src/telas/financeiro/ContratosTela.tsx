@@ -2,7 +2,7 @@ import { ArrowFatLinesUpIcon, CertificateIcon, ClipboardTextIcon, FileArrowUpIco
 import { useEffect, useMemo, useState } from 'react'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { BotaoAcoes, CaixaSelecao, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar, useSelecao } from '@/components/kit'
+import { BotaoAcoes, CaixaSelecao, DuasPilhas, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar, useSelecao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
@@ -14,7 +14,7 @@ import { useItemNaRota } from '@/nucleo/rotas'
 import { repos } from '@/nucleo/repositorios'
 import { carteiraAgregada } from '@/nucleo/semente/s07'
 import { servicos as apis } from '@/servicos'
-import { BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ModaisConfig, Nota, Numero, PaginaFin, Pergunta } from './comum'
+import { BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, ModaisConfig, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { useFin, useIntegranteFin, usePodeFin, type ContratoTela, type Fin } from './dados'
 import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, proximaCompetencia, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloMeio, servicos, somarDias } from './dominio'
 
@@ -121,160 +121,171 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
           <Numero valor={brl(receita)} rotulo="receita contratada por mês" detalhe={agregado.clientes ? `${fin.contratos.length} contratos de exemplo + ${agregado.clientes} da carteira` : undefined} />
           <Numero valor={fin.contratos.length + agregado.clientes} rotulo="clientes com contrato estruturado" detalhe={`${fin.semContrato.length + agregado.semContrato} sem contrato: honorário não informado`} />
           <Numero valor={estouradas.length} rotulo="passaram da faixa contratada" detalhe="notas, funcionários ou lançamentos" />
-          <Numero valor={fin.contratos.filter((c) => c.data_base === Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5))).length + (agregado.clientes ? 23 : 0)} rotulo={`reajustes em ${mesesExtenso[Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5)) - 1]}`} detalhe={`${comunicados.length} carta(s) já enviada(s)`} />
+          <Numero valor={fin.contratos.filter((c) => c.data_base === Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5))).length + (agregado.clientes ? 23 : 0)} rotulo={`reajustes em ${mesesExtenso[Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5)) - 1]}`} detalhe={plural(comunicados.length, 'carta já enviada', 'cartas já enviadas')} />
         </div>
       </Caixa>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-        <Caixa>
-          <Pergunta descricao="Pelos itens vigentes dos contratos de exemplo; serviços avulsos ficam fora.">De onde vem a receita?</Pergunta>
-          <h3 className="text-muted-foreground text-xs">Por setor</h3>
-          <BarrasReais dados={porSetor} />
-          <h3 className="text-muted-foreground mt-1 text-xs">Por regime do cliente</h3>
-          <BarrasReais dados={porRegime} />
-          {fin.semContrato.length > 0 && (
-            <>
-              <h3 className="text-muted-foreground mt-1 text-xs">Sem contrato estruturado</h3>
-              <ul className="flex flex-wrap gap-1.5">
-                {fin.semContrato.map((c) => (
-                  <li key={c.id}>
-                    <button type="button" disabled={!podeEditar} onClick={() => setEd({ clienteId: c.id })} className="bg-sunken/70 hover:bg-raised flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs disabled:cursor-default">
-                      {podeEditar && <PlusIcon className="size-3" />} {c.nome}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </Caixa>
-        <div className="flex flex-col gap-4">
+      {/* Duas pilhas pelo topo: de onde vem a receita; quem passou da faixa e o reajuste. */}
+      <DuasPilhas
+        esquerda={
           <Caixa>
-            <Pergunta descricao="Medido todo mês contra a faixa do item (GES-015). Nunca muda sozinho.">Quem passou da faixa?</Pergunta>
-            {!estouradas.length && <p className="text-muted-foreground text-sm">Ninguém acima da faixa este mês.</p>}
-            <ul className="flex flex-col gap-3">
-              {estouradas.map((c) => {
-                const excedente = c.cliente.startsWith('Loja') ? 336 : 300
-                return (
-                  <li key={c.id} className="flex flex-col gap-1.5 text-sm">
-                    <span className="flex items-start gap-2">
-                      <WarningIcon className="text-warning mt-0.5 size-4 shrink-0" weight="fill" />
-                      <span className="min-w-0">
-                        <span className="block font-medium">{c.cliente}</span>
-                        <span className="text-muted-foreground block text-xs">{c.faixa_estourada}</span>
-                      </span>
-                    </span>
-                    {podeEditar && (
-                      <span className="flex flex-wrap gap-1.5 pl-6">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="rounded-full"
-                          onClick={() =>
-                            integrante.pedirCartao({
-                              id: `aditivo-${c.id}`,
-                              acao: { tipo: 'aditivo_assinatura', contrato_id: c.id, resumo: `Aditivo de faixa: ${c.faixa_estourada}` },
-                              resumo: `Mandar aditivo de faixa para assinatura · ${c.cliente}`,
-                              argumentos: [
-                                { rotulo: 'Contrato', valor: `${c.numero} v${c.versao}` },
-                                { rotulo: 'Motivo', valor: c.faixa_estourada ?? '' },
-                                { rotulo: 'Vale de', valor: rotuloCompetencia(PROXIMA_COMPETENCIA) },
-                              ],
-                              texto: `Preparei o aditivo de faixa da ${c.cliente}: a minuta vai para assinatura eletrônica do sócio quando você aprovar.`,
-                              aba: 'contratos',
-                              alcada: 'gestor',
-                              ferramenta: 'contrato.enviar_aditivo',
-                              cliente_id: c.cliente_id,
-                            })
-                          }
-                        >
-                          <PenNibIcon /> Propor aditivo
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="rounded-full"
-                          onClick={() =>
-                            integrante.pedirCartao({
-                              id: `faixa-${c.id}`,
-                              acao: { tipo: 'cobrar_extra_faixa', contrato_id: c.id, valor: excedente, descricao: `Excedente da faixa: ${c.faixa_estourada}` },
-                              resumo: `Cobrar o excedente da faixa como extra · ${c.cliente}`,
-                              argumentos: [
-                                { rotulo: 'Valor', valor: brl(excedente, true) },
-                                { rotulo: 'Base', valor: 'cláusula de excedente' },
-                                { rotulo: 'Entra em', valor: `fatura de ${rotuloCompetencia(PROXIMA_COMPETENCIA)}` },
-                              ],
-                              texto: `Calculei o excedente da ${c.cliente} pela cláusula do contrato: ${brl(excedente, true)}. Aprovando, entra na próxima fatura como linha separada.`,
-                              aba: 'contratos',
-                              alcada: 'gestor',
-                              ferramenta: 'avulso.registrar',
-                              cliente_id: c.cliente_id,
-                            })
-                          }
-                        >
-                          Cobrar como extra
-                        </Button>
-                      </span>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </Caixa>
-          <Caixa className="flex-1">
-            <Pergunta
-              acao={
-                podeReajuste && (
-                  <Button size="sm" className="rounded-full" onClick={() => setModal('reajuste')}>
-                    <ArrowFatLinesUpIcon /> Campanha
-                  </Button>
-                )
-              }
-              descricao="Sempre por cartão; nunca retroativo; carta com 30 dias de antecedência."
-            >
-              Reajuste de janeiro
-            </Pergunta>
-            {comunicados.length ? (
-              <ul className="flex flex-col gap-1.5 text-sm">
-                {comunicados.map((a) => (
-                  <li key={a.id} className="flex items-center gap-2">
-                    <Badge variant="outline">carta enviada</Badge>
-                    <span className="min-w-0 flex-1 truncate">
-                      {fin.contratos.find((c) => c.id === a.contrato_id)?.cliente} · {a.diff[0]?.antes} → {a.diff[0]?.depois}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-muted-foreground text-sm">Nenhuma carta enviada ainda.</p>
+            <Pergunta descricao="Pelos itens vigentes dos contratos de exemplo; serviços avulsos ficam fora.">De onde vem a receita?</Pergunta>
+            <h3 className="text-muted-foreground text-xs">Por setor</h3>
+            <BarrasReais dados={porSetor} />
+            <h3 className="text-muted-foreground mt-1 text-xs">Por regime do cliente</h3>
+            <BarrasReais dados={porRegime} />
+            {fin.semContrato.length > 0 && (
+              <>
+                <h3 className="text-muted-foreground mt-1 text-xs">Sem contrato estruturado</h3>
+                <ListaRolavel className="max-h-32">
+                  <ul className="flex flex-wrap gap-1.5">
+                    {fin.semContrato.map((c) => (
+                      <li key={c.id}>
+                        <button type="button" disabled={!podeEditar} onClick={() => setEd({ clienteId: c.id })} className="bg-sunken/70 hover:bg-raised flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs disabled:cursor-default">
+                          {podeEditar && <PlusIcon className="size-3" />} {c.nome}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </ListaRolavel>
+              </>
             )}
-            {comunicados.length > 0 && podeEditar && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="w-fit rounded-full"
-                onClick={() =>
-                  integrante.pedirCartao({
-                    id: `aplicar-reajuste-${comunicados.map((a) => a.id).join('-').slice(0, 40)}`,
-                    acao: { tipo: 'aplicar_reajuste', competencia: comunicados[0].vigente_de, indice: comunicados[0].resumo.match(/pelo (\S+)/)?.[1] ?? 'índice', contratos: comunicados.map((a) => ({ id: a.contrato_id, percentual: Number(a.resumo.match(/\(([\d,]+)%\)/)?.[1]?.replace(',', '.') ?? 0) })) },
-                    resumo: `Aplicar o reajuste de ${rotuloCompetencia(comunicados[0].vigente_de)} a ${comunicados.length} contrato(s)`,
-                    argumentos: [
-                      { rotulo: 'Contratos', valor: String(comunicados.length) },
-                      { rotulo: 'A partir de', valor: rotuloCompetencia(comunicados[0].vigente_de) },
-                      { rotulo: 'Retroativo', valor: 'nunca' },
-                    ],
-                    texto: 'As cartas saíram e ninguém contestou. Quando você aprovar, a versão nova de cada contrato vale a partir da data-base.',
-                    aba: 'contratos',
-                    alcada: 'administrador',
-                    ferramenta: 'reajuste.aplicar',
-                  })
+          </Caixa>
+        }
+        direita={
+          <>
+            <Caixa>
+              <Pergunta descricao="Medido todo mês contra a faixa do item (GES-015). Nunca muda sozinho.">Quem passou da faixa?</Pergunta>
+              {!estouradas.length && <p className="text-muted-foreground text-sm">Ninguém acima da faixa este mês.</p>}
+              <ListaRolavel>
+                <ul className="flex flex-col gap-3">
+                  {estouradas.map((c) => {
+                    const excedente = c.cliente.startsWith('Loja') ? 336 : 300
+                    return (
+                      <li key={c.id} className="flex flex-col gap-1.5 text-sm">
+                        <span className="flex items-start gap-2">
+                          <WarningIcon className="text-warning mt-0.5 size-4 shrink-0" weight="fill" />
+                          <span className="min-w-0">
+                            <span className="block font-medium">{c.cliente}</span>
+                            <span className="text-muted-foreground block text-xs">{c.faixa_estourada}</span>
+                          </span>
+                        </span>
+                        {podeEditar && (
+                          <span className="flex flex-wrap gap-1.5 pl-6">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="rounded-full"
+                              onClick={() =>
+                                integrante.pedirCartao({
+                                  id: `aditivo-${c.id}`,
+                                  acao: { tipo: 'aditivo_assinatura', contrato_id: c.id, resumo: `Aditivo de faixa: ${c.faixa_estourada}` },
+                                  resumo: `Mandar aditivo de faixa para assinatura · ${c.cliente}`,
+                                  argumentos: [
+                                    { rotulo: 'Contrato', valor: `${c.numero} v${c.versao}` },
+                                    { rotulo: 'Motivo', valor: c.faixa_estourada ?? '' },
+                                    { rotulo: 'Vale de', valor: rotuloCompetencia(PROXIMA_COMPETENCIA) },
+                                  ],
+                                  texto: `Preparei o aditivo de faixa da ${c.cliente}: a minuta vai para assinatura eletrônica do sócio quando você aprovar.`,
+                                  aba: 'contratos',
+                                  alcada: 'gestor',
+                                  ferramenta: 'contrato.enviar_aditivo',
+                                  cliente_id: c.cliente_id,
+                                })
+                              }
+                            >
+                              <PenNibIcon /> Propor aditivo
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="rounded-full"
+                              onClick={() =>
+                                integrante.pedirCartao({
+                                  id: `faixa-${c.id}`,
+                                  acao: { tipo: 'cobrar_extra_faixa', contrato_id: c.id, valor: excedente, descricao: `Excedente da faixa: ${c.faixa_estourada}` },
+                                  resumo: `Cobrar o excedente da faixa como extra · ${c.cliente}`,
+                                  argumentos: [
+                                    { rotulo: 'Valor', valor: brl(excedente, true) },
+                                    { rotulo: 'Base', valor: 'cláusula de excedente' },
+                                    { rotulo: 'Entra em', valor: `fatura de ${rotuloCompetencia(PROXIMA_COMPETENCIA)}` },
+                                  ],
+                                  texto: `Calculei o excedente da ${c.cliente} pela cláusula do contrato: ${brl(excedente, true)}. Aprovando, entra na próxima fatura como linha separada.`,
+                                  aba: 'contratos',
+                                  alcada: 'gestor',
+                                  ferramenta: 'avulso.registrar',
+                                  cliente_id: c.cliente_id,
+                                })
+                              }
+                            >
+                              Cobrar como extra
+                            </Button>
+                          </span>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </ListaRolavel>
+            </Caixa>
+            <Caixa>
+              <Pergunta
+                acao={
+                  podeReajuste && (
+                    <Button size="sm" className="rounded-full" onClick={() => setModal('reajuste')}>
+                      <ArrowFatLinesUpIcon /> Campanha
+                    </Button>
+                  )
                 }
+                descricao="Sempre por cartão; nunca retroativo; carta com 30 dias de antecedência."
               >
-                Aplicar na data-base
-              </Button>
-            )}
-          </Caixa>
-        </div>
-      </div>
+                Reajuste de janeiro
+              </Pergunta>
+              {comunicados.length ? (
+                <ListaRolavel>
+                  <ul className="flex flex-col gap-1.5 text-sm">
+                    {comunicados.map((a) => (
+                      <li key={a.id} className="flex items-center gap-2">
+                        <Badge variant="outline">carta enviada</Badge>
+                        <span className="min-w-0 flex-1 truncate">
+                          {fin.contratos.find((c) => c.id === a.contrato_id)?.cliente} · {a.diff[0]?.antes} → {a.diff[0]?.depois}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </ListaRolavel>
+              ) : (
+                <p className="text-muted-foreground text-sm">Nenhuma carta enviada ainda.</p>
+              )}
+              {comunicados.length > 0 && podeEditar && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-fit rounded-full"
+                  onClick={() =>
+                    integrante.pedirCartao({
+                      id: `aplicar-reajuste-${comunicados.map((a) => a.id).join('-').slice(0, 40)}`,
+                      acao: { tipo: 'aplicar_reajuste', competencia: comunicados[0].vigente_de, indice: comunicados[0].resumo.match(/pelo (\S+)/)?.[1] ?? 'índice', contratos: comunicados.map((a) => ({ id: a.contrato_id, percentual: Number(a.resumo.match(/\(([\d,]+)%\)/)?.[1]?.replace(',', '.') ?? 0) })) },
+                      resumo: `Aplicar o reajuste de ${rotuloCompetencia(comunicados[0].vigente_de)} a ${comunicados.length} contrato(s)`,
+                      argumentos: [
+                        { rotulo: 'Contratos', valor: String(comunicados.length) },
+                        { rotulo: 'A partir de', valor: rotuloCompetencia(comunicados[0].vigente_de) },
+                        { rotulo: 'Retroativo', valor: 'nunca' },
+                      ],
+                      texto: 'As cartas saíram e ninguém contestou. Quando você aprovar, a versão nova de cada contrato vale a partir da data-base.',
+                      aba: 'contratos',
+                      alcada: 'administrador',
+                      ferramenta: 'reajuste.aplicar',
+                    })
+                  }
+                >
+                  Aplicar na data-base
+                </Button>
+              )}
+            </Caixa>
+          </>
+        }
+      />
 
       <Caixa>
         <div className="flex flex-wrap items-center gap-2">
@@ -295,51 +306,55 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
           />
         </div>
         {filtro === 'sem' ? (
-          <ul className="divide-border/70 flex flex-col divide-y">
-            {fin.semContrato.map((c) => (
-              <li key={c.id} className="flex items-center gap-3 py-2.5 text-sm">
-                <span className="min-w-0 flex-1">{c.nome}</span>
-                <Badge variant="erro">sem contrato</Badge>
-                {podeEditar && (
-                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => setEd({ clienteId: c.id })}>
-                    Criar contrato
-                  </Button>
-                )}
-              </li>
-            ))}
-            {!fin.semContrato.length && <li className="text-muted-foreground py-3 text-sm">Todos os clientes têm contrato estruturado.</li>}
-          </ul>
+          <ListaRolavel principal>
+            <ul className="divide-border/70 flex flex-col divide-y">
+              {fin.semContrato.map((c) => (
+                <li key={c.id} className="flex items-center gap-3 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1">{c.nome}</span>
+                  <Badge variant="erro">sem contrato</Badge>
+                  {podeEditar && (
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => setEd({ clienteId: c.id })}>
+                      Criar contrato
+                    </Button>
+                  )}
+                </li>
+              ))}
+              {!fin.semContrato.length && <li className="text-muted-foreground py-3 text-sm">Todos os clientes têm contrato estruturado.</li>}
+            </ul>
+          </ListaRolavel>
         ) : (
-          <ul className="divide-border/70 flex flex-col divide-y">
-            {lista.map((c) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => setAberto(c.id)}
-                  className="hover:bg-sunken/60 -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-md px-2 py-2.5 text-left text-sm md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(10rem,max-content)_minmax(8rem,max-content)]"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{c.cliente}</span>
-                    <span className="text-muted-foreground block text-xs">
-                      {c.numero} · {c.regime} · v{c.versao} desde {rotuloCompetencia(c.vigente_de)}
+          <ListaRolavel principal>
+            <ul className="divide-border/70 flex flex-col divide-y">
+              {lista.map((c) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    onClick={() => setAberto(c.id)}
+                    className="hover:bg-sunken/60 -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-md px-2 py-2.5 text-left text-sm md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.5fr)_9.5rem_7rem]"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium" title={c.cliente}>{c.cliente}</span>
+                      <span className="text-muted-foreground block text-xs">
+                        {c.numero} · {c.regime} · v{c.versao} desde {rotuloCompetencia(c.vigente_de)}
+                      </span>
                     </span>
-                  </span>
-                  <span className="text-muted-foreground col-span-2 row-start-2 truncate text-xs md:col-span-1 md:col-start-2 md:row-start-1">{c.itens.map((i) => i.descricao).join(' · ')}</span>
-                  <span className="text-right md:col-start-3">
-                    <span className="block tabular-nums">{brl(c.total)}</span>
-                    <span className="text-muted-foreground block text-xs">
-                      dia {c.dia_vencimento} · {rotuloMeio[c.meio_pagamento]}
+                    <span className="text-muted-foreground row-start-2 truncate text-xs md:col-start-2 md:row-start-1" title={c.itens.map((i) => i.descricao).join(' · ')}>{c.itens.map((i) => i.descricao).join(' · ')}</span>
+                    <span className="text-right md:col-start-3">
+                      <span className="block whitespace-nowrap tabular-nums">{brl(c.total)}</span>
+                      <span className="text-muted-foreground block text-xs">
+                        dia {c.dia_vencimento} · {rotuloMeio[c.meio_pagamento]}
+                      </span>
                     </span>
-                  </span>
-                  <span className="hidden justify-end md:flex">
-                    <Badge variant={c.faixa_estourada ? 'destaque' : c.situacao === 'ativo' ? 'sucesso' : 'outline'}>{c.faixa_estourada ? 'acima da faixa' : rotuloContrato[c.situacao]}</Badge>
-                  </span>
-                </button>
-              </li>
-            ))}
-            {!lista.length && <li className="text-muted-foreground py-3 text-sm">Nenhum contrato com esse filtro.</li>}
-            {agregado.clientes > 0 && filtro === 'todos' && !busca && <li className="text-muted-foreground py-2.5 text-xs">e mais {agregado.clientes} contratos vigentes da carteira (fora da demonstração)…</li>}
-          </ul>
+                    <span className="col-start-2 row-start-2 flex justify-end md:col-start-4 md:row-start-1">
+                      <Badge variant={c.faixa_estourada ? 'destaque' : c.situacao === 'ativo' ? 'sucesso' : 'outline'}>{c.faixa_estourada ? 'acima da faixa' : rotuloContrato[c.situacao]}</Badge>
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {!lista.length && <li className="text-muted-foreground py-3 text-sm">Nenhum contrato com esse filtro.</li>}
+              {agregado.clientes > 0 && filtro === 'todos' && !busca && <li className="text-muted-foreground py-2.5 text-xs">e mais {agregado.clientes} contratos vigentes da carteira (fora da demonstração)…</li>}
+            </ul>
+          </ListaRolavel>
         )}
       </Caixa>
 
@@ -373,7 +388,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
       onFechar={onFechar}
       titulo={`${c.numero} · ${c.cliente}`}
       descricao={`Versão ${c.versao}, vigente desde ${rotuloCompetencia(c.vigente_de)} · ${rotuloContrato[c.situacao]}`}
-      acao={podeEditar ? 'Editar (nova versão)' : 'Fechar'}
+      acao={podeEditar ? 'Criar nova versão' : 'Fechar'}
       onAcao={podeEditar ? onEditar : onFechar}
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -681,120 +696,123 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
         O que entra na próxima fatura além do contrato?
       </Pergunta>
       {comandasSemAvulso.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {comandasSemAvulso.map((t) => (
-            <li key={t.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
-              <ClipboardTextIcon className="text-muted-foreground size-4 shrink-0" />
-              <span className="min-w-0 grow basis-40">
-                <span className="block">
-                  Comanda de serviço extra: {t.titulo} <span className="text-muted-foreground">· {fin.nomeCliente(t.cliente_id)}</span>
+        <ListaRolavel>
+          <ul className="flex flex-col gap-2">
+            {comandasSemAvulso.map((t) => (
+              <li key={t.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
+                <ClipboardTextIcon className="text-muted-foreground size-4 shrink-0" />
+                <span className="min-w-0 grow basis-40">
+                  <span className="block">
+                    Comanda de serviço extra: {t.titulo} <span className="text-muted-foreground">· {fin.nomeCliente(t.cliente_id)}</span>
+                  </span>
+                  <span className="text-muted-foreground block text-xs">
+                    marcada como extra na tarefa{t.extras?.extra_valor ? ` · valor informado ${String(t.extras.extra_valor)}` : ''}{t.extras?.responsavel_nome ? ` · ${String(t.extras.responsavel_nome)}` : ''} · C2-25
+                  </span>
                 </span>
-                <span className="text-muted-foreground block text-xs">
-                  marcada como extra na tarefa{t.extras?.extra_valor ? ` · valor informado ${String(t.extras.extra_valor)}` : ''}{t.extras?.responsavel_nome ? ` · ${String(t.extras.responsavel_nome)}` : ''} · C2-25
-                </span>
-              </span>
-              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => nav.irPara({ modulo: 'painel', aba: t.setor_id === 'dp' ? 'dp' : 'societario', tarefa: t.id })}>
-                Ver tarefa
-              </Button>
-              {podeEditar && (
-                <Button size="sm" variant="outline" className="rounded-full" onClick={() => faturarComanda(t)}>
-                  <ReceiptIcon /> Faturar comanda
+                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => nav.irPara({ modulo: 'painel', aba: t.setor_id === 'dp' ? 'dp' : 'societario', tarefa: t.id })}>
+                  Ver tarefa
                 </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+                {podeEditar && (
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => faturarComanda(t)}>
+                    <ReceiptIcon /> Faturar comanda
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </ListaRolavel>
       )}
       {!itens.length && !comandasSemAvulso.length ? (
         <EstadoVazio compacto icone={ReceiptIcon} titulo="Nada além do contrato este mês" descricao="Extras, reembolsos e comandas aparecem aqui até entrarem numa fatura." />
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {abertos.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
-              {podeEditar && a.situacao !== 'proposto' && !a.fase && <CaixaSelecao marcado={selecao.marcado(a.id)} onMudar={(intervalo) => selecao.alternar(a.id, intervalo)} rotulo={`Marcar ${a.descricao}`} />}
-              {a.origem === 'certificado' ? <CertificateIcon className="text-muted-foreground size-4 shrink-0" /> : null}
-              <span className="min-w-0 flex-1 basis-56">
-                <span className="block">
-                  {a.descricao} <span className="text-muted-foreground">· {fin.nomeCliente(a.cliente_id)}</span>
+        <ListaRolavel principal>
+          <ul className="divide-border/70 flex flex-col divide-y">
+            {abertos.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
+                {podeEditar && a.situacao !== 'proposto' && !a.fase ? <CaixaSelecao marcado={selecao.marcado(a.id)} onMudar={(intervalo) => selecao.alternar(a.id, intervalo)} rotulo={`Marcar ${a.descricao}`} /> : <span className="flex w-4.5 shrink-0 justify-center">{a.origem === 'certificado' && <CertificateIcon className="text-muted-foreground size-4" />}</span>}
+                <span className="min-w-0 flex-1 basis-56">
+                  <span className="block">
+                    {a.descricao} <span className="text-muted-foreground">· {fin.nomeCliente(a.cliente_id)}</span>
+                  </span>
+                  <span className="text-muted-foreground block text-xs">
+                    {rotuloOrigem[a.origem]}
+                    {a.aceite_ref ? ` · ${a.aceite_ref}` : a.extras?.proposta_enviada_em ? ' · proposta enviada, esperando o aceite' : ' · sem aceite'}
+                  </span>
                 </span>
-                <span className="text-muted-foreground block text-xs">
-                  {rotuloOrigem[a.origem]}
-                  {a.aceite_ref ? ` · ${a.aceite_ref}` : a.extras?.proposta_enviada_em ? ' · proposta enviada, esperando o aceite' : ' · sem aceite'}
-                </span>
-              </span>
-              {a.fase ? <Badge variant="outline">fase {a.fase} · depois</Badge> : <Badge variant={a.situacao === 'proposto' ? 'destaque' : 'outline'}>{a.situacao === 'proposto' ? 'sem aceite' : a.situacao === 'a_faturar' ? 'a faturar' : a.situacao}</Badge>}
-              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(a.valor, true)}</span>
-              {podeEditar && (
-                <BotaoAcoes
-                  rotulo={`Ações de ${a.descricao}`}
-                  acoes={[
-                    {
-                      rotulo: 'Propor ao cliente (aceite)',
-                      motivo: a.situacao !== 'proposto' ? 'já aceito' : a.fase ? 'fase 3: o certificado como serviço entra depois' : undefined,
-                      onSelecionar: () =>
-                        integrante.pedirCartao({
-                          id: `avulso-${a.id}`,
-                          acao: { tipo: 'propor_avulso', avulso_id: a.id },
-                          resumo: `Enviar proposta do avulso ao cliente · ${fin.nomeCliente(a.cliente_id)}`,
-                          argumentos: [
-                            { rotulo: 'Serviço', valor: a.descricao },
-                            { rotulo: 'Valor', valor: brl(a.valor, true) },
-                          ],
-                          texto: `Preparei a proposta de "${a.descricao}" para o cliente aceitar no app. Sem aceite, não fatura.`,
-                          aba: 'contratos',
-                          alcada: 'gestor',
-                          ferramenta: 'avulso.decidir',
-                          cliente_id: a.cliente_id,
-                        }),
-                    },
-                    {
-                      rotulo: 'Cancelar',
-                      perigo: true,
-                      separar: true,
-                      onSelecionar: async () => {
-                        const motivo = await confirmar({ titulo: `Cancelar ${a.descricao}?`, descricao: 'Sai da próxima fatura; fica no histórico.', acao: 'Cancelar o avulso', perigo: true, exigirMotivo: true })
-                        if (typeof motivo === 'string') executar(() => repos.servicosAvulsos.atualizar(a.id, { situacao: 'cancelado', motivo }, { texto: `${usuario.nome} cancelou o avulso ${a.descricao}: ${motivo}` }), { sucesso: 'Avulso cancelado.' })
+                {a.fase ? <Badge variant="outline">fase {a.fase} · depois</Badge> : <Badge variant={a.situacao === 'proposto' ? 'destaque' : 'outline'}>{a.situacao === 'proposto' ? 'sem aceite' : a.situacao === 'a_faturar' ? 'a faturar' : a.situacao}</Badge>}
+                <span className="min-w-28 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(a.valor, true)}</span>
+                {podeEditar && (
+                  <BotaoAcoes
+                    rotulo={`Ações de ${a.descricao}`}
+                    acoes={[
+                      {
+                        rotulo: 'Propor ao cliente (aceite)',
+                        motivo: a.situacao !== 'proposto' ? 'já aceito' : a.fase ? 'fase 3: o certificado como serviço entra depois' : undefined,
+                        onSelecionar: () =>
+                          integrante.pedirCartao({
+                            id: `avulso-${a.id}`,
+                            acao: { tipo: 'propor_avulso', avulso_id: a.id },
+                            resumo: `Enviar proposta do avulso ao cliente · ${fin.nomeCliente(a.cliente_id)}`,
+                            argumentos: [
+                              { rotulo: 'Serviço', valor: a.descricao },
+                              { rotulo: 'Valor', valor: brl(a.valor, true) },
+                            ],
+                            texto: `Preparei a proposta de "${a.descricao}" para o cliente aceitar no app. Sem aceite, não fatura.`,
+                            aba: 'contratos',
+                            alcada: 'gestor',
+                            ferramenta: 'avulso.decidir',
+                            cliente_id: a.cliente_id,
+                          }),
                       },
-                    },
-                  ]}
-                />
-              )}
-            </li>
-          ))}
-          {despesas.map((d) => (
-            <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
-              {podeEditar && <CaixaSelecao marcado={selecao.marcado(d.id)} onMudar={(intervalo) => selecao.alternar(d.id, intervalo)} rotulo={`Marcar ${d.descricao}`} />}
-              <span className="min-w-0 flex-1 basis-56">
-                <span className="block">
-                  Reembolso: {d.descricao} <span className="text-muted-foreground">· {fin.nomeCliente(d.cliente_id)}</span>
-                </span>
-                <span className="text-muted-foreground block text-xs">
-                  pago em {dataCurta(d.pago_em)} por {d.adiantado_por} · {d.comprovante ? `comprovante: ${d.comprovante}` : 'sem comprovante'}
-                </span>
-              </span>
-              <Badge variant="outline">reembolso</Badge>
-              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(d.valor, true)}</span>
-              {podeEditar && (
-                <BotaoAcoes
-                  rotulo={`Ações de ${d.descricao}`}
-                  acoes={[
-                    {
-                      rotulo: 'Perdoar (não cobrar)',
-                      onSelecionar: async () => {
-                        const motivo = await confirmar({ titulo: `Perdoar o reembolso de ${brl(d.valor, true)}?`, descricao: 'Vira custo do escritório; exige motivo e alçada de Gestor.', acao: 'Perdoar', exigirMotivo: true })
-                        if (typeof motivo === 'string') executar(() => repos.despesasAdiantadas.atualizar(d.id, { situacao: 'perdoada', motivo }, { ferramenta: 'despesa.perdoar', texto: `${usuario.nome} perdoou o reembolso ${d.descricao}: ${motivo}` }), { sucesso: 'Reembolso perdoado.' })
+                      {
+                        rotulo: 'Cancelar',
+                        perigo: true,
+                        separar: true,
+                        onSelecionar: async () => {
+                          const motivo = await confirmar({ titulo: `Cancelar ${a.descricao}?`, descricao: 'Sai da próxima fatura; fica no histórico.', acao: 'Cancelar o avulso', perigo: true, exigirMotivo: true })
+                          if (typeof motivo === 'string') executar(() => repos.servicosAvulsos.atualizar(a.id, { situacao: 'cancelado', motivo }, { texto: `${usuario.nome} cancelou o avulso ${a.descricao}: ${motivo}` }), { sucesso: 'Avulso cancelado.' })
+                        },
                       },
-                    },
-                  ]}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
+                    ]}
+                  />
+                )}
+              </li>
+            ))}
+            {despesas.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
+                {podeEditar && <CaixaSelecao marcado={selecao.marcado(d.id)} onMudar={(intervalo) => selecao.alternar(d.id, intervalo)} rotulo={`Marcar ${d.descricao}`} />}
+                <span className="min-w-0 flex-1 basis-56">
+                  <span className="block">
+                    Reembolso: {d.descricao} <span className="text-muted-foreground">· {fin.nomeCliente(d.cliente_id)}</span>
+                  </span>
+                  <span className="text-muted-foreground block text-xs">
+                    pago em {dataCurta(d.pago_em)} por {d.adiantado_por} · {d.comprovante ? `comprovante: ${d.comprovante}` : 'sem comprovante'}
+                  </span>
+                </span>
+                <Badge variant="outline">reembolso</Badge>
+                <span className="min-w-28 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(d.valor, true)}</span>
+                {podeEditar && (
+                  <BotaoAcoes
+                    rotulo={`Ações de ${d.descricao}`}
+                    acoes={[
+                      {
+                        rotulo: 'Perdoar (não cobrar)',
+                        onSelecionar: async () => {
+                          const motivo = await confirmar({ titulo: `Perdoar o reembolso de ${brl(d.valor, true)}?`, descricao: 'Vira custo do escritório; exige motivo e alçada de Gestor.', acao: 'Perdoar', exigirMotivo: true })
+                          if (typeof motivo === 'string') executar(() => repos.despesasAdiantadas.atualizar(d.id, { situacao: 'perdoada', motivo }, { ferramenta: 'despesa.perdoar', texto: `${usuario.nome} perdoou o reembolso ${d.descricao}: ${motivo}` }), { sucesso: 'Reembolso perdoado.' })
+                        },
+                      },
+                    ]}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </ListaRolavel>
       )}
       {selecao.quantos > 0 && (
         <div className="bg-foreground text-background sticky bottom-3 z-30 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-full p-1 pl-4 text-sm">
-          <span className="font-medium">{selecao.quantos} item(ns)</span>
+          <span className="font-medium">{plural(selecao.quantos, 'item', 'itens')}</span>
           <Button
             size="sm"
             variant="ghost"
