@@ -33,7 +33,8 @@ export const plural = (n: number, um: string, varios: string) => `${n.toLocaleSt
  * O recuo de 8px deixa o realce das linhas (`-mx-2`) aparecer inteiro.
  */
 export function ListaRolavel({ children, principal, className }: { children: ReactNode; /** A lista da tela (teto maior). */ principal?: boolean; className?: string }) {
-  return <AreaRolagem className={cn('-mx-2 px-2', principal ? 'max-h-[60vh]' : 'max-h-96', className)}>{children}</AreaRolagem>
+  // No toque, a área de 44px do último botão passa do fim da lista: sem esta folga ela rolaria alguns pixels à toa, com o esmaecido aceso.
+  return <AreaRolagem className={cn('-mx-2 px-2 pointer-coarse:-mb-3.5 pointer-coarse:pb-3.5', principal ? 'max-h-[60vh]' : 'max-h-96', className)}>{children}</AreaRolagem>
 }
 
 /** Moldura das abas: rolagem, largura e o estado "carregando" enquanto o banco do Financeiro chega. */

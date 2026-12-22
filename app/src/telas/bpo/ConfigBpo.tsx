@@ -16,7 +16,7 @@ import { repos } from '@/nucleo/repositorios'
 import { pesosPadrao } from '@/nucleo/semente/s08'
 import { SeloTitular } from '../financeiro/pecas'
 import { brl, CabecalhoBpo, Caixa, PaginaBpo, Propriedade, SeloAudit, SeloErp, TituloBloco, type PropsBpo, ListaRolavel } from './comum'
-import { criteriosAudit, dataCurta, dataHora, quando, rotuloModoPagamento, useBpo, type EmpresaVista } from './dados'
+import { criteriosAudit, dataCurta, dataHora, quando, rotuloModoPagamento, useBpo, useConfigBpo, type EmpresaVista } from './dados'
 import { passosEscalonamento } from './AprovacoesBpo'
 import { BlocoErp, ConectarGaveta } from './FichaEmpresa'
 import { integrantesBpo, limitesDa, parametrosS08c, regrasSlaDe, salvarParametrosS08c, slaPadrao, type RegrasSla } from './regras-s08c'
@@ -606,7 +606,7 @@ function PesosAudit() {
 /** Equipe do BPO (10, 3.8 e 3.9): quem gere e quem executa, e até quanto cada pessoa confere (`pode_conferir_ate`). */
 function EquipeBpo() {
   const { contas } = useSessao()
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const pode = usePode('bpo.audit_pesos')
   const params = parametrosS08c(config)
   const equipe = contas.filter((u) => u.situacao !== 'desativado' && (u.papel === 'administrador' || u.vinculos.some((v) => v.setor === 'bpo_financeiro')))
@@ -661,7 +661,7 @@ function EquipeBpo() {
 
 /** Aprovação pelo WhatsApp (04, ad. 19): só abaixo de um teto baixo, com código de uso único. */
 function AprovacaoWhatsapp() {
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const pode = usePode('bpo.audit_pesos')
   const teto = config?.teto_whatsapp ?? 3_000
   return (
@@ -683,7 +683,7 @@ function AprovacaoWhatsapp() {
 /** Integrantes do BPO por função (10, adendo de 8/11; 6.3; 01, 3.3): a lista "faz sozinho" vem cheia e o Administrador só tira. */
 function IntegrantesPorFuncao() {
   const { usuario } = useSessao()
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const executar = useAcao()
   const aparencia = useAparencia()
   const admin = usuario.papel === 'administrador'

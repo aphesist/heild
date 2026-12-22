@@ -355,7 +355,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
               <Propriedade rotulo="Janela do lote">{`${perfil.janela.abertura} · ${perfil.janela.dias}`}</Propriedade>
               <Propriedade rotulo="Termo de dados">{perfil.termo_aceito_em ? `aceito em ${dataCurta(perfil.termo_aceito_em)}/${perfil.termo_aceito_em.slice(0, 4)}${x.termo?.aceito_por ? ` por ${x.termo.aceito_por}` : ''}` : x.termo ? 'enviado, aguardando o aceite' : 'pendente'}</Propriedade>
               <Propriedade rotulo="Paralelo até">
-                <ValorEditavel rotulo="Paralelo até" valor={perfil.paralelo_ate ?? ''} vazio="fora do paralelo" config={{ tipo: 'data' }} formatar={(v) => (v ? dataCurta(v) : 'fora do paralelo')} desabilitado={!editavel} className="tabular-nums" onMudar={(v) => gravarPerfil(`paralelo até ${dataCurta(v)}`, () => ({ paralelo_ate: v }))} />
+                <ValorEditavel rotulo="Paralelo até" valor={perfil.paralelo_ate ?? ''} vazio="fora do paralelo" config={{ tipo: 'data', limpar: 'Fora do paralelo' }} formatar={(v) => (v ? dataCurta(v) : 'fora do paralelo')} desabilitado={!editavel} className="tabular-nums" onMudar={(v) => (v ? gravarPerfil(`paralelo até ${dataCurta(v)}`, () => ({ paralelo_ate: v })) : gravarPerfil('fora do paralelo', (p) => ({ paralelo_ate: null, ...(p.situacao === 'paralelo' ? { situacao: 'onboarding' as const } : {}) })))} />
               </Propriedade>
               <Propriedade rotulo="Bancos">{e?.bancos.map((b) => b.nome).join(', ') || 'nenhum conectado'}</Propriedade>
             </dl>

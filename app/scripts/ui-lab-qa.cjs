@@ -336,8 +336,14 @@ async function frenteTelas(navegador) {
           if (r.contratante !== undefined && r.contratante !== contexto) {
             // A frente e o contexto ficam lembrados: só troca quando muda.
             if (!(await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).count())) continue
-            await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).first().click()
-            await p.getByLabel('Contexto do BPO entre escritórios').selectOption(r.contratante)
+            try {
+              await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).first().click()
+              await p.getByLabel('Contexto do BPO entre escritórios').selectOption(r.contratante)
+            } catch (e) {
+              // Contexto que não abre vira achado; as outras rotas seguem.
+              resultado.telas.achados.push({ rota: r.rota, grupo: r.grupo, variante, largura, print: '', regra: 'erro', detalhe: `contexto ${r.contratante || 'mãe'}: ${String(e).slice(0, 160)}` })
+              continue
+            }
             contexto = r.contratante
             await espera(p, 1200)
           }

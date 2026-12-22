@@ -348,7 +348,7 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
   const notas = notasDe(f).length
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm" data-item={f.id}>
-      <button type="button" className="min-w-0 flex-1 basis-64 cursor-pointer text-left" onClick={onAbrir} aria-label={`Abrir ${f.texto}`}>
+      <button type="button" className="min-w-0 basis-full cursor-pointer text-left lg:flex-1 lg:basis-64" onClick={onAbrir} aria-label={`Abrir ${f.texto}`}>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 wrap-break-word">{f.texto}</span>
           {f.tipo !== 'pedido' && <Badge variant="outline">{rotuloTipoItem[f.tipo]}</Badge>}

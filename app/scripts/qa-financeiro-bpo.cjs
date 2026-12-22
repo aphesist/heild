@@ -1,0 +1,175 @@
+// WF-QA-B · Financeiro e BPO em todos os estados: o que a passada de interface prometeu, conferido sobre
+// o banco. Quatro contextos em paralelo, cada um com o seu banco (cerca de um minuto):
+//   vazio     escritório de cenário sem itens: toda aba explica o vazio, sem "NaN", "undefined" nem data inválida;
+//   volume    200 itens: a página tem teto (listas rolam por dentro), "Mostrar mais" anda de 12 em 12;
+//   edição    contrato entre escritórios, alçadas e paralelo editados no lugar, gravados e recusados com motivo;
+//             nenhum botão "Editar" nas abas do Financeiro e do BPO;
+//   toque     no celular, lista que cabe inteira não rola à toa; e a resposta do contato no WhatsApp não vira erro.
+// Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
+//      node scripts/qa-financeiro-bpo.cjs [pasta-das-capturas]
+const { chromium } = require('playwright')
+const { entrar, espera } = require('./lib/entrar.cjs')
+
+const base = process.env.URL_APP || 'http://localhost:6100/'
+const pasta = process.argv[2]
+const financeiro = ['visao', 'contratos', 'cobranca', 'pagar', 'conciliacao', 'caixa', 'resultado'].map((a) => `#/financeiro/${a}`)
+const bpo = ['visao', 'carteira', 'fila', 'rotinas', 'aprovacoes', 'entregas', 'volume', 'rentabilidade', 'configuracao'].map((a) => `#/bpo/${a}?cliente=todos`)
+const quebrado = /\bNaN\b|\bundefined\b|\bnull\b|Invalid Date|\[object Object\]|Infinity/
+
+let falhas = 0
+const ok = (r, m, detalhe = '') => {
+  if (!r) falhas++
+  console.log(`${r ? 'ok   ' : 'FALHA'} ${m}${!r && detalhe ? ` (${detalhe})` : ''}`)
+}
+
+/** O escritório de cenário não vai para o localStorage (200 clientes passam da cota). */
+function naoGuardarCenario() {
+  const guardar = Storage.prototype.setItem
+  Storage.prototype.setItem = function (k, v) {
+    if (!String(k).startsWith('heild:banco:esc-cenario:')) guardar.call(this, k, v)
+  }
+}
+
+async function contexto(b, nome, { viewport = { width: 1440, height: 900 }, toque = false, cenario } = {}, roteiro) {
+  const ctx = await b.newContext({ viewport, ...(toque ? { hasTouch: true, isMobile: true } : {}) })
+  const p = await ctx.newPage()
+  p.setDefaultTimeout(15000)
+  p.setDefaultNavigationTimeout(90000)
+  const erros = []
+  p.on('pageerror', (e) => erros.push(e.message))
+  try {
+    if (cenario) await p.addInitScript(naoGuardarCenario)
+    await entrar(p, base, cenario ? { escritorio: `esc-cenario:${cenario}`, pessoa: /Fernanda ?Lima/ } : {})
+    await roteiro(p)
+  } catch (e) {
+    ok(false, `${nome}: o roteiro parou`, String(e).slice(0, 300))
+    if (pasta) await p.screenshot({ path: `${pasta}/qa-fb-${nome}.png` }).catch(() => {})
+  }
+  ok(!erros.length, `${nome}: nenhum erro de JavaScript`, erros[0])
+  await ctx.close()
+}
+
+const ir = async (p, rota, ms = 1300) => {
+  await p.goto(base + rota)
+  await espera(p, ms)
+}
+/** Confere uma condição até ela valer (o banco e o React levam um instante). */
+const ate = async (f, ms = 8000) => {
+  const fim = Date.now() + ms
+  while (Date.now() < fim) {
+    if (await f().catch(() => false)) return true
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  return false
+}
+
+async function vazio(p) {
+  for (const r of [...financeiro, ...bpo]) {
+    await ir(p, r)
+    const t = await p.locator('main').innerText()
+    ok(!quebrado.test(t), `vazio ${r}: sem texto quebrado`, (t.match(quebrado) || [])[0])
+    // Nenhum card só com o título e a descrição: ou tem conteúdo ou explica o vazio.
+    ok(t.trim().length > 60, `vazio ${r}: a tela se explica`)
+  }
+  await ir(p, '#/financeiro/conciliacao')
+  ok(await p.getByText(/Nenhuma regra ainda/).count(), 'vazio: Regras de categorização explicam de onde vem a primeira')
+}
+
+async function volume(p) {
+  for (const r of ['#/financeiro/contratos', '#/financeiro/cobranca', '#/financeiro/pagar', '#/bpo/carteira?cliente=todos', '#/bpo/fila?cliente=todos', '#/bpo/aprovacoes?cliente=todos', '#/bpo/entregas?cliente=todos']) {
+    await ir(p, r, 2200)
+    const alto = await p.evaluate(() => Math.max(...[...document.querySelectorAll('main, main *')].filter((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.clientHeight > innerHeight * 0.6).map((e) => e.scrollHeight), 0))
+    ok(alto > 0 && alto < 6500, `volume ${r}: 200 itens cabem numa página com teto`, `${alto}px`)
+    const lado = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    ok(lado <= 0, `volume ${r}: nada vaza para o lado`, `${lado}px`)
+  }
+  const mais = p.getByRole('button', { name: /^Mostrar mais \d+$/ }).first()
+  const contagem = p.getByText(/^\d+ de \d+ /).first()
+  const antes = parseInt(await contagem.innerText())
+  await mais.click()
+  ok(await ate(async () => parseInt(await contagem.innerText()) === antes + 12), 'volume: "Mostrar mais" traz mais 12 entregas')
+}
+
+async function edicao(p) {
+  for (const r of [...financeiro, ...bpo]) {
+    await ir(p, r, 1000)
+    const n = await p.locator('main').getByRole('button', { name: /^Editar\b/ }).count()
+    ok(n === 0, `edição ${r}: nenhum botão "Editar"`, `${n}`)
+  }
+  const caixa = () => p.locator('[data-radix-popper-content-wrapper]').last()
+
+  // Alçada no lugar: recusa a que passa da de dois aprovadores e grava a que cabe.
+  await ir(p, '#/financeiro/pagar')
+  await p.getByRole('button', { name: /^Gestor.*alterar$/ }).first().click()
+  const campo = caixa().getByRole('textbox').first()
+  await campo.fill('999999')
+  await caixa().getByRole('button', { name: 'Aplicar' }).click()
+  ok(await ate(async () => (await caixa().getByRole('alert').count()) > 0 || (await caixa().getByText(/máximo/i).count()) > 0), 'edição: alçada acima do teto é recusada com o motivo')
+  await campo.fill('6000')
+  await caixa().getByRole('button', { name: 'Aplicar' }).click()
+  ok(await ate(async () => /6\.000/.test(await p.getByRole('button', { name: /^Gestor.*alterar$/ }).first().innerText())), 'edição: alçada nova fica no lugar')
+
+  // Contrato entre escritórios.
+  await ir(p, '#/bpo/configuracao?cliente=todos')
+  await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).first().click()
+  await p.getByLabel('Contexto do BPO entre escritórios').selectOption('sb-alfa')
+  await espera(p, 1200)
+  await p.getByRole('button', { name: /^SLA por pedido completo/ }).click()
+  await caixa().getByRole('textbox').or(caixa().getByRole('spinbutton')).first().fill('36')
+  await caixa().getByRole('button', { name: 'Aplicar' }).click()
+  ok(await ate(async () => (await p.getByRole('button', { name: /^SLA por pedido completo: 36/ }).count()) > 0), 'edição: SLA do contrato entre escritórios muda no lugar')
+  await p.reload()
+  await espera(p, 2500)
+  ok(await ate(async () => (await p.getByRole('button', { name: /^SLA por pedido completo: 36/ }).count()) > 0), 'edição: o SLA novo continua depois de recarregar')
+}
+
+/** "Limpar" na data: a empresa sai do paralelo e volta à implantação. */
+async function paralelo(p) {
+  await ir(p, '#/bpo/carteira?cliente=todos')
+  await p.getByRole('button', { name: /Ver a ficha BPO de AutoPeças Rota 9/ }).click()
+  const valor = p.getByRole('button', { name: /^Paralelo até/ })
+  await valor.click()
+  await p.getByRole('button', { name: 'Fora do paralelo', exact: true }).click()
+  ok(await ate(async () => /fora do paralelo/.test(await valor.innerText())), 'paralelo: "Fora do paralelo" limpa a data')
+  await p.keyboard.press('Escape')
+  await espera(p, 800)
+  const linha = p.locator('main li', { hasText: 'AutoPeças Rota 9' }).first()
+  ok(await ate(async () => /em implantação/.test(await linha.innerText()) && !/em paralelo/.test(await linha.innerText())), 'paralelo: a carteira mostra "em implantação"')
+}
+
+async function celular(p) {
+  for (const r of ['#/bpo/rentabilidade?cliente=todos', '#/bpo/configuracao?cliente=todos', '#/financeiro/pagar', '#/financeiro/cobranca', '#/financeiro/resultado']) {
+    await ir(p, r)
+    // Sobra de poucos pixels = área de toque passando do fim, não lista longa.
+    const fantasmas = await p.evaluate(() => [...document.querySelectorAll('main [data-area-rolagem="y"]')].filter((e) => { const s = e.scrollHeight - e.clientHeight; return s > 1 && s < 20 }).map((e) => (e.innerText || '').slice(0, 40)))
+    ok(!fantasmas.length, `toque ${r}: nenhuma lista rola à toa`, fantasmas.join(' | '))
+  }
+}
+
+/** O contato responde no WhatsApp: a conversa muda de situação sem aviso de permissão na tela. */
+async function resposta(p) {
+  await ir(p, '#/bpo/aprovacoes?cliente=c2')
+  await p.getByRole('button', { name: 'Lembrar' }).first().click()
+  ok(await ate(async () => (await p.getByText('Vi agora, aprovo depois do almoço.').count()) > 0, 45000), 'resposta: o contato responde no WhatsApp')
+  await espera(p, 600)
+  ok((await p.getByText('Isso não está disponível no app do cliente.').count()) === 0, 'resposta: sem aviso de permissão na tela do escritório')
+}
+
+;(async () => {
+  const b = await chromium.launch()
+  await Promise.all([
+    contexto(b, 'vazio', { cenario: 'i0' }, vazio),
+    contexto(b, 'volume', { cenario: 'i200' }, volume),
+    contexto(b, 'edicao', {}, async (p) => {
+      await edicao(p)
+    }),
+    contexto(b, 'celular', { viewport: { width: 390, height: 844 }, toque: true }, celular),
+    contexto(b, 'resposta', {}, async (p) => {
+      await paralelo(p)
+      await resposta(p)
+    }),
+  ])
+  await b.close()
+  console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo')
+  process.exit(falhas ? 1 : 0)
+})()

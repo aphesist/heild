@@ -16,7 +16,7 @@ import { eventoBpo, repos } from '@/nucleo/repositorios'
 import { irParaPagina } from '@/nucleo/rotas'
 import { SeloTitular } from '../financeiro/pecas'
 import { BotaoErp, brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Regra, TituloBloco, type PropsBpo, ListaRolavel, MostrarMais } from './comum'
-import { aprovadoresPara, dataCurta, dataHora, diasAte, hora, hojeBpo, quando, rotuloModoPagamento, useBpo, type EmpresaVista } from './dados'
+import { aprovadoresPara, dataCurta, dataHora, diasAte, hora, hojeBpo, quando, rotuloModoPagamento, useBpo, useConfigBpo, type EmpresaVista } from './dados'
 import { useAcoesErp } from './FichaEmpresa'
 import { usePedirBpo } from './integrantes'
 import { acaoLigada, avancarEscalonamento, confirmarDadosBancarios, escalonamentoDo, excecoesDa, impressao, limitesDa, loteForaDoSla, modoDoLote, motivoLimiteConferir, motivoLimiteLote, motivoNaoEntraNoLote, nomesPassos, regrasSlaDe, trilhaDoLote } from './regras-s08c'
@@ -37,7 +37,7 @@ type FiltroLotes = 'abertos' | 'decididos' | 'todos'
 function useMotivoConferir() {
   const ctx = useCtxPessoa()
   const { usuario } = useSessao()
-  const { config } = useBpo()
+  const config = useConfigBpo()
   return (c: BpoConta) => repos.bpo.contas.motivoNaoConfere(c, ctx) ?? motivoLimiteConferir(config, usuario.id, c)
 }
 
@@ -249,7 +249,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
 /** Capturar do ERP: o integrante Contas a Pagar lê o espelho e deixa as contas novas em "para conferir". */
 function CapturarDoErp({ e }: { e: EmpresaVista }) {
   const acoes = useAcoesErp(e)
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const ligado = acaoLigada(config, 'i-bpo', 'capturar_erp')
   const motivo = !ligado ? 'O Administrador desligou a captura sozinha do Contas a Pagar (Configuração › Integrantes)' : e.erp.efetiva === 'credencial_vencida' ? `Credencial do ${e.erp.provedor} vencida` : undefined
   return (
@@ -363,7 +363,7 @@ function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: b
   const confirmar = useConfirmar()
   const loja = useLoja()
   const { usuario } = useSessao()
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const podeConfirmarFornecedor = usePode('fornecedor.alterar_dados_bancarios', { cliente_id: e.clienteId })
   const conferidas = e.contas.filter((c) => c.etapa === 'conferida')
   const noLote = e.contas.filter((c) => c.etapa === 'em_lote')
@@ -497,7 +497,7 @@ function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVis
   const confirmar = useConfirmar()
   const pedir = usePedirBpo()
   const { usuario } = useSessao()
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const [trilha, setTrilha] = useState(false)
   const podeEscalar = usePode('pagamento_lote.pedir_aprovacao', { cliente_id: e.clienteId })
   const itens = l.conta_ids.map((id) => e.contas.find((c) => c.id === id)).filter((c): c is BpoConta => !!c)
