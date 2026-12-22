@@ -1,15 +1,15 @@
 import { VazioWidget } from '@/components/widgets/widget'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ArrowClockwiseIcon, ArrowsInLineHorizontalIcon, ChatsCircleIcon, CloudArrowDownIcon, FileArrowUpIcon, FileZipIcon, GearSixIcon, HandPointingIcon, MagnifyingGlassIcon, PackageIcon, PercentIcon, ReceiptIcon, SirenIcon } from '@phosphor-icons/react'
 import { useAgenteS02 } from '@/ambiente/agente-s02'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { EstadoErro, EstadoVazio, SeloDemonstracao, useConfirmar } from '@/components/kit'
+import { EstadoErro, EstadoVazio, SeloDemonstracao, useConfirmar, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
-import { agoraCurto, difParidade, divergenciasAbertas, estadoNotas, mudarNotas, totalXmls, useNotas, useNotasTodos, type EstadoNotas } from '@/dados/s02/notas'
+import { agoraCurto, difParidade, divergenciasAbertas, estadoNotas, mudarNotas, totalXmls, useNotas, useNotasTodos, type CaminhoCaptura, type EstadoNotas, type ModeloDoc } from '@/dados/s02/notas'
 import { hashCurto } from '@/dados/obrigacoes-setor'
 import { banco } from '@/nucleo/banco'
 import { useTabela } from '@/nucleo/react'
@@ -17,7 +17,7 @@ import { servicos } from '@/servicos'
 import { cn } from '@/lib/utils'
 import { IconeSituacao, Linha, Numero, Tabela } from '../Tabela'
 import { contatoDocs, nomeCliente } from './acoes'
-import { GavetaAbrirZip, GavetaConfigurarCaptura, GavetaDivergencia, GavetaRegistrarNfse } from './gavetas'
+import { GavetaAbrirZip, GavetaConfigurarCaptura, GavetaDivergencia, GavetaRegistrarNfse, caminhos, modelos } from './gavetas'
 import { useForcarCaptura, usePodeNotas } from './hooks'
 import { SaudeCaptura } from './saude'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -100,23 +100,65 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
   const cap = useForcarCaptura()
   const trabalhar = useAgenteS02()
   const loja = useLoja()
-  const [editar, setEditar] = useState(false)
+  const { usuario } = useSessao()
+  const [cadastrar, setCadastrar] = useState(false)
   const p = e.perfil
+  // Edição no lugar (fase 6): cada valor do perfil abre o seletor do tipo dele; o evento diz o que mudou.
+  const edita = pode.configurar && e.captura.situacao !== 'sem_configuracao'
+  const gravar = (campo: string, patch: Partial<EstadoNotas['perfil']>) =>
+    mudarNotas(clienteId, (x) => ({ ...x, perfil: { ...x.perfil, ...patch } }), `${usuario.nome} mudou ${campo} na configuração de captura de ${nomeCliente(clienteId)} (NFE-001)`)
+  const exigir = (aviso: string) => (v: string) => (v.trim() ? null : aviso)
   const linhas: {
     item: string
     valor: string
     s: 'ok' | 'atencao' | 'erro' | 'neutro'
+    /** O mesmo valor, editável no lugar. */
+    editor?: ReactNode
   }[] = [
     {
       item: 'CNPJs monitorados',
       valor: p.cnpjs.join(', ') || 'nenhum',
       s: p.cnpjs.length ? 'ok' : 'erro',
+      editor: <ValorEditavel rotulo="CNPJs monitorados" valor={p.cnpjs.join(', ')} vazio="nenhum" config={{ tipo: 'texto', placeholder: 'Separe por vírgula (matriz e filiais)', validar: exigir('Informe ao menos um CNPJ (ou "matriz").') }} onMudar={(v: string) => gravar('os CNPJs monitorados', { cnpjs: v.split(',').map((x) => x.trim()).filter(Boolean) })} />,
     },
-    { item: 'Inscrições', valor: `IE ${p.ies} · IM ${p.ims}`, s: 'ok' },
+    {
+      item: 'Inscrições',
+      valor: `IE ${p.ies} · IM ${p.ims}`,
+      s: 'ok',
+      editor: (
+        <>
+          <span className="inline-flex max-w-full min-w-0 items-baseline gap-1">
+            IE <ValorEditavel rotulo="Inscrição estadual" valor={p.ies} config={{ tipo: 'texto', validar: exigir('Informe a inscrição estadual (ou "isenta").') }} onMudar={(v: string) => gravar('a inscrição estadual', { ies: v.trim() })} />
+          </span>
+          <span className="inline-flex max-w-full min-w-0 items-baseline gap-1">
+            IM <ValorEditavel rotulo="Inscrição municipal" valor={p.ims} config={{ tipo: 'texto' }} onMudar={(v: string) => gravar('a inscrição municipal', { ims: v.trim() })} />
+          </span>
+        </>
+      ),
+    },
     {
       item: 'Modelos e caminho',
       valor: p.modelos.map((m) => `${m} por ${p.caminho[m] ?? '·'}`).join(' · ') || 'nenhum',
       s: p.modelos.length ? 'ok' : 'erro',
+      editor: (
+        <>
+          <ValorEditavel
+            rotulo="Modelos de documento"
+            valor={p.modelos as string[]}
+            vazio="nenhum"
+            config={{ tipo: 'multipla', opcoes: modelos.map((m) => ({ valor: m, rotulo: m })) }}
+            onMudar={(v: string[]) => {
+              if (!v.length) throw new Error('Escolha ao menos um modelo.')
+              gravar('os modelos de documento', { modelos: v as ModeloDoc[] })
+            }}
+          />
+          {p.modelos.map((m) => (
+            <span key={m} className="inline-flex max-w-full min-w-0 items-baseline gap-1">
+              {m} por <ValorEditavel rotulo={`Caminho de ${m}`} valor={p.caminho[m] ?? ''} vazio="escolher" config={{ tipo: 'escolha', opcoes: caminhos.map((c) => ({ valor: c, rotulo: c })) }} onMudar={(v: string) => gravar(`o caminho de ${m}`, { caminho: { ...p.caminho, [m]: v as CaminhoCaptura } })} />
+            </span>
+          ))}
+        </>
+      ),
     },
     {
       item: 'Certificado',
@@ -128,7 +170,12 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
       valor: p.autxml === 'incluido' ? 'escritório incluído' : p.autxml === 'orientado' ? 'cliente orientado, aguardando' : 'escritório fora do autXML',
       s: p.autxml === 'incluido' ? 'ok' : 'atencao',
     },
-    { item: 'E-mail de recepção', valor: p.email_recepcao, s: 'ok' },
+    {
+      item: 'E-mail de recepção',
+      valor: p.email_recepcao,
+      s: 'ok',
+      editor: <ValorEditavel rotulo="E-mail de recepção" valor={p.email_recepcao} config={{ tipo: 'texto', validar: (v) => (/^\S+@\S+\.\S+$/.test(v.trim()) ? null : 'E-mail de recepção inválido.') }} onMudar={(v: string) => gravar('o e-mail de recepção', { email_recepcao: v.trim() })} />,
+    },
     {
       item: 'Situação diária',
       valor: e.captura.situacao === 'parada' ? `parada: ${e.captura.motivo}` : `${e.captura.ultima} · NSU ${fmt(e.captura.nsu)}`,
@@ -166,18 +213,28 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
               .slice(0, 3)
           : linhas
         ).map((l) => (
-          <li key={l.item} className="flex items-center gap-2.5 text-sm">
-            <IconeSituacao s={l.s} />
-            <span className="min-w-0 flex-1 truncate">{l.item}</span>
-            <span className="text-muted-foreground max-w-[55%] shrink-0 truncate text-right text-xs">{l.valor}</span>
+          <li key={l.item} className="flex items-start gap-2.5 text-sm">
+            <span className="flex h-5 items-center">
+              <IconeSituacao s={l.s} />
+            </span>
+            <span className="min-w-0 flex-1 truncate" title={l.item}>
+              {l.item}
+            </span>
+            {edita && l.editor ? (
+              <span className="text-muted-foreground flex max-w-[62%] min-w-0 flex-wrap justify-end gap-x-2.5 gap-y-1 text-right text-xs leading-5">{l.editor}</span>
+            ) : (
+              <span className="text-muted-foreground max-w-[55%] shrink-0 truncate text-right text-xs leading-5" title={l.valor}>
+                {l.valor}
+              </span>
+            )}
           </li>
         ))}
       </ul>
       {t !== 'M' && (
         <div className="mt-auto flex flex-wrap gap-1.5">
-          {pode.configurar && (
-            <Button size="sm" variant="outline" className={botaoAcao} onClick={() => setEditar(true)}>
-              <GearSixIcon /> {e.captura.situacao === 'sem_configuracao' ? 'Cadastrar' : 'Editar'}
+          {pode.configurar && e.captura.situacao === 'sem_configuracao' && (
+            <Button size="sm" variant="outline" className={botaoAcao} onClick={() => setCadastrar(true)}>
+              <GearSixIcon /> Cadastrar
             </Button>
           )}
           {pode.configurar && p.autxml === 'falta' && (
@@ -192,7 +249,7 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
           )}
         </div>
       )}
-      {editar && <GavetaConfigurarCaptura clienteId={clienteId} onFechar={() => setEditar(false)} />}
+      {cadastrar && <GavetaConfigurarCaptura clienteId={clienteId} onFechar={() => setCadastrar(false)} />}
     </div>
   )
 }

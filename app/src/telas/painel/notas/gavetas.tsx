@@ -11,10 +11,10 @@ import { servicos } from '@/servicos'
 import type { CamposLidos } from '@/servicos'
 import { nomeCliente } from './acoes'
 
-const modelos: ModeloDoc[] = ['NF-e', 'NFC-e', 'NFS-e', 'CT-e', 'MDF-e']
-const caminhos: CaminhoCaptura[] = ['DF-e (SEFAZ)', 'autXML', 'ADN (padrão nacional)', 'Prefeitura (robô)', 'E-mail de recepção']
+export const modelos: ModeloDoc[] = ['NF-e', 'NFC-e', 'NFS-e', 'CT-e', 'MDF-e']
+export const caminhos: CaminhoCaptura[] = ['DF-e (SEFAZ)', 'autXML', 'ADN (padrão nacional)', 'Prefeitura (robô)', 'E-mail de recepção']
 
-/** S02-A56 · Cadastrar a configuração de captura (NFE-001): CNPJ, IE, IM, modelos, e-mail de recepção e o caminho de cada documento. */
+/** S02-A56 · Cadastrar a configuração de captura (NFE-001), só para quem ainda não tem (depois, cada valor se edita no widget): CNPJ, IE, IM, modelos, e-mail de recepção e o caminho de cada documento. */
 export function GavetaConfigurarCaptura({ clienteId, onFechar }: { clienteId: string; onFechar: () => void }) {
   const loja = useLoja()
   const { usuario } = useSessao()
