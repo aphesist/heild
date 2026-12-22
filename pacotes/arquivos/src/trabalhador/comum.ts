@@ -1,0 +1,61 @@
+import { comEscritorio, enfileirar, type ContextoExec, type Tx } from '@heild/processos'
+import type { Base } from '../ambiente.ts'
+import { abrirConector, ErroConector, LIMITES_CONECTOR, type ChamadaConector, type ConectorArmazenamento } from '../armazenamento/contrato.ts'
+import { idsDasMarcas, visibilidade, type Marca } from '../regras.ts'
+
+export type L = Record<string, any>
+export const HORA = 3_600_000
+export const DIA = 24 * HORA
+export const VALIDADE = { processamento: 72 * HORA, entrega: 7 * DIA, url_s: 300, pacote: DIA } as const
+
+export const sistema = (escritorio_id: string): ContextoExec => ({ escritorio_id, origem: 'job', ator: { tipo: 'sistema', nome: 'Arquivos' } as ContextoExec['ator'] })
+export const em = <T>(b: Pick<Base, 'sql'>, escritorio_id: string, fn: (tx: Tx) => Promise<T>) => comEscritorio(b.sql, escritorio_id, fn)
+
+/** Documento e parte física numa linha só (`a_*` é a física). */
+export async function carregarDocumento(tx: Tx, id: string, travar = false): Promise<{ doc: L; arq: L } | null> {
+  const [arq] = travar ? await tx`select * from documento_arquivo where id = ${id} for update` : await tx`select * from documento_arquivo where id = ${id}`
+  if (!arq) return null
+  const [doc] = travar ? await tx`select * from documento where id = ${id} for update` : await tx`select * from documento where id = ${id}`
+  return doc ? { doc, arq } : null
+}
+
+/** As marcas de pasta que interessam a um conjunto de documentos, numa consulta. */
+export async function carregarMarcas(tx: Tx, alvos: { pasta: string; cliente_id: string | null }[]): Promise<(id: string) => Marca | undefined> {
+  const ids = [...new Set(alvos.flatMap((a) => (a.cliente_id ? idsDasMarcas(a.pasta, a.cliente_id) : [])))]
+  const linhas = ids.length ? await tx`select id, visivel, area from pasta_visivel where id = any(${ids})` : []
+  const m = new Map(linhas.map((l) => [String(l.id), { visivel: Boolean(l.visivel), area: l.area as string | null }]))
+  return (id) => m.get(id)
+}
+
+export function posicao(doc: L, arq: L, marcas: (id: string) => Marca | undefined) {
+  const v = visibilidade({ cliente_id: doc.cliente_id ?? null, tipo: doc.tipo, origem: doc.origem, pasta: arq.pasta, forcada: arq.visibilidade_forcada ?? null }, marcas)
+  const presa = arq.estado !== 'disponivel' || arq.conferencia === 'cliente_desconhecido' || arq.conferencia === 'cliente_mudou' || Boolean(doc.arquivado_em)
+  return { visivel: doc.origem === 'upload_cliente_app' ? !doc.arquivado_em : !presa && v.visivel, area: v.area }
+}
+
+/** A conexão e a raiz, prontas para o conector (sem credencial: ele a busca no cofre). */
+export async function conectorDaRaiz(b: Base, escritorio_id: string, raiz_id: string): Promise<{ conector: ConectorArmazenamento; raiz: L } | null> {
+  const r = await em(b, escritorio_id, async (tx) => {
+    const [raiz] = await tx`select r.*, c.tipo, clock_timestamp() as agora from raiz_armazenamento r join conexao_armazenamento c on c.escritorio_id = r.escritorio_id and c.id = r.conexao_id where r.id = ${raiz_id} and r.situacao = 'ativa' and c.situacao = 'ativa'`
+    return raiz ?? null
+  })
+  if (!r) return null
+  return { raiz: r, conector: abrirConector({ escritorio_id, conexao_id: r.conexao_id, tipo: r.tipo, raizes: [{ id: r.id, localizacao: r.localizacao, gravaveis: [r.pasta_recebidos, r.pasta_entregas] }] }) }
+}
+
+/** Chama o conector com prazo; o que não for `ErroConector` vira origem fora do ar. */
+export async function comPrazo<T>(ms: number, fn: (c: ChamadaConector) => Promise<T>): Promise<T> {
+  const sinal = AbortSignal.timeout(ms)
+  try {
+    return await fn({ sinal })
+  } catch (causa) {
+    if (causa instanceof ErroConector) throw causa
+    throw new ErroConector('ORIGEM_INDISPONIVEL', 'O armazenamento do escritório não respondeu.', { causa })
+  }
+}
+export const PRAZO = LIMITES_CONECTOR.prazo_obter_ms
+
+export const pedir = (b: Base, tx: Tx, fila: string, dados: object, o: { prioridade?: number; singleton?: string; depois?: number } = {}) => enfileirar(b.boss, tx, fila, dados, o)
+
+/** `tx.json(null)` grava o JSON `null`; aqui, ausência é NULL do banco. */
+export const jsonOuNulo = (tx: Tx, v: unknown) => (v === null || v === undefined ? null : tx.json(v as never))

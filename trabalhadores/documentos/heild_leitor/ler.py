@@ -1,0 +1,201 @@
+"""Do arquivo ao resultado: texto (do PDF ou por OCR), campos, extrato e miniatura."""
+import os
+import re
+import shutil
+import subprocess
+
+from .campos import extrair, vazios
+from .extrato import ler_csv, ler_ofx, ler_texto
+
+PAGINAS_TEXTO = 300
+PAGINAS_OCR = 15
+TETO_TEXTO = 2_000_000
+PIXELS = 40_000_000
+MINIATURA = (400, 566)
+
+
+class NaoLeu(Exception):
+    pass
+
+
+class ComSenha(Exception):
+    pass
+
+
+def _ocr(imagem, pasta: str) -> str:
+    """Tesseract em português. Sem ele instalado, segue sem texto (vira aviso)."""
+    if not shutil.which("tesseract"):
+        raise FileNotFoundError("tesseract")
+    alvo = os.path.join(pasta, "ocr.png")
+    cinza = imagem.convert("L")
+    maior = max(cinza.size)
+    # Foto pequena: o Tesseract lê melhor perto de 300 pontos por polegada (A4 ≈ 3500 px).
+    if maior < 1800:
+        f = min(3, 2400 / maior)
+        cinza = cinza.resize((round(cinza.width * f), round(cinza.height * f)))
+    elif maior > 4500:
+        cinza.thumbnail((4500, 4500))
+    cinza.save(alvo)
+    try:
+        r = subprocess.run(["tesseract", alvo, "stdout", "-l", "por", "--psm", "3", "--dpi", "300"], capture_output=True, timeout=60, check=False)
+        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+    except subprocess.TimeoutExpired:
+        return ""
+    finally:
+        os.unlink(alvo)
+
+
+def _miniatura(imagem, pasta: str) -> bool:
+    m = imagem.convert("RGB")
+    m.thumbnail(MINIATURA)
+    m.save(os.path.join(pasta, "miniatura.webp"), "WEBP", quality=70)
+    return True
+
+
+def _pdf(caminho: str, pasta: str, avisos: list):
+    import pypdfium2 as pdfium
+
+    try:
+        doc = pdfium.PdfDocument(caminho)
+    except pdfium.PdfiumError as e:
+        if "password" in str(e).lower():
+            raise ComSenha from e
+        raise NaoLeu from e
+    total = len(doc)
+    if not total:
+        raise NaoLeu
+    partes, origem, com_ocr, tamanho = [], "nenhuma", 0, 0
+    mini = False
+    lidas = 0
+    for i in range(min(total, PAGINAS_TEXTO)):
+        pagina = doc[i]
+        texto = pagina.get_textpage().get_text_bounded()
+        imagem = None
+
+        def desenhar(escala):
+            l, a = pagina.get_size()
+            # Página gigante de propósito não vira imagem gigante.
+            escala = min(escala, (PIXELS / max(1.0, l * a)) ** 0.5)
+            return pagina.render(scale=escala).to_pil()
+
+        # Página sem texto de verdade é digitalização.
+        if len(re.sub(r"\s", "", texto)) < 20 and com_ocr < PAGINAS_OCR:
+            imagem = desenhar(300 / 72)
+            com_ocr += 1
+            try:
+                lido = _ocr(imagem, pasta)
+            except FileNotFoundError:
+                avisos.append("OCR indisponível nesta máquina")
+                com_ocr = PAGINAS_OCR
+                lido = ""
+            if lido.strip():
+                texto, origem = lido, "ocr"
+        elif texto.strip() and origem == "nenhuma":
+            origem = "pdf"
+        if i == 0:
+            mini = _miniatura(imagem or desenhar(1.2), pasta)
+        partes.append(texto.replace("\r\n", "\n").replace("\r", "\n"))
+        lidas += 1
+        tamanho += len(texto)
+        if tamanho > TETO_TEXTO:
+            break
+    if lidas < total:
+        avisos.append(f"Leu {lidas} de {total} páginas")
+    return "\n\f\n".join(partes), origem, total, lidas, mini
+
+
+def _imagem(caminho: str, pasta: str, avisos: list):
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    Image.MAX_IMAGE_PIXELS = PIXELS
+    try:
+        with Image.open(caminho, formats=("PNG", "JPEG", "WEBP", "TIFF")) as aberta:
+            if aberta.width * aberta.height > PIXELS:
+                raise NaoLeu
+            quadros = min(getattr(aberta, "n_frames", 1), PAGINAS_OCR)
+            total = getattr(aberta, "n_frames", 1)
+            partes, mini = [], False
+            for i in range(quadros):
+                aberta.seek(i)
+                img = ImageOps.exif_transpose(aberta.convert("RGB")) if i or total > 1 else ImageOps.exif_transpose(aberta).convert("RGB")
+                if i == 0:
+                    mini = _miniatura(img, pasta)
+                try:
+                    partes.append(_ocr(img, pasta))
+                except FileNotFoundError:
+                    avisos.append("OCR indisponível nesta máquina")
+                    break
+    except (UnidentifiedImageError, Image.DecompressionBombError, Image.DecompressionBombWarning, SyntaxError) as e:
+        raise NaoLeu from e
+    texto = "\n\f\n".join(partes)
+    return texto, "ocr" if texto.strip() else "nenhuma", total, quadros, mini
+
+
+def _decodificar(b: bytes) -> str:
+    if b[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return b.decode("utf-16", "replace")
+    try:
+        return b.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return b.decode("cp1252", "replace")
+
+
+def _xml(t: str):
+    """NF-e e NFS-e pelas etiquetas (com ou sem prefixo), sem montar a árvore nem resolver entidade."""
+    def tag(*nomes):
+        for n in nomes:
+            m = re.search(rf"<(?:\w+:)?{n}\b[^>]*>\s*([^<]{{1,200}})<", t, re.I)
+            if m:
+                return m[1].strip()
+        return None
+
+    c = vazios()
+    nfse = re.search(r"<(?:\w+:)?(?:CompNfse|InfNfse|infNFSe|NFSe)\b", t)
+    nfe = re.search(r"<(?:\w+:)?(?:infNFe|NFe|nfeProc)\b", t)
+    if not nfse and not nfe:
+        return c, None, 0.0
+    from .campos import cnpj_valido
+
+    c["cnpjs"] = list(dict.fromkeys(n for n in re.findall(r"<(?:\w+:)?CNPJ>\s*(\d{14})\s*<", t, re.I) if cnpj_valido(n)))[:20]
+    d = tag("dhEmi", "dEmi", "DataEmissao", "dhProc")
+    c["data_emissao"] = d[:10] if d and re.match(r"\d{4}-\d{2}-\d{2}", d) else None
+    comp = tag("dCompet", "Competencia")
+    comp = comp or c["data_emissao"]
+    c["competencia"] = comp[:7] if comp and re.match(r"\d{4}-(0[1-9]|1[0-2])", comp) else None
+    v = tag("vNF", "vLiq", "ValorLiquidoNfse", "ValorServicos", "vServ")
+    c["valor_centavos"] = round(float(v) * 100) if v and re.fullmatch(r"\d{1,12}(\.\d{1,4})?", v) else None
+    c["numero"] = (tag("nNF", "nNFSe", "Numero") or "")[:60] or None
+    return c, "nfse" if nfse else "xml", 0.97
+
+
+def ler(entrada: str, pasta: str, tipo: str, extensao: str):
+    avisos: list = []
+    extrato, mini = None, False
+    if tipo == "application/pdf":
+        texto, origem, paginas, lidas, mini = _pdf(entrada, pasta, avisos)
+        campos, tipo_doc, confianca = extrair(texto)
+        if tipo_doc in (None, "extrato"):
+            extrato = ler_texto(texto)
+            # Duas linhas soltas com data e valor não fazem um extrato.
+            if extrato and tipo_doc is None and len(extrato["lancamentos"]) < 3:
+                extrato = None
+    elif tipo.startswith("image/"):
+        texto, origem, paginas, lidas, mini = _imagem(entrada, pasta, avisos)
+        campos, tipo_doc, confianca = extrair(texto)
+    else:
+        with open(entrada, "rb") as f:
+            texto = _decodificar(f.read(20_000_000))
+        origem, paginas, lidas = "arquivo", 1, 1
+        if tipo == "application/xml":
+            campos, tipo_doc, confianca = _xml(texto)
+        else:
+            extrato = ler_ofx(texto) or (ler_csv(texto) if extensao in ("csv", "txt") else None)
+            campos, tipo_doc, confianca = (vazios(), None, 0.0) if extrato or extensao == "ofx" else extrair(texto)
+    if extrato:
+        tipo_doc, confianca = "extrato", 0.95
+        meses = {x["data"][:7] for x in extrato["lancamentos"]}
+        campos["competencia"] = campos["competencia"] or (meses.pop() if len(meses) == 1 else None)
+        campos["valor_centavos"] = None
+    with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8", errors="replace") as f:
+        f.write(texto[:TETO_TEXTO])
+    return {"versao": 1, "origem_texto": origem, "paginas": paginas, "paginas_lidas": lidas, "tipo": tipo_doc, "confianca": confianca, "campos": campos, "extrato": extrato, "miniatura": mini, "avisos": avisos[:20]}

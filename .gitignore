@@ -11,3 +11,8 @@ servidor/.pgdata/
 .env
 .env.*
 servidor/.env*
+
+# Objetos e pasta local da E2 (adaptadores de desenvolvimento) e o cache do Python
+.heild/
+__pycache__/
+.pytest_cache/

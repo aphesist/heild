@@ -1,0 +1,162 @@
+import {
+  bancoAtual,
+  contextoAtual,
+  ErroPermissao,
+  ErroRegra,
+  nomeDoAtor,
+  registrarEvento,
+  Repositorio,
+  type CodigoErro,
+  type Contexto,
+  type Ferramenta,
+  type FerramentaEscrita,
+  type NomeTabela,
+  type Registro,
+  type Transacao,
+} from '@heild/dominio'
+import { autorizarFerramenta, metadadosDoCatalogo, type Alvo } from '@heild/processos'
+import type { z } from 'zod'
+import { areaDoTipo, type Area } from './regras.ts'
+
+/**
+ * A base das escritas da E2. Cada ferramenta é uma operação síncrona que roda DENTRO do executor
+ * da B1 (idempotência, transação, evento na cadeia e job na mesma transação), como as da B5.
+ *
+ * A operação também tem nome em /v1/operacoes; por isso valida a entrada e autoriza por dentro,
+ * sem contar com a rota.
+ */
+
+export type Linha = Registro & Record<string, any>
+
+/** A pessoa do cliente com a conta dela: quem é o login e o que as contas somadas deixam ver. */
+export interface AtorCliente {
+  tipo: 'pessoa_cliente'
+  nome: string
+  cliente_id?: string
+  login_id?: string
+  /** Sem a lista (login de demonstração por empresa), vale como sócio. */
+  areas?: Area[]
+}
+
+export const atorCliente = (ctx: { ator: { tipo: string } }): AtorCliente | null => (ctx.ator.tipo === 'pessoa_cliente' ? (ctx.ator as AtorCliente) : null)
+export const temArea = (a: AtorCliente, ...areas: Area[]) => !a.areas || areas.some((x) => a.areas!.includes(x))
+/** Quem fez, para as tabelas da E2: o login do app ou a conta da equipe. */
+export const quemFez = (ctx: Contexto): string => {
+  const c = atorCliente(ctx)
+  if (c) return c.login_id ?? `cliente:${c.cliente_id}`
+  return ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? ctx.ator.id : 'sistema'
+}
+
+/** O recorte do cliente sobre um documento: só o visível, na área dele, ou o que ele mesmo enviou. */
+export function clienteVeDocumento(a: AtorCliente, d: Record<string, any>): boolean {
+  if (!a.cliente_id || d.cliente_id !== a.cliente_id || d.arquivado_em) return false
+  if (a.login_id && d.extras?.enviado_por_login === a.login_id) return true
+  if (!d.visivel_ao_cliente && d.origem !== 'upload_cliente_app') return false
+  return temArea(a, (d.extras?.area as Area | undefined) ?? areaDoTipo(d.tipo))
+}
+
+/** Que setores do escritório falam com cada área (a mesma tabela da tela do cliente). */
+const AREAS_DO_SETOR: Record<string, Area[]> = {
+  fiscal: ['guias'], notas: ['guias'], contabil: ['guias', 'documentos'], dp: ['folha'], societario: ['societario'], consultor: ['societario'],
+  bpo_financeiro: ['bpo'], bpo: ['bpo'], financeiro_escritorio: ['financeiro'],
+}
+export const clienteVeSetor = (a: AtorCliente, setor: string | null | undefined) => {
+  const l = AREAS_DO_SETOR[setor ?? '']
+  return !l || temArea(a, ...l)
+}
+
+export const obter = (tabela: string, id: string): Linha | undefined => bancoAtual().obter(tabela as NomeTabela, id) as Linha | undefined
+export const gravar = (tx: Transacao, tabela: string, linha: Record<string, unknown>) => tx.gravar(tabela as NomeTabela, linha as never)
+export const agora = () => new Date().toISOString()
+export const erro = (codigo: CodigoErro, mensagem: string) => new ErroRegra(mensagem, codigo)
+export const naoEncontrei = (o: string) => erro('NAO_ENCONTRADO', `Não encontrei ${o}.`)
+
+const meta = (nome: string, m: Partial<Ferramenta>): Ferramenta => metadadosDoCatalogo(nome) ?? { nome, modulo: 'arquivos', nivel: 'executar', setor: 'geral', ...m }
+
+/** A aprovação (cartão para o integrante) é a do repositório: aprovar o cartão executa a mesma chamada. */
+class Porta extends Repositorio<'documento'> {
+  conferir(ferramenta: string, alvo: Alvo & { id?: string }) {
+    this.autorizar(ferramenta, alvo as never, {})
+  }
+}
+const porta = new Porta(bancoAtual, { tabela: 'documento', prefixo: 'doc', artigo: 'o documento', ferramentas: { criar: 'documento.registrar', atualizar: 'documento.atualizar' }, exclusao: 'proibida', rotulo: () => '', alvo: (r) => ({ cliente_id: r.cliente_id ?? null, setor_id: (r as Alvo).setor_id ?? null }) })
+
+export interface ChamadaEscrita {
+  ctx: Contexto
+  cliente: AtorCliente | null
+  quem: string
+  nome: string
+  /** Confere a permissão sobre o alvo (setor, carteira e, para o cliente, a empresa dele). */
+  autorizar(alvo?: Alvo & { id?: string }): void
+  /** O documento, se quem chama pode vê-lo; senão, "não encontrei" (sem dizer que existe). */
+  documento(id: string): Linha
+  evento(tx: Transacao, e: { texto: string; ref: string; cliente_id?: string | null; setor_id?: string | null; resumo?: Record<string, unknown>; nome?: string; interno?: boolean }): void
+}
+
+export const ferramentas: FerramentaEscrita[] = []
+export const operacoes: { nome: string; metodo: string; repositorio: { regras: { ferramentas: Record<string, string> }; executar: (e: unknown) => unknown } }[] = []
+const metas = new Map<string, Ferramenta>()
+
+export function definirEscrita<E extends z.ZodObject>(d: {
+  nome: string
+  descricao: string
+  entrada: E
+  /** Só para nome fora do catálogo do app. */
+  meta?: Partial<Ferramenta>
+  erros?: CodigoErro[]
+  /** `cliente`: só o app do cliente chama. `equipe`: só gente da equipe (nunca integrante). */
+  so?: 'cliente' | 'equipe'
+  exposta_mcp?: boolean
+  executar: (e: z.output<E>, c: ChamadaEscrita) => Record<string, unknown>
+}) {
+  const m = meta(d.nome, { ...d.meta, ...(d.so === 'cliente' ? { exposta_ao_cliente: true } : {}) })
+  metas.set(d.nome, m)
+  const operacao = `arquivos.${d.nome}`
+  ferramentas.push({
+    tipo: 'escrita', nome: d.nome, versao: 1, descricao_modelo: d.descricao, entrada: d.entrada.strict(), erros: d.erros ?? [],
+    exposta_mcp: d.exposta_mcp ?? !d.so,
+    chamada: (e) => ({ operacao, argumentos: [e] }),
+  } as FerramentaEscrita)
+  operacoes.push({
+    nome: operacao,
+    metodo: 'executar',
+    repositorio: {
+      regras: { ferramentas: {} },
+      executar: (bruta) => {
+        const lida = d.entrada.strict().safeParse(bruta)
+        if (!lida.success) throw erro('ENTRADA_INVALIDA', lida.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+        const ctx = contextoAtual()
+        const cliente = atorCliente(ctx)
+        if (d.so === 'cliente' && !cliente) throw new ErroPermissao(d.nome, 'Isso é do app do cliente.')
+        if (d.so === 'equipe' && ctx.ator.tipo !== 'pessoa') throw new ErroPermissao(d.nome, 'Só uma pessoa da equipe faz isso.')
+        const c: ChamadaEscrita = {
+          ctx, cliente, quem: quemFez(ctx), nome: d.nome,
+          autorizar(alvo = {}) {
+            if (cliente && alvo.cliente_id !== undefined && alvo.cliente_id !== cliente.cliente_id) throw new ErroPermissao(d.nome, 'Isso não está disponível no app do cliente.')
+            if (metadadosDoCatalogo(d.nome)) return porta.conferir(d.nome, alvo)
+            const r = autorizarFerramenta(ctx, m, alvo)
+            if (!r.permitido) throw new ErroPermissao(d.nome, r.motivo)
+          },
+          documento(id) {
+            const doc = obter('documento', id)
+            if (!doc || (cliente && !clienteVeDocumento(cliente, doc))) throw naoEncontrei('esse documento')
+            c.autorizar({ cliente_id: doc.cliente_id ?? null, id })
+            return doc
+          },
+          evento(tx, e) {
+            registrarEvento(tx, ctx, {
+              nome: e.nome ?? d.nome, ferramenta: d.nome, nivel: m.nivel, texto: `${nomeDoAtor(ctx.ator)} ${e.texto}`, resultado_ref: e.ref,
+              cliente_id: e.cliente_id ?? null, setor_id: e.setor_id ?? null, visivel_na_linha_do_tempo: !e.interno,
+              argumentos_resumo: { ...e.resumo, ...(cliente?.login_id ? { login_id: cliente.login_id } : {}) },
+            })
+          },
+        }
+        // Quem não pode a ferramenta para aqui, antes de qualquer leitura.
+        if (cliente && !m.exposta_ao_cliente) throw new ErroPermissao(d.nome, 'Isso não está disponível no app do cliente.')
+        return d.executar(lida.data as z.output<E>, c)
+      },
+    },
+  })
+}
+
+export const metaDaFerramenta = (nome: string) => metas.get(nome)

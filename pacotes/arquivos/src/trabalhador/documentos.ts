@@ -1,0 +1,267 @@
+import { createHash, randomUUID } from 'node:crypto'
+import type { Tx } from '@heild/processos'
+import type { Base } from '../ambiente.ts'
+import { ErroConector } from '../armazenamento/contrato.ts'
+import { FILAS_ARQUIVOS as F, type JobDocumento, type JobRecalcular } from '../filas.ts'
+import { chaveDoObjeto, exigirChaveDoEscritorio } from '../objetos/contrato.ts'
+import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
+import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
+import { legivel, LeituraFalhou } from './leitor.ts'
+
+export const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
+const depoisDe = (ms: number) => new Date(Date.now() + ms).toISOString()
+
+/** Conta como o documento atual: troca o anterior e tira as cópias dele. */
+export async function substituirAnterior(tx: Tx, doc: L) {
+  if (!doc.versao_de) return
+  await tx`update documento set arquivado_em = now(), visivel_ao_cliente = false, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ substituido_por: doc.id })} where id = ${doc.versao_de} and arquivado_em is null`
+}
+
+/* ---------- 1. Conferir o que subiu ---------- */
+
+export async function conferir(b: Base, j: JobDocumento) {
+  const x = await em(b, j.escritorio_id, async (tx) => {
+    const r = await carregarDocumento(tx, j.documento_id)
+    const [envio] = await tx`select sha256_declarado from envio_arquivo where documento_id = ${j.documento_id}`
+    return r && { ...r, envio }
+  })
+  if (!x || x.arq.estado !== 'aguardando_conferencia' || !x.arq.chave_processamento) return
+  exigirChaveDoEscritorio(x.arq.chave_processamento, j.escritorio_id)
+  const bytes = await b.objetos.ler(x.arq.chave_processamento, TAMANHO_MAXIMO)
+  const hash = bytes ? sha(bytes) : null
+  const motivo = !bytes
+    ? 'O arquivo não chegou. Envie de novo.'
+    : bytes.length !== Number(x.doc.tamanho_bytes)
+      ? 'O arquivo chegou incompleto. Envie de novo.'
+      : x.envio?.sha256_declarado && x.envio.sha256_declarado !== hash
+        ? 'O arquivo chegou diferente do original. Envie de novo.'
+        : !conteudoConfere(x.doc.mime, bytes)
+          ? 'O conteúdo não é do tipo que o nome do arquivo diz.'
+          : null
+  await em(b, j.escritorio_id, async (tx) => {
+    const r = await carregarDocumento(tx, j.documento_id, true)
+    if (!r || r.arq.estado !== 'aguardando_conferencia') return
+    const { doc, arq } = r
+    const base = { cliente_id: doc.cliente_id, resultado_ref: doc.id, nivel: 'executar' as const, resultado: 'ok' as const }
+    if (motivo) {
+      await tx`update documento_arquivo set estado = 'recusado', motivo_recusa = ${motivo}, gravacao = 'nao_pedida', leitura_estado = 'sem_leitor', processamento_expira_em = now() where id = ${doc.id}`
+      await tx`update documento set hash_sha256 = 'recusado', visivel_ao_cliente = false, arquivado_em = now(), extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ recusado: motivo })} where id = ${doc.id}`
+      await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.recusado', ferramenta: 'documento.registrar', texto: `Recusou ${doc.nome_arquivo}: ${motivo}`, argumentos_resumo: { motivo } })
+      return
+    }
+    const p = posicao(doc, { ...arq, estado: 'disponivel' }, await carregarMarcas(tx, [{ pasta: arq.pasta, cliente_id: doc.cliente_id }]))
+    const [igual] = await tx`select id from documento where hash_sha256 = ${hash!} and cliente_id is not distinct from ${doc.cliente_id} and id <> ${doc.id} and arquivado_em is null order by criado_em limit 1`
+    await tx`update documento_arquivo set estado = 'disponivel' where id = ${doc.id}`
+    await tx`update documento set hash_sha256 = ${hash!}, visivel_ao_cliente = ${p.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, ...(igual ? { igual_a: igual.id } : {}) })} where id = ${doc.id}`
+    await substituirAnterior(tx, doc)
+    await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.conferido', ferramenta: 'documento.registrar', texto: `Conferiu ${doc.nome_arquivo}`, argumentos_resumo: { hash, visivel_ao_cliente: p.visivel, igual_a: igual?.id ?? null } })
+    await pedir(b, tx, F.ler, j, { singleton: doc.id, prioridade: 20 })
+    await pedir(b, tx, F.gravarOrigem, j, { singleton: doc.id, prioridade: 20 })
+  })
+}
+
+/* ---------- 2. Ler: texto, campos e miniatura ---------- */
+
+export async function ler(b: Base, j: JobDocumento) {
+  const x = await em(b, j.escritorio_id, (tx) => carregarDocumento(tx, j.documento_id))
+  if (!x || x.arq.estado !== 'disponivel' || x.arq.leitura_estado !== 'pendente') return
+  const { doc, arq } = x
+  if (!legivel(doc.mime) || Number(doc.tamanho_bytes) > TAMANHO_MAXIMO) {
+    await em(b, j.escritorio_id, (tx) => tx`update documento_arquivo set leitura_estado = 'sem_leitor', texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(doc.nome_arquivo)}), 'A') where id = ${doc.id}`)
+    return
+  }
+  const chave = arq.chave_processamento ?? arq.chave_entrega
+  if (chave) exigirChaveDoEscritorio(chave, j.escritorio_id)
+  const bytes = chave ? await b.objetos.ler(chave, TAMANHO_MAXIMO) : null
+  if (!bytes) {
+    if (arq.raiz_id && arq.id_externo) await buscarOrigem(b, { ...j, para: 'leitura' })
+    return
+  }
+  let lido: Awaited<ReturnType<Base['leitor']['ler']>> = null
+  let falha: string | null = null
+  try {
+    lido = await b.leitor.ler({ bytes, tipo_conteudo: doc.mime, nome: doc.nome_arquivo })
+  } catch (e) {
+    if (!(e instanceof LeituraFalhou)) throw e
+    falha = e.message
+  }
+  // O nome leva o hash: reprocessar grava por cima do mesmo objeto.
+  const chaveTexto = lido?.texto ? chaveDoObjeto('texto', j.escritorio_id, `${doc.id}/${doc.hash_sha256.slice(0, 16)}.txt`) : null
+  const chaveMini = lido?.miniatura ? chaveDoObjeto('miniatura', j.escritorio_id, `${doc.id}/${doc.hash_sha256.slice(0, 16)}.webp`) : null
+  if (chaveTexto) await b.objetos.gravar(chaveTexto, Buffer.from(lido!.texto), 'text/plain; charset=utf-8')
+  if (chaveMini) await b.objetos.gravar(chaveMini, lido!.miniatura!, 'image/webp')
+
+  await em(b, j.escritorio_id, async (tx) => {
+    const r = await carregarDocumento(tx, j.documento_id, true)
+    if (!r || r.arq.leitura_estado !== 'pendente') return
+    const l = lido?.leitura
+    // O leitor só preenche o que ninguém disse: tipo "outro" e competência vazia.
+    const tipo = l?.tipo && r.doc.tipo === 'outro' && l.confianca >= 0.8 ? l.tipo : r.doc.tipo
+    const competencia = r.doc.competencia ?? (l && l.confianca >= 0.8 ? competenciaDaTela(competenciaIso(l.campos.competencia)) : null)
+    const pasta = tipo !== r.doc.tipo && !r.arq.pasta_fixada && !r.arq.id_externo && r.doc.origem !== 'upload_cliente_app' && r.arq.gravacao !== 'gravado' ? pastaDoTipo(tipo) : r.arq.pasta
+    const p = posicao({ ...r.doc, tipo }, { ...r.arq, pasta }, await carregarMarcas(tx, [{ pasta, cliente_id: r.doc.cliente_id }]))
+    const campos = l && {
+      ...(l.campos.data_emissao ? { data_emissao: l.campos.data_emissao } : {}), ...(l.campos.vencimento ? { vencimento: l.campos.vencimento } : {}), ...(l.campos.valor_centavos !== null ? { valor_centavos: l.campos.valor_centavos } : {}),
+      ...(l.campos.competencia ? { periodo_referencia: l.campos.competencia } : {}), ...(lido!.texto ? { texto_extraido: lido!.texto.slice(0, 2000) } : {}),
+    }
+    await tx`update documento_arquivo set leitura_estado = ${falha ? 'falhou' : 'lida'}, leitura = ${tx.json((l ?? { erro: falha }) as never)}, lida_em = now(), pasta = ${pasta}, chave_texto = ${chaveTexto}, chave_miniatura = ${chaveMini},
+      texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(r.doc.nome_arquivo)}), 'A') || to_tsvector('portuguese', ${(lido?.texto ?? '').slice(0, 400_000)}) where id = ${doc.id}`
+    await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${p.visivel}, metadados = coalesce(metadados, '{}'::jsonb) || ${tx.json((campos ?? {}) as never)},
+      extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: falha ? 'falhou' : 'lida' })} where id = ${doc.id}`
+    await b.eventos.gravar(tx, sistema(j.escritorio_id), {
+      nome: 'documento.registrar_leitura', ferramenta: 'documento.registrar_leitura', nivel: 'executar', resultado: 'ok', texto: falha ? `Não conseguiu ler ${doc.nome_arquivo}: ${falha}` : `Leu ${doc.nome_arquivo}`, cliente_id: doc.cliente_id, resultado_ref: doc.id,
+      argumentos_resumo: { origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0 },
+    })
+    // O gatilho que classifica a competência (B2) espera o documento já com o texto lido. Só o que
+    // chegou por envio: a primeira varredura traz o arquivo inteiro do escritório de uma vez.
+    if (doc.cliente_id && !competencia && r.doc.origem !== 'nuvem_escritorio') {
+      await b.eventos.gravar(tx, sistema(j.escritorio_id), { nome: 'documento.criar', ferramenta: 'documento.registrar', nivel: 'executar', resultado: 'ok', texto: `Recebeu ${doc.nome_arquivo}`, cliente_id: doc.cliente_id, resultado_ref: doc.id, argumentos_resumo: { documento_id: doc.id } })
+    }
+  })
+}
+/** O nome sem os sinais que grudam as palavras (`guia_das-10.pdf` → `guia das 10 pdf`). */
+const pesquisavel = (nome: string) => nome.replace(/[_\-.()[\]]+/g, ' ')
+
+/* ---------- 3. Gravar o original no armazenamento do escritório ---------- */
+
+export async function gravarOrigem(b: Base, j: JobDocumento) {
+  const x = await em(b, j.escritorio_id, async (tx) => {
+    const r = await carregarDocumento(tx, j.documento_id, true)
+    if (!r || r.arq.estado !== 'disponivel' || r.arq.gravacao !== 'pendente' || !r.arq.chave_processamento) return null
+    const [raiz] = await tx`select r.id, r.pasta_recebidos, r.pasta_entregas from raiz_armazenamento r join conexao_armazenamento c on c.escritorio_id = r.escritorio_id and c.id = r.conexao_id
+      where c.principal and c.situacao = 'ativa' and r.situacao = 'ativa' order by r.criado_em, r.id limit 1`
+    if (!raiz) return null
+    const [cliente] = r.doc.cliente_id ? await tx`select nome, documento from cliente where id = ${r.doc.cliente_id}` : []
+    const dono = cliente ? { nome: String(cliente.nome), documento: String(cliente.documento ?? '') } : null
+    const nome = nomeSeguro(r.doc.nome_arquivo)
+    const mes = competenciaIso(r.doc.competencia) ?? new Date(r.doc.criado_em).toISOString().slice(0, 7)
+    const caminho = r.doc.origem === 'upload_cliente_app' ? `${raiz.pasta_recebidos}/${pastaDoCliente(dono)}/${mes}/${nome}` : `${raiz.pasta_entregas}/${caminhoNaArvore({ cliente: dono, competencia: r.doc.competencia, pasta: r.arq.pasta, nome })}`
+    // Anota o destino antes de gravar: a varredura que passar no meio reconhece o arquivo.
+    await tx`update documento_arquivo set raiz_id = ${raiz.id}, caminho_origem = ${caminho} where id = ${r.doc.id}`
+    return { ...r, raiz_id: String(raiz.id), caminho }
+  })
+  if (!x) return
+  exigirChaveDoEscritorio(x.arq.chave_processamento, j.escritorio_id)
+  try {
+    const c = await conectorDaRaiz(b, j.escritorio_id, x.raiz_id)
+    if (!c) return
+    const origem = await b.objetos.assinarGet({ chave: x.arq.chave_processamento, validade_s: VALIDADE.url_s, tipo_conteudo: x.doc.mime })
+    const g = await comPrazo(60_000, (o) => c.conector.gravar({ raiz_id: x.raiz_id, caminho: x.caminho, origem, tamanho: Number(x.doc.tamanho_bytes), sha256: x.doc.hash_sha256, tipo_conteudo: x.doc.mime }, o))
+    await em(b, j.escritorio_id, async (tx) => {
+      const r = await carregarDocumento(tx, j.documento_id, true)
+      if (!r || r.arq.gravacao !== 'pendente') return
+      // Se a varredura criou outra entrada para este mesmo arquivo, ela sai: a de verdade é esta.
+      const outras = await tx`update documento_arquivo set id_externo = null, raiz_id = null, leitura_estado = 'sem_leitor' where raiz_id = ${x.raiz_id} and id_externo = ${g.item.id_externo} and id <> ${x.doc.id} and gravacao = 'nao_pedida' returning id`
+      if (outras.length) await tx`update documento set arquivado_em = now(), visivel_ao_cliente = false, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ substituido_por: x.doc.id })} where id = any(${outras.map((o) => String(o.id))})`
+      const [jaTem] = await tx`select id from documento_arquivo where raiz_id = ${x.raiz_id} and id_externo = ${g.item.id_externo} and id <> ${x.doc.id}`
+      const conflito = g.situacao === 'com_sufixo'
+      await tx`update documento_arquivo set gravacao = 'gravado', gravacao_erro = null, id_externo = ${jaTem ? null : g.item.id_externo}, caminho_origem = ${g.item.caminho}, versao_externa = ${g.item.versao_externa}, modificado_em = ${g.item.modificado_em},
+        conferencia = ${r.arq.conferencia ?? (conflito ? 'conflito' : null)}, conferencia_detalhe = ${jsonOuNulo(tx, conflito && !r.arq.conferencia ? { pedido: x.caminho, gravado: g.item.caminho } : r.arq.conferencia_detalhe)} where id = ${x.doc.id}`
+      await tx`update documento set backend_id = ${`arq:${x.raiz_id}`}, caminho = ${g.item.caminho} where id = ${x.doc.id}`
+      await b.eventos.gravar(tx, sistema(j.escritorio_id), { nome: 'documento.gravado', ferramenta: 'documento.registrar', nivel: 'executar', resultado: 'ok', texto: `Gravou ${x.doc.nome_arquivo} no armazenamento do escritório${conflito ? ', ao lado de outro com o mesmo nome' : ''}`, cliente_id: x.doc.cliente_id, resultado_ref: x.doc.id, argumentos_resumo: { situacao: g.situacao } })
+    })
+  } catch (e) {
+    if (!(e instanceof ErroConector)) throw e
+    await em(b, j.escritorio_id, async (tx) => {
+      await tx`update documento_arquivo set gravacao_erro = ${e.codigo}, gravacao = ${e.repetivel ? 'pendente' : 'falhou'} where id = ${j.documento_id} and gravacao = 'pendente'`
+      if (!e.repetivel) await b.eventos.gravar(tx, sistema(j.escritorio_id), { nome: 'documento.gravacao_falhou', ferramenta: 'documento.registrar', nivel: 'executar', resultado: 'erro', texto: `Não gravou ${x.doc.nome_arquivo} no armazenamento: ${e.message}`, cliente_id: x.doc.cliente_id, resultado_ref: x.doc.id, argumentos_resumo: { codigo: e.codigo } })
+    })
+    // Fora do ar: a fila repete com espera crescente, e a varredura seguinte pede de novo.
+    if (e.repetivel) throw e
+  }
+}
+
+/* ---------- 4. Buscar o original sob demanda ---------- */
+
+export interface JobBuscar extends JobDocumento {
+  para: 'entrega' | 'leitura' | 'pacote'
+}
+
+/** Devolve a chave da cópia, ou nulo com o motivo gravado em `busca_erro`. */
+export async function buscarOrigem(b: Base, j: JobBuscar): Promise<string | null> {
+  const x = await em(b, j.escritorio_id, (tx) => carregarDocumento(tx, j.documento_id))
+  if (!x || x.arq.estado !== 'disponivel') return null
+  const { doc, arq } = x
+  const pronta = copiaValida(arq)
+  if (pronta) {
+    if (j.para === 'leitura' && arq.leitura_estado === 'pendente') await em(b, j.escritorio_id, (tx) => pedir(b, tx, F.ler, { escritorio_id: j.escritorio_id, documento_id: doc.id }, { singleton: doc.id }))
+    return pronta
+  }
+  if (!arq.raiz_id || !arq.id_externo) return null
+  const processamento = j.para === 'leitura'
+  const chave = chaveDoObjeto(processamento ? 'processamento' : 'entrega', j.escritorio_id, `${doc.id}/${randomUUID()}`)
+  try {
+    const c = await conectorDaRaiz(b, j.escritorio_id, arq.raiz_id)
+    if (!c) throw new ErroConector('ORIGEM_INDISPONIVEL', 'A conexão com o armazenamento está pausada.')
+    const destino = await b.objetos.assinarPut({ chave, tipo_conteudo: doc.mime, validade_s: VALIDADE.url_s })
+    await comPrazo(PRAZO, (s) => c.conector.obter({ raiz_id: arq.raiz_id, id_externo: arq.id_externo, caminho: arq.caminho_origem, destino, tamanho_maximo: TAMANHO_MAXIMO }, s))
+    // O hash é sobre o que chegou; o que o conector diz não vale como prova.
+    const bytes = await b.objetos.ler(chave, TAMANHO_MAXIMO)
+    if (!bytes) throw new ErroConector('TRANSFERENCIA_FALHOU', 'A cópia não chegou.')
+    const hash = sha(bytes)
+    const conhecido = /^[0-9a-f]{64}$/.test(doc.hash_sha256)
+    if (conhecido && hash !== doc.hash_sha256) {
+      // Mudou na origem desde a última varredura: vira versão nova pelo índice, nunca troca calada.
+      await em(b, j.escritorio_id, (tx) => pedir(b, tx, F.varrer, { escritorio_id: j.escritorio_id, raiz_id: arq.raiz_id }, { singleton: `${j.escritorio_id}:${arq.raiz_id}` }))
+      throw new ErroConector('CONTEUDO_DIVERGENTE', 'O arquivo mudou no armazenamento do escritório.')
+    }
+    if (!conteudoConfere(doc.mime, bytes)) throw new ErroConector('SEM_PERMISSAO', 'O conteúdo não é do tipo que o nome do arquivo diz.')
+    await em(b, j.escritorio_id, async (tx) => {
+      if (!conhecido) await tx`update documento set hash_sha256 = ${hash}, tamanho_bytes = ${bytes.length} where id = ${doc.id} and hash_sha256 = ${doc.hash_sha256}`
+      if (processamento) await tx`update documento_arquivo set chave_processamento = ${chave}, processamento_expira_em = ${depoisDe(VALIDADE.processamento)}, bytes_ausentes_desde = null, busca_erro = null, busca_erro_em = null where id = ${doc.id}`
+      else await tx`update documento_arquivo set chave_entrega = ${chave}, entrega_expira_em = ${depoisDe(VALIDADE.entrega)}, bytes_ausentes_desde = null, busca_erro = null, busca_erro_em = null where id = ${doc.id}`
+      if (arq.leitura_estado === 'pendente') await pedir(b, tx, F.ler, { escritorio_id: j.escritorio_id, documento_id: doc.id }, { singleton: doc.id })
+    })
+    return chave
+  } catch (e) {
+    await b.objetos.apagar(chave).catch(() => {})
+    if (!(e instanceof ErroConector)) throw e
+    await em(b, j.escritorio_id, (tx) => tx`update documento_arquivo set busca_erro = ${e.codigo}, busca_erro_em = now(),
+      bytes_ausentes_desde = ${e.codigo === 'ARQUIVO_NAO_ENCONTRADO' ? (arq.bytes_ausentes_desde ?? new Date().toISOString()) : arq.bytes_ausentes_desde}, leitura_estado = ${processamento && !e.repetivel ? 'falhou' : arq.leitura_estado} where id = ${doc.id}`)
+    // Quem espera na tela pede de novo; a leitura em segundo plano repete sozinha.
+    if (processamento && e.repetivel) throw e
+    return null
+  }
+}
+
+/** A cópia que ainda serve. Sobram 10 minutos: a URL vale 5, e ninguém apaga no meio. */
+export function copiaValida(arq: L): string | null {
+  const limite = Date.now() + HORA / 6
+  if (arq.chave_entrega && new Date(arq.entrega_expira_em).getTime() > limite) return arq.chave_entrega
+  // Sem o original gravado, a cópia de processamento é a única e não vence.
+  if (arq.chave_processamento && (arq.gravacao === 'pendente' || arq.gravacao === 'falhou' || new Date(arq.processamento_expira_em).getTime() > limite)) return arq.chave_processamento
+  return null
+}
+
+/* ---------- 5. A marca da pasta mudou ---------- */
+
+export async function recalcular(b: Base, j: JobRecalcular): Promise<number> {
+  let depois = ''
+  let mudados = 0
+  for (;;) {
+    const n = await em(b, j.escritorio_id, async (tx) => {
+      const ls = await tx`select a.id, a.pasta, a.estado, a.conferencia, a.visibilidade_forcada, d.cliente_id, d.tipo, d.origem, d.arquivado_em, d.visivel_ao_cliente, d.extras from documento_arquivo a join documento d on d.escritorio_id = a.escritorio_id and d.id = a.id
+        where a.id > ${depois} and d.cliente_id is not null and d.arquivado_em is null ${j.cliente_id ? tx`and d.cliente_id = ${j.cliente_id}` : tx``} order by a.id limit 500 for update of a, d`
+      if (!ls.length) return 0
+      const marcas = await carregarMarcas(tx, ls.map((l) => ({ pasta: l.pasta, cliente_id: l.cliente_id })))
+      const grupos = new Map<string, { ids: string[]; visivel: boolean; area: string }>()
+      for (const l of ls) {
+        const p = posicao(l, l, marcas)
+        if (p.visivel === l.visivel_ao_cliente && p.area === l.extras?.area) continue
+        const k = `${p.visivel}|${p.area}`
+        const g = grupos.get(k) ?? { ids: [], ...p }
+        g.ids.push(l.id)
+        grupos.set(k, g)
+      }
+      for (const g of grupos.values()) {
+        await tx`update documento set visivel_ao_cliente = ${g.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: g.area })} where id = any(${g.ids})`
+        mudados += g.ids.length
+      }
+      depois = ls.at(-1)!.id
+      return ls.length
+    })
+    if (n < 500) break
+  }
+  if (mudados) await em(b, j.escritorio_id, (tx) => b.eventos.gravar(tx, sistema(j.escritorio_id), { nome: 'pasta.visibilidade_aplicada', ferramenta: 'pasta.definir_visibilidade', nivel: 'executar', resultado: 'ok', texto: `Aplicou a mudança de visibilidade em ${mudados} ${mudados === 1 ? 'documento' : 'documentos'}`, cliente_id: j.cliente_id, argumentos_resumo: { documentos: mudados } }))
+  return mudados
+}

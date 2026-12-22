@@ -92,7 +92,10 @@ export const PaginaItensEsquema = z.object({
   itens: z.array(ItemOrigemEsquema).max(LIMITES_CONECTOR.itens_por_pagina),
   /** Nulo na última página. */
   proximo: z.string().max(4000).nullable(),
-  /** Só na última página: de onde `mudancas` continua. Vale para o estado do INÍCIO da listagem. */
+  /**
+   * Só na última página: de onde `mudancas` continua. Vale para o estado do INÍCIO da listagem.
+   * Nulo na última página: a origem não avisa mudança, e cada varredura é uma listagem inteira.
+   */
   cursor_mudancas: z.string().max(4000).nullable(),
 })
 export type PaginaItens = z.infer<typeof PaginaItensEsquema>

@@ -1,0 +1,6 @@
+# O que o leitor importa (mais o Tesseract com o idioma por, do sistema).
+pillow>=11,<13
+pypdfium2>=4.30,<6
+# Só dos testes (geram os exemplos).
+pytest>=8
+reportlab>=4
