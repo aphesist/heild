@@ -218,6 +218,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    * Põe no cache as linhas que o servidor mandou, menos as que ainda têm comando na fila: a versão
    * intermediária apagaria da tela o que a pessoa acabou de fazer (e o próximo clique partiria do
    * valor velho). Elas esperam em `adiadas` e entram quando o último comando da linha é respondido.
+   * E nada volta no tempo: uma leitura pedida antes pode chegar depois da resposta da edição seguinte.
+   * `versao_linha` vem de uma sequência só, que nunca recua (nem ao restaurar a demonstração).
    */
   const adiadas = new Map<string, { tabela: NomeTabela; linha: Registro }>()
   const versaoDa = (l: Registro) => Number((l as Registro & { versao_linha?: number }).versao_linha ?? 0)
@@ -234,8 +236,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     adiadas.clear()
     const prontas: { tabela: NomeTabela; linha: Registro }[] = []
     for (const [k, l] of todas) {
+      const naTela = banco.obter(l.tabela, l.linha.id) as Registro | undefined
       if (naFila.has(k)) adiadas.set(k, l)
-      else prontas.push(l)
+      else if (!naTela || versaoDa(l.linha) >= versaoDa(naTela)) prontas.push(l)
     }
     banco.aplicarDoServidor(prontas, removidas)
   }

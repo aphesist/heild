@@ -31,7 +31,7 @@ No modo local nada muda: continua simulado.
 - **Suposições antes de enviar** (`hooks/useSuposicoes.ts`). `assistente.prever_suposicoes` 350 ms depois da última tecla; tecla nova cancela a chamada anterior.
 - **Lacunas** (`compostos/resposta-heild.tsx`). `assistente.preencher_lacuna` com o valor no formato do contrato; a bolha acompanha o rascunho até o fim.
 - **Chats com o Assistente e os integrantes.** A mensagem guarda só o id do pedido; o texto, as suposições e as lacunas vêm de `heild.resposta@2` e aparecem como o integrante escreveu.
-- **Fila do adaptador** (`nucleo/banco/api.ts`). A resposta do servidor a um comando apagava da tela a edição seguinte que ainda estava na fila (aparecia na s06 e na s08d). As linhas tocadas por comando pendente agora esperam a fila.
+- **Fila do adaptador** (`nucleo/banco/api.ts`). A resposta do servidor a um comando apagava da tela a edição seguinte que ainda estava na fila (aparecia na s06 e na s08d). As linhas tocadas por comando pendente agora esperam a fila. E uma leitura pedida antes, que chega depois da resposta da edição seguinte, já não traz a linha velha de volta (`versao_linha` nunca recua); era a causa de uma falha intermitente na s06.
 
 ## 3. O que a tela ainda simula no modo `api`
 

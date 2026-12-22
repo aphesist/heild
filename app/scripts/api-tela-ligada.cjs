@@ -251,6 +251,39 @@ let pagina = null
   ok((await bolhaFiscal.innerText()).toLowerCase().includes(fiscal.resposta.texto.split(/\[[^\]]+\]/)[0].trim().toLowerCase()), 'a resposta dele aparece como veio')
   await shot('chat-integrante')
 
+  /* ---------- 7. Leitura atrasada não desfaz o que a pessoa acabou de fazer ---------- */
+  // O delta pedido depois do "Pausar" fica preso no caminho e só chega depois da resposta do "Religar".
+  let soltar
+  const solto = new Promise((r) => (soltar = r))
+  let presos = 0
+  let entregues = 0
+  const segurar = async (rota) => {
+    const n = ++presos
+    const r = await rota.fetch().catch(() => null)
+    if (!r) return
+    if (n > 1) await new Promise((r) => setTimeout(r, 6000)) // os seguintes já trazem a verdade: chegam só depois da conferência
+    else await solto
+    await rota.fulfill({ response: r }).catch(() => {})
+    entregues++
+  }
+  await p.goto(`${base}#/timesheet/meu`)
+  await visivel(p.getByRole('button', { name: 'Pausar' }), 10000)
+  await espera(1500)
+  await p.route(/\/v1\/sincronizar\?.*desde=/, segurar)
+  await p.getByRole('button', { name: 'Pausar' }).click()
+  await p.getByRole('dialog').getByRole('button', { name: 'Pausar' }).click()
+  await ate(async () => presos, (n) => n > 0, 5000)
+  await espera(500)
+  const religou = p.waitForResponse((r) => r.request().method() === 'POST' && /vinculosExtensao|vinculo_extensao/.test(r.request().postData() ?? ''))
+  await p.getByRole('button', { name: 'Religar' }).click()
+  await religou
+  await espera(200)
+  soltar()
+  await ate(async () => entregues, (n) => n > 0, 5000)
+  await espera(300)
+  ok((await p.getByText('ativa', { exact: true }).count()) > 0, `uma leitura velha que chega atrasada não desfaz a edição (${presos} presas)`)
+  await p.unrouteAll({ behavior: 'ignoreErrors' })
+
   ok(erros.length === 0, `sem erros no console${erros.length ? `: ${erros.slice(0, 3).join(' | ')}` : ''}`)
   console.log(`\n${falhas} falha(s)`)
   await b.close()
