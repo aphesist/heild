@@ -1,0 +1,225 @@
+import { ErroRegra, idDoAtor, type ContextoExec, type Tx } from '@heild/processos'
+import { comQuemFala, prefixoDeQuemFala, type QuemFala } from '@heild/integrantes'
+import { ehEmail, lerCanal, type Canal } from './canal.ts'
+import { ctxSistema, type DepsCrm } from './nucleo.ts'
+import { chaveTelefone } from './texto.ts'
+
+export interface Conversa {
+  id: string
+  escritorio_id: string
+  cliente_id: string | null
+  lead_id: string | null
+  pessoa_id: string | null
+  setor_id: string
+  responsavel_id: string | null
+  status: 'nova' | 'em_atendimento' | 'aguardando_cliente' | 'aguardando_interno' | 'resolvida'
+  tarefa_id: string | null
+  etiquetas: string[]
+  resumo: string | null
+  conversa_anterior_id: string | null
+  ultima_mensagem_em: Date
+  canal_id: string | null
+  identidade_id: string | null
+  assunto: string | null
+  fio_externo: string | null
+  no_fluxo: boolean
+  cliente_inferido: boolean
+  motivo_resolucao: string | null
+  extras: Record<string, unknown> | null
+}
+
+export async function lerConversa(tx: Tx, id: string, travar = true): Promise<Conversa> {
+  const [c] = travar ? await tx`select * from conversa where id = ${id} and arquivado_em is null for update` : await tx`select * from conversa where id = ${id} and arquivado_em is null`
+  if (!c) throw new ErroRegra('NAO_ENCONTRADO', 'Conversa não encontrada.', 'conversa_id')
+  return c as unknown as Conversa
+}
+export const alvoDa = (c: Conversa) => ({ setor_id: c.setor_id, cliente_id: c.cliente_id })
+
+/* ---------- Mensagem ---------- */
+
+export interface NovaMensagem {
+  conversa_id: string
+  direcao: 'entrada' | 'saida' | 'nota_interna'
+  canal: 'whatsapp' | 'email' | 'sistema'
+  autor_tipo: 'pessoa' | 'usuario' | 'integrante' | 'sistema'
+  autor_id: string | null
+  corpo: string
+  canal_id?: string | null
+  id_externo?: string | null
+  origem_externa?: boolean
+  status_entrega?: 'enviada' | null
+  em?: Date
+  extras?: Record<string, unknown>
+}
+export async function gravarMensagem(tx: Tx, escritorio_id: string, m: NovaMensagem): Promise<string> {
+  const [r] = await tx`
+    insert into mensagem (escritorio_id, criado_em, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, origem_externa, status_entrega, enviada_em, canal_id, id_externo, extras)
+    values (${escritorio_id}, least(coalesce(${m.em ?? null}::timestamptz, clock_timestamp()), clock_timestamp()), ${m.conversa_id}, ${m.direcao}, ${m.canal}, ${m.autor_tipo}, ${m.autor_id}, ${m.corpo}, ${m.origem_externa ?? false},
+      ${m.status_entrega ?? null}, ${m.status_entrega ? (m.em ?? null) : null}, ${m.canal_id ?? null}, ${m.id_externo ?? null}, ${m.extras ? tx.json(m.extras as never) : null})
+    returning id`
+  // Mensagem que chega atrasada não puxa a conversa para trás na lista.
+  if (m.direcao !== 'nota_interna') await tx`update conversa set ultima_mensagem_em = greatest(ultima_mensagem_em, least(coalesce(${m.em ?? null}::timestamptz, clock_timestamp()), clock_timestamp())) where id = ${m.conversa_id}`
+  return String(r!.id)
+}
+
+/**
+ * Mensagem ao cliente, com quem fala (A.6): em número compartilhado, ou fora do número do setor, toda
+ * saída leva o prefixo na primeira de cada um e de novo quando muda quem fala. O integrante leva
+ * "(IA)" sempre. No e-mail, vira assinatura.
+ */
+export async function falar(tx: Tx, c: Conversa, canal: Canal | null, quem: QuemFala, autor: { tipo: 'usuario' | 'integrante' | 'sistema'; id: string | null }, texto: string, extras: Record<string, unknown> = {}) {
+  const email = canal ? ehEmail(canal) : false
+  const nome = prefixoDeQuemFala(quem)
+  let corpo = texto
+  if (email) corpo = `${texto}\n\n-- \n${nome.replaceAll('*', '')}`
+  else if (canal && (canal.modo === 'compartilhado' || !canal.setores_atendidos.includes(c.setor_id) || quem.tipo === 'integrante')) {
+    const [u] = await tx`select corpo, extras->>'quem_fala' as quem from mensagem where conversa_id = ${c.id} and direcao = 'saida' order by criado_em desc, id desc limit 1`
+    const anterior = (u?.quem as string | null) ?? /^(\*[^*\n]+\*)\n/.exec(String(u?.corpo ?? ''))?.[1]
+    corpo = anterior === nome ? texto : comQuemFala(quem, texto)
+  }
+  return gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: email ? 'email' : 'whatsapp', autor_tipo: autor.tipo, autor_id: autor.id, corpo, canal_id: canal?.id ?? null, extras: { ...extras, quem_fala: nome } })
+}
+
+/** Quem fala, a partir do ator: a pessoa com o setor, ou o integrante com o "(IA)". */
+export function quemFala(ctx: ContextoExec, setor: string): { quem: QuemFala; autor: { tipo: 'usuario' | 'integrante'; id: string | null } } {
+  if (ctx.ator.tipo === 'pessoa') return { quem: { tipo: 'pessoa', setor, nome: ctx.ator.perfil.nome }, autor: { tipo: 'usuario', id: idDoAtor(ctx.ator) } }
+  if (ctx.ator.tipo === 'integrante') return { quem: { tipo: 'integrante', nome: ctx.ator.nome ?? 'Integrante' }, autor: { tipo: 'integrante', id: ctx.ator.id } }
+  throw new ErroRegra('ATOR_INVALIDO', 'Só pessoa da equipe ou integrante responde pelo CRM.')
+}
+
+/* ---------- Conversa ---------- */
+
+export interface NovaConversa {
+  canal: Canal
+  setor_id: string
+  identidade_id: string
+  pessoa_id: string
+  cliente_id: string | null
+  cliente_inferido?: boolean
+  lead_id: string | null
+  status?: Conversa['status']
+  responsavel_id?: string | null
+  etiquetas?: string[]
+  origem?: 'menu' | 'integrante' | 'regra' | 'pessoa' | null
+  anterior_id?: string | null
+  no_fluxo?: boolean
+  assunto?: string | null
+  fio?: string | null
+}
+export async function criarConversa(tx: Tx, n: NovaConversa): Promise<Conversa> {
+  const [c] = await tx`
+    insert into conversa (escritorio_id, cliente_id, lead_id, pessoa_id, setor_id, responsavel_id, status, canal_resposta_atual, etiquetas, conversa_anterior_id, ultima_mensagem_em,
+      canal_id, identidade_id, origem_roteamento, no_fluxo, assunto, fio_externo, cliente_inferido)
+    values (${n.canal.escritorio_id}, ${n.cliente_id}, ${n.lead_id}, ${n.pessoa_id}, ${n.setor_id}, ${n.responsavel_id ?? null}, ${n.status ?? 'nova'}, ${ehEmail(n.canal) ? 'email' : 'whatsapp'}, ${n.etiquetas ?? []}, ${n.anterior_id ?? null}, now(),
+      ${n.canal.id}, ${n.identidade_id}, ${n.origem ?? null}, ${n.no_fluxo ?? false}, ${n.assunto ?? null}, ${n.fio ?? null}, ${n.cliente_inferido ?? false})
+    returning *`
+  return c as unknown as Conversa
+}
+
+/** O responsável da carteira do cliente naquele setor (5.1). Sem carteira ou com lead: fila do setor. */
+export async function responsavelDaCarteira(tx: Tx, cliente_id: string | null, setor_id: string): Promise<string | null> {
+  if (!cliente_id) return null
+  const [r] = await tx`select cc.usuario_id from carteira_cliente cc join usuario u on u.id = cc.usuario_id and u.situacao = 'ativo' where cc.cliente_id = ${cliente_id} and cc.setor_id = ${setor_id} and cc.arquivado_em is null order by cc.criado_em limit 1`
+  return (r?.usuario_id as string | undefined) ?? null
+}
+
+/** A pessoa pode ser dona de uma conversa do setor? (ativa e com vínculo vigente, ou Administrador) */
+export async function atendeSetor(tx: Tx, usuario_id: string, setor_id: string): Promise<{ id: string; nome: string } | null> {
+  const [u] = await tx`
+    select u.id, u.nome from usuario u where u.id = ${usuario_id} and u.situacao = 'ativo' and u.arquivado_em is null and (u.papel = 'administrador' or exists (
+      select 1 from vinculo_setor v where v.usuario_id = u.id and v.setor_id = ${setor_id} and v.arquivado_em is null and v.vigente_de <= current_date and (v.vigente_ate is null or v.vigente_ate >= current_date)))`
+  return (u as { id: string; nome: string } | undefined) ?? null
+}
+
+/** Tira do fluxo do chatbot quando uma pessoa ou outra regra assume a conversa. */
+export async function interromperFluxo(tx: Tx, conversa_id: string) {
+  await tx`update execucao_fluxo set resultado = 'interrompido', encerrado_em = now(), lembrar_em = null, expira_em = null where conversa_id = ${conversa_id} and resultado is null`
+  await tx`update conversa set no_fluxo = false where id = ${conversa_id} and no_fluxo`
+}
+
+/** Canal por onde um setor fala: o número próprio, o compartilhado que o atende ou o principal (3.1, regra 2). */
+export async function canalDoSetor(tx: Tx, setor_id: string, email = false): Promise<Canal | null> {
+  const [c] = await tx`
+    select * from canal where arquivado_em is null and situacao not in ('nao_conectado', 'desligado') and (conector in ('gmail', 'graph', 'email_local')) = ${email} and (${setor_id} = any(setores_atendidos) or principal)
+    order by (modo = 'setor' and ${setor_id} = any(setores_atendidos)) desc, (${setor_id} = any(setores_atendidos)) desc, principal desc, criado_em limit 1`
+  return (c as unknown as Canal | undefined) ?? null
+}
+
+/* ---------- Contato e identidade ---------- */
+
+export interface Contato {
+  identidade_id: string
+  pessoa_id: string
+  pessoa_tipo: string
+  bloqueada: boolean
+  opt_out: boolean
+  cliente_id: string | null
+  cliente_inferido: boolean
+  lead_id: string | null
+  /** Já havia cadastro antes desta mensagem? (menu só para desconhecidos) */
+  conhecido: boolean
+}
+
+/** Os clientes por quem a pessoa responde; vários: o do último atendimento, marcado para confirmar (5.1). */
+export async function clienteDaPessoa(tx: Tx, pessoa_id: string): Promise<{ cliente_id: string | null; inferido: boolean; quantos: number }> {
+  const l = await tx`select cliente_id from contato_cliente where pessoa_id = ${pessoa_id} and arquivado_em is null limit 50`
+  if (l.length === 1) return { cliente_id: String(l[0]!.cliente_id), inferido: false, quantos: 1 }
+  const ids = l.map((x) => String(x.cliente_id))
+  const hist = await tx`select cliente_id, max(ultima_mensagem_em) as em from conversa where pessoa_id = ${pessoa_id} and cliente_id is not null and not cliente_inferido ${ids.length ? tx`and cliente_id = any(${ids})` : tx``} group by cliente_id order by em desc limit 2`
+  if (!hist.length) return { cliente_id: null, inferido: false, quantos: ids.length }
+  return { cliente_id: String(hist[0]!.cliente_id), inferido: ids.length > 1 || hist.length > 1, quantos: Math.max(ids.length, hist.length) }
+}
+
+export async function contatoDaIdentidade(tx: Tx, identidade_id: string): Promise<Contato> {
+  const [i] = await tx`
+    select i.id, i.pessoa_id, i.bloqueada_em, i.opt_out_em, p.tipo, (select l.id from lead l where l.pessoa_id = i.pessoa_id and l.arquivado_em is null order by l.criado_em desc limit 1) as lead_id
+    from identidade i join pessoa p on p.id = i.pessoa_id where i.id = ${identidade_id}`
+  if (!i) throw new ErroRegra('NAO_ENCONTRADO', 'Contato não encontrado.', 'identidade_id')
+  const c = await clienteDaPessoa(tx, String(i.pessoa_id))
+  return { identidade_id: String(i.id), pessoa_id: String(i.pessoa_id), pessoa_tipo: String(i.tipo), bloqueada: Boolean(i.bloqueada_em), opt_out: Boolean(i.opt_out_em), cliente_id: c.cliente_id, cliente_inferido: c.inferido, lead_id: c.cliente_id ? null : ((i.lead_id as string | null) ?? null), conhecido: i.tipo !== 'lead' }
+}
+
+/** Busca pela chave normalizada: "+55 41 99812-3344" e "554198123344@c.us" são a mesma pessoa. */
+export async function acharIdentidade(tx: Tx, q: { telefone?: string | null; email?: string | null; chat_id?: string | null }): Promise<string | null> {
+  if (q.email) {
+    const [i] = await tx`select id from identidade where identidade_chave(tipo, valor) = ${q.email.trim().toLowerCase()} and tipo = 'email' and ativa and arquivado_em is null order by principal desc, criado_em limit 1`
+    if (i) return String(i.id)
+  }
+  for (const chave of [q.telefone ? chaveTelefone(q.telefone) : null, q.chat_id ?? null]) {
+    if (!chave) continue
+    const [i] = await tx`select id from identidade where identidade_chave(tipo, valor) = ${chave} and tipo in ('telefone', 'whatsapp_id') and ativa and arquivado_em is null order by principal desc, criado_em limit 1`
+    if (i) return String(i.id)
+  }
+  return null
+}
+
+/**
+ * Quem escreveu (5.1): identidade conhecida ou Pessoa nova. Desconhecido no WhatsApp vira lead (com o
+ * registro no quadro); no e-mail vira terceiro, porque caixa de entrada recebe de todo mundo.
+ */
+export async function resolverContato(d: DepsCrm, tx: Tx, canal: Canal, q: { chat_id: string; telefone: string | null; nome: string | null }, em: Date): Promise<Contato> {
+  const email = ehEmail(canal)
+  const [visto] = await tx`select identidade_id from contato_canal where canal_id = ${canal.id} and chat_id = ${q.chat_id}`
+  let id = (visto?.identidade_id as string | undefined) ?? (await acharIdentidade(tx, email ? { email: q.chat_id } : { telefone: q.telefone, chat_id: q.chat_id }))
+  let novo = false
+  if (!id) {
+    novo = true
+    const nome = q.nome ?? (email ? q.chat_id : q.telefone ? `+${q.telefone}` : 'Contato do WhatsApp')
+    const [p] = await tx`insert into pessoa (escritorio_id, nome, tipo) values (${canal.escritorio_id}, ${nome}, ${email ? 'terceiro' : 'lead'}) returning id`
+    const [i] = await tx`insert into identidade (escritorio_id, pessoa_id, tipo, valor, principal, ativa) values (${canal.escritorio_id}, ${p!.id}, ${email ? 'email' : 'whatsapp_id'}, ${email ? q.chat_id : q.telefone ? `+${q.telefone}` : q.chat_id}, true, true) returning id`
+    id = String(i!.id)
+    if (!email) {
+      const [l] = await tx`insert into lead (escritorio_id, pessoa_id, etapa, origem) values (${canal.escritorio_id}, ${p!.id}, 'lead', 'whatsapp') returning id`
+      await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id), { nome: 'lead.criar', ferramenta: 'lead.criar', nivel: 'executar', resultado: 'ok', texto: `Lead novo pelo WhatsApp: ${nome}`, setor: 'gestao_atendimento', resultado_ref: String(l!.id) })
+    }
+  }
+  await tx`
+    insert into contato_canal (escritorio_id, canal_id, chat_id, identidade_id, telefone, nome_exibido, primeira_entrada_em, ultima_entrada_em)
+    values (${canal.escritorio_id}, ${canal.id}, ${q.chat_id}, ${id}, ${q.telefone}, ${q.nome}, ${em}, ${em})
+    on conflict (escritorio_id, canal_id, chat_id) do update set telefone = coalesce(excluded.telefone, contato_canal.telefone), nome_exibido = coalesce(excluded.nome_exibido, contato_canal.nome_exibido),
+      primeira_entrada_em = coalesce(contato_canal.primeira_entrada_em, excluded.primeira_entrada_em), ultima_entrada_em = greatest(contato_canal.ultima_entrada_em, excluded.ultima_entrada_em)`
+  return { ...(await contatoDaIdentidade(tx, id)), ...(novo ? { conhecido: false } : {}) }
+}
+
+/** O canal da conversa, ou nulo (conversa do app, ainda sem canal externo). */
+export const canalDaConversa = async (tx: Tx, c: Conversa) => (c.canal_id ? lerCanal(tx, c.canal_id).catch(() => null) : null)

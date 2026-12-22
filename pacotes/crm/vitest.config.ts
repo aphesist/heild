@@ -1,0 +1,24 @@
+import path from 'node:path'
+import { defineConfig } from 'vitest/config'
+
+// Os testes da E6 rodam contra o Postgres local da B1, num banco à parte (heild_e6_teste),
+// recriado com todas as migrações a cada rodada (testes/preparar.ts). O simulado é o padrão:
+// nenhum modelo, WhatsApp ou e-mail de verdade é chamado (testes/simuladores.ts fala o formato real).
+export default defineConfig({
+  resolve: {
+    alias: {
+      '@heild/dominio': path.resolve(import.meta.dirname, '../dominio/src/index.ts'),
+      '@heild/processos': path.resolve(import.meta.dirname, '../processos/src/index.ts'),
+      '@heild/integrantes': path.resolve(import.meta.dirname, '../integrantes/src/index.ts'),
+      '@': path.resolve(import.meta.dirname, '../../app/src'),
+    },
+  },
+  test: {
+    include: ['testes/**/*.test.ts'],
+    env: { DATABASE_URL: 'postgres://postgres@127.0.0.1:54329/heild_e6_teste' },
+    globalSetup: ['./testes/preparar.ts'],
+    fileParallelism: false,
+    testTimeout: 90_000,
+    hookTimeout: 120_000,
+  },
+})
