@@ -296,7 +296,7 @@ function ListaArquivos({ itens, comCaminho, onAbrir, onPasta }: { itens: Documen
             <button type="button" onClick={() => onAbrir(d)} className="min-w-0 flex-1 cursor-pointer text-left">
               <span className="block truncate">{d.nome}</span>
               <span className="text-muted-foreground block truncate text-xs">
-                {rotuloTipoDoc[d.tipo]}
+                {rotuloTipoDoc[d.tipo] ?? rotuloTipoDoc.outro}
                 {d.competencia ? ` · ${d.competencia}` : ''} · {rotuloOrigem[d.origem]} · {d.por} · {d.quando}
               </span>
             </button>

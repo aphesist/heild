@@ -79,7 +79,7 @@ export function PedirAoIntegrante({ setor, cliente, sugestoes, compacto }: { set
           <Campo rotulo="O que fazer">
             {(id) => (
               <div className="flex flex-col gap-1.5">
-                <FaixaSuposicoes linhas={sup.linhas} carregando={sup.carregando} abrir={abrir} onMudar={sup.mudar} />
+                <FaixaSuposicoes linhas={sup.linhas} carregando={sup.carregando} abrir={abrir} previa={sup.previa} onMudar={sup.mudar} />
                 <CampoComSuposicoes
                   id={id}
                   valor={texto}

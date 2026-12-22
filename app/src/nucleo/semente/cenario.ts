@@ -1,5 +1,11 @@
-import fonteEntidades from '../modelo/entidades.ts?raw'
 import type { Fotografia, NomeTabela } from '../modelo/entidades'
+
+/**
+ * O texto de `entidades.ts` (de onde saem os valores possíveis de cada campo). Só o Vite sabe ler um
+ * arquivo como texto; o servidor e o worker importam esta semente em Node, onde cenário não existe:
+ * lá a fonte fica vazia, em vez de derrubar o processo ao subir.
+ */
+const fonteEntidades = import.meta.env ? (Object.values(import.meta.glob<string>('../modelo/entidades.ts', { query: '?raw', import: 'default', eager: true }))[0] ?? '') : ''
 
 /**
  * Cenários do UI Lab: o mesmo escritório de exemplo (Andrade & Lima) com os

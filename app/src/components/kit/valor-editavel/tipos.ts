@@ -55,6 +55,26 @@ export type ValorDe<C extends ConfigValor> = C extends { tipo: 'multipla' }
 
 export type QualquerValor = string | string[] | number | [number, number] | PontoPlano
 
+/**
+ * Lacunas (Leaving Blanks): em vez de perguntar em sequência, o integrante
+ * entrega o rascunho com os espaços que não sabe ("o jantar é para [quantas
+ * pessoas]"). Cada lacuna abre o seletor do tipo; preenchida, vira o valor
+ * sublinhado (continua editável) e o texto segue. Nada é inventado.
+ */
+export interface DefLacuna {
+  id: string
+  /** O que falta, como aparece no texto ("quantas pessoas"). */
+  pergunta: string
+  config: ConfigValor
+  /**
+   * Opcional: não segura o "Continuar" nem o envio e, se ficar em branco,
+   * sai do texto final. Sem a marca, a lacuna é obrigatória.
+   */
+  opcional?: boolean
+}
+
+export type ParteRascunho = string | { lacuna: DefLacuna }
+
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const ddmmaaaa = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso)
 

@@ -116,19 +116,20 @@ export function argumentosDaLinha(c: CartaoAprovacao, nomeCliente: (id: string) 
 
 /* ---------- Setor, cliente, prazo ---------- */
 
-/** Setor do cartão: o do integrante que pediu; no Financeiro, o da alçada. */
-export function setorDaLinha(c: CartaoAprovacao): SetorIntegrante {
+/** Setor do cartão: o do integrante que pediu; no Financeiro, o da alçada. O cartão do servidor não guarda o setor: vale o de quem pediu (`setorDeQuemPediu`). */
+export function setorDaLinha(c: CartaoAprovacao, setorDeQuemPediu?: string): SetorIntegrante {
   const s = c.extras?.setor
   if (typeof s === 'string' && s in rotuloSetorCurto) return s as SetorIntegrante
   if (c.id.startsWith('s07-') || c.extras?.s07) return 'financeiro_escritorio'
   const gestor = c.pode_aprovar.find((p) => p.startsWith('gestor:'))?.slice(7)
   if (gestor && gestor in rotuloSetorCurto) return gestor as SetorIntegrante
+  if (setorDeQuemPediu && setorDeQuemPediu in rotuloSetorCurto) return setorDeQuemPediu as SetorIntegrante
   return 'geral'
 }
 
 export function clienteDaLinha(c: CartaoAprovacao): string | null {
   const a = (c.argumentos ?? {}) as Record<string, unknown>
-  const v = c.extras?.cliente_id ?? a.cliente_id ?? a.clienteId
+  const v = c.extras?.cliente_id ?? a.cliente_id ?? a.clienteId ?? (a.alvo as Record<string, unknown> | undefined)?.cliente_id
   return typeof v === 'string' && v ? v : null
 }
 

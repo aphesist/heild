@@ -8,6 +8,9 @@ import { aplicarEfeitoS04, CHAVE_APRENDIZADOS, type Aprendizado } from '@/telas/
 import { repos } from '@/nucleo/repositorios'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
+import type { CartaoAprovacao } from '@/nucleo/modelo/entidades'
+import { abrirAprovacoes } from './cartoes-aprovacao'
+import { decidirCartaoDoServidor, donoDoCartao, type ResultadoDecisaoServidor } from './cartoes-servidor'
 import { efeitoS09 } from './efeitos-s09'
 import { efeitoCartaoS10 } from '@/cliente/motor' // S10
 import { efeitoCartaoS08a } from '@/telas/bpo/integrantes-s08a' // S08a
@@ -34,10 +37,29 @@ export function useEfeitosCartao() {
   const conversaDe = useConversaDe()
   const efeitosS03 = useEfeitosS03() // S03: cartões `s03-...` do Painel B
 
-  return (cartao: string, decisao: string, op: OpcoesDecisao = {}) => {
+  return (cartao: string, decisao: string, op: OpcoesDecisao = {}): Promise<ResultadoDecisaoServidor> | void => {
     const comentario = op.comentario?.trim() || undefined
+    // Cartão que o servidor criou (modo `api`): quem executa é ele, e a tela mostra o que ele respondeu.
+    const linha = repos.cartoes.obter(cartao)
+    if (linha && donoDoCartao(linha)) return decidirNoServidor(linha, decisao, comentario)
     executar(cartao, decisao, comentario)
     if (comentario) guardarComentario(cartao, decisao, comentario, op.setor)
+  }
+
+  /**
+   * Decide pela API e conta o resultado. O comentário vai junto: no servidor ele acorda o integrante
+   * e vira proposta de memória do setor. Se o registro mudou desde o pedido (409), a central abre no
+   * cartão novo; qualquer outra recusa deixa o cartão esperando, com o motivo.
+   */
+  async function decidirNoServidor(linha: CartaoAprovacao, decisao: string, comentario?: string): Promise<ResultadoDecisaoServidor> {
+    const r = await decidirCartaoDoServidor(linha, decisao, comentario)
+    if (r.resultado === 'mudou') {
+      abrirAprovacoes({ cartao: r.cartaoNovo })
+      loja.toastErro('O registro mudou depois do pedido: nada foi executado. Decida o cartão novo.')
+    } else if (r.resultado === 'recusado_pelo_servidor') loja.toastErro(r.mensagem)
+    else if (r.status === 'recusado') loja.toast('Recusado. O integrante não executa.')
+    else loja.toast(r.status === 'editado_e_aprovado' ? 'Aprovado com a sua correção.' : 'Aprovado.')
+    return r
   }
 
   /** Grava o comentário no cartão decidido e o transforma em lição (o S04 já guarda o da recusa e o da edição). */

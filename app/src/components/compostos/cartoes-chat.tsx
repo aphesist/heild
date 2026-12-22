@@ -1,10 +1,12 @@
 import { ArrowRightIcon, ArrowBendDownRightIcon, ShieldCheckIcon, TableIcon, XIcon } from '@phosphor-icons/react'
 import { CartaoRascunho } from './cartao-rascunho'
-import { ArrowsLeftRightIcon, ChatCircleTextIcon, FileTextIcon, ReceiptIcon } from '@phosphor-icons/react'
+import { ArrowsLeftRightIcon, CircleNotchIcon, ChatCircleTextIcon, FileTextIcon, ReceiptIcon } from '@phosphor-icons/react'
 import { useState, useEffect, useRef } from 'react'
+import { corrigirCartaoDoServidor } from '@/ambiente/cartoes-servidor'
 import { useDocumentos } from '@/ambiente/documentos'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { clientePorNome, integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
+import { useCartaoDoServidor } from '@/ambiente/usar-cartao-servidor'
 import { usePedirIntegrante } from '@/ambiente/pedir'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -62,7 +64,10 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
   const { usuario } = useSessao()
   const [local, setDecidido] = useState<Decisao | null>(null)
   const decidido = (loja.estado.decisoes[cartao.id] as Decisao | undefined) ?? local
-  const [args, setArgs] = useState<ArgumentoCartao[]>(cartao.argumentos ?? [])
+  // Cartão que o servidor criou (modo `api`): as linhas vêm dele, a correção espera a decisão e nada é otimista.
+  const servidor = useCartaoDoServidor(cartao.id)
+  const [argsDaTela, setArgs] = useState<ArgumentoCartao[]>(cartao.argumentos ?? [])
+  const args = servidor?.argumentos ?? argsDaTela
   const [alteracoes, setAlteracoes] = useState<{ rotulo: string; de: string; para: string }[]>(() => alteracoesGuardadas(cartao.id))
   // A assinatura de origem é a de quando o cartão chegou: a correção gravada no banco não a muda.
   const [original] = useState(() => assinatura(cartao.argumentos ?? []))
@@ -76,6 +81,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
   const corrigir = (i: number, v: QualquerValor) => {
     const a = args[i]
     if (!a.editavel || !a.campo) return
+    if (servidor) return corrigirCartaoDoServidor(servidor.linha, a.campo, v)
     const texto = textoDoValor(a.editavel, v)
     const novos = args.map((x, k) => (k === i ? { ...x, valor: texto, bruto: v } : x))
     const alteracao = { rotulo: a.rotulo, de: a.valor, para: texto }
@@ -91,6 +97,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
       )
   }
   const decidir = (d: Decisao) => {
+    if (servidor) return onDecidir?.(d === 'aprovar' && servidor.corrigido ? 'editar_e_aprovar' : d, nota.trim() || undefined)
     const final: Decisao = d === 'aprovar' && alteracoes.length ? 'editar_e_aprovar' : d
     setDecidido(final)
     onDecidir?.(final, nota.trim() || undefined)
@@ -106,15 +113,25 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
         </div>
         {cartao.expiraEm && !decidido && <span className="text-muted-foreground shrink-0 text-xs">{cartao.expiraEm}</span>}
       </div>
+      {servidor?.aviso && !decidido && (
+        <p role="status" className="bg-warning/15 rounded-md px-3 py-2 text-xs">
+          {servidor.aviso}
+        </p>
+      )}
       {args.length > 0 && (
         <dl className="bg-muted/60 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
           {args.map((a, i) => (
             <div key={a.rotulo} className="contents">
               <dt className="text-muted-foreground">{a.rotulo}</dt>
-              <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
+              <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido && !servidor?.enviando ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
             </div>
           ))}
         </dl>
+      )}
+      {servidor?.corrigido && !decidido && (
+        <p className="text-muted-foreground text-xs" aria-live="polite">
+          A sua correção vai junto com a aprovação; o integrante recebe o que mudou.
+        </p>
       )}
       {alteracoes.length > 0 && (
         <p className="text-muted-foreground text-xs" aria-live="polite">
@@ -142,6 +159,10 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
       )}
       {decidido ? (
         <ResultadoDecisao decisao={decidido} />
+      ) : servidor?.enviando ? (
+        <p role="status" className="text-muted-foreground flex min-h-8 items-center gap-1.5 text-xs">
+          <CircleNotchIcon className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden /> Enviando a sua decisão…
+        </p>
       ) : comComentario && etapa === 'recusando' ? (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => decidir('recusar')}>
@@ -153,7 +174,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <BotoesDecisao lote={cartao.lote} semEditar rotuloAprovar={alteracoes.length ? 'Aprovar com a correção' : undefined} onDecidir={(d) => (comComentario && d === 'recusar' ? setEtapa('recusando') : decidir(d))} />
+          <BotoesDecisao lote={cartao.lote} semEditar rotuloAprovar={alteracoes.length || servidor?.corrigido ? 'Aprovar com a correção' : servidor?.respondePorEle ? 'Usar estes valores' : undefined} onDecidir={(d) => (comComentario && d === 'recusar' ? setEtapa('recusando') : decidir(d))} />
           {comComentario && etapa === 'botoes' && (
             <Button size="sm" variant="link" className="text-muted-foreground px-1" onClick={() => setEtapa('comentando')}>
               <ChatCircleTextIcon /> Comentar

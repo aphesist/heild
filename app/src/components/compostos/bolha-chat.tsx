@@ -9,12 +9,13 @@ import { ResumoSuposicoes } from '@/components/kit/valor-editavel'
 import { useLinhasSuposicao } from '@/hooks/useSuposicoes'
 import type { Suposicao } from '@/lib/suposicoes'
 import { OrbMensagem } from './orb-mensagem'
+import { RespostaDoServidor } from './resposta-heild'
 
 /**
  * Uma mensagem do chat no estilo dos assistentes de chat: a do usuário em bolha à
  * direita; a do integrante sem bolha, com o orb e os cartões abaixo.
  */
-export function BolhaChat({ mensagem, acoes, className }: { mensagem: Mensagem; acoes?: AcoesCartao; className?: string }) {
+export function BolhaChat({ mensagem, acoes, className, pedido }: { mensagem: Mensagem; acoes?: AcoesCartao; className?: string; /** O que a pessoa tinha escrito (a resposta do servidor pode perguntar de qual setor é). */ pedido?: string }) {
   const aparencia = useAparencia()
   const { autor } = mensagem
 
@@ -65,11 +66,11 @@ export function BolhaChat({ mensagem, acoes, className }: { mensagem: Mensagem; 
   }
 
   const i = aparencia(autor)
-  return <BolhaIntegrante mensagem={mensagem} acoes={acoes} className={className} nome={i.nome} cor={i.cor} corOlhos={i.corOlhos} />
+  return <BolhaIntegrante mensagem={mensagem} pedido={pedido} acoes={acoes} className={className} nome={i.nome} cor={i.cor} corOlhos={i.corOlhos} />
 }
 
 /** Resposta do integrante: pensando, depois o texto sendo escrito (com cursor) e, no fim, os cartões. */
-function BolhaIntegrante({ mensagem, acoes, className, nome, cor, corOlhos }: { mensagem: Mensagem; acoes?: AcoesCartao; className?: string; nome: string; cor: string; corOlhos?: string }) {
+function BolhaIntegrante({ mensagem, pedido, acoes, className, nome, cor, corOlhos }: { mensagem: Mensagem; pedido?: string; acoes?: AcoesCartao; className?: string; nome: string; cor: string; corOlhos?: string }) {
   const { visivel, escrevendo } = useEscrita(mensagem)
   const i = { nome, cor, corOlhos }
   return (
@@ -99,6 +100,7 @@ function BolhaIntegrante({ mensagem, acoes, className, nome, cor, corOlhos }: { 
             {escrevendo && <span aria-hidden className="bg-foreground/70 ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse" />}
           </p>
         )}
+        {!mensagem.pendente && mensagem.pedidoId && <RespostaDoServidor pedidoId={mensagem.pedidoId} pedido={pedido} acoes={acoes} />}
         {!escrevendo &&
           mensagem.cartoes?.map((c) => (
             <div key={c.id} className={recente(mensagem) ? 'surgir' : undefined}>

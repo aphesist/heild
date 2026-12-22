@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "e22251a47d57b79c",
+    "version": "2926e02d05e09a51",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -7137,7 +7137,7 @@
     "/v1/ferramentas/cartao.atualizar": {
       "post": {
         "operationId": "cartao_atualizar",
-        "summary": "Muda campos editáveis (extras). O resto muda só pela ferramenta da transição.",
+        "summary": "Muda campos editáveis (argumentos, comentario, extras). O resto muda só pela ferramenta da transição.",
         "tags": [
           "plataforma"
         ],
@@ -7179,6 +7179,31 @@
                   "campos": {
                     "type": "object",
                     "properties": {
+                      "argumentos": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "comentario": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "extras": {
                         "anyOf": [
                           {
@@ -76641,11 +76666,9 @@
           "cartoes.criar",
           "cartoes.decidir",
           "cartoes.desarquivar",
-          "cartoes.desfazerCriacao",
           "cartoes.excluir",
           "cartoes.mover",
           "cartoes.reordenar",
-          "cartoes.reverter",
           "categoriasGerenciais.arquivar",
           "categoriasGerenciais.atualizar",
           "categoriasGerenciais.criar",
@@ -77127,14 +77150,19 @@
           "sessoes.desarquivar",
           "sessoes.descartar",
           "sessoes.desfazerCriacao",
+          "sessoes.duplicarManual",
+          "sessoes.editarManual",
           "sessoes.estender",
           "sessoes.excluir",
           "sessoes.fecharAoVivo",
+          "sessoes.lancarManual",
           "sessoes.mover",
+          "sessoes.pararCronometro",
           "sessoes.reconstruir",
           "sessoes.reordenar",
           "sessoes.reverter",
           "sessoes.revisarAnomalia",
+          "sessoes.sobrepostas",
           "sessoes.substituir",
           "setores.arquivar",
           "setores.atualizar",

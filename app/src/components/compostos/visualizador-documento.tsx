@@ -270,7 +270,7 @@ export function VisualizadorDocumento({ d, onFechar, acoes }: { d: Documento; on
                 </p>
               )}
               <dl className="flex flex-col gap-2">
-                <Linha rotulo="Tipo">{rotuloTipoDoc[d.tipo]}</Linha>
+                <Linha rotulo="Tipo">{rotuloTipoDoc[d.tipo] ?? rotuloTipoDoc.outro}</Linha>
                 {d.competencia && <Linha rotulo="Competência">{d.competencia}</Linha>}
                 <Linha rotulo="Origem">
                   {rotuloOrigem[d.origem]} · {d.por}

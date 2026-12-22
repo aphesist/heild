@@ -3,7 +3,7 @@ import { instalarCapturaApi } from '../banco/api'
 import type { Banco } from '../banco/banco'
 import type { CartaoAprovacao, Id, MensagemInterna, NomeTabela, Notificacao, StatusTarefa, Tabelas, Tarefa } from '../modelo/entidades'
 import { ErroRegra } from '../permissoes/autorizar'
-import { idDoAtor, nomeDoAtor } from '../permissoes/perfil'
+import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { criarReposBpo } from './bpo'
 import { contextoAtual } from './contexto'
 import { reposFinanceiro } from './financeiro'
@@ -143,6 +143,23 @@ export class RepositorioTela extends Repositorio<'registro_tela'> {
   }
 }
 
+/** As colunas que só o servidor preenche (executor e motor); no modo local, não existem. */
+type CartaoComAcaoGuardada = CartaoAprovacao & { argumentos_hash?: string | null; execucao_id?: Id | null; tipo?: string | null }
+
+/**
+ * O que não muda num cartão fora da decisão. O cartão do executor, de execução e de memória guarda a
+ * ação exata que alguém vai aprovar (com hash): a correção vai junto com a decisão
+ * (`argumentos_editados`), nunca antes. Cartão já decidido também não muda, e o comentário é de quem decidiu.
+ */
+function conferirMudancaDeCartao(antes: CartaoAprovacao, depois: CartaoAprovacao, ctx: Contexto): CartaoAprovacao {
+  const mudou = (a: unknown, b: unknown) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)
+  const c = antes as CartaoComAcaoGuardada
+  if (mudou(antes.argumentos, depois.argumentos) && (c.argumentos_hash || c.execucao_id || c.tipo === 'memoria')) throw new ErroRegra('Este cartão guarda a ação exata que foi pedida: a correção vai junto com a decisão.')
+  if (mudou(antes.argumentos, depois.argumentos) && antes.decidido_em && depois.decidido_em) throw new ErroRegra('Este cartão já foi decidido: o que foi decidido não muda.')
+  if (antes.decidido_por && mudou(antes.comentario, depois.comentario) && antes.decidido_por !== (idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator))) throw new ErroRegra('O comentário é de quem decidiu o cartão.')
+  return depois
+}
+
 /* ---------- Regras por entidade ---------- */
 
 const regras = <K extends NomeTabela>(r: RegrasEntidade<K>) => r
@@ -169,7 +186,7 @@ export const repos = {
   documentos: new Repositorio(b, regras({ tabela: 'documento', prefixo: 'doc', artigo: 'o documento', ferramentas: { criar: 'documento.registrar', atualizar: 'documento.atualizar', arquivar: 'documento.arquivar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Documento não se apaga: arquive (o registro de entrega fica).', rotulo: (r) => r.nome_arquivo, alvo: (r) => ({ cliente_id: r.cliente_id ?? null }) })),
   entregas: new Repositorio(b, regras({ tabela: 'registro_entrega', prefixo: 're', artigo: 'a entrega de', ferramentas: { criar: 'documento.registrar_entrega', atualizar: 'documento.registrar_entrega' }, exclusao: 'proibida', motivoExclusaoProibida: 'O registro de entrega só cresce (4.11).', rotulo: (r) => r.documento_id })),
   eventos: new Repositorio(b, regras({ tabela: 'evento', prefixo: 'ev', artigo: 'o evento', ferramentas: { criar: 'evento.listar', atualizar: 'evento.listar' }, exclusao: 'proibida', motivoExclusaoProibida: 'O registro de eventos é imutável (5.2).', rotulo: (r) => r.nome, semEvento: true, antesDeAtualizar: () => { throw new ErroRegra('O registro de eventos é imutável: correção é um evento novo (5.2).') } })),
-  cartoes: new RepositorioCartoes(b, regras({ tabela: 'cartao_aprovacao', prefixo: 'ca', artigo: 'o cartão', ferramentas: { criar: 'aprovacao.decidir', atualizar: 'aprovacao.decidir' }, exclusao: 'proibida', rotulo: (r) => r.resumo_humano || r.id })),
+  cartoes: new RepositorioCartoes(b, regras({ tabela: 'cartao_aprovacao', prefixo: 'ca', artigo: 'o cartão', ferramentas: { criar: 'aprovacao.decidir', atualizar: 'aprovacao.decidir' }, exclusao: 'proibida', rotulo: (r) => r.resumo_humano || r.id, antesDeAtualizar: conferirMudancaDeCartao })),
   notificacoes: new RepositorioNotificacoes(b, regras({ tabela: 'notificacao', prefixo: 'av', artigo: 'o aviso', ferramentas: { criar: 'notificacao.publicar', atualizar: 'notificacao.ler', excluir: 'notificacao.ler' }, exclusao: 'definitiva', rotulo: (r) => r.titulo, semEvento: true })),
   integrantes: new Repositorio(b, regras({ tabela: 'integrante', prefixo: 'i', artigo: 'o integrante', ferramentas: { criar: 'integrante.configurar', atualizar: 'integrante.configurar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Integrante não se apaga: desative (a memória e o histórico ficam).', rotulo: (r) => r.nome_exibido ?? r.setor })),
   mensagensIntegrante: new Repositorio(b, regras({ tabela: 'mensagem_integrante', prefixo: 'mi', artigo: 'a mensagem', ferramentas: { criar: 'integrante.enviar_mensagem', atualizar: 'integrante.enviar_mensagem' }, exclusao: 'proibida', rotulo: (r) => r.sessao_chave, semEvento: true })),

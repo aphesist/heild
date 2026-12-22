@@ -7,28 +7,10 @@ import { Button } from '@/components/ui/button'
 import { useMedia } from '@/hooks/useMedia'
 import { cn } from '@/lib/utils'
 import { Seletor } from './seletores'
-import type { ConfigValor, QualquerValor } from './tipos'
+import type { DefLacuna, ParteRascunho, QualquerValor } from './tipos'
 import { ValorEditavel } from './valor-editavel'
 
-/**
- * Lacunas (Leaving Blanks): em vez de perguntar em sequência, o integrante
- * entrega o rascunho com os espaços que não sabe ("o jantar é para [quantas
- * pessoas]"). Cada lacuna abre o seletor do tipo; preenchida, vira o valor
- * sublinhado (continua editável) e o texto segue. Nada é inventado.
- */
-export interface DefLacuna {
-  id: string
-  /** O que falta, como aparece no texto ("quantas pessoas"). */
-  pergunta: string
-  config: ConfigValor
-  /**
-   * Opcional: não segura o "Continuar" nem o envio e, se ficar em branco,
-   * sai do texto final. Sem a marca, a lacuna é obrigatória.
-   */
-  opcional?: boolean
-}
-
-export type ParteRascunho = string | { lacuna: DefLacuna }
+export type { DefLacuna, ParteRascunho } from './tipos'
 
 /** Uma lacuna no texto: o espaço com tracejado e a pergunta, que é um botão. */
 export function Lacuna({ def, onPreencher }: { def: DefLacuna; onPreencher: (v: QualquerValor) => void }) {

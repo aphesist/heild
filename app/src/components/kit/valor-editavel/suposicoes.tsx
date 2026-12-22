@@ -1,4 +1,4 @@
-import { BuildingsIcon, CalendarBlankIcon, ClockIcon, CurrencyCircleDollarIcon, SparkleIcon, SquaresFourIcon, type Icon } from '@phosphor-icons/react'
+import { BuildingsIcon, CalendarBlankIcon, ClockIcon, CurrencyCircleDollarIcon, ListChecksIcon, SparkleIcon, SquaresFourIcon, type Icon } from '@phosphor-icons/react'
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import type { CampoSuposicao, Suposicao } from '@/lib/suposicoes'
 import { cn } from '@/lib/utils'
@@ -34,7 +34,7 @@ export interface LinhaSuposicao {
 }
 
 /** A faixa acima do campo: "Vou supor: Para **Padaria** · Competência **10/2026** · Setor **Fiscal**". */
-export function FaixaSuposicoes({ linhas, onMudar, carregando, abrir, className }: { linhas: LinhaSuposicao[]; onMudar: (campo: CampoSuposicao, valor: QualquerValor) => void; carregando?: boolean; /** Abre o seletor de um campo (clique no trecho sublinhado do pedido); `vez` muda a cada clique. */ abrir?: { campo: CampoSuposicao; vez: number }; className?: string }) {
+export function FaixaSuposicoes({ linhas, onMudar, carregando, abrir, previa, className }: { /** O que o servidor diz do pedido (modo `api`): o procedimento que vai abrir e o que falta anexar. */ previa?: { procedimento?: string; faltam: string[] }; linhas: LinhaSuposicao[]; onMudar: (campo: CampoSuposicao, valor: QualquerValor) => void; carregando?: boolean; /** Abre o seletor de um campo (clique no trecho sublinhado do pedido); `vez` muda a cada clique. */ abrir?: { campo: CampoSuposicao; vez: number }; className?: string }) {
   if (!linhas.length && !carregando) return null
   return (
     <div role="status" aria-live="polite" aria-label="O que vou supor" className={cn('text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs', className)}>
@@ -52,6 +52,14 @@ export function FaixaSuposicoes({ linhas, onMudar, carregando, abrir, className 
           </span>
         )
       })}
+      {previa?.procedimento && (
+        <span className="flex min-w-0 max-w-full items-center gap-1">
+          <ListChecksIcon className="size-3.5 shrink-0" aria-hidden />
+          <span className="shrink-0">Procedimento</span>
+          <span className="text-foreground min-w-0 truncate font-medium">{previa.procedimento}</span>
+        </span>
+      )}
+      {!!previa?.faltam.length && <span>Falta anexar: {previa.faltam.join(', ')}</span>}
       {carregando && <span className="bg-sunken h-3 w-24 animate-pulse rounded-full motion-reduce:animate-none" aria-label="O integrante ainda está lendo" />}
     </div>
   )

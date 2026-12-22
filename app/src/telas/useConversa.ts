@@ -41,7 +41,25 @@ export function useEnvioSimulado(autor: Omit<AutorIntegrante, 'tipo'>, nomeUsuar
     },
     [autor, nomeUsuario, atualizar],
   )
-  return { enviar, pensando }
+
+  /** Pedido ao servidor (modo `api`): a mesma mensagem "pensando" recebe o id do pedido, ou o motivo de não ter ido. */
+  const enviarAoServidor = useCallback(
+    async (texto: string, anexos: Anexo[], pedir: () => Promise<{ pedidoId: string } | { erro: string }>) => {
+      const id = crypto.randomUUID()
+      const idResposta = `${id}-r`
+      atualizar((ms) => [
+        ...ms,
+        { id, autor: { tipo: 'usuario', nome: nomeUsuario }, hora: agora(), texto, anexos, em: Date.now() },
+        { id: idResposta, autor: { tipo: 'integrante', ...autor }, hora: agora(), pendente: true, em: Date.now() + 1 },
+      ])
+      setPensando(true)
+      const r = await pedir()
+      setPensando(false)
+      atualizar((ms) => ms.map((m) => (m.id === idResposta ? { ...m, pendente: false, hora: agora(), ...('erro' in r ? { texto: r.erro } : { pedidoId: r.pedidoId }) } : m)))
+    },
+    [autor, nomeUsuario, atualizar],
+  )
+  return { enviar, enviarAoServidor, pensando }
 }
 
 /** Conversa simples (chat de um integrante): guarda as mensagens e simula a resposta. */

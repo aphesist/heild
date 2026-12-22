@@ -126,9 +126,9 @@ export interface ArgumentoCartao {
   valor: string
   /** Campo da ação (`cartao_aprovacao.argumentos`) que este argumento muda. */
   campo?: string
-  editavel?: import('@/components/kit/valor-editavel').ConfigValor
+  editavel?: import('@/components/kit/valor-editavel/tipos').ConfigValor
   /** O valor como a ação guarda (id do cliente, número), quando difere do texto. */
-  bruto?: import('@/components/kit/valor-editavel').QualquerValor
+  bruto?: import('@/components/kit/valor-editavel/tipos').QualquerValor
 }
 
 export type Cartao =
@@ -181,7 +181,7 @@ export type Cartao =
    * a prévia de mensagem que segue para aprovação). Só configs sem função: o
    * cartão é guardado na conversa.
    */
-  | { tipo: 'rascunho'; id: string; titulo: string; partes: import('@/components/kit/valor-editavel').ParteRascunho[]; depois?: { tipo: 'previa_mensagem'; cliente: string; para: string; setor: SetorIntegrante; canal: 'whatsapp' | 'email' | 'app' } }
+  | { tipo: 'rascunho'; id: string; titulo: string; partes: import('@/components/kit/valor-editavel/tipos').ParteRascunho[]; depois?: { tipo: 'previa_mensagem'; cliente: string; para: string; setor: SetorIntegrante; canal: 'whatsapp' | 'email' | 'app' } }
 
 /** Saída do `legal.consultar` mostrada ao usuário (07, 3.2 e 02, 9.3: cartão de citação e de cálculo). */
 export interface RespostaLegal {
@@ -224,6 +224,8 @@ export interface Mensagem {
   demonstracao?: boolean
   /** O que o integrante supôs do pedido (fase 6, feedforward): a resposta começa com esse resumo. */
   suposicoes?: Suposicao[]
+  /** Pedido feito ao servidor (modo `api`): a bolha lê a resposta dele na hora, e a conversa guarda só este id. */
+  pedidoId?: string
 }
 
 /** Widgets da Visão geral (Home do subplano 03, seção 4). */

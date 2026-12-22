@@ -3,7 +3,8 @@ import type { Anexo, Cartao, Integrante, Tarefa } from '@/dados/tipos'
 import { useClienteDaRota } from '@/ambiente/contexto-cliente'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import type { TipoDocumento } from '@/dados/arquivos'
+import { anexosDasSuposicoes, assistenteNoServidor, pedirAoAssistente } from '@/ambiente/assistente-servidor'
+import type { Documento, TipoDocumento } from '@/dados/arquivos'
 import { normalizar } from '@/dados/busca'
 import { pedidosAssistente, respostasProntas } from '@/dados/simulacao'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
@@ -276,8 +277,25 @@ const tipoPeloNome = (nome: string): TipoDocumento => {
   if (/balancete/.test(n)) return 'balancete'
   return 'outro'
 }
+const tipoParaServidor = (nome: string) => {
+  const n = normalizar(nome)
+  if (/e-?cac|caixa.?postal|intimac/.test(n)) return 'mensagem_ecac'
+  if (/\.eml$|e-?mail/.test(n)) return 'email'
+  if (/\.txt$|mensagem|recado|whats/.test(n)) return 'mensagem'
+  if (/solicita|pedido/.test(n)) return 'solicitacao'
+  return 'outro'
+}
 const pastaDoTipo: Record<TipoDocumento, string[]> = { extrato: ['contabil', 'extratos'], holerite: ['dp', 'holerites'], folha: ['dp', 'folha'], contrato: ['permanentes', 'contrato social e alterações'], certidao: ['permanentes', 'procurações e certidões'], xml: ['fiscal', 'notas'], guia: ['fiscal', 'guias'], balancete: ['contabil', 'balancetes'], procuracao: ['permanentes', 'procurações e certidões'], cadastro: ['permanentes'], recibo: ['financeiro'], nfse: ['fiscal', 'notas'], relatorio: ['contabil'], intimacao: ['fiscal'], parecer: ['consultoria'], outro: ['recebidos'] }
 const rotuloTipo: Record<TipoDocumento, string> = { extrato: 'extrato bancário', holerite: 'holerite', folha: 'folha', contrato: 'contrato', certidao: 'certidão', xml: 'XML de nota', guia: 'guia', balancete: 'balancete', procuracao: 'procuração', cadastro: 'cadastro', recibo: 'recibo', nfse: 'NFS-e', relatorio: 'relatório', intimacao: 'intimação', parecer: 'parecer', outro: 'documento' }
+
+/** O anexo do chat vira Documento, classificado pelo nome, na pasta do cliente (ou em "recebidos pelo chat"). */
+export function guardarAnexo(loja: ReturnType<typeof useLoja>, a: Anexo, clienteId: string | undefined, por: string): Documento {
+  const daTela = tipoPeloNome(a.nome)
+  // No servidor o tipo do documento decide quais procedimentos podem recebê-lo, e ele conhece tipos que a tela não separa.
+  const tipo = daTela === 'outro' && assistenteNoServidor() ? (tipoParaServidor(a.nome) as TipoDocumento) : daTela
+  const competencia = new Date().toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })
+  return loja.adicionarDocumento({ nome: a.nome, ...(clienteId ? { clienteId } : {}), pasta: clienteId ? pastaDoTipo[daTela] : ['recebidos pelo chat'], tipo, competencia, origem: 'upload_equipe', conector: 'principal', tamanho: a.tamanho ?? '—', quando: 'agora', por })
+}
 
 /** Envio no chat do Geral (Início › Assistente e gaveta do Chat): a mesma decisão nos dois lugares. */
 export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
@@ -288,12 +306,22 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
   return (texto: string, anexos: Anexo[], suposicoes?: Suposicao[]) => {
     const pedido = pedidosAssistente.find((p) => p.texto.toLowerCase() === texto.trim().toLowerCase())
     if (pedido && !anexos.length) return pedirAoTime(pedido, conversa.atual.id, conversa.enviar, loja)
+    // Modo `api`: o pedido vai ao Assistente do servidor. O cliente é o da faixa de suposições (a pessoa pode ter corrigido) ou o da tela.
+    const aoServidor = () => {
+      const supostos = anexosDasSuposicoes(suposicoes)
+      const clienteDoPedido = supostos.clienteId ?? cliente?.id
+      return conversa.enviarAoServidor(texto, anexos, () => {
+        const documentos = anexos.map((a) => guardarAnexo(loja, a, clienteDoPedido, usuario.nome))
+        return pedirAoAssistente(texto, { ...supostos, clienteId: clienteDoPedido, documentoId: documentos[0]?.id })
+      })
+    }
+    if (anexos.length && texto.trim() && assistenteNoServidor()) return void aoServidor()
     if (anexos.length) {
       // S01-A18: o anexo vira Documento do cliente (classificado pelo nome) e entra no contexto do pedido.
       const competencia = new Date().toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })
       const guardados = anexos.map((a) => {
         const tipo = tipoPeloNome(a.nome)
-        loja.adicionarDocumento({ nome: a.nome, ...(cliente ? { clienteId: cliente.id } : {}), pasta: cliente ? pastaDoTipo[tipo] : ['recebidos pelo chat'], tipo, competencia, origem: 'upload_equipe', conector: 'principal', tamanho: a.tamanho ?? '—', quando: 'agora', por: usuario.nome })
+        guardarAnexo(loja, a, cliente?.id, usuario.nome)
         return `${a.nome} (${rotuloTipo[tipo]}${cliente ? `, em ${pastaDoTipo[tipo].join(' › ')}` : ''})`
       })
       loja.registrar(usuario.nome, `Anexou ao chat ${guardados.length === 1 ? 'o arquivo' : `${guardados.length} arquivos`}${cliente ? ` de ${cliente.nome}` : ''}`)
@@ -310,6 +338,7 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
     const roteiro = roteiroDoGeral(texto, ctx)
     if (roteiro) return conversa.enviar(texto, anexos, roteiro, suposicoes)
     const pronta = respostasProntas.find((r) => r.re.test(texto))
+    if (!pronta && assistenteNoServidor()) return void aoServidor()
     conversa.enviar(texto, anexos, pronta ? { texto: pronta.texto } : undefined, suposicoes)
   }
 }

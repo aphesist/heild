@@ -81,7 +81,7 @@ export function CampoChat({ onEnviar, placeholder = 'Escreva aqui', contexto, de
 
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
-      {comSuposicoes && <FaixaSuposicoes className="px-2" linhas={sup.linhas} carregando={sup.carregando} abrir={abrir} onMudar={sup.mudar} />}
+      {comSuposicoes && <FaixaSuposicoes className="px-2" linhas={sup.linhas} carregando={sup.carregando} abrir={abrir} previa={sup.previa && { ...sup.previa, faltam: anexos.length ? sup.previa.faltam.filter((f) => f !== 'documento') : sup.previa.faltam }} onMudar={sup.mudar} />}
       <div
         className={cn(
           'bg-card flex flex-col gap-1 rounded-campo p-2 shadow-campo transition focus-within:ring-2 focus-within:ring-ring/40',

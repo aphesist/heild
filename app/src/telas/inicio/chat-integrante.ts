@@ -1,10 +1,11 @@
 import type { Suposicao } from '@/lib/suposicoes'
 import { useState } from 'react'
+import { anexosDasSuposicoes, assistenteNoServidor, pedirAoAssistente } from '@/ambiente/assistente-servidor'
 import { useLoja } from '@/ambiente/loja'
 import { fluxos, respostasProntas } from '@/dados/simulacao'
 import type { Anexo, Integrante } from '@/dados/tipos'
 import { agora, respostaDeExemplo } from '../useConversa'
-import { respostaDoIntegrante } from './roteador'
+import { guardarAnexo, respostaDoIntegrante } from './roteador'
 
 /**
  * Envio no chat de um integrante (Time e gaveta do Chat): o pedido que é
@@ -19,11 +20,22 @@ export function useEnviarAoIntegrante(integrante: Integrante, nomeUsuario: strin
     loja.mensagemTimeComId(integrante.id, { id: crypto.randomUUID(), autor: { tipo: 'usuario', nome: nomeUsuario }, hora: agora(), texto, anexos })
     const fluxo = Object.values(fluxos).find((f) => f.integrante === integrante.id && f.gatilho?.test(texto))
     if (fluxo && !anexos.length) return loja.iniciarTrabalho(fluxo)
+    const pronta = respostasProntas.find((r) => r.re.test(texto))
+    const roteiro = respostaDoIntegrante(integrante, texto, anexos)
+    const aoServidor = assistenteNoServidor() && !!texto.trim() && (anexos.length > 0 || (!roteiro && !pronta))
     const id = crypto.randomUUID()
     loja.mensagemTimeComId(integrante.id, { id, autor: { tipo: 'integrante', setor: integrante.setor, nome: integrante.nome, cor: integrante.cor }, hora: agora(), pendente: true })
     setPensando(true)
-    const pronta = respostasProntas.find((r) => r.re.test(texto))
-    const roteiro = respostaDoIntegrante(integrante, texto, anexos)
+    if (aoServidor) {
+      // Modo `api`: o pedido é do Assistente, que chama o integrante certo; a resposta dele aparece aqui como veio.
+      const supostos = anexosDasSuposicoes(suposicoes)
+      const documentos = anexos.map((a) => guardarAnexo(loja, a, supostos.clienteId, nomeUsuario))
+      void pedirAoAssistente(texto, { ...supostos, documentoId: documentos[0]?.id }).then((r) => {
+        setPensando(false)
+        loja.ajustarMensagemTime(integrante.id, id, { pendente: false, hora: agora(), ...('erro' in r ? { texto: r.erro } : { pedidoId: r.pedidoId }) })
+      })
+      return
+    }
     window.setTimeout(() => {
       setPensando(false)
       const r = roteiro ?? { texto: !anexos.length && pronta ? pronta.texto : respostaDeExemplo(anexos) }

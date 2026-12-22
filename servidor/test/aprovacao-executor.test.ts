@@ -140,6 +140,19 @@ describe('o que o cartão não deixa passar', () => {
     expect(await situacao()).toBe('cancelada')
   })
 
+  it('a tela não corrige o cartão do executor por fora da decisão (cartao.atualizar é recusada); o comentário só de quem decidiu', async () => {
+    const id = await pedir('Mensagem que a tela tenta mudar antes.')
+    const antes = (await cartao(id)).argumentos
+    const r = await ferramenta(app, adm, 'cartao.atualizar', { cartao_id: id, campos: { argumentos: { trocado: true } } })
+    expect(r.status).toBe(422)
+    expect((await cartao(id)).argumentos).toEqual(antes)
+    expect((await decidir(adm, { cartao_id: id, decisao: 'recusado' })).status).toBe(200)
+    expect((await ferramenta(app, adm, 'cartao.atualizar', { cartao_id: id, campos: { comentario: 'Prefere ligação.' } })).status).toBe(200)
+    await banco()`update cartao_aprovacao set decidido_por = 'u2' where escritorio_id = 'esc-andrade' and id = ${id}`
+    expect((await ferramenta(app, adm, 'cartao.atualizar', { cartao_id: id, campos: { comentario: 'De outra pessoa.' } })).status).toBe(422)
+    expect((await cartao(id)).comentario).toBe('Prefere ligação.')
+  })
+
   it('comando adulterado depois do cartão (hash não confere): não executa', async () => {
     const id = await pedir('Mensagem original do cartão.')
     await banco()`update cartao_aprovacao set argumentos = jsonb_set(argumentos, '{comando,argumentos,0,corpo}', '"Mensagem trocada por fora."') where escritorio_id = 'esc-andrade' and id = ${id}`

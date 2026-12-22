@@ -23,6 +23,7 @@ import { definirPainelDaRota, hashParaDestino, useHash } from '@/nucleo/rotas'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { argumentosDaLinha, argumentosParaGuardar, clienteDaLinha, clienteDoTexto, decideOCliente, EVENTO_ABRIR_APROVACOES, expiraDaLinha, filtroDoParametro, parametroDoFiltro, podeAprovarCartao, setorDaLinha, type FiltroAprovacoes } from './cartoes-aprovacao'
 import { useMeusIntegrantes } from './contadores-s01'
+import { argumentosDoServidor, donoDoCartao, useAndamentos, type ResultadoDecisaoServidor } from './cartoes-servidor'
 import { useEfeitosCartao } from './efeitos'
 import { useLoja } from './loja'
 import { useSessao } from './sessao'
@@ -61,6 +62,8 @@ export function useAprovacoesPendentes() {
   const loja = useLoja()
   const { usuario, permissoes } = useSessao()
   const integrantes = useMeusIntegrantes()
+  const cadastroIntegrantes = useTabela('integrante')
+  const andamentos = useAndamentos()
   const estado = useSyncExternalStore(
     (f) => banco.assinar(f),
     () => banco.estado,
@@ -94,8 +97,10 @@ export function useAprovacoesPendentes() {
     for (const l of linhas) {
       if (l.status !== 'pendente' || l.arquivado_em || decideOCliente(l)) continue
       if (l.extras?.visivel_apos && Number(l.extras.visivel_apos) > Date.now()) continue
-      const setor = setorDaLinha(l)
-      if (!pode(l.pode_aprovar, setor)) continue
+      const servidor = donoDoCartao(l)
+      const setor = setorDaLinha(l, cadastroIntegrantes.find((i) => i.id === l.pedido_por_id)?.setor)
+      // Cartão do servidor: decide só quem está na lista dele (lista vazia não é "o Gestor do setor").
+      if (servidor ? !l.pode_aprovar.includes(usuario.id) : !pode(l.pode_aprovar, setor)) continue
       const chat = doChat.get(l.id)?.cartao
       const temExibidos = Array.isArray(l.extras?.argumentos_exibidos) || Array.isArray(l.extras?.argumentos_tela)
       lista.push({
@@ -104,14 +109,14 @@ export function useAprovacoesPendentes() {
           id: l.id,
           resumo: l.resumo_humano || chat?.resumo || l.id,
           // Linha antiga, sem os argumentos de exibição: os do chat (se houver) ou os derivados da ação.
-          argumentos: !temExibidos && chat?.argumentos?.length ? chat.argumentos : argumentosDaLinha(l, nomeCliente),
+          argumentos: servidor ? argumentosDoServidor(l, { cliente: nomeCliente }) : !temExibidos && chat?.argumentos?.length ? chat.argumentos : argumentosDaLinha(l, nomeCliente),
           expiraEm: expiraDaLinha(l) ?? chat?.expiraEm,
           lote: chat?.lote ?? (typeof l.extras?.lote === 'number' ? l.extras.lote : undefined),
         },
         setor,
         clienteId: clienteDaLinha(l),
         origem: 'banco',
-        corrigido: ((l.extras?.alteracoes as unknown[] | undefined)?.length ?? 0) > 0,
+        corrigido: ((l.extras?.alteracoes as unknown[] | undefined)?.length ?? 0) > 0 || Object.keys(andamentos[l.id]?.correcoes ?? {}).length > 0,
         quando: l.criado_em,
       })
     }
@@ -123,7 +128,7 @@ export function useAprovacoesPendentes() {
       lista.push({ cartao, setor, clienteId: clienteDoTexto(cartao, clientes), origem: 'chat', corrigido: false, quando: '' })
     }
     return lista.map(({ quando: _q, ...item }) => item as ItemAprovacao)
-  }, [linhas, clientes, integrantes, loja.conversasTime, loja.estado.decisoes, usuario, permissoes.gere])
+  }, [linhas, clientes, integrantes, loja.conversasTime, loja.estado.decisoes, usuario, permissoes.gere, cadastroIntegrantes, andamentos])
   return { itens, carregando: estado === 'carregando' || estado === 'fechado', erro: estado === 'erro' ? (banco.erro ?? 'Não deu para ler os cartões.') : null }
 }
 
@@ -137,7 +142,7 @@ export interface PropsPainelAprovacoes {
   filtro: FiltroAprovacoes
   onFiltro: (f: FiltroAprovacoes) => void
   /** Decide um cartão (com o comentário opcional). */
-  onDecidir: (item: ItemAprovacao, d: Decisao, comentario?: string) => void
+  onDecidir: (item: ItemAprovacao, d: Decisao, comentario?: string) => Promise<ResultadoDecisaoServidor> | void
   /** Nome do cliente pelo id (para o filtro). */
   nomeCliente: (id: string) => string | undefined
   className?: string
@@ -164,8 +169,10 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
     return () => window.clearTimeout(t)
   }, [emFoco?.cartao.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const decidir = (item: ItemAprovacao, d: Decisao, comentario?: string) => {
-    onDecidir(item, d, comentario)
+  const decidir = async (item: ItemAprovacao, d: Decisao, comentario?: string) => {
+    // Cartão do servidor: só conta como decidido quando ele responde (recusa ou 409 deixam a central onde está).
+    const espera = onDecidir(item, d, comentario)
+    if (espera && (await espera).resultado !== 'decidido') return
     // Decidido o cartão em foco, a central volta a mostrar o resto.
     if (emFoco?.cartao.id === item.cartao.id) onFiltro({ ...filtro, cartao: undefined })
     setUltima(`${d === 'recusar' ? 'Recusado' : 'Aprovado'}: ${item.cartao.resumo}.`)
@@ -173,8 +180,9 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
   const aprovarLote = async (setor: SetorIntegrante, lista: ItemAprovacao[]) => {
     const ok = await confirmar({ titulo: `Aprovar os ${lista.length} cartões do ${rotuloSetorCurto[setor]}?`, descricao: lista.map((i) => `• ${i.cartao.resumo}`).join('\n'), acao: `Aprovar os ${lista.length}` })
     if (!ok) return
-    lista.forEach((i) => onDecidir(i, i.corrigido ? 'editar_e_aprovar' : 'aprovar'))
-    setUltima(`${lista.length} cartões do ${rotuloSetorCurto[setor]} aprovados.`)
+    const respostas = await Promise.all(lista.map((i) => onDecidir(i, i.corrigido ? 'editar_e_aprovar' : 'aprovar')))
+    const feitos = respostas.filter((x) => !x || x.resultado === 'decidido').length
+    setUltima(feitos === lista.length ? `${lista.length} cartões do ${rotuloSetorCurto[setor]} aprovados.` : `${feitos} de ${lista.length} cartões do ${rotuloSetorCurto[setor]} aprovados; os outros continuam esperando você.`)
   }
 
   if (carregando) return <Carregando linhas={3} rotulo="Lendo os cartões" className={cn('p-4', className)} />
@@ -246,7 +254,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
                 <ul className="flex flex-col gap-2.5">
                   {g.itens.map((i) => (
                     <li key={i.cartao.id} id={`aprovacao-${i.cartao.id}`}>
-                      <CartaoAprovacao cartao={i.cartao} comentario onDecidir={(d, c) => decidir(i, d, c)} className={cn('bg-raised', emFoco?.cartao.id === i.cartao.id && 'ring-warning/50 ring-2')} />
+                      <CartaoAprovacao cartao={i.cartao} comentario onDecidir={(d, c) => void decidir(i, d, c)} className={cn('bg-raised', emFoco?.cartao.id === i.cartao.id && 'ring-warning/50 ring-2')} />
                       {(() => {
                         // O cliente só aparece embaixo quando o cartão não diz qual é.
                         const nome = i.clienteId && !filtro.cliente ? nomeCliente(i.clienteId) : undefined
@@ -317,7 +325,7 @@ export function CentralAprovacoes() {
           { id: item.cartao.id, ferramenta: 'aprovacao.decidir', argumentos: {}, resumo_humano: item.cartao.resumo, pedido_por_tipo: 'integrante', pode_aprovar: [], status: 'pendente', expira_em: null, extras: { setor: item.setor, cliente_id: item.clienteId, argumentos_exibidos: argumentosParaGuardar(item.cartao.argumentos ?? []), expira: item.cartao.expiraEm ?? null, lote: item.cartao.lote ?? null } },
           { ferramenta: 'aprovacao.decidir', texto: '' },
         )
-      efeitos(item.cartao.id, d, { comentario, setor: item.setor })
+      return efeitos(item.cartao.id, d, { comentario, setor: item.setor })
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : 'Não deu para decidir este cartão.')
     }

@@ -272,7 +272,7 @@ export function DialogoComprovante({ d, onFechar }: { d: Documento; onFechar: ()
                 <tbody>
                   {[
                     ['Cliente', cliente ? `${cliente.nome} · ${cliente.documento}` : 'Documento do escritório'],
-                    ['Tipo', rotuloTipoDoc[d.tipo]],
+                    ['Tipo', rotuloTipoDoc[d.tipo] ?? rotuloTipoDoc.outro],
                     ['Competência', d.competencia ?? '—'],
                     ['Versão', `v${d.versao}`],
                     ['Impressão digital (SHA-256)', d.hash],
