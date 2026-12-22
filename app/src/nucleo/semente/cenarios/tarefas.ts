@@ -21,6 +21,15 @@ const em = (dia: string, hora = '09:00') => `${dia}T${hora}:00-03:00`
 export function cenarioTarefas(foto: Fotografia, base: Fotografia, c: Cenario, escritorioId: string) {
   if (c.itens === undefined && !c.texto && !c.valores && !c.datas && !c.opcionais) return
   const n = c.itens ?? 6
+  // Cada integrante faz um trabalho por vez. Sem isto, a transformação genérica deixava dezenas "rodando" juntos, que
+  // terminavam em fila (aviso, mensagem e evento de cada um) e travavam a página uns 15 s depois de abrir.
+  const ocupados = new Set<string>()
+  foto.item_fila = foto.item_fila.map((t) => {
+    if (t.status === 'concluido') return t
+    const chave = String(t.integrante_id)
+    if (!ocupados.has(chave)) return ocupados.add(chave), t
+    return { ...t, status: 'concluido', concluido_em: t.iniciado_em ?? t.enfileirado_em }
+  })
   const { foto: nova, add } = montador(escritorioId, '2026-11-18T06:00:00.000Z')
   const original = base.tarefa.find((t) => t.id === TAREFA)
   if (!original) return

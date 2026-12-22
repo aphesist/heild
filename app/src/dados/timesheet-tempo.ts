@@ -14,12 +14,25 @@ const OFFSET = '-03:00'
 const fmtHora = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hour12: false })
 const fmtDia = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' })
 
+/** A conversão de fuso é a conta mais cara do Timesheet e se repete para as mesmas sessões: guarda o que já converteu. */
+const lembrar = (f: (iso: string) => string) => {
+  const guardado = new Map<string, string>()
+  return (iso: string) => {
+    let v = guardado.get(iso)
+    if (v === undefined) {
+      if (guardado.size > 20_000) guardado.clear()
+      guardado.set(iso, (v = f(iso)))
+    }
+    return v
+  }
+}
+
 /** Monta a data e hora de um dia ("2026-11-18", "10:10") no fuso do escritório. */
 export const dh = (dia: string, hora: string) => `${dia}T${hora.length === 5 ? `${hora}:00` : hora}${OFFSET}`
 /** "HH:MM" no fuso do escritório. */
-export const hm = (iso: string) => fmtHora.format(new Date(iso)).replace(/^24/, '00')
+export const hm = lembrar((iso) => fmtHora.format(new Date(iso)).replace(/^24/, '00'))
 /** "AAAA-MM-DD" no fuso do escritório. */
-export const diaDe = (iso: string) => fmtDia.format(new Date(iso))
+export const diaDe = lembrar((iso) => fmtDia.format(new Date(iso)))
 /** Minutos desde 0h no fuso do escritório. */
 export const minDoDia = (iso: string) => {
   const [h, m] = hm(iso).split(':').map(Number)

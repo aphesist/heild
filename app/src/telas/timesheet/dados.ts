@@ -129,7 +129,8 @@ export const pctTxt = (v: number) => `${Math.round(v)}%`.replace('-', '−')
 export function useTimesheet() {
   const { usuario, permissoes } = useSessao()
   const escritorio = useEscritorio()
-  const cfg = configTimesheet(escritorio)
+  // Sem memória aqui, a configuração nascia de novo a cada desenho e refazia toda conta do Timesheet a cada aviso que chegasse.
+  const cfg = useMemo(() => configTimesheet(escritorio), [escritorio])
   const sessoes = useTabela('sessao_trabalho')
   const itens = useTabela('item_confirmacao')
   const ausencias = useTabela('ausencia')
