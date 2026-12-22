@@ -5,7 +5,7 @@ import { banco } from '@/nucleo/banco'
 import type { BpoItemFila } from '@/nucleo/modelo/entidades'
 import type { Contexto } from '@/nucleo/permissoes'
 import { useTabela } from '@/nucleo/react'
-import { agora, comoAtor, repos } from '@/nucleo/repositorios'
+import { comoAtor, repos } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { agoraBpo } from './dados'
 
@@ -80,11 +80,11 @@ function aplicar(integrante: IntegranteS08d, ef: EfeitoS08d) {
     }
     if (ef.tipo === 'relatorio_contratante') {
       const e = banco.obter('bpo_entrega', ef.entregaId)
-      if (e) banco.transacao((tx) => tx.gravar('bpo_entrega', { ...e, extras: { ...e.extras, rascunho: true, rascunho_em: agoraBpo(), rascunho_por: nomeIntegranteS08d[integrante] }, atualizado_em: agora() }))
+      if (e) repos.bpo.entregas.atualizar(e.id, { extras: { ...e.extras, rascunho: true, rascunho_em: agoraBpo(), rascunho_por: nomeIntegranteS08d[integrante] } }, { texto: `${nomeIntegranteS08d[integrante]} rascunhou o relatório de ${e.competencia}` })
     }
     if (ef.tipo === 'cobrar_bola') {
       for (const f of banco.ler('bpo_item_fila').filter((x) => x.subinquilino_id === ef.subinquilinoId && x.situacao === 'aberto' && (x.bola === 'contratante' || x.bola === 'cliente_final')))
-        banco.transacao((tx) => tx.gravar('bpo_item_fila', { ...f, extras: { ...f.extras, cobrado_em: agoraBpo(), cobrado_por: nomeIntegranteS08d[integrante] }, atualizado_em: agora() }))
+        repos.bpo.fila.atualizar(f.id, { extras: { ...f.extras, cobrado_em: agoraBpo(), cobrado_por: nomeIntegranteS08d[integrante] } }, { texto: `${nomeIntegranteS08d[integrante]} cobrou quem está com a bola: ${f.texto}` })
     }
   })
 }

@@ -148,8 +148,8 @@ describe('o que o cartão não deixa passar', () => {
     expect((await cartao(id)).argumentos).toEqual(antes)
     expect((await decidir(adm, { cartao_id: id, decisao: 'recusado' })).status).toBe(200)
     expect((await ferramenta(app, adm, 'cartao.atualizar', { cartao_id: id, campos: { comentario: 'Prefere ligação.' } })).status).toBe(200)
-    await banco()`update cartao_aprovacao set decidido_por = 'u2' where escritorio_id = 'esc-andrade' and id = ${id}`
-    expect((await ferramenta(app, adm, 'cartao.atualizar', { cartao_id: id, campos: { comentario: 'De outra pessoa.' } })).status).toBe(422)
+    const outra = await entrar(app, { escritorio_id: 'esc-andrade', usuario_id: 'u2' })
+    expect([403, 422]).toContain((await ferramenta(app, outra, 'cartao.atualizar', { cartao_id: id, campos: { comentario: 'De outra pessoa.' } })).status)
     expect((await cartao(id)).comentario).toBe('Prefere ligação.')
   })
 

@@ -12,6 +12,8 @@
     "regra-rolagem": "node scripts/regra-rolagem.cjs",
     "regra-raios": "node scripts/regra-raios.cjs",
     "typecheck": "tsc -b",
+    "conferir:escrita": "tsx scripts/conferir-escrita.ts",
+    "suite": "node scripts/suite-tela.cjs",
     "lint": "oxlint src",
     "preview": "vite preview"
   },

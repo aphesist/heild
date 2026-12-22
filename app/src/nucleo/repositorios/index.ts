@@ -155,7 +155,7 @@ function conferirMudancaDeCartao(antes: CartaoAprovacao, depois: CartaoAprovacao
   const mudou = (a: unknown, b: unknown) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)
   const c = antes as CartaoComAcaoGuardada
   if (mudou(antes.argumentos, depois.argumentos) && (c.argumentos_hash || c.execucao_id || c.tipo === 'memoria')) throw new ErroRegra('Este cartão guarda a ação exata que foi pedida: a correção vai junto com a decisão.')
-  if (mudou(antes.argumentos, depois.argumentos) && antes.decidido_em && depois.decidido_em) throw new ErroRegra('Este cartão já foi decidido: o que foi decidido não muda.')
+  if (mudou(antes.argumentos, depois.argumentos) && antes.decidido_em && depois.status !== 'pendente') throw new ErroRegra('Este cartão já foi decidido: o que foi decidido não muda.')
   if (antes.decidido_por && mudou(antes.comentario, depois.comentario) && antes.decidido_por !== (idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator))) throw new ErroRegra('O comentário é de quem decidiu o cartão.')
   return depois
 }
