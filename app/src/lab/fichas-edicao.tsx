@@ -2,9 +2,10 @@ import { BabyIcon, BuildingsIcon, CakeIcon, ShieldCheckIcon, FishIcon, ForkKnife
 import { useMemo, useState } from 'react'
 import { Caixa } from '@/components/compostos/blocos'
 import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
+import { Toasts } from '@/ambiente/interface'
 import { PainelAprovacoes, type ItemAprovacao } from '@/ambiente/aprovacoes'
 import type { FiltroAprovacoes } from '@/ambiente/cartoes-aprovacao'
-import { CampoComSuposicoes, FaixaSuposicoes, RascunhoComLacunas, ResumoSuposicoes, ValorEditavel, type ConfigValor, type LinhaSuposicao, type ParteRascunho, type QualquerValor } from '@/components/kit'
+import { CampoComSuposicoes, FaixaSuposicoes, RascunhoComLacunas, ResumoSuposicoes, Seletor, ValorEditavel, type ConfigValor, type LinhaSuposicao, type ParteRascunho, type QualquerValor } from '@/components/kit'
 import * as exemplo from '@/dados/exemplo'
 import { suporDoTexto, type CampoSuposicao, type Suposicao } from '@/lib/suposicoes'
 import { configDoCampo, contextoSuposicoes } from '@/lib/suposicoes-heild'
@@ -15,9 +16,11 @@ import { quantos, textoDe, type ParamsLab } from './parametros'
  * Fase 6 no Lab: ValorEditavel em todos os tipos e estados, as suposições do
  * feedforward e o rascunho com lacunas. Os mesmos componentes das telas.
  */
-const tipos = ['escolha', 'multipla', 'intervalo', 'numero', 'dinheiro', 'data', 'competencia', 'entidade', 'cor', 'texto', 'plano'] as const
+const tipos = ['escolha', 'multipla', 'intervalo', 'numero', 'dinheiro', 'data', 'competencia', 'entidade', 'cor', 'texto', 'plano', 'hora', 'data-limpar', 'cor-livre'] as const
 type TipoLab = (typeof tipos)[number]
-const rotuloTipo: Record<TipoLab, string> = { escolha: 'Escolha única', multipla: 'Escolha múltipla (chips)', intervalo: 'Intervalo', numero: 'Número', dinheiro: 'Dinheiro', data: 'Data', competencia: 'Competência', entidade: 'Cliente (entidade)', cor: 'Cor', texto: 'Texto curto', plano: 'Plano de dois eixos' }
+const rotuloTipo: Record<TipoLab, string> = { escolha: 'Escolha única', multipla: 'Escolha múltipla (chips)', intervalo: 'Intervalo', numero: 'Número', dinheiro: 'Dinheiro', data: 'Data', competencia: 'Competência', entidade: 'Cliente (entidade)', cor: 'Cor', texto: 'Texto curto', plano: 'Plano de dois eixos', hora: 'Hora', 'data-limpar': 'Data com limpar', 'cor-livre': 'Cor livre' }
+
+const paleta = [{ valor: '#3d86f7', rotulo: 'Azul' }, { valor: '#4fc9a8', rotulo: 'Verde-água' }, { valor: '#f7a335', rotulo: 'Laranja' }, { valor: '#e86a8a', rotulo: 'Rosa' }, { valor: '#6e5cf2', rotulo: 'Violeta' }, { valor: '#8a8580', rotulo: 'Cinza' }]
 
 const iconesChips = [PawPrintIcon, TreeIcon, LeafIcon, FishIcon, BabyIcon, CakeIcon]
 
@@ -41,10 +44,16 @@ function configDoTipo(t: TipoLab, p: ParamsLab): { config: ConfigValor; valor: Q
       return { rotulo: 'Valor da guia', config: { tipo: 'dinheiro', min: 0 }, valor: semValor ? null : p.texto === 'numeros' ? 12345678901.23 : 2840.12 }
     case 'data':
       return { rotulo: 'Prazo interno', config: { tipo: 'data' }, valor: semValor ? null : '2026-11-20' }
+    case 'data-limpar':
+      return { rotulo: 'Paralelo até', config: { tipo: 'data', limpar: p.texto === 'curto' ? 'Fora do paralelo' : textoDe(p.texto, 0) }, valor: semValor ? null : '2026-12-31' }
+    case 'hora':
+      return { rotulo: 'Começa às', config: { tipo: 'hora', limpar: 'Sem horário' }, valor: semValor ? null : '08:30' }
+    case 'cor-livre':
+      return { rotulo: 'Cor do orb', config: { tipo: 'cor', livre: true, opcoes: paleta, limpar: 'Cor padrão' }, valor: semValor ? null : '#b85c9e' }
     case 'competencia':
       return { rotulo: 'Competência', config: { tipo: 'competencia' }, valor: semValor ? null : '10/2026' }
     case 'cor':
-      return { rotulo: 'Cor da etiqueta', config: { tipo: 'cor', opcoes: [{ valor: '#3d86f7', rotulo: 'Azul' }, { valor: '#4fc9a8', rotulo: 'Verde-água' }, { valor: '#f7a335', rotulo: 'Laranja' }, { valor: '#e86a8a', rotulo: 'Rosa' }, { valor: '#6e5cf2', rotulo: 'Violeta' }, { valor: '#8a8580', rotulo: 'Cinza' }] }, valor: semValor ? null : '#3d86f7' }
+      return { rotulo: 'Cor da etiqueta', config: { tipo: 'cor', opcoes: paleta }, valor: semValor ? null : '#3d86f7' }
     case 'texto':
       return { rotulo: 'Título da tarefa', config: { tipo: 'texto', validar: (v) => (v.trim() ? null : 'Escreva um título') }, valor: semValor ? null : textoDe(p.texto, 0) }
     case 'plano':
@@ -88,8 +97,59 @@ function FichaValorEditavel({ p }: { p: ParamsLab }) {
           </ul>
         )}
       </Caixa>
+      {/* O aviso com "Desfazer" faz parte da peça. */}
+      <Toasts />
     </div>
   )
+}
+
+/* ---------- As três peças da onda 2: hora, limpar na data e cor livre ---------- */
+
+/** O seletor aberto no card (o que vai dentro do popover e da folha) ao lado do valor no lugar, com o mesmo estado. */
+function FichaSeletor({ rotulo, inicial, config, frase, desabilitado, vazio }: { rotulo: string; inicial: string; config: ConfigValor; frase: string; desabilitado?: boolean; vazio: string }) {
+  const [valor, setValor] = useState<QualquerValor>(inicial)
+  const [vez, setVez] = useState(0)
+  return (
+    <div data-vitrine className="grid items-start gap-4 md:grid-cols-[20rem_minmax(0,1fr)]">
+      {!desabilitado && (
+        <Caixa>
+          <p className="text-muted-foreground text-xs">O seletor (popover no computador, folha de baixo no celular)</p>
+          <Seletor key={vez} config={config} valor={valor} rotulo={rotulo} aplicar={(v) => (setValor(v), setVez((n) => n + 1))} />
+        </Caixa>
+      )}
+      <Caixa>
+        <p className="text-muted-foreground text-xs">No lugar</p>
+        <p className="text-sm leading-7">
+          {frase} <ValorEditavel rotulo={rotulo} valor={valor} vazio={vazio} config={config} desabilitado={desabilitado} onMudar={setValor} />.
+        </p>
+      </Caixa>
+      <Toasts />
+    </div>
+  )
+}
+
+const variantesHora: Record<string, { rotulo: string; config: Extract<ConfigValor, { tipo: 'hora' }>; valor: string }> = {
+  '': { rotulo: 'Dia inteiro, de 15 em 15', config: { tipo: 'hora' }, valor: '08:30' },
+  expediente: { rotulo: 'Só no expediente (07:30 às 18:00)', config: { tipo: 'hora', min: '07:30', max: '18:00' }, valor: '18:00' },
+  cinco: { rotulo: 'De 5 em 5, com limpar', config: { tipo: 'hora', passo: 5, limpar: 'Sem horário' }, valor: '13:50' },
+  minuto: { rotulo: 'Minuto a minuto', config: { tipo: 'hora', passo: 1 }, valor: '23:59' },
+}
+
+function FichaHora({ p }: { p: ParamsLab }) {
+  const v = variantesHora[p.variante] ?? variantesHora['']
+  return <FichaSeletor rotulo="Começa às" inicial={p.estado === 'vazio' ? '' : p.estado === 'erro' ? '25:70' : v.valor} config={v.config} frase={p.texto === 'curto' ? 'Atendimento a partir das' : textoDe(p.texto, 0)} vazio="definir a hora" desabilitado={p.estado === 'desabilitado'} />
+}
+
+function FichaDataLimpar({ p }: { p: ParamsLab }) {
+  const competencia = p.variante === 'competencia'
+  const limpar = p.texto === 'curto' ? (competencia ? 'Sem competência' : 'Fora do paralelo') : textoDe(p.texto, 1)
+  return <FichaSeletor rotulo={competencia ? 'Competência' : 'Paralelo até'} inicial={p.estado === 'vazio' ? '' : competencia ? '10/2026' : '2026-12-31'} config={competencia ? { tipo: 'competencia', limpar } : { tipo: 'data', limpar }} frase={p.texto === 'curto' ? 'Empresa' : textoDe(p.texto, 0)} vazio={competencia ? 'sem competência' : 'fora do paralelo'} desabilitado={p.estado === 'desabilitado'} />
+}
+
+function FichaCorLivre({ p }: { p: ParamsLab }) {
+  const so = p.variante === 'so-livre'
+  const opcoes = so ? [] : paleta.map((o, i) => ({ ...o, rotulo: p.texto === 'curto' ? o.rotulo : textoDe(p.texto, i, 'rotulo') }))
+  return <FichaSeletor rotulo="Cor do orb" inicial={p.estado === 'vazio' ? '' : p.estado === 'selecionado' && !so ? paleta[1].valor : p.variante === 'cinza' ? '#808080' : '#b85c9e'} config={{ tipo: 'cor', livre: true, opcoes, limpar: 'Cor padrão' }} frase={p.texto === 'curto' ? 'Orb na cor' : textoDe(p.texto, 0)} vazio="cor padrão" desabilitado={p.estado === 'desabilitado'} />
 }
 
 const pedidos: Record<string, string> = {
@@ -244,6 +304,30 @@ export const fichasEdicao: FichaLab[] = [
     descricao: 'O valor no lugar, com sublinhado pontilhado, abre o seletor do tipo: escolha, chips, intervalo, número, dinheiro, data, competência, cliente, cor, texto e plano de dois eixos. No celular, folha inferior. Otimista, com desfazer e com a falha voltando ao anterior.',
     eixos: { estados: ['padrao', 'selecionado', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true, variantes: tipos.map((t) => ({ valor: t, rotulo: rotuloTipo[t] })) },
     render: (p) => <FichaValorEditavel key={p.variante} p={p} />,
+  },
+  {
+    id: 'seletor-hora',
+    nome: 'Hora',
+    grupo: 'Edição no lugar',
+    descricao: 'Hora do dia em 24 h: aceita "8", "830", "8h30" e "08:30"; botões e setas somam o passo (Shift, uma hora); hora e minutos à vista para um toque. Com começo e fim, o que fica fora do expediente aparece apagado. Enter aplica.',
+    eixos: { estados: ['padrao', 'vazio', 'erro', 'desabilitado', 'foco'], texto: true, variantes: Object.entries(variantesHora).map(([valor, v]) => ({ valor, rotulo: v.rotulo })) },
+    render: (p) => <FichaHora key={`${p.variante}-${p.estado}`} p={p} />,
+  },
+  {
+    id: 'data-limpar',
+    nome: 'Data que se pode limpar',
+    grupo: 'Edição no lugar',
+    descricao: 'Data e competência com um botão que tira o valor, com o nome do que fica no lugar ("Fora do paralelo", "Sem prazo"). Só aparece quando há o que tirar, e o aviso traz "Desfazer".',
+    eixos: { estados: ['padrao', 'vazio', 'desabilitado', 'foco'], texto: true, variantes: [{ valor: '', rotulo: 'Data' }, { valor: 'competencia', rotulo: 'Competência' }] },
+    render: (p) => <FichaDataLimpar key={`${p.variante}-${p.estado}`} p={p} />,
+  },
+  {
+    id: 'cor-livre',
+    nome: 'Cor livre',
+    grupo: 'Edição no lugar',
+    descricao: 'A paleta com o nome de cada cor e, em "Outra cor", qualquer cor: área de saturação e brilho, faixa de matiz e o código. Arrasta com o dedo ou o mouse, anda com as setas, e o código aceita "#3D86F7", "3d86f7" e "#38f".',
+    eixos: { estados: ['padrao', 'selecionado', 'vazio', 'desabilitado', 'foco'], texto: true, variantes: [{ valor: '', rotulo: 'Paleta e cor livre' }, { valor: 'so-livre', rotulo: 'Só cor livre' }, { valor: 'cinza', rotulo: 'Cinza (sem matiz)' }] },
+    render: (p) => <FichaCorLivre key={`${p.variante}-${p.estado}`} p={p} />,
   },
   {
     id: 'suposicoes',

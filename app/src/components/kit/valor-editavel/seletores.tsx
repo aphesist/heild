@@ -2,7 +2,10 @@ import { CaretLeftIcon, CaretRightIcon, CheckIcon, MagnifyingGlassIcon, MinusIco
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import type { ConfigValor, EstadoOpcoes, Opcao, PontoPlano, QualquerValor } from './tipos'
+import { BotaoLimpar, classeItem, isoLocal, moverNaGrade } from './comum'
+import { SeletorCor } from './seletor-cor'
+import { SeletorHora } from './seletor-hora'
+import type { ConfigValor, EstadoOpcoes, Opcao, PontoPlano, PropsSeletor } from './tipos'
 
 /**
  * Os seletores do ValorEditavel, um por tipo de dado. Todos recebem o valor
@@ -10,14 +13,7 @@ import type { ConfigValor, EstadoOpcoes, Opcao, PontoPlano, QualquerValor } from
  * dentro do contêiner (Popover ou folha inferior, que já são AreaRolagem).
  * Todo seletor de opções tem carregando, erro, vazio e "+ Outra coisa".
  */
-export interface PropsSeletor {
-  config: ConfigValor
-  valor: QualquerValor | null | undefined
-  rotulo: string
-  aplicar: (v: QualquerValor, fechar?: boolean) => void
-}
-
-const classeItem = 'flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent aria-selected:font-medium pointer-coarse:min-h-11'
+export type { PropsSeletor } from './tipos'
 
 function EstadoDasOpcoes({ estado, children }: { estado: EstadoOpcoes; children: React.ReactNode }) {
   if (estado.carregando)
@@ -234,9 +230,9 @@ function SeletorNumero({ config, valor, rotulo, aplicar }: PropsSeletor) {
       )}
       <div className="flex items-center justify-end gap-1">
         {c.limpar && (
-          <Button type="button" size="sm" variant="ghost" className="mr-auto rounded-full" onClick={() => aplicar('', true)}>
+          <BotaoLimpar className="mr-auto" onLimpar={() => aplicar('', true)}>
             {c.limpar}
-          </Button>
+          </BotaoLimpar>
         )}
         <Button type="submit" size="sm" className="rounded-full">
           Aplicar
@@ -251,10 +247,11 @@ const meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'o
 /** Data: campo de data e atalhos. Competência: os 12 meses do ano, com o ano ao lado. */
 function SeletorData({ config, valor, rotulo, aplicar }: PropsSeletor) {
   const hoje = new Date()
-  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  const iso = isoLocal
+  const limpar = config.tipo === 'data' || config.tipo === 'competencia' ? config.limpar : undefined
   if (config.tipo === 'competencia') {
     const atual = typeof valor === 'string' && /^\d{2}\/\d{4}$/.test(valor) ? valor : `${String(hoje.getMonth() + 1).padStart(2, '0')}/${hoje.getFullYear()}`
-    return <SeletorCompetencia atual={atual} rotulo={rotulo} aplicar={aplicar} />
+    return <SeletorCompetencia atual={atual} marcada={!!valor} rotulo={rotulo} aplicar={aplicar} limpar={valor ? limpar : undefined} />
   }
   const somar = (dias: number) => {
     const d = new Date()
@@ -264,7 +261,8 @@ function SeletorData({ config, valor, rotulo, aplicar }: PropsSeletor) {
   const fimDoMes = iso(new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0))
   return (
     <div className="flex flex-col gap-2 p-1">
-      <input type="date" autoFocus aria-label={rotulo} defaultValue={typeof valor === 'string' ? valor.slice(0, 10) : ''} onChange={(e) => e.target.value && aplicar(e.target.value)} className="bg-raised shadow-contorno h-9 rounded-md px-2.5 text-sm outline-none pointer-coarse:h-11" />
+      {/* Ano com quatro dígitos: enquanto a pessoa digita 2-0-2-6, o navegador já entrega 0002, 0020 e 0202. Enter confirma e fecha. */}
+      <input type="date" autoFocus aria-label={rotulo} min="1900-01-01" max="2999-12-31" defaultValue={typeof valor === 'string' ? valor.slice(0, 10) : ''} onChange={(e) => e.target.value >= '1900' && aplicar(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.value >= '1900' && (e.preventDefault(), aplicar(e.currentTarget.value, true))} className="bg-raised shadow-contorno h-9 rounded-md px-2.5 text-sm outline-none pointer-coarse:h-11" />
       <div className="flex flex-wrap gap-1.5">
         {(
           [
@@ -279,11 +277,12 @@ function SeletorData({ config, valor, rotulo, aplicar }: PropsSeletor) {
           </button>
         ))}
       </div>
+      {limpar && valor && <BotaoLimpar onLimpar={() => aplicar('', true)}>{limpar}</BotaoLimpar>}
     </div>
   )
 }
 
-function SeletorCompetencia({ atual, rotulo, aplicar }: { atual: string; rotulo: string; aplicar: PropsSeletor['aplicar'] }) {
+function SeletorCompetencia({ atual, marcada, rotulo, aplicar, limpar }: { atual: string; marcada: boolean; rotulo: string; aplicar: PropsSeletor['aplicar']; limpar?: string }) {
   const [ano, setAno] = useState(Number(atual.slice(3)))
   const mesAtual = atual.slice(0, 2)
   const anoAtual = Number(atual.slice(3))
@@ -300,32 +299,19 @@ function SeletorCompetencia({ atual, rotulo, aplicar }: { atual: string; rotulo:
           <CaretRightIcon />
         </Button>
       </div>
-      <div role="listbox" aria-label={rotulo} className="grid grid-cols-4 gap-1">
+      <div role="listbox" aria-label={rotulo} onKeyDown={(e) => moverNaGrade(e, 4)} className="grid grid-cols-4 gap-1">
         {meses.map((m, i) => {
           const mm = String(i + 1).padStart(2, '0')
-          const sim = mm === mesAtual && ano === anoAtual
+          const daVez = mm === mesAtual && ano === anoAtual
+          const sim = daVez && marcada
           return (
-            <button key={m} type="button" role="option" aria-selected={sim} autoFocus={sim} onClick={() => aplicar(`${mm}/${ano}`, true)} className={cn('h-9 cursor-pointer rounded-md text-sm capitalize pointer-coarse:h-11', sim ? 'bg-foreground text-background font-medium' : 'hover:bg-accent')}>
+            <button key={m} type="button" role="option" aria-selected={sim} autoFocus={daVez} onClick={() => aplicar(`${mm}/${ano}`, true)} className={cn('h-9 cursor-pointer rounded-md text-sm capitalize pointer-coarse:h-11', sim ? 'bg-foreground text-background font-medium' : 'hover:bg-accent')}>
               {m}
             </button>
           )
         })}
       </div>
-    </div>
-  )
-}
-
-/** Paleta: amostras com o nome da cor. */
-function SeletorCor({ config, valor, rotulo, aplicar }: PropsSeletor) {
-  const c = config as Extract<ConfigValor, { tipo: 'cor' }>
-  return (
-    <div role="radiogroup" aria-label={rotulo} className="grid grid-cols-2 gap-1 p-0.5">
-      {c.opcoes.map((o) => (
-        <button key={o.valor} type="button" role="radio" aria-checked={o.valor === valor} onClick={() => aplicar(o.valor, true)} className={cn(classeItem, 'aria-checked:bg-accent')}>
-          <span className="shadow-contorno size-5 shrink-0 rounded-full" style={{ background: o.cor ?? o.valor }} aria-hidden />
-          <span className="min-w-0 truncate">{o.rotulo}</span>
-        </button>
-      ))}
+      {limpar && <BotaoLimpar onLimpar={() => aplicar('', true)}>{limpar}</BotaoLimpar>}
     </div>
   )
 }
@@ -444,6 +430,8 @@ export function Seletor(props: PropsSeletor) {
     case 'data':
     case 'competencia':
       return <SeletorData {...props} />
+    case 'hora':
+      return <SeletorHora {...props} />
     case 'cor':
       return <SeletorCor {...props} />
     case 'texto':

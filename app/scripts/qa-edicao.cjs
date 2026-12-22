@@ -4,7 +4,8 @@
 //   - nada estoura na horizontal (página e conteúdo do seletor), com texto longo e muitas opções;
 //   - no toque, a área do gatilho tem 44 px;
 //   - Esc fecha e o foco volta ao gatilho;
-//   - sem erro no console.
+//   - sem erro no console;
+//   - hora, limpar na data e cor livre gravam o que devem por teclado, toque e escrita.
 // Uso: node scripts/qa-edicao.cjs [--larguras=390,768,1440] [--saida=pasta]
 // Variável URL_APP (padrão http://localhost:6300/). Sai com código 1 se achar falha.
 const fs = require('fs')
@@ -17,21 +18,117 @@ const base = process.env.URL_APP || 'http://localhost:6300/'
 const alturas = { 390: 844, 768: 1024, 1024: 768, 1440: 900 }
 const larguras = opcao('larguras', '390,768,1440').split(',').map(Number).filter((l) => alturas[l])
 const saida = opcao('saida', path.join(__dirname, '..', '..', 'docs', 'wireframe', 'qa-edicao'))
-const tipos = ['escolha', 'multipla', 'intervalo', 'numero', 'dinheiro', 'data', 'competencia', 'entidade', 'cor', 'texto', 'plano']
+const tipos = ['escolha', 'multipla', 'intervalo', 'numero', 'dinheiro', 'data', 'competencia', 'entidade', 'cor', 'texto', 'plano', 'hora', 'data-limpar', 'cor-livre']
 const textos = ['curto', 'muito-longo', 'sem-espaco']
 const itens = ['poucos', 'dobro']
 const posicoes = ['no-texto', 'canto']
+
+/** As três peças da onda 2, usadas como a pessoa usa: o valor que fica no lugar é o que ela escolheu. */
+async function comportamento(p, largura, registrar) {
+  const ir = async (variante) => {
+    const hash = `#/lab/ui/valor-editavel?${new URLSearchParams({ isolado: '1', variante })}`
+    await p.goto(base + hash)
+    await p.waitForFunction((h) => window.__labDesenhado === h, hash, { timeout: 30000 })
+  }
+  const abrir = async (variante) => {
+    // Passa por outra variante para o valor voltar ao de partida.
+    await ir('escolha')
+    await ir(variante)
+    const gatilho = p.locator('button.valor-editavel').first()
+    await gatilho.click()
+    await p.waitForTimeout(350)
+    return gatilho
+  }
+  const conferir = async (nome, gatilho, esperado) => {
+    await p.waitForTimeout(350)
+    const lido = (await gatilho.innerText()).trim()
+    registrar(nome, lido === esperado ? null : `ficou "${lido}", esperado "${esperado}"`)
+  }
+  const caso = async (nome, variante, fazer, esperado) => {
+    try {
+      const g = await abrir(variante)
+      await fazer(g)
+      await conferir(nome, g, esperado)
+    } catch (e) {
+      registrar(nome, e.message.split('\n')[0])
+    }
+  }
+  const caixa = () => p.locator('[data-radix-popper-content-wrapper], [role=dialog]').last()
+  const enter = () => p.keyboard.press('Enter')
+  await caso('hora-escrita-8h45', 'hora', async () => (await caixa().getByRole('textbox').fill('8h45'), await enter()), '08:45')
+  await caso('hora-escrita-1730', 'hora', async () => (await caixa().getByRole('textbox').fill('1730'), await enter()), '17:30')
+  await caso('hora-invalida-nao-grava', 'hora', async () => {
+    await caixa().getByRole('textbox').fill('25:00')
+    await enter()
+    if (!(await caixa().getByRole('alert').count())) throw new Error('hora inválida sem aviso')
+    await p.keyboard.press('Escape')
+  }, '08:30')
+  await caso('hora-setas-no-campo', 'hora', async () => (await p.keyboard.press('ArrowUp'), await p.keyboard.press('Shift+ArrowUp'), await enter()), '09:45')
+  await caso('hora-toque', 'hora', async () => {
+    await caixa().getByRole('radio', { name: '14 horas' }).click()
+    await caixa().getByRole('radio', { name: '15 minutos' }).click()
+    await caixa().getByRole('button', { name: 'Aplicar' }).click()
+  }, '14:15')
+  await caso('hora-setas-na-grade', 'hora', async () => {
+    await caixa().getByRole('radio', { name: '8 horas', exact: true }).focus()
+    await p.keyboard.press('ArrowDown')
+    await p.keyboard.press('ArrowRight')
+    await enter()
+    await caixa().getByRole('button', { name: 'Aplicar' }).click()
+  }, '15:30')
+  await caso('hora-limpar', 'hora', () => caixa().getByRole('button', { name: 'Sem horário' }).click(), 'definir')
+  await caso('data-limpar', 'data-limpar', () => caixa().getByRole('button', { name: 'Fora do paralelo' }).click(), 'definir')
+  await caso('data-limpar-desfazer', 'data-limpar', async () => {
+    await caixa().getByRole('button', { name: 'Fora do paralelo' }).click()
+    await p.waitForTimeout(300)
+    await p.getByRole('button', { name: 'Desfazer' }).last().click()
+  }, '31/12/2026')
+  await caso('cor-paleta', 'cor-livre', () => caixa().getByRole('radio', { name: 'Laranja' }).click(), 'Laranja')
+  await caso('cor-codigo-curto', 'cor-livre', async () => (await caixa().getByRole('textbox').fill('38f'), await enter()), '#3388FF')
+  await caso('cor-arrastar', 'cor-livre', async () => {
+    const r = await caixa().getByRole('slider', { name: /saturação/ }).boundingBox()
+    await p.mouse.move(r.x + 40, r.y + 40)
+    await p.mouse.down()
+    await p.mouse.move(r.x + r.width + 30, r.y - 30, { steps: 5 })
+    await p.mouse.up()
+    await caixa().getByRole('slider', { name: /matiz/ }).fill('0')
+    await caixa().getByRole('button', { name: 'Aplicar' }).click()
+  }, '#FF0000')
+  await caso('cor-teclado', 'cor-livre', async () => {
+    await caixa().getByRole('slider', { name: /saturação/ }).focus()
+    for (let i = 0; i < 10; i++) await p.keyboard.press('Shift+ArrowDown')
+    await caixa().getByRole('textbox').focus()
+    await enter()
+  }, '#000000')
+  await caso('cor-limpar', 'cor-livre', () => caixa().getByRole('button', { name: 'Cor padrão' }).click(), 'definir')
+}
 
 ;(async () => {
   fs.mkdirSync(saida, { recursive: true })
   const navegador = await chromium.launch()
   const falhas = []
   let casos = 0
-  for (const largura of larguras) {
-    const toque = largura < 1024
-    const ctx = await navegador.newContext({ viewport: { width: largura, height: alturas[largura] }, ...(toque ? { hasTouch: true, isMobile: true } : {}) })
+  // Uma largura por aba, em paralelo: cada contexto tem o seu banco.
+  const contexto = (largura) => navegador.newContext({ viewport: { width: largura, height: alturas[largura] }, ...(largura < 1024 ? { hasTouch: true, isMobile: true } : {}) })
+  const usar = async (largura) => {
+    const ctx = await contexto(largura)
     const p = await ctx.newPage()
-    p.setDefaultTimeout(8000)
+    p.setDefaultTimeout(20000)
+    await entrar(p, base)
+    await comportamento(p, largura, (nome, problema) => {
+      casos++
+      if (problema) {
+        falhas.push({ nome: `${nome}__${largura}`, problemas: [problema] })
+        console.log(`- ${nome}__${largura}: ${problema}`)
+      }
+    })
+    await ctx.close()
+  }
+  const medir = async (largura) => {
+    const toque = largura < 1024
+    const ctx = await contexto(largura)
+    const p = await ctx.newPage()
+    p.setDefaultTimeout(20000)
     const erros = []
     p.on('pageerror', (e) => erros.push(e.message))
     p.on('console', (m) => m.type() === 'error' && erros.push(m.text()))
@@ -68,7 +165,7 @@ const posicoes = ['no-texto', 'canto']
               })
               if (area.grosso && area.alto < 44) problemas.push(`área de toque ${Math.round(area.alto)}px (<44)`)
             }
-            await gatilho.click({ timeout: 4000 }).catch(() => problemas.push('gatilho coberto (não deu para clicar)'))
+            await gatilho.click({ timeout: 10000 }).catch(() => problemas.push('gatilho coberto (não deu para clicar)'))
             await p.waitForTimeout(450)
             const medida = await p.evaluate(() => {
               const vw = innerWidth
@@ -115,6 +212,7 @@ const posicoes = ['no-texto', 'canto']
           }
     await ctx.close()
   }
+  await Promise.all(larguras.flatMap((largura) => [usar(largura), medir(largura)]))
   await navegador.close()
   const resumo = { geradoEm: new Date().toISOString(), casos, falhas: falhas.length, lista: falhas }
   fs.writeFileSync(path.join(saida, 'resumo.json'), JSON.stringify(resumo, null, 2))

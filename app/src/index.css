@@ -626,6 +626,37 @@
   }
 }
 
+/* Faixa de matiz do seletor de cor: o trilho é o gradiente atrás; aqui só a alça, igual nos três motores. */
+.deslizante-matiz::-webkit-slider-runnable-track {
+  background: transparent;
+}
+.deslizante-matiz::-webkit-slider-thumb {
+  appearance: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 2px solid #fff;
+  border-radius: 9999px;
+  background: transparent;
+  box-shadow: var(--shadow-md);
+}
+.deslizante-matiz::-moz-range-track {
+  background: transparent;
+}
+.deslizante-matiz::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 2px solid #fff;
+  border-radius: 9999px;
+  background: transparent;
+  box-shadow: var(--shadow-md);
+}
+.deslizante-matiz:focus-visible {
+  border-radius: 9999px;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /* Trecho do pedido que gerou uma suposição (camada espelho do campo): só o sublinhado aparece. */
 .suposto {
   text-decoration-line: underline;

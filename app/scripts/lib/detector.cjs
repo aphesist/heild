@@ -403,6 +403,8 @@ function detectar(opcoes) {
   }
   for (const el of document.body.querySelectorAll('section, article, div, li')) {
     if (decorativo(el) || !ehCard(el) || !visivel(el)) continue
+    // Área de escolha (saturação e brilho, plano de dois eixos): é um controle, não um card sem conteúdo.
+    if (el.getAttribute('role') === 'slider') continue
     const b = el.getBoundingClientRect()
     if (b.height < 120 || b.width < 120) continue
     if ((el.innerText || '').trim().length > 2 || el.querySelector('svg, img, canvas, input, textarea, select, orb-avatar, heild-logo, video, iframe, [role="status"]')) continue
