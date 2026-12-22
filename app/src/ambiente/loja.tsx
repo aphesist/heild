@@ -11,6 +11,7 @@ import { duracaoEscrita } from '@/lib/escrita'
 import { fluxos as catalogoFluxos, nomeDoSetor, type FluxoSimulado, type PedidoAssistente } from '@/dados/simulacao'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { banco } from '@/nucleo/banco'
+import { comCenarioTela } from '@/nucleo/semente/cenario'
 import type { Escritorio, Id, Notificacao } from '@/nucleo/modelo/entidades'
 import {
   avisoParaModelo,
@@ -1037,7 +1038,7 @@ export function usePersistente<T>(chave: string, inicial: T | (() => T)): [T, (v
   const l = useContext(Ctx)
   const [local, setLocal] = useState(inicial)
   const base = useRef<T | null>(null)
-  if (base.current === null) base.current = typeof inicial === 'function' ? (inicial as () => T)() : inicial
+  if (base.current === null) base.current = comCenarioTela(chave, typeof inicial === 'function' ? (inicial as () => T)() : inicial)
   if (!l) return [local, setLocal]
   const valor = (chave in l.estado.memoria ? l.estado.memoria[chave] : base.current) as T
   return [valor, (v) => l.lembrar(chave, base.current, v)]

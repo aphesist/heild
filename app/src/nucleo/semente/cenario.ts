@@ -1,5 +1,9 @@
 import fonteEntidades from '../modelo/entidades.ts?raw'
 import type { Fotografia, NomeTabela } from '../modelo/entidades'
+import { cenarioAppCliente } from './cenarios/app-cliente'
+import { cenarioArquivos } from './cenarios/arquivos'
+import type { Ajuda, ModuloDeCenario } from './cenarios/comum'
+import { cenarioConfig } from './cenarios/config'
 
 /**
  * Cenários do UI Lab: o mesmo escritório de exemplo (Andrade & Lima) com os
@@ -26,7 +30,12 @@ export interface Cenario {
   valores?: 'normais' | 'extremos'
   datas?: 'vencidas' | 'hoje' | 'futuras'
   opcionais?: 'completos' | 'ausentes'
+  /** Eixos de um módulo (`arm-dropbox`, `con-captcha`): cada arquivo de cenarios/ lê os seus. */
+  extra?: Record<string, string>
 }
+
+/** Um arquivo por módulo em cenarios/, registrado aqui. */
+const MODULOS: ModuloDeCenario[] = [cenarioArquivos, cenarioConfig, cenarioAppCliente]
 
 export const QUANTIDADES = [0, 1, 3, 15, 50, 200] as const
 export const PREFIXO_CENARIO = 'esc-cenario:'
@@ -44,6 +53,7 @@ export function nomeCenario(c: Cenario): string {
     const v = c[k]
     if (v) partes.push((abrev[k] as Record<string, string>)[v])
   }
+  for (const k of Object.keys(c.extra ?? {}).sort()) partes.push(`${k}-${c.extra![k]}`)
   return partes.join('.') || 'base'
 }
 
@@ -52,6 +62,8 @@ export function lerCenario(nome: string): Cenario | null {
   const c: Cenario = {}
   for (const p of nome.split('.')) {
     if (/^i\d+$/.test(p)) c.itens = Number(p.slice(1))
+    const eixo = p.match(/^([a-z]+)-([a-z0-9_]+)$/)
+    if (eixo) c.extra = { ...c.extra, [eixo[1]]: eixo[2] }
     for (const k of ['texto', 'valores', 'datas', 'opcionais'] as const) {
       const achado = Object.entries(abrev[k]).find(([, a]) => a === p)
       if (achado) (c as Record<string, string>)[k] = achado[0]
@@ -116,6 +128,29 @@ export function comCenarioLista<T>(chave: string, gerar: () => T[]): T[] {
   const valor = [...grupos.values()].flatMap((g) => transformar(g, ativo!, ''))
   porChave.set(chave, { geracao, valor })
   return valor
+}
+
+/* ---------- O estado de tela (usePersistente) ---------- */
+
+const ajuda = (c: Cenario): Ajuda => ({
+  redimensionar,
+  transformar: (v) => transformar(v, c, ''),
+  semQuantidade: (v) => transformar(v, { ...c, itens: undefined }, ''),
+  texto: (s) => (c.texto ? novoTexto(s, c, 0) : s),
+})
+
+/**
+ * O ponto de partida de uma chave de `usePersistente` com o cenário ativo: o
+ * módulo dono da chave (cenarios/) decide; sem cenário ou sem dono, fica como
+ * está. O que já está gravado no banco passa pela transformação da fotografia.
+ */
+export function comCenarioTela<T>(chave: string, inicial: T): T {
+  if (!ativo) return inicial
+  for (const m of MODULOS) {
+    const v = m.tela?.(chave, inicial, ativo, ajuda(ativo))
+    if (v !== undefined) return v as T
+  }
+  return inicial
 }
 
 /* ---------- Domínio das entidades, lido do próprio entidades.ts ---------- */
@@ -280,5 +315,6 @@ export function fotografiaDoCenario(base: Fotografia, c: Cenario, escritorioId: 
     })
     ;(foto as Record<string, unknown>)[tabela] = novas
   }
+  for (const m of MODULOS) m.foto?.(foto, c, escritorioId, ajuda(c))
   return foto
 }

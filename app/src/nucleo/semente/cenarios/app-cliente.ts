@@ -1,0 +1,161 @@
+import type { Documento, StatusTarefa, Tarefa } from '../../modelo/entidades'
+import type { Ajuda, ModuloDeCenario } from './comum'
+import { carimbo, dia } from './comum'
+
+/**
+ * Cenários do app do cliente: a empresa de quem entra na demonstração (João
+ * Batista, Padaria Pão Quente) com N pendências, N pedidos e N documentos, e
+ * o que o app guarda (recibos, links, assinaturas, avisos, faturas) na mesma
+ * quantidade, até o que faz sentido numa tela de celular.
+ */
+
+const CLIENTE = 'c2'
+
+const PENDENCIAS: [string, string, string][] = [
+  ['DP-001', 'dp', 'Pedir documentos da admissão de Lucas Martins'],
+  ['FIS-009', 'fiscal', 'Pedir as notas de outubro'],
+  ['CTB-002', 'contabil', 'Pedir o extrato de outubro'],
+  ['DP-009', 'dp', 'Pedir as variáveis da folha de novembro'],
+  ['SOC-011', 'societario', 'Pedir a autorização no e-CAC'],
+  ['CTB-010', 'contabil', 'Pedir o compartilhamento das contas pelo Open Finance'],
+  ['CTB-030', 'contabil', 'Pedir ciência do balancete de setembro'],
+  ['SOC-009', 'societario', 'Pedir o certificado A1 novo'],
+]
+const PEDIDOS: [string, string, string][] = [
+  ['DP-001', 'dp', 'Admissão de Marina Souza'],
+  ['DP-024', 'dp', 'Férias de Rafael Nunes'],
+  ['C2-02', 'dp', 'Simulado de rescisão'],
+  ['FIS-036', 'fiscal', 'Certidão federal para licitação'],
+  ['SOC-034', 'societario', 'Contrato social consolidado para o banco'],
+  ['NFE-039', 'notas', 'Nota fiscal para o Mercado Central'],
+  ['SOC-002', 'societario', 'Alteração de endereço da empresa'],
+  ['C2-14', 'contabil', 'Declaração de faturamento'],
+]
+const SITUACOES_PEDIDO: StatusTarefa[] = ['a_fazer', 'em_andamento', 'aguardando_terceiro', 'em_revisao', 'concluida', 'cancelada']
+
+function tarefa(id: string, i: number, [codigo, setor, titulo]: [string, string, string], status: StatusTarefa, origem: Tarefa['origem'], a: Ajuda): Tarefa {
+  const prazo = `2026-11-${String(((i * 3) % 26) + 3).padStart(2, '0')}`
+  return {
+    id,
+    escritorio_id: '',
+    criado_em: carimbo(i),
+    atualizado_em: carimbo(i),
+    ordem: 1000 + i,
+    cliente_id: CLIENTE,
+    setor_id: setor,
+    atividade_id: codigo,
+    titulo: a.texto(titulo),
+    origem,
+    quem_conclui: 'pessoa',
+    status,
+    status_desde: carimbo(i),
+    prazo_interno: prazo,
+    prioridade: prazo < '2026-11-18' ? 'alta' : 'normal',
+    checklist: [],
+    risco: false,
+    extras: { atrasada: status === 'aguardando_cliente' && prazo < '2026-11-18', dias_aguardando: status === 'aguardando_cliente' ? (i % 12) + 1 : undefined },
+  } as unknown as Tarefa
+}
+
+const DOCUMENTOS: [string, string, string[]][] = [
+  ['DAS', 'guia', ['Entregáveis', 'Fiscal (guias, recibos)']],
+  ['Holerites', 'holerite', ['Entregáveis', 'Folha (holerites, guias)']],
+  ['Balancete', 'balancete', ['Entregáveis', 'Contábil (balancete, DRE)']],
+  ['FGTS', 'guia', ['Entregáveis', 'Fiscal (guias, recibos)']],
+  ['Contrato social consolidado', 'contrato', ['permanentes', 'contrato social e alterações']],
+  ['Certidão federal', 'certidao', ['permanentes', 'procurações e certidões']],
+  ['NFS-e emitidas', 'nfse', ['Entregáveis', 'Fiscal (guias, recibos)']],
+  ['Relatório financeiro do mês', 'relatorio', ['Entregáveis', 'BPO financeiro (relatórios, comprovantes)']],
+]
+
+function documento(i: number, a: Ajuda): Documento {
+  const [base, tipo, pasta] = DOCUMENTOS[i % DOCUMENTOS.length]
+  const mes = 10 - (Math.floor(i / DOCUMENTOS.length) % 10)
+  const competencia = `${String(mes).padStart(2, '0')}/2026`
+  return {
+    id: `doc-app-${i}`,
+    escritorio_id: '',
+    criado_em: carimbo(i),
+    atualizado_em: carimbo(i),
+    ordem: 2000 + i,
+    cliente_id: CLIENTE,
+    tipo,
+    competencia,
+    nome_arquivo: `${a.texto(`${base} ${competencia.replace('/', '-')}`)}.pdf`,
+    mime: 'application/pdf',
+    tamanho_bytes: 1024 * (60 + ((i * 211) % 900)),
+    hash_sha256: `app${String(i).padStart(6, '0')}c2`,
+    origem: 'gerado_plataforma',
+    backend_id: 'a1',
+    caminho: pasta.join('/'),
+    visivel_ao_cliente: true,
+    versao: 1,
+    extras: { pasta, quando: dia(-(i % 60)), por: a.texto('Fiscal (integrante)'), tamanho: `${60 + ((i * 211) % 900)} KB`, forcarVisivel: true },
+  } as unknown as Documento
+}
+
+const lista = <T,>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i))
+
+interface Fatura {
+  id: string
+  cliente: string
+  competencia: string
+  valor: number
+  vencimento: string
+  situacao: string
+  historico: unknown[]
+}
+
+export const cenarioAppCliente: ModuloDeCenario = {
+  foto(foto, c, escritorioId, a) {
+    if (c.itens === undefined) return
+    const n = c.itens
+    const fica = (t: Tarefa) => !(t.cliente_id === CLIENTE && (t.status === 'aguardando_cliente' || t.origem === 'pedido_cliente'))
+    foto.tarefa = [
+      ...foto.tarefa.filter(fica),
+      ...lista(n, (i) => ({ ...tarefa(`tk-cen-p-${i}`, i, PENDENCIAS[i % PENDENCIAS.length], 'aguardando_cliente', 'pessoa', a), escritorio_id: escritorioId })),
+      ...lista(n, (i) => ({ ...tarefa(`tk-cen-q-${i}`, i, PEDIDOS[i % PEDIDOS.length], SITUACOES_PEDIDO[i % SITUACOES_PEDIDO.length], 'pedido_cliente', a), escritorio_id: escritorioId })),
+    ]
+    foto.documento = [...foto.documento.filter((d) => d.cliente_id !== CLIENTE), ...lista(n, (i) => ({ ...documento(i, a), escritorio_id: escritorioId }))]
+  },
+  tela(chave, inicial, c, a) {
+    if (c.itens === undefined) return chave.startsWith('s10:') || chave.startsWith('fin.faturas.') ? a.transformar(inicial) : undefined
+    const n = c.itens
+    const meu = chave.endsWith(`:${CLIENTE}`)
+    if (chave.startsWith('s10:avisos:')) return a.transformar(inicial)
+    if (chave.startsWith('s10:sessoes:')) return a.semQuantidade(a.redimensionar(inicial as object[], Math.max(1, Math.min(n, 15))))
+    if (chave === 's10:convites') return a.transformar(inicial)
+    if (chave.startsWith('fin.faturas.')) {
+      const todas = inicial as Fatura[]
+      const modelo = todas.find((f) => f.cliente.startsWith('Padaria')) ?? todas[0]
+      const outras = todas.filter((f) => !f.cliente.startsWith('Padaria'))
+      if (!modelo) return todas
+      return a.semQuantidade([
+        ...outras,
+        ...lista(n, (i) => ({
+          ...modelo,
+          id: `fat-app-${i}`,
+          competencia: `${String(12 - (i % 12)).padStart(2, '0')}/${2026 - Math.floor(i / 12)}`,
+          situacao: ['aberta', 'paga', 'vencida', 'paga', 'cancelada'][i % 5],
+          valor: modelo.valor + i,
+          vencimento: dia(-30 * i),
+        })),
+      ])
+    }
+    if (!meu) return undefined
+    if (chave.startsWith('s10:recibos:')) return lista(Math.min(n, 50), (i) => ({ protocolo: `2026${String(48_000_000 + i)}`, quando: '17/11 14:32', hash: `9f2c${String(i).padStart(12, '0')}`, arquivos: [`${a.texto('extrato-itau-outubro')}.pdf`, `${a.texto('notas-outubro-2026')}.zip`], quem: a.texto('João Batista'), item: a.texto('O extrato de outubro'), tarefaId: `tk-cen-p-${i}` }))
+    if (chave.startsWith('s10:links:')) return lista(Math.min(n, 50), (i) => ({ id: `lk-${i}`, docIds: [`doc-app-${i}`], nomes: [`${a.texto('Balancete 09-2026')}.pdf`], para: a.texto('gerente do banco'), validadeDias: 7, expiraEm: dia(7 - (i % 10)), senha: i % 2 === 0, criadoEm: dia(-(i % 10)), acessos: i % 3 ? [{ quando: '17/11 09:00', ip: '200.150.10.4' }] : [], ...(i % 7 === 5 ? { revogado: dia(0) } : {}) }))
+    if (chave.startsWith('s10:reunioes:')) return lista(Math.min(n, 15), (i) => ({ id: `rn-${i}`, tarefaId: `tk-cen-q-${i}`, setor: 'dp', responsavel: a.texto('Ana Souza'), quando: 'qui 19/11 · 10:00', tipo: a.texto('Reunião sobre a folha'), duracao: '30 min', canal: 'vídeo', pauta: [a.texto('Admissão'), a.texto('Férias de dezembro')], situacao: ['marcada', 'cancelada', 'remarcada'][i % 3], historico: [a.texto('Marcada pelo app')] }))
+    if (chave.startsWith('s10:assin:'))
+      return lista(n, (i) => {
+        const situacao = ['aguardando', 'assinado', 'recusado', 'em_conferencia'][i % 4]
+        return { id: `as-cen-${i}`, clienteId: CLIENTE, titulo: a.texto('Termo de ciência: horas extras pagas fora da folha'), nivel: ['ciencia', 'avancada', 'qualificada'][i % 3], origem: a.texto('DP · termo de ciência'), setor: 'dp', texto: a.texto('Declaro que fui orientado pelo escritório sobre o risco e que a decisão é da empresa.'), enviadoEm: dia(-(i % 30)), prazo: dia(5 - (i % 10)), situacao, ...(situacao === 'assinado' ? { assinadoEm: dia(-1), assinadoPor: a.texto('João Batista'), hash: '9f2c0a11d4e7b3c8' } : {}), ...(situacao === 'recusado' ? { motivoRecusa: a.texto('O valor não confere com o combinado.') } : {}) }
+      })
+    if (chave.startsWith('s10:pend:'))
+      return Object.fromEntries(
+        lista(Math.min(n, 4), (i) => [`tk-cen-p-${i}`, [{ situacao: 'devolvida', motivo: a.texto('O arquivo é de setembro; o escritório precisa do de outubro.'), em: '17/11 10:00' }, { situacao: 'em_conferencia', em: '17/11 11:00' }, { situacao: 'nao_tenho', motivo: a.texto('A empresa não movimentou a conta.'), em: '16/11 09:00' }, { situacao: 'ja_fiz', em: '18/11 08:00' }][i]]),
+      )
+    if (chave.startsWith('s10:consultor:')) return { usadas: 39, franquia: 40, msgs: lista(Math.min(n, 30), (i) => ({ id: `mc-${i}`, de: i % 2 ? 'consultor' : 'eu', texto: a.texto(i % 2 ? 'Para a sua empresa, o Simples continua sendo o regime mais vantajoso com a receita atual; vale rever em março.' : 'Vale a pena mudar de regime no ano que vem?'), ...(i % 2 ? { fonte: a.texto('LC 123/2006, anexo I') } : {}) })) }
+    return undefined
+  },
+}
