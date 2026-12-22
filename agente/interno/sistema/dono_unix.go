@@ -5,12 +5,13 @@ package sistema
 import (
 	"io/fs"
 	"os"
-	"path/filepath"
 	"syscall"
 )
 
-// HerdarDono passa o que está na pasta para o dono dela: `vincular` roda como root e o serviço,
-// como a conta própria, precisa ler a chave e a configuração.
+// HerdarDono passa o que está na pasta para o dono dela: `vincular` e `instalar` rodam como
+// root e o serviço, como a conta própria, precisa ler a chave e a configuração. Tudo por
+// dentro da pasta (os.Root): como ela é da conta do serviço, um link posto ali não faz o root
+// trocar o dono de um arquivo de fora.
 func HerdarDono(pasta string) error {
 	info, err := os.Stat(pasta)
 	if err != nil {
@@ -20,10 +21,15 @@ func HerdarDono(pasta string) error {
 	if !ok || os.Geteuid() != 0 {
 		return nil
 	}
-	return filepath.WalkDir(pasta, func(p string, _ fs.DirEntry, err error) error {
+	raiz, err := os.OpenRoot(pasta)
+	if err != nil {
+		return err
+	}
+	defer raiz.Close()
+	return fs.WalkDir(raiz.FS(), ".", func(p string, _ fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		return os.Lchown(p, int(s.Uid), int(s.Gid))
+		return raiz.Lchown(p, int(s.Uid), int(s.Gid))
 	})
 }

@@ -27,11 +27,14 @@ type Config struct {
 	EnvioMiBs float64 `json:"envio_mib_s,omitempty"`
 	// VarreduraMinutos é o intervalo da varredura completa (0 = 15).
 	VarreduraMinutos float64 `json:"varredura_minutos,omitempty"`
+	// AtualizacaoMinutos é o intervalo da busca por versão nova (0 = um minuto depois de subir
+	// e a cada 6 horas).
+	AtualizacaoMinutos float64 `json:"atualizacao_minutos,omitempty"`
 }
 
 const (
 	DiscoPadraoMiBs = 40
-	EnvioPadraoMiBs = 5
+	EnvioPadraoMiBs = 10
 )
 
 // PastaPadrao é onde ficam chave, índice, registro e versões.

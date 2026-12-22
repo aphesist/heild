@@ -125,7 +125,7 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, permitid
 	if _, err := cliente.Endereco(servidor); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dados, 0o750); err != nil {
+	if err := servico.ProtegerDados(dados); err != nil {
 		return err
 	}
 	// A chave nasce aqui; a privada não sai desta máquina.
@@ -167,6 +167,9 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, permitid
 		return err
 	}
 	fmt.Fprintf(w, "Vinculado como %q. Agora escolha as pastas na tela de Armazenamento.\n", v.Nome)
+	if len(c.PastasPermitidas) == 0 {
+		fmt.Fprintln(w, "Recomendado: limite neste computador o que pode ser compartilhado (vincular de novo com --substituir --pasta-permitida).")
+	}
 	return nil
 }
 

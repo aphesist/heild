@@ -146,6 +146,10 @@ func Estado(dados string) *protocolo.Atualizacao {
 }
 
 func GravarEstado(dados, v, estado, motivo string) {
+	// O servidor limita o campo; um erro longo não pode fazer a saúde inteira ser recusada.
+	if r := []rune(motivo); len(r) > 140 {
+		motivo = string(r[:140])
+	}
 	b, _ := json.Marshal(protocolo.Atualizacao{Versao: v, Estado: estado, Motivo: motivo})
 	_ = os.MkdirAll(Pasta(dados), 0o750)
 	_ = config.GravarAtomico(filepath.Join(Pasta(dados), "estado.json"), b, 0o640)
@@ -260,15 +264,15 @@ func Procurar(ctx context.Context, cli *cliente.Cliente, dados, canal string) (s
 	return m.Versao, Marcar(dados, "pendente", m.Versao)
 }
 
-// Limpar apaga versões que não são a atual nem a pendente.
+// Limpar apaga versões que não são a atual, a anterior nem a pendente.
 func Limpar(dados string) {
 	entradas, err := os.ReadDir(Pasta(dados))
 	if err != nil {
 		return
 	}
-	atual, pendente := Ler(dados, "atual"), Ler(dados, "pendente")
+	atual, pendente, anterior := Ler(dados, "atual"), Ler(dados, "pendente"), Ler(dados, "anterior")
 	for _, e := range entradas {
-		if e.IsDir() && nomeVersao.MatchString(e.Name()) && e.Name() != atual && e.Name() != pendente {
+		if e.IsDir() && nomeVersao.MatchString(e.Name()) && e.Name() != atual && e.Name() != pendente && e.Name() != anterior {
 			_ = os.RemoveAll(filepath.Join(Pasta(dados), e.Name()))
 		}
 	}

@@ -118,6 +118,41 @@ var ErrVazia = errors.New("a pasta está vazia, mas tinha arquivos: disco ou com
 
 const vaziaSuspeitaAcimaDe = 20
 
+var (
+	// ErrIndisponivel: a pasta deixou de responder ou foi trocada no meio da varredura.
+	ErrIndisponivel = errors.New("a pasta deixou de responder durante a varredura")
+	// ErrOutroVolume: a maior parte sumiu junto com o disco em que estava. É o ponto de
+	// montagem vazio (com um `lost+found`, por exemplo), não uma exclusão.
+	ErrOutroVolume = errors.New("os arquivos estavam num disco que não está mais aqui: disco ou compartilhamento desmontado?")
+)
+
+// discoSumiu: mais da metade do conhecido desapareceu e estava num volume que não é o da raiz
+// nem o de nada que se viu agora.
+func discoSumiu(raiz *raizes.Raiz, conhecidos, sumidos map[string]Registro) bool {
+	if len(sumidos)*2 <= len(conhecidos) {
+		return false
+	}
+	presentes := map[uint64]bool{}
+	f, err := raiz.Root().Open(".")
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	presentes[sistema.IDDoAberto(f).Volume] = true
+	for chave, reg := range conhecidos {
+		if _, sumiu := sumidos[chave]; !sumiu {
+			presentes[reg.Volume] = true
+		}
+	}
+	noOutro := 0
+	for _, reg := range sumidos {
+		if reg.Arquivo != 0 && !presentes[reg.Volume] {
+			noOutro++
+		}
+	}
+	return noOutro*2 > len(conhecidos)
+}
+
 // Varrer percorre uma raiz e enfileira o que mudou desde a última vez.
 func (v *Varredor) Varrer(ctx context.Context, raiz *raizes.Raiz) (Resumo, error) {
 	var res Resumo
@@ -257,6 +292,11 @@ func (v *Varredor) Varrer(ctx context.Context, raiz *raizes.Raiz) (Resumo, error
 		return res, err
 	}
 
+	// Antes de dar qualquer coisa como removida: a pasta ainda é a mesma e ainda responde?
+	// (compartilhamento que cai no meio faz as subpastas parecerem inexistentes).
+	if _, err := listar(raiz.Root(), "."); err != nil || !raiz.Atual() {
+		return res, ErrIndisponivel
+	}
 	// O que se conhecia e não apareceu saiu, a menos que esteja numa pasta que não deu para ler.
 	sumidos := map[string]Registro{}
 	for chave, reg := range conhecidos {
@@ -264,6 +304,9 @@ func (v *Varredor) Varrer(ctx context.Context, raiz *raizes.Raiz) (Resumo, error
 			continue
 		}
 		sumidos[chave] = reg
+	}
+	if discoSumiu(raiz, conhecidos, sumidos) {
+		return res, ErrOutroVolume
 	}
 	porArquivo := map[sistema.IDArquivo][]string{}
 	for chave, reg := range sumidos {
@@ -276,8 +319,9 @@ func (v *Varredor) Varrer(ctx context.Context, raiz *raizes.Raiz) (Resumo, error
 		id := sistema.IDArquivo{Volume: n.reg.Volume, Indice: n.reg.Arquivo}
 		de := ""
 		for i, c := range porArquivo[id] {
-			// Mesmo arquivo no disco e mesmo conteúdo ou tamanho: foi movido ou renomeado.
-			if a, ainda := sumidos[c]; ainda && a.Tamanho == n.reg.Tamanho {
+			// Mesmo arquivo no disco e mesmo conteúdo (só o número não basta: um arquivo novo
+			// pode reaproveitar o de um apagado): foi movido ou renomeado.
+			if a, ainda := sumidos[c]; ainda && a.Tamanho == n.reg.Tamanho && (a.SHA256 == "" || n.reg.SHA256 == "" || a.SHA256 == n.reg.SHA256) {
 				de = c
 				porArquivo[id] = append(porArquivo[id][:i], porArquivo[id][i+1:]...)
 				break

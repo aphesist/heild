@@ -100,7 +100,7 @@ export function rotasDoAgente(o: OpcoesDoAgente) {
         z.object({ espera: z.coerce.number().int().min(0).max(ESPERA_MAXIMA_S).default(ESPERA_MAXIMA_S), raizes_versao: z.coerce.number().int().default(-1), retomar: z.literal('1').optional() }).strict(),
         req.query,
       )
-      req.raw.socket.setTimeout((ESPERA_MAXIMA_S + 15) * 1000)
+      req.raw.socket.setTimeout?.((ESPERA_MAXIMA_S + 15) * 1000)
       const chave = chaveConexao(d.escritorio_id, d.id)
       const fim = Date.now() + q.espera * 1000
       let acordar: (() => void) | null = null
@@ -181,7 +181,7 @@ export function rotasDoAgente(o: OpcoesDoAgente) {
       const p = conferir(z.object({ canal: z.enum(['estavel', 'piloto']), arquivo: z.string().max(100) }), req.params)
       const b = o.atualizacoes ? await abrirBinario(o.atualizacoes, p.canal, p.arquivo) : null
       if (!b) throw new ErroAgente(404, 'NAO_ENCONTRADO', 'Essa versão não está disponível.')
-      req.raw.socket.setTimeout(10 * 60_000)
+      req.raw.socket.setTimeout?.(10 * 60_000)
       rep.header('content-type', 'application/octet-stream').header('content-length', String(b.tamanho))
       return rep.send(b.conteudo)
     })

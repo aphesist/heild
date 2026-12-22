@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"syscall"
 	"text/template"
+
+	"github.com/aphesist/heild/agente/interno/sistema"
 )
 
 //go:embed unidade.service
@@ -76,6 +78,14 @@ func copiar(de, para string) error {
 	return os.Rename(para+".novo", para)
 }
 
+// ProtegerDados confere a pasta de dados e a cria fechada (0750).
+func ProtegerDados(dados string) error {
+	if err := conferirPastaDeDados(dados); err != nil {
+		return err
+	}
+	return os.MkdirAll(dados, 0o750)
+}
+
 // Instalar cria a conta sem login, a pasta de dados e o serviço, e o inicia.
 func Instalar(dados string, saida io.Writer) error {
 	if os.Geteuid() != 0 {
@@ -83,6 +93,9 @@ func Instalar(dados string, saida io.Writer) error {
 	}
 	eu, err := os.Executable()
 	if err != nil {
+		return err
+	}
+	if err := conferirPastaDeDados(dados); err != nil {
 		return err
 	}
 	if _, err := user.Lookup(Usuario); err != nil {
@@ -109,7 +122,11 @@ func Instalar(dados string, saida io.Writer) error {
 	if err := copiar(eu, programa); err != nil {
 		return err
 	}
+	// O que o `vincular` gravou antes (como root) passa para a conta do serviço.
 	if err := os.Chown(dados, uid, gid); err != nil {
+		return err
+	}
+	if err := sistema.HerdarDono(dados); err != nil {
 		return err
 	}
 	texto, err := Unidade(programa, dados, Usuario)

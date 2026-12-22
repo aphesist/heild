@@ -277,3 +277,85 @@ func TestEsquecerRaiz(t *testing.T) {
 		t.Fatal(a, f, err)
 	}
 }
+
+func TestDiscoQueSumiuNaoViraRemocao(t *testing.T) {
+	b := novoBanco(t)
+	for i := range 10 {
+		b.escrever(fmt.Sprintf("d/%d.pdf", i), "x")
+	}
+	b.varrer()
+	b.esvaziar()
+	// Como num disco desmontado: o que se conhecia estava noutro volume, e no lugar ficou a
+	// pasta do ponto de montagem com outra coisa dentro.
+	regs, _ := b.ix.Registros("r1")
+	m := Mudancas{Gravar: map[string]Registro{}}
+	for k, r := range regs {
+		r.Volume += 1000
+		m.Gravar[k] = r
+	}
+	if err := b.ix.Aplicar("r1", m); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(b.pasta, "d")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(b.pasta, "lost+found"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.v.Varrer(context.Background(), b.raiz); !errors.Is(err, ErrOutroVolume) {
+		t.Fatal(err)
+	}
+	if itens, _ := b.esvaziar(); len(itens) != 0 {
+		t.Fatal(resumo(itens))
+	}
+}
+
+func TestPastaQueCaiNoMeioNaoViraRemocao(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("o Windows não deixa renomear uma pasta com arquivo aberto")
+	}
+	b := novoBanco(t)
+	b.escrever("a/1.pdf", "x")
+	b.escrever("b/2.pdf", "y")
+	b.varrer()
+	b.esvaziar()
+	b.escrever("a/novo.pdf", "z")
+	b.v.aoLer = func(string) {
+		if err := os.Rename(b.pasta, b.pasta+"-caiu"); err != nil {
+			t.Fatal(err)
+		}
+		b.v.aoLer = nil
+	}
+	t.Cleanup(func() { os.RemoveAll(b.pasta + "-caiu") })
+	if _, err := b.v.Varrer(context.Background(), b.raiz); !errors.Is(err, ErrIndisponivel) {
+		t.Fatal(err)
+	}
+	itens, _ := b.esvaziar()
+	for _, i := range itens {
+		if i.Tipo == "removido" {
+			t.Fatal(resumo(itens))
+		}
+	}
+}
+
+func TestLoteNaoRepeteCaminho(t *testing.T) {
+	b := novoBanco(t)
+	b.escrever("scan001.pdf", "nota")
+	b.varrer()
+	// Sem rede: renomeado antes de o primeiro lote sair.
+	if err := os.Rename(filepath.Join(b.pasta, "scan001.pdf"), filepath.Join(b.pasta, "NF 1.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	b.varrer()
+	lote, fim, err := b.ix.Lote()
+	if err != nil || resumo(lote.Itens) != "arquivo:scan001.pdf" {
+		t.Fatal(resumo(lote.Itens), err)
+	}
+	if err := b.ix.Confirmar(fim); err != nil {
+		t.Fatal(err)
+	}
+	itens, _ := b.esvaziar()
+	if resumo(itens) != "movido:NF 1.pdf<scan001.pdf" {
+		t.Fatal(resumo(itens))
+	}
+}

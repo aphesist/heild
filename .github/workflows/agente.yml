@@ -1,0 +1,86 @@
+# CI do agente local (E4B): o programa em Go em Linux e Windows, a instalação do serviço nos
+# dois e a integração do programa contra a API com Postgres real.
+name: agente
+
+on:
+  pull_request:
+    branches: [backend]
+    paths: ['agente/**', 'pacotes/agente-servidor/**', 'pacotes/arquivos/**', 'servidor/**', 'app/supabase/migrations/**', '.github/workflows/agente.yml']
+  push:
+    branches: [backend]
+    paths: ['agente/**', 'pacotes/agente-servidor/**', 'pacotes/arquivos/**', 'servidor/**', 'app/supabase/migrations/**', '.github/workflows/agente.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agente-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEILD_DEMONSTRACAO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agente/go.mod
+          cache-dependency-path: agente/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Análise e testes do programa
+        working-directory: agente
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          GOOS=windows go vet ./...
+          go test -race ./...
+      - name: Compilação para Windows e Linux (amd64 e arm64) e pacotes
+        working-directory: agente
+        run: VERSAO=0.0.0-ci ./empacotamento/construir.sh
+      - name: Instala o serviço de verdade (systemd), confere e remove
+        working-directory: agente
+        run: |
+          sudo dist/linux-amd64/agente-heild instalar
+          sleep 8
+          systemctl is-active heild-agente || { sudo journalctl -u heild-agente --no-pager | tail -40; exit 1; }
+          test "$(sudo stat -c %U /var/lib/heild-agente)" = heild-agente
+          sudo dist/linux-amd64/agente-heild desinstalar --apagar-dados
+      - name: Integração do programa com a API (Postgres real)
+        run: |
+          npm ci
+          HEILD_GO="$(command -v go)" npm run test:e4b
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agente/go.mod
+          cache-dependency-path: agente/go.sum
+      - name: Testes do programa
+        working-directory: agente
+        run: go test ./...
+      - name: Instala o serviço de verdade, confere e remove
+        working-directory: agente
+        shell: pwsh
+        run: |
+          go build -o agente-heild.exe ./cmd/agente-heild
+          ./agente-heild.exe instalar
+          if ($LASTEXITCODE -ne 0) { throw "instalar falhou" }
+          Start-Sleep -Seconds 10
+          $s = Get-Service HeildAgente
+          if ($s.Status -ne "Running") {
+            Get-ChildItem "$env:ProgramData\Heild\Agente\logs" -ErrorAction SilentlyContinue | Get-Content -Tail 40
+            throw "o serviço não está rodando: $($s.Status)"
+          }
+          icacls "$env:ProgramData\Heild\Agente"
+          ./agente-heild.exe desinstalar --apagar-dados
+          if ($LASTEXITCODE -ne 0) { throw "desinstalar falhou" }

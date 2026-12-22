@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -98,6 +99,48 @@ func pastaDoPrograma() string {
 	return filepath.Join(base, "Heild", "Agente")
 }
 
+// ProtegerDados fecha a pasta de dados antes de a chave ir para lá: dono Administradores e
+// acesso só deles, do Sistema e do serviço. As permissões que já houvesse saem, inclusive as de
+// quem tenha criado a pasta antes da instalação.
+func ProtegerDados(dados string) error {
+	if err := conferirPastaDeDados(dados); err != nil {
+		return err
+	}
+	const admins, sistemaSID = "*S-1-5-32-544", "*S-1-5-18"
+	pastas := []string{dados}
+	// A pasta mãe `Heild` também: quem a controla pode trocar a de dados por outra.
+	if pai := filepath.Dir(dados); strings.EqualFold(filepath.Base(pai), "Heild") {
+		pastas = []string{pai, dados}
+	}
+	for _, p := range pastas {
+		if err := os.MkdirAll(p, 0o750); err != nil {
+			return err
+		}
+		if info, err := os.Lstat(p); err != nil || !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return fmt.Errorf("%s é um atalho ou junção: apague e rode de novo", p)
+		}
+		acessos := []string{p, "/inheritance:r", "/grant:r", admins + ":(OI)(CI)F", sistemaSID + ":(OI)(CI)F"}
+		if p == dados {
+			acessos = append(acessos, "*"+sidDoServico(Nome)+":(OI)(CI)M")
+		}
+		for _, args := range [][]string{{p, "/setowner", admins, "/L"}, {p, "/reset", "/L"}, acessos} {
+			if err := icacls(args...); err != nil {
+				return err
+			}
+		}
+	}
+	entradas, err := os.ReadDir(dados)
+	if err != nil || len(entradas) == 0 {
+		return err
+	}
+	// O conteúdo passa a só herdar da pasta.
+	conteudo := filepath.Join(dados, "*")
+	if err := icacls(conteudo, "/setowner", admins, "/T", "/L"); err != nil {
+		return err
+	}
+	return icacls(conteudo, "/reset", "/T", "/L")
+}
+
 // Instalar copia o programa, cria o serviço (início automático e reinício em falha), fecha a
 // pasta de dados e inicia.
 func Instalar(dados string, saida io.Writer) error {
@@ -118,10 +161,11 @@ func Instalar(dados string, saida io.Writer) error {
 		s.Close()
 		time.Sleep(2 * time.Second)
 	}
-	for _, d := range []string{filepath.Dir(programa), dados} {
-		if err := os.MkdirAll(d, 0o750); err != nil {
-			return err
-		}
+	if err := ProtegerDados(dados); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(programa), 0o750); err != nil {
+		return err
 	}
 	if err := copiar(eu, programa); err != nil {
 		return err
@@ -142,10 +186,6 @@ func Instalar(dados string, saida io.Writer) error {
 		return err
 	}
 	if err := s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
-		return err
-	}
-	// Só Administradores (S-1-5-32-544), Sistema (S-1-5-18) e o serviço entram na pasta de dados.
-	if err := icacls(dados, "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", Usuario+":(OI)(CI)M", "/T"); err != nil {
 		return err
 	}
 	if err := s.Start(); err != nil {

@@ -340,6 +340,15 @@ func (c *Cliente) urlTemporaria(s string) error {
 }
 
 // Enviar faz o PUT dos bytes no endereço pré-assinado (sem o token do dispositivo).
+// semURL tira do erro o endereço pedido: a URL pré-assinada é uma credencial e não vai a log.
+func semURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("%s: %w", ue.Op, ue.Err)
+	}
+	return err
+}
+
 func (c *Cliente) Enviar(ctx context.Context, endereco string, cabecalhos map[string]string, corpo io.Reader, tamanho int64) error {
 	if err := c.urlTemporaria(endereco); err != nil {
 		return err
@@ -349,7 +358,7 @@ func (c *Cliente) Enviar(ctx context.Context, endereco string, cabecalhos map[st
 	}
 	req, err := http.NewRequestWithContext(ctx, "PUT", endereco, corpo)
 	if err != nil {
-		return err
+		return semURL(err)
 	}
 	req.ContentLength = tamanho
 	for k, v := range cabecalhos {
@@ -357,7 +366,7 @@ func (c *Cliente) Enviar(ctx context.Context, endereco string, cabecalhos map[st
 	}
 	r, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return semURL(err)
 	}
 	defer r.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 64<<10))
@@ -374,14 +383,14 @@ func (c *Cliente) Receber(ctx context.Context, endereco string, cabecalhos map[s
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", endereco, nil)
 	if err != nil {
-		return nil, err
+		return nil, semURL(err)
 	}
 	for k, v := range cabecalhos {
 		req.Header.Set(k, v)
 	}
 	r, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, semURL(err)
 	}
 	if r.StatusCode != 200 {
 		r.Body.Close()

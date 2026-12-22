@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/aphesist/heild/agente/interno/sistema"
 )
 
 var (
@@ -114,11 +116,12 @@ func proibidas() []string {
 		}
 		return p
 	}
-	return []string{"/etc", "/proc", "/sys", "/dev", "/root", "/boot", "/run", "/usr", "/bin", "/sbin", "/lib", "/var/lib", "/var/run"}
+	return []string{"/etc", "/proc", "/sys", "/dev", "/root", "/boot", "/run", "/usr", "/bin", "/sbin", "/lib", "/var/lib", "/var/run", "/var/log", "/var/backups", "/var/spool", "/var/mail"}
 }
 
+// real resolve links e junções; o que não existe fica como veio.
 func real(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
+	if r, err := sistema.CaminhoReal(p); err == nil {
 		return r
 	}
 	return p
@@ -131,7 +134,13 @@ func (pol Politica) Conferir(caminho string) (string, error) {
 	if !filepath.IsAbs(caminho) {
 		return recusa("o caminho não é completo")
 	}
-	resolvido := real(filepath.Clean(caminho))
+	// Sem saber onde o caminho vai dar, não se libera (salvo o que nem existe: abrir falha).
+	resolvido, err := sistema.CaminhoReal(filepath.Clean(caminho))
+	if errors.Is(err, fs.ErrNotExist) {
+		resolvido = filepath.Clean(caminho)
+	} else if err != nil {
+		return recusa("não foi possível conferir para onde o caminho leva")
+	}
 	if normal(resolvido) == normal(filepath.VolumeName(resolvido)+string(filepath.Separator)) {
 		return recusa("o disco inteiro não pode ser compartilhado")
 	}
@@ -165,7 +174,13 @@ func Abrir(id, caminho string, pol Politica) (*Raiz, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Raiz{ID: id, Caminho: resolvido, r: r}, nil
+	raiz := &Raiz{ID: id, Caminho: resolvido, r: r}
+	// Se o caminho foi trocado entre a conferência e a abertura, o que abriu não serve.
+	if depois, err := pol.Conferir(caminho); err != nil || depois != resolvido || !raiz.Atual() {
+		r.Close()
+		return nil, fmt.Errorf("%w: a pasta mudou enquanto era aberta", ErrRecusada)
+	}
+	return raiz, nil
 }
 
 func (r *Raiz) Fechar() error { return r.r.Close() }
@@ -191,6 +206,10 @@ func (r *Raiz) semLink(partes []string) (fs.FileInfo, error) {
 		info, err = r.r.Lstat(caminho)
 		if err != nil {
 			return nil, err
+		}
+		// Junção do Windows aparece como ModeIrregular.
+		if info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			return nil, ErrFora
 		}
 		if i < len(partes)-1 && !info.IsDir() {
 			return nil, ErrFora
@@ -243,7 +262,7 @@ func (r *Raiz) CriarPasta(partes []string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if !info.IsDir() {
+		if !info.IsDir() || info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
 			return "", ErrFora
 		}
 	}

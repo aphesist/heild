@@ -29,7 +29,13 @@ type Supervisor struct {
 	Proprio string
 	// PrazoSaude: quanto a versão nova tem para conectar (5 min).
 	PrazoSaude time.Duration
+	// Espera é a primeira pausa antes de reiniciar (1 s; dobra até 1 min).
+	Espera time.Duration
 }
+
+// quedasParaReverter: uma versão atualizada que cai tantas vezes seguidas, mesmo depois de ter
+// conectado, volta para a anterior.
+const quedasParaReverter = 4
 
 type filho struct {
 	cmd   *exec.Cmd
@@ -84,9 +90,13 @@ func (s *Supervisor) programa() string {
 	return p
 }
 
-func (s *Supervisor) reverter(v, motivo string) {
+// reverter desiste da versão `v`. Com `recusar`, ela não é mais baixada; sem, pode ser que o
+// problema seja da rede e a próxima procura tenta de novo.
+func (s *Supervisor) reverter(v, motivo string, recusar bool) {
 	s.Log.Error("atualização revertida", "versao", v, "motivo", motivo)
-	_ = atualizacao.Recusar(s.Dados, v)
+	if recusar {
+		_ = atualizacao.Recusar(s.Dados, v)
+	}
 	_ = atualizacao.Marcar(s.Dados, "pendente", "")
 	atualizacao.GravarEstado(s.Dados, v, "revertida", motivo)
 }
@@ -95,14 +105,14 @@ func (s *Supervisor) reverter(v, motivo string) {
 func (s *Supervisor) tentar(ctx context.Context, v string) *filho {
 	programa, err := atualizacao.Conferida(s.Dados, v, versao.ChaveAtualizacao)
 	if err != nil {
-		s.reverter(v, "a assinatura ou o programa não conferem")
+		s.reverter(v, "a assinatura ou o programa não conferem", true)
 		return nil
 	}
 	saude := filepath.Join(atualizacao.Pasta(s.Dados), "saude-"+v)
 	_ = os.Remove(saude)
 	f, err := s.iniciar(programa, saude)
 	if err != nil {
-		s.reverter(v, "a versão nova não iniciou")
+		s.reverter(v, "a versão nova não iniciou", true)
 		return nil
 	}
 	defer os.Remove(saude)
@@ -115,14 +125,15 @@ func (s *Supervisor) tentar(ctx context.Context, v string) *filho {
 			f.encerrar()
 			return nil
 		case <-f.saiu:
-			s.reverter(v, "a versão nova parou antes de conectar")
+			s.reverter(v, "a versão nova parou antes de conectar", true)
 			return nil
 		case <-prazo:
 			f.encerrar()
-			s.reverter(v, "a versão nova não conectou no prazo")
+			s.reverter(v, "a versão nova não conectou no prazo", false)
 			return nil
 		case <-olhar.C:
 			if _, err := os.Stat(saude); err == nil {
+				_ = atualizacao.Marcar(s.Dados, "anterior", atualizacao.Ler(s.Dados, "atual"))
 				_ = atualizacao.Marcar(s.Dados, "atual", v)
 				_ = atualizacao.Marcar(s.Dados, "pendente", "")
 				atualizacao.GravarEstado(s.Dados, v, "aplicada", "")
@@ -142,7 +153,10 @@ func (s *Supervisor) Rodar(ctx context.Context) error {
 	if err := os.MkdirAll(atualizacao.Pasta(s.Dados), 0o750); err != nil {
 		return err
 	}
-	espera := time.Second
+	if s.Espera <= 0 {
+		s.Espera = time.Second
+	}
+	espera, quedas := s.Espera, 0
 	for ctx.Err() == nil {
 		var f *filho
 		if v := atualizacao.Ler(s.Dados, "pendente"); v != "" {
@@ -171,7 +185,14 @@ func (s *Supervisor) Rodar(ctx context.Context) error {
 				continue
 			}
 			if time.Since(inicio) > 5*time.Minute {
-				espera = time.Second
+				espera, quedas = s.Espera, 0
+			}
+			quedas++
+			if v := atualizacao.Ler(s.Dados, "atual"); v != "" && quedas >= quedasParaReverter {
+				s.reverter(v, "a versão caiu várias vezes seguidas", true)
+				_ = atualizacao.Marcar(s.Dados, "atual", atualizacao.Ler(s.Dados, "anterior"))
+				_ = atualizacao.Marcar(s.Dados, "anterior", "")
+				espera, quedas = s.Espera, 0
 			}
 			s.Log.Warn("o agente parou; reiniciando", "erro", errText(err), "em", espera.String())
 			select {

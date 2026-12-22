@@ -592,13 +592,16 @@ func (a *agente) mandar(ctx context.Context, lote protocolo.Lote) error {
 	if !errors.As(err, &es) || es.Status != 400 {
 		return err
 	}
-	if len(lote.Itens) <= 1 && (lote.Varredura == nil || !lote.Varredura.Final) {
+	final := lote.Varredura != nil && lote.Varredura.Final
+	if len(lote.Itens) <= 1 {
 		a.anotarErro("um arquivo não foi aceito no índice: " + es.Mensagem)
 		a.log.Error("item recusado pelo servidor", "erro", es.Mensagem)
+		if len(lote.Itens) == 1 && final {
+			// O fim da varredura ainda precisa chegar; se também for recusado, desiste dele.
+			lote.Itens = []protocolo.Item{}
+			return a.mandar(ctx, lote)
+		}
 		return nil
-	}
-	if len(lote.Itens) == 0 {
-		return err
 	}
 	meio := len(lote.Itens) / 2
 	primeiro, segundo := lote, lote

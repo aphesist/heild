@@ -60,11 +60,15 @@ export async function devolverEntregues(tx: Tx, dispositivoId: string) {
 export async function concluirComando(portas: Portas, alvo: { escritorio_id: string; dispositivo_id: string }, comandoId: string, r: ResultadoComando): Promise<boolean> {
   const feito = await portas.noEscritorio({ sub: `agente:${alvo.dispositivo_id}`, escritorio_id: alvo.escritorio_id }, async (tx) => {
     const [c] = await tx`update agente_comando set estado = ${r.ok ? 'concluido' : 'falhou'}, resultado = ${tx.json(r as never)}, concluido_em = now(), atualizado_em = now()
-      where id = ${comandoId} and dispositivo_id = ${alvo.dispositivo_id} and estado in ('pendente', 'entregue') returning id, tipo, dados`
-    // Gravação é o único efeito no servidor do escritório: fica na trilha.
-    if (c && c.tipo === 'gravar' && r.ok) {
-      const d = c.dados as { pasta: string; nome: string }
-      await portas.evento(tx, alvo.escritorio_id, { nome: 'agente.arquivo.gravado', texto: `O agente gravou "${d.nome}" em "${d.pasta}" no servidor do escritório`, ref: alvo.dispositivo_id })
+      where id = ${comandoId} and dispositivo_id = ${alvo.dispositivo_id}
+        and (estado in ('pendente', 'entregue') or (estado = 'expirado' and tipo = 'gravar' and ${r.ok})) returning id, tipo, dados`
+    // Gravação é o único efeito no servidor do escritório: fica na trilha, mesmo que a
+    // resposta chegue depois de quem pediu ter desistido.
+    if (c && c.tipo === 'gravar' && r.ok && r.dados?.situacao !== 'ja_existia') {
+      // O nome que ficou no disco (com sufixo, se já havia outro com o pedido).
+      const caminho = r.dados?.chave ?? (c.dados as { chave: string }).chave
+      const corte = caminho.lastIndexOf('/')
+      await portas.evento(tx, alvo.escritorio_id, { nome: 'agente.arquivo.gravado', texto: `O agente gravou "${caminho.slice(corte + 1)}" em "${caminho.slice(0, Math.max(corte, 0))}" no servidor do escritório`, ref: alvo.dispositivo_id })
     }
     return Boolean(c)
   })

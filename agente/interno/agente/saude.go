@@ -62,9 +62,13 @@ func (a *agente) saude(ctx context.Context) {
 
 // atualizar procura versão nova: um pouco depois de subir e a cada 6 horas.
 func (a *agente) atualizar(ctx context.Context) {
-	espera := time.Minute
+	espera, depois := time.Minute, 6*time.Hour
+	if m := a.cfg.AtualizacaoMinutos; m > 0 {
+		espera = time.Duration(m * float64(time.Minute))
+		depois = espera
+	}
 	for esperar(ctx, espera) {
-		espera = 6 * time.Hour
+		espera = depois
 		a.mu.Lock()
 		canal := a.servidor.CanalAtualizacao
 		a.mu.Unlock()

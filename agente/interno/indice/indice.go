@@ -179,6 +179,8 @@ func (ix *Indice) Lote() (lote protocolo.Lote, fim []byte, err error) {
 		c := tx.Bucket(baldeFila).Cursor()
 		tamanho := 0
 		varredura := ""
+		// O servidor aplica um lote de uma vez, não em ordem: caminho repetido vai no próximo.
+		noLote := map[string]bool{}
 		for k, v := c.First(); k != nil; k, v = c.Next() {
 			var e entrada
 			if err := json.Unmarshal(v, &e); err != nil {
@@ -192,6 +194,15 @@ func (ix *Indice) Lote() (lote protocolo.Lote, fim []byte, err error) {
 			} else if e.Raiz != lote.RaizID || e.Varredura != varredura ||
 				(e.Item != nil && (len(lote.Itens) >= protocolo.ItensPorLote || tamanho+len(v) > protocolo.BytesPorLote)) {
 				break
+			}
+			if e.Item != nil {
+				if noLote[e.Item.Chave] || (e.Item.De != "" && noLote[e.Item.De]) {
+					break
+				}
+				noLote[e.Item.Chave] = true
+				if e.Item.De != "" {
+					noLote[e.Item.De] = true
+				}
 			}
 			fim = bytes.Clone(k)
 			if e.Final {

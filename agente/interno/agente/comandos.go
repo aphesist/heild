@@ -241,6 +241,10 @@ func (a *agente) gravar(ctx context.Context, d protocolo.DadosComando) protocolo
 		a.log.Warn("baixar para gravar", "erro", err.Error())
 		return falha(protocolo.FalhaDownload, "não foi possível baixar o arquivo")
 	}
+	// Passou do prazo, ninguém mais espera: não grava.
+	if ctx.Err() != nil {
+		return falha(protocolo.FalhaDownload, "o prazo do pedido acabou antes de gravar")
+	}
 	nome := partes[len(partes)-1]
 	final, situacao, err := publicar(root, pasta, temporario, nome, d.SHA256)
 	if err != nil {
