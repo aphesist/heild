@@ -45,6 +45,8 @@ export type CodigoConector =
   | 'LIMITE_EXTERNO'
   /** Resposta fora do esquema. Não repete: alerta de mudança não anunciada. */
   | 'ESQUEMA_EXTERNO'
+  /** O envio pode ter saído e o conector não tem como conferir: uma pessoa decide, nunca repete às cegas. */
+  | 'EM_DUVIDA'
   /** O órgão ou o fornecedor respondeu não (regra dele). Não repete. */
   | 'RECUSADO'
   | 'CAPTCHA'
@@ -168,6 +170,8 @@ export interface PaginaCaptura {
   ha_mais: boolean
   /** Quando dá para perguntar de novo (o 137 do DF-e pede 1 h). Sem ela, vale a frequência da capacidade. */
   proxima_em?: Date | null
+  /** Algo que não impede a captura e o diagnóstico precisa ver (o 656 que o conector contornou). */
+  aviso?: { codigo: string; texto: string }
 }
 
 export interface Captura extends CapacidadeBase {
@@ -182,6 +186,11 @@ export interface Captura extends CapacidadeBase {
   buscar: (cursor: Record<string, unknown>, x: ContextoConector) => Promise<PaginaCaptura>
   /** Transforma o bruto em dado da plataforma. Idempotente: pode rodar de novo sobre o mesmo item. */
   processar: (item: ItemGuardado, f: FacilidadesProcessamento) => Promise<ResultadoProcessamento>
+  /**
+   * Uma vez por lote processado, na mesma transação: o lugar do evento agrupado ("12 documentos da
+   * Empresa X"), em vez de um evento por item.
+   */
+  aoConcluirLote?: (r: { cliente_id: string | null; resultados: (ResultadoProcessamento & { item: ItemGuardado })[] }, f: FacilidadesProcessamento) => Promise<void>
 }
 
 export interface ItemGuardado extends Omit<ItemBruto, 'conteudo'> {
@@ -199,7 +208,7 @@ export interface FacilidadesProcessamento {
   agora(): Date
   evento: (e: { nome: string; texto: string; ferramenta?: string; cliente_id?: string | null; setor?: string | null; resultado_ref?: string | null; argumentos_resumo?: unknown; visivel?: boolean }) => Promise<string>
   /** Pede uma capacidade de envio ou consulta para depois do commit (nunca chama fora com a transação aberta). */
-  pedir: (p: { capacidade: string; entrada: Record<string, unknown>; depois?: Date }) => Promise<void>
+  pedir: (p: { capacidade: string; entrada: Record<string, unknown>; cliente_id?: string | null; depois?: Date }) => Promise<void>
 }
 
 export type ResultadoProcessamento = { situacao: 'novo' | 'duplicado' | 'ignorado'; ref?: string | null }
@@ -254,6 +263,8 @@ export interface DefinicaoConector {
 export interface PedidoChamada {
   escritorio_id: string
   conector: string
+  /** Só quando o escritório tem mais de uma conexão do mesmo conector (dois números de WhatsApp). */
+  conexao_id?: string
   capacidade: string
   entrada: Record<string, unknown>
   cliente_id?: string | null

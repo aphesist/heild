@@ -111,8 +111,11 @@ create table public.conexao_cursor (
   cursor jsonb not null default '{}',
   -- `morta`: esgotou as retentativas; segue com uma sondagem por dia até voltar.
   situacao text not null default 'ativo' check (situacao in ('ativo','pausado','morta')),
-  motivo text,
+  -- Por que está pausado: `credencial` volta sozinho quando chega a nova; `escritorio`, só por pessoa.
+  motivo text check (motivo is null or motivo in ('credencial','escritorio')),
   proxima_em timestamptz not null default now(),
+  -- O órgão pediu para esperar até aqui (137, 656, 429): nem o pedido de uma pessoa consulta antes.
+  nao_antes_de timestamptz,
   tentativas integer not null default 0,
   -- Quem está com o cursor agora e até quando (o processo que cai solta sozinho).
   execucao_id text,
@@ -146,6 +149,8 @@ create table public.conexao_execucao (
   tentativas integer not null default 0,
   proxima_em timestamptz,
   em_execucao_ate timestamptz,
+  -- O efeito pode já ter chegado lá fora (queda, tempo esgotado): confere antes de repetir.
+  pode_ter_saido boolean not null default false,
   resposta jsonb,
   custo_centavos numeric(14,4) not null default 0,
   tabela_ref text,
@@ -166,6 +171,7 @@ create table public.conexao_execucao (
 create unique index conexao_execucao_chave on public.conexao_execucao (escritorio_id, conexao_id, capacidade, chave) where chave is not null;
 create index conexao_execucao_recentes on public.conexao_execucao (escritorio_id, conexao_id, criado_em desc, id desc);
 create index conexao_execucao_na_fila on public.conexao_execucao (proxima_em) where situacao = 'na_fila';
+create index conexao_execucao_caida on public.conexao_execucao (em_execucao_ate) where situacao = 'em_andamento' and tipo = 'envio';
 create index conexao_execucao_parada on public.conexao_execucao (escritorio_id, criado_em desc, id desc) where situacao in ('morta','em_duvida');
 
 -- A fila "itens a processar": o que chegou, como chegou, gravado antes de virar dado.
@@ -297,23 +303,12 @@ create table public.nota_evento (
   foreign key (escritorio_id, cliente_id) references public.cliente (escritorio_id, id)
 );
 
--- O que o escritório decidiu por cliente. Sem linha, vale o padrão: captura ligada (13.4).
-create table public.nota_captura (
-  escritorio_id text not null references public.escritorio (id) on delete cascade,
-  cliente_id text not null,
-  atualizado_em timestamptz not null default now(),
-  ativa boolean not null default true,
-  modelos text[] not null default '{nfe,cte,nfse}',
-  primary key (escritorio_id, cliente_id),
-  foreign key (escritorio_id, cliente_id) references public.cliente (escritorio_id, id)
-);
-
 -- RLS forçada e permissões ----------------------------------------------------------------
 
 do $$
 declare t text;
 begin
-  foreach t in array array['credencial','conexao','conexao_cursor','conexao_execucao','conexao_item','conexao_cache','conexao_ritmo','conexao_consumo','conector_teto','nota','nota_evento','nota_captura'] loop
+  foreach t in array array['credencial','conexao','conexao_cursor','conexao_execucao','conexao_item','conexao_cache','conexao_ritmo','conexao_consumo','conector_teto','nota','nota_evento'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
     execute format('create policy %I on public.%I for select using (escritorio_id = public.escritorio_atual())', t || '_ler', t);
@@ -322,7 +317,7 @@ begin
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select, insert, update on public.%I to api_executor', t);
   end loop;
-  foreach t in array array['credencial','conexao','conexao_cursor','conexao_execucao','nota','nota_captura'] loop
+  foreach t in array array['credencial','conexao','conexao_cursor','conexao_execucao','nota'] loop
     execute format('create trigger tocar before update on public.%I for each row execute function public.tocar_atualizado_em()', t);
   end loop;
 end $$;
@@ -370,8 +365,12 @@ $$;
 create or replace function heild_interno.pedidos_vencidos(p_agora timestamptz, p_limite integer)
 returns table (escritorio_id text, execucao_id text)
 language sql stable security definer set search_path = public as $$
-  select e.escritorio_id, e.id from public.conexao_execucao e
-  where e.situacao = 'na_fila' and e.proxima_em <= p_agora order by e.proxima_em limit least(p_limite, 1000)
+  (select e.escritorio_id, e.id from public.conexao_execucao e
+    where e.situacao = 'na_fila' and e.proxima_em <= p_agora order by e.proxima_em limit least(p_limite, 1000))
+  union all
+  -- O envio cujo processo caiu no meio: alguém tem de conferir se saiu.
+  (select e.escritorio_id, e.id from public.conexao_execucao e
+    where e.situacao = 'em_andamento' and e.tipo = 'envio' and e.em_execucao_ate <= p_agora order by e.em_execucao_ate limit least(p_limite, 1000))
 $$;
 
 -- O webhook chega sem sessão: a chave opaca da URL diz de que conexão é, e só isso.
@@ -398,10 +397,21 @@ language sql stable security definer set search_path = public as $$
   limit least(p_limite, 1000)
 $$;
 
+-- Faxina diária: cache vencido e o miúdo das execuções de rotina com mais de 90 dias. Envio, falha e
+-- item bruto ficam (são prova).
+create or replace function heild_interno.limpar_conectores(p_agora timestamptz) returns void
+language sql security definer set search_path = public as $$
+  delete from public.conexao_cache where expira_em < p_agora;
+  delete from public.conexao_execucao where criado_em < p_agora - interval '90 days' and tipo <> 'envio' and situacao = 'ok';
+  update public.conexao_execucao set situacao = 'falhou', erro_codigo = 'INDISPONIVEL', erro_texto = 'O processo caiu no meio.', terminado_em = p_agora
+    where situacao = 'em_andamento' and tipo <> 'envio' and criado_em < p_agora - interval '1 day';
+  update public.conexao_ritmo set instantes = '{}' where instantes <> '{}' and instantes[cardinality(instantes)] < p_agora - interval '40 days';
+$$;
+
 do $$
 declare f text;
 begin
-  foreach f in array array['cifrados_a_apagar(timestamptz, integer)','capturas_vencidas(timestamptz, integer)','itens_vencidos(timestamptz, integer)','pedidos_vencidos(timestamptz, integer)','conexao_do_webhook(text, text)','escritorios_com_validade(timestamptz)'] loop
+  foreach f in array array['limpar_conectores(timestamptz)','cifrados_a_apagar(timestamptz, integer)','capturas_vencidas(timestamptz, integer)','itens_vencidos(timestamptz, integer)','pedidos_vencidos(timestamptz, integer)','conexao_do_webhook(text, text)','escritorios_com_validade(timestamptz)'] loop
     execute 'revoke all on function heild_interno.' || f || ' from public';
     execute 'grant execute on function heild_interno.' || f || ' to api_executor';
   end loop;

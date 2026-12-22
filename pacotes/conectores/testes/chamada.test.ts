@@ -1,0 +1,283 @@
+import { z } from 'zod'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { ErroRegra, type ContextoExec } from '@heild/processos'
+import { consulta, definirConector, envio, FILAS_CONECTORES, type ErroConector, type PedidoChamada } from '../src/index.ts'
+import { comA1, comPago, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
+
+let m: Mundo
+let a: Ambiente
+let s: Semente
+let admin: ContextoExec
+let conexao: string
+
+beforeAll(async () => {
+  m = await mundo()
+  a = await montar(m)
+})
+afterAll(async () => {
+  await a.parar()
+  await m.fechar()
+})
+beforeEach(async () => {
+  s = await semear(a.sql)
+  admin = await pessoa(a.sql, s.esc, 'u-admin', 'tela')
+  a.relogio.adiantado = 0
+  conexao = (await comPago(a, s, admin)).id
+  m.limpar()
+  m.estado.responder = (p) => respostaJson({ nome: p.caminho })
+})
+
+const codigo = (p: Promise<unknown>) => p.then(() => 'passou', (e) => (e as ErroConector).codigo)
+const consultar = (doc: string, o: Partial<PedidoChamada> = {}) => a.c.chamar<{ nome: string }>({ escritorio_id: s.esc, conector: 'pago', capacidade: 'consultar', entrada: { doc }, ...o }, admin)
+const gasto = async () => Number((await a.sql`select coalesce(sum(centavos), 0) as n from conexao_consumo where escritorio_id = ${s.esc}`)[0]!.n)
+
+describe('consulta: cache, custo e ritmo', () => {
+  it('repetir dentro da janela custa zero; depois dela, ou forçando com motivo, consulta de novo', async () => {
+    expect(await consultar('1')).toMatchObject({ dados: { nome: '/c/1' }, cache: false, custo_centavos: 100 })
+    expect(await consultar('1')).toMatchObject({ dados: { nome: '/c/1' }, cache: true, custo_centavos: 0 })
+    expect(await consultar('1', { forcar: { motivo: 'cliente contestou' } })).toMatchObject({ cache: false, custo_centavos: 100 })
+    a.relogio.passar(86_401)
+    expect((await consultar('1')).cache).toBe(false)
+    expect(m.pedidos()).toHaveLength(3)
+    expect(await gasto()).toBe(300)
+  })
+
+  it('avisa em 80% uma vez, para em 100%, e uma pessoa passa com motivo', async () => {
+    for (let i = 1; i <= 10; i++) await consultar(String(i))
+    expect(await codigo(consultar('11'))).toBe('TETO_CUSTO')
+    expect(await codigo(consultar('12'))).toBe('TETO_CUSTO')
+    expect(m.pedidos()).toHaveLength(10)
+    expect(await consultar('11', { acima_do_teto: { usuario_id: 'u-admin', motivo: 'urgente' } })).toMatchObject({ custo_centavos: 100 })
+    const avisos = await a.sql`select titulo from notificacao where escritorio_id = ${s.esc} and id like 'teto:%' order by titulo`
+    expect(avisos.map((x) => x.titulo)).toEqual(['Fornecedor Pago: 80% do teto do mês', 'Fornecedor Pago: teto do mês atingido'])
+    expect(await a.sql`select 1 from evento where escritorio_id = ${s.esc} and nome = 'conector.custo.teto'`).toHaveLength(2)
+    // Mês novo, conta nova.
+    a.relogio.passar(32 * 86_400)
+    expect((await consultar('13')).custo_centavos).toBe(100)
+  })
+
+  it('chamadas ao mesmo tempo não furam o teto', async () => {
+    await a.c.mudarTeto(admin, { conector: 'pago', teto_centavos: 300 })
+    m.estado.responder = () => respostaJson({ nome: 'x' }, { atraso_ms: 50 })
+    const r = await Promise.all(Array.from({ length: 12 }, (_, i) => codigo(consultar(`p${i}`))))
+    expect(r.filter((x) => x === 'passou')).toHaveLength(3)
+    expect(m.pedidos()).toHaveLength(3)
+    expect(await gasto()).toBe(300)
+  })
+
+  it('o teto do escritório soma todos os conectores', async () => {
+    await a.c.mudarTeto(admin, { teto_centavos: 150 })
+    await consultar('1')
+    expect(await codigo(consultar('2'))).toBe('TETO_CUSTO')
+  })
+
+  it('devolve a reserva quando o fornecedor não respondeu, e não devolve quando respondeu torto', async () => {
+    m.estado.responder = () => ({ status: 503 })
+    expect(await codigo(consultar('1'))).toBe('INDISPONIVEL')
+    expect(await gasto()).toBe(0)
+    m.estado.responder = () => respostaJson({ outro: 1 })
+    expect(await codigo(consultar('1'))).toBe('ESQUEMA_EXTERNO')
+    expect(await gasto()).toBe(100)
+    m.estado.responder = () => ({ atraso_ms: 4_000 })
+    expect(await codigo(consultar('2'))).toBe('INDISPONIVEL')
+    expect(await gasto()).toBe(100)
+  })
+
+  it('ritmo: a terceira na mesma janela espera, com a hora certa', async () => {
+    const r = () => a.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'ritmada', entrada: {} })
+    await r()
+    a.relogio.passar(20)
+    await r()
+    const e = (await r().catch((x) => x)) as ErroConector
+    expect(e).toMatchObject({ codigo: 'LIMITE_EXTERNO', codigo_externo: 'RITMO' })
+    const falta = (e.tentar_de_novo_em!.getTime() - a.relogio.agora().getTime()) / 1000
+    expect(falta).toBeGreaterThan(38)
+    expect(falta).toBeLessThanOrEqual(40)
+    a.relogio.passar(41)
+    await r()
+    expect(m.pedidos()).toHaveLength(3)
+  })
+
+  it('entrada errada, conector ou capacidade que não existe, conexão pausada: código fixo, sem chamar', async () => {
+    expect(await codigo(consultar(''))).toBe('ENTRADA_INVALIDA')
+    expect(await codigo(a.c.chamar({ escritorio_id: s.esc, conector: 'x', capacidade: 'y', entrada: {} }))).toBe('CONECTOR_DESCONHECIDO')
+    expect(await codigo(a.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'toString', entrada: {} }))).toBe('CONECTOR_DESCONHECIDO')
+    expect(await codigo(a.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'recebidas', entrada: {} }))).toBe('ENTRADA_INVALIDA')
+    await a.c.mudarSituacao(admin, { conector: 'pago', acao: 'pausar' })
+    expect(await codigo(consultar('1'))).toBe('CONEXAO_INATIVA')
+    expect(m.pedidos()).toHaveLength(0)
+  })
+
+  it('o conector não alcança endereço fora da lista dele', async () => {
+    for (const url of ['https://evil.teste/', 'http://orgao.gov.teste/', 'https://orgao.gov.teste:444/', 'https://u:s@orgao.gov.teste/', 'https://169.254.169.254/', 'nada'])
+      expect(await codigo(a.c.chamar({ escritorio_id: s.esc, conector: 'orgao', capacidade: 'espiar', entrada: { url } }))).toBe('ENTRADA_INVALIDA')
+    expect(m.pedidos()).toHaveLength(0)
+  })
+})
+
+/** Fornecedor com memória: guarda o que chegou, como um de verdade. */
+function caixa() {
+  const recebidos = new Map<string, number>()
+  let cair: 'antes' | 'depois' | null = null
+  m.estado.responder = (p) => {
+    const id = p.caminho.split('/').pop()!
+    if (p.metodo === 'GET') return recebidos.has(id) ? respostaJson({ recibo: `r-${id}`, protocolo: `p-${id}` }) : { status: 404 }
+    if (cair === 'antes') return { status: 422 }
+    recebidos.set(id, (recebidos.get(id) ?? 0) + 1)
+    if (cair === 'depois') return { derrubar: true }
+    return respostaJson({ recibo: `r-${id}`, protocolo: `p-${id}` }, { atraso_ms: 30 })
+  }
+  return { recebidos, cair: (x: typeof cair) => void (cair = x) }
+}
+const enviar = (id: string, capacidade = 'enviar', o: Partial<PedidoChamada> = {}) => a.c.chamar<{ recibo: string }>({ escritorio_id: s.esc, conector: 'pago', capacidade, entrada: { id }, ...o }, admin)
+const linha = async (chave: string) => (await a.sql`select * from conexao_execucao where escritorio_id = ${s.esc} and chave = ${chave}`)[0]!
+
+describe('envio: a mesma chave nunca sai duas vezes', () => {
+  it('repetido devolve a resposta que já veio, também ao mesmo tempo', async () => {
+    const f = caixa()
+    expect(await enviar('m1')).toMatchObject({ dados: { recibo: 'r-m1' }, repetido: false })
+    expect(await enviar('m1')).toMatchObject({ dados: { recibo: 'r-m1' }, repetido: true })
+    const r = await Promise.all(Array.from({ length: 5 }, () => enviar('m2').then(() => 'ok', (e: ErroConector) => e.codigo_externo)))
+    expect(r.filter((x) => x === 'ok').length).toBeGreaterThanOrEqual(1)
+    expect(r.every((x) => x === 'ok' || x === 'EM_ANDAMENTO')).toBe(true)
+    expect([...f.recebidos.values()]).toEqual([1, 1])
+  })
+
+  it('caiu depois de sair: pergunta antes de repetir e não duplica', async () => {
+    const f = caixa()
+    f.cair('depois')
+    expect(await codigo(enviar('m1'))).toBe('INDISPONIVEL')
+    expect(await linha('m1')).toMatchObject({ situacao: 'em_duvida', pode_ter_saido: true })
+    f.cair(null)
+    expect(await enviar('m1')).toMatchObject({ dados: { recibo: 'r-m1' }, repetido: true })
+    expect(f.recebidos.get('m1')).toBe(1)
+  })
+
+  it('sem como perguntar, fica em dúvida e só uma pessoa libera', async () => {
+    const f = caixa()
+    f.cair('depois')
+    expect(await codigo(enviar('m1', 'enviar_cego'))).toBe('INDISPONIVEL')
+    f.cair(null)
+    expect(await codigo(enviar('m1', 'enviar_cego'))).toBe('EM_DUVIDA')
+    expect(f.recebidos.get('m1')).toBe(1)
+    const [p] = await a.c.parados(admin)
+    expect(p).toMatchObject({ tipo: 'envio', codigo: 'EM_DUVIDA' })
+    await expect(a.c.reprocessar(admin, { id: p!.id })).rejects.toMatchObject({ codigo: 'EM_DUVIDA' })
+    await a.c.reprocessar(admin, { id: p!.id, confirmo_que_nao_saiu: true })
+    expect(await a.c.pedido({ escritorio_id: s.esc, execucao_id: p!.id.split(':')[1]! })).toBe('ok')
+  })
+
+  it('recusado pelo fornecedor não fica em dúvida e pode ser corrigido e reenviado', async () => {
+    const f = caixa()
+    f.cair('antes')
+    expect(await codigo(enviar('m1'))).toBe('RECUSADO')
+    expect(await linha('m1')).toMatchObject({ situacao: 'falhou', pode_ter_saido: false })
+    f.cair(null)
+    expect((await enviar('m1')).repetido).toBe(false)
+  })
+
+  it('o processo morreu no meio: vencido o prazo, a varredura confere e fecha', async () => {
+    const f = caixa()
+    f.recebidos.set('m1', 1)
+    await enviar('m0')
+    await a.sql`update conexao_execucao set chave = 'm1', entrada = '{"id":"m1"}', situacao = 'em_andamento', pode_ter_saido = true, resposta = null, em_execucao_ate = now() + interval '1 minute' where escritorio_id = ${s.esc} and chave = 'm0'`
+    const { id } = await linha('m1')
+    expect(await codigo(enviar('m1'))).toBe('INDISPONIVEL')
+    expect(await a.c.pedido({ escritorio_id: s.esc, execucao_id: id })).toBe('fora_da_vez')
+    a.relogio.passar(120)
+    expect((await a.c.agendar()).pedidos).toBeGreaterThanOrEqual(1)
+    expect(await a.c.pedido({ escritorio_id: s.esc, execucao_id: id })).toBe('ok')
+    expect(f.recebidos.get('m1')).toBe(1)
+  })
+
+  it('irreversível só com cartão aprovado neste escritório', async () => {
+    const f = caixa()
+    const cartao = async (esc: string, status: string) => (await a.sql`insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, decidido_por, decidido_em) values (${esc}, 'x', '{}', 'x', 'integrante', 'i-contabil', '{}', ${status}, ${status === 'aprovado' ? 'u-admin' : null}, ${status === 'aprovado' ? new Date() : null}) returning id`)[0]!.id as string
+    const outro = await semear(a.sql)
+    expect(await codigo(enviar('t1', 'transmitir'))).toBe('DA_CIENCIA')
+    expect(await codigo(enviar('t1', 'transmitir', { cartao_id: await cartao(s.esc, 'pendente') }))).toBe('DA_CIENCIA')
+    expect(await codigo(enviar('t1', 'transmitir', { cartao_id: await cartao(outro.esc, 'aprovado') }))).toBe('DA_CIENCIA')
+    expect(f.recebidos.size).toBe(0)
+    expect((await enviar('t1', 'transmitir', { cartao_id: await cartao(s.esc, 'aprovado') })).repetido).toBe(false)
+  })
+
+  it('na forma do motor: erro definitivo não repete, passageiro repete, repetido não duplica', async () => {
+    const f = caixa()
+    const c = a.c.paraOMotor('pago')
+    const o = { chave: 'k', escritorio_id: s.esc }
+    expect(await c.executar('enviar', { id: 'm1' }, o)).toMatchObject({ recibo: 'r-m1', repetido: false })
+    expect(await c.executar('enviar', { id: 'm1' }, o)).toMatchObject({ repetido: true })
+    await expect(c.executar('transmitir', { id: 't' }, o)).rejects.toBeInstanceOf(ErroRegra)
+    f.cair('depois')
+    await expect(c.executar('enviar', { id: 'm3' }, o)).rejects.toMatchObject({ name: 'ErroConector', codigo: 'INDISPONIVEL' })
+  })
+})
+
+describe('pedido na fila, feito por um processamento', () => {
+  it('espera crescente, confere antes de repetir e não duplica', async () => {
+    await comA1(a, s, admin)
+    const { alvoDe } = await import('./ambiente.ts')
+    const k = await alvoDe(a.sql, s)
+    m.estado.responder = () => respostaJson({ docs: [{ n: 7, corpo: 'pede' }], ultimo: 7, ha_mais: false })
+    await a.c.capturar(k)
+    await a.c.processar(k)
+    const l = await linha('7')
+    expect(l).toMatchObject({ situacao: 'na_fila', capacidade: 'ciencia', cliente_id: s.cliente })
+    const j = { escritorio_id: s.esc, execucao_id: l.id }
+    const f = caixa()
+    f.cair('depois')
+    expect(await a.c.pedido(j)).toBe('na_fila')
+    expect(await a.c.pedido(j)).toBe('fora_da_vez')
+    f.cair(null)
+    a.relogio.passar(61)
+    expect(await a.c.pedido(j)).toBe('ok')
+    expect(f.recebidos.get('7')).toBe(1)
+  })
+})
+
+describe('webhook', () => {
+  it('entra na mesma fila, uma vez por id, só com assinatura certa e chave certa', async () => {
+    const { assinar } = await import('./ambiente.ts')
+    const [x] = await a.sql`select webhook_chave from conexao where id = ${conexao}`
+    const corpo = JSON.stringify([{ id: 'w1' }, { id: 'w2' }])
+    const pedir = (chave: string, assinatura: string, texto = corpo) => a.c.webhook('pago', chave, { cabecalhos: { 'x-assinatura': assinatura }, corpo: Buffer.from(texto), recebido_em: new Date() })
+    expect(await pedir(x!.webhook_chave, assinar(corpo))).toEqual({ status: 200, novos: 2 })
+    expect(await pedir(x!.webhook_chave, assinar(corpo))).toEqual({ status: 200, novos: 0 })
+    expect(await pedir(x!.webhook_chave, assinar('outro'))).toEqual({ status: 401, novos: 0 })
+    expect(await pedir(x!.webhook_chave, '')).toEqual({ status: 401, novos: 0 })
+    expect(await pedir('chave-que-nao-existe-123', assinar(corpo))).toEqual({ status: 404, novos: 0 })
+    expect(await a.c.webhook('orgao', x!.webhook_chave, { cabecalhos: {}, corpo: new Uint8Array(), recebido_em: new Date() })).toEqual({ status: 404, novos: 0 })
+    expect(await a.c.processar({ escritorio_id: s.esc, conexao_id: conexao, capacidade: 'recebidas', alvo: '' })).toMatchObject({ novos: 2 })
+  })
+})
+
+describe('entre escritórios', () => {
+  it('cache, custo, envio e credencial de um não servem ao outro', async () => {
+    const outro = await semear(a.sql)
+    const admin2 = await pessoa(a.sql, outro.esc, 'u-admin', 'tela')
+    await consultar('1')
+    expect(await codigo(consultar('1', { escritorio_id: outro.esc }))).toBe('CONEXAO_INATIVA')
+    expect(await codigo(consultar('1', { escritorio_id: outro.esc, conexao_id: conexao }))).toBe('CONEXAO_INATIVA')
+    await comPago(a, outro, admin2)
+    expect(await consultar('1', { escritorio_id: outro.esc })).toMatchObject({ cache: false })
+    expect(m.pedidos().map((p) => p.cabecalhos.authorization)).toEqual([`Bearer tok-${s.esc}`, `Bearer tok-${outro.esc}`])
+    const f = caixa()
+    await enviar('m1')
+    expect((await enviar('m1', 'enviar', { escritorio_id: outro.esc })).repetido).toBe(false)
+    expect(f.recebidos.get('m1')).toBe(2)
+  })
+})
+
+describe('contrato', () => {
+  it('recusa na definição o que quebraria uma regra', () => {
+    const base = { ...pago, id: 'novo', webhook: undefined, capacidades: {} }
+    const c = pago.capacidades.consultar!
+    expect(() => definirConector({ ...base, hosts: ['*.exemplo.com'] })).toThrow(/host/)
+    expect(() => definirConector({ ...base, capacidades: { outra: c } })).toThrow(/nome/)
+    expect(() => definirConector({ ...base, capacidades: { consultar: { ...c, custo: undefined } as never } })).toThrow(/custo/)
+    expect(() => definirConector({ ...base, capacidades: { x: { ...orgao.capacidades.documentos!, nome: 'x', credencial: null, da_ciencia: true } as never } })).toThrow(/ciência/)
+    expect(() => definirConector({ ...base, capacidades: { x: envio({ nome: 'x', nivel: 'A', descricao: '', servico: 'captura', credencial: null, entrada: z.object({}), saida: z.unknown(), chave: () => 'k', executar: () => Promise.resolve(1) }) } })).toThrow(/strict/)
+    expect(() => definirConector({ ...base, capacidades: { x: consulta({ nome: 'x', nivel: 'A', descricao: '', servico: 'captura', credencial: ['a1_cliente'], entrada: z.object({}).strict(), saida: z.unknown(), executar: () => Promise.resolve(1) }) } })).toThrow(/credenciais_aceitas/)
+    expect(Object.values(FILAS_CONECTORES)).toHaveLength(5)
+  })
+})

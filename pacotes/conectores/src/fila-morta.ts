@@ -1,0 +1,81 @@
+import { exigirPessoa } from '@heild/cofre'
+import { ErroHeild, ErroRegra, nomeDoAtor, type ContextoExec } from '@heild/processos'
+import { acharCapacidade, comEscritorio, FILAS_CONECTORES, type Dependencias } from './base.ts'
+
+const LIMITE = 100
+
+/** O que parou e espera uma pessoa: capturas, documentos e envios (os três tipos da fila morta). */
+export async function listarParados(d: Dependencias, ctx: ContextoExec, f: { conector?: string; cliente_id?: string } = {}) {
+  const nome = (conector: string, capacidade: string) => {
+    const def = d.conectores.get(conector)
+    return { conector, conector_nome: def?.nome ?? conector, capacidade, descricao: def?.capacidades[capacidade]?.descricao ?? capacidade }
+  }
+  return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+    const conector = f.conector ?? null
+    const cliente = f.cliente_id ?? null
+    const capturas = await tx`
+      select k.conexao_id, k.capacidade, k.alvo, k.cliente_id, k.ultima_falha_codigo as codigo, k.ultima_falha_texto as texto, k.proxima_em, x.conector_id
+      from conexao_cursor k join conexao x on x.escritorio_id = k.escritorio_id and x.id = k.conexao_id
+      where k.situacao = 'morta' and (${conector}::text is null or x.conector_id = ${conector}) and (${cliente}::text is null or k.cliente_id = ${cliente}) order by k.proxima_em limit ${LIMITE}`
+    const itens = await tx`
+      select i.id, i.capacidade, i.cliente_id, i.tipo, i.erro_codigo as codigo, i.erro_texto as texto, i.recebido_em, x.conector_id
+      from conexao_item i join conexao x on x.escritorio_id = i.escritorio_id and x.id = i.conexao_id
+      where i.situacao = 'morta' and (${conector}::text is null or x.conector_id = ${conector}) and (${cliente}::text is null or i.cliente_id = ${cliente}) order by i.ordem desc limit ${LIMITE}`
+    const pedidos = await tx`
+      select id, conector_id, capacidade, cliente_id, situacao, erro_codigo as codigo, erro_texto as texto, criado_em from conexao_execucao
+      where situacao in ('morta', 'em_duvida') and (${conector}::text is null or conector_id = ${conector}) and (${cliente}::text is null or cliente_id = ${cliente}) order by criado_em desc limit ${LIMITE}`
+    return [
+      ...capturas.map((l) => ({ tipo: 'captura' as const, id: `captura:${l.conexao_id}:${l.capacidade}:${l.alvo}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.codigo as string, texto: l.texto as string, desde: null as Date | null, proxima_sondagem: l.proxima_em as Date })),
+      ...itens.map((l) => ({ tipo: 'documento' as const, id: `documento:${l.id}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.codigo as string, texto: l.texto as string, desde: l.recebido_em as Date | null })),
+      ...pedidos.map((l) => ({ tipo: 'envio' as const, id: `envio:${l.id}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.situacao === 'em_duvida' ? 'EM_DUVIDA' : (l.codigo as string), texto: l.texto as string, desde: l.criado_em as Date | null })),
+    ]
+  })
+}
+
+/**
+ * "Tentar de novo": põe o item parado na fila, com as tentativas zeradas. O envio em dúvida só volta
+ * com `confirmo_que_nao_saiu`, porque repetir pode duplicar o efeito lá fora.
+ */
+export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: string; confirmo_que_nao_saiu?: boolean; motivo?: string }) {
+  exigirPessoa(ctx, 'rotina.reprocessar')
+  const [tipo, ...resto] = e.id.split(':')
+  const naoAchou = () => new ErroHeild('NAO_ENCONTRADO', 'Isto não está parado. Atualize a lista.', 'id')
+  return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+    const agora = d.agora()
+    let conexao_id: string
+    let texto: string
+    let cliente_id: string | null
+    if (tipo === 'captura' && resto.length === 3) {
+      const [l] = await tx`
+        update conexao_cursor set situacao = 'ativo', motivo = null, tentativas = 0, proxima_em = greatest(${agora}, nao_antes_de)
+        where conexao_id = ${resto[0]!} and capacidade = ${resto[1]!} and alvo = ${resto[2]!} and situacao = 'morta' returning *`
+      if (!l) throw naoAchou()
+      const alvo = { escritorio_id: ctx.escritorio_id, conexao_id: l.conexao_id, capacidade: l.capacidade, alvo: l.alvo }
+      await d.enfileirar(tx, FILAS_CONECTORES.capturar, alvo, { singleton: Object.values(alvo).join(':') })
+      conexao_id = l.conexao_id
+      cliente_id = l.cliente_id
+      texto = 'uma captura'
+    } else if (tipo === 'documento' && resto.length === 1) {
+      const [l] = await tx`update conexao_item set situacao = 'recebido', tentativas = 0, proxima_em = ${agora} where id = ${resto[0]!} and situacao = 'morta' returning conexao_id, capacidade, alvo, cliente_id`
+      if (!l) throw naoAchou()
+      const alvo = { escritorio_id: ctx.escritorio_id, conexao_id: l.conexao_id, capacidade: l.capacidade, alvo: l.alvo }
+      await d.enfileirar(tx, FILAS_CONECTORES.processar, alvo, { singleton: Object.values(alvo).join(':') })
+      conexao_id = l.conexao_id
+      cliente_id = l.cliente_id
+      texto = 'a leitura de um documento'
+    } else if (tipo === 'envio' && resto.length === 1) {
+      const [l] = await tx`select * from conexao_execucao where id = ${resto[0]!} and situacao in ('morta', 'em_duvida') for update`
+      if (!l) throw naoAchou()
+      const { cap } = acharCapacidade(d, l.conector_id, l.capacidade)
+      const semComoConferir = l.pode_ter_saido && !(cap.tipo === 'envio' && cap.consultar)
+      if (semComoConferir && !e.confirmo_que_nao_saiu) throw new ErroRegra('EM_DUVIDA', 'Este envio pode já ter saído. Confira no fornecedor e confirme que não saiu antes de repetir.', 'confirmo_que_nao_saiu')
+      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, pode_ter_saido = ${l.pode_ter_saido && !semComoConferir}, motivo = ${e.motivo ?? null} where id = ${l.id}`
+      await d.enfileirar(tx, FILAS_CONECTORES.pedido, { escritorio_id: ctx.escritorio_id, execucao_id: l.id }, { singleton: l.id })
+      conexao_id = l.conexao_id
+      cliente_id = l.cliente_id
+      texto = 'um envio'
+    } else throw naoAchou()
+    await d.eventos.gravar(tx, ctx, { nome: 'rotina.reprocessar', ferramenta: 'rotina.reprocessar', nivel: 'executar', resultado: 'ok', texto: `${nomeDoAtor(ctx.ator)} mandou tentar de novo ${texto}`, cliente_id, resultado_ref: conexao_id, argumentos_resumo: { id: e.id, motivo: e.motivo ?? null } })
+    return { id: e.id, situacao: 'na_fila' as const }
+  })
+}

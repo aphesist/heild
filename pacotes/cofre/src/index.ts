@@ -6,3 +6,4 @@ export { GuardaMemoria, GuardaPasta, GuardaS3, type GuardaCifrado } from './guar
 export { soDocumento } from './pfx.ts'
 export { atenderUso, CofreRemoto, cofreAusente, tokenDeServicoConfere } from './remoto.ts'
 export { pedirHttps, type OpcoesRede } from './rede.ts'
+export { cofreDoAmbiente, redeDoAmbiente } from './ambiente.ts'

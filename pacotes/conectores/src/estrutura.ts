@@ -1,0 +1,138 @@
+import { Credenciais, REGUA_VENCIMENTO, type OpcoesRede, type UsoDoCofre } from '@heild/cofre'
+import { ErroRegra, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { comEscritorio, FILAS_CONECTORES, traduzirErro, type Dependencias, type Enfileirar } from './base.ts'
+import { chaveDe, executarCaptura, processarPendentes, receberWebhook, type AlvoCaptura } from './captura.ts'
+import { chamar, executarPedido } from './chamada.ts'
+import * as conexoes from './conexoes.ts'
+import type { DefinicaoConector, PedidoChamada, PedidoWebhook, RespostaChamada } from './contrato.ts'
+import { listarParados, reprocessar } from './fila-morta.ts'
+
+export interface OpcoesEstrutura {
+  sql: Sql
+  eventos: PortaEventos
+  cofre: UsoDoCofre
+  conectores: DefinicaoConector[]
+  enfileirar: Enfileirar
+  agora?: () => Date
+  rede?: OpcoesRede
+  registrar?: (d: Record<string, unknown>) => void
+}
+
+/** A estrutura comum dos conectores: tudo o que se faz com eles passa por aqui. */
+export class Conectores {
+  readonly d: Dependencias
+  constructor(o: OpcoesEstrutura) {
+    const conectores = new Map<string, DefinicaoConector>()
+    for (const c of o.conectores) {
+      if (conectores.has(c.id)) throw new Error(`Conector repetido: ${c.id}`)
+      conectores.set(c.id, c)
+    }
+    const agora = o.agora ?? (() => new Date())
+    this.d = { sql: o.sql, eventos: o.eventos, cofre: o.cofre, conectores, enfileirar: o.enfileirar, agora, rede: o.rede ?? {}, credenciais: new Credenciais({ sql: o.sql, eventos: o.eventos, agora }), registrar: o.registrar ?? (() => undefined) }
+  }
+
+  get credenciais() {
+    return this.d.credenciais
+  }
+
+  /** Consulta ou envio. Erro sempre `ErroConector`, com código fixo. */
+  chamar<S = unknown>(p: PedidoChamada, ctx?: ContextoExec): Promise<RespostaChamada<S>> {
+    return chamar<S>(this.d, p, ctx)
+  }
+  capturar(a: AlvoCaptura, o?: { pedido_por?: string }) {
+    return executarCaptura(this.d, a, o)
+  }
+  processar(a: AlvoCaptura, o?: { limite?: number }) {
+    return processarPendentes(this.d, a, o)
+  }
+  pedido(j: { escritorio_id: string; execucao_id: string }) {
+    return executarPedido(this.d, j)
+  }
+  webhook(conector: string, chave: string, p: PedidoWebhook) {
+    return receberWebhook(this.d, conector, chave, p)
+  }
+
+  habilitar = (ctx: ContextoExec, e: Parameters<typeof conexoes.habilitar>[2]) => conexoes.habilitar(this.d, ctx, e)
+  configurar = (ctx: ContextoExec, e: Parameters<typeof conexoes.configurar>[2]) => conexoes.configurar(this.d, ctx, e)
+  testar = (ctx: ContextoExec, e: Parameters<typeof conexoes.testar>[2]) => conexoes.testar(this.d, ctx, e)
+  mudarTeto = (ctx: ContextoExec, e: Parameters<typeof conexoes.mudarTeto>[2]) => conexoes.mudarTeto(this.d, ctx, e)
+  mudarSituacao = (ctx: ContextoExec, e: Parameters<typeof conexoes.mudarSituacao>[2]) => conexoes.mudarSituacao(this.d, ctx, e)
+  ver = (ctx: ContextoExec, f?: { conector?: string }) => conexoes.verConexoes(this.d, ctx, f)
+  parados = (ctx: ContextoExec, f?: Parameters<typeof listarParados>[2]) => listarParados(this.d, ctx, f)
+  reprocessar = (ctx: ContextoExec, e: Parameters<typeof reprocessar>[2]) => reprocessar(this.d, ctx, e)
+  definirCapturaDoCliente = (tx: Tx, e: Parameters<typeof conexoes.definirCapturaDoCliente>[2]) => conexoes.definirCapturaDoCliente(this.d, tx, e)
+  ligarPelaCredencial = (escritorio_id: string, credencial_id: string) => conexoes.ligarPelaCredencial(this.d, escritorio_id, credencial_id)
+  pausarPelaCredencial = (escritorio_id: string, credencial_id: string) => conexoes.pausarPelaCredencial(this.d, escritorio_id, credencial_id)
+
+  /** Varredura de cada minuto: o que venceu vai para as filas. Não fala com ninguém de fora. */
+  async agendar(limite = 500): Promise<{ capturas: number; itens: number; pedidos: number }> {
+    const agora = this.d.agora()
+    return this.d.sql.begin(async (t) => {
+      const tx = t as unknown as Tx
+      await tx`select set_config('role', 'api_executor', true)`
+      const capturas = await tx`select * from heild_interno.capturas_vencidas(${agora}, ${limite})`
+      const itens = await tx`select * from heild_interno.itens_vencidos(${agora}, ${limite})`
+      const pedidos = await tx`select * from heild_interno.pedidos_vencidos(${agora}, ${limite})`
+      for (const c of capturas) await this.d.enfileirar(tx, FILAS_CONECTORES.capturar, { ...c }, { singleton: chaveDe(c as unknown as AlvoCaptura) })
+      for (const c of itens) await this.d.enfileirar(tx, FILAS_CONECTORES.processar, { ...c }, { singleton: chaveDe(c as unknown as AlvoCaptura) })
+      for (const p of pedidos) await this.d.enfileirar(tx, FILAS_CONECTORES.pedido, { ...p }, { singleton: p.execucao_id as string })
+      return { capturas: capturas.length, itens: itens.length, pedidos: pedidos.length }
+    }) as Promise<{ capturas: number; itens: number; pedidos: number }>
+  }
+
+  /** Uma vez por dia: validade das credenciais (30, 15 e 5 dias) e limpeza. */
+  async ronda(): Promise<{ escritorios: number }> {
+    const agora = this.d.agora()
+    const escritorios = (await this.d.sql.begin(async (tx) => {
+      await tx`select set_config('role', 'api_executor', true)`
+      await tx`select heild_interno.limpar_conectores(${agora})`
+      return tx`select escritorio_id from heild_interno.escritorios_com_validade(${new Date(agora.getTime() + REGUA_VENCIMENTO[0] * 86_400_000)})`
+    })) as unknown as { escritorio_id: string }[]
+    for (const { escritorio_id } of escritorios) {
+      try {
+        await this.d.credenciais.rondaDeValidade(escritorio_id)
+      } catch (e) {
+        // Um escritório com problema não deixa os outros sem aviso.
+        this.d.registrar({ etapa: 'ronda', nome: e instanceof Error ? e.name : typeof e })
+      }
+    }
+    return { escritorios: escritorios.length }
+  }
+
+  /** Grava o catálogo no banco (na subida do worker, com o dono do esquema). */
+  async publicar() {
+    for (const c of this.d.conectores.values()) {
+      const capacidades = Object.values(c.capacidades).map((k) => ({ nome: k.nome, tipo: k.tipo, nivel: k.nivel, descricao: k.descricao, servico: k.servico, irreversivel: Boolean(k.irreversivel), da_ciencia: Boolean(k.da_ciencia), custo: k.custo ?? null }))
+      const linha = { id: c.id, nome: c.nome, familia: c.familia, perfil: c.perfil, versao_adaptador: c.versao_adaptador, versao_api_externa: c.versao_api_externa, setor: c.setor, credenciais_aceitas: c.credenciais_aceitas, modo_teste: c.modo_teste, risco_mudanca: c.risco_mudanca, capacidades: this.d.sql.json(capacidades as never), publicado_em: new Date() }
+      await this.d.sql`insert into conector ${this.d.sql(linha as never)} on conflict (id) do update set ${this.d.sql(linha as never)}`
+    }
+  }
+
+  /**
+   * O conector na forma que os passos de procedimento usam (`conector: 'nfe_distribuicao'`). A
+   * capacidade é o método; a chave do passo é conferida contra a chave natural do envio pela
+   * própria estrutura. Erro definitivo vira `ErroRegra` (o motor não repete); o resto, ele repete.
+   */
+  paraOMotor(conector: string): ConectorDoMotor {
+    const traduzir = (e: unknown): never => {
+      const erro = traduzirErro(e)
+      if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'LIMITE_EXTERNO') throw erro
+      throw new ErroRegra(erro.codigo, erro.message)
+    }
+    return {
+      executar: async (metodo, argumentos, o) => {
+        const { cliente_id, ...entrada } = argumentos as { cliente_id?: string } & Record<string, unknown>
+        try {
+          // O motor reservou o efeito com o cartão que conferiu (mesmos argumentos): é ele que vale.
+          const cartao_id = await comEscritorio(this.d.sql, o.escritorio_id, async (tx) => ((await tx`select cartao_id from efeito_externo where chave = ${o.chave}`)[0]?.cartao_id as string | undefined) ?? null)
+          const r = await this.chamar<Record<string, unknown>>({ escritorio_id: o.escritorio_id, conector, capacidade: metodo, entrada, cliente_id: cliente_id ?? null, cartao_id })
+          return { ...r.dados, repetido: r.repetido }
+        } catch (e) {
+          return traduzir(e)
+        }
+      },
+      // A dúvida é resolvida pela chave natural dentro de `chamar`, que confere antes de repetir.
+      consultar: () => Promise.resolve(null),
+    }
+  }
+}
