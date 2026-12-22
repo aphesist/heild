@@ -4,7 +4,7 @@ import { useDocumentos } from '@/ambiente/documentos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Caixa, TituloBloco } from '@/components/compostos/blocos'
-import { usePode } from '@/components/kit'
+import { ListaComTeto, usePode } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { pastaDoCliente, type Documento } from '@/dados/arquivos'
 import { registrar } from '@/nucleo/repositorios'
@@ -72,11 +72,17 @@ export function FilaAtencao({ onIrPasta }: { onIrPasta: (d: Documento) => void }
           </Ficha>
         ))}
       </div>
-      <ul className="divide-border/70 flex flex-col divide-y">
-        {listas[atual].map((d) => {
+      <ListaComTeto
+        key={atual}
+        teto={5}
+        itens={listas[atual]}
+        chave={(d) => d.id}
+        titulo={filas.find((f) => f.id === atual)!.rotulo}
+        vazio={null}
+        render={(d) => {
           const grupo = atual === 'repetidos' ? loja.documentos.filter((x) => x.hash === d.hash) : []
           return (
-            <li key={d.id} data-fila={atual} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 text-sm">
+            <div data-fila={atual} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 text-sm">
               <span className="min-w-0 flex-1 basis-60">
                 <button type="button" className="block cursor-pointer truncate text-left hover:underline" onClick={() => docs.abrirDoc(d)}>
                   {d.nome}
@@ -116,10 +122,10 @@ export function FilaAtencao({ onIrPasta }: { onIrPasta: (d: Documento) => void }
                   </Button>
                 )}
               </span>
-            </li>
+            </div>
           )
-        })}
-      </ul>
+        }}
+      />
     </Caixa>
   )
 }
