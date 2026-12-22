@@ -43,7 +43,8 @@ function decodificar(s: string): Cursor {
   }
 }
 
-export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrada: Record<string, unknown>): Promise<Resultado> {
+/** `recorte` (MCP aberto) só tira linhas, por cima do que a pessoa já pode ver. */
+export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrada: Record<string, unknown>, recorte: (tabela: string, l: Registro & Record<string, unknown>) => boolean = () => true): Promise<Resultado> {
   try {
     return await noEscritorio(sql, { sub: sessao.claims.sub, escritorio_id: sessao.claims.escritorio_id }, async (tx) => {
       const ctx = sessao.ctx
@@ -51,7 +52,7 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       if (!geral.permitido) throw new ErroApi(codigoDaNegacao(geral.motivo), { mensagem: geral.motivo, ferramenta: f.autorizar_com })
       // A mesma regra do sincronizar e do SSE (o que é da pessoa, o que é do cliente) por cima da ferramenta.
       const escopo = await escopoDaSessao(tx, sessao)
-      const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && podeLerLinha(escopo, f.tabela, l)
+      const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && podeLerLinha(escopo, f.tabela, l) && recorte(f.tabela, l)
       const visao = entrada.visao === 'tela' ? 'tela' : 'compacta'
       const mostrar = (l: Registro & Record<string, unknown>) => (visao === 'tela' ? l : f.compacta(l))
 
@@ -62,7 +63,7 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
         const l = paraJson(linha) as Registro & Record<string, unknown>
         const d = autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler')
         if (!d.permitido) throw new ErroApi(codigoDaNegacao(d.motivo), { mensagem: d.motivo, ferramenta: f.autorizar_com })
-        if (!podeLerLinha(escopo, f.tabela, l)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'id', mensagem: `Não encontrei ${id}.` })
+        if (!podeLerLinha(escopo, f.tabela, l) || !recorte(f.tabela, l)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'id', mensagem: `Não encontrei ${id}.` })
         return { status: 200, corpo: { resultado: 'ok', dados: mostrar(l) } }
       }
 

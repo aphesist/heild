@@ -80067,6 +80067,2123 @@
         }
       }
     },
+    "/v1/mcp-aberto/ligar": {
+      "post": {
+        "operationId": "mcp_aberto_ligar",
+        "summary": "Administrador liga o MCP aberto do escritório e aceita os fornecedores que receberão dados. Tirar um fornecedor revoga as conexões dele.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Obrigatório em toda escrita (sem validar_apenas). Mesmo valor com outros argumentos: 409 CHAVE_REUSADA.",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "X-Heild-Tela",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "fornecedores": {
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "local",
+                        "anthropic",
+                        "openai",
+                        "microsoft"
+                      ]
+                    }
+                  },
+                  "aceite": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "fornecedores",
+                  "aceite"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "400": {
+            "description": "Entrada inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sem sessão ou token inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Negado pela função autorizar (gera evento)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Chave reusada, versão desatualizada ou id em uso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Regra de negócio (gera evento)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/mcp-aberto/desligar": {
+      "post": {
+        "operationId": "mcp_aberto_desligar",
+        "summary": "Administrador desliga o MCP aberto: revoga todas as conexões do escritório.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Obrigatório em toda escrita (sem validar_apenas). Mesmo valor com outros argumentos: 409 CHAVE_REUSADA.",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "X-Heild-Tela",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "400": {
+            "description": "Entrada inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sem sessão ou token inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Negado pela função autorizar (gera evento)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Chave reusada, versão desatualizada ou id em uso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Regra de negócio (gera evento)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/mcp-aberto/conexoes/revogar": {
+      "post": {
+        "operationId": "mcp_aberto_conexao_revogar",
+        "summary": "Revoga uma conexão: a própria pessoa, ou o Administrador qualquer uma.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Obrigatório em toda escrita (sem validar_apenas). Mesmo valor com outros argumentos: 409 CHAVE_REUSADA.",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "X-Heild-Tela",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "conexao_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "conexao_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "400": {
+            "description": "Entrada inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sem sessão ou token inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Negado pela função autorizar (gera evento)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Chave reusada, versão desatualizada ou id em uso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Regra de negócio (gera evento)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/mcp-aberto": {
+      "get": {
+        "summary": "MCP aberto: se está ligado, o endereço para colar no assistente, quem aceitou e os fornecedores",
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/v1/mcp-aberto/conexoes": {
+      "get": {
+        "summary": "Conexões de assistentes (cursor, limite): as da pessoa; o Administrador, todas",
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/v1/mcp-aberto/chamadas": {
+      "get": {
+        "summary": "O que cada assistente fez (conexao_id, cursor, limite): ferramenta, resultado, linhas e bytes",
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
     "/v1/sessao": {
       "get": {
         "summary": "Perfil materializado, permissões e catalogo_hash",

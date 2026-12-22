@@ -1,0 +1,157 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { api, ateConsentimento, banco, chamar, chamarApi, conectar, ligar, renovarToken, postar, CLAUDE_WEB, rpc, sessao } from './ajuda.ts'
+
+const app = api()
+beforeAll(async () => {
+  await banco()`delete from mcp_escritorio`
+})
+afterAll(() => app.close())
+const como = async (u: string, m: 'GET' | 'POST', url: string, corpo?: Record<string, unknown>, esc = 'esc-andrade') => chamarApi(app, await sessao(app, u, esc), m, `/v1/mcp-aberto${url}`, corpo)
+
+describe('a chave do escritório', () => {
+  it('nasce desligada: ninguém autoriza, nem o Administrador', async () => {
+    expect((await como('u2', 'GET', '')).corpo).toMatchObject({ ligado: false, pode_ligar: false })
+    const { tela } = await ateConsentimento(app)
+    expect(tela.statusCode).toBe(403)
+    expect(tela.body).toContain('não ligou a conexão com assistentes de IA')
+  })
+
+  it('só o Administrador liga, e só com o aceite', async () => {
+    for (const u of ['u2', 'u3']) expect((await como(u, 'POST', '/ligar', { fornecedores: ['anthropic'], aceite: true })).status).toBe(403)
+    for (const corpo of [{ fornecedores: ['anthropic'] }, { fornecedores: ['anthropic'], aceite: false }, { fornecedores: [], aceite: true }, { fornecedores: ['n8n'], aceite: true }]) expect((await como('u1', 'POST', '/ligar', corpo)).status).toBe(400)
+    expect((await como('u1', 'POST', '/ligar', { fornecedores: ['anthropic'], aceite: true })).status).toBe(200)
+    const s = (await como('u1', 'GET', '')).corpo
+    expect(s).toMatchObject({ ligado: true, aceite_por: 'u1', endereco: 'http://localhost:8787/mcp/aberto' })
+    expect(s.fornecedores.filter((f: { aceito: boolean }) => f.aceito).map((f: { id: string }) => f.id)).toEqual(['anthropic'])
+    const [e] = await banco()`select texto, ator_id, hash is not null as na_cadeia from evento where nome = 'mcp.escritorio.ligar' order by seq desc limit 1`
+    expect(e).toMatchObject({ ator_id: 'u1', na_cadeia: true })
+    expect(e.texto).toContain('Claude (Anthropic)')
+  })
+
+  it('fornecedor não aceito não passa do consentimento', async () => {
+    const { tela } = await ateConsentimento(app, { client_id: 'https://chatgpt.com/oauth/client.json', retorno: 'https://chatgpt.com/connector_platform_oauth_redirect' })
+    expect(tela.statusCode).toBe(403)
+    expect(tela.body).toContain('OpenAI')
+  })
+
+  it('ligar um escritório não liga o outro', async () => {
+    expect((await como('h-u1', 'GET', '', undefined, 'esc-horizonte')).corpo.ligado).toBe(false)
+  })
+
+  it('desligar corta tudo na hora, e religar não ressuscita', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    expect((await como('u3', 'POST', '/desligar', {})).status).toBe(403)
+    const r = await como('u1', 'POST', '/desligar', {})
+    expect(r.corpo.dados.revogadas).toBeGreaterThan(0)
+    expect((await rpc(app, c.acesso, 'tools/list')).statusCode).toBe(401)
+    expect((await renovarToken(app, c.renovacao)).json().error).toBe('invalid_grant')
+    await ligar(app)
+    expect((await rpc(app, c.acesso, 'tools/list')).statusCode).toBe(401)
+    expect((await renovarToken(app, c.renovacao)).json().error).toBe('invalid_grant')
+  })
+
+  it('tirar um fornecedor revoga as conexões dele', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    await ligar(app, 'esc-andrade', ['openai'])
+    expect((await rpc(app, c.acesso, 'tools/list')).statusCode).toBe(401)
+    await ligar(app)
+  })
+})
+
+describe('conexões', () => {
+  it('cada um vê e revoga as suas; o Administrador, todas; de outro escritório, nenhuma', async () => {
+    await ligar(app, 'esc-horizonte')
+    const [a, b] = [await conectar(app, { usuario: 'u3' }), await conectar(app, { usuario: 'u7' })]
+    const ids = async (u: string, esc?: string) => (await como(u, 'GET', '/conexoes?limite=100', undefined, esc)).corpo.conexoes.map((x: { id: string }) => x.id)
+    expect(await ids('u3')).toContain(a.id)
+    expect(await ids('u3')).not.toContain(b.id)
+    expect(await ids('u1')).toEqual(expect.arrayContaining([a.id, b.id]))
+    for (const x of [a, b]) expect(await ids('h-u1', 'esc-horizonte')).not.toContain(x.id)
+    expect((await como('u3', 'POST', '/conexoes/revogar', { conexao_id: b.id })).status).toBe(422)
+    expect((await como('u2', 'POST', '/conexoes/revogar', { conexao_id: b.id })).status).toBe(422)
+    expect((await como('h-u1', 'POST', '/conexoes/revogar', { conexao_id: b.id }, 'esc-horizonte')).status).toBe(422)
+    expect((await rpc(app, b.acesso, 'tools/list')).statusCode).toBe(200)
+
+    expect((await como('u3', 'POST', '/conexoes/revogar', { conexao_id: a.id })).status).toBe(200)
+    expect((await rpc(app, a.acesso, 'tools/list')).statusCode).toBe(401)
+    expect((await como('u1', 'POST', '/conexoes/revogar', { conexao_id: b.id })).status).toBe(200)
+    expect((await rpc(app, b.acesso, 'tools/list')).statusCode).toBe(401)
+    expect((await como('u1', 'POST', '/conexoes/revogar', { conexao_id: b.id })).corpo.dados.ja_estava).toBe(true)
+    const linha = (await como('u1', 'GET', '/conexoes?limite=100')).corpo.conexoes.find((x: { id: string }) => x.id === b.id)
+    expect(linha).toMatchObject({ situacao: 'revogada', revogado_motivo: 'administrador', aplicativo: 'Claude', fornecedor: 'anthropic', destino: 'claude.ai' })
+    expect(JSON.stringify(linha)).not.toMatch(/hash|hmcp_|auth_id/)
+  })
+
+  it('o próprio assistente desconecta (RFC 7009)', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    expect((await postar(app, '/oauth/revogar', { token: c.renovacao, client_id: CLAUDE_WEB })).statusCode).toBe(200)
+    expect((await rpc(app, c.acesso, 'tools/list')).statusCode).toBe(401)
+    expect((await postar(app, '/oauth/revogar', { token: 'nada', client_id: CLAUDE_WEB })).statusCode).toBe(200)
+  })
+
+  it('a lista pagina sem repetir', async () => {
+    for (let i = 0; i < 3; i++) await conectar(app, { usuario: 'u7' })
+    const vistos: string[] = []
+    let cursor: string | null = null
+    do {
+      const r: { corpo: { conexoes: { id: string }[]; pagina: { cursor: string | null } } } = (await como('u7', 'GET', `/conexoes?limite=2${cursor ? `&cursor=${cursor}` : ''}`)) as never
+      vistos.push(...r.corpo.conexoes.map((x) => x.id))
+      cursor = r.corpo.pagina.cursor
+    } while (cursor)
+    const [{ n }] = await banco()`select count(*)::int n from mcp_conexao where escritorio_id = 'esc-andrade' and usuario_id = 'u7'`
+    expect(vistos).toHaveLength(n)
+    expect(new Set(vistos).size).toBe(n)
+    expect((await como('u7', 'GET', '/conexoes?cursor=lixo')).status).toBe(400)
+  })
+})
+
+describe('trilha e ritmo', () => {
+  it('toda chamada fica registrada: quem, qual assistente, qual ferramenta e quanto saiu', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    const lista = await chamar(app, c.acesso, 'tarefa_listar', { limite: 3 })
+    await chamar(app, c.acesso, 'nao_existe')
+    const r = await como('u3', 'GET', `/chamadas?conexao_id=${c.id}`)
+    expect(r.corpo.chamadas).toHaveLength(2)
+    expect(r.corpo.chamadas[1]).toMatchObject({ usuario_id: 'u3', aplicativo: 'Claude', metodo: 'tools/call', ferramenta: 'tarefa_listar', resultado: 'ok', linhas: 3 })
+    expect(r.corpo.chamadas[1].bytes).toBeGreaterThan(lista.texto.length)
+    expect(r.corpo.chamadas[0]).toMatchObject({ ferramenta: 'nao_existe', resultado: 'negado', linhas: 0 })
+    expect((await como('u7', 'GET', `/chamadas?conexao_id=${c.id}`)).corpo.chamadas).toEqual([])
+    expect((await como('u1', 'GET', `/chamadas?conexao_id=${c.id}&limite=1`)).corpo).toMatchObject({ chamadas: [{ ferramenta: 'nao_existe' }], pagina: { ha_mais: true } })
+  })
+
+  it('se a trilha não grava, o dado não sai', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    await banco()`alter table mcp_chamada rename to mcp_chamada_fora`
+    try {
+      const r = await rpc(app, c.acesso, 'tools/call', { name: 'tarefa_listar', arguments: {} })
+      expect(r.statusCode).toBe(500)
+      expect(r.body).not.toMatch(/proveniencia|mcp_chamada/)
+    } finally {
+      await banco()`alter table mcp_chamada_fora rename to mcp_chamada`
+    }
+  })
+
+  it('limite por conexão: 429 com Retry-After, e uma linha só na trilha', async () => {
+    const curto = api({ porConexaoMinuto: 3 })
+    const [c, outra] = [await conectar(curto, { usuario: 'u3' }), await conectar(curto, { usuario: 'u3' })]
+    const status = []
+    for (let i = 0; i < 6; i++) status.push(await rpc(curto, c.acesso, 'tools/list'))
+    expect(status.map((x) => x.statusCode)).toEqual([200, 200, 200, 429, 429, 429])
+    expect(Number(status[3].headers['retry-after'])).toBeGreaterThan(0)
+    expect((await rpc(curto, outra.acesso, 'tools/list')).statusCode).toBe(200)
+    const [{ n }] = await banco()`select count(*)::int n from mcp_chamada where conexao_id = ${c.id} and resultado = 'limite'`
+    expect(n).toBe(1)
+    await curto.close()
+  })
+
+  it('limite por escritório soma as conexões', async () => {
+    const curto = api({ porEscritorioMinuto: 4 })
+    const [a, b] = [await conectar(curto, { usuario: 'u3' }), await conectar(curto, { usuario: 'u7' })]
+    const r = []
+    // O balde é por processo: outra suíte pode ter gasto parte dele, então conta-se o teto, não o exato.
+    for (let i = 0; i < 6; i++) r.push((await rpc(curto, i % 2 ? a.acesso : b.acesso, 'tools/list')).statusCode)
+    expect(r.filter((x) => x === 200).length).toBeLessThanOrEqual(4)
+    expect(r.at(-1)).toBe(429)
+    await curto.close()
+  })
+})

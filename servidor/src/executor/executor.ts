@@ -292,18 +292,25 @@ function versoesLidas(bs: BancoServidor, registro?: { tabela: string; id?: strin
   return r
 }
 
+/** Proposta que não veio de um integrante (MCP aberto): o que muda no cartão. */
+export interface CartaoDeFora {
+  resumo_humano: string
+  usuario_id: string
+  extras: Record<string, unknown>
+}
+
 /**
  * Integrante pediu algo irreversível (ou que pede aprovação): vira cartão para o dono decidir
  * (Fundações 3.3, 6.4). O cartão guarda o comando exato (e o hash dele), a entrada da ferramenta
  * tipada (para editar antes de aprovar) e as versões das linhas lidas.
  */
-export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?: BancoServidor): Promise<Resultado> {
+export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?: BancoServidor, deFora?: CartaoDeFora): Promise<Resultado> {
   const esc = p.sessao.claims.escritorio_id
   const ator = p.sessao.ctx.ator
-  const dono = ator.tipo === 'integrante' ? (ator.dono?.usuario_id ?? null) : null
+  const dono = deFora ? deFora.usuario_id : ator.tipo === 'integrante' ? (ator.dono?.usuario_id ?? null) : null
   const bs = new BancoServidor(esc)
   const expira = new Date(Date.now() + 48 * 3600_000).toISOString()
-  const resumo = `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
+  const resumo = deFora?.resumo_humano ?? `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {
     bs.recomecar()
@@ -323,8 +330,8 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
             },
             // Coluna da B2 (o hash do que o cartão executa), fora do tipo do wireframe.
             ...({ argumentos_hash: hashDoComando(p.rotulo, p.comando) } as object),
-            resumo_humano: resumo, pedido_por_tipo: 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : null, usuario_dono_id: dono, pode_aprovar: dono ? [dono] : [], status: 'pendente', expira_em: expira },
-          { ctx: p.sessao.ctx, semAutorizar: true, texto: `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
+            resumo_humano: resumo, pedido_por_tipo: deFora ? 'usuario' : 'integrante', pedido_por_id: deFora ? deFora.usuario_id : ator.tipo === 'integrante' ? ator.id : null, ...(deFora ? { extras: deFora.extras } : {}), usuario_dono_id: dono, pode_aprovar: dono ? [dono] : [], status: 'pendente', expira_em: expira },
+          { ctx: p.sessao.ctx, semAutorizar: true, texto: deFora ? resumo : `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
         ),
       )
     } catch (x) {

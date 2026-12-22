@@ -4,7 +4,8 @@ import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
-import { aplicar, hashDoComando, pedirAprovacao, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
+import { propostaDeFora, sessaoDaProposta } from './proposta.ts'
+import { aplicar, hashDoComando, pedirAprovacao, type CartaoDeFora, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
 /**
  * `aprovacao.decidir` para os cartões do executor (encaixe 4 da B1; decisão do Enzo de 15/11/2026).
@@ -90,10 +91,13 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
 
   // Quem pediu: o integrante, com o dono de agora (as permissões são conferidas de novo ao executar).
   const dono = c.usuario_dono_id ? await carregarPerfil(tx, String(c.usuario_dono_id)) : null
-  const ctxIntegrante = c.pedido_por_tipo === 'integrante' && c.pedido_por_id && dono ? await contextoDoIntegrante(tx, String(c.pedido_por_id), dono) : null
+  // Proposta do MCP aberto: quem decide é só a pessoa que autorizou o assistente, e a ação roda como ela.
+  const deFora = await propostaDeFora(tx, c)
+  if (deFora && deFora.usuario_id !== eu) throw new ErroApi('NEGADO', { mensagem: 'Esta proposta só pode ser decidida por quem ligou o assistente.' })
+  const ctxIntegrante = deFora && dono ? sessaoDaProposta(dono) : c.pedido_por_tipo === 'integrante' && c.pedido_por_id && dono ? await contextoDoIntegrante(tx, String(c.pedido_por_id), dono) : null
   if (!ctxIntegrante || !dono) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O integrante que pediu (ou o dono dele) não está mais ativo: o cartão não executa.' })
   const pedidoDoIntegrante = (comando: ComandoValidado, aprovadas: string[]): Pedido => ({
-    sessao: { claims: s.claims, perfil: dono, ctx: ctxIntegrante },
+    sessao: { claims: deFora ? { ...s.claims, sid: deFora.sid } : s.claims, perfil: dono, ctx: ctxIntegrante },
     comando,
     chave: null,
     validarApenas: false,
@@ -109,7 +113,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   const mudou = await linhasQueMudaram(tx, a.versoes ?? {})
   if (aprovar && mudou.length) {
     await tx`update cartao_aprovacao set status = 'cancelado', comentario = ${`Cancelado ao aprovar: ${mudou.join(', ')} mudou desde o pedido.`} where id = ${c.id}`
-    const novo = await pedirDeNovo(tx, pedidoDoIntegrante(a.comando, []))
+    const novo = await pedirDeNovo(tx, pedidoDoIntegrante(a.comando, []), deFora ? { ferramenta: String(c.ferramenta), cartao: deFora } : undefined)
     if (novo.status !== 202) return novo
     const cartaoNovo = (novo.corpo as { cartao_id: string }).cartao_id
     return erroComCommit(
@@ -215,7 +219,7 @@ async function linhasQueMudaram(tx: Tx, versoes: Record<string, Record<string, n
 }
 
 /** Pede de novo como o integrante (sem nada liberado): o normal é virar um cartão novo (202). */
-async function pedirDeNovo(tx: Tx, p: Pedido): Promise<Resultado> {
+async function pedirDeNovo(tx: Tx, p: Pedido, deFora?: { ferramenta: string; cartao: CartaoDeFora }): Promise<Resultado> {
   const bs = new BancoServidor(p.sessao.claims.escritorio_id)
   try {
     await rodar(tx, bs, p)
@@ -223,6 +227,8 @@ async function pedirDeNovo(tx: Tx, p: Pedido): Promise<Resultado> {
     if (e instanceof ErroAprovacao) return pedirAprovacao(tx, p, e, bs)
     return erroComCommit(traduzir(e))
   }
+  // Proposta de fora nunca executa sem cartão: nasce outro, com o estado de agora.
+  if (deFora) return pedirAprovacao(tx, p, new ErroAprovacao(deFora.ferramenta, 'Proposta do MCP aberto.', {}), bs, deFora.cartao)
   // Não pediu aprovação desta vez (a regra mudou): não executa sem a pessoa ver de novo.
   return erroComCommit(new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O registro mudou e o pedido não precisa mais de aprovação: peça de novo ao integrante.' }))
 }
