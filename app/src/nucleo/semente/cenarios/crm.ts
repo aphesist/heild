@@ -5,7 +5,7 @@ import type { Cenario } from '../cenario'
  * Cenário do CRM com número único (04, adendo): os números, o fluxo do chatbot
  * e o ponto da triagem de cada conversa vivem em `registro_tela` e nos extras
  * da conversa, que a transformação geral não inventa. Aqui entram na quantidade
- * e nos estados do cenário. Uma linha em `cenario.ts` chama esta função.
+ * e nos estados do cenário. Entra pela lista `MODULOS` de `cenario.ts`.
  */
 const ESTADOS = ['conectada', 'restrita', 'pedindo_qr', 'caida', 'desconectada'] as const
 const SETORES = ['fiscal', 'dp', 'contabil', 'societario', 'notas', 'consultor', 'bpo_financeiro', 'gestao_atendimento'] as const
@@ -39,17 +39,16 @@ export function numerosDoCenario(c: Cenario) {
 }
 
 /** O banco do cenário com os números e, nas conversas, o número, a triagem e quem repassou, em rodízio. */
-export function cenarioCrm(foto: Fotografia, c: Cenario, escritorioId: string): Fotografia {
+export function cenarioCrm(foto: Fotografia, _base: Fotografia, c: Cenario, escritorioId: string) {
   const numeros = numerosDoCenario(c)
   const registro = { id: 'crm.numeros', escritorio_id: escritorioId, criado_em: '2026-11-18T12:00:00.000Z', atualizado_em: '2026-11-18T12:00:00.000Z', valor: numeros }
   const f = foto as unknown as Record<string, Record<string, unknown>[]>
   f.registro_tela = [...(f.registro_tela ?? []).filter((r) => r.id !== 'crm.numeros'), registro]
-  if (c.itens === undefined || c.itens < 3 || !numeros.length) return foto
+  if (c.itens === undefined || c.itens < 3 || !numeros.length) return
   const pontos = [{ no_fluxo: 'triagem' }, { no_fluxo: 'menu' }, { no_fluxo: 'aguardando_abertura' }, { origem_roteamento: 'integrante', motivo_roteamento: nomeado('falou de folha de pagamento', c) }, { origem_roteamento: 'menu', motivo_roteamento: nomeado('o cliente escolheu “Guias e impostos”', c) }, { origem_roteamento: 'pessoa', motivo_roteamento: nomeado('a dúvida é da folha', c) }, {}]
   f.conversa = (f.conversa ?? []).map((l, i) => {
     // Os campos de tela da conversa moram em `extras.tela` (mapeadores).
     const extras = (l.extras ?? {}) as Record<string, unknown>
     return { ...l, extras: { ...extras, tela: { ...(extras.tela as Record<string, unknown> | undefined), canal_id: numeros[i % Math.min(numeros.length, 6)].id, ...pontos[i % pontos.length] } } }
   })
-  return foto
 }
