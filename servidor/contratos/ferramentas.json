@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "ce567bd1f5e4c30a",
+  "catalogo_hash": "f5282392d38e5005",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -7897,7 +7897,7 @@
     {
       "name": "timesheet_reconstruir",
       "nome": "timesheet.reconstruir",
-      "description": "Deriva de novo as sessões de um período (até 62 dias) a partir dos eventos e dos sinais.",
+      "description": "Deriva de novo as sessões de um período (até 62 dias) a partir dos eventos e dos sinais. Com `usuario_id`, na hora; sem, o escritório inteiro fica agendado.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

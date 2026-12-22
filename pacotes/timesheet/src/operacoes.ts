@@ -15,7 +15,7 @@ import {
   type SessaoTrabalho,
 } from '@heild/dominio'
 import { competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, SETOR_PADRAO, type Escritorio_, type Tx } from './base.ts'
-import { derivarIntegrante, derivarPessoa, somarResultados, type ResultadoDerivacao } from './derivar.ts'
+import { derivarIntegrante, derivarPessoa } from './derivar.ts'
 import { competenciaIso, diaLocal, fimDaCompetencia, horaLocal, inicioDaCompetencia, instante, somarDias } from './tempo.ts'
 
 /**
@@ -482,33 +482,39 @@ export async function calcularFechamento(tx: Tx, competencia: string, e: Escrito
   }
 }
 
-/** Reconstrói um período: deriva de novo quem tem sinal ou evento nele, na própria transação. */
-export async function reconstruir(tx: Tx, de: string, ate: string, usuarioId: string | null, agora = Date.now()) {
+/**
+ * Reconstrói um período. De uma pessoa, deriva na própria transação e devolve a contagem. Do
+ * escritório inteiro (que não cabe no tempo de um pedido), marca os dias e o relógio deriva.
+ */
+export async function reconstruir(tx: Tx, de: string, ate: string, usuarioId: string | null, agora = Date.now()): Promise<Record<string, number>> {
   const e = await escritorioDoTimesheet(tx)
-  const desde = new Date(instante(de, '00:00', e.fuso)).toISOString()
-  const antes = new Date(instante(somarDias(ate, 1), '00:00', e.fuso)).toISOString()
-  const pessoas = usuarioId
-    ? [usuarioId]
-    : (
-        await tx`
-          select ator_id as u from evento where ator_tipo = 'pessoa' and criado_em >= ${desde} and criado_em < ${antes} and resultado = 'ok' and ator_id is not null
-          union select usuario_id from atividade_pulso where em >= ${desde} and em < ${antes}
-          order by 1`
-      ).map((r) => String(r.u))
-  const integrantes = usuarioId ? [] : (await tx`select distinct integrante_id from execucao where integrante_id is not null and concluida_em >= ${desde} and concluida_em < ${antes} order by 1`).map((r) => String(r.integrante_id))
-  let total: ResultadoDerivacao = { relidas: 0, novas: 0, ajustadas: 0, substituidas: 0, anomalias: 0, itens: 0, expirados: 0 }
-  for (const u of pessoas) total = somarResultados(total, await derivarPessoa(tx, u, de, ate, agora, e))
-  for (const i of integrantes) total = somarResultados(total, await derivarIntegrante(tx, i, de, ate, e))
   const fechadas = await competenciasFechadas(tx)
   const vencidos = await tx`
     update item_confirmacao set situacao = 'expirado'
     where situacao in ('pendente', 'marcado') and dia >= ${de} and dia <= ${ate} and expira_em < ${new Date(agora).toISOString()} and to_char(dia, 'YYYY-MM') <> all (${[...fechadas]})
     returning id`
-  total.expirados += vencidos.length
-  return { ...total, pessoas: pessoas.length }
+  if (usuarioId) {
+    const r = await derivarPessoa(tx, usuarioId, de, ate, agora, e)
+    return { ...r, expirados: r.expirados + vencidos.length, pessoas: 1 }
+  }
+  const desde = new Date(instante(de, '00:00', e.fuso)).toISOString()
+  const antes = new Date(instante(somarDias(ate, 1), '00:00', e.fuso)).toISOString()
+  const marcados = await tx`
+    insert into derivacao_pendente (escritorio_id, usuario_id, dia)
+    select ${e.id}, quem, dia from (
+      select ator_id as quem, (criado_em at time zone ${e.fuso})::date as dia from evento where ator_tipo = 'pessoa' and resultado = 'ok' and ator_id is not null and criado_em >= ${desde} and criado_em < ${antes}
+      union select usuario_id, (em at time zone ${e.fuso})::date from atividade_pulso where em >= ${desde} and em < ${antes}
+      union select 'integrante:' || integrante_id, (concluida_em at time zone ${e.fuso})::date from execucao where integrante_id is not null and concluida_em >= ${desde} and concluida_em < ${antes}
+    ) x
+    on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now()
+    returning usuario_id`
+  return { agendados: marcados.length, pessoas: new Set(marcados.map((m) => String(m.usuario_id))).size, expirados: vencidos.length }
 }
 
 const PERIODO_MAXIMO = 62
+
+/** Quantos dias pendentes o fechamento deriva dentro do próprio pedido. */
+const FILA_NO_PEDIDO = 200
 
 const operacoesDeGestao: OperacaoTimesheet[] = [
   {
@@ -520,8 +526,11 @@ const operacoesDeGestao: OperacaoTimesheet[] = [
       const e = await escritorioDoTimesheet(p.tx)
       const competencia = competenciaIso(a.competencia)
       const fechadas = await competenciasFechadas(p.tx)
-      // O que ainda não foi derivado do mês entra antes da fotografia.
-      if (!fechadas.has(competencia) && !p.validarApenas) {
+      // O que ainda não foi derivado do mês entra antes da fotografia. Fila grande (depois de
+      // uma reconstrução) não cabe no tempo do pedido: o relógio termina e a pessoa fecha depois.
+      const [fila] = await p.tx`select count(*)::int as n from derivacao_pendente where to_char(dia, 'YYYY-MM') = ${competencia}`
+      const derivando = Number(fila.n) > FILA_NO_PEDIDO
+      if (!fechadas.has(competencia) && !p.validarApenas && !derivando) {
         const marcas = await p.tx`delete from derivacao_pendente where to_char(dia, 'YYYY-MM') = ${competencia} returning usuario_id, dia`
         for (const m of marcas) {
           const u = String(m.usuario_id)
@@ -529,14 +538,15 @@ const operacoesDeGestao: OperacaoTimesheet[] = [
           else await derivarPessoa(p.tx, u, String(m.dia), String(m.dia), Date.now(), e)
         }
       }
-      preparado.set(a, { ...(await calcularFechamento(p.tx, competencia, e)), fechada: fechadas.has(competencia), atual: diaLocal(Date.now(), e.fuso).slice(0, 7) })
+      preparado.set(a, { ...(await calcularFechamento(p.tx, competencia, e)), fechada: fechadas.has(competencia), derivando, atual: diaLocal(Date.now(), e.fuso).slice(0, 7) })
     },
     executar: (a: { competencia: string }) => {
-      const x = preparado.get(a) as { linhas: LinhaFechamento[]; custo: number | null; fechada: boolean; atual: string }
+      const x = preparado.get(a) as { linhas: LinhaFechamento[]; custo: number | null; fechada: boolean; derivando: boolean; atual: string }
       const ctx = exigir('timesheet.fechar_mes')
       const competencia = competenciaIso(a.competencia)
       if (x.fechada) throw new ErroRegra(`A competência ${competencia} já está fechada.`, 'COMPETENCIA_FECHADA')
       if (competencia >= x.atual) throw new ErroRegra('Só se fecha mês que já terminou.')
+      if (x.derivando) throw new ErroRegra(`O Timesheet de ${competencia} ainda está sendo calculado. Tente fechar de novo em alguns minutos.`)
       if (x.custo === null) throw new ErroRegra('Defina o custo-hora antes de fechar o mês.')
       if (!x.linhas.length) throw new ErroRegra(`Não há horas nem honorário em ${competencia} para fechar.`)
       const b = bancoAtual()
@@ -565,7 +575,7 @@ const operacoesDeGestao: OperacaoTimesheet[] = [
       if (!x) throw new ErroRegra(`Período inválido: até ${PERIODO_MAXIMO} dias, com o fim depois do início.`)
       const r = x.resultado ?? {}
       bancoAtual().transacao((tx) =>
-        registrarEvento(tx, ctx, { nome: 'timesheet.reconstruir', ferramenta: 'timesheet.reconstruir', texto: `${nomeDoAtor(ctx.ator)} reconstruiu o Timesheet de ${a.de} a ${a.ate}: ${r.novas ?? 0} sessões novas, ${r.ajustadas ?? 0} ajustadas`, visivel_na_linha_do_tempo: false }),
+        registrarEvento(tx, ctx, { nome: 'timesheet.reconstruir', ferramenta: 'timesheet.reconstruir', texto: `${nomeDoAtor(ctx.ator)} ${a.usuario_id ? `reconstruiu o Timesheet de ${a.de} a ${a.ate}: ${r.novas ?? 0} sessões novas, ${r.ajustadas ?? 0} ajustadas` : `pediu a reconstrução do Timesheet de ${a.de} a ${a.ate}`}`, visivel_na_linha_do_tempo: false }),
       )
       return r
     },

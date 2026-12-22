@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "ce567bd1f5e4c30a",
+    "version": "f5282392d38e5005",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -94827,7 +94827,7 @@
     "/v1/ferramentas/timesheet.reconstruir": {
       "post": {
         "operationId": "timesheet_reconstruir",
-        "summary": "Deriva de novo as sessões de um período (até 62 dias) a partir dos eventos e dos sinais.",
+        "summary": "Deriva de novo as sessões de um período (até 62 dias) a partir dos eventos e dos sinais. Com `usuario_id`, na hora; sem, o escritório inteiro fica agendado.",
         "tags": [
           "timesheet"
         ],

@@ -108,7 +108,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
     ['COMPETENCIA_FECHADA', 'CAMPO_OBRIGATORIO'],
   ),
   escrita('timesheet.fechar_mes', 'fechar_mes', 'Fecha um mês que já terminou: fotografa horas, honorário, variáveis e custo-hora. Fechado não muda.', z.object({ competencia: CompetenciaEsquema }).strict(), ['COMPETENCIA_FECHADA']),
-  escrita('timesheet.reconstruir', 'reconstruir', 'Deriva de novo as sessões de um período (até 62 dias) a partir dos eventos e dos sinais.', z.object({ de: DataEsquema, ate: DataEsquema, usuario_id: Id.optional() }).strict()),
+  escrita('timesheet.reconstruir', 'reconstruir', 'Deriva de novo as sessões de um período (até 62 dias) a partir dos eventos e dos sinais. Com `usuario_id`, na hora; sem, o escritório inteiro fica agendado.', z.object({ de: DataEsquema, ate: DataEsquema, usuario_id: Id.optional() }).strict()),
   escrita('timesheet.calibrar', 'calibrar', 'Recalcula a mediana medida por atividade (20 sessões ou mais, últimos 180 dias).', z.object({}).strict()),
   escrita(
     'timesheet.configurar',

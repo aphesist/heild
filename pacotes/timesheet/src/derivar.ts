@@ -392,11 +392,14 @@ async function agregarPortais(tx: Tx, e: Escritorio_, usuarioId: string, dias: s
   const ate = new Date(instante(somarDias(dias.at(-1)!, 1), '00:00', e.fuso)).toISOString()
   await tx`
     insert into pulso_portal (escritorio_id, id, usuario_id, dia, portal, cliente_id, metodo, minutos, primeiro, ultimo)
-    select ${e.id}, 'pp:' || usuario_id || ':' || (em at time zone ${e.fuso})::date || ':' || portal || ':' || coalesce(cliente_id, '-') || ':' || coalesce(metodo, 'nenhum'),
-           usuario_id, (em at time zone ${e.fuso})::date, portal, cliente_id, coalesce(metodo, 'nenhum'), count(distinct minuto), min(em), max(em)
-    from atividade_pulso
-    where usuario_id = ${usuarioId} and fonte = 'extensao' and portal is not null and em >= ${de} and em < ${ate}
-    group by usuario_id, (em at time zone ${e.fuso})::date, portal, cliente_id, coalesce(metodo, 'nenhum')
+    select ${e.id}, 'pp:' || usuario_id || ':' || dia || ':' || portal || ':' || coalesce(cliente_id, '-') || ':' || metodo,
+           usuario_id, dia, portal, cliente_id, metodo, count(distinct minuto), min(em), max(em)
+    from (
+      select usuario_id, (em at time zone ${e.fuso})::date as dia, portal, cliente_id, coalesce(metodo, 'nenhum') as metodo, minuto, em
+      from atividade_pulso
+      where usuario_id = ${usuarioId} and fonte = 'extensao' and portal is not null and em >= ${de} and em < ${ate}
+    ) x
+    group by usuario_id, dia, portal, cliente_id, metodo
     on conflict (escritorio_id, id) do update set minutos = excluded.minutos, primeiro = excluded.primeiro, ultimo = excluded.ultimo
       where pulso_portal.minutos is distinct from excluded.minutos or pulso_portal.ultimo is distinct from excluded.ultimo`
 }
