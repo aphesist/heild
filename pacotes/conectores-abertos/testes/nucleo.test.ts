@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { calculados, pascoa } from '../src/fontes/feriados.ts'
-import { cnpjValido } from '../src/cnpj/validar.ts'
 import { CacheMemoria } from '../src/nucleo/cache.ts'
 import { Decimal, jsonComNumerosEmTexto } from '../src/nucleo/decimal.ts'
 import { Fonte, HORA } from '../src/nucleo/fonte.ts'
@@ -38,13 +37,7 @@ describe('decimal', () => {
   })
 })
 
-describe('CNPJ e calendário', () => {
-  it('confere o dígito do CNPJ numérico e do alfanumérico', () => {
-    expect(cnpjValido('00.000.000/0001-91')).toBe(true)
-    expect(cnpjValido('12.ABC.345/01DE-35')).toBe(true)
-    expect(cnpjValido('12ABC34501DE36')).toBe(false)
-    expect(cnpjValido('00000000000000')).toBe(false)
-  })
+describe('calendário', () => {
   it('calcula a Páscoa e o calendário do ano igual à fonte', () => {
     expect([2024, 2025, 2026, 2027].map(pascoa)).toEqual(['2024-03-31', '2025-04-20', '2026-04-05', '2027-03-28'])
     const fonteDe2026 = (JSON.parse(gravada('feriados-2026.json')) as { date: string }[]).map((f) => f.date)

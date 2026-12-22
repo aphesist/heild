@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { caiu, ferramentas, json, rotasGravadas } from './ajuda.ts'
+import { caiu, ferramentas, gravada, json, rotasGravadas } from './ajuda.ts'
 
 describe('definições', () => {
   it('são todas de leitura, estritas e sem acesso pelo app do cliente', () => {
@@ -99,6 +99,14 @@ describe('cadastro, tabelas, reforma e legislação', () => {
     const completo = await chamar('cadastro.consultar_cnpj', { cnpj: '00000000000191', nivel: 'empresa' })
     expect(completo.cadastro.socios).toHaveLength(2)
     expect(completo.cadastro.cnaes_secundarios).toEqual([{ codigo: '6499999', descricao: expect.any(String) }])
+  })
+
+  it('CNPJ alfanumérico mantém as letras até a fonte', async () => {
+    const resposta = gravada('brasilapi-cnpj-00000000000191.json').replace('00000000000191', '12ABC34501DE35')
+    const t = ferramentas([[/api\/cnpj\/v1\/12ABC34501DE35$/, json(resposta)], ...rotasGravadas()])
+    const r = await t.chamar('cadastro.consultar_cnpj', { cnpj: '12.abc.345/01de-35' })
+    expect(r.cadastro.cnpj).toBe('12ABC34501DE35')
+    expect(t.chamadas.map((c) => c.url)).toEqual(['https://brasilapi.com.br/api/cnpj/v1/12ABC34501DE35'])
   })
 
   it('CNPJ com dígito errado não sai da casa', async () => {

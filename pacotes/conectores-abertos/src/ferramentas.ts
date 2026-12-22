@@ -1,11 +1,11 @@
 import { z } from 'zod'
+import { cnpjValido, normalizarCnpj } from '@heild/dominio'
 import { definirFerramenta, ErroHeild, type DefinicaoFerramenta, type Ferramenta } from '@heild/processos'
 import type { Sql } from 'postgres'
 import { Calendario } from './calculo/calendario.ts'
 import { juntar, marcar } from './calculo/procedencia.ts'
 import { fatorDiario, jurosDeMora, mensais } from './calculo/selic.ts'
 import { consultarBase, estabelecimentosDaRaiz } from './cnpj/consulta.ts'
-import { cnpjValido, limparCnpj } from './cnpj/validar.ts'
 import { ptax, serie, SERIES, type Indice } from './fontes/bcb.ts'
 import { cnpjNaReserva } from './fontes/brasilapi-cnpj.ts'
 import { cru, regimeGeral, versao } from './fontes/calculadora-rfb.ts'
@@ -98,8 +98,8 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
           const l = await estabelecimentosDaRaiz(sql, e.raiz, e.depois_de ?? '', 20)
           return { raiz: e.raiz, estabelecimentos: l.slice(0, 20), proximo: l.length > 20 ? l[19]!.ordem : null }
         }
-        const cnpj = limparCnpj(e.cnpj!)
-        if (!cnpjValido(cnpj)) throw new ErroFonte('ENTRADA_INVALIDA', 'CNPJ inválido: confira os dígitos.', 'dados_abertos_cnpj')
+        const cnpj = normalizarCnpj(e.cnpj)
+        if (!cnpj || !cnpjValido(cnpj)) throw new ErroFonte('ENTRADA_INVALIDA', 'CNPJ inválido: confira os dígitos.', 'dados_abertos_cnpj')
         const local = sql ? await consultarBase(sql, cnpj, e.nivel) : { versao: null, cadastro: null }
         const externo = ['razao_social', 'nome_fantasia', 'endereco', 'email', 'telefone', 'socios']
         if (local.cadastro) return { origem: 'dados_abertos', referencia: local.versao!.mes, cadastro: local.cadastro, origem_externa: externo, degradado: null }

@@ -31,6 +31,10 @@ Teto de tempo: 6 s por tentativa e 12 s no total (menores onde indicado); 3 tent
 
 Os cálculos usam decimal exato (`BigInt`), valores em centavos, e devolvem a memória do cálculo, as fontes com a data e uma marca `k-…` que se repete para o mesmo cálculo. Índice que ainda não saiu vira `DADO_NAO_PUBLICADO`, nunca estimativa.
 
+## CNPJ alfanumérico
+
+A validação e a normalização são as do domínio (`normalizarCnpj`, `cnpjValido`, do PR #61, trazido por cherry-pick). Na base, básico, ordem e dígito são texto.
+
 ## Como rodar
 
 - `HEILD_ABERTOS_BRASILAPI=0` desliga a reserva de CNPJ pela BrasilAPI.
@@ -49,7 +53,7 @@ npm run ao-vivo -w @heild/conectores-abertos          # cada fonte de verdade, u
 
 Em 22/12/2026 o roteiro ao vivo passou nas 12 conferências (11 ferramentas e a listagem da Receita), cada uma entre 70 ms e 2,6 s. O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo; `calculo.dias_uteis`, `calculo.correcao_selic` e `calculo.multa_juros` usam as fontes já conferidas e não têm chamada própria no roteiro.
 
-Resultado em 22/12/2026: `npm test` com 151 aprovados e 2 pulados e `test:abertos` com 48 aprovados (3 rodadas); `test:b2` com 38. Em `test:b3`, 77 passam e falha `triagem.test.ts` › "horário ligado", que também falha no `backend` sem estas mudanças: o teste usa a data fixa 23/11/2026, já passada, e a fila executa o job na hora. Não é desta trilha e não foi alterado.
+Resultado em 22/12/2026: `npm test` com 159 aprovados e 2 pulados e `test:abertos` com 48 aprovados (3 rodadas); `test:b2` com 38. Em `test:b3`, 77 passam e falha `triagem.test.ts` › "horário ligado", que também falha no `backend` sem estas mudanças: o teste usa a data fixa 23/11/2026, já passada, e a fila executa o job na hora. Não é desta trilha e não foi alterado.
 
 ## Carga completa do CNPJ (passo de operação, não executado)
 
@@ -90,6 +94,10 @@ A BE-E4A publicou o contrato (`pacotes/conectores/src/contrato.ts`); o motor que
 - os códigos de erro já coincidem (`INDISPONIVEL`, `LIMITE_EXTERNO`, `ESQUEMA_EXTERNO`, `RECUSADO`, `ENTRADA_INVALIDA`); `NAO_ENCONTRADO` e `DADO_NAO_PUBLICADO` não existem lá e precisam virar resposta ou código novo;
 - o contrato pede `escritorio_id` e `conexao_id`; fonte pública não tem conexão. Proposta: o motor aceitar conector sem credencial sem exigir conexão por escritório;
 - o contrato não serve dado vencido quando a fonte cai. Proposta: manter esse comportamento no motor, porque foi pedido nesta entrega.
+
+### Consulta de CNPJ (divisão proposta pela BE-E4A, a confirmar pela coordenação)
+
+A gratuita (base local e BrasilAPI) é desta trilha; o SERPRO pago é da BE-E4A, que passaria a ser dona de `cadastro.consultar_cnpj`, tentando a gratuita antes (conector `cnpj_aberto`, capacidade `cnpj.consultar`). Até lá a ferramenta continua aqui; as duas não podem registrar o mesmo nome. O contrato de conector não dá banco à capacidade, então a base local deve ser chamada direto por `consultarBase`, e só a reserva pela BrasilAPI vira conector.
 
 ## O que ficou de fora e por quê
 

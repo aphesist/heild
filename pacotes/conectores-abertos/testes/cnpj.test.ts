@@ -147,6 +147,7 @@ describe('carga e consulta', () => {
     })
     expect((await consultarBase(sql, '11222333000181', 'basica')).cadastro!.socios).toBeUndefined()
     expect((await consultarBase(sql, '12ABC34501DE35', 'basica')).cadastro!.razao_social).toBe('ALFA NUMÉRICA LTDA')
+    expect((await estabelecimentosDaRaiz(sql, '12ABC345', '', 1)).map((e) => e.cnpj)).toEqual(['12ABC34501DE35'])
     expect((await consultarBase(sql, '11222333000999', 'basica')).cadastro).toBeNull()
   })
 
