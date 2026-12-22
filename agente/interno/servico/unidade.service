@@ -1,0 +1,43 @@
+[Unit]
+Description=Agente Heild (índice dos arquivos do escritório)
+Documentation=https://github.com/aphesist/heild
+After=network-online.target remote-fs.target
+Wants=network-online.target
+
+[Service]
+ExecStart={{.Programa}} servico --dados {{.Dados}}
+User={{.Usuario}}
+Restart=always
+RestartSec=5
+# Só conexão de saída; nenhuma porta é aberta.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# O agente não pode atrapalhar o servidor.
+CPUQuota=50%
+MemoryMax=768M
+TasksMax=128
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Endurecimento.
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0002
+
+[Install]
+WantedBy=multi-user.target
