@@ -105,8 +105,9 @@ export function FluxoMensal({ d, altura = 'h-44', ajuste = 0 }: { d: DadosFluxo;
       </div>
       <div className="text-muted-foreground flex gap-1.5 text-xs sm:gap-3">
         {d.meses.map((m, i) => (
-          <span key={m} className={cn('flex-1 text-center', i === d.inicio && 'text-foreground font-medium')}>
-            {m}
+          <span key={m} className={cn('min-w-0 flex-1 text-center whitespace-nowrap', i === d.inicio && 'text-foreground font-medium')}>
+            {/* Doze meses não cabem no celular: mostra mês sim, mês não (o atual sempre) e o nome inteiro fica no toque da barra. */}
+            <span className={cn(d.meses.length > 9 && (i - d.inicio) % 2 !== 0 && 'hidden sm:inline')}>{m}</span>
           </span>
         ))}
       </div>

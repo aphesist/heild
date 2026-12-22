@@ -105,37 +105,37 @@ export function ResultadoTela() {
             <thead>
               <tr className="text-muted-foreground text-left text-xs">
                 <th className="py-2 font-normal">Centro de custo</th>
-                <th className="py-2 text-right font-normal">Receita</th>
-                <th className="py-2 text-right font-normal">Pessoal</th>
-                <th className="hidden py-2 text-right font-normal sm:table-cell">Operação</th>
-                <th className="hidden py-2 text-right font-normal sm:table-cell">Rateio</th>
-                <th className="py-2 text-right font-normal">Resultado</th>
-                <th className="py-2 text-right font-normal">Margem</th>
-                <th className="hidden py-2 text-right font-normal sm:table-cell">Horas</th>
+                <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Receita</th>
+                <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Pessoal</th>
+                <th className="hidden py-2 pl-3 text-right whitespace-nowrap font-normal sm:table-cell">Operação</th>
+                <th className="hidden py-2 pl-3 text-right whitespace-nowrap font-normal sm:table-cell">Rateio</th>
+                <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Resultado</th>
+                <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Margem</th>
+                <th className="hidden py-2 pl-3 text-right whitespace-nowrap font-normal sm:table-cell">Horas</th>
               </tr>
             </thead>
             <tbody className="divide-border/70 divide-y border-t">
               {linhas.map((l) => (
                 <tr key={l.centro}>
                   <td className="py-2">{l.centro}</td>
-                  <td className="py-2 text-right tabular-nums">{brl(l.receita)}</td>
-                  <td className="py-2 text-right tabular-nums">{brl(l.pessoal)}</td>
-                  <td className="hidden py-2 text-right tabular-nums sm:table-cell">{brl(l.operacao)}</td>
-                  <td className="hidden py-2 text-right tabular-nums sm:table-cell">{brl(Math.round(l.rateio))}</td>
-                  <td className={cn('py-2 text-right tabular-nums', l.resultado < 0 && 'text-destructive-text')}>{sinal(Math.round(l.resultado))}</td>
-                  <td className="py-2 text-right tabular-nums">{Math.round((l.resultado / l.receita) * 100)}%</td>
-                  <td className="hidden py-2 text-right tabular-nums sm:table-cell">{l.horas} h</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.receita)}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.pessoal)}</td>
+                  <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(l.operacao)}</td>
+                  <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(Math.round(l.rateio))}</td>
+                  <td className={cn('py-2 pl-3 text-right whitespace-nowrap tabular-nums', l.resultado < 0 && 'text-destructive-text')}>{sinal(Math.round(l.resultado))}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{Math.round((l.resultado / l.receita) * 100)}%</td>
+                  <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{l.horas.toLocaleString('pt-BR')} h</td>
                 </tr>
               ))}
               <tr className="font-medium">
                 <td className="py-2">Total</td>
-                <td className="py-2 text-right tabular-nums">{brl(tot.receita)}</td>
-                <td className="py-2 text-right tabular-nums">{brl(tot.pessoal)}</td>
-                <td className="hidden py-2 text-right tabular-nums sm:table-cell">{brl(tot.operacao)}</td>
-                <td className="hidden py-2 text-right tabular-nums sm:table-cell">{brl(Math.round(tot.rateio))}</td>
-                <td className="py-2 text-right tabular-nums">{sinal(Math.round(tot.resultado))}</td>
-                <td className="py-2 text-right tabular-nums">{Math.round((tot.resultado / tot.receita) * 100)}%</td>
-                <td className="hidden py-2 text-right tabular-nums sm:table-cell">{tot.horas} h</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.receita)}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.pessoal)}</td>
+                <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(tot.operacao)}</td>
+                <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(Math.round(tot.rateio))}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{sinal(Math.round(tot.resultado))}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{Math.round((tot.resultado / tot.receita) * 100)}%</td>
+                <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{tot.horas.toLocaleString('pt-BR')} h</td>
               </tr>
             </tbody>
           </table>
@@ -258,14 +258,14 @@ export function ResultadoTela() {
               </ul>
               <ul className="divide-border/70 flex flex-col divide-y text-sm">
                 {comissoes.map((c) => (
-                  <li key={c.pessoa} className="flex flex-wrap justify-between gap-2 py-1.5">
-                    <span className="min-w-0">
+                  <li key={c.pessoa} className="flex items-start gap-3 py-1.5">
+                    <span className="min-w-0 flex-1">
                       <span className="block">{c.pessoa}</span>
                       <span className="text-muted-foreground block text-xs">
                         {c.regra} · {c.base}
                       </span>
                     </span>
-                    <span className="tabular-nums">{brl(c.valor)}</span>
+                    <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(c.valor)}</span>
                   </li>
                 ))}
               </ul>

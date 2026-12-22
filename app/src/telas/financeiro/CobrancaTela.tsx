@@ -15,7 +15,7 @@ import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
 import { linhasDoMes } from './cartoes'
 import { brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural, SeloSituacao } from './comum'
-import { EditarPassoRegua, ListaRegua } from './configuracao'
+import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias } from './dominio'
 
@@ -115,7 +115,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
 
       <Caixa>
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="flex-1 text-sm font-medium">Faturas</h2>
+          <h2 className="grow basis-full text-sm font-medium sm:basis-0">Faturas</h2>
           <span className="relative">
             <MagnifyingGlassIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
             <input aria-label="Buscar fatura ou cliente" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Cliente ou número" className="bg-sunken/60 h-8 w-44 rounded-full pr-3 pl-8 text-sm outline-none" />
@@ -715,7 +715,7 @@ function Regua({ fin }: { fin: Fin }) {
       </Pergunta>
       <ListaRegua politica={politica} editavel={admin} />
       {novo && (
-        <EditarPassoRegua
+        <NovoPassoRegua
           onFechar={() => setNovo(false)}
           onSalvar={(p) => {
             if (salvar([...politica.regua, p], `Régua: passo ${rotuloDia(p.dias)} criado`)) setNovo(false)

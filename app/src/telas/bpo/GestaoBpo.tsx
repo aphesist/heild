@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { BarraUso } from '@/components/compostos/blocos'
-import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
+import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
@@ -17,11 +17,11 @@ import { useTabela } from '@/nucleo/react'
 import { agora, ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
 import { COMPETENCIA_BPO } from '@/nucleo/semente/s08'
 import { ChartLineIcon } from '@phosphor-icons/react'
-import { brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, TituloBloco, type PropsBpo } from './comum'
+import { brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, TituloBloco, type PropsBpo, ListaRolavel, plural, MostrarMais } from './comum'
 import { agoraBpo, contaAberta, dataHora, diasAte, hojeBpo, quando, useBpo, useContratantes, type ContratanteVista, type EmpresaVista } from './dados'
 import { CHAVE_REDISTRIBUICAO, usePedirS08d, useTrabalhandoS08d, type PropostaRedistribuicao } from './efeitos-s08d'
 import { usePedirBpo } from './integrantes'
-import { COMPETENCIA_FECHAR, RelatorioEmpresa, resumoPadraoEmpresa } from './RelatorioBpo'
+import { COMPETENCIA_FECHAR, RelatorioEmpresa, resumoPadraoEmpresa, rotuloCompetencia } from './RelatorioBpo'
 
 const PRECO_EXCEDENTE = 2.5
 export const glosaDe = (v?: BpoVolume, unidade = 'lançamentos') => (v?.contestacoes ?? []).filter((c) => c.situacao === 'aceita' && c.unidade === unidade).reduce((s, c) => s + c.quantidade, 0)
@@ -100,6 +100,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
   const gestor = ehGestorBpo()
   const [revisar, setRevisar] = useState<string | null>(null)
   const [sla, setSla] = useState<string | null>(null)
+  const [quantas, setQuantas] = useState(8)
   const relatorioDe = (e: EmpresaVista) => e.entregas.find((x) => x.tipo === 'relatorio' && x.competencia === COMPETENCIA_FECHAR)
   const fechamentoDe = (e: EmpresaVista) => e.entregas.find((x) => x.tipo === 'fechamento' && x.competencia === COMPETENCIA_FECHAR)
   const docDe = (e: EmpresaVista) => loja.documentos.find((d) => d.clienteId === e.clienteId && d.nome === 'Relatório financeiro 10-2026.pdf')
@@ -147,62 +148,53 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
       </PaginaBpo>
     )
 
-  return (
-    <PaginaBpo>
-      <CabecalhoBpo integrante="i-bpo-gerencial" titulo="Entregas e SLA" sub="Outubro a fechar e novembro em curso · o SLA é o combinado no contrato de cada empresa e pausa quando a bola está com o cliente" />
-      <Caixa>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <Numero valor={`${Math.round(lista.reduce((s, e) => s + e.perfil.sla.mes, 0) / lista.length)}%`} rotulo="SLA médio" detalhe={`${lista.filter((e) => e.perfil.sla.mes < e.perfil.sla.meta).length} abaixo da meta`} />
-          <Numero valor={lista.reduce((s, e) => s + e.perfil.sla.desvios.length, 0)} rotulo="desvios no mês" detalhe={`${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0)} do BPO · ${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'cliente').length, 0)} do cliente`} />
-          <Numero valor={lista.filter((e) => relatorioDe(e)?.situacao === 'enviado').length} rotulo="relatórios de outubro enviados" detalhe={`de ${lista.length} · até o dia 5`} />
-          <Numero valor={lista.filter((e) => fechamentoDe(e)?.situacao === 'enviado').length} rotulo="fechamentos entregues" detalhe="Contábil ou contador da empresa" />
-        </div>
-      </Caixa>
-      <div className="grid gap-4 md:grid-cols-2">
-        {lista.map((e) => {
-          const rel = relatorioDe(e)
-          const fch = fechamentoDe(e)
-          const rascunho = !!docDe(e) || !!rel?.extras?.rascunho
-          const slaFechado = e.perfil.extras?.sla_fechado as { por: string; em: string; credito: number } | undefined
-          const credito = creditoSla(e.perfil.honorario, e.perfil.sla.mes, e.perfil.sla.meta, e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length)
-          return (
-            <Caixa key={e.clienteId}>
-              <TituloBloco descricao={`SLA ${e.perfil.sla.mes}% (meta ${e.perfil.sla.meta}%) · ${e.perfil.analista_nome}`}>{e.nome}</TituloBloco>
-              <div className="bg-sunken h-2 overflow-hidden rounded-full" role="meter" aria-label={`SLA no prazo de ${e.nome}`} aria-valuenow={e.perfil.sla.mes} aria-valuemin={0} aria-valuemax={100}>
-                <div className={cn('h-full rounded-full', e.perfil.sla.mes < e.perfil.sla.meta ? 'bg-destructive' : 'bg-foreground/70')} style={{ width: `${e.perfil.sla.mes}%` }} />
-              </div>
-              <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
-                {e.perfil.sla.desvios.length === 0 && <li>sem desvios no mês</li>}
-                {e.perfil.sla.desvios.map((d) => (
-                  <li key={d.texto}>
-                    desvio {d.de === 'bpo' ? 'do BPO' : 'do cliente'}: {d.texto}
-                  </li>
-                ))}
-              </ul>
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                {slaFechado ? (
-                  <Badge variant="sucesso">
-                    SLA de outubro fechado por {slaFechado.por}
-                    {slaFechado.credito > 0 && ` · crédito de ${brl(slaFechado.credito)}`}
-                  </Badge>
-                ) : (
-                  <>
-                    <span className="text-muted-foreground flex-1">{credito > 0 ? `Crédito do contrato: ${brl(credito)} (SLA abaixo da meta por desvio do BPO)` : 'Sem crédito de SLA no mês'}</span>
-                    <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setSla(e.clienteId)}>
-                      {gestor ? 'Revisar e fechar o SLA' : 'Ver o SLA'}
-                    </Button>
-                  </>
-                )}
-              </div>
-              <ul className="divide-border/70 flex flex-col divide-y text-sm">
-                <li className="flex flex-wrap items-center gap-2 py-2">
-                  <FileTextIcon className="text-muted-foreground size-4" />
-                  <span className="min-w-0 grow basis-40">
-                    Relatório de outubro (DRE, caixa, pagamentos, pendências)
-                    {rel?.situacao === 'enviado' && <span className="text-muted-foreground block text-xs">enviado {dataHora(rel.enviado_em)} por {rel.enviado_por}</span>}
-                    {rel?.situacao !== 'enviado' && rascunho && <span className="text-muted-foreground block text-xs">rascunho do Gerencial pronto para revisar</span>}
-                    {rel?.situacao !== 'enviado' && !rascunho && <span className="text-muted-foreground block text-xs">o Gerencial ainda não rascunhou</span>}
-                  </span>
+  const cartoes = (
+    <div className={cn('grid items-start gap-4', !empresa && 'xl:grid-cols-2')}>
+      {lista.slice(0, quantas).map((e) => {
+        const rel = relatorioDe(e)
+        const fch = fechamentoDe(e)
+        const rascunho = !!docDe(e) || !!rel?.extras?.rascunho
+        const slaFechado = e.perfil.extras?.sla_fechado as { por: string; em: string; credito: number } | undefined
+        const credito = creditoSla(e.perfil.honorario, e.perfil.sla.mes, e.perfil.sla.meta, e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length)
+        return (
+          <Caixa key={e.clienteId}>
+            <TituloBloco descricao={`SLA ${e.perfil.sla.mes}% (meta ${e.perfil.sla.meta}%) · ${e.perfil.analista_nome}`}>{e.nome}</TituloBloco>
+            <div className="bg-sunken h-2 overflow-hidden rounded-full" role="meter" aria-label={`SLA no prazo de ${e.nome}`} aria-valuenow={e.perfil.sla.mes} aria-valuemin={0} aria-valuemax={100}>
+              <div className={cn('h-full rounded-full', e.perfil.sla.mes < e.perfil.sla.meta ? 'bg-destructive' : 'bg-foreground/70')} style={{ width: `${e.perfil.sla.mes}%` }} />
+            </div>
+            <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
+              {e.perfil.sla.desvios.length === 0 && <li>sem desvios no mês</li>}
+              {e.perfil.sla.desvios.map((d) => (
+                <li key={d.texto}>
+                  desvio {d.de === 'bpo' ? 'do BPO' : 'do cliente'}: {d.texto}
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {slaFechado ? (
+                <Badge variant="sucesso">
+                  SLA de outubro fechado por {slaFechado.por}
+                  {slaFechado.credito > 0 && ` · crédito de ${brl(slaFechado.credito)}`}
+                </Badge>
+              ) : (
+                <>
+                  <span className="text-muted-foreground flex-1">{credito > 0 ? `Crédito do contrato: ${brl(credito)} (SLA abaixo da meta por desvio do BPO)` : 'Sem crédito de SLA no mês'}</span>
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setSla(e.clienteId)}>
+                    {gestor ? 'Revisar e fechar o SLA' : 'Ver o SLA'}
+                  </Button>
+                </>
+              )}
+            </div>
+            <ul className="divide-border/70 flex flex-col divide-y text-sm">
+              <li className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 gap-y-2 py-3">
+                <FileTextIcon className="text-muted-foreground mt-0.5 size-4" />
+                <span className="min-w-0">
+                  Relatório de outubro (DRE, caixa, pagamentos, pendências)
+                  {rel?.situacao === 'enviado' && <span className="text-muted-foreground block text-xs">enviado {dataHora(rel.enviado_em)} por {rel.enviado_por}</span>}
+                  {rel?.situacao !== 'enviado' && rascunho && <span className="text-muted-foreground block text-xs">rascunho do Gerencial pronto para revisar</span>}
+                  {rel?.situacao !== 'enviado' && !rascunho && <span className="text-muted-foreground block text-xs">o Gerencial ainda não rascunhou</span>}
+                </span>
+                <span className="col-start-2 flex flex-wrap items-center gap-2">
                   {(rascunho || rel?.situacao === 'enviado') && (
                     <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setRevisar(e.clienteId)} aria-label={`${rel?.situacao === 'enviado' ? 'Ver' : 'Revisar'} o relatório de ${e.nome}`}>
                       <EyeIcon /> {rel?.situacao === 'enviado' ? 'Ver' : 'Revisar'}
@@ -221,54 +213,89 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
                       <RobotIcon /> Pedir ao Gerencial
                     </Button>
                   )}
-                </li>
-                <li className="flex flex-wrap items-center gap-2 py-2">
-                  <FileTextIcon className="text-muted-foreground size-4" />
-                  <span className="min-w-0 grow basis-40">
-                    {e.contabil ? 'Fechamento ao setor Contábil (bpo.mes_fechado)' : 'Fechamento ao contador da empresa (BPO-013)'}
-                    <span className="text-muted-foreground block text-xs">{fch?.situacao === 'enviado' ? `entregue ${dataHora(fch.enviado_em)}` : rel?.situacao !== 'enviado' ? 'até dia 7 · feche o relatório antes' : e.transacoes.length ? `até dia 7 · ainda há ${e.transacoes.length} lançamento(s) do extrato para conciliar` : 'até dia 7 · conciliação sem pendência e relatório aprovado'}</span>
-                  </span>
+                </span>
+              </li>
+              <li className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 gap-y-2 py-3">
+                <FileTextIcon className="text-muted-foreground mt-0.5 size-4" />
+                <span className="min-w-0">
+                  {e.contabil ? 'Fechamento ao setor Contábil (bpo.mes_fechado)' : 'Fechamento ao contador da empresa (BPO-013)'}
+                  <span className="text-muted-foreground block text-xs">{fch?.situacao === 'enviado' ? `entregue ${dataHora(fch.enviado_em)}` : rel?.situacao !== 'enviado' ? 'até dia 7 · feche o relatório antes' : e.transacoes.length ? `até dia 7 · ainda há ${plural(e.transacoes.length, 'lançamento', 'lançamentos')} do extrato para conciliar` : 'até dia 7 · conciliação sem pendência e relatório aprovado'}</span>
+                </span>
+                <span className="col-start-2 flex flex-wrap items-center gap-2 empty:hidden">
                   {fch?.situacao === 'enviado' ? (
                     <Badge variant="sucesso">entregue</Badge>
                   ) : (
                     podeFechar && (
-                      <Button size="sm" variant="ghost" className="rounded-full" disabled={rel?.situacao !== 'enviado' || e.transacoes.length > 0} title={rel?.situacao !== 'enviado' ? 'Feche o relatório antes' : e.transacoes.length ? 'Ainda há extrato para conciliar' : undefined} onClick={() => entregarFechamento(e)}>
+                      <Button size="sm" variant="outline" className="rounded-full" disabled={rel?.situacao !== 'enviado' || e.transacoes.length > 0} title={rel?.situacao !== 'enviado' ? 'Feche o relatório antes' : e.transacoes.length ? 'Ainda há extrato para conciliar' : undefined} onClick={() => entregarFechamento(e)}>
                         Entregar
                       </Button>
                     )
                   )}
-                </li>
-              </ul>
-            </Caixa>
-          )
-        })}
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Caixa>
-          <TituloBloco descricao="Carteira, desvios do BPO e empresas no vermelho de cada analista no mês.">SLA por analista</TituloBloco>
-          <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label="SLA por analista">
-            {analistas.map((a) => {
-              const deles = lista.filter((e) => e.perfil.analista_nome === a)
-              const s = Math.round(deles.reduce((t, e) => t + e.perfil.sla.mes, 0) / deles.length)
-              const meta = Math.round(deles.reduce((t, e) => t + e.perfil.sla.meta, 0) / deles.length)
-              return (
-                <li key={a} className="flex items-center gap-3 py-2">
-                  <span className="min-w-0 flex-1">
-                    {a}
-                    <span className="text-muted-foreground block text-xs">
-                      {deles.length} empresa{deles.length > 1 ? 's' : ''} · {deles.reduce((t, e) => t + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0)} desvio(s) do BPO · {deles.filter((e) => e.audit.cor === 'vermelho').length} no vermelho
-                    </span>
+                </span>
+              </li>
+            </ul>
+          </Caixa>
+        )
+      })}
+    </div>
+  )
+  const porAnalista = (
+    <Caixa>
+      <TituloBloco descricao="Carteira, desvios do BPO e empresas no vermelho de cada analista no mês.">SLA por analista</TituloBloco>
+      <ListaRolavel>
+        <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label="SLA por analista">
+          {analistas.map((a) => {
+            const deles = lista.filter((e) => e.perfil.analista_nome === a)
+            const s = Math.round(deles.reduce((t, e) => t + e.perfil.sla.mes, 0) / deles.length)
+            const meta = Math.round(deles.reduce((t, e) => t + e.perfil.sla.meta, 0) / deles.length)
+            return (
+              <li key={a} className="flex items-center gap-3 py-2">
+                <span className="min-w-0 flex-1">
+                  {a}
+                  <span className="text-muted-foreground block text-xs">
+                    {deles.length} empresa{deles.length > 1 ? 's' : ''} · {plural(deles.reduce((t, e) => t + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0), 'desvio', 'desvios')} do BPO · {deles.filter((e) => e.audit.cor === 'vermelho').length} no vermelho
                   </span>
-                  <span className={cn('tabular-nums', s < meta && 'text-destructive-text')}>
-                    {s}%{s < meta && <span className="text-xs"> · abaixo</span>}
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
-        </Caixa>
-        <AuditoriaQualidade lista={lista} />
-      </div>
+                </span>
+                <span className={cn('tabular-nums', s < meta && 'text-destructive-text')}>
+                  {s}%{s < meta && <span className="text-xs"> · abaixo</span>}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      </ListaRolavel>
+    </Caixa>
+  )
+
+  return (
+    <PaginaBpo>
+      <CabecalhoBpo integrante="i-bpo-gerencial" titulo="Entregas e SLA" sub="Outubro a fechar e novembro em curso · o SLA é o combinado no contrato de cada empresa e pausa quando a bola está com o cliente" />
+      <Caixa>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Numero valor={`${Math.round(lista.reduce((s, e) => s + e.perfil.sla.mes, 0) / lista.length)}%`} rotulo="SLA médio" detalhe={`${lista.filter((e) => e.perfil.sla.mes < e.perfil.sla.meta).length} abaixo da meta`} />
+          <Numero valor={lista.reduce((s, e) => s + e.perfil.sla.desvios.length, 0)} rotulo="desvios no mês" detalhe={`${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0)} do BPO · ${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'cliente').length, 0)} do cliente`} />
+          <Numero valor={lista.filter((e) => relatorioDe(e)?.situacao === 'enviado').length} rotulo="relatórios de outubro enviados" detalhe={`de ${lista.length} · até o dia 5`} />
+          <Numero valor={lista.filter((e) => fechamentoDe(e)?.situacao === 'enviado').length} rotulo="fechamentos entregues" detalhe="Contábil ou contador da empresa" />
+        </div>
+      </Caixa>
+      {empresa ? (
+        <DuasPilhas
+          lateral
+          esquerda={cartoes}
+          direita={
+            <>
+              {porAnalista}
+              <AuditoriaQualidade lista={lista} />
+            </>
+          }
+        />
+      ) : (
+        <>
+          {cartoes}
+          <MostrarMais total={lista.length} visiveis={quantas} onMais={setQuantas} nome={['empresa', 'empresas']} />
+          <DuasPilhas esquerda={porAnalista} direita={<AuditoriaQualidade lista={lista} />} />
+        </>
+      )}
       {emRevisao && <RelatorioEmpresa e={emRevisao} entrega={relatorioDe(emRevisao)} aberto onFechar={() => setRevisar(null)} podeFechar={podeFechar} onFecharEEnviar={(r) => enviarRelatorio(emRevisao, r)} onSalvarResumo={(r) => salvarResumo(emRevisao, r)} />}
       {emSla && <RevisarSla e={emSla} gestor={gestor} onFechar={() => setSla(null)} />}
     </PaginaBpo>
@@ -364,7 +391,7 @@ function AuditoriaQualidade({ lista }: { lista: EmpresaVista[] }) {
     if (Object.keys(resultado).length === amostra.ids.length) {
       const div = Object.values(resultado).filter((x) => !x.ok).length
       setHistorico([{ em: agoraBpo(), por: usuario.nome, total: amostra.ids.length, divergencias: div }, ...historico].slice(0, 5))
-      eventoBpo(banco, `Auditoria de qualidade concluída por ${usuario.nome}: ${div} divergência(s) em ${amostra.ids.length} contas`, null)
+      eventoBpo(banco, `Auditoria de qualidade concluída por ${usuario.nome}: ${plural(div, 'divergência', 'divergências')} em ${amostra.ids.length} contas`, null)
     }
   }
   const divergencia = async (id: string) => {
@@ -426,7 +453,7 @@ function AuditoriaQualidade({ lista }: { lista: EmpresaVista[] }) {
           })}
         </ul>
       )}
-      {amostra && feitas === amostra.ids.length && <p className="text-xs">Amostra revisada por {usuario.nome}: {Object.values(amostra.resultado).filter((x) => !x.ok).length || 'nenhuma'} divergência(s).</p>}
+      {amostra && feitas === amostra.ids.length && <p className="text-xs">Amostra revisada por {usuario.nome}: {plural(Object.values(amostra.resultado).filter((x) => !x.ok).length, 'divergência', 'divergências')}.</p>}
       {historico.length > 0 && (
         <details className="text-muted-foreground text-xs">
           <summary className="cursor-pointer">Amostras anteriores</summary>
@@ -564,7 +591,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
     const v = e.volume
     if (!v) return
     const prazo = prazoContestacao()
-    const ok = executar(() => repos.bpo.volumes.atualizar(v.id, { extras: { ...v.extras, extrato_enviado_em: agoraBpo(), extrato_enviado_por: usuario.nome, prazo_contestacao: prazo } }, { texto: `${usuario.nome} enviou ao app de ${e.nome} o extrato de volume de ${COMPETENCIA_BPO} (contestação até ${prazo.slice(8, 10)}/${prazo.slice(5, 7)})` }), { sucesso: `Extrato no app de ${e.nome}; contestação até ${prazo.slice(8, 10)}/${prazo.slice(5, 7)}` })
+    const ok = executar(() => repos.bpo.volumes.atualizar(v.id, { extras: { ...v.extras, extrato_enviado_em: agoraBpo(), extrato_enviado_por: usuario.nome, prazo_contestacao: prazo } }, { texto: `${usuario.nome} enviou ao app de ${e.nome} o extrato de volume de ${rotuloCompetencia(COMPETENCIA_BPO)} (contestação até ${prazo.slice(8, 10)}/${prazo.slice(5, 7)})` }), { sucesso: `Extrato no app de ${e.nome}; contestação até ${prazo.slice(8, 10)}/${prazo.slice(5, 7)}` })
     if (ok) loja.avisar({ para: [], tipo: 'cliente', setor: 'bpo_financeiro', titulo: `Extrato de volume enviado a ${e.nome}`, detalhe: `prazo de contestação: ${quando(prazo)}`, destino: { modulo: 'bpo', aba: 'volume', cliente: e.clienteId } })
   }
   const faturar = async (e: EmpresaVista) => {
@@ -574,7 +601,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
     const antes = e.volume
     const r = executar(
       () => {
-        const av = repos.servicosAvulsos.criar({ cliente_id: e.clienteId, descricao: `Excedente do BPO: ${n} lançamentos acima da faixa (${COMPETENCIA_BPO})`, valor: n * PRECO_EXCEDENTE, origem: 'faixa', situacao: 'a_faturar', aceite_ref: `ok de ${usuario.nome} no BPO › Volume (faixa: ${e.perfil.volume.faixa})` }, { texto: `Excedente do BPO de ${e.nome} entra na próxima fatura` })
+        const av = repos.servicosAvulsos.criar({ cliente_id: e.clienteId, descricao: `Excedente do BPO: ${n} lançamentos acima da faixa (${rotuloCompetencia(COMPETENCIA_BPO)})`, valor: n * PRECO_EXCEDENTE, origem: 'faixa', situacao: 'a_faturar', aceite_ref: `ok de ${usuario.nome} no BPO › Volume (faixa: ${e.perfil.volume.faixa})` }, { texto: `Excedente do BPO de ${e.nome} entra na próxima fatura` })
         repos.bpo.volumes.atualizar(antes.id, { situacao: 'faturado', extra_valor: n * PRECO_EXCEDENTE, faturado_por: usuario.nome, extras: { ...antes.extras, avulso_id: av.id } }, { ferramenta: 'bpo.volume.faturar', texto: `${usuario.nome} lançou o excedente de ${e.nome} (${brl(n * PRECO_EXCEDENTE)}) na fatura única` })
         return av
       },
@@ -597,7 +624,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
 
   return (
     <PaginaBpo>
-      <CabecalhoBpo integrante="i-bpo-gerencial" titulo="Volume e faturamento" sub={`Novembro até hoje (${COMPETENCIA_BPO}) · conta só o entregue e não contestado; o cliente vê o extrato antes da fatura; o extra precisa do ok de uma pessoa`}>
+      <CabecalhoBpo integrante="i-bpo-gerencial" titulo="Volume e faturamento" sub={`Novembro até hoje · conta só o entregue e não contestado; o cliente vê o extrato antes da fatura; o extra precisa do ok de uma pessoa`}>
         {permissoes.modulos.includes('financeiro') && (
           <Button size="sm" variant="outline" className="rounded-full" onClick={() => nav.irPara({ modulo: 'financeiro', aba: 'cobranca' })}>
             <ArrowSquareOutIcon /> Cobranças no Financeiro
@@ -610,120 +637,122 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
       ) : (
         <>
           <Caixa>
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.lancamentos, 0).toLocaleString('pt-BR')} rotulo="lançamentos" detalhe={`${lista.reduce((s, e) => s + glosaDe(e.volume), 0)} glosados`} />
               <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.pagamentos, 0)} rotulo="pagamentos preparados" />
               <Numero valor={brl(lista.reduce((s, e) => s + e.perfil.honorario, 0))} rotulo="honorário BPO no mês" />
-              <Numero valor={lista.filter((e) => excedenteDe(e) > 0).length} rotulo="acima da faixa" detalhe={`${lista.reduce((s, e) => s + (e.volume?.contestacoes.filter((c) => c.situacao === 'aberta').length ?? 0), 0)} contestação(ões) aberta(s)`} />
+              <Numero valor={lista.filter((e) => excedenteDe(e) > 0).length} rotulo="acima da faixa" detalhe={plural(lista.reduce((s, e) => s + (e.volume?.contestacoes.filter((c) => c.situacao === 'aberta').length ?? 0), 0), 'contestação aberta', 'contestações abertas')} />
             </div>
           </Caixa>
           <Caixa className="gap-0 p-0 sm:p-0">
-            <ul className="divide-border/70 flex flex-col divide-y" aria-label="Volume por empresa">
-              {lista.map((e) => {
-                const exc = excedenteDe(e)
-                const v = e.volume
-                const aberta = v?.contestacoes.some((c) => c.situacao === 'aberta')
-                const enviadoEm = v?.extras?.extrato_enviado_em as string | undefined
-                const prazo = v?.extras?.prazo_contestacao as string | undefined
-                const avulso = v?.extras?.avulso_id ? tAvulso.find((a) => a.id === v.extras?.avulso_id) : undefined
-                const aditivo = v?.extras?.aditivo_proposto_em as string | undefined
-                return (
-                  <li key={e.clienteId} className="flex flex-col gap-2 px-4 py-3 sm:px-5">
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                      <button type="button" className="min-w-0 flex-1 basis-56 cursor-pointer text-left" onClick={() => setAberto((x) => (x === e.clienteId ? null : e.clienteId))} aria-expanded={aberto === e.clienteId}>
-                        <span className="block truncate text-sm font-medium">{e.nome}</span>
-                        <span className="text-muted-foreground block text-xs">
-                          {e.perfil.volume.faixa} · {e.perfil.volume.contas} conta{e.perfil.volume.contas > 1 ? 's' : ''} · {e.perfil.volume.conciliacoes} conciliações · {aberto === e.clienteId ? 'fechar extrato' : 'ver extrato'}
+            <ListaRolavel principal className="mx-0 max-h-[70vh] px-0">
+              <ul className="divide-border/70 flex flex-col divide-y" aria-label="Volume por empresa">
+                {lista.map((e) => {
+                  const exc = excedenteDe(e)
+                  const v = e.volume
+                  const aberta = v?.contestacoes.some((c) => c.situacao === 'aberta')
+                  const enviadoEm = v?.extras?.extrato_enviado_em as string | undefined
+                  const prazo = v?.extras?.prazo_contestacao as string | undefined
+                  const avulso = v?.extras?.avulso_id ? tAvulso.find((a) => a.id === v.extras?.avulso_id) : undefined
+                  const aditivo = v?.extras?.aditivo_proposto_em as string | undefined
+                  return (
+                    <li key={e.clienteId} className="flex flex-col gap-2 px-4 py-3 sm:px-5">
+                      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                        <button type="button" className="min-w-0 flex-1 basis-56 cursor-pointer text-left" onClick={() => setAberto((x) => (x === e.clienteId ? null : e.clienteId))} aria-expanded={aberto === e.clienteId}>
+                          <span className="block truncate text-sm font-medium" title={e.nome}>{e.nome}</span>
+                          <span className="text-muted-foreground block text-xs">
+                            {e.perfil.volume.faixa} · {e.perfil.volume.contas} conta{e.perfil.volume.contas > 1 ? 's' : ''} · {e.perfil.volume.conciliacoes.toLocaleString('pt-BR')} conciliações · {aberto === e.clienteId ? 'fechar extrato' : 'ver extrato'}
+                          </span>
+                          <span className="text-muted-foreground block text-xs">
+                            {e.contabil && loja.estado.cenario !== 'bpo_puro' ? `Fatura única: contábil + BPO${exc > 0 ? ' + excedente' : ''} · NFS-e por serviço (${tributacaoServico.contabil.codigo} e ${tributacaoServico.bpo.codigo})` : `Fatura do BPO${exc > 0 ? ' com a linha do excedente' : ''} · NFS-e ${tributacaoServico.bpo.codigo}`}
+                          </span>
+                          {enviadoEm && <span className="text-muted-foreground block text-xs">extrato no app desde {dataHora(enviadoEm)} · contestação até {quando(prazo)}</span>}
+                        </button>
+                        <span className="w-full sm:w-56">
+                          <BarraUso rotulo="Lançamentos" usado={e.perfil.volume.lancamentos - glosaDe(v)} total={e.perfil.volume.limite} />
                         </span>
-                        <span className="text-muted-foreground block text-xs">
-                          {e.contabil && loja.estado.cenario !== 'bpo_puro' ? `Fatura única: contábil + BPO${exc > 0 ? ' + excedente' : ''} · NFS-e por serviço (${tributacaoServico.contabil.codigo} e ${tributacaoServico.bpo.codigo})` : `Fatura do BPO${exc > 0 ? ' com a linha do excedente' : ''} · NFS-e ${tributacaoServico.bpo.codigo}`}
-                        </span>
-                        {enviadoEm && <span className="text-muted-foreground block text-xs">extrato no app desde {dataHora(enviadoEm)} · contestação até {quando(prazo)}</span>}
-                      </button>
-                      <span className="w-full sm:w-56">
-                        <BarraUso rotulo="Lançamentos" usado={e.perfil.volume.lancamentos - glosaDe(v)} total={e.perfil.volume.limite} />
-                      </span>
-                      <span className="min-w-24 shrink-0 whitespace-nowrap text-right text-sm tabular-nums">{brl(e.perfil.honorario)}</span>
-                      <span className="flex w-full flex-wrap justify-end gap-1 sm:w-auto sm:min-w-44">
-                        {v?.situacao === 'faturado' ? (
-                          <Badge variant="sucesso">extra de {brl(v.extra_valor)} lançado{avulso ? (avulso.situacao === 'faturado' ? ' · faturado' : avulso.situacao === 'cancelado' ? ' · cancelado' : ' · na próxima fatura') : ''}</Badge>
-                        ) : exc > 0 ? (
-                          <SePode ferramenta="bpo.volume.faturar">
-                            <Button size="sm" variant="outline" className="rounded-full" disabled={aberta} title={aberta ? 'Decida a contestação antes de faturar' : undefined} onClick={() => void faturar(e)}>
-                              <PlusIcon /> Extra de {brl(exc * PRECO_EXCEDENTE)}
-                            </Button>
-                          </SePode>
-                        ) : null}
-                      </span>
-                    </div>
-                    {aberto === e.clienteId && v && (
-                      <div className="bg-sunken/50 flex flex-col gap-2 rounded-lg p-3 text-sm">
-                        <span className="text-muted-foreground text-xs">Extrato de volume de {COMPETENCIA_BPO} · o cliente vê antes da fatura</span>
-                        <ul className="flex flex-col gap-1">
-                          {v.itens.map((i) => (
-                            <li key={i.unidade} className="flex gap-2">
-                              <span className="flex-1">{i.unidade}</span>
-                              <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
-                              {glosaDe(v, i.unidade) > 0 && <span className="text-muted-foreground w-16 text-right text-xs tabular-nums">−{glosaDe(v, i.unidade)}</span>}
-                            </li>
-                          ))}
-                          {glosaDe(v) > 0 && (
-                            <li className="text-muted-foreground flex gap-2">
-                              <span className="flex-1">glosa (contestações aceitas)</span>
-                              <span className="tabular-nums">−{glosaDe(v)}</span>
-                            </li>
-                          )}
-                        </ul>
-                        {v.contestacoes.map((c) => (
-                          <div key={c.id} className="flex flex-wrap items-center gap-2 text-xs">
-                            <ScalesIcon className="size-4" />
-                            <span className="min-w-0 grow basis-40">
-                              {qtdUnidade(c.quantidade, c.unidade)}: {c.motivo} · {c.por}
-                            </span>
-                            {c.situacao === 'aberta' ? (
-                              gestor ? (
-                                <>
-                                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => void decidir(e, v, c.id, 'aceita')}>
-                                    <CheckIcon /> Aceitar (glosa)
-                                  </Button>
-                                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => void decidir(e, v, c.id, 'recusada')}>
-                                    <XIcon /> Recusar
-                                  </Button>
-                                </>
-                              ) : (
-                                <Badge variant="outline">aguardando o Gestor</Badge>
-                              )
-                            ) : (
-                              <Badge variant={c.situacao === 'aceita' ? 'sucesso' : 'outline'}>{c.situacao === 'aceita' ? 'aceita: glosa' : 'recusada'}</Badge>
-                            )}
-                          </div>
-                        ))}
-                        {v.situacao !== 'faturado' && (
-                          <div className="flex flex-wrap gap-1">
-                            <SePode ferramenta="bpo.volume.contestar">
-                              <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setContestando(e)}>
-                                <ScalesIcon /> Registrar contestação
+                        <span className="flex min-w-0 flex-1 flex-wrap gap-1 lg:w-48 lg:flex-none lg:justify-end">
+                          {v?.situacao === 'faturado' ? (
+                            <Badge variant="sucesso">extra de {brl(v.extra_valor)} lançado{avulso ? (avulso.situacao === 'faturado' ? ' · faturado' : avulso.situacao === 'cancelado' ? ' · cancelado' : ' · na próxima fatura') : ''}</Badge>
+                          ) : exc > 0 ? (
+                            <SePode ferramenta="bpo.volume.faturar">
+                              <Button size="sm" variant="outline" className="rounded-full" disabled={aberta} title={aberta ? 'Decida a contestação antes de faturar' : undefined} onClick={() => void faturar(e)}>
+                                <PlusIcon /> Extra de {brl(exc * PRECO_EXCEDENTE)}
                               </Button>
                             </SePode>
-                            {!enviadoEm && gestor && (
-                              <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => enviarExtrato(e)}>
-                                <PaperPlaneTiltIcon /> Enviar o extrato ao cliente
-                              </Button>
-                            )}
-                            {exc > 0 && !aditivo && gestor && (
-                              <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => proporAditivo(e)}>
-                                <ReceiptIcon /> Propor aditivo de faixa
-                              </Button>
-                            )}
-                            {aditivo && <Badge variant="outline">aditivo proposto {dataHora(aditivo)}</Badge>}
-                          </div>
-                        )}
+                          ) : null}
+                        </span>
+                        <span className="min-w-24 shrink-0 whitespace-nowrap text-right text-sm tabular-nums">{brl(e.perfil.honorario)}</span>
                       </div>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
+                      {aberto === e.clienteId && v && (
+                        <div className="bg-sunken/50 flex flex-col gap-2 rounded-lg p-3 text-sm">
+                          <span className="text-muted-foreground text-xs">Extrato de volume de {rotuloCompetencia(COMPETENCIA_BPO)} · o cliente vê antes da fatura</span>
+                          <ul className="flex flex-col gap-1">
+                            {v.itens.map((i) => (
+                              <li key={i.unidade} className="flex gap-2">
+                                <span className="flex-1">{i.unidade}</span>
+                                <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
+                                {glosaDe(v, i.unidade) > 0 && <span className="text-muted-foreground w-16 text-right text-xs tabular-nums">−{glosaDe(v, i.unidade)}</span>}
+                              </li>
+                            ))}
+                            {glosaDe(v) > 0 && (
+                              <li className="text-muted-foreground flex gap-2">
+                                <span className="flex-1">glosa (contestações aceitas)</span>
+                                <span className="tabular-nums">−{glosaDe(v)}</span>
+                              </li>
+                            )}
+                          </ul>
+                          {v.contestacoes.map((c) => (
+                            <div key={c.id} className="flex flex-wrap items-center gap-2 text-xs">
+                              <ScalesIcon className="size-4" />
+                              <span className="min-w-0 grow basis-40">
+                                {qtdUnidade(c.quantidade, c.unidade)}: {c.motivo} · {c.por}
+                              </span>
+                              {c.situacao === 'aberta' ? (
+                                gestor ? (
+                                  <>
+                                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => void decidir(e, v, c.id, 'aceita')}>
+                                      <CheckIcon /> Aceitar (glosa)
+                                    </Button>
+                                    <Button size="sm" variant="ghost" className="rounded-full" onClick={() => void decidir(e, v, c.id, 'recusada')}>
+                                      <XIcon /> Recusar
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <Badge variant="outline">aguardando o Gestor</Badge>
+                                )
+                              ) : (
+                                <Badge variant={c.situacao === 'aceita' ? 'sucesso' : 'outline'}>{c.situacao === 'aceita' ? 'aceita: glosa' : 'recusada'}</Badge>
+                              )}
+                            </div>
+                          ))}
+                          {v.situacao !== 'faturado' && (
+                            <div className="flex flex-wrap gap-1">
+                              <SePode ferramenta="bpo.volume.contestar">
+                                <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setContestando(e)}>
+                                  <ScalesIcon /> Registrar contestação
+                                </Button>
+                              </SePode>
+                              {!enviadoEm && gestor && (
+                                <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => enviarExtrato(e)}>
+                                  <PaperPlaneTiltIcon /> Enviar o extrato ao cliente
+                                </Button>
+                              )}
+                              {exc > 0 && !aditivo && gestor && (
+                                <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => proporAditivo(e)}>
+                                  <ReceiptIcon /> Propor aditivo de faixa
+                                </Button>
+                              )}
+                              {aditivo && <Badge variant="outline">aditivo proposto {dataHora(aditivo)}</Badge>}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </ListaRolavel>
           </Caixa>
         </>
       )}
@@ -884,163 +913,175 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
         </p>
       )}
       {lista.length === 0 && <EstadoVazio icone={ChartLineIcon} titulo="Sem empresas no BPO" descricao="A margem aparece quando houver empresa ativa e horas no Timesheet." />}
-      {lista.length > 0 && (
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          <Caixa className="gap-0">
-            <TituloBloco descricao={base === 'faturado' ? 'Honorário do BPO no mês menos as horas da equipe e os custos variáveis.' : 'O que já entrou no caixa do escritório (fatura de novembro paga) menos os mesmos custos.'}>Margem por empresa</TituloBloco>
-            <div className="text-muted-foreground mt-2 hidden grid-cols-[minmax(0,1fr)_minmax(5rem,max-content)_minmax(4rem,max-content)_minmax(5rem,max-content)_minmax(4rem,max-content)_minmax(3.5rem,max-content)] gap-3 text-xs sm:grid">
-              <span />
-              <span className="text-right">{base === 'faturado' ? 'faturado' : 'recebido'}</span>
-              <span className="text-right">horas</span>
-              <span className="text-right">custo horas</span>
-              <span className="text-right">variáveis</span>
-              <span className="text-right">margem</span>
-            </div>
-            <ul className="divide-border/70 flex flex-col divide-y" aria-label="Margem por empresa">
-              {linhas.map(({ e, custoHoras, variaveis, receita, margem }) => (
-                <li key={e.clienteId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(5rem,max-content)_minmax(4rem,max-content)_minmax(5rem,max-content)_minmax(4rem,max-content)_minmax(3.5rem,max-content)]">
-                  <span className="truncate">{e.nome}</span>
-                  <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(receita)}</span>
-                  <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{e.perfil.horas_mes.toLocaleString('pt-BR')} h</span>
-                  <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(custoHoras)}</span>
-                  <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(variaveis)}</span>
-                  <span className={cn('text-right tabular-nums', margem !== null && margem < 20 && 'text-destructive-text')}>{margem === null ? <span className="text-muted-foreground text-xs">a receber</span> : `${margem}%`}</span>
-                  <span className="text-muted-foreground col-span-2 text-xs sm:hidden">
-                    {brl(receita)} · {e.perfil.horas_mes} h ({brl(custoHoras)}) · variáveis {brl(variaveis)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Caixa>
-          {/* Esticado até a altura da margem ao lado: a linha da capacidade em linha é mais baixa que a antiga gaveta. */}
-          <Caixa className="self-stretch">
-            <TituloBloco descricao="Horas de BPO no mês contra o que cada pessoa tem para o pacote. Clique na capacidade sublinhada para ajustar.">Capacidade</TituloBloco>
-            <ul className="flex flex-col gap-3" aria-label="Capacidade por pessoa">
-              {pessoas.map((p) => {
-                const usado = empresas.filter((e) => e.perfil.analista_nome === p).reduce((s, e) => s + e.perfil.horas_mes, 0) + contratantes.reduce((s, c) => s + c.fila.filter((f) => f.responsavel_nome === p).length * 1.5, 0)
-                return (
-                  <li key={p} className="flex flex-col gap-1">
-                    <BarraUso rotulo={p} usado={Math.round(usado * 10) / 10} total={capacidade[p]} unidade=" h" />
-                    {gestor ? (
-                      <span className="text-muted-foreground flex items-center gap-1 text-xs">
-                        capacidade no mês, em horas:
-                        <ValorEditavel rotulo={`Capacidade de ${p} (horas no mês)`} valor={capacidade[p]} config={{ tipo: 'numero', min: 1, max: 220, passo: 10, unidade: 'h' }} onMudar={(v) => setCapacidade({ ...capacidade, [p]: v })} className="tabular-nums" />
-                      </span>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
-            <p className="text-muted-foreground text-xs">O integrante faz a captura e a conciliação; as horas são de conferência, exceções e cliente. Empresa com retrabalho (sincronização parada) consome mais: vale rever a faixa no aditivo.</p>
-          </Caixa>
-        </div>
-      )}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Caixa>
-          <TituloBloco descricao={`Fila pelo prazo, rotinas pela periodicidade e, no BPO entre escritórios, folha no início do mês, DCTFWeb e EFD-Reinf no meio, Simples no dia 20. Linha: capacidade da equipe por semana (${Math.round(capSemanal)} h).`}>Carga por semana</TituloBloco>
-          <div className="relative flex h-36 items-end gap-3" role="img" aria-label={`Carga por semana: ${semanas.map((s) => `${s.rotulo} ${s.total} h`).join('; ')}; capacidade ${Math.round(capSemanal)} h`}>
-            <span className="border-destructive/60 pointer-events-none absolute inset-x-0 border-t border-dashed" style={{ bottom: `${(capSemanal / maxSemana) * 100 * 0.78 + 18}px` }} aria-hidden />
-            {semanas.map((s) => (
-              <div key={s.rotulo} className="flex flex-1 flex-col items-center gap-1">
-                <span className={cn('text-xs tabular-nums', s.total > capSemanal && 'text-destructive-text')}>{s.total} h</span>
-                <span className="flex w-full max-w-10 flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(s.total / maxSemana) * 78}px` }}>
-                  {pessoas.map((p, i) => (
-                    <span key={p} title={`${p}: ${Math.round(s.porPessoa[p])} h`} className={i % 2 ? 'bg-foreground/35' : 'bg-foreground/65'} style={{ height: `${s.total ? (s.porPessoa[p] / s.total) * 100 : 0}%` }} />
-                  ))}
-                </span>
-                <span className="text-muted-foreground text-xs">{s.rotulo}</span>
-              </div>
-            ))}
-          </div>
-          <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
-            {pessoas.map((p, i) => (
-              <li key={p} className="flex items-center gap-1.5">
-                <span className={cn('inline-block size-2.5 rounded-xs', i % 2 ? 'bg-foreground/35' : 'bg-foreground/65')} aria-hidden /> {p}
-              </li>
-            ))}
-            {semanas.some((s) => s.marcos.length) && <li>marcos: {semanas.map((s) => (s.marcos.length ? `${s.rotulo}: ${s.marcos.join(', ')}` : null)).filter(Boolean).join(' · ')}</li>}
-          </ul>
-          <div className="border-border/70 flex flex-col gap-2 border-t pt-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <ArrowsLeftRightIcon className="size-4" />
-              <span className="min-w-0 grow basis-40 text-sm">Redistribuição da semana</span>
-              <Button size="sm" variant="outline" className="rounded-full" disabled={trabalhando} onClick={pedirRedistribuicao}>
-                <RobotIcon /> {trabalhando ? 'Gerencial trabalhando…' : 'Pedir sugestão ao Gerencial'}
-              </Button>
-            </div>
-            {prop && (
-              <div className="bg-sunken/60 flex flex-col gap-2 rounded-lg p-3 text-sm" aria-label="Sugestão de redistribuição">
-                <span className="text-muted-foreground text-xs">
-                  {prop.por} · {dataHora(prop.em)}
-                </span>
-                <span>{propItens.length ? prop.resumo : prop.itens.length ? 'A sugestão já foi aplicada ou a fila mudou.' : prop.resumo}</span>
-                {propItens.length > 0 && (
-                  <ul className="flex flex-col gap-1 text-xs">
-                    {propItens.map((i) => (
-                      <li key={i.id}>
-                        {i.texto}: {i.de} → <strong className="font-medium">{i.para}</strong>
+      <DuasPilhas
+        lateral
+        esquerda={
+          <>
+            {lista.length > 0 && (
+              <Caixa className="gap-0">
+                <TituloBloco descricao={base === 'faturado' ? 'Honorário do BPO no mês menos as horas da equipe e os custos variáveis.' : 'O que já entrou no caixa do escritório (fatura de novembro paga) menos os mesmos custos.'}>Margem por empresa</TituloBloco>
+                <div className="text-muted-foreground mt-2 hidden grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_4rem_3.5rem] gap-3 text-xs sm:grid">
+                  <span />
+                  <span className="text-right">{base === 'faturado' ? 'faturado' : 'recebido'}</span>
+                  <span className="text-right">horas</span>
+                  <span className="text-right">custo horas</span>
+                  <span className="text-right">variáveis</span>
+                  <span className="text-right">margem</span>
+                </div>
+                <ListaRolavel principal>
+                  <ul className="divide-border/70 flex flex-col divide-y" aria-label="Margem por empresa">
+                    {linhas.map(({ e, custoHoras, variaveis, receita, margem }) => (
+                      <li key={e.clienteId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_4rem_3.5rem]">
+                        <span className="truncate" title={e.nome}>{e.nome}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(receita)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{e.perfil.horas_mes.toLocaleString('pt-BR')} h</span>
+                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(custoHoras)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(variaveis)}</span>
+                        <span className={cn('text-right tabular-nums', margem !== null && margem < 20 && 'text-destructive-text')}>{margem === null ? <span className="text-muted-foreground text-xs">a receber</span> : `${margem}%`}</span>
+                        <span className="text-muted-foreground col-span-2 text-xs sm:hidden">
+                          {brl(receita)} · {e.perfil.horas_mes} h ({brl(custoHoras)}) · variáveis {brl(variaveis)}
+                        </span>
                       </li>
                     ))}
                   </ul>
-                )}
-                <div className="flex gap-1.5">
-                  {propItens.length > 0 && podeReatribuir && (
-                    <Button size="sm" className="rounded-full" onClick={aplicar}>
-                      <CheckIcon /> Aplicar a sugestão
-                    </Button>
-                  )}
-                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null)}>
-                    Descartar
+                </ListaRolavel>
+              </Caixa>
+            )}
+            <Caixa>
+              <TituloBloco descricao={`Fila pelo prazo, rotinas pela periodicidade e, no BPO entre escritórios, folha no início do mês, DCTFWeb e EFD-Reinf no meio, Simples no dia 20. Linha: capacidade da equipe por semana (${Math.round(capSemanal)} h).`}>Carga por semana</TituloBloco>
+              <div className="relative flex h-36 items-end gap-3" role="img" aria-label={`Carga por semana: ${semanas.map((s) => `${s.rotulo} ${s.total} h`).join('; ')}; capacidade ${Math.round(capSemanal)} h`}>
+                <span className="border-destructive/60 pointer-events-none absolute inset-x-0 border-t border-dashed" style={{ bottom: `${(capSemanal / maxSemana) * 100 * 0.78 + 18}px` }} aria-hidden />
+                {semanas.map((s) => (
+                  <div key={s.rotulo} className="flex flex-1 flex-col items-center gap-1">
+                    <span className={cn('relative rounded-full bg-[var(--surface)] px-1 text-xs tabular-nums', s.total > capSemanal && 'text-destructive-text')}>{s.total} h</span>
+                    <span className="flex w-full max-w-10 flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(s.total / maxSemana) * 78}px` }}>
+                      {pessoas.map((p, i) => (
+                        <span key={p} title={`${p}: ${Math.round(s.porPessoa[p])} h`} className={i % 2 ? 'bg-foreground/35' : 'bg-foreground/65'} style={{ height: `${s.total ? (s.porPessoa[p] / s.total) * 100 : 0}%` }} />
+                      ))}
+                    </span>
+                    <span className="text-muted-foreground text-xs">{s.rotulo}</span>
+                  </div>
+                ))}
+              </div>
+              <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                {pessoas.map((p, i) => (
+                  <li key={p} className="flex items-center gap-1.5">
+                    <span className={cn('inline-block size-2.5 rounded-xs', i % 2 ? 'bg-foreground/35' : 'bg-foreground/65')} aria-hidden /> {p}
+                  </li>
+                ))}
+                {semanas.some((s) => s.marcos.length) && <li>marcos: {semanas.map((s) => (s.marcos.length ? `${s.rotulo}: ${s.marcos.join(', ')}` : null)).filter(Boolean).join(' · ')}</li>}
+              </ul>
+              <div className="border-border/70 flex flex-col gap-2 border-t pt-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ArrowsLeftRightIcon className="size-4" />
+                  <span className="min-w-0 grow basis-40 text-sm">Redistribuição da semana</span>
+                  <Button size="sm" variant="outline" className="rounded-full" disabled={trabalhando} onClick={pedirRedistribuicao}>
+                    <RobotIcon /> {trabalhando ? 'Gerencial trabalhando…' : 'Pedir sugestão ao Gerencial'}
                   </Button>
                 </div>
-              </div>
-            )}
-          </div>
-        </Caixa>
-        <div className="flex flex-col gap-4">
-          <Caixa>
-            <TituloBloco descricao="GES-056: o que os integrantes fizeram, pela duração padrão de cada atividade. Série separada: não entra no custo nem na margem.">Horas poupadas pelos integrantes</TituloBloco>
-            <span className="text-2xl font-light tabular-nums">{poupadas.horas.toLocaleString('pt-BR')} h</span>
-            <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs">
-              {poupadas.linhas.map((l) => (
-                <li key={l.rotulo} className="flex gap-2">
-                  <span className="flex-1">{l.rotulo}</span>
-                  <span className="tabular-nums">
-                    {l.n} × {l.min} min
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Caixa>
-          {!empresa && (
-            <Caixa className="gap-0">
-              <TituloBloco descricao="BPO entre escritórios: margem por contratante e por departamento contratado.">Margem por contratante</TituloBloco>
-              {contratantes.length === 0 ? (
-                <p className="text-muted-foreground text-sm">Nenhum contratante.</p>
-              ) : (
-                <ul className="divide-border/70 mt-2 flex flex-col divide-y text-sm" aria-label="Margem por contratante">
-                  {contratantes.map((c) => (
-                    <li key={c.id} className="flex flex-col gap-1 py-2.5">
-                      <span className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate">{c.nome}</span>
-                        <span className="text-muted-foreground text-xs tabular-nums">{c.horas_mes} h</span>
-                        <span className={cn('w-12 text-right tabular-nums', c.margem < 20 && 'text-destructive-text')}>{c.margem}%</span>
-                      </span>
-                      <span className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
-                        {margemPorDepto(c).map((d) => (
-                          <span key={d.depto} className={cn(d.margem < 20 && 'text-destructive-text')}>
-                            {rotuloDeptoG[d.depto] ?? d.depto}: {d.margem}%
-                          </span>
+                {prop && (
+                  <div className="bg-sunken/60 flex flex-col gap-2 rounded-lg p-3 text-sm" aria-label="Sugestão de redistribuição">
+                    <span className="text-muted-foreground text-xs">
+                      {prop.por} · {dataHora(prop.em)}
+                    </span>
+                    <span>{propItens.length ? prop.resumo : prop.itens.length ? 'A sugestão já foi aplicada ou a fila mudou.' : prop.resumo}</span>
+                    {propItens.length > 0 && (
+                      <ul className="flex flex-col gap-1 text-xs">
+                        {propItens.map((i) => (
+                          <li key={i.id}>
+                            {i.texto}: {i.de} → <strong className="font-medium">{i.para}</strong>
+                          </li>
                         ))}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                      </ul>
+                    )}
+                    <div className="flex gap-1.5">
+                      {propItens.length > 0 && podeReatribuir && (
+                        <Button size="sm" className="rounded-full" onClick={aplicar}>
+                          <CheckIcon /> Aplicar a sugestão
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null)}>
+                        Descartar
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </Caixa>
-          )}
-        </div>
-      </div>
+          </>
+        }
+        direita={
+          <>
+            {lista.length > 0 && (
+              <Caixa>
+                <TituloBloco descricao="Horas de BPO no mês contra o que cada pessoa tem para o pacote. Clique na capacidade sublinhada para ajustar.">Capacidade</TituloBloco>
+                <ListaRolavel>
+                  <ul className="flex flex-col gap-3" aria-label="Capacidade por pessoa">
+                    {pessoas.map((p) => {
+                      const usado = empresas.filter((e) => e.perfil.analista_nome === p).reduce((s, e) => s + e.perfil.horas_mes, 0) + contratantes.reduce((s, c) => s + c.fila.filter((f) => f.responsavel_nome === p).length * 1.5, 0)
+                      return (
+                        <li key={p} className="flex flex-col gap-1">
+                          <BarraUso rotulo={p} usado={Math.round(usado * 10) / 10} total={capacidade[p]} unidade=" h" />
+                          {gestor ? (
+                            <span className="text-muted-foreground flex items-center gap-1 text-xs">
+                              capacidade no mês, em horas:
+                              <ValorEditavel rotulo={`Capacidade de ${p} (horas no mês)`} valor={capacidade[p]} config={{ tipo: 'numero', min: 1, max: 220, passo: 10, unidade: 'h' }} onMudar={(v) => setCapacidade({ ...capacidade, [p]: v })} className="tabular-nums" />
+                            </span>
+                          ) : null}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </ListaRolavel>
+                <p className="text-muted-foreground text-xs">O integrante faz a captura e a conciliação; as horas são de conferência, exceções e cliente. Empresa com retrabalho (sincronização parada) consome mais: vale rever a faixa no aditivo.</p>
+              </Caixa>
+            )}
+            <Caixa>
+              <TituloBloco descricao="GES-056: o que os integrantes fizeram, pela duração padrão de cada atividade. Série separada: não entra no custo nem na margem.">Horas poupadas pelos integrantes</TituloBloco>
+              <span className="text-2xl font-light tabular-nums">{poupadas.horas.toLocaleString('pt-BR')} h</span>
+              <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs">
+                {poupadas.linhas.map((l) => (
+                  <li key={l.rotulo} className="flex gap-2">
+                    <span className="flex-1">{l.rotulo}</span>
+                    <span className="shrink-0 tabular-nums">
+                      {l.n.toLocaleString('pt-BR')} × {l.min} min
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Caixa>
+            {!empresa && (
+              <Caixa className="gap-0">
+                <TituloBloco descricao="BPO entre escritórios: margem por contratante e por departamento contratado.">Margem por contratante</TituloBloco>
+                {contratantes.length === 0 ? (
+                  <p className="text-muted-foreground text-sm">Nenhum contratante.</p>
+                ) : (
+                  <ListaRolavel>
+                    <ul className="divide-border/70 mt-2 flex flex-col divide-y text-sm" aria-label="Margem por contratante">
+                      {contratantes.map((c) => (
+                        <li key={c.id} className="flex flex-col gap-1 py-2.5">
+                          <span className="flex items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate">{c.nome}</span>
+                            <span className="text-muted-foreground text-xs tabular-nums">{c.horas_mes} h</span>
+                            <span className={cn('w-12 text-right tabular-nums', c.margem < 20 && 'text-destructive-text')}>{c.margem}%</span>
+                          </span>
+                          <span className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
+                            {margemPorDepto(c).map((d) => (
+                              <span key={d.depto} className={cn(d.margem < 20 && 'text-destructive-text')}>
+                                {rotuloDeptoG[d.depto] ?? d.depto}: {d.margem}%
+                              </span>
+                            ))}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </ListaRolavel>
+                )}
+              </Caixa>
+            )}
+          </>
+        }
+      />
       <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
         <SealCheckIcon className="size-4" /> Margem e custo-hora nunca são liberáveis por exceção. O dinheiro das empresas BPO (titular empresa) nunca entra nesta conta.
       </p>

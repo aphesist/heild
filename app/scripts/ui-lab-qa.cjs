@@ -178,7 +178,7 @@ function cobrirComBase(base, livres, semente = 11) {
 
 /* ---------- Comum ---------- */
 
-const resultado = { geradoEm: new Date().toISOString(), base, lab: { casos: 0, achados: [] }, telas: { casos: 0, achados: [] }, widgets: { casos: 0, achados: [], porCaso: [] }, errosDePagina: [] }
+const resultado = { geradoEm: new Date().toISOString(), base, lab: { casos: 0, achados: [] }, telas: { casos: 0, achados: [] }, widgets: { casos: 0, achados: [], porCaso: [] }, errosDePagina: [], semPrint: [] }
 
 async function novoContexto(navegador, largura, extra = {}) {
   const v = todasLarguras[largura]
@@ -205,7 +205,12 @@ async function fotografar(p, arquivo, largura) {
     await p.setViewportSize({ width: largura, height: Math.min(h + alto, 4000) })
     await espera(p, 350)
   }
-  await p.screenshot({ path: arquivo })
+  // Uma página grande demais para fotografar não derruba a rodada: vira achado e o resto segue.
+  try {
+    await p.screenshot({ path: arquivo, timeout: 45000 })
+  } catch (e) {
+    resultado.semPrint.push({ arquivo: path.relative(pasta, arquivo), erro: String(e).slice(0, 160) })
+  }
   if (alto > 40) await p.setViewportSize({ width: largura, height: h })
 }
 
@@ -341,7 +346,7 @@ async function frenteTelas(navegador) {
           let achados
           try {
             await assentar(p)
-          achados = await p.evaluate(detectar, { toque: !!todasLarguras[largura].toque })
+            achados = await p.evaluate(detectar, { toque: !!todasLarguras[largura].toque })
           } catch (e) {
             achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
           }

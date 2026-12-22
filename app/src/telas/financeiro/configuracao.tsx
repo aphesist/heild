@@ -237,26 +237,19 @@ export function ConfigNfse({ onFechar }: Fechar) {
 const rotuloTom: Record<PassoRegua['tom'], string> = { lembrete: 'lembrete', cordial: 'cordial', firme: 'firme', gestor: 'aviso ao Gestor', formal: 'aviso formal', pausa: 'pausa parcial' }
 const rotuloQuem: Record<PassoRegua['quem'], string> = { sozinho: 'integrante sozinho', gestor: 'cartão ao Gestor', administrador: 'cartão ao Administrador' }
 
-/** S07-A21 · Um passo da régua de honorários (dias e texto). */
-export function EditarPassoRegua({ p, onFechar, onSalvar, onExcluir }: Fechar & { p?: PassoRegua; onSalvar: (p: PassoRegua) => void; onExcluir?: () => void }) {
-  const [d, setD] = useState<PassoRegua>(p ?? { id: `p${Date.now()}`, dias: 15, canal: 'WhatsApp', tom: 'firme', quem: 'gestor', texto: '', ativo: true })
+/** S07-A21 · Passo novo da régua de honorários (dias e texto); os que existem se editam no lugar. */
+export function NovoPassoRegua({ onFechar, onSalvar }: Fechar & { onSalvar: (p: PassoRegua) => void }) {
+  const [d, setD] = useState<PassoRegua>({ id: `p${Date.now()}`, dias: 15, canal: 'WhatsApp', tom: 'firme', quem: 'gestor', texto: '', ativo: true })
   const quando = d.dias < 0 ? `${-d.dias} dias antes` : d.dias === 0 ? 'no vencimento' : `${d.dias} dias depois`
   return (
     <GavetaFormulario
       aberta
       onFechar={onFechar}
-      titulo={p ? 'Editar passo da régua' : 'Novo passo da régua'}
+      titulo="Novo passo da régua"
       descricao="Vale para todos os clientes; quem está em acordo, contestou ou informou pagamento sai da régua até resolver. Documento nunca é retido."
       acao="Salvar"
       acaoDesabilitada={!d.texto.trim()}
       onAcao={() => onSalvar(d)}
-      secundaria={
-        onExcluir ? (
-          <Button type="button" variant="ghost" className="text-destructive-text rounded-full" onClick={onExcluir}>
-            <TrashIcon /> Tirar da régua
-          </Button>
-        ) : undefined
-      }
     >
       <Campo rotulo={`Quando: ${quando} (${rotuloDia(d.dias)})`}>{(id) => <input id={id} type="range" min={-10} max={60} value={d.dias} onChange={(e) => setD({ ...d, dias: Number(e.target.value) })} className="accent-foreground w-full" />}</Campo>
       <Campo rotulo="Canal">{(id) => <CampoEscolha id={id} valor={d.canal} onMudar={(v) => setD({ ...d, canal: v })} opcoes={(['WhatsApp', 'e-mail', 'WhatsApp e e-mail', 'app'] as const).map((x) => ({ valor: x, rotulo: x }))} />}</Campo>
@@ -342,7 +335,7 @@ export function PoliticaInadimplencia({ onFechar }: Fechar) {
   const pct = (n: number) => `${n.toLocaleString('pt-BR')}%`
   if (novo)
     return (
-      <EditarPassoRegua
+      <NovoPassoRegua
         onFechar={() => setNovo(false)}
         onSalvar={(p) => {
           if (executar(() => gravarRegua(politica, (r) => [...r, p], `Régua: passo ${rotuloDia(p.dias)} criado`), { sucesso: `Passo ${rotuloDia(p.dias)} na régua.` })) setNovo(false)

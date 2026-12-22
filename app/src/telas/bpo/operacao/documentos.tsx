@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import type { BpoDocumento } from '@/nucleo/modelo/entidades'
 import { documentosBpo } from '@/nucleo/repositorios/s08b-operacao'
 import type { ConteudoDocumento } from '@/nucleo/semente/s08b'
-import { brl, Caixa, TituloBloco } from '../comum'
+import { brl, Caixa, TituloBloco, ListaRolavel } from '../comum'
 import { dataCurta, dataHora, type EmpresaVista } from '../dados'
 import { docAberto, rotuloCanal, useDocumentosBpo } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
@@ -80,11 +80,13 @@ export function CaixaDocumentos({ empresas, mostrarEmpresa, onEscolher }: { empr
           <PaperclipIcon className="shrink-0" /> Nenhum documento esperando: o que chegar pelo app, WhatsApp, e-mail ou DDA aparece aqui antes de virar conta.
         </p>
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y" aria-label="Documentos chegando">
-          {[...(todosAbertos ? abertos : abertos.slice(0, 4)), ...(verTratados ? tratados : [])].map((d) => (
-            <LinhaDocumento key={d.id} d={d} e={empresaDe(d)} mostrarEmpresa={mostrarEmpresa} lendo={trabalhando(d.id)} onLer={() => ler([d])} onRevisar={() => setRevisar(d.id)} onEscolher={onEscolher} />
-          ))}
-        </ul>
+        <ListaRolavel principal>
+          <ul className="divide-border/70 flex flex-col divide-y" aria-label="Documentos chegando">
+            {[...(todosAbertos ? abertos : abertos.slice(0, 4)), ...(verTratados ? tratados : [])].map((d) => (
+              <LinhaDocumento key={d.id} d={d} e={empresaDe(d)} mostrarEmpresa={mostrarEmpresa} lendo={trabalhando(d.id)} onLer={() => ler([d])} onRevisar={() => setRevisar(d.id)} onEscolher={onEscolher} />
+            ))}
+          </ul>
+        </ListaRolavel>
       )}
       {!todosAbertos && abertos.length > 4 && (
         <button type="button" className="text-muted-foreground flex w-fit cursor-pointer items-center gap-1.5 text-xs" onClick={() => setTodosAbertos(true)}>
@@ -117,11 +119,11 @@ function LinhaDocumento({ d, e, mostrarEmpresa, lendo, onLer, onRevisar, onEscol
     ...(docAberto(d) ? [{ rotulo: 'Descartar, com motivo', icone: <TrashIcon />, separar: pedidos.length > 0, perigo: true, onSelecionar: () => void descartar() }] : []),
   ]
   return (
-    <li className="flex flex-wrap items-start gap-3 py-3 text-sm" data-documento={d.id}>
-      <span className="bg-sunken text-muted-foreground mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4">{iconeCanal(d.canal)}</span>
+    <li className="flex flex-wrap items-center gap-3 py-3 text-sm" data-documento={d.id}>
+      <span className="bg-sunken text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4">{iconeCanal(d.canal)}</span>
       <span className="min-w-0 flex-1 basis-56">
-        <span className="block truncate">{d.nome_arquivo}</span>
-        <span className="text-muted-foreground block truncate text-xs">
+        <span className="block truncate" title={d.nome_arquivo}>{d.nome_arquivo}</span>
+        <span className="text-muted-foreground line-clamp-2 block text-xs">
           {mostrarEmpresa && e && `${e.nome} · `}
           {d.remetente} · {rotuloCanal[d.canal]} · {dataHora(d.recebido_em)}
           {typeof d.extras?.mensagem === 'string' && ` · “${d.extras.mensagem}”`}

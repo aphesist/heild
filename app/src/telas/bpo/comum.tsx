@@ -13,10 +13,12 @@ import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import { eventoBpo } from '@/nucleo/repositorios'
 import { ErroServico, servicos } from '@/servicos'
+import { plural } from '../financeiro/comum'
 import { corAudit, criteriosAudit, dataHora, rotuloCor, rotuloSituacaoErp, type EmpresaVista } from './dados'
 
 export { Caixa, Numero, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 export { brl } from './dados'
+export { ListaRolavel, plural } from '../financeiro/comum'
 
 /**
  * Moldura de toda aba do BPO, a mesma do Painel: rolagem com as mesmas margens
@@ -191,4 +193,20 @@ export function Regra({ icone, children }: { icone?: ReactNode; children: ReactN
 export interface PropsBpo {
   empresa?: EmpresaVista
   onEscolher: (clienteId: string | null, aba?: string) => void
+}
+
+/** Grade de cards que pode crescer muito: mostra um tanto e abre de doze em doze (cada card é grande; a página não vira um rolo). */
+export function MostrarMais({ total, visiveis, onMais, nome }: { total: number; visiveis: number; onMais: (n: number) => void; nome: [string, string] }) {
+  if (total <= visiveis) return null
+  const proximos = Math.min(12, total - visiveis)
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button size="sm" variant="outline" className="rounded-full" onClick={() => onMais(visiveis + proximos)}>
+        Mostrar mais {proximos}
+      </Button>
+      <span className="text-muted-foreground text-xs tabular-nums">
+        {visiveis} de {plural(total, nome[0], nome[1])}
+      </span>
+    </div>
+  )
 }

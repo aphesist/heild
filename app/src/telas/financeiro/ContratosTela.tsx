@@ -740,7 +740,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
                   </span>
                 </span>
                 {a.fase ? <Badge variant="outline">fase {a.fase} · depois</Badge> : <Badge variant={a.situacao === 'proposto' ? 'destaque' : 'outline'}>{a.situacao === 'proposto' ? 'sem aceite' : a.situacao === 'a_faturar' ? 'a faturar' : a.situacao}</Badge>}
-                <span className="min-w-28 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(a.valor, true)}</span>
+                <span className="ml-auto min-w-28 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(a.valor, true)}</span>
                 {podeEditar && (
                   <BotaoAcoes
                     rotulo={`Ações de ${a.descricao}`}
