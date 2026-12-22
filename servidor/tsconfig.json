@@ -15,8 +15,9 @@
       "@/*": ["../app/src/*"],
       "@heild/dominio": ["../pacotes/dominio/src/index.ts"],
       "@heild/processos": ["../pacotes/processos/src/index.ts"],
-      "@heild/integrantes": ["../pacotes/integrantes/src/index.ts"]
+      "@heild/integrantes": ["../pacotes/integrantes/src/index.ts"],
+      "@heild/timesheet": ["../pacotes/timesheet/src/index.ts"]
     }
   },
-  "include": ["src", "test", "scripts", "../pacotes/dominio/src", "../pacotes/processos/src"]
+  "include": ["src", "test", "scripts", "../pacotes/dominio/src", "../pacotes/processos/src", "../pacotes/timesheet/src"]
 }

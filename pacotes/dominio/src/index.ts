@@ -25,6 +25,7 @@ export { adaptadorMemoria, fotografiaVazia } from '@/nucleo/banco/navegador'
 export { contextoAtual } from '@/nucleo/repositorios/contexto'
 export { repos, operacoesS08b, comoAtor, definirGeradorId, definirModoAprovacao, ErroAprovacao, novoIdPadrao, registrarEvento, Repositorio, type Repos, type RegrasEntidade } from '@/nucleo/repositorios'
 export { escritoriosDeExemplo, escritorioDeExemplo } from '@/nucleo/semente'
+export { configTimesheet, type ConfigTimesheet, type Parte } from '@/nucleo/repositorios/s06-timesheet'
 
 // 2. Novo do backend
 export * from './canonico'

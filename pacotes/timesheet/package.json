@@ -1,0 +1,27 @@
+{
+  "name": "@heild/timesheet",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Timesheet no servidor (subplano 05, sessão BE-E7A): sessões de trabalho derivadas dos eventos, ferramentas do módulo, entrada da extensão e relatórios.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint -c ../../app/.oxlintrc.json src"
+  },
+  "dependencies": {
+    "@heild/dominio": "0.1.0",
+    "jose": "^6.2.17",
+    "postgres": "^3.4.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "^5.9.3"
+  }
+}

@@ -488,7 +488,7 @@ export const ferramentaTipada = (nome: string): FerramentaTipada | undefined => 
  * (aparecem em /v1/ferramentas, no OpenAPI e no MCP) sem este pacote depender do motor.
  * Nome repetido é erro: o catálogo não troca uma ferramenta em silêncio.
  */
-export function registrarFerramentaTipada(f: FerramentaEscrita): void {
+export function registrarFerramentaTipada(f: FerramentaTipada): void {
   if (indice.has(f.nome)) {
     if (indice.get(f.nome) === f) return
     throw new Error(`Ferramenta tipada repetida: ${f.nome}`)
