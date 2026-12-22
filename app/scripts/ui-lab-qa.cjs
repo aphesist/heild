@@ -178,7 +178,7 @@ function cobrirComBase(base, livres, semente = 11) {
 
 /* ---------- Comum ---------- */
 
-const resultado = { geradoEm: new Date().toISOString(), base, lab: { casos: 0, achados: [] }, telas: { casos: 0, achados: [] }, widgets: { casos: 0, achados: [], porCaso: [] }, errosDePagina: [] }
+const resultado = { geradoEm: new Date().toISOString(), base, lab: { casos: 0, achados: [] }, telas: { casos: 0, achados: [] }, widgets: { casos: 0, achados: [], porCaso: [] }, errosDePagina: [], semFoto: [] }
 
 async function novoContexto(navegador, largura, extra = {}) {
   const v = todasLarguras[largura]
@@ -205,7 +205,11 @@ async function fotografar(p, arquivo, largura) {
     await p.setViewportSize({ width: largura, height: Math.min(h + alto, 4000) })
     await espera(p, 350)
   }
-  await p.screenshot({ path: arquivo })
+  // Máquina carregada: tenta de novo uma vez. Falhou de novo, fica registrado e o QA segue (não derruba os outros casos).
+  await p.screenshot({ path: arquivo }).catch(() => p.screenshot({ path: arquivo, timeout: 30000 })).catch((e) => {
+    resultado.semFoto.push(path.relative(pasta, arquivo))
+    console.log(`  SEM FOTO: ${path.relative(pasta, arquivo)} (${String(e).split('\n')[0]})`)
+  })
   if (alto > 40) await p.setViewportSize({ width: largura, height: h })
 }
 
@@ -294,10 +298,10 @@ async function frenteTelas(navegador) {
   console.log(`Telas: ${lista.length} rotas × ${larguras.length} larguras × ${variantesTelas.length} variantes`)
   const tarefas = []
   for (const variante of variantesTelas) for (const largura of larguras) tarefas.push({ variante, largura })
-  // Até cinco navegadores em paralelo.
+  // Até cinco navegadores em paralelo (QA_NAVEGADORES muda; com mais de um processo, dividir).
   let i = 0
   await Promise.all(
-    Array.from({ length: Math.min(5, tarefas.length) }, async () => {
+    Array.from({ length: Math.min(Number(process.env.QA_NAVEGADORES) || 5, tarefas.length) }, async () => {
       while (i < tarefas.length) {
         const { variante, largura } = tarefas[i++]
         const [tipo, cenario, modo] = variante.split(':')
