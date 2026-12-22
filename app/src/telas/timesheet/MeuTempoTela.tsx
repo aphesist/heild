@@ -14,7 +14,7 @@ import { useAparencia } from '@/hooks/useAparencia'
 import { repos, rotuloMotivoContestacao } from '@/nucleo/repositorios'
 import { cn } from '@/lib/utils'
 import { DetalheLinha } from './acoes'
-import { Cronometro, LancarTempo, SemanaManual, type ContextoLancamento } from './lancamento'
+import { FichaLancamento, Cronometro, LancarTempo, SemanaManual, type ContextoLancamento } from './lancamento'
 import type { SessaoTrabalho } from '@/nucleo/modelo/entidades'
 import { Caixa, CabecalhoTs, Faixa, Numero, TimesheetVazio, usePacote } from './comum'
 import { PausarExtensao, Dominios, religarExtensao, TermoCiencia, VincularExtensao } from './configuracao'
@@ -459,7 +459,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
 
       {aberta && <DetalheLinha linha={aberta} onFechar={() => setAberta(null)} />}
       {lancar && <LancarTempo inicial={lancar} onFechar={() => setLancar(null)} />}
-      {editando && <LancarTempo editar={ts.sessoes.find((x) => x.id === editando.id) ?? editando} onFechar={() => setEditando(null)} />}
+      {editando && <FichaLancamento s={ts.sessoes.find((x) => x.id === editando.id) ?? editando} onFechar={() => setEditando(null)} />}
       {modal === 'termo' && <TermoCiencia onFechar={() => setModal(null)} />}
       {modal === 'vincular' && <VincularExtensao onFechar={() => setModal(null)} />}
       {modal === 'pausar' && <PausarExtensao onFechar={() => setModal(null)} />}

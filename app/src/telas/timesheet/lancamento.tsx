@@ -1,12 +1,14 @@
+import { useDesvioCampo } from '@/lib/desvio-campo'
 import { cn } from '@/lib/utils'
 // S06b · Lançamento manual de tempo, ao lado da captura automática: formulário, cronômetro,
 // duplicar, repetir o de ontem e o tempo padrão do que é feito por fora.
 import { ClockCounterClockwiseIcon, CopyIcon, PlayIcon, StopIcon, TrashIcon, WarningIcon } from '@phosphor-icons/react'
-import { useEffect, useMemo, useState } from 'react'
-import { useAcao, useConfirmar } from '@/components/kit'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useAcao, useConfirmar, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { atividadesInternas, catalogoTs, ehInterna, rotuloAtividade, setorDaAtividade } from '@/dados/timesheet-catalogo'
 import { agoraDemo, diaDe, dh, duracaoMin, ehDiaUtil, fmtH, HOJE_TS, hm, minHora, rotuloDia, somarDias } from '@/dados/timesheet-tempo'
 import type { SessaoTrabalho } from '@/nucleo/modelo/entidades'
@@ -44,39 +46,35 @@ function proximoHorario(ts: Ts, dia: string) {
   return hh(Math.min(m, 23 * 60))
 }
 
-/** Formulário de lançamento (novo ou edição). */
-export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: ContextoLancamento; editar?: SessaoTrabalho; onFechar: () => void }) {
+/** Formulário de lançamento novo. O que já existe se edita no lugar, em `FichaLancamento`. */
+export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLancamento; onFechar: () => void }) {
   const ts = useTimesheet()
   const executar = useAcao()
-  const confirmar = useConfirmar()
   const clientes = ts.clientes.filter((c) => !c.arquivado_em)
-  const [cliente, setCliente] = useState<string>(editar ? (editar.cliente_id ?? '') : (clienteDoContexto(ts, inicial) ?? ''))
-  const [tarefa, setTarefa] = useState<string>(editar?.tarefa_id ?? inicial.tarefa_id ?? '')
-  // Na edição, volta ao tempo padrão de onde veio (pelo nome), para não trocar o rótulo sem querer.
-  const tpDaEdicao = editar ? ts.cfg.tempos_padrao.find((t) => t.nome === editar.rotulo) : undefined
-  const [escolha, setEscolha] = useState<string>(tpDaEdicao ? `tp:${tpDaEdicao.id}` : (editar?.atividade_id ?? inicial.atividade_id ?? (inicial.tarefa_id ? (ts.tarefa(inicial.tarefa_id)?.atividade_id ?? '') : '')))
-  const [dia, setDia] = useState(editar ? diaDe(editar.inicio) : (inicial.dia ?? HOJE_TS))
-  const [modo, setModo] = useState<'duracao' | 'intervalo'>(editar ? 'intervalo' : 'duracao')
-  const [ini, setIni] = useState(editar ? hm(editar.inicio) : proximoHorario(ts, inicial.dia ?? HOJE_TS))
-  const [fim, setFim] = useState(editar ? hm(editar.fim) : '')
-  const [duracao, setDuracao] = useState(editar ? String(duracaoMin(editar)) : '15')
-  const [descricao, setDescricao] = useState(editar?.descricao ?? '')
-  const [faturavel, setFaturavel] = useState(editar ? !!editar.faturavel : !!clienteDoContexto(ts, inicial))
+  const [cliente, setCliente] = useState<string>(clienteDoContexto(ts, inicial) ?? '')
+  const [tarefa, setTarefa] = useState<string>(inicial.tarefa_id ?? '')
+  const [escolha, setEscolha] = useState<string>((inicial.atividade_id ?? (inicial.tarefa_id ? (ts.tarefa(inicial.tarefa_id)?.atividade_id ?? '') : '')))
+  const [dia, setDia] = useState(inicial.dia ?? HOJE_TS)
+  const [modo, setModo] = useState<'duracao' | 'intervalo'>('duracao')
+  const [ini, setIni] = useState(proximoHorario(ts, inicial.dia ?? HOJE_TS))
+  const [fim, setFim] = useState('')
+  const [duracao, setDuracao] = useState('15')
+  const [descricao, setDescricao] = useState('')
+  const [faturavel, setFaturavel] = useState(!!clienteDoContexto(ts, inicial))
   const [sobreposicao, setSobreposicao] = useState<'manter' | 'substituir' | null>(null)
-  const [duplicarPara, setDuplicarPara] = useState(somarDias(HOJE_TS, 1))
   const tempos = ts.cfg.tempos_padrao
   const tarefasDoCliente = ts.tarefas.filter((t) => (cliente ? t.cliente_id === cliente : !t.cliente_id) && !['concluida', 'cancelada'].includes(t.status) && !t.arquivado_em).slice(0, 40)
 
   // Atividade escolhida: tarefa > tempo padrão > catálogo.
   const tp = tempos.find((t) => `tp:${t.id}` === escolha)
   const atividade = tarefa ? (ts.tarefa(tarefa)?.atividade_id ?? null) : tp ? (tp.atividade_id ?? null) : escolha || null
-  const rotulo = tarefa ? (ts.tarefa(tarefa)?.titulo ?? rotuloAtividade(atividade)) : tp ? tp.nome : editar && editar.atividade_id === atividade ? editar.rotulo : rotuloAtividade(atividade)
+  const rotulo = tarefa ? (ts.tarefa(tarefa)?.titulo ?? rotuloAtividade(atividade)) : tp ? tp.nome : rotuloAtividade(atividade)
   const inicioIso = dh(dia, ini)
   const fimIso = modo === 'intervalo' ? (fim ? dh(dia, fim) : inicioIso) : dh(dia, hh(Math.min(minHora(ini) + (Number(duracao) || 0), 23 * 60 + 59)))
   const erroTempo = !ini ? 'Informe o início.' : Date.parse(fimIso) <= Date.parse(inicioIso) ? (modo === 'intervalo' ? 'Termina antes de começar.' : 'Informe a duração.') : null
   const erroQue = !cliente && !atividade ? 'Escolha o cliente ou a atividade (ou uma atividade interna).' : null
-  const cruzam = useMemo(() => (erroTempo ? [] : repos.sessoes.sobrepostas(ts.usuario.id, inicioIso, fimIso, editar?.id)), [ts.sessoes, inicioIso, fimIso, erroTempo, editar?.id, ts.usuario.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const precisaEscolher = !editar && cruzam.length > 0 && !sobreposicao
+  const cruzam = useMemo(() => (erroTempo ? [] : repos.sessoes.sobrepostas(ts.usuario.id, inicioIso, fimIso)), [ts.sessoes, inicioIso, fimIso, erroTempo, ts.usuario.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const precisaEscolher = cruzam.length > 0 && !sobreposicao
   const ontem = (() => {
     let d = somarDias(dia, -1)
     while (!ehDiaUtil(d)) d = somarDias(d, -1)
@@ -96,7 +94,6 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
   }
   const dados = { cliente_id: cliente || null, atividade_id: atividade, rotulo, tarefa_id: tarefa || null, setor_id: tarefa ? (ts.tarefa(tarefa)?.setor_id ?? setorDaAtividade(atividade)) : setorDaAtividade(atividade), inicio: inicioIso, fim: fimIso, descricao, faturavel }
   const salvar = () => {
-    if (editar) return executar(() => repos.sessoes.editarManual(editar.id, dados), { sucesso: 'Lançamento editado: a versão anterior ficou guardada' }) && onFechar()
     executar(() => repos.sessoes.lancarManual(dados, { sobreposicao: sobreposicao ?? undefined, cfg: ts.cfg }), { sucesso: `Lançado à mão: ${fmtH(duracaoMin({ inicio: inicioIso, fim: fimIso }))} em ${rotulo}` }) && onFechar()
   }
   const opcoesAtividade = [
@@ -110,32 +107,20 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
       aberta
       largura="lg"
       onFechar={onFechar}
-      titulo={editar ? 'Editar lançamento' : 'Lançar tempo'}
-      descricao={editar ? `Lançamento manual de ${rotuloDia(diaDe(editar.inicio))}. Editar cria uma versão nova; a anterior fica no histórico.` : 'Para o que foi feito fora do sistema. Fica marcado como lançamento manual, separado do que a captura registrou sozinha.'}
-      acao={editar ? 'Salvar versão' : precisaEscolher ? 'Escolha o que fazer' : 'Lançar'}
+      titulo="Lançar tempo"
+      descricao="Para o que foi feito fora do sistema. Fica marcado como lançamento manual, separado do que a captura registrou sozinha."
+      acao={precisaEscolher ? 'Escolha o que fazer' : 'Lançar'}
       acaoDesabilitada={!!erroTempo || !!erroQue || precisaEscolher}
       onAcao={salvar}
       secundaria={
-        editar ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="rounded-full"
-            onClick={async () => {
-              const ok = await confirmar({ titulo: 'Descartar este lançamento?', descricao: 'Sai da contagem e fica no histórico como descartado. Nada se apaga.', acao: 'Descartar', perigo: true })
-              if (ok) executar(() => repos.sessoes.descartar(editar.id, { ferramenta: 'timesheet.lancar', motivo: 'lançamento manual descartado' }), { sucesso: 'Lançamento descartado' }) && onFechar()
-            }}
-          >
-            <TrashIcon /> Descartar
-          </Button>
-        ) : deOntem.length ? (
+        deOntem.length ? (
           <Button type="button" variant="outline" className="rounded-full" onClick={() => executar(() => deOntem.map((s) => repos.sessoes.duplicarManual(s.id, dia, { sobreposicao: 'manter', cfg: ts.cfg })), { sucesso: `${deOntem.length} ${deOntem.length === 1 ? 'lançamento de' : 'lançamentos de'} ${rotuloDia(ontem)} repetidos em ${rotuloDia(dia)}` }) && onFechar()}>
             <ClockCounterClockwiseIcon /> Repetir os de {rotuloDia(ontem)} ({deOntem.length})
           </Button>
         ) : undefined
       }
     >
-      <Campo rotulo="Cliente" ajuda={!editar && clienteDoContexto(ts, inicial) ? 'Veio do contexto (tarefa aberta, tela de origem ou a última sessão).' : undefined}>
+      <Campo rotulo="Cliente" ajuda={clienteDoContexto(ts, inicial) ? 'Veio do contexto (tarefa aberta, tela de origem ou a última sessão).' : undefined}>
         {(id) => <CampoEscolha id={id} valor={cliente} onMudar={(v) => (setCliente(v), setTarefa(''), setFaturavel(!!v))} opcoes={[{ valor: '', rotulo: 'Interno (sem cliente)' }, ...clientes.map((c) => ({ valor: c.id, rotulo: c.nome }))]} />}
       </Campo>
       <Campo rotulo="Tarefa (opcional)">
@@ -174,7 +159,7 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
       <Campo rotulo="Descrição (opcional)">{(id) => <CampoArea id={id} linhas={2} valor={descricao} onMudar={setDescricao} />}</Campo>
       <Interruptor ligado={faturavel} onMudar={setFaturavel} rotulo="Faturável" detalhe="Entra nas horas cobráveis (valor-hora de cobrança e serviço extra). Interno nunca é faturável." />
       {erroQue && escolha !== '' && <p className="text-destructive-text text-sm">{erroQue}</p>}
-      {!editar && cruzam.length > 0 && (
+      {cruzam.length > 0 && (
         <div className="bg-warning/10 flex flex-col gap-2 rounded-lg px-3 py-2.5 text-sm" data-testid="ts-sobreposicao">
           <span className="flex items-start gap-2">
             <WarningIcon weight="fill" className="text-warning mt-0.5 size-4 shrink-0" />
@@ -196,20 +181,110 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
           </div>
         </div>
       )}
-      {editar && (
-        <>
-          <div className="bg-sunken flex flex-wrap items-end gap-2 rounded-lg px-3 py-2.5">
-            <span className="w-40">
-              <CampoTexto aria-label="Duplicar para o dia" tipo="date" valor={duplicarPara} onMudar={setDuplicarPara} />
+    </GavetaFormulario>
+  )
+}
+
+/**
+ * O lançamento que já existe: a ficha com cada valor editável no lugar (fase 6). Cada
+ * mudança grava na hora como versão nova (a anterior fica listada embaixo), com "Desfazer".
+ */
+export function FichaLancamento({ s, onFechar }: { s: SessaoTrabalho; onFechar: () => void }) {
+  const ts = useTimesheet()
+  const executar = useAcao()
+  const confirmar = useConfirmar()
+  const [duplicarPara, setDuplicarPara] = useState(somarDias(HOJE_TS, 1))
+  // Os avisos sobem a altura do rodapé: nunca cobrem "Descartar".
+  const rodape = useDesvioCampo()
+  const dia = diaDe(s.inicio)
+  const gravar = (patch: Parameters<typeof repos.sessoes.editarManual>[1]) => void repos.sessoes.editarManual(s.id, patch)
+  const opcoesTarefa = ts.tarefas.filter((t) => (t.id === s.tarefa_id || !['concluida', 'cancelada'].includes(t.status)) && (s.cliente_id ? t.cliente_id === s.cliente_id : !t.cliente_id) && !t.arquivado_em)
+  const mudarTarefa = (id: string) => {
+    const t = id ? ts.tarefa(id) : undefined
+    gravar(t ? { tarefa_id: t.id, atividade_id: t.atividade_id, rotulo: t.titulo, setor_id: t.setor_id } : { tarefa_id: null })
+  }
+  const mudarInicio = (v: string) => {
+    // Passou do fim: o lançamento anda inteiro, com a mesma duração. Antes do fim, só o começo muda.
+    const fim = minHora(v) >= minHora(hm(s.fim)) ? hh(Math.min(minHora(v) + duracaoMin(s), 23 * 60 + 59)) : hm(s.fim)
+    gravar({ inicio: dh(dia, v), fim: dh(dia, fim) })
+  }
+  const campo = (rotulo: string, valor: ReactNode) => (
+    <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-3 py-2.5">
+      <dt className="text-muted-foreground text-sm">{rotulo}</dt>
+      <dd className="min-w-0 text-sm">{valor}</dd>
+    </div>
+  )
+  return (
+    <Sheet open onOpenChange={(v) => !v && onFechar()}>
+      <SheetContent className="gap-0 sm:max-w-lg">
+        <SheetHeader>
+          <SheetTitle>Lançamento manual</SheetTitle>
+          <SheetDescription>
+            {rotuloDia(dia)}, {fmtH(duracaoMin(s))}. Clique num valor para mudar; a versão anterior fica guardada.
+          </SheetDescription>
+        </SheetHeader>
+        <AreaRolagem className="flex min-h-0 flex-1 flex-col gap-4 px-4 pb-6">
+          <dl className="divide-border/70 divide-y">
+            {campo(
+              'Cliente',
+              <ValorEditavel
+                rotulo="Cliente"
+                valor={s.cliente_id ?? 'interno'}
+                config={{ tipo: 'entidade', buscar: 'Buscar cliente', opcoes: [{ valor: 'interno', rotulo: 'Interno (sem cliente)' }, ...ts.clientes.filter((c) => c.id === s.cliente_id || !c.arquivado_em).map((c) => ({ valor: c.id, rotulo: c.nome }))] }}
+                onMudar={(v: string) => gravar({ cliente_id: v === 'interno' ? null : v, tarefa_id: null, faturavel: v !== 'interno' && !ehInterna(s.atividade_id ?? '') })}
+              />,
+            )}
+            {campo(
+              'Tarefa',
+              <ValorEditavel rotulo="Tarefa" valor={s.tarefa_id ?? 'nenhuma'} config={{ tipo: 'entidade', buscar: 'Buscar tarefa', opcoes: [{ valor: 'nenhuma', rotulo: 'Sem tarefa' }, ...opcoesTarefa.map((t) => ({ valor: t.id, rotulo: t.titulo, detalhe: t.atividade_id }))] }} onMudar={(v: string) => mudarTarefa(v === 'nenhuma' ? '' : v)} />,
+            )}
+            {campo(
+              'Atividade',
+              s.tarefa_id ? (
+                <span title="Vem da tarefa">{s.rotulo}</span>
+              ) : (
+                <ValorEditavel
+                  rotulo="Atividade"
+                  valor={s.atividade_id ?? ''}
+                  vazio="escolher"
+                  formatar={(v) => (v === s.atividade_id ? s.rotulo : rotuloAtividade(v))}
+                  config={{ tipo: 'entidade', buscar: 'Buscar atividade', opcoes: [...catalogoTs.map((a) => ({ valor: a.id, rotulo: a.rotulo, detalhe: a.id })), ...atividadesInternas.map((a) => ({ valor: a.id, rotulo: a.rotulo, detalhe: 'interno' }))] }}
+                  onMudar={(v: string) => gravar({ atividade_id: v, rotulo: rotuloAtividade(v), setor_id: setorDaAtividade(v), ...(ehInterna(v) ? { faturavel: false } : {}) })}
+                />
+              ),
+            )}
+            {campo('Data', <ValorEditavel rotulo="Data" valor={dia} config={{ tipo: 'data' }} onMudar={(v: string) => gravar({ inicio: dh(v, hm(s.inicio)), fim: dh(v, hm(s.fim)) })} />)}
+            {campo(
+              'Horário',
+              <span className="inline-flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+                <ValorEditavel rotulo="Início" valor={hm(s.inicio)} config={{ tipo: 'hora' }} onMudar={mudarInicio} />
+                <span className="text-muted-foreground">às</span>
+                <ValorEditavel
+                  rotulo="Fim"
+                  valor={hm(s.fim)}
+                  config={{ tipo: 'hora' }}
+                  onMudar={(v: string) => {
+                    if (minHora(v) <= minHora(hm(s.inicio))) throw new Error('Termina antes de começar.')
+                    gravar({ fim: dh(dia, v) })
+                  }}
+                />
+              </span>,
+            )}
+            {campo('Descrição', <ValorEditavel rotulo="Descrição" valor={s.descricao ?? ''} vazio="escrever" config={{ tipo: 'texto', multilinha: true }} onMudar={(v: string) => gravar({ descricao: v })} />)}
+          </dl>
+          <Interruptor ligado={!!s.faturavel} onMudar={(v) => executar(() => gravar({ faturavel: v }), { sucesso: v ? 'Faturável' : 'Não faturável' })} rotulo="Faturável" detalhe="Entra nas horas cobráveis (valor-hora de cobrança e serviço extra). Interno nunca é faturável." />
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <span className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              Duplicar para <ValorEditavel rotulo="Duplicar para o dia" valor={duplicarPara} config={{ tipo: 'data' }} desfazer={false} onMudar={(v: string) => setDuplicarPara(v)} />
             </span>
-            <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.sessoes.duplicarManual(editar.id, duplicarPara, { sobreposicao: 'manter', cfg: ts.cfg }), { sucesso: `Duplicado para ${rotuloDia(duplicarPara)}` }) && onFechar()}>
+            <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.sessoes.duplicarManual(s.id, duplicarPara, { sobreposicao: 'manter', cfg: ts.cfg }), { sucesso: `Duplicado para ${rotuloDia(duplicarPara)}` }) && onFechar()}>
               <CopyIcon /> Duplicar
             </Button>
           </div>
-          {!!editar.versoes?.length && (
+          {!!s.versoes?.length && (
             <div className="flex flex-col gap-1" data-testid="ts-versoes">
               <span className="text-sm font-medium">Versões anteriores</span>
-              {[...editar.versoes].reverse().map((v, i) => (
+              {[...s.versoes].reverse().map((v, i) => (
                 <span key={i} className="text-muted-foreground text-xs">
                   {rotuloDia(diaDe(v.em))} {hm(v.em)} · {v.por_nome ?? v.por}: era {v.antes.inicio ? `${hm(v.antes.inicio)}–${hm(v.antes.fim ?? v.antes.inicio)}` : ''} · {v.antes.rotulo} · {ts.nomeCliente(v.antes.cliente_id)}
                   {v.antes.descricao ? ` · “${v.antes.descricao}”` : ''}
@@ -217,9 +292,22 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
               ))}
             </div>
           )}
-        </>
-      )}
-    </GavetaFormulario>
+        </AreaRolagem>
+        <div ref={rodape} className="border-border/70 flex justify-end border-t px-4 py-3">
+          <Button
+            type="button"
+            variant="ghost"
+            className="rounded-full"
+            onClick={async () => {
+              const ok = await confirmar({ titulo: 'Descartar este lançamento?', descricao: 'Sai da contagem e fica no histórico como descartado. Nada se apaga.', acao: 'Descartar', perigo: true })
+              if (ok) executar(() => repos.sessoes.descartar(s.id, { ferramenta: 'timesheet.lancar', motivo: 'lançamento manual descartado' }), { sucesso: 'Lançamento descartado' }) && onFechar()
+            }}
+          >
+            <TrashIcon /> Descartar
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
   )
 }
 
