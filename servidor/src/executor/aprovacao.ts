@@ -4,7 +4,7 @@ import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
-import { propostaDeFora, sessaoDaProposta } from './proposta.ts'
+import { propostaDe, propostaDeFora, sessaoDaProposta } from './proposta.ts'
 import { aplicar, hashDoComando, pedirAprovacao, type CartaoDeFora, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
 /**
@@ -152,22 +152,43 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   const statusFinal = !aprovar ? 'recusado' : diferenca ? 'editado_e_aprovado' : 'aprovado'
 
   // 1. Aprovar: executa o comando guardado como o integrante, com a ferramenta do cartão liberada.
+  // Proposta de fora: a decisão vale como a própria pessoa pedir, e nada vai liberado. Se a regra
+  // pede a aprovação de outra pessoa, ela continua pedindo.
   let executado: { aplicado: Aplicado; retorno: unknown } | null = null
+  let outraAprovacao: { aplicado: Aplicado; cartao: Record<string, unknown> } | null = null
   if (aprovar) {
-    const p = pedidoDoIntegrante(comando, [String(c.ferramenta)])
+    const p = deFora ? { ...pedidoDoIntegrante(comando, []), aprovacaoId: String(c.id) } : pedidoDoIntegrante(comando, [String(c.ferramenta)])
     const bs = new BancoServidor(s.claims.escritorio_id)
-    let retorno: unknown
     try {
-      retorno = await rodar(tx, bs, p)
+      const retorno = await rodar(tx, bs, p)
+      executado = { aplicado: await aplicar(tx, bs, p), retorno }
     } catch (e) {
+      if (!(e instanceof ErroAprovacao)) throw e
       // Outra ferramenta do mesmo comando pede aprovação própria: não é o que este cartão liberou.
-      if (e instanceof ErroAprovacao) throw new ErroApi('EXIGE_APROVACAO', { mensagem: `O comando também usa ${e.ferramenta}, que pede outra aprovação.` })
-      throw e
+      if (!deFora) throw new ErroApi('EXIGE_APROVACAO', { mensagem: `O comando também usa ${e.ferramenta}, que pede outra aprovação.` })
+      // O mesmo cartão que nasceria se a pessoa tivesse pedido pela tela.
+      const { linhas, eventos, cartao_id, resumo_humano, expira_em } = (await pedirAprovacao(tx, p, e, bs)).corpo as { linhas: Aplicado['linhas']; eventos: string[]; cartao_id: string; resumo_humano: string; expira_em: string }
+      outraAprovacao = { aplicado: { linhas, removidas: {}, eventos, versao: null }, cartao: { cartao_id, resumo_humano, expira_em, ferramenta: e.ferramenta } }
     }
-    executado = { aplicado: await aplicar(tx, bs, p), retorno }
   }
 
-  // 2. A decisão, como a pessoa: a mesma operação de sempre (autor, data, evento na cadeia).
+  // 2. A decisão, como a pessoa.
+  const decisao = await gravarDecisao(tx, s, c, statusFinal, d, diferenca)
+
+  const juntas = juntar(executado?.aplicado, outraAprovacao?.aplicado, decisao)
+  const corpo = {
+    resultado: 'ok' as const,
+    dados: { cartao_id: c.id, status: statusFinal, executado: executado ? resumirRetorno(executado.retorno) : null, ...(outraAprovacao ? { aguardando_aprovacao: outraAprovacao.cartao.cartao_id } : {}), ...(diferenca ? { diferenca } : {}) },
+    ...juntas,
+    evento_id: juntas.eventos.at(-1) ?? null,
+    cartoes: outraAprovacao ? [outraAprovacao.cartao] : [],
+  }
+  await tx`update cartao_aprovacao set argumentos_editados = ${diferenca ? tx.json(editados as never) : null}, resposta = ${tx.json(corpo as never)} where id = ${c.id}`
+  return { status: 200, corpo }
+}
+
+/** A decisão, como a pessoa: a mesma operação de sempre (autor, data, evento na cadeia). */
+async function gravarDecisao(tx: Tx, s: Sessao, c: Registro & Record<string, unknown>, statusFinal: string, d: DecisaoExecutor, diferenca: Record<string, unknown> | null): Promise<Aplicado> {
   const pDecisao: Pedido = {
     sessao: s,
     comando: { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: [c.id, statusFinal, d.comentario ? { comentario: d.comentario } : {}], ids: [] },
@@ -185,22 +206,24 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     Object.assign(e.linha, {
       // O mesmo nome do evento de decisão do motor: é o que o gatilho 18 da B3 escuta.
       nome: 'aprovacao.decidir',
-      resultado: aprovar ? 'aprovado' : 'recusado',
-      ...(diferenca ? { texto: `${nomeDoAtor(ator)} aprovou com alterações (${Object.keys(diferenca).join(', ')}): ${String(c.resumo_humano)}`, argumentos_resumo: { diferenca } } : {}),
+      resultado: statusFinal === 'recusado' ? 'recusado' : 'aprovado',
+      ...(diferenca ? { texto: `${nomeDoAtor(s.ctx.ator)} aprovou com alterações (${Object.keys(diferenca).join(', ')}): ${String(c.resumo_humano)}`, argumentos_resumo: { diferenca } } : {}),
     })
   }
-  const decisao = await aplicar(tx, bsDecisao, pDecisao)
+  return aplicar(tx, bsDecisao, pDecisao)
+}
 
-  const juntas = juntar(executado?.aplicado, decisao)
-  const corpo = {
-    resultado: 'ok' as const,
-    dados: { cartao_id: c.id, status: statusFinal, executado: executado ? resumirRetorno(executado.retorno) : null, ...(diferenca ? { diferenca } : {}) },
-    ...juntas,
-    evento_id: juntas.eventos.at(-1) ?? null,
-    cartoes: [],
-  }
-  await tx`update cartao_aprovacao set argumentos_editados = ${diferenca ? tx.json(editados as never) : null}, resposta = ${tx.json(corpo as never)} where id = ${c.id}`
-  return { status: 200, corpo }
+/**
+ * Recusa de uma vez as propostas pendentes de uma conexão do MCP aberto (conexão comprometida):
+ * uma decisão e um evento por cartão, na transação da revogação. Quem revoga pode recusar, mesmo
+ * sem ser quem autorizou: recusar não executa nada. Aprovar continua só com quem autorizou.
+ */
+export async function recusarPropostas(tx: Tx, s: Sessao, conexao_id: string, comentario: string): Promise<number> {
+  const cartoes = await tx`select c.* from cartao_aprovacao c join mcp_conexao x on x.escritorio_id = c.escritorio_id and x.id = ${conexao_id} and x.usuario_id = c.usuario_dono_id
+    where c.escritorio_id = ${s.claims.escritorio_id} and c.status = 'pendente' and c.extras ? 'mcp_aberto' and c.extras -> 'mcp_aberto' ->> 'conexao_id' = ${conexao_id} and c.pedido_por_tipo = 'usuario'
+    order by c.id for update of c`
+  for (const c of cartoes) await gravarDecisao(tx, s, paraJson(c) as unknown as Registro & Record<string, unknown>, 'recusado', { cartao_id: String(c.id), decisao: 'recusado', comentario }, null)
+  return cartoes.length
 }
 
 const objetoSimples = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -224,11 +247,12 @@ async function pedirDeNovo(tx: Tx, p: Pedido, deFora?: { ferramenta: string; car
   try {
     await rodar(tx, bs, p)
   } catch (e) {
-    if (e instanceof ErroAprovacao) return pedirAprovacao(tx, p, e, bs)
+    // Proposta de fora: volta a esperar primeiro quem autorizou; a outra aprovação vem depois da decisão.
+    if (e instanceof ErroAprovacao) return deFora ? pedirAprovacao(tx, p, propostaDe(deFora.ferramenta), bs, deFora.cartao) : pedirAprovacao(tx, p, e, bs)
     return erroComCommit(traduzir(e))
   }
   // Proposta de fora nunca executa sem cartão: nasce outro, com o estado de agora.
-  if (deFora) return pedirAprovacao(tx, p, new ErroAprovacao(deFora.ferramenta, 'Proposta do MCP aberto.', {}), bs, deFora.cartao)
+  if (deFora) return pedirAprovacao(tx, p, propostaDe(deFora.ferramenta), bs, deFora.cartao)
   // Não pediu aprovação desta vez (a regra mudou): não executa sem a pessoa ver de novo.
   return erroComCommit(new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O registro mudou e o pedido não precisa mais de aprovação: peça de novo ao integrante.' }))
 }

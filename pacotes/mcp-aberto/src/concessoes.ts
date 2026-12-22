@@ -150,11 +150,24 @@ const MOTIVOS: Record<string, string> = {
   renovacao_reusada: 'teve revogado por segurança (token de renovação usado duas vezes)',
 }
 
+/**
+ * A trava das propostas da conexão (a mesma de quem propõe) e os cartões pendentes dela. Quem
+ * derruba várias trava todas antes do primeiro evento: a cadeia é a última trava, sempre.
+ */
+export async function travarPropostas(tx: Tx, escritorio_id: string, conexoes: string[]): Promise<void> {
+  for (const id of [...conexoes].sort()) await tx`select pg_advisory_xact_lock(hashtextextended(${'heild-mcp-proposta:' + id}, 0))`
+  await tx`select id from cartao_aprovacao where escritorio_id = ${escritorio_id} and status = 'pendente' and extras ? 'mcp_aberto' and extras -> 'mcp_aberto' ->> 'conexao_id' = any(${conexoes}) order by id for update`
+}
+
 /** Revoga a conexão e apaga os tokens de acesso: a próxima chamada já não passa. Devolve se mudou. */
 export async function derrubar(p: Portas, tx: Tx, o: { escritorio_id: string; conexao_id: string; por: string | null; motivo: keyof typeof MOTIVOS & string; perfil: Perfil | null }): Promise<boolean> {
+  await travarPropostas(tx, o.escritorio_id, [o.conexao_id])
   const [x] = await tx`update mcp_conexao set revogado_em = now(), revogado_por = ${o.por}, revogado_motivo = ${o.motivo} where id = ${o.conexao_id} and revogado_em is null returning aplicativo`
   if (!x) return false
   await tx`delete from mcp_token where escritorio_id = ${o.escritorio_id} and conexao_id = ${o.conexao_id} and tipo = 'acesso'`
+  // As propostas pendentes seguem de pé, e o cartão avisa quem vai decidir.
+  await tx`update cartao_aprovacao set resumo_humano = resumo_humano || to_char(now() at time zone 'America/Sao_Paulo', '" (conexão revogada em "DD/MM/YYYY")"'), extras = jsonb_set(extras, '{mcp_aberto,conexao_revogada_em}', to_jsonb(now()))
+    where escritorio_id = ${o.escritorio_id} and status = 'pendente' and pedido_por_tipo = 'usuario' and extras ? 'mcp_aberto' and extras -> 'mcp_aberto' ->> 'conexao_id' = ${o.conexao_id}`
   if (o.perfil) await p.evento(tx, { escritorio_id: o.escritorio_id, perfil: o.perfil, sessao: `mcp:${o.conexao_id}`, origem: o.motivo === 'pessoa' || o.motivo === 'administrador' || o.motivo === 'escritorio_desligado' ? 'tela' : 'api_externa' }, { nome: 'mcp.conexao.revogar', texto: `${o.perfil.nome} ${MOTIVOS[o.motivo]} a conexão do assistente ${x.aplicativo}`, ref: o.conexao_id })
   return true
 }

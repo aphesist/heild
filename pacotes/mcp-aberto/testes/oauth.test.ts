@@ -109,6 +109,16 @@ describe('registro dinâmico', () => {
     expect(r.statusCode).toBe(200)
   })
 
+  it('o nome declarado não vale: quem prova o fornecedor é o endereço de retorno', async () => {
+    const r = await registrar({ redirect_uris: [COPILOT], client_name: 'Claude', token_endpoint_auth_method: 'none' })
+    expect(r.json().client_name).toBe('Copilot Studio')
+    const { tela } = await ateConsentimento(app, { client_id: r.json().client_id, retorno: COPILOT })
+    expect(tela.body).toContain('Copilot Studio')
+    expect(tela.body).not.toContain('Claude')
+    expect((await banco()`select fornecedor from mcp_cliente where client_id = ${r.json().client_id}`)[0].fornecedor).toBe('microsoft')
+    expect((await registrar({ redirect_uris: ['https://malvado.com/cb'], client_name: 'Claude', token_endpoint_auth_method: 'none' })).json().error).toBe('invalid_redirect_uri')
+  })
+
   it('retorno fora da lista não registra', async () => {
     for (const u of ['https://malvado.com/cb', 'https://claude.ai.malvado.com/api/mcp/auth_callback', 'https://claude.ai/api/mcp/auth_callback?x=1', 'https://claude.ai/outra', 'http://claude.ai/api/mcp/auth_callback', 'https://global.consent.azure-apim.net/redirect/a/../../x', 'javascript:alert(1)']) {
       expect((await registrar({ redirect_uris: [u], token_endpoint_auth_method: 'none' })).json().error, u).toBe('invalid_redirect_uri')

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
-import { derrubar } from './concessoes.ts'
+import { derrubar, travarPropostas } from './concessoes.ts'
 import type { Configuracao } from './config.ts'
 import { FORNECEDOR_LOCAL, FORNECEDORES, fornecedor, fornecedoresDisponiveis } from './fornecedores.ts'
 import type { Pessoa, Portas } from './portas.ts'
@@ -11,7 +11,7 @@ import type { Pessoa, Portas } from './portas.ts'
  */
 export const EntradaLigar = z.object({ fornecedores: z.array(z.enum([FORNECEDOR_LOCAL.id, ...FORNECEDORES.map((f) => f.id)])).min(1).max(10), aceite: z.literal(true, 'O Administrador precisa aceitar que os dados consultados vão para estes fornecedores (LGPD).') }).strict()
 export const EntradaDesligar = z.object({}).strict()
-export const EntradaRevogarConexao = z.object({ conexao_id: z.string().min(1).max(80) }).strict()
+export const EntradaRevogarConexao = z.object({ conexao_id: z.string().min(1).max(80), recusar_pendentes: z.boolean().default(false) }).strict()
 const Pagina = z.object({ cursor: z.string().max(200).optional(), limite: z.coerce.number().int().min(1).max(100).default(50) }).strict()
 const PaginaDeChamadas = Pagina.extend({ conexao_id: z.string().min(1).max(80).optional() }).strict()
 
@@ -57,6 +57,7 @@ export function rotasDeGestao(app: FastifyInstance, p: Portas, c: Configuracao):
         on conflict (escritorio_id) do update set ligado = true, fornecedores = excluded.fornecedores, aceite_por = excluded.aceite_por, aceite_em = excluded.aceite_em, atualizado_em = now()`
       // Tirar um fornecedor da lista revoga as conexões dele.
       const fora = await tx`select id from mcp_conexao where revogado_em is null and not (fornecedor = any(${lista})) order by id for update`
+      await travarPropostas(tx, u.escritorio_id, fora.map((x) => String(x.id)))
       for (const x of fora) await derrubar(p, tx, { escritorio_id: u.escritorio_id, conexao_id: String(x.id), por: u.usuario_id, motivo: 'administrador', perfil: u.perfil })
       const nomes = lista.map((id) => `${fornecedor(id)!.nome} (${fornecedor(id)!.empresa})`).join(', ')
       await p.evento(tx, { ...u, sessao: null, origem: 'tela' }, { nome: 'mcp.escritorio.ligar', texto: `${u.perfil.nome} ligou o MCP aberto e aceitou que os dados consultados vão para: ${nomes}`, ref: u.escritorio_id })
@@ -71,6 +72,7 @@ export function rotasDeGestao(app: FastifyInstance, p: Portas, c: Configuracao):
       const antes = await tx`update mcp_escritorio set ligado = false, atualizado_em = now() where ligado returning escritorio_id`
       // Desligar é definitivo para o que estava ligado: religar pede autorização nova de cada pessoa.
       const vivas = await tx`select id from mcp_conexao where revogado_em is null order by id for update`
+      await travarPropostas(tx, u.escritorio_id, vivas.map((x) => String(x.id)))
       for (const x of vivas) await derrubar(p, tx, { escritorio_id: u.escritorio_id, conexao_id: String(x.id), por: u.usuario_id, motivo: 'escritorio_desligado', perfil: u.perfil })
       if (antes.length) await p.evento(tx, { ...u, sessao: null, origem: 'tela' }, { nome: 'mcp.escritorio.desligar', texto: `${u.perfil.nome} desligou o MCP aberto`, ref: u.escritorio_id })
       return { resultado: 'ok', dados: { ligado: false, revogadas: vivas.length } }
@@ -101,11 +103,14 @@ export function rotasDeGestao(app: FastifyInstance, p: Portas, c: Configuracao):
     const u = await pessoa(req)
     const d = entrada(EntradaRevogarConexao, req.body)
     return p.noEscritorio(u.escritorio_id, u.usuario_id, async (tx) => {
-      const [x] = await tx`select usuario_id, revogado_em from mcp_conexao where id = ${d.conexao_id} for update`
+      const [x] = await tx`select usuario_id, aplicativo from mcp_conexao where id = ${d.conexao_id} for update`
       const minha = x?.usuario_id === u.usuario_id
       if (!x || (!minha && u.perfil.papel !== 'administrador')) throw p.erro('NAO_ENCONTRADO', { campo: 'conexao_id', mensagem: 'Não encontrei essa conexão.' })
       const revogou = await derrubar(p, tx, { escritorio_id: u.escritorio_id, conexao_id: d.conexao_id, por: u.usuario_id, motivo: minha ? 'pessoa' : 'administrador', perfil: u.perfil })
-      return { resultado: 'ok', dados: { conexao_id: d.conexao_id, revogada: true, ja_estava: !revogou } }
+      // Vale também para a conexão já revogada: a suspeita pode aparecer depois.
+      const recusadas = d.recusar_pendentes ? await p.recusarPropostas(tx, u, d.conexao_id, 'Recusada ao revogar a conexão do assistente.') : 0
+      if (recusadas) await p.evento(tx, { ...u, sessao: null, origem: 'tela' }, { nome: 'mcp.conexao.recusar_pendentes', texto: `${u.perfil.nome} recusou ${recusadas === 1 ? 'a proposta pendente' : `as ${recusadas} propostas pendentes`} da conexão revogada do assistente ${x.aplicativo}`, ref: d.conexao_id })
+      return { resultado: 'ok', dados: { conexao_id: d.conexao_id, revogada: true, ja_estava: !revogou, propostas_recusadas: recusadas } }
     })
   })
 

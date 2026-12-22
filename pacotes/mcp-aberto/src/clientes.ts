@@ -108,7 +108,8 @@ export async function registrarCliente(sql: Sql, c: Configuracao, corpo: unknown
   if (metodo !== 'none' && metodo !== 'client_secret_post' && metodo !== 'client_secret_basic') throw new ErroDeCliente('invalid_client_metadata', 'token_endpoint_auth_method: none, client_secret_post ou client_secret_basic.')
   const id = novoSegredo(PREFIXO.cliente)
   const segredo = metodo === 'none' ? null : novoSegredo(PREFIXO.segredo)
-  const nome = umaLinha(d.client_name ?? '', 80) || dono.nome
+  // O nome declarado não prova nada: quem registra leva o nome do dono do endereço de retorno.
+  const nome = (dono.id === 'local' && umaLinha(d.client_name ?? '', 80)) || dono.nome
   await comPapel(sql, async (tx) => {
     // Registro que nunca virou conexão em 30 dias sai (o endpoint é aberto).
     await tx`select heild_interno.mcp_limpar_registros()`

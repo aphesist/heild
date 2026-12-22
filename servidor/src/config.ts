@@ -1,3 +1,5 @@
+import { isIP } from 'node:net'
+
 /**
  * Configuração do servidor, toda por variável de ambiente (nada de segredo no código
  * fora dos valores de desenvolvimento LOCAL, que não valem fora da máquina).
@@ -7,9 +9,28 @@ const env = process.env
 const porta = Number(env.HEILD_PG_PORTA ?? 54329)
 const nomeBanco = env.HEILD_PG_BANCO ?? 'heild'
 
+/**
+ * A lista de proxies confiáveis: só IP ou rede escrita por extenso. "Confiar em todos" (`true`, `*`,
+ * `/0`, número de saltos) derruba a subida: qualquer um escolheria o próprio endereço no cabeçalho
+ * e passaria pelos limites por endereço.
+ */
+export function lerProxies(v: string | undefined): string[] {
+  const lista = (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
+  for (const x of lista) {
+    const [ip, rede, ...resto] = x.split('/')
+    const versao = isIP(ip)
+    const minimo = versao === 4 ? 8 : 16
+    const bits = rede === undefined ? minimo : /^\d{1,3}$/.test(rede) ? Number(rede) : -1
+    if (!versao || resto.length || bits < minimo || bits > (versao === 4 ? 32 : 128)) throw new Error(`HEILD_PROXIES_CONFIAVEIS: "${x}" não vale. Use IPs ou redes por extenso (ex.: 10.0.0.5, 10.1.0.0/16), nunca "todos".`)
+  }
+  return lista
+}
+
 export const config = {
   porta: Number(env.HEILD_API_PORTA ?? 8787),
   host: env.HEILD_API_HOST ?? '127.0.0.1',
+  /** Proxies de quem se aceita o `X-Forwarded-For` (IPs ou redes, por vírgula). Vazio: ninguém. */
+  proxiesConfiaveis: lerProxies(env.HEILD_PROXIES_CONFIAVEIS),
   /** Superusuário: só migração e semente (nunca o caminho de um pedido). */
   pgAdmin: env.HEILD_PG_URL_ADMIN ?? `postgres://postgres@127.0.0.1:${porta}/${nomeBanco}`,
   /** Papel da API: sem BYPASSRLS, sem privilégio em tabela; assume `api_executor` por transação. */

@@ -18,6 +18,8 @@ export interface Pessoa {
   aal: 'aal1' | 'aal2'
   /** O id do login no Supabase Auth; nulo na demonstração. */
   auth_id: string | null
+  /** A sessão de login (vai para o evento). */
+  sid: string
 }
 
 /** Quem autorizou e por qual aplicativo: vai em todo cartão e evento. */
@@ -63,8 +65,12 @@ export interface Portas {
   sessaoDaConexao(c: { escritorio_id: string; usuario_id: string; aal: 'aal1' | 'aal2'; auth_id: string | null; origem: OrigemExterna }): Promise<SessaoExterna | null>
   /** A leitura da API, com o recorte da conexão por cima; anota no registro de leituras. */
   ler(s: SessaoExterna, f: FerramentaLeitura, entrada: Record<string, unknown>, recorte: Recorte): Promise<Resultado>
+  /** A pessoa pode pedir esta ação hoje, neste setor (nulo: sem setor)? Processos incluídos. */
+  podePedir(s: SessaoExterna, ferramenta: string, setor: string | null): boolean
   /** Confere a ação sem efeito e grava o cartão de aprovação. Nunca executa. */
   propor(s: SessaoExterna, p: PedidoDeProposta): Promise<Resultado>
+  /** Recusa, como a pessoa que revoga, as propostas pendentes da conexão. Devolve quantas. */
+  recusarPropostas(tx: Tx, u: Pessoa, conexao_id: string, comentario: string): Promise<number>
   /** Evento na cadeia do escritório, na transação. */
   evento(tx: Tx, p: { escritorio_id: string; perfil: Perfil; sessao: string | null; origem: 'tela' | 'api_externa' }, e: { nome: string; texto: string; ref: string }): Promise<void>
   /** Limite por minuto: nulo se cabe, ou quando tentar de novo (ISO). */

@@ -13,6 +13,9 @@ import { escopoDaSessao } from './sincronizar.ts'
  * integrantes. Aqui não há caminho que aplique a escrita: `aplicar` só grava o cartão e o evento.
  */
 
+/** O pedido de aprovação da própria proposta (a pessoa decide o que o assistente dela sugeriu). */
+export const propostaDe = (ferramenta: string) => new ErroAprovacao(ferramenta, 'Proposta do MCP aberto.', {})
+
 /** O contexto da ação aprovada: a pessoa que autorizou o assistente, com a origem marcada. */
 export const sessaoDaProposta = (perfil: Perfil): Contexto => ({ ator: { tipo: 'pessoa', perfil }, origem: 'api_externa' })
 
@@ -46,6 +49,9 @@ export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: Pedi
     return await noEscritorio(sql, { sub: s.usuario_id, escritorio_id: s.escritorio_id }, async (tx) => {
       // Uma proposta por vez da mesma conexão: o repetido e o teto não têm corrida.
       await tx`select pg_advisory_xact_lock(hashtextextended(${'heild-mcp-proposta:' + s.origem.conexao_id}, 0))`
+      // A revogação pega a mesma trava: depois dela, nenhuma proposta nasce.
+      const [viva] = await tx`select 1 from mcp_conexao where id = ${s.origem.conexao_id} and revogado_em is null`
+      if (!viva) throw new ErroApi('NEGADO', { mensagem: 'Esta conexão foi revogada.' })
       const pendentes = await tx`select id, expira_em, extras -> 'mcp_aberto' ->> 'impressao' as impressao from cartao_aprovacao
         where status = 'pendente' and extras ? 'mcp_aberto' and extras -> 'mcp_aberto' ->> 'conexao_id' = ${s.origem.conexao_id} and expira_em > now()`
       const igual = pendentes.find((c) => c.impressao === p.impressao)
@@ -55,7 +61,7 @@ export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: Pedi
       await conferirCitados(tx, sessao, p)
       const bs = new BancoServidor(s.escritorio_id)
       try {
-        await rodar(tx, bs, pedido)
+        await conferir(tx, bs, pedido)
       } catch (e) {
         // O erro da regra pode citar o registro: só sai se a conexão pode ver o registro.
         exigirRecorte(bs, p, true)
@@ -64,7 +70,7 @@ export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: Pedi
       exigirRecorte(bs, p, false)
       const campos = camposDaEntrada(p.entrada)
       const resumo = `${s.perfil.nome}, pelo assistente ${s.origem.aplicativo}, propôs ${p.titulo}`
-      const r = await pedirAprovacao(tx, pedido, new ErroAprovacao(f.nome, 'Proposta do MCP aberto.', {}), bs, {
+      const r = await pedirAprovacao(tx, pedido, propostaDe(f.nome), bs, {
         resumo_humano: resumo,
         usuario_id: s.usuario_id,
         extras: { mcp_aberto: { ...s.origem, autorizado_por: s.usuario_id, impressao: p.impressao }, argumentos_tela: campos },
@@ -76,6 +82,23 @@ export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: Pedi
     const erro = traduzir(e)
     if (erro.status === 500) console.error('[heild] erro interno na proposta do MCP aberto:', e)
     return { status: erro.status, corpo: erro.corpo() }
+  }
+}
+
+/**
+ * Roda a ação inteira só para conferir. Se a regra pede a aprovação de outra pessoa, a pessoa pode
+ * pedir (então pode propor): segue conferindo o resto. A liberação vale só aqui, com o resultado
+ * descartado; ao decidir, a regra é aplicada de novo.
+ */
+async function conferir(tx: Tx, bs: BancoServidor, p: Pedido) {
+  const aprovadas: string[] = []
+  for (;;) {
+    try {
+      return await rodar(tx, bs, { ...p, aprovadas })
+    } catch (e) {
+      if (!(e instanceof ErroAprovacao) || aprovadas.includes(e.ferramenta)) throw e
+      aprovadas.push(e.ferramenta)
+    }
   }
 }
 

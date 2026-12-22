@@ -32,6 +32,34 @@ Vem **desligado por escritório**. Nada foi aplicado em nuvem.
 
 `leitura:geral` (cadastro de clientes e itens sem setor), `leitura:<setor>` e `propor`. O escopo só estreita: cada linha passa antes por `autorizar` com o perfil **de agora** (setor, carteira, papel). Perder um setor, ser desligado ou virar Gestor sem segundo fator vale na chamada seguinte.
 
+### Quem decide, e o que a decisão vale
+
+- Só quem autorizou o assistente decide a proposta, e a decisão **vale como a própria pessoa pedir a ação pela tela**: roda como ela, com o perfil de agora, sem nada pré-liberado.
+- Se a regra exigir a aprovação de outra pessoa, nada executa: nasce o mesmo cartão que o pedido pela tela criaria, e a resposta traz `dados.executado: null` e `dados.aguardando_aprovacao`. A segregação que mora nas regras do domínio também é conferida de novo.
+- O assistente só vê a proposta que a pessoa poderia pedir hoje, inclusive nos processos de setor.
+- **Limite de hoje:** `autorizar` ainda não pede a aprovação de outra pessoa quando quem age é uma pessoa (só quando é integrante), e o cartão do caminho normal nasceria sem ninguém em `pode_aprovar`. Quem criar a alçada entre pessoas precisa preencher esse campo em `pedirAprovacao`; o MCP herda sem mudança. O teste (`testes/alcada.test.ts`) liga a regra dentro do próprio `autorizar`.
+
+### Revogação e propostas pendentes
+
+As pendentes continuam, e o cartão passa a dizer "(conexão revogada em DD/MM/AAAA)", com a data também em `extras.mcp_aberto.conexao_revogada_em`. Vale para qualquer revogação. Com `recusar_pendentes: true`, quem revoga (a pessoa ou o Administrador) recusa junto todas as daquela conexão, com um evento por cartão e um da recusa em conjunto. Funciona também em conexão já revogada. Proposta e revogação usam a mesma trava: depois de revogar, nenhuma proposta nasce.
+
+### Como um aplicativo prova de quem é
+
+O nome declarado não vale nada. Há dois caminhos, e nos dois o código de autorização só vai para um endereço do fornecedor:
+
+| Caminho | A prova |
+|---|---|
+| Documento do aplicativo (Claude, ChatGPT) | O `client_id` é uma URL em `claude.ai` ou `chatgpt.com`, lida por https, e o documento só pode trazer retornos da lista do mesmo fornecedor (ou localhost, para aplicativo instalado) |
+| Registro dinâmico (Copilot Studio) | Todos os retornos precisam ser do mesmo fornecedor da lista; o nome mostrado é o do dono do retorno, mesmo que o pedido declare outro |
+
+| Fornecedor | Retornos aceitos |
+|---|---|
+| Anthropic | `https://claude.ai/api/mcp/auth_callback` |
+| OpenAI | `https://chatgpt.com/connector_platform_oauth_redirect` e `https://chatgpt.com/connector/oauth/<id>` |
+| Microsoft | `https://global.consent.azure-apim.net/redirect/<sufixo>` |
+
+O que isso **não** prova: em qual conta do fornecedor o assistente está. O caso mais fraco é o da Microsoft, porque qualquer cliente do Power Platform recebe um retorno nesse endereço. A pessoa que autoriza precisa ter começado a ligação ela mesma. Com localhost, a prova é só de que o código fica na máquina de quem autorizou.
+
 ## Segurança
 
 Cada linha tem teste, quase todas em `testes/seguranca.test.ts`.
@@ -49,6 +77,7 @@ Cada linha tem teste, quase todas em `testes/seguranca.test.ts`.
 | Instrução em dado de cliente | Envelope `proveniencia` antes de `dados`, caracteres invisíveis removidos, e nenhuma ferramenta que execute |
 | Vazamento entre escritórios e setores | RLS forçada, `autorizar` e o recorte da conexão; registro proibido e inexistente dão a mesma resposta |
 | Segredo em log, erro ou banco | Só hash no banco; log sem query, corpo ou token; erro interno com frase fixa |
+| Atalho para alçada | A decisão não libera a ferramenta: a regra é conferida de novo como se a pessoa pedisse |
 | Cartão forjado | Decidir confere a conexão no banco e o dono do cartão |
 | Consumo | 120 chamadas/min por conexão, 600 por escritório, 30 propostas pendentes por conexão, 10 logins/min por conta |
 
@@ -67,7 +96,7 @@ Prazos: acesso 15 min, conexão 90 dias sem esticar. A trilha `mcp_chamada` (que
 | `HEILD_MCP_LIMITE_CONEXAO`, `HEILD_MCP_LIMITE_ESCRITORIO`, `HEILD_MCP_PROPOSTAS_PENDENTES` | opcionais (120, 600, 30) |
 
    Sem as duas primeiras, fora da demonstração, o MCP não sobe e o resto da API segue normal.
-3. **Atrás de proxy**, a API enxerga o endereço do proxy como o de todo mundo, e os limites por endereço (login 30/min, registro 60/min, autorização 60/min) ficam divididos entre todos. É preciso configurar `trustProxy` no Fastify com o endereço do proxy quando a hospedagem estiver definida.
+3. **Atrás de proxy**, preencher `HEILD_PROXIES_CONFIAVEIS` com os IPs ou redes do proxy, por vírgula (ex.: `10.0.0.5, 10.1.0.0/16`). Vazio, que é o padrão, a API ignora o `X-Forwarded-For`, enxerga todo mundo com o endereço do proxy, e os limites por endereço (login 30/min, registro 60/min, autorização 60/min) ficam divididos entre todos. "Confiar em todos" (`true`, `*`, `/0`, número de saltos) derruba a subida: cada um escolheria o próprio endereço. Vale para a API inteira.
 4. O Administrador liga em Configurações, aceitando cada fornecedor.
 
 ## Roteiro por assistente
@@ -101,12 +130,14 @@ Nada foi mexido em `app/`. Em Configurações › Integrações:
 | Ligar (Administrador), com o aceite de cada fornecedor | `POST /v1/mcp-aberto/ligar` `{ fornecedores: ["anthropic"], aceite: true }` |
 | Desligar (Administrador); avisar que revoga todas as conexões | `POST /v1/mcp-aberto/desligar` `{}` |
 | Conexões: assistente, pessoa, setores, último uso, validade, situação | `GET /v1/mcp-aberto/conexoes?cursor&limite` |
-| Revogar | `POST /v1/mcp-aberto/conexoes/revogar` `{ conexao_id }` |
+| Revogar; oferecer "recusar também as propostas pendentes" | `POST /v1/mcp-aberto/conexoes/revogar` `{ conexao_id, recusar_pendentes: false }`, devolve `propostas_recusadas` |
 | O que este aplicativo fez | `GET /v1/mcp-aberto/chamadas?conexao_id&cursor&limite` |
 
 O Administrador vê todas as conexões; as demais pessoas, só as suas. No cartão, `extras.mcp_aberto` traz `aplicativo` e `fornecedor` (para o selo "pelo Claude") e `extras.argumentos_tela`, os campos propostos. Falta também rótulo em português para esses campos (hoje sai o nome técnico, como `campos.prioridade`).
 
-## Decisões tomadas como proposta
+## Decisões
+
+As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com as condições descritas acima. As demais seguem como proposta.
 
 1. **Só quem autorizou decide a proposta**, nem o Administrador.
 2. **Fornecedores em lista fechada** (Anthropic, OpenAI, Microsoft). Outro entra por código, não por configuração.
@@ -119,9 +150,9 @@ O Administrador vê todas as conexões; as demais pessoas, só as suas. No cart�
 ## Arquivos compartilhados alterados
 
 - `servidor/src/executor/executor.ts`: `pedirAprovacao` ganha o parâmetro opcional `deFora`.
-- `servidor/src/executor/aprovacao.ts`: decidir reconhece a proposta de fora.
+- `servidor/src/executor/aprovacao.ts`: decidir reconhece a proposta de fora; `recusarPropostas`, e a gravação da decisão virou função própria (`gravarDecisao`), sem mudar o caminho dos integrantes.
 - `servidor/src/executor/leitura.ts`: `ler` ganha o parâmetro opcional `recorte`.
-- `servidor/src/app.ts` (montagem) e `contratos.ts` (rotas de gestão no OpenAPI; `openapi.json` regenerado).
+- `servidor/src/config.ts` (`HEILD_PROXIES_CONFIAVEIS`), `servidor/src/app.ts` (montagem e `trustProxy`) e `contratos.ts` (rotas de gestão no OpenAPI; `openapi.json` regenerado).
 - `servidor/{package.json,tsconfig.json,vitest.config.ts}`, `package.json`, `package-lock.json` e `.github/workflows/backend.yml` (suíte nova).
 
 ## Testes
@@ -130,13 +161,13 @@ Rodados em 22/12/2026, contra Postgres 16 local com RLS:
 
 | Suíte | Resultado |
 |---|---|
-| MCP aberto (`npm run test:mcp`) | 94 passaram, três rodadas seguidas iguais |
-| API (`npm test`) | 146 passaram, 2 pulados (os da nuvem), como antes |
+| MCP aberto (`npm run test:mcp`) | 107 passaram, três rodadas seguidas iguais |
+| API (`npm test`) | 149 passaram, 2 pulados (os da nuvem) |
 | Motor (`npm run test:b2`) | 38 passaram |
 | Integrantes (`npm run test:b3`) | 77 passaram, **1 falha que já existia** |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
-A falha é `triagem.test.ts`, "horário ligado: fora dele...". O teste espera uma tarefa agendada para 23/11/2026, data que já passou, e a fila a executa na hora. Falha igual em `backend` sem este trabalho, e deixa o CI vermelho até a data do teste ser corrigida. Não mexi, porque é de outra sessão.
+A falha é `triagem.test.ts`, "horário ligado: fora dele...". O teste espera uma tarefa agendada para 23/11/2026, data que já passou, e a fila a executa na hora. Falha igual em `backend` sem este trabalho, e a coordenação já a corrigiu no PR #60, que entra antes deste.
 
 O teste de ponta a ponta usa o cliente oficial (`@modelcontextprotocol/client`) por HTTP: descobre os metadados, autoriza com PKCE, entra com senha e segundo fator (Supabase falso, com o contrato do verdadeiro), consente, lista, lê, propõe e renova. No fim, confere que as tarefas não mudaram e que o cartão nasceu.
 

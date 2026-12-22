@@ -139,7 +139,7 @@ export function gerarOpenApi() {
   // MCP aberto (E8): a gestão, com o login da Heild. O MCP e o OAuth se descrevem sozinhos (tools/list e .well-known).
   paths['/v1/mcp-aberto/ligar'] = postJson('mcp_aberto_ligar', 'Administrador liga o MCP aberto do escritório e aceita os fornecedores que receberão dados. Tirar um fornecedor revoga as conexões dele.', EntradaLigar)
   paths['/v1/mcp-aberto/desligar'] = postJson('mcp_aberto_desligar', 'Administrador desliga o MCP aberto: revoga todas as conexões do escritório.', EntradaDesligar)
-  paths['/v1/mcp-aberto/conexoes/revogar'] = postJson('mcp_aberto_conexao_revogar', 'Revoga uma conexão: a própria pessoa, ou o Administrador qualquer uma.', EntradaRevogarConexao)
+  paths['/v1/mcp-aberto/conexoes/revogar'] = postJson('mcp_aberto_conexao_revogar', 'Revoga uma conexão: a própria pessoa, ou o Administrador qualquer uma. As propostas pendentes dela continuam, com aviso no cartão; `recusar_pendentes` recusa todas junto.', EntradaRevogarConexao)
   for (const [p, d] of [
     ['/v1/mcp-aberto', 'MCP aberto: se está ligado, o endereço para colar no assistente, quem aceitou e os fornecedores'],
     ['/v1/mcp-aberto/conexoes', 'Conexões de assistentes (cursor, limite): as da pessoa; o Administrador, todas'],

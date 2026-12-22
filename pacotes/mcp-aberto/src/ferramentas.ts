@@ -131,20 +131,18 @@ export function catalogoAberto(): Map<string, Montada> {
 }
 
 /** A conexão alcança a ferramenta: escopo, setor e o que a pessoa pode hoje. A linha é conferida na hora. */
-function alcanca(m: Montada, s: SessaoExterna, escopos: string[]): boolean {
+function alcanca(p: Portas, m: Montada, s: SessaoExterna, escopos: string[]): boolean {
   if (m.tipo === 'proposta' && !escopos.includes(PROPOR)) return false
   const setores = setoresDosEscopos(escopos)
   if (m.setor && !setores.has(m.setor)) return false
-  const nome = m.leitura ? m.leitura.autorizar_com : m.escrita!.nome
-  try {
-    return [...setores].some((x) => autorizar(s.ctx, nome, x === GERAL ? {} : { setor_id: x }, m.leitura ? 'ler' : undefined).permitido)
-  } catch {
-    // Operação de processo: fora do catálogo de telas; a conferência é a da própria operação.
-    return true
-  }
+  const onde = m.setor ? [m.setor] : [...setores]
+  return onde.some((x) => {
+    const setor = x === GERAL ? null : x
+    return m.leitura ? autorizar(s.ctx, m.leitura.autorizar_com, setor ? { setor_id: setor } : {}, 'ler').permitido : p.podePedir(s, m.escrita!.nome, setor)
+  })
 }
 
-export const listarFerramentas = (s: SessaoExterna, escopos: string[]): FerramentaAberta[] => [...catalogoAberto().values()].filter((m) => alcanca(m, s, escopos)).map((m) => m.mcp)
+export const listarFerramentas = (p: Portas, s: SessaoExterna, escopos: string[]): FerramentaAberta[] => [...catalogoAberto().values()].filter((m) => alcanca(p, m, s, escopos)).map((m) => m.mcp)
 
 /** A chamada pede um escopo que a conexão não tem? Devolve o que falta (403 `insufficient_scope`). */
 export function escopoQueFalta(nome: unknown, escopos: string[]): string | null {
@@ -190,7 +188,7 @@ function erroDaApi(corpo: unknown): Saida {
 
 export async function chamarFerramenta(p: Portas, c: Configuracao, s: SessaoExterna, escopos: string[], nome: string, bruta: unknown): Promise<Saida> {
   const m = catalogoAberto().get(nome)
-  if (!m || !alcanca(m, s, escopos)) return { ...erroParaFora('FERRAMENTA_DESCONHECIDA', 'Esta conexão não tem essa ferramenta.'), resultado: 'negado' }
+  if (!m || !alcanca(p, m, s, escopos)) return { ...erroParaFora('FERRAMENTA_DESCONHECIDA', 'Esta conexão não tem essa ferramenta.'), resultado: 'negado' }
   const entradaBruta = (bruta ?? {}) as Record<string, unknown>
   const barrado = campoProibido(entradaBruta)
   if (barrado) return erroParaFora('ENTRADA_INVALIDA', `O campo ${umaLinha(barrado, 60)} não é aceito aqui.`, { campo: umaLinha(barrado, 60) })

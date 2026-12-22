@@ -81463,7 +81463,7 @@
     "/v1/mcp-aberto/conexoes/revogar": {
       "post": {
         "operationId": "mcp_aberto_conexao_revogar",
-        "summary": "Revoga uma conexão: a própria pessoa, ou o Administrador qualquer uma.",
+        "summary": "Revoga uma conexão: a própria pessoa, ou o Administrador qualquer uma. As propostas pendentes dela continuam, com aviso no cartão; `recusar_pendentes` recusa todas junto.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -81497,6 +81497,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 80
+                  },
+                  "recusar_pendentes": {
+                    "default": false,
+                    "type": "boolean"
                   }
                 },
                 "required": [

@@ -1,9 +1,12 @@
 import type { FastifyInstance } from 'fastify'
-import { comBanco, registrarEvento, type Contexto, type Registro } from '@heild/dominio'
+import { autorizar, comBanco, registrarEvento, type Contexto, type Registro } from '@heild/dominio'
 import { configuracaoDoAmbiente, montarMcpAberto, type Buscador, type Configuracao, type Portas, type SessaoExterna } from '@heild/mcp-aberto'
+import { procedimentosDosIntegrantes } from '@heild/integrantes'
+import { autorizarFerramenta } from '@heild/processos'
 import { abrirSessao, emitirToken, verificarToken, type ClaimsToken, type Sessao } from './auth/sessao.ts'
 import { noEscritorio, type Sql } from './banco/pg.ts'
 import { config } from './config.ts'
+import { recusarPropostas } from './executor/aprovacao.ts'
 import { BancoServidor } from './executor/banco-servidor.ts'
 import { gravarEventos } from './executor/cadeia.ts'
 import { ErroApi } from './executor/erro.ts'
@@ -36,7 +39,7 @@ export function ligarMcpAberto(app: FastifyInstance, sql: Sql, leituras: Registr
       const claims = await verificarToken(autorizacao)
       if (claims.tipo !== 'equipe') throw new ErroApi('NEGADO', { mensagem: 'Só a equipe do escritório usa o MCP aberto.' })
       const s = await abrirSessao(sql, claims)
-      return { escritorio_id: claims.escritorio_id, usuario_id: claims.sub, perfil: s.perfil!, aal: claims.aal ?? 'aal1', auth_id: claims.auth_sub ?? null }
+      return { escritorio_id: claims.escritorio_id, usuario_id: claims.sub, perfil: s.perfil!, aal: claims.aal ?? 'aal1', auth_id: claims.auth_sub ?? null, sid: claims.sid }
     },
     async sessaoDaConexao(c) {
       // O papel pode ter mudado desde o consentimento: o segundo fator é conferido com o perfil de agora.
@@ -61,6 +64,14 @@ export function ligarMcpAberto(app: FastifyInstance, sql: Sql, leituras: Registr
       }
       return r
     },
+    podePedir(s, ferramenta, setor) {
+      // Processo não está no catálogo das telas: vale a ferramenta que a operação dele confere ao iniciar.
+      const processo = procedimentosDosIntegrantes.find((x) => x.operacao === ferramenta)
+      if (processo) return processo.setor === setor && autorizarFerramenta(s.ctx, processo.ferramenta, { setor_id: processo.setor }).permitido
+      return autorizar(s.ctx, ferramenta, setor ? { setor_id: setor } : {}).permitido
+    },
+    recusarPropostas: (tx, u, conexao_id, comentario) =>
+      recusarPropostas(tx as never, { claims: { sub: u.usuario_id, escritorio_id: u.escritorio_id, tipo: 'equipe', aal: u.aal, sid: u.sid }, perfil: u.perfil, ctx: { ator: { tipo: 'pessoa', perfil: u.perfil }, origem: 'tela' } }, conexao_id, comentario),
     propor: (s, p) => propor(sql, comoSessao(s), s, p),
     async evento(tx, p, e) {
       const bs = new BancoServidor(p.escritorio_id)

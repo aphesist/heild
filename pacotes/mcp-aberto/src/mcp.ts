@@ -38,7 +38,7 @@ export function rotaDoMcp(app: FastifyInstance, p: Portas, c: Configuracao): voi
         { name: 'heild', title: 'Heild', version: '1.0.0' },
         { capabilities: { tools: {} }, instructions: INSTRUCOES, cacheHints: { 'tools/list': { ttlMs: 60_000, cacheScope: 'private' }, 'server/discover': { ttlMs: 60_000, cacheScope: 'private' } } },
       )
-      servidor.setRequestHandler('tools/list', () => ({ tools: listarFerramentas(chamada.sessao, chamada.acesso.escopos) }))
+      servidor.setRequestHandler('tools/list', () => ({ tools: listarFerramentas(p, chamada.sessao, chamada.acesso.escopos) }))
       servidor.setRequestHandler('tools/call', async (req) => {
         const saida = await chamarFerramenta(p, c, chamada.sessao, chamada.acesso.escopos, req.params.name, req.params.arguments).catch((e: Error) => {
           // O texto do erro é do servidor: fica no log, e para fora vai a frase fixa.

@@ -7,6 +7,14 @@ beforeAll(async () => {
 })
 afterAll(() => app.close())
 const como = async (u: string, m: 'GET' | 'POST', url: string, corpo?: Record<string, unknown>, esc = 'esc-andrade') => chamarApi(app, await sessao(app, u, esc), m, `/v1/mcp-aberto${url}`, corpo)
+const tarefaDoDp = async () => (await banco()`select * from tarefa where escritorio_id = 'esc-andrade' and setor_id = 'dp' and status = 'a_fazer' order by id limit 1`)[0]
+const propor = async (acesso: string, titulo: string): Promise<string> => {
+  const r = await chamar(app, acesso, 'propor_tarefa_atualizar', { tarefa_id: (await tarefaDoDp()).id, campos: { titulo } })
+  expect(r.corpo.resultado, r.texto).toBe('aguardando_aprovacao')
+  return r.corpo.cartao_id
+}
+const cartaoDe = async (id: string) => (await banco()`select * from cartao_aprovacao where id = ${id} and escritorio_id = 'esc-andrade'`)[0]
+const decidir = async (u: string, cartao_id: string) => chamarApi(app, await sessao(app, u), 'POST', '/v1/ferramentas/aprovacao.decidir', { cartao_id, decisao: 'aprovado' })
 
 describe('a chave do escritório', () => {
   it('nasce desligada: ninguém autoriza, nem o Administrador', async () => {
@@ -80,6 +88,75 @@ describe('conexões', () => {
     const linha = (await como('u1', 'GET', '/conexoes?limite=100')).corpo.conexoes.find((x: { id: string }) => x.id === b.id)
     expect(linha).toMatchObject({ situacao: 'revogada', revogado_motivo: 'administrador', aplicativo: 'Claude', fornecedor: 'anthropic', destino: 'claude.ai' })
     expect(JSON.stringify(linha)).not.toMatch(/hash|hmcp_|auth_id/)
+  })
+
+  it('revogar deixa as propostas pendentes de pé, com o aviso no cartão, e quem autorizou ainda decide', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    const id = await propor(c.acesso, 'Depois de revogada')
+    const r = await como('u1', 'POST', '/conexoes/revogar', { conexao_id: c.id })
+    expect(r.corpo.dados).toMatchObject({ revogada: true, ja_estava: false, propostas_recusadas: 0 })
+    const cartao = await cartaoDe(id)
+    const hoje = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date())
+    expect(cartao.status).toBe('pendente')
+    expect(cartao.resumo_humano).toContain(`(conexão revogada em ${hoje})`)
+    expect(Date.parse(cartao.extras.mcp_aberto.conexao_revogada_em)).toBeGreaterThan(Date.now() - 60_000)
+    // Revogar de novo não repete o aviso.
+    await como('u1', 'POST', '/conexoes/revogar', { conexao_id: c.id })
+    expect((await cartaoDe(id)).resumo_humano).toBe(cartao.resumo_humano)
+    expect(await banco()`select 1 from evento where nome = 'mcp.conexao.revogar' and resultado_ref = ${c.id}`).toHaveLength(1)
+    expect((await decidir('u1', id)).status).toBe(403)
+    expect((await decidir('u3', id)).status).toBe(200)
+  })
+
+  it('revogar recusando as pendentes: uma decisão e um evento por cartão, só as desta conexão', async () => {
+    const [c, outra] = [await conectar(app, { usuario: 'u3' }), await conectar(app, { usuario: 'u3' })]
+    const ids = [await propor(c.acesso, 'Suspeita 1'), await propor(c.acesso, 'Suspeita 2')]
+    const deFora = await propor(outra.acesso, 'De outra conexão')
+    const t = await tarefaDoDp()
+    // Quem não pode revogar também não recusa.
+    expect((await como('u2', 'POST', '/conexoes/revogar', { conexao_id: c.id, recusar_pendentes: true })).status).toBe(422)
+    expect((await como('u1', 'POST', '/conexoes/revogar', { conexao_id: c.id, recusar_pendentes: 'sim' })).status).toBe(400)
+    const r = await como('u1', 'POST', '/conexoes/revogar', { conexao_id: c.id, recusar_pendentes: true })
+    expect(r.corpo.dados).toMatchObject({ ja_estava: false, propostas_recusadas: 2 })
+    for (const id of ids) {
+      expect(await cartaoDe(id)).toMatchObject({ status: 'recusado', decidido_por: 'u1', comentario: 'Recusada ao revogar a conexão do assistente.' })
+      const ev = await banco()`select ator_id, resultado from evento where nome = 'aprovacao.decidir' and aprovacao_id = ${id}`
+      expect(ev).toEqual([{ ator_id: 'u1', resultado: 'recusado' }])
+      expect((await decidir('u3', id)).corpo.codigo).toBe('JA_DECIDIDO')
+    }
+    expect((await cartaoDe(deFora)).status).toBe('pendente')
+    expect(await tarefaDoDp()).toEqual(t)
+    const [e] = await banco()`select texto from evento where nome = 'mcp.conexao.recusar_pendentes' and resultado_ref = ${c.id}`
+    expect(e.texto).toContain('2 propostas pendentes')
+  })
+
+  it('a suspeita aparece depois: revogada antes, a própria pessoa ainda recusa as pendentes', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    const id = await propor(c.acesso, 'Descoberta depois')
+    await como('u3', 'POST', '/conexoes/revogar', { conexao_id: c.id })
+    expect((await como('u3', 'POST', '/conexoes/revogar', { conexao_id: c.id, recusar_pendentes: true })).corpo.dados).toMatchObject({ ja_estava: true, propostas_recusadas: 1 })
+    expect((await cartaoDe(id)).status).toBe('recusado')
+  })
+
+  it('proposta e revogação ao mesmo tempo: não sobra pendente de conexão revogada, nem trava', async () => {
+    for (let i = 0; i < 5; i++) {
+      const c = await conectar(app, { usuario: 'u3' })
+      const t = await tarefaDoDp()
+      const [r] = await Promise.all([
+        como('u1', 'POST', '/conexoes/revogar', { conexao_id: c.id, recusar_pendentes: true }),
+        ...[1, 2, 3].map((n) => rpc(app, c.acesso, 'tools/call', { name: 'propor_tarefa_atualizar', arguments: { tarefa_id: t.id, campos: { titulo: `Corrida ${i}.${n}` } } })),
+      ])
+      expect((r as { status: number }).status).toBe(200)
+      expect(await banco()`select 1 from cartao_aprovacao where status = 'pendente' and extras -> 'mcp_aberto' ->> 'conexao_id' = ${c.id}`).toHaveLength(0)
+    }
+  })
+
+  it('desligar o escritório também avisa nos cartões', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    const id = await propor(c.acesso, 'Escritório desligou')
+    await como('u1', 'POST', '/desligar', {})
+    await ligar(app)
+    expect(await cartaoDe(id)).toMatchObject({ status: 'pendente', resumo_humano: expect.stringContaining('conexão revogada em') })
   })
 
   it('o próprio assistente desconecta (RFC 7009)', async () => {
