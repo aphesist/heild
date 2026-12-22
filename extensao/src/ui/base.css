@@ -1,0 +1,51 @@
+/* Só tokens do design system (marca/tokens.css). */
+* { box-sizing: border-box; }
+html { min-height: 100%; background: linear-gradient(180deg, var(--fundo), var(--fundo-fim)) var(--fundo-fim); }
+body {
+  margin: 0;
+  color: var(--texto);
+  font: 400 14px/20px var(--font-texto);
+}
+h1 { margin: 0; font: 300 24px/32px var(--font-titulo); letter-spacing: -0.025em; }
+h2 { margin: 0; font-weight: 500; font-size: 14px; }
+p { margin: 0; }
+ul { margin: 0; padding-left: var(--espaco-5); }
+heild-logo { display: block; width: 96px; color: var(--primaria); }
+.pilha { display: flex; flex-direction: column; gap: var(--espaco-3); }
+.linha { display: flex; flex-wrap: wrap; gap: var(--espaco-2); align-items: center; }
+.cartao {
+  display: flex; flex-direction: column; gap: var(--espaco-2);
+  padding: var(--espaco-4);
+  background: var(--superficie);
+  border-radius: var(--raio-cartao);
+  box-shadow: var(--sombra-cartao);
+}
+.suave { color: var(--texto-suave); }
+.rotulo { font-size: 12px; line-height: 16px; }
+.erro { color: var(--erro-texto); }
+.atencao { color: var(--atencao-texto); }
+.sucesso { color: var(--sucesso-texto); }
+button {
+  font: 500 14px/20px var(--font-texto);
+  color: var(--texto);
+  background: var(--elevada);
+  border: 0;
+  border-radius: var(--raio-pilula);
+  padding: var(--espaco-2) var(--espaco-4);
+  box-shadow: var(--sombra-contorno);
+  cursor: pointer;
+}
+button.principal { background: var(--primaria); color: var(--texto-sobre-primaria); }
+button:disabled { cursor: default; color: var(--texto-suave); }
+button:focus-visible, a:focus-visible, label:focus-within { outline: 2px solid var(--anel-foco); outline-offset: 2px; }
+.popup { width: 360px; padding: var(--espaco-4); }
+.pagina { max-width: 720px; margin: 0 auto; padding: var(--espaco-8) var(--espaco-4); }
+.soltar {
+  display: flex; flex-direction: column; align-items: center; gap: var(--espaco-2);
+  padding: var(--espaco-8);
+  border: 1px dashed var(--borda);
+  border-radius: var(--raio-cartao);
+  cursor: pointer;
+}
+.soltar.sobre { border-color: var(--destaque); }
+.soltar input { position: absolute; opacity: 0; width: 1px; height: 1px; }

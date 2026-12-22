@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Heild para escritórios",
+  "short_name": "Heild",
+  "description": "Registra o tempo de trabalho nos portais do governo e ajuda a guardar guias e recibos no arquivo do cliente.",
+  "minimum_chrome_version": "127",
+  "icons": { "16": "icones/16.png", "32": "icones/32.png", "48": "icones/48.png", "128": "icones/128.png" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Heild",
+    "default_icon": { "16": "icones/16.png", "32": "icones/32.png" }
+  },
+  "options_ui": { "page": "opcoes.html", "open_in_tab": true },
+  "background": { "service_worker": "fundo.js", "type": "module" },
+  "permissions": ["storage", "alarms", "scripting"],
+  "optional_permissions": ["downloads"],
+  "optional_host_permissions": ["https://*/*"],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" },
+  "incognito": "not_allowed"
+}
