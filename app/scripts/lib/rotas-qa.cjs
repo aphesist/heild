@@ -29,4 +29,19 @@ for (const a of abas.config) rotas.push({ grupo: 'Arquivos e Config', rota: `#/c
 const rotasApp = ['inicio', 'pendencias', 'documentos', 'pedidos', 'assinaturas', 'financeiro', 'avisos', 'mais'].map((a) => ({ grupo: 'App do cliente', rota: `#/app/${a}`, app: true }))
 // A frente entre escritórios do BPO: o mesmo endereço, com a frente "Contratantes" e o contexto (mãe ou um contratante). Só o ui-lab-qa.cjs percorre.
 const rotasContratantes = ['', 'sb-alfa'].flatMap((contratante) => abas.bpo.map((a) => ({ grupo: 'BPO entre escritórios', rota: `#/bpo/${a}`, contratante })))
-module.exports = { abas, rotas, rotasApp, rotasContratantes }
+// O que não tem aba própria: gavetas abertas pelo endereço (ficha da tarefa, ficha do cliente, trilha) e estados a um
+// clique da rota. `passo` entra no nome da foto e no filtro; `abrir` são os rótulos a clicar, em ordem. Só o ui-lab-qa.cjs percorre.
+const detalhe = (grupo, rota, passo, abrir = []) => ({ grupo, rota, passo, abrir })
+const rotasDetalhe = [
+  detalhe('Tarefas e trilhas', '#/painel/fiscal?cliente=todos&tarefa=t1', 'ficha-tarefa'),
+  detalhe('Tarefas e trilhas', '#/painel/fiscal?cliente=todos&tarefa=t1', 'ficha-tarefa-aguardar', ['Aguardar órgão']),
+  detalhe('Tarefas e trilhas', '#/painel/societario?cliente=todos&ficha=c2', 'ficha-cliente'),
+  detalhe('Tarefas e trilhas', '#/painel/societario?cliente=todos&trilha=c2', 'trilha'),
+  detalhe('Timesheet', '#/timesheet/meu', 'semana', ['Semana']),
+  detalhe('Timesheet', '#/timesheet/meu', 'mes', ['Mês']),
+  detalhe('Timesheet', '#/timesheet/meu', 'lancar', ['Lançar tempo']),
+  detalhe('Timesheet', '#/timesheet/meu', 'portais', ['Ver portais']),
+  detalhe('Timesheet', '#/timesheet/equipe', 'ausencia', ['Ausência']),
+  detalhe('CRM e interna', '#/interna/conversas?conversaInterna=ci-s05-grupo-fechamento', 'grupo'),
+]
+module.exports = { abas, rotas, rotasApp, rotasContratantes, rotasDetalhe }

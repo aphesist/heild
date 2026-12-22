@@ -2,6 +2,9 @@ import fonteEntidades from '../modelo/entidades.ts?raw'
 import type { Fotografia, NomeTabela } from '../modelo/entidades'
 import { cenarioBpo } from './cenarios/bpo'
 import { cenarioFinanceiro } from './cenarios/financeiro'
+import { cenarioInterna } from './cenarios/interna'
+import { cenarioTarefas } from './cenarios/tarefas'
+import { cenarioTimesheet } from './cenarios/timesheet'
 
 /**
  * Cenários do UI Lab: o mesmo escritório de exemplo (Andrade & Lima) com os
@@ -147,8 +150,8 @@ const dominio = (() => {
 
 /* ---------- A transformação ---------- */
 
-/** Chaves que identificam ou classificam: nunca mudam de texto nem de valor. */
-const CHAVE_FIXA = /^(id|.*_id|ids|chave|codigo|atividade_id|escritorio_id|criado_em|atualizado_em|arquivado_em|ordem|tipo|setor|setor_id|papel|modo|cor|cor_olhos|icone|rota|aba|href|url|link|destino|origem|tom|variante|nivel|versao|ano|mes|dia|semana|hora|competencia|cnpj|cpf|email.*|telefone|whatsapp|uf|regime|status|situacao|estado|etapa|prioridade|fase|canal|formato|extensao|mime|hash.*|token|senha|segundo_fator|ferramenta|nome_tabela|tabela|campo|chave_.*)$/i
+/** Chaves que identificam ou classificam: nunca mudam de texto nem de valor (`seg` e `inicioEm` são o relógio do trabalho simulado: zerados, um trabalho puxa o outro sem parar). */
+const CHAVE_FIXA = /^(id|.*_id|ids|chave|codigo|atividade_id|escritorio_id|criado_em|atualizado_em|arquivado_em|ordem|tipo|setor|setor_id|papel|modo|cor|cor_olhos|icone|rota|aba|href|url|link|destino|origem|tom|variante|nivel|versao|ano|mes|dia|semana|hora|competencia|cnpj|cpf|email.*|telefone|whatsapp|uf|regime|status|situacao|estado|etapa|seg|inicioem|prioridade|fase|canal|formato|extensao|mime|hash.*|token|senha|segundo_fator|ferramenta|nome_tabela|tabela|campo|chave_.*)$/i
 const PERCENTUAL = /(pct|percent|aliquota|taxa|margem|cobertura|uso|progresso|confianca|indice)/i
 const CHAVE_ESTADO = /^(status|situacao|estado|etapa|prioridade)$/i
 /** Campos do banco que se misturam (todos os valores do domínio); regime, tipo e papel definem o que a tela mostra e ficam. */
@@ -248,6 +251,9 @@ type CenarioDeModulo = (foto: Fotografia, base: Fotografia, c: Cenario, escritor
 const MODULOS: CenarioDeModulo[] = [
   cenarioFinanceiro,
   cenarioBpo,
+  cenarioTimesheet,
+  cenarioTarefas,
+  cenarioInterna,
 ]
 
 /** Tabelas que são a estrutura do escritório: não mudam de tamanho (as listas, sim). */

@@ -35,7 +35,7 @@ const fs = require('fs')
 const path = require('path')
 const { detectar, regras } = require('./lib/detector.cjs')
 const { entrar, entrarApp, espera } = require('./lib/entrar.cjs')
-const { rotas, rotasApp, rotasContratantes } = require('./lib/rotas-qa.cjs')
+const { rotas, rotasApp, rotasContratantes, rotasDetalhe } = require('./lib/rotas-qa.cjs')
 
 const pasta = process.argv[2]
 if (!pasta || pasta.startsWith('--')) {
@@ -290,7 +290,7 @@ function naoGuardarCenario() {
 }
 
 async function frenteTelas(navegador) {
-  const lista = [...rotas, ...rotasContratantes, ...rotasApp].filter((r) => !filtro || filtro.test(r.rota))
+  const lista = [...rotas, ...rotasDetalhe, ...rotasContratantes, ...rotasApp].filter((r) => !filtro || filtro.test(r.passo ? `${r.rota}#${r.passo}` : r.rota))
   console.log(`Telas: ${lista.length} rotas × ${larguras.length} larguras × ${variantesTelas.length} variantes`)
   const tarefas = []
   for (const variante of variantesTelas) for (const largura of larguras) tarefas.push({ variante, largura })
@@ -336,7 +336,20 @@ async function frenteTelas(navegador) {
             contexto = r.contratante
             await espera(p, 1200)
           }
-          await p.keyboard.press('Escape').catch(() => {})
+          // Rota de detalhe: a gaveta é o que se quer ver, então nada de Escape; os passos são cliques pelo rótulo.
+          if (!r.passo) await p.keyboard.press('Escape').catch(() => {})
+          let semPasso = false
+          for (const rotulo of r.abrir ?? []) {
+            const alvo = p.getByRole('radio', { name: rotulo, exact: true }).or(p.getByRole('tab', { name: rotulo, exact: true })).or(p.getByRole('button', { name: rotulo, exact: true })).first()
+            if (!(await alvo.count())) semPasso = true
+            else await alvo.click({ timeout: 4000 }).catch((e) => erros.push(`passo "${rotulo}": ${String(e).slice(0, 120)}`))
+            await espera(p, 700)
+          }
+          if (semPasso) {
+            // O botão não existe neste estado (sem permissão, sem dado): não é caso medido. Fica contado para não passar despercebido.
+            resultado.telas.semPasso = [...(resultado.telas.semPasso ?? []), `${r.rota}#${r.passo} · ${variante} · ${largura}`]
+            continue
+          }
           await espera(p, 250)
           let achados
           try {
@@ -345,12 +358,14 @@ async function frenteTelas(navegador) {
           } catch (e) {
             achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
           }
-          const nomeRota = r.rota.replace(/^#\//, '').replace(/[?=&/]+/g, '_') + (r.contratante === undefined ? '' : `_contratantes_${r.contratante || 'mae'}`)
+          const nomeRota = r.rota.replace(/^#\//, '').replace(/[?=&/]+/g, '_') + (r.contratante === undefined ? '' : `_contratantes_${r.contratante || 'mae'}`) + (r.passo ? `__${r.passo}` : '')
           const arquivo = path.join(pasta, 'telas', nomeRota, `${variante.replace(/:/g, '-')}__${largura}.png`)
           await fotografar(p, arquivo, largura)
-          for (const a of achados) resultado.telas.achados.push({ rota: r.rota, grupo: r.grupo, variante, largura, print: path.relative(pasta, arquivo), ...a })
-          if (erros.length) resultado.errosDePagina.push({ rota: r.rota, variante, largura, erros: [...new Set(erros)].slice(0, 5) })
+          for (const a of achados) resultado.telas.achados.push({ rota: r.passo ? `${r.rota}#${r.passo}` : r.rota, grupo: r.grupo, variante, largura, print: path.relative(pasta, arquivo), ...a })
+          if (erros.length) resultado.errosDePagina.push({ rota: r.passo ? `${r.rota}#${r.passo}` : r.rota, variante, largura, erros: [...new Set(erros)].slice(0, 5) })
           resultado.telas.casos++
+          // Fecha o que o passo abriu: a próxima rota pode ser o mesmo endereço.
+          if (r.passo) await p.keyboard.press('Escape').catch(() => {})
         }
         console.log(`  Telas: ${variante} · ${largura} pronto`)
         await ctx.close()
