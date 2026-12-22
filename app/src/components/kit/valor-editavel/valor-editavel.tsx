@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useMedia } from '@/hooks/useMedia'
 import { cn } from '@/lib/utils'
+import { Amostra } from './seletor-cor'
 import { Seletor } from './seletores'
 import { textoDoValor, type ConfigValor, type QualquerValor } from './tipos'
 
@@ -81,7 +82,8 @@ export function ValorEditavel<V extends QualquerValor>({
       await onMudar(novo as V)
       if (desfazer && antes !== null && antes !== undefined) {
         const textoNovo = formatar ? formatar(novo as V) : textoDoValor(config, novo)
-        loja.toastDesfazer(`${rotulo}: ${textoNovo}`, () => {
+        // Valor limpo ("Sem prazo"): o aviso diz o que ficou no lugar.
+        loja.toastDesfazer(`${rotulo}: ${textoNovo || vazio}`, () => {
           setMostrado(antes)
           void ultimoOnMudar.current(antes as V)
         })
@@ -94,7 +96,10 @@ export function ValorEditavel<V extends QualquerValor>({
     }
   }
 
-  if (desabilitado) return <span className={cn('min-w-0', className)}>{children ?? (texto || '—')}</span>
+  // A cor aparece antes do nome (ou do código): só o texto não diz que cor é.
+  const amostra = config.tipo === 'cor' && texto ? <Amostra cor={config.opcoes.find((o) => o.valor === mostrado)?.cor ?? String(mostrado)} className="mr-1.5 size-3.5 align-[-0.125rem]" /> : null
+
+  if (desabilitado) return <span className={cn('min-w-0', className)}>{children ?? (texto ? <>{amostra}{texto}</> : '—')}</span>
 
   const gatilho = (
     <button
@@ -107,7 +112,12 @@ export function ValorEditavel<V extends QualquerValor>({
       className={cn('valor-editavel', !texto && 'valor-editavel-vazio', className)}
       onClick={celular ? () => setAberto(true) : undefined}
     >
-      {children ?? <span className="valor-editavel-texto">{visivel}</span>}
+      {children ?? (
+        <>
+          {amostra}
+          <span className="valor-editavel-texto">{visivel}</span>
+        </>
+      )}
     </button>
   )
 
@@ -125,15 +135,15 @@ export function ValorEditavel<V extends QualquerValor>({
                 <SheetTitle>{rotulo}</SheetTitle>
                 <SheetDescription className="sr-only">Escolha o novo valor de {rotulo.toLowerCase()}</SheetDescription>
               </SheetHeader>
-              <AreaRolagem className="px-3 pb-4">{seletor}</AreaRolagem>
+              <AreaRolagem className="px-3 pt-2 pb-4">{seletor}</AreaRolagem>
             </SheetContent>
           </Sheet>
         </>
       ) : (
         <Popover open={aberto} onOpenChange={setAberto}>
           <PopoverTrigger asChild>{gatilho}</PopoverTrigger>
-          {/* Nunca sai da tela: o Radix vira o lado e a altura respeita o espaço que sobra; a lista rola por dentro com esmaecido. */}
-          <PopoverContent aria-label={rotulo} collisionPadding={16} className="flex max-h-[min(26rem,var(--radix-popover-content-available-height))] w-[min(20rem,calc(100vw-2rem))] flex-col p-1.5">
+          {/* Nunca sai da tela: o Radix vira o lado e a altura respeita o espaço que sobra; a lista rola por dentro com esmaecido. Hora e cor são um painel só: cabem sem rolar. */}
+          <PopoverContent aria-label={rotulo} collisionPadding={16} className={cn('flex w-[min(20rem,calc(100vw-2rem))] flex-col p-1.5', config.tipo === 'hora' || config.tipo === 'cor' ? 'max-h-[min(34rem,var(--radix-popover-content-available-height))]' : 'max-h-[min(26rem,var(--radix-popover-content-available-height))]')}>
             <p className="text-muted-foreground px-1.5 pt-1 pb-1.5 text-xs">{rotulo}</p>
             <AreaRolagem className="min-h-0 flex-1">{seletor}</AreaRolagem>
           </PopoverContent>
