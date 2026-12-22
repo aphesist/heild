@@ -122,7 +122,7 @@ export function CartaoCitacao({ c }: { c: Citacao }) {
       type="button"
       onClick={abrir}
       disabled={!pode}
-      className={cn('bg-raised shadow-contorno flex max-w-xs items-center gap-2.5 rounded-md px-3 py-2 text-left text-xs', pode ? 'hover:bg-sunken cursor-pointer' : 'cursor-not-allowed opacity-80')}
+      className={cn('bg-raised shadow-contorno flex w-fit max-w-[min(20rem,100%)] items-center gap-2.5 rounded-md px-3 py-2 text-left text-xs', pode ? 'hover:bg-sunken cursor-pointer' : 'cursor-not-allowed opacity-80')}
     >
       <span className="bg-sunken text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-full">
         <Icone className="size-3.5" />
@@ -145,8 +145,8 @@ export function ListaAnexos({ m }: { m: MensagemInterna }) {
   return (
     <div className="flex flex-wrap gap-2">
       {anexos.map((a) => (
-        <button key={a.nome} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
-          <PaperclipIcon className="text-muted-foreground size-3.5" />
+        <button key={a.nome} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex max-w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
+          <PaperclipIcon className="text-muted-foreground size-3.5 shrink-0" />
           <span className="max-w-48 truncate font-medium">{a.nome}</span>
           <span className="text-muted-foreground">{a.tamanho}</span>
         </button>

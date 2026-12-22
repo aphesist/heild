@@ -4,7 +4,7 @@ import { useDocumentos } from '@/ambiente/documentos'
 import { useAcoesInternas, useInvestigacoes, useMinhasConversasInternas, usePreferenciasInternas, useRotuloConversa, useSincronizarCanais } from '@/ambiente/interna'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { EstadoVazio, useConfirmar } from '@/components/kit'
+import { EstadoVazio, ListaComTeto, useConfirmar } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { CampoTexto, Interruptor, Segmentado } from '@/components/ui/formulario'
@@ -232,31 +232,35 @@ function ArquivosInternos({ onAbrir }: { onAbrir: (conversa: Id, mensagem: Id) =
           />
         </header>
         <div className="bg-surface shadow-painel overflow-hidden rounded-campo">
-          {anexos.length === 0 ? (
-            <EstadoVazio icone={PaperclipIcon} titulo="Nenhum anexo ainda" descricao="O que a equipe anexar nas conversas aparece aqui." />
-          ) : (
-            <ul className="divide-y">
-              {anexos.map((a, i) => {
-                const c = conversas.find((x) => x.id === a.m.conversa_interna_id)!
-                return (
-                  <li key={i} className="flex items-center gap-3 px-4 py-3">
-                    <span className="bg-sunken text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-full">
-                      <PaperclipIcon className="size-4" />
+          <ListaComTeto
+            itens={anexos}
+            chave={(a, i) => `${a.m.id}-${i}`}
+            teto={30}
+            titulo="Arquivos das conversas"
+            className={anexos.length > 30 ? 'pb-2 [&>button]:ml-2' : undefined}
+            classeLista="flex flex-col divide-y"
+            vazio={<EstadoVazio icone={PaperclipIcon} titulo="Nenhum anexo ainda" descricao="O que a equipe anexar nas conversas aparece aqui." />}
+            render={(a) => {
+              const c = conversas.find((x) => x.id === a.m.conversa_interna_id)!
+              return (
+                <div className="flex items-center gap-3 px-4 py-3">
+                  <span className="bg-sunken text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-full">
+                    <PaperclipIcon className="size-4" />
+                  </span>
+                  <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" title={a.nome} onClick={() => docs.abrir(a.nome)}>
+                    <span className="block truncate text-sm font-medium">{a.nome}</span>
+                    <span className="text-muted-foreground block truncate text-xs">
+                      {acoes.nomeDe(a.m.autor_id)} · {quando(a.m.criado_em)} · {a.tamanho}
                     </span>
-                    <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => docs.abrir(a.nome)}>
-                      <span className="block truncate text-sm font-medium">{a.nome}</span>
-                      <span className="text-muted-foreground block truncate text-xs">
-                        {acoes.nomeDe(a.m.autor_id)} · {quando(a.m.criado_em)} · {a.tamanho}
-                      </span>
-                    </button>
-                    <Button size="sm" variant="ghost" className="shrink-0 rounded-full" onClick={() => onAbrir(c.id, a.m.id)}>
-                      {rotulo(c)}
-                    </Button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
+                  </button>
+                  {/* O nome da conversa cede antes do nome do arquivo. */}
+                  <Button size="sm" variant="ghost" className="max-w-[40%] min-w-0 shrink-0 rounded-full" title={rotulo(c)} onClick={() => onAbrir(c.id, a.m.id)}>
+                    <span className="truncate">{rotulo(c)}</span>
+                  </Button>
+                </div>
+              )
+            }}
+          />
         </div>
       </div>
     </AreaRolagem>
