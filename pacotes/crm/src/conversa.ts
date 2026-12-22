@@ -195,9 +195,10 @@ export async function acharIdentidade(tx: Tx, q: { telefone?: string | null; ema
 
 /**
  * Quem escreveu (5.1): identidade conhecida ou Pessoa nova. Desconhecido no WhatsApp vira lead (com o
- * registro no quadro); no e-mail vira terceiro, porque caixa de entrada recebe de todo mundo.
+ * registro no quadro); no e-mail vira terceiro, porque caixa de entrada recebe de todo mundo. `em` nulo:
+ * a mensagem é nossa (escrita no aparelho), e o contato não conta como quem já nos escreveu.
  */
-export async function resolverContato(d: DepsCrm, tx: Tx, canal: Canal, q: { chat_id: string; telefone: string | null; nome: string | null }, em: Date): Promise<Contato> {
+export async function resolverContato(d: DepsCrm, tx: Tx, canal: Canal, q: { chat_id: string; telefone: string | null; nome: string | null }, em: Date | null): Promise<Contato> {
   const email = ehEmail(canal)
   const [visto] = await tx`select identidade_id from contato_canal where canal_id = ${canal.id} and chat_id = ${q.chat_id}`
   let id = (visto?.identidade_id as string | undefined) ?? (await acharIdentidade(tx, email ? { email: q.chat_id } : { telefone: q.telefone, chat_id: q.chat_id }))

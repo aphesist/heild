@@ -1,0 +1,333 @@
+import { z } from 'zod'
+import { comEscritorio, enfileirar, type Tx } from '@heild/processos'
+import { setoresPorPalavras } from '@heild/integrantes'
+import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
+import { avancarFluxo, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, responsavelValido, rotear, setorPeloContexto } from './atendimento.ts'
+import { adaptadorDe, avisar, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, restringir, triagemDo, type Canal } from './canal.ts'
+import { criarConversa, gravarMensagem, interromperFluxo, lerConversa, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
+import { conferirHmac, type PedidoWebhook } from './externo.ts'
+import { ctxSistema, semEscritorio, type DepsCrm } from './nucleo.ts'
+import { cortar, ehOptOut } from './texto.ts'
+
+export const FILA_TRIAR = 'crm.triar'
+export const FILA_MIDIA = 'crm.midia'
+export const FILA_EMAIL_TRIAR = 'crm.email_triar'
+
+const TENTATIVAS = 8
+const REABRIR_DIAS = 7
+
+/* ---------- Webhook: conferir, gravar, responder ---------- */
+
+export type RespostaWebhook = { situacao: 'ok'; recebidos: number } | { situacao: 'assinatura' } | { situacao: 'formato' } | { situacao: 'desconhecido' }
+
+/** Confere a assinatura e só grava (C5): o processamento é do worker, o provedor não espera por ele. */
+export async function receberWebhook(d: DepsCrm, conector: Conector, p: PedidoWebhook): Promise<RespostaWebhook> {
+  const w = d.adaptadores.get(conector)?.webhook
+  if (!w) return { situacao: 'desconhecido' }
+  if (!(await w.verificar(p, { hmac: (o) => conferirHmac(d.segredos, conector, o) }))) return { situacao: 'assinatura' }
+  let itens: ItemEntrada[]
+  try {
+    itens = w.extrair(p)
+  } catch (e) {
+    if (e instanceof z.ZodError || e instanceof SyntaxError) return { situacao: 'formato' }
+    throw e
+  }
+  let recebidos = 0
+  for (const ref of new Set(itens.map((i) => i.ref_canal))) {
+    const dele = itens.filter((i) => i.ref_canal === ref)
+    // Número que não é nosso (desligado, de outro ambiente): responde ok e não guarda nada.
+    const [c] = await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_canal_por_ref(${conector}, ${ref})`)
+    if (!c) continue
+    recebidos += await comEscritorio(d.sql, String(c.escritorio_id), (tx) => guardarItens(tx, String(c.escritorio_id), String(c.canal_id), conector, dele))
+  }
+  return { situacao: 'ok', recebidos }
+}
+
+/** Grava o que chegou, bruto. Repetido só conta. Devolve quantos eram novos. */
+export async function guardarItens(tx: Tx, escritorio_id: string, canal_id: string, conector: Conector, itens: ItemEntrada[]): Promise<number> {
+  let novos = 0
+  for (const i of itens) {
+    const [r] = await tx`
+      insert into webhook_recebido (escritorio_id, canal_id, conector, id_externo, tipo, chave_ordem, ocorrido_em, conteudo)
+      values (${escritorio_id}, ${canal_id}, ${conector}, ${i.id_externo.slice(0, 500)}, ${i.tipo}, ${i.chave_ordem.slice(0, 500)}, ${i.ocorrido_em}, ${i.conteudo.replaceAll('\\u0000', '')}::text::jsonb)
+      on conflict (escritorio_id, canal_id, id_externo) do update set repeticoes = webhook_recebido.repeticoes + 1 returning repeticoes`
+    if (Number(r!.repeticoes) === 0) novos++
+  }
+  return novos
+}
+
+/* ---------- Processar em ordem ---------- */
+
+/** Uma volta da entrada. Chaves diferentes em paralelo; a mesma chave, uma por vez e em ordem. */
+export async function processarEntradas(d: DepsCrm, limite = 40): Promise<number> {
+  const chaves = await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_entradas_pendentes(${limite})`)
+  let feitas = 0
+  const fila = [...chaves]
+  await Promise.all(
+    Array.from({ length: Math.min(4, fila.length) }, async () => {
+      for (let k = fila.shift(); k; k = fila.shift()) {
+        for (let n = 0; n < 20; n++) {
+          if (!(await processarProxima(d, String(k.escritorio_id), String(k.canal_id), String(k.chave_ordem)))) break
+          feitas++
+        }
+      }
+    }),
+  )
+  return feitas
+}
+
+interface Linha {
+  id: string
+  tipo: string
+  conteudo: unknown
+  tentativas: number
+  pronta: boolean
+}
+const primeira = (tx: Tx, canal_id: string, chave: string) =>
+  tx<Linha[]>`select id, tipo, conteudo, tentativas, processar_em <= now() as pronta from webhook_recebido where canal_id = ${canal_id} and chave_ordem = ${chave} and situacao = 'pendente' order by ocorrido_em, id limit 1`
+
+/** Espera por outra coisa que ainda não chegou (o aviso veio antes da mensagem). */
+class Depois extends Error {}
+
+async function processarProxima(d: DepsCrm, escritorio_id: string, canal_id: string, chave: string): Promise<boolean> {
+  const previa = await comEscritorio(d.sql, escritorio_id, async (tx) => {
+    const [l] = await primeira(tx, canal_id, chave)
+    if (!l?.pronta) return null
+    const [k] = await tx`select telefone from contato_canal where canal_id = ${canal_id} and chat_id = ${chave.replace(/^chat:/, '')}`
+    return { l, canal: await lerCanal(tx, canal_id), visto: Boolean(k) }
+  })
+  if (!previa) return false
+  const { l, canal } = previa
+  let falha: Error | null = null
+  let motivo: string | null = null
+  try {
+    const a = adaptadorDe(d, canal)
+    const ev = a.normalizar({ tipo: l.tipo, conteudo: l.conteudo })
+    // O WhatsApp pode trazer só o id interno (LID): o telefone sai do gateway, fora da transação.
+    if (ev?.tipo === 'mensagem' && !ev.telefone && a.telefoneDe && !previa.visto) ev.telefone = await a.telefoneDe(contextoDoCanal(d, canal), ev.chat_id).catch(() => null)
+    const feito = await comEscritorio(d.sql, escritorio_id, async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended(${`crm|${escritorio_id}|${canal_id}|${ev?.tipo === 'mensagem' ? `chat:${ev.chat_id}` : chave}`}, 0))`
+      const [atual] = await primeira(tx, canal_id, chave)
+      if (atual?.id !== l.id) return false
+      motivo = ev ? await aplicar(d, tx, await lerCanal(tx, canal_id), ev, l.tentativas) : 'sem conteúdo para o CRM'
+      await tx`update webhook_recebido set situacao = ${motivo ? 'ignorado' : 'processado'}, motivo = ${motivo}, processado_em = now(), tentativas = tentativas + 1 where id = ${l.id}`
+      return true
+    })
+    return feito
+  } catch (e) {
+    falha = e as Error
+  }
+  const formato = falha instanceof z.ZodError
+  const desistir = formato || l.tentativas + 1 >= (falha instanceof Depois ? 5 : TENTATIVAS)
+  await comEscritorio(d.sql, escritorio_id, async (tx) => {
+    const texto = formato ? `ESQUEMA_EXTERNO: ${(falha as z.ZodError).issues.slice(0, 3).map((i) => i.path.join('.')).join(', ')}` : cortar(falha!.message, 300)
+    await tx`
+      update webhook_recebido set tentativas = tentativas + 1, motivo = ${texto}, situacao = ${desistir ? (falha instanceof Depois ? 'ignorado' : 'falhou') : 'pendente'},
+        processado_em = case when ${desistir} then now() end, processar_em = now() + make_interval(secs => ${Math.min(2 ** (l.tentativas + 1), 120)}) where id = ${l.id} and situacao = 'pendente'`
+    // Mensagem de cliente que não entrou não pode sumir em silêncio.
+    if (desistir && !(falha instanceof Depois) && (l.tipo === 'message' || l.tipo === 'email'))
+      await avisar(tx, escritorio_id, await gestores(tx, [canal.setor_entrada_id]), { categoria: 'canal', prioridade: 'alta', titulo: `${canal.nome}: uma mensagem não pôde ser lida`, corpo: 'O conteúdo está guardado e pode ser reprocessado. Confira o aparelho para não deixar o cliente sem resposta.', setor_id: canal.setor_entrada_id, acao: { tela: 'crm.numeros', canal_id } })
+  })
+  return desistir
+}
+
+/** Aplica um evento do canal. Devolve o motivo quando não há o que fazer com ele. */
+async function aplicar(d: DepsCrm, tx: Tx, canal: Canal, ev: EventoCanal, tentativas: number): Promise<string | null> {
+  if (ev.tipo === 'mensagem') return ev.de_mim ? mensagemNossa(d, tx, canal, ev, tentativas) : mensagemDoCliente(d, tx, canal, ev)
+  if (ev.tipo === 'sessao') {
+    // Avisos de sessão podem chegar fora de ordem: só vale o que for mais novo que a situação atual.
+    if (['pausado', 'desligado', 'nao_conectado'].includes(canal.situacao)) return 'canal parado pelo escritório'
+    const [t] = await tx`select max(ocorrido_em) as em from webhook_recebido where canal_id = ${canal.id} and chave_ordem = 'sessao' and situacao = 'processado'`
+    if (t?.em && new Date(t.em) > ev.em) return 'aviso antigo da sessão'
+    await mudarSituacao(d, tx, canal, ev.situacao, ev.motivo)
+    if (ev.restricao) await restringir(d, tx, canal, ev.restricao.codigo, ev.restricao.ate)
+    return null
+  }
+  const [m] = await tx`
+    select m.id, m.corpo, m.status_entrega, m.conversa_id, m.autor_id, m.autor_tipo, m.extras from mensagem m where m.canal_id = ${canal.id} and m.id_externo = ${ev.id}
+    union all select m.id, m.corpo, m.status_entrega, m.conversa_id, m.autor_id, m.autor_tipo, m.extras from mensagem m where ${ev.tipo === 'entrega' ? ev.referencia : null}::text is not null and m.id = ${ev.tipo === 'entrega' ? ev.referencia : null} and m.canal_id = ${canal.id}
+    limit 1`
+  if (!m) throw new Depois('A mensagem deste aviso ainda não chegou.')
+  if (ev.tipo === 'apagada') {
+    // Apagou no aparelho: aqui fica, riscada, com o texto original (decisão do dono).
+    await tx`update mensagem set apagada_no_canal_em = coalesce(apagada_no_canal_em, ${ev.em}) where id = ${m.id}`
+    return null
+  }
+  if (ev.tipo === 'editada') {
+    const versoes = [...((m.extras as { versoes?: unknown[] } | null)?.versoes ?? []), { corpo: m.corpo, ate: ev.em.toISOString() }]
+    await tx`update mensagem set corpo = ${ev.texto}, editada_em = ${ev.em}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ versoes } as never)} where id = ${m.id}`
+    return null
+  }
+  await confirmarEntrega(d, tx, { mensagem_id: String(m.id), id_externo: ev.id, situacao: ev.situacao, erro: ev.erro, em: ev.em })
+  return null
+}
+
+const ORDEM_ENTREGA = ['enviada', 'entregue', 'lida']
+/** A situação só anda para a frente: "lida" que chega antes de "entregue" não volta atrás. */
+export async function confirmarEntrega(d: DepsCrm, tx: Tx, e: { mensagem_id: string; id_externo: string; situacao: 'enviada' | 'entregue' | 'lida' | 'falhou'; erro: { codigo: string; mensagem: string } | null; em: Date }) {
+  const [m] = await tx`select id, escritorio_id, status_entrega, conversa_id, autor_id, autor_tipo from mensagem where id = ${e.mensagem_id} for update`
+  if (!m) return
+  const antes = ORDEM_ENTREGA.indexOf(String(m.status_entrega ?? ''))
+  if (e.situacao === 'falhou' ? antes >= 1 : ORDEM_ENTREGA.indexOf(e.situacao) <= antes) return
+  await tx`update mensagem set status_entrega = ${e.situacao}, id_externo = coalesce(id_externo, ${e.id_externo}), enviada_em = coalesce(enviada_em, ${e.em}) where id = ${m.id}`
+  await tx`update entrega_mensagem set estado = ${e.situacao === 'falhou' ? 'falhou' : 'enviada'}, erro_codigo = ${e.erro?.codigo ?? null}, erro_mensagem = ${e.erro?.mensagem ?? null} where mensagem_id = ${m.id}`
+  if (e.situacao === 'falhou') return avisarFalha(d, tx, String(m.id), e.erro ?? { codigo: 'FALHOU', mensagem: 'A mensagem não foi entregue.' })
+  if (e.situacao !== 'enviada' && antes < 1) await d.eventos.gravar(tx, ctxSistema(String(m.escritorio_id), 'Canais'), { nome: 'mensagem.entregar', ferramenta: 'mensagem.entregar', nivel: 'executar', resultado: 'ok', texto: 'Mensagem entregue ao cliente', resultado_ref: String(m.id), argumentos_resumo: { conversa_id: m.conversa_id } })
+}
+
+/** Quem escreveu precisa saber que não chegou; sem pessoa por trás, avisa o responsável da conversa. */
+export async function avisarFalha(d: DepsCrm, tx: Tx, mensagem_id: string, erro: { codigo: string; mensagem: string }) {
+  const [m] = await tx`select m.id, m.escritorio_id, m.autor_tipo, m.autor_id, m.conversa_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
+  if (!m) return
+  await d.eventos.gravar(tx, ctxSistema(String(m.escritorio_id), 'Canais'), { nome: 'mensagem.falhar', ferramenta: 'mensagem.entregar', nivel: 'executar', resultado: 'erro', texto: `Mensagem não entregue: ${erro.mensagem}`, cliente_id: m.cliente_id, setor: m.setor_id, resultado_ref: mensagem_id, argumentos_resumo: { conversa_id: m.conversa_id, codigo: erro.codigo } })
+  let quem: (string | null)[] = [m.autor_tipo === 'usuario' ? (m.autor_id as string | null) : (m.responsavel_id as string | null)]
+  if (!quem[0]) quem = await gestores(tx, [String(m.setor_id)])
+  await avisar(tx, String(m.escritorio_id), quem, { categoria: 'conversa', prioridade: 'alta', titulo: 'Mensagem não entregue', corpo: erro.mensagem, cliente_id: m.cliente_id, setor_id: m.setor_id, acao: { tela: 'crm.conversa', conversa_id: m.conversa_id, mensagem_id } })
+}
+
+type Mensagem = Extract<EventoCanal, { tipo: 'mensagem' }>
+const NOME_DA_MIDIA = (mime: string | null) => (mime?.startsWith('image/') ? 'imagem' : mime?.startsWith('audio/') ? 'áudio' : mime?.startsWith('video/') ? 'vídeo' : 'arquivo')
+/** O texto da mensagem; só com mídia, diz o que veio (a triagem e a lista leem o corpo). */
+const corpoDe = (m: Mensagem) => m.texto.trim() || m.midias.map((x) => `[${NOME_DA_MIDIA(x.mime)}${x.nome ? `: ${x.nome}` : ''}]`).join(' ')
+
+async function guardarMidias(d: DepsCrm, tx: Tx, escritorio_id: string, mensagem_id: string, m: Mensagem) {
+  // O arquivo desce à parte: mídia lenta ou quebrada nunca segura a mensagem.
+  for (const [indice] of m.midias.entries()) await enfileirar(d.boss, tx, FILA_MIDIA, { escritorio_id, mensagem_id, indice }, { singleton: `${mensagem_id}:${indice}` })
+}
+const extrasDe = (m: Mensagem) => ({ ...(m.midias.length ? { midias: m.midias.map((x) => ({ ...x, estado: 'baixando' })) } : {}), ...(m.email ? { assunto: m.email.assunto, rfc_id: m.email.rfc_id } : {}), ...(m.responde_a ? { responde_a: m.responde_a } : {}) })
+
+/** Eco do que mandamos, ou mensagem escrita direto no aparelho ou no webmail do escritório. */
+async function mensagemNossa(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem, tentativas: number): Promise<string | null> {
+  const [ja] = await tx`select id from mensagem where canal_id = ${canal.id} and id_externo = ${m.id}`
+  const confirmar = (mensagem_id: string) => confirmarEntrega(d, tx, { mensagem_id, id_externo: m.id, situacao: 'enviada', erro: null, em: m.em })
+  if (ja) {
+    await confirmar(String(ja.id))
+    return 'eco da nossa mensagem'
+  }
+  if (m.pela_api) {
+    const [nossa] = m.referencia
+      ? await tx`select id from mensagem where id = ${m.referencia} and canal_id = ${canal.id}`
+      : await tx`
+          select m.id from entrega_mensagem e join mensagem m on m.id = e.mensagem_id join conversa c on c.id = e.conversa_id join contato_canal k on k.canal_id = e.canal_id and k.identidade_id = c.identidade_id
+          where e.canal_id = ${canal.id} and e.estado in ('enviando', 'em_duvida') and k.chat_id = ${m.chat_id} and coalesce(m.corpo, '') = ${m.texto} order by e.criado_em limit 1`
+    if (nossa) {
+      await tx`update mensagem set id_externo = ${m.id} where id = ${nossa.id}`
+      await confirmar(String(nossa.id))
+      return 'eco da nossa mensagem'
+    }
+    if (tentativas < 2) throw new Depois('O envio desta mensagem ainda não terminou de gravar.')
+  }
+  const contato = await resolverContato(d, tx, canal, { chat_id: m.chat_id, telefone: m.telefone, nome: null }, null)
+  if (contato.bloqueada) return 'contato bloqueado'
+  let c = (await conversaDaMensagem(tx, canal, contato, m)).conversa
+  if (!c || c.status === 'resolvida')
+    c = c ? await reabrir(d, tx, c) : await criarConversa(tx, { canal, setor_id: canal.modo === 'setor' ? canal.setores_atendidos[0]! : canal.setor_entrada_id, ...contato, assunto: m.email?.assunto, fio: m.email?.fio })
+  // Alguém do escritório assumiu pelo aparelho: o robô sai de cena.
+  await interromperFluxo(tx, c.id)
+  const id = await gravarMensagem(tx, canal.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: ehEmail(canal) ? 'email' : 'whatsapp', autor_tipo: 'usuario', autor_id: null, corpo: corpoDe(m), canal_id: canal.id, id_externo: m.id, origem_externa: true, status_entrega: 'enviada', em: m.em, extras: { ...extrasDe(m), quem_fala: ehEmail(canal) ? 'E-mail do escritório' : 'Celular do escritório', tipo: 'pelo_aparelho' } })
+  await tx`update conversa set status = case when status = 'nova' then 'em_atendimento' else status end, etiquetas = case when 'triada' = any(etiquetas) then etiquetas else array_append(etiquetas, 'triada') end where id = ${c.id}`
+  await guardarMidias(d, tx, canal.escritorio_id, id, m)
+  return null
+}
+
+async function reabrir(d: DepsCrm, tx: Tx, c: Conversa): Promise<Conversa> {
+  const responsavel_id = await responsavelValido(tx, c)
+  const [r] = await tx`update conversa set status = ${responsavel_id ? 'em_atendimento' : 'nova'}, responsavel_id = ${responsavel_id}, resolvida_em = null, motivo_resolucao = null, aguardando_ate = null where id = ${c.id} returning *`
+  await d.eventos.gravar(tx, ctxSistema(c.escritorio_id), { nome: 'conversa.reabrir', ferramenta: 'conversa.reabrir', nivel: 'executar', resultado: 'ok', texto: 'Conversa reaberta por mensagem nova', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: c.id })
+  return r as unknown as Conversa
+}
+
+/**
+ * A conversa a que a mensagem pertence: a citada na resposta; o mesmo fio de e-mail; a aberta do
+ * contato neste número (várias: a do assunto; empate, a última, com aviso e `mensagem.mover`); ou a
+ * resolvida há pouco. Resolvida por transferência leva à que nasceu dela.
+ */
+async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Mensagem): Promise<{ conversa: Conversa | null; duvida: boolean; anterior: string | null }> {
+  const nada = { conversa: null, duvida: false, anterior: null }
+  if (m.email) {
+    const [c] = await tx`select * from conversa where canal_id = ${canal.id} and fio_externo = ${m.email.fio} and arquivado_em is null order by ultima_mensagem_em desc limit 1 for update`
+    if (!c) return nada
+    const viva = c.status !== 'resolvida' || new Date(c.resolvida_em ?? c.ultima_mensagem_em) > new Date(Date.now() - REABRIR_DIAS * 86_400_000)
+    return viva ? { conversa: c as unknown as Conversa, duvida: false, anterior: null } : { ...nada, anterior: String(c.id) }
+  }
+  if (m.responde_a) {
+    const [c] = await tx`select c.* from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
+    if (c) return { conversa: c as unknown as Conversa, duvida: false, anterior: null }
+  }
+  const l = (await tx`select * from conversa where canal_id = ${canal.id} and identidade_id = ${contato.identidade_id} and arquivado_em is null order by ultima_mensagem_em desc, id desc limit 10 for update`) as unknown as (Conversa & { resolvida_em: Date | null })[]
+  const abertas = l.filter((c) => c.status !== 'resolvida')
+  if (abertas.length === 1) return { conversa: abertas[0]!, duvida: false, anterior: null }
+  if (abertas.length > 1) {
+    const palavras = setoresPorPalavras(m.texto) as string[]
+    const doAssunto = abertas.filter((c) => palavras.includes(c.setor_id))
+    return doAssunto.length === 1 ? { conversa: doAssunto[0]!, duvida: false, anterior: null } : { conversa: abertas[0]!, duvida: true, anterior: null }
+  }
+  const ultima = l.find((c) => c.motivo_resolucao !== 'transferida')
+  if (!ultima) return nada
+  // Número de setor: sete dias (4.4). Compartilhado: um dia (A.4); depois disso, o assunto é outro.
+  const prazo = canal.modo === 'setor' ? REABRIR_DIAS * 24 : 24
+  const em = new Date(ultima.resolvida_em ?? ultima.ultima_mensagem_em)
+  return em > new Date(Date.now() - prazo * 3_600_000) && ultima.motivo_resolucao !== 'spam' ? { conversa: ultima, duvida: false, anterior: null } : { ...nada, anterior: ultima.id }
+}
+
+async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem): Promise<string | null> {
+  const [ja] = await tx`select 1 from mensagem where canal_id = ${canal.id} and id_externo = ${m.id}`
+  if (ja) return 'mensagem repetida'
+  const email = ehEmail(canal)
+  const contato = await resolverContato(d, tx, canal, { chat_id: m.chat_id, telefone: m.telefone, nome: m.nome }, m.em)
+  // Bloqueado: fica guardado no bruto; sem conversa, sem aviso e sem custo de IA (5.5).
+  if (contato.bloqueada) return 'contato bloqueado'
+  const escolha = await conversaDaMensagem(tx, canal, contato, m)
+  let c = escolha.conversa
+  const nova = !c
+  if (c?.status === 'resolvida') c = await reabrir(d, tx, c)
+  if (!c) {
+    // Desconhecido em número de setor vai ao Gestão e Atendimento na hora (5.2).
+    const setor_id = canal.modo === 'setor' && (contato.conhecido || email) ? canal.setores_atendidos[0]! : canal.setor_entrada_id
+    c = await criarConversa(tx, { canal, setor_id, ...contato, anterior_id: escolha.anterior, assunto: m.email?.assunto, fio: m.email?.fio, responsavel_id: canal.modo === 'setor' ? await responsavelDaCarteira(tx, contato.cliente_id, setor_id) : null, origem: canal.modo === 'setor' ? 'regra' : null, etiquetas: canal.modo === 'setor' ? ['triada', ...(contato.lead_id ? ['lead'] : [])] : [] })
+  } else if (c.status === 'aguardando_cliente') {
+    // A volta do cliente encerra a espera. A triagem usa este status entre as perguntas dela.
+    const [r] = await tx`update conversa set status = ${c.responsavel_id ? 'em_atendimento' : 'nova'}, aguardando_ate = null where id = ${c.id} returning *`
+    c = r as unknown as Conversa
+  }
+  // O relógio do provedor tem segundos: a mensagem que cruzou com a nossa fica depois dela.
+  const [cruzou] = await tx`select max(criado_em) + interval '1 millisecond' as em from mensagem where conversa_id = ${c.id} and direcao = 'saida' and criado_em > ${m.em} and criado_em < ${m.em}::timestamptz + interval '5 seconds'`
+  const id = await gravarMensagem(tx, canal.escritorio_id, { conversa_id: c.id, direcao: 'entrada', canal: email ? 'email' : 'whatsapp', autor_tipo: 'pessoa', autor_id: contato.pessoa_id, corpo: corpoDe(m), canal_id: canal.id, id_externo: m.id, em: cruzou?.em ? new Date(cruzou.em) : m.em, extras: { ...extrasDe(m), ...(escolha.duvida ? { conversa_em_duvida: true } : {}) } })
+  await guardarMidias(d, tx, canal.escritorio_id, id, m)
+  await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'mensagem.receber', ferramenta: 'mensagem.receber', nivel: 'executar', resultado: 'ok', texto: `Mensagem recebida por ${canal.nome}`, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: id, argumentos_resumo: { conversa_id: c.id, canal_id: canal.id, midias: m.midias.length } })
+
+  if (!email && ehOptOut(m.texto)) {
+    await tx`update identidade set opt_out_em = coalesce(opt_out_em, now()), opt_out_texto = ${cortar(m.texto, 60)} where id = ${contato.identidade_id}`
+    if (!contato.opt_out) await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'opt_in.revogar', ferramenta: 'opt_in.revogar', nivel: 'executar', resultado: 'ok', texto: 'O contato pediu para não receber mais avisos', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: contato.identidade_id, argumentos_resumo: { canal_id: canal.id, origem: 'mensagem' } })
+    await interromperFluxo(tx, c.id)
+    return null
+  }
+  if (email) {
+    await avisarResponsavel(tx, c, 'E-mail novo na conversa', m.email?.assunto)
+    await enfileirar(d.boss, tx, FILA_EMAIL_TRIAR, { escritorio_id: canal.escritorio_id, mensagem_id: id }, { singleton: id, depois: m.midias.length ? 20 : 2 })
+    return null
+  }
+
+  if (c.no_fluxo && (await avancarFluxo(d, tx, c, canal, { tipo: 'mensagem', texto: m.texto }))) return null
+  const esperaTriagem = canal.modo === 'compartilhado' && !c.responsavel_id && c.setor_id === canal.setor_entrada_id && !c.etiquetas.includes('triada')
+  if (esperaTriagem) {
+    const forma = await triagemDo(tx, canal)
+    if (forma === 'integrante') {
+      await enfileirar(d.boss, tx, FILA_TRIAR, { escritorio_id: canal.escritorio_id, conversa_id: c.id }, { depois: Math.max(1, d.config.juntar_mensagens_s) })
+      return null
+    }
+    if (forma === 'menu') {
+      const contexto = canal.quem_passa_pelo_menu === 'por_contexto' ? await setorPeloContexto(tx, contato, canal) : null
+      if (contexto) c = await rotear(d, tx, ctxSistema(canal.escritorio_id), c, { setor: contexto.setor, origem: 'regra' })
+      else if (canal.quem_passa_pelo_menu === 'desconhecidos' && contato.conhecido) await tx`update conversa set etiquetas = array_append(etiquetas, 'triada') where id = ${c.id}`
+      else {
+        // Quem parou aqui sem escolher (tempo esgotado) recomeça o fluxo.
+        await iniciarFluxo(d, tx, c, canal)
+        return null
+      }
+    }
+  }
+  await avisarForaDoHorario(d, tx, await lerConversa(tx, c.id), canal, await lerEscritorio(tx))
+  await avisarResponsavel(tx, c, nova ? 'Conversa nova para você' : 'Mensagem nova na conversa', m.texto)
+  return null
+}

@@ -83,6 +83,12 @@ const requisicoes = new AsyncLocalStorage<Requisicao>()
 export const comRequisicao = <T>(r: Requisicao, fn: () => Promise<T>) => requisicoes.run(r, fn)
 export const requisicaoAtual = () => requisicoes.getStore() ?? null
 
+/**
+ * Para as funções que atravessam escritórios (`heild_interno.crm_*`, só ids): roda como o papel da API
+ * num escritório que não existe, e a RLS não deixa ver mais nada.
+ */
+export const semEscritorio = <T>(d: Pick<DepsCrm, 'sql'>, fn: (tx: Tx) => Promise<T>) => comEscritorio(d.sql, '(nenhum)', fn)
+
 export const ctxSistema = (escritorio_id: string, nome = 'Atendimento automático'): ContextoExec => ({ escritorio_id, origem: 'evento', ator: { tipo: 'sistema', nome } })
 
 /* ---------- Ferramenta do CRM ---------- */
@@ -158,6 +164,9 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
   const carregar = async (tx: Tx, e: z.output<E>, ctx: ContextoExec) => (o.carregar ? o.carregar(tx, e, ctx) : { alvo: {} as Alvo, s: null as S })
 
   const autorizar = (ctx: ContextoExec, e: z.output<E>, alvo: Alvo, s: S) => {
+    // O catálogo expõe `conversa.responder` e `conversa.criar` ao cliente (o chat do app dele), sem olhar
+    // de quem é a conversa. A caixa do CRM é só da equipe: a conta de cliente não entra por aqui.
+    if (ctx.ator.tipo === 'pessoa_cliente') throw new ErroPermissao(o.nome, 'O atendimento do escritório não está disponível na conta de cliente.')
     const dec = autorizarFerramenta(ctx, meta, alvo)
     if (!dec.permitido) throw new ErroPermissao(o.nome, dec.motivo)
     o.conferir?.(ctx, e, s)

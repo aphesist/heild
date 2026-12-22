@@ -139,9 +139,9 @@ export function criarHttp(o: OpcoesHttp): ContextoCanal['http'] {
     } catch (e) {
       throw e instanceof ErroConector ? e : new ErroEmDuvida(`${url.host} cortou a resposta.`)
     }
-    const cabecalhos: Record<string, string> = {}
-    r.headers.forEach((v, k) => (cabecalhos[k] = v))
-    return { status: r.status, cabecalhos, corpo: Buffer.concat(partes) }
+    const vieram: Record<string, string> = {}
+    r.headers.forEach((v, k) => (vieram[k] = v))
+    return { status: r.status, cabecalhos: vieram, corpo: Buffer.concat(partes) }
   }
   const renovar = async (url_token: string) => {
     const refresh = await segredo('refresh_token')
