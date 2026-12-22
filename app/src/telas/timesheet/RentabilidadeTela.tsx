@@ -41,6 +41,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
   const linhas = useMemo(() => (custoHora ? rentabilidadeDe(ts, competencia, pacote, soMedidas, custoHora, custoBpo) : []), [ts, competencia, pacote, soMedidas, custoHora, custoBpo])
   const filtradas = linhas.filter((l) => (grupo === 'todos' || ts.clientes.find((c) => c.id === l.cliente_id)?.extras?.grupo === grupo) && (setor === 'todos' || l.porSetor.some((p) => p.nome === setor)))
   const comContrato = filtradas.filter((l) => l.margem != null)
+  const semContrato = filtradas.filter((l) => l.margem == null)
   const honorarios = comContrato.reduce((s, l) => s + l.honorario!, 0)
   const custoTotal = comContrato.reduce((s, l) => s + l.custo, 0)
   const deficit = comContrato.filter((l) => l.deficitario)
@@ -121,14 +122,14 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                     selecionado={escolhido?.nome}
                     onSelecionar={(n) => setSel(filtradas.find((l) => l.nome === n)?.cliente_id ?? null)}
                   />
-                  {filtradas.some((l) => l.margem == null) && (
+                  {semContrato.length > 0 && (
                     <p className="text-muted-foreground text-xs" data-testid="ts-sem-contrato">
                       Sem contrato estruturado (honorário não informado, margem em branco):{' '}
-                      {filtradas
-                        .filter((l) => l.margem == null)
+                      {semContrato
+                        .slice(0, 5)
                         .map((l) => `${l.nome}, ${String(l.horas).replace('.', ',')} h`)
                         .join('; ')}
-                      .
+                      {semContrato.length > 5 && ` e mais ${semContrato.length - 5}`}.
                     </p>
                   )}
                 </Caixa>
@@ -164,7 +165,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                       )}
                     </Caixa>
                     {/* T-3: de lg a xl, custo e setores lado a lado sob a margem; no xl, em pilha ao lado dela. */}
-                    <div className="grid gap-4 lg:grid-cols-2 lg:items-start xl:flex xl:flex-col">
+                    <div className="grid gap-4 lg:grid-cols-2 lg:items-start xl:flex xl:flex-col xl:items-stretch">
                       <Caixa>
                         <Pergunta
                           acao={
@@ -189,7 +190,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                           ))}
                         </dl>
                         {!!escolhido.horasExtra && <p className="text-muted-foreground text-xs">{String(escolhido.horasExtra).replace('.', ',')} h de serviço extra (C2-25): entram no custo e vão para a comanda do Financeiro, que fatura à parte.</p>}
-                        {escolhido.horasEstimadas > 0 && <p className="text-muted-foreground text-xs">Inclui {String(escolhido.horasEstimadas).replace('.', ',')} h estimadas {soMedidas ? '(tiradas pelo filtro)' : ''}.</p>}
+                        {escolhido.horasEstimadas > 0 && <p className="text-muted-foreground text-xs">Inclui {String(escolhido.horasEstimadas).replace('.', ',')} h estimadas{soMedidas ? ' (tiradas pelo filtro)' : ''}.</p>}
                       </Caixa>
                       <Caixa>
                         <Pergunta>Em que setores foram as horas?</Pergunta>

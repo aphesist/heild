@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils'
 // S06b · Lançamento manual de tempo, ao lado da captura automática: formulário, cronômetro,
 // duplicar, repetir o de ontem e o tempo padrão do que é feito por fora.
 import { ClockCounterClockwiseIcon, CopyIcon, PlayIcon, StopIcon, TrashIcon, WarningIcon } from '@phosphor-icons/react'
@@ -111,7 +112,7 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
       onFechar={onFechar}
       titulo={editar ? 'Editar lançamento' : 'Lançar tempo'}
       descricao={editar ? `Lançamento manual de ${rotuloDia(diaDe(editar.inicio))}. Editar cria uma versão nova; a anterior fica no histórico.` : 'Para o que foi feito fora do sistema. Fica marcado como lançamento manual, separado do que a captura registrou sozinha.'}
-      acao={editar ? 'Salvar versão' : precisaEscolher ? 'Escolha o que fazer com a sobreposição' : 'Lançar'}
+      acao={editar ? 'Salvar versão' : precisaEscolher ? 'Escolha o que fazer' : 'Lançar'}
       acaoDesabilitada={!!erroTempo || !!erroQue || precisaEscolher}
       onAcao={salvar}
       secundaria={
@@ -177,17 +178,22 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
         <div className="bg-warning/10 flex flex-col gap-2 rounded-lg px-3 py-2.5 text-sm" data-testid="ts-sobreposicao">
           <span className="flex items-start gap-2">
             <WarningIcon weight="fill" className="text-warning mt-0.5 size-4 shrink-0" />
-            Cruza {cruzam.length === 1 ? 'uma sessão já capturada' : `${cruzam.length} sessões já capturadas`}: {cruzam.map((c) => `${hm(c.inicio)}–${hm(c.fim)} ${c.atividade_id ?? ''} ${c.rotulo}`).join('; ')}. O que fazer?
+            Cruza {cruzam.length === 1 ? 'uma sessão já capturada' : `${cruzam.length} sessões já capturadas`}: {cruzam.slice(0, 3).map((c) => `${hm(c.inicio)}–${hm(c.fim)} ${c.atividade_id ?? ''} ${c.rotulo}`).join('; ')}{cruzam.length > 3 ? ` e mais ${cruzam.length - 3}` : ''}. O que fazer?
           </span>
-          <Segmentado
-            rotulo="Sobreposição"
-            valor={sobreposicao ?? ('' as never)}
-            onMudar={(v) => setSobreposicao(v)}
-            opcoes={[
-              { valor: 'manter', rotulo: 'Manter as duas (fica marcado)' },
-              { valor: 'substituir', rotulo: 'O meu substitui a capturada' },
-            ]}
-          />
+          {/* Duas frases inteiras não cabem numa pílula: opções em lista, uma por linha. */}
+          <div role="radiogroup" aria-label="Sobreposição" className="flex flex-col gap-1.5">
+            {(
+              [
+                ['manter', 'Manter as duas (fica marcado)'],
+                ['substituir', 'O meu substitui a capturada'],
+              ] as const
+            ).map(([v, rotulo]) => (
+              <label key={v} className={cn('bg-surface flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2', sobreposicao === v && 'border-foreground/60')}>
+                <input type="radio" name="ts-sobreposicao" className="accent-foreground size-4 shrink-0" checked={sobreposicao === v} onChange={() => setSobreposicao(v)} />
+                {rotulo}
+              </label>
+            ))}
+          </div>
         </div>
       )}
       {editar && (
@@ -300,7 +306,7 @@ export function SemanaManual({ dias, onLancar, onAbrir }: { dias: string[]; onLa
             <tr className="text-muted-foreground text-left text-xs">
               <th className="pb-1.5 font-medium">Cliente · atividade</th>
               {dias.map((d) => (
-                <th key={d} className="pb-1.5 text-right font-medium">
+                <th key={d} className="pb-1.5 pl-3 text-right font-medium whitespace-nowrap">
                   {rotuloDia(d)}
                 </th>
               ))}
@@ -313,14 +319,18 @@ export function SemanaManual({ dias, onLancar, onAbrir }: { dias: string[]; onLa
               const daLinha = manuais.filter((s) => `${s.cliente_id ?? ''}|${s.atividade_id ?? ''}|${s.rotulo}` === k)
               return (
                 <tr key={k}>
-                  <td className="py-1.5 pr-2">
-                    <span className="block truncate">{ts.nomeCliente(cid || null)}</span>
-                    <span className="text-muted-foreground block truncate text-xs">{rot}</span>
+                  <td className="w-36 max-w-36 py-1.5 sm:w-full sm:max-w-0 pr-3">
+                    <span className="block truncate" title={ts.nomeCliente(cid || null)}>
+                      {ts.nomeCliente(cid || null)}
+                    </span>
+                    <span className="text-muted-foreground block truncate text-xs" title={rot}>
+                      {rot}
+                    </span>
                   </td>
                   {dias.map((d) => {
                     const doDia = daLinha.filter((s) => diaDe(s.inicio) === d)
                     return (
-                      <td key={d} className="py-1.5 text-right tabular-nums">
+                      <td key={d} className="py-1.5 pl-3 text-right whitespace-nowrap tabular-nums">
                         {doDia.length ? (
                           <button type="button" className="cursor-pointer hover:underline" onClick={() => onAbrir(doDia[0])}>
                             {fmtH(total(doDia))}

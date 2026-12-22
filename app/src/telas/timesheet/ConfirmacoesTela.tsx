@@ -1,6 +1,6 @@
 import { CheckIcon, ClockIcon, UserIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { useAcao } from '@/components/kit'
+import { ListaComTeto, useAcao } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -45,7 +45,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   const doMeuSetor = (s?: string | null) => !setores || (!!s && setores.includes(s))
   const semPessoa = ts.itens.filter((i) => i.tipo === 'foi_voce' && doMeuSetor(i.setor_id) && (i.usuario_id == null || i.atribuido_a))
   const pessoas = ts.pessoasDoSetor(setores ?? ts.permissoes.gere)
-  const pendPorPessoa = pessoas.map((p) => ({ nome: p.nome, n: pendentesDe(ts.itens, p.id).filter((i) => doMeuSetor(i.setor_id)).length })).sort((a, b) => b.n - a.n)
+  const pendPorPessoa = pessoas.map((p) => ({ id: p.id, nome: p.nome, n: pendentesDe(ts.itens, p.id).filter((i) => doMeuSetor(i.setor_id)).length })).sort((a, b) => b.n - a.n)
   // A equipe confirma em dia? (30 dias): pelos itens resolvidos.
   const resolvidos = ts.itens.filter((i) => i.usuario_id && doMeuSetor(i.setor_id) && i.dia >= somarDias(HOJE_TS, -30) && ['confirmado', 'descartado', 'expirado'].includes(i.situacao))
   const quando = (i: ItemConfirmacao) => String(i.extras?.resolvido_em ?? i.atualizado_em)
@@ -80,8 +80,8 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                               <CheckIcon className={cn('mt-1 size-4 shrink-0', i.situacao === 'confirmado' ? 'text-success-text' : 'text-muted-foreground')} />
                             )}
                             <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-x-2 text-sm">
-                                <span className="tabular-nums">
+                              <div className="text-sm [&>*+*]:ml-2">
+                                <span className="whitespace-nowrap tabular-nums">
                                   {hm(i.inicio)}
                                   {i.fim && `–${hm(i.fim)}`}
                                 </span>
@@ -140,12 +140,20 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
               <Caixa>
                 <Pergunta>Arquivos sem pessoa</Pergunta>
                 <p className="text-muted-foreground -mt-1 text-xs">A nuvem não disse quem salvou. Atribua e a pessoa confirma (“foi você?”).</p>
-                <ul className="flex flex-col gap-2.5" data-testid="ts-sem-pessoa">
-                  {semPessoa.map((a) => (
-                    <li key={a.id} className="flex flex-col gap-1.5 text-sm">
-                      <span>{a.texto.replace(/^Foi você\? /, '')}</span>
+                <div data-testid="ts-sem-pessoa">
+                  <ListaComTeto
+                    itens={semPessoa}
+                    chave={(a) => a.id}
+                    teto={5}
+                    titulo="Arquivos sem pessoa"
+                    classeLista="flex flex-col gap-2.5"
+                    vazio={<p className="text-muted-foreground text-sm">Nenhum arquivo sem pessoa.</p>}
+                    render={(a) => (
+                    <div className="flex flex-col gap-1.5 text-sm">
+                      <span className="wrap-anywhere">{a.texto.replace(/^Foi você\? /, '')}</span>
                       <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                        <ClockIcon className="size-3.5" /> {rotuloDia(a.dia)} {hm(a.inicio)} · {a.sugestao?.atividade_id}
+                        <ClockIcon className="size-3.5" /> {rotuloDia(a.dia)} {hm(a.inicio)}
+                        {a.sugestao?.atividade_id && ` · ${a.sugestao.atividade_id}`}
                       </span>
                       {a.atribuido_a ? (
                         <Badge variant={a.situacao === 'confirmado' ? 'sucesso' : 'outline'}>
@@ -156,22 +164,30 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                           Atribuir
                         </Button>
                       )}
-                    </li>
-                  ))}
-                  {!semPessoa.length && <li className="text-muted-foreground text-sm">Nenhum arquivo sem pessoa.</li>}
-                </ul>
+                    </div>
+                    )}
+                  />
+                </div>
               </Caixa>
               <Caixa>
                 <Pergunta>Pendências por pessoa</Pergunta>
                 <p className="text-muted-foreground -mt-1 text-xs">Só a contagem. O conteúdo é de cada um.</p>
-                <ul className="flex flex-col gap-1.5 text-sm">
-                  {pendPorPessoa.map((p) => (
-                    <li key={p.nome} className="flex justify-between">
-                      <span>{p.nome}</span>
-                      <span className="tabular-nums">{p.n}</span>
-                    </li>
-                  ))}
-                </ul>
+                <ListaComTeto
+                  itens={pendPorPessoa}
+                  chave={(p) => p.id}
+                  teto={8}
+                  titulo="Pendências por pessoa"
+                  classeLista="flex flex-col gap-1.5 text-sm"
+                  vazio={<p className="text-muted-foreground text-sm">Ninguém neste setor.</p>}
+                  render={(p) => (
+                    <div className="flex justify-between gap-3">
+                      <span className="min-w-0 truncate" title={p.nome}>
+                        {p.nome}
+                      </span>
+                      <span className="shrink-0 tabular-nums">{p.n}</span>
+                    </div>
+                  )}
+                />
               </Caixa>
               <Caixa>
                 <Pergunta>A equipe confirma em dia? (30 dias)</Pergunta>
@@ -183,7 +199,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                   ].map((x) => (
                     <div key={x.rotulo} className="flex justify-between gap-3 py-1.5 first:pt-0 last:pb-0">
                       <dt className="text-muted-foreground">{x.rotulo}</dt>
-                      <dd className="tabular-nums">{x.valor}</dd>
+                      <dd className="shrink-0 tabular-nums">{x.valor}</dd>
                     </div>
                   ))}
                 </dl>

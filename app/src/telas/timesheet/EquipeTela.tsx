@@ -1,7 +1,7 @@
 import { ArrowSquareOutIcon, CheckIcon, LockSimpleIcon, PlugsConnectedIcon, PlusIcon, SpinnerIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useNavegacao } from '@/ambiente/loja'
-import { EstadoVazio, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
+import { EstadoVazio, ListaComTeto, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,9 @@ import { agrupar, cargaPrevista, diasAusente, doPacote, HORAS_DIA, humana, linha
 import { Amostra, Barras, Capacidade, ColunasEmpilhadas, Legenda, LinhasEmpilhadas, Pergunta } from './graficos'
 
 type Periodo = 'semana' | 'mes' | 'anterior'
+/** Quantas linhas cada bloco mostra antes do "Ver todos". */
+const TETO = 6
+const TETO_TABELA = 8
 const INICIO_MODULO = '2026-11-02'
 
 function intervalo(p: Periodo): [string, string] {
@@ -62,6 +65,8 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
   const [mapas, setMapas] = useState<ConectorCore | null>(null)
   const [lendo, setLendo] = useState<string | null>(null)
   const [vendoPessoa, setVendoPessoa] = useState<string | null>(null)
+  const [tudoCalibracao, setTudoCalibracao] = useState(false)
+  const [tudoIntegrantes, setTudoIntegrantes] = useState(false)
   const { pacote, chip } = usePacote()
   const [de, ate] = intervalo(periodo)
   const setores = setor === 'todos' ? meusSetores : [setor]
@@ -108,9 +113,10 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
       const doP = regs.filter((s) => s.usuario_dono_id === p.id)
       const tot = doP.reduce((t, s) => t + duracaoMin(s), 0)
       const manual = doP.filter((s) => s.origem === 'manual').reduce((t, s) => t + duracaoMin(s), 0)
-      return { nome: p.nome, manual, pct: tot ? Math.round((manual / tot) * 100) : 0, tot }
+      return { id: p.id, nome: p.nome, manual, pct: tot ? Math.round((manual / tot) * 100) : 0, tot }
     })
     .filter((p) => p.tot > 0)
+    .sort((a, b) => b.pct - a.pct)
   const diasP = diasUteis(de, ate)
   const capacidade = pessoas.map((p) => {
     const aus = diasAusente(ts.ausencias, p.id, de, ate)
@@ -148,7 +154,8 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
   const fila = ts.equivalencias.filter((e) => e.situacao === 'sem_equivalente')
   const concluidasSemSessao = ts.tarefas.filter((t) => t.status === 'concluida' && setores.includes(t.setor_id) && !ts.sessoes.some((s) => s.tarefa_id === t.id)).length
   const diagnostico = [
-    ...semExtensao.map((p) => ({ item: `${p.nome} sem a extensão vinculada`, impacto: 'alto' })),
+    // Até três, o nome ajuda a resolver; acima disso é uma linha só com a contagem.
+    ...(semExtensao.length > 3 ? [{ item: `${semExtensao.length} pessoas sem a extensão vinculada`, impacto: 'alto' }] : semExtensao.map((p) => ({ item: `${p.nome} sem a extensão vinculada`, impacto: 'alto' }))),
     ...(fila.length ? [{ item: `${fila.length} tipos de tarefa do core sem equivalente`, impacto: 'alto' }] : []),
     ...(concluidasSemSessao ? [{ item: `${concluidasSemSessao} tarefas concluídas sem sessão (fez e só marcou)`, impacto: 'médio' }] : []),
     ...porAtividadeEst.filter((a) => a.pct > 50).map((a) => ({ item: `${a.atividade} com ${a.pct}% estimado`, impacto: 'médio' })),
@@ -162,8 +169,8 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
   })
   const fora = pessoas.map((p) => {
     const ss = regs.filter((s) => s.usuario_dono_id === p.id && s.fora_da_jornada)
-    return { nome: p.nome, min: ss.reduce((t, s) => t + duracaoMin(s), 0), n: ss.length }
-  })
+    return { id: p.id, nome: p.nome, min: ss.reduce((t, s) => t + duracaoMin(s), 0), n: ss.length }
+  }).sort((a, b) => b.min - a.min)
   const agentesFora = agentes.filter((a) => {
     const h = hm(a.inicio)
     return h < ts.cfg.jornada_inicio || h > ts.cfg.jornada_fim
@@ -240,17 +247,25 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
           <div data-pilha className="flex min-w-0 flex-col gap-4">
             <Caixa>
               <Pergunta>Quanto cada pessoa registrou, e quanto foi automático?</Pergunta>
-              <LinhasEmpilhadas dados={porPessoa} onClicar={(n) => setVendoPessoa(porPessoa.find((p) => p.rotulo === n)?.id ?? null)} />
+              <LinhasEmpilhadas titulo="Horas por pessoa" dados={porPessoa} onClicar={setVendoPessoa} />
               <Legenda itens={['automatica', 'confirmada', 'estimada']} />
               <p className="text-muted-foreground text-xs">Clique no nome para abrir a pessoa. Horas não são produtividade: não existe ranking.</p>
             </Caixa>
             <Caixa>
               <Pergunta acao={<span className="text-muted-foreground text-xs">S06b</span>}>Quanto foi lançado à mão?</Pergunta>
-              {manualPorPessoa.length ? (
-                <ul className="flex flex-col gap-2 text-sm" data-testid="ts-manual-equipe">
-                  {manualPorPessoa.map((p) => (
-                    <li key={p.nome} className="grid grid-cols-[6rem_1fr_6rem] items-center gap-3 sm:grid-cols-[7.5rem_1fr_7rem]">
-                      <span className="truncate">{p.nome}</span>
+              <div data-testid="ts-manual-equipe">
+                <ListaComTeto
+                  itens={manualPorPessoa}
+                  chave={(p) => p.id}
+                  teto={TETO_TABELA}
+                  titulo="Lançado à mão por pessoa"
+                  classeLista="flex flex-col gap-2 text-sm"
+                  vazio={<p className="text-muted-foreground text-sm">Ninguém lançou tempo à mão neste período.</p>}
+                  render={(p) => (
+                    <div className="grid grid-cols-[6rem_minmax(0,1fr)_minmax(6rem,max-content)] items-center gap-3 sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(7rem,max-content)]">
+                      <span className="truncate" title={p.nome}>
+                        {p.nome}
+                      </span>
                       <span className="bg-sunken flex h-3 overflow-hidden rounded-full" title={`${p.pct}% manual`}>
                         <span className="h-full" style={{ width: `${100 - p.pct}%`, background: 'color-mix(in oklab, var(--foreground) 70%, transparent)' }} />
                         <span className="bg-warning h-full" style={{ width: `${p.pct}%` }} />
@@ -258,12 +273,10 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                       <span className="text-right text-xs tabular-nums">
                         <span className={cn('font-medium', p.pct > 30 && 'text-warning-text')}>{p.pct}%</span> <span className="text-muted-foreground">· {fmtHoras(p.manual)}</span>
                       </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-muted-foreground text-sm">Ninguém lançou tempo à mão neste período.</p>
-              )}
+                    </div>
+                  )}
+                />
+              </div>
               <p className="text-muted-foreground text-xs">
                 Manual × automático das horas registradas: {minTotal ? Math.round((minManual / minTotal) * 100) : 0}% lançado à mão no período. Muito manual costuma ser captura fraca (extensão desligada, tarefa não aberta), não falta da pessoa.
               </p>
@@ -303,16 +316,21 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
               >
                 Que tarefas do core não entram? (sem equivalente)
               </Pergunta>
-              <ul className="divide-border -mx-2 flex flex-col divide-y" data-testid="ts-fila">
-                {ts.equivalencias
-                  .filter((e) => e.sugestoes.length)
-                  .map((f) => (
-                    <li key={f.id} className="flex flex-col gap-1.5 px-2 py-2.5">
+              <div className="-mx-2" data-testid="ts-fila">
+                <ListaComTeto
+                  itens={ts.equivalencias.filter((e) => e.sugestoes.length)}
+                  chave={(f) => f.id}
+                  teto={TETO}
+                  titulo="Tarefas do core sem equivalente"
+                  classeLista="divide-border flex flex-col divide-y"
+                  vazio={<p className="text-muted-foreground px-2 py-3 text-sm">{ts.equivalencias.length ? 'Tudo o que veio do core já tem equivalente.' : 'Nenhum core conectado ainda.'}</p>}
+                  render={(f) => (
+                    <div className="flex flex-col gap-1.5 px-2 py-2.5">
                       <div className="flex items-center gap-2 text-sm">
                         <span className="min-w-0 flex-1 truncate">
                           “{f.core_tipo_tarefa}” <span className="text-muted-foreground">· {f.departamento} · {f.core_sistema}</span>
                         </span>
-                        <span className="text-muted-foreground text-xs tabular-nums">{f.ocorrencias}× no mês</span>
+                        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{f.ocorrencias.toLocaleString('pt-BR')}× no mês</span>
                       </div>
                       {f.situacao !== 'sem_equivalente' ? (
                         <Badge variant="sucesso">
@@ -330,10 +348,10 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                           </Button>
                         </div>
                       )}
-                    </li>
-                  ))}
-                {!ts.equivalencias.length && <li className="text-muted-foreground px-2 py-3 text-sm">Nenhum core conectado ainda.</li>}
-              </ul>
+                    </div>
+                  )}
+                />
+              </div>
             </Caixa>
             <Caixa>
               <Pergunta>Que atividades a captura não enxerga?</Pergunta>
@@ -370,7 +388,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                     </tr>
                   </thead>
                   <tbody className="divide-border divide-y">
-                    {porIntegrante.map((a) => {
+                    {(tudoIntegrantes ? porIntegrante : porIntegrante.slice(0, TETO_TABELA)).map((a) => {
                       const t = aparencia({ setor: a.setor })
                       return (
                         <tr key={`${a.ator}-${a.dono}`}>
@@ -392,6 +410,11 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                 </table>
                 {!porIntegrante.length && <p className="text-muted-foreground py-3 text-sm">Nenhum trabalho de integrante neste filtro.</p>}
               </AreaRolagem>
+              {porIntegrante.length > TETO_TABELA && (
+                <Button size="sm" variant="ghost" className="self-start rounded-full" aria-expanded={tudoIntegrantes} onClick={() => setTudoIntegrantes(!tudoIntegrantes)}>
+                  {tudoIntegrantes ? 'Mostrar menos' : `Ver todos (${porIntegrante.length})`}
+                </Button>
+              )}
               <p className="text-muted-foreground text-xs">Série separada: nunca soma com as horas humanas. Aprovação = cartões aprovados sem edição.</p>
             </Caixa>
           </div>
@@ -430,10 +453,17 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                 Faixa verde: 85 a 100%. Disponível = dias úteis do período × {HORAS_DIA} h − ausências. Previsão das próximas 2 semanas pelas tarefas abertas ({carga.tarefas}): {dispProx > 0 ? Math.round((carga.horas / dispProx) * 100) : 0}%.
               </p>
               {ausenciasVisiveis.length > 0 && (
-                <ul className="flex flex-col gap-1 border-t pt-2 text-sm" data-testid="ts-ausencias">
-                  {ausenciasVisiveis.map((a) => (
-                    <li key={a.id} className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate">
+                <div className="border-t pt-2" data-testid="ts-ausencias">
+                  <ListaComTeto
+                    itens={ausenciasVisiveis}
+                    chave={(a) => a.id}
+                    teto={TETO}
+                    titulo="Ausências da equipe"
+                    classeLista="flex flex-col gap-1 text-sm"
+                    vazio={null}
+                    render={(a) => (
+                    <div className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 wrap-anywhere">
                         {ts.nomeUsuario(a.usuario_id)} · {rotuloAusencia(a.tipo)} · {ddmm(a.inicio)} a {ddmm(a.fim)}
                         {a.substituto_id && <span className="text-muted-foreground"> · substituto: {ts.nomeUsuario(a.substituto_id)}</span>}
                       </span>
@@ -453,46 +483,62 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                         <XIcon />
                       </Button>
                       )}
-                    </li>
-                  ))}
-                </ul>
+                    </div>
+                    )}
+                  />
+                </div>
               )}
             </Caixa>
             <Caixa>
               <Pergunta acao={<Badge variant={aDecidir.length ? 'destaque' : 'sucesso'}>{aDecidir.length} a decidir</Badge>}>Contestações</Pergunta>
-              <ul className="divide-border -mx-2 flex flex-col divide-y" data-testid="ts-contestacoes">
-                {contestacoes.map((s) => {
+              <div className="-mx-2" data-testid="ts-contestacoes">
+                <ListaComTeto
+                  itens={contestacoes}
+                  chave={(s) => s.id}
+                  teto={TETO}
+                  titulo="Contestações da equipe"
+                  classeLista="divide-border flex flex-col divide-y"
+                  vazio={<p className="text-muted-foreground px-2 py-3 text-sm">Nenhuma contestação nos setores que você gere.</p>}
+                  render={(s) => {
                   const c = s.contestacao!
                   return (
-                    <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5">
                       <span className="min-w-0 grow basis-40">
-                        <span className="block truncate text-sm">
+                        <span className="line-clamp-2 text-sm wrap-anywhere">
                           {ts.nomeUsuario(s.usuario_dono_id)} · {rotuloMotivoContestacao(c.motivo)} → {c.correcao}
                         </span>
-                        <span className="text-muted-foreground block truncate text-xs">
+                        <span className="text-muted-foreground line-clamp-2 text-xs wrap-anywhere">
                           {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} · {ts.nomeCliente(s.cliente_id)}
+                          {c.status === 'recusada' && c.motivo_recusa && ` · motivo: ${c.motivo_recusa}`}
                         </span>
                       </span>
                       {c.status !== 'pendente' ? (
-                        <Badge variant={c.status === 'aceita' ? 'sucesso' : 'outline'}>{c.status === 'aceita' ? 'aceita' : `recusada: ${c.motivo_recusa}`}</Badge>
+                        <Badge variant={c.status === 'aceita' ? 'sucesso' : 'outline'}>{c.status === 'aceita' ? 'aceita' : 'recusada'}</Badge>
                       ) : (
                         <Button size="sm" variant="outline" className="rounded-full" onClick={() => setDecidindo(s)}>
                           Decidir
                         </Button>
                       )}
-                    </li>
+                    </div>
                   )
-                })}
-                {!contestacoes.length && <li className="text-muted-foreground px-2 py-3 text-sm">Nenhuma contestação nos setores que você gere.</li>}
-              </ul>
+                  }}
+                />
+              </div>
             </Caixa>
             <Caixa>
               <Pergunta acao={<Badge variant={anomalas.some((s) => !s.anomalia?.revisada_em) ? 'destaque' : 'outline'}>{anomalas.filter((s) => !s.anomalia?.revisada_em).length} a revisar</Badge>}>Sessões anômalas</Pergunta>
-              <ul className="divide-border -mx-2 flex flex-col divide-y" data-testid="ts-anomalas">
-                {anomalas.map((s) => (
-                  <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5">
+              <div className="-mx-2" data-testid="ts-anomalas">
+                <ListaComTeto
+                  itens={anomalas}
+                  chave={(s) => s.id}
+                  teto={TETO}
+                  titulo="Sessões anômalas"
+                  classeLista="divide-border flex flex-col divide-y"
+                  vazio={<p className="text-muted-foreground px-2 py-3 text-sm">Nenhuma sessão longa, sobreposta ou sem evento.</p>}
+                  render={(s) => (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5">
                     <span className="min-w-0 grow basis-40">
-                      <span className="block truncate text-sm">
+                      <span className="line-clamp-2 text-sm wrap-anywhere">
                         {ts.nomeUsuario(s.usuario_dono_id)} · {s.anomalia!.texto}
                       </span>
                       <span className="text-muted-foreground block truncate text-xs">
@@ -506,10 +552,10 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                         Revisar
                       </Button>
                     )}
-                  </li>
-                ))}
-                {!anomalas.length && <li className="text-muted-foreground px-2 py-3 text-sm">Nenhuma sessão longa, sobreposta ou sem evento.</li>}
-              </ul>
+                  </div>
+                  )}
+                />
+              </div>
               <p className="text-muted-foreground text-xs">Detecção diária, sem modelo: longa demais, sobreposta a outro cliente, aberta sem evento (05, 11.3).</p>
             </Caixa>
             <Caixa>
@@ -589,7 +635,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                       </tr>
                     </thead>
                     <tbody className="divide-border divide-y" data-testid="ts-calibracao">
-                      {ts.duracoes.map((c) => (
+                      {(tudoCalibracao ? ts.duracoes : ts.duracoes.slice(0, TETO_TABELA)).map((c) => (
                         <tr key={c.id}>
                           <td className="py-2 pr-2">
                             {c.atividade_id} · {c.rotulo}
@@ -616,17 +662,32 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
               ) : (
                 <p className="text-muted-foreground text-sm">A calibração aparece com 20 ou mais sessões medidas por atividade (05, 11.2).</p>
               )}
+              {ts.duracoes.length > TETO_TABELA && (
+                <Button size="sm" variant="ghost" className="self-start rounded-full" aria-expanded={tudoCalibracao} onClick={() => setTudoCalibracao(!tudoCalibracao)}>
+                  {tudoCalibracao ? 'Mostrar menos' : `Ver todos (${ts.duracoes.length})`}
+                </Button>
+              )}
             </Caixa>
             <Caixa>
               <Pergunta>Houve trabalho fora da jornada?</Pergunta>
-              <ul className="flex flex-col gap-1.5 text-sm" data-testid="ts-fora-jornada">
-                {fora.map((f) => (
-                  <li key={f.nome} className="flex justify-between gap-3">
-                    <span>{f.nome}</span>
-                    <span className="text-muted-foreground tabular-nums">{f.min ? `${fmtHoras(f.min)} em ${f.n} ${f.n === 1 ? 'vez' : 'vezes'}` : '—'}</span>
-                  </li>
-                ))}
-              </ul>
+              <div data-testid="ts-fora-jornada">
+                <ListaComTeto
+                  itens={fora}
+                  chave={(f) => f.id}
+                  teto={TETO_TABELA}
+                  titulo="Fora da jornada por pessoa"
+                  classeLista="flex flex-col gap-1.5 text-sm"
+                  vazio={<p className="text-muted-foreground text-sm">Ninguém neste setor.</p>}
+                  render={(f) => (
+                    <div className="flex justify-between gap-3">
+                      <span className="min-w-0 truncate" title={f.nome}>
+                        {f.nome}
+                      </span>
+                      <span className="text-muted-foreground shrink-0 tabular-nums">{f.min ? `${fmtHoras(f.min)} em ${f.n} ${f.n === 1 ? 'vez' : 'vezes'}` : '—'}</span>
+                    </div>
+                  )}
+                />
+              </div>
               <div className="border-t pt-2 text-sm">
                 <span className="text-muted-foreground block text-xs">Integrantes fora do horário do escritório</span>
                 <span className="flex justify-between gap-3">
