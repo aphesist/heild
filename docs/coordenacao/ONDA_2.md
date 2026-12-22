@@ -28,6 +28,7 @@ Como o trabalho em paralelo está dividido, quem é dono de quê e como cada tri
 - **Documento de entrega próprio:** `docs/backend/entregas/<ID>.md` (feito, como rodar, como testar, desvios, o que falta). **Não edite o `IMPLEMENTACAO.md`.**
 - **Contratos gerados** (`servidor/contratos/*`): só pelo script (`npm run contratos`), nunca à mão. Em conflito, regenere.
 - **Não mexa em `app/`** (só a trilha BE-SYNC mexe), salvo acréscimo em arquivo de catálogo quando não houver outro jeito.
+- **Estrutura de conectores:** é da trilha BE-E4A (`pacotes/conectores`). Quem precisa de conector antes de ela entrar (armazenamento, WAHA, cobrança, fontes abertas) usa a interface que a B2 já tem e isola a lógica atrás de um adaptador fino; a adaptação à estrutura nova vem depois, pedida pela coordenação.
 - Testes contra Postgres real local, várias rodadas seguidas verdes, nenhum teste intermitente. Typecheck e lint sem aviso. Serviço externo sem credencial: conector com a resposta validada por esquema, testado contra simulador ou respostas gravadas, e pronto para ligar por configuração.
 - Desempenho e segurança são requisito: paginação por cursor, tetos de tempo, sem N+1, índices conferidos, RLS forçada, só a API grava, OWASP API Top 10.
 
@@ -65,10 +66,13 @@ O que fica para a onda seguinte por depender de fora: Integra Contador, InfoSimp
 | --- | --- | --- | --- |
 | WF-CRM | CRM com número único: modos por número, construtor do chatbot sem IA, triagem, horário de atendimento, aceite de risco, quem fala, envio ao cliente por categoria | `wf-crm-numero-unico` | `telas/crm`, a parte de CRM e de envio ao cliente em Configurações |
 | WF-EQUIPE | Contas da equipe: convite, criação manual com código de primeiro acesso, verificação em duas etapas, diretório da equipe | `wf-equipe-contas` | Configurações › Equipe e a entrada (login, primeiro acesso) |
-| WF-QA-A | Fechar o QA de tela e a edição no lugar em Início, Painéis e Timesheet | `wf-qa-a` | `telas/inicio`, `telas/painel`, `telas/tarefas`, `telas/timesheet` |
-| WF-QA-B | Fechar o QA de tela e a edição no lugar em Financeiro, BPO, Arquivos, Configurações (menos Equipe e CRM) e app do cliente | `wf-qa-b` | `telas/financeiro`, `telas/bpo`, `telas/arquivos`, `telas/config`, `cliente/` |
+| WF-QA-A | Fechar o QA de tela, os cenários de volume e a edição no lugar em Início, Painéis, Tarefas, Timesheet e comunicação interna | `wf-qa-a` | `telas/inicio`, `telas/painel`, `telas/tarefas`, `telas/timesheet`, `telas/interna` |
+| WF-QA-B | O mesmo em Financeiro e BPO | `wf-qa-b` | `telas/financeiro`, `telas/bpo` |
+| WF-QA-C | O mesmo em Arquivos, Configurações (menos Equipe, CRM e envio ao cliente) e app do cliente | `wf-qa-c` | `telas/arquivos`, `telas/config`, `cliente/` |
 
-A passada de beleza (hierarquia, tipografia, ritmo e destaques no sistema inteiro) vem depois que estas quatro entrarem, sobre a base estável.
+**Cenários de volume fora do Início e do Painel.** O banco de cenário do Lab (`nucleo/semente/cenario.ts`) hoje alimenta os 238 widgets do Início e do Painel. As outras telas só foram testadas com os dados de demonstração. Cada trilha de tela estende os cenários para os seus módulos num arquivo próprio (`nucleo/semente/cenarios/<modulo>.ts`, registrado com uma linha no `cenario.ts`) e roda o `ui-lab-qa.cjs` com eles.
+
+A passada de beleza (hierarquia, tipografia, ritmo e destaques no sistema inteiro) vem depois que estas cinco entrarem, sobre a base estável.
 
 ## 4. Decisões do dono que valem para todas
 
