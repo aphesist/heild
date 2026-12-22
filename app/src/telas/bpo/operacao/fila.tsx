@@ -479,7 +479,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
       <SheetContent className="gap-0 sm:max-w-xl">
         <AreaRolagem className="flex flex-1 flex-col">
         <SheetHeader className="px-5 pt-5">
-          <SheetTitle className="text-xl font-light">{f.texto}</SheetTitle>
+          <SheetTitle className="pr-8 text-xl font-light">{f.texto}</SheetTitle>
           <SheetDescription>
             {e.nome} · {rotuloTipoItem[f.tipo]} · {f.codigo} · {f.canal === 'interno' ? 'pedido interno' : `chegou pelo ${rotuloCanal[f.canal]}`}
             {typeof f.extras?.pedido_por === 'string' && ` (${f.extras.pedido_por})`}
@@ -496,8 +496,8 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
             <dl className="text-muted-foreground grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
               <div>
                 <dt>Responsável</dt>
-                <dd className="text-foreground flex items-center gap-1">
-                  <UserIcon /> {f.responsavel_nome ?? 'ninguém'}
+                <dd className="text-foreground flex items-start gap-1">
+                  <UserIcon className="mt-0.5 shrink-0" /> {f.responsavel_nome ?? 'ninguém'}
                 </dd>
               </div>
               <div>

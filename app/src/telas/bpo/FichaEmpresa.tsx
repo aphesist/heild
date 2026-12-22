@@ -15,7 +15,7 @@ import { useTabela } from '@/nucleo/react'
 import { agora, eventoBpo, repos } from '@/nucleo/repositorios'
 import { ErroServico, servicos } from '@/servicos'
 import { BancosEmpresa, FornecedoresEmpresa } from './BancosFornecedores'
-import { BotaoErp, brl, Propriedade, SeloAudit, SeloErp, TituloBloco } from './comum'
+import { BotaoErp, brl, plural, Propriedade, SeloAudit, SeloErp, TituloBloco } from './comum'
 import { agoraBpo, contaAberta, dataCurta, dataHora, hojeBpo, quando, rotuloModoErp, rotuloModoPagamento, rotuloSituacaoPerfil, useEmpresaBpo, type EmpresaVista } from './dados'
 import { ImplantacaoBpo, passosImplantacao, SaidaBpo } from './ImplantacaoBpo'
 import { textoCaptura, usePedirBpo } from './integrantes'
@@ -265,7 +265,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
                   </Propriedade>
                   <Propriedade rotulo="A pagar em aberto">{`${e.contas.filter(contaAberta).length} contas · ${brl(e.contas.filter(contaAberta).reduce((s, c) => s + c.valor, 0))}`}</Propriedade>
                   <Propriedade rotulo="Lotes com o cliente">{e.lotesAbertos.length ? e.lotesAbertos.map((l) => `${brl(l.total)} (expira ${quando(l.expira_em.slice(0, 10))})`).join(' · ') : 'nenhum'}</Propriedade>
-                  <Propriedade rotulo="Fila">{`${e.fila.length} itens · ${e.fila.filter((f) => f.bola === 'bpo').length} conosco · ${e.fila.filter((f) => f.bola === 'cliente').length} com o cliente`}</Propriedade>
+                  <Propriedade rotulo="Fila">{`${plural(e.fila.length, 'item', 'itens')} · ${e.fila.filter((f) => f.bola === 'bpo').length} conosco · ${e.fila.filter((f) => f.bola === 'cliente').length} com o cliente`}</Propriedade>
                   <Propriedade rotulo="SLA do mês">{`${perfil.sla.mes}% (meta ${perfil.sla.meta}%)`}</Propriedade>
                 </dl>
                 <div className="flex flex-wrap gap-2">
@@ -525,6 +525,8 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
   const equipe = useEquipeBpo()
   const executar = useAcao()
   const candidatos = tCliente.filter((c) => !c.arquivado_em && !tPerfil.some((p) => p.cliente_id === c.id && p.situacao !== 'encerrado'))
+  // O erro só aparece depois que a pessoa mexe no campo: formulário recém-aberto não acusa ninguém.
+  const [mexeu, setMexeu] = useState({ nome: false, documento: false })
   const [r, setR] = useState({ cliente: '', nome: '', documento: '', analista: '', responsavel: '', modo: 'M1' as BpoPerfil['modo_pagamento'] })
   useEffect(() => {
     if (aberta && inicial) setR((x) => ({ ...x, cliente: inicial }))
@@ -590,11 +592,11 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
       </Campo>
       {novo && (
         <>
-          <Campo rotulo="Razão social" erro={erroNome}>
-            {(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => setR((x) => ({ ...x, nome: v }))} />}
+          <Campo rotulo="Razão social" erro={mexeu.nome ? erroNome : undefined}>
+            {(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => (setMexeu((m) => ({ ...m, nome: true })), setR((x) => ({ ...x, nome: v })))} />}
           </Campo>
-          <Campo rotulo="CNPJ" erro={erroDoc}>
-            {(id) => <CampoTexto id={id} mono valor={r.documento} onMudar={(v) => setR((x) => ({ ...x, documento: v }))} />}
+          <Campo rotulo="CNPJ" erro={mexeu.documento ? erroDoc : undefined}>
+            {(id) => <CampoTexto id={id} mono valor={r.documento} onMudar={(v) => (setMexeu((m) => ({ ...m, documento: true })), setR((x) => ({ ...x, documento: v })))} />}
           </Campo>
         </>
       )}

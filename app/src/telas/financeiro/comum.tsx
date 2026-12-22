@@ -1,9 +1,10 @@
 import { ArrowsClockwiseIcon, BankIcon, DownloadSimpleIcon, GavelIcon, GearSixIcon, ListBulletsIcon, ReceiptIcon, ScalesIcon, TableIcon, UploadSimpleIcon } from '@phosphor-icons/react'
-import { useState, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Carregando } from '@/components/kit'
+import { Numero as NumeroBase } from '@/components/compostos/blocos'
 import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -17,7 +18,7 @@ import { Alcadas, ConectarConta, ConectarProvedor, ConfigNfse, ExportarFin, Impo
 import { INTEGRANTE_FIN, useFin, useRelogio, type Fin } from './dados'
 import { rotuloSituacao, type SituacaoTela } from './dominio'
 
-export { Caixa, Numero, Propriedade, TituloBloco } from '@/components/compostos/blocos'
+export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 
 /** Real sem centavos (totais) ou com centavos (faturas). */
 export const brl = (v: number, centavos = false) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: centavos ? 2 : 0, maximumFractionDigits: centavos ? 2 : 0 }).replace('-', '−')
@@ -34,7 +35,13 @@ export const plural = (n: number, um: string, varios: string) => `${n.toLocaleSt
  */
 export function ListaRolavel({ children, principal, className }: { children: ReactNode; /** A lista da tela (teto maior). */ principal?: boolean; className?: string }) {
   // No toque, a área de 44px do último botão passa do fim da lista: sem esta folga ela rolaria alguns pixels à toa, com o esmaecido aceso.
-  return <AreaRolagem className={cn('-mx-2 px-2 pointer-coarse:-mb-3.5 pointer-coarse:pb-3.5', principal ? 'max-h-[60vh]' : 'max-h-96', className)}>{children}</AreaRolagem>
+  return <AreaRolagem className={cn('-mx-2 px-2 pointer-coarse:-mb-3.5 pointer-coarse:pb-3.5', principal ? 'max-h-[72vh] sm:max-h-[60vh]' : 'max-h-96', className)}>{children}</AreaRolagem>
+}
+
+/** O número grande do topo. Valor na casa dos milhões ou bilhões diminui o corpo em vez de quebrar no meio. */
+export function Numero({ valor, ...resto }: ComponentProps<typeof NumeroBase>) {
+  const n = typeof valor === 'string' ? valor.length : 0
+  return <NumeroBase valor={n > 12 ? <span className={cn('whitespace-nowrap', n > 14 ? 'text-lg xl:text-xl' : 'text-xl xl:text-2xl')}>{valor}</span> : valor} {...resto} />
 }
 
 /** Moldura das abas: rolagem, largura e o estado "carregando" enquanto o banco do Financeiro chega. */

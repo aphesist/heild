@@ -359,12 +359,13 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
     <GavetaFormulario aberta largura="lg" onFechar={onFechar} titulo={`${c.numero} · ${fin.nomeCliente(c.cliente_id)}`} descricao={`${rotuloCompetencia(c.competencia)} · vence ${dataCurta(c.vencimento)} · ${rotuloMeio[c.meio]}`} acao="Fechar" onAcao={onFechar}>
       <div className="flex flex-wrap items-center gap-2">
         <SeloSituacao s={s} />
-        {atraso > 0 && aberto && <Badge variant="erro">{atraso} dias de atraso</Badge>}
+        {atraso > 0 && aberto && <Badge variant="erro">{plural(atraso, 'dia', 'dias')} de atraso</Badge>}
         {c.regua_pausada_ate && <Badge variant="destaque">régua pausada até {dataCurta(c.regua_pausada_ate)}</Badge>}
         {c.pausa_parcial_em && <Badge variant="destaque">pausa parcial no app</Badge>}
-        <span className="flex-1" />
-        <span className="font-heading text-2xl font-light tabular-nums">{brl(c.valor, true)}</span>
-        {pode && <BotaoAcoes rotulo="Ações da fatura" acoes={acoes} />}
+        <span className="ml-auto flex items-center gap-2">
+          <span className="font-heading text-2xl font-light whitespace-nowrap tabular-nums">{brl(c.valor, true)}</span>
+          {pode && <BotaoAcoes rotulo="Ações da fatura" acoes={acoes} />}
+        </span>
       </div>
       {c.regua_pausa_motivo && <Nota tom="alerta">Régua pausada: {c.regua_pausa_motivo}. O pago informado não baixa: só o extrato ou o webhook confirmam.</Nota>}
       {s === 'aguardando_confirmacao' && pode && <ConfirmarInformado fin={fin} c={c} />}

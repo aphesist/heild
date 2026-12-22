@@ -189,8 +189,11 @@ async function novoContexto(navegador, largura, extra = {}) {
   return { ctx, p }
 }
 
-/** Print: a tela; se o conteúdo é mais alto, a página toda (até 4000px). */
-async function fotografar(p, arquivo, largura) {
+/**
+ * Print: a tela; se o conteúdo é mais alto, a página toda (até 4000px). Com `medir`, mede também com a página
+ * aberta (até 9000px): na altura da janela, o detector não vê o que está abaixo da dobra.
+ */
+async function fotografar(p, arquivo, largura, medir) {
   fs.mkdirSync(path.dirname(arquivo), { recursive: true })
   const alto = await p.evaluate(() => {
     let maior = 0
@@ -202,8 +205,15 @@ async function fotografar(p, arquivo, largura) {
   })
   const h = todasLarguras[largura].h
   if (alto > 40) {
-    await p.setViewportSize({ width: largura, height: Math.min(h + alto, 4000) })
-    await espera(p, 350)
+    if (medir) {
+      await p.setViewportSize({ width: largura, height: Math.min(h + alto, 9000) })
+      await espera(p, 500)
+      await medir()
+    }
+    if (!medir || h + alto > 4000) {
+      await p.setViewportSize({ width: largura, height: Math.min(h + alto, 4000) })
+      await espera(p, 350)
+    }
   }
   // Uma página grande demais para fotografar não derruba a rodada: vira achado e o resto segue.
   try {
@@ -358,7 +368,14 @@ async function frenteTelas(navegador) {
           }
           const nomeRota = r.rota.replace(/^#\//, '').replace(/[?=&/]+/g, '_') + (r.contratante === undefined ? '' : `_contratantes_${r.contratante || 'mae'}`)
           const arquivo = path.join(pasta, 'telas', nomeRota, `${variante.replace(/:/g, '-')}__${largura}.png`)
-          await fotografar(p, arquivo, largura)
+          await fotografar(p, arquivo, largura, async () => {
+            const vistos = new Set(achados.map((a) => `${a.regra}|${a.detalhe}`))
+            try {
+              for (const a of await p.evaluate(detectar, { toque: !!todasLarguras[largura].toque })) if (!vistos.has(`${a.regra}|${a.detalhe}`)) achados.push({ ...a, dobra: true })
+            } catch (e) {
+              achados.push({ regra: 'erro', detalhe: `página aberta: ${String(e).slice(0, 180)}` })
+            }
+          })
           for (const a of achados) resultado.telas.achados.push({ rota: r.rota, grupo: r.grupo, variante, largura, print: path.relative(pasta, arquivo), ...a })
           if (erros.length) resultado.errosDePagina.push({ rota: r.rota, variante, largura, erros: [...new Set(erros)].slice(0, 5) })
           resultado.telas.casos++

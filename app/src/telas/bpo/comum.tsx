@@ -9,6 +9,7 @@ import { Orb } from '@/components/ui/orb'
 import { integrantes } from '@/dados/exemplo'
 import { integranteAoVivo } from '@/ambiente/integrante-vivo'
 import { useAparencia } from '@/hooks/useAparencia'
+import { useMedia } from '@/hooks/useMedia'
 import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import { eventoBpo } from '@/nucleo/repositorios'
@@ -16,9 +17,9 @@ import { ErroServico, servicos } from '@/servicos'
 import { plural } from '../financeiro/comum'
 import { corAudit, criteriosAudit, dataHora, rotuloCor, rotuloSituacaoErp, type EmpresaVista } from './dados'
 
-export { Caixa, Numero, Propriedade, TituloBloco } from '@/components/compostos/blocos'
+export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 export { brl } from './dados'
-export { ListaRolavel, plural } from '../financeiro/comum'
+export { ListaRolavel, Numero, plural } from '../financeiro/comum'
 
 /**
  * Moldura de toda aba do BPO, a mesma do Painel: rolagem com as mesmas margens
@@ -30,6 +31,25 @@ export function PaginaBpo({ children }: { children: ReactNode }) {
     <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
       <div className="pagina flex flex-col gap-4 pt-1">{children}</div>
     </AreaRolagem>
+  )
+}
+
+/**
+ * Cartões de alturas diferentes em colunas empilhadas: o próximo sobe para baixo do
+ * anterior, sem o vão que a grade deixa sob o mais curto. A ordem de leitura é por linha.
+ */
+export function Colunas({ children, medio = 1, largo = 2 }: { children: ReactNode[]; /** Colunas a partir de 1024px. */ medio?: number; /** Colunas a partir de 1280px. */ largo?: number }) {
+  const lg = useMedia('(min-width: 1024px)')
+  const xl = useMedia('(min-width: 1280px)')
+  const n = Math.max(1, Math.min(children.length, xl ? largo : lg ? medio : 1))
+  return (
+    <div className="grid items-start gap-4" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+      {Array.from({ length: n }, (_, col) => (
+        <div key={col} data-pilha className="flex min-w-0 flex-col gap-4">
+          {children.filter((_, i) => i % n === col)}
+        </div>
+      ))}
+    </div>
   )
 }
 

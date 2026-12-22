@@ -1438,3 +1438,34 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `theme/temas.ts` (areia-700 no claro da fábrica), `theme/variaveis.ts` (`comContraste` também sobre o `texto_suave` definido pelo tema).
 - **Situação:** (1) aprovada; (2) decidida pelo coordenador.
+
+### WF-QA-B (Financeiro e BPO)
+
+#### 2026-12-22 · WF-QA-B · "Fora do paralelo" devolve a empresa à implantação
+
+- **Decisão:** na ficha da empresa do BPO, "Paralelo até" pode ser limpo ("Fora do paralelo"). Se a empresa estava em paralelo, a situação volta para "em implantação". Ela não vai direto para ativa.
+- **Por quê:** ativar o serviço é um passo próprio do Gestor, com evento e prova (S08-A10, passo 8). Limpar uma data não pode ativar sozinho.
+- **Telas e ações:** BPO › Carteira › ficha da empresa.
+- **Impacto no plano:** nenhum.
+- **Situação:** proposta, espera a coordenação.
+
+#### 2026-12-22 · WF-QA-B · Listas longas com teto e "Mostrar mais"; cartões em pilhas
+
+- **Decisão:** no Financeiro e no BPO, lista dentro de card rola por dentro a partir de um teto (`ListaRolavel`) e lista de cards cresce por etapas (`MostrarMais`). Cards de alturas diferentes ficam em pilhas (`DuasPilhas` ou `Colunas`), com a ordem de leitura por linha. Nenhum card estica para igualar o vizinho.
+- **Por quê:** com 200 itens a página passava de dezenas de telas, e a grade deixava vão sob o card mais curto.
+- **Telas e ações:** todas as abas do Financeiro e do BPO.
+- **Impacto no plano:** nenhum (só desenho).
+- **Situação:** proposta.
+
+#### 2026-12-22 · WF-QA-B · Formulário recém-aberto não acusa erro
+
+- **Decisão:** em "Novo contrato" e "Pôr empresa no BPO", o erro do campo aparece depois que a pessoa mexe nele. Até lá, o botão principal fica desligado.
+- **Por quê:** a gaveta abria com "Informe a razão social" em vermelho antes de qualquer ação.
+- **Situação:** proposta.
+
+#### 2026-12-22 · WF-QA-B · A situação da conversa muda como sistema quando o contato responde
+
+- **Decisão:** quando o contato responde no WhatsApp, a mudança de situação da conversa é registrada com o ator `sistema`, e não `pessoa_cliente`.
+- **Por quê:** a ação não existe para o cliente, então a demonstração mostrava "Isso não está disponível no app do cliente." a quem estava no escritório.
+- **Arquivos compartilhados:** `ambiente/loja.tsx`.
+- **Situação:** proposta.

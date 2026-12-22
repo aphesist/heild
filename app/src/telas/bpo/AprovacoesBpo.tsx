@@ -15,7 +15,7 @@ import { useTabela } from '@/nucleo/react'
 import { eventoBpo, repos } from '@/nucleo/repositorios'
 import { irParaPagina } from '@/nucleo/rotas'
 import { SeloTitular } from '../financeiro/pecas'
-import { BotaoErp, brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Regra, TituloBloco, type PropsBpo, ListaRolavel, MostrarMais } from './comum'
+import { BotaoErp, brl, CabecalhoBpo, Caixa, Colunas, Numero, PaginaBpo, Regra, TituloBloco, type PropsBpo, ListaRolavel, MostrarMais } from './comum'
 import { aprovadoresPara, dataCurta, dataHora, diasAte, hora, hojeBpo, quando, rotuloModoPagamento, useBpo, useConfigBpo, type EmpresaVista } from './dados'
 import { useAcoesErp } from './FichaEmpresa'
 import { usePedirBpo } from './integrantes'
@@ -159,6 +159,8 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
           descricao="Até a faixa 1, uma conferência; acima, analista e gestor. Exceções (fornecedor novo, dados alterados, valor fora do padrão, fracionamento) sobem de faixa. O botão fica desligado, com o motivo, para quem não pode."
           acao={
             capturadas.length > 0 && (
+              // Abaixo de 1280px o filtro vai para a linha de baixo: ao lado, espremia a descrição em sete linhas.
+              <div className="min-w-0 basis-full xl:basis-auto">
               <Segmentado
                 rotulo="Filtrar contas para conferir"
                 valor={filtro}
@@ -170,6 +172,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
                   { valor: 'vencendo', rotulo: 'Vencem em 2 dias' },
                 ]}
               />
+              </div>
             )
           }
         >
@@ -232,11 +235,11 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
           </Caixa>
         ) : (
           <>
-            <div className={cn('grid items-start gap-4', lotesVistos.length >= 2 && 'lg:grid-cols-2', lotesVistos.length >= 3 && 'xl:grid-cols-3')}>
+            <Colunas medio={2} largo={3}>
               {lotesVistos.slice(0, quantosLotes).map(({ e, l }) => (
                 <CartaoLote key={l.id} l={l} e={e} mostrarEmpresa={!empresa} largo={lotesVistos.length === 1} />
               ))}
-            </div>
+            </Colunas>
             <MostrarMais total={lotesVistos.length} visiveis={quantosLotes} onMais={setQuantosLotes} nome={['lote', 'lotes']} />
           </>
         )}
@@ -540,7 +543,7 @@ function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVis
           </Badge>
         )}
       </div>
-      <div className={cn(largo ? 'grid items-start gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : 'contents')}>
+      <div className={cn(largo ? 'grid items-start gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : 'flex flex-col gap-3')}>
         <ListaRolavel className="max-h-72">
           <ul className="flex flex-col gap-1.5 text-sm">
             {itens.map((i) => (

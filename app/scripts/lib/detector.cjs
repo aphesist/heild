@@ -48,6 +48,9 @@ function detectar(opcoes) {
     if (b.right <= 0 || b.left >= window.innerWidth) return false
     const s = cs(el)
     if (s.visibility === 'hidden' || s.display === 'none' || parseFloat(s.opacity) < 0.05) return false
+    // Conteúdo de <details> fechado tem caixa, mas não aparece: não cobre nem vaza.
+    const fechado = el.closest('details:not([open])')
+    if (fechado && el !== fechado && !el.closest('summary')) return false
     for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
       const sa = cs(a)
       if (sa.display === 'none' || parseFloat(sa.opacity) < 0.05) return false
@@ -132,8 +135,25 @@ function detectar(opcoes) {
   }
   // Texto espremido: numa linha flex, o texto vira uma coluna estreita (três linhas ou mais em menos de 7em)
   // enquanto os vizinhos ficam inteiros; o certo é os vizinhos descerem de linha.
+  // Em qualquer arranjo (grade ou botão), quatro linhas ou mais em menos de 4em é uma letra ou sílaba por linha.
+  const linhasDe = (el) => {
+    const r = document.createRange()
+    const topos = new Set()
+    for (const n of el.childNodes) {
+      if (n.nodeType !== 3 || !n.textContent.trim()) continue
+      r.selectNodeContents(n)
+      for (const q of r.getClientRects()) if (q.width > 1) topos.add(Math.round(q.top))
+    }
+    return topos.size
+  }
   for (const el of comTexto) {
     if (!visivel(el)) continue
+    const n = linhasDe(el)
+    const w = el.getBoundingClientRect().width
+    if (n >= 4 && (w < (parseFloat(cs(el).fontSize) || 14) * 4 || n * 3 > (el.innerText || '').trim().length)) {
+      add('texto-espremido', `${n} linhas em ${Math.round(w)}px: ${desc(el)}`, el)
+      continue
+    }
     const pai = el.closest('div, li, section, article, header, footer, button, label, a')
     const linha = pai && pai.parentElement
     if (!linha) continue
@@ -441,7 +461,9 @@ function detectar(opcoes) {
         if (vao > 96) add('vao', `${Math.round(vao)}px vazios sob ${desc(k)}`, k)
       }
       if (kb.height >= 200 && k.tagName !== 'ARTICLE' && g.getAttribute('role') !== 'grid') {
-        const netos = [...k.children].filter(existe)
+        // Invólucro `display: contents` não tem caixa: quem ocupa o espaço são os filhos dele.
+        const abrir = (n) => (cs(n).display === 'contents' ? [...n.children].flatMap(abrir) : [n])
+        const netos = [...k.children].flatMap(abrir).filter(existe)
         if (netos.length) {
           const fimConteudo = Math.max(...netos.map((n) => n.getBoundingClientRect().bottom))
           const vao = kb.bottom - px(cs(k).paddingBottom) - fimConteudo

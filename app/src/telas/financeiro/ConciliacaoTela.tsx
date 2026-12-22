@@ -149,9 +149,9 @@ export function ConciliacaoTela() {
                 <EstadoVazio compacto icone={ScalesIcon} titulo="Tudo conciliado até hoje" descricao="O que não casar sozinho aparece aqui com a sugestão do integrante." />
               ) : (
                 <ListaRolavel principal>
-                  <ul className="divide-border/70 flex flex-col divide-y">
+                  <ul className="@container divide-border/70 flex flex-col divide-y">
                     {sugeridos.map((l) => (
-                      <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_minmax(7rem,max-content)_auto]">
+                      <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm @2xl:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_minmax(7rem,max-content)_auto]">
                         <span className="min-w-0">
                           <span className="block truncate font-mono text-xs" title={l.descricao_extrato}>{l.descricao_extrato}</span>
                           <span className="text-muted-foreground block text-xs">
@@ -159,12 +159,12 @@ export function ConciliacaoTela() {
                             {regraDe(l) ? ` · regra aprovada: ${regraDe(l)!.padrao}` : l.confianca === 'baixa' ? ' · sugestão incerta' : ' · sem regra aprovada'}
                           </span>
                         </span>
-                        <span className="text-right whitespace-nowrap tabular-nums md:order-3">{brl(l.valor, true)}</span>
-                        <span className="col-span-2 md:order-2 md:col-span-1">
+                        <span className="col-start-2 row-start-1 text-right whitespace-nowrap tabular-nums @2xl:order-3 @2xl:col-start-auto @2xl:row-start-auto">{brl(l.valor, true)}</span>
+                        <span className="col-start-1 row-start-2 min-w-0 @2xl:order-2 @2xl:col-start-auto @2xl:row-start-auto">
                           <CampoEscolha rotulo={`Categoria de ${l.descricao_extrato}`} valor={escolha[l.id] ?? l.sugestao ?? categorias[0]} onMudar={(v) => setEscolha((x) => ({ ...x, [l.id]: v }))} opcoes={[...new Set([l.sugestao ?? categorias[0], ...categorias])].map((x) => ({ valor: x, rotulo: x }))} />
                         </span>
                         {pode && (
-                          <span className="col-start-2 row-start-1 flex justify-end gap-1 md:order-4 md:col-start-auto md:row-start-auto">
+                          <span className="col-start-2 row-start-2 flex justify-end gap-1 @2xl:order-4 @2xl:col-start-auto @2xl:row-start-auto">
                             <Button size="sm" variant="ghost" className="rounded-full" onClick={() => confirmarUm(l, escolha[l.id] ?? l.sugestao ?? categorias[0])}>
                               <CheckIcon /> Ok
                             </Button>

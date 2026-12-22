@@ -91,22 +91,22 @@ Cada linha: tela, problema, print, correção, prioridade. Os prints são do `qa
 
 | # | Problema | Print | Correção proposta | Prior. |
 | --- | --- | --- | --- | --- |
-| F-1 | Cobranças: "Quem está devendo?" esticado com 163px vazios ao lado da régua; em 1024, "Pede sua aprovação" com 102px vazios | `financeiro_cobranca--1440.png`, `--1024.png` | Régua e devedores em pilha na coluna estreita, ou régua em faixa horizontal acima | B |
-| F-2 | Resultado: "Orçado × realizado" (desligado) esticado com 212px vazios (268px em 1024, e "Cenários de caixa" 216px) | `financeiro_resultado--1440.png` | Card desligado em estado vazio compacto e "Cenários" ao lado; `items-start` | B |
+| F-1 | Cobranças: "Quem está devendo?" esticado com 163px vazios ao lado da régua; em 1024, "Pede sua aprovação" com 102px vazios | `financeiro_cobranca--1440.png`, `--1024.png` | Régua e devedores em pilha na coluna estreita, ou régua em faixa horizontal acima. **Feito (WF-QA-B):** Duas pilhas (Devedores e Régua; Recebimentos sem cobrança e Notas); no Lote, a aprovação fica acima do que mudou até 1280px. | B |
+| F-2 | Resultado: "Orçado × realizado" (desligado) esticado com 212px vazios (268px em 1024, e "Cenários de caixa" 216px) | `financeiro_resultado--1440.png` | Card desligado em estado vazio compacto e "Cenários" ao lado; `items-start`. **Feito (WF-QA-B):** Duas pilhas; o desligado vira estado vazio compacto; tabela com horas e valores alinhados à direita. | B |
 | F-3 | Conciliação em 768: KPI "R$ 154.730" vaza do card; página rola 7px de lado | `financeiro_conciliacao--768.png` | KPIs em `grid-cols-2` até `lg`; número em `text-xl` abaixo de `lg` | A |
-| F-4 | Visão geral: "Precisa de você" e "Receita por setor" esticados até a altura do vizinho | `financeiro_visao--1440.png` | Segunda linha `items-start`, ou "Receita por setor" em pilha com "Vencidas por idade" | C |
+| F-4 | Visão geral: "Precisa de você" e "Receita por setor" esticados até a altura do vizinho | `financeiro_visao--1440.png` | Segunda linha `items-start`, ou "Receita por setor" em pilha com "Vencidas por idade". **Feito (WF-QA-B):** Duas pilhas, sem card esticado até o vizinho. | C |
 
 ### BPO: visão, operação, aprovações e gestão (S08a a S08d)
 
 | # | Problema | Print | Correção proposta | Prior. |
 | --- | --- | --- | --- | --- |
-| B-1 | Rotinas com empresa: calendário com 5 colunas de ~60px no celular, texto truncado em 4 letras | `bpo_rotinas_cliente_c2--390.png` | No celular, calendário em lista por dia | A |
-| B-2 | Rotinas: checklist em três colunas com alturas diferentes (156px vazios em 1440, 248px em 768) | `bpo_rotinas_cliente_c2--768.png` | Colunas em pilha abaixo de `lg`; acima, `items-start` | B |
-| B-3 | Entregas e SLA em 1024: nome do relatório quebra em 4 linhas ao lado de dois botões | `bpo_entregas_cliente_todos--1024.png` | Uma coluna até `xl`; botões abaixo do nome | B |
-| B-4 | Configuração: card "Contas a Receber" esticado com 240–340px vazios | `bpo_configuracao_cliente_todos--1440.png` | Grade 2×2 com `items-start` e conteúdo equivalente, ou masonry consciente | B |
-| B-5 | Configuração: controles deslizantes sem rótulo associado | `bpo_configuracao_cliente_todos--390.png` | `label htmlFor` ou `aria-label` | B |
-| B-6 | Visão geral em 1024: "Precisa de decisão" esticado com 324px vazios | `bpo_visao_cliente_todos--1024.png` | Lista de decisões com altura natural e "Por analista" abaixo, na mesma coluna | B |
-| B-7 | Aprovações com empresa em 1024: card "Contas a Pagar" com 84px de vão embaixo | `bpo_aprovacoes_cliente_c2--1024.png` | `items-start` na faixa de resumo ou cards com a mesma estrutura | C |
+| B-1 | Rotinas com empresa: calendário com 5 colunas de ~60px no celular, texto truncado em 4 letras | `bpo_rotinas_cliente_c2--390.png` | No celular, calendário em lista por dia. **Feito (WF-QA-B):** No celular, o dia mostra a contagem e a lista abre no toque. | A |
+| B-2 | Rotinas: checklist em três colunas com alturas diferentes (156px vazios em 1440, 248px em 768) | `bpo_rotinas_cliente_c2--768.png` | Colunas em pilha abaixo de `lg`; acima, `items-start`. **Feito (WF-QA-B):** Três pilhas a partir de 1024px; uma coluna abaixo. | B |
+| B-3 | Entregas e SLA em 1024: nome do relatório quebra em 4 linhas ao lado de dois botões | `bpo_entregas_cliente_todos--1024.png` | Uma coluna até `xl`; botões abaixo do nome. **Feito (WF-QA-B):** Uma coluna até 1280px; botões abaixo do nome. | B |
+| B-4 | Configuração: card "Contas a Receber" esticado com 240–340px vazios | `bpo_configuracao_cliente_todos--1440.png` | Grade 2×2 com `items-start` e conteúdo equivalente, ou masonry consciente. **Feito (WF-QA-B):** Pilhas com a altura do conteúdo. | B |
+| B-5 | Configuração: controles deslizantes sem rótulo associado | `bpo_configuracao_cliente_todos--390.png` | `label htmlFor` ou `aria-label`. **Feito (WF-QA-B):** Cada controle tem o nome do valor que muda. | B |
+| B-6 | Visão geral em 1024: "Precisa de decisão" esticado com 324px vazios | `bpo_visao_cliente_todos--1024.png` | Lista de decisões com altura natural e "Por analista" abaixo, na mesma coluna. **Feito (WF-QA-B):** Decisões na altura do conteúdo, com "Por analista" na mesma pilha. | B |
+| B-7 | Aprovações com empresa em 1024: card "Contas a Pagar" com 84px de vão embaixo | `bpo_aprovacoes_cliente_c2--1024.png` | `items-start` na faixa de resumo ou cards com a mesma estrutura. **Feito (WF-QA-B):** Faixa de resumo na altura do conteúdo; lotes em colunas empilhadas (`Colunas`). | C |
 
 ### Arquivos e Configurações (S09)
 
@@ -164,7 +164,7 @@ Números de `qa-interface.cjs` (67 rotas por largura). **Antes** é a versão de
 - **T-3:** Equipe: "A captura está melhorando?" ao lado de "Por que a cobertura não é maior?" de `lg` a `xl`. Rentabilidade: "De onde vem o custo?" e "Em que setores" lado a lado de `lg` a `xl`.
 - **T-4:** "Lançar tempo" uma vez só, no cabeçalho de Meu tempo (abre a gaveta). O card da lateral virou "Cronômetro" (só iniciar e parar); a "Semana manual" perdeu o botão "Lançar" do cabeçalho (os `+` por dia continuam).
 
-**Não feito (descoberto, para depois do UI Lab):**
+**Não feito nesta sessão (fechado depois pela WF-QA-B, seção 8):**
 
 - **F-1, F-2, F-4** (desenhado, não aplicado): Cobranças em duas pilhas `items-start` (Devedores + Régua | Recebimentos sem cobrança + Notas) e, no Lote, abaixo de `xl` o cartão de aprovação em cima (`order-first`) e o "O que mudou" embaixo; Resultado em duas pilhas (Fechamento, Orçado × realizado, Repasse | Custo-hora, Sócios, Cenários); Visão geral em duas pilhas (Precisa de você + Clientes que pedem atenção | Caixa 90 dias, Vencidas por idade, Receita por setor), sem o `flex-1` de "Vencidas por idade".
 - **B-1 a B-7:** não começados. Contagem do `qa-interface.cjs` nas rotas do grupo antes de tudo: 1440 = 4 buracos; 1024 = 8 buracos; 768 = 1 rolagem, 1 texto, 3 buracos; 390 = 0. Achados do BPO: Rotinas c2 (colunas do checklist com 136 a 248px vazios), Configuração (Contas a Receber esticado, 240 a 340px), Visão 1024 (Precisa de decisão, 324px), Aprovações c2 1024 (Contas a Pagar, 84px).
@@ -195,3 +195,5 @@ Parada a pedido do coordenador (a abordagem mudou para um UI Lab de componentes 
 **Não rodado ainda:** `npm run build` e a suíte (s09, s09b, s10 e as outras). O typecheck (`tsc -b`) está limpo. Nada foi registrado no DECISOES.md.
 
 **O que descobri e pode ir para o UI Lab:** o `Bloco` do app do cliente tinha padding e espaço diferentes da `Caixa` (p-3.5 e gap-2); o aviso do app ficava em cima do menu inferior; as faixas de chips do app não usavam o padrão de faixa que rola de lado; os diálogos das telas usavam 20, 24 e 28px para o mesmo papel. Esses quatro valem como componente (cartão do app, aviso, faixa de chips, diálogo) e não como correção por tela.
+
+@@SECAO8@@

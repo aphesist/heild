@@ -279,9 +279,9 @@ export function PendentesConciliacao({
         <p className="text-muted-foreground py-4 text-sm">Tudo conciliado até hoje.</p>
       ) : (
         <ListaRolavel principal>
-          <ul className="divide-border/70 flex flex-col divide-y">
+          <ul className="@container divide-border/70 flex flex-col divide-y">
             {transacoes.map((t) => (
-              <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,15rem)_minmax(7rem,max-content)_auto]">
+              <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm @2xl:grid-cols-[minmax(0,1fr)_minmax(0,15rem)_minmax(7rem,max-content)_auto]">
                 <span className="min-w-0">
                   <span className="block truncate font-mono text-xs" title={t.descricao}>{t.descricao}</span>
                   <span className="text-muted-foreground block text-xs">
@@ -289,8 +289,8 @@ export function PendentesConciliacao({
                     {t.confianca === 'baixa' && ' · sugestão incerta'}
                   </span>
                 </span>
-                <span className="text-right whitespace-nowrap tabular-nums md:order-3">{brl(t.valor, true).replace('-', '−')}</span>
-                <span className="col-span-2 md:order-2 md:col-span-1">
+                <span className="col-start-2 row-start-1 text-right whitespace-nowrap tabular-nums @2xl:order-3 @2xl:col-start-auto @2xl:row-start-auto">{brl(t.valor, true).replace('-', '−')}</span>
+                <span className="col-start-1 row-start-2 min-w-0 @2xl:order-2 @2xl:col-start-auto @2xl:row-start-auto">
                   <CampoEscolha
                     rotulo={`Categoria de ${t.descricao}`}
                     valor={escolha[t.id] ?? t.sugestao}
@@ -298,7 +298,7 @@ export function PendentesConciliacao({
                     opcoes={[...new Set([t.sugestao, ...categorias])].map((x) => ({ valor: x, rotulo: x }))}
                   />
                 </span>
-                <span className="col-start-2 row-start-1 flex justify-end gap-1 md:order-4 md:col-start-auto md:row-start-auto">
+                <span className="col-start-2 row-start-2 flex justify-end gap-1 @2xl:order-4 @2xl:col-start-auto @2xl:row-start-auto">
                   {abrirExterno && (
                     <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`${abrirExterno.rotulo}: ${t.descricao}`} title={abrirExterno.rotulo} onClick={() => abrirExterno.onAbrir(t)}>
                       <ArrowSquareOutIcon />

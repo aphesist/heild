@@ -391,7 +391,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
       acao={podeEditar ? 'Criar nova versão' : 'Fechar'}
       onAcao={podeEditar ? onEditar : onFechar}
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3">
         <Numero valor={brl(c.total)} rotulo="por mês" />
         <Numero valor={`dia ${c.dia_vencimento}`} rotulo={rotuloMeio[c.meio_pagamento]} />
         <Numero valor={c.indice} rotulo={c.data_base ? `data-base: ${mesesExtenso[c.data_base - 1]}` : 'sem reajuste'} />
@@ -514,6 +514,8 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
   const [centro, setCentro] = useState(contrato?.centro_custo_id ?? 'cc-contabil')
   const [indicado, setIndicado] = useState(contrato?.indicado_por ?? '')
   const [desde, setDesde] = useState(PROXIMA_COMPETENCIA)
+  // O erro espera a pessoa mexer num item: gaveta recém-aberta não acusa ninguém.
+  const [mexeu, setMexeu] = useState(!!contrato)
   const total = itens.reduce((s, i) => s + numero(i.valor), 0)
   const erros = !cliente ? 'Escolha o cliente.' : !itens.length ? 'O contrato precisa de ao menos um item.' : itens.some((i) => !i.descricao.trim() || numero(i.valor) <= 0) ? 'Todo item precisa de descrição e valor.' : null
   const diff = useMemo(() => {
@@ -533,7 +535,10 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
     if (contrato.retencoes.join() !== retencoes.join()) d.push({ campo: 'retenções', antes: contrato.retencoes.join(', ') || 'nenhuma', depois: retencoes.join(', ') || 'nenhuma' })
     return d
   }, [contrato, itens, dia, meio, indice, decimo, retencoes])
-  const muda = (key: string, p: Partial<ItemEd>) => setItens((xs) => xs.map((i) => (i.key === key ? { ...i, ...p } : i)))
+  const muda = (key: string, p: Partial<ItemEd>) => {
+    setMexeu(true)
+    setItens((xs) => xs.map((i) => (i.key === key ? { ...i, ...p } : i)))
+  }
   const gravar = () => {
     const dadosItens = itens.map((i) => ({ servico: i.servico, descricao: i.descricao.trim(), setor_id: servicos[i.servico].setor, valor: numero(i.valor), tipo_cobranca: (i.faixa ? 'por_faixa' : 'fixo') as 'por_faixa' | 'fixo', faixa: i.faixa || null }))
     const campos = { dia_vencimento: Number(dia), meio_pagamento: meio, indice, data_base: Number(dataBase), politica_13o: (decimo ? 'dezembro' : 'nenhum') as ContratoHonorarios['politica_13o'], retencoes, centro_custo_id: centro, indicado_por: indicado || null }
@@ -596,15 +601,14 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
           <section className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">Serviços (linhas da fatura)</h3>
             {itens.map((i, k) => (
-              <div key={i.key} className="bg-sunken/50 grid grid-cols-[1fr_auto] gap-2 rounded-lg p-3 sm:grid-cols-[minmax(0,1fr)_9rem_7rem_auto]">
-                <CampoTexto valor={i.descricao} onMudar={(v) => muda(i.key, { descricao: v })} placeholder="Descrição (ex.: Folha)" aria-label={`Descrição do item ${k + 1}`} />
-                <span className="sm:hidden" />
+              <div key={i.key} className="bg-sunken/50 grid grid-cols-[minmax(0,1fr)_7rem_auto] gap-2 rounded-lg p-3 sm:grid-cols-[minmax(0,1fr)_9rem_7rem_auto]">
+                <CampoTexto valor={i.descricao} onMudar={(v) => muda(i.key, { descricao: v })} placeholder="Descrição (ex.: Folha)" aria-label={`Descrição do item ${k + 1}`} className="col-span-3 sm:col-span-1" />
                 <CampoEscolha rotulo={`Serviço do item ${k + 1}`} valor={i.servico} onMudar={(v) => muda(i.key, { servico: v })} opcoes={(Object.keys(servicos) as ServicoContrato[]).map((x) => ({ valor: x, rotulo: servicos[x].rotulo }))} />
                 <CampoTexto valor={i.valor} onMudar={(v) => muda(i.key, { valor: v })} placeholder="R$" aria-label={`Valor do item ${k + 1}`} />
                 <Button type="button" size="icon-sm" variant="ghost" className="self-center rounded-full" aria-label={`Tirar item ${k + 1}`} onClick={() => setItens((xs) => xs.filter((x) => x.key !== i.key))}>
                   <TrashIcon />
                 </Button>
-                <CampoTexto valor={i.faixa} onMudar={(v) => muda(i.key, { faixa: v })} placeholder="Faixa contratada (ex.: até 25 funcionários)" aria-label={`Faixa do item ${k + 1}`} className="col-span-2 sm:col-span-4" />
+                <CampoTexto valor={i.faixa} onMudar={(v) => muda(i.key, { faixa: v })} placeholder="Faixa contratada (ex.: até 25 funcionários)" aria-label={`Faixa do item ${k + 1}`} className="col-span-3 sm:col-span-4" />
               </div>
             ))}
             <span className="flex items-center gap-2">
@@ -615,7 +619,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
                 Total: <strong className="font-medium tabular-nums">{brl(total)}</strong>/mês
               </span>
             </span>
-            {erros && <p className="text-destructive-text text-xs">{erros}</p>}
+            {erros && mexeu && <p className="text-destructive-text text-xs">{erros}</p>}
           </section>
           <div className="grid grid-cols-2 gap-3">
             <Campo rotulo="Vencimento">{(id) => <CampoEscolha id={id} valor={dia} onMudar={setDia} opcoes={[5, 10, 15, 20, 25].map((x) => ({ valor: String(x), rotulo: `dia ${x}` }))} />}</Campo>

@@ -11,7 +11,7 @@ const { chromium } = require('playwright')
 const { entrar, espera } = require('./lib/entrar.cjs')
 
 const base = process.env.URL_APP || 'http://localhost:6100/'
-const pasta = process.argv[2]
+const pasta = process.argv[2]?.startsWith('--') ? undefined : process.argv[2]
 const financeiro = ['visao', 'contratos', 'cobranca', 'pagar', 'conciliacao', 'caixa', 'resultado'].map((a) => `#/financeiro/${a}`)
 const bpo = ['visao', 'carteira', 'fila', 'rotinas', 'aprovacoes', 'entregas', 'volume', 'rentabilidade', 'configuracao'].map((a) => `#/bpo/${a}?cliente=todos`)
 const quebrado = /\bNaN\b|\bundefined\b|\bnull\b|Invalid Date|\[object Object\]|Infinity/
@@ -30,7 +30,11 @@ function naoGuardarCenario() {
   }
 }
 
+/** `--so=resposta,volume` roda só esses contextos. */
+const so = (process.argv.find((a) => a.startsWith('--so=')) || '').slice(5).split(',').filter(Boolean)
+
 async function contexto(b, nome, { viewport = { width: 1440, height: 900 }, toque = false, cenario } = {}, roteiro) {
+  if (so.length && !so.includes(nome)) return
   const ctx = await b.newContext({ viewport, ...(toque ? { hasTouch: true, isMobile: true } : {}) })
   const p = await ctx.newPage()
   p.setDefaultTimeout(15000)
@@ -78,7 +82,7 @@ async function vazio(p) {
 async function volume(p) {
   for (const r of ['#/financeiro/contratos', '#/financeiro/cobranca', '#/financeiro/pagar', '#/bpo/carteira?cliente=todos', '#/bpo/fila?cliente=todos', '#/bpo/aprovacoes?cliente=todos', '#/bpo/entregas?cliente=todos']) {
     await ir(p, r, 2200)
-    const alto = await p.evaluate(() => Math.max(...[...document.querySelectorAll('main, main *')].filter((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.clientHeight > innerHeight * 0.6).map((e) => e.scrollHeight), 0))
+    const alto = await p.evaluate(() => Math.max(...[...document.querySelectorAll('main, main *')].filter((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowY) && !e.parentElement.closest("[data-area-rolagem]")).map((e) => e.scrollHeight), 0))
     ok(alto > 0 && alto < 6500, `volume ${r}: 200 itens cabem numa página com teto`, `${alto}px`)
     const lado = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     ok(lado <= 0, `volume ${r}: nada vaza para o lado`, `${lado}px`)
@@ -146,6 +150,27 @@ async function celular(p) {
   }
 }
 
+/** Gaveta recém-aberta não acusa erro; o erro vem quando a pessoa mexe e deixa em branco. */
+async function formularios(p) {
+  for (const [rota, abrir, campo, erro] of [
+    ['#/financeiro/contratos', 'Novo contrato', /^Descrição do item 1/, 'Todo item precisa de descrição e valor.'],
+    ['#/bpo/carteira?cliente=todos', 'Pôr empresa no BPO', /^Razão social/, 'Informe a razão social.'],
+  ]) {
+    await ir(p, rota)
+    await p.getByRole('button', { name: abrir }).first().click()
+    const gaveta = p.getByRole('dialog')
+    const alvo = gaveta.getByLabel(campo)
+    await alvo.waitFor()
+    ok((await gaveta.getByText(erro).count()) === 0, `formulário "${abrir}": abre sem acusar erro`)
+    const caixa = await alvo.boundingBox()
+    ok(caixa && caixa.width > 250, `formulário "${abrir}": no celular o campo cabe o texto`, `${caixa?.width}px`)
+    await alvo.fill('x')
+    await alvo.fill('')
+    ok(await ate(async () => (await gaveta.getByText(erro).count()) > 0), `formulário "${abrir}": o erro aparece depois de mexer`)
+    await p.keyboard.press('Escape')
+  }
+}
+
 /** O contato responde no WhatsApp: a conversa muda de situação sem aviso de permissão na tela. */
 async function resposta(p) {
   await ir(p, '#/bpo/aprovacoes?cliente=c2')
@@ -160,10 +185,11 @@ async function resposta(p) {
   await Promise.all([
     contexto(b, 'vazio', { cenario: 'i0' }, vazio),
     contexto(b, 'volume', { cenario: 'i200' }, volume),
-    contexto(b, 'edicao', {}, async (p) => {
-      await edicao(p)
+    contexto(b, 'edicao', {}, edicao),
+    contexto(b, 'celular', { viewport: { width: 390, height: 844 }, toque: true }, async (p) => {
+      await celular(p)
+      await formularios(p)
     }),
-    contexto(b, 'celular', { viewport: { width: 390, height: 844 }, toque: true }, celular),
     contexto(b, 'resposta', {}, async (p) => {
       await paralelo(p)
       await resposta(p)

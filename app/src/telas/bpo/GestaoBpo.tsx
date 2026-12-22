@@ -17,7 +17,7 @@ import { useTabela } from '@/nucleo/react'
 import { agora, ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
 import { COMPETENCIA_BPO } from '@/nucleo/semente/s08'
 import { ChartLineIcon } from '@phosphor-icons/react'
-import { brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, TituloBloco, type PropsBpo, ListaRolavel, plural, MostrarMais } from './comum'
+import { brl, CabecalhoBpo, Caixa, Colunas, Numero, PaginaBpo, TituloBloco, type PropsBpo, ListaRolavel, plural, MostrarMais } from './comum'
 import { agoraBpo, contaAberta, dataHora, diasAte, hojeBpo, quando, useBpo, useContratantes, type ContratanteVista, type EmpresaVista } from './dados'
 import { CHAVE_REDISTRIBUICAO, usePedirS08d, useTrabalhandoS08d, type PropostaRedistribuicao } from './efeitos-s08d'
 import { usePedirBpo } from './integrantes'
@@ -149,7 +149,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
     )
 
   const cartoes = (
-    <div className={cn('grid items-start gap-4', !empresa && 'xl:grid-cols-2')}>
+    <Colunas>
       {lista.slice(0, quantas).map((e) => {
         const rel = relatorioDe(e)
         const fch = fechamentoDe(e)
@@ -237,7 +237,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
           </Caixa>
         )
       })}
-    </div>
+    </Colunas>
   )
   const porAnalista = (
     <Caixa>
@@ -671,7 +671,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
                         <span className="w-full sm:w-56">
                           <BarraUso rotulo="Lançamentos" usado={e.perfil.volume.lancamentos - glosaDe(v)} total={e.perfil.volume.limite} />
                         </span>
-                        <span className="flex min-w-0 flex-1 flex-wrap gap-1 lg:w-48 lg:flex-none lg:justify-end">
+                        <span className="flex flex-wrap gap-1 max-lg:order-last max-lg:basis-full max-lg:empty:hidden lg:w-48 lg:justify-end">
                           {v?.situacao === 'faturado' ? (
                             <Badge variant="sucesso">extra de {brl(v.extra_valor)} lançado{avulso ? (avulso.situacao === 'faturado' ? ' · faturado' : avulso.situacao === 'cancelado' ? ' · cancelado' : ' · na próxima fatura') : ''}</Badge>
                           ) : exc > 0 ? (
