@@ -32,9 +32,9 @@ export function GavetaLarga({ titulo, descricao, onFechar, children, rodape, lar
 export function Secao({ titulo, acao, children, className }: { titulo: ReactNode; acao?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cn('flex min-w-0 flex-col gap-2', className)}>
-      <header className="flex items-center gap-2">
-        <h3 className="text-sm font-medium">{titulo}</h3>
-        {acao && <div className="ml-auto flex items-center gap-1">{acao}</div>}
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="min-w-0 text-sm font-medium">{titulo}</h3>
+        {acao && <div className="ml-auto flex flex-wrap items-center justify-end gap-1">{acao}</div>}
       </header>
       {children}
     </section>

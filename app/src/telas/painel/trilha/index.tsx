@@ -3,7 +3,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { EstadoVazio, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
+import { EstadoVazio, ListaComTeto, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { atividade } from '@/dados/atividades-s04'
@@ -142,12 +142,17 @@ function GerarTrilha({ c, tipo }: { c: ClienteE; tipo: 'entrada' | 'saida' }) {
 
 /* ---------- Marcos ---------- */
 
+/** Um molde inteiro cabe (o maior tem menos que isto); além, "Ver todos". */
+const TETO_MARCOS = 20
+
 function Marcos({ filhas }: { filhas: TarefaE[] }) {
   const fluxos = useFluxos()
   const executar = useAcao()
+  const [tudo, setTudo] = useState(false)
   return (
+    <>
     <div className="flex flex-wrap gap-1.5" role="list" aria-label="Marcos">
-      {filhas.map((t) => {
+      {(tudo ? filhas : filhas.slice(0, TETO_MARCOS)).map((t) => {
         const falta = bloqueio(t, filhas)
         const estado = t.status === 'concluida' ? 'feito' : falta.length ? 'bloqueado' : t.status === 'a_fazer' ? 'a fazer' : 'em andamento'
         const I = estado === 'feito' ? CheckCircleIcon : estado === 'bloqueado' ? LockSimpleIcon : estado === 'a fazer' ? CircleDashedIcon : CircleHalfIcon
@@ -168,6 +173,12 @@ function Marcos({ filhas }: { filhas: TarefaE[] }) {
         )
       })}
     </div>
+    {filhas.length > TETO_MARCOS && (
+      <Button size="sm" variant="ghost" className="self-start rounded-full" aria-expanded={tudo} onClick={() => setTudo(!tudo)}>
+        {tudo ? 'Mostrar menos' : `Ver todos os marcos (${filhas.length})`}
+      </Button>
+    )}
+    </>
   )
 }
 
@@ -277,28 +288,35 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           {estado.cliente.length === 0 ? (
             <p className="text-muted-foreground text-sm">Nada a pedir ao cliente neste molde.</p>
           ) : (
-            <ul className="flex flex-col gap-1 text-sm">
-              {estado.cliente.map((i, k) => (
-                <li key={k} className="flex items-center gap-2">
-                  <input type="checkbox" className="accent-primary size-4" aria-label={`Recebido: ${i.item}`} checked={!!i.recebido_em} disabled={!!i.recebido_em} onChange={() => marcarRecebido(k)} />
-                  <span className={cn('min-w-0 flex-1', i.recebido_em && 'text-muted-foreground line-through')}>
+            <ListaComTeto
+              itens={estado.cliente}
+              chave={(_, k) => String(k)}
+              teto={10}
+              titulo="O que o cliente precisa enviar"
+              classeLista="flex flex-col gap-1 text-sm"
+              vazio={null}
+              render={(i, k) => (
+                <div className="flex items-center gap-2">
+                  <input type="checkbox" className="accent-primary size-4 shrink-0" aria-label={`Recebido: ${i.item}`} checked={!!i.recebido_em} disabled={!!i.recebido_em} onChange={() => marcarRecebido(k)} />
+                  <span className={cn('min-w-0 flex-1 wrap-anywhere', i.recebido_em && 'text-muted-foreground line-through')}>
                     {i.item} <span className="text-muted-foreground text-xs">({i.marco})</span>
                   </span>
                   <span className="text-muted-foreground shrink-0 text-xs">{i.recebido_em ? `recebido ${diaMes(i.recebido_em)}` : `pedido ${diaMes(i.pedido_em)}${i.cobrancas ? ` · ${i.cobrancas} cobr.` : ''}`}</span>
-                </li>
-              ))}
-            </ul>
+                </div>
+              )}
+            />
           )}
           {previa && (
             <div className="border-border mt-1 flex flex-col gap-1.5 rounded-lg border-4 p-3" aria-label="Prévia do app do cliente">
               <span className="text-muted-foreground text-xs">Prévia do app de {c.nome} · Pendências</span>
-              {pendentesCliente.map((i) => (
-                <span key={i.item} className="bg-raised flex items-center justify-between rounded-md px-2.5 py-2 text-sm">
+              {pendentesCliente.slice(0, 5).map((i, k) => (
+                <span key={k} className="bg-raised flex items-center justify-between rounded-md px-2.5 py-2 text-sm">
                   {i.item}
                   <span className="text-primary-text text-xs">Enviar</span>
                 </span>
               ))}
-              {!pendentesCliente.length && <span className="text-sm">Tudo enviado. 🎉</span>}
+              {pendentesCliente.length > 5 && <span className="text-muted-foreground text-xs">e mais {pendentesCliente.length - 5}</span>}
+              {!pendentesCliente.length && <span className="text-sm">Tudo enviado.</span>}
             </div>
           )}
         </Secao>
@@ -324,15 +342,21 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           {estado.anterior.length === 0 ? (
             <p className="text-muted-foreground text-sm">Sem contador anterior neste molde.</p>
           ) : (
-            <ul className="flex flex-col gap-1 text-sm">
-              {estado.anterior.map((i, k) => (
-                <li key={k} className="flex items-center gap-2">
-                  <input type="checkbox" className="accent-primary size-4" aria-label={`Recebido do contador anterior: ${i.item}`} checked={!!i.recebido_em} onChange={(e) => atualizar({ anterior: estado.anterior.map((x, j) => (j === k ? { ...x, recebido_em: e.target.checked ? HOJE_ISO : undefined } : x)) })} />
-                  <span className={cn('min-w-0 flex-1', i.recebido_em && 'text-muted-foreground line-through')}>{i.item}</span>
+            <ListaComTeto
+              itens={estado.anterior}
+              chave={(_, k) => String(k)}
+              teto={10}
+              titulo="O que o contador anterior precisa enviar"
+              classeLista="flex flex-col gap-1 text-sm"
+              vazio={null}
+              render={(i, k) => (
+                <div className="flex items-center gap-2">
+                  <input type="checkbox" className="accent-primary size-4 shrink-0" aria-label={`Recebido do contador anterior: ${i.item}`} checked={!!i.recebido_em} onChange={(e) => atualizar({ anterior: estado.anterior.map((x, j) => (j === k ? { ...x, recebido_em: e.target.checked ? HOJE_ISO : undefined } : x)) })} />
+                  <span className={cn('min-w-0 flex-1 wrap-anywhere', i.recebido_em && 'text-muted-foreground line-through')}>{i.item}</span>
                   <span className="text-muted-foreground shrink-0 text-xs">{i.recebido_em ? 'recebido' : `${i.cobrancas} cobr.`}</span>
-                </li>
-              ))}
-            </ul>
+                </div>
+              )}
+            />
           )}
         </Secao>
       </div>

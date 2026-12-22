@@ -11,6 +11,7 @@ import { Orb } from '@/components/ui/orb'
 import { nomeCurtoAtividade } from '@/dados/atividades-s04'
 import type { StatusTarefa, Tarefa as TarefaTela } from '@/dados/tipos'
 import { useAparencia } from '@/hooks/useAparencia'
+import { useTamanhoWidget } from '@/components/widgets/widget'
 import { cn } from '@/lib/utils'
 import { tarefaParaTela } from '@/nucleo/mapeadores'
 import { repos } from '@/nucleo/repositorios'
@@ -80,6 +81,7 @@ export function ListaTarefas({
   const f = { ...filtroInicial, ...filtro }
   const setFiltro = (p: Partial<Filtro>) => setFiltroBruto({ ...f, ...p })
   const [aberta, setAberta] = useState<string | null>(null)
+  const media = useTamanhoWidget() === 'XL'
   const gere = usuario.papel === 'administrador' || (setor ? permissoes.gere.includes(setor) : permissoes.gere.length > 0)
 
   const responsaveis = useMemo(() => Array.from(new Set(tarefas.map((t) => responsavelE(t)?.nome).filter(Boolean))) as string[], [tarefas])
@@ -121,7 +123,7 @@ export function ListaTarefas({
             return (
               <button key={v} role="tab" aria-selected={f.visao === v} type="button" title={nomesVisao[v]} onClick={() => setFiltro({ visao: v })} className={cn('flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs', f.visao === v ? 'bg-background shadow-xs font-medium' : 'text-muted-foreground hover:text-foreground')}>
                 <I className="size-3.5" />
-                <span className={cn(compacta && 'sr-only @lg:not-sr-only')}>{nomesVisao[v]}</span>
+                <span className={'sr-only @3xl:not-sr-only'}>{nomesVisao[v]}</span>
               </button>
             )
           })}
@@ -151,9 +153,10 @@ export function ListaTarefas({
 
       {f.visao === 'lista' && (
         <>
-          <ListaColunas rotulo="Tarefas" colunas={colunasTarefas} classeCabecalho="px-1">
+          {/* No widget largo cabem quatro colunas, não sete: a linha fica numa altura só. Abaixo da quebra, o cabeçalho de uma coluna não diz nada. */}
+          <ListaColunas rotulo="Tarefas" colunas={media ? colunasTarefasMedia : colunasTarefas} quebra={media ? 'media' : 'larga'} classeCabecalho={cn('px-1', media ? '@max-[40rem]:hidden!' : '@max-[56rem]:hidden!')}>
             {mostradas.map((t) => (
-              <LinhaTarefa key={t.id} t={t} cliente={cliente ? undefined : nomeClienteE(t, clientes)} filhas={filhasDe(t.id)} aberta={aberta === t.id} onPrevia={() => setAberta(aberta === t.id ? null : t.id)} onAbrir={() => fluxos.abrirTarefa(t.id)} />
+              <LinhaTarefa key={t.id} t={t} media={media} cliente={cliente ? undefined : nomeClienteE(t, clientes)} filhas={filhasDe(t.id)} aberta={aberta === t.id} onPrevia={() => setAberta(aberta === t.id ? null : t.id)} onAbrir={() => fluxos.abrirTarefa(t.id)} />
             ))}
           </ListaColunas>
           {mostradas.length === 0 && <EstadoVazio titulo={`Nenhuma tarefa ${f.status === 'abertas' ? 'aberta ' : ''}${setor ? 'deste setor ' : ''}para ${cliente ?? 'a carteira'}.`} descricao="Mude os filtros ou crie uma tarefa." />}
@@ -194,8 +197,11 @@ export const colunasTarefas: ColunaLista[] = [
   { rotulo: 'Status', largura: 'conteudo', alinhar: 'fim', abaixo: true },
 ]
 
+/** As quatro que cabem no widget XL (o resto está na segunda linha do título e na pré-visualização). */
+const colunasTarefasMedia: ColunaLista[] = [colunasTarefas[0], colunasTarefas[1], colunasTarefas[4], colunasTarefas[6]]
+
 /** Linha com pré-visualização (não inicia o tempo) e ação de um toque. */
-export function LinhaTarefa({ t, cliente, filhas, aberta, onPrevia, onAbrir }: { t: TarefaE; cliente?: string; filhas: TarefaE[]; aberta: boolean; onPrevia: () => void; onAbrir: () => void }) {
+export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbrir }: { t: TarefaE; media?: boolean; cliente?: string; filhas: TarefaE[]; aberta: boolean; onPrevia: () => void; onAbrir: () => void }) {
   const executar = useAcao()
   const fluxos = useFluxos()
   const cartao = cartaoPendenteE(t)
@@ -227,6 +233,8 @@ export function LinhaTarefa({ t, cliente, filhas, aberta, onPrevia, onAbrir }: {
             {t.competencia ? <span className="hidden @4xl:inline">competência {t.competencia}</span> : null}
           </span>
         </button>
+        {!media && (
+          <>
         <Celula coluna={colunasTarefas[2]} className="text-muted-foreground text-xs">
           <span className="min-w-0 truncate" title={`${t.atividade_id} ${nomeCurtoAtividade(t.atividade_id)}`}>
             <span className="font-mono">{t.atividade_id}</span> {nomeCurtoAtividade(t.atividade_id)}
@@ -236,12 +244,16 @@ export function LinhaTarefa({ t, cliente, filhas, aberta, onPrevia, onAbrir }: {
           {diaMes(t.prazo_interno)}
           {t.prazo_legal && t.prazo_legal !== t.prazo_interno ? ` · ${diaMes(t.prazo_legal)}` : ''}
         </Celula>
+          </>
+        )}
         <Celula coluna={colunasTarefas[4]}>
           <ResponsavelDe t={t} />
         </Celula>
+        {!media && (
         <Celula coluna={colunasTarefas[5]} className="text-muted-foreground text-xs">
           {rotuloOrigem[t.origem]} · {diasNoStatus(t)} d
         </Celula>
+        )}
         <Celula coluna={colunasTarefas[6]}>
           {cartao && <Orb reacao="needs" tamanho={16} extras={false} cutucavel={false} cor="var(--warning)" rotulo="Cartão pendente" />}
           <StatusE t={t} />
