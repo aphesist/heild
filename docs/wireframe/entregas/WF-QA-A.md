@@ -62,13 +62,17 @@ Três regras novas no detector para isso não voltar: **controle coberto**, **da
 | Verificação | Casos | Antes | Depois |
 | --- | --- | --- | --- |
 | `ui-lab-qa.cjs`, telas do grupo (demo, horizonte, membro, escuro × 5 larguras) | 690 | 390 | 0 |
-| `ui-lab-qa.cjs`, telas do grupo com 7 cenários de volume (390, 1024, 1440) | 720 | não havia | 8, um só problema, em componente compartilhado (pedido 7) |
+| `ui-lab-qa.cjs`, telas do sistema inteiro, por causa do kit (95 rotas, 4 variantes × 5 larguras) | 1.630 | não medido | 0 no grupo; 5 em outras trilhas, a 768px (Comunicados e Cobranças) |
+| `ui-lab-qa.cjs`, telas do grupo com 7 cenários de volume (390, 1024, 1440) | 720 | 8 (o cartão do chat) | 0 |
 | `ui-lab-qa.cjs`, Timesheet em volume e variantes, sem cliente escolhido | 349 | não havia | 0 |
 | `ui-lab-qa.cjs`, widgets do Início e do Painel (390 e 1440) | 16.586 | não medido | 5, corrigidos e reconferidos em 276 casos, 0 |
-| `ui-lab-qa.cjs`, Lab (com as fichas novas do CRM) | 2.855 | 67 no meio da trilha (partida não medida com este detector) | 0 |
+| `ui-lab-qa.cjs`, widgets do Início e do Painel (768, 1024 e 1920) | 24.269 | não medido | 3, um só problema (Governança da IA), corrigido e reconferido em 798 casos, 0 |
+| `ui-lab-qa.cjs`, Lab (com as fichas novas do CRM e a dos cartões do chat) | 2.905 | 67 no meio da trilha (partida não medida com este detector) | 0 |
 | `qa-interface.cjs`, 25 rotas do grupo | 100 | 12 | 10, todos fim de coluna ou de grade (exceção aceita) |
 
 "Antes" das telas é o build de partida medido com o detector de hoje, para a conta ser a mesma dos dois lados. Com o detector que existia no começo, a partida dava 0 em 500 casos: os 390 são 332 de `dado-cru`, 31 de sobreposição (a maior parte, controle coberto), 24 de vão e 3 fora do card, em boa parte coisas que ninguém media. Nenhum erro de JavaScript nas rodadas.
+
+Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo com a máquina ocupada; repetido em 6 casos, passou. Com 0 itens, 15 passos do Timesheet não existem: a tela é o estado vazio.
 
 ## Testes
 
@@ -76,9 +80,10 @@ No modo local, sem `.env.local`, no build com o `wireframe` já integrado (CRM d
 
 - `npm run build` com as regras de rolagem e de raios, e typecheck: certos.
 - Suíte completa verde: `fundacao-fumaca`, `s01` a `s10`, `s06b`, `s08a` a `s08d`, `s09b` (17 de 17), mais o `s05b` do CRM.
-- `qa-edicao.cjs`: 258 casos, 0 com falha. `qa-grade.cjs`: tudo certo.
+- `qa-edicao.cjs`: 258 casos, 0 com falha. `qa-grade.cjs` e `kit-comum.cjs`: tudo certo.
+- `prova-de-data.cjs`: 28 de 28 telas iguais com o relógio da máquina em 15/06/2027.
 
-Depois da suíte só mudou a linha de certidões do Fiscal (uma classe); o `s03` foi repetido.
+A suíte rodou no `316c35b`. Depois dela só mudou o cenário de volume do Timesheet (`7a200eb`), que os roteiros não usam; as telas em volume e o `qa-edicao` rodaram já com ele.
 
 ## Arquivos compartilhados tocados
 
