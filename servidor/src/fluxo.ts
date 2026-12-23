@@ -154,8 +154,9 @@ export class Fluxo {
     } else if (mudancas.some((m) => m.tabela === 'participacao' || m.tabela === 'conversa_interna')) {
       for (const c of e.conexoes) c.escopo = await noEscritorio(this.sql, { sub: c.sessao.claims.sub, escritorio_id: esc }, (tx) => escopoDaSessao(tx, c.sessao))
     }
-    // Conta do app do cliente mudou (convite aceito, acesso revogado): a conexão dela se refaz ou fecha.
-    if (mudancas.some((m) => TABELAS_INTERNAS.has(m.tabela))) for (const c of e.conexoes) if (c.sessao.claims.tipo === 'cliente') await this.remontar(c)
+    // Conta do app do cliente mudou (acesso dado, revogado): o evento avisa, e a conexão daquele login se refaz ou fecha.
+    const logins = new Set([...linhas.values()].filter((l) => String(l.nome).startsWith('conta_cliente.')).map((l) => String(l.resultado_ref)))
+    for (const c of e.conexoes) if (c.sessao.claims.login_id && logins.has(c.sessao.claims.login_id)) await this.remontar(c)
     for (const c of e.conexoes) {
       const porTabela = new Map<string, { ids: string[]; versao: number; removidas?: true }>()
       for (const m of mudancas) {

@@ -26,7 +26,7 @@ O recorte do app do cliente tinha quatro furos no código anterior à E2:
 3. `fechamento_timesheet` (custo-hora e honorário), `sessao_trabalho`, `item_confirmacao`, `lead` e `pulso_portal` iam para o cliente no `sincronizar`.
 4. `documentos.atualizar`, pela porta genérica, deixava um Colaborador trocar visibilidade, hash e dono. Fechado para os documentos do índice (`backend_id` `arq:`); os da semente continuam como eram, porque a tela ainda usa essa porta.
 
-**Continua aberto, para decidir:** o cliente recebe no `sincronizar` as tarefas dele inteiras, com a descrição interna. Cortar o campo muda o que a tela mostra hoje; recomendo que a trilha BE-SYNC corte quando trocar o app do cliente para `pendencia.listar` e `pedido.listar`.
+**Continua aberto, para decidir:** holerite e folha são vistos por toda a equipe que tem o cliente, de qualquer setor, porque `documento.listar` só confere a carteira. É regra anterior à E2 e vale também no `documento.obter_link`; recomendo restringir a DP, Gestor e Administrador. E o cliente recebe no `sincronizar` as tarefas dele inteiras, com a descrição interna. Cortar o campo muda o que a tela mostra hoje; recomendo que a trilha BE-SYNC corte quando trocar o app do cliente para `pendencia.listar` e `pedido.listar`.
 
 ## 3. Como rodar
 
@@ -88,6 +88,7 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   Sem essa linha, o token de dispositivo é recusado. A junção dos dois branches foi testada com o token de verdade. A captura só vale com o escritório ligado e o termo aceito, exige cliente, SHA-256 e portal ativo, e só o dispositivo que pediu a URL registra o envio.
 - **EXT.** Formato: `documento.preparar_envio {cliente_id, nome_arquivo, tipo_conteudo, tamanho_bytes, sha256}` e `documento.registrar {envio_id, origem_portal, nome_arquivo?, competencia?, tipo?}`.
 - **BE-E4B (agente local).** O conector recebe `credencial_ref`, que no `agente_local` guarda o id do dispositivo. **Proposta a confirmar:** `raiz_armazenamento` é a fonte das pastas, com o mesmo id de raiz no agente, e `armazenamento.raizes_definir` deixa de existir. Falta o repasse ao dispositivo: um gancho em `armazenamento.configurar` que entrega, na mesma transação, o dispositivo e todas as raízes ativas da conexão (assim o agente também para de indexar a pasta pausada). A BE-E4B concorda; faz sentido entrar depois dos dois PRs.
+- **BE-SYNC (quem lê cada tabela).** Ao juntar com o `be-sync`, declarar em `TABELAS_DO_SERVIDOR` as treze tabelas da E2, todas lidas só por ferramenta ou rota própria e sem gatilho em `mudanca`: `conexao_armazenamento`, `raiz_armazenamento`, `pasta_cliente`, `documento_arquivo`, `envio_arquivo`, `pasta_visivel`, `login_cliente`, `conta_cliente`, `convite_cliente`, `pendencia_resposta`, `link_compartilhado`, `pacote_documentos` e `email_enviado`.
 
 ## 7. O que a tela precisa chamar (para a trilha BE-SYNC)
 
