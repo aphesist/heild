@@ -2,7 +2,7 @@ import { ArrowRightIcon, BellRingingIcon, BuildingsIcon, CheckIcon, EyeIcon, Fil
 import { useMemo, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { BotaoAcoes, EdicaoEmLinha, EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
+import { BotaoAcoes, EdicaoEmLinha, EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
@@ -12,12 +12,14 @@ import type { BolaBpo, BpoItemFila, Subinquilino } from '@/nucleo/modelo/entidad
 import { useTabela } from '@/nucleo/react'
 import { ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
 import { temas } from '@/theme/temas'
-import { brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Propriedade, Regra, TituloBloco } from './comum'
+import { Falta, brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Propriedade, Regra, TituloBloco, ListaRolavel, pct, plural } from './comum'
+import { cnpjValido, formatarCnpj, mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
+import { noDiaDoRegistro } from '../financeiro/dominio'
 import { agoraBpo, dataCurta, dataHora, diasAte, hojeBpo, quando, type ContratanteVista } from './dados'
 import { usePedirS08d, useTrabalhandoS08d } from './efeitos-s08d'
 import { BlocoAssinatura, margemPorDepto, qtdUnidade } from './GestaoBpo'
 import { rotuloBola, slaDe, useAcoesFila } from './OperacaoBpo'
-import { COMPETENCIA_FECHAR, RelatorioContratante } from './RelatorioBpo'
+import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 export const rotuloDepto: Record<string, string> = { dp: 'DP', fiscal: 'Fiscal', contabil: 'Contábil', societario: 'Societário' }
@@ -89,7 +91,7 @@ function SemContratantes() {
 }
 
 const slaTexto = (c: ContratanteVista) => (c.situacao === 'entrada' && !c.fila.length ? '—' : `${c.sla_mes}%`)
-const margemTexto = (c: ContratanteVista) => (c.honorario_mes > 0 ? `${c.margem}%` : '—')
+const margemTexto = (c: ContratanteVista) => (c.honorario_mes > 0 ? pct(c.margem) : '—')
 const rotuloSituacao: Record<Subinquilino['situacao'], string> = { ativo: 'ativo', entrada: 'em entrada', saida: 'em saída' }
 
 /** Contexto mãe: listas, SLA e capacidade, sem abrir conteúdo e sem IA (10, 4.1). */
@@ -109,7 +111,7 @@ function VisaoMae({ contratantes, onContexto }: { contratantes: ContratanteVista
         </SePode>
       </CabecalhoBpo>
       <Caixa>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Numero valor={contratantes.length} rotulo="contratantes" detalhe={`${contratantes.filter((c) => c.situacao === 'entrada').length} em entrada · ${contratantes.filter((c) => c.situacao === 'saida').length} em saída`} />
           <Numero valor={empresas} rotulo="empresas atendidas" detalhe="clientes finais nos departamentos contratados" />
           <Numero valor={`${sla}%`} rotulo="SLA do mês" />
@@ -117,7 +119,7 @@ function VisaoMae({ contratantes, onContexto }: { contratantes: ContratanteVista
         </div>
       </Caixa>
       <Caixa className="gap-0 p-0 sm:p-0">
-        <div className="text-muted-foreground hidden grid-cols-[minmax(0,1.6fr)_repeat(5,minmax(0,0.7fr))_auto] gap-3 px-5 pt-4 pb-2 text-xs md:grid">
+        <div className="text-muted-foreground hidden grid-cols-[minmax(0,1.6fr)_repeat(5,minmax(0,0.7fr))_11rem] gap-3 px-5 pt-4 pb-2 text-xs lg:grid">
           <span>Contratante</span>
           <span className="text-right">Empresas</span>
           <span className="text-right">No prazo</span>
@@ -126,45 +128,47 @@ function VisaoMae({ contratantes, onContexto }: { contratantes: ContratanteVista
           <span className="text-right">Margem</span>
           <span />
         </div>
-        <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contratantes">
-          {contratantes.map((c) => (
-            <li key={c.id} className="grid grid-cols-2 items-center gap-3 px-4 py-3 text-sm sm:px-5 md:grid-cols-[minmax(0,1.6fr)_repeat(5,minmax(0,0.7fr))_auto]">
-              <span className="col-span-2 min-w-0 md:col-span-1">
-                <span className="flex items-center gap-2">
-                  <span className="truncate font-medium">{c.nome}</span>
-                  {c.situacao !== 'ativo' && <Badge variant="outline">{rotuloSituacao[c.situacao]}</Badge>}
+        <ListaRolavel principal rente>
+          <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contratantes">
+            {contratantes.map((c) => (
+              <li key={c.id} className="grid grid-cols-2 items-center gap-3 px-4 py-3 text-sm sm:px-5 lg:grid-cols-[minmax(0,1.6fr)_repeat(5,minmax(0,0.7fr))_11rem]">
+                <span className="col-span-2 min-w-0 lg:col-span-1">
+                  <span className="flex items-center gap-2">
+                    <span className="truncate font-medium" title={c.nome}>{c.nome}</span>
+                    {c.situacao !== 'ativo' && <Badge variant="outline">{rotuloSituacao[c.situacao]}</Badge>}
+                  </span>
+                  <span className="text-muted-foreground block truncate text-xs">
+                    {c.escopo_mae.map((d) => rotuloDepto[d] ?? d).join(', ')} · transferência {c.transferencia}
+                  </span>
                 </span>
-                <span className="text-muted-foreground block truncate text-xs">
-                  {c.escopo_mae.map((d) => rotuloDepto[d] ?? d).join(', ')} · transferência {c.transferencia}
+                <span className="lg:text-right lg:tabular-nums">
+                  <span className="text-muted-foreground text-xs lg:hidden">Empresas </span>
+                  {c.clientes_finais.length}
                 </span>
-              </span>
-              <span className="md:text-right">
-                <span className="text-muted-foreground text-xs md:hidden">Empresas </span>
-                {c.clientes_finais.length}
-              </span>
-              <span className={cn('md:text-right', c.sla_mes < 90 && slaTexto(c) !== '—' && 'text-destructive-text')}>
-                <span className="text-muted-foreground text-xs md:hidden">No prazo </span>
-                {slaTexto(c)}
-                {c.sla_mes < 90 && slaTexto(c) !== '—' && ' · atenção'}
-              </span>
-              <span className="md:text-right">
-                <span className="text-muted-foreground text-xs md:hidden">Bola BPO </span>
-                {c.bolaBpo}
-              </span>
-              <span className="md:text-right">
-                <span className="text-muted-foreground text-xs md:hidden">Bola contratante </span>
-                {c.bolaContratante}
-              </span>
-              <span className={cn('md:text-right', c.honorario_mes > 0 && c.margem < 20 && 'text-destructive-text')}>
-                <span className="text-muted-foreground text-xs md:hidden">Margem </span>
-                {permissoes.bpoMargem ? margemTexto(c) : '—'}
-              </span>
-              <Button size="sm" variant="outline" className="col-span-2 w-fit rounded-full md:col-span-1" onClick={() => onContexto(c.id)}>
-                Abrir contratante <ArrowRightIcon />
-              </Button>
-            </li>
-          ))}
-        </ul>
+                <span className={cn('lg:text-right lg:tabular-nums', c.sla_mes < 90 && slaTexto(c) !== '—' && 'text-destructive-text')}>
+                  <span className="text-muted-foreground text-xs lg:hidden">No prazo </span>
+                  {slaTexto(c)}
+                  {c.sla_mes < 90 && slaTexto(c) !== '—' && ' · atenção'}
+                </span>
+                <span className="lg:text-right lg:tabular-nums">
+                  <span className="text-muted-foreground text-xs lg:hidden">Bola BPO </span>
+                  {c.bolaBpo}
+                </span>
+                <span className="lg:text-right lg:tabular-nums">
+                  <span className="text-muted-foreground text-xs lg:hidden">Bola contratante </span>
+                  {c.bolaContratante}
+                </span>
+                <span className={cn('lg:text-right lg:tabular-nums', c.honorario_mes > 0 && c.margem < 20 && 'text-destructive-text')}>
+                  <span className="text-muted-foreground text-xs lg:hidden">Margem </span>
+                  {permissoes.bpoMargem ? margemTexto(c) : '—'}
+                </span>
+                <Button size="sm" variant="outline" className="col-span-2 w-fit justify-self-start lg:justify-self-end rounded-full lg:col-span-1" onClick={() => onContexto(c.id)}>
+                  Abrir contratante <ArrowRightIcon />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </ListaRolavel>
       </Caixa>
       {!permissoes.bpoMargem && <p className="text-muted-foreground text-xs">A margem só aparece para o Administrador (nunca liberável por exceção).</p>}
       {novo && <NovoContratante onFechar={() => setNovo(false)} onCriou={onContexto} />}
@@ -176,7 +180,7 @@ function VisaoMae({ contratantes, onContexto }: { contratantes: ContratanteVista
 function NovoContratante({ onFechar, onCriou }: { onFechar: () => void; onCriou?: (id: string) => void }) {
   const executar = useAcao()
   const [r, setR] = useState({ nome: '', cnpj: '', escopo: ['dp', 'fiscal'] as string[], transferencia: 'parcial' as Subinquilino['transferencia'], sla: '48', preco: '180', tema: temas[1]?.id ?? temas[0].id, contato: 'invisivel' as Subinquilino['modo_contato'] })
-  const cnpjOk = /^\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}$/.test(r.cnpj.trim())
+  const cnpjOk = cnpjValido(r.cnpj)
   return (
     <GavetaFormulario
       aberta
@@ -190,7 +194,7 @@ function NovoContratante({ onFechar, onCriou }: { onFechar: () => void; onCriou?
         const c = executar(
           () =>
             repos.bpo.subinquilinos.criar(
-              { nome: r.nome.trim(), cnpj: r.cnpj.trim(), tema_id: r.tema, escopo_mae: r.escopo, modo_contato: r.contato, convidados_max: 10, transferencia: r.transferencia, contrato: { sla_h: Number(r.sla), inicio: hojeBpo, preco_empresa: Number(r.preco) || 0, aviso_previo_dias: 30 }, suboperadores: ['Heild (plataforma)', 'Nuvem da plataforma'], procuracoes: [], clientes_finais: [], situacao: 'entrada', sla_mes: 100, margem: 0, horas_mes: 0, honorario_mes: 0, extras: { entrada: {} } },
+              { nome: r.nome.trim(), cnpj: formatarCnpj(r.cnpj), tema_id: r.tema, escopo_mae: r.escopo, modo_contato: r.contato, convidados_max: 10, transferencia: r.transferencia, contrato: { sla_h: Number(r.sla), inicio: hojeBpo, preco_empresa: Number(r.preco) || 0, aviso_previo_dias: 30 }, suboperadores: ['Heild (plataforma)', 'Nuvem da plataforma'], procuracoes: [], clientes_finais: [], situacao: 'entrada', sla_mes: 100, margem: 0, horas_mes: 0, honorario_mes: 0, extras: { entrada: {} } },
               { texto: `Novo contratante do BPO entre escritórios: ${r.nome.trim()} (em entrada)` },
             ),
           { sucesso: `${r.nome.trim()} criado: siga os passos da entrada` },
@@ -201,8 +205,8 @@ function NovoContratante({ onFechar, onCriou }: { onFechar: () => void; onCriou?
         }
       }}
     >
-      <Campo rotulo="Nome do escritório contratante">{(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => setR((x) => ({ ...x, nome: v }))} placeholder="Ex.: Escritório Gama Contabilidade" />}</Campo>
-      <Campo rotulo="CNPJ" erro={r.cnpj && !cnpjOk ? 'CNPJ incompleto.' : undefined}>
+      <Campo rotulo="Nome do escritório contratante" ajuda={!r.nome.trim() && 'Obrigatório para criar.'}>{(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => setR((x) => ({ ...x, nome: v }))} placeholder="Ex.: Escritório Gama Contabilidade" />}</Campo>
+      <Campo rotulo="CNPJ" ajuda={!r.cnpj && 'Obrigatório para criar.'} erro={r.cnpj && !cnpjOk ? normalizarCnpj(r.cnpj) ? 'Os dígitos verificadores não conferem.' : 'CNPJ incompleto: são 14 letras e números.' : undefined}>
         {(id) => <CampoTexto id={id} mono valor={r.cnpj} onMudar={(v) => setR((x) => ({ ...x, cnpj: v }))} placeholder="00.000.000/0000-00" />}
       </Campo>
       <Campo rotulo="Departamentos contratados" ajuda="A mãe só vê estes (BPO-002).">
@@ -227,6 +231,7 @@ function NovoContratante({ onFechar, onCriou }: { onFechar: () => void; onCriou?
       </div>
       <Campo rotulo="Tema do contratante (portal e app)">{(id) => <CampoEscolha id={id} valor={r.tema} onMudar={(v) => setR((x) => ({ ...x, tema: v }))} opcoes={temas.map((t) => ({ valor: t.id, rotulo: t.nome_produto }))} />}</Campo>
       <Campo rotulo="Modo de contato com o cliente final">{(id) => <CampoEscolha id={id} valor={r.contato} onMudar={(v) => setR((x) => ({ ...x, contato: v }))} opcoes={(Object.keys(rotuloModoContato) as Subinquilino['modo_contato'][]).map((k) => ({ valor: k, rotulo: rotuloModoContato[k] }))} />}</Campo>
+      <Falta itens={[!r.nome.trim() && 'o nome', !r.cnpj.trim() ? 'o CNPJ' : !cnpjOk && 'corrigir o CNPJ', r.escopo.length === 0 && 'ao menos um departamento', !(Number(r.sla) > 0) && 'o SLA']} />
     </GavetaFormulario>
   )
 }
@@ -236,7 +241,7 @@ function MaeSemConteudo({ contratantes, titulo, onContexto }: { contratantes: Co
   return (
     <PaginaBpo>
       <CabecalhoBpo integrante={null} titulo={titulo} sub="Contexto mãe: só contagens e SLA. O conteúdo de cada contratante abre no contexto dele (um contratante por vez, memória nunca cruzada)." />
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid items-start gap-4 md:grid-cols-2">
         {contratantes.map((c) => (
           <Caixa key={c.id}>
             <TituloBloco descricao={`SLA ${slaTexto(c)} · ${c.fila.length} itens abertos`}>{c.nome}</TituloBloco>
@@ -388,7 +393,7 @@ function VisaoContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (id:
                 cliente: c.nome,
                 inicio: `Vou lembrar ${c.nome} do que está com eles ou com o cliente final, no tom do contratante.`,
                 etapas: ['Separando o que está parado e há quanto tempo', 'Escrevendo o lembrete no tom do contratante', 'Enviando pelo portal'],
-                fim: { texto: `Lembrei ${c.nome} de ${paradas.length} item(ns). O SLA continua pausado até a resposta.`, aviso: `Atendimento cobrou ${c.nome}` },
+                fim: { texto: `Lembrei ${c.nome} de ${plural(paradas.length, 'item', 'itens')}. O SLA continua pausado até a resposta.`, aviso: `Atendimento cobrou ${c.nome}` },
                 efeito: { tipo: 'cobrar_bola', subinquilinoId: c.id },
               })
             }
@@ -400,52 +405,64 @@ function VisaoContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (id:
       {c.situacao === 'entrada' && <PassosContratante c={c} tipo="entrada" />}
       {c.situacao === 'saida' && <PassosContratante c={c} tipo="saida" />}
       <Caixa>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Numero valor={slaTexto(c)} rotulo="SLA do mês" detalhe={`meta do contrato: ${c.contrato.sla_h} h`} />
           <Numero valor={c.bolaBpo} rotulo="com o BPO" detalhe={`${c.emRisco} em risco`} />
           <Numero valor={c.bolaContratante} rotulo="com o contratante ou o cliente final" detalhe="SLA pausado" />
           <Numero valor={revisoes.length} rotulo="revisões do responsável técnico" detalhe={c.transferencia === 'parcial' ? 'transferência parcial: o RT revisa' : 'transferência total'} />
         </div>
       </Caixa>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Caixa>
-          <TituloBloco descricao="O que vence primeiro.">Fila</TituloBloco>
-          {c.fila.length === 0 && <p className="text-muted-foreground text-sm">Fila vazia.</p>}
-          <ul className="flex flex-col gap-1.5 text-sm">
-            {[...c.fila]
-              .sort((a, b) => a.prazo.localeCompare(b.prazo))
-              .slice(0, 6)
-              .map((f) => (
-                <li key={f.id} className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate">
-                    {f.texto} <span className="text-muted-foreground">· {f.cliente_final}</span>
-                  </span>
-                  <Badge variant={f.bola === 'bpo' ? 'destaque' : 'outline'}>{rotuloBola[f.bola]}</Badge>
-                </li>
-              ))}
-          </ul>
-        </Caixa>
-        <Caixa>
-          <TituloBloco descricao="BPO-022: o contratante vê; o cliente final, não. Comentários internos ficam fora.">Conversa com o contratante</TituloBloco>
-          <ConversaContratante c={c} lado="bpo" nome={usuario.nome} />
-        </Caixa>
-        <Caixa>
-          <TituloBloco descricao="Convidados sem preço por usuário.">Convidados</TituloBloco>
-          <ul className="flex flex-col gap-1 text-sm">
-            {c.convidados.map((g) => (
-              <li key={g.id} className="flex gap-2">
-                <span className="flex-1">{g.nome}</span>
-                <span className="text-muted-foreground text-xs">
-                  {rotuloPapel(g.papel)} · {g.situacao}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <span className="text-muted-foreground text-xs">
-            {c.convidados.filter((g) => g.situacao !== 'desativado').length} de {c.convidados_max} (teto)
-          </span>
-        </Caixa>
-      </div>
+      <DuasPilhas
+        esquerda={
+          <>
+            <Caixa>
+              <TituloBloco descricao="O que vence primeiro.">Fila</TituloBloco>
+              {c.fila.length === 0 && <p className="text-muted-foreground text-sm">Fila vazia.</p>}
+              <ul className="flex flex-col gap-1.5 text-sm">
+                {[...c.fila]
+                  .sort((a, b) => a.prazo.localeCompare(b.prazo))
+                  .slice(0, 8)
+                  .map((f) => (
+                    <li key={f.id} className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate" title={f.texto}>
+                          {f.texto}
+                        </span>
+                        <span className="text-muted-foreground block truncate text-xs">
+                          {f.cliente_final} · {quando(f.prazo)}
+                        </span>
+                      </span>
+                      <Badge variant={f.bola === 'bpo' ? 'destaque' : 'outline'}>{rotuloBola[f.bola]}</Badge>
+                    </li>
+                  ))}
+              </ul>
+              {c.fila.length > 8 && <p className="text-muted-foreground text-xs">Mais {plural(c.fila.length - 8, 'item', 'itens')} em Fila e pedidos.</p>}
+            </Caixa>
+            <Caixa>
+              <TituloBloco descricao="Convidados sem preço por usuário.">Convidados</TituloBloco>
+              <ul className="flex flex-col gap-1 text-sm">
+                {c.convidados.map((g) => (
+                  <li key={g.id} className="flex gap-2">
+                    <span className="flex-1">{g.nome}</span>
+                    <span className="text-muted-foreground text-xs">
+                      {rotuloPapel(g.papel)} · {g.situacao}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <span className="text-muted-foreground text-xs">
+                {c.convidados.filter((g) => g.situacao !== 'desativado').length} de {c.convidados_max} (teto)
+              </span>
+            </Caixa>
+          </>
+        }
+        direita={
+          <Caixa>
+            <TituloBloco descricao="BPO-022: o contratante vê; o cliente final, não. Comentários internos ficam fora.">Conversa com o contratante</TituloBloco>
+            <ConversaContratante c={c} lado="bpo" nome={usuario.nome} />
+          </Caixa>
+        }
+      />
     </PaginaBpo>
   )
 }
@@ -459,8 +476,8 @@ function ImportarEmpresas({ c, onFechar }: { c: ContratanteVista; onFechar: () =
     .split('\n')
     .map((l) => l.split(/[;\t]/).map((x) => x.trim()))
     .filter((l) => l[0])
-  const validas = linhas.filter((l) => l[0].length > 2 && /\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/.test(l[1] ?? ''))
-  const repetidas = validas.filter((l) => c.clientes_finais.some((f) => f.cnpj === l[1]))
+  const validas = linhas.filter((l) => l[0].length > 2 && cnpjValido(l[1]))
+  const repetidas = validas.filter((l) => c.clientes_finais.some((f) => mesmoCnpj(f.cnpj, l[1])))
   const novas = validas.filter((l) => !repetidas.includes(l))
   return (
     <GavetaFormulario
@@ -477,7 +494,7 @@ function ImportarEmpresas({ c, onFechar }: { c: ContratanteVista; onFechar: () =
             repos.bpo.subinquilinos.atualizar(
               c.id,
               {
-                clientes_finais: [...c.clientes_finais, ...novas.map((l, i) => ({ id: `cf${Date.now().toString(36)}${i}`, nome: l[0], cnpj: l[1], regime: l[2] || 'Simples Nacional', departamentos: deptos }))],
+                clientes_finais: [...c.clientes_finais, ...novas.map((l, i) => ({ id: `cf${Date.now().toString(36)}${i}`, nome: l[0], cnpj: formatarCnpj(l[1]), regime: l[2] || 'Simples Nacional', departamentos: deptos }))],
                 procuracoes: [...c.procuracoes, ...novas.map((l) => ({ empresa: l[0], situacao: 'contratante_transmite' as const }))],
                 extras: c.situacao === 'entrada' ? { ...c.extras, entrada: { ...(c.extras?.entrada as object), [passosEntrada[2]]: true } } : c.extras,
               },
@@ -488,10 +505,11 @@ function ImportarEmpresas({ c, onFechar }: { c: ContratanteVista; onFechar: () =
         if (ok) onFechar()
       }}
     >
-      <Campo rotulo="Empresas (nome; CNPJ; regime)" ajuda={linhas.length ? `${validas.length} de ${linhas.length} linha(s) válida(s)${repetidas.length ? ` · ${repetidas.length} já na carteira` : ''}` : 'Ex.: Padaria Aurora; 12.345.678/0001-90; Simples Nacional'}>
-        {(id) => <CampoArea id={id} valor={texto} onMudar={setTexto} linhas={6} placeholder={'Padaria Aurora; 12.345.678/0001-90; Simples Nacional\nOficina Leste; 98.765.432/0001-10; Lucro Presumido'} />}
+      <Campo rotulo="Empresas (nome; CNPJ; regime)" ajuda={linhas.length ? `${validas.length} de ${linhas.length} linha(s) válida(s)${repetidas.length ? ` · ${repetidas.length} já na carteira` : ''}` : 'Ex.: Padaria Aurora; 12.345.678/0001-95; Simples Nacional'}>
+        {(id) => <CampoArea id={id} valor={texto} onMudar={setTexto} linhas={6} placeholder={'Padaria Aurora; 12.345.678/0001-95; Simples Nacional\nOficina Leste; 98.765.432/0001-98; Lucro Presumido'} />}
       </Campo>
       <Campo rotulo="Departamentos destas empresas">{() => <Fichas rotulo="Departamentos destas empresas" valores={deptos} onMudar={setDeptos} opcoes={c.escopo_mae.map((d) => ({ valor: d, rotulo: rotuloDepto[d] ?? d }))} />}</Campo>
+      <Falta itens={[novas.length === 0 && 'ao menos uma empresa nova com CNPJ válido', deptos.length === 0 && 'ao menos um departamento']} />
     </GavetaFormulario>
   )
 }
@@ -528,31 +546,33 @@ function CarteiraContratantes({ contratantes, mae, onContexto }: { contratantes:
           ) : c.clientes_finais.length === 0 ? (
             <EstadoVazio compacto titulo="Nenhuma empresa ainda" descricao="Importe a carteira do contratante em bloco." />
           ) : (
-            <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label={`Empresas de ${c.nome}`}>
-              {c.clientes_finais.map((f) => {
-                const proc = c.procuracoes.find((p) => p.empresa === f.nome)
-                return (
-                  <li key={f.id} className="flex flex-wrap items-center gap-2 py-2">
-                    <span className="min-w-0 flex-1 basis-56">
-                      <span className="block truncate">{f.nome}</span>
-                      <span className="text-muted-foreground block text-xs">
-                        {f.cnpj} · {f.regime} · {proc ? rotuloProcuracao[proc.situacao] : 'sem procuração mapeada'}
+            <ListaRolavel principal>
+              <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label={`Empresas de ${c.nome}`}>
+                {c.clientes_finais.map((f) => {
+                  const proc = c.procuracoes.find((p) => p.empresa === f.nome)
+                  return (
+                    <li key={f.id} className="flex flex-wrap items-center gap-2 py-2">
+                      <span className="min-w-0 flex-1 basis-56">
+                        <span className="block truncate" title={f.nome}>{f.nome}</span>
+                        <span className="text-muted-foreground block text-xs">
+                          {f.cnpj} · {f.regime} · {proc ? rotuloProcuracao[proc.situacao] : 'sem procuração mapeada'}
+                        </span>
                       </span>
-                    </span>
-                    <span className="flex flex-wrap gap-1">
-                      {f.departamentos
-                        .filter((d) => c.escopo_mae.includes(d))
-                        .map((d) => (
-                          <Badge key={d} variant="outline">
-                            {rotuloDepto[d] ?? d}
-                          </Badge>
-                        ))}
-                    </span>
-                    <span className="text-muted-foreground w-24 text-right text-xs">{c.fila.filter((x) => x.cliente_final === f.nome).length} na fila</span>
-                  </li>
-                )
-              })}
-            </ul>
+                      <span className="flex flex-wrap gap-1">
+                        {f.departamentos
+                          .filter((d) => c.escopo_mae.includes(d))
+                          .map((d) => (
+                            <Badge key={d} variant="outline">
+                              {rotuloDepto[d] ?? d}
+                            </Badge>
+                          ))}
+                      </span>
+                      <span className="text-muted-foreground w-24 text-right text-xs">{c.fila.filter((x) => x.cliente_final === f.nome).length} na fila</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </ListaRolavel>
           )}
         </Caixa>
       ))}
@@ -594,6 +614,7 @@ function GavetaRevisao({ c, f, onFechar }: { c: ContratanteVista; f: BpoItemFila
       <Campo rotulo="Resumo do que mudou" ajuda="O RT lê isto antes de aprovar. Vai ligado à entrega por hash.">
         {(id) => <CampoArea id={id} valor={resumo} onMudar={setResumo} linhas={4} placeholder="Ex.: receita de outubro R$ 84 mil (setembro R$ 79 mil); anexo III; sem retenção" />}
       </Campo>
+      <Falta itens={[!resumo.trim() && 'o resumo']} />
     </GavetaFormulario>
   )
 }
@@ -628,47 +649,49 @@ function FilaContratante({ c }: { c: ContratanteVista }) {
           ]}
         />
         {lista.length === 0 && <EstadoVazio compacto titulo="Nada aqui" descricao={bola === 'todas' ? 'A fila deste contratante está vazia.' : 'Nenhum item com a bola neste lado.'} />}
-        <ul className="divide-border/70 flex flex-col divide-y" aria-label="Fila do contratante">
-          {lista.map((f) => {
-            const sla = slaDe(f)
-            const rev = f.tipo === 'revisao' ? estadoRevisao(f) : null
-            const bloqueado = rev !== null && c.transferencia === 'parcial' && rev !== 'aprovada'
-            return (
-              <li key={f.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
-                <span className="min-w-0 flex-1 basis-64">
-                  <span className="block">{f.texto}</span>
-                  <span className="text-muted-foreground block truncate text-xs">
-                    {f.cliente_final} · {rotuloDepto[f.departamento ?? ''] ?? f.departamento} · {f.codigo} · {f.responsavel_nome}
-                    {f.detalhe && ` · ${f.detalhe}`}
+        <ListaRolavel principal>
+          <ul className="divide-border/70 flex flex-col divide-y" aria-label="Fila do contratante">
+            {lista.map((f) => {
+              const sla = slaDe(f)
+              const rev = f.tipo === 'revisao' ? estadoRevisao(f) : null
+              const bloqueado = rev !== null && c.transferencia === 'parcial' && rev !== 'aprovada'
+              return (
+                <li key={f.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                  <span className="min-w-0 flex-1 basis-64">
+                    <span className="block">{f.texto}</span>
+                    <span className="text-muted-foreground block truncate text-xs">
+                      {f.cliente_final} · {rotuloDepto[f.departamento ?? ''] ?? f.departamento} · {f.codigo} · {f.responsavel_nome}
+                      {f.detalhe && ` · ${f.detalhe}`}
+                    </span>
+                    <span className={cn('block text-xs', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : 'text-muted-foreground')}>
+                      {sla.texto}
+                      {f.prazo_legal && ` · prazo legal ${quando(f.prazo_legal)}`}
+                      {typeof f.extras?.cobrado_em === 'string' && ` · cobrado pelo Atendimento ${dataHora(f.extras.cobrado_em)}`}
+                    </span>
                   </span>
-                  <span className={cn('block text-xs', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : 'text-muted-foreground')}>
-                    {sla.texto}
-                    {f.prazo_legal && ` · prazo legal ${quando(f.prazo_legal)}`}
-                    {typeof f.extras?.cobrado_em === 'string' && ` · cobrado pelo Atendimento ${dataHora(f.extras.cobrado_em)}`}
-                  </span>
-                </span>
-                {rev && <Badge variant={rev === 'aprovada' ? 'sucesso' : rev === 'ajuste' ? 'erro' : 'outline'}>{rev === 'aprovada' ? 'RT: pode transmitir' : rev === 'ajuste' ? 'RT pediu ajuste' : rev === 'pendente' ? 'com o RT' : 'preparando'}</Badge>}
-                <Badge variant={f.bola === 'bpo' ? 'destaque' : 'outline'}>{rotuloBola[f.bola]}</Badge>
-                {f.faltando.length > 0 ? (
-                  f.faltando.map((x) => (
-                    <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
-                      <CheckIcon /> Chegou {x}
+                  {rev && <Badge variant={rev === 'aprovada' ? 'sucesso' : rev === 'ajuste' ? 'erro' : 'outline'}>{rev === 'aprovada' ? 'RT: pode transmitir' : rev === 'ajuste' ? 'RT pediu ajuste' : rev === 'pendente' ? 'com o RT' : 'preparando'}</Badge>}
+                  <Badge variant={f.bola === 'bpo' ? 'destaque' : 'outline'}>{rotuloBola[f.bola]}</Badge>
+                  {f.faltando.length > 0 ? (
+                    f.faltando.map((x) => (
+                      <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
+                        <CheckIcon /> Chegou {x}
+                      </Button>
+                    ))
+                  ) : f.bola === 'bpo' && rev && rev !== 'aprovada' ? (
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => setRevisar(f)}>
+                      <PaperPlaneTiltIcon /> {rev === 'ajuste' ? 'Ajustar e reenviar ao RT' : 'Mandar ao RT'}
                     </Button>
-                  ))
-                ) : f.bola === 'bpo' && rev && rev !== 'aprovada' ? (
-                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => setRevisar(f)}>
-                    <PaperPlaneTiltIcon /> {rev === 'ajuste' ? 'Ajustar e reenviar ao RT' : 'Mandar ao RT'}
-                  </Button>
-                ) : f.bola === 'bpo' ? (
-                  <Button size="sm" variant="outline" className="rounded-full" disabled={bloqueado} title={bloqueado ? 'Transmitir exige o "pode transmitir" do responsável técnico' : undefined} onClick={() => executar(() => repos.bpo.fila.resolver(f.id), { sucesso: `Concluído: ${f.texto}` })}>
-                    <CheckIcon /> {f.tipo === 'revisao' ? 'Transmitir e concluir' : 'Concluir'}
-                  </Button>
-                ) : null}
-                <BotaoAcoes rotulo={`Ações de ${f.texto}`} acoes={acoes.menu(f, ['bpo', 'contratante', 'cliente_final', 'terceiro'])} />
-              </li>
-            )
-          })}
-        </ul>
+                  ) : f.bola === 'bpo' ? (
+                    <Button size="sm" variant="outline" className="rounded-full" disabled={bloqueado} title={bloqueado ? 'Transmitir exige o "pode transmitir" do responsável técnico' : undefined} onClick={() => executar(() => repos.bpo.fila.resolver(f.id), { sucesso: `Concluído: ${f.texto}` })}>
+                      <CheckIcon /> {f.tipo === 'revisao' ? 'Transmitir e concluir' : 'Concluir'}
+                    </Button>
+                  ) : null}
+                  <BotaoAcoes rotulo={`Ações de ${f.texto}`} acoes={acoes.menu(f, ['bpo', 'contratante', 'cliente_final', 'terceiro'])} />
+                </li>
+              )
+            })}
+          </ul>
+        </ListaRolavel>
       </Caixa>
       {novo && <PedidoContratante c={c} onFechar={() => setNovo(false)} canal="interno" />}
       {revisar && <GavetaRevisao c={c} f={revisar} onFechar={() => setRevisar(null)} />}
@@ -709,6 +732,7 @@ export function PedidoContratante({ c, onFechar, canal, comoConvidado }: { c: Co
           <input type="checkbox" className="accent-foreground size-4" checked={r.revisao} onChange={(ev) => setR((x) => ({ ...x, revisao: ev.target.checked }))} /> Transmite ou demonstra: precisa da revisão do responsável técnico
         </label>
       )}
+      <Falta itens={[!r.empresa && 'escolher a empresa', !r.texto.trim() && 'o pedido', !r.prazo && 'o prazo']} />
     </GavetaFormulario>
   )
 }
@@ -729,7 +753,7 @@ function CalendarioEntregas({ contratantes, mae }: { contratantes: ContratanteVi
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   {itens.length === 0 && <span className="text-muted-foreground text-xs">—</span>}
                   {itens.map(({ c, f }) => (
-                    <span key={f.id} className="truncate">
+                    <span key={f.id} className="min-w-0 wrap-break-word">
                       {mae ? `${c.nome}: 1 entrega (${rotuloDepto[f.departamento ?? ''] ?? ''})` : `${f.texto} · ${f.cliente_final}`}
                       {f.prazo_legal === d && (
                         <Badge variant="erro" className="ml-2">
@@ -768,7 +792,7 @@ function RevisoesContratante({ c, onPortal }: { c: ContratanteVista; onPortal: (
       {revisoes.length === 0 ? (
         <EstadoVazio compacto titulo="Nenhuma revisão pendente" />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid items-start gap-4 md:grid-cols-2">
           {revisoes.map((f) => {
             const est = estadoRevisao(f)
             return (
@@ -843,8 +867,8 @@ function EntregasContratantes({ contratantes }: { contratantes: ContratanteVista
             <Caixa key={c.id}>
               <TituloBloco descricao={`SLA ${slaTexto(c)} · contrato ${c.contrato.sla_h} h`}>{c.nome}</TituloBloco>
               <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
-                <li>do lado do contratante: {foraBpo} item(ns) com a bola fora (SLA pausado)</li>
-                <li>do BPO: {atrasados ? `${atrasados} item(ns) depois do prazo do contrato` : 'nenhum item atrasado'}</li>
+                <li>do lado do contratante: {plural(foraBpo, 'item', 'itens')} com a bola fora (SLA pausado)</li>
+                <li>do BPO: {atrasados ? `${plural(atrasados, 'item', 'itens')} depois do prazo do contrato` : 'nenhum item atrasado'}</li>
               </ul>
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <FileTextIcon className="text-muted-foreground size-4" />
@@ -919,7 +943,7 @@ function VolumeContratantes({ contratantes, todos }: { contratantes: Contratante
   return (
     <PaginaBpo>
       <CabecalhoBpo integrante={null} titulo="Volume e faturamento" sub="O contratante vê o extrato no portal antes da fatura e pode contestar; o aceito vira glosa" />
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid items-start gap-4 md:grid-cols-2">
         {contratantes.map((c) => {
           const v = c.volume
           if (!v) return <EstadoVazio key={c.id} compacto titulo={`${c.nome}: sem extrato ainda`} descricao="O extrato nasce com as primeiras entregas do mês." />
@@ -927,13 +951,13 @@ function VolumeContratantes({ contratantes, todos }: { contratantes: Contratante
           const total = v.itens.reduce((s, i) => s + (i.quantidade - glosas.filter((g) => g.unidade === i.unidade).reduce((t, g) => t + g.quantidade, 0)) * i.preco, 0)
           return (
             <Caixa key={c.id}>
-              <TituloBloco descricao={`${v.competencia} · ${v.situacao}`}>{c.nome}</TituloBloco>
+              <TituloBloco descricao={`${rotuloCompetencia(v.competencia)} · ${v.situacao}`}>{c.nome}</TituloBloco>
               <ul className="flex flex-col gap-1 text-sm">
                 {v.itens.map((i) => (
                   <li key={i.unidade} className="flex gap-2">
                     <span className="flex-1">{i.unidade}</span>
                     <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
-                    <span className="text-muted-foreground w-20 text-right text-xs tabular-nums">{i.preco ? brl(i.preco) : 'incluso'}</span>
+                    <span className="text-muted-foreground min-w-20 whitespace-nowrap text-right text-xs tabular-nums">{i.preco ? brl(i.preco) : 'incluso'}</span>
                   </li>
                 ))}
               </ul>
@@ -996,28 +1020,30 @@ function RentabilidadeContratantes({ contratantes }: { contratantes: Contratante
     <PaginaBpo>
       <CabecalhoBpo integrante={null} titulo="Rentabilidade e capacidade" sub="Margem por contratante e por departamento: honorário pelas empresas atendidas em cada departamento, horas pela fila dele (Timesheet com o filtro de contratante)" />
       <Caixa className="gap-0">
-        <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label="Margem por contratante">
-          {contratantes.map((c) => (
-            <li key={c.id} className="flex flex-col gap-1.5 py-3">
-              <span className="flex items-center gap-3">
-                <span className="min-w-0 flex-1 truncate font-medium">{c.nome}</span>
-                <span className="text-muted-foreground text-xs tabular-nums">
-                  {c.horas_mes} h · {brl(c.honorario_mes)}
+        <ListaRolavel principal>
+          <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label="Margem por contratante">
+            {contratantes.map((c) => (
+              <li key={c.id} className="flex flex-col gap-1.5 py-3">
+                <span className="flex items-center gap-3">
+                  <span className="min-w-0 flex-1 truncate font-medium" title={c.nome}>{c.nome}</span>
+                  <span className="text-muted-foreground text-xs tabular-nums">
+                    {c.horas_mes} h · {brl(c.honorario_mes)}
+                  </span>
+                  <span className={cn('w-12 text-right tabular-nums', c.honorario_mes > 0 && c.margem < 20 && 'text-destructive-text')}>{margemTexto(c)}</span>
                 </span>
-                <span className={cn('w-12 text-right tabular-nums', c.honorario_mes > 0 && c.margem < 20 && 'text-destructive-text')}>{margemTexto(c)}</span>
-              </span>
-              {c.honorario_mes > 0 && (
-                <ul className="text-muted-foreground grid gap-x-4 gap-y-0.5 text-xs sm:grid-cols-3" aria-label={`Margem de ${c.nome} por departamento`}>
-                  {margemPorDepto(c).map((d) => (
-                    <li key={d.depto} className={cn(d.margem < 20 && 'text-destructive-text')}>
-                      {rotuloDepto[d.depto] ?? d.depto}: {d.margem}% · {d.horas} h · {brl(d.honorario)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ul>
+                {c.honorario_mes > 0 && (
+                  <ul className="text-muted-foreground grid gap-x-4 gap-y-0.5 text-xs sm:grid-cols-3" aria-label={`Margem de ${c.nome} por departamento`}>
+                    {margemPorDepto(c).map((d) => (
+                      <li key={d.depto} className={cn(d.margem < 20 && 'text-destructive-text')}>
+                        {rotuloDepto[d.depto] ?? d.depto}: {pct(d.margem)} · {d.horas.toLocaleString('pt-BR')} h · {brl(d.honorario)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </ListaRolavel>
       </Caixa>
     </PaginaBpo>
   )
@@ -1036,7 +1062,7 @@ function TrilhaContratante({ c }: { c: ContratanteVista }) {
         <ul className="text-muted-foreground flex flex-col gap-1 text-xs" aria-label={`Trilha de ${c.nome}`}>
           {eventos.map((e) => (
             <li key={e.id}>
-              {dataHora(e.criado_em)} · {e.texto}
+              {dataHora(noDiaDoRegistro(e.criado_em))} · {e.texto}
             </li>
           ))}
         </ul>
@@ -1104,6 +1130,7 @@ function EncerrarContratante({ c, onFechar }: { c: ContratanteVista; onFechar: (
       }}
     >
       <Campo rotulo="Motivo">{(id) => <CampoArea id={id} valor={motivo} onMudar={setMotivo} linhas={3} placeholder="Ex.: o contratante internalizou o DP" />}</Campo>
+      <Falta itens={[!motivo.trim() && 'o motivo']} />
     </GavetaFormulario>
   )
 }
@@ -1115,7 +1142,6 @@ function ConfigContratante({ contratantes, contratante, onContexto, onPortal }: 
   const loja = useLoja()
   const pode = usePode('bpo.contratante.configurar')
   const [convidar, setConvidar] = useState(false)
-  const [editar, setEditar] = useState(false)
   const [encerrar, setEncerrar] = useState(false)
   if (!contratante)
     return (
@@ -1137,6 +1163,11 @@ function ConfigContratante({ contratantes, contratante, onContexto, onPortal }: 
     )
   const c = contratante
   const ativos = c.convidados.filter((g) => g.situacao !== 'desativado').length
+  /** Contrato no lugar: lê o contratante atual, porque o "Desfazer" pode vir depois de outra mudança. */
+  const gravarContrato = ({ contrato, ...resto }: Partial<Pick<Subinquilino, 'escopo_mae' | 'transferencia' | 'suboperadores'>> & { contrato?: Partial<Subinquilino['contrato']> }, resumo: string) => {
+    const atual = banco.obter('subinquilino', c.id)
+    return repos.bpo.subinquilinos.atualizar(c.id, { ...resto, contrato: { ...(atual ?? c).contrato, ...contrato } }, { texto: `Atualizou o contrato de ${c.nome}: ${resumo}` })
+  }
   return (
     <PaginaBpo>
       <CabecalhoBpo integrante={null} titulo="Configuração" sub={`${c.nome} · o contratante é cliente do BPO; não assina a plataforma`}>
@@ -1150,116 +1181,162 @@ function ConfigContratante({ contratantes, contratante, onContexto, onPortal }: 
         )}
       </CabecalhoBpo>
       {c.situacao !== 'ativo' && <PassosContratante c={c} tipo={c.situacao === 'entrada' ? 'entrada' : 'saida'} />}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Caixa>
-          <TituloBloco
-            descricao="Contrato entre escritórios (BPO-003)."
-            acao={
-              pode && (
-                <Button size="sm" variant="outline" className="rounded-full" onClick={() => setEditar(true)}>
-                  Editar
-                </Button>
-              )
-            }
-          >
-            Contrato e escopo
-          </TituloBloco>
-          <dl className="divide-border/70 divide-y">
-            <Propriedade rotulo="Departamentos">{c.escopo_mae.map((d) => rotuloDepto[d] ?? d).join(', ')}</Propriedade>
-            <Propriedade rotulo="SLA">{`${c.contrato.sla_h} h por pedido completo`}</Propriedade>
-            <Propriedade rotulo="Preço">{`${brl(c.contrato.preco_empresa)} por empresa ativa`}</Propriedade>
-            <Propriedade rotulo="Transferência">{c.transferencia === 'parcial' ? 'parcial: o contratante mantém a responsabilidade técnica (revisão obrigatória)' : 'total: anuência do cliente final anexada'}</Propriedade>
-            <Propriedade rotulo="Aviso prévio">{`${c.contrato.aviso_previo_dias} dias`}</Propriedade>
-            <Propriedade rotulo="Suboperadores (LGPD)">{c.suboperadores.join(', ')}</Propriedade>
-          </dl>
-        </Caixa>
-        <Caixa>
-          <TituloBloco descricao="Procuração da Receita não passa do contratante ao BPO (BPO-006).">Mapa de credenciais</TituloBloco>
-          {c.procuracoes.length === 0 && <p className="text-muted-foreground text-sm">Importe as empresas na Carteira para mapear as credenciais.</p>}
-          <ul className="flex flex-col gap-1.5 text-sm">
-            {c.procuracoes.map((p) => (
-              <li key={p.empresa} className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 grow basis-40">{p.empresa}</span>
-                <span className="w-full sm:w-56">
-                  <CampoEscolha
-                    rotulo={`Credencial de ${p.empresa}`}
-                    valor={p.situacao}
-                    onMudar={(v) => executar(() => repos.bpo.subinquilinos.atualizar(c.id, { procuracoes: c.procuracoes.map((x) => (x.empresa === p.empresa ? { ...x, situacao: v } : x)) }, { texto: `Credencial de ${p.empresa}: ${rotuloProcuracao[v]}` }))}
-                    opcoes={(Object.keys(rotuloProcuracao) as (keyof typeof rotuloProcuracao)[]).map((k) => ({ valor: k, rotulo: rotuloProcuracao[k] }))}
-                  />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Caixa>
-        <Caixa>
-          <TituloBloco descricao="O cliente final vê a marca do contratante, nunca a do BPO (BPO-007, 008).">Marca e modo de contato</TituloBloco>
-          <Campo rotulo="Tema do contratante (portal e app)">
-            {(id) => <CampoEscolha id={id} valor={c.tema_id} onMudar={(v) => executar(() => repos.bpo.subinquilinos.atualizar(c.id, { tema_id: v }, { texto: `Tema do portal de ${c.nome}: ${temas.find((t) => t.id === v)?.nome_produto}` }), { sucesso: 'Tema do contratante aplicado' })} opcoes={temas.map((t) => ({ valor: t.id, rotulo: t.nome_produto }))} />}
-          </Campo>
-          <Campo rotulo="Modo de contato com o cliente final" ajuda="Por contratante: invisível, com a marca dele, ou direto.">
-            {(id) => <CampoEscolha id={id} valor={c.modo_contato} onMudar={(v) => executar(() => repos.bpo.subinquilinos.atualizar(c.id, { modo_contato: v }, { texto: `Modo de contato de ${c.nome}: ${rotuloModoContato[v]}` }), { sucesso: 'Modo de contato salvo' })} opcoes={(Object.keys(rotuloModoContato) as Subinquilino['modo_contato'][]).map((k) => ({ valor: k, rotulo: rotuloModoContato[k] }))} />}
-          </Campo>
-        </Caixa>
-        <Caixa>
-          <TituloBloco
-            descricao={`Sem preço por usuário. Teto de abuso: ${c.convidados_max} (editável; não é cobrança).`}
-            acao={
-              <SePode ferramenta="bpo.convidado.convidar">
-                <Button size="sm" variant="outline" className="rounded-full" onClick={() => setConvidar(true)}>
-                  <UserPlusIcon /> Convidar
-                </Button>
-              </SePode>
-            }
-          >
-            Convidados ({ativos} de {c.convidados_max})
-          </TituloBloco>
-          <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label="Convidados do contratante">
-            {c.convidados.map((g) => (
-              <li key={g.id} className="flex flex-wrap items-center gap-2 py-2">
-                <span className="min-w-0 grow basis-40">
-                  {g.nome}
-                  <span className="text-muted-foreground block text-xs">
-                    {g.email} · {rotuloPapel(g.papel)}
-                  </span>
-                </span>
-                <Badge variant={g.situacao === 'ativo' ? 'sucesso' : 'outline'}>{g.situacao === 'convidado' ? 'convite pendente' : g.situacao}</Badge>
-                {pode && g.situacao === 'convidado' && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="rounded-full"
-                    onClick={() => {
-                      eventoBpo(banco, `Convite reenviado a ${g.nome} (${c.nome})`, null, 'bpo.convidado.convidar')
-                      loja.toast(`Convite reenviado a ${g.email}, com a marca de ${c.nome}`)
+      <DuasPilhas
+        esquerda={
+          <>
+            <Caixa>
+              <TituloBloco descricao="Contrato entre escritórios (BPO-003). A mãe só vê os departamentos contratados (BPO-002).">Contrato e escopo</TituloBloco>
+              <dl className="divide-border/70 divide-y">
+                <Propriedade rotulo="Departamentos">
+                  <ValorEditavel
+                    rotulo="Departamentos contratados"
+                    valor={c.escopo_mae}
+                    config={{ tipo: 'multipla', opcoes: ['dp', 'fiscal', 'contabil', 'societario'].map((d) => ({ valor: d, rotulo: rotuloDepto[d] })) }}
+                    desabilitado={!pode}
+                    onMudar={(v) => {
+                      if (!v.length) throw new Error('O contrato precisa de um departamento.')
+                      return gravarContrato({ escopo_mae: v }, `departamentos ${v.map((d) => rotuloDepto[d] ?? d).join(', ')}`)
                     }}
-                  >
-                    Reenviar
-                  </Button>
-                )}
-                {pode && g.situacao === 'desativado' && (
-                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => executar(() => repos.bpo.convidados.atualizar(g.id, { situacao: 'convidado' }, { texto: `Reativou o convite de ${g.nome} (${c.nome})` }), { sucesso: 'Convite reenviado' })}>
-                    Reativar
-                  </Button>
-                )}
-                {pode && g.situacao !== 'desativado' && (
-                  <Button size="sm" variant="ghost" className="rounded-full" onClick={async () => (await confirmar({ titulo: `Desativar ${g.nome}?`, descricao: 'Perde o acesso ao portal na hora. Dá para reativar depois.', acao: 'Desativar', perigo: true })) === true && executar(() => repos.bpo.convidados.atualizar(g.id, { situacao: 'desativado' }, { texto: `Desativou o convidado ${g.nome} de ${c.nome}` }), { sucesso: 'Convidado desativado' })}>
-                    Desativar
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-          {pode && (
-            <span className="text-muted-foreground flex items-center gap-1 text-sm">
-              Teto de convidados:
-              <ValorEditavel rotulo="Teto de convidados" valor={c.convidados_max} config={{ tipo: 'numero', min: 1, max: 100 }} onMudar={(v) => repos.bpo.subinquilinos.atualizar(c.id, { convidados_max: Math.round(v) }, { texto: `Teto de convidados de ${c.nome}: ${Math.round(v)}` })} className="tabular-nums" />
-            </span>
-          )}
-        </Caixa>
-        <ProcedimentosContratante c={c} />
-        <TrilhaContratante c={c} />
-      </div>
+                  />
+                </Propriedade>
+                <Propriedade rotulo="SLA">
+                  <ValorEditavel rotulo="SLA por pedido completo" valor={c.contrato.sla_h} config={{ tipo: 'numero', min: 1, max: 720, unidade: 'h' }} desabilitado={!pode} className="tabular-nums" onMudar={(n) => gravarContrato({ contrato: { sla_h: n } }, `SLA de ${n} h`)} /> por pedido completo
+                </Propriedade>
+                <Propriedade rotulo="Preço">
+                  <ValorEditavel rotulo="Preço por empresa ativa" valor={c.contrato.preco_empresa} config={{ tipo: 'dinheiro', min: 1 }} desabilitado={!pode} className="tabular-nums" onMudar={(n) => gravarContrato({ contrato: { preco_empresa: n } }, `${brl(n)} por empresa ativa`)} /> por empresa ativa
+                </Propriedade>
+                <Propriedade rotulo="Transferência">
+                  <ValorEditavel
+                    rotulo="Transferência"
+                    valor={c.transferencia}
+                    config={{
+                      tipo: 'escolha',
+                      outra: false,
+                      opcoes: [
+                        { valor: 'parcial', rotulo: 'parcial', detalhe: 'o contratante revisa e mantém a responsabilidade técnica' },
+                        { valor: 'total', rotulo: 'total', detalhe: 'com a anuência escrita do cliente final' },
+                      ],
+                    }}
+                    desabilitado={!pode}
+                    onMudar={(v) => gravarContrato({ transferencia: v }, `transferência ${v}`)}
+                  />
+                  {c.transferencia === 'parcial' ? ': o contratante mantém a responsabilidade técnica (revisão obrigatória)' : ': anuência do cliente final anexada'}
+                </Propriedade>
+                <Propriedade rotulo="Aviso prévio">
+                  <ValorEditavel rotulo="Aviso prévio" valor={c.contrato.aviso_previo_dias} config={{ tipo: 'numero', min: 0, max: 365, unidade: 'dias' }} desabilitado={!pode} className="tabular-nums" onMudar={(n) => gravarContrato({ contrato: { aviso_previo_dias: n } }, `aviso prévio de ${n} dias`)} />
+                </Propriedade>
+                <Propriedade rotulo="Suboperadores (LGPD)">
+                  <ValorEditavel
+                    rotulo="Suboperadores"
+                    valor={c.suboperadores.join(', ')}
+                    vazio="nenhum"
+                    config={{ tipo: 'texto', placeholder: 'Nomes separados por vírgula' }}
+                    desabilitado={!pode}
+                    onMudar={(v) => {
+                      const lista = v.split(',').map((x) => x.trim()).filter(Boolean)
+                      return gravarContrato({ suboperadores: lista }, `suboperadores ${lista.join(', ') || 'nenhum'}`)
+                    }}
+                  />
+                </Propriedade>
+              </dl>
+            </Caixa>
+            <Caixa>
+              <TituloBloco descricao="O cliente final vê a marca do contratante, nunca a do BPO (BPO-007, 008).">Marca e modo de contato</TituloBloco>
+              <Campo rotulo="Tema do contratante (portal e app)">
+                {(id) => <CampoEscolha id={id} valor={c.tema_id} onMudar={(v) => executar(() => repos.bpo.subinquilinos.atualizar(c.id, { tema_id: v }, { texto: `Tema do portal de ${c.nome}: ${temas.find((t) => t.id === v)?.nome_produto}` }), { sucesso: 'Tema do contratante aplicado' })} opcoes={temas.map((t) => ({ valor: t.id, rotulo: t.nome_produto }))} />}
+              </Campo>
+              <Campo rotulo="Modo de contato com o cliente final" ajuda="Por contratante: invisível, com a marca dele, ou direto.">
+                {(id) => <CampoEscolha id={id} valor={c.modo_contato} onMudar={(v) => executar(() => repos.bpo.subinquilinos.atualizar(c.id, { modo_contato: v }, { texto: `Modo de contato de ${c.nome}: ${rotuloModoContato[v]}` }), { sucesso: 'Modo de contato salvo' })} opcoes={(Object.keys(rotuloModoContato) as Subinquilino['modo_contato'][]).map((k) => ({ valor: k, rotulo: rotuloModoContato[k] }))} />}
+              </Campo>
+            </Caixa>
+            <ProcedimentosContratante c={c} />
+          </>
+        }
+        direita={
+          <>
+            <Caixa>
+              <TituloBloco
+                descricao={`Sem preço por usuário. Teto de abuso: ${c.convidados_max} (editável; não é cobrança).`}
+                acao={
+                  <SePode ferramenta="bpo.convidado.convidar">
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => setConvidar(true)}>
+                      <UserPlusIcon /> Convidar
+                    </Button>
+                  </SePode>
+                }
+              >
+                Convidados ({ativos} de {c.convidados_max})
+              </TituloBloco>
+              <ListaRolavel>
+                <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label="Convidados do contratante">
+                  {c.convidados.map((g) => (
+                    <li key={g.id} className="flex flex-wrap items-center gap-2 py-2">
+                      <span className="min-w-0 grow basis-40">
+                        {g.nome}
+                        <span className="text-muted-foreground block text-xs">
+                          {g.email} · {rotuloPapel(g.papel)}
+                        </span>
+                      </span>
+                      <Badge variant={g.situacao === 'ativo' ? 'sucesso' : 'outline'}>{g.situacao === 'convidado' ? 'convite pendente' : g.situacao}</Badge>
+                      {pode && g.situacao === 'convidado' && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="rounded-full"
+                          onClick={() => {
+                            eventoBpo(banco, `Convite reenviado a ${g.nome} (${c.nome})`, null, 'bpo.convidado.convidar')
+                            loja.toast(`Convite reenviado a ${g.email}, com a marca de ${c.nome}`)
+                          }}
+                        >
+                          Reenviar
+                        </Button>
+                      )}
+                      {pode && g.situacao === 'desativado' && (
+                        <Button size="sm" variant="ghost" className="rounded-full" onClick={() => executar(() => repos.bpo.convidados.atualizar(g.id, { situacao: 'convidado' }, { texto: `Reativou o convite de ${g.nome} (${c.nome})` }), { sucesso: 'Convite reenviado' })}>
+                          Reativar
+                        </Button>
+                      )}
+                      {pode && g.situacao !== 'desativado' && (
+                        <Button size="sm" variant="ghost" className="rounded-full" onClick={async () => (await confirmar({ titulo: `Desativar ${g.nome}?`, descricao: 'Perde o acesso ao portal na hora. Dá para reativar depois.', acao: 'Desativar', perigo: true })) === true && executar(() => repos.bpo.convidados.atualizar(g.id, { situacao: 'desativado' }, { texto: `Desativou o convidado ${g.nome} de ${c.nome}` }), { sucesso: 'Convidado desativado' })}>
+                          Desativar
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </ListaRolavel>
+              {pode && (
+                <span className="text-muted-foreground flex items-center gap-1 text-sm">
+                  Teto de convidados:
+                  <ValorEditavel rotulo="Teto de convidados" valor={c.convidados_max} config={{ tipo: 'numero', min: 1, max: 100 }} onMudar={(v) => repos.bpo.subinquilinos.atualizar(c.id, { convidados_max: Math.round(v) }, { texto: `Teto de convidados de ${c.nome}: ${Math.round(v)}` })} className="tabular-nums" />
+                </span>
+              )}
+            </Caixa>
+            <Caixa>
+              <TituloBloco descricao="Procuração da Receita não passa do contratante ao BPO (BPO-006).">Mapa de credenciais</TituloBloco>
+              {c.procuracoes.length === 0 && <p className="text-muted-foreground text-sm">Importe as empresas na Carteira para mapear as credenciais.</p>}
+              <ListaRolavel>
+                <ul className="flex flex-col gap-1.5 text-sm">
+                  {c.procuracoes.map((p) => (
+                    <li key={p.empresa} className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 grow basis-40">{p.empresa}</span>
+                      <span className="w-full sm:w-72">
+                        <CampoEscolha
+                          rotulo={`Credencial de ${p.empresa}`}
+                          valor={p.situacao}
+                          onMudar={(v) => executar(() => repos.bpo.subinquilinos.atualizar(c.id, { procuracoes: c.procuracoes.map((x) => (x.empresa === p.empresa ? { ...x, situacao: v } : x)) }, { texto: `Credencial de ${p.empresa}: ${rotuloProcuracao[v]}` }))}
+                          opcoes={(Object.keys(rotuloProcuracao) as (keyof typeof rotuloProcuracao)[]).map((k) => ({ valor: k, rotulo: rotuloProcuracao[k] }))}
+                        />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </ListaRolavel>
+            </Caixa>
+            <TrilhaContratante c={c} />
+          </>
+        }
+      />
       {convidar && (
         <ConvidarPessoa
           c={c}
@@ -1270,7 +1347,6 @@ function ConfigContratante({ contratantes, contratante, onContexto, onPortal }: 
           }}
         />
       )}
-      {editar && <EditarContrato c={c} onFechar={() => setEditar(false)} />}
       {encerrar && <EncerrarContratante c={c} onFechar={() => setEncerrar(false)} />}
     </PaginaBpo>
   )
@@ -1316,44 +1392,7 @@ function ConvidarPessoa({ c, onFechar, onConvidou }: { c: ContratanteVista; onFe
           />
         )}
       </Campo>
-    </GavetaFormulario>
-  )
-}
-
-function EditarContrato({ c, onFechar }: { c: ContratanteVista; onFechar: () => void }) {
-  const executar = useAcao()
-  const [r, setR] = useState({ escopo: c.escopo_mae, sla: String(c.contrato.sla_h), preco: String(c.contrato.preco_empresa), aviso: String(c.contrato.aviso_previo_dias), transferencia: c.transferencia, subs: c.suboperadores.join(', ') })
-  return (
-    <GavetaFormulario
-      aberta
-      onFechar={onFechar}
-      titulo={`Contrato · ${c.nome}`}
-      descricao="A mãe só vê os departamentos contratados (BPO-002)."
-      acao="Salvar"
-      acaoDesabilitada={r.escopo.length === 0 || !(Number(r.sla) > 0) || !(Number(r.aviso) >= 0)}
-      onAcao={() => {
-        const ok = executar(() => repos.bpo.subinquilinos.atualizar(c.id, { escopo_mae: r.escopo, transferencia: r.transferencia, contrato: { ...c.contrato, sla_h: Number(r.sla), preco_empresa: Number(r.preco) || c.contrato.preco_empresa, aviso_previo_dias: Number(r.aviso) }, suboperadores: r.subs.split(',').map((x) => x.trim()).filter(Boolean) }, { texto: `Atualizou o contrato de ${c.nome}` }), { sucesso: 'Contrato salvo' })
-        if (ok) onFechar()
-      }}
-    >
-      <Campo rotulo="Departamentos contratados">{() => <Fichas rotulo="Departamentos" valores={r.escopo} onMudar={(v) => setR((x) => ({ ...x, escopo: v }))} opcoes={['dp', 'fiscal', 'contabil', 'societario'].map((d) => ({ valor: d, rotulo: rotuloDepto[d] }))} />}</Campo>
-      <Campo rotulo="SLA (horas por pedido completo)">{(id) => <CampoTexto id={id} tipo="number" valor={r.sla} onMudar={(v) => setR((x) => ({ ...x, sla: v }))} />}</Campo>
-      <Campo rotulo="Preço por empresa ativa (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={r.preco} onMudar={(v) => setR((x) => ({ ...x, preco: v }))} />}</Campo>
-      <Campo rotulo="Aviso prévio (dias)">{(id) => <CampoTexto id={id} tipo="number" valor={r.aviso} onMudar={(v) => setR((x) => ({ ...x, aviso: v }))} />}</Campo>
-      <Campo rotulo="Transferência">
-        {(id) => (
-          <CampoEscolha
-            id={id}
-            valor={r.transferencia}
-            onMudar={(v) => setR((x) => ({ ...x, transferencia: v }))}
-            opcoes={[
-              { valor: 'parcial', rotulo: 'Parcial (o contratante revisa e mantém a responsabilidade)' },
-              { valor: 'total', rotulo: 'Total (anuência escrita do cliente final)' },
-            ]}
-          />
-        )}
-      </Campo>
-      <Campo rotulo="Suboperadores (separados por vírgula)">{(id) => <CampoTexto id={id} valor={r.subs} onMudar={(v) => setR((x) => ({ ...x, subs: v }))} />}</Campo>
+      <Falta itens={[!r.nome.trim() && 'o nome', !r.email.trim() ? 'o e-mail' : (repetido || !/^\S+@\S+\.\S+$/.test(r.email)) && 'corrigir o e-mail']} />
     </GavetaFormulario>
   )
 }

@@ -29,8 +29,8 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
 - **Telas.**
   - Configurações: escritório, setores, notificações, tema, domínios, remetente, integrantes padrão, modelos de texto e de documento, nome no WhatsApp, assinatura e limites.
   - CRM: horário de atendimento, SLA e réguas de comunicados.
-  - BPO: SLA, janela e escalonamento, ficha da empresa, limiares, alçada e teto do WhatsApp, capacidade, convidados e procedimentos.
-  - Financeiro: régua, política de inadimplência e tabela de avulsos.
+  - BPO: SLA, janela e escalonamento, ficha da empresa, limiares, alçada e teto do WhatsApp, capacidade, convidados e procedimentos, contrato entre escritórios e "Paralelo até" (com "Fora do paralelo").
+  - Financeiro: régua, política de inadimplência, tabela de avulsos, alçadas de aprovação e NFS-e do escritório.
   - Memória do integrante.
 - **Feedforward**, com a regra primeiro e o serviço simulado de IA depois. Está no chat do Assistente, no chat com cada integrante e em "Pedir ao integrante":
   - a regra acha cliente (por CNPJ, nome ou palavra marcante), competência, setor (pelas palavras do mapa), valor e prazo, sem esperar rede;
@@ -65,5 +65,5 @@ Também foram corrigidos no kit, durante a conversão:
 ## Em aberto
 
 - **Esperando o dono.** A manipulação direta no "Editar painel" (pergunta (b)). O "Editar painel" segue como estava. As lacunas do "integrante sugere" no CRM (pergunta (a)) foram decididas e entraram.
-- **Ainda em gaveta de edição.** Alçadas de aprovação e NFS-e do escritório (Financeiro), e a decisão com argumentos na ficha da tarefa.
+- **Ainda em gaveta de edição.** A decisão com argumentos na ficha da tarefa. No Financeiro e no BPO não sobra nenhuma: o que ainda abre gaveta cria algo novo (contrato, conta, passo da régua, empresa), gera uma versão (contrato de honorários, que nunca muda retroativo) ou mostra uma lista.
 - **Dado perdido.** O interruptor "Travar estas regras" (time padrão) nunca era gravado e saiu junto com a gaveta. Se for para existir, precisa de um campo no modelo de dados.

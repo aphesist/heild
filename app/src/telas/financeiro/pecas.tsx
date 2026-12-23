@@ -6,7 +6,7 @@ import { CampoEscolha, Segmentado } from '@/components/ui/formulario'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { ContaPagar, Titular } from '@/dados/financeiro'
 import { cn } from '@/lib/utils'
-import { brl } from './comum'
+import { brl, ListaRolavel } from './comum'
 
 /*
  * Peças do financeiro com titular (DA-02.1): as mesmas para o caixa do
@@ -47,21 +47,23 @@ export function SaldosContas({ bancos, aPagar30, acao }: { bancos: ContaBancaria
         </span>
         {acao}
       </div>
-      <ul className="divide-border/70 flex flex-col divide-y">
-        {bancos.map((b) => (
-          <li key={b.id} className="flex items-center gap-3 py-2 text-sm">
-            <BankIcon className="text-muted-foreground size-5 shrink-0" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate">{b.nome}</span>
-              <span className="text-muted-foreground block text-xs">
-                {b.via} · {b.atualizado}
-                {b.fatura && ` · ${b.fatura}`}
+      <ListaRolavel>
+        <ul className="divide-border/70 flex flex-col divide-y">
+          {bancos.map((b) => (
+            <li key={b.id} className="flex items-center gap-3 py-2 text-sm">
+              <BankIcon className="text-muted-foreground size-5 shrink-0" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate" title={b.nome}>{b.nome}</span>
+                <span className="text-muted-foreground block text-xs">
+                  {b.via} · {b.atualizado}
+                  {b.fatura && ` · ${b.fatura}`}
+                </span>
               </span>
-            </span>
-            <span className={cn('tabular-nums', b.saldo < 0 && 'text-destructive-text')}>{brl(b.saldo).replace('-', '−')}</span>
-          </li>
-        ))}
-      </ul>
+              <span className={cn('shrink-0 whitespace-nowrap tabular-nums', b.saldo < 0 && 'text-destructive-text')}>{brl(b.saldo).replace('-', '−')}</span>
+            </li>
+          ))}
+        </ul>
+      </ListaRolavel>
     </div>
   )
 }
@@ -103,8 +105,9 @@ export function FluxoMensal({ d, altura = 'h-44', ajuste = 0 }: { d: DadosFluxo;
       </div>
       <div className="text-muted-foreground flex gap-1.5 text-xs sm:gap-3">
         {d.meses.map((m, i) => (
-          <span key={m} className={cn('flex-1 text-center', i === d.inicio && 'text-foreground font-medium')}>
-            {m}
+          <span key={m} className={cn('min-w-0 flex-1 text-center whitespace-nowrap', i === d.inicio && 'text-foreground font-medium')}>
+            {/* Doze meses não cabem no celular: mostra mês sim, mês não (o atual sempre) e o nome inteiro fica no toque da barra. */}
+            <span className={cn(d.meses.length > 9 && (i - d.inicio) % 2 !== 0 && 'hidden sm:inline')}>{m}</span>
           </span>
         ))}
       </div>
@@ -191,49 +194,51 @@ export function FilaContasPagar({
         )}
       </div>
       {lista.length === 0 && <p className="text-muted-foreground py-4 text-sm">Nada neste estado.</p>}
-      <ul className="divide-border/70 flex flex-col divide-y">
-        {lista.map((c) => {
-          const acima = c.valor > limite
-          return (
-            <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
-              <input
-                type="checkbox"
-                aria-label={`Marcar ${c.fornecedor}`}
-                disabled={c.situacao !== 'a_aprovar' || acima || !!c.alerta}
-                checked={marcadas.includes(c.id)}
-                onChange={(e) => setMarcadas((xs) => (e.target.checked ? [...xs, c.id] : xs.filter((x) => x !== c.id)))}
-                className="accent-foreground size-4 shrink-0 cursor-pointer disabled:cursor-default disabled:opacity-30"
-              />
-              <span className="min-w-0 flex-1 basis-56">
-                <span className="block truncate">{c.fornecedor}</span>
-                <span className="text-muted-foreground block truncate text-xs">
-                  {c.categoria} · vence {c.vencimento} · via {c.origem}
-                  {c.alcada && c.situacao === 'a_aprovar' && ` · ${c.alcada}`}
-                </span>
-                {c.alerta && (
-                  <span className="text-warning-text flex items-center gap-1 text-xs">
-                    <WarningIcon className="text-warning size-3.5" weight="fill" /> {c.alerta}
+      <ListaRolavel principal>
+        <ul className="divide-border/70 flex flex-col divide-y">
+          {lista.map((c) => {
+            const acima = c.valor > limite
+            return (
+              <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  aria-label={`Marcar ${c.fornecedor}`}
+                  disabled={c.situacao !== 'a_aprovar' || acima || !!c.alerta}
+                  checked={marcadas.includes(c.id)}
+                  onChange={(e) => setMarcadas((xs) => (e.target.checked ? [...xs, c.id] : xs.filter((x) => x !== c.id)))}
+                  className="accent-foreground size-4 shrink-0 cursor-pointer disabled:cursor-default disabled:opacity-30"
+                />
+                <span className="min-w-0 flex-1 basis-56">
+                  <span className="block truncate" title={c.fornecedor}>{c.fornecedor}</span>
+                  <span className="text-muted-foreground block truncate text-xs">
+                    {c.categoria} · vence {c.vencimento} · via {c.origem}
+                    {c.alcada && c.situacao === 'a_aprovar' && ` · ${c.alcada}`}
                   </span>
+                  {c.alerta && (
+                    <span className="text-warning-text flex items-center gap-1 text-xs">
+                      <WarningIcon className="text-warning size-3.5" weight="fill" /> {c.alerta}
+                    </span>
+                  )}
+                </span>
+                <Badge variant={c.situacao === 'a_aprovar' ? 'destaque' : c.situacao === 'paga' ? 'sucesso' : 'outline'} className="hidden sm:inline-flex">
+                  {rotuloConta[c.situacao]}
+                </Badge>
+                <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor, true)}</span>
+                {c.situacao === 'a_aprovar' && (acima || c.alerta) && (
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onPedir(c)}>
+                    {c.alerta ? 'Conferir' : 'Pedir aprovação'}
+                  </Button>
                 )}
-              </span>
-              <Badge variant={c.situacao === 'a_aprovar' ? 'destaque' : c.situacao === 'paga' ? 'sucesso' : 'outline'} className="hidden sm:inline-flex">
-                {rotuloConta[c.situacao]}
-              </Badge>
-              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor, true)}</span>
-              {c.situacao === 'a_aprovar' && (acima || c.alerta) && (
-                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onPedir(c)}>
-                  {c.alerta ? 'Conferir' : 'Pedir aprovação'}
-                </Button>
-              )}
-              {abrirExterno && (
-                <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`${abrirExterno.rotulo}: ${c.fornecedor}`} title={abrirExterno.rotulo} onClick={() => abrirExterno.onAbrir(c)}>
-                  <ArrowSquareOutIcon />
-                </Button>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+                {abrirExterno && (
+                  <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`${abrirExterno.rotulo}: ${c.fornecedor}`} title={abrirExterno.rotulo} onClick={() => abrirExterno.onAbrir(c)}>
+                    <ArrowSquareOutIcon />
+                  </Button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </ListaRolavel>
     </div>
   )
 }
@@ -273,38 +278,40 @@ export function PendentesConciliacao({
       {transacoes.length === 0 ? (
         <p className="text-muted-foreground py-4 text-sm">Tudo conciliado até hoje.</p>
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {transacoes.map((t) => (
-            <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,15rem)_minmax(7rem,max-content)_auto]">
-              <span className="min-w-0">
-                <span className="block truncate font-mono text-xs">{t.descricao}</span>
-                <span className="text-muted-foreground block text-xs">
-                  {t.data} · {t.conta}
-                  {t.confianca === 'baixa' && ' · sugestão incerta'}
+        <ListaRolavel principal>
+          <ul className="@container divide-border/70 flex flex-col divide-y">
+            {transacoes.map((t) => (
+              <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm @2xl:grid-cols-[minmax(0,1fr)_minmax(0,15rem)_minmax(7rem,max-content)_auto]">
+                <span className="min-w-0">
+                  <span className="block truncate font-mono text-xs" title={t.descricao}>{t.descricao}</span>
+                  <span className="text-muted-foreground block text-xs">
+                    {t.data} · {t.conta}
+                    {t.confianca === 'baixa' && ' · sugestão incerta'}
+                  </span>
                 </span>
-              </span>
-              <span className="text-right tabular-nums md:order-3">{brl(t.valor, true).replace('-', '−')}</span>
-              <span className="col-span-2 md:order-2 md:col-span-1">
-                <CampoEscolha
-                  rotulo={`Categoria de ${t.descricao}`}
-                  valor={escolha[t.id] ?? t.sugestao}
-                  onMudar={(v) => setEscolha((x) => ({ ...x, [t.id]: v }))}
-                  opcoes={[...new Set([t.sugestao, ...categorias])].map((x) => ({ valor: x, rotulo: x }))}
-                />
-              </span>
-              <span className="col-start-2 row-start-1 flex justify-end gap-1 md:order-4 md:col-start-auto md:row-start-auto">
-                {abrirExterno && (
-                  <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`${abrirExterno.rotulo}: ${t.descricao}`} title={abrirExterno.rotulo} onClick={() => abrirExterno.onAbrir(t)}>
-                    <ArrowSquareOutIcon />
+                <span className="col-start-2 row-start-1 text-right whitespace-nowrap tabular-nums @2xl:order-3 @2xl:col-start-auto @2xl:row-start-auto">{brl(t.valor, true).replace('-', '−')}</span>
+                <span className="col-start-1 row-start-2 min-w-0 @2xl:order-2 @2xl:col-start-auto @2xl:row-start-auto">
+                  <CampoEscolha
+                    rotulo={`Categoria de ${t.descricao}`}
+                    valor={escolha[t.id] ?? t.sugestao}
+                    onMudar={(v) => setEscolha((x) => ({ ...x, [t.id]: v }))}
+                    opcoes={[...new Set([t.sugestao, ...categorias])].map((x) => ({ valor: x, rotulo: x }))}
+                  />
+                </span>
+                <span className="col-start-2 row-start-2 flex justify-end gap-1 @2xl:order-4 @2xl:col-start-auto @2xl:row-start-auto">
+                  {abrirExterno && (
+                    <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`${abrirExterno.rotulo}: ${t.descricao}`} title={abrirExterno.rotulo} onClick={() => abrirExterno.onAbrir(t)}>
+                      <ArrowSquareOutIcon />
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onConfirmar(t.id, escolha[t.id] ?? t.sugestao)}>
+                    <CheckIcon /> Ok
                   </Button>
-                )}
-                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onConfirmar(t.id, escolha[t.id] ?? t.sugestao)}>
-                  <CheckIcon /> Ok
-                </Button>
-              </span>
-            </li>
-          ))}
-        </ul>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </ListaRolavel>
       )}
     </div>
   )
