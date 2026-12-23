@@ -150,7 +150,7 @@ export function CampoEscolha<T extends string>({
 }
 
 /** Escolha única em pílulas (poucas opções). */
-export function Segmentado<T extends string>({ valor, onMudar, opcoes, rotulo }: { valor: T; onMudar: (v: T) => void; opcoes: { valor: T; rotulo: string }[]; rotulo: string }) {
+export function Segmentado<T extends string>({ valor, onMudar, opcoes, rotulo }: { valor: T; onMudar: (v: T) => void; opcoes: { valor: T; rotulo: string; /** Por que esta opção não pode ser escolhida agora: ela fica apagada e diz o motivo. */ impedida?: string }[]; rotulo: string }) {
   return (
     <div role="radiogroup" aria-label={rotulo} className="bg-sunken flex w-fit flex-wrap rounded-full p-0.5 text-xs">
       {opcoes.map((o) => (
@@ -159,8 +159,11 @@ export function Segmentado<T extends string>({ valor, onMudar, opcoes, rotulo }:
           type="button"
           role="radio"
           aria-checked={valor === o.valor}
-          onClick={() => onMudar(o.valor)}
-          className={cn('grid cursor-pointer rounded-full px-3 py-1.5', valor === o.valor ? 'bg-raised shadow-pilula' : 'text-muted-foreground hover:text-foreground')}
+          aria-disabled={o.impedida ? true : undefined}
+          aria-description={o.impedida}
+          title={o.impedida}
+          onClick={() => !o.impedida && onMudar(o.valor)}
+          className={cn('grid cursor-pointer rounded-full px-3 py-1.5', valor === o.valor ? 'bg-raised shadow-pilula' : 'text-muted-foreground hover:text-foreground', o.impedida && 'hover:text-muted-foreground cursor-not-allowed opacity-60')}
         >
           {/* Reserva a largura do negrito: escolher uma opção não empurra as outras. */}
           <span aria-hidden className="invisible col-start-1 row-start-1 font-medium">
