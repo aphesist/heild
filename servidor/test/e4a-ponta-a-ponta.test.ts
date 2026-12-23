@@ -2,6 +2,7 @@ import type { AddressInfo } from 'node:net'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Cofre, CofreRemoto, GuardaMemoria, KmsLocal } from '@heild/cofre'
+import { normalizarCnpj } from '@heild/dominio'
 import { extensaoConectores, politicasDoCofre } from '@heild/conectores'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas } from '@heild/notas'
@@ -60,7 +61,7 @@ beforeAll(async () => {
   doApi = await ligarProcessos(sqlApi())
   app = criarApp({ logs: false, processos: doApi, relogios: false })
   token = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
-  cnpj = String((await adm`select documento from cliente where escritorio_id = ${ESC} and id = ${CLIENTE}`)[0]!.documento).replaceAll(/\D/g, '')
+  cnpj = normalizarCnpj((await adm`select documento from cliente where escritorio_id = ${ESC} and id = ${CLIENTE}`)[0]!.documento as string)!
 })
 afterAll(async () => {
   await app?.close()

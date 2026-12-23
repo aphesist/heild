@@ -24,6 +24,10 @@ import type { Tx } from '@heild/processos'
  *    transação do cursor, ANTES de processar; o processamento roda depois e pode ser refeito.
  *  - `envio`: tem efeito lá fora. Exige chave natural: a mesma chave nunca sai duas vezes.
  *
+ * Fonte pública (Banco Central, IBGE, cadastro aberto) é `escopo: 'global'`: sem conexão nem
+ * credencial por escritório, com a resposta guardada servindo a todos. Cada escritório registra só
+ * o que ele mesmo pediu.
+ *
  * Regras: nenhuma chamada externa com transação aberta; toda resposta passa por esquema (Zod) e é
  * dado, nunca instrução; host fora de `hosts` é recusado; segredo nunca chega ao conector.
  */
@@ -49,6 +53,10 @@ export type CodigoConector =
   | 'EM_DUVIDA'
   /** O órgão ou o fornecedor respondeu não (regra dele). Não repete. */
   | 'RECUSADO'
+  /** A fonte respondeu: o que se pediu não existe. É resposta, não falha: não repete nem vai à fila morta. */
+  | 'NAO_ENCONTRADO'
+  /** A fonte respondeu: o período pedido ainda não saiu. Também é resposta; `tentar_de_novo_em` diz quando sai, se ela disser. */
+  | 'DADO_NAO_PUBLICADO'
   | 'CAPTCHA'
   /** A capacidade dá ciência e precisa de cartão aprovado. */
   | 'DA_CIENCIA'
@@ -57,6 +65,9 @@ export type CodigoConector =
   | 'CONEXAO_INATIVA'
   | 'CONECTOR_DESCONHECIDO'
   | 'ENTRADA_INVALIDA'
+
+/** Códigos que são resposta da fonte: ela está de pé e atendeu. Contam como sucesso para a saúde e para o custo. */
+export const RESPOSTAS_DE_NEGOCIO: ReadonlySet<CodigoConector> = new Set(['NAO_ENCONTRADO', 'DADO_NAO_PUBLICADO'])
 
 export class ErroConector extends Error {
   readonly codigo: CodigoConector
@@ -86,8 +97,10 @@ export interface Cliente {
 /** O contexto de uma chamada. Sem banco: aqui só se fala com fora. */
 export interface ContextoConector {
   readonly escritorio_id: string
-  readonly conexao_id: string
+  /** Vazio no conector global. */
+  readonly conexao_id: string | null
   readonly execucao_id: string
+  /** Vazio também no conector global: a resposta serve a todos, então não pode depender do cliente. */
   readonly cliente: Cliente | null
   /** De quem é a credencial escolhida (o CNPJ do certificado do escritório). Nunca o segredo. */
   readonly titular: { nome: string | null; documento: string | null } | null
@@ -128,8 +141,8 @@ interface CapacidadeBase {
 }
 
 export interface LimiteRitmo {
-  /** Sobre o que o limite conta. `cliente` usa a raiz do CNPJ. */
-  escopo: 'escritorio' | 'conexao' | 'cliente'
+  /** Sobre o que o limite conta. `cliente` usa a raiz do CNPJ; `fonte` soma todos os escritórios (só em conector global). */
+  escopo: 'escritorio' | 'conexao' | 'cliente' | 'fonte'
   maximo: number
   janela_segundos: number
 }
@@ -140,6 +153,12 @@ export interface Consulta<E extends z.ZodObject = z.ZodObject, S extends z.ZodTy
   saida: S
   /** Resposta guardada: repetir dentro da janela custa zero e volta com `cache: true` (API_INTERNA 2.8). */
   cache_segundos?: number
+  /**
+   * Se a fonte cair, a resposta guardada pode ser servida por mais este tempo depois de vencer, sempre
+   * marcada (`vencido` na resposta) e só a quem pediu com `aceita_vencido`. Sem este campo, nunca: é o
+   * caso do dado que só vale no dia (a PTAX de hoje).
+   */
+  dado_vencido?: { ate_segundos: number }
   executar: (entrada: z.output<E>, x: ContextoConector) => Promise<z.input<S>>
 }
 
@@ -244,6 +263,12 @@ export interface DefinicaoConector {
   id: string
   nome: string
   familia: FamiliaConector
+  /**
+   * `global`: fonte pública, sem credencial. Só tem consultas; não há conexão a habilitar, pausar ou
+   * configurar, e cache e ritmo são da plataforma. O teto do conector é `teto_padrao_centavos`, por
+   * escritório. Padrão `escritorio`.
+   */
+  escopo?: 'escritorio' | 'global'
   perfil: 'nacional' | 'por_uf' | 'por_municipio'
   versao_adaptador: string
   versao_api_externa: string
@@ -277,6 +302,11 @@ export interface PedidoChamada {
   cliente_id?: string | null
   /** Ignora o cache; exige motivo (API_INTERNA 2.8). */
   forcar?: { motivo: string }
+  /**
+   * Aceita resposta vencida se a fonte falhar e a consulta permitir. Quem pede tem de mostrar a data e
+   * o aviso. Cálculo e captura não pedem: dado degradado nunca entra neles como se fosse atual.
+   */
+  aceita_vencido?: boolean
   /** Pessoa que autorizou passar do teto do mês. Job e integrante não passam. */
   acima_do_teto?: { usuario_id: string; motivo: string }
   /** Cartão aprovado, exigido por capacidade que dá ciência ou é irreversível. */
@@ -286,6 +316,10 @@ export interface PedidoChamada {
 export interface RespostaChamada<S = unknown> {
   dados: S
   cache: boolean
+  /** Quando a fonte deu esta resposta. */
+  obtido_em: Date
+  /** Só com `aceita_vencido`: a fonte falhou (`motivo`) e esta é a última resposta dela, vencida desde `desde`. */
+  vencido: { desde: Date; motivo: CodigoConector } | null
   /** Envio repetido: o efeito já tinha saído e esta é a resposta dele. */
   repetido: boolean
   custo_centavos: number

@@ -64,9 +64,9 @@ export function ferramentasDosConectores(c: () => Conectores): DefinicaoFerramen
     definir('consumo.por_cliente', 'Quanto os conectores pagos custaram no mês, por cliente e por conector.', z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), conector: NomeConector.optional() }).strict(), async (e, ctx) => {
       const mes = e.mes ?? mesDe(c().d.agora())
       const linhas = await comEscritorio(c().d.sql, ctx.escritorio_id, (tx) => tx`
-        select nullif(k.cliente_id, '') as cliente_id, c.nome as cliente, x.conector_id as conector, sum(k.chamadas)::int as chamadas, sum(k.centavos)::float8 as centavos
-        from conexao_consumo k join conexao x on x.escritorio_id = k.escritorio_id and x.id = k.conexao_id left join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id
-        where k.mes = ${mes} and (${e.conector ?? null}::text is null or x.conector_id = ${e.conector ?? null})
+        select nullif(k.cliente_id, '') as cliente_id, c.nome as cliente, k.conector_id as conector, sum(k.chamadas)::int as chamadas, sum(k.centavos)::float8 as centavos
+        from conexao_consumo k left join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id
+        where k.mes = ${mes} and (${e.conector ?? null}::text is null or k.conector_id = ${e.conector ?? null})
         group by 1, 2, 3 having sum(k.chamadas) > 0 order by 5 desc, 1 limit 500`)
       return ok({ mes, linhas: linhas.map((l) => ({ ...l })) })
     }, { mcp: true }),

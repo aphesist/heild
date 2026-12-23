@@ -13,6 +13,8 @@ const json = (r: { status: number; corpo: Uint8Array }) => {
   if (r.status === 429) throw new ErroConector('LIMITE_EXTERNO', 'Muitas consultas.', { codigo_externo: '429' })
   if (r.status === 401) throw new ErroConector('CREDENCIAL', 'O órgão recusou a credencial.', { codigo_externo: '401' })
   if (r.status === 422) throw new ErroConector('RECUSADO', 'O fornecedor recusou.', { codigo_externo: '422' })
+  if (r.status === 404) throw new ErroConector('NAO_ENCONTRADO', 'Isto não existe na fonte.', { codigo_externo: '404' })
+  if (r.status === 425) throw new ErroConector('DADO_NAO_PUBLICADO', 'O período ainda não saiu.', { codigo_externo: '425' })
   if (r.status !== 200) throw new ErroConector('INDISPONIVEL', 'Fora do ar.', { codigo_externo: String(r.status) })
   return JSON.parse(Buffer.from(r.corpo).toString()) as any
 }
@@ -86,15 +88,30 @@ export const pago = definirConector({
   },
 })
 
+const serie = (nome: string, o: object) =>
+  consulta({ nome, nivel: 'A', descricao: 'Série pública', servico: 'consultas', credencial: null, cache_segundos: 3600, tempo_ms: 3_000, entrada: z.object({ codigo: z.string().min(1) }).strict(), saida: z.object({ valor: z.string() }), executar: async (e, x) => json(await x.http({ metodo: 'GET', url: `https://dados.fonte.teste/${nome}/${encodeURIComponent(e.codigo)}` })), ...o })
+
+/** Fonte pública: sem credencial, uma resposta para todos os escritórios. */
+export const fonte = definirConector({
+  id: 'fonte', nome: 'Fonte Aberta', familia: 'governo_federal', escopo: 'global', perfil: 'nacional', versao_adaptador: '1', versao_api_externa: '1', setor: 'fiscal',
+  hosts: ['dados.fonte.teste'], credenciais_aceitas: [], modo_teste: 'nenhum', risco_mudanca: 'baixo', teto_padrao_centavos: 250,
+  capacidades: {
+    serie: serie('serie', { dado_vencido: { ate_segundos: 86_400 } }),
+    do_dia: serie('do_dia', {}),
+    ritmada: serie('ritmada', { dado_vencido: { ate_segundos: 86_400 }, ritmo: [{ escopo: 'fonte', maximo: 2, janela_segundos: 60 }] }),
+    paga: serie('paga', { nivel: 'A$', custo: { centavos: 100, tabela_ref: 'fonte:2026' } }),
+  },
+})
+
 export const SEGREDO_WEBHOOK = 'segredo-do-webhook-de-teste'
 export const assinar = (corpo: string) => createHmac('sha256', SEGREDO_WEBHOOK).update(corpo).digest('hex')
 
 /** O mundo de fora, que cada teste muda: `responder` decide a resposta de cada pedido. */
 export async function mundo() {
   const estado = { responder: (_p: PedidoRecebido): RespostaSimulada => ({ status: 500 }) }
-  const hosts = [...orgao.hosts, ...pago.hosts]
+  const hosts = [...orgao.hosts, ...pago.hosts, ...fonte.hosts]
   const orgaoSrv = await servidorHttps(orgao.hosts, (p) => estado.responder(p), { mtls: true })
-  const pagoSrv = await servidorHttps(pago.hosts, (p) => estado.responder(p))
+  const pagoSrv = await servidorHttps([...pago.hosts, ...fonte.hosts], (p) => estado.responder(p))
   return {
     estado,
     hosts,
@@ -111,7 +128,7 @@ export const respostaJson = (corpo: unknown, o: Partial<RespostaSimulada> = {}):
 /** O worker inteiro sobre o banco de teste, com relógio que o teste adianta. */
 export async function montar(m: Mundo, o: { workers?: boolean; conectores?: DefinicaoConector[] } = {}) {
   const relogio = { adiantado: 0, agora: () => new Date(Date.now() + relogio.adiantado), passar: (segundos: number) => void (relogio.adiantado += segundos * 1000) }
-  const conectores = o.conectores ?? [orgao, pago]
+  const conectores = o.conectores ?? [orgao, pago, fonte]
   const sql = conectar(URL_BANCO, 12)
   let cofre: Cofre | null = null
   const ext = extensaoConectores({ conectores, sem_agenda: true, agora: relogio.agora, rede: m.rede, cofre: { usar: (p) => cofre!.usar(p) as never } })

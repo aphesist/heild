@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ErroRegra, type ContextoExec } from '@heild/processos'
 import { consulta, definirConector, envio, FILAS_CONECTORES, type ErroConector, type PedidoChamada } from '../src/index.ts'
-import { comA1, comPago, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
+import { comA1, comPago, fonte, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
 
 let m: Mundo
 let a: Ambiente
@@ -233,6 +233,22 @@ describe('pedido na fila, feito por um processamento', () => {
     expect(await a.c.pedido(j)).toBe('ok')
     expect(f.recebidos.get('7')).toBe(1)
   })
+
+  it('o outro lado diz que não existe: acaba ali, sem repetir e sem fila morta', async () => {
+    await comA1(a, s, admin)
+    const { alvoDe } = await import('./ambiente.ts')
+    const k = await alvoDe(a.sql, s)
+    m.estado.responder = () => respostaJson({ docs: [{ n: 8, corpo: 'pede' }], ultimo: 8, ha_mais: false })
+    await a.c.capturar(k)
+    await a.c.processar(k)
+    const j = { escritorio_id: s.esc, execucao_id: (await linha('8')).id }
+    m.estado.responder = () => ({ status: 404 })
+    expect(await a.c.pedido(j)).toBe('falhou')
+    a.relogio.passar(90_000)
+    expect(await a.c.pedido(j)).toBe('fora_da_vez')
+    expect(await linha('8')).toMatchObject({ erro_codigo: 'NAO_ENCONTRADO', pode_ter_saido: false })
+    expect(await a.c.parados(admin)).toEqual([])
+  })
 })
 
 describe('webhook', () => {
@@ -268,6 +284,131 @@ describe('entre escritórios', () => {
   })
 })
 
+describe('resposta de negócio', () => {
+  it('não existe e ainda não publicado: a fonte respondeu, então conta como sucesso, custa e não derruba a conexão', async () => {
+    for (const [status, cod] of [[404, 'NAO_ENCONTRADO'], [425, 'DADO_NAO_PUBLICADO']] as const) {
+      m.estado.responder = () => ({ status })
+      for (let i = 0; i < 4; i++) expect(await codigo(consultar(`x${i}`))).toBe(cod)
+    }
+    expect(m.pedidos()).toHaveLength(8)
+    expect(await gasto()).toBe(800)
+    expect((await a.sql`select falhas_seguidas, situacao, ultima_falha_codigo from conexao where id = ${conexao}`)[0]).toEqual({ falhas_seguidas: 0, situacao: 'ativa', ultima_falha_codigo: null })
+    expect((await a.sql`select distinct situacao, erro_codigo from conexao_execucao where escritorio_id = ${s.esc} order by 2`).map((l) => ({ ...l }))).toEqual([{ situacao: 'ok', erro_codigo: 'DADO_NAO_PUBLICADO' }, { situacao: 'ok', erro_codigo: 'NAO_ENCONTRADO' }])
+    // No motor, é erro definitivo: o passo decide, ninguém repete.
+    await expect(a.c.paraOMotor('pago').executar('consultar', { doc: 'y' }, { escritorio_id: s.esc, chave: 'k' } as never)).rejects.toMatchObject({ codigo: 'DADO_NAO_PUBLICADO' })
+  })
+})
+
+describe('fonte pública (conector global)', () => {
+  let outro: Semente
+  let codigoDaSerie: string
+  const pedir = (capacidade = 'serie', o: Partial<PedidoChamada> = {}) => a.c.chamar<{ valor: string }>({ escritorio_id: s.esc, conector: 'fonte', capacidade, entrada: { codigo: codigoDaSerie }, ...o }, admin)
+  const registro = (esc: string) => a.sql`select conexao_id, cliente_id, situacao, do_cache, custo_centavos::float as custo, pedido_por from conexao_execucao where escritorio_id = ${esc} and conector_id = 'fonte' order by criado_em, do_cache`
+  beforeEach(async () => {
+    outro = await semear(a.sql)
+    // O que se guarda é de todos: cada teste usa a sua chave.
+    codigoDaSerie = `s-${s.esc}`
+    await a.sql`delete from conector_ritmo_global`
+    m.estado.responder = (p) => respostaJson(p.caminho.startsWith('/c/') ? { nome: p.caminho } : { valor: '10,5' })
+  })
+
+  it('sem conexão nem credencial: um escritório pergunta, o outro aproveita, e cada um registra só o que pediu', async () => {
+    const r1 = await pedir('serie', { cliente_id: s.cliente })
+    expect(r1).toMatchObject({ dados: { valor: '10,5' }, cache: false, vencido: null })
+    const r2 = await pedir('serie', { escritorio_id: outro.esc })
+    expect(r2).toMatchObject({ dados: { valor: '10,5' }, cache: true, vencido: null, custo_centavos: 0 })
+    expect(m.pedidos()).toHaveLength(1)
+    expect(m.pedidos()[0]!.cabecalhos.authorization).toBeUndefined()
+    // O id da execução de um não aparece para o outro, nem fica na guarda comum.
+    expect(r2.execucao_id).not.toBe(r1.execucao_id)
+    const guardado = JSON.stringify(await a.sql`select * from conector_cache_global where conector_id = 'fonte'`)
+    for (const x of [r1.execucao_id, s.esc, outro.esc]) expect(guardado.replaceAll(codigoDaSerie, '')).not.toContain(x)
+    expect(await registro(s.esc)).toEqual([expect.objectContaining({ conexao_id: null, cliente_id: s.cliente, situacao: 'ok', do_cache: false })])
+    expect(await registro(outro.esc)).toEqual([expect.objectContaining({ conexao_id: null, do_cache: true })])
+    expect(await a.sql`select 1 from conexao where conector_id = 'fonte'`).toHaveLength(0)
+    expect(await codigo(pedir('serie', { cliente_id: 'c-que-nao-existe', forcar: { motivo: 'conferir' } }))).toBe('ENTRADA_INVALIDA')
+  })
+
+  it('dois escritórios ao mesmo tempo: uma chamada só, e o custo é de quem foi à fonte', async () => {
+    m.estado.responder = () => respostaJson({ valor: '1' }, { atraso_ms: 300 })
+    const r = await Promise.all([pedir('paga'), pedir('paga', { escritorio_id: outro.esc })])
+    expect(r.map((x) => x.dados.valor)).toEqual(['1', '1'])
+    expect(m.pedidos()).toHaveLength(1)
+    expect(r.map((x) => x.custo_centavos).sort()).toEqual([0, 100])
+    expect(Number((await a.sql`select sum(centavos) as n from conexao_consumo where escritorio_id in (${s.esc}, ${outro.esc})`)[0]!.n)).toBe(100)
+  })
+
+  it('o teto é por escritório, e o gasto aparece em Conectores', async () => {
+    for (const n of ['a', 'b']) await pedir('paga', { entrada: { codigo: `${codigoDaSerie}-${n}` } })
+    expect(await codigo(pedir('paga', { entrada: { codigo: `${codigoDaSerie}-c` } }))).toBe('TETO_CUSTO')
+    expect((await pedir('paga', { escritorio_id: outro.esc, entrada: { codigo: `${codigoDaSerie}-c` } })).custo_centavos).toBe(100)
+    const v = await a.c.ver(admin, { conector: 'fonte' })
+    expect(v).toMatchObject({ gasto_do_escritorio_centavos: 200, conectores: [{ id: 'fonte', escopo: 'global', custo_no_mes_centavos: 200, conexoes: [] }] })
+  })
+
+  it('o ritmo da fonte soma todos os escritórios', async () => {
+    await pedir('ritmada', { entrada: { codigo: `${codigoDaSerie}-1` } })
+    await pedir('ritmada', { escritorio_id: outro.esc, entrada: { codigo: `${codigoDaSerie}-2` } })
+    expect(await codigo(pedir('ritmada'))).toBe('LIMITE_EXTERNO')
+    a.relogio.passar(61)
+    expect((await pedir('ritmada')).cache).toBe(false)
+  })
+
+  it('não há o que habilitar, testar ou pausar', async () => {
+    for (const f of [() => a.c.habilitar(admin, { conector: 'fonte', aceita_termo: true }), () => a.c.testar(admin, { conector: 'fonte' }), () => a.c.mudarSituacao(admin, { conector: 'fonte', acao: 'pausar' }), () => a.c.mudarTeto(admin, { conector: 'fonte', teto_centavos: 1 })]) expect(await codigo(f())).toBe('FONTE_PUBLICA')
+  })
+
+  it('fonte fora do ar: a resposta vencida só sai marcada, para quem aceita e na consulta que deixa', async () => {
+    const boa = await pedir()
+    await pedir('do_dia')
+    a.relogio.passar(3601)
+    m.estado.responder = () => ({ status: 503 })
+    // Padrão (cálculo, captura, motor): erro, nunca o número velho.
+    expect(await codigo(pedir())).toBe('INDISPONIVEL')
+    const r = await pedir('serie', { aceita_vencido: true, escritorio_id: outro.esc })
+    expect(r).toMatchObject({ dados: { valor: '10,5' }, cache: true, vencido: { motivo: 'INDISPONIVEL' } })
+    expect(r.obtido_em).toEqual(boa.obtido_em)
+    expect(r.vencido!.desde.getTime()).toBe(boa.obtido_em.getTime() + 3_600_000)
+    // A consulta que não declara `dado_vencido` nunca serve, nem a quem aceita.
+    expect(await codigo(pedir('do_dia', { aceita_vencido: true }))).toBe('INDISPONIVEL')
+    // Quem forçou quer o de agora.
+    expect(await codigo(pedir('serie', { aceita_vencido: true, forcar: { motivo: 'conferir' } }))).toBe('INDISPONIVEL')
+    // "Não existe" é resposta, não queda.
+    m.estado.responder = () => ({ status: 404 })
+    expect(await codigo(pedir('serie', { aceita_vencido: true }))).toBe('NAO_ENCONTRADO')
+    // Dentro do prazo a faxina não leva; passado o prazo, acabou.
+    m.estado.responder = () => ({ status: 503 })
+    await a.c.ronda()
+    expect((await pedir('serie', { aceita_vencido: true })).vencido).not.toBeNull()
+    a.relogio.passar(86_400)
+    expect(await codigo(pedir('serie', { aceita_vencido: true }))).toBe('INDISPONIVEL')
+  })
+
+  it('ritmo esgotado também serve a vencida a quem aceita, com o motivo certo', async () => {
+    await pedir('ritmada')
+    a.relogio.passar(3601)
+    for (const n of [1, 2]) await pedir('ritmada', { entrada: { codigo: `${codigoDaSerie}-${n}` } })
+    expect(await pedir('ritmada', { aceita_vencido: true })).toMatchObject({ cache: true, vencido: { motivo: 'LIMITE_EXTERNO' } })
+    expect(m.pedidos()).toHaveLength(3)
+  })
+
+  it('no conector de escritório, a vencida continua só dele', async () => {
+    const x = await montar(m, { conectores: [{ ...pago, capacidades: { ...pago.capacidades, consultar: { ...pago.capacidades.consultar!, dado_vencido: { ate_segundos: 86_400 } } as never } }] })
+    try {
+      const [um, dois] = [await semear(a.sql), await semear(a.sql)]
+      for (const e of [um, dois]) await comPago(x, e, await pessoa(a.sql, e.esc, 'u-admin', 'tela'))
+      const chamar = (esc: string) => x.c.chamar({ escritorio_id: esc, conector: 'pago', capacidade: 'consultar', entrada: { doc: 'v' }, aceita_vencido: true })
+      await chamar(um.esc)
+      x.relogio.passar(86_401)
+      m.estado.responder = () => ({ status: 503 })
+      expect(await chamar(um.esc)).toMatchObject({ dados: { nome: '/c/v' }, custo_centavos: 0, vencido: { motivo: 'INDISPONIVEL' } })
+      expect(await codigo(chamar(dois.esc))).toBe('INDISPONIVEL')
+    } finally {
+      await x.parar()
+    }
+  })
+})
+
 describe('contrato', () => {
   it('recusa na definição o que quebraria uma regra', () => {
     const base = { ...pago, id: 'novo', webhook: undefined, capacidades: {} }
@@ -278,6 +419,12 @@ describe('contrato', () => {
     expect(() => definirConector({ ...base, capacidades: { x: { ...orgao.capacidades.documentos!, nome: 'x', credencial: null, da_ciencia: true } as never } })).toThrow(/ciência/)
     expect(() => definirConector({ ...base, capacidades: { x: envio({ nome: 'x', nivel: 'A', descricao: '', servico: 'captura', credencial: null, entrada: z.object({}), saida: z.unknown(), chave: () => 'k', executar: () => Promise.resolve(1) }) } })).toThrow(/strict/)
     expect(() => definirConector({ ...base, capacidades: { x: consulta({ nome: 'x', nivel: 'A', descricao: '', servico: 'captura', credencial: ['a1_cliente'], entrada: z.object({}).strict(), saida: z.unknown(), executar: () => Promise.resolve(1) }) } })).toThrow(/credenciais_aceitas/)
+    // Conector global: só consulta, sem credencial, e com o ritmo dele.
+    expect(() => definirConector({ ...fonte, capacidades: { documentos: { ...orgao.capacidades.documentos!, credencial: null } as never } })).toThrow(/só tem consulta/)
+    expect(() => definirConector({ ...fonte, credenciais_aceitas: ['token_api'] })).toThrow(/global não tem credencial/)
+    expect(() => definirConector({ ...fonte, capacidades: { serie: { ...fonte.capacidades.serie!, ritmo: [{ escopo: 'conexao', maximo: 1, janela_segundos: 1 }] } } })).toThrow(/ritmo por conexao/)
+    expect(() => definirConector({ ...base, capacidades: { consultar: { ...c, ritmo: [{ escopo: 'fonte', maximo: 1, janela_segundos: 1 }] } } })).toThrow(/ritmo por fonte/)
+    expect(() => definirConector({ ...fonte, capacidades: { serie: { ...fonte.capacidades.serie!, cache_segundos: undefined } as never } })).toThrow(/dado_vencido/)
     expect(Object.values(FILAS_CONECTORES)).toHaveLength(5)
   })
 })

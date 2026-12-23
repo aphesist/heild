@@ -69,6 +69,23 @@ describe('cursor', () => {
     expect(await itens()).toHaveLength(1)
   })
 
+  it('a fonte diz que ainda não publicou: rodada boa e vazia, cursor parado, sem retentativa nem alerta', async () => {
+    await comA1(a, s, admin)
+    const k = await alvoDe(a.sql, s)
+    m.estado.responder = () => ({ status: 425 })
+    for (let i = 0; i < 7; i++) {
+      const r = await a.c.capturar(k)
+      expect(r).toMatchObject({ situacao: 'ok', novos: 0, codigo: 'DADO_NAO_PUBLICADO' })
+      // A frequência da captura, e não a espera crescente de falha.
+      expect(Math.round((r.proxima_em!.getTime() - a.relogio.agora().getTime()) / 60_000)).toBe(60)
+      a.relogio.passar(3601)
+    }
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', tentativas: 0, cursor: { n: 0 }, ultima_falha_codigo: null })
+    expect(await a.sql`select 1 from notificacao where escritorio_id = ${s.esc} and categoria = 'conectores'`).toHaveLength(0)
+    m.estado.responder = fila(1)
+    expect(await a.c.capturar(k)).toMatchObject({ novos: 1 })
+  })
+
   it('duas rodadas ao mesmo tempo: uma chama, a outra sai', async () => {
     await comA1(a, s, admin)
     const k = await alvoDe(a.sql, s)

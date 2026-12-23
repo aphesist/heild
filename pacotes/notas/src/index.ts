@@ -4,7 +4,7 @@ export { conectorNFe, PRAZO_CIENCIA_DIAS, PRAZO_CONCLUSIVA_DIAS } from './conect
 export { CadastroCnpj, conectorSerproCnpj } from './conectores/serpro.ts'
 export { lerDocumento, type EventoLido, type Modelo, type NotaLida } from './documentos.ts'
 export { conectoresDeNotas, extensaoNotas } from './extensao.ts'
-export { cnpjValido, ferramentasDeNotas, type DependenciasNotas } from './ferramentas.ts'
+export { ferramentasDeNotas, type DependenciasNotas } from './ferramentas.ts'
 export type { DepositarOriginal } from './gravar.ts'
 export { manifestar, procedimentosDeNotas } from './manifestar.ts'
 export { metasNotas } from './metas.ts'

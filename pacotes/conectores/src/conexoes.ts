@@ -10,7 +10,7 @@ const pago = (def: DefinicaoConector) => Object.values(def.capacidades).some((c)
  * Conexão que nasce sozinha: governo sem custo e fonte pública não têm fornecedor nem termo a
  * aceitar, então ninguém precisa configurar nada (13.4). O resto passa por `conector.habilitar`.
  */
-export const nasceSozinha = (def: DefinicaoConector) => !pago(def) && (def.credenciais_aceitas.length === 0 || ['governo_federal', 'estadual', 'municipal'].includes(def.familia))
+export const nasceSozinha = (def: DefinicaoConector) => def.escopo === 'global' || (!pago(def) && (def.credenciais_aceitas.length === 0 || ['governo_federal', 'estadual', 'municipal'].includes(def.familia)))
 
 /** A política do cofre sai das definições: o mesmo código que declara o host é o que libera. */
 export const politicasDoCofre = (conectores: Iterable<DefinicaoConector>): Map<string, PoliticaConector> => new Map([...conectores].map((d) => [d.id, { hosts: [...d.hosts, ...(d.hosts_teste ?? [])], tipos: d.credenciais_aceitas }]))
@@ -23,6 +23,14 @@ const FRASE: Record<string, string> = {
   desligada: 'está desligado',
 }
 
+/** O conector global não tem linha em `conexao`: esta faz as vezes dela numa chamada. */
+const conexaoGlobal = (def: DefinicaoConector, escritorio_id: string): Linha => ({ id: null, escritorio_id, conector_id: def.id, situacao: 'ativa', ambiente: 'producao', configuracao: {}, credencial_id: null, teto_centavos: def.teto_padrao_centavos ?? null })
+
+/** Habilitar, testar, configurar e pausar não existem para fonte pública. */
+const recusarGlobal = (def: DefinicaoConector) => {
+  if (def.escopo === 'global') throw new ErroRegra('FONTE_PUBLICA', `${def.nome} é uma fonte pública: já funciona e não tem o que configurar.`, 'conector')
+}
+
 export async function garantirConexao(tx: Tx, def: DefinicaoConector, escritorio_id: string): Promise<Linha> {
   await tx`insert into conexao (escritorio_id, conector_id, situacao, teto_centavos) values (${escritorio_id}, ${def.id}, 'ativa', ${def.teto_padrao_centavos ?? null}) on conflict (escritorio_id, conector_id, apelido) do nothing`
   const [l] = await tx`select * from conexao where conector_id = ${def.id} and apelido = 'principal'`
@@ -30,6 +38,7 @@ export async function garantirConexao(tx: Tx, def: DefinicaoConector, escritorio
 }
 
 export async function acharConexao(_d: Dependencias, tx: Tx, def: DefinicaoConector, escritorio_id: string, conexao_id?: string, paraTeste = false): Promise<Linha> {
+  if (def.escopo === 'global') return conexaoGlobal(def, escritorio_id)
   let [l] = conexao_id ? await tx`select * from conexao where id = ${conexao_id} and conector_id = ${def.id}` : await tx`select * from conexao where conector_id = ${def.id} and apelido = 'principal'`
   if (!l && !conexao_id && nasceSozinha(def)) l = (await garantirConexao(tx, def, escritorio_id)) as typeof l
   const situacao = (l?.situacao as string | undefined) ?? 'nao_habilitada'
@@ -42,6 +51,7 @@ export async function acharConexao(_d: Dependencias, tx: Tx, def: DefinicaoConec
 async function conexaoParaMudar(d: Dependencias, tx: Tx, e: { conector: string; conexao_id?: string }) {
   const def = d.conectores.get(e.conector)
   if (!def) throw new ErroHeild('NAO_ENCONTRADO', 'Este conector não existe.', 'conector')
+  recusarGlobal(def)
   const [l] = e.conexao_id ? await tx`select * from conexao where id = ${e.conexao_id} and conector_id = ${def.id} for update` : await tx`select * from conexao where conector_id = ${def.id} and apelido = 'principal' for update`
   if (!l) throw new ErroHeild('NAO_ENCONTRADO', `${def.nome} ainda não foi habilitado.`, 'conector', { ferramenta: 'conector.habilitar', argumentos: { conector: def.id } })
   return { def, l: l as Linha }
@@ -78,6 +88,7 @@ export async function habilitar(d: Dependencias, ctx: ContextoExec, e: { conecto
   exigirPessoa(ctx, 'conector.habilitar')
   const def = d.conectores.get(e.conector)
   if (!def) throw new ErroHeild('NAO_ENCONTRADO', 'Este conector não existe.', 'conector')
+  recusarGlobal(def)
   const conf = configuracao(def, e.configuracao ?? {})
   return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
     const apelido = e.apelido ?? 'principal'
@@ -163,6 +174,7 @@ export async function testar(d: Dependencias, ctx: ContextoExec, e: { conector: 
   exigirPessoa(ctx, 'conector.testar')
   const def = d.conectores.get(e.conector)
   if (!def) throw new ErroHeild('NAO_ENCONTRADO', 'Este conector não existe.', 'conector')
+  recusarGlobal(def)
   const { conexao, credencial } = await comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
     const l = await acharConexao(d, tx, def, ctx.escritorio_id, e.conexao_id, true)
     const [c] = l.credencial_id ? await tx`select id, titular_nome, titular_documento from credencial where id = ${l.credencial_id}` : []
@@ -300,19 +312,20 @@ export async function verConexoes(d: Dependencias, ctx: ContextoExec, f: { conec
         (select count(*)::int from conexao_cursor k where k.escritorio_id = x.escritorio_id and k.conexao_id = x.id and k.situacao = 'pausado') as pausados,
         (select count(*)::int from conexao_cursor k where k.escritorio_id = x.escritorio_id and k.conexao_id = x.id and k.situacao = 'morta') as parados
       from conexao x
-      left join lateral (select sum(centavos) as centavos, sum(chamadas) as chamadas from conexao_consumo c where c.escritorio_id = x.escritorio_id and c.conexao_id = x.id and c.mes = ${mes}) g on true
+      left join lateral (select sum(centavos) as centavos, sum(chamadas) as chamadas from conexao_consumo c where c.escritorio_id = x.escritorio_id and c.conector_id = x.conector_id and c.conexao_id = x.id and c.mes = ${mes}) g on true
       where (${f.conector ?? null}::text is null or x.conector_id = ${f.conector ?? null}) order by x.conector_id, x.apelido limit 200`
     const [t] = await tx`select teto_centavos from conector_teto`
+    const globais = new Map((await tx`select conector_id, sum(centavos) as centavos from conexao_consumo where mes = ${mes} and conexao_id is null group by 1`).map((l) => [l.conector_id as string, Number(l.centavos)]))
     const porConector = new Map<string, Linha[]>()
     for (const l of linhas) porConector.set(l.conector_id, [...(porConector.get(l.conector_id) ?? []), l])
     return {
       mes,
       teto_do_escritorio_centavos: (t?.teto_centavos as number | null | undefined) ?? null,
-      gasto_do_escritorio_centavos: linhas.reduce((n, l) => n + Number(l.gasto), 0),
+      gasto_do_escritorio_centavos: linhas.reduce((n, l) => n + Number(l.gasto), 0) + [...globais.values()].reduce((n, c) => n + c, 0),
       conectores: [...d.conectores.values()]
         .filter((def) => !f.conector || def.id === f.conector)
         .map((def) => ({
-          id: def.id, nome: def.nome, familia: def.familia, setor: def.setor, versao_api_externa: def.versao_api_externa, risco_mudanca: def.risco_mudanca, credenciais_aceitas: def.credenciais_aceitas, automatico: nasceSozinha(def),
+          id: def.id, nome: def.nome, familia: def.familia, setor: def.setor, versao_api_externa: def.versao_api_externa, risco_mudanca: def.risco_mudanca, credenciais_aceitas: def.credenciais_aceitas, automatico: nasceSozinha(def), escopo: def.escopo ?? ('escritorio' as const), ...(def.escopo === 'global' ? { custo_no_mes_centavos: globais.get(def.id) ?? 0 } : {}),
           capacidades: Object.values(def.capacidades).map((c) => ({ nome: c.nome, tipo: c.tipo, nivel: c.nivel, descricao: c.descricao, irreversivel: Boolean(c.irreversivel), da_ciencia: Boolean(c.da_ciencia), custo_centavos: c.custo?.centavos ?? 0, ...(c.custo ? { tabela: c.custo.tabela_ref } : {}) })),
           conexoes: (porConector.get(def.id) ?? []).map((l) => ({ ...conexaoPublica(l), custo_no_mes_centavos: Number(l.gasto), chamadas_pagas_no_mes: l.chamadas, clientes: l.cursores, clientes_pausados: l.pausados, clientes_parados: l.parados })),
         })),

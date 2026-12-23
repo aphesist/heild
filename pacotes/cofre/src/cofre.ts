@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import { mesmaRaizDeCnpj } from '@heild/dominio'
 import { comEscritorio, ErroHeild, ErroPermissao, type ContextoExec, type PortaEventos, type Sql } from '@heild/processos'
 import { assinarXml } from './assinatura.ts'
 import { ErroCofre, type Autenticacao, type CredencialPublica, type PedidoHttps, type PedidoUso, type RespostaHttps, type ResultadoUso, type TipoCredencial, type UsoCofre, type UsoDoCofre } from './contrato.ts'
@@ -95,10 +96,8 @@ export class Cofre implements UsoDoCofre {
       return e as unknown as { nome: string; documento: string }
     })
     if (dados) {
-      const esperado = soDocumento(titular.documento)
-      const veio = dados.titular_documento
       // CNPJ confere pela raiz (o certificado da matriz serve às filiais); CPF, inteiro.
-      const confere = esperado.length === 14 && veio.length === 14 ? esperado.slice(0, 8) === veio.slice(0, 8) : esperado === veio
+      const confere = mesmaRaizDeCnpj(titular.documento, dados.titular_documento) || soDocumento(titular.documento) === dados.titular_documento
       if (!confere) throw new ErroCofre('TITULAR_NAO_CONFERE', `O certificado é de ${dados.titular_nome}, e não de ${titular.nome}.`)
     }
 

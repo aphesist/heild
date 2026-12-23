@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { hashDe, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { acharCapacidade, comEscritorio, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, facilidades, lerCliente, mais, traduzirErro, type Dependencias, type Escolhida, type Linha } from './base.ts'
 import { acharConexao } from './conexoes.ts'
-import { ErroConector, type Capacidade, type Cliente, type Consulta, type DefinicaoConector, type Envio, type PedidoChamada, type RespostaChamada } from './contrato.ts'
+import { ErroConector, RESPOSTAS_DE_NEGOCIO, type Capacidade, type Cliente, type CodigoConector, type Consulta, type DefinicaoConector, type Envio, type PedidoChamada, type RespostaChamada } from './contrato.ts'
 import { cobrado, consumirRitmo, devolverCusto, reservarCusto } from './limites.ts'
 import { anotarFalha, anotarSucesso, avisarFilaMorta } from './saude.ts'
 
@@ -18,7 +18,7 @@ interface Preparo {
 }
 
 /** Falha que garante que o efeito NÃO saiu: pode repetir sem perguntar a ninguém. */
-const NAO_SAIU = new Set(['CREDENCIAL', 'LIMITE_EXTERNO', 'TETO_CUSTO', 'RECUSADO', 'CAPTCHA', 'DA_CIENCIA', 'CONEXAO_INATIVA', 'ENTRADA_INVALIDA', 'CONECTOR_DESCONHECIDO'])
+const NAO_SAIU = new Set(['CREDENCIAL', 'LIMITE_EXTERNO', 'TETO_CUSTO', 'RECUSADO', 'CAPTCHA', 'DA_CIENCIA', 'CONEXAO_INATIVA', 'ENTRADA_INVALIDA', 'CONECTOR_DESCONHECIDO', ...RESPOSTAS_DE_NEGOCIO])
 
 /** Consulta ou envio, na hora. Captura não passa por aqui: ela tem cursor e fila. */
 export async function chamar<S = unknown>(d: Dependencias, p: PedidoChamada, ctx?: ContextoExec): Promise<RespostaChamada<S>> {
@@ -48,7 +48,7 @@ async function preparar(d: Dependencias, tx: Tx, def: DefinicaoConector, cap: Co
   return { def, cap, conexao, cliente, credencial, execucao_id: execucao.id, custo, tentativa: execucao.tentativa }
 }
 
-const contextoDe = (d: Dependencias, x: Preparo) => contexto(d, { def: x.def, cap: x.cap, conexao: x.conexao, execucao_id: x.execucao_id, cliente: x.cliente, credencial: x.credencial, tempo_ms: x.cap.tempo_ms ?? 60_000 })
+const contextoDe = (d: Dependencias, x: Preparo) => contexto(d, { def: x.def, cap: x.cap, conexao: x.conexao, execucao_id: x.execucao_id, cliente: x.def.escopo === 'global' ? null : x.cliente, credencial: x.credencial, tempo_ms: x.cap.tempo_ms ?? 60_000 })
 
 /** O teto recusa DEPOIS de gravar o aviso dele: a transação fecha, e só então o erro sobe. */
 async function ateOTeto<T>(f: () => Promise<T>): Promise<T | { recusa: ErroConector }> {
@@ -67,51 +67,137 @@ function conferirSaida(x: Preparo, bruto: unknown) {
   return v.data as unknown
 }
 
-async function consultar(d: Dependencias, def: DefinicaoConector, cap: Consulta, entrada: Record<string, unknown>, p: PedidoChamada, ctx?: ContextoExec): Promise<RespostaChamada> {
-  const chaveCache = hashDe({ v: def.versao_adaptador, c: p.cliente_id ?? null, e: entrada })
-  const inicio = Date.now()
-  const passo = await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
-    const conexao = await acharConexao(d, tx, def, p.escritorio_id, p.conexao_id)
-    if (cap.cache_segundos && !p.forcar) {
-      const [c] = await tx`select resposta from conexao_cache where conector_id = ${def.id} and capacidade = ${cap.nome} and chave = ${chaveCache} and expira_em > ${d.agora()}`
-      if (c) return { cache: c.resposta as { dados: unknown; execucao_id: string } }
-    }
-    const id = randomUUID()
-    const x = await ateOTeto(() => preparar(d, tx, def, cap, conexao, p, { id, tentativa: 1 }))
-    if ('recusa' in x) return x
-    await tx`
-      insert into conexao_execucao (escritorio_id, id, criado_em, conexao_id, conector_id, capacidade, tipo, versao_adaptador, cliente_id, situacao, tentativas, custo_centavos, tabela_ref, cartao_id, pedido_por, motivo)
-      values (${p.escritorio_id}, ${id}, ${d.agora()}, ${conexao.id}, ${def.id}, ${cap.nome}, 'consulta', ${def.versao_adaptador}, ${p.cliente_id ?? null}, 'em_andamento', 1, ${x.custo}, ${cap.custo?.tabela_ref ?? null}, ${p.cartao_id ?? null}, ${ctx ? nomeDoAtor(ctx.ator) : 'Sistema'}, ${motivoDe(p)})`
-    return { x }
-  })
-  if ('recusa' in passo) throw passo.recusa
-  if (passo.cache) return { dados: passo.cache.dados, cache: true, repetido: false, custo_centavos: 0, execucao_id: passo.cache.execucao_id }
-  const { x } = passo
-  try {
-    const dados = conferirSaida(x, await cap.executar(entrada as never, contextoDe(d, x)))
-    await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
-      await tx`update conexao_execucao set situacao = 'ok', duracao_ms = ${Date.now() - inicio}, terminado_em = ${d.agora()} where id = ${x.execucao_id}`
-      if (cap.cache_segundos)
+/** Falha da fonte: só ela abre a porta para a resposta vencida. Credencial, teto e recusa, não. */
+const FONTE_CAIU = new Set<CodigoConector>(['INDISPONIVEL', 'LIMITE_EXTERNO', 'ESQUEMA_EXTERNO', 'CAPTCHA'])
+
+interface Guardada {
+  dados: unknown
+  execucao_id: string | null
+  guardada_em: Date
+  expira_em: Date
+}
+
+/** A resposta guardada: por escritório, ou da plataforma quando o conector é global (dado público). */
+function guardaDe(d: Dependencias, def: DefinicaoConector, cap: Consulta, chave: string, escritorio_id: string) {
+  const global = def.escopo === 'global'
+  return {
+    ler: async (tx: Tx, vencida = false): Promise<Guardada | null> => {
+      const ate = vencida ? tx`servir_ate` : tx`expira_em`
+      const [c] = global
+        ? await tx`select resposta, guardada_em, expira_em from conector_cache_global where conector_id = ${def.id} and capacidade = ${cap.nome} and chave = ${chave} and ${ate} > ${d.agora()}`
+        : await tx`select resposta, guardada_em, expira_em from conexao_cache where conector_id = ${def.id} and capacidade = ${cap.nome} and chave = ${chave} and ${ate} > ${d.agora()}`
+      if (!c) return null
+      const r = c.resposta as { dados: unknown; execucao_id?: string }
+      return { dados: r.dados, execucao_id: r.execucao_id ?? null, guardada_em: new Date(c.guardada_em as string), expira_em: new Date(c.expira_em as string) }
+    },
+    gravar: async (tx: Tx, dados: unknown, execucao_id: string, em: Date) => {
+      if (!cap.cache_segundos) return
+      const expira = mais(em, cap.cache_segundos)
+      const servir = mais(expira, cap.dado_vencido?.ate_segundos ?? 0)
+      // Na guarda comum não fica rastro de quem perguntou: nem o id da execução do escritório.
+      if (global)
         await tx`
-          insert into conexao_cache (escritorio_id, conector_id, capacidade, chave, resposta, guardada_em, expira_em)
-          values (${p.escritorio_id}, ${def.id}, ${cap.nome}, ${chaveCache}, ${tx.json({ dados, execucao_id: x.execucao_id } as never)}, ${d.agora()}, ${mais(d.agora(), cap.cache_segundos)})
-          on conflict (escritorio_id, conector_id, capacidade, chave) do update set resposta = excluded.resposta, guardada_em = excluded.guardada_em, expira_em = excluded.expira_em`
+          insert into conector_cache_global (conector_id, capacidade, chave, resposta, guardada_em, expira_em, servir_ate) values (${def.id}, ${cap.nome}, ${chave}, ${tx.json({ dados } as never)}, ${em}, ${expira}, ${servir})
+          on conflict (conector_id, capacidade, chave) do update set resposta = excluded.resposta, guardada_em = excluded.guardada_em, expira_em = excluded.expira_em, servir_ate = excluded.servir_ate`
+      else
+        await tx`
+          insert into conexao_cache (escritorio_id, conector_id, capacidade, chave, resposta, guardada_em, expira_em, servir_ate) values (${escritorio_id}, ${def.id}, ${cap.nome}, ${chave}, ${tx.json({ dados, execucao_id } as never)}, ${em}, ${expira}, ${servir})
+          on conflict (escritorio_id, conector_id, capacidade, chave) do update set resposta = excluded.resposta, guardada_em = excluded.guardada_em, expira_em = excluded.expira_em, servir_ate = excluded.servir_ate`
+    },
+  }
+}
+
+/** Consultas globais em andamento neste processo: quem pede o mesmo enquanto isso espera a mesma resposta. */
+const emVoo = new WeakMap<Dependencias, Map<string, Promise<unknown>>>()
+async function juntar(d: Dependencias, chave: string, f: () => Promise<unknown>): Promise<{ dados: unknown; carona: boolean }> {
+  const voos = emVoo.get(d) ?? new Map<string, Promise<unknown>>()
+  emVoo.set(d, voos)
+  const voo = voos.get(chave)
+  if (voo) return { dados: await voo, carona: true }
+  const meu = f()
+  voos.set(chave, meu)
+  try {
+    return { dados: await meu, carona: false }
+  } finally {
+    voos.delete(chave)
+  }
+}
+
+async function consultar(d: Dependencias, def: DefinicaoConector, cap: Consulta, entrada: Record<string, unknown>, p: PedidoChamada, ctx?: ContextoExec): Promise<RespostaChamada> {
+  const global = def.escopo === 'global'
+  const chaveCache = hashDe({ v: def.versao_adaptador, c: global ? null : (p.cliente_id ?? null), e: entrada })
+  const guarda = guardaDe(d, def, cap, chaveCache, p.escritorio_id)
+  const inicio = Date.now()
+  const anotar = (tx: Tx, id: string, conexao: Linha, o: { situacao: 'ok' | 'em_andamento'; custo: number; do_cache: boolean }) => tx`
+    insert into conexao_execucao (escritorio_id, id, criado_em, conexao_id, conector_id, capacidade, tipo, versao_adaptador, cliente_id, situacao, tentativas, custo_centavos, tabela_ref, cartao_id, pedido_por, motivo, do_cache, terminado_em)
+    values (${p.escritorio_id}, ${id}, ${d.agora()}, ${conexao.id}, ${def.id}, ${cap.nome}, 'consulta', ${def.versao_adaptador}, ${p.cliente_id ?? null}, ${o.situacao}, 1, ${o.custo}, ${cap.custo?.tabela_ref ?? null}, ${p.cartao_id ?? null}, ${ctx ? nomeDoAtor(ctx.ator) : 'Sistema'}, ${motivoDe(p)}, ${o.do_cache}, ${o.situacao === 'ok' ? d.agora() : null})`
+  /** A resposta guardada também conta quem perguntou, quando a guarda é de todos. */
+  const servir = async (tx: Tx, conexao: Linha, g: Guardada, vencido: RespostaChamada['vencido']): Promise<RespostaChamada> => {
+    const execucao_id = global || !g.execucao_id ? randomUUID() : g.execucao_id
+    if (global) await anotar(tx, execucao_id, conexao, { situacao: 'ok', custo: 0, do_cache: true })
+    return { dados: g.dados, cache: true, obtido_em: g.guardada_em, vencido, repetido: false, custo_centavos: 0, execucao_id }
+  }
+  /** Última resposta da fonte, marcada, se a consulta deixa e quem pediu aceita. */
+  const seAceitaVencido = async (erro: ErroConector, conexao?: Linha): Promise<RespostaChamada | null> => {
+    if (!p.aceita_vencido || p.forcar || !cap.dado_vencido || !FONTE_CAIU.has(erro.codigo)) return null
+    return comEscritorio(d.sql, p.escritorio_id, async (tx) => {
+      const g = await guarda.ler(tx, true)
+      return g && servir(tx, conexao ?? (await acharConexao(d, tx, def, p.escritorio_id, p.conexao_id)), g, g.expira_em > d.agora() ? null : { desde: g.expira_em, motivo: erro.codigo })
+    })
+  }
+  let passo: { pronta: RespostaChamada } | { recusa: ErroConector } | { x: Preparo }
+  try {
+    passo = await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
+      const conexao = await acharConexao(d, tx, def, p.escritorio_id, p.conexao_id)
+      if (cap.cache_segundos && !p.forcar) {
+        const g = await guarda.ler(tx)
+        if (g) return { pronta: await servir(tx, conexao, g, null) }
+      }
+      const id = randomUUID()
+      const x = await ateOTeto(() => preparar(d, tx, def, cap, conexao, p, { id, tentativa: 1 }))
+      if ('recusa' in x) return x
+      await anotar(tx, id, conexao, { situacao: 'em_andamento', custo: x.custo, do_cache: false })
+      return { x }
+    })
+  } catch (e) {
+    // O ritmo da fonte acabou antes de sair daqui.
+    const vencida = e instanceof ErroConector ? await seAceitaVencido(e) : null
+    if (vencida) return vencida
+    throw e
+  }
+  if ('recusa' in passo) throw passo.recusa
+  if ('pronta' in passo) return passo.pronta
+  const { x } = passo
+  const buscar = async () => conferirSaida(x, await cap.executar(entrada as never, contextoDe(d, x)))
+  try {
+    const { dados, carona } = global ? await juntar(d, `${def.id}|${cap.nome}|${chaveCache}`, buscar) : { dados: await buscar(), carona: false }
+    const em = d.agora()
+    const custo = carona ? 0 : x.custo
+    await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
+      if (carona) await devolverCusto(d, tx, def, x.conexao, x.cliente?.id ?? null, x.custo)
+      else await guarda.gravar(tx, dados, x.execucao_id, em)
+      await tx`update conexao_execucao set situacao = 'ok', do_cache = ${carona}, custo_centavos = ${custo}, duracao_ms = ${Date.now() - inicio}, terminado_em = ${em} where id = ${x.execucao_id}`
       await anotarSucesso(d, tx, def, x.conexao)
     })
-    return { dados, cache: false, repetido: false, custo_centavos: x.custo, execucao_id: x.execucao_id }
+    return { dados, cache: carona, obtido_em: em, vencido: null, repetido: false, custo_centavos: custo, execucao_id: x.execucao_id }
   } catch (e) {
     const erro = traduzirErro(e)
     d.registrar({ conector: def.id, capacidade: cap.nome, codigo: erro.codigo, externo: erro.codigo_externo })
     await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
-      await fecharComErro(d, tx, x, erro, 'falhou', Date.now() - inicio)
+      // "Não existe" e "ainda não saiu" são respostas: a chamada deu certo, e o código diz o quê.
+      const respondeu = RESPOSTAS_DE_NEGOCIO.has(erro.codigo)
+      await fecharComErro(d, tx, x, erro, respondeu ? 'ok' : 'falhou', Date.now() - inicio)
+      if (respondeu) await anotarSucesso(d, tx, def, x.conexao)
     })
+    const vencida = await seAceitaVencido(erro, x.conexao)
+    if (vencida) return vencida
     throw erro
   }
 }
 
-async function fecharComErro(d: Dependencias, tx: Tx, x: Preparo, erro: ErroConector, situacao: 'falhou' | 'em_duvida' | 'na_fila' | 'morta', duracao_ms: number, proxima_em: Date | null = null) {
+async function fecharComErro(d: Dependencias, tx: Tx, x: Preparo, erro: ErroConector, situacao: 'ok' | 'falhou' | 'em_duvida' | 'na_fila' | 'morta', duracao_ms: number, proxima_em: Date | null = null) {
   const devolve = !cobrado(erro)
-  if (devolve) await devolverCusto(d, tx, x.conexao, x.cliente?.id ?? null, x.custo)
+  if (devolve) await devolverCusto(d, tx, x.def, x.conexao, x.cliente?.id ?? null, x.custo)
   await tx`
     update conexao_execucao set situacao = ${situacao}, erro_codigo = ${erro.codigo}, erro_texto = ${erro.message}, codigo_externo = ${erro.codigo_externo}, duracao_ms = ${duracao_ms},
       custo_centavos = ${devolve ? 0 : x.custo}, proxima_em = ${proxima_em}, em_execucao_ate = null, terminado_em = ${situacao === 'na_fila' ? null : d.agora()}
@@ -119,7 +205,7 @@ async function fecharComErro(d: Dependencias, tx: Tx, x: Preparo, erro: ErroCone
   if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'ESQUEMA_EXTERNO') await anotarFalha(d, tx, x.def, x.conexao, erro)
 }
 
-type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string } } | { x: Preparo; conferir: boolean }
+type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date } } | { x: Preparo; conferir: boolean }
 
 /**
  * Envio: a linha da chave natural é a trava. Quem chega com a mesma chave recebe a resposta já dada,
@@ -139,7 +225,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       on conflict (escritorio_id, conexao_id, capacidade, chave) where chave is not null do nothing`
     const [l] = await tx`select * from conexao_execucao where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and chave = ${chave} for update`
     const linha = l!
-    if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id } }
+    if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora) } }
     if (linha.situacao === 'em_andamento' && linha.em_execucao_ate > agora) throw new ErroConector('INDISPONIVEL', 'Este mesmo envio já está em andamento.', { tentar_de_novo_em: linha.em_execucao_ate, codigo_externo: 'EM_ANDAMENTO' })
     // Em andamento com o prazo vencido: o processo caiu no meio. É dúvida, como o tempo esgotado.
     const duvida = linha.pode_ter_saido as boolean
@@ -148,7 +234,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
         await tx`update conexao_execucao set situacao = 'em_duvida', em_execucao_ate = null, proxima_em = null where id = ${linha.id}`
         await avisarFilaMorta(d, tx, def, conexao, { chave: linha.id, oque: cap.descricao.toLowerCase(), erro: 'O envio pode ter saído antes de uma queda e não há como conferir daqui.', cliente_id: linha.cliente_id })
       }
-      return { pronto: { dados: EM_DUVIDA, execucao_id: linha.id } }
+      return { pronto: { dados: EM_DUVIDA, execucao_id: linha.id, em: agora } }
     }
     const x = await ateOTeto(() => preparar(d, tx, def, cap, conexao, p, { id: linha.id, tentativa: Number(linha.tentativas) + 1 }))
     if ('recusa' in x) {
@@ -163,7 +249,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
   if ('recusa' in posse) throw posse.recusa
   if ('pronto' in posse) {
     if (posse.pronto.dados === EM_DUVIDA) throw new ErroConector('EM_DUVIDA', `O envio anterior pode ter chegado a ${def.nome} e não há como conferir daqui. Confira lá e decida.`)
-    return { dados: posse.pronto.dados, cache: false, repetido: true, custo_centavos: 0, execucao_id: posse.pronto.execucao_id }
+    return { dados: posse.pronto.dados, cache: false, obtido_em: posse.pronto.em, vencido: null, repetido: true, custo_centavos: 0, execucao_id: posse.pronto.execucao_id }
   }
   const { x } = posse
   const cc = contextoDe(d, x)
@@ -185,7 +271,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       await cap.aoConcluir?.({ entrada: entrada as never, dados: dados as never, cliente_id: x.cliente?.id ?? null }, facilidades(d, tx, { escritorio_id: p.escritorio_id, def, cliente_id: x.cliente?.id ?? null, pedir: (q) => pedirNaFila(d, tx, { escritorio_id: p.escritorio_id, conexao_id: x.conexao.id, conector: def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? (x.cliente?.id ?? null) : q.cliente_id, depois: q.depois }) }))
       await anotarSucesso(d, tx, def, x.conexao)
     })
-    return { dados, cache: false, repetido: jaTinha, custo_centavos: x.custo, execucao_id: x.execucao_id }
+    return { dados, cache: false, obtido_em: d.agora(), vencido: null, repetido: jaTinha, custo_centavos: x.custo, execucao_id: x.execucao_id }
   } catch (e) {
     const erro = traduzirErro(e)
     d.registrar({ conector: def.id, capacidade: cap.nome, codigo: erro.codigo, externo: erro.codigo_externo })
@@ -206,8 +292,10 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
 const EM_DUVIDA = Symbol('em dúvida')
 
 /** O que fazer com um pedido da fila que falhou: esperar, tentar de novo com espera crescente, ou parar. */
-function proximaTentativa(d: Dependencias, erro: ErroConector, tentativa: number, duvidaSemConferir: boolean): { situacao: 'na_fila' | 'morta' | 'em_duvida'; em: Date | null } {
+function proximaTentativa(d: Dependencias, erro: ErroConector, tentativa: number, duvidaSemConferir: boolean): { situacao: 'na_fila' | 'morta' | 'em_duvida' | 'falhou'; em: Date | null } {
   if (duvidaSemConferir) return { situacao: 'em_duvida', em: null }
+  // O outro lado respondeu que não há o que fazer: acabou, sem repetir e sem fila morta.
+  if (RESPOSTAS_DE_NEGOCIO.has(erro.codigo)) return { situacao: 'falhou', em: null }
   if (erro.codigo === 'LIMITE_EXTERNO') return { situacao: 'na_fila', em: erro.tentar_de_novo_em ?? mais(d.agora(), 3600) }
   const espera = ESPERAS_SEGUNDOS[tentativa - 1]
   if (erro.codigo === 'INDISPONIVEL' && espera) return { situacao: 'na_fila', em: mais(d.agora(), espera) }
@@ -248,7 +336,8 @@ export async function executarPedido(d: Dependencias, j: { escritorio_id: string
       if (!atual || (atual.situacao !== 'na_fila' && atual.situacao !== 'em_andamento') || (atual.proxima_em ?? atual.em_execucao_ate) > d.agora()) return
       const tentativa = Number(atual.tentativas) + 1
       const r = proximaTentativa(d, erro, tentativa, false)
-      await tx`update conexao_execucao set situacao = ${r.situacao}, proxima_em = ${r.em}, em_execucao_ate = null, tentativas = ${erro.codigo === 'LIMITE_EXTERNO' ? tentativa - 1 : tentativa}, erro_codigo = ${erro.codigo}, erro_texto = ${erro.message}, codigo_externo = ${erro.codigo_externo} where id = ${l.id}`
+      const situacao = r.situacao === 'falhou' && cap.tipo === 'consulta' ? 'ok' : r.situacao
+      await tx`update conexao_execucao set situacao = ${situacao}, terminado_em = ${situacao === 'na_fila' ? null : d.agora()}, proxima_em = ${r.em}, em_execucao_ate = null, tentativas = ${erro.codigo === 'LIMITE_EXTERNO' ? tentativa - 1 : tentativa}, erro_codigo = ${erro.codigo}, erro_texto = ${erro.message}, codigo_externo = ${erro.codigo_externo} where id = ${l.id}`
       if (r.situacao === 'morta') await avisarFilaMorta(d, tx, def, { id: l.conexao_id, escritorio_id: j.escritorio_id }, { chave: l.id, oque: cap.descricao.toLowerCase(), erro: erro.message, cliente_id: l.cliente_id })
     })
   }

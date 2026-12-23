@@ -16,6 +16,12 @@ export async function esperar(ok: () => Promise<boolean>, ms = 15_000) {
     await new Promise((r) => setTimeout(r, 100))
   }
 }
+/** Mês fechado, contado de hoje para trás, e uma data dentro dele: nenhum prazo do sistema alcança um teste. */
+export const mesPassado = (n: number) => {
+  const hoje = new Date()
+  return new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() - n, 1)).toISOString().slice(0, 7)
+}
+export const noMes = (n: number, dia: number) => `${mesPassado(n)}-${String(dia).padStart(2, '0')}T10:00:00-03:00`
 export const integrante = (a: Ambiente, esc: string, id: string) => comEscritorio(a.sql, esc, (tx) => contextoDeIntegrante(tx, esc, id, 'chat', null))
 
 /** O worker inteiro com as notas, sobre o banco de teste e o governo simulado, com relógio que o teste adianta. */

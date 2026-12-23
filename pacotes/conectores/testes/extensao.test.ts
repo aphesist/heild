@@ -119,7 +119,7 @@ it('a ronda diária limpa cache vencido e avisa validade sem precisar de sessão
   const a1 = gerarA1({ cnpj: s.cnpj, ate: new Date(Date.now() + 14 * 86_400_000) })
   const d = await a.cofre.depositar(admin, { tipo: 'a1_cliente', cliente_id: s.cliente, pfx: a1.pfx, senha: a1.senha })
   await a.c.credenciais.vincular(admin, { credencial_id: d.id, servicos_autorizados: ['captura'], termo_versao: 'v1' })
-  await doBanco(a.sql, s.esc, (tx) => tx`insert into conexao_cache (escritorio_id, conector_id, capacidade, chave, resposta, guardada_em, expira_em) values (${s.esc}, 'pago', 'x', 'k', '{}', now() - interval '2 days', now() - interval '1 day')`)
+  await doBanco(a.sql, s.esc, (tx) => tx`insert into conexao_cache (escritorio_id, conector_id, capacidade, chave, resposta, guardada_em, expira_em, servir_ate) values (${s.esc}, 'pago', 'x', 'k', '{}', now() - interval '2 days', now() - interval '1 day', now() - interval '1 day')`)
   await a.c.ronda()
   expect(await a.sql`select 1 from conexao_cache where escritorio_id = ${s.esc}`).toHaveLength(0)
   expect(await a.sql`select 1 from notificacao where escritorio_id = ${s.esc} and id like 'credencial-vence:%'`).toHaveLength(1)

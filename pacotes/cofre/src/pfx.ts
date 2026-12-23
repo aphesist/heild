@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import forge from 'node-forge'
+import { normalizarCnpj } from '@heild/dominio'
 import { ErroCofre } from './contrato.ts'
 
 export interface CertificadoAberto {
@@ -24,7 +25,7 @@ const OID_CNPJ = '2.16.76.1.3.3'
 const OID_PESSOA_FISICA = '2.16.76.1.3.1'
 
 /** O CNPJ passou a aceitar letras em julho de 2026: normaliza sem jogá-las fora. */
-export const soDocumento = (s: string) => s.toUpperCase().replaceAll(/[^0-9A-Z]/g, '')
+export const soDocumento = (s: string) => normalizarCnpj(s) ?? s.toUpperCase().replaceAll(/[^0-9A-Z]/g, '')
 
 function documentoDoTitular(cert: forge.pki.Certificate): string | null {
   const san = cert.getExtension('subjectAltName') as { altNames?: { type: number; value: unknown }[] } | null

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { soDocumento } from '@heild/cofre'
+import { raizDoCnpj } from '@heild/dominio'
 import type { FacilidadesProcessamento, ItemGuardado, ResultadoProcessamento } from '@heild/conectores'
 import type { Tx } from '@heild/processos'
 import { lerDocumento, type EventoLido, type NotaLida } from './documentos.ts'
@@ -15,7 +16,7 @@ interface Cliente {
   documento: string
 }
 
-const raiz = (d: string) => (d.length === 14 ? d.slice(0, 8) : d)
+const raiz = (d: string) => raizDoCnpj(d) ?? d
 
 /** Em que papel o cliente aparece no documento: primeiro o CNPJ inteiro, depois a mesma raiz. */
 function papelDe(n: NotaLida, documento: string): string | null {
@@ -48,7 +49,7 @@ async function donosDe(tx: Tx, cliente_id: string | null, lido: NotaLida | Event
   }
   const linhas =
     lido.oque === 'nota'
-      ? await tx`select id, documento from cliente where regexp_replace(documento, '[^0-9A-Za-z]', '', 'g') = any(${lido.partes.map((p) => p.documento)}) and arquivado_em is null`
+      ? await tx`select id, documento from cliente where upper(regexp_replace(documento, '[^0-9A-Za-z]', '', 'g')) = any(${lido.partes.map((p) => p.documento)}) and arquivado_em is null`
       : await tx`select c.id, c.documento from nota n join cliente c on c.escritorio_id = n.escritorio_id and c.id = n.cliente_id where n.chave = ${lido.chave}`
   return linhas.map((c) => ({ id: c.id, documento: soDocumento(c.documento) }))
 }

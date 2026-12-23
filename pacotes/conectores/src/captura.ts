@@ -3,7 +3,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import { avisar } from '@heild/cofre'
 import type { Tx } from '@heild/processos'
 import { acharCapacidade, comEscritorio, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, facilidades, FILAS_CONECTORES, lerCliente, mais, traduzirErro, type Dependencias, type Linha } from './base.ts'
-import { ErroConector, type Captura, type Cliente, type DefinicaoConector, type ItemBruto, type ItemGuardado, type PedidoWebhook, type ResultadoProcessamento } from './contrato.ts'
+import { ErroConector, RESPOSTAS_DE_NEGOCIO, type Captura, type Cliente, type DefinicaoConector, type ItemBruto, type ItemGuardado, type PaginaCaptura, type PedidoWebhook, type ResultadoProcessamento } from './contrato.ts'
 import { pedirNaFila } from './chamada.ts'
 import { cobrado, consumirRitmo, devolverCusto, reservarCusto } from './limites.ts'
 import { anotarFalha, anotarSucesso, avisarFilaMorta } from './saude.ts'
@@ -104,14 +104,18 @@ export async function executarCaptura(d: Dependencias, a: AlvoCaptura, o: { pedi
         return { credencial, custo }
       })
       if ('recusa' in preparo) throw preparo.recusa
-      let pagina
+      let pagina: PaginaCaptura
       try {
         pagina = await cap.buscar(cursor, contexto(d, { def, cap, conexao, execucao_id, cliente, credencial: preparo.credencial!, tempo_ms: cap.tempo_ms ?? 60_000 }))
       } catch (e) {
         const erro = traduzirErro(e)
-        if (preparo.custo && !cobrado(erro)) await comEscritorio(d.sql, a.escritorio_id, async (tx) => void (await devolverCusto(d, tx, conexao, k.cliente_id, preparo.custo)))
-        else custoTotal += preparo.custo
-        throw erro
+        // A fonte atendeu e não há o que trazer: é uma página vazia, com o cursor onde estava.
+        if (!RESPOSTAS_DE_NEGOCIO.has(erro.codigo)) {
+          if (preparo.custo && !cobrado(erro)) await comEscritorio(d.sql, a.escritorio_id, async (tx) => void (await devolverCusto(d, tx, def, conexao, k.cliente_id, preparo.custo)))
+          else custoTotal += preparo.custo
+          throw erro
+        }
+        pagina = { itens: [], cursor: erro.cursor ?? cursor, ha_mais: false, proxima_em: erro.tentar_de_novo_em, aviso: { codigo: erro.codigo, texto: erro.message } }
       }
       custoTotal += preparo.custo
       const g = await comEscritorio(d.sql, a.escritorio_id, async (tx) => {

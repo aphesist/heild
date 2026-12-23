@@ -11,13 +11,14 @@ Para o cliente, o caminho é um só: enviar o A1 e aceitar o termo. A captura de
 | Cofre | Recebe A1, e-CNPJ, token, chave ou OAuth. Confere senha, titular e validade, cifra com uma chave por escritório (KMS) e guarda. Depois só **usa**: abre TLS mútuo, assina XML, confere HMAC. Não existe método que devolva o segredo | `pacotes/cofre` |
 | Processo do cofre | Porta pública que só recebe e porta interna que só usa, com token de serviço. A faxina apaga o cifrado do que foi trocado, revogado ou nunca ganhou termo | `servidor/src/cofre` |
 | Estrutura de conectores | Definição declarativa, cursor que retoma, ritmo e espera do órgão, retentativa, fila morta, teto de custo com aviso em 80%, cache, idempotência de envio, dúvida depois de queda, webhook assinado | `pacotes/conectores` |
+| Fonte pública | Conector `global`: sem conexão nem credencial, resposta e ritmo da plataforma, registro e teto por escritório | `pacotes/conectores` |
 | NF-e | Distribuição por NSU com o A1 do cliente; autXML com o e-CNPJ do escritório (traz as saídas); ciência automática; manifestação conclusiva, sempre com cartão | `pacotes/notas/src/conectores/nfe.ts` |
 | CT-e e NFS-e Nacional | Distribuição por NSU | `cte.ts`, `adn.ts` |
 | Consulta CNPJ | SERPRO, com cache de 30 dias e CPF de sócio mascarado; aceita uma fonte aberta antes da paga | `serpro.ts` |
 | Entidade nota | `nota` e `nota_evento`, sem repetir por chave; o resumo vira nota completa quando o XML chega; cancelamento avisa | `src/gravar.ts` |
 | Ferramentas | 27 novas na API: `conector.*`, `credencial.*`, `nota.*`, `notas.*`, `captura.saude`, `perfil_captura.obter`, `cadastro.consultar_cnpj`, `consumo.por_cliente`, `rotina.reprocessar` | `servidor/contratos` |
 
-Migração: `20261222110000_e4a_cofre_conectores_notas.sql` (12 tabelas, RLS forçada, só `api_executor` escreve).
+Migração: `20261222110000_e4a_cofre_conectores_notas.sql` (14 tabelas, RLS forçada, só `api_executor` escreve).
 
 ## Como rodar
 
@@ -52,9 +53,9 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 | Suíte | Testes |
 | --- | --- |
 | Cofre | 22 |
-| Conectores | 41 |
-| Notas | 49 |
-| API (com 6 novos, de ponta a ponta) | 152, mais 2 que só rodam na nuvem |
+| Conectores | 52 |
+| Notas | 51 |
+| API (com 6 novos, de ponta a ponta) | 160, mais 2 que só rodam na nuvem |
 | Motor (B2), sem mudança | 38 |
 | Integrantes (B3), sem mudança | 78 |
 
@@ -63,6 +64,25 @@ As quatro primeiras passaram em três rodadas seguidas, rodando juntas.
 Os casos pedidos estão cobertos: cursor que retoma, 137 e 656, lote vazio, documento repetido, certificado vencido, teto de custo, fila morta e vazamento entre escritórios (também do segredo, em log, erro, evento e banco).
 
 **Consultas com volume** (300 mil notas, 300 clientes, 200 mil itens): lista, completude, saúde, perfil e filas usam índice; a consulta mais lenta levou 6 ms.
+
+## Contrato dos conectores: o que mudou a pedido das fontes abertas
+
+| Extensão | Como usar |
+| --- | --- |
+| Escopo global | `escopo: 'global'` em `definirConector`. Só aceita `consulta`, sem credencial, webhook, teste ou configuração. O contexto chega com `conexao_id` e `cliente` nulos |
+| Cache comum | Um escritório pergunta e os outros aproveitam, a custo zero. Na tabela comum não fica quem perguntou; cada escritório registra em `conexao_execucao` o que ele pediu. Pedidos iguais ao mesmo tempo, no mesmo processo, viram uma chamada |
+| Ritmo da fonte | `ritmo: [{ escopo: 'fonte', ... }]` soma todos os escritórios |
+| Teto | `teto_padrao_centavos` vale por escritório, e o teto geral do escritório também conta |
+| `NAO_ENCONTRADO` e `DADO_NAO_PUBLICADO` | A fonte respondeu. Não repete, não vai à fila morta e não derruba a saúde. Numa captura, é uma rodada vazia: o cursor fica e a próxima vem em `tentar_de_novo_em` ou na frequência normal |
+| Dado vencido | A consulta declara `dado_vencido: { ate_segundos }` e quem chama pede `aceita_vencido: true`. Sem os dois, a queda da fonte é erro. A resposta sai com `obtido_em` e `vencido: { desde, motivo }` |
+
+Cálculo, captura e motor não pedem `aceita_vencido`: dado degradado não entra neles como se fosse atual. Quem mostra uma resposta com `vencido` tem de mostrar a data.
+
+## CNPJ alfanumérico
+
+A regra é a de `@heild/dominio` (#61), também na comparação do certificado com o cliente, no ritmo por raiz e no papel da nota. Testado com `12.ABC.345/01DE-35`: certificado, consulta, chave de acesso com letra, autXML, filial da mesma raiz e Consulta CNPJ.
+
+A NT 2026.004 adapta a NF-e ao formato novo e, segundo o resumo público dela, inclui a distribuição de DF-e. As cópias dos XSD que os testes usam são anteriores: a de notas e eventos aceita letra, a da distribuição, a do CT-e e a da NFS-e ainda não. Por isso o pedido com letra não é validado contra elas.
 
 ## O que veio de fonte oficial e o que não veio
 
@@ -99,7 +119,7 @@ Os casos pedidos estão cobertos: cursor que retoma, 137 e 656, lote vazio, docu
 
 - **E2 (documentos):** `conectoresDeNotas({ depositar })` entrega o XML original para guardar. Até lá, ele fica em `conexao_item` e `documento_id` fica nulo.
 - **Conectores novos:** definir com `definirConector` e somar à lista de `extensaoConectores` no worker, em `b2.ts` e em `servidor/src/cofre/servico.ts` (a lista de hosts do cofre sai dali).
-- **Dados abertos:** `extensaoNotas({ fonte_aberta })` responde à consulta de CNPJ antes da fonte paga.
+- **Dados abertos (#59):** `extensaoNotas({ fonte_aberta })` responde à consulta de CNPJ antes da fonte paga. **Os dois pacotes registram `cadastro.consultar_cnpj`.** Proposta: fica a daqui, que cai para a fonte paga com teto, e o `consultarBase` do #59 entra em `fonte_aberta`. Quem entrar por último no `backend` faz a troca.
 - **Eventos para reagir:** `captura.documento.receber` (um por lote) e `nota.cancelar`.
 
 ## Ensaio real (o critério de pronto da F4)
@@ -126,7 +146,7 @@ Precisa de: um cliente de cada escritório do piloto que aceite, o A1 de cada um
 
 - O ensaio real, e com ele a confirmação do envelope do CT-e, do ADN e do SERPRO.
 - Preencher por `consNSU` ou `consChNFe` o trecho que outro sistema leu. Hoje a lacuna é registrada e aparece na completude.
-- Quando o #61 (regra única do CNPJ no domínio) entrar, trocar por ela o `cnpjValido` e o `soDocumento` daqui. A regra é a mesma, e o meu também aceita letras.
+- Baixar o pacote de XSD da NT 2026.004 e os equivalentes do CT-e e da NFS-e, e tirar a exceção do CNPJ com letra do teste de XSD em `captura.test.ts`.
 - Conferir a cadeia da ICP-Brasil até a raiz no depósito. Hoje confere titular, validade e o CNPJ no formato da ICP; quem valida a cadeia é o órgão.
 - Coordenar o ritmo do mesmo CNPJ entre dois escritórios. Hoje o segundo recebe o 656 e espera.
 - Do catálogo de Notas, não entraram: emissão de NFS-e, registro de NFS-e municipal, pacote de guarda, conferência de entrada e envio ao sistema contábil.

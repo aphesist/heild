@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ContextoExec, Envelope } from '@heild/processos'
-import { cnpjValido, type CadastroCnpj } from '../src/index.ts'
-import { comA1, esperar, eventosDe, integrante, montar, notas, pessoa, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
+import type { CadastroCnpj } from '../src/index.ts'
+import { comA1, esperar, eventosDe, integrante, mesPassado, montar, noMes, notas, pessoa, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
 import { FORNECEDOR, nfse, procCTe, procNFe, resNFe } from './documentos.ts'
 import { simulador, type Simulador } from './simulador.ts'
 
@@ -98,17 +98,17 @@ describe('leitura', () => {
 
   it('completude: acha o buraco da numeração (inclusive na virada do mês), o resumo sem XML e a diferença da receita', async () => {
     const venda = (numero: number, em: string, serie = 1) => m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe({ emitente: s.cnpj, destinatario: FORNECEDOR, numero, serie, em, valor: 1_000 }))
-    venda(8, '2026-09-28T10:00:00-03:00')
-    for (const n of [10, 11, 15, 16]) venda(n, '2026-10-05T10:00:00-03:00')
-    venda(1, '2026-10-06T10:00:00-03:00', 2)
-    m.publicar('nfe', s.cnpj, 'resNFe_v1.01.xsd', resNFe(compra(70, { em: '2026-10-07T10:00:00-03:00' })))
+    venda(8, noMes(3, 28))
+    for (const n of [10, 11, 15, 16]) venda(n, noMes(2, 5))
+    venda(1, noMes(2, 6), 2)
+    m.publicar('nfe', s.cnpj, 'resNFe_v1.01.xsd', resNFe(compra(70, { em: noMes(2, 7) })))
     await comA1(a, s)
     await rodar(a, s.esc)
     await esperar(async () => (await notas(a, s.esc)).length === 7, 10_000)
-    const r = await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: '2026-10', receita_declarada_centavos: 6_000 }))
+    const r = await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(2), receita_declarada_centavos: 6_000 }))
     expect(r).toMatchObject({ completa: false, notas: 6, so_resumo: 1, saidas_centavos: 5_000, alertas: [], receita: { diferenca_centavos: 1_000 } })
     expect(r.buracos).toEqual([{ modelo: 'nfe', serie: '1', de: '9', ate: '9', faltam: 1 }, { modelo: 'nfe', serie: '1', de: '12', ate: '14', faltam: 3 }])
-    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: '2026-09' }))).toMatchObject({ completa: true, buracos: [] })
+    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(3) }))).toMatchObject({ completa: true, buracos: [] })
   })
 
   it('perfil: sem A1 diz o que falta; com A1 e autXML, a cobertura das saídas', async () => {
@@ -239,9 +239,11 @@ describe('Consulta CNPJ', () => {
     expect(await dados(chamar('cadastro.consultar_cnpj', { cnpj: '11222333000181' }))).toMatchObject({ encontrado: false })
   })
 
-  it('dígito do CNPJ, com letra', () => {
-    expect(['11222333000181', '33683111000280', '12ABC34501DE35'].map(cnpjValido)).toEqual([true, true, true])
-    expect(['11222333000180', '00000000000000', '12ABC34501DE36', '1122233300018', '12abc34501de35'].map(cnpjValido)).toEqual([false, false, false, false, false])
+  it('CNPJ com letra: aceita com máscara e minúscula, e pergunta com as letras', async () => {
+    m.cadastros.set('12ABC34501DE35', { ...cadastro, ni: '12ABC34501DE35' })
+    await comSerpro()
+    expect(await dados(chamar('cadastro.consultar_cnpj', { cnpj: '12.abc.345/01de-35' }))).toMatchObject({ encontrado: true, cnpj: '12ABC34501DE35' })
+    for (const ruim of ['12.ABC.345/01DE-36', '12345678901234', '00000000000000']) expect(await chamar('cadastro.consultar_cnpj', { cnpj: ruim })).toMatchObject({ codigo: 'ENTRADA_INVALIDA', campo: 'cnpj' })
   })
 })
 

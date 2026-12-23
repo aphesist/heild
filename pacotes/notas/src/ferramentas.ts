@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { soDocumento } from '@heild/cofre'
 import { comErroDeConector, ErroConector, FILAS_CONECTORES, type AlvoCaptura, type Conectores } from '@heild/conectores'
+import { cnpjValido, normalizarCnpj } from '@heild/dominio'
 import { comEscritorio, definirFerramenta, ErroHeild, metadadosDoCatalogo, type ContextoExec, type DefinicaoFerramenta, type Envelope, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import type { CadastroCnpj } from './conectores/serpro.ts'
 import { DOCUMENTOS, listarNotas, obterNota, perfilDeCaptura, saudeDaCaptura, verificarCompletude } from './consultas.ts'
@@ -17,17 +17,6 @@ export interface DependenciasNotas {
   conectores: () => Conectores
   /** Fonte gratuita do cadastro (Dados Abertos). Quando responde, a consulta paga não acontece. */
   fonte_aberta?: (p: { escritorio_id: string; cnpj: string }) => Promise<CadastroCnpj | null>
-}
-
-/** Os cálculos do dígito do CNPJ, com letra valendo o código dela menos 48 (IN RFB 2.229/2024). */
-export function cnpjValido(c: string): boolean {
-  if (!/^[0-9A-Z]{12}\d{2}$/.test(c) || /^(.)\1{13}$/.test(c)) return false
-  const digito = (t: string) => {
-    let soma = 0
-    for (let i = t.length - 1, peso = 2; i >= 0; i--, peso = peso === 9 ? 2 : peso + 1) soma += (t.charCodeAt(i) - 48) * peso
-    return soma % 11 < 2 ? 0 : 11 - (soma % 11)
-  }
-  return digito(c.slice(0, 12)) === Number(c[12]) && digito(c.slice(0, 13)) === Number(c[13])
 }
 
 /** As ferramentas de Notas, pelo mesmo registro da tela, do integrante e do MCP. */
@@ -94,8 +83,8 @@ export function ferramentasDeNotas(d: () => DependenciasNotas): DefinicaoFerrame
       })
     }, { mcp: false }),
     definir('cadastro.consultar_cnpj', 'Cadastro de um CNPJ na Receita: razão social, situação, CNAE, endereço e, em `qsa` ou `empresa`, os sócios. Usa a fonte gratuita quando ela tem; a paga entra no custo do mês e fica guardada 30 dias.', z.object({ cnpj: z.string().min(14).max(20), nivel: z.enum(['basica', 'qsa', 'empresa']).default('basica'), cliente_id: Id.optional(), atualizar: z.object({ motivo: z.string().trim().min(3).max(200) }).strict().optional() }).strict(), async (e, ctx) => {
-      const cnpj = soDocumento(e.cnpj)
-      if (!cnpjValido(cnpj)) return { resultado: 'erro', codigo: 'ENTRADA_INVALIDA', campo: 'cnpj', mensagem: 'CNPJ inválido: confira os números.', acao_sugerida: null }
+      const cnpj = normalizarCnpj(e.cnpj)
+      if (!cnpj || !cnpjValido(cnpj)) return { resultado: 'erro', codigo: 'ENTRADA_INVALIDA', campo: 'cnpj', mensagem: 'CNPJ inválido: confira os números.', acao_sugerida: null }
       if (e.nivel === 'basica' && !e.atualizar) {
         // Fonte gratuita fora do ar não impede a consulta: segue para a paga.
         const aberto = await d().fonte_aberta?.({ escritorio_id: ctx.escritorio_id, cnpj }).catch(() => null)

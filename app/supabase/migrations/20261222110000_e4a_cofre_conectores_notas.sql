@@ -68,6 +68,8 @@ create table public.conector (
   modo_teste text not null,
   credenciais_aceitas text[] not null,
   capacidades jsonb not null,
+  -- `global`: fonte pública sem credencial. Não tem conexão por escritório, e a resposta guardada serve a todos.
+  escopo text not null default 'escritorio' check (escopo in ('escritorio','global')),
   publicado_em timestamptz not null default now()
 );
 
@@ -133,14 +135,17 @@ create index conexao_cursor_vencidos on public.conexao_cursor (proxima_em) where
 create index conexao_cursor_cliente on public.conexao_cursor (escritorio_id, cliente_id) where cliente_id is not null;
 
 create table public.conexao_execucao (
-  escritorio_id text not null,
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
   id text not null default gen_random_uuid()::text,
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now(),
-  conexao_id text not null,
+  -- Vazia só no conector global: a linha registra qual escritório perguntou.
+  conexao_id text,
   conector_id text not null,
   capacidade text not null,
   tipo text not null check (tipo in ('consulta','envio','captura')),
+  -- Respondida pela resposta guardada, sem ir à fonte (registrada só no conector global).
+  do_cache boolean not null default false,
   versao_adaptador text not null,
   cliente_id text,
   -- Chave natural do envio: a mesma chave nunca sai duas vezes.
@@ -167,6 +172,7 @@ create table public.conexao_execucao (
   motivo text,
   terminado_em timestamptz,
   primary key (escritorio_id, id),
+  check (conexao_id is not null or tipo = 'consulta'),
   foreign key (escritorio_id, conexao_id) references public.conexao (escritorio_id, id) on delete cascade
 );
 create unique index conexao_execucao_chave on public.conexao_execucao (escritorio_id, conexao_id, capacidade, chave) where chave is not null;
@@ -213,9 +219,31 @@ create table public.conexao_cache (
   resposta jsonb not null,
   guardada_em timestamptz not null,
   expira_em timestamptz not null,
+  -- Até quando pode ser servida, marcada como vencida, se a fonte cair. Igual a `expira_em` quando a consulta não deixa.
+  servir_ate timestamptz not null,
   primary key (escritorio_id, conector_id, capacidade, chave)
 );
-create index conexao_cache_expira on public.conexao_cache (expira_em);
+create index conexao_cache_servir on public.conexao_cache (servir_ate);
+
+-- As duas tabelas dos conectores globais. Sem escritório de propósito: o dado é público, e aqui não
+-- fica quem perguntou (isso está em `conexao_execucao`, de cada escritório).
+create table public.conector_cache_global (
+  conector_id text not null references public.conector (id),
+  capacidade text not null,
+  chave text not null,
+  resposta jsonb not null,
+  guardada_em timestamptz not null,
+  expira_em timestamptz not null,
+  servir_ate timestamptz not null,
+  primary key (conector_id, capacidade, chave)
+);
+create index conector_cache_global_servir on public.conector_cache_global (servir_ate);
+
+-- O limite da fonte vale para a plataforma inteira, que sai pelo mesmo endereço.
+create table public.conector_ritmo_global (
+  chave text primary key,
+  instantes timestamptz[] not null default '{}'
+);
 
 -- Janela deslizante: os instantes das chamadas dentro da janela, podados a cada consulta.
 create table public.conexao_ritmo (
@@ -226,15 +254,19 @@ create table public.conexao_ritmo (
 );
 
 create table public.conexao_consumo (
-  escritorio_id text not null,
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  id text not null default gen_random_uuid()::text,
   mes text not null check (mes ~ '^\d{4}-\d{2}$'),
-  conexao_id text not null,
+  conector_id text not null,
+  -- Vazia no conector global.
+  conexao_id text,
   cliente_id text not null default '',
   chamadas integer not null default 0,
   centavos numeric(14,4) not null default 0,
-  primary key (escritorio_id, mes, conexao_id, cliente_id),
+  primary key (escritorio_id, id),
   foreign key (escritorio_id, conexao_id) references public.conexao (escritorio_id, id) on delete cascade
 );
+create unique index conexao_consumo_soma on public.conexao_consumo (escritorio_id, mes, conector_id, coalesce(conexao_id, ''), cliente_id);
 
 -- Teto do escritório somando todas as conexões, e os avisos já dados no mês.
 create table public.conector_teto (
@@ -333,6 +365,19 @@ create policy conector_publicar on public.conector for all to current_user using
 revoke all on public.conector from anon, authenticated;
 grant select on public.conector to api_executor;
 
+do $$
+declare t text;
+begin
+  foreach t in array array['conector_cache_global','conector_ritmo_global'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('alter table public.%I force row level security', t);
+    -- Sem escritório não há recorte a fazer: a porta é só da API e do worker.
+    execute format('create policy %I on public.%I for all to api_executor using (true) with check (true)', t || '_servico', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('grant select, insert, update on public.%I to api_executor', t);
+  end loop;
+end $$;
+
 -- 4. Funções do worker ---------------------------------------------------------------------
 
 -- Os cursores vencidos de todos os escritórios. Empurra `proxima_em` do que devolve, para a
@@ -402,11 +447,13 @@ $$;
 -- item bruto ficam (são prova).
 create or replace function heild_interno.limpar_conectores(p_agora timestamptz) returns void
 language sql security definer set search_path = public as $$
-  delete from public.conexao_cache where expira_em < p_agora;
+  delete from public.conexao_cache where servir_ate < p_agora;
+  delete from public.conector_cache_global where servir_ate < p_agora;
   delete from public.conexao_execucao where criado_em < p_agora - interval '90 days' and tipo <> 'envio' and situacao = 'ok';
   update public.conexao_execucao set situacao = 'falhou', erro_codigo = 'INDISPONIVEL', erro_texto = 'O processo caiu no meio.', terminado_em = p_agora
     where situacao = 'em_andamento' and tipo <> 'envio' and criado_em < p_agora - interval '1 day';
   update public.conexao_ritmo set instantes = '{}' where instantes <> '{}' and instantes[cardinality(instantes)] < p_agora - interval '40 days';
+  delete from public.conector_ritmo_global where instantes[cardinality(instantes)] < p_agora - interval '40 days';
 $$;
 
 do $$

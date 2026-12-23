@@ -5,6 +5,8 @@ import type { DefinicaoConector, ErroConector } from './contrato.ts'
 
 /** Deu certo: zera a contagem e, se a conexão estava em erro, avisa que voltou. */
 export async function anotarSucesso(d: Dependencias, tx: Tx, def: DefinicaoConector, conexao: Linha) {
+  // Fonte global não tem conexão a marcar: a queda dela aparece na resposta e no diagnóstico.
+  if (!conexao.id) return
   const [l] = await tx`select situacao, falhas_seguidas from conexao where id = ${conexao.id} for update`
   await tx`update conexao set ultimo_sucesso_em = ${d.agora()}, falhas_seguidas = 0, situacao = case when situacao in ('erro_fornecedor', 'erro_credencial') then 'ativa' else situacao end where id = ${conexao.id}`
   if (l?.situacao === 'erro_fornecedor' || l?.situacao === 'erro_credencial')
@@ -16,6 +18,7 @@ export async function anotarSucesso(d: Dependencias, tx: Tx, def: DefinicaoConec
  * tentando) e o Administrador é avisado uma vez, não a cada tentativa.
  */
 export async function anotarFalha(d: Dependencias, tx: Tx, def: DefinicaoConector, conexao: Linha, erro: ErroConector) {
+  if (!conexao.id) return
   const [l] = await tx`
     update conexao set ultima_falha_em = ${d.agora()}, ultima_falha_codigo = ${erro.codigo}, ultima_falha_texto = ${erro.message}, falhas_seguidas = falhas_seguidas + 1
     where id = ${conexao.id} returning falhas_seguidas, situacao`

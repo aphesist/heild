@@ -252,6 +252,31 @@ describe('autXML e NFS-e', () => {
 })
 
 describe('isolamento e segredo', () => {
+  it('cliente com CNPJ alfanumérico: certificado, consulta, chave e papel na nota, tudo com as letras', async () => {
+    s.cnpj = '12ABC34501DE35'
+    await a.sql`update cliente set documento = '12.ABC.345/01DE-35' where escritorio_id = ${s.esc} and id = ${s.cliente}`
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(1)))
+    // Nota para outra filial da mesma empresa, que chega pela mesma raiz.
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(2, { destinatario: '12ABC345000172' })))
+    m.publicar('nfse', s.cnpj, 'NFSE', nfse({ prestador: s.cnpj, tomador: FORNECEDOR, numero: 3, em: ha(1) }))
+    expect((await comA1(a, s)).credencial.titular_documento).toBe('12ABC34501DE35')
+    await rodar(a, s.esc)
+    expect((await notas(a, s.esc)).map((n) => [n.modelo, n.numero, n.sentido, n.papel])).toEqual([['nfe', '1', 'entrada', 'destinatario'], ['nfe', '2', 'entrada', 'destinatario'], ['nfse', '3', 'saida', 'prestador']])
+    expect(m.pedidos('nfe')[0]!.corpo.toString()).toContain('<CNPJ>12ABC34501DE35</CNPJ>')
+  })
+
+  it('a saída de um cliente alfanumérico chega pelo autXML, com a letra também na chave', async () => {
+    const escritorio = `${s.cnpj.slice(0, 8)}000271`.replace(/^../, '56')
+    await a.sql`update escritorio set cnpj = ${escritorio} where id = ${s.esc}`
+    await a.sql`update cliente set documento = '12.abc.345/01de-35' where escritorio_id = ${s.esc} and id = ${s.cliente}`
+    const venda = { emitente: '12ABC34501DE35', destinatario: FORNECEDOR, numero: 5, em: ha(1), autxml: escritorio }
+    m.publicar('nfe', escritorio, 'procNFe_v4.00.xsd', procNFe(venda))
+    await comA1(a, s, { tipo: 'ecnpj_escritorio', cnpj: escritorio, servicos: ['captura'] })
+    await rodar(a, s.esc)
+    expect(chaveNFe(venda)).toContain('12ABC34501DE35')
+    expect((await notas(a, s.esc)).map((n) => [n.sentido, n.papel, n.chave])).toEqual([['saida', 'emitente', chaveNFe(venda)]])
+  })
+
   it('dois escritórios com o mesmo CNPJ: cada um tem o seu cursor e as suas notas, e nenhum vê as do outro', async () => {
     const o = await semearNotas(a)
     await a.sql`update cliente set documento = ${s.cnpj} where escritorio_id = ${o.esc}`
@@ -285,6 +310,10 @@ describe('isolamento e segredo', () => {
 it('tudo o que saiu e voltou da SEFAZ nesta rodada passa no XSD oficial', async () => {
   for (const [xsd, l] of [['nfe/distDFeInt_v1.01.xsd', m.xmls.distDFeInt], ['nfe/retDistDFeInt_v1.01.xsd', m.xmls.retDistDFeInt], ['nfe/envConfRecebto_v1.00.xsd', m.xmls.envEvento], ['nfe/retEnvConfRecebto_v1.00.xsd', m.xmls.retEnvEvento]] as const) {
     expect(l.size, xsd).toBeGreaterThan(0)
-    expect(await errosDoEsquema(xsd, [...l].slice(0, 25)), xsd).toEqual([])
+    // A cópia destes XSD é anterior à NT 2026.004 e só aceita algarismo no CNPJ: o pedido do cliente
+    // alfanumérico fica de fora até ela ser trocada (BE-E4A.md, "O que falta").
+    const numericos = [...l].filter((x) => !/<CNPJ>[0-9]*[A-Z]/.test(x))
+    expect(numericos.length, xsd).toBeGreaterThan(0)
+    expect(await errosDoEsquema(xsd, numericos.slice(0, 25)), xsd).toEqual([])
   }
 })
