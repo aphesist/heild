@@ -137,14 +137,14 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
           Os IDs do mapa são para quem revisa o wireframe: aparecem ao passar o mouse, não competem com o título.
         */}
         <header className="flex min-h-6 shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <div className="flex min-w-0 flex-[1_1_9rem] items-center gap-2">
+          <div className="flex min-w-0 flex-auto items-center gap-2">
             {Icone && <Icone className="text-muted-foreground size-[18px] shrink-0" aria-hidden />}
             {/* No P (um número), o título pode ir a duas linhas: é ele que dá sentido ao número. */}
             <h3 className={cn('min-w-0 text-sm font-medium', usado === 'P' ? 'line-clamp-2 break-words' : 'truncate')} title={def.atividades ? `${def.titulo} · ${def.atividades}` : def.titulo}>
               {def.titulo}
             </h3>
             {def.atividades && usado !== 'P' && !editando && (
-              <code className="text-muted-foreground hidden min-w-0 shrink-[100] truncate font-mono text-xs opacity-0 transition-opacity duration-200 group-hover/widget:opacity-100 group-focus-within/widget:opacity-100 sm:inline">
+              <code className="text-muted-foreground -ml-2 hidden w-0 min-w-0 grow truncate indent-2 font-mono text-xs opacity-0 transition-opacity duration-200 group-hover/widget:opacity-100 group-focus-within/widget:opacity-100 sm:inline">
                 {def.atividades}
               </code>
             )}
