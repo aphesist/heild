@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { assinarCartao } from '../../../servidor/src/executor/assinatura.ts'
 import { operacoes } from '../../../servidor/src/executor/operacoes.ts'
 import { camposDoComando, previa } from '../../../servidor/src/executor/proposta.ts'
 import { claimsDe } from '../../../servidor/src/mcp-aberto.ts'
@@ -206,8 +207,13 @@ describe('proposta', () => {
     const { corpo } = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Forjado' } })
     await banco()`insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em, extras, id)
       select escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, 'usuario', 'u1', 'u1', '{u4}', 'pendente', expira_em, extras, 'cartao-forjado' from cartao_aprovacao where id = ${corpo.cartao_id}`
-    // Tudo no cartão está certo (comando, hash, prazo, quem decide), menos a conexão, que é de outra pessoa.
-    const r = await decidir('u4', 'cartao-forjado')
+    // Com a assinatura copiada do verdadeiro, nem chega à conexão.
+    expect((await decidir('u4', 'cartao-forjado')).corpo.mensagem).toContain('não confere com a assinatura')
+    // Mesmo assinado: tudo no cartão está certo, menos a conexão, que é de outra pessoa.
+    const [f] = await banco()`select escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em, extras from cartao_aprovacao where id = 'cartao-forjado'`
+    const assinado = { ...f, id: 'cartao-assinado' }
+    await banco()`insert into cartao_aprovacao ${banco()({ ...assinado, argumentos_hash: assinarCartao('esc-andrade', assinado) } as never)}`
+    const r = await decidir('u4', 'cartao-assinado')
     expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'NEGADO'])
     expect(r.corpo.mensagem).toContain('não confere com a conexão')
     expect((await banco()`select titulo from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0].titulo).not.toBe('Forjado')
@@ -443,7 +449,7 @@ describe('cada ferramenta de proposta gera cartão sem mudar nada', () => {
 })
 
 it('nenhum cartão de proposta nasce sem quem o decida: é sempre, e só, quem autorizou a conexão', async () => {
-  const cartoes = await banco()`select c.id, c.ferramenta, c.pode_aprovar, x.usuario_id from cartao_aprovacao c join mcp_conexao x on x.id = c.extras -> 'mcp_aberto' ->> 'conexao_id' where c.id <> 'cartao-forjado'`
+  const cartoes = await banco()`select c.id, c.ferramenta, c.pode_aprovar, x.usuario_id from cartao_aprovacao c join mcp_conexao x on x.id = c.extras -> 'mcp_aberto' ->> 'conexao_id' where c.id not in ('cartao-forjado', 'cartao-assinado')`
   // Os testes acima propuseram tarefa, cliente, obrigação e os oito processos de setor.
   expect(new Set(cartoes.map((c) => c.ferramenta)).size).toBeGreaterThanOrEqual(15)
   for (const c of cartoes) expect(c.pode_aprovar, `${c.ferramenta} ${c.id}`).toEqual([c.usuario_id])

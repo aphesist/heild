@@ -14,7 +14,7 @@ import {
   traduzirOperacao,
 } from '@heild/dominio'
 import { abrirSessao, emitirToken, verificarToken, type Sessao } from './auth/sessao.ts'
-import { config } from './config.ts'
+import { config, exigirSegredos } from './config.ts'
 import { noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
 import { semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
@@ -54,6 +54,7 @@ declare module 'fastify' {
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
 export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Processos | null; relogios?: boolean; mcpAberto?: OpcoesMcpAberto; proxiesConfiaveis?: string[] } = {}): FastifyInstance {
+  exigirSegredos()
   const proxies = opcoes.proxiesConfiaveis ?? config.proxiesConfiaveis
   const sql = opcoes.sql ?? sqlApi()
   const b2 = opcoes.processos ?? null

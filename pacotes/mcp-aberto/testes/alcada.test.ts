@@ -56,7 +56,8 @@ describe('a decisão de quem autorizou equivale a ela mesma pedir', () => {
     expect((await tarefa()).titulo).toBe(t.titulo)
 
     const [daTela, doMcp] = [await cartao(tela.corpo.cartao_id), await cartao(r.corpo.dados.aguardando_aprovacao)]
-    for (const k of ['ferramenta', 'argumentos_hash', 'pedido_por_tipo', 'pedido_por_id', 'usuario_dono_id', 'pode_aprovar', 'status', 'resumo_humano']) expect(doMcp[k], k).toEqual(daTela[k])
+    for (const k of ['ferramenta', 'pedido_por_tipo', 'pedido_por_id', 'usuario_dono_id', 'pode_aprovar', 'status', 'resumo_humano']) expect(doMcp[k], k).toEqual(daTela[k])
+    expect(doMcp.argumentos.comando).toEqual(daTela.argumentos.comando)
     // O cartão novo não é mais proposta de fora: quem autorizou o assistente não o decide.
     expect(doMcp.extras?.mcp_aberto).toBeUndefined()
     expect((await decidir('u3', String(doMcp.id))).status).toBe(403)

@@ -44,6 +44,8 @@ function alcancaIpv4(ip: string, bits: number): boolean {
   return n >> fora === (0xffffn << 32n) >> fora
 }
 
+const SEGREDO_CARTAO_LOCAL = 'segredo-local-dos-cartoes-nao-usar-fora-daqui'
+
 export const config = {
   porta: Number(env.HEILD_API_PORTA ?? 8787),
   host: env.HEILD_API_HOST ?? '127.0.0.1',
@@ -58,6 +60,11 @@ export const config = {
   nomeBanco,
   /** Segredo do token de demonstração (HS256). Em produção o token é o JWT do Supabase Auth (ES256, JWKS). */
   segredoToken: env.HEILD_SEGREDO_TOKEN ?? 'segredo-local-de-desenvolvimento-nao-usar-fora-daqui',
+  /**
+   * Segredo que assina os cartões de aprovação (HMAC): sem ele, quem escrevesse no banco poderia plantar um
+   * cartão que executa. O mesmo em todas as instâncias. Trocar invalida os cartões pendentes (duram 48 h).
+   */
+  segredoCartao: env.HEILD_SEGREDO_CARTAO ?? SEGREDO_CARTAO_LOCAL,
   /**
    * Autenticação de produção: o JWT do Supabase Auth (ES256/RS256), verificado pelo JWKS do
    * projeto. `HEILD_SUPABASE_URL` é a URL do projeto (https://<ref>.supabase.co, ou a stack
@@ -97,3 +104,9 @@ export const config = {
 }
 
 export type Config = typeof config
+
+/** Chamado na partida: fora da demonstração, a API não sobe com o segredo de desenvolvimento nem com um curto. */
+export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'segredoCartao'> = config): void {
+  if (c.demonstracao) return
+  if (c.segredoCartao === SEGREDO_CARTAO_LOCAL || c.segredoCartao.length < 32) throw new Error('Defina HEILD_SEGREDO_CARTAO com 32 caracteres ou mais (por exemplo, `openssl rand -hex 32`): é o que assina os cartões de aprovação.')
+}

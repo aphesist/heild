@@ -1,30 +1,32 @@
 import { canonizar } from '@heild/dominio'
 import { ErroApi } from './erro.ts'
 
+/**
+ * O cartão que guarda uma ação é o que autoriza a execução: aprovar roda o comando dele, com o poder
+ * de quem ele diz que pediu. Três defesas, cada uma suficiente para o cartão falso não executar:
+ *
+ *  1. aqui, na gravação (`protegerCartao`): só o executor cria o cartão, e só a decisão o muda;
+ *  2. na decisão, a assinatura (assinatura.ts): cobre o comando, quem pediu e quem decide, com
+ *     um segredo do servidor, e por isso uma linha plantada no banco também não executa;
+ *  3. na decisão, quem decide precisa poder fazer aquilo agora (`exigirPoderDeQuemDecide`, em aprovacao.ts).
+ */
+type Linha = Record<string, unknown>
+
 /** Quem grava: o executor ao criar o cartão, o executor ao gravar a decisão, ou um pedido qualquer (`null`). */
 export type EscritaDoCartao = 'nasce' | 'decide' | null
-type Linha = Record<string, unknown>
 
 /** O que nunca conta como mudança: o banco cuida, ou não entra no `update`. */
 const DO_BANCO = new Set(['id', 'escritorio_id', 'criado_em', 'atualizado_em', 'versao_linha'])
-/** Proposta de assistente: a lista é do que pode mudar. O resto, inclusive coluna nova, não muda. */
+/** A lista é do que pode mudar. O resto, inclusive coluna nova, não muda. */
 const DA_DECISAO = new Set(['status', 'decidido_por', 'decidido_em', 'comentario', 'extras.decidido_por_nome'])
-/** O rascunho da edição, que a tela guarda antes de decidir. Só de quem decide. */
+/** O rascunho da edição, que a tela guarda antes de decidir. Não muda o que roda. Só de quem decide. */
 const DO_RASCUNHO = new Set(['extras.argumentos_editados'])
-/** Nos demais cartões que guardam uma ação: o que diz o que roda, em nome de quem e quem decide. */
-const DA_ACAO = new Set(['ferramenta', 'argumentos', 'argumentos_hash', 'execucao_id', 'tipo', 'opcoes', 'pedido_por_tipo', 'pedido_por_id', 'usuario_dono_id', 'pode_aprovar', 'expira_em', 'status', 'decidido_por', 'decidido_em', 'argumentos_editados', 'resposta'])
+const NADA = new Set<string>()
 
-const deFora = (l: Linha | undefined) => !!(l?.extras as Linha | null | undefined)?.mcp_aberto
-const guardaAcao = (l: Linha | undefined) => !!l && (!!l.argumentos_hash || !!l.execucao_id || (!!l.tipo && l.tipo !== 'aprovacao') || deFora(l))
+/** Comando do executor, execução ou memória do setor (motor), ou proposta de assistente (MCP). */
+const guardaAcao = (l: Linha | undefined) => !!l && (!!l.argumentos_hash || !!l.execucao_id || (!!l.tipo && l.tipo !== 'aprovacao') || !!(l.extras as Linha | null | undefined)?.mcp_aberto)
 
-/**
- * O cartão que guarda uma ação é o que autoriza a execução: aprovar roda o comando dele, como quem
- * ele diz que pediu. Por isso só o executor (e o motor) o cria e o decide. Pela porta genérica,
- * qualquer conta criaria um cartão em nome do Administrador e o aprovaria sozinha.
- *
- * Na proposta de assistente a trava é mais apertada: a pessoa aprova o que lê, então nada do que ela
- * lê muda, e o rascunho é só dela.
- */
+/** O cartão comum da tela, que não guarda ação, não passa por aqui. */
 export function protegerCartao(antes: Linha | undefined, linha: Linha, escrita: EscritaDoCartao, quem: string | null): void {
   if (escrita === 'nasce' && !antes) return
   if (!guardaAcao(antes) && !guardaAcao(linha)) return
@@ -32,13 +34,9 @@ export function protegerCartao(antes: Linha | undefined, linha: Linha, escrita: 
     throw new ErroApi('IMUTAVEL', { campo: `cartao_aprovacao.${campo}`, mensagem: 'O cartão que guarda uma ação não se cria nem se edita à mão: só se decide, em aprovacao.decidir.' })
   }
   if (!antes) return recusar('id')
-  const campos = mudancas(antes, linha)
-  if (!deFora(antes) && !deFora(linha)) {
-    const fixo = escrita === 'decide' ? undefined : campos.find((c) => DA_ACAO.has(c))
-    return fixo ? recusar(fixo) : undefined
-  }
-  const podem = escrita === 'decide' ? DA_DECISAO : quem !== null && quem === antes.usuario_dono_id && antes.status === 'pendente' ? DO_RASCUNHO : new Set<string>()
-  const fora = campos.find((c) => !podem.has(c))
+  const decide = quem !== null && antes.status === 'pendente' && Array.isArray(antes.pode_aprovar) && antes.pode_aprovar.includes(quem)
+  const podem = escrita === 'decide' ? DA_DECISAO : decide ? DO_RASCUNHO : NADA
+  const fora = mudancas(antes, linha).find((c) => !podem.has(c))
   if (fora) recusar(fora)
 }
 

@@ -89,7 +89,7 @@ Cada linha tem teste, quase todas em `testes/seguranca.test.ts`.
 | Phishing pelo retorno compartilhado | Conector cadastrado pelo Administrador, um a um; nome dele na tela |
 | Prévia adulterada | O que a pessoa lê sai do comando que vai rodar, e ninguém edita o cartão de proposta (nem a dona) |
 | Cartão desviado ou decidido à mão | No cartão de proposta, a lista é do que **pode** mudar: a decisão, só por `aprovacao.decidir`, e o rascunho da edição, só por quem decide. O motor só retoma a execução pelo cartão que ela espera |
-| Cartão falso com poder de outra pessoa | Cartão que guarda ação só nasce pelo executor, e por fora não muda o que ele roda, em nome de quem nem quem decide. Vale para todos os cartões, não só os do MCP |
+| Cartão falso com poder de outra pessoa | Vale para todos os cartões, não só os do MCP. Cartão que guarda ação só nasce pelo executor; por fora, só muda o rascunho da edição, e só por quem decide. `argumentos_hash` é uma assinatura com segredo do servidor, que cobre o comando, quem pediu, o dono, quem decide, a validade e o id: linha plantada no banco não executa e fica no log (`CARTAO_SEM_ASSINATURA`). E quem decide precisa poder fazer aquilo agora |
 | Token de outro recurso | O do MCP não abre `/v1`, o login não abre o MCP, e o `resource` é conferido |
 | CSRF e roubo de clique | Pedido assinado (10 min) preso a cookie `HttpOnly; SameSite=Strict`, `Origin` conferido, CSP sem script e sem moldura |
 | SSRF na leitura do documento do aplicativo | Domínio da lista, só https/443, endereço público fixado na conexão, sem redirecionamento, 32 KB, 5 s |
@@ -115,6 +115,7 @@ Prazos: acesso 15 min, conexão 90 dias sem esticar. A trilha `mcp_chamada` (que
 | `HEILD_MCP_SEGREDO` | aleatório, 32 caracteres ou mais |
 | `HEILD_SUPABASE_PUBLISHABLE_KEY` | chave publicável do projeto (login na tela de consentimento) |
 | `HEILD_PROXIES_CONFIAVEIS` | os IPs ou redes do proxy, ou `nenhum` |
+| `HEILD_SEGREDO_CARTAO` | **obrigatória fora da demonstração**, com 32 caracteres ou mais (`openssl rand -hex 32`), a mesma em todas as instâncias. Assina os cartões de aprovação; sem ela a API não sobe |
 | `HEILD_MCP_LIMITE_ENDERECO`, `HEILD_MCP_LIMITE_CONEXAO`, `HEILD_MCP_LIMITE_ESCRITORIO`, `HEILD_MCP_PROPOSTAS_PENDENTES`, `HEILD_MCP_REGISTROS_MAXIMO` | opcionais (30000, 120, 600, 30, 5000) |
 
    Sem as duas primeiras ou sem a dos proxies, fora da demonstração, o MCP não sobe e o resto da API segue normal. Valor malformado (vazio, texto, zero, negativo) derruba a subida da API e a mensagem diz qual variável.
@@ -193,7 +194,7 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 - `pacotes/processos/src/motor/motor.ts`: uma linha em `decidirCartao`, que confere se a execução espera aquele cartão.
 - **Copiado da BE-E7B (`02a1ac1`, PR #64), sem o Financeiro:** `pacotes/dominio/src/{alcada,erros,index}.ts`, `carregarPerfis` em `servidor/src/auth/sessao.ts`, `quemDecide` e `exigirAlcada` no executor, e `servidor/test/alcada.test.ts`. Ao juntar, há conflito esperado em `pedirAprovacao`, `decidir` e `pedirDeNovo`: ficam as duas partes, a de fora antes. Mantenha também a exigência de `a.alcada` para rodar como pessoa.
 - `servidor/src/executor/leitura.ts`: `ler` ganha o parâmetro opcional `recorte`.
-- `servidor/test/cartao-forjado.test.ts`, e um caso em `pacotes/processos/testes/ecd.test.ts`.
+- `servidor/src/executor/assinatura.ts` e `servidor/test/cartao-assinatura.test.ts` (novos), duas palavras em `servidor/test/aprovacao-executor.test.ts`, e um caso em `pacotes/processos/testes/ecd.test.ts`.
 - `servidor/src/config.ts` (`HEILD_PROXIES_CONFIAVEIS`), `servidor/src/app.ts` (montagem e `trustProxy`) e `contratos.ts` (rotas de gestão no OpenAPI; `openapi.json` regenerado).
 - `servidor/{package.json,tsconfig.json,vitest.config.ts}`, `package.json`, `package-lock.json` e `.github/workflows/backend.yml` (suíte nova).
 
@@ -244,18 +245,26 @@ Leu o `01950a6`.
 | N9 | Limite por endereço dividido entre escritórios | Virou só freio; reparte por conexão e por escritório | `seguranca` |
 | N10 | Nome do campo escolhido por valor igual | A própria ferramenta diz de que campo veio; na dúvida, "argumento N" | `ferramentas` |
 
-**Achado além da lista, grave.** Pela porta genérica (`/v1/operacoes`, comando `linhas`), qualquer conta da equipe criava um cartão com um comando à escolha, o próprio nome em `pode_aprovar` e o Administrador como dono do integrante. Aprovava, e o comando rodava com o poder dele. Com a alçada do #64 dava para fazer o mesmo pondo o Administrador como quem pediu. Fechado para todos os cartões que guardam ação (`servidor/test/cartao-forjado.test.ts`). O `linhas` no cartão comum da tela segue com a BE-SYNC.
+**Achado além da lista, grave.** Pela porta genérica (`/v1/operacoes`, comando `linhas`), qualquer conta da equipe criava um cartão com um comando à escolha, o próprio nome em `pode_aprovar` e a Administradora como dona do integrante. Aprovava, e o comando rodava com o poder dela. **Reproduzido no `backend` limpo, em `229ca67`**, com um Colaborador que recebe 403 pelo caminho normal. Com a alçada do #64 dava para fazer o mesmo pondo a Administradora como quem pediu.
 
-**Prova dos testes.** Cada defesa desta tabela, a do cartão falso e a da prévia foram retiradas uma a uma (21 retiradas), com o arquivo de teste verde antes: em todas, o teste dela falhou. Os três testes que a revisão apontou foram refeitos: o do cartão forjado exige o código e o motivo certos; o da edição cobre as três portas de escrita e todos os campos; o da prévia compara com uma lista escrita à mão.
+A trava definitiva na gravação é a da BE-SYNC (`servidor/src/executor/cartao.ts` e um gatilho), que entra antes deste PR. Ao trazer o `backend`:
+
+- `cartao-de-fora.ts` sai, e fica só o `cartao.ts` dela. O que o meu cobre a mais entra lá: a marca `extras.mcp_aberto` num cartão sem hash, e o rascunho `extras.argumentos_editados`, que a tela grava antes de decidir;
+- a recusa por segurança (`gravarDecisao` com o ator sistema, por `cartoes.atualizar`) precisa contar como decisão, ou o gatilho dela a barra;
+- ficam por cima, porque são só daqui: a assinatura (`assinatura.ts`), a conferência de quem decide (`exigirPoderDeQuemDecide`) e a linha do motor.
+
+Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o hash antigo: é preciso pedir de novo. Eles duram 48 h.
+
+**Prova dos testes.** Cada defesa desta tabela, a do cartão falso e a da prévia foram retiradas uma a uma, com o arquivo de teste verde antes: em todas, o teste dela falhou. O mesmo com a assinatura (inteira, e campo a campo: id, dono, quem decide, validade e comando), a conferência de quem decide e o segredo na partida. Os três testes que a revisão apontou foram refeitos: o do cartão forjado exige o código e o motivo certos; o da edição cobre as três portas de escrita e todos os campos; o da prévia compara com uma lista escrita à mão.
 
 ## Testes
 
-Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, já com o #60 e o #61. Três rodadas de cada suíte, todas iguais:
+Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, com o `backend` em `229ca67`. Uma rodada completa com este código. As três rodadas saem depois de trazer o PR da BE-SYNC, que muda o ponto de gravação:
 
 | Suíte | Resultado |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 165 passaram |
-| API (`npm test`) | 158 passaram, 2 pulados (os da nuvem) |
+| API (`npm test`) | 178 passaram, 2 pulados (os da nuvem) |
 | Motor (`npm run test:b2`) | 38 passaram |
 | Integrantes (`npm run test:b3`) | 78 passaram |
 | Typecheck, lint, tipos do app e contratos | sem erro |

@@ -140,12 +140,12 @@ describe('o que o cartão não deixa passar', () => {
     expect(await situacao()).toBe('cancelada')
   })
 
-  it('comando adulterado depois do cartão (hash não confere): não executa', async () => {
+  it('comando adulterado depois do cartão (assinatura não confere): não executa', async () => {
     const id = await pedir('Mensagem original do cartão.')
     await banco()`update cartao_aprovacao set argumentos = jsonb_set(argumentos, '{comando,argumentos,0,corpo}', '"Mensagem trocada por fora."') where escritorio_id = 'esc-andrade' and id = ${id}`
     const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado' })
     expect(r.status).toBe(422)
-    expect(r.corpo.mensagem).toMatch(/hash/)
+    expect(r.corpo.mensagem).toMatch(/assinatura/)
     expect(await mensagensCom('Mensagem trocada por fora.')).toBe(0)
   })
 })

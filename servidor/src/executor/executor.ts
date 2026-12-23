@@ -29,6 +29,7 @@ import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
+import { assinarCartao } from './assinatura.ts'
 import { protegerCartao, type EscritaDoCartao } from './cartao-de-fora.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
 import { ErroApi } from './erro.ts'
@@ -276,9 +277,6 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartao: Escr
   return r
 }
 
-/** O hash do que o cartão vai executar: aprovar confere que é exatamente o que foi pedido. */
-export const hashDoComando = (rotulo: string, comando: unknown) => sha256Hex(canonizar({ rotulo, comando }))
-
 /**
  * As linhas que o pedido leu uma a uma, com a versão de cada uma: se alguma mudar até a
  * decisão, aprovar recusa e pede um cartão novo (o estado em que o integrante pediu não vale mais).
@@ -330,7 +328,7 @@ async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_a
 
 /**
  * Algo pede a aprovação de uma pessoa: vira cartão (Fundações 3.3, 6.4), para o dono do integrante
- * ou para quem tem alçada. O cartão guarda o comando exato (e o hash dele), a entrada da ferramenta
+ * ou para quem tem alçada. O cartão sai assinado (assinatura.ts) e guarda o comando exato, a entrada da ferramenta
  * tipada (para editar antes de aprovar), as versões das linhas lidas e a alçada, conferida de novo
  * na decisão.
  */
@@ -361,8 +359,6 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
               ...(alcada ? { alcada } : {}),
               ...(e instanceof ErroAlcada ? { executa_como: 'decisor' } : {}),
             },
-            // Coluna da B2 (o hash do que o cartão executa), fora do tipo do wireframe.
-            ...({ argumentos_hash: hashDoComando(p.rotulo, p.comando) } as object),
             resumo_humano: resumo, pedido_por_tipo: ator.tipo === 'pessoa' ? 'usuario' : ator.tipo === 'sistema' ? 'sistema' : 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, ...(deFora ? { extras: deFora.extras } : {}), usuario_dono_id: dono, pode_aprovar, status: 'pendente', expira_em: expira },
           { ctx: p.sessao.ctx, semAutorizar: true, texto: deFora ? resumo : `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
         ),
@@ -373,6 +369,8 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
     }
   }
   if (!cartao) throw new ErroApi('ERRO_INTERNO')
+  // Assinado depois de montado, porque a assinatura cobre o id. `argumentos_hash` é coluna da B2, fora do tipo do wireframe.
+  for (const x of bs.escritas) if (x.tabela === 'cartao_aprovacao' && x.linha) Object.assign(x.linha, { argumentos_hash: assinarCartao(esc, x.linha as unknown as Record<string, unknown>) })
   // O evento do cartão registra que a ferramenta ficou aguardando aprovação.
   for (const esc2 of bs.escritas) if (esc2.tabela === 'evento' && esc2.linha) Object.assign(esc2.linha, { resultado: 'aguardando_aprovacao', ferramenta: e.ferramenta })
   const aplicado = await aplicar(tx, bs, p, 'nasce')

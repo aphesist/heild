@@ -1,22 +1,24 @@
-import { ErroAprovacao, ferramentaDoCatalogo, ferramentaTipada, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
 import { carregarPerfil, carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor } from './banco-servidor.ts'
+import { assinaturaConfere } from './assinatura.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
 import { propostaDe, propostaDeFora, sessaoDaProposta } from './proposta.ts'
-import { aplicar, hashDoComando, pedirAprovacao, type CartaoDeFora, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
+import { aplicar, pedirAprovacao, type CartaoDeFora, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
 /**
  * `aprovacao.decidir` para os cartões do executor (encaixe 4 da B1; decisão do Enzo de 15/11/2026).
  *
  * O cartão nasce quando um integrante pede algo que exige aprovação: ele guarda o comando exato,
- * o hash dele, a entrada da ferramenta tipada e as versões das linhas que o pedido leu. Decidir:
+ * a assinatura do servidor, a entrada da ferramenta tipada e as versões das linhas que o pedido leu. Decidir:
  *
  *  - só uma pessoa, e só quem está em `pode_aprovar`; no cartão por alçada, papel, setor e exceções
  *    são conferidos de novo, lidos do banco na hora;
  *  - recusar grava a decisão e o evento, sem executar nada;
- *  - aprovar confere o hash e executa EXATAMENTE o comando guardado, com o integrante como ator
+ *  - quem decide precisa poder fazer, agora, o que o cartão pede;
+ *  - aprovar confere a assinatura e executa EXATAMENTE o comando guardado, com o integrante como ator
  *    (nunca passa do que o dono pode, R4), uma vez só: a linha do cartão fica travada na
  *    transação, e o segundo clique recebe a mesma resposta guardada, sem executar de novo;
  *  - `argumentos_editados` (adendo das Fundações 6.4): a pessoa altera campos da entrada antes de
@@ -93,7 +95,11 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   }
 
   const a = c.argumentos as unknown as ArgumentosDoCartao
-  if (hashDoComando(a.rotulo, a.comando) !== c.argumentos_hash) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O comando guardado no cartão não confere com o hash: não executo.' })
+  // Quem pediu, quem decide e o comando só valem com a assinatura do servidor: nada gravado no cartão é aceito sem ela.
+  if (!assinaturaConfere(s.claims.escritorio_id, c)) {
+    console.error(JSON.stringify({ nivel: 'seguranca', codigo: 'CARTAO_SEM_ASSINATURA', escritorio_id: s.claims.escritorio_id, cartao_id: c.id, quem: eu }))
+    throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O cartão não confere com a assinatura do servidor: não executo. Peça de novo.' })
+  }
 
   // O papel, o setor ou a exceção de quem decide pode ter mudado desde o cartão.
   if (a.alcada) await exigirAlcada(tx, eu, String(c.ferramenta), a.alvo ?? {}, a.alcada)
@@ -185,6 +191,8 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   let outraAprovacao: { aplicado: Aplicado; cartao: Record<string, unknown> } | null = null
   if (aprovar) {
     const p = deFora ? { ...pedidoDoIntegrante(comando, []), aprovacaoId: String(c.id) } : pedidoDoIntegrante(comando, [String(c.ferramenta)])
+    // Quando o comando já roda como quem decide, a própria execução confere.
+    if (!deFora && !porAlcada) await exigirPoderDeQuemDecide(tx, s, p)
     const bs = new BancoServidor(s.claims.escritorio_id)
     try {
       const retorno = await rodar(tx, bs, p)
@@ -284,6 +292,19 @@ async function exigirAlcada(tx: Tx, usuario_id: string, ferramenta: string, alvo
   const [perfil] = await carregarPerfis(tx, { usuario_id, cliente_id: alvo.cliente_id })
   if (!perfil || !podeAprovar(perfil, ferramentaDoCatalogo(ferramenta), alvo, alcada))
     throw new ErroApi('NEGADO', { ferramenta, mensagem: 'A sua alçada não alcança este cartão: o seu papel, setor ou acesso mudou desde o pedido, ou a aprovação é de outra pessoa.' })
+}
+
+/**
+ * Quem decide precisa poder fazer, agora e naquele alvo, o que está aprovando: o comando roda uma vez
+ * como essa pessoa, num banco descartado, só para ouvir o `autorizar` dos repositórios. Qualquer outro
+ * erro aparece na execução de verdade.
+ */
+async function exigirPoderDeQuemDecide(tx: Tx, s: Sessao, p: Pedido): Promise<void> {
+  try {
+    await rodar(tx, new BancoServidor(s.claims.escritorio_id), { ...p, sessao: s })
+  } catch (e) {
+    if (e instanceof ErroPermissao || (e instanceof ErroApi && e.negado)) throw new ErroApi('NEGADO', { mensagem: `Você não pode aprovar isto: ${(e as Error).message}` })
+  }
 }
 
 const objetoSimples = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
