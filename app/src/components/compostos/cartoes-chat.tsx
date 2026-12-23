@@ -98,13 +98,16 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
   const idNota = `nota-${cartao.id}`
   return (
     <div data-cartao-pendente={!decidido || undefined} className={cn(casca, !decidido && 'border-warning/60', className)}>
-      <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+      <div className="flex items-start gap-2">
         <ShieldCheckIcon className="text-warning mt-0.5 size-4 shrink-0" />
-        <div className="min-w-0 grow basis-40">
-          <div className="text-muted-foreground text-xs">Pede sua aprovação{cartao.lote ? ` · lote de ${cartao.lote}` : ''}</div>
-          <div className="text-sm font-medium break-words">{cartao.resumo}</div>
+        {/* O prazo fica à direita; onde não cabe, desce para baixo do resumo, alinhado a ele. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-0.5">
+          <div className="min-w-0 grow basis-32">
+            <div className="text-muted-foreground text-xs">Pede sua aprovação{cartao.lote ? ` · lote de ${cartao.lote}` : ''}</div>
+            <div className="text-sm font-medium break-words">{cartao.resumo}</div>
+          </div>
+          {cartao.expiraEm && !decidido && <span className="text-muted-foreground max-w-full text-xs break-words">{cartao.expiraEm}</span>}
         </div>
-        {cartao.expiraEm && !decidido && <span className="text-muted-foreground max-w-full text-xs break-words">{cartao.expiraEm}</span>}
       </div>
       {args.length > 0 && (
         <dl className="bg-muted/60 grid grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
