@@ -200,7 +200,16 @@ Parada a pedido do coordenador (a abordagem mudou para um UI Lab de componentes 
 
 **23/12/2026 · branch `wf-qa-a`.** Os itens I, P e T acima estão fechados. X-1 e X-2 não têm ocorrência no grupo (a regra de raios barra no build); X-3 e X-4, resolvidos no grupo.
 
-@@CONTAGEM@@
+| Verificação | Casos | Antes | Depois |
+| --- | --- | --- | --- |
+| `ui-lab-qa.cjs`, telas do grupo (demo, horizonte, membro, escuro × 5 larguras) | 690 | 390 | 0 |
+| `ui-lab-qa.cjs`, telas do grupo com 7 cenários de volume (390, 1024, 1440) | 720 | não havia | 8, um só problema, em componente compartilhado (pedido 7) |
+| `ui-lab-qa.cjs`, Timesheet em volume e variantes, sem cliente escolhido | 349 | não havia | 0 |
+| `ui-lab-qa.cjs`, widgets do Início e do Painel (390 e 1440) | 16.586 | não medido | 5, corrigidos e reconferidos em 276 casos, 0 |
+| `ui-lab-qa.cjs`, Lab (com as fichas novas do CRM) | 2.855 | 67 no meio da trilha (partida não medida com este detector) | 0 |
+| `qa-interface.cjs`, 25 rotas do grupo | 100 | 12 | 10, todos fim de coluna ou de grade (exceção aceita) |
+
+"Antes" das telas é o build de partida medido com o detector de hoje, para a conta ser a mesma dos dois lados. Com o detector que existia no começo, a partida dava 0 em 500 casos: os 390 são 332 de `dado-cru`, 31 de sobreposição (a maior parte, controle coberto), 24 de vão e 3 fora do card, em boa parte coisas que ninguém media. Nenhum erro de JavaScript nas rodadas.
 
 **O que os prints mostraram e o detector não via** (virou regra quando dava):
 

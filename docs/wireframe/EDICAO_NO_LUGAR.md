@@ -76,7 +76,7 @@ No celular o arrasto não existe de propósito: o toque longo brigaria com a rol
 - se Esc fecha e devolve o foco;
 - se há erro no console.
 
-Rodada final (WF-QA-A, com hora, limpar na data e cor livre): @@EDICAO@@ casos, nenhuma falha. A rodada anterior achou que a folha de baixo não devolvia o foco ao valor, o que foi corrigido no kit.
+Rodada final (WF-QA-A, com hora, limpar na data e cor livre): 258 casos, nenhuma falha. A rodada anterior achou que a folha de baixo não devolvia o foco ao valor, o que foi corrigido no kit.
 
 Também foram corrigidos no kit, durante a conversão:
 
