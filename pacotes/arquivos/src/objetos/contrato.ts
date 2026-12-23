@@ -1,4 +1,5 @@
 import type { UrlAssinada } from '../armazenamento/contrato.ts'
+import type { RegraCors } from './cors.ts'
 
 /**
  * Armazenamento de objetos da Heild (S3 em São Paulo na produção; pasta local no desenvolvimento).
@@ -43,6 +44,8 @@ export interface ArmazenamentoObjetos {
   gravar(chave: string, bytes: Uint8Array, tipo_conteudo: string): Promise<void>
   /** Apagar o que não existe não é erro. */
   apagar(chave: string): Promise<void>
+  /** Troca as regras de CORS do bucket inteiro. */
+  definirCors(regras: RegraCors[]): Promise<void>
 }
 
 export class ObjetoGrande extends Error {}

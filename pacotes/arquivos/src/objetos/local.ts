@@ -7,6 +7,7 @@ import path from 'node:path'
 import { conferirAssinatura, type Credenciais } from './sigv4.ts'
 import { armazenamentoS3 } from './s3.ts'
 import type { ArmazenamentoObjetos } from './contrato.ts'
+import { corsDoXml, regraQueServe, VALIDADE_PREFLIGHT_S, type RegraCors } from './cors.ts'
 
 /**
  * O armazenamento de objetos do desenvolvimento e dos testes: um servidor pequeno que fala a parte
@@ -28,9 +29,10 @@ const BUCKET = 'heild-local'
 const REGIAO = 'sa-east-1'
 const TETO = 200 * 1024 * 1024
 
-export async function iniciarObjetosLocais(o: { pasta: string; porta?: number; credenciais?: Credenciais; origens?: string[]; kms_alias?: string }): Promise<ObjetosLocais> {
+export async function iniciarObjetosLocais(o: { pasta: string; porta?: number; credenciais?: Credenciais; cors?: RegraCors[]; kms_alias?: string }): Promise<ObjetosLocais> {
   const credenciais = o.credenciais ?? { chave: 'heild-local', segredo: 'segredo-local-dos-objetos' }
   let agora: (() => Date) | null = null
+  let cors = o.cors ?? []
   await mkdir(o.pasta, { recursive: true })
   // O nome no disco é o hash da chave: nenhum caminho vem de fora.
   const arquivo = (chave: string) => path.join(o.pasta, createHash('sha256').update(chave).digest('hex'))
@@ -43,16 +45,31 @@ export async function iniciarObjetosLocais(o: { pasta: string; porta?: number; c
 
   async function atender(req: IncomingMessage, res: ServerResponse) {
     const origem = req.headers.origin
-    if (origem && (o.origens ?? []).includes(origem)) {
-      res.setHeader('access-control-allow-origin', origem)
-      res.setHeader('access-control-allow-methods', 'GET, PUT, HEAD')
-      res.setHeader('access-control-allow-headers', req.headers['access-control-request-headers'] ?? 'content-type')
+    const preflight = req.method === 'OPTIONS'
+    const pedidos = String(req.headers['access-control-request-headers'] ?? '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean)
+    const regra = origem ? regraQueServe(cors, origem, String(preflight ? req.headers['access-control-request-method'] : req.method), preflight ? pedidos : []) : undefined
+    if (regra) {
+      res.setHeader('access-control-allow-origin', origem!)
+      res.setHeader('access-control-allow-methods', regra.metodos.join(', '))
+      res.setHeader('vary', 'Origin, Access-Control-Request-Headers, Access-Control-Request-Method')
+      if (preflight) {
+        res.setHeader('access-control-allow-headers', pedidos.join(', '))
+        res.setHeader('access-control-max-age', VALIDADE_PREFLIGHT_S)
+      }
     }
-    if (req.method === 'OPTIONS') return responder(res, 204)
+    if (preflight) return regra ? responder(res, 200) : responder(res, 403, 'AccessForbidden')
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`)
     const metodo = req.method ?? 'GET'
     const c = conferirAssinatura({ metodo, url, cabecalhos: req.headers as Record<string, string>, credenciais, regiao: REGIAO, servico: 's3', ...(agora ? { agora: agora() } : {}) })
     if (!c.ok) return responder(res, 403, c.codigo)
+    if (url.pathname === `/${BUCKET}` && metodo === 'PUT' && url.searchParams.has('cors')) {
+      const partes: Buffer[] = []
+      for await (const p of req) partes.push(p as Buffer)
+      const xml = Buffer.concat(partes)
+      if (req.headers['content-md5'] !== createHash('md5').update(xml).digest('base64')) return responder(res, 400, 'BadDigest')
+      cors = corsDoXml(xml.toString())
+      return responder(res, 200)
+    }
     if (!url.pathname.startsWith(`/${BUCKET}/`)) return responder(res, 404, 'NoSuchBucket')
     const destino = arquivo(decodeURIComponent(url.pathname.slice(BUCKET.length + 2)))
 

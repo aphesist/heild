@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto'
 import type { UrlAssinada } from '../armazenamento/contrato.ts'
 import { escritorioDaChave, ObjetoGrande, type ArmazenamentoObjetos, type ObjetoGuardado, type PedidoGet, type PedidoPut } from './contrato.ts'
+import { corsEmXml } from './cors.ts'
 import { assinarCabecalhos, assinarUrl, codificarCaminho, sha256, type Credenciais } from './sigv4.ts'
 
 export interface OpcoesS3 {
@@ -29,7 +31,9 @@ export function armazenamentoS3(o: OpcoesS3): ArmazenamentoObjetos {
   const comum = async () => ({ regiao: o.regiao, servico: 's3', credenciais: await o.credenciais() })
 
   async function chamar(metodo: string, chave: string, corpo?: Uint8Array, cabecalhos: Record<string, string> = {}): Promise<Response> {
-    const url = endereco(chave)
+    return enviar(metodo, endereco(chave), corpo, cabecalhos)
+  }
+  async function enviar(metodo: string, url: URL, corpo: Uint8Array | undefined, cabecalhos: Record<string, string>): Promise<Response> {
     const h = assinarCabecalhos({ metodo, url, cabecalhos, hash_corpo: sha256(corpo ?? ''), ...(await comum()) })
     return fetch(url, { method: metodo, headers: h, body: corpo as BodyInit | undefined, signal: AbortSignal.timeout(o.tempo_ms ?? 60_000) })
   }
@@ -79,6 +83,12 @@ export function armazenamentoS3(o: OpcoesS3): ArmazenamentoObjetos {
     async apagar(chave) {
       const r = await chamar('DELETE', chave)
       if (!r.ok && r.status !== 404) return recusar(r, 'DELETE')
+      await r.arrayBuffer()
+    },
+    async definirCors(regras) {
+      const corpo = Buffer.from(corsEmXml(regras))
+      const r = await enviar('PUT', new URL(`${base}${o.endereco ? '' : '/'}?cors=`), corpo, { 'content-type': 'application/xml', 'content-md5': createHash('md5').update(corpo).digest('base64') })
+      if (!r.ok) return recusar(r, 'PUT ?cors')
       await r.arrayBuffer()
     },
   }

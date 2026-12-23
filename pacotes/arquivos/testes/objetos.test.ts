@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { chaveDoObjeto, escritorioDaChave, exigirChaveDoEscritorio, ObjetoGrande } from '../src/objetos/contrato.ts'
+import { CABECALHOS_DO_ENVIO, corsDoXml, corsEmXml, regrasDeCors } from '../src/objetos/cors.ts'
 import { iniciarObjetosLocais, type ObjetosLocais } from '../src/objetos/local.ts'
 import { armazenamentoS3 } from '../src/objetos/s3.ts'
 import { assinarCabecalhos, assinarUrl, sha256 } from '../src/objetos/sigv4.ts'
@@ -108,5 +109,56 @@ describe('chamadas do servidor', () => {
     expect(new URL(u.url).host).toBe('heild-documentos.s3.sa-east-1.amazonaws.com')
     expect(u.cabecalhos).toMatchObject({ 'x-amz-server-side-encryption': 'aws:kms', 'x-amz-server-side-encryption-aws-kms-key-id': 'alias/heild-documentos-esc-a' })
     expect(new URL(u.url).searchParams.get('X-Amz-SignedHeaders')).toContain('x-amz-server-side-encryption-aws-kms-key-id')
+  })
+})
+
+describe('CORS por lista de origens', () => {
+  const APP = 'https://app.exemplo.com.br'
+  const CHROME = `chrome-extension://${'a'.repeat(32)}`
+  const EDGE = `chrome-extension://${'b'.repeat(32)}`
+  const env = { HEILD_DEMONSTRACAO: '0', HEILD_ORIGENS: APP, HEILD_ORIGENS_EXTENSAO: `${CHROME}, ${EDGE}` } as NodeJS.ProcessEnv
+  const preflight = (url: string, origem: string, metodo: string, cabecalhos = '') =>
+    fetch(url, { method: 'OPTIONS', headers: { origin: origem, 'access-control-request-method': metodo, ...(cabecalhos ? { 'access-control-request-headers': cabecalhos } : {}) } })
+
+  it('a regra gravada pelo adaptador S3 vale no navegador: preflight e envio', async () => {
+    await l.objetos.definirCors(regrasDeCors(env))
+    const c = chaveDoObjeto('processamento', 'esc-a', 'cors.pdf')
+    const u = await l.objetos.assinarPut({ chave: c, tipo_conteudo: 'application/pdf', tamanho: corpo.length, sha256: hash, uma_vez: true, validade_s: 300 })
+    const pedidos = Object.keys(u.cabecalhos).filter((x) => x !== 'content-length').sort().join(',')
+    for (const origem of [APP, CHROME, EDGE]) {
+      const r = await preflight(u.url, origem, 'PUT', pedidos)
+      expect(r.status).toBe(200)
+      expect(r.headers.get('access-control-allow-origin')).toBe(origem)
+      expect(r.headers.get('access-control-allow-headers')).toContain('x-amz-checksum-sha256')
+    }
+    for (const origem of ['https://outro.exemplo.com', `chrome-extension://${'c'.repeat(32)}`, 'null']) {
+      const r = await preflight(u.url, origem, 'PUT', pedidos)
+      expect(r.status).toBe(403)
+      expect(r.headers.get('access-control-allow-origin')).toBeNull()
+    }
+    // A extensão só envia; e cabeçalho fora da lista não passa.
+    expect((await preflight(u.url, CHROME, 'GET')).status).toBe(403)
+    expect((await preflight(u.url, APP, 'GET')).status).toBe(200)
+    expect((await preflight(u.url, CHROME, 'PUT', `${pedidos},x-outro`)).status).toBe(403)
+
+    const posto = await subir(u, corpo, { origin: CHROME })
+    expect([posto.status, posto.headers.get('access-control-allow-origin')]).toEqual([200, CHROME])
+    // Sem permissão, a resposta não traz o cabeçalho e o navegador não a entrega à página.
+    const fora = await fetch((await l.objetos.assinarGet({ chave: c, validade_s: 300 })).url, { headers: { origin: CHROME } })
+    expect(fora.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('a lista cobre todo cabeçalho que a URL de envio exige, com o KMS ligado', async () => {
+    const s3 = armazenamentoS3({ bucket: 'b', regiao: 'sa-east-1', credenciais: async () => ({ chave: 'x', segredo: 'y' }), kms_alias: 'alias/h-{escritorio}' })
+    const u = await s3.assinarPut({ chave, tipo_conteudo: 'application/pdf', tamanho: 1, sha256: hash, uma_vez: true, validade_s: 300 })
+    expect(Object.keys(u.cabecalhos).filter((x) => x !== 'content-length').sort()).toEqual([...CABECALHOS_DO_ENVIO].sort())
+  })
+
+  it('curinga, endereço com caminho, http em produção e lista ausente são recusados', () => {
+    expect(corsDoXml(corsEmXml(regrasDeCors(env)))).toEqual(regrasDeCors(env))
+    for (const o of ['*', 'https://*.exemplo.com', `${APP}/`, 'http://localhost:5173', 'http://app.exemplo.com.br']) expect(() => regrasDeCors({ ...env, HEILD_ORIGENS: o }), o).toThrow('HEILD_ORIGENS')
+    for (const o of ['*', 'chrome-extension://*', 'chrome-extension://abc', APP]) expect(() => regrasDeCors({ ...env, HEILD_ORIGENS_EXTENSAO: o }), o).toThrow('HEILD_ORIGENS_EXTENSAO')
+    expect(() => regrasDeCors({ HEILD_DEMONSTRACAO: '0' } as NodeJS.ProcessEnv)).toThrow('HEILD_ORIGENS')
+    expect(regrasDeCors({} as NodeJS.ProcessEnv)).toHaveLength(1)
   })
 })

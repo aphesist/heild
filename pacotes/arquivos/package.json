@@ -13,6 +13,7 @@
   },
   "scripts": {
     "objetos": "tsx scripts/objetos.ts",
+    "cors": "tsx scripts/cors.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
