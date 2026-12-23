@@ -28,11 +28,12 @@ Branch `be-e6-crm`, a partir de `backend`. Fonte: `docs/planos/subplanos/04-CRM.
 npm run pg                                   # Postgres local
 npm run migrar -w @heild/servidor && npm run semear -w @heild/servidor
 export HEILD_DEMONSTRACAO=1                   # sem isto, o WAHA e a caixa local não ligam
-npm run worker -w @heild/crm                 # motor, integrantes e CRM
+npm run publicar -w @heild/crm               # filas, versões dos procedimentos e catálogo; de novo a cada versão do código
+HEILD_WORKER_LOCAL=1 npm run worker -w @heild/crm   # motor, integrantes, conectores, notas e CRM
 npm run dev                                  # API, em outro terminal
 ```
 
-**O worker.** Enquanto não existe o ponto único de registro das filas, roda o `worker` de `@heild/crm` no lugar do da B2 ou da B3: ele faz o trabalho dos dois e também a entrada e a saída dos canais. Com o worker antigo, o webhook grava e ninguém processa.
+**O worker.** Com o CRM, roda o `worker` de `@heild/crm` no lugar do de `@heild/notas`: ele faz tudo o que aquele faz e também a entrada e a saída dos canais. Entra com o login `app_worker`, que não é dono de nada, e por isso a publicação vem antes, com o dono do banco. **A publicação também troca:** `npm run publicar -w @heild/crm` no lugar da de `@heild/notas`. Sem ela, o worker não sobe e diz o que falta. Com o worker de Notas no ar, o webhook dos canais grava e ninguém processa. O cofre, os certificados e as variáveis dele estão em `BE-E4A.md`; sem `HEILD_COFRE_URL`, nada sai para o governo.
 
 Para o ponto único, `@heild/crm` exporta `criarFilasDoCrm(boss)` e `registrarFilasDoCrm(boss, deps, { intervalo_s, laco })`. A segunda registra tudo num worker que já existe e devolve `parar()`, a chamar antes de parar o pg-boss. As `deps` são as de `extensaoCrm({ assinatura }).deps`, prontas depois do `criarProcessos`. Quem usa `extensaoCrm` em `extensoes` já tem as duas chamadas feitas por ela.
 
@@ -61,8 +62,12 @@ Os quatro laços leem tabelas, não filas: precisam rodar junto. Mais de um work
 | `HEILD_SEGREDO_WHATSAPP_CLOUD_APP_SECRET`, `_VERIFY_TOKEN` | API | Assinatura e desafio da Meta |
 | `HEILD_SEGREDO_CANAL_<ID>_TOKEN`, `_REFRESH_TOKEN` | API, worker | Token do número oficial; autorização da caixa de e-mail |
 | `HEILD_SEGREDO_GMAIL_CLIENT_ID`, `_CLIENT_SECRET` (e `GRAPH_`) | API, worker | Aplicativo OAuth |
-| `HEILD_SEGREDO_TOKEN` | API | Da fundação: fora da máquina local, a API não sobe sem um valor próprio, de 32 caracteres ou mais, nem sem `HEILD_DEMONSTRACAO` escrita (`BE-SYNC.md`) |
-| `HEILD_SEGREDO_CARTAO` | API, worker | Do #58: assina os cartões de aprovação. **A mesma nos dois processos**, com 32 caracteres ou mais. Fora da máquina local, nenhum dos dois sobe sem ela. O worker também conta como fora quando o banco está em outra máquina, e roda com o mesmo ambiente da API (`BE-MCP.md`) |
+| `HEILD_SEGREDO_TOKEN` | API, worker | Da fundação: fora da máquina local, a API não sobe sem um valor próprio, de 32 caracteres ou mais, nem sem `HEILD_DEMONSTRACAO` escrita (`BE-SYNC.md`). O worker do CRM lê a mesma configuração para assinar o cartão, e pede as duas também |
+| `HEILD_SEGREDO_CARTAO` | API, worker | Do #58: assina o cartão que nasce. **A mesma nos dois processos**, com 32 caracteres ou mais. Sem ela, o worker só sobe com `HEILD_WORKER_LOCAL=1` (`BE-MCP.md`) |
+| `HEILD_CARTAO_CHAVE_PRIVADA` | Só API | Do #65: sela a decisão, também a do cartão do CRM. O worker não sobe com ela no ambiente (`BE-E4A.md`) |
+| `HEILD_CARTAO_CHAVE_PUBLICA` | Worker | Do #65: confere a decisão. Obrigatória fora do desenvolvimento declarado |
+| `HEILD_WORKER_LOCAL=1` | Worker | Declara a máquina de desenvolvimento. Só vale com o banco na própria máquina, sem `NODE_ENV` de produção e sem `HEILD_AMBIENTE` |
+| `HEILD_PG_URL_WORKER` | Worker | A conexão do login `app_worker`. A publicação usa `DATABASE_URL`, com o dono |
 | `HEILD_DEMONSTRACAO=1` ou `NODE_ENV=development` | API, worker | Declara desenvolvimento. Vale só o valor escrito, nunca o padrão da API; com `NODE_ENV=production` não vale em nenhum caso. Sem uma das duas, o WAHA (`whatsapp_web`) e a caixa de e-mail em pasta (`email_local`) não existem: o cadastro é recusado e o webhook responde 404 |
 | `HEILD_CRM_ARQUIVOS_DIR`, `HEILD_EMAIL_LOCAL_DIR` | API, worker | Pastas da mídia e da caixa local. A da mídia precisa ser a mesma nos dois |
 
@@ -80,10 +85,11 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 408 de 408, em três rodadas completas seguidas |
-| API (`npm test`) | 501 de 501, com 2 pulados, em três rodadas completas seguidas. Entre 12h e 13h de Brasília, 1 falha: veja abaixo |
-| Motor (`test:b2`) | 43 de 43 |
+| CRM (`test:e6`) | 418 de 418, em três rodadas completas seguidas |
+| API (`npm test`) | 518 de 518, com 2 pulados, em três rodadas completas seguidas. Entre 12h e 13h de Brasília, 1 falha: veja abaixo |
+| Motor (`test:b2`) | 55 de 55 |
 | Integrantes (`test:b3`) | 214 de 214 |
+| Cofre, conectores e captura de notas | 82, 89 e 116, todos certos |
 | Conectores abertos (`test:abertos`) | 80 de 80 |
 | Agente local (`test:e4b`) | 22 de 22, com 1 pulado, que já era (espera o gancho de `armazenamento.configurar`) |
 | Acesso de assistentes externos (`test:mcp`) | 170 de 170 |
@@ -91,7 +97,7 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 | Tela no modo `local` (`--modo=local`) | 17 de 17 rodadas, 812 checagens certas |
 | Typecheck, lint e contratos | sem aviso |
 
-**Sobre o `backend` em `d7025fc4`.** O que mudou está nas três seções de junção.
+**Sobre o `backend` em `1e1bd11d`.** O que mudou está nas quatro seções de junção.
 
 **Um teste do Timesheet falha na hora do almoço.** "O relógio de um passo demorado…" (`servidor/test/timesheet-derivacao.test.ts`) cria um trabalho no horário de agora, e a derivação não estima hora no intervalo do escritório. Entre 12h e 13h de Brasília ele falha sempre; sem o intervalo, passa. Este PR não muda o Timesheet. Não mexi nele: é da BE-E7A.
 
@@ -418,7 +424,7 @@ Testes em `pacotes/crm/testes/oitava-revisao.test.ts`, com o motor, o cartão e 
 | B5. Falha depois de aprovar deixava a equipe sem caminho | Quem aprovou recebe um aviso que diz o que mudou, nos dois casos: a guia muda antes do efeito (aviso do motor, para todo procedimento) ou com a mensagem na fila. Neste, o responsável da conversa também recebe. O documento volta a poder ser conferido. |
 | B6. Texto invisível ou com chave passava | O texto do cartão precisa de ao menos uma letra ou número e não aceita campo entre chaves. A base de perguntas segue a mesma regra. |
 | B7. `fila_do_anterior` mostrava conversa que a pessoa não lê | Só vem o que ela lê. O resto vira número, em `fila_do_anterior_oculta`. |
-| B8. O teste do worker não via um consumidor sumir | `worker.test.ts` envia um trabalho a cada uma das 13 filas e confere que alguém o pegou; e confere que os laços leram a entrada, a saída e os relógios. |
+| B8. O teste do worker não via um consumidor sumir | `worker.test.ts` envia um trabalho a cada fila e confere que alguém o pegou; e confere que os laços leram a entrada, a saída e os relógios. |
 | Erro do banco na releitura segurava a conversa sem aviso | Tenta de novo com espera crescente. Na quinta vez a mensagem falha, quem escreveu e a gestão são avisados, e a seguinte da conversa sai. |
 
 **Quando não se sabe se a mensagem saiu**, a guia segue como enviada: conferir de novo poderia mandá-la duas vezes. O aviso manda olhar o aparelho antes.
@@ -535,6 +541,32 @@ O `backend` em `d7025fc4` está neste branch.
 
 Na versão do `backend`, sem nada meu: `testes/preparar.ts` e `vitest.config.ts` de `pacotes/integrantes` e `pacotes/processos`, `servidor/test/alcada.test.ts` e `servidor/test/cliente-e-sigilo.test.ts`. Gerados: `servidor/contratos/*`.
 
+## Junção com a BE-E4A (#65)
+
+O `backend` em `1e1bd11d` está neste branch. Retirei cada ponto com teste próprio, um por vez, e conferi que o teste cai.
+
+| Assunto | O que foi feito |
+| --- | --- |
+| Selo da decisão | A decisão do cartão do CRM também leva o selo da API: aprovada, editada, recusada e a recusa do cartão que não confere. A função entra por `extensaoCrm({ assinatura: { assinar, confere, selar } })`. |
+| Worker | O do CRM passa a ser o completo: carrega também os conectores e as notas, com o login `app_worker`. `pacotes/crm/scripts/composicao.ts` é a lista única da publicação e do worker. `worker.test.ts` publica, sobe o processo e confere as cinco extensões e as 19 filas. |
+| Chaves no worker | Não sobe sem o segredo do cartão, sem a chave pública nem com a privada, salvo com o desenvolvimento declarado. |
+| Rotas de webhook | As duas convivem: `/v1/webhooks/{conector}` é a dos canais, `/v1/webhooks/{conector}/{chave}`, a dos conectores. |
+| **Token de verificação da Meta no log** | O desafio traz o token na consulta da URL, e a API escrevia o endereço inteiro no log. A máscara da BE-E4A passou a cobrir a consulta (`servidor/src/app.ts`). Nenhum token de verdade foi usado até aqui. |
+| Cartão do motor | Na aprovação valem as duas conferências: primeiro `ainda_vale` (minha), depois os validadores (da BE-E4A). |
+
+O encaixe dos canais no cofre e em `definirConector` não entrou: está em "O que falta".
+
+### O que o merge `0962a6e1` mudou à mão
+
+`git show 0962a6e1 --remerge-diff` mostra só isto. O selo, o worker e o log estão no commit seguinte (`3d0a4246`).
+
+| Arquivo | O que não é resolução mecânica |
+| --- | --- |
+| `servidor/src/b2.ts` | Uma lista só de procedimentos e de extensões, na API e nas definições. |
+| `pacotes/processos/src/motor/motor.ts` | A ordem das duas conferências na aprovação. |
+
+Mecânicos, com os dois lados mantidos: `servidor/src/app.ts`, `.github/workflows/backend.yml`, `package.json`, `servidor/package.json`, `servidor/tsconfig.json` e `servidor/vitest.config.ts`. Gerados: `package-lock.json` e `servidor/contratos/*`.
+
 ## Decisões da coordenação já aplicadas
 
 - **Confirmação do remetente** em ferramenta própria, `conversa.confirmar_remetente`: só pessoa, por mensagem, na trilha.
@@ -573,7 +605,7 @@ Segui com estas decisões para não parar:
 
 **Depende de outra trilha**
 
-- **Cofre e conectores (BE-E4A):** os adaptadores já usam os mesmos nomes do contrato dela (`http`, `autenticacao`, `verificar`, `extrair`, códigos de erro). Para encaixar: trocar `segredosDoAmbiente` pelo cofre (a porta `PortaSegredos` tem um método só) e declarar cada adaptador com `definirConector`. A exceção do HTTP interno vem num PR próprio da BE-E4A, depois do #65: host de uma lista, em rede privada, com a chave do WAHA pelo cofre. Quando entrar, o WAHA passa por ela e sai a trava de `adaptadoresPadrao`. **É condição para o piloto.**
+- **Canais no cofre (BE-E4A), num PR próprio:** o cofre já está no `backend`, e os canais ainda leem o segredo do ambiente. Os adaptadores já usam os mesmos nomes do contrato dela (`http`, `autenticacao`, `verificar`, `extrair`, códigos de erro). Para encaixar: trocar `segredosDoAmbiente` pelo cofre (a porta `PortaSegredos` tem um método só) e declarar cada adaptador com `definirConector`. A exceção do HTTP interno vem num PR próprio da BE-E4A: host de uma lista, em rede privada, com a chave do WAHA pelo cofre. Quando entrar, o WAHA passa por ela e sai a trava de `adaptadoresPadrao`. **É condição para o piloto.**
 - **Arquivos (BE-E2):** a mídia vai para uma pasta local pela porta `Armazem`. Com a API e o worker em máquinas separadas, essa pasta não serve.
 - **Dono do documento (BE-E2), num PR pequeno depois dos dois:** todo envio passa a recusar o documento que em `documento_arquivo` tem `dono_confirmado = false` ou `conferencia` preenchida; religar a conversa e `conversa.confirmar_documento` passam a usar as funções dela (`soltarDocumentosDaConversa` e a que põe o dono de volta) no lugar do `update` direto.
 - **Fechar contrato (encaixe):** `lead.fechar_contrato` cria o cliente e o perfil. Faltam o convite ao app (BE-E2) e a trilha de entrada (Painel), que devem reagir ao evento `lead.fechar_contrato`.
@@ -614,6 +646,7 @@ Segui com estas decisões para não parar:
   - `testes/envio.test.ts`, `testes/setores.test.ts` e `testes/triagem.test.ts`.
 - `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos e a base de perguntas do escritório; `src/motor/definicao.ts` e `motor.ts`: `cartao_se` e `ainda_vale` no passo de aprovação, opcionais, que só apertam; em `falhar`, o aviso a quem aprovou ou, se já saiu, a quem gere o setor, que vale para todo procedimento; `src/memoria.ts`: a proposta genérica recusa a chave que tem ferramenta própria.
 - `servidor/src/executor/executor.ts`: a recusa de gatilho (23001) vira regra de negócio.
+- `pacotes/processos/src/fila.ts` (BE-E4A): a mensagem de quem esqueceu de publicar cita também a publicação do CRM.
 - `servidor/contratos/*`: gerados pelo script.
 - Migração `20261222130000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e um gatilho em `documento`, descrito abaixo.
 - **Troca de dono em lote (interessa à BE-E2):** ao religar a conversa, o CRM põe `cliente_id = null` em `documento`, por `update` direto, nos que vieram pelas mensagens dela e eram do cliente anterior. A marca fica na mensagem (`extras.conversa_em_duvida` e `cliente_anterior_id`), não no documento. `conversa.confirmar_documento` põe o dono de volta, um por vez.
