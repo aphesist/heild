@@ -52,6 +52,7 @@ export const CODIGOS = {
   // Concorrência, idempotência e limites
   CHAVE_REUSADA: 'A mesma Idempotency-Key já foi usada com outros argumentos.',
   VERSAO_DESATUALIZADA: 'O registro mudou desde que foi lido: recarregue e tente de novo.',
+  RENOVACAO_EM_ANDAMENTO: 'Outra renovação deste dispositivo acabou de acontecer: espere alguns segundos e use o token que ela devolveu.',
   ID_EM_USO: 'Já existe um registro com esse id.',
   RESTRICAO_DO_BANCO: 'O banco recusou o valor (restrição de integridade).',
   CURSOR_INVALIDO: 'O cursor não vale para estes filtros (ou venceu).',
@@ -132,6 +133,7 @@ export function statusDoCodigo(c: CodigoErro): number {
       return 404
     case 'CHAVE_REUSADA':
     case 'VERSAO_DESATUALIZADA':
+    case 'RENOVACAO_EM_ANDAMENTO':
     case 'ID_EM_USO':
       return 409
     case 'LIMITE_TAXA':
