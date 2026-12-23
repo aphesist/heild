@@ -20,6 +20,28 @@ function aplicar() {
 }
 
 /**
+ * `--espaco-chat`: o lugar do botão Chat no canto. Os avisos somam essa altura e ficam acima dele, em
+ * vez de por cima. No celular o botão some (o menu inferior faz esse papel) e a variável sai junto.
+ */
+export function refEspacoChat(el: HTMLElement | null) {
+  if (!el || typeof ResizeObserver === 'undefined') return
+  const raiz = document.documentElement
+  const medir = () => {
+    const altura = Math.ceil(el.getBoundingClientRect().height)
+    // 16px: a folga do botão até a borda é 8px maior que a dos avisos, e sobram 8px entre os dois.
+    if (altura) raiz.style.setProperty('--espaco-chat', `${altura + 16}px`)
+    else raiz.style.removeProperty('--espaco-chat')
+  }
+  medir()
+  const ro = new ResizeObserver(medir)
+  ro.observe(el)
+  return () => {
+    ro.disconnect()
+    raiz.style.removeProperty('--espaco-chat')
+  }
+}
+
+/**
  * Ref de callback (React 19, com limpeza): registra o elemento quando ele entra
  * no DOM e o tira quando sai, inclusive dentro de gavetas e modais que só montam
  * o conteúdo quando abrem.

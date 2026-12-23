@@ -41,6 +41,7 @@ import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { Orb } from '@/components/ui/orb'
 import { Tooltip } from '@/components/ui/tooltip'
 import { dadoSensivel, extrasDe, linkReuniao, partesDoTexto, quando, type Citacao, type Mencao } from '@/dados/interna'
+import { useDesvioCampo } from '@/lib/desvio-campo'
 import { cn } from '@/lib/utils'
 import type { PedidoNovaTarefa } from '@/dados/tipos'
 import type { ConversaInterna, Id, MensagemInterna } from '@/nucleo/modelo/entidades'
@@ -552,6 +553,8 @@ function useSugestoes() {
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMoverParaTarefa, placeholder }: { conversa: ConversaInterna; respondeA?: Id | null; compacto?: boolean; onEnviado?: () => void; onMoverParaTarefa: (texto: string) => void; placeholder?: string }) {
+  // O campo fica no canto de baixo: os avisos sobem a altura dele e não cobrem o enviar.
+  const refCampo = useDesvioCampo()
   const loja = useLoja()
   const acoes = useAcoesInternas()
   const sugestoes = useSugestoes()
@@ -617,7 +620,7 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
     }
   }
   return (
-    <div className={cn('relative flex flex-col gap-2', compacto ? 'p-2' : 'p-3')}>
+    <div ref={refCampo} className={cn('relative flex flex-col gap-2', compacto ? 'p-2' : 'p-3')}>
       {lista.length > 0 && (
         <AreaRolagem as="ul" role="listbox" aria-label={gatilho?.[1] === '@' ? 'Mencionar' : 'Citar'} className="bg-popover shadow-lg absolute right-3 bottom-full left-3 z-20 mb-1 flex max-h-72 flex-col rounded-lg border p-1">
           <li className="text-muted-foreground px-3 py-1 text-xs">{gatilho?.[1] === '@' ? 'Mencionar pessoa, equipe ou integrante' : 'Citar cliente, tarefa, obrigação ou documento'}</li>
