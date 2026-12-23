@@ -18,8 +18,14 @@ const f = (nome: string, nivel: Ferramenta['nivel'], tela: string, resto: Partia
 const adm = { papel_minimo: 'administrador' as const }
 
 export const ferramentasFinanceiro: Ferramenta[] = [
-  // Leitura
-  f('financeiro.ler', 'ler', 'aba.financeiro.visao', { gestao: false }),
+  // Leitura, uma por aba (09, R8 e 10.6): é por elas que a linha chega ao navegador de cada conta
+  // (`leitura.ts`). O Membro do setor não lê sem exceção; o Resultado nem com exceção (sem `tela`).
+  f('financeiro.ler', 'ler', 'aba.financeiro.visao'),
+  f('financeiro.ler_contratos', 'ler', 'aba.financeiro.contratos', { tela_antiga: 'aba.financeiro.honorarios' }),
+  f('financeiro.ler_cobrancas', 'ler', 'aba.financeiro.cobrancas'),
+  f('financeiro.ler_contas_pagar', 'ler', 'aba.financeiro.contas_pagar'),
+  f('financeiro.ler_conciliacao', 'ler', 'aba.financeiro.conciliacao'),
+  { nome: 'financeiro.ler_resultado', modulo: 'financeiro', nivel: 'ler', setor: S, gestao: true, papel_minimo: 'gestor' },
   // Contratos (09, 4)
   f('contrato.criar', 'rascunhar', 'aba.financeiro.contratos'),
   f('contrato.aditar', 'executar', 'aba.financeiro.contratos', { exige_aprovacao: 'se_integrante' }),

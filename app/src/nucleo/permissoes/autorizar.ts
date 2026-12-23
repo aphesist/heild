@@ -34,7 +34,7 @@ export function autorizarPerfil(p: Perfil, f: Ferramenta, alvo: Alvo = {}, nivel
   if (f.papel_minimo && ordemPapel[p.papel] < ordemPapel[f.papel_minimo]) return { permitido: false, motivo: `Só ${f.papel_minimo === 'administrador' ? 'o Administrador' : 'Gestor ou Administrador'} pode fazer isso.` }
   const setor = f.setor === 'alvo' ? (alvo.setor_id ?? null) : f.setor === 'geral' ? null : f.setor
   // 4 e 5. Exceções por tela.
-  const telas = [f.tela, setor ? `aba.${setor}` : null].filter(Boolean)
+  const telas = [f.tela, f.tela_antiga, setor ? `aba.${setor}` : null].filter(Boolean)
   const excecao = p.excecoes.find((x) => telas.includes(x.tela))
   if (excecao?.efeito === 'bloquear') return { permitido: false, motivo: `Bloqueado para a sua conta${excecao.motivo ? `: ${excecao.motivo}` : '.'}` }
   if (excecao?.efeito === 'liberar') {

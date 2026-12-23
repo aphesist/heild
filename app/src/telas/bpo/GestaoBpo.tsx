@@ -187,7 +187,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
                   </Badge>
                 ) : (
                   <>
-                    <span className="text-muted-foreground flex-1">{credito > 0 ? `Crédito do contrato: ${brl(credito)} (SLA abaixo da meta por desvio do BPO)` : 'Sem crédito de SLA no mês'}</span>
+                    <span className="text-muted-foreground flex-1">{credito > 0 ? `Crédito do contrato: ${brl(credito)} (SLA abaixo da meta por desvio do BPO)` : e.perfil.honorario == null ? 'O crédito aparece para quem gere o BPO' : 'Sem crédito de SLA no mês'}</span>
                     <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setSla(e.clienteId)}>
                       {gestor ? 'Revisar e fechar o SLA' : 'Ver o SLA'}
                     </Button>
@@ -328,7 +328,7 @@ function RevisarSla({ e, gestor, onFechar }: { e: EmpresaVista; gestor: boolean;
             Crédito do contrato: <strong className="font-medium">{brl(credito)}</strong> (1% do honorário do BPO por ponto abaixo da meta, até 10%). Vai como desconto na próxima fatura.
           </>
         ) : (
-          'Sem crédito: o SLA está na meta ou os desvios são do cliente.'
+          e.perfil.honorario == null ? 'O crédito do contrato aparece para quem gere o BPO.' : 'Sem crédito: o SLA está na meta ou os desvios são do cliente.'
         )}
       </p>
       {!gestor && <p className="text-muted-foreground text-xs">Quem fecha o SLA é o Gestor do BPO.</p>}

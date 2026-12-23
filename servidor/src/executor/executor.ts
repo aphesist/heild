@@ -12,6 +12,7 @@ import {
   ErroRegra,
   nomeDoAtor,
   novoIdPadrao,
+  projetarLinha,
   registrarEvento,
   repos,
   sha256Hex,
@@ -106,7 +107,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
       const corpo: RespostaOk = {
         resultado: 'ok',
         dados: resumirRetorno(retorno),
-        linhas: aplicado.linhas,
+        linhas: comoAContaVe(p, aplicado.linhas),
         removidas: aplicado.removidas,
         eventos: aplicado.eventos,
         evento_id: aplicado.eventos.at(-1) ?? null,
@@ -208,6 +209,10 @@ export interface Aplicado {
   eventos: string[]
   versao: number | null
 }
+
+/** As linhas da resposta, sem o campo que a conta não pode ver (o honorário do BPO), como no `sincronizar`. */
+const comoAContaVe = (p: Pedido, linhas: Aplicado['linhas']): Aplicado['linhas'] =>
+  Object.fromEntries(Object.entries(linhas).map(([t, ls]) => [t, ls.map((l) => projetarLinha({ ctx: p.sessao.ctx }, t as NomeTabela, l as Registro & Record<string, unknown>))]))
 
 /** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
 export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Aplicado> {
@@ -336,7 +341,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   // O evento do cartão registra que a ferramenta ficou aguardando aprovação.
   for (const esc2 of bs.escritas) if (esc2.tabela === 'evento' && esc2.linha) Object.assign(esc2.linha, { resultado: 'aguardando_aprovacao', ferramenta: e.ferramenta })
   const aplicado = await aplicar(tx, bs, p)
-  const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: aplicado.linhas, eventos: aplicado.eventos, evento_id: aplicado.eventos.at(-1) ?? null }
+  const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: comoAContaVe(p, aplicado.linhas), eventos: aplicado.eventos, evento_id: aplicado.eventos.at(-1) ?? null }
   if (p.chave) await tx`update idempotencia set status_http = 202, resposta = ${tx.json(corpo as never)} where escritorio_id = ${esc} and chave = ${p.chave}`
   return { status: 202, corpo }
 }

@@ -29,6 +29,8 @@ export interface Ferramenta {
   exposta_ao_cliente?: boolean
   /** Agrupamento de tela a que a exceção por tela se aplica (`aba.financeiro.contratos`). */
   tela?: string
+  /** Nome antigo da mesma tela, ainda gravado em exceções de contas (`aba.financeiro.honorarios`). */
+  tela_antiga?: string
 }
 
 const f = (nome: string, modulo: Ferramenta['modulo'], nivel: Nivel, setor: Ferramenta['setor'], resto: Partial<Ferramenta> = {}): Ferramenta => ({ nome, modulo, nivel, setor, ...resto })

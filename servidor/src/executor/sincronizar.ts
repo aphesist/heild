@@ -1,4 +1,4 @@
-import { classeDaTabela, JANELA_DIAS, nomesTabelas, podeLerLinha, projetarParaCliente, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { classeDaTabela, JANELA_DIAS, nomesTabelas, podeLerLinha, projetarLinha, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { paraJson, type Tx } from '../banco/pg.ts'
 import { colunasDe } from './colunas.ts'
@@ -35,7 +35,6 @@ export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promi
 export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[] } = {}): Promise<Fotografia> {
   const classes = o.classes?.length ? o.classes : ([1, 2] as Classe[])
   const escopo = await escopoDaSessao(tx, sessao)
-  const cliente = sessao.ctx.ator.tipo === 'pessoa_cliente'
   const colunas = await colunasDe(tx)
   const tabelas: Fotografia['tabelas'] = {}
   const removidas: Fotografia['removidas'] = []
@@ -59,7 +58,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
-      if (podeLerLinha(escopo, t, l)) visiveis.push(cliente ? projetarParaCliente(t, l) : l)
+      if (podeLerLinha(escopo, t, l)) visiveis.push(projetarLinha(escopo, t, l))
       else if (o.desde != null) removidas.push({ tabela: t, id: l.id })
     }
     tabelas[t] = visiveis
