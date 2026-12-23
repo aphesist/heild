@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -137,18 +138,44 @@ describe('o que o portal identifica', () => {
     const { d, ao_cliente } = await capturar(guia, { como: 'portal', cnpj: '11222333000181' })
     await cadastro(CNPJ)
     expect(ao_cliente).toBe('apos_conferencia')
-    expect(d).toMatchObject({ ...espera, arq: { ...espera.arq, conferencia_detalhe: { cnpj_de_outra_empresa: true } } })
+    expect(d).toMatchObject({ ...espera, arq: { ...espera.arq, conferencia_detalhe: { cnpj_de_outro: 'empresa' } } })
     expect(await avisos(d.id)).toBe(1)
-    // A filial da mesma empresa dentro do arquivo não é outra empresa; na página do portal, o CNPJ tem de ser o do cadastro.
-    await cadastro('12.345.678/0002-76')
-    const { d: filial } = await capturar(guia, { como: 'portal', cnpj: '12345678000276' })
-    const { d: matriz } = await capturar(guia, DO_PORTAL)
-    await cadastro(CNPJ)
-    expect(filial).toMatchObject({ visivel_ao_cliente: true })
-    expect(matriz).toMatchObject(espera)
-    expect([await avisos(filial.id), await avisos(matriz.id)]).toEqual([0, 0])
     expect((await ferramenta(m.app, adm, 'documento.registrar', { envio_id: 'env-x', identificacao: DO_PORTAL })).corpo.codigo).toBe('ENTRADA_INVALIDA')
     expect((await daExtensao('documento.registrar', { envio_id: 'env-x', origem_portal: portal, identificacao: { ...DO_PORTAL, confirmado: true } })).corpo.codigo).toBe('ENTRADA_INVALIDA')
+  })
+
+  it('matriz e filial: a guia de uma nunca aparece sozinha à outra', async () => {
+    const FILIAL = '12.345.678/0002-76'
+    const guiaCom = (nome: string, ...cnpjs: string[]) => {
+      const arq = path.join(m.exemplos, nome)
+      execFileSync('python3', ['-c', "import sys; sys.path.insert(0, sys.argv[1]); from exemplos import pdf; open(sys.argv[2], 'wb').write(pdf(['Documento de Arrecadacao do Simples Nacional - DAS', *['CNPJ: ' + c for c in sys.argv[3:]], 'Periodo de Apuracao: Outubro/2026', 'Data de Vencimento: 20/11/2026', 'Valor Total do Documento 1.234,56']))", path.resolve(import.meta.dirname, '../../trabalhadores/documentos/testes'), arq, ...cnpjs])
+      return readFile(arq)
+    }
+    const daFilial = await guiaCom('das-filial.pdf', FILIAL)
+    const dasDuas = await guiaCom('das-duas.pdf', CNPJ, FILIAL)
+    const [c3] = await banco()`select documento from cliente where escritorio_id = ${ESC} and id = 'c3'`
+    const doC3 = (cnpj: string) => banco()`update cliente set documento = ${cnpj} where escritorio_id = ${ESC} and id = 'c3'`
+    const de = (cnpj_de_outro: string) => ({ ...espera, arq: { ...espera.arq, conferencia_detalhe: { cnpj_de_outro } } })
+    // A filial não é cliente do escritório: a raiz igual não prova que é do mesmo cliente.
+    const { d: sozinha } = await capturar(daFilial, DO_PORTAL)
+    expect(sozinha).toMatchObject(de('empresa'))
+    // Com o CNPJ do cadastro ao lado, e sem outro cliente no meio, aparece.
+    expect((await capturar(dasDuas, DO_PORTAL)).d).toMatchObject({ tipo: 'guia', visivel_ao_cliente: true })
+    try {
+      await doC3(FILIAL)
+      const { d: errada } = await capturar(daFilial, DO_PORTAL)
+      const { d: citada } = await capturar(dasDuas, DO_PORTAL)
+      const { d: matriz } = await capturar(guia, { como: 'portal', cnpj: '12345678000276' }, { cliente_id: 'c3' })
+      for (const d of [errada, citada, matriz]) {
+        expect(d).toMatchObject(de('cliente'))
+        expect(await avisos(d.id)).toBe(1)
+      }
+      // Cada uma no seu cliente aparece.
+      expect((await capturar(daFilial, { como: 'portal', cnpj: '12345678000276' }, { cliente_id: 'c3' })).d).toMatchObject({ cliente_id: 'c3', visivel_ao_cliente: true })
+      expect((await capturar(guia, DO_PORTAL)).d).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: true })
+    } finally {
+      await doC3(String(c3!.documento))
+    }
   })
 })
 

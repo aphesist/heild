@@ -293,8 +293,8 @@ Os testes estão em `servidor/test/e2-quarta-revisao.test.ts` (bloco "sexta leit
 
 - o CNPJ da página é o do cadastro do cliente, conferido no registro e de novo depois da leitura;
 - ele foi registrado como guia e o leitor também o reconheceu como guia;
-- o CNPJ dentro do arquivo, se há algum, é da mesma empresa (mesma raiz: a filial serve aqui, mas o CNPJ da página tem de ser o do cadastro, inteiro). As duas últimas condições são um aperto desta entrega, de acordo com a coordenação.
-  Quando a guia só traz CNPJ de outra empresa, Administradores e Gestores recebem um aviso, seja qual for o modo como o cliente foi identificado: é o sinal do clique no cliente errado;
+- o CNPJ dentro do arquivo, se há algum, é o do cadastro, **inteiro**, e nenhum outro é de outro cliente do escritório. A mesma raiz não basta: matriz e filial podem ser clientes diferentes, e o cadastro ainda não diz quando são o mesmo. As duas últimas condições são um aperto desta entrega, de acordo com a coordenação.
+  Quando a guia não traz o CNPJ do cadastro, ou traz o de outro cliente, Administradores e Gestores recebem um aviso, seja qual for o modo como o cliente foi identificado: é o sinal do clique no cliente errado. Custo: a guia da filial paga pelo CNPJ da matriz espera uma pessoa;
 - os mesmos bytes não vieram de um e-mail não confirmado, e ninguém o escondeu nem mudou nesse meio tempo.
 
 Entre a conferência e a leitura ele continua escondido; se o leitor não o lê, espera uma pessoa. Folha e holerite esperam sempre, mesmo quando a extensão diz que é guia, e depois de confirmados só os vê quem tem a área de folha. Nos que esperam, mudar de pasta, mostrar ou enviar antes de confirmar não adianta, e o que uma pessoa escondeu continua escondido depois de confirmado. A resposta do registro traz `ao_cliente`: `apos_conferencia`, `espera_confirmacao` ou `nunca` (a pasta do tipo não é visível ao cliente). O teste é `servidor/test/e2-captura.test.ts`.

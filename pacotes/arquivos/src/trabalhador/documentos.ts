@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mesmaRaizDeCnpj, mesmoCnpj, normalizarCnpj, regraDoDocumento, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
+import { mesmoCnpj, normalizarCnpj, regraDoDocumento, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
 import type { Tx } from '@heild/processos'
 import type { Base } from '../ambiente.ts'
 import { ErroConector } from '../armazenamento/contrato.ts'
@@ -156,13 +156,13 @@ export async function ler(b: Base, j: JobDocumento) {
     const r = await carregarDocumento(tx, j.documento_id, true)
     if (!r || r.arq.leitura_estado !== 'pendente') return
     const l = lido?.leitura
-    const deOutra = await guiaDeOutraEmpresa(tx, r.doc, r.arq, l)
-    const confirmada = !deOutra && (await capturaSeConfirma(tx, r.doc, r.arq, l))
-    if (deOutra) {
-      await tx`update documento_arquivo set conferencia_detalhe = coalesce(conferencia_detalhe, '{}'::jsonb) || '{"cnpj_de_outra_empresa":true}'::jsonb where id = ${doc.id}`
+    const deOutro = await cnpjDeOutro(tx, r.doc, r.arq, l)
+    const confirmada = !deOutro && (await capturaSeConfirma(tx, r.doc, r.arq, l))
+    if (deOutro) {
+      await tx`update documento_arquivo set conferencia_detalhe = coalesce(conferencia_detalhe, '{}'::jsonb) || ${tx.json({ cnpj_de_outro: deOutro })} where id = ${doc.id}`
       await notificar(tx, {
         id: `nt-captura-${doc.id}`, papeis: ['administrador', 'gestor'], titulo: 'Guia capturada pode ser de outro cliente',
-        corpo: 'O CNPJ dentro de uma guia guardada pela extensão não é o do cliente escolhido. Ela está escondida do cliente. Confirme de quem é em Documentos.',
+        corpo: `${deOutro === 'cliente' ? 'Uma guia guardada pela extensão traz o CNPJ de outro cliente do escritório.' : 'O CNPJ dentro de uma guia guardada pela extensão não é o do cliente escolhido.'} Ela está escondida do cliente. Confirme de quem é em Documentos.`,
       })
     }
     if (confirmada) r.arq = { ...r.arq, conferencia: null, conferencia_detalhe: null, visibilidade_forcada: null, visibilidade_motivo: null, visibilidade_por: null }
@@ -203,7 +203,7 @@ export async function ler(b: Base, j: JobDocumento) {
       extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: falha ? 'falhou' : 'lida', ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : outraArea ? { tipo_sugerido: lidoComo, triar: true } : {}) })} where id = ${doc.id}`
     await b.eventos.gravar(tx, sistema(j.escritorio_id), {
       setor, nome: 'documento.registrar_leitura', ferramenta: 'documento.registrar_leitura', nivel: 'executar', resultado: 'ok', texto: falha ? `Não conseguiu ler ${nomeNaTrilha({ ...doc, tipo })}: ${falha}` : `Leu ${nomeNaTrilha({ ...doc, tipo })}`, cliente_id: doc.cliente_id, resultado_ref: doc.id,
-      argumentos_resumo: { ...(deOutra ? { cnpj_de_outra_empresa: true } : {}), ...(confirmada ? { captura: 'o CNPJ do portal é o do cliente', visivel_ao_cliente: visivel } : {}), origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0, a_conferir: l?.extrato?.lancamentos.filter((y) => y.conferir).length ?? 0, linhas_descartadas: l?.extrato?.descartadas.reduce((s, y) => s + y.linhas, 0) ?? 0 },
+      argumentos_resumo: { ...(deOutro ? { cnpj_de_outro: deOutro } : {}), ...(confirmada ? { captura: 'o CNPJ do portal é o do cliente', visivel_ao_cliente: visivel } : {}), origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0, a_conferir: l?.extrato?.lancamentos.filter((y) => y.conferir).length ?? 0, linhas_descartadas: l?.extrato?.descartadas.reduce((s, y) => s + y.linhas, 0) ?? 0 },
     })
     // O gatilho que classifica a competência (B2) espera o documento já com o texto lido. Só o que
     // chegou por envio: a primeira varredura traz o arquivo inteiro do escritório de uma vez. E nunca o
@@ -217,21 +217,31 @@ export async function ler(b: Base, j: JobDocumento) {
 /**
  * A captura da extensão aparece sozinha ao cliente só quando nada depende da palavra de quem clicou: o CNPJ
  * da página do portal é o do cadastro do cliente (conferido aqui de novo), o arquivo foi registrado e lido
- * como guia, e o CNPJ dentro dele, se há algum, é da mesma empresa. O que uma pessoa já decidiu fica.
+ * como guia, e nenhum CNPJ dentro dele aponta para outro (`cnpjDeOutro`). O que uma pessoa já decidiu fica.
  */
 async function capturaSeConfirma(tx: Tx, doc: L, arq: L, l: Lido['leitura'] | undefined): Promise<boolean> {
   const i = arq.conferencia_detalhe?.identificacao
   if (arq.conferencia !== 'captura' || arq.visibilidade_por !== 'sistema' || i?.como !== 'portal' || arq.suspeita_mensagem_id || doc.arquivado_em) return false
-  if (doc.tipo !== 'guia' || l?.tipo !== 'guia' || l.confianca < 0.8) return false
+  if (doc.tipo !== 'guia' || l?.tipo !== 'guia' || l.confianca < 0.8 || l.campos.cnpjs.length >= 20) return false // 20 é o teto da leitura: pode faltar algum.
   const [cliente] = await tx`select documento from cliente where id = ${doc.cliente_id}`
   return mesmoCnpj(i.cnpj, cliente?.documento)
 }
 
-/** A guia capturada só traz CNPJ de outra empresa: o clique no cliente errado, que ninguém veria na fila sem olhar. */
-async function guiaDeOutraEmpresa(tx: Tx, doc: L, arq: L, l: Lido['leitura'] | undefined): Promise<boolean> {
-  if (arq.conferencia !== 'captura' || !l?.campos.cnpjs.length || (doc.tipo !== 'guia' && l.tipo !== 'guia')) return false
+/**
+ * O CNPJ dentro da guia capturada aponta para outro? É o clique no cliente errado, que ninguém veria na fila
+ * sem olhar. `empresa`: há CNPJ e nenhum é o do cadastro, inteiro. A mesma raiz não basta: matriz e filial
+ * podem ser clientes diferentes, e o cadastro não diz quando são o mesmo. `cliente`: um deles é o de outro
+ * cliente do escritório, mesmo com o do cadastro ao lado.
+ */
+async function cnpjDeOutro(tx: Tx, doc: L, arq: L, l: Lido['leitura'] | undefined): Promise<'empresa' | 'cliente' | null> {
+  if (arq.conferencia !== 'captura' || !l?.campos.cnpjs.length || (doc.tipo !== 'guia' && l.tipo !== 'guia')) return null
   const [cliente] = await tx`select documento from cliente where id = ${doc.cliente_id}`
-  return normalizarCnpj(cliente?.documento) !== null && !l.campos.cnpjs.some((x) => mesmaRaizDeCnpj(x, cliente!.documento))
+  const alheios = l.campos.cnpjs.filter((x) => !mesmoCnpj(x, cliente?.documento))
+  if (alheios.length) {
+    const [outro] = await tx`select 1 from cliente where id is distinct from ${doc.cliente_id} and upper(regexp_replace(documento, '[^0-9A-Za-z]', '', 'g')) = any(${alheios}) limit 1`
+    if (outro) return 'cliente'
+  }
+  return normalizarCnpj(cliente?.documento) !== null && alheios.length === l.campos.cnpjs.length ? 'empresa' : null
 }
 
 /** O nome sem os sinais que grudam as palavras (`guia_das-10.pdf` → `guia das 10 pdf`). */
