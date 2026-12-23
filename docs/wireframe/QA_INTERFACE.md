@@ -48,25 +48,25 @@ Cada linha: tela, problema, print, correção, prioridade. Os prints são do `qa
 | --- | --- | --- | --- | --- |
 | ~~I-1~~ | ~~Implantações em G com 2 linhas: 64% vazio~~ | — | Resolvido pela base: a altura segue o conteúdo | — |
 | ~~I-2~~ | ~~KPIs P com título truncado~~ | — | Resolvido pela base: título do P em duas linhas | — |
-| I-3 | Time (chat): bolha com "Enviar ao cliente" e anexos estoura a largura no celular | `inicio_time--390.png` | Ações do cartão de documento em linha própria abaixo do nome no celular | B |
-| I-4 | Toasts empilhados (até 2) cobrem ~25% da tela no celular e o campo de resposta no CRM em 1024 | `crm_conversas--390.png`, `crm_conversas--1024.png` | Toaster: no máximo 1 visível no celular, acima do menu inferior, e desviar do campo de resposta | A |
-| I-5 | Visão geral em 1024 e 768: a Linha do tempo termina 216px acima do Time agora (fim desalinhado) | `inicio_visao--1024.png` | Em `padraoDoPapel`: Time agora em M (só os orbs) no papel Administrador, ou a Linha do tempo antes de Pendências | C |
-| I-6 | Prazos (M) desce para depois do calendário em 1024 (a grade evita o vão ao lado do calendário) | `inicio_visao--1024.png` | Se Prazos tem de ficar no topo: em L (três números na largura de quatro colunas) quando a grade tem 4 colunas, ou como quinto KPI em P | C |
+| ~~I-3~~ | ~~Time (chat): bolha com "Enviar ao cliente" e anexos estoura a largura no celular~~ | — | Conferido em 390: cartão de documento e ações cabem na bolha | — |
+| ~~I-4~~ | ~~Toasts empilhados (até 2) cobrem ~25% da tela no celular e o campo de resposta no CRM em 1024~~ | — | Um aviso por vez no celular, acima do menu e do campo (`--desvio-campo`); na WF-QA-A o Assistente e o Time também registram o campo | — |
+| ~~I-5~~ | ~~Visão geral em 1024 e 768: a Linha do tempo termina 216px acima do Time agora (fim desalinhado)~~ | — | Feito na UI-1 e conferido: fim das colunas alinhado em 1024 e 768 | — |
+| ~~I-6~~ | ~~Prazos (M) desce para depois do calendário em 1024 (a grade evita o vão ao lado do calendário)~~ | — | Feito na UI-1 e conferido: Prazos no topo em 4 e 6 colunas | — |
 
 ### Painel A/B/C (S02, S03, S04)
 
 | # | Problema | Print | Correção proposta | Prior. |
 | --- | --- | --- | --- | --- |
-| P-1 | Ações: altura já segue o conteúdo; falta a forma única e os tamanhos M e L | `painel_obrigacoes_cliente_c1--1440.png` | X-4 | B |
+| ~~P-1~~ | ~~Ações: altura já segue o conteúdo; falta a forma única e os tamanhos M e L~~ | — | Forma única: linha de ação com ícone, verbo e selo. Um tamanho só (G), porque a altura segue a lista e em M os selos quebrariam | — |
 | ~~P-2~~ | ~~Widgets G com pouco conteúdo de exemplo (Clientes por estado, Campanha do IRPF, Fila de assinatura…)~~ | — | Resolvido pela base: o card tem a altura do conteúdo, estado vazio em uma célula | — |
 | ~~P-3~~ | ~~Celular: XL de lista com 600px e 35–40% ocupado~~ | — | Resolvido pela base | — |
-| P-4 | Gestão: "Moldes das trilhas" com coluna esticada e 125px vazios dentro de Processos | `painel_gestao_cliente_todos--1440.png` | Os dois blocos em pilha única, ou a lista de moldes ocupar a altura | C |
-| P-5 | DP com cliente: selo "4 dias · S-2200 até 22/11" vaza do card no celular; campo "Empregado do termo" com 40px de largura no tablet | `painel_dp_cliente_c1--390.png`, `painel_dp_cliente_c1--768.png` | `Contagem` com `flex-wrap`; o campo em linha própria abaixo de `md` | B |
-| P-6 | Obrigações: matriz obrigação × cliente com 7+ colunas em G | `painel_obrigacoes_cliente_todos--1024.png` | XL com `larguraMinima` (colunas × 6rem) | B |
+| ~~P-4~~ | ~~Gestão: "Moldes das trilhas" com coluna esticada e 125px vazios dentro de Processos~~ | — | Moldes das trilhas numa linha só no topo de Processos, com a lista à vista ao escolher | — |
+| ~~P-5~~ | ~~DP com cliente: selo "4 dias · S-2200 até 22/11" vaza do card no celular; campo "Empregado do termo" com 40px de largura no tablet~~ | — | Selo que desce de linha e campo na largura do card abaixo de `md` | — |
+| ~~P-6~~ | ~~Obrigações: matriz obrigação × cliente com 7+ colunas em G~~ | — | Semana da carteira em XL, com rolagem lateral esmaecida quando há mais de sete obrigações | — |
 | ~~P-7~~ | ~~Abas do Painel rolam de lado no celular sem indicar~~ | — | Resolvido pela base: borda esmaecida (`esmaecer-lados`) | — |
-| P-8 | Kanban no celular dentro do card (cartão sobre coluna sobre widget); colunas de ~250px | `painel_contabil_cliente_todos--390.png` | No celular, "Abrir quadro" em gaveta larga; no widget, a contagem por etapa | C |
-| P-9 | Fim desalinhado (sobra de mais de uma célula na última faixa) | Gestão `painel_gestao_cliente_todos--1440.png` (Relatórios, 256px); DP carteira `painel_dp_cliente_todos--1440.png` (Relatórios, 180px) e `--1024` (Ações, 192px); Societário com cliente `painel_societario_cliente_c1--1440.png` (Documentos, 200px) | Ordem em `padroes.ts`: o widget curto do fim vai para junto de outro curto (ex.: Gestão `… atalhos:M relatorios:M fase3:M acoes:G tarefas:XL`; DP carteira `relatorios:M` antes de `acoes:G`). Conferir em 1440 e 1024 | C |
-| P-10 | "Pedir ao <integrante>" em M corta as sugestões (passa do teto) | `painel_fiscal_cliente_todos--1440.png` (Pedir ao Fiscal) | G, ou no fim do arranjo (como no Contábil da carteira), onde ganha a altura que pede | C |
+| ~~P-8~~ | ~~Kanban no celular dentro do card (cartão sobre coluna sobre widget); colunas de ~250px~~ | — | Mantido o quadro com colunas de toque inteiras e a borda esmaecida; o cartão move com toque longo, mouse ou teclado | — |
+| ~~P-9~~ | ~~Fim desalinhado (sobra de mais de uma célula na última faixa)~~ | — | Ordem de `padroes.ts` revista em Gestão, DP e Societário | — |
+| ~~P-10~~ | ~~"Pedir ao <integrante>" em M corta as sugestões (passa do teto)~~ | — | "Pedir ao integrante" em G | — |
 
 ### CRM e comunicação interna (S05)
 
@@ -82,10 +82,10 @@ Cada linha: tela, problema, print, correção, prioridade. Os prints são do `qa
 
 | # | Problema | Print | Correção proposta | Prior. |
 | --- | --- | --- | --- | --- |
-| T-1 | Meu tempo: a coluna larga acaba em ~690px e a lateral vai até ~1360px: 671px de vão sob "Onde foi o meu dia" (1440 e 1024) | `timesheet_meu--1440.png` | "O que meus integrantes fizeram" para a coluna larga, abaixo de "Onde foi o meu dia"; a lateral fica com Lançar à mão, Extensão e Contestações | A |
-| T-2 | Confirmações: 420px vazios sob a lista do dia | `timesheet_confirmacoes--1440.png` | Lateral `lg:sticky lg:top-0 self-start`, ou resumo em faixa em cima e lista em largura inteira | A |
-| T-3 | Equipe e Rentabilidade em 1024: tudo em uma coluna, gráfico de 3 barras com 600px | `timesheet_equipe--1024.png` | Gráfico de captura em M ao lado do "por que a cobertura não é maior" a partir de `lg` | B |
-| T-4 | "Lançar tempo" três vezes na mesma tela (cabeçalho, card "Lançar tempo à mão" e o botão dele) | `timesheet_meu--1440.png` | Uma ação, uma forma: o botão do cabeçalho abre o lançamento; o card vira o formulário sem repetir o título no botão ("Salvar") | B |
+| ~~T-1~~ | ~~Meu tempo: a coluna larga acaba em ~690px e a lateral vai até ~1360px: 671px de vão sob "Onde foi o meu dia" (1440 e 1024)~~ | — | Conferido: integrantes na coluna larga | — |
+| ~~T-2~~ | ~~Confirmações: 420px vazios sob a lista do dia~~ | — | Conferido: lateral presa ao topo ao rolar | — |
+| ~~T-3~~ | ~~Equipe e Rentabilidade em 1024: tudo em uma coluna, gráfico de 3 barras com 600px~~ | — | Conferido em 1024: gráfico ao lado do porquê; filtros em linhas equilibradas | — |
+| ~~T-4~~ | ~~"Lançar tempo" três vezes na mesma tela (cabeçalho, card "Lançar tempo à mão" e o botão dele)~~ | — | Conferido: um "Lançar tempo" só, no cabeçalho; "Repetir os de ontem" no topo da gaveta | — |
 
 ### Financeiro (S07)
 
@@ -195,3 +195,19 @@ Parada a pedido do coordenador (a abordagem mudou para um UI Lab de componentes 
 **Não rodado ainda:** `npm run build` e a suíte (s09, s09b, s10 e as outras). O typecheck (`tsc -b`) está limpo. Nada foi registrado no DECISOES.md.
 
 **O que descobri e pode ir para o UI Lab:** o `Bloco` do app do cliente tinha padding e espaço diferentes da `Caixa` (p-3.5 e gap-2); o aviso do app ficava em cima do menu inferior; as faixas de chips do app não usavam o padrão de faixa que rola de lado; os diálogos das telas usavam 20, 24 e 28px para o mesmo papel. Esses quatro valem como componente (cartão do app, aviso, faixa de chips, diálogo) e não como correção por tela.
+
+## 8. Sessão WF-QA-A (Início, Painel, Tarefas e trilhas, Timesheet, comunicação interna): fechada
+
+**23/12/2026 · branch `wf-qa-a`.** Os itens I, P e T acima estão fechados. X-1 e X-2 não têm ocorrência no grupo (a regra de raios barra no build); X-3 e X-4, resolvidos no grupo.
+
+@@CONTAGEM@@
+
+**O que os prints mostraram e o detector não via** (virou regra quando dava):
+
+- O botão Chat cobria o microfone e o "enviar" do Assistente em 768 e 1024: regra nova, controle coberto.
+- Carteira do Horizonte com "c4" no lugar do nome, linhas sem cliente e "legal · · interno": regra nova, `dado-cru`; a semente só entra com os clientes que o escritório tem.
+- "0 vencidas" ao lado de uma obrigação "atrasada": contador e selo passam a usar o mesmo prazo.
+- "Lançar" fora da tela no celular, empurrado por "Repetir os de ontem".
+- "Ver tudo" em widget que já mostrava tudo; escolhas com o desenho do navegador no meio das do sistema (14 trocadas); selo com o ícone colado na borda.
+
+**Ficou para a coordenação** (componente compartilhado): lista em [entregas/WF-QA-A.md](entregas/WF-QA-A.md).

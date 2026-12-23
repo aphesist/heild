@@ -27,7 +27,17 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 | `toque` | alvo menor que 44px com toque (390 e 768), contando a área invisível e o rótulo |
 | `contraste` | texto abaixo de 4,5:1 (3:1 no texto grande), com o fundo real atrás (camadas, transparência, gradiente na altura do elemento e opacidade); controles desabilitados não contam (WCAG) |
 | `vao` | widget com mais da metade do corpo vazia, card vazio, célula vazia no meio da grade de widgets |
+| `dado-cru` | id no lugar do nome ("c4"), `undefined`, `NaN`, data inválida ou separador dobrado ("· ·") à vista |
+| `sobreposicao` (controle coberto) | botão, link ou campo coberto por outro que flutua (o botão Chat sobre o "enviar"), só onde rolar não resolve |
 | `fora-do-card` | texto, botão, selo ou campo que passa da borda do card (ou da tela) |
+
+### O que mudou no script com a onda 2 (WF-QA-A e WF-QA-B)
+
+- **Telas reais com volume:** `--variantes=cen:<nome>` abre o escritório de demonstração com o cenário aplicado, só em memória. O nome é a quantidade (`i0`, `i1`, `i3`, `i15`, `i50`, `i200`) e o que mais variar: `tl` texto longo, `ts` texto sem espaço, `ve` valores extremos, `dv` datas vencidas, `oa` opcionais ausentes; `:escuro` no fim troca o modo. Cada módulo registra as suas entidades em `nucleo/semente/cenarios/`.
+- **Rotas de detalhe** (`lib/rotas-qa.cjs`): fichas, gavetas e subvisões entram com um passo depois do endereço (`#/timesheet/meu#lancar`). Passo que não existe na variante (a ficha de um item com zero itens) sai em `semPasso`; passo que quebra sai inteiro no relatório.
+- **`QA_NAVEGADORES=<n>`** muda quantos navegadores rodam juntos. Foto que não sai no tempo é tentada de novo e fica em `semFoto`, sem derrubar a rodada.
+- **`role="slider"`** (o canto do widget) não conta como alvo de toque pequeno: a área invisível tem 44px e a alternativa está no menu.
+- **`qa-grade.cjs`:** a manipulação direta dos widgets, gesto por gesto.
 
 ## O que as rodadas acharam e o que mudou na raiz
 

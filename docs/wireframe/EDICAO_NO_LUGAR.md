@@ -32,6 +32,12 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
   - BPO: SLA, janela e escalonamento, ficha da empresa, limiares, alçada e teto do WhatsApp, capacidade, convidados e procedimentos.
   - Financeiro: régua, política de inadimplência e tabela de avulsos.
   - Memória do integrante.
+  - Painel (WF-QA-A): ficha do cliente (contatos, rotina de entrega e demais valores), configuração de captura das Notas, resumo fiscal, digitação do Societário, lista mensal do Contábil, mover e reclassificar documento.
+  - Tarefas e trilhas: prazo e responsável, na lista, na ficha e na trilha.
+  - Timesheet: o lançamento manual (na ficha dele, com as versões), configurações do módulo, tempos padrão e equivalências com o core.
+  - Início: configurar integrante.
+- **Decisão com argumentos na ficha da tarefa.** É o mesmo cartão do chat (`CartaoNaTarefa`): os argumentos ligados à ação se corrigem ali e o botão vira "Aprovar com a correção".
+- **Ficam em formulário de propósito** (não são edição de um valor): o que cria versão com vigência (custo-hora, perfil, declarações estaduais), a decisão que ensina o integrante (corrigir a classificação e o de-para, calibrar), a contestação, a proposta e toda criação.
 - **Feedforward**, com a regra primeiro e o serviço simulado de IA depois. Está no chat do Assistente, no chat com cada integrante e em "Pedir ao integrante":
   - a regra acha cliente (por CNPJ, nome ou palavra marcante), competência, setor (pelas palavras do mapa), valor e prazo, sem esperar rede;
   - o serviço simulado completa só o que faltou: nome parecido na carteira, cliente da tela, setor do integrante;
@@ -44,6 +50,21 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
   - "Integrante sugere" no CRM: a sugestão aparece no compositor, no lugar do campo, com o que vem da conversa (nome de quem escreve, imposto citado, anexo recebido, assunto do e-mail) e lacunas para o resto: guia (competência e prazo; vencimento e valor quando já saiu; qual imposto quando a mensagem não diz), documento recebido (qual documento, entre os do cliente; competência e prazo), notas (competência e prazo), admissão, intimação, pedido de opinião, lead e o resto (prazo; assunto quando não há). Toda sugestão termina com "algo a acrescentar", opcional. O Enviar só libera sem lacuna obrigatória e diz o motivo ("Faltam duas lacunas"). "Editar como texto" leva o rascunho preenchido para o campo; "Descartar" volta ao campo de antes. O que sai é texto puro, pelo mesmo envio de sempre.
 - **WhatsApp com o cliente:** não mudou (as bolhas e o canal são os de sempre).
 
+## Editar painel por manipulação direta (`components/widgets/`)
+
+As alças aparecem ao passar o mouse, no foco ou depois do toque longo: não é preciso entrar num modo. "Organizar" continua como o lugar de ver tudo de uma vez, adicionar e restaurar o padrão. Tudo grava na hora e tem "Desfazer", inclusive restaurar.
+
+| Gesto | Mouse | Toque (tablet) | Celular | Teclado e leitor de tela |
+| --- | --- | --- | --- | --- |
+| Mover | puxar pela alça de cima | toque longo e arrastar | menu do widget ("Mover para antes", "Mover para depois") | pegar na alça, setas, soltar; Esc devolve. Anuncia que pegou e a posição ("posição 3 de 12") |
+| Mudar o tamanho | puxar o canto: encaixa nos tamanhos que o widget aceita | igual | menu do widget | setas no canto (`role="slider"`, com o valor lido) |
+| Esconder | menu do widget | igual | igual | igual; o foco vai para o widget vizinho |
+| Adicionar, restaurar | Organizar | igual | igual | igual; Esc conclui |
+
+No celular o arrasto não existe de propósito: o toque longo brigaria com a rolagem da página.
+
+`scripts/qa-grade.cjs` faz cada gesto com mouse, toque e teclado na Visão geral de verdade, desfaz e confere a ordem.
+
 ## QA
 
 `app/scripts/qa-edicao.cjs` abre o seletor de cada tipo no Lab em 390 (toque), 768 (toque) e 1440. Cada tipo roda com texto curto, muito longo e sem espaço, com poucas opções e com o dobro, e com o gatilho no meio do texto e no canto da tela. Em cada caso, confere:
@@ -55,7 +76,7 @@ O desenho que entra no design system está na proposta 7 de [PROPOSTAS_DESIGN_SY
 - se Esc fecha e devolve o foco;
 - se há erro no console.
 
-Rodada final: 198 casos, nenhuma falha. A rodada anterior achou que a folha de baixo não devolvia o foco ao valor, o que foi corrigido no kit.
+Rodada final (WF-QA-A, com hora, limpar na data e cor livre): @@EDICAO@@ casos, nenhuma falha. A rodada anterior achou que a folha de baixo não devolvia o foco ao valor, o que foi corrigido no kit.
 
 Também foram corrigidos no kit, durante a conversão:
 
@@ -64,6 +85,6 @@ Também foram corrigidos no kit, durante a conversão:
 
 ## Em aberto
 
-- **Esperando o dono.** A manipulação direta no "Editar painel" (pergunta (b)). O "Editar painel" segue como estava. As lacunas do "integrante sugere" no CRM (pergunta (a)) foram decididas e entraram.
-- **Ainda em gaveta de edição.** Alçadas de aprovação e NFS-e do escritório (Financeiro), e a decisão com argumentos na ficha da tarefa.
+- **Ainda em gaveta de edição.** Alçadas de aprovação e NFS-e do escritório (Financeiro), da trilha WF-QA-B.
+- **Esperando a coordenação.** No kit: o aviso com "Desfazer" (z-60) cobre o "Aplicar" do seletor (z-50) quando os dois caem no canto de baixo.
 - **Dado perdido.** O interruptor "Travar estas regras" (time padrão) nunca era gravado e saiu junto com a gaveta. Se for para existir, precisa de um campo no modelo de dados.

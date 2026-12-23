@@ -1438,3 +1438,48 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `theme/temas.ts` (areia-700 no claro da fábrica), `theme/variaveis.ts` (`comContraste` também sobre o `texto_suave` definido pelo tema).
 - **Situação:** (1) aprovada; (2) decidida pelo coordenador.
+
+#### 2026-12-23 · WF-QA-A · Edição no lugar também na manipulação do painel
+
+- **Decisão:** as alças do widget (mover em cima, tamanho no canto, menu nos três pontos) aparecem ao passar o mouse, no foco ou no toque longo, sem entrar num modo; "Organizar" fica para adicionar, ver tudo de uma vez e restaurar. No celular não há arrasto: o menu do widget move e muda o tamanho. Tudo tem "Desfazer", inclusive restaurar o padrão.
+- **Por quê:** é a regra do adendo (o valor se muda onde está). No celular o toque longo brigaria com a rolagem da página.
+- **Telas e ações:** Início › Visão geral e todas as abas do Painel.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/widgets/{grade,widget}.tsx`, `components/widgets/tipos.ts`, `index.css`.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-A · O que é edição no lugar e o que continua formulário
+
+- **Decisão:** mudar um valor é sempre no lugar. Continua em formulário o que não é mudar um valor: criar, propor, contestar, o que nasce como versão com vigência (custo-hora, perfil, declarações estaduais) e a decisão que ensina o integrante (corrigir de-para e classificação, calibrar). Gavetas que só juntam ajustes (Timesheet, tempos padrão, integrante) ficam sem "Salvar": cada valor grava sozinho.
+- **Por quê:** essas ações pedem vários campos coerentes entre si e um motivo; gravar campo a campo criaria versões pela metade.
+- **Telas e ações:** ficha do cliente, Notas (configuração de captura), Societário (digitação), Contábil (lista mensal), documentos, Tarefas e trilhas, Timesheet, integrante.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum (`telas/painel/ajustes.tsx` é do grupo).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-A · Seletor de hora, limpar na data e cor livre no kit
+
+- **Decisão:** `ValorEditavel` ganha o tipo `hora` (aceita "8", "830", "8h30"), `limpar` na data e na competência (o botão leva o nome do que fica no lugar, por exemplo "Fora do paralelo") e `livre` na cor.
+- **Por quê:** eram as três peças que faltavam para tirar as últimas gavetas de edição; pedido da coordenação nesta onda.
+- **Telas e ações:** Timesheet (início e fim do lançamento, janelas de trabalho). `limpar` e a cor livre estão no Lab, prontos para as telas de BPO e de tema.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/kit/valor-editavel/*`, `lab/fichas-edicao.tsx`.
+- **Situação:** decidida pela coordenação (as peças); o desenho segue na proposta 7 do design system.
+
+#### 2026-12-23 · WF-QA-A · Dado de demonstração não aparece em outro escritório
+
+- **Decisão:** a semente de uma coleção (certificados, acessos, licenças, notas) só entra com os clientes que o escritório tem; a Folha da carteira também. Sem nenhum, o widget mostra o vazio com o próximo passo. Obrigação sem prazo legal conta pelo prazo interno em todos os lugares (contador, ordem e selo), e obrigação aberta sem competência aparece em qualquer competência.
+- **Por quê:** o Horizonte mostrava "c4" no lugar do nome, linhas sem cliente e "0 vencidas" ao lado de uma obrigação "atrasada".
+- **Telas e ações:** Painel › Societário, Notas, DP e Obrigações na visão de carteira.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `dados/s02/colecao.ts`.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-A · O botão Chat sobe acima do campo no Assistente e no Time
+
+- **Decisão:** Assistente e Time registram a altura do campo de escrever em `--desvio-campo`, como o CRM já fazia; o botão Chat e os avisos ficam acima dele.
+- **Por quê:** em 1024 e 768 o botão cobria o microfone, a ajuda e o enviar. O detector passou a acusar controle coberto.
+- **Telas e ações:** Início › Assistente e Time.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `telas/Plataforma.tsx` (uma condição), `telas/AssistenteTela.tsx`, `telas/TimeTela.tsx`.
+- **Situação:** proposta.
