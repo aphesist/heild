@@ -23,7 +23,8 @@ export const marcaDaLinha = (tabela: string, id: string) => createHash('sha256')
 
 export interface Fotografia {
   tabelas: Partial<Record<NomeTabela, Record<string, unknown>[]>>
-  removidas: { tabela: string; marca: string }[]
+  /** Com a versão da saída: não vence a linha que voltou depois. */
+  removidas: { tabela: string; marca: string; versao: number }[]
   /** As tabelas vieram inteiras: o que o navegador tinha não vale mais. */
   completa: boolean
   versao: number
@@ -138,7 +139,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
       if (podeLerLinha(escopo, t, l)) visiveis.push(projetarLinha(escopo, t, l))
-      else if (o.desde != null) removidas.push({ tabela: t, marca: marcaDaLinha(t, l.id) })
+      else if (o.desde != null) removidas.push({ tabela: t, marca: marcaDaLinha(t, l.id), versao: Number(l.versao_linha ?? 0) })
     }
     tabelas[t] = visiveis
   }
@@ -146,7 +147,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     const apagadas = (await tx`select tabela, id, versao_linha from remocao where versao_linha > ${o.desde}`) as unknown as { tabela: string; id: string; versao_linha: number }[]
     for (const r of apagadas) {
       versao = Math.max(versao, Number(r.versao_linha))
-      removidas.push({ tabela: r.tabela, marca: marcaDaLinha(r.tabela, r.id) })
+      removidas.push({ tabela: r.tabela, marca: marcaDaLinha(r.tabela, r.id), versao: Number(r.versao_linha) })
     }
   }
   return { tabelas, removidas, completa, versao, classes }

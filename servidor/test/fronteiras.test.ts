@@ -17,7 +17,7 @@ const linhas = (t: string, gravar: object[], remover: object[] = []) => operacao
 const sinc = async (t: string, q = '') => {
   const r = await app.inject({ method: 'GET', url: `/v1/sincronizar${q}`, headers: { authorization: `Bearer ${t}` } })
   expect(r.statusCode).toBe(200)
-  return r.json() as { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; marca: string }[]; completa: boolean; versao: number }
+  return r.json() as { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; marca: string; versao: number }[]; completa: boolean; versao: number }
 }
 
 beforeAll(async () => {
@@ -212,7 +212,7 @@ describe('quem perde o acesso', () => {
     await banco()`update tarefa set titulo = titulo || ' (dp)' where escritorio_id = ${ESC} and id = (select id from tarefa where escritorio_id = ${ESC} and setor_id = 'dp' and status = 'a_fazer' order by id limit 1)`
     const [t] = await banco()`select id from tarefa where escritorio_id = ${ESC} and setor_id = 'dp' and status = 'a_fazer' order by id limit 1`
     const delta = await sinc(rafael, `?desde=${versao}`)
-    expect(delta.removidas).toContainEqual({ tabela: 'tarefa', marca: marcaDaLinha('tarefa', t.id) })
+    expect(delta.removidas).toContainEqual({ tabela: 'tarefa', marca: marcaDaLinha('tarefa', t.id), versao: expect.any(Number) })
     expect(JSON.stringify(delta)).not.toContain(`"${t.id}"`)
   })
 })

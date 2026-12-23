@@ -117,6 +117,13 @@ export interface OpcoesChamada {
   chave?: string
 }
 
+/** Linha que sai da tela, com a versão da saída. */
+interface Saida {
+  tabela: NomeTabela
+  id: Id
+  versao: number
+}
+
 const rotuloDe = (c: Comando) => (c.tipo === 'ferramenta' ? c.ferramenta : c.tipo === 'operacao' ? c.operacao : 'linhas')
 
 /** O que o adaptador expõe além do Adaptador (para a captura instalada pelos repositórios e para o useConsulta). */
@@ -220,10 +227,15 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    * valor velho). Elas esperam em `adiadas` e entram quando o último comando da linha é respondido.
    * E nada volta no tempo: uma leitura pedida antes pode chegar depois da resposta da edição seguinte.
    * `versao_linha` vem de uma sequência só, que nunca recua (nem ao restaurar a demonstração).
+   * A linha que sai segue a mesma regra: a saída atrasada não apaga a que voltou depois (desfazer),
+   * e a leitura de antes da saída não traz de volta a que saiu.
    */
   const adiadas = new Map<string, { tabela: NomeTabela; linha: Registro }>()
+  const saidas = new Map<string, Saida>()
+  const sairam = new Map<string, number>()
+  const esquecerPendencias = () => [adiadas, saidas, sairam].forEach((m) => m.clear())
   const versaoDa = (l: Registro) => Number((l as Registro & { versao_linha?: number }).versao_linha ?? 0)
-  const aplicar = (escritorio: Id, linhas: { tabela: NomeTabela; linha: Registro }[], removidas: { tabela: NomeTabela; id: Id }[]) => {
+  const aplicar = (escritorio: Id, linhas: { tabela: NomeTabela; linha: Registro }[], removidas: Saida[]) => {
     if (banco?.escritorioId !== escritorio) return
     const naFila = new Set(lerFila(escritorio).flatMap((x) => x.toca ?? []))
     const todas = new Map(adiadas)
@@ -232,28 +244,46 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const antes = todas.get(k)
       if (!antes || versaoDa(l.linha) >= versaoDa(antes.linha)) todas.set(k, l)
     }
-    for (const x of removidas) todas.delete(chaveLinha(x.tabela, x.id))
+    const saem = new Map(saidas)
+    for (const x of removidas) saem.set(chaveLinha(x.tabela, x.id), x)
     adiadas.clear()
+    saidas.clear()
+    const fora: Saida[] = []
+    for (const [k, x] of saem) {
+      if (naFila.has(k)) {
+        saidas.set(k, x)
+        continue
+      }
+      const chegou = todas.get(k)?.linha
+      const naTela = banco.obter(x.tabela, x.id) as Registro | undefined
+      if (Math.max(chegou ? versaoDa(chegou) : 0, naTela ? versaoDa(naTela) : 0) > x.versao) continue
+      todas.delete(k)
+      sairam.set(k, x.versao)
+      fora.push(x)
+    }
     const prontas: { tabela: NomeTabela; linha: Registro }[] = []
     for (const [k, l] of todas) {
       const naTela = banco.obter(l.tabela, l.linha.id) as Registro | undefined
+      // Menor, não igual: quem só perdeu o acesso à linha pode voltar a lê-la sem ela ter mudado.
+      if (versaoDa(l.linha) < (sairam.get(k) ?? 0)) continue
       if (naFila.has(k)) adiadas.set(k, l)
       else if (!naTela || versaoDa(l.linha) >= versaoDa(naTela)) prontas.push(l)
     }
-    banco.aplicarDoServidor(prontas, removidas)
+    banco.aplicarDoServidor(prontas, fora)
   }
   /** As linhas do cache que as marcas do servidor reconhecem (`marcaDaLinha`, em `sincronizar.ts`). */
-  const reconhecer = async (marcas: { tabela: string; marca: string }[]): Promise<{ tabela: NomeTabela; id: Id }[]> => {
-    const por = new Map<string, Set<string>>()
-    for (const m of marcas) por.set(m.tabela, (por.get(m.tabela) ?? new Set()).add(m.marca))
-    const achadas: { tabela: NomeTabela; id: Id }[] = []
+  const reconhecer = async (marcas: { tabela: string; marca: string; versao: number }[]): Promise<Saida[]> => {
+    const por = new Map<string, Map<string, number>>()
+    for (const m of marcas) por.set(m.tabela, (por.get(m.tabela) ?? new Map<string, number>()).set(m.marca, m.versao))
+    const achadas: Saida[] = []
     for (const [tabela, daTabela] of por) {
       const t = tabela as NomeTabela
       const ids = new Set([...((banco?.ler(t) ?? []) as Registro[]).map((l) => l.id), ...[...adiadas.values()].filter((l) => l.tabela === t).map((l) => l.linha.id)])
       await Promise.all(
         [...ids].map(async (id) => {
           const resumo = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${t}\n${id}`))
-          if (daTabela.has([...new Uint8Array(resumo)].map((b) => b.toString(16).padStart(2, '0')).join(''))) achadas.push({ tabela: t, id })
+          const versao = daTabela.get([...new Uint8Array(resumo)].map((b) => b.toString(16).padStart(2, '0')).join(''))
+          if (versao !== undefined) achadas.push({ tabela: t, id, versao })
         }),
       )
     }
@@ -261,7 +291,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   }
   const linhasDaResposta = (r: Record<string, unknown>) => ({
     linhas: Object.entries((r.linhas ?? {}) as Record<string, Registro[]>).flatMap(([tabela, ls]) => ls.map((linha) => ({ tabela: tabela as NomeTabela, linha }))),
-    removidas: Object.entries((r.removidas ?? {}) as Record<string, string[]>).flatMap(([tabela, ids]) => ids.map((id) => ({ tabela: tabela as NomeTabela, id }))),
+    removidas: Object.entries((r.removidas ?? {}) as Record<string, string[]>).flatMap(([tabela, ids]) => ids.map((id) => ({ tabela: tabela as NomeTabela, id, versao: Number(r.versao ?? 0) }))),
   })
 
   /** Quanto esperar quando o servidor pede calma (429): até a hora que ele diz, no máximo um minuto. */
@@ -369,7 +399,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     if (!tabelas.escritorio?.length) return null
     versoes.set(escritorio, Number(r.json.versao ?? 0))
     leitorSincronizado = chaveDoLeitor()
-    adiadas.clear()
+    esquecerPendencias()
     // Classe 3: o que já estava no cache fica (é histórico consultado), mais a página mais recente.
     const quentes = await aquecer(escritorio)
     for (const t of Object.keys(LISTA_DA_TABELA) as NomeTabela[]) {
@@ -401,7 +431,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           if (foto && banco?.escritorioId === escritorio) banco.recarregarDe(foto)
           return
         }
-        const removidas = await reconhecer((r.json.removidas ?? []) as { tabela: string; marca: string }[])
+        const removidas = await reconhecer((r.json.removidas ?? []) as { tabela: string; marca: string; versao: number }[])
         versoes.set(escritorio, Math.max(desde, Number(r.json.versao ?? desde)))
         const tabelas = (r.json.tabelas ?? {}) as Record<string, Registro[]>
         aplicar(
@@ -466,9 +496,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
             if (banco?.escritorioId !== escritorio) continue
             if (evento === 'acesso') pedirDelta(escritorio)
             if (evento !== 'mudanca' || !dados) continue
-            const m = JSON.parse(dados) as { tabela: NomeTabela; ids: Id[]; versao: number; marcas?: string[] }
+            const m = JSON.parse(dados) as { tabela: NomeTabela; ids: Id[]; versao: number; marcas?: { marca: string; versao: number }[] }
             if (classeDaTabela(m.tabela) === 3) {
-              if (m.marcas) void reconhecer(m.marcas.map((marca) => ({ tabela: m.tabela, marca }))).then((ls) => banco?.escritorioId === escritorio && banco.aplicarDoServidor([], ls))
+              if (m.marcas) void reconhecer(m.marcas.map((x) => ({ tabela: m.tabela, ...x }))).then((ls) => aplicar(escritorio, [], ls))
               for (const o of ouvintesConsulta) o(m.tabela)
             } else pedirDelta(escritorio)
           }
@@ -513,7 +543,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       // Restaurar a demonstração: o servidor semeia com o mesmo código da semente e devolve o escritório.
       geracao.set(escritorioId, (geracao.get(escritorioId) ?? 0) + 1)
       guardarFila(escritorioId, [])
-      adiadas.clear()
+      esquecerPendencias()
       // A escrita que já estava a caminho termina antes (a fila para depois dela, pela geração):
       // senão ela corre junto com a restauração e espera a trava do escritório (com a API longe
       // do banco, passa do teto de trava e volta 500).
@@ -657,7 +687,7 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
     )
   }
 
-  const tocadas = (marcas: MarcaEscrita[]) => [...new Set(marcas.filter((m) => m.linha).map((m) => chaveLinha(m.tabela, m.linha!.id)))]
+  const tocadas = (marcas: MarcaEscrita[]) => [...new Set(marcas.map((m) => chaveLinha(m.tabela, m.linha?.id ?? m.removido!)))]
 
   const embrulhar = (repo: Record<string, unknown>, caminho: string, proprios = false) => {
     const metodos = new Set<string>()

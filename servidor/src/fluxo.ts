@@ -152,7 +152,7 @@ export class Fluxo {
       for (const c of e.conexoes) c.escopo = await noEscritorio(this.sql, { sub: c.sessao.claims.sub, escritorio_id: esc }, (tx) => escopoDaSessao(tx, c.sessao))
     }
     for (const c of e.conexoes) {
-      const porTabela = new Map<string, { ids: string[]; marcas?: string[]; versao: number }>()
+      const porTabela = new Map<string, { ids: string[]; marcas?: { marca: string; versao: number }[]; versao: number }>()
       for (const m of mudancas) {
         // Linha excluída não diz mais de que setor era: vai a marca, que só reconhece quem tinha a linha.
         const removida = 'removida' in m
@@ -160,8 +160,8 @@ export class Fluxo {
         if (!removida && (!l || !podeLerLinha(c.escopo, m.tabela, l))) continue
         const chave = removida ? `${m.tabela}\u0000-` : m.tabela
         const g = porTabela.get(chave) ?? { ids: [], versao: 0, ...(removida ? { marcas: [] } : {}) }
-        const [lista, valor] = g.marcas ? [g.marcas, marcaDaLinha(m.tabela, m.id)] : [g.ids, m.id]
-        if (!lista.includes(valor)) lista.push(valor)
+        if (g.marcas) g.marcas.push({ marca: marcaDaLinha(m.tabela, m.id), versao: m.versao })
+        else if (!g.ids.includes(m.id)) g.ids.push(m.id)
         g.versao = Math.max(g.versao, m.versao)
         porTabela.set(chave, g)
       }

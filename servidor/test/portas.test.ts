@@ -66,13 +66,20 @@ describe('sincronização por versão', () => {
     await ferramenta(app, adm, 'tarefa.atualizar', { tarefa_id: t.id, campos: { titulo: 'Título mudado para o delta' } })
     // Convite pode ser excluído de vez (exclusao: 'definitiva'): a exclusão aparece no delta.
     const [cv] = await banco()`select id from convite where escritorio_id = 'esc-andrade' order by id limit 1`
-    if (cv) expect((await ferramenta(app, adm, 'convite.excluir', { convite_id: cv.id })).status).toBe(200)
+    const saiu = cv && (await ferramenta(app, adm, 'convite.excluir', { convite_id: cv.id }))
+    if (saiu) expect([saiu.status, saiu.corpo.removidas]).toEqual([200, { convite: [cv.id] }])
     const delta = (await app.inject({ method: 'GET', url: `/v1/sincronizar?desde=${versao}`, headers: { authorization: `Bearer ${adm}` } })).json()
     expect(delta.tabelas.tarefa.map((x: { id: string }) => x.id)).toEqual([t.id])
     expect(delta.tabelas.cliente).toEqual([])
     // Evento é classe 3 (B5): nunca vem no sincronizar; a tela lê por consulta paginada.
     expect(delta.tabelas.evento).toBeUndefined()
-    if (cv) expect(delta.removidas).toContainEqual({ tabela: 'convite', marca: marcaDaLinha('convite', cv.id) })
+    if (cv) {
+      const saida = delta.removidas.find((x: { marca: string }) => x.marca === marcaDaLinha('convite', cv.id))
+      expect(saida).toMatchObject({ tabela: 'convite', versao: expect.any(Number) })
+      // A resposta traz a maior versão da transação (o evento vem depois da exclusão): nunca menor que a da saída.
+      expect(saida.versao).toBeGreaterThan(versao)
+      expect(saiu.corpo.versao).toBeGreaterThanOrEqual(saida.versao)
+    }
     expect(delta.versao).toBeGreaterThan(versao)
   })
 })

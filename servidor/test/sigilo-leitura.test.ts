@@ -15,7 +15,7 @@ import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 const app = api()
 const ESC = 'esc-andrade'
-type Foto = { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; marca: string }[]; versao: number }
+type Foto = { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; marca: string; versao: number }[]; versao: number }
 const sinc = async (t: string, q = ''): Promise<Foto> => {
   const r = await app.inject({ method: 'GET', url: `/v1/sincronizar${q}`, headers: { authorization: `Bearer ${t}` } })
   expect(r.statusCode).toBe(200)
@@ -171,7 +171,7 @@ describe('Financeiro do escritório', () => {
     const [c] = await banco()`update cobranca set atualizado_em = now() where escritorio_id = ${ESC} and id = (select id from cobranca where escritorio_id = ${ESC} order by id limit 1) returning id`
     const f = await sinc(rafael, `?desde=${versao}`)
     expect(f.tabelas.cobranca).toEqual([])
-    expect(f.removidas).toContainEqual({ tabela: 'cobranca', marca: marcaDaLinha('cobranca', c.id) })
+    expect(f.removidas).toContainEqual({ tabela: 'cobranca', marca: marcaDaLinha('cobranca', c.id), versao: expect.any(Number) })
     expect(JSON.stringify(f)).not.toContain(c.id)
   })
 })

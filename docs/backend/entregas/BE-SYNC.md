@@ -375,6 +375,7 @@ Fechada antes de qualquer sessão de cliente ou dado real, menos o que está em 
 ### O id do que a pessoa não lê
 
 - **`removidas`, na sincronização, e a exclusão no SSE levam uma marca:** o SHA-256 da tabela e do id. O navegador compara com as linhas que já tem. A resposta de uma escrita continua com o id, porque ali é o que a própria pessoa apagou.
+- **A saída leva a versão,** na leitura, no SSE e na resposta da escrita. A que chega atrasada não apaga a linha que voltou depois, e a leitura de antes da exclusão não traz de volta a que saiu. Antes, apagar e desfazer em seguida podia deixar a tela errada.
 - `eventos` e `evento_id` só voltam a quem pode ler o evento. O app do cliente recebe a lista vazia.
 - **Limite:** a marca não é segredo. Quem adivinhar um id confirma que a linha saiu, e a quantidade de marcas aparece.
 
@@ -427,19 +428,21 @@ Confirmado, e só no `npm run app` (React de desenvolvimento). Depois de recarre
 
 ### Resultado dos testes
 
-Contra o Postgres local. Depois do último commit de correção (`item_fila`, linha nova do cliente e API aberta à rede) repeti o servidor, a B2 e 8 dos 18 scripts no modo `api` (369 checagens, 0 falhas); os outros números são da árvore anterior a ele:
+Contra o Postgres local, na segunda leva:
 
 | Conjunto | Resultado | Referência da B5 |
 | --- | --- | --- |
-| Tela, modo `api` | 18 de 18 scripts, 868 checagens, 0 falhas | s01 a s10 inteiros |
+| Tela, modo `api` | 19 de 19 scripts, 880 checagens, 0 falhas | s01 a s10 inteiros |
 | Tela, modo local | 17 de 17 scripts, 812 checagens, 0 falhas | |
 | `qa-edicao.cjs` | 198 casos, 0 falhas | |
-| Servidor | 249 passaram, 2 pulados (precisam da nuvem) | 146 |
+| Servidor | 269 passaram, 2 pulados (precisam da nuvem) | 146 |
 | B2 / B3 | 38 / 78 | 38 / 78 |
 | Agente local (`test:e4b`) | 22 passaram, 1 pulado | veio com o #62 |
 | Fontes públicas (`test:abertos`) | 80 | veio com o #59 |
 
-Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 76, s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, `api-tela-ligada` 55 (só no `api`). Typecheck, lint, build, `contratos:conferir` e `conferir:escrita` limpos.
+Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 76, s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, `api-tela-ligada` 59 e `identidade-da-sessao` 8 (só no `api`). Typecheck, lint, build, `contratos:conferir` e `conferir:escrita` limpos.
+
+O modo local, o `qa-edicao`, a B2, a B3, o agente e as fontes rodaram antes do último conserto (a versão na exclusão), que só muda o adaptador `api` e o servidor. Um intermitente do `s09` no modo `api` (cancelar convite e desfazer) levou a esse conserto; depois dele o script passou 9 vezes seguidas.
 
 ### Fora de `app/`
 

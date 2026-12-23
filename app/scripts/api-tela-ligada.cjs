@@ -308,6 +308,67 @@ let pagina = null
   ok((await p.getByText('ativa', { exact: true }).count()) > 0, `uma leitura velha que chega atrasada não desfaz a edição (${presos} presas)`)
   await p.unrouteAll({ behavior: 'ignoreErrors' })
 
+  /* ---------- 7b. Apagar e desfazer, com a leitura de antes chegando depois ---------- */
+  const email = `volta-${vez}@exemplo.com.br`
+  const convite = p.locator(`[data-convite="${email}"]`)
+  const noBanco = (n) => ate(async () => (await sql`select 1 from convite where destino = ${email}`).length, (x) => x === n)
+  /** Prende a primeira leitura que serve até `soltar`; as outras, que já trazem a verdade, só chegam depois da conferência. */
+  const prender = async (serve) => {
+    let abrir
+    const aberto = new Promise((r) => (abrir = r))
+    const c = { presas: 0, entregues: 0 }
+    await p.route(/\/v1\/sincronizar\?.*desde=/, async (rota) => {
+      const r = await rota.fetch().catch(() => null)
+      if (!r) return
+      if (serve(await r.json()) && ++c.presas === 1) await aberto
+      else await new Promise((ok) => setTimeout(ok, 6000))
+      await rota.fulfill({ response: r }).catch(() => {})
+      c.entregues++
+    })
+    return {
+      c,
+      presa: () => ate(async () => c.presas, (n) => n > 0, 8000),
+      soltar: async () => {
+        abrir()
+        await ate(async () => c.entregues, (n) => n > 0, 5000)
+        await espera(400)
+        await p.unrouteAll({ behavior: 'ignoreErrors' })
+      },
+    }
+  }
+  const cancelar = async () => {
+    await convite.getByRole('button', { name: 'Cancelar' }).click()
+    await p.getByRole('dialog').last().getByRole('button', { name: 'Cancelar convite', exact: true }).click()
+  }
+  await p.goto(`${base}#/config/usuarios`)
+  await espera(1500)
+  const daCriacao = await prender((f) => (f.tabelas.convite ?? []).some((x) => x.destino === email))
+  await p.getByRole('button', { name: 'Convidar' }).first().click()
+  await p.getByRole('dialog').getByRole('button', { name: 'Recepção' }).click()
+  await p.getByRole('dialog').getByLabel('Nome').fill('Vera Volta')
+  await p.getByRole('dialog').getByLabel('E-mail').fill(email)
+  await p.getByRole('dialog').getByRole('button', { name: 'Enviar convite' }).click()
+  await noBanco(1)
+  await daCriacao.presa()
+  await cancelar()
+  await noBanco(0)
+  await espera(500)
+  await daCriacao.soltar()
+  ok(daCriacao.c.presas > 0 && (await convite.count()) === 0, 'a leitura de antes da exclusão não traz de volta o que a pessoa apagou')
+  await p.getByRole('button', { name: 'Desfazer' }).first().click()
+  await noBanco(1)
+  await espera(1500)
+  const daSaida = await prender((f) => f.removidas.some((x) => x.tabela === 'convite'))
+  await cancelar()
+  await daSaida.presa()
+  await p.getByRole('button', { name: 'Desfazer' }).first().click()
+  await noBanco(1)
+  await espera(500)
+  await daSaida.soltar()
+  ok(daSaida.c.presas > 0 && (await convite.count()) === 1, 'a exclusão que chega atrasada não apaga o que o desfazer trouxe de volta')
+  await p.goto(`${base}#/timesheet/meu`)
+  await visivel(p.getByRole('button', { name: 'Pausar' }), 10000)
+
   /* ---------- 8. Limite de taxa não perde a escrita ---------- */
   const chaves = []
   await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
