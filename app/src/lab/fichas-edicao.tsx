@@ -258,9 +258,9 @@ function FichaCentralAprovacoes({ p }: { p: ParamsLab }) {
   const itens = todos.filter((i) => !decididos[i.cartao.id])
   const registro = Object.entries(decididos)
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]">
-      {/* A mesma peça da folha (direita no computador, inteira no celular), numa moldura do tamanho dela. */}
-      <div data-vitrine className="bg-popover text-popover-foreground shadow-campo rounded-cartao flex h-[44rem] max-h-[80dvh] min-w-0 flex-col border">
+    <div className="flex w-full max-w-[32rem] flex-col gap-4">
+      {/* A mesma peça da folha (direita no computador, inteira no celular), numa moldura da largura dela; a altura segue o conteúdo até o teto. */}
+      <div data-vitrine className="bg-popover text-popover-foreground shadow-campo rounded-cartao flex max-h-[min(44rem,80dvh)] min-w-0 flex-col border">
         <div className="flex flex-col gap-1 border-b p-4">
           <p className="font-semibold">Aprovações</p>
           <p className="text-muted-foreground text-sm">Tudo o que os integrantes prepararam e espera a sua decisão. Decidir aqui vale no chat, no sino e na Visão geral.</p>
