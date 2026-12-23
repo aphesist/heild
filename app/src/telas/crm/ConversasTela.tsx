@@ -25,7 +25,7 @@ import {
   WarningIcon,
   XIcon,
 } from '@phosphor-icons/react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useItemNaRota } from '@/nucleo/rotas'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -49,6 +49,9 @@ import { useTabela } from '@/nucleo/react'
 import { assinar, useBloqueados, useCfgAtendimento } from './s05/config'
 import { DialogoAgendar, DialogoAutorizacao, DialogoLigarCliente, DialogoMover, exportarConversa, SimulacaoAtendimento } from './s05/acoes'
 import { CalendarPlusIcon, DownloadSimpleIcon, EnvelopeOpenIcon, FlaskIcon, ArrowsDownUpIcon, SealCheckIcon } from '@phosphor-icons/react'
+import { useDesvioCampo } from '@/lib/desvio-campo'
+import { RascunhoComLacunas, lacunasEmBranco, numeroPorExtenso, type ParteRascunho, type QualquerValor } from '@/components/kit'
+import { sugestaoDoIntegrante, textoDaSugestao } from './s05/sugestao'
 
 type Visao = 'sem' | 'minhas' | 'setor' | 'todas'
 
@@ -80,14 +83,14 @@ function Prazo({ c, compacto }: { c: ConversaCrm; compacto?: boolean }) {
     icone = <HourglassIcon className="size-3" />
   } else if (c.prazoMin < 0) {
     texto = compacto ? `−${-c.prazoMin} min` : `estourou há ${-c.prazoMin} min`
-    classe = 'bg-destructive/12 text-destructive'
+    classe = 'bg-destructive/12 text-foreground'
     icone = <WarningIcon weight="fill" className="size-3" />
   } else {
     texto = c.prazoMin < 60 ? `${c.prazoMin} min` : `${Math.floor(c.prazoMin / 60)} h`
     if (c.prazoMin <= 15) classe = 'bg-warning/15 text-foreground'
   }
   return (
-    <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums whitespace-nowrap', classe)}>
+    <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums whitespace-nowrap', classe)}>
       {icone}
       {texto}
     </span>
@@ -158,7 +161,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
 
   return (
     <div className="h-full px-2 pb-2 sm:px-4 sm:pb-4">
-      <div className="bg-surface shadow-painel flex h-full overflow-hidden rounded-[24px] sm:rounded-[34px]">
+      <div className="bg-surface shadow-painel flex h-full overflow-hidden rounded-campo sm:rounded-painel">
         {/* Lista */}
         <section aria-label="Lista de conversas" className={cn('flex w-full shrink-0 flex-col border-r md:w-80 lg:w-96', aberta && !largo && 'hidden')}>
           <div className="flex flex-col gap-2 p-3 pb-2">
@@ -182,7 +185,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                   )}
                 >
                   {r}
-                  <span className={cn('tabular-nums', id === 'sem' && porVisao.sem.length ? 'text-destructive' : 'text-muted-foreground')}>{porVisao[id].length}</span>
+                  <span className={cn('tabular-nums', id === 'sem' && porVisao.sem.length ? 'text-destructive-text' : 'text-muted-foreground')}>{porVisao[id].length}</span>
                 </button>
               ))}
             </div>
@@ -226,7 +229,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                 </Menu>
               )}
             </div>
-            <div className="text-muted-foreground flex items-center justify-between px-1 text-[11px]">
+            <div className="text-muted-foreground flex items-center justify-between px-1 text-xs">
               {clienteId ? (
                 <button
                   type="button"
@@ -248,7 +251,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
               )}
             </div>
           </div>
-          <AreaRolagem className="area-rolagem-dupla flex-1 px-2 pb-2">
+          <AreaRolagem className="flex-1 px-2 pb-2">
             <ul className="flex flex-col gap-0.5">
               {lista.map((c) => (
                 <li key={c.id}>
@@ -256,7 +259,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                     type="button"
                     onClick={() => setAbertaId(c.id)}
                     aria-current={aberta?.id === c.id || undefined}
-                    className={cn('flex w-full cursor-pointer flex-col gap-1 rounded-[16px] px-3 py-2.5 text-left transition-colors', aberta?.id === c.id ? 'bg-raised shadow-cartao' : 'hover:bg-raised/60')}
+                    className={cn('flex w-full cursor-pointer flex-col gap-1 rounded-lg px-3 py-2.5 text-left transition-colors', aberta?.id === c.id ? 'bg-raised shadow-cartao' : 'hover:bg-raised/60')}
                   >
                     <span className="flex items-center gap-2">
                       <span className={cn('min-w-0 flex-1 truncate text-sm', c.naoLidas ? 'font-semibold' : 'font-medium')}>{c.lead ? `Lead · ${c.pessoa.contato}` : c.cliente}</span>
@@ -269,11 +272,11 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                     </span>
                     <span className="flex items-center gap-1.5 text-xs">
                       <IconeCanal canal={c.canal} className="text-muted-foreground" />
-                      <span className={cn('min-w-0 flex-1 truncate', c.naoLidas ? 'text-foreground' : 'text-muted-foreground')}>{loja.estado.digitando[c.id] ? <em className="text-success not-italic">digitando…</em> : c.previa}</span>
-                      {c.naoLidas ? <span className="bg-destructive text-background flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums">{c.naoLidas}</span> : null}
+                      <span className={cn('min-w-0 flex-1 truncate', c.naoLidas ? 'text-foreground' : 'text-muted-foreground')}>{loja.estado.digitando[c.id] ? <em className="text-success-text not-italic">digitando…</em> : c.previa}</span>
+                      {c.naoLidas ? <span className="bg-destructive text-destructive-foreground flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums">{c.naoLidas}</span> : null}
                     </span>
-                    <span className="text-muted-foreground flex items-center gap-1.5 text-[11px]">
-                      <span className={cn(!c.responsavel && c.status !== 'resolvida' && 'text-warning font-medium')}>{c.responsavel ?? (c.status === 'resolvida' ? '' : 'sem responsável')}</span>
+                    <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                      <span className={cn(!c.responsavel && c.status !== 'resolvida' && 'text-warning-text font-medium')}>{c.responsavel ?? (c.status === 'resolvida' ? '' : 'sem responsável')}</span>
                       <span className="ml-auto">{rotuloStatus[c.status]}</span>
                     </span>
                   </button>
@@ -308,7 +311,9 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
           largo && <div className="text-muted-foreground flex flex-1 items-center justify-center text-sm">Escolha uma conversa.</div>
         )}
 
-        {aberta && lateralFixa && <Lateral c={aberta} tarefas={tarefas} onAbrirLead={onAbrirLead} className="area-rolagem-dupla w-80 shrink-0 overflow-y-auto border-l pb-24" />}
+        {aberta && lateralFixa && <AreaRolagem className="w-80 shrink-0 border-l pb-24">
+            <Lateral c={aberta} tarefas={tarefas} onAbrirLead={onAbrirLead} />
+          </AreaRolagem>}
       </div>
       {aberta && !lateralFixa && (
         <Sheet open={lateral} onOpenChange={setLateral}>
@@ -317,7 +322,9 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
               <SheetTitle>{aberta.cliente ?? 'Lead'}</SheetTitle>
               <SheetDescription>O cadastro de quem escreve, projetado na conversa.</SheetDescription>
             </SheetHeader>
-            <Lateral c={aberta} tarefas={tarefas} onAbrirLead={onAbrirLead} className="area-rolagem-dupla overflow-y-auto" />
+            <AreaRolagem className="flex-1">
+              <Lateral c={aberta} tarefas={tarefas} onAbrirLead={onAbrirLead} />
+            </AreaRolagem>
           </SheetContent>
         </Sheet>
       )}
@@ -347,6 +354,8 @@ function Conversa({
   conversas: ConversaCrm[]
   onMover: (ids: string[], destino: string) => void
 }) {
+  // O campo de escrever fica no canto de baixo: o botão Chat e os avisos sobem a altura dele (--desvio-campo).
+  const refCampo = useDesvioCampo()
   const [modo, setModo] = useState<'responder' | 'nota'>('responder')
   // D-34: o anexo guarda o cliente do documento, para conferir o CNPJ antes de enviar.
   const [anexoDoc, setAnexoDoc] = useState<{ nome: string; clienteId?: string | null } | null>(null)
@@ -366,6 +375,13 @@ function Conversa({
   const [canal, setCanal] = useState<CanalCrm>(c.canal)
   const [resumoAberto, setResumoAberto] = useState(true)
   const [escrevendo, setEscrevendo] = useState(false)
+  // Sugestão do integrante com lacunas (fase 6): fica no lugar do campo até virar texto, ser enviada ou descartada.
+  const [sugestao, setSugestao] = useState<{ partes: ParteRascunho[]; valores: Record<string, QualquerValor | undefined> } | null>(null)
+  const refTexto = useRef<HTMLTextAreaElement>(null)
+  const refSugestao = useRef<HTMLDivElement>(null)
+  const idMotivo = useId()
+  const comSugestao = modo === 'responder' && !!sugestao
+  const faltamLacunas = comSugestao ? lacunasEmBranco(sugestao.partes, sugestao.valores) : 0
   const [respondidas, setRespondidas] = usePersistente<string[]>('crm.respondidas', [])
   const fim = useRef<HTMLDivElement>(null)
   const eu = useSessao().usuario.nome
@@ -382,37 +398,41 @@ function Conversa({
 
   const assumir = (prefixo = '') => onAtualizar((x) => (x.responsavel === eu ? x : { ...x, responsavel: eu, status: 'em_atendimento', naoLidas: 0, itens: [...x.itens, marco(`${eu} assumiu${prefixo}`)] }))
 
-  // O integrante do setor prepara a resposta (demonstração): escreve e deixa no campo para você revisar e enviar.
+  // O integrante do setor prepara a resposta (demonstração, fase 6): o que vem da conversa entra como texto; o que ele
+  // não sabe (prazo, valor, competência, qual documento) fica em branco. Você preenche, revisa e envia.
   const sugerir = () => {
     setEscrevendo(true)
-    const ultima = [...c.itens].reverse().find((i) => i.tipo === 'mensagem' && i.de === 'cliente') as Extract<ItemConversa, { tipo: 'mensagem' }> | undefined
-    const pergunta = `${ultima?.texto ?? ''} ${ultima?.audio?.transcricao ?? ''}`
-    const corpo = /iss|guia|imposto|das\b/i.test(pergunta)
-      ? 'a guia do ISS de outubro já está pronta: vence dia 20 e o valor é R$ 4.812,40. Mandei pelo app agora; qualquer dúvida, me chama.'
-      : /admi|funcion|contrat/i.test(pergunta)
-        ? 'já abrimos as admissões. Para seguir, preciso de RG, CPF, CTPS e o exame admissional de cada um; pode mandar por aqui ou pelo app.'
-        : /nota|xml|cancel/i.test(pergunta)
-          ? 'recebi. Vou conferir a nota no portal e te confirmo ainda hoje se precisa reemitir.'
-          : 'recebi sua mensagem. Já estou vendo com o setor e te retorno ainda hoje.'
-    // Pensa e escreve no campo aos poucos, como quem digita; você revisa antes de enviar.
     window.setTimeout(() => {
       setModo('responder')
-      const final = `Oi, ${primeiroNome}! ${corpo}`
-      const palavras = final.split(' ')
-      let n = 0
-      const t = window.setInterval(() => {
-        n += 1
-        setTexto(palavras.slice(0, n).join(' '))
-        if (n >= palavras.length) {
-          window.clearInterval(t)
-          setEscrevendo(false)
-        }
-      }, 70)
+      setSugestao({ partes: sugestaoDoIntegrante(c, docsDoCliente.map((d) => d.nome_arquivo)).partes, valores: {} })
+      setEscrevendo(false)
     }, 1600)
   }
 
+  // Quando a sugestão chega, o foco vai para a primeira lacuna (o botão "integrante sugere" sai de cena).
+  const chegouSugestao = !!sugestao
+  useEffect(() => {
+    const caixa = refSugestao.current
+    if (chegouSugestao) (caixa?.querySelector<HTMLElement>('.lacuna') ?? caixa?.querySelector<HTMLElement>('button'))?.focus()
+  }, [chegouSugestao])
+
+  const focarCampo = () => window.requestAnimationFrame(() => refTexto.current?.focus())
+  const descartarSugestao = () => {
+    setSugestao(null)
+    focarCampo()
+  }
+  // Preenchida, a sugestão vira texto livre no campo, para seguir editando.
+  const sugestaoParaTexto = () => {
+    if (!sugestao) return
+    setTexto(textoDaSugestao(sugestao.partes, sugestao.valores))
+    setSugestao(null)
+    focarCampo()
+  }
+
   const enviar = () => {
-    const t0 = texto.trim()
+    // Com a sugestão aberta, sai o texto puro dela (sem marcação de lacuna), e só sem lacuna obrigatória em branco.
+    if (comSugestao && faltamLacunas > 0) return
+    const t0 = (comSugestao ? textoDaSugestao(sugestao.partes, sugestao.valores) : texto).trim()
     if (!t0) return
     if (cnpjErrado) {
       lojaConv.toastErro('Envio bloqueado: o CNPJ do documento não é o da empresa desta conversa (D-34).')
@@ -457,6 +477,7 @@ function Conversa({
     }
     setTexto('')
     setAnexo(null)
+    if (comSugestao) setSugestao(null)
   }
 
   const tom = (t: 'formal' | 'direto' | 'amigável' | 'para leigo') => {
@@ -476,7 +497,7 @@ function Conversa({
   return (
     <section aria-label="Conversa" className="flex min-w-0 flex-1 flex-col">
       {/* Cabeçalho */}
-      <header className="flex flex-col gap-2 border-b px-3 pt-3 pb-2.5 sm:px-5">
+      <header className="flex flex-col gap-2 border-b px-4 pt-3 pb-2.5 sm:px-5">
         <div className="flex items-start gap-2">
           {!largo && (
             <Button size="icon-sm" variant="ghost" onClick={onVoltar} aria-label="Voltar à lista">
@@ -743,11 +764,11 @@ function Conversa({
       </header>
 
       {/* Histórico */}
-      <AreaRolagem className="area-rolagem-dupla flex-1 px-3 py-4 sm:px-5">
+      <AreaRolagem className="flex-1 px-4 pt-4 pb-16 sm:px-5">
         <div className="mx-auto flex max-w-3xl flex-col gap-3">
           {c.resumo && (
-            <div className="bg-sunken/70 rounded-[14px] px-3 py-2 text-sm">
-              <button type="button" onClick={() => setResumoAberto((v) => !v)} className="text-muted-foreground flex w-full cursor-pointer items-center gap-1.5 text-[11px]">
+            <div className="bg-sunken/70 rounded-md px-3 py-2 text-sm">
+              <button type="button" onClick={() => setResumoAberto((v) => !v)} className="text-muted-foreground flex w-full cursor-pointer items-center gap-1.5 text-xs">
                 <SparkleIcon className="size-3.5" /> Resumo (gerado) <CaretDownIcon className={cn('ml-auto size-3 transition-transform', !resumoAberto && '-rotate-90')} />
               </button>
               {resumoAberto && <p className="mt-1">{c.resumo}</p>}
@@ -809,7 +830,7 @@ function Conversa({
           ))}
           {lojaConv.estado.digitando[c.id] && (
             <div role="status" className="flex items-end gap-2 self-start">
-              <div className="bg-surface shadow-cartao flex items-center gap-2 rounded-[18px] px-4 py-3 text-sm">
+              <div className="bg-surface shadow-cartao flex items-center gap-2 rounded-lg px-4 py-3 text-sm">
                 <span className="text-muted-foreground text-xs">{lojaConv.estado.digitando[c.id]} está digitando</span>
                 <span className="flex gap-1" aria-hidden>
                   {[0, 1, 2].map((i) => (
@@ -824,17 +845,17 @@ function Conversa({
       </AreaRolagem>
 
       {/* Campo (deixa o canto livre para o botão Chat) */}
-      <div className="px-3 pb-3 sm:px-5 sm:pb-4">
+      <div ref={refCampo} className="px-4 pb-3 sm:px-5 sm:pb-4">
         <div className="mx-auto max-w-3xl">
           {somenteLeitura ? (
-            <div className="bg-sunken flex items-start gap-2.5 rounded-[16px] px-4 py-3 text-sm">
+            <div className="bg-sunken flex items-start gap-2.5 rounded-lg px-4 py-3 text-sm">
               <ArrowBendUpRightIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
               <p>
                 <strong className="font-medium">Transferida para {c.transferidaPara}.</strong> As próximas mensagens do cliente sobre isto chegam lá, não aqui. Esta conversa fica só para leitura.
               </p>
             </div>
           ) : (
-            <div className={cn('bg-raised shadow-campo flex flex-col gap-2 rounded-[22px] p-2.5', modo === 'nota' && 'bg-warning/10 ring-warning/30 ring-1')}>
+            <div className={cn('bg-raised shadow-campo flex flex-col gap-2 rounded-cartao p-2.5', modo === 'nota' && 'bg-warning/10 ring-warning/30 ring-1')}>
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <div className="bg-sunken flex rounded-full p-0.5">
                   {(['responder', 'nota'] as const).map((m) => (
@@ -862,7 +883,7 @@ function Conversa({
               </div>
 
               {modo === 'responder' && foraDaJanela && (
-                <div className="flex flex-col gap-1.5 rounded-[14px] px-1 text-xs">
+                <div className="flex flex-col gap-1.5 rounded-md px-1 text-xs">
                   <span className="text-muted-foreground flex items-center gap-1.5">
                     <WarningIcon className="text-warning size-3.5" /> {primeiroNome} não escreve há mais de 24 h: no WhatsApp, só modelo aprovado.
                   </span>
@@ -882,7 +903,7 @@ function Conversa({
               )}
 
               {cnpjErrado && (
-                <div role="alert" className="bg-destructive/10 text-destructive flex items-start gap-2 rounded-[14px] px-3 py-2 text-xs">
+                <div role="alert" className="bg-destructive/10 text-foreground flex items-start gap-2 rounded-md px-3 py-2 text-xs">
                   <WarningIcon weight="fill" className="mt-0.5 size-4 shrink-0" />
                   <span>
                     Envio bloqueado: {anexo} é de {lojaConv.clientes.find((k) => k.id === anexoDoc?.clienteId)?.nome} ({lojaConv.clientes.find((k) => k.id === anexoDoc?.clienteId)?.documento}), não de {c.cliente} ({lojaConv.clientes.find((k) => k.id === c.clienteId)?.documento}). Troque o anexo.
@@ -890,24 +911,46 @@ function Conversa({
                 </div>
               )}
               {modo === 'responder' && cfgAtend.assinatura.modo !== 'desligado' && (
-                <span className="text-muted-foreground px-1.5 text-[11px]">sai assinada: {assinar('…', eu, rotuloSetor[c.setor] ?? '', cfgAtend.assinatura).replace(/\n/g, ' ').replace(/\*/g, '')}</span>
+                <span className="text-muted-foreground px-1.5 text-xs">sai assinada: {assinar('…', eu, rotuloSetor[c.setor] ?? '', cfgAtend.assinatura).replace(/\n/g, ' ').replace(/\*/g, '')}</span>
               )}
-              <textarea
-                value={texto}
-                onChange={(e) => setTexto(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    enviar()
-                  }
-                }}
-                readOnly={modo === 'responder' && foraDaJanela && !texto}
-                rows={2}
-                placeholder={modo === 'nota' ? 'Nota para a equipe…' : foraDaJanela ? 'Escolha um modelo acima' : `Responder ${primeiroNome} por ${rotuloCanal[canal]}… ( / para respostas rápidas)`}
-                className="placeholder:text-muted-foreground min-h-12 resize-none bg-transparent px-1.5 text-sm outline-none"
-              />
-              {modo === 'responder' && texto === '/' && (
-                <ul className="bg-popover flex flex-col rounded-[12px] border p-1 text-sm">
+              {comSugestao ? (
+                <div ref={refSugestao} role="group" aria-label={`Sugestão do integrante ${rotuloSetor[c.setor] ?? ''}`.trim()} className="px-1.5">
+                  <RascunhoComLacunas
+                    partes={sugestao.partes}
+                    valores={sugestao.valores}
+                    onPreencher={(id, v) => setSugestao((x) => (x ? { ...x, valores: { ...x.valores, [id]: v } } : x))}
+                    onContinuar={sugestaoParaTexto}
+                    rotuloContinuar="Editar como texto"
+                    cabecalho={
+                      <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                        <SparkleIcon className="size-3.5 shrink-0" aria-hidden />
+                        <span className="min-w-0 flex-1">Sugestão do integrante {rotuloSetor[c.setor]}: o que ele não sabe ficou em branco.</span>
+                        <Button size="sm" variant="ghost" className="h-7 rounded-full px-2" onClick={descartarSugestao}>
+                          <XIcon /> Descartar
+                        </Button>
+                      </div>
+                    }
+                  />
+                </div>
+              ) : (
+                <textarea
+                  ref={refTexto}
+                  value={texto}
+                  onChange={(e) => setTexto(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      enviar()
+                    }
+                  }}
+                  readOnly={modo === 'responder' && foraDaJanela && !texto}
+                  rows={2}
+                  placeholder={modo === 'nota' ? 'Nota para a equipe…' : foraDaJanela ? 'Escolha um modelo acima' : `Responder ${primeiroNome} por ${rotuloCanal[canal]}… ( / para respostas rápidas)`}
+                  className="placeholder:text-muted-foreground min-h-12 resize-none bg-transparent px-1.5 text-sm outline-none"
+                />
+              )}
+              {modo === 'responder' && !comSugestao && texto === '/' && (
+                <ul className="bg-popover flex flex-col rounded-md border p-1 text-sm">
                   {respostasRapidas.map((r) => (
                     <li key={r.atalho}>
                       <button type="button" onClick={() => setTexto(r.texto)} className="hover:bg-accent flex w-full cursor-pointer gap-2 rounded-md px-2 py-1.5 text-left">
@@ -918,7 +961,7 @@ function Conversa({
                   ))}
                 </ul>
               )}
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 {anexo ? (
                   <Tooltip conteudo={`Tirar ${anexo}`}>
                     <Button size="icon-sm" variant="secondary" className="rounded-full" aria-label={`Tirar anexo ${anexo}`} onClick={() => setAnexoDoc(null)}>
@@ -947,7 +990,7 @@ function Conversa({
                     )}
                   </Menu>
                 )}
-                {modo === 'responder' && (
+                {modo === 'responder' && !comSugestao && (
                   <>
                     <Tooltip conteudo="Respostas rápidas">
                       <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label="Respostas rápidas" onClick={() => setTexto('/')}>
@@ -974,17 +1017,32 @@ function Conversa({
                     </Menu>
                   </>
                 )}
-                <Button size="sm" className="ml-auto rounded-full" onClick={enviar} disabled={!texto.trim() || texto === '/' || cnpjErrado}>
-                  {modo === 'nota' ? (
-                    <>
-                      <NotePencilIcon /> Salvar nota
-                    </>
-                  ) : (
-                    <>
-                      <PaperPlaneRightIcon /> Enviar
-                    </>
+                <div className="ml-auto flex items-center gap-2">
+                  {faltamLacunas > 0 && (
+                    <span id={idMotivo} className="text-muted-foreground text-xs">
+                      Falta{faltamLacunas === 1 ? '' : 'm'} {numeroPorExtenso(faltamLacunas)} lacuna{faltamLacunas === 1 ? '' : 's'}
+                    </span>
                   )}
-                </Button>
+                  {/* Com lacuna em branco, o Enviar fica focável (aria-disabled) para o leitor de tela ler o motivo. */}
+                  <Button
+                    size="sm"
+                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 rounded-full"
+                    onClick={enviar}
+                    disabled={(!comSugestao && (!texto.trim() || texto === '/')) || cnpjErrado}
+                    aria-disabled={faltamLacunas > 0 || undefined}
+                    aria-describedby={faltamLacunas > 0 ? idMotivo : undefined}
+                  >
+                    {modo === 'nota' ? (
+                      <>
+                        <NotePencilIcon /> Salvar nota
+                      </>
+                    ) : (
+                      <>
+                        <PaperPlaneRightIcon /> Enviar
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
             </div>
           )}
@@ -1073,7 +1131,7 @@ function Lateral({ c, tarefas, onAbrirLead, className }: { c: ConversaCrm; taref
             <ul className="flex flex-col gap-1">
               {abertas.slice(0, 4).map((t) => (
                 <li key={t.id}>
-                  <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="hover:bg-sunken/70 -mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer items-center gap-2 rounded-[8px] px-1 py-0.5 text-left text-xs">
+                  <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="hover:bg-sunken/70 -mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer items-center gap-2 rounded-sm px-1 py-0.5 text-left text-xs">
                     <code className="text-muted-foreground">{t.codigo}</code>
                     <span className="min-w-0 flex-1 truncate">{t.titulo}</span>
                   </button>
@@ -1138,7 +1196,7 @@ function Bloco({ titulo, acao, children }: { titulo: string; acao?: ReactNode; c
   return (
     <section className="flex flex-col gap-1.5">
       <header className="flex items-center gap-2">
-        <h3 className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">{titulo}</h3>
+        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{titulo}</h3>
         {acao && <span className="ml-auto">{acao}</span>}
       </header>
       {children}

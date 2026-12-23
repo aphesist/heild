@@ -52,6 +52,15 @@ Formato de cada registro:
 - **Arquivos compartilhados:** gaveta do chat (S01 acomoda as duas abas; S05 preenche a aba Equipe e a tela cheia).
 - **Situação:** aceita pelo Enzo.
 
+#### 2026-11-15 · Coordenação · Grade de widgets: tamanho pelo conteúdo, sem esticar
+
+- **Decisão:** o tamanho do widget (P, M, G, L, XL) dá a largura e o teto de altura; a altura é a que o conteúdo pede (módulos de 4px), e a grade fecha vão por ordem e empacotamento (janela de três), nunca esticando um widget. A largura inteira vem da `larguraMinima` do conteúdo (kanban, semana), não de uma regra fixa. Revê a regra anti-buraco da versão 1 do `PADRAO_DE_INTERFACE.md` (vizinho que cresce para fechar a linha).
+- **Por quê:** pedido do dono: "não precisa pegar a largura inteira, só se aquele card pedir"; o card tem de fazer sentido para quem mexe. Direção em `DIRECAO_VISUAL.md`.
+- **Telas e ações:** todas as telas com `GradeWidgets` (Visão geral, Painel A/B/C).
+- **Impacto no plano:** nenhum (só desenho).
+- **Arquivos compartilhados:** `components/widgets/` (tipos, grade, widget), `components/kit/ordenavel.tsx`, `components/kit/estados.tsx`, `index.css`, `telas/painel/padroes.ts`; `DefWidget.larguraTotal` e `linhasMinimas` viraram `larguraMinima` (rem) e `linhasMaximas` (células).
+- **Situação:** proposta.
+
 ### S01 · Início e moldura
 
 #### 2026-11-14 · S01 · Busca global: contrato C7 publicado
@@ -613,6 +622,18 @@ Formato de cada registro:
 - **Arquivos compartilhados:** `src/telas/modulos.ts` (reordena as quatro abas do Timesheet; mudança fora do "só acrescentar", registrada aqui).
 - **Situação:** proposta.
 
+#### 2026-11-15 · S06b · Lançamento manual de tempo, ao lado da captura automática
+
+- **Decisão:** o Timesheet passa a aceitar tempo lançado à mão (pedido do dono, 15/11), sem deixar de ter a captura automática como principal. O lançamento é uma **ação dentro de Meu tempo**, não uma aba nova: o botão "Lançar tempo" fica no cabeçalho e no cartão lateral, junto com o cronômetro, e a visão "O que lancei à mão nesta semana?" (cliente e atividade por dia) fica em Semana. Assim a ordem das abas decidida (Meu tempo · Confirmações · Equipe · Rentabilidade) continua igual. Campos do lançamento: cliente, tarefa ou atividade, data, início e fim ou duração, descrição e faturável. Ações: duplicar para outro dia, repetir os lançamentos do dia útil anterior, cronômetro (iniciar e parar). O cliente vem preenchido nesta ordem: o da tela de origem (seletor do topo ou o evento `heild:ts-lancar` com `{ cliente_id?, tarefa_id?, atividade_id?, dia? }`, que abre o lançamento de qualquer tela), o da tarefa aberta e, por último, o da última sessão do dia.
+- **Regras:** o lançamento é uma `sessao_trabalho` com `origem = 'manual'` e `confianca = 'confirmada'`, marcada como "manual" nas listas, no CSV e na Equipe. Se o intervalo cruza uma sessão já capturada, a pessoa precisa escolher entre "manter as duas" (as duas ficam e o lançamento leva a marca) e "o meu substitui a capturada" (a capturada fica com `substituida_por`). Editar guarda a versão anterior em `versoes`, e descartar marca o lançamento como substituído (nada se apaga). Só a própria pessoa lança, edita e para o cronômetro: o Gestor vê a proporção manual × automático na aba Equipe ("Quanto foi lançado à mão?").
+- **Tempo padrão do que é feito por fora:** fica em Configurações do Timesheet (Administrador), guardado em `escritorio.configuracao.timesheet.tempos_padrao` (nome, atividade, minutos). Vem com seis itens: ligação com cliente (10 min), emissão de guia no portal (15), e-mail ao cliente (5), conferência de documento (10), reunião com cliente (30) e certidão no portal (10). Escolher um deles no lançamento preenche a duração, que a pessoa pode alterar.
+- **Por quê:** pedido do Enzo repassado pela Coordenação. Ele muda a premissa "ninguém precisa mais apontar" do 05: o termo de ciência foi reescrito ("o registro automático faz quase tudo; o que foi feito fora do sistema você pode lançar à mão") e ganhou a linha "o que você lançar à mão, marcado como lançamento manual".
+- **Telas e ações:** S06-T01 (Lançar tempo, cronômetro, semana manual), S06-T03 (proporção manual), S06-T05 (tempo padrão), S06-A42 (CSV com fonte, descrição e faturável).
+- **Impacto no plano:** 05, 1.3 e 8.2. O lançamento manual vira uma sexta fonte (`manual`), opcional, e o termo de ciência (10.1) passa a citá-lo. 05, 1.4 ("apontamento manual livre não existe em tela alguma") fica revisto por este registro.
+- **Arquivos compartilhados:** `entidades.ts` (origem `manual` e os campos `descricao`, `faturavel`, `lancamento_de`, `versoes` na sessão, só acrescentando), `ferramentas.ts` (`timesheet.lancar`). Esquema em `app/supabase/migrations/20261115180000_s06b_lancamento_manual.sql`.
+- **Pedido a S09:** o modelo de texto "apresentação do Timesheet" em `TemaTela.tsx` ainda diz "ninguém precisa mais apontar horas". Sugestão: "A captura automática faz quase tudo; o que for feito fora do sistema, vocês lançam à mão com o tempo padrão do escritório."
+- **Situação:** proposta.
+
 ### S07 · Financeiro do escritório
 
 #### 2026-11-14 · S07 · Financeiro sobre as entidades do 09, com migração nova
@@ -968,6 +989,125 @@ Formato de cada registro:
 - **Arquivos compartilhados:** os três citados, uma linha cada.
 - **Situação:** proposta.
 
+### S08d · BPO: gestão (Entregas, Volume, Rentabilidade), entre escritórios e app
+
+#### 2026-11-15 · S08d · Integrantes do grupo num arquivo próprio, montado por uma linha no módulo
+
+- **Decisão:** o trabalho simulado dos integrantes nas telas da S08d (redistribuição sugerida pelo Gerencial, rascunho do relatório do contratante pelo Atendimento, cobrança da bola parada) mora em `src/telas/bpo/efeitos-s08d.ts`, com a chave própria `s08d:efeitos`, no mesmo mecanismo do `integrantes.ts`. O hook `useEfeitosS08d()` é montado no `ModuloBpo.tsx` por uma linha acrescentada (e um import), com o comentário "S08d".
+- **Por quê:** quatro sessões do BPO em paralelo; acrescentar tipos ao `switch` comum do `integrantes.ts` geraria conflito certo.
+- **Telas e ações:** S08-A32, S08-T09 (Entregas e Visão do contratante).
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `src/telas/bpo/ModuloBpo.tsx` (duas linhas acrescentadas, nada mudado).
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · Relatório do mês como folha revisada pelo Gestor, com recibo
+
+- **Decisão:** o relatório da empresa (e o do contratante) abre como folha com a marca de quem envia: o da empresa com a do escritório; o do contratante com a dele, nunca a do BPO. O Gerencial (ou o Atendimento, no C2) rascunha; o Gestor revisa o resumo, guarda o rascunho ou fecha e envia. Enviado, a folha mostra o recibo (hash, versão e cada entrega). "Fechar e enviar" direto na lista continua valendo para quem já revisou. O resumo revisado vai junto do documento e aparece no app.
+- **Por quê:** 10, 7.4 e 6.2 (FIN-006 é P: rascunha; BPO-012 é S, mas nada sai ao cliente sem uma pessoa no início, mapa 0.7).
+- **Telas e ações:** S08-A28, S08-A44, S08-A52.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · Crédito de SLA: 1% do honorário por ponto abaixo da meta, até 10%, só com desvio do BPO
+
+- **Decisão:** o fechamento do SLA (BPO-011) é revisado pelo Gestor do BPO, que classifica cada desvio como do BPO ou do cliente. Com o SLA abaixo da meta e ao menos um desvio do BPO, o crédito do contrato é 1% do honorário do BPO por ponto abaixo da meta, no máximo 10%. Desvio do cliente não gera crédito. Fechado, o Financeiro recebe o aviso do desconto na próxima fatura (lançar o desconto é tela do Financeiro, S07). Multa não entra no wireframe.
+- **Por quê:** 10, 4.3 manda aplicar "créditos e multas do contrato", revisado por pessoa, sem dizer a regra; o valor é hipótese da sessão, a validar no contrato modelo.
+- **Telas e ações:** S08-A29.
+- **Impacto no plano:** 10, 3.14 e 4.3 (regra de crédito a validar).
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · Auditoria de qualidade: amostra de três contas; divergência vira item na fila
+
+- **Decisão:** uma pessoa sorteia três contas do mês (documento, valor, conferência e aprovação) e marca cada uma como OK ou divergência, com motivo. A divergência vira item da fila (`BPO-013`, interno, prazo de dois dias) para o analista da empresa. As últimas cinco amostras ficam no histórico (`s08d:qualidade`).
+- **Por quê:** BPO-013 é P (o integrante confere por regra e sorteia; pessoa revisa); o tamanho da amostra não está no plano.
+- **Telas e ações:** S08-A29.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · Extrato de volume enviado ao cliente com três dias úteis para contestar
+
+- **Decisão:** o Gestor envia o extrato do mês ao app da empresa; o cliente tem três dias úteis para contestar (no "hoje" do BPO, de 18/11 a 23/11), pelo app (Fluxo de caixa › Extrato do BPO do mês). A contestação traz item, quantidade e motivo quando registrada pela equipe ou pelo portal; pelo app, só o motivo (o escritório quantifica ao decidir). Aceitar vira glosa; recusar exige motivo, que o cliente vê. Quem decide é o Gestor do BPO.
+- **Por quê:** 10, 7.2 diz que a empresa vê o extrato antes da fatura; a tabela 5.4 diz "só a fatura" para o cliente do BPO. A sessão seguiu o 7.2 (ver antes de pagar) e manteve a fatura no Financeiro do app (S10). O prazo é hipótese da sessão.
+- **Telas e ações:** S08-A30, S08-A52.
+- **Impacto no plano:** 10, 5.4 (linha "Volume e faturamento" do cliente) e 7.2 (prazo a validar).
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · Excedente vira serviço avulso do Financeiro; aditivo de faixa é proposta ao Financeiro
+
+- **Decisão:** "Lançar o extra" cria um `servico_avulso` (entidade da S07) com origem `faixa`, situação `a_faturar` e o ok de quem lançou em `aceite_ref`; ele aparece em Financeiro › Contratos (avulsos) e entra na próxima fatura única, numa linha própria. Desfazer cancela o avulso e volta o volume. "Propor aditivo de faixa" (`faixa.estourar`) marca o volume e avisa o Financeiro; o contrato muda lá. Volume do contratante segue só marcado como faturado: o contratante não está no cadastro de clientes do Financeiro no wireframe.
+- **Por quê:** 10, 7.3: o BPO usa as estruturas do 09 e não cria motor novo.
+- **Telas e ações:** S08-A31.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum (só usa `repos.servicosAvulsos`).
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · O que o BPO conta na assinatura da plataforma
+
+- **Decisão:** em Volume, o Administrador vê o que o escritório paga à plataforma pelo BPO, com os valores de teste do 10, 9.1: pacote BPO Financeiro, R$ 390 + R$ 65 por empresa incluída (conta a partir do paralelo; em implantação ainda não conta); modo BPO, R$ 490 + R$ 120 por contratante; os clientes finais somam na faixa de clientes; convidados sem preço por usuário (teto de abuso, não cobrança). Atalho para Configurações › Assinatura.
+- **Por quê:** "faturar por inclusão de empresa e por contratante" é o que o 9.1 descreve; o momento em que a empresa passa a contar não está no plano (hipótese da sessão).
+- **Telas e ações:** S08-T06 (Volume), S08-T09.
+- **Impacto no plano:** 10, 9.1 (início da contagem a validar).
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · Rentabilidade: custos variáveis, base faturado ou recebido, capacidade e redistribuição
+
+- **Decisão:** margem = honorário − horas × custo-hora − custos variáveis (R$ 9 do pacote por empresa, R$ 3 do conector de ERP e R$ 1 por conta no Open Finance, o custo provável do 10, 9.2), sobre o faturado ou sobre o recebido (recebido quando a fatura de novembro está paga). Capacidade de cada pessoa no mês, editável pelo Gestor (`s08d:capacidade`). Carga das quatro semanas: fila 1 h por item no prazo; rotina diária 6 min por dia útil, semanal 15 min, mensal 1 h na semana do dia; no C2, folha (dia 5), DCTFWeb e EFD-Reinf (dia 15) e Simples (dia 20) por empresa do departamento. O Gerencial sugere a redistribuição (BPO-016, P) e só o Gestor aplica. Horas poupadas (GES-056) em série separada: captura 6 min, conciliação por regra 2 min (60% das conciliações do mês casam por regra), rascunho do relatório 45 min. Margem por departamento do contratante: honorário pelas empresas do departamento; custo metade pela carteira e metade pela fila dele.
+- **Por quê:** 10, 7.4 e BPO-016; as durações e os pesos são hipóteses da sessão (o plano manda calibrar pelo Timesheet).
+- **Telas e ações:** S08-A32.
+- **Impacto no plano:** 10, 7.4 (premissas de carga a calibrar).
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · Contratante entra e sai em passos; nunca se apaga
+
+- **Decisão:** "Novo contratante" (Administrador) cria o subinquilino em "entrada" com sete passos: contrato (BPO-003), acordo LGPD e suboperadores (BPO-004), empresas importadas (carteira em bloco, BPO-017, colando da planilha: nome; CNPJ; regime), credenciais pedidas, pendências levantadas (SOC-022), responsável técnico convidado e um mês em paralelo. Importar e convidar o RT marcam os passos sozinhos. Só ativa com todos. "Encerrar contratante" pede o motivo e abre a saída em seis passos (BPO-019); concluir revoga os convidados e arquiva o contratante (fica no histórico). Novo contratante mostra SLA e margem como "—" até ter histórico.
+- **Por quê:** 10, 4.6 lista o que a carteira em bloco e o encerramento fazem, sem a ordem; a ordem é da sessão.
+- **Telas e ações:** S08-A39, S08-A43, S08-T09.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · Revisão do responsável técnico com estado próprio; transmitir bloqueado sem o "pode transmitir"
+
+- **Decisão:** o item de revisão guarda o estado em `extras.revisao` (preparando, com o RT, ajuste pedido, aprovada), com o resumo do que mudou e o hash da entrega. "Mandar ao RT" passa a bola ao contratante; o RT aprova ou pede ajuste (comentário obrigatório) no portal; ajuste volta como "Ajustar e reenviar ao RT". Na transferência parcial, "Transmitir e concluir" só libera com a revisão aprovada. Corrige o comportamento anterior, em que "pedir ajuste" devolvia a bola e já liberava a transmissão. Um pedido novo pode nascer marcado como "precisa da revisão do RT".
+- **Por quê:** 10, 4.4 (NBC PG 01, item 5 c; BPO-005).
+- **Telas e ações:** S08-A44, S08-T05 (frente E), S08-T09.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · Conversa BPO e contratante, primeiro acesso, procedimentos e trilha por contratante
+
+- **Decisão:** (1) uma conversa por contratante (BPO-022), vista pela equipe na Visão do contratante e pelo convidado no portal, guardada em `s08d:conversa:<contratante>`; o cliente final não vê. Simplificação: o plano põe a conversa na tarefa. (2) Convidado com convite pendente cai no primeiro acesso do portal e aceita (passa a ativo). (3) Convidado manda o que falta e devolve a bola pela ferramenta exposta `fila.responder`. (4) Procedimentos do contratante (BPO-021) em `extras.procedimentos`, editáveis em linha. (5) Registro de operações (LGPD, BPO-004 e BPO-020): a trilha dos eventos que citam o contratante. (6) Teto de convidados editado em linha (antes gravava a cada tecla), convite reenviável e convidado reativável.
+- **Por quê:** 10, 4.1.1, 4.2, 4.5 e 4.6; o formato de cada um é da sessão.
+- **Telas e ações:** S08-A44, S08-A45, S08-T09.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · App do cliente: escalonamento, vencidas, baixas e saldo atualizado sem gravar
+
+- **Decisão:** no cartão do lote, "Se ninguém responder" mostra o escalonamento com os horários da empresa (janela, lembrete, substituto ou "sem substituto", véspera ao Gestor e ao sócio, vencida só alerta, expiração). Conta vencida sem aprovação aparece como alerta no topo das Aprovações (B3). Lotes decididos vão para "Decididos". Depois de liberado (M1) ou agendado (M2), cada conta mostra a baixa no extrato. Em Fluxo de caixa, "Atualizar" lê o saldo pelo serviço simulado de bancos (com selo de demonstração e estado de erro com "Tentar de novo") sem gravar: conectar banco não é ferramenta exposta ao cliente. O relatório do BPO abre em Documentos e a proposta de alçada mostra os valores de hoje riscados.
+- **Por quê:** 10, 3.6 e 14; 06, ad. 19 e 20. Contrato C10 mantido: `AprovacoesApp`, `CaixaApp`, `PropostaAlcadaApp` e `useLotesAbertos` com os mesmos pontos de uso.
+- **Telas e ações:** S08-A47 a A52.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-11-15 · S08d · Sem migração nova
+
+- **Decisão:** tudo o que a S08d acrescentou cabe nas colunas que já existem (`extras` das tabelas do BPO, `registro_tela` e `servico_avulso` da S07); nenhuma migração nova. A migração da S08 (`20261114180000_s08_bpo.sql`) continua pendente de aplicação no projeto Supabase: esta sessão não tem permissão de leitura no projeto para conferir.
+- **Por quê:** ARQUITETURA, 9: esquema novo só com migração nova e aplicar pede o dono.
+- **Telas e ações:** S08-T06, T09, T10.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
 ### S09 · Arquivos, Configurações, entrada e implantação
 
 #### 2026-11-14 · S09 · Contrato C9: estado dos conectores no `registro_tela`
@@ -1066,6 +1206,16 @@ Formato de cada registro:
 - **Por quê:** migrar essas quatro abas para entidades é trabalho do backend (tema, assinatura e integrantes têm entidade própria nas Fundações); o Horizonte serve para ver a implantação em andamento.
 - **Situação:** proposta.
 
+#### 2026-11-15 · S09 · Armazenamento com qualquer provedor e servidor local com agente (S09b)
+
+- **Decisão:** Configurações › Armazenamento aceita Google Drive, OneDrive/SharePoint, **Dropbox**, **Box**, **servidor local (agente Heild)**, S3, WebDAV, SFTP e o armazenamento da plataforma. Dropbox e Box autorizam pela mesma janela simulada do Google e da Microsoft. Google com conta Workspace mostra o passo a passo para o administrador liberar a Heild em Controles de API, e a autorização é recusada até ele liberar. O servidor local pareia por um código de 8 caracteres (vale 15 minutos, uma vez só), mostra o estado do agente (online ou offline, versão, última sincronização, arquivos), as pastas compartilhadas e o botão de revogar o dispositivo; o agente só abre conexão de saída. Uma faixa no topo diz que os arquivos ficam no armazenamento do escritório e que a Heild guarda só o índice e o texto. O Raio-X lê qualquer armazenamento conectado (escolha "Onde ler").
+- **Por quê:** pedido do Enzo, repassado pela coordenação ("não deve funcionar só o Drive"; um escritório do piloto usa servidor local).
+- **Telas e ações:** S09-T08 (S09-A55, A56), S09-T09 (C9 ganha `dropbox`, `box`, `servidor_local`), S09-T14 (S09-A96).
+- **Impacto no plano:** 01, 7.1 (lista de backends ganha Dropbox, Box e o agente local); 08, 7.8.
+- **Arquivos compartilhados:** `servicos/documentos.ts` (parâmetro opcional `provedor` em `listar` e `enviar`, sem mudar quem já chama), `servicos/index.ts` (serviço `nuvens`), `Plataforma.tsx` (Armazenamento sai da condição de dados fixos: agora tem padrão por escritório, e o Horizonte é o piloto com servidor local).
+- **Dados:** pelo núcleo, sem migração: conectores de armazenamento em `cfg.arm.conectores` e agentes em `s09:arm:agentes` (`registro_tela`), que valem no modo local e no Supabase. Nada aplicado no HEILD-PROD (combinado com a coordenação).
+- **Situação:** proposta.
+
 ### S10 · App do cliente
 
 #### 2026-11-14 · S10 · Estado do app no `registro_tela`, sem migração nova
@@ -1150,3 +1300,141 @@ Formato de cada registro:
 - **Decisão:** o kit esconde o que a conta não pode (`SePode`); o botão cinza com "por que não posso?" (`mostrarMotivo`) fica para onde o plano pede (03, 9.1) e para a vitrine `#/kit`.
 - **Por quê:** o mapa (1.1) manda esconder; o 03, 9.1 admite o cinza explicado.
 - **Situação:** proposta.
+
+### UI Lab (branch `wf-ui-lab`)
+
+#### 2026-11-15 · UI Lab · Uma primitiva de rolagem, com esmaecido sempre, e uma regra que barra o resto
+
+- **Decisão:** toda área que rola passa por `AreaRolagem` (`components/ui/area-rolagem.tsx`, `eixo="y|x|ambos"`), que põe o esmaecido do topo e do fim (ou dos lados). Cabeçalho fixo dentro da área (`data-cabecalho-fixo`, o `thead` da `Tabela`) faz o esmaecido começar abaixo dele. `scripts/regra-rolagem.cjs` acusa qualquer `overflow-*-auto`/`overflow-scroll` fora da primitiva e roda no `npm run build`. O modal (`DialogContent`) tem altura máxima e rola por dentro; a gaveta tem `SheetCorpo`.
+- **Por quê:** pedido do dono ("nenhum lugar do sistema deve ter scroll cortando de maneira dura"); a "Captura da carteira" cortava a primeira linha seca porque a `Tabela` rolava na própria `div`, sem esmaecido.
+- **Telas e ações:** todas (90 rolagens migradas).
+- **Impacto no plano:** nenhum (só desenho).
+- **Arquivos compartilhados:** `index.css`, `lib/esmaecer-rolagem.ts`, `components/ui/{area-rolagem,dialog,sheet}.tsx`, `package.json` (build).
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Lista em colunas e selo que não invade o vizinho
+
+- **Decisão:** lista que é tabela usa `ListaColunas`/`LinhaColunas`/`Celula` (uma grade para cabeçalho e linhas; selo, valor e ação com o tamanho do conteúdo; texto truncado; no estreito, colunas `largo` somem e `abaixo` descem). Coluna de valor feita à mão: `minmax(Nrem,max-content)` ou `min-w-NN`. `Badge` nunca passa do contêiner (trunca, com o texto inteiro no `title`).
+- **Por quê:** a tag "aguard. cliente (2 d)" subia sobre "manual · 2 d" na lista de Tarefas (trilha de 7rem com conteúdo de ~190px e `justify-end`); o mesmo padrão em Contratos, Visão do Financeiro e valores com centavos no BPO.
+- **Telas e ações:** S04-T03 (lista de tarefas), Financeiro, BPO, app do cliente.
+- **Impacto no plano:** nenhum (só desenho).
+- **Arquivos compartilhados:** `components/kit/linha-colunas.tsx` (novo), `components/ui/badge.tsx`, `index.css`.
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Cenários de dados para ver os widgets reais em todos os estados
+
+- **Decisão:** o UI Lab (`#/lab/ui`) abre o escritório em memória (nunca toca nos dados do navegador) e, com `cenario=`, semeia um escritório `esc-cenario:<nome>` a partir da fotografia do Andrade transformada (`nucleo/semente/cenario.ts`): 0, 1, 3, 15, 50 ou 200 itens nas listas (por cliente e setor, só nos grupos que as telas mostram), texto curto/longo/sem espaço, valores extremos, datas vencidas/hoje/futuras, opcionais ausentes e os estados do domínio misturados (lidos de `entidades.ts`). As fontes fixas (`painel-s03`, `painel`, `painel-abas`) passam por `comCenarioPor`, que fora do Lab devolve o mesmo dado. Serviços falhando e "ver como" sem acesso entram como estados.
+- **Por quê:** pedido do dono ("como ficaria o card Documentos da aba com 15? com 50? com 0?"); o widget real é alimentado pelo cenário, sem cópia.
+- **Telas e ações:** os 142 widgets do Início e do Painel (cliente e carteira).
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `nucleo/banco/{index,navegador}.ts` (memória no Lab, com limite), `nucleo/react.tsx` (`escritorioFixo`), `nucleo/semente/index.ts`, `App.tsx`, as três fontes de `src/dados` (só o embrulho na função exportada).
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Contrato de transbordo no próprio widget
+
+- **Decisão:** passou do teto do tamanho, o corpo do widget rola com o esmaecido e o rodapé oferece "Ver tudo (N)", que abre o conteúdo inteiro do widget numa gaveta (no tamanho XL); N é a maior lista do corpo. Lista que precisa de teto por quantidade usa `ListaComTeto` (teto P 3, M 5, G 8, L 5, XL 12; "Ver todos (N)"; virtualização acima de 150 na gaveta).
+- **Por quê:** "nada pode crescer sem limite nem cortar seco"; vale para todo widget de uma vez, sem regra por tela.
+- **Telas e ações:** todos os widgets.
+- **Impacto no plano:** nenhum (só desenho).
+- **Arquivos compartilhados:** `components/widgets/widget.tsx`, `components/kit/lista-com-teto.tsx` (novo).
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Texto de estado e contraste garantido no tema
+
+- **Decisão:** o tema mapeia os tokens de texto de estado do design system (`erro-texto`, `sucesso-texto`, `atencao-texto`, `destaque-texto` → `text-destructive-text`, `text-success-text`, `text-warning-text`, `text-highlight-text`); a cor de estado cheia fica para ícone e preenchimento. Nos temas de escritório sem esses valores, e no texto suave derivado, o provider leva a cor na direção do texto até 4,5:1 em todas as camadas (`comContraste`). O texto sobre a primária escolhe o maior contraste WCAG. Selo de estado: texto em `texto` e ícone na cor do estado (cores.md), inclusive o de erro. Nada abaixo de 12px fora da hora (277 `text-[11px]` e 26 `text-[10px]` passaram a 12px; o `Contador` também).
+- **Por quê:** o QA mediu milhares de textos abaixo do AA, quase todos por essas raízes (temas Horizonte e Verde Campo, selo vermelho sobre vermelho).
+- **Telas e ações:** todas.
+- **Impacto no plano:** nenhum (aplica o design system).
+- **Arquivos compartilhados:** `theme/{tipos,temas,variaveis}.ts`, `index.css`, `components/ui/badge.tsx`.
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Quebra de palavra, título automático e linhas que quebram
+
+- **Decisão:** a base põe `overflow-wrap: anywhere` no corpo (na tabela, `break-word`). Texto truncado ganha o texto inteiro como título ao apontar (`lib/titulo-automatico.ts`). Em linha `flex-wrap`, o texto é `grow basis-40`, não `flex-1` (83 lugares).
+- **Por quê:** palavra sem espaço vazava de modais e gavetas; centenas de textos truncavam sem título; `flex-1` (base 0) espremia o texto numa coluna enquanto os botões ficavam inteiros (as "Pendências do setor" do print do dono).
+- **Telas e ações:** todas.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `index.css`, `main.tsx`.
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Ações numa forma só; avisos acima do campo de escrever
+
+- **Decisão:** o widget Ações vira uma lista de linhas (ícone, verbo e objeto, contagem na carteira e o nível como selo; o que falta vira selo de atenção) (QA_INTERFACE.md, X-4). Avisos e botão Chat sobem a altura do campo de escrever (`--desvio-campo`, medido por ResizeObserver e removido ao desmontar); no celular, só o aviso mais novo (proposta aprovada da UI-1).
+- **Por quê:** três formas de botão no mesmo widget; o botão Chat e os avisos cobriam o campo do CRM › Conversas.
+- **Telas e ações:** todas as abas do Painel; S05-T01.
+- **Impacto no plano:** nenhum (só desenho).
+- **Arquivos compartilhados:** `components/compostos/painel-aba.tsx`, `ambiente/interface.tsx`, `telas/ModuloTela.tsx`, `lib/desvio-campo.ts` (novo).
+- **Situação:** proposta (a das Ações); aceita pela coordenação (a dos avisos).
+
+#### 2026-11-15 · UI Lab · Scripts antigos apagados
+
+- **Decisão:** saem `app-cliente`, `bpo-cenarios`, `bpo-modulo`, `decisoes-8-11` e `servicos-app` (de 08/11, com endereço fixo e o painel da demonstração antigo; falham no começo também no wireframe puro). O que testavam está na suíte: app do cliente no s10; BPO, abas, alçadas e só-BPO nos s08 e s08a a s08d; NFS-e e cancelamento no s07; diagnóstico no s09. O selo de titular do BPO não tem teste próprio: aparece no Lab e no QA das telas. O `qa-interface.cjs` fica (roda em ~2 min; print da página inteira só com `QA_ALTO=1`).
+- **Por quê:** pedido da coordenação (triagem na fase 5).
+- **Telas e ações:** nenhuma.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** aceita pela coordenação.
+
+#### 2026-11-15 · UI Lab · Estados de dados e estado vazio iguais em todos os widgets
+
+- **Decisão:** a caixa do widget desenha os estados de dados no lugar do conteúdo, pelo `ContextoEstadoWidget`: carregando (esqueleto), erro ("Não deu para carregar" com "Tentar de novo") e sem acesso ("Pedir acesso"); em P, M e L (uma célula de altura), só o título do estado e a ação; em G e XL, com ícone e explicação. O vazio é um só, `VazioWidget`, centrado, com o porquê ou o que vem a seguir e, quando existe, o botão da próxima ação (Documentos da aba vazio leva a Arquivos). O `Vazio` dos blocos S03 e os vazios improvisados passaram a ser ele.
+- **Por quê:** pedido do dono (cenários de carregando, erro e sem permissão; estado vazio com a próxima ação); antes, cada widget inventava o seu ou não tinha.
+- **Telas e ações:** todos os widgets do Início e do Painel.
+- **Impacto no plano:** nenhum (só desenho).
+- **Arquivos compartilhados:** `components/widgets/widget.tsx`, `telas/painel/s03/pecas.tsx`, `lab/widgets.tsx`.
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Pendências e Documentos da carteira juntam todos os clientes
+
+- **Decisão:** na versão carteira de cada aba, "Pendências do setor" lista as tarefas aguardando cliente de todos os clientes do setor e "Documentos da aba" lista os documentos do setor de todos os clientes, com o nome do cliente em cada linha; "Cobrar" usa o cliente da pendência.
+- **Por quê:** o QA de cenários mostrou que os dois widgets eram sempre vazios na carteira (o código devolvia lista vazia sem cliente), mesmo com clientes esperando.
+- **Telas e ações:** S02/S03 (abas do Painel na carteira).
+- **Impacto no plano:** nenhum (a carteira é a união das listas por cliente que já existem).
+- **Arquivos compartilhados:** `dados/painel.ts` (`PendenciaSetor.cliente`), `telas/painel/{comuns,documentos-aba}.tsx`, `components/compostos/painel-aba.tsx`.
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Raios só por token
+
+- **Decisão:** os 284 raios em pixel solto viraram o token de `forma.md` mais próximo (6 a 10px `sm`; 12 e 14 `md`; 16 e 18 `lg`; 20 e 22 `cartao`; 24 a 28 `campo`; 34 `painel`); `scripts/regra-raios.cjs` barra raio solto novo no build. Fica fixa só a moldura do aparelho no app do cliente (desenho do hardware).
+- **Por quê:** proposta 1 de `PROPOSTAS_DESIGN_SYSTEM.md` (decidir o mapa no Lab); com raio solto, o `raio_borda` do tema de escritório mudava só parte dos cantos.
+- **Telas e ações:** todas.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `package.json` (build), quase todo `src/`.
+- **Situação:** proposta (o mapa); a regra no `forma.md` segue como proposta ao design system.
+
+#### 2026-11-15 · UI Lab · Avisos nunca cobrem a ação principal
+
+- **Decisão:** `--desvio-campo` vira pilha (vale a maior altura entre os registrados; sai com o último) e é registrado também pelo rodapé da gaveta de formulário: os avisos sobem acima de Cancelar e da ação principal. O push simulado do app do cliente conta os 5 s pelo aviso mostrado, não pela lista.
+- **Por quê:** a suíte achou um aviso sobre "Enviar contestação" (s06) e o push do app preso na tela para sempre quando a central mudava durante o aviso (s10).
+- **Telas e ações:** toda gaveta de formulário; app do cliente.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `lib/desvio-campo.ts`, `components/ui/formulario.tsx`, `cliente/avisos.tsx`.
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Texto nunca com opacidade; teto nas listas longas; grade de widgets densa
+
+- **Decisão:** (1) registro inativo (desativado, revogado, cancelado, concluído, zerado) e etapa futura ficam no texto suave com os tons em cinza (`text-muted-foreground grayscale`), nunca com `opacity-*` no texto; `text-foreground/60-75` e `text-muted-foreground/60` saíram; a primária usada como texto é `text-primary-text` (garante 4,5:1 nos temas de escritório) e `text-warning-foreground` só sobre o amarelo. (2) Listas longas dentro do widget seguem o teto do tamanho com "Ver todos (N)" (`ListaComTeto`, `TetoDeFilhos`), e a lista publica o total (`data-total`) para o "Ver tudo (N)" do widget mostrar o número de verdade. (3) A grade de widgets empacota denso (um widget menor sobe para o buraco) e os arranjos padrão fecham as seis colunas de cada faixa. (4) Página de duas colunas com alturas diferentes: `items-start` onde o card esticava muito; coluna lateral presa ao topo (`sticky`) ou as duas como pilhas (`DuasPilhas`/`data-pilha`), sem esticar card para fechar vão.
+- **Por quê:** o QA das telas reais achou 294 textos abaixo do AA, quase todos por opacidade ou token trocado, e cards esticados; o dos widgets, "Ver tudo (3)" com 200 itens e vão sob a coluna curta no XL.
+- **Telas e ações:** todas.
+- **Impacto no plano:** nenhum (só desenho).
+- **Arquivos compartilhados:** `theme/variaveis.ts` (`--primary-text`, camadas da barra lateral e do fim do gradiente na garantia de contraste), `index.css`, `components/kit/{lista-com-teto,duas-pilhas}.tsx`, `components/widgets/{widget,grade}.tsx`, `telas/inicio/widgets-inicio.tsx` (arranjo do Membro).
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Fase 6 · Central de aprovações num painel lateral global
+
+- **Decisão:** a central de cartões de aprovação é um painel lateral global, aberto pelo botão "Aprovações" (escudo, com contador) ao lado do sino no cabeçalho de toda tela; à direita no computador e em folha inteira no celular. Mostra tudo o que espera a decisão da pessoa, agrupado por setor (com "Aprovar os N" quando o setor tem mais de um) e filtrável por cliente (valor editável na frase "N cartões esperam você, de **todos os clientes**") e por setor. Cada cartão é o `CartaoAprovacao` do padrão novo: o argumento ligado à ação se corrige no lugar ("Aprovar com a correção" decide `editar_e_aprovar`, com a diferença registrada), Aprovar e Recusar, e um comentário curto e opcional ("Por quê? O integrante aprende com isso", oferecido ao recusar e em "Comentar" ao aprovar) que fica em `cartao_aprovacao.comentario` e vira lição nos aprendizados do integrante (`s04:integrantes:aprendizados`, os da Governança da IA e da ficha da tarefa; nos cartões S02, também a nota da memória `s02:memoria` e a frase do integrante no chat). Link profundo: `?aprovacoes=` em qualquer endereço (`todas`, `setor:fiscal`, `cliente:c1` ou o id do cartão em foco) e `abrirAprovacoes()` no código. O "Editar e aprovar" que sobrava no sino e no aviso da Home virou "Corrigir" (sem lápis), que abre a central focada no cartão.
+- **Por quê:** os cartões nascem em qualquer tela (chat do integrante, abas do Painel, Financeiro, documentos, implantação), então a central não pode morar numa aba de um módulo; um item no Início só serviria a quem está no Início, e uma aba nova competiria com Assistente, Time e Visão geral. O sino já é a central de avisos e mistura tudo; aprovação pede espaço para ler os argumentos, corrigir e comentar, o que não cabe no popover. Recomendação da coordenação, decidida pela sessão.
+- **Como funciona nos dois modos:** a central lê `cartao_aprovacao` pelo `useTabela` (pendentes que a pessoa pode decidir: lista `pode_aprovar` vazia vale para o Gestor do setor e o Administrador; com lista, o id ou nome da pessoa, `administrador` ou `gestor:<setor>`) e os cartões que ainda só existem no chat dos integrantes dela (os da demonstração); os lotes de pagamento do BPO ficam de fora, porque quem decide é o cliente no app. Decidir passa por `useEfeitosCartao`, o mesmo caminho do chat e do sino, então a ação executa igual em local, IndexedDB ou Supabase; o cartão só do chat ganha a linha no banco antes da decisão. O produtor dos cartões S02 passa a guardar os argumentos de exibição em `extras.argumentos_exibidos` (sem funções nem ícones); sem eles, a central deriva linhas só de leitura da ação (sem ids nem hashes) ou usa `extras.argumentos_tela` (Financeiro).
+- **Telas e ações:** cabeçalho de todas as telas (botão Aprovações), sino (S01-T07), aviso do integrante na Home, chat do integrante (cartão de aprovação), UI Lab (ficha "Central de aprovações", estados vazio, poucos, muitos, foco, carregando e erro).
+- **Impacto no plano:** 02, 9.3 e Fundações 6.4 ganham o lugar único para decidir fora do chat; nenhuma regra de decisão muda.
+- **Arquivos compartilhados:** `ambiente/{efeitos,agente-s02,fluxos,interface,loja}.tsx|ts` (comentário na decisão, argumentos de exibição, `Destino.aprovacoes`, "Corrigir"), `nucleo/rotas.ts` (parâmetro `aprovacoes`), `components/compostos/{cartoes-chat,botoes-decisao,aviso-integrante}.tsx`, `telas/Plataforma.tsx`, `lab/fichas-edicao.tsx`; novos `ambiente/aprovacoes.tsx` e `ambiente/cartoes-aprovacao.ts`.
+- **Situação:** proposta.
+
+#### 2026-11-15 · UI Lab · Fase 6 · Texto suave dos temas: Heild em areia-700 (proposta 6) e piso de 4,5:1 nos temas de escritório (6b)
+
+- **Decisão:** (1) o texto suave do claro da Heild (tema de fábrica) passa a areia-700 (#585552), aprovado pelo dono, com o mesmo valor do branch design-system. (2) Todo tema de escritório tem o texto suave levado a pelo menos 4,5:1 em todas as camadas (fundo, superfície, elevada, rebaixada, fim do fundo, barra lateral), também quando o tema define o próprio valor. Antes, o valor definido pelo tema passava sem conferência. A Heild fica de fora do ajuste automático porque o valor vem do design system já conferido; a lateral-fim dela não leva texto suave.
+- **Por quê:** o QA tinha 46 achados de contraste. Os 45 do claro da Heild zeraram com o areia-700. O que sobrou era do tema Requinte. Por ser tema de escritório e não marca da Heild, o coordenador pediu a regra direto no app, sem passar pelo dono.
+- **Telas e ações:** todas, no tema claro da Heild e nos temas de escritório.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `theme/temas.ts` (areia-700 no claro da fábrica), `theme/variaveis.ts` (`comContraste` também sobre o `texto_suave` definido pelo tema).
+- **Situação:** (1) aprovada; (2) decidida pelo coordenador.

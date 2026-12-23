@@ -126,9 +126,7 @@ export function useDecidirCartaoS04() {
   const conversaDe = useConversaDe()
   return (id: string, decisao: 'aprovar' | 'editar_e_aprovar' | 'recusar', o: { comentario?: string; argumentos?: Record<string, string> } = {}) => {
     try {
-      const atual = repos.cartoes.obter(id)
-      if (o.argumentos && atual) repos.cartoes.atualizar(id, { extras: { ...atual.extras, argumentos_editados: o.argumentos } }, { texto: '' })
-      repos.cartoes.decidir(id, decisao === 'recusar' ? 'recusado' : decisao === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado', { comentario: o.comentario })
+      repos.cartoes.decidir(id, decisao === 'recusar' ? 'recusado' : decisao === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado', { comentario: o.comentario, ...(decisao === 'editar_e_aprovar' ? { argumentos_editados: o.argumentos } : {}) })
       aplicarEfeitoS04(id, decisao, { loja, usuario, conversaDe, comentario: o.comentario, editado: decisao === 'editar_e_aprovar' })
     } catch (e) {
       loja.toast(e instanceof ErroRegra || e instanceof Error ? e.message : 'Não deu para decidir.')

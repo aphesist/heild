@@ -27,6 +27,7 @@ import { SecaoDemonstracaoBpo } from '@/telas/bpo/DemonstracaoBpo'
 // S08b: documentos chegando à fila do BPO (boleto pelo WhatsApp, dados bancários trocados).
 import { SecaoDemonstracaoOperacaoBpo } from '@/telas/bpo/operacao/demonstracao'
 import { SecaoLabS09 } from '@/telas/config/lab-s09'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 export type Visao = 'escritorio' | 'cliente'
 
@@ -66,6 +67,14 @@ export function PainelLab({
   const ativas = (sessao?.contas ?? []).filter((u) => u.situacao === 'ativo')
   const banco = useBanco()
   const escritorio = { inatividadeMin: useEscritorio()?.inatividade_min ?? 3 }
+  // Os scripts de QA forçam os mesmos estados do painel (ver como, serviços falhando) sem clicar nele.
+  useEffect(() => {
+    const w = window as unknown as { __demonstracao?: Record<string, unknown> }
+    w.__demonstracao = { verComo: sessao?.definirVerComo, instabilidade: definirInstabilidade }
+    return () => {
+      delete w.__demonstracao
+    }
+  }, [sessao])
   // Fechada, a aba vira uma alça fina na borda (não cobre o sistema); Ctrl+Shift+D alterna.
   const [escondida, setEscondida] = usePreferencia('ui-lab:demonstracao-escondida', false)
   useEffect(() => {
@@ -99,18 +108,19 @@ export function PainelLab({
             setAberto(false)
             setEscondida(true)
           }}
-          className="bg-foreground text-background mb-px flex cursor-pointer items-center justify-center rounded-tl-[10px] px-1.5 py-1.5"
+          className="bg-foreground text-background mb-px flex cursor-pointer items-center justify-center rounded-tl-sm px-1.5 py-1.5"
         >
           <XIcon className="size-3.5" weight="bold" />
         </button>
         <PopoverTrigger asChild>
-          <button type="button" className="bg-foreground text-background flex cursor-pointer items-center gap-1.5 rounded-bl-[10px] px-1.5 py-3 text-xs font-medium shadow-lg [writing-mode:vertical-rl]">
+          <button type="button" className="bg-foreground text-background flex cursor-pointer items-center gap-1.5 rounded-bl-sm px-1.5 py-3 text-xs font-medium shadow-lg [writing-mode:vertical-rl]">
             <FlaskIcon className="size-3.5" weight="bold" /> Demonstração
             {visao === 'cliente' ? ` · app${pessoaApp ? ` · ${pessoaApp.replace('Dra. ', '').split(' ')[0]}` : ''}` : sessao?.usuario ? ` · ${sessao.usuario.nome.split(' ')[0]}` : ''}
           </button>
         </PopoverTrigger>
       </div>
-      <PopoverContent align="center" side="left" collisionPadding={12} className="flex max-h-[calc(100dvh-1.5rem)] w-[min(22rem,calc(100vw-1.5rem))] flex-col gap-3 overflow-y-auto p-3">
+      <PopoverContent align="center" side="left" collisionPadding={12} asChild className="w-[min(22rem,calc(100vw-1.5rem))] p-3">
+        <AreaRolagem className="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-3">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">Controles do wireframe</p>
@@ -152,7 +162,7 @@ export function PainelLab({
             }}
             opcoes={escritoriosDeExemplo.map((e) => ({ valor: e.id, rotulo: e.nome }))}
           />
-          <span className="text-muted-foreground text-[11px]">{banco.escritorio.descricao} Os dados de cada escritório ficam separados.</span>
+          <span className="text-muted-foreground text-xs">{banco.escritorio.descricao} Os dados de cada escritório ficam separados.</span>
         </div>
         {visao === 'escritorio' && (
           <div className="flex flex-col gap-1">
@@ -191,17 +201,17 @@ export function PainelLab({
                   sessao?.entrar(u.id)
                   setAberto(false)
                 }}
-                className={cn('hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-left', sessao?.usuario?.id === u.id && 'bg-sunken')}
+                className={cn('hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left', sessao?.usuario?.id === u.id && 'bg-sunken')}
               >
                 <Avatar nome={u.nome} tamanho="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm">{u.nome}</span>
-                  <span className="text-muted-foreground block truncate text-[11px]">{papelExibido(u)}</span>
+                  <span className="text-muted-foreground block truncate text-xs">{papelExibido(u)}</span>
                 </span>
               </button>
             ))}
             {sessao?.usuario && (
-              <div className="bg-sunken/60 mt-1 flex flex-col gap-1.5 rounded-[12px] p-2">
+              <div className="bg-sunken/60 mt-1 flex flex-col gap-1.5 rounded-md p-2">
                 <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
                   <EyeIcon className="size-3.5" /> Ver como (papel e setores de faz de conta)
                 </span>
@@ -209,7 +219,7 @@ export function PainelLab({
               </div>
             )}
             {sessao?.usuario && (
-              <button type="button" onClick={() => sessao.sair()} className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-sm">
+              <button type="button" onClick={() => sessao.sair()} className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm">
                 <SignOutIcon className="size-4" /> Voltar para a tela de login
               </button>
             )}
@@ -222,7 +232,7 @@ export function PainelLab({
                   setForaHorario(v)
                   window.dispatchEvent(new CustomEvent(EVENTO_SUPORTE_HORARIO, { detail: v }))
                 }}
-                className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-left text-sm"
+                className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
               >
                 <ClockIcon className="size-4 shrink-0" /> Suporte da plataforma: {foraHorario ? 'fora do horário' : 'no horário'} (alternar)
               </button>
@@ -234,7 +244,7 @@ export function PainelLab({
                   setAberto(false)
                   window.dispatchEvent(new Event(EVENTO_SIMULAR_ESPERA))
                 }}
-                className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-left text-sm"
+                className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
               >
                 <PauseCircleIcon className="size-4 shrink-0" /> Simular {escritorio.inatividadeMin} min parado (só no Painel com cliente e no CRM)
               </button>
@@ -259,17 +269,17 @@ export function PainelLab({
                   onPessoaApp(p.nome)
                   setAberto(false)
                 }}
-                className={cn('hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-left', pessoaApp === p.nome && 'bg-sunken')}
+                className={cn('hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left', pessoaApp === p.nome && 'bg-sunken')}
               >
                 <Avatar nome={p.nome} tamanho="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm">{p.nome}</span>
-                  <span className="text-muted-foreground block truncate text-[11px]">{p.empresas.map((e) => `${loja.clientes.find((c) => c.id === e.clienteId)?.nome} · ${e.contato.papel}`).join(' / ')}</span>
+                  <span className="text-muted-foreground block truncate text-xs">{p.empresas.map((e) => `${loja.clientes.find((c) => c.id === e.clienteId)?.nome} · ${e.contato.papel}`).join(' / ')}</span>
                 </span>
               </button>
             ))}
             {pessoaApp && (
-              <button type="button" onClick={() => onPessoaApp(null)} className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-sm">
+              <button type="button" onClick={() => onPessoaApp(null)} className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm">
                 <SignOutIcon className="size-4" /> Voltar para a entrada do app
               </button>
             )}
@@ -295,15 +305,18 @@ export function PainelLab({
             setInstavel(v)
             definirInstabilidade(v ? 0.5 : 0)
           }}
-          className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-left text-sm"
+          className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
         >
           <WarningCircleIcon className="size-4 shrink-0" /> Serviços externos: {instavel ? 'falhando metade das vezes' : 'respondendo'} (alternar)
         </button>
         {sessao?.usuario && <SecaoLabS09 />}
-        <a href="#/kit" onClick={() => setAberto(false)} className="text-muted-foreground hover:bg-sunken/70 hover:text-foreground flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-sm">
+        <a href="#/kit" onClick={() => setAberto(false)} className="text-muted-foreground hover:bg-sunken/70 hover:text-foreground flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm">
           <SquaresFourIcon className="size-4 shrink-0" /> Kit de interação e serviços simulados
         </a>
-        <p className="text-muted-foreground flex items-center gap-1.5 text-[11px]">
+        <a href="#/lab/ui" onClick={() => setAberto(false)} className="text-muted-foreground hover:bg-sunken/70 hover:text-foreground flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm">
+          <FlaskIcon className="size-4 shrink-0" /> UI Lab: componentes e regras, em todos os estados
+        </a>
+        <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
           <DatabaseIcon className="size-3.5 shrink-0" /> Dados guardados: {banco.armazenamento.descricao}. Recarregar a página não perde nada.
         </p>
         {!confirmar ? (
@@ -311,7 +324,7 @@ export function PainelLab({
             <ArrowCounterClockwiseIcon /> Resetar o ambiente (restaurar demonstração)
           </Button>
         ) : (
-          <div className="bg-sunken flex flex-col gap-2 rounded-[14px] p-3 text-sm">
+          <div className="bg-sunken flex flex-col gap-2 rounded-md p-3 text-sm">
             <p>Volta {banco.escritorio.nome} aos dados de exemplo: o que foi criado, editado ou excluído na demonstração se perde (mensagens, tarefas, avisos, fichas, serviços e notas). Sai das contas do escritório e do app e volta ao tema padrão. Os outros escritórios de exemplo não mudam.</p>
             <div className="flex gap-2">
               <Button
@@ -332,6 +345,7 @@ export function PainelLab({
             </div>
           </div>
         )}
+        </AreaRolagem>
       </PopoverContent>
     </Popover>
   )

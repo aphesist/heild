@@ -1,3 +1,4 @@
+import type { Suposicao } from '@/lib/suposicoes'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Anexo, Cartao, Mensagem } from '@/dados/tipos'
 
@@ -23,7 +24,7 @@ export function useEnvioSimulado(autor: Omit<AutorIntegrante, 'tipo'>, nomeUsuar
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   const enviar = useCallback(
-    (texto: string, anexos: Anexo[], resposta?: { texto: string; cartoes?: Cartao[] }) => {
+    (texto: string, anexos: Anexo[], resposta?: { texto: string; cartoes?: Cartao[] }, suposicoes?: Suposicao[]) => {
       const id = crypto.randomUUID()
       const idResposta = `${id}-r`
       atualizar((ms) => [
@@ -35,12 +36,30 @@ export function useEnvioSimulado(autor: Omit<AutorIntegrante, 'tipo'>, nomeUsuar
       window.clearTimeout(timer.current)
       timer.current = window.setTimeout(() => {
         setPensando(false)
-        atualizar((ms) => ms.map((m) => (m.id === idResposta ? { ...m, pendente: false, escrever: true, escreverDesde: Date.now(), hora: agora(), texto: resposta?.texto ?? respostaDeExemplo(anexos), cartoes: resposta?.cartoes, demonstracao: true } : m)))
+        atualizar((ms) => ms.map((m) => (m.id === idResposta ? { ...m, pendente: false, escrever: true, escreverDesde: Date.now(), hora: agora(), texto: resposta?.texto ?? respostaDeExemplo(anexos), cartoes: resposta?.cartoes, demonstracao: true, suposicoes } : m)))
       }, 2200)
     },
     [autor, nomeUsuario, atualizar],
   )
-  return { enviar, pensando }
+
+  /** Pedido ao servidor (modo `api`): a mesma mensagem "pensando" recebe o id do pedido, ou o motivo de não ter ido. */
+  const enviarAoServidor = useCallback(
+    async (texto: string, anexos: Anexo[], pedir: () => Promise<{ pedidoId: string } | { erro: string }>) => {
+      const id = crypto.randomUUID()
+      const idResposta = `${id}-r`
+      atualizar((ms) => [
+        ...ms,
+        { id, autor: { tipo: 'usuario', nome: nomeUsuario }, hora: agora(), texto, anexos, em: Date.now() },
+        { id: idResposta, autor: { tipo: 'integrante', ...autor }, hora: agora(), pendente: true, em: Date.now() + 1 },
+      ])
+      setPensando(true)
+      const r = await pedir()
+      setPensando(false)
+      atualizar((ms) => ms.map((m) => (m.id === idResposta ? { ...m, pendente: false, hora: agora(), ...('erro' in r ? { texto: r.erro } : { pedidoId: r.pedidoId }) } : m)))
+    },
+    [autor, nomeUsuario, atualizar],
+  )
+  return { enviar, enviarAoServidor, pensando }
 }
 
 /** Conversa simples (chat de um integrante): guarda as mensagens e simula a resposta. */

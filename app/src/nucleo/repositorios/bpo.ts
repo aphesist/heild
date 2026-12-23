@@ -1,9 +1,10 @@
 import type { Banco } from '../banco/banco'
 import type { BolaBpo, BpoConta, BpoItemFila, BpoLote, Id, NomeTabela, Tabelas } from '../modelo/entidades'
-import { ErroRegra } from '../permissoes/autorizar'
+import { ErroPermissao, ErroRegra } from '../permissoes/autorizar'
+import { motivoParaNaoDecidir } from '../permissoes/decisao'
 import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { contextoAtual } from './contexto'
-import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
+import { agora, noServidor, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
 
 /**
  * Repositórios do BPO (S08; subplano 10, 3.5 a 3.12 e 4). As regras que o
@@ -21,6 +22,14 @@ import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type R
 const regras = <K extends NomeTabela>(r: RegrasEntidade<K>) => r
 const porCliente = (r: { cliente_id?: Id | null }) => ({ cliente_id: r.cliente_id ?? null })
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+
+/** No servidor, cada pessoa do cliente decide em nome próprio, no lote da empresa dela e só se o cartão a nomeia. */
+function conferirQuemDecide(ctx: Contexto, l: BpoLote, nome: string, banco: Banco) {
+  if (!noServidor()) return
+  const c = l.cartao_id ? banco.obter('cartao_aprovacao', l.cartao_id) : undefined
+  const motivo = nome !== nomeDoAtor(ctx.ator) ? 'A decisão é de quem está na sessão: ninguém aprova em nome de outra pessoa.' : c ? motivoParaNaoDecidir(ctx, c) : 'Este lote não tem cartão de aprovação: peça ao escritório um lote novo.'
+  if (motivo) throw new ErroPermissao('pagamento_lote.aprovar', motivo)
+}
 
 /** Quem age é Gestor do BPO (gestão no setor) ou Administrador. */
 export function ehGestorBpo(ctx: Contexto = contextoAtual()) {
@@ -177,6 +186,7 @@ export class RepositorioLotesBpo extends Repositorio<'bpo_lote'> {
     const ctx = op.ctx ?? contextoAtual()
     this.exigirCliente(ctx, 'Aprovar')
     const l = this.exigir(id)
+    conferirQuemDecide(ctx, l, nome, this.banco())
     if (l.situacao === 'expirado') throw new ErroRegra('Este cartão expirou: nunca paga. O escritório monta um lote novo.')
     if (l.situacao !== 'aguardando' && l.situacao !== 'parcial') throw new ErroRegra('Este lote já foi decidido.')
     if (l.aprovacoes.some((a) => a.nome === nome)) throw new ErroRegra('Você já aprovou este lote: falta a outra pessoa.')
@@ -210,6 +220,7 @@ export class RepositorioLotesBpo extends Repositorio<'bpo_lote'> {
     this.exigirCliente(ctx, 'Recusar')
     if (!motivo.trim()) throw new ErroRegra('Recusar exige o motivo.')
     const l = this.exigir(id)
+    conferirQuemDecide(ctx, l, nome, this.banco())
     if (l.situacao !== 'aguardando' && l.situacao !== 'parcial') throw new ErroRegra('Este lote já foi decidido.')
     const depois = this.atualizar(id, { situacao: 'recusado', motivo, aprovacoes: [...l.aprovacoes, { nome, quando: agora(), canal: 'app' }] }, { ...op, ferramenta: 'pagamento_lote.aprovar', texto: `${nome} recusou o lote “${l.titulo}”: ${motivo}` })
     this.banco().transacao((tx) => {

@@ -17,6 +17,7 @@ import { brl, CabecalhoFin, Caixa, CartoesDaAba, Nota, Numero, PaginaFin, Pergun
 import { EditarPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias } from './dominio'
+import { DuasPilhas } from '@/components/kit/duas-pilhas'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 
@@ -101,7 +102,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
       <CartoesDaAba fin={fin} aba="cobranca" />
 
       <Caixa>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
           <Numero valor={brl(soma(doMes))} rotulo={`emitido em ${rotuloCompetencia(COMPETENCIA_ATUAL)}`} detalhe={`${doMes.length} cobranças de exemplo`} />
           <Numero valor={brl(soma(doMes.filter((c) => c.situacao === 'paga')))} rotulo="recebido" detalhe={`${doMes.filter((c) => c.situacao === 'paga').length} pagas`} />
           <Numero valor={brl(soma(doMes.filter((c) => fin.situacao(c) === 'a_vencer' || fin.situacao(c) === 'aguardando_confirmacao')))} rotulo="a vencer" />
@@ -142,7 +143,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
               const servicosLinha = c.linhas.filter((l) => l.tipo === 'item').length
               return (
                 <li key={c.id}>
-                  <button type="button" onClick={() => setAberta(c.id)} className="hover:bg-sunken/60 -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-[12px] px-2 py-2.5 text-left text-sm md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8rem_10rem]">
+                  <button type="button" onClick={() => setAberta(c.id)} className="hover:bg-sunken/60 -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-md px-2 py-2.5 text-left text-sm md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(8rem,max-content)_minmax(10rem,max-content)]">
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{fin.nomeCliente(c.cliente_id)}</span>
                       <span className="text-muted-foreground block text-xs">
@@ -152,7 +153,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
                     </span>
                     <span className="text-muted-foreground col-span-2 row-start-2 text-xs md:col-span-1 md:col-start-2 md:row-start-1">
                       {servicosLinha} serviço(s), {notas.filter((n) => n.situacao === 'emitida').length} NFS-e
-                      {notas.some((n) => n.situacao === 'rejeitada') && <span className="text-destructive"> · NFS-e rejeitada</span>}
+                      {notas.some((n) => n.situacao === 'rejeitada') && <span className="text-destructive-text"> · NFS-e rejeitada</span>}
                       {c.regua_pausada_ate && ` · régua pausada até ${dataCurta(c.regua_pausada_ate)}`}
                     </span>
                     <span className="text-right md:col-start-3">
@@ -171,14 +172,21 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
         )}
       </Caixa>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Devedores fin={fin} pode={pode} onAbrir={setAberta} />
-        <RecebimentosSoltos fin={fin} pode={podeVincular} />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Regua fin={fin} />
-        <NotasEscritorio fin={fin} pode={pode} />
-      </div>
+      {/* Duas pilhas pelo topo (F-1): quem deve e a régua; o que entrou sem cobrança e as notas. */}
+      <DuasPilhas
+        esquerda={
+          <>
+            <Devedores fin={fin} pode={pode} onAbrir={setAberta} />
+            <Regua fin={fin} />
+          </>
+        }
+        direita={
+          <>
+            <RecebimentosSoltos fin={fin} pode={podeVincular} />
+            <NotasEscritorio fin={fin} pode={pode} />
+          </>
+        }
+      />
       <Provedor fin={fin} />
 
       {fatura && <DetalheFatura fin={fin} c={fatura} pode={pode} onFechar={() => setAberta(undefined)} />}
@@ -364,8 +372,8 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
         <h3 className="text-sm font-medium">NFS-e ({fin.politica?.nfse.nfse_por_servico ? 'uma por serviço' : 'vários itens na mesma nota'})</h3>
         <ul className="flex flex-col gap-1.5 text-sm">
           {notas.map((n) => (
-            <li key={n.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-[12px] px-3 py-2">
-              <span className="min-w-0 flex-1">
+            <li key={n.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-md px-3 py-2">
+              <span className="min-w-0 grow basis-40">
                 <span className="block">
                   {n.numero} · {n.servico}
                 </span>
@@ -484,7 +492,7 @@ function SegundaVia({ fin, c, onFechar }: { fin: Fin; c: Cobranca; onFechar: () 
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo={`2ª via · ${c.numero}`} descricao="Juros e multa pela política, calculados pelo motor Cálculo. O cliente também pede no app e no WhatsApp; o integrante responde sozinho (FIN-010)." acao={r.s === 'ok' ? 'Fechar' : 'Gerar 2ª via'} acaoDesabilitada={r.s === 'indo'} onAcao={() => (r.s === 'ok' ? onFechar() : gerar())}>
       <Campo rotulo="Pagar em">{(id) => <CampoEscolha id={id} valor={data} onMudar={(v) => { setData(v); setR({ s: 'nao' }) }} opcoes={[0, 1, 3, 5, 10].map((d) => somarDias(HOJE > c.vencimento ? HOJE : c.vencimento, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
-      <ul className="bg-sunken/60 flex flex-col gap-1 rounded-[14px] p-3 text-sm">
+      <ul className="bg-sunken/60 flex flex-col gap-1 rounded-lg p-3 text-sm">
         <li className="flex justify-between">
           <span>Valor original</span>
           <span className="tabular-nums">{brl(c.valor, true)}</span>
@@ -586,7 +594,7 @@ function Devedores({ fin, pode, onAbrir }: { fin: Fin; pode: boolean; onAbrir: (
             const d = diasDeAtraso(c)
             return (
               <li key={c.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 grow basis-40">
                   <span className="block truncate">{fin.nomeCliente(c.cliente_id)}</span>
                   <span className="text-muted-foreground block text-xs">
                     {rotuloCompetencia(c.competencia)} · {c.situacao === 'em_acordo' ? 'em acordo' : `${d} dias · régua em ${c.regua_etapa ?? rotuloDia(d)} · pausa parcial em ${Math.max(0, pausa - d)} dias`}
@@ -726,7 +734,7 @@ function NotasEscritorio({ fin, pode }: { fin: Fin; pode: boolean }) {
       <ul className="divide-border/70 flex flex-col divide-y">
         {lista.map((n) => (
           <li key={n.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 grow basis-40">
               <span className="block truncate">
                 {n.numero} · {fin.nomeCliente(n.cliente_id)}
               </span>
@@ -784,7 +792,7 @@ function Provedor({ fin }: { fin: Fin }) {
       <Pergunta descricao={`${p.convenio} · conta ${p.conta}`}>
         Provedor: {p.nome}
       </Pergunta>
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
         <Numero valor={p.boleto} rotulo="por boleto pago" />
         <Numero valor={p.pix} rotulo="por Pix" />
         <Numero valor={p.pix_automatico} rotulo="por Pix Automático" />

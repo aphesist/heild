@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "6f6ab72f2a6ad701",
+    "version": "0263ffabfd482f30",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -282,6 +282,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -412,6 +413,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -542,6 +544,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -672,6 +675,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -802,6 +806,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -1142,6 +1147,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -1272,6 +1278,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -1402,6 +1409,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -1532,6 +1540,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -1662,6 +1671,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -1862,6 +1872,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -1992,6 +2003,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -2122,6 +2134,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -2252,6 +2265,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -2382,6 +2396,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -2739,6 +2754,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -2869,6 +2885,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -2999,6 +3016,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -3129,6 +3147,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -3259,6 +3278,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -3477,6 +3497,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -3607,6 +3628,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -3737,6 +3759,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -3867,6 +3890,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -3997,6 +4021,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -4406,6 +4431,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -4536,6 +4562,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -4666,6 +4693,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -4796,6 +4824,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -4926,6 +4955,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -5120,6 +5150,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -5250,6 +5281,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -5380,6 +5412,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -5510,6 +5543,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -5640,6 +5674,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -5861,6 +5896,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -5991,6 +6027,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -6121,6 +6158,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -6251,6 +6289,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -6381,6 +6420,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -6597,6 +6637,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -6727,6 +6768,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -6857,6 +6899,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -6987,6 +7030,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -7117,6 +7161,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -7333,6 +7378,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -7463,6 +7509,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -7593,6 +7640,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -7723,6 +7771,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -7853,6 +7902,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -8203,6 +8253,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -8333,6 +8384,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -8463,6 +8515,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -8593,6 +8646,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -8723,6 +8777,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -9063,6 +9118,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -9193,6 +9249,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -9323,6 +9380,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -9453,6 +9511,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -9583,6 +9642,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -9780,6 +9840,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -9910,6 +9971,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -10040,6 +10102,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -10170,6 +10233,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -10300,6 +10364,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -10523,6 +10588,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -10653,6 +10719,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -10783,6 +10850,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -10913,6 +10981,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -11043,6 +11112,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -11226,6 +11296,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -11356,6 +11427,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -11486,6 +11558,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -11616,6 +11689,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -11746,6 +11820,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -11937,6 +12012,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -12067,6 +12143,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -12197,6 +12274,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -12327,6 +12405,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -12457,6 +12536,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -12667,6 +12747,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -12797,6 +12878,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -12927,6 +13009,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -13057,6 +13140,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -13187,6 +13271,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -13387,6 +13472,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -13517,6 +13603,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -13647,6 +13734,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -13777,6 +13865,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -13907,6 +13996,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -14129,6 +14219,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -14259,6 +14350,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -14389,6 +14481,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -14519,6 +14612,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -14649,6 +14743,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -14851,6 +14946,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -14981,6 +15077,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -15111,6 +15208,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -15241,6 +15339,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -15371,6 +15470,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -15602,6 +15702,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -15732,6 +15833,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -15862,6 +15964,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -15992,6 +16095,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -16122,6 +16226,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -16314,6 +16419,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -16444,6 +16550,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -16574,6 +16681,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -16704,6 +16812,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -16834,6 +16943,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -16919,7 +17029,7 @@
     "/v1/ferramentas/cartao.atualizar": {
       "post": {
         "operationId": "cartao_atualizar",
-        "summary": "Muda campos editáveis (extras). O resto muda só pela ferramenta da transição.",
+        "summary": "Muda campos editáveis (argumentos, comentario, extras). O resto muda só pela ferramenta da transição.",
         "tags": [
           "plataforma"
         ],
@@ -16961,6 +17071,31 @@
                   "campos": {
                     "type": "object",
                     "properties": {
+                      "argumentos": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "comentario": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "extras": {
                         "anyOf": [
                           {
@@ -17191,6 +17326,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -17321,6 +17457,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -17451,6 +17588,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -17581,6 +17719,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -17711,6 +17850,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -18187,6 +18327,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -18317,6 +18458,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -18447,6 +18589,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -18577,6 +18720,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -18707,6 +18851,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -19099,6 +19244,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -19229,6 +19375,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -19359,6 +19506,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -19489,6 +19637,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -19619,6 +19768,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -19962,6 +20112,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -20092,6 +20243,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -20222,6 +20374,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -20352,6 +20505,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -20482,6 +20636,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -20826,6 +20981,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -20956,6 +21112,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -21086,6 +21243,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -21216,6 +21374,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -21346,6 +21505,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -21752,6 +21912,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -21882,6 +22043,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -22012,6 +22174,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -22142,6 +22305,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -22272,6 +22436,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -22710,6 +22875,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -22840,6 +23006,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -22970,6 +23137,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -23100,6 +23268,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -23230,6 +23399,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -23568,6 +23738,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -23698,6 +23869,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -23828,6 +24000,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -23958,6 +24131,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -24088,6 +24262,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -24432,6 +24607,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -24562,6 +24738,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -24692,6 +24869,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -24822,6 +25000,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -24952,6 +25131,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -25177,6 +25357,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -25307,6 +25488,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -25437,6 +25619,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -25567,6 +25750,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -25697,6 +25881,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -26051,6 +26236,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -26181,6 +26367,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -26311,6 +26498,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -26441,6 +26629,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -26571,6 +26760,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -26765,6 +26955,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -26895,6 +27086,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -27025,6 +27217,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -27155,6 +27348,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -27285,6 +27479,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -27625,6 +27820,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -27755,6 +27951,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -27885,6 +28082,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -28015,6 +28213,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -28145,6 +28344,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -28488,6 +28688,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -28618,6 +28819,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -28748,6 +28950,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -28878,6 +29081,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -29008,6 +29212,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -29375,6 +29580,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -29505,6 +29711,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -29635,6 +29842,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -29765,6 +29973,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -29895,6 +30104,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -30307,6 +30517,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -30437,6 +30648,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -30567,6 +30779,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -30697,6 +30910,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -30827,6 +31041,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -31253,6 +31468,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -31383,6 +31599,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -31513,6 +31730,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -31643,6 +31861,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -31773,6 +31992,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -32194,6 +32414,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -32324,6 +32545,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -32454,6 +32676,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -32584,6 +32807,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -32714,6 +32938,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -33057,6 +33282,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -33187,6 +33413,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -33317,6 +33544,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -33447,6 +33675,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -33577,6 +33806,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -33920,6 +34150,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -34050,6 +34281,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -34180,6 +34412,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -34310,6 +34543,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -34440,6 +34674,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -34641,6 +34876,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -34771,6 +35007,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -34901,6 +35138,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -35031,6 +35269,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -35161,6 +35400,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -35336,6 +35576,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -35466,6 +35707,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -35596,6 +35838,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -35726,6 +35969,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -35856,6 +36100,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -36319,6 +36564,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -36449,6 +36695,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -36579,6 +36826,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -36709,6 +36957,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -36839,6 +37088,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -37078,6 +37328,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -37208,6 +37459,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -37338,6 +37590,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -37468,6 +37721,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -37598,6 +37852,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -38018,6 +38273,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -38148,6 +38404,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -38278,6 +38535,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -38408,6 +38666,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -38538,6 +38797,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -38946,6 +39206,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -39076,6 +39337,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -39206,6 +39468,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -39336,6 +39599,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -39466,6 +39730,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -39809,6 +40074,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -39939,6 +40205,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -40069,6 +40336,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -40199,6 +40467,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -40329,6 +40598,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -40513,6 +40783,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -40643,6 +40914,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -40773,6 +41045,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -40903,6 +41176,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -41033,6 +41307,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -41218,6 +41493,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -41348,6 +41624,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -41478,6 +41755,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -41608,6 +41886,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -41738,6 +42017,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -42079,6 +42359,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -42209,6 +42490,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -42339,6 +42621,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -42469,6 +42752,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -42599,6 +42883,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -42792,6 +43077,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -42922,6 +43208,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -43052,6 +43339,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -43182,6 +43470,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -43312,6 +43601,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -43653,6 +43943,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -43783,6 +44074,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -43913,6 +44205,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -44043,6 +44336,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -44173,6 +44467,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -44553,6 +44848,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -44683,6 +44979,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -44813,6 +45110,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -44943,6 +45241,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -45073,6 +45372,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -45470,6 +45770,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -45600,6 +45901,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -45730,6 +46032,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -45860,6 +46163,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -45990,6 +46294,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -46180,6 +46485,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -46310,6 +46616,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -46440,6 +46747,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -46570,6 +46878,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -46700,6 +47009,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -46880,6 +47190,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -47010,6 +47321,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -47140,6 +47452,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -47270,6 +47583,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -47400,6 +47714,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -47602,6 +47917,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -47732,6 +48048,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -47862,6 +48179,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -47992,6 +48310,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -48122,6 +48441,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -48321,6 +48641,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -48451,6 +48772,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -48581,6 +48903,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -48711,6 +49034,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -48841,6 +49165,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -49204,6 +49529,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -49334,6 +49660,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -49464,6 +49791,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -49594,6 +49922,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -49724,6 +50053,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -50069,6 +50399,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -50199,6 +50530,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -50329,6 +50661,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -50459,6 +50792,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -50589,6 +50923,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -50960,6 +51295,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -51090,6 +51426,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -51220,6 +51557,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -51350,6 +51688,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -51480,6 +51819,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -51680,6 +52020,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -51810,6 +52151,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -51940,6 +52282,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -52070,6 +52413,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -52200,6 +52544,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -52668,6 +53013,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -52798,6 +53144,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -52928,6 +53275,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -53058,6 +53406,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -53188,6 +53537,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -53534,6 +53884,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -53664,6 +54015,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -53794,6 +54146,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -53924,6 +54277,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -54054,6 +54408,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -54403,6 +54758,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -54533,6 +54889,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -54663,6 +55020,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -54793,6 +55151,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -54923,6 +55282,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -55329,6 +55689,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -55459,6 +55820,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -55589,6 +55951,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -55719,6 +56082,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -55849,6 +56213,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -56194,6 +56559,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -56324,6 +56690,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -56454,6 +56821,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -56584,6 +56952,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -56714,6 +57083,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -57152,6 +57522,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -57282,6 +57653,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -57412,6 +57784,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -57542,6 +57915,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -57672,6 +58046,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -57897,6 +58272,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -58027,6 +58403,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -58157,6 +58534,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -58287,6 +58665,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -58417,6 +58796,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -58759,6 +59139,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -58889,6 +59270,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -59019,6 +59401,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -59149,6 +59532,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -59279,6 +59663,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -59647,6 +60032,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -59777,6 +60163,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -59907,6 +60294,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -60037,6 +60425,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -60167,6 +60556,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -60551,6 +60941,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -60681,6 +61072,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -60811,6 +61203,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -60941,6 +61334,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -61071,6 +61465,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -61464,6 +61859,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -61594,6 +61990,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -61724,6 +62121,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -61854,6 +62252,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -61984,6 +62383,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -62373,6 +62773,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -62503,6 +62904,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -62633,6 +63035,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -62763,6 +63166,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -62893,6 +63297,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -63075,6 +63480,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -63205,6 +63611,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -63335,6 +63742,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -63465,6 +63873,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -63595,6 +64004,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -63892,6 +64302,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -64022,6 +64433,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -64152,6 +64564,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -64282,6 +64695,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -64412,6 +64826,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -64816,6 +65231,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -64946,6 +65362,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -65076,6 +65493,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -65206,6 +65624,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -65336,6 +65755,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -65737,6 +66157,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -65867,6 +66288,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -65997,6 +66419,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -66127,6 +66550,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -66257,6 +66681,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -66601,6 +67026,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -66731,6 +67157,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -66861,6 +67288,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -66991,6 +67419,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -67121,6 +67550,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -67456,6 +67886,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -67586,6 +68017,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -67716,6 +68148,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -67846,6 +68279,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -67976,6 +68410,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -68314,6 +68749,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -68444,6 +68880,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -68574,6 +69011,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -68704,6 +69142,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -68834,6 +69273,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -69178,6 +69618,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -69308,6 +69749,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -69438,6 +69880,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -69568,6 +70011,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -69698,6 +70142,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -70199,6 +70644,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -70329,6 +70775,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -70459,6 +70906,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -70589,6 +71037,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -70719,6 +71168,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -71063,6 +71513,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -71193,6 +71644,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -71323,6 +71775,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -71453,6 +71906,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -71583,6 +72037,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -71922,6 +72377,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -72052,6 +72508,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -72182,6 +72639,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -72312,6 +72770,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -72442,6 +72901,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -73006,6 +73466,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -73136,6 +73597,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -73266,6 +73728,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -73396,6 +73859,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -73526,6 +73990,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -73863,6 +74328,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -73993,6 +74459,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -74123,6 +74590,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -74253,6 +74721,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -74383,6 +74852,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -74720,6 +75190,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -74850,6 +75321,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -74980,6 +75452,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -75110,6 +75583,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -75240,6 +75714,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -75578,6 +76053,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -75708,6 +76184,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -75838,6 +76315,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -75968,6 +76446,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -76098,6 +76577,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -76344,6 +76824,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -76474,6 +76955,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -76604,6 +77086,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -76734,6 +77217,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -76864,6 +77348,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -77058,6 +77543,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -77188,6 +77674,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -77318,6 +77805,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -77448,6 +77936,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -77578,6 +78067,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -77930,6 +78420,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -78060,6 +78551,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -78190,6 +78682,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -78320,6 +78813,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -78450,6 +78944,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -78792,6 +79287,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -78922,6 +79418,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -79052,6 +79549,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -79182,6 +79680,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -79312,6 +79811,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -79646,6 +80146,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -79776,6 +80277,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -79906,6 +80408,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -80036,6 +80539,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -80166,6 +80670,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -80502,6 +81007,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -80632,6 +81138,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -80762,6 +81269,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -80892,6 +81400,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -81022,6 +81531,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -81473,6 +81983,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -81603,6 +82114,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -81733,6 +82245,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -81863,6 +82376,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -81993,6 +82507,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -82423,6 +82938,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -82553,6 +83069,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -82683,6 +83200,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -82813,6 +83331,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -82943,6 +83462,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -83141,6 +83661,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -83271,6 +83792,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -83401,6 +83923,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -83531,6 +84054,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -83661,6 +84185,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -84040,6 +84565,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -84170,6 +84696,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -84300,6 +84827,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -84430,6 +84958,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -84560,6 +85089,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -85037,6 +85567,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -85167,6 +85698,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -85297,6 +85829,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -85427,6 +85960,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -85557,6 +86091,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -85942,6 +86477,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -86072,6 +86608,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -86202,6 +86739,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -86332,6 +86870,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -86462,6 +87001,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -86865,6 +87405,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -86995,6 +87536,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -87125,6 +87667,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -87255,6 +87798,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -87385,6 +87929,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -87728,6 +88273,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -87858,6 +88404,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -87988,6 +88535,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -88118,6 +88666,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -88248,6 +88797,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -88695,6 +89245,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -88825,6 +89376,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -88955,6 +89507,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -89085,6 +89638,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -89215,6 +89769,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -89488,11 +90043,9 @@
           "cartoes.criar",
           "cartoes.decidir",
           "cartoes.desarquivar",
-          "cartoes.desfazerCriacao",
           "cartoes.excluir",
           "cartoes.mover",
           "cartoes.reordenar",
-          "cartoes.reverter",
           "categoriasGerenciais.arquivar",
           "categoriasGerenciais.atualizar",
           "categoriasGerenciais.criar",
@@ -89974,14 +90527,19 @@
           "sessoes.desarquivar",
           "sessoes.descartar",
           "sessoes.desfazerCriacao",
+          "sessoes.duplicarManual",
+          "sessoes.editarManual",
           "sessoes.estender",
           "sessoes.excluir",
           "sessoes.fecharAoVivo",
+          "sessoes.lancarManual",
           "sessoes.mover",
+          "sessoes.pararCronometro",
           "sessoes.reconstruir",
           "sessoes.reordenar",
           "sessoes.reverter",
           "sessoes.revisarAnomalia",
+          "sessoes.sobrepostas",
           "sessoes.substituir",
           "setores.arquivar",
           "setores.atualizar",
@@ -90248,6 +90806,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -90378,6 +90937,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -90508,6 +91068,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -90638,6 +91199,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -90768,6 +91330,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -90960,6 +91523,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -91090,6 +91654,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -91220,6 +91785,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -91350,6 +91916,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -91480,6 +92047,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -91664,6 +92232,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -91794,6 +92363,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -91924,6 +92494,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -92054,6 +92625,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -92184,6 +92756,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -92362,6 +92935,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -92492,6 +93066,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -92622,6 +93197,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -92752,6 +93328,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
@@ -92882,6 +93459,7 @@
                         "CURSOR_INVALIDO",
                         "LIMITE_TAXA",
                         "DEMONSTRACAO_DESLIGADA",
+                        "SERVICO_INDISPONIVEL",
                         "ERRO_INTERNO"
                       ]
                     },
