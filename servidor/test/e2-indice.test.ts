@@ -182,7 +182,7 @@ describe('origem que avisa mudança (conector falso no lugar do Drive)', () => {
     expect(await passarDrive()).toMatchObject({ novos: 0, versoes: 0 })
     expect(listagens).toBe(antes)
     arquivos.delete('b.pdf')
-    fila.push({ tipo: 'removido', raiz_id: rz, id_externo: 'f-b.pdf', em: '2026-11-21T10:00:00Z' })
+    fila.push({ tipo: 'removido', raiz_id: rz, id_externo: 'f-b.pdf', em: new Date().toISOString() })
     expect(await passarDrive()).toMatchObject({ ausentes: 1 })
     venceu = true
     arquivos.set('c.pdf', item('c.pdf', '1'))

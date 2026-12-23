@@ -154,9 +154,9 @@ def _xml(t: str):
     nfe = re.search(r"<(?:\w+:)?(?:infNFe|NFe|nfeProc)\b", t)
     if not nfse and not nfe:
         return c, None, 0.0
-    from .campos import cnpj_valido
+    from .campos import cnpj_valido, normalizar_cnpj
 
-    c["cnpjs"] = list(dict.fromkeys(n for n in re.findall(r"<(?:\w+:)?CNPJ>\s*(\d{14})\s*<", t, re.I) if cnpj_valido(n)))[:20]
+    c["cnpjs"] = list(dict.fromkeys(normalizar_cnpj(n) for n in re.findall(r"<(?:\w+:)?CNPJ>\s*([0-9A-Z]{14})\s*<", t, re.I) if cnpj_valido(n)))[:20]
     d = tag("dhEmi", "dEmi", "DataEmissao", "dhProc")
     c["data_emissao"] = d[:10] if d and re.match(r"\d{4}-\d{2}-\d{2}", d) else None
     comp = tag("dCompet", "Competencia")

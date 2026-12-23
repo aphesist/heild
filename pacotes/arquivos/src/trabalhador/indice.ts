@@ -4,7 +4,7 @@ import type { Base } from '../ambiente.ts'
 import { ErroConector, ItemOrigemEsquema, LIMITES_CONECTOR, type ItemOrigem, type MudancaOrigem } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobRaiz } from '../filas.ts'
 import { idDaPastaCliente } from '../ferramentas/armazenamento.ts'
-import { competenciaDaTela, lerCaminho, TAMANHO_MAXIMO, tipoPelaExtensao, tipoPeloNome, visibilidade } from '../regras.ts'
+import { chaveDoDocumento, competenciaDaTela, lerCaminho, TAMANHO_MAXIMO, tipoPelaExtensao, tipoPeloNome, visibilidade } from '../regras.ts'
 import { carregarMarcas, comPrazo, conectorDaRaiz, em, jsonOuNulo, pedir, posicao, sistema, type L } from './comum.ts'
 import { substituirAnterior } from './documentos.ts'
 import { legivel } from './leitor.ts'
@@ -30,7 +30,7 @@ async function carregarDonos(tx: Tx, raiz_id: string): Promise<Donos> {
   // Dois clientes com a mesma chave: ninguém é dono claro.
   const por = (m: Map<string, string | null>, k: string, id: string) => k && m.set(k, m.has(k) ? null : id)
   for (const c of clientes) {
-    por(d.porDocumento, String(c.documento ?? '').replace(/\D/g, ''), c.id)
+    por(d.porDocumento, chaveDoDocumento(c.documento as string | null) ?? '', c.id)
     por(d.porNome, chaveNome(String(c.nome)), c.id)
   }
   for (const p of await tx`select id, cliente_id from pasta_cliente where raiz_id = ${raiz_id}`) d.decididas.set(p.id, p.cliente_id)

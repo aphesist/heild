@@ -8,7 +8,7 @@ import pytest
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [AQUI, os.path.dirname(AQUI)]
 import exemplos as ex  # noqa: E402
-from heild_leitor.campos import cnpj_valido, cpf_valido, extrair, tipo_do_texto  # noqa: E402
+from heild_leitor.campos import achar_cnpjs, cnpj_valido, cpf_valido, digitos_do_cnpj, extrair, normalizar_cnpj, tipo_do_texto  # noqa: E402
 from heild_leitor.extrato import _centavos, ler_csv  # noqa: E402
 
 
@@ -90,6 +90,33 @@ def test_digitos_e_valores():
     assert cnpj_valido("12345678000195") and not cnpj_valido("12345678000190") and not cnpj_valido("0" * 14)
     assert cpf_valido("52998224725") and not cpf_valido("52998224724")
     assert [_centavos(x) for x in ("1.234,56", "1234.56", "-10,00", "10,00 D", "(5,00)", "R$ 7,10", "1.000", "abc")] == [123456, 123456, -1000, -1000, -500, 710, 100000, None]
+
+
+ALFA = "12ABC34501DE35"  # o exemplo da Receita: 12.ABC.345/01DE-35
+
+
+def test_cnpj_a_mesma_regra_do_dominio():
+    """Os casos de servidor/test/cnpj.test.ts."""
+    for x in ("12.ABC.345/01DE-35", " 12.abc.345/01de-35 "):
+        assert normalizar_cnpj(x) == ALFA
+    assert normalizar_cnpj("11.222.333/0001-81") == normalizar_cnpj("11222333000181") == "11222333000181"
+    for ruim in ("", None, "1122233300018", "112223330001811", "12ABC34501DE3X", "12ABC34501DEAB", "11.222.333/0001_81", "12ÃBC34501DE35"):
+        assert normalizar_cnpj(ruim) is None
+    assert [digitos_do_cnpj(b) for b in ("12ABC34501DE", "12.ABC.345/01DE", "112223330001", "000000000001", "12ABC34501D")] == ["35", "35", "81", "91", None]
+    assert all(cnpj_valido(b) for b in (ALFA, "12.ABC.345/01DE-35", "12.abc.345/01de-35", "11.222.333/0001-81", "00.000.000/0001-91"))
+    assert not any(cnpj_valido(r) for r in ("12ABC34501DE36", "12ABD34501DE35", "11.222.333/0001-82", "0" * 14, "1" * 14, "A" * 12 + "00", "", None))
+    texto = "Tomador: Padaria Pão Quente Ltda, CNPJ 11.222.333/0001-81. Prestador 12.abc.345/01de-35 (filial). Protocolo 11222333000182; RESPONSABILIDADE; de novo 11222333000181."
+    assert achar_cnpjs(texto) == ["11222333000181", ALFA]
+    assert achar_cnpjs("https://portal.exemplo.gov.br/empresa/12ABC34501DE35/guias?ie=123456789") == [ALFA]
+
+
+def test_cnpj_com_letras_no_texto_e_no_xml(tmp_path):
+    # O último bloco do boleto também tem 14 algarismos, aqui com dígitos de CNPJ válido.
+    c, _, _ = extrair("CNPJ 12.ABC.345/01DE-35 Boleto 00190.50095 40144.816069 06809.350314 3 11222333000181")
+    assert c["cnpjs"] == [ALFA] and c["codigo_barras"].endswith("11222333000181")
+    xml = f'<?xml version="1.0"?><nfeProc><NFe><infNFe><emit><CNPJ>{ALFA}</CNPJ></emit></infNFe></NFe></nfeProc>'.encode()
+    cod, r = ler(tmp_path, xml, "application/xml")[:2]
+    assert cod == 0 and r["campos"]["cnpjs"] == [ALFA]
 
 
 def test_duvida_fica_abaixo_do_corte():

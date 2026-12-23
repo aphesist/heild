@@ -22,7 +22,7 @@ export const LeituraEsquema = z.object({
   tipo: TipoDocumentoEsquema.nullable(),
   confianca: z.number().min(0).max(1),
   campos: z.object({
-    cnpjs: z.array(z.string().regex(/^\d{14}$/)).max(20),
+    cnpjs: z.array(z.string().regex(/^[0-9A-Z]{12}\d{2}$/)).max(20),
     cpfs: z.array(z.string().regex(/^\d{11}$/)).max(20),
     competencia: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable(),
     vencimento: Data.nullable(),

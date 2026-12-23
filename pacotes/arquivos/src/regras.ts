@@ -1,3 +1,4 @@
+import { normalizarCnpj } from '@heild/dominio'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
@@ -130,6 +131,12 @@ export function caminhoNaArvore(o: { cliente: { documento: string; nome: string 
   return [pastaDoCliente(o.cliente), ...(comp ? [comp.slice(0, 4), comp] : []), ...normalizarPasta(o.pasta).split('/').filter(Boolean).map((s) => nomeSeguro(s, 80)), nomeSeguro(o.nome)].join('/')
 }
 
+/** CNPJ (com letras, se tiver) ou CPF sem pontuação, para comparar; nulo se não é nenhum dos dois. */
+export function chaveDoDocumento(texto: string | null | undefined): string | null {
+  const cpf = (texto ?? '').replace(/[.\s-]/g, '')
+  return normalizarCnpj(texto) ?? (/^\d{11}$/.test(cpf) ? cpf : null)
+}
+
 /** O caminho de uma origem, lido de volta: a pasta do cliente (1º nível), a competência e a pasta lógica. */
 export function lerCaminho(caminho: string): { pasta_cliente: string | null; documento: string | null; competencia: string | null; pasta: string; nome: string } {
   const s = caminho.split('/')
@@ -137,8 +144,7 @@ export function lerCaminho(caminho: string): { pasta_cliente: string | null; doc
   const pasta_cliente = s.length ? s[0]! : null
   const meio = s.slice(1)
   const competencia = meio.map((x) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(x) ? x : /^(0[1-9]|1[0-2])-(\d{4})$/.test(x) ? `${x.slice(3)}-${x.slice(0, 2)}` : null)).find(Boolean) ?? null
-  const digitos = (/^[\d.\-/ ]{11,20}(?= - |$)/.exec(pasta_cliente ?? '')?.[0] ?? '').replace(/\D/g, '')
-  return { pasta_cliente, documento: digitos.length === 14 || digitos.length === 11 ? digitos : null, competencia, pasta: normalizarPasta(meio.join('/')), nome }
+  return { pasta_cliente, documento: chaveDoDocumento(pasta_cliente?.split(' - ')[0]), competencia, pasta: normalizarPasta(meio.join('/')), nome }
 }
 
 /** Tipo pelo nome (os mesmos padrões da tela); o conteúdo lido pelo worker pode mudar depois. */

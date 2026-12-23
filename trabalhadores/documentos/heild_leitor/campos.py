@@ -9,6 +9,9 @@ DATA = r"(\d{2})[/.\-](\d{2})[/.\-](\d{4})"
 VALOR = r"(?:R\$\s*)?(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})(?!\d)"
 
 
+_LINHA_DIGITAVEL = re.compile(r"(?<!\d)8\d{10}[ .\-]*\d(?:[ .\-]*\d{11}[ .\-]*\d){3}(?!\d)|(?<!\d)\d{5}\.?\d{5} *\d{5}\.?\d{6} *\d{5}\.?\d{6} *\d *\d{14}(?!\d)")
+
+
 def simples(s: str) -> str:
     """Sem acento e em minúsculas, com o mesmo comprimento por palavra (só para procurar)."""
     return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)).lower()
@@ -23,11 +26,35 @@ def _digito(numeros: str, pesos) -> int:
     return 0 if r < 2 else 11 - r
 
 
-def cnpj_valido(n: str) -> bool:
-    if len(n) != 14 or len(set(n)) == 1:
-        return False
-    p = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
-    return _digito(n[:12], p[1:]) == int(n[12]) and _digito(n[:13], p) == int(n[13])
+# CNPJ numérico e alfanumérico: a mesma regra de app/src/nucleo/cnpj.ts. Ninguém tira as letras.
+_PESOS = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+_CNPJ_NO_TEXTO = re.compile(r"(?<![0-9A-Z])[0-9A-Z]{2}\.?[0-9A-Z]{3}\.?[0-9A-Z]{3}/?[0-9A-Z]{4}-?[0-9]{2}(?![0-9A-Z])")
+
+
+def normalizar_cnpj(texto):
+    """Os 14 caracteres sem pontuação, em maiúsculas; None se não tem a forma de um CNPJ."""
+    s = re.sub(r"[./\s-]", "", texto or "").upper()
+    return s if re.fullmatch(r"[0-9A-Z]{12}[0-9]{2}", s) else None
+
+
+def digitos_do_cnpj(base12: str):
+    """Os dois dígitos verificadores: cada caractere vale o código ASCII menos 48."""
+    b = re.sub(r"[./\s-]", "", base12).upper()
+    if not re.fullmatch(r"[0-9A-Z]{12}", b):
+        return None
+    for _ in range(2):
+        r = sum((ord(c) - 48) * p for c, p in zip(b, _PESOS[-len(b):])) % 11
+        b += str(0 if r < 2 else 11 - r)
+    return b[12:]
+
+
+def cnpj_valido(texto) -> bool:
+    c = normalizar_cnpj(texto)
+    return c is not None and len(set(c)) > 1 and c[12:] == digitos_do_cnpj(c[:12])
+
+
+def achar_cnpjs(texto: str):
+    return _unicos(normalizar_cnpj(m) for m in _CNPJ_NO_TEXTO.findall(texto.upper()) if cnpj_valido(m))
 
 
 def cpf_valido(n: str) -> bool:
@@ -119,15 +146,16 @@ def extrair(texto: str):
     t = simples(texto[:200_000])
     corrido = re.sub(r"\s+", " ", t)
     c = vazios()
-    c["cnpjs"] = _unicos(n for n in (re.sub(r"\D", "", m) for m in re.findall(r"\b\d{2}\.?\d{3}\.?\d{3}/\d{4}-?\d{2}\b", corrido)) if cnpj_valido(n))
     c["cpfs"] = _unicos(n for n in (re.sub(r"\D", "", m) for m in re.findall(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b", corrido)) if cpf_valido(n))
     c["competencia"] = _competencia(corrido)
     c["vencimento"] = _data_perto(corrido, r"pagar (?:este documento )?ate|data de vencimento|vencimento")
     c["data_emissao"] = _data_perto(corrido, r"data (?:e hora )?(?:da|de) emissao|emitid[oa] em|emissao")
     c["valor_centavos"] = _valor(corrido)
     # Linha digitável: arrecadação (4 blocos de 11 + dígito) ou boleto (47 dígitos).
-    m = re.search(r"(?<!\d)8\d{10}[ .\-]*\d(?:[ .\-]*\d{11}[ .\-]*\d){3}(?!\d)", corrido) or re.search(r"(?<!\d)\d{5}\.?\d{5} *\d{5}\.?\d{6} *\d{5}\.?\d{6} *\d *\d{14}(?!\d)", corrido)
+    m = _LINHA_DIGITAVEL.search(corrido)
     c["codigo_barras"] = re.sub(r"\D", "", m[0]) if m else None
+    # Do texto original (tirar acento criaria CNPJ onde não há), sem a linha digitável, cujos blocos também têm 14 dígitos.
+    c["cnpjs"] = achar_cnpjs(_LINHA_DIGITAVEL.sub(" ", re.sub(r"\s+", " ", texto[:200_000])))
     m = re.search(r"\b(?:numero (?:do documento|da nota)|nota (?:fiscal )?n[o.]*|documento n[o.]*)\s*:?\s*([\d][\d.\-/]{2,40})", corrido)
     c["numero"] = m[1].strip(".-/") if m else None
     tipo, confianca = tipo_do_texto(corrido)
