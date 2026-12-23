@@ -543,6 +543,23 @@ describe('CTB-ECD-TRANSMITIR', () => {
       }
     })
 
+    it('a consulta não viu, e o conector achou o envio anterior ao perguntar de novo antes de mandar: o recibo é do anterior', async () => {
+      const s = await semear(admin)
+      const a = await chegouEFalhou(s)
+      const b = await pedido(s, 'u-bruno')
+      const envios = h.sped.envios
+      const passo = h.motor.procedimentos.get('CTB-ECD-TRANSMITIR@1')!.passos.find((p) => p.nome === 'transmitir') as { resultado: unknown }
+      const esquema = passo.resultado
+      passo.resultado = z.object({ recibo: z.string() })
+      try {
+        await naVez({ consultar: [async () => null], enviar: [async () => ({ recibo: 'REC-DEPOIS', repetido: true })] }, async () => void expect(await b.aprovar()).toMatchObject({ estado: 'concluida', saida: { recibo: 'REC-DEPOIS', ja_entregue_por: a.execucao_id } }))
+      } finally {
+        passo.resultado = esquema
+      }
+      expect(h.sped.envios).toBe(envios)
+      expect(await efeito(s.esc)).toMatchObject({ estado: 'confirmado', execucao_id: a.execucao_id })
+    })
+
     describe('conector sem `consultar`: quem pergunta é o `executar` dele', () => {
       /** Como a estrutura de conectores: pergunta antes de repetir, avisa quando vai sair e diz se achou o anterior. */
       const semConsultar = async (o: { enviar?: ((normal: () => Promise<unknown>) => Promise<unknown>)[] }, fazer: () => Promise<void>) => {

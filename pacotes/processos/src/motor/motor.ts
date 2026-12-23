@@ -1061,7 +1061,6 @@ export class Motor {
   private async executarExterno(job: JobPasso, e: { ex: LinhaExecucao; p: Procedimento; passo: Extract<Passo, { tipo: 'externo' }>; argumentos: Record<string, unknown>; chave: string; cartao_id: string; antes: string | null; consultar: boolean; impedimento: ErroRegra | null; anterior: OrigemDoEnvio | null }) {
     const conector = this.d.conectores?.[e.passo.conector]
     let resultado: Record<string, unknown> | null = null
-    let enviou = false
     let perguntando = false
     let doOutro = false
     try {
@@ -1076,13 +1075,12 @@ export class Motor {
       if (!resultado) {
         // O do outro não chegou: daqui em diante, o que se achar é deste envio.
         const ao_sair = async () => {
-          if (e.anterior && !enviou) await comEscritorio(this.d.sql, job.escritorio_id, (tx) => tx`update efeito_externo set resultado = null where chave = ${e.chave} and execucao_id = ${job.execucao_id} and estado = 'reservado'`)
-          enviou = true
+          if (e.anterior) await comEscritorio(this.d.sql, job.escritorio_id, (tx) => tx`update efeito_externo set resultado = null where chave = ${e.chave} and execucao_id = ${job.execucao_id} and estado = 'reservado'`)
         }
         // Quem não tem `consultar` pergunta dentro do `executar`, e só ele sabe quando este envio começa a sair.
         if (conector.consultar) await ao_sair()
         resultado = await conector.executar(e.passo.metodo, e.argumentos, { chave: e.chave, escritorio_id: job.escritorio_id, execucao_id: job.execucao_id, ao_sair })
-        doOutro = Boolean(e.anterior && !enviou && resultado.repetido === true)
+        doOutro = Boolean(e.anterior && resultado.repetido === true)
       }
       // Resposta de terceiro é dado e passa pelo esquema antes de qualquer uso.
       const v = e.passo.resultado.safeParse(resultado)
