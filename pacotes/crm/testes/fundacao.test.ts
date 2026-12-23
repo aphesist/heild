@@ -40,7 +40,9 @@ describe('o cartão diz de que setor e cliente é', () => {
     const setor_id = nome === 'email.enviar' ? 'fiscal' : c.cv.setor_id
     const [um, dois] = [await pedir(c, nome, entrada), await pedir(c, nome, entrada)]
     expect(um, JSON.stringify(um)).toMatchObject({ resultado: 'aguardando_aprovacao', resumo_humano: expect.stringContaining(SEGREDO) })
-    expect(alvoDoCartao((await cartao(um.cartao_id)) as CartaoADecidir)).toEqual({ setor_id, cliente_id: 'c-1' })
+    const k = await cartao(um.cartao_id)
+    expect(alvoDoCartao(k as CartaoADecidir)).toEqual({ setor_id, cliente_id: 'c-1' })
+    expect(k.extras).toMatchObject({ setor: setor_id, cliente_id: 'c-1' })
     await decidir(m, c.esc, 'u-admin', { cartao_id: um.cartao_id, decisao: 'recusar' })
     const eventos = await eventosDo(um.cartao_id)
     expect(eventos.map((e) => [e.nome, e.resultado])).toEqual([[nome, 'aguardando_aprovacao'], ['aprovacao.decidir', 'recusado']])

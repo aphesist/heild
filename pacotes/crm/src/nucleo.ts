@@ -328,9 +328,10 @@ async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferrament
   // De que setor e cliente é o cartão decide quem o lê, e fica dentro do hash.
   const alvo = { setor_id: p.alvo.setor_id ?? null, cliente_id: p.alvo.cliente_id ?? null }
   const argumentos = { crm: p.ferramenta, alvo, entrada: p.entrada, para: p.para }
+  // `extras` repete o setor e o cliente porque é onde a tela os lê (BE-SYNC.md, seção 6); quem decide a leitura é `argumentos.alvo`.
   const [c] = await tx`
-    insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em)
-    values (${ctx.escritorio_id}, ${p.ferramenta}, ${tx.json(argumentos as never)}, ${hashDe(argumentos)}, ${p.resumo}, 'integrante', ${idDoAtor(ctx.ator)}, ${dono}, ${pode}, 'pendente', now() + make_interval(hours => ${HORAS_CARTAO}))
+    insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em, extras)
+    values (${ctx.escritorio_id}, ${p.ferramenta}, ${tx.json(argumentos as never)}, ${hashDe(argumentos)}, ${p.resumo}, 'integrante', ${idDoAtor(ctx.ator)}, ${dono}, ${pode}, 'pendente', now() + make_interval(hours => ${HORAS_CARTAO}), ${tx.json({ setor: alvo.setor_id, cliente_id: alvo.cliente_id })})
     returning id, expira_em`
   await d.eventos.gravar(tx, ctx, { nome: p.ferramenta, ferramenta: p.ferramenta, nivel: p.nivel, resultado: 'aguardando_aprovacao', texto: `Pediu aprovação: ${p.pedido ?? p.resumo}`, cliente_id: alvo.cliente_id, setor: alvo.setor_id, resultado_ref: c!.id, aprovacao_id: c!.id })
   return { resultado: 'aguardando_aprovacao', cartao_id: c!.id, resumo_humano: p.resumo, expira_em: new Date(c!.expira_em).toISOString() }

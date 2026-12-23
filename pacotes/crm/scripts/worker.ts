@@ -13,16 +13,18 @@ import { extensaoCrm, gesEmailTriar } from '../src/index.ts'
 const url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild'
 const real = fornecedorDoAmbiente()
 const crm = extensaoCrm()
+// As mesmas da API (servidor/src/b2.ts): a que faltar aqui some do trabalho em segundo plano sem erro nenhum.
+const extensoes = [extensaoIntegrantes(), crm, extensaoConectoresAbertos()]
 const p = await criarProcessos({
   url,
   modo: 'worker',
   fornecedor: real?.fornecedor ?? new FornecedorDemonstracao(),
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
   procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar],
-  extensoes: [extensaoIntegrantes(), crm, extensaoConectoresAbertos()],
+  extensoes,
 })
 await p.iniciarWorkers()
-console.log(`Worker do CRM e dos integrantes no ar (${real ? 'modelo real' : 'operário de demonstração'}), banco ${new URL(url).pathname.slice(1)}.`)
+console.log(`Worker no ar (${extensoes.map((x) => x.nome).join(', ')}; ${real ? 'modelo real' : 'operário de demonstração'}), banco ${new URL(url).pathname.slice(1)}.`)
 for (const sinal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(sinal, () => {
     console.log(`${sinal}: terminando o que está em andamento`)
