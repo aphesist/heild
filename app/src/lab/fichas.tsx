@@ -227,9 +227,9 @@ function FichaSelos({ p }: { p: ParamsLab }) {
         ))}
         <StatusTarefaBadge tarefa={{ ...tarefaTela(p, 1), status: 'em_andamento', atrasada: true }} />
       </div>
-      {/* Selo dentro de uma linha estreita: trunca com reticências em vez de sair da caixa. */}
-      <div className="bg-surface shadow-cartao rounded-cartao flex w-48 items-center gap-2 p-3">
-        <TextoLinha className="text-sm">{textoDe(p.texto, 0)}</TextoLinha>
+      {/* Selo dentro de uma linha estreita: o texto corta (ou quebra, se tem valor) e o selo desce quando não cabe ao lado. */}
+      <div className="bg-surface shadow-cartao rounded-cartao flex w-48 flex-wrap items-center gap-2 p-3">
+        <TextoLinha className="grow basis-24 text-sm">{textoDe(p.texto, 0)}</TextoLinha>
         <Badge variant="destaque">{textoDe(p.texto, 0, 'rotulo')}</Badge>
       </div>
       <div className="flex flex-wrap items-center gap-3">

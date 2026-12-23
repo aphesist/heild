@@ -1,4 +1,4 @@
-import { Children, type ReactNode } from 'react'
+import { Children, Fragment, type ReactNode } from 'react'
 import { cn, textoDoNo } from '@/lib/utils'
 
 /** Data, competência, hora, valor e percentual (a mesma lista do `corte-esconde-dado`, em `scripts/lib/detector.cjs`). */
@@ -38,13 +38,26 @@ export function TextoLinha({ children, className, title }: { children: ReactNode
   return (
     <span className={cn('block min-w-0 whitespace-normal text-pretty', className)} title={dica}>
       {soTexto
-        ? texto.split(' · ').map((p, i, todos) => (
-            <span key={i}>
-              {temDado(p) || CODIGO.test(p) ? semQuebrarCodigo(p) : <span className="inline-block max-w-full truncate align-bottom">{p}</span>}
-              {i < todos.length - 1 && '\u00a0· '}
-            </span>
-          ))
-        : children}
+        ? texto.split(' · ').map((p, i, todos) => {
+            const ponto = i < todos.length - 1 && '\u00a0·'
+            return (
+              <Fragment key={i}>
+                {temDado(p) || CODIGO.test(p) ? (
+                  <>
+                    {semQuebrarCodigo(p)}
+                    {ponto}
+                  </>
+                ) : (
+                  // O separador anda com o pedaço cortado: nunca começa a linha de baixo.
+                  <span className="inline-flex max-w-full align-bottom">
+                    <span className="min-w-0 truncate">{p}</span>
+                    {ponto && <span className="shrink-0">{ponto}</span>}
+                  </span>
+                )}{' '}
+              </Fragment>
+            )
+          })
+        : Children.map(children, (f) => (typeof f === 'string' ? semQuebrarCodigo(f) : f))}
     </span>
   )
 }

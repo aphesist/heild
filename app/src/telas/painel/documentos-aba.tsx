@@ -209,7 +209,7 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
                   <div className="flex items-center gap-2">
                     <FileTextIcon weight="duotone" className="text-muted-foreground size-5 shrink-0" />
                     <div className="min-w-0">
-                      <div className="truncate">{d.nome}</div>
+                      <TextoLinha>{d.nome}</TextoLinha>
                       <div className="text-muted-foreground text-xs">
                         {d.cliente && `${d.cliente} · `}
                         {d.tipo} · <code>{d.hash}</code>

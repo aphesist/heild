@@ -339,7 +339,13 @@ function ItemCalendario({ t, compacto, cor, nomeSetor, movel, reprogramando, onR
       <button type="button" {...attributes} {...listeners} onClick={onAbrir} aria-roledescription={movel ? 'tarefa arrastável' : undefined} className={cn('flex min-w-0 cursor-pointer flex-col gap-0.5 text-left', movel && 'touch-none')}>
         <span className="text-muted-foreground flex items-center gap-1.5">
           <span className="size-2 shrink-0 rounded-full" style={{ background: cor }} aria-hidden />
-          <TextoLinha>{compacto ? t.titulo : `${nomeSetor} · ${t.cliente}`}</TextoLinha>
+          {compacto ? (
+            <TextoLinha>{t.titulo}</TextoLinha>
+          ) : (
+            <span data-corte-livre className="truncate" title={`${nomeSetor} · ${t.cliente}`}>
+              {nomeSetor} · {t.cliente}
+            </span>
+          )}
           {t.atrasada && <WarningIcon className="text-destructive ml-auto size-3 shrink-0" aria-label="atrasada" />}
         </span>
         {!compacto && <span title={t.titulo} className={cn('text-foreground font-medium text-ellipsis [overflow-wrap:normal]', temDado(t.titulo) ? 'text-pretty' : 'line-clamp-2')}>{t.titulo}</span>}

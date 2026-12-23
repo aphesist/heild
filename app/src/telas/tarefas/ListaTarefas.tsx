@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { TextoLinha } from '@/components/compostos/texto-linha'
+import { semQuebrarCodigo, TextoLinha } from '@/components/compostos/texto-linha'
 import { Calendario, isoDeDiaMes } from '@/components/compostos/calendario'
 import { rotuloStatus, statusFinal } from '@/components/compostos/rotulos'
 import { BarraLote, CaixaSelecao, Celula, GrupoColunas, LinhaColunas, ListaColunas, type ColunaLista, EstadoVazio, Quadro, useAcao, useConfirmar, useSelecao, type ColunaQuadro } from '@/components/kit'
@@ -231,7 +231,7 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
           <TextoLinha className="text-muted-foreground text-xs">
             {cliente ? `${cliente} · ` : ''}
             <span className="@4xl:hidden">
-              {t.atividade_id} · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
+              {semQuebrarCodigo(t.atividade_id)} · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
             </span>
             {t.competencia ? <span className="hidden @4xl:inline">competência {t.competencia}</span> : null}
           </TextoLinha>

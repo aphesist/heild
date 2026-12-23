@@ -674,7 +674,9 @@ function Dado({ rotulo, valor }: { rotulo: string; valor: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-muted-foreground text-xs">{rotulo}</dt>
-      <dd className="truncate">{valor}</dd>
+      <dd className="min-w-0">
+        <TextoLinha>{valor}</TextoLinha>
+      </dd>
     </div>
   )
 }

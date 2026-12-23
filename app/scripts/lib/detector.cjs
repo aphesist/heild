@@ -171,7 +171,8 @@ function detectar(opcoes) {
         const linhas = linhasDe(m.index, m.index + m[0].length)
         // Valor no meio de uma frase e mais largo que a coluna inteira: não há linha em que caiba.
         const largo = [...r.getClientRects()].reduce((t, q) => t + q.width, 0) > el.getBoundingClientRect().width
-        if (largo && m[0].length > 12 && n.textContent.trim().split(/\s+/).length > 3) continue
+        const frase = (cs(el).display === 'inline-block' ? el.parentElement : el).textContent
+        if (largo && m[0].length > 12 && frase.trim().split(/\s+/).length > 3) continue
         if (linhas > 1) add('texto-espremido', `"${m[0]}" partido em ${linhas} linhas: ${desc(el)}`, el)
       }
     }

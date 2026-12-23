@@ -207,7 +207,9 @@ export function GavetaRegistrarNfse({ clienteId, onFechar }: { clienteId: string
             {Object.entries(lido.campos.campos).map(([k, x]) => (
               <div key={k} className="contents">
                 <dt className="text-muted-foreground">{k.replace(/_/g, ' ')}</dt>
-                <dd className="truncate">{x}</dd>
+                <dd className="min-w-0">
+                  <TextoLinha>{x}</TextoLinha>
+                </dd>
               </div>
             ))}
           </dl>

@@ -1,3 +1,4 @@
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { VazioWidget } from '@/components/widgets/widget'
 import { createContext, useContext, useState } from 'react'
 import { integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
@@ -140,11 +141,11 @@ export function PendenciasAba({ itens: todos, compacto }: { itens: PendenciaSeto
         {itens.slice(0, 2).map((p) => (
           <li key={p.id} className="flex items-center gap-2">
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{p.item}</span>
-              <span className="text-muted-foreground block truncate text-xs">
+              <TextoLinha className="text-sm">{p.item}</TextoLinha>
+              <TextoLinha className="text-muted-foreground text-xs">
                 {p.cliente && !ctx.cliente && `${p.cliente} · `}
                 {p.orgao ? `aguardando ${p.orgao}` : 'aguardando cliente'} · {p.desde}
-              </span>
+              </TextoLinha>
             </span>
             {!p.orgao && (
               <Tooltip conteudo="Cobrar">
@@ -259,8 +260,8 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
               >
                 <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{a.falta ? <WarningIcon className="text-warning" /> : iconeNivel[a.nivel]}</span>
                 <span className="min-w-0 grow basis-40">
-                  <span className={cn('block truncate', a.falta && 'text-muted-foreground')}>{a.rotulo}</span>
-                  {carteira ? <span className="text-muted-foreground block truncate text-xs">{carteira} clientes da carteira</span> : null}
+                  <TextoLinha className={cn(a.falta && 'text-muted-foreground')}>{a.rotulo}</TextoLinha>
+                  {carteira ? <TextoLinha className="text-muted-foreground text-xs">{carteira} clientes da carteira</TextoLinha> : null}
                 </span>
                 {a.falta ? <Badge variant="destaque">falta {a.falta}</Badge> : <Badge variant="neutro">{a.nivel}</Badge>}
               </button>
@@ -307,7 +308,7 @@ export function RelatoriosAba({ itens, compacto }: { itens: string[]; compacto?:
         {gaveta}
         {itens.slice(0, 3).map((r) => (
           <li key={r} className="hover:bg-sunken flex h-7 items-center gap-1 rounded-sm px-2 text-sm">
-            <span className="min-w-0 flex-1 truncate">{r}</span>
+            <TextoLinha className="flex-1">{r}</TextoLinha>
             <Button size="icon-sm" variant="ghost" className="size-6" aria-label={`Exportar ${r}`} onClick={() => fluxos.baixar(`${r}.csv`)}>
               <DownloadSimpleIcon />
             </Button>
@@ -412,7 +413,7 @@ export function Selo({ feito, alerta, children }: { feito: boolean; alerta?: boo
     <span title={textoDoNo(children) || undefined} className={cn('flex w-fit max-w-full min-w-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs whitespace-nowrap', feito ? 'bg-success/15' : alerta ? 'bg-warning/15 text-foreground' : 'bg-sunken text-muted-foreground')}>
       {feito && <CheckIcon weight="bold" className="text-success size-3 shrink-0" />}
       {!feito && alerta && <WarningIcon weight="fill" className="text-warning size-3 shrink-0" />}
-      <span className="min-w-0 truncate">{children}</span>
+      <TextoLinha>{children}</TextoLinha>
     </span>
   )
 }
@@ -427,7 +428,7 @@ export function Contagem({ dias, rotulo }: { dias: number; rotulo: string }) {
   return (
     <span title={texto} className={cn('flex w-fit max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums whitespace-nowrap', urgente ? 'bg-destructive/12 text-foreground' : 'bg-sunken')}>
       <ClockCounterClockwiseIcon className="size-3.5 shrink-0 -scale-x-100" />
-      <span className="min-w-0 truncate">{texto}</span>
+      <TextoLinha>{texto}</TextoLinha>
     </span>
   )
 }
