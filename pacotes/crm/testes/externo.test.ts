@@ -4,7 +4,7 @@ import { montarMime } from '../src/adaptadores/mime.ts'
 import { adaptadorMeta } from '../src/adaptadores/meta.ts'
 import { adaptadorWaha, restricaoDo } from '../src/adaptadores/waha.ts'
 import { conferirHmac, criarHttp, segredosDoAmbiente } from '../src/externo.ts'
-import { chaveTelefone, cnpjValido, ehOptOut, problemaDeLink, temLacuna } from '../src/texto.ts'
+import { chaveTelefone, cnpjCerto, ehOptOut, problemaDeLink, temLacuna } from '../src/texto.ts'
 
 const segredos = segredosDoAmbiente({ HEILD_SEGREDO_WHATSAPP_WEB_WEBHOOK_HMAC: 'my-secret-key', HEILD_SEGREDO_WHATSAPP_WEB_API_KEY: 'k', HEILD_SEGREDO_CANAL_A_1_TOKEN: 'token-a' })
 
@@ -73,9 +73,9 @@ describe('texto e formatos', () => {
     expect(temLacuna('Valor: ______')).toBe(true)
     expect(temLacuna('Olá, {{nome}}')).toBe(true)
     expect(temLacuna('Tudo certo.')).toBe(false)
-    expect(cnpjValido('11.222.333/0001-81')).toBe('11222333000181')
-    expect(cnpjValido('12.ABC.345/01DE-35')).toBe('12ABC34501DE35')
-    expect(cnpjValido('11.222.333/0001-82')).toBeNull()
+    expect(cnpjCerto('11.222.333/0001-81')).toBe('11222333000181')
+    expect(cnpjCerto('12.ABC.345/01DE-35')).toBe('12ABC34501DE35')
+    expect(cnpjCerto('11.222.333/0001-82')).toBeNull()
   })
   it('sinais de restrição do WhatsApp', () => {
     expect(restricaoDo('server returned error 463')).toMatchObject({ codigo: '463' })

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { autorizarFerramenta, ErroPermissao, ErroRegra, hashDe, metadadosDoCatalogo, type Tx } from '@heild/processos'
 import { acharIdentidade, atendeSetor } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
-import { cnpjValido, ehTelefone } from '../texto.ts'
+import { cnpjCerto, ehTelefone } from '../texto.ts'
 import { normalizarEndereco } from './canais.ts'
 
 const GA = 'gestao_atendimento'
@@ -29,7 +29,7 @@ const vivo = (l: Lead) => {
 }
 const cnpjOuErro = (v: string | undefined) => {
   if (v === undefined) return undefined
-  const c = cnpjValido(v)
+  const c = cnpjCerto(v)
   if (!c) throw new ErroRegra('CNPJ_INVALIDO', 'O CNPJ não confere.', 'cnpj')
   return c
 }
@@ -164,7 +164,7 @@ export function ferramentasDeLead(d: DepsCrm): FerramentaCrm[] {
         if (!dec.permitido) throw new ErroPermissao('cliente.criar', dec.motivo)
         const p = e.perfil_inicial
         const digitos = p.documento.replace(/\D/g, '')
-        const documento = p.tipo === 'pf' || p.tipo === 'produtor_rural' ? (cpfValido(digitos) ? digitos : cnpjValido(p.documento)) : cnpjValido(p.documento)
+        const documento = p.tipo === 'pf' || p.tipo === 'produtor_rural' ? (cpfValido(digitos) ? digitos : cnpjCerto(p.documento)) : cnpjCerto(p.documento)
         if (!documento) throw new ErroRegra('DOCUMENTO_INVALIDO', 'O CPF ou CNPJ não confere.', 'perfil_inicial.documento')
         // O código é sequencial por escritório: a trava evita dois iguais.
         await tx`select pg_advisory_xact_lock(hashtextextended(${`cliente_codigo:${ctx.escritorio_id}`}, 0))`

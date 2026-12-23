@@ -1,4 +1,4 @@
-import { cnpjValido, normal } from '../texto.ts'
+import { cnpjCerto, normal } from '../texto.ts'
 import { MAX_AUTOMATICAS, PALAVRAS_PESSOA, PALAVRAS_VOLTAR, type Bloco, type DefinicaoFluxo } from './definicao.ts'
 
 /**
@@ -167,7 +167,7 @@ export function passoDoFluxo(f: DefinicaoFluxo, anterior: EstadoFluxo | null, en
   }
   if (atual?.tipo === 'coletar') {
     const bruto = entrada.texto.trim()
-    const valor = atual.dado === 'cnpj' ? cnpjValido(bruto) : bruto.length >= 2 && bruto.length <= 300 ? bruto : null
+    const valor = atual.dado === 'cnpj' ? cnpjCerto(bruto) : bruto.length >= 2 && bruto.length <= 300 ? bruto : null
     if (valor === null && e.tentativas === 0) {
       e.tentativas = 1
       falar(atual.dado === 'cnpj' ? 'Esse CNPJ não confere. Pode mandar de novo, só os 14 caracteres?' : 'Não entendi. Pode mandar de novo?')

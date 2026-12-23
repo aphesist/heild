@@ -54,7 +54,15 @@ npm test             # API, com a rota de webhook e o cartão do CRM
 npm run typecheck && npm run lint && npm run contratos:conferir
 ```
 
-@@RESULTADOS@@
+| Suíte | Resultado |
+| --- | --- |
+| CRM (`test:e6`) | 109 de 109, em três rodadas completas seguidas |
+| API (`npm test`) | 165 de 165, com 2 pulados, em três rodadas completas seguidas |
+| Motor (`test:b2`) | 38 de 38 |
+| Integrantes (`test:b3`) | 78 de 78 |
+| Typecheck, lint e contratos | sem aviso |
+
+Os 2 testes pulados da API são os que exigem o projeto na nuvem; já eram pulados antes.
 
 Os simuladores (`pacotes/crm/testes/simuladores.ts`) respondem no formato da documentação de cada serviço, e os adaptadores validam tudo por esquema. Cobrem: entrada repetida, fora de ordem, mídia, sessão que cai, ritmo estourado, opt-out, número sem aceite, número de outro celular, fora do horário, transferência e vazamento entre escritórios e entre setores.
 

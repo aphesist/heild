@@ -1,3 +1,4 @@
+import { cnpjValido, normalizarCnpj } from '@heild/dominio'
 /** Texto e números: normalização usada na entrada, no fluxo e nas regras de envio. */
 
 export const normal = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
@@ -15,18 +16,8 @@ export function chaveTelefone(valor: string): string {
 
 export const ehTelefone = (n: string) => /^\d{10,15}$/.test(n.replace(/[\s()+.-]/g, ''))
 
-/** CNPJ numérico ou alfanumérico (válido desde julho de 2026), com os dígitos verificadores. */
-export function cnpjValido(bruto: string): string | null {
-  const c = bruto.toUpperCase().replace(/[^0-9A-Z]/g, '')
-  if (!/^[0-9A-Z]{12}\d{2}$/.test(c) || /^(.)\1+$/.test(c)) return null
-  const digito = (n: number) => {
-    let soma = 0
-    for (let i = 0, peso = n - 7; i < n; i++, peso = peso === 2 ? 9 : peso - 1) soma += (c.charCodeAt(i) - 48) * peso
-    const r = soma % 11
-    return r < 2 ? 0 : 11 - r
-  }
-  return digito(12) === Number(c[12]) && digito(13) === Number(c[13]) ? c : null
-}
+/** O CNPJ normalizado, quando os dígitos conferem (a regra é a do domínio). */
+export const cnpjCerto = (bruto: string): string | null => (cnpjValido(bruto) ? normalizarCnpj(bruto) : null)
 
 /** "SAIR" e "PARAR" (WHATSAPP.md, 3): só a mensagem inteira conta; "parar de emitir nota" não é descadastro. */
 export const ehOptOut = (texto: string) => /^(sair|parar|pare|stop|descadastrar|descadastro)$/.test(normal(texto))
