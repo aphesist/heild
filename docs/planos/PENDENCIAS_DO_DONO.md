@@ -22,6 +22,17 @@ Achado em 23/12/2026: os endereços dos dois projetos deixaram de existir na int
 - [ ] **Uma segunda guia no Sicalc, pelo mesmo contador.** As fontes oficiais divergem sobre quando a multa de mora começa a contar: a lei diz "primeiro dia subsequente ao vencimento"; as páginas do Sicalc dizem "primeiro dia útil". Pedir um DARF com vencimento numa sexta-feira e pagamento na segunda seguinte (por exemplo, vencimento em 18/12/2026 e pagamento em 21/12/2026): o Sicalc cobra 1 dia de multa (0,33%) ou 3 dias (0,99%)? Até lá a ferramenta segue a regra documentada do Sicalc e avisa da divergência.
 - [ ] **Qual é o sistema do servidor do escritório que guarda os arquivos localmente** (Windows, Linux ou um NAS, e qual): o instalador do agente local muda conforme a resposta, e para NAS ainda não existe pacote.
 
+## 0.2 Decisões pequenas que apareceram na construção (23/12/2026)
+
+Nenhuma trava o trabalho: cada uma segue com a proposta abaixo até você dizer o contrário.
+
+- [ ] **Administrador único que perde o aplicativo e os códigos da verificação em duas etapas.** Não há outro Administrador para redefinir. Proposta: a recuperação é pelo suporte da Heild, com conferência de identidade.
+- [ ] **Endereço da API em produção.** Proposta: `api.heild.com.br` (o app fica em `painel.heild.com.br`).
+- [ ] **Quem vê o custo-hora no Timesheet.** Hoje: Gestor e Administrador. A restrição só a Administrador está pronta atrás de uma configuração.
+- [ ] **Holerite e folha no app e nos arquivos.** Proposta já aplicada: só DP, Gestor e Administrador.
+- [ ] **Captura de NF-e e CT-e quando outro sistema consulta o mesmo CNPJ na SEFAZ.** Proposta: não liga sozinha; no vínculo do certificado a pessoa responde se outro sistema consulta, e "sim" ou "não sei" deixa pausado (duas consultas concorrentes bloqueiam as duas por uma hora).
+- [ ] **Horário do suporte da Heild (D11).** Proposta: segunda a sexta, das 8h às 18h.
+
 ## 1. Lista do dia 1 do piloto (caminho crítico)
 
 Os prazos de terceiros não aceleram com IA. Pedir cedo evita travar o piloto em bloco (2 escritórios, 5 clientes cada, todos os setores).
