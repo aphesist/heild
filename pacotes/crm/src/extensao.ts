@@ -34,6 +34,8 @@ export interface ExtensaoCrm extends ExtensaoProcessos {
   /** Disponível depois do `criarProcessos`. */
   deps: DepsCrm | null
   decidirCartao: (ctx: ContextoExec, bruta: unknown) => Promise<Envelope>
+  /** Escrita do CRM: pela rota, só com Idempotency-Key (repetir o pedido não manda a mensagem de novo). */
+  exigeChave: (nome: string) => boolean
   /** Para os laços e espera o que está em voo. Chame antes de parar os processos. */
   parar: () => Promise<void>
 }
@@ -128,6 +130,7 @@ export function extensaoCrm(o: OpcoesCrm = {}): ExtensaoCrm {
       })
       b.boss.once('stopped', () => void ext.parar())
     },
+    exigeChave: (nome) => (ferramentas.get(nome)?.meta.nivel ?? 'ler') !== 'ler',
     decidirCartao: (ctx, bruta) => {
       if (!ext.deps) throw new ErroPermissao('aprovacao.decidir', 'O CRM não está ligado neste processo.')
       return decidirCartaoDoCrm(ext.deps, ferramentas, ctx, bruta)

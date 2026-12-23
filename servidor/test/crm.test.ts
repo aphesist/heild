@@ -1,0 +1,160 @@
+import { createHmac } from 'node:crypto'
+import type { FastifyInstance } from 'fastify'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { criarProcessos, FornecedorDemonstracao, type Processos } from '@heild/processos'
+import { extensaoIntegrantes, instalarIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
+import { extensaoCrm, gesEmailTriar } from '@heild/crm'
+import { criarApp } from '../src/app.ts'
+import { config } from '../src/config.ts'
+import { sqlAdmin, sqlApi } from '../src/banco/pg.ts'
+import { desligarProcessos, ligarProcessos } from '../src/b2.ts'
+import { chave, entrar, ferramenta } from './ajuda.ts'
+
+/** E6 pela API da B1: o webhook sem sessão, as ferramentas do CRM na mesma rota e o cartão do CRM. */
+
+const ESC = 'esc-andrade'
+const HMAC = 'hmac-de-teste'
+const APP_SECRET = 'app-secret-de-teste'
+const VERIFICACAO = 'token-de-verificacao'
+const adm = sqlAdmin()
+let instalador: Processos
+let proc: Processos
+let app: FastifyInstance
+let admin: string
+let horizonte: string
+const antes = { ...process.env }
+
+const assinado = (corpo: string, o: { segredo?: string } = {}) => ({
+  method: 'POST' as const,
+  url: '/v1/webhooks/whatsapp_web',
+  headers: { 'content-type': 'application/json', 'x-webhook-hmac': createHmac('sha512', o.segredo ?? HMAC).update(corpo).digest('hex'), 'x-webhook-hmac-algorithm': 'sha512', 'x-webhook-timestamp': String(Date.now()) },
+  payload: corpo,
+})
+const mensagem = (sessao: string, id: string) =>
+  JSON.stringify({
+    id: `evt_${id}`, timestamp: Date.now(), event: 'message.any', session: sessao, engine: 'GOWS', me: null, environment: { version: '2026.11.1', engine: 'GOWS', tier: 'CORE', browser: null },
+    payload: { id: `false_554199990000@c.us_${id}`, timestamp: Math.floor(Date.now() / 1000), from: '554199990000@c.us', fromMe: false, source: 'app', to: '554133330000@c.us', body: 'Olá,  tudo bem?', hasMedia: false, media: null, ack: 1, ackName: 'SERVER', replyTo: null, _data: {} },
+  })
+
+beforeAll(async () => {
+  Object.assign(process.env, { HEILD_SEGREDO_WHATSAPP_WEB_WEBHOOK_HMAC: HMAC, HEILD_SEGREDO_WHATSAPP_CLOUD_APP_SECRET: APP_SECRET, HEILD_SEGREDO_WHATSAPP_CLOUD_VERIFY_TOKEN: VERIFICACAO })
+  // Instala o esquema da fila (é do worker); aqui ele não roda job nenhum.
+  instalador = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar], extensoes: [extensaoIntegrantes(), extensaoCrm()] })
+  proc = await ligarProcessos(sqlApi())
+  app = criarApp({ logs: false, relogios: false, processos: proc })
+  await instalarIntegrantes(adm as never, ESC, {})
+  admin = await entrar(app, { escritorio_id: ESC, papel: 'administrador' })
+  horizonte = await entrar(app, { escritorio_id: 'esc-horizonte', papel: 'administrador' })
+  await adm`insert into canal (escritorio_id, id, conector, nome, endereco, ref_externa, situacao, setores_atendidos, conectado_em) values (${ESC}, 'canal-api', 'whatsapp_web', 'Principal', '554133330000', 'sessao-api', 'conectado', '{gestao_atendimento,fiscal}', now())`
+})
+afterAll(async () => {
+  await app?.close()
+  await desligarProcessos(proc)
+  await instalador?.parar()
+  for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k]
+})
+
+describe('webhook', () => {
+  it('assinado, grava uma vez e não processa nada no pedido', async () => {
+    const corpo = mensagem('sessao-api', 'AAA1')
+    expect((await app.inject(assinado(corpo))).statusCode).toBe(200)
+    expect((await app.inject(assinado(corpo))).statusCode).toBe(200)
+    const l = await adm`select situacao, repeticoes, escritorio_id from webhook_recebido where canal_id = 'canal-api'`
+    expect(l).toHaveLength(1)
+    expect(l[0]).toMatchObject({ situacao: 'pendente', repeticoes: 1, escritorio_id: ESC })
+  })
+  it('assinatura errada ou ausente: 401 sem explicar e nada gravado', async () => {
+    const corpo = mensagem('sessao-api', 'BBB1')
+    const r = await app.inject(assinado(corpo, { segredo: 'outra' }))
+    expect(r.statusCode).toBe(401)
+    expect(r.body).toBe('')
+    expect((await app.inject({ method: 'POST', url: '/v1/webhooks/whatsapp_web', payload: corpo, headers: { 'content-type': 'application/json' } })).statusCode).toBe(401)
+    // Um byte a mais no corpo já não é o que foi assinado.
+    expect((await app.inject({ ...assinado(corpo), payload: `${corpo} ` })).statusCode).toBe(401)
+    expect(await adm`select 1 from webhook_recebido where id_externo like '%BBB1%'`).toHaveLength(0)
+  })
+  it('formato que não é o do provedor: 400; conector que não existe: 404; corpo grande demais: recusado', async () => {
+    expect((await app.inject(assinado('{"a":1}'))).statusCode).toBe(400)
+    expect((await app.inject(assinado('isto não é json'))).statusCode).toBe(400)
+    expect((await app.inject({ method: 'POST', url: '/v1/webhooks/outro', payload: '{}' })).statusCode).toBe(404)
+    expect((await app.inject({ method: 'POST', url: '/v1/webhooks/email_local', payload: '{}' })).statusCode).toBe(404)
+    expect((await app.inject(assinado('x'.repeat(1024 * 1024 + 1)))).statusCode).toBeGreaterThanOrEqual(400)
+  })
+  it('sessão que não é nossa: 200 e nada guardado', async () => {
+    expect((await app.inject(assinado(mensagem('sessao-de-ninguem', 'CCC1')))).statusCode).toBe(200)
+    expect(await adm`select 1 from webhook_recebido where id_externo like '%CCC1%'`).toHaveLength(0)
+  })
+  it('desafio da Meta: devolve o desafio só com o token certo', async () => {
+    const url = (token: string) => `/v1/webhooks/whatsapp_cloud?hub.mode=subscribe&hub.challenge=1158201444&hub.verify_token=${token}`
+    const certo = await app.inject({ method: 'GET', url: url(VERIFICACAO) })
+    expect([certo.statusCode, certo.body]).toEqual([200, '1158201444'])
+    expect((await app.inject({ method: 'GET', url: url('errado') })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'GET', url: '/v1/webhooks/whatsapp_web' })).statusCode).toBe(404)
+  })
+  it('sem a fila ligada: 503, para o provedor tentar de novo', async () => {
+    const semFila = criarApp({ logs: false, relogios: false })
+    expect((await semFila.inject(assinado(mensagem('sessao-api', 'DDD1')))).statusCode).toBe(503)
+    await semFila.close()
+  })
+  it('o JSON das outras rotas continua lido como JSON', async () => {
+    expect((await ferramenta(app, admin, 'canal.listar', {}, { chave: null })).status).toBe(200)
+  })
+})
+
+describe('ferramentas do CRM na rota', () => {
+  it('canal do escritório aparece para ele e não para o outro', async () => {
+    const meu = await ferramenta(app, admin, 'canal.listar', {}, { chave: null })
+    expect(JSON.stringify(meu.corpo)).toContain('canal-api')
+    const outro = await ferramenta(app, horizonte, 'canal.listar', {}, { chave: null })
+    expect(outro.status).toBe(200)
+    expect(JSON.stringify(outro.corpo)).not.toContain('canal-api')
+  })
+  it('aceite do risco guarda o IP e o navegador do pedido; a mesma chave não registra duas vezes', async () => {
+    const c = (await ferramenta(app, admin, 'whatsapp_web.clausula_risco', {}, { chave: null })).corpo.dados
+    const k = chave('aceite')
+    const pedir = () => app.inject({ method: 'POST', url: '/v1/ferramentas/whatsapp_web.aceitar_risco', headers: { authorization: `Bearer ${admin}`, 'idempotency-key': k, 'user-agent': 'Navegador de teste' }, payload: { versao: c.versao, hash: c.hash, li_e_aceito: true } })
+    const r = await pedir()
+    expect(r.statusCode, r.body).toBe(200)
+    expect((await pedir()).statusCode).toBe(200)
+    const l = await adm`select ip, agente_navegador from aceite_risco_whatsapp where escritorio_id = ${ESC}`
+    expect(l).toHaveLength(1)
+    expect(l[0]).toMatchObject({ agente_navegador: 'Navegador de teste', ip: '127.0.0.1' })
+  })
+  it('escrita sem Idempotency-Key é recusada', async () => {
+    const r = await ferramenta(app, admin, 'canal.criar', { nome: 'Sem chave', conector: 'whatsapp_web', endereco: '+554133339999' }, { chave: null })
+    expect([r.status, r.corpo.codigo]).toEqual([400, 'FALTA_CHAVE_IDEMPOTENCIA'])
+  })
+})
+
+describe('cartão do CRM', () => {
+  it('integrante pede, a pessoa certa decide pela mesma rota e a mensagem entra na saída uma vez', async () => {
+    // Um contato que já escreveu: a janela existe e responder não é iniciar conversa.
+    const chat = '554199990001@c.us'
+    await adm`insert into identidade (escritorio_id, id, pessoa_id, tipo, valor) select ${ESC}, 'ident-api', id, 'telefone', '554199990001' from pessoa where escritorio_id = ${ESC} order by id limit 1`
+    await adm`insert into conversa (escritorio_id, id, canal_id, setor_id, status, assunto, identidade_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'cv-api', 'canal-api', 'gestao_atendimento', 'em_atendimento', 'Guia', 'ident-api', 'whatsapp', now())`
+    await adm`insert into contato_canal (escritorio_id, canal_id, identidade_id, chat_id, ultima_entrada_em) values (${ESC}, 'canal-api', 'ident-api', ${chat}, now())`
+    const [i] = await adm`select id from integrante where escritorio_id = ${ESC} and setor = 'gestao_atendimento' and situacao = 'ativo' limit 1`
+    const r = await ferramenta(app, admin, 'conversa.responder', { conversa_id: 'cv-api', texto: 'Sua guia vence dia 20.' }, { integrante: i!.id })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(202)
+    expect(r.corpo.resultado).toBe('aguardando_aprovacao')
+    const cartao_id = r.corpo.cartao_id as string
+    // De outro escritório: o cartão nem é visto (a B1 trata como um id próprio que falta), e o nosso segue intacto.
+    const deOutro = await ferramenta(app, horizonte, 'aprovacao.decidir', { cartao_id, decisao: 'aprovado' })
+    expect(JSON.stringify(deOutro.corpo)).not.toContain('Sua guia vence')
+    expect((await adm`select status, decidido_por from cartao_aprovacao where escritorio_id = ${ESC} and id = ${cartao_id}`)[0]).toEqual({ status: 'pendente', decidido_por: null })
+    expect(await adm`select 1 from entrega_mensagem where escritorio_id = ${ESC} and canal_id = 'canal-api'`).toHaveLength(0)
+    const [k] = await adm`select pode_aprovar from cartao_aprovacao where escritorio_id = ${ESC} and id = ${cartao_id}`
+    const [fora] = await adm`select id from usuario where escritorio_id = ${ESC} and situacao = 'ativo' and papel = 'colaborador' and not (id = any (${k!.pode_aprovar})) limit 1`
+    const deFora = await ferramenta(app, await entrar(app, { escritorio_id: ESC, usuario_id: fora!.id }), 'aprovacao.decidir', { cartao_id, decisao: 'aprovado' })
+    expect(deFora.status).toBe(403)
+    const token = await entrar(app, { escritorio_id: ESC, usuario_id: k!.pode_aprovar[0] })
+    const decidir = () => ferramenta(app, token, 'aprovacao.decidir', { cartao_id, decisao: 'aprovado' })
+    const d = await decidir()
+    expect(d.status, JSON.stringify(d.corpo)).toBe(200)
+    expect((await decidir()).status).toBe(200)
+    expect(await adm`select 1 from entrega_mensagem where escritorio_id = ${ESC} and canal_id = 'canal-api'`).toHaveLength(1)
+    const cadeia = await ferramenta(app, admin, 'auditoria.verificar_cadeia', {}, { chave: null })
+    expect(cadeia.status, JSON.stringify(cadeia.corpo)).toBe(200)
+    expect(JSON.stringify(cadeia.corpo)).not.toContain('"integra":false')
+  })
+})

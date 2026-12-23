@@ -9,6 +9,7 @@ export default defineConfig({
       '@heild/dominio': path.resolve(import.meta.dirname, '../pacotes/dominio/src/index.ts'),
       '@heild/processos': path.resolve(import.meta.dirname, '../pacotes/processos/src/index.ts'),
       '@heild/integrantes': path.resolve(import.meta.dirname, '../pacotes/integrantes/src/index.ts'),
+      '@heild/crm': path.resolve(import.meta.dirname, '../pacotes/crm/src/index.ts'),
       '@': path.resolve(import.meta.dirname, '../app/src'),
     },
   },

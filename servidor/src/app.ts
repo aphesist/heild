@@ -27,10 +27,12 @@ import { ler } from './executor/leitura.ts'
 import { operacoes, tabelasComRepositorio } from './executor/operacoes.ts'
 import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
-import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
+import { contextoDaSessao, crmDe, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
+import { cartaoDoCrm, comRequisicao } from '@heild/crm'
+import { decidirNoCrm, rotasDoCrm } from './crm.ts'
 import type { Processos } from '@heild/processos'
 import { Fluxo } from './fluxo.ts'
-import { RegistroLeituras } from './leituras.ts'
+import { RegistroLeituras, type Leitura } from './leituras.ts'
 
 /**
  * A API (AGENTICO 8). Uma porta de escrita só: `POST /v1/ferramentas/{nome}` (ferramentas
@@ -50,11 +52,15 @@ declare module 'fastify' {
   }
 }
 
+/** A decisão como a tela a grava no cartão → como o motor a pede. */
+const decisaoDoMotor = (d: unknown) => ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(d)] ?? d
+
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
 export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Processos | null; relogios?: boolean } = {}): FastifyInstance {
   const sql = opcoes.sql ?? sqlApi()
   const b2 = opcoes.processos ?? null
+  const crm = crmDe(b2)
   const fluxo = new Fluxo(sql)
   const leituras = new RegistroLeituras(sql)
   // Os testes chamam o passo do fluxo e o descarregar à mão (sem relógio, sem intermitência).
@@ -258,12 +264,19 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       if (nome === 'aprovacao.decidir') {
         const corpo = (req.body ?? {}) as Record<string, unknown>
         const c = cartao
+        if (c && crm && cartaoDoCrm(c)) {
+          const { heild_tela: _tela, ...resto } = corpo
+          return responder(rep, envelopeParaHttp(await decidirNoCrm(b2, crm, ctxB2, { ...resto, decisao: decisaoDoMotor(corpo.decisao) })))
+        }
         if (c && (c.execucao_id || c.tipo === 'memoria')) {
-          const decisao = ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(corpo.decisao)] ?? corpo.decisao
-          return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, 'aprovacao.decidir', { ...corpo, decisao })))
+          return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, 'aprovacao.decidir', { ...corpo, decisao: decisaoDoMotor(corpo.decisao) })))
         }
       } else if (!ferramentaTipada(nome) && b2.registro.definicao(nome)) {
-        return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, nome, req.body ?? {})))
+        // O CRM precisa do que é da porta: a chave de idempotência, o IP e o navegador do aceite, quem leu o quê.
+        const porta = { ip: req.ip, agente: req.headers['user-agent'] ?? null, chave: chaveDe(req), leu: (l: Leitura) => leituras.registrar(s, l) }
+        const pedido = req.body as { validar_apenas?: unknown; chave_idempotencia?: unknown } | null
+        if (crm?.exigeChave(nome) && !porta.chave && !pedido?.chave_idempotencia && pedido?.validar_apenas !== true) throw new ErroApi('FALTA_CHAVE_IDEMPOTENCIA')
+        return responder(rep, envelopeParaHttp(await comRequisicao(porta, () => b2.registro.chamar(ctxB2, nome, req.body ?? {}))))
       }
     }
     const f = ferramentaTipada(nome)
@@ -298,6 +311,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     }
     return responder(rep, r)
   })
+
+  rotasDoCrm(app, crm)
 
   app.get('/v1/openapi.json', async () => gerarOpenApi())
 

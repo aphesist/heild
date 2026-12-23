@@ -13,6 +13,7 @@ import {
   type Processos,
 } from '@heild/processos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
+import { extensaoCrm, gesEmailTriar, type ExtensaoCrm } from '@heild/crm'
 import type { Sql, Tx } from './banco/pg.ts'
 import { config } from './config.ts'
 import { operacoes } from './executor/operacoes.ts'
@@ -32,7 +33,9 @@ import { ligarFila } from './executor/jobs.ts'
  *    `validador.executar`, `memoria.propor`) e os cartões de execução passam a ser servidos.
  */
 // B3: os procedimentos de todos os integrantes do Contábil (os dois de referência da B2 incluídos).
-const ligacao = ligacaoDosProcedimentos(procedimentosDosIntegrantes)
+// E6: a triagem de e-mail, do CRM.
+const procedimentos = [...procedimentosDosIntegrantes, gesEmailTriar]
+const ligacao = ligacaoDosProcedimentos(procedimentos)
 for (const f of ligacao.ferramentas) registrarFerramentaTipada(f)
 for (const o of ligacao.operacoes) {
   if (!operacoes.has(o.nome)) operacoes.set(o.nome, { nome: o.nome, metodo: o.metodo, repositorio: o.repositorio as unknown as Repositorio<NomeTabela> })
@@ -41,21 +44,28 @@ for (const o of ligacao.operacoes) {
 /** Nomes das operações de processo (a rota responde 202 `em_execucao`). */
 export const operacoesDeProcesso = new Set(ligacao.ferramentas.map((f) => f.nome))
 
+/** A extensão do CRM de cada processo ligado: a rota precisa dela para o cartão e o webhook. */
+const crms = new WeakMap<Processos, ExtensaoCrm>()
+export const crmDe = (p: Processos | null): ExtensaoCrm | null => (p ? (crms.get(p) ?? null) : null)
+
 /**
  * Liga o pg-boss no processo da API, no modo produtor: só enfileira e consulta (o worker,
  * `npm run worker -w @heild/processos`, é o dono do esquema da fila e roda os passos).
  */
 export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Processos> {
+  const crm = extensaoCrm()
   const p = await criarProcessos({
     url,
     sql: sql as never,
     modo: 'api',
     // O processo da API não chama modelo: o runner dos operários e o roteador com modelo são do worker.
     fornecedor: new FornecedorDemonstracao(),
-    procedimentos: procedimentosDosIntegrantes,
+    procedimentos,
     // B3: assistente.pedir, assistente.obter, integrante.listar e integrante.aprender na mesma rota.
-    extensoes: [extensaoIntegrantes()],
+    // E6: as ferramentas do CRM (conversa.*, mensagem.*, lead.*, canal.*, fluxo.*).
+    extensoes: [extensaoIntegrantes(), crm],
   })
+  crms.set(p, crm)
   ligarFila({
     enfileirar: async (tx: Tx, j) => {
       await p.boss.send(j.fila, j.dados, {
@@ -93,6 +103,5 @@ export { envelopeParaHttp }
 export function definicoesDoMotor(): DefinicaoFerramenta[] {
   const vazio = null as never
   const base = { sql: vazio, boss: vazio, eventos: vazio, motor: vazio, registro: vazio, fornecedor: new FornecedorDemonstracao(), modelos: configDemonstracao, modo: 'api' } as unknown as BaseExtensao
-  const extensao = extensaoIntegrantes()
-  return [...ferramentasDoMotor(vazio, vazio, vazio), ...(extensao.ferramentas?.(base) ?? [])]
+  return [...ferramentasDoMotor(vazio, vazio, vazio), ...[extensaoIntegrantes(), extensaoCrm()].flatMap((x) => x.ferramentas?.(base) ?? [])]
 }
