@@ -14,6 +14,7 @@ import { useTabela } from '@/nucleo/react'
 import { useConsulta } from '@/nucleo/consulta'
 import { EscolherPessoas } from './NovaConversa'
 import { PontoPresenca } from './pecas'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /** Detalhes da conversa (11, 2 e 3): participantes com entrada e saída, nome do grupo, arquivos, silêncio e gatilhos. */
 export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInterna; onFechar: () => void }) {
@@ -50,7 +51,7 @@ export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInt
           <XIcon />
         </Button>
       </div>
-      <div className="area-rolagem-dupla flex flex-1 flex-col gap-5 overflow-y-auto p-4 text-sm">
+      <AreaRolagem className="flex flex-1 flex-col gap-5 p-4 text-sm">
         <section className="flex flex-col gap-1">
           <span className="text-muted-foreground text-xs">{rotuloTipo[conversa.tipo]}</span>
           {conversa.tipo === 'grupo' && participo ? (
@@ -72,7 +73,7 @@ export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInt
             )}
           </div>
           {adicionando && (
-            <div className="bg-sunken flex flex-col gap-2 rounded-[14px] p-2">
+            <div className="bg-sunken flex flex-col gap-2 rounded-md p-2">
               <EscolherPessoas escolhidas={novos} onMudar={setNovos} excluir={ativos.map((p) => p.usuario_id)} />
               <Button
                 size="sm"
@@ -99,7 +100,7 @@ export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInt
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{acoes.nomeDe(p.usuario_id)}{p.usuario_id === usuario.id ? ' (você)' : ''}</span>
-                  <span className="text-muted-foreground block text-[11px]">
+                  <span className="text-muted-foreground block text-xs">
                     {p.saiu_em ? `entrou ${quando(p.entrou_em)} · saiu ${quando(p.saiu_em)}` : `${rotuloPresenca[presenca(p.usuario_id)]} · entrou ${quando(p.entrou_em)}${p.extras?.automatica ? ' (pelo setor)' : ''}`}
                   </span>
                 </span>
@@ -134,11 +135,11 @@ export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInt
             <ul className="flex flex-col gap-1">
               {anexos.map((a, i) => (
                 <li key={i}>
-                  <button type="button" onClick={() => docs.abrir(a.nome)} className="hover:bg-sunken flex w-full cursor-pointer items-center gap-2 rounded-[12px] px-2 py-1.5 text-left">
+                  <button type="button" onClick={() => docs.abrir(a.nome)} className="hover:bg-sunken flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left">
                     <PaperclipIcon className="text-muted-foreground size-4" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm">{a.nome}</span>
-                      <span className="text-muted-foreground block text-[11px]">
+                      <span className="text-muted-foreground block text-xs">
                         {a.por} · {quando(a.em)} · {a.tamanho}
                       </span>
                     </span>
@@ -152,7 +153,7 @@ export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInt
         {conversa.tipo === 'grupo' && participo && (
           <Button
             variant="outline"
-            className="text-destructive self-start rounded-full"
+            className="text-destructive-text self-start rounded-full"
             onClick={async () => {
               const ok = await confirmar({ titulo: 'Sair do grupo?', descricao: 'Sua saída fica registrada e o histórico continua no grupo. Alguém do grupo pode adicionar você de novo.', acao: 'Sair do grupo', perigo: true })
               if (ok) exec(() => acoes.sair(conversa.id))
@@ -162,10 +163,10 @@ export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInt
           </Button>
         )}
         {conversa.tipo === 'grupo' && !participo && <p className="text-muted-foreground text-xs">Você saiu deste grupo. O histórico fica.</p>}
-        <p className="text-muted-foreground flex items-start gap-1.5 text-[11px]">
+        <p className="text-muted-foreground flex items-start gap-1.5 text-xs">
           <PencilSimpleIcon className="mt-0.5 size-3 shrink-0" /> Mensagens são registro do escritório: não se apagam, nem pelo Administrador. Editar guarda a versão anterior.
         </p>
-      </div>
+      </AreaRolagem>
     </div>
   )
 }

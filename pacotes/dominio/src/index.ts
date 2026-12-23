@@ -15,6 +15,7 @@
 // 1. Núcleo do wireframe (fonte única de autorização, catálogo, entidades e regras)
 export * from '@/nucleo/modelo/entidades'
 export { autorizar, autorizarPerfil, ErroPermissao, ErroRegra, type Alvo, type Decisao } from '@/nucleo/permissoes/autorizar'
+export { alvoDoCartao, estaNaLista, motivoParaNaoDecidir, type CartaoADecidir } from '@/nucleo/permissoes/decisao'
 export { ferramentas as catalogo, ferramenta as ferramentaDoCatalogo, type Ferramenta } from '@/nucleo/permissoes/ferramentas'
 export { permissoesDoPerfil, type Permissoes } from '@/nucleo/permissoes/telas'
 export { rotuloSetorCurto } from '@/nucleo/permissoes/setores'

@@ -86,7 +86,8 @@ const linha = async (caminho: string) => (await banco()`select * from agente_arq
 const saude = async () => (await ferramenta(app, admin, 'agente.saude', { dispositivo_id: dispositivo }, { chave: null })).corpo.dados.linhas[0]
 const online = () => esperarAte(async () => (await saude())?.online, 30_000, 'agente online')
 
-const sinal = () => ({ sinal: AbortSignal.timeout(30_000) })
+// Folgado: numa máquina com várias suítes em paralelo a gravação já passou de 30 s.
+const sinal = () => ({ sinal: AbortSignal.timeout(60_000) })
 const pedidoObter = async (rel: string, destino: string) => {
   const l = await linha(rel)
   return { raiz_id: raizId, id_externo: l.id as string, caminho: 'qualquer', destino: objetos.assinada('PUT', destino), tamanho_maximo: 50 * 1024 * 1024 }
@@ -388,16 +389,20 @@ describe('agente local de ponta a ponta', () => {
     // Quem pediu desistiu antes da resposta: o que foi gravado continua indo para a trilha.
     objetos.dados.set('/tardio', Buffer.from('tardio'))
     const portas = portasDoAgente(sqlApi())
-    const id = await enfileirarComando(portas, { escritorio_id: ESC, dispositivo_id: dispositivo }, { tipo: 'gravar', dados: { raiz_id: raizId, chave: 'Heild/Recebidos/tardio.pdf', pasta: 'Heild/Recebidos', nome: 'tardio.pdf', url: objetos.assinada('GET', 'tardio').url, cabecalhos: {}, tamanho: 6, sha256: sha256('tardio') }, prazo_ms: 20_000 })
+    const id = await enfileirarComando(portas, { escritorio_id: ESC, dispositivo_id: dispositivo }, { tipo: 'gravar', dados: { raiz_id: raizId, chave: 'Heild/Recebidos/tardio.pdf', pasta: 'Heild/Recebidos', nome: 'tardio.pdf', url: objetos.assinada('GET', 'tardio').url, cabecalhos: {}, tamanho: 6, sha256: sha256('tardio') }, prazo_ms: 60_000 })
     await expect(aguardarResultado(portas, ESC, id, AbortSignal.abort())).rejects.toThrow(ErroConector)
     const antesDoTardio = (await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and nome = 'agente.arquivo.gravado'`)[0].n
-    await esperarAte(async () => (await banco()`select estado from agente_comando where id = ${id}`)[0].estado === 'concluido', 20_000, 'resposta tardia')
+    await esperarAte(async () => (await banco()`select estado from agente_comando where id = ${id}`)[0].estado === 'concluido', 60_000, 'resposta tardia')
     expect((await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and nome = 'agente.arquivo.gravado'`)[0].n).toBe(antesDoTardio + 1)
     await dormir(200)
 
     const c = await ferramenta(app, admin, 'auditoria.verificar_cadeia', {}, { chave: null })
     expect(c.corpo.dados).toMatchObject({ ok: true, fora_da_cadeia: 0 })
     // Uma linha por arquivo que de fato nasceu no disco, com o nome que ficou.
+    // O que saiu do servidor do escritório também fica na trilha, sem o endereço do envio.
+    const lidos = (await banco()`select texto from evento where escritorio_id = ${ESC} and nome = 'agente.arquivo.lido'`).map((e) => e.texto as string)
+    expect(lidos.length).toBeGreaterThan(0)
+    expect(lidos.join('\n')).not.toMatch(/https?:|X-Amz/i)
     const trilha = (await banco()`select texto from evento where escritorio_id = ${ESC} and nome = 'agente.arquivo.gravado' order by seq`).map((e) => e.texto as string)
     expect(trilha).toHaveLength(4)
     expect(trilha[2]).toBe('O agente gravou "guia DAS março (2).pdf" em "Heild/Recebidos/Clínica Vitória" no servidor do escritório')
@@ -406,17 +411,17 @@ describe('agente local de ponta a ponta', () => {
 
   it('atualiza só o que foi assinado, e volta atrás se a versão nova não sobe', async () => {
     const assinar = path.join(binarios, 'assinar')
-    const publicar = (versao: string, programa: string, chave = 'chave') =>
-      execFileSync(assinar, ['manifesto', '--chave', path.join(binarios, chave), '--versao', versao, '--canal', 'estavel', '--pasta', path.join(publicacao, 'estavel'), `linux-${arq}=${programa}`])
+    const publicar = (versao: string, programa: string, chave = 'chave', confia = chaveDePublicacao) =>
+      execFileSync(assinar, ['manifesto', '--chave', path.join(binarios, chave), '--confia', confia, '--versao', versao, '--canal', 'estavel', '--pasta', path.join(publicacao, 'estavel'), `linux-${arq}=${programa}`])
     const atualizacao = (estado: string) => esperarAte(async () => {
       const x = await saude()
       return x.saude?.atualizacao?.estado === estado && x
     }, 60_000, `atualização ${estado}`)
 
     // Assinada com outra chave: não entra.
-    execFileSync(assinar, ['chave', '--saida', path.join(binarios, 'chave-de-outro')])
+    const deOutro = execFileSync(assinar, ['chave', '--saida', path.join(binarios, 'chave-de-outro')], { encoding: 'utf8' }).trim().split(' ').at(-1)!
     compilar(path.join(binarios, 'v2'), './cmd/agente-heild', { versao: '0.2.0', chave: chaveDePublicacao })
-    publicar('0.2.0', path.join(binarios, 'v2'), 'chave-de-outro')
+    publicar('0.2.0', path.join(binarios, 'v2'), 'chave-de-outro', deOutro)
     expect((await atualizacao('recusada')).versao_agente).toBe('0.1.0')
 
     const inicio = Date.now()

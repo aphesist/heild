@@ -26,11 +26,12 @@ import { cartaoDoExecutor, decidirCartaoDoExecutor, type DecisaoExecutor } from 
 import { ativarNoPrimeiroAcesso, convidar, novoAcesso, primeiroAcesso, revogarCodigo } from './auth/contas.ts'
 import { ler } from './executor/leitura.ts'
 import { operacoes, tabelasComRepositorio } from './executor/operacoes.ts'
+import { conferirOperacao } from './executor/porta-generica.ts'
 import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
 import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
 import type { Processos } from '@heild/processos'
-import { operacaoGenericaDoFinanceiro, receberWebhook, TETO_CORPO } from '@heild/financeiro'
+import { receberWebhook, TETO_CORPO } from '@heild/financeiro'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
 import { ligarAgente, mostrarCodigo } from './agente.ts'
@@ -221,9 +222,19 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         acao_sugerida: sugestao ? { ferramenta: sugestao.ferramenta, entrada: sugestao.entrada } : null,
       })
     }
-    // E7-B: o mesmo fechamento para o Financeiro do escritório (fora da demonstração).
-    if ((comando.tipo === 'operacao' && operacoes.get(comando.operacao)?.interna) || (config.financeiroEstrito && (comando.tipo === 'operacao' ? operacaoGenericaDoFinanceiro(comando.operacao) : comando.tipo === 'linhas' && operacaoGenericaDoFinanceiro(comando))))
-      throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando', mensagem: 'O Financeiro do escritório só é escrito pelas ferramentas tipadas (docs/backend/entregas/BE-E7B.md).' })
+    // Operação que só o servidor chama (as do Financeiro do escritório): entra pela ferramenta tipada, que tem alçada e cartão.
+    if (comando.tipo === 'operacao' && operacoes.get(comando.operacao)?.interna) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: `${comando.operacao} só roda pela ferramenta tipada dela.` })
+    if (comando.tipo === 'operacao') conferirOperacao(comando.operacao, comando.argumentos)
+    // O cartão que guarda uma ação (do executor, de execução ou de memória) só se decide pela ferramenta:
+    // é ela que confere quem pode aprovar e executa o que foi guardado.
+    if (comando.tipo === 'operacao' && comando.operacao === 'cartoes.decidir') {
+      const id = String(comando.argumentos[0] ?? '')
+      const [c] = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => tx`select execucao_id, tipo, argumentos_hash from cartao_aprovacao where id = ${id}`)
+      if (c && (c.argumentos_hash || c.execucao_id || c.tipo === 'memoria')) {
+        const entrada = { cartao_id: id, decisao: comando.argumentos[1] }
+        throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: 'Este cartão guarda uma ação: decida por /v1/ferramentas/aprovacao.decidir.', acao_sugerida: { ferramenta: 'aprovacao.decidir', entrada } })
+      }
+    }
     const rotulo = comando.tipo === 'operacao' ? comando.operacao : 'linhas.gravar'
     const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!corpo.data.validar_apenas, rotulo, confiavel: false, entradaOriginal: comando })
     return responder(rep, r)
@@ -262,13 +273,16 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         return responder(rep, await decidirCartaoDoExecutor(sql, s, e.data as unknown as DecisaoExecutor, chaveDe(req)))
       }
     }
+    // O cartão de execução ou de memória só o motor decide: sem ele, aprovar gravaria a decisão e não faria nada.
+    if (cartao && (cartao.execucao_id || cartao.tipo === 'memoria') && !b2) throw new ErroApi('SERVICO_INDISPONIVEL', { campo: 'cartao_id', mensagem: 'Os processos automáticos estão fora do ar: este cartão não pode ser decidido agora. Ele continua esperando você.' })
     if (b2) {
       const ctxB2 = contextoDaSessao(s.claims.escritorio_id, s.ctx)
       if (nome === 'aprovacao.decidir') {
         const corpo = (req.body ?? {}) as Record<string, unknown>
         const c = cartao
         if (c && (c.execucao_id || c.tipo === 'memoria')) {
-          const decisao = ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(corpo.decisao)] ?? corpo.decisao
+          const editou = !!corpo.argumentos_editados && Object.keys(corpo.argumentos_editados).length > 0
+          const decisao = corpo.decisao === 'aprovado' && editou ? 'editar' : (({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(corpo.decisao)] ?? corpo.decisao)
           return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, 'aprovacao.decidir', { ...corpo, decisao })))
         }
       } else if (!ferramentaTipada(nome) && b2.registro.definicao(nome)) {

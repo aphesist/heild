@@ -7,6 +7,42 @@ const env = process.env
 const porta = Number(env.HEILD_PG_PORTA ?? 54329)
 const nomeBanco = env.HEILD_PG_BANCO ?? 'heild'
 
+type Ambiente = Record<string, string | undefined>
+const DESTA_MAQUINA = ['localhost', '127.0.0.1', '::1', '[::1]']
+/** `PGHOST` pode ser uma lista, e o que começa com barra é um soquete daqui. */
+const hostDaqui = (h: string) => h.split(',').every((x) => DESTA_MAQUINA.includes(x) || x.startsWith('/'))
+/** O banco configurado está em outra máquina? URL sem host usa o `PGHOST`, como o cliente do Postgres. Endereço que não se entende conta como fora. */
+const bancoFora = (e: Ambiente) => [e.HEILD_PG_URL_API, e.HEILD_PG_URL_ADMIN].some((u) => u !== undefined && !hostDaqui((u ? (URL.parse(u)?.hostname ?? '?') : '') || e.PGHOST || 'localhost'))
+/** A API atende fora desta máquina? Escuta vazia é a rede inteira. */
+const abertaARede = (e: Ambiente) => e.HEILD_API_HOST !== undefined && !DESTA_MAQUINA.includes(e.HEILD_API_HOST)
+/** Fora do ambiente local: API aberta à rede, banco em outra máquina, projeto Supabase ou `NODE_ENV=production`. */
+const foraDoLocal = (e: Ambiente) => abertaARede(e) || bancoFora(e) || !!e.HEILD_SUPABASE_URL || !!e.HEILD_SUPABASE_JWKS_URL || e.NODE_ENV === 'production'
+
+/**
+ * A demonstração liga o login por papel e abre a porta genérica, então esquecê-la em produção abriria tudo.
+ * Fora do ambiente local, `HEILD_DEMONSTRACAO` tem de estar escrita (0 ou 1) ou o servidor não sobe. Só a API
+ * que atende a própria máquina, com o banco nela, assume demonstração.
+ */
+export function modoDemonstracao(e: Ambiente): boolean {
+  const v = e.HEILD_DEMONSTRACAO
+  if (v === '1' || v === '0') return v === '1'
+  if (v) throw new Error(`HEILD_DEMONSTRACAO deve ser 0 ou 1 (veio "${v}").`)
+  if (foraDoLocal(e)) throw new Error('Defina HEILD_DEMONSTRACAO: 0 em produção, 1 só para demonstração. Sem ela o servidor não sobe com a API aberta à rede (HEILD_API_HOST), banco em outra máquina, projeto Supabase ou NODE_ENV=production.')
+  return true
+}
+
+/**
+ * O segredo do token de demonstração. O valor padrão está no repositório, então qualquer um assinaria um
+ * token com ele: fora do ambiente local o servidor não sobe sem um segredo próprio, de 32 caracteres ou mais.
+ */
+export const SEGREDO_LOCAL = 'segredo-local-de-desenvolvimento-nao-usar-fora-daqui'
+export function segredoDoToken(e: Ambiente): string {
+  const s = e.HEILD_SEGREDO_TOKEN || SEGREDO_LOCAL
+  if (foraDoLocal(e) && (s === SEGREDO_LOCAL || s.length < 32))
+    throw new Error('Defina HEILD_SEGREDO_TOKEN (32 caracteres ou mais, sorteado): fora do ambiente local o servidor não usa o segredo padrão, que está no repositório.')
+  return s
+}
+
 export const config = {
   porta: Number(env.HEILD_API_PORTA ?? 8787),
   host: env.HEILD_API_HOST ?? '127.0.0.1',
@@ -16,7 +52,7 @@ export const config = {
   pgApi: env.HEILD_PG_URL_API ?? `postgres://app_api:app_api_local@127.0.0.1:${porta}/${nomeBanco}`,
   nomeBanco,
   /** Segredo do token de demonstração (HS256). Em produção o token é o JWT do Supabase Auth (ES256, JWKS). */
-  segredoToken: env.HEILD_SEGREDO_TOKEN ?? 'segredo-local-de-desenvolvimento-nao-usar-fora-daqui',
+  segredoToken: segredoDoToken(env),
   /**
    * Autenticação de produção: o JWT do Supabase Auth (ES256/RS256), verificado pelo JWKS do
    * projeto. `HEILD_SUPABASE_URL` é a URL do projeto (https://<ref>.supabase.co, ou a stack
@@ -35,12 +71,12 @@ export const config = {
   // Decisão do Enzo de 15/11/2026: Administrador e Gestor definem o MFA no primeiro acesso.
   mfaPapeis: (env.HEILD_MFA_PAPEIS ?? 'administrador,gestor').split(',').map((x) => x.trim()).filter(Boolean),
   /** Liga login por papel, restaurar demonstração e o cabeçalho de integrante simulado. */
-  demonstracao: (env.HEILD_DEMONSTRACAO ?? '1') === '1',
+  demonstracao: modoDemonstracao(env),
   /**
-   * Fecha as operações genéricas do Financeiro do escritório em /v1/operacoes (E7-B): fora da
-   * demonstração, dinheiro só se mexe pelas ferramentas tipadas, que têm alçada e cartão.
+   * Na demonstração a porta genérica (`/v1/operacoes`) aceita toda operação de repositório. Fora dela só o
+   * que `REGRAS_DE_ESCRITA` permite; `1` fecha também na demonstração, para conferir a tela assim.
    */
-  financeiroEstrito: env.HEILD_FINANCEIRO_ESTRITO ? env.HEILD_FINANCEIRO_ESTRITO === '1' : (env.HEILD_DEMONSTRACAO ?? '1') !== '1',
+  portaGenericaFechada: env.HEILD_PORTA_GENERICA_FECHADA === '1',
   /** Origens aceitas pelo CORS (o Vite do app). */
   origens: (env.HEILD_ORIGENS ?? 'http://localhost:6100,http://127.0.0.1:6100,http://localhost:5173').split(','),
   logs: env.HEILD_LOGS ?? 'info',

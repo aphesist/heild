@@ -192,7 +192,7 @@ const ESPECIFICOS: Record<string, (a: Args) => Traducao[] | null> = {
   'cartoes.decidir': (a) => {
     const op = objeto(a[2])
     if (op.criarSeFaltar) return null
-    return [{ ferramenta: 'aprovacao.decidir', entrada: { cartao_id: String(a[0]), decisao: a[1], ...(typeof op.comentario === 'string' && op.comentario ? { comentario: op.comentario } : {}) } }]
+    return [{ ferramenta: 'aprovacao.decidir', entrada: { cartao_id: String(a[0]), decisao: a[1], ...(typeof op.comentario === 'string' && op.comentario ? { comentario: op.comentario } : {}), ...(op.argumentos_editados ? { argumentos_editados: op.argumentos_editados } : {}) } }]
   },
   'notificacoes.ler': (a) => [{ ferramenta: 'notificacao.ler', entrada: { notificacao_id: String(a[0]), usuario_id: String(a[1]) } }],
   'notificacoes.lerTodas': (a) => (Array.isArray(a[1]) && a[1].length ? [{ ferramenta: 'notificacao.ler_todas', entrada: { usuario_id: String(a[0]), notificacao_ids: a[1].map(String) } }] : []),

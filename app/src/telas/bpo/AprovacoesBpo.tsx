@@ -20,6 +20,7 @@ import { aprovadoresPara, dataCurta, dataHora, diasAte, hora, hojeBpo, quando, r
 import { useAcoesErp } from './FichaEmpresa'
 import { usePedirBpo } from './integrantes'
 import { acaoLigada, avancarEscalonamento, confirmarDadosBancarios, escalonamentoDo, excecoesDa, impressao, limitesDa, loteForaDoSla, modoDoLote, motivoLimiteConferir, motivoLimiteLote, motivoNaoEntraNoLote, nomesPassos, regrasSlaDe, trilhaDoLote } from './regras-s08c'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 const categorias = ['Matéria-prima', 'Mercadoria para revenda', 'Ocupação', 'Energia', 'Água', 'Software', 'Serviços de terceiros', 'Impostos e taxas', 'Despesas gerais']
 
@@ -139,7 +140,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
         )}
       </CabecalhoBpo>
 
-      <Regra icone={<ShieldCheckIcon weight="duotone" />}>
+      <Regra icone={<ShieldCheckIcon />}>
         <span className="text-foreground">Nenhum pagamento sai sem uma aprovação humana registrada.</span> Pagar e transferir nunca viram automáticos: o integrante prepara, a equipe confere (quem digitou não confere) e o cliente aprova no app. Vencido sem aprovação só gera alerta.
       </Regra>
 
@@ -274,22 +275,22 @@ function LinhaConferir({ e, c, mostrarEmpresa, marcado, onMarcar }: { e: Empresa
         </span>
         {motivo && <span className="text-muted-foreground block text-xs">{motivo}</span>}
         {vencida && (
-          <span className="text-destructive flex items-center gap-1 text-xs">
+          <span className="text-destructive-text flex items-center gap-1 text-xs">
             <WarningIcon className="size-3.5" weight="fill" /> venceu em {dataCurta(c.vencimento)} sem aprovação: alerta ao Gestor e ao sócio; nunca execução
           </span>
         )}
         {excecoes.map((x) => (
-          <span key={x.tipo} className="text-warning-foreground flex items-center gap-1 text-xs">
+          <span key={x.tipo} className="text-warning-text flex items-center gap-1 text-xs">
             <WarningIcon className="text-warning size-3.5 shrink-0" weight="fill" /> sobe de faixa: {x.texto}
           </span>
         ))}
         {c.alerta && !excecoes.length && (
-          <span className="text-warning-foreground flex items-center gap-1 text-xs">
+          <span className="text-warning-text flex items-center gap-1 text-xs">
             <WarningIcon className="text-warning size-3.5" weight="fill" /> {c.alerta}
           </span>
         )}
       </span>
-      <span className="w-24 text-right tabular-nums">{brl(c.valor, true)}</span>
+      <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor, true)}</span>
       <Tooltip conteudo={motivo ?? 'Confere fornecedor, valor, vencimento e dados bancários contra o documento.'}>
         <span>
           <Button size="sm" className="rounded-full" disabled={!!motivo} aria-label={`Conferir ${c.contraparte}`} onClick={() => executar(() => repos.bpo.contas.conferir(c.id), { sucesso: `${c.contraparte} conferida por ${usuario.nome}` })}>
@@ -388,9 +389,9 @@ function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: b
                   vence {quando(c.vencimento)} · conferiu {c.conferencias.map((x) => x.nome).join(' e ')}
                   {c.alerta && ` · ${c.alerta}`}
                 </span>
-                {bloqueio && <span className="text-warning-foreground block text-xs">{bloqueio}</span>}
+                {bloqueio && <span className="text-warning-text block text-xs">{bloqueio}</span>}
               </span>
-              <span className="w-24 text-right tabular-nums">{brl(c.valor)}</span>
+              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
               {c.etapa === 'em_lote' ? (
                 <Button size="sm" variant="ghost" className="rounded-full" onClick={() => executar(() => repos.bpo.contas.tirarDoLote(c.id))}>
                   Tirar do lote
@@ -419,7 +420,7 @@ function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: b
         })}
       </ul>
       {noLote.length > 0 && (
-        <div className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-[14px] px-3 py-2 text-sm">
+        <div className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
           <span className="min-w-0 flex-1 basis-60">
             Lote: {noLote.length} conta{noLote.length > 1 ? 's' : ''} · <span className="tabular-nums">{brl(total)}</span>
             <span className="text-muted-foreground block text-xs">
@@ -434,11 +435,11 @@ function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: b
                 `acima de ${brl(teto)}: só no app, com segundo fator`
               )}
             </span>
-            {e.caixa - total < 0 && <span className="text-destructive block text-xs">O saldo não cobre o lote: o cliente vê o aviso no cartão.</span>}
-            {modo.motivo && <span className="text-warning-foreground block text-xs">{modo.motivo}</span>}
-            {foraSla && <span className="text-warning-foreground block text-xs">Sai com menos de {regrasSlaDe(e).lote_antes_h} h antes do vencimento: conta como desvio do SLA.</span>}
-            {limite && <span className="text-destructive block text-xs">{limite}</span>}
-            {faltaQuem && <span className="text-destructive block text-xs">A reforçada pede duas pessoas e a ficha tem {podem.length}: marque mais um aprovador na Configuração (vale com o aceite do sócio).</span>}
+            {e.caixa - total < 0 && <span className="text-destructive-text block text-xs">O saldo não cobre o lote: o cliente vê o aviso no cartão.</span>}
+            {modo.motivo && <span className="text-warning-text block text-xs">{modo.motivo}</span>}
+            {foraSla && <span className="text-warning-text block text-xs">Sai com menos de {regrasSlaDe(e).lote_antes_h} h antes do vencimento: conta como desvio do SLA.</span>}
+            {limite && <span className="text-destructive-text block text-xs">{limite}</span>}
+            {faltaQuem && <span className="text-destructive-text block text-xs">A reforçada pede duas pessoas e a ficha tem {podem.length}: marque mais um aprovador na Configuração (vale com o aceite do sócio).</span>}
           </span>
           <SePode ferramenta="pagamento_lote.pedir_aprovacao" alvo={{ cliente_id: e.clienteId }} mostrarMotivo>
             <Button size="sm" className="rounded-full" disabled={!!limite} title={limite ?? undefined} onClick={() => void enviar()}>
@@ -527,7 +528,7 @@ function CartaoLote({ l, e, mostrarEmpresa }: { l: BpoLote; e: EmpresaVista; mos
                 vence {quando(i.vencimento)} · {i.etapa === 'paga' ? 'paga (baixa no extrato)' : e.fornecedores.find((f) => f.nome === i.contraparte)?.risco === 'recorrente' ? 'OK (recorrente)' : 'conferida'}
               </span>
               {i.alerta && (
-                <span className="text-warning-foreground flex items-start gap-1 text-xs">
+                <span className="text-warning-text flex items-start gap-1 text-xs">
                   <WarningIcon className="text-warning mt-0.5 size-3.5 shrink-0" weight="fill" /> {i.alerta}
                 </span>
               )}
@@ -652,7 +653,7 @@ function TrilhaLote({ l, e, onFechar }: { l: BpoLote; e: EmpresaVista; onFechar:
   let anterior = '00000000'
   return (
     <Dialog open onOpenChange={(v) => !v && onFechar()}>
-      <DialogContent className="bg-surface rounded-[24px] border-0 p-5 sm:max-w-lg">
+      <DialogContent className="bg-surface rounded-xl border-0 p-5 sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-lg font-normal">Trilha · {l.titulo}</DialogTitle>
           <DialogDescription>
@@ -662,7 +663,7 @@ function TrilhaLote({ l, e, onFechar }: { l: BpoLote; e: EmpresaVista; onFechar:
         {eventos.length === 0 ? (
           <p className="text-muted-foreground text-sm">Os passos deste lote vieram da implantação (antes da trilha da plataforma). A partir de agora, cada decisão entra aqui.</p>
         ) : (
-          <ol className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto border-l pl-3 text-sm" aria-label="Trilha do lote">
+          <AreaRolagem as="ol" className="flex max-h-[60vh] flex-col gap-2 border-l pl-3 text-sm" aria-label="Trilha do lote">
             {eventos.map((ev) => {
               const h = impressao(`${anterior}|${ev.id}|${ev.texto}`)
               const li = (
@@ -676,7 +677,7 @@ function TrilhaLote({ l, e, onFechar }: { l: BpoLote; e: EmpresaVista; onFechar:
               anterior = h
               return li
             })}
-          </ol>
+          </AreaRolagem>
         )}
       </DialogContent>
     </Dialog>

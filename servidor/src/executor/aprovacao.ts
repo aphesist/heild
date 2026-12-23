@@ -1,11 +1,12 @@
-import { ErroAprovacao, ferramentaDoCatalogo, ferramentaTipada, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { ErroAprovacao, ferramentaDoCatalogo, ferramentaTipada, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
 import { carregarPerfil, carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor } from './banco-servidor.ts'
+import { naDecisaoDoCartao } from './cartao.ts'
 import { agora } from './relogio.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
-import { aplicar, hashDoComando, pedirAprovacao, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
+import { aplicar, comoAContaVe, hashDoComando, pedirAprovacao, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
 /**
  * `aprovacao.decidir` para os cartões do executor (encaixe 4 da B1; decisão do Enzo de 15/11/2026).
@@ -87,16 +88,21 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     throw new ErroApi('JA_DECIDIDO', { mensagem: `Este cartão já está ${String(c.status).replaceAll('_', ' ')}.` })
   }
   if (!(c.pode_aprovar as string[]).includes(eu)) throw new ErroApi('NEGADO', { mensagem: 'Este cartão não é para você decidir: só quem está em "pode aprovar".' })
+  // Está na lista, mas foi quem pediu: entre pessoas, outra decide.
+  const motivo = motivoParaNaoDecidir(s.ctx, c)
+  if (motivo) throw new ErroApi('NEGADO', { mensagem: motivo })
   if (c.expira_em && new Date(String(c.expira_em)) < agora()) {
-    await tx`update cartao_aprovacao set status = 'expirado' where id = ${c.id}`
+    await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'expirado' where id = ${c.id}`)
     return erroComCommit(new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este cartão expirou: o integrante precisa pedir de novo.' }))
   }
 
   const a = c.argumentos as unknown as ArgumentosDoCartao
   if (hashDoComando(a.rotulo, a.comando) !== c.argumentos_hash) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O comando guardado no cartão não confere com o hash: não executo.' })
 
-  // O papel, o setor ou a exceção de quem decide pode ter mudado desde o cartão.
+  // Pedido de pessoa ou do sistema só nasce com alçada (quem decide, e em nome de quem roda). O papel, o
+  // setor ou a exceção de quem decide pode ter mudado desde o cartão.
   if (a.alcada) await exigirAlcada(tx, eu, String(c.ferramenta), a.alvo ?? {}, a.alcada)
+  else if (c.pedido_por_tipo !== 'integrante') throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: `Este cartão foi pedido ${c.pedido_por_tipo === 'usuario' ? 'por uma pessoa' : 'pelo sistema'} e não diz quem tem alçada para decidir: não executo.` })
 
   // Quem pediu: o integrante, com o dono de agora (as permissões são conferidas de novo ao executar).
   const dono = c.usuario_dono_id ? await carregarPerfil(tx, String(c.usuario_dono_id)) : null
@@ -109,7 +115,8 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     : ctxIntegrante && dono
       ? { claims: s.claims, perfil: dono, ctx: ctxIntegrante }
       : null
-  if (!porAlcada && !quemPediu) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Quem pediu (ou o dono do integrante que pediu) não está mais ativo: o cartão não executa.' })
+  // Recusar não executa nada: não exige quem execute.
+  if (aprovar && !porAlcada && !quemPediu) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Quem pediu (ou o dono do integrante que pediu) não está mais ativo: o cartão não executa.' })
   const pedidoDoIntegrante = (comando: ComandoValidado, aprovadas: string[]): Pedido => ({
     sessao: porAlcada && aprovadas.length ? s : (quemPediu ?? s),
     comando,
@@ -126,7 +133,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   // O estado mudou desde o cartão? Então o que a pessoa aprovaria não é mais o que o integrante viu.
   const mudou = await linhasQueMudaram(tx, a.versoes ?? {})
   if (aprovar && mudou.length) {
-    await tx`update cartao_aprovacao set status = 'cancelado', comentario = ${`Cancelado ao aprovar: ${mudou.join(', ')} mudou desde o pedido.`} where id = ${c.id}`
+    await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado', comentario = ${`Cancelado ao aprovar: ${mudou.join(', ')} mudou desde o pedido.`} where id = ${c.id}`)
     const novo = await pedirDeNovo(tx, pedidoDoIntegrante(a.comando, []))
     if (novo.status !== 202) return novo
     const cartaoNovo = (novo.corpo as { cartao_id: string }).cartao_id
@@ -214,7 +221,9 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   }
   const decisao = await aplicar(tx, bsDecisao, pDecisao)
 
-  const juntas = juntar(executado?.aplicado, decisao)
+  // Quem decide vê do resultado o mesmo que veria na tela; é também o que fica guardado para o segundo clique.
+  const tudo = juntar(executado?.aplicado, decisao)
+  const juntas = { ...tudo, linhas: comoAContaVe({ sessao: s }, tudo.linhas) }
   const corpo = {
     resultado: 'ok' as const,
     dados: { cartao_id: c.id, status: statusFinal, executado: executado ? resumirRetorno(executado.retorno) : null, ...(diferenca ? { diferenca } : {}) },
@@ -222,7 +231,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     evento_id: juntas.eventos.at(-1) ?? null,
     cartoes: [],
   }
-  await tx`update cartao_aprovacao set argumentos_editados = ${diferenca ? tx.json(editados as never) : null}, resposta = ${tx.json(corpo as never)} where id = ${c.id}`
+  await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set argumentos_editados = ${diferenca ? tx.json(editados as never) : null}, resposta = ${tx.json(corpo as never)} where id = ${c.id}`)
   return { status: 200, corpo }
 }
 

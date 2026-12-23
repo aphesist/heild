@@ -143,7 +143,7 @@ describe('CTB-COMPETENCIA-DOC', () => {
     await registrarDocumento(admin, s, doc, 'recibo')
     const [ex] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'aguardando_cartao')
     const [c] = await admin`select * from cartao_aprovacao where id = ${ex!.cartao_id}`
-    expect(c!.tipo).toBe('escolha_responsavel')
+    expect(c).toMatchObject({ tipo: 'escolha_responsavel', extras: { setor: 'contabil' } })
     expect(c!.opcoes.map((o: { usuario_id: string }) => o.usuario_id).sort()).toEqual(['u-ana', 'u-bruno', 'u-gestora'])
     // O integrante não escolhe por ninguém.
     expect((await h.registro.chamar(await integrante(admin, s.esc), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'escolher', escolha: 'u-bruno' })).resultado).toBe('negado')

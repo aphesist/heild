@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { CampoForm } from './dados'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /**
  * Peças do app do cliente (S10). Tudo com as camadas e tokens do tema, para a
@@ -13,7 +14,7 @@ import type { CampoForm } from './dados'
 
 export function Bloco({ titulo, acao, children, className, id }: { titulo: ReactNode; acao?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section id={id} className={cn('bg-surface shadow-cartao flex flex-col gap-2 rounded-[20px] p-3.5', className)}>
+    <section id={id} className={cn('bg-surface shadow-cartao rounded-cartao flex flex-col gap-3 p-4', className)}>
       <header className="flex items-center gap-2">
         <h2 className="min-w-0 flex-1 text-sm font-medium">{titulo}</h2>
         {acao}
@@ -45,7 +46,7 @@ const pontoDoTom: Record<Tom, string> = { ok: 'bg-success', atencao: 'bg-warning
 /** Rótulo de estado: sempre texto e cor (nunca só cor). */
 export function Selo({ tom = 'neutro', children, className }: { tom?: Tom; children: ReactNode; className?: string }) {
   return (
-    <span className={cn('bg-sunken inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] whitespace-nowrap', className)}>
+    <span className={cn('bg-sunken inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs whitespace-nowrap', className)}>
       <span className={cn('size-1.5 rounded-full', pontoDoTom[tom])} aria-hidden />
       {children}
     </span>
@@ -68,9 +69,9 @@ export function Chip({ ativo, onClick, children, contagem }: { ativo?: boolean; 
 
 export function Chips({ children, rotulo }: { children: ReactNode; rotulo?: string }) {
   return (
-    <div role="group" aria-label={rotulo} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5">
+    <AreaRolagem eixo="x" role="group" aria-label={rotulo} className="sem-barra -mx-4 flex snap-x scroll-px-4 gap-1.5 px-4 pb-0.5 [&>*]:snap-start">
       {children}
-    </div>
+    </AreaRolagem>
   )
 }
 
@@ -88,7 +89,7 @@ export function Linha({ icone, titulo, apoio, direita, onClick, destaque, rotulo
   )
   if (!onClick) return <div className="flex items-center gap-2.5 py-1">{corpo}</div>
   return (
-    <button type="button" onClick={onClick} aria-label={rotulo} className="hover:bg-sunken/60 -mx-1.5 flex cursor-pointer items-center gap-2.5 rounded-[12px] px-1.5 py-1.5 text-left">
+    <button type="button" onClick={onClick} aria-label={rotulo} className="hover:bg-sunken/60 -mx-1.5 flex cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left">
       {corpo}
     </button>
   )
@@ -104,7 +105,7 @@ export function Folha({ titulo, onFechar, children, rodape, rotulo }: { titulo: 
   const corpo = (
     <div className="pointer-events-auto absolute inset-0 z-40 flex flex-col justify-end" role="dialog" aria-modal="true" aria-label={rotulo ?? (typeof titulo === 'string' ? titulo : undefined)}>
       <button type="button" aria-label="Fechar" tabIndex={-1} onClick={onFechar} className="absolute inset-0 cursor-default bg-black/30" />
-      <div className="bg-background shadow-painel relative flex max-h-[88%] flex-col rounded-t-[26px] md:mx-auto md:mb-6 md:w-[min(30rem,92%)] md:rounded-[26px]">
+      <div className="bg-background shadow-painel relative flex max-h-[88%] flex-col rounded-t-xl md:mx-auto md:mb-6 md:w-[min(30rem,92%)] md:rounded-xl">
         <div className="bg-border mx-auto mt-2 h-1 w-10 rounded-full md:hidden" aria-hidden />
         <header className="flex items-center gap-2 px-4 pt-2 pb-1">
           <h2 className="min-w-0 flex-1 text-base font-medium">{titulo}</h2>
@@ -112,7 +113,7 @@ export function Folha({ titulo, onFechar, children, rodape, rotulo }: { titulo: 
             <XIcon className="size-4" />
           </button>
         </header>
-        <div className="area-rolagem-dupla flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pt-1 pb-4">{children}</div>
+        <AreaRolagem className="flex flex-col gap-3 px-4 pt-1 pb-4">{children}</AreaRolagem>
         {rodape && <div className="flex flex-col gap-2 border-t px-4 pt-3 pb-4">{rodape}</div>}
       </div>
     </div>
@@ -122,14 +123,14 @@ export function Folha({ titulo, onFechar, children, rodape, rotulo }: { titulo: 
   return camada ? createPortal(corpo, camada) : corpo
 }
 
-export const classeCampo = 'bg-raised shadow-contorno h-11 w-full rounded-[12px] px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
+export const classeCampo = 'bg-raised shadow-contorno h-11 w-full rounded-md px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 export function Campo({ rotulo, valor, onMudar, tipo = 'text', placeholder, ajuda, erro, inputMode, autoFocus }: { rotulo: string; valor: string; onMudar: (v: string) => void; tipo?: string; placeholder?: string; ajuda?: string; erro?: string | null; inputMode?: 'numeric' | 'decimal' | 'text' | 'email' | 'tel'; autoFocus?: boolean }) {
   return (
     <label className="flex flex-col gap-1">
       <span className="text-muted-foreground text-xs">{rotulo}</span>
       <input aria-label={rotulo} type={tipo} value={valor} onChange={(e) => onMudar(e.target.value)} placeholder={placeholder} inputMode={inputMode} autoFocus={autoFocus} className={cn(classeCampo, erro && 'ring-destructive ring-2')} />
-      {erro ? <span className="text-destructive text-xs">{erro}</span> : ajuda ? <span className="text-muted-foreground text-[11px]">{ajuda}</span> : null}
+      {erro ? <span className="text-destructive-text text-xs">{erro}</span> : ajuda ? <span className="text-muted-foreground text-xs">{ajuda}</span> : null}
     </label>
   )
 }
@@ -138,7 +139,7 @@ export function AreaTexto({ rotulo, valor, onMudar, placeholder, linhas = 3 }: {
   return (
     <label className="flex flex-col gap-1">
       <span className="text-muted-foreground text-xs">{rotulo}</span>
-      <textarea aria-label={rotulo} value={valor} onChange={(e) => onMudar(e.target.value)} rows={linhas} placeholder={placeholder} className="bg-raised shadow-contorno focus-visible:ring-ring rounded-[12px] px-3 py-2 text-sm outline-none focus-visible:ring-2" />
+      <textarea aria-label={rotulo} value={valor} onChange={(e) => onMudar(e.target.value)} rows={linhas} placeholder={placeholder} className="bg-raised shadow-contorno focus-visible:ring-ring rounded-md px-3 py-2 text-sm outline-none focus-visible:ring-2" />
     </label>
   )
 }
@@ -193,7 +194,7 @@ export function CamposForm({ campos, form }: { campos: CampoForm[]; form: Return
         c.tipo === 'escolha' ? (
           <div key={c.id} className="flex flex-col gap-1">
             <Escolha rotulo={c.rotulo + (c.obrigatorio ? '' : ' (opcional)')} valor={form.valores[c.id] ?? ''} onMudar={(v) => form.definir(c.id, v)} opcoes={c.opcoes ?? []} />
-            {form.erroDe(c) && <span className="text-destructive text-xs">{form.erroDe(c)}</span>}
+            {form.erroDe(c) && <span className="text-destructive-text text-xs">{form.erroDe(c)}</span>}
           </div>
         ) : (
           <Campo
@@ -248,7 +249,7 @@ export function QrFicticio({ codigo, tamanho = 132 }: { codigo: string; tamanho?
     return cx === 0 || cy === 0 || cx === 6 || cy === 6 || (cx >= 2 && cx <= 4 && cy >= 2 && cy <= 4)
   }
   return (
-    <svg viewBox={`0 0 ${n} ${n}`} width={tamanho} height={tamanho} role="img" aria-label="QR Code do Pix (demonstração)" className="bg-raised rounded-[10px] p-2">
+    <svg viewBox={`0 0 ${n} ${n}`} width={tamanho} height={tamanho} role="img" aria-label="QR Code do Pix (demonstração)" className="bg-raised rounded-md p-2">
       {Array.from({ length: n * n }, (_, i) => {
         const x = i % n
         const y = Math.floor(i / n)
@@ -262,8 +263,8 @@ export function QrFicticio({ codigo, tamanho = 132 }: { codigo: string; tamanho?
 /** Faixa de aviso dentro de uma tela (modo leitura, pausa parcial, fora do horário). */
 export function Faixa({ tom = 'neutro', icone, children, acao }: { tom?: Tom; icone?: ReactNode; children: ReactNode; acao?: ReactNode }) {
   return (
-    <div className={cn('bg-sunken flex items-start gap-2 rounded-[14px] px-3 py-2.5 text-sm', tom === 'atencao' && 'shadow-contorno')}>
-      {icone && <span className={cn('mt-0.5 shrink-0 [&_svg]:size-4', tom === 'erro' ? 'text-destructive' : tom === 'atencao' ? 'text-warning' : tom === 'ok' ? 'text-success' : 'text-muted-foreground')}>{icone}</span>}
+    <div className={cn('bg-sunken flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm', tom === 'atencao' && 'shadow-contorno')}>
+      {icone && <span className={cn('mt-0.5 shrink-0 [&_svg]:size-4', tom === 'erro' ? 'text-destructive-text' : tom === 'atencao' ? 'text-warning-text' : tom === 'ok' ? 'text-success-text' : 'text-muted-foreground')}>{icone}</span>}
       <span className="min-w-0 flex-1">{children}</span>
       {acao}
     </div>

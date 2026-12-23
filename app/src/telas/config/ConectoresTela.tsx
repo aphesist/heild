@@ -59,7 +59,7 @@ const secoes: { id: Secao; rotulo: string }[] = [
   { id: 'auditoria', rotulo: 'Auditoria mensal' },
 ]
 
-const rotuloModo: Record<string, string> = { termo: 'termo do Integra', certificado: 'certificado', oauth: 'autorização (OAuth)', token: 'token', robo: 'robô com login', arquivo: 'arquivo', chave: 'chave de acesso' }
+const rotuloModo: Record<string, string> = { agente: 'agente no servidor', termo: 'termo do Integra', certificado: 'certificado', oauth: 'autorização (OAuth)', token: 'token', robo: 'robô com login', arquivo: 'arquivo', chave: 'chave de acesso' }
 
 /** Estado que o teste devolve → estado do conector. */
 const estadoDoTeste: Record<ResultadoTeste, EstadoConexao> = { ok: 'ativo', erro_credencial: 'erro_credencial', certificado_vencido: 'certificado_vencido', fora_do_ar: 'fora_do_ar', limite: 'limite', captcha: 'captcha', timeout: 'timeout' }
@@ -85,8 +85,8 @@ export function ConectoresTela() {
   const achados = auditoria(creds).length
 
   return (
-    <AreaRolagem className="h-full px-3 pb-10 sm:px-5">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 pt-1 ultra:max-w-[1600px]">
+    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+      <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig titulo="Conectores e cofre" sub="Conexões, credenciais, saúde e custo. Nesta demonstração, nada sai do navegador." acao={<SeloDemonstracao fonte="Conectores e cofre" />} />
         {carregando ? (
           <Carregando rotulo="Lendo os conectores" linhas={4} />
@@ -184,7 +184,7 @@ function Conexoes({ conectores }: { conectores: SaudeConector[] }) {
                 .filter((c) => c.familia === f)
                 .map((c) => (
                   <li key={c.id} data-conector={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
-                    <PlugsConnectedIcon className="text-muted-foreground size-5 shrink-0" weight="duotone" />
+                    <PlugsConnectedIcon className="text-muted-foreground size-5 shrink-0" />
                     <span className="min-w-0 flex-1 basis-56">
                       <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                         {c.nome}
@@ -200,7 +200,7 @@ function Conexoes({ conectores }: { conectores: SaudeConector[] }) {
                         </span>
                       )}
                       {c.tom !== 'ok' && c.estado !== 'desconectado' && (
-                        <span className={cn('mt-0.5 flex items-start gap-1 text-xs', c.tom === 'erro' ? 'text-destructive' : 'text-foreground')}>
+                        <span className={cn('mt-0.5 flex items-start gap-1 text-xs', c.tom === 'erro' ? 'text-destructive-text' : 'text-foreground')}>
                           <WarningIcon className="mt-0.5 size-3.5 shrink-0" /> {c.frase}
                         </span>
                       )}
@@ -272,7 +272,7 @@ function Conectar({ c, onFechar }: { c: SaudeConector; onFechar: () => void }) {
             ? !!certificado
             : c.modo === 'robo'
               ? usuarioPortal.trim() && segredo.trim()
-              : c.modo === 'arquivo'
+              : c.modo === 'arquivo' || c.modo === 'agente'
                 ? true
                 : segredo.trim().length >= 8
 
@@ -312,7 +312,7 @@ function Conectar({ c, onFechar }: { c: SaudeConector; onFechar: () => void }) {
       {c.estado === 'captcha' ? (
         <div className="flex flex-col gap-3">
           <p className="text-sm">O portal pediu uma verificação humana. A rotina fica esperando; quando você responder, ela segue de onde parou.</p>
-          <div className="bg-sunken flex h-16 items-center justify-center rounded-[12px] font-mono text-2xl tracking-[0.4em] select-none" aria-label="Imagem do CAPTCHA (simulada)">
+          <div className="bg-sunken flex h-16 items-center justify-center rounded-md font-mono text-2xl tracking-[0.4em] select-none" aria-label="Imagem do CAPTCHA (simulada)">
             7KQ2M
           </div>
           <Campo rotulo="O que aparece na imagem" ajuda="Na demonstração, qualquer texto com 4 letras ou mais segue.">
@@ -373,6 +373,8 @@ function Conectar({ c, onFechar }: { c: SaudeConector; onFechar: () => void }) {
             {(id) => <CampoTexto id={id} tipo="password" valor={segredo} onMudar={setSegredo} />}
           </Campo>
         </>
+      ) : c.modo === 'agente' ? (
+        <p className="text-sm">O servidor local conecta pelo agente Heild instalado no servidor do escritório (código de pareamento, pastas compartilhadas, revogar). Abra Configurações › Armazenamento › Conectar nuvem › Servidor local.</p>
       ) : c.modo === 'arquivo' ? (
         <p className="text-sm">Sem API: o sistema exporta um arquivo e o integrante importa da pasta “importação” do Armazenamento todos os dias às 22h.</p>
       ) : (
@@ -468,8 +470,8 @@ function Cofre() {
               const sit = situacaoPelaValidade(c)
               const dias = diasAte(c.validade)
               return (
-                <li key={c.id} data-credencial={c.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 py-3', sit === 'revogada' && 'opacity-60')}>
-                  {c.tipo.includes('procuracao') ? <ShieldCheckIcon className="text-muted-foreground size-5 shrink-0" weight="duotone" /> : c.tipo === 'ecnpj_escritorio' || c.tipo === 'a1_cliente' ? <CertificateIcon className="text-muted-foreground size-5 shrink-0" weight="duotone" /> : <KeyIcon className="text-muted-foreground size-5 shrink-0" weight="duotone" />}
+                <li key={c.id} data-credencial={c.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 py-3', sit === 'revogada' && 'text-muted-foreground grayscale')}>
+                  {c.tipo.includes('procuracao') ? <ShieldCheckIcon className="text-muted-foreground size-5 shrink-0" /> : c.tipo === 'ecnpj_escritorio' || c.tipo === 'a1_cliente' ? <CertificateIcon className="text-muted-foreground size-5 shrink-0" /> : <KeyIcon className="text-muted-foreground size-5 shrink-0" />}
                   <span className="min-w-0 flex-1 basis-60">
                     <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                       {c.titular}
@@ -517,7 +519,7 @@ function Cofre() {
             {usosDe(vendoUso).map((u, i) => (
               <li key={i} className="flex flex-wrap items-center gap-2 py-2">
                 {u.resultado === 'ok' ? <CheckCircleIcon className="text-success size-4" /> : <XCircleIcon className="text-destructive size-4" />}
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 grow basis-40">
                   {u.por} · {catalogoConectores.find((x) => x.id === u.servico)?.nome ?? u.servico}
                   {u.cliente ? ` · ${u.cliente}` : ''}
                 </span>
@@ -681,7 +683,7 @@ function Rotinas() {
         <GavetaFormulario aberta onFechar={() => setVendo(null)} titulo={`Com erro · ${vendo.nome}`} descricao="O que a rotina não conseguiu na última execução. Reprocessar tenta de novo." acao="Fechar" onAcao={() => setVendo(null)}>
           <ul className="flex flex-col gap-2 text-sm">
             {vendo.arquivos_com_erro.map((a) => (
-              <li key={a} className="bg-sunken/60 flex items-center gap-2 rounded-[12px] px-3 py-2">
+              <li key={a} className="bg-sunken/60 flex items-center gap-2 rounded-md px-3 py-2">
                 <WarningIcon className="text-warning size-4" /> {a}
               </li>
             ))}
@@ -808,7 +810,7 @@ function CoberturaClientes() {
               </span>
               <span className="flex flex-wrap gap-1.5">
                 {cob.itens.map((i) => (
-                  <span key={i.doc} title={i.falta} className={cn('rounded-full px-2 py-0.5 text-[11px]', i.caminho === 'falta' ? 'bg-destructive/15 text-destructive' : i.caminho === 'api' ? 'bg-success/15' : 'bg-sunken')}>
+                  <span key={i.doc} title={i.falta} className={cn('rounded-full px-2 py-0.5 text-xs', i.caminho === 'falta' ? 'bg-destructive/15 text-foreground' : i.caminho === 'api' ? 'bg-success/15' : 'bg-sunken')}>
                     {i.doc}: {rotuloCaminho[i.caminho]}
                     {i.falta ? ` (${i.falta})` : ''}
                   </span>
@@ -838,7 +840,7 @@ function Auditoria({ onIr }: { onIr: (s: Secao) => void }) {
           {achados.map((a) => (
             <li key={a.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
               <Badge variant={a.tipo === 'vencendo' ? 'erro' : 'destaque'}>{rotulo[a.tipo]}</Badge>
-              <span className="min-w-0 flex-1">{a.texto}</span>
+              <span className="min-w-0 grow basis-40">{a.texto}</span>
               <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onIr('cofre')}>
                 Abrir no cofre
               </Button>
