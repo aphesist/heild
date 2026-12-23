@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoTexto, Interruptor, Passos } from '@/components/ui/formulario'
 import type { UsuarioCfg } from '@/dados/configuracoes'
+import { agoraDemo } from '@/dados/timesheet-tempo'
 import type { Convite } from '@/nucleo/modelo/entidades'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 
@@ -30,7 +31,7 @@ export function AceitarConvite({ conta, convite, escritorio, onVoltar, onAceito 
   const [codigo, setCodigo] = useState('')
   const [termo, setTermo] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const expirado = convite ? new Date(convite.expira_em).getTime() < Date.now() : false
+  const expirado = convite ? new Date(convite.expira_em).getTime() < Date.parse(agoraDemo()) : false
   const passos = ['Você', 'Senha', 'Segundo fator', 'Termo']
 
   if (expirado)
