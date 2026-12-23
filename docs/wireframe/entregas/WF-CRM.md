@@ -74,5 +74,8 @@ Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (quatro linhas: `bas
 
 - `conversa.confirmar_remetente` existe no branch `be-e6-crm`, ainda fora do `backend`. A ligação das telas ao servidor (adaptador `api`) fica para depois: até lá, a trava do remetente, a base de perguntas e a fila valem só na tela.
 - A regra que reconhece pergunta sobre dado do cliente (`pedeDadoDoCliente`) está mais completa no servidor do que na demonstração. O servidor também não deixa sair sozinha a resposta com data, valor ou número; a tela só alerta. As duas chegam com o adaptador `api` (`base_perguntas.listar` traz `pede_dado_do_cliente` e `sempre_com_cartao`).
+- **Variáveis dos modelos:** os exemplos da tela (`app/src/dados/crm.ts`) usam `{nome}`, `{valor}` e `{data}`; as do servidor são `{cliente}`, `{servico}`, `{competencia}`, `{vencimento}`, `{documento}` e as demais do BE-E6. No servidor, modelo com variável livre nunca dispensa o cartão (`MODELO_COM_VARIAVEL_LIVRE`): com os nomes de hoje, nenhuma categoria iria ao automático. Trocar os nomes na ligação.
+- **Do #67, na mesma ligação:** `conversa.adicionar_contato`, `conversa.tirar_contato`, `conversa.confirmar_documento` e a recusa `CLIENTE_MUDOU`. O mapa está em `docs/backend/entregas/BE-E6.md`, "O que o adaptador `api` da tela precisa chamar".
+- O botão "modo simulação", em Conversas, quebra em duas linhas com texto longo. A WF-QA-A corrige na junção dela.
 - O serviço de WhatsApp, o QR e a leitura da saúde do número são simulados; o texto do aceite é o do plano e precisa da revisão jurídica prevista.
 - O modo Supabase não foi exercitado nesta sessão (sem `.env.local`, por regra da onda); usa o mesmo caminho de gravação das outras telas.
