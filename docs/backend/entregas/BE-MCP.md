@@ -92,6 +92,7 @@ Cada linha tem teste, quase todas em `testes/seguranca.test.ts`.
 | Prévia adulterada | O que a pessoa lê sai do comando que vai rodar, e ninguém edita o cartão de proposta (nem a dona) |
 | Cartão desviado ou decidido à mão | No cartão de proposta, a prévia, o comando e quem decide não mudam. A decisão, só por `aprovacao.decidir`; o comentário, só por quem decide. O motor só retoma a execução pelo cartão que ela espera |
 | Cartão falso com poder de outra pessoa | Vale para todos os cartões, não só os do MCP. Cartão que guarda ação só nasce pelo executor; por fora, nada do que foi pedido muda. `argumentos_hash` é uma assinatura com segredo do servidor, que cobre o comando, quem pediu, o dono, quem decide, a validade e o id: linha plantada no banco não executa e fica no log (`CARTAO_SEM_ASSINATURA`). E quem decide precisa poder fazer aquilo agora |
+| Cartão corrigido para outro registro | A edição é fechada por padrão: só muda o campo declarado, e id, setor e cliente não mudam nunca ([regra abaixo](#o-que-quem-aprova-pode-mudar)) |
 | Token de outro recurso | O do MCP não abre `/v1`, o login não abre o MCP, e o `resource` é conferido |
 | CSRF e roubo de clique | Pedido assinado (10 min) preso a cookie `HttpOnly; SameSite=Strict`, `Origin` conferido, CSP sem script e sem moldura |
 | SSRF na leitura do documento do aplicativo | Domínio da lista, só https/443, endereço público fixado na conexão, sem redirecionamento, 32 KB, 5 s |
@@ -114,14 +115,14 @@ Prazos: acesso 15 min, conexão 90 dias sem esticar. A trilha `mcp_chamada` (que
 | Variável | Valor |
 |---|---|
 | `HEILD_MCP_URL_PUBLICA` | só a origem, ex. `https://api.exemplo.com.br` |
-| `HEILD_MCP_SEGREDO` | aleatório, 32 caracteres ou mais |
+| `HEILD_MCP_SEGREDO` | próprio, sorteado, 32 caracteres ou mais (`openssl rand -hex 32`). Obrigatório também na demonstração fora do ambiente local, pela mesma regra do segredo dos cartões. O padrão do repositório só serve na máquina de quem desenvolve; escrito na variável, derruba a subida |
 | `HEILD_SUPABASE_PUBLISHABLE_KEY` | chave publicável do projeto (login na tela de consentimento) |
 | `HEILD_PROXIES_CONFIAVEIS` | os IPs ou redes do proxy, ou `nenhum` |
 | `HEILD_SEGREDO_CARTAO` | **obrigatória fora da demonstração, e também na demonstração com `HEILD_API_HOST` aberto à rede, banco em outra máquina, projeto Supabase ou `NODE_ENV=production`** (a mesma regra do token), com 32 caracteres ou mais (`openssl rand -hex 32`), a mesma em todas as instâncias. Assina os cartões de aprovação; sem ela a API não sobe |
 | `HEILD_DEMONSTRACAO` e `HEILD_SEGREDO_TOKEN` | `0` escrito e um segredo próprio de 32 caracteres ou mais. Com `HEILD_API_HOST` aberto à rede (`0.0.0.0`), banco em outra máquina, projeto Supabase ou `NODE_ENV=production`, a API não sobe sem as duas (regra da BE-SYNC) |
 | `HEILD_MCP_LIMITE_ENDERECO`, `HEILD_MCP_LIMITE_CONEXAO`, `HEILD_MCP_LIMITE_ESCRITORIO`, `HEILD_MCP_PROPOSTAS_PENDENTES`, `HEILD_MCP_REGISTROS_MAXIMO` | opcionais (30000, 120, 600, 30, 5000) |
 
-   Sem as duas primeiras ou sem a dos proxies, fora da demonstração, o MCP não sobe e o resto da API segue normal. Valor malformado (vazio, texto, zero, negativo) derruba a subida da API e a mensagem diz qual variável.
+   Sem as duas primeiras ou sem a dos proxies, fora da demonstração, o MCP não sobe (na demonstração fora do ambiente local, basta faltar o segredo) e o resto da API segue normal. Valor malformado (vazio, texto, zero, negativo) derruba a subida da API e a mensagem diz qual variável.
 3. **Atrás de proxy**, preencher `HEILD_PROXIES_CONFIAVEIS` com os IPs ou redes do proxy, por vírgula (ex.: `10.0.0.5, 10.1.0.0/16`). Sem proxy na frente, escrever `nenhum`. Vazio, que é o padrão, a API ignora o `X-Forwarded-For`, enxerga todo mundo com o endereço do proxy, e os limites por endereço (login 30/min, registro 60/min, autorização 60/min) ficam divididos entre todos. "Confiar em todos" (`true`, `*`, `/0`, número de saltos, ou a faixa `::ffff:0:0/96`, que é todo o IPv4) derruba a subida: cada um escolheria o próprio endereço. Vale para a API inteira.
 4. **Limite de login do Supabase.** Os logins da tela de consentimento saem todos do IP da API, e o Supabase limita `/token` e a verificação do segundo fator **por IP**, sem ajuste nesses dois. Muita gente entrando junto recebe 429; a tela diz que a senha não foi recusada e pede para esperar. Para o limite contar por pessoa é preciso **as duas coisas**: ligar "IP address forwarding" (Authentication › Rate Limits) e a API mandar `Sb-Forwarded-For` com uma chave secreta `sb_secret_...`. Hoje a API usa a chave publicável, e só ligar a opção não muda nada. Fica como está: a troca põe uma chave secreta do projeto na API, e é decisão do dono. Fonte: `supabase.com/docs/guides/auth/rate-limits`.
 5. O Administrador liga em Configurações, aceitando cada fornecedor, e cadastra os conectores.
@@ -203,6 +204,8 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 - `app/src/nucleo/permissoes/regras-leitura.ts`: as sete tabelas `mcp_*` em `TABELAS_DO_SERVIDOR`.
 - `servidor/src/config.ts` (`HEILD_PROXIES_CONFIAVEIS`), `servidor/src/app.ts` (montagem e `trustProxy`) e `contratos.ts` (rotas de gestão no OpenAPI; `openapi.json` regenerado).
 - `servidor/{package.json,tsconfig.json,vitest.config.ts}`, `package.json`, `package-lock.json` e `.github/workflows/backend.yml` (suíte nova).
+- **Regra do que se edita:** `pacotes/dominio/src/edicao.ts` (novo) e o código `CAMPO_NAO_EDITAVEL` em `erros.ts`; `editaveis` na interface e nas ferramentas da tabela, em `app/src/nucleo/permissoes/ferramentas.ts`; `motor/{definicao,motor}.ts`, `dominio.ts` e `procedimentos/contabil/competencia-documento.ts` em `pacotes/processos`; `setores/{triagem,triagem-v1,triagem-conversa}.ts` em `pacotes/integrantes`.
+- `servidor/src/executor/alvo.ts` (novo): o setor e o cliente da ação. `carregarPerfis`, em `sessao.ts`, traz a carteira inteira quando a consulta é de uma pessoa só. `.github/workflows/backend-nuvem.yml`: sorteia também os segredos dos cartões e do MCP.
 
 ## Revisão de segurança independente (22/12/2026)
 
@@ -273,7 +276,50 @@ Neste PR o cartão tem só a assinatura do pedido (HMAC), que o executor cria e 
 - **`decidido_em`.** O motor grava `now()` do Postgres, em microssegundos. O selo precisa do horário gerado no servidor, em milissegundos, gravado igual.
 - **Partida.** `exigirSegredos()`, em `servidor/src/config.ts`, já derruba a subida sem segredo fora da demonstração ou do ambiente local: a chave privada entra ali.
 
-**Regra para quem escreve procedimento.** `argumentos(s)` do passo de aprovação é calculado de novo na decisão e antes do efeito. Precisa dar sempre o mesmo resultado para a mesma execução: sem relógio, sorteio nem leitura do que pode mudar. O que varia vai antes, para a saída de um passo, que fica gravada. Quem lê o que foi aprovado num cartão editado lê `argumentos_editados`; `argumentos` é o pedido.
+### O que quem aprova pode mudar
+
+Vale para todo cartão com ação, do motor e do executor, não só os do MCP.
+
+- **O padrão é nada.** O passo de aprovação declara em `editaveis` os campos que quem aprova pode mudar; no executor, quem declara é a ferramenta do catálogo (`app/src/nucleo/permissoes/ferramentas.ts`). O caminho usa ponto (`campos.titulo`), e o que está dentro de um campo declarado vai junto.
+- **Mudar outro campo é `CAMPO_NAO_EDITAVEL`** (422), com o nome do campo, antes de qualquer validador. Mandar o campo como estava não é mudar. No motor, a conferência se repete antes de o efeito sair.
+- **Id nunca muda, nem declarado.** Declarar um id num procedimento é erro de definição. No executor, a ação corrigida é conferida de novo, e o setor e o cliente têm de ser os do cartão: um campo comum que leve o ato para outro setor também é recusado.
+
+| Cartão | O que se corrige |
+|---|---|
+| `tarefa.criar` | título, descrição, competência, prazo interno e legal |
+| `tarefa.atualizar` | os mesmos, dentro de `campos` |
+| `tarefa.cancelar`, `tarefa.arquivar`, `cliente.arquivar`, `obrigacao.cancelar` | motivo |
+| `cliente.criar`, `cliente.atualizar` | nome |
+| `conversa.responder` | texto da mensagem |
+| Competência de documento | competência, com a conferência de futura e de fechada |
+| Triagem | setor de destino e resumo; na pergunta ao cliente, o texto |
+
+Todo o resto está fechado, até o dono declarar: a transmissão da ECD, Financeiro, BPO, NFS-e, Timesheet e os procedimentos feitos por `escolha.ts`, cuja fábrica ainda não recebe `editaveis`. O setor de destino da triagem é o conteúdo do ato, e não o alvo do cartão. `prioridade` ficou de fora porque a tela não a oferece. A tela deixar de oferecer campo fechado fica para a ligação das telas; a recusa já traz a lista em `detalhes.editaveis` no executor.
+
+**Para quem escreve procedimento.** Declare só o campo que o efeito lê do cartão e que `revalidar` confere de novo. `revalidar` enxerga a entrada, o editado e as saídas dos passos. Mudar `editaveis` ou `revalidar` não pede versão nova. **Mudar a conta de `argumentos(s)` sem subir a versão trava as execuções que já esperam cartão**: o recalculado deixa de bater e só resta recusar. Isso inclui o texto de um resumo que entra nos argumentos, como o da triagem. O texto de `resumo()` que só aparece no cartão não trava nada.
+
+`argumentos(s)` do passo de aprovação é calculado de novo na decisão e antes do efeito. Precisa dar sempre o mesmo resultado para a mesma execução: sem relógio, sorteio nem leitura do que pode mudar. O que varia vai antes, para a saída de um passo, que fica gravada. Quem lê o que foi aprovado num cartão editado lê `argumentos_editados`; `argumentos` é o pedido.
+
+### Terceira leitura (23/12/2026)
+
+| Achado | O que mudou | Teste |
+|---|---|---|
+| Editar o cartão gravava documento em competência fechada | A edição confere de novo a competência fechada, com o cliente da entrada | `competencia` |
+| A edição aceitava outro registro: ECD de outro cliente e ano, triagem de conversa do DP, `conversa_id` de mensagem | Regra acima | `ecd`, `triagem`, `aprovacao-executor`, `alcada`, `ferramentas`, `edicao` |
+| Cartão com assinatura que não confere não saía da fila | A assinatura só é exigida para aprovar. Recusar, só quem está na lista, e nada do que o cartão guarda é executado. O log de segurança continua | `cartao-assinatura` |
+| Quem pediu e foi arquivado ainda valia | Quem pediu e o dono do integrante são lidos como pessoa ativa, com os vínculos vigentes | `alcada` |
+| A proposta nascia sem setor nem cliente | O cartão leva os da ação, e quem gere o setor o vê. Decidir continua só com quem autorizou | `ferramentas` |
+| `HEILD_MCP_SEGREDO` tinha padrão público | Mesma regra dos outros dois, e o `backend-nuvem.yml` sorteia os três | `unidade` |
+| O dono decidia o que pediu pelo próprio integrante | Se a regra pede outra pessoa quando o próprio dono faz a ação, o cartão do integrante segue a mesma alçada, com o dono fora. Hoje essa regra está desligada, e nada muda na prática; a BE-E7B pode ligá-la | `alcada` |
+
+Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
+
+**Junção com o Timesheet (#66).** A resposta da decisão devolvia o custo da hora ao Gestor mesmo com "só o Administrador vê": passou a usar a mesma restrição da escrita comum (`restringirCusto`). As duas conferências que rodam a ação sem gravar vão com `validarApenas`, porque algumas operações do Timesheet gravam ao se preparar.
+
+**Fica declarado:**
+
+- **A prévia não entra na assinatura.** A assinatura cobre o que roda e quem decide, e não `extras`. Quem escrevesse por SQL com o papel da API trocaria o texto que a pessoa lê num cartão pendente, sem mudar o que executa. O congelamento de colunas é o gatilho da BE-SYNC, e `extras` não está nele.
+- **Competência fechada durante a espera.** `revalidar` só roda na edição. Aprovar **sem editar** um cartão de competência que foi fechada depois do pedido (até 48 h) ainda grava. Já era assim antes deste PR.
 
 Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o hash antigo: é preciso pedir de novo. Eles duram 48 h.
 
