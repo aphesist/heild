@@ -125,7 +125,7 @@ Dois defeitos que a revisão não apontou, achados ao escrever os testes:
 | Ambiente | O preparo podia apagar um banco que não era dele | O banco da rodada tem nome sorteado, é criado sem apagar nada antes e some no fim. Se o nome já existe, a rodada para. A rodada interrompida à força deixa o banco dela para trás: apague à mão |
 | Plausível | O DNS da VPC não passa pelo grupo de segurança | Anotado no `nuvem.yaml` e na seção 8: falta um DNS Firewall antes de ligar |
 
-**Quando um lançamento do extrato vai para conferência** (`conferir`, e o valor nunca muda por causa disso). **Sinal, data e valor só saem sem marca quando provados:** sinal escrito, D ou C, coluna própria de crédito e de débito, a conta do saldo com sinal fechando, data dentro do período que o extrato declara. A palavra da descrição levanta dúvida; só confirma quando é expressão fechada e nada a contradiz.
+**Quando um lançamento do extrato vai para conferência** (`conferir`, e o valor nunca muda por causa disso). **Sinal, data e valor só saem sem marca quando provados:** sinal escrito, D ou C, coluna própria de crédito e de débito, a conta do saldo com sinal fechando, data dentro do período que o extrato declara. A palavra da descrição levanta dúvida e nunca prova sozinha: contra o lado provado, a expressão fechada marca a linha.
 
 | Situação no arquivo | Marca |
 | --- | --- |
@@ -136,6 +136,7 @@ Dois defeitos que a revisão não apontou, achados ao escrever os testes:
 | Valor e coluna D/C discordam; o `TRNTYPE` do OFX discorda do valor; a descrição diz o contrário do valor | `sinal_contraditorio` |
 | A coluna de débito tem valores com e sem o menos: um deles pode ser estorno | `sinal_contraditorio` em todos os débitos |
 | Os lançamentos entre dois saldos não explicam a diferença | `saldo_nao_fecha` |
+| O texto veio de imagem e a conta do saldo não prova o número; ou o milhar está partido por espaço (`1. 234,56`) | `leitura_incerta` |
 | O valor está em outra moeda | `outra_moeda` |
 | Crédito e débito na mesma linha | `credito_e_debito` |
 | Mais de um número na célula (`10,00 20,00`), ou três valores na linha do PDF | `mais_de_um_valor`, com o primeiro |
@@ -147,24 +148,42 @@ Dois defeitos que a revisão não apontou, achados ao escrever os testes:
 **O saldo sem sinal.** Muito banco imprime o saldo negativo em vermelho, sem o menos, e a conta de uma conta negativa fecha ao contrário. Por isso o saldo sem sinal só prova quando:
 
 - todos os grupos do arquivo fecham, e nenhuma linha provada por ele contradiz a própria descrição. Um contrário, mesmo incerto, derruba a prova no arquivo inteiro;
-- alguma linha confirma que ele é positivo: um lançamento com o lado escrito, ou uma expressão fechada no começo da descrição (Pix, TED, DOC, TEF ou transferência enviado ou recebido, tarifa, IOF, DARF). "Crédito", "débito", "pagamento de" e "recebido" sozinhos não confirmam: `PAGTO DE CLIENTE` é entrada. Vale por trecho entre dois saldos zerados;
+- o lado da conta está provado por **conta** ou por **duas testemunhas**:
+  - conta: um lançamento com o lado escrito que fecha, ou o rodapé `TOTAL DE DÉBITOS` e `TOTAL DE CRÉDITOS` igual às somas. O rodapé prova também a conta negativa, e aí o saldo sai com o sinal;
+  - duas testemunhas: uma expressão de **cada lado** (`PIX ENVIADO` e `PIX RECEBIDO`), que é a descrição **inteira**, sem nenhuma contrária. Uma só, ou só o começo da frase (`PIX ENVIADO NAO EFETIVADO`), não prova. `tar`, `juros`, `encargos` e `parcela` só levantam dúvida. Vale por trecho entre dois saldos zerados;
 - a mesma leitura vale em toda ordem de linhas que explique o arquivo tão bem quanto a escolhida.
 
 Se nenhum saldo do arquivo tem sinal, D ou C, o extrato traz `saldo_sem_sinal: true` e um aviso. `saldo_final_centavos` só vem quando está provado e é de depois do último lançamento; nunca é o "saldo anterior". Na dúvida, vem nulo.
 
 **Data sem ano.** O leitor acha o período do extrato e escolhe o ano em que a data cai nele: de 20/12/2026 a 10/01/2027, `28/12` é de 2026 e `05/01`, de 2027. Sem período, sai com o melhor palpite e a marca `data_incerta`.
 
-**Linha de fora deixa lacuna.** Toda linha com dinheiro que ficou de fora e pode ter sido lançamento é lembrada na conta: o trecho entre dois saldos em que ela está não prova o lado de ninguém, e o saldo final não vem se ela é a última. Vale para o `IOF S/ CREDITO` sem data, que tanto pode ser lançamento como rodapé. O nome de total, saldo ou limite só exclui a linha quando a descrição inteira é disso (`TOTAL DE DEBITOS`, `LIMITE DO CHEQUE ESPECIAL`). Com outra palavra (`RESUMO CONTAB LTDA`) e um saldo ao lado, ela é lida e vai para conferência (`parece_saldo`).
+**Linha de fora deixa lacuna.** Toda linha com dinheiro que ficou de fora **no meio** do extrato, com ou sem saldo ao lado, abre lacuna: o trecho entre os dois saldos vizinhos não prova o lado de ninguém. Só não abre a que vem depois do último saldo e do último lançamento (o rodapé: limite, CET, IOF acumulado, saldo bloqueado) e a de valor `0,00`; essas também não tiram o saldo final. Com valor e saldo **diferentes** ao lado, a linha é lançamento, mesmo com o nome inteiro de total (`TOTAL DE DEBITOS`).
 
-**O que não é lançamento** sai da lista e vai para `descartadas`: linha de total ou resumo, mesmo com data (`resumo`), lançamento futuro ou agendado (`futuro`) e, no OFX com mais de uma conta, o que não é da primeira (`outra_conta`). Os dois últimos trazem aviso. A mesma conta em dois blocos do OFX é lida inteira.
+**O que não é lançamento** sai da lista e vai para `descartadas`: linha de total ou resumo, mesmo com data (`resumo`), lançamento com data depois do fim do período (`futuro`) e, no OFX com mais de uma conta, o que não é da primeira (`outra_conta`). Os três trazem aviso com a quantidade. A mesma conta em dois blocos do OFX é lida inteira.
 
-O preço é a conferência: no extrato que só escreve o negativo e não traz saldo, todo crédito vai para uma pessoa; no de conta negativa com o saldo sem sinal, tudo vai. O mesmo acontece no de conta positiva com o saldo sem sinal em que nenhuma descrição é uma expressão fechada: nada no arquivo diz que a conta não está negativa. Com o saldo escrito `C` ou `D`, ou com sinal, nada disso se aplica.
+**O preço é a conferência.** Quanto de um PDF de 80 lançamentos, com Pix e TED dos dois lados, vai para uma pessoa:
 
-**Limites:** o PDF com duas contas não é separado, e o que não fechar sai marcado; uma só descrição contrária derruba a prova do saldo no arquivo inteiro, de propósito.
+| O que o banco imprime | Conta positiva | Conta negativa |
+| --- | --- | --- |
+| Valor com `D` ou `C` | nada | nada |
+| Saldo em cada linha, com sinal ou `D`/`C` | nada | nada |
+| Saldo em cada linha, sem sinal, valor sem sinal | nada | tudo |
+| Saldo em cada linha, sem sinal, valor só com o menos | nada | metade (os créditos) |
+| Saldo só no fim do dia, valor só com o menos | 4 em 10 | 4 a 6 em 10 |
+| Saldo só no fim do dia, valor sem sinal | quase tudo | quase tudo |
+
+No saldo sem sinal, a coluna "nada" depende das duas testemunhas. Se o banco escreve o nome junto (`PIX ENVIADO ANA`), nada prova, e o extrato inteiro vai para conferência, a não ser que tenha os totais do rodapé.
+
+**Limites, sem como o arquivo dizer:**
+
+- Linha com nome inteiro de total ou limite, um valor só e nada depois dela é tomada como rodapé. Se era lançamento, ele aparece em `descartadas`, e o saldo final fica o anterior.
+- `SALDO` ou `SALDO ANTERIOR` com um valor só é saldo, mesmo que o banco tenha dado esse nome a um lançamento.
+- O PDF com duas contas não é separado, e o que não fechar sai marcado.
+- Uma só descrição contrária derruba a prova do saldo no arquivo inteiro, de propósito.
 
 **Nada some calado.** Toda linha do PDF com dinheiro que não virou lançamento aparece em `descartadas`, com o motivo e o número das primeiras vinte, e o aviso diz quantas ficaram de fora. Linha com mais de 400 caracteres não é lida, mas é contada.
 
-**Teste por gerador** (`testes/test_extrato_gerador.py`): 80 lançamentos sorteados com semente fixa, em conta positiva, negativa e que cruza o zero, escritos em cada formato que o leitor aceita e com quatro vocabulários separados. O da armadilha usa nomes que parecem total, limite ou rodapé (`LIMITE EXCEDIDO TARIFA`, `CREDITOS PIX LOJA`). O hostil só usa descrições que dizem o contrário do que parecem (`PAGTO DE CLIENTE`, `CIELO VENDAS DEBITO`, `CREDITO ROTATIVO`). Entram virada de ano, traço e `0,00` de coluna vazia, parênteses, futuros, resumo com data, duas contas no OFX e linhas iguais. Toda linha lida é igual à do razão ou está marcada, nenhuma some sem ser contada, nada é inventado, e o saldo final e a soma dos lançamentos conferem com o razão. O teste também falha se a regra ficar dura demais: o extrato de conta positiva com saldo em cada linha e vocabulário comum sai sem marca. Os casos achados nas leituras estão fixados um a um. Fora da suíte, 240 mil extratos sorteados pelo mesmo gerador com outras sementes não deram nenhum valor errado sem marca.
+**Teste por gerador** (`testes/test_extrato_gerador.py`): 80 lançamentos sorteados com semente fixa, em conta positiva, negativa e que cruza o zero, escritos em cada formato que o leitor aceita e com vocabulários separados. As descrições não levam sufixo, e a lista foi escrita sem olhar o dicionário do leitor, somada à do revisor. Um segundo sorteio, de 4 mil extratos por rodada, usa valores redondos, até 30% de lançamentos com nome inteiro de total, e linhas de saldo e limite no meio. O da armadilha usa nomes que parecem total, limite ou rodapé (`LIMITE EXCEDIDO TARIFA`, `CREDITOS PIX LOJA`). O hostil só usa descrições que dizem o contrário do que parecem (`PAGTO DE CLIENTE`, `CIELO VENDAS DEBITO`, `CREDITO ROTATIVO`). Entram virada de ano, traço e `0,00` de coluna vazia, parênteses, futuros, resumo com data, duas contas no OFX e linhas iguais. Toda linha lida é igual à do razão ou está marcada, nenhuma some sem ser contada, nada é inventado, e o saldo final e a soma dos lançamentos conferem com o razão. O teste também falha se a regra ficar dura demais: o extrato de conta positiva com saldo em cada linha e vocabulário comum sai sem marca. Os casos achados nas leituras estão fixados um a um. Fora da suíte, 160 mil extratos do segundo sorteio, com outras sementes, não deram nenhum valor errado sem marca.
 
 Aspas abertas descartam só a linha delas, que aparece em `descartadas`. PDF em que nada foi entendido volta sem lançamentos e com a lista do que foi descartado.
 
@@ -231,7 +250,7 @@ Os testes estão em `servidor/test/e2-quarta-revisao.test.ts`, salvo onde se diz
 | Achado | O que foi feito |
 | --- | --- |
 | O extrato ainda deixava passar sinal sem prova | A regra virou: sem prova, há marca. A tabela está na seção 2.3 (`testes/test_leitor.py`) |
-| Um integrante mostrava documento ao cliente, ou o trocava de cliente, sem cartão | Fora de pessoa, a troca de cliente tira o documento da vista dos dois até alguém confirmar (`conferencia: 'cliente_mudou'`). A pasta que mostraria vira sugestão (`pasta_sugerida`). `documento.forcar_visibilidade` para mostrar é recusado e aponta `documento.enviar_cliente`, que pede cartão. Uma guarda central em `reposicionar` cobre o resto |
+| Um integrante mostrava documento ao cliente, ou o trocava de cliente, sem cartão | (Mudou na seção 2.8: hoje tudo isto é sugestão.) Fora de pessoa, a troca de cliente tira o documento da vista dos dois até alguém confirmar (`conferencia: 'cliente_mudou'`). A pasta que mostraria vira sugestão (`pasta_sugerida`). `documento.forcar_visibilidade` para mostrar é recusado e aponta `documento.enviar_cliente`, que pede cartão. Uma guarda central em `reposicionar` cobre o resto |
 | A mesma falha por outra porta: `documento.registrar` | O que um integrante registra numa pasta visível fica escondido até uma pessoa mover, mostrar ou aprovar o envio. Não foi pedido; é a mesma regra |
 | `documento.registrar` aceitava qualquer `mensagem_id` | A mensagem tem de existir e a conversa dela ser do mesmo cliente do envio |
 | `documento.confirmar_origem` não comparava o hash | Compara, como `documento.mover`: integrante não põe no cliente o anexo de remetente não confirmado |
@@ -292,14 +311,44 @@ Os testes estão em `servidor/test/e2-quarta-revisao.test.ts` (bloco "sexta leit
 **A captura que aparece sozinha.** A extensão manda em `documento.registrar` o campo `identificacao`: `{como: 'portal', cnpj}` quando a própria aba do portal mostrava o CNPJ, ou `{como: 'pessoa'}`. Sem ele, vale `pessoa`. Não existe campo de "confirmado". O arquivo só se solta quando **tudo** isto vale:
 
 - o CNPJ da página é o do cadastro do cliente, conferido no registro e de novo depois da leitura;
-- ele foi registrado como guia e o leitor também o reconheceu como guia;
-- o CNPJ dentro do arquivo, se há algum, é o do cadastro, **inteiro**, e nenhum outro é de outro cliente do escritório. A mesma raiz não basta: matriz e filial podem ser clientes diferentes, e o cadastro ainda não diz quando são o mesmo. As duas últimas condições são um aperto desta entrega, de acordo com a coordenação.
+- a própria extensão o enviou e disse, no registro, que é guia, e o leitor também o reconheceu como guia. Uma versão nova não herda a identificação;
+- o CNPJ do cadastro, **inteiro**, está também dentro do arquivo, e nenhum outro lá é de outro cliente do escritório. Sem CNPJ dentro, espera. A mesma raiz não basta: matriz e filial podem ser clientes diferentes, e o cadastro ainda não diz quando são o mesmo. São duas testemunhas, por decisão da coordenação.
   Quando a guia não traz o CNPJ do cadastro, ou traz o de outro cliente, Administradores e Gestores recebem um aviso, seja qual for o modo como o cliente foi identificado: é o sinal do clique no cliente errado. Custo: a guia da filial paga pelo CNPJ da matriz espera uma pessoa;
 - os mesmos bytes não vieram de um e-mail não confirmado, e ninguém o escondeu nem mudou nesse meio tempo.
 
 Entre a conferência e a leitura ele continua escondido; se o leitor não o lê, espera uma pessoa. Folha e holerite esperam sempre, mesmo quando a extensão diz que é guia, e depois de confirmados só os vê quem tem a área de folha. Nos que esperam, mudar de pasta, mostrar ou enviar antes de confirmar não adianta, e o que uma pessoa escondeu continua escondido depois de confirmado. A resposta do registro traz `ao_cliente`: `apos_conferencia`, `espera_confirmacao` ou `nunca` (a pasta do tipo não é visível ao cliente). O teste é `servidor/test/e2-captura.test.ts`.
 
 **O que a tela ganha a tratar:** a fila de conferência passa a ter `captura` (seção 7), e `documento.classificar` pode responder que o tipo ficou só sugerido.
+
+## 2.8. Sétima leitura: achado → o que foi feito
+
+Os testes estão em `servidor/test/e2-acesso.test.ts`, `servidor/test/e2-captura.test.ts` e `trabalhadores/documentos/testes`.
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| 1 | A guia capturada que esperava uma pessoa saía sozinha se um integrante registrasse uma versão nova ou a classificasse | Versão nova é de uma pessoa e não herda a identificação do portal. A captura só se solta com o envio da própria extensão e o tipo que ela disse |
+| 2 | A porta genérica trocava o tipo de um documento visível, e o login só de guias abria o contrato | Tipo de documento do índice só muda por `documento.classificar`. No do CRM, a pessoa precisa dos setores dos dois tipos; integrante não troca |
+| 3 | `documento.confirmar_origem` com `tipo` tirava o holerite do tipo de pessoal | De integrante, é sugestão. De pessoa, pede os setores do tipo que sai e do que entra. O mesmo na versão nova com outro tipo |
+| 4, 5 | Sinal trocado sem marca no extrato | Regra por classe na seção 2.3: toda linha de fora no meio abre lacuna; saldo sem sinal só prova por conta ou por duas testemunhas; expressão contra o lado provado marca |
+| 6 | `PAGAMENTO AGENDADO` como detalhe apagava o resto do extrato | Só é futuro o que tem data depois do fim do período |
+| 7 | Linha que não virava lançamento sumia sem aviso | Toda linha com valor que não entrou é contada e avisada, inclusive `PIX ENVIADO 500 D`, sem centavos |
+| 8 | Milhar partido por espaço | Vai marcado (`leitura_incerta`) |
+| 9 | Extrato com a linha "FOLHA DE PAGAMENTO" virava folha, calado | Continua extrato. O relatório de pessoal com cara de extrato continua folha e avisa |
+| 10 | Coluna `Tipo` da maquininha, blocos do OFX fora de ordem, rodapé que tirava o saldo final, imagem | `Tipo` = Débito é o cartão, e não prova; vale o bloco do OFX de data mais nova; o rodapé não mexe no saldo; de imagem, só sai sem marca o que a conta do saldo prova |
+| — | O aceite da alçada gravava só o nome | Grava também `pessoa_id` e `login_id`, em `extras.decidida_por` |
+
+**Quem vê um documento, num ponto só** (`pacotes/arquivos/src/acesso.ts`). Dizem quem o vê: tipo, área, pasta, visibilidade, conferência, identificação da captura, origem, cliente, versão, mensagem e arquivamento. Integrante, MCP, agente e automação **não mudam nenhum deles, nem para abrir nem para esconder**:
+
+- `documento.classificar`, `.mover` e `.confirmar_origem` guardam a mudança em `extras` (`tipo_sugerido`, `pasta_sugerida`, `cliente_sugerido`, `sugerido_por`, `sugerido_em`), e quem vê continua o mesmo. Só a competência muda na hora;
+- `.arquivar`, `.forcar_visibilidade`, `.marcar_do_escritorio`, `.resolver_conflito` com `arquivar_este`, `pasta.definir_visibilidade`, `raiox.decidir` e a versão nova são recusados;
+- a exceção que fecha: sugerir folha ou holerite restringe a leitura na hora. Tirar essa suspeita é de uma pessoa;
+- a exceção que abre: `documento.enviar_cliente`, com o cartão aprovado por uma pessoa.
+
+O executor passa toda linha gravada pela mesma função, venha de ferramenta tipada, da porta genérica ou de `linhas`. Ferramenta nova que se esqueça da regra é recusada ali.
+
+`e2-acesso.test.ts` enumera as ferramentas de escrita, as operações de `documentos`, as colunas das duas tabelas e os arquivos com SQL direto em `documento`. O que é novo e não está nas listas derruba o teste.
+
+**O que isso muda para quem usa integrante:** a troca de cliente sugerida não esconde mais o documento dos dois lados. Ele fica como estava até a pessoa mover. A conversa religada a outro cliente (`soltarDocumentosDaConversa`) continua escondendo dos dois.
 
 ## 3. Como rodar
 
@@ -319,9 +368,9 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 151 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 164 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 433 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 632 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
 Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubuntu 24 o barra por padrão: libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (o CI já faz) ou instale o `bwrap`. Sem nenhum dos dois, o leitor funciona e avisa que não está isolado.
@@ -390,8 +439,8 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Pedidos e conversa | `pedido.abrir`, `.listar`, `.cancelar`, `.confirmar_implicito`, `servico_avulso.autorizar`, `conversa.responder` |
 | Guia paga | `guia.informar_pagamento` |
 | Aprovar pagamento (BPO). **Só na demonstração**: em produção responde `DEMONSTRACAO_DESLIGADA`, e a tela deve esconder a ação | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
-| Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover`. `pasta_sugerida` também vem de integrante: aceitar é `documento.mover` por uma pessoa |
-| Cliente trocado por integrante ou por conversa religada | `documento.obter` com `conferencia: 'cliente_mudou'` (o sugerido está em `conferencia_detalhe`): `documento.confirmar_origem {cliente_id}` |
+| Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover`. De integrante vêm `tipo_sugerido`, `pasta_sugerida` e `cliente_sugerido`, com `sugerido_por`: aceitar é `documento.classificar` ou `.mover` por uma pessoa |
+| Cliente trocado por conversa religada ou por mudança de pasta no armazenamento | `documento.obter` com `conferencia: 'cliente_mudou'` (o sugerido está em `conferencia_detalhe`): `documento.confirmar_origem {cliente_id}` |
 | Capturado pela extensão e ainda sem dono confirmado | `documento.listar {conferencia: 'captura'}` traz os que esperam. `documento.confirmar_origem {cliente_id}` diz de quem é, e só então ele aparece ao cliente, se a pasta for visível |
 | Dizer que o documento é do escritório | `documento.marcar_do_escritorio {documento_id, do_escritorio: true}`, com uma confirmação que explique: ele poderá ser anexado à conversa de qualquer cliente |
 | Valor lido do papel | `documento.obter`, em `campos.valor_conferir`: com motivo, mostre o valor como dúvida e peça que alguém confira |

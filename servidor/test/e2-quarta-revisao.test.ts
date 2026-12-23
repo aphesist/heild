@@ -62,9 +62,11 @@ describe('integrante não mostra documento ao cliente nem o troca de cliente sem
     const d = await subir({ tipo: 'guia', pasta: 'Entregáveis' })
     expect(d).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: true })
     expect(ok(await mover(d.id, { cliente_id: 'c3' }, INTEGRANTE))).toMatchObject({ visivel_ao_cliente: true, cliente_sugerido: 'c3' })
+    expect(ok(await ferramenta(m.app, adm, 'documento.obter', { documento_id: d.id }, { chave: null }))).toMatchObject({ cliente_sugerido: 'c3', sugerido_por: expect.any(String) })
     expect(await doc(d.id)).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: true, extras: { cliente_sugerido: 'c3', triar: true, sugerido_por: expect.any(String) }, arq: { conferencia: null } })
     ok(await mover(d.id, { cliente_id: 'c3' }))
-    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c3', extras: { cliente_sugerido: null, triar: false }, arq: { cliente_id: 'c3', dono_confirmado: true } })
+    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c3', extras: { triar: false }, arq: { cliente_id: 'c3', dono_confirmado: true } })
+    expect((await doc(d.id)).extras).not.toHaveProperty('cliente_sugerido')
   })
 
   it('a pasta que o cliente vê vira sugestão, e a de dentro do escritório também; a pessoa move', async () => {

@@ -230,7 +230,8 @@ const estadoAtual = (d: Linha, arq: Linha): EstadoDaPosicao => ({ cliente_id: d.
 const CONFIRMADO = { dono_confirmado: true }
 /** O que uma pessoa decidiu apaga a sugestão. */
 const SEM_TIPO_SUGERIDO = { triar: false, tipo_sugerido: null }
-const semClienteSugerido = (d: Linha) => ({ cliente_sugerido: null, triar: Boolean(d.extras?.tipo_sugerido) })
+/** Sai a chave: `null` nela é a sugestão de deixar o documento sem cliente. */
+const semClienteSugerido = (d: Linha) => ({ cliente_sugerido: undefined, triar: Boolean(d.extras?.tipo_sugerido) })
 
 definirEscrita({
   nome: 'documento.classificar',
