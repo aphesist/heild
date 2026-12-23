@@ -107,12 +107,12 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
   escrita(
     'timesheet.lancar',
     'lancar',
-    'Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas, substituir, ou substituir_capturada (recusa se houver hora confirmada no horário).',
-    z.object({ ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir', 'substituir_capturada']).optional(), cronometro: z.boolean().optional() }).strict(),
+    'Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas, substituir, ou substituir_capturada (nunca apaga lançamento digitado, e recusa hora confirmada que não esteja em `capturas_vistas`). Substituindo, a resposta diz quantos minutos saem.',
+    z.object({ ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir', 'substituir_capturada']).optional(), capturas_vistas: z.array(Id).max(200).optional(), cronometro: z.boolean().optional() }).strict(),
     ['NAO_ENCONTRADO', 'COMPETENCIA_FECHADA', 'CAMPO_OBRIGATORIO'],
   ),
   escrita('timesheet.lancamento.editar', 'editar_lancamento', 'Edita um lançamento manual próprio; a versão anterior fica guardada.', z.object({ sessao_id: Id, ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
-  escrita('timesheet.lancamento.duplicar', 'duplicar_lancamento', 'Repete um lançamento manual próprio em outro dia, nas mesmas horas.', z.object({ sessao_id: Id, dia: DataEsquema, sobreposicao: z.enum(['manter', 'substituir', 'substituir_capturada']).optional() }).strict()),
+  escrita('timesheet.lancamento.duplicar', 'duplicar_lancamento', 'Repete um lançamento manual próprio em outro dia, nas mesmas horas.', z.object({ sessao_id: Id, dia: DataEsquema, sobreposicao: z.enum(['manter', 'substituir', 'substituir_capturada']).optional(), capturas_vistas: z.array(Id).max(200).optional() }).strict()),
   escrita('timesheet.cronometro.parar', 'parar_cronometro', 'Para o próprio cronômetro (o fim é o do servidor). Se cruzar tempo já registrado, diga `sobreposicao`.', z.object({ sessao_id: Id, sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita(
     'ausencia.registrar',

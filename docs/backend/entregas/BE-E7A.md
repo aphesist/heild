@@ -257,9 +257,9 @@ O tradutor precisou de três coisas que o servidor não fazia, agora feitas no m
 
 No adaptador (`api.ts`, da BE-SYNC), três marcas opcionais da tradução: `provisorias` (o que a tela criou e o servidor não devolveu sai do cache), `silenciosa` (a recusa do sinal de presença não vira erro) e `reler`. O que o lote pula (`recusados`) vira aviso.
 
-Escolhas do tradutor: onde a tela não pergunta, a sobreposição vai `manter` (aceito pela coordenação; nada se apaga, e sobre hora confirmada o servidor recusa), inclusive no lote e no lançamento sem captura à vista. O "o meu substitui a capturada" vai como `substituir_capturada`, que recusa em vez de apagar um lançamento digitado que a tela não lista. A confirmar (a tela não pergunta): o motivo de quem descarta na revisão é o texto da própria anomalia; portal pedido sem motivo vai como "sem motivo informado".
+Escolhas do tradutor: onde a tela não pergunta, a sobreposição vai `manter` (aceito pela coordenação; nada se apaga, e sobre hora confirmada o servidor recusa), inclusive no lote e no lançamento sem captura à vista. O "o meu substitui a capturada" vai como `substituir_capturada` com os ids do que a tela mostrou (`capturas_vistas`), e recusa em vez de apagar um lançamento digitado, que a tela não lista, ou uma hora confirmada que ela ainda não tinha. A confirmar (a tela não pergunta): o motivo de quem descarta na revisão é o texto da própria anomalia; portal pedido sem motivo vai como "sem motivo informado".
 
-**O que não vai ao servidor não passa por feito.** A ação da pessoa sem ferramenta é recusada na própria tradução, antes de a tela mudar, com o porquê: "Ler agora" (a leitura é do conector) e o vínculo simulado da extensão. Com o servidor, a gaveta "Vincular a extensão" só explica que o vínculo se faz pela extensão. A ciência do Timesheet vai por `extensao.termo.aceitar` (ferramenta nova, não oferecida a modelo). Sem chamada e sem aviso ficam só `fecharAoVivo` e o item de espera, que a captura faz sozinha e o servidor deriva dos sinais.
+**O que não vai ao servidor não passa por feito.** A ação da pessoa sem ferramenta é recusada na própria tradução, antes de a tela mudar, com o porquê: "Ler agora" (a leitura é do conector) e o vínculo simulado da extensão. Com o servidor, a gaveta "Vincular a extensão" só explica que o vínculo se faz pela extensão. A ciência do Timesheet vai por `extensao.termo.aceitar` (ferramenta nova, não oferecida a modelo). Sem chamada e sem aviso ficam só `fecharAoVivo` e o item de espera, que a captura faz sozinha e o servidor deriva dos sinais. **A sessão ao vivo, que só existe na tela, não se ajusta** (corrigir, "não era esta", confirmar, contestar, descartar): a tela a carimba com o "hoje" fixo dela, e o ajuste gravaria a mesma hora outra vez, em outro dia. Vale até a tela usar o relógio de verdade.
 
 ### Leitura do #83: achado → o que foi feito
 
@@ -268,16 +268,30 @@ Escolhas do tradutor: onde a tela não pergunta, a sobreposição vai `manter` (
 | 1 | `heild_tela` recusado nas ferramentas diretas: nenhum sinal gravado, sem aviso | `direta` tira o campo, como as rotas de pausar e revogar; o teste manda o corpo do adaptador |
 | 2 | O minuto do sinal se gastava sem envio; recusa parava a presença; sinal velho chegava com a hora da chegada | O minuto só se gasta quando há o que enviar, um por pessoa; a captura abre outra sessão ao vivo quando a releitura leva a dela; o sinal vale 2 min na fila (`vale_ms`) |
 | 3 | Sem vínculo com a Gestão não se registrava hora interna nem só com o cliente | O tradutor não manda o setor nesses casos, e o servidor usa o da pessoa |
-| 4 | O lote encerrava como confirmado item com tempo sem decisão | Só encerra o descartado ou o trocado por outra decisão; o cortado e o recalculado ficam abertos, com o motivo |
+| 4 | O lote encerrava como confirmado item com tempo sem decisão | Só encerra o descartado, o confirmado e o corrigido; o cortado, o recalculado e o substituído por lançamento ficam abertos, com o motivo |
 | 5 | "O meu substitui a capturada" apagava hora digitada | `substituir_capturada` recusa e diz quais |
 | 6 | A sobreposição `manter` não ia no lançamento nem no lote | Vai; `confirmar_lote` ganhou o campo |
 | 7 | Um item de mês fechado derrubava o lote | É pulado, com o motivo |
 | 8 | Ciência e vínculo davam sucesso sem gravar | Ver o parágrafo acima |
 | 9 | "Não era esta" sobre sessão já decidida criava item sem saída | Exige sessão decidível |
-| 10 | A correção da sessão ao vivo se perdia | Corrigir vira lançamento das partes; confirmar, contestar e descartar são recusados com o porquê |
+| 10 | A correção da sessão ao vivo se perdia | Recusada, como as outras ações sobre ela (ver a leitura do delta) |
 | — | Recusa da porta genérica em texto técnico | "Esta ação ainda não vai ao servidor por aqui. Nada foi gravado." |
 | — | Custo-hora de mês fechado | A gaveta avisa que o valor vale só para os meses abertos, e o histórico marca a definição que não entrou no fechamento |
 | BE-SYNC | `rotulo`/`faturavel` nulos; um só "último sinal" por navegador; `sessoes.criar` de outra origem | Saem quando vazios; um por pessoa; comentado no tradutor |
+
+### Leitura do delta (`3071c0d..83d51412`): achado → o que foi feito
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| 1 | Corrigir a ao vivo gravava a hora em dobro, no dia do relógio da tela | Toda ação sobre ela é recusada: "ainda está sendo medida". Sai junto a correção em partes, que não era atômica |
+| 2 | Depois de corrigida ou substituída a ao vivo, a presença parava | A captura solta a linha que deixou de estar ao vivo (`captura-linha.ts`) e abre outra |
+| 3 | "O meu substitui" trocava a captura inteira sem dizer quanto, e o lote dava o item por confirmado | `lancar` e `lancamento.duplicar` respondem `minutos_que_saem` e `minutos_que_entram`; o item substituído por lançamento fica aberto. A tela ainda não mostra os minutos |
+| 4 | Oito traduções trocadas passavam no teste | Um caso com hora confirmada no caminho para cada `manter`; `tarefa_id`, `descricao` e a pausa "até religar" conferidos na linha |
+| 5 | Substituía captura confirmada que a tela ainda não tinha | `capturas_vistas` |
+| 6 | Repetir a ciência trocava a data do aceite | Fica a primeira da versão; o evento registra a repetição |
+| 7 | O aviso do lote trazia só o primeiro motivo | Todos, sem repetir |
+
+O "não era esta" que vem da ficha da tarefa (S04) é recusado do mesmo jeito, e a pessoa lê o aviso. A ficha, porém, já terá dito "Sessão corrigida: confirme no Timesheet": o texto é da S04.
 
 **Fora do meu alcance:** a recusa que só o servidor conhece chega ao adaptador, que relê o escritório, mas nenhuma tela assina `aoErro` do banco: a pessoa vê o dado voltar e a mensagem fica no console. É da casca do app (todos os módulos).
 
@@ -300,7 +314,7 @@ Decisão da coordenação: `custo_hora.definir` aceita. A fotografia do mês (`f
 
 ### Roteiros `s06` e `s06b` no modo `api`
 
-No modo local passam inteiros. No modo `api` com `HEILD_PORTA_GENERICA_FECHADA=1` (o app só tem o login da demonstração), **todas as checagens do Timesheet passam; a "sem erros no console" falha** nos dois, pela recusa de `item_fila` e `mensagem_integrante`. Quem grava é o motor simulado do app (`app/src/ambiente/loja.tsx`), já ao abrir: não é do Timesheet, e não filtrei a checagem. Depois da leitura do #83: no modo local, 101 de 101; no modo `api`, 76 e 23 ok e a mesma única falha, com a mensagem do console nomeando as duas tabelas. No modo `api` o `s06` confere a explicação do vínculo (a gaveta não simula mais lá).
+No modo local passam inteiros. No modo `api` com `HEILD_PORTA_GENERICA_FECHADA=1` (o app só tem o login da demonstração), **todas as checagens do Timesheet passam; a "sem erros no console" falha** nos dois, pela recusa de `item_fila` e `mensagem_integrante`. Quem grava é o motor simulado do app (`app/src/ambiente/loja.tsx`), já ao abrir: não é do Timesheet, e não filtrei a checagem. Depois da leitura do #83: no modo local, 101 de 101; no modo `api`, 76 e 23 ok e a mesma única falha, com a mensagem do console nomeando as duas tabelas. No modo `api` o `s06` confere a explicação do vínculo (a gaveta não simula mais lá). Depois da leitura do delta, os mesmos números.
 
 As três que falhavam antes:
 
@@ -383,7 +397,8 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | `app/scripts/s06b-lancamento-manual.cjs` | a cópia de ontem vai para um horário livre antes de repetir |
 | `app/src/telas/timesheet/lancamento.tsx` | o relógio do cronômetro |
 | `app/src/nucleo/banco/api.ts` e `traducao.ts` (BE-SYNC), na leitura do #83 | validade na fila (`vale_ms` → `vence`); a recusa da tradução (`ErroRegra`) chega à tela; mensagem da porta genérica |
-| `app/src/telas/timesheet/{captura.tsx, configuracao.tsx}` | reabrir a ao vivo que a releitura levou; a gaveta de vínculo com o servidor; o aviso do custo-hora de mês fechado |
+| `app/src/telas/timesheet/{captura.tsx, captura-linha.ts, configuracao.tsx, lancamento.tsx}` | reabrir a ao vivo que deixou de contar; o aviso do "não era esta" recusado; a gaveta de vínculo com o servidor; o aviso do custo-hora de mês fechado; os ids das capturas mostradas |
+| `app/src/nucleo/banco/api.ts` (BE-SYNC), na leitura do delta | o aviso do lote leva todos os motivos |
 | `app/scripts/s06-timesheet.cjs`, na leitura do #83 | no modo `api`, confere a explicação do vínculo em vez dos passos simulados |
 
 ## Desvios do desenho e propostas

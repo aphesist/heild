@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "b0cf3556b0463813",
+  "catalogo_hash": "685da04ae97b6408",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -8728,6 +8728,16 @@
               "substituir",
               "substituir_capturada"
             ]
+          },
+          "capturas_vistas": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+            }
           }
         },
         "required": [
@@ -8882,7 +8892,7 @@
     {
       "name": "timesheet_lancar",
       "nome": "timesheet.lancar",
-      "description": "Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas, substituir, ou substituir_capturada (recusa se houver hora confirmada no horário).",
+      "description": "Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas, substituir, ou substituir_capturada (nunca apaga lançamento digitado, e recusa hora confirmada que não esteja em `capturas_vistas`). Substituindo, a resposta diz quantos minutos saem.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8972,6 +8982,16 @@
               "substituir",
               "substituir_capturada"
             ]
+          },
+          "capturas_vistas": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+            }
           },
           "cronometro": {
             "type": "boolean"

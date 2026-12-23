@@ -204,7 +204,7 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
    * Lança tempo à mão. Sobreposição com sessão capturada exige escolha: `manter` (as duas ficam,
    * o lançamento leva a marca), `substituir` (a capturada fica substituída pelo lançamento).
    */
-  lancarManual(d: { cliente_id?: Id | null; atividade_id?: string | null; rotulo: string; tarefa_id?: Id | null; setor_id: Id; inicio: string; fim: string; descricao?: string; faturavel: boolean; pacote?: SessaoTrabalho['pacote']; lancamento_de?: Id | null }, op: OpcoesEscrita & { sobreposicao?: 'manter' | 'substituir'; cfg?: ConfigTimesheet; cronometro?: boolean } = {}): SessaoTrabalho {
+  lancarManual(d: { cliente_id?: Id | null; atividade_id?: string | null; rotulo: string; tarefa_id?: Id | null; setor_id: Id; inicio: string; fim: string; descricao?: string; faturavel: boolean; pacote?: SessaoTrabalho['pacote']; lancamento_de?: Id | null }, op: OpcoesEscrita & { sobreposicao?: 'manter' | 'substituir'; /** As capturas que a tela mostrou ao perguntar (o servidor confere). */ vistas?: Id[]; cfg?: ConfigTimesheet; cronometro?: boolean } = {}): SessaoTrabalho {
     const ctx = op.ctx ?? contextoAtual()
     const u = usuarioDoCtx(ctx)
     if (!u) throw new ErroRegra('Só uma pessoa lança tempo.')

@@ -4,6 +4,7 @@ import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'j
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { adaptadorApi, instalarCapturaApi } from '../../app/src/nucleo/banco/api'
 import { TRADUCOES_TIMESHEET } from '../../app/src/nucleo/banco/traducao-timesheet'
+import { soltarSeParou } from '../../app/src/telas/timesheet/captura-linha'
 import { config } from '../src/config.ts'
 import { esquecerTokens } from '../src/auth/sessao.ts'
 import { api, banco } from './ajuda.ts'
@@ -40,6 +41,7 @@ let quem = 'u7'
 const cache = new Map<string, Record<string, unknown>>()
 let gerar: ((prefixo: string) => string) | null = null
 let ultimoId = ''
+let ultimaResposta = ''
 
 const local = {
   adaptador: adaptadorApi({ url: 'https://api.heild.test' }),
@@ -122,6 +124,7 @@ beforeAll(async () => {
     if (semRede) throw new TypeError('sem rede')
     if (o.method === 'POST') enviados.push(u.pathname)
     const r = await app.inject({ method: o.method, url: u.pathname + u.search, headers: o.headers, payload: o.body })
+    if (o.method === 'POST') ultimaResposta = r.body
     return new Response(r.body, { status: r.statusCode })
   })
   ;(local.adaptador as unknown as { definirLeitor(q: () => unknown): void }).definirLeitor(() => ({ tipo: 'pessoa', usuario_id: quem }))
@@ -178,6 +181,18 @@ describe('o sinal de presença sai da tela e fica gravado', () => {
     expect(enviados.filter((x) => x.endsWith('/atividade.pulso'))).toHaveLength(2)
     await tela('u7', 'sessoes.fecharAoVivo', 'vivo-u9', t0, 'saiu')
     expect(enviados.filter((x) => x.endsWith('/atividade.pulso'))).toHaveLength(2)
+  })
+
+  it('a linha que deixou de contar (substituída, ou levada pela releitura) é solta, para a captura abrir outra', () => {
+    const presa = () => ({ inicio: 1, ultima: 5, linhaId: 'vivo' as string | null })
+    for (const linha of [{ ao_vivo: false }, undefined]) {
+      const p = presa()
+      soltarSeParou(p, linha)
+      expect(p).toEqual({ inicio: 5, ultima: 5, linhaId: null })
+    }
+    const viva = presa()
+    soltarSeParou(viva, { ao_vivo: true })
+    expect(viva).toEqual(presa())
   })
 
   it('sem rede, o sinal que venceu na fila é jogado fora em vez de chegar com a hora errada', async () => {
@@ -268,16 +283,23 @@ describe('confirmar, corrigir, contestar e descartar', () => {
     expect(await vivas(6)).toEqual([expect.objectContaining({ atividade_id: 'INT-REUNIAO', cliente_id: null, setor_id: 'fiscal', confianca: 'confirmada' })])
   })
 
-  it('a ao vivo, que só existe na tela: a correção vira hora declarada; contestar e descartar dizem por que não vão', async () => {
+  it('a ao vivo, que só existe na tela: nenhuma ação sobre ela vai, e a pessoa lê por quê', async () => {
     cache.set('sessao_trabalho ss-so-da-tela', { id: 'ss-so-da-tela', origem: 'plataforma', ator_tipo: 'pessoa', usuario_dono_id: 'u7', ao_vivo: true })
     const ate = enviados.length
-    await expect(tela('u7', 'sessoes.contestar', 'ss-so-da-tela', { motivo: 'tempo', correcao: 'x' })).rejects.toThrow(/ainda está contando/)
-    await expect(tela('u7', 'sessoes.descartar', 'ss-so-da-tela', {})).rejects.toThrow(/ainda está contando/)
-    await expect(tela('u7', 'sessoes.confirmar', 'ss-so-da-tela')).rejects.toThrow(/ainda está contando/)
+    const partes = [{ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'DCTFWeb', inicio: h(7, '09:00'), fim: h(7, '09:40'), setor_id: 'fiscal' }]
+    const trecho = { tipo: 'nao_era_esta', inicio: h(7, '09:00'), fim: h(7, '09:40') }
+    for (const [operacao, ...args] of [
+      ['sessoes.corrigir', 'ss-so-da-tela', partes],
+      ['sessoes.confirmar', 'ss-so-da-tela'],
+      ['sessoes.contestar', 'ss-so-da-tela', { motivo: 'tempo', correcao: 'x' }],
+      ['sessoes.descartar', 'ss-so-da-tela', {}],
+      ['itensConfirmacao.criar', { ...trecho, sessao_ref_id: 'ss-so-da-tela' }],
+      // O pedido que vem da ficha da tarefa sem sessão achada: o intervalo seria o do relógio da tela.
+      ['itensConfirmacao.criar', { ...trecho, sessao_ref_id: null }],
+    ] as [string, ...unknown[]][])
+      await expect(tela('u7', operacao, ...args), operacao).rejects.toThrow(/ainda está sendo medida/)
     expect(enviados.length).toBe(ate)
-
-    await tela('u7', 'sessoes.corrigir', 'ss-so-da-tela', [{ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'DCTFWeb', inicio: h(7, '09:00'), fim: h(7, '09:40'), setor_id: 'fiscal' }])
-    expect(await vivas(7)).toEqual([expect.objectContaining({ cliente_id: 'c3', atividade_id: 'FIS-010', origem: 'manual' })])
+    expect(await vivas(7)).toEqual([])
   })
 
   it('a contestação leva os dados; recusada e aceita ficam como o Gestor decidiu; o que foi decidido não vira "não era esta"', async () => {
@@ -352,12 +374,88 @@ describe('a lista de confirmações', () => {
     await sessao('ss-envio-recalc', 17, '09:00', '10:00', { substituida_por: 'recalculada' })
     await item('ic-envio-recalc', 17, { sessao_ref_id: 'ss-envio-recalc' })
 
-    await expect(tela('u7', 'itensConfirmacao.confirmarLote', ['ic-envio-fechado', String(pedido.id), 'ic-envio-bom', 'ic-envio-velho', 'ic-envio-recalc'])).rejects.toThrow(/3 não entraram/)
+    await expect(tela('u7', 'itensConfirmacao.confirmarLote', ['ic-envio-fechado', String(pedido.id), 'ic-envio-bom', 'ic-envio-velho', 'ic-envio-recalc'])).rejects.toThrow(/3 não entraram(?=.*mês deste item já está fechado)(?=.*segue sem decisão)/)
     expect(await linha('item_confirmacao', 'ic-envio-bom')).toMatchObject({ situacao: 'confirmado' })
     expect(await linha('item_confirmacao', String(pedido.id))).toMatchObject({ situacao: 'marcado' })
     expect(await linha('item_confirmacao', 'ic-envio-fechado')).toMatchObject({ situacao: 'marcado' })
     expect(await linha('item_confirmacao', 'ic-envio-recalc')).toMatchObject({ situacao: 'marcado' })
     expect(await linha('item_confirmacao', 'ic-envio-velho')).toMatchObject({ situacao: 'descartado' })
+  })
+})
+
+/* ---------- sobre hora já confirmada ---------- */
+
+describe('onde a tela não pergunta, vai "manter": hora confirmada no caminho não se apaga', () => {
+  const confirmada = (id: string, n: number, mais: Record<string, unknown> = {}) => sessao(id, n, '09:30', '10:30', { confianca: 'confirmada', origem: 'confirmacao', ...mais })
+  const intacta = async (id: string) => expect(await linha('sessao_trabalho', id), id).toMatchObject({ substituida_por: null, cortada_por_sessao_id: null })
+  const parte = (n: number) => ({ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'DCTFWeb', inicio: h(n, '09:00'), fim: h(n, '10:00'), setor_id: 'fiscal' })
+
+  it('corrigir', async () => {
+    await sessao('ss-sobre-corr', 20, '09:00', '10:00', { confianca: 'estimada' })
+    await confirmada('ss-conf-corr', 20)
+    await expect(tela('u7', 'sessoes.corrigir', 'ss-sobre-corr', [parte(20)])).rejects.toThrow(/hora confirmada/)
+    await intacta('ss-conf-corr')
+  })
+
+  it('confirmar um item, sozinho e em lote', async () => {
+    await item('ic-sobre-um', 21, { situacao: 'pendente' })
+    await confirmada('ss-conf-um', 21)
+    await expect(tela('u7', 'itensConfirmacao.confirmar', 'ic-sobre-um', 'sugestao')).rejects.toThrow(/hora confirmada/)
+    await intacta('ss-conf-um')
+
+    await item('ic-sobre-lote', 22)
+    await confirmada('ss-conf-lote', 22)
+    await expect(tela('u7', 'itensConfirmacao.confirmarLote', ['ic-sobre-lote'])).rejects.toThrow(/não entraram.*hora confirmada/)
+    await intacta('ss-conf-lote')
+    expect(await linha('item_confirmacao', 'ic-sobre-lote')).toMatchObject({ situacao: 'marcado' })
+  })
+
+  it('parar o cronômetro', async () => {
+    const id = await tela('u7', 'sessoes.lancarManual', formulario(0, '00:00', '00:00'), { cronometro: true })
+    const ha = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+    await banco()`update sessao_trabalho set inicio = ${ha(120)}, fim = ${ha(120)} where escritorio_id = ${ESC} and id = ${id}`
+    await confirmada('ss-conf-crono', 0, { inicio: ha(90), fim: ha(60) })
+    await expect(tela('u7', 'sessoes.pararCronometro', id, ha(0))).rejects.toThrow(/hora confirmada/)
+    await intacta('ss-conf-crono')
+    expect(await linha('sessao_trabalho', id)).toMatchObject({ ao_vivo: true })
+    await banco()`delete from sessao_trabalho where escritorio_id = ${ESC} and id in (${id}, 'ss-conf-crono')`
+  })
+
+  it('classificar um intervalo', async () => {
+    await confirmada('ss-conf-intervalo', 23)
+    await expect(tela('u7', 'sessoes.criar', { origem: 'confirmacao', ...formulario(23, '09:00', '10:00'), confianca: 'confirmada' })).rejects.toThrow(/hora confirmada/)
+    await intacta('ss-conf-intervalo')
+  })
+
+  it('o meu substitui só as confirmadas que a tela mostrou', async () => {
+    await confirmada('ss-conf-vista', 24)
+    const meu = () => formulario(24, '09:30', '10:30', { cliente_id: 'c1' })
+    for (const op of [{ sobreposicao: 'substituir' }, { sobreposicao: 'substituir', vistas: [] }]) await expect(tela('u7', 'sessoes.lancarManual', meu(), op)).rejects.toThrow(/a tela não mostrou/)
+    await intacta('ss-conf-vista')
+    const id = await tela('u7', 'sessoes.lancarManual', meu(), { sobreposicao: 'substituir', vistas: ['ss-conf-vista'] })
+    expect(await linha('sessao_trabalho', 'ss-conf-vista')).toMatchObject({ substituida_por: id })
+  })
+
+  it('substituir parte da captura diz quanto sai, e o item dela não passa por confirmado', async () => {
+    // Medida 09:00–12:00 no c3, marcada "era c5"; depois só 30 minutos lançados, no lugar da captura inteira.
+    await sessao('ss-sobre-parte', 25, '09:00', '12:00')
+    cache.set('sessao_trabalho ss-sobre-parte', { ...(await carregar('sessao_trabalho', 'ss-sobre-parte')), versao_linha: 9 })
+    await tela('u7', 'itensConfirmacao.criar', { tipo: 'nao_era_esta', sessao_ref_id: 'ss-sobre-parte', sugestao: { cliente_id: 'c5', atividade_id: 'FIS-010', minutos: 180 } })
+    const [pedido] = await banco()`select id from item_confirmacao where escritorio_id = ${ESC} and sessao_ref_id = 'ss-sobre-parte'`
+
+    const id = await tela('u7', 'sessoes.lancarManual', formulario(25, '10:00', '10:30', { cliente_id: 'c1' }), { sobreposicao: 'substituir', vistas: ['ss-sobre-parte'] })
+    expect(JSON.parse(ultimaResposta).dados).toEqual({ sessao_id: id, minutos_que_saem: 180, minutos_que_entram: 30 })
+
+    await expect(tela('u7', 'itensConfirmacao.confirmarLote', [String(pedido.id)])).rejects.toThrow(/substituído por um lançamento/)
+    expect(await linha('item_confirmacao', String(pedido.id))).toMatchObject({ situacao: 'marcado' })
+    await tela('u7', 'itensConfirmacao.descartar', String(pedido.id))
+    expect(await linha('item_confirmacao', String(pedido.id))).toMatchObject({ situacao: 'descartado' })
+  })
+
+  it('o lançamento leva a tarefa e a descrição que a pessoa pôs', async () => {
+    const [t] = await banco()`select id, setor_id, atividade_id from tarefa where escritorio_id = ${ESC} and cliente_id = 'c3' and setor_id = 'fiscal' and arquivado_em is null order by id limit 1`
+    const id = await tela('u7', 'sessoes.lancarManual', formulario(26, '09:00', '09:30', { tarefa_id: t.id, setor_id: t.setor_id, atividade_id: t.atividade_id, descricao: 'Conferência fora do sistema' }), {})
+    expect(await linha('sessao_trabalho', id)).toMatchObject({ tarefa_id: t.id, descricao: 'Conferência fora do sistema' })
   })
 })
 
@@ -406,6 +504,8 @@ describe('ausência, custo-hora, configuração e extensão', () => {
   })
 
   it('a ciência e a pausa ficam guardadas; o vínculo simulado não passa por feito', async () => {
+    // A semente já traz o aceite de todos: aqui é o primeiro.
+    await banco()`delete from vinculo_extensao where escritorio_id = ${ESC} and usuario_id = 'u9'`
     await tela('u9', 'vinculosExtensao.criar', { id: 've-u9', usuario_id: 'u9', pausas: [], termo_versao: '2026-11-07', termo_aceito_em: h(1, '09:00') })
     const vinculo = async () => (await banco()`select * from vinculo_extensao where escritorio_id = ${ESC} and usuario_id = 'u9'`)[0]
     expect(await vinculo()).toMatchObject({ termo_versao: '2026-11-07' })
@@ -416,6 +516,16 @@ describe('ausência, custo-hora, configuração e extensão', () => {
     expect((await vinculo()).pausada_ate).toBeTruthy()
     await tela('u9', 'vinculosExtensao.atualizar', id, { pausada_ate: null, pausa_rotulo: null })
     expect((await vinculo()).pausada_ate).toBeNull()
+
+    await tela('u9', 'vinculosExtensao.atualizar', id, { pausada_ate: '2999-12-31T00:00:00-03:00', pausa_rotulo: 'até eu religar', pausas: [] })
+    expect(new Date(String((await vinculo()).pausada_ate)).getUTCFullYear()).toBe(9999)
+
+    // Aceitar de novo a mesma versão guarda a data do primeiro aceite, e a repetição fica no histórico.
+    const primeiro = hora((await vinculo()).termo_aceito_em)
+    await new Promise((ok) => setTimeout(ok, 15))
+    await tela('u9', 'vinculosExtensao.atualizar', id, { termo_versao: '2026-11-07', termo_aceito_em: h(0, '09:00') })
+    expect(hora((await vinculo()).termo_aceito_em)).toBe(primeiro)
+    expect(await banco()`select 1 from evento where escritorio_id = ${ESC} and texto like '%repetiu o aceite do termo%'`).toHaveLength(1)
 
     await expect(tela('u9', 'vinculosExtensao.atualizar', id, { navegador: 'chrome', vinculada_em: h(1, '09:00') })).rejects.toThrow(/pela própria extensão/)
   })

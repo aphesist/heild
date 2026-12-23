@@ -550,13 +550,21 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
           recusados.push({ item_id: id, motivo: 'O mês deste item já está fechado: o que foi fechado não muda.' })
           continue
         }
-        // Só se encerra o item cujo tempo foi resolvido por inteiro (descartado, ou trocado por outra decisão). A
-        // sessão só cortada por cima ("manter") ou recalculada deixa tempo sem decisão: o item segue aberto.
+        // Só se encerra o item cujo tempo foi decidido por inteiro (descartado, confirmado ou corrigido). A sessão
+        // cortada por cima, recalculada ou substituída por um lançamento deixa tempo sem decisão: o item segue aberto.
         const ref = item.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id) : undefined
         if (ref?.substituida_por && item.usuario_id === pessoaDoCtx(contextoAtual()) && (item.situacao === 'pendente' || item.situacao === 'marcado')) {
-          if (ref.substituida_por !== 'descartada' && (ref.cortada_por_sessao_id || ref.substituida_por === 'recalculada')) {
-            recusados.push({ item_id: id, motivo: 'A sessão deste item mudou e parte do tempo segue sem decisão: confira no dia e descarte o item se não couber mais.' })
-            continue
+          if (ref.substituida_por !== 'descartada') {
+            const semDecisao =
+              ref.cortada_por_sessao_id || ref.substituida_por === 'recalculada'
+                ? 'A sessão deste item mudou e parte do tempo segue sem decisão: confira no dia e descarte o item se não couber mais.'
+                : repos.sessoes.obter(ref.substituida_por)?.origem !== 'confirmacao'
+                  ? 'O tempo deste item foi substituído por um lançamento: confira no dia e descarte o item se não couber mais.'
+                  : null
+            if (semDecisao) {
+              recusados.push({ item_id: id, motivo: semDecisao })
+              continue
+            }
           }
           repos.itensConfirmacao.atualizar(id, { situacao: ref.substituida_por === 'descartada' ? 'descartado' : 'confirmado', resultado: 'já resolvido na sessão' }, { ferramenta: 'timesheet.confirmar_lote' })
           recusados.push({ item_id: id, motivo: 'O tempo deste item já foi resolvido na sessão: o item foi encerrado.', encerrado: true })
@@ -947,6 +955,8 @@ export interface DadosLancamento {
   faturavel?: boolean
   lancamento_de?: string | null
   sobreposicao?: EscolhaDoLancamento
+  /** As capturas que a tela mostrou quando a pessoa escolheu substituir. */
+  capturas_vistas?: string[]
   cronometro?: boolean
 }
 
@@ -980,7 +990,7 @@ async function cronometroAberto(tx: Tx, usuarioId: string): Promise<boolean> {
   return r.length > 0
 }
 
-function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = []): SessaoTrabalho {
+function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = []): SessaoTrabalho | { sessao_id: string; minutos_que_saem: number; minutos_que_entram: number } {
   const ctx = exigir('timesheet.lancar')
   const u = exigirPessoa(ctx, 'lançar o próprio tempo')
   if (d.tarefa_id && !x.tarefa) throw new ErroRegra(`Não encontrei a tarefa ${d.tarefa_id}.`)
@@ -997,7 +1007,7 @@ function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = [])
   if (!d.cronometro) naoNoFuturo(fim)
   const faixa = faixaEm(x.e)
   const cruzam = d.cronometro ? [] : cruzamentos(u, inicio, fim)
-  conferirCruzamentos(cruzam, d.sobreposicao, x.e)
+  conferirCruzamentos(cruzam, d.sobreposicao, x.e, d.capturas_vistas)
   const rotulo = d.rotulo?.trim() || x.tarefa?.titulo || 'Lançamento manual'
   const daAtividade = atividadeTs(atividade_id)?.setor
   conferirSetor(ctx, d.setor_id, [x.tarefa?.setor_id, daAtividade, ...setoresAceitos])
@@ -1033,21 +1043,25 @@ function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = [])
     },
     { ferramenta: 'timesheet.lancar', texto: `${nomeDoAtor(ctx.ator)} ${d.cronometro ? 'iniciou o cronômetro' : 'lançou à mão'}: ${rotulo}${d.cronometro ? '' : `, ${faixa({ inicio, fim })}`}` },
     )
-    // `substituir_capturada` só chega aqui sem confirmada no caminho: daí em diante é substituir.
+    // `substituir_capturada` só chega aqui com as confirmadas que a pessoa viu: daí em diante é substituir.
     if (d.sobreposicao && d.sobreposicao !== 'manter') marcarSubstituidas(cruzam, criada.id)
     else cortar(x.e, cruzam, [criada], criada.id)
     return criada
   })
   marcarExcesso(x.e, [nova.id])
-  return nova
+  // Substituir troca a captura inteira: a resposta diz quanto sai, que pode ser bem mais do que entra.
+  const saem = d.sobreposicao && d.sobreposicao !== 'manter' ? minutosDe(cruzam) : 0
+  return saem ? { sessao_id: nova.id, minutos_que_saem: saem, minutos_que_entram: minutosDe([nova]) } : nova
 }
+
+const minutosDe = (sessoes: { inicio: string; fim: string }[]) => Math.round(sessoes.reduce((t, s) => t + Date.parse(s.fim) - Date.parse(s.inicio), 0) / 60_000)
 
 /** As sessões vivas da pessoa que cruzam o intervalo (o cronômetro aberto, sem duração, não cruza). */
 const cruzamentos = (u: string, inicio: string, fim: string, ignorar: string[] = []) =>
   repos.sessoes.listar((s) => s.ator_tipo === 'pessoa' && s.usuario_dono_id === u && !s.substituida_por && !ignorar.includes(s.id) && Date.parse(s.inicio) < Date.parse(fim) && Date.parse(s.fim) > Date.parse(inicio))
 
 /** Sobre tempo já confirmado só se substitui (manter as duas contaria em dobro); sobre captura, a pessoa escolhe. */
-function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: EscolhaDoLancamento | undefined, e: Escritorio_) {
+function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: EscolhaDoLancamento | undefined, e: Escritorio_, vistas: string[] = []) {
   const faixa = faixaEm(e)
   // A sessão que começou num mês fechado entrou inteira na fotografia dele (mesmo o que passa da
   // meia-noite do último dia): pôr outra por cima cobraria a mesma hora duas vezes.
@@ -1072,6 +1086,10 @@ function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: EscolhaDoLancame
   const digitadas = manuais.filter((c) => c.origem === 'manual')
   if (digitadas.length && escolha === 'substituir_capturada')
     throw new ErroRegra(`O seu só substitui a capturada, e nesse horário há lançamento seu (${lista(digitadas)}): ajuste o horário, ou edite ou descarte esse lançamento antes.`)
+  // Nem uma captura confirmada que a tela ainda não tinha quando a pessoa escolheu.
+  const naoMostradas = escolha === 'substituir_capturada' ? manuais.filter((c) => !vistas.includes(c.id)) : []
+  if (naoMostradas.length)
+    throw new ErroRegra(`Nesse horário há hora confirmada que a tela não mostrou (${lista(naoMostradas)}): atualize, confira e substitua de novo.`)
   if (manuais.length && (!escolha || escolha === 'manter')) throw new ErroRegra(`Este horário já tem hora confirmada sua (${lista(manuais)}): substitua ou ajuste o horário.`)
   const capturadas = cruzam.filter((c) => !confirmada(c))
   if (capturadas.length && !escolha)
@@ -1175,11 +1193,11 @@ const operacoesDeLancamento: OperacaoTimesheet[] = [
       const x = await prepararLancamento(p, { inicio: s ? troca(String(s.inicio)) : undefined, cliente_id: (s?.cliente_id as string | null) ?? null, tarefa_id: (s?.tarefa_id as string | null) ?? null }, [d.sessao_id])
       preparado.set(d, { ...x, novo: s ? { inicio: troca(String(s.inicio)), fim: troca(String(s.fim)) } : null })
     },
-    executar: (d: { sessao_id: string; dia: string; sobreposicao?: EscolhaDoLancamento }) => {
+    executar: (d: { sessao_id: string; dia: string; sobreposicao?: EscolhaDoLancamento; capturas_vistas?: string[] }) => {
       const x = preparado.get(d) as Preparado & { novo: { inicio: string; fim: string } | null }
       const s = meuLancamento(d.sessao_id, exigir('timesheet.lancar'), 'duplicar o próprio lançamento')
       return lancar(
-        { cliente_id: s.cliente_id, atividade_id: s.atividade_id, rotulo: s.rotulo, tarefa_id: s.tarefa_id, setor_id: s.setor_id, inicio: x.novo!.inicio, fim: x.novo!.fim, descricao: s.descricao ?? undefined, faturavel: !!s.faturavel, lancamento_de: s.id, sobreposicao: d.sobreposicao },
+        { cliente_id: s.cliente_id, atividade_id: s.atividade_id, rotulo: s.rotulo, tarefa_id: s.tarefa_id, setor_id: s.setor_id, inicio: x.novo!.inicio, fim: x.novo!.fim, descricao: s.descricao ?? undefined, faturavel: !!s.faturavel, lancamento_de: s.id, sobreposicao: d.sobreposicao, capturas_vistas: d.capturas_vistas },
         x,
         [s.setor_id],
       )

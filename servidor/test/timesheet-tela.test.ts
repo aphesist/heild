@@ -119,12 +119,13 @@ describe('a lista de chamadas da tela', () => {
     expect(() => traduzirOperacao('conectoresCore.atualizar', ['co-1', { ultima_leitura: inicio }], obter)).toThrow(/Nada foi gravado/)
   })
 
-  it('editar manda só o que mudou; sessão que só existe na tela não é citada', () => {
+  it('editar manda só o que mudou; o "não era esta" da sessão que só existe na tela não vai', () => {
     // A mesma hora escrita em UTC (como o servidor devolve) não é mudança.
     const [edicao] = traduzirOperacao('sessoes.editarManual', ['ss-1', { rotulo: 'Depois', inicio: new Date(inicio).toISOString(), fim, cliente_id: 'c3' }], obter)!
     expect(edicao.entrada).toEqual({ sessao_id: 'ss-1', rotulo: 'Depois', sobreposicao: 'manter' })
-    const [pedido] = traduzirOperacao('itensConfirmacao.criar', [{ tipo: 'nao_era_esta', sessao_ref_id: 'ss-so-da-tela', inicio, fim }], obter)!
-    expect(pedido.entrada).toEqual({ inicio, fim })
+    expect(() => traduzirOperacao('itensConfirmacao.criar', [{ tipo: 'nao_era_esta', sessao_ref_id: 'ss-so-da-tela', inicio, fim }], obter)).toThrow(/ainda está sendo medida/)
+    const [pedido] = traduzirOperacao('itensConfirmacao.criar', [{ tipo: 'nao_era_esta', sessao_ref_id: 'ss-1', inicio, fim }], obter)!
+    expect(pedido.entrada).toEqual({ sessao_id: 'ss-1' })
   })
 })
 

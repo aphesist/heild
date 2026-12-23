@@ -96,7 +96,7 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
   const dados = { cliente_id: cliente || null, atividade_id: atividade, rotulo, tarefa_id: tarefa || null, setor_id: tarefa ? (ts.tarefa(tarefa)?.setor_id ?? setorDaAtividade(atividade)) : setorDaAtividade(atividade), inicio: inicioIso, fim: fimIso, descricao, faturavel }
   const salvar = () => {
     if (editar) return executar(() => repos.sessoes.editarManual(editar.id, dados), { sucesso: 'Lançamento editado: a versão anterior ficou guardada' }) && onFechar()
-    executar(() => repos.sessoes.lancarManual(dados, { sobreposicao: sobreposicao ?? undefined, cfg: ts.cfg }), { sucesso: `Lançado à mão: ${fmtH(duracaoMin({ inicio: inicioIso, fim: fimIso }))} em ${rotulo}` }) && onFechar()
+    executar(() => repos.sessoes.lancarManual(dados, { sobreposicao: sobreposicao ?? undefined, vistas: cruzam.map((c) => c.id), cfg: ts.cfg }), { sucesso: `Lançado à mão: ${fmtH(duracaoMin({ inicio: inicioIso, fim: fimIso }))} em ${rotulo}` }) && onFechar()
   }
   const opcoesAtividade = [
     ...tempos.map((t) => ({ valor: `tp:${t.id}`, rotulo: `${t.nome} · ${t.minutos} min (padrão do escritório)` })),

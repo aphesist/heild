@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "b0cf3556b0463813",
+    "version": "685da04ae97b6408",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -108946,6 +108946,16 @@
                       "substituir_capturada"
                     ]
                   },
+                  "capturas_vistas": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120,
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                    }
+                  },
                   "validar_apenas": {
                     "type": "boolean",
                     "description": "Roda esquema, autorizar e regras e devolve os erros, sem efeito e sem evento."
@@ -110729,7 +110739,7 @@
     "/v1/ferramentas/timesheet.lancar": {
       "post": {
         "operationId": "timesheet_lancar",
-        "summary": "Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas, substituir, ou substituir_capturada (recusa se houver hora confirmada no horário).",
+        "summary": "Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas, substituir, ou substituir_capturada (nunca apaga lançamento digitado, e recusa hora confirmada que não esteja em `capturas_vistas`). Substituindo, a resposta diz quantos minutos saem.",
         "tags": [
           "timesheet"
         ],
@@ -110847,6 +110857,16 @@
                       "substituir",
                       "substituir_capturada"
                     ]
+                  },
+                  "capturas_vistas": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120,
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                    }
                   },
                   "cronometro": {
                     "type": "boolean"

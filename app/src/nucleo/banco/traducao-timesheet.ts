@@ -18,6 +18,10 @@ import type { Obter, Traducao } from './traducao'
  * ficam só o que a própria captura faz sozinha (fechar a sessão ao vivo, o item de espera): o
  * servidor deriva os dois dos sinais.
  *
+ * A sessão ao vivo só existe na tela, carimbada com o "hoje" dela, que ainda não é o do relógio:
+ * ajustá-la gravaria a mesma hora outra vez, em outro dia, por cima do que o servidor mede pelos
+ * sinais. Até a tela usar o relógio de verdade, nenhuma ação sobre ela vai.
+ *
  * O que só o laboratório da extensão grava (`sessoes.atualizar`, pulsos, itens de portal e de
  * conflito) não tem entrada: é simulação e segue por `/v1/operacoes`, aberta só na demonstração.
  */
@@ -63,11 +67,13 @@ function soDaTela(obter: Obter | undefined, id: unknown): Dados | null {
   return l && !l.versao_linha && l.origem === 'plataforma' && l.ator_tipo === 'pessoa' ? l : null
 }
 
+const aindaMedindo = () => new ErroRegra('Esta sessão ainda está sendo medida: ajuste depois que ela fechar. Nada foi gravado.')
+
 function exigirDoServidor(obter: Obter | undefined, id: unknown) {
-  if (soDaTela(obter, id)) throw new ErroRegra('Esta sessão ainda está contando nesta tela e o servidor não a registrou. Espere alguns minutos e faça de novo na sessão do dia.')
+  if (soDaTela(obter, id)) throw aindaMedindo()
 }
 
-/** O lançamento de um trecho que a pessoa classificou (intervalo sem sessão, ou a ao vivo corrigida). */
+/** O lançamento de um intervalo sem sessão que a pessoa classificou. */
 const declarado = (d: Dados) => ({ ferramenta: 'timesheet.lancar', entrada: { ...lancamento(d), ...escolher(d, 'inicio', 'fim'), sobreposicao: 'manter' }, provisorias: true })
 
 /* ---------- o sinal de presença (o lugar da sessão ao vivo da demonstração) ---------- */
@@ -131,9 +137,8 @@ export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Tra
     return chamada('timesheet.confirmar', { sessao_id: String(a[0]), sobreposicao: 'manter' })
   },
   'sessoes.corrigir': (a, obter) => {
+    exigirDoServidor(obter, a[0])
     const partes = (Array.isArray(a[1]) ? a[1] : []).map(objeto)
-    // A correção da ao vivo é hora declarada pela pessoa, como no "não era esta": vai o intervalo.
-    if (soDaTela(obter, a[0])) return partes.map(declarado)
     return chamada('timesheet.confirmar', { sessao_id: String(a[0]), partes: partes.map(parte), sobreposicao: 'manter' })
   },
   'sessoes.descartar': (a, obter) => {
@@ -162,7 +167,10 @@ export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Tra
     const d = objeto(a[0])
     const op = objeto(a[1])
     // Do cronômetro, o início é o do servidor.
-    return chamada('timesheet.lancar', { ...lancamento(d), ...(op.cronometro ? { cronometro: true } : { ...escolher(d, 'inicio', 'fim'), sobreposicao: sobreposicaoDaTela(op.sobreposicao) }) })
+    // Substituindo, vão os ids do que a tela mostrou: outra hora confirmada no horário o servidor não apaga.
+    const sobreposicao = sobreposicaoDaTela(op.sobreposicao)
+    const vistas = sobreposicao === 'substituir_capturada' && Array.isArray(op.vistas) ? { capturas_vistas: op.vistas } : {}
+    return chamada('timesheet.lancar', { ...lancamento(d), ...(op.cronometro ? { cronometro: true } : { ...escolher(d, 'inicio', 'fim'), sobreposicao, ...vistas }) })
   },
   'sessoes.editarManual': (a, obter) => {
     const atual = linha(obter, 'sessao_trabalho', a[0])
@@ -197,11 +205,12 @@ export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Tra
     if (d.tipo === 'portal' || d.tipo === 'conflito') return null
     // Os demais (a espera da captura) o servidor cria ao derivar.
     if (d.tipo !== 'nao_era_esta') return []
-    // Sessão só da tela (ainda sem versão do servidor) não se cita: vai o intervalo.
+    // Sem uma sessão que o servidor conheça, o intervalo da tela é o da sessão ao vivo (ou do clique).
     const ref = d.sessao_ref_id ? linha(obter, 'sessao_trabalho', d.sessao_ref_id) : undefined
+    if (!ref?.versao_linha) throw aindaMedindo()
     const sugestao = semNulos(escolher(objeto(d.sugestao), 'cliente_id', 'atividade_id', 'tarefa_id'))
     return chamada('timesheet.nao_era_esta', {
-      ...(ref?.versao_linha ? { sessao_id: ref.id } : escolher(d, 'inicio', 'fim')),
+      sessao_id: ref.id,
       ...(Object.keys(sugestao).length ? { sugestao } : {}),
       ...semNulos({ origem_tela: texto(objeto(d.extras).s04) }),
     })

@@ -327,7 +327,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         // Lote: o que o servidor pulou a tela já mostrava como feito. O que só se encerrou (o tempo já
         // estava resolvido) não é erro.
         const pulados = (r.json.dados as { recusados?: { motivo?: string; encerrado?: boolean }[] } | undefined)?.recusados?.filter((x) => !x.encerrado)
-        if (pulados?.length) recusas.push(`${rotuloDe(item.comando)}: ${pulados.length} não entraram · ${String(pulados[0].motivo ?? '')}`)
+        if (pulados?.length) recusas.push(`${rotuloDe(item.comando)}: ${pulados.length} não entraram · ${[...new Set(pulados.map((x) => String(x.motivo ?? '')))].join(' · ')}`)
         if (item.reler) aReler.add(escritorio)
       } else if (!item.silenciosa) {
         // A porta genérica fechada responde em linguagem de integração: quem está na tela lê o que aconteceu.

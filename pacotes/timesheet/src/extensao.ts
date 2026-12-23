@@ -215,9 +215,11 @@ export const operacoesDaCiencia: OperacaoTimesheet[] = [
       if (a.termo_versao !== TERMO_EXTENSAO) throw new ErroRegra('O termo mudou: abra a página de novo e leia a versão atual.')
       const u = ctx.ator.perfil.usuario_id
       const v = repos.vinculosExtensao.listar((x) => x.usuario_id === u)[0]
-      const dados = { termo_versao: a.termo_versao, termo_aceito_em: new Date().toISOString() }
+      // Aceitar de novo a mesma versão não muda a data: vale a do primeiro aceite, e o evento registra a repetição.
+      const antes = v?.termo_versao === a.termo_versao ? v.termo_aceito_em : null
+      const dados = { termo_versao: a.termo_versao, termo_aceito_em: antes ?? new Date().toISOString() }
       // No catálogo de permissões a ciência é parte do vincular (a mesma regra: só a própria pessoa).
-      const op = { ferramenta: 'extensao.vincular', texto: `${nomeDoAtor(ctx.ator)} aceitou o termo de ciência do Timesheet` }
+      const op = { ferramenta: 'extensao.vincular', texto: `${nomeDoAtor(ctx.ator)} ${antes ? 'repetiu o aceite do' : 'aceitou o'} termo de ciência do Timesheet` }
       // O mesmo id que a tela usa na linha provisória.
       if (v) repos.vinculosExtensao.atualizar(v.id, dados, op)
       else repos.vinculosExtensao.criar({ id: `ve-${u}`, usuario_id: u, ...dados, pausas: [] }, op)
