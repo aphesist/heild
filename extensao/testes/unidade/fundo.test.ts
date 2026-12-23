@@ -79,6 +79,27 @@ describe('renovação', () => {
   })
 })
 
+describe('vínculo trocado no meio', () => {
+  it('o que era de um vínculo não sai com o token do outro', async () => {
+    const api = await vinculada()
+    const enviados: string[] = []
+    await api.guardarTokens({ token: 'de-a', expira_em: '2030-01-01T00:00:00Z', renovacao: 'r', renovacao_expira_em: '2030-01-01T00:00:00Z' })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const caminho = new URL(url).pathname
+      enviados.push(caminho)
+      // A renovação do vínculo novo dá certo: é com este token que o sinal do antigo não pode sair.
+      if (caminho.endsWith('/token')) return new Response(JSON.stringify({ resultado: 'ok', dados: { token: 'de-b', expira_em: '2030-01-01T00:00:00Z', renovacao: 'r2', renovacao_expira_em: '2030-01-01T00:00:00Z' } }))
+      if (enviados.filter((c) => c.endsWith('extensao.pulso')).length > 1) return new Response(JSON.stringify({ resultado: 'ok', dados: {} }))
+      // Outro vínculo entra com o envio no ar, e o 401 faria repetir.
+      await local.set({ geracao: 1 })
+      return new Response(JSON.stringify(erro('TOKEN_EXPIRADO')), { status: 401 })
+    }))
+    const e = await api.chamar('extensao.pulso', {}).catch((x: unknown) => x)
+    expect(enviados.filter((c) => c.endsWith('extensao.pulso'))).toHaveLength(1)
+    expect((e as { codigo?: string }).codigo).toBe('VINCULO_MUDOU')
+  })
+})
+
 describe('respostas da API', () => {
   it('a primeira boa tira o "desatualizada"', async () => {
     const api = await vinculada()

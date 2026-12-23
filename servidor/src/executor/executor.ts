@@ -1,4 +1,5 @@
 import {
+  autorizar,
   canonizar,
   codigoDaNegacao,
   codigoDaRegra,
@@ -7,16 +8,20 @@ import {
   comoAtor,
   definirGeradorId,
   definirModoAprovacao,
+  ErroAlcada,
   ErroAprovacao,
   ErroPermissao,
   ErroRegra,
+  ferramentaDoCatalogo,
   nomeDoAtor,
   podeLerLinha,
   novoIdPadrao,
+  podeAprovar,
   projetarLinha,
   registrarEvento,
   repos,
   sha256Hex,
+  type Alcada,
   type ComandoValidado,
   type Contexto,
   type NomeTabela,
@@ -24,18 +29,23 @@ import {
   type RespostaOk,
   type RespostaValidado,
 } from '@heild/dominio'
-import type { Sessao } from '../auth/sessao.ts'
+import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { alvoDaAcao } from './alvo.ts'
+import { config } from '../config.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
+import { assinarCartao } from './assinatura.ts'
 import { decideCartao, protegerCartao } from './cartao.ts'
 import { conferirCliente } from './cliente.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
 import { aplicarLinhas } from './linhas.ts'
+import { escopoDaSessao } from './sincronizar.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { limparArgumentos, operacoes } from './operacoes.ts'
+import { guardarTimesheet, sanearEventos } from '../timesheet.ts'
 
 /**
  * O executor (AGENTICO 11): a única porta de escrita. A tela (adaptador `api`), as
@@ -109,6 +119,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
         return { status: 200, corpo }
       }
       const aplicado = await aplicar(tx, bs, p)
+      await restringirCusto(tx, p.sessao, aplicado.linhas)
       const corpo: RespostaOk = {
         resultado: 'ok',
         dados: resumirRetorno(retorno),
@@ -143,16 +154,31 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
 
 /** Roda a operação no banco do pedido; carrega o que ela pedir e roda de novo (sem efeito até o fim). */
 export async function rodar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<unknown> {
+  await prepararOperacao(tx, bs, p)
   for (let i = 0; i < MAX_TENTATIVAS; i++) {
     bs.recomecar()
     try {
-      return comColetorDeJobs((j) => bs.jobs.push(j), () => executarSincrono(bs, p))
+      const retorno = comColetorDeJobs((j) => bs.jobs.push(j), () => executarSincrono(bs, p))
+      // Escrita vinda de fora (operação genérica ou linhas): as travas do Timesheet.
+      if (!p.confiavel) guardarTimesheet(bs, p.sessao.ctx)
+      return retorno
     } catch (e) {
       if (!(e instanceof PrecisaCarregar)) throw e
       await carregar(tx, bs, e)
     }
   }
   throw new ErroApi('ERRO_INTERNO', { mensagem: 'A operação pediu dados demais para carregar.' })
+}
+
+/** Operação interna só por ferramenta tipada; a que precisa, carrega o seu recorte antes. */
+async function prepararOperacao(tx: Tx, bs: BancoServidor, p: Pedido) {
+  if (p.comando.tipo !== 'operacao') return
+  const op = operacoes.get(p.comando.operacao)
+  if (!op) return
+  if ((op.interna || (op.soNaDemonstracao && !config.demonstracao)) && !p.confiavel) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: `${p.comando.operacao} não é aceita por /v1/operacoes: chame a ferramenta tipada.` })
+  if (!op.preparar) return
+  const ator = p.sessao.ctx.ator
+  await op.preparar({ tx, bs, argumentos: p.comando.argumentos, usuarioId: ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, ctx: p.sessao.ctx, validarApenas: p.validarApenas })
 }
 
 /**
@@ -213,6 +239,13 @@ export interface Aplicado {
   removidas: Record<string, string[]>
   eventos: string[]
   versao: number | null
+}
+
+/** As horas que voltam a quem escreveu ou decidiu seguem a restrição do custo, como a sincronização. */
+export async function restringirCusto(tx: Tx, sessao: Sessao, linhas: Aplicado['linhas']) {
+  if (!linhas.sessao_trabalho?.some((l) => l.custo)) return
+  const escopo = await escopoDaSessao(tx, sessao)
+  linhas.sessao_trabalho = linhas.sessao_trabalho.map((l) => projetarLinha(escopo, 'sessao_trabalho', l as Registro & Record<string, unknown>))
 }
 
 /**
@@ -340,6 +373,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
   // Jobs pedidos pelo efeito: na mesma transação (encaixe da B2; ver jobs.ts).
   await enfileirarNaTransacao(tx, bs.jobs)
   if (eventos.length) {
+    sanearEventos(eventos, p.sessao.ctx)
     const gravados = await gravarEventos(tx, esc, eventos, { sessao_auth_id: p.sessao.claims.sid, idempotencia_chave: p.chave, aprovacao_id: p.aprovacaoId ?? null })
     for (const g of gravados) {
       anotar('evento', g)
@@ -350,9 +384,6 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
   }
   return r
 }
-
-/** O hash do que o cartão vai executar: aprovar confere que é exatamente o que foi pedido. */
-export const hashDoComando = (rotulo: string, comando: unknown) => sha256Hex(canonizar({ rotulo, comando }))
 
 /**
  * As linhas que o pedido leu uma a uma, com a versão de cada uma: se alguma mudar até a
@@ -373,18 +404,56 @@ function versoesLidas(bs: BancoServidor, registro?: { tabela: string; id?: strin
   return r
 }
 
+/** Proposta que não veio de um integrante (MCP aberto): o que muda no cartão. */
+export interface CartaoDeFora {
+  resumo_humano: string
+  usuario_id: string
+  extras: Record<string, unknown>
+}
+
 /**
- * Integrante pediu algo irreversível (ou que pede aprovação): vira cartão para o dono decidir
- * (Fundações 3.3, 6.4). O cartão guarda o comando exato (e o hash dele), a entrada da ferramenta
- * tipada (para editar antes de aprovar) e as versões das linhas lidas.
+ * Quem decide o cartão. Integrante: o dono dele (que o `autorizar` já conferiu), salvo se a regra pede outra
+ * pessoa quando o próprio dono faz a ação: aí vale a mesma alçada, com o dono fora. Pessoa, sistema,
+ * integrante sem dono ou operação com alçada: quem o `autorizar` deixa usar a ferramenta e tem a
+ * alçada pedida (sem ela: Gestor do setor ou Administrador, nunca quem pediu). Ninguém: recusa, em
+ * vez de um cartão que pessoa alguma poderia decidir.
  */
-export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?: BancoServidor): Promise<Resultado> {
+async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_aprovar: string[]; alcada?: Alcada }> {
+  const ator = p.sessao.ctx.ator
+  const dono = ator.tipo === 'integrante' ? ator.dono : null
+  if (dono && !(e instanceof ErroAlcada)) {
+    const d = autorizar({ ...p.sessao.ctx, ator: { tipo: 'pessoa', perfil: dono } }, e.ferramenta, e.alvo)
+    if (!d.permitido || !d.aprovacao) return { pode_aprovar: [dono.usuario_id] }
+  }
+  const quemPediu = ator.tipo === 'pessoa' ? ator.perfil : dono
+  const alcada: Alcada = e instanceof ErroAlcada ? { ...e.alcada, fora: [...new Set([...e.alcada.fora, ...(dono ? [dono.usuario_id] : [])])] } : { papel_minimo: 'gestor', fora: quemPediu ? [quemPediu.usuario_id] : [] }
+  const f = ferramentaDoCatalogo(e.ferramenta)
+  const pode_aprovar = (await carregarPerfis(tx, { cliente_id: e.alvo.cliente_id })).filter((x) => podeAprovar(x, f, e.alvo, alcada)).map((x) => x.usuario_id)
+  if (!pode_aprovar.length) {
+    const quem = alcada.papel_minimo === 'administrador' ? 'um Administrador' : 'um Administrador ou um Gestor do setor'
+    throw new ErroApi('SEM_APROVADOR', {
+      ferramenta: e.ferramenta,
+      mensagem: `Isto precisa da aprovação de ${quem}${alcada.fora.length ? ', que não seja quem pediu, lançou ou já aprovou' : ''}, e não há ninguém ativo assim no escritório. Dê o papel ou o setor a outra pessoa em Configurações e peça de novo.`,
+      detalhes: { papel_minimo: alcada.papel_minimo, nao_podem: alcada.fora },
+    })
+  }
+  return { pode_aprovar, alcada }
+}
+
+/**
+ * Algo pede a aprovação de uma pessoa: vira cartão (Fundações 3.3, 6.4), para o dono do integrante
+ * ou para quem tem alçada. O cartão sai assinado (assinatura.ts) e guarda o comando exato, a entrada da ferramenta
+ * tipada (para editar antes de aprovar), as versões das linhas lidas e a alçada, conferida de novo
+ * na decisão.
+ */
+export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?: BancoServidor, deFora?: CartaoDeFora): Promise<Resultado> {
   const esc = p.sessao.claims.escritorio_id
   const ator = p.sessao.ctx.ator
-  const dono = ator.tipo === 'integrante' ? (ator.dono?.usuario_id ?? null) : null
+  const dono = deFora ? deFora.usuario_id : ator.tipo === 'integrante' ? (ator.dono?.usuario_id ?? null) : null
+  const { pode_aprovar, alcada }: { pode_aprovar: string[]; alcada?: Alcada } = deFora ? { pode_aprovar: [deFora.usuario_id] } : await quemDecide(tx, p, e)
   const bs = new BancoServidor(esc)
   const expira = new Date(Date.now() + 48 * 3600_000).toISOString()
-  const resumo = `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
+  const resumo = deFora ? deFora.resumo_humano : e instanceof ErroAlcada ? e.resumo : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {
     bs.recomecar()
@@ -396,16 +465,16 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
             argumentos: {
               rotulo: p.rotulo,
               comando: p.comando,
-              alvo: e.alvo,
+              alvo: lido ? alvoDaAcao(lido, e.ferramenta, e) : e.alvo,
               confiavel: p.confiavel,
               ...(p.confiavel ? { entrada: p.entradaOriginal } : {}),
               ...(p.texto !== undefined ? { texto: p.texto } : {}),
               versoes: lido ? versoesLidas(lido, e.registro) : {},
+              ...(alcada ? { alcada } : {}),
+              ...(e instanceof ErroAlcada ? { executa_como: 'decisor' } : {}),
             },
-            // Coluna da B2 (o hash do que o cartão executa), fora do tipo do wireframe.
-            ...({ argumentos_hash: hashDoComando(p.rotulo, p.comando) } as object),
-            resumo_humano: resumo, pedido_por_tipo: 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : null, usuario_dono_id: dono, pode_aprovar: dono ? [dono] : [], status: 'pendente', expira_em: expira },
-          { ctx: p.sessao.ctx, semAutorizar: true, texto: `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
+            resumo_humano: resumo, pedido_por_tipo: ator.tipo === 'pessoa' ? 'usuario' : ator.tipo === 'sistema' ? 'sistema' : 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, ...(deFora ? { extras: deFora.extras } : {}), usuario_dono_id: dono, pode_aprovar, status: 'pendente', expira_em: expira },
+          { ctx: p.sessao.ctx, semAutorizar: true, texto: deFora ? resumo : `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
         ),
       )
     } catch (x) {
@@ -414,6 +483,8 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
     }
   }
   if (!cartao) throw new ErroApi('ERRO_INTERNO')
+  // Assinado depois de montado, porque a assinatura cobre o id. `argumentos_hash` é coluna da B2, fora do tipo do wireframe.
+  for (const x of bs.escritas) if (x.tabela === 'cartao_aprovacao' && x.linha) Object.assign(x.linha, { argumentos_hash: assinarCartao(esc, x.linha as unknown as Record<string, unknown>) })
   // O evento do cartão registra que a ferramenta ficou aguardando aprovação.
   for (const esc2 of bs.escritas) if (esc2.tabela === 'evento' && esc2.linha) Object.assign(esc2.linha, { resultado: 'aguardando_aprovacao', ferramenta: e.ferramenta })
   const aplicado = await aplicar(tx, bs, p, true)
@@ -474,6 +545,12 @@ export function traduzir(e: unknown): ErroApi {
     // Sem restrição nomeada, quem recusou foi um gatilho, de propósito, com o motivo escrito para a pessoa.
     if (pg.code === '23001') return new ErroApi('REGRA_DE_NEGOCIO', { campo: onde, mensagem: pg.message ?? 'O banco recusou a mudança.' })
     if (pg.code === '22P02' || pg.code === '22007' || pg.code === '22008' || pg.code === '22023' || pg.code === '42804') return new ErroApi('ENTRADA_INVALIDA', { campo: onde, mensagem: `Valor em formato errado: ${pg.message}` })
+    // Impasse ou trava que não veio a tempo: nada foi gravado, é só tentar de novo.
+    if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('VERSAO_DESATUALIZADA', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
+    // Restrição do Timesheet (migração e7a): as horas que contam de uma pessoa não se sobrepõem.
+    if (pg.code === '23P01' && pg.constraint_name === 'e7a_horas_sem_sobreposicao') return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este horário já tem hora confirmada: substitua ou ajuste.' })
+    // Gatilho do Timesheet (migração e7a): competência fechada não muda.
+    if (pg.code === 'HE001') return new ErroApi('COMPETENCIA_FECHADA', { mensagem: pg.message })
     if (pg.code === '42501') {
       const m = pg.message ?? ''
       if (m.includes('row-level security')) return new ErroApi('FORA_DO_ESCRITORIO', { mensagem: 'O registro não é do escritório da sessão.' })

@@ -99,6 +99,12 @@ describe('CTB-COMPETENCIA-DOC', () => {
     expect(c!.tipo).toBe('nao_consegui')
     // Sem responsável (veio de evento): quem gere o setor e o Administrador decidem.
     expect(c!.pode_aprovar).toEqual(expect.arrayContaining(['u-admin', 'u-gestora']))
+    // Está na lista do cartão, mas saiu do setor: não resolve nem encerra.
+    const vinculo = (arquivado: boolean) => admin`update vinculo_setor set arquivado_em = ${arquivado ? new Date() : null} where escritorio_id = ${s.esc} and usuario_id = 'u-gestora'`
+    await vinculo(true)
+    for (const mais of [{ decisao: 'recusar' }, { decisao: 'editar', argumentos_editados: { competencia: '2026-07', confianca: 1, motivo: 'x' } }])
+      expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, ...mais })).toMatchObject({ resultado: 'negado' })
+    await vinculo(false)
     const r = await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', {
       cartao_id: c!.id, decisao: 'editar', argumentos_editados: { competencia: '2026-07', confianca: 1, motivo: 'Conferi no recibo.' },
     })
@@ -136,6 +142,45 @@ describe('CTB-COMPETENCIA-DOC', () => {
     expect((await documento(s, doc)).competencia).toBe('2026-10')
   })
 
+  it('cartão editado e aprovado: sai a edição da pessoa, e não o que a execução preparou', async () => {
+    const s = await preparar({ executa_sozinho: false })
+    const doc = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-01' } })
+    await registrarDocumento(admin, s, doc, 'nfe')
+    const [ex] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'aguardando_cartao')
+    const [c] = await admin`select id, argumentos, argumentos_hash from cartao_aprovacao where id = ${ex!.cartao_id}`
+    const r = await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'editar', argumentos_editados: { ...c!.argumentos, competencia: '2026-09' } })
+    expect(r, JSON.stringify(r)).toMatchObject({ resultado: 'ok' })
+    await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'concluida')
+    expect((await documento(s, doc)).competencia).toBe('2026-09')
+    // O pedido fica como foi feito; a edição vai à parte, e a diferença, no evento.
+    const [depois] = await admin`select status, argumentos, argumentos_hash, argumentos_editados from cartao_aprovacao where id = ${c!.id}`
+    expect(depois).toEqual({ status: 'editado_e_aprovado', argumentos: c!.argumentos, argumentos_hash: c!.argumentos_hash, argumentos_editados: { ...c!.argumentos, competencia: '2026-09' } })
+    const [ev] = await admin`select texto, argumentos_resumo from evento where nome = 'aprovacao.decidir' and aprovacao_id = ${c!.id}`
+    expect(ev!.argumentos_resumo).toEqual({ diferenca: { competencia: { de: '2026-10', para: '2026-09' } } })
+    expect(ev!.texto).toContain('aprovou com alterações (competencia)')
+  })
+
+  it('editar o cartão não grava em competência fechada nem futura, nem em outro documento', async () => {
+    const s = await preparar({ executa_sozinho: false })
+    await admin`insert into competencia_contabil (escritorio_id, cliente_id, competencia, situacao) values (${s.esc}, 'c-1', '2026-06', 'fechada')`
+    const doc = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-01' } })
+    const outro = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-02' } })
+    await registrarDocumento(admin, s, doc, 'nfe')
+    const [ex] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'aguardando_cartao')
+    const [c] = await admin`select id, argumentos from cartao_aprovacao where id = ${ex!.cartao_id}`
+    const editar = async (mais: object) => h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'editar', argumentos_editados: { ...c!.argumentos, ...mais } })
+    expect(await editar({ competencia: '2026-06' })).toMatchObject({ resultado: 'erro', codigo: 'COMPETENCIA_FECHADA' })
+    expect(await editar({ competencia: `${new Date().getFullYear() + 2}-01` })).toMatchObject({ resultado: 'erro', codigo: 'COMPETENCIA_FUTURA' })
+    // O campo que não se edita cai antes do validador e do esquema.
+    expect(await editar({ competencia: '2026-06', documento_id: outro })).toMatchObject({ resultado: 'erro', codigo: 'CAMPO_NAO_EDITAVEL', campo: 'argumentos_editados.documento_id' })
+    expect(await editar({ inventado: 1 })).toMatchObject({ resultado: 'erro', codigo: 'CAMPO_NAO_EDITAVEL', campo: 'argumentos_editados.inventado' })
+    expect((await admin`select status from cartao_aprovacao where id = ${c!.id}`)[0]!.status).toBe('pendente')
+    for (const d of [doc, outro]) expect((await documento(s, d)).competencia).toBeNull()
+    expect(await editar({ competencia: '2026-07' })).toMatchObject({ resultado: 'ok' })
+    await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'concluida')
+    expect((await documento(s, doc)).competencia).toBe('2026-07')
+  })
+
   it('"Para quem quer rotear?": a pessoa escolhida vira responsável e o custo sai do plano dela', async () => {
     const s = await preparar({ perguntar: true, custo: 'responsavel' })
     await admin`insert into bolsa_setor (escritorio_id, setor, mes, saldo_centavos) values (${s.esc}, 'pessoa:u-bruno', to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM'), 300)`
@@ -147,7 +192,16 @@ describe('CTB-COMPETENCIA-DOC', () => {
     expect(c!.opcoes.map((o: { usuario_id: string }) => o.usuario_id).sort()).toEqual(['u-ana', 'u-bruno', 'u-gestora'])
     // O integrante não escolhe por ninguém.
     expect((await h.registro.chamar(await integrante(admin, s.esc), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'escolher', escolha: 'u-bruno' })).resultado).toBe('negado')
-    await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'escolher', escolha: 'u-bruno' })
+    // Nem quem saiu do setor depois do cartão escolhe, nem é escolhido.
+    const vinculo = (quem: string, arquivado: boolean) => admin`update vinculo_setor set arquivado_em = ${arquivado ? new Date() : null} where escritorio_id = ${s.esc} and usuario_id = ${quem}`
+    const escolher = async () => h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'escolher', escolha: 'u-bruno' })
+    await vinculo('u-ana', true)
+    expect(await escolher()).toMatchObject({ resultado: 'negado' })
+    await vinculo('u-ana', false)
+    await vinculo('u-bruno', true)
+    expect(await escolher()).toMatchObject({ resultado: 'erro', codigo: 'ESCOLHA_INVALIDA' })
+    await vinculo('u-bruno', false)
+    expect(await escolher()).toMatchObject({ resultado: 'ok' })
     const [fim] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'concluida')
     expect(fim!.responsavel_id).toBe('u-bruno')
     expect(fim!.pagador_tipo).toBe('usuario')

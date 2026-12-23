@@ -192,6 +192,22 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   mensagem_versao: 'crm: texto anterior da mensagem que mudou (prova)',
   webhook_recebido: 'crm: corpo bruto do que o canal mandou',
   entrega_mensagem: 'crm: fila de saída; lida por mensagem.listar e canal.saude',
+  // MCP aberto (BE-MCP)
+  mcp_escritorio: 'MCP aberto: configuração do escritório, lida pela gestão dele',
+  mcp_conector: 'MCP aberto: conectores cadastrados, lidos pela gestão dele',
+  mcp_cliente: 'MCP aberto: aplicativos registrados',
+  mcp_conexao: 'MCP aberto: autorizações, lidas pela gestão dele',
+  mcp_codigo: 'MCP aberto: resumo dos códigos de autorização',
+  mcp_token: 'MCP aberto: resumo dos tokens',
+  mcp_chamada: 'MCP aberto: trilha das chamadas, lida pela gestão dele',
+  // Timesheet (BE-E7A)
+  atividade_pulso: 'timesheet: sinais crus de presença; só a derivação lê',
+  derivacao_pendente: 'timesheet: fila da derivação',
+  extensao_codigo: 'extensão: código de vínculo (só o hash)',
+  extensao_dispositivo: 'extensão: navegadores vinculados (só o hash do token); lidos por extensao.* da própria pessoa',
+  extensao_token_morto: 'extensão: tokens trocados (só o hash)',
+  extensao_ciencia: 'extensão: ciência da captura de downloads',
+  extensao_busca: 'extensão: contagem das buscas de cliente (limite de uso)',
   // Fora do esquema `public`, que é o único que o executor enxerga: declaradas com o esquema na frente
   'heild_interno.migracao': 'controle das migrações aplicadas',
   // Fontes públicas (BE-E8): dado aberto, sem escritório; lido pelas ferramentas de `@heild/conectores-abertos`

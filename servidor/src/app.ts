@@ -14,7 +14,7 @@ import {
   traduzirOperacao,
 } from '@heild/dominio'
 import { abrirSessao, emitirToken, verificarToken, type Sessao } from './auth/sessao.ts'
-import { config } from './config.ts'
+import { config, exigirSegredos } from './config.ts'
 import { noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
 import { semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
@@ -34,6 +34,9 @@ import { decidirNoCrm, recusarForaDoCrm, rotasDoCrm } from './crm.ts'
 import type { Processos } from '@heild/processos'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras, type Leitura } from './leituras.ts'
+import { ligarMcpAberto, type OpcoesMcpAberto } from './mcp-aberto.ts'
+import { iniciarRelogioDoTimesheet, registrarRotasDoTimesheet } from './timesheet.ts'
+import { ferramentasDiretas } from '@heild/timesheet'
 import { ligarAgente, mostrarCodigo } from './agente.ts'
 
 /**
@@ -63,7 +66,9 @@ function decisaoDoMotor(c: Record<string, unknown>) {
 
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
-export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Processos | null; relogios?: boolean } = {}): FastifyInstance {
+export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Processos | null; relogios?: boolean; mcpAberto?: OpcoesMcpAberto; proxiesConfiaveis?: string[] } = {}): FastifyInstance {
+  exigirSegredos()
+  const proxies = opcoes.proxiesConfiaveis ?? config.proxiesConfiaveis
   const sql = opcoes.sql ?? sqlApi()
   const b2 = opcoes.processos ?? null
   const crm = crmDe(b2)
@@ -74,9 +79,12 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     fluxo.iniciar()
     leituras.iniciar()
   }
+  const pararTimesheet = opcoes.relogios !== false ? iniciarRelogioDoTimesheet(sql) : null
   const app = Fastify({
     logger: opcoes.logs === false ? false : { level: config.logs, redact: ['req.headers.authorization', 'req.headers["idempotency-key"]'] },
     bodyLimit: 2 * 1024 * 1024,
+    // Sem proxy declarado, o endereço é o da conexão e o `X-Forwarded-For` não vale nada.
+    trustProxy: proxies.length ? proxies : false,
     requestTimeout: config.tempoPedidoMs,
     connectionTimeout: config.tempoPedidoMs,
     keepAliveTimeout: 72_000,
@@ -91,6 +99,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
   app.addHook('onClose', async () => {
     await fluxo.parar()
     await leituras.parar()
+    await pararTimesheet?.()
   })
 
   // Cabeçalhos de segurança e o id do pedido em toda resposta (correlação com o log).
@@ -213,7 +222,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
 
   /* ---------- Escrita: operações de repositório (adaptador `api` do app) ---------- */
 
-  app.get('/v1/operacoes', async () => ({ operacoes: [...operacoes.keys()].sort(), tabelas: tabelasComRepositorio() }))
+  app.get('/v1/operacoes', async () => ({ operacoes: [...operacoes.values()].filter((o) => !o.interna).map((o) => o.nome).sort(), tabelas: tabelasComRepositorio() }))
 
   app.post('/v1/operacoes', async (req, rep) => {
     const s = await sessao(req)
@@ -259,7 +268,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
           .filter((d) => !nomes.has(d.nome))
           .map((d) => ({ nome: d.nome, versao: d.versao, tipo: 'motor', descricao_modelo: d.descricao_modelo, exposta_mcp: d.exposta_mcp, erros: [] as string[], entrada: z.toJSONSchema(d.entrada, { io: 'input' }) }))
       : []
-    return { catalogo_hash: catalogoHash(), ferramentas: [...tipadas, ...doMotor].sort((a, b) => a.nome.localeCompare(b.nome)) }
+    const diretas = ferramentasDiretas.map((f) => ({ nome: f.nome, versao: f.versao, tipo: f.tipo as string, descricao_modelo: f.descricao_modelo, exposta_mcp: f.exposta_mcp, erros: [] as string[], entrada: z.toJSONSchema(f.entrada, { io: 'input' }) }))
+    return { catalogo_hash: catalogoHash(), ferramentas: [...tipadas, ...diretas, ...doMotor].sort((a, b) => a.nome.localeCompare(b.nome)) }
   })
 
   app.post('/v1/ferramentas/:nome', async (req, rep) => {
@@ -340,6 +350,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
 
   app.get('/v1/openapi.json', async () => gerarOpenApi())
 
+  /* ---------- Timesheet: extensão, sinais e relatórios (BE-E7A) ---------- */
+
+  registrarRotasDoTimesheet(app, { sql, sessao, chaveDe, leituras })
+
   /* ---------- Demonstração (HEILD_DEMONSTRACAO=1) ---------- */
 
   app.get('/v1/auth/contas', async (req) => {
@@ -412,6 +426,9 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       return { ...r, ...(await sincronizar(tx, s)) }
     })
   })
+
+  // MCP aberto a assistentes de IA (E8): rotas próprias, desligado por escritório.
+  ligarMcpAberto(app, sql, leituras, opcoes.mcpAberto)
 
   return app
 }

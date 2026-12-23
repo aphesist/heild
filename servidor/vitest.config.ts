@@ -13,6 +13,8 @@ export default defineConfig({
       '@heild/processos': path.resolve(import.meta.dirname, '../pacotes/processos/src/index.ts'),
       '@heild/integrantes': path.resolve(import.meta.dirname, '../pacotes/integrantes/src/index.ts'),
       '@heild/crm': path.resolve(import.meta.dirname, '../pacotes/crm/src/index.ts'),
+      '@heild/mcp-aberto': path.resolve(import.meta.dirname, '../pacotes/mcp-aberto/src/index.ts'),
+      '@heild/timesheet': path.resolve(import.meta.dirname, '../pacotes/timesheet/src/index.ts'),
       '@heild/agente-servidor': path.resolve(import.meta.dirname, '../pacotes/agente-servidor/src/index.ts'),
       '@heild/arquivos/contrato': path.resolve(import.meta.dirname, '../pacotes/arquivos/src/armazenamento/contrato.ts'),
       '@heild/conectores-abertos': path.resolve(import.meta.dirname, '../pacotes/conectores-abertos/src/index.ts'),
@@ -22,7 +24,9 @@ export default defineConfig({
   test: {
     env: { HEILD_PG_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_TESTE_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_DEMONSTRACAO: '1', HEILD_LOGS: 'silent', HEILD_CACHE_PERFIL_MS: '0' },
     globalSetup: ['./test/preparar.ts'],
-    // Um arquivo por vez: todos dividem o mesmo banco (a cadeia e a idempotência são estado).
+    // Um banco por arquivo, copiado do que o preparo deixou pronto: nada passa de um para o outro.
+    setupFiles: ['./test/banco-por-arquivo.ts'],
+    // E um arquivo por vez.
     fileParallelism: false,
     // Contra o projeto de São Paulo (CI na nuvem), cada ida ao banco tem a latência do runner: teto maior.
     testTimeout: Number(process.env.HEILD_TESTE_TEMPO_MS ?? 30_000),

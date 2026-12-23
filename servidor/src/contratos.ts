@@ -1,9 +1,13 @@
+import { EntradaCadastrarConector, EntradaDesligar, EntradaLigar, EntradaRemoverConector, EntradaRevogarConexao, EntradaRevogarMinhas } from '@heild/mcp-aberto'
 import { EntradaAcesso, EntradaConvite, EntradaPrimeiroAcesso, EntradaRevogar } from './auth/contas.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
 import { canonizar, catalogo, ferramentaDoCatalogo, ferramentasTipadas, PedidoOperacao, RespostaErro, RespostaOk, RespostaValidado, sha256Hex, nomeExposto, type FerramentaTipada } from '@heild/dominio'
 import { operacoes } from './executor/operacoes.ts'
+// O Timesheet (BE-E7A) registra ferramentas tipadas e operações na carga.
+import './timesheet.ts'
+import { ferramentasDiretas } from '@heild/timesheet'
 // As operações de processo da B2 entram no catálogo na carga deste módulo (mesma fonte dos contratos).
 import { definicoesDoMotor } from './b2.ts'
 // As ferramentas do agente local (BE-E4B) entram no catálogo na carga deste módulo.
@@ -36,6 +40,37 @@ function metadados(f: FerramentaTipada) {
     'x-heild-versao': f.versao,
     'x-heild-exposta-mcp': f.exposta_mcp,
     'x-heild-erros': f.erros,
+  }
+}
+
+/** Sinais e relatórios do Timesheet: ferramentas que não passam pelo executor nem pela leitura genérica. */
+function diretas() {
+  return ferramentasDiretas.map((f) => {
+    const c = ferramentaDoCatalogoOuNada(f.autorizar_com)
+    return {
+      name: nomeExposto(f.nome),
+      nome: f.nome,
+      description: f.descricao_modelo,
+      inputSchema: json(f.entrada, 'input'),
+      annotations: { readOnlyHint: f.tipo === 'leitura', idempotentHint: true, destructiveHint: false, openWorldHint: false },
+      'x-heild-nivel': f.tipo === 'leitura' ? 'ler' : 'executar',
+      'x-heild-setor': c?.setor ?? 'geral',
+      'x-heild-modulo': c?.modulo ?? 'timesheet',
+      'x-heild-aprovacao': 'nunca',
+      'x-heild-idempotencia': 'natural',
+      'x-heild-versao': f.versao,
+      'x-heild-exposta-mcp': f.exposta_mcp,
+      'x-heild-erros': [] as string[],
+      'x-heild-origem': 'timesheet',
+    }
+  })
+}
+
+const ferramentaDoCatalogoOuNada = (nome: string) => {
+  try {
+    return ferramentaDoCatalogo(nome)
+  } catch {
+    return null
   }
 }
 
@@ -74,11 +109,15 @@ export function esquemaDasFerramentas() {
       ...metadados(f),
       'x-heild-origem': 'catalogo',
     })),
+    ...diretas(),
     ...doMotor(),
   ].sort((a, b) => a.nome.localeCompare(b.nome))
 }
 
-export const catalogoHash = () => sha256Hex(canonizar({ ferramentas: esquemaDasFerramentas(), operacoes: [...operacoes.keys()].sort(), catalogo: catalogo.map((c) => c.nome).sort() })).slice(0, 16)
+/** As operações que `/v1/operacoes` aceita (as internas, só por ferramenta tipada, ficam fora). */
+const publicas = () => [...operacoes.values()].filter((o) => !o.interna).map((o) => o.nome).sort()
+
+export const catalogoHash = () => sha256Hex(canonizar({ ferramentas: esquemaDasFerramentas(), operacoes: publicas(), catalogo: catalogo.map((c) => c.nome).sort() })).slice(0, 16)
 
 export function gerarOpenApi() {
   const erro = json(RespostaErro)
@@ -95,7 +134,8 @@ export function gerarOpenApi() {
     422: { description: 'Regra de negócio (gera evento)', content: { 'application/json': { schema: erro } } },
   }
   for (const f of esquemaDasFerramentas()) {
-    const def = ferramentasTipadas.find((x) => x.nome === f.nome) ?? { tipo: f['x-heild-nivel'] === 'ler' ? ('leitura' as const) : ('motor' as const) }
+    const direta = (f as { 'x-heild-origem'?: string })['x-heild-origem'] === 'timesheet'
+    const def = ferramentasTipadas.find((x) => x.nome === f.nome) ?? { tipo: direta || f['x-heild-nivel'] === 'ler' ? ('leitura' as const) : ('motor' as const) }
     const entrada = def.tipo === 'escrita' ? { ...f.inputSchema, properties: { ...(f.inputSchema.properties as object), validar_apenas: { type: 'boolean', description: 'Roda esquema, autorizar e regras e devolve os erros, sem efeito e sem evento.' } } } : f.inputSchema
     paths[`/v1/ferramentas/${f.nome}`] = {
       post: {
@@ -120,7 +160,7 @@ export function gerarOpenApi() {
       parameters: cabecalhos,
       requestBody: { required: true, content: { 'application/json': { schema: json(PedidoOperacao, 'input') } } },
       responses: { 200: { description: 'ok ou validado', content: { 'application/json': { schema: { oneOf: [json(RespostaOk), json(RespostaValidado)] } } } }, 202: { description: 'aguardando_aprovacao' }, ...respostasErro },
-      'x-heild-operacoes': [...operacoes.keys()].sort(),
+      'x-heild-operacoes': publicas(),
     },
   }
   // Contas da equipe (decisão (b) de 15/11/2026): convite por e-mail ou criação manual com código.
@@ -137,7 +177,18 @@ export function gerarOpenApi() {
   paths['/v1/equipe/acesso'] = postJson('equipe_acesso', 'Reenvia o convite por e-mail ou gera outro código (o anterior deixa de valer). Só antes do primeiro acesso.', EntradaAcesso)
   paths['/v1/equipe/acesso/revogar'] = postJson('equipe_acesso_revogar', 'Revoga o código de primeiro acesso ainda não usado.', EntradaRevogar)
   paths['/v1/auth/primeiro-acesso'] = postJson('auth_primeiro_acesso', 'Primeiro acesso por código (sem sessão): e-mail, código e a senha nova. Depois, a pessoa entra pelo Supabase Auth; Administrador e Gestor configuram o MFA.', EntradaPrimeiroAcesso, true)
+  // MCP aberto (E8): a gestão, com o login da Heild. O MCP e o OAuth se descrevem sozinhos (tools/list e .well-known).
+  paths['/v1/mcp-aberto/ligar'] = postJson('mcp_aberto_ligar', 'Administrador liga o MCP aberto do escritório e aceita os fornecedores que receberão dados. Tirar um fornecedor revoga as conexões dele.', EntradaLigar)
+  paths['/v1/mcp-aberto/desligar'] = postJson('mcp_aberto_desligar', 'Administrador desliga o MCP aberto: revoga todas as conexões do escritório.', EntradaDesligar)
+  paths['/v1/mcp-aberto/conexoes/revogar'] = postJson('mcp_aberto_conexao_revogar', 'Revoga uma conexão: a própria pessoa, ou o Administrador qualquer uma. As propostas pendentes dela continuam, com aviso no cartão; `recusar_pendentes` recusa todas junto.', EntradaRevogarConexao)
+  paths['/v1/mcp-aberto/conexoes/revogar-minhas'] = postJson('mcp_aberto_conexoes_revogar_minhas', 'Revoga todas as conexões da própria pessoa (trocar a senha não revoga nenhuma).', EntradaRevogarMinhas)
+  paths['/v1/mcp-aberto/conectores/cadastrar'] = postJson('mcp_aberto_conector_cadastrar', 'Administrador libera um conector, pelo endereço de retorno exato ou pelo client_id (um dos dois), com o nome que as pessoas vão ver ao autorizar.', EntradaCadastrarConector)
+  paths['/v1/mcp-aberto/conectores/remover'] = postJson('mcp_aberto_conector_remover', 'Administrador remove um conector: revoga as conexões dele.', EntradaRemoverConector)
   for (const [p, d] of [
+    ['/v1/mcp-aberto', 'MCP aberto: se está ligado, o endereço para colar no assistente, quem aceitou e os fornecedores'],
+    ['/v1/mcp-aberto/conectores', 'Conectores liberados pelo escritório (Administrador)'],
+    ['/v1/mcp-aberto/conexoes', 'Conexões de assistentes (cursor, limite): as da pessoa; o Administrador, todas'],
+    ['/v1/mcp-aberto/chamadas', 'O que cada assistente fez (conexao_id, cursor, limite): ferramenta, resultado, linhas e bytes'],
     ['/v1/sessao', 'Perfil materializado, permissões e catalogo_hash'],
     ['/v1/sincronizar', 'Linhas das classes 1 e 2 (classes=1,2), filtradas pela regra de leitura; com desde=versão, só o que mudou e o que saiu do escopo'],
     ['/v1/eventos/fluxo', 'SSE (text/event-stream): { tabela, ids, versao } só do que a pessoa leria; pulso a cada 10 s'],

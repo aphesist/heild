@@ -28,10 +28,10 @@ export default async function preparar() {
   } finally {
     await adm.end()
   }
-  // Daqui em diante ele é desta rodada.
+  // Daqui em diante ele é desta rodada, com os de cada arquivo (banco-por-arquivo.ts), que levam o nome dele.
   const limpar = async () => {
     const sql = postgres(`postgres://postgres@127.0.0.1:${porta}/postgres`, { onnotice: () => {}, max: 1 })
-    await sql.unsafe(`drop database if exists ${banco} with (force)`)
+    for (const { datname } of await sql`select datname from pg_database where datname = ${banco} or starts_with(datname, ${`${banco}__`})`) await sql.unsafe(`drop database if exists "${datname}" with (force)`)
     await sql.end()
   }
   try {

@@ -320,6 +320,9 @@ const calada = (motivo: string) => ({ dados: { calou: motivo }, texto_evento: `T
 const seCalou = (s: Estado, passo: string) => Boolean((s.saidas[passo] as { calou?: string } | undefined)?.calou)
 const integranteDe = (l: Lida): QuemFala => ({ tipo: 'integrante', nome: l.integrante.nome })
 
+/** O setor que vale: o do cartão, que a pessoa pode ter trocado; sem cartão neste caminho, o da decisão. */
+const setorAprovado = (s: Estado): SetorDestino | null => (s.saidas.aprovar as { argumentos?: { setor: SetorDestino } } | undefined)?.argumentos?.setor ?? decisao(s).setor
+
 const caminho = (...acoes: Decisao['acao'][]) => (s: Estado) => !acoes.includes(decisao(s).acao)
 
 const SAIDA = z
@@ -579,6 +582,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         exigida: 'por_regra',
         pular_se: caminho('repassar', 'pessoa'),
         esquema: z.object({ conversa_id: z.string(), setor: z.enum(SETORES_DE_DESTINO), resumo: z.string().max(600) }).strict(),
+        editaveis: ['setor', 'resumo'],
         argumentos: (s) => ({ conversa_id: s.entrada.conversa_id, setor: decisao(s).setor!, resumo: resumo(lida(s), decisao(s)) }),
         resumo: (s) => `Rotear a conversa ao setor ${NOME_DO_SETOR[decisao(s).setor!]}. ${resumo(lida(s), decisao(s))}`,
       },
@@ -629,8 +633,12 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
           const r = s.saidas.repassar as { setor: string; responsavel_id: string | null }
           const [c] = await tx`select setor_id, responsavel_id, status, assumida_em from conversa where id = ${l.conversa_id} for update`
           if (!c || c.assumida_em || c.status !== 'nova' || c.setor_id !== r.setor || c.responsavel_id !== r.responsavel_id) return calada('uma pessoa já pegou a conversa')
-          const motivo = await falar(tx, s, integranteDe(l), { tipo: 'integrante', id: l.integrante.id }, decisao(s).mensagem!, { tipo: 'aviso_repasse' })
-          return { dados: { avisado: !motivo, ...(motivo ? { motivo } : {}) }, texto_evento: motivo ? `Triagem: o aviso do repasse não foi enviado (${motivo})` : `Triagem: cliente avisado do repasse ao setor ${decisao(s).setor}` }
+          const d = decisao(s)
+          const setor = setorAprovado(s)!
+          // A pessoa trocou o setor no cartão: a mensagem do integrante fala do outro, e sai o aviso fixo.
+          const mensagem = setor === d.setor ? d.mensagem! : comQuemFala(integranteDe(l), avisoFixo(l, setor), l.anterior)
+          const motivo = await falar(tx, s, integranteDe(l), { tipo: 'integrante', id: l.integrante.id }, mensagem, { tipo: 'aviso_repasse' })
+          return { dados: { avisado: !motivo, ...(motivo ? { motivo } : {}) }, texto_evento: motivo ? `Triagem: o aviso do repasse não foi enviado (${motivo})` : `Triagem: cliente avisado do repasse ao setor ${setor}` }
         },
       },
       {
@@ -644,7 +652,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
           return {
             conversa_id: s.entrada.conversa_id,
             acao: d.acao,
-            setor: d.setor,
+            setor: setorAprovado(s),
             origem: d.origem,
             motivo_regra: d.motivo_regra,
             motivo_pessoa: d.motivo_pessoa,
@@ -658,7 +666,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         acordar: (s) => {
           const d = decisao(s)
           if (d.acao === 'perguntar' || d.acao === 'fora_do_horario' || seCalou(s, 'repassar')) return null
-          return { titulo: d.acao === 'pessoa' ? 'Conversa precisa de uma pessoa do Atendimento' : `Conversa repassada ao setor ${d.setor}`, dados: { conversa_id: s.entrada.conversa_id, setor: d.setor } }
+          return { titulo: d.acao === 'pessoa' ? 'Conversa precisa de uma pessoa do Atendimento' : `Conversa repassada ao setor ${setorAprovado(s)}`, dados: { conversa_id: s.entrada.conversa_id, setor: setorAprovado(s) } }
         },
       },
     ],
