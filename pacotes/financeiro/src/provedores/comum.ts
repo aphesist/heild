@@ -58,6 +58,8 @@ export interface AvisoPagamento {
   detalhe: string
   /** Marcado como recebido em dinheiro no painel do provedor: o dinheiro não passou por ele. */
   em_dinheiro?: boolean
+  /** A hora do evento, dita pelo provedor: ordena a marca em dinheiro e o desfazer dela. */
+  quando?: string | null
 }
 
 /** Um aviso que chegou pelo webhook, antes de processar. */

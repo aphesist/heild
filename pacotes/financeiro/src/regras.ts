@@ -300,6 +300,18 @@ export const comoEra = <T extends Record<string, any>>(m: T): T => {
   return { ...m, ...antes, extras: { ...extras, em_dinheiro: undefined, pago_no_provedor: undefined, valor_da_baixa_centavos: undefined, alocacao: alocacao ?? undefined, encargos_centavos: encargos_centavos ?? undefined } }
 }
 
+/**
+ * A marca em dinheiro e o desfazer dela chegam em qualquer ordem. `contrarios`: a hora, no provedor, dos avisos do outro
+ * tipo que já chegaram para o mesmo pagamento. `velho`: um contrário é de depois, e vale ele; `incerta`: falta a hora, ou é a mesma.
+ */
+export function ordemDaMarca(quando: string | null | undefined, contrarios: (string | null | undefined)[]): 'vale' | 'velho' | 'incerta' {
+  const hora = (x: string | null | undefined) => /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d/.exec(x ?? '')?.[0].replace('T', ' ')
+  const esta = hora(quando)
+  const outras = contrarios.map(hora)
+  if (esta && outras.some((x) => x && x > esta)) return 'velho'
+  return outras.some((x) => !x || !esta || x === esta) ? 'incerta' : 'vale'
+}
+
 /** Por onde o dinheiro da baixa manual entrou: pelo boleto ou Pix do provedor, ou por fora dele (TED, Pix na conta, dinheiro, cheque). */
 export type EntrouPor = 'provedor' | 'fora'
 export interface BaixaManual {

@@ -66,7 +66,7 @@ export const entradas = {
   'conta_pagar.cancelar': o({ conta_id: Id, motivo: Motivo }),
   'conta_pagar.contestar': o({ conta_id: Id, motivo: Motivo }),
   'conciliacao.confirmar': o({ lancamento_id: Id, vinculo: o({ tipo: z.enum(['cobranca', 'conta_pagar', 'transferencia', 'repasse', 'nenhum']).describe('`repasse`: um crédito do provedor que soma vários pagamentos; diga quais em `recebimento_ids`.'), id: Id.optional(), recebimento_ids: lista(Id, 200).min(1).optional() }), mesmo_dinheiro: z.boolean().describe('Só quando já há recebimento deste valor e o extrato não diz de quem é o crédito: true se é o mesmo dinheiro, false se é outro pagamento.').optional(), categoria: Texto.optional(), centro_custo_id: Id.optional() }),
-  'conciliacao.desfazer': o({ lancamento_id: Id, motivo: Motivo }),
+  'conciliacao.desfazer': o({ lancamento_id: Id, motivo: Motivo, mesmo_dinheiro: z.literal(false).describe('Só quando a recusa apontar um crédito sem nome que pode ser o repasse do boleto que fica solto: `false` diz que é outro dinheiro.').optional() }),
   'conciliacao.ajustar': o({ lancamento_id: Id, valor_centavos: z.number().int().min(-1_000_000_000).max(1_000_000_000).refine((v) => v !== 0, 'O ajuste não pode ser zero.'), moeda: Moeda, data: Data, categoria: Texto, motivo: Motivo }),
   'regra_categorizacao.propor': o({ padrao: z.string().trim().min(4).max(120), categoria: Texto, centro_custo_id: Id.optional(), exemplo: Texto.optional() }),
   'regra_categorizacao.aprovar': o({ regra_id: Id, decisao: z.enum(['ativa', 'pausada']) }),

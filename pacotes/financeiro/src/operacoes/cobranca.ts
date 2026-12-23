@@ -452,6 +452,7 @@ export const cobrancas = {
     if (!pessoaOuDecisao('recebimento.vincular') || !aprovadores().some((a) => a.id === pessoaAtual())) throw new ErroPermissao('recebimento.vincular', 'Trocar a resposta é do Administrador ou do Gestor do Financeiro.')
     if (x.talvez_igual_a) recusar('Este pagamento ainda espera a resposta: responda.')
     if (!dada) return recusar('Ninguém respondeu se este recebimento era outro: não há resposta para trocar.')
+    if (dada.resposta === 'mesmo' && !x.id_externo) recusar('O provedor já desfez a marca em dinheiro desta resposta: não há o que trocar. Se o valor da baixa está errado, estorne e lance de novo.')
     if (dada.resposta === e.resposta) recusar(`A resposta já é "${e.resposta}".`, 'JA_DECIDIDO')
     const antes = dada.resposta
     const pode = (r: Reg) => {
@@ -516,6 +517,8 @@ export const cobrancas = {
     const usada = partes.find((p) => p.situacao === 'confirmado')
     if (usada) recusar(`Parte do que sobrou deste pagamento já pagou outra cobrança (${banco().obter('cobranca', usada.cobranca_id)?.numero ?? usada.cobranca_id}): estorne antes o crédito ${usada.id}.`)
     const volta = deReais(r.valor) - somar(partes.filter((p) => p.situacao === 'estornado').map((p) => deReais(p.valor)))
+    // O provedor avisou menos do que a baixa, e a sobra dela já tinha voltado: não resta nada para devolver.
+    if (volta <= 0) recusar(`Deste pagamento de ${emReais(deReais(r.valor))} já voltaram ${emReais(deReais(r.valor) - volta)} ao cliente: não há mais o que estornar.${c ? ` Se ${c.numero} não está paga, lance o que falta em outra cobrança.` : ''}`)
     const x = exigirCartao({ ferramenta: 'cobranca.ajustar', papel: 'financeiro', outraPessoa: true, cliente_id: c?.cliente_id ?? r.cliente_id ?? null, registro: { tabela: 'recebimento', id: r.id }, resumo: `Estornar o recebimento de ${emReais(volta)}${volta !== deReais(r.valor) ? ` (eram ${emReais(deReais(r.valor))}, e o resto já voltou)` : ''}${c ? ` da cobrança ${c.numero}` : ''}. Motivo: ${e.motivo}` })
     const linhas: [string, Reg][] = [
       ['recebimento', { ...r, situacao: 'estornado', estornado_em: hoje(), motivo: e.motivo, ...(volta === deReais(r.valor) ? {} : { valor_estornado: paraReais(volta) }) }],

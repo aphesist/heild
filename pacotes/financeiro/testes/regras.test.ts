@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arredondar, deReais, paraReais, percentual, atrasadoAntesDe, comPrazo, definirRelogio, diaLocal, diaUtil, ratear, somarDiasUteis, somarMeses } from '../src/dinheiro.ts'
-import { alcadaDaConta, alcadaQueFalta, chaveDeEmissao, definirDemonstracao, documentoNormalizado, documentoServe, deQuemEOAviso, descontosDoCliente, encargos, estornarComOutros, passaDoLimite, planejarMesmo, talvezLiquido, grupoDeAlcada, comDadosParaPagar, descontoDoAditivo, mesmasLinhas, repeteHonorario, somaNaAlcada, gruposDeNota, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type BaixaManual, type PassoRegua, planejarDevolvido } from '../src/regras.ts'
+import { ordemDaMarca, alcadaDaConta, alcadaQueFalta, chaveDeEmissao, definirDemonstracao, documentoNormalizado, documentoServe, deQuemEOAviso, descontosDoCliente, encargos, estornarComOutros, passaDoLimite, planejarMesmo, talvezLiquido, grupoDeAlcada, comDadosParaPagar, descontoDoAditivo, mesmasLinhas, repeteHonorario, somaNaAlcada, gruposDeNota, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type BaixaManual, type PassoRegua, planejarDevolvido } from '../src/regras.ts'
 import { lerOfx } from '../src/extrato.ts'
 
 const politica = { juros_mes: 1, multa: 2 }
@@ -362,6 +362,22 @@ describe('A, B e E: o aviso do provedor e a baixa manual', () => {
     expect(e(40_000)).toMatchObject({ situacao: 'paga_parcial', pago_total: 40_000 })
     expect(e(0)).toMatchObject({ situacao: 'emitida', pago_total: 0, usados: [] })
   })
+})
+
+describe('a ordem da marca em dinheiro e do desfazer dela', () => {
+  const t = (s: number) => `2026-11-23 10:00:0${s}`
+  it.each([
+    ['sem contrário, vale', t(1), [], 'vale'],
+    ['depois do contrário, vale', t(2), [t(1)], 'vale'],
+    ['antes do contrário, é velho', t(1), [t(2)], 'velho'],
+    ['entre dois contrários, é velho', t(2), [t(1), t(3)], 'velho'],
+    ['no mesmo segundo, não se sabe', t(1), [t(1)], 'incerta'],
+    ['sem hora, não se sabe', null, [t(1)], 'incerta'],
+    ['o contrário sem hora, não se sabe', t(1), [null], 'incerta'],
+    ['um sem hora, mas outro é de depois: velho', t(1), [null, t(2)], 'velho'],
+    ['com T no lugar do espaço, é a mesma hora', '2026-11-23T10:00:01-03:00', [t(1)], 'incerta'],
+    ['hora ilegível é sem hora', '23/11/2026', [t(1)], 'incerta'],
+  ] as const)('%s', (_n, quando, contrarios, espera) => expect(ordemDaMarca(quando, [...contrarios])).toBe(espera))
 })
 
 describe('K: descontos de doze meses', () => {

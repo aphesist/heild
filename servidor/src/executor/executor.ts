@@ -227,9 +227,9 @@ function executarSincrono(bs: BancoServidor, p: Pedido): unknown {
 async function carregar(tx: Tx, bs: BancoServidor, e: PrecisaCarregar) {
   const colunas = await colunasDe(tx)
   if (!colunas.has(e.tabela)) throw new ErroApi('TABELA_SEM_REGRA', { campo: e.tabela, mensagem: `A tabela ${e.tabela} não existe no banco.` })
-  if (e.semTravar) {
-    const [linha] = await tx`select * from ${tx(e.tabela)} where id = ${e.id!}`
-    bs.carregarEspiada(e.tabela, e.id!, linha ? (paraJson(linha) as unknown as Registro) : undefined)
+  if (e.espiadas) {
+    const linhas = new Map((await tx`select * from ${tx(e.tabela)} where id = any(${[...e.espiadas]})`).map((l) => [l.id as string, paraJson(l) as unknown as Registro]))
+    for (const id of e.espiadas) bs.carregarEspiada(e.tabela, id, linhas.get(id))
   } else if (e.id !== undefined) {
     // A linha que a operação vai mexer fica travada até o fim da transação. Tabela só de
     // inserção (sem política de update) não aceita FOR UPDATE sob RLS: lá a leitura é simples.

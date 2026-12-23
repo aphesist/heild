@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "f1cea42f90461dbc",
+  "catalogo_hash": "bb6891fffc6791b2",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -3648,6 +3648,11 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 500
+          },
+          "mesmo_dinheiro": {
+            "type": "boolean",
+            "const": false,
+            "description": "Só quando a recusa apontar um crédito sem nome que pode ser o repasse do boleto que fica solto: `false` diz que é outro dinheiro."
           }
         },
         "required": [
@@ -7492,7 +7497,7 @@
     {
       "name": "fechamento_conferir",
       "nome": "fechamento.conferir",
-      "description": "O que falta para fechar uma competência: pagamentos que esperam resposta, deste mês ou de anterior (impedem) e lançamentos sem conciliar (dá para aceitar com motivo).",
+      "description": "O que falta para fechar uma competência: pagamentos que esperam resposta, deste mês ou de anterior, e contas a pagar de mês já fechado à espera de uma pessoa (impedem); e lançamentos sem conciliar (dá para aceitar com motivo).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

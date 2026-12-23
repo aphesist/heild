@@ -96,13 +96,16 @@ export class AsaasSimulado {
   /** As cobranças que valem para uma referência nossa. */
   vivas = (chave?: string) => [...this.cobrancas.values()].filter((c) => !c.deleted && (!chave || c.externalReference === chave))
 
+  private segundos = 0
+  /** A hora do próximo evento no provedor, um segundo depois da anterior. */
+  hora = () => new Date(Date.UTC(2026, 10, 23, 10, 12, ++this.segundos)).toISOString().slice(0, 19).replace('T', ' ')
   /** O corpo do webhook, como o Asaas manda. */
-  evento(event: string, chave: string, o: { id?: string; valor?: number; pago_em?: string; referencia?: boolean; /** Qual cobrança, quando a chave tem mais de uma. */ externo?: string; /** Confirmada em dinheiro no painel. */ em_dinheiro?: boolean } = {}) {
+  evento(event: string, chave: string, o: { id?: string; valor?: number; pago_em?: string; referencia?: boolean; /** Qual cobrança, quando a chave tem mais de uma. */ externo?: string; /** Confirmada em dinheiro no painel. */ em_dinheiro?: boolean; /** `dateCreated`: sem dizer, cada aviso é de um segundo depois do anterior; `null`, sem hora. */ quando?: string | null } = {}) {
     const c = [...this.cobrancas.values()].find((x) => x.externalReference === chave && (!o.externo || x.id === o.externo))
     if (!c) throw new Error(`Sem cobrança para ${chave}`)
     const value = o.valor ?? c.value
     return JSON.stringify({
-      id: o.id ?? `evt_${event}_${c.id}`, event, dateCreated: '2026-11-23 10:12:13', account: { id: 'acc', ownerId: null },
+      id: o.id ?? `evt_${event}_${c.id}`, event, dateCreated: o.quando === null ? undefined : (o.quando ?? this.hora()), account: { id: 'acc', ownerId: null },
       payment: { ...c, value, netValue: o.em_dinheiro ? value : Math.round((value - 1.99) * 100) / 100, externalReference: o.referencia === false ? null : c.externalReference, status: event.replace('PAYMENT_', ''), billingType: o.em_dinheiro ? 'RECEIVED_IN_CASH' : c.billingType, paymentDate: o.pago_em ?? '2026-11-23', clientPaymentDate: o.pago_em ?? '2026-11-23', confirmedDate: '2026-11-23' },
     })
   }

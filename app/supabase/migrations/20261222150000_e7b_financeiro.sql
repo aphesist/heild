@@ -174,6 +174,8 @@ create table public.evento_provedor (
   situacao text not null default 'recebido' check (situacao in ('recebido','processado','ignorado','falhou')),
   resultado text,
   processado_em timestamptz,
+  -- O pagamento que este aviso marcou (ou desmarcou) como recebido em dinheiro. Coluna, e não `extras`: com RLS, índice sobre `->>` não é usado.
+  marca_de text,
   primary key (escritorio_id, id)
 );
 
@@ -550,6 +552,7 @@ create index emissao_cobranca_paradas on public.emissao_cobranca (escritorio_id,
 create index emissao_cobranca_sobrando on public.emissao_cobranca (escritorio_id, criado_em) where extras ? 'sobrando';
 create index emissao_cobranca_por_parcela on public.emissao_cobranca (escritorio_id, parcela_id, via);
 create unique index evento_provedor_unico on public.evento_provedor (escritorio_id, conexao_id, id_externo);
+create index evento_provedor_marca on public.evento_provedor (escritorio_id, marca_de) where marca_de is not null;
 create index evento_provedor_a_fazer on public.evento_provedor (escritorio_id, criado_em) where situacao in ('recebido','falhou');
 create unique index lote_item_unico on public.lote_item (escritorio_id, lote_id, cliente_id);
 create index lote_item_recentes on public.lote_item (escritorio_id, lote_id, criado_em desc, id desc);

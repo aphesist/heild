@@ -117,12 +117,13 @@ describe('banco', () => {
         await tx`insert into parcela (escritorio_id, id, cobranca_id, numero, vencimento, valor, situacao) select ${e}, 'p' || i, 'c' || i, 1, ${data}, 100, 'aberta' from generate_series(1, 20000) i`
         await tx`insert into recebimento (escritorio_id, id, cobranca_id, valor, pago_em, meio, pagador, origem, situacao, id_externo, competencia_caixa, criado_em) select ${e}, 'r' || i, 'c' || i, 100, ${data}, 'Pix', 'x', 'webhook', 'confirmado', 'asaas:' || i, ${comp}, ${quando} from generate_series(1, 20000) i`
         await tx`insert into emissao_cobranca (escritorio_id, id, cobranca_id, parcela_id, cliente_id, conexao_id, id_externo, chave, meio, valor_centavos, vencimento, situacao, criado_em) select ${e}, 'e' || i, 'c' || i, 'p' || i, ${cols}, 'cx', 'pay_' || i, lpad(i::text, 32, '0'), 'boleto', 10000, ${data}, 'paga', ${quando} from generate_series(1, 20000) i`
+        await tx`insert into evento_provedor (escritorio_id, id, conexao_id, id_externo, tipo, corpo, situacao, marca_de, criado_em) select ${e}, 'v' || i, 'cx', 'evt' || i, 'PAYMENT_RECEIVED', '{}', 'processado', case when i % 20 = 0 then 'asaas:pay_' || i end, ${quando} from generate_series(1, 20000) i`
         await tx`insert into nota_servico_escritorio (escritorio_id, id, cliente_id, cobranca_id, numero, competencia, servico, codigo, iss, valor, situacao, emissao, criado_em) select ${e}, 'n' || i, ${cols}, 'c' || i, i::text, ${comp}, 'x', '17.19', 'fixo', 100, 'emitida', 'emitida', ${quando} from generate_series(1, 20000) i`
         await tx`insert into lancamento (escritorio_id, id, titular_tipo, conta_id, data, valor, descricao_extrato, origem, situacao, id_externo, criado_em) select ${e}, 'l' || i, 'escritorio', 'b1', ${data}, 100, 'x', 'ofx', 'conciliado', 'f' || i, ${quando} from generate_series(1, 20000) i`
         await tx`insert into conta_pagar (escritorio_id, id, titular_tipo, fornecedor, valor, vencimento, competencia, origem, categoria, situacao, criado_em) select ${e}, 'cp' || i, 'escritorio', 'x', 100, ${data}, ${comp}, 'manual', 'Software', case when i % 50 = 0 then 'classificada' else 'paga' end, ${quando} from generate_series(1, 20000) i`
       }
     })
-    const GRANDES = ['cobranca', 'parcela', 'recebimento', 'emissao_cobranca', 'nota_servico_escritorio', 'lancamento', 'conta_pagar', 'item_contrato']
+    const GRANDES = ['cobranca', 'parcela', 'recebimento', 'emissao_cobranca', 'nota_servico_escritorio', 'lancamento', 'conta_pagar', 'item_contrato', 'evento_provedor']
     for (const t of [...GRANDES, 'cliente', 'contrato_honorarios', 'escritorio']) await sql`analyze ${sql(t)}`
 
     const vistas = new Map<string, unknown[]>()
@@ -152,6 +153,8 @@ describe('banco', () => {
       vistas.set(`with a as materialized (select id from recebimento where situacao = any($2) and pago_em >= $3 and pago_em < $4 and valor = $1 and lancamento_id is null and parte_de is null and arquivado_em is null) select id from a order by id limit 20 -- ${valor}`, [valor, ['confirmado', 'nao_localizado'], '2026-05-01', '2026-05-14'])
       vistas.set(`with a as materialized (select id from cobranca where situacao = any($2) and valor = $1 and sucessora_id is null and arquivado_em is null) select id from a order by id limit 20 -- ${valor}`, [valor, ['emitida', 'paga_parcial', 'em_acordo']])
     }
+    // Os avisos da marca em dinheiro do mesmo pagamento.
+    vistas.set(`select extras->>'quando' as quando from evento_provedor where marca_de = $1 and conexao_id = $2 and id <> $3 and extras->>'marca' <> $4`, ['asaas:pay_400', 'cx', 'v1', 'feita'])
     expect(vistas.size).toBeGreaterThan(19)
     const varridas: string[] = []
     for (const [q, params] of vistas) {

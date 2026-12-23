@@ -89,7 +89,7 @@ export const asaas: Provedor = {
     return [{
       tipo, id_pagamento: `asaas:${p?.id ?? createHash('sha256').update(v.id).digest('hex')}`, id_fonte: p?.id ?? null, e2e_id: null, chave: p?.externalReference ?? null, id_externo: p?.id ?? null, valor_centavos: valor,
       tarifa_centavos: !em_dinheiro && p?.netValue != null ? Math.max(0, valor - deReais(p.netValue)) : 0,
-      pago_em: (p?.clientPaymentDate ?? p?.paymentDate ?? p?.confirmedDate ?? v.dateCreated ?? '').slice(0, 10), meio: em_dinheiro ? 'Dinheiro' : p?.billingType === 'PIX' ? 'Pix' : 'Boleto', em_dinheiro, pagador: { nome: null, documento: null }, detalhe: v.event,
+      pago_em: (p?.clientPaymentDate ?? p?.paymentDate ?? p?.confirmedDate ?? v.dateCreated ?? '').slice(0, 10), meio: em_dinheiro ? 'Dinheiro' : p?.billingType === 'PIX' ? 'Pix' : 'Boleto', em_dinheiro, quando: v.dateCreated ?? null, pagador: { nome: null, documento: null }, detalhe: v.event,
     }]
   },
 }

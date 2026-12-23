@@ -31,8 +31,8 @@ export class PrecisaCarregar extends Error {
     readonly contagem?: Contagem,
     /** Com a contagem: os ids das primeiras linhas, em vez do número (E7-B). */
     readonly limite?: number,
-    /** Com o id: só para mostrar, sem travar a linha (E7-B). */
-    readonly semTravar?: boolean,
+    /** As linhas destes ids, só para mostrar, sem travar (E7-B). Numa volta só: cada volta conta no teto do executor. */
+    readonly espiadas?: readonly Id[],
   ) {
     super(`precisa carregar ${tabela}${id ? `/${id}` : ''}${filtro ? `[${filtro.coluna}]` : ''}`)
   }
@@ -138,13 +138,11 @@ export class BancoServidor extends Banco {
   carregarEspiada(tabela: NomeTabela, id: Id, linha: Registro | undefined) {
     this.espiadas.set(`${tabela}|${id}`, linha)
   }
-  /** A linha gravada, só para mostrar (E7-B: o nome do outro cliente numa pergunta). Não trava: não serve para decidir nem gravar. */
-  espiar(tabela: NomeTabela, id: Id): Registro | undefined {
-    const l = this.base.get(tabela)?.get(id)
-    if (l || this.completas.has(tabela)) return l
-    const k = `${tabela}|${id}`
-    if (!this.espiadas.has(k)) throw new PrecisaCarregar(tabela, id, undefined, undefined, undefined, true)
-    return this.espiadas.get(k)
+  /** As linhas gravadas que existem, só para mostrar (E7-B: o nome dos outros clientes numa pergunta). Não trava: não serve para decidir nem gravar. */
+  espiar(tabela: NomeTabela, ids: readonly Id[]): Registro[] {
+    const faltam = this.completas.has(tabela) ? [] : [...new Set(ids)].filter((id) => !this.base.get(tabela)?.has(id) && !this.espiadas.has(`${tabela}|${id}`))
+    if (faltam.length) throw new PrecisaCarregar(tabela, undefined, undefined, undefined, undefined, faltam)
+    return ids.flatMap((id) => this.base.get(tabela)?.get(id) ?? this.espiadas.get(`${tabela}|${id}`) ?? [])
   }
 
   /** A linha como estava antes da operação (para saber se é inserção ou atualização). */

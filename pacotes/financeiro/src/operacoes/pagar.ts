@@ -34,9 +34,10 @@ function pagar(c: Reg, o: { pago_em: string; comprovante?: string | null; lancam
 /** O que mais tem este valor e o banco ainda não mostrou: baixas de qualquer cliente em data próxima e cobranças em aberto. */
 function doMesmoValor(l: Reg, valor: number, exceto: string[]): { baixas: string; abertas: string } {
   const igual = { valor: String(paraReais(valor)) }
-  const nome = (id: string | null) => String((id && banco().espiar('cliente', id)?.nome) || 'sem cliente')
-  const baixas = banco().achar('recebimento', { igual, em: { coluna: 'situacao', valores: ['confirmado', 'nao_localizado'] }, entre: { coluna: 'pago_em', de: somarDias(dia(l.data), -DIAS_PARECIDOS), ate: somarDias(dia(l.data), 3) }, nulas: ['lancamento_id', 'parte_de', 'arquivado_em'] }, 20).flatMap((id) => banco().espiar('recebimento', id) ?? []).filter((r) => !exceto.includes(r.id) && !r.lancamento_id)
-  const abertas = banco().achar('cobranca', { igual, em: { coluna: 'situacao', valores: ['emitida', 'paga_parcial', 'em_acordo'] }, nulas: ['sucessora_id', 'arquivado_em'] }, 20).flatMap((id) => banco().espiar('cobranca', id) ?? []).filter((c) => !exceto.includes(c.id))
+  const baixas = banco().espiar('recebimento', banco().achar('recebimento', { igual, em: { coluna: 'situacao', valores: ['confirmado', 'nao_localizado'] }, entre: { coluna: 'pago_em', de: somarDias(dia(l.data), -DIAS_PARECIDOS), ate: somarDias(dia(l.data), 3) }, nulas: ['lancamento_id', 'parte_de', 'arquivado_em'] }, 20)).filter((r) => !exceto.includes(r.id) && !r.lancamento_id)
+  const abertas = banco().espiar('cobranca', banco().achar('cobranca', { igual, em: { coluna: 'situacao', valores: ['emitida', 'paga_parcial', 'em_acordo'] }, nulas: ['sucessora_id', 'arquivado_em'] }, 20)).filter((c) => !exceto.includes(c.id))
+  const nomes = new Map(banco().espiar('cliente', [...baixas, ...abertas].flatMap((x) => (x.cliente_id as string | null) ?? [])).map((k) => [k.id, String(k.nome)]))
+  const nome = (id: string | null) => (id && nomes.get(id)) || 'sem cliente'
   const lista = (xs: string[]) => `${xs.slice(0, 5).join('; ')}${xs.length > 5 ? '; e outras' : ''}`
   return {
     baixas: baixas.length ? `Outras baixas deste valor sem extrato: ${lista(baixas.map((r) => `${nome(r.cliente_id)}, ${dataCurta(dia(r.pago_em))} (${r.id})`))}` : '',
@@ -55,6 +56,16 @@ function devolvidoEnquantoErrada(c: Reg, r: Reg): [string, Reg][] {
     ...(fechado ? [] : [['recebimento', { ...d, talvez_igual_a: r.id, extras: { ...(d.extras ?? {}), duvida_desde: hoje() } }] as [string, Reg]]),
     avisoDaGestao({ id: `fin-duvida-${d.id}-${r.id}`, cliente_id: c.cliente_id, titulo: 'A baixa é o pagamento que o provedor devolveu?', corpo: fechado ? `${fato} Se for, estorne a baixa.` : `${fato} Responda se é o mesmo dinheiro: até lá, o mês não fecha.`, acao: { modulo: 'financeiro', recebimento_id: fechado ? r.id : d.id } }),
   ]
+}
+/**
+ * Ligado o boleto à linha errada, o repasse dele, sem nome no extrato, pode ter entrado como outro pagamento do cliente. Solto o
+ * boleto, os dois juntos contam o mesmo dinheiro duas vezes: a pessoa diz se é outro, ou desfaz também a conciliação do crédito.
+ */
+function creditoQueEraOBoleto(r: Reg) {
+  if (!r.id_externo || !r.cliente_id || !['confirmado', 'nao_localizado'].includes(r.situacao)) return
+  const liquido = deReais(r.valor) - deReais(r.tarifa)
+  const dele = banco().lerPor('recebimento', 'cliente_id', r.cliente_id).find((x) => x.id !== r.id && !x.arquivado_em && !x.parte_de && !x.id_externo && x.origem === 'conciliacao' && !x.entrou_por && x.lancamento_id && x.situacao !== 'estornado' && deReais(x.valor) === liquido && mesmoDinheiro({ bruto: deReais(r.valor), liquido, pago_em: diaNoProvedor(r) }, { valor: liquido, data: dia(x.pago_em) }))
+  if (dele) recusar(`Sem esta conciliação, o boleto de ${emReais(deReais(r.valor))} fica sem o extrato, e há um crédito de ${emReais(liquido)} em ${dataCurta(dia(dele.pago_em))} que não diz de quem é e tem o líquido exato dele. Se é o repasse do boleto, desfaça antes a conciliação dele (${dele.lancamento_id}) e concilie de novo depois desta. Se é outro dinheiro, confirme com \`mesmo_dinheiro\` falso.`)
 }
 /** Dinheiro vivo nunca tem linha própria no extrato, e o cheque só quando compensa: o crédito do banco pode ser outro. */
 const emEspecie = (r: Reg) => /\b(DINHEIRO|ESPECIE|CHEQUE)\b/.test(normalizar(String(r.meio ?? '')))
@@ -134,7 +145,11 @@ export const pagarContas = {
     if (classificada) exigirCategoria(e.categoria)
     exigirCentro(e.centro_custo_id)
     const hash = hashDeDuplicidade({ codigo_barras: e.codigo_barras, fornecedor: e.fornecedor, fornecedor_documento: e.fornecedor_documento, valor: e.valor_centavos, vencimento: e.vencimento })
-    const igual = banco().lerPor('conta_pagar', 'hash_duplicidade', hash).find((x) => x.situacao !== 'cancelada' && x.titular_tipo === 'escritorio')
+    const achada = banco().lerPor('conta_pagar', 'hash_duplicidade', hash).filter((x) => x.titular_tipo === 'escritorio').sort((a, b) => Number(a.situacao === 'cancelada') - Number(b.situacao === 'cancelada'))[0]
+    // Descartada por uma pessoa, a busca seguinte não a traz de volta. À mão, uma pessoa pode lançar de novo.
+    const deBusca = e.origem !== 'manual' || !pessoaAtual()
+    if (achada?.situacao === 'cancelada' && deBusca && !(e.confirmar_duplicada && pessoaAtual())) recusar(`Esta conta de ${achada.fornecedor} (${emReais(deReais(achada.valor))}, vence ${dia(achada.vencimento)}) já chegou e foi descartada: ${achada.motivo ?? 'sem motivo'}. Se é para pagar, uma pessoa a lança de novo.`, 'JA_DECIDIDO')
+    const igual = achada?.situacao === 'cancelada' ? undefined : achada
     if (igual && !(e.confirmar_duplicada && pessoaAtual())) recusar(`Parece a mesma conta de ${igual.fornecedor} (${emReais(deReais(igual.valor))}, vence ${dia(igual.vencimento)}). Se for outra, confirme com o motivo.`, 'REGRA_DE_NEGOCIO')
     const c: Reg = {
       id: novoId('cp'), titular_tipo: 'escritorio', fornecedor: e.fornecedor, fornecedor_documento: e.fornecedor_documento ?? null, valor: paraReais(e.valor_centavos), moeda: 'BRL', vencimento: e.vencimento, competencia, competencia_fechada: deMesFechado ? e.competencia : null, origem: e.origem, categoria: e.categoria,
@@ -318,6 +333,7 @@ export const pagarContas = {
         const fora = { arquivado_em: agora().toISOString(), motivo: `Conciliação desfeita: ${e.motivo}` }
         linhas.push(['recebimento', { ...r, ...fora }], ...partes.map((p) => ['recebimento', { ...p, ...fora }] as [string, Reg]), ...semEsteRecebimento(c, r, e.motivo, 'desfeito'))
       } else {
+        if (e.mesmo_dinheiro !== false) creditoQueEraOBoleto(r)
         const solta: Reg = { ...r, lancamento_id: null, extras, ...(entrou_por_antes !== undefined && !r.id_externo ? { entrou_por: entrou_por_antes } : {}) }
         linhas.push(['recebimento', solta], ...(c ? devolvidoEnquantoErrada(c, solta) : []))
       }

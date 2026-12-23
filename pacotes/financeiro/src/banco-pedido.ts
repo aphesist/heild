@@ -15,9 +15,9 @@ interface BancoPedido {
   lerPor(t: string, coluna: string, valor: string): Reg[]
   /** Quantas linhas atendem ao filtro, sem carregar nem travar (extensão da E7-B no BancoServidor). */
   contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre?: { coluna: string; de: string; ate: string }; nulas?: string[] }): number
+  /** As linhas destes ids como estão no banco, só para mostrar: não trava, e não serve para decidir nem gravar (extensão da E7-B no BancoServidor). */
+  espiar(t: string, ids: string[]): Reg[]
   /** Os ids das primeiras linhas que atendem ao filtro, sem travar (extensão da E7-B no BancoServidor). */
-  /** A linha como está no banco, só para mostrar: não trava, e não serve para decidir nem gravar (extensão da E7-B no BancoServidor). */
-  espiar(t: string, id: string): Reg | undefined
   achar(t: string, c: Parameters<BancoPedido['contar']>[1], limite: number): string[]
   transacao(f: (tx: { gravar(t: string, l: Reg): void }) => void): void
   /** Cartões do sistema que perderam o motivo: o executor cancela ao aplicar. */

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "f1cea42f90461dbc",
+    "version": "bb6891fffc6791b2",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -47217,6 +47217,11 @@
                     "type": "string",
                     "minLength": 3,
                     "maxLength": 500
+                  },
+                  "mesmo_dinheiro": {
+                    "type": "boolean",
+                    "const": false,
+                    "description": "Só quando a recusa apontar um crédito sem nome que pode ser o repasse do boleto que fica solto: `false` diz que é outro dinheiro."
                   },
                   "validar_apenas": {
                     "type": "boolean",
@@ -98751,7 +98756,7 @@
     "/v1/ferramentas/fechamento.conferir": {
       "post": {
         "operationId": "fechamento_conferir",
-        "summary": "O que falta para fechar uma competência: pagamentos que esperam resposta, deste mês ou de anterior (impedem) e lançamentos sem conciliar (dá para aceitar com motivo).",
+        "summary": "O que falta para fechar uma competência: pagamentos que esperam resposta, deste mês ou de anterior, e contas a pagar de mês já fechado à espera de uma pessoa (impedem); e lançamentos sem conciliar (dá para aceitar com motivo).",
         "tags": [
           "financeiro"
         ],

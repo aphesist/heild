@@ -1,10 +1,10 @@
 import { ErroConector } from '@heild/conectores'
 import { comEscritorio, enfileirar, ErroPassageiro, type BaseExtensao, type ContextoExec, type NovoEvento, type Tx } from '@heild/processos'
 import { FILAS_FIN, novoId } from './banco-pedido.ts'
-import { agora, comPrazo, diaLocal, diasEntre, diaUtil, dataCurta, deReais, dia, atrasadoAntesDe, emReais, hoje, paraReais, somar, somarDiasUteis, type Centavos } from './dinheiro.ts'
+import { agora, comPrazo, diaLocal, diasEntre, diaUtil, dataCurta, deReais, dia, atrasadoAntesDe, emReais, hoje, paraReais, somar, somarDias, somarDiasUteis, type Centavos } from './dinheiro.ts'
 import type { PortaCartoes, PortaConectores, PortaNotas } from './portas.ts'
 import { Achado, NAO_CONFIRMADO, provedores, Titulo, type AvisoPagamento } from './provedores/index.ts'
-import { aceitaPagamento, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
+import { aceitaPagamento, ordemDaMarca, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
 import { agrupar, aprovadoresSql, avisar, centavos, inserir, mudar, paraParcela, type L } from './sql.ts'
 
 /**
@@ -336,13 +336,22 @@ async function aplicarAviso(b: Base, tx: Tx, esc: string, cx: L, a: AvisoPagamen
     await avisar(tx, esc, { id: `fin-conferir-${m.id}-${a.detalhe}`, cliente_id: m.cliente_id, titulo: 'Confira uma cobrança no provedor', corpo: `${c?.numero ?? 'Uma cobrança'}: ${a.detalhe === 'PAYMENT_DELETED' ? 'foi apagada no painel do provedor' : a.detalhe === 'PAYMENT_PARTIALLY_REFUNDED' ? 'parte do pagamento foi devolvida' : 'o pagamento foi contestado'}. Nada mudou aqui: decida como fica.`, acao: { modulo: 'financeiro', cobranca_id: m.cobranca_id } })
     return `${a.detalhe}: foi para uma pessoa`
   }
+  // A marca em dinheiro e o desfazer dela levam o mesmo id, e podem chegar trocados: vale a hora que o provedor deu a cada um.
+  const daMarcaMesmo = (a.tipo === 'desfeito' || (a.tipo === 'pago' && !!a.em_dinheiro)) && (!antes || daMarca(antes))
+  const ordem = daMarcaMesmo ? await ordemDosAvisos(tx, cx, a) : 'vale'
+  if (ordem === 'velho' && (a.tipo === 'desfeito' || !antes)) return a.tipo === 'desfeito' ? `${a.detalhe}: é de antes da marca em dinheiro que vale, nada mudou` : 'marca em dinheiro que o provedor já desfez: não conta'
+  if (ordem === 'incerta' && (a.tipo === 'desfeito' ? antes : !antes)) {
+    const feito = a.tipo === 'desfeito' ? (await desfazerRecebimento(b, tx, esc, { antes: antes ?? null, m: m ?? null, c, detalhe: a.detalhe, valor: a.valor_centavos, evento_id: cx.id })).resultado : 'marca em dinheiro não registrada'
+    await segurarPelaMarca(tx, esc, { m: m ?? null, c, id: a.id_pagamento, valor: a.valor_centavos })
+    return `${feito}: sem como saber a ordem, foi para uma pessoa`
+  }
   const registrarPago = (valor: Centavos, perguntar?: string) => {
     const base = { id: novoId('rc'), valor: paraReais(valor), moeda: 'BRL', pago_em: a.pago_em || hoje(), meio: a.meio, tarifa: paraReais(a.tarifa_centavos), pagador: a.pagador.nome ?? (c?.cliente_nome as string | undefined) ?? 'Não informado', pagador_documento: a.pagador.documento, origem: 'webhook', id_externo: a.id_pagamento, id_fonte: a.id_fonte, e2e_id: a.e2e_id, cliente_id: m?.cliente_id ?? null, conexao_id: cx.conexao_id, emissao_id: m?.id ?? null, entrou_por: a.em_dinheiro ? 'fora' : 'provedor' }
     return receber(b, tx, esc, { perguntar, em_dinheiro: !!a.em_dinheiro, recebimento: base, cobranca: c, fila, parcela_id: c?.id === m?.cobranca_id ? (m?.parcela_id ?? null) : null, valor: valor, emissao_id: m?.id ?? null })
   }
   /** O boleto foi mesmo pago (ou pago e devolvido), e o que está aqui com o id dele é a marca em dinheiro: ela sai, e o boleto entra pelo que é. */
   const trocarMarca = async (marca: L): Promise<string | undefined> => {
-    const { continua } = await desfazerRecebimento(b, tx, esc, { antes: marca, m: m ?? null, c, detalhe: a.detalhe, valor: a.valor_centavos, boleto: a.tipo === 'pago' ? 'pago' : 'devolvido' })
+    const { continua } = await desfazerRecebimento(b, tx, esc, { antes: marca, m: m ?? null, c, detalhe: a.detalhe, valor: a.valor_centavos, evento_id: cx.id, boleto: a.tipo === 'pago' ? 'pago' : 'devolvido' })
     if (m) {
       const de_novo = await travar(tx, m.cobranca_id)
       fila = a.tipo === 'pago' ? await seguir(tx, de_novo) : de_novo ? [de_novo] : []
@@ -363,6 +372,8 @@ async function aplicarAviso(b: Base, tx: Tx, esc: string, cx: L, a: AvisoPagamen
       return `pagamento já registrado (${antes.situacao})`
     }
     if (a.valor_centavos <= 0) return 'pagamento sem valor: ignorado'
+    // O boleto foi pago: não há mais dúvida sobre a marca, e a régua do cliente volta a andar.
+    if (m && !a.em_dinheiro) await tx`update cobranca set regua_pausada_ate = null, regua_pausa_motivo = null where cliente_id = ${m.cliente_id} and regua_pausa_motivo = ${motivoDaMarca(a.id_pagamento)}`
     if (m && outra) {
       if (m.situacao !== 'paga' || !m.id_externo) {
         await tx`update emissao_cobranca set id_externo = ${a.id_externo} where id = ${m.id} and not exists (select 1 from emissao_cobranca x where x.conexao_id = ${cx.conexao_id} and x.id_externo = ${a.id_externo})`
@@ -376,7 +387,7 @@ async function aplicarAviso(b: Base, tx: Tx, esc: string, cx: L, a: AvisoPagamen
     }
     return registrarPago(a.valor_centavos, perguntar)
   }
-  if (a.tipo === 'desfeito') return (await desfazerRecebimento(b, tx, esc, { antes: antes ?? null, m: m ?? null, c, detalhe: a.detalhe, valor: a.valor_centavos })).resultado
+  if (a.tipo === 'desfeito') return (await desfazerRecebimento(b, tx, esc, { antes: antes ?? null, m: m ?? null, c, detalhe: a.detalhe, valor: a.valor_centavos, evento_id: cx.id })).resultado
   if (antes && daMarca(antes)) {
     // Marca em dinheiro não se devolve pelo provedor: o que voltou foi o boleto, pago depois dela.
     await trocarMarca(antes)
@@ -440,6 +451,23 @@ async function derrubar(tx: Tx, r: L, politica: { juros_mes: number; multa: numb
   return { alvo, coberta, outras, devolvido: somar(partes.filter((x) => x.situacao === 'estornado').map((x) => deReais(x.valor))) }
 }
 
+/** A pausa mais longa que o Financeiro aceita: dá tempo de uma pessoa olhar, e ela retoma quando quiser. */
+const PAUSA_DA_MARCA = 90
+const motivoDaMarca = (id_pagamento: string) => `marca em dinheiro sem ordem no provedor (${id_pagamento})`
+/** Guarda este aviso de marca no registro dele, e o compara com os contrários do mesmo pagamento que já chegaram. */
+async function ordemDosAvisos(tx: Tx, cx: L, a: AvisoPagamento) {
+  const marca = a.tipo === 'desfeito' ? 'desfeita' : 'feita'
+  await tx`update evento_provedor set marca_de = ${a.id_pagamento}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ marca, quando: a.quando ?? null })} where id = ${cx.id}`
+  const contrarios = await tx`select extras->>'quando' as quando from evento_provedor where marca_de = ${a.id_pagamento} and conexao_id = ${cx.conexao_id} and id <> ${cx.id} and extras->>'marca' <> ${marca}`
+  return ordemDaMarca(a.quando, contrarios.map((x) => x.quando as string | null))
+}
+/** Marcaram e desmarcaram, e não dá para saber o que veio por último: nada entra no caixa, ninguém é cobrado, e uma pessoa confere no painel. */
+async function segurarPelaMarca(tx: Tx, esc: string, o: { m: L | null; c: L | null; id: string; valor: Centavos }) {
+  const ate = somarDias(hoje(), PAUSA_DA_MARCA)
+  if (o.m) await tx`update cobranca set regua_pausada_ate = ${ate}, regua_pausa_motivo = ${motivoDaMarca(o.id)} where cliente_id = ${o.m.cliente_id} and situacao in ('emitida','paga_parcial') and arquivado_em is null and (regua_pausada_ate is null or regua_pausada_ate < ${ate})`
+  await avisar(tx, esc, { id: `fin-marca-ordem-${o.m?.id ?? o.id}`, cliente_id: o.m?.cliente_id ?? null, titulo: 'Confira um recebimento em dinheiro no provedor', corpo: `${o.c?.numero ?? 'Uma cobrança'}: no painel do provedor marcaram ${emReais(o.valor)} como recebidos em dinheiro e também desmarcaram, e os avisos não dizem o que veio por último. Aqui ele não conta como pago${o.m ? `, e nenhum lembrete sai para este cliente até ${dataCurta(ate)}` : ''}. Confira no painel: se o dinheiro entrou, dê a baixa manual; se não entrou, retome a régua.`, acao: { modulo: 'financeiro', cobranca_id: o.m?.cobranca_id ?? null } })
+}
+
 /** Este registro tem o id do provedor porque alguém o marcou como recebido em dinheiro no painel: o boleto não foi pago. */
 const daMarca = (r: L): boolean => !!r.extras?.em_dinheiro
 const SEM_PROVEDOR = { id_externo: null, id_fonte: null, e2e_id: null, conexao_id: null, emissao_id: null }
@@ -449,12 +477,12 @@ const SEM_PROVEDOR = { id_externo: null, id_fonte: null, e2e_id: null, conexao_i
  * pessoa registrou, ou o banco mostrou, tem prova própria: só perde a ligação com o provedor. `boleto`: quem tira a marca não
  * é o desfazer, é o aviso de que o boleto foi pago (ou pago e devolvido) depois dela.
  */
-async function desfazerRecebimento(b: Base, tx: Tx, esc: string, o: { antes: L | null; m: L | null; c: L | null; detalhe: string; valor: Centavos; boleto?: 'pago' | 'devolvido' }): Promise<{ resultado: string; continua: boolean }> {
+async function desfazerRecebimento(b: Base, tx: Tx, esc: string, o: { antes: L | null; m: L | null; c: L | null; detalhe: string; valor: Centavos; evento_id: string; boleto?: 'pago' | 'devolvido' }): Promise<{ resultado: string; continua: boolean }> {
   const { antes, m, c } = o
   const nome = c?.numero ?? 'Uma cobrança'
   if (!antes) {
     // Se o pagamento chegar depois do desfazer, ele entra: a gestão já sabe que não valia.
-    if (m) await avisar(tx, esc, { id: `fin-desfeito-${m.id}`, cliente_id: m.cliente_id, prioridade: 'normal', titulo: 'Recebimento em dinheiro desfeito no provedor', corpo: `${nome}: desmarcaram no painel do provedor um recebimento em dinheiro que não estava aqui. Nada mudou. Se ele aparecer como pago depois disto, confira.`, acao: { modulo: 'financeiro', cobranca_id: m.cobranca_id } })
+    if (m) await avisar(tx, esc, { id: `fin-desfeito-${m.id}`, cliente_id: m.cliente_id, prioridade: 'normal', titulo: 'Recebimento em dinheiro desfeito no provedor', corpo: `${nome}: desmarcaram no painel do provedor um recebimento em dinheiro que não estava aqui. Nada mudou.`, acao: { modulo: 'financeiro', cobranca_id: m.cobranca_id } })
     return { resultado: `${o.detalhe}: não havia pagamento, nada guardado`, continua: false }
   }
   if (!daMarca(antes)) {
@@ -481,8 +509,8 @@ async function desfazerRecebimento(b: Base, tx: Tx, esc: string, o: { antes: L |
   }
   if (m) await reviver(b, tx, esc, m.id)
   if (o.boleto) corpo = `${nome}: havia aqui um recebimento em dinheiro de ${valor}, marcado no painel do provedor, e o provedor avisou que o boleto foi ${o.boleto === 'pago' ? 'pago' : 'pago e devolvido'}. ${fica ? 'O que já estava registrado continua, sem a ligação com o provedor.' : 'A marca saiu, e vale o boleto.'}`
-  if (!voltou) corpo += ' O valor da baixa tinha mudado com a marca, e não deu para voltar ao de antes: o mês fechou, ou o crédito dela já foi usado. Confira.'
-  await avisar(tx, esc, { id: `fin-${o.boleto ? 'marca' : 'desfeito'}-${antes.id}`, cliente_id: antes.cliente_id ?? m?.cliente_id ?? null, titulo: o.boleto ? 'O boleto marcado em dinheiro foi pago' : 'Recebimento em dinheiro desfeito no provedor', corpo, acao: { modulo: 'financeiro', recebimento_id: antes.id } })
+  if (!voltou) corpo += ' O valor da baixa tinha mudado com a marca, e não deu para voltar ao de antes: o mês fechou, a cobrança já tem outra no lugar, ou o crédito dela já foi usado. Nada mudou. Se o valor está errado, estorne a baixa e lance de novo.'
+  await avisar(tx, esc, { id: `fin-${o.boleto ? 'marca' : 'desfeito'}-${antes.id}${voltou ? '' : `-${o.evento_id}`}`, cliente_id: antes.cliente_id ?? m?.cliente_id ?? null, titulo: o.boleto ? 'O boleto marcado em dinheiro foi pago' : 'Recebimento em dinheiro desfeito no provedor', corpo, acao: { modulo: 'financeiro', recebimento_id: antes.id } })
   await evento(b, tx, esc, { nome: 'recebimento.desfazer', ferramenta: 'cobranca.ajustar', cliente_id: antes.cliente_id ?? null, resultado_ref: antes.id, texto: `${nome}: ${o.boleto ? 'o boleto foi pago, e saiu a marca' : 'o provedor desfez o recebimento'} em dinheiro de ${valor}${fica ? ', e o registro daqui continua' : ''}`, argumentos_resumo: { valor_centavos: deReais(antes.valor), continua: fica } })
   return { resultado: fica ? 'recebimento desfeito: o registro continua, sem o id' : 'recebimento desfeito', continua: fica }
 }
@@ -490,15 +518,24 @@ async function desfazerRecebimento(b: Base, tx: Tx, esc: string, o: { antes: L |
 async function voltarAoQueEra(b: Base, tx: Tx, esc: string, r: L, extras: L): Promise<boolean> {
   const era: L = comoEra<L>({ ...r, extras })
   const [f] = await tx`select public.mes_financeiro_fechado(${esc}, ${r.competencia_caixa}) as fechado`
-  const refazer = (r.situacao === 'confirmado' || r.situacao === 'nao_localizado') && deReais(era.valor) !== deReais(r.valor) && !f?.fechado && !(await tx`select 1 from recebimento where parte_de = ${r.id} and arquivado_em is null and situacao <> 'nao_localizado' limit 1`).length
+  // Renegociada, substituída ou dada por perdida, a cobrança não se refaz: solta, a baixa viraria crédito e contaria duas vezes.
+  const [dela] = r.cobranca_id ? await tx`select situacao, sucessora_id from cobranca where id = ${r.cobranca_id} for update` : []
+  const refazer = (!r.cobranca_id || (!!dela && refazBaixa(dela as never))) && (r.situacao === 'confirmado' || r.situacao === 'nao_localizado') && deReais(era.valor) !== deReais(r.valor) && !f?.fechado && !(await tx`select 1 from recebimento where parte_de = ${r.id} and arquivado_em is null and situacao <> 'nao_localizado' limit 1`).length
   if (!refazer) {
     const mudou = deReais(era.valor) !== deReais(r.valor)
     // Já devolvida quando se respondeu: volta ao valor dela, e o crédito que a resposta criou sai.
     const devolvida = mudou && r.situacao === 'estornado' && era.situacao === 'estornado' && !f?.fechado ? await semOCreditoDaResposta(tx, r) : false
     // A sobra dela já foi usada, mas a de antes da marca cobre o que se usou: só o que a marca somou sai.
     const excedente = mudou && r.situacao === 'confirmado' && era.situacao === 'confirmado' && !f?.fechado ? await sobraDeAntes(tx, r, era) : null
-    await mudar(tx, 'recebimento', r.id, { ...SEM_PROVEDOR, entrou_por: era.entrou_por, extras: era.extras, ...(devolvida ? { valor: era.valor, tarifa: era.tarifa, valor_estornado: era.valor_estornado } : excedente !== null ? { valor: era.valor, tarifa: era.tarifa, excedente: paraReais(excedente) } : {}) })
-    return !mudou || devolvida || excedente !== null
+    if (mudou && !devolvida && excedente === null) {
+      // Não dá para voltar: valor, sobra, o que ela paga e a resposta ficam como estão. Sai só a ligação com o provedor, e a origem que a marca tinha dito.
+      await mudar(tx, 'recebimento', r.id, { ...SEM_PROVEDOR, entrou_por: era.entrou_por, extras })
+      return false
+    }
+    // No mesmo valor, o que ela paga é o de agora: outro pagamento pode ter caído depois da resposta.
+    const paga = mudou ? {} : { alocacao: r.extras?.alocacao, encargos_centavos: r.extras?.encargos_centavos }
+    await mudar(tx, 'recebimento', r.id, { ...SEM_PROVEDOR, entrou_por: era.entrou_por, extras: { ...era.extras, ...paga }, ...(devolvida ? { valor: era.valor, tarifa: era.tarifa, valor_estornado: era.valor_estornado } : excedente !== null ? { valor: era.valor, tarifa: era.tarifa, excedente: paraReais(excedente) } : {}) })
+    return true
   }
   const [pol] = await tx`select juros_mes, multa, nfse from politica_financeira where arquivado_em is null limit 1`
   const { alvo } = await derrubar(tx, r, encargosDe(pol), 'A marca em dinheiro foi desfeita no provedor', 'refeito')

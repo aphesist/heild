@@ -75,12 +75,14 @@ export const gestao = {
     const emDuvida = { igual: {}, em: { coluna: 'situacao', valores: ['nao_localizado', 'estornado'] }, entre: { coluna: 'a_confirmar_em', de: '0000-00', ate: somarMeses(e.competencia, 1) } }
     const total = banco().contar('recebimento', emDuvida)
     if (total) {
-      const a_confirmar = banco().achar('recebimento', emDuvida, 50).flatMap((id) => banco().espiar('recebimento', id) ?? []).sort((a, b) => dia(a.pago_em).localeCompare(dia(b.pago_em))).map((r) => ({ recebimento_id: r.id, cliente_id: r.cliente_id, cliente: String((r.cliente_id && banco().espiar('cliente', r.cliente_id)?.nome) || r.pagador), valor_centavos: deReais(r.valor), moeda: 'BRL', pago_em: dia(r.pago_em), baixa_manual_id: r.talvez_igual_a }))
+      const rs = banco().espiar('recebimento', banco().achar('recebimento', emDuvida, 50))
+      const nomes = new Map(banco().espiar('cliente', rs.flatMap((r) => (r.cliente_id as string | null) ?? [])).map((k) => [k.id, String(k.nome)]))
+      const a_confirmar = rs.sort((a, b) => dia(a.pago_em).localeCompare(dia(b.pago_em))).map((r) => ({ recebimento_id: r.id, cliente_id: r.cliente_id, cliente: String(nomes.get(r.cliente_id) || r.pagador), valor_centavos: deReais(r.valor), moeda: 'BRL', pago_em: dia(r.pago_em), baixa_manual_id: r.talvez_igual_a }))
       const lista = a_confirmar.slice(0, 10).map((r) => `${r.cliente}, ${emReais(r.valor_centavos)} em ${dataCurta(r.pago_em)} (${r.recebimento_id})`).join('; ')
       recusar(`Há ${total} ${total === 1 ? 'pagamento' : 'pagamentos'} até ${e.competencia} que ${total === 1 ? 'pode' : 'podem'} ser a baixa manual já feita. Responda cada um antes de fechar: ${lista}${total > 10 ? `; e mais ${total - 10}` : ''}.`, 'REGRA_DE_NEGOCIO', { ferramenta: 'recebimento.resolver_duvida', total, a_confirmar })
     }
     // A conta que veio de um mês fechado está aqui à espera: fechar este a prenderia de novo.
-    const deFechado = banco().contar('conta_pagar', { igual: { titular_tipo: 'escritorio', competencia: e.competencia }, em: { coluna: 'situacao', valores: ['capturada'] }, entre: { coluna: 'competencia_fechada', de: '0000-00', ate: '9999-99' } })
+    const deFechado = banco().contar('conta_pagar', { igual: { titular_tipo: 'escritorio', competencia: e.competencia }, em: { coluna: 'situacao', valores: ['capturada', 'contestada'] }, entre: { coluna: 'competencia_fechada', de: '0000-00', ate: '9999-99' } })
     if (deFechado) recusar(`Há ${deFechado} ${deFechado === 1 ? 'conta a pagar de mês já fechado esperando' : 'contas a pagar de meses já fechados esperando'} em ${e.competencia}. Diga em que mês ${deFechado === 1 ? 'ela fica' : 'elas ficam'}, ou descarte com motivo, antes de fechar.`)
     const x = exigirCartao({ ferramenta: 'fechamento.fechar', papel: 'administrador', outraPessoa: true, ...(f ? { registro: { tabela: 'fechamento_financeiro', id: f.id } } : {}), resumo: `Fechar ${e.competencia}: nada mais muda no mês${soltos ? `. Ficam ${soltos} lançamentos sem conciliar: ${e.aceitar_pendencias}` : ''}` })
     const linha: Reg = { ...(f ?? { id: novoId('ff'), competencia: e.competencia }), situacao: 'fechado', fechado_por: quem(), fechado_por_id: quemId(), fechado_em: agora().toISOString() }
