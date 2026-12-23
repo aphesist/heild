@@ -480,6 +480,17 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | Fechar o mês | `timesheet.fechar_mes` |
 | Abas Equipe e Rentabilidade | `timesheet.relatorio.cobertura`, `.rentabilidade`, `.integrantes`; `timesheet.exportar_proprio` e `.exportar` |
 
+## Rentabilidade de mês fechado (depois do #83)
+
+A tela multiplicava as horas do mês fechado pelo custo-hora vigente, e definir um custo novo mudava a margem de um mês já fechado. Com a autorização da coordenação para mexer em `app/src/telas/timesheet`:
+
+- Mês fechado usa o `custo_hora` da fotografia; mês aberto, o vigente (`rentabilidadeDe`). O detalhe e a gaveta de reajuste mostram o custo-hora que entrou na conta, e não mostram um quando a fotografia tem um por pacote.
+- Testes: `servidor/test/timesheet-tela-rentabilidade.test.ts` e o caso S06-A40 do `app/scripts/s06-timesheet.cjs`, nos modos local e api.
+- O wireframe publicado tem a mesma conta (`rentabilidadeDe` com `custoAtual`); não mexi nele.
+
+O que a BE-E7B (`custo_hora.apurar`, Financeiro) conta do Timesheet: a fotografia (`fechamento_timesheet`) não muda por porta da API (só o restaurar da demonstração apaga tudo) e o mês não se reabre.
+**Ainda não garantido, proposto à coordenação:** o gatilho de `custo_hora` só recusa alterar a definição cujo próprio mês está fechado. A definição de um mês anterior aberto, em vigor num mês fechado, o Administrador ainda altera por `custosHora.atualizar`.
+
 ## Arquivos de fora da minha pasta (acréscimos)
 
 | Arquivo | Acréscimo |
