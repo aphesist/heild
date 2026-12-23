@@ -9,7 +9,7 @@ Branch `wf-crm-numero-unico` (base `wireframe`). Fonte: `docs/planos/subplanos/0
 | Números e modos (A.1) | CRM › Números | Um cartão por número: compartilhado ou de um setor, setores, triagem e saúde, mudados no próprio valor. Conectar: uso, aceite do risco, QR. Sem aceite, sem QR. O aceite guarda quem, quando, versão e texto inteiro. |
 | Triagem do integrante (A.3, A.5, A.6, A.10) | CRM › Conversas | Conversa sem menu, uma pergunta por vez; repassa com o motivo quando tem certeza; reclamação vai direto a uma pessoa; número desconhecido é identificado antes. Cada mensagem diz quem falou. Transferir mantém o número e mostra antes o que o cliente recebe; o destino abre com a conversa anterior. Nenhuma mensagem some. |
 | Chatbot sem IA (A.2, A.4) | CRM › Números › Fluxo do chatbot | Perguntas, opções, destinos e mensagens editados no lugar. A conferência acusa opção sem destino, laço e beco sem saída, e trava a publicação. O teste roda na própria tela. Com integrante, a tela avisa que nenhum cliente vê o menu. |
-| Horário (A.12) | CRM › Números › Horário | Desligado por padrão. Ligado, quem escreve fora recebe a resposta fixa, sem IA, com o horário; a triagem espera abrir. |
+| Horário (A.12) | CRM › Números › Horário | Desligado por padrão. Ligado, quem escreve fora recebe a resposta fixa, sem IA, com o horário; a triagem espera abrir. "Testar" mostra os dois casos com o dia e a hora escolhidos. |
 | Envio por categoria (A.11) | Configurações › Integrantes e CRM › Números › Respostas do integrante | Nove categorias: cartão (padrão), automático ou desligado. No cartão, a mensagem do cliente vem à vista e os valores mudam no lugar. |
 | Sugestão com lacunas (A.13) | CRM › Conversas › integrante sugere | Já atendia ao adendo; entrou no teste. |
 
@@ -23,7 +23,8 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 
 ## Arquivos compartilhados tocados
 
-- `nucleo/semente/cenario.ts`: importação e uma linha.
+- `nucleo/semente/cenario.ts`: importação e uma linha em `MODULOS`.
+- Trazidos de outras trilhas, sem mudança: `4b4c950` (WF-QA-B, cenários nas telas reais) e `4d97b67` (WF-QA-A, seletor de hora). Quem integrar depois recebe os mesmos commits.
 - `nucleo/permissoes/ferramentas.ts`: só acréscimo, as ferramentas do A.7.
 - `ambiente/efeitos.tsx`: os cartões `s05b-` vão para o CRM.
 - `ambiente/lab-s05.tsx`: botões de demonstração.
@@ -38,12 +39,12 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 | Verificação | Resultado |
 | --- | --- |
 | `npm run build` (regras de rolagem e raios) e typecheck | passam |
-| `s05b-crm-numero-unico.cjs` (novo, os seis itens, cerca de 40 s) | 66 de 66 |
-| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 870 verificações passam, nenhuma falha; `s09-arquivos-config` para no meio (abaixo) |
+| `s05b-crm-numero-unico.cjs` (novo, os seis itens; cinco blocos repetidos com o navegador em 15/06/2027, às 3h, com o mesmo resultado; cerca de 70 s) | 131 de 131 |
+| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 935 verificações passam, nenhuma falha; `s09-arquivos-config` para no meio (abaixo) |
 | `ui-lab-qa.cjs`, fichas do CRM, cinco larguras | 2.055 casos, 0 achados |
 | `ui-lab-qa.cjs`, Conversas, Números e Configurações › Integrantes, cinco larguras e quatro variantes | 60 casos, 0 achados (igual à base) |
 | Mesmo detector nas outras abas de Números e nas gavetas, cinco larguras, claro e escuro | 110 telas, 0 achados |
-| Mesmo detector com o banco do cenário (0, 1, 3, 15, 50 e 200 itens), em 390, 1024 e 1440 | 36 casos, 0 achados |
+| `ui-lab-qa.cjs --variantes=cen:…`, Conversas e Números com 0, 1, 3, 15, 50 e 200 itens e textos e valores extremos, em 390 e 1440 | 14 casos por largura, 0 achados |
 | `qa-edicao.cjs` em 390, 768, 1024 e 1440 | passa |
 
 `s09-arquivos-config` para no primeiro acesso por convite, e para no mesmo ponto na base `wireframe`: o convite da semente (`cv-carla`, em `nucleo/semente/andrade.ts`) venceu em novembro de 2026 e a tela mostra "convite vencido". Com o relógio do navegador em 18/11/2026, o mesmo teste passa inteiro (48 de 48). A semente e o teste não foram mexidos, porque são de outra trilha.

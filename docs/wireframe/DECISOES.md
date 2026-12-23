@@ -1501,3 +1501,12 @@ Formato de cada registro:
 - **Impacto no plano:** A.6 pode dizer qual nome assina a mensagem automática.
 - **Arquivos compartilhados:** nenhum.
 - **Situação:** proposta.
+
+#### 2026-12-23 · WF-CRM · O horário de atendimento segue o relógio da demonstração, com "Testar"
+
+- **Decisão:** o que decide se o escritório está aberto é um momento da demonstração (quarta, 18/11/2026, às 10h), nunca o relógio da máquina. Em CRM › Números › Horário, o "Testar" escolhe o dia e a hora, diz se está aberto e, se não, quando abre; as mensagens de demonstração chegam nesse momento. "O expediente abre" leva o momento até a próxima abertura. Aceite, versão do fluxo, repasse e vencimento do aviso levam o dia da demonstração.
+- **Por quê:** vencimento e "hoje" já seguem o dia da demonstração; sem isto, o "fora do horário" dependia da hora em que alguém abrisse a tela.
+- **Telas e ações:** CRM › Números (Horário, Fluxo do chatbot, conectar) e Conversas.
+- **Impacto no plano:** nenhum; em produção, o momento é o do servidor, no fuso do escritório.
+- **Arquivos compartilhados:** `ambiente/lab-s05.tsx`.
+- **Situação:** pedido da coordenação.
