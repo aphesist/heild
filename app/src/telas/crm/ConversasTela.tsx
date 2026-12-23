@@ -829,7 +829,7 @@ function Conversa({
       </header>
 
       {/* Histórico */}
-      <AreaRolagem className="flex-1 px-4 pt-4 pb-16 sm:px-5">
+      <AreaRolagem data-conversa className="flex-1 px-4 pt-4 pb-16 sm:px-5">
         <div className="mx-auto flex max-w-3xl flex-col gap-3">
           {c.resumo && (
             <div className="bg-sunken/70 rounded-md px-3 py-2 text-sm">

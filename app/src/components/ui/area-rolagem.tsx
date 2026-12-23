@@ -27,7 +27,7 @@ type Props<T extends ElementType> = {
  * por aqui, e o esmaecido vem sempre junto: o topo e o fim (ou os lados)
  * esmaecem quando há conteúdo para aquele lado, e parado nada é cortado.
  * Numa lista, o corte recua até um texto, que some no esmaecido: nunca parece
- * que a lista acabou (`recuarCorte`; `data-sem-recuo` desliga).
+ * que a lista acabou (`recuarCorte`; `data-conversa` e `data-sem-recuo` desligam).
  * Com cabeçalho fixo dentro (marque com `data-cabecalho-fixo`), o esmaecido
  * começa abaixo dele. A regra `scripts/regra-rolagem.cjs` acusa qualquer
  * `overflow-*-auto`/`overflow-scroll` fora deste arquivo.

@@ -172,7 +172,7 @@ function ChatIntegrante({
         </div>
       )}
 
-      <AreaRolagem className="flex-1 px-4 pt-4 sm:px-6">
+      <AreaRolagem data-conversa={mensagens.length ? '' : undefined} className="flex-1 px-4 pt-4 sm:px-6">
         {/* Coluna da altura da área: sem conversa, o vazio cede o lugar do trabalho em andamento, que fica à vista. */}
         <div className="flex min-h-full flex-col">
           {mensagens.length === 0 ? <Vazio integrante={integrante} onPedir={(s) => enviar(s, [])} /> : <ListaMensagens className="mx-auto w-full max-w-3xl pb-6 ultra:max-w-4xl" mensagens={mensagens} acoes={{ onAbrirIntegrante, onVerNaAba }} />}

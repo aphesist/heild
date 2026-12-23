@@ -89,7 +89,7 @@ export function AssistenteTela({ contexto, conversa, sugestoes, avisos, limites,
   return (
     <div className="flex h-full flex-col">
       <BarraConversa className="mx-auto w-full max-w-3xl px-4 pb-1 sm:px-5 ultra:max-w-4xl" atual={atual} historico={historico} contexto={contexto} onAbrir={abrir} onNova={criar} onLimpar={limparMantendo} />
-      <AreaRolagem className="flex-1 px-4 sm:px-5">
+      <AreaRolagem data-conversa={vazia ? undefined : ''} className="flex-1 px-4 sm:px-5">
         {vazia ? (
           <div className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center gap-6 py-8 sm:gap-8 baixa:gap-4 baixa:py-4">
             <h1 className="text-muted-foreground flex items-center gap-3 text-center text-3xl font-light tracking-tight sm:gap-4 sm:text-4xl lg:text-5xl baixa:lg:text-4xl">

@@ -353,6 +353,15 @@ function detectar(opcoes) {
           if (!visto) add('rolagem-sem-esmaecido', `há conteúdo abaixo e o esmaecido cai no vazio entre as linhas: ${desc(el)}`, el)
         }
       }
+      // Conversa abre na última mensagem. No topo, com mais embaixo, a pessoa vê a mais antiga.
+      if (y && el.matches('[data-conversa]') && el.scrollTop < 1 && el.scrollHeight - el.clientHeight > 60) add('conversa-no-topo', `abre na mensagem mais antiga: ${desc(el)}`, el)
+      // A área que recua (corte sobre um texto) não puxa para cima o rodapé, o campo ou a legenda que vêm embaixo dela.
+      if (el.dataset.recuo && el.parentElement) {
+        const depois = [...el.parentElement.children].slice([...el.parentElement.children].indexOf(el) + 1).filter((f) => f.offsetHeight && !/absolute|fixed/.test(cs(f).position))
+        const p = cs(el.parentElement)
+        const vao = depois.length ? el.parentElement.getBoundingClientRect().bottom - px(p.paddingBottom) - px(p.borderBottomWidth) - depois.at(-1).getBoundingClientRect().bottom : 0
+        if (vao > 6) add('vao', `${Math.round(vao)}px embaixo de ${desc(depois.at(-1))}: subiu com a área que rola`, depois.at(-1))
+      }
       if (x) {
         const direita = el.scrollWidth - el.clientWidth - el.scrollLeft > 4
         if (direita && px(s.getPropertyValue('--esmaecer-direita')) < 1) add('rolagem-sem-esmaecido', `há conteúdo à direita e a borda não esmaece: ${desc(el)}`, el)

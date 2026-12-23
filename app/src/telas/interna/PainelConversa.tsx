@@ -2,6 +2,7 @@ import { ArrowLeftIcon, ArrowsOutIcon, BellSlashIcon, BellIcon, InfoIcon, Pictur
 import { useEffect, useMemo, useState } from 'react'
 import { resumoDoFio, useResumoDaManha, useAcoesInternas, useDigitando, useLidas, useLidasDeTodos, usePreferenciasInternas, usePresenca, useRotuloConversa } from '@/ambiente/interna'
 import { useSessao } from '@/ambiente/sessao'
+import { useConversaNoFim } from '@/hooks/useConversaNoFim'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { SeloDemonstracao, usePode } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -52,6 +53,7 @@ export function PainelConversa({ conversa, compacto, destaque, investigacao, onV
     const d = destaque ? mensagens.find((m) => m.id === destaque) : undefined
     return d?.responde_a_id ?? null
   })
+  const areaMensagens = useConversaNoFim({ conversa: conversa.id, ultima: raizes.at(-1)?.id, minha: raizes.at(-1)?.autor_id === usuario.id, noLugar: !!destaque })
   const [detalhes, setDetalhes] = useState(false)
   const [versoes, setVersoes] = useState<MensagemInterna | null>(null)
   const [tarefa, setTarefa] = useState<{ m: MensagemInterna; inicial?: { titulo?: string; setor?: string; cliente_id?: Id | null; descricao?: string } } | null>(null)
@@ -167,7 +169,7 @@ export function PainelConversa({ conversa, compacto, destaque, investigacao, onV
           ))}
         </div>
       )}
-      <AreaRolagem as="ol" aria-label="Mensagens" className="flex flex-1 flex-col gap-1 px-2 py-3 sm:px-3">
+      <AreaRolagem as="ol" ref={areaMensagens} data-conversa aria-label="Mensagens" className="flex flex-1 flex-col gap-1 px-2 py-3 sm:px-3">
         {raizes.length === 0 && <li className="text-muted-foreground m-auto max-w-xs py-10 text-center text-sm">Nenhuma mensagem ainda. Mensagens não podem ser apagadas, mas dá para editar.</li>}
         {raizes.map((m) => (
           <Mensagem key={m.id} m={m} conversa={conversa} respostas={respostasDe(m.id)} destaque={destaque === m.id} vistoPor={vistoPor(m)} acoes={acoesMsg} compacto={compacto} />
@@ -223,6 +225,9 @@ function Fio({ raiz, respostas, conversa, acoes, destaque, somenteLeitura, onFec
   const { integrante } = useTema()
   const [resumo, setResumo] = useState<string | null>(null)
   const [resumindo, setResumindo] = useState(false)
+  const { usuario } = useSessao()
+  // O fio abre na mensagem que o começou; a resposta de quem escreve fica à vista.
+  const areaFio = useConversaNoFim({ conversa: raiz.id, ultima: respostas.at(-1)?.id, minha: respostas.at(-1)?.autor_id === usuario.id, noLugar: true })
   const semFio = { ...acoes, onFio: undefined }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -249,7 +254,7 @@ function Fio({ raiz, respostas, conversa, acoes, destaque, somenteLeitura, onFec
           {compacto ? <ArrowLeftIcon /> : <XIcon />}
         </Button>
       </div>
-      <AreaRolagem as="ol" className="flex flex-1 flex-col gap-1 px-2 py-3">
+      <AreaRolagem as="ol" ref={areaFio} className="flex flex-1 flex-col gap-1 px-2 py-3">
         {resumo && (
           <li className="bg-primary/6 mb-2 flex flex-col gap-1 rounded-md p-3 text-sm">
             <span className="text-muted-foreground flex items-center gap-1.5 text-xs">

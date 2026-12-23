@@ -192,7 +192,7 @@ function ChatGeralGaveta({ chave, nomeUsuario, contexto, onAbrirIntegrante }: { 
           Agora falando {contexto === 'Carteira' ? 'da carteira' : `de ${contexto}`}
         </p>
       )}
-      <AreaRolagem className="flex-1 p-4">
+      <AreaRolagem data-conversa={mensagens.length ? '' : undefined} className="flex-1 p-4">
         {mensagens.length === 0 ? (
           <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-center text-sm">
             <Orb cor={geral.cor} corOlhos={geral.corOlhos} tamanho={48} animado vivo />
@@ -233,7 +233,7 @@ function ChatIntegranteGaveta({ integrante, nomeUsuario, onVoltar, onAbrirIntegr
           Abrir no Time
         </Button>
       </div>
-      <AreaRolagem className="flex-1 p-4">
+      <AreaRolagem data-conversa={mensagens.length ? '' : undefined} className="flex-1 p-4">
         {mensagens.length === 0 ? (
           <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-center text-sm">
             <p>{integrante.funcao}.</p>
