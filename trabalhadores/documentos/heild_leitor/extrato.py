@@ -1,6 +1,5 @@
 """Leitor de extrato bancário: OFX (SGML 1.x e XML 2.x), CSV e texto de PDF. Valores sempre em centavos."""
 import csv
-import io
 import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
@@ -32,12 +31,21 @@ def _sinal(s: str):
     return 1 if re.search(r"^\+|\+$|(?<![A-Za-z])C$|^R\$\s*\+", s, re.I) else None
 
 
+NUMERO = re.compile(r"\d[\d.,]*|[.,]\d+")
+
+
+def _varios(s: str) -> bool:
+    """`10,00 20,00` na mesma célula: não dá para saber qual é o valor."""
+    return len(NUMERO.findall(s)) > 1
+
+
 def _centavos(s: str):
-    """`1.234,56`, `1234.56`, `-10,00`, `10,00 D`, `(10,00)`, `R$ 5,00` → centavos com sinal."""
+    """`1.234,56`, `1234.56`, `-10,00`, `10,00 D`, `(10,00)`, `R$ 5,00` → centavos com sinal. Com mais de um número, vale o primeiro (e quem chama marca)."""
     negativo = _sinal(s) == -1
-    n = re.sub(r"[^\d.,]", "", s)
-    if not re.search(r"\d", n):
+    achado = NUMERO.search(s)
+    if not achado:
         return None
+    n = achado[0].rstrip(".,")
     if "," in n and "." in n:
         n = n.replace(".", "").replace(",", ".") if n.rfind(",") > n.rfind(".") else n.replace(",", "")
     elif "," in n:
@@ -66,7 +74,7 @@ def _centavos_ofx(s: str):
     """No OFX o ponto é sempre decimal e não há separador de milhar: `-1.500` é um e meio, `0.001` é zero."""
     s = s.translate(MENOS)
     if "." in s and "," in s:
-        return _centavos(s)
+        return None if _varios(s) else _centavos(s)
     m = re.fullmatch(r"([+-]?)(\d{0,15})(?:[.,](\d*))?", s.strip())
     if not m or not (m[2] or m[3]):
         return None
@@ -74,11 +82,33 @@ def _centavos_ofx(s: str):
     return -v if m[1] == "-" else v
 
 
-def _marcar_sem_sinal(lancamentos, com_sinal: bool):
-    """Se nada no arquivo diz o que é entrada e o que é saída, ninguém adivinha: tudo vai para conferência."""
-    if not com_sinal:
-        for x in lancamentos:
-            x["conferir"] = x["conferir"] or "sem_sinal"
+# O que a descrição diz do lado. Só palavras que não deixam dúvida; "pagamento" sozinho serve aos dois.
+SAIU = re.compile(r"\b(?:enviad[oa]s?|efetuad[oa]s?|saques?|tarifas?|compras?|deb(?:ito)?|pag(?:amen)?to (?:de|a|para)|pgto (?:de|a|para)|iof|juros pagos)\b")
+ENTROU = re.compile(r"\b(?:recebid[oa]s?|depositos?|cred(?:ito)?|salario|rendimentos?|resgates?)\b")
+DESFEZ = re.compile(r"\b(?:estornos?|estornad[oa]s?|devolu\w*|devolvid[oa]s?|cancelad[oa]s?|cancelamentos?|reembolsos?)\b")
+
+
+def _lado_da_descricao(s: str):
+    s = simples(s)
+    saiu, entrou = bool(SAIU.search(s)), bool(ENTROU.search(s))
+    if saiu == entrou or DESFEZ.search(s):
+        return None
+    return -1 if saiu else 1
+
+
+def _conferir_lado(x: dict, disse: bool, todo_lado_dito: bool, algum_sinal: bool, tipo: str = ""):
+    """
+    Marca o lançamento cujo lado o arquivo não garante. Sem marca nenhuma no arquivo, ninguém adivinha.
+    Se ele usa D/C ou o sinal de mais, a linha que não diz o lado é dúvida. Se só marca o negativo, o
+    valor sem sinal é entrada, a não ser que a descrição diga o contrário.
+    """
+    v = x["valor_centavos"]
+    if x["conferir"] or not v:
+        return
+    if not disse and (todo_lado_dito or not algum_sinal):
+        x["conferir"] = "sem_sinal"
+    elif (lado := _lado_da_descricao(f"{x['descricao']} {tipo}")) is not None and lado != (1 if v > 0 else -1):
+        x["conferir"] = "sinal_contraditorio"
 
 
 def _montar(formato, lancamentos, descarte, **resto):
@@ -86,6 +116,10 @@ def _montar(formato, lancamentos, descarte, **resto):
     base = {"formato": formato, "banco": None, "agencia": None, "conta": None, "inicio": datas[0] if datas else None, "fim": datas[-1] if datas else None, "saldo_final_centavos": None, "lancamentos": lancamentos, "descartadas": descarte.lista()}
     base.update({k: v for k, v in resto.items() if v is not None})
     return base
+
+
+# O que o banco diz que o lançamento é. Os outros tipos (XFER, OTHER, ATM) servem aos dois lados.
+TIPOS_OFX = {**dict.fromkeys(("DEBIT", "DIRECTDEBIT", "PAYMENT", "CHECK", "FEE", "SRVCHG", "CASH"), -1), **dict.fromkeys(("CREDIT", "DEP", "DIRECTDEP"), 1)}
 
 
 def ler_ofx(texto: str):
@@ -112,8 +146,9 @@ def ler_ofx(texto: str):
         if d is None or v is None:
             fora.linha("data" if d is None else "valor", n)
             continue
+        lado = TIPOS_OFX.get((valor(bloco, "TRNTYPE") or "").upper())
         nomes = [x for x in (valor(bloco, "NAME"), valor(bloco, "MEMO")) if x]
-        ls.append({"data": d, "descricao": " · ".join(dict.fromkeys(nomes))[:300], "valor_centavos": v, "id": (valor(bloco, "FITID") or "")[:100] or None, "conferir": None})
+        ls.append({"data": d, "descricao": " · ".join(dict.fromkeys(nomes))[:300], "valor_centavos": v, "id": (valor(bloco, "FITID") or "")[:100] or None, "conferir": "sinal_contraditorio" if lado and v and lado != (1 if v > 0 else -1) else None})
     cab = partes[0]
     fim = texto[texto.upper().rfind("</BANKTRANLIST>") :] if "</BANKTRANLIST>" in texto.upper() else texto
     saldo = re.search(r"<LEDGERBAL>(.*?)(?:</LEDGERBAL>|<AVAILBAL>|$)", fim, re.I | re.S)
@@ -133,6 +168,10 @@ COLUNAS = {
 }
 
 
+# `10,00 D`: o valor traz a letra do lado.
+LETRA = re.compile(r"\d\s*[CD]\s*$", re.I)
+
+
 def _lado(s: str):
     """O lado que a coluna diz, pelo começo: `D`, `Débito automático`, `Saída` · `C`, `Crédito em conta`."""
     s = simples(s).strip()
@@ -146,33 +185,75 @@ def _lado(s: str):
     return None
 
 
-def _valor_da_linha(c, valores_com_sinal: bool):
-    """Os centavos da linha e o que uma pessoa precisa conferir, se o arquivo não for claro."""
+def _valor_da_linha(c, debito_misto: bool):
+    """Os centavos da linha, o que uma pessoa precisa conferir e se a própria linha diz o lado."""
     bruto = c("valor")
     v = _centavos(bruto)
     if v is not None:
-        explicito, tipo = _sinal(bruto), c("sinal").strip()
-        lado = _lado(tipo)
-        if explicito is not None:
-            return v, "sinal_contraditorio" if lado is not None and lado != explicito and v else None
-        if lado is not None:
-            return lado * abs(v), None
-        # A coluna existe e não diz o lado desta linha: só vale o valor como está se o arquivo usa sinal.
-        return v, "sem_sinal" if tipo and v and not valores_com_sinal else None
+        explicito, lado = _sinal(bruto), _lado(c("sinal"))
+        if explicito is None and lado is not None:
+            v = lado * abs(v)
+        conferir = "mais_de_um_valor" if _varios(bruto) else "sinal_contraditorio" if v and None not in (explicito, lado) and lado != explicito else None
+        return v, conferir, explicito is not None or lado is not None
     cr, db = _centavos(c("credito")), _centavos(c("debito"))
+    varios = "mais_de_um_valor" if _varios(c("credito")) or _varios(c("debito")) else None
     if cr and db:
-        return cr - abs(db), "credito_e_debito"
-    # Crédito negativo é estorno. No débito, o banco escreve com ou sem o menos, e é saída nos dois.
-    return (cr, None) if cr else (-abs(db), None) if db else (0 if cr == 0 or db == 0 else None, None)
+        return cr - abs(db), varios or "credito_e_debito", True
+    if cr:
+        # Crédito negativo é estorno.
+        return cr, varios, True
+    if db:
+        # O banco escreve o débito com ou sem o menos, e é saída nos dois. Com os dois jeitos no mesmo
+        # arquivo, um deles pode ser estorno, e não dá para saber qual.
+        return -abs(db), varios or ("sinal_contraditorio" if debito_misto else None), True
+    return (0 if cr == 0 or db == 0 else None), None, True
+
+
+def _abre_aspas(linha: str, sep: str) -> bool:
+    """A linha termina dentro de aspas que ela mesma abriu?"""
+    if '"' not in linha:
+        return False
+    try:
+        next(csv.reader([linha], delimiter=sep, strict=True), None)
+    except csv.Error as e:
+        return "unexpected end" in str(e)
+    return False
+
+
+def _registros(linhas: list, sep: str):
+    """
+    `(número da linha, células)`. As células são None quando a linha abre aspas e não fecha: ela é
+    descartada sozinha e não engole as seguintes. Texto entre aspas que continua na linha de baixo vale,
+    se fechar logo e se nenhuma das linhas engolidas for um lançamento.
+    """
+    i = 0
+    while i < len(linhas):
+        ultima = i
+        if _abre_aspas(linhas[i], sep):
+            juntas = linhas[i]
+            for k in range(i + 1, min(i + 6, len(linhas))):
+                if _data(linhas[k].split(sep)[0].strip(' "')):
+                    break
+                juntas += "\n" + linhas[k]
+                if not _abre_aspas(juntas, sep):
+                    ultima = k
+                    break
+            if ultima == i:
+                yield i + 1, None
+                i += 1
+                continue
+        yield i + 1, next(csv.reader([x + "\n" for x in linhas[i : ultima + 1]], delimiter=sep), [])
+        i = ultima + 1
 
 
 def ler_csv(texto: str):
     todas = texto.lstrip("\ufeff").splitlines()
     linhas_brutas = todas[: TETO + 200]
     for sep in (";", ",", "\t"):
-        leitor = csv.reader(io.StringIO("\n".join(linhas_brutas)), delimiter=sep)
-        linhas = [(leitor.line_num, l) for l in leitor]
+        linhas = list(_registros(linhas_brutas, sep))
         for i, (_, l) in enumerate(linhas[:40]):
+            if l is None:
+                continue
             nomes = [re.sub(r"\s+", " ", simples(c)).strip(" *:") for c in l]
             onde = {k: next((nomes.index(n) for n in vs if n in nomes), None) for k, vs in COLUNAS.items()}
             if onde["data"] is None or (onde["valor"] is None and onde["credito"] is None and onde["debito"] is None):
@@ -183,10 +264,16 @@ def ler_csv(texto: str):
                 return x[n] if n is not None and n < len(x) else ""
 
             corpo = linhas[i + 1 :]
-            valores_com_sinal = any(_sinal(celula(x, "valor")) is not None and _centavos(celula(x, "valor")) for _, x in corpo)
-            com_sinal = valores_com_sinal or any(_centavos(celula(x, k)) for _, x in corpo for k in ("credito", "debito"))
+            inteiras = [x for _, x in corpo if x is not None and _data(celula(x, "data"))]
+            sinais = {_sinal(celula(x, "valor")) for x in inteiras if _centavos(celula(x, "valor"))}
+            usa_lado = any(_lado(celula(x, "sinal")) is not None or LETRA.search(celula(x, "valor")) for x in inteiras)
+            todo_lado_dito, algum_sinal = usa_lado or 1 in sinais, usa_lado or bool(sinais - {None})
+            debito_misto = len({_sinal(celula(x, "debito")) == -1 for x in inteiras if _centavos(celula(x, "debito"))}) > 1
             ls, saldo, fora = [], None, Descarte()
             for n, x in corpo:
+                if x is None:
+                    fora.linha("formato", n)
+                    continue
                 if not any(c.strip() for c in x):
                     continue
                 if len(ls) >= TETO:
@@ -198,7 +285,7 @@ def ler_csv(texto: str):
                     continue
                 s = _centavos(celula(x, "saldo"))
                 saldo = s if s is not None else saldo
-                v, conferir = _valor_da_linha(lambda k: celula(x, k), valores_com_sinal)
+                v, conferir, disse = _valor_da_linha(lambda k: celula(x, k), debito_misto)
                 descricao = re.sub(r"\s+", " ", celula(x, "descricao")).strip()
                 if simples(descricao).startswith("saldo"):
                     fora.linha("saldo", n)
@@ -206,26 +293,28 @@ def ler_csv(texto: str):
                 if v is None:
                     fora.linha("valor", n)
                     continue
-                com_sinal = com_sinal or _lado(celula(x, "sinal")) is not None
                 ls.append({"data": d, "descricao": descricao[:300], "valor_centavos": v, "id": celula(x, "id").strip()[:100] or None, "conferir": conferir})
+                _conferir_lado(ls[-1], disse, todo_lado_dito, algum_sinal, celula(x, "sinal"))
             if ls or fora.por:
                 for n in range(len(linhas_brutas) + 1, len(todas) + 1):
                     fora.linha("limite", n)
-                _marcar_sem_sinal(ls, com_sinal)
                 return _montar("csv", ls, fora, saldo_final_centavos=saldo)
     return None
 
 
 LINHA = re.compile(r"^\s*(\d{2}/\d{2}(?:/\d{2,4})?)\s+(.+?)\s+(-?\s?(?:R\$\s*)?-?[\d.]*\d,\d{2}\s*[-CD]?)(?:\s+(-?[\d.]*\d,\d{2}\s*[-CD]?))?\s*$", re.I)
-# Começa com data e termina com dinheiro: parece lançamento, mesmo se o resto não foi entendido.
-PARECE = re.compile(r"^\s*\d{2}/\d{2}.*\d,\d{2}\s*[-CD]?\s*$", re.I)
+# Começa com data e tem dinheiro: parece lançamento, mesmo se o resto não foi entendido.
+PARECE = re.compile(r"^\s*\d{2}[/.-]\d{2}\b.*\d[.,]\d{2}(?!\d)", re.I)
 
 
 def ler_texto(texto: str):
-    """Extrato em PDF: uma linha por lançamento, com data, histórico, valor e (às vezes) o saldo."""
+    """
+    Extrato em PDF: uma linha por lançamento, com data, histórico, valor e (às vezes) o saldo. Se nenhuma
+    linha com cara de lançamento foi entendida, volta sem lançamentos e com a lista das descartadas.
+    """
     t = simples(texto)
     ano = re.search(r"(?:periodo|extrato|de)\D{0,40}\d{2}/\d{2}/(20\d{2})", t) or re.search(r"\b(20\d{2})\b", t)
-    ls, saldo, fora, com_sinal = [], None, Descarte(), False
+    ls, saldo, fora, sinais, letras = [], None, Descarte(), [], False
     for n, linha in enumerate(texto.splitlines(), 1):
         # Um caractere por um: as posições da descrição valem na linha original.
         reta = linha.translate(MENOS)
@@ -249,11 +338,13 @@ def ler_texto(texto: str):
             continue
         s = _centavos((m[4] or "").replace(" ", ""))
         saldo = s if s is not None else saldo
-        com_sinal = com_sinal or _sinal(m[3].replace(" ", "")) is not None
+        sinais.append(_sinal(m[3].replace(" ", "")))
+        letras = letras or bool(LETRA.search(m[3]))
         ls.append({"data": d, "descricao": descricao[:300], "valor_centavos": v, "id": None, "conferir": None})
-    if not ls:
+    if not ls and not fora.por:
         return None
-    _marcar_sem_sinal(ls, com_sinal)
+    for x, s in zip(ls, sinais, strict=True):
+        _conferir_lado(x, s is not None, letras or 1 in sinais, any(y is not None for y in sinais))
     ag = re.search(r"\bag(?:encia|\.)?\s*:?\s*(\d[\d\-]{1,8})", t)
     ct = re.search(r"\b(?:conta(?: corrente)?|c/c|cc)\s*:?\s*(\d[\d.\-]{2,18})", t)
     return _montar("pdf", ls, fora, agencia=ag[1] if ag else None, conta=ct[1] if ct else None, saldo_final_centavos=saldo)

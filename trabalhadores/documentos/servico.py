@@ -123,15 +123,34 @@ def _vivos(uid: int) -> list:
     return r
 
 
+# Roda como root e troca de identidade antes de matar. O usuário efetivo é o da leitura: o sinal chega
+# a tudo o que é dela, e a mais ninguém. O real e o salvo são um número que não é de leitura nenhuma:
+# ela não tem como matar o matador antes. `kill(-1)` pega todos de uma vez, até quem está se recriando.
+MATADOR = """
+import os, sys
+u = int(sys.argv[1])
+os.setgroups([])
+os.setresgid(u, u, u)
+os.setresuid(u + 20_000, u, u + 20_000)
+try: os.kill(-1, 9)
+except ProcessLookupError: sys.exit(3)
+"""
+
+
 def acabar_com(uid: int):
-    """Mata tudo o que roda com o usuário da leitura. `kill -1`, com o próprio usuário, não deixa escapar quem trocou de grupo ou de sessão."""
+    """Mata tudo o que roda com o usuário da leitura, em qualquer grupo ou sessão. Só volta com todos mortos."""
     fim = time.monotonic() + 10
-    while _vivos(uid):
+    while True:
+        # 0: matou; 3: não havia ninguém. Outro código: o matador nem chegou a agir, e a lista sozinha não
+        # basta, porque quem se recria sem parar escapa dela.
+        agiu = subprocess.run([sys.executable, "-I", "-S", "-c", MATADOR, str(uid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode
+        sobraram = _vivos(uid)
+        if agiu in (0, 3) and not sobraram:
+            return
         if time.monotonic() > fim:
             # Não dá para garantir o próximo documento: este contêiner não serve mais.
-            print(json.dumps({"nivel": "erro", "tipo": "processo_sobrevivente"}), file=sys.stderr, flush=True)
+            print(json.dumps({"nivel": "erro", "tipo": "processo_sobrevivente", "sobraram": len(sobraram), "matador": agiu}), file=sys.stderr, flush=True)
             os._exit(70)
-        subprocess.run([*_usuario(uid), sys.executable, "-I", "-S", "-c", "import os; os.kill(-1, 9)"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         time.sleep(0.02)
 
 
@@ -162,6 +181,9 @@ def rodar(comando: list, pasta: str, ambiente: dict, uid, isolamento: str) -> by
     saida, passou = bytearray(), threading.Event()
 
     def matar():
+        # Depois de colhido, o número do grupo pode ser de outro.
+        if p.returncode is not None:
+            return
         try:
             os.killpg(p.pid, signal.SIGKILL)
         except ProcessLookupError:
@@ -238,6 +260,8 @@ def ler(pedido: dict, isolamento: str) -> dict:
         entrada = os.path.join(pasta, "entrada")
         baixar(url, entrada)
         if uid is not None:
+            # Ninguém espera a leitura chegar com o usuário dela.
+            acabar_com(uid)
             for x in (entrada, pasta):
                 os.chown(x, uid, uid)
         ambiente = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "HOME": pasta, "TMPDIR": pasta, "OMP_THREAD_LIMIT": "1"}

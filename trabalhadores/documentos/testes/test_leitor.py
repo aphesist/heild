@@ -86,12 +86,64 @@ def test_csv_sinal_escrito_no_valor_e_respeitado():
         assert _linhas(ler_csv(f"Data;Histórico;Valor\n02/10/2026;x;{menos}100,00\n03/10/2026;y;5,00\n")) == [(-10000, None), (500, None)], repr(menos)
     e = ler_csv("Data;Histórico;Valor;Tipo\n02/10/2026;a;-100,00;Crédito\n02/10/2026;b;+100,00;Débito\n02/10/2026;c;-100,00;Débito\n02/10/2026;d;100,00 D;C\n02/10/2026;e;30,00;Tarifa\n")
     # O valor diz uma coisa e a coluna diz outra: ninguém adivinha.
-    assert _linhas(e) == [(-10000, "sinal_contraditorio"), (10000, "sinal_contraditorio"), (-10000, None), (-10000, "sinal_contraditorio"), (3000, None)]
+    assert _linhas(e) == [(-10000, "sinal_contraditorio"), (10000, "sinal_contraditorio"), (-10000, None), (-10000, "sinal_contraditorio"), (3000, "sem_sinal")]
 
 
 def test_csv_colunas_separadas_e_estorno():
     e = ler_csv("Data;Histórico;Crédito;Débito\n02/10/2026;Estorno;-50,00;\n03/10/2026;Compra;;-150,00\n03/10/2026;Compra;;150,00\n04/10/2026;Venda;80,00;0,00\n05/10/2026;Os dois;10,00;4,00\n")
-    assert _linhas(e) == [(-5000, None), (-15000, None), (-15000, None), (8000, None), (600, "credito_e_debito")]
+    assert _linhas(e) == [(-5000, None), (-15000, "sinal_contraditorio"), (-15000, "sinal_contraditorio"), (8000, None), (600, "credito_e_debito")]
+    # Débito escrito de um jeito só, com ou sem o menos: é saída.
+    for d in ("150,00", "-150,00"):
+        assert _linhas(ler_csv(f"Data;Histórico;Crédito;Débito\n03/10/2026;a;;{d}\n03/10/2026;b;;{d}\n")) == [(-15000, None)] * 2
+
+
+def test_o_sinal_de_uma_linha_nao_vale_pelas_outras():
+    """Os casos da terceira revisão: cada linha diz o próprio lado, ou vai para conferência."""
+    # D/C com uma célula vazia, na coluna, na letra do valor e no PDF.
+    assert _linhas(ler_csv("Data;Histórico;Valor;D/C\n02/10/2026;a;10,00;D\n03/10/2026;b;1.500,00;\n04/10/2026;c;-3,00;\n")) == [(-1000, None), (150000, "sem_sinal"), (-300, None)]
+    assert _linhas(ler_csv("Data;Histórico;Valor\n02/10/2026;a;10,00 D\n03/10/2026;b;1.500,00\n04/10/2026;c;2,00 C\n")) == [(-1000, None), (150000, "sem_sinal"), (200, None)]
+    assert _linhas(ler_texto("02/10/2026 a 10,00 D\n03/10/2026 b 1.500,00\n04/10/2026 c 2,00 C\n")) == [(-1000, None), (150000, "sem_sinal"), (200, None)]
+    # Quem escreve o mais nas entradas tem de escrever em todas.
+    assert _linhas(ler_csv("Data;Histórico;Valor\n02/10/2026;a;+10,00\n03/10/2026;b;5,00\n")) == [(1000, None), (500, "sem_sinal")]
+    # Só o negativo marcado: sem sinal é entrada, se a descrição não disser o contrário.
+    e = "02/10/2026;Tarifa;-3,00\n03/10/2026;PIX enviado Ana;200,00\n04/10/2026;PIX recebido Bia;50,00\n05/10/2026;Estorno de compra;7,00\n06/10/2026;Cliente X;9,00\n07/10/2026;PIX recebido Caio;-8,00\n"
+    esperado = [(-300, None), (20000, "sinal_contraditorio"), (5000, None), (700, None), (900, None), (-800, "sinal_contraditorio")]
+    assert _linhas(ler_csv("Data;Histórico;Valor\n" + e)) == esperado
+    assert _linhas(ler_texto(e.replace(";", " "))) == esperado
+    assert _linhas(ler_csv("Data;Histórico;Valor;Tipo\n02/10/2026;a;-3,00;PIX\n03/10/2026;Ana;200,00;PIX enviado\n")) == [(-300, None), (20000, "sinal_contraditorio")]
+    # Débito positivo e negativo na mesma coluna: um dos dois pode ser estorno.
+    assert _linhas(ler_csv("Data;Histórico;Crédito;Débito\n02/10/2026;a;;150,00\n02/10/2026;b;;80,00\n03/10/2026;c;;-50,00\n03/10/2026;d;9,00;\n")) == [(-15000, "sinal_contraditorio"), (-8000, "sinal_contraditorio"), (-5000, "sinal_contraditorio"), (900, None)]
+
+
+def test_ofx_o_tipo_contradiz_o_valor():
+    def um(tipo, v):
+        return _linhas(ler_ofx(f"<OFX><STMTTRN><TRNTYPE>{tipo}<DTPOSTED>20261002<TRNAMT>{v}</STMTTRN></OFX>"))
+
+    assert um("DEBIT", "100.00") == um("payment", "100.00") == [(10000, "sinal_contraditorio")] and um("CREDIT", "-1.00") == [(-100, "sinal_contraditorio")]
+    assert um("DEBIT", "-100.00") == [(-10000, None)] and um("CREDIT", "1.00") == um("OTHER", "1.00") == um("XFER", "1.00") == [(100, None)]
+    assert um("DEBIT", "0.00") == [(0, None)]
+
+
+def test_mais_de_um_numero_na_celula():
+    assert _linhas(ler_csv("Data;Histórico;Valor\n02/10/2026;a;10,00 20,00\n03/10/2026;b;-1,00\n")) == [(1000, "mais_de_um_valor"), (-100, None)]
+    assert _linhas(ler_csv("Data;Histórico;Crédito;Débito\n02/10/2026;a;;10,00 / 20,00\n")) == [(-1000, "mais_de_um_valor")]
+    assert ler_ofx("<OFX><STMTTRN><DTPOSTED>20261002<TRNAMT>1.234,56 7,00</STMTTRN></OFX>")["descartadas"] == [{"motivo": "valor", "linhas": 1, "primeiras": [1]}]
+
+
+def test_aspas_abertas_nao_engolem_as_linhas_seguintes():
+    e = ler_csv('Data;Histórico;Valor\n02/10/2026;"PIX Ana;-10,00\n03/10/2026;b;-2,00\n04/10/2026;"c";-3,00\n05/10/2026;d;-4,00\n')
+    assert _linhas(e) == [(-200, None), (-300, None), (-400, None)] and e["descartadas"] == [{"motivo": "formato", "linhas": 1, "primeiras": [2]}]
+    # A descrição de duas linhas vale; a polegada no meio do texto não abre aspas.
+    e = ler_csv('Data;Histórico;Valor\n02/10/2026;"PIX\nAna; Maria";-10,00\n03/10/2026;TV 42";-2,00\n')
+    assert [(x["descricao"], x["valor_centavos"]) for x in e["lancamentos"]] == [("PIX Ana; Maria", -1000), ('TV 42"', -200)] and e["descartadas"] == []
+    # Aspas abertas em todas as linhas não custam mais que o arquivo.
+    e = ler_csv("Data;Histórico;Valor\n" + '02/10/2026;"x;-1,00\n' * 20_000)
+    assert e["lancamentos"] == [] and e["descartadas"][0]["linhas"] == 20_000
+
+
+def test_pdf_em_que_nada_foi_entendido_diz_o_que_havia(tmp_path):
+    assert ler_texto("02/10/2026 a 3x10,00 parcela\n04/10 boleto 3x10,00\nbom dia\n")["descartadas"] == [{"motivo": "formato", "linhas": 2, "primeiras": [1, 2]}]
+    assert ler_texto("bom dia\n") is None
 
 
 def test_arquivo_sem_nenhum_sinal_vai_todo_para_conferencia():

@@ -200,7 +200,7 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         conferir = sum(1 for x in extrato["lancamentos"] if x["conferir"])
         fora = sum(x["linhas"] for x in extrato["descartadas"] if x["motivo"] != "saldo")
         if conferir:
-            avisos.append(f"O arquivo não deixa claro o sinal de {conferir} lançamentos: confira")
+            avisos.append(f"O arquivo não deixa claro o sinal ou o valor de {conferir} lançamentos: confira")
         if fora:
             avisos.append(f"{fora} linhas do extrato não foram entendidas")
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8", errors="replace") as f:
