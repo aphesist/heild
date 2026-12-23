@@ -36,6 +36,8 @@ Branch `wf-qa-b`, a partir do `wireframe`, com o `wf-qa-a` junto (seletor de hor
 - **Borda esmaecida da `ListaRolavel`:** vem da `AreaRolagem` (`lib/esmaecer-rolagem.ts` e `index.css`), que esmaece só o lado que tem mais conteúdo. A ficha "Lista com teto" do Lab mostra 0, 1, 8 (teto exato), 9 e 200 itens; o `qa-financeiro-bpo` confere todos em claro, em escuro e no toque. No fim da lista, o dedo passa a rolar a página.
 - **Última linha cortada e rodapé:** havendo mais do que cabe, o teto recua até o último texto que cabe, que aparece esmaecendo, e o rodapé diz "8 de 200". A regra `rolagem-sem-esmaecido` do `lib/detector.cjs` passou a exigir conteúdo sob o esmaecido, e acusa a versão anterior da lista.
 - **Cenário de 0 itens:** as autorizações de Pix Automático saem dos contratos do cenário (antes, 41 fixas); com 0, a tela diz "nenhum cliente autorizou ainda".
+- **Resultado sem contratos (PR à parte):** sem nenhum contrato, receita, clientes, tabela por setor, custos variáveis, comissões e PLR ficam em zero, e cada card diz por quê. A prévia do orçado × realizado e "Antecipar lucros" esperam haver resultado. Contas, saldos, sócios, fechamentos e custo-hora ficam: são a estrutura do escritório.
+- **Textos de Cobranças:** saíram o "de exemplo" e os parênteses dentro de parênteses; a lixeira da régua de honorários e a da tabela de avulsos ficaram neutras, como nas outras listas.
 - **Botão apagado diz o que falta:** `Falta` (`financeiro/comum.tsx`) lista o que falta acima do botão; nos formulários longos o aviso fica junto do campo obrigatório. Campos que nasciam em vermelho (motivo, comprovante, dados do banco) agora mostram ajuda.
 - **Avisos flutuantes:** o `ui-lab-qa.cjs` espera os avisos pararem e, se dois aparecem sobrepostos, mede de novo. O cenário de 200 itens passou de 9 para 0.
 
@@ -79,3 +81,5 @@ A mudança no `ui-lab-qa.cjs` aumenta o que ele enxerga em **todos** os grupos: 
 O `qa-financeiro-bpo.cjs` cobre: vazio explicado em todas as abas, escritório sem contratos, 200 itens com teto de página, trabalhos simulados que terminam uma vez só, edição no lugar gravada e recusada com motivo, celular, formulários que não acusam ao abrir e resposta do contato no WhatsApp.
 
 No código final, com o `wireframe` em `cd9eff6` juntado, repeti: build, typecheck, os 18 roteiros (com o `s05b`), `qa-financeiro-bpo`, a prova de data, a ficha "Lista com teto" e as telas do grupo em claro, escuro e nos cenários de 0, 3, 15, 50 e 200 itens e de texto sem espaço, tudo com 0 achados. Horizonte, Membro, o cenário de texto longo, as outras fichas do Lab, o `qa-edicao` e o `qa-interface` são da rodada anterior à mudança da lista com teto.
+
+No PR do Resultado sem contratos, com o `wireframe` em `e2cac5c`: build, typecheck, os 18 roteiros, `qa-financeiro-bpo`, a prova de data e as telas do grupo com 0 itens e na demonstração, tudo sem falha.

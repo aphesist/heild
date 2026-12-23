@@ -310,7 +310,7 @@ export function ListaRegua({ politica, editavel }: { politica: PoliticaFinanceir
             {editavel && (
               <>
                 <Interruptor ocultarRotulo rotulo={`Passo ${rotuloDia(p.dias)} ativo`} ligado={p.ativo} onMudar={(v) => executar(() => mudar(p, { ativo: v }, v ? 'ligado' : 'desligado'))} />
-                <Button size="icon-sm" variant="ghost" className="text-destructive-text rounded-full" aria-label={`Tirar o passo ${rotuloDia(p.dias)} da régua`} onClick={() => executar(() => gravarRegua(politica, (r) => r.filter((x) => x.id !== p.id), `Régua: passo ${rotuloDia(p.dias)} retirado`), { sucesso: `Passo ${rotuloDia(p.dias)} tirado da régua`, desfazer: () => gravarRegua(politica, (r) => [...r, p], `Régua: passo ${rotuloDia(p.dias)} devolvido`) })}>
+                <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Tirar o passo ${rotuloDia(p.dias)} da régua`} onClick={() => executar(() => gravarRegua(politica, (r) => r.filter((x) => x.id !== p.id), `Régua: passo ${rotuloDia(p.dias)} retirado`), { sucesso: `Passo ${rotuloDia(p.dias)} tirado da régua`, desfazer: () => gravarRegua(politica, (r) => [...r, p], `Régua: passo ${rotuloDia(p.dias)} devolvido`) })}>
                   <TrashIcon />
                 </Button>
               </>
@@ -612,7 +612,7 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
               <Button
                 size="icon-sm"
                 variant="ghost"
-                className="text-destructive-text rounded-full"
+                className="rounded-full"
                 aria-label={`Excluir ${t.nome}`}
                 onClick={async () => {
                   if (!(await confirmar({ titulo: `Excluir ${t.nome} da tabela?`, descricao: 'Os avulsos já propostos não mudam.', acao: 'Excluir', perigo: true }))) return
