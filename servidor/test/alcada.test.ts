@@ -17,8 +17,10 @@ vi.mock('@/nucleo/permissoes/autorizar', async (original) => {
     },
   }
 })
-const { ferramentaDoCatalogo, podeAprovar } = await import('@heild/dominio')
+const { ErroAlcada, ferramentaDoCatalogo, podeAprovar } = await import('@heild/dominio')
 const { api, banco, chave, entrar, ferramenta, operacao } = await import('./ajuda.ts')
+
+const { operacoes } = await import('../src/executor/operacoes.ts')
 
 const app = api()
 const E = 'esc-andrade'
@@ -230,6 +232,42 @@ describe('decidir', () => {
     expect(ok.status, JSON.stringify(ok.corpo)).toBe(200)
     const [m] = await banco()`select count(*)::int as n from mensagem where escritorio_id = ${E} and corpo = 'Com a regra.'`
     expect(m!.n).toBe(1)
+  })
+
+  it('a própria operação pede alçada: o dono do integrante que pediu também fica fora', async () => {
+    const pagar = () => {
+      throw new ErroAlcada('conversa.responder', 'Precisa de alçada.', {}, { alcada: { papel_minimo: 'gestor', fora: [] }, resumo: 'Pagar' })
+    }
+    operacoes.set('teste.pagar', { nome: 'teste.pagar', repositorio: { pagar }, metodo: 'pagar' })
+    try {
+      const r = await operacao(app, token.u1!, { tipo: 'operacao', operacao: 'teste.pagar', argumentos: [{}] }, { integrante: 'i-atendimento' })
+      expect(r.status, JSON.stringify(r.corpo)).toBe(202)
+      const c = await cartao(r.corpo.cartao_id)
+      expect(c.argumentos.alcada.fora).toEqual(['u1'])
+      expect(c.pode_aprovar).toContain('u2')
+      expect(c.pode_aprovar).not.toContain('u1')
+    } finally {
+      operacoes.delete('teste.pagar')
+    }
+  })
+
+  it('com o custo restrito ao Administrador, a resposta da decisão não o mostra ao Gestor', async () => {
+    const custo = { centavos: 4321, maquina_seg: 60, passos: 1, poupadas_min: 5 }
+    const [inicio, fim] = [new Date(Date.now() - 7_200_000), new Date(Date.now() - 7_140_000)]
+    for (const id of ['ss-alcada-1', 'ss-alcada-2'])
+      await banco()`insert into sessao_trabalho (escritorio_id, id, ator_tipo, ator_id, usuario_dono_id, setor_id, rotulo, inicio, fim, origem, confianca, custo, anomalia)
+        values (${E}, ${id}, 'integrante', 'ig-fiscal', 'u2', 'contabil', 'Teste', ${inicio}, ${fim}, 'plataforma', 'automatica', ${banco().json(custo)}, ${banco().json({ motivo: 'longa' })})`
+    regra.exigem.add('timesheet.revisar_anomalia')
+    const centavos = async (id: string) => {
+      const p = await operacao(app, token.u1!, { tipo: 'operacao', operacao: 'sessoes.revisarAnomalia', argumentos: [id, 'mantida'] })
+      expect(p.status, JSON.stringify(p.corpo)).toBe(202)
+      const r = await decidir('u2', p.corpo.cartao_id)
+      expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+      return (r.corpo.linhas.sessao_trabalho as { id: string; custo?: { centavos?: number } }[]).find((x) => x.id === id)!.custo?.centavos
+    }
+    expect(await centavos('ss-alcada-1')).toBe(4321)
+    expect((await ferramenta(app, token.u1!, 'timesheet.configurar', { custo_hora_so_administrador: true })).status).toBe(200)
+    expect(await centavos('ss-alcada-2')).toBeUndefined()
   })
 
   it('o registro mudou: cancela, pede de novo como quem pediu e devolve o cartão novo', async () => {

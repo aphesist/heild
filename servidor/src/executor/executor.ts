@@ -119,11 +119,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
         return { status: 200, corpo }
       }
       const aplicado = await aplicar(tx, bs, p)
-      // As linhas que voltam a quem escreveu seguem a restrição do custo, como a sincronização.
-      if (aplicado.linhas.sessao_trabalho?.some((l) => l.custo)) {
-        const escopo = await escopoDaSessao(tx, p.sessao)
-        aplicado.linhas.sessao_trabalho = aplicado.linhas.sessao_trabalho.map((l) => projetarLinha(escopo, 'sessao_trabalho', l as Registro & Record<string, unknown>))
-      }
+      await restringirCusto(tx, p.sessao, aplicado.linhas)
       const corpo: RespostaOk = {
         resultado: 'ok',
         dados: resumirRetorno(retorno),
@@ -243,6 +239,13 @@ export interface Aplicado {
   removidas: Record<string, string[]>
   eventos: string[]
   versao: number | null
+}
+
+/** As horas que voltam a quem escreveu ou decidiu seguem a restrição do custo, como a sincronização. */
+export async function restringirCusto(tx: Tx, sessao: Sessao, linhas: Aplicado['linhas']) {
+  if (!linhas.sessao_trabalho?.some((l) => l.custo)) return
+  const escopo = await escopoDaSessao(tx, sessao)
+  linhas.sessao_trabalho = linhas.sessao_trabalho.map((l) => projetarLinha(escopo, 'sessao_trabalho', l as Registro & Record<string, unknown>))
 }
 
 /**

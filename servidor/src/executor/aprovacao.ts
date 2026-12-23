@@ -8,7 +8,7 @@ import { assinaturaConfere } from './assinatura.ts'
 import { naDecisaoDoCartao } from './cartao.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
 import { conferir, propostaDe, propostaDeFora, sessaoDaProposta } from './proposta.ts'
-import { aplicar, comoAContaVe, pedirAprovacao, type CartaoDeFora, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
+import { aplicar, comoAContaVe, pedirAprovacao, type CartaoDeFora, restringirCusto, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
 /**
  * `aprovacao.decidir` para os cartões do executor (encaixe 4 da B1; decisão do Enzo de 15/11/2026).
@@ -195,8 +195,9 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   }
   // Nem por um campo declarado a edição leva o ato para outro setor ou cliente: quem vê e quem decide saiu do alvo do cartão.
   if (diferenca) {
+    // É só conferência: o que a operação prepara no banco fica para a execução.
     const bs = new BancoServidor(s.claims.escritorio_id)
-    const e = await (deFora ? conferir : rodar)(tx, bs, pedidoDoIntegrante(comando, [])).then(() => null, (x: unknown) => x)
+    const e = await (deFora ? conferir : rodar)(tx, bs, { ...pedidoDoIntegrante(comando, []), validarApenas: true }).then(() => null, (x: unknown) => x)
     if (e && !(e instanceof ErroAprovacao)) throw e
     const alvo = alvoDaAcao(bs, String(c.ferramenta), e as ErroAprovacao | null)
     if (canonizar(soAlvo(alvo)) !== canonizar(soAlvo(a.alvo))) throw new ErroApi('CAMPO_NAO_EDITAVEL', { campo: 'argumentos_editados', mensagem: 'A correção levaria o pedido para outro setor ou cliente: recuse e peça de novo.' })
@@ -240,6 +241,7 @@ async function responder(
   r: { status: string; aplicados: (Aplicado | undefined)[]; retorno?: unknown; outra?: Record<string, unknown>; diferenca?: Record<string, unknown> | null; editados?: Record<string, unknown> | null },
 ): Promise<Resultado> {
   const tudo = juntar(...r.aplicados)
+  await restringirCusto(tx, s, tudo.linhas)
   const juntas = { ...tudo, linhas: comoAContaVe({ sessao: s }, tudo.linhas) }
   const corpo = {
     resultado: 'ok' as const,
@@ -337,7 +339,7 @@ async function exigirAlcada(tx: Tx, usuario_id: string, ferramenta: string, alvo
  */
 async function exigirPoderDeQuemDecide(tx: Tx, s: Sessao, p: Pedido): Promise<void> {
   try {
-    await rodar(tx, new BancoServidor(s.claims.escritorio_id), { ...p, sessao: s })
+    await rodar(tx, new BancoServidor(s.claims.escritorio_id), { ...p, sessao: s, validarApenas: true })
   } catch (e) {
     if (e instanceof ErroPermissao || (e instanceof ErroApi && e.negado)) throw new ErroApi('NEGADO', { mensagem: `Você não pode aprovar isto: ${(e as Error).message}` })
   }
