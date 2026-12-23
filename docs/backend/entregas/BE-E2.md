@@ -11,7 +11,7 @@ Fase F2 da `ARQUITETURA.md` e o "índice sem cópia" do `ARMAZENAMENTO.md` (seç
 | Índice sem cópia | Varredura da pasta do escritório, raio-X, versões, arquivos movidos e sumidos; cópia de processamento de 72 h, cópia de entrega de 7 dias, busca do original sob demanda, gravação em `Heild/Recebidos` e `Heild/Entregáveis` | `src/trabalhador`, `src/armazenamento` |
 | Leitor em Python | OCR em português, texto de PDF, extrato (OFX, CSV e PDF), XML de nota, miniatura. Tem teto de memória, CPU e tamanho; não executa nada do arquivo. Em produção é um serviço à parte, sem segredo (seção 8) | `trabalhadores/documentos` |
 | E-mail de saída | Interface com adaptador SES v2 e caixa de saída local em pasta | `src/email` |
-| App do cliente | Convite por link de uso único, login por pessoa, troca de empresa, pendências, pedidos, conversa, ciência, link compartilhado, zip do mês, aprovação de pagamento do BPO | `src/ferramentas/cliente.ts`, `src/ferramentas/bpo.ts`, `servidor/src/arquivos.ts` |
+| App do cliente | Convite por link de uso único, login por pessoa, troca de empresa, pendências, pedidos, conversa, ciência, link compartilhado, zip do mês. A aprovação de pagamento do BPO só funciona na demonstração (seção 2.3) | `src/ferramentas/cliente.ts`, `src/ferramentas/bpo.ts`, `servidor/src/arquivos.ts` |
 | Captura de downloads da extensão | `documento.preparar_envio` e `documento.registrar` aceitam o token de dispositivo, com o recorte da pessoa dona dele | `servidor/src/dispositivo.ts` |
 | Recorte de acesso | O que a pessoa do cliente lê e grava, por empresa, área e visibilidade, em todas as portas | `servidor/src/executor/recorte.ts` |
 
@@ -84,7 +84,7 @@ Os testes estão em `servidor/test/e2-segunda-revisao.test.ts`, `servidor/test/e
 | M2 | Nome do holerite na trilha da equipe | A abertura pelo cliente e a porta genérica gravam o setor DP; sem tipo conhecido, o evento não diz o nome |
 | M3 | Conta antiga sem `login_id` não conseguia ser convidada | Roteiro de ligação à mão na seção 8, com teste que segue os mesmos passos |
 | M4 | Cópia órfã sem prazo | A limpeza apaga o objeto e só então esquece a chave. Se o armazenamento falhar, a volta seguinte tenta de novo, e uma cópia que não sai não segura as outras. **Desvio:** a regra de ciclo de vida fica em `tmp/entrega/` e `tmp/leitura/`, e não em `tmp/processamento/`, onde pode estar o único exemplar de um arquivo que ainda não chegou à pasta do escritório |
-| M5 | Leitura pendente para sempre | Worker e serviço começam com uma leitura por vez. Leitor ocupado (503) devolve à fila sem gastar tentativa. O relógio retoma a leitura parada há meia hora, até 12 tentativas. Byte nulo e metade de par saem de toda a leitura |
+| M5 | Leitura pendente para sempre | Worker e serviço começam com uma leitura por vez. Leitor ocupado (503) devolve à fila sem gastar tentativa; fora do ar também (seção 2.3). O relógio retoma a leitura parada há meia hora, até 12 tentativas. Byte nulo e metade de par saem de toda a leitura |
 | M6 | O Gestor do BPO aprovava sem o cliente | Situação, aprovações, contas, total, prazo e cartão do lote só mudam pelas operações dele; a alçada vigente só muda pelo aceite do sócio. `pagamento_lote.aprovar` confere a alçada de cada pessoa, não só a lista que a tela montou |
 | Baixa | `registro_entrega` de holerite ia a toda a equipe | Só vai a quem lê folha e holerite |
 | Baixa | Quem foi chamado era comparado por nome exato | Vale o id da pessoa ou o nome sem acento e sem caixa. Com dois acessos de mesmo nome na empresa, ninguém aprova até o escritório corrigir |
@@ -104,10 +104,58 @@ Dois defeitos que a revisão não apontou, achados ao escrever os testes:
 - mudar os dados bancários de um fornecedor não mexe nas contas que já foram ao cliente nem as trava: esses dados não fazem parte da conta;
 - `bpo.lotes.recusar` e `expirar`, do repositório da tela, alcançam contas que já saíram do lote e estão em outro. O servidor ignora essas gravações; o conserto na tela é de quem mexe em `app/`;
 - não existe acesso ao app por empregado: quem tem a área `folha` vê os holerites de todos os empregados da empresa;
-- as quatro ferramentas de BPO decidem lotes que, fora da demonstração, ainda não têm como nascer. O cartão do lote é criado pela gravação do repositório (`app/src/nucleo/repositorios/bpo.ts`), que a trava da BE-SYNC recusa em produção. Falta a ferramenta que envia o lote para aprovação pelo executor, na entrega do BPO no servidor;
+- o que decide ou move dinheiro no BPO está desligado fora da demonstração (seção 2.3);
 - uma URL já emitida vale até 5 minutos depois de esconder o documento ou revogar o acesso. É do próprio S3: não há como cancelar;
 - se o processo cair entre gastar o convite e criar o login, o convite fica gasto: reenvie (`conta_cliente.reenviar_convite`);
 - na demonstração sem login, a tela do BPO continua usando a porta antiga, com o nome dito na chamada.
+
+## 2.3. Terceira leitura: achado → o que foi feito
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| 1 a 5, 10 a 12 | A aprovação de pagamento do BPO não fecha sem o servidor do BPO | **Desligada fora da demonstração, por decisão da coordenação.** Ver abaixo |
+| 6 | O modo de isolamento da produção não era testado no CI | O CI constrói a imagem de verdade e roda os testes do leitor dentro dela (`trabalhadores/documentos/testes/conteiner.sh`), como root, com o disco só de leitura e as capacidades lidas do `nuvem.yaml`. Depois sobe o serviço e confere que ele escolheu o modo `usuario`. O `cfn-lint` também entrou no CI |
+| 7 | Leitor fora do ar marcava documentos como falhos para sempre | Conexão que falha ou cai no meio, demora e resposta 5xx não gastam tentativa: o documento espera de 40 segundos a 1 hora, cada vez mais. Depois de umas seis horas aparece como `falhou` com `indisponivel: true`, e o relógio o devolve a `pendente`. A falha do próprio arquivo continua definitiva |
+| 8 | O extrato ainda adivinhava o sinal | A tabela de regras está abaixo |
+| 9 | Um arquivo que tomasse o leitor derrubava o serviço | O matador começa como root e só então assume a identidade da leitura para enviar o sinal, guardando como identidade própria um número que não é de leitura nenhuma: a leitura não consegue matá-lo. **Difere do sugerido** (matar os números da lista, um a um): quem cria filhos sem parar escapa de uma lista, e o sinal único pega todos de uma vez. Cada leitura também começa limpando o usuário que vai usar |
+| Testes | "Conta que foi ao cliente não muda" aceitava qualquer erro | Exige `422` e `REGRA_DE_NEGOCIO` em cada porta |
+| Testes | Um teste mudava a marca da pasta e não desfazia | As marcas voltam ao que eram depois de cada caso |
+| Testes | Nada acusava a falta do usuário descartável nem da conferência do dono | Três testes novos; cada um cai quando a proteção sai |
+| Testes | `pacotes/arquivos` dividia um banco | Nenhum teste de lá usa banco: o preparo saiu |
+| Ambiente | O preparo podia apagar um banco que não era dele | O banco da rodada tem nome sorteado, é criado sem apagar nada antes e some no fim. Se o nome já existe, a rodada para. A rodada interrompida à força deixa o banco dela para trás: apague à mão |
+| Plausível | O DNS da VPC não passa pelo grupo de segurança | Anotado no `nuvem.yaml` e na seção 8: falta um DNS Firewall antes de ligar |
+
+**Quando um lançamento do extrato vai para conferência** (`conferir`, e o valor nunca muda por causa disso):
+
+| Situação no arquivo | Marca |
+| --- | --- |
+| Nenhuma linha diz o lado | `sem_sinal` em todas |
+| Usa D/C (coluna ou letra no valor) ou escreve o `+`, e esta linha não diz | `sem_sinal` |
+| Só marca o negativo, e a descrição desta linha diz o contrário do valor ("PIX enviado" 200,00) | `sinal_contraditorio` |
+| Valor e coluna D/C discordam; o `TRNTYPE` do OFX discorda do valor | `sinal_contraditorio` |
+| A coluna de débito tem valores com e sem o menos: um deles pode ser estorno | `sinal_contraditorio` em todos os débitos |
+| Crédito e débito na mesma linha | `credito_e_debito` |
+| Mais de um número na célula (`10,00 20,00`) | `mais_de_um_valor`, com o primeiro |
+
+Limite: no arquivo que só marca o negativo, o valor sem sinal e com descrição neutra ("Cliente X" 9,00) é lido como entrada, sem marca. É assim que esses extratos são escritos; marcar tudo levaria todo crédito à conferência.
+
+Aspas abertas descartam só a linha delas, que aparece em `descartadas`. PDF em que nada foi entendido volta sem lançamentos e com a lista do que foi descartado.
+
+### BPO: o que está desligado em produção
+
+Com `HEILD_DEMONSTRACAO=0`, tudo que manda dinheiro à decisão, decide ou dá como pago responde `404 DEMONSTRACAO_DESLIGADA`, "O BPO financeiro no servidor ainda não está disponível.": as quatro ferramentas do cliente, `bpo.lotes.*`, `bpo.alcadas.*` e `bpo.contas.marcarPaga`. A recusa vem duas vezes (`servidor/src/executor/bpo.ts`): antes de rodar, pelo nome da operação, e antes de gravar, pelo que mudou na linha. A segunda cobre a escrita de tabela e o cartão aprovado: lote, alçada, conta que entra ou sai das etapas do cliente, modo de pagamento e teto do M2. O resto do BPO (capturar, conferir, fila de pedidos) continua. O teste está em `servidor/test/e2-producao.test.ts`.
+
+### O que a entrega do BPO tem de fechar
+
+O código da aprovação ficou. Antes de ligá-la em produção:
+
+1. O que o cliente aprova tem de incluir o destino do dinheiro: fornecedor e dados bancários vão à tela e entram na conferência da aprovação. Trocar o banco depois de aprovar invalida a aprovação, e a contraparte tem de bater com o fornecedor da conta.
+2. O aceite da alçada mostra o modo de pagamento e o teto, e exige o que foi visto. O M2 só liga por esse aceite, não pela ficha, e o lote não pode pedir um modo diferente do perfil.
+3. Sem alçada aceita pelo sócio, a dupla aprovação não pode depender de um campo que um Colaborador edita.
+4. As exceções de fornecedor alterado e de fracionamento passam a ser calculadas no servidor. Hoje só a tela as conhece.
+5. No M2, liberar não pode levar de volta a "liberada" uma conta já paga (`app/src/nucleo/repositorios/bpo.ts`, `liberar`).
+6. O lote precisa nascer por uma ferramenta do executor, com o cartão. Hoje quem cria o cartão é o repositório da tela.
+7. Os achados 10 a 12, de gravidade baixa, estão no registro da coordenação (plano 10).
 
 ## 3. Como rodar
 
@@ -127,13 +175,14 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 103 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 104 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 49 |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 71 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | 45, mais a subida do serviço |
 
 Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubuntu 24 o barra por padrão: libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (o CI já faz) ou instale o `bwrap`. Sem nenhum dos dois, o leitor funciona e avisa que não está isolado.
 
-Cada arquivo de teste do servidor roda num banco só dele, `<banco>__<arquivo>`, criado e apagado pela própria suíte. `HEILD_TESTE_BANCO=heild_teste_<nome>` troca o nome do modelo e deixa rodar partes da suíte ao mesmo tempo.
+Cada rodada do servidor cria um banco com nome sorteado (`heild_teste_<8 letras e números>`) e, a partir dele, um por arquivo (`<banco>__<arquivo>`). No fim apaga os que criou, e só eles. Várias rodadas podem correr ao mesmo tempo. `HEILD_TESTE_BANCO=heild_teste_<nome>` fixa o nome, que não pode existir.
 
 O teste de vazamento chama 31 combinações de ferramenta e id alheio, com três sessões: administrador de outro escritório, cliente de outro escritório e outro cliente do mesmo escritório. Confere que nada muda no banco e que a recusa é por dono, não por entrada malfeita.
 
@@ -200,7 +249,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Pendências | `pendencia.listar`, `.enviar`, `.nao_tenho`, `.ja_fiz`; a equipe confere com `pendencia.conferir` |
 | Pedidos e conversa | `pedido.abrir`, `.listar`, `.cancelar`, `.confirmar_implicito`, `servico_avulso.autorizar`, `conversa.responder` |
 | Guia paga | `guia.informar_pagamento` |
-| Aprovar pagamento (BPO) | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
+| Aprovar pagamento (BPO). **Só na demonstração**: em produção responde `DEMONSTRACAO_DESLIGADA`, e a tela deve esconder a ação | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
 | Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover` |
 | Extrato | `documento.obter` traz em `extrato` quantos lançamentos pedem conferência (`a_conferir`), o motivo em cada um (`conferir`) e as linhas que não entraram (`descartadas`). Mostre os três: um lançamento a conferir não deve virar baixa sozinho |
 | Zip do mês | `documento.baixar_mes` (`202` até ficar pronto) |
@@ -234,13 +283,14 @@ O bucket precisa de:
 
 ### O leitor em produção
 
-Contêiner próprio, do `trabalhadores/documentos/Dockerfile`. O Dockerfile **não foi construído aqui**, porque esta máquina não tem Docker; o serviço foi testado fora dele.
+Contêiner próprio, do `trabalhadores/documentos/Dockerfile`. A imagem é construída e testada a cada PR, com as capacidades e o disco do `nuvem.yaml`. Ainda não há registro de imagens nem publicação.
 
 A tarefa e a rede estão em `trabalhadores/documentos/nuvem.yaml` (CloudFormation, ECS Fargate). O modelo passa no `cfn-lint`, mas **não foi aplicado em conta nenhuma**.
 
 - Sem papel da AWS (`TaskRoleArn`), sem variável de segredo e sem acesso ao banco.
 - Entrada só do worker, na porta 8791. Saída só para o S3, para puxar a imagem e para gravar o log. O endpoint do S3 só deixa ler, e só de `tmp/` do nosso bucket.
 - Disco só de leitura. A única pasta gravável é `HEILD_LEITOR_PASTA` (`/trabalho`), em que só o serviço escreve; cada leitura fica na subpasta dela.
+- **Falta o DNS.** O grupo de segurança não filtra as consultas ao DNS da VPC: um leitor tomado poderia mandar para fora, em nomes consultados, o arquivo que está lendo. Antes de ligar, associe à VPC um DNS Firewall (Route 53 Resolver) que só resolva o S3, o ECR e os logs e bloqueie o resto. Ele vale para a VPC inteira, então o ideal é o leitor ter uma VPC só dele; por isso a regra não está no `nuvem.yaml`.
 - O serviço começa como root, com poucas capacidades, só para dar a cada leitura um usuário descartável e matar o que sobrar dele. O programa que abre o arquivo nunca roda como root. O log de subida diz o isolamento em uso: em produção, tem de ser `usuario` ou `usuario_e_espacos`.
 - `HEILD_LEITOR_HOSTS` é obrigatória: os endereços de onde ele aceita baixar, por exemplo `<bucket>.s3.sa-east-1.amazonaws.com`. Ele não segue redirecionamento e não registra a URL.
 - Opcionais: `HEILD_LEITOR_PORTA`, `HEILD_LEITOR_TEMPO_S`, `HEILD_LEITURAS_SIMULTANEAS`. `GET /saude` responde se está no ar.
@@ -273,7 +323,7 @@ Nada aqui rodou contra a AWS de verdade. Num bucket de ensaio, com arquivo fict�
 4. CORS a partir do app e de `chrome-extension://<id>`: conferir se o S3 aceita essa origem na regra e se devolve o cabeçalho.
 5. `GET` pré-assinado de um XML: o S3 não manda `x-content-type-options: nosniff`. Conferir se o arquivo baixa em vez de abrir; se abrir, servir por CloudFront com esse cabeçalho.
 6. Passados 5 minutos, a mesma URL dá 403.
-7. O leitor sobe com `nuvem.yaml`, lê pela URL e não alcança o banco, a internet, outro bucket nem o endereço de metadados (`169.254.169.254`). O log de subida diz `usuario` ou `usuario_e_espacos`.
+7. O leitor sobe com `nuvem.yaml`, lê pela URL e não alcança o banco, a internet, outro bucket nem o endereço de metadados (`169.254.169.254`). O log de subida diz `usuario` ou `usuario_e_espacos`. Dentro dele, um nome qualquer da internet não resolve (DNS Firewall).
 8. Convite de ponta a ponta com o Supabase do ensaio: conferir a busca do login por e-mail na API de administração, que só foi testada com uma imitação em memória.
 
 No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho `heild_interno.gancho_token` ligado no Supabase Auth, que agora põe `login_id` no token.
@@ -282,7 +332,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 
 **Depende de fora:**
 
-- O ensaio na AWS (seção 8) e a construção do contêiner do leitor.
+- O ensaio na AWS (seção 8), a publicação da imagem do leitor e o DNS Firewall da VPC dele.
 - A palavra do dono sobre a restrição de holerite e folha.
 - Ids da extensão publicada no Chrome e no Edge.
 - SES: a **saída do sandbox ainda não foi pedida**. Sem ela, o convite só chega a endereço verificado, e o critério "convite chegando a endereço não verificado" da E2 não fecha.
@@ -290,6 +340,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 
 **Fica para outra entrega:**
 
+- O BPO no servidor, com os requisitos da seção 2.3.
 - Conectores de Drive, OneDrive, Dropbox e o agente local. A interface está em `src/armazenamento/contrato.ts`; cada um se registra com `registrarConector`.
 - Tratar devolução e reclamação do SES (avisos por SNS).
 - Do grupo do app do cliente na `API_INTERNA` 6.6: agenda e reuniões, certificado e credenciais, serviços extras, financeiro com o escritório, `atendimento.avaliar`, `cliente.perfil_em`, `pessoa.listar_da_empresa`, `acesso.listar` e `preferencia.salvar`. São de outros domínios ou dependem deles.
@@ -308,7 +359,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `app/src/nucleo/permissoes/documentos.ts` (novo), `leitura.ts`, `index.ts` e `pacotes/dominio/src/leitura.ts` | **Exceção à regra de não mexer em `app/`**, por ordem da coordenação: quem lê documento de pessoal |
 | `pacotes/integrantes/src/assistente.ts` | O Assistente não abre documento que a pessoa não lê |
 | `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
-| `servidor/src/executor/aprovacao.ts` | O comando do cartão aprovado passa pelas mesmas travas de um pedido direto |
-| `servidor/test/preparar.ts`, `banco-por-arquivo.ts` (novo), `vitest.config.ts`, `tsconfig.json`, `package.json` | Um banco por arquivo de teste; nome por variável; o pacote novo |
+| `servidor/src/executor/aprovacao.ts` | O comando do cartão aprovado passa pela mesma porta e pelas mesmas travas de um pedido direto |
+| `servidor/test/preparar.ts`, `banco-por-arquivo.ts` (novo), `vitest.config.ts`, `tsconfig.json`, `package.json` | Um banco por rodada, com nome sorteado, e um por arquivo de teste; o pacote novo |
 | `servidor/contratos/*` | Gerados por `npm run contratos` |
-| `package.json`, `package-lock.json`, `.gitignore`, `.github/workflows/backend.yml` | Scripts, dependência entre pacotes, pasta `.heild/`, Tesseract e Python no CI |
+| `package.json`, `package-lock.json`, `.gitignore`, `.github/workflows/backend.yml` | Scripts, dependência entre pacotes, pasta `.heild/`, Tesseract e Python no CI; a imagem do leitor construída e testada, e o `cfn-lint` |
