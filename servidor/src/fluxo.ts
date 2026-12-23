@@ -5,7 +5,7 @@ import { escritoriosComPerfil, invalidarEscritorio, TABELAS_DO_PERFIL } from './
 import { config } from './config.ts'
 import { noEscritorio, paraJson, type Sql } from './banco/pg.ts'
 import { ErroApi } from './executor/erro.ts'
-import { escopoDaSessao } from './executor/sincronizar.ts'
+import { escopoDaSessao, marcaDaLinha } from './executor/sincronizar.ts'
 
 /**
  * O fluxo de mudanças (ARQUITETURA 6.3): `GET /v1/eventos/fluxo`, SSE.
@@ -19,7 +19,8 @@ import { escopoDaSessao } from './executor/sincronizar.ts'
  *   (classes 1 e 2) ou invalida o `useConsulta` (classe 3).
  * - Uma linha das tabelas do perfil invalida o cache do perfil daquele escritório, nesta
  *   instância e em todas as outras (cada uma lê a mesma cauda), e a sessão das conexões é
- *   remontada: quem perdeu o acesso deixa de receber, e a conta desativada é desligada.
+ *   remontada: quem perdeu o acesso deixa de receber, e a conta desativada é desligada. A que
+ *   continua recebe `acesso`: a tela sincroniza, e o servidor manda tudo de novo se o acesso dela mudou.
  *
  * A versão de uma linha é dada na escrita e a transação pode confirmar fora de ordem; por
  * isso a leitura olha também os últimos segundos e descarta o que já mandou.
@@ -151,21 +152,22 @@ export class Fluxo {
       for (const c of e.conexoes) c.escopo = await noEscritorio(this.sql, { sub: c.sessao.claims.sub, escritorio_id: esc }, (tx) => escopoDaSessao(tx, c.sessao))
     }
     for (const c of e.conexoes) {
-      const porTabela = new Map<string, { ids: string[]; versao: number; removidas?: true }>()
+      const porTabela = new Map<string, { ids: string[]; marcas?: string[]; versao: number }>()
       for (const m of mudancas) {
-        // Linha excluída: só o id vai (a linha não existe mais para conferir o setor).
+        // Linha excluída não diz mais de que setor era: vai a marca, que só reconhece quem tinha a linha.
         const removida = 'removida' in m
         const l = linhas.get(`${m.tabela}\u0000${m.id}`)
         if (!removida && (!l || !podeLerLinha(c.escopo, m.tabela, l))) continue
         const chave = removida ? `${m.tabela}\u0000-` : m.tabela
-        const g = porTabela.get(chave) ?? { ids: [], versao: 0, ...(removida ? { removidas: true as const } : {}) }
-        if (!g.ids.includes(m.id)) g.ids.push(m.id)
+        const g = porTabela.get(chave) ?? { ids: [], versao: 0, ...(removida ? { marcas: [] } : {}) }
+        const [lista, valor] = g.marcas ? [g.marcas, marcaDaLinha(m.tabela, m.id)] : [g.ids, m.id]
+        if (!lista.includes(valor)) lista.push(valor)
         g.versao = Math.max(g.versao, m.versao)
         porTabela.set(chave, g)
       }
       for (const [chave, g] of porTabela) {
         const tabela = chave.split('\u0000')[0]
-        escrever(c.resposta, `id: ${g.versao}\nevent: mudanca\ndata: ${JSON.stringify({ tabela, ids: g.ids, versao: g.versao, ...(g.removidas ? { removidas: true } : {}) })}\n\n`)
+        escrever(c.resposta, `id: ${g.versao}\nevent: mudanca\ndata: ${JSON.stringify({ tabela, ids: g.ids, versao: g.versao, ...(g.marcas ? { marcas: g.marcas } : {}) })}\n\n`)
         this.enviados++
       }
     }
@@ -175,6 +177,7 @@ export class Fluxo {
     try {
       c.sessao = await abrirSessao(this.sql, c.sessao.claims, c.integrante)
       c.escopo = await noEscritorio(this.sql, { sub: c.sessao.claims.sub, escritorio_id: c.sessao.claims.escritorio_id }, (tx) => escopoDaSessao(tx, c.sessao))
+      escrever(c.resposta, 'event: acesso\ndata: {}\n\n')
     } catch {
       // Conta desativada ou sem acesso: o fluxo fecha (o navegador volta a entrar e recebe o erro).
       this.fechar(c)

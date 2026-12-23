@@ -112,10 +112,10 @@ E do que é dele, só o que é para ele (`projetarParaOCliente`):
 
 - `tarefa`: só o pedido dele e o que se espera dele, com título, situação, prazos e o que falta. A descrição interna, o responsável, o risco e o checklist não saem.
 - `conversa`: sem resumo, etiquetas nem responsável. `bpo_item_fila`: só a compartilhada. `notificacao`: só a dirigida à pessoa.
-- `extras` nunca sai (é onde a tela guarda anotação e ficha), nem a régua e o histórico da cobrança, nem as horas do BPO.
+- `extras` não sai, salvo cinco chaves (é onde a tela guarda anotação e ficha), nem a régua e o histórico da cobrança, nem as horas do BPO.
 - Também não vão: o cadastro do integrante, a configuração do escritório, o motivo interno da nota e onde o arquivo mora (`caminho`, `backend_id`). A tarefa parada num órgão não aparece como pendência dele.
 - `documento.visivel_ao_cliente` é da BE-E2.
-- **O ponto único do recorte por campo é `projetarLinha`, em `app/src/nucleo/permissoes/leitura.ts`** (lista em `CAMPOS_DO_CLIENTE`), usado pelo `sincronizar`, pelo SSE, pela leitura tipada e pela resposta da escrita. Hoje a lista é fechada em `tarefa`, `conversa` e nas outras que estão nela; nas demais, `INTERNOS` tira o que é interno. Combinado com a BE-E2: ao trazer o `backend`, ela põe os campos dela em `CAMPOS_DO_CLIENTE` para todas as tabelas, `INTERNOS` some e campo novo passa a nascer oculto.
+- **O ponto único do recorte por campo é `projetarLinha`, em `app/src/nucleo/permissoes/leitura.ts`** (lista em `CAMPOS_DO_CLIENTE`), usado pelo `sincronizar`, pelo SSE, pela leitura tipada e pela resposta da escrita. A lista é do que vai, em toda tabela que o cliente lê: campo novo nasce oculto (seção 7).
 
 **Campos** que somem da linha (vêm nulos): `bpo_perfil.honorario`, `bpo_volume.extra_valor`, `subinquilino.honorario_mes` e o crédito do SLA fechado, para quem não gere o BPO; `subinquilino.margem`, para quem não é Administrador (09, R8; 10, 5.4). Vale no `sincronizar` e na resposta da escrita.
 
@@ -127,7 +127,8 @@ E do que é dele, só o que é para ele (`projetarParaOCliente`):
 | --- | --- | --- |
 | `escritorio`, `assinatura`, `setor`, `usuario`, `integrante` | toda a equipe; o cliente recebe para montar a tela (da conta, só nome e papel) | decisão de 15/11/2026 |
 | `vinculo_setor`, `excecao_tela`, `carteira_cliente`, `convite` | toda a equipe | idem |
-| `pessoa`, `identidade`, `registro_tela` (demais), `item_fila` | toda a equipe | `item_fila` vai sem o `resumo`: ele repete a frase e os valores do cartão, e o item não diz de que setor é. A leitura por setor e cliente fica para a segunda leva |
+| `pessoa`, `identidade`, `registro_tela` (demais) | toda a equipe | |
+| `item_fila` | setor e cliente da execução ou do cartão; sem os dois, toda a equipe | sem o `resumo` (seção 7) |
 | `cliente`, `versao_perfil` | carteira | |
 | `obrigacao` | setor da linha; sem setor, toda a equipe | |
 | `documento`, `registro_entrega` | `documento.listar`: só a carteira | documento de folha chega ao Membro do Fiscal com o cliente: a decidir com a BE-E2 |
@@ -280,6 +281,8 @@ Quem pediu não decide: isso já vale para esse cartão.
 | --- | --- | --- | --- |
 | `20261115180000_s06b_lancamento_manual` | falta aplicar | é do `wireframe`: conferir com ele | veio com o merge |
 | `20261222090000_sync_cartao` | falta aplicar | **nunca** | no PROD a demonstração grava cartão já decidido direto no banco |
+| `20261222090001_sync_em_restauracao` | falta aplicar | não | só acrescenta a função que as migrações das trilhas usam |
+| `20261223090000_sync_restauracao` | falta aplicar | **nunca** | no PROD a tela restaura a demonstração como `authenticated`, e ela tira isso |
 | `20261222120000_e4b_agente`, `20261222170000_abertos_fontes` | faltam aplicar | não | são do agente local e das fontes públicas, que só o servidor usa |
 
 Nada se aplica na nuvem sem a autorização do dono. A `20261222090000` foi editada no lugar durante este PR: ela nunca entrou no `backend`, e só bancos locais descartáveis, recriados a cada rodada, tiveram a versão antiga. Depois do merge, mudança nela é migração nova.
@@ -292,7 +295,7 @@ Ela mudava a tarefa de outro cliente e recebia a linha de volta. Agora a autoriz
 - Registro novo tem de dizer que é da empresa dela.
 - `validar_apenas` passa pela mesma conferência, a do cliente e a do cartão: antes respondia "validado" para o que seria recusado.
 
-A mensagem com um integrante não muda de conversa, e a do Assistente só o dono altera: trocar a chave abria a conversa particular de outra pessoa. Na demonstração, a do time de outro setor ainda se altera pela porta genérica, porque o motor simulado escreve nela em nome da pessoa da sessão. Fora dela, nenhuma porta escreve nessa tabela.
+A mensagem com um integrante não muda de conversa, e a do Assistente só o dono altera: trocar a chave abria a conversa particular de outra pessoa. Fora da demonstração, nenhuma porta escreve nessa tabela.
 
 O nome da pessoa vai no token: na demonstração a tela passou a mandá-lo, porque é ele que está na lista do lote.
 
@@ -321,34 +324,68 @@ Testes: `servidor/test/porta-generica.test.ts`, 10 casos. Um percorre todas as t
 - Na demonstração, `cartao.criar` ainda aceita `pode_aprovar` e `pedido_por_*` de quem chama: são os cartões simulados da tela, que não guardam ação. Fora dela é recusado.
 - Na demonstração, `notificacao.criar` publica aviso para qualquer pessoa (é assim que a tela avisa). A ferramenta é tipada, mas não confere quem publica.
 - `motor.ts` não confere `ex.cartao_id = c.id` ao decidir `orcamento` e `escolha_responsavel`. Com `execucao_id` imutável não há como desviar, mas a conferência cabe à trilha do motor.
-- `HEILD_DEMONSTRACAO` tem de estar escrita (`0` ou `1`) quando a API atende a rede ou há banco em outra máquina, projeto Supabase ou `NODE_ENV=production`: sem ela o servidor não sobe. Só a própria máquina assume demonstração. A linha de partida diz o modo. Teste em `servidor/test/config.test.ts`.
+- `HEILD_DEMONSTRACAO` tem de estar escrita (`0` ou `1`) quando a API atende a rede ou há banco em outra máquina, projeto Supabase ou `NODE_ENV` de produção: sem ela o servidor não sobe. Só a própria máquina assume demonstração. A linha de partida diz o modo. Teste em `servidor/test/config.test.ts`.
 
-## 7. O que falta: a segunda leva da revisão independente
+## 7. A segunda leva da revisão independente
 
-Vem no PR seguinte, neste branch. **Precisa estar fechada antes de qualquer sessão de cliente ou dado real.**
+Fechada antes de qualquer sessão de cliente ou dado real, menos o que está em "O que ainda falta".
 
-1. `participacao.criar`: só quem participa ou criou acrescenta alguém; conversa `pessoal` não aceita terceiro.
-2. O delta e o SSE entregam o id do que a pessoa não pode ler. Hoje um teste de `sigilo-leitura` afirma esse comportamento e vai mudar junto.
-3. O recorte de colunas do cliente vira lista do que vai, em toda tabela, com a BE-E2 dentro de `projetarLinha`. Hoje ainda saem `cobranca.motivo`, `regua_pausa_motivo`, `contrato_honorarios.encerrado_motivo`, rascunhos e documento não visível.
-4. Quem perde setor, carteira ou exceção continua com os dados no navegador até recarregar.
-5. `tela.lembrar` e `tela.esquecer` sem autorização; `notificacao.criar` aceita do cliente um aviso `sistema`; `versao_perfil.honorario` chega a quem tem a carteira.
-6. **`heild.em_restauracao()`**, no lugar da marca `heild.restaurando`: qualquer SQL com o papel da API liga a marca e passa pelos gatilhos de "nada se apaga". A função só diz sim ao dono do banco. **As trilhas usam a função, nunca a marca crua.** São 48 usos em 7 migrações.
-7. **`restaurar_demonstracao()`** recusa no banco fora da demonstração, por uma marca que só o dono grava, e deixa de ser chamável por `authenticated`.
-8. Cartão já decidido: com a marca ainda dá para trocar argumentos, hash, `resposta` e `argumentos_editados`, e `extras` muda até sem ela. O cartão simulado do chat grava `argumentos` antes de decidir.
-9. Nomes repetidos no catálogo (`conta_pagar.capturar`, `conta_pagar.cancelar`, `conciliacao.confirmar`, do escritório e do BPO): a regra por titular, com teste dos dois.
-10. `execucao.obter` devolve o custo a quem não vê custo. Tabela interna só com a visão compacta.
-11. O preparo dos testes de B2 e B3 apaga um banco de nome fixo: adotar o nome sorteado da BE-E2 (#68).
-12. Tela: `bpo.lotes.recusar` e `expirar` alcançam conta que já está em outro lote (achado da BE-E2). A linha `ausente` do Timesheet, sem o motivo, não pode ser descartada no navegador (BE-E7A).
-13. O cliente muda qualquer campo da tarefa que ele lê, inclusive o prazo legal do próprio pedido. A tela não usa.
-14. `notificacao`: a pessoa do cliente só lê a de tipo `pessoa` com o `cliente_id` dela (já vale; falta o teste próprio). Duas pessoas da mesma empresa ainda leriam o aviso uma da outra: a sessão do cliente precisa trazer o `pessoa_id`. `todos` é a equipe inteira e não abre para o cliente.
-15. `item_fila` lido pelo setor e pelo cliente da execução ou do cartão, no lugar de toda a equipe sem o `resumo`.
-16. Na demonstração, a mensagem do time de outro setor se altera pela porta genérica, e a tela regrava o resumo do cartão num evento solto (`agente-s02.ts`, `loja.tsx`): mandar setor e cliente no `registrar`.
-17. O cartão de `conversa.responder` nasce sem alvo (só o Administrador e o dono o veem), e o evento `mensagem.criar` sai sem alvo com o começo do corpo. A alinhar com a BE-E6.
-18. A bolha fica em "Buscando o cartão…" para sempre se o cartão não chega: limite de tempo e texto final.
-19. `pessoa.criar` está exposta ao cliente e é sempre recusada: tirar a exposição ou declarar. `NODE_ENV=prod` não conta como produção.
-20. O teste "a tabela interna… por nenhum outro caminho" aceita qualquer 4xx na escrita e só confere `dispositivo_agente` na leitura por ferramenta.
+### O que cada conta deixou de alcançar
 
-A edição guardada à parte no motor é da BE-MCP, no #58.
+| Assunto | Agora |
+| --- | --- |
+| `item_fila` | O banco grava `setor_id` e `cliente_id` em cada item, pela execução, pelo cartão ou pelo setor do integrante, e a leitura segue os dois. O `resumo` continua sem sair: o cartão que ele repete pode ser mais restrito que o setor |
+| `notificacao` do cliente | Só a de tipo `pessoa` com a empresa dela. Com `destinatario_ids`, só para quem está na lista: a sessão traz `pessoa_id`. No login de verdade quem preenche é a BE-E2 (`login_cliente.pessoa_id`); sem ele, o aviso nominal não chega. `todos` é a equipe |
+| Colunas do cliente | `CAMPOS_DO_CLIENTE` virou a lista do que vai, em toda tabela que ele lê; `INTERNOS` acabou. Coluna nova nasce oculta e tabela sem lista falha no teste. Lista que não vai chega vazia, porque a tela a percorre |
+| Linhas do cliente | Não recebe documento que não está visível (salvo o que ele mandou), nem contrato, cobrança e nota em preparo |
+| `extras` do cliente | Só o tipo do pedido e quatro chaves do BPO que o app dele mostra |
+| Escrita do cliente | Na tarefa que lê, muda só o andamento, não prazo, título nem responsável. Não cria aviso `sistema`. De `registro_tela`, só o que começa com `s10:` |
+| `versao_perfil.honorario` | Só quem lê contratos |
+| `execucao.obter` | Custo, total e por passo, só para o Administrador e o Gestor do setor |
+| Tabela interna | Pela ferramenta própria, só a visão compacta, também com `visao: 'tela'` |
+| Conversa interna | Entra quem a conversa chama: quem criou ou participa. A pessoal é só dos dois. Quem criou vem da sessão e não muda. Canal continua aberto |
+| Mensagem com o time | Só altera quem lê a conversa daquele setor, também na demonstração |
+| Lote do BPO | Aprovar, recusar, liberar e expirar só alcançam a conta que ainda está no lote |
+
+### O id do que a pessoa não lê
+
+- **`removidas`, na sincronização, e a exclusão no SSE levam uma marca:** o SHA-256 da tabela e do id. O navegador compara com as linhas que já tem. A resposta de uma escrita continua com o id, porque ali é o que a própria pessoa apagou.
+- `eventos` e `evento_id` só voltam a quem pode ler o evento. O app do cliente recebe a lista vazia.
+- **Limite:** a marca não é segredo. Quem adivinhar um id confirma que a linha saiu, e a quantidade de marcas aparece.
+
+### Quem perde o acesso com a página aberta
+
+Setor, carteira, exceção, papel ou conversa de que saiu: nenhuma linha muda, então o delta não tinha o que tirar. Agora o SSE manda `acesso`, a tela sincroniza, e o servidor devolve tudo com `completa: true` quando o acesso da pessoa mudou depois da versão dela. A fila de escritas vai antes, e nem o histórico que estava no cache fica. Exclusão de vínculo não diz de quem era: nesse caso o escritório inteiro relê, uma vez.
+
+### Restauração e a marca
+
+- **`heild.em_restauracao()`** está pronta. **As trilhas usam a função nos gatilhos delas, nunca `heild.restaurando`.** Ela exige a marca e o dono do banco: o login da API pode ligar a marca que nada muda. O teste falha se um gatilho citar a marca.
+- **`restaurar_demonstracao()`** recusa sem a linha em `heild_interno.ambiente`, que só o dono grava. `npm run migrar` grava conforme `HEILD_DEMONSTRACAO`; na nuvem, `aplicar-projeto --aplicar --demonstracao`. Só o login da API a chama.
+- Em projeto de demonstração já migrado, falta gravar a marca antes de semear. O `backend-nuvem.yml` só a grava quando roda com `HEILD_TESTE_REMOTO_MIGRAR=1`.
+
+### Catálogo
+
+Os três nomes repetidos ficaram com o Financeiro do escritório; o BPO usa `bpo.conta.capturar`, `bpo.conta.cancelar` e `bpo.conciliacao.confirmar`, que já existiam. Antes valia a última declaração, e a operação do BPO era autorizada e lida pelo Financeiro. Nome repetido agora impede o app e o servidor de subir. Isso achou um quarto, `integrante.configurar`: ficou a declaração que já valia. **Trilha que declara ferramenta com nome já usado vai ver esse erro no merge.** `pessoa.criar` saiu do app do cliente, onde era sempre recusada.
+
+### Cartão já decidido
+
+A resposta e a edição guardadas não mudam mais, nem com a marca da decisão. `extras` do cartão que guarda uma ação só muda por quem decide.
+
+### Outros
+
+- O cartão e o evento de `conversa.responder` levam o setor e o cliente da conversa. O registro que a tela faz ao decidir um cartão leva os do cartão.
+- "Buscando o cartão…" para em 20 segundos e diz onde procurar.
+- `NODE_ENV` que começa com `prod` conta como produção.
+- O preparo da B2 e da B3 cria um banco de nome sorteado e apaga só ele. Duas rodadas ao mesmo tempo não se encontram.
+
+### O que ainda falta
+
+1. **Espera longa do motor (pedido da BE-E4A): depende do #58.** A decisão de repetir está em `motor.ts` (`tratarErroDePasso`), não em `fila.ts`, e o #58 mexe ali. Proposta: erro `INDISPONIVEL` com nada enviado devolve o passo à fila com 5, 15 e 60 minutos, depois de hora em hora, até o prazo que o procedimento informar. Qualquer outro erro, e o que já saiu, seguem como hoje.
+2. **Argumentos e hash do cartão já decidido** ainda mudam com a marca da decisão, porque é assim que o motor grava a edição. Fecha com a edição à parte da BE-MCP (#58).
+3. **Cartão simulado do chat** grava os argumentos antes de decidir. Só na demonstração.
+4. **Linha `ausente` do Timesheet** (BE-E7A): chega reduzida, sem o motivo, e o navegador não pode descartá-la. Conferir quando o #66 entrar.
+5. **`DECIDEM`** ganha `arquivos.pagamentoLoteAprovar` e `arquivos.pagamentoLoteRecusar` quando o #68 entrar.
+6. **Aviso publicado na demonstração** continua aceito para qualquer pessoa: é assim que a tela avisa.
 
 ## 8. Desvios e propostas (para a coordenação)
 

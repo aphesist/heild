@@ -331,7 +331,7 @@ let pagina = null
 
   /* ---------- 9. Sigilo: cada conta recebe só o que pode ler, e a tela dela abre inteira ---------- */
   const FIN = ['contrato_honorarios', 'item_contrato', 'cobranca', 'parcela', 'recebimento', 'conta_pagar', 'lancamento', 'conta_bancaria', 'fechamento_financeiro']
-  const comoConta = async (nome, modulos) => {
+  const comoConta = async (nome, modulos, depois) => {
     const c2 = await b.newContext({ viewport: { width: 1440, height: 900 } })
     const q = await c2.newPage()
     const errosDela = []
@@ -366,8 +366,9 @@ let pagina = null
       textos[m] = await q.locator('main').first().innerText()
     }
     await q.screenshot({ path: `${out}/api-sigilo-${nome.source.toLowerCase()}.png` })
+    const resultado = depois ? await depois(q) : undefined
     await c2.close()
-    return { errosDela, recebidas: [...recebidas].sort(), temFinanceiro, textos }
+    return { depois: resultado, errosDela, recebidas: [...recebidas].sort(), temFinanceiro, textos }
   }
   const rafael = await comoConta(/Rafael/, ['Painel', 'Timesheet'])
   ok(rafael.recebidas.length === 0 && !rafael.temFinanceiro, `o Colaborador do Fiscal não recebe nada do Financeiro (${rafael.recebidas.join(', ') || 'nenhuma tabela'})`)
@@ -375,6 +376,22 @@ let pagina = null
   const joao = await comoConta(/João/, ['Financeiro', 'Timesheet'])
   ok(joao.recebidas.join() === 'contrato_honorarios,item_contrato', `quem tem a exceção dos honorários recebe só os contratos (${joao.recebidas.join(', ')})`)
   ok(/R\$/.test(joao.textos.Financeiro) && joao.errosDela.length === 0, `e a aba Contratos abre com os valores${joao.errosDela.length ? `: ${joao.errosDela[0]}` : ''}`)
+
+  /* ---------- 8. Quem perde o acesso com a página aberta ---------- */
+  await sql`insert into vinculo_setor (escritorio_id, id, usuario_id, setor_id, modo, vigente_de) values (${ESC}, 'vs-tela-perde', 'u7', 'dp', 'execucao', '2026-01-01') on conflict do nothing`
+  const [tarefaDp] = await sql`select titulo from tarefa where escritorio_id = ${ESC} and setor_id = 'dp' and status not in ('concluida', 'cancelada') and arquivado_em is null order by id limit 1`
+  const perdeu = await comoConta(/Rafael/, ['Painel'], async (q) => {
+    const noNavegador = () => q.evaluate((t) => Object.values(window.localStorage).some((v) => v.includes(t)) || document.body.innerText.includes(t), tarefaDp.titulo)
+    const releu = q.waitForResponse(async (r) => /\/v1\/sincronizar.*desde=/.test(r.url()) && r.ok() && (await r.json()).completa === true, { timeout: 20000 })
+    await sql`delete from vinculo_setor where escritorio_id = ${ESC} and id = 'vs-tela-perde'`
+    await sql`insert into remocao (escritorio_id, tabela, id) values (${ESC}, 'vinculo_setor', 'vs-tela-perde')`
+    await sql`update usuario set nome = nome where escritorio_id = ${ESC} and id = 'u7'`
+    const r = await (await releu).json()
+    await q.waitForTimeout(1500)
+    return { doDp: r.tabelas.tarefa.filter((t) => t.setor_id === 'dp').length, resta: await noNavegador() }
+  })
+  ok(perdeu.depois.doDp === 0 && !perdeu.depois.resta, 'tirado do DP com a página aberta: a tela relê tudo e o que era do DP sai dela')
+  ok(perdeu.errosDela.length === 0, `e a página continua sem erro${perdeu.errosDela.length ? `: ${perdeu.errosDela[0]}` : ''}`)
 
   ok(erros.length === 0, `sem erros no console${erros.length ? `: ${erros.slice(0, 3).join(' | ')}` : ''}`)
   console.log(`\n${falhas} falha(s)`)

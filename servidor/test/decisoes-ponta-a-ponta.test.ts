@@ -77,12 +77,12 @@ describe('aprovar com alteração acorda o integrante (gatilho 18)', () => {
     expect(m).toMatchObject({ pedido_por_id: 'i-atendimento', status: 'pendente', argumentos: { valor: { comentario, decisao: 'editado_e_aprovado' } } })
     // A lição repete o comentário: o cartão diz o setor, e só o Atendimento (e o Administrador) o recebe.
     expect(m!.extras).toMatchObject({ setor: 'gestao_atendimento' })
-    for (const [u, recebe] of [['u1', true], ['u4', true], ['u3', false], ['u8', false]] as const) {
+    for (const [u, recebe] of [['u1', true], ['u4', true], ['u3', false], ['u7', false], ['u8', false]] as const) {
       const { tabelas } = (await app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${await entrar(app, { escritorio_id: ESC, usuario_id: u })}` } })).json()
       expect(tabelas.cartao_aprovacao.some((c: { id: string }) => c.id === m!.id), u).toBe(recebe)
-      // O recado com o valor antigo e o novo não vai a ninguém.
+      // O recado com o valor antigo e o novo não vai a ninguém; que ele existe, só o setor da conversa (Fiscal) sabe.
       const recados = tabelas.item_fila.filter((i: { tipo: string }) => i.tipo === 'aprovacao_editada')
-      expect(recados.length, u).toBeGreaterThan(0)
+      expect(recados.length > 0, u).toBe(['u1', 'u7'].includes(u))
       expect(recados.some((i: object) => 'resumo' in i), u).toBe(false)
     }
   })

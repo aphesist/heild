@@ -45,7 +45,7 @@ export const ferramentas: Ferramenta[] = [
   f('cliente.mudar_estado', 'plataforma', 'executar', 'geral', { papel_minimo: 'gestor' }),
   f('cliente.arquivar', 'plataforma', 'executar', 'geral', { papel_minimo: 'gestor' }),
   f('cliente.fundir', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
-  f('pessoa.criar', 'plataforma', 'executar', 'geral', { exposta_ao_cliente: true }),
+  f('pessoa.criar', 'plataforma', 'executar', 'geral'),
   f('pessoa.atualizar', 'plataforma', 'executar', 'geral'),
   // Tarefas (cada transição é ferramenta própria, 4.8)
   f('tarefa.listar', 'painel', 'ler', 'alvo'),
@@ -93,7 +93,6 @@ export const ferramentas: Ferramenta[] = [
   f('evento.listar', 'plataforma', 'ler', 'geral'),
   // Integrantes e chat
   f('integrante.enviar_mensagem', 'agentes', 'executar', 'geral'),
-  f('integrante.configurar', 'agentes', 'executar', 'geral', { papel_minimo: 'administrador' }),
   f('integrante.trabalhar', 'agentes', 'executar', 'geral'),
   // Comunicação interna (11): sem excluir
   f('mensagem_interna.enviar', 'plataforma', 'executar', 'geral'),
@@ -180,9 +179,7 @@ export const ferramentas: Ferramenta[] = [
   f('erp.conectar', 'bpo', 'executar', 'bpo_financeiro', { gestao: true }),
   f('erp.sincronizar', 'bpo', 'executar', 'bpo_financeiro'),
   f('banco.conectar', 'bpo', 'executar', 'bpo_financeiro', { gestao: true }),
-  f('conta_pagar.capturar', 'bpo', 'executar', 'bpo_financeiro'),
   f('conta_pagar.conferir', 'bpo', 'executar', 'bpo_financeiro'),
-  f('conta_pagar.cancelar', 'bpo', 'executar', 'bpo_financeiro', { exige_aprovacao: 'se_integrante' }),
   f('conta_receber.baixar', 'bpo', 'executar', 'bpo_financeiro'),
   f('fornecedor.criar', 'bpo', 'executar', 'bpo_financeiro'),
   f('fornecedor.alterar_dados_bancarios', 'bpo', 'executar', 'bpo_financeiro', { irreversivel: true, exige_aprovacao: 'sempre' }),
@@ -198,7 +195,6 @@ export const ferramentas: Ferramenta[] = [
   f('fila.reatribuir', 'bpo', 'executar', 'bpo_financeiro', { gestao: true }),
   f('rotina.marcar', 'bpo', 'executar', 'bpo_financeiro'),
   f('rotina.configurar', 'bpo', 'executar', 'bpo_financeiro', { gestao: true }),
-  f('conciliacao.confirmar', 'bpo', 'executar', 'bpo_financeiro'),
   f('bpo.relatorio_mensal', 'bpo', 'executar', 'bpo_financeiro', { gestao: true, exige_aprovacao: 'se_integrante' }),
   f('bpo.volume.contestar', 'bpo', 'executar', 'bpo_financeiro', { exposta_ao_cliente: true }),
   f('bpo.volume.faturar', 'bpo', 'executar', 'bpo_financeiro', { papel_minimo: 'administrador', exige_aprovacao: 'sempre' }),
@@ -268,8 +264,8 @@ export const ferramentas: Ferramenta[] = [
   f('painel.acao_lote', 'painel', 'executar', 'alvo', { papel_minimo: 'gestor', gestao: true }),
   // S10: app do cliente (06, 4.3, regra 5: o cliente cancela o pedido enquanto ninguém iniciou)
   f('pedido.cancelar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true }),
-  // S08c · BPO: os nomes conta_pagar.capturar, conta_pagar.cancelar e conciliacao.confirmar também
-  // existem no Financeiro do escritório (S07), que vence no índice; o BPO usa estes, do setor dele.
+  // S08c · BPO: conta_pagar.capturar, conta_pagar.cancelar e conciliacao.confirmar são do Financeiro do
+  // escritório (S07). A conta e o extrato da empresa atendida usam estes, do setor do BPO.
   f('bpo.conta.capturar', 'bpo', 'executar', 'bpo_financeiro'),
   f('bpo.conta.cancelar', 'bpo', 'executar', 'bpo_financeiro', { exige_aprovacao: 'se_integrante' }),
   f('bpo.conciliacao.confirmar', 'bpo', 'executar', 'bpo_financeiro'),
@@ -280,6 +276,7 @@ export const ferramentas: Ferramenta[] = [
 ]
 
 const indice = new Map(ferramentas.map((x) => [x.nome, x]))
+if (indice.size !== ferramentas.length) throw new Error('Nome repetido no catálogo de ferramentas: a última venceria, com a permissão de outro setor.')
 
 export function ferramenta(nome: string): Ferramenta {
   const x = indice.get(nome)

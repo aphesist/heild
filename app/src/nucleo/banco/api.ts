@@ -242,6 +242,23 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     }
     banco.aplicarDoServidor(prontas, removidas)
   }
+  /** As linhas do cache que as marcas do servidor reconhecem (`marcaDaLinha`, em `sincronizar.ts`). */
+  const reconhecer = async (marcas: { tabela: string; marca: string }[]): Promise<{ tabela: NomeTabela; id: Id }[]> => {
+    const por = new Map<string, Set<string>>()
+    for (const m of marcas) por.set(m.tabela, (por.get(m.tabela) ?? new Set()).add(m.marca))
+    const achadas: { tabela: NomeTabela; id: Id }[] = []
+    for (const [tabela, daTabela] of por) {
+      const t = tabela as NomeTabela
+      const ids = new Set([...((banco?.ler(t) ?? []) as Registro[]).map((l) => l.id), ...[...adiadas.values()].filter((l) => l.tabela === t).map((l) => l.linha.id)])
+      await Promise.all(
+        [...ids].map(async (id) => {
+          const resumo = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${t}\n${id}`))
+          if (daTabela.has([...new Uint8Array(resumo)].map((b) => b.toString(16).padStart(2, '0')).join(''))) achadas.push({ tabela: t, id })
+        }),
+      )
+    }
+    return achadas
+  }
   const linhasDaResposta = (r: Record<string, unknown>) => ({
     linhas: Object.entries((r.linhas ?? {}) as Record<string, Registro[]>).flatMap(([tabela, ls]) => ls.map((linha) => ({ tabela: tabela as NomeTabela, linha }))),
     removidas: Object.entries((r.removidas ?? {}) as Record<string, string[]>).flatMap(([tabela, ids]) => ids.map((id) => ({ tabela: tabela as NomeTabela, id }))),
@@ -344,7 +361,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     return r
   }
 
-  const sincronizar = async (escritorio: Id): Promise<Fotografia | null> => {
+  /** `limpo`: quem lê mudou, ou o acesso dela; nem o histórico que estava no cache continua. */
+  const sincronizar = async (escritorio: Id, limpo = false): Promise<Fotografia | null> => {
     const r = await chamar('GET', '/v1/sincronizar?classes=1,2', undefined, await cabecalhosDe(escritorio, atorLeitor()))
     if (r.status !== 200) throw new ErroAdaptador('api', `Não leu o escritório ${escritorio} (${r.status}): ${String(r.json?.mensagem ?? '')}`)
     const tabelas = (r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>
@@ -355,7 +373,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     // Classe 3: o que já estava no cache fica (é histórico consultado), mais a página mais recente.
     const quentes = await aquecer(escritorio)
     for (const t of Object.keys(LISTA_DA_TABELA) as NomeTabela[]) {
-      const antes = banco?.escritorioId === escritorio ? (banco.ler(t) as Registro[]) : []
+      const antes = !limpo && banco?.escritorioId === escritorio ? (banco.ler(t) as Registro[]) : []
       const porId = new Map(antes.map((l) => [l.id, l]))
       for (const l of quentes[t] ?? []) porId.set(l.id, l)
       tabelas[t] = [...porId.values()].sort((a, b) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id))
@@ -376,9 +394,16 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         const r = await chamar('GET', `/v1/sincronizar?classes=1,2&desde=${desde}`, undefined, await cabecalhosDe(escritorio, atorLeitor()))
         if (r.status === 429) setTimeout(() => pedirDelta(escritorio), esperaDoLimite(r.json))
         if (r.status !== 200 || banco?.escritorioId !== escritorio) return
+        if (r.json.completa) {
+          // O acesso da pessoa mudou: o que estava no navegador sai, e a fila dela vai antes para não se perder.
+          await emSerie(() => enviarFila(escritorio))
+          const foto = await sincronizar(escritorio, true)
+          if (foto && banco?.escritorioId === escritorio) banco.recarregarDe(foto)
+          return
+        }
+        const removidas = await reconhecer((r.json.removidas ?? []) as { tabela: string; marca: string }[])
         versoes.set(escritorio, Math.max(desde, Number(r.json.versao ?? desde)))
         const tabelas = (r.json.tabelas ?? {}) as Record<string, Registro[]>
-        const removidas = (r.json.removidas ?? []) as { tabela: NomeTabela; id: Id }[]
         aplicar(
           escritorio,
           Object.entries(tabelas).flatMap(([tabela, ls]) => ls.map((linha) => ({ tabela: tabela as NomeTabela, linha }))),
@@ -401,7 +426,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     if (chave === leitorSincronizado) return
     leitorSincronizado = chave
     void emSerie(() => enviarFila(esc))
-      .then(() => sincronizar(esc))
+      .then(() => sincronizar(esc, true))
       .then((foto) => {
         if (foto && banco?.escritorioId === esc) banco.recarregarDe(foto)
       })
@@ -438,10 +463,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
             resto = resto.slice(i + 2)
             const evento = /^event: (.+)$/m.exec(bloco)?.[1]
             const dados = /^data: (.+)$/m.exec(bloco)?.[1]
-            if (evento !== 'mudanca' || !dados || banco?.escritorioId !== escritorio) continue
-            const m = JSON.parse(dados) as { tabela: NomeTabela; ids: Id[]; versao: number; removidas?: boolean }
+            if (banco?.escritorioId !== escritorio) continue
+            if (evento === 'acesso') pedirDelta(escritorio)
+            if (evento !== 'mudanca' || !dados) continue
+            const m = JSON.parse(dados) as { tabela: NomeTabela; ids: Id[]; versao: number; marcas?: string[] }
             if (classeDaTabela(m.tabela) === 3) {
-              if (m.removidas) banco.aplicarDoServidor([], m.ids.map((id) => ({ tabela: m.tabela, id })))
+              if (m.marcas) void reconhecer(m.marcas.map((marca) => ({ tabela: m.tabela, marca }))).then((ls) => banco?.escritorioId === escritorio && banco.aplicarDoServidor([], ls))
               for (const o of ouvintesConsulta) o(m.tabela)
             } else pedirDelta(escritorio)
           }

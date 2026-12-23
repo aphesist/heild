@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { comColetorDeJobs, pedirJob } from '@heild/dominio'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 import { operacoes } from '../src/executor/operacoes.ts'
@@ -71,7 +72,7 @@ describe('sincronização por versão', () => {
     expect(delta.tabelas.cliente).toEqual([])
     // Evento é classe 3 (B5): nunca vem no sincronizar; a tela lê por consulta paginada.
     expect(delta.tabelas.evento).toBeUndefined()
-    if (cv) expect(delta.removidas).toContainEqual({ tabela: 'convite', id: cv.id })
+    if (cv) expect(delta.removidas).toContainEqual({ tabela: 'convite', marca: marcaDaLinha('convite', cv.id) })
     expect(delta.versao).toBeGreaterThan(versao)
   })
 })

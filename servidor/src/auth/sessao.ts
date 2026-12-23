@@ -33,6 +33,8 @@ export interface ClaimsToken {
   tipo: TipoSessao
   /** Só no app do cliente: o cliente e o nome da pessoa. */
   cliente_id?: string | null
+  /** Só no app do cliente: a pessoa (`pessoa`) que entrou. */
+  pessoa_id?: string
   nome?: string
   /** Id da sessão de autenticação (vai para o evento: `sessao_auth_id`). */
   sid: string
@@ -51,7 +53,7 @@ const EMISSOR = 'heild-api-local'
 export async function emitirToken(c: Omit<ClaimsToken, 'sid'>, horas = 12): Promise<{ token: string; expira_em: string }> {
   const sid = `sa${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
   const exp = Math.floor(Date.now() / 1000) + horas * 3600
-  const token = await new SignJWT({ escritorio_id: c.escritorio_id, tipo: c.tipo, cliente_id: c.cliente_id ?? null, nome: c.nome, sid, app_metadata: { escritorio_id: c.escritorio_id } })
+  const token = await new SignJWT({ escritorio_id: c.escritorio_id, tipo: c.tipo, cliente_id: c.cliente_id ?? null, pessoa_id: c.pessoa_id, nome: c.nome, sid, app_metadata: { escritorio_id: c.escritorio_id } })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(c.sub)
     .setIssuer(EMISSOR)
@@ -111,7 +113,7 @@ export async function verificarToken(autorizacao: string | undefined): Promise<C
       const escritorio = typeof payload.escritorio_id === 'string' ? payload.escritorio_id : null
       const tipo = payload.tipo === 'cliente' ? 'cliente' : payload.tipo === 'equipe' ? 'equipe' : null
       if (!payload.sub || !escritorio || !tipo || typeof payload.sid !== 'string') throw new Error('claims incompletas')
-      const claims: ClaimsToken = { sub: payload.sub, escritorio_id: escritorio, tipo, cliente_id: (payload.cliente_id as string | null) ?? null, nome: payload.nome as string | undefined, sid: payload.sid, aal: payload.aal === 'aal2' ? 'aal2' : 'aal1' }
+      const claims: ClaimsToken = { sub: payload.sub, escritorio_id: escritorio, tipo, cliente_id: (payload.cliente_id as string | null) ?? null, pessoa_id: typeof payload.pessoa_id === 'string' ? payload.pessoa_id : undefined, nome: payload.nome as string | undefined, sid: payload.sid, aal: payload.aal === 'aal2' ? 'aal2' : 'aal1' }
       lembrar(token, claims, payload.exp)
       return claims
     }
@@ -163,7 +165,7 @@ export async function contextoDoIntegrante(tx: Tx, integranteId: string, dono: P
 export async function abrirSessao(sql: Sql, claims: ClaimsToken, integranteId?: string): Promise<Sessao> {
   if (claims.tipo === 'cliente') {
     if (integranteId) throw new ErroApi('NEGADO', { mensagem: 'O app do cliente não age como integrante.' })
-    return { claims, perfil: null, ctx: { ator: { tipo: 'pessoa_cliente', nome: claims.nome ?? 'Cliente', cliente_id: claims.cliente_id ?? undefined }, origem: 'tela' } }
+    return { claims, perfil: null, ctx: { ator: { tipo: 'pessoa_cliente', nome: claims.nome ?? 'Cliente', cliente_id: claims.cliente_id ?? undefined, pessoa_id: claims.pessoa_id }, origem: 'tela' } }
   }
   // Perfil em cache: o pedido comum não abre transação só para montar a sessão.
   const guardado = lerPerfil(claims.escritorio_id, claims.sub)

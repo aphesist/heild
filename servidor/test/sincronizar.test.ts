@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
 
 /**
@@ -9,7 +10,7 @@ import { api, banco, entrar, ferramenta } from './ajuda.ts'
 
 const app = api()
 let adm: string, rafael: string, ana: string, joao: string
-type Foto = { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; id: string }[]; versao: number; classes: number[] }
+type Foto = { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; marca: string }[]; versao: number; classes: number[] }
 const sinc = async (t: string, q = ''): Promise<Foto> => {
   const r = await app.inject({ method: 'GET', url: `/v1/sincronizar${q}`, headers: { authorization: `Bearer ${t}` } })
   expect(r.statusCode).toBe(200)
@@ -118,7 +119,8 @@ describe('delta', () => {
     expect((await ferramenta(app, adm, 'tarefa.atualizar', { tarefa_id: t.id, campos: { titulo: 'Mudou para o delta da B5' } })).status).toBe(200)
     await banco()`update tarefa set setor_id = ${fora.id} where escritorio_id = 'esc-andrade' and id = ${t.id}`
     const delta = await sinc(rafael, `?desde=${v}`)
-    expect(delta.removidas).toContainEqual({ tabela: 'tarefa', id: t.id })
+    expect(delta.removidas).toContainEqual({ tabela: 'tarefa', marca: marcaDaLinha('tarefa', t.id) })
+    expect(JSON.stringify(delta)).not.toContain(`"${t.id}"`)
     expect(delta.tabelas.tarefa.map((x) => x.id)).not.toContain(t.id)
   })
 })

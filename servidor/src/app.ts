@@ -341,6 +341,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         usuario_id: z.string().min(1).max(80).optional(),
         papel: z.enum(['administrador', 'gestor', 'colaborador']).optional(),
         cliente_id: z.string().min(1).max(80).optional(),
+        /** A pessoa da empresa que entra (com `cliente_id`). */
+        pessoa_id: z.string().min(1).max(80).optional(),
         nome: z.string().min(1).max(120).optional(),
       })
       .strict()
@@ -351,7 +353,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       if (b.cliente_id) {
         const [c] = await tx`select id, nome from cliente where id = ${b.cliente_id}`
         if (!c) throw new ErroApi('NAO_ENCONTRADO', { campo: 'cliente_id' })
-        const t = await emitirToken({ sub: `cliente:${c.id}`, escritorio_id: b.escritorio_id, tipo: 'cliente', cliente_id: String(c.id), nome: b.nome ?? `Contato de ${c.nome}` })
+        const t = await emitirToken({ sub: `cliente:${c.id}`, escritorio_id: b.escritorio_id, tipo: 'cliente', cliente_id: String(c.id), pessoa_id: b.pessoa_id, nome: b.nome ?? `Contato de ${c.nome}` })
         return { ...t, tipo: 'cliente', cliente_id: c.id }
       }
       const [u] = b.usuario_id

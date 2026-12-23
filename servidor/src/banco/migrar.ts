@@ -63,6 +63,8 @@ export async function migrar(urlAdmin = config.pgAdmin, opcoes: { silencioso?: b
     end $$`)
     await sql.unsafe(`grant api_executor to "${usuarioApi}"`)
     await sql.unsafe(`grant usage on schema public to "${usuarioApi}"`)
+    // Só o banco marcado como demonstração se restaura (20261223090000_sync_restauracao.sql).
+    await sql`insert into heild_interno.ambiente (demonstracao) values (${config.demonstracao}) on conflict (unico) do update set demonstracao = excluded.demonstracao`
     if (!aplicadas.length) dizer('Esquema em dia.')
   } finally {
     await sql.end()

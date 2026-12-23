@@ -192,13 +192,18 @@ export interface DecisaoLote {
   motivo?: string
 }
 
+export interface AlvoDoRegistro {
+  setor_id?: string | null
+  cliente_id?: string | null
+}
+
 type Acao =
   | { t: 'toast'; toast: Toast }
   | { t: 'fecharToast'; id: string }
   | { t: 'avisar'; aviso: AvisoSistema }
   | { t: 'ler'; id: string; usuario: string }
   | { t: 'lerTodos'; usuario: string }
-  | { t: 'evento'; evento: Evento }
+  | { t: 'evento'; evento: Evento; alvo?: AlvoDoRegistro }
   | { t: 'crmItem'; conversa: string; item: ItemConversa }
   | { t: 'crmStatus'; conversa: string; status: StatusConversa }
   | { t: 'crmNova'; conversa: ConversaCrm }
@@ -298,7 +303,7 @@ function aplicar(a: Acao): void {
           .map((n) => n.id),
       )
     case 'evento':
-      banco.transacao((tx) => registrarEvento(tx, contextoAtual(), { nome: 'atividade.registrar', ferramenta: 'evento.listar', texto: a.evento.texto, ator_nome: a.evento.ator }))
+      banco.transacao((tx) => registrarEvento(tx, contextoAtual(), { nome: 'atividade.registrar', ferramenta: 'evento.listar', texto: a.evento.texto, ator_nome: a.evento.ator, ...a.alvo }))
       return
     case 'crmItem': {
       const conversa = banco.obter('conversa', a.conversa)
@@ -476,7 +481,8 @@ interface Loja {
   avisar: (a: Omit<AvisoSistema, 'id' | 'quando' | 'lidoPor'>) => void
   ler: (id: string, usuario: string) => void
   lerTodos: (usuario: string) => void
-  registrar: (ator: string, texto: string) => void
+  /** `alvo`: de que setor e cliente é o que se fez. Sem ele, o registro é de toda a equipe. */
+  registrar: (ator: string, texto: string, alvo?: AlvoDoRegistro) => void
   mensagemCrm: (conversa: string, item: Omit<Extract<ItemConversa, { tipo: 'mensagem' }>, 'id' | 'hora'> | Omit<Extract<ItemConversa, { tipo: 'nota' }>, 'id' | 'hora'>) => void
   statusConversa: (conversa: string, status: StatusConversa) => void
   novaConversa: (c: ConversaCrm) => void
@@ -844,7 +850,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
       avisar: (a) => despachar({ t: 'avisar', aviso: { ...a, id: novoId('av'), quando: hora(), lidoPor: [] } }),
       ler: (id, usuario) => despachar({ t: 'ler', id, usuario }),
       lerTodos: (usuario) => despachar({ t: 'lerTodos', usuario }),
-      registrar: (ator, texto) => despachar({ t: 'evento', evento: { id: novoId('e'), quando: hora(), ator, texto } }),
+      registrar: (ator, texto, alvo) => despachar({ t: 'evento', evento: { id: novoId('e'), quando: hora(), ator, texto }, alvo }),
       mensagemCrm: (conversa, item) => despachar({ t: 'crmItem', conversa, item: { ...item, id: novoId('m'), hora: hora() } as ItemConversa }),
       statusConversa: (conversa, status) => despachar({ t: 'crmStatus', conversa, status }),
       novaConversa: (c) => despachar({ t: 'crmNova', conversa: c }),

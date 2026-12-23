@@ -1,4 +1,5 @@
 import { classeDaTabela, JANELA_DIAS, JANELA_FORA_DA_DEMO, nomesTabelas, podeLerLinha, projetarLinha, REGRAS_DE_LEITURA, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { createHash } from 'node:crypto'
 import type { Sessao } from '../auth/sessao.ts'
 import { paraJson, type Tx } from '../banco/pg.ts'
 import { config } from '../config.ts'
@@ -11,12 +12,20 @@ import { colunasDe } from './colunas.ts'
  * pessoa e o que é do cliente). A classe 2 vem na janela do trabalho aberto.
  *
  * Com `desde`, só o que mudou depois da versão; a linha que mudou e saiu do escopo da
- * pessoa vem em `removidas`, para o navegador tirar do cache.
+ * pessoa vem em `removidas`, para o navegador tirar do cache. O id do que ela não lê não sai:
+ * vai a marca dele, que o navegador compara com a das linhas que já tem. Se o acesso da pessoa
+ * mudou depois da versão (setor, carteira, exceção, papel, conversa de que saiu), nenhuma linha
+ * precisa ter mudado para ela perder o que tinha: vem tudo de novo, com `completa`.
  */
+
+/** O resumo de (tabela, id): só reconhece a linha quem já a tem. O navegador faz a mesma conta (`api.ts`). */
+export const marcaDaLinha = (tabela: string, id: string) => createHash('sha256').update(`${tabela}\n${id}`).digest('hex')
 
 export interface Fotografia {
   tabelas: Partial<Record<NomeTabela, Record<string, unknown>[]>>
-  removidas: { tabela: string; id: string }[]
+  removidas: { tabela: string; marca: string }[]
+  /** As tabelas vieram inteiras: o que o navegador tinha não vale mais. */
+  completa: boolean
   versao: number
   classes: Classe[]
 }
@@ -71,14 +80,35 @@ function comHistorico(todas: LinhaConversa[], pode: (c: LinhaConversa) => boolea
   return r
 }
 
+/** A versão da última mudança no acesso da pessoa. Exclusão não diz de quem era: na dúvida, conta. */
+async function versaoDoAcesso(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<number> {
+  const a = sessao.ctx.ator
+  const eu = a.tipo === 'pessoa' ? a.perfil.usuario_id : a.tipo === 'integrante' ? a.dono?.usuario_id : undefined
+  if (!eu) return 0
+  const [r] = await tx`select greatest(
+    (select max(versao_linha) from usuario where id = ${eu}),
+    (select max(versao_linha) from vinculo_setor where usuario_id = ${eu}),
+    (select max(versao_linha) from excecao_tela where usuario_id = ${eu}),
+    (select max(versao_linha) from carteira_cliente where usuario_id = ${eu}),
+    (select max(versao_linha) from participacao where usuario_id = ${eu} and saiu_em is not null),
+    (select max(versao_linha) from escritorio),
+    (select max(versao_linha) from assinatura),
+    (select max(versao_linha) from remocao where tabela in ('vinculo_setor', 'excecao_tela', 'carteira_cliente')), 0) as versao`
+  return Number(r.versao)
+}
+
 export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[] } = {}): Promise<Fotografia> {
   const classes = o.classes?.length ? o.classes : ([1, 2] as Classe[])
+  const acesso = await versaoDoAcesso(tx, sessao)
+  const completa = o.desde == null || acesso > o.desde
+  if (completa) o = { ...o, desde: undefined }
   const escopo = await escopoDaSessao(tx, sessao)
   const colunas = await colunasDe(tx)
   const demonstracao = config.demonstracao
   const tabelas: Fotografia['tabelas'] = {}
   const removidas: Fotografia['removidas'] = []
-  let versao = o.desde ?? 0
+  // Sem o acesso na conta, a volta seguinte acharia a mesma mudança e leria tudo de novo, sem fim.
+  let versao = Math.max(o.desde ?? 0, completa ? acesso : 0)
   // As conversas que mudaram e as que foram transferidas até elas: o que se lê delas pode ter mudado junto.
   const mexidas =
     o.desde != null
@@ -108,7 +138,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
       if (podeLerLinha(escopo, t, l)) visiveis.push(projetarLinha(escopo, t, l))
-      else if (o.desde != null) removidas.push({ tabela: t, id: l.id })
+      else if (o.desde != null) removidas.push({ tabela: t, marca: marcaDaLinha(t, l.id) })
     }
     tabelas[t] = visiveis
   }
@@ -116,8 +146,8 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     const apagadas = (await tx`select tabela, id, versao_linha from remocao where versao_linha > ${o.desde}`) as unknown as { tabela: string; id: string; versao_linha: number }[]
     for (const r of apagadas) {
       versao = Math.max(versao, Number(r.versao_linha))
-      removidas.push({ tabela: r.tabela, id: r.id })
+      removidas.push({ tabela: r.tabela, marca: marcaDaLinha(r.tabela, r.id) })
     }
   }
-  return { tabelas, removidas, versao, classes }
+  return { tabelas, removidas, completa, versao, classes }
 }

@@ -59,7 +59,8 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       // O recorte por campo é o mesmo do sincronizar: a linha sai sem o que a conta não pode ver.
       const mostrar = (bruta: Registro & Record<string, unknown>) => {
         const l = projetarLinha(escopo, f.tabela, bruta) as Registro & Record<string, unknown>
-        return visao === 'tela' ? l : f.compacta(l)
+        // A tabela interna não tem recorte por campo: dela só sai o que a visão compacta declara.
+        return visao === 'tela' && !interna ? l : f.compacta(l)
       }
 
       if (f.unica) {

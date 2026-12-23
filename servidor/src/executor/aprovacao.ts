@@ -5,7 +5,7 @@ import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { naDecisaoDoCartao } from './cartao.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
-import { aplicar, comoAContaVe, hashDoComando, pedirAprovacao, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
+import { aplicar, comoAContaVe, eventosQueLe, hashDoComando, pedirAprovacao, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
 /**
  * `aprovacao.decidir` para os cartões do executor (encaixe 4 da B1; decisão do Enzo de 15/11/2026).
@@ -195,12 +195,11 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
 
   // Quem decide vê do resultado o mesmo que veria na tela; é também o que fica guardado para o segundo clique.
   const tudo = juntar(executado?.aplicado, decisao)
-  const juntas = { ...tudo, linhas: comoAContaVe({ sessao: s }, tudo.linhas) }
+  const juntas = { ...tudo, linhas: comoAContaVe({ sessao: s }, tudo.linhas), ...eventosQueLe({ sessao: s }, tudo) }
   const corpo = {
     resultado: 'ok' as const,
     dados: { cartao_id: c.id, status: statusFinal, executado: executado ? resumirRetorno(executado.retorno) : null, ...(diferenca ? { diferenca } : {}) },
     ...juntas,
-    evento_id: juntas.eventos.at(-1) ?? null,
     cartoes: [],
   }
   await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set argumentos_editados = ${diferenca ? tx.json(editados as never) : null}, resposta = ${tx.json(corpo as never)} where id = ${c.id}`)
