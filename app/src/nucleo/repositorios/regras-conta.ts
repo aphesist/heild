@@ -1,5 +1,6 @@
-import type { Usuario } from '../modelo/entidades'
+import type { Id, Usuario } from '../modelo/entidades'
 import { ErroRegra } from '../permissoes/autorizar'
+import { Repositorio, type OpcoesEscrita } from './repositorio'
 
 /**
  * O que a gravação de uma conta recusa, venha de que tela vier (Fundações 2.2
@@ -17,4 +18,39 @@ export function regraDaConta(antes: Usuario, depois: Usuario, contas: Usuario[])
   if (nuncaEntrou && depois.situacao === 'ativo') throw new ErroRegra('Esta pessoa ainda não fez o primeiro acesso: a conta só fica ativa quando ela entrar.')
   if (antes.situacao === 'convidado' && depois.situacao !== 'convidado') return { ...depois, extras: { ...depois.extras, sem_primeiro_acesso: true } }
   return depois
+}
+
+/**
+ * O repositório de contas passa pela mesma regra também nas portas que não usam
+ * `antesDeAtualizar`: desfazer, mover, arquivar e desfazer a criação.
+ */
+export class RepositorioContas extends Repositorio<'usuario'> {
+  private conferir(id: Id, depois: (antes: Usuario) => Usuario): Usuario | undefined {
+    const antes = this.obter(id)
+    return antes && regraDaConta(antes, depois(antes), this.banco().ler('usuario'))
+  }
+
+  /** Sair da lista de contas vale como desativar, para a regra. */
+  private conferirSaida(id: Id) {
+    this.conferir(id, (antes) => ({ ...antes, situacao: 'desativado' }))
+  }
+
+  override reverter(anterior: Usuario, op: OpcoesEscrita = {}): void {
+    super.reverter(this.conferir(anterior.id, () => anterior) ?? anterior, op)
+  }
+
+  override mover<C extends keyof Usuario>(id: Id, campo: C, valor: Usuario[C], posicao?: number, op: OpcoesEscrita = {}): Usuario {
+    this.conferir(id, (antes) => ({ ...antes, [campo]: valor }))
+    return super.mover(id, campo, valor, posicao, op)
+  }
+
+  override arquivar(id: Id, op: OpcoesEscrita & { motivo?: string } = {}): Usuario {
+    this.conferirSaida(id)
+    return super.arquivar(id, op)
+  }
+
+  override desfazerCriacao(id: Id, op: OpcoesEscrita = {}): void {
+    this.conferirSaida(id)
+    super.desfazerCriacao(id, op)
+  }
 }

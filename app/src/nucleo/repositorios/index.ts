@@ -6,7 +6,7 @@ import { idDoAtor, nomeDoAtor } from '../permissoes/perfil'
 import { criarReposBpo } from './bpo'
 import { contextoAtual } from './contexto'
 import { reposFinanceiro } from './financeiro'
-import { regraDaConta } from './regras-conta'
+import { regraDaConta, RepositorioContas } from './regras-conta'
 import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
 import { registrarRepoSessoes, RepositorioItensConfirmacao, RepositorioSessoes } from './s06-timesheet'
 
@@ -147,7 +147,7 @@ export const repos = {
   assinaturas: new Repositorio(b, regras({ tabela: 'assinatura', prefixo: 'ass', artigo: 'a assinatura', ferramentas: { criar: 'escritorio.configurar', atualizar: 'escritorio.configurar' }, exclusao: 'proibida', rotulo: (r) => r.plano })),
   pessoas: new Repositorio(b, regras({ tabela: 'pessoa', prefixo: 'pe', artigo: 'a pessoa', ferramentas: { criar: 'pessoa.criar', atualizar: 'pessoa.atualizar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Pessoa não se apaga: funda ou desative (R7).', rotulo: (r) => r.nome, validar: (r) => (r.nome.trim() ? null : 'A pessoa precisa de um nome.') })),
   identidades: new Repositorio(b, regras({ tabela: 'identidade', prefixo: 'id', artigo: 'a identidade', ferramentas: { criar: 'pessoa.atualizar', atualizar: 'pessoa.atualizar' }, exclusao: 'proibida', rotulo: (r) => r.valor })),
-  usuarios: new Repositorio(b, regras({ tabela: 'usuario', prefixo: 'u', artigo: 'a conta de', ferramentas: { criar: 'conta.usuario.salvar', atualizar: 'conta.usuario.salvar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Conta não se apaga: desative (o histórico continua).', rotulo: (r) => r.nome, validar: (r) => (!r.nome.trim() ? 'A conta precisa de um nome.' : !/^\S+@\S+\.\S+$/.test(r.email_login) ? 'E-mail inválido.' : null), antesDeAtualizar: (antes, depois) => regraDaConta(antes, depois, banco.ler('usuario')) })),
+  usuarios: new RepositorioContas(b, regras({ tabela: 'usuario', prefixo: 'u', artigo: 'a conta de', ferramentas: { criar: 'conta.usuario.salvar', atualizar: 'conta.usuario.salvar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Conta não se apaga: desative (o histórico continua).', rotulo: (r) => r.nome, validar: (r) => (!r.nome.trim() ? 'A conta precisa de um nome.' : !/^\S+@\S+\.\S+$/.test(r.email_login) ? 'E-mail inválido.' : null), antesDeAtualizar: (antes, depois) => regraDaConta(antes, depois, banco.ler('usuario')) })),
   vinculos: new Repositorio(b, regras({ tabela: 'vinculo_setor', prefixo: 'vs', artigo: 'o vínculo', ferramentas: { criar: 'conta.usuario.salvar', atualizar: 'conta.usuario.salvar', excluir: 'conta.usuario.salvar' }, exclusao: 'definitiva', rotulo: (r) => `${r.usuario_id} · ${r.setor_id}` })),
   excecoes: new Repositorio(b, regras({ tabela: 'excecao_tela', prefixo: 'x', artigo: 'a exceção', ferramentas: { criar: 'conta.excecao.salvar', atualizar: 'conta.excecao.salvar', excluir: 'conta.excecao.remover' }, exclusao: 'definitiva', rotulo: (r) => r.tela_ou_ferramenta, validar: (r) => (r.motivo.trim() ? null : 'A exceção precisa de motivo (vai para o evento).') })),
   carteiras: new Repositorio(b, regras({ tabela: 'carteira_cliente', prefixo: 'cc', artigo: 'o cliente da carteira', ferramentas: { criar: 'conta.usuario.salvar', atualizar: 'conta.usuario.salvar', excluir: 'conta.usuario.salvar' }, exclusao: 'definitiva', rotulo: (r) => r.cliente_id })),

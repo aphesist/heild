@@ -1,10 +1,11 @@
 import { ArrowLeftIcon, LockKeyIcon } from '@phosphor-icons/react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoTexto } from '@/components/ui/formulario'
 import { banco } from '@/nucleo/banco'
 import { useRegistro } from '@/nucleo/react'
 import { acertouSegundaEtapa, BLOQUEIO_MINUTOS, ehUnicoAdministrador, errouSegundaEtapa, esperaDaSegundaEtapa, formatarCodigo, usarCodigoRecuperacao } from '@/nucleo/repositorios/equipe'
+import { useFimDaEspera } from './fim-da-espera'
 import { AJUDA_DEMONSTRACAO, codigoDoAppValido, so6 } from './VerificacaoDuasEtapas'
 
 const horaCurta = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -23,13 +24,8 @@ export function SegundaEtapa({ usuarioId, motivo, onConfirmado, onVoltar, inicio
   const modo: ModoSegundaEtapa = inicioEm === 'bloqueado' || liberaEm ? 'bloqueado' : escolhido
   const [codigo, setCodigo] = useState('')
   const [erro, setErro] = useState<string | null>(erroInicial ?? null)
-  const [, redesenhar] = useState(0)
   // Na hora de liberar, a tela sai do bloqueio sozinha.
-  useEffect(() => {
-    if (!liberaEm) return
-    const t = window.setTimeout(() => redesenhar((n) => n + 1), Math.max(0, Date.parse(liberaEm) - Date.now()) + 500)
-    return () => window.clearTimeout(t)
-  }, [liberaEm])
+  useFimDaEspera([liberaEm])
   // Único Administrador: não há outra pessoa no escritório para redefinir (proposta, a confirmar).
   const semQuemRedefina = ehUnicoAdministrador(conta, banco.ler('usuario'))
 

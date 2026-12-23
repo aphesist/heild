@@ -1,7 +1,7 @@
 import { agoraDemo } from '@/dados/timesheet-tempo'
 import { banco } from '../banco'
 import type { Transacao } from '../banco/banco'
-import type { Convite, Evento, Id, Papel, Usuario } from '../modelo/entidades'
+import type { Convite, Evento, Id, Papel, Usuario, VinculoSetor } from '../modelo/entidades'
 import { autorizar, ErroPermissao, ErroRegra } from '../permissoes/autorizar'
 import { contextoSistema, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { resumoSimples } from '../semente/equipe-demo'
@@ -122,6 +122,22 @@ function exigirDono(ferramenta: string, usuarioId: Id): Contexto {
   return ctx
 }
 
+/**
+ * Na porta de entrada não há sessão (o contexto é o do sistema). Com alguém
+ * logado, só a própria pessoa: ninguém faz a segunda etapa de outra.
+ */
+function naPortaDeEntrada(ferramenta: string, usuarioId: Id): void {
+  const { ator } = contextoAtual()
+  if (ator.tipo === 'pessoa' && ator.perfil.usuario_id !== usuarioId) throw new ErroPermissao(ferramenta, 'Só a própria pessoa faz isso.')
+}
+
+/** Os resumos dos códigos de recuperação. Lista incompleta ou repetida não liga a verificação. */
+async function resumirRecuperacao(codigos: string[]): Promise<string[]> {
+  const bons = new Set(codigos.map(normalizarCodigo).filter((c) => c.length === 8))
+  if (codigos.length !== TOTAL_CODIGOS_RECUPERACAO || bons.size !== TOTAL_CODIGOS_RECUPERACAO) throw new ErroRegra('Faltam os códigos de recuperação: configure a verificação de novo.')
+  return Promise.all(codigos.map(resumo))
+}
+
 function contaDe(tx: Transacao, id: Id): Usuario {
   const u = tx.obter('usuario', id)
   if (!u) throw new ErroRegra('Não encontrei essa conta.')
@@ -184,7 +200,7 @@ function gravarCodigo(tx: Transacao, ctx: Contexto, usuario: Usuario, codigoHash
     papel_proposto: usuario.papel,
     expira_em: expira,
     enviado_por: ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : 'sistema',
-    extras: { forma: 'codigo', codigo_hash: codigoHash, gerado_em: quando, tentativas: 0 } satisfies ExtrasCodigo as unknown as Record<string, unknown>,
+    extras: { forma: 'codigo', codigo_hash: codigoHash, gerado_em: agoraDemo(), tentativas: 0 } satisfies ExtrasCodigo as unknown as Record<string, unknown>,
   })
   guardarTentativas(tx, usuario.email_login, null)
   evento(tx, ctx, 'conta.codigo_acesso.gerar', usuario.id, `${nomeDoAtor(ctx.ator)} gerou um código de acesso para ${usuario.email_login} (vale ${VALIDADE_CODIGO_HORAS} horas)`, { valido_ate: expira })
@@ -304,6 +320,8 @@ export function reativarConta(usuarioId: Id): 'ativo' | 'convidado' {
     if (u.situacao !== 'desativado') throw new ErroRegra('Só uma conta desativada é reativada.')
     situacao = extrasDaConta(u).sem_primeiro_acesso ? 'convidado' : 'ativo'
     gravarConta(tx, u, { situacao, ultimo_acesso: situacao === 'convidado' ? 'aguardando o primeiro acesso' : 'reativada agora' })
+    // Desativada por fora do "Cancelar", a conta pode ter código aberto: ele não volta a valer.
+    if (situacao === 'convidado') recusarCodigos(tx, u.email_login)
     evento(tx, ctx, 'conta.usuario.salvar', u.id, `${nomeDoAtor(ctx.ator)} reativou a conta de ${u.email_login}${situacao === 'convidado' ? ', que volta a aguardar o primeiro acesso' : ''}`)
   })
   return situacao
@@ -320,41 +338,70 @@ export function pendenciasDe(usuarioId: Id) {
   }
 }
 
+/** Atende o setor: o Administrador atende todos; os demais, os dos seus vínculos vigentes. */
+const atendeSetor = (u: Usuario, setor: Id, vinculos: VinculoSetor[]) => u.papel === 'administrador' || vinculos.some((v) => v.usuario_id === u.id && v.setor_id === setor && !v.vigente_ate)
+
+/** Quem pode receber o repasse: conta ativa que atende ao menos um setor do que está no nome da pessoa. */
+export function destinosDeRepasse(usuarioId: Id): Usuario[] {
+  const p = pendenciasDe(usuarioId)
+  const setores = [...p.tarefas.map((t) => t.setor_id), ...p.conversas.map((c) => c.setor_id), ...p.setores.map((x) => x.id)]
+  const vinculos = banco.ler('vinculo_setor')
+  return banco.ler('usuario').filter((u) => u.id !== usuarioId && u.situacao === 'ativo' && (!setores.length || setores.some((s) => atendeSetor(u, s, vinculos))))
+}
+
+/** O que cada destino recebe e o que fica sem responsável, por não ser de um setor dele. */
+export function planoDeRepasse(usuarioId: Id, para: Usuario | undefined) {
+  const p = pendenciasDe(usuarioId)
+  const vinculos = banco.ler('vinculo_setor')
+  const vai = (setor: Id) => !!para && atendeSetor(para, setor, vinculos)
+  const dividir = <T,>(linhas: T[], setorDe: (l: T) => Id) => ({ passam: linhas.filter((l) => vai(setorDe(l))), ficam: linhas.filter((l) => !vai(setorDe(l))) })
+  return { tarefas: dividir(p.tarefas, (t) => t.setor_id), conversas: dividir(p.conversas, (c) => c.setor_id), setores: dividir(p.setores, (x) => x.id) }
+}
+
+export interface Contagem {
+  tarefas: number
+  conversas: number
+  setores: number
+}
+
 /**
- * Desativa a conta e repassa o que estava no nome dela, numa gravação só. A
- * conversa de um setor que a outra pessoa não tem volta como "nova", sem
- * responsável.
+ * Desativa a conta e repassa o que estava no nome dela, numa gravação só. O que
+ * é de um setor que a outra pessoa não atende fica sem responsável (a conversa
+ * volta como "nova").
  */
-export function desativarConta(usuarioId: Id, paraId: Id | null): { tarefas: number; conversas: number; setores: number } {
+export function desativarConta(usuarioId: Id, paraId: Id | null): { passaram: Contagem; soltas: Contagem } {
   const ctx = exigir('conta.usuario.salvar')
-  const feito = { tarefas: 0, conversas: 0, setores: 0 }
+  const feito = { passaram: { tarefas: 0, conversas: 0, setores: 0 }, soltas: { tarefas: 0, conversas: 0, setores: 0 } }
   banco.transacao((tx) => {
     const u = contaDe(tx, usuarioId)
     const quando = agora()
     const para = paraId ? contaDe(tx, paraId) : undefined
     if (para && (para.id === u.id || para.situacao !== 'ativo')) throw new ErroRegra('Repasse para uma pessoa ativa.')
     const conta = regraDaConta(u, { ...u, situacao: 'desativado', ultimo_acesso: 'desativada agora' }, tx.ler('usuario'))
-    const { tarefas, conversas, setores } = pendenciasDe(u.id)
-    if ((tarefas.length || conversas.length || setores.length) && !para) throw new ErroRegra('Escolha para quem repassar o que está no nome dela.')
+    const plano = planoDeRepasse(u.id, para)
+    const { tarefas, conversas, setores } = plano
+    if (!para && [tarefas, conversas, setores].some((x) => x.ficam.length)) throw new ErroRegra('Escolha para quem repassar o que está no nome dela.')
     gravarConta(tx, conta, {})
     evento(tx, ctx, 'conta.usuario.salvar', u.id, `${nomeDoAtor(ctx.ator)} desativou a conta de ${u.nome}`)
     if (!para) return
-    for (const t of tarefas) {
-      tx.gravar('tarefa', { ...t, responsavel_id: para.id, extras: { ...t.extras, responsavel_nome: para.nome, responsavel_tipo_tela: 'pessoa', responsavel_setor: undefined }, atualizado_em: quando })
-      registrarEvento(tx, ctx, { nome: 'tarefa.reatribuir', ferramenta: 'tarefa.reatribuir', texto: `${nomeDoAtor(ctx.ator)} passou “${t.titulo}” de ${u.nome} para ${para.nome}`, setor_id: t.setor_id, cliente_id: t.cliente_id ?? null, resultado_ref: t.id })
+    for (const t of [...tarefas.passam, ...tarefas.ficam]) {
+      const passa = tarefas.passam.includes(t)
+      tx.gravar('tarefa', { ...t, responsavel_id: passa ? para.id : null, responsavel_tipo: passa ? t.responsavel_tipo : null, extras: { ...t.extras, responsavel_nome: passa ? para.nome : undefined, responsavel_tipo_tela: passa ? 'pessoa' : undefined, responsavel_setor: undefined }, atualizado_em: quando })
+      registrarEvento(tx, ctx, { nome: 'tarefa.reatribuir', ferramenta: 'tarefa.reatribuir', texto: passa ? `${nomeDoAtor(ctx.ator)} passou “${t.titulo}” de ${u.nome} para ${para.nome}` : `“${t.titulo}”, que era de ${u.nome}, ficou sem responsável: ${para.nome} não atende o setor`, setor_id: t.setor_id, cliente_id: t.cliente_id ?? null, resultado_ref: t.id })
     }
-    const doSetor = new Set(tx.ler('vinculo_setor').filter((v) => v.usuario_id === para.id && !v.vigente_ate).map((v) => v.setor_id))
-    for (const c of conversas) {
-      const atende = para.papel === 'administrador' || doSetor.has(c.setor_id)
+    for (const c of [...conversas.passam, ...conversas.ficam]) {
+      const passa = conversas.passam.includes(c)
       const tela = c.extras?.tela as Record<string, unknown> | undefined
-      tx.gravar('conversa', { ...c, responsavel_id: atende ? para.id : null, status: atende ? c.status : 'nova', ...(tela ? { extras: { ...c.extras, tela: { ...tela, responsavel: atende ? para.nome : undefined } } } : {}), atualizado_em: quando })
-      registrarEvento(tx, ctx, { nome: 'conversa.atualizar', ferramenta: 'conversa.atualizar', texto: atende ? `${nomeDoAtor(ctx.ator)} passou uma conversa de ${u.nome} para ${para.nome}` : `A conversa que era de ${u.nome} voltou como nova: ${para.nome} não atende o setor`, setor_id: c.setor_id, cliente_id: c.cliente_id ?? null, resultado_ref: c.id })
+      tx.gravar('conversa', { ...c, responsavel_id: passa ? para.id : null, status: passa ? c.status : 'nova', ...(tela ? { extras: { ...c.extras, tela: { ...tela, responsavel: passa ? para.nome : undefined } } } : {}), atualizado_em: quando })
+      registrarEvento(tx, ctx, { nome: 'conversa.atualizar', ferramenta: 'conversa.atualizar', texto: passa ? `${nomeDoAtor(ctx.ator)} passou uma conversa de ${u.nome} para ${para.nome}` : `A conversa que era de ${u.nome} voltou como nova: ${para.nome} não atende o setor`, setor_id: c.setor_id, cliente_id: c.cliente_id ?? null, resultado_ref: c.id })
     }
-    for (const x of setores) {
-      tx.gravar('setor', { ...x, responsavel_padrao_id: para.id, atualizado_em: quando })
-      registrarEvento(tx, ctx, { nome: 'setor.configurar', ferramenta: 'setor.configurar', texto: `${nomeDoAtor(ctx.ator)} pôs ${para.nome} como responsável padrão de ${x.nome_exibido}`, resultado_ref: x.id })
+    for (const x of [...setores.passam, ...setores.ficam]) {
+      const passa = setores.passam.includes(x)
+      tx.gravar('setor', { ...x, responsavel_padrao_id: passa ? para.id : null, atualizado_em: quando })
+      registrarEvento(tx, ctx, { nome: 'setor.configurar', ferramenta: 'setor.configurar', texto: passa ? `${nomeDoAtor(ctx.ator)} pôs ${para.nome} como responsável padrão de ${x.nome_exibido}` : `${x.nome_exibido} ficou sem responsável padrão: ${para.nome} não atende o setor`, resultado_ref: x.id })
     }
-    Object.assign(feito, { tarefas: tarefas.length, conversas: conversas.length, setores: setores.length })
+    feito.passaram = { tarefas: tarefas.passam.length, conversas: conversas.passam.length, setores: setores.passam.length }
+    feito.soltas = { tarefas: tarefas.ficam.length, conversas: conversas.ficam.length, setores: setores.ficam.length }
   })
   return feito
 }
@@ -439,7 +486,7 @@ export interface PrimeiroAcesso {
 export async function concluirPrimeiroAcesso(d: PrimeiroAcesso): Promise<void> {
   const nome = d.nome.trim()
   if (!nome) throw new ErroRegra('Diga o seu nome.')
-  const hashes = d.codigosRecuperacao ? await Promise.all(d.codigosRecuperacao.map(resumo)) : null
+  const hashes = d.codigosRecuperacao ? await resumirRecuperacao(d.codigosRecuperacao) : null
   const ctx = contextoSistema
   banco.transacao((tx) => {
     const u = contaDe(tx, d.usuarioId)
@@ -459,7 +506,7 @@ export async function concluirPrimeiroAcesso(d: PrimeiroAcesso): Promise<void> {
 export async function aceitarConvite(usuarioId: Id, d: { nome: string; codigosRecuperacao: string[] | null }): Promise<void> {
   const nome = d.nome.trim()
   if (!nome) throw new ErroRegra('Diga o seu nome.')
-  const hashes = d.codigosRecuperacao ? await Promise.all(d.codigosRecuperacao.map(resumo)) : null
+  const hashes = d.codigosRecuperacao ? await resumirRecuperacao(d.codigosRecuperacao) : null
   const ctx = contextoSistema
   banco.transacao((tx) => {
     const u = contaDe(tx, usuarioId)
@@ -481,11 +528,16 @@ export const sortearCodigosRecuperacao = () => Array.from({ length: TOTAL_CODIGO
 
 /** Liga ou troca o aplicativo autenticador, gravando os códigos de recuperação que a pessoa acabou de ver. */
 export async function salvarVerificacao(usuarioId: Id, codigos: string[], opcoes: { naEntrada?: boolean } = {}): Promise<void> {
-  const hashes = await Promise.all(codigos.map(resumo))
+  const hashes = await resumirRecuperacao(codigos)
   banco.transacao((tx) => {
     const u = contaDe(tx, usuarioId)
-    // Na entrada ainda não há sessão: a senha certa é a prova de quem é.
     const nome = u.segundo_fator ? 'conta.segundo_fator.trocar' : 'conta.segundo_fator.ligar'
+    // Na entrada ainda não há sessão: a senha certa é a prova de quem é. Por isso a porta só serve
+    // para ligar, numa conta ativa que ainda não tem a verificação; trocar é em Minha conta.
+    if (opcoes.naEntrada) {
+      naPortaDeEntrada(nome, usuarioId)
+      if (u.situacao !== 'ativo' || u.segundo_fator) throw new ErroRegra('A verificação em duas etapas desta conta se troca em Minha conta.')
+    }
     const ctx = opcoes.naEntrada ? contextoSistema : exigirDono(nome, usuarioId)
     gravarConta(tx, u, { segundo_fator: true }, { verificacao: { codigos: hashes, ligada_em: agoraDemo() } })
     evento(tx, ctx, nome, u.id, u.segundo_fator ? `${u.nome} trocou o aplicativo da verificação em duas etapas` : `${u.nome} ligou a verificação em duas etapas`)
@@ -523,6 +575,7 @@ export async function usarCodigoRecuperacao(usuarioId: Id, codigo: string): Prom
   banco.transacao((tx) => {
     const u = tx.obter('usuario', usuarioId)
     if (!u) return
+    naPortaDeEntrada('conta.segundo_fator.usar_codigo', usuarioId)
     const v = extrasDaConta(u).verificacao
     if (esperaDaSegundaEtapa(u) || !v?.codigos.includes(hash)) return
     ok = true
@@ -570,6 +623,7 @@ export function errouSegundaEtapa(usuarioId: Id): { liberaEm: string } | { resta
     // Sem a conta no banco (ficha do UI Lab) não há o que gravar.
     const u = tx.obter('usuario', usuarioId)
     if (!u) return
+    naPortaDeEntrada('conta.segundo_fator.conferir', usuarioId)
     const espera = esperaDaSegundaEtapa(u)
     if (espera) return void (resultado = { liberaEm: espera })
     const antes = extrasDaConta(u).segunda_etapa
@@ -581,10 +635,13 @@ export function errouSegundaEtapa(usuarioId: Id): { liberaEm: string } | { resta
   return resultado
 }
 
+/** Zera a contagem depois do acerto. Durante a espera não há acerto que a encurte. */
 export function acertouSegundaEtapa(usuarioId: Id): void {
   banco.transacao((tx) => {
     const u = tx.obter('usuario', usuarioId)
-    if (u && extrasDaConta(u).segunda_etapa) gravarConta(tx, u, {}, { segunda_etapa: null })
+    if (!u) return
+    naPortaDeEntrada('conta.segundo_fator.conferir', usuarioId)
+    if (extrasDaConta(u).segunda_etapa && !esperaDaSegundaEtapa(u)) gravarConta(tx, u, {}, { segunda_etapa: null })
   })
 }
 

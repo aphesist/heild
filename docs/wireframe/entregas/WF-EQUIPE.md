@@ -55,6 +55,21 @@ Para ver os estados sem esperar: julia.ramos@ com `VENC-2345-6789` (vencido), lu
 | 12. Números inventados | Desativar mostra o que está no nome da pessoa e repassa de verdade; o limite de usuários vem da assinatura |
 | 13 a 16 e 19 | Confirmação ao fechar o código; erro tratado ao tirar a foto; contagem de tentativas igual para e-mail com e sem conta; resposta única na entrada; desfazer regrava só os campos da verificação |
 
+Segunda leitura (sobre o 724ad25):
+
+| Achado | O que mudou |
+| --- | --- |
+| A. A entrada trocava a verificação de outra pessoa | A porta de entrada só liga, em conta ativa sem verificação, e só a própria pessoa |
+| B. Repasse para quem não tem o setor | Só aparece quem atende um dos setores; o resto fica sem responsável, e a ficha diz quanto |
+| 6, 7 e 10 | Desfazer, mover, arquivar e desfazer criação passam pela regra da conta; códigos de recuperação exigem a lista completa; a geração do código usa o dia da demonstração |
+| C, D, E e G | Reativar recusa o código aberto; o link de convite mostra a mesma tela com ou sem conta; conta que nunca entrou recebe a resposta genérica; a espera sai sozinha na lista, e a ficha mostra quem está parado |
+
+## Limites do wireframe (para a API)
+
+- `concluirPrimeiroAcesso` recebe os ids, não o código, e não olha a espera: na API, a conclusão tem de exigir o código ou um comprovante da conferência.
+- Não há sincronização entre abas no banco local: uma aba no meio do primeiro acesso conclui mesmo que a conta tenha sido cancelada em outra.
+- Convite por e-mail e código para a mesma conta ao mesmo tempo só acontece pela Vitrine do kit.
+
 ## Desvios e propostas
 
 - Nomes de evento do plano (`conta.codigo_acesso.*`) e os três códigos de recusa, aprovados pela coordenação; o backend ainda precisa se alinhar.

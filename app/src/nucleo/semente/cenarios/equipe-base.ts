@@ -23,7 +23,7 @@ export function completarEquipe(foto: Fotografia, tamanho: number, c: Cenario = 
     if (existentes.has(id)) continue
     const nome = texto(c, `${NOMES[i % NOMES.length]}${i >= NOMES.length * 2 ? ` ${Math.floor(i / NOMES.length)}` : ''}`, i)
     foto.pessoa.push({ ...moldePessoa, id: `pe-${id}`, nome, tipo: 'equipe' })
-    foto.usuario.push({ ...molde, id, pessoa_id: `pe-${id}`, nome, email_login: `pessoa${i}@contabilandrade.com.br`, papel: 'colaborador', cargo: opcional(c, 'Analista') ?? undefined, segundo_fator: false, extras: {} })
+    foto.usuario.push({ ...molde, id, pessoa_id: `pe-${id}`, nome, email_login: `pessoa${i}@contabilandrade.com.br`, situacao: 'ativo', papel: 'colaborador', cargo: opcional(c, 'Analista') ?? undefined, segundo_fator: false, extras: {} })
     foto.vinculo_setor.push({ ...foto.vinculo_setor[0], id: `vs-${id}`, usuario_id: id, setor_id: SETORES[i % SETORES.length], modo: 'execucao', vigente_ate: null })
     ativos.push(id)
   }

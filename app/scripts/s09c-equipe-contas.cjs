@@ -72,8 +72,9 @@ const { entrar } = require('./lib/entrar.cjs')
     await espera(500)
   }
   // Chama o núcleo direto (o servidor de desenvolvimento serve o mesmo módulo que o app usa).
-  const nucleo = (corpo, dados) =>
-    p.evaluate(
+  // O banco grava com um pequeno atraso: espera antes de quem lê.
+  const nucleo = async (corpo, dados) => {
+    const r = await p.evaluate(
       async ([corpo, dados]) => {
         const equipe = await import('/src/nucleo/repositorios/equipe.ts')
         const { repos } = await import('/src/nucleo/repositorios/index.ts')
@@ -86,6 +87,9 @@ const { entrar } = require('./lib/entrar.cjs')
       },
       [corpo, dados ?? null],
     )
+    await espera(300)
+    return r
+  }
   const FORMATO = /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/
   const codigoNaTela = async () => (await p.locator('[data-codigo-texto]').textContent()).trim()
   const criarComCodigo = async (email, extra) => {
@@ -138,6 +142,7 @@ const { entrar } = require('./lib/entrar.cjs')
   }
   const dentro = async () => (await p.evaluate(() => location.hash)).startsWith('#/') && !(await p.getByRole('button', { name: 'Entrar', exact: true }).count())
 
+  const OITO = Array.from({ length: 8 }, (_, i) => `AAAA-BBB${i + 2}`)
   const MEMBRO = 'novo.colega@contabilandrade.com.br'
   const GESTOR = 'nova.gestora@contabilandrade.com.br'
   // Contas de exemplo da semente, nos estados que o calendário não produz sozinho.
@@ -493,9 +498,29 @@ const { entrar } = require('./lib/entrar.cjs')
       await p.getByRole('button', { name: 'Confirmar' }).click()
     } else if (await p.getByLabel('Código do app').count()) await configurarApp('Ligar e entrar')
     await espera(1200)
+    const chamadas = [
+      `await equipe.gerarCodigoAcesso(dados)`,
+      `equipe.cancelarContaPendente(dados)`,
+      `equipe.revogarCodigoAcesso(dados)`,
+      `equipe.redefinirVerificacao(dados)`,
+      `await equipe.criarContaComCodigo({ email: 'x@y.com', papel: 'administrador', vinculos: [] })`,
+      `equipe.reativarConta(dados)`,
+      `equipe.desativarConta(dados, null)`,
+      `repos.usuarios.atualizar(dados, { papel: 'administrador' })`,
+    ]
     const tentativas = []
-    for (const chamada of [`await equipe.gerarCodigoAcesso(dados)`, `equipe.cancelarContaPendente(dados)`, `equipe.revogarCodigoAcesso(dados)`, `equipe.redefinirVerificacao(dados)`, `await equipe.criarContaComCodigo({ email: 'x@y.com', papel: 'administrador', vinculos: [] })`]) tentativas.push(await nucleo(chamada, (await contaDe(PENDENTE)).id))
-    ok((await dentro()) && tentativas.every((r) => r.erro), `${papel} é recusado pelo núcleo nas ferramentas de conta (${tentativas.filter((r) => r.erro).length}/5)`)
+    for (const chamada of chamadas) tentativas.push(await nucleo(chamada, (await contaDe(PENDENTE)).id))
+    const recusadas = tentativas.filter((r) => /Só o Administrador/.test(r.erro ?? '')).length
+    ok((await dentro()) && recusadas === chamadas.length, `${papel} é recusado pelo núcleo nas ferramentas de conta (${recusadas}/${chamadas.length}${recusadas === chamadas.length ? '' : ` · ${tentativas.map((r) => r.erro ?? 'passou').join(' | ')}`})`)
+    // Nem a verificação de outra pessoa, pela porta de entrada ou por Minha conta.
+    const alvo = await contaDe('fernanda@contabilandrade.com.br')
+    const troca = [
+      await nucleo(`await equipe.salvarVerificacao(dados.id, dados.codigos, { naEntrada: true })`, { id: alvo.id, codigos: OITO }),
+      await nucleo(`await equipe.salvarVerificacao(dados.id, dados.codigos)`, { id: alvo.id, codigos: OITO }),
+      await nucleo(`equipe.errouSegundaEtapa(dados)`, alvo.id),
+      await nucleo(`equipe.acertouSegundaEtapa(dados)`, alvo.id),
+    ]
+    ok(troca.every((r) => /Só a própria pessoa/.test(r.erro ?? '')) && JSON.stringify((await contaDe('fernanda@contabilandrade.com.br')).extras) === JSON.stringify(alvo.extras), `${papel} não troca nem gasta a verificação da Administradora`)
   }
 
   /* ---------- 9. Diretório da equipe ---------- */
@@ -560,6 +585,177 @@ const { entrar } = require('./lib/entrar.cjs')
   await termo()
   ok(await dentro(), 'aceitar o convite entra')
   ok((await contaDe('sofia@contabilandrade.com.br')).segundo_fator && (await eventos()).includes('conta.convite.aceitar'), 'convite aceito com a verificação ligada')
+
+  /* ---------- 10b. Defesas do núcleo ---------- */
+  const id = async (email) => (await contaDe(email)).id
+  const FERNANDA = 'fernanda@contabilandrade.com.br'
+  const PARADA = 'parada@contabilandrade.com.br'
+  const GIL = 'gil.convite@contabilandrade.com.br'
+
+  // Sem sessão (a tela de entrada).
+  await sair()
+  const fern = await contaDe(FERNANDA)
+  const naPorta = await nucleo(`await equipe.salvarVerificacao(dados.id, dados.codigos, { naEntrada: true })`, { id: fern.id, codigos: OITO })
+  ok(/Minha conta/.test(naPorta.erro ?? '') && JSON.stringify((await contaDe(FERNANDA)).extras) === JSON.stringify(fern.extras), 'a porta de entrada não troca a verificação já ligada')
+  const inativa = await nucleo(`await equipe.salvarVerificacao(dados.id, dados.codigos, { naEntrada: true })`, { id: await id(VENCIDA), codigos: OITO })
+  ok(/Minha conta/.test(inativa.erro ?? ''), 'nem liga a verificação em conta que não está ativa')
+  const vazios = await nucleo(`await equipe.salvarVerificacao(dados, [], { naEntrada: true })`, await id(MEMBRO))
+  const vaziosConvite = await nucleo(`await equipe.aceitarConvite(dados, { nome: 'X', codigosRecuperacao: [] })`, await id(CONVITE_VENCIDO))
+  ok(/Faltam os códigos/.test(vazios.erro ?? '') && /Faltam os códigos/.test(vaziosConvite.erro ?? '') && !(await contaDe(MEMBRO)).segundo_fator, 'lista de códigos vazia não liga a verificação')
+  const vencido = await nucleo(`await equipe.aceitarConvite(dados.id, { nome: 'X', codigosRecuperacao: dados.codigos })`, { id: await id(CONVITE_VENCIDO), codigos: OITO })
+  ok(/venceu/.test(vencido.erro ?? '') && (await contaDe(CONVITE_VENCIDO)).situacao === 'convidado', 'o núcleo recusa o convite vencido')
+  await p.goto(`${base}#/?convite=${encodeURIComponent('ninguem@contabilandrade.com.br')}`)
+  await p.reload()
+  await espera(1200)
+  ok((await existe('[data-primeiro-acesso="0"]')) && (await p.getByLabel('E-mail').inputValue()) === 'ninguem@contabilandrade.com.br', 'link de convite para e-mail sem conta mostra a mesma tela')
+
+  // Como Administradora.
+  await p.goto(base)
+  await p.reload()
+  await espera(1200)
+  await entrarAdmin()
+  await ir('#/config/usuarios')
+  const desligar = await nucleo(`equipe.desligarVerificacao(dados)`, fern.id)
+  ok(/obrigatória/.test(desligar.erro ?? '') && (await contaDe(FERNANDA)).segundo_fator, 'o núcleo não desliga a verificação obrigatória')
+  const portas = []
+  for (const chamada of [
+    `equipe.desativarConta(dados, null)`,
+    `repos.usuarios.reverter({ ...repos.usuarios.obter(dados), papel: 'colaborador' })`,
+    `repos.usuarios.mover(dados, 'situacao', 'bloqueado')`,
+    `repos.usuarios.arquivar(dados)`,
+    `repos.usuarios.desfazerCriacao(dados)`,
+  ])
+    portas.push(await nucleo(chamada, fern.id))
+  const intacta = await contaDe(FERNANDA)
+  ok(portas.every((r) => /único Administrador/.test(r.erro ?? '')) && intacta.situacao === 'ativo' && intacta.papel === 'administrador' && !intacta.arquivado_em, `nenhuma porta tira o último Administrador (${portas.map((r) => (r.erro ? 'recusou' : 'passou')).join(', ')})`)
+
+  await nucleo(`await equipe.criarContaComCodigo({ email: 'adm.pendente@contabilandrade.com.br', papel: 'administrador', vinculos: [] })`)
+  await p.locator('[data-codigo="adm.pendente@contabilandrade.com.br"]').getByRole('button', { name: 'adm.pendente@contabilandrade.com.br' }).click()
+  await p.locator('[data-cartao-codigo]').waitFor()
+  ok(!/É o único Administrador/.test(await dlg().innerText()), 'Administrador que ainda não entrou não é tratado como o único')
+  await p.keyboard.press('Escape')
+  await espera(300)
+
+  const codigoX = await criarComCodigo(PARADA)
+  await dlg().getByRole('button', { name: 'Fechar', exact: true }).click()
+  ok(await visivel('Fechar o código?'), 'o X da janela do código também pergunta')
+  await dlg().getByRole('button', { name: 'Fechar o código' }).click()
+  await espera(400)
+  const parada = await id(PARADA)
+  const gerado = () => tabela('convite').then((l) => l.filter((c) => c.destino === PARADA && c.extras?.forma === 'codigo'))
+  ok((await gerado()).every((c) => c.extras.gerado_em.startsWith('2026-11-18')), 'a geração do código usa o dia da demonstração')
+  // Desativada por fora do "Cancelar" e reativada: o código antigo não volta a valer.
+  await nucleo(`repos.usuarios.atualizar(dados, { situacao: 'desativado' }); equipe.reativarConta(dados)`, parada)
+  ok((await contaDe(PARADA)).situacao === 'convidado' && (await gerado()).every((c) => c.recusado_em), 'reativar recusa o código que estava aberto')
+
+  // Espera por tentativas na lista: sai sozinha.
+  await nucleo(`await equipe.gerarCodigoAcesso(dados)`, parada)
+  await nucleo(`banco.transacao((tx) => { const c = equipe.codigoVigente(tx.ler('convite'), dados); tx.gravar('convite', { ...c, extras: { ...c.extras, bloqueado_ate: new Date(Date.now() + 3000).toISOString() } }) })`, PARADA)
+  const situacaoNaLista = () => p.locator(`[data-codigo="${PARADA}"]`).getAttribute('data-estado')
+  ok((await situacaoNaLista()) === 'bloqueado', 'a lista mostra a espera')
+  await espera(3800)
+  ok((await situacaoNaLista()) === 'aguardando', 'e ela sai sozinha no fim do prazo')
+
+  // Segunda etapa parada: aparece na ficha, o acerto não encurta e redefinir libera.
+  const sofia = await id('sofia@contabilandrade.com.br')
+  const parar = (ms) => nucleo(`banco.transacao((tx) => { const u = tx.obter('usuario', dados.id); tx.gravar('usuario', { ...u, extras: { ...u.extras, segunda_etapa: { tentativas: 0, bloqueada_ate: new Date(Date.now() + dados.ms).toISOString() } } }) })`, { id: sofia, ms })
+  await parar(3000)
+  await ir('#/config/usuarios')
+  await p.locator('[data-pessoa="sofia@contabilandrade.com.br"]').getByRole('button', { name: 'Sofia Convite' }).click()
+  ok(await existe('[data-parada]', 2000), 'a ficha mostra quem está parado na segunda etapa')
+  await p.locator('[data-parada]').waitFor({ state: 'detached', timeout: 6000 }).catch(() => {})
+  ok((await p.locator('[data-parada]').count()) === 0, 'e o aviso sai no fim do prazo')
+  await p.keyboard.press('Escape')
+  await espera(300)
+  await parar(10 * 60_000)
+  ok(!!(await contaDe('sofia@contabilandrade.com.br')).extras.segunda_etapa?.bloqueada_ate, 'a espera está gravada antes de redefinir')
+  await nucleo(`equipe.redefinirVerificacao(dados)`, sofia)
+  ok(!(await contaDe('sofia@contabilandrade.com.br')).extras.segunda_etapa, 'redefinir a verificação libera a espera')
+
+  // Desativar: só quem atende um dos setores, e o que não tem destino fica sem responsável.
+  const rafael = await contaDe('rafael@contabilandrade.com.br')
+  const joaoId = await id('joao@contabilandrade.com.br')
+  await nucleo(`banco.transacao((tx) => { const ab = tx.ler('tarefa').filter((t) => !t.arquivado_em && !['concluida', 'cancelada'].includes(t.status)); const [f, n] = ab; for (const [t, setor] of [[f, 'fiscal'], [n, 'notas']]) tx.gravar('tarefa', { ...t, setor_id: setor, responsavel_tipo: 'usuario', responsavel_id: dados, extras: { ...t.extras, responsavel_tipo_tela: 'pessoa', responsavel_nome: 'Rafael Nunes' } }) })`, rafael.id)
+  const doRafael = (await tabela('tarefa')).filter((t) => t.responsavel_id === rafael.id && !t.arquivado_em && !['concluida', 'cancelada'].includes(t.status))
+  const atendeJoao = (await tabela('vinculo_setor')).filter((v) => v.usuario_id === joaoId && !v.vigente_ate).map((v) => v.setor_id)
+  const semDestino = doRafael.filter((t) => !atendeJoao.includes(t.setor_id))
+  await ir('#/config/usuarios')
+  await p.locator('[data-pessoa="rafael@contabilandrade.com.br"]').getByRole('button', { name: /Rafael/ }).click()
+  await dlg().getByRole('button', { name: 'Desativar' }).click()
+  const opcoes = await dlg().getByLabel('Repassar para').locator('option').allTextContents()
+  ok(opcoes.includes('João Pereira') && !opcoes.includes('Ana Souza'), `o repasse só oferece quem atende um dos setores (${opcoes.join(', ')})`)
+  await dlg().getByLabel('Repassar para').selectOption({ label: 'João Pereira' })
+  await espera(300)
+  ok(semDestino.length > 0 && (await p.locator('[data-sem-destino]').innerText()).includes(`${semDestino.length} tarefa`), `a ficha diz quantas ficam sem responsável (${semDestino.length})`)
+  await shot('desativar-sem-destino')
+  await dlg().getByRole('button', { name: 'Desativar', exact: true }).click()
+  await espera(600)
+  const depois = await tabela('tarefa')
+  ok(
+    doRafael.length > semDestino.length &&
+      doRafael.every((t) => {
+        const n = depois.find((x) => x.id === t.id)
+        return atendeJoao.includes(t.setor_id) ? n.responsavel_id === joaoId : !n.responsavel_id && !n.responsavel_tipo
+      }),
+    `as do setor do destino passaram para ele; as outras ficaram sem responsável (${doRafael.length - semDestino.length} e ${semDestino.length})`,
+  )
+
+  // Código revogado ou cancelado, digitado na entrada; a contagem é igual com e sem conta.
+  const codigoR = (await nucleo(`return (await equipe.gerarCodigoAcesso(dados)).codigo`, parada)).ok
+  await nucleo(`equipe.revogarCodigoAcesso(dados)`, parada)
+  await sair()
+  await abrirPrimeiroAcesso()
+  ok((await tentarCodigo(PARADA, codigoR)) === 'CODIGO_INVALIDO' && (await tentarCodigo(PARADA, codigoX)) === 'CODIGO_INVALIDO', 'código revogado não vale na entrada')
+  await p.goto(base)
+  await p.reload()
+  await espera(1200)
+  await entrarAdmin()
+  const codigoC = (await nucleo(`return (await equipe.gerarCodigoAcesso(dados)).codigo`, parada)).ok
+  await sair()
+  await abrirPrimeiroAcesso()
+  const NINGUEM = 'sem.conta@contabilandrade.com.br'
+  await tentarCodigo(PARADA, 'CCCC-CCCC-CCCC')
+  await tentarCodigo(NINGUEM, 'CCCC-CCCC-CCCC')
+  await p.goto(base)
+  await p.reload()
+  await espera(1200)
+  await abrirPrimeiroAcesso()
+  await tentarCodigo(PARADA, 'CCCC-CCCC-CCCC')
+  const comConta = await p.locator('[data-recusa]').innerText()
+  await tentarCodigo(NINGUEM, 'CCCC-CCCC-CCCC')
+  const semContaTexto = await p.locator('[data-recusa]').innerText()
+  ok(/Restam 3/.test(comConta) && comConta === semContaTexto, 'depois de recarregar, a contagem é igual com e sem conta')
+  await p.goto(base)
+  await p.reload()
+  await espera(1200)
+  await entrarAdmin()
+  await nucleo(`equipe.cancelarContaPendente(dados)`, parada)
+  await sair()
+  await senhaDe(PARADA)
+  ok(await visivel(/E-mail ou senha não conferem/), 'conta cancelada antes do primeiro acesso não diz que foi desativada')
+  await abrirPrimeiroAcesso()
+  ok((await tentarCodigo(PARADA, codigoC)) === 'CODIGO_INVALIDO', 'código de conta cancelada não vale na entrada')
+
+  // Convite de Gestor sem a segunda etapa.
+  await p.goto(base)
+  await p.reload()
+  await espera(1200)
+  await entrarAdmin()
+  await ir('#/config/usuarios')
+  await p.getByRole('button', { name: 'Convidar' }).first().click()
+  await dlg().getByLabel('Nome').fill('Gil Convite')
+  await dlg().getByLabel('E-mail').fill(GIL)
+  await dlg().getByRole('radio', { name: 'Gestor', exact: true }).click()
+  await dlg().getByRole('radiogroup', { name: 'Vínculo com DP' }).getByRole('radio', { name: 'Gestão' }).click()
+  await dlg().getByRole('button', { name: 'Enviar convite' }).click()
+  await espera(600)
+  await sair()
+  // Sem sessão, o acerto não encurta a espera de quem está parado.
+  await parar(10 * 60_000)
+  await nucleo(`equipe.acertouSegundaEtapa(dados)`, sofia)
+  ok(!!(await contaDe('sofia@contabilandrade.com.br')).extras.segunda_etapa?.bloqueada_ate, 'o acerto não encurta a espera')
+  const gil = await nucleo(`await equipe.aceitarConvite(dados, { nome: 'Gil', codigosRecuperacao: null })`, await id(GIL))
+  ok(/duas etapas é obrigatória/.test(gil.erro ?? '') && (await contaDe(GIL)).situacao === 'convidado', 'o núcleo recusa o convite de Gestor sem a segunda etapa')
 
   /* ---------- 11. Celular e escuro ---------- */
   const cel = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', deviceScaleFactor: 2, hasTouch: true })

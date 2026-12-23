@@ -25,6 +25,7 @@ import { CabecalhoConfig } from './EscritorioTela'
 import { CartaoCodigoAcesso, quandoCompleto, SeloAcesso, venceu, type EstadoAcesso } from './equipe-codigo'
 import { descricaoDoPapel, EditorVinculos, FichaPessoa, nomeSetor, rotuloPapel, textoDosSetores } from './equipe-ficha'
 import { perfilApoio } from './usuarios-s09'
+import { useFimDaEspera } from '@/telas/login/fim-da-espera'
 
 const LOTE = 50
 
@@ -47,6 +48,7 @@ export function UsuariosTela() {
   const convitesBanco = useTabela('convite')
   const limite = Number(useTabela('assinatura').find((a) => a.dono_tipo === 'escritorio')?.limites.usuarios ?? 0)
   const convites = convitesBanco.filter((c) => c.tipo === 'usuario_escritorio' && !ehConviteDeCodigo(c) && !c.aceito_em && !c.recusado_em)
+  useFimDaEspera(convitesBanco.map((c) => (c.extras as { bloqueado_ate?: string | null } | undefined)?.bloqueado_ate))
   const [convidando, setConvidando] = useState(false)
   const [criando, setCriando] = useState(false)
   const [gerado, setGerado] = useState<CodigoGerado | null>(null)
@@ -348,7 +350,7 @@ export function UsuariosTela() {
           }}
         />
       )}
-      {conta && !gerado && <FichaPessoa key={conta.id} u={conta} contas={usuarios} acesso={conta.situacao === 'convidado' ? acessoNaFicha(conta) : undefined} onSalvar={salvar} onFechar={() => setFicha(null)} />}
+      {conta && !gerado && <FichaPessoa key={conta.id} u={conta} acesso={conta.situacao === 'convidado' ? acessoNaFicha(conta) : undefined} onSalvar={salvar} onFechar={() => setFicha(null)} />}
       {gerado && <DialogoCodigo key={gerado.codigo} gerado={gerado} gerando={gerando} onGerar={() => void gerarOutro({ id: gerado.usuarioId, email: gerado.email }, 'vencido')} onFechar={() => setGerado(null)} />}
       {vendo && <OQueVe u={vendo} onFechar={() => setVendo(null)} />}
     </AreaRolagem>
