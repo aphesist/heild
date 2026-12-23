@@ -36,7 +36,7 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 ## Como testar
 
 ```bash
-npm test                              # servidor (384 passam, 2 pulados; três rodadas seguidas, com o backend 6898ab3)
+npm test                              # servidor (397 passam, 2 pulados; três rodadas seguidas, com o backend 6898ab3)
 npm run test:b2                       # motor de procedimentos (38 passam)
 npm run test:b3                       # integrantes (78 passam)
 npm run test:abertos                  # fontes abertas (80 passam)
@@ -45,7 +45,7 @@ npm run typecheck && npm run lint
 cd servidor && npx tsx --tsconfig tsconfig.json ../pacotes/timesheet/scripts/volume.ts 1    # e 10
 ```
 
-Testes do Timesheet: `servidor/test/timesheet-derivacao.test.ts` (repetição, evento fora de ordem, virada de dia no fuso, competência fechada, reconstrução), `timesheet-api.test.ts` (papéis, contestação, vazamento entre escritórios e do custo-hora, fechamento, relatórios), `timesheet-extensao.test.ts` (vínculo, pulso, lote, giro do token, desvincular, captura) `timesheet-revisao.test.ts` (hora em dobro, anomalia, o que o colega lê, ausência), `timesheet-horas.test.ts` (sobreposição, retenção, derivação sobre lançamento, o que cada um recebe) e `timesheet-modelo.test.ts` (200 sequências sorteadas contra um modelo de quartos de hora; a falha imprime a semente, que se repete com `SEMENTE_MODELO=<n> RODADAS_MODELO=1`).
+Testes do Timesheet: `servidor/test/timesheet-derivacao.test.ts` (repetição, evento fora de ordem, virada de dia no fuso, competência fechada, reconstrução), `timesheet-api.test.ts` (papéis, contestação, vazamento entre escritórios e do custo-hora, fechamento, relatórios), `timesheet-extensao.test.ts` (vínculo, pulso, lote, giro do token, desvincular, captura) `timesheet-revisao.test.ts` (hora em dobro, anomalia, o que o colega lê, ausência), `timesheet-horas.test.ts` (sobreposição, retenção, derivação sobre lançamento, o que cada um recebe) e `timesheet-modelo.test.ts` (200 sequências sorteadas contra um modelo de quartos de hora, na virada de um mês; a falha imprime a semente, que se repete com `SEMENTE_MODELO=<n> RODADAS_MODELO=1`).
 
 A extensão rodou os testes de ponta a ponta dela contra o commit `8adfdaf` (giro, desvincular, inscrição estadual, captura na configuração e CNPJ alfanumérico).
 
@@ -213,7 +213,7 @@ Testes em `servidor/test/timesheet-horas.test.ts` e no novo `timesheet-modelo.te
 
 | # | O que foi feito | Teste |
 | --- | --- | --- |
-| 1 | O trecho em disputa anotado no cronômetro (`extras.marca_cronometro`) só volta enquanto houver pedaço vivo dele no período em que correu; quando o último é descartado, movido ou trocado, a marca perde o efeito. O que estava todo em disputa continua voltando | descartar os dois, mover os dois, descartar um só; e o modelo (no código anterior, falha com este caso) |
+| 1 | O trecho em disputa anotado no cronômetro (`extras.marca_cronometro`) só volta enquanto houver pedaço vivo dele no período em que correu; quando o último é descartado, movido ou trocado, a marca perde o efeito (revisto na sétima leitura). O que estava todo em disputa continua voltando | descartar os dois, mover os dois, descartar um só; e o modelo (no código anterior, falha com este caso) |
 | 2 | O trecho volta com cliente, atividade, setor, tarefa, rótulo, `faturavel` e descrição do pedaço vivo mais próximo, não com a cópia antiga | corrigir o cliente antes da decisão |
 | 3 | `contestar` recusa sessão estimada | recusa |
 | 4 | Quando a original é de mês fechado, a marca passa a uma linha de registro no mês aberto (`extras.registro_de`), e o trecho que volta começa no primeiro instante aberto | substituir e descartar; encolher, descartar, esticar e sair |
@@ -223,6 +223,20 @@ Testes em `servidor/test/timesheet-horas.test.ts` e no novo `timesheet-modelo.te
 | 7 | Cooperativas de crédito por lista de nomes, no rótulo inteiro (Sicoob, Sicredi e Unicred também como começo): `viacredi`, `cecred`, `credicoamo`, `primacredi`, `uniprime`, `credisis`, `sisprime`, `portal-sicoob`; `cresolucoes.com.br` deixa de ser barrado | cada endereço |
 | Teste | `fechar_mes`: a marca de **outra** pessoa que chega durante o fechamento fica para o relógio | falha sem a correção da quinta revisão |
 | Teste | Sequências sorteadas, semente fixa, de lançar, editar, mover, descartar, confirmar, contestar, decidir (com `ajuste`), parar cronômetro e derivar; a cada passo, o total do dia, a falta de sobreposição e nada de 409 ou 500. Fora da CI, mais 2.500 sequências de 9 passos e 1.500 de 18 sem divergência | `timesheet-modelo.test.ts` |
+
+## Sétima leitura do PR #66: achado → o que foi feito
+
+Commit à parte, depois da junção com a fundação. Testes em `timesheet-horas.test.ts`: os de cada cenário caem sem a correção; os dois do cronômetro parado todo em disputa são de cobertura.
+
+| # | O que foi feito | Teste |
+| --- | --- | --- |
+| 1 e 2 | A marca do trecho em disputa não se apaga mais (a correção da sexta escrevia numa linha que pode ser de mês fechado, e a marca apagada não voltava). Na hora de devolver, confere se há pedaço daquele cronômetro contando no período. O que parou todo em disputa fica anotado (`marca_cronometro.sem_pedaco`), e os pedaços dele são buscados pelo `cronometro_id`, estejam no dia que for | com o mês anterior fechado, descartar, mover, substituir e contestar o pedaço do mês aberto; levar e trazer; descartar na revisão e devolver; parado todo em disputa |
+| 3 | A anomalia já revista só vai para a parte que fica no dia da original | confirmar em outro dia |
+| 4 | Anomalia com `revisao: 'descartada'` não passa para a confirmada | contestar o descarte, confirmar e descartar |
+| 5 | Mensagem de mês fechado: a hora só aparece quando a sessão passa para um mês aberto; contestada e estimada têm texto próprio. O cronômetro ignora a estimativa de mês fechado (antes não parava por cima dela) | as duas mensagens e o cronômetro |
+| 6 | A estimativa já decidida não é disputa: não trava o horário nem tira hora do cronômetro | cronômetro de 3 h por cima |
+| 7 | O id do evento é a hora mais quatro caracteres, e o relógio falso repetia instantes: o teste por modelo apaga os eventos a cada rodada | o próprio |
+| Teste | Modelo: janela das 21h às 4h na virada do mês; fecha o mês, leva um pedaço para outro dia e traz de volta; recusa sem motivo é falha; metade das rodadas começa por um roteiro (disputa na virada, cronômetro por cima). Contra o código anterior cai no caso 1; contra um conserto só do mês fechado, no caso 2 | `timesheet-modelo.test.ts` |
 
 ## Junção com a fundação (`backend` 6898ab3, BE-SYNC #77 e #78)
 
@@ -318,7 +332,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | 12 | Com `sessoes_automaticas: false`, tudo vira estimado (não some) | A configuração existia sem efeito |
 | 13 | `sem_estimadas: true` vale também para as contestadas pendentes | Um só sim para "fecho sem o que está em aberto" |
 | 14 | Contestar um descarte usa `timesheet.contestar` e a decisão usa `timesheet.decidir_contestacao` | Sem ferramenta nova |
-| 15 | **Proposta:** a sessão que começou num mês fechado e passa da meia-noite (só dado antigo ou importado: a derivação parte na virada) não se corta nem se substitui; lança-se a partir do fim dela | Ela entrou inteira na fotografia do mês: cortar mudaria o mês fechado, e lançar por cima cobraria a hora duas vezes |
+| 15 | Aceito pela coordenação: a sessão que começou num mês fechado e passa da meia-noite não se corta nem se substitui; lança-se a partir do fim dela. Não é só dado antigo ou importado (a derivação parte na virada, mas um lançamento à mão ou um cronômetro cruza a meia-noite). Se ela ficou fora da fotografia (contestada ou estimada), o trecho dela no mês aberto não se lança por cima | Ela entrou inteira na fotografia do mês: cortar mudaria o mês fechado, e lançar por cima cobraria a hora duas vezes |
 
 ## O que falta
 

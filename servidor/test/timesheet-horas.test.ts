@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api, banco, chave, entrar, ferramenta } from './ajuda.ts'
 import { derivarPendentes } from '@heild/timesheet'
 import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
@@ -951,5 +951,194 @@ describe('mês fechado: a marca que não se escreve', () => {
     } finally {
       await desfazerMes('2025-03', em('00:00'), em('23:00'))
     }
+  })
+})
+
+/** Para o cronômetro de `dono` como se tivesse corrido de `de` até `ate` (instantes passados). */
+async function cronometrado(token: string, de: string, ate: string, corpo: Record<string, unknown> = {}) {
+  const c = await ferramenta(app, token, 'timesheet.lancar', { cliente_id: 'c3', cronometro: true })
+  ok(c)
+  const id = c.corpo.linhas.sessao_trabalho[0].id as string
+  await banco()`update sessao_trabalho set inicio = ${de}, fim = ${de} where escritorio_id = ${ESC} and id = ${id}`
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.parse(ate))
+  try {
+    ok(await ferramenta(app, token, 'timesheet.cronometro.parar', { sessao_id: id, ...corpo }))
+  } finally {
+    vi.useRealTimers()
+  }
+  return id
+}
+
+const contestadaPorEla = (dono: string) => banco().json({ status: 'pendente', motivo: 'nao_era_trabalho', correcao: 'x', por: dono, confianca_antes: 'automatica' })
+
+describe('o pedaço de cronômetro que sai de um mês aberto, com o anterior fechado', () => {
+  const junho = (hora: string) => `2025-06-30T${hora}:00-03:00`
+  const julho = (hora: string, dia = '01') => `2025-07-${dia}T${hora}:00-03:00`
+  const emJulho = async () => {
+    const [s] = await banco()`select coalesce(sum(extract(epoch from fim - inicio) / 60), 0)::int as minutos from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and substituida_por is null and confianca <> 'estimada' and inicio >= ${julho('00:00')} and inicio < ${julho('00:00', '03')}`
+    return s.minutos as number
+  }
+
+  it.each([
+    ['descartado', 0, (id: string) => ferramenta(app, marina, 'timesheet.descartar', { sessao_id: id })],
+    ['movido para outro dia', 120, (id: string) => ferramenta(app, marina, 'timesheet.lancamento.editar', { sessao_id: id, inicio: julho('00:00', '02'), fim: julho('02:00', '02') })],
+    ['substituído por um lançamento', 180, () => ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c5', inicio: julho('00:00'), fim: julho('03:00'), sobreposicao: 'substituir' })],
+    [
+      'contestado como não sendo trabalho, e aceito',
+      0,
+      async (id: string) => {
+        ok(await ferramenta(app, marina, 'timesheet.contestar', { sessao_id: id, motivo: 'nao_era_trabalho', correcao: 'x' }))
+        return ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: id, aceita: true })
+      },
+    ],
+  ])('%s: o mês aberto aceita', async (_, sobram, tirar) => {
+    try {
+      await custoAntigo()
+      await sessao('ss-h-junho', { confianca: 'contestada', derivacao: 'eventos', inicio: junho('22:00'), fim: julho('00:00'), contestacao: contestadaPorEla('u8') })
+      const cronometro = await cronometrado(marina, junho('23:30'), julho('02:00'))
+      ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-junho', aceita: false, motivo_recusa: 'os sinais mostram' }))
+      ok(await ferramenta(app, adm, 'timesheet.fechar_mes', { competencia: '2025-06' }))
+      expect(await emJulho()).toBe(120)
+      const [pedaco] = await banco()`select id from sessao_trabalho where escritorio_id = ${ESC} and extras ->> 'cronometro_id' = ${cronometro} and substituida_por is null`
+      ok(await tirar(String(pedaco.id)))
+      expect(await emJulho()).toBe(sobram)
+    } finally {
+      await desfazerMes('2025-06', junho('00:00'), julho('00:00', '04'))
+    }
+  })
+
+  it('lançar sobre o que ficou fora da fotografia diz que ficou fora, e a hora só quando ajuda', async () => {
+    try {
+      await custoAntigo()
+      await sessao('ss-h-contestada', { confianca: 'contestada', derivacao: 'eventos', inicio: junho('22:00'), fim: julho('01:00'), contestacao: contestadaPorEla('u8') })
+      await sessao('ss-h-estimada', { derivacao: 'eventos', inicio: junho('10:00'), fim: junho('11:00') })
+      ok(await ferramenta(app, adm, 'timesheet.fechar_mes', { competencia: '2025-06', sem_estimadas: true }))
+      const tentar = async (inicio: string, fim: string) => {
+        const r = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c5', inicio, fim })
+        expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([422, 'COMPETENCIA_FECHADA'])
+        return r.corpo.mensagem as string
+      }
+      const contestada = await tentar(julho('00:30'), julho('02:00'))
+      expect(contestada).toContain('ficou fora do fechamento (contestada)')
+      expect(contestada).toContain('comece depois das 01:00')
+      const estimada = await tentar(junho('10:30'), junho('11:30'))
+      expect(estimada).toContain('ficou fora do fechamento (estimada)')
+      expect(estimada).not.toContain('comece depois')
+    } finally {
+      await desfazerMes('2025-06', junho('00:00'), julho('12:00'))
+    }
+  })
+
+  it('a estimativa do mês fechado não prende o cronômetro', async () => {
+    try {
+      await custoAntigo()
+      await sessao('ss-h-estimada', { derivacao: 'eventos', inicio: junho('23:00'), fim: julho('01:00') })
+      ok(await ferramenta(app, adm, 'timesheet.fechar_mes', { competencia: '2025-06', sem_estimadas: true }))
+      await cronometrado(marina, julho('00:30'), julho('02:00'))
+      expect(await emJulho()).toBe(90)
+    } finally {
+      await desfazerMes('2025-06', junho('00:00'), julho('12:00'))
+    }
+  })
+})
+
+describe('o pedaço que sai e volta, e o cronômetro que parou todo em disputa', () => {
+  const ha = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  const disputa = (id: string, de: number, ate: number, extra: Record<string, unknown> = {}) =>
+    sessao(id, { ator_id: 'u7', usuario_dono_id: 'u7', confianca: 'contestada', derivacao: 'eventos', inicio: ha(de), fim: ha(ate), contestacao: contestadaPorEla('u7'), ...extra })
+  const aceitar = async (id: string) => ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: id, aceita: true }))
+
+  /** Minutos do u7 que contam desde `de` minutos atrás, e o que os testes daqui deixam para trás. */
+  async function comCronometro(de: number, fazer: (x: { pedacos: () => Promise<{ id: string; inicio: string; fim: string }[]>; contado: () => Promise<number> }) => Promise<void>) {
+    const desde = ha(de + 1)
+    try {
+      await fazer({
+        pedacos: async () => (await banco()`select id, inicio, fim from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u7' and origem = 'manual' and substituida_por is null and inicio >= ${desde} order by inicio`) as unknown as { id: string; inicio: string; fim: string }[],
+        contado: async () => {
+          const [s] = await banco()`select coalesce(sum(extract(epoch from fim - inicio) / 60), 0)::int as minutos from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u7' and substituida_por is null and confianca <> 'estimada' and inicio >= ${desde}`
+          return s.minutos as number
+        },
+      })
+    } finally {
+      await banco()`delete from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u7' and (inicio >= ${desde} or extras ? 'cronometro_id')`
+      await banco()`delete from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u7'`
+    }
+  }
+
+  /** 9h–12h com a hora do meio em disputa e a primeira hora já descartada: sobra a última. */
+  async function comUltimoPedaco(fazer: (ultimo: { id: string; inicio: string; fim: string }) => Promise<void>) {
+    await comCronometro(180, async ({ pedacos, contado }) => {
+      await disputa('ss-h-meio', 120, 60)
+      await cronometrado(rafael, ha(180), new Date().toISOString())
+      const [primeiro, ultimo] = await pedacos()
+      ok(await ferramenta(app, rafael, 'timesheet.descartar', { sessao_id: primeiro.id }))
+      await fazer(ultimo)
+      await aceitar('ss-h-meio')
+      expect(await contado()).toBe(120)
+    })
+  }
+
+  it('movido por engano e trazido de volta, o trecho em disputa volta quando a disputa sai', () =>
+    comUltimoPedaco(async (p) => {
+      ok(await ferramenta(app, rafael, 'timesheet.lancamento.editar', { sessao_id: p.id, inicio: h(45, '01:00'), fim: h(45, '02:00') }))
+      ok(await ferramenta(app, rafael, 'timesheet.lancamento.editar', { sessao_id: p.id, inicio: iso(p.inicio), fim: iso(p.fim) }))
+    }))
+
+  it('descartado na revisão e devolvido pela contestação, o trecho em disputa volta também', () =>
+    comUltimoPedaco(async (p) => {
+      await banco()`update sessao_trabalho set setor_id = 'contabil', anomalia = ${banco().json({ tipo: 'sessao_longa', texto: 'longa' })} where escritorio_id = ${ESC} and id = ${p.id}`
+      ok(await ferramenta(app, adm, 'timesheet.revisar_anomalia', { sessao_id: p.id, revisao: 'descartada', motivo: 'engano' }))
+      ok(await ferramenta(app, rafael, 'timesheet.contestar', { sessao_id: p.id, motivo: 'tempo', correcao: 'foi trabalho' }))
+      ok(await ferramenta(app, gestorContabil, 'timesheet.decidir_contestacao', { sessao_id: p.id, aceita: true }))
+    }))
+
+  it.each([
+    ['o que voltou segue de pé: o segundo trecho também volta', false, 180],
+    ['o que voltou foi levado para outro dia: o segundo trecho não volta', true, 0],
+  ])('parado todo em disputa, %s', (_, levar, total) =>
+    comCronometro(180, async ({ pedacos, contado }) => {
+      await disputa('ss-h-antes', 181, 90)
+      await disputa('ss-h-depois', 90, 0)
+      await cronometrado(rafael, ha(180), new Date(Date.now() - 1000).toISOString())
+      expect(await pedacos()).toEqual([])
+      await aceitar('ss-h-antes')
+      const [voltou] = await pedacos()
+      if (levar) ok(await ferramenta(app, rafael, 'timesheet.lancamento.editar', { sessao_id: voltou.id, inicio: h(45, '01:00'), fim: h(45, '02:00') }))
+      await aceitar('ss-h-depois')
+      expect(Math.abs((await contado()) - total)).toBeLessThanOrEqual(1)
+    }),
+  )
+
+  it('a estimativa que o Gestor já decidiu não tira hora do cronômetro', () =>
+    comCronometro(180, async ({ contado }) => {
+      await disputa('ss-h-meio', 120, 60, { confianca: 'estimada', contestacao: banco().json({ status: 'aceita', so_gestor: true, motivo: 'tempo', correcao: 'x', por: 'u7' }) })
+      await cronometrado(rafael, ha(180), new Date().toISOString(), { sobreposicao: 'manter' })
+      expect(await contado()).toBe(180)
+    }))
+})
+
+describe('a anomalia na confirmação', () => {
+  const nova = async (inicio: string) => (await banco()`select id, anomalia from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and substituida_por is null and inicio = ${inicio}`)[0]
+
+  it('a revista não esconde o excesso de outro dia', async () => {
+    await sessao('ss-h-revista', { confianca: 'automatica', derivacao: 'eventos', anomalia: banco().json({ tipo: 'sessao_longa', texto: 'longa' }), inicio: h(32, '00:00'), fim: h(32, '16:00') })
+    ok(await ferramenta(app, adm, 'timesheet.revisar_anomalia', { sessao_id: 'ss-h-revista', revisao: 'mantida' }))
+    ok(await ferramenta(app, marina, 'timesheet.confirmar', { sessao_id: 'ss-h-revista', partes: [parte(h(20, '00:00'), h(20, '15:30'))] }))
+    const n = await nova(h(20, '00:00'))
+    expect(n.anomalia).toMatchObject({ tipo: 'dia_longo' })
+    expect(n.anomalia.revisada_em).toBeUndefined()
+  })
+
+  it('o descarte que a contestação desfez não passa para a confirmada', async () => {
+    await sessao('ss-h-voltou', { setor_id: 'contabil', atividade_id: null, confianca: 'automatica', derivacao: 'eventos', anomalia: banco().json({ tipo: 'sessao_longa', texto: 'longa' }), inicio: h(34, '20:00'), fim: h(34, '21:00') })
+    ok(await ferramenta(app, adm, 'timesheet.revisar_anomalia', { sessao_id: 'ss-h-voltou', revisao: 'descartada', motivo: 'engano' }))
+    ok(await ferramenta(app, marina, 'timesheet.contestar', { sessao_id: 'ss-h-voltou', motivo: 'tempo', correcao: 'foi trabalho' }))
+    ok(await ferramenta(app, gestorContabil, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-voltou', aceita: true }))
+    ok(await ferramenta(app, marina, 'timesheet.confirmar', { sessao_id: 'ss-h-voltou' }))
+    const n = await nova(h(34, '20:00'))
+    expect(n.anomalia).toBeNull()
+    ok(await ferramenta(app, marina, 'timesheet.descartar', { sessao_id: String(n.id) }))
+    await recusa(marina, 'timesheet.contestar', { sessao_id: String(n.id), motivo: 'tempo', correcao: 'x' }, 'já foi substituída')
   })
 })
