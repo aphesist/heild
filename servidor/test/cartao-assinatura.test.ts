@@ -1,5 +1,7 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { canonizar, sha256Hex } from '@heild/dominio'
+import { colunasDaDecisao, seloConfere, type DecisaoDoCartao } from '@heild/processos'
 import { config, exigirSegredos } from '../src/config.ts'
 import { naDecisaoDoCartao } from '../src/executor/cartao.ts'
 import { assinarCartao } from '../src/executor/assinatura.ts'
@@ -184,12 +186,34 @@ describe('cartão forjado', () => {
     await encerrar('pessoas-u4')
   })
 
+  it('com a chave da API, toda decisão do executor sai selada, a editada com a edição e a recusa também', async () => {
+    const { publicKey: publica, privateKey } = generateKeyPairSync('ed25519')
+    const antes = config.chaveDoCartao
+    config.chaveDoCartao = privateKey
+    try {
+      for (const [i, entrada] of ([{ decisao: 'aprovado' }, { decisao: 'aprovado', argumentos_editados: { corpo: 'Corrigido e selado.' } }, { decisao: 'recusado' }] as const).entries()) {
+        const cartao_id = await verdadeiro(`Para selar ${i}.`)
+        const r = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id, ...entrada })
+        expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+        const [c] = (await banco()`select ${colunasDaDecisao(banco() as never)} from cartao_aprovacao c where c.id = ${cartao_id}`) as unknown as [DecisaoDoCartao & { selo: string }]
+        expect(c.status).toBe(['aprovado', 'editado_e_aprovado', 'recusado'][i])
+        expect(seloConfere(c, c.selo, publica), c.status).toBe(true)
+        if (i === 1) expect(seloConfere({ ...c, argumentos_editados: { corpo: 'Outro.' } }, c.selo, publica)).toBe(false)
+      }
+    } finally {
+      config.chaveDoCartao = antes
+    }
+  })
+
   it('fora da demonstração, a API não sobe sem um segredo próprio e longo', () => {
     const segredoCartao = 'a'.repeat(32)
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: config.segredoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: 'curto' })).toThrow('HEILD_SEGREDO_CARTAO')
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao })).not.toThrow()
-    expect(() => exigirSegredos({ demonstracao: true, foraDoLocal: false, segredoCartao: config.segredoCartao })).not.toThrow()
+    const chaveDoCartao = generateKeyPairSync('ed25519').privateKey
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: config.segredoCartao, chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: 'curto', chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
+    // Sem a chave que assina a decisão, o worker e o cofre recusariam todo cartão: melhor saber na partida.
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, chaveDoCartao: null })).toThrow('HEILD_CARTAO_CHAVE_PRIVADA')
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, chaveDoCartao })).not.toThrow()
+    expect(() => exigirSegredos({ demonstracao: true, foraDoLocal: false, segredoCartao: config.segredoCartao, chaveDoCartao: null })).not.toThrow()
     // A partida chama a conferência.
     config.demonstracao = false
     try {

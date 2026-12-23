@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import postgres from 'postgres'
+import { senhasDosLogins, sqlDoLogin, type Processo } from './logins.ts'
 import { opcoesConexao, TROCAR_MARCA } from './conexao.ts'
 
 /**
@@ -79,6 +80,7 @@ export async function aplicarProjetoHttp(o: { ref: string; confirmar: string | u
   const dizer = o.dizer ?? console.log
   if (o.confirmar !== o.ref) throw new Error(`HEILD_CONFIRMAR_PROJETO precisa ser ${o.ref}. Confira que é o projeto NOVO do backend, em sa-east-1.`)
   if (o.aplicar && (!o.senhaApi || o.senhaApi.length < 24)) throw new Error('HEILD_PG_SENHA_API: a senha do login app_api, com 24 caracteres ou mais.')
+  const outras = senhasDosLogins(process.env)
   const q = o.consulta ?? consultaHttp(o.ref)
   if (!o.consulta) {
     // Só o projeto do backend em São Paulo (P4): a região vem da própria API de gestão.
@@ -105,9 +107,7 @@ export async function aplicarProjetoHttp(o: { ref: string; confirmar: string | u
     dizer(`  aplicada ${a}`)
   }
   await q(TROCAR_MARCA)
-  await q(`do $$ begin
-    if not exists (select 1 from pg_roles where rolname = 'app_api') then create role app_api login noinherit nobypassrls; end if;
-  end $$; alter role app_api with password ${literal(o.senhaApi!)}; grant api_executor to app_api; grant usage on schema public to app_api;`)
+  for (const [processo, senha] of Object.entries({ api: o.senhaApi!, ...outras })) await q(sqlDoLogin(processo as Processo, senha, { trocar_senha: true }))
   await q(marcarDemonstracao(o.demonstracao === true))
   dizer('Pronto. Falta: gancho de token (heild_interno.gancho_token) e Data API desligada.')
   return { ref: o.ref, faltam }
@@ -119,6 +119,7 @@ export async function aplicarProjeto(o: { url: string; confirmar: string | undef
   if (!ref) throw new Error('A URL não é de um projeto Supabase (db.<ref>.supabase.co ou postgres.<ref> no pooler).')
   if (o.confirmar !== ref) throw new Error(`HEILD_CONFIRMAR_PROJETO precisa ser ${ref} (o projeto desta URL). Confira que é o projeto NOVO do backend, em sa-east-1.`)
   if (o.aplicar && (!o.senhaApi || o.senhaApi.length < 24)) throw new Error('HEILD_PG_SENHA_API: a senha do login app_api, com 24 caracteres ou mais (gere uma; ela vai para o cofre de segredos da hospedagem).')
+  const outras = senhasDosLogins(process.env)
   const sql = postgres(o.url, { ...opcoesConexao(), ssl: 'require', max: 1 })
   try {
     const [marca] = await sql`select to_regclass('public.escritorio') is not null as tem_app, to_regclass('heild_interno.migracao') is not null as tem_registro`
@@ -141,13 +142,8 @@ export async function aplicarProjeto(o: { url: string; confirmar: string | undef
       })
     }
     await sql.unsafe(TROCAR_MARCA)
-    // O login da API: sem BYPASSRLS, sem privilégio em tabela; só assume api_executor.
-    await sql.unsafe(`do $$ begin
-      if not exists (select 1 from pg_roles where rolname = 'app_api') then create role app_api login noinherit nobypassrls; end if;
-    end $$`)
-    await sql.unsafe(`alter role app_api with password '${o.senhaApi!.replace(/'/g, "''")}'`)
-    await sql.unsafe('grant api_executor to app_api')
-    await sql.unsafe('grant usage on schema public to app_api')
+    // Os logins: sem BYPASSRLS, sem privilégio em tabela; cada um só assume o papel dele.
+    for (const [processo, senha] of Object.entries({ api: o.senhaApi!, ...outras })) await sql.unsafe(sqlDoLogin(processo as Processo, senha, { trocar_senha: true }))
     await sql.unsafe(marcarDemonstracao(o.demonstracao === true))
     dizer('Pronto. Falta no painel: gancho de token (heild_interno.gancho_token) e Data API desligada.')
     return { ref, faltam }

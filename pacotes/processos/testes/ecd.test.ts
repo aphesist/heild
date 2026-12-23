@@ -122,16 +122,16 @@ describe('CTB-ECD-TRANSMITIR', () => {
   })
 
   it('não transmite se o cartão no banco não foi decidido por pessoa ou se os argumentos mudaram', async () => {
-    for (const fraude of ['integrante_decidiu', 'argumento_trocado', 'cartao_trocado', 'editado_com_original_trocado', 'editado_no_que_nao_se_edita', 'editado_sem_registro'] as const) {
+    for (const fraude of ['integrante_decidiu', 'argumento_trocado', 'decidiu_quem_nao_podia', 'cartao_trocado', 'editado_com_original_trocado', 'editado_no_que_nao_se_edita', 'editado_sem_registro'] as const) {
       const s = await semear(admin)
       const enviosAntes = h.sped.envios
       const { execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
       const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
       const [c] = await admin`select * from cartao_aprovacao where id = ${ex.cartao_id}`
       // Simula um defeito que pulasse o aprovacao.decidir e escrevesse direto no banco.
-      const decidido_por = fraude === 'integrante_decidiu' ? 'i-contabil' : 'u-ana'
+      const decidido_por = fraude === 'integrante_decidiu' ? 'i-contabil' : fraude === 'decidiu_quem_nao_podia' ? 'u-gestora' : 'u-ana'
       const editado = fraude.startsWith('editado')
-      const argumentos = fraude === 'integrante_decidiu' ? c!.argumentos : { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) }
+      const argumentos = fraude === 'integrante_decidiu' || fraude === 'decidiu_quem_nao_podia' ? c!.argumentos : { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) }
       await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${editado ? 'editado_e_aprovado' : 'aprovado'}, decidido_por = ${decidido_por}, decidido_em = now(),
         argumentos_editados = ${fraude === 'editado_com_original_trocado' || fraude === 'editado_no_que_nao_se_edita' ? tx.json(argumentos) : null} where id = ${c!.id}`))
       // O pior caso: cartão, hash e saída do passo trocados juntos. Só difere do que a execução preparou.

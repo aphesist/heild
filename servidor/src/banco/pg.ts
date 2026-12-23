@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import postgres from 'postgres'
+import { comTls, papelDe } from '@heild/processos'
 import { config } from '../config.ts'
 import { ErroApi } from '../executor/erro.ts'
 
@@ -32,6 +33,9 @@ const tipos = {
 
 /** Fora da máquina (Supabase), a conexão é sempre com TLS. */
 const local = (url: string) => ['127.0.0.1', 'localhost', '::1'].includes(new URL(url).hostname)
+
+/** A mesma regra para quem recebe só a URL (a fila, os conectores, o worker e a publicação). */
+export { comTls }
 
 export function conectar(url: string, nome: string, max = 10): Sql {
   return postgres(url, {
@@ -113,7 +117,7 @@ export async function noEscritorio<T>(sql: Sql, claims: ClaimsBanco, fazer: (tx:
   const p = prazo.getStore()
   return (await sql.begin(async (crua) => {
     const tx = p ? comPrazo(crua, p) : crua
-    await tx`select set_config('request.jwt.claims', ${jwt}, true), set_config('role', 'api_executor', true)`
+    await tx`select set_config('request.jwt.claims', ${jwt}, true), set_config('role', ${papelDe(sql)}, true)`
     const r = await fazer(tx)
     // Quem gastou o tempo fora do banco também não confirma o que a pessoa não vai ficar sabendo.
     if (p) passou(p, config.pgTempoConsultaMs)
