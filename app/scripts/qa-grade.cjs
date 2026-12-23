@@ -161,6 +161,27 @@ async function toque(b, largura) {
   ok((await ids(p)).split('|')[1] === a, 'celular: o menu move o widget')
   await desfazer(p)
   ok((await ids(p)) === antes, 'celular: desfazer')
+  // Só pelo teclado: Organizar, Tab até o menu do widget, mover, mudar o tamanho, e o foco volta para o menu.
+  const foco = () => p.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.innerText || '')
+  const tabAte = async (certo, n = 40) => {
+    for (let i = 0; i < n; i++) {
+      if (certo(await foco())) return true
+      await p.keyboard.press('Tab')
+    }
+    return false
+  }
+  if (!(await p.getByRole('button', { name: /^Opções de/ }).count())) await p.getByRole('button', { name: 'Organizar' }).tap()
+  await p.evaluate(() => (document.activeElement?.blur(), document.querySelector('main').focus()))
+  ok(await tabAte((f) => f.startsWith('Opções de')), 'celular, teclado: o Tab chega ao menu do widget, que diz de qual widget é')
+  const qual = await foco()
+  await p.keyboard.press('Enter')
+  await espera(p)
+  ok((await p.getByRole('menuitem').count()) >= 4 && (await p.evaluate(() => !!document.activeElement?.closest('[role=menu]'))), 'celular, teclado: Enter abre o menu e põe o foco nele')
+  await p.getByRole('menuitem', { name: 'Mover para depois' }).focus()
+  await p.keyboard.press('Enter')
+  await espera(p)
+  ok((await ids(p)) !== antes, 'celular, teclado: o menu move o widget')
+  ok((await foco()) === qual, `celular, teclado: o foco volta para o menu (${await foco()})`)
 }
 
 ;(async () => {
