@@ -227,6 +227,51 @@ const ok = (certo, texto) => {
   }
   await v.close()
 
+  // 10. Avisos × botão Chat, campo de escrever e janela flutuante: nenhum fica coberto, em nenhuma largura.
+  for (const [w, h] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+    const c = await nova(w, h)
+    const conferir = async (onde) => {
+      const r = await c.evaluate(() => {
+        const visivel = (e) => e.getBoundingClientRect().width > 0
+        const avisos = [...document.querySelectorAll('[data-pilha-avisos] > *')].map((e) => e.getBoundingClientRect())
+        const alvos = [...document.querySelectorAll('button[aria-label^="Chat"], textarea, button[aria-label^="Enviar"], [aria-label="Restaurar janela"]')].filter(visivel)
+        const cobre = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5
+        return { avisos: avisos.length, alvos: alvos.length, cobertos: alvos.filter((e) => avisos.some((a) => cobre(a, e.getBoundingClientRect()))).map((e) => e.getAttribute('aria-label') || e.placeholder) }
+      })
+      ok(r.avisos > 0 && r.alvos > 0 && !r.cobertos.length, `avisos em ${w}px, ${onde}: ${r.cobertos.length ? `cobre ${r.cobertos.join(', ')}` : `${r.alvos} alvo(s) livres`}`)
+    }
+    const avisar = async () => {
+      await c.getByRole('button', { name: /^Notificações/ }).first().click()
+      await c.getByRole('button', { name: /^Descartar/ }).first().click()
+      await c.keyboard.press('Escape')
+      await espera(c, 500)
+    }
+    const abrirConversa = async () => {
+      await c.evaluate(() => window.dispatchEvent(new CustomEvent('heild:abrir-chat', { detail: { aba: 'equipe' } })))
+      await espera(c, 500)
+      const entendi = c.getByRole('button', { name: 'Entendi' })
+      if (await entendi.count()) await entendi.click()
+      await c.getByRole('dialog').getByText('Fechamento de novembro').first().click()
+      await espera(c, 500)
+    }
+    await c.goto(base + '#/inicio/visao')
+    await espera(c, 900)
+    await avisar()
+    await conferir('só o botão')
+    await abrirConversa()
+    await conferir('conversa na gaveta')
+    if (w >= 768) {
+      await c.getByRole('button', { name: /janela flutuante/i }).first().click()
+      await espera(c, 500)
+      await avisar()
+      await conferir('janela flutuante')
+      await c.getByRole('button', { name: 'Minimizar janela' }).click()
+      await espera(c, 500)
+      await conferir('janela minimizada')
+    }
+    await c.close()
+  }
+
   await b.close()
   for (const e of erros) falhas++, console.log(`FALHA erro de JavaScript: ${e}`)
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo')
