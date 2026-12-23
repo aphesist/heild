@@ -1,4 +1,4 @@
-import { autorizar, canonizar, codigoDaNegacao, podeLerLinha, projetarLinha, sha256Hex, type FerramentaLeitura, type Registro } from '@heild/dominio'
+import { autorizar, canonizar, codigoDaNegacao, podeLerLinha, projetarLinha, sha256Hex, TABELAS_DO_SERVIDOR, type FerramentaLeitura, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { colunasDe } from './colunas.ts'
@@ -51,7 +51,10 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       if (!geral.permitido) throw new ErroApi(codigoDaNegacao(geral.motivo), { mensagem: geral.motivo, ferramenta: f.autorizar_com })
       // A mesma regra do sincronizar e do SSE (o que é da pessoa, o que é do cliente) por cima da ferramenta.
       const escopo = await escopoDaSessao(tx, sessao)
-      const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && podeLerLinha(escopo, f.tabela, l)
+      // A tabela interna do servidor não tem regra de linha: só a ferramenta própria a lê, com a autorização dela, e nunca o cliente.
+      const interna = f.tabela in TABELAS_DO_SERVIDOR && ctx.ator.tipo !== 'pessoa_cliente'
+      const leLinha = (l: Registro & Record<string, unknown>) => interna || podeLerLinha(escopo, f.tabela, l)
+      const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && leLinha(l)
       const visao = entrada.visao === 'tela' ? 'tela' : 'compacta'
       // O recorte por campo é o mesmo do sincronizar: a linha sai sem o que a conta não pode ver.
       const mostrar = (bruta: Registro & Record<string, unknown>) => {
@@ -66,7 +69,7 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
         const l = paraJson(linha) as Registro & Record<string, unknown>
         const d = autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler')
         if (!d.permitido) throw new ErroApi(codigoDaNegacao(d.motivo), { mensagem: d.motivo, ferramenta: f.autorizar_com })
-        if (!podeLerLinha(escopo, f.tabela, l)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'id', mensagem: `Não encontrei ${id}.` })
+        if (!leLinha(l)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'id', mensagem: `Não encontrei ${id}.` })
         return { status: 200, corpo: { resultado: 'ok', dados: mostrar(l) } }
       }
 

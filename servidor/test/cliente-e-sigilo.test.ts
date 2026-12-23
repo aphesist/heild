@@ -105,6 +105,16 @@ describe('o cartão na sincronização', () => {
   })
 })
 
+describe('a tabela interna do servidor', () => {
+  it('sai pela ferramenta própria, para quem ela autoriza, e por nenhum outro caminho', async () => {
+    await banco()`insert into dispositivo_agente (escritorio_id, id, nome, sistema, arquitetura, versao_agente, chave_publica, pareado_por) values (${ESC}, 'da-teste', 'Servidor da sala', 'linux', 'amd64', '0.1.0', ${'x'.repeat(44)}, 'u1')`
+    const saude = async (t: string) => ferramenta(app, t, 'agente.saude', {})
+    expect((await saude(adm)).corpo.dados.linhas.map((l: { id: string }) => l.id)).toContain('da-teste')
+    for (const t of [rafael, c1]) expect((await saude(t)).status).toBe(403)
+    expect(await recebe(adm, 'dispositivo_agente')).toBeUndefined()
+  })
+})
+
 describe('a conversa com os integrantes', () => {
   const mensagem = (id: string, sessao_chave: string, extras: object = {}) => ({ tabela: 'mensagem_integrante', linha: { id, sessao_chave, autor_tipo: 'usuario', autor_id: 'Ana', corpo: 'Particular', extras } })
   it('com o Assistente, só quem escreveu lê, e ninguém escreve em nome de outra pessoa', async () => {

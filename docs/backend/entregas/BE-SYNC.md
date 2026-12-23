@@ -243,7 +243,7 @@ Ela mudava a tarefa de outro cliente e recebia a linha de volta. Agora a autoriz
 
 O nome da pessoa vai no token: na demonstração a tela passou a mandá-lo, porque é ele que está na lista do lote.
 
-Testes: `servidor/test/cliente-e-sigilo.test.ts`, 8 casos.
+Testes: `servidor/test/cliente-e-sigilo.test.ts`, 9 casos.
 
 ### Segredo do token
 
@@ -294,8 +294,9 @@ Contra o Postgres local, na árvore do PR:
 | Tela, modo `api` | 18 de 18 scripts, 867 checagens, 0 falhas | s01 a s10 inteiros |
 | Tela, modo local | 17 de 17 scripts, 811 checagens, 0 falhas | |
 | `qa-edicao.cjs` | 198 casos, 0 falhas | |
-| Servidor | 237 passaram, 2 pulados (precisam da nuvem), duas rodadas | 146 |
+| Servidor | 238 passaram, 2 pulados (precisam da nuvem), duas rodadas | 146 |
 | B2 / B3 | 38 / 78 | 38 / 78 |
+| Agente local (`test:e4b`) | 22 passaram, 1 pulado | veio com o #62 |
 
 Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 29, s03 53, s04 43, s05 42, s06 76, s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, `api-tela-ligada` 55 (só no `api`). Typecheck, lint, build, `contratos:conferir` e `conferir:escrita` limpos.
 
@@ -317,5 +318,5 @@ Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s
 - `pacotes/dominio/src/leitura.ts`: reexporta a declaração.
 - `servidor/test/sigilo-leitura.test.ts`, `regras-leitura.test.ts`, `porta-generica.test.ts`, `cartao-e-aviso.test.ts`, `cartao-forjado.test.ts`, `cliente-e-sigilo.test.ts` e `config.test.ts`: os testes das seções 5 e 6.
 - `package.json` da raiz: os arquivos novos no `lint`.
-- As cinco tabelas do agente local (BE-E4B, #62) entraram em `TABELAS_DO_SERVIDOR`: só o servidor lê.
+- As cinco tabelas do agente local (BE-E4B, #62) entraram em `TABELAS_DO_SERVIDOR`: não sincronizam, e só a ferramenta própria as lê, com a autorização dela (`servidor/src/executor/leitura.ts`). Sem esse ajuste `agente.saude` vinha vazia.
 
