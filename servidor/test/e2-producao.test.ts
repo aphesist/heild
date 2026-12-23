@@ -91,10 +91,41 @@ describe('app do cliente em produção', () => {
     const c = await convidar('c3', 'par@exemplo.test')
     config.demonstracao = false
     expect((await sessao(semLogin)).statusCode).toBeGreaterThanOrEqual(401)
-    const rs = await Promise.all([1, 2].map(() => post('/v1/app-cliente/convite/aceitar', { token: c.token, senha: 'senha-de-teste-1' })))
+    const rs = await Promise.all([1, 2, 3, 4].map((i) => post('/v1/app-cliente/convite/aceitar', { token: c.token, senha: `senha-de-teste-${i}` })))
     expect(rs.map((x) => x.statusCode).filter((s) => s === 200)).toHaveLength(1)
+    // A senha que vale é a de quem levou o convite, não a de quem chegou por último.
+    const [k] = await banco()`select auth_id from conta_auth where login_id = ${c.login_id}`
+    expect(auth.senhas.get(String(k!.auth_id))).toBe(`senha-de-teste-${rs.findIndex((x) => x.statusCode === 200) + 1}`)
     expect(rs.every((x) => x.statusCode < 500), JSON.stringify(rs.map((x) => x.body))).toBe(true)
     expect(await banco()`select 1 from conta_auth where login_id = ${c.login_id}`).toHaveLength(1)
+  })
+
+  it('o Supabase falhou no meio: o convite volta a valer e o login criado é retomado', async () => {
+    config.demonstracao = true
+    const c = await convidar('c3', 'meio@exemplo.test')
+    config.demonstracao = false
+    const aceitar = () => post('/v1/app-cliente/convite/aceitar', { token: c.token, senha: 'senha-de-teste-1' })
+    const definir = auth.definirSenha
+    auth.definirSenha = async () => { throw new Error('fora do ar') }
+    expect((await aceitar()).statusCode).toBe(500)
+    auth.definirSenha = definir
+    // O login nasceu e a ligação não gravou: sobra um login com a nossa marca e sem conta.
+    await banco()`delete from conta_auth where login_id = ${c.login_id}`
+    expect((await aceitar()).statusCode).toBe(200)
+    expect(await banco()`select 1 from conta_auth where login_id = ${c.login_id}`).toHaveLength(1)
+    expect((await aceitar()).json().codigo).toBe('CODIGO_INVALIDO')
+  })
+
+  it('e-mail com login de outro escritório: a resposta não conta', async () => {
+    await auth.criar('alheio@exemplo.test')
+    config.demonstracao = true
+    const c = await convidar('c3', 'alheio@exemplo.test')
+    config.demonstracao = false
+    const r = await post('/v1/app-cliente/convite/aceitar', { token: c.token, senha: 'senha-de-teste-1' })
+    expect(r.statusCode).toBe(422)
+    expect(r.body).not.toMatch(/já tem|login|existe|outro/i)
+    expect([...auth.senhas.values()]).not.toContain('senha-de-teste-9')
+    expect(await banco()`select 1 from conta_auth where login_id = ${c.login_id}`).toHaveLength(0)
   })
 
   it('senha fraca e token torto não passam da porta', async () => {

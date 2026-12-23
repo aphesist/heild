@@ -7,15 +7,15 @@ Fase F2 da `ARQUITETURA.md` e o "índice sem cópia" do `ARMAZENAMENTO.md` (seç
 | Parte | O que faz | Onde |
 | --- | --- | --- |
 | Armazenamento de objetos | Uma interface, dois destinos: S3 com KMS (assinatura SigV4 própria, sem SDK) e servidor local com o mesmo protocolo. A URL pré-assinada vale 5 minutos e confere tamanho, tipo, SHA-256 e uso único no envio | `pacotes/arquivos/src/objetos` |
-| Documentos e entrega | 22 ferramentas `documento.*`, mais pastas visíveis e `guia.informar_pagamento`. O arquivo nunca passa pela API | `src/ferramentas/documentos.ts`, `src/extensao.ts` |
+| Documentos e entrega | Ferramentas `documento.*`, mais pastas visíveis e `guia.informar_pagamento`. O arquivo nunca passa pela API | `src/ferramentas/documentos.ts`, `src/extensao.ts` |
 | Índice sem cópia | Varredura da pasta do escritório, raio-X, versões, arquivos movidos e sumidos; cópia de processamento de 72 h, cópia de entrega de 7 dias, busca do original sob demanda, gravação em `Heild/Recebidos` e `Heild/Entregáveis` | `src/trabalhador`, `src/armazenamento` |
-| Leitor em Python | OCR em português, texto de PDF, extrato (OFX, CSV e PDF), XML de nota, miniatura. Tem teto de memória, CPU e tamanho; não executa nada do arquivo | `trabalhadores/documentos` |
+| Leitor em Python | OCR em português, texto de PDF, extrato (OFX, CSV e PDF), XML de nota, miniatura. Tem teto de memória, CPU e tamanho; não executa nada do arquivo. Em produção é um serviço à parte, sem segredo (seção 8) | `trabalhadores/documentos` |
 | E-mail de saída | Interface com adaptador SES v2 e caixa de saída local em pasta | `src/email` |
-| App do cliente | Convite por link de uso único, login por pessoa, troca de empresa, pendências, pedidos, conversa, ciência, link compartilhado, zip do mês | `src/ferramentas/cliente.ts`, `servidor/src/arquivos.ts` |
+| App do cliente | Convite por link de uso único, login por pessoa, troca de empresa, pendências, pedidos, conversa, ciência, link compartilhado, zip do mês, aprovação de pagamento do BPO | `src/ferramentas/cliente.ts`, `src/ferramentas/bpo.ts`, `servidor/src/arquivos.ts` |
 | Captura de downloads da extensão | `documento.preparar_envio` e `documento.registrar` aceitam o token de dispositivo, com o recorte da pessoa dona dele | `servidor/src/dispositivo.ts` |
 | Recorte de acesso | O que a pessoa do cliente lê e grava, por empresa, área e visibilidade, em todas as portas | `servidor/src/executor/recorte.ts` |
 
-São 49 ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
+São @@N@@ ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
 
 ## 2. Falhas que já existiam e foram fechadas
 
@@ -27,7 +27,51 @@ O recorte do app do cliente tinha cinco furos no código anterior à E2:
 4. `documentos.atualizar`, pela porta genérica, deixava um Colaborador trocar visibilidade, hash e dono. Fechado para os documentos do índice (`backend_id` `arq:`); os da semente continuam como eram, porque a tela ainda usa essa porta.
 5. O cliente recebia **texto interno do escritório**: a tarefa inteira (descrição, checklist, responsável, risco), a observação da ficha, o resumo da conversa e os avisos dirigidos à equipe que citassem a empresa. Agora ele só recebe a tarefa que é pedido dele ou espera algo dele, com os campos dessas telas; os outros três ficam de fora. Vale no `sincronizar`, no aviso do SSE, na leitura e na resposta das escritas (`projetar`, em `recorte.ts`). Se o navegador regravar a linha cortada, o que ele não vê fica como estava.
 
-**Continua aberto, para o dono decidir:** holerite e folha são vistos por toda a equipe que tem o cliente, de qualquer setor, porque `documento.listar` só confere a carteira. É regra anterior à E2 e vale também no `documento.obter_link`. Recomendo restringir a DP, Gestor e Administrador.
+### Holerite e folha: quem lê
+
+**Decisão da coordenação, a confirmar pelo dono.** Holerite, folha e os demais documentos de pessoal são lidos por quem tem vínculo com o DP, pelo Gestor e pelo Administrador. Antes, toda a equipe com o cliente na carteira lia.
+
+A regra é uma tabela só, "tipo de documento → quem lê", em `app/src/nucleo/permissoes/documentos.ts` (`QUEM_LE_DOCUMENTO` e `podeLerDocumento`), e vale na lista, na busca, no link, no texto, na miniatura, nas entregas, no `sincronizar`, no aviso do SSE, no Assistente e nas escritas. Três detalhes:
+
+- na dúvida, fecha: se o leitor suspeita de holerite sem ter certeza, o documento já fica restrito até alguém classificar;
+- o evento de um documento de pessoal leva o setor DP; enquanto o tipo não é conhecido, o evento não diz o nome do arquivo, porque a trilha não se reescreve;
+- no app do cliente, folha exige a área `folha`, e holerite nunca sai por link compartilhado. **O login do app é da empresa, não do empregado:** quem tem a área `folha` vê os holerites da empresa. Um acesso por empregado não existe; se vier a existir, precisa de regra própria.
+
+## 2.1. Achado → o que foi feito
+
+Revisão independente do PR #68. Cada linha tem teste; a maior parte está em `servidor/test/e2-revisao.test.ts`.
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| 1 | O leitor Python roda como o worker, na mesma rede | Em produção é um serviço à parte, sem segredo e sem rota ao banco: recebe uma URL pré-assinada de leitura e devolve JSON. Sem `HEILD_LEITOR_URL` a produção não sobe. Em desenvolvimento, filho com outro usuário e sem rede; o teste prova que ele não lê o ambiente do pai. Seção 8 |
+| 2 | A leitura do conteúdo publicava documento interno | A pasta dita ao registrar fica. A leitura nunca torna visível: guarda a pasta como sugestão (`pasta_sugerida`) e uma pessoa confirma. Na varredura, nada aparece ao cliente antes de alguém confirmar de quem é a pasta (`raiox.obter` traz `a_confirmar`; `raiox.decidir` confirma) |
+| 3 | Área do login não valia nas escritas; dupla aprovação do BPO se burlava | Cada ferramenta do cliente declara a área. Quatro ferramentas novas de BPO: `pagamento_lote.aprovar`, `.recusar`, `pagamento.liberar` e `alcada.aceitar`. O nome e o login saem da sessão, o mesmo login não conta duas vezes e só aprova quem o cartão chama. A alçada é só do sócio |
+| 4 | A porta genérica aceitava tabela sem `cliente_id` | O login do cliente não grava nada por `/v1/operacoes`: só pelas ferramentas dele. A entrada de demonstração, sem login, grava só numa lista fechada de tabelas e não decide cartão |
+| 5 | `documento.classificar` com o setor dito por quem chama | Exige o setor do tipo atual e o do novo. A visibilidade tem uma regra só (`posicao`, em `regras.ts`), que olha conferência, arquivamento e confirmação do dono |
+| 6 | Cópias que não venciam | Sem armazenamento ativo, teto de 200 arquivos ou 1 GiB por escritório. A gravação que falhou é tentada de novo a cada 6 h, e o Administrador recebe um aviso por dia. O cache de entrega conta da busca e não se estica. `tmp/processamento/` não leva regra de ciclo de vida |
+| 7 | O `sincronizar` mandava ao cliente o que é da equipe | Lista de tabelas e campos permitidos (`servidor/src/executor/campos-do-cliente.ts`); fora dela, nada vai. A junção com a regra da BE-SYNC está na seção 6 |
+| 8 | O mesmo envio virava dois documentos | O envio é lido pela transação: o segundo uso dá `ID_EM_USO` e nada é gravado |
+| 9 | Dinheiro errado no extrato | Coluna D/C dá o sinal; no OFX o ponto é sempre decimal; NF-e com `Decimal` |
+| 10 | Token de cliente sem `login_id` não entra em produção | **Fica assim.** Não há conta de cliente em produção hoje. Se houver alguma quando ligar, ela precisa ser convidada de novo |
+| 11 | O aceite do convite não era atômico | O convite é gasto primeiro e volta a valer se o Supabase falhar. Login criado no meio é retomado por uma marca. Teste com quatro senhas ao mesmo tempo confere qual ficou |
+| 12 | Link do e-mail para `localhost` | Em produção, sem `HEILD_URL_APP` com https a partida falha |
+| 13 | Envio aberto por outra pessoa | Só registra quem pediu a URL |
+| 13 | Hash dito pelo conector valendo como prova | O hash do documento sai dos bytes; o do conector fica à parte (`sha256_origem`). Ciência e entrega são recusadas até haver hash conferido |
+| 13 | Gestor de carteira limitada revogava o login inteiro | Com a carteira ligada, só o Administrador revoga sem dizer o cliente |
+| 13 | Link não reconferia quem criou | A cada abertura confere empresa, área e regra de folha com o acesso atual de quem compartilhou |
+| 13 | Mudança de conta remontava todas as conexões | Só a conexão do login afetado se refaz (`fluxo.ts`) |
+| P | Cartão forjado pela porta `linhas` | **Procedia.** Cartão que guarda ação só nasce no executor e só muda por `aprovacao.decidir` |
+| P | Texto de documento indo ao modelo sem marca | **Não procede.** Todo texto de documento já vai como `dado_externo`, com aviso, em todos os integrantes |
+| P | Limite por IP atrás de balanceador | `HEILD_PROXIES_CONFIAVEIS`. Sem ela, o `X-Forwarded-For` é ignorado |
+| P | "E-mail já tem login" revelava outro escritório | Mensagem genérica |
+
+Na escrita dos testes apareceram mais dois casos, também fechados: a pasta sugerida se perdia quando o arquivo era gravado antes de a leitura terminar, e o evento anterior à leitura dizia o nome de um holerite.
+
+**Limites que ficam:**
+
+- uma URL já emitida vale até 5 minutos depois de esconder o documento ou revogar o acesso. É do próprio S3: não há como cancelar;
+- se o processo cair entre gastar o convite e criar o login, o convite fica gasto: reenvie (`conta_cliente.reenviar_convite`);
+- na demonstração sem login, a tela do BPO continua usando a porta antiga, com o nome dito na chamada.
 
 ## 3. Como rodar
 
@@ -63,14 +107,14 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
 
 | Desvio | Motivo |
 | --- | --- |
-| O leitor Python é um processo por documento, chamado pelo worker em Node, e não um consumidor próprio da fila | Assim ele roda sem rede, sem banco e sem credencial: um arquivo malicioso não alcança nada. A fila continua a da B2 |
+| O leitor Python é um serviço HTTP chamado pelo worker em Node, e não um consumidor próprio da fila | Ele não precisa de acesso ao banco nem à fila, e um arquivo malicioso não alcança nenhum dos dois. Cada leitura roda num processo novo |
 | `documento.registrar_leitura` não é ferramenta chamável | Só o worker grava leitura, na própria transação; o evento tem esse nome |
 | A cópia de 72 h só some depois que o original foi gravado na pasta do escritório | Antes disso ela é o único exemplar |
 | `documento.listar_no_app` separada de `documento.listar` | O cliente não recebe pasta, conferência nem filtros da equipe |
 | Conteúdo novo na origem vira documento novo com `versao_de`; o anterior é arquivado | O registro de entrega e o hash do anterior continuam valendo como prova |
 | O aceite do convite é rota sem sessão, e não a ferramenta `conta_cliente.aceitar_convite` | Quem aceita ainda não tem conta |
 | O tipo deduzido do nome cede ao lido no conteúdo, menos holerite e folha | O acesso a esses dois é mais restrito; a leitura nunca o afrouxa |
-| A migração fica em `app/supabase/migrations` | É a pasta que `migrar.ts` lê. Nada mais foi tocado em `app/` |
+| A migração fica em `app/supabase/migrations` e a regra de folha em `app/src/nucleo/permissoes` | A primeira é a pasta que `migrar.ts` lê. A segunda foi pedida pela coordenação, para a regra ser uma só. Nada mais foi tocado em `app/` |
 | E-mail entregue ao menos uma vez | Se o worker cair entre o envio e a anotação, o mesmo convite pode chegar duas vezes, com o mesmo link |
 | O evento da extensão sai com origem `api_externa`, e `extensao` vai no resumo com o `dispositivo_id` | `evento.origem` tem lista fechada no banco (Fundações), sem `extensao` |
 
@@ -96,7 +140,9 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   2. `executor.ts`: sai a `comoAContaVe` de lá e fica a de `recorte.ts`.
   3. `recorte.ts`: `projetarParaCliente(t, l)` vira `projetarLinha(e, t, l)`, também para quem não é cliente (é o que esconde o honorário do BPO), e `comoAContaVe` passa as linhas da equipe por `projetar`.
   4. `app.ts`: ficam os dois blocos de `USE_FERRAMENTA_TIPADA`. `package.json`: a união das listas do lint. Contratos: `npm run contratos`.
-  5. `TABELAS_DO_SERVIDOR` ganha as treze tabelas da E2, todas sem gatilho em `mudanca`: `conexao_armazenamento`, `raiz_armazenamento`, `pasta_cliente`, `documento_arquivo`, `envio_arquivo`, `pasta_visivel`, `login_cliente`, `conta_cliente`, `convite_cliente`, `pendencia_resposta`, `link_compartilhado`, `pacote_documentos` e `email_enviado`.
+  5. `leitura.ts`: em `podeLerLinha`, a linha de `documento` passa também por `podeLerDocumento` (uma linha), e o teste de sigilo da BE-SYNC ganha o caso do holerite.
+  6. Campos do cliente: ficam dois arquivos com o mesmo papel, `CAMPOS_DO_CLIENTE` (BE-SYNC) e `CAMPOS_DO_LOGIN` (E2). Vale o mais fechado dos dois, que é o da E2; proponho que ele passe para `leitura.ts` e o outro saia.
+  7. `TABELAS_DO_SERVIDOR` ganha as treze tabelas da E2, todas sem gatilho em `mudanca`: `conexao_armazenamento`, `raiz_armazenamento`, `pasta_cliente`, `documento_arquivo`, `envio_arquivo`, `pasta_visivel`, `login_cliente`, `conta_cliente`, `convite_cliente`, `pendencia_resposta`, `link_compartilhado`, `pacote_documentos` e `email_enviado`.
 
 ## 7. O que a tela precisa chamar (para a trilha BE-SYNC)
 
@@ -116,11 +162,13 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Pendências | `pendencia.listar`, `.enviar`, `.nao_tenho`, `.ja_fiz`; a equipe confere com `pendencia.conferir` |
 | Pedidos e conversa | `pedido.abrir`, `.listar`, `.cancelar`, `.confirmar_implicito`, `servico_avulso.autorizar`, `conversa.responder` |
 | Guia paga | `guia.informar_pagamento` |
+| Aprovar pagamento (BPO) | `pagamento_lote.aprovar {lote_id, removidos}`, `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
+| Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover` |
 | Zip do mês | `documento.baixar_mes` (`202` até ficar pronto) |
 | Compartilhar com terceiro | `documento.compartilhar` (a `url` vem na resposta), `.listar_links`, `.revogar_link`. A página `/compartilhado#<token>` chama `POST /v1/links/abrir` |
 | Trocar de empresa | `sessao.empresas` e `sessao.trocar_empresa`; com `renovar_sessao: true`, renove a sessão do Supabase |
 
-O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. Com login próprio, o app do cliente **não grava** `documento`, `tarefa`, `conversa`, `mensagem`, `registro_entrega` nem `pessoa` por `/v1/operacoes`: responde `USE_FERRAMENTA_TIPADA`.
+O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. Com login próprio, o app do cliente **não grava nada** por `/v1/operacoes`: responde `USE_FERRAMENTA_TIPADA`.
 
 ## 8. Como ligar em produção
 
@@ -131,9 +179,11 @@ Sem estas variáveis, com `HEILD_DEMONSTRACAO=0`, a API e o worker sobem com os 
 | `HEILD_OBJETOS=s3`, `HEILD_OBJETOS_BUCKET`, `HEILD_OBJETOS_KMS_ALIAS`, `HEILD_AWS_REGIAO` | Bucket em `sa-east-1` e a chave do KMS |
 | `HEILD_EMAIL=ses`, `HEILD_EMAIL_REMETENTE`, `HEILD_EMAIL_CONJUNTO` | Remetente verificado e conjunto de configuração |
 | `HEILD_SEGREDO_LINKS` | Pelo menos 32 caracteres aleatórios, no cofre. Trocar invalida convites e links abertos |
-| `HEILD_URL_APP` | Endereço do app, usado nos links dos e-mails |
+| `HEILD_URL_APP` | Endereço do app, com https, usado nos links dos e-mails. Obrigatório |
+| `HEILD_LEITOR_URL` | Endereço interno do leitor. Obrigatório |
+| `HEILD_PROXIES_CONFIAVEIS` | Endereços ou faixas do balanceador, separados por vírgula. Sem ela, todos os acessos contam como um endereço só no limite de tentativas |
 | `HEILD_ORIGENS`, `HEILD_ORIGENS_EXTENSAO` | Endereço do app (`https://…`) e, por loja, `chrome-extension://<id>`. Separadas por vírgula; curinga é recusado |
-| `HEILD_PYTHON`, `HEILD_LEITOR`, `HEILD_LEITURAS_SIMULTANEAS` | Opcionais; o padrão são 2 leituras ao mesmo tempo |
+| `HEILD_LEITURAS_SIMULTANEAS` | Opcional; o padrão são 2 leituras ao mesmo tempo |
 
 Credencial da AWS: papel da tarefa no ECS ou as variáveis padrão da AWS.
 
@@ -141,7 +191,30 @@ O bucket precisa de:
 
 - acesso público bloqueado;
 - CORS: `npm run cors -w @heild/arquivos -- --aplicar`, com as duas variáveis de origem definidas. O app lê e envia; a extensão só envia. A credencial precisa de `s3:PutBucketCORS` só nessa hora;
-- ciclo de vida como rede de segurança: `tmp/entrega/` em 30 dias. Em `tmp/processamento/`, só com folga sobre as 72 h, porque a cópia ainda não gravada na pasta do escritório é o único exemplar.
+- ciclo de vida só em `tmp/entrega/`, em 30 dias. **Nunca em `tmp/processamento/`:** a cópia ainda não gravada na pasta do escritório é o único exemplar, e a limpeza do worker já apaga as outras.
+
+### O leitor em produção
+
+Contêiner próprio, do `trabalhadores/documentos/Dockerfile`. O Dockerfile **não foi construído aqui**, porque esta máquina não tem Docker; o serviço foi testado fora dele.
+
+- Sem papel da AWS, sem variável de segredo e sem acesso ao banco. Se rodar no ECS, a tarefa não leva `taskRoleArn`.
+- Entrada só do worker, na porta 8791. Saída só para o endereço do S3 (endpoint de VPC).
+- Sistema de arquivos só de leitura, com `/tmp` em memória.
+- `HEILD_LEITOR_HOSTS` é obrigatória: os endereços de onde ele aceita baixar, por exemplo `<bucket>.s3.sa-east-1.amazonaws.com`. Ele não segue redirecionamento e não registra a URL.
+- Opcionais: `HEILD_LEITOR_PORTA`, `HEILD_LEITOR_TEMPO_S`, `HEILD_LEITURAS_SIMULTANEAS`. `GET /saude` responde se está no ar.
+
+### Roteiro do ensaio na AWS
+
+Nada aqui rodou contra a AWS de verdade. Num bucket de ensaio, com arquivo fictício:
+
+1. `PUT` pré-assinado com os cabeçalhos devolvidos por `documento.preparar_envio`: o primeiro dá 200 e o segundo, com `if-none-match: *`, dá 412.
+2. O mesmo `PUT` com um byte trocado e depois com outro tamanho: o S3 recusa pelo checksum e pela assinatura.
+3. `HEAD` no objeto: `x-amz-server-side-encryption` é `aws:kms` e a chave é a do alias do escritório.
+4. CORS a partir do app e de `chrome-extension://<id>`: conferir se o S3 aceita essa origem na regra e se devolve o cabeçalho.
+5. `GET` pré-assinado de um XML: o S3 não manda `x-content-type-options: nosniff`. Conferir se o arquivo baixa em vez de abrir; se abrir, servir por CloudFront com esse cabeçalho.
+6. Passados 5 minutos, a mesma URL dá 403.
+7. O leitor lê pela URL e não alcança o banco nem o endereço de metadados (`169.254.169.254`).
+8. Convite de ponta a ponta com o Supabase do ensaio: conferir a busca do login por e-mail na API de administração, que só foi testada com uma imitação em memória.
 
 No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho `heild_interno.gancho_token` ligado no Supabase Auth, que agora põe `login_id` no token.
 
@@ -149,7 +222,8 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 
 **Depende de fora:**
 
-- S3 e KMS de verdade: o código foi testado contra o servidor local, nunca contra a AWS. Conferir no bucket se ele aceita `chrome-extension://` como origem de CORS.
+- O ensaio na AWS (seção 8) e a construção do contêiner do leitor.
+- A palavra do dono sobre a restrição de holerite e folha.
 - Ids da extensão publicada no Chrome e no Edge.
 - SES: a **saída do sandbox ainda não foi pedida**. Sem ela, o convite só chega a endereço verificado, e o critério "convite chegando a endereço não verificado" da E2 não fecha.
 - Migração no HEILD-BACKEND.
@@ -169,7 +243,10 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `pacotes/processos/src/contexto.ts`, `ligacao-api.ts` | Evento de pessoa do cliente sai como `pessoa`; status HTTP de quatro códigos |
 | `pacotes/integrantes/scripts/worker.ts`, `package.json`, `tsconfig.json` | O worker soma a extensão de arquivos |
 | `servidor/src/app.ts`, `b2.ts`, `contratos.ts`, `fluxo.ts` | Rotas, extensão, porta do dispositivo, retrato e conexões do cliente refeitas quando a conta muda |
-| `servidor/src/auth/sessao.ts`, `contas.ts` | `login_id` no token e conta conferida a cada pedido; duas funções exportadas |
+| `servidor/src/auth/sessao.ts`, `contas.ts` | `login_id` no token e conta conferida a cada pedido; duas funções exportadas; marca do login criado pelo convite |
+| `servidor/src/config.ts` | `HEILD_PROXIES_CONFIAVEIS` |
+| `app/src/nucleo/permissoes/documentos.ts` (novo), `leitura.ts`, `index.ts` e `pacotes/dominio/src/leitura.ts` | **Exceção à regra de não mexer em `app/`**, por ordem da coordenação: quem lê documento de pessoal |
+| `pacotes/integrantes/src/assistente.ts` | O Assistente não abre documento que a pessoa não lê |
 | `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; tabela interna fora da resposta |
 | `servidor/test/preparar.ts`, `vitest.config.ts`, `tsconfig.json`, `package.json` | Nome do banco de teste por variável; o pacote novo |
 | `servidor/contratos/*` | Gerados por `npm run contratos` |

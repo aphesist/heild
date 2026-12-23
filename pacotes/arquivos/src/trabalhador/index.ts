@@ -3,7 +3,7 @@ import type { BaseExtensao } from '@heild/processos'
 import type { Base } from '../ambiente.ts'
 import { LIMITES_CONECTOR } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobDocumento, type JobEmail, type JobPacote, type JobRaiz, type JobRecalcular } from '../filas.ts'
-import { em } from './comum.ts'
+import { DIA, em, sistema } from './comum.ts'
 import { buscarOrigem, conferir, gravarOrigem, ler, recalcular, type JobBuscar } from './documentos.ts'
 import { enviarEmail } from './email.ts'
 import { varrer } from './indice.ts'
@@ -33,9 +33,34 @@ export async function limpar(b: Base, agora = new Date()): Promise<number> {
   }
 }
 
+/**
+ * Arquivo recebido que não chega à pasta do escritório há mais de um dia: avisa quem configura o
+ * armazenamento, uma vez por dia. A cópia daqui não vence enquanto for a única.
+ */
+export async function avisarGravacoesParadas(b: Base, agora = new Date()): Promise<number> {
+  const paradas = await b.sql`select * from heild_interno.gravacoes_paradas(${new Date(agora.getTime() - DIA).toISOString()})`
+  let n = 0
+  for (const p of paradas) {
+    n += await em(b, p.escritorio_id, async (tx) => {
+      const adms = (await tx`select id from usuario where papel = 'administrador' and situacao = 'ativo' order by id`).map((u) => String(u.id))
+      if (!adms.length) return 0
+      const total = Number(p.arquivos)
+      const r = await tx`insert into notificacao ${tx({
+        escritorio_id: p.escritorio_id, id: `nt-arq-${agora.toISOString().slice(0, 10)}`, destinatario_tipo: 'usuario', destinatario_ids: adms, categoria: 'documento', prioridade: 'alta',
+        titulo: 'Arquivos esperando o armazenamento do escritório', corpo: `${total} ${total === 1 ? 'arquivo recebido ainda não foi gravado' : 'arquivos recebidos ainda não foram gravados'} na pasta do escritório. Confira a conexão em Configurações, Armazenamento.`,
+        publicada_por_tipo: 'sistema', lida_por: [], quando: new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(agora),
+      })} on conflict (escritorio_id, id) do nothing returning id`
+      if (r.length) await b.eventos.gravar(tx, sistema(p.escritorio_id), { nome: 'armazenamento.gravacao_parada', ferramenta: 'armazenamento.obter', nivel: 'executar', resultado: 'erro', texto: `${total} arquivos esperam o armazenamento do escritório há mais de um dia`, resultado_ref: String(r[0]!.id), argumentos_resumo: { arquivos: total } })
+      return r.length
+    })
+  }
+  return n
+}
+
 /** O relógio: cópias vencidas e as raízes que passaram do intervalo da varredura. */
 export async function relogio(b: Base, agora = new Date()) {
   await limpar(b, agora)
+  await avisarGravacoesParadas(b, agora)
   const raizes = await b.sql`select * from heild_interno.raizes_para_varrer(${new Date(agora.getTime() - LIMITES_CONECTOR.varredura_ms).toISOString()})`
   for (const r of raizes) await b.boss.send(F.varrer, { escritorio_id: r.escritorio_id, raiz_id: r.id }, { singletonKey: `${r.escritorio_id}:${r.id}` })
   return raizes.length

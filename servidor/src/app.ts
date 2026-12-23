@@ -65,6 +65,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     leituras.iniciar()
   }
   const app = Fastify({
+    // Limite por endereço (login, convite, link): o endereço de quem chama, dito só por quem é de confiança.
+    trustProxy: config.proxiesConfiaveis.length ? config.proxiesConfiaveis : false,
     logger: opcoes.logs === false ? false : { level: config.logs, redact: ['req.headers.authorization', 'req.headers["idempotency-key"]'] },
     bodyLimit: 2 * 1024 * 1024,
     requestTimeout: config.tempoPedidoMs,

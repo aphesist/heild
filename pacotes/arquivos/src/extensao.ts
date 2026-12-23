@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { autorizarFerramenta, comEscritorio, definirFerramenta, ErroHeild, ErroPermissao, estaNoCatalogo, metadadosDoCatalogo, type Alvo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Envelope, type ExtensaoProcessos, type Ferramenta, type Tx } from '@heild/processos'
+import { nomeNaTrilha, podeLerDocumento, QUEM_LE_AREA, QUEM_LE_DOCUMENTO } from '@heild/dominio'
 import { z } from 'zod'
 import type { Base, Recursos } from './ambiente.ts'
 import { idDaPendencia, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
 import { FILAS_ARQUIVOS as F } from './filas.ts'
 import { atorCliente, clienteVeDocumento, clienteVeSetor, dispositivoDe, quemFez, temArea, type AtorCliente } from './nucleo.ts'
 import { chaveDoObjeto, exigirChaveDoEscritorio } from './objetos/contrato.ts'
-import { abreNaAba, AREA_POR_TIPO, competenciaDaTela, competenciaIso, nomeSeguro, resumo, tipoAceito, TAMANHO_MAXIMO, TipoDocumentoEsquema, type TipoDocumento } from './regras.ts'
+import { abreNaAba, AREA_POR_TIPO, type Area, competenciaDaTela, competenciaIso, nomeSeguro, resumo, tipoAceito, TAMANHO_MAXIMO, TipoDocumentoEsquema, type TipoDocumento } from './regras.ts'
 import { copiaValida } from './trabalhador/documentos.ts'
 import { HORA, pedir, VALIDADE, type L } from './trabalhador/comum.ts'
 import { criarFilas, iniciarWorkers } from './trabalhador/index.ts'
@@ -60,11 +61,17 @@ function recorteDoCliente(tx: Tx, a: AtorCliente) {
   return tx`and d.cliente_id = ${a.cliente_id} and d.arquivado_em is null and (${proprio} or ((d.visivel_ao_cliente or d.origem = 'upload_cliente_app')
     and (d.extras->>'area' = any(${a.areas}) or (d.extras->>'area' is null and (d.tipo = any(${tipos}) ${semArea})))))`
 }
-function recorteDaCarteira(tx: Tx, ctx: ContextoExec) {
+/** O recorte da equipe: a carteira e, para folha e holerite, a tabela de quem lê (`podeLerDocumento`). */
+function recorteDaEquipe(tx: Tx, ctx: ContextoExec) {
   const a = ctx.ator
   const p = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : null
-  return p?.carteira_ligada && p.papel !== 'administrador' ? tx`and (d.cliente_id is null or d.cliente_id = any(${p.carteira}))` : tx``
+  const tipos = Object.keys(QUEM_LE_DOCUMENTO).filter((tipo) => !podeLerDocumento(ctx as never, { tipo }))
+  const areas = Object.keys(QUEM_LE_AREA).filter((area) => !podeLerDocumento(ctx as never, { extras: { area } }))
+  return tx`${p?.carteira_ligada && p.papel !== 'administrador' ? tx`and (d.cliente_id is null or d.cliente_id = any(${p.carteira}))` : tx``}
+    ${tipos.length + areas.length ? tx`and not (d.tipo = any(${tipos}) or coalesce(d.extras->>'tipo_sugerido', '') = any(${tipos}) or coalesce(d.extras->>'area', '') = any(${areas}))` : tx``}`
 }
+/** Quanto a Heild guarda para um escritório que ainda não ligou o armazenamento dele. */
+export const TETO_SEM_ARMAZENAMENTO = { arquivos: 200, bytes: 1024 ** 3 }
 
 export function extensaoArquivos(recursos: Recursos, o: { relogio?: boolean; espera_ms?: number } = {}): ExtensaoProcessos {
   const montar = (b: BaseExtensao): Base => ({ ...recursos, sql: b.sql, boss: b.boss, eventos: b.eventos })
@@ -79,7 +86,7 @@ export function extensaoArquivos(recursos: Recursos, o: { relogio?: boolean; esp
 export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerramenta[] {
   const em = <T>(ctx: ContextoExec, fn: (tx: Tx) => Promise<T>) => comEscritorio(b.sql, ctx.escritorio_id, fn)
   const defs: DefinicaoFerramenta[] = []
-  const def = <E extends z.ZodObject>(d: { nome: string; descricao: string; entrada: E; meta?: Partial<Ferramenta>; so?: 'cliente' | 'equipe'; mcp?: boolean; executar: (e: z.output<E>, ctx: ContextoExec, a: AtorCliente | null) => Promise<Envelope> }) => {
+  const def = <E extends z.ZodObject>(d: { nome: string; descricao: string; entrada: E; meta?: Partial<Ferramenta>; so?: 'cliente' | 'equipe'; areas?: Area[]; mcp?: boolean; executar: (e: z.output<E>, ctx: ContextoExec, a: AtorCliente | null) => Promise<Envelope> }) => {
     const meta: Ferramenta = metadadosDoCatalogo(d.nome) ?? { nome: d.nome, modulo: 'arquivos', nivel: 'ler', setor: 'geral', ...(d.so !== 'equipe' ? { exposta_ao_cliente: true } : {}), ...d.meta }
     defs.push(
       definirFerramenta({
@@ -87,6 +94,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         executar: async (e, ctx) => {
           const a = atorCliente(ctx)
           if (d.so === 'cliente' && !a) throw new ErroPermissao(d.nome, 'Isso é do app do cliente.')
+          if (a && d.areas && !temArea(a, ...d.areas)) throw new ErroPermissao(d.nome, 'Seu acesso ao app não inclui isso.')
           return d.executar(e as z.output<E>, ctx, a)
         },
       }) as unknown as DefinicaoFerramenta,
@@ -100,7 +108,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
   /** O documento se quem pede pode vê-lo. Para quem não pode, a resposta é a de um id que não existe. */
   async function ver(tx: Tx, ctx: ContextoExec, a: AtorCliente | null, nome: string, id: string): Promise<{ doc: L; arq: L }> {
     const [doc] = await tx`select * from documento where id = ${id}`
-    if (!doc || (a && !clienteVeDocumento(a, doc))) throw nao('esse documento')
+    if (!doc || (a && !clienteVeDocumento(a, doc)) || !podeLerDocumento(ctx as never, doc)) throw nao('esse documento')
     if (!a) exigir(ctx, nome, { cliente_id: doc.cliente_id })
     const [arq] = await tx`select * from documento_arquivo where id = ${id}`
     if (!arq) throw new ErroHeild('REGRA_DE_NEGOCIO', 'Esse documento ainda não está no índice de arquivos.')
@@ -142,6 +150,11 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       const envio = await b.objetos.assinarPut({ chave, tipo_conteudo: tipo, tamanho: e.tamanho_bytes, sha256: e.sha256, uma_vez: true, validade_s: VALIDADE.url_s })
       await em(ctx, async (tx) => {
         if (cliente_id && !(await tx`select 1 from cliente where id = ${cliente_id} and arquivado_em is null`).length) throw nao('esse cliente')
+        // Sem armazenamento principal, a cópia daqui é o único exemplar e não vence: tem teto.
+        const [g] = await tx`select exists (select 1 from raiz_armazenamento r join conexao_armazenamento c on c.escritorio_id = r.escritorio_id and c.id = r.conexao_id where c.principal and c.situacao = 'ativa' and r.situacao = 'ativa') as ligado,
+          count(*)::int as arquivos, coalesce(sum(d.tamanho_bytes), 0)::bigint as bytes from documento_arquivo a join documento d on d.escritorio_id = a.escritorio_id and d.id = a.id where a.gravacao in ('pendente', 'falhou') and a.estado <> 'recusado'`
+        if (!g!.ligado && (Number(g!.arquivos) >= TETO_SEM_ARMAZENAMENTO.arquivos || Number(g!.bytes) + e.tamanho_bytes > TETO_SEM_ARMAZENAMENTO.bytes))
+          throw new ErroHeild('REGRA_DE_NEGOCIO', a ? 'O escritório ainda não consegue receber mais arquivos por aqui. Fale com ele pela conversa.' : 'O armazenamento do escritório não está ligado, e já há arquivos demais esperando. Ligue em Configurações, Armazenamento.')
         // Teto de envios abertos por pessoa: URL assinada não vira depósito.
         const [n] = await tx`select count(*)::int as n from envio_arquivo where pedido_por = ${quemFez(ctx as never)} and documento_id is null and expira_em > now()`
         if (Number(n!.n) >= 60) throw new ErroHeild('LIMITE_TAXA', 'Há envios demais em aberto. Registre os que já subiram ou espere 5 minutos.')
@@ -158,7 +171,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     const acao = baixou ? 'baixado' : 'visto'
     const [login] = a.login_id ? await tx`select pessoa_id from login_cliente where id = ${a.login_id}` : []
     await tx`insert into registro_entrega ${tx({ escritorio_id: ctx.escritorio_id, id: `re${randomUUID().replaceAll('-', '')}`, documento_id: doc.id, pessoa_id: login?.pessoa_id ?? null, acao, em: new Date().toISOString(), hash_no_momento: doc.hash_sha256, extras: tx.json({ nome: a.nome, login_id: a.login_id ?? null }) })}`
-    await b.eventos.gravar(tx, ctx, { nome: 'documento.registrar_entrega', ferramenta: 'documento.obter_link', nivel: 'executar', resultado: 'ok', texto: `${a.nome} ${baixou ? 'baixou' : 'abriu'} ${doc.nome_arquivo}`, cliente_id: doc.cliente_id, resultado_ref: doc.id, argumentos_resumo: { acao, hash: doc.hash_sha256 } })
+    await b.eventos.gravar(tx, ctx, { nome: 'documento.registrar_entrega', ferramenta: 'documento.obter_link', nivel: 'executar', resultado: 'ok', texto: `${a.nome} ${baixou ? 'baixou' : 'abriu'} ${nomeNaTrilha(doc)}`, cliente_id: doc.cliente_id, resultado_ref: doc.id, argumentos_resumo: { acao, hash: doc.hash_sha256 } })
   }
 
   def({
@@ -189,7 +202,6 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         const v = await ver(tx, ctx, a, 'documento.obter_link', e.documento_id)
         exigirDisponivel(v.arq)
         if (a) await anotarEntrega(tx, ctx, a, v.doc, e.baixar)
-        if (chave === v.arq.chave_entrega) await tx`update documento_arquivo set entrega_expira_em = ${new Date(Date.now() + VALIDADE.entrega).toISOString()} where id = ${v.doc.id} and chave_entrega = ${chave}`
       })
       return ok({ ...link, nome_arquivo: x.doc.nome_arquivo, tipo_conteudo: x.doc.mime, tamanho_bytes: Number(x.doc.tamanho_bytes), sha256: x.doc.hash_sha256 })
     },
@@ -220,7 +232,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
   const compacto = (d: L, arq: L | null, a: AtorCliente | null) => ({
     id: d.id, cliente_id: d.cliente_id, tipo: d.tipo, competencia: d.competencia, nome_arquivo: d.nome_arquivo, mime: d.mime, tamanho_bytes: Number(d.tamanho_bytes), versao: d.versao, criado_em: iso(d.criado_em), area: d.extras?.area ?? null, tarefa_id: d.tarefa_id,
     estado: arq?.estado ?? 'disponivel', sem_arquivo_desde: iso(arq?.bytes_ausentes_desde), pagamento_informado: d.extras?.pagamento_informado ?? null, enviado_pelo_cliente: d.origem === 'upload_cliente_app',
-    ...(a ? {} : { pasta: arq?.pasta ?? null, visivel_ao_cliente: d.visivel_ao_cliente, conferencia: arq?.conferencia ?? null, triar: d.extras?.triar ?? false, igual_a: d.extras?.igual_a ?? null, arquivado_em: iso(d.arquivado_em) }),
+    ...(a ? {} : { pasta: arq?.pasta ?? null, visivel_ao_cliente: d.visivel_ao_cliente, conferencia: arq?.conferencia ?? null, triar: d.extras?.triar ?? false, tipo_sugerido: d.extras?.tipo_sugerido ?? null, pasta_sugerida: d.extras?.pasta_sugerida ?? null, igual_a: d.extras?.igual_a ?? null, arquivado_em: iso(d.arquivado_em) }),
   })
 
   const Filtros = z.object({ tipo: TipoDocumentoEsquema.optional(), competencia: Competencia.optional(), busca: z.string().trim().min(2).max(200).optional(), tarefa_id: Id.optional(), cursor: Cursor, limite: Limite })
@@ -231,7 +243,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     const ls = (await em(
       ctx,
       (tx) => tx`select d.*, to_char(d.criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando, a.estado, a.pasta, a.conferencia, a.bytes_ausentes_desde from documento d left join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id
-        where true ${a ? recorteDoCliente(tx, a) : recorteDaCarteira(tx, ctx)} ${a || e.arquivados ? tx`` : tx`and d.arquivado_em is null`} ${e.cliente_id ? tx`and d.cliente_id = ${e.cliente_id}` : tx``} ${e.tipo ? tx`and d.tipo = ${e.tipo}` : tx``}
+        where true ${a ? recorteDoCliente(tx, a) : recorteDaEquipe(tx, ctx)} ${a || e.arquivados ? tx`` : tx`and d.arquivado_em is null`} ${e.cliente_id ? tx`and d.cliente_id = ${e.cliente_id}` : tx``} ${e.tipo ? tx`and d.tipo = ${e.tipo}` : tx``}
         ${comp ? tx`and d.competencia in (${comp}, ${competenciaDaTela(comp)})` : tx``} ${e.tarefa_id ? tx`and d.tarefa_id = ${e.tarefa_id}` : tx``} ${e.conferencia ? tx`and a.conferencia = ${e.conferencia}` : tx``}
         ${e.busca ? tx`and d.id in (select heild_interno.documentos_com_texto(${e.busca}))` : tx``} ${depois ? tx`and (d.criado_em, d.id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``}
         order by d.criado_em desc, d.id desc limit ${e.limite + 1}`,
@@ -260,8 +272,8 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       const filtro = assinatura('documento.listar_entregas', e)
       const depois = decodificar(e.cursor, filtro)
       const ls = (await em(ctx, async (tx) => {
-        const [d] = await tx`select cliente_id from documento where id = ${e.documento_id}`
-        if (!d) throw nao('esse documento')
+        const [d] = await tx`select cliente_id, tipo, extras from documento where id = ${e.documento_id}`
+        if (!d || !podeLerDocumento(ctx as never, d)) throw nao('esse documento')
         exigir(ctx, 'documento.listar_entregas', { cliente_id: d.cliente_id })
         return tx`select *, to_char(em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando from registro_entrega where documento_id = ${e.documento_id} ${depois ? tx`and (em, id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``} order by em desc, id desc limit ${e.limite + 1}`
       })) as unknown as L[]
@@ -283,7 +295,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       const comp = competenciaIso(e.competencia)!
       const ler = async (tx: Tx) => {
         const ds = await tx`select d.id, d.hash_sha256 from documento d join documento_arquivo x on x.escritorio_id = d.escritorio_id and x.id = d.id where d.cliente_id = ${cliente_id} and d.competencia in (${comp}, ${competenciaDaTela(comp)}) and x.estado = 'disponivel' and d.visivel_ao_cliente and d.arquivado_em is null
-          ${a ? recorteDoCliente(tx, a) : tx``} order by d.id limit ${TETO_PACOTE.documentos + 1}`
+          ${a ? recorteDoCliente(tx, a) : recorteDaEquipe(tx, ctx)} order by d.id limit ${TETO_PACOTE.documentos + 1}`
         if (!ds.length) throw nao('documentos nesse mês')
         if (ds.length > TETO_PACOTE.documentos) throw new ErroHeild('REGRA_DE_NEGOCIO', 'O mês tem documentos demais para um pacote: baixe por partes.')
         // O id é o conjunto: quem vê outros documentos tem outro pacote.
@@ -368,13 +380,16 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         await em(ctx, async (tx) => ({
           conexoes: await tx`select id, tipo, nome, situacao, principal, ultimo_erro, vista_em from conexao_armazenamento order by criado_em, id`,
           raizes: await tx`select id, conexao_id, localizacao, nome, pasta_recebidos, pasta_entregas, situacao, varrida_em from raiz_armazenamento order by criado_em, id`,
+          // Falso: o que chega fica aqui até ligarem uma pasta; passou do teto, a Heild para de receber.
+          pronto_para_gravar: Boolean((await tx`select 1 from raiz_armazenamento r join conexao_armazenamento c on c.escritorio_id = r.escritorio_id and c.id = r.conexao_id where c.principal and c.situacao = 'ativa' and r.situacao = 'ativa' limit 1`).length),
+          teto_sem_armazenamento: TETO_SEM_ARMAZENAMENTO,
           gravacao: (await tx`select count(*) filter (where gravacao = 'pendente')::int as pendentes, count(*) filter (where gravacao = 'falhou')::int as falharam from documento_arquivo where gravacao in ('pendente', 'falhou')`)[0],
         })),
       ),
   })
   def({
     nome: 'raiox.obter',
-    descricao: 'O resultado do raio-X: quantos arquivos foram achados e as pastas do primeiro nível sem cliente reconhecido, só com o nome.',
+    descricao: 'O resultado do raio-X: quantos arquivos foram achados, as pastas do primeiro nível sem cliente reconhecido e as ligadas a um cliente só pelo nome ou CNPJ (`a_confirmar`: o cliente não vê nada delas até raiox.decidir).',
     entrada: z.object({ raiz_id: Id }),
     so: 'equipe',
     meta: CONFIG,
@@ -385,7 +400,9 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
           if (!r) throw nao('essa pasta raiz')
           const [n] = await tx`select count(*)::int as arquivos, count(*) filter (where conferencia is null)::int as com_cliente, count(*) filter (where conferencia is not null)::int as em_conferencia, count(*) filter (where bytes_ausentes_desde is not null)::int as fora_da_pasta from documento_arquivo where raiz_id = ${e.raiz_id}`
           const pastas = await tx`select conferencia_detalhe->>'pasta' as pasta, count(*)::int as arquivos from documento_arquivo a join documento d on d.escritorio_id = a.escritorio_id and d.id = a.id where a.raiz_id = ${e.raiz_id} and a.conferencia = 'cliente_desconhecido' and d.arquivado_em is null group by 1 order by 2 desc, 1 limit 500`
-          return { raiz_id: r.id, varrida_em: iso(r.varrida_em), ...n, sem_cliente: pastas }
+          const palpites = await tx`select conferencia_detalhe->>'pasta' as pasta, d.cliente_id, c.nome as cliente, count(*)::int as arquivos from documento_arquivo a join documento d on d.escritorio_id = a.escritorio_id and d.id = a.id join cliente c on c.escritorio_id = d.escritorio_id and c.id = d.cliente_id
+            where a.raiz_id = ${e.raiz_id} and not a.dono_confirmado and a.conferencia is null and d.arquivado_em is null and a.conferencia_detalhe ? 'pasta' group by 1, 2, 3 order by 4 desc, 1 limit 500`
+          return { raiz_id: r.id, varrida_em: iso(r.varrida_em), ...n, sem_cliente: pastas, a_confirmar: palpites }
         }),
       ),
   })
@@ -397,7 +414,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     executar: async (e, ctx) => {
       const nomes = await em(ctx, async (tx) => {
         await b.eventos.gravar(tx, ctx, { nome: 'raiox.ver_nomes', ferramenta: 'raiox.ver_nomes', nivel: 'ler', resultado: 'ok', texto: 'Viu os nomes dos arquivos de uma pasta sem cliente', resultado_ref: e.raiz_id })
-        return tx`select caminho_origem as caminho from documento_arquivo where raiz_id = ${e.raiz_id} and conferencia = 'cliente_desconhecido' and conferencia_detalhe->>'pasta' is not distinct from ${e.pasta} order by caminho_origem limit 100`
+        return tx`select a.caminho_origem as caminho from documento_arquivo a join documento d on d.escritorio_id = a.escritorio_id and d.id = a.id where a.raiz_id = ${e.raiz_id} and (a.conferencia = 'cliente_desconhecido' or not a.dono_confirmado) and a.conferencia_detalhe->>'pasta' is not distinct from ${e.pasta} ${recorteDaEquipe(tx, ctx)} order by a.caminho_origem limit 100`
       })
       return ok({ nomes: nomes.map((n) => n.caminho) })
     },
@@ -460,6 +477,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
   const STATUS_PEDIDO: Record<string, string> = { a_fazer: 'em andamento no escritório', em_andamento: 'em andamento no escritório', aguardando_cliente: 'aguardando você', aguardando_terceiro: 'aguardando órgão ou banco', em_revisao: 'em conferência', concluida: 'concluído', cancelada: 'cancelado' }
   def({
     nome: 'pedido.listar',
+    areas: ['pedidos'],
     descricao: 'Os pedidos do cliente com a situação em palavras simples, a previsão e os documentos da resposta.',
     entrada: z.object({ cliente_id: Id.optional(), cursor: Cursor, limite: Limite }),
     executar: async (e, ctx, a) => {
@@ -480,7 +498,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       return ok({
         pedidos: pagina.map((t) => ({
           id: t.id, titulo: t.titulo, tipo: t.extras?.pedido?.tipo ?? null, criado_em: iso(t.criado_em), previsao: t.prazo_interno, situacao: STATUS_PEDIDO[t.status] ?? t.status, pode_cancelar: t.status === 'a_fazer',
-          documentos: docs.filter((d) => d.tarefa_id === t.id && (!a || clienteVeDocumento(a, d))).map((d) => ({ id: d.id, nome_arquivo: d.nome_arquivo, tipo: d.tipo as TipoDocumento, enviado_pelo_cliente: d.origem === 'upload_cliente_app' })),
+          documentos: docs.filter((d) => d.tarefa_id === t.id && (!a || clienteVeDocumento(a, d)) && podeLerDocumento(ctx as never, d)).map((d) => ({ id: d.id, nome_arquivo: d.nome_arquivo, tipo: d.tipo as TipoDocumento, enviado_pelo_cliente: d.origem === 'upload_cliente_app' })),
         })),
         ...proxima,
       })

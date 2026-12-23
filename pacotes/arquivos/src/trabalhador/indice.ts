@@ -1,10 +1,10 @@
-import { novoIdPadrao } from '@heild/dominio'
+import { novoIdPadrao, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
 import type { Tx } from '@heild/processos'
 import type { Base } from '../ambiente.ts'
 import { ErroConector, ItemOrigemEsquema, LIMITES_CONECTOR, type ItemOrigem, type MudancaOrigem } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobRaiz } from '../filas.ts'
 import { idDaPastaCliente } from '../ferramentas/armazenamento.ts'
-import { chaveDoDocumento, competenciaDaTela, lerCaminho, TAMANHO_MAXIMO, tipoPelaExtensao, tipoPeloNome, visibilidade } from '../regras.ts'
+import { chaveDoDocumento, competenciaDaTela, lerCaminho, TAMANHO_MAXIMO, tipoPelaExtensao, tipoPeloNome, type Marca } from '../regras.ts'
 import { carregarMarcas, comPrazo, conectorDaRaiz, em, jsonOuNulo, pedir, posicao, sistema, type L } from './comum.ts'
 import { substituirAnterior } from './documentos.ts'
 import { legivel } from './leitor.ts'
@@ -14,7 +14,8 @@ import { legivel } from './leitor.ts'
  * `documento` e `documento_arquivo` iguais a ela. Nunca escreve nem apaga nada na origem.
  *
  *   - arquivo novo → documento; o cliente vem da pasta do primeiro nível (CNPJ no nome, decisão do
- *     raio-X ou nome igual); sem dono claro, fica em conferência e o cliente não vê;
+ *     raio-X ou nome igual); sem dono claro, fica em conferência e o cliente não vê. Achado pelo CNPJ
+ *     ou pelo nome é palpite: o cliente só vê depois de uma pessoa confirmar a pasta no raio-X;
  *   - mesmo `id_externo` com outro conteúdo → versão nova, e a anterior sai da lista;
  *   - mudou de lugar → acompanha; se a pasta agora é de outro cliente, vai para conferência;
  *   - sumiu → fica no índice, marcado "sem os bytes" desde quando.
@@ -37,7 +38,7 @@ async function carregarDonos(tx: Tx, raiz_id: string): Promise<Donos> {
   return d
 }
 
-type Dono = { ignorar: true } | { cliente_id: string | null; claro: boolean }
+type Dono = { ignorar: true } | { cliente_id: string | null; claro: boolean; confirmado: boolean }
 function donoDe(d: Donos, raiz: L, caminho: string) {
   // As pastas em que a Heild grava têm a mesma árvore, um nível abaixo.
   const gravavel = [raiz.pasta_recebidos, raiz.pasta_entregas].find((g) => caminho.startsWith(`${g}/`))
@@ -45,24 +46,28 @@ function donoDe(d: Donos, raiz: L, caminho: string) {
   let dono: Dono
   const decidida = lido.pasta_cliente === null ? undefined : d.decididas.get(idDaPastaCliente(raiz.id, lido.pasta_cliente))
   if (decidida === null) dono = { ignorar: true }
-  else if (decidida) dono = { cliente_id: decidida, claro: true }
-  else if (lido.pasta_cliente === '_escritorio') dono = { cliente_id: null, claro: true }
+  else if (decidida) dono = { cliente_id: decidida, claro: true, confirmado: true }
+  else if (lido.pasta_cliente === '_escritorio') dono = { cliente_id: null, claro: true, confirmado: true }
   else {
     const id = (lido.documento && d.porDocumento.get(lido.documento)) || d.porNome.get(chaveNome(lido.pasta_cliente ?? '')) || null
-    dono = { cliente_id: id, claro: Boolean(id) }
+    dono = { cliente_id: id, claro: Boolean(id), confirmado: false }
   }
   return { lido, dono }
 }
 
 export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz: L, donos: Donos, itens: ItemOrigem[], r: Resumo, adiados: ItemOrigem[] | null = null) {
   if (!itens.length) return
-  const doBanco = await tx`select a.id, a.id_externo, a.caminho_origem, a.versao_externa, a.bytes_ausentes_desde, a.gravacao, a.pasta, a.pasta_fixada, a.visibilidade_forcada, a.visibilidade_motivo, a.visibilidade_por, a.estado, a.conferencia, a.conferencia_detalhe
+  const doBanco = await tx`select a.id, a.id_externo, a.caminho_origem, a.versao_externa, a.bytes_ausentes_desde, a.gravacao, a.pasta, a.pasta_fixada, a.visibilidade_forcada, a.visibilidade_motivo, a.visibilidade_por, a.estado, a.conferencia, a.conferencia_detalhe, a.dono_confirmado, a.sha256_origem
     from documento_arquivo a where a.raiz_id = ${raiz.id} and (a.id_externo = any(${itens.map((i) => i.id_externo)}) or a.caminho_origem = any(${itens.map((i) => i.caminho)}))`
   const porId = new Map(doBanco.filter((x) => x.id_externo).map((x) => [String(x.id_externo), x as L]))
   const porCaminho = new Map<string, L>()
   // Quem saiu da lista por ter virado versão (sem id e já gravado) não disputa o caminho.
   for (const x of doBanco) if (x.caminho_origem && (x.id_externo || x.gravacao === 'pendente')) porCaminho.set(String(x.caminho_origem), x as L)
 
+  const resolvido = (i: ItemOrigem) => {
+    const { dono } = donoDe(donos, raiz, i.caminho)
+    return 'ignorar' in dono || dono.confirmado
+  }
   const mudancas: { i: ItemOrigem; a: L | null }[] = []
   for (const i of itens) {
     const pelo_id = porId.get(i.id_externo)
@@ -74,7 +79,7 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
       adiados.push(i)
       continue
     }
-    if (a && a.conferencia !== 'cliente_desconhecido' && a.caminho_origem === i.caminho && a.versao_externa === i.versao_externa && a.id_externo === i.id_externo && !a.bytes_ausentes_desde) continue
+    if (a && a.conferencia !== 'cliente_desconhecido' && (a.dono_confirmado || !resolvido(i)) && a.caminho_origem === i.caminho && a.versao_externa === i.versao_externa && a.id_externo === i.id_externo && !a.bytes_ausentes_desde) continue
     mudancas.push({ i, a })
   }
   if (!mudancas.length) return
@@ -99,13 +104,24 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
     }
     const doc = documentos.get(String(a.id))
     if (!doc) continue
-    const mudouConteudo = a.versao_externa !== i.versao_externa && !(i.sha256 && i.sha256 === doc.hash_sha256)
+    const mudouConteudo = a.versao_externa !== i.versao_externa && !(i.sha256 && (i.sha256 === doc.hash_sha256 || i.sha256 === a.sha256_origem))
     const mudouLugar = a.caminho_origem !== i.caminho
     // O dono só muda quando a PASTA mudou de dono; o que uma pessoa decidiu aqui continua valendo.
-    const novoDono = mudouLugar && a.conferencia !== 'cliente_desconhecido' && !('ignorar' in dono) && antes && (('ignorar' in antes.dono) || antes.dono.cliente_id !== dono.cliente_id) && dono.cliente_id !== (doc.cliente_id ?? null) ? dono : null
+    const novoDono = mudouLugar && !(a.dono_confirmado === false && 'confirmado' in dono && dono.confirmado) && a.conferencia !== 'cliente_desconhecido' && !('ignorar' in dono) && antes && (('ignorar' in antes.dono) || antes.dono.cliente_id !== dono.cliente_id) && dono.cliente_id !== (doc.cliente_id ?? null) ? dono : null
+    // Palpite que uma pessoa resolveu no raio-X: confirma, corrige o cliente ou manda ignorar.
+    const palpite = a.dono_confirmado === false && a.conferencia === null
+    if (palpite && !('ignorar' in dono) && dono.confirmado) {
+      a.dono_confirmado = true
+      a.conferencia_detalhe = null
+      if (dono.cliente_id !== (doc.cliente_id ?? null)) {
+        doc.cliente_id = dono.cliente_id
+        await tx`update documento set cliente_id = ${dono.cliente_id} where id = ${doc.id}`
+        await tx`update documento_arquivo set cliente_id = ${dono.cliente_id} where id = ${doc.id}`
+      }
+    }
     // Estava sem dono e agora tem (raio-X decidido, cliente cadastrado) ou foi mandado ignorar.
     const semDono = a.conferencia === 'cliente_desconhecido'
-    if (semDono && 'ignorar' in dono) {
+    if ((semDono || palpite) && 'ignorar' in dono) {
       await tx`update documento set arquivado_em = now(), visivel_ao_cliente = false where id = ${doc.id}`
       await tx`update documento_arquivo set conferencia = null, conferencia_detalhe = null where id = ${doc.id}`
       continue
@@ -115,7 +131,8 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
       if (dono.claro) {
         doc.cliente_id = dono.cliente_id
         a.conferencia = null
-        a.conferencia_detalhe = null
+        a.conferencia_detalhe = dono.confirmado ? null : { pasta: lido.pasta_cliente }
+        a.dono_confirmado = dono.confirmado
         const processa = raiz.processar && i.tamanho > 0 && i.tamanho <= TAMANHO_MAXIMO && legivel(doc.mime)
         await tx`update documento set cliente_id = ${dono.cliente_id} where id = ${doc.id}`
         await tx`update documento_arquivo set cliente_id = ${dono.cliente_id}, leitura_estado = ${processa ? 'pendente' : 'sem_leitor'} where id = ${doc.id}`
@@ -125,15 +142,17 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
     const arq: L = {
       ...a, id_externo: i.id_externo, caminho_origem: i.caminho, versao_externa: i.versao_externa, bytes_ausentes_desde: null,
       pasta: mudouLugar && !a.pasta_fixada ? lido.pasta : a.pasta,
+      // O que a Heild gravou e uma pessoa mudou de pasta no armazenamento: a pasta é escolha dela.
+      pasta_fixada: a.pasta_fixada || (mudouLugar && doc.origem !== 'nuvem_escritorio'),
       ...(novoDono ? { conferencia: 'cliente_mudou', conferencia_detalhe: { cliente_sugerido: novoDono.cliente_id } } : {}),
     }
     if (novoDono) r.em_conferencia++
     if (mudouLugar) r.movidos++
     if (mudouConteudo) {
       // Versão nova: o documento antigo fica (com as entregas e o hash dele) e sai da lista.
-      const n = montar(escritorio_id, raiz, i, lido, { cliente_id: doc.cliente_id ?? null, claro: true }, marcas)
+      const n = montar(escritorio_id, raiz, i, lido, { cliente_id: doc.cliente_id ?? null, claro: true, confirmado: a.dono_confirmado }, marcas)
       Object.assign(n.doc, { tipo: doc.tipo, competencia: doc.competencia, versao: Number(doc.versao) + 1, versao_de: doc.id, tarefa_id: doc.tarefa_id, cliente_id: doc.cliente_id ?? null })
-      Object.assign(n.arq, { cliente_id: doc.cliente_id ?? null, pasta: arq.pasta, pasta_fixada: a.pasta_fixada, visibilidade_forcada: a.visibilidade_forcada, visibilidade_motivo: a.visibilidade_motivo, visibilidade_por: a.visibilidade_por, conferencia: arq.conferencia, conferencia_detalhe: arq.conferencia_detalhe })
+      Object.assign(n.arq, { cliente_id: doc.cliente_id ?? null, pasta: arq.pasta, pasta_fixada: arq.pasta_fixada, visibilidade_forcada: a.visibilidade_forcada, visibilidade_motivo: a.visibilidade_motivo, visibilidade_por: a.visibilidade_por, conferencia: arq.conferencia, conferencia_detalhe: arq.conferencia_detalhe, dono_confirmado: a.dono_confirmado })
       const p = posicao(n.doc, n.arq, marcas)
       n.doc.visivel_ao_cliente = p.visivel
       n.doc.extras = { area: p.area, pasta: arq.pasta, tipo_deduzido: doc.extras?.tipo_deduzido === true }
@@ -142,33 +161,34 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
       await substituirAnterior(tx, n.doc)
       if (n.arq.leitura_estado === 'pendente') ler.push(n.doc.id)
       r.versoes++
-      await b.eventos.gravar(tx, ctx, { nome: 'documento.versao', ferramenta: 'armazenamento.varrer', nivel: 'executar', resultado: 'ok', texto: `Achou uma versão nova de ${doc.nome_arquivo}`, cliente_id: doc.cliente_id, resultado_ref: n.doc.id, argumentos_resumo: { versao_de: doc.id, versao: n.doc.versao } })
+      await b.eventos.gravar(tx, ctx, { setor: setorDoDocumento(doc), nome: 'documento.versao', ferramenta: 'armazenamento.varrer', nivel: 'executar', resultado: 'ok', texto: `Achou uma versão nova de ${nomeNaTrilha(doc)}`, cliente_id: doc.cliente_id, resultado_ref: n.doc.id, argumentos_resumo: { versao_de: doc.id, versao: n.doc.versao } })
       continue
     }
     const p = posicao(doc, arq, marcas)
-    await tx`update documento_arquivo set id_externo = ${i.id_externo}, caminho_origem = ${i.caminho}, versao_externa = ${i.versao_externa}, modificado_em = ${i.modificado_em}, bytes_ausentes_desde = null, pasta = ${arq.pasta},
+    await tx`update documento_arquivo set id_externo = ${i.id_externo}, caminho_origem = ${i.caminho}, versao_externa = ${i.versao_externa}, modificado_em = ${i.modificado_em}, bytes_ausentes_desde = null, pasta = ${arq.pasta}, pasta_fixada = ${arq.pasta_fixada}, dono_confirmado = ${a.dono_confirmado}, sha256_origem = ${i.sha256},
       conferencia = ${arq.conferencia ?? null}, conferencia_detalhe = ${jsonOuNulo(tx, arq.conferencia_detalhe)} where id = ${doc.id}`
     await tx`update documento set nome_arquivo = ${mudouLugar ? lido.nome : doc.nome_arquivo}, caminho = ${i.caminho}, visivel_ao_cliente = ${p.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta: arq.pasta })} where id = ${doc.id}`
-    if (novoDono) await b.eventos.gravar(tx, ctx, { nome: 'documento.cliente_mudou', ferramenta: 'armazenamento.varrer', nivel: 'executar', resultado: 'ok', texto: `${doc.nome_arquivo} foi para a pasta de outro cliente: precisa de conferência`, cliente_id: doc.cliente_id, resultado_ref: doc.id })
+    if (novoDono) await b.eventos.gravar(tx, ctx, { setor: setorDoDocumento(doc), nome: 'documento.cliente_mudou', ferramenta: 'armazenamento.varrer', nivel: 'executar', resultado: 'ok', texto: `${nomeNaTrilha(doc)} foi para a pasta de outro cliente: precisa de conferência`, cliente_id: doc.cliente_id, resultado_ref: doc.id })
   }
   await inserir(tx, novos, novosArquivos)
   for (const id of ler) await pedir(b, tx, F.ler, { escritorio_id, documento_id: id }, { singleton: id, prioridade: 5 })
 }
 
-function montar(escritorio_id: string, raiz: L, i: ItemOrigem, lido: ReturnType<typeof lerCaminho>, dono: { cliente_id: string | null; claro: boolean }, marcas: Parameters<typeof visibilidade>[1]) {
+function montar(escritorio_id: string, raiz: L, i: ItemOrigem, lido: ReturnType<typeof lerCaminho>, dono: { cliente_id: string | null; claro: boolean; confirmado: boolean }, marcas: (id: string) => Marca | undefined) {
   const id = novoIdPadrao('doc')
   const tipo = tipoPeloNome(lido.nome)
   const mime = tipoPelaExtensao(lido.nome) ?? 'application/octet-stream'
-  const v = visibilidade({ cliente_id: dono.cliente_id, tipo, origem: 'nuvem_escritorio', pasta: lido.pasta, forcada: null }, marcas)
   const processa = raiz.processar && dono.claro && i.tamanho > 0 && i.tamanho <= TAMANHO_MAXIMO && legivel(mime)
   const doc: L = {
-    escritorio_id, id, cliente_id: dono.cliente_id, tipo, competencia: competenciaDaTela(lido.competencia), nome_arquivo: lido.nome, mime, tamanho_bytes: i.tamanho, hash_sha256: i.sha256 ?? 'nao_calculado', origem: 'nuvem_escritorio',
-    enviado_por_tipo: 'sistema', enviado_por_id: null, backend_id: `arq:${raiz.id}`, caminho: i.caminho, visivel_ao_cliente: dono.claro && v.visivel, versao: 1, versao_de: null, tarefa_id: null, extras: { area: v.area, pasta: lido.pasta, tipo_deduzido: true },
+    escritorio_id, id, cliente_id: dono.cliente_id, tipo, competencia: competenciaDaTela(lido.competencia), nome_arquivo: lido.nome, mime, tamanho_bytes: i.tamanho, hash_sha256: 'nao_calculado', origem: 'nuvem_escritorio',
+    enviado_por_tipo: 'sistema', enviado_por_id: null, backend_id: `arq:${raiz.id}`, caminho: i.caminho, visivel_ao_cliente: false, versao: 1, versao_de: null, tarefa_id: null, extras: {},
   }
   const arq: L = {
-    escritorio_id, id, cliente_id: dono.cliente_id, estado: 'disponivel', pasta: lido.pasta, pasta_fixada: false, visibilidade_forcada: null, visibilidade_motivo: null, visibilidade_por: null, conferencia: dono.claro ? null : 'cliente_desconhecido', conferencia_detalhe: dono.claro ? null : { pasta: lido.pasta_cliente },
-    raiz_id: raiz.id, id_externo: i.id_externo, caminho_origem: i.caminho, versao_externa: i.versao_externa, modificado_em: i.modificado_em, leitura_estado: processa ? 'pendente' : 'sem_leitor',
+    escritorio_id, id, cliente_id: dono.cliente_id, estado: 'disponivel', pasta: lido.pasta, pasta_fixada: false, visibilidade_forcada: null, visibilidade_motivo: null, visibilidade_por: null, conferencia: dono.claro ? null : 'cliente_desconhecido', conferencia_detalhe: dono.confirmado ? null : { pasta: lido.pasta_cliente }, dono_confirmado: dono.confirmado,
+    raiz_id: raiz.id, id_externo: i.id_externo, caminho_origem: i.caminho, versao_externa: i.versao_externa, sha256_origem: i.sha256, modificado_em: i.modificado_em, leitura_estado: processa ? 'pendente' : 'sem_leitor',
   }
+  const p = posicao(doc, arq, marcas)
+  Object.assign(doc, { visivel_ao_cliente: p.visivel, extras: { area: p.area, pasta: lido.pasta, tipo_deduzido: true } })
   return { doc, arq }
 }
 
@@ -256,6 +276,8 @@ export async function varrer(b: Base, j: JobRaiz): Promise<Resumo | null> {
       if (r.novos + r.versoes + r.movidos + r.ausentes) {
         await b.eventos.gravar(tx, sistema(j.escritorio_id), { nome: 'armazenamento.varrido', ferramenta: 'armazenamento.varrer', nivel: 'executar', resultado: 'ok', texto: `Atualizou o índice de arquivos: ${r.novos} novos, ${r.versoes} versões, ${r.movidos} movidos, ${r.ausentes} fora da pasta`, resultado_ref: raiz.id, argumentos_resumo: r })
       }
+      // O que falhou e não se repetia sozinho (pasta sem permissão, disco cheio) tenta de novo a cada 6 horas.
+      await tx`update documento_arquivo set gravacao = 'pendente' where gravacao = 'falhou' and estado = 'disponivel' and chave_processamento is not null and (gravacao_falhou_em is null or gravacao_falhou_em < now() - interval '6 hours')`
       // O que ficou esperando o armazenamento voltar (ou ser configurado) entra na fila de novo.
       for (const d of await tx`select a.id from documento_arquivo a where a.gravacao = 'pendente' and a.estado = 'disponivel' order by a.criado_em limit 500`) await pedir(b, tx, F.gravarOrigem, { escritorio_id: j.escritorio_id, documento_id: d.id }, { singleton: d.id })
     })

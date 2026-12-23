@@ -264,6 +264,7 @@ describe('visibilidade e app do cliente', () => {
     expect((await ferramenta(m.app, socio.token, 'documento.compartilhar', { documento_ids: [holerite], destinatario_nome: 'Banco' })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
     const k = chave('link')
     const r = await ferramenta(m.app, socio.token, 'documento.compartilhar', { documento_ids: [g.id], destinatario_nome: 'Gerente do banco' }, { chave: k })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
     const token = /#(.+)$/.exec(r.corpo.dados.url)![1]!
     expect((await ferramenta(m.app, socio.token, 'documento.compartilhar', { documento_ids: [g.id], destinatario_nome: 'Gerente do banco' }, { chave: k })).corpo.dados.url).toBe(r.corpo.dados.url)
     expect((await banco()`select count(*)::int as n from idempotencia where resposta::text like ${`%${token}%`}`)[0].n).toBe(0)

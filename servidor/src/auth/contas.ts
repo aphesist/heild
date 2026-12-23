@@ -29,14 +29,19 @@ import type { Sessao } from './sessao.ts'
 export interface AuthAdmin {
   /** Convida por e-mail (o Supabase manda o link). Devolve o id do login. */
   convidar(email: string): Promise<string>
-  /** Cria o login sem mandar e-mail (o primeiro acesso é pelo código). Devolve o id do login. */
-  criar(email: string): Promise<string>
+  /**
+   * Cria o login sem mandar e-mail (o primeiro acesso é pelo código). Devolve o id do login. `marca` fica em
+   * `app_metadata`, que só a chave de serviço escreve: diz de que login do app do cliente ele é.
+   */
+  criar(email: string, marca?: string): Promise<string>
+  /** O login deste e-mail, só se tiver esta marca (criação que parou no meio). Senão, null. */
+  acharMarcado(email: string, marca: string): Promise<string | null>
   definirSenha(authId: string, senha: string): Promise<void>
 }
 
 export function authAdminSupabase(url: string, chave: string): AuthAdmin {
-  const pedir = async (metodo: string, caminho: string, corpo: unknown) => {
-    const r = await fetch(`${url}/auth/v1${caminho}`, { method: metodo, headers: { apikey: chave, authorization: `Bearer ${chave}`, 'content-type': 'application/json' }, body: JSON.stringify(corpo) })
+  const pedir = async (metodo: string, caminho: string, corpo?: unknown) => {
+    const r = await fetch(`${url}/auth/v1${caminho}`, { method: metodo, headers: { apikey: chave, authorization: `Bearer ${chave}`, 'content-type': 'application/json' }, ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }) })
     const j = (await r.json().catch(() => ({}))) as Record<string, unknown>
     if (r.ok) return j
     if (r.status === 422 && /already|registered|exists/i.test(JSON.stringify(j))) throw new ErroApi('ID_EM_USO', { campo: 'email', mensagem: 'Esse e-mail já tem login no Heild.' })
@@ -53,7 +58,11 @@ export function authAdminSupabase(url: string, chave: string): AuthAdmin {
       }
       return String((await pedir('POST', '/invite', { email })).id)
     },
-    criar: async (email) => String((await pedir('POST', '/admin/users', { email, email_confirm: true })).id),
+    criar: async (email, marca) => String((await pedir('POST', '/admin/users', { email, email_confirm: true, ...(marca ? { app_metadata: { heild_login: marca } } : {}) })).id),
+    acharMarcado: async (email, marca) => {
+      const j = (await pedir('GET', `/admin/users?per_page=50&filter=${encodeURIComponent(email)}`)) as { users?: { id: string; email?: string; app_metadata?: { heild_login?: string } }[] }
+      return j.users?.find((u) => u.email?.toLowerCase() === email.toLowerCase() && u.app_metadata?.heild_login === marca)?.id ?? null
+    },
     definirSenha: async (id, senha) => void (await pedir('PUT', `/admin/users/${id}`, { password: senha })),
   }
 }
@@ -63,6 +72,7 @@ export function authAdminMemoria() {
   const logins = new Map<string, string>()
   const senhas = new Map<string, string>()
   const convites: string[] = []
+  const marcas = new Map<string, string>()
   const novo = (email: string) => {
     if ([...logins.values()].includes(email.toLowerCase())) throw new ErroApi('ID_EM_USO', { campo: 'email', mensagem: 'Esse e-mail já tem login no Heild.' })
     const id = randomUUID()
@@ -77,7 +87,12 @@ export function authAdminMemoria() {
       // Reenviar: o mesmo login recebe o link de novo.
       return [...logins.entries()].find(([, e]) => e === email.toLowerCase())?.[0] ?? novo(email)
     },
-    criar: async (email) => novo(email),
+    criar: async (email, marca) => {
+      const id = novo(email)
+      if (marca) marcas.set(id, marca)
+      return id
+    },
+    acharMarcado: async (email, marca) => [...logins.entries()].find(([id, e]) => e === email.toLowerCase() && marcas.get(id) === marca)?.[0] ?? null,
     definirSenha: async (id, senha) => void senhas.set(id, senha),
   }
   return a

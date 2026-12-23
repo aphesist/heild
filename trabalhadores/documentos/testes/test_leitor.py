@@ -9,7 +9,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [AQUI, os.path.dirname(AQUI)]
 import exemplos as ex  # noqa: E402
 from heild_leitor.campos import achar_cnpjs, cnpj_valido, cpf_valido, digitos_do_cnpj, extrair, normalizar_cnpj, tipo_do_texto  # noqa: E402
-from heild_leitor.extrato import _centavos, ler_csv  # noqa: E402
+from heild_leitor.extrato import _centavos, _centavos_ofx, ler_csv, ler_ofx  # noqa: E402
 
 
 def ler(tmp_path, dados, tipo, extensao=""):
@@ -55,6 +55,29 @@ def test_csv_com_credito_e_debito():
     e = ler_csv("Data,Descrição,Crédito,Débito\n2026-10-02,Venda,\"1,234.50\",\n2026-10-03,Compra,,99.90\n")
     assert [x["valor_centavos"] for x in e["lancamentos"]] == [123450, -9990]
     assert ler_csv("nome;idade\nAna;3\n") is None
+
+
+def test_csv_com_valor_e_coluna_de_debito_ou_credito():
+    """O valor vem sem sinal: quem diz o lado é a outra coluna."""
+    for cab, d, c in (("D/C", "D", "C"), ("Tipo", "Débito", "Crédito"), ("Natureza", "SAÍDA", "ENTRADA"), ("Débito/Crédito", "DEB", "CRED")):
+        e = ler_csv(f"Data;Histórico;Valor;{cab}\n02/10/2026;Venda;500,00;{c}\n05/10/2026;Tarifa;35,90;{d}\n")
+        assert [x["valor_centavos"] for x in e["lancamentos"]] == [50000, -3590], cab
+    # A coluna não diz o lado: vale o sinal do próprio valor.
+    e = ler_csv("Data;Histórico;Valor;Tipo\n02/10/2026;Venda;-500,00;PIX\n03/10/2026;Compra;20,00;Documento\n")
+    assert [x["valor_centavos"] for x in e["lancamentos"]] == [-50000, 2000]
+
+
+def test_ofx_o_ponto_e_sempre_decimal():
+    casos = {"-1.500": -150, "0.001": 0, "1500": 150000, "-35.90": -3590, "+10.5": 1050, "-1234,56": -123456, ".5": 50, "0.005": 1, "1.234,56": 123456, "1,234.56": 123456, "": None, "abc": None, "-": None, "1.2.3": None}
+    assert {k: _centavos_ofx(k) for k in casos} == casos
+    e = ler_ofx("<OFX><STMTTRN><DTPOSTED>20261002<TRNAMT>-1.500<FITID>1</STMTTRN></BANKTRANLIST><LEDGERBAL><BALAMT>2.125</LEDGERBAL></OFX>")
+    assert e["lancamentos"][0]["valor_centavos"] == -150 and e["saldo_final_centavos"] == 213
+
+
+def test_valor_da_nota_sem_erro_de_ponto_flutuante(tmp_path):
+    for v, centavos in (("1.005", 101), ("8.165", 817), ("999999999999.99", 99999999999999)):
+        r = ler(tmp_path, f'<nfeProc><infNFe><vNF>{v}</vNF></infNFe></nfeProc>'.encode(), "application/xml")[1]
+        assert r["campos"]["valor_centavos"] == centavos, v
 
 
 def test_extrato_pdf(tmp_path):

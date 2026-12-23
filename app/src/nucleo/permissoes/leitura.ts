@@ -1,4 +1,5 @@
 import { autorizar, type Alvo } from './autorizar'
+import { podeLerDocumento } from './documentos'
 import type { Contexto, Perfil } from './perfil'
 import type { NomeTabela, Registro } from '../modelo/entidades'
 
@@ -146,6 +147,8 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
     if (typeof l.cliente_id === 'string') return l.cliente_id === a.cliente_id
     return GERAIS_DO_CLIENTE.has(t)
   }
+  // Folha e holerite: só quem a tabela de `documentos.ts` diz.
+  if (t === 'documento' && !podeLerDocumento(e.ctx, l)) return false
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.dono
   if (perfil) {
     const propria = daPessoa(t, l, perfil.usuario_id, e.participacoes ?? new Set())

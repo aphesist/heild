@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import subprocess
+from decimal import ROUND_HALF_UP, Decimal
 
 from .campos import extrair, vazios
 from .extrato import ler_csv, ler_ofx, ler_texto
@@ -163,7 +164,7 @@ def _xml(t: str):
     comp = comp or c["data_emissao"]
     c["competencia"] = comp[:7] if comp and re.match(r"\d{4}-(0[1-9]|1[0-2])", comp) else None
     v = tag("vNF", "vLiq", "ValorLiquidoNfse", "ValorServicos", "vServ")
-    c["valor_centavos"] = round(float(v) * 100) if v and re.fullmatch(r"\d{1,12}(\.\d{1,4})?", v) else None
+    c["valor_centavos"] = int((Decimal(v) * 100).to_integral_value(ROUND_HALF_UP)) if v and re.fullmatch(r"\d{1,12}(\.\d{1,4})?", v) else None
     c["numero"] = (tag("nNF", "nNFSe", "Numero") or "")[:60] or None
     return c, "nfse" if nfse else "xml", 0.97
 

@@ -38,6 +38,11 @@ export const config = {
   demonstracao: (env.HEILD_DEMONSTRACAO ?? '1') === '1',
   /** Origens aceitas pelo CORS (o Vite do app). */
   origens: (env.HEILD_ORIGENS ?? 'http://localhost:6100,http://127.0.0.1:6100,http://localhost:5173').split(','),
+  /**
+   * Endereços (IP ou faixa CIDR, separados por vírgula) do balanceador na frente da API: só deles se aceita
+   * o `X-Forwarded-For`. Vazio, vale o endereço da conexão, e atrás de um balanceador todo mundo divide o mesmo limite.
+   */
+  proxiesConfiaveis: (env.HEILD_PROXIES_CONFIAVEIS ?? '').split(',').map((x) => x.trim()).filter(Boolean),
   logs: env.HEILD_LOGS ?? 'info',
   /** Validade do perfil em cache (ms). 0 desliga (os testes de regra leem o banco a cada pedido). */
   cachePerfilMs: Number(env.HEILD_CACHE_PERFIL_MS ?? 300_000),

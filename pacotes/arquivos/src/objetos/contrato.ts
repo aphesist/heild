@@ -50,7 +50,11 @@ export interface ArmazenamentoObjetos {
 
 export class ObjetoGrande extends Error {}
 
-/** Prefixos do bucket. As regras de ciclo de vida do S3 usam os dois primeiros como rede de segurança. */
+/**
+ * Prefixos do bucket. Regra de ciclo de vida do S3 só em `tmp/entrega/`. Em `tmp/processamento/`
+ * nunca: a cópia que ainda não chegou à pasta do escritório é o único exemplar, e quem apaga as
+ * outras é a limpeza do worker.
+ */
 export const PREFIXOS = {
   processamento: 'tmp/processamento',
   entrega: 'tmp/entrega',

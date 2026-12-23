@@ -19,7 +19,7 @@ const alvo = { tarefa: '', link: '', raiz: '', envio: '', conversa: '', servico:
 const get = (t: string, url: string) => m.app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${t}` } })
 async function documento(token: string, esc: string, cliente_id: string, nome = 'das-10-2026.pdf') {
   const e = await enviar(m, token, nome, { cliente_id })
-  const r = await ferramenta(m.app, token, 'documento.registrar', { envio_id: e.envio_id })
+  const r = await ferramenta(m.app, token, 'documento.registrar', { envio_id: e.envio_id, tipo: 'guia' })
   const id = r.corpo.dados.documento_id as string
   await esperar(async () => (await banco()`select leitura_estado, estado from documento_arquivo where escritorio_id = ${esc} and id = ${id}`)[0]!, (x) => x.leitura_estado !== 'pendente' && x.estado === 'disponivel')
   return id
@@ -316,8 +316,9 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
       const f = await sinc(login.c2!.token)
       expect(JSON.stringify(f)).not.toContain(SEGREDO)
       expect(f.tabelas.notificacao!.map((n) => n.id)).toEqual(['nt-sig-cliente'])
-      expect(f.tabelas.cliente![0]!.extras.ficha.contatos.length).toBeGreaterThan(0)
-      expect(f.tabelas.conversa!.find((v) => v.id === alvo.conversa)!.extras.tela).toEqual({ previa: 'Oi' })
+      // `extras` é onde a tela do escritório guarda ficha, contatos e rascunho: não vai.
+      expect(f.tabelas.cliente![0]!.extras).toBeNull()
+      expect(f.tabelas.conversa!.find((v) => v.id === alvo.conversa)!.extras).toBeNull()
       const r = await ferramenta(m.app, login.c2!.token, 'conversa.responder', { corpo: 'Tudo certo?', conversa_id: alvo.conversa })
       expect(r.status, JSON.stringify(r.corpo)).toBe(200)
       expect(JSON.stringify(r.corpo)).not.toContain(SEGREDO)

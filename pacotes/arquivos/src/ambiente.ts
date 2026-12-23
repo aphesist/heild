@@ -9,7 +9,7 @@ import type { ArmazenamentoObjetos } from './objetos/contrato.ts'
 import { credenciaisDaAws } from './objetos/credenciais.ts'
 import { armazenamentoS3 } from './objetos/s3.ts'
 import { segredoDosLinks } from './segredo.ts'
-import { leitorPython, type Leitor } from './trabalhador/leitor.ts'
+import { leitorPython, leitorRemoto, type Leitor } from './trabalhador/leitor.ts'
 
 /** O que a E2 usa de fora. Tudo escolhido por configuração; nada de nuvem por padrão. */
 export interface Recursos {
@@ -42,6 +42,9 @@ export const urlDoApp = (env: NodeJS.ProcessEnv = process.env) => (env.HEILD_URL
  *  - `HEILD_OBJETOS=s3` (HEILD_OBJETOS_BUCKET, HEILD_AWS_REGIAO, HEILD_OBJETOS_KMS_ALIAS) ou `local`
  *    (o servidor de `npm run objetos -w @heild/arquivos`, em HEILD_OBJETOS_URL);
  *  - `HEILD_EMAIL=ses` (HEILD_EMAIL_REMETENTE, HEILD_EMAIL_CONJUNTO) ou `local` (pasta);
+ *  - `HEILD_LEITOR_URL`: o serviço de leitura de documentos (obrigatório em produção). Sem ela, o
+ *    Python roda como processo filho isolado, só no desenvolvimento;
+ *  - `HEILD_URL_APP`: endereço do app do cliente nos e-mails (em produção, obrigatório e https);
  *  - `HEILD_PASTA_LOCAL_BASE`: liga o conector de pasta local, só fora da produção.
  */
 export function recursosDoAmbiente(env: NodeJS.ProcessEnv = process.env): Recursos {
@@ -52,6 +55,11 @@ export function recursosDoAmbiente(env: NodeJS.ProcessEnv = process.env): Recurs
   if (producao && (tipoObjetos === 'local' || tipoEmail === 'local' || env.HEILD_PASTA_LOCAL_BASE)) {
     throw new Error('Os adaptadores locais (objetos, e-mail e pasta) são só do desenvolvimento: defina HEILD_OBJETOS=s3 e HEILD_EMAIL=ses e tire HEILD_PASTA_LOCAL_BASE.')
   }
+  if (producao) {
+    // Os e-mails levam token: nunca por http nem para o endereço de desenvolvimento.
+    if (!URL.canParse(exigir(env, 'HEILD_URL_APP')) || new URL(env.HEILD_URL_APP!).protocol !== 'https:') throw new Error('HEILD_URL_APP precisa ser um endereço https em produção.')
+    exigir(env, 'HEILD_LEITOR_URL')
+  }
   // Falta de segredo aparece na partida, não no primeiro convite.
   segredoDosLinks(env)
   if (env.HEILD_PASTA_LOCAL_BASE) ligarPastaLocal(path.resolve(env.HEILD_PASTA_LOCAL_BASE))
@@ -61,7 +69,7 @@ export function recursosDoAmbiente(env: NodeJS.ProcessEnv = process.env): Recurs
         ? armazenamentoS3({ bucket: exigir(env, 'HEILD_OBJETOS_BUCKET'), regiao, credenciais: credenciaisDaAws(env), kms_alias: env.HEILD_OBJETOS_KMS_ALIAS })
         : armazenamentoS3({ bucket: 'heild-local', regiao: 'sa-east-1', endereco: env.HEILD_OBJETOS_URL ?? 'http://127.0.0.1:8790', credenciais: async () => ({ chave: 'heild-local', segredo: 'segredo-local-dos-objetos' }) }),
     email: tipoEmail === 'ses' ? emailSes({ regiao, remetente: exigir(env, 'HEILD_EMAIL_REMETENTE'), conjunto: env.HEILD_EMAIL_CONJUNTO, credenciais: credenciaisDaAws(env) }) : emailLocal(path.join(pastaLocal(env), 'caixa-de-saida')),
-    leitor: leitorPython({ python: env.HEILD_PYTHON ?? 'python3', programa: env.HEILD_LEITOR ?? path.join(raiz, 'trabalhadores/documentos/leitor.py') }),
+    leitor: env.HEILD_LEITOR_URL ? leitorRemoto({ endereco: env.HEILD_LEITOR_URL.replace(/\/$/, '') }) : leitorPython({ python: env.HEILD_PYTHON ?? 'python3', programa: env.HEILD_LEITOR ?? path.join(raiz, 'trabalhadores/documentos/leitor.py') }),
     url_app: urlDoApp(env),
   }
 }

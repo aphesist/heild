@@ -1,16 +1,20 @@
 import { spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, chown, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
 import { TipoDocumentoEsquema } from '../regras.ts'
 
 /**
- * A ponte com o worker Python (`trabalhadores/documentos/leitor.py`): um processo por documento.
+ * A ponte com o leitor de documentos em Python (`trabalhadores/documentos`). O arquivo é de fora e
+ * o Python abre PDF e imagem com biblioteca em C: conta-se com ele ser tomado um dia.
  *
- * O Python não recebe banco, fila, credencial nem rede: só o arquivo numa pasta temporária, com
- * teto de tempo aqui e de memória, CPU e disco lá dentro. O que ele devolve é entrada de fora:
- * passa pelo esquema antes de qualquer uso.
+ *  - **Produção** (`leitorRemoto`): um serviço à parte, em outro contêiner, sem segredo no ambiente e
+ *    sem rota para o banco. Recebe a URL pré-assinada do arquivo e devolve o JSON.
+ *  - **Desenvolvimento e teste** (`leitorPython`): processo filho com outro usuário, sem rede e sem
+ *    ver os processos da máquina, onde o sistema permite. Nunca em produção (`ambiente.ts`).
+ *
+ * Nos dois, o que volta é entrada de fora: passa pelo esquema antes de qualquer uso.
  */
 const Data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 export const LancamentoEsquema = z.object({ data: Data, descricao: z.string().max(300), valor_centavos: z.number().int(), id: z.string().max(100).nullable() })
@@ -55,7 +59,14 @@ export interface Lido {
 }
 export interface Leitor {
   /** Nulo: não há leitor para esse tipo. Lança `LeituraFalhou` quando o arquivo não pôde ser lido. */
-  ler(o: { bytes: Uint8Array; tipo_conteudo: string; nome: string }): Promise<Lido | null>
+  ler(o: PedidoLeitura): Promise<Lido | null>
+}
+/** Os bytes ou a URL pré-assinada: cada leitor pede o que usa. */
+export interface PedidoLeitura {
+  tipo_conteudo: string
+  nome: string
+  bytes(): Promise<Uint8Array | null>
+  url(): Promise<string>
 }
 export class LeituraFalhou extends Error {}
 
@@ -63,26 +74,105 @@ const LEGIVEIS = new Set(['application/pdf', 'application/xml', 'application/x-o
 export const legivel = (tipo: string) => LEGIVEIS.has(tipo)
 const TETO_TEXTO = 5_000_000
 
+const extensao = (nome: string) => path.extname(nome).slice(1).replace(/[^A-Za-z0-9]/g, '')
+const FALHAS: Record<string, string> = { com_senha: 'O arquivo está protegido por senha.', nao_leu: 'O arquivo não pôde ser lido.', tempo: 'A leitura passou do tempo.', grande: 'A resposta do leitor passou do tamanho.' }
+
+function conferirLeitura(bruta: unknown): Leitura {
+  const r = LeituraEsquema.safeParse(bruta)
+  if (!r.success) throw new LeituraFalhou('A resposta do leitor veio fora do formato.')
+  return r.data
+}
+const limparTexto = (t: string) => t.slice(0, TETO_TEXTO).replaceAll('\u0000', '')
+const MINIATURA_MAXIMA = 2_000_000
+
+/** O serviço de leitura (`trabalhadores/documentos/servico.py`). Só a URL do arquivo sai daqui. */
+export function leitorRemoto(o: { endereco: string; tempo_ms?: number }): Leitor {
+  const Resposta = z.object({ leitura: z.unknown(), texto: z.string(), miniatura: z.string().max(MINIATURA_MAXIMA * 1.4).nullable() })
+  return {
+    async ler({ url, tipo_conteudo, nome }) {
+      if (!legivel(tipo_conteudo)) return null
+      // Sem seguir redirecionamento; o que não for resposta do serviço volta para a fila.
+      const r = await fetch(`${o.endereco}/v1/ler`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: await url(), tipo: tipo_conteudo, extensao: extensao(nome) }), signal: AbortSignal.timeout(o.tempo_ms ?? 180_000) })
+      if (r.status === 422) {
+        const { motivo } = (await r.json().catch(() => ({}))) as { motivo?: string }
+        throw new LeituraFalhou(FALHAS[motivo ?? ''] ?? FALHAS.nao_leu)
+      }
+      if (!r.ok) throw new Error(`O serviço de leitura respondeu ${r.status}.`)
+      const corpo = await lerCorpo(r, 20_000_000)
+      const c = Resposta.safeParse(corpo)
+      if (!c.success) throw new LeituraFalhou('A resposta do leitor veio fora do formato.')
+      const mini = c.data.miniatura ? Buffer.from(c.data.miniatura, 'base64') : null
+      return { leitura: conferirLeitura(c.data.leitura), texto: limparTexto(c.data.texto), miniatura: mini && mini.length <= MINIATURA_MAXIMA ? mini : null }
+    },
+  }
+}
+async function lerCorpo(r: Response, maximo: number): Promise<unknown> {
+  const partes: Uint8Array[] = []
+  let n = 0
+  for await (const p of r.body as unknown as AsyncIterable<Uint8Array>) {
+    n += p.length
+    if (n > maximo) throw new LeituraFalhou(FALHAS.grande)
+    partes.push(p)
+  }
+  try {
+    return JSON.parse(Buffer.concat(partes).toString('utf8'))
+  } catch {
+    throw new LeituraFalhou('O leitor não devolveu uma resposta válida.')
+  }
+}
+
+export interface Isolamento {
+  /** O que vai na frente do comando. */
+  prefixo: string[]
+  /** Dono da pasta de trabalho, quando o filho roda com outro usuário. */
+  uid: number | null
+  nome: 'usuario_e_rede' | 'rede' | 'nenhum'
+}
+const NINGUEM = 65534
+const ISOLAMENTOS: Isolamento[] = [
+  // Como root: outro usuário, sem rede e com o próprio /proc.
+  { nome: 'usuario_e_rede', uid: NINGUEM, prefixo: ['unshare', '--net', '--pid', '--fork', '--mount-proc', '--kill-child', 'setpriv', `--reuid=${NINGUEM}`, `--regid=${NINGUEM}`, '--clear-groups', '--no-new-privs', '--'] },
+  // Sem root: espaço de usuário próprio, sem rede e com o próprio /proc.
+  { nome: 'rede', uid: null, prefixo: ['unshare', '--user', '--map-root-user', '--net', '--pid', '--fork', '--mount-proc', '--kill-child', '--'] },
+  { nome: 'rede', uid: null, prefixo: ['bwrap', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--bind', tmpdir(), tmpdir(), '--unshare-all', '--die-with-parent', '--'] },
+]
+let escolhido: Promise<Isolamento> | undefined
+/** O isolamento mais forte que esta máquina aceita, experimentado uma vez. */
+export const isolamentoDaMaquina = () => (escolhido ??= (async () => {
+  for (const i of ISOLAMENTOS) {
+    if (i.uid !== null && process.getuid?.() !== 0) continue
+    const [cmd, ...args] = [...i.prefixo, 'true']
+    if (await new Promise<boolean>((ok) => spawn(cmd!, args, { stdio: 'ignore', env: { PATH: process.env.PATH } }).once('error', () => ok(false)).once('close', (c) => ok(c === 0)))) return i
+  }
+  console.warn('[heild] este sistema não isola o leitor de documentos: use só com arquivos seus (em produção, HEILD_LEITOR_URL).')
+  return { nome: 'nenhum', prefixo: [], uid: null } as Isolamento
+})())
+
 export function leitorPython(o: { python: string; programa: string; tempo_ms?: number }): Leitor {
   return {
     async ler({ bytes, tipo_conteudo, nome }) {
       if (!legivel(tipo_conteudo)) return null
+      const conteudo = await bytes()
+      if (!conteudo) throw new Error('A cópia do arquivo sumiu antes da leitura.')
       const pasta = await mkdtemp(path.join(tmpdir(), 'heild-leitor-'))
       try {
-        await writeFile(path.join(pasta, 'entrada'), bytes, { mode: 0o600 })
-        const json = await rodar(o.python, ['-I', '-B', o.programa, '--entrada', path.join(pasta, 'entrada'), '--saida', pasta, '--tipo', tipo_conteudo, '--extensao', path.extname(nome).slice(1).replace(/[^A-Za-z0-9]/g, '')], pasta, o.tempo_ms ?? 120_000)
+        const i = await isolamentoDaMaquina()
+        const entrada = path.join(pasta, 'entrada')
+        await writeFile(entrada, conteudo, { mode: 0o600 })
+        await chmod(pasta, 0o700)
+        if (i.uid !== null) await Promise.all([pasta, entrada].map((p) => chown(p, i.uid!, i.uid!)))
+        const json = await rodarIsolado(i, [o.python, '-I', '-B', o.programa, '--entrada', entrada, '--saida', pasta, '--tipo', tipo_conteudo, '--extensao', extensao(nome)], pasta, o.tempo_ms ?? 120_000)
         let bruta: unknown
         try {
           bruta = JSON.parse(json)
         } catch {
           throw new LeituraFalhou('O leitor não devolveu uma resposta válida.')
         }
-        const r = LeituraEsquema.safeParse(bruta)
-        if (!r.success) throw new LeituraFalhou('A resposta do leitor veio fora do formato.')
+        const leitura = conferirLeitura(bruta)
         const arquivo = path.join(pasta, 'texto.txt')
-        const texto = (await stat(arquivo).catch(() => null)) ? (await readFile(arquivo, 'utf8')).slice(0, TETO_TEXTO).replaceAll('\u0000', '') : ''
-        const mini = r.data.miniatura ? await readFile(path.join(pasta, 'miniatura.webp')).catch(() => null) : null
-        return { leitura: r.data, texto, miniatura: mini && mini.length <= 2_000_000 ? mini : null }
+        const texto = (await stat(arquivo).catch(() => null)) ? limparTexto(await readFile(arquivo, 'utf8')) : ''
+        const mini = leitura.miniatura ? await readFile(path.join(pasta, 'miniatura.webp')).catch(() => null) : null
+        return { leitura, texto, miniatura: mini && mini.length <= MINIATURA_MAXIMA ? mini : null }
       } finally {
         await rm(pasta, { recursive: true, force: true })
       }
@@ -90,10 +180,12 @@ export function leitorPython(o: { python: string; programa: string; tempo_ms?: n
   }
 }
 
-function rodar(python: string, args: string[], pasta: string, tempo_ms: number): Promise<string> {
+/** Um processo por leitura, dentro do isolamento, com ambiente limpo e teto de tempo e de saída. */
+export function rodarIsolado(i: Isolamento, comando: string[], pasta: string, tempo_ms: number): Promise<string> {
+  const [cmd, ...args] = [...i.prefixo, ...comando]
   return new Promise((ok, falhou) => {
     // `detached`: grupo próprio, para o teto de tempo derrubar também o Tesseract.
-    const p = spawn(python, args, {
+    const p = spawn(cmd!, args, {
       cwd: pasta,
       stdio: ['ignore', 'pipe', 'ignore'],
       detached: true,
@@ -110,16 +202,16 @@ function rodar(python: string, args: string[], pasta: string, tempo_ms: number):
         // Já terminou.
       }
     }
-    const relogio = setTimeout(() => matar('A leitura passou do tempo.'), tempo_ms)
+    const relogio = setTimeout(() => matar(FALHAS.tempo!), tempo_ms)
     p.stdout.setEncoding('utf8').on('data', (d: string) => {
       saida += d
-      if (saida.length > 10_000_000) matar('A resposta do leitor passou do tamanho.')
+      if (saida.length > 10_000_000) matar(FALHAS.grande!)
     })
     p.once('error', (e) => (clearTimeout(relogio), falhou(new Error(`Não consegui iniciar o leitor de documentos: ${(e as NodeJS.ErrnoException).code}`))))
     p.once('close', (codigo) => {
       clearTimeout(relogio)
       if (motivo) return falhou(new LeituraFalhou(motivo))
-      if (codigo !== 0) return falhou(new LeituraFalhou(codigo === 3 ? 'O arquivo está protegido por senha.' : 'O arquivo não pôde ser lido.'))
+      if (codigo !== 0) return falhou(new LeituraFalhou(codigo === 3 ? FALHAS.com_senha : FALHAS.nao_leu))
       ok(saida)
     })
   })

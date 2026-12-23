@@ -170,13 +170,13 @@ export async function contextoDoIntegrante(tx: Tx, integranteId: string, dono: P
  */
 async function pessoaDoCliente(sql: Sql, claims: ClaimsToken): Promise<Contexto['ator']> {
   if (!claims.login_id) {
-    if (!config.demonstracao) throw new ErroApi('CONTA_SEM_VINCULO')
+    if (!config.demonstracao || !claims.cliente_id) throw new ErroApi('CONTA_SEM_VINCULO')
     return { tipo: 'pessoa_cliente', nome: claims.nome ?? 'Cliente', cliente_id: claims.cliente_id ?? undefined }
   }
-  const contas = await noEscritorio(sql, { sub: claims.sub, escritorio_id: claims.escritorio_id }, (tx) => tx`select l.nome, c.areas from login_cliente l join conta_cliente c on c.escritorio_id = l.escritorio_id and c.login_id = l.id
+  const contas = await noEscritorio(sql, { sub: claims.sub, escritorio_id: claims.escritorio_id }, (tx) => tx`select l.nome, c.areas, c.papel_cliente from login_cliente l join conta_cliente c on c.escritorio_id = l.escritorio_id and c.login_id = l.id
     where l.id = ${claims.login_id!} and l.situacao = 'ativo' and c.cliente_id = ${claims.cliente_id ?? null} and c.situacao = 'ativa'`)
   if (!contas.length) throw new ErroApi('CONTA_INATIVA', { mensagem: 'Seu acesso a essa empresa não está ativo. Fale com o escritório.' })
-  return { tipo: 'pessoa_cliente', nome: String(contas[0].nome), cliente_id: claims.cliente_id ?? undefined, login_id: claims.login_id, areas: [...new Set(contas.flatMap((c) => c.areas as Area[]))] } as AtorCliente as Contexto['ator']
+  return { tipo: 'pessoa_cliente', nome: String(contas[0].nome), cliente_id: claims.cliente_id ?? undefined, login_id: claims.login_id, areas: [...new Set(contas.flatMap((c) => c.areas as Area[]))], papeis: contas.map((c) => String(c.papel_cliente)) } as AtorCliente as Contexto['ator']
 }
 
 export async function abrirSessao(sql: Sql, claims: ClaimsToken, integranteId?: string): Promise<Sessao> {

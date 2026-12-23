@@ -1,4 +1,4 @@
-import { bancoAtual, IdEsquema as Id, novoIdPadrao, pedirJob, type Transacao } from '@heild/dominio'
+import { bancoAtual, ErroPermissao, IdEsquema as Id, novoIdPadrao, pedirJob, type Transacao } from '@heild/dominio'
 import { z } from 'zod'
 import { FILAS_ARQUIVOS } from '../filas.ts'
 import { agora, clienteVeSetor, definirEscrita, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
@@ -103,6 +103,9 @@ definirEscrita({
   executar: (e, c) => {
     c.autorizar({ cliente_id: e.cliente_id ?? null })
     if (e.servico && !e.cliente_id) throw erro('ENTRADA_INVALIDA', 'Diga a empresa do serviço.')
+    // O login inteiro alcança empresas que quem tem carteira não atende.
+    const p = c.ctx.ator.tipo === 'pessoa' ? c.ctx.ator.perfil : null
+    if (!e.cliente_id && p?.carteira_ligada && p.papel !== 'administrador') throw new ErroPermissao('conta_cliente.revogar', 'Sua conta atende só a sua carteira: diga de qual empresa tirar o acesso.')
     const l = obter('login_cliente', e.login_id)
     if (!l) throw naoEncontrei('esse acesso')
     const contas = e.cliente_id ? SERVICOS.filter((s) => !e.servico || s === e.servico).map((s) => obter('conta_cliente', idDaConta(l.id, e.cliente_id!, s))).filter((x): x is Linha => !!x) : []
@@ -330,6 +333,7 @@ definirEscrita({
   descricao: 'Abre um pedido do cliente ao escritório (admissão, férias, certidão, nota, dúvida...). Vira tarefa no setor certo, com previsão.',
   entrada: Pedido,
   so: 'cliente',
+  areas: ['pedidos'],
   erros: ['CAMPO_OBRIGATORIO', 'FORA_DO_APP_CLIENTE', 'NAO_ENCONTRADO'],
   executar: (e, c) => bancoAtual().transacao((tx) => abrirPedido(tx, c, e, { cliente_id: c.cliente!.cliente_id! })),
 })
@@ -337,6 +341,7 @@ definirEscrita({
 definirEscrita({
   nome: 'pedido.confirmar_implicito',
   descricao: 'Confirma o pedido que o integrante percebeu na conversa ("contratei dois funcionários"). Nada abre sem essa confirmação, do cliente ou de alguém da equipe.',
+  areas: ['pedidos'],
   entrada: Pedido.extend({ conversa_id: Id }),
   meta: { modulo: 'painel', setor: 'alvo', exposta_ao_cliente: true, exige_aprovacao: 'sempre' },
   exposta_mcp: false,
@@ -353,6 +358,7 @@ definirEscrita({
 definirEscrita({
   nome: 'pedido.cancelar',
   descricao: 'Cancela um pedido que ninguém começou. Depois de iniciado, fale com o escritório.',
+  areas: ['pedidos'],
   entrada: z.object({ pedido_id: Id, motivo: z.string().trim().min(3).max(280) }),
   erros: ['NAO_ENCONTRADO', 'TAREFA_FINAL', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {

@@ -1,10 +1,10 @@
-import { bancoAtual, CompetenciaEsquema, idDoAtor, IdEsquema as Id, novoIdPadrao, pedirJob, type Transacao } from '@heild/dominio'
+import { bancoAtual, CompetenciaEsquema, idDoAtor, IdEsquema as Id, novoIdPadrao, pedirJob, nomeNaTrilha, podeLerDocumento, regraDoDocumento, type Transacao } from '@heild/dominio'
 import { z } from 'zod'
 import { FILAS_ARQUIVOS } from '../filas.ts'
-import { agora, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
+import { agora, clienteVeDocumento, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 import {
-  AreaEsquema, competenciaDaTela, competenciaIso, idDaMarca, nomeSeguro, normalizarPasta, PASTA_RECEBIDOS, PastaEsquema, pastaDoTipo, resumo, TipoDocumentoEsquema, tipoPeloNome,
-  visibilidade, type TipoDocumento,
+  AreaEsquema, competenciaDaTela, competenciaIso, idDaMarca, nomeSeguro, normalizarPasta, PASTA_RECEBIDOS, PastaEsquema, pastaDoTipo, posicao, resumo, TipoDocumentoEsquema, tipoPeloNome,
+  type EstadoDaPosicao, type TipoDocumento,
 } from '../regras.ts'
 import { hashDoToken, tokenDe } from '../segredo.ts'
 
@@ -12,8 +12,8 @@ const Motivo = z.string().trim().min(3).max(280)
 const Nome = z.string().trim().min(1).max(200)
 const HORA = 3_600_000
 
-/** Visibilidade e área pela pasta, com as marcas lidas do banco do pedido. */
-export const visibilidadeAtual = (o: Parameters<typeof visibilidade>[0]) => visibilidade(o, (id) => obter('pasta_visivel', id) as { visivel: boolean; area?: string | null } | undefined)
+/** A regra de posição, com as marcas lidas do banco do pedido. */
+const posicaoAtual = (o: EstadoDaPosicao) => posicao(o, (id) => obter('pasta_visivel', id) as { visivel: boolean; area?: string | null } | undefined)
 
 export const pedirConferencia = (escritorio_id: string, documento_id: string) => pedirJob({ fila: FILAS_ARQUIVOS.conferir, dados: { escritorio_id, documento_id }, singleton: documento_id, prioridade: 30 })
 
@@ -29,8 +29,10 @@ export type Envio = z.output<typeof EnvioEsquema>
 
 /** Do envio (bytes já no armazenamento de objetos) ao Documento. Serve a todas as portas de entrada. */
 export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pasta?: string; tarefa_id?: string; mensagem_id?: string; versao_de?: string; origem_portal?: string }): Linha {
-  const envio = obter('envio_arquivo', e.envio_id)
-  if (!envio || (c.cliente && envio.cliente_id !== c.cliente.cliente_id) || (envio.pedido_por !== c.quem && c.cliente)) throw naoEncontrei('esse envio')
+  // Lê pela transação: o mesmo envio duas vezes na mesma chamada já aparece usado na segunda.
+  const envio = tx.obter('envio_arquivo' as never, e.envio_id) as Linha | undefined
+  // Quem registra é quem pediu a URL, na equipe também: o envio de outra pessoa não vira documento.
+  if (!envio || envio.pedido_por !== c.quem || (c.cliente && envio.cliente_id !== c.cliente.cliente_id)) throw naoEncontrei('esse envio')
   if ((envio.dispositivo_id ?? null) !== dispositivoDe(c.ctx)) throw naoEncontrei('esse envio')
   if (envio.documento_id) throw erro('ID_EM_USO', 'Esse envio já virou documento.')
   if (new Date(envio.expira_em).getTime() + HORA < Date.now()) throw erro('REGRA_DE_NEGOCIO', 'O envio venceu. Envie o arquivo de novo.')
@@ -47,7 +49,7 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
   const tipo = e.tipo ?? (anterior?.tipo as TipoDocumento | undefined) ?? tipoPeloNome(nome)
   const origem = c.cliente ? 'upload_cliente_app' : envio.dispositivo_id ? 'captura_governo' : e.mensagem_id ? 'conversa' : c.ctx.ator.tipo === 'pessoa' ? 'upload_equipe' : 'gerado_plataforma'
   const pasta = normalizarPasta(c.cliente ? PASTA_RECEBIDOS : (e.pasta ?? pastaDoTipo(tipo)))
-  const v = visibilidadeAtual({ cliente_id: envio.cliente_id ?? null, tipo, origem, pasta, forcada: null })
+  const v = posicaoAtual({ cliente_id: envio.cliente_id ?? null, tipo, origem, pasta, estado: 'aguardando_conferencia' })
   const id = novoIdPadrao('doc')
   const comum = { id, escritorio_id: bancoAtual().escritorioId ?? '', criado_em: quando, atualizado_em: quando }
   const doc = {
@@ -63,7 +65,7 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
   } as unknown as Linha
   gravar(tx, 'documento', doc)
   gravar(tx, 'documento_arquivo', {
-    ...comum, cliente_id: envio.cliente_id ?? null, pasta, chave_processamento: envio.chave, processamento_expira_em: new Date(Date.now() + 72 * HORA).toISOString(), gravacao: 'pendente',
+    ...comum, cliente_id: envio.cliente_id ?? null, pasta, pasta_fixada: Boolean(e.pasta) && !c.cliente, chave_processamento: envio.chave, processamento_expira_em: new Date(Date.now() + 72 * HORA).toISOString(), gravacao: 'pendente',
   })
   gravar(tx, 'envio_arquivo', { ...envio, documento_id: id, chave: '' })
   pedirConferencia(doc.escritorio_id, id)
@@ -82,10 +84,10 @@ function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: s
   const tipo = m.tipo ?? doc.tipo
   const pasta = normalizarPasta(m.pasta ?? arq.pasta)
   const forcada = m.forcada !== undefined ? m.forcada : (arq.visibilidade_forcada ?? null)
-  const v = visibilidadeAtual({ cliente_id, tipo, origem: doc.origem, pasta, forcada })
-  const visivel = arq.estado === 'disponivel' && v.visivel
+  const fisica = { ...arq, ...m.arquivo } as Linha
+  const v = posicaoAtual({ cliente_id, tipo, origem: doc.origem, pasta, forcada, estado: fisica.estado, conferencia: fisica.conferencia, dono_confirmado: fisica.dono_confirmado, arquivado_em: doc.arquivado_em })
   const novo = {
-    ...doc, cliente_id, tipo, visivel_ao_cliente: visivel || (doc.origem === 'upload_cliente_app' && cliente_id === doc.cliente_id), ...(m.competencia !== undefined ? { competencia: m.competencia } : {}),
+    ...doc, cliente_id, tipo, visivel_ao_cliente: v.visivel, ...(m.competencia !== undefined ? { competencia: m.competencia } : {}),
     extras: { ...doc.extras, area: v.area, pasta, ...(m.tipo ? { tipo_deduzido: false } : {}), ...m.extras }, atualizado_em: agora(),
   } as Linha
   gravar(tx, 'documento', novo)
@@ -98,6 +100,7 @@ function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: s
 definirEscrita({
   nome: 'documento.registrar',
   descricao: 'Registra no índice o arquivo que subiu pela URL de documento.preparar_envio. O worker confere tamanho, tipo e SHA-256, lê o conteúdo e grava o original no armazenamento do escritório.',
+  areas: ['documentos', 'guias', 'folha', 'societario', 'bpo'],
   entrada: EnvioEsquema.extend({ pasta: PastaEsquema.optional(), tarefa_id: Id.optional(), mensagem_id: Id.optional(), versao_de: Id.optional(), origem_portal: Id.optional().describe('Só da extensão de navegador: o id do portal de onde o arquivo foi baixado.') }),
   erros: ['NAO_ENCONTRADO', 'ID_EM_USO', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
@@ -108,7 +111,7 @@ definirEscrita({
     } else if (e.origem_portal) throw erro('ENTRADA_INVALIDA', 'origem_portal é só da extensão de navegador.')
     return bancoAtual().transacao((tx) => {
       const d = registrarEnvio(tx, c, e)
-      c.evento(tx, { texto: `registrou o documento ${d.nome_arquivo}`, ref: d.id, cliente_id: d.cliente_id, resumo: { tipo: d.tipo, tamanho_bytes: d.tamanho_bytes, origem: d.origem, ...(e.origem_portal ? { portal: e.origem_portal } : {}) } })
+      c.evento(tx, { texto: `registrou o documento ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: d.cliente_id, resumo: { tipo: d.tipo, tamanho_bytes: d.tamanho_bytes, origem: d.origem, ...(e.origem_portal ? { portal: e.origem_portal } : {}) } })
       return { documento_id: d.id, estado: 'aguardando_conferencia', tipo: d.tipo }
     })
   },
@@ -133,15 +136,18 @@ definirEscrita({
         ...d, ...(e.nome_arquivo ? { nome_arquivo: nomeSeguro(e.nome_arquivo) } : {}), ...(e.competencia !== undefined ? { competencia: competenciaDaTela(competenciaIso(e.competencia)) } : {}),
         ...(e.tarefa_id !== undefined ? { tarefa_id: e.tarefa_id } : {}), ...(e.metadados ? { metadados: { ...d.metadados, ...e.metadados } } : {}), atualizado_em: agora(),
       })
-      c.evento(tx, { texto: `atualizou o documento ${d.nome_arquivo}`, ref: d.id, cliente_id: d.cliente_id, resumo: { campos: Object.keys(m) } })
+      c.evento(tx, { texto: `atualizou o documento ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: d.cliente_id, resumo: { campos: Object.keys(m) } })
       return { documento_id: d.id }
     })
   },
 })
 
-/** De que setor é cada tipo, para o vínculo de quem classifica. */
+/** De que setor é cada tipo: classificar pede o vínculo com o dono do tipo que sai e com o do que entra. */
 const SETOR_DO_TIPO: Partial<Record<TipoDocumento, string>> = { guia: 'fiscal', recibo: 'fiscal', nfse: 'notas', xml: 'notas', holerite: 'dp', folha: 'dp', contrato: 'societario', procuracao: 'societario', certidao: 'societario', cadastro: 'societario' }
 const CONFIANCA_MINIMA = 0.7
+const estadoAtual = (d: Linha, arq: Linha): EstadoDaPosicao => ({ cliente_id: d.cliente_id ?? null, tipo: d.tipo, origem: d.origem, pasta: arq.pasta, forcada: arq.visibilidade_forcada ?? null, estado: arq.estado, conferencia: arq.conferencia, dono_confirmado: arq.dono_confirmado, arquivado_em: d.arquivado_em })
+/** Uma pessoa mexeu no documento sabendo de quem ele é: o palpite da pasta vira confirmação. */
+const confirmado = (c: ChamadaEscrita) => (c.ctx.ator.tipo === 'pessoa' ? { dono_confirmado: true } : {})
 
 definirEscrita({
   nome: 'documento.classificar',
@@ -150,21 +156,26 @@ definirEscrita({
   erros: ['NAO_ENCONTRADO'],
   executar: (e, c) => {
     const d = obter('documento', e.documento_id)
-    if (!d) throw naoEncontrei('esse documento')
-    c.autorizar({ setor_id: e.setor_id ?? SETOR_DO_TIPO[e.tipo] ?? 'contabil', cliente_id: d.cliente_id ?? null })
+    if (!d || !podeLerDocumento(c.ctx, d) || (c.cliente && !clienteVeDocumento(c.cliente, d))) throw naoEncontrei('esse documento')
+    const donos = [SETOR_DO_TIPO[d.tipo as TipoDocumento], SETOR_DO_TIPO[e.tipo], e.setor_id].filter((s): s is string => Boolean(s))
+    for (const setor_id of new Set(donos.length ? donos : ['contabil'])) c.autorizar({ setor_id, cliente_id: d.cliente_id ?? null })
     const arq = doArquivo(d.id)
     const triar = e.confianca !== undefined && e.confianca < CONFIANCA_MINIMA
+    // A pasta acompanha o tipo só enquanto ninguém a escolheu e ela não veio da origem.
+    const acompanha = !arq.pasta_fixada && d.origem !== 'nuvem_escritorio' && d.origem !== 'upload_cliente_app'
+    const pasta = acompanha ? pastaDoTipo(e.tipo) : arq.pasta
+    // Mostrar ao cliente é decisão de uma pessoa: classificação de integrante só sugere a pasta.
+    const revelaria = c.ctx.ator.tipo !== 'pessoa' && !d.visivel_ao_cliente && posicaoAtual({ ...estadoAtual(d, arq), tipo: e.tipo, pasta }).visivel
     return bancoAtual().transacao((tx) => {
       if (triar) gravar(tx, 'documento', { ...d, extras: { ...d.extras, triar: true, tipo_sugerido: e.tipo }, atualizado_em: agora() })
       const r = triar
         ? { documento_id: d.id, visivel_ao_cliente: d.visivel_ao_cliente }
         : reposicionar(tx, d, arq, {
-            tipo: e.tipo, extras: { triar: false, tipo_sugerido: null }, ...(e.competencia ? { competencia: competenciaDaTela(competenciaIso(e.competencia)) } : {}),
-            // A pasta acompanha o tipo só enquanto ninguém a escolheu e ela não veio da origem.
-            ...(!arq.pasta_fixada && !arq.id_externo && d.origem !== 'upload_cliente_app' ? { pasta: pastaDoTipo(e.tipo) } : {}),
+            tipo: e.tipo, extras: { triar: false, tipo_sugerido: null, pasta_sugerida: revelaria ? pasta : null }, ...(e.competencia ? { competencia: competenciaDaTela(competenciaIso(e.competencia)) } : {}),
+            ...(acompanha && !revelaria ? { pasta } : {}),
           })
-      c.evento(tx, { texto: triar ? `deixou ${d.nome_arquivo} para triar` : `classificou ${d.nome_arquivo} como ${e.tipo}`, ref: d.id, cliente_id: d.cliente_id, resumo: { tipo: e.tipo, confianca: e.confianca ?? null, triar } })
-      return { ...r, triar }
+      c.evento(tx, { texto: triar ? `deixou ${nomeNaTrilha({ ...d, tipo: e.tipo })} para triar` : `classificou ${nomeNaTrilha({ ...d, tipo: e.tipo })} como ${e.tipo}`, doc: d.id, cliente_id: d.cliente_id, resumo: { tipo: e.tipo, confianca: e.confianca ?? null, triar } })
+      return { ...r, triar, ...(revelaria && !triar ? { pasta_sugerida: pasta } : {}) }
     })
   },
 })
@@ -185,10 +196,11 @@ definirEscrita({
     return bancoAtual().transacao((tx) => {
       const r = reposicionar(tx, d, arq, {
         pasta: e.pasta, ...(e.cliente_id !== undefined ? { cliente_id: e.cliente_id } : {}), ...(e.competencia !== undefined ? { competencia: competenciaDaTela(competenciaIso(e.competencia)) } : {}),
+        ...(e.pasta !== undefined ? { extras: { pasta_sugerida: null } } : {}),
         // Trocou de cliente: o que alguém forçou para o anterior não vale para o novo.
-        ...(trocaCliente ? { forcada: null } : {}), arquivo: { pasta_fixada: true, ...(trocaCliente ? { conferencia: null, conferencia_detalhe: null } : {}) },
+        ...(trocaCliente ? { forcada: null } : {}), arquivo: { pasta_fixada: true, ...(e.pasta !== undefined || trocaCliente ? confirmado(c) : {}), ...(trocaCliente ? { conferencia: null, conferencia_detalhe: null } : {}) },
       })
-      c.evento(tx, { texto: `moveu ${d.nome_arquivo}${e.pasta ? ` para ${r.pasta}` : ''}`, ref: d.id, cliente_id: e.cliente_id !== undefined ? e.cliente_id : d.cliente_id, resumo: { de: arq.pasta, para: r.pasta, cliente_de: d.cliente_id ?? null, visivel_ao_cliente: r.visivel_ao_cliente } })
+      c.evento(tx, { texto: `moveu ${nomeNaTrilha(d)}${e.pasta ? ` para ${r.pasta}` : ''}`, doc: d.id, cliente_id: e.cliente_id !== undefined ? e.cliente_id : d.cliente_id, resumo: { de: arq.pasta, para: r.pasta, cliente_de: d.cliente_id ?? null, visivel_ao_cliente: r.visivel_ao_cliente } })
       return r
     })
   },
@@ -204,7 +216,7 @@ definirEscrita({
     if (d.arquivado_em) return { documento_id: d.id, arquivado: true }
     return bancoAtual().transacao((tx) => {
       gravar(tx, 'documento', { ...d, arquivado_em: agora(), visivel_ao_cliente: false, atualizado_em: agora() })
-      c.evento(tx, { texto: `arquivou ${d.nome_arquivo}: ${e.motivo}`, ref: d.id, cliente_id: d.cliente_id, resumo: { motivo: e.motivo } })
+      c.evento(tx, { texto: `arquivou ${nomeNaTrilha(d)}: ${e.motivo}`, doc: d.id, cliente_id: d.cliente_id, resumo: { motivo: e.motivo } })
       return { documento_id: d.id, arquivado: true }
     })
   },
@@ -222,10 +234,10 @@ definirEscrita({
     if (!d.cliente_id && e.visivel) throw erro('REGRA_DE_NEGOCIO', 'Documento do escritório não tem cliente para ver.')
     if (d.arquivado_em) throw erro('REGRA_DE_NEGOCIO', 'Documento arquivado não vai ao app.')
     const arq = doArquivo(d.id)
-    if (e.visivel && arq.conferencia) throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
+    if (e.visivel && (arq.conferencia || (arq.dono_confirmado === false && c.ctx.ator.tipo !== 'pessoa'))) throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
     return bancoAtual().transacao((tx) => {
-      const r = reposicionar(tx, d, arq, { forcada: e.visivel, extras: { visibilidade_forcada: e.visivel }, arquivo: { visibilidade_motivo: e.motivo, visibilidade_por: c.quem } })
-      c.evento(tx, { texto: `${e.visivel === null ? 'devolveu à regra da pasta' : e.visivel ? 'mostrou ao cliente' : 'escondeu do cliente'} ${d.nome_arquivo}: ${e.motivo}`, ref: d.id, cliente_id: d.cliente_id, resumo: { visivel: e.visivel, motivo: e.motivo } })
+      const r = reposicionar(tx, d, arq, { forcada: e.visivel, extras: { visibilidade_forcada: e.visivel }, arquivo: { visibilidade_motivo: e.motivo, visibilidade_por: c.quem, ...(e.visivel ? confirmado(c) : {}) } })
+      c.evento(tx, { texto: `${e.visivel === null ? 'devolveu à regra da pasta' : e.visivel ? 'mostrou ao cliente' : 'escondeu do cliente'} ${nomeNaTrilha(d)}: ${e.motivo}`, doc: d.id, cliente_id: d.cliente_id, resumo: { visivel: e.visivel, motivo: e.motivo } })
       return r
     })
   },
@@ -272,8 +284,8 @@ definirEscrita({
       c.autorizar({ cliente_id: e.cliente_id })
     }
     return bancoAtual().transacao((tx) => {
-      const r = reposicionar(tx, d, arq, { cliente_id: e.cliente_id, tipo: e.tipo, forcada: null, arquivo: { conferencia: null, conferencia_detalhe: null } })
-      c.evento(tx, { texto: `confirmou de quem é ${d.nome_arquivo}`, ref: d.id, cliente_id: e.cliente_id, resumo: { cliente_id: e.cliente_id, era: arq.conferencia } })
+      const r = reposicionar(tx, d, arq, { cliente_id: e.cliente_id, tipo: e.tipo, forcada: null, arquivo: { conferencia: null, conferencia_detalhe: null, dono_confirmado: c.ctx.ator.tipo === 'pessoa' } })
+      c.evento(tx, { texto: `confirmou de quem é ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: e.cliente_id, resumo: { cliente_id: e.cliente_id, era: arq.conferencia } })
       return r
     })
   },
@@ -291,7 +303,7 @@ definirEscrita({
     return bancoAtual().transacao((tx) => {
       gravar(tx, 'documento_arquivo', { ...arq, conferencia: null, conferencia_detalhe: null })
       if (e.decisao === 'arquivar_este') gravar(tx, 'documento', { ...d, arquivado_em: agora(), visivel_ao_cliente: false, atualizado_em: agora() })
-      c.evento(tx, { texto: `resolveu o conflito de ${d.nome_arquivo}: ${e.decisao === 'arquivar_este' ? 'arquivou este' : 'manteve os dois'}`, ref: d.id, cliente_id: d.cliente_id, resumo: { decisao: e.decisao, motivo: e.motivo } })
+      c.evento(tx, { texto: `resolveu o conflito de ${nomeNaTrilha(d)}: ${e.decisao === 'arquivar_este' ? 'arquivou este' : 'manteve os dois'}`, doc: d.id, cliente_id: d.cliente_id, resumo: { decisao: e.decisao, motivo: e.motivo } })
       return { documento_id: d.id, decisao: e.decisao }
     })
   },
@@ -320,7 +332,7 @@ definirEscrita({
     if (!/^[0-9a-f]{64}$/.test(d.hash_sha256) && String(d.backend_id).startsWith('arq:')) throw erro('REGRA_DE_NEGOCIO', 'O documento ainda está em conferência.')
     return bancoAtual().transacao((tx) => {
       const id = gravarEntrega(tx, c, d, e.acao, { pessoa_id: c.cliente ? pessoaDoLogin(c) : e.pessoa_id })
-      c.evento(tx, { texto: `registrou ${e.acao.replace('_', ' por ')} de ${d.nome_arquivo}`, ref: d.id, cliente_id: d.cliente_id, resumo: { acao: e.acao, hash: d.hash_sha256 } })
+      c.evento(tx, { texto: `registrou ${e.acao.replace('_', ' por ')} de ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: d.cliente_id, resumo: { acao: e.acao, hash: d.hash_sha256 } })
       return { entrega_id: id }
     })
   },
@@ -339,9 +351,9 @@ definirEscrita({
     if (arq.estado !== 'disponivel') throw erro('REGRA_DE_NEGOCIO', 'O documento ainda está em conferência. Tente em instantes.')
     if (arq.conferencia === 'cliente_desconhecido' || arq.conferencia === 'cliente_mudou') throw erro('REGRA_DE_NEGOCIO', 'Confirme primeiro de quem é esse documento.')
     return bancoAtual().transacao((tx) => {
-      const r = reposicionar(tx, d, arq, { ...(d.visivel_ao_cliente ? {} : { forcada: true, extras: { visibilidade_forcada: true }, arquivo: { visibilidade_motivo: 'Enviado ao cliente', visibilidade_por: c.quem } }) })
+      const r = reposicionar(tx, d, arq, { ...(d.visivel_ao_cliente ? {} : { forcada: true, extras: { visibilidade_forcada: true }, arquivo: { visibilidade_motivo: 'Enviado ao cliente', visibilidade_por: c.quem, dono_confirmado: true } }) })
       if (e.avisar_por_email) pedirJob({ fila: FILAS_ARQUIVOS.email, dados: { escritorio_id: d.escritorio_id, modelo: 'documento_disponivel', referencia: `${d.id}:${novoIdPadrao('av')}`, documento_ids: [d.id] } })
-      c.evento(tx, { texto: `enviou ${d.nome_arquivo} ao cliente`, ref: d.id, cliente_id: d.cliente_id, resumo: { hash: d.hash_sha256, email: e.avisar_por_email } })
+      c.evento(tx, { texto: `enviou ${nomeNaTrilha(d)} ao cliente`, doc: d.id, cliente_id: d.cliente_id, resumo: { hash: d.hash_sha256, email: e.avisar_por_email } })
       return { ...r, avisado_por_email: e.avisar_por_email }
     })
   },
@@ -364,7 +376,7 @@ definirEscrita({
     if (antes) return { entrega_id: id, em: antes.em, hash: d.hash_sha256 }
     return bancoAtual().transacao((tx) => {
       gravarEntrega(tx, c, d, 'confirmado', { id, pessoa_id: pessoaDoLogin(c), extras: { ciencia: true, declaracao: 'Li e estou ciente' } })
-      c.evento(tx, { nome: 'documento.ciencia', texto: `declarou ciência de ${d.nome_arquivo}`, ref: d.id, cliente_id: d.cliente_id, resumo: { hash: d.hash_sha256 } })
+      c.evento(tx, { nome: 'documento.ciencia', texto: `declarou ciência de ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: d.cliente_id, resumo: { hash: d.hash_sha256 } })
       return { entrega_id: id, em: agora(), hash: d.hash_sha256 }
     })
   },
@@ -381,7 +393,7 @@ definirEscrita({
     if (!c.cliente!.login_id) throw erro('REGRA_DE_NEGOCIO', 'Essa sessão não tem e-mail cadastrado.')
     return bancoAtual().transacao((tx) => {
       pedirJob({ fila: FILAS_ARQUIVOS.email, dados: { escritorio_id: ds[0]!.escritorio_id, modelo: 'documentos_para_mim', referencia: novoIdPadrao('pm'), login_id: c.cliente!.login_id, documento_ids: ds.map((d) => d.id) } })
-      c.evento(tx, { texto: `pediu ${ds.length} ${ds.length === 1 ? 'documento' : 'documentos'} por e-mail`, ref: ds[0]!.id, cliente_id: c.cliente!.cliente_id, resumo: { documentos: ds.map((d) => d.id) } })
+      c.evento(tx, { texto: `pediu ${ds.length} ${ds.length === 1 ? 'documento' : 'documentos'} por e-mail`, doc: ds[0]!.id, cliente_id: c.cliente!.cliente_id, resumo: { documentos: ds.map((d) => d.id) } })
       return { documentos: ds.length }
     })
   },
@@ -389,13 +401,14 @@ definirEscrita({
 
 definirEscrita({
   nome: 'documento.compartilhar',
-  descricao: 'Cria um link com validade (7 dias; no máximo 30) para alguém de fora baixar os documentos. Holerite nunca. Cada acesso fica registrado e o link pode ser revogado.',
+  descricao: 'Cria um link com validade (7 dias; no máximo 30) para alguém de fora baixar os documentos. Holerite nunca; documento de pessoal, só por quem tem a área de folha. Cada acesso fica registrado e o link pode ser revogado.',
   entrada: z.object({ documento_ids: z.array(Id).min(1).max(20), destinatario_nome: z.string().trim().min(2).max(120), dias: z.number().int().min(1).max(30).default(7) }),
   so: 'cliente',
   erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
     const ds = [...new Set(e.documento_ids)].map((id) => c.documento(id))
     if (ds.some((d) => d.tipo === 'holerite')) throw erro('REGRA_DE_NEGOCIO', 'Holerite não se compartilha por link.')
+    if (ds.some((d) => regraDoDocumento(d)) && !temArea(c.cliente!, 'folha')) throw erro('REGRA_DE_NEGOCIO', 'Documento de pessoal só sai por link de quem cuida da folha.')
     if (ds.some((d) => !/^[0-9a-f]{64}$/.test(d.hash_sha256))) throw erro('REGRA_DE_NEGOCIO', 'Um dos documentos ainda está em conferência.')
     const id = novoIdPadrao('lk')
     const esc = ds[0]!.escritorio_id
@@ -431,6 +444,7 @@ definirEscrita({
 
 definirEscrita({
   nome: 'guia.informar_pagamento',
+  areas: ['guias', 'folha'],
   descricao: 'A pessoa do cliente avisa que pagou a guia, com o comprovante se tiver. O Fiscal confere: a guia não muda sozinha.',
   entrada: z.object({ documento_id: Id, pago_em: z.iso.date(), valor_centavos: z.number().int().positive().max(100_000_000_00).optional(), comprovante: EnvioEsquema.optional() }),
   so: 'cliente',
@@ -442,7 +456,7 @@ definirEscrita({
     return bancoAtual().transacao((tx) => {
       const comp = e.comprovante ? registrarEnvio(tx, c, { ...e.comprovante, tipo: 'recibo' }) : null
       gravar(tx, 'documento', { ...d, extras: { ...d.extras, pagamento_informado: { em: agora(), pago_em: e.pago_em, valor_centavos: e.valor_centavos ?? null, comprovante_id: comp?.id ?? null, por: c.cliente!.nome } }, atualizado_em: agora() })
-      c.evento(tx, { nome: 'guia.pagamento.informado', texto: `informou o pagamento de ${d.nome_arquivo}`, ref: d.id, cliente_id: d.cliente_id, setor_id: 'fiscal', resumo: { pago_em: e.pago_em, valor_centavos: e.valor_centavos ?? null, comprovante_id: comp?.id ?? null } })
+      c.evento(tx, { nome: 'guia.pagamento.informado', texto: `informou o pagamento de ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: d.cliente_id, setor_id: 'fiscal', resumo: { pago_em: e.pago_em, valor_centavos: e.valor_centavos ?? null, comprovante_id: comp?.id ?? null } })
       return { documento_id: d.id, comprovante_id: comp?.id ?? null }
     })
   },

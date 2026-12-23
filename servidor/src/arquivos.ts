@@ -84,31 +84,58 @@ async function acharConvite(sql: Sql, token: string) {
   return { escritorio_id: String(r.escritorio_id), id: String(r.id) }
 }
 
+/**
+ * Aceitar é uma vez só, e quem gasta o convite é quem define a senha: o token sai de circulação antes
+ * de o login ser tocado, então o segundo pedido simultâneo para na porta e não troca a senha do
+ * primeiro. Se o Supabase falhar depois disso, o convite volta a valer.
+ */
 async function aceitarConvite(sql: Sql, e: z.output<typeof EntradaAceite>) {
   const { escritorio_id, id } = await acharConvite(sql, e.token)
   const claims = claimsDoConvite(escritorio_id)
-  const { c, auth } = await noEscritorio(sql, claims, async (tx) => {
+  const { c, auth, usado_em } = await noEscritorio(sql, claims, async (tx) => {
     const c = await lerConvite(tx, id)
+    const [usado] = await tx`update convite_cliente set usado_em = now() where id = ${id} and usado_em is null and revogado_em is null returning usado_em::text as em`
+    if (!usado) throw conviteInvalido()
     const [auth] = await tx`select auth_id from conta_auth where login_id = ${c.login_id}`
-    return { c, auth }
+    return { c, auth, usado_em: String(usado.em) }
   })
-  // O login nasce aqui, com o e-mail do convite: quem tem o link provou que recebe esse e-mail.
-  let authId = auth ? String(auth.auth_id) : null
-  if (!authId) {
-    authId = await authAdmin().criar(String(c.email))
-    await noEscritorio(sql, claims, (tx) => tx`insert into conta_auth (auth_id, escritorio_id, tipo, cliente_id, login_id) values (${authId!}, ${escritorio_id}, 'cliente', ${c.cliente_id}, ${c.login_id})`)
+  try {
+    // O login nasce aqui, com o e-mail do convite: quem tem o link provou que recebe esse e-mail.
+    const authId = auth ? String(auth.auth_id) : await loginDoConvite(sql, claims, c)
+    await authAdmin().definirSenha(authId, e.senha)
+    return await ativarPeloConvite(sql, claims, c)
+  } catch (x) {
+    await noEscritorio(sql, claims, (tx) => tx`update convite_cliente set usado_em = null where id = ${id} and usado_em = ${usado_em}::timestamptz and revogado_em is null`)
+    throw x
   }
-  await authAdmin().definirSenha(authId, e.senha)
+}
+
+/** Cria o login no Supabase e o liga à conta. Retoma o que ficou pela metade; o de outra conta, nunca. */
+async function loginDoConvite(sql: Sql, claims: { sub: string; escritorio_id: string }, c: Record<string, unknown>): Promise<string> {
+  const email = String(c.email)
+  const marca = `${claims.escritorio_id}/${String(c.login_id)}`
+  const authId = await authAdmin().criar(email, marca).catch(async (x: unknown) => {
+    const nosso = x instanceof ErroApi && x.codigo === 'ID_EM_USO' ? await authAdmin().acharMarcado(email, marca) : null
+    if (nosso) return nosso
+    // Não diz que o e-mail já tem login: seria contar que a pessoa é cliente de outro escritório.
+    if (x instanceof ErroApi && x.codigo === 'ID_EM_USO') throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Não foi possível criar o acesso com este e-mail. Fale com o escritório.' })
+    throw x
+  })
+  await noEscritorio(sql, claims, (tx) => tx`insert into conta_auth (auth_id, escritorio_id, tipo, cliente_id, login_id) values (${authId}, ${claims.escritorio_id}, 'cliente', ${String(c.cliente_id)}, ${String(c.login_id)})`)
+  return authId
+}
+
+function ativarPeloConvite(sql: Sql, claims: { sub: string; escritorio_id: string }, c: Record<string, unknown>) {
+  const { escritorio_id } = claims
+  const login_id = String(c.login_id)
   return noEscritorio(sql, claims, async (tx) => {
-    const usado = await tx`update convite_cliente set usado_em = now() where id = ${id} and usado_em is null and revogado_em is null returning id`
-    if (!usado.length) throw conviteInvalido()
-    const ativas = await tx`update conta_cliente set situacao = 'ativa' where login_id = ${c.login_id} and situacao = 'convidada' returning cliente_id`
+    const ativas = await tx`update conta_cliente set situacao = 'ativa' where login_id = ${login_id} and situacao = 'convidada' returning cliente_id`
     const empresas = [...new Set(ativas.map((a) => String(a.cliente_id)))]
     const cliente_id = empresas.includes(String(c.cliente_id)) ? String(c.cliente_id) : empresas[0]
     if (!cliente_id) throw conviteInvalido()
-    await tx`update login_cliente set situacao = 'ativo', cliente_ativo_id = ${cliente_id} where id = ${c.login_id}`
-    await tx`update convite set aceito_em = now() where id in (select convite_id from convite_cliente where login_id = ${c.login_id}) and aceito_em is null and recusado_em is null`
-    await tx`update convite_cliente set revogado_em = now() where login_id = ${c.login_id} and usado_em is null and revogado_em is null`
+    await tx`update login_cliente set situacao = 'ativo', cliente_ativo_id = ${cliente_id} where id = ${login_id}`
+    await tx`update convite set aceito_em = now() where id in (select convite_id from convite_cliente where login_id = ${login_id}) and aceito_em is null and recusado_em is null`
+    await tx`update convite_cliente set revogado_em = now() where login_id = ${login_id} and usado_em is null and revogado_em is null`
     await evento(tx, { sub: 'convite', escritorio_id, sid: null }, { ator: { tipo: 'pessoa_cliente', nome: String(c.nome), cliente_id }, origem: 'tela' } as Contexto, { nome: 'conta_cliente.aceitar_convite', texto: `${c.nome} aceitou o convite e entrou no app do cliente`, ref: String(c.login_id) })
     // Na demonstração não há Supabase para entrar: o token sai daqui.
     const sessao = config.demonstracao ? await emitirToken({ sub: `cliente:${cliente_id}`, escritorio_id, tipo: 'cliente', cliente_id, login_id: String(c.login_id), nome: String(c.nome) }) : {}

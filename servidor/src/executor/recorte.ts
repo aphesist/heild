@@ -1,7 +1,8 @@
-import { canonizar, podeLerLinha, projetarParaCliente, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { canonizar, podeLerDocumento, podeLerLinha, projetarParaCliente, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import { atorCliente, clienteVeDocumento, clienteVeSetor, nomesDasEscritas, temArea, type Area, type AtorCliente } from '@heild/arquivos'
 import type { Tx } from '../banco/pg.ts'
 import type { BancoServidor } from './banco-servidor.ts'
+import { CAMPOS_DO_LOGIN, TABELAS_DA_DEMONSTRACAO } from './campos-do-cliente.ts'
 import { ErroApi } from './erro.ts'
 import type { Pedido } from './executor.ts'
 
@@ -26,6 +27,8 @@ export function podeLer(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean {
   // `usuario` e `todos` são a equipe; o aviso do cliente é o da pessoa dele.
   if (t === 'notificacao' && l.destinatario_tipo !== 'pessoa') return false
   if (t === 'tarefa' && !ehPedido(l) && !ehPendencia(l)) return false
+  // Com login próprio, só as tabelas da lista fechada.
+  if (a.login_id && !CAMPOS_DO_LOGIN[t]) return false
   if (!a.areas) return true
   if (t === 'conversa' && !temArea(a, 'chat')) return false
   const area = AREA_DA_TABELA[t] ?? (t.startsWith('bpo_') ? 'bpo' : null)
@@ -78,9 +81,20 @@ function comCampo(l: Solto, [k, ...resto]: string[], valor: unknown): Solto {
 }
 const campo = (l: Solto, caminho: string[]) => caminho.reduce<unknown>((v, k) => (v as Solto | null | undefined)?.[k], l)
 
+/** Com login próprio: os campos da lista, e do `extras` só o que as telas usam da tarefa e do documento. */
+function projetarParaOLogin(t: NomeTabela, l: Linha): Linha {
+  const base = t === 'tarefa' ? tarefaParaCliente(l) : ({ ...Object.fromEntries((CAMPOS_DO_LOGIN[t] ?? []).filter((c) => c in l).map((c) => [c, l[c]])), extras: null } as unknown as Linha)
+  if (t === 'documento') return { ...base, extras: { area: (l.extras as Solto | null)?.area ?? null } }
+  // Quem aprovou, quando e por onde; o id do login fica na trilha do escritório.
+  if (t === 'bpo_lote' && Array.isArray(l.aprovacoes)) return { ...base, aprovacoes: (l.aprovacoes as Solto[]).map(({ nome, quando, canal }) => ({ nome, quando, canal })) } as Linha
+  return base
+}
+
 /** A linha como a conta pode ver. Vale igual no `sincronizar`, na leitura e na resposta das escritas. */
 export function projetar(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha {
-  if (e.ctx.ator.tipo !== 'pessoa_cliente') return l
+  const a = atorCliente(e.ctx)
+  if (!a) return l
+  if (a.login_id) return projetarParaOLogin(t, l)
   if (t === 'tarefa') return tarefaParaCliente(l)
   return (ANOTACOES[t] ?? []).reduce<Solto>((r, c) => comCampo(r, c, undefined), projetarParaCliente(t, l)) as Linha
 }
@@ -88,7 +102,7 @@ export function projetar(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha {
 /** As linhas da resposta de uma escrita, como a conta as leria: para o cliente, sem o que ele não recebe no `sincronizar`. */
 export function comoAContaVe(p: Pedido, linhas: Record<string, Record<string, unknown>[]>): Record<string, Record<string, unknown>[]> {
   const e: EscopoLeitura = { ctx: p.sessao.ctx }
-  if (e.ctx.ator.tipo !== 'pessoa_cliente') return linhas
+  if (e.ctx.ator.tipo !== 'pessoa_cliente') return linhas.documento ? { ...linhas, documento: linhas.documento.filter((l) => podeLerDocumento(e.ctx, l)) } : linhas
   const r: Record<string, Record<string, unknown>[]> = {}
   for (const [t, ls] of Object.entries(linhas)) {
     const vistas = (ls as Linha[]).filter((l) => podeLer(e, t as NomeTabela, l)).map((l) => projetar(e, t as NomeTabela, l))
@@ -97,28 +111,52 @@ export function comoAContaVe(p: Pedido, linhas: Record<string, Record<string, un
   return r
 }
 
-/** Com login próprio, estas só mudam pelas ferramentas da E2 (pedido, pendência, conversa e documento). */
-const SO_PELA_FERRAMENTA = new Set<string>(['documento', 'tarefa', 'conversa', 'mensagem', 'registro_entrega', 'pessoa', 'identidade'])
+const daE2 = (p: Pedido) => p.confiavel && escritasDaE2.has(p.rotulo)
+
+/**
+ * A porta da pessoa do cliente, antes de rodar qualquer coisa. Com login próprio, ela grava só pelas
+ * ferramentas da E2 (documento, pedido, pendência, conversa, serviço e BPO), que tiram da sessão quem
+ * age e conferem a área. O resto da API não é dela, seja qual for a operação ou a tabela.
+ */
+export function conferirPorta(p: Pedido): void {
+  const a = atorCliente(p.sessao.ctx)
+  if (!a || daE2(p)) return
+  if (a.login_id) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando', mensagem: 'No app do cliente, use as ferramentas dele: pedido.abrir, pendencia.enviar, conversa.responder, documento.registrar, pagamento_lote.aprovar.' })
+  if (/^cartoes\.|^aprovacao\./.test(p.rotulo)) throw new ErroApi('FORA_DO_APP_CLIENTE', { campo: 'comando', mensagem: 'Isso não está disponível no app do cliente.' })
+}
 
 /**
  * Confere o que a operação vai gravar antes de gravar:
  *  - a pessoa do cliente só grava linha da empresa dela, qualquer que seja a porta;
+ *  - o cartão que guarda uma ação (`argumentos_hash` ou `execucao_id`) só nasce no executor e no motor, e
+ *    só se decide por `aprovacao.decidir`: por outra porta, alguém escreveria o próprio pedido e aprovaria;
+ *  - documento de folha não muda pela mão de quem não o lê;
  *  - o documento do índice (`backend_id` `arq:`) só muda de dono, visibilidade, hash, versão ou lugar
  *    pela ferramenta tipada, que confere o motivo e a regra da pasta.
  */
 export async function conferirRecorte(tx: Tx, bs: BancoServidor, p: Pedido): Promise<void> {
-  const daE2 = p.confiavel && escritasDaE2.has(p.rotulo)
+  const ferramentaDaE2 = daE2(p)
   const a = atorCliente(p.sessao.ctx)
   for (const e of bs.escritas) {
     const antes = bs.antes(e.tabela, e.id) as Linha | undefined
     const linha = e.linha as Linha | null
-    if (e.tabela === 'documento' && !daE2) conferirIndice(antes, linha)
-    if (a) await conferirCliente(tx, bs, a, e.tabela, antes, linha, daE2)
+    if (e.tabela === 'cartao_aprovacao') conferirCartao(antes, linha)
+    if (e.tabela === 'documento' && antes && !podeLerDocumento(p.sessao.ctx, antes)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'documento', mensagem: `Não encontrei ${e.id}.` })
+    if (e.tabela === 'documento' && !ferramentaDaE2) conferirIndice(antes, linha)
+    if (a) await conferirCliente(tx, bs, a, e.tabela, antes, linha, ferramentaDaE2)
   }
 }
 
 const escritasDaE2 = new Set(nomesDasEscritas())
 const PROTEGIDOS = ['visivel_ao_cliente', 'hash_sha256', 'cliente_id', 'caminho', 'backend_id', 'tamanho_bytes', 'versao', 'versao_de', 'origem'] as const
+
+const DA_ACAO = ['argumentos', 'argumentos_hash', 'execucao_id', 'tipo', 'ferramenta', 'status', 'pode_aprovar', 'pedido_por_tipo', 'pedido_por_id', 'usuario_dono_id', 'expira_em'] as const
+function conferirCartao(antes: Linha | undefined, linha: Linha | null) {
+  const guardaAcao = (l: Linha | null | undefined) => Boolean(l?.argumentos_hash || l?.execucao_id)
+  if (!guardaAcao(antes) && !guardaAcao(linha)) return
+  const mudou = antes && linha ? DA_ACAO.find((k) => canonizar(antes[k] ?? null) !== canonizar(linha[k] ?? null)) : 'argumentos_hash'
+  if (mudou) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: `cartao_aprovacao.${mudou}`, mensagem: 'Cartão que guarda uma ação só nasce do pedido do integrante e só se decide por aprovacao.decidir.' })
+}
 
 function conferirIndice(antes: Linha | undefined, linha: Linha | null) {
   const doIndice = (l: Linha | null | undefined) => String(l?.backend_id ?? '').startsWith('arq:')
@@ -140,15 +178,16 @@ function devolverOculto(t: NomeTabela, antes: Linha, linha: Linha) {
   for (const c of ANOTACOES[t] ?? []) if (campo(l, c) === undefined && campo(antes, c) !== undefined) Object.assign(l, comCampo(l, c, campo(antes, c)))
 }
 
-async function conferirCliente(tx: Tx, bs: BancoServidor, a: AtorCliente, tabela: string, antes: Linha | undefined, linha: Linha | null, daE2: boolean) {
+async function conferirCliente(tx: Tx, bs: BancoServidor, a: AtorCliente, tabela: string, antes: Linha | undefined, linha: Linha | null, ferramentaDaE2: boolean) {
   const fora = () => new ErroApi('FORA_DO_APP_CLIENTE', { campo: `${tabela}.cliente_id`, mensagem: 'Isso não está disponível no app do cliente.' })
   for (const l of [antes, linha]) {
     const dono = tabela === 'cliente' ? l?.id : l?.cliente_id
     // Trocar de empresa grava a empresa nova no próprio login: a ferramenta já conferiu a conta.
-    if (typeof dono === 'string' && dono !== a.cliente_id && !(daE2 && tabela === 'evento')) throw fora()
+    if (typeof dono === 'string' && dono !== a.cliente_id && !(ferramentaDaE2 && tabela === 'evento')) throw fora()
   }
-  if (daE2 || tabela === 'evento') return
-  if (a.login_id && SO_PELA_FERRAMENTA.has(tabela)) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: tabela, mensagem: 'No app do cliente, use pedido.abrir, pendencia.enviar, conversa.responder ou documento.registrar.' })
+  if (ferramentaDaE2 || tabela === 'evento') return
+  // O cartão do lote muda junto com o lote, dentro da operação do BPO.
+  if (!TABELAS_DA_DEMONSTRACAO.has(tabela) && !(tabela === 'cartao_aprovacao' && bs.escritas.some((x) => x.tabela === 'bpo_lote'))) throw fora()
   if ((tabela === 'tarefa' || tabela === 'conversa' || tabela === 'documento') && linha && linha.cliente_id !== a.cliente_id) throw fora()
   if (antes && linha) devolverOculto(tabela as NomeTabela, antes, linha)
   if (tabela === 'documento' && !antes && linha && (linha.origem !== 'upload_cliente_app' || linha.visivel_ao_cliente === false)) throw fora()

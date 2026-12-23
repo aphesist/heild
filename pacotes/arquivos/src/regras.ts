@@ -102,6 +102,30 @@ export function visibilidade(o: { cliente_id: string | null; tipo: string; orige
   return { visivel: o.origem === 'upload_cliente_app' || (o.forcada ?? m.visivel), area }
 }
 
+/** O que decide se o documento aparece ao cliente agora, na parte física e no índice. */
+export interface EstadoDaPosicao {
+  cliente_id?: string | null
+  tipo: string
+  origem: string
+  pasta: string
+  forcada?: boolean | null
+  estado: string
+  conferencia?: string | null
+  arquivado_em?: unknown
+  dono_confirmado?: boolean
+}
+/**
+ * A regra única de posição: a marca da pasta, e só depois de o arquivo estar conferido, com dono
+ * confirmado e fora do arquivo morto. As ferramentas e os trabalhadores usam esta mesma função.
+ */
+export function posicao(o: EstadoDaPosicao, obter: (id: string) => Marca | undefined): { visivel: boolean; area: Area } {
+  const v = visibilidade({ cliente_id: o.cliente_id ?? null, tipo: o.tipo, origem: o.origem, pasta: o.pasta, forcada: o.forcada ?? null }, obter)
+  if (o.arquivado_em) return { visivel: false, area: v.area }
+  if (o.origem === 'upload_cliente_app') return { visivel: Boolean(o.cliente_id), area: v.area }
+  const presa = o.estado !== 'disponivel' || o.conferencia === 'cliente_desconhecido' || o.conferencia === 'cliente_mudou' || o.dono_confirmado === false
+  return { visivel: !presa && v.visivel, area: v.area }
+}
+
 /** Nome de arquivo ou pasta que serve em Windows, Linux e Drive. */
 export function nomeSeguro(n: string, maximo = 150): string {
   // eslint-disable-next-line no-control-regex
@@ -151,7 +175,9 @@ export function lerCaminho(caminho: string): { pasta_cliente: string | null; doc
 export function tipoPeloNome(nome: string): TipoDocumento {
   const n = nome.toLowerCase()
   const regras: [RegExp, TipoDocumento][] = [
-    [/nfs-?e/, 'nfse'], [/\b(das|darf|fgts|pis|cofins|iss|inss|icms|gps|dae)\b/, 'guia'], [/holerite/, 'holerite'], [/folha|ponto|admiss|experiência|rescis/, 'folha'],
+    [/nfs-?e/, 'nfse'], [/\b(das|darf|fgts|pis|cofins|iss|inss|icms|gps|dae)\b/, 'guia'], [/holerite|contra-?cheque/, 'holerite'],
+    // Na dúvida, é de pessoal: o tipo decide quem lê (permissoes/documentos.ts).
+    [/folha|ponto|admiss|experiência|rescis|\btrct\b|\bctps\b|f[ée]rias|atestado|aviso pr[ée]vio|d[ée]cimo terceiro|pr[óo][ -]?labore|sal[áa]rio/, 'folha'],
     [/balancete|\bdre\b|balanço|sped|\becd\b/, 'balancete'], [/contrato/, 'contrato'], [/procura/, 'procuracao'], [/certid|\bcnd\b|\bcrf\b|cndt/, 'certidao'],
     [/cartão cnpj|cadastro/, 'cadastro'], [/extrato|\.ofx$/, 'extrato'], [/recibo/, 'recibo'], [/\.xml$/, 'xml'], [/intima/, 'intimacao'], [/parecer/, 'parecer'], [/relat/, 'relatorio'],
   ]

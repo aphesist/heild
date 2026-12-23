@@ -4,8 +4,10 @@ import {
   ErroPermissao,
   ErroRegra,
   nomeDoAtor,
+  podeLerDocumento,
   registrarEvento,
   Repositorio,
+  setorDoDocumento,
   type CodigoErro,
   type Contexto,
   type Ferramenta,
@@ -36,6 +38,7 @@ export interface AtorCliente {
   login_id?: string
   /** Sem a lista (login de demonstração por empresa), vale como sócio. */
   areas?: Area[]
+  papeis?: string[]
 }
 
 export const atorCliente = (ctx: { ator: { tipo: string } }): AtorCliente | null => (ctx.ator.tipo === 'pessoa_cliente' ? (ctx.ator as AtorCliente) : null)
@@ -93,7 +96,7 @@ export interface ChamadaEscrita {
   autorizar(alvo?: Alvo & { id?: string }): void
   /** O documento, se quem chama pode vê-lo; senão, "não encontrei" (sem dizer que existe). */
   documento(id: string): Linha
-  evento(tx: Transacao, e: { texto: string; ref: string; cliente_id?: string | null; setor_id?: string | null; resumo?: Record<string, unknown>; nome?: string; interno?: boolean }): void
+  evento(tx: Transacao, e: { texto: string; /** O documento de que o evento fala: o de folha leva o setor dono. */ doc?: string; ref?: string; cliente_id?: string | null; setor_id?: string | null; resumo?: Record<string, unknown>; nome?: string; interno?: boolean }): void
 }
 
 export const ferramentas: FerramentaEscrita[] = []
@@ -109,6 +112,8 @@ export function definirEscrita<E extends z.ZodObject>(d: {
   erros?: CodigoErro[]
   /** `cliente`: só o app do cliente chama. `equipe`: só gente da equipe (nunca integrante). */
   so?: 'cliente' | 'equipe'
+  /** Pelo app do cliente, o login precisa ter uma destas áreas. Sem isto, a área é a do que se mexe. */
+  areas?: Area[]
   exposta_mcp?: boolean
   executar: (e: z.output<E>, c: ChamadaEscrita) => Record<string, unknown>
 }) {
@@ -117,7 +122,7 @@ export function definirEscrita<E extends z.ZodObject>(d: {
   // Uma palavra só depois do prefixo: não se confunde com método de repositório (`x.autorizar`).
   const operacao = `arquivos.${d.nome.replace(/[._]([a-z])/g, (_x, l: string) => l.toUpperCase())}`
   ferramentas.push({
-    tipo: 'escrita', nome: d.nome, versao: 1, descricao_modelo: d.descricao, entrada: d.entrada.strict(), erros: d.erros ?? [],
+    tipo: 'escrita', nome: d.nome, versao: 1, descricao_modelo: d.descricao, entrada: d.entrada.strict(), erros: [...(d.erros ?? []), ...(d.areas && !d.erros?.includes('FORA_DO_APP_CLIENTE') ? (['FORA_DO_APP_CLIENTE'] as CodigoErro[]) : [])],
     exposta_mcp: d.exposta_mcp ?? !d.so,
     chamada: (e) => ({ operacao, argumentos: [e] }),
   } as FerramentaEscrita)
@@ -143,20 +148,23 @@ export function definirEscrita<E extends z.ZodObject>(d: {
           },
           documento(id) {
             const doc = obter('documento', id)
-            if (!doc || (cliente && !clienteVeDocumento(cliente, doc))) throw naoEncontrei('esse documento')
+            if (!doc || (cliente && !clienteVeDocumento(cliente, doc)) || !podeLerDocumento(ctx, doc)) throw naoEncontrei('esse documento')
             c.autorizar({ cliente_id: doc.cliente_id ?? null, id })
             return doc
           },
           evento(tx, e) {
+            // O texto do evento leva o nome do arquivo: o de folha só aparece para quem lê folha.
+            const doc = e.doc ? tx.obter('documento', e.doc) : undefined
             registrarEvento(tx, ctx, {
-              nome: e.nome ?? d.nome, ferramenta: d.nome, nivel: m.nivel, texto: `${nomeDoAtor(ctx.ator)} ${e.texto}`, resultado_ref: e.ref,
-              cliente_id: e.cliente_id ?? null, setor_id: e.setor_id ?? null, visivel_na_linha_do_tempo: !e.interno,
+              nome: e.nome ?? d.nome, ferramenta: d.nome, nivel: m.nivel, texto: `${nomeDoAtor(ctx.ator)} ${e.texto}`, resultado_ref: e.ref ?? e.doc,
+              cliente_id: e.cliente_id ?? null, setor_id: (doc && setorDoDocumento(doc)) ?? e.setor_id ?? null, visivel_na_linha_do_tempo: !e.interno,
               argumentos_resumo: { ...e.resumo, ...(cliente?.login_id ? { login_id: cliente.login_id } : {}), ...(dispositivoDe(ctx) ? { origem: 'extensao', dispositivo_id: dispositivoDe(ctx) } : {}) },
             })
           },
         }
         // Quem não pode a ferramenta para aqui, antes de qualquer leitura.
         if (cliente && !m.exposta_ao_cliente) throw new ErroPermissao(d.nome, 'Isso não está disponível no app do cliente.')
+        if (cliente && d.areas && !temArea(cliente, ...d.areas)) throw erro('FORA_DO_APP_CLIENTE', 'Seu acesso ao app não inclui isso.')
         return d.executar(lida.data as z.output<E>, c)
       },
     },

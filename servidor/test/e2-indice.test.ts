@@ -47,11 +47,24 @@ describe('pasta local', () => {
     expect(ls.map((d) => d.nome_arquivo)).toEqual(['arquivo.pdf', 'banco.csv', 'nota.xml', 'programa.exe'])
     const a = await esperar(() => um('arquivo.pdf'), (d) => d.arq.leitura_estado === 'lida')
     // O tipo saiu do conteúdo (o nome não dizia), e o hash, dos bytes.
-    expect(a).toMatchObject({ cliente_id: 'h-c1', tipo: 'guia', competencia: '10/2026', origem: 'nuvem_escritorio', visivel_ao_cliente: true })
+    expect(a).toMatchObject({ cliente_id: 'h-c1', tipo: 'guia', competencia: '10/2026', origem: 'nuvem_escritorio', visivel_ao_cliente: false })
     expect(a.hash_sha256).toMatch(/^[0-9a-f]{64}$/)
     const b = await um('banco.csv')
     expect(b).toMatchObject({ cliente_id: 'h-c2', visivel_ao_cliente: false })
     expect((await um('programa.exe')).arq.leitura_estado).toBe('sem_leitor')
+  })
+
+  it('o cliente só vê a pasta Entregáveis depois que uma pessoa confirma de quem ela é', async () => {
+    const x = await lerTool('raiox.obter', { raiz_id })
+    expect(x.a_confirmar).toEqual(expect.arrayContaining([{ pasta: c1, cliente_id: 'h-c1', cliente: expect.any(String), arquivos: 2 }]))
+    expect((await lerTool('raiox.ver_nomes', { raiz_id, pasta: c1 }))).toBeTruthy()
+    // Varrer de novo não confirma nada sozinho.
+    await passar()
+    expect((await um('arquivo.pdf'))).toMatchObject({ visivel_ao_cliente: false, arq: { dono_confirmado: false } })
+    expect((await ferramenta(m.app, adm, 'raiox.decidir', { raiz_id, pasta: c1, cliente_id: 'h-c1' })).status).toBe(200)
+    expect(await esperar(() => um('arquivo.pdf'), (d) => d.visivel_ao_cliente)).toMatchObject({ cliente_id: 'h-c1', arq: { dono_confirmado: true, conferencia_detalhe: null } })
+    // A pasta que ninguém confirmou continua fora.
+    expect((await um('banco.csv')).arq.dono_confirmado).toBe(false)
   })
 
   it('a cópia de processamento vive 72 horas; o índice, o texto e a miniatura ficam', async () => {
@@ -153,7 +166,7 @@ describe('origem que avisa mudança (conector falso no lugar do Drive)', () => {
     const fila: MudancaOrigem[] = []
     let venceu = false
     let listagens = 0
-    const item = (n: string, versao: string): ItemOrigem => ({ raiz_id: rz, id_externo: `f-${n}`, caminho: `Farmácia Vida Plena Ltda/2026-11/Entregáveis/${n}`, tamanho: 0, modificado_em: '2026-11-20T10:00:00Z', tipo_conteudo: null, sha256: null, versao_externa: versao })
+    const item = (n: string, versao: string): ItemOrigem => ({ raiz_id: rz, id_externo: `f-${n}`, caminho: `Farmácia Vida Plena Ltda/2026-11/Entregáveis/${n}`, tamanho: 0, modificado_em: '2026-11-20T10:00:00Z', tipo_conteudo: null, sha256: sha(Buffer.from(n + versao)), versao_externa: versao })
     registrarConector('google_drive', (conexao) => ({
       tipo: 'google_drive', conexao,
       saude: async () => ({ disponivel: true, visto_em: null, detalhe: null }),
@@ -179,6 +192,8 @@ describe('origem que avisa mudança (conector falso no lugar do Drive)', () => {
       fila.push({ tipo: 'gravado', item: item(n, v) })
     }
     expect(await passarDrive()).toMatchObject({ novos: 2, versoes: 1 })
+    // O hash que o conector diz fica só no índice: o do documento sai dos bytes, quando alguém os lê.
+    expect(await um('b.pdf')).toMatchObject({ hash_sha256: 'nao_calculado', arq: { sha256_origem: sha(Buffer.from('b.pdf1')) } })
     expect(await passarDrive()).toMatchObject({ novos: 0, versoes: 0 })
     expect(listagens).toBe(antes)
     arquivos.delete('b.pdf')

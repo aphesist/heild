@@ -1,7 +1,7 @@
 import { comEscritorio, enfileirar, type ContextoExec, type Tx } from '@heild/processos'
 import type { Base } from '../ambiente.ts'
 import { abrirConector, ErroConector, LIMITES_CONECTOR, type ChamadaConector, type ConectorArmazenamento } from '../armazenamento/contrato.ts'
-import { idsDasMarcas, visibilidade, type Marca } from '../regras.ts'
+import { idsDasMarcas, posicao as posicaoPura, type Marca } from '../regras.ts'
 
 export type L = Record<string, any>
 export const HORA = 3_600_000
@@ -29,9 +29,7 @@ export async function carregarMarcas(tx: Tx, alvos: { pasta: string; cliente_id:
 }
 
 export function posicao(doc: L, arq: L, marcas: (id: string) => Marca | undefined) {
-  const v = visibilidade({ cliente_id: doc.cliente_id ?? null, tipo: doc.tipo, origem: doc.origem, pasta: arq.pasta, forcada: arq.visibilidade_forcada ?? null }, marcas)
-  const presa = arq.estado !== 'disponivel' || arq.conferencia === 'cliente_desconhecido' || arq.conferencia === 'cliente_mudou' || Boolean(doc.arquivado_em)
-  return { visivel: doc.origem === 'upload_cliente_app' ? !doc.arquivado_em : !presa && v.visivel, area: v.area }
+  return posicaoPura({ cliente_id: doc.cliente_id ?? null, tipo: doc.tipo, origem: doc.origem, arquivado_em: doc.arquivado_em, pasta: arq.pasta, forcada: arq.visibilidade_forcada ?? null, estado: arq.estado, conferencia: arq.conferencia, dono_confirmado: arq.dono_confirmado }, marcas)
 }
 
 /** A conexão e a raiz, prontas para o conector (sem credencial: ele a busca no cofre). */

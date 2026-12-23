@@ -32,7 +32,7 @@ import { aplicarLinhas } from './linhas.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { TABELAS_INTERNAS } from '@heild/arquivos'
 import { limparArgumentos, operacoes } from './operacoes.ts'
-import { comoAContaVe, conferirRecorte } from './recorte.ts'
+import { comoAContaVe, conferirPorta, conferirRecorte } from './recorte.ts'
 
 /**
  * O executor (AGENTICO 11): a única porta de escrita. A tela (adaptador `api`), as
@@ -80,6 +80,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
   const claims = { sub: p.sessao.claims.sub, escritorio_id: esc }
   try {
     if (!p.validarApenas && !p.chave) throw new ErroApi('FALTA_CHAVE_IDEMPOTENCIA', { campo: 'Idempotency-Key' })
+    conferirPorta(p)
     const hashArgumentos = sha256Hex(canonizar({ rotulo: p.rotulo, entrada: p.entradaOriginal }))
     const r = await noEscritorio(sql, claims, async (tx): Promise<Resultado> => {
       if (p.chave && !p.validarApenas) {

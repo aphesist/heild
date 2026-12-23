@@ -23,6 +23,8 @@ create table public.conexao_armazenamento (
   tipo text not null check (tipo in ('pasta_local','agente_local','google_drive','onedrive','dropbox','box','s3','webdav','sftp','plataforma')),
   nome text not null,
   situacao text not null default 'ativa' check (situacao in ('ativa','pausada','revogada')),
+  -- A mesma coluna das outras tabelas: é por ela que o executor lista.
+  ordem double precision,
   -- Referência no cofre (E4A). O segredo nunca fica aqui.
   credencial_ref text,
   principal boolean not null default false,
@@ -37,6 +39,7 @@ create table public.raiz_armazenamento (
   id text not null default gen_random_uuid()::text,
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now(),
+  ordem double precision,
   conexao_id text not null,
   localizacao text not null,
   nome text not null default '',
@@ -87,15 +90,22 @@ create table public.documento_arquivo (
   visibilidade_por text,
   conferencia text check (conferencia in ('cliente_desconhecido','cliente_mudou','conflito')),
   conferencia_detalhe jsonb,
+  -- Falso no que a varredura achou e ligou ao cliente só pelo nome ou CNPJ da pasta: é palpite, e o
+  -- cliente não vê até uma pessoa confirmar a pasta (`raiox.decidir`) ou o documento.
+  dono_confirmado boolean not null default true,
   -- Onde está na origem.
   raiz_id text,
   id_externo text,
   caminho_origem text,
   versao_externa text,
+  -- O hash que o conector informou: serve para notar mudança, nunca como prova. O de prova é
+  -- `documento.hash_sha256`, calculado aqui sobre os bytes.
+  sha256_origem text,
   modificado_em timestamptz,
   bytes_ausentes_desde timestamptz,
   gravacao text not null default 'nao_pedida' check (gravacao in ('nao_pedida','pendente','gravado','falhou')),
   gravacao_erro text,
+  gravacao_falhou_em timestamptz,
   -- As cópias de vida curta e o que a Heild guarda (chaves no armazenamento de objetos).
   chave_processamento text,
   processamento_expira_em timestamptz,
@@ -357,6 +367,15 @@ language sql stable security definer set search_path = public as $$
   union all
   (select p.escritorio_id, 'pacote', p.id, p.chave from public.pacote_documentos p where p.chave is not null and p.expira_em < agora limit maximo)
 $$;
+-- Escritórios com arquivo recebido que não chega à pasta deles há mais de um dia: a cópia de
+-- processamento é o único exemplar e não vence, então alguém precisa saber.
+create or replace function heild_interno.gravacoes_paradas(antes_de timestamptz)
+returns table (escritorio_id text, arquivos bigint)
+language sql stable security definer set search_path = public as $$
+  select a.escritorio_id, count(*) from public.documento_arquivo a
+  where a.gravacao in ('pendente','falhou') and a.estado = 'disponivel' and a.criado_em < antes_de
+  group by a.escritorio_id limit 500
+$$;
 -- A busca no texto. Sob a RLS, o Postgres não leva o operador de busca para o índice (ele não é
 -- `leakproof`) e lê a tabela inteira. Aqui o escritório é fixado por dentro, pelas claims da sessão,
 -- e só saem ids: quem chama ainda passa pela RLS e pelo recorte de `documento`.
@@ -368,7 +387,7 @@ $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['documentos_com_texto(text)','convite_cliente_por_hash(text)','link_por_hash(text)','raizes_para_varrer(timestamptz)','copias_vencidas(timestamptz, integer)'] loop
+  foreach f in array array['documentos_com_texto(text)','convite_cliente_por_hash(text)','link_por_hash(text)','raizes_para_varrer(timestamptz)','copias_vencidas(timestamptz, integer)','gravacoes_paradas(timestamptz)'] loop
     execute 'revoke all on function heild_interno.' || f || ' from public';
     execute 'grant execute on function heild_interno.' || f || ' to api_executor';
   end loop;

@@ -2,7 +2,7 @@
 import csv
 import io
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from .campos import data_iso, simples
 
@@ -40,6 +40,17 @@ def _data(s: str):
     return data_iso(m[3], m[2], m[1]) if m else None
 
 
+def _centavos_ofx(s: str):
+    """No OFX o ponto é sempre decimal e não há separador de milhar: `-1.500` é um e meio, `0.001` é zero."""
+    if "." in s and "," in s:
+        return _centavos(s)
+    m = re.fullmatch(r"([+-]?)(\d{0,15})(?:[.,](\d*))?", s.strip())
+    if not m or not (m[2] or m[3]):
+        return None
+    v = int((Decimal(f"{m[2] or 0}.{m[3] or 0}") * 100).to_integral_value(ROUND_HALF_UP))
+    return -v if m[1] == "-" else v
+
+
 def _montar(formato, lancamentos, **resto):
     datas = sorted(x["data"] for x in lancamentos)
     base = {"formato": formato, "banco": None, "agencia": None, "conta": None, "inicio": datas[0] if datas else None, "fim": datas[-1] if datas else None, "saldo_final_centavos": None, "lancamentos": lancamentos[:TETO]}
@@ -64,7 +75,7 @@ def ler_ofx(texto: str):
     for p in partes[1 : TETO + 1]:
         bloco = re.split(r"</STMTTRN>|</BANKTRANLIST>", p, maxsplit=1, flags=re.I)[0]
         d = _data(valor(bloco, "DTPOSTED") or "")
-        v = _centavos(valor(bloco, "TRNAMT") or "")
+        v = _centavos_ofx(valor(bloco, "TRNAMT") or "")
         if d is None or v is None:
             continue
         nomes = [x for x in (valor(bloco, "NAME"), valor(bloco, "MEMO")) if x]
@@ -73,7 +84,7 @@ def ler_ofx(texto: str):
     fim = texto[texto.upper().rfind("</BANKTRANLIST>") :] if "</BANKTRANLIST>" in texto.upper() else texto
     saldo = re.search(r"<LEDGERBAL>(.*?)(?:</LEDGERBAL>|<AVAILBAL>|$)", fim, re.I | re.S)
     return _montar("ofx", ls, banco=(valor(cab, "ORG") or valor(cab, "BANKID") or "")[:60] or None, agencia=(valor(cab, "BRANCHID") or "")[:30] or None, conta=(valor(cab, "ACCTID") or "")[:40] or None,
-                   inicio=_data(valor(cab, "DTSTART") or ""), fim=_data(valor(cab, "DTEND") or ""), saldo_final_centavos=_centavos(valor(saldo[1], "BALAMT") or "") if saldo else None)
+                   inicio=_data(valor(cab, "DTSTART") or ""), fim=_data(valor(cab, "DTEND") or ""), saldo_final_centavos=_centavos_ofx(valor(saldo[1], "BALAMT") or "") if saldo else None)
 
 
 COLUNAS = {
@@ -82,9 +93,14 @@ COLUNAS = {
     "valor": ("valor", "valor r$", "valor (r$)", "amount", "quantia"),
     "credito": ("credito", "credito (r$)", "entrada", "entradas"),
     "debito": ("debito", "debito (r$)", "saida", "saidas"),
+    "sinal": ("d/c", "c/d", "dc", "cd", "deb/cred", "debito/credito", "credito/debito", "tipo", "tipo lancamento", "tipo de lancamento", "natureza", "natureza do lancamento", "operacao"),
     "saldo": ("saldo", "saldo (r$)", "balance"),
     "id": ("identificador", "id", "documento", "num documento", "numero do documento", "docto."),
 }
+
+
+# `D`, `Débito`, `Saída` · `C`, `Crédito`, `Entrada`. Outra palavra na coluna não muda o sinal.
+SINAL = re.compile(r"(?:(d|deb\.?|debito|saida)|c|cred\.?|credito|entrada)$")
 
 
 def ler_csv(texto: str):
@@ -108,6 +124,9 @@ def ler_csv(texto: str):
                 s = _centavos(c("saldo"))
                 saldo = s if s is not None else saldo
                 v = _centavos(c("valor"))
+                # Banco que manda o valor sem sinal diz o lado em outra coluna.
+                if v is not None and (lado := SINAL.match(simples(c("sinal")).strip())):
+                    v = -abs(v) if lado[1] else abs(v)
                 if v is None:
                     cr, db = _centavos(c("credito")), _centavos(c("debito"))
                     v = abs(cr) if cr else -abs(db) if db else None

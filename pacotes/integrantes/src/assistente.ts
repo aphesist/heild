@@ -14,6 +14,7 @@ import {
   type PortaEventos,
   type Sql,
 } from '@heild/processos'
+import { podeLerDocumento } from '@heild/dominio'
 import { Anexos, type Integrante } from './contrato.ts'
 import { integrantesContabil, pacoteDoProcedimento } from './integrantes.ts'
 import { responderExecucao } from './responder.ts'
@@ -108,8 +109,9 @@ export class Assistente {
       const a = { ...anexos.data }
       if (a.documento_id) {
         // O documento anexado diz o cliente; um cliente diferente no anexo é erro (cliente errado é o pior erro).
-        const [doc] = await tx`select cliente_id from documento where id = ${a.documento_id}`
-        if (!doc) throw new ErroRegra('DOCUMENTO_INEXISTENTE', 'Documento anexado não encontrado.', 'anexos.documento_id')
+        const [doc] = await tx`select cliente_id, tipo, extras from documento where id = ${a.documento_id}`
+        // Folha e holerite: quem não lê recebe a resposta de um documento que não existe.
+        if (!doc || !podeLerDocumento(ctx as never, doc)) throw new ErroRegra('DOCUMENTO_INEXISTENTE', 'Documento anexado não encontrado.', 'anexos.documento_id')
         if (a.cliente_id && doc.cliente_id && a.cliente_id !== doc.cliente_id) throw new ErroRegra('DOCUMENTO_DE_OUTRO_CLIENTE', 'O documento anexado é de outro cliente.', 'anexos.cliente_id')
         a.cliente_id ??= doc.cliente_id ?? undefined
       }
@@ -267,7 +269,8 @@ export class Assistente {
     const guardada = this.previas.get(chave)
     if (guardada && Date.now() - guardada.em < PREVIA_TTL_MS) return guardada.previa
     const lido = await comEscritorio(this.d.sql, ctx.escritorio_id, async (tx) => {
-      const [doc] = anexos.documento_id ? await tx`select tipo, left(coalesce(metadados->>'texto_extraido', ''), 600) as trecho from documento where id = ${anexos.documento_id}` : []
+      const [d] = anexos.documento_id ? await tx`select tipo, extras, left(coalesce(metadados->>'texto_extraido', ''), 600) as trecho from documento where id = ${anexos.documento_id}` : []
+      const doc = d && podeLerDocumento(ctx as never, d) ? d : undefined
       const [cli] = anexos.cliente_id ? await tx`select nome from cliente where id = ${anexos.cliente_id}` : []
       return { tipoDocumento: (doc?.tipo as string | undefined) ?? null, trecho: (doc?.trecho as string | undefined) || undefined, cliente: (cli?.nome as string | undefined) ?? null }
     })
