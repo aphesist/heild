@@ -27,6 +27,7 @@ const daExtensao = async (nome: string, entrada: object) => {
   const r = await m.app.inject({ method: 'POST', url: `/v1/ferramentas/${nome}`, payload: entrada, headers: { authorization: `Bearer ${tokens[vez % tokens.length]}`, 'idempotency-key': chave('cap'), 'x-heild-extensao-versao': '1.0.0' } })
   return { status: r.statusCode, corpo: r.json() as Record<string, any> }
 }
+const avisos = async (id: string) => (await banco()`select 1 from notificacao where escritorio_id = ${ESC} and id = ${`nt-captura-${id}`}`).length
 const doc = async (id: string) => (await banco()`select d.*, to_jsonb(a) as arq from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.escritorio_id = ${ESC} and d.id = ${id}`)[0] as Record<string, any>
 
 beforeAll(async () => {
@@ -96,6 +97,8 @@ describe('o que o portal identifica', () => {
     const { d, ao_cliente } = await capturar(guia, DO_PORTAL, { cliente_id: 'c3' })
     expect(ao_cliente).toBe('espera_confirmacao')
     expect(d).toMatchObject({ cliente_id: 'c3', ...espera })
+    // A equipe é avisada: a guia só traz o CNPJ de outra empresa.
+    expect(await avisos(d.id)).toBe(1)
     const c3 = await convidarEAceitar(m, adm, { cliente_id: 'c3', nome: 'Carla Fictícia', email: 'carla.ext@exemplo.test', papel: 'socio' })
     expect((await ferramenta(m.app, c3.token, 'documento.obter', { documento_id: d.id }, { chave: null })).corpo.codigo).toBe('NAO_ENCONTRADO')
     expect(JSON.stringify((await m.app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${c3.token}` } })).json())).not.toContain(d.id)
@@ -134,7 +137,16 @@ describe('o que o portal identifica', () => {
     const { d, ao_cliente } = await capturar(guia, { como: 'portal', cnpj: '11222333000181' })
     await cadastro(CNPJ)
     expect(ao_cliente).toBe('apos_conferencia')
-    expect(d).toMatchObject(espera)
+    expect(d).toMatchObject({ ...espera, arq: { ...espera.arq, conferencia_detalhe: { cnpj_de_outra_empresa: true } } })
+    expect(await avisos(d.id)).toBe(1)
+    // A filial da mesma empresa dentro do arquivo não é outra empresa; na página do portal, o CNPJ tem de ser o do cadastro.
+    await cadastro('12.345.678/0002-76')
+    const { d: filial } = await capturar(guia, { como: 'portal', cnpj: '12345678000276' })
+    const { d: matriz } = await capturar(guia, DO_PORTAL)
+    await cadastro(CNPJ)
+    expect(filial).toMatchObject({ visivel_ao_cliente: true })
+    expect(matriz).toMatchObject(espera)
+    expect([await avisos(filial.id), await avisos(matriz.id)]).toEqual([0, 0])
     expect((await ferramenta(m.app, adm, 'documento.registrar', { envio_id: 'env-x', identificacao: DO_PORTAL })).corpo.codigo).toBe('ENTRADA_INVALIDA')
     expect((await daExtensao('documento.registrar', { envio_id: 'env-x', origem_portal: portal, identificacao: { ...DO_PORTAL, confirmado: true } })).corpo.codigo).toBe('ENTRADA_INVALIDA')
   })

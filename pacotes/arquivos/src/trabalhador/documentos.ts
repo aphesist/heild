@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mesmaRaizDeCnpj, mesmoCnpj, regraDoDocumento, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
+import { mesmaRaizDeCnpj, mesmoCnpj, normalizarCnpj, regraDoDocumento, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
 import type { Tx } from '@heild/processos'
 import type { Base } from '../ambiente.ts'
 import { ErroConector } from '../armazenamento/contrato.ts'
@@ -7,7 +7,7 @@ import { FILAS_ARQUIVOS as F, type JobDocumento, type JobRecalcular } from '../f
 import { chaveDoObjeto, exigirChaveDoEscritorio } from '../objetos/contrato.ts'
 import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, ESPERA_CAPTURA, ESPERA_PESSOA, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
 import { anexoSemProva, naTrilha, RECUSA_SEM_PROVA } from '../remetente.ts'
-import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
+import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, notificar, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
 import { legivel, LeitorForaDoAr, LeitorOcupado, LeituraFalhou, limparCaracteres, type Lido } from './leitor.ts'
 
 export const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
@@ -156,7 +156,15 @@ export async function ler(b: Base, j: JobDocumento) {
     const r = await carregarDocumento(tx, j.documento_id, true)
     if (!r || r.arq.leitura_estado !== 'pendente') return
     const l = lido?.leitura
-    const confirmada = await capturaSeConfirma(tx, r.doc, r.arq, l)
+    const deOutra = await guiaDeOutraEmpresa(tx, r.doc, r.arq, l)
+    const confirmada = !deOutra && (await capturaSeConfirma(tx, r.doc, r.arq, l))
+    if (deOutra) {
+      await tx`update documento_arquivo set conferencia_detalhe = coalesce(conferencia_detalhe, '{}'::jsonb) || '{"cnpj_de_outra_empresa":true}'::jsonb where id = ${doc.id}`
+      await notificar(tx, {
+        id: `nt-captura-${doc.id}`, papeis: ['administrador', 'gestor'], titulo: 'Guia capturada pode ser de outro cliente',
+        corpo: 'O CNPJ dentro de uma guia guardada pela extensão não é o do cliente escolhido. Ela está escondida do cliente. Confirme de quem é em Documentos.',
+      })
+    }
     if (confirmada) r.arq = { ...r.arq, conferencia: null, conferencia_detalhe: null, visibilidade_forcada: null, visibilidade_motivo: null, visibilidade_por: null }
     // O que foi enviado como extrato e não trouxe lançamento avisa: ninguém fica achando que ele foi lido.
     if (l && r.doc.tipo === 'extrato' && !l.extrato?.lancamentos.length && !l.avisos.some((a) => a.includes('nenhum lançamento'))) l.avisos = [...l.avisos.slice(0, 19), 'Este arquivo foi enviado como extrato, mas nenhum lançamento foi lido: confira']
@@ -195,7 +203,7 @@ export async function ler(b: Base, j: JobDocumento) {
       extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: falha ? 'falhou' : 'lida', ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : outraArea ? { tipo_sugerido: lidoComo, triar: true } : {}) })} where id = ${doc.id}`
     await b.eventos.gravar(tx, sistema(j.escritorio_id), {
       setor, nome: 'documento.registrar_leitura', ferramenta: 'documento.registrar_leitura', nivel: 'executar', resultado: 'ok', texto: falha ? `Não conseguiu ler ${nomeNaTrilha({ ...doc, tipo })}: ${falha}` : `Leu ${nomeNaTrilha({ ...doc, tipo })}`, cliente_id: doc.cliente_id, resultado_ref: doc.id,
-      argumentos_resumo: { ...(confirmada ? { captura: 'o CNPJ do portal é o do cliente', visivel_ao_cliente: visivel } : {}), origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0, a_conferir: l?.extrato?.lancamentos.filter((y) => y.conferir).length ?? 0, linhas_descartadas: l?.extrato?.descartadas.reduce((s, y) => s + y.linhas, 0) ?? 0 },
+      argumentos_resumo: { ...(deOutra ? { cnpj_de_outra_empresa: true } : {}), ...(confirmada ? { captura: 'o CNPJ do portal é o do cliente', visivel_ao_cliente: visivel } : {}), origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0, a_conferir: l?.extrato?.lancamentos.filter((y) => y.conferir).length ?? 0, linhas_descartadas: l?.extrato?.descartadas.reduce((s, y) => s + y.linhas, 0) ?? 0 },
     })
     // O gatilho que classifica a competência (B2) espera o documento já com o texto lido. Só o que
     // chegou por envio: a primeira varredura traz o arquivo inteiro do escritório de uma vez. E nunca o
@@ -216,7 +224,14 @@ async function capturaSeConfirma(tx: Tx, doc: L, arq: L, l: Lido['leitura'] | un
   if (arq.conferencia !== 'captura' || arq.visibilidade_por !== 'sistema' || i?.como !== 'portal' || arq.suspeita_mensagem_id || doc.arquivado_em) return false
   if (doc.tipo !== 'guia' || l?.tipo !== 'guia' || l.confianca < 0.8) return false
   const [cliente] = await tx`select documento from cliente where id = ${doc.cliente_id}`
-  return mesmoCnpj(i.cnpj, cliente?.documento) && (!l.campos.cnpjs.length || l.campos.cnpjs.some((x) => mesmaRaizDeCnpj(x, cliente!.documento)))
+  return mesmoCnpj(i.cnpj, cliente?.documento)
+}
+
+/** A guia capturada só traz CNPJ de outra empresa: o clique no cliente errado, que ninguém veria na fila sem olhar. */
+async function guiaDeOutraEmpresa(tx: Tx, doc: L, arq: L, l: Lido['leitura'] | undefined): Promise<boolean> {
+  if (arq.conferencia !== 'captura' || !l?.campos.cnpjs.length || (doc.tipo !== 'guia' && l.tipo !== 'guia')) return false
+  const [cliente] = await tx`select documento from cliente where id = ${doc.cliente_id}`
+  return normalizarCnpj(cliente?.documento) !== null && !l.campos.cnpjs.some((x) => mesmaRaizDeCnpj(x, cliente!.documento))
 }
 
 /** O nome sem os sinais que grudam as palavras (`guia_das-10.pdf` → `guia das 10 pdf`). */

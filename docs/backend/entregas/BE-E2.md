@@ -154,6 +154,8 @@ Se nenhum saldo do arquivo tem sinal, D ou C, o extrato traz `saldo_sem_sinal: t
 
 **Data sem ano.** O leitor acha o período do extrato e escolhe o ano em que a data cai nele: de 20/12/2026 a 10/01/2027, `28/12` é de 2026 e `05/01`, de 2027. Sem período, sai com o melhor palpite e a marca `data_incerta`.
 
+**Linha de fora deixa lacuna.** Toda linha com dinheiro que ficou de fora e pode ter sido lançamento é lembrada na conta: o trecho entre dois saldos em que ela está não prova o lado de ninguém, e o saldo final não vem se ela é a última. Vale para o `IOF S/ CREDITO` sem data, que tanto pode ser lançamento como rodapé. O nome de total, saldo ou limite só exclui a linha quando a descrição inteira é disso (`TOTAL DE DEBITOS`, `LIMITE DO CHEQUE ESPECIAL`). Com outra palavra (`RESUMO CONTAB LTDA`) e um saldo ao lado, ela é lida e vai para conferência (`parece_saldo`).
+
 **O que não é lançamento** sai da lista e vai para `descartadas`: linha de total ou resumo, mesmo com data (`resumo`), lançamento futuro ou agendado (`futuro`) e, no OFX com mais de uma conta, o que não é da primeira (`outra_conta`). Os dois últimos trazem aviso. A mesma conta em dois blocos do OFX é lida inteira.
 
 O preço é a conferência: no extrato que só escreve o negativo e não traz saldo, todo crédito vai para uma pessoa; no de conta negativa com o saldo sem sinal, tudo vai. O mesmo acontece no de conta positiva com o saldo sem sinal em que nenhuma descrição é uma expressão fechada: nada no arquivo diz que a conta não está negativa. Com o saldo escrito `C` ou `D`, ou com sinal, nada disso se aplica.
@@ -162,7 +164,7 @@ O preço é a conferência: no extrato que só escreve o negativo e não traz sa
 
 **Nada some calado.** Toda linha do PDF com dinheiro que não virou lançamento aparece em `descartadas`, com o motivo e o número das primeiras vinte, e o aviso diz quantas ficaram de fora. Linha com mais de 400 caracteres não é lida, mas é contada.
 
-**Teste por gerador** (`testes/test_extrato_gerador.py`): 80 lançamentos sorteados com semente fixa, em conta positiva, negativa e que cruza o zero, escritos em cada formato que o leitor aceita e com três vocabulários separados. O hostil só usa descrições que dizem o contrário do que parecem (`PAGTO DE CLIENTE`, `CIELO VENDAS DEBITO`, `CREDITO ROTATIVO`). Entram virada de ano, traço e `0,00` de coluna vazia, parênteses, futuros, resumo com data, duas contas no OFX e linhas iguais. Toda linha lida é igual à do razão ou está marcada, nenhuma some sem ser contada, nada é inventado, e o saldo final e a soma dos lançamentos conferem com o razão. O teste também falha se a regra ficar dura demais: o extrato de conta positiva com saldo em cada linha e vocabulário comum sai sem marca. Os casos achados nas leituras estão fixados um a um. Fora da suíte, 180 mil extratos sorteados pelo mesmo gerador com outras sementes não deram nenhum valor errado sem marca.
+**Teste por gerador** (`testes/test_extrato_gerador.py`): 80 lançamentos sorteados com semente fixa, em conta positiva, negativa e que cruza o zero, escritos em cada formato que o leitor aceita e com quatro vocabulários separados. O da armadilha usa nomes que parecem total, limite ou rodapé (`LIMITE EXCEDIDO TARIFA`, `CREDITOS PIX LOJA`). O hostil só usa descrições que dizem o contrário do que parecem (`PAGTO DE CLIENTE`, `CIELO VENDAS DEBITO`, `CREDITO ROTATIVO`). Entram virada de ano, traço e `0,00` de coluna vazia, parênteses, futuros, resumo com data, duas contas no OFX e linhas iguais. Toda linha lida é igual à do razão ou está marcada, nenhuma some sem ser contada, nada é inventado, e o saldo final e a soma dos lançamentos conferem com o razão. O teste também falha se a regra ficar dura demais: o extrato de conta positiva com saldo em cada linha e vocabulário comum sai sem marca. Os casos achados nas leituras estão fixados um a um. Fora da suíte, 240 mil extratos sorteados pelo mesmo gerador com outras sementes não deram nenhum valor errado sem marca.
 
 Aspas abertas descartam só a linha delas, que aparece em `descartadas`. PDF em que nada foi entendido volta sem lançamentos e com a lista do que foi descartado.
 
@@ -291,7 +293,8 @@ Os testes estão em `servidor/test/e2-quarta-revisao.test.ts` (bloco "sexta leit
 
 - o CNPJ da página é o do cadastro do cliente, conferido no registro e de novo depois da leitura;
 - ele foi registrado como guia e o leitor também o reconheceu como guia;
-- o CNPJ dentro do arquivo, se há algum, é da mesma empresa (mesma raiz). As duas últimas condições são um aperto desta entrega;
+- o CNPJ dentro do arquivo, se há algum, é da mesma empresa (mesma raiz: a filial serve aqui, mas o CNPJ da página tem de ser o do cadastro, inteiro). As duas últimas condições são um aperto desta entrega, de acordo com a coordenação.
+  Quando a guia só traz CNPJ de outra empresa, Administradores e Gestores recebem um aviso, seja qual for o modo como o cliente foi identificado: é o sinal do clique no cliente errado;
 - os mesmos bytes não vieram de um e-mail não confirmado, e ninguém o escondeu nem mudou nesse meio tempo.
 
 Entre a conferência e a leitura ele continua escondido; se o leitor não o lê, espera uma pessoa. Folha e holerite esperam sempre, mesmo quando a extensão diz que é guia, e depois de confirmados só os vê quem tem a área de folha. Nos que esperam, mudar de pasta, mostrar ou enviar antes de confirmar não adianta, e o que uma pessoa escondeu continua escondido depois de confirmado. A resposta do registro traz `ao_cliente`: `apos_conferencia`, `espera_confirmacao` ou `nunca` (a pasta do tipo não é visível ao cliente). O teste é `servidor/test/e2-captura.test.ts`.
@@ -318,7 +321,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 | --- | --- | --- |
 | Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 151 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 380 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 433 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
 Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubuntu 24 o barra por padrão: libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (o CI já faz) ou instale o `bwrap`. Sem nenhum dos dois, o leitor funciona e avisa que não está isolado.
