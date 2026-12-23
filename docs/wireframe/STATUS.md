@@ -69,7 +69,7 @@ Aberto: https://github.com/aphesist/heild/pull/1 (de `wf-s00-fundacao` para `wir
 
 ## S00b · Supabase ligado (branch `wf-s00b-supabase`) · 14/11/2026
 
-Com autorização do dono, o modo Supabase passou a funcionar de ponta a ponta no projeto `rgptcikkxucyysfwarxb` (migração aplicada pela coordenação; nenhuma migração nova foi necessária).
+Com autorização do dono, o modo Supabase passou a funcionar de ponta a ponta no projeto `rgptcikkxucyysfwarxb` (antigo, nos EUA, já excluído; hoje o wireframe usa o HEILD-PROD, `jccwtyeqookthkonbbxn`) (migração aplicada pela coordenação; nenhuma migração nova foi necessária).
 
 - **Adaptador** (`app/src/nucleo/banco/supabase.ts`): fila local que garante a gravação ao recarregar; uma operação por vez; evento e registro de entrega por "inserir se não existir"; leitura paginada e ordenada; uma conta de demonstração por escritório, com troca automática ao trocar de escritório.
 - **Correções que valem também no modo local:** o evento nascia sem `escritorio_id` (o banco agora preenche toda linha com o escritório aberto); ids de mensagem do CRM repetidos entre conversas (`m1`, `m2`...) passaram a ser prefixados pela conversa (`cv1:m1`). Bancos locais antigos: use "Resetar o ambiente" para pegar a semente nova.
@@ -85,3 +85,10 @@ No HEILD-PROD (`jccwtyeqookthkonbbxn`, sa-east-1), com autorização do dono.
 - **Correção:** o banco não grava nada fora do estado "pronto" e trata o restaurar como uma abertura; o adaptador descarta a fila e os envios em andamento ao restaurar (geração por escritório), semeia esperando todas as tabelas, usa `defaultToNull: false`; abertura repetida do mesmo escritório é reaproveitada.
 - **Testes:** `scripts/fundacao-fumaca.cjs` 26 de 26 duas vezes seguidas no HEILD-PROD, sem nenhuma resposta de erro do Supabase; semeadura limpa dos dois escritórios em cerca de 13 s; modo local 26 de 26; build e typecheck passam. `app-cliente` e `bpo-modulo` falham igual no `wireframe` atual (sem esta mudança), então ficam para as sessões donas.
 - **Contas de demonstração:** senhas novas definidas para `demo-andrade@heild.app` e `demo-horizonte@heild.app` no HEILD-PROD; estão só no `app/.env.local` da sessão S00 (fora do git). As do `.env.local` da coordenação deixaram de valer.
+
+## S00d · Fumaça intermitente (branch `wf-s00d-fumaca`) · 15/11/2026
+
+- **Sintoma:** "evento registrado com autor (linha do tempo)" falhava às vezes na suíte completa e passava sozinha.
+- **Causa medida:** a seção Eventos da vitrine `#/kit` mostra só os 12 eventos mais recentes, e no momento da checagem o "criou a tarefa" estava sempre na 12ª posição (a última da janela). O trabalho simulado dos integrantes registra eventos num ritmo que depende do relógio; sob carga o teste anda mais devagar, entra mais um evento e o procurado sai da janela. Não era evento gravado tarde nem ordem errada. A checagem "a exclusão fica registrada no evento" tinha a mesma fragilidade.
+- **Correção na tela:** a seção Eventos ganhou "Buscar nos eventos", que procura em todos os eventos (texto e nome). O teste procura cada evento pela busca, e não espera mais tempo.
+- **Testes:** fumaça 26 de 26 em 10 rodadas seguidas, em 3 rodadas em paralelo (carga) e nas duas rodadas da suíte completa (45 scripts). Nas duas rodadas da suíte, app-cliente, bpo-cenarios, bpo-modulo, decisoes-8-11, servicos-app e qa-interface estouram o tempo ou falham, mas igual no `wireframe` f05bd78 sem esta mudança (conferido script a script); ficam para as sessões donas.

@@ -111,7 +111,7 @@ export function ConciliacaoTela() {
       ))}
 
       <Caixa>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
           <Numero valor={fin.lancamentos.length} rotulo="lançamentos de 01/11 a hoje" />
           <Numero valor={conciliados.length} rotulo="conciliados" detalhe={`${porRegra} por regra aprovada`} />
           <Numero valor={sugeridos.length} rotulo="sugestões para confirmar" detalhe={`${seguras.length} seguras (regra aprovada)`} />
@@ -120,8 +120,8 @@ export function ConciliacaoTela() {
         </div>
       </Caixa>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Caixa>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <Caixa data-pilha>
           <Pergunta
             descricao="A sugestão vem do histórico e das regras. Confirmar liga o lançamento e ensina uma regra (que só vale depois de aprovada)."
             acao={
@@ -140,7 +140,7 @@ export function ConciliacaoTela() {
           ) : (
             <ul className="divide-border/70 flex flex-col divide-y">
               {sugeridos.map((l) => (
-                <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_7rem_auto]">
+                <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_minmax(7rem,max-content)_auto]">
                   <span className="min-w-0">
                     <span className="block truncate font-mono text-xs">{l.descricao_extrato}</span>
                     <span className="text-muted-foreground block text-xs">
@@ -165,7 +165,7 @@ export function ConciliacaoTela() {
             </ul>
           )}
         </Caixa>
-        <div className="flex flex-col gap-4">
+        <div data-pilha className="flex flex-col gap-4 lg:sticky lg:top-0">
           <Caixa>
             <Pergunta descricao="O que pede uma pessoa: pagador desconhecido, valor diferente.">Divergências</Pergunta>
             {!divergencias.length && <p className="text-muted-foreground text-sm">Nenhuma divergência.</p>}
@@ -242,8 +242,8 @@ export function ConciliacaoTela() {
         <ul className="divide-border/70 flex flex-col divide-y">
           {fin.contasBancarias.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
-              <BankIcon className="text-muted-foreground size-5 shrink-0" weight="duotone" />
-              <span className="min-w-0 flex-1">
+              <BankIcon className="text-muted-foreground size-5 shrink-0" />
+              <span className="min-w-0 grow basis-40">
                 <span className="block">{c.nome}</span>
                 <span className="text-muted-foreground block text-xs">
                   {c.origem === 'open_finance' ? 'Open Finance' : c.origem === 'api_banco' ? 'API do banco (cobrança)' : c.origem === 'ofx' ? 'OFX' : 'manual'} · {c.conta_mascarada}
@@ -281,8 +281,8 @@ function Regras({ fin, pode }: { fin: Fin; pode: boolean }) {
       {propostas.length > 0 && (
         <ul className="flex flex-col gap-2">
           {propostas.map((r) => (
-            <li key={r.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-[14px] px-3 py-2 text-sm">
-              <span className="min-w-0 flex-1">
+            <li key={r.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
+              <span className="min-w-0 grow basis-40">
                 <span className="block font-mono text-xs">{r.padrao}</span>
                 <span className="text-muted-foreground block text-xs">
                   → {r.categoria}

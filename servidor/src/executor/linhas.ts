@@ -1,7 +1,8 @@
-import { autorizar, camposEditaveis, canonizar, ENTIDADES_F1, ErroPermissao, ErroRegra, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
+import { autorizar, camposEditaveis, canonizar, ENTIDADES_F1, recusaDaLinha, REGRAS_DE_ESCRITA, ErroPermissao, ErroRegra, idDoAtor, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
 import { PrecisaCarregar, type BancoServidor } from './banco-servidor.ts'
 import { ErroApi } from './erro.ts'
 import { repositorioDaTabela } from './operacoes.ts'
+import { portaFechada, recusar } from './porta-generica.ts'
 
 type ComandoLinhas = Extract<ComandoValidado, { tipo: 'linhas' }>
 
@@ -28,6 +29,12 @@ const editaveisDaLinha = new Map(ENTIDADES_F1.filter((e) => e.tabela !== 'cartao
  * - Sem evento da tela, o servidor grava um (R2: todo efeito gera evento), fora da linha do tempo.
  */
 export function aplicarLinhas(bs: BancoServidor, ctx: Contexto, c: ComandoLinhas): { gravadas: number; removidas: number } {
+  const fechada = portaFechada()
+  if (fechada) {
+    // O evento é da ferramenta que fez a mudança; e só se apaga por aqui o que a declaração deixa.
+    for (const g of c.gravar) if (g.tabela === 'evento') recusar('evento', '')
+    for (const x of c.remover) if (!REGRAS_DE_ESCRITA[x.tabela as NomeTabela]?.outras?.includes('excluir')) recusar(x.tabela, '')
+  }
   const eventosDaTela = c.gravar.filter((g) => g.tabela === 'evento')
   const outras = c.gravar.filter((g) => g.tabela !== 'evento')
   const autorizarCom = (ferramenta: string, linha: Partial<Registro>, alvo: { setor_id?: string | null; cliente_id?: string | null }) => {
@@ -45,6 +52,8 @@ export function aplicarLinhas(bs: BancoServidor, ctx: Contexto, c: ComandoLinhas
       const r = repo.regras
       const id = g.linha.id as string
       const antes = tx.obter(g.tabela as NomeTabela, id) as Registro | undefined
+      const recusa = fechada ? recusaDaLinha(REGRAS_DE_ESCRITA[g.tabela as NomeTabela], g.linha as Record<string, unknown>, antes as Record<string, unknown> | undefined, (a, b) => canonizar(a) === canonizar(b)) : null
+      if (recusa !== null) recusar(g.tabela, recusa)
       let linha = { ...(antes ?? {}), ...g.linha, id } as Registro
       const entidade = antes ? editaveisDaLinha.get(g.tabela) : undefined
       if (entidade) {
@@ -76,6 +85,9 @@ export function aplicarLinhas(bs: BancoServidor, ctx: Contexto, c: ComandoLinhas
       if (x.tabela === 'evento' || r.exclusao === 'proibida') throw new ErroRegra(r.motivoExclusaoProibida ?? 'Isso não se apaga (Fundações R7). Arquive ou cancele com motivo.', 'EXCLUSAO_PROIBIDA')
       const antes = tx.obter(x.tabela as NomeTabela, x.id) as Registro | undefined
       if (!antes) continue
+      // O aviso é o registro do que a pessoa soube: ninguém apaga o de outra, nem o de sistema (segurança).
+      const aviso = antes as unknown as { destinatario_ids?: string[]; categoria?: string }
+      if (x.tabela === 'notificacao' && (aviso.categoria === 'sistema' || aviso.destinatario_ids?.length !== 1 || aviso.destinatario_ids[0] !== idDoAtor(ctx.ator))) throw new ErroPermissao('notificacao.ler', 'O aviso é de outra pessoa, de várias ou do sistema: não se apaga.')
       const ferramenta = r.ferramentas.excluir ?? r.ferramentas.atualizar
       autorizarCom(ferramenta, antes, r.alvo?.(antes as never) ?? {})
       tx.remover(x.tabela as NomeTabela, x.id)

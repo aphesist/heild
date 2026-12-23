@@ -9,6 +9,7 @@ import { useTabela } from '@/nucleo/react'
 import { useClienteDaRota, useClientesNoEscopo } from './contexto-cliente'
 import { useLoja, useNavegacao, type IdModulo } from './loja'
 import { useSessao } from './sessao'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /**
  * Busca global (S01-T09; contrato C7). Abre pelo ícone do cabeçalho, por
@@ -115,7 +116,7 @@ export function BuscaGlobal() {
   let indice = -1
   return (
     <Dialog open={aberta} onOpenChange={setAberta}>
-      <DialogContent className="bg-raised top-0 flex h-dvh max-h-dvh w-full max-w-full translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[12vh] sm:h-auto sm:max-h-[72vh] sm:max-w-2xl sm:rounded-[24px] sm:shadow-painel" aria-describedby="busca-ajuda">
+      <DialogContent className="bg-raised top-0 flex h-dvh max-h-dvh w-full max-w-full translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[12vh] sm:h-auto sm:max-h-[72vh] sm:max-w-2xl sm:rounded-campo sm:shadow-painel" aria-describedby="busca-ajuda">
         <DialogTitle className="sr-only">Busca global</DialogTitle>
         <div className="flex items-center gap-3 border-b px-4 py-1 pr-12">
           <MagnifyingGlassIcon className="text-muted-foreground size-5 shrink-0" />
@@ -136,7 +137,7 @@ export function BuscaGlobal() {
         <DialogDescription id="busca-ajuda" className="sr-only">
           Busca só no que a sua conta pode ver. Setas para escolher, Enter para abrir.
         </DialogDescription>
-        <ul ref={lista} id="busca-resultados" role="listbox" aria-label="Resultados" className="area-rolagem-dupla min-h-0 flex-1 overflow-y-auto p-2">
+        <AreaRolagem as="ul" ref={lista} id="busca-resultados" role="listbox" aria-label="Resultados" className="flex-1 p-2">
           {!termo.trim() && (
             <li className="flex flex-col gap-3 px-3 py-4">
               <span className="text-muted-foreground text-xs">Experimente</span>
@@ -171,7 +172,7 @@ export function BuscaGlobal() {
                   const aparenciaIntegrante = r.tipo === 'integrante' && r.setor ? aparencia({ setor: r.setor }) : null
                   return (
                     <li key={`${r.tipo}-${r.id}`} id={`busca-${i}`} data-indice={i} role="option" aria-selected={i === ativo}>
-                      <button type="button" onMouseMove={() => setAtivo(i)} onClick={() => escolher(r)} className={cn('flex w-full cursor-pointer items-center gap-3 rounded-[14px] px-3 py-2 text-left', i === ativo && 'bg-sunken')}>
+                      <button type="button" onMouseMove={() => setAtivo(i)} onClick={() => escolher(r)} className={cn('flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left', i === ativo && 'bg-sunken')}>
                         <span className="text-muted-foreground flex size-8 shrink-0 items-center justify-center">
                           {aparenciaIntegrante ? <Orb cor={aparenciaIntegrante.cor} corOlhos={aparenciaIntegrante.corOlhos} tamanho={24} extras={false} cutucavel={false} /> : <Icone className="size-[18px]" weight="duotone" />}
                         </span>
@@ -188,7 +189,7 @@ export function BuscaGlobal() {
               </ul>
             </li>
           ))}
-        </ul>
+        </AreaRolagem>
         <div className="text-muted-foreground flex items-center gap-3 border-t px-4 py-2 text-xs max-sm:hidden">
           <span>
             <kbd className="font-sans">↑↓</kbd> escolher

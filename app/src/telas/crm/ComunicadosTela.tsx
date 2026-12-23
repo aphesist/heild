@@ -1,6 +1,6 @@
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { CalendarBlankIcon, CheckIcon, EnvelopeSimpleIcon, EyeIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PlusIcon, TrashIcon, ShieldCheckIcon, SparkleIcon, UsersIcon, WhatsappLogoIcon, XIcon } from '@phosphor-icons/react'
+import { CalendarBlankIcon, CheckIcon, EnvelopeSimpleIcon, EyeIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, ShieldCheckIcon, SparkleIcon, UsersIcon, WhatsappLogoIcon, XIcon } from '@phosphor-icons/react'
 import { BotaoFeito } from '@/ambiente/interface'
 import { useState, type ReactNode } from 'react'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { comunicados as iniciais, reguas as reguasIniciais, segmentoExemplo as seg, type Comunicado, type Regua } from '@/dados/crm'
+import { ValorEditavel } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto } from './s05/comunicados'
 import { FilePdfIcon } from '@phosphor-icons/react'
@@ -22,6 +23,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
   const [novo, setNovo] = useState(false)
   const [reguas, setReguas] = usePersistente('crm.reguas', reguasIniciais)
   const [editando, setEditando] = useState<Regua | null>(null)
+  const mudarRegua = (id: string, p: Partial<Regua>) => setReguas((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)))
   const [resultado, setResultado] = useState<Comunicado | null>(null)
   // Enviado agora: os números chegam do provedor aos poucos (entregues, lidas, respostas).
   const acompanhar = (c: Comunicado) => {
@@ -36,11 +38,11 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
   }
 
   return (
-    <AreaRolagem className="h-full px-3 pb-8 sm:px-5">
-      <div className="mx-auto flex max-w-6xl flex-col gap-6 pt-1 ultra:max-w-[1600px]">
+    <AreaRolagem className="h-full px-4 pb-8 sm:px-5 md:pb-24">
+      <div className="pagina flex flex-col gap-6 pt-1">
         <section className="flex flex-col gap-3">
           <header className="flex flex-wrap items-end gap-2">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 grow basis-40">
               <h1 className="text-2xl font-light tracking-tight sm:text-3xl">Comunicados</h1>
               <p className="text-muted-foreground text-sm">Para um segmento da carteira, por modelo aprovado. Fora da janela de 24 h, só para quem deu opt-in.</p>
             </div>
@@ -77,7 +79,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
 
         <section className="flex flex-col gap-3">
           <header className="flex flex-wrap items-end gap-2">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 grow basis-40">
               <h2 className="text-lg font-light">Réguas</h2>
               <p className="text-muted-foreground text-sm">Cobranças em etapas, no fio da pessoa certa e no canal dela. Param sozinhas quando o cliente responde ou o item chega; três etapas sem resposta avisam o responsável.</p>
             </div>
@@ -92,16 +94,25 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
           </header>
           <ul className="grid gap-3 lg:grid-cols-2">
             {reguas.map((r) => (
-              <li key={r.id} className={cn('bg-surface shadow-cartao flex flex-col gap-3 rounded-[24px] p-4', !r.ativa && 'opacity-70')}>
+              <li key={r.id} className={cn('bg-surface shadow-cartao flex flex-col gap-3 rounded-campo p-4', !r.ativa && 'text-muted-foreground grayscale')}>
                 <div className="flex items-start gap-3">
-                  <button type="button" onClick={() => r.id !== 'r6' && setEditando(r)} className="min-w-0 flex-1 cursor-pointer text-left disabled:cursor-default" disabled={r.id === 'r6'}>
-                    <h3 className="flex items-center gap-1.5 text-sm font-medium">
-                      {r.nome} {r.id !== 'r6' && <PencilSimpleIcon className="text-muted-foreground size-3.5" />}
+                  <div className="min-w-0 flex-1">
+                    {/* As etapas (dia, texto, destinatário) não cabem num valor em linha: o título abre o editor da régua. */}
+                    <h3 className="text-sm font-medium">
+                      {r.id === 'r6' ? (
+                        r.nome
+                      ) : (
+                        <Button variant="link" className="text-foreground h-auto p-0 text-left text-sm font-medium whitespace-normal" aria-label={`${r.nome}: alterar as etapas`} onClick={() => setEditando(r)}>
+                          {r.nome}
+                        </Button>
+                      )}
                     </h3>
                     <p className="text-muted-foreground text-xs">
-                      dispara: {r.dispara} · para quando: {r.paraQuando}
+                      dispara:{' '}
+                      <ValorEditavel rotulo={`Começa quando · ${r.nome}`} valor={r.dispara} config={{ tipo: 'escolha', opcoes: [...new Set([...gatilhosRegua, r.dispara])].map((g) => ({ valor: g, rotulo: g })) }} desabilitado={r.id === 'r6'} onMudar={(v) => mudarRegua(r.id, { dispara: v })} /> · para quando:{' '}
+                      <ValorEditavel rotulo={`Para quando · ${r.nome}`} valor={r.paraQuando} config={{ tipo: 'escolha', opcoes: [...new Set(reguas.map((x) => x.paraQuando))].map((g) => ({ valor: g, rotulo: g })) }} desabilitado={r.id === 'r6'} onMudar={(v) => mudarRegua(r.id, { paraQuando: v })} />
                     </p>
-                  </button>
+                  </div>
                   <button
                     type="button"
                     role="switch"
@@ -114,7 +125,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
                     <span className={cn('bg-background shadow-pilula absolute top-0.5 size-5 rounded-full transition-all', r.ativa ? 'left-[18px]' : 'left-0.5')} />
                   </button>
                 </div>
-                <ol className="flex flex-wrap items-center gap-1 text-[11px]">
+                <ol className="flex flex-wrap items-center gap-1 text-xs">
                   {r.etapas.map((e, i) => (
                     <li key={e} className="flex items-center gap-1">
                       <span className="bg-sunken rounded-full px-2 py-0.5">{e}</span>
@@ -124,7 +135,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
                 </ol>
                 <div className="text-muted-foreground flex items-center gap-2 text-xs">
                   <span>{r.ativa ? `${r.emCurso} em curso agora` : r.id === 'r6' ? 'chega com o Financeiro (fase 3)' : 'desligada'}</span>
-                  <code className="ml-auto text-[11px]">{r.atividades}</code>
+                  <code className="ml-auto text-xs">{r.atividades}</code>
                 </div>
               </li>
             ))}
@@ -187,7 +198,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
         <span className="text-sm font-medium">Etapas</span>
         <p className="text-muted-foreground -mt-1 text-xs">Dia relativo ao gatilho (negativo = antes do vencimento).</p>
         {etapas.map((e, i) => (
-          <div key={i} className="bg-sunken/60 grid grid-cols-[4.5rem_1fr_auto] items-start gap-2 rounded-[14px] p-2.5 sm:grid-cols-[4.5rem_1fr_1fr_auto]">
+          <div key={i} className="bg-sunken/60 grid grid-cols-[4.5rem_1fr_auto] items-start gap-2 rounded-md p-2.5 sm:grid-cols-[4.5rem_1fr_1fr_auto]">
             <CampoTexto tipo="number" valor={String(e.dia)} onMudar={(v) => set(i, { dia: Number(v) || 0 })} className="tabular-nums" />
             <CampoTexto valor={e.descricao} onMudar={(v) => set(i, { descricao: v })} placeholder="o que diz" />
             <span className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-1 sm:col-start-3">
@@ -207,7 +218,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
         >
           <PlusIcon /> Etapa
         </Button>
-        <ol className="flex flex-wrap items-center gap-1 text-[11px]">
+        <ol className="flex flex-wrap items-center gap-1 text-xs">
           {ordenadas.map((e, i) => (
             <li key={i} className="flex items-center gap-1">
               <span className="bg-raised shadow-contorno rounded-full px-2 py-0.5">{escreverEtapa(e)}</span>
@@ -230,7 +241,7 @@ const corStatus: Record<Comunicado['status'], 'sucesso' | 'outline' | 'destaque'
 function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () => void }) {
   const pct = (n?: number) => (n != null ? Math.round((n / c.destinatarios) * 100) : 0)
   return (
-    <article className="bg-surface shadow-cartao flex flex-col gap-3 rounded-[24px] p-4">
+    <article className="bg-surface shadow-cartao flex flex-col gap-3 rounded-campo p-4">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-medium">{c.titulo}</h3>
@@ -249,8 +260,8 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
             ['falharam', c.falhas],
           ].map(([r, v]) => (
             <div key={r as string} className="flex flex-col">
-              <span className={cn('font-heading text-2xl font-light tabular-nums', r === 'falharam' && (v as number) > 0 && 'text-destructive')}>{v as number}</span>
-              <span className="text-muted-foreground text-[11px]">
+              <span className={cn('font-heading text-2xl font-light tabular-nums', r === 'falharam' && (v as number) > 0 && 'text-destructive-text')}>{v as number}</span>
+              <span className="text-muted-foreground text-xs">
                 {r as string}
                 {r !== 'falharam' && ` · ${pct(v as number)}%`}
               </span>
@@ -262,8 +273,8 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
           <UsersIcon className="size-4" /> {c.destinatarios} destinatários · {c.status === 'agendado' ? `sai ${c.quando}` : 'modelo aguardando a Meta'}
         </p>
       )}
-      <div className="text-muted-foreground flex items-center gap-2 text-xs">
-        <code className="text-[11px]">{c.modelo}</code>
+      <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+        <code className="text-xs">{c.modelo}</code>
         <span className="ml-auto">{c.quando}</span>
         {c.status === 'enviado' && (
           <Button size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" onClick={onResultado}>
@@ -316,7 +327,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
   const total = optIn + (emailSemOptIn ? pessoas - optIn : 0)
 
   return (
-    <section className="bg-surface shadow-painel flex flex-col gap-4 rounded-[28px] p-4 sm:p-5">
+    <section className="bg-surface shadow-painel flex flex-col gap-4 rounded-campo p-4 sm:p-5">
       <header className="flex items-center gap-2">
         <h2 className="text-base font-medium">Novo comunicado</h2>
         <Button size="icon-sm" variant="ghost" className="ml-auto rounded-full" onClick={onFechar} aria-label="Fechar">
@@ -362,10 +373,10 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
           <ul className="grid max-w-2xl gap-1 sm:grid-cols-2">
             {clientes.map((c) => (
               <li key={c.id}>
-                <label className="hover:bg-sunken flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-sm">
+                <label className="hover:bg-sunken flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm">
                   <input type="checkbox" className="accent-foreground size-4" checked={escolhidos.includes(c.id)} onChange={(e) => setEscolhidos((xs) => (e.target.checked ? [...xs, c.id] : xs.filter((x) => x !== c.id)))} />
                   <span className="min-w-0 flex-1 truncate">{c.nome}</span>
-                  <span className="text-muted-foreground text-[11px]">{c.regime}</span>
+                  <span className="text-muted-foreground text-xs">{c.regime}</span>
                 </label>
               </li>
             ))}
@@ -383,7 +394,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
           </Badge>
           <span className="text-muted-foreground text-xs">utilidade · WhatsApp</span>
         </p>
-        <p className="bg-sunken rounded-[12px] px-3 py-2 text-sm">{seg.texto}</p>
+        <p className="bg-sunken rounded-md px-3 py-2 text-sm">{seg.texto}</p>
       </Linha>
       <Linha rotulo="Canal">
         <div className="flex flex-col gap-1.5 text-sm">
@@ -418,11 +429,11 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
       {exemplos && (
         <div className="grid gap-2 sm:grid-cols-3">
           {seg.exemplos.map((e) => (
-            <div key={e.nome} className="bg-raised shadow-contorno rounded-[14px] px-3 py-2 text-sm">
-              <div className="text-muted-foreground text-[11px]">para {e.nome}</div>
+            <div key={e.nome} className="bg-raised shadow-contorno rounded-md px-3 py-2 text-sm">
+              <div className="text-muted-foreground text-xs">para {e.nome}</div>
               {preencher(e)}
               {pdf && (
-                <span className="text-muted-foreground mt-1.5 flex items-center gap-1 text-[11px]">
+                <span className="text-muted-foreground mt-1.5 flex items-center gap-1 text-xs">
                   <FilePdfIcon className="size-3.5" /> pendencias-{e.nome.split(' ')[0].toLowerCase()}.pdf
                 </span>
               )}
@@ -432,7 +443,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
       )}
 
       {aprovando ? (
-        <div className="bg-sunken flex flex-col gap-2 rounded-[18px] p-3 text-sm">
+        <div className="bg-sunken flex flex-col gap-2 rounded-lg p-3 text-sm">
           <p className="flex items-center gap-2 font-medium">
             <ShieldCheckIcon className="size-4" /> Enviar para {total} {total === 1 ? 'pessoa' : 'pessoas'}? Não dá para desfazer.
           </p>

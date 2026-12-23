@@ -1,0 +1,31 @@
+{
+  "name": "@heild/arquivos",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Documentos, arquivos e app do cliente da Heild: índice sem cópia, conectores de armazenamento, objetos por URL pré-assinada, convite e e-mail (entrega E2).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contrato": "./src/armazenamento/contrato.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@heild/dominio": "0.1.0",
+    "@heild/processos": "0.1.0",
+    "pg-boss": "^12.38.2",
+    "postgres": "^3.4.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

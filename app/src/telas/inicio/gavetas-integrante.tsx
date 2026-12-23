@@ -1,10 +1,11 @@
-import { BrainIcon, CheckCircleIcon, LockSimpleIcon, PencilSimpleIcon, TrashIcon, WarningIcon, XCircleIcon, MinusCircleIcon } from '@phosphor-icons/react'
+import { BrainIcon, CheckCircleIcon, LockSimpleIcon, TrashIcon, WarningIcon, XCircleIcon, MinusCircleIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useJobs, type ResultadoJob } from '@/ambiente/jobs-s01'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { useConfirmar } from '@/components/kit/confirmar'
 import { EstadoVazio } from '@/components/kit/estados'
+import { ValorEditavel } from '@/components/kit/valor-editavel'
 import { AvisoEditeNoComputador, useCelular } from '@/components/compostos/edite-no-computador'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -56,13 +57,10 @@ export function GavetaMemoria({ integrante, aberta, onFechar }: { integrante: In
   const confirmar = useConfirmar()
   const t = useAparencia()(integrante)
   const [itens, setItens] = usePersistente<ItemMemoria[]>(`s01:memoria:${usuario.id}:${integrante.id}`, () => memoriaInicial(integrante.setor))
-  const [editando, setEditando] = useState<string | null>(null)
-  const [texto, setTexto] = useState('')
   const [retorno, setRetorno] = useState<string | null>(null)
   const doSetor = memoriaDoSetor[integrante.setor] ?? []
-  const corrigir = (id: string) => {
+  const corrigir = (id: string, texto: string) => {
     setItens((xs) => xs.map((x) => (x.id === id ? { ...x, texto, origem: 'corrigido por você', quando: 'agora' } : x)))
-    setEditando(null)
     loja.registrar(usuario.nome, `memoria.corrigir no ${t.nome}: "${texto}"`)
     setRetorno(`memoria.corrigir → ok · ${t.nome} confirmou: "${texto}"`)
   }
@@ -75,7 +73,7 @@ export function GavetaMemoria({ integrante, aberta, onFechar }: { integrante: In
   return (
     <GavetaFormulario aberta={aberta} onFechar={onFechar} titulo={`Memória de ${t.nome}`} descricao="O que ele guardou de você (privado) e o que vale para o setor inteiro (só leitura)." acao="Fechar" onAcao={onFechar}>
       {retorno && (
-        <p role="status" className="bg-sunken flex items-center gap-2 rounded-[12px] px-3 py-2 font-mono text-xs">
+        <p role="status" className="bg-sunken flex items-center gap-2 rounded-md px-3 py-2 font-mono text-xs">
           <CheckCircleIcon className="text-success size-4 shrink-0" /> {retorno}
         </p>
       )}
@@ -86,35 +84,20 @@ export function GavetaMemoria({ integrante, aberta, onFechar }: { integrante: In
         {itens.length === 0 && <EstadoVazio compacto titulo="Memória vazia" descricao="Diga no chat “lembre que...” e ele guarda aqui." />}
         <ul className="flex flex-col gap-2">
           {itens.map((m) => (
-            <li key={m.id} className="bg-surface shadow-contorno flex flex-col gap-1.5 rounded-[14px] p-3">
-              {editando === m.id ? (
-                <>
-                  <CampoArea valor={texto} onMudar={setTexto} linhas={2} />
-                  <div className="flex gap-2">
-                    <Button type="button" size="sm" className="rounded-full" disabled={!texto.trim()} onClick={() => corrigir(m.id)}>
-                      Corrigir
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost" className="rounded-full" onClick={() => setEditando(null)}>
-                      Cancelar
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm">{m.texto}</p>
-                  <div className="text-muted-foreground flex items-center gap-2 text-xs">
-                    <span className="flex-1">
-                      {m.origem} · {m.quando}
-                    </span>
-                    <Button type="button" size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Corrigir: ${m.texto}`} onClick={() => (setEditando(m.id), setTexto(m.texto))}>
-                      <PencilSimpleIcon />
-                    </Button>
-                    <Button type="button" size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Remover: ${m.texto}`} onClick={() => remover(m)}>
-                      <TrashIcon />
-                    </Button>
-                  </div>
-                </>
-              )}
+            <li key={m.id} className="bg-surface shadow-contorno flex flex-col gap-1.5 rounded-md p-3">
+              {/* Corrigir no lugar: clicar no texto abre o campo; o aviso traz "Desfazer". O envio do seletor
+                  (num portal) sobe pela árvore do React até o formulário da gaveta e a fecharia: para aqui. */}
+              <p className="text-sm">
+                <ValorEditavel rotulo="Memória" valor={m.texto} config={{ tipo: 'texto', multilinha: true, validar: (v) => (v.trim() ? null : 'Escreva o que ele deve lembrar.') }} onMudar={(v) => corrigir(m.id, v.trim())} />
+              </p>
+              <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                <span className="flex-1">
+                  {m.origem} · {m.quando}
+                </span>
+                <Button type="button" size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Remover: ${m.texto}`} onClick={() => remover(m)}>
+                  <TrashIcon />
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
@@ -235,7 +218,7 @@ export function GavetaConfigurar({ integrante, aberta, onFechar }: { integrante:
       {celular && <AvisoEditeNoComputador />}
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">Instruções</h3>
-        <div className="bg-sunken/60 text-muted-foreground flex flex-col gap-1 rounded-[12px] px-3 py-2 text-xs">
+        <div className="bg-sunken/60 text-muted-foreground flex flex-col gap-1 rounded-md px-3 py-2 text-xs">
           <span className="flex items-center gap-1.5">
             <LockSimpleIcon className="size-3.5" /> Camada 1 (da plataforma): assina como assistente; nunca cita preço a lead; nunca opina sem contador; transmitir, pagar e assinar sempre com pessoa.
           </span>
@@ -265,14 +248,14 @@ export function GavetaConfigurar({ integrante, aberta, onFechar }: { integrante:
       </Campo>
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">Ferramentas e nível</h3>
-        <ul className="flex flex-col divide-y rounded-[14px] border">
+        <ul className="flex flex-col divide-y rounded-md border">
           {lista.map((f) => {
             const removida = !doDono(f)
             return (
-              <li key={f.nome} className={cn('flex items-center gap-3 px-3 py-2', removida && 'opacity-60')}>
+              <li key={f.nome} className={cn('flex items-center gap-3 px-3 py-2', removida && 'text-muted-foreground grayscale')}>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm">{f.rotulo}</span>
-                  <span className="text-muted-foreground block font-mono text-[11px]">{f.nome}</span>
+                  <span className="text-muted-foreground block font-mono text-xs">{f.nome}</span>
                 </span>
                 {removida ? (
                   <Badge variant="outline">removido · você não tem isso</Badge>
@@ -316,7 +299,7 @@ export function GavetaConfigurar({ integrante, aberta, onFechar }: { integrante:
 
 const iconeResultado: Record<ResultadoJob, typeof CheckCircleIcon> = { ok: CheckCircleIcon, vazio: MinusCircleIcon, parcial: WarningIcon, falhou: XCircleIcon }
 const rotuloResultado: Record<ResultadoJob, string> = { ok: 'ok', vazio: 'vazio', parcial: 'parcial', falhou: 'falhou' }
-const corResultado: Record<ResultadoJob, string> = { ok: 'text-success', vazio: 'text-muted-foreground', parcial: 'text-warning', falhou: 'text-destructive' }
+const corResultado: Record<ResultadoJob, string> = { ok: 'text-success-text', vazio: 'text-muted-foreground', parcial: 'text-warning-text', falhou: 'text-destructive-text' }
 
 export function GavetaJobs({ integrante, aberta, onFechar }: { integrante: Integrante; aberta: boolean; onFechar: () => void }) {
   const { usuario } = useSessao()
@@ -333,7 +316,7 @@ export function GavetaJobs({ integrante, aberta, onFechar }: { integrante: Integ
         {meus.map((j) => {
           const ok = j.resultados.filter((r) => r.resultado === 'ok').length
           return (
-            <li key={j.id} className="bg-surface shadow-contorno flex flex-col gap-2 rounded-[14px] p-3">
+            <li key={j.id} className="bg-surface shadow-contorno flex flex-col gap-2 rounded-md p-3">
               <div className="flex items-start gap-3">
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
@@ -414,7 +397,7 @@ export function GavetaHistorico({ integrante, aberta, onFechar }: { integrante: 
     <GavetaFormulario aberta={aberta} onFechar={onFechar} titulo={`Histórico de ${t.nome}`} descricao="Sessões anteriores. O chat recomeça a cada mês e em marcos (troca de regime, saída de cliente); o que importa fica na memória." acao="Fechar" onAcao={onFechar}>
       <ul className="flex flex-col gap-2">
         {sessoes.map((s) => (
-          <li key={s.quando} className="bg-surface shadow-contorno flex flex-col gap-1 rounded-[14px] p-3">
+          <li key={s.quando} className="bg-surface shadow-contorno flex flex-col gap-1 rounded-md p-3">
             <span className="text-muted-foreground text-xs">{s.quando}</span>
             <span className="text-sm">{s.resumo}</span>
           </li>
