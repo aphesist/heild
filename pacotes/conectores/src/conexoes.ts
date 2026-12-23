@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { exigirPessoa, type PoliticaConector } from '@heild/cofre'
+import { emDia, exigirPessoa, type PoliticaConector } from '@heild/cofre'
 import { ErroHeild, ErroRegra, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { comEscritorio, confirmarCredencial, contexto, ensaiado, exigirEnsaiado, mesDe, traduzirErro, type Dependencias, type Linha } from './base.ts'
 import { ErroConector, type Captura, type DefinicaoConector, type FilaAndou } from './contrato.ts'
@@ -93,6 +93,8 @@ export async function habilitar(d: Dependencias, ctx: ContextoExec, e: { conecto
   if (!def) throw new ErroHeild('NAO_ENCONTRADO', 'Este conector não existe.', 'conector')
   recusarGlobal(def)
   const conf = configuracao(def, e.configuracao ?? {})
+  // O que nasce ligado (governo gratuito) já está em produção: ligar sem dizer onde poria tudo no de teste.
+  if (nasceSozinha(def) && !e.ambiente) throw new ErroHeild('ENTRADA_INVALIDA', `${def.nome} já funciona sem habilitar, em produção. Para mudar, diga em qual ambiente: "producao" ou "teste".`, 'ambiente')
   // Quem não disse, ensaia: produção é sempre uma escolha escrita.
   if (e.ambiente !== 'producao' && !def.hosts_teste?.length) throw new ErroHeild('ENTRADA_INVALIDA', `${def.nome} não tem ambiente de teste. Para ligar valendo, diga ambiente "producao".`, 'ambiente')
   const ambiente = e.ambiente ?? 'teste'
@@ -110,9 +112,19 @@ export async function habilitar(d: Dependencias, ctx: ContextoExec, e: { conecto
       // A numeração do órgão recomeça no outro ambiente: o documento 1 de lá seria tomado como repetido do 1 daqui.
       const [usada] = await tx`select 1 from conexao_item where conexao_id = ${l!.id} union all select 1 from conexao_execucao where conexao_id = ${l!.id} and tipo = 'envio' limit 1`
       if (usada) throw new ErroRegra('AMBIENTE_EM_USO', `Esta conexão já trouxe documentos ou fez envios no ambiente de ${l!.ambiente === 'teste' ? 'teste' : 'produção'}, e os dois não se misturam. O ensaio se faz no banco de homologação; aqui, a conexão fica no ambiente em que começou.`, 'ambiente')
+      // A captura em andamento foi pedida ao outro ambiente, e gravaria aqui o que ele responder.
+      const cursores = await tx`select em_execucao_ate from conexao_cursor where conexao_id = ${l!.id} for update`
+      const lacunas = await tx`select em_execucao_ate from conexao_lacuna where conexao_id = ${l!.id} and situacao = 'aberta' for update`
+      if ([...cursores, ...lacunas].some((k) => emDia(k.em_execucao_ate, d.agora()))) throw new ErroRegra('CAPTURA_EM_ANDAMENTO', 'Há uma captura em andamento neste momento. Espere ela terminar e tente de novo.', 'ambiente')
       await tx`update conexao set ambiente = ${ambiente} where id = ${l!.id}`
-      // O ponto da captura é de um ambiente só: no outro, começa do início.
-      for (const c of capturas(def)) await tx`update conexao_cursor set cursor = ${tx.json(c.cursor_inicial as never)} where conexao_id = ${l!.id} and capacidade = ${c.nome}`
+      // O ponto da captura, as datas e os trechos que faltam são de um ambiente só: no outro, começa do
+      // zero. Só a espera que o órgão pediu continua, para a troca não servir de atalho por cima dela.
+      for (const c of capturas(def))
+        await tx`
+          update conexao_cursor set cursor = ${tx.json(c.cursor_inicial as never)}, execucao_id = null, em_execucao_ate = null, pagina_em_voo = false, cursor_do_orgao = null, primeira_consulta_em = null, ultima_consulta_em = null, buracos = '[]',
+            ultimo_sucesso_em = null, ultima_falha_codigo = null, ultima_falha_texto = null, tentativas = 0, itens_total = 0, situacao = case when situacao = 'morta' then 'ativo' else situacao end, proxima_em = greatest(${d.agora()}, nao_antes_de)
+          where conexao_id = ${l!.id} and capacidade = ${c.nome}`
+      await tx`update conexao_lacuna set situacao = 'fechada', execucao_id = null, em_execucao_ate = null, terminada_em = ${d.agora()}, ultima_falha_texto = 'Era do outro ambiente.' where conexao_id = ${l!.id} and situacao <> 'fechada'`
     }
     const atual = await ligar(d, tx, def, l!)
     await gravar(d, tx, ctx, 'conector.habilitar', `habilitou ${def.nome}${atual.ambiente === 'teste' ? ' no ambiente de teste' : ''}`, atual, { apelido, ambiente: atual.ambiente, situacao: atual.situacao })

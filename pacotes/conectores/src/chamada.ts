@@ -213,7 +213,7 @@ async function fecharComErro(d: Dependencias, tx: Tx, x: Preparo, erro: ErroCone
   if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'ESQUEMA_EXTERNO') await anotarFalha(d, tx, x.def, x.conexao, erro)
 }
 
-type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; ja_vista: string | null; informado: string | null }
+type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; vista: string | null; informado: string | null }
 
 /**
  * Dois envios que se contradizem (confirmar e desconhecer a mesma nota) nunca saem os dois: o primeiro
@@ -227,6 +227,12 @@ async function exigirSemContrario(tx: Tx, cap: Envio, entrada: Record<string, un
     select situacao from conexao_execucao
     where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and chave = any(${grupo.filter((c) => c !== chave)}) and (situacao in ('ok', 'na_fila', 'em_andamento') or pode_ter_saido) limit 1`
   if (outro) throw new ErroConector('RECUSADO', outro.situacao === 'ok' ? 'Este documento já tem um registro contrário a este. Nada foi enviado.' : 'Um envio contrário a este já saiu e o órgão ainda não confirmou. Resolva aquele primeiro; nada foi enviado.')
+}
+
+/** O banco já tem o registro contrário: a mesma recusa do órgão, e a mesma saída para quem já a viu. */
+async function exigirSemImpedimento(tx: Tx, cap: Envio, entrada: Record<string, unknown>, cliente_id: string | null, vista: string | null) {
+  const erro = await cap.impedimento?.(tx, { entrada: entrada as never, cliente_id })
+  if (erro && !(erro.codigo_externo && erro.codigo_externo === vista && cap.recusaVencivel?.(erro.codigo_externo))) throw erro
 }
 
 /**
@@ -257,11 +263,14 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       return { pronto: { dados, execucao_id: linha.id, em: agora } }
     }
     await exigirSemContrario(tx, cap, entrada, conexao, chave)
+    // A recusa que a pessoa viu e mandou passar por cima está na decisão dela, e não na linha: quem só
+    // disse que não saiu, sem dizer que recusa viu, não autoriza nada por cima do que há lá.
+    const negada = linha.resolucao?.saiu === false
+    const vista = negada && typeof linha.resolucao.recusa_vista === 'string' ? (linha.resolucao.recusa_vista as string) : null
     if (linha.situacao === 'em_andamento' && new Date(linha.em_execucao_ate).getTime() > agora.getTime()) throw new ErroConector('INDISPONIVEL', 'Este mesmo envio já está em andamento.', { tentar_de_novo_em: new Date(linha.em_execucao_ate), codigo_externo: 'EM_ANDAMENTO' })
     // Em andamento com o prazo vencido: o processo caiu no meio. É dúvida, como o tempo esgotado.
     const duvida = linha.pode_ter_saido as boolean
     // Sem quem perguntar, vale a palavra de quem conferiu. Com, a pergunta é feita do mesmo jeito.
-    const negada = linha.resolucao?.saiu === false
     if (duvida && !cap.consultar && !negada) {
       if (linha.situacao !== 'em_duvida') {
         await tx`update conexao_execucao set situacao = 'em_duvida', em_execucao_ate = null, proxima_em = null where id = ${linha.id}`
@@ -269,6 +278,8 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       }
       return { pronto: { dados: EM_DUVIDA, execucao_id: linha.id, em: agora } }
     }
+    // Antes do informado: com o contrário já no banco, nem a dúvida se resolve reenviando.
+    if (!informado) await exigirSemImpedimento(tx, cap, entrada, (p.cliente_id ?? null) as string | null, vista)
     const x = await ateOTeto(() => preparar(d, tx, def, cap, conexao, p, { id: linha.id, tentativa: Number(linha.tentativas) + 1 }))
     if ('recusa' in x) {
       if (!naFila) await tx`update conexao_execucao set situacao = ${duvida ? 'em_duvida' : 'falhou'}, erro_codigo = ${duvida ? linha.erro_codigo : x.recusa.codigo}, erro_texto = ${x.recusa.message}, terminado_em = ${agora} where id = ${linha.id}`
@@ -277,9 +288,8 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     await tx`
       update conexao_execucao set situacao = 'em_andamento', tentativas = tentativas + 1, em_execucao_ate = ${mais(agora, tempo / 1000 + 30)}, custo_centavos = ${x.custo}, tabela_ref = ${cap.custo?.tabela_ref ?? null}, pode_ter_saido = true,
         entrada = ${tx.json(entrada as never)}, cartao_id = coalesce(${p.cartao_id ?? null}, cartao_id), proxima_em = null, resolucao = ${informado ? tx.json(linha.resolucao) : null} where id = ${linha.id}`
-    // A recusa que estava na tela quando a pessoa mandou repetir assim mesmo.
     // O ato que tem contrário nunca sai sem perguntar: outro programa pode ter registrado o oposto.
-    return { x, conferir: (duvida || Boolean(cap.excludentes) || Boolean(informado)) && Boolean(cap.consultar), duvida: duvida || Boolean(informado), negada, informado, ja_vista: negada && linha.erro_codigo === 'RECUSADO' ? (linha.codigo_externo as string | null) : null }
+    return { x, conferir: (duvida || Boolean(cap.excludentes) || Boolean(informado)) && Boolean(cap.consultar), duvida: duvida || Boolean(informado), negada, informado, vista }
   })
   if ('recusa' in posse) throw posse.recusa
   if ('pronto' in posse) {
@@ -299,9 +309,13 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     let jaTinha = false
     if (posse.conferir) {
       bruto = await cap.consultar!(chave, entrada as never, Object.assign({}, cc, { primeira: !posse.duvida })).catch((e: unknown) => {
-        // O órgão repetiu a mesma recusa que a pessoa já tinha visto ao mandar repetir: o nosso não entrou,
-        // e a decisão é dela. Recusa nova para de novo, para ela ver.
-        if (e instanceof ErroConector && e.codigo === 'RECUSADO' && e.codigo_externo && e.codigo_externo === posse.ja_vista) return null
+        // O órgão repetiu a mesma recusa que a pessoa já tinha visto ao mandar repetir: o nosso não entrou.
+        // Se é um registro contrário, a decisão de passar por cima é dela. Qualquer outra (a nota não
+        // consta, foi cancelada) fecha a dúvida, e nada sai. Recusa nova para de novo, para ela ver.
+        if (e instanceof ErroConector && e.codigo === 'RECUSADO' && e.codigo_externo && e.codigo_externo === posse.vista) {
+          if (cap.recusaVencivel?.(e.codigo_externo)) return null
+          afastada = true
+        }
         throw e
       })
       jaTinha = bruto !== null
@@ -309,6 +323,8 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       afastada ||= !jaTinha && posse.negada
     }
     if (!jaTinha) {
+      // A consulta demora, e o contrário pode ter chegado pela captura nesse meio tempo.
+      if (cap.impedimento) await comEscritorio(d.sql, p.escritorio_id, (tx) => exigirSemImpedimento(tx, cap, entrada, x.cliente?.id ?? null, posse.vista))
       executando = true
       bruto = await cap.executar(entrada as never, Object.assign({}, cc, { chave }))
     }

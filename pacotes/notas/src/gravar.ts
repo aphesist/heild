@@ -79,7 +79,7 @@ async function gravarNota(f: FacilidadesProcessamento, item: ItemGuardado, c: Cl
   }
   if (n.situacao !== 'autorizada' && atual!.situacao === 'autorizada') await tx`update nota set situacao = ${n.situacao} where id = ${id}`
   // O evento pode ter chegado antes da nota.
-  if (criada) for (const e of await tx`select tipo, registrado_em from nota_evento where cliente_id = ${c.id} and chave = ${n.chave} order by registrado_em nulls first`) await aplicarEvento(tx, c.id, n.chave, n.modelo, e.tipo as string, e.registrado_em ? new Date(e.registrado_em as string) : null)
+  if (criada) for (const e of await tx`select tipo from nota_evento where cliente_id = ${c.id} and chave = ${n.chave} order by registrado_em nulls first`) await aplicarEvento(tx, c.id, n.chave, n.modelo, e.tipo as string)
   if (novo && n.completude === 'completa' && o.depositar) {
     const documento_id = await o.depositar(tx, { escritorio_id: item.escritorio_id, cliente_id: c.id, nota_id: id, modelo: n.modelo, chave: n.chave, competencia: n.competencia, xml: item.conteudo, hash })
     if (documento_id) await tx`update nota set documento_id = ${documento_id} where id = ${id}`
@@ -92,9 +92,11 @@ async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: 
   const [novo] = await tx`
     insert into nota_evento (escritorio_id, cliente_id, chave, tipo, sequencia, descricao, registrado_em, protocolo, item_id)
     values (${item.escritorio_id}, ${c.id}, ${e.chave}, ${e.tipo}, ${e.sequencia}, ${e.descricao}, ${e.registrado_em}, ${e.protocolo}, ${item.id})
-    on conflict (escritorio_id, cliente_id, chave, tipo, sequencia) do nothing returning id`
+    on conflict (escritorio_id, cliente_id, chave, tipo, sequencia) do update set registrado_em = excluded.registrado_em, protocolo = coalesce(excluded.protocolo, nota_evento.protocolo), descricao = coalesce(excluded.descricao, nota_evento.descricao), item_id = excluded.item_id
+      where nota_evento.registrado_em is null and excluded.registrado_em is not null returning xmax = 0 as inserido`
   if (!novo) return { novo: false, ref: null }
-  const nota = await aplicarEvento(tx, c.id, e.chave, e.modelo, e.tipo, e.registrado_em)
+  // O que já estava aqui sem data ganhou a do órgão: a ordem entre as conclusivas pode ter mudado.
+  const nota = await aplicarEvento(tx, c.id, e.chave, e.modelo, e.tipo)
   // A manifestação que ficou em dúvida (o envio caiu no meio) se resolve com o próprio evento: ele entrou.
   const conclusiva = e.modelo === 'nfe' ? CONCLUSIVA[e.tipo] : undefined
   if (conclusiva)
@@ -103,36 +105,47 @@ async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: 
       where conexao_id = ${item.conexao_id} and capacidade = 'nfe.manifestar' and chave = ${`${e.chave}:${conclusiva}`} and cliente_id = ${c.id} and pode_ter_saido`
   // Nota cancelada depois de capturada pode já estar escriturada: a linha do tempo mostra.
   if (nota && e.situacao) await f.evento({ nome: 'nota.cancelar', texto: `${NOME_DO_MODELO[e.modelo]} ${nota.numero ?? ''} de ${nota.emitente_nome ?? nota.emitente_documento ?? 'emitente'} foi ${e.situacao}`, cliente_id: c.id, setor: 'notas', resultado_ref: nota.id as string, argumentos_resumo: { nota_id: nota.id, chave: e.chave, tipo: e.tipo, competencia: nota.competencia, valor_centavos: Number(nota.valor_centavos) } })
-  return { novo: true, ref: (nota?.id as string | undefined) ?? null }
+  return { novo: Boolean(novo.inserido), ref: (nota?.id as string | undefined) ?? null }
 }
 
 const CONCLUSIVA: Record<string, string> = { '210200': 'confirmada', '210220': 'desconhecida', '210240': 'nao_realizada' }
 
 export const NOME_DO_MODELO = { nfe: 'NF-e', cte: 'CT-e', nfse: 'NFS-e' } as const
 
-const EFEITO: Record<string, { situacao?: 'cancelada' | 'substituida'; manifestacao?: string }> = {
-  'nfe:110111': { situacao: 'cancelada' }, 'nfe:110112': { situacao: 'cancelada' }, 'cte:110111': { situacao: 'cancelada' },
-  'nfse:101101': { situacao: 'cancelada' }, 'nfse:105102': { situacao: 'substituida' }, 'nfse:105104': { situacao: 'cancelada' }, 'nfse:305101': { situacao: 'cancelada' },
-  'nfe:210210': { manifestacao: 'ciencia' }, 'nfe:210200': { manifestacao: 'confirmada' }, 'nfe:210220': { manifestacao: 'desconhecida' }, 'nfe:210240': { manifestacao: 'nao_realizada' },
+const SITUACAO: Record<string, 'cancelada' | 'substituida'> = {
+  'nfe:110111': 'cancelada', 'nfe:110112': 'cancelada', 'cte:110111': 'cancelada',
+  'nfse:101101': 'cancelada', 'nfse:105102': 'substituida', 'nfse:105104': 'cancelada', 'nfse:305101': 'cancelada',
 }
-
-const valeMenos = (tx: Tx, m: string | null, em: Date | null) =>
-  tx`(${m}::text is null or (${m} = 'ciencia' and manifestacao <> 'nenhuma') or (manifestacao not in ('nenhuma', 'ciencia') and manifestacao <> ${m} and manifestacao_em > ${em}::timestamptz))`
+const MANIFESTACAO: Record<string, string> = { '210210': 'ciencia', ...CONCLUSIVA }
 
 /**
- * O efeito de um evento na nota. Ciência nunca rebaixa uma manifestação conclusiva, e entre duas
- * conclusivas vale a última registrada no órgão, e não a última que chegou aqui.
+ * A manifestação que vale, refeita a partir dos eventos guardados: conclusiva antes de ciência, e entre
+ * duas conclusivas a última registrada no órgão, e não a última que chegou aqui. A que ainda não tem a data
+ * do órgão (o 573 não a diz) não passa na frente de uma datada; quando a data chega, a conta é refeita.
  */
-export async function aplicarEvento(tx: Tx, cliente_id: string, chave: string, modelo: string, tipo: string, em: Date | null) {
-  const ef = EFEITO[`${modelo}:${tipo}`]
-  const m = ef?.manifestacao ?? null
-  const [n] = ef
-    ? await tx`
-        update nota set situacao = coalesce(${ef.situacao ?? null}, situacao),
-          manifestacao = case when ${valeMenos(tx, m, em)} then manifestacao else ${m} end,
-          manifestacao_em = case when ${valeMenos(tx, m, em)} then manifestacao_em else coalesce(${em}, manifestacao_em, now()) end
-        where cliente_id = ${cliente_id} and chave = ${chave} returning id, numero, emitente_nome, emitente_documento, competencia, valor_centavos`
-    : await tx`select id, numero, emitente_nome, emitente_documento, competencia, valor_centavos from nota where cliente_id = ${cliente_id} and chave = ${chave}`
+export async function recalcularManifestacao(tx: Tx, cliente_id: string, chave: string) {
+  const [e] = await tx`
+    select tipo, registrado_em from nota_evento where cliente_id = ${cliente_id} and chave = ${chave} and tipo = any(${Object.keys(MANIFESTACAO)})
+    order by tipo = '210210', registrado_em desc nulls last, criado_em desc, sequencia desc limit 1`
+  if (e) await tx`update nota set manifestacao = ${MANIFESTACAO[e.tipo as string]!}, manifestacao_em = ${e.registrado_em} where cliente_id = ${cliente_id} and chave = ${chave} and modelo = 'nfe'`
+}
+
+/** As conclusivas de outro tipo que valem mais que a deste, pelo que já está no banco: os tipos, em ordem. */
+export async function conclusivasContrarias(tx: Tx, cliente_id: string, chave: string, tipo: string): Promise<string[]> {
+  const [nota] = await tx`select manifestacao from nota where cliente_id = ${cliente_id} and chave = ${chave}`
+  // A que vale na nota é a pedida: quem conclui é a consulta, que acha o nosso registro lá.
+  if (nota && nota.manifestacao === CONCLUSIVA[tipo]) return []
+  const eventos = await tx`select distinct tipo from nota_evento where cliente_id = ${cliente_id} and chave = ${chave} and tipo = any(${Object.keys(CONCLUSIVA).filter((t) => t !== tipo)})`
+  const naNota = Object.keys(CONCLUSIVA).filter((t) => CONCLUSIVA[t] === nota?.manifestacao)
+  return [...new Set([...eventos.map((e) => e.tipo as string), ...naNota])].sort()
+}
+
+/** O efeito de um evento já guardado na nota: a situação dele, ou a manifestação refeita. */
+export async function aplicarEvento(tx: Tx, cliente_id: string, chave: string, modelo: string, tipo: string) {
+  const situacao = SITUACAO[`${modelo}:${tipo}`]
+  if (situacao) await tx`update nota set situacao = ${situacao} where cliente_id = ${cliente_id} and chave = ${chave}`
+  if (modelo === 'nfe' && MANIFESTACAO[tipo]) await recalcularManifestacao(tx, cliente_id, chave)
+  const [n] = await tx`select id, numero, emitente_nome, emitente_documento, competencia, valor_centavos from nota where cliente_id = ${cliente_id} and chave = ${chave}`
   return n ?? null
 }
 

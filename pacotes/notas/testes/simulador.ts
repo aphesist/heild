@@ -48,6 +48,8 @@ export async function simulador() {
     segurar_evento: false,
     /** O evento está no Ambiente Nacional e ainda não chegou à SEFAZ da UF. */
     uf_atrasada: false,
+    /** O que a consulta de protocolo diz da nota: outra situação, ou uma recusa. */
+    consulta: { cStat: '100', xMotivo: 'Autorizado o uso da NF-e' },
   }
   const fila = (servico: 'nfe' | 'cte' | 'nfse', documento: string) => {
     const k = `${servico}:${documento}`
@@ -131,7 +133,7 @@ export async function simulador() {
     const pedido = /<consSitNFe[\s\S]*<\/consSitNFe>/.exec(p.corpo.toString())![0]
     xmls.consSitNFe.add(pedido)
     const { chNFe, tpAmb } = lerXml(pedido, 'pedido').consSitNFe
-    const ret = `<retConsSitNFe xmlns="${NFE}" versao="4.00"><tpAmb>${tpAmb}</tpAmb><verAplic>UF_1.0</verAplic><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo><cUF>${chNFe.slice(0, 2)}</cUF><dhRecbto>${brasilia(estado.agora())}</dhRecbto><chNFe>${chNFe}</chNFe>${estado.uf_atrasada ? '' : (daNota.get(chNFe) ?? []).join('')}</retConsSitNFe>`
+    const ret = `<retConsSitNFe xmlns="${NFE}" versao="4.00"><tpAmb>${tpAmb}</tpAmb><verAplic>UF_1.0</verAplic><cStat>${estado.consulta.cStat}</cStat><xMotivo>${estado.consulta.xMotivo}</xMotivo><cUF>${chNFe.slice(0, 2)}</cUF><dhRecbto>${brasilia(estado.agora())}</dhRecbto><chNFe>${chNFe}</chNFe>${estado.uf_atrasada ? '' : (daNota.get(chNFe) ?? []).join('')}</retConsSitNFe>`
     xmls.retConsSitNFe.add(ret)
     return { corpo: `<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeResultMsg xmlns="${NFE}/wsdl/NFeConsultaProtocolo4">${ret}</nfeResultMsg></soap:Body></soap:Envelope>` }
   }
@@ -181,7 +183,7 @@ export async function simulador() {
       eventos.clear()
       daNota.clear()
       cadastros.clear()
-      Object.assign(estado, { antes: () => null, recusa_evento: null, derrubar_evento: false, segurar_evento: false, uf_atrasada: false })
+      Object.assign(estado, { antes: () => null, recusa_evento: null, derrubar_evento: false, segurar_evento: false, uf_atrasada: false, consulta: { cStat: '100', xMotivo: 'Autorizado o uso da NF-e' } })
     },
     rede: { ca: [AC_TESTE_PEM], resolver: (h: string) => todos.map((s) => s.resolver(h)).find((r) => r !== null) ?? null },
     fechar: () => Promise.all(todos.map((s) => s.fechar())),

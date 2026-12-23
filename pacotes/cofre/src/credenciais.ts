@@ -137,7 +137,9 @@ export class Credenciais {
     return comEscritorio(this.sql, ctx.escritorio_id, async (tx) => {
       const l = await this.obter(tx, ctx, e.credencial_id, true)
       const outro_sistema = e.outro_sistema ?? l.outro_sistema ?? null
-      if (l.situacao === 'ativa' && l.termo_versao === e.termo_versao && l.outro_sistema === outro_sistema && [...l.servicos_autorizados].sort().join() === [...e.servicos_autorizados].sort().join()) return publica(l)
+      const daEquipe = ctx.ator.tipo !== 'pessoa_cliente'
+      // O cliente que aceita o que a equipe já tinha vinculado não repete: o aceite passa a ser dele.
+      if (l.situacao === 'ativa' && (daEquipe || l.termo_aceito_por === 'pessoa_cliente') && l.termo_versao === e.termo_versao && l.outro_sistema === outro_sistema && [...l.servicos_autorizados].sort().join() === [...e.servicos_autorizados].sort().join()) return publica(l)
       const volta = l.situacao === 'substituida' && Boolean(l.cofre_ref)
       if (l.situacao !== 'a_vincular' && l.situacao !== 'ativa' && !volta) throw new ErroRegra('CREDENCIAL_INATIVA', `Esta credencial está ${l.situacao}. Envie o arquivo de novo.`, 'credencial_id')
       const agora = this.agora()
@@ -145,16 +147,15 @@ export class Credenciais {
       const [anterior] = l.situacao === 'ativa' ? [] : await tx`
         select * from credencial
         where situacao = 'ativa' and tipo = ${l.tipo} and coalesce(cliente_id, '') = ${l.cliente_id ?? ''} and coalesce(usuario_id, '') = ${l.usuario_id ?? ''} and coalesce(destino, '') = ${l.destino ?? ''} for update`
-      const daEquipe = ctx.ator.tipo !== 'pessoa_cliente'
       // O aceite do cliente continua valendo na troca, na restrição e no reenvio feitos pela equipe.
-      const doMesmo = tx`tipo = ${l.tipo} and cliente_id = ${l.cliente_id}`
-      const [doCliente] = l.cliente_id && daEquipe ? await tx`select servicos_autorizados, termo_versao, termo_aceito_em from credencial where ${doMesmo} and termo_aceito_por = 'pessoa_cliente' order by termo_aceito_em desc, atualizado_em desc limit 1` : []
-      if (daEquipe && (await clienteTirou(tx, l))) throw new ErroRegra('TERMO_DO_CLIENTE', 'O cliente revogou o certificado pelo app. Para voltar a usar, o próprio cliente aceita o termo no app dele.', 'credencial_id')
-      if (doCliente) {
-        const amplia = e.servicos_autorizados.some((x) => !(doCliente.servicos_autorizados as string[]).includes(x))
-        if (amplia || e.termo_versao !== doCliente.termo_versao) throw new ErroRegra('TERMO_DO_CLIENTE', 'O cliente aceitou este termo e estes serviços pelo app. A equipe pode restringir; para ampliar ou mudar o termo, o próprio cliente aceita no app dele.', amplia ? 'servicos_autorizados' : 'termo_versao')
+      const doCliente = daEquipe ? await ultimoAceiteDoCliente(tx, l) : null
+      if (daEquipe) {
+        if (await clienteTirou(tx, l)) throw new ErroRegra('TERMO_DO_CLIENTE', 'O cliente revogou o certificado pelo app. Para voltar a usar, o próprio cliente aceita o termo no app dele.', 'credencial_id')
+        const fora = foraDoAceite(doCliente, { servicos: e.servicos_autorizados, termo_versao: e.termo_versao })
+        if (fora) throw new ErroRegra('TERMO_DO_CLIENTE', 'O cliente aceitou este termo e estes serviços pelo app. A equipe pode restringir; para ampliar ou mudar o termo, o próprio cliente aceita no app dele.', fora)
       }
       const aceite = doCliente ? { por: 'pessoa_cliente', em: doCliente.termo_aceito_em } : { por: ctx.ator.tipo, em: agora }
+      const jaValia = l.situacao === 'ativa'
       if (anterior) await tx`update credencial set situacao = 'substituida', substituida_por = ${l.id} where id = ${anterior.id}`
       const [n] = await tx`
         update credencial set situacao = 'ativa', servicos_autorizados = ${e.servicos_autorizados}, termo_versao = ${e.termo_versao}, termo_aceito_em = ${aceite.em}, termo_aceito_por = ${aceite.por}, outro_sistema = ${outro_sistema ?? anterior?.outro_sistema ?? null},
@@ -166,7 +167,7 @@ export class Credenciais {
         ferramenta,
         nivel: 'executar',
         resultado: 'ok',
-        texto: `${nomeDoAtor(ctx.ator)} ${anterior ? 'trocou' : 'vinculou'} ${nome === 'certificado A1' ? 'o certificado A1' : `a credencial (${nome})`}${l.titular_nome ? ` de ${l.titular_nome}` : ''}`,
+        texto: `${nomeDoAtor(ctx.ator)} ${anterior ? 'trocou' : jaValia && !daEquipe ? 'aceitou o termo para' : 'vinculou'} ${nome === 'certificado A1' ? 'o certificado A1' : `a credencial (${nome})`}${l.titular_nome ? ` de ${l.titular_nome}` : ''}`,
         cliente_id: l.cliente_id,
         resultado_ref: l.id,
         argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, destino: l.destino, cliente_id: l.cliente_id, valido_ate: iso(l.valido_ate), servicos: e.servicos_autorizados, outro_sistema, termo: e.termo_versao, substitui: anterior?.id ?? null, ...(e.aceites?.length ? { aceites: e.aceites } : {}) },
@@ -178,40 +179,49 @@ export class Credenciais {
   /**
    * Revoga: para de valer na hora, e o arquivo é apagado sete dias depois (o banco marca a data, e nem a
    * API nem o worker a mudam). Até lá dá para desfazer. O histórico de uso fica. O cliente que revoga
-   * tira tudo o que é dele: o anterior ainda guardado para desfazer a troca, e também o que a equipe já
-   * tinha revogado, que deixa de poder voltar pela mão dela. A equipe revoga um por vez: revogar o novo que nunca funcionou não apaga o antigo.
+   * tira tudo o que é dele daquele tipo, aponte ele a credencial que apontar: a que está em uso, a anterior
+   * ainda guardada para desfazer a troca, a que espera o termo, e também o que a equipe já tinha revogado,
+   * que deixa de poder voltar pela mão dela. `tambem_revogadas` diz o que saiu além da pedida. A equipe
+   * revoga um por vez: revogar o novo que nunca funcionou não apaga o antigo.
    */
-  async revogar(ctx: ContextoExec, e: { credencial_id: string; motivo: string; ferramenta?: string }): Promise<CredencialPublica> {
+  async revogar(ctx: ContextoExec, e: { credencial_id: string; motivo: string; ferramenta?: string }): Promise<CredencialPublica & { tambem_revogadas: { credencial_id: string; situacao_anterior: string }[] }> {
     const ferramenta = e.ferramenta ?? 'credencial.revogar'
     exigirPessoa(ctx, ferramenta)
     return comEscritorio(this.sql, ctx.escritorio_id, async (tx) => {
       const l = await this.obter(tx, ctx, e.credencial_id, true)
       const doCliente = ctx.ator.tipo === 'pessoa_cliente'
       const jaRevogada = l.situacao === 'revogada'
-      if (jaRevogada && (!doCliente || l.revogada_por === 'pessoa_cliente')) return publica(l)
-      if (l.situacao === 'substituida' && !l.cofre_ref && !doCliente) throw new ErroRegra('CREDENCIAL_INATIVA', 'Esta credencial já foi trocada por outra.', 'credencial_id')
-      const [n] = await tx`update credencial set situacao = 'revogada', revogada_em = ${this.agora()}, revogada_motivo = ${e.motivo}, revogada_por = ${ctx.ator.tipo} where id = ${l.id} returning *`
-      const tambem = doCliente
-        ? await tx`update credencial set situacao = 'revogada', revogada_em = ${this.agora()}, revogada_motivo = ${e.motivo}, revogada_por = 'pessoa_cliente' where tipo = ${l.tipo} and cliente_id = ${l.cliente_id} and id <> ${l.id} and cofre_ref is not null
-            and (situacao in ('substituida', 'a_vincular') or (situacao = 'revogada' and revogada_por is distinct from 'pessoa_cliente')) returning id`
+      const jaPorEle = jaRevogada && l.revogada_por === 'pessoa_cliente'
+      const outras = doCliente
+        ? await tx`select id, situacao from credencial where tipo = ${l.tipo} and cliente_id = ${l.cliente_id} and id <> ${l.id} and cofre_ref is not null
+            and (situacao in ('ativa', 'substituida', 'a_vincular') or (situacao = 'revogada' and revogada_por is distinct from 'pessoa_cliente')) order by criado_em for update`
         : []
+      if (jaRevogada && !outras.length && (!doCliente || jaPorEle)) return { ...publica(l), tambem_revogadas: [] }
+      if (l.situacao === 'substituida' && !l.cofre_ref && !doCliente) throw new ErroRegra('CREDENCIAL_INATIVA', 'Esta credencial já foi trocada por outra.', 'credencial_id')
+      const alvos = [...(jaPorEle ? [] : [l.id as string]), ...outras.map((x) => x.id as string)]
+      const mudadas = await tx`update credencial set situacao = 'revogada', revogada_em = ${this.agora()}, revogada_motivo = ${e.motivo}, revogada_por = ${ctx.ator.tipo} where id = any(${alvos}) returning *`
+      const n = mudadas.find((x) => x.id === l.id) ?? l
+      const tambem_revogadas = outras.map((x) => ({ credencial_id: x.id as string, situacao_anterior: x.situacao as string }))
+      const apagar_em = mudadas.filter((x) => x.cofre_ref && x.apagar_em).map((x) => new Date(x.apagar_em as string)).sort((a, b) => a.getTime() - b.getTime())[0]
       await this.eventos.gravar(tx, ctx, {
         nome: 'credencial.revogar', ferramenta, nivel: 'executar', resultado: 'ok', cliente_id: l.cliente_id, resultado_ref: l.id,
         texto: `${nomeDoAtor(ctx.ator)} revogou ${NOME_DO_TIPO[l.tipo as TipoCredencial]}${l.titular_nome ? ` de ${l.titular_nome}` : ''}`,
-        argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, destino: l.destino, cliente_id: l.cliente_id, motivo: e.motivo, ...(jaRevogada ? { ja_revogada_por: l.revogada_por } : {}), ...(tambem.length ? { tambem: tambem.map((x) => x.id as string) } : {}) },
+        argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, destino: l.destino, cliente_id: l.cliente_id, motivo: e.motivo, ...(jaRevogada ? { ja_revogada_por: l.revogada_por } : {}), ...(outras.length ? { tambem: outras.map((x) => x.id as string) } : {}) },
       })
       await avisar(tx, {
         chave: `credencial-revogada:${l.id}:${this.agora().toISOString().slice(0, 16)}`, prioridade: 'alta', categoria: 'sistema', cliente_id: l.cliente_id, setor_id: null,
-        titulo: `Credencial revogada: ${l.titular_nome ?? NOME_DO_TIPO[l.tipo as TipoCredencial]}`, corpo: `As capturas que usavam esta credencial pararam. O histórico de uso foi mantido.${n!.cofre_ref && n!.apagar_em ? ` O arquivo é apagado em ${dataBr(n!.apagar_em)}; até lá dá para desfazer em Configurações, Conectores.` : ''}`,
+        titulo: `Credencial revogada: ${l.titular_nome ?? NOME_DO_TIPO[l.tipo as TipoCredencial]}`, corpo: `As capturas que usavam esta credencial pararam. O histórico de uso foi mantido.${apagar_em ? (doCliente ? ` Foi o cliente que revogou, e só ele traz de volta, no app dele, até ${dataBr(apagar_em)}, quando o arquivo é apagado. Fale com ele.` : ` O arquivo é apagado em ${dataBr(apagar_em)}; até lá dá para desfazer em Configurações, Conectores.`) : ''}`,
       })
       await avisarRevogacoesEmSerie(tx, this.agora())
-      return publica(n!)
+      return { ...publica(n), tambem_revogadas }
     })
   }
 
   /**
    * Desfaz a revogação dentro da carência, com o termo que valia. O que o cliente revogou só ele traz de
-   * volta, e isso conta como um aceite novo dele; o que a equipe revogou, o cliente ou um Administrador.
+   * volta, e isso conta como um aceite novo dele; o que a equipe revogou, o cliente ou um Administrador. O
+   * último aceite do cliente é o teto aqui também: uma credencial com mais serviços do que ele aceitou por
+   * último, ou com outro termo, não volta.
    */
   async desfazerRevogacao(ctx: ContextoExec, e: { credencial_id: string; ferramenta?: string }): Promise<CredencialPublica> {
     const ferramenta = e.ferramenta ?? 'credencial.desfazer_revogacao'
@@ -225,15 +235,18 @@ export class Credenciais {
       if (l.situacao !== 'revogada') throw new ErroRegra('CREDENCIAL_INATIVA', `Esta credencial está ${l.situacao}, e não revogada.`, 'credencial_id')
       if (!l.cofre_ref || !emDia(l.apagar_em, agora)) throw new ErroRegra('CREDENCIAL_INATIVA', 'O prazo para desfazer acabou e o arquivo foi apagado. Envie o certificado de novo.', 'credencial_id')
       if (!l.termo_aceito_em) throw new ErroRegra('CREDENCIAL_INATIVA', 'Esta credencial foi revogada antes do aceite do termo. Envie o arquivo de novo.', 'credencial_id')
-      if (!doCliente && (l.revogada_por === 'pessoa_cliente' || (await clienteTirou(tx, l)))) {
+      const tirou = l.revogada_por === 'pessoa_cliente' || (await clienteTirou(tx, l))
+      const fora = foraDoAceite(await ultimoAceiteDoCliente(tx, l), { servicos: l.servicos_autorizados, termo_versao: l.termo_versao })
+      if (doCliente && fora) throw new ErroRegra('TERMO_DO_CLIENTE', 'Este certificado voltaria com um termo diferente do último que você aceitou. Envie o arquivo de novo e aceite o termo.', 'credencial_id')
+      if (!doCliente && (tirou || fora)) {
         // A tentativa fica gravada, e o cliente sabe dela: a recusa sai depois que a transação fecha.
         await this.eventos.gravar(tx, ctx, {
           nome: 'credencial.desfazer_revogacao', ferramenta, nivel: 'executar', resultado: 'negado', cliente_id: l.cliente_id, resultado_ref: l.id,
-          texto: `${nomeDoAtor(ctx.ator)} tentou desfazer a revogação feita pelo cliente: ${NOME_DO_TIPO[l.tipo as TipoCredencial]}${l.titular_nome ? ` de ${l.titular_nome}` : ''}`,
-          argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, cliente_id: l.cliente_id, codigo: 'TERMO_DO_CLIENTE' },
+          texto: `${nomeDoAtor(ctx.ator)} tentou ${tirou ? 'desfazer a revogação feita pelo cliente' : 'trazer de volta uma credencial fora do que o cliente aceitou'}: ${NOME_DO_TIPO[l.tipo as TipoCredencial]}${l.titular_nome ? ` de ${l.titular_nome}` : ''}`,
+          argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, cliente_id: l.cliente_id, codigo: 'TERMO_DO_CLIENTE', ...(tirou ? {} : { fora_do_aceite: fora }) },
         })
-        await avisarCliente(tx, l, `credencial-tentativa:${l.id}:${agora.toISOString().slice(0, 10)}`, 'O escritório tentou voltar a usar o seu certificado', 'Você revogou este certificado, e ele continua fora de uso. Só você pode trazê-lo de volta, aqui no app.')
-        return null
+        await avisarCliente(tx, l, `credencial-tentativa:${l.id}:${agora.toISOString().slice(0, 10)}`, 'O escritório tentou voltar a usar o seu certificado', tirou ? 'Você revogou este certificado, e ele continua fora de uso. Só você pode trazê-lo de volta, aqui no app.' : 'Era um certificado antigo, com um termo diferente do último que você aceitou. Ele continua fora de uso.')
+        return { recusa: tirou ? 'Foi o cliente que revogou. Só ele desfaz, no app dele.' : 'O último aceite do cliente, no app dele, é outro: esta credencial voltaria com um serviço ou um termo que ele não aceitou. Para usar mais, o próprio cliente aceita no app.' }
       }
       if (l.valido_ate !== null && !emDia(l.valido_ate, agora)) throw new ErroRegra('CREDENCIAL_VENCIDA', 'O certificado já venceu. Envie o novo.', 'credencial_id')
       const [outra] = await tx`select 1 from credencial where situacao = 'ativa' and tipo = ${l.tipo} and coalesce(cliente_id, '') = ${l.cliente_id ?? ''} and coalesce(usuario_id, '') = ${l.usuario_id ?? ''} and coalesce(destino, '') = ${l.destino ?? ''}`
@@ -248,7 +261,7 @@ export class Credenciais {
       if (!doCliente) await avisarCliente(tx, l, `credencial-voltou:${l.id}:${agora.toISOString().slice(0, 16)}`, 'O seu certificado voltou a ser usado', 'O escritório desfez a revogação que tinha feito, com o mesmo termo de antes. Se você não concorda, revogue aqui no app.')
       return publica(n!)
     })
-    if (!r) throw new ErroRegra('TERMO_DO_CLIENTE', 'Foi o cliente que revogou. Só ele desfaz, no app dele.', 'credencial_id')
+    if ('recusa' in r) throw new ErroRegra('TERMO_DO_CLIENTE', r.recusa, 'credencial_id')
     return r
   }
 
@@ -310,6 +323,20 @@ async function clienteTirou(tx: Tx, l: Linha): Promise<boolean> {
   return Boolean(r)
 }
 
+/** O último aceite do cliente, no app, para este tipo de credencial. A restrição que a equipe fez depois conta. */
+async function ultimoAceiteDoCliente(tx: Tx, l: Linha): Promise<Linha | null> {
+  if (!l.cliente_id) return null
+  const [r] = await tx`select servicos_autorizados, termo_versao, termo_aceito_em from credencial where tipo = ${l.tipo} and cliente_id = ${l.cliente_id} and termo_aceito_por = 'pessoa_cliente' order by termo_aceito_em desc, atualizado_em desc limit 1`
+  return r ?? null
+}
+
+/** O campo que passa do último aceite do cliente, se algum passa. É a mesma conta para vincular e para desfazer. */
+function foraDoAceite(aceite: Linha | null, e: { servicos: string[]; termo_versao: string }): 'servicos_autorizados' | 'termo_versao' | null {
+  if (!aceite) return null
+  if (e.servicos.some((x) => !(aceite.servicos_autorizados as string[]).includes(x))) return 'servicos_autorizados'
+  return e.termo_versao === aceite.termo_versao ? null : 'termo_versao'
+}
+
 /** Aviso ao próprio cliente, no app dele. Quem trabalha com ele no escritório também vê. */
 async function avisarCliente(tx: Tx, l: Linha, chave: string, titulo: string, corpo: string) {
   if (!l.cliente_id) return
@@ -324,11 +351,11 @@ async function avisarCliente(tx: Tx, l: Linha, chave: string, titulo: string, co
  * ficam abaixo do alarme da série, e quem revoga pela API tomada não manda aviso nenhum.
  */
 export async function avisarNaCarencia(tx: Tx, agora: Date) {
-  const linhas = await tx`select id, tipo, cliente_id, titular_nome, apagar_em from credencial where situacao = 'revogada' and cofre_ref is not null and termo_aceito_em is not null and apagar_em > ${agora} order by apagar_em limit 200`
+  const linhas = await tx`select id, tipo, cliente_id, titular_nome, apagar_em, revogada_por from credencial where situacao = 'revogada' and cofre_ref is not null and termo_aceito_em is not null and apagar_em > ${agora} order by apagar_em limit 200`
   for (const l of linhas)
     await avisar(tx, {
       chave: `credencial-na-carencia:${l.id as string}:${new Date(l.apagar_em as string).toISOString().slice(0, 10)}`, prioridade: 'alta', categoria: 'sistema', cliente_id: l.cliente_id as string | null, setor_id: null,
-      titulo: `Certificado fora de uso, a apagar em ${dataBr(l.apagar_em)}: ${(l.titular_nome as string | null) ?? NOME_DO_TIPO[l.tipo as TipoCredencial]}`, corpo: 'Se a revogação não foi de propósito, desfaça em Configurações, Conectores antes dessa data.',
+      titulo: `Certificado fora de uso, a apagar em ${dataBr(l.apagar_em)}: ${(l.titular_nome as string | null) ?? NOME_DO_TIPO[l.tipo as TipoCredencial]}`, corpo: l.revogada_por === 'pessoa_cliente' ? 'Foi o cliente que revogou, no app dele, e só ele traz de volta antes dessa data. Se você ainda precisa do certificado, fale com ele.' : 'Se a revogação não foi de propósito, desfaça em Configurações, Conectores antes dessa data.',
     })
 }
 
@@ -337,11 +364,11 @@ export async function avisarNaCarencia(tx: Tx, agora: Date) {
  * revoga avisa; a ronda do worker confere de novo pelas datas do banco, para o aviso não depender da API.
  */
 export async function avisarRevogacoesEmSerie(tx: Tx, agora: Date) {
-  const [r] = await tx`select count(distinct (tipo, coalesce(cliente_id, ''), coalesce(destino, '')))::int as n, min(apagar_em) as primeira from credencial where situacao = 'revogada' and cofre_ref is not null and apagar_em > ${new Date(agora.getTime() + 6 * 86_400_000)}`
+  const [r] = await tx`select count(distinct (tipo, coalesce(cliente_id, ''), coalesce(destino, '')))::int as n, min(apagar_em) as primeira, bool_or(revogada_por = 'pessoa_cliente') as por_cliente from credencial where situacao = 'revogada' and cofre_ref is not null and apagar_em > ${new Date(agora.getTime() + 6 * 86_400_000)}`
   if (r!.n < REVOGACOES_EM_SERIE) return
   await avisar(tx, {
     chave: `credenciais-revogadas-em-serie:${agora.toISOString().slice(0, 10)}`, prioridade: 'urgente', categoria: 'sistema', cliente_id: null, setor_id: null,
-    titulo: `${r!.n} credenciais revogadas em um dia`, corpo: `Se não foi de propósito, desfaça em Configurações, Conectores até ${dataBr(r!.primeira)}, quando os arquivos começam a ser apagados, e troque as senhas de quem administra o escritório.`,
+    titulo: `${r!.n} credenciais revogadas em um dia`, corpo: `Se não foi de propósito, desfaça em Configurações, Conectores até ${dataBr(r!.primeira)}, quando os arquivos começam a ser apagados, e troque as senhas de quem administra o escritório.${r!.por_cliente ? ' As que o próprio cliente revogou, só ele traz de volta.' : ''}`,
   })
 }
 

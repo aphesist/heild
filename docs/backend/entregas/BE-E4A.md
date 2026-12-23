@@ -70,9 +70,9 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 
 | Suíte | Testes |
 | --- | --- |
-| Cofre | 66 |
-| Conectores | 80 |
-| Notas | 88 |
+| Cofre | 71 |
+| Conectores | 82 |
+| Notas | 95 |
 | API (com 13 novos, 12 deles de ponta a ponta) | 169, mais 2 que só rodam na nuvem |
 | Motor (B2), com 4 novos | 42 |
 | Integrantes (B3), sem mudança | 78 |
@@ -175,6 +175,32 @@ O teste do A1 achou um defeito antigo no motor, também corrigido: editar o cart
 
 **O que a pergunta do M2 não pega.** A SEFAZ da UF recebe o evento do Ambiente Nacional com atraso. Uma manifestação feita por outro programa instantes antes pode não aparecer ainda, e a nossa sai. Depois, a distribuição traz as duas e a nota mostra a que foi registrada por último.
 
+### Quinta revisão
+
+| # | Achado | O que foi feito | Teste |
+| --- | --- | --- | --- |
+| G1 | Desfazer a revogação trazia de volta uma credencial com mais serviços do que o cliente aceitou por último | A conferência com o último aceite do cliente é uma só, e vale para vincular e para desfazer. Fora dele, `TERMO_DO_CLIENTE`, com registro e aviso ao cliente. Nem o próprio cliente desfaz acima dele: envia de novo e aceita | `cofre/testes/seguranca.test.ts` |
+| G2 | O contrário que já estava no banco não impedia o envio | A capacidade ganhou `impedimento`, perguntado na posse e de novo logo antes de sair. Com outra conclusiva em `nota` ou `nota_evento`, `RECUSADO` com o mesmo código da SEFAZ | `conectores/testes/seguranca.test.ts`, `notas/testes/ferramentas.test.ts` |
+| G3 | O 573 gravava a hora da resposta como se fosse a do registro | Fica sem data. Quando o evento vem pela distribuição, a data e o protocolo entram uma vez (o banco não deixa mudar depois), e a manifestação da nota é refeita a partir de `nota_evento`. Evento sem data não vence um datado | `notas/testes/ferramentas.test.ts` |
+| G4 | Conclusiva assinada por outra filial, ou evento que não se lia, passava por "não há nada" | Toda conclusiva da nota conta: só o destinatário manifesta. Evento sem tipo ou sem autor é `ESQUEMA_EXTERNO`, e nada sai | Mesma suíte |
+| G5 | Uma recusa qualquer da consulta contava como contrário já visto | Só passa por cima a recusa formada por conclusivas (`2102xx`). O código visto fica em `resolucao.recusa_vista`, e é o worker que compara. Outra recusa repetida (a nota não consta, foi cancelada) encerra a dúvida sem enviar | As duas suítes |
+| G6 | A nota com envio em dúvida saía do alarme do prazo | Aviso diário das dúvidas a 10 dias do prazo, e semanal depois dele. A data aparece na frase da nota e em `manifestacoes_em_duvida` | `notas/testes/ferramentas.test.ts` |
+| G7 | O cliente que revogava por um id antigo deixava em uso a credencial atual | Sai tudo daquele tipo, inclusive a ativa e a que espera o termo. A resposta traz `tambem_revogadas` | `cofre/testes/seguranca.test.ts` |
+| G8 | O aviso mandava o Administrador desfazer o que só o cliente desfaz | Texto próprio na revogação, na carência e na série. O aviso interno que o cliente também vê é da fundação, e está com a BE-SYNC | Mesma suíte |
+| G9 | Trocar de ambiente com captura em andamento, e com sobras do ambiente anterior | `CAPTURA_EM_ANDAMENTO` enquanto houver captura ou busca de lacuna. A troca zera cursor, posse, datas e trechos sem consulta, e fecha as lacunas. Só fica a espera que o órgão pediu, para a troca não servir de atalho | `conectores/testes/seguranca.test.ts` |
+| G10 | Habilitar NF-e sem dizer o ambiente punha a captura no de teste, sem alarde | No conector que já nasce ligado, `ambiente` é obrigatório. No de teste, `captura.saude`, `perfil_captura.obter` e `notas.verificar_completude` dizem isso | `conectores` e `notas` |
+| G11 | A API podia trocar o conector ou o ambiente direto no banco | Gatilho: o conector nunca muda; o ambiente, só enquanto não houver documento nem envio | `conectores/testes/seguranca.test.ts` |
+| G12 | O aceite do cliente igual ao da equipe não ficava registrado | Fica: passa a ser dele, com evento, e vale como teto | `cofre/testes/seguranca.test.ts` |
+| G13 | A faxina podia apagar o que voltou a valer depois da lista | Prende a linha e confere de novo antes de apagar | Mesma suíte |
+| G14 | Um depósito tomado pode desistir de uma credencial recém-enviada | **Declarado, sem correção.** Só alcança a que ainda não tem termo, na primeira hora, e quem perde é o envio: a pessoa manda o arquivo de novo | — |
+| G15 | Nota cancelada na SEFAZ ainda recebia a conclusiva | A consulta devolve a situação. Cancelada ou denegada: recusado, com o código dela | `notas/testes/ferramentas.test.ts` |
+| — | "Não reconhece" podia ser tomado pelo desconhecimento registrado | A frase do prazo perdido e a resposta de `nota.marcar_nao_reconhecida` dizem que a marcação não é enviada à SEFAZ | Mesma suíte |
+
+**Proposta para a fila do motor (`pacotes/processos/src/fila.ts`, não mexi).** Com a SEFAZ do estado fora do ar por alguns minutos, as quatro repetições do passo acabam em pouco mais de um minuto, a execução falha e o efeito fica `reservado`. Nada saiu e nada se perde, mas alguém precisa pedir o cartão de novo, e o prazo corre. Duas saídas, a combinar com a BE-SYNC:
+
+1. **Recomendada:** quando o erro é `INDISPONIVEL` e nada saiu, o passo volta com espera maior (5, 15 e 60 minutos, depois de hora em hora) até o prazo do ato, que o procedimento informa.
+2. Mais simples: a execução falha como hoje, e o aviso da falha leva a data-limite da nota.
+
 ### O que cada processo pode, e o que resta
 
 | Processo | Token do cofre | Papel no banco | O que um atacante com o ambiente dele consegue |
@@ -193,6 +219,8 @@ O teste do A1 achou um defeito antigo no motor, também corrigido: editar o cart
 - As duas metades do cofre também gravam na cadeia de eventos do escritório, cada uma só o evento dela (`credencial.usar` e `credencial.receber`).
 - A API recebe os webhooks, e por isso inclui em `conexao_item`, só na capacidade que o catálogo diz ter um. Quando houver um conector assim, uma API tomada inclui nele o que quiser. Nota da SEFAZ, não.
 - Na carência, o arquivo revogado ainda existe. É o preço de poder desfazer.
+- Quem toma a API lê o código da recusa e pode gravá-lo em `resolucao.recusa_vista`, como se uma pessoa tivesse visto. O envio ainda depende do cartão, da justificativa e do evento que a pessoa aprovou.
+- Quem toma o depósito pode desistir de uma credencial que chegou há menos de uma hora e ainda não tem termo (G14).
 
 **Selo da decisão, combinado com a BE-MCP.** Um HMAC obrigaria o cofre a guardar o segredo de quem aprova. A assinatura é Ed25519: a API assina a decisão com a chave privada (`HEILD_CARTAO_CHAVE_PRIVADA`) na coluna `selo_decisao`, e o cofre confere só com a pública. A conferência no cofre está pronta e testada (`pacotes/cofre/src/selo.ts`), desligada até a API assinar. O resto entra neste PR depois do #58, que ainda muda os dois pontos em que a decisão é gravada:
 
@@ -279,17 +307,17 @@ Os endereços da distribuição, dos eventos e da consulta de protocolo (12 auto
 
 - Cada NF-e em que o cliente é o destinatário mostra a data-limite e os dias que faltam. `nota.listar_sem_conclusao` traz primeiro a que vence antes.
 - A 30 dias vira pendência em `captura.saude`, com aviso semanal. A 10 dias é urgente, com aviso diário.
-- `nota.marcar_nao_reconhecida` anota que o cliente não reconhece a operação. A nota fica à vista até alguém registrar o desconhecimento, que continua pedindo cartão: urgente enquanto há prazo, e depois como "prazo perdido: procure a SEFAZ".
+- `nota.marcar_nao_reconhecida` anota que o cliente não reconhece a operação. A nota fica à vista até alguém registrar o desconhecimento, que continua pedindo cartão: urgente enquanto há prazo, e depois como "prazo perdido: procure a SEFAZ". A marcação fica só na Heild, e a tela diz isso.
 - Vencido o prazo, não se oferece cartão: a resposta manda procurar a SEFAZ do estado. Se a recusa vier dela (596), é resposta de negócio, sem fila morta.
 
 ### Manifestação enviada e sem resposta
 
-Se a resposta se perde, a nota aparece em `captura.saude` como "enviada, aguardando confirmação pela distribuição". Ela se resolve quando o evento volta pela distribuição ou na consulta de protocolo. Depois de 24 horas, uma pessoa é chamada. Para conferir à mão:
+Se a resposta se perde, a nota aparece em `captura.saude` como "enviada, aguardando confirmação pela distribuição", com a data do prazo, que continua correndo: a 10 dias dele, o aviso é diário. Ela se resolve quando o evento volta pela distribuição ou na consulta de protocolo. Depois de 24 horas, uma pessoa é chamada. Para conferir à mão:
 
 1. No portal nacional da NF-e, abrir a consulta completa da nota pela chave de acesso, com o certificado do cliente.
 2. Ver, nos eventos da nota, se a manifestação está lá.
 3. Está: `rotina.reprocessar` com `saiu: { protocolo }`, os 15 algarismos do protocolo **do evento**, e não os da autorização da nota. O envio não sai de novo. Ele conclui quando a SEFAZ mostrar o evento, na consulta ou pela distribuição; até lá, `captura.saude` mostra o protocolo e quem informou.
-4. Não está: `rotina.reprocessar` com `confirmo_que_nao_saiu: true`. O envio volta à fila e consulta a SEFAZ antes de repetir. Se ela responder que há outra manifestação, o envio para de novo. `conector.ver` mostra qual é, a data e um `codigo_externo`: para passar por cima, repetir a ordem com esse código em `recusa_vista`.
+4. Não está: `rotina.reprocessar` com `confirmo_que_nao_saiu: true`. O envio volta à fila e consulta a SEFAZ antes de repetir. Se ela responder que há outra manifestação, o envio para de novo. `conector.ver` mostra qual é, a data e um `codigo_externo`: para passar por cima, repetir a ordem com esse código em `recusa_vista`. Se a recusa for outra (a nota não consta, foi cancelada), repetir com o código encerra a dúvida e nada sai.
 
 ## Sem fonte oficial, a confirmar no ensaio
 
@@ -340,7 +368,7 @@ Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor naci
 
 - **E2 (documentos):** `conectoresDeNotas({ depositar })` entrega o XML original para guardar. Até lá, ele fica em `conexao_item` e `documento_id` fica nulo.
 - **Tela de conectores:** ao repetir um envio recusado, mostrar o texto da recusa e mandar o `codigo_externo` dela em `recusa_vista`.
-- **App do cliente:** mostrar o aceite da manifestação conclusiva em separado, com o texto de `credencial.listar_minhas`.
+- **App do cliente:** ao revogar, dizer o que mais saiu (`tambem_revogadas`). E mostrar o aceite da manifestação conclusiva em separado, com o texto de `credencial.listar_minhas`.
 - **Conectores novos:** definir com `definirConector`, sempre com `a_confirmar`, e somar à lista de `extensaoConectores` no worker, em `b2.ts` e em `servidor/src/cofre/servico.ts` (a lista de hosts do cofre sai dali).
 - **Dados abertos (#59):** `extensaoNotas({ fonte_aberta })` responde à consulta de CNPJ antes da fonte paga. `cadastro.consultar_cnpj` fica aqui, por decisão da coordenação, e o `consultarBase` do #59 entra em `fonte_aberta`. Se dois pacotes registrarem o mesmo nome, a API não sobe e o CI falha, dizendo quais são.
 - **Eventos para reagir:** `captura.documento.receber` (um por lote) e `nota.cancelar`.
@@ -376,6 +404,7 @@ Precisa de: um cliente de cada escritório do piloto que aceite, o A1 de cada um
 
 ## O que falta
 
+- Decidir com a BE-SYNC a espera da fila quando a SEFAZ do estado está fora do ar (proposta na quinta revisão).
 - O ensaio real, e com ele a confirmação do CT-e, do ADN e do SERPRO.
 - Aprovar o texto do aceite da manifestação conclusiva que o cliente dá no app (`ACEITE_CONCLUSIVA`, em `conectores/src/ferramentas.ts`). É proposta nossa.
 - Retificar a manifestação. A NT 2020.001 aceita duas de cada tipo e vale a última; aqui, depois da primeira conclusiva, a ferramenta recusa a segunda.

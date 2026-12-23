@@ -450,12 +450,17 @@ export class Cofre {
     })
     let n = 0
     for (const a of alvos) {
-      const ref = await comEscritorio(this.#o.sql, a.escritorio_id, async (tx) => (await tx`select cofre_ref from credencial where id = ${a.credencial_id}`)[0]?.cofre_ref as string | undefined)
-      if (!ref) continue
-      // O arquivo apagado é sempre o da própria credencial, diga a linha o que disser.
-      await this.#o.guarda.apagar(refDe(a.escritorio_id, a.credencial_id))
-      await comEscritorio(this.#o.sql, a.escritorio_id, (tx) => tx`update credencial set cofre_ref = null, situacao = case when situacao = 'a_vincular' then 'revogada' else situacao end where id = ${a.credencial_id}`)
-      n++
+      n += await comEscritorio(this.#o.sql, a.escritorio_id, async (tx) => {
+        // Entre a lista e agora ela pode ter sido aceita, ou a troca desfeita: com a linha presa, confere de novo.
+        const [l] = await tx`
+          select 1 from credencial where id = ${a.credencial_id} and cofre_ref is not null
+            and (situacao = 'a_vincular' or (situacao in ('revogada', 'vencida', 'substituida') and apagar_em <= ${this.agora()})) for update`
+        if (!l) return 0
+        // O arquivo apagado é sempre o da própria credencial, diga a linha o que disser.
+        await this.#o.guarda.apagar(refDe(a.escritorio_id, a.credencial_id))
+        await tx`update credencial set cofre_ref = null, situacao = case when situacao = 'a_vincular' then 'revogada' else situacao end where id = ${a.credencial_id}`
+        return 1
+      })
     }
     return n
   }

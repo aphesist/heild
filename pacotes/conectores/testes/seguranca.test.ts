@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { comEscritorio, comPapel, PAPEL_ESCRITA, type ContextoExec } from '@heild/processos'
 import { rondaDoEscritorio } from '../src/ronda.ts'
-import { captura, definirConector, politicaDe, type ErroConector } from '../src/index.ts'
+import { captura, definirConector, envio, ErroConector, politicaDe, type Envio } from '../src/index.ts'
 import type { PedidoRecebido, RespostaSimulada } from '../../cofre/testes/a1.ts'
 import { alvoDe, cartao, comA1, comPago, cursor, fila_unica, incerto, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
 
@@ -426,12 +426,87 @@ describe('quarta revisão', () => {
       const h = (await x.c.habilitar(admin, { conector: 'pago', aceita_termo: true })) as { id: string }
       expect(h).toMatchObject({ ambiente: 'teste' })
       await a.sql`insert into conexao_cursor (escritorio_id, conexao_id, capacidade, alvo, cursor) values (${s.esc}, ${h.id}, 'recebidas', '-', '{"n":9}') on conflict (escritorio_id, conexao_id, capacidade, alvo) do update set cursor = excluded.cursor`
+      await a.sql`insert into conexao_lacuna (escritorio_id, conexao_id, capacidade, alvo, de, ate, proximo, motivo) values (${s.esc}, ${h.id}, 'recebidas', '-', 1, 5, 5, 'pagina_perdida')`
+      const trocar = () => x.c.habilitar(admin, { conector: 'pago', ambiente: 'producao', aceita_termo: true })
+      // Com uma captura (ou uma busca de lacuna) em andamento, o que ela trouxer é do outro ambiente: espera.
+      const espera = new Date(Date.now() + 30 * 60_000)
+      await a.sql`update conexao_cursor set execucao_id = 'e-1', em_execucao_ate = ${new Date(Date.now() + 60_000)}, pagina_em_voo = true, primeira_consulta_em = now(), ultima_consulta_em = now(), ultimo_sucesso_em = now(), buracos = '[{"de":"2026-01-01","ate":"2026-02-01"}]', nao_antes_de = ${espera} where conexao_id = ${h.id}`
+      expect(await codigo(trocar())).toBe('CAPTURA_EM_ANDAMENTO')
+      await a.sql`update conexao_cursor set em_execucao_ate = now() - interval '1 minute' where conexao_id = ${h.id}`
+      await a.sql`update conexao_lacuna set em_execucao_ate = now() + interval '1 minute' where conexao_id = ${h.id}`
+      expect(await codigo(trocar())).toBe('CAPTURA_EM_ANDAMENTO')
+      expect((await a.sql`select ambiente from conexao where id = ${h.id}`)[0]).toEqual({ ambiente: 'teste' })
+      await a.sql`update conexao_lacuna set em_execucao_ate = null where conexao_id = ${h.id}`
       // Repetir sem dizer o ambiente não troca o que está ligado.
-      expect(await x.c.habilitar(admin, { conector: 'pago', ambiente: 'producao', aceita_termo: true })).toMatchObject({ id: h.id, ambiente: 'producao' })
-      expect(await a.sql`select cursor from conexao_cursor where conexao_id = ${h.id}`).toEqual([{ cursor: {} }])
+      expect(await trocar()).toMatchObject({ id: h.id, ambiente: 'producao' })
+      // O processo que tinha a vez não é mais o dono, e nada do outro ambiente sobra; a espera do órgão continua.
+      expect(await a.sql`select cursor, execucao_id, pagina_em_voo, primeira_consulta_em, ultima_consulta_em, ultimo_sucesso_em, buracos, nao_antes_de, proxima_em from conexao_cursor where conexao_id = ${h.id}`).toEqual([{ cursor: {}, execucao_id: null, pagina_em_voo: false, primeira_consulta_em: null, ultima_consulta_em: null, ultimo_sucesso_em: null, buracos: [], nao_antes_de: espera, proxima_em: espera }])
+      expect(await a.sql`select situacao from conexao_lacuna where conexao_id = ${h.id}`).toEqual([{ situacao: 'fechada' }])
+      // O banco não deixa a API trocar o conector da conexão; o ambiente, só até o primeiro envio.
+      const pelaApi = (texto: string) => comEscritorio(comPapel(a.sql, PAPEL_ESCRITA), s.esc, (tx) => tx.unsafe(texto)).then((r) => r.count, (e: { code: string }) => e.code)
+      expect(await pelaApi(`update conexao set conector_id = 'orgao' where id = '${h.id}'`)).toBe('42501')
+      expect(await pelaApi(`update conexao set ambiente = 'teste' where id = '${h.id}'`)).toBe(1)
+      expect(await pelaApi(`update conexao set ambiente = 'producao' where id = '${h.id}'`)).toBe(1)
       expect(await x.c.habilitar(admin, { conector: 'pago', aceita_termo: true })).toMatchObject({ ambiente: 'producao' })
       await a.sql`insert into conexao_execucao (escritorio_id, conexao_id, conector_id, capacidade, tipo, situacao, chave, entrada, versao_adaptador) values (${s.esc}, ${h.id}, 'pago', 'enviar', 'envio', 'ok', 'k-1', '{}', '1')`
       expect(await codigo(x.c.habilitar(admin, { conector: 'pago', ambiente: 'teste', aceita_termo: true }))).toBe('AMBIENTE_EM_USO')
+      expect(await pelaApi(`update conexao set ambiente = 'teste' where id = '${h.id}'`)).toBe('42501')
+    } finally {
+      await x.parar()
+    }
+  })
+
+  it('o que nasce ligado só muda de ambiente quando a pessoa diz qual', async () => {
+    await comA1(a, s, admin)
+    await expect(a.c.habilitar(admin, { conector: 'orgao', aceita_termo: true })).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA', message: expect.stringContaining('já funciona sem habilitar, em produção') })
+    expect(await a.sql`select ambiente from conexao where escritorio_id = ${s.esc} and conector_id = 'orgao'`).toEqual([{ ambiente: 'producao' }])
+  })
+
+  /** Um envio com contrário: o banco diz o que já há (`noBanco`), e o órgão, o que ele tem (`noOrgao`). */
+  it('o contrário que o banco já tem impede o envio, na posse e logo antes de sair; só a recusa vista por uma pessoa abre caminho', async () => {
+    let [noBanco, noOrgao] = [null as string | null, null as string | null]
+    let aoPerguntar = () => {}
+    let saidas = 0
+    const contrario = envio({
+      ...(pago.capacidades.enviar as Envio), nome: 'contrario', excludentes: (e: { id: string }) => [`${e.id}:a`, `${e.id}:b`], chave: (e: { id: string }) => `${e.id}:a`,
+      impedimento: () => Promise.resolve(noBanco ? new ErroConector('RECUSADO', 'Já há outro.', { codigo_externo: noBanco }) : null),
+      recusaVencivel: (c: string) => c.startsWith('C'),
+      consultar: () => { aoPerguntar(); return noOrgao ? Promise.reject(new ErroConector('RECUSADO', 'O órgão recusou.', { codigo_externo: noOrgao })) : Promise.resolve(null) },
+      executar: () => Promise.resolve({ recibo: `r-${++saidas}` }),
+    } as never)
+    const x = await montar(m, { conectores: [definirConector({ ...pago, capacidades: { ...pago.capacidades, contrario } })] })
+    try {
+      const h = await comPago(x, s, admin)
+      const linha = async (id: string) => (await a.sql`select situacao, pode_ter_saido, codigo_externo, resolucao from conexao_execucao where id = ${id}`)[0]!
+      const pedir = (id: string) => x.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'contrario', cliente_id: s.cliente, entrada: { id } }, admin)
+      noBanco = 'C1'
+      expect(await codigo(pedir('p-1'))).toBe('RECUSADO')
+      // Chega pela captura enquanto o órgão é perguntado.
+      noBanco = null
+      aoPerguntar = () => void (noBanco = 'C1')
+      expect(await codigo(pedir('p-2'))).toBe('RECUSADO')
+      expect(saidas).toBe(0)
+      aoPerguntar = () => {}
+      const duvida = async (chave: string, resolucao: object | null, codigo_externo: string | null = null) =>
+        (await a.sql`insert into conexao_execucao (escritorio_id, conexao_id, conector_id, capacidade, tipo, situacao, chave, cliente_id, entrada, versao_adaptador, pode_ter_saido, proxima_em, resolucao, erro_codigo, erro_texto, codigo_externo)
+          values (${s.esc}, ${h.id}, 'pago', 'contrario', 'envio', 'na_fila', ${`${chave}:a`}, ${s.cliente}, ${a.sql.json({ id: chave })}, '1', true, now(), ${resolucao ? a.sql.json(resolucao as never) : null}, ${codigo_externo ? 'RECUSADO' : null}, 'O órgão recusou.', ${codigo_externo}) returning id`)[0]!.id as string
+      const rodar = async (id: string) => { await x.c.pedido({ escritorio_id: s.esc, execucao_id: id }); return linha(id) }
+      // A API tomada só diz "não saiu": sem a recusa que viu, nada passa por cima, nem no banco nem no órgão.
+      const crua = await duvida('p-3', { saiu: false }, 'C1')
+      expect(await rodar(crua)).toMatchObject({ situacao: 'em_duvida', codigo_externo: 'C1' })
+      noBanco = null
+      noOrgao = 'C1'
+      expect(await rodar(await duvida('p-4', { saiu: false }, 'C1'))).toMatchObject({ situacao: 'em_duvida', codigo_externo: 'C1' })
+      expect(saidas).toBe(0)
+      // A pessoa viu exatamente esta: vale para os dois lados.
+      noBanco = 'C1'
+      expect(await rodar(await duvida('p-5', { saiu: false, recusa_vista: 'C1' }, 'C1'))).toMatchObject({ situacao: 'ok' })
+      expect(saidas).toBe(1)
+      // Recusa que não é um registro contrário nunca vira envio: vista por uma pessoa, encerra a dúvida.
+      noBanco = null
+      noOrgao = '217'
+      expect(await rodar(await duvida('p-6', { saiu: false, recusa_vista: '217' }, '217'))).toMatchObject({ pode_ter_saido: false, codigo_externo: '217' })
+      expect(saidas).toBe(1)
     } finally {
       await x.parar()
     }

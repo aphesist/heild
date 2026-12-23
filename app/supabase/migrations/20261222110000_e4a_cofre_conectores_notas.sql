@@ -532,8 +532,8 @@ grant update (nao_reconhecida_em, nao_reconhecida_por) on public.nota to api_exe
 grant update (avisos_enviados) on public.credencial to worker_executor;
 grant update on public.conexao_item to worker_executor;
 grant insert, update on public.nota to worker_executor;
--- O evento de uma nota não muda depois de gravado.
-grant insert on public.nota_evento to worker_executor;
+-- O evento de uma nota não muda depois de gravado; o que entrou sem data ganha a do órgão, uma vez (gatilho).
+grant insert, update (registrado_em, protocolo, descricao, item_id) on public.nota_evento to worker_executor;
 
 grant select on public.credencial to cofre_executor;
 grant update (situacao, cofre_ref, ultimo_uso_em, usos, confirmada_em) on public.credencial to cofre_executor;
@@ -637,6 +637,30 @@ begin
   raise exception 'A API só devolve à fila o documento que parou (%).', old.id using errcode = '42501';
 end $$;
 create trigger da_api before insert or update on public.conexao_item for each row execute function public.conexao_item_da_api();
+
+-- O conector de uma conexão não muda, e o ambiente só muda enquanto ela não trouxe documento nem fez envio:
+-- a numeração de um ambiente seria tomada pela do outro, e um envio de ensaio sairia valendo.
+create or replace function public.conexao_ambiente_fixo() returns trigger language plpgsql as $$
+begin
+  if new.conector_id <> old.conector_id then raise exception 'O conector de uma conexão não muda (%).', old.id using errcode = '42501'; end if;
+  if new.ambiente <> old.ambiente and (
+    exists (select 1 from public.conexao_item i where i.escritorio_id = old.escritorio_id and i.conexao_id = old.id)
+    or exists (select 1 from public.conexao_execucao e where e.escritorio_id = old.escritorio_id and e.conexao_id = old.id and e.tipo = 'envio')) then
+    raise exception 'A conexão já tem documento ou envio: o ambiente não muda (%).', old.id using errcode = '42501';
+  end if;
+  return new;
+end $$;
+create trigger ambiente_fixo before update of conector_id, ambiente on public.conexao for each row execute function public.conexao_ambiente_fixo();
+
+create or replace function public.nota_evento_so_completa() returns trigger language plpgsql as $$
+begin
+  if old.registrado_em is not null or new.registrado_em is null
+    or (to_jsonb(new) - array['registrado_em','protocolo','descricao','item_id']) <> (to_jsonb(old) - array['registrado_em','protocolo','descricao','item_id']) then
+    raise exception 'O evento de uma nota não muda depois de gravado (%).', old.id using errcode = '42501';
+  end if;
+  return new;
+end $$;
+create trigger so_completa before update on public.nota_evento for each row execute function public.nota_evento_so_completa();
 
 -- 5. Funções do worker e do cofre ---------------------------------------------------------------------
 

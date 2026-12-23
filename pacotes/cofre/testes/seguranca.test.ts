@@ -10,7 +10,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { SignedXml } from 'xml-crypto'
 import { comEscritorio, comPapel, hashDe, PAPEL_COFRE, PAPEL_DEPOSITO, PAPEL_ESCRITA, PAPEL_WORKER, type ContextoExec, type Sql } from '@heild/processos'
-import { atenderUso, chamadorDoToken, CHAMADORES, Cofre, cofreDoAmbiente, CofreRemoto, conferirTokens, GuardaPasta, KmsAws, KmsLocal, AdministracaoAws, chaveDoSelo, redeDoAmbiente, selarDecisao, seloConfere, type ErroCofre, type EventoNfe, type PedidoUso } from '../src/index.ts'
+import { atenderUso, avisarNaCarencia, chamadorDoToken, CHAMADORES, Cofre, cofreDoAmbiente, CofreRemoto, conferirTokens, GuardaPasta, KmsAws, KmsLocal, AdministracaoAws, chaveDoSelo, redeDoAmbiente, selarDecisao, seloConfere, type ErroCofre, type EventoNfe, type PedidoUso } from '../src/index.ts'
 import { cifrar, decifrar } from '../src/envelope.ts'
 import { examinarPfx } from '../src/pfx-exame.ts'
 import { abrirPfx } from '../src/pfx.ts'
@@ -834,6 +834,66 @@ describe('terceira revisão: revogar para na hora, apagar espera sete dias', () 
     expect(await m.credenciais.desfazerRevogacao(admin, { credencial_id: doOutro })).toMatchObject({ situacao: 'ativa' })
   })
 
+  const servicosDe = (m: Montado, ctx: ContextoExec, credencial_id: string, servicos: string[]) => m.credenciais.vincular(ctx, { credencial_id, servicos_autorizados: servicos as never, termo_versao: 'v1' })
+  const outroA1 = async (m: Montado, ctx: ContextoExec) => {
+    const a1 = gerarA1({ cnpj: s.cnpj })
+    return (await m.cofre.depositar(ctx, { tipo: 'a1_cliente', cliente_id: s.cliente, pfx: a1.pfx, senha: a1.senha })).id
+  }
+
+  it('desfazer não passa do último aceite do cliente: a antiga, com mais serviços, não volta', async () => {
+    const m = montar()
+    const daEquipe = await outroA1(m, admin)
+    await servicosDe(m, admin, daEquipe, ['captura', 'manifestacao_conclusiva'])
+    const doApp = await outroA1(m, doCliente(s))
+    await servicosDe(m, doCliente(s), doApp, ['captura'])
+    for (const id of [daEquipe, doApp]) await m.credenciais.revogar(admin, { credencial_id: id, motivo: 'troca' })
+    expect(await codigo(m.credenciais.desfazerRevogacao(admin, { credencial_id: daEquipe }))).toBe('TERMO_DO_CLIENTE')
+    expect((await sql`select situacao from credencial where id = ${daEquipe}`)[0]).toEqual({ situacao: 'revogada' })
+    expect((await sql`select resultado, texto, argumentos_resumo from evento where escritorio_id = ${s.esc} and nome = 'credencial.desfazer_revogacao'`)[0]).toMatchObject({ resultado: 'negado', texto: expect.stringContaining('fora do que o cliente aceitou'), argumentos_resumo: { fora_do_aceite: 'servicos_autorizados' } })
+    expect(await avisosAoCliente()).toMatchObject([{ corpo: expect.stringContaining('termo diferente do último que você aceitou') }])
+    // Nem pela mão do cliente ela volta sem um aceite novo; a que ele aceitou volta para os dois.
+    expect(await codigo(m.credenciais.desfazerRevogacao(doCliente(s), { credencial_id: daEquipe }))).toBe('TERMO_DO_CLIENTE')
+    expect(await m.credenciais.desfazerRevogacao(admin, { credencial_id: doApp })).toMatchObject({ situacao: 'ativa', servicos_autorizados: ['captura'] })
+  })
+
+  it('o cliente que revoga por um id antigo tira tudo o que é dele, inclusive o que está em uso, e fica sabendo', async () => {
+    const m = montar()
+    const antiga = await outroA1(m, doCliente(s))
+    await servicosDe(m, doCliente(s), antiga, ['captura'])
+    expect(await m.credenciais.revogar(doCliente(s), { credencial_id: antiga, motivo: 'x' })).toMatchObject({ tambem_revogadas: [] })
+    const emUso = await outroA1(m, doCliente(s))
+    await servicosDe(m, doCliente(s), emUso, ['captura'])
+    const esperando = await outroA1(m, admin)
+    const r = await m.credenciais.revogar(doCliente(s), { credencial_id: antiga, motivo: 'não quero mais' })
+    expect(r.tambem_revogadas).toEqual([{ credencial_id: emUso, situacao_anterior: 'ativa' }, { credencial_id: esperando, situacao_anterior: 'a_vincular' }])
+    expect(await sql`select distinct situacao, revogada_por from credencial where escritorio_id = ${s.esc} and tipo = 'a1_cliente'`).toEqual([{ situacao: 'revogada', revogada_por: 'pessoa_cliente' }])
+    expect(await codigo(m.usar(naSefaz(emUso)))).toBe('CREDENCIAL_REVOGADA')
+    // Quem recebe o aviso no escritório não pode desfazer, e o texto não manda.
+    const [aviso] = await sql`select corpo from notificacao where escritorio_id = ${s.esc} and id like 'credencial-revogada:%' order by criado_em desc limit 1`
+    expect(aviso!.corpo).toMatch(/só ele traz de volta/)
+    await comEscritorio(sql, s.esc, (tx) => avisarNaCarencia(tx, new Date()))
+    const carencia = await avisosDe('credencial-na-carencia')
+    expect(carencia.length).toBeGreaterThan(0)
+    for (const x of carencia) expect(x.corpo).toMatch(/só ele traz de volta/)
+    // De novo: não há mais nada a tirar, e nada muda.
+    expect(await m.credenciais.revogar(doCliente(s), { credencial_id: antiga, motivo: 'de novo' })).toMatchObject({ tambem_revogadas: [] })
+    expect((await sql`select revogada_motivo from credencial where id = ${antiga}`)[0]).toEqual({ revogada_motivo: 'x' })
+  })
+
+  it('o aceite do cliente igual ao que a equipe vinculou passa a ser dele, com registro', async () => {
+    const m = montar()
+    const id = await outroA1(m, admin)
+    await servicosDe(m, admin, id, ['captura'])
+    await servicosDe(m, doCliente(s), id, ['captura'])
+    expect((await sql`select situacao, termo_aceito_por from credencial where id = ${id}`)[0]).toEqual({ situacao: 'ativa', termo_aceito_por: 'pessoa_cliente' })
+    const eventos = () => sql`select texto from evento where escritorio_id = ${s.esc} and nome = 'credencial.vincular' order by criado_em`
+    expect((await eventos()).map((e) => e.texto)).toEqual([expect.stringContaining('vinculou'), expect.stringContaining('aceitou o termo para o certificado A1')])
+    // E passa a valer como teto. Repetir não registra de novo.
+    await servicosDe(m, doCliente(s), id, ['captura'])
+    expect(await eventos()).toHaveLength(2)
+    expect(await codigo(servicosDe(m, admin, id, ['captura', 'manifestacao_conclusiva']))).toBe('TERMO_DO_CLIENTE')
+  })
+
   it('a equipe desfaz a própria revogação, e o cliente fica sabendo que o certificado voltou', async () => {
     const m = montar()
     const id = await a1Ativo(m)
@@ -848,8 +908,45 @@ describe('terceira revisão: revogar para na hora, apagar espera sete dias', () 
     const [fica, sai] = [await a1Ativo(m), await tokenAtivo(m)]
     await m.credenciais.revogar(admin, { credencial_id: sai, motivo: 'x' })
     agora = daquiA(8)
-    await m.cofre.faxina()
+    // Sem a trava do banco, a linha que sai aponta para o arquivo da que fica: a faxina não acredita nela.
+    const [{ regra }] = (await sql`select pg_get_constraintdef(oid) as regra from pg_constraint where conname = 'credencial_ref_da_linha'`) as unknown as [{ regra: string }]
+    const [{ cofre_ref }] = (await sql`select cofre_ref from credencial where id = ${sai}`) as unknown as [{ cofre_ref: string }]
+    await sql.unsafe('alter table credencial drop constraint credencial_ref_da_linha; drop index credencial_ref_unica')
+    try {
+      await sql`update credencial set cofre_ref = (select cofre_ref from credencial where id = ${fica}) where id = ${sai}`
+      await m.cofre.faxina()
+    } finally {
+      await sql`update credencial set cofre_ref = ${cofre_ref} where id = ${sai} and cofre_ref is not null`
+      await sql.unsafe(`alter table credencial add constraint credencial_ref_da_linha ${regra}; create unique index credencial_ref_unica on credencial (cofre_ref) where cofre_ref is not null`)
+    }
     expect([...m.guarda.objetos.keys()].map((k) => k.split('/')[1])).toEqual([fica])
+    expect((await sql`select cofre_ref from credencial where id = ${sai}`)[0]).toEqual({ cofre_ref: null })
+  })
+
+  it('dois escritórios que dão a mesma pasta não dividem um arquivo', async () => {
+    const id = `cred-${crypto.randomUUID()}`
+    const base = `esc-${crypto.randomUUID()}`
+    const incluir = (escritorio_id: string) => sql`insert into credencial (escritorio_id, id, titular_tipo, tipo, destino, cofre_ref) values (${escritorio_id}, ${id}, 'escritorio', 'token_api', 'pago', ${`${base}_x/${id}`})`.then(() => 'passou', (e: { code: string; constraint_name?: string }) => e.constraint_name ?? e.code)
+    for (const e of [`${base}.x`, `${base}_x`]) await sql`insert into escritorio (id, escritorio_id, razao_social, nome_fantasia, cnpj) values (${e}, ${e}, 'X', 'X', ${e})`
+    expect(await incluir(`${base}.x`)).toBe('passou')
+    expect(await incluir(`${base}_x`)).toBe('credencial_ref_unica')
+    await sql`delete from credencial where id = ${id}`
+  })
+
+  it('aceita ou devolvida entre a lista da faxina e a vez dela: o arquivo fica', async () => {
+    const m = montar({ agora: () => daquiA(8) })
+    const id = await a1Ativo(m)
+    await m.credenciais.revogar(admin, { credencial_id: id, motivo: 'x' })
+    // A lista já está feita; a linha volta a valer enquanto a faxina espera por ela.
+    let faxina: Promise<number>
+    await sql.begin(async (tx) => {
+      await tx`update credencial set situacao = 'ativa', revogada_em = null, revogada_por = null, revogada_motivo = null where id = ${id}`
+      faxina = m.cofre.faxina()
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    await faxina!
+    expect(m.guarda.objetos.size).toBe(1)
+    expect((await sql`select situacao, cofre_ref is not null as guardada from credencial where id = ${id}`)[0]).toEqual({ situacao: 'ativa', guardada: true })
   })
 
   it('três revogadas em um dia chamam os Administradores, com a data para desfazer', async () => {

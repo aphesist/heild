@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "588252ee8c69069a",
+  "catalogo_hash": "03ca3c7813f0df93",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -1660,7 +1660,7 @@
     {
       "name": "conector_habilitar",
       "nome": "conector.habilitar",
-      "description": "Habilita um fornecedor e registra o aceite do termo dele. Sem `ambiente`, liga no de teste; para valer, diga \"producao\". Governo gratuito não precisa: liga sozinho com o certificado.",
+      "description": "Habilita um fornecedor e registra o aceite do termo dele. Sem `ambiente`, liga no de teste; para valer, diga \"producao\". Governo gratuito não precisa: liga sozinho, em produção, com o certificado; nele, `ambiente` é obrigatório.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2494,7 +2494,7 @@
     {
       "name": "credencial_desfazer_revogacao",
       "nome": "credencial.desfazer_revogacao",
-      "description": "Traz de volta uma credencial revogada há menos de 7 dias, com o mesmo termo. Só um Administrador, e não a que o próprio cliente revogou.",
+      "description": "Traz de volta uma credencial revogada há menos de 7 dias, com o mesmo termo. Só um Administrador, e nunca a que o próprio cliente revogou nem a que passa do último aceite dele.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2700,7 +2700,7 @@
     {
       "name": "credencial_revogar_minha",
       "nome": "credencial.revogar_minha",
-      "description": "O cliente revoga o próprio certificado. Para na hora; o arquivo é apagado em 7 dias, e até lá ele pode desfazer.",
+      "description": "O cliente revoga o próprio certificado: sai o que está em uso e tudo o que o escritório ainda guarda dele, mesmo que o id seja o de um antigo. `tambem_revogadas` diz o que saiu junto. Para na hora; o arquivo é apagado em 7 dias, e até lá ele pode desfazer.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4528,7 +4528,7 @@
     {
       "name": "nota_marcar_nao_reconhecida",
       "nome": "nota.marcar_nao_reconhecida",
-      "description": "Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`. Depois do prazo também vale: a nota fica à vista como perdida, para resolver na SEFAZ.",
+      "description": "Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação, e nada vai à SEFAZ: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`. Depois do prazo também vale: a nota fica à vista como perdida, para resolver na SEFAZ.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "588252ee8c69069a",
+    "version": "03ca3c7813f0df93",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -19842,7 +19842,7 @@
     "/v1/ferramentas/conector.habilitar": {
       "post": {
         "operationId": "conector_habilitar",
-        "summary": "Habilita um fornecedor e registra o aceite do termo dele. Sem `ambiente`, liga no de teste; para valer, diga \"producao\". Governo gratuito não precisa: liga sozinho com o certificado.",
+        "summary": "Habilita um fornecedor e registra o aceite do termo dele. Sem `ambiente`, liga no de teste; para valer, diga \"producao\". Governo gratuito não precisa: liga sozinho, em produção, com o certificado; nele, `ambiente` é obrigatório.",
         "tags": [
           "plataforma"
         ],
@@ -30429,7 +30429,7 @@
     "/v1/ferramentas/credencial.desfazer_revogacao": {
       "post": {
         "operationId": "credencial_desfazer_revogacao",
-        "summary": "Traz de volta uma credencial revogada há menos de 7 dias, com o mesmo termo. Só um Administrador, e não a que o próprio cliente revogou.",
+        "summary": "Traz de volta uma credencial revogada há menos de 7 dias, com o mesmo termo. Só um Administrador, e nunca a que o próprio cliente revogou nem a que passa do último aceite dele.",
         "tags": [
           "plataforma"
         ],
@@ -33984,7 +33984,7 @@
     "/v1/ferramentas/credencial.revogar_minha": {
       "post": {
         "operationId": "credencial_revogar_minha",
-        "summary": "O cliente revoga o próprio certificado. Para na hora; o arquivo é apagado em 7 dias, e até lá ele pode desfazer.",
+        "summary": "O cliente revoga o próprio certificado: sai o que está em uso e tudo o que o escritório ainda guarda dele, mesmo que o id seja o de um antigo. `tambem_revogadas` diz o que saiu junto. Para na hora; o arquivo é apagado em 7 dias, e até lá ele pode desfazer.",
         "tags": [
           "plataforma"
         ],
@@ -57020,7 +57020,7 @@
     "/v1/ferramentas/nota.marcar_nao_reconhecida": {
       "post": {
         "operationId": "nota_marcar_nao_reconhecida",
-        "summary": "Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`. Depois do prazo também vale: a nota fica à vista como perdida, para resolver na SEFAZ.",
+        "summary": "Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação, e nada vai à SEFAZ: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`. Depois do prazo também vale: a nota fica à vista como perdida, para resolver na SEFAZ.",
         "tags": [
           "painel"
         ],

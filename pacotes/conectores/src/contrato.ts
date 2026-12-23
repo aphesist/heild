@@ -211,6 +211,16 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
   /** As chaves que se contradizem, esta inclusive (confirmar e desconhecer a mesma nota): só uma delas sai. */
   excludentes?: (entrada: z.output<E>) => string[]
   /**
+   * O que o banco já sabe e impede o envio, perguntado na posse e de novo logo antes de sair: devolve a
+   * mesma recusa (e o mesmo `codigo_externo`) que o órgão daria. Nulo: pode seguir.
+   */
+  impedimento?: (tx: Tx, r: { entrada: z.output<E>; cliente_id: string | null }) => Promise<ErroConector | null>
+  /**
+   * A recusa com este `codigo_externo` é um registro contrário, que uma pessoa pode ver e mandar passar por
+   * cima. Sem isto, ou com qualquer outro código, o que o órgão recusa na consulta nunca sai.
+   */
+  recusaVencivel?: (codigo_externo: string) => boolean
+  /**
    * O envio ficou em dúvida e uma pessoa conferiu no portal do órgão que ele entrou: o que se registra a
    * partir do protocolo que ela informou. Sem isto, só dá para dizer que não saiu. Havendo `consultar`, a
    * palavra dela não conclui: o órgão é perguntado, e o envio segue em dúvida, à vista, até ele mostrar.

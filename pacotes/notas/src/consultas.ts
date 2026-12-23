@@ -10,6 +10,8 @@ const numero = (v: unknown) => Number(v ?? 0)
 /** Documentos que ainda faltam buscar, por cursor: o máximo possível, porque nem todo número tem documento. */
 const FALTAM = (tx: Tx) => tx`left join lateral (select sum(l.proximo - l.de + 1) filter (where l.situacao = 'aberta')::float8 as faltam, min(l.proxima_em) filter (where l.situacao = 'aberta') as lacuna_em, max(l.ultima_falha_texto) filter (where l.situacao = 'aberta') as lacuna_falha,
     max(l.terminada_em) filter (where l.situacao = 'expirada') as perdeu_em from conexao_lacuna l where l.escritorio_id = k.escritorio_id and l.conexao_id = k.conexao_id and l.capacidade = k.capacidade and l.alvo = k.alvo and l.situacao in ('aberta', 'expirada')) g on true`
+/** Em que ambiente do órgão a captura está. No de teste nada do que chega vale, e isso tem de aparecer. */
+const AMBIENTE = (tx: Tx) => tx`(select a.ambiente from conexao a where a.escritorio_id = k.escritorio_id and a.id = k.conexao_id) as ambiente`
 /** A SEFAZ só devolve o que recebeu nos últimos 90 dias (NT 2014.002). */
 export const GUARDA_DO_ORGAO_DIAS = 90
 const foraDaGuarda = (em: Date) => new Date(em.getTime() - GUARDA_DO_ORGAO_DIAS * 86_400_000)
@@ -96,7 +98,7 @@ export async function verificarCompletude(tx: Tx, agora: Date, e: { cliente_id: 
   // A saída não vem pela captura do cliente (a SEFAZ não devolve a nota a quem a emitiu): vem pela do
   // escritório, que é uma só. Sem ela em dia, o mês não está completo, mesmo sem buraco na numeração.
   const cursores = await tx`
-    select k.cliente_id, k.capacidade, k.situacao, k.motivo, k.primeira_consulta_em, k.ultima_consulta_em, k.buracos, k.ultimo_sucesso_em, k.ultima_falha_texto, g.faltam,
+    select k.cliente_id, k.capacidade, k.situacao, k.motivo, k.primeira_consulta_em, k.ultima_consulta_em, k.buracos, k.ultimo_sucesso_em, k.ultima_falha_texto, g.faltam, ${AMBIENTE(tx)},
       (select jsonb_agg(jsonb_build_object('de', l.em_dia_ate, 'ate', l.terminada_em) order by l.terminada_em) from conexao_lacuna l where l.escritorio_id = k.escritorio_id and l.conexao_id = k.conexao_id and l.capacidade = k.capacidade and l.alvo = k.alvo and l.situacao = 'expirada') as expiradas
     from conexao_cursor k ${FALTAM(tx)} where k.cliente_id = ${e.cliente_id} or (k.cliente_id is null and k.capacidade = ${AUTXML}) order by k.cliente_id is null, k.capacidade`
   const alertas: string[] = []
@@ -104,6 +106,7 @@ export async function verificarCompletude(tx: Tx, agora: Date, e: { cliente_id: 
   if (!cursores.some((c) => c.capacidade === AUTXML)) alertas.push('NF-e de saída: a captura do escritório (autXML) não está ligada, então nota emitida pode faltar sem aviso. Falta o e-CNPJ do escritório.')
   for (const c of cursores) {
     const doc = c.capacidade === AUTXML ? 'NF-e de saída (autXML do escritório)' : (Object.values(DOCUMENTOS).find((d) => d.capacidade === c.capacidade)?.nome ?? c.capacidade)
+    if (c.ambiente === 'teste') alertas.push(`Captura de ${doc} no ambiente de teste: o que chega dela não são as notas de verdade.`)
     if (c.situacao !== 'ativo') alertas.push(`Captura de ${doc} parada: ${causaDaParada(c)}.`)
     else if (!c.ultimo_sucesso_em || new Date(c.ultimo_sucesso_em) < fim) alertas.push(`A captura de ${doc} ainda não consultou o órgão depois do fim do mês.`)
     if (c.faltam) alertas.push(`${doc}: até ${numero(c.faltam).toLocaleString('pt-BR')} documentos passaram pela fila do órgão sem chegar aqui e estão sendo buscados um a um.`)
@@ -141,7 +144,13 @@ const causaDaParada = (k: Record<string, any>) =>
 const minuscula = (s: string) => s[0]!.toLowerCase() + s.slice(1).replace(/\.$/, '')
 
 /** "captura ok hoje 03:12 · NSU 18.442", "parada há 2 dias: certificado vencido" (08, ficha da captura). */
-export function fraseDaCaptura(k: Record<string, any>, agora: Date): { situacao: SituacaoCaptura; frase: string } {
+export function fraseDaCaptura(k: Record<string, any>, agora: Date): { situacao: SituacaoCaptura; ambiente: 'producao' | 'teste'; frase: string } {
+  const r = fraseDoEstado(k, agora)
+  // Qualquer que seja o estado, no ambiente de teste a captura não traz nota de verdade.
+  return k.ambiente === 'teste' ? { ...r, ambiente: 'teste', frase: `ambiente de teste, sem nota de verdade: ${r.frase}` } : { ...r, ambiente: 'producao' }
+}
+
+function fraseDoEstado(k: Record<string, any>, agora: Date): { situacao: SituacaoCaptura; frase: string } {
   const nsu = k.cursor?.ult_nsu ?? k.cursor?.nsu
   const ate = nsu !== undefined && String(nsu) !== '0' ? ` · NSU ${BigInt(nsu as string).toLocaleString('pt-BR')}` : ''
   const ultimo = k.ultimo_sucesso_em as Date | null
@@ -157,9 +166,9 @@ export function fraseDaCaptura(k: Record<string, any>, agora: Date): { situacao:
 
 export async function saudeDaCaptura(tx: Tx, agora: Date, f: { cliente_id?: string; so_com_problema?: boolean; depois_de?: string; carteira?: string[] | null }) {
   const linhas = await tx`
-    select k.*, c.nome as cliente, g.faltam, g.lacuna_em, g.lacuna_falha, g.perdeu_em from conexao_cursor k ${FALTAM(tx)} join conexao x on x.escritorio_id = k.escritorio_id and x.id = k.conexao_id left join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id
+    select k.*, x.ambiente, c.nome as cliente, g.faltam, g.lacuna_em, g.lacuna_falha, g.perdeu_em from conexao_cursor k ${FALTAM(tx)} join conexao x on x.escritorio_id = k.escritorio_id and x.id = k.conexao_id left join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id
     where x.conector_id = any(${[...new Set(Object.values(DOCUMENTOS).map((d) => d.conector))]}) and (${f.cliente_id ?? null}::text is null or k.cliente_id = ${f.cliente_id ?? null})
-      and (not ${f.so_com_problema ?? false} or k.situacao = 'morta' or k.motivo in ('credencial', 'outro_sistema', 'ensaio') or g.faltam > 0 or k.ultima_falha_codigo is not null)
+      and (not ${f.so_com_problema ?? false} or k.situacao = 'morta' or k.motivo in ('credencial', 'outro_sistema', 'ensaio') or g.faltam > 0 or k.ultima_falha_codigo is not null or x.ambiente = 'teste')
       and (${f.depois_de ?? null}::text is null or k.alvo || ':' || k.capacidade > ${f.depois_de ?? null})
       and (${f.carteira ?? null}::text[] is null or k.cliente_id is null or k.cliente_id = any(${f.carteira ?? null})) order by k.alvo || ':' || k.capacidade limit 101`
   const pagina = linhas.slice(0, 100)
@@ -171,7 +180,7 @@ export async function saudeDaCaptura(tx: Tx, agora: Date, f: { cliente_id?: stri
       /** Trechos em que ninguém consultou por mais tempo do que o órgão guarda. */
       sem_consulta: perdidos(k, agora).flatMap((p) => (p.de ? [{ de: p.de.toISOString(), ate: p.ate.toISOString() }] : [])), documentos: numero(k.itens_total), codigo: k.ultima_falha_codigo })),
     // Só na primeira página: são do filtro inteiro, não da captura.
-    ...(f.depois_de ? {} : { conclusivas: await conclusivasPorCliente(tx, agora, f), manifestacoes_em_duvida: await manifestacoesEmDuvida(tx, DUVIDA_AVISA_APOS_HORAS, f) }),
+    ...(f.depois_de ? {} : { conclusivas: await conclusivasPorCliente(tx, agora, f), manifestacoes_em_duvida: await manifestacoesEmDuvida(tx, agora, DUVIDA_AVISA_APOS_HORAS, f) }),
     proximo: linhas.length > 100 && ultima ? `${ultima.alvo as string}:${ultima.capacidade as string}` : null,
   }
 }
@@ -180,8 +189,8 @@ export async function saudeDaCaptura(tx: Tx, agora: Date, f: { cliente_id?: stri
 export async function perfilDeCaptura(tx: Tx, agora: Date, cliente_id: string) {
   const [cliente] = await tx`select documento from cliente where id = ${cliente_id}`
   if (!cliente) throw new ErroHeild('NAO_ENCONTRADO', 'Cliente não encontrado.', 'cliente_id')
-  const cursores = await tx`select k.capacidade, k.situacao, k.motivo, k.cursor, k.ultimo_sucesso_em, k.ultima_falha_codigo, k.ultima_falha_texto, k.proxima_em, g.faltam, g.lacuna_falha from conexao_cursor k ${FALTAM(tx)} where k.cliente_id = ${cliente_id} and k.capacidade = any(${Object.values(DOCUMENTOS).map((d) => d.capacidade)})`
-  const [autxml] = await tx`select k.situacao, k.motivo, k.cursor, k.ultimo_sucesso_em, k.ultima_falha_codigo, k.ultima_falha_texto, k.proxima_em, g.faltam, g.lacuna_falha from conexao_cursor k ${FALTAM(tx)} where k.capacidade = 'nfe.distribuir_autxml' and k.cliente_id is null limit 1`
+  const cursores = await tx`select k.capacidade, ${AMBIENTE(tx)}, k.situacao, k.motivo, k.cursor, k.ultimo_sucesso_em, k.ultima_falha_codigo, k.ultima_falha_texto, k.proxima_em, g.faltam, g.lacuna_falha from conexao_cursor k ${FALTAM(tx)} where k.cliente_id = ${cliente_id} and k.capacidade = any(${Object.values(DOCUMENTOS).map((d) => d.capacidade)})`
+  const [autxml] = await tx`select ${AMBIENTE(tx)}, k.situacao, k.motivo, k.cursor, k.ultimo_sucesso_em, k.ultima_falha_codigo, k.ultima_falha_texto, k.proxima_em, g.faltam, g.lacuna_falha from conexao_cursor k ${FALTAM(tx)} where k.capacidade = 'nfe.distribuir_autxml' and k.cliente_id is null limit 1`
   const [a1] = await tx`select id, valido_ate from credencial where cliente_id = ${cliente_id} and tipo = 'a1_cliente' and situacao = 'ativa' limit 1`
   const desde = new Date(agora.getTime() - 90 * 86_400_000)
   const [s] = await tx`
@@ -199,6 +208,7 @@ export async function perfilDeCaptura(tx: Tx, agora: Date, cliente_id: string) {
   const saidas = autxml
     ? { caminho: 'autxml_escritorio' as const, credencial_id: null, ...fraseDaCaptura(autxml, agora), cobertura_percentual: cobertura }
     : { caminho: null, credencial_id: null, situacao: 'pendente' as const, frase: 'falta o e-CNPJ do escritório e o CNPJ dele no autXML do emissor', cobertura_percentual: null }
+  const bem = (c: { situacao: string; ambiente?: string }) => c.ambiente !== 'teste' && (c.situacao === 'ok' || c.situacao === 'esperando_primeira')
   return {
     documentos: [
       { documento: 'nfe_entrada', ...entradas },
@@ -209,6 +219,6 @@ export async function perfilDeCaptura(tx: Tx, agora: Date, cliente_id: string) {
     /** Entradas de NF-e só chegam pelo certificado do cliente: sem ele, é a pendência a abrir. */
     precisa_de_a1: !a1,
     a1_vence_em: a1?.valido_ate ?? null,
-    frase: [`NF-e entradas: ${a1 ? `A1 ${entradas.situacao === 'ok' || entradas.situacao === 'esperando_primeira' ? 'ativo' : entradas.frase}` : 'A1 pendente'}`, `saídas: ${autxml ? (cobertura === null ? 'autXML sem notas ainda' : `autXML em ${cobertura}% das notas`) : 'autXML pendente'}`, `NFS-e: ${a1 ? (nfse.situacao === 'ok' || nfse.situacao === 'esperando_primeira' ? 'A1 ativo' : nfse.frase) : 'A1 pendente'}`].join(' · '),
+    frase: [`NF-e entradas: ${a1 ? `A1 ${bem(entradas) ? 'ativo' : entradas.frase}` : 'A1 pendente'}`, `saídas: ${autxml ? (autxml.ambiente === 'teste' ? 'autXML no ambiente de teste' : cobertura === null ? 'autXML sem notas ainda' : `autXML em ${cobertura}% das notas`) : 'autXML pendente'}`, `NFS-e: ${a1 ? (bem(nfse) ? 'A1 ativo' : nfse.frase) : 'A1 pendente'}`].join(' · '),
   }
 }

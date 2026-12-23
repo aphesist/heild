@@ -6,7 +6,7 @@ import { comEscritorio, definirFerramenta, ErroHeild, ErroRegra, metadadosDoCata
 import type { CadastroCnpj } from './conectores/serpro.ts'
 import { DOCUMENTOS, listarNotas, obterNota, perfilDeCaptura, saudeDaCaptura, verificarCompletude } from './consultas.ts'
 import { metasNotas } from './metas.ts'
-import { EM_DUVIDA, listarSemConclusao, prazoDaConclusiva } from './prazo.ts'
+import { EM_DUVIDA, listarSemConclusao, prazoDaConclusiva, SO_ANOTACAO } from './prazo.ts'
 
 const Id = z.string().min(1).max(80)
 const Competencia = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
@@ -73,18 +73,18 @@ export function ferramentasDeNotas(d: () => DependenciasNotas): DefinicaoFerrame
     definir('nota.listar_saidas', 'Notas emitidas pelo cliente: totais do filtro e 20 linhas por vez. Não traz o XML.', Filtro, async (e, ctx) => ok(await noBanco(ctx, (tx) => listarNotas(tx, agora(), 'saida', e)))),
     definir('nota.obter', 'Uma nota com partes, valores, tributos e os eventos dela (cancelamento, manifestação, carta de correção).', z.object({ nota_id: Id }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => obterNota(tx, agora(), e.nota_id))), { alvo: daNota }),
     definir('nota.listar_sem_conclusao', 'NF-e recebidas sem manifestação conclusiva, da que vence primeiro para a última, 20 por vez. Depois de 90 dias da autorização o silêncio vale como confirmação da operação. `prazo: "encerrado"` mostra as que já passaram.', z.object({ cliente_id: Id.optional(), prazo: z.enum(['aberto', 'encerrado']).optional(), so_nao_reconhecidas: z.boolean().optional(), depois_de: z.string().max(300).optional() }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => listarSemConclusao(tx, agora(), { ...e, carteira: carteiraDe(ctx) })))),
-    definir('nota.marcar_nao_reconhecida', 'Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`. Depois do prazo também vale: a nota fica à vista como perdida, para resolver na SEFAZ.', z.object({ nota_id: Id, nao_reconhece: z.boolean() }).strict(), async (e, ctx) => {
+    definir('nota.marcar_nao_reconhecida', 'Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação, e nada vai à SEFAZ: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`. Depois do prazo também vale: a nota fica à vista como perdida, para resolver na SEFAZ.', z.object({ nota_id: Id, nao_reconhece: z.boolean() }).strict(), async (e, ctx) => {
       exigirPessoa(ctx, 'nota.marcar_nao_reconhecida')
       return noBanco(ctx, async (tx) => {
         const [n] = await tx`select id, cliente_id, numero, emitente_nome, emitente_documento, conclusiva_ate, situacao, manifestacao, nao_reconhecida_em, ${EM_DUVIDA(tx)} as aguardando from nota n where id = ${e.nota_id} for update of n`
         if (!n) throw new ErroHeild('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
         const antes = prazoDaConclusiva(n as never, agora())
         if (!antes && (e.nao_reconhece || !n.nao_reconhecida_em)) throw new ErroRegra('NAO_MANIFESTAVEL', 'Só vale para NF-e autorizada, recebida pelo cliente e ainda sem manifestação conclusiva.', 'nota_id')
-        if (antes?.nao_reconhecida === e.nao_reconhece) return ok({ nota_id: e.nota_id, conclusiva: antes, mudou: false })
+        if (antes?.nao_reconhecida === e.nao_reconhece) return ok({ nota_id: e.nota_id, conclusiva: antes, mudou: false, ...(e.nao_reconhece ? { aviso: SO_ANOTACAO } : {}) })
         const em = e.nao_reconhece ? agora() : null
         await tx`update nota set nao_reconhecida_em = ${em}, nao_reconhecida_por = ${em ? nomeDoAtor(ctx.ator) : null} where id = ${e.nota_id}`
         await d().eventos.gravar(tx, ctx, { nome: 'nota.marcar_nao_reconhecida', ferramenta: 'nota.marcar_nao_reconhecida', nivel: 'executar', resultado: 'ok', texto: `${e.nao_reconhece ? 'Anotou que o cliente não reconhece' : 'Desfez a anotação de que o cliente não reconhece'} a NF-e ${n.numero as string} de ${(n.emitente_nome ?? n.emitente_documento) as string}`, cliente_id: n.cliente_id as string, setor: 'notas', resultado_ref: e.nota_id, argumentos_resumo: { nota_id: e.nota_id, nao_reconhece: e.nao_reconhece } })
-        return ok({ nota_id: e.nota_id, conclusiva: prazoDaConclusiva({ ...n, nao_reconhecida_em: em } as never, agora()), mudou: true })
+        return ok({ nota_id: e.nota_id, conclusiva: prazoDaConclusiva({ ...n, nao_reconhecida_em: em } as never, agora()), mudou: true, ...(e.nao_reconhece ? { aviso: SO_ANOTACAO } : {}) })
       })
     }, { alvo: daNota }),
     definir('notas.verificar_completude', 'Confere se as notas do mês estão completas: buraco na numeração das saídas, nota só com resumo, captura parada e a receita declarada contra as notas. Sem `receita_declarada_centavos`, as saídas nunca saem como completas: a última nota do mês pode faltar sem deixar buraco.', z.object({ cliente_id: Id, competencia: Competencia, receita_declarada_centavos: z.number().int().min(0).optional() }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => verificarCompletude(tx, agora(), e)))),

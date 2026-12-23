@@ -96,7 +96,7 @@ export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: s
       if (recusa && cap.tipo === 'envio' && cap.consultar && e.confirmo_que_nao_saiu && e.recusa_vista !== recusa) throw new ErroRegra('RECUSA_NAO_VISTA', `${l.erro_texto as string} Para mandar repetir assim mesmo, confirme que viu esta recusa (código ${recusa}).`, 'recusa_vista')
       Object.assign(visto, { situacao: l.situacao, codigo: l.erro_codigo, codigo_externo: l.codigo_externo, recusa: l.erro_texto })
       const quem = { por: nomeDoAtor(ctx.ator), em: agora.toISOString() }
-      const resolucao = e.saiu ? { saiu: true, protocolo: e.saiu.protocolo, ...quem } : e.confirmo_que_nao_saiu ? { saiu: false, ...quem } : l.resolucao?.saiu ? l.resolucao : null
+      const resolucao = e.saiu ? { saiu: true, protocolo: e.saiu.protocolo, ...quem } : e.confirmo_que_nao_saiu ? { saiu: false, recusa_vista: recusa ? (e.recusa_vista ?? null) : null, ...quem } : l.resolucao?.saiu ? l.resolucao : null
       // Quem só manda perguntar de novo não apaga o protocolo que alguém informou: sem ele, o envio sairia outra vez.
       if (l.resolucao?.saiu) Object.assign(visto, { protocolo_informado_antes: l.resolucao.protocolo })
       // `pode_ter_saido` fica como está: quem tira a dúvida é o worker, depois de perguntar.

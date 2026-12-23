@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import { captura, definirConector, envio, ErroConector, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento, type ItemGuardado } from '@heild/conectores'
 import { CHAVE_NFE, EVENTOS_NFE, NS_NFE as NS, type NomeEventoNfe } from '@heild/cofre'
-import { aplicarEvento, anunciarLote, processarDocumento, type DepositarOriginal } from '../gravar.ts'
+import { anunciarLote, conclusivasContrarias, processarDocumento, recalcularManifestacao, type DepositarOriginal } from '../gravar.ts'
 import { dataHora, foraDoFormato, texto, type No } from '../xml.ts'
 import { avisarPrazos, diaEmBrasilia, PRAZO_CIENCIA_DIAS } from '../prazo.ts'
-import { eventosNaSefaz, HOSTS_CONSULTA, PEDIDOS_CONSULTA } from './protocolo.ts'
+import { HOSTS_CONSULTA, notaNaSefaz, PEDIDOS_CONSULTA } from './protocolo.ts'
 import { buscarNsu, chamarSoap, comCertificado, distribuir, GUARDA_DIAS, LACUNAS_POR_HORA, pedidosDaDistribuicao, recusaDaSefaz, type ServicoDistribuicao } from './dfe.ts'
 
 const WSDL_EVENTO = `${NS}/wsdl/NFeRecepcaoEvento4`
@@ -33,9 +33,10 @@ async function registrarEvento(x: ContextoConector, chave: string, nome: NomeEve
   const inf = (ret.retEvento as No[] | undefined)?.[0]?.infEvento as No | undefined
   const cStat = texto(inf?.cStat)
   if (!inf || !cStat) throw foraDoFormato('A resposta da manifestação')
-  // 135 e 136: registrado. 573: este mesmo evento já estava lá (o pedido anterior chegou).
+  // 135 e 136: registrado. 573: este mesmo evento já estava lá (o pedido anterior chegou, ou outro programa
+  // mandou). A hora da resposta é a da recusa, e não a do registro: a data certa vem pela distribuição.
   if (cStat !== '135' && cStat !== '136' && cStat !== '573') throw recusaDaSefaz(cStat, texto(inf.xMotivo), x)
-  return { protocolo: texto(inf.nProt), registrado_em: dataHora(inf.dhRegEvento)?.toISOString() ?? null, repetido: cStat === '573' }
+  return { protocolo: texto(inf.nProt), registrado_em: cStat === '573' ? null : (dataHora(inf.dhRegEvento)?.toISOString() ?? null), repetido: cStat === '573' }
 }
 
 /**
@@ -46,9 +47,13 @@ async function registrarEvento(x: ContextoConector, chave: string, nome: NomeEve
  * entrou (o evento é registrado no Ambiente Nacional e chega à UF depois), mas repetir é seguro: sai o
  * mesmo evento, com a mesma sequência, e o Ambiente Nacional devolve 573. O que não pode é passar por
  * cima do que alguém declarou por fora nesse meio tempo: aí para e uma pessoa decide.
+ *
+ * Só o destinatário manifesta, então toda conclusiva da nota conta, assinada pela matriz ou pela filial. E
+ * nota cancelada não se manifesta, mesmo que o cancelamento ainda não tenha chegado pela captura.
  */
 async function conclusivaRegistrada(x: ContextoConector & { primeira: boolean }, chave: string, nome: 'confirmada' | 'desconhecida' | 'nao_realizada'): Promise<z.input<typeof Registro> | null> {
-  const conclusivas = (await eventosNaSefaz(x, chave)).filter((e) => e.documento === x.cliente?.documento && CONCLUSIVAS.has(e.tipo))
+  const { cStat, situacao, eventos } = await notaNaSefaz(x, chave)
+  const conclusivas = eventos.filter((e) => CONCLUSIVAS.has(e.tipo))
   // Da mesma podem ter saído várias, com sequências diferentes: conta a mais recente.
   const nosso = conclusivas.filter((e) => e.tipo === EVENTOS_NFE[nome].tipo).sort((p, q) => (q.registrado_em?.getTime() ?? 0) - (p.registrado_em?.getTime() ?? 0))[0]
   const contrarias = conclusivas.filter((e) => e.tipo !== EVENTOS_NFE[nome].tipo)
@@ -61,6 +66,7 @@ async function conclusivaRegistrada(x: ContextoConector & { primeira: boolean },
     const quais = contrarias.map((e) => `${NOME_CONCLUSIVA[e.tipo]}${e.registrado_em ? ` (${diaEmBrasilia(e.registrado_em).split('-').reverse().join('/')})` : ''}`).join(' e ')
     throw new ErroConector('RECUSADO', `A SEFAZ já tem outra manifestação conclusiva para esta nota: ${quais}. ${x.primeira ? 'Nada foi enviado.' : 'Confira qual vale antes de repetir.'}`, { codigo_externo })
   }
+  if (situacao !== 'autorizada') throw new ErroConector('RECUSADO', `A nota está ${situacao} na SEFAZ, e não se manifesta. Nada foi enviado${x.primeira ? '' : ' agora'}.`, { codigo_externo: cStat })
   return null
 }
 
@@ -70,12 +76,13 @@ const NOME_CONCLUSIVA: Record<string, string> = { [EVENTOS_NFE.confirmada.tipo]:
 async function gravarManifestacao(r: { chave: string; nome: NomeEventoNfe; dados: z.output<typeof Registro>; cliente_id: string | null }, f: FacilidadesProcessamento) {
   if (!r.cliente_id) return
   const { tipo, descricao } = EVENTOS_NFE[r.nome]
-  const em = r.dados.registrado_em ? new Date(r.dados.registrado_em) : f.agora()
+  // Sem a data do órgão, fica sem data: a de agora venceria um registro contrário que é mais novo.
+  const em = r.dados.registrado_em ? new Date(r.dados.registrado_em) : null
   await f.tx`
     insert into nota_evento (escritorio_id, cliente_id, chave, tipo, sequencia, descricao, registrado_em, protocolo)
     select escritorio_id, ${r.cliente_id}, ${r.chave}, ${tipo}, 1, ${descricao}, ${em}, ${r.dados.protocolo} from cliente where id = ${r.cliente_id}
-    on conflict (escritorio_id, cliente_id, chave, tipo, sequencia) do nothing`
-  await aplicarEvento(f.tx, r.cliente_id, r.chave, 'nfe', tipo, em)
+    on conflict (escritorio_id, cliente_id, chave, tipo, sequencia) do update set registrado_em = excluded.registrado_em, protocolo = coalesce(excluded.protocolo, nota_evento.protocolo) where nota_evento.registrado_em is null and excluded.registrado_em is not null`
+  await recalcularManifestacao(f.tx, r.cliente_id, r.chave)
 }
 
 /** O resumo só vira XML inteiro depois da ciência. Ela sai sozinha quando o termo do certificado autorizou, e só então. */
@@ -136,6 +143,13 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
         },
         excludentes: (e) => ['confirmada', 'desconhecida', 'nao_realizada'].map((x) => `${e.chave}:${x}`),
         consultar: (_chave, e, x) => conclusivaRegistrada(x, e.chave, e.evento),
+        // O que a captura já trouxe vale tanto quanto a resposta da SEFAZ do estado, que recebe o evento depois.
+        impedimento: async (tx, r) => {
+          const contrarias = r.cliente_id ? await conclusivasContrarias(tx, r.cliente_id, r.entrada.chave, EVENTOS_NFE[r.entrada.evento].tipo) : []
+          if (!contrarias.length) return null
+          return new ErroConector('RECUSADO', `Esta nota já tem outra manifestação conclusiva registrada: ${contrarias.map((t) => NOME_CONCLUSIVA[t]).join(' e ')}. Nada foi enviado.`, { codigo_externo: contrarias.join(',') })
+        },
+        recusaVencivel: (codigo) => codigo.split(',').every((t) => CONCLUSIVAS.has(t)),
         // O protocolo de autorização da nota tem os mesmos 15 números, e é o que aparece primeiro no portal.
         recusarProtocolo: async (tx, r) => {
           const [n] = await tx`select 1 from nota where cliente_id = ${r.cliente_id} and chave = ${r.entrada.chave} and protocolo = ${r.protocolo}`
