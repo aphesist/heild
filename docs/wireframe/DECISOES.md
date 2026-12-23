@@ -1528,3 +1528,68 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** nenhum.
 - **Situação:** pedido da coordenação.
+
+### WF-QA-C · QA de Arquivos, Configurações, implantação e app do cliente (onda 2)
+
+#### 2026-12-23 · WF-QA-C · Pasta aberta mostra os últimos arquivos (A-1)
+
+- **Decisão:** a pasta que só tem subpastas mostra, abaixo delas, "Últimos nas pastas de dentro" (os mais recentes em qualquer nível, até 6, com "Ver todos (N)"). A árvore tem a altura do que lista, limitada à da pasta aberta (mínimo 20rem), e rola por dentro. Abaixo de `lg`, a árvore vira o seletor "Pasta de".
+- **Por quê:** entre encurtar a árvore e mostrar os arquivos, o segundo serve melhor a quem usa: o que se procura quase sempre é o documento que acabou de chegar, e ele fica a um clique; encurtar a árvore só tirava clientes da vista. No celular, a lista de clientes empurrava a pasta para fora da tela.
+- **Telas e ações:** S09 Arquivos › Pastas.
+- **Impacto no plano:** nenhum (só desenho).
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Listas com teto também em Arquivos e Configurações
+
+- **Decisão:** toda lista que cresce com o uso nestas telas mostra um teto e "Ver todos (N)": arquivos (40), fila de atenção (5), pastas sem cliente (6), manutenção (5), perguntas, modelos e memória dos integrantes (3, 5 e 6), feriados (6), subinquilinos (5), versões do tema (4), faturas (6), cofre, rotinas, custo por cliente, cobertura e auditoria (8).
+- **Por quê:** com 200 itens, o Armazenamento chegava a 44 mil elementos e os Integrantes levavam 15 s para abrir; com teto, todas as telas do grupo ficam abaixo de 1.800 elementos.
+- **Telas e ações:** S09 e S09b.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum (usa `ListaComTeto` do kit).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · `?cenario=` abre as telas reais com um cenário de volume
+
+- **Decisão:** `?cenario=i200.ts.ve` antes do `#` abre o sistema inteiro com o cenário, em banco só de memória (nada é gravado), sobre o escritório de demonstração. Cada módulo diz em `semente/cenarios/<modulo>.ts` o que muda no estado de tela (`usePersistente`) e nas tabelas; eixos próprios entram como `arm-…` e `con-…`.
+- **Por quê:** o cenário do Lab só alimentava o Início e o Painel; Arquivos, Configurações e o app nunca tinham sido vistos com 0 nem com 200 itens. Só com a tela real o QA mede o que a pessoa vê.
+- **Telas e ações:** todas as que usam `usePersistente`.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `App.tsx`, `nucleo/banco/index.ts`, `ambiente/loja.tsx` (`usePersistente` passa pelo cenário), `nucleo/semente/cenario.ts`.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · O que sobrava de edição em gaveta nestas telas
+
+- **Decisão:** destino de cada tipo de arquivo, pastas do agente local, teto de custo (Integrantes e Conectores), clientes-piloto, horários do escritório e cor do integrante padrão passam a ser editados no próprio valor. Ficam em gaveta, de propósito: "o que faz sozinho" (lista com busca e explicação por atividade, muda a autonomia em lote e por isso tem "Salvar" e "Cancelar" de verdade) e "Mover ou renomear" um arquivo (ação com conferência, não edição de um valor). "Travar estas regras" não voltou.
+- **Por quê:** regra da edição no lugar; nas duas exceções, a confirmação protege quem usa.
+- **Telas e ações:** S09 (Armazenamento, Conectores, Integrantes, Escritório, Tema, Arquivos).
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Pergunta ao dono: "Travar estas regras" do time padrão
+
+- **Decisão:** pendente. O interruptor nunca era gravado e saiu na fase 6. **Recomendação:** não recriar agora; quando existir a tela de instruções pessoais sobre o integrante, o campo entra junto (é ela que a trava bloquearia).
+- **Por quê:** um interruptor que não trava nada promete o que o sistema não faz.
+- **Telas e ações:** S09 Integrantes.
+- **Impacto no plano:** 02, 3.3, se a trava for para existir.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Três correções em componentes compartilhados
+
+- **Decisão:** (1) `AbasSegmentadas` rola a faixa até a aba ativa; (2) `SoLeituraNoCelular` mantém a mesma árvore do React com e sem a trava; (3) `theme/variaveis.ts` publica `atencaoPadrao`, a cor de atenção de quem não define a própria.
+- **Por quê:** em 1024, "Conectores" e "Permissões" ficavam ativas fora de vista; no celular, ir de Arquivos para Configurações pelo endereço voltava para Arquivos (a tela remontava e regravava a própria rota); o Tema mostrava a atenção de fábrica como `#999999` quando o sistema usa âmbar.
+- **Telas e ações:** toda tela com abas; Configurações no celular; Tema.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/compostos/{abas-segmentadas,edite-no-computador}.tsx`, `theme/variaveis.ts`.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Clientes-piloto em Integrantes: a lista da WF-CRM, editada no próprio valor
+
+- **Decisão:** o card de Configurações › Integrantes lê e grava a mesma lista de CRM › Números (`usePilotos`), com a regra da WF-CRM intacta (lista vazia devolve as categorias ao cartão). A gaveta "Escolher", com um "Salvar" que não salvava nada, deu lugar ao próprio valor.
+- **Por quê:** o item 3 desta entrega pede edição no lugar, e o seletor do kit aplica a lista inteira de uma vez.
+- **Telas e ações:** Configurações › Integrantes.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `telas/crm/numero-unico/pilotos.ts` (trilha WF-CRM) ganhou `definir(ids)`; `alternar` passa a usá-lo.
+- **Situação:** proposta.

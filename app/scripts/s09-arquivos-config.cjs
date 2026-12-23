@@ -266,8 +266,6 @@ const { chromium } = require('playwright')
   await confirmarDialogo('Adicionar')
 
   // 10. Primeiro acesso por convite (S09-T12)
-  // O convite da demonstração vale até 23/11/2026 e o aceite olha o relógio de verdade: fixa o dia da demonstração.
-  await p.clock.setFixedTime(new Date('2026-11-18T12:00:00Z'))
   await p.getByRole('button', { name: /Demonstração/ }).click()
   await p.getByRole('button', { name: /Voltar para a tela de login/ }).click()
   await espera(800)
