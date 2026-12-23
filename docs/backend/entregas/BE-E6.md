@@ -78,10 +78,10 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 144 de 144, em três rodadas completas seguidas |
-| API (`npm test`) | 168 de 168, com 2 pulados, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 183 de 183, em três rodadas completas seguidas |
+| API (`npm test`) | 169 de 169, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 38 de 38 |
-| Integrantes (`test:b3`) | 80 de 80 |
+| Integrantes (`test:b3`) | 85 de 85 |
 | Typecheck, lint e contratos | sem aviso |
 
 **Junto com o `be-sync`** (`4e44976`), numa cópia local que não foi enviada: na suíte inteira da API, 217 testes passaram, 2 foram pulados e 1 falhou, com as 12 tabelas declaradas em `TABELAS_DO_SERVIDOR`. O que falhou era um teste novo, por erro na consulta dele; corrigido, passou com o resto do arquivo dele. Ele confere que, pelo `/v1/sincronizar`, o colaborador do Fiscal não recebe a mensagem de uma conversa do DP, e a conta de cliente não recebe resumo, rascunho nem mensagem. Esse teste, a declaração das tabelas e o acerto dos conflitos (`package.json`, `servidor/src/app.ts` e contratos) entram neste branch quando o `be-sync` estiver no `backend`; sozinho, este branch falharia no teste.
