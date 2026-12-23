@@ -24,6 +24,11 @@ describe('proxies confiáveis', () => {
     expect(await endereco(['10.0.0.5'], '203.0.113.9', '198.51.100.1')).toBe('203.0.113.9')
   })
 
+  it('"nenhum" declara que não há proxy', () => {
+    expect(lerProxies('nenhum')).toEqual([])
+    expect(() => lerProxies('nenhum, 10.0.0.5')).toThrow(/HEILD_PROXIES_CONFIAVEIS/)
+  })
+
   it('"todos" e valor malformado derrubam a subida', () => {
     expect(lerProxies(' 10.0.0.5, 10.1.0.0/16 , 2001:db8::1,2001:db8::/32')).toEqual(['10.0.0.5', '10.1.0.0/16', '2001:db8::1', '2001:db8::/32'])
     for (const v of ['true', '*', '1', '0.0.0.0/0', '::/0', '0.0.0.0/1', '10.0.0.0/33', '10.0.0.0/', '10.0.0.0/8/8', 'loopback', 'uniquelocal', 'proxy.exemplo.com']) expect(() => lerProxies(v), v).toThrow(/HEILD_PROXIES_CONFIAVEIS/)

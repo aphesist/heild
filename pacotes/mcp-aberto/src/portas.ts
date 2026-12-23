@@ -33,6 +33,8 @@ export interface SessaoExterna {
   escritorio_id: string
   usuario_id: string
   perfil: Perfil
+  /** O nível do login que autorizou a conexão. */
+  aal: 'aal1' | 'aal2'
   ctx: Contexto
   origem: OrigemExterna
 }
@@ -71,8 +73,10 @@ export interface Portas {
   propor(s: SessaoExterna, p: PedidoDeProposta): Promise<Resultado>
   /** Recusa, como a pessoa que revoga, as propostas pendentes da conexão. Devolve quantas. */
   recusarPropostas(tx: Tx, u: Pessoa, conexao_id: string, comentario: string): Promise<number>
-  /** Evento na cadeia do escritório, na transação. */
-  evento(tx: Tx, p: { escritorio_id: string; perfil: Perfil; sessao: string | null; origem: 'tela' | 'api_externa' }, e: { nome: string; texto: string; ref: string }): Promise<void>
+  /** Recusa, como o sistema, as propostas pendentes de uma conexão derrubada por segurança. Devolve quantas. */
+  recusarPorSeguranca(tx: Tx, escritorio_id: string, conexao_id: string, comentario: string): Promise<number>
+  /** Evento na cadeia do escritório, na transação. Sem perfil, quem age é o sistema. */
+  evento(tx: Tx, p: { escritorio_id: string; perfil: Perfil | null; sessao: string | null; origem: 'tela' | 'api_externa' }, e: { nome: string; texto: string; ref: string }): Promise<void>
   /** Limite por minuto: nulo se cabe, ou quando tentar de novo (ISO). */
   consumir(chave: string, porMinuto: number): string | null
   /** O erro da API, com código estável. */

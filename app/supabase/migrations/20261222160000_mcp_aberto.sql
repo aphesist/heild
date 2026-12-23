@@ -3,7 +3,7 @@
 -- editá-las. Só para o Postgres local e o HEILD-BACKEND: NÃO aplicar no projeto do wireframe.
 --
 --   1. mcp_escritorio: a chave do escritório (desligada por padrão), com o aceite do Administrador
---      e os fornecedores aceitos.
+--      e os fornecedores aceitos. mcp_conector: os conectores que ele liberou, um a um.
 --   2. mcp_cliente: os aplicativos de fora (documento de metadados ou registro dinâmico). É a
 --      única tabela sem escritório: o aplicativo é o mesmo para todos e não guarda dado de ninguém.
 --   3. mcp_conexao: a autorização que uma pessoa deu a um aplicativo, com o recorte.
@@ -22,6 +22,23 @@ create table public.mcp_escritorio (
   constraint mcp_ligado_com_aceite check (not ligado or (aceite_por is not null and aceite_em is not null and cardinality(fornecedores) > 0))
 );
 
+-- O fornecedor aceito não basta: o endereço de retorno é compartilhado entre os clientes dele. Só
+-- autoriza o conector que o Administrador cadastrou, pelo retorno exato ou pelo client_id.
+create table public.mcp_conector (
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  id text not null default gen_random_uuid()::text,
+  nome text not null check (length(nome) between 1 and 60),
+  fornecedor text not null,
+  tipo text not null check (tipo in ('retorno', 'aplicativo')),
+  valor text not null check (length(valor) between 8 and 500),
+  criado_por text not null,
+  criado_em timestamptz not null default now(),
+  removido_por text,
+  removido_em timestamptz,
+  primary key (escritorio_id, id)
+);
+create unique index mcp_conector_ativo on public.mcp_conector (escritorio_id, valor) where removido_em is null;
+
 -- 2. Aplicativos ---------------------------------------------------------------------------
 
 create table public.mcp_cliente (
@@ -33,10 +50,12 @@ create table public.mcp_cliente (
   metodo_auth text not null check (metodo_auth in ('none', 'client_secret_post', 'client_secret_basic')),
   segredo_hash text,
   criado_em timestamptz not null default now(),
+  -- Última autorização ou token emitido (precisão de um dia). Nulo: nunca foi usado.
+  ultimo_uso_em timestamptz,
   valido_ate timestamptz,
   constraint mcp_segredo_so_confidencial check ((metodo_auth = 'none') = (segredo_hash is null))
 );
-create index mcp_cliente_registro on public.mcp_cliente (criado_em) where tipo = 'registro';
+create index mcp_cliente_registro on public.mcp_cliente ((coalesce(ultimo_uso_em, criado_em))) where tipo = 'registro';
 
 -- 3. Conexões ------------------------------------------------------------------------------
 
@@ -45,6 +64,8 @@ create table public.mcp_conexao (
   id text not null default gen_random_uuid()::text,
   usuario_id text not null,
   client_id text not null references public.mcp_cliente (client_id),
+  conector_id text not null,
+  -- O nome que o Administrador deu ao conector, nunca o que o aplicativo declara.
   aplicativo text not null,
   fornecedor text not null,
   destino text not null,
@@ -59,11 +80,13 @@ create table public.mcp_conexao (
   revogado_em timestamptz,
   revogado_por text,
   revogado_motivo text,
-  primary key (escritorio_id, id)
+  primary key (escritorio_id, id),
+  foreign key (escritorio_id, conector_id) references public.mcp_conector (escritorio_id, id)
 );
 create index mcp_conexao_por_pessoa on public.mcp_conexao (escritorio_id, usuario_id, criado_em desc, id desc);
 create index mcp_conexao_por_data on public.mcp_conexao (escritorio_id, criado_em desc, id desc);
 create index mcp_conexao_por_cliente on public.mcp_conexao (client_id);
+create index mcp_conexao_por_conector on public.mcp_conexao (escritorio_id, conector_id);
 
 -- 4. Códigos e tokens (só hash) ------------------------------------------------------------
 
@@ -72,6 +95,7 @@ create table public.mcp_codigo (
   codigo_hash text not null,
   usuario_id text not null,
   client_id text not null references public.mcp_cliente (client_id) on delete cascade,
+  conector_id text not null,
   redirecionamento text not null,
   desafio text not null,
   recurso text not null,
@@ -92,6 +116,8 @@ create table public.mcp_token (
   token_hash text not null,
   conexao_id text not null,
   tipo text not null check (tipo in ('acesso', 'renovacao')),
+  -- Renovação: a que foi trocada por esta (nulo na primeira). Acesso: a renovação que saiu junto.
+  pai_hash text,
   criado_em timestamptz not null default now(),
   expira_em timestamptz not null,
   usado_em timestamptz,
@@ -99,6 +125,7 @@ create table public.mcp_token (
   foreign key (escritorio_id, conexao_id) references public.mcp_conexao (escritorio_id, id) on delete cascade
 );
 create index mcp_token_por_conexao on public.mcp_token (escritorio_id, conexao_id, tipo);
+create index mcp_token_vencido on public.mcp_token (escritorio_id, expira_em);
 
 -- 5. Registro de chamadas ------------------------------------------------------------------
 
@@ -131,16 +158,16 @@ create index cartao_por_conexao_mcp on public.cartao_aprovacao (escritorio_id, (
 do $$
 declare t text;
 begin
-  foreach t in array array['mcp_escritorio', 'mcp_cliente', 'mcp_conexao', 'mcp_codigo', 'mcp_token', 'mcp_chamada'] loop
+  foreach t in array array['mcp_escritorio', 'mcp_conector', 'mcp_cliente', 'mcp_conexao', 'mcp_codigo', 'mcp_token', 'mcp_chamada'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
     execute format('revoke all on public.%I from anon, authenticated, api_executor', t);
   end loop;
-  foreach t in array array['mcp_escritorio', 'mcp_conexao', 'mcp_codigo', 'mcp_token', 'mcp_chamada'] loop
+  foreach t in array array['mcp_escritorio', 'mcp_conector', 'mcp_conexao', 'mcp_codigo', 'mcp_token', 'mcp_chamada'] loop
     execute format('create policy %I on public.%I for select to api_executor using (escritorio_id = public.escritorio_atual())', t || '_ler', t);
     execute format('create policy %I on public.%I for insert to api_executor with check (escritorio_id = public.escritorio_atual())', t || '_inserir', t);
   end loop;
-  foreach t in array array['mcp_escritorio', 'mcp_conexao', 'mcp_codigo', 'mcp_token'] loop
+  foreach t in array array['mcp_escritorio', 'mcp_conector', 'mcp_conexao', 'mcp_codigo', 'mcp_token'] loop
     execute format('create policy %I on public.%I for update to api_executor using (escritorio_id = public.escritorio_atual()) with check (escritorio_id = public.escritorio_atual())', t || '_atualizar', t);
     execute format('grant select, insert, update on public.%I to api_executor', t);
   end loop;
@@ -172,24 +199,39 @@ $$;
 -- Tudo que a chamada precisa saber do token de acesso, numa ida só ao banco.
 create or replace function heild_interno.mcp_acesso_por_hash(h text)
 returns table (escritorio_id text, conexao_id text, usuario_id text, client_id text, aplicativo text, fornecedor text, escopos text[], recurso text, aal text, auth_id text,
-               token_expira_em timestamptz, conexao_expira_em timestamptz, revogado_em timestamptz, ligado boolean, fornecedor_aceito boolean)
+               token_expira_em timestamptz, conexao_expira_em timestamptz, revogado_em timestamptz, ligado boolean, fornecedor_aceito boolean, conector_ativo boolean)
 language sql stable security definer set search_path = public as $$
   select c.escritorio_id, c.id, c.usuario_id, c.client_id, c.aplicativo, c.fornecedor, c.escopos, c.recurso, c.aal, c.auth_id,
-         t.expira_em, c.expira_em, c.revogado_em, coalesce(e.ligado, false), coalesce(c.fornecedor = any (e.fornecedores), false)
+         t.expira_em, c.expira_em, c.revogado_em, coalesce(e.ligado, false), coalesce(c.fornecedor = any (e.fornecedores), false), k.removido_em is null
   from public.mcp_token t
   join public.mcp_conexao c on c.escritorio_id = t.escritorio_id and c.id = t.conexao_id
+  join public.mcp_conector k on k.escritorio_id = c.escritorio_id and k.id = c.conector_id
   left join public.mcp_escritorio e on e.escritorio_id = t.escritorio_id
   where t.token_hash = h and t.tipo = 'acesso'
 $$;
 
--- Registro dinâmico que não virou conexão em 30 dias sai (o endpoint é aberto). A conta olha as
--- conexões de todos os escritórios, por isso mora aqui; não devolve nada.
-create or replace function heild_interno.mcp_limpar_registros() returns void
-language sql security definer set search_path = public as $$
+-- Abre lugar para um registro dinâmico (o endpoint é aberto): sai o que não tem conexão e está sem
+-- uso há 30 dias; no teto, sai o mais antigo que nunca foi usado e já passou de uma hora. Devolve se
+-- cabe mais um. A conta olha as conexões de todos os escritórios, por isso mora aqui.
+create or replace function heild_interno.mcp_vaga_de_registro(teto integer) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('heild-mcp-registro', 0));
   delete from public.mcp_cliente c
-  where c.tipo = 'registro' and c.criado_em < now() - interval '30 days'
-    and not exists (select 1 from public.mcp_conexao x where x.client_id = c.client_id)
-$$;
+  where c.tipo = 'registro' and coalesce(c.ultimo_uso_em, c.criado_em) < now() - interval '30 days'
+    and not exists (select 1 from public.mcp_conexao x where x.client_id = c.client_id);
+  select count(*) into n from public.mcp_cliente c
+  where c.tipo = 'registro' and not exists (select 1 from public.mcp_conexao x where x.client_id = c.client_id);
+  if n < teto then return true; end if;
+  delete from public.mcp_cliente where client_id in (
+    select c.client_id from public.mcp_cliente c
+    where c.tipo = 'registro' and c.ultimo_uso_em is null and c.criado_em < now() - interval '1 hour'
+      and not exists (select 1 from public.mcp_conexao x where x.client_id = c.client_id)
+    order by c.criado_em limit n - teto + 1);
+  return found and (select count(*) from public.mcp_cliente c
+    where c.tipo = 'registro' and not exists (select 1 from public.mcp_conexao x where x.client_id = c.client_id)) < teto;
+end $$;
 
-revoke all on function heild_interno.mcp_escritorio_do_codigo(text), heild_interno.mcp_escritorio_do_token(text), heild_interno.mcp_acesso_por_hash(text), heild_interno.mcp_limpar_registros() from public;
-grant execute on function heild_interno.mcp_escritorio_do_codigo(text), heild_interno.mcp_escritorio_do_token(text), heild_interno.mcp_acesso_por_hash(text), heild_interno.mcp_limpar_registros() to api_executor;
+revoke all on function heild_interno.mcp_escritorio_do_codigo(text), heild_interno.mcp_escritorio_do_token(text), heild_interno.mcp_acesso_por_hash(text), heild_interno.mcp_vaga_de_registro(integer) from public;
+grant execute on function heild_interno.mcp_escritorio_do_codigo(text), heild_interno.mcp_escritorio_do_token(text), heild_interno.mcp_acesso_por_hash(text), heild_interno.mcp_vaga_de_registro(integer) to api_executor;

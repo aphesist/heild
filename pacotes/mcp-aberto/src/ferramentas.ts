@@ -130,15 +130,19 @@ export function catalogoAberto(): Map<string, Montada> {
   return montadas
 }
 
-/** A conexão alcança a ferramenta: escopo, setor e o que a pessoa pode hoje. A linha é conferida na hora. */
-function alcanca(p: Portas, m: Montada, s: SessaoExterna, escopos: string[]): boolean {
+/** A conexão alcança a ferramenta: escopo, setor e o que a pessoa pode hoje. A linha é conferida na hora. Na dúvida (erro ao conferir), não oferece. */
+export function alcanca(p: Portas, m: Montada, s: SessaoExterna, escopos: string[]): boolean {
   if (m.tipo === 'proposta' && !escopos.includes(PROPOR)) return false
   const setores = setoresDosEscopos(escopos)
   if (m.setor && !setores.has(m.setor)) return false
   const onde = m.setor ? [m.setor] : [...setores]
   return onde.some((x) => {
     const setor = x === GERAL ? null : x
-    return m.leitura ? autorizar(s.ctx, m.leitura.autorizar_com, setor ? { setor_id: setor } : {}, 'ler').permitido : p.podePedir(s, m.escrita!.nome, setor)
+    try {
+      return m.leitura ? autorizar(s.ctx, m.leitura.autorizar_com, setor ? { setor_id: setor } : {}, 'ler').permitido : p.podePedir(s, m.escrita!.nome, setor)
+    } catch {
+      return false
+    }
   })
 }
 

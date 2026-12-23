@@ -55,6 +55,8 @@ export function rotaDoMcp(app: FastifyInstance, p: Portas, c: Configuracao): voi
 
   app.post(CAMINHO_MCP, { bodyLimit: 256 * 1024 }, async (req, rep) => {
     const inicio = performance.now()
+    // Antes do banco: token inventado também gasta do limite.
+    if (p.consumir(`mcp-endereco:${req.ip}`, c.porEnderecoMinuto)) return recusar(rep.header('Retry-After', '60'), 429, 'Limite de chamadas por minuto atingido.')
     // Nenhum assistente chama do navegador: `Origin` presente e de fora é religação de DNS ou página alheia.
     if (req.headers.origin !== undefined && req.headers.origin !== c.emissor) return recusar(rep, 403, 'Origem não aceita.')
     const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1]

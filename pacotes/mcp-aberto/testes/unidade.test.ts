@@ -24,7 +24,7 @@ describe('busca do documento do aplicativo (SSRF)', () => {
 })
 
 describe('configuração', () => {
-  const producao = { demonstracao: false, porta: 8787, supabaseUrl: 'https://x.supabase.co' }
+  const producao = { demonstracao: false, porta: 8787, supabaseUrl: 'https://x.supabase.co', proxiesDeclarados: true }
   const segredo = 'x'.repeat(40)
   it('fora da demonstração, sem endereço ou segredo o MCP não sobe, e valor fraco derruba', () => {
     expect(configuracaoDoAmbiente(producao, {})).toBeNull()
@@ -32,6 +32,24 @@ describe('configuração', () => {
     for (const url of ['http://api.exemplo.com.br', 'https://api.exemplo.com.br/v1']) expect(() => configuracaoDoAmbiente(producao, { HEILD_MCP_URL_PUBLICA: url, HEILD_MCP_SEGREDO: segredo })).toThrow()
     expect(() => configuracaoDoAmbiente(producao, { HEILD_MCP_URL_PUBLICA: 'https://api.exemplo.com.br', HEILD_MCP_SEGREDO: 'curto' })).toThrow()
     expect(configuracaoDoAmbiente(producao, { HEILD_MCP_URL_PUBLICA: 'https://api.exemplo.com.br/', HEILD_MCP_SEGREDO: segredo })).toMatchObject({ recurso: 'https://api.exemplo.com.br/mcp/aberto', aplicativoLocal: false })
+  })
+  const certo = { HEILD_MCP_URL_PUBLICA: 'https://api.exemplo.com.br', HEILD_MCP_SEGREDO: segredo }
+  it('sem dizer quais são os proxies (ou que não há), o MCP não sobe fora da demonstração', () => {
+    expect(configuracaoDoAmbiente({ ...producao, proxiesDeclarados: false }, certo)).toBeNull()
+    expect(configuracaoDoAmbiente({ ...producao, demonstracao: true, proxiesDeclarados: false }, {})).not.toBeNull()
+  })
+  it('número malformado derruba a subida, dizendo a variável e nunca o valor', () => {
+    for (const nome of ['HEILD_MCP_LIMITE_ENDERECO', 'HEILD_MCP_LIMITE_CONEXAO', 'HEILD_MCP_LIMITE_ESCRITORIO', 'HEILD_MCP_PROPOSTAS_PENDENTES', 'HEILD_MCP_REGISTROS_MAXIMO'])
+      for (const v of ['', 'muitas', '0', '-5', '1.5', '1e3', '120 por minuto', '999999999', 'NaN', 'Infinity']) expect(() => configuracaoDoAmbiente(producao, { ...certo, [nome]: v }), `${nome}=${v}`).toThrow(nome)
+    expect(configuracaoDoAmbiente(producao, { ...certo, HEILD_MCP_LIMITE_CONEXAO: '77' })).toMatchObject({ porConexaoMinuto: 77, porEscritorioMinuto: 600 })
+    let mensagem = ''
+    try {
+      configuracaoDoAmbiente(producao, { ...certo, HEILD_MCP_SEGREDO: 'segredo-curto' })
+    } catch (e) {
+      mensagem = (e as Error).message
+    }
+    expect(mensagem).toContain('HEILD_MCP_SEGREDO')
+    expect(mensagem).not.toContain('segredo-curto')
   })
   it('aplicativo da própria máquina só registra na demonstração', () => {
     expect(fornecedorDoRetorno('http://127.0.0.1:9000/cb', false)).toBeNull()

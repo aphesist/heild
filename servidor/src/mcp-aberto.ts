@@ -6,7 +6,7 @@ import { autorizarFerramenta } from '@heild/processos'
 import { abrirSessao, emitirToken, verificarToken, type ClaimsToken, type Sessao } from './auth/sessao.ts'
 import { noEscritorio, type Sql } from './banco/pg.ts'
 import { config } from './config.ts'
-import { recusarPropostas } from './executor/aprovacao.ts'
+import { recusarPorSeguranca, recusarPropostas, SISTEMA } from './executor/aprovacao.ts'
 import { BancoServidor } from './executor/banco-servidor.ts'
 import { gravarEventos } from './executor/cadeia.ts'
 import { ErroApi } from './executor/erro.ts'
@@ -25,11 +25,13 @@ export interface OpcoesMcpAberto {
   buscar?: Buscador
 }
 
-export function ligarMcpAberto(app: FastifyInstance, sql: Sql, leituras: RegistroLeituras, o: OpcoesMcpAberto = {}): void {
-  const base = configuracaoDoAmbiente({ demonstracao: config.demonstracao, porta: config.porta, supabaseUrl: config.supabaseUrl })
-  if (!base) return void app.log.warn('MCP aberto fora do ar: faltam HEILD_MCP_URL_PUBLICA e HEILD_MCP_SEGREDO.')
+/** As credenciais de uma chamada do MCP: o nível do login é o da conexão, nunca um presumido. */
+export const claimsDe = (s: SessaoExterna): ClaimsToken => ({ sub: s.usuario_id, escritorio_id: s.escritorio_id, tipo: 'equipe', aal: s.aal, sid: `mcp:${s.origem.conexao_id}` })
 
-  const claimsDe = (s: SessaoExterna, aal: 'aal1' | 'aal2' = 'aal2'): ClaimsToken => ({ sub: s.usuario_id, escritorio_id: s.escritorio_id, tipo: 'equipe', aal, sid: `mcp:${s.origem.conexao_id}` })
+export function ligarMcpAberto(app: FastifyInstance, sql: Sql, leituras: RegistroLeituras, o: OpcoesMcpAberto = {}): void {
+  const base = configuracaoDoAmbiente({ demonstracao: config.demonstracao, porta: config.porta, supabaseUrl: config.supabaseUrl, proxiesDeclarados: config.proxiesDeclarados })
+  if (!base) return void app.log.warn('MCP aberto fora do ar: precisa de HEILD_MCP_URL_PUBLICA, HEILD_MCP_SEGREDO e HEILD_PROXIES_CONFIAVEIS (a lista, ou "nenhum").')
+
   const comoSessao = (s: SessaoExterna): Sessao => ({ claims: claimsDe(s), perfil: s.perfil, ctx: s.ctx })
 
   const portas: Portas = {
@@ -47,7 +49,7 @@ export function ligarMcpAberto(app: FastifyInstance, sql: Sql, leituras: Registr
       try {
         const s = await abrirSessao(sql, claims)
         const ctx: Contexto = { ator: { tipo: 'pessoa', perfil: s.perfil! }, origem: 'api_externa' }
-        return { escritorio_id: c.escritorio_id, usuario_id: c.usuario_id, perfil: s.perfil!, ctx, origem: c.origem }
+        return { escritorio_id: c.escritorio_id, usuario_id: c.usuario_id, perfil: s.perfil!, aal: c.aal, ctx, origem: c.origem }
       } catch (e) {
         if (e instanceof ErroApi && e.status !== 500) return null
         throw e
@@ -72,10 +74,11 @@ export function ligarMcpAberto(app: FastifyInstance, sql: Sql, leituras: Registr
     },
     recusarPropostas: (tx, u, conexao_id, comentario) =>
       recusarPropostas(tx as never, { claims: { sub: u.usuario_id, escritorio_id: u.escritorio_id, tipo: 'equipe', aal: u.aal, sid: u.sid }, perfil: u.perfil, ctx: { ator: { tipo: 'pessoa', perfil: u.perfil }, origem: 'tela' } }, conexao_id, comentario),
+    recusarPorSeguranca: (tx, escritorio_id, conexao_id, comentario) => recusarPorSeguranca(tx as never, escritorio_id, conexao_id, comentario),
     propor: (s, p) => propor(sql, comoSessao(s), s, p),
     async evento(tx, p, e) {
       const bs = new BancoServidor(p.escritorio_id)
-      const ctx: Contexto = { ator: { tipo: 'pessoa', perfil: p.perfil }, origem: p.origem }
+      const ctx: Contexto = { ator: p.perfil ? { tipo: 'pessoa', perfil: p.perfil } : SISTEMA, origem: p.origem }
       comBanco(bs, () => bs.transacao((t) => registrarEvento(t, ctx, { nome: e.nome, ferramenta: 'escritorio.configurar', texto: e.texto, resultado_ref: e.ref, visivel_na_linha_do_tempo: false })))
       const linhas = bs.escritas.filter((x) => x.tabela === 'evento' && x.linha).map((x) => x.linha!) as Registro[]
       await gravarEventos(tx as never, p.escritorio_id, linhas, { sessao_auth_id: p.sessao, idempotencia_chave: null })

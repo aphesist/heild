@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { api, ateCodigo, ateConsentimento, banco, buscas, CLAUDE, CLAUDE_WEB, conectar, consulta, EMISSOR, ligar, nomes, outroIp, RECURSO, renovarToken, RETORNO, rpc, setoresDaTela, trocar } from './ajuda.ts'
+import { api, ateCodigo, ateConsentimento, banco, buscas, CLAUDE, CLAUDE_WEB, conectar, COPILOT, consulta, EMISSOR, ligar, nomes, outroIp, RECURSO, renovarToken, RETORNO, rpc, setoresDaTela, trocar } from './ajuda.ts'
 
 const app = api()
 beforeAll(async () => {
@@ -20,13 +20,13 @@ describe('descoberta', () => {
   })
 
   it('metadados do servidor de autorização trazem o que Claude e ChatGPT exigem', async () => {
-    for (const u of ['/.well-known/oauth-authorization-server', '/.well-known/openid-configuration']) {
-      const m = (await app.inject(u)).json()
-      expect(m).toMatchObject({ issuer: EMISSOR, code_challenge_methods_supported: ['S256'], client_id_metadata_document_supported: true, authorization_response_iss_parameter_supported: true, response_types_supported: ['code'] })
-      expect(m.token_endpoint_auth_methods_supported).toContain('none')
-      expect(m.scopes_supported).toContain('offline_access')
-      for (const e of ['authorization_endpoint', 'token_endpoint', 'registration_endpoint', 'revocation_endpoint']) expect(m[e].startsWith(`${EMISSOR}/oauth/`)).toBe(true)
-    }
+    const m = (await app.inject('/.well-known/oauth-authorization-server')).json()
+    expect(m).toMatchObject({ issuer: EMISSOR, code_challenge_methods_supported: ['S256'], client_id_metadata_document_supported: true, authorization_response_iss_parameter_supported: true, response_types_supported: ['code'] })
+    expect(m.token_endpoint_auth_methods_supported).toContain('none')
+    expect(m.scopes_supported).toContain('offline_access')
+    for (const e of ['authorization_endpoint', 'token_endpoint', 'registration_endpoint', 'revocation_endpoint']) expect(m[e].startsWith(`${EMISSOR}/oauth/`)).toBe(true)
+    // A Heild não é um provedor OpenID: não finge ser.
+    expect((await app.inject('/.well-known/openid-configuration')).statusCode).toBe(404)
   })
 })
 
@@ -35,7 +35,7 @@ describe('autorização', () => {
     const { inicio, tela } = await ateConsentimento(app, { usuario: 'u2' })
     expect(inicio.statusCode).toBe(200)
     expect(tela.statusCode).toBe(200)
-    for (const t of ['Ligar o Claude à Heild?', 'Anthropic', 'claude.ai', 'João', 'nada acontece até você aprovar lá', '90 dias']) expect(tela.body).toContain(t)
+    for (const t of ['Ligar o Claude à Heild?', 'Anthropic', RETORNO, 'João', 'nada acontece até você aprovar lá', '90 dias']) expect(tela.body).toContain(t)
     expect(tela.body).not.toMatch(/<script|onclick|javascript:/i)
     expect(setoresDaTela(tela.body)).toEqual(expect.arrayContaining(['geral', 'contabil', 'fiscal']))
     expect(setoresDaTela(tela.body)).not.toContain('dp')
@@ -88,7 +88,6 @@ describe('autorização', () => {
 
 describe('registro dinâmico', () => {
   const registrar = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/oauth/registrar', payload, remoteAddress: outroIp() })
-  const COPILOT = 'https://global.consent.azure-apim.net/redirect/heild-5fabc'
 
   it('Copilot Studio: registra com segredo, e o segredo é conferido', async () => {
     const r = await registrar({ redirect_uris: [COPILOT], client_name: 'Copilot Studio', token_endpoint_auth_method: 'client_secret_post' })
@@ -126,14 +125,18 @@ describe('registro dinâmico', () => {
     expect((await registrar({ redirect_uris: [COPILOT, RETORNO] })).json().error).toBe('invalid_redirect_uri')
   })
 
-  it('registro abandonado há mais de 30 dias sai; o que tem conexão fica', async () => {
+  it('registro sem uso há mais de 30 dias sai: conta do último uso, e o que tem conexão fica', async () => {
     const novo = async () => (await registrar({ redirect_uris: [COPILOT], token_endpoint_auth_method: 'none' })).json().client_id as string
-    const [solto, usado] = [await novo(), await novo()]
+    const [solto, velho, recente, usado] = [await novo(), await novo(), await novo(), await novo()]
     await conectar(app, { client_id: usado, retorno: COPILOT })
-    await banco()`update mcp_cliente set criado_em = now() - interval '31 days' where client_id in (${solto}, ${usado})`
+    // Autorizou e não trocou o código: usado hoje, sem conexão.
+    await ateCodigo(app, { client_id: recente, retorno: COPILOT })
+    const todos = [solto, velho, recente, usado]
+    await banco()`update mcp_cliente set criado_em = now() - interval '60 days' where client_id = any(${todos})`
+    await banco()`update mcp_cliente set ultimo_uso_em = now() - interval '31 days' where client_id in (${velho}, ${usado})`
     await novo()
-    const ficaram = (await banco()`select client_id from mcp_cliente where client_id in (${solto}, ${usado})`).map((x) => x.client_id)
-    expect(ficaram).toEqual([usado])
+    const ficaram = (await banco()`select client_id from mcp_cliente where client_id = any(${todos})`).map((x) => x.client_id)
+    expect(ficaram.sort()).toEqual([recente, usado].sort())
   })
 })
 

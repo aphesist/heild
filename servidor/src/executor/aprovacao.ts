@@ -187,11 +187,22 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   return { status: 200, corpo }
 }
 
-/** A decisão, como a pessoa: a mesma operação de sempre (autor, data, evento na cadeia). */
+/**
+ * A decisão, como a pessoa: a mesma operação de sempre (autor, data, evento na cadeia). O sistema só
+ * recusa, e só por segurança: `cartoes.decidir` é de pessoa, então ele grava os mesmos campos.
+ */
 async function gravarDecisao(tx: Tx, s: Sessao, c: Registro & Record<string, unknown>, statusFinal: string, d: DecisaoExecutor, diferenca: Record<string, unknown> | null): Promise<Aplicado> {
+  const doSistema = s.ctx.ator.tipo === 'sistema'
+  if (doSistema && statusFinal !== 'recusado') throw new ErroApi('SO_PESSOA_DECIDE')
   const pDecisao: Pedido = {
     sessao: s,
-    comando: { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: [c.id, statusFinal, d.comentario ? { comentario: d.comentario } : {}], ids: [] },
+    comando: {
+      tipo: 'operacao',
+      ...(doSistema
+        ? { operacao: 'cartoes.atualizar', argumentos: [c.id, { status: statusFinal, decidido_por: 'sistema', decidido_em: new Date().toISOString(), comentario: d.comentario, extras: { ...(c.extras as object), decidido_por_nome: nomeDoAtor(s.ctx.ator) } }, { texto: `${nomeDoAtor(s.ctx.ator)} recusou ${String(c.resumo_humano)}` }] }
+        : { operacao: 'cartoes.decidir', argumentos: [c.id, statusFinal, d.comentario ? { comentario: d.comentario } : {}] }),
+      ids: [],
+    },
     chave: null,
     validarApenas: false,
     rotulo: 'aprovacao.decidir',
@@ -225,6 +236,13 @@ export async function recusarPropostas(tx: Tx, s: Sessao, conexao_id: string, co
   for (const c of cartoes) await gravarDecisao(tx, s, paraJson(c) as unknown as Registro & Record<string, unknown>, 'recusado', { cartao_id: String(c.id), decisao: 'recusado', comentario }, null)
   return cartoes.length
 }
+
+/** O ator do que a Heild faz sozinha. */
+export const SISTEMA = { tipo: 'sistema', nome: 'Sistema' } as const
+
+/** O mesmo, sem pessoa: a conexão foi derrubada por sinal de vazamento, e o sistema recusa o que ela deixou. */
+export const recusarPorSeguranca = (tx: Tx, escritorio_id: string, conexao_id: string, comentario: string): Promise<number> =>
+  recusarPropostas(tx, { claims: { sub: 'sistema', escritorio_id, tipo: 'equipe', aal: 'aal1', sid: `mcp:${conexao_id}` }, perfil: null, ctx: { ator: SISTEMA, origem: 'api_externa' } }, conexao_id, comentario)
 
 const objetoSimples = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 

@@ -62,11 +62,11 @@ ${corpo}
 
 export const paginaDeErro = (titulo: string, mensagem: string) => casca(titulo, `<h1>${escapar(titulo)}</h1><p>${escapar(mensagem)}</p><p class="suave">Volte ao assistente e tente de novo. Se continuar, fale com o Administrador do escritório.</p>`)
 
-export function paginaDeEntrada(o: { pedido: string; aplicativo: string; demonstracao: boolean; erro?: string; email?: string }): string {
+export function paginaDeEntrada(o: { pedido: string; fornecedor: string; demonstracao: boolean; erro?: string; email?: string }): string {
   return casca(
     'Entrar',
-    `<h1>Entre para ligar o ${escapar(o.aplicativo)}</h1>
-<p class="suave">Use a sua conta da Heild. No próximo passo você vê o que o assistente poderá consultar e propor, e decide.</p>
+    `<h1>Entre para ligar um assistente</h1>
+<p class="suave">O pedido chegou pelo ${escapar(o.fornecedor)}. Continue só se foi você que começou. Use a sua conta da Heild. No próximo passo você vê o que o assistente poderá consultar e propor, e decide.</p>
 ${o.erro ? `<p class="erro" role="alert">${escapar(o.erro)}</p>` : ''}
 <form method="post" action="/oauth/autorizar/entrar" autocomplete="on">
 <input type="hidden" name="pedido" value="${escapar(o.pedido)}">
@@ -87,10 +87,12 @@ ${
 
 export interface DadosDoConsentimento {
   pedido: string
+  /** O nome que o Administrador deu ao conector (o declarado pelo aplicativo não aparece). */
   aplicativo: string
   fornecedor: string
   empresa: string
   origem: string
+  /** O retorno completo. */
   destino: string
   local: boolean
   pessoa: string
@@ -107,7 +109,7 @@ export function paginaDeConsentimento(o: DadosDoConsentimento): string {
     `<h1>Ligar o ${escapar(o.aplicativo)} à Heild?</h1>
 <p class="suave">Ele passa a consultar os dados abaixo em seu nome, nunca além do que a sua conta já vê.</p>
 <dl><dt>Conta</dt><dd>${escapar(o.pessoa)}, ${escapar(o.escritorio)}</dd>
-<dt>Assistente</dt><dd>${escapar(o.aplicativo)} (${escapar(o.fornecedor)}, ${escapar(o.empresa)})</dd>
+<dt>Conector</dt><dd>${escapar(o.aplicativo)}, liberado pelo Administrador (${escapar(o.fornecedor)}, ${escapar(o.empresa)})</dd>
 <dt>Identificação</dt><dd>${escapar(o.origem)}</dd>
 <dt>Volta para</dt><dd><strong>${escapar(o.destino)}</strong></dd></dl>
 ${o.local ? '<p class="atencao">Este aplicativo roda no seu computador. Continue só se foi você que o abriu agora.</p>' : ''}
@@ -124,7 +126,7 @@ ${
 </fieldset>`
     : ''
 }
-<p class="rotulo">O que o assistente consultar vai para ${escapar(o.empresa)}, com quem o seu escritório já aceitou compartilhar. A autorização vale ${o.dias} dias, e você pode revogar quando quiser em Configurações. Toda consulta fica registrada.</p>
+<p class="rotulo">O que o assistente consultar vai para ${escapar(o.empresa)}, com quem o seu escritório já aceitou compartilhar. A autorização vale ${o.dias} dias, e você pode revogar quando quiser em Configurações. Trocar a senha não desliga o assistente. Toda consulta fica registrada.</p>
 <div class="botoes"><button class="principal" type="submit" name="decisao" value="autorizar">Autorizar</button><button type="submit" name="decisao" value="recusar">Recusar</button></div>
 </form>`,
   )

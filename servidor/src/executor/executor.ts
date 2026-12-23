@@ -25,6 +25,7 @@ import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
+import { protegerCartaoDeFora } from './cartao-de-fora.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
@@ -210,7 +211,7 @@ export interface Aplicado {
 }
 
 /** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
-export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Aplicado> {
+export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, nasceDeFora = false): Promise<Aplicado> {
   const esc = p.sessao.claims.escritorio_id
   const colunas = await colunasDe(tx)
   // A última escrita de cada (tabela, id) vale; a ordem é a da primeira.
@@ -244,6 +245,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Apl
       ;(r.removidas[tabela] ??= []).push(id)
       continue
     }
+    if (tabela === 'cartao_aprovacao' && !nasceDeFora) protegerCartaoDeFora(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>)
     const pronta = prepararLinha(tx, tabela, linha, cols, esc)
     if (!antes) {
       const [nova] = await tx`insert into ${tx(tabela)} ${tx(pronta.valores, pronta.colunas)} returning *`
@@ -342,7 +344,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   if (!cartao) throw new ErroApi('ERRO_INTERNO')
   // O evento do cartão registra que a ferramenta ficou aguardando aprovação.
   for (const esc2 of bs.escritas) if (esc2.tabela === 'evento' && esc2.linha) Object.assign(esc2.linha, { resultado: 'aguardando_aprovacao', ferramenta: e.ferramenta })
-  const aplicado = await aplicar(tx, bs, p)
+  const aplicado = await aplicar(tx, bs, p, !!deFora)
   const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: aplicado.linhas, eventos: aplicado.eventos, evento_id: aplicado.eventos.at(-1) ?? null }
   if (p.chave) await tx`update idempotencia set status_http = 202, resposta = ${tx.json(corpo as never)} where escritorio_id = ${esc} and chave = ${p.chave}`
   return { status: 202, corpo }

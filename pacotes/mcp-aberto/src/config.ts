@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 /**
  * Configuração do MCP aberto, por variável de ambiente. O endereço público vem daqui e nunca do
  * cabeçalho Host: é ele que assina os metadados, o `iss` e a audiência do token.
@@ -16,42 +18,77 @@ export interface Configuracao {
   aplicativoLocal: boolean
   /** Tentativas de login por conta na tela de consentimento. */
   entradasPorMinuto: number
+  /** Teto por endereço no MCP, antes de conferir o token (os assistentes saem de poucos endereços). */
+  porEnderecoMinuto: number
   porConexaoMinuto: number
   porEscritorioMinuto: number
   acessoSegundos: number
   conexaoDias: number
+  /** Quanto tempo a renovação já trocada ainda serve: duas trocas ao mesmo tempo, ou resposta perdida. */
+  renovacaoJanelaSegundos: number
   codigoSegundos: number
   maximoPropostasPendentes: number
+  /** Registros dinâmicos sem conexão, no total. */
+  maximoRegistros: number
   /** Teto da resposta de uma ferramenta, em caracteres (~4 por token; AGENTICO: 1.500 tokens por resposta compacta). */
   tetoResposta: number
 }
 
 export const CAMINHO_MCP = '/mcp/aberto'
 
-/** Lê o ambiente. Nulo: falta endereço público ou segredo fora da demonstração, e o MCP aberto não sobe. */
-export function configuracaoDoAmbiente(o: { demonstracao: boolean; porta: number; supabaseUrl: string | null }, env: Record<string, string | undefined> = process.env): Configuracao | null {
-  const publico = env.HEILD_MCP_URL_PUBLICA?.replace(/\/+$/, '')
-  const segredo = env.HEILD_MCP_SEGREDO
-  if (!o.demonstracao && (!publico || !segredo)) return null
-  const emissor = publico ?? `http://localhost:${o.porta}`
-  const u = new URL(emissor)
-  if (u.origin !== emissor) throw new Error('HEILD_MCP_URL_PUBLICA é só a origem (https://api.exemplo.com.br), sem caminho.')
-  if (!o.demonstracao && u.protocol !== 'https:') throw new Error('HEILD_MCP_URL_PUBLICA precisa ser https.')
-  if (!o.demonstracao && segredo!.length < 32) throw new Error('HEILD_MCP_SEGREDO precisa de pelo menos 32 caracteres.')
+const inteiro = (padrao: number, maximo: number) =>
+  z
+    .string()
+    .regex(/^[1-9]\d{0,8}$/, 'precisa ser um número inteiro maior que zero')
+    .transform(Number)
+    .refine((n) => n <= maximo, `não pode passar de ${maximo}`)
+    .default(padrao)
+
+/** O ambiente, conferido na subida: valor malformado derruba, em vez de virar limite que não limita. */
+const Ambiente = z.object({
+  HEILD_MCP_URL_PUBLICA: z
+    .string()
+    .transform((v) => v.replace(/\/+$/, ''))
+    .refine((v) => URL.canParse(v) && new URL(v).origin === v, 'é só a origem (https://api.exemplo.com.br), sem caminho')
+    .optional(),
+  HEILD_MCP_SEGREDO: z.string().min(32, 'precisa de pelo menos 32 caracteres').optional(),
+  HEILD_SUPABASE_PUBLISHABLE_KEY: z.string().min(1, 'está vazia').optional(),
+  HEILD_MCP_LIMITE_ENDERECO: inteiro(3_000, 1_000_000),
+  HEILD_MCP_LIMITE_CONEXAO: inteiro(120, 100_000),
+  HEILD_MCP_LIMITE_ESCRITORIO: inteiro(600, 1_000_000),
+  HEILD_MCP_PROPOSTAS_PENDENTES: inteiro(30, 1_000),
+  HEILD_MCP_REGISTROS_MAXIMO: inteiro(5_000, 1_000_000),
+})
+
+/**
+ * Lê o ambiente. Nulo: fora da demonstração falta o endereço público, o segredo ou a declaração dos
+ * proxies (sem ela os limites por endereço não valem), e o MCP aberto não sobe.
+ */
+export function configuracaoDoAmbiente(o: { demonstracao: boolean; porta: number; supabaseUrl: string | null; proxiesDeclarados: boolean }, env: Record<string, string | undefined> = process.env): Configuracao | null {
+  const lido = Ambiente.safeParse(env)
+  // Só o nome da variável e a regra: o valor (pode ser o segredo) não vai à mensagem.
+  if (!lido.success) throw new Error(lido.error.issues.map((i) => `${String(i.path[0])}: ${i.message}.`).join(' '))
+  const e = lido.data
+  if (!o.demonstracao && (!e.HEILD_MCP_URL_PUBLICA || !e.HEILD_MCP_SEGREDO || !o.proxiesDeclarados)) return null
+  const emissor = e.HEILD_MCP_URL_PUBLICA ?? `http://localhost:${o.porta}`
+  if (!o.demonstracao && !emissor.startsWith('https:')) throw new Error('HEILD_MCP_URL_PUBLICA: precisa ser https.')
   return {
     emissor,
     recurso: `${emissor}${CAMINHO_MCP}`,
-    segredo: segredo ?? 'segredo-local-do-mcp-aberto-so-para-demonstracao',
+    segredo: e.HEILD_MCP_SEGREDO ?? 'segredo-local-do-mcp-aberto-so-para-demonstracao',
     supabaseUrl: o.supabaseUrl,
-    supabaseChavePublica: env.HEILD_SUPABASE_PUBLISHABLE_KEY ?? null,
+    supabaseChavePublica: e.HEILD_SUPABASE_PUBLISHABLE_KEY ?? null,
     aplicativoLocal: o.demonstracao,
     entradasPorMinuto: 10,
-    porConexaoMinuto: Number(env.HEILD_MCP_LIMITE_CONEXAO ?? 120),
-    porEscritorioMinuto: Number(env.HEILD_MCP_LIMITE_ESCRITORIO ?? 600),
+    porEnderecoMinuto: e.HEILD_MCP_LIMITE_ENDERECO,
+    porConexaoMinuto: e.HEILD_MCP_LIMITE_CONEXAO,
+    porEscritorioMinuto: e.HEILD_MCP_LIMITE_ESCRITORIO,
     acessoSegundos: 15 * 60,
     conexaoDias: 90,
+    renovacaoJanelaSegundos: 60,
     codigoSegundos: 60,
-    maximoPropostasPendentes: Number(env.HEILD_MCP_PROPOSTAS_PENDENTES ?? 30),
+    maximoPropostasPendentes: e.HEILD_MCP_PROPOSTAS_PENDENTES,
+    maximoRegistros: e.HEILD_MCP_REGISTROS_MAXIMO,
     tetoResposta: 6_000,
   }
 }

@@ -68,12 +68,12 @@ export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: Pedi
         throw e
       }
       exigirRecorte(bs, p, false)
-      const campos = camposDaEntrada(p.entrada)
+      const campos = camposDoComando(ch.argumentos, lida)
       const resumo = `${s.perfil.nome}, pelo assistente ${s.origem.aplicativo}, propôs ${p.titulo}`
       const r = await pedirAprovacao(tx, pedido, propostaDe(f.nome), bs, {
         resumo_humano: resumo,
         usuario_id: s.usuario_id,
-        extras: { mcp_aberto: { ...s.origem, autorizado_por: s.usuario_id, impressao: p.impressao }, argumentos_tela: campos },
+        extras: { mcp_aberto: { ...s.origem, autorizado_por: s.usuario_id, impressao: p.impressao }, ...previa(campos) },
       })
       const c = r.corpo as { cartao_id: string; expira_em: string }
       return { status: r.status, corpo: { cartao_id: c.cartao_id, expira_em: c.expira_em, repetida: false } }
@@ -140,9 +140,40 @@ function textosDe(v: unknown, r = new Set<string>()): Set<string> {
   return r
 }
 
-/** O que a pessoa vê antes de aprovar: cada campo que o assistente mandou (o formato que o cartão da tela já lê). */
-function camposDaEntrada(entrada: Record<string, unknown>, prefixo = ''): { rotulo: string; valor: string }[] {
-  return Object.entries(entrada)
-    .flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? camposDaEntrada(v as Record<string, unknown>, `${prefixo}${k}.`) : [{ rotulo: `${prefixo}${k}`, valor: typeof v === 'string' ? v : JSON.stringify(v) }]))
-    .slice(0, 60)
+interface Campo {
+  rotulo: string
+  valor: string
+}
+
+/** Cada valor simples de um objeto, com o caminho até ele. Lista conta como um valor. */
+function achatar(v: unknown, caminho: string): { caminho: string; valor: unknown }[] {
+  if (v === undefined) return []
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return [{ caminho, valor: v }]
+  return Object.entries(v).flatMap(([k, x]) => achatar(x, caminho ? `${caminho}.${k}` : k))
+}
+
+/**
+ * O que a pessoa vê antes de aprovar, tirado do comando que vai rodar (os argumentos da operação, já
+ * com o que o esquema completou), e não do que o assistente escreveu. O nome do campo é o da
+ * ferramenta quando o valor veio de lá; o que o servidor acrescentou aparece com o nome da operação.
+ */
+export function camposDoComando(argumentos: unknown[], entrada: unknown): Campo[] {
+  const daEntrada = achatar(entrada, '')
+  return argumentos.flatMap((a, i) =>
+    achatar(a, '').map(({ caminho, valor }) => {
+      const texto = JSON.stringify(valor)
+      const iguais = daEntrada.filter((e) => JSON.stringify(e.valor) === texto)
+      const nome = iguais.find((e) => caminho && (e.caminho === caminho || e.caminho.endsWith(`.${caminho}`) || e.caminho.endsWith(`_${caminho}`))) ?? (caminho ? undefined : iguais[0])
+      if (nome) daEntrada.splice(daEntrada.indexOf(nome), 1)
+      return { rotulo: nome?.caminho || caminho || `argumento ${i + 1}`, valor: valor === null ? '(vazio)' : typeof valor === 'string' ? valor : texto }
+    }),
+  )
+}
+
+/** O cartão mostra os primeiros campos; se houver mais, diz quantos, e a lista inteira vai junto. */
+const NA_TELA = 40
+export function previa(campos: Campo[]): { argumentos_tela: Campo[]; argumentos_todos?: Campo[] } {
+  const resto = campos.length - NA_TELA
+  if (resto <= 0) return { argumentos_tela: campos }
+  return { argumentos_tela: [...campos.slice(0, NA_TELA), { rotulo: `e mais ${resto} ${resto === 1 ? 'campo' : 'campos'}`, valor: 'Veja a lista completa antes de decidir.' }], argumentos_todos: campos }
 }

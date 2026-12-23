@@ -9,19 +9,22 @@ const env = process.env
 const porta = Number(env.HEILD_PG_PORTA ?? 54329)
 const nomeBanco = env.HEILD_PG_BANCO ?? 'heild'
 
+const SEM_PROXY = 'nenhum'
+
 /**
  * A lista de proxies confiáveis: só IP ou rede escrita por extenso. "Confiar em todos" (`true`, `*`,
  * `/0`, número de saltos) derruba a subida: qualquer um escolheria o próprio endereço no cabeçalho
- * e passaria pelos limites por endereço.
+ * e passaria pelos limites por endereço. `nenhum` declara que não há proxy na frente.
  */
 export function lerProxies(v: string | undefined): string[] {
+  if (v?.trim() === SEM_PROXY) return []
   const lista = (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
   for (const x of lista) {
     const [ip, rede, ...resto] = x.split('/')
     const versao = isIP(ip)
     const minimo = versao === 4 ? 8 : 16
     const bits = rede === undefined ? minimo : /^\d{1,3}$/.test(rede) ? Number(rede) : -1
-    if (!versao || resto.length || bits < minimo || bits > (versao === 4 ? 32 : 128)) throw new Error(`HEILD_PROXIES_CONFIAVEIS: "${x}" não vale. Use IPs ou redes por extenso (ex.: 10.0.0.5, 10.1.0.0/16), nunca "todos".`)
+    if (!versao || resto.length || bits < minimo || bits > (versao === 4 ? 32 : 128)) throw new Error(`HEILD_PROXIES_CONFIAVEIS: "${x}" não vale. Use IPs ou redes por extenso (ex.: 10.0.0.5, 10.1.0.0/16), nunca "todos"; sem proxy, "nenhum".`)
   }
   return lista
 }
@@ -31,6 +34,8 @@ export const config = {
   host: env.HEILD_API_HOST ?? '127.0.0.1',
   /** Proxies de quem se aceita o `X-Forwarded-For` (IPs ou redes, por vírgula). Vazio: ninguém. */
   proxiesConfiaveis: lerProxies(env.HEILD_PROXIES_CONFIAVEIS),
+  /** Alguém disse quais são os proxies, ou que não há? Sem isso o MCP aberto não sobe fora da demonstração. */
+  proxiesDeclarados: !!env.HEILD_PROXIES_CONFIAVEIS?.trim(),
   /** Superusuário: só migração e semente (nunca o caminho de um pedido). */
   pgAdmin: env.HEILD_PG_URL_ADMIN ?? `postgres://postgres@127.0.0.1:${porta}/${nomeBanco}`,
   /** Papel da API: sem BYPASSRLS, sem privilégio em tabela; assume `api_executor` por transação. */

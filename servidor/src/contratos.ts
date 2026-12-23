@@ -1,4 +1,4 @@
-import { EntradaDesligar, EntradaLigar, EntradaRevogarConexao } from '@heild/mcp-aberto'
+import { EntradaCadastrarConector, EntradaDesligar, EntradaLigar, EntradaRemoverConector, EntradaRevogarConexao, EntradaRevogarMinhas } from '@heild/mcp-aberto'
 import { EntradaAcesso, EntradaConvite, EntradaPrimeiroAcesso, EntradaRevogar } from './auth/contas.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -140,8 +140,12 @@ export function gerarOpenApi() {
   paths['/v1/mcp-aberto/ligar'] = postJson('mcp_aberto_ligar', 'Administrador liga o MCP aberto do escritório e aceita os fornecedores que receberão dados. Tirar um fornecedor revoga as conexões dele.', EntradaLigar)
   paths['/v1/mcp-aberto/desligar'] = postJson('mcp_aberto_desligar', 'Administrador desliga o MCP aberto: revoga todas as conexões do escritório.', EntradaDesligar)
   paths['/v1/mcp-aberto/conexoes/revogar'] = postJson('mcp_aberto_conexao_revogar', 'Revoga uma conexão: a própria pessoa, ou o Administrador qualquer uma. As propostas pendentes dela continuam, com aviso no cartão; `recusar_pendentes` recusa todas junto.', EntradaRevogarConexao)
+  paths['/v1/mcp-aberto/conexoes/revogar-minhas'] = postJson('mcp_aberto_conexoes_revogar_minhas', 'Revoga todas as conexões da própria pessoa (trocar a senha não revoga nenhuma).', EntradaRevogarMinhas)
+  paths['/v1/mcp-aberto/conectores/cadastrar'] = postJson('mcp_aberto_conector_cadastrar', 'Administrador libera um conector, pelo endereço de retorno exato ou pelo client_id (um dos dois), com o nome que as pessoas vão ver ao autorizar.', EntradaCadastrarConector)
+  paths['/v1/mcp-aberto/conectores/remover'] = postJson('mcp_aberto_conector_remover', 'Administrador remove um conector: revoga as conexões dele.', EntradaRemoverConector)
   for (const [p, d] of [
     ['/v1/mcp-aberto', 'MCP aberto: se está ligado, o endereço para colar no assistente, quem aceitou e os fornecedores'],
+    ['/v1/mcp-aberto/conectores', 'Conectores liberados pelo escritório (Administrador)'],
     ['/v1/mcp-aberto/conexoes', 'Conexões de assistentes (cursor, limite): as da pessoa; o Administrador, todas'],
     ['/v1/mcp-aberto/chamadas', 'O que cada assistente fez (conexao_id, cursor, limite): ferramenta, resultado, linhas e bytes'],
     ['/v1/sessao', 'Perfil materializado, permissões e catalogo_hash'],

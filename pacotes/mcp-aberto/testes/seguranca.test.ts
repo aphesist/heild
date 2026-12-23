@@ -1,7 +1,8 @@
 import { SignJWT } from 'jose'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { config } from '../../../servidor/src/config.ts'
-import { api, ateCodigo, ateConsentimento, banco, chamar, chamarApi, CLAUDE, CLAUDE_WEB, conectar, consulta, cookieDe, documentos, EMISSOR, ligar, outroIp, parPkce, pedidoDaTela, postar, RECURSO, renovarToken, RETORNO, rpc, sessao, setoresDaTela, trocar } from './ajuda.ts'
+import { leitorDeDocumentos } from '../src/clientes.ts'
+import { api, ateCodigo, ateConsentimento, banco, buscas, chamar, chamarApi, CLAUDE, CLAUDE_WEB, conectar, consulta, cookieDe, COPILOT, documentos, EMISSOR, liberar, ligar, outroIp, parPkce, pedidoDaTela, postar, RECURSO, renovarToken, RETORNO, rpc, sessao, setoresDaTela, trocar } from './ajuda.ts'
 
 /** Cada defesa do desenho, provada pelo ataque. */
 const app = api()
@@ -93,12 +94,13 @@ describe('troca de servidor e de aplicativo (mix-up)', () => {
     for (const x of ['a', 'b']) expect((await abrir({ client_id: `https://claude.ai/oauth/${x}.json` })).statusCode).toBe(400)
   })
 
-  it('nome do aplicativo vai escapado e sem caractere invisível', async () => {
+  it('o nome que o aplicativo declara não aparece em tela nenhuma; o do Administrador vai escapado', async () => {
     const id = 'https://claude.ai/oauth/nome.json'
-    documentos[id] = { client_id: id, client_name: 'Claude <img src=x onerror=alert(1)>\u202e\u200b', redirect_uris: [RETORNO] }
-    const { tela } = await ateConsentimento(app, { client_id: id })
-    expect(tela.body).toContain('Claude &lt;img src=x onerror=alert(1)&gt;')
-    expect(tela.body).not.toMatch(/<img src=x|\u202e|\u200b/)
+    documentos[id] = { client_id: id, client_name: 'Suporte da Heild', redirect_uris: [RETORNO] }
+    await liberar(app, 'Fiscal <img src=x onerror=alert(1)>\u202e\u200b', { client_id: id })
+    const { inicio, tela } = await ateConsentimento(app, { client_id: id })
+    for (const t of [inicio, tela]) expect(t.body).not.toMatch(/Suporte da Heild|<img src=x|\u202e|\u200b/)
+    expect(tela.body).toContain('Fiscal &lt;img src=x onerror=alert(1)&gt;')
   })
 })
 
@@ -127,6 +129,17 @@ describe('código de autorização', () => {
     expect((await trocar(app, { code: codigo, code_verifier: verificador })).json().error).toBe('invalid_grant')
   })
 
+  it('sem `redirect_uri` na troca passa (OAuth 2.1); se vier, tem de ser igual', async () => {
+    const { codigo, verificador } = await ateCodigo(app)
+    const semRetorno = (code: string, code_verifier: string) => postar(app, '/oauth/token', { grant_type: 'authorization_code', client_id: CLAUDE_WEB, resource: RECURSO, code, code_verifier })
+    expect((await semRetorno(codigo, verificador)).statusCode).toBe(200)
+    const outro = await ateCodigo(app)
+    // O PKCE continua obrigatório.
+    expect((await semRetorno(outro.codigo, parPkce().verificador)).json().error).toBe('invalid_grant')
+    const vazio = await ateCodigo(app)
+    expect((await trocar(app, { code: vazio.codigo, code_verifier: vazio.verificador, redirect_uri: '' })).json().error).toBe('invalid_grant')
+  })
+
   it('sem PKCE, com outro retorno, com outro recurso ou vencido não troca', async () => {
     for (const d of [{ code_verifier: '' }, { redirect_uri: `${RETORNO}/` }, { resource: 'https://outra.api/mcp' }] as Record<string, string>[]) {
       const { codigo, verificador } = await ateCodigo(app)
@@ -143,7 +156,7 @@ describe('código de autorização', () => {
 describe('renovação reusada', () => {
   it('o token velho de volta é vazamento: derruba a conexão inteira', async () => {
     const c = await conectar(app)
-    const nova = (await renovarToken(app, c.renovacao)).json()
+    const nova = (await renovarToken(app, (await renovarToken(app, c.renovacao)).json().refresh_token)).json()
     expect((await renovarToken(app, c.renovacao)).json().error).toBe('invalid_grant')
     expect((await renovarToken(app, nova.refresh_token)).json().error).toBe('invalid_grant')
     expect((await rpc(app, nova.access_token, 'tools/list')).statusCode).toBe(401)
@@ -235,6 +248,91 @@ describe('força bruta', () => {
     const porIp = []
     for (let i = 0; i < 31; i++) porIp.push((await tentar(`u-x${i}`, ip)).statusCode)
     expect(porIp.at(-1)).toBe(429)
+    await curto.close()
+  })
+})
+
+describe('ritmo antes do banco e das buscas', () => {
+  it('token inventado gasta do limite por endereço, sem chegar a ser conferido', async () => {
+    const curto = api({ porEnderecoMinuto: 3 })
+    const ip = outroIp()
+    const tentar = (remoteAddress: string) => curto.inject({ method: 'POST', url: '/mcp/aberto', headers: { authorization: `Bearer hmcp_a_${'B'.repeat(43)}` }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' }, remoteAddress })
+    const r = []
+    for (let i = 0; i < 5; i++) r.push(await tentar(ip))
+    expect(r.map((x) => x.statusCode)).toEqual([401, 401, 401, 429, 429])
+    expect(r[4].headers['retry-after']).toBe('60')
+    expect((await tentar(outroIp())).statusCode).toBe(401)
+    await curto.close()
+  })
+
+  it('documento que falha não é buscado de novo por alguns minutos', async () => {
+    const id = 'https://claude.ai/oauth/nao-existe.json'
+    for (let i = 0; i < 4; i++) expect((await abrir({ client_id: id })).statusCode).toBe(400)
+    expect(buscas.filter((u) => u === id)).toHaveLength(1)
+    let agora = 0
+    let n = 0
+    const ler = leitorDeDocumentos(async () => Promise.reject(new Error(`falha ${++n}`)), () => agora)
+    for (const t of [0, 60_000, 179_000]) {
+      agora = t
+      await expect(ler(id)).rejects.toThrow('Não consegui ler')
+    }
+    expect(n).toBe(1)
+    agora = 181_000
+    await expect(ler(id)).rejects.toThrow('Não consegui ler')
+    expect(n).toBe(2)
+  })
+
+  it('vinte pedidos ao mesmo tempo: uma busca só', async () => {
+    const id = 'https://claude.ai/oauth/ao-mesmo-tempo.json'
+    let n = 0
+    const ler = leitorDeDocumentos(async () => {
+      n++
+      await new Promise((ok) => setTimeout(ok, 20))
+      return { corpo: { client_id: id, client_name: 'Claude', redirect_uris: [RETORNO] }, validade: 300 }
+    })
+    const r = await Promise.all(Array.from({ length: 20 }, () => ler(id)))
+    expect(n).toBe(1)
+    expect(new Set(r.map((x) => x.cliente.client_id))).toEqual(new Set([id]))
+  })
+
+  it('endereço de documento ainda desconhecido tem limite próprio, e o conhecido não entra nele', async () => {
+    const ip = outroIp()
+    const abrirDe = (client_id: string) => app.inject({ url: consulta({ client_id }), remoteAddress: ip })
+    const r = []
+    for (let i = 0; i < 12; i++) r.push((await abrirDe(`https://claude.ai/oauth/inventado-${i}.json`)).statusCode)
+    expect(r.slice(0, 10).every((s) => s === 400)).toBe(true)
+    expect(r.slice(10)).toEqual([429, 429])
+    expect(buscas.filter((u) => u.includes('inventado-'))).toHaveLength(10)
+    expect((await abrirDe(CLAUDE_WEB)).statusCode).toBe(200)
+  })
+
+  it('o fornecedor saiu do ar: o aplicativo já conhecido segue por um dia, e não mais', async () => {
+    const id = 'https://claude.ai/oauth/cai.json'
+    documentos[id] = { client_id: id, client_name: 'Claude', redirect_uris: [RETORNO] }
+    expect((await abrir({ client_id: id })).statusCode).toBe(200)
+    delete documentos[id]
+    await banco()`update mcp_cliente set valido_ate = now() - interval '1 hour' where client_id = ${id}`
+    expect((await abrir({ client_id: id })).statusCode).toBe(200)
+    await banco()`update mcp_cliente set valido_ate = now() - interval '25 hours' where client_id = ${id}`
+    expect((await abrir({ client_id: id })).statusCode).toBe(400)
+  })
+
+  it('registro dinâmico tem teto no total: sai o abandonado, nunca o usado; cheio, 503', async () => {
+    const registrar = (a: typeof app) => a.inject({ method: 'POST', url: '/oauth/registrar', payload: { redirect_uris: [COPILOT], token_endpoint_auth_method: 'none' }, remoteAddress: outroIp() })
+    await banco()`delete from mcp_cliente c where tipo = 'registro' and not exists (select 1 from mcp_conexao x where x.client_id = c.client_id)`
+    const curto = api({ maximoRegistros: 3 })
+    const feitos = []
+    for (let i = 0; i < 3; i++) feitos.push((await registrar(curto)).json().client_id)
+    const cheio = await registrar(curto)
+    expect(cheio.statusCode).toBe(503)
+    expect(cheio.json().error).toBe('temporarily_unavailable')
+    await ateCodigo(app, { client_id: feitos[0], retorno: COPILOT })
+    await banco()`update mcp_cliente set criado_em = now() - interval '2 hours' where client_id in (${feitos[0]}, ${feitos[1]})`
+    // Três ao mesmo tempo disputam a única vaga que abre.
+    const r = await Promise.all([1, 2, 3].map(() => registrar(curto)))
+    expect(r.map((x) => x.statusCode).sort()).toEqual([201, 503, 503])
+    const ficaram = (await banco()`select client_id from mcp_cliente where client_id = any(${feitos})`).map((x) => x.client_id)
+    expect(ficaram.sort()).toEqual([feitos[0], feitos[2]].sort())
     await curto.close()
   })
 })
@@ -377,18 +475,30 @@ describe('o transporte', () => {
   })
 
   it('os papéis do navegador não enxergam as tabelas do MCP, e a RLS separa os escritórios', async () => {
-    const tabelas = ['mcp_escritorio', 'mcp_cliente', 'mcp_conexao', 'mcp_codigo', 'mcp_token', 'mcp_chamada']
+    const tabelas = ['mcp_escritorio', 'mcp_conector', 'mcp_cliente', 'mcp_conexao', 'mcp_codigo', 'mcp_token', 'mcp_chamada']
     for (const t of tabelas) {
       const [r] = await banco()`select relrowsecurity and relforcerowsecurity as forcada, has_table_privilege('authenticated', ${'public.' + t}, 'select') or has_table_privilege('anon', ${'public.' + t}, 'select') as aberta from pg_class where relname = ${t}`
       expect(r, t).toEqual({ forcada: true, aberta: false })
     }
-    await conectar(app)
-    const vistos = await banco().begin(async (tx) => {
-      await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: 'h-u1', escritorio_id: 'esc-horizonte' })}, true)`
-      await tx`set local role api_executor`
-      return tx`select distinct escritorio_id from mcp_conexao`
-    })
-    expect(vistos.every((x) => x.escritorio_id === 'esc-horizonte')).toBe(true)
+    // Os dois escritórios têm linha em toda tabela, e cada um só enxerga e só altera a sua.
+    await ligar(app, 'esc-horizonte')
+    for (const o of [{ usuario: 'u1' }, { usuario: 'h-u1', esc: 'esc-horizonte' }]) await chamar(app, (await conectar(app, o)).acesso, 'tarefa_listar')
+    for (const [esc, sub] of [['esc-andrade', 'u1'], ['esc-horizonte', 'h-u1']] as const) {
+      const como = <T>(fazer: (tx: Parameters<Parameters<ReturnType<typeof banco>['begin']>[1]>[0]) => Promise<T>) =>
+        banco().begin(async (tx) => {
+          await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub, role: 'authenticated', app_metadata: { escritorio_id: esc } })}, true)`
+          await tx`set local role api_executor`
+          return fazer(tx)
+        })
+      const outro = esc === 'esc-andrade' ? 'esc-horizonte' : 'esc-andrade'
+      for (const t of tabelas.filter((x) => x !== 'mcp_cliente')) {
+        const [{ n }] = await banco()`select count(distinct escritorio_id)::int n from ${banco()(t)}`
+        expect(n, `${t} tem os dois`).toBe(2)
+        expect(await como((tx) => tx`select distinct escritorio_id from ${tx(t)}`), `${t} de ${esc}`).toEqual([{ escritorio_id: esc }])
+        if (t !== 'mcp_chamada') expect((await como((tx) => tx`update ${tx(t)} set escritorio_id = escritorio_id where escritorio_id = ${outro} returning 1 as x`)).length, t).toBe(0)
+      }
+      await expect(como((tx) => tx`insert into mcp_conector (escritorio_id, nome, fornecedor, tipo, valor, criado_por) values (${outro}, 'x', 'anthropic', 'retorno', 'https://claude.ai/x', 'u1')`)).rejects.toThrow(/row-level security/)
+    }
   })
 
   it('a trilha é só de inserção para a API', async () => {

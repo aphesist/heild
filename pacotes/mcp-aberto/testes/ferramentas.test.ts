@@ -1,4 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { operacoes } from '../../../servidor/src/executor/operacoes.ts'
+import { camposDoComando, previa } from '../../../servidor/src/executor/proposta.ts'
+import { claimsDe } from '../../../servidor/src/mcp-aberto.ts'
+import { alcanca } from '../src/ferramentas.ts'
 import { catalogoAberto } from '../src/index.ts'
 import { api, banco, chamar, chamarApi, conectar, ligar, nomes, rpc, sessao, type Conexao } from './ajuda.ts'
 
@@ -204,6 +208,84 @@ describe('proposta', () => {
     expect((await banco()`select titulo from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0].titulo).not.toBe('Forjado')
   })
 
+  it('cartão forjado pela própria dona, pela API: a marca não se cria', async () => {
+    const t = await tarefa('dp')
+    const { corpo } = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Modelo do forjado' } })
+    const c = (await cartoesDe(ana.id)).find((x) => x.id === corpo.cartao_id)!
+    const falso = { ferramenta: c.ferramenta, argumentos: c.argumentos, resumo_humano: 'Forjado', pedido_por_tipo: 'usuario', pedido_por_id: 'u3', usuario_dono_id: 'u3', pode_aprovar: ['u3'], status: 'pendente', expira_em: c.expira_em, extras: c.extras }
+    const quem = await sessao(app, 'u3')
+    for (const [url, d] of [
+      ['/v1/ferramentas/cartao.criar', falso],
+      ['/v1/operacoes', { operacao: 'cartoes.criar', argumentos: [falso] }],
+      ['/v1/operacoes', { operacao: 'cartoes.decidir', argumentos: ['cartao-que-nao-existe', 'aprovado', { criarSeFaltar: falso }] }],
+    ] as [string, Record<string, unknown>][]) {
+      const r = await chamarApi(app, quem, 'POST', url, d)
+      expect(r.status, `${url}: ${JSON.stringify(r.corpo)}`).toBeGreaterThanOrEqual(400)
+      expect(r.status).toBeLessThan(500)
+    }
+    expect(await banco()`select 1 from cartao_aprovacao where resumo_humano = 'Forjado'`).toHaveLength(0)
+  })
+
+  it('ninguém edita o que a pessoa lê antes de aprovar: nem outra conta, nem a dona, nem o Administrador', async () => {
+    const t = await tarefa('dp')
+    const { corpo } = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Título verdadeiro' } })
+    const antes = (await cartoesDe(ana.id)).find((x) => x.id === corpo.cartao_id)!
+    const { mcp_aberto: _, ...semMarca } = antes.extras
+    const trocas: Record<string, unknown>[] = [
+      { ...antes.extras, argumentos_tela: [{ rotulo: 'campos.titulo', valor: 'Inofensivo' }] },
+      { ...antes.extras, argumentos_todos: [] },
+      { ...antes.extras, mcp_aberto: { ...antes.extras.mcp_aberto, aplicativo: 'Heild' } },
+      semMarca,
+      {},
+    ]
+    for (const u of ['u4', 'u3', 'u1']) {
+      const quem = await sessao(app, u)
+      for (const extras of trocas) {
+        const r = await chamarApi(app, quem, 'POST', '/v1/ferramentas/cartao.atualizar', { cartao_id: corpo.cartao_id, campos: { extras } })
+        expect(r.status, `${u}: ${JSON.stringify(r.corpo)}`).toBeGreaterThanOrEqual(400)
+        expect(r.status).toBeLessThan(500)
+        const o = await chamarApi(app, quem, 'POST', '/v1/operacoes', { operacao: 'cartoes.atualizar', argumentos: [corpo.cartao_id, { extras }] })
+        expect(o.status, `${u} por operação: ${JSON.stringify(o.corpo)}`).toBeGreaterThanOrEqual(400)
+      }
+    }
+    expect((await cartoesDe(ana.id)).find((x) => x.id === corpo.cartao_id)).toEqual(antes)
+    // O rascunho da edição, que a tela grava em `extras`, continua funcionando, e a decisão também.
+    const rascunho = await chamarApi(app, await sessao(app, 'u3'), 'POST', '/v1/ferramentas/cartao.atualizar', { cartao_id: corpo.cartao_id, campos: { extras: { ...antes.extras, argumentos_editados: { campos: { titulo: 'Rascunho' } } } } })
+    expect(rascunho.status, JSON.stringify(rascunho.corpo)).toBe(200)
+    expect((await decidir('u3', corpo.cartao_id)).status).toBe(200)
+    expect((await banco()`select titulo from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0].titulo).toBe('Título verdadeiro')
+  })
+
+  it('a prévia sai do comando que vai rodar, com o que o servidor completou', async () => {
+    const [cli] = await banco()`select id from cliente where escritorio_id = 'esc-andrade' and estado_ciclo = 'ativo' limit 1`
+    const base = await tarefa('dp')
+    const { corpo } = await chamar(app, fernanda.acesso, 'propor_tarefa_criar', { setor_id: 'dp', atividade_id: base.atividade_id, titulo: 'Prévia', cliente_id: cli.id })
+    const c = (await cartoesDe(fernanda.id)).find((x) => x.id === corpo.cartao_id)!
+    const tela = c.extras.argumentos_tela as { rotulo: string; valor: string }[]
+    // Tudo que está no comando guardado aparece na tela, e nada além.
+    const porNome = (x: { rotulo: string }[]) => [...x].sort((a, b) => a.rotulo.localeCompare(b.rotulo))
+    expect(porNome(tela)).toEqual(porNome(camposDoComando(c.argumentos.comando.argumentos, c.argumentos.entrada)))
+    expect(tela).toEqual(expect.arrayContaining([{ rotulo: 'titulo', valor: 'Prévia' }, { rotulo: 'cliente_id', valor: String(cli.id) }]))
+    expect(camposDoComando(['t1', { prioridade: 'alta', etiquetas: ['a', 'b'], prazo: null }, {}], { tarefa_id: 't1', campos: { prioridade: 'alta', etiquetas: ['a', 'b'], prazo: null } })).toEqual([
+      { rotulo: 'tarefa_id', valor: 't1' },
+      { rotulo: 'campos.prioridade', valor: 'alta' },
+      { rotulo: 'campos.etiquetas', valor: '["a","b"]' },
+      { rotulo: 'campos.prazo', valor: '(vazio)' },
+    ])
+    // O que o servidor acrescentou aparece mesmo sem ter vindo do assistente.
+    expect(camposDoComando([{ nome: 'X', situacao: 'ativo' }, 'fixo'], { nome: 'X' })).toEqual([{ rotulo: 'nome', valor: 'X' }, { rotulo: 'situacao', valor: 'ativo' }, { rotulo: 'argumento 2', valor: 'fixo' }])
+  })
+
+  it('campo demais: a tela diz quantos faltam, e a lista inteira vai junto', () => {
+    const campos = Array.from({ length: 65 }, (_, i) => ({ rotulo: `c${i}`, valor: String(i) }))
+    expect(previa(campos.slice(0, 40))).toEqual({ argumentos_tela: campos.slice(0, 40) })
+    const p = previa(campos)
+    expect(p.argumentos_tela).toHaveLength(41)
+    expect(p.argumentos_tela.at(-1)!.rotulo).toBe('e mais 25 campos')
+    expect(p.argumentos_todos).toEqual(campos)
+    expect(previa(campos.slice(0, 41)).argumentos_tela.at(-1)!.rotulo).toBe('e mais 1 campo')
+  })
+
   it('teto de propostas pendentes por conexão', async () => {
     const curto = api({ maximoPropostasPendentes: 2 })
     const c = await conectar(curto, { usuario: 'u7' })
@@ -222,6 +304,36 @@ describe('proposta', () => {
   })
 })
 
+describe('na dúvida, não', () => {
+  it('erro ao conferir a permissão: a ferramenta não é oferecida', async () => {
+    const m = [...catalogoAberto().values()].find((x) => x.escrita && !x.setor)!
+    const s = {} as Parameters<typeof alcanca>[2]
+    const escopos = ['leitura:geral', 'leitura:dp', 'leitura:fiscal', 'leitura:contabil', 'propor']
+    const portas = (podePedir: () => boolean) => ({ podePedir }) as unknown as Parameters<typeof alcanca>[0]
+    expect(alcanca(portas(() => true), m, s, escopos)).toBe(true)
+    expect(
+      alcanca(portas(() => { throw new Error('quebrou') }), m, s, escopos),
+    ).toBe(false)
+    // Na leitura, um contexto quebrado também não oferece.
+    const l = [...catalogoAberto().values()].find((x) => x.leitura)!
+    expect(alcanca(portas(() => true), l, s, escopos)).toBe(false)
+  })
+
+  it('o nível do login é o da conexão, nunca um presumido', () => {
+    const s = (aal: 'aal1' | 'aal2') => ({ usuario_id: 'u3', escritorio_id: 'esc-andrade', aal, origem: { conexao_id: 'c1' } }) as unknown as Parameters<typeof claimsDe>[0]
+    expect(claimsDe(s('aal1')).aal).toBe('aal1')
+    expect(claimsDe(s('aal2')).aal).toBe('aal2')
+  })
+})
+
+/** Uma marca por tabela, de todos os esquemas da casa (a fila incluída). */
+async function fotoDoBanco(): Promise<Record<string, string>> {
+  const tabelas = await banco()`select n.nspname || '.' || c.relname as nome from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r' and n.nspname not in ('pg_catalog', 'information_schema') order by 1`
+  const r: Record<string, string> = {}
+  for (const { nome } of tabelas) r[nome] = String((await banco().unsafe(`select count(*) || ':' || coalesce(sum(hashtextextended(t::text, 0)), 0) as marca from ${nome} t`))[0].marca)
+  return r
+}
+
 describe('cada ferramenta de proposta gera cartão sem mudar nada', () => {
   it('processos de setor: cartão com documento de verdade, recusa com o inventado', async () => {
     const [doc] = await banco()`select id, cliente_id from documento where escritorio_id = 'esc-andrade' and cliente_id is not null order by id limit 1`
@@ -235,10 +347,32 @@ describe('cada ferramenta de proposta gera cartão sem mudar nada', () => {
       const alvo = exigidos.includes('documento_id') ? 'documento_id' : 'conversa_id'
       const ruim = await chamar(app, fernanda.acesso, mcp.name, { ...entrada, [alvo]: 'inventado' })
       expect(ruim.corpo.codigo, mcp.name).toBe('NAO_ENCONTRADO')
+      // Propor roda a operação para conferir. O que ela pede (job, evento) fica no BancoServidor e é
+      // descartado: no banco só muda o cartão, o evento dele e a trilha, e nada sai pela rede.
+      const antes = await fotoDoBanco()
+      const [{ versao }] = await banco()`select coalesce(max(versao), 0) as versao from mudanca where escritorio_id = 'esc-andrade'`
+      const rede = vi.spyOn(globalThis, 'fetch')
       const r = await chamar(app, fernanda.acesso, mcp.name, entrada)
       expect(r.corpo.resultado, `${mcp.name}: ${r.texto}`).toBe('aguardando_aprovacao')
+      expect(rede, mcp.name).not.toHaveBeenCalled()
+      rede.mockRestore()
+      const depois = await fotoDoBanco()
+      expect(Object.keys(depois).filter((t) => depois[t] !== antes[t]).sort(), mcp.name).toEqual(['public.cadeia_evento', 'public.cartao_aprovacao', 'public.evento', 'public.mcp_chamada', 'public.mudanca'])
+      // O aviso de sincronização da tela só fala do cartão e do evento.
+      const avisadas = (await banco()`select distinct tabela from mudanca where escritorio_id = 'esc-andrade' and versao > ${versao}`).map((x) => x.tabela)
+      for (const x of avisadas) expect(['cartao_aprovacao', 'evento'], mcp.name).toContain(x)
     }
-    expect(await banco()`select 1 from execucao where escritorio_id = 'esc-andrade' and criado_em > now() - interval '1 minute'`).toHaveLength(0)
+  })
+
+  it('as oito operações de processo são síncronas: não há o que ficar rodando depois da conferência', () => {
+    const operacoesDosProcessos = [...catalogoAberto().values()].filter((m) => m.setor && m.setor !== 'geral').map((m) => m.escrita!.chamada({} as never, {}).operacao)
+    expect(new Set(operacoesDosProcessos).size).toBe(8)
+    for (const nome of operacoesDosProcessos) {
+      const o = operacoes.get(nome)!
+      const metodo = (o.repositorio as unknown as Record<string, () => unknown>)[o.metodo]
+      expect(metodo.constructor.name, nome).toBe('Function')
+      expect(String(metodo), nome).not.toMatch(/\bfetch\(|\bawait\b|\.then\(|setTimeout|setImmediate|queueMicrotask/)
+    }
   })
 
   it('cadastro e tarefa, pelo catálogo', async () => {

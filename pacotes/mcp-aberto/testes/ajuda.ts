@@ -26,7 +26,7 @@ export const buscar: Buscador = async (url) => {
   return { corpo: documentos[url], validade: 300 }
 }
 
-export const api = (configuracao: Partial<Configuracao> = {}, logs = process.env.VERLOG === '1'): FastifyInstance => criarApp({ logs, relogios: false, mcpAberto: { buscar, configuracao: { entradasPorMinuto: 10_000, porConexaoMinuto: 10_000, porEscritorioMinuto: 10_000, ...configuracao } } })
+export const api = (configuracao: Partial<Configuracao> = {}, logs = process.env.VERLOG === '1'): FastifyInstance => criarApp({ logs, relogios: false, mcpAberto: { buscar, configuracao: { entradasPorMinuto: 10_000, porEnderecoMinuto: 1_000_000, porConexaoMinuto: 10_000, porEscritorioMinuto: 10_000, ...configuracao } } })
 
 let ip = 0
 /** Um endereço por fluxo: os limites por endereço têm teste próprio e não atrapalham os outros. */
@@ -47,6 +47,28 @@ export async function chamarApi(app: FastifyInstance, token: string, method: 'GE
 export async function ligar(app: FastifyInstance, esc = 'esc-andrade', fornecedores = ['anthropic', 'openai', 'microsoft', 'local']) {
   const r = await chamarApi(app, await sessao(app, adm(esc), esc), 'POST', '/v1/mcp-aberto/ligar', { fornecedores, aceite: true })
   if (r.status !== 200) throw new Error(JSON.stringify(r.corpo))
+  for (const [nome, de, conector] of CONECTORES) if (fornecedores.includes(de)) await liberar(app, nome, conector, esc)
+}
+
+export const CHATGPT = 'https://chatgpt.com/oauth/client.json'
+export const RETORNO_CHATGPT = 'https://chatgpt.com/connector_platform_oauth_redirect'
+export const COPILOT = 'https://global.consent.azure-apim.net/redirect/cr123-heild-5f1a'
+/** Os conectores que o Administrador dos testes liberou. */
+const CONECTORES: [string, string, { retorno: string } | { client_id: string }][] = [
+  ['Claude', 'anthropic', { retorno: RETORNO }],
+  ['Claude Code', 'anthropic', { client_id: CLAUDE }],
+  ['ChatGPT', 'openai', { retorno: RETORNO_CHATGPT }],
+  ['Copilot do Fiscal', 'microsoft', { retorno: COPILOT }],
+  ['Aplicativo local', 'local', { retorno: 'http://127.0.0.1:9000/cb' }],
+]
+/** Libera um conector (o que já está liberado fica como está). */
+export async function liberar(app: FastifyInstance, nome: string, conector: { retorno: string } | { client_id: string }, esc = 'esc-andrade'): Promise<string> {
+  const valor = 'retorno' in conector ? conector.retorno : conector.client_id
+  const [ja] = await banco()`select id from mcp_conector where escritorio_id = ${esc} and valor = ${valor} and removido_em is null`
+  if (ja) return String(ja.id)
+  const r = await chamarApi(app, await sessao(app, adm(esc), esc), 'POST', '/v1/mcp-aberto/conectores/cadastrar', { nome, ...conector })
+  if (r.status !== 200) throw new Error(JSON.stringify(r.corpo))
+  return r.corpo.dados.conector_id
 }
 
 export const parPkce = () => {

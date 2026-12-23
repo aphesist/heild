@@ -21,7 +21,7 @@ export function montarMcpAberto(app: FastifyInstance, p: Portas, c: Configuracao
 }
 
 export { configuracaoDoAmbiente, CAMINHO_MCP, type Configuracao } from './config.ts'
-export { EntradaDesligar, EntradaLigar, EntradaRevogarConexao } from './gestao.ts'
+export { EntradaCadastrarConector, EntradaDesligar, EntradaLigar, EntradaRemoverConector, EntradaRevogarConexao, EntradaRevogarMinhas } from './gestao.ts'
 export { catalogoAberto } from './ferramentas.ts'
 export type { Buscador } from './busca-segura.ts'
 export type { OrigemExterna, PedidoDeProposta, Pessoa, Portas, Recorte, Resultado, SessaoExterna } from './portas.ts'

@@ -34,6 +34,10 @@ describe('a chave do escritório', () => {
     const [e] = await banco()`select texto, ator_id, hash is not null as na_cadeia from evento where nome = 'mcp.escritorio.ligar' order by seq desc limit 1`
     expect(e).toMatchObject({ ator_id: 'u1', na_cadeia: true })
     expect(e.texto).toContain('Claude (Anthropic)')
+    // Ligado e sem conector liberado, ainda ninguém autoriza.
+    await banco()`update mcp_conector set removido_em = now() where removido_em is null`
+    expect((await ateConsentimento(app)).tela.body).toContain('não foi liberado pelo seu escritório')
+    await ligar(app, 'esc-andrade', ['anthropic'])
   })
 
   it('fornecedor não aceito não passa do consentimento', async () => {
@@ -136,6 +140,28 @@ describe('conexões', () => {
     await como('u3', 'POST', '/conexoes/revogar', { conexao_id: c.id })
     expect((await como('u3', 'POST', '/conexoes/revogar', { conexao_id: c.id, recusar_pendentes: true })).corpo.dados).toMatchObject({ ja_estava: true, propostas_recusadas: 1 })
     expect((await cartaoDe(id)).status).toBe('recusado')
+  })
+
+  it('revogar todas as minhas: só as minhas, na hora, com ou sem recusa das pendentes', async () => {
+    const [a, b, doJoao] = [await conectar(app, { usuario: 'u3' }), await conectar(app, { usuario: 'u3' }), await conectar(app, { usuario: 'u2' })]
+    const pendente = await propor(a.acesso, 'Fica de pé')
+    expect((await como('u3', 'POST', '/conexoes/revogar-minhas', { usuario_id: 'u2' })).status).toBe(400)
+    const r = await como('u3', 'POST', '/conexoes/revogar-minhas', {})
+    expect(r.corpo.dados).toMatchObject({ propostas_recusadas: 0 })
+    expect(r.corpo.dados.revogadas).toBeGreaterThanOrEqual(2)
+    for (const c of [a, b]) expect((await rpc(app, c.acesso, 'tools/list')).statusCode).toBe(401)
+    expect((await rpc(app, doJoao.acesso, 'tools/list')).statusCode).toBe(200)
+    expect((await cartaoDe(pendente)).status).toBe('pendente')
+    const c = await conectar(app, { usuario: 'u3' })
+    const outra = await propor(c.acesso, 'Vai junto')
+    expect((await como('u3', 'POST', '/conexoes/revogar-minhas', { recusar_pendentes: true })).corpo.dados).toEqual({ revogadas: 1, propostas_recusadas: 1 })
+    expect((await cartaoDe(outra))).toMatchObject({ status: 'recusado', decidido_por: 'u3' })
+    expect((await como('u3', 'POST', '/conexoes/revogar-minhas', {})).corpo.dados.revogadas).toBe(0)
+  })
+
+  it('a gestão e o consentimento dizem que trocar a senha não desliga o assistente', async () => {
+    expect((await como('u3', 'GET', '/conexoes')).corpo.avisos[0]).toContain('Trocar a senha não desliga')
+    expect((await ateConsentimento(app, { usuario: 'u3' })).tela.body).toContain('Trocar a senha não desliga')
   })
 
   it('proposta e revogação ao mesmo tempo: não sobra pendente de conexão revogada, nem trava', async () => {

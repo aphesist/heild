@@ -25,15 +25,27 @@ export interface Cliente {
 }
 
 export class ErroDeCliente extends Error {
-  readonly codigo: 'invalid_client' | 'invalid_client_metadata' | 'invalid_redirect_uri'
+  readonly codigo: 'invalid_client' | 'invalid_client_metadata' | 'invalid_redirect_uri' | 'temporarily_unavailable'
   constructor(codigo: ErroDeCliente['codigo'], mensagem: string) {
     super(mensagem)
     this.codigo = codigo
   }
 }
 
+/** O documento não abriu (diferente de abrir e não valer): quem já é conhecido segue com o que estava guardado. */
+class DocumentoForaDoAr extends ErroDeCliente {
+  constructor() {
+    super('invalid_client', 'Não consegui ler o documento de metadados do aplicativo.')
+  }
+}
+
 const MIN_CACHE = 300
 const MAX_CACHE = 86_400
+/** Documento fora do ar: por quanto tempo o já conhecido ainda vale depois de vencer. */
+const FOLGA_CACHE_MS = 86_400_000
+/** Por quanto tempo uma leitura que falhou não é repetida. */
+const FALHA_MS = 3 * 60_000
+const MAXIMO_FALHAS = 1_000
 
 const DocumentoDoAplicativo = z.object({
   client_id: z.string(),
@@ -57,7 +69,50 @@ export function urlDeDocumento(id: string): string | null {
   return FORNECEDORES.find((f) => f.documentos.includes(u.hostname))?.id ?? null
 }
 
-export async function obterCliente(sql: Sql, c: Configuracao, buscar: Buscador, id: unknown): Promise<Cliente> {
+export type LeitorDeDocumentos = (url: string) => Promise<{ cliente: Cliente; validade: number }>
+
+/**
+ * Lê e confere o documento do aplicativo. A mesma URL só é buscada uma vez de cada vez, e a falha
+ * fica guardada por alguns minutos: repetir o pedido não faz a Heild martelar o fornecedor.
+ */
+export function leitorDeDocumentos(buscar: Buscador, agora = Date.now): LeitorDeDocumentos {
+  const andamento = new Map<string, ReturnType<LeitorDeDocumentos>>()
+  const falhas = new Map<string, { ate: number; erro: unknown }>()
+  return (url) => {
+    const falha = falhas.get(url)
+    if (falha && falha.ate > agora()) return Promise.reject(falha.erro)
+    falhas.delete(url)
+    const ja = andamento.get(url)
+    if (ja) return ja
+    const busca = lerDocumento(buscar, url)
+      .catch((erro: unknown) => {
+        if (falhas.size >= MAXIMO_FALHAS) falhas.delete(falhas.keys().next().value!)
+        falhas.set(url, { ate: agora() + FALHA_MS, erro })
+        throw erro
+      })
+      .finally(() => andamento.delete(url))
+    andamento.set(url, busca)
+    return busca
+  }
+}
+
+async function lerDocumento(buscar: Buscador, id: string): ReturnType<LeitorDeDocumentos> {
+  const doc = await buscar(id).catch(() => {
+    throw new DocumentoForaDoAr()
+  })
+  const lido = DocumentoDoAplicativo.safeParse(doc.corpo)
+  if (!lido.success || lido.data.client_id !== id) throw new ErroDeCliente('invalid_client', 'O documento de metadados do aplicativo não confere com o endereço dele.')
+  const f = fornecedor(urlDeDocumento(id)!)!
+  // O retorno do documento também precisa ser do fornecedor, ou desta máquina (aplicativo instalado).
+  if (!lido.data.redirect_uris.every((u) => lerRetorno(u) && (f.retornos.some((r) => r.test(u)) || retornoLocal(u)))) throw new ErroDeCliente('invalid_client', 'O documento do aplicativo traz um retorno fora da lista do fornecedor.')
+  return {
+    cliente: { client_id: id, tipo: 'documento', fornecedor: f.id, nome: umaLinha(lido.data.client_name, 80) || f.nome, redirecionamentos: lido.data.redirect_uris, metodo_auth: 'none', segredo_hash: null },
+    validade: Math.min(MAX_CACHE, Math.max(MIN_CACHE, doc.validade ?? 3_600)),
+  }
+}
+
+/** `podeBuscar`: o limite próprio das buscas de endereço ainda não conhecido (o conhecido não gasta dele). */
+export async function obterCliente(sql: Sql, c: Configuracao, ler: LeitorDeDocumentos, id: unknown, podeBuscar: () => boolean): Promise<Cliente> {
   if (typeof id !== 'string' || id.length < 8 || id.length > 500) throw new ErroDeCliente('invalid_client', 'Aplicativo desconhecido.')
   const [guardado] = await comPapel(sql, (tx) => tx`select client_id, tipo, fornecedor, nome, redirecionamentos, metodo_auth, segredo_hash, valido_ate from mcp_cliente where client_id = ${id}`)
   if (guardado?.tipo === 'registro') {
@@ -65,23 +120,19 @@ export async function obterCliente(sql: Sql, c: Configuracao, buscar: Buscador, 
     if (guardado.fornecedor === 'local' && !c.aplicativoLocal) throw new ErroDeCliente('invalid_client', 'Aplicativo desconhecido.')
     return guardado as unknown as Cliente
   }
-  const de = urlDeDocumento(id)
-  if (!de) throw new ErroDeCliente('invalid_client', 'Este aplicativo não está na lista de assistentes aceitos pela Heild.')
-  if (guardado && new Date(String(guardado.valido_ate)) > new Date()) return guardado as unknown as Cliente
-
-  const doc = await buscar(id).catch(() => {
-    throw new ErroDeCliente('invalid_client', 'Não consegui ler o documento de metadados do aplicativo.')
+  if (!urlDeDocumento(id)) throw new ErroDeCliente('invalid_client', 'Este aplicativo não está na lista de assistentes aceitos pela Heild.')
+  const valeAte = guardado ? Date.parse(String(guardado.valido_ate)) : 0
+  if (valeAte > Date.now()) return guardado as unknown as Cliente
+  if (!guardado && !podeBuscar()) throw new ErroDeCliente('temporarily_unavailable', 'Muitas tentativas em pouco tempo. Espere um minuto.')
+  const lido = await ler(id).catch((e: unknown) => {
+    if (e instanceof DocumentoForaDoAr && valeAte + FOLGA_CACHE_MS > Date.now()) return null
+    throw e
   })
-  const lido = DocumentoDoAplicativo.safeParse(doc.corpo)
-  if (!lido.success || lido.data.client_id !== id) throw new ErroDeCliente('invalid_client', 'O documento de metadados do aplicativo não confere com o endereço dele.')
-  const f = fornecedor(de)!
-  // O retorno do documento também precisa ser do fornecedor, ou desta máquina (aplicativo instalado).
-  if (!lido.data.redirect_uris.every((u) => lerRetorno(u) && (f.retornos.some((r) => r.test(u)) || retornoLocal(u)))) throw new ErroDeCliente('invalid_client', 'O documento do aplicativo traz um retorno fora da lista do fornecedor.')
-  const cliente: Cliente = { client_id: id, tipo: 'documento', fornecedor: de, nome: umaLinha(lido.data.client_name, 80) || f.nome, redirecionamentos: lido.data.redirect_uris, metodo_auth: 'none', segredo_hash: null }
-  const validade = Math.min(MAX_CACHE, Math.max(MIN_CACHE, doc.validade ?? 3_600))
+  if (!lido) return guardado as unknown as Cliente
+  const { cliente, validade } = lido
   await comPapel(sql, (tx) => tx`
     insert into mcp_cliente (client_id, tipo, fornecedor, nome, redirecionamentos, metodo_auth, valido_ate)
-    values (${id}, 'documento', ${de}, ${cliente.nome}, ${cliente.redirecionamentos}, 'none', ${new Date(Date.now() + validade * 1000).toISOString()})
+    values (${id}, 'documento', ${cliente.fornecedor}, ${cliente.nome}, ${cliente.redirecionamentos}, 'none', ${new Date(Date.now() + validade * 1000).toISOString()})
     on conflict (client_id) do update set nome = excluded.nome, redirecionamentos = excluded.redirecionamentos, valido_ate = excluded.valido_ate`)
   return cliente
 }
@@ -111,8 +162,8 @@ export async function registrarCliente(sql: Sql, c: Configuracao, corpo: unknown
   // O nome declarado não prova nada: quem registra leva o nome do dono do endereço de retorno.
   const nome = (dono.id === 'local' && umaLinha(d.client_name ?? '', 80)) || dono.nome
   await comPapel(sql, async (tx) => {
-    // Registro que nunca virou conexão em 30 dias sai (o endpoint é aberto).
-    await tx`select heild_interno.mcp_limpar_registros()`
+    const [{ cabe }] = await tx`select heild_interno.mcp_vaga_de_registro(${c.maximoRegistros}) as cabe`
+    if (!cabe) throw new ErroDeCliente('temporarily_unavailable', 'Há registros demais agora. Tente de novo mais tarde.')
     await tx`insert into mcp_cliente (client_id, tipo, fornecedor, nome, redirecionamentos, metodo_auth, segredo_hash)
       values (${id}, 'registro', ${dono.id}, ${nome}, ${d.redirect_uris}, ${metodo}, ${segredo ? sha256(segredo) : null})`
   })
@@ -129,7 +180,7 @@ export async function registrarCliente(sql: Sql, c: Configuracao, corpo: unknown
 }
 
 /** Autentica o aplicativo no endpoint de token: público só com o client_id; confidencial, do jeito que registrou. */
-export async function autenticarCliente(sql: Sql, c: Configuracao, buscar: Buscador, corpo: Record<string, string>, autorizacao: string | undefined): Promise<Cliente> {
+export async function autenticarCliente(sql: Sql, c: Configuracao, ler: LeitorDeDocumentos, corpo: Record<string, string>, autorizacao: string | undefined, podeBuscar: () => boolean): Promise<Cliente> {
   let id: string | undefined = corpo.client_id
   let segredo: string | undefined = corpo.client_secret
   let metodo: Cliente['metodo_auth'] = segredo ? 'client_secret_post' : 'none'
@@ -144,7 +195,7 @@ export async function autenticarCliente(sql: Sql, c: Configuracao, buscar: Busca
     segredo = basico.segredo
     metodo = 'client_secret_basic'
   }
-  const cliente = await obterCliente(sql, c, buscar, id)
+  const cliente = await obterCliente(sql, c, ler, id, podeBuscar)
   const certo = cliente.metodo_auth === metodo && (metodo === 'none' || (!!segredo && !!cliente.segredo_hash && iguais(sha256(segredo), cliente.segredo_hash)))
   if (!certo) throw new ErroDeCliente('invalid_client', 'Autenticação do aplicativo inválida.')
   return cliente

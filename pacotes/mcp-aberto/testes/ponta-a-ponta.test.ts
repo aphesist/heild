@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/client'
 import type { FastifyInstance } from 'fastify'
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose'
@@ -19,14 +19,24 @@ let chave: CryptoKey
 let base = ''
 let supabaseUrl = ''
 const vistos: string[] = []
-const antes = { url: config.supabaseUrl, jwks: config.supabaseJwksUrl, demo: config.demonstracao }
+const antes = { url: config.supabaseUrl, jwks: config.supabaseJwksUrl, demo: config.demonstracao, proxies: config.proxiesDeclarados }
 
-const CONTAS: Record<string, { usuario_id: string; fator: boolean }> = { 'gestor@exemplo.com': { usuario_id: 'u2', fator: true }, 'semfator@exemplo.com': { usuario_id: 'u8', fator: false }, 'ana@exemplo.com': { usuario_id: 'u3', fator: false } }
+const CONTAS: Record<string, { usuario_id: string; fator: boolean | 'phone' | 'dois' }> = { 'sms@exemplo.com': { usuario_id: 'u3', fator: 'phone' }, 'dois@exemplo.com': { usuario_id: 'u3', fator: 'dois' }, 'gestor@exemplo.com': { usuario_id: 'u2', fator: true }, 'semfator@exemplo.com': { usuario_id: 'u8', fator: false }, 'ana@exemplo.com': { usuario_id: 'u3', fator: false } }
+
+const TOTP = { id: 'fator-1', status: 'verified', factor_type: 'totp' }
+const SMS = { id: 'fator-2', status: 'verified', factor_type: 'phone' }
+// Fator começado e não terminado não conta.
+const FATORES: Record<string, unknown[]> = { true: [TOTP], false: [{ ...TOTP, status: 'unverified' }], phone: [SMS], dois: [SMS, TOTP] }
+/** Onde o Supabase falso responde 429. */
+let limitar: 'senha' | 'desafio' | 'codigo' | null = null
+
+/** O login de cada conta no Supabase, ligado ao cadastro como o convite faz. */
+const LOGIN: Record<string, string> = { u2: randomUUID(), u3: randomUUID(), u8: randomUUID() }
 
 const jwt = (usuario_id: string, aal: string) =>
   new SignJWT({ role: 'authenticated', aal, session_id: randomUUID(), app_metadata: { escritorio_id: 'esc-andrade', tipo: 'equipe', usuario_id } })
     .setProtectedHeader({ alg: 'ES256', kid: 'k1' })
-    .setSubject(randomUUID())
+    .setSubject(LOGIN[usuario_id])
     .setIssuer(`${supabaseUrl}/auth/v1`)
     .setAudience('authenticated')
     .setIssuedAt()
@@ -37,6 +47,7 @@ beforeAll(async () => {
   const semear = api()
   await ligar(semear)
   await semear.close()
+  for (const [usuario_id, auth_id] of Object.entries(LOGIN)) await banco()`insert into conta_auth (auth_id, escritorio_id, tipo, usuario_id) values (${auth_id}, 'esc-andrade', 'equipe', ${usuario_id})`
 
   const par = await generateKeyPair('ES256')
   chave = par.privateKey
@@ -50,12 +61,14 @@ beforeAll(async () => {
     const dizer = (s: number, x: unknown) => res.writeHead(s, { 'content-type': 'application/json' }).end(JSON.stringify(x))
     if (req.url === '/auth/v1/.well-known/jwks.json') return dizer(200, { keys: [publica] })
     if (req.headers.apikey !== 'chave-publicavel') return dizer(401, {})
+    const passo = { '/auth/v1/token?grant_type=password': 'senha', '/auth/v1/factors/fator-1/challenge': 'desafio', '/auth/v1/factors/fator-1/verify': 'codigo' }[String(req.url)]
+    if (passo && passo === limitar) return dizer(429, { error_code: 'over_request_rate_limit' })
     if (req.url === '/auth/v1/token?grant_type=password') {
       const conta = CONTAS[d.email]
       if (!conta || d.password !== 'senha certa') return dizer(400, { error_code: 'invalid_credentials' })
       const t = await jwt(conta.usuario_id, 'aal1')
       donos.set(t, conta.usuario_id)
-      return dizer(200, { access_token: t, refresh_token: 'r', user: { factors: conta.fator ? [{ id: 'fator-1', status: 'verified', factor_type: 'totp' }] : [] } })
+      return dizer(200, { access_token: t, refresh_token: 'r', user: { factors: FATORES[String(conta.fator)] } })
     }
     const dono = donos.get(String(req.headers.authorization).slice(7))
     if (req.url === '/auth/v1/factors/fator-1/challenge' && dono) return dizer(200, { id: 'desafio-1' })
@@ -65,7 +78,7 @@ beforeAll(async () => {
   })
   await new Promise<void>((ok) => supabase.listen(0, '127.0.0.1', ok))
   supabaseUrl = `http://127.0.0.1:${(supabase.address() as { port: number }).port}`
-  Object.assign(config, { supabaseUrl, supabaseJwksUrl: null, demonstracao: false })
+  Object.assign(config, { supabaseUrl, supabaseJwksUrl: null, demonstracao: false, proxiesDeclarados: true })
   esquecerTokens()
 
   const porta = await new Promise<number>((ok) => {
@@ -83,8 +96,9 @@ beforeAll(async () => {
 afterAll(async () => {
   delete process.env.HEILD_MCP_URL_PUBLICA
   delete process.env.HEILD_MCP_SEGREDO
-  Object.assign(config, { supabaseUrl: antes.url, supabaseJwksUrl: antes.jwks, demonstracao: antes.demo })
+  Object.assign(config, { supabaseUrl: antes.url, supabaseJwksUrl: antes.jwks, demonstracao: antes.demo, proxiesDeclarados: antes.proxies })
   await app.close()
+  await banco()`delete from conta_auth where auth_id = any(${Object.values(LOGIN)})`
   await new Promise((ok) => supabase.close(ok))
 })
 
@@ -211,4 +225,76 @@ it('Gestor sem segundo fator não autoriza assistente', async () => {
   const r = await pessoa.entrar('semfator@exemplo.com', 'senha certa')
   expect(r.status).toBe(403)
   expect(r.html).toContain('precisam da verificação em duas etapas')
+})
+
+/** Começa a autorização pelo cliente oficial e para na tela de login. */
+async function ateOLogin() {
+  const provedor = assistente()
+  const t = new StreamableHTTPClientTransport(new URL(`${base}/mcp/aberto`), { authProvider: provedor })
+  await expect(new Client({ name: 'x', version: '1.0.0' }).connect(t)).rejects.toThrow(UnauthorizedError)
+  return { provedor, t, pessoa: await navegador(provedor.guardado.url) }
+}
+
+it('quem tem segundo fator só autoriza com ele, qualquer que seja o tipo', async () => {
+  const sms = await (await ateOLogin()).pessoa.entrar('sms@exemplo.com', 'senha certa', '123456')
+  expect(sms.status).toBe(403)
+  expect(sms.html).toContain('não usa aplicativo autenticador')
+  expect(sms.html).not.toContain('value="autorizar"')
+  // A senha sozinha não passa para quem tem dois fatores; com o código do autenticador, sim, e em aal2.
+  const { pessoa, provedor, t } = await ateOLogin()
+  expect((await pessoa.entrar('dois@exemplo.com', 'senha certa')).status).toBe(401)
+  expect((await pessoa.entrar('dois@exemplo.com', 'senha certa', '123456')).status).toBe(200)
+  await t.finishAuth((await pessoa.autorizar()).searchParams)
+  expect(await nivelDaConexao(provedor.guardado.tokens.access_token)).toBe('aal2')
+})
+
+it('o serviço de login limitou: 429 dizendo que a senha não foi recusada, em qualquer passo', async () => {
+  for (const passo of ['senha', 'desafio', 'codigo'] as const) {
+    const { pessoa } = await ateOLogin()
+    limitar = passo
+    try {
+      const r = await pessoa.entrar('dois@exemplo.com', 'senha certa', '123456')
+      expect(r.status, passo).toBe(429)
+      expect(r.html).toContain('A sua senha não foi recusada')
+    } finally {
+      limitar = null
+    }
+  }
+})
+
+const conexaoDe = async (acesso: string) => (await banco()`select c.id, c.aal, c.revogado_motivo from mcp_token t join mcp_conexao c on c.id = t.conexao_id where t.token_hash = ${createHash('sha256').update(acesso).digest('hex')}`)[0]
+const nivelDaConexao = async (acesso: string) => (await conexaoDe(acesso)).aal
+
+it('o login deixou de ser o da conta: a renovação confere o vínculo e a conexão cai', async () => {
+  const { pessoa, provedor, t } = await ateOLogin()
+  await pessoa.entrar('ana@exemplo.com', 'senha certa')
+  await t.finishAuth((await pessoa.autorizar()).searchParams)
+  const { access_token, refresh_token } = provedor.guardado.tokens
+  const c = await conexaoDe(access_token)
+  expect(c.aal).toBe('aal1')
+  const renovar = async (token: string) => (await fetch(`${base}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: formulario({ grant_type: 'refresh_token', client_id: CLAUDE, refresh_token: token }) })).json() as Promise<Record<string, string>>
+  const nova = await renovar(refresh_token)
+  expect(nova.access_token).toBeTruthy()
+  await banco()`update conta_auth set usuario_id = 'u7' where auth_id = ${LOGIN.u3}`
+  try {
+    expect((await renovar(nova.refresh_token)).error).toBe('invalid_grant')
+  } finally {
+    await banco()`update conta_auth set usuario_id = 'u3' where auth_id = ${LOGIN.u3}`
+  }
+  expect((await banco()`select revogado_motivo from mcp_conexao where id = ${c.id}`)[0].revogado_motivo).toBe('login_desligado')
+  expect((await banco()`select ator_tipo, texto from evento where nome = 'mcp.conexao.revogar' and resultado_ref = ${c.id}`)[0]).toMatchObject({ ator_tipo: 'sistema' })
+  // Voltar o vínculo não ressuscita a conexão.
+  expect((await renovar(nova.refresh_token)).error).toBe('invalid_grant')
+})
+
+it('sem dizer quais são os proxies, o MCP não sobe, e o resto da API segue', async () => {
+  config.proxiesDeclarados = false
+  const sem = api()
+  try {
+    for (const u of ['/.well-known/oauth-authorization-server', '/oauth/autorizar', '/mcp/aberto', '/v1/mcp-aberto']) expect((await sem.inject(u)).statusCode, u).toBe(404)
+    expect((await sem.inject('/v1/sessao')).statusCode).toBe(401)
+  } finally {
+    config.proxiesDeclarados = true
+    await sem.close()
+  }
 })
