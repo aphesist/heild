@@ -33,7 +33,7 @@ import { Button } from '@/components/ui/button'
 import { atividade, nomeCurtoAtividade, rotuloAutonomia } from '@/dados/atividades-s04'
 import { faturas } from '@/dados/financeiro'
 import { nomeDoSetor } from '@/dados/simulacao'
-import { sessoesDia } from '@/dados/timesheet'
+import { rotuloConfianca, sessoesDia } from '@/dados/timesheet'
 import { useAparencia } from '@/hooks/useAparencia'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
@@ -621,7 +621,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
         <ul className="flex flex-col gap-1 text-sm">
           {sessoes.map((s) => (
             <li key={s.id} className="flex items-center gap-2">
-              <TimerIcon className="text-muted-foreground size-4" /> {usuario.nome} · {s.inicio}–{s.fim} ({s.confianca})
+              <TimerIcon className="text-muted-foreground size-4" /> {usuario.nome} · {s.inicio}–{s.fim} ({rotuloConfianca[s.confianca] ?? s.confianca})
             </li>
           ))}
           {resp?.tipo === 'integrante' && (
