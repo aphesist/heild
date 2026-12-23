@@ -80,19 +80,20 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 381 de 381, em três rodadas completas seguidas |
-| API (`npm test`) | 465 de 465, com 2 pulados, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 408 de 408, em três rodadas completas seguidas |
+| API (`npm test`) | 501 de 501, com 2 pulados, em três rodadas completas seguidas. Entre 12h e 13h de Brasília, 1 falha: veja abaixo |
 | Motor (`test:b2`) | 43 de 43 |
-| Integrantes (`test:b3`) | 178 de 178 |
+| Integrantes (`test:b3`) | 214 de 214 |
 | Conectores abertos (`test:abertos`) | 80 de 80 |
 | Agente local (`test:e4b`) | 22 de 22, com 1 pulado, que já era (espera o gancho de `armazenamento.configurar`) |
 | Acesso de assistentes externos (`test:mcp`) | 170 de 170 |
-| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 15 dos 18 roteiros sem falha, 861 checagens certas e 7 falhas: 6 do Timesheet (`s06` e `s06b`), já conhecidas, e 1 do `s08-bpo`, explicada em "O que falta". Rodada antes do ajuste da espera cruzada no canal |
+| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 17 das 19 rodadas sem falha, 883 checagens certas e 6 falhas, todas do Timesheet (`s06` e `s06b`) e já conhecidas. O `s08-bpo` passa |
+| Tela no modo `local` (`--modo=local`) | 17 de 17 rodadas, 812 checagens certas |
 | Typecheck, lint e contratos | sem aviso |
 
-**Sobre o `backend` em `b4ad4c5`.** O que mudou está em "Junção com a fundação" e em "Junção com o #58".
+**Sobre o `backend` em `d7025fc4`.** O que mudou está nas três seções de junção.
 
-Na primeira tentativa, a suíte da tela parou antes do fim: a semente e o worker do Timesheet travaram um ao outro (`restaurar_demonstracao()` e a leitura de `sessao_trabalho`). Na segunda, foi até o fim. É do Timesheet, e volta de vez em quando.
+**Um teste do Timesheet falha na hora do almoço.** "O relógio de um passo demorado…" (`servidor/test/timesheet-derivacao.test.ts`) cria um trabalho no horário de agora, e a derivação não estima hora no intervalo do escritório. Entre 12h e 13h de Brasília ele falha sempre; sem o intervalo, passa. Este PR não muda o Timesheet. Não mexi nele: é da BE-E7A.
 
 Os 2 testes pulados da API são os que exigem o projeto na nuvem; já eram pulados antes.
 
