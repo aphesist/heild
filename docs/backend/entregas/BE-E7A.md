@@ -13,7 +13,7 @@
 - **Extensão:** vínculo por código de 60 s depois da ciência; token de dispositivo de 15 min; token de renovação que gira a cada uso (guardado só como hash), com revogação no reuso; desvincular; pulso fechado (sem campo para URL, título ou conteúdo), com descarte do que o plano manda descartar, um por minuto por dispositivo (restrição única no banco) e resultado por item no lote; CNPJ pela regra única do domínio e inscrição estadual pelo cadastro; versão mínima; configuração com a captura de downloads desligada por padrão e os domínios de cada portal em lista (`portais[].dominios`).
 - **Relatórios:** cobertura, rentabilidade (por cliente ou setor), integrantes e exportação, paginados, com teto e sem N+1.
 
-Banco: `app/supabase/migrations/20261222140000_e7a_timesheet_servidor.sql` e `20261222140000_e7a_vigencia_custo_hora.sql`. Nada foi aplicado na nuvem.
+Banco: `app/supabase/migrations/20261222140000_e7a_timesheet_servidor.sql` `20261223130000_e7a_vigencia_custo_hora.sql` e `20261223130001_e7a_travas_marca_no_fim.sql`. Nada foi aplicado na nuvem.
 
 ## Como rodar
 
@@ -339,7 +339,7 @@ A ordem: **pessoa** (mais de uma, na ordem do banco) → **linhas** dela → **m
 | Impasse achado | O que foi feito |
 | --- | --- |
 | Lote do `s06` contra o relógio (rodada da BE-SYNC): no `backend` a tela manda `itensConfirmacao.confirmarLote` pela operação genérica, que travava o item sem a pessoa | A trava da genérica (seção acima). O caso "o relógio começa primeiro" dessa operação falha sem ela |
-| Gravar no próprio tempo contra qualquer outra ação da mesma pessoa: um lado marcava o dia e pedia a cadeia, o outro o contrário | Migração `20261222140000_e7a_travas_marca_no_fim.sql`: os três gatilhos `timesheet_pendente` viram gatilhos de restrição adiados |
+| Gravar no próprio tempo contra qualquer outra ação da mesma pessoa: um lado marcava o dia e pedia a cadeia, o outro o contrário | Migração `20261223130001_e7a_travas_marca_no_fim.sql`: os três gatilhos `timesheet_pendente` viram gatilhos de restrição adiados |
 | Reconstrução do escritório, mesmo ciclo (grava a marca direto) | Trava a cadeia antes das marcas |
 | Limpeza vencia itens sem a pessoa; fechamento encerrava cronômetro de conta desativada sem a pessoa | As duas travam antes; o fechamento também deixa de encerrar quando vai responder que ainda calcula |
 | Sinal de presença e pulsos marcavam sem a pessoa | Travam. Custo: o sinal espera enquanto o relógio deriva aquela pessoa |
@@ -360,6 +360,16 @@ Testes em `servidor/test/timesheet-travas-relogio.test.ts`: a derivação do rel
 - **Recusa:** o texto para a pessoa é o da fundação (`recusa.ts`); o que o lote pula diz quantos itens e o porquê, sem afirmar que nada foi gravado dos demais.
 - **Restauração:** a migração da fundação troca, sozinha, a marca antiga no gatilho de mês fechado deste módulo (conferido num banco recém-migrado). As migrações daqui não mudaram por isso.
 - **No que é da BE-SYNC (acréscimos):** `modulos.ts` ganhou `semLinha` e `cache` (o que a tradução do exemplo lê); a bancada passou a achar por `onde` a linha que nasce no servidor e a comparar só as chaves citadas de um campo JSON; `traducao-modulos.test.ts` usa o `cache`, põe a operação de mentira **na frente** e prova "sem tradução" com `pulsos.criar`, porque agora há um módulo de verdade em `MODULOS`.
+
+### Junção com o #65 (`backend` 1e1bd11d)
+
+- À mão só os contratos (`ferramentas.json`, `openapi.json`), gerados de novo pelo script.
+- A migração `20261223120000_e4a` reescreve `marcar_dia_da_sessao` e `recusar_competencia_fechada` a partir da definição que está no banco: a troca da marca de restauração da leva 2 se mantém, e as travas passam a valer também para `worker_executor`.
+- Nenhuma genérica `sessoes.*` ou `itensConfirmacao.*` tinha `preparar` próprio (conferido de novo aqui): as 39 recebem a que trava.
+- As duas migrações novas passaram a `20261223130000` e `20261223130001`, depois das que o `backend` já aplicou: a ordem é a mesma em banco novo e em banco já migrado. Regra para as próximas: carimbo posterior à última do `backend`.
+- **Marca que falha no commit** (os gatilhos são adiados): a escrita inteira se desfaz e a resposta é 409 `VERSAO_DESATUALIZADA`, "Outra gravação acontecia ao mesmo tempo: tente de novo". Há teste.
+- **Quem lê `derivacao_pendente` na transação em que escreve:** o fechamento do mês lê e apaga as marcas antes de qualquer escrita sua que marque dia, e não relê; a reconstrução insere as marcas direto; o relógio apaga e não relê. Nenhum caminho depende de ver a marca do gatilho antes do commit.
+- A restauração da demonstração ainda pode dar impasse (40P01) com o relógio da derivação e responder 500; é da BE-SYNC (leva 3).
 
 ### Rótulo da pausa da extensão
 

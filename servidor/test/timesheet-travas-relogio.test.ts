@@ -192,6 +192,24 @@ async function comAPessoaEscrevendo<T>(usuarioId: string, primeira: (tx: Tx) => 
   return { espera, resultado: await promessa }
 }
 
+describe('a marca do dia que não entra no commit', () => {
+  it('desfaz a escrita inteira, e a pessoa lê que é para tentar de novo', async () => {
+    await banco()`delete from derivacao_pendente where escritorio_id = ${ESC}`
+    const faixaDele = proximaFaixa()
+    const gravadas = async () => (await banco()`select count(*)::int as n from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u7' and inicio = ${faixaDele.inicio}`)[0].n
+    const pedir = () => ferramenta(app, rafael, 'timesheet.lancar', { cliente_id: 'c3', atividade_id: 'FIS-010', ...faixaDele })
+    // Outra transação segura a mesma marca sem fechar: o commit espera por ela até o prazo da trava.
+    const soltar = await segurar((tx) => tx`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, 'u7', ${DIA})`)
+    const recusada = await pedir()
+    await soltar()
+    expect([recusada.status, recusada.corpo.codigo], JSON.stringify(recusada.corpo)).toEqual([409, 'VERSAO_DESATUALIZADA'])
+    expect(recusada.corpo.mensagem).toContain('tente de novo')
+    expect(await gravadas()).toBe(0)
+    ok(await pedir())
+    expect(await gravadas()).toBe(1)
+  })
+})
+
 describe('quem mexe em linhas de várias pessoas também trava a pessoa antes', () => {
   it('a limpeza do relógio, ao vencer itens', async () => {
     for (const id of ['ic-vence-1', 'ic-vence-2'])
