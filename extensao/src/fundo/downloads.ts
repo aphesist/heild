@@ -1,7 +1,7 @@
 /** Captura de downloads (EXTENSAO, 2.1): nunca automática, só em portal da lista. */
-import { Cnpj, SaidaContexto, SaidaPrepararEnvio, SaidaRegistrar, EntradaPrepararEnvio, EntradaRegistrar } from '../contrato.ts'
+import { Cnpj, SaidaClientes, SaidaContexto, SaidaPrepararEnvio, SaidaRegistrar, EntradaPrepararEnvio, EntradaRegistrar } from '../contrato.ts'
 import { hostDeArmazenamento, nomeBase, podeRepetir, portalDoDownload, TAMANHO_MAXIMO, type ClienteDoArquivo } from '../nucleo/downloads.ts'
-import { portalDaUrl } from '../nucleo/portais.ts'
+import { padraoDeHost, portalDaUrl } from '../nucleo/portais.ts'
 import type { Identificacao } from '../nucleo/deteccao.ts'
 import { HOSTS_ARMAZENAMENTO } from '../ambiente.ts'
 import { downloadsLigados } from '../nucleo/estado.ts'
@@ -56,8 +56,15 @@ const perguntarAba = (aba: number) =>
  * agora; o que foi visto antes fica em `cnpjsAntes`, que bloqueia e nunca confirma.
  */
 async function vistoNoPortal(portal: string, quando: number) {
+  const portais = (await ligados()) ?? []
+  const doPortal = (url: string | undefined) => !!url && portalDaUrl(url, portais)?.id === portal
   const [aba] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
-  const aqui = aba?.url && portalDaUrl(aba.url, (await ligados()) ?? [])?.id === portal ? aba.id : undefined
+  // O navegador não diz de qual aba veio o download: com mais de uma do mesmo portal, nenhuma confirma.
+  // A consulta é só pelos endereços do portal, coberta pela permissão de host (sem `tabs`).
+  const dominios = portais.find((p) => p.id === portal)?.dominios ?? []
+  // Sem saber quantas há, nenhuma confirma.
+  const abertas = await chrome.tabs.query({ url: dominios.map(padraoDeHost) }).then((r) => r.filter((a) => doPortal(a.url)), () => null)
+  const aqui = abertas && abertas.length <= 1 && doPortal(aba?.url) ? aba!.id : undefined
   const agora = aqui === undefined ? null : await perguntarAba(aqui)
   const pistas = ((await lerSessao('deteccoes'))[portal] ?? []).filter((d) => quando - d.em < PISTA_MS)
   return { cnpjPortal: Cnpj.safeParse(agora?.cnpj_detectado).data ?? null, cnpjsAntes: [...new Set(pistas.map((d) => d.cnpj))] }
@@ -151,6 +158,19 @@ export const dispensar = (id: number) =>
     await gravarSessao({ pendentes: (await lerSessao('pendentes')).filter((p) => p.id !== id) })
     await apagarCopias([id])
   }).then(() => mudou())
+
+/** A busca da pessoa na própria carteira. Só os três campos do contrato entram. */
+export async function buscarClientes(busca: string): Promise<{ clientes: ClienteDoArquivo[]; temMais: boolean }> {
+  const texto = busca.trim().slice(0, 80)
+  if (texto.length < 3) throw new Error('Escreva ao menos 3 caracteres.')
+  const r = SaidaClientes.parse(await chamar('extensao.clientes', { versao_extensao: chrome.runtime.getManifest().version, busca: texto }))
+  return { clientes: r.linhas.map((c) => ({ id: c.id, nome: c.nome, cnpj: normalizarCnpj(c.documento) })), temMais: r.tem_mais }
+}
+
+export const escolher = (id: number, escolhido: ClienteDoArquivo) =>
+  emSerie('sessao', async () => {
+    await gravarSessao({ pendentes: (await lerSessao('pendentes')).map((p) => (p.id === id ? { ...p, escolhido } : p)) })
+  })
 
 /** O arquivo vai ser buscado agora: daqui em diante o pedido ao portal não se repete. */
 export const marcarBuscado = (id: number) =>

@@ -57,7 +57,7 @@ export function cabecalho(p: Painel, recarregar: () => Promise<void>): Node {
   switch (p.estado) {
     case 'desvinculada':
       return bloco('Extensão desvinculada', 'Vincule à sua conta da Heild. Nada é registrado antes disso.',
-        p.semAviso && h('p', { class: 'atencao rotulo', 'data-sem-aviso': true }, 'Não consegui avisar a Heild ao desvincular: o dispositivo segue ativo lá. Revogue em Minha conta › Dispositivos.'),
+        p.semAviso && h('p', { class: 'atencao rotulo', 'data-sem-aviso': true }, 'Não consegui avisar a Heild ao desvincular: o dispositivo segue ativo lá. Para desligá-lo, entre na Heild e clique em "Sair" (desliga os seus navegadores), ou peça ao Administrador.'),
         h('div', { class: 'linha' }, botao('Vincular', abrir, true)))
     case 'aguardando_ciencia':
       return bloco('Aguardando a sua ciência', 'Leia, na página da Heild, o que será registrado e confirme. Até lá, a extensão fica parada.',

@@ -4,9 +4,9 @@ name: extensao
 
 on:
   push:
-    paths: ['extensao/**', 'app/src/nucleo/cnpj.ts', '.github/workflows/extensao.yml']
+    paths: ['extensao/**', 'app/src/nucleo/cnpj.ts', 'pacotes/dominio/src/portais.ts', '.github/workflows/extensao.yml']
   pull_request:
-    paths: ['extensao/**', 'app/src/nucleo/cnpj.ts', '.github/workflows/extensao.yml']
+    paths: ['extensao/**', 'app/src/nucleo/cnpj.ts', 'pacotes/dominio/src/portais.ts', '.github/workflows/extensao.yml']
 
 permissions:
   contents: read

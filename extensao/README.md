@@ -10,6 +10,8 @@ npm test              # unidade (a leitura de página usa o Chromium)
 npm run test:e2e      # extensão carregada no Chromium, contra o servidor simulado (~3 min; precisa de openssl)
                       # HEILD_CHROME=<executável> troca o navegador (versão mínima: 140)
                       # com HEILD_API_REAL=<url>, também contra o servidor do Timesheet em demonstração
+                      # com HEILD_APP=1 junto, também a página de vínculo do app/ (precisa de `npm ci` em app/
+                      # e do servidor com HEILD_ORIGENS=https://app.heild.test)
 npm run construir     # dist/producao/, para "carregar sem compactação"
 HEILD_HOSTS_ARMAZENAMENTO=<host do bucket> npm run empacotar     # dist/heild-extensao-<versão>-{chrome,edge}.zip
 ```
