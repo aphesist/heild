@@ -619,6 +619,13 @@
     height: 44px;
     transform: translateY(-50%);
   }
+  /* O que está à vista vence a área estendida do vizinho: em linhas próximas, tocar num valor não abre o da linha de baixo. */
+  .valor-editavel::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .valor-editavel {
