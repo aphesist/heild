@@ -123,6 +123,8 @@ create table public.documento_arquivo (
   -- Quantas vezes ela foi adiada porque o serviço de leitura estava fora do ar (não gasta tentativa).
   leitura_adiada integer not null default 0,
   lida_em timestamptz,
+  -- O e-mail de remetente não confirmado que trouxe estes mesmos bytes (remetente.ts).
+  suspeita_mensagem_id text,
   texto_busca tsvector,
   primary key (escritorio_id, id),
   foreign key (escritorio_id, id) references public.documento (escritorio_id, id) on delete cascade
@@ -142,6 +144,8 @@ create index documento_arquivo_entrega on public.documento_arquivo (entrega_expi
 create index documento_por_cliente_recente on public.documento (escritorio_id, cliente_id, criado_em desc, id desc);
 create index documento_recente on public.documento (escritorio_id, criado_em desc, id desc);
 create index documento_por_hash on public.documento (escritorio_id, cliente_id, hash_sha256);
+-- "Este arquivo é igual ao anexo de algum e-mail?", pelo SHA-256.
+create index documento_anexo_por_hash on public.documento (escritorio_id, hash_sha256) where mensagem_id is not null;
 create index documento_por_tarefa on public.documento (escritorio_id, tarefa_id) where tarefa_id is not null;
 create index registro_entrega_por_documento on public.registro_entrega (escritorio_id, documento_id, em desc);
 
@@ -162,6 +166,10 @@ create table public.envio_arquivo (
   pedido_por text not null,
   -- Só da captura de downloads: quem registra é o mesmo dispositivo que pediu a URL.
   dispositivo_id text,
+  -- Pedido ou registrado sem uma pessoa na tela: integrante, MCP, job ou extensão.
+  automatico boolean not null default false,
+  -- Igual ao anexo deste e-mail de remetente não confirmado, pelo hash declarado.
+  suspeita_mensagem_id text,
   expira_em timestamptz not null,
   documento_id text,
   primary key (escritorio_id, id)

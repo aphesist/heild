@@ -55,6 +55,22 @@ function donoDe(d: Donos, raiz: L, caminho: string) {
   return { lido, dono }
 }
 
+/**
+ * Dá o cliente a um documento já conhecido. O banco pode recusar o de um e-mail sem remetente confirmado
+ * (gatilho `remetente_provado`, BE-E6): só ele fica como está, e a página segue.
+ */
+async function darCliente(tx: Tx, doc: L, cliente_id: string | null): Promise<boolean> {
+  try {
+    await tx.savepoint((sp) => sp`update documento set cliente_id = ${cliente_id} where id = ${doc.id}`)
+  } catch (e) {
+    if ((e as { code?: string }).code !== '23001') throw e
+    return false
+  }
+  doc.cliente_id = cliente_id
+  await tx`update documento_arquivo set cliente_id = ${cliente_id} where id = ${doc.id}`
+  return true
+}
+
 export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz: L, donos: Donos, itens: ItemOrigem[], r: Resumo, adiados: ItemOrigem[] | null = null) {
   if (!itens.length) return
   const doBanco = await tx`select a.id, a.id_externo, a.caminho_origem, a.versao_externa, a.bytes_ausentes_desde, a.gravacao, a.pasta, a.pasta_fixada, a.visibilidade_forcada, a.visibilidade_motivo, a.visibilidade_por, a.estado, a.conferencia, a.conferencia_detalhe, a.dono_confirmado, a.sha256_origem
@@ -110,14 +126,9 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
     const novoDono = mudouLugar && !(a.dono_confirmado === false && 'confirmado' in dono && dono.confirmado) && a.conferencia !== 'cliente_desconhecido' && !('ignorar' in dono) && antes && (('ignorar' in antes.dono) || antes.dono.cliente_id !== dono.cliente_id) && dono.cliente_id !== (doc.cliente_id ?? null) ? dono : null
     // Palpite que uma pessoa resolveu no raio-X: confirma, corrige o cliente ou manda ignorar.
     const palpite = a.dono_confirmado === false && a.conferencia === null
-    if (palpite && !('ignorar' in dono) && dono.confirmado) {
+    if (palpite && !('ignorar' in dono) && dono.confirmado && (dono.cliente_id === (doc.cliente_id ?? null) || (await darCliente(tx, doc, dono.cliente_id)))) {
       a.dono_confirmado = true
       a.conferencia_detalhe = null
-      if (dono.cliente_id !== (doc.cliente_id ?? null)) {
-        doc.cliente_id = dono.cliente_id
-        await tx`update documento set cliente_id = ${dono.cliente_id} where id = ${doc.id}`
-        await tx`update documento_arquivo set cliente_id = ${dono.cliente_id} where id = ${doc.id}`
-      }
     }
     // Estava sem dono e agora tem (raio-X decidido, cliente cadastrado) ou foi mandado ignorar.
     const semDono = a.conferencia === 'cliente_desconhecido'
@@ -128,14 +139,12 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
     }
     if (semDono && 'claro' in dono) {
       if (!dono.claro && !mudouConteudo && !mudouLugar && !a.bytes_ausentes_desde) continue
-      if (dono.claro) {
-        doc.cliente_id = dono.cliente_id
+      if (dono.claro && (await darCliente(tx, doc, dono.cliente_id))) {
         a.conferencia = null
         a.conferencia_detalhe = dono.confirmado ? null : { pasta: lido.pasta_cliente }
         a.dono_confirmado = dono.confirmado
         const processa = raiz.processar && i.tamanho > 0 && i.tamanho <= TAMANHO_MAXIMO && legivel(doc.mime)
-        await tx`update documento set cliente_id = ${dono.cliente_id} where id = ${doc.id}`
-        await tx`update documento_arquivo set cliente_id = ${dono.cliente_id}, leitura_estado = ${processa ? 'pendente' : 'sem_leitor'} where id = ${doc.id}`
+        await tx`update documento_arquivo set leitura_estado = ${processa ? 'pendente' : 'sem_leitor'} where id = ${doc.id}`
         if (processa && !mudouConteudo) ler.push(String(doc.id))
       }
     }
@@ -151,7 +160,7 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
     if (mudouConteudo) {
       // Versão nova: o documento antigo fica (com as entregas e o hash dele) e sai da lista.
       const n = montar(escritorio_id, raiz, i, lido, { cliente_id: doc.cliente_id ?? null, claro: true, confirmado: a.dono_confirmado }, marcas)
-      Object.assign(n.doc, { tipo: doc.tipo, competencia: doc.competencia, versao: Number(doc.versao) + 1, versao_de: doc.id, tarefa_id: doc.tarefa_id, cliente_id: doc.cliente_id ?? null })
+      Object.assign(n.doc, { tipo: doc.tipo, competencia: doc.competencia, versao: Number(doc.versao) + 1, versao_de: doc.id, tarefa_id: doc.tarefa_id, mensagem_id: doc.mensagem_id ?? null, cliente_id: doc.cliente_id ?? null })
       Object.assign(n.arq, { cliente_id: doc.cliente_id ?? null, pasta: arq.pasta, pasta_fixada: arq.pasta_fixada, visibilidade_forcada: a.visibilidade_forcada, visibilidade_motivo: a.visibilidade_motivo, visibilidade_por: a.visibilidade_por, conferencia: arq.conferencia, conferencia_detalhe: arq.conferencia_detalhe, dono_confirmado: a.dono_confirmado })
       const p = posicao(n.doc, n.arq, marcas)
       n.doc.visivel_ao_cliente = p.visivel

@@ -8,6 +8,7 @@ import { FILAS_ARQUIVOS as F } from './filas.ts'
 import { atorCliente, clienteVeDocumento, clienteVeSetor, dispositivoDe, quemFez, temArea, type AtorCliente } from './nucleo.ts'
 import { chaveDoObjeto, exigirChaveDoEscritorio } from './objetos/contrato.ts'
 import { abreNaAba, AREA_POR_TIPO, type Area, competenciaDaTela, competenciaIso, nomeSeguro, resumo, tipoAceito, TAMANHO_MAXIMO, TipoDocumentoEsquema, type TipoDocumento } from './regras.ts'
+import { anexoSemProva, avisoSemProva, porAutomacao, RECUSA_SEM_PROVA, semProva, type Suspeita } from './remetente.ts'
 import { copiaValida } from './trabalhador/documentos.ts'
 import { HORA, pedir, VALIDADE, type L } from './trabalhador/comum.ts'
 import { criarFilas, iniciarWorkers } from './trabalhador/index.ts'
@@ -152,7 +153,12 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       const id = `en${randomUUID().replaceAll('-', '')}`
       const chave = chaveDoObjeto('processamento', ctx.escritorio_id, `${id}/${randomUUID()}`)
       const envio = await b.objetos.assinarPut({ chave, tipo_conteudo: tipo, tamanho: e.tamanho_bytes, sha256: e.sha256, uma_vez: true, validade_s: VALIDADE.url_s })
+      const automatico = porAutomacao(ctx)
+      let suspeita: Suspeita | null = null
       await em(ctx, async (tx) => {
+        // O hash declarado adianta a resposta; quem decide é o que o worker calcula sobre os bytes.
+        suspeita = e.sha256 ? await anexoSemProva(tx, e.sha256) : null
+        if (suspeita && automatico) throw new ErroHeild('REGRA_DE_NEGOCIO', RECUSA_SEM_PROVA)
         if (cliente_id && !(await tx`select 1 from cliente where id = ${cliente_id} and arquivado_em is null`).length) throw nao('esse cliente')
         // Sem armazenamento principal, a cópia daqui é o único exemplar e não vence: tem teto.
         const [g] = await tx`select exists (select 1 from raiz_armazenamento r join conexao_armazenamento c on c.escritorio_id = r.escritorio_id and c.id = r.conexao_id where c.principal and c.situacao = 'ativa' and r.situacao = 'ativa') as ligado,
@@ -162,9 +168,9 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         // Teto de envios abertos por pessoa: URL assinada não vira depósito.
         const [n] = await tx`select count(*)::int as n from envio_arquivo where pedido_por = ${quemFez(ctx as never)} and documento_id is null and expira_em > now()`
         if (Number(n!.n) >= 60) throw new ErroHeild('LIMITE_TAXA', 'Há envios demais em aberto. Registre os que já subiram ou espere 5 minutos.')
-        await tx`insert into envio_arquivo ${tx({ escritorio_id: ctx.escritorio_id, id, cliente_id, nome_arquivo: nome, tipo_conteudo: tipo, tamanho_bytes: e.tamanho_bytes, sha256_declarado: e.sha256 ?? null, chave, origem: a ? 'app_cliente' : dispositivo_id ? 'extensao' : 'equipe', dispositivo_id, pedido_por: quemFez(ctx as never), expira_em: envio.expira_em })}`
+        await tx`insert into envio_arquivo ${tx({ escritorio_id: ctx.escritorio_id, id, cliente_id, nome_arquivo: nome, tipo_conteudo: tipo, tamanho_bytes: e.tamanho_bytes, sha256_declarado: e.sha256 ?? null, chave, origem: a ? 'app_cliente' : dispositivo_id ? 'extensao' : 'equipe', dispositivo_id, automatico, suspeita_mensagem_id: suspeita?.mensagem_id ?? null, pedido_por: quemFez(ctx as never), expira_em: envio.expira_em })}`
       })
-      return ok({ envio_id: id, metodo: envio.metodo, url: envio.url, cabecalhos: envio.cabecalhos, expira_em: envio.expira_em })
+      return ok({ envio_id: id, metodo: envio.metodo, url: envio.url, cabecalhos: envio.cabecalhos, expira_em: envio.expira_em, ...(suspeita && !a ? { aviso: avisoSemProva(suspeita) } : {}) })
     },
   })
 
@@ -216,7 +222,12 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     descricao: 'O documento com o que o leitor achou (campos, extrato), a miniatura e, para a equipe, onde ele está. `texto: true` traz o texto lido, em partes.',
     entrada: z.object({ documento_id: Id, texto: z.boolean().default(false), a_partir_de: z.number().int().min(0).max(5_000_000).default(0) }),
     executar: async (e, ctx, a) => {
-      const { doc, arq } = await em(ctx, (tx) => ver(tx, ctx, a, 'documento.obter', e.documento_id))
+      const { doc, arq, suspeita } = await em(ctx, async (tx) => {
+        const v = await ver(tx, ctx, a, 'documento.obter', e.documento_id)
+        // O cliente não sabe dos e-mails do escritório; e, confirmado o remetente, o aviso some.
+        const [m] = !a && v.arq.suspeita_mensagem_id ? await tx`select id as mensagem_id, conversa_id, extras from mensagem where id = ${v.arq.suspeita_mensagem_id}` : []
+        return { ...v, suspeita: m && semProva(m.extras) ? (m as unknown as Suspeita) : null }
+      })
       const l = arq.leitura as L | null
       let texto: { trecho: string; proximo: number | null } | null = null
       if (e.texto && arq.chave_texto) {
@@ -228,6 +239,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         ...compacto(doc, arq, a), motivo_recusa: arq.motivo_recusa ?? null, leitura: arq.leitura_estado, paginas: l?.paginas ?? null, campos: l?.campos ?? null,
         extrato: l?.extrato ? { ...l.extrato, lancamentos: l.extrato.lancamentos.slice(0, 500), total_lancamentos: l.extrato.lancamentos.length, a_conferir: l.extrato.lancamentos.filter((x: L) => x.conferir).length } : null,
         miniatura: await miniatura(ctx.escritorio_id, arq), ...(e.texto ? { texto } : {}),
+        ...(suspeita ? { aviso: avisoSemProva(suspeita) } : {}),
         ...(a ? {} : { metadados: doc.metadados, origem: { caminho: arq.caminho_origem, raiz_id: arq.raiz_id, gravacao: arq.gravacao, gravacao_erro: arq.gravacao_erro }, visibilidade: { forcada: arq.visibilidade_forcada, motivo: arq.visibilidade_motivo } }),
       })
     },

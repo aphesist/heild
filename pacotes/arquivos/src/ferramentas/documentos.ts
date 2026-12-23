@@ -6,6 +6,7 @@ import {
   AreaEsquema, competenciaDaTela, competenciaIso, idDaMarca, nomeSeguro, normalizarPasta, PASTA_RECEBIDOS, PastaEsquema, pastaDoTipo, posicao, resumo, TipoDocumentoEsquema, tipoPeloNome,
   type EstadoDaPosicao, type TipoDocumento,
 } from '../regras.ts'
+import { avisoSemProva, naTrilha, porAutomacao, RECUSA_SEM_PROVA, semProva, type Suspeita } from '../remetente.ts'
 import { hashDoToken, tokenDe } from '../segredo.ts'
 
 const Motivo = z.string().trim().min(3).max(280)
@@ -27,6 +28,12 @@ const EnvioEsquema = z
   .strict()
 export type Envio = z.output<typeof EnvioEsquema>
 
+/** O e-mail não confirmado que trouxe os mesmos bytes, enquanto ninguém confirmar o remetente. */
+function suspeitaDe(l: Linha): Suspeita | null {
+  const m = l.suspeita_mensagem_id ? obter('mensagem', l.suspeita_mensagem_id) : undefined
+  return m && semProva(m.extras) ? { mensagem_id: m.id, conversa_id: m.conversa_id } : null
+}
+
 /** Do envio (bytes já no armazenamento de objetos) ao Documento. Serve a todas as portas de entrada. */
 export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pasta?: string; tarefa_id?: string; mensagem_id?: string; versao_de?: string; origem_portal?: string }): Linha {
   // Lê pela transação: o mesmo envio duas vezes na mesma chamada já aparece usado na segunda.
@@ -37,6 +44,9 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
   if (envio.documento_id) throw erro('ID_EM_USO', 'Esse envio já virou documento.')
   if (new Date(envio.expira_em).getTime() + HORA < Date.now()) throw erro('REGRA_DE_NEGOCIO', 'O envio venceu. Envie o arquivo de novo.')
   c.autorizar({ cliente_id: envio.cliente_id ?? null })
+  const automatico = envio.automatico || porAutomacao(c.ctx)
+  const suspeita = suspeitaDe(envio)
+  if (suspeita && automatico) throw erro('REGRA_DE_NEGOCIO', RECUSA_SEM_PROVA)
   const anterior = e.versao_de ? c.documento(e.versao_de) : null
   if (anterior && (anterior.cliente_id ?? null) !== (envio.cliente_id ?? null)) throw erro('REGRA_DE_NEGOCIO', 'A versão nova precisa ser do mesmo cliente.')
   if (anterior?.arquivado_em) throw erro('REGRA_DE_NEGOCIO', 'Esse documento já foi arquivado ou substituído.')
@@ -60,14 +70,15 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
     enviado_por_tipo: c.cliente ? 'pessoa' : c.ctx.ator.tipo === 'integrante' ? 'integrante' : 'usuario', enviado_por_id: idDoAtor(c.ctx.ator),
     backend_id: 'arq:processamento', caminho: pasta ? `${pasta}/${nome}` : nome,
     visivel_ao_cliente: c.cliente ? true : false,
-    versao: anterior ? Number(anterior.versao) + 1 : 1, versao_de: anterior?.id ?? null, tarefa_id: e.tarefa_id ?? null, mensagem_id: e.mensagem_id ?? null,
+    versao: anterior ? Number(anterior.versao) + 1 : 1, versao_de: anterior?.id ?? null, tarefa_id: e.tarefa_id ?? null, // A versão nova de um anexo continua sendo daquela mensagem.
+    mensagem_id: e.mensagem_id ?? anterior?.mensagem_id ?? null,
     extras: { area: v.area, pasta, ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}), ...(e.origem_portal ? { portal: e.origem_portal } : {}) },
   } as unknown as Linha
   gravar(tx, 'documento', doc)
   gravar(tx, 'documento_arquivo', {
     ...comum, cliente_id: envio.cliente_id ?? null, pasta, pasta_fixada: Boolean(e.pasta) && !c.cliente, chave_processamento: envio.chave, processamento_expira_em: new Date(Date.now() + 72 * HORA).toISOString(), gravacao: 'pendente',
   })
-  gravar(tx, 'envio_arquivo', { ...envio, documento_id: id, chave: '' })
+  gravar(tx, 'envio_arquivo', { ...envio, documento_id: id, chave: '', automatico })
   pedirConferencia(doc.escritorio_id, id)
   return doc
 }
@@ -113,8 +124,9 @@ definirEscrita({
     } else if (e.origem_portal) throw erro('ENTRADA_INVALIDA', 'origem_portal é só da extensão de navegador.')
     return bancoAtual().transacao((tx) => {
       const d = registrarEnvio(tx, c, e)
-      c.evento(tx, { texto: `registrou o documento ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: d.cliente_id, resumo: { tipo: d.tipo, tamanho_bytes: d.tamanho_bytes, origem: d.origem, ...(e.origem_portal ? { portal: e.origem_portal } : {}) } })
-      return { documento_id: d.id, estado: 'aguardando_conferencia', tipo: d.tipo }
+      const suspeita = suspeitaDe(tx.obter('envio_arquivo' as never, e.envio_id) as unknown as Linha)
+      c.evento(tx, { texto: `registrou o documento ${nomeNaTrilha(d)}${suspeita ? `, ${naTrilha(suspeita)}` : ''}`, doc: d.id, cliente_id: d.cliente_id, resumo: { tipo: d.tipo, tamanho_bytes: d.tamanho_bytes, origem: d.origem, ...(e.origem_portal ? { portal: e.origem_portal } : {}), ...(suspeita ? { igual_a_email_nao_confirmado: suspeita } : {}) } })
+      return { documento_id: d.id, estado: 'aguardando_conferencia', tipo: d.tipo, ...(suspeita && !c.cliente ? { aviso: avisoSemProva(suspeita) } : {}) }
     })
   },
 })
@@ -197,6 +209,7 @@ definirEscrita({
     const arq = doArquivo(d.id)
     const trocaCliente = e.cliente_id !== undefined && e.cliente_id !== (d.cliente_id ?? null)
     if (trocaCliente && d.origem === 'upload_cliente_app') throw erro('REGRA_DE_NEGOCIO', 'O que um cliente enviou não muda de cliente: registre uma cópia no outro.')
+    if (trocaCliente && e.cliente_id && porAutomacao(c.ctx) && suspeitaDe(arq)) throw erro('REGRA_DE_NEGOCIO', RECUSA_SEM_PROVA)
     return bancoAtual().transacao((tx) => {
       const r = reposicionar(tx, d, arq, {
         pasta: e.pasta, ...(e.cliente_id !== undefined ? { cliente_id: e.cliente_id } : {}), ...(e.competencia !== undefined ? { competencia: competenciaDaTela(competenciaIso(e.competencia)) } : {}),

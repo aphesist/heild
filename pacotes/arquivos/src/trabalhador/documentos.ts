@@ -6,6 +6,7 @@ import { ErroConector } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobDocumento, type JobRecalcular } from '../filas.ts'
 import { chaveDoObjeto, exigirChaveDoEscritorio } from '../objetos/contrato.ts'
 import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, nomeSeguro, pastaDoCliente, pastaDoTipo, TAMANHO_MAXIMO } from '../regras.ts'
+import { anexoSemProva, naTrilha, RECUSA_SEM_PROVA } from '../remetente.ts'
 import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
 import { legivel, LeitorForaDoAr, LeitorOcupado, LeituraFalhou, limparCaracteres } from './leitor.ts'
 
@@ -23,14 +24,14 @@ export async function substituirAnterior(tx: Tx, doc: L) {
 export async function conferir(b: Base, j: JobDocumento) {
   const x = await em(b, j.escritorio_id, async (tx) => {
     const r = await carregarDocumento(tx, j.documento_id)
-    const [envio] = await tx`select sha256_declarado from envio_arquivo where documento_id = ${j.documento_id}`
+    const [envio] = await tx`select sha256_declarado, automatico from envio_arquivo where documento_id = ${j.documento_id}`
     return r && { ...r, envio }
   })
   if (!x || x.arq.estado !== 'aguardando_conferencia' || !x.arq.chave_processamento) return
   exigirChaveDoEscritorio(x.arq.chave_processamento, j.escritorio_id)
   const bytes = await b.objetos.ler(x.arq.chave_processamento, TAMANHO_MAXIMO)
   const hash = bytes ? sha(bytes) : null
-  const motivo = !bytes
+  const defeito = !bytes
     ? 'O arquivo não chegou. Envie de novo.'
     : bytes.length !== Number(x.doc.tamanho_bytes)
       ? 'O arquivo chegou incompleto. Envie de novo.'
@@ -44,18 +45,21 @@ export async function conferir(b: Base, j: JobDocumento) {
     if (!r || r.arq.estado !== 'aguardando_conferencia') return
     const { doc, arq } = r
     const base = { cliente_id: doc.cliente_id, setor: setorDoDocumento(doc), resultado_ref: doc.id, nivel: 'executar' as const, resultado: 'ok' as const }
+    const suspeita = defeito ? null : await anexoSemProva(tx, hash!)
+    const email = suspeita ? { igual_a_email_nao_confirmado: suspeita } : {}
+    const motivo = defeito ?? (suspeita && x.envio?.automatico !== false ? RECUSA_SEM_PROVA : null)
     if (motivo) {
       await tx`update documento_arquivo set estado = 'recusado', motivo_recusa = ${motivo}, gravacao = 'nao_pedida', leitura_estado = 'sem_leitor', processamento_expira_em = now() where id = ${doc.id}`
       await tx`update documento set hash_sha256 = 'recusado', visivel_ao_cliente = false, arquivado_em = now(), extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ recusado: motivo })} where id = ${doc.id}`
-      await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.recusado', ferramenta: 'documento.registrar', texto: `Recusou ${nomeNaTrilha(doc)}: ${motivo}`, argumentos_resumo: { motivo } })
+      await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.recusado', ferramenta: 'documento.registrar', texto: `Recusou ${nomeNaTrilha(doc)}: ${motivo}`, argumentos_resumo: { motivo, ...email } })
       return
     }
     const p = posicao(doc, { ...arq, estado: 'disponivel' }, await carregarMarcas(tx, [{ pasta: arq.pasta, cliente_id: doc.cliente_id }]))
     const [igual] = await tx`select id from documento where hash_sha256 = ${hash!} and cliente_id is not distinct from ${doc.cliente_id} and id <> ${doc.id} and arquivado_em is null order by criado_em limit 1`
-    await tx`update documento_arquivo set estado = 'disponivel' where id = ${doc.id}`
+    await tx`update documento_arquivo set estado = 'disponivel', suspeita_mensagem_id = ${suspeita?.mensagem_id ?? null} where id = ${doc.id}`
     await tx`update documento set hash_sha256 = ${hash!}, visivel_ao_cliente = ${p.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, ...(igual ? { igual_a: igual.id } : {}) })} where id = ${doc.id}`
     await substituirAnterior(tx, doc)
-    await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.conferido', ferramenta: 'documento.registrar', texto: `Conferiu ${nomeNaTrilha(doc)}`, argumentos_resumo: { hash, visivel_ao_cliente: p.visivel, igual_a: igual?.id ?? null } })
+    await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.conferido', ferramenta: 'documento.registrar', texto: `Conferiu ${nomeNaTrilha(doc)}${suspeita ? `: ${naTrilha(suspeita)}` : ''}`, argumentos_resumo: { hash, visivel_ao_cliente: p.visivel, igual_a: igual?.id ?? null, ...email } })
     await pedir(b, tx, F.ler, j, { singleton: doc.id, prioridade: 20 })
     await pedir(b, tx, F.gravarOrigem, j, { singleton: doc.id, prioridade: 20 })
   })
@@ -260,7 +264,15 @@ export async function buscarOrigem(b: Base, j: JobBuscar): Promise<string | null
     }
     if (!conteudoConfere(doc.mime, bytes)) throw new ErroConector('SEM_PERMISSAO', 'O conteúdo não é do tipo que o nome do arquivo diz.')
     await em(b, j.escritorio_id, async (tx) => {
-      if (!conhecido) await tx`update documento set hash_sha256 = ${hash}, tamanho_bytes = ${bytes.length} where id = ${doc.id} and hash_sha256 = ${doc.hash_sha256}`
+      if (!conhecido) {
+        await tx`update documento set hash_sha256 = ${hash}, tamanho_bytes = ${bytes.length} where id = ${doc.id} and hash_sha256 = ${doc.hash_sha256}`
+        // O arquivo já está na pasta do escritório: não se recusa, mas a equipe fica sabendo.
+        const suspeita = await anexoSemProva(tx, hash)
+        if (suspeita) {
+          await tx`update documento_arquivo set suspeita_mensagem_id = ${suspeita.mensagem_id} where id = ${doc.id}`
+          await b.eventos.gravar(tx, sistema(j.escritorio_id), { cliente_id: doc.cliente_id, setor: setorDoDocumento(doc), resultado_ref: doc.id, nivel: 'executar', resultado: 'ok', nome: 'documento.conferido', ferramenta: 'armazenamento.varrer', texto: `Achou ${nomeNaTrilha(doc)} na pasta: ${naTrilha(suspeita)}`, argumentos_resumo: { hash, igual_a_email_nao_confirmado: suspeita } })
+        }
+      }
       if (processamento) await tx`update documento_arquivo set chave_processamento = ${chave}, processamento_expira_em = ${depoisDe(VALIDADE.processamento)}, bytes_ausentes_desde = null, busca_erro = null, busca_erro_em = null where id = ${doc.id}`
       else await tx`update documento_arquivo set chave_entrega = ${chave}, entrega_expira_em = ${depoisDe(VALIDADE.entrega)}, bytes_ausentes_desde = null, busca_erro = null, busca_erro_em = null where id = ${doc.id}`
       if (arq.leitura_estado === 'pendente') await pedir(b, tx, F.ler, { escritorio_id: j.escritorio_id, documento_id: doc.id }, { singleton: doc.id })

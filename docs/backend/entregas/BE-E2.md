@@ -157,6 +157,30 @@ O código da aprovação ficou. Antes de ligá-la em produção:
 6. O lote precisa nascer por uma ferramenta do executor, com o cartão. Hoje quem cria o cartão é o repositório da tela.
 7. Os achados 10 a 12, de gravidade baixa, estão no registro da coordenação (plano 10).
 
+## 2.4. Anexo de e-mail com remetente não confirmado (encaixe com a BE-E6)
+
+A BE-E6 cria um gatilho em `documento`: o anexo de um e-mail cujo remetente ninguém confirmou não entra no cliente. Ele segue a `mensagem_id`, então os mesmos bytes enviados como arquivo solto passariam. Aqui se fecha esse caminho, comparando o SHA-256 (`pacotes/arquivos/src/remetente.ts`):
+
+| Quem envia | O que acontece |
+| --- | --- |
+| Integrante, MCP, agente externo, job, extensão de navegador | Recusado. Com o hash declarado, já no `documento.preparar_envio`; sem ele, na conferência, sobre os bytes que chegaram. Também não põe no cliente, por `documento.mover`, um arquivo igual enviado por uma pessoa |
+| Pessoa da equipe | Entra. `preparar_envio`, `registrar` e `documento.obter` devolvem `aviso` com `codigo: 'IGUAL_A_EMAIL_NAO_CONFIRMADO'` e a `conversa_id`, e a trilha registra "igual ao anexo do e-mail não confirmado da conversa …" |
+| Cliente, pelo app | Entra. A equipe vê o aviso; o cliente, não |
+| Arquivo que já está na pasta do escritório | Fica no índice, com o aviso e a trilha |
+
+O aviso some quando alguém confirma o remetente. Conta como pessoa só quem usa a sessão da tela, e basta uma das duas chamadas do envio vir de automação para o arquivo ser tratado como dela.
+
+- **Versão nova** de um anexo leva a `mensagem_id` do anterior.
+- **Varredura:** se o banco recusa o cliente de um documento, só ele fica em conferência; o resto da página entra.
+- **`heild.restaurando`** não é usada nesta entrega. Nada a trocar quando a `heild.em_restauracao()` existir.
+- **Prova:** `servidor/test/e2-remetente.test.ts`, com uma cópia do gatilho. A suíte inteira da E2 também passou com a migração `20261222130000_e6_crm.sql` de verdade, aplicada só no banco de teste. Com o #67 no `backend`, a cópia sai do teste.
+
+Limites:
+
+- vale para bytes idênticos: um arquivo refeito, mesmo por um byte, tem outro hash;
+- um agente externo que use o token de sessão da própria pessoa conta como essa pessoa;
+- o arquivo enviado **antes** de o e-mail chegar não é marcado depois.
+
 ## 3. Como rodar
 
 ```bash
@@ -175,7 +199,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 104 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 114 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 71 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | 45, mais a subida do serviço |
@@ -230,6 +254,7 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   5. `leitura.ts`: em `podeLerLinha`, a linha de `documento` passa também por `podeLerDocumento` (a junção do git já traz a linha), e o teste de sigilo da BE-SYNC ganha o caso do holerite.
   6. Campos do cliente: ficam dois arquivos com o mesmo papel, `CAMPOS_DO_CLIENTE` (BE-SYNC) e `CAMPOS_DO_LOGIN` (E2). Vale o mais fechado dos dois, que é o da E2; proponho que ele passe para `leitura.ts` e o outro saia.
   7. `TABELAS_DO_SERVIDOR` ganha as treze tabelas da E2, todas sem gatilho em `mudanca`: `conexao_armazenamento`, `raiz_armazenamento`, `pasta_cliente`, `documento_arquivo`, `envio_arquivo`, `pasta_visivel`, `login_cliente`, `conta_cliente`, `convite_cliente`, `pendencia_resposta`, `link_compartilhado`, `pacote_documentos` e `email_enviado`.
+- **BE-E6 (anexo de e-mail e de WhatsApp).** A regra do hash está na seção 2.4. **Falta um encaixe:** a BE-E6 grava o anexo direto em `documento`, com o arquivo numa pasta dela, sem linha em `documento_arquivo`. Nesse estado o anexo não abre por `documento.obter_link`, não é lido nem vai ao armazenamento do escritório, e `documento.mover` e `.classificar` respondem que ele não está no índice. Também não há a leitura que reconhece um holerite com nome qualquer: a regra da folha só vale depois que alguém diz o tipo. Ele nasce fora do app do cliente. Proposta: uma função deste pacote que recebe os bytes e cria as duas linhas com a `mensagem_id`, no lugar do `Armazem` local.
 
 ## 7. O que a tela precisa chamar (para a trilha BE-SYNC)
 
@@ -238,6 +263,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Ação na tela | Chamada |
 | --- | --- |
 | Enviar arquivo | `documento.preparar_envio` → `PUT` na `url` com os `cabecalhos` devolvidos (o navegador põe o `content-length` sozinho) → `documento.registrar {envio_id}`. `412` no `PUT` significa que o arquivo já subiu: siga para o registro |
+| Arquivo igual ao de um e-mail não confirmado | `aviso` em `preparar_envio`, `registrar` e `documento.obter`: mostre a mensagem e o atalho para a conversa (`conversa_id`) |
 | Acompanhar a conferência | `documento.obter`: `estado` (`aguardando_conferencia`, `disponivel`, `recusado` com `motivo_recusa`) e `leitura` |
 | Abrir ou baixar | `documento.obter_link {baixar}`. `202` com `em_execucao`: chame de novo. `503 ORIGEM_INDISPONIVEL`: mostre a miniatura que vem em `acao_sugerida` |
 | Lista e busca | Equipe: `documento.listar`. Cliente: `documento.listar_no_app`. Páginas por `cursor` |
