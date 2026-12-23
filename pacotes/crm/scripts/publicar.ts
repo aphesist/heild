@@ -12,7 +12,7 @@ const url = comTls(process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54
 const nunca = () => {
   throw new Error('A publicação não assina nem decide cartão.')
 }
-const { crm: _, ...partes } = composicao({ assinatura: { assinar: nunca, confere: nunca, selar: nunca } })
+const { crm: _, ...partes } = composicao({ assinatura: { assinar: nunca, assinarDoSistema: nunca, confere: nunca, selar: nunca } })
 // `selo: {}`: não confere cartão nem precisa, porque não roda passo nenhum.
 const p = await criarProcessos({ url, modo: 'worker', selo: {}, fornecedor: new FornecedorDemonstracao(), ...partes })
 await p.parar({ graceful: true })

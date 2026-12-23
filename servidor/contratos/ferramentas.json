@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "8454c886a72eae8a",
+  "catalogo_hash": "f9b58c65b931e244",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -9533,6 +9533,66 @@
         },
         "required": [
           "conversa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "identidade_confirmar",
+      "nome": "identidade.confirmar",
+      "description": "Uma pessoa confirma o telefone ou o e-mail que um integrante cadastrou ou mudou e, se disser, o nome do contato. Até lá, nada sai sozinho para esse endereço, e o nome não entra em mensagem automática. Repita o endereço como está no cadastro: é o que se está conferindo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "identidade_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "valor": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "setor",
+          "identidade_id",
+          "valor"
         ],
         "additionalProperties": false
       },

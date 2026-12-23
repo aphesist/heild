@@ -63,10 +63,14 @@ export function conferirTexto(texto: string, modelo = false) {
 /** O texto do escritório que não se sustenta depois de preenchido ("{nome}" de quem não tem nome) dá lugar ao fixo. */
 export const textoOu = (texto: string, fixo: string) => (!temTexto(texto) || problemaDoTexto(texto) ? fixo : texto)
 
+// Pelo construtor: o alvo do TypeScript ainda não conhece a marca `v`, que o Node já tem.
+const EMOJI = new RegExp('\\p{RGI_Emoji}', 'gv')
 /** Por que este assunto não pode ir num e-mail, ou nulo: a régua do corpo, numa linha só e com letra ou número. */
 export function problemaDoAssunto(assunto: string): string | null {
   if (!temTexto(assunto)) return 'O assunto não pode ficar em branco.'
   if (/[\n\r\u2028\u2029]/.test(assunto)) return 'O assunto é uma linha só.'
+  // O ZWJ e o seletor de variação só valem dentro de um emoji.
+  if (/[\p{C}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}]/u.test(assunto.replace(EMOJI, ''))) return 'O assunto tem caractere que não se vê ou que troca o sentido da leitura. Escreva de novo, sem colar.'
   return problemaDoTexto(assunto)?.mensagem.replace(/^O texto/, 'O assunto') ?? null
 }
 export const ASSUNTO_PADRAO = 'Mensagem do seu escritório de contabilidade'

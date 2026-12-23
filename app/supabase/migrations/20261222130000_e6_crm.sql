@@ -417,6 +417,8 @@ create table public.entrega_mensagem (
   erro_mensagem text,
   -- Cancelada pelo banco (cliente arquivado ou fundido): o worker ainda deve o aviso a quem escreveu.
   avisar_cancelada boolean not null default false,
+  -- O cliente saiu com ela a caminho do fornecedor: se não tiver saído, não volta a sair, nem com ele de volta.
+  cancelada_em timestamptz,
   primary key (escritorio_id, mensagem_id)
 );
 create index entrega_na_fila on public.entrega_mensagem (escritorio_id, canal_id, sair_em) where estado = 'na_fila';
@@ -463,25 +465,29 @@ begin
     select k.escritorio_id, k.pessoa_id, new.fundido_em, k.papel, k.assuntos,
       k.principal and not exists (select 1 from public.contato_cliente p where p.escritorio_id = k.escritorio_id and p.cliente_id = new.fundido_em and p.principal and p.arquivado_em is null)
     from public.contato_cliente k where k.escritorio_id = new.escritorio_id and k.cliente_id = new.id and k.arquivado_em is null
-    on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null;
+    -- O contato que alguém tinha tirado do cliente que fica continua tirado: quem decidiu foi uma pessoa.
+    on conflict (escritorio_id, pessoa_id, cliente_id) do nothing;
     update public.contato_cliente set arquivado_em = now() where escritorio_id = new.escritorio_id and cliente_id = new.id and arquivado_em is null;
   elsif not (old.arquivado_em is null and new.arquivado_em is not null) then
     return new;
   end if;
   with paradas as (
-    update public.entrega_mensagem e set estado = 'falhou', avisar_cancelada = true, erro_codigo = case when fundiu then 'CLIENTE_FUNDIDO' else 'CLIENTE_ARQUIVADO' end,
-      erro_mensagem = case when fundiu then 'O cadastro deste cliente foi fundido em outro antes de a mensagem sair, e ela foi cancelada. Confira o texto e mande de novo.'
+    update public.entrega_mensagem e set cancelada_em = now(),
+      -- A que já está com o fornecedor pode ter saído: só se marca, e quem confere não a repete.
+      estado = case when e.estado = 'na_fila' then 'falhou' else e.estado end, avisar_cancelada = e.estado = 'na_fila',
+      erro_codigo = case when e.estado <> 'na_fila' then e.erro_codigo when fundiu then 'CLIENTE_FUNDIDO' else 'CLIENTE_ARQUIVADO' end,
+      erro_mensagem = case when e.estado <> 'na_fila' then e.erro_mensagem when fundiu then 'O cadastro deste cliente foi fundido em outro antes de a mensagem sair, e ela foi cancelada. Confira o texto e mande de novo.'
         else 'O cliente foi arquivado antes de a mensagem sair, e ela foi cancelada. Se ele ainda precisa saber, escreva de novo na conversa.' end
     from public.conversa c, public.mensagem m
-    where c.escritorio_id = new.escritorio_id and e.escritorio_id = c.escritorio_id and e.conversa_id = c.id and e.estado = 'na_fila'
+    where c.escritorio_id = new.escritorio_id and e.escritorio_id = c.escritorio_id and e.conversa_id = c.id and e.estado in ('na_fila', 'enviando', 'em_duvida')
       and m.escritorio_id = e.escritorio_id and m.id = e.mensagem_id and m.criado_em = e.criado_em
       -- A conversa sem cliente, de quem só responde por clientes arquivados, segue a mesma regra.
       -- Quem funde pode ter levado a conversa antes: a mensagem ainda diz para quem foi escrita.
       and (c.cliente_id = new.id or (fundiu and m.extras->>'cliente_id' = new.id) or (c.cliente_id is null
         and exists (select 1 from public.contato_cliente k where k.escritorio_id = c.escritorio_id and k.pessoa_id = c.pessoa_id and k.cliente_id = new.id and k.arquivado_em is null)
         and not exists (select 1 from public.contato_cliente k join public.cliente a on a.escritorio_id = k.escritorio_id and a.id = k.cliente_id where k.escritorio_id = c.escritorio_id and k.pessoa_id = c.pessoa_id and k.arquivado_em is null and a.arquivado_em is null)))
-    returning e.escritorio_id, e.mensagem_id)
-  update public.mensagem m set status_entrega = 'falhou' from paradas p where m.escritorio_id = p.escritorio_id and m.id = p.mensagem_id;
+    returning e.escritorio_id, e.mensagem_id, e.estado)
+  update public.mensagem m set status_entrega = 'falhou' from paradas p where m.escritorio_id = p.escritorio_id and m.id = p.mensagem_id and p.estado = 'falhou';
   if fundiu then update public.conversa set cliente_id = new.fundido_em where escritorio_id = new.escritorio_id and cliente_id = new.id; end if;
   return new;
 end $$;

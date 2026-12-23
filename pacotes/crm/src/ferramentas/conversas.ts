@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import { autorizarFerramenta, enfileirar, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { NOME_DO_SETOR } from '@heild/integrantes'
+import { enderecoAConfirmar, nomeAConfirmar, NOME_DO_SETOR, type Destinatario } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
 import { avisar, ehEmail, lerCanal, type Canal } from '../canal.ts'
 import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
+import { aQuem, destinatarioDaConversa, mesmoDestinatario } from '../destino.ts'
 import { ehAviso, impedimento, naturezaDoEnvio } from '../saida.ts'
 import { FILA_LEMBRETE } from '../tempos.ts'
 import { conferirTexto, cortar, nomeComoTexto, pedeParaSair, problemaDoAssunto, semRe } from '../texto.ts'
@@ -86,19 +87,20 @@ type Anexos = Awaited<ReturnType<typeof conferirAnexos>>
 /** O que o cartão guarda dos anexos, dentro da assinatura: qual arquivo e com que nome. */
 export const anexosNoCartao = async (tx: Tx, c: DeQuemE, ids: string[]) => JSON.stringify(await conferirAnexos(tx, c, ids))
 /** Quem aprovou leu este assunto e estes arquivos? O que mudou desde então não sai com aquela aprovação. */
-export function conferirCongelado(congelado: Record<string, string> | null, agora: { assunto: string; anexos: Anexos }) {
+export function conferirCongelado(congelado: Record<string, string> | null, agora: { assunto: string; anexos: Anexos; destino: Destinatario | null }) {
   if (!congelado) return
+  if (congelado.destino === undefined || !mesmoDestinatario(JSON.parse(congelado.destino) as Destinatario | null, agora.destino)) throw new ErroRegra('DESTINO_MUDOU', 'O contato, ou o endereço dele, não é mais o que este cartão mostra. Recuse e peça outro.', 'cartao_id')
   if (semRe(congelado.assunto) !== semRe(agora.assunto)) throw new ErroRegra('ASSUNTO_MUDOU', 'O assunto do e-mail mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
   if (congelado.anexos !== JSON.stringify(agora.anexos)) throw new ErroRegra('ANEXO_MUDOU', 'O arquivo, ou o nome dele, mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
 }
 
-/** Para o cartão: quem aprova vê de quem é a conversa e qual arquivo vai. O que não pode sair (texto, anexo, cliente arquivado) nem vira cartão. */
-export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[], texto: string) {
+/** Para o cartão: quem aprova vê o contato, o endereço, de que cliente é a conversa e qual arquivo vai. O que não pode sair (texto, anexo, cliente arquivado) nem vira cartão. */
+export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[], texto: string, destino: Destinatario | null) {
   conferirTexto(texto)
   await exigirClienteAtivo(tx, c)
   const [cl] = c.cliente_id ? await tx`select nome from cliente where id = ${c.cliente_id}` : []
   const nomes = (await conferirAnexos(tx, c, ids)).map((a) => `“${a.nome}”`)
-  return { para: cl ? `${cl.nome}${c.cliente_inferido ? ' (cliente a confirmar)' : ''}` : 'contato sem cliente', anexos: nomes.length ? ` com ${nomes.length === 1 ? 'o anexo' : 'os anexos'} ${nomes.join(', ')}` : '' }
+  return { para: `${aQuem(destino)}, ${cl ? `de ${cl.nome}${c.cliente_inferido ? ' (cliente a confirmar)' : ''}` : 'contato sem cliente'}`, anexos: nomes.length ? ` com ${nomes.length === 1 ? 'o anexo' : 'os anexos'} ${nomes.join(', ')}` : '' }
 }
 
 /**
@@ -232,7 +234,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       executar: async ({ tx, ctx, e, s: c }) => {
         const cadeia = await cadeiaDe(tx, c.id)
         const [ficha] = await tx`
-          select p.nome as contato, p.tipo as contato_tipo, i.valor as endereco, i.opt_in_em, ${descadastro(tx, tx`c.identidade_id`)} as opt_out_em, i.bloqueada_em, cl.nome as cliente, cl.arquivado_em is not null as cliente_arquivado, u.nome as responsavel, k.nome as canal_nome, k.modo as canal_modo, l.etapa as lead_etapa, ${remetenteAConfirmar(tx, tx`c.id`)} as remetente_a_confirmar, ${documentosAConfirmar(tx, tx`c.id`)} as documentos_a_confirmar,
+          select p.nome as contato, p.tipo as contato_tipo, i.valor as endereco, i.opt_in_em, ${descadastro(tx, tx`c.identidade_id`)} as opt_out_em, i.bloqueada_em, cl.nome as cliente, cl.arquivado_em is not null as cliente_arquivado, u.nome as responsavel, k.nome as canal_nome, k.modo as canal_modo, l.etapa as lead_etapa, ${remetenteAConfirmar(tx, tx`c.id`)} as remetente_a_confirmar, ${enderecoAConfirmar(tx, tx`c.identidade_id`)} as endereco_a_confirmar, ${nomeAConfirmar(tx, tx`c.pessoa_id`)} as nome_a_confirmar, ${documentosAConfirmar(tx, tx`c.id`)} as documentos_a_confirmar,
             (select n.id from conversa n where n.escritorio_id = c.escritorio_id and n.conversa_anterior_id = c.id order by n.criado_em desc limit 1) as conversa_seguinte_id
           from conversa c left join pessoa p on p.escritorio_id = c.escritorio_id and p.id = c.pessoa_id left join identidade i on i.escritorio_id = c.escritorio_id and i.id = c.identidade_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id
             left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.responsavel_id left join canal k on k.escritorio_id = c.escritorio_id and k.id = c.canal_id left join lead l on l.escritorio_id = c.escritorio_id and l.id = c.lead_id where c.id = ${c.id}`
@@ -650,12 +652,12 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         return r
       },
       resumo: async (e, c, tx) => {
-        const q = await quemEOque(tx, c, e.documento_ids, e.texto)
+        const q = await quemEOque(tx, c, e.documento_ids, e.texto, await destinatarioDaConversa(tx, c))
         const assunto = await assuntoDaConversa(tx, c)
         const citada = e.responde_a ? await mensagemCitada(tx, c, e.responde_a) : null
         return `Enviar a ${q.para}${assunto ? `, no e-mail “${assunto}”` : ''}${citada ? `, em resposta a “${cortar(citada.corpo, 80)}”` : ''}: “${cortar(e.texto, 200)}”${q.anexos}`
       },
-      congelar: async (e, c, tx) => ({ assunto: await assuntoDaConversa(tx, c), anexos: await anexosNoCartao(tx, c, e.documento_ids) }),
+      congelar: async (e, c, tx) => ({ assunto: await assuntoDaConversa(tx, c), anexos: await anexosNoCartao(tx, c, e.documento_ids), destino: JSON.stringify(await destinatarioDaConversa(tx, c)) }),
       pedido: 'enviar uma mensagem ao cliente',
       quem_aprova: (c) => ({ responsavel_id: c.responsavel_id, setor_id: c.setor_id }),
       executar: async ({ tx, ctx, e, s: c, aprovada_por, congelado, evento }) => {
@@ -665,7 +667,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const natureza = await conferirEnvio(d, tx, c, canal, { a_mao: ctx.ator.tipo === 'pessoa' && !aprovada_por })
         const anexos = await conferirAnexos(tx, c, e.documento_ids)
         const assunto = await assuntoDaConversa(tx, c)
-        conferirCongelado(congelado, { assunto, anexos })
+        conferirCongelado(congelado, { assunto, anexos, destino: await destinatarioDaConversa(tx, c) })
         const citada = e.responde_a ? (await mensagemCitada(tx, c, e.responde_a)).id_externo : null
         await interromperFluxo(tx, c.id)
         const { quem, autor } = quemFala(ctx, c.setor_id)

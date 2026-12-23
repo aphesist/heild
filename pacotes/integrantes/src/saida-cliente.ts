@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { Tx } from '@heild/processos'
 import { prefixoDeQuemFala, type QuemFala } from './identificacao.ts'
 
@@ -18,8 +19,37 @@ export interface FalaAoCliente {
   cliente_id?: string | null
   /** Aviso que nasce de um documento: se a conversa acabou, segue na que veio depois, ou abre outra. */
   aviso?: boolean
+  /** A quem o cartão aprovado mandou: se a conversa agora leva a outro endereço, nada sai. */
+  para?: Destinatario | null
 }
 export type ResultadoDaFala = { enviada: true; mensagem_id: string } | { enviada: false; motivo: string }
+/**
+ * A quem uma conversa chega: o contato, por onde e o assunto do e-mail. O cartão mostra e guarda isto, e na
+ * hora de sair o CRM confere que ainda é o mesmo.
+ */
+export const DestinatarioZ = z
+  .object({
+    identidade_id: z.string(), nome: z.string(), canal: z.enum(['whatsapp', 'email']),
+    /** Como a pessoa lê: o e-mail ou o número. */
+    endereco: z.string(),
+    /** Como se compara: o e-mail em minúsculas ou o número sem o nono dígito. */
+    chave: z.string(),
+    /** O endereço no aplicativo, quando a conversa já existe lá. */
+    chat_id: z.string().nullable(),
+    assunto: z.string(),
+    /** O integrante que cadastrou ou mudou o endereço, enquanto ninguém o confirma. */
+    a_confirmar: z.string().nullable(),
+    /** O assunto foi escrito por um integrante. */
+    assunto_de_integrante: z.boolean(),
+    /** O texto do cartão que não tem um campo de texto para corrigir. */
+    mensagem: z.string().optional(),
+  })
+  .strict()
+export type Destinatario = z.infer<typeof DestinatarioZ>
+export type ParaQuemVai = (tx: Tx, conversa_id: string) => Promise<Destinatario | null>
+/** "Marina Souza (WhatsApp +55 41 98888-7777)", com o aviso do endereço que ninguém confirmou. */
+export const descreverDestinatario = (d: Destinatario) =>
+  `${d.nome} (${d.canal === 'email' ? 'e-mail' : 'WhatsApp'} ${d.endereco}${d.a_confirmar ? `; ENDEREÇO NOVO, cadastrado por ${d.a_confirmar} e ainda não confirmado` : ''})`
 export type SaidaAoCliente = (tx: Tx, f: FalaAoCliente) => Promise<ResultadoDaFala>
 
 const soGravar: SaidaAoCliente = async (tx, f) => {
@@ -30,9 +60,15 @@ const soGravar: SaidaAoCliente = async (tx, f) => {
   return { enviada: true, mensagem_id: String(m!.id) }
 }
 let saida: SaidaAoCliente = soGravar
+let quem: ParaQuemVai = async () => null
 
 /** Uma saída por processo: a última registrada vale. `null` volta a só gravar. */
-export const definirSaidaAoCliente = (s: SaidaAoCliente | null) => void (saida = s ?? soGravar)
+export const definirSaidaAoCliente = (s: SaidaAoCliente | null, q: ParaQuemVai | null = null) => {
+  saida = s ?? soGravar
+  quem = q ?? (async () => null)
+}
+/** O destinatário da conversa, ou nulo quando não há CRM montado ou a conversa é do chat do app. */
+export const paraQuemVai: ParaQuemVai = (tx, conversa_id) => quem(tx, conversa_id)
 export const falarAoCliente: SaidaAoCliente = (tx, f) => saida(tx, f)
 
 /** O texto sem o prefixo, para quem o recompõe pela última fala da conversa. */

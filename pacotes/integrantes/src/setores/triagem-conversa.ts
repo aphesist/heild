@@ -1,3 +1,4 @@
+import { enderecoAConfirmar, nomeAConfirmar } from '../contato.ts'
 import { falarAoCliente } from '../saida-cliente.ts'
 import { z } from 'zod'
 import { definirContrato, definirProcedimento, definirValidador, ErroRegra, type Estado, type Procedimento, type Tx } from '@heild/processos'
@@ -375,7 +376,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         executar: async (s, { tx }): Promise<Lida> => {
           const setor_entrada = (s.entrada.setor_entrada ?? 'gestao_atendimento') as SetorDestino
           const agora = s.entrada.agora ? new Date(s.entrada.agora) : new Date()
-          const [c] = await tx`select c.id, c.cliente_id, c.pessoa_id, c.setor_id, c.etiquetas, k.nome as numero, case when p.extras->>'nome_de_integrante' = p.nome then null else p.nome end as contato from conversa c left join canal k on k.id = c.canal_id left join pessoa p on p.id = c.pessoa_id where c.id = ${s.entrada.conversa_id}`
+          const [c] = await tx`select c.id, c.cliente_id, c.pessoa_id, c.setor_id, c.etiquetas, k.nome as numero, case when ${nomeAConfirmar(tx, tx`p.id`)} is null and ${enderecoAConfirmar(tx, tx`c.identidade_id`)} is null then p.nome end as contato from conversa c left join canal k on k.id = c.canal_id left join pessoa p on p.id = c.pessoa_id where c.id = ${s.entrada.conversa_id}`
           if (!c) throw new ErroRegra('CONVERSA_INEXISTENTE', 'Conversa não encontrada.', 'conversa_id')
           if (c.setor_id !== setor_entrada || (c.etiquetas as string[]).includes('triada')) throw new ErroRegra('JA_TRIADA', 'A conversa já foi repassada a um setor.')
           const msgs = await tx`

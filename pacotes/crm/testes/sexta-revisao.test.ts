@@ -215,13 +215,14 @@ describe('3. a regra do dado vale para os avisos', () => {
     expect(await fala(c, cv.id, guia, { modo: 'cartao' })).toMatchObject({ enviada: true })
     expect(await fala(c, cv.id, guia)).toMatchObject({ enviada: true })
     await drenar(m, c.esc, c.id)
-    expect(enviadas(de)).toHaveLength(2)
+    // A que só diz que veio de um cartão, sem a decisão assinada, não sai.
+    expect(enviadas(de)).toHaveLength(1)
     // Refeita a apuração com a mensagem na fila, o valor antigo não sai.
     expect(await fala(c, cv.id, guia)).toMatchObject({ enviada: true })
     await sql`update documento set metadados = metadados || ${sql.json({ valor_centavos: 910000, apuracao: { IRPJ: { '2026-09': 910000 } } })} where id = ${guia}`
     await drenar(m, c.esc, c.id)
-    expect(enviadas(de)).toHaveLength(2)
-    expect((await erros(c)).filter(Boolean)).toEqual(['DADO_MUDOU'])
+    expect(enviadas(de)).toHaveLength(1)
+    expect((await erros(c)).filter(Boolean)).toEqual(['CARTAO_SEM_SELO', 'DADO_MUDOU'])
     await sql`update contato_cliente set arquivado_em = now() where pessoa_id = ${pessoa_id}`
     await sql`update documento set metadados = ${sql.json(DARF)} where id = ${guia}`
     expect(await fala(c, cv.id, guia)).toMatchObject({ enviada: false, motivo: expect.stringContaining('não está cadastrada') })

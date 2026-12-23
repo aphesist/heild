@@ -1,5 +1,7 @@
 import { ErroPermissao, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Envelope, type ExtensaoProcessos } from '@heild/processos'
 import { definirSaidaAoCliente } from '@heild/integrantes'
+import { lerConversa } from './conversa.ts'
+import { destinatarioDaConversa } from './destino.ts'
 import type { JobWithMetadata } from 'pg-boss'
 import type { AdaptadorCanal, Conector } from './adaptadores/contrato.ts'
 import { adaptadorGmail } from './adaptadores/gmail.ts'
@@ -84,7 +86,7 @@ export interface FilasRegistradas {
  */
 export async function registrarFilasDoCrm(boss: DepsCrm['boss'], d: DepsCrm, o: { intervalo_s?: number; laco?: OpcoesCrm['laco'] } = {}): Promise<FilasRegistradas> {
   // O que a triagem e os procedimentos dizem ao cliente sai pelas regras do CRM, neste worker.
-  definirSaidaAoCliente(saidaDosIntegrantes(d))
+  definirSaidaAoCliente(saidaDosIntegrantes(d), async (tx, id) => destinatarioDaConversa(tx, await lerConversa(tx, id, false)))
   let parado = false
   const lacos: Promise<void>[] = []
   let acordar = () => {}
@@ -155,7 +157,7 @@ export function extensaoCrm(o: OpcoesCrm): ExtensaoCrm {
     metas: [metaEmailRegistrar],
     ferramentas: (b: BaseExtensao): DefinicaoFerramenta[] => {
       const d: DepsCrm = {
-        assinatura: o.assinatura, sql: b.sql, boss: b.boss, eventos: b.eventos, motor: b.motor,
+        assinatura: o.assinatura, chaves_do_selo: b.chaves_do_selo, sql: b.sql, boss: b.boss, eventos: b.eventos, motor: b.motor,
         adaptadores: new Map((o.adaptadores ?? adaptadoresPadrao()).map((a) => [a.conector as Conector, a])),
         segredos: o.segredos ?? segredosDoAmbiente(), armazem: o.armazem ?? armazemLocal(), buscar: o.buscar, hosts_internos: o.hosts_internos, resolver: o.resolver, transcrever: o.transcrever, agora: o.agora ?? (() => new Date()), config: { ...CONFIG_PADRAO, ...o.config },
       }

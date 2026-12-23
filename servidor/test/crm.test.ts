@@ -2,12 +2,12 @@ import { createHmac, generateKeyPairSync } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { criarProcessos, FornecedorDemonstracao, type Processos, colunasDaDecisao, seloConfere, type DecisaoDoCartao } from '@heild/processos'
-import { extensaoIntegrantes, instalarIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
+import { extensaoIntegrantes, instalarIntegrantes, nomeAConfirmar, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { extensaoCrm, gesEmailTriar } from '@heild/crm'
-import { assinarCartao, assinaturaConfere } from '../src/executor/assinatura.ts'
+import { assinarCartao, assinarCartaoDoSistema, assinaturaConfere } from '../src/executor/assinatura.ts'
 import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
-import { sqlAdmin, sqlApi } from '../src/banco/pg.ts'
+import { noEscritorio, sqlAdmin, sqlApi } from '../src/banco/pg.ts'
 import { desligarProcessos, ligarProcessos } from '../src/b2.ts'
 import { chave, entrar, ferramenta, operacao } from './ajuda.ts'
 
@@ -40,7 +40,7 @@ const mensagem = (sessao: string, id: string) =>
 beforeAll(async () => {
   Object.assign(process.env, { HEILD_SEGREDO_WHATSAPP_WEB_WEBHOOK_HMAC: HMAC, HEILD_SEGREDO_WHATSAPP_CLOUD_APP_SECRET: APP_SECRET, HEILD_SEGREDO_WHATSAPP_CLOUD_VERIFY_TOKEN: VERIFICACAO })
   // Instala o esquema da fila (é do worker); aqui ele não roda job nenhum.
-  instalador = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar], extensoes: [extensaoIntegrantes(), extensaoCrm({ assinatura: { assinar: assinarCartao, confere: assinaturaConfere, selar: async () => {} } })] })
+  instalador = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar], extensoes: [extensaoIntegrantes(), extensaoCrm({ assinatura: { assinar: assinarCartao, assinarDoSistema: assinarCartaoDoSistema, confere: assinaturaConfere, selar: async () => {} } })] })
   proc = await ligarProcessos(sqlApi())
   app = criarApp({ logs: false, relogios: false, processos: proc })
   await instalarIntegrantes(adm as never, ESC, {})
@@ -108,10 +108,15 @@ describe('webhook', () => {
   it('o token do desafio não vai para o log, nem no nível mais falante', async () => {
     const linhas: string[] = []
     const comLog = criarApp({ logs: { write: (l) => void linhas.push(l) }, relogios: false, processos: proc })
-    for (const token of [VERIFICACAO, 'token-errado-do-log']) await comLog.inject({ method: 'GET', url: `/v1/webhooks/whatsapp_cloud?hub.mode=subscribe&hub.challenge=1&hub.verify_token=${token}` })
+    // A rota recusa o endereço torto, e o log o grava do mesmo jeito.
+    for (const caminho of ['/v1/webhooks/whatsapp_cloud', '/v1/webhooks//whatsapp_cloud', '//v1/webhooks/whatsapp_cloud', '/V1/Webhooks/whatsapp_cloud', '/v1/webhooks', '/v1/%77ebhooks/whatsapp_cloud', '/v1/webhook/whatsapp_cloud', '/outro', '/v1/webhooks/whatsapp_cloud/', '/v1/webhooks/%']) for (const token of [VERIFICACAO, 'token-errado-do-log']) await comLog.inject({ method: 'GET', url: `${caminho}?hub.mode=subscribe&hub.challenge=1&hub.verify_token=${token}` })
     // Sem o `close`, que desligaria a fila dos outros testes: aqui só o log interessa.
     const tudo = linhas.join('\n')
-    expect(tudo).toContain('/v1/webhooks/whatsapp_cloud?[chave]')
+    expect(tudo).toContain('/v1/webhooks/whatsapp_cloud?[consulta]')
+    // A chave do conector, no caminho, também não: nem com barra dobrada, outra caixa ou escapada.
+    for (const u of ['/v1/webhooks/whatsapp_web/chave-secreta', '/v1//webhooks/whatsapp_web//chave-secreta', '/V1/WEBHOOKS/whatsapp_web/chave-secreta?x=1', '/v1/%77ebhooks/whatsapp_web%2Fchave-secreta']) await comLog.inject({ method: 'POST', url: u, payload: {} })
+    expect(linhas.join('\n')).toContain('/v1/webhooks/whatsapp_web/[chave]')
+    expect(linhas.join('\n')).not.toContain('chave-secreta')
     for (const x of [VERIFICACAO, 'token-errado-do-log', 'verify_token']) expect(tudo).not.toContain(x)
   })
   it('sem a fila ligada: 503, para o provedor tentar de novo', async () => {
@@ -262,6 +267,27 @@ describe('de onde veio o dado, pelos eventos de verdade', () => {
       expect(await enviar('avs-pessoa')).toBe('ok')
       expect(await enviar('avs-integrante')).toBe('aguardando_aprovacao')
       for (const id of ['avs-pessoa', 'avs-titulo']) expect(await enviar(id, com_titulo), id).toBe('aguardando_aprovacao')
+      // O telefone que o integrante cadastra no contato, pela ferramenta de verdade: sozinho, nada vai para lá.
+      const ia = { integrante: 'i-atendimento' }
+      const criou = await ferramenta(app, admin, 'identidade.criar', { pessoa_id: p!.id, tipo: 'telefone', valor: '+5541988887777' }, ia)
+      expect(criou.corpo.resultado, JSON.stringify(criou.corpo)).toBe('ok')
+      const [novo] = await adm`select id from identidade where escritorio_id = ${ESC} and valor = '+5541988887777'`
+      const mandar = () => ferramenta(app, admin, 'mensagem.enviar_modelo', { identidade_id: novo!.id, modelo_id: sem_titulo, registro_id: 'avs-pessoa' }, ia)
+      const r = await mandar()
+      expect(r.corpo.resultado, JSON.stringify(r.corpo)).toBe('aguardando_aprovacao')
+      expect((await adm`select resumo_humano from cartao_aprovacao where id = ${r.corpo.cartao_id}`)[0]!.resumo_humano).toMatch(/\+5541988887777; ENDEREÇO NOVO, cadastrado por /)
+      expect((await ferramenta(app, admin, 'identidade.confirmar', { setor: 'gestao_atendimento', identidade_id: novo!.id, valor: '+55 41 98888-7777' }, ia)).corpo.resultado).not.toBe('ok')
+      expect((await ferramenta(app, admin, 'identidade.confirmar', { setor: 'gestao_atendimento', identidade_id: novo!.id, valor: '+55 41 98888-7777' })).corpo.resultado).toBe('ok')
+      expect((await mandar()).corpo.resultado).toBe('ok')
+      // O nome: `pessoa.atualizar` do integrante, apagando a marca, fica no registro; a leitura usa o registro.
+      const aConfirmar = async () => (await noEscritorio(sqlApi(), { sub: 'u1', escritorio_id: ESC }, (tx) => tx`select ${nomeAConfirmar(tx as never, tx`p.id` as never)} as x from pessoa p where p.id = ${p!.id}`))[0]!.x
+      expect(await aConfirmar()).toBeNull()
+      expect((await ferramenta(app, admin, 'pessoa.atualizar', { pessoa_id: p!.id, campos: { nome: 'Caloteira Souza', extras: {} } }, ia)).corpo.resultado).toBe('ok')
+      expect(await aConfirmar()).toBeTruthy()
+      expect((await ferramenta(app, admin, 'pessoa.atualizar', { pessoa_id: p!.id, campos: { observacoes: 'Liga de manhã' } })).corpo.resultado).toBe('ok')
+      expect(await aConfirmar()).toBeTruthy()
+      expect((await ferramenta(app, admin, 'pessoa.atualizar', { pessoa_id: p!.id, campos: { nome: 'Marina Souza' } })).corpo.resultado).toBe('ok')
+      expect(await aConfirmar()).toBeNull()
     } finally {
       await adm`update escritorio set configuracao = ${configuracao_antes!.configuracao === null ? null : adm.json(configuracao_antes!.configuracao)} where id = ${ESC}`
     }

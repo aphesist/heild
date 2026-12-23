@@ -60,7 +60,8 @@ describe('a partida fora do ambiente local', () => {
     ['HEILD_DEMONSTRACAO', { HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado() }],
     ['HEILD_SEGREDO_TOKEN', { HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_CARTAO: sorteado() }],
     ['HEILD_SEGREDO_CARTAO', { HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_TOKEN: sorteado() }],
-    ['HEILD_CARTAO_CHAVE_PRIVADA', { HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado() }],
+    ['HEILD_SEGREDO_CARTAO_SISTEMA', { HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado() }],
+    ['HEILD_CARTAO_CHAVE_PRIVADA', { HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado(), HEILD_SEGREDO_CARTAO_SISTEMA: sorteado() }],
   ])('sem %s, não sobe e diz o que falta', async (falta, env) => {
     const r = await subir(env as Record<string, string>)
     await r.parar()
@@ -69,7 +70,7 @@ describe('a partida fora do ambiente local', () => {
   })
 
   it.each(['0', '1'])('com tudo definido e HEILD_DEMONSTRACAO=%s, sobe com o CRM e sem o WhatsApp não oficial', async (demonstracao) => {
-    const r = await subir({ HEILD_DEMONSTRACAO: demonstracao, HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado(), HEILD_CARTAO_CHAVE_PRIVADA: CHAVE })
+    const r = await subir({ HEILD_DEMONSTRACAO: demonstracao, HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado(), HEILD_SEGREDO_CARTAO_SISTEMA: sorteado(), HEILD_CARTAO_CHAVE_PRIVADA: CHAVE })
     try {
       expect(r.codigo, r.saida).toBeNull()
       const corpo = '{}'

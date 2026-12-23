@@ -128,6 +128,10 @@ describe('1. tudo o que chega ao cliente é texto aprovado ou apareceu, congelad
     'session', 'chatId', 'text', 'id', 'reply_to', 'caption', 'file.mimetype', 'file.filename', 'file.data', 'linkPreview',
     // Meta
     'messaging_product', 'recipient_type', 'to', 'type', 'text.preview_url', 'text.body', 'context.message_id', 'biz_opaque_callback_data', 'template.name', 'template.language.code', 'template.components[].type', 'template.components[].parameters[].type', 'template.components[].parameters[].text', 'document.id', 'document.caption', 'document.filename',
+    // O arquivo sobe antes, em partes.
+    'parte.messaging_product', 'parte.type', 'parte.file', 'parte.file.filename', 'parte.file.content-type',
+    // Gmail: a mensagem crua, aberta abaixo
+    'raw', 'threadId',
     // Graph
     ...['body.contentType', 'body.content', 'internetMessageHeaders[].name', 'internetMessageHeaders[].value', 'subject', 'toRecipients[].emailAddress.address', 'attachments[].@odata.type', 'attachments[].name', 'attachments[].contentType', 'attachments[].contentBytes'].flatMap((x) => [x, `message.${x}`]),
   ]
@@ -156,10 +160,24 @@ describe('1. tudo o que chega ao cliente é texto aprovado ou apareceu, congelad
       expect(await estados(c)).toEqual(['enviada', 'enviada'])
     }
     expect([...new Set(pedidos.slice(antes).flatMap((s) => campos(s)))].sort()).toEqual(Object.keys(ORIGEM).sort())
-    const envios = m.sim.chamadas.slice(chamadas).filter((x) => x.metodo === 'POST' && (/\/api\/send(Text|File)$|\/v\d+\.\d+\/\d+\/messages$|\/messages(\/[^/]+\/createReply)?$/.test(x.url.pathname)) && typeof x.corpo === 'object')
-    const vistos = [...new Set(envios.flatMap((x) => campos(x.corpo)))]
+    /** Tudo o que se escreve no fornecedor: o que não é envio está aqui pelo nome, e o resto tem os campos conferidos, seja qual for o formato. */
+    const NAO_E_ENVIO = /\/token$|\/api\/(sessions|sendSeen|startTyping|stopTyping)|\/subscribed_apps$|\/register$|\/watch$|\/subscriptions$/
+    const envios = m.sim.chamadas.slice(chamadas).filter((x) => x.metodo !== 'GET' && !NAO_E_ENVIO.test(x.url.pathname))
+    const partes = (cru: string) => [...cru.matchAll(/content-disposition: form-data; ([^\r\n]*)((?:\r\n[\w-]+: [^\r\n]*)*)\r\n\r\n/gi)].flatMap(([, d, mais]) => {
+      const atributos = [...d!.matchAll(/([\w-]+)="([^"]*)"/g)].map((x) => [x[1]!, x[2]!] as const)
+      const nome = `parte.${atributos.find(([k]) => k === 'name')![1]}`
+      return [nome, ...atributos.filter(([k]) => k !== 'name').map(([k]) => `${nome}.${k}`), ...[...mais!.matchAll(/\r\n([\w-]+):/g)].map((x) => `${nome}.${x[1]!.toLowerCase()}`)]
+    })
+    const doPedido = (x: (typeof envios)[number]) => {
+      if (x.corpo && typeof x.corpo === 'object') return campos(x.corpo)
+      if (!x.corpo) return []
+      const c = String(x.cabecalhos.get('content-type') ?? '').startsWith('multipart/') ? partes(String(x.corpo)) : []
+      // Corpo que o teste não sabe abrir não passa calado.
+      return c.length ? c : [`corpo desconhecido em ${x.url.pathname}`]
+    }
+    const vistos = [...new Set(envios.flatMap(doPedido))]
     expect(vistos.filter((x) => !NA_REDE.includes(x))).toEqual([])
-    expect(vistos).toEqual(expect.arrayContaining(['text', 'caption', 'file.filename', 'template.components[].parameters[].text', 'document.filename', 'subject', 'message.subject']))
+    expect(vistos).toEqual(expect.arrayContaining(['text', 'caption', 'file.filename', 'template.components[].parameters[].text', 'document.filename', 'parte.file.filename', 'subject', 'message.subject']))
     // No Gmail, o pedido é a mensagem crua: só o endereço, sem nome, e nenhum Reply-To.
     const cabecalhos = m.sim.gmail.enviadas.slice(-2).map((x) => Buffer.from(x.raw, 'base64url').toString().split('\r\n\r\n')[0]!)
     expect([...new Set(cabecalhos.flatMap((x) => [...x.matchAll(/^([\w-]+):/gm)].map(([, h]) => h!)))].sort()).toEqual(['Content-Transfer-Encoding', 'Content-Type', 'From', 'In-Reply-To', 'MIME-Version', 'References', 'Subject', 'To', 'X-Heild-Mensagem'].sort())

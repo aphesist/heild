@@ -71,11 +71,14 @@ it.each([
   ['com NODE_ENV=production, mesmo declarado', { NODE_ENV: 'production', HEILD_WORKER_LOCAL: '1' }],
   ['com o banco em outra máquina, mesmo declarado', { HEILD_WORKER_LOCAL: '1', HEILD_PG_URL_WORKER: 'postgres://heild@banco.exemplo.invalid/heild' }],
 ])('%s, não sobe sem o segredo dos cartões nem sem a chave pública da decisão', (_, extra) => {
-  expect(recusa(extra)).toContain('Defina HEILD_SEGREDO_CARTAO')
-  expect(recusa({ ...extra, HEILD_SEGREDO_CARTAO: SEGREDO })).toContain('Defina HEILD_CARTAO_CHAVE_PUBLICA')
+  expect(recusa(extra)).toContain('Defina HEILD_SEGREDO_CARTAO_SISTEMA')
+  expect(recusa({ ...extra, HEILD_SEGREDO_CARTAO_SISTEMA: SEGREDO })).toContain('Defina HEILD_CARTAO_CHAVE_PUBLICA')
 }, 60_000)
 it('não sobe com a chave privada: quem confere a decisão não pode assiná-la', () => {
-  expect(recusa({ HEILD_SEGREDO_CARTAO: SEGREDO, HEILD_CARTAO_CHAVE_PUBLICA: PUBLICA, HEILD_CARTAO_CHAVE_PRIVADA: PRIVADA })).toContain('Tire HEILD_CARTAO_CHAVE_PRIVADA')
+  expect(recusa({ HEILD_SEGREDO_CARTAO_SISTEMA: SEGREDO, HEILD_CARTAO_CHAVE_PUBLICA: PUBLICA, HEILD_CARTAO_CHAVE_PRIVADA: PRIVADA })).toContain('Tire HEILD_CARTAO_CHAVE_PRIVADA')
+})
+it('não sobe com o segredo dos cartões da API: com ele, o worker pediria em nome de qualquer um', () => {
+  expect(recusa({ HEILD_SEGREDO_CARTAO_SISTEMA: SEGREDO, HEILD_SEGREDO_CARTAO: SEGREDO, HEILD_CARTAO_CHAVE_PUBLICA: PUBLICA })).toContain('Tire HEILD_SEGREDO_CARTAO do worker')
 })
 it('sem a publicação, o worker não sobe e diz o que fazer', () => {
   expect(sem_publicar).toContain('npm run publicar -w @heild/crm')

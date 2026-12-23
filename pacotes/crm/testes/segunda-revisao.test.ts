@@ -226,7 +226,7 @@ describe('aviso que ninguém escreveu nem aprovou só sai entre 8h e 20h', () =>
     try {
       const c = await cenario({}, q)
       const { cv, de } = await conversa(c, 'oi', q)
-      const aviso = (corpo: string) => comEscritorio(q.sql, c.esc, (tx) => saidaDosIntegrantes(q.d)(tx, { escritorio_id: c.esc, conversa_id: cv.id, quem: { tipo: 'integrante', nome: 'Assistente' }, autor: { tipo: 'integrante', id: null }, corpo, extras: {}, aviso: true, cliente_id: 'c-1' }))
+      const aviso = (corpo: string) => comEscritorio(q.sql, c.esc, (tx) => saidaDosIntegrantes(q.d)(tx, { escritorio_id: c.esc, conversa_id: cv.id, quem: { tipo: 'sistema', escritorio: 'Atendimento' }, autor: { tipo: 'sistema', id: null }, corpo, extras: {}, aviso: true, cliente_id: 'c-1' }))
       // As 22h de Brasília do próximo dia, contadas do relógio de verdade.
       const noite = new Date(`${new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)}T22:00:00-03:00`)
       const escreveu = (h: number) => sql`update contato_canal set ultima_entrada_em = ${new Date(noite.getTime() - h * 3_600_000)} where escritorio_id = ${c.esc}`

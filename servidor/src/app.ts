@@ -67,8 +67,18 @@ function decisaoDoMotor(c: Record<string, unknown>) {
   if (c.decisao === 'aprovado' && editou) return 'editar'
   return ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(c.decisao)] ?? c.decisao
 }
-/** A chave do webhook vai no endereço e vale como segredo, e o desafio da Meta traz o token de verificação na consulta: o log guarda só de que conector é. */
-const semChave = (url: string) => url.replace(/^(\/v1\/webhooks\/[^/?]+[/?]).*/, '$1[chave]')
+/**
+ * A chave do webhook vai no endereço e vale como segredo: o log guarda só de que conector é. A consulta de
+ * qualquer caminho sai mascarada: o desafio da Meta traz nela o token, e o endereço pode vir com outra caixa,
+ * barra dobrada ou escapado, que a rota recusa e o log gravaria.
+ */
+export function semChave(url: string) {
+  const [caminho, ...consulta] = url.split('?')
+  let limpo = caminho!
+  try { limpo = decodeURIComponent(limpo) } catch { /* torto como veio */ }
+  const x = /^\/+v1\/+webhooks(\/+[^/]*)?/i.exec(limpo)
+  return `${x && x[0].length < limpo.length ? `${x[0]}/[chave]` : caminho}${consulta.length ? '?[consulta]' : ''}`
+}
 const linhaDoPedido = (r: { method: string; url: string; host?: string; ip?: string }) => ({ method: r.method, url: semChave(r.url), host: r.host, remoteAddress: r.ip })
 
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)

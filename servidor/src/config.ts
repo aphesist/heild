@@ -58,6 +58,7 @@ function alcancaIpv4(ip: string, bits: number): boolean {
 }
 
 const SEGREDO_CARTAO_LOCAL = 'segredo-local-dos-cartoes-nao-usar-fora-daqui'
+const SEGREDO_CARTAO_SISTEMA_LOCAL = 'segredo-local-dos-cartoes-do-sistema-nao-usar-fora-daqui'
 
 /**
  * A demonstração liga o login por papel e abre a porta genérica, então esquecê-la em produção abriria tudo.
@@ -107,6 +108,8 @@ export const config = {
    * cartão que executa. O mesmo em todas as instâncias. Trocar invalida os cartões pendentes (duram 48 h).
    */
   segredoCartao: env.HEILD_SEGREDO_CARTAO || SEGREDO_CARTAO_LOCAL,
+  /** O segredo dos cartões que o sistema pede no worker (`executor/assinatura.ts`): o único dos dois que o worker recebe. */
+  segredoCartaoSistema: env.HEILD_SEGREDO_CARTAO_SISTEMA || SEGREDO_CARTAO_SISTEMA_LOCAL,
   /**
    * Chave privada que assina a decisão do cartão (`pacotes/processos/src/selo.ts`), só neste processo: o
    * worker e o cofre conferem com a pública. Vazia só no desenvolvimento, e aí nada é selado.
@@ -162,8 +165,9 @@ export type Config = typeof config
  * Chamado na partida: a API não sobe com o segredo de desenvolvimento nem com um curto, fora da demonstração
  * e também na demonstração fora do ambiente local, a mesma regra do segredo do token.
  */
-export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartao' | 'chaveDoCartao'> = config): void {
+export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartao' | 'segredoCartaoSistema' | 'chaveDoCartao'> = config): void {
   if (c.demonstracao && !c.foraDoLocal) return
   if (!segredoProprio(c.segredoCartao)) throw new Error('Defina HEILD_SEGREDO_CARTAO com 32 caracteres ou mais, e nenhum dos segredos do repositório (por exemplo, `openssl rand -hex 32`): é o que assina os cartões de aprovação.')
+  if (!segredoProprio(c.segredoCartaoSistema) || c.segredoCartaoSistema.trim() === c.segredoCartao.trim()) throw new Error('Defina HEILD_SEGREDO_CARTAO_SISTEMA com 32 caracteres ou mais, diferente do HEILD_SEGREDO_CARTAO: é o que confere os cartões que o worker pede em nome do sistema.')
   if (!c.chaveDoCartao) throw new Error('Defina HEILD_CARTAO_CHAVE_PRIVADA (Ed25519 em base64, DER PKCS8; docs/backend/entregas/BE-E4A.md diz como sortear o par): sem ela o worker e o cofre recusam todo cartão, porque ninguém assina a decisão.')
 }

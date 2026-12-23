@@ -2,12 +2,13 @@ import { ErroRegra, type Tx } from '@heild/processos'
 import { respondeComDado, semPrefixo, type SaidaAoCliente } from '@heild/integrantes'
 import { avisar, type Canal } from './canal.ts'
 import { canalDoSetor, contatoDaIdentidade, criarConversa, exigirClienteAtivo, exigirRemetente, falar, lerConversa, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
+import { destinatarioDaConversa, DESTINO_MUDOU, mesmoDestinatario } from './destino.ts'
 import { PODE_CONFERIR, quemEscreveu } from './entrada.ts'
 import { canalParaResponder, conferirEnvio } from './ferramentas/conversas.ts'
 import type { DepsCrm } from './nucleo.ts'
 import { oQueMudou, pedePessoa, SEM_REGISTRO, type DoRegistro } from './registro.ts'
 import { ehResposta, escreveuDepois } from './saida.ts'
-import { conferirTexto } from './texto.ts'
+import { conferirTexto, semRe } from './texto.ts'
 
 /** Por onde o setor avisa o contato, e a conversa que já está aberta ali. */
 export async function abertaDoAviso(tx: Tx, identidade_id: string, setor_id: string): Promise<{ email: boolean; canal: Canal | null; id: string | null; assunto: string | null }> {
@@ -71,8 +72,11 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
       // Sem fila de saída (chat do app), a conferência da saída é agora. Na fila, ela vira cartão.
       if (!canal && x.modo === 'automatico' && ehResposta(x.categoria) && (await escreveuDepois(t, { motivo: x.motivada_por ?? null, criado_em: new Date(), identidade_id: c.identidade_id, conversa_id: c.id })))
         throw new ErroRegra('CLIENTE_ESCREVEU_DE_NOVO', 'O cliente escreveu de novo antes de a resposta automática sair. Ela não saiu: uma pessoa responde.')
+      // O que um cartão aprovou vai para quem ele mostrou, com o assunto que ele mostrou.
+      const vai = canal && f.para !== undefined ? await destinatarioDaConversa(t, c) : null
+      if (vai && (!f.para || !mesmoDestinatario(f.para, vai) || semRe(f.para.assunto) !== semRe(vai.assunto))) throw new ErroRegra('DESTINO_MUDOU', DESTINO_MUDOU)
       const natureza = canal ? await conferirEnvio(d, t, c, canal, { categoria: f.extras?.categoria }) : 'resposta'
-      return falar(t, c, canal, canal && f.quem.tipo === 'sistema' ? { tipo: 'sistema', escritorio: canal.nome } : f.quem, f.autor, texto, { ...f.extras, natureza })
+      return falar(t, c, canal, canal && f.quem.tipo === 'sistema' ? { tipo: 'sistema', escritorio: canal.nome } : f.quem, f.autor, texto, { ...f.extras, ...(vai?.assunto ? { assunto: vai.assunto } : {}), natureza })
     })
     return { enviada: true, mensagem_id: String(mensagem_id) }
   } catch (e) {

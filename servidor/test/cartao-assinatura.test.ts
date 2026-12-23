@@ -1,10 +1,10 @@
-import { generateKeyPairSync } from 'node:crypto'
+import { createHmac, generateKeyPairSync } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { canonizar, sha256Hex } from '@heild/dominio'
 import { colunasDaDecisao, seloConfere, type DecisaoDoCartao } from '@heild/processos'
 import { config, exigirSegredos } from '../src/config.ts'
 import { naDecisaoDoCartao } from '../src/executor/cartao.ts'
-import { assinarCartao } from '../src/executor/assinatura.ts'
+import { assinarCartao, assinarCartaoDoSistema, assinaturaConfere } from '../src/executor/assinatura.ts'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -205,21 +205,40 @@ describe('cartão forjado', () => {
     }
   })
 
-  it('fora da demonstração, a API não sobe sem um segredo próprio e longo', () => {
-    const segredoCartao = 'a'.repeat(32)
-    const chaveDoCartao = generateKeyPairSync('ed25519').privateKey
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: config.segredoCartao, chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: 'curto', chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
+  it('fora da demonstração, a API não sobe sem os segredos próprios e longos, um diferente do outro', () => {
+    const certo = { demonstracao: false, foraDoLocal: false, segredoCartao: 'a'.repeat(32), segredoCartaoSistema: 'b'.repeat(32), chaveDoCartao: generateKeyPairSync('ed25519').privateKey }
+    expect(() => exigirSegredos({ ...certo, segredoCartao: config.segredoCartao })).toThrow('Defina HEILD_SEGREDO_CARTAO com')
+    expect(() => exigirSegredos({ ...certo, segredoCartao: 'curto' })).toThrow('Defina HEILD_SEGREDO_CARTAO com')
+    // O do sistema fica no worker: igual ao outro, o worker assinaria em nome de qualquer um.
+    for (const s of [config.segredoCartaoSistema, 'curto', certo.segredoCartao]) expect(() => exigirSegredos({ ...certo, segredoCartaoSistema: s }), s).toThrow('Defina HEILD_SEGREDO_CARTAO_SISTEMA')
     // Sem a chave que assina a decisão, o worker e o cofre recusariam todo cartão: melhor saber na partida.
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, chaveDoCartao: null })).toThrow('HEILD_CARTAO_CHAVE_PRIVADA')
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, chaveDoCartao })).not.toThrow()
-    expect(() => exigirSegredos({ demonstracao: true, foraDoLocal: false, segredoCartao: config.segredoCartao, chaveDoCartao: null })).not.toThrow()
+    expect(() => exigirSegredos({ ...certo, chaveDoCartao: null })).toThrow('HEILD_CARTAO_CHAVE_PRIVADA')
+    expect(() => exigirSegredos(certo)).not.toThrow()
+    expect(() => exigirSegredos({ demonstracao: true, foraDoLocal: false, segredoCartao: config.segredoCartao, segredoCartaoSistema: config.segredoCartaoSistema, chaveDoCartao: null })).not.toThrow()
     // A partida chama a conferência.
     config.demonstracao = false
     try {
       expect(() => api()).toThrow('HEILD_SEGREDO_CARTAO')
     } finally {
       config.demonstracao = true
+    }
+  })
+
+  it('a chave do sistema só vale para o que o sistema pede, e só nas operações da lista', () => {
+    const c = { id: 'c1', ferramenta: 'conversa.responder', argumentos: { texto: 'Oi' }, pedido_por_tipo: 'sistema', pedido_por_id: null, usuario_dono_id: null, pode_aprovar: null, conexao_mcp: false, expira_em: null }
+    const argumentos_hash = assinarCartaoDoSistema('esc', c)
+    expect(assinaturaConfere('esc', { ...c, argumentos_hash })).toBe(true)
+    // Trocar o que foi pedido, ou o escritório, não passa.
+    expect(assinaturaConfere('esc', { ...c, argumentos: { texto: 'Outra' }, argumentos_hash })).toBe(false)
+    expect(assinaturaConfere('outro', { ...c, argumentos_hash })).toBe(false)
+    // Em nome de um integrante, ou para outra operação, a chave nem assina, e a assinatura feita por fora não vale.
+    for (const outro of [{ ...c, pedido_por_tipo: 'integrante', pedido_por_id: 'i1' }, { ...c, pedido_por_tipo: 'usuario', pedido_por_id: 'u1' }, { ...c, ferramenta: 'pagamento.agendar' }]) {
+      expect(() => assinarCartaoDoSistema('esc', outro)).toThrow('Esta chave só assina')
+      expect(assinaturaConfere('esc', { ...outro, argumentos_hash })).toBe(false)
+      const forjada = `sistema:${createHmac('sha256', config.segredoCartaoSistema).update(`heild.cartao.sistema.v1\n${canonizar({ versao: 1, escritorio_id: 'esc', id: outro.id, ferramenta: outro.ferramenta, argumentos: outro.argumentos, pedido_por_tipo: outro.pedido_por_tipo, pedido_por_id: outro.pedido_por_id, usuario_dono_id: null, pode_aprovar: null, conexao_mcp: false, expira_em: null })}`).digest('hex')}`
+      expect(assinaturaConfere('esc', { ...outro, argumentos_hash: forjada })).toBe(false)
+      // Nem sem o prefixo: aí a conta é com o outro segredo.
+      expect(assinaturaConfere('esc', { ...outro, argumentos_hash: forjada.slice(8) })).toBe(false)
     }
   })
 })

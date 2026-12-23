@@ -151,10 +151,10 @@ const opcoesFaq = {
   ler: (d, memoria) => {
     const base = baseDe(memoria)
     if (pedeDadoDoCliente(d.texto))
-      return { tipo: d.tipo, candidatas: { faq_id: ['nenhuma'] }, regra: { escolha: { faq_id: 'nenhuma' }, motivo: 'Pede data, valor ou situação do cliente.' }, trecho: d.texto, contexto: { base, pede_dado_do_cliente: true } }
+      return { tipo: d.tipo, candidatas: { faq_id: ['nenhuma'] }, regra: { escolha: { faq_id: 'nenhuma' }, motivo: 'Pede data, valor ou situação do cliente.' }, trecho: d.texto, contexto: { base, so_copia: d.so_copia, pede_dado_do_cliente: true } }
     const ids = candidatasFaq(d.texto, base)
-    if (!ids.length) return { tipo: d.tipo, candidatas: { faq_id: ['nenhuma'] }, regra: { escolha: { faq_id: 'nenhuma' }, motivo: 'Nenhuma pergunta aprovada trata disto.' }, trecho: d.texto, contexto: { base } }
-    return { tipo: d.tipo, candidatas: { faq_id: [...ids, 'nenhuma'] }, regra: null, trecho: d.texto, contexto: { base } }
+    if (!ids.length) return { tipo: d.tipo, candidatas: { faq_id: ['nenhuma'] }, regra: { escolha: { faq_id: 'nenhuma' }, motivo: 'Nenhuma pergunta aprovada trata disto.' }, trecho: d.texto, contexto: { base, so_copia: d.so_copia } }
+    return { tipo: d.tipo, candidatas: { faq_id: [...ids, 'nenhuma'] }, regra: null, trecho: d.texto, contexto: { base, so_copia: d.so_copia } }
   },
   recebe: (l) => {
     const base = l.contexto.base as PerguntaFrequente[]
@@ -205,8 +205,8 @@ const opcoesFaqV3 = {
     ...opcoesFaq.aprovacao,
     exigida: 'por_categoria',
     categoria: 'resposta_factual',
-    // O texto lido tem até 2.000 letras: numa mensagem maior, o resto não foi conferido.
-    cartao_se: (e, l) => l.trecho.length >= 2000 || !perguntaDeProcesso(l.trecho, daBase(e, l) ?? { pergunta: '' }) || respostaPedePessoa(respostaDe(e, l)),
+    // O texto lido é o da mensagem, até 2.000 letras: numa maior, o resto não foi conferido, e na sem texto, nada.
+    cartao_se: (e, l) => l.contexto.so_copia === true || l.trecho.length >= 2000 || !perguntaDeProcesso(l.trecho, daBase(e, l) ?? { pergunta: '' }) || respostaPedePessoa(respostaDe(e, l)),
     mensagem_ao_cliente: respostaDe,
   },
 } satisfies OpcoesEscolha

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { PgBoss } from 'pg-boss'
 import { z } from 'zod'
 import { motivoParaNaoDecidir, type CartaoADecidir } from '@heild/dominio'
+import type { ChavesDoSelo } from '@heild/processos'
 import {
   autorizarFerramenta,
   campoNaoEditavel,
@@ -85,6 +86,8 @@ export const CONFIG_PADRAO: ConfigCrm = {
  */
 export interface AssinaturaDeCartao {
   assinar: (escritorio_id: string, cartao: Record<string, unknown>) => string
+  /** O cartão que o próprio sistema pede, com a chave que o worker tem: só serve para as operações da lista da API. */
+  assinarDoSistema: (escritorio_id: string, cartao: Record<string, unknown>) => string
   confere: (escritorio_id: string, cartao: Record<string, unknown>) => boolean
   /** O selo da decisão (`selarCartao`), com a chave privada, que só a API tem. É a última escrita da decisão. */
   selar: (tx: Tx, cartao_id: string) => Promise<void>
@@ -93,6 +96,8 @@ export interface AssinaturaDeCartao {
 export interface DepsCrm {
   sql: Sql
   assinatura: AssinaturaDeCartao
+  /** Com que se confere a decisão da pessoa antes de enviar o que ela aprovou. Sem isto, nada aprovado sai. */
+  chaves_do_selo: ChavesDoSelo | null
   boss: PgBoss
   eventos: PortaEventos
   motor: Motor
@@ -141,7 +146,7 @@ export interface Acao<E, S, R> {
   /** O que `fora` trouxe (chamada externa, sempre sem transação aberta). */
   r: R
   /** Quem aprovou, quando a ação veio de um cartão. */
-  aprovada_por: { usuario_id: string; nome: string } | null
+  aprovada_por: { usuario_id: string; nome: string; cartao_id: string } | null
   /** O texto que o cartão mostrou (`congelar`), quando a ação veio de um. */
   congelado: Record<string, string> | null
   evento: (e: Omit<NovoEvento, 'ferramenta' | 'nivel' | 'resultado'> & Partial<Pick<NovoEvento, 'resultado'>>) => Promise<string>
@@ -201,8 +206,8 @@ export interface FerramentaCrm {
   meta: Ferramenta
   /** Como o cartão desta ferramenta aparece na trilha, quando o resumo dele traz o texto da mensagem. */
   pedido: string | null
-  /** Pede o cartão desta ação, dentro da transação de quem chama, mesmo que o integrante pudesse agir sem ele. */
-  pedir: (tx: Tx, ctx: ContextoExec, entrada: unknown) => Promise<Envelope>
+  /** Pede o cartão desta ação, dentro da transação de quem chama, mesmo que o integrante pudesse agir sem ele. `do_sistema`: quem pede é o sistema, em nome do integrante de `ctx`. */
+  pedir: (tx: Tx, ctx: ContextoExec, entrada: unknown, do_sistema?: boolean) => Promise<Envelope>
   /** Executa a ação guardada num cartão aprovado, dentro da transação da decisão. */
   aprovada: (tx: Tx, ctx: ContextoExec, entrada: unknown, por: { usuario_id: string; nome: string }, cartao_id: string, para: ParaQuem) => Promise<unknown>
 }
@@ -251,9 +256,9 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     evento: (ev) => d.eventos.gravar(tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, resultado: 'ok', cliente_id: alvo.cliente_id ?? null, setor: alvo.setor_id ?? null, aprovacao_id: cartao_id, ...ev }),
   })
 
-  const cartaoDe = async (tx: Tx, ctx: ContextoExec, e: z.output<E>, { alvo, s, certo, dados }: Carregado<S>) => {
+  const cartaoDe = async (tx: Tx, ctx: ContextoExec, e: z.output<E>, { alvo, s, certo, dados }: Carregado<S>, do_sistema = false) => {
     const quem = o.quem_aprova?.(s) ?? { responsavel_id: null, setor_id: alvo.setor_id ?? null }
-    return pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: dados ?? null, ...(o.congelar ? { texto: await o.congelar(e, s, tx) } : {}) }, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, pedido: o.pedido ?? null, alvo, ...quem })
+    return pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: dados ?? null, ...(o.congelar ? { texto: await o.congelar(e, s, tx) } : {}) }, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, pedido: o.pedido ?? null, alvo, do_sistema, ...quem })
   }
 
   const executar = async (bruta: Record<string, unknown>, ctx: ContextoExec): Promise<Envelope> => {
@@ -317,11 +322,11 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     meta,
     pedido: o.pedido ?? null,
     definicao: definirFerramenta({ nome: o.nome, versao: o.versao ?? 1, descricao_modelo: o.descricao, entrada: entrada as z.ZodObject, meta, exposta_mcp: o.mcp ?? false, recorte: o.recorte ?? 'geral', executar: (e, ctx) => executar(e as Record<string, unknown>, ctx) }),
-    pedir: async (tx, ctx, bruta) => {
+    pedir: async (tx, ctx, bruta, do_sistema) => {
       const e = o.entrada.strict().parse(bruta) as z.output<E>
       const lido = await carregar(tx, e, ctx)
       autorizar(ctx, e, lido.alvo, lido.s)
-      return cartaoDe(tx, ctx, e, lido)
+      return cartaoDe(tx, ctx, e, lido, do_sistema)
     },
     aprovada: async (tx, ctx, bruta, por, cartao_id, para) => {
       const v = o.entrada.strict().safeParse(bruta)
@@ -333,7 +338,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
       autorizar(ctx, v.data as z.output<E>, alvo, s)
       // Vale o modo da categoria de agora: desligada enquanto o cartão esperava, a mensagem não sai.
       await o.dispensa_cartao?.(tx, v.data as z.output<E>, s)
-      return o.executar(acao(tx, ctx, v.data as z.output<E>, s, null as R, alvo, por, cartao_id, para.texto ?? null))
+      return o.executar(acao(tx, ctx, v.data as z.output<E>, s, null as R, alvo, { ...por, cartao_id }, cartao_id, para.texto ?? null))
     },
   }
 }
@@ -351,24 +356,25 @@ async function aprovadores(tx: Tx, a: { responsavel_id: string | null; setor_id:
   return l.map((x) => String(x.id))
 }
 
-async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferramenta: string; nivel: Ferramenta['nivel']; entrada: unknown; para: ParaQuem; resumo: string; pedido: string | null; alvo: Alvo; responsavel_id: string | null; setor_id: string | null }): Promise<Envelope> {
+async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferramenta: string; nivel: Ferramenta['nivel']; entrada: unknown; para: ParaQuem; resumo: string; pedido: string | null; alvo: Alvo; do_sistema: boolean; responsavel_id: string | null; setor_id: string | null }): Promise<Envelope> {
   const dono = ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
   let pode = await aprovadores(tx, { ...p, dono_id: dono })
   if (!pode.length) pode = await aprovadores(tx, { responsavel_id: null, setor_id: p.setor_id, dono_id: dono })
   if (!pode.length) throw new ErroRegra('SEM_APROVADOR', 'Não há ninguém ativo para aprovar neste setor.')
   // De que setor e cliente é o cartão decide quem o lê, e fica dentro da assinatura.
   const alvo = { setor_id: p.alvo.setor_id ?? null, cliente_id: p.alvo.cliente_id ?? null }
-  const argumentos = { crm: p.ferramenta, alvo, entrada: p.entrada, para: p.para }
+  // Pedido pelo sistema, o cartão diz em nome de que integrante: é como ele que a ação roda, aprovada.
+  const argumentos = { crm: p.ferramenta, alvo, entrada: p.entrada, para: p.para, ...(p.do_sistema ? { em_nome_de: idDoAtor(ctx.ator) } : {}) }
   // `extras` repete o setor e o cliente porque é onde a tela os lê (BE-SYNC.md, seção 6); quem decide a leitura é `argumentos.alvo`.
   // `edicao` diz à tela o que se corrige em `argumentos.entrada`; quem decide confere de novo.
   const edicao = { editaveis: EDITAVEIS.filter((k) => (p.entrada as Record<string, unknown>)[k] !== undefined) }
   const [v] = await tx`select now() + make_interval(hours => ${HORAS_CARTAO}) as expira_em`
   // A assinatura cobre o id e o prazo: os dois são escolhidos antes de gravar.
-  const c = { id: randomUUID(), ferramenta: p.ferramenta, argumentos, pedido_por_tipo: 'integrante', pedido_por_id: idDoAtor(ctx.ator), usuario_dono_id: dono, pode_aprovar: pode, expira_em: new Date(v!.expira_em).toISOString() }
+  const c = { id: randomUUID(), ferramenta: p.ferramenta, argumentos, pedido_por_tipo: p.do_sistema ? 'sistema' : 'integrante', pedido_por_id: p.do_sistema ? null : idDoAtor(ctx.ator), usuario_dono_id: dono, pode_aprovar: pode, expira_em: new Date(v!.expira_em).toISOString() }
   await tx`
     insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em, extras)
-    values (${ctx.escritorio_id}, ${c.id}, ${c.ferramenta}, ${tx.json(argumentos as never)}, ${d.assinatura.assinar(ctx.escritorio_id, c)}, ${p.resumo}, ${c.pedido_por_tipo}, ${c.pedido_por_id}, ${dono}, ${pode}, 'pendente', ${c.expira_em}, ${tx.json({ setor: alvo.setor_id, cliente_id: alvo.cliente_id, edicao })})`
-  await d.eventos.gravar(tx, ctx, { nome: p.ferramenta, ferramenta: p.ferramenta, nivel: p.nivel, resultado: 'aguardando_aprovacao', texto: `Pediu aprovação: ${p.pedido ?? p.resumo}`, cliente_id: alvo.cliente_id, setor: alvo.setor_id, resultado_ref: c.id, aprovacao_id: c.id })
+    values (${ctx.escritorio_id}, ${c.id}, ${c.ferramenta}, ${tx.json(argumentos as never)}, ${(p.do_sistema ? d.assinatura.assinarDoSistema : d.assinatura.assinar)(ctx.escritorio_id, c)}, ${p.resumo}, ${c.pedido_por_tipo}, ${c.pedido_por_id}, ${dono}, ${pode}, 'pendente', ${c.expira_em}, ${tx.json({ setor: alvo.setor_id, cliente_id: alvo.cliente_id, edicao })})`
+  await d.eventos.gravar(tx, p.do_sistema ? ctxSistema(ctx.escritorio_id) : ctx, { nome: p.ferramenta, ferramenta: p.ferramenta, nivel: p.nivel, resultado: 'aguardando_aprovacao', texto: `Pediu aprovação: ${p.pedido ?? p.resumo}`, cliente_id: alvo.cliente_id, setor: alvo.setor_id, resultado_ref: c.id, aprovacao_id: c.id })
   return { resultado: 'aguardando_aprovacao', cartao_id: c.id, resumo_humano: p.resumo, expira_em: c.expira_em }
 }
 
@@ -406,7 +412,7 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
       throw new ErroRegra('CARTAO_DECIDIDO', `Este cartão já está ${c.status}.`)
     }
     if (c.expira_em && new Date(c.expira_em) < d.agora()) throw new ErroRegra('CARTAO_EXPIRADO', 'Este cartão expirou.')
-    const args = c.argumentos as { crm: string; alvo: { setor_id: string | null; cliente_id: string | null }; entrada: Record<string, unknown>; para: ParaQuem }
+    const args = c.argumentos as { crm: string; alvo: { setor_id: string | null; cliente_id: string | null }; entrada: Record<string, unknown>; para: ParaQuem; em_nome_de?: string }
     // O `Date` do banco vira texto com os milissegundos, como foi assinado.
     if (!d.assinatura.confere(ctx.escritorio_id, { ...c, expira_em: c.expira_em && new Date(c.expira_em).toISOString() })) {
       console.error(JSON.stringify({ nivel: 'seguranca', modulo: 'crm', codigo: 'CARTAO_SEM_ASSINATURA', escritorio_id: ctx.escritorio_id, cartao_id: c.id, quem: pessoa.usuario_id, decisao: p.decisao }))
@@ -428,7 +434,7 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
     const f = ferramentas.get(args.crm)
     if (p.decisao !== 'recusar') {
       if (!f) throw new ErroRegra('FERRAMENTA_DESCONHECIDA', `A ferramenta ${args.crm} não existe mais.`)
-      const como = await contextoDeIntegrante(tx, ctx.escritorio_id, c.pedido_por_id, 'tela', c.usuario_dono_id)
+      const como = await contextoDeIntegrante(tx, ctx.escritorio_id, c.pedido_por_tipo === 'sistema' ? String(args.em_nome_de ?? '') : c.pedido_por_id, 'tela', c.usuario_dono_id)
       resposta = await f.aprovada(tx, como, entrada, { usuario_id: pessoa.usuario_id, nome: pessoa.nome }, c.id, args.para)
     }
     const dados = { cartao_id: c.id, status, resultado: resposta }

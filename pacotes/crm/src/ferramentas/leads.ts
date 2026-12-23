@@ -94,10 +94,13 @@ export function ferramentasDeLead(d: DepsCrm): FerramentaCrm[] {
           if (i!.tipo === 'cliente') throw new ErroRegra('JA_E_CLIENTE', 'Este contato já é de um cliente do escritório.', 'telefone')
           if (i!.tipo === 'terceiro') await tx`update pessoa set tipo = 'lead' where id = ${pessoa_id}`
         } else {
-          const [p] = await tx`insert into pessoa (escritorio_id, nome, tipo, extras) values (${ctx.escritorio_id}, ${e.nome}, 'lead', ${ctx.ator.tipo === 'pessoa' ? null : tx.json({ nome_de_integrante: e.nome })}::jsonb) returning id`
+          const [p] = await tx`insert into pessoa (escritorio_id, nome, tipo) values (${ctx.escritorio_id}, ${e.nome}, 'lead') returning id`
           pessoa_id = String(p!.id)
-          if (e.telefone) await tx`insert into identidade (escritorio_id, pessoa_id, tipo, valor, principal, ativa) values (${ctx.escritorio_id}, ${pessoa_id}, 'telefone', ${`+${normalizarEndereco('whatsapp_web', e.telefone)}`}, true, true)`
-          if (e.email) await tx`insert into identidade (escritorio_id, pessoa_id, tipo, valor, principal, ativa) values (${ctx.escritorio_id}, ${pessoa_id}, 'email', ${e.email.toLowerCase()}, ${!e.telefone}, true)`
+          // Quem escreveu o nome e cada endereço fica no registro: é por ele que se sabe se alguém os confirmou.
+          await evento({ nome: 'pessoa.criar', texto: `Contato novo: ${e.nome}`, resultado_ref: pessoa_id, visivel: false, despachar: false })
+          const criou = async (l: readonly Record<string, unknown>[]) => void (await evento({ nome: 'identidade.criar', texto: 'Endereço do contato cadastrado', resultado_ref: String(l[0]!.id), argumentos_resumo: { pessoa_id }, visivel: false, despachar: false }))
+          if (e.telefone) await criou(await tx`insert into identidade (escritorio_id, pessoa_id, tipo, valor, principal, ativa) values (${ctx.escritorio_id}, ${pessoa_id}, 'telefone', ${`+${normalizarEndereco('whatsapp_web', e.telefone)}`}, true, true) returning id`)
+          if (e.email) await criou(await tx`insert into identidade (escritorio_id, pessoa_id, tipo, valor, principal, ativa) values (${ctx.escritorio_id}, ${pessoa_id}, 'email', ${e.email.toLowerCase()}, ${!e.telefone}, true) returning id`)
         }
         const [l] = await tx`insert into lead (escritorio_id, pessoa_id, etapa, origem) values (${ctx.escritorio_id}, ${pessoa_id}, 'lead', ${e.origem}) returning *`
         const lead = await gravarDados(tx, l as unknown as Lead, e)
@@ -194,7 +197,11 @@ export function ferramentasDeLead(d: DepsCrm): FerramentaCrm[] {
         const { s } = await lerLead(tx, e)
         return { alvo: { setor_id: GA, cliente_id: e.cliente_id }, s }
       },
-      resumo: () => 'Juntar o lead ao cadastro de um cliente que já existe (confira se a pessoa pode falar por ele)',
+      resumo: async (e, s, tx) => {
+        const [n] = await tx`select (select nome from pessoa where id = ${s.pessoa_id}) as contato, (select nome from cliente where id = ${e.cliente_id}) as cliente`
+        if (!n?.cliente) throw new ErroRegra('CLIENTE_INEXISTENTE', 'Cliente não encontrado.', 'cliente_id')
+        return `Fundir o lead ${n.contato ?? 'sem nome'}${s.empresa_nome ? ` (${s.empresa_nome})` : ''} em ${n.cliente}: a pessoa passa a ser contato do cliente e a receber o que é dele. Confira se ela pode falar por ele`
+      },
       executar: async ({ tx, e, s, evento }) => {
         vivo(s)
         const [c] = await tx`select nome from cliente where id = ${e.cliente_id} and arquivado_em is null and fundido_em is null`

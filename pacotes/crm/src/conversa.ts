@@ -2,6 +2,7 @@ import { acharCnpjs, normalizarCnpj } from '@heild/dominio'
 import { ErroRegra, idDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { comQuemFala, prefixoDeQuemFala, type QuemFala } from '@heild/integrantes'
 import { avisar, ehEmail, lerCanal, quemAvisar, type Canal } from './canal.ts'
+import { destinatarioDe } from './destino.ts'
 import { ctxSistema, type DepsCrm } from './nucleo.ts'
 import { assuntoDe, chaveTelefone, conferirTexto, cortar } from './texto.ts'
 
@@ -89,7 +90,9 @@ export async function falar(tx: Tx, c: Conversa, canal: Canal | null, quem: Quem
     const anterior = (u?.quem as string | null) ?? /^(\*[^*\n]+\*)\n/.exec(String(u?.corpo ?? ''))?.[1]
     corpo = anterior === nome ? texto : comQuemFala(quem, texto)
   }
-  return gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: email ? 'email' : 'whatsapp', autor_tipo: autor.tipo, autor_id: autor.id, corpo, canal_id: canal?.id ?? null, extras: { ...extras, quem_fala: nome, cliente_id: c.cliente_id, cliente_certo: clienteCerto(c) } })
+  // Para onde ela foi escrita. Na saída, o endereço tem de ser este: o cadastro pode mudar com a mensagem na fila.
+  const destino = canal ? await destinatarioDe(tx, { canal, identidade_id: c.identidade_id }) : null
+  return gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: email ? 'email' : 'whatsapp', autor_tipo: autor.tipo, autor_id: autor.id, corpo, canal_id: canal?.id ?? null, extras: { ...extras, quem_fala: nome, cliente_id: c.cliente_id, cliente_certo: clienteCerto(c), ...(destino ? { destino: { canal: destino.canal, chave: destino.chave, chat_id: destino.chat_id } } : {}) } })
 }
 
 /** O assunto com que uma mensagem sai desta conversa; vazio fora do e-mail. Nas outras contas, `padrao` é o do modelo. */

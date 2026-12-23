@@ -1,5 +1,5 @@
 import { hashDe, type ContextoExec, type Tx } from '@heild/processos'
-import { DIAS_RESPOSTA_A_ENVIO, NOME_DO_SETOR, primeiroNome } from '@heild/integrantes'
+import { DIAS_RESPOSTA_A_ENVIO, enderecoAConfirmar, nomeAConfirmar, NOME_DO_SETOR, primeiroNome } from '@heild/integrantes'
 import { avisar, lerEscritorio, quemAvisar, type Canal, type Escritorio } from './canal.ts'
 import { atendeSetor, falar, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { DefinicaoFluxo, fluxoDePartida } from './fluxo/definicao.ts'
@@ -118,9 +118,9 @@ export async function fluxoDoCanal(d: DepsCrm, tx: Tx, canal: Canal): Promise<Fl
 
 export const ambienteDe = (d: DepsCrm, esc: Escritorio, nome: string | null): AmbienteFluxo => ({ nome, escritorio: esc.nome, horario: esc.texto_horario, mensagem_fora: esc.mensagem_fora, dentroDoHorario: () => esc.aberto(d.agora()) })
 
-/** O nome que um integrante escreveu no cadastro não vai a ninguém: só o que a pessoa disse, ou o que a equipe pôs. */
+/** O nome que um integrante escreveu não vai a ninguém até uma pessoa confirmar; nem o certo, a quem escreve de um endereço que ele pôs no cadastro. */
 async function nomeDoContato(tx: Tx, c: Conversa) {
-  const [p] = c.pessoa_id ? await tx`select nome from pessoa where id = ${c.pessoa_id} and extras->>'nome_de_integrante' is distinct from nome` : []
+  const [p] = c.pessoa_id ? await tx`select nome from pessoa where id = ${c.pessoa_id} and ${nomeAConfirmar(tx, tx`pessoa.id`)} is null and ${enderecoAConfirmar(tx, tx`${c.identidade_id}`)} is null` : []
   return primeiroNome((p?.nome as string | undefined) ?? null)
 }
 

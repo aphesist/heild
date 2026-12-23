@@ -83,7 +83,7 @@ describe('1. só o CRM fala com o cliente, e o que foi dito não se reescreve', 
 
 describe('3. o que os procedimentos mandam passa pelas regras do CRM', () => {
   const avisar = (c: { esc: string }, conversa_id: string, corpo: string, o: Record<string, unknown> = {}) =>
-    comEscritorio(m.sql, c.esc, (tx) => falarAoCliente(tx, { escritorio_id: c.esc, conversa_id, quem: { tipo: 'integrante', nome: 'Assistente', setor: 'Fiscal' } as never, autor: { tipo: 'integrante', id: null }, corpo, extras: {}, aviso: true, cliente_id: 'c-1', ...o }))
+    comEscritorio(m.sql, c.esc, (tx) => falarAoCliente(tx, { escritorio_id: c.esc, conversa_id, quem: { tipo: 'sistema', escritorio: 'Atendimento' }, autor: { tipo: 'sistema', id: null }, corpo, extras: {}, aviso: true, cliente_id: 'c-1', ...o }))
 
   it('quem escreveu SAIR não recebe aviso; link estranho e cliente errado também param, e a equipe é avisada', async () => {
     const c = await cenario()
