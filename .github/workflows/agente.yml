@@ -60,7 +60,24 @@ jobs:
           sudo -u heild-agente touch /var/lib/heild-agente/indice-ci.db
           if sudo -u heild-agente rm -f /var/lib/heild-agente/config.json; then echo "a conta do serviço apagou o config.json"; exit 1; fi
           if sudo -u heild-agente mv -f /var/lib/heild-agente/indice-ci.db /var/lib/heild-agente/config.json; then echo "a conta do serviço trocou o config.json"; exit 1; fi
+          # Um config.json que a conta do serviço criou não é aceito, e o serviço volta a rodar.
+          sudo rm /var/lib/heild-agente/config.json
+          sudo -u heild-agente sh -c 'echo "{}" > /var/lib/heild-agente/config.json'
+          if sudo dist/linux-amd64/agente-heild instalar; then echo "instalou por cima do config.json do serviço"; exit 1; fi
+          test "$(sudo stat -c %U /var/lib/heild-agente/config.json)" = heild-agente
+          sleep 8
+          systemctl is-active heild-agente
           sudo dist/linux-amd64/agente-heild desinstalar --apagar-dados
+      - name: Testes que precisam de root
+        working-directory: agente
+        shell: bash
+        run: |
+          for pacote in ./cmd/agente-heild ./interno/servico; do
+            go test -c -o /tmp/comoroot.test "$pacote"
+            (cd "$pacote" && sudo /tmp/comoroot.test -test.v -test.run 'ComoRoot$') | tee /tmp/comoroot.log
+            grep -q -- '--- PASS' /tmp/comoroot.log
+            if grep -q -- '--- SKIP' /tmp/comoroot.log; then echo "um teste de root foi pulado"; exit 1; fi
+          done
       - name: Integração do programa com a API (Postgres real)
         run: |
           npm ci

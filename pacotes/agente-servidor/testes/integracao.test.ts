@@ -86,7 +86,8 @@ const linha = async (caminho: string) => (await banco()`select * from agente_arq
 const saude = async () => (await ferramenta(app, admin, 'agente.saude', { dispositivo_id: dispositivo }, { chave: null })).corpo.dados.linhas[0]
 const online = () => esperarAte(async () => (await saude())?.online, 30_000, 'agente online')
 
-const sinal = () => ({ sinal: AbortSignal.timeout(30_000) })
+// Folgado: numa máquina com várias suítes em paralelo a gravação já passou de 30 s.
+const sinal = () => ({ sinal: AbortSignal.timeout(60_000) })
 const pedidoObter = async (rel: string, destino: string) => {
   const l = await linha(rel)
   return { raiz_id: raizId, id_externo: l.id as string, caminho: 'qualquer', destino: objetos.assinada('PUT', destino), tamanho_maximo: 50 * 1024 * 1024 }
@@ -388,10 +389,10 @@ describe('agente local de ponta a ponta', () => {
     // Quem pediu desistiu antes da resposta: o que foi gravado continua indo para a trilha.
     objetos.dados.set('/tardio', Buffer.from('tardio'))
     const portas = portasDoAgente(sqlApi())
-    const id = await enfileirarComando(portas, { escritorio_id: ESC, dispositivo_id: dispositivo }, { tipo: 'gravar', dados: { raiz_id: raizId, chave: 'Heild/Recebidos/tardio.pdf', pasta: 'Heild/Recebidos', nome: 'tardio.pdf', url: objetos.assinada('GET', 'tardio').url, cabecalhos: {}, tamanho: 6, sha256: sha256('tardio') }, prazo_ms: 20_000 })
+    const id = await enfileirarComando(portas, { escritorio_id: ESC, dispositivo_id: dispositivo }, { tipo: 'gravar', dados: { raiz_id: raizId, chave: 'Heild/Recebidos/tardio.pdf', pasta: 'Heild/Recebidos', nome: 'tardio.pdf', url: objetos.assinada('GET', 'tardio').url, cabecalhos: {}, tamanho: 6, sha256: sha256('tardio') }, prazo_ms: 60_000 })
     await expect(aguardarResultado(portas, ESC, id, AbortSignal.abort())).rejects.toThrow(ErroConector)
     const antesDoTardio = (await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and nome = 'agente.arquivo.gravado'`)[0].n
-    await esperarAte(async () => (await banco()`select estado from agente_comando where id = ${id}`)[0].estado === 'concluido', 20_000, 'resposta tardia')
+    await esperarAte(async () => (await banco()`select estado from agente_comando where id = ${id}`)[0].estado === 'concluido', 60_000, 'resposta tardia')
     expect((await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and nome = 'agente.arquivo.gravado'`)[0].n).toBe(antesDoTardio + 1)
     await dormir(200)
 
