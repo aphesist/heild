@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, SETOR_DA_ABA, setorDaPessoa, TETO_MEDIDO_HORAS, type ComEscritorio, type Escritorio_, type Tx } from './base.ts'
+import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, primeiroDiaDerivavel, SETOR_DA_ABA, setorDaPessoa, TETO_MEDIDO_HORAS, travarPessoa, type ComEscritorio, type Escritorio_, type Tx } from './base.ts'
 import { derivarTrechos, PORTAL_MINIMO_MS, subtrair, type Contexto, type Derivado, type Ponto, type Trecho } from './derivacao.ts'
 import { diaLocal, diasEntre, horaLocal, instante, somarDias, util } from './tempo.ts'
 
@@ -143,7 +143,8 @@ export async function pontosDaPessoa(tx: Tx, usuarioId: string, desde: string, a
     const conversa = p.conversa_id ? cs.get(p.conversa_id) : undefined
     if (conversa) return { ...base, ...conversa, tipo: 'sinal' }
     const [modulo, aba] = (p.tela ?? '').split('/')
-    return { ...base, tipo: 'sinal', cliente_id: p.cliente_id, tarefa_id: null, conversa_id: null, setor_id: SETOR_DA_ABA[aba ?? ''] ?? null, atividade_id: null, rotulo: `${modulo === 'crm' ? 'CRM' : 'Painel'}${aba ? ` › ${aba}` : ''} (sem tarefa)` }
+    // A aba Gestão do Painel é o resumo de quem estiver nela: vale o setor da pessoa, não o da aba.
+    return { ...base, tipo: 'sinal', cliente_id: p.cliente_id, tarefa_id: null, conversa_id: null, setor_id: aba === 'gestao' ? null : (SETOR_DA_ABA[aba ?? ''] ?? null), atividade_id: null, rotulo: `${modulo === 'crm' ? 'CRM' : 'Painel'}${aba ? ` › ${aba}` : ''} (sem tarefa)` }
   }
 
   return [...eventos.map((e, i) => doEvento(e, i)), ...pulsos.map((p, i) => doPulso(p, eventos.length + i))]
@@ -168,7 +169,8 @@ interface Linha {
   anomalia: { tipo: string; texto: string; revisada_em?: string | null } | null
   ao_vivo: boolean | null
   derivacao: string | null
-  extras: Record<string, unknown> | null
+  contestacao: unknown
+  cortada_por_sessao_id: string | null
 }
 
 const chaveDe = (c: { tarefa_id: string | null; conversa_id: string | null; cliente_id: string | null }) => c.tarefa_id ?? (c.conversa_id ? `v:${c.conversa_id}` : `c:${c.cliente_id}`)
@@ -176,10 +178,14 @@ const chaveDe = (c: { tarefa_id: string | null; conversa_id: string | null; clie
 /** Deriva uma pessoa nos dias `de`..`ate` (no fuso do escritório). */
 export async function derivarPessoa(tx: Tx, usuarioId: string, de: string, ate: string, agora = Date.now(), esc?: Escritorio_): Promise<ResultadoDerivacao> {
   const e = esc ?? (await escritorioDoTimesheet(tx))
-  // Uma derivação por pessoa de cada vez (o job e o `reconstruir` não se atravessam).
-  await tx`select pg_advisory_xact_lock(hashtext(${`timesheet:${e.id}:${usuarioId}`}))`
+  // Uma derivação por pessoa de cada vez, na mesma trava das escritas dela.
+  await travarPessoa(tx, usuarioId)
   const fechadas = await competenciasFechadas(tx)
-  const aberto = (dia: string) => !fechadas.has(dia.slice(0, 7))
+  // Dia sem os sinais inteiros (apagados aos 90 dias) não se refaz: a medida gravada não se rebaixa.
+  const primeiro = primeiroDiaDerivavel(agora, e.fuso)
+  const aberto = (dia: string) => dia >= primeiro && !fechadas.has(dia.slice(0, 7))
+  if (ate < primeiro) return vazio()
+  if (de < primeiro) de = primeiro
   const dias = diasEntre(de, ate)
   if (!dias.some(aberto)) return vazio()
 
@@ -201,21 +207,22 @@ export async function derivarPessoa(tx: Tx, usuarioId: string, de: string, ate: 
 
 async function reconciliar(tx: Tx, e: Escritorio_, usuarioId: string, de: string, ate: string, trechos: Trecho[], noPeriodo: (ms: number) => boolean, agora: number): Promise<ResultadoDerivacao> {
   const r = vazio()
-  const linhas = (
-    (await tx`
-      select * from sessao_trabalho
-      where usuario_dono_id = ${usuarioId} and ator_tipo = 'pessoa'
-        and inicio >= ${new Date(instante(de, '00:00', e.fuso)).toISOString()} and inicio < ${new Date(instante(somarDias(ate, 1), '00:00', e.fuso)).toISOString()}
-      order by inicio, id
-      for update`) as unknown as Linha[]
-  ).filter((l) => noPeriodo(Date.parse(l.inicio)))
+  // A véspera entra: o que foi decidido e atravessa a meia-noite também não se refaz por cima.
+  const todas = (await tx`
+    select * from sessao_trabalho
+    where usuario_dono_id = ${usuarioId} and ator_tipo = 'pessoa'
+      and inicio >= ${new Date(instante(somarDias(de, -1), '00:00', e.fuso)).toISOString()} and inicio < ${new Date(instante(somarDias(ate, 1), '00:00', e.fuso)).toISOString()}
+    order by inicio, id
+    for update`) as unknown as Linha[]
+  const linhas = todas.filter((l) => noPeriodo(Date.parse(l.inicio)))
 
   const derivada = (l: Linha) => l.derivacao === 'eventos'
-  const aberta = (l: Linha) => derivada(l) && !l.substituida_por && (l.confianca === 'automatica' || l.confianca === 'estimada')
-  // O que já foi decidido ou lançado não volta a ser criado por cima (o manual em que a pessoa
-  // escolheu "manter as duas" deixa a capturada como está).
-  const congelados = linhas
-    .filter((l) => (derivada(l) ? !aberta(l) && l.substituida_por !== 'recalculada' : !l.substituida_por && !(l.origem === 'manual' && l.extras?.sobreposta_a)))
+  // Contestada (mesmo já recusada) é decisão: a derivação não mexe.
+  const aberta = (l: Linha) => derivada(l) && !l.substituida_por && !l.contestacao && (l.confianca === 'automatica' || l.confianca === 'estimada')
+  // O que já foi decidido ou lançado não volta a ser criado por cima. A capturada que um "manter as
+  // duas" cortou é só registro: o que a cobre é que segura o horário.
+  const congelados = todas
+    .filter((l) => (derivada(l) ? !aberta(l) && l.substituida_por !== 'recalculada' && !l.cortada_por_sessao_id : !l.substituida_por))
     .map((l) => ({ inicio: Date.parse(l.inicio), fim: Date.parse(l.fim) }))
 
   const novos = trechos.flatMap((t) => subtrair(t, congelados)).sort((a, b) => a.inicio - b.inicio || chaveDe(a).localeCompare(chaveDe(b)))
@@ -304,9 +311,10 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
 
   const meuSetor = await setorDaPessoa(tx, usuarioId)
   const novos: ItemNovo[] = []
-  // O que a sessão medida do mesmo cliente já conta não vira candidato de novo.
+  // O que a sessão medida do mesmo cliente já conta não vira candidato de novo. No portal de outro
+  // cliente, o que já foi medido em qualquer um também não.
   const soDoPortal = derivado.portais.flatMap((p) =>
-    subtrair(p, p.alheio ? [] : derivado.trechos.filter((t) => t.medido && (!p.cliente_id || t.cliente_id === p.cliente_id))).filter((x) => x.fim - x.inicio >= PORTAL_MINIMO_MS),
+    subtrair(p, derivado.trechos.filter((t) => t.medido && (p.alheio || !p.cliente_id || t.cliente_id === p.cliente_id))).filter((x) => x.fim - x.inicio >= PORTAL_MINIMO_MS),
   )
   for (const p of soDoPortal.filter((x) => noPeriodo(x.inicio))) {
     const dia = diaLocal(p.inicio, e.fuso)
@@ -485,11 +493,13 @@ export async function derivarPendentes(comEscritorio: ComEscritorio, escritorioI
       if (!marcas.length) return vazio()
       const dias = marcas.map((m) => String(m.dia)).sort()
       const u = String(usuario_id)
-      // Um dia antes: um sinal logo depois da meia-noite muda o fim da véspera.
-      const de = somarDias(dias[0], -1)
-      const ate = dias.at(-1)!
+      if (u.startsWith('integrante:')) return derivarIntegrante(tx, u.slice('integrante:'.length), somarDias(dias[0], -1), dias.at(-1)!)
+      // Dia a dia, não a faixa: marcar um dia antigo não refaz tudo o que há no meio.
       // O relógio é o do momento em que as marcas saem: um passo demorado não deriva com hora velha.
-      return u.startsWith('integrante:') ? derivarIntegrante(tx, u.slice('integrante:'.length), de, ate) : derivarPessoa(tx, u, de, ate, agora ?? Date.now())
+      const quando = agora ?? Date.now()
+      let r = vazio()
+      for (const dia of comAVespera(dias)) r = somarResultados(r, await derivarPessoa(tx, u, dia, dia, quando))
+      return r
     })
     total = somarResultados(total, r)
   }

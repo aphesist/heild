@@ -349,7 +349,8 @@ export async function relatorioRentabilidade(
     const { honorario: _h, variaveis: _v, ...resto } = l
     void _h
     void _v
-    return { ...resto, custo: null, margem: null, margem_pct: null, faixa_margem: faixaDe(l.margem_pct) }
+    // A faixa só em mês fechado: em mês aberto, mexer no próprio tempo e reler a faixa mediria o custo.
+    return { ...resto, custo: null, margem: null, margem_pct: null, faixa_margem: fechada ? faixaDe(l.margem_pct) : null, deficitario: fechada && l.deficitario }
   }
   return {
     competencia,
@@ -358,7 +359,7 @@ export async function relatorioRentabilidade(
     fator_honorario: dois(fator),
     ...(vejo ? { custo_hora: custoHora } : { nota: 'custo-hora definido pelo Administrador' }),
     sem_custo_hora: custoHora === null,
-    totais: { horas: dois(todas.reduce((t, l) => t + l.horas, 0)), ...(vejo ? { honorario } : {}), custo: vejo ? custo : null, margem: !vejo || honorario === null || custoHora === null ? null : dois(honorario - custo), deficitarios: todas.filter((l) => l.deficitario).length, linhas: todas.length },
+    totais: { horas: dois(todas.reduce((t, l) => t + l.horas, 0)), ...(vejo ? { honorario } : {}), custo: vejo ? custo : null, margem: !vejo || honorario === null || custoHora === null ? null : dois(honorario - custo), deficitarios: vejo || fechada ? todas.filter((l) => l.deficitario).length : 0, linhas: todas.length },
     linhas: linhas.map(semCusto),
     cursor: ultimo && inicio + limite < todas.length ? codificar([ultimo.nome, ultimo.id]) : null,
   }

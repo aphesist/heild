@@ -23,6 +23,18 @@ create unique index if not exists sessao_trabalho_execucao on public.sessao_trab
 create index if not exists sessao_trabalho_por_periodo on public.sessao_trabalho (escritorio_id, inicio);
 create index if not exists sessao_trabalho_recentes on public.sessao_trabalho (escritorio_id, criado_em desc, id desc);
 
+-- As horas que contam de uma pessoa nunca se sobrepõem, e quem garante é o banco (05, adendo de
+-- 23/12; Fundações 5.4, regra 4). Contam: a confirmada, a manual, a contestada sem decisão ou já
+-- recusada e a medida que a derivação grava. Ficam de fora a estimada, a substituída ou
+-- descartada (registro que não conta) e a automática de outra origem (a semente, sem derivação).
+-- Adiada até o fim da transação: quem corta ou substitui grava as linhas em qualquer ordem.
+create extension if not exists btree_gist;
+alter table public.sessao_trabalho add constraint e7a_horas_sem_sobreposicao
+  exclude using gist (escritorio_id with =, usuario_dono_id with =, tstzrange(inicio, fim) with &&)
+  where (ator_tipo = 'pessoa' and substituida_por is null
+    and (confianca in ('confirmada','contestada') or (confianca = 'automatica' and (derivacao = 'eventos' or contestacao is not null))))
+  deferrable initially deferred;
+
 alter table public.item_confirmacao add column if not exists chave_derivacao text;
 create unique index if not exists item_confirmacao_chave on public.item_confirmacao (escritorio_id, usuario_id, chave_derivacao) where chave_derivacao is not null;
 create index if not exists item_confirmacao_recentes on public.item_confirmacao (escritorio_id, criado_em desc, id desc);
@@ -147,10 +159,22 @@ create table public.extensao_ciencia (
 );
 create index extensao_ciencia_por_pessoa on public.extensao_ciencia (escritorio_id, usuario_id);
 
+-- Quantas buscas de clientes a extensão fez por pessoa, no dia e na janela de um minuto: o limite é do banco, não
+-- de um processo (um token roubado não enumera a carteira).
+create table public.extensao_busca (
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  usuario_id text not null,
+  dia date not null,
+  no_dia integer not null,
+  minuto timestamptz not null,
+  no_minuto integer not null,
+  primary key (escritorio_id, usuario_id, dia)
+);
+
 do $$
 declare t text;
 begin
-  foreach t in array array['atividade_pulso','derivacao_pendente','extensao_codigo','extensao_dispositivo','extensao_token_morto','extensao_ciencia'] loop
+  foreach t in array array['atividade_pulso','derivacao_pendente','extensao_codigo','extensao_dispositivo','extensao_token_morto','extensao_ciencia','extensao_busca'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
     execute format('create policy %I on public.%I for select using (escritorio_id = public.escritorio_atual())', t || '_ler', t);
@@ -224,6 +248,9 @@ create trigger timesheet_pendente after insert or update of concluida_em on publ
 -- dia pendente: a derivação desconta o que passou a valer. O que a própria derivação grava não conta.
 create or replace function public.marcar_dia_da_sessao() returns trigger
 language plpgsql as $$
+declare
+  fuso text;
+  dia_da_sessao date;
 begin
   if current_user <> 'api_executor' or new.ator_tipo <> 'pessoa' or new.usuario_dono_id is null then return null; end if;
   if tg_op = 'INSERT' then
@@ -232,8 +259,12 @@ begin
     and (new.origem <> 'manual' or (new.inicio = old.inicio and new.fim = old.fim)) then
     return null;
   end if;
+  select coalesce((select e.fuso_horario from public.escritorio e where e.id = new.escritorio_id), 'America/Sao_Paulo') into fuso;
+  dia_da_sessao := (new.inicio at time zone fuso)::date;
+  -- Dia cujos sinais já foram apagados (90 dias) não se deriva de novo: a medida gravada fica.
+  if dia_da_sessao <= (now() at time zone fuso)::date - 90 then return null; end if;
   insert into public.derivacao_pendente (escritorio_id, usuario_id, dia)
-  values (new.escritorio_id, new.usuario_dono_id, (new.inicio at time zone coalesce((select e.fuso_horario from public.escritorio e where e.id = new.escritorio_id), 'America/Sao_Paulo'))::date)
+  values (new.escritorio_id, new.usuario_dono_id, dia_da_sessao)
   on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now();
   return null;
 end $$;

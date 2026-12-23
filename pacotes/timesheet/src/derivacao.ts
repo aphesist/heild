@@ -16,7 +16,8 @@ import { diaLocal, instante, somarDias } from './tempo.ts'
  * - Pulso que chegou atrasado nunca mede: o que só ele sustenta é estimado. Medido tem teto
  *   diário; o que passa vira estimado, com anomalia.
  * - Portal com identificador que não se resolve (cliente fora do recorte) vale como outro
- *   cliente: a sessão aberta termina ali.
+ *   cliente: a sessão aberta termina ali. A página seguinte do mesmo portal, sem identificador,
+ *   continua sendo dele, até vir um cliente resolvido, um sinal da plataforma ou uma pausa.
  * - A extensão estende a sessão aberta, nunca cria: trabalho em portal sem tarefa aberta vira
  *   trecho de portal, candidato a confirmação.
  * - Virada de dia parte a sessão em duas; menos de 60 s é descartado.
@@ -202,8 +203,29 @@ function comTeto(trechos: Trecho[], teto: number, fuso: string): Trecho[] {
   })
 }
 
+/** O portal de outro cliente não muda de dono só porque a página seguinte não mostra o número. */
+function herdarAlheio(ordenados: Ponto[]): Ponto[] {
+  /** Portal → o último pulso dele que foi alheio. */
+  const abertos = new Map<string, number>()
+  return ordenados.map((p) => {
+    if (p.tipo !== 'extensao') {
+      abertos.clear()
+      return p
+    }
+    const portal = p.portal ?? 'portal'
+    if (p.cliente_id && !p.alheio) {
+      abertos.delete(portal)
+      return p
+    }
+    const desde = abertos.get(portal)
+    if (!p.alheio && (desde === undefined || p.t - desde > PORTAL_PAUSA_MS)) return p
+    abertos.set(portal, p.t)
+    return p.alheio ? p : { ...p, alheio: true }
+  })
+}
+
 export function derivarTrechos(pontos: Ponto[], regras: Regras, tarefaInicial: Contexto | null = null): Derivado {
-  const ordenados = [...pontos].sort((a, b) => a.t - b.t || a.ordem - b.ordem || a.evidencia.localeCompare(b.evidencia))
+  const ordenados = herdarAlheio([...pontos].sort((a, b) => a.t - b.t || a.ordem - b.ordem || a.evidencia.localeCompare(b.evidencia)))
   const aTempo = ordenados.filter((p) => !p.atrasado)
   const comSinais = varrer(aTempo, regras.inatividadeMs, tarefaInicial)
   const tudo = aTempo.length === ordenados.length ? comSinais : varrer(ordenados, regras.inatividadeMs, tarefaInicial)

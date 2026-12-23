@@ -1,6 +1,6 @@
 import { autorizar, configTimesheet, type ConfigTimesheet, type Contexto, type Escritorio } from '@heild/dominio'
 import type postgres from 'postgres'
-import { diaLocal, horaLocal } from './tempo.ts'
+import { diaLocal, horaLocal, somarDias } from './tempo.ts'
 
 /** A transação do pedido ou do job, já com o escritório fixado (RLS). */
 export type Tx = postgres.TransactionSql<Record<string, unknown>>
@@ -28,6 +28,12 @@ export async function escritorioDoTimesheet(tx: Tx): Promise<Escritorio_> {
 
 /** O pulso cru some depois disto (05, 10.5): reconstruir antes daria outro resultado, só estimado. */
 export const RETENCAO_PULSO_DIAS = 90
+/** O primeiro dia cujos sinais ainda estão inteiros: antes dele não se deriva de novo. */
+export const primeiroDiaDerivavel = (agora: number, fuso: string) => somarDias(diaLocal(agora, fuso), -RETENCAO_PULSO_DIAS + 1)
+/** Cada dia marcado e a véspera: um sinal logo depois da meia-noite muda o fim dela. */
+export const comAVespera = (dias: string[]) => [...new Set(dias.flatMap((d) => [somarDias(d, -1), d]))].sort()
+/** A trava de uma pessoa, uma só: a escrita e a derivação no tempo dela se esperam. */
+export const travarPessoa = (tx: Tx, usuarioId: string) => tx`select pg_advisory_xact_lock(hashtextextended('timesheet:' || public.escritorio_atual() || ':' || ${usuarioId}, 0))`
 /** A idade máxima do pulso que o servidor aceita (a fila da extensão sem conexão). */
 export const PULSO_MAIS_ANTIGO_MS = 24 * 3600_000
 

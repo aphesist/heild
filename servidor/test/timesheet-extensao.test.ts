@@ -348,6 +348,16 @@ describe('busca de clientes pela extensão', () => {
       for (let i = 0; i < 12; i++) ultimo = (await buscar('padaria')).status
       expect(ultimo).toBe(429)
       expect((await buscar('padaria', (await vincular(rafael)).token)).status).toBe(429)
+
+      // E há o teto do dia, guardado no banco: passada a janela do minuto, ele ainda vale.
+      await banco()`update extensao_busca set minuto = now() - interval '2 minutes' where escritorio_id = ${ESC} and usuario_id = 'u7'`
+      process.env.HEILD_LIMITE_CLIENTES_EXTENSAO_DIA = '1'
+      try {
+        const r = await buscar('padaria', (await vincular(rafael)).token)
+        expect([r.status, r.corpo.mensagem]).toEqual([429, expect.stringContaining('de hoje')])
+      } finally {
+        delete process.env.HEILD_LIMITE_CLIENTES_EXTENSAO_DIA
+      }
     } finally {
       await ferramenta(app, adm, 'timesheet.configurar', { captura_downloads: false })
     }

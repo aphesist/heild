@@ -2,6 +2,8 @@ import {
   DataEsquema,
   CompetenciaEsquema,
   IdEsquema as Id,
+  dominioDePortalAceito,
+  pedacosDoDominio,
   registrarFerramentaTipada,
   type Contexto,
   SetorEsquema,
@@ -49,6 +51,8 @@ const Lancamento = {
   faturavel: z.boolean().optional(),
 }
 
+const RECUSA_DE_DOMINIO = 'Só o endereço do portal (sem protocolo nem caminho). Banco, e-mail, mensageiro e nuvem de arquivos não entram; curinga só nos portais do plano.'
+
 const Hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:MM.')
 
 export const ferramentasDeEscrita: FerramentaEscrita[] = [
@@ -70,7 +74,19 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
       })
       .strict(),
   ),
-  escrita('timesheet.decidir_contestacao', 'decidir_contestacao', 'Aceita ou recusa (com motivo) a contestação de outra pessoa.', z.object({ sessao_id: Id, aceita: z.boolean(), motivo_recusa: Texto(500).optional() }).strict()),
+  escrita(
+    'timesheet.decidir_contestacao',
+    'decidir_contestacao',
+    'Aceita ou recusa (com motivo) a contestação de outra pessoa. Sessão já recusada só muda aqui: aceite de novo e diga a correção em `ajuste`.',
+    z
+      .object({
+        sessao_id: Id,
+        aceita: z.boolean(),
+        motivo_recusa: Texto(500).optional(),
+        ajuste: z.object({ cliente_id: Id.nullable().optional(), atividade_id: Atividade.nullable().optional(), inicio: Instante.optional(), fim: Instante.optional() }).strict().optional(),
+      })
+      .strict(),
+  ),
   escrita('timesheet.atribuir_artefato', 'atribuir_artefato', 'Diz quem fez um trabalho sem dono; a pessoa confirma.', z.object({ item_id: Id, usuario_id: Id }).strict()),
   escrita('timesheet.revisar_anomalia', 'revisar_anomalia', 'Revisa uma sessão anômala de outra pessoa: mantida, corrigida ou descartada (descartar exige `motivo`; a pessoa é avisada e pode contestar).', z.object({ sessao_id: Id, revisao: z.enum(['descartada', 'mantida', 'corrigida']), motivo: Texto(300).optional() }).strict()),
   escrita(
@@ -152,10 +168,10 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
     'extensao.portal.pedir',
     'pedir_portal',
     'Pede a inclusão de um portal na lista da extensão.',
-    z.object({ portal: Texto(80), dominio: z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, 'Só o domínio, sem protocolo nem caminho.').max(200), motivo: Texto(500) }).strict(),
+    z.object({ portal: Texto(80), dominio: z.string().trim().toLowerCase().max(200).refine(dominioDePortalAceito, RECUSA_DE_DOMINIO), motivo: Texto(500) }).strict(),
     [],
   ),
-  escrita('extensao.portal.configurar', 'configurar_portal', 'Liga, desliga ou ajusta um portal da lista (só Administrador).', z.object({ portal_id: Id, situacao: z.enum(['ativo', 'desligado']).optional(), dominio: Texto(400).optional(), leitura: Texto(200).optional(), atividade_sugerida: z.string().trim().max(200).optional() }).strict()),
+  escrita('extensao.portal.configurar', 'configurar_portal', 'Liga, desliga ou ajusta um portal da lista (só Administrador).', z.object({ portal_id: Id, situacao: z.enum(['ativo', 'desligado']).optional(), dominio: Texto(400).refine((t) => pedacosDoDominio(t).dominios.length > 0 && pedacosDoDominio(t).dominios.every(dominioDePortalAceito), RECUSA_DE_DOMINIO).optional(), leitura: Texto(200).optional(), atividade_sugerida: z.string().trim().max(200).optional() }).strict()),
   escrita('extensao.pausar', 'pausar', 'Pausa ou retoma a extensão da própria pessoa.', z.object({ ate: z.enum(['30min', 'fim_do_dia', 'religar', 'retomar']) }).strict(), []),
   escrita('extensao.revogar', 'revogar_dispositivo', 'Revoga um dispositivo da extensão (o próprio; o Administrador revoga o de qualquer um). Sem `dispositivo_id`, todos os da própria pessoa (o "sair").', z.object({ dispositivo_id: Id.optional() }).strict(), ['NAO_ENCONTRADO']),
   escrita('extensao.captura.consentir', 'consentir_captura', 'Aceita ou retira a própria ciência da captura de downloads, na versão do termo que a tela mostrou.', z.object({ termo_versao: Texto(40), aceita: z.boolean() }).strict(), []),
@@ -168,8 +184,10 @@ type Linha = Record<string, unknown>
 /** Quem não é Gestor nem Administrador só lê o próprio: a consulta já sai filtrada, sem varrer a tabela. */
 function soOMeu(ctx: Contexto | undefined, coluna: string) {
   const a = ctx?.ator
-  if (a?.tipo !== 'pessoa' || a.perfil.papel === 'administrador' || a.perfil.papel === 'gestor') return []
-  return [{ coluna, op: '=' as const, valor: a.perfil.usuario_id }]
+  // O integrante lê em nome do dono: o recorte é o dele.
+  const p = a?.tipo === 'pessoa' ? a.perfil : a?.tipo === 'integrante' ? a.dono : null
+  if (!p || p.papel === 'administrador' || p.papel === 'gestor') return []
+  return [{ coluna, op: '=' as const, valor: p.usuario_id }]
 }
 
 const Periodo = { de: Instante.optional(), ate: Instante.optional() }

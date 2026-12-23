@@ -26,18 +26,22 @@ export interface Fotografia {
  * assim a demonstração, com datas fixas, não esvazia com o passar do tempo.
  */
 function janelaDoTimesheet(tx: Tx, t: NomeTabela, ctx: Sessao['ctx']) {
-  // O Colaborador só lê o próprio: nem se busca o dos outros (a regra continua em `podeLerLinha`).
-  const eu = ctx.ator.tipo === 'pessoa' && ctx.ator.perfil.papel !== 'administrador' && ctx.ator.perfil.papel !== 'gestor' ? ctx.ator.perfil.usuario_id : null
+  // O Colaborador (e o integrante dele) só lê o próprio: nem se busca o dos outros (a regra continua
+  // em `podeLerLinha`). A ausência vem de todos, porque do colega se vê só "ausente".
+  const perfil = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil : ctx.ator.tipo === 'integrante' ? ctx.ator.dono : null
+  const eu = perfil && perfil.papel !== 'administrador' && perfil.papel !== 'gestor' ? perfil.usuario_id : null
   if (eu && t === 'sessao_trabalho') return tx`and usuario_dono_id = ${eu} and inicio >= (select least(now(), coalesce(max(inicio), now())) from sessao_trabalho) - interval '62 days'`
   if (eu && t === 'item_confirmacao') return tx`and usuario_id = ${eu} and (situacao in ('pendente', 'marcado') or dia >= (select least(current_date, coalesce(max(dia), current_date)) from item_confirmacao) - 30)`
   if (eu && t === 'pulso_portal') return tx`and usuario_id = ${eu} and dia >= (select least(current_date, coalesce(max(dia), current_date)) from pulso_portal) - 7`
-  if (eu && t === 'ausencia') return tx`and usuario_id = ${eu} and fim >= (select least(current_date, coalesce(max(inicio), current_date)) from ausencia) - 90`
   if (t === 'sessao_trabalho') return tx`and inicio >= (select least(now(), coalesce(max(inicio), now())) from sessao_trabalho) - interval '62 days'`
   if (t === 'item_confirmacao') return tx`and (situacao in ('pendente', 'marcado') or dia >= (select least(current_date, coalesce(max(dia), current_date)) from item_confirmacao) - 30)`
   if (t === 'pulso_portal') return tx`and dia >= (select least(current_date, coalesce(max(dia), current_date)) from pulso_portal) - 7`
   if (t === 'ausencia') return tx`and fim >= (select least(current_date, coalesce(max(inicio), current_date)) from ausencia) - 90`
   return tx``
 }
+
+/** A ausência de um colega: quem e quando, sem o motivo (05, 8.2). */
+const soAusente = (l: Record<string, unknown>) => ({ id: l.id, escritorio_id: l.escritorio_id, criado_em: l.criado_em, atualizado_em: l.atualizado_em, versao_linha: l.versao_linha, usuario_id: l.usuario_id, inicio: l.inicio, fim: l.fim, tipo: 'ausente' })
 
 /** O escopo de leitura da sessão: o contexto e as conversas internas de que a pessoa participa. */
 export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<EscopoLeitura> {
@@ -93,9 +97,15 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
-      // O fechamento leva o custo-hora por cliente: com a restrição ligada, a coluna sai.
-      if (escopo.custoSoAdmin && t === 'fechamento_timesheet') delete l.custo_hora
+      // O fechamento leva o custo-hora, o honorário e o variável por cliente, de onde o custo se
+      // calcula: com a restrição ligada, quem não vê custo recebe só as horas.
+      if (escopo.custoSoAdmin && t === 'fechamento_timesheet') {
+        delete l.custo_hora
+        delete l.honorario
+        delete l.variaveis
+      }
       if (podeLerLinha(escopo, t, l)) visiveis.push(cliente ? projetarParaCliente(t, l) : l)
+      else if (t === 'ausencia' && !cliente && sessao.ctx.ator.tipo === 'pessoa' && !l.arquivado_em) visiveis.push(soAusente(l))
       else if (o.desde != null) removidas.push({ tabela: t, id: l.id })
     }
     tabelas[t] = visiveis

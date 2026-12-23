@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "42bca1bed3d06398",
+    "version": "870fcc192667dfdd",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -45506,8 +45506,7 @@
                   },
                   "dominio": {
                     "type": "string",
-                    "maxLength": 200,
-                    "pattern": "^[a-z0-9.-]+\\.[a-z]{2,}$"
+                    "maxLength": 200
                   },
                   "motivo": {
                     "type": "string",
@@ -93687,7 +93686,7 @@
     "/v1/ferramentas/timesheet.decidir_contestacao": {
       "post": {
         "operationId": "timesheet_decidir_contestacao",
-        "summary": "Aceita ou recusa (com motivo) a contestação de outra pessoa.",
+        "summary": "Aceita ou recusa (com motivo) a contestação de outra pessoa. Sessão já recusada só muda aqui: aceite de novo e diga a correção em `ajuste`.",
         "tags": [
           "timesheet"
         ],
@@ -93733,6 +93732,46 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
+                  },
+                  "ajuste": {
+                    "type": "object",
+                    "properties": {
+                      "cliente_id": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "atividade_id": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "inicio": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      "fim": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      }
+                    },
+                    "additionalProperties": false
                   },
                   "validar_apenas": {
                     "type": "boolean",

@@ -180,6 +180,12 @@ describe('o custo-hora não se deduz', () => {
         expect(JSON.stringify(d)).not.toMatch(/"(honorario|variaveis)":/)
         expect(d.linhas.some((l: { faixa_margem: string | null }) => l.faixa_margem !== null)).toBe(true)
       }
+      // Com o mês aberto, nem a faixa: mudando hora a hora, ela entregaria o custo.
+      const emAberto = await ferramenta(app, gestorContabil, 'timesheet.relatorio.rentabilidade', { ...q, competencia: '2026-12' })
+      ok(emAberto)
+      expect(emAberto.corpo.dados.linhas.length).toBeGreaterThan(0)
+      expect((emAberto.corpo.dados.linhas as { faixa_margem: string | null }[]).filter((l) => l.faixa_margem !== null)).toEqual([])
+      expect(emAberto.corpo.dados.totais.deficitarios).toBe(0)
       const doAdm = await ferramenta(app, adm, 'timesheet.relatorio.rentabilidade', q)
       expect(doAdm.corpo.dados.totais.custo).toBeGreaterThan(0)
     } finally {
@@ -211,11 +217,18 @@ describe('quem recebe o Timesheet na sincronização', () => {
     expect(donos(meu.vinculo_extensao)).toEqual(['u7'])
     expect(donos(doGestor.vinculo_extensao)).toEqual(['u2'])
     expect(donos(doAdm.vinculo_extensao)).toEqual(['u1'])
-    expect(donos(daAna.ausencia)).toEqual(['u3'])
-    expect(donos(meu.ausencia)).toEqual([])
+    const inteiras = (l: Record<string, any>[]) => l.filter((x) => x.tipo !== 'ausente')
+    expect(donos(inteiras(daAna.ausencia))).toEqual(['u3'])
+    expect(donos(inteiras(meu.ausencia))).toEqual([])
     // u2 gere o contábil: a ausência de quem é do pessoal não é dele.
-    expect(donos(doGestor.ausencia)).toEqual(['u2'])
-    expect(donos(doAdm.ausencia)).toEqual(['u2', 'u3'])
+    expect(donos(inteiras(doGestor.ausencia))).toEqual(['u2'])
+    expect(donos(inteiras(doAdm.ausencia))).toEqual(['u2', 'u3'])
+    // Do colega, só "ausente": quem e quando, sem motivo, observação nem substituto.
+    for (const t of [daAna, meu, doGestor]) {
+      expect(donos(t.ausencia)).toEqual(['u2', 'u3'])
+      for (const l of t.ausencia.filter((x) => x.tipo === 'ausente'))
+        expect(Object.keys(l).sort()).toEqual(['atualizado_em', 'criado_em', 'escritorio_id', 'fim', 'id', 'inicio', 'tipo', 'usuario_id', 'versao_linha'])
+    }
   })
 
   it('só a janela recente sobe: sessão velha fica para os relatórios', async () => {
@@ -258,7 +271,7 @@ describe('fora da demonstração, só as ferramentas tipadas escrevem o tempo', 
       }
       // Ausência por linha já cai no papel de quem chama.
       const porLinha = await operacao(app, rafael, { tipo: 'linhas', gravar: [{ tabela: 'ausencia', linha: { id: 'au-forjada', usuario_id: 'u7', tipo: 'ferias', inicio: '2027-02-01', fim: '2027-02-02', registrada_por: 'u7' } }], remover: [] })
-      expect([400, 403]).toContain(porLinha.status)
+      expect([porLinha.status, porLinha.corpo.codigo]).toEqual([403, 'PAPEL_INSUFICIENTE'])
       expect((await banco()`select 1 from ausencia where id = 'au-forjada'`).length).toBe(0)
       // A ferramenta tipada continua valendo.
       ok(await ferramenta(app, rafael, 'timesheet.lancamento.editar', { sessao_id: s.id, fim: h('08', '10:15') }))
@@ -353,7 +366,7 @@ describe('o que já foi confirmado não conta de novo', () => {
     await lancar(rafael, { cliente_id: 'c3', inicio: h('11', '07:00'), fim: h('11', '08:00') })
     const corrigir = (...partes: Record<string, unknown>[]) => ({ sessao_id: 'ss-d6', partes })
     await recusa(rafael, 'timesheet.confirmar', corrigir(parte(h('11', '05:00'), h('11', '06:00')), parte(h('11', '05:30'), h('11', '06:30'))), 'se sobrepõem')
-    await recusa(rafael, 'timesheet.confirmar', corrigir(parte(h('11', '07:30'), h('11', '08:30'))), 'tempo confirmado')
+    await recusa(rafael, 'timesheet.confirmar', corrigir(parte(h('11', '07:30'), h('11', '08:30'))), 'hora confirmada')
     const amanha = Date.now() + 86_400_000
     await recusa(rafael, 'timesheet.confirmar', corrigir(parte(new Date(amanha).toISOString(), new Date(amanha + 3_600_000).toISOString())), 'ainda não aconteceu')
     await recusa(rafael, 'timesheet.confirmar', corrigir(parte(h('11', '05:00'), h('11', '06:00'), { setor_id: 'dp' })), 'um dos seus')
@@ -388,7 +401,7 @@ describe('estimativa não é hora real', () => {
     }
     const antes = await linhaDoCliente()
     const somaPorSetor = (l: typeof antes) => (l?.por_setor ?? []).reduce((t, s) => t + s.horas, 0)
-    if (antes) expect(antes.horas_estimadas).toBeGreaterThanOrEqual(2)
+    expect(antes?.horas_estimadas).toBeGreaterThanOrEqual(2)
     ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-estimada' }))
     expect(await horas('cliente', 'c5')).toBeCloseTo(cliente + 2, 2)
     expect(await horas('setor', 'fiscal')).toBeCloseTo(setor + 2, 2)

@@ -1,7 +1,7 @@
 import { autorizar, DataEsquema, ErroPermissao, ErroRegra, IdEsquema as Id, SetorEsquema, CompetenciaEsquema, type Contexto } from '@heild/dominio'
 import { z } from 'zod'
 import type { Tx } from './base.ts'
-import { buscarClientes, configuracaoDaExtensao, contextoAtualDaPessoa, receberPulsos, receberSinal, type Dispositivo, type PulsoExtensao } from './extensao.ts'
+import { buscarClientes, contarBusca, configuracaoDaExtensao, contextoAtualDaPessoa, receberPulsos, receberSinal, type Dispositivo, type PulsoExtensao } from './extensao.ts'
 import { exportar, relatorioCobertura, relatorioIntegrantes, relatorioRentabilidade } from './relatorios.ts'
 
 /**
@@ -179,6 +179,7 @@ export const ferramentasDiretas: FerramentaDireta[] = [
     executar: async (tx, s, e) => {
       exigir(s, 'extensao.pulso')
       if (!s.dispositivo) throw new ErroPermissao('extensao.clientes', 'A busca é da extensão, com o token do dispositivo.')
+      await contarBusca(tx, pessoa(s))
       return buscarClientes(tx, s.ctx, e.busca)
     },
   }),

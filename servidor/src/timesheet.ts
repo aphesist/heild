@@ -150,8 +150,6 @@ function exigirVersao(v: unknown) {
 const DA_EXTENSAO = new Set(['extensao.pulso', 'extensao.configuracao', 'extensao.pausar', 'extensao.revogar', 'extensao.desvincular', 'timesheet.contexto_atual', 'extensao.clientes', 'documento.preparar_envio', 'documento.registrar'])
 /** Pulso: 2 chamadas por minuto por dispositivo (o que ficou no buffer vai numa só). */
 const LIMITE_PULSO = { porMinuto: Number(process.env.HEILD_LIMITE_PULSO ?? 2) }
-/** A busca de clientes pela extensão é para escolher um destino, não para baixar a carteira. */
-const LIMITE_CLIENTES = { porMinuto: Number(process.env.HEILD_LIMITE_CLIENTES_EXTENSAO ?? 10) }
 const LIMITE_RENOVACAO_POR_ENDERECO = { porMinuto: Number(process.env.HEILD_LIMITE_RENOVACAO_IP ?? 600) }
 
 export interface Ligacoes {
@@ -192,11 +190,8 @@ export async function sessaoDaExtensao(sql: Sql, req: FastifyRequest, nome: stri
     if (!DA_EXTENSAO.has(nome)) throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'O token da extensão não vale para esta ferramenta.' })
     // As de outras trilhas não levam a versão no corpo: a mínima é conferida aqui, pelo cabeçalho.
     if (nome.startsWith('documento.')) exigirVersao(req.headers['x-heild-extensao-versao'])
-    const espera =
-      consumir(`dsp:${d.dispositivo_id}`, { porMinuto: 30 }) ??
-      (nome === 'extensao.pulso' ? consumir(`pulso:${d.dispositivo_id}`, LIMITE_PULSO) : null) ??
-      // Por pessoa: vários dispositivos não somam consultas.
-      (nome === 'extensao.clientes' ? consumir(`clientes:${d.escritorio_id}:${d.usuario_id}`, LIMITE_CLIENTES) : null)
+    // A busca de clientes tem ainda o teto por pessoa, no banco (`extensao.clientes`).
+    const espera = consumir(`dsp:${d.dispositivo_id}`, { porMinuto: 30 }) ?? (nome === 'extensao.pulso' ? consumir(`pulso:${d.dispositivo_id}`, LIMITE_PULSO) : null)
     if (espera) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: espera } })
     // Revogado vale na chamada seguinte, mesmo com o token de acesso no prazo. Desvincular é a
     // exceção: repetir depois de revogado responde ok.

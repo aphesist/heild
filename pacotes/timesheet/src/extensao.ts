@@ -1,4 +1,4 @@
-import { autorizar, bancoAtual, contextoAtual, ErroPermissao, ErroRegra, nomeDoAtor, normalizarCnpj, registrarEvento, repos, type Contexto, type Registro } from '@heild/dominio'
+import { autorizar, bancoAtual, contextoAtual, ErroPermissao, ErroRegra, nomeDoAtor, normalizarCnpj, registrarEvento, repos, DOMINIO_DA_NFSE, DOMINIOS_DAS_SEFAZ, dominioDePortalAceito, pedacosDoDominio, type Contexto, type Registro } from '@heild/dominio'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { jwtVerify, SignJWT } from 'jose'
 import { escritorioDoTimesheet, podeVerCliente, podeVerTarefa, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, type Tx } from './base.ts'
@@ -236,15 +236,16 @@ export interface PortalConfigurado {
   leitura: string
 }
 
-/** As cinco SEFAZ e a NFS-e do plano 05 (3.2): os mesmos endereços que a extensão traz embutidos. */
-const DOMINIOS_DAS_SEFAZ: Record<string, string> = { SP: '*.fazenda.sp.gov.br', MG: '*.fazenda.mg.gov.br', PR: '*.fazenda.pr.gov.br', SC: '*.sef.sc.gov.br', RS: '*.sefaz.rs.gov.br' }
-const DOMINIO_DA_NFSE = '*.nfse.gov.br'
-
-/** "a.gov.br, b.gov.br e outros" vira ['a.gov.br', 'b.gov.br']. */
+/**
+ * Os endereços que o Administrador escreveu, e só eles. Quando o próprio texto diz que há mais
+ * ("e outros", "e lista municipal"), entram os do plano para as SEFAZ e a NFS-e que o nome cita.
+ * O que não pode ser portal não sai daqui, mesmo que esteja gravado.
+ */
 export function dominiosDoPortal(portal: string, texto: string): string[] {
-  const escritos = texto.toLowerCase().split(/[\s,;]+/).filter((d) => /^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,}$/.test(d))
+  const { dominios, palavras } = pedacosDoDominio(texto)
   const ufs = /sefaz/i.test(portal) ? Object.entries(DOMINIOS_DAS_SEFAZ).filter(([uf]) => new RegExp(`\\b${uf}\\b`).test(portal)).map(([, d]) => d) : []
-  return [...new Set([...escritos, ...ufs, ...(/nfs-?e/i.test(portal) ? [DOMINIO_DA_NFSE] : [])])]
+  const doPlano = palavras.length ? [...ufs, ...(/nfs-?e/i.test(portal) ? [DOMINIO_DA_NFSE] : [])] : []
+  return [...new Set([...dominios, ...doPlano])].filter(dominioDePortalAceito)
 }
 
 /** A lista de portais como dado versionado (MV3: nunca código). */
@@ -447,7 +448,8 @@ export async function contextoAtualDaPessoa(tx: Tx, ctx: Contexto, usuarioId: st
   const [c] = clienteId && podeVerCliente(ctx, clienteId) ? await tx`select id, nome, documento from cliente where id = ${clienteId}` : []
   return {
     tarefa: t ? { id: String(t.id), titulo: String(t.titulo), atividade_id: (t.atividade_id as string | null) ?? null, setor_id: String(t.setor_id) } : null,
-    cliente: c ? { id: String(c.id), nome: String(c.nome), documento: String(c.documento) } : null,
+    // CPF é dado de pessoa: só o CNPJ sai para a extensão.
+    cliente: c ? { id: String(c.id), nome: String(c.nome), documento: normalizarCnpj(String(c.documento)) ? String(c.documento) : null } : null,
     hoje: diaLocal(agora, e.fuso),
     proxima_virada: somarDias(diaLocal(agora, e.fuso), 1),
   }
@@ -458,6 +460,7 @@ export async function limparTimesheet(tx: Tx, agora = Date.now()) {
   const pulsos = await tx`delete from atividade_pulso where em < ${new Date(agora - RETENCAO_PULSO_DIAS * 86_400_000).toISOString()} returning 1`
   const codigos = await tx`delete from extensao_codigo where expira_em < ${new Date(agora - 86_400_000).toISOString()} returning 1`
   await tx`delete from extensao_token_morto where morto_em < ${new Date(agora - 90 * 86_400_000).toISOString()}`
+  await tx`delete from extensao_busca where dia < ${new Date(agora - 2 * 86_400_000).toISOString().slice(0, 10)}`
   const vencidos = await tx`
     update item_confirmacao set situacao = 'expirado'
     where situacao in ('pendente', 'marcado') and expira_em < ${new Date(agora).toISOString()} returning 1`
@@ -467,6 +470,25 @@ export async function limparTimesheet(tx: Tx, agora = Date.now()) {
 /* ---------- busca de clientes (o destino do arquivo baixado) ---------- */
 
 export const MAX_CLIENTES_NA_BUSCA = 10
+/** A busca é para escolher o destino de um arquivo, não para baixar a carteira (por pessoa, somando os dispositivos). */
+const BUSCAS_POR_MINUTO = () => Number(process.env.HEILD_LIMITE_CLIENTES_EXTENSAO ?? 10)
+const BUSCAS_POR_DIA = () => Number(process.env.HEILD_LIMITE_CLIENTES_EXTENSAO_DIA ?? 100)
+
+/** Conta a busca na própria transação: a que passa do teto volta atrás e não soma. */
+export async function contarBusca(tx: Tx, usuarioId: string, agora = Date.now()) {
+  const e = await escritorioDoTimesheet(tx)
+  // A janela de um minuto começa na primeira busca dela (`minuto`), não na virada do relógio.
+  const [n] = await tx`
+    insert into extensao_busca (escritorio_id, usuario_id, dia, no_dia, minuto, no_minuto)
+    values (${e.id}, ${usuarioId}, ${diaLocal(agora, e.fuso)}, 1, ${new Date(agora).toISOString()}, 1)
+    on conflict (escritorio_id, usuario_id, dia) do update set
+      no_dia = extensao_busca.no_dia + 1,
+      no_minuto = case when extensao_busca.minuto > excluded.minuto - interval '1 minute' then extensao_busca.no_minuto + 1 else 1 end,
+      minuto = case when extensao_busca.minuto > excluded.minuto - interval '1 minute' then extensao_busca.minuto else excluded.minuto end
+    returning no_dia, no_minuto`
+  if (Number(n.no_minuto) > BUSCAS_POR_MINUTO()) throw new ErroRegra('Muitas buscas seguidas: espere um minuto.', 'LIMITE_TAXA')
+  if (Number(n.no_dia) > BUSCAS_POR_DIA()) throw new ErroRegra('O limite de buscas de hoje foi atingido: escolha o cliente na plataforma.', 'LIMITE_TAXA')
+}
 
 const semAcento = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
