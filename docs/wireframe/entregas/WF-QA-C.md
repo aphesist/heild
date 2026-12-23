@@ -7,7 +7,7 @@
 | Pedido | O que foi feito |
 | --- | --- |
 | Fechar por tela (A-1, A-6 e o que o QA acusa) | A-1: a árvore de Pastas tem a altura do que lista e a pasta só com subpastas mostra os últimos arquivos delas. A-6: no celular, Configurações não parece nem é editável. Ver [QA_INTERFACE.md](../QA_INTERFACE.md), seção 8 |
-| Cenários de volume | `?cenario=<nome>` (antes do `#`) abre o app real com um banco em memória: `nucleo/semente/cenarios/{arquivos,config,app-cliente}.ts`, registrados no `cenario.ts`. Cobre 0 a 200 itens, nomes e valores extremos, árvore funda, armazenamento e conectores em cada estado, cliente com 0 a 50 pendências e documentos |
+| Cenários de volume | `nucleo/semente/cenarios/{arquivos,config,app-cliente}.ts`, em `MODULOS`; abrem como os demais (`cen:<nome>`). Cobrem 0 a 200 itens, nomes e valores extremos, árvore funda, armazenamento (`arm-…`) e conectores (`con-…`) em cada estado, cliente com 0 a 50 pendências e documentos |
 | Edição no lugar | Destinos, pastas do agente, tetos, clientes-piloto, horários e cores se editam no próprio valor. Ver [EDICAO_NO_LUGAR.md](../EDICAO_NO_LUGAR.md) |
 | Scripts antigos | Tabela abaixo |
 | Olhar com os próprios olhos | Prints das rotas do grupo nas cinco larguras, claro e escuro. O que saiu daí: aba ativa fora da faixa, e-mail quebrado no meio, farol de abertura com nomes espremidos, integrante do BPO sem setor, "Resposta de undefined" |
@@ -61,7 +61,7 @@ Sobre os números:
 
 | Arquivo | Mudança |
 | --- | --- |
-| `App.tsx`, `ambiente/loja.tsx`, `nucleo/banco/index.ts`, `nucleo/semente/cenario.ts` | `?cenario=` abre o app com o banco do cenário |
+| `ambiente/loja.tsx`, `nucleo/semente/cenario.ts` | cenários: três linhas em `MODULOS`, o gancho do estado de tela e os eixos `arm-`/`con-` |
 | `components/compostos/abas-segmentadas.tsx` | a faixa rola até a aba ativa |
 | `components/compostos/edite-no-computador.tsx` | a trava do celular não remonta a tela; vale também no "Ver todos"; `data-leitura-livre` marca o que só se olha; os botões travados aparecem apagados (só Configurações usa a trava) |
 | `components/kit/lista-com-teto.tsx` | "Ver todos" funciona na trava e a gaveta a respeita |
@@ -103,5 +103,6 @@ Sobre os números:
 cd app
 npm run build && npx vite preview --port 6100
 node scripts/s09d-volume-e-celular.cjs /tmp/s09d
-# Volume na mão: http://localhost:6100/?cenario=i50.tl.ve#/arquivos/pastas
+# Volume: os mesmos escritórios de cenário do QA das telas
+node scripts/ui-lab-qa.cjs /tmp/cen --frente=telas --filtro='^#/(arquivos|config|app)' --variantes=cen:i50.tl.ve,cen:i3.arm-dropbox.con-captcha
 ```

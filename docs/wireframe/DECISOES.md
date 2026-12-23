@@ -1607,13 +1607,13 @@ Formato de cada registro:
 - **Arquivos compartilhados:** nenhum (usa `ListaComTeto` do kit).
 - **Situação:** proposta.
 
-#### 2026-12-23 · WF-QA-C · `?cenario=` abre as telas reais com um cenário de volume
+#### 2026-12-23 · WF-QA-C · Cenários de volume pelo mecanismo comum, com estado de tela
 
-- **Decisão:** `?cenario=i200.ts.ve` antes do `#` abre o sistema inteiro com o cenário, em banco só de memória (nada é gravado), sobre o escritório de demonstração. Cada módulo diz em `semente/cenarios/<modulo>.ts` o que muda no estado de tela (`usePersistente`) e nas tabelas; eixos próprios entram como `arm-…` e `con-…`.
-- **Por quê:** o cenário do Lab só alimentava o Início e o Painel; Arquivos, Configurações e o app nunca tinham sido vistos com 0 nem com 200 itens. Só com a tela real o QA mede o que a pessoa vê.
-- **Telas e ações:** todas as que usam `usePersistente`.
+- **Decisão:** Arquivos, Configurações e app do cliente entram em `MODULOS` e abrem como os demais, no escritório `esc-cenario:<nome>` (`cen:<nome>` no QA). O `?cenario=` saiu. Como o banco não cobre o estado que vive em `usePersistente`, o módulo diz também o ponto de partida dessas chaves (`comCenarioTela`, pelo id do escritório). Eixos próprios entram no nome: `arm-…` (armazenamento) e `con-…` (conectores).
+- **Por quê:** um mecanismo só para as três trilhas; sem o gancho, as listas dessas telas ficariam com o tamanho da demonstração em qualquer cenário.
+- **Telas e ações:** S09 e S10.
 - **Impacto no plano:** nenhum.
-- **Arquivos compartilhados:** `App.tsx`, `nucleo/banco/index.ts`, `ambiente/loja.tsx` (`usePersistente` passa pelo cenário), `nucleo/semente/cenario.ts`.
+- **Arquivos compartilhados:** `nucleo/semente/cenario.ts` (três linhas em `MODULOS`, o gancho e os eixos `extra`), `ambiente/loja.tsx` (uma linha em `usePersistente`).
 - **Situação:** proposta.
 
 #### 2026-12-23 · WF-QA-C · O que sobrava de edição em gaveta nestas telas

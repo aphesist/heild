@@ -237,7 +237,7 @@ Branch `wf-qa-c`. O que entrou da UI-3 no `wireframe` (X-1, X-2, A-2 a A-5, K-1,
 | --- | --- | --- |
 | A-1 | feito | Pastas: a árvore tem a altura do que lista (rola por dentro quando passa da tela) e a pasta que só tem subpastas mostra os "Últimos nas pastas de dentro", com o caminho de cada arquivo. Abaixo de `lg`, a árvore dá lugar ao seletor "Pasta de" |
 | A-6 | feito | No celular, Configurações é só leitura de verdade: valor sem sublinhado e sem toque, botão e interruptor apagados; o que é só consulta (filtros, "Ver todos", ver arquivos, baixar fatura, ver sessões, simular) e o modo claro/escuro das cores continuam. O teste é o `s09d` |
-| Volume | feito | `?cenario=` abre o app real com 0 a 200 itens, nomes e valores extremos, conectores e armazenamento em cada estado. Toda lista longa do grupo tem teto e "Ver todos" |
+| Volume | feito | `cen:<nome>` abre o app real com 0 a 200 itens, nomes e valores extremos, conectores e armazenamento em cada estado. Toda lista longa do grupo tem teto e "Ver todos" |
 | Edição no lugar | feito | Ver [EDICAO_NO_LUGAR.md](EDICAO_NO_LUGAR.md) |
 
 Defeitos achados no caminho e corrigidos: no celular, sair de Arquivos para Configurações pelo endereço voltava para Recentes; a aba ativa ficava fora da faixa de abas; "Resposta de undefined" em aviso automático do app; cor de atenção do tema diferente da usada de fato; nomes de documento espremidos no farol de abertura; "1 dias"; integrante do BPO sem o nome do setor; faixa "Vendo como" quebrada no celular; Membro sem acesso a Configurações ficando no Início com os botões mortos pela trava; pagamento em lote do app renderizando sem parar; tela travada com o banco cheio.
