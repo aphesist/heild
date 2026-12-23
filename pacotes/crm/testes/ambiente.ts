@@ -5,6 +5,7 @@ import path from 'node:path'
 import { comEscritorio, contextoDeIntegrante, criarProcessos, integranteDoSetor, type ContextoExec, type Envelope, type Sql } from '@heild/processos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { documento, esperar, fornecedorSimulado, pessoa, semear, sqlAdmin, URL_BANCO, type Semente } from '../../integrantes/testes/ambiente.ts'
+import { assinarCartao, assinaturaConfere } from '../../../servidor/src/executor/assinatura.ts'
 import { adaptadorEmailLocal } from '../src/adaptadores/local.ts'
 import { armazemLocal } from '../src/armazem.ts'
 import { processarEntradas, receberWebhook } from '../src/entrada.ts'
@@ -25,6 +26,7 @@ export async function montar(o: { workers?: boolean; /** Com os workers no ar, a
   const relogio = { agora: null as Date | null }
   const segredos: Record<string, string> = { ...SEGREDOS }
   const crm = extensaoCrm({
+    assinatura: { assinar: assinarCartao, confere: assinaturaConfere },
     adaptadores: [...adaptadoresPadrao({ NODE_ENV: 'development' }).filter((a) => a.conector !== 'email_local'), adaptadorEmailLocal(path.join(raiz, 'email'))],
     segredos: segredosDoAmbiente(segredos), armazem: armazemLocal(path.join(raiz, 'arquivos')), buscar: sim.buscar, hosts_internos: ['wa-gateway:3000'], resolver: async () => ['172.20.0.5'], transcrever: o.transcrever,
     agora: () => relogio.agora ?? new Date(), config: { ...RITMO_ZERO, ...o.config }, laco: { mensagens_ms: o.saida_parada ? 3_600_000 : 50, tempos_ms: 300, canais_ms: 300 },
@@ -101,7 +103,7 @@ export async function arquivo(m: Montagem, sql: Sql, s: Semente, bytes: Buffer =
 
 /**
  * Mexe num cartão como quem tem a credencial do banco e desliga os gatilhos: por qualquer outro caminho
- * o banco já recusa. É assim que se confere que o hash pega a troca.
+ * o banco já recusa. É assim que se confere que a assinatura pega a troca.
  */
 export const adulterar = (sql: Sql, cartao_id: string, caminho: string[], valor: unknown) =>
   sql.begin(async (t) => {

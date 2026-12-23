@@ -1,7 +1,7 @@
 export { extensaoCrm, adaptadoresPadrao, criarFilasDoCrm, FILAS_DO_CRM, registrarFilasDoCrm, type FilasRegistradas, type ExtensaoCrm, type OpcoesCrm } from './extensao.ts'
 export { gesEmailTriar } from './triar-email.ts'
 export { receberWebhook, type RespostaWebhook } from './entrada.ts'
-export { cartaoDoCrm, comRequisicao, CONFIG_PADRAO, type ConfigCrm, type DepsCrm, type Requisicao } from './nucleo.ts'
+export { cartaoDoCrm, comRequisicao, CONFIG_PADRAO, type AssinaturaDeCartao, type ConfigCrm, type DepsCrm, type Requisicao } from './nucleo.ts'
 export { segredosDoAmbiente, type PedidoWebhook, type PortaSegredos } from './externo.ts'
 export { armazemLocal, type Armazem } from './armazem.ts'
 export { CONECTORES, type AdaptadorCanal, type Conector } from './adaptadores/contrato.ts'

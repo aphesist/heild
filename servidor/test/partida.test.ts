@@ -57,6 +57,7 @@ describe('a partida fora do ambiente local', () => {
   it.each([
     ['HEILD_DEMONSTRACAO', { HEILD_SEGREDO_TOKEN: sorteado(), HEILD_SEGREDO_CARTAO: sorteado() }],
     ['HEILD_SEGREDO_TOKEN', { HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_CARTAO: sorteado() }],
+    ['HEILD_SEGREDO_CARTAO', { HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_TOKEN: sorteado() }],
   ])('sem %s, não sobe e diz o que falta', async (falta, env) => {
     const r = await subir(env as Record<string, string>)
     await r.parar()

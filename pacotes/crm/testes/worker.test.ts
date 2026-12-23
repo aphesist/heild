@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { PgBoss } from 'pg-boss'
 import postgres from 'postgres'
@@ -42,6 +43,17 @@ afterAll(async () => {
   apagar?.()
 })
 
+it.each([
+  ['com NODE_ENV=production', () => ({ NODE_ENV: 'production', DATABASE_URL: urlDeTeste(BANCO) })],
+  ['com o banco em outra máquina', () => ({ DATABASE_URL: 'postgres://heild@banco.exemplo.invalid/heild' })],
+])('%s, não sobe sem o segredo dos cartões', async (_, extra) => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(HEILD_|NODE_ENV$|VITEST|ANTHROPIC)/.test(k)))
+  const p = spawn(process.execPath, ['--import', 'tsx', 'scripts/worker.ts'], { cwd: raiz, env: { ...env, HEILD_DEMONSTRACAO: '0', HEILD_SEGREDO_TOKEN: randomBytes(32).toString('hex'), ...extra() } })
+  let dito = ''
+  for (const s of [p.stdout, p.stderr]) s.on('data', (b: Buffer) => void (dito += b))
+  expect(await new Promise((r) => p.once('exit', r))).toBe(1)
+  expect(dito).toContain('Defina HEILD_SEGREDO_CARTAO')
+})
 it('carrega as três extensões', () => {
   expect(/Worker no ar \(([^;]+);/.exec(saida)?.[1]?.split(', ')).toEqual(EXTENSOES)
 })

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { criarProcessos, FornecedorDemonstracao, type Processos } from '@heild/processos'
 import { extensaoIntegrantes, instalarIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { extensaoCrm, gesEmailTriar } from '@heild/crm'
+import { assinarCartao, assinaturaConfere } from '../src/executor/assinatura.ts'
 import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
 import { sqlAdmin, sqlApi } from '../src/banco/pg.ts'
@@ -39,7 +40,7 @@ const mensagem = (sessao: string, id: string) =>
 beforeAll(async () => {
   Object.assign(process.env, { HEILD_SEGREDO_WHATSAPP_WEB_WEBHOOK_HMAC: HMAC, HEILD_SEGREDO_WHATSAPP_CLOUD_APP_SECRET: APP_SECRET, HEILD_SEGREDO_WHATSAPP_CLOUD_VERIFY_TOKEN: VERIFICACAO })
   // Instala o esquema da fila (é do worker); aqui ele não roda job nenhum.
-  instalador = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar], extensoes: [extensaoIntegrantes(), extensaoCrm()] })
+  instalador = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar], extensoes: [extensaoIntegrantes(), extensaoCrm({ assinatura: { assinar: assinarCartao, confere: assinaturaConfere } })] })
   proc = await ligarProcessos(sqlApi())
   app = criarApp({ logs: false, relogios: false, processos: proc })
   await instalarIntegrantes(adm as never, ESC, {})

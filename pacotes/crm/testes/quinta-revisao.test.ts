@@ -82,7 +82,7 @@ describe('N1. o cartão pendente e a conversa que mudou de cliente', () => {
     await drenar(m, c.esc, c.id)
     expect(enviadas(de)).toHaveLength(1)
   })
-  it('o cliente do cartão está dentro do hash', async () => {
+  it('o cliente do cartão está dentro da assinatura', async () => {
     const c = await cenario()
     const { cv } = await conversa(c)
     const r = (await m.registro.chamar(await comoIntegrante(m, c.esc), 'conversa.responder', { conversa_id: cv.id, texto: 'Olá' })) as any

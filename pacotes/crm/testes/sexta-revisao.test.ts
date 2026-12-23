@@ -387,7 +387,7 @@ describe('9 e 10. o cartão do modelo', () => {
     await drenar(m, c.esc, c.id)
     expect(textos(de).slice(0, 4)).toEqual(mostrados.slice(0, 4))
   })
-  it('o texto está dentro do hash, e o modelo que mudou pede outro cartão', async () => {
+  it('o texto está dentro da assinatura, e o modelo que mudou pede outro cartão', async () => {
     const c = await cenario()
     const { cv } = await conversa(c)
     const mod = await modelo(c)

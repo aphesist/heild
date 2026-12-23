@@ -15,6 +15,7 @@ import {
 import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { extensaoCrm, gesEmailTriar, type ExtensaoCrm } from '@heild/crm'
+import { assinarCartao, assinaturaConfere } from './executor/assinatura.ts'
 import type { Sql, Tx } from './banco/pg.ts'
 import { config } from './config.ts'
 import { operacoes } from './executor/operacoes.ts'
@@ -45,6 +46,9 @@ for (const o of ligacao.operacoes) {
 /** Nomes das operações de processo (a rota responde 202 `em_execucao`). */
 export const operacoesDeProcesso = new Set(ligacao.ferramentas.map((f) => f.nome))
 
+/** O cartão do CRM é assinado e conferido pela mesma função dos cartões do executor. */
+const assinatura = { assinar: assinarCartao, confere: assinaturaConfere }
+
 /** A extensão do CRM de cada processo ligado: a rota precisa dela para o cartão e o webhook. */
 const crms = new WeakMap<Processos, ExtensaoCrm>()
 export const crmDe = (p: Processos | null): ExtensaoCrm | null => (p ? (crms.get(p) ?? null) : null)
@@ -54,7 +58,7 @@ export const crmDe = (p: Processos | null): ExtensaoCrm | null => (p ? (crms.get
  * `npm run worker -w @heild/processos`, é o dono do esquema da fila e roda os passos).
  */
 export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Processos> {
-  const crm = extensaoCrm()
+  const crm = extensaoCrm({ assinatura })
   const p = await criarProcessos({
     url,
     sql: sql as never,
@@ -104,6 +108,6 @@ export { envelopeParaHttp }
 export function definicoesDoMotor(): DefinicaoFerramenta[] {
   const vazio = null as never
   const base = { sql: vazio, boss: vazio, eventos: vazio, motor: vazio, registro: vazio, fornecedor: new FornecedorDemonstracao(), modelos: configDemonstracao, modo: 'api' } as unknown as BaseExtensao
-  const extensoes = [extensaoIntegrantes(), extensaoCrm(), extensaoConectoresAbertos()]
+  const extensoes = [extensaoIntegrantes(), extensaoCrm({ assinatura }), extensaoConectoresAbertos()]
   return [...ferramentasDoMotor(vazio, vazio, vazio), ...extensoes.flatMap((x) => x.ferramentas?.(base) ?? [])]
 }

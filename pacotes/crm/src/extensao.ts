@@ -26,7 +26,7 @@ import { metaEmailRegistrar, triarEmail } from './triar-email.ts'
  * ferramentas, as filas, os consumidores e os laços de entrada e saída. Nada de porta nova além do
  * webhook, que a API serve com `receberWebhook`.
  */
-export interface OpcoesCrm extends Partial<Pick<DepsCrm, 'segredos' | 'armazem' | 'buscar' | 'hosts_internos' | 'resolver' | 'agora' | 'transcrever'>> {
+export interface OpcoesCrm extends Pick<DepsCrm, 'assinatura'>, Partial<Pick<DepsCrm, 'segredos' | 'armazem' | 'buscar' | 'hosts_internos' | 'resolver' | 'agora' | 'transcrever'>> {
   adaptadores?: AdaptadorCanal[]
   config?: Partial<ConfigCrm>
   /** De quanto em quanto tempo cada laço roda (ms). */
@@ -145,7 +145,7 @@ export async function registrarFilasDoCrm(boss: DepsCrm['boss'], d: DepsCrm, o: 
   }
 }
 
-export function extensaoCrm(o: OpcoesCrm = {}): ExtensaoCrm {
+export function extensaoCrm(o: OpcoesCrm): ExtensaoCrm {
   let ferramentas = new Map<string, FerramentaCrm>()
   let registradas: FilasRegistradas | null = null
 
@@ -155,7 +155,7 @@ export function extensaoCrm(o: OpcoesCrm = {}): ExtensaoCrm {
     metas: [metaEmailRegistrar],
     ferramentas: (b: BaseExtensao): DefinicaoFerramenta[] => {
       const d: DepsCrm = {
-        sql: b.sql, boss: b.boss, eventos: b.eventos, motor: b.motor,
+        assinatura: o.assinatura, sql: b.sql, boss: b.boss, eventos: b.eventos, motor: b.motor,
         adaptadores: new Map((o.adaptadores ?? adaptadoresPadrao()).map((a) => [a.conector as Conector, a])),
         segredos: o.segredos ?? segredosDoAmbiente(), armazem: o.armazem ?? armazemLocal(), buscar: o.buscar, hosts_internos: o.hosts_internos, resolver: o.resolver, transcrever: o.transcrever, agora: o.agora ?? (() => new Date()), config: { ...CONFIG_PADRAO, ...o.config },
       }

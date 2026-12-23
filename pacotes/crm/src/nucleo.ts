@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { randomUUID } from 'node:crypto'
 import type { PgBoss } from 'pg-boss'
 import { z } from 'zod'
 import { motivoParaNaoDecidir, type CartaoADecidir } from '@heild/dominio'
@@ -78,8 +79,18 @@ export const CONFIG_PADRAO: ConfigCrm = {
   alerta_sem_prova_min: 5,
 }
 
+/**
+ * A assinatura do cartão, com o segredo do servidor (`servidor/src/executor/assinatura.ts`). Entra por
+ * aqui porque o pacote não lê a configuração da API; quem assina e quem decide têm de usar a mesma.
+ */
+export interface AssinaturaDeCartao {
+  assinar: (escritorio_id: string, cartao: Record<string, unknown>) => string
+  confere: (escritorio_id: string, cartao: Record<string, unknown>) => boolean
+}
+
 export interface DepsCrm {
   sql: Sql
+  assinatura: AssinaturaDeCartao
   boss: PgBoss
   eventos: PortaEventos
   motor: Motor
@@ -164,14 +175,14 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   pedido?: string
   /** O integrante pode agir sem cartão? (categoria de envio automática). Nega com erro se desligada. */
   dispensa_cartao?: (tx: Tx, e: z.output<E>, s: S) => Promise<boolean>
-  /** O que o sistema escolheu e o cartão mostrou: fica nele, dentro do hash, e é isso que sai. */
+  /** O que o sistema escolheu e o cartão mostrou: fica nele, dentro da assinatura, e é isso que sai. */
   congelar?: (e: z.output<E>, s: S) => Record<string, string>
   quem_aprova?: (s: S) => { responsavel_id: string | null; setor_id: string | null }
   fora?: (e: z.output<E>, ctx: ContextoExec, s: S) => Promise<R>
   executar: (a: Acao<z.output<E>, S, R>) => Promise<unknown>
 }
 
-/** Para quem o cartão foi pedido e com que dados: fica nos argumentos dele, dentro do hash. */
+/** Para quem o cartão foi pedido e com que dados: fica nos argumentos dele, dentro da assinatura. */
 export interface ParaQuem {
   cliente_id: string | null
   cliente_certo: boolean
@@ -326,16 +337,18 @@ async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferrament
   let pode = await aprovadores(tx, { ...p, dono_id: dono })
   if (!pode.length) pode = await aprovadores(tx, { responsavel_id: null, setor_id: p.setor_id, dono_id: dono })
   if (!pode.length) throw new ErroRegra('SEM_APROVADOR', 'Não há ninguém ativo para aprovar neste setor.')
-  // De que setor e cliente é o cartão decide quem o lê, e fica dentro do hash.
+  // De que setor e cliente é o cartão decide quem o lê, e fica dentro da assinatura.
   const alvo = { setor_id: p.alvo.setor_id ?? null, cliente_id: p.alvo.cliente_id ?? null }
   const argumentos = { crm: p.ferramenta, alvo, entrada: p.entrada, para: p.para }
   // `extras` repete o setor e o cliente porque é onde a tela os lê (BE-SYNC.md, seção 6); quem decide a leitura é `argumentos.alvo`.
-  const [c] = await tx`
-    insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em, extras)
-    values (${ctx.escritorio_id}, ${p.ferramenta}, ${tx.json(argumentos as never)}, ${hashDe(argumentos)}, ${p.resumo}, 'integrante', ${idDoAtor(ctx.ator)}, ${dono}, ${pode}, 'pendente', now() + make_interval(hours => ${HORAS_CARTAO}), ${tx.json({ setor: alvo.setor_id, cliente_id: alvo.cliente_id })})
-    returning id, expira_em`
-  await d.eventos.gravar(tx, ctx, { nome: p.ferramenta, ferramenta: p.ferramenta, nivel: p.nivel, resultado: 'aguardando_aprovacao', texto: `Pediu aprovação: ${p.pedido ?? p.resumo}`, cliente_id: alvo.cliente_id, setor: alvo.setor_id, resultado_ref: c!.id, aprovacao_id: c!.id })
-  return { resultado: 'aguardando_aprovacao', cartao_id: c!.id, resumo_humano: p.resumo, expira_em: new Date(c!.expira_em).toISOString() }
+  const [v] = await tx`select now() + make_interval(hours => ${HORAS_CARTAO}) as expira_em`
+  // A assinatura cobre o id e o prazo: os dois são escolhidos antes de gravar.
+  const c = { id: randomUUID(), ferramenta: p.ferramenta, argumentos, pedido_por_tipo: 'integrante', pedido_por_id: idDoAtor(ctx.ator), usuario_dono_id: dono, pode_aprovar: pode, expira_em: new Date(v!.expira_em).toISOString() }
+  await tx`
+    insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em, extras)
+    values (${ctx.escritorio_id}, ${c.id}, ${c.ferramenta}, ${tx.json(argumentos as never)}, ${d.assinatura.assinar(ctx.escritorio_id, c)}, ${p.resumo}, ${c.pedido_por_tipo}, ${c.pedido_por_id}, ${dono}, ${pode}, 'pendente', ${c.expira_em}, ${tx.json({ setor: alvo.setor_id, cliente_id: alvo.cliente_id })})`
+  await d.eventos.gravar(tx, ctx, { nome: p.ferramenta, ferramenta: p.ferramenta, nivel: p.nivel, resultado: 'aguardando_aprovacao', texto: `Pediu aprovação: ${p.pedido ?? p.resumo}`, cliente_id: alvo.cliente_id, setor: alvo.setor_id, resultado_ref: c.id, aprovacao_id: c.id })
+  return { resultado: 'aguardando_aprovacao', cartao_id: c.id, resumo_humano: p.resumo, expira_em: c.expira_em }
 }
 
 /** O cartão é do CRM? (a rota `aprovacao.decidir` pergunta antes de escolher quem decide) */
@@ -373,7 +386,16 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
     }
     if (c.expira_em && new Date(c.expira_em) < d.agora()) throw new ErroRegra('CARTAO_EXPIRADO', 'Este cartão expirou.')
     const args = c.argumentos as { crm: string; alvo: { setor_id: string | null; cliente_id: string | null }; entrada: Record<string, unknown>; para: ParaQuem }
-    if (hashDe(args) !== c.argumentos_hash) throw new ErroRegra('CARTAO_ALTERADO', 'O conteúdo do cartão não confere com o que foi pedido.')
+    // O `Date` do banco vira texto com os milissegundos, como foi assinado.
+    if (!d.assinatura.confere(ctx.escritorio_id, { ...c, expira_em: c.expira_em && new Date(c.expira_em).toISOString() })) {
+      console.error(JSON.stringify({ nivel: 'seguranca', modulo: 'crm', codigo: 'CARTAO_SEM_ASSINATURA', escritorio_id: ctx.escritorio_id, cartao_id: c.id, quem: pessoa.usuario_id, decisao: p.decisao }))
+      if (p.decisao !== 'recusar') throw new ErroRegra('CARTAO_ALTERADO', 'O cartão não confere com a assinatura do servidor: não executo. Recuse e peça de novo.')
+      // Quem está na lista tira da fila o que não vale, e nada do que o cartão guarda é lido.
+      const dados = { cartao_id: c.id, status: 'recusado', resultado: null }
+      await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'recusado', decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${p.comentario ?? null}, resposta = ${tx.json(dados)} where id = ${c.id}`)
+      await d.eventos.gravar(tx, ctx, { nome: 'aprovacao.decidir', ferramenta: 'aprovacao.decidir', nivel: 'executar', resultado: 'recusado', texto: `${nomeDoAtor(ctx.ator)} recusou um cartão que não confere com a assinatura do servidor`, aprovacao_id: c.id, resultado_ref: c.id })
+      return { resultado: 'ok', dados }
+    }
     const entrada = { ...args.entrada, ...p.argumentos_editados }
     const troca = campoNaoEditavel(args.entrada, entrada, EDITAVEIS)
     if (troca !== null) throw new ErroRegra('CAMPO_NAO_EDITAVEL', `No cartão só dá para mudar o texto e as variáveis (${troca} não muda). Recuse e peça outro.`, `argumentos_editados.${troca}`)

@@ -29,7 +29,7 @@ const email = async (c: C) => {
 }
 
 describe('o cartão diz de que setor e cliente é', () => {
-  it.each(['conversa.responder', 'mensagem.enviar_modelo', 'email.enviar'])('%s: no cartão, dentro do hash, e na trilha, que não leva o texto da mensagem', async (nome) => {
+  it.each(['conversa.responder', 'mensagem.enviar_modelo', 'email.enviar'])('%s: no cartão, dentro da assinatura, e na trilha, que não leva o texto da mensagem', async (nome) => {
     const c = await cenario()
     const modelo_id = (await ok(m, c.esc, 'u-gestora', 'modelo_mensagem.salvar', { setor: 'gestao_atendimento', nome: 'Aviso', textos: [`${SEGREDO}.`] })).modelo_id
     const entrada = {
