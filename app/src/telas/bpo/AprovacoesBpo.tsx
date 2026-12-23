@@ -14,6 +14,7 @@ import type { BpoConta, BpoLote } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import { eventoBpo, repos } from '@/nucleo/repositorios'
 import { irParaPagina } from '@/nucleo/rotas'
+import { noDiaDoRegistro } from '../financeiro/dominio'
 import { SeloTitular } from '../financeiro/pecas'
 import { BotaoErp, brl, CabecalhoBpo, Caixa, Colunas, Numero, PaginaBpo, Regra, TituloBloco, type PropsBpo, ListaRolavel, MostrarMais } from './comum'
 import { aprovadoresPara, dataCurta, dataHora, diasAte, hora, hojeBpo, quando, rotuloModoPagamento, useBpo, useConfigBpo, type EmpresaVista } from './dados'
@@ -527,7 +528,7 @@ function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVis
   }
   return (
     <Caixa className={cn(l.situacao === 'expirado' && 'opacity-90')}>
-      <TituloBloco descricao={`${mostrarEmpresa ? `${e.nome} · ` : ''}${aberto ? `expira ${quando(l.expira_em.slice(0, 10))} ${hora(l.expira_em)}` : `enviado ${dataHora(l.criado_em)}`}`}>{l.titulo}</TituloBloco>
+      <TituloBloco descricao={`${mostrarEmpresa ? `${e.nome} · ` : ''}${aberto ? `expira ${quando(l.expira_em.slice(0, 10))} ${hora(l.expira_em)}` : `enviado ${dataHora(noDiaDoRegistro(l.criado_em))}`}`}>{l.titulo}</TituloBloco>
       <div className="flex flex-wrap gap-1.5">
         <Badge className="w-fit" variant={l.situacao === 'recusado' || l.situacao === 'expirado' ? 'erro' : l.situacao === 'aprovado' || l.situacao === 'liberado' ? 'sucesso' : 'destaque'}>
           {rotulo}
@@ -700,7 +701,7 @@ function TrilhaLote({ l, e, onFechar }: { l: BpoLote; e: EmpresaVista; onFechar:
                 <li key={ev.id} className="flex flex-col">
                   <span>{ev.texto}</span>
                   <span className="text-muted-foreground text-xs">
-                    {ev.ator_nome ?? 'sistema'} · {dataHora(ev.criado_em)} · {ev.ferramenta} · #{h}
+                    {ev.ator_nome ?? 'sistema'} · {dataHora(noDiaDoRegistro(ev.criado_em))} · {ev.ferramenta} · #{h}
                   </span>
                 </li>
               )

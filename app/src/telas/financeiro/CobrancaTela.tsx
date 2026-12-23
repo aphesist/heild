@@ -16,7 +16,7 @@ import { linhasDoMes } from './cartoes'
 import { brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural, SeloSituacao } from './comum'
 import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
-import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias } from './dominio'
+import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro } from './dominio'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 
@@ -440,7 +440,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
         <ol className="flex flex-col gap-1 text-sm">
           {[...c.historico].reverse().map((h, i) => (
             <li key={i} className="flex gap-2">
-              <span className="text-muted-foreground w-12 shrink-0 text-xs tabular-nums">{h.quando.length > 10 ? dataCurta(h.quando.slice(0, 10)) : h.quando}</span>
+              <span className="text-muted-foreground w-12 shrink-0 text-xs tabular-nums">{h.quando.length > 10 ? dataCurta(noDiaDoRegistro(h.quando).slice(0, 10)) : h.quando}</span>
               <span className="min-w-0">{h.texto}</span>
             </li>
           ))}

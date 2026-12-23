@@ -26,6 +26,11 @@ Branch `wf-qa-b`, a partir do `wireframe`, com o `wf-qa-a` junto (seletor de hor
 - Alçadas, NFS-e do escritório e contrato entre escritórios saíram da gaveta. Nenhum botão "Editar" nas 16 abas.
 - "Paralelo até" pode ser limpo ("Fora do paralelo").
 
+### Data e CNPJ
+
+- **Prova de data:** com o relógio do navegador em 15/06/2027, as 33 telas do grupo mostram o mesmo que em 18/11/2026 (texto, campos e barras). Registro novo guarda a hora real e aparece "hoje" (`noDiaDoRegistro`, em `financeiro/dominio.ts`). Rotas e teste em `app/scripts/lib/prova-de-data-bpo-fin.cjs`, para o `prova-de-data.cjs` da onda.
+- **CNPJ alfanumérico:** "Novo contratante", "Importar empresas", "Pôr empresa no BPO" e fornecedor usam `nucleo/cnpj.ts`. Os dígitos verificadores passam a ser conferidos na entrada; o cadastro antigo casa por `mesmoCnpj`. Fornecedor com CNPJ de três letras deixou de ser tomado por pessoa física.
+
 ## Arquivos compartilhados
 
 | Arquivo | O que mudou |
@@ -47,6 +52,8 @@ A mudança no `ui-lab-qa.cjs` aumenta o que ele enxerga em **todos** os grupos: 
 - `BarraUso` deixa o valor quebrar no meio quando o rótulo é longo.
 - **Conflito com o `wf-qa-a`:** os dois mexeram no `ui-lab-qa.cjs`. Fica a gravação de lá (`semFoto`, com a segunda tentativa) no lugar da minha (`semPrint`), e as duas coisas no laço das telas: o `fotografar` com a medição da página aberta e o nome da rota com `#passo`.
 
+- **Colunas desalinhadas (`ListaColunas`):** Contratos, Cobranças e as listas do BPO não usam esse componente; o conserto da WF-QA-A não muda estas telas.
+
 ## Testes
 
 | Verificação | Resultado |
@@ -57,9 +64,10 @@ A mudança no `ui-lab-qa.cjs` aumenta o que ele enxerga em **todos** os grupos: 
 | `qa-interface.cjs` | 109 antes (soma das quatro larguras), 0 depois; parte da queda é da régua (seção 8) |
 | `qa-edicao.cjs` | 258 casos, 0 falhas |
 | `qa-financeiro-bpo.cjs` (novo) | passa |
+| `lib/prova-de-data-bpo-fin.cjs` (novo) | 33 telas, 0 diferenças |
 | `fundacao-fumaca`, `s01` a `s08`, `s06b`, `s08a` a `s08d`, `s09b`, `s10` | passam |
 | `s09-arquivos-config` | passa no dia real, com a validade de convite pelo relógio da demonstração que veio do `wireframe` |
 
 O `qa-financeiro-bpo.cjs` cobre: vazio explicado em todas as abas, escritório sem contratos, 200 itens com teto de página, trabalhos simulados que terminam uma vez só, edição no lugar gravada e recusada com motivo, celular, formulários que não acusam ao abrir e resposta do contato no WhatsApp.
 
-A suíte rodou ao longo dos últimos acertos. Depois do último (`AprovacoesBpo.tsx`), repeti build, telas do grupo (claro, escuro, membro e 1 item), `qa-financeiro-bpo`, `s08` e `s08c`. Com o `wireframe` juntado, repeti build, `s07`, `s09`, `fundacao-fumaca` e `qa-financeiro-bpo`.
+Depois da última mudança, com o `wireframe` juntado, repeti o build, a suíte inteira, `qa-financeiro-bpo`, a prova de data e as telas do grupo no escritório completo. As outras variantes e os cenários são da rodada anterior a ela.

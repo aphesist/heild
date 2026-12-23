@@ -16,6 +16,8 @@ import { agora, eventoBpo, repos } from '@/nucleo/repositorios'
 import { ErroServico, servicos } from '@/servicos'
 import { BancosEmpresa, FornecedoresEmpresa } from './BancosFornecedores'
 import { BotaoErp, brl, plural, Propriedade, SeloAudit, SeloErp, TituloBloco } from './comum'
+import { cnpjValido, formatarCnpj, mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
+import { noDiaDoRegistro } from '../financeiro/dominio'
 import { agoraBpo, contaAberta, dataCurta, dataHora, hojeBpo, quando, rotuloModoErp, rotuloModoPagamento, rotuloSituacaoPerfil, useEmpresaBpo, type EmpresaVista } from './dados'
 import { ImplantacaoBpo, passosImplantacao, SaidaBpo } from './ImplantacaoBpo'
 import { textoCaptura, usePedirBpo } from './integrantes'
@@ -453,7 +455,7 @@ export function HistoricoEmpresa({ clienteId }: { clienteId: string }) {
       <ol className="flex flex-col gap-1.5 text-sm" aria-label="Histórico da empresa">
         {visiveis.map((ev) => (
           <li key={ev.id} className="flex gap-3">
-            <span className="text-muted-foreground w-24 shrink-0 text-xs tabular-nums">{dataHora(ev.criado_em)}</span>
+            <span className="text-muted-foreground w-24 shrink-0 text-xs tabular-nums">{dataHora(noDiaDoRegistro(ev.criado_em))}</span>
             <span className="min-w-0 flex-1">
               {ev.texto}
               {ev.ator_nome && <span className="text-muted-foreground"> · {ev.ator_nome}</span>}
@@ -533,9 +535,21 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
   }, [aberta, inicial])
   const novo = r.cliente === '' || r.cliente === '_novo'
   const erroNome = novo && !r.nome.trim() ? 'Informe a razão social.' : undefined
-  const doc = r.documento.replace(/\D/g, '')
-  const duplicado = novo && doc.length >= 11 ? tCliente.find((c) => c.documento.replace(/\D/g, '') === doc) : undefined
-  const erroDoc = novo && !r.documento.trim() ? 'Informe o CNPJ.' : novo && doc.length !== 14 && doc.length !== 11 ? 'CNPJ com 14 dígitos (ou CPF com 11).' : duplicado ? `Já cadastrado: ${duplicado.codigo} · ${duplicado.nome}. Escolha na lista acima (o cadastro é um só).` : undefined
+  // CNPJ pela regra única (numérico ou alfanumérico); o que não é CNPJ pode ser um CPF.
+  const cpf = (x: string) => (normalizarCnpj(x) || /[a-z]/i.test(x) ? '' : x.replace(/\D/g, ''))
+  const ehCpf = cpf(r.documento).length === 11
+  const duplicado = novo ? tCliente.find((c) => mesmoCnpj(c.documento, r.documento) || (ehCpf && cpf(c.documento) === cpf(r.documento))) : undefined
+  const erroDoc = !novo
+    ? undefined
+    : !r.documento.trim()
+      ? 'Informe o CNPJ.'
+      : duplicado
+        ? `Já cadastrado: ${duplicado.codigo} · ${duplicado.nome}. Escolha na lista acima (o cadastro é um só).`
+        : ehCpf || cnpjValido(r.documento)
+          ? undefined
+          : normalizarCnpj(r.documento)
+            ? 'Os dígitos verificadores do CNPJ não conferem.'
+            : 'CNPJ com 14 letras e números (ou CPF com 11 dígitos).'
   const analista = r.analista || equipe.find((u) => u.papel !== 'administrador')?.nome || equipe[0]?.nome || ''
   const responsavel = r.responsavel || equipe.find((u) => u.vinculos.some((v) => v.setor === 'bpo_financeiro' && v.modo === 'gestao'))?.nome || equipe[0]?.nome || ''
   return (
@@ -550,7 +564,7 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
         const id = executar(() => {
           let clienteId = r.cliente
           if (novo) {
-            const c = repos.clientes.criar({ tipo: 'pj', codigo: String(800 + tCliente.length), documento: r.documento.trim(), nome: r.nome.trim(), estado_ciclo: 'em_implantacao', estado_ciclo_desde: hojeBpo, regime: 'simples' as Regime, servicos_contratados: ['bpo'], extras: { servicos_definidos: true } }, { texto: `Cadastrou ${r.nome.trim()} para o BPO` })
+            const c = repos.clientes.criar({ tipo: 'pj', codigo: String(800 + tCliente.length), documento: formatarCnpj(r.documento), nome: r.nome.trim(), estado_ciclo: 'em_implantacao', estado_ciclo_desde: hojeBpo, regime: 'simples' as Regime, servicos_contratados: ['bpo'], extras: { servicos_definidos: true } }, { texto: `Cadastrou ${r.nome.trim()} para o BPO` })
             clienteId = c.id
           } else {
             const c = banco.obter('cliente', clienteId)!

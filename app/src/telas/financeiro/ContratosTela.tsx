@@ -16,7 +16,7 @@ import { carteiraAgregada } from '@/nucleo/semente/s07'
 import { servicos as apis } from '@/servicos'
 import { BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, ModaisConfig, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { useFin, useIntegranteFin, usePodeFin, type ContratoTela, type Fin } from './dados'
-import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, proximaCompetencia, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloMeio, servicos, somarDias } from './dominio'
+import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, proximaCompetencia, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloMeio, servicos, somarDias, noDiaDoRegistro } from './dominio'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 const rotuloContrato: Record<ContratoHonorarios['situacao'], string> = { rascunho: 'rascunho', aguardando_assinatura: 'aguardando assinatura', ativo: 'vigente', suspenso: 'suspenso', encerrado: 'encerrado', cancelado: 'cancelado' }
@@ -480,7 +480,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
         <ol className="flex flex-col gap-1.5 text-sm">
           {linha.map((e) => (
             <li key={e.id} className="flex gap-2">
-              <span className="text-muted-foreground w-20 shrink-0 text-xs tabular-nums">{new Date(e.criado_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</span>
+              <span className="text-muted-foreground w-20 shrink-0 text-xs tabular-nums">{dataCurta(noDiaDoRegistro(e.criado_em).slice(0, 10))}</span>
               <span className="min-w-0">{e.texto}</span>
             </li>
           ))}

@@ -1,3 +1,4 @@
+import { formatarCnpj } from '@/nucleo/cnpj'
 import { BankIcon, CheckCircleIcon, PlusIcon, ShieldWarningIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useSessao } from '@/ambiente/sessao'
@@ -203,7 +204,7 @@ function NovoFornecedor({ aberta, e, onFechar, executar }: { aberta: boolean; e:
       acao="Cadastrar"
       acaoDesabilitada={!!erroNome}
       onAcao={() => {
-        const ok = executar(() => repos.bpo.fornecedores.criar({ cliente_id: e.clienteId, nome: r.nome.trim(), documento: r.documento.trim() || undefined, risco: 'novo', banco: 'a confirmar por segundo canal' }, { texto: `Cadastrou o fornecedor ${r.nome.trim()} de ${e.nome}` }), { sucesso: `${r.nome.trim()} cadastrado: confirme os dados bancários` })
+        const ok = executar(() => repos.bpo.fornecedores.criar({ cliente_id: e.clienteId, nome: r.nome.trim(), documento: formatarCnpj(r.documento) || undefined, risco: 'novo', banco: 'a confirmar por segundo canal' }, { texto: `Cadastrou o fornecedor ${r.nome.trim()} de ${e.nome}` }), { sucesso: `${r.nome.trim()} cadastrado: confirme os dados bancários` })
         if (ok) {
           setR({ nome: '', documento: '' })
           onFechar()

@@ -1,9 +1,10 @@
 // WF-QA-B · Financeiro e BPO em todos os estados: o que a passada de interface prometeu, conferido sobre
-// o banco. Sete contextos em paralelo, cada um com o seu banco (cerca de um minuto):
+// o banco. Nove contextos em paralelo, cada um com o seu banco (cerca de um minuto):
 //   vazio     escritório de cenário sem itens: toda aba explica o vazio, sem "NaN", "undefined" nem data inválida;
 //   novo      escritório sem contrato: o Fluxo de caixa explica a projeção vazia;
 //   volume    200 itens: a página tem teto (listas rolam por dentro), "Mostrar mais" anda de 12 em 12;
 //   parado    50 itens e ninguém mexendo: cada trabalho simulado termina uma vez, sem gravar para sempre;
+//   cnpj      numérico e alfanumérico, conferido pelos dígitos e casado com o cadastro em qualquer pontuação;
 //   edição    contrato entre escritórios, alçadas e paralelo editados no lugar, gravados e recusados com motivo;
 //             nenhum botão "Editar" nas abas do Financeiro e do BPO;
 //   toque     no celular, lista que cabe inteira não rola à toa; e a resposta do contato no WhatsApp não vira erro.
@@ -192,6 +193,36 @@ async function formularios(p) {
   }
 }
 
+/** CNPJ alfanumérico (em vigor desde julho de 2026): aceito com ou sem pontuação, conferido pelos dígitos e guardado formatado. */
+async function cnpj(p) {
+  await ir(p, '#/bpo/carteira?cliente=todos')
+  await p.getByRole('button', { name: 'Pôr empresa no BPO' }).first().click()
+  const ficha = p.getByRole('dialog')
+  const campo = ficha.getByLabel('CNPJ')
+  await campo.fill('12.ABC.345/01DE-34')
+  ok(await ate(async () => (await ficha.getByText('Os dígitos verificadores do CNPJ não conferem.').count()) > 0), 'cnpj: dígito verificador errado é acusado')
+  await campo.fill('12.ABC.345/01DE-35')
+  ok(await ate(async () => (await ficha.getByText(/CNPJ (com|não)|não conferem/).count()) === 0), 'cnpj: 12.ABC.345/01DE-35 é aceito na empresa nova')
+  await ficha.getByLabel('Razão social').fill('Alfanumérica Ltda')
+  await campo.fill('12abc34501de35')
+  await ficha.getByRole('button', { name: 'Começar a implantação' }).click()
+  await espera(p, 900)
+  await p.reload() // O app abre a ficha da empresa criada; volta à carteira.
+  await ir(p, '#/bpo/carteira?cliente=todos')
+  await p.getByRole('button', { name: 'Pôr empresa no BPO' }).first().click()
+  await p.getByRole('dialog').getByLabel('CNPJ').fill('12.ABC.345/01DE-35')
+  ok(await ate(async () => (await p.getByRole('dialog').getByText(/Já cadastrado: .*Alfanumérica/).count()) > 0), 'cnpj: digitado sem pontuação e em minúsculas, é o mesmo cadastro')
+  await p.keyboard.press('Escape')
+  await ir(p, '#/bpo/visao')
+  await p.getByRole('radio', { name: 'Contratantes' }).first().click()
+  await p.getByRole('button', { name: 'Novo contratante' }).first().click()
+  const novo = p.getByRole('dialog')
+  await novo.getByLabel('CNPJ').fill('12.ABC.345/01DE-3')
+  ok(await ate(async () => (await novo.getByText(/CNPJ incompleto/).count()) > 0), 'cnpj: contratante com CNPJ incompleto é acusado')
+  await novo.getByLabel('CNPJ').fill('12.ABC.345/01DE-35')
+  ok(await ate(async () => (await novo.getByText(/CNPJ incompleto|não conferem/).count()) === 0), 'cnpj: contratante aceita o alfanumérico')
+}
+
 /** O contato responde no WhatsApp: a conversa muda de situação sem aviso de permissão na tela. */
 async function resposta(p) {
   await ir(p, '#/bpo/aprovacoes?cliente=c2')
@@ -210,6 +241,7 @@ async function resposta(p) {
     contexto(b, 'parado', { cenario: 'i50' }, parado),
     contexto(b, 'parado', { cenario: 'i15.ts.oa' }, parado),
     contexto(b, 'edicao', {}, edicao),
+    contexto(b, 'cnpj', {}, cnpj),
     contexto(b, 'celular', { viewport: { width: 390, height: 844 }, toque: true }, async (p) => {
       await celular(p)
       await formularios(p)

@@ -6,6 +6,7 @@ import { EstadoErro, SeloDemonstracao, useAcao, useConfirmar, ValorEditavel } fr
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
+import { agoraDemo } from '@/dados/timesheet-tempo'
 import { cn } from '@/lib/utils'
 import { banco as bancoDeDados } from '@/nucleo/banco'
 import type { PassoRegua, PoliticaFinanceira } from '@/nucleo/modelo/financeiro'
@@ -407,10 +408,10 @@ export function ConectarConta({ onFechar, renovar }: Fechar & { renovar?: string
   }
   const concluir = () => {
     const ate = '2027-11-18'
-    if (conta) executar(() => repos.contasBancarias.atualizar(conta.id, { situacao: 'ativa', consentimento_ate: ate, saldo_em: new Date().toISOString() }, { texto: `Consentimento Open Finance de ${conta.nome} renovado até ${dataCurta(ate)}/2027` }), { sucesso: `${conta.nome}: consentimento renovado por 12 meses.` })
+    if (conta) executar(() => repos.contasBancarias.atualizar(conta.id, { situacao: 'ativa', consentimento_ate: ate, saldo_em: agoraDemo() }, { texto: `Consentimento Open Finance de ${conta.nome} renovado até ${dataCurta(ate)}/2027` }), { sucesso: `${conta.nome}: consentimento renovado por 12 meses.` })
     else
       for (const c of contas)
-        executar(() => repos.contasBancarias.criar({ titular_tipo: 'escritorio', nome: `${banco} ${c === 'cartão empresarial' ? 'Cartão' : 'PJ'}`, banco, tipo: c === 'cartão empresarial' ? 'cartao' : 'corrente', conta_mascarada: '•••' + String(Math.floor(Math.random() * 900) + 100), origem: 'open_finance', saldo: c === 'cartão empresarial' ? -1240 : 12_480, saldo_em: new Date().toISOString(), situacao: 'ativa', consentimento_ate: ate }), { sucesso: `${banco} conectado: os últimos 90 dias de extrato entram para conciliar.` })
+        executar(() => repos.contasBancarias.criar({ titular_tipo: 'escritorio', nome: `${banco} ${c === 'cartão empresarial' ? 'Cartão' : 'PJ'}`, banco, tipo: c === 'cartão empresarial' ? 'cartao' : 'corrente', conta_mascarada: '•••' + String(Math.floor(Math.random() * 900) + 100), origem: 'open_finance', saldo: c === 'cartão empresarial' ? -1240 : 12_480, saldo_em: agoraDemo(), situacao: 'ativa', consentimento_ate: ate }), { sucesso: `${banco} conectado: os últimos 90 dias de extrato entram para conciliar.` })
     onFechar()
   }
   return (

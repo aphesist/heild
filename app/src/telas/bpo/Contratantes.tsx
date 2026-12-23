@@ -13,6 +13,8 @@ import { useTabela } from '@/nucleo/react'
 import { ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
 import { temas } from '@/theme/temas'
 import { brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Propriedade, Regra, TituloBloco, ListaRolavel, pct, plural } from './comum'
+import { cnpjValido, formatarCnpj, mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
+import { noDiaDoRegistro } from '../financeiro/dominio'
 import { agoraBpo, dataCurta, dataHora, diasAte, hojeBpo, quando, type ContratanteVista } from './dados'
 import { usePedirS08d, useTrabalhandoS08d } from './efeitos-s08d'
 import { BlocoAssinatura, margemPorDepto, qtdUnidade } from './GestaoBpo'
@@ -178,7 +180,7 @@ function VisaoMae({ contratantes, onContexto }: { contratantes: ContratanteVista
 function NovoContratante({ onFechar, onCriou }: { onFechar: () => void; onCriou?: (id: string) => void }) {
   const executar = useAcao()
   const [r, setR] = useState({ nome: '', cnpj: '', escopo: ['dp', 'fiscal'] as string[], transferencia: 'parcial' as Subinquilino['transferencia'], sla: '48', preco: '180', tema: temas[1]?.id ?? temas[0].id, contato: 'invisivel' as Subinquilino['modo_contato'] })
-  const cnpjOk = /^\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}$/.test(r.cnpj.trim())
+  const cnpjOk = cnpjValido(r.cnpj)
   return (
     <GavetaFormulario
       aberta
@@ -192,7 +194,7 @@ function NovoContratante({ onFechar, onCriou }: { onFechar: () => void; onCriou?
         const c = executar(
           () =>
             repos.bpo.subinquilinos.criar(
-              { nome: r.nome.trim(), cnpj: r.cnpj.trim(), tema_id: r.tema, escopo_mae: r.escopo, modo_contato: r.contato, convidados_max: 10, transferencia: r.transferencia, contrato: { sla_h: Number(r.sla), inicio: hojeBpo, preco_empresa: Number(r.preco) || 0, aviso_previo_dias: 30 }, suboperadores: ['Heild (plataforma)', 'Nuvem da plataforma'], procuracoes: [], clientes_finais: [], situacao: 'entrada', sla_mes: 100, margem: 0, horas_mes: 0, honorario_mes: 0, extras: { entrada: {} } },
+              { nome: r.nome.trim(), cnpj: formatarCnpj(r.cnpj), tema_id: r.tema, escopo_mae: r.escopo, modo_contato: r.contato, convidados_max: 10, transferencia: r.transferencia, contrato: { sla_h: Number(r.sla), inicio: hojeBpo, preco_empresa: Number(r.preco) || 0, aviso_previo_dias: 30 }, suboperadores: ['Heild (plataforma)', 'Nuvem da plataforma'], procuracoes: [], clientes_finais: [], situacao: 'entrada', sla_mes: 100, margem: 0, horas_mes: 0, honorario_mes: 0, extras: { entrada: {} } },
               { texto: `Novo contratante do BPO entre escritórios: ${r.nome.trim()} (em entrada)` },
             ),
           { sucesso: `${r.nome.trim()} criado: siga os passos da entrada` },
@@ -204,7 +206,7 @@ function NovoContratante({ onFechar, onCriou }: { onFechar: () => void; onCriou?
       }}
     >
       <Campo rotulo="Nome do escritório contratante">{(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => setR((x) => ({ ...x, nome: v }))} placeholder="Ex.: Escritório Gama Contabilidade" />}</Campo>
-      <Campo rotulo="CNPJ" erro={r.cnpj && !cnpjOk ? 'CNPJ incompleto.' : undefined}>
+      <Campo rotulo="CNPJ" erro={r.cnpj && !cnpjOk ? normalizarCnpj(r.cnpj) ? 'Os dígitos verificadores não conferem.' : 'CNPJ incompleto: são 14 letras e números.' : undefined}>
         {(id) => <CampoTexto id={id} mono valor={r.cnpj} onMudar={(v) => setR((x) => ({ ...x, cnpj: v }))} placeholder="00.000.000/0000-00" />}
       </Campo>
       <Campo rotulo="Departamentos contratados" ajuda="A mãe só vê estes (BPO-002).">
@@ -473,8 +475,8 @@ function ImportarEmpresas({ c, onFechar }: { c: ContratanteVista; onFechar: () =
     .split('\n')
     .map((l) => l.split(/[;\t]/).map((x) => x.trim()))
     .filter((l) => l[0])
-  const validas = linhas.filter((l) => l[0].length > 2 && /\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/.test(l[1] ?? ''))
-  const repetidas = validas.filter((l) => c.clientes_finais.some((f) => f.cnpj === l[1]))
+  const validas = linhas.filter((l) => l[0].length > 2 && cnpjValido(l[1]))
+  const repetidas = validas.filter((l) => c.clientes_finais.some((f) => mesmoCnpj(f.cnpj, l[1])))
   const novas = validas.filter((l) => !repetidas.includes(l))
   return (
     <GavetaFormulario
@@ -491,7 +493,7 @@ function ImportarEmpresas({ c, onFechar }: { c: ContratanteVista; onFechar: () =
             repos.bpo.subinquilinos.atualizar(
               c.id,
               {
-                clientes_finais: [...c.clientes_finais, ...novas.map((l, i) => ({ id: `cf${Date.now().toString(36)}${i}`, nome: l[0], cnpj: l[1], regime: l[2] || 'Simples Nacional', departamentos: deptos }))],
+                clientes_finais: [...c.clientes_finais, ...novas.map((l, i) => ({ id: `cf${Date.now().toString(36)}${i}`, nome: l[0], cnpj: formatarCnpj(l[1]), regime: l[2] || 'Simples Nacional', departamentos: deptos }))],
                 procuracoes: [...c.procuracoes, ...novas.map((l) => ({ empresa: l[0], situacao: 'contratante_transmite' as const }))],
                 extras: c.situacao === 'entrada' ? { ...c.extras, entrada: { ...(c.extras?.entrada as object), [passosEntrada[2]]: true } } : c.extras,
               },
@@ -502,8 +504,8 @@ function ImportarEmpresas({ c, onFechar }: { c: ContratanteVista; onFechar: () =
         if (ok) onFechar()
       }}
     >
-      <Campo rotulo="Empresas (nome; CNPJ; regime)" ajuda={linhas.length ? `${validas.length} de ${linhas.length} linha(s) válida(s)${repetidas.length ? ` · ${repetidas.length} já na carteira` : ''}` : 'Ex.: Padaria Aurora; 12.345.678/0001-90; Simples Nacional'}>
-        {(id) => <CampoArea id={id} valor={texto} onMudar={setTexto} linhas={6} placeholder={'Padaria Aurora; 12.345.678/0001-90; Simples Nacional\nOficina Leste; 98.765.432/0001-10; Lucro Presumido'} />}
+      <Campo rotulo="Empresas (nome; CNPJ; regime)" ajuda={linhas.length ? `${validas.length} de ${linhas.length} linha(s) válida(s)${repetidas.length ? ` · ${repetidas.length} já na carteira` : ''}` : 'Ex.: Padaria Aurora; 12.345.678/0001-95; Simples Nacional'}>
+        {(id) => <CampoArea id={id} valor={texto} onMudar={setTexto} linhas={6} placeholder={'Padaria Aurora; 12.345.678/0001-95; Simples Nacional\nOficina Leste; 98.765.432/0001-98; Lucro Presumido'} />}
       </Campo>
       <Campo rotulo="Departamentos destas empresas">{() => <Fichas rotulo="Departamentos destas empresas" valores={deptos} onMudar={setDeptos} opcoes={c.escopo_mae.map((d) => ({ valor: d, rotulo: rotuloDepto[d] ?? d }))} />}</Campo>
     </GavetaFormulario>
@@ -1056,7 +1058,7 @@ function TrilhaContratante({ c }: { c: ContratanteVista }) {
         <ul className="text-muted-foreground flex flex-col gap-1 text-xs" aria-label={`Trilha de ${c.nome}`}>
           {eventos.map((e) => (
             <li key={e.id}>
-              {dataHora(e.criado_em)} · {e.texto}
+              {dataHora(noDiaDoRegistro(e.criado_em))} · {e.texto}
             </li>
           ))}
         </ul>
