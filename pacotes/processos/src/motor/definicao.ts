@@ -3,7 +3,7 @@ import type { Tx } from '../banco.ts'
 import { hashDe } from '../banco.ts'
 import type { ContextoExec, Origem } from '../contexto.ts'
 import type { Contrato } from '../operarios/contrato.ts'
-import { exigeCartaoSempre, metadadosDoCatalogo, type Ferramenta, type Nivel } from '../dominio.ts'
+import { campoDeId, exigeCartaoSempre, metadadosDoCatalogo, type Ferramenta, type Nivel } from '../dominio.ts'
 import { validador } from '../validadores/registro.ts'
 
 /** O que um passo enxerga: a entrada, as saídas compactas dos passos anteriores e a memória (só leitura). */
@@ -89,6 +89,11 @@ export type Passo<E = any> =
       esquema: z.ZodType
       resumo: (s: Estado<E>) => string
       cartoes?: (s: Estado<E>) => CartaoVisual[]
+      /**
+       * Os campos que quem aprova pode mudar no cartão. Sem declarar, nenhum: mudar outro é `CAMPO_NAO_EDITAVEL`.
+       * Declare só o que `revalidar` confere de novo e o que o efeito lê do cartão. Id não se declara.
+       */
+      editaveis?: string[]
       /** Validadores que rodam de novo sobre argumentos editados no cartão. */
       revalidar?: string[]
       expira_horas?: number
@@ -194,6 +199,7 @@ export function definirProcedimento<E extends z.ZodObject>(d: DefinicaoProcedime
     if (p.tipo === 'aprovacao') {
       if (!resolver(p.ferramenta)) erros.push(`${p.nome}: ferramenta desconhecida ${p.ferramenta}`)
       for (const v of p.revalidar ?? []) if (!validador(v)) erros.push(`${p.nome}: validador não registrado ${v}`)
+      for (const c of p.editaveis ?? []) if (campoDeId(c)) erros.push(`${p.nome}: ${c} é id, e a edição não muda o registro do cartão`)
       const f = resolver(p.ferramenta)
       if (f && exigeCartaoSempre(f) && p.exigida === 'por_regra') erros.push(`${p.nome}: ${p.ferramenta} exige aprovação sempre`)
       if (p.exigida === 'por_categoria' && !p.categoria) erros.push(`${p.nome}: aprovação por categoria sem a categoria`)

@@ -1,4 +1,5 @@
 import {
+  autorizar,
   canonizar,
   codigoDaNegacao,
   codigoDaRegra,
@@ -30,6 +31,7 @@ import {
 } from '@heild/dominio'
 import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { alvoDaAcao } from './alvo.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
 import { assinarCartao } from './assinatura.ts'
@@ -383,15 +385,21 @@ export interface CartaoDeFora {
 }
 
 /**
- * Quem decide o cartão. Integrante: o dono dele (que o `autorizar` já conferiu). Pessoa, sistema,
+ * Quem decide o cartão. Integrante: o dono dele (que o `autorizar` já conferiu), salvo se a regra pede outra
+ * pessoa quando o próprio dono faz a ação: aí vale a mesma alçada, com o dono fora. Pessoa, sistema,
  * integrante sem dono ou operação com alçada: quem o `autorizar` deixa usar a ferramenta e tem a
  * alçada pedida (sem ela: Gestor do setor ou Administrador, nunca quem pediu). Ninguém: recusa, em
  * vez de um cartão que pessoa alguma poderia decidir.
  */
 async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_aprovar: string[]; alcada?: Alcada }> {
   const ator = p.sessao.ctx.ator
-  if (!(e instanceof ErroAlcada) && ator.tipo === 'integrante' && ator.dono) return { pode_aprovar: [ator.dono.usuario_id] }
-  const alcada: Alcada = e instanceof ErroAlcada ? e.alcada : { papel_minimo: 'gestor', fora: ator.tipo === 'pessoa' ? [ator.perfil.usuario_id] : [] }
+  const dono = ator.tipo === 'integrante' ? ator.dono : null
+  if (dono && !(e instanceof ErroAlcada)) {
+    const d = autorizar({ ...p.sessao.ctx, ator: { tipo: 'pessoa', perfil: dono } }, e.ferramenta, e.alvo)
+    if (!d.permitido || !d.aprovacao) return { pode_aprovar: [dono.usuario_id] }
+  }
+  const quemPediu = ator.tipo === 'pessoa' ? ator.perfil : dono
+  const alcada: Alcada = e instanceof ErroAlcada ? { ...e.alcada, fora: [...new Set([...e.alcada.fora, ...(dono ? [dono.usuario_id] : [])])] } : { papel_minimo: 'gestor', fora: quemPediu ? [quemPediu.usuario_id] : [] }
   const f = ferramentaDoCatalogo(e.ferramenta)
   const pode_aprovar = (await carregarPerfis(tx, { cliente_id: e.alvo.cliente_id })).filter((x) => podeAprovar(x, f, e.alvo, alcada)).map((x) => x.usuario_id)
   if (!pode_aprovar.length) {
@@ -430,7 +438,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
             argumentos: {
               rotulo: p.rotulo,
               comando: p.comando,
-              alvo: e.alvo,
+              alvo: lido ? alvoDaAcao(lido, e.ferramenta, e) : e.alvo,
               confiavel: p.confiavel,
               ...(p.confiavel ? { entrada: p.entradaOriginal } : {}),
               ...(p.texto !== undefined ? { texto: p.texto } : {}),

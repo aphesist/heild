@@ -19,7 +19,7 @@ import {
   type ContextoExec,
   type Origem,
 } from '../contexto.ts'
-import { autorizarFerramenta, autorizarPerfil, exigeCartaoSempre, metadadosDoCatalogo, type Ferramenta } from '../dominio.ts'
+import { autorizarFerramenta, autorizarPerfil, campoNaoEditavel, exigeCartaoSempre, metadadosDoCatalogo, type Ferramenta } from '../dominio.ts'
 import type { PortaEventos } from '../eventos.ts'
 import { FILAS, enfileirar } from '../fila.ts'
 import { estimar, centavosDe, modeloPara, type ConfigModelos, type FornecedorModelo } from '../operarios/fornecedor.ts'
@@ -726,6 +726,7 @@ export class Motor {
     const passo = this.versao(ex.procedimento_id, ex.versao).passos.find((x) => x.nome === nomePasso)
     if (passo?.tipo !== 'aprovacao' || !comoPreparado(c, preparado(passo, s)))
       throw new ErroRegra('CARTAO_ALTERADO', `${f.nome}: o cartão aprovado não é o que a execução preparou.`)
+    if (campoNaoEditavel(c.argumentos, aprovados, passo.editaveis) !== null) throw new ErroRegra('CARTAO_ALTERADO', `${f.nome}: a edição registrada muda o que quem aprova não pode mudar.`)
     return c.id
   }
 
@@ -907,10 +908,12 @@ export class Motor {
       // O que a pessoa leu tem de ser o que a execução preparou, também quando ela edita a partir dele.
       if (!comoPreparado(c, preparado(passo, s))) throw new ErroRegra('CARTAO_ALTERADO', 'O cartão não é mais o que a execução preparou: não executo. Recuse e peça de novo.')
       if (d.decisao === 'editar') {
+        const fora = campoNaoEditavel(c.argumentos, d.argumentos_editados, passo.editaveis)
+        if (fora !== null) throw new ErroRegra('CAMPO_NAO_EDITAVEL', `Quem aprova não muda ${fora || 'este pedido'} neste cartão: recuse e peça de novo.`, `argumentos_editados.${fora}`)
         const v = passo.esquema.safeParse(d.argumentos_editados)
         if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.'), mensagem: i.message })))
-        // O validador acha o campo editado com o mesmo nome do passo que valida; a saída de um passo nunca é encoberta.
-        const r = await rodarValidadores(passo.revalidar ?? [], { ...(v.data as object), ...s.saidas, argumentos: v.data }, tx)
+        // O validador acha o campo editado, e o da entrada, com o mesmo nome do passo que valida; a saída de um passo nunca é encoberta.
+        const r = await rodarValidadores(passo.revalidar ?? [], { ...s.entrada, ...(v.data as object), ...s.saidas, argumentos: v.data }, tx)
         const falhas = r.filter((x) => !x.ok)
         if (falhas.length) throw new ErroRegra(falhas[0]!.codigo ?? 'VALIDACAO', falhas.map((x) => x.mensagem).join(' '))
         argumentos = v.data as Record<string, unknown>

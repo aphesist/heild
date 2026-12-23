@@ -41,9 +41,9 @@ jobs:
       HEILD_CONVITE_SEM_ENVIO: '1'
     steps:
       # Com projeto Supabase o servidor recusa os segredos padrão do repositório: um sorteado por execução para cada.
-      - name: Segredos do token de demonstração e dos cartões desta execução
+      - name: Segredos do token de demonstração, dos cartões e do MCP aberto desta execução
         run: |
-          for nome in HEILD_SEGREDO_TOKEN HEILD_SEGREDO_CARTAO; do
+          for nome in HEILD_SEGREDO_TOKEN HEILD_SEGREDO_CARTAO HEILD_MCP_SEGREDO; do
             segredo=$(openssl rand -hex 32)
             echo "::add-mask::$segredo"
             echo "$nome=$segredo" >> "$GITHUB_ENV"

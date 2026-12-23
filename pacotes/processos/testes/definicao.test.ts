@@ -48,6 +48,13 @@ describe('regras de definição (o que o CI recusa)', () => {
     ).toThrow(/outra ferramenta/)
   })
 
+  it('id não se declara editável no cartão', () => {
+    const com = (editaveis: string[]) => () =>
+      definirProcedimento({ ...base, passos: [{ tipo: 'aprovacao', nome: 'ap', ferramenta: 'documento.classificar', exigida: 'sempre', esquema, editaveis, argumentos: (s) => s.entrada, resumo: () => 'x' }, concluir] })
+    expect(com(['cliente_id'])).toThrow(/cliente_id é id/)
+    expect(com(['competencia'])).not.toThrow()
+  })
+
   it('entrada aberta, validador desconhecido e escalada sem operário não compilam', () => {
     expect(() => definirProcedimento({ ...base, entrada: z.object({ cliente_id: z.string() }) as never, passos: [concluir] })).toThrow(/strict/)
     expect(() => definirProcedimento({ ...base, passos: [{ tipo: 'validar', nome: 'v', validadores: ['nao_existe'], dados: () => ({}), ao_falhar: 'falhar' }, concluir] })).toThrow(/não registrado/)

@@ -160,6 +160,27 @@ describe('CTB-COMPETENCIA-DOC', () => {
     expect(ev!.texto).toContain('aprovou com alterações (competencia)')
   })
 
+  it('editar o cartão não grava em competência fechada nem futura, nem em outro documento', async () => {
+    const s = await preparar({ executa_sozinho: false })
+    await admin`insert into competencia_contabil (escritorio_id, cliente_id, competencia, situacao) values (${s.esc}, 'c-1', '2026-06', 'fechada')`
+    const doc = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-01' } })
+    const outro = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-02' } })
+    await registrarDocumento(admin, s, doc, 'nfe')
+    const [ex] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'aguardando_cartao')
+    const [c] = await admin`select id, argumentos from cartao_aprovacao where id = ${ex!.cartao_id}`
+    const editar = async (mais: object) => h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'editar', argumentos_editados: { ...c!.argumentos, ...mais } })
+    expect(await editar({ competencia: '2026-06' })).toMatchObject({ resultado: 'erro', codigo: 'COMPETENCIA_FECHADA' })
+    expect(await editar({ competencia: `${new Date().getFullYear() + 2}-01` })).toMatchObject({ resultado: 'erro', codigo: 'COMPETENCIA_FUTURA' })
+    // O campo que não se edita cai antes do validador e do esquema.
+    expect(await editar({ competencia: '2026-06', documento_id: outro })).toMatchObject({ resultado: 'erro', codigo: 'CAMPO_NAO_EDITAVEL', campo: 'argumentos_editados.documento_id' })
+    expect(await editar({ inventado: 1 })).toMatchObject({ resultado: 'erro', codigo: 'CAMPO_NAO_EDITAVEL', campo: 'argumentos_editados.inventado' })
+    expect((await admin`select status from cartao_aprovacao where id = ${c!.id}`)[0]!.status).toBe('pendente')
+    for (const d of [doc, outro]) expect((await documento(s, d)).competencia).toBeNull()
+    expect(await editar({ competencia: '2026-07' })).toMatchObject({ resultado: 'ok' })
+    await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'concluida')
+    expect((await documento(s, doc)).competencia).toBe('2026-07')
+  })
+
   it('"Para quem quer rotear?": a pessoa escolhida vira responsável e o custo sai do plano dela', async () => {
     const s = await preparar({ perguntar: true, custo: 'responsavel' })
     await admin`insert into bolsa_setor (escritorio_id, setor, mes, saldo_centavos) values (${s.esc}, 'pessoa:u-bruno', to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM'), 300)`

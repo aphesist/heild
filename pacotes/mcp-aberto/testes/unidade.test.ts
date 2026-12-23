@@ -24,7 +24,7 @@ describe('busca do documento do aplicativo (SSRF)', () => {
 })
 
 describe('configuração', () => {
-  const producao = { demonstracao: false, porta: 8787, supabaseUrl: 'https://x.supabase.co', proxiesDeclarados: true }
+  const producao = { demonstracao: false, foraDoLocal: true, porta: 8787, supabaseUrl: 'https://x.supabase.co', proxiesDeclarados: true }
   const segredo = 'x'.repeat(40)
   it('fora da demonstração, sem endereço ou segredo o MCP não sobe, e valor fraco derruba', () => {
     expect(configuracaoDoAmbiente(producao, {})).toBeNull()
@@ -36,7 +36,14 @@ describe('configuração', () => {
   const certo = { HEILD_MCP_URL_PUBLICA: 'https://api.exemplo.com.br', HEILD_MCP_SEGREDO: segredo }
   it('sem dizer quais são os proxies (ou que não há), o MCP não sobe fora da demonstração', () => {
     expect(configuracaoDoAmbiente({ ...producao, proxiesDeclarados: false }, certo)).toBeNull()
-    expect(configuracaoDoAmbiente({ ...producao, demonstracao: true, proxiesDeclarados: false }, {})).not.toBeNull()
+    expect(configuracaoDoAmbiente({ ...producao, demonstracao: true, foraDoLocal: false, proxiesDeclarados: false }, {})).not.toBeNull()
+  })
+  it('o segredo do repositório não vale fora do ambiente local, nem na demonstração', () => {
+    const local = configuracaoDoAmbiente({ ...producao, demonstracao: true, foraDoLocal: false }, {})!.segredo
+    const demonstracao = { ...producao, demonstracao: true }
+    expect(configuracaoDoAmbiente(demonstracao, {})).toBeNull()
+    for (const o of [demonstracao, producao]) expect(() => configuracaoDoAmbiente(o, { ...certo, HEILD_MCP_SEGREDO: local })).toThrow('HEILD_MCP_SEGREDO')
+    expect(configuracaoDoAmbiente(demonstracao, { HEILD_MCP_SEGREDO: segredo })).toMatchObject({ segredo })
   })
   it('número malformado derruba a subida, dizendo a variável e nunca o valor', () => {
     for (const nome of ['HEILD_MCP_LIMITE_ENDERECO', 'HEILD_MCP_LIMITE_CONEXAO', 'HEILD_MCP_LIMITE_ESCRITORIO', 'HEILD_MCP_PROPOSTAS_PENDENTES', 'HEILD_MCP_REGISTROS_MAXIMO'])

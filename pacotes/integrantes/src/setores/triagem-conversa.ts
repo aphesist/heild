@@ -544,6 +544,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         exigida: 'por_regra',
         pular_se: caminho('repassar', 'pessoa'),
         esquema: z.object({ conversa_id: z.string(), setor: z.enum(SETORES_DE_DESTINO), resumo: z.string().max(600) }).strict(),
+        editaveis: ['setor', 'resumo'],
         argumentos: (s) => ({ conversa_id: s.entrada.conversa_id, setor: decisao(s).setor!, resumo: resumo(lida(s), decisao(s)) }),
         resumo: (s) => `Rotear a conversa ao setor ${NOME_DO_SETOR[decisao(s).setor!]}. ${resumo(lida(s), decisao(s))}`,
       },

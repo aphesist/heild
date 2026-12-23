@@ -107,9 +107,16 @@ describe('cartão forjado', () => {
     await plantar(forjado('plantado'))
     recusado(await decidir('plantado'), 'REGRA_DE_NEGOCIO', 'plantado')
     expect(log.mock.calls.flat().join()).toContain('CARTAO_SEM_ASSINATURA')
+    // Recusar tira da fila o que não confere: só quem está na lista, e nada do que o cartão guarda roda nem é lido.
+    const recusar = (quem: string) => ferramenta(app, quem, 'aprovacao.decidir', { cartao_id: 'plantado', decisao: 'recusado', comentario: 'Não pedi isto.' })
+    recusado(await recusar(adm), 'NEGADO', 'fora da lista')
+    const r = await recusar(atendimento)
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(r.corpo.dados).toEqual({ cartao_id: 'plantado', status: 'recusado', executado: null })
+    expect((await recusar(atendimento)).corpo.evento_id).toBe(r.corpo.evento_id)
+    expect(await linha('plantado')).toMatchObject({ status: 'recusado', decidido_por: 'u4', comentario: 'Não pedi isto.' })
     log.mockRestore()
     expect(await tituloDeAgora()).toBe(titulo)
-    await encerrar('plantado')
   })
 
   it('a assinatura de um cartão verdadeiro não serve em outro, nem com outro dono, aprovador ou comando', async () => {
@@ -121,6 +128,7 @@ describe('cartão forjado', () => {
       ['aprovador', { pode_aprovar: ['u4'] }, 'u4'],
       ['dono', { usuario_dono_id: 'u2' }, 'u1'],
       ['integrante', { pedido_por_id: 'i-fiscal' }, 'u1'],
+      ['quem-pediu', { pedido_por_tipo: 'usuario' }, 'u1'],
       ['validade', { expira_em: '2099-01-01T00:00:00.000Z' }, 'u1'],
       ['comando', { argumentos: { ...c.argumentos, comando: comando() } }, 'u1'],
     ]

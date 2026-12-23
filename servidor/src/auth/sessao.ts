@@ -148,7 +148,8 @@ export async function carregarPerfil(tx: Tx, usuarioId: string): Promise<Perfil 
 
 /**
  * Os perfis ativos do escritório, para saber quem pode aprovar: lidos do banco agora, sem o cache
- * da sessão, em consultas fixas (não uma por pessoa). A carteira vem só do cliente em questão.
+ * da sessão, em consultas fixas (não uma por pessoa). A carteira vem só do cliente em questão ou, para
+ * uma pessoa só e sem cliente, inteira.
  */
 export async function carregarPerfis(tx: Tx, o: { cliente_id?: string | null; usuario_id?: string } = {}): Promise<Perfil[]> {
   const so = o.usuario_id ?? null
@@ -156,7 +157,7 @@ export async function carregarPerfis(tx: Tx, o: { cliente_id?: string | null; us
     tx`select * from usuario where situacao = 'ativo' and arquivado_em is null and (${so}::text is null or id = ${so}) order by id`,
     tx`select * from vinculo_setor where arquivado_em is null and (${so}::text is null or usuario_id = ${so})`,
     tx`select * from excecao_tela where (${so}::text is null or usuario_id = ${so})`,
-    o.cliente_id ? tx`select usuario_id, cliente_id from carteira_cliente where cliente_id = ${o.cliente_id}` : [],
+    o.cliente_id || so ? tx`select usuario_id, cliente_id from carteira_cliente where (${o.cliente_id ?? null}::text is null or cliente_id = ${o.cliente_id ?? null}) and (${so}::text is null or usuario_id = ${so})` : [],
     tx`select carteira_ligada from escritorio limit 1`,
     tx`select modulos from assinatura order by ordem nulls last, criado_em limit 1`,
   ])

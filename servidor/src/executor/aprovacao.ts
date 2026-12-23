@@ -1,12 +1,13 @@
-import { ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
-import { carregarPerfil, carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
+import { campoNaoEditavel, canonizar, catalogo, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { alvoDaAcao } from './alvo.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { assinaturaConfere } from './assinatura.ts'
 import { naDecisaoDoCartao } from './cartao.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
-import { propostaDe, propostaDeFora, sessaoDaProposta } from './proposta.ts'
+import { conferir, propostaDe, propostaDeFora, sessaoDaProposta } from './proposta.ts'
 import { aplicar, comoAContaVe, pedirAprovacao, type CartaoDeFora, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
 /**
@@ -19,11 +20,12 @@ import { aplicar, comoAContaVe, pedirAprovacao, type CartaoDeFora, resumirRetorn
  *    são conferidos de novo, lidos do banco na hora;
  *  - recusar grava a decisão e o evento, sem executar nada;
  *  - quem decide precisa poder fazer, agora, o que o cartão pede;
- *  - aprovar confere a assinatura e executa EXATAMENTE o comando guardado, com o integrante como ator
+ *  - aprovar confere a assinatura (recusar não: o cartão que não confere também sai da fila) e executa EXATAMENTE o comando guardado, com o integrante como ator
  *    (nunca passa do que o dono pode, R4), uma vez só: a linha do cartão fica travada na
  *    transação, e o segundo clique recebe a mesma resposta guardada, sem executar de novo;
  *  - `argumentos_editados` (adendo das Fundações 6.4): a pessoa altera campos da entrada antes de
- *    aprovar; a entrada nova passa pelo esquema da ferramenta, o cartão guarda o que mudou, fica
+ *    aprovar, só os que a ferramenta do catálogo declara em `editaveis` e nunca o alvo do cartão; a entrada
+ *    nova passa pelo esquema da ferramenta, o cartão guarda o que mudou, fica
  *    `editado_e_aprovado`, e o evento da decisão registra a diferença;
  *  - se alguma linha lida mudou desde o cartão, não executa: cancela este cartão, pede de novo como
  *    o integrante (o que gera um cartão novo, com o estado de agora) e responde 409 com o novo.
@@ -100,26 +102,29 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
 
   const a = c.argumentos as unknown as ArgumentosDoCartao
   // Quem pediu, quem decide e o comando só valem com a assinatura do servidor: nada gravado no cartão é aceito sem ela.
-  if (!assinaturaConfere(s.claims.escritorio_id, c)) {
-    console.error(JSON.stringify({ nivel: 'seguranca', codigo: 'CARTAO_SEM_ASSINATURA', escritorio_id: s.claims.escritorio_id, cartao_id: c.id, quem: eu }))
-    throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O cartão não confere com a assinatura do servidor: não executo. Peça de novo.' })
+  const confere = assinaturaConfere(s.claims.escritorio_id, c)
+  if (!confere) {
+    console.error(JSON.stringify({ nivel: 'seguranca', codigo: 'CARTAO_SEM_ASSINATURA', escritorio_id: s.claims.escritorio_id, cartao_id: c.id, quem: eu, decisao: d.decisao }))
+    if (aprovar) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O cartão não confere com a assinatura do servidor: não executo. Recuse e peça de novo.' })
+    // Quem está em "pode aprovar" tira da fila o que não vale, e nada do que o cartão guarda é lido.
+    return responder(tx, s, c, { status: 'recusado', aplicados: [await gravarDecisao(tx, s, c, 'recusado', d, null)] })
   }
 
   // O papel, o setor ou a exceção de quem decide pode ter mudado desde o cartão.
   if (a.alcada) await exigirAlcada(tx, eu, String(c.ferramenta), a.alvo ?? {}, a.alcada)
 
   // Quem pediu: o integrante, com o dono de agora (as permissões são conferidas de novo ao executar).
-  const dono = c.usuario_dono_id ? await carregarPerfil(tx, String(c.usuario_dono_id)) : null
+  const dono = c.usuario_dono_id ? await pessoaAtiva(tx, String(c.usuario_dono_id)) : null
   // Proposta do MCP aberto: quem decide é só a pessoa que autorizou o assistente, e a ação roda como ela.
   const deFora = await propostaDeFora(tx, c)
-  if (!deFora && (c.extras as { mcp_aberto?: unknown } | null)?.mcp_aberto) throw new ErroApi('NEGADO', { mensagem: 'Este cartão diz ser de um assistente, mas não confere com a conexão: não executo.' })
+  if (aprovar && !deFora && (c.extras as { mcp_aberto?: unknown } | null)?.mcp_aberto) throw new ErroApi('NEGADO', { mensagem: 'Este cartão diz ser de um assistente, mas não confere com a conexão: não executo.' })
   if (deFora && deFora.usuario_id !== eu) throw new ErroApi('NEGADO', { mensagem: 'Esta proposta só pode ser decidida por quem ligou o assistente.' })
   // Revogar costuma ser reação a uma suspeita: o que a conexão deixou não se aprova por engano.
   if (deFora && !deFora.viva && aprovar) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'A conexão do assistente que fez esta proposta foi revogada ou venceu: só dá para recusar. Peça de novo ao assistente depois de reconectar.' })
   const ctxIntegrante = c.pedido_por_tipo === 'integrante' && c.pedido_por_id && dono ? await contextoDoIntegrante(tx, String(c.pedido_por_id), dono) : null
   const porAlcada = a.executa_como === 'decisor'
   // Cartão entre pessoas sempre nasce com a alçada: sem ela, não foi o executor que criou.
-  const pessoaQuePediu = a.alcada && c.pedido_por_tipo === 'usuario' && c.pedido_por_id ? await carregarPerfil(tx, String(c.pedido_por_id)) : null
+  const pessoaQuePediu = a.alcada && c.pedido_por_tipo === 'usuario' && c.pedido_por_id ? await pessoaAtiva(tx, String(c.pedido_por_id)) : null
   /** A pessoa ou o integrante do pedido original: é quem age, e quem pede de novo se o registro mudou. */
   const quemPediu: Sessao | null = deFora
     ? dono && { claims: { ...s.claims, sid: deFora.sid }, perfil: dono, ctx: sessaoDaProposta(dono) }
@@ -144,8 +149,8 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   })
 
   // O estado mudou desde o cartão? Então o que a pessoa aprovaria não é mais o que o integrante viu.
-  const mudou = await linhasQueMudaram(tx, a.versoes ?? {})
-  if (aprovar && mudou.length) {
+  const mudou = aprovar ? await linhasQueMudaram(tx, a.versoes ?? {}) : []
+  if (mudou.length) {
     await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado', comentario = ${`Cancelado ao aprovar: ${mudou.join(', ')} mudou desde o pedido.`} where id = ${c.id}`)
     const novo = await pedirDeNovo(tx, pedidoDoIntegrante(a.comando, []), deFora ? { ferramenta: String(c.ferramenta), cartao: deFora } : undefined)
     if (novo.status !== 202) return novo
@@ -160,15 +165,20 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     )
   }
 
-  // Edição antes de aprovar. Pedido de ferramenta tipada: a entrada nova passa pelo esquema dela.
-  // Pedido de operação: só os campos que já existem no objeto principal do comando (o que o cartão
-  // mostra), e a operação limpa e valida os argumentos ao rodar, como em qualquer pedido.
+  // Edição antes de aprovar: só o que a ferramenta do catálogo declara em `editaveis`, conferido antes de tudo.
+  // Pedido de ferramenta tipada: a entrada nova passa pelo esquema dela. Pedido de operação: só os campos que
+  // já existem no objeto principal do comando (o que o cartão mostra), e a operação limpa e valida os
+  // argumentos ao rodar, como em qualquer pedido.
   let comando = a.comando
   let diferenca: Record<string, { de: unknown; para: unknown }> | null = null
   if (editados) {
     const f = a.entrada ? ferramentaTipada(a.rotulo) : undefined
     const original = f ? a.entrada! : a.comando.tipo === 'operacao' && objetoSimples(a.comando.argumentos[0]) ? (a.comando.argumentos[0] as Record<string, unknown>) : null
     if (!original || (f && f.tipo === 'leitura')) throw new ErroApi('ENTRADA_INVALIDA', { campo: 'argumentos_editados', mensagem: 'Este cartão não aceita edição: o pedido não tem campos editáveis.' })
+    const nome = f ? a.rotulo : String(c.ferramenta)
+    const editaveis = catalogo.find((x) => x.nome === nome)?.editaveis
+    const fora = campoNaoEditavel(original, { ...original, ...editados }, editaveis)
+    if (fora !== null) throw new ErroApi('CAMPO_NAO_EDITAVEL', { campo: `argumentos_editados.${fora}`, mensagem: `Quem aprova não muda ${fora} neste cartão: recuse e peça de novo.`, detalhes: { editaveis: editaveis ?? [] } })
     const desconhecido = !f && Object.keys(editados).find((k) => !(k in original))
     if (desconhecido) throw new ErroApi('ENTRADA_INVALIDA', { campo: `argumentos_editados.${desconhecido}`, mensagem: `O pedido não tem o campo ${desconhecido}: só se editam os campos que o integrante mandou.` })
     diferenca = {}
@@ -183,11 +193,13 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
       comando = { ...a.comando, argumentos: [{ ...original, ...editados }, ...a.comando.argumentos.slice(1)] }
     }
   }
-  // Editar pode levar o registro para outro setor ou cliente: a alçada vale para o alvo novo.
-  if (aprovar && diferenca && a.alcada && !porAlcada) {
-    const e = await rodar(tx, new BancoServidor(s.claims.escritorio_id), pedidoDoIntegrante(comando, [])).then(() => null, (x: unknown) => x)
-    if (e instanceof ErroAprovacao) await exigirAlcada(tx, eu, e.ferramenta, e.alvo, a.alcada)
-    else if (e) throw e
+  // Nem por um campo declarado a edição leva o ato para outro setor ou cliente: quem vê e quem decide saiu do alvo do cartão.
+  if (diferenca) {
+    const bs = new BancoServidor(s.claims.escritorio_id)
+    const e = await (deFora ? conferir : rodar)(tx, bs, pedidoDoIntegrante(comando, [])).then(() => null, (x: unknown) => x)
+    if (e && !(e instanceof ErroAprovacao)) throw e
+    const alvo = alvoDaAcao(bs, String(c.ferramenta), e as ErroAprovacao | null)
+    if (canonizar(soAlvo(alvo)) !== canonizar(soAlvo(a.alvo))) throw new ErroApi('CAMPO_NAO_EDITAVEL', { campo: 'argumentos_editados', mensagem: 'A correção levaria o pedido para outro setor ou cliente: recuse e peça de novo.' })
   }
   const statusFinal = !aprovar ? 'recusado' : diferenca ? 'editado_e_aprovado' : 'aprovado'
 
@@ -217,17 +229,26 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   // 2. A decisão, como a pessoa.
   const decisao = await gravarDecisao(tx, s, c, statusFinal, d, diferenca)
 
-  // Quem decide vê do resultado o mesmo que veria na tela; é também o que fica guardado para o segundo clique.
-  const tudo = juntar(executado?.aplicado, outraAprovacao?.aplicado, decisao)
+  return responder(tx, s, c, { status: statusFinal, aplicados: [executado?.aplicado, outraAprovacao?.aplicado, decisao], retorno: executado?.retorno, outra: outraAprovacao?.cartao, diferenca, editados })
+}
+
+/** A resposta da decisão: quem decide vê o mesmo que veria na tela, e é o que fica guardado para o segundo clique. */
+async function responder(
+  tx: Tx,
+  s: Sessao,
+  c: Registro,
+  r: { status: string; aplicados: (Aplicado | undefined)[]; retorno?: unknown; outra?: Record<string, unknown>; diferenca?: Record<string, unknown> | null; editados?: Record<string, unknown> | null },
+): Promise<Resultado> {
+  const tudo = juntar(...r.aplicados)
   const juntas = { ...tudo, linhas: comoAContaVe({ sessao: s }, tudo.linhas) }
   const corpo = {
     resultado: 'ok' as const,
-    dados: { cartao_id: c.id, status: statusFinal, executado: executado ? resumirRetorno(executado.retorno) : null, ...(outraAprovacao ? { aguardando_aprovacao: outraAprovacao.cartao.cartao_id } : {}), ...(diferenca ? { diferenca } : {}) },
+    dados: { cartao_id: c.id, status: r.status, executado: resumirRetorno(r.retorno), ...(r.outra ? { aguardando_aprovacao: r.outra.cartao_id } : {}), ...(r.diferenca ? { diferenca: r.diferenca } : {}) },
     ...juntas,
     evento_id: juntas.eventos.at(-1) ?? null,
-    cartoes: outraAprovacao ? [outraAprovacao.cartao] : [],
+    cartoes: r.outra ? [r.outra] : [],
   }
-  await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set argumentos_editados = ${diferenca ? tx.json(editados as never) : null}, resposta = ${tx.json(corpo as never)} where id = ${c.id}`)
+  await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set argumentos_editados = ${r.diferenca ? tx.json(r.editados as never) : null}, resposta = ${tx.json(corpo as never)} where id = ${c.id}`)
   return { status: 200, corpo }
 }
 
@@ -322,6 +343,11 @@ async function exigirPoderDeQuemDecide(tx: Tx, s: Sessao, p: Pedido): Promise<vo
   }
 }
 
+/** Uma pessoa ativa, com os vínculos e a carteira de agora (o arquivado não conta). */
+const pessoaAtiva = async (tx: Tx, usuario_id: string) => (await carregarPerfis(tx, { usuario_id }))[0] ?? null
+
+const soAlvo = (x: Alvo | undefined) => ({ setor_id: x?.setor_id ?? null, cliente_id: x?.cliente_id ?? null })
+
 const objetoSimples = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** Linhas lidas pelo pedido que mudaram (ou sumiram) desde o cartão: "tabela id". */
@@ -341,19 +367,18 @@ async function linhasQueMudaram(tx: Tx, versoes: Record<string, Record<string, n
 async function pedirDeNovo(tx: Tx, p: Pedido, deFora?: { ferramenta: string; cartao: CartaoDeFora }): Promise<Resultado> {
   const bs = new BancoServidor(p.sessao.claims.escritorio_id)
   try {
-    await rodar(tx, bs, p)
+    await (deFora ? conferir : rodar)(tx, bs, p)
   } catch (e) {
     if (!(e instanceof ErroAprovacao)) return erroComCommit(traduzir(e))
-    // Proposta de fora: volta a esperar primeiro quem autorizou; a outra aprovação vem depois da decisão.
-    if (deFora) return pedirAprovacao(tx, p, propostaDe(deFora.ferramenta), bs, deFora.cartao)
     // Ninguém mais pode aprovar: o cartão antigo fica cancelado e a recusa diz o que fazer.
     return pedirAprovacao(tx, p, e, bs).catch((x: unknown) => {
       if (x instanceof ErroApi && x.codigo === 'SEM_APROVADOR') return erroComCommit(x)
       throw x
     })
   }
-  // Proposta de fora nunca executa sem cartão: nasce outro, com o estado de agora.
-  if (deFora) return pedirAprovacao(tx, p, propostaDe(deFora.ferramenta), bs, deFora.cartao)
+  // Proposta de fora nunca executa sem cartão: nasce outro, com o estado de agora, e volta a esperar primeiro
+  // quem autorizou; a outra aprovação, se a regra pedir, vem depois da decisão.
+  if (deFora) return pedirAprovacao(tx, p, propostaDe(deFora.ferramenta, alvoDaAcao(bs, deFora.ferramenta)), bs, deFora.cartao)
   // Não pediu aprovação desta vez (a regra mudou): não executa sem a pessoa ver de novo.
   return erroComCommit(new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O registro mudou e o pedido não precisa mais de aprovação: peça de novo ao integrante.' }))
 }

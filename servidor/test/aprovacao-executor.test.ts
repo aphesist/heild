@@ -118,12 +118,19 @@ describe('editar antes de aprovar (argumentos_editados)', () => {
     expect(await mensagensCom(texto)).toBe(0)
   })
 
-  it('campo que o integrante não mandou não entra', async () => {
-    const id = await pedir('Mensagem com campo extra.')
-    const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado', argumentos_editados: { anexo_secreto: 'x' } })
-    expect(r.status).toBe(400)
-    expect(r.corpo).toMatchObject({ codigo: 'ENTRADA_INVALIDA', campo: 'argumentos_editados.anexo_secreto' })
+  it('só o texto da mensagem se corrige: nem outra conversa, nem quem fala, nem campo que o integrante não mandou', async () => {
+    const texto = 'Mensagem que fica onde foi pedida.'
+    const id = await pedir(texto)
+    const [outra] = await banco()`select id from conversa where escritorio_id = 'esc-andrade' and id <> ${await conversa()} order by id limit 1`
+    for (const [campo, valor] of [['conversa_id', outra!.id], ['autor_tipo', 'pessoa'], ['anexo_secreto', 'x']]) {
+      const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado', argumentos_editados: { corpo: 'Outro texto.', [campo]: valor } })
+      expect([r.status, r.corpo.codigo, r.corpo.campo]).toEqual([422, 'CAMPO_NAO_EDITAVEL', `argumentos_editados.${campo}`])
+    }
     expect((await cartao(id)).status).toBe('pendente')
+    expect(await mensagensCom('Outro texto.')).toBe(0)
+    // Mandar o campo como estava não é mudar.
+    expect((await decidir(adm, { cartao_id: id, decisao: 'aprovado', argumentos_editados: { corpo: 'Texto corrigido na mesma conversa.', conversa_id: await conversa() } })).status).toBe(200)
+    expect(await mensagensCom('Texto corrigido na mesma conversa.')).toBe(1)
   })
 })
 

@@ -48,6 +48,7 @@ export const CODIGOS = {
   SO_AUTOR_EDITA: 'Só quem escreveu pode editar a mensagem.',
   COMPETENCIA_FECHADA: 'A competência está fechada.',
   CAMPO_OBRIGATORIO: 'Falta um campo obrigatório.',
+  CAMPO_NAO_EDITAVEL: 'Quem aprova não muda esse campo: recuse e peça de novo.',
   // Concorrência, idempotência e limites
   CHAVE_REUSADA: 'A mesma Idempotency-Key já foi usada com outros argumentos.',
   VERSAO_DESATUALIZADA: 'O registro mudou desde que foi lido: recarregue e tente de novo.',

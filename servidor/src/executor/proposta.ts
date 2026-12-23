@@ -1,7 +1,8 @@
-import { ErroAprovacao, podeLerLinha, type Contexto, type NomeTabela, type Perfil, type Registro } from '@heild/dominio'
+import { ErroAprovacao, podeLerLinha, type Alvo, type Contexto, type NomeTabela, type Perfil, type Registro } from '@heild/dominio'
 import type { PedidoDeProposta, Resultado, SessaoExterna } from '@heild/mcp-aberto'
 import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { alvoDaAcao } from './alvo.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { ErroApi } from './erro.ts'
 import { pedirAprovacao, rodar, traduzir, type CartaoDeFora, type Pedido } from './executor.ts'
@@ -13,8 +14,8 @@ import { escopoDaSessao } from './sincronizar.ts'
  * integrantes. Aqui não há caminho que aplique a escrita: `aplicar` só grava o cartão e o evento.
  */
 
-/** O pedido de aprovação da própria proposta (a pessoa decide o que o assistente dela sugeriu). */
-export const propostaDe = (ferramenta: string) => new ErroAprovacao(ferramenta, 'Proposta do MCP aberto.', {})
+/** O pedido de aprovação da própria proposta (a pessoa decide o que o assistente dela sugeriu), com o setor e o cliente da ação: quem gere o setor vê o cartão. */
+export const propostaDe = (ferramenta: string, alvo: Alvo) => new ErroAprovacao(ferramenta, 'Proposta do MCP aberto.', alvo)
 
 /** O contexto da ação aprovada: a pessoa que autorizou o assistente, com a origem marcada. */
 export const sessaoDaProposta = (perfil: Perfil): Contexto => ({ ator: { tipo: 'pessoa', perfil }, origem: 'api_externa' })
@@ -70,7 +71,7 @@ export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: Pedi
       exigirRecorte(bs, p, false)
       const campos = camposDoComando(ch.argumentos, lida, (e) => f.chamada(e as never, {}).argumentos)
       const resumo = `${s.perfil.nome}, pelo assistente ${s.origem.aplicativo}, propôs ${p.titulo}`
-      const r = await pedirAprovacao(tx, pedido, propostaDe(f.nome), bs, {
+      const r = await pedirAprovacao(tx, pedido, propostaDe(f.nome, alvoDaAcao(bs, f.nome)), bs, {
         resumo_humano: resumo,
         usuario_id: s.usuario_id,
         extras: { mcp_aberto: { ...s.origem, autorizado_por: s.usuario_id, impressao: p.impressao }, ...previa(campos) },
@@ -90,7 +91,7 @@ export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: Pedi
  * pedir (então pode propor): segue conferindo o resto. A liberação vale só aqui, com o resultado
  * descartado; ao decidir, a regra é aplicada de novo.
  */
-async function conferir(tx: Tx, bs: BancoServidor, p: Pedido) {
+export async function conferir(tx: Tx, bs: BancoServidor, p: Pedido) {
   const aprovadas: string[] = []
   for (;;) {
     try {

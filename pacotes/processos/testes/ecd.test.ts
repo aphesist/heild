@@ -121,7 +121,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
   })
 
   it('não transmite se o cartão no banco não foi decidido por pessoa ou se os argumentos mudaram', async () => {
-    for (const fraude of ['integrante_decidiu', 'argumento_trocado', 'cartao_trocado', 'editado_com_original_trocado', 'editado_sem_registro'] as const) {
+    for (const fraude of ['integrante_decidiu', 'argumento_trocado', 'cartao_trocado', 'editado_com_original_trocado', 'editado_no_que_nao_se_edita', 'editado_sem_registro'] as const) {
       const s = await semear(admin)
       const enviosAntes = h.sped.envios
       const { execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
@@ -132,7 +132,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
       const editado = fraude.startsWith('editado')
       const argumentos = fraude === 'integrante_decidiu' ? c!.argumentos : { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) }
       await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${editado ? 'editado_e_aprovado' : 'aprovado'}, decidido_por = ${decidido_por}, decidido_em = now(),
-        argumentos_editados = ${fraude === 'editado_com_original_trocado' ? tx.json(argumentos) : null} where id = ${c!.id}`))
+        argumentos_editados = ${fraude === 'editado_com_original_trocado' || fraude === 'editado_no_que_nao_se_edita' ? tx.json(argumentos) : null} where id = ${c!.id}`))
       // O pior caso: cartão, hash e saída do passo trocados juntos. Só difere do que a execução preparou.
       if (fraude === 'cartao_trocado' || fraude === 'editado_com_original_trocado') await reescrever(c!.id, argumentos)
       await admin`update passo_execucao set estado = 'concluido', fim = now(), saida = ${admin.json({ cartao_id: c!.id, decisao: editado ? 'editado_e_aprovado' : 'aprovado', argumentos, decidido_por } as never)}
@@ -140,7 +140,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
       await admin`update execucao set estado = 'executando', passo_atual = 6, tentativa_passo = 0, cartao_id = null where id = ${execucao_id}`
       await h.boss.send('procedimento.passo', { escritorio_id: s.esc, execucao_id, ordem: 6, tentativa: 0 })
       const fim = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'falhou')
-      expect(fim.erro.codigo, fraude).toBe(fraude === 'cartao_trocado' || fraude === 'editado_com_original_trocado' ? 'CARTAO_ALTERADO' : 'SEM_APROVACAO')
+      expect(fim.erro.codigo, fraude).toBe(['cartao_trocado', 'editado_com_original_trocado', 'editado_no_que_nao_se_edita'].includes(fraude) ? 'CARTAO_ALTERADO' : 'SEM_APROVACAO')
       expect(h.sped.envios).toBe(enviosAntes)
       expect(await contar(admin, 'efeito_externo', { execucao_id })).toBe(0)
     }
@@ -159,6 +159,22 @@ describe('CTB-ECD-TRANSMITIR', () => {
     expect((await h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'recusar' })).resultado).toBe('ok')
     expect((await estado(s.esc, execucao_id)).estado).toBe('cancelada')
     expect(h.sped.envios).toBe(envios)
+  })
+
+  it('o cartão da transmissão não se edita: nem outro cliente, nem outro exercício, nem outro arquivo', async () => {
+    const s = await semear(admin)
+    const envios = h.sped.envios
+    const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
+    const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
+    const [c] = await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
+    const editar = (mais: object) => h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'editar', argumentos_editados: { ...c!.argumentos, ...mais } })
+    expect(await editar({ cliente_id: 'c-2', exercicio: 2019 })).toMatchObject({ resultado: 'erro', codigo: 'CAMPO_NAO_EDITAVEL' })
+    for (const [campo, valor] of [['cliente_id', 'c-2'], ['exercicio', 2019], ['documento_id', 'd-outro'], ['hash_arquivo', 'f'.repeat(64)]] as const) expect(await editar({ [campo]: valor }), campo).toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: `argumentos_editados.${campo}` })
+    expect((await estado(s.esc, execucao_id)).estado).toBe('aguardando_cartao')
+    expect(h.sped.envios).toBe(envios)
+    expect((await editar({})).resultado).toBe('ok')
+    await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'concluida')
+    expect((await admin`select status from cartao_aprovacao where id = ${ex.cartao_id}`)[0]!.status).toBe('aprovado')
   })
 
   it('retoma depois de falha do conector sem transmitir duas vezes', async () => {

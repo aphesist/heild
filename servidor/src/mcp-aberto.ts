@@ -29,8 +29,8 @@ export interface OpcoesMcpAberto {
 export const claimsDe = (s: SessaoExterna): ClaimsToken => ({ sub: s.usuario_id, escritorio_id: s.escritorio_id, tipo: 'equipe', aal: s.aal, sid: `mcp:${s.origem.conexao_id}` })
 
 export function ligarMcpAberto(app: FastifyInstance, sql: Sql, leituras: RegistroLeituras, o: OpcoesMcpAberto = {}): void {
-  const base = configuracaoDoAmbiente({ demonstracao: config.demonstracao, porta: config.porta, supabaseUrl: config.supabaseUrl, proxiesDeclarados: config.proxiesDeclarados })
-  if (!base) return void app.log.warn('MCP aberto fora do ar: precisa de HEILD_MCP_URL_PUBLICA, HEILD_MCP_SEGREDO e HEILD_PROXIES_CONFIAVEIS (a lista, ou "nenhum").')
+  const base = configuracaoDoAmbiente({ demonstracao: config.demonstracao, foraDoLocal: config.foraDoLocal, porta: config.porta, supabaseUrl: config.supabaseUrl, proxiesDeclarados: config.proxiesDeclarados })
+  if (!base) return void app.log.warn('MCP aberto fora do ar: precisa de HEILD_MCP_SEGREDO e, fora da demonstração, de HEILD_MCP_URL_PUBLICA e HEILD_PROXIES_CONFIAVEIS (a lista, ou "nenhum").')
 
   const comoSessao = (s: SessaoExterna): Sessao => ({ claims: claimsDe(s), perfil: s.perfil, ctx: s.ctx })
 

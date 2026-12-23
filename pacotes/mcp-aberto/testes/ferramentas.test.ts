@@ -163,10 +163,44 @@ describe('proposta', () => {
     const a = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { prioridade: 'urgente' } })
     expect((await decidir('u3', a.corpo.cartao_id, 'recusado')).status).toBe(200)
     expect((await banco()`select prioridade from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0].prioridade).toBe(t.prioridade)
-    const b = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { prioridade: 'urgente' } })
+    const b = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Do assistente', prioridade: 'urgente' } })
     expect(b.corpo.cartao_id).not.toBe(a.corpo.cartao_id)
-    expect((await decidir('u3', b.corpo.cartao_id, 'editado_e_aprovado', { argumentos_editados: { campos: { prioridade: 'alta' } } })).status).toBe(200)
-    expect((await banco()`select prioridade from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0].prioridade).toBe('alta')
+    const editar = (argumentos_editados: Record<string, unknown>) => decidir('u3', b.corpo.cartao_id, 'editado_e_aprovado', { argumentos_editados })
+    // Só o que a tela oferece corrigir: nem outra tarefa, nem o que não é texto, data ou competência.
+    const outra = await tarefa('contabil')
+    for (const [e, campo] of [[{ tarefa_id: outra.id }, 'tarefa_id'], [{ campos: { titulo: 'x', prioridade: 'baixa' } }, 'campos.prioridade'], [{ campos: { titulo: 'x', prioridade: 'urgente', responsavel_id: 'u1' } }, 'campos.responsavel_id']] as const)
+      expect((await editar(e)).corpo, campo).toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: `argumentos_editados.${campo}` })
+    expect((await editar({ campos: { titulo: 'Da pessoa', prioridade: 'urgente' } })).status).toBe(200)
+    expect((await banco()`select titulo, prioridade from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0]).toEqual({ titulo: 'Da pessoa', prioridade: 'urgente' })
+    await banco()`update tarefa set titulo = ${t.titulo}, prioridade = ${t.prioridade} where id = ${t.id} and escritorio_id = 'esc-andrade'`
+  })
+
+  it('o cartão leva o setor e o cliente da ação: quem é do setor vê, quem não é não vê, e ninguém mais decide', async () => {
+    const t = await tarefa('dp')
+    const alvoDe = async (nome: string, entrada: Record<string, unknown>, quem = ana) => {
+      const r = await chamar(app, quem.acesso, nome, entrada)
+      expect(r.corpo.cartao_id, r.texto).toBeTruthy()
+      return { id: r.corpo.cartao_id as string, alvo: (await banco()`select argumentos -> 'alvo' as alvo from cartao_aprovacao where id = ${r.corpo.cartao_id} and escritorio_id = 'esc-andrade'`)[0].alvo }
+    }
+    const p = await alvoDe('propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Com alvo' } })
+    expect(p.alvo).toEqual({ setor_id: 'dp', ...(t.cliente_id ? { cliente_id: t.cliente_id } : {}) })
+    // O cliente que a proposta cria ainda não existe: não é alvo de nada.
+    expect((await alvoDe('propor_cliente_criar', { tipo: 'pj', codigo: 'ALVO-1', documento: '11.222.333/0001-81', nome: 'Cliente proposto', regime: 'simples' }, fernanda)).alvo).toEqual({})
+    // Processo: o setor é o do procedimento.
+    const [cv] = await banco()`select id from conversa where escritorio_id = 'esc-andrade' and setor_id = 'gestao_atendimento' order by id limit 1`
+    expect((await alvoDe('propor_atendimento_conversa_triar_e_repassar', { conversa_id: cv!.id }, fernanda)).alvo).toMatchObject({ setor_id: 'gestao_atendimento' })
+    const ve = async (u: string) => {
+      const r = await chamarApi(app, await sessao(app, u), 'POST', '/v1/ferramentas/aprovacao.listar', { limite: 100 })
+      return r.corpo.dados.linhas.some((l: { id: string }) => l.id === p.id)
+    }
+    expect([await ve('u3'), await ve('u1'), await ve('u2')]).toEqual([true, true, false])
+    await banco()`insert into vinculo_setor (escritorio_id, id, usuario_id, setor_id, modo, vigente_de) values ('esc-andrade', 'vs-alvo', 'u2', 'dp', 'gestao', '2026-01-01')`
+    try {
+      expect(await ve('u2')).toBe(true)
+      expect((await decidir('u2', p.id)).status).toBe(403)
+    } finally {
+      await banco()`delete from vinculo_setor where escritorio_id = 'esc-andrade' and id = 'vs-alvo'`
+    }
   })
 
   it('só quem autorizou decide: nem o Administrador', async () => {

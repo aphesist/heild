@@ -425,6 +425,7 @@ export const gesTriarRepassarV2: Procedimento = definirProcedimento(
         exigida: 'sempre',
         pular_se: (s) => !naoPergunta(s),
         esquema: z.object({ conversa_id: z.string(), texto: z.string().min(1).max(1000) }).strict(),
+        editaveis: ['texto'],
         argumentos: (s) => ({ conversa_id: s.entrada.conversa_id, texto: (s.saidas.decidir as Decisao).texto_pergunta! }),
         resumo: (s) => `Perguntar ao cliente o assunto, para saber a qual setor repassar (pergunta ${(s.saidas.ler_conversa as Lida).perguntas_feitas + 1} de ${MAX_PERGUNTAS_AO_CLIENTE}).`,
         cartoes: (s) => [{ tipo: 'aviso', titulo: 'Mensagem que vai ao cliente', texto: (s.saidas.decidir as Decisao).texto_pergunta! }],
@@ -457,6 +458,7 @@ export const gesTriarRepassarV2: Procedimento = definirProcedimento(
         exigida: 'por_regra',
         pular_se: naoPergunta,
         esquema: z.object({ conversa_id: z.string(), setor: z.enum(SETORES_DE_DESTINO), resumo: z.string().max(600) }).strict(),
+        editaveis: ['setor', 'resumo'],
         argumentos: (s) => {
           const d = s.saidas.decidir as Decisao
           return { conversa_id: s.entrada.conversa_id, setor: d.setor!, resumo: resumo(s.saidas.ler_conversa as Lida, d) }
@@ -524,6 +526,7 @@ export const gesTriarRepassarV2: Procedimento = definirProcedimento(
         exigida: 'sempre',
         pular_se: semCartaoDeSugestao,
         esquema: z.object({ conversa_id: z.string(), setor: z.enum(SETORES_DE_DESTINO), manter_numero: z.boolean() }).strict(),
+        editaveis: ['setor'],
         argumentos: (s) => ({ conversa_id: s.entrada.conversa_id, setor: (s.saidas.decidir as Decisao).sugestao!.setor, manter_numero: true }),
         resumo: (s) => {
           const g = (s.saidas.decidir as Decisao).sugestao!

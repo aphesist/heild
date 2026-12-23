@@ -103,12 +103,12 @@ describe('a decisão de quem autorizou equivale a ela mesma pedir', () => {
     const c = await conectar(app, { usuario: 'u3' })
     const t = await tarefa()
     regra.exigem.add('tarefa.atualizar')
-    const p = await chamar(app, c.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { prioridade: 'baixa' } })
-    const r = await decidir('u3', p.corpo.cartao_id, { decisao: 'editado_e_aprovado', argumentos_editados: { campos: { prioridade: 'urgente' } } })
+    const p = await chamar(app, c.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Como o assistente escreveu' } })
+    const r = await decidir('u3', p.corpo.cartao_id, { decisao: 'editado_e_aprovado', argumentos_editados: { campos: { titulo: 'Como a pessoa corrigiu' } } })
     expect(r.corpo.dados).toMatchObject({ status: 'editado_e_aprovado', executado: null })
     const novo = await cartao(r.corpo.dados.aguardando_aprovacao)
-    expect(JSON.stringify(novo.argumentos.comando)).toContain('urgente')
-    expect((await tarefa()).prioridade).toBe(t.prioridade)
+    expect(JSON.stringify(novo.argumentos.comando)).toContain('Como a pessoa corrigiu')
+    expect((await tarefa()).titulo).toBe(t.titulo)
   })
 
   it('a regra passou a valer depois da proposta: vale a do momento da decisão', async () => {

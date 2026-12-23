@@ -63,22 +63,29 @@ const Ambiente = z.object({
   HEILD_MCP_REGISTROS_MAXIMO: inteiro(5_000, 1_000_000),
 })
 
+const SEGREDO_LOCAL = 'segredo-local-do-mcp-aberto-so-para-demonstracao'
+
 /**
  * Lê o ambiente. Nulo: fora da demonstração falta o endereço público, o segredo ou a declaração dos
- * proxies (sem ela os limites por endereço não valem), e o MCP aberto não sobe.
+ * proxies (sem ela os limites por endereço não valem), e o MCP aberto não sobe. O segredo padrão está no
+ * repositório: fora do ambiente local, nem a demonstração sobe com ele.
  */
-export function configuracaoDoAmbiente(o: { demonstracao: boolean; porta: number; supabaseUrl: string | null; proxiesDeclarados: boolean }, env: Record<string, string | undefined> = process.env): Configuracao | null {
+export function configuracaoDoAmbiente(o: { demonstracao: boolean; foraDoLocal: boolean; porta: number; supabaseUrl: string | null; proxiesDeclarados: boolean }, env: Record<string, string | undefined> = process.env): Configuracao | null {
   const lido = Ambiente.safeParse(env)
   // Só o nome da variável e a regra: o valor (pode ser o segredo) não vai à mensagem.
   if (!lido.success) throw new Error(lido.error.issues.map((i) => `${String(i.path[0])}: ${i.message}.`).join(' '))
   const e = lido.data
-  if (!o.demonstracao && (!e.HEILD_MCP_URL_PUBLICA || !e.HEILD_MCP_SEGREDO || !o.proxiesDeclarados)) return null
+  if (!o.demonstracao && (!e.HEILD_MCP_URL_PUBLICA || !o.proxiesDeclarados)) return null
+  if (!o.demonstracao || o.foraDoLocal) {
+    if (e.HEILD_MCP_SEGREDO === SEGREDO_LOCAL) throw new Error('HEILD_MCP_SEGREDO: o segredo padrão está no repositório; sorteie um (por exemplo, `openssl rand -hex 32`).')
+    if (!e.HEILD_MCP_SEGREDO) return null
+  }
   const emissor = e.HEILD_MCP_URL_PUBLICA ?? `http://localhost:${o.porta}`
   if (!o.demonstracao && !emissor.startsWith('https:')) throw new Error('HEILD_MCP_URL_PUBLICA: precisa ser https.')
   return {
     emissor,
     recurso: `${emissor}${CAMINHO_MCP}`,
-    segredo: e.HEILD_MCP_SEGREDO ?? 'segredo-local-do-mcp-aberto-so-para-demonstracao',
+    segredo: e.HEILD_MCP_SEGREDO ?? SEGREDO_LOCAL,
     supabaseUrl: o.supabaseUrl,
     supabaseChavePublica: e.HEILD_SUPABASE_PUBLISHABLE_KEY ?? null,
     aplicativoLocal: o.demonstracao,
