@@ -48,7 +48,8 @@ export function useCentral(ctx: Ctx) {
             prioridade: 'alta' as const,
             // A mensagem automática não tem autor: o título diz o que ela é.
             titulo: `${i.de === 'auto' ? 'Mensagem automática' : `Resposta de ${i.de === 'integrante' ? `${i.autor} (assistente)` : i.autor}`} · ${nomeSetor[c.setor] ?? c.setor}`,
-            corpo: (i.texto ?? (i.audio ? 'Mensagem de áudio' : 'Anexo')).slice(0, 90),
+            // O texto vai inteiro: a lista mostra tudo (data, prazo e valor) e só o aviso que desce do topo corta.
+            corpo: i.texto ?? (i.audio ? 'Mensagem de áudio' : 'Anexo'),
             quando: `hoje ${i.hora}`,
             destino: { tela: 'conversa', item: c.setor },
           })),
@@ -117,7 +118,7 @@ export function PushSimulado({ ctx }: { ctx: Ctx }) {
           {mostrando.canal === 'push' ? produto : 'WhatsApp'} · agora{mostrando.prioridade === 'urgente' && ' · urgente'}
         </span>
         <span className="block text-sm font-medium">{mostrando.canal === 'push' ? mostrando.titulo : `${produto}: você tem novidades no app`}</span>
-        {mostrando.canal === 'push' && mostrando.corpo && <span className="text-muted-foreground block truncate text-xs">{mostrando.corpo}</span>}
+        {mostrando.canal === 'push' && mostrando.corpo && <span data-corte-livre className="text-muted-foreground block truncate text-xs">{mostrando.corpo}</span>}
         {mostrando.canal === 'whatsapp' && <span className="text-muted-foreground block text-xs">O conteúdo fica no app (nunca no texto do WhatsApp).</span>}
       </span>
     </button>
