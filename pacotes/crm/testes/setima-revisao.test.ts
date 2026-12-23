@@ -201,7 +201,7 @@ describe('6 e 7. as travas de texto', () => {
     for (const t of ['Bom dia! A guia {documento} está no app.', 'O documento {documento} ainda está pendente.', 'A guia vence em {vencimento}.', 'Temos uma novidade sua.']) expect(textoTemNumeroOuData(t), t).toBe(false)
   })
   it('a pergunta com dois assuntos sem "e" vai a uma pessoa; a de um só, não', () => {
-    for (const t of ['Como mando as notas, a certidao negativa', 'como mando as notas & boleto', 'como mando as notas &amp; boleto', 'como mando as notas bem como o alvará', 'como mando as notas, alvará', 'como mando as notas além do alvará']) expect(perguntaDeProcesso(t), t).toBe(false)
+    for (const t of ['Como mando as notas, a certidao negativa', 'como mando as notas & boleto', 'como mando as notas &amp; boleto', 'como mando as notas bem como o alvará', 'como mando as notas, alvará', 'como mando as notas além do alvará', 'Como pego a segunda via do boleto e por favor o alvará?', 'Como pego a segunda via do boleto e desde já a rescisão do João?']) expect(perguntaDeProcesso(t), t).toBe(false)
     for (const t of ['Bom dia, como mando as notas?', 'Oi, tudo bem? Como mando as notas?', 'Como mando as notas, pelo app?', 'Como pego a segunda via do boleto?', 'Como mando as notas, por favor?']) expect(perguntaDeProcesso(t), t).toBe(true)
   })
 })

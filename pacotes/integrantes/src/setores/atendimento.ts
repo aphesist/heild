@@ -117,7 +117,8 @@ function umaPerguntaSo(t: string) {
  */
 export const perguntaDeProcesso = (texto: string) => {
   const t = normalizar(texto)
-  const pergunta = t.replace(CORTESIA, ' ')
+  // Sem juntar os espaços, "e por favor o alvará" vira "e   o alvará", que as regras não reconhecem.
+  const pergunta = t.replace(CORTESIA, ' ').replace(/\s+/g, ' ')
   return !pedeDadoDoCliente(texto) && umaPerguntaSo(t) && !PEDE_MAIS.some((r) => r.test(pergunta)) && !OUTRA_LINGUA.some((r) => r.test(t)) && !OUTRA_LINGUA[0]!.test(texto)
 }
 
@@ -183,6 +184,7 @@ const opcoesFaq = {
     resumo: (e, l) => `Responder ao cliente com a resposta aprovada de "${(l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.pergunta ?? e.faq_id}".`,
     cartoes: (e, l) => [{ tipo: 'aviso', titulo: 'Resposta que vai ao cliente', texto: (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? '' }],
     ainda_vale: (tx: Tx, e, l) => respostaAindaVale(tx, String(e.faq_id), (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? ''),
+    refazer: 'responda ao cliente você mesmo',
     extras: (e, l) => ({ resposta: (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? '' }),
   },
   orcamento: { centavos: 8, tokens: 8_000 },

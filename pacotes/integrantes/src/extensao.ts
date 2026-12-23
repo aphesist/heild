@@ -4,6 +4,7 @@ import { Assistente, FILA_ROTEAR } from './assistente.ts'
 import { Anexos, type Integrante } from './contrato.ts'
 import { aprenderComCartao } from './execucao.ts'
 import { observadorDeDecisoes } from './decisoes.ts'
+import { temChave, temTexto } from './texto-com-dado.ts'
 import { aprovarPergunta, lerBasePerguntas, paraTela, salvarPergunta, tirarPergunta, VOLTOU_AO_CARTAO } from './base-perguntas.ts'
 import { FORMATOS_RESPOSTA } from './resposta.ts'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, configurarEnvio, definirPilotos, ModoEnvio, modosDeEnvio, pilotosDoEscritorio } from './envio.ts'
@@ -198,7 +199,7 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
           nome: 'base_perguntas.salvar',
           versao: 1,
           descricao_modelo: 'Escreve ou corrige uma pergunta frequente. Fica em rascunho até quem gere o setor aprovar.',
-          entrada: z.object({ id: z.string().min(1).max(80).optional(), pergunta: z.string().trim().min(5).max(200), resposta: z.string().trim().min(3).max(1500) }).strict(),
+          entrada: z.object({ id: z.string().min(1).max(80).optional(), pergunta: z.string().trim().min(5).max(200), resposta: z.string().trim().min(3).max(1500).refine(temTexto, 'Escreva a resposta.').refine((v) => !temChave(v), 'A resposta vai como está escrita: tire o campo entre chaves.') }).strict(),
           meta: meta('base_perguntas.salvar'),
           exposta_mcp: false,
           recorte: 'geral',

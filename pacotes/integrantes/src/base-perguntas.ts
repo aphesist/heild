@@ -90,6 +90,6 @@ export async function tirarPergunta(tx: Tx, id: string) {
 export async function respostaAindaVale(tx: Tx, id: string, resposta: string): Promise<string | null> {
   const p = (await lerBasePerguntas(tx)).find((x) => x.id === id)
   if (!p) return 'Esta resposta saiu da base de perguntas do escritório.'
-  if (!p.aprovada || pedeDadoDoCliente(p.pergunta)) return 'Esta resposta voltou a rascunho na base de perguntas. Aprove o texto lá, ou responda ao cliente você mesmo.'
-  return p.resposta === resposta ? null : 'O texto desta resposta mudou na base depois deste cartão. Recuse o cartão e responda com o texto novo.'
+  if (!p.aprovada || pedeDadoDoCliente(p.pergunta)) return 'Esta resposta voltou a rascunho na base de perguntas.'
+  return p.resposta === resposta ? null : 'O texto desta resposta mudou na base depois deste cartão.'
 }

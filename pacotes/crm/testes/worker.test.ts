@@ -3,6 +3,7 @@ import path from 'node:path'
 import { PgBoss } from 'pg-boss'
 import postgres from 'postgres'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { semear } from '../../integrantes/testes/ambiente.ts'
 import { prepararBanco, urlDeTeste } from '../../processos/scripts/banco-teste.ts'
 
 /**
@@ -48,14 +49,34 @@ it('cria as filas do motor, da B3 e do CRM, e nenhuma fora desta lista', async (
   const filas = (await sql`select name from pgboss.queue where name not like '\_\_pgboss\_\_%' order by name`).map((f) => f.name)
   expect(filas).toEqual(Object.values(FILAS).flat().sort())
 })
-it.each([['integrantes', 'atendimento.triagem_retomar'], ['crm', 'crm.triar']])('consome a fila de %s: %s', async (_, fila) => {
+it.each(Object.entries(FILAS).flatMap(([de, filas]) => filas.map((fila) => [de, fila])))('consome a fila de %s: %s', async (_, fila) => {
   const boss = new PgBoss({ connectionString: urlDeTeste(BANCO), supervise: false, schedule: false, migrate: false })
   await boss.start()
   try {
-    // Conversa que não existe: nada a fazer, e o trabalho termina sem erro.
-    const id = await boss.send(fila, { escritorio_id: 'esc-nenhum', conversa_id: 'nenhuma' })
-    await expect.poll(async () => (await sql`select state from pgboss.job where id = ${id}`)[0]?.state, { timeout: 30_000 }).toBe('completed')
+    // Nada disto existe: o trabalho termina sem fazer nada, ou com o erro de quem procurou e não achou. O que se
+    // confere é que alguém o pegou: sem consumidor, ele fica em `created` para sempre.
+    const nada = { escritorio_id: 'esc-nenhum', conversa_id: 'nenhuma', mensagem_id: 'nenhuma', execucao_id: 'nenhuma', cartao_id: 'nenhum', evento_id: 'nenhum', pedido_id: 'nenhum', ordem: 0, tentativa: 1, indice: 0, ref: 'x', texto: 'x', pediu: null }
+    const id = await boss.send(fila, nada, { retryLimit: 0 })
+    await expect.poll(async () => (await sql`select state from pgboss.job where id = ${id}`)[0]?.state, { timeout: 30_000 }).toMatch(/^(completed|failed)$/)
   } finally {
     await boss.stop({ graceful: false })
   }
 })
+it('os laços leem a entrada, a saída e os relógios', async () => {
+  const { esc } = await semear(sql)
+  const [k] = await sql`insert into canal (escritorio_id, nome, conector, endereco, setores_atendidos, situacao, ref_externa, conectado_em) values (${esc}, 'Caixa', 'email_local', ${`${esc}@escritorio.test`}, ${['gestao_atendimento']}, 'conectado', ${esc}, now()) returning id`
+  const [cv] = await sql`insert into conversa ${sql({ escritorio_id: esc, setor_id: 'gestao_atendimento', status: 'aguardando_cliente', canal_id: k!.id, canal_resposta_atual: 'email', ultima_mensagem_em: new Date(), aguardando_ate: new Date(Date.now() - 60_000) } as never)} returning id`
+  await sql`insert into webhook_recebido (escritorio_id, canal_id, conector, id_externo, tipo, chave_ordem, ocorrido_em, conteudo) values (${esc}, ${k!.id}, 'email_local', 'w1', 'mensagem', 'x', now(), '{}')`
+  await sql.begin(async (t) => {
+    // A mensagem não precisa existir: o que se confere é que o laço de saída pegou o canal.
+    await t`set local session_replication_role = replica`
+    await t`insert into entrega_mensagem (escritorio_id, mensagem_id, canal_id, conversa_id) values (${esc}, 'nenhuma', ${k!.id}, ${cv!.id})`
+  })
+  const visto = { entrada: false, saida: false, relogios: false }
+  await expect.poll(async () => {
+    const [w] = await sql`select situacao <> 'pendente' or tentativas > 0 as sim from webhook_recebido where escritorio_id = ${esc}`
+    const [r] = await sql`select 1 as sim from ritmo_canal where escritorio_id = ${esc}`
+    const [c] = await sql`select aguardando_ate is null as sim from conversa where id = ${cv!.id}`
+    return Object.assign(visto, { entrada: Boolean(w?.sim), saida: Boolean(r?.sim), relogios: Boolean(c?.sim) })
+  }, { timeout: 40_000 }).toEqual({ entrada: true, saida: true, relogios: true })
+}, 60_000)

@@ -20,6 +20,11 @@ export const NUMERO_OU_DATA = [
   /\b(mes|ano) (que vem|passad[oa]|seguinte|atual|corrente)\b|\b(proxim|segui?nte)\w*\b|\b(fim|final|inicio|comeco|meio|meados|virada) d[oea]s? (mes|ano)\b|\b(todo|cada|este|esse|neste|nesse|deste|desse) (mes|ano)\b/,
 ]
 
+/** Uma letra ou um número que se veja: espaço de largura zero, braile em branco e os "enchimentos" do hangul parecem vazios. */
+export const temTexto = (texto: string) => /[\p{L}\p{N}]/u.test(texto.replace(/[\u115F\u1160\u3164\uFFA0]/g, ''))
+/** Chave que ninguém preencheu: "Olá, {cliente}". */
+export const temChave = (texto: string) => /\{[^{}\n]*\}/.test(texto)
+
 /** Data sem dia: festa, feriado e o tempo que falta. */
 export const DATA_SEM_DIA = /\b(carnaval|pascoa|natal|reveillon|ano novo|feriad\w*|festas?|recesso|ferias|vesperas?)\b|\b(horas?|minutos?|instantes?|em breve)\b|\b(bi|tri|quadri|se)mestr\w*/
 /** O que afirma dívida ou atraso. "Pendente" fica de fora: é como se pede o documento que falta. */

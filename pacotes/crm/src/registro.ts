@@ -1,5 +1,5 @@
 import { ErroRegra, type Tx } from '@heild/processos'
-import { CategoriaEnvio, dadosDaGuia, documentoLiberado, guiaMudou, lerGuia, VARIAVEIS_DO_SISTEMA, type GuiaLida } from '@heild/integrantes'
+import { CategoriaEnvio, dadosDaGuia, documentoLiberado, guiaMudou, haGuiaMaisNova, lerGuia, VARIAVEIS_DO_SISTEMA, type GuiaLida } from '@heild/integrantes'
 import { lerEscritorio } from './canal.ts'
 
 /**
@@ -34,10 +34,11 @@ export async function lerDoRegistro(tx: Tx, p: { categoria: CategoriaEnvio; id: 
   if (!p.cliente_id) throw nao('Confirme de qual cliente é a conversa antes de responder com dado dele.', 'CLIENTE_A_CONFIRMAR')
   const [r] = tipo === 'documento'
     ? await tx`
-        select d.nome_arquivo as documento, d.competencia, d.criado_em as recebido_em, d.tipo, d.metadados, ${documentoLiberado(tx)} as liberado, m.direcao, d.origem, cl.nome as cliente
+        select d.nome_arquivo as documento, d.competencia, d.criado_em as recebido_em, d.tipo, d.metadados, ${documentoLiberado(tx)} as liberado, m.direcao, d.origem, cl.nome as cliente, cl.arquivado_em is not null as cliente_arquivado
         from documento d join cliente cl on cl.id = d.cliente_id left join mensagem m on m.id = d.mensagem_id where d.id = ${p.id} and d.cliente_id = ${p.cliente_id} and d.arquivado_em is null`
-    : await tx`select t.titulo as servico, t.competencia, t.prazo_legal::text as vencimento, t.status, t.concluida_em, t.atividade_id, cl.nome as cliente from tarefa t join cliente cl on cl.id = t.cliente_id where t.id = ${p.id} and t.cliente_id = ${p.cliente_id} and t.arquivado_em is null`
+    : await tx`select t.titulo as servico, t.competencia, t.prazo_legal::text as vencimento, t.status, t.concluida_em, t.atividade_id, cl.nome as cliente, cl.arquivado_em is not null as cliente_arquivado from tarefa t join cliente cl on cl.id = t.cliente_id where t.id = ${p.id} and t.cliente_id = ${p.cliente_id} and t.arquivado_em is null`
   if (!r) throw nao(`${tipo === 'documento' ? 'O documento' : 'A tarefa'} não é deste cliente ou não existe mais.`)
+  if (r.cliente_arquivado) throw nao('O cliente foi arquivado: nada mais sai para ele com dado de registro.', 'CLIENTE_ARQUIVADO')
   const recebido = r.direcao === 'entrada' || r.origem === 'upload_cliente_app'
   const servem: Record<CategoriaEnvio, boolean> = {
     guia_emitida: r.liberado === true && r.tipo === 'guia',
@@ -52,8 +53,10 @@ export async function lerDoRegistro(tx: Tx, p: { categoria: CategoriaEnvio; id: 
     resposta_factual: false,
   }
   if (!servem[p.categoria]) throw nao('Este registro não serve a esta categoria: confira a situação dele e se o cliente já pode vê-lo.')
+  const guia = tipo === 'documento' && r.tipo === 'guia' ? dadosDaGuia(r.metadados) : null
+  if (guia && !recebido && (await haGuiaMaisNova(tx, { documento_id: p.id, cliente_id: p.cliente_id, tributo: guia.tributo, competencia: guia.competencia.split('/').reverse().join('-') }))) throw nao(`Há uma guia mais nova de ${guia.tributo} em ${guia.competencia}.`)
   if (p.fonte === 'guia') {
-    const valores = tipo === 'documento' ? dadosDaGuia(r.metadados) : null
+    const valores = guia
     if (!valores) throw nao('A guia não tem o código de receita, ou o valor dela não é o da apuração.')
     return { tipo, id: p.id, valores, fonte: 'guia' }
   }
@@ -100,22 +103,25 @@ export async function ehContato(tx: Tx, pessoa_id: string | null, cliente_id: st
   return (await tx`select 1 from contato_cliente where pessoa_id = ${pessoa_id} and cliente_id = ${cliente_id} and arquivado_em is null`).length > 0
 }
 
-/** O registro, lido agora, diz o mesmo que dizia quando a mensagem foi escrita? */
-export async function aindaDizOMesmo(tx: Tx, p: { categoria: unknown; registro: DoRegistro; cliente_id: string | null }): Promise<boolean> {
+const NOME_DO_DADO: Record<string, string> = { cliente: 'o nome do cliente', documento: 'o nome do documento', tarefa: 'o nome da tarefa', servico: 'o serviço', competencia: 'a competência', recebido_em: 'a data de recebimento', concluido_em: 'a data de conclusão', vencimento: 'o vencimento', situacao: 'a situação', tributo: 'o tributo', valor: 'o valor' }
+/** O registro, lido agora, diz o mesmo que dizia quando a mensagem foi escrita? Nulo se diz; senão, a frase com o que mudou. */
+export async function oQueMudou(tx: Tx, p: { categoria: unknown; registro: DoRegistro; cliente_id: string | null }): Promise<string | null> {
   const categoria = CategoriaEnvio.safeParse(p.categoria)
-  if (!categoria.success) return false
+  if (!categoria.success) return SEM_REGISTRO
   const { id, fonte, valores, guia } = p.registro
   if (fonte === 'guia_aprovada') {
-    if (categoria.data !== 'guia_emitida' || !guia || !p.cliente_id) return false
+    if (categoria.data !== 'guia_emitida' || !guia || !p.cliente_id) return SEM_REGISTRO
     const antes = { valores: valores as GuiaLida['valores'], guia }
-    return !guiaMudou(antes, await lerGuia(tx, { documento_id: id, cliente_id: p.cliente_id, tributo: antes.valores.tributo, competencia: antes.valores.competencia.split('/').reverse().join('-') }))
+    return guiaMudou(antes, await lerGuia(tx, { documento_id: id, cliente_id: p.cliente_id, tributo: antes.valores.tributo, competencia: antes.valores.competencia.split('/').reverse().join('-') }))
   }
   try {
     const lido = await lerDoRegistro(tx, { categoria: categoria.data, id, cliente_id: p.cliente_id, variaveis: Object.keys(valores), fonte })
     const nomes = Object.keys(valores)
-    return Object.keys(lido.valores).length === nomes.length && nomes.every((v) => lido.valores[v] === valores[v])
+    const v = nomes.find((n) => lido.valores[n] !== valores[n])
+    if (v) return `No registro do cliente, ${NOME_DO_DADO[v] ?? v} mudou: a mensagem diz “${valores[v]}” e ele, agora, “${lido.valores[v] ?? 'nada'}”.`
+    return Object.keys(lido.valores).length === nomes.length ? null : SEM_REGISTRO
   } catch (e) {
-    if (e instanceof ErroRegra) return false
+    if (e instanceof ErroRegra) return e.message
     throw e
   }
 }

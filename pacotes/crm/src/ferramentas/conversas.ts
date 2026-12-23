@@ -481,10 +481,12 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         // Quem ligou errado cadastrou a pessoa no cliente errado: ela segue recebendo o que é dele até alguém a tirar.
         const segue = anterior ? (await tx`select 1 from contato_cliente where pessoa_id = ${c.pessoa_id} and cliente_id = ${anterior} and arquivado_em is null`).length > 0 : false
         // As outras conversas dela com o cliente anterior seguem dele, e o que está na fila delas ainda sai: quem religou decide.
-        const fila = anterior ? await tx`
-          select e.mensagem_id, e.conversa_id, e.sair_em from entrega_mensagem e join conversa v on v.id = e.conversa_id
-          where e.estado = 'na_fila' and v.pessoa_id = ${c.pessoa_id} and v.cliente_id = ${anterior} order by e.sair_em, e.mensagem_id limit 50` : []
-        return { conversa_id: c.id, cliente_id: e.cliente_id, contato_cadastrado: contato, segue_contato_do_anterior: segue ? anterior : null, fila_do_anterior: fila.map((x) => ({ mensagem_id: String(x.mensagem_id), conversa_id: String(x.conversa_id), sair_em: new Date(x.sair_em).toISOString() })), documentos_a_confirmar: soltos.map((x) => String(x.id)), documentos_de_outro_cliente: outros.map((x) => String(x.id)) }
+        // De conversa que ele não lê, só a conta: há o que cobrar de outro setor, sem dizer o quê.
+        const v = await setoresVisiveis(tx, ctx, metadadosDoCatalogo('conversa.listar')!)
+        const daPessoa = tx`from entrega_mensagem e join conversa c on c.id = e.conversa_id where e.estado = 'na_fila' and c.pessoa_id = ${c.pessoa_id} and c.cliente_id = ${anterior}`
+        const fila = anterior ? await tx`select e.mensagem_id, e.conversa_id, e.sair_em ${daPessoa} and ${visivel(tx, v)} order by e.sair_em, e.mensagem_id limit 50` : []
+        const [oculta] = anterior ? await tx`select count(*)::int as n ${daPessoa} and not ${visivel(tx, v)}` : []
+        return { conversa_id: c.id, cliente_id: e.cliente_id, contato_cadastrado: contato, segue_contato_do_anterior: segue ? anterior : null, fila_do_anterior: fila.map((x) => ({ mensagem_id: String(x.mensagem_id), conversa_id: String(x.conversa_id), sair_em: new Date(x.sair_em).toISOString() })), fila_do_anterior_oculta: Number(oculta?.n ?? 0), documentos_a_confirmar: soltos.map((x) => String(x.id)), documentos_de_outro_cliente: outros.map((x) => String(x.id)) }
       },
     }),
     ferramentaCrm(d, {

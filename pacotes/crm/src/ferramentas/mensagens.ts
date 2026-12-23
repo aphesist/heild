@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { normalizarCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
-import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modeloPedePessoa, modoDeEnvioPara, modosDeEnvio, VARIAVEIS_DO_SISTEMA } from '@heild/integrantes'
+import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modeloPedePessoa, modoDeEnvioPara, modosDeEnvio, temTexto, VARIAVEIS_DO_SISTEMA } from '@heild/integrantes'
 import { ehEmail, type Canal } from '../canal.ts'
 import { alvoDa, canalDoSetor, clienteCerto, contatoDaIdentidade, criarConversa, descadastro, documentoLimpo, exigirRemetente, lerConversa, liberarMudanca, quemFala, responsavelDaCarteira, semProva, type Contato, type Conversa } from '../conversa.ts'
 import { ErroConector } from '../externo.ts'
@@ -24,8 +24,15 @@ export function preencher(modelo: { variaveis: string[] }, redacao: string, valo
 }
 const soma = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)
 
+/** O assunto do e-mail quando o modelo não tem um: o nome do modelo é da equipe ("Cobrar 3a vez") e nunca sai. */
+const ASSUNTO_DA_CATEGORIA: Record<CategoriaEnvio, string> = {
+  guia_emitida: 'Guia disponível', resposta_factual: 'Resposta do escritório', documento_faltando: 'Falta um documento', prazo_chegando: 'Aviso de prazo', tarefa_concluida: 'Serviço concluído', admissao_feita: 'Admissão concluída',
+  resposta_guia: 'Sobre a sua guia', resposta_prazo: 'Sobre o vencimento', resposta_documento: 'Documento recebido', resposta_andamento: 'Andamento do serviço',
+}
+const assuntoDo = (m: Modelo) => m.assunto ?? ASSUNTO_DA_CATEGORIA[m.categoria as CategoriaEnvio] ?? 'Mensagem do seu escritório de contabilidade'
+
 interface Destino { conversa: Conversa | null; contato: Contato | null; setor_id: string; cliente_id: string | null; registro: DoRegistro | null; redacao: string }
-type Modelo = { id: string; nome: string; setor_id: string; textos: string[]; variaveis: string[]; nome_externo: string | null; categoria: string | null; idioma: string }
+type Modelo = { id: string; nome: string; assunto: string | null; setor_id: string; textos: string[]; variaveis: string[]; nome_externo: string | null; categoria: string | null; idioma: string }
 
 export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
   return [
@@ -36,7 +43,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       entrada: z
         .object({ conversa_id: Id.optional(), identidade_id: Id.optional(), setor: Setor.optional(), modelo_id: Id, registro_id: Id.optional(), variaveis: z.record(Variavel, Valor).default({}), documento_ids: z.array(Id).max(5).default([]), quando: z.iso.datetime({ offset: true }).optional(), em_lote: z.boolean().default(false) }),
       carregar: async (tx, e, ctx): Promise<Carregado<Destino & { modelo: Modelo }>> => {
-        const [m] = await tx`select id, nome, setor_id, textos, variaveis, nome_externo, categoria, idioma from modelo_mensagem where id = ${e.modelo_id} and arquivado_em is null`
+        const [m] = await tx`select id, nome, assunto, setor_id, textos, variaveis, nome_externo, categoria, idioma from modelo_mensagem where id = ${e.modelo_id} and arquivado_em is null`
         if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Modelo de mensagem não encontrado.', 'modelo_id')
         const modelo = m as unknown as Modelo
         // Entre as redações do modelo, a do dia; a que o cartão mostrou é a que sai.
@@ -68,7 +75,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         return `Enviar a ${q.para} o modelo “${s.modelo.nome}”: “${cortar(preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }), 200)}”${q.anexos}`
       },
       pedido: 'enviar um modelo de mensagem ao cliente',
-      congelar: (e, s) => ({ redacao: s.redacao, nome_externo: s.modelo.nome_externo ?? '', idioma: s.modelo.idioma, texto: preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }) }),
+      congelar: (e, s) => ({ redacao: s.redacao, nome_externo: s.modelo.nome_externo ?? '', idioma: s.modelo.idioma, assunto: assuntoDo(s.modelo), texto: preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }) }),
       quem_aprova: (s) => ({ responsavel_id: s.conversa?.responsavel_id ?? null, setor_id: s.setor_id }),
       dispensa_cartao: async (tx, e, s) => {
         const c = CategoriaEnvio.safeParse(s.modelo.categoria)
@@ -83,7 +90,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       },
       executar: async ({ tx, ctx, e, s, aprovada_por, congelado, evento }) => {
         const redacao = congelado?.redacao ?? s.redacao
-        const trocado = congelado && (congelado.nome_externo !== (s.modelo.nome_externo ?? '') || congelado.idioma !== s.modelo.idioma)
+        const trocado = congelado && (congelado.nome_externo !== (s.modelo.nome_externo ?? '') || congelado.idioma !== s.modelo.idioma || congelado.assunto !== assuntoDo(s.modelo))
         if (trocado || !s.modelo.textos.includes(redacao)) throw new ErroRegra('MODELO_MUDOU', 'O modelo mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
         const variaveis = { ...e.variaveis, ...s.registro?.valores }
         const texto = preencher(s.modelo, redacao, variaveis)
@@ -94,7 +101,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         if (c) canal = await canalParaResponder(tx, c)
         else {
           const k = s.contato ?? (await contatoDaIdentidade(tx, s.conversa!.identidade_id ?? ''))
-          const r = await conversaDoAviso(tx, { contato: k, setor_id: s.setor_id, assunto: s.modelo.nome })
+          const r = await conversaDoAviso(tx, { contato: k, setor_id: s.setor_id, assunto: assuntoDo(s.modelo) })
           c = r.conversa
           canal = r.canal
           if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, c.id)
@@ -130,14 +137,14 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       entrada: z.object({ setor: Setor.optional() }),
       executar: async ({ tx, ctx, e }) => {
         const v = await setoresVisiveis(tx, ctx, metadadosDoCatalogo('conversa.listar')!)
-        return { linhas: await tx`select id, nome, setor_id, textos, variaveis, nome_externo, categoria, idioma from modelo_mensagem where arquivado_em is null and setor_id = any(${[...v.livres, ...v.restritos]}) ${e.setor ? tx`and setor_id = ${e.setor}` : tx``} order by nome limit 200` }
+        return { linhas: await tx`select id, nome, assunto, setor_id, textos, variaveis, nome_externo, categoria, idioma from modelo_mensagem where arquivado_em is null and setor_id = any(${[...v.livres, ...v.restritos]}) ${e.setor ? tx`and setor_id = ${e.setor}` : tx``} order by nome limit 200` }
       },
     }),
     ferramentaCrm(d, {
       nome: 'modelo_mensagem.salvar',
-      descricao: 'Cria ou muda uma mensagem padronizada do setor. Só quem gere o setor.',
+      descricao: 'Cria ou muda uma mensagem padronizada do setor. O nome é da equipe; o `assunto` é o que o cliente lê no e-mail (sem ele, vai o da categoria). Só quem gere o setor.',
       meta: { nivel: 'executar', gestao: true },
-      entrada: z.object({ modelo_id: Id.optional(), setor: Setor, nome: z.string().trim().min(3).max(80), textos: z.array(z.string().trim().min(5).max(1024)).min(1).max(5), nome_externo: z.string().regex(/^[a-z0-9_]{1,512}$/).nullable().default(null), categoria: CategoriaEnvio.nullable().default(null), idioma: z.string().regex(/^[a-z]{2}(_[A-Z]{2})?$/).default('pt_BR'), arquivar: z.boolean().default(false) }),
+      entrada: z.object({ modelo_id: Id.optional(), setor: Setor, nome: z.string().trim().min(3).max(80), assunto: z.string().trim().min(3).max(120).refine((v) => temTexto(v) && !/[{}\n\r]/.test(v), 'O assunto é uma linha só, sem variável.').nullable().default(null), textos: z.array(z.string().trim().min(5).max(1024)).min(1).max(5), nome_externo: z.string().regex(/^[a-z0-9_]{1,512}$/).nullable().default(null), categoria: CategoriaEnvio.nullable().default(null), idioma: z.string().regex(/^[a-z]{2}(_[A-Z]{2})?$/).default('pt_BR'), arquivar: z.boolean().default(false) }),
       carregar: async (tx, e, ctx) => {
         if (e.modelo_id) {
           const [m] = await tx`select setor_id from modelo_mensagem where id = ${e.modelo_id} for update`
@@ -161,13 +168,13 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const variaveis = porTexto[0]!
         // Redação que pede outra variável sairia incompleta em parte dos envios.
         if (porTexto.some((x) => [...x].sort().join() !== [...variaveis].sort().join())) throw new ErroRegra('VARIAVEIS_DIFERENTES', 'Todas as redações usam as mesmas variáveis.', 'textos')
-        const ruimSozinho = e.categoria && !e.arquivar ? modeloPedePessoa(e.categoria, { textos: e.textos, variaveis }) : null
+        const ruimSozinho = e.categoria && !e.arquivar ? modeloPedePessoa(e.categoria, { textos: e.textos, variaveis, assunto: e.assunto }) : null
         if (ruimSozinho && (await modosDeEnvio(tx))[e.categoria!] === 'automatico')
           throw new ErroRegra(ruimSozinho.codigo, `A categoria está em envio automático, e ${ruimSozinho.motivo}.`, 'textos', `Use só ${VARIAVEIS_DO_SISTEMA[e.categoria!].variaveis.map((v) => `{${v}}`).join(', ')}, ou volte a categoria para o cartão.`)
-        for (const t of e.textos) conferirTexto(t)
+        for (const t of [...e.textos, ...(e.assunto ? [e.assunto] : [])]) conferirTexto(t)
         const [m] = e.modelo_id
-          ? await tx`update modelo_mensagem set nome = ${e.nome}, setor_id = ${e.setor}, textos = ${e.textos}, variaveis = ${variaveis}, nome_externo = ${e.nome_externo}, categoria = ${e.categoria}, idioma = ${e.idioma}, arquivado_em = ${e.arquivar ? d.agora() : null} where id = ${e.modelo_id} returning id`
-          : await tx`insert into modelo_mensagem (escritorio_id, nome, setor_id, textos, variaveis, nome_externo, categoria, idioma) values (${ctx.escritorio_id}, ${e.nome}, ${e.setor}, ${e.textos}, ${variaveis}, ${e.nome_externo}, ${e.categoria}, ${e.idioma}) returning id`
+          ? await tx`update modelo_mensagem set nome = ${e.nome}, assunto = ${e.assunto}, setor_id = ${e.setor}, textos = ${e.textos}, variaveis = ${variaveis}, nome_externo = ${e.nome_externo}, categoria = ${e.categoria}, idioma = ${e.idioma}, arquivado_em = ${e.arquivar ? d.agora() : null} where id = ${e.modelo_id} returning id`
+          : await tx`insert into modelo_mensagem (escritorio_id, nome, assunto, setor_id, textos, variaveis, nome_externo, categoria, idioma) values (${ctx.escritorio_id}, ${e.nome}, ${e.assunto}, ${e.setor}, ${e.textos}, ${variaveis}, ${e.nome_externo}, ${e.categoria}, ${e.idioma}) returning id`
         await evento({ nome: 'modelo_mensagem.salvar', texto: `Modelo de mensagem ${e.nome} ${e.arquivar ? 'arquivado' : 'guardado'}`, resultado_ref: String(m!.id), argumentos_resumo: { categoria: e.categoria, variaveis } })
         return { modelo_id: m!.id, variaveis }
       },

@@ -1,6 +1,7 @@
 import { falarAoCliente } from './saida-cliente.ts'
 import { CategoriaEnvio, modoDeEnvioPara } from './envio.ts'
 import './validadores.ts'
+import { temChave, temTexto } from './texto-com-dado.ts'
 import { z } from 'zod'
 import { contratoRevisar, definirProcedimento, ErroRegra, linhaDaRevisao, type CartaoVisual, type Contrato, type Estado, type Passo, type Procedimento, type ResolverFerramenta, type Tx } from '@heild/processos'
 import { comQuemFala } from './identificacao.ts'
@@ -71,6 +72,8 @@ export interface OpcoesEscolha {
     categoria?: string
     /** Por que a mensagem desta escolha não vale mais (o texto ou o dado mudou depois do cartão), ou nulo. Conferido ao aprovar e ao enviar. */
     ainda_vale?: (tx: Tx, escolha: Escolha, lido: Lido, entrada: { documento_id: string; cliente_id: string }) => Promise<string | null>
+    /** O que fazer quando não vale mais, em frase que continua "Recuse este cartão e". */
+    refazer?: string
     /** Com a categoria em automático, a escolha que ainda pede o cartão (pelo que o cliente perguntou ou pelo que a resposta diz). */
     cartao_se?: (escolha: Escolha, lido: Lido) => boolean
     /**
@@ -120,9 +123,27 @@ export function escolhida(saidas: Readonly<Record<string, any>>, campos: string[
 export const documentoLiberado = (tx: Tx) => tx`(d.visivel_ao_cliente and d.arquivado_em is null and m.direcao is distinct from 'entrada' and d.origem <> 'upload_cliente_app'
   and not exists (select 1 from documento n where n.versao_de = d.id and n.arquivado_em is null))`
 
+/** Tratado, mas a mensagem ao cliente não saiu, e se sabe por quê: dá para conferir de novo. */
+const naoSaiu = (registro: unknown) => {
+  const e = (registro as { envio?: { enviada?: boolean; motivo?: string } }).envio
+  return e?.enviada === false && Boolean(e.motivo)
+}
+
+/**
+ * O CRM diz por que a mensagem desta conferência não chegou ao cliente, e o documento volta a poder ser
+ * conferido; ou nulo, se chegou depois de dada como perdida. Diz se achou a conferência no documento.
+ */
+export async function marcarConferencia(tx: Tx, c: { documento_id: string; chave: string }, execucao_id: string, motivo: string | null): Promise<boolean> {
+  const l = await tx`
+    update documento set metadados = jsonb_set(metadados, ${[c.chave, 'envio']}, metadados->${c.chave}->'envio' || ${tx.json({ enviada: motivo === null, motivo })})
+    where id = ${c.documento_id} and metadados->${c.chave}->>'execucao_id' = ${execucao_id} and metadados->${c.chave} ? 'envio' returning id`
+  return l.length > 0
+}
+
 export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
   const campos = o.campos
-  const Args = z.object({ documento_id: z.string(), ...Object.fromEntries(campos.map((c) => [c, ValorZ])), extras: z.record(z.string(), z.string().max(2000).refine((v) => v.trim() !== '', 'O texto não pode ficar em branco.')).optional() }).strict()
+  const Args = z.object({ documento_id: z.string(), ...Object.fromEntries(campos.map((c) => [c, ValorZ])), extras: z.record(z.string(), z.string().max(2000).refine(temTexto, 'O texto não pode ficar em branco.').refine((v) => !temChave(v), 'O texto tem campo entre chaves sem preencher.')).optional() }).strict()
+  const refazer = o.aprovacao.refazer ?? 'comece de novo'
   const lido = (s: Estado) => s.saidas.ler_documento as Lido
   /** A escolha que vale: a do cartão, que a pessoa pode ter trocado. */
   const escolhaDe = (args: Record<string, unknown>): Escolha => Object.fromEntries(campos.map((c) => [c, (args[c] ?? null) as ValorEscolha]))
@@ -150,7 +171,7 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
             if (d.cliente_id !== s.entrada.cliente_id) throw new ErroRegra('DOCUMENTO_DE_OUTRO_CLIENTE', 'O documento é de outro cliente.', 'cliente_id')
             if (!o.tipos_documento.includes(d.tipo)) throw new ErroRegra('TIPO_DE_DOCUMENTO', `Este procedimento lê ${o.tipos_documento.join(', ')}, não ${d.tipo}.`, 'documento_id')
             const m = (d.metadados ?? {}) as Record<string, unknown>
-            if (m[o.chave_metadados]) throw new ErroRegra('JA_FEITO', 'Este documento já foi tratado por este procedimento.')
+            if (m[o.chave_metadados] && !naoSaiu(m[o.chave_metadados])) throw new ErroRegra('JA_FEITO', 'Este documento já foi tratado por este procedimento.')
             const texto = String(m.texto_extraido ?? '').slice(0, 2000)
             return o.ler({ id: d.id, tipo: d.tipo, metadados: m, texto, criado_em: new Date(d.criado_em), liberado: d.liberado === true, visivel: d.visivel_ao_cliente === true }, s.memoria)
           },
@@ -209,7 +230,10 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
           exigida: o.aprovacao.exigida,
           ...(o.aprovacao.categoria ? { categoria: o.aprovacao.categoria } : {}),
           cartao_se: (s) => o.aprovacao.cartao_se?.(escolhida(s.saidas, campos).escolha, lido(s)) ?? false,
-          ainda_vale: async (tx, s, args) => (await o.aprovacao.ainda_vale?.(tx, escolhaDe(args), lido(s), s.entrada)) ?? null,
+          ainda_vale: async (tx, s, args) => {
+            const mudou = await o.aprovacao.ainda_vale?.(tx, escolhaDe(args), lido(s), s.entrada)
+            return mudou ? `${mudou} Recuse este cartão e ${refazer}.` : null
+          },
           esquema: Args,
           argumentos: (s) => {
             const e = escolhida(s.saidas, campos).escolha
@@ -225,10 +249,10 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
           ferramenta: o.aprovacao.ferramenta,
           aprovacao: 'aprovar',
           executar: async (s, { tx }) => {
-            const args = (s.saidas.aprovar as { argumentos: Record<string, unknown> }).argumentos
+            const { argumentos: args, decidido_por } = s.saidas.aprovar as { argumentos: Record<string, unknown>; decidido_por?: string }
             const decisao = escolhaDe(args)
             const mudou = await o.aprovacao.ainda_vale?.(tx, decisao, lido(s), s.entrada)
-            if (mudou) throw new ErroRegra('CARTAO_DESATUALIZADO', mudou)
+            if (mudou) throw new ErroRegra('CARTAO_DESATUALIZADO', `${mudou} Nada foi enviado ao cliente: ${refazer}.`)
             // O texto da escolha que vale, com o que a pessoa escreveu por cima: o que ela não tocou segue a escolha.
             const mostrados = o.aprovacao.extras?.(escolhida(s.saidas, campos).escolha, lido(s)) ?? {}
             const corrigidos = Object.entries((args.extras ?? {}) as Record<string, string>).filter(([k, v]) => v !== mostrados[k])
@@ -246,10 +270,11 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
                 const [integ] = await tx`select id, nome_exibido from integrante where setor = ${o.setor} and tipo = 'padrao_setor' and situacao = 'ativo' order by criado_em limit 1`
                 const quem = { tipo: 'integrante' as const, nome: String(integ?.nome_exibido ?? o.setor) }
                 const corpo = comQuemFala(quem, o.aprovacao.mensagem_ao_cliente(decisao, lido(s), extras))
+                const [aprovou] = modo === 'cartao' && decidido_por ? await tx`select id as usuario_id, nome from usuario where id = ${decidido_por}` : []
                 const registro = await o.aprovacao.registro?.(tx, decisao, lido(s), s.entrada, modo === 'automatico')
                 const r = await falarAoCliente(tx, {
                   escritorio_id: s.execucao.escritorio_id, conversa_id: String(cv.conversa_id), quem, autor: { tipo: 'integrante', id: (integ?.id as string | undefined) ?? null }, corpo, cliente_id: s.entrada.cliente_id, aviso: true,
-                  extras: { tipo: 'mensagem_padronizada', categoria: o.aprovacao.categoria ?? null, modo, execucao_id: s.execucao.id, ...(registro ? { registro: { tipo: 'documento', id: s.entrada.documento_id, ...registro } } : {}) },
+                  extras: { tipo: 'mensagem_padronizada', categoria: o.aprovacao.categoria ?? null, modo, execucao_id: s.execucao.id, conferencia: { documento_id: s.entrada.documento_id, chave: o.chave_metadados }, ...(aprovou ? { aprovada_por: aprovou } : {}), ...(registro ? { registro: { tipo: 'documento', id: s.entrada.documento_id, ...registro } } : {}) },
                 })
                 enviada = r.enviada
                 if (!r.enviada) motivo = r.motivo
@@ -259,7 +284,7 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
             const registro = { ...decisao, ...(Object.keys(extras).length ? { extras } : {}), origem, execucao_id: s.execucao.id, ...envio }
             const linhas = await tx`
               update documento set metadados = coalesce(metadados, '{}'::jsonb) || ${tx.json({ [o.chave_metadados]: registro } as never)}
-              where id = ${s.entrada.documento_id} and not (coalesce(metadados, '{}'::jsonb) ? ${o.chave_metadados}) returning id`
+              where id = ${s.entrada.documento_id} and (not (coalesce(metadados, '{}'::jsonb) ? ${o.chave_metadados}) or (metadados->${o.chave_metadados}->'envio'->>'enviada' = 'false' and metadados->${o.chave_metadados}->'envio'->>'motivo' is not null)) returning id`
             if (!linhas.length) throw new ErroRegra('JA_FEITO', 'O documento foi tratado por outra via enquanto esta execução rodava.')
             const comoEnviou = o.aprovacao.exigida !== 'por_categoria' ? '' : modo === 'desligado' ? '; envio desligado: o aviso fica com a pessoa' : enviada ? `; mensagem na conversa do cliente (${modo})` : motivo ? `; não enviada: ${motivo}` : `; envio ${modo}, sem conversa ligada`
             return { dados: { decisao, origem, ...envio }, texto_evento: `${o.nome}: ${campos.map((c) => `${c}=${decisao[c] ?? '-'}`).join(', ')} (${origem})${comoEnviou}` }

@@ -1,10 +1,11 @@
 import { ErroRegra, type Tx } from '@heild/processos'
 import { respondeComDado, semPrefixo, type SaidaAoCliente } from '@heild/integrantes'
-import { avisar, gestores, type Canal } from './canal.ts'
+import { avisar, type Canal } from './canal.ts'
 import { canalDoSetor, contatoDaIdentidade, criarConversa, exigirRemetente, falar, lerConversa, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
+import { PODE_CONFERIR, quemEscreveu } from './entrada.ts'
 import { canalParaResponder, conferirEnvio, conferirTexto } from './ferramentas/conversas.ts'
 import type { DepsCrm } from './nucleo.ts'
-import { aindaDizOMesmo, pedePessoa, SEM_REGISTRO, type DoRegistro } from './registro.ts'
+import { oQueMudou, pedePessoa, SEM_REGISTRO, type DoRegistro } from './registro.ts'
 
 /** A conversa em que um aviso do escritório entra: a que já está aberta com o contato no canal do setor, ou uma nova. */
 export async function conversaDoAviso(tx: Tx, p: { contato: Contato; setor_id: string; assunto: string }): Promise<{ conversa: Conversa; canal: Canal }> {
@@ -51,7 +52,8 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
       const x = (f.extras ?? {}) as { categoria?: unknown; modo?: unknown; registro?: DoRegistro }
       if (f.autor.tipo === 'integrante' && respondeComDado(x.categoria)) {
         if (!x.registro || Object.values(x.registro.valores).some((v) => !texto.includes(v))) throw new ErroRegra('DADO_MUDOU', SEM_REGISTRO)
-        if (!(await aindaDizOMesmo(t, { categoria: x.categoria, registro: x.registro, cliente_id: c.cliente_id }))) throw new ErroRegra('DADO_MUDOU', 'O dado do cliente nesta mensagem não confere com o registro.')
+        const mudou = await oQueMudou(t, { categoria: x.categoria, registro: x.registro, cliente_id: c.cliente_id })
+        if (mudou) throw new ErroRegra('DADO_MUDOU', mudou)
         const p = x.modo === 'cartao' ? null : await pedePessoa(t, { registro: x.registro, corpo: texto, documento_ids: [], pessoa_id: c.pessoa_id, cliente_id: c.cliente_id })
         if (p) throw new ErroRegra(p.codigo, p.mensagem)
       }
@@ -62,7 +64,7 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
   } catch (e) {
     if (!(e instanceof ErroRegra)) throw e
     const [c] = await tx`select setor_id, cliente_id, responsavel_id from conversa where id = ${f.conversa_id}`
-    if (c) await avisar(tx, f.escritorio_id, c.responsavel_id ? [String(c.responsavel_id)] : await gestores(tx, [String(c.setor_id)]), { categoria: 'conversa', prioridade: 'normal', titulo: 'O integrante não pôde escrever ao cliente', corpo: e.message, cliente_id: c.cliente_id as string | null, setor_id: String(c.setor_id), acao: { tela: 'crm.conversa', conversa_id: f.conversa_id } })
+    if (c) await avisar(tx, f.escritorio_id, await quemEscreveu(tx, { ...c, aprovada_por: (f.extras?.aprovada_por as { usuario_id?: string } | undefined)?.usuario_id }), { categoria: 'conversa', prioridade: 'normal', titulo: 'O integrante não pôde escrever ao cliente', corpo: `${e.message}${f.extras?.conferencia ? PODE_CONFERIR : ''}`, cliente_id: c.cliente_id as string | null, setor_id: String(c.setor_id), acao: { tela: 'crm.conversa', conversa_id: f.conversa_id } })
     return { enviada: false, motivo: e.message }
   }
 }

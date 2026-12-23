@@ -228,7 +228,9 @@ create table public.modelo_mensagem (
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now(),
   arquivado_em timestamptz,
+  -- O nome é da equipe; o assunto é o que o cliente lê no e-mail. Sem ele, vai o da categoria.
   nome text not null,
+  assunto text,
   setor_id text not null,
   -- Redações equivalentes: o envio em lote alterna entre elas (WHATSAPP.md, 3, variação).
   textos text[] not null check (cardinality(textos) between 1 and 5),

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { comEscritorio, enfileirar, type Tx } from '@heild/processos'
-import { setoresPorPalavras } from '@heild/integrantes'
+import { marcarConferencia, setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, responsavelValido, rotear, setorPeloContexto } from './atendimento.ts'
 import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
@@ -197,7 +197,7 @@ async function aplicar(d: DepsCrm, tx: Tx, canal: Canal, ev: EventoCanal, tentat
 const ORDEM_ENTREGA = ['enviada', 'entregue', 'lida']
 /** A situação só anda para a frente: "lida" que chega antes de "entregue" não volta atrás. */
 export async function confirmarEntrega(d: DepsCrm, tx: Tx, e: { mensagem_id: string; id_externo: string; situacao: 'enviada' | 'entregue' | 'lida' | 'falhou'; erro: { codigo: string; mensagem: string } | null; em: Date }) {
-  const [m] = await tx`select id, escritorio_id, status_entrega, conversa_id, autor_id, autor_tipo from mensagem where id = ${e.mensagem_id} for update`
+  const [m] = await tx`select id, escritorio_id, status_entrega, conversa_id, autor_id, autor_tipo, extras->'conferencia' as conferencia, extras->>'execucao_id' as execucao_id from mensagem where id = ${e.mensagem_id} for update`
   if (!m) return
   const antes = ORDEM_ENTREGA.indexOf(String(m.status_entrega ?? ''))
   if (e.situacao === 'falhou' ? antes >= 1 : ORDEM_ENTREGA.indexOf(e.situacao) <= antes) return
@@ -205,25 +205,29 @@ export async function confirmarEntrega(d: DepsCrm, tx: Tx, e: { mensagem_id: str
   await tx`update mensagem set status_entrega = ${e.situacao}, id_externo = coalesce(id_externo, ${e.id_externo}), enviada_em = coalesce(enviada_em, ${e.em}) where id = ${m.id}`
   const [saiu] = await tx`update entrega_mensagem set estado = ${e.situacao === 'falhou' ? 'falhou' : 'enviada'}, erro_codigo = ${e.erro?.codigo ?? null}, erro_mensagem = ${e.erro?.mensagem ?? null} where mensagem_id = ${m.id} returning canal_id, natureza, (select identidade_id from conversa where id = conversa_id) as identidade_id`
   if (e.situacao === 'falhou') return avisarFalha(d, tx, String(m.id), e.erro ?? { codigo: 'FALHOU', mensagem: 'A mensagem não foi entregue.' })
+  if (m.status_entrega === 'falhou' && m.conferencia) await marcarConferencia(tx, m.conferencia, String(m.execucao_id), null)
   // Na primeira notícia de que saiu, venha de onde vier (resposta do envio, eco, aviso): teto e ritmo contam aqui.
   if (saiu && antes < 0) await marcarRitmo(d, tx, { canal: await lerCanal(tx, String(saiu.canal_id)), identidade_id: saiu.identidade_id as string | null, natureza: saiu.natureza as 'resposta' | 'iniciada' })
   if (e.situacao !== 'enviada' && antes < 1) await d.eventos.gravar(tx, ctxSistema(String(m.escritorio_id), 'Canais'), { nome: 'mensagem.entregar', ferramenta: 'mensagem.entregar', nivel: 'executar', resultado: 'ok', texto: 'Mensagem entregue ao cliente', resultado_ref: String(m.id), argumentos_resumo: { conversa_id: m.conversa_id } })
 }
 
 /** A pessoa que escreveu; sem pessoa por trás, o responsável da conversa ou quem gere o setor. */
-export async function quemEscreveu(tx: Tx, m: { autor_tipo?: unknown; autor_id?: unknown; responsavel_id?: unknown; setor_id?: unknown }): Promise<string[]> {
-  const id = m.autor_tipo === 'usuario' ? m.autor_id : m.responsavel_id
-  return id ? [String(id)] : gestores(tx, [String(m.setor_id)])
+export async function quemEscreveu(tx: Tx, m: { autor_tipo?: unknown; autor_id?: unknown; responsavel_id?: unknown; aprovada_por?: unknown; setor_id?: unknown }): Promise<string[]> {
+  const ids = [m.autor_tipo === 'usuario' ? m.autor_id : m.responsavel_id, m.aprovada_por].filter(Boolean).map(String)
+  return ids.length ? [...new Set(ids)] : gestores(tx, [String(m.setor_id)])
 }
+export const PODE_CONFERIR = ' O documento já pode ser conferido de novo.'
 
-/** Quem escreveu precisa saber que não chegou; sem pessoa por trás, avisa o responsável da conversa. */
+/** Quem escreveu, ou aprovou, precisa saber que não chegou; sem pessoa por trás, avisa o responsável da conversa. */
 export async function avisarFalha(d: DepsCrm, tx: Tx, mensagem_id: string, erro: { codigo: string; mensagem: string }, calado = false) {
-  const [m] = await tx`select m.id, m.escritorio_id, m.autor_tipo, m.autor_id, m.conversa_id, m.extras->>'execucao_fluxo_id' as fluxo, coalesce(m.canal_id, c.canal_id) as canal_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
+  const [m] = await tx`select m.id, m.escritorio_id, m.autor_tipo, m.autor_id, m.conversa_id, m.extras->>'execucao_fluxo_id' as fluxo, m.extras->'aprovada_por'->>'usuario_id' as aprovada_por, m.extras->'conferencia' as conferencia, m.extras->>'execucao_id' as execucao_id, coalesce(m.canal_id, c.canal_id) as canal_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
   if (!m) return
   await d.eventos.gravar(tx, ctxSistema(String(m.escritorio_id), 'Canais'), { nome: 'mensagem.falhar', ferramenta: 'mensagem.entregar', nivel: 'executar', resultado: 'erro', texto: `Mensagem não entregue: ${erro.mensagem}`, cliente_id: m.cliente_id, setor: m.setor_id, resultado_ref: mensagem_id, argumentos_resumo: { conversa_id: m.conversa_id, codigo: erro.codigo } })
   // O menu que não chegou não espera resposta: sem isto, o contato receberia o lembrete de algo que não viu.
   if (m.fluxo) await tx`update execucao_fluxo set resultado = 'interrompido', encerrado_em = now(), lembrar_em = null, expira_em = null where id = ${m.fluxo} and resultado is null`
   if (m.fluxo) await tx`update conversa set no_fluxo = false where id = ${m.conversa_id} and no_fluxo and not exists (select 1 from execucao_fluxo x where x.conversa_id = ${m.conversa_id} and x.resultado is null)`
+  // Sem saber se saiu, o documento segue como enviado: conferir de novo poderia mandar a guia duas vezes.
+  const reabriu = m.conferencia && erro.codigo !== 'AMBIGUO' && (await marcarConferencia(tx, m.conferencia, String(m.execucao_id), erro.mensagem))
   if (calado) return
   const quem = await quemEscreveu(tx, m)
   if (erro.codigo === 'PERDEU_A_HORA') {
@@ -236,7 +240,7 @@ export async function avisarFalha(d: DepsCrm, tx: Tx, mensagem_id: string, erro:
     if (ja) return
     return avisar(tx, String(m.escritorio_id), quem, { categoria: 'conversa', prioridade: 'alta', titulo: 'Mensagem não entregue', corpo: erro.mensagem, cliente_id: m.cliente_id, setor_id: m.setor_id, acao: { tela: 'crm.conversa', conversa_id: m.conversa_id, mensagem_id, conversa_ids, canal_id: m.canal_id, codigo: erro.codigo } })
   }
-  await avisar(tx, String(m.escritorio_id), quem, { categoria: 'conversa', prioridade: 'alta', titulo: 'Mensagem não entregue', corpo: erro.mensagem, cliente_id: m.cliente_id, setor_id: m.setor_id, acao: { tela: 'crm.conversa', conversa_id: m.conversa_id, mensagem_id } })
+  await avisar(tx, String(m.escritorio_id), quem, { categoria: 'conversa', prioridade: 'alta', titulo: 'Mensagem não entregue', corpo: `${erro.mensagem}${reabriu ? PODE_CONFERIR : ''}`, cliente_id: m.cliente_id, setor_id: m.setor_id, acao: { tela: 'crm.conversa', conversa_id: m.conversa_id, mensagem_id } })
 }
 
 type Mensagem = Extract<EventoCanal, { tipo: 'mensagem' }>

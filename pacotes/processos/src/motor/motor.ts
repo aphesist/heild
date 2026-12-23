@@ -564,6 +564,11 @@ export class Motor {
       nome: 'execucao.falhar', ferramenta: p.operacao, nivel: p.nivel_maximo, resultado: 'erro', texto: `${p.nome} parou: ${erro.mensagem}`,
       cliente_id: ex.cliente_id, setor: ex.setor, execucao_id: ex.id, argumentos_resumo: { codigo: erro.codigo },
     })
+    // Quem aprovou conta com o que aprovou: fica sabendo que parou, e por quê.
+    if (!ex.sombra) await tx`
+      insert into notificacao (escritorio_id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, acao, publicada_por_tipo, quando)
+      select ${ex.escritorio_id}, 'usuario', array[c.decidido_por], ${ex.cliente_id}, (select id from setor where codigo = ${ex.setor} limit 1), 'aprovacao', 'alta', ${`${p.nome} parou depois da sua aprovação`}, ${erro.mensagem}, ${tx.json({ tela: 'execucao', execucao_id: ex.id })}, 'sistema', ${new Date().toISOString()}
+      from cartao_aprovacao c where c.execucao_id = ${ex.id} and c.tipo = 'aprovacao' and c.status in ('aprovado', 'editado_e_aprovado') and c.decidido_por is not null order by c.decidido_em desc limit 1`
     await this.acordarIntegrante(tx, ex, 'falhou', { titulo: `${p.nome} parou`, dados: { codigo: erro.codigo, mensagem: erro.mensagem } })
     await enfileirar(this.d.boss, tx, FILAS.admitir, { escritorio_id: ex.escritorio_id })
   }

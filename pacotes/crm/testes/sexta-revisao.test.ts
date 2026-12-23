@@ -204,7 +204,10 @@ describe('3. a regra do dado vale para os avisos', () => {
     expect(await fala(c, cv.id, null)).toMatchObject({ enviada: false })
     expect(await fala(c, cv.id, guia, { corpo: 'Sua guia está pronta: R$ 1,00.' })).toMatchObject({ enviada: false })
     expect(await fala(c, cv.id, guia, { valores: { tributo: 'CSLL', competencia: '09/2026', valor: 'R$ 8.700,00' } })).toMatchObject({ enviada: false })
-    expect(await fala(c, cv.id, await guiaLiberada(m, sql, c, { ...DARF, codigo_receita: undefined }))).toMatchObject({ enviada: false })
+    const semCodigo = await guiaLiberada(m, sql, c, { ...DARF, codigo_receita: undefined })
+    expect(await fala(c, cv.id, semCodigo)).toMatchObject({ enviada: false })
+    // É mais nova e do mesmo tributo e mês: enquanto valer, a primeira não sai.
+    await sql`update documento set arquivado_em = now() where id = ${semCodigo}`
     expect(await entregasDe(sql, c.esc)).toHaveLength(0)
     // Aprovado por uma pessoa, também: o valor é lido de novo.
     expect(await fala(c, cv.id, null, { modo: 'cartao' })).toMatchObject({ enviada: false })

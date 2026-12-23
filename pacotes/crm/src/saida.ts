@@ -3,13 +3,13 @@ import { comEscritorio, type Tx } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, dentroDoHorario, modoDeEnvioPara, respondeComDado, proximaAbertura, proximoDia, type HorarioAtendimento } from '@heild/integrantes'
 import type { AdaptadorCanal, Saida } from './adaptadores/contrato.ts'
 import { restricaoDo } from './adaptadores/waha.ts'
-import { adaptadorDe, avisar, contextoDoCanal, ehEmail, lerCanal, lerEscritorio, mudarSituacao, restringir, situacaoDoAceite, type Canal } from './canal.ts'
+import { adaptadorDe, avisar, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, restringir, situacaoDoAceite, type Canal } from './canal.ts'
 import { ANEXO_SEM_CLIENTE, anexosDeFora, clienteCerto, descadastro, liberarMudanca, remetenteAConfirmar } from './conversa.ts'
 import { ehAutomatica } from './atendimento.ts'
 import { avisarFalha, confirmarEntrega, quemEscreveu } from './entrada.ts'
 import { antesDeEnviar, ErroConector, ErroEmDuvida, type ContextoCanal } from './externo.ts'
 import { clienteMudou, semEscritorio, type DepsCrm } from './nucleo.ts'
-import { aindaDizOMesmo, pedePessoa, type DoRegistro } from './registro.ts'
+import { oQueMudou, pedePessoa, type DoRegistro } from './registro.ts'
 
 const TRAVA_S = 180
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -131,7 +131,15 @@ interface Pronta {
 }
 
 async function enviarProxima(d: DepsCrm, escritorio_id: string, canal_id: string, dono: string): Promise<boolean> {
-  const p = await comEscritorio(d.sql, escritorio_id, (tx) => separar(d, tx, canal_id, dono))
+  const vez: { mensagem_id?: string } = {}
+  let p: Awaited<ReturnType<typeof separar>>
+  try {
+    p = await comEscritorio(d.sql, escritorio_id, (tx) => separar(d, tx, canal_id, dono, vez))
+  } catch (e) {
+    if (!vez.mensagem_id) throw e
+    await naoDeuParaLer(d, escritorio_id, vez.mensagem_id, e as Error)
+    return true
+  }
   if (p === null) return false
   if (p === 'pulada') return true
   const x = contextoDoCanal(d, p.canal)
@@ -165,8 +173,27 @@ const ANEXO_MUDOU = 'O arquivo mudou depois que a mensagem foi escrita. Anexe de
  */
 const REPETE_EM_S = 330
 
+/**
+ * O banco recusou a conferência desta mensagem: nada saiu. Tenta de novo, com espera crescente; no limite
+ * das tentativas ela falha, quem escreveu e a gestão ficam sabendo, e as que esperam atrás dela saem.
+ */
+async function naoDeuParaLer(d: DepsCrm, escritorio_id: string, mensagem_id: string, erro: Error) {
+  console.error(JSON.stringify({ quando: new Date().toISOString(), modulo: 'crm', mensagem_id, erro: erro.message.slice(0, 200) }))
+  await comEscritorio(d.sql, escritorio_id, async (tx) => {
+    const [e] = await tx`
+      update entrega_mensagem set tentativas = tentativas + 1, erro_codigo = 'ERRO_INTERNO', erro_mensagem = ${NAO_DEU}, sair_em = now() + make_interval(secs => least(5 * 2 ^ tentativas, 300))
+      where mensagem_id = ${mensagem_id} and estado = 'na_fila' returning tentativas, (select setor_id from conversa where id = conversa_id) as setor_id, conversa_id`
+    if (!e || Number(e.tentativas) < d.config.tentativas_envio) return
+    await tx`update entrega_mensagem set estado = 'falhou' where mensagem_id = ${mensagem_id}`
+    await tx`update mensagem set status_entrega = 'falhou' where id = ${mensagem_id}`
+    await avisarFalha(d, tx, mensagem_id, { codigo: 'ERRO_INTERNO', mensagem: NAO_DEU })
+    await avisar(tx, escritorio_id, await gestores(tx, [String(e.setor_id)]), { categoria: 'canal', prioridade: 'alta', titulo: 'Uma mensagem não pôde ser conferida', corpo: `${NAO_DEU} Se acontecer com outras, chame o suporte.`, setor_id: String(e.setor_id), acao: { tela: 'crm.conversa', conversa_id: e.conversa_id, mensagem_id } })
+  })
+}
+const NAO_DEU = 'O sistema não conseguiu conferir esta mensagem antes de enviar, e ela não saiu.'
+
 /** Escolhe a próxima e a marca como `enviando`, na mesma transação em que confere as regras. */
-async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Promise<Pronta | 'pulada' | null> {
+async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: { mensagem_id?: string }): Promise<Pronta | 'pulada' | null> {
   const [t] = await tx`update ritmo_canal set travado_ate = now() + make_interval(secs => ${TRAVA_S}) where canal_id = ${canal_id} and travado_por = ${dono} returning proxima_iniciada_em is null or proxima_iniciada_em <= now() as livre`
   if (!t) return null
   const canal = await lerCanal(tx, canal_id)
@@ -182,6 +209,7 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
           and (${ehAutomatica(tx, 'm')} or not exists (select 1 from mensagem o where o.id = a.mensagem_id and o.criado_em = a.criado_em and ${ehAutomatica(tx, 'o')})))))) and (a.criado_em, a.mensagem_id) < (e.criado_em, e.mensagem_id))
     order by (e.natureza = 'resposta') desc, e.sair_em, e.criado_em limit 1 for update of e skip locked`
   if (!e) return null
+  vez.mensagem_id = String(e.mensagem_id)
   const extras = (e.extras ?? {}) as { anexos?: { documento_id: string; hash?: string }[]; modelo?: Saida['modelo']; responde_a?: string; assunto?: string; categoria?: string | null; modo?: string; aprovada_por?: unknown; tipo?: string; cliente_id?: string | null; cliente_certo?: boolean; registro?: DoRegistro }
   const automatica = Boolean(e.automatica)
   const adiar = async (ate: Date) => {
@@ -211,7 +239,8 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string): Prom
   // O texto foi escrito para um cliente: se a conversa passou a outro, ele não vale mais.
   if (clienteMudou(extras, { cliente_id: e.cliente_id, cliente_certo: clienteCerto(e as never) })) return recusar('CLIENTE_MUDOU', 'O cliente desta conversa mudou depois que a mensagem foi escrita. Confira o texto e mande de novo.')
   // O dado que veio de um registro é lido de novo, também na mensagem aprovada ou agendada por uma pessoa: o prazo pode ter mudado.
-  if (extras.registro && !(await aindaDizOMesmo(tx, { categoria: extras.categoria, registro: extras.registro, cliente_id: e.cliente_id }))) return recusar('DADO_MUDOU', 'O dado do cliente nesta mensagem não confere mais com o registro. Confira e responda.')
+  const mudou = extras.registro ? await oQueMudou(tx, { categoria: extras.categoria, registro: extras.registro, cliente_id: e.cliente_id }) : null
+  if (mudou) return recusar('DADO_MUDOU', `A mensagem não saiu. ${mudou}`)
   const aviso = ehAviso(extras.categoria, extras.tipo === 'modelo')
   // Tudo é decidido de novo na hora de sair: entre escrever e enviar podem passar meses.
   const natureza = e.natureza === 'resposta' ? await naturezaDoEnvio(d, tx, canal, e.identidade_id) : 'iniciada'
@@ -368,7 +397,7 @@ async function avisarEspera(tx: Tx, ids: string[], quando: Date, conversa_id: st
 }
 const NAO_SAIU = 'Mensagem ainda não saiu'
 async function avisarUm(tx: Tx, mensagem_id: string, quando: Date, sabem: Set<string>) {
-  const [m] = await tx`select m.escritorio_id, m.autor_tipo, m.autor_id, m.conversa_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
+  const [m] = await tx`select m.escritorio_id, m.autor_tipo, m.autor_id, m.extras->'aprovada_por'->>'usuario_id' as aprovada_por, m.conversa_id, c.setor_id, c.cliente_id, c.responsavel_id from mensagem m join conversa c on c.id = m.conversa_id where m.id = ${mensagem_id}`
   const quem = (await quemEscreveu(tx, m!)).filter((x) => !sabem.has(x))
   if (!quem.length) return
   for (const x of quem) sabem.add(x)

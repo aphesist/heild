@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "386435518ff0e28c",
+  "catalogo_hash": "6953e42551449786",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -8917,7 +8917,7 @@
     {
       "name": "modelo_mensagem_salvar",
       "nome": "modelo_mensagem.salvar",
-      "description": "Cria ou muda uma mensagem padronizada do setor. Só quem gere o setor.",
+      "description": "Cria ou muda uma mensagem padronizada do setor. O nome é da equipe; o `assunto` é o que o cliente lê no e-mail (sem ele, vai o da categoria). Só quem gere o setor.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8935,6 +8935,19 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 80
+          },
+          "assunto": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "textos": {
             "minItems": 1,

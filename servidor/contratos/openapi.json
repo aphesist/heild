@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "386435518ff0e28c",
+    "version": "6953e42551449786",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -97306,7 +97306,7 @@
     "/v1/ferramentas/modelo_mensagem.salvar": {
       "post": {
         "operationId": "modelo_mensagem_salvar",
-        "summary": "Cria ou muda uma mensagem padronizada do setor. Só quem gere o setor.",
+        "summary": "Cria ou muda uma mensagem padronizada do setor. O nome é da equipe; o `assunto` é o que o cliente lê no e-mail (sem ele, vai o da categoria). Só quem gere o setor.",
         "tags": [
           "crm"
         ],
@@ -97332,6 +97332,19 @@
                     "type": "string",
                     "minLength": 3,
                     "maxLength": 80
+                  },
+                  "assunto": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "textos": {
                     "minItems": 1,

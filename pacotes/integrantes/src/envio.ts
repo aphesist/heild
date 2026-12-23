@@ -66,10 +66,10 @@ export const variaveisLivres = (categoria: CategoriaEnvio, variaveis: readonly s
 export const respondeComDado = (categoria: unknown) => CategoriaEnvio.safeParse(categoria).success && categoria !== 'resposta_factual'
 
 /** Por que este modelo não serve ao envio automático da categoria, ou nulo. A mesma conta ao salvar, ao ligar e ao enviar. */
-export function modeloPedePessoa(categoria: CategoriaEnvio, m: { textos: readonly string[]; variaveis: readonly string[] }): { codigo: 'MODELO_COM_VARIAVEL_LIVRE' | 'MODELO_COM_NUMERO'; motivo: string } | null {
+export function modeloPedePessoa(categoria: CategoriaEnvio, m: { textos: readonly string[]; variaveis: readonly string[]; assunto?: string | null }): { codigo: 'MODELO_COM_VARIAVEL_LIVRE' | 'MODELO_COM_NUMERO'; motivo: string } | null {
   const livres = variaveisLivres(categoria, m.variaveis)
   if (livres.length) return { codigo: 'MODELO_COM_VARIAVEL_LIVRE', motivo: `{${livres.join('}, {')}} seria escrita pelo integrante` }
-  if (respondeComDado(categoria) && m.textos.some(textoTemNumeroOuData)) return { codigo: 'MODELO_COM_NUMERO', motivo: 'o texto fixo diz número, data, valor ou atraso, que nenhum registro confere' }
+  if (respondeComDado(categoria) && [...m.textos, m.assunto ?? ''].some(textoTemNumeroOuData)) return { codigo: 'MODELO_COM_NUMERO', motivo: 'o texto fixo diz número, data, valor ou atraso, que nenhum registro confere' }
   return null
 }
 
@@ -105,8 +105,8 @@ export async function configurarEnvio(tx: Tx, categoria: CategoriaEnvio, modo: M
   if (modo === 'automatico' && categoria === 'resposta_factual' && !(await temBasePropria(tx)))
     throw new ErroRegra('SEM_BASE_PROPRIA', 'Aprove ao menos uma pergunta frequente do escritório antes de ligar o envio automático.', 'modo', 'Escreva com base_perguntas.salvar e aprove com base_perguntas.aprovar.')
   if (modo === 'automatico') {
-    const ruins = (await tx`select nome, textos, variaveis from modelo_mensagem where categoria = ${categoria} and arquivado_em is null order by nome`).flatMap((m) => {
-      const p = modeloPedePessoa(categoria, m as unknown as { textos: string[]; variaveis: string[] })
+    const ruins = (await tx`select nome, assunto, textos, variaveis from modelo_mensagem where categoria = ${categoria} and arquivado_em is null order by nome`).flatMap((m) => {
+      const p = modeloPedePessoa(categoria, m as unknown as { textos: string[]; variaveis: string[]; assunto: string | null })
       return p ? [{ nome: String(m.nome), ...p }] : []
     })
     if (ruins.length)

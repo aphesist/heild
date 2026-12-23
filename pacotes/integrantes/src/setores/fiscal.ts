@@ -49,6 +49,25 @@ export interface GuiaLida {
   valores: { tributo: string; competencia: string; valor: string }
   guia: { codigo_receita: string; competencia: string; visivel: boolean }
 }
+/** O tributo e a competência que um documento de guia diz, em SQL: pelo código de receita, pela conferência já feita ou pela apuração que bate com o valor. */
+const mesmaGuia = (tx: Tx, p: { tributo: string; competencia: string }) => {
+  const codigos = Object.entries(CODIGO_RECEITA).filter(([, t]) => t === p.tributo).map(([c]) => c)
+  return tx`(case
+    when n.metadados->>'codigo_receita' = any(${Object.keys(CODIGO_RECEITA)}) then n.metadados->>'codigo_receita' = any(${codigos}) and n.metadados->>'competencia' = ${p.competencia}
+    when n.metadados ? 'guia_conferida' then n.metadados->'guia_conferida'->>'tributo' = ${p.tributo} and n.metadados->'guia_conferida'->>'competencia' = ${p.competencia}
+    else n.metadados->'valor_centavos' = n.metadados->'apuracao'->${p.tributo}->${p.competencia} end)`
+}
+/**
+ * Há outra guia, mais nova, do mesmo cliente, tributo e competência? A retificadora pode chegar solta,
+ * sem dizer qual substitui. `competencia` é `aaaa-mm`.
+ */
+export async function haGuiaMaisNova(tx: Tx, p: { documento_id: string; cliente_id: string; tributo: string; competencia: string }): Promise<boolean> {
+  const l = await tx`
+    select 1 from documento n join documento d on d.id = ${p.documento_id} and d.escritorio_id = n.escritorio_id
+    where n.cliente_id = ${p.cliente_id} and n.tipo = 'guia' and n.arquivado_em is null and n.id <> d.id and n.criado_em > d.criado_em and ${mesmaGuia(tx, p)} limit 1`
+  return l.length > 0
+}
+
 /**
  * A guia que uma pessoa aprova, lida agora: ainda é deste cliente, é a versão que vale e o valor é o da
  * apuração do tributo e da competência ditos. Senão, a frase que diz por que não. Serve também à guia sem
@@ -56,10 +75,12 @@ export interface GuiaLida {
  */
 export async function lerGuia(tx: Tx, p: { documento_id: string; cliente_id: string; tributo: string; competencia: string }): Promise<GuiaLida | string> {
   const [d] = await tx`
-    select d.metadados, d.visivel_ao_cliente, exists (select 1 from documento n where n.versao_de = d.id and n.arquivado_em is null) as trocada
-    from documento d where d.id = ${p.documento_id} and d.cliente_id = ${p.cliente_id} and d.arquivado_em is null and d.tipo = 'guia'`
+    select d.metadados, d.visivel_ao_cliente, cl.arquivado_em is not null as cliente_arquivado, exists (select 1 from documento n where n.versao_de = d.id and n.arquivado_em is null) as trocada
+    from documento d join cliente cl on cl.id = d.cliente_id where d.id = ${p.documento_id} and d.cliente_id = ${p.cliente_id} and d.arquivado_em is null and d.tipo = 'guia'`
   if (!d) return 'A guia foi arquivada ou não é mais deste cliente.'
+  if (d.cliente_arquivado) return 'O cliente foi arquivado.'
   if (d.trocada) return 'Há uma versão mais nova desta guia.'
+  if (await haGuiaMaisNova(tx, p)) return `Há uma guia mais nova de ${p.tributo} em ${p.competencia.split('-').reverse().join('/')}.`
   const m = (d.metadados ?? {}) as MetadadosDaGuia
   if (typeof m.valor_centavos !== 'number' || m.apuracao?.[p.tributo]?.[p.competencia] !== m.valor_centavos) return `O valor da guia não é o da apuração de ${p.tributo} em ${p.competencia.split('-').reverse().join('/')}.`
   return { valores: { tributo: p.tributo, competencia: p.competencia.split('-').reverse().join('/'), valor: reais(m.valor_centavos) }, guia: comoEstava(m, d.visivel_ao_cliente === true) }
@@ -124,11 +145,11 @@ const opcoesGuia = {
     resumo: (e, l) => `Enviar ao cliente a guia de ${e.tributo} da competência ${e.competencia}, de ${reais(Number(l.contexto.valor_centavos ?? 0))} (confere com a apuração).`,
     // Tudo o que o cartão mostra é lido de novo ao aprovar: o cliente, a versão, o valor e a apuração.
     ainda_vale: async (tx, e, l, entrada) => {
-      if (!l.contexto.guia) return 'Este cartão é anterior à conferência na hora de aprovar. Recuse-o e confira a guia de novo.'
+      if (!l.contexto.guia) return 'Este cartão é anterior à conferência na hora de aprovar.'
       const antes = { valores: { tributo: String(e.tributo), competencia: String(e.competencia), valor: reais(Number(l.contexto.valor_centavos ?? 0)) }, guia: l.contexto.guia as GuiaLida['guia'] }
-      const mudou = guiaMudou(antes, await lerGuia(tx, { ...entrada, tributo: String(e.tributo), competencia: String(e.competencia) }))
-      return mudou && `${mudou} Recuse este cartão e confira a guia de novo.`
+      return guiaMudou(antes, await lerGuia(tx, { ...entrada, tributo: String(e.tributo), competencia: String(e.competencia) }))
     },
+    refazer: 'confira a guia de novo',
     cartoes: (e, l) => [{ tipo: 'tabela', titulo: 'Guia conferida', colunas: ['Tributo', 'Competência', 'Valor'], linhas: [[String(e.tributo), String(e.competencia), reais(Number(l.contexto.valor_centavos ?? 0))]] }],
   },
   orcamento: { centavos: 8, tokens: 8_000 },
