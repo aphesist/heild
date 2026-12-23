@@ -109,7 +109,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
     </Caixa>
   )
   // No mês a coluna larga é curta: a lista de contestações vai para lá em vez de esticar só a lateral.
-  const contestacoesLargas = vista === 'mes' && contestacoes.length > 2
+  const contestacoesLargas = vista === 'mes'
   const minhasContestacoes = (
     <Caixa>
       <Pergunta>Minhas contestações</Pergunta>

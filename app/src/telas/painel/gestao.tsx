@@ -404,7 +404,7 @@ function Ia({ t }: { t: TamanhoWidget }) {
               <span className="text-xs font-medium">Faz sozinho (o Administrador só tira)</span>
               <TetoDeFilhos classeLista="flex flex-col gap-0.5 text-xs" vazio={<p className="text-muted-foreground text-xs">Nada faz sozinho ainda.</p>}>
                 {g.sozinho.map((s) => (
-                  <li key={s.id} className="flex items-center gap-2">
+                  <li key={s.id} className="flex items-center gap-2 pointer-coarse:py-1.5">
                     <span className={cn('min-w-0 flex-1 truncate', !s.ligado && 'text-muted-foreground line-through')}>
                       <span className="font-mono">{s.id}</span> {s.nome}
                     </span>
