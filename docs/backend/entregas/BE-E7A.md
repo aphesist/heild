@@ -242,7 +242,7 @@ Commit à parte, depois da junção com a fundação. Testes em `timesheet-horas
 
 - **Leitura:** vale a estrutura da fundação (`regras-leitura.ts`). Por cima dela ficaram quatro regras do Timesheet, em `leitura.ts`: o evento do tempo e da ausência de alguém é dado da pessoa (e `extensao.pausar`, só dela); o custo-hora restrito (`veCustoHora`); o estado da extensão só da pessoa (mais estrito que o `pessoa` declarado: nem o Administrador lê o dos outros); e o Gestor lê a linha sem setor (pulso, ausência) só de quem é de setor que ele gere. A ausência do colega segue como `ausente`.
 - **Recorte por campo:** o do custo restrito passou para `projetarLinha`, um lugar só para sincronização, leituras e resposta da escrita.
-- **Janela:** passou a ser a `JANELA_FORA_DA_DEMO` da fundação (acrescentei `ausencia`: 90 dias); na demonstração vai tudo. O Colaborador continua buscando só o próprio.
+- **Janela:** passou a ser a `JANELA_FORA_DA_DEMO` da fundação (acrescentei `ausencia`: 90 dias); na demonstração vai tudo. O Colaborador continua buscando só o próprio. `pulso_portal` é classe 3 (ARQUITETURA 6.1) e não vai na sincronização: os tempos nos portais de "Meu tempo" precisam de uma leitura por página, que ainda não existe.
 - **App do cliente:** tabela que ele nunca lê não é buscada, e o delta não cita os ids dela (vale para todas as `nunca`, como já valia neste PR).
 - **Tabelas só do servidor:** as sete do módulo estão em `TABELAS_DO_SERVIDOR`.
 - **Cartão e aviso:** o módulo não abre cartão. O único aviso (descarte na revisão) é `destinatario_tipo: 'usuario'`.
@@ -338,7 +338,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 
 - **Reabrir mês fechado:** não existe ferramenta nem evento. Pede desenho: o que acontece com a fotografia e com o que já foi cobrado.
 
-- **Tela:** traduzir as operações do Timesheet para as ferramentas (tabela acima) e a página `extensao/vincular`.
+- **Tela:** traduzir as operações do Timesheet para as ferramentas (tabela acima), a leitura por página de `pulso_portal` e a página `extensao/vincular`.
 - **Ligar a captura de downloads à BE-E2** (`be-e2-arquivos`, commit `621db90`): quem entrar por último no `backend` acrescenta, no começo de `registrarRotasDoTimesheet`, `ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })`. O daqui já aceita o token nesses dois nomes e confere versão mínima, captura ligada, ciência vigente e pausa. Sem essa linha, a captura não sobe arquivo.
 - **Seletores e rótulos de identificação nos portais:** a lista vai sem eles; a extensão identifica o cliente por URL e título (e pelos rótulos que ela embute). Preenchem-se no piloto, olhando os portais de verdade, e então a lista passa a mandá-los.
 - **Inscrição estadual:** o pulso resolve por `cliente.extras.inscricoes_estaduais`, uma lista `[{ uf, numero }]` (o perfil do cliente não tem onde guardar registro fiscal), comparando só letras e algarismos. Nenhuma tela ou ferramenta grava o campo ainda: o cadastro do cliente precisa passar a gravá-lo.

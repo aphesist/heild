@@ -243,6 +243,8 @@ describe('quem recebe o Timesheet na sincronização', () => {
       noEscritorio(sqlApi(), { sub: usuario, escritorio_id: ESC }, async (tx) => {
         const perfil = await carregarPerfil(tx, usuario)
         const foto = await sincronizar(tx, { ctx: { ator: { tipo: 'pessoa', perfil: perfil! }, origem: 'tela' } } as never)
+        // Classe 3 (ARQUITETURA 6.1): os pulsos de portal não vão na sincronização, nem com janela.
+        expect(foto.tabelas.pulso_portal).toBeUndefined()
         return foto.tabelas.sessao_trabalho as { id: string; usuario_dono_id: string }[]
       })
     config.demonstracao = false
