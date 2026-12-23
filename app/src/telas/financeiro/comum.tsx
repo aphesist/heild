@@ -33,16 +33,26 @@ export const mil = (v: number) => `R$ ${Math.round(v / 1000).toLocaleString('pt-
 /** "1 fatura", "3 faturas": a contagem no texto concorda com o número. */
 export const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`
 
-/** Onde a última linha é cortada. Na metade exata o esmaecido (44px) apagaria o texto; a dois terços ele ainda se lê sumindo. */
-const CORTE = 2 / 3
-
 /** As linhas da lista: os filhos do primeiro elemento (`ul`, `ol` ou a pilha de cartões). */
 const linhasDe = (el: HTMLElement) => [...(el.firstElementChild?.children ?? [])] as HTMLElement[]
+
+/** As linhas de texto que se veem dentro de um item (o texto só para leitor de tela não conta). */
+function textosDe(item: HTMLElement) {
+  const caixas: DOMRect[] = []
+  const nos = document.createTreeWalker(item, NodeFilter.SHOW_TEXT)
+  const faixa = document.createRange()
+  while (nos.nextNode()) {
+    if (!nos.currentNode.textContent?.trim()) continue
+    faixa.selectNodeContents(nos.currentNode)
+    for (const r of faixa.getClientRects()) if (r.width > 2 && r.height > 6) caixas.push(r)
+  }
+  return caixas
+}
 
 /**
  * Lista que pode crescer muito: até o teto, a altura do que carrega; além dele,
  * rola dentro do card, com o esmaecido (nunca empurra a página nem corta seco).
- * O teto recua até dois terços da última linha que cabe: a linha cortada e esmaecida
+ * O teto recua até o último texto que cabe: ele aparece sumindo no esmaecido e
  * mostra que há mais, mesmo quando o teto cairia no fim exato de uma linha. O
  * rodapé diz até qual item a pessoa vê e quantos são ("8 de 200").
  * O recuo de 8px deixa o realce das linhas (`-mx-2`) aparecer inteiro; `rente`
@@ -68,13 +78,16 @@ export function ListaRolavel({ children, principal, rente, className }: { childr
     const teto = parseFloat(getComputedStyle(el).maxHeight)
     if (el.scrollHeight > teto + 1) {
       const topo = el.getBoundingClientRect().top - el.scrollTop
+      // Com menos de 60px escondidos o esmaecido encolhe e cai no respiro: o corte fica antes disso.
+      const limite = Math.min(teto, el.scrollHeight - 60)
+      const linhas = linhasDe(el)
       let altura = 0
-      for (const l of linhasDe(el)) {
-        const r = l.getBoundingClientRect()
-        const y = r.top + r.height * CORTE - topo
-        // Com menos de 60px escondidos o esmaecido encolhe e cai no respiro: fica na linha anterior.
-        if (y > teto || (altura && el.scrollHeight - y < 60)) break
-        altura = y
+      for (let i = linhas.length - 1; i >= 0 && !altura; i--) {
+        if (linhas[i].getBoundingClientRect().top - topo > limite) continue
+        for (const r of textosDe(linhas[i])) {
+          const y = r.top + r.height * 0.9 - topo
+          if (y <= limite && y > altura) altura = y
+        }
       }
       if (altura) el.style.maxHeight = `${altura}px`
     }

@@ -211,7 +211,7 @@ const lista = (modo) => async (p) => {
       const borda = el.getBoundingClientRect().bottom
       const cortada = [...el.querySelectorAll('li')].some((l) => {
         const r = l.getBoundingClientRect()
-        return Math.abs(r.top + (r.height * 2) / 3 - borda) < 2
+        return r.top < borda - 10 && r.bottom > borda + 5
       })
       return { rola: el.scrollHeight - el.clientHeight, topo: Math.max(n('--esmaecer'), n('--esmaecer-js-topo')), fim: Math.max(n('--esmaecer-fim'), n('--esmaecer-js-fim')), mascara: e.maskImage !== 'none', cortada, conta: document.querySelector('[data-conta-lista]')?.textContent ?? '' }
     })
