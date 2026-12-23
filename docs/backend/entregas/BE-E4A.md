@@ -4,7 +4,7 @@ O cofre de credenciais, a estrutura de conectores e a captura automática de not
 
 Para o cliente, o caminho é enviar o A1, aceitar o termo e responder uma pergunta: outro sistema já busca as notas deste CNPJ? Com "não", a captura liga sozinha. Até o ensaio real confirmar os formatos, só a NF-e chama o órgão; CT-e, NFS-e e Consulta CNPJ paga nascem desligados.
 
-As oito revisões de segurança independentes do PR #65 estão respondidas achado por achado, de "Revisão de segurança" a "Oitava revisão". O que a junção com o #58 e com a leva 2 da BE-SYNC (#84) mudou à mão está em "Junção com o backend". O que continua possível para quem tomar um processo está em "O que cada processo pode, e o que resta".
+As oito revisões independentes do PR #65 e a do #85 estão respondidas achado por achado, de "Revisão de segurança" a "Nona revisão". O que a junção com o #58 e com a leva 2 da BE-SYNC (#84) mudou à mão está em "Junção com o backend". O que continua possível para quem tomar um processo está em "O que cada processo pode, e o que resta".
 
 ## O que foi feito
 
@@ -89,14 +89,14 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 | --- | --- |
 | Cofre | 84 |
 | Conectores | 89 |
-| Notas | 146 |
-| API, com a ponta a ponta da E4A (13) | 489, mais 2 que só rodam na nuvem |
+| Notas | 145 |
+| API, com a ponta a ponta da E4A (13) | 552, mais 2 que só rodam na nuvem |
 | Motor (B2), com os do selo e da desistência | 55 |
 | Integrantes (B3), sem mudança | 79 |
 
 As seis passaram em três rodadas seguidas, com as quatro primeiras rodando ao mesmo tempo. Também passam as fontes abertas (80), o agente do servidor (22) e o MCP (170; um teste dele sobe a API fora da demonstração e ganhou a chave do selo).
 
-A suíte da tela, depois da junção com `d7025fc`: no modo `local`, 17 de 17 roteiros inteiros; no modo `api`, 17 de 19. As falhas são do Timesheet, `s06` (4) e `s06b` (2), as já conhecidas do `backend` até o #83. Na junção anterior, `b4ad4c5` foi rodado à parte num banco limpo e deu as mesmas. Em algumas rodadas do `s06`, o Postgres desfez uma trava cruzada (409, "tente de novo"): `sessoes.decidirContestacao`, pela operação genérica, grava a sessão sem a trava da pessoa que a derivação pega. Isso já existia, foi reproduzido só com as migrações do `backend` e fica para a E7A.
+A suíte da tela, depois da junção com o #83: 19 de 19 roteiros inteiros no modo `api`. O modo `local` passou inteiro (17 de 17) na junção com `d7025fc` e não foi rodado de novo: nada em `app/src` mudou aqui.
 
 A ponta a ponta sobe API, worker e cofre com o login de cada um. `notas/testes/queda.test.ts` mata de verdade (SIGKILL) o processo do worker depois que a SEFAZ registrou uma conclusiva e antes da resposta: outro worker retoma e consulta o protocolo antes de qualquer coisa. São três casos: a UF já tem o evento (não envia de novo), a UF está atrasada (repete o mesmo evento, que volta como duplicado) e a consulta está fora do ar (espera, sem dar o ato como feito nem perdido).
 
@@ -330,6 +330,8 @@ A exceção à regra dos dez minutos: a pessoa que manda passar por cima de uma 
 **A política do bucket precisa exigir `If-None-Match` de quem usa o papel do depósito**, ou o bucket precisa guardar versões. O código já manda o cabeçalho, mas quem tomar o depósito pode não mandar, e aí substituiria o arquivo de um certificado bom. A gravação única está testada na memória e na pasta; no S3, só o ensaio prova.
 
 ## Junção com o backend
+
+**Terceira junção: `ef095cf` (Timesheet, #83).** Sem conflito. O teste de quem escreve no mês fechado (`cofre/testes/seguranca.test.ts`) veio de lá com mais casos e continua provando a mesma coisa para o worker.
 
 **Segunda junção: `d7025fc` (leva 2 da BE-SYNC, #84), no merge `2119903`.** Resolvido à mão:
 
