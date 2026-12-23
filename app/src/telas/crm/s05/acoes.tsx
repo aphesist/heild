@@ -15,7 +15,7 @@ import { useTema } from '@/theme/ThemeProvider'
 import { setoresDoAtendimento } from '../numero-unico/CartaoNumero'
 import { useNumeros } from '../numero-unico/canais'
 import { categoriasEnvio, exemploEnvio, modoDe, textoDoEnvio, useEnvio, type ConfigEnvio } from '../numero-unico/envio'
-import { proximoPasso, type CtxTriagem } from '../numero-unico/triagem'
+import { NOME_TRIAGEM, proximoPasso, type CtxTriagem } from '../numero-unico/triagem'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { acharPergunta, lerPerguntas } from '../numero-unico/perguntas'
 import { agoraCrm, hojeCrm, horaDoCrm } from '../numero-unico/relogio'
@@ -66,7 +66,7 @@ export function DialogoAgendar({ c, aberto, onFechar, onAtualizar }: { c: Conver
       ...x,
       itens: [
         ...x.itens,
-        { tipo: 'mensagem', id, de: 'integrante', autor: 'Atendimento', setor: 'gestao_atendimento', hora: hora(), canal: x.canal, texto: `${x.pessoa.nome.split(' ')[0]}, ${quem.split(' ')[0]} tem estes horários livres para a reunião. Toque no melhor para você:`, botoes: horarios.map((h) => ({ rotulo: h })), entrega: 'enviada' },
+        { tipo: 'mensagem', id, de: 'integrante', autor: NOME_TRIAGEM, setor: 'gestao_atendimento', hora: hora(), canal: x.canal, texto: `${x.pessoa.nome.split(' ')[0]}, ${quem.split(' ')[0]} tem estes horários livres para a reunião. Toque no melhor para você:`, botoes: horarios.map((h) => ({ rotulo: h })), entrega: 'enviada' },
       ],
     }))
     onFechar()

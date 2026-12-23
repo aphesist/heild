@@ -589,7 +589,7 @@ function SimuladorFolha({ ctx }: { ctx: Ctx }) {
             Rescisão sem justa causa, estimada: <strong className="font-medium">{brl(rescisao)}</strong> (aviso, férias, 13º proporcionais e multa de 40% do FGTS).
           </p>
         )}
-        <p className="text-muted-foreground text-xs">Estimativa com a folha de {quadro} empregados. O valor exato sai do DP.</p>
+        <p className="text-muted-foreground text-xs">Estimativa com a folha de {plural(quadro, 'empregado', 'empregados')}. O valor exato sai do DP.</p>
         <Button
           size="sm"
           variant="outline"

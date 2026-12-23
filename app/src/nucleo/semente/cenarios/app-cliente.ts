@@ -8,7 +8,8 @@ import { carimbo, dia } from './comum'
  * o que o app guarda (recibos, links, assinaturas, avisos, faturas) na mesma
  * quantidade, até o que faz sentido numa tela de celular. Pendências, pedidos
  * e documentos somam aos do escritório de exemplo: esta empresa também é a das
- * visões de cliente do Painel e a do BPO.
+ * visões de cliente do Painel e a do BPO. Com `app-so`, ela fica só com o que
+ * o cenário cria (`cen:i1.app-so` é a prova do singular: um de cada).
  */
 
 const CLIENTE = 'c2'
@@ -112,12 +113,14 @@ export const cenarioAppCliente: ModuloDeCenario = {
   foto(foto, c, escritorioId, a) {
     if (c.itens === undefined) return
     const n = c.itens
+    const so = c.extra?.app === 'so'
+    const doExemplo = (t: Tarefa) => so && t.cliente_id === CLIENTE && (t.status === 'aguardando_cliente' || t.origem === 'pedido_cliente')
     foto.tarefa = [
-      ...foto.tarefa,
+      ...foto.tarefa.filter((t) => !doExemplo(t)),
       ...lista(n, (i) => ({ ...tarefa(`tk-cen-p-${i}`, i, PENDENCIAS[i % PENDENCIAS.length], 'aguardando_cliente', 'pessoa', a), escritorio_id: escritorioId })),
       ...lista(n, (i) => ({ ...tarefa(`tk-cen-q-${i}`, i, PEDIDOS[i % PEDIDOS.length], SITUACOES_PEDIDO[i % SITUACOES_PEDIDO.length], 'pedido_cliente', a), escritorio_id: escritorioId })),
     ]
-    foto.documento = [...foto.documento, ...lista(n, (i) => ({ ...documento(i, a), escritorio_id: escritorioId }))]
+    foto.documento = [...foto.documento.filter((d) => !(so && d.cliente_id === CLIENTE)), ...lista(n, (i) => ({ ...documento(i, a), escritorio_id: escritorioId }))]
   },
   tela(chave, inicial, c, a) {
     if (c.itens === undefined) return chave.startsWith('s10:') || chave.startsWith('fin.faturas.') ? a.transformar(inicial) : undefined

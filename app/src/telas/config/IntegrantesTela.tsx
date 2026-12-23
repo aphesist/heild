@@ -315,7 +315,7 @@ function FazSozinho({ p, onFechar }: { p: IntegrantePadraoCfg; onFechar: () => v
       largura="lg"
       onFechar={onFechar}
       titulo={`${t.nome}: o que faz sozinho`}
-      descricao={`${p.sozinho} atividades vieram ligadas pelo mapa. As que transmitem, pagam ou assinam nunca entram aqui: nelas o integrante prepara e uma pessoa conclui.`}
+      descricao={`${plural(p.sozinho, 'atividade veio ligada', 'atividades vieram ligadas')} pelo mapa. As que transmitem, pagam ou assinam nunca entram aqui: nelas o integrante prepara e uma pessoa conclui.`}
       acao="Salvar"
       onAcao={() => {
         setSalva(lista)
@@ -337,8 +337,14 @@ function FazSozinho({ p, onFechar }: { p: IntegrantePadraoCfg; onFechar: () => v
             <Interruptor ocultarRotulo rotulo={`${a.id} sozinho`} ligado={a.ligado} onMudar={(v) => setLista((xs) => xs.map((x) => (x.id === a.id ? { ...x, ligado: v } : x)))} />
           </li>
         ))}
-        {visiveis.length === 0 && <li className="text-muted-foreground py-6 text-center text-sm">{busca ? `Nenhuma atividade com “${busca}”.` : 'Nada ligado: tudo o que o integrante prepara vai no cartão para uma pessoa.'}</li>}
-        {!busca && p.sozinho > lista.length && <li className="text-muted-foreground py-2.5 text-xs">e mais {plural(p.sozinho - lista.length, 'atividade ligada', 'atividades ligadas')}…</li>}
+        {visiveis.length === 0 && (busca || p.sozinho === 0) && <li className="text-muted-foreground py-6 text-center text-sm">{busca ? `Nenhuma atividade com “${busca}”.` : 'Nada ligado: tudo o que o integrante prepara vai no cartão para uma pessoa.'}</li>}
+        {!busca && p.sozinho > lista.length && (
+          <li className="text-muted-foreground py-2.5 text-xs">
+            {lista.length ? 'e mais ' : ''}
+            {plural(p.sozinho - lista.length, 'atividade ligada', 'atividades ligadas')}
+            {lista.length ? '…' : ' pelo mapa.'}
+          </li>
+        )}
       </ul>
     </GavetaFormulario>
   )

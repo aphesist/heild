@@ -2,7 +2,7 @@ import { ArrowsLeftRightIcon, CaretDownIcon, CaretRightIcon, CloudIcon, CloudSla
 import { useMemo, useState } from 'react'
 import { useItemNaRota } from '@/nucleo/rotas'
 import { useDocumentos } from '@/ambiente/documentos'
-import { useLoja, usePersistente } from '@/ambiente/loja'
+import { useLoja, usePersistente, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Caixa } from '@/components/compostos/blocos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -93,7 +93,6 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
   const dentro = subpastas.length ? doRaiz.filter((d) => d.pasta.length > caminho.length && comeca(d.pasta, caminho)).sort((a, b) => dataDe(b.quando) - dataDe(a.quando)) : []
 
   const achados = busca.trim() ? loja.documentos.filter((d) => `${d.nome} ${pastaDoCliente(d.clienteId)} ${d.pasta.join(' ')}`.toLowerCase().includes(busca.trim().toLowerCase())) : null
-  const resultados = achados?.slice(0, 60) ?? null
   const recentes = [...loja.documentos].sort((a, b) => dataDe(b.quando) - dataDe(a.quando)).slice(0, 40)
 
   const irPara = (r: string | undefined, c: string[]) => {
@@ -103,7 +102,11 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
     if (r) setAbertos((xs) => (xs.includes(r) ? xs : [...xs, r]))
   }
 
-  const lista = aba === 'recentes' ? recentes : resultados
+  const lista = aba === 'recentes' ? recentes : achados
+  const nav = useNavegacao()
+  // O caminho de um arquivo leva à pasta dele. Em Recentes, a pasta vive na outra aba: navega para lá.
+  const irParaPastaDe = (d: { clienteId?: string; pasta: string[] }) =>
+    aba === 'recentes' ? nav.irPara({ modulo: 'arquivos', aba: 'pastas', pasta: { clienteId: d.clienteId, caminho: d.pasta } }) : irPara(d.clienteId ?? '_escritorio', d.pasta)
   return (
     <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
       <div className="pagina flex flex-col gap-4 pt-1">
@@ -141,11 +144,11 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
           <Carregando rotulo="Lendo o índice de arquivos" linhas={5} />
         ) : lista ? (
           <Caixa>
-            <p className="text-muted-foreground text-xs">{aba === 'recentes' && !busca ? 'O que chegou por último, de qualquer origem (app, conversas, integrantes, equipe, nuvem)' : `${(achados?.length ?? 0) > 60 ? 'Mostrando 60 de ' : ''}${plural(achados?.length ?? 0, 'resultado', 'resultados')} para “${busca}”`}</p>
-            {(aba === 'recentes' && busca ? (resultados ?? []) : lista).length === 0 ? (
+            <p className="text-muted-foreground text-xs">{aba === 'recentes' && !busca ? 'O que chegou por último, de qualquer origem (app, conversas, integrantes, equipe, nuvem)' : `${plural(achados?.length ?? 0, 'resultado', 'resultados')} para “${busca}”`}</p>
+            {(aba === 'recentes' && busca ? (achados ?? []) : lista).length === 0 ? (
               <EstadoVazio icone={MagnifyingGlassIcon} titulo="Nada encontrado" descricao="A busca olha o nome, a pasta e o cliente de todos os arquivos que você pode ver." compacto />
             ) : (
-              <ListaArquivos itens={aba === 'recentes' && busca ? (resultados ?? []) : lista} comCaminho onAbrir={docs.abrirDoc} onPasta={(d) => irPara(d.clienteId ?? '_escritorio', d.pasta)} />
+              <ListaArquivos itens={aba === 'recentes' && busca ? (achados ?? []) : lista} comCaminho onAbrir={docs.abrirDoc} onPasta={irParaPastaDe} />
             )}
           </Caixa>
         ) : (
@@ -158,7 +161,8 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
             <div className="relative hidden lg:block lg:min-h-[20rem]">
             {/* A árvore acompanha a pasta longa (não sobra coluna vazia ao rolar) e nunca passa da altura dela nem da tela. */}
             <div className="absolute inset-0">
-            <Caixa className="sticky top-2 max-h-[min(100%,calc(100dvh-7rem))] overflow-hidden">
+            {/* Preso abaixo da faixa que esmaece no topo da página (44px), senão a primeira linha fica apagada. */}
+            <Caixa className="sticky top-11 max-h-[min(100%,calc(100dvh-10rem))] overflow-hidden">
               <AreaRolagem as="ul" className="-mx-1 flex min-h-0 flex-col px-1 text-sm">
                 {raizes.map((r) => {
                   const aberto = abertos.includes(r.id)
@@ -190,7 +194,7 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
                 {[pastaDoCliente(clienteId), ...caminho].map((p, i) => (
                   <span key={i} className="flex items-center gap-1">
                     {i > 0 && <CaretRightIcon className="text-muted-foreground size-3" />}
-                    <button type="button" onClick={() => setCaminho(caminho.slice(0, i))} className={cn('cursor-pointer rounded-sm px-1.5 py-0.5', i === caminho.length ? 'font-medium' : 'text-muted-foreground hover:text-foreground')}>
+                    <button type="button" aria-current={i === caminho.length ? 'page' : undefined} onClick={() => setCaminho(caminho.slice(0, i))} className={cn('cursor-pointer rounded-sm px-1.5 py-0.5', i === caminho.length ? 'font-medium' : 'text-muted-foreground hover:text-foreground')}>
                       {p}
                     </button>
                   </span>

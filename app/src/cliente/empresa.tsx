@@ -550,7 +550,7 @@ function Termos({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
         {assin
           .filter((a) => a.situacao === 'assinado')
           .map((a) => (
-            <Linha key={a.id} icone={<FingerprintIcon />} titulo={a.titulo} apoio={`${a.assinadoPor} · ${a.assinadoEm} · hash ${a.hash?.slice(0, 10)}`} onClick={() => ctx.ir('assinaturas', a.id)} />
+            <Linha key={a.id} icone={<FingerprintIcon />} titulo={a.titulo} apoio={[a.assinadoPor, a.assinadoEm, a.hash && `hash ${a.hash.slice(0, 10)}`].filter(Boolean).join(' · ') || 'Assinado'} onClick={() => ctx.ir('assinaturas', a.id)} />
           ))}
       </Bloco>
       <Bloco titulo="Recibos de envio">

@@ -37,7 +37,7 @@ Rodam com `URL_APP` (padrão `http://localhost:6300/`) e saem com código de err
 | `padrao-visual`, `vaos` | removidos | só prints, ou dependiam do Storybook; o detector mede os vãos |
 | `inspecionar_fontes.py` | mantido | utilitário de fonte, não é teste |
 
-Testes novos: `s09d-volume-e-celular.cjs` (21 verificações), `lib/teste.cjs` e `lib/prova-de-data-arquivos-config-app.cjs`.
+Testes novos: `s09d-volume-e-celular.cjs` (36 verificações), `lib/teste.cjs` e `lib/prova-de-data-arquivos-config-app.cjs`.
 
 ## Contagens do QA
 
@@ -100,6 +100,19 @@ Sobre os números:
 | 14 | `varrer` relata o botão que não recebe o clique e só pula aba e opção única; voltou o modo `cliente`; a árvore de Pastas perdeu o `data-pilha` e acompanha a rolagem |
 
 O `s09d` cobre os itens 3 a 7, 9 e a escolha múltipla com 200. A bateria desta rodada: suíte 21 de 21, telas do grupo 280 e cenários 300 sem achados, `qa-edicao` 258 sem falha, `qa-interface` 0 nas rotas do grupo (7 itens em Início, Painel e Timesheet, iguais aos do `wireframe`) e `varrer` sem botão morto em Arquivos e Configurações.
+
+## Quinta rodada (leitura do delta)
+
+| Item | O que mudou |
+| --- | --- |
+| 1 | O caminho de um arquivo em Recentes abre a pasta dele na aba Pastas |
+| 2 | "Faz sozinho" com a lista vazia não diz "nada ligado" quando há atividades ligadas |
+| 3 e 5 | No celular, campo travado fica com a opacidade inteira; "Só com falta" continua ligando |
+| 4 e 9 | Na escolha múltipla, a ficha quebra a linha (o valor não é cortado); acima de 7, "Pronto" vem antes das fichas e, no toque, o foco começa nele |
+| 6 e 7 | Plurais que faltavam; a busca de Arquivos mostra o total e usa o "Ver todos" da lista |
+| 8 | `varrer`: só o endereço mudar não é efeito; clique que só chega depois de recarregar é achado; o botão é achado pelo nome e o que sumiu é listado; ficha única só passa se apertar a irmã a soltar |
+| 9 | A árvore de Pastas fica presa abaixo da faixa que esmaece |
+| 10 | Data e assinatura sem dado; a trava devolve `disabled` e `aria-disabled` como a tela queria; o integrante da triagem assina sempre igual; `cen:i1.app-so` prova o singular |
 
 ## O que falta
 

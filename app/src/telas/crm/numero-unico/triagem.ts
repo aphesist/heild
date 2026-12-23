@@ -144,6 +144,9 @@ export function pareceDeOutroSetor(falas: string[], setorAtual: SetorIntegrante,
 
 export type QuemFala = { tipo: 'pessoa'; nome: string; setor: SetorIntegrante } | { tipo: 'integrante'; nome: string } | { tipo: 'automatica'; escritorio: string }
 
+/** Como o integrante da triagem assina. */
+export const NOME_TRIAGEM = 'Integrante de Atendimento'
+
 /** O nome que vai na mensagem: "DP · Ana", "Integrante de Atendimento (IA)" ou o nome do escritório. */
 export function nomeDeQuemFala(q: QuemFala): string {
   if (q.tipo === 'pessoa') return `${rotuloSetor[q.setor] ?? q.setor} · ${q.nome.split(' ')[0]}`

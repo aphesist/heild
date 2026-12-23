@@ -482,7 +482,7 @@ function Cofre() {
                     <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                       {c.titular}
                       <SeloEstado tom={sit === 'ativa' ? 'ok' : sit === 'vencendo' ? 'atencao' : sit === 'revogada' ? 'neutro' : 'erro'}>
-                        {sit === 'ativa' ? 'ativa' : sit === 'vencendo' ? `vence em ${plural(dias ?? 0, 'dia', 'dias')}` : sit === 'vencida' ? 'vencida' : `revogada em ${c.revogada_em}`}
+                        {sit === 'ativa' ? 'ativa' : sit === 'vencendo' ? `vence em ${plural(dias ?? 0, 'dia', 'dias')}` : sit === 'vencida' ? 'vencida' : c.revogada_em ? `revogada em ${c.revogada_em}` : 'revogada'}
                       </SeloEstado>
                     </span>
                     <span className="text-muted-foreground block text-xs">
@@ -642,7 +642,7 @@ function Rotinas() {
       const res = await servicos.conectores.reprocessar(r.id)
       setRotinas((xs) => xs.map((x) => (x.id === r.id ? { ...x, situacao: 'ok', fila: 0, erros: 0, arquivos_com_erro: [], ultima_execucao: 'agora', proxima: x.frequencia } : x)))
       if (con) definirEstadoConector(con.id, { fila: 0, erros: 0, ultima_execucao: new Date().toISOString(), ...(con.estado === 'limite' ? {} : {}) })
-      registrar(`${usuario.nome} reprocessou ${r.nome}: ${res.dados.processados} item(ns)`, 'rotina.reprocessar')
+      registrar(`${usuario.nome} reprocessou ${r.nome}: ${plural(res.dados.processados, 'item', 'itens')}`, 'rotina.reprocessar')
       loja.toast(`${r.nome}: ${plural(res.dados.processados, 'item processado', 'itens processados')}. A fila andou.`)
     } catch (e) {
       loja.toastErro(e instanceof Error ? e.message : 'A rotina não respondeu.')
@@ -807,7 +807,12 @@ function CoberturaClientes() {
   const visiveis = linhas.filter((l) => !soFalta || l.cob.itens.some((i) => i.caminho === 'falta'))
   return (
     <Caixa>
-      <TituloBloco descricao="Para cada cliente, pelo perfil e pela UF: de onde vem cada documento e o que ainda falta para capturar sozinho." acao={<Interruptor ligado={soFalta} onMudar={setSoFalta} rotulo="Só com falta" />}>
+      <TituloBloco descricao="Para cada cliente, pelo perfil e pela UF: de onde vem cada documento e o que ainda falta para capturar sozinho." acao={
+          // Filtro é consulta: continua ligando no celular.
+          <span data-leitura-livre>
+            <Interruptor ligado={soFalta} onMudar={setSoFalta} rotulo="Só com falta" />
+          </span>
+        }>
         Cobertura por cliente
       </TituloBloco>
       {visiveis.length === 0 ? (

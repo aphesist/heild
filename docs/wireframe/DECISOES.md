@@ -1770,7 +1770,7 @@ Formato de cada registro:
 
 #### 2026-12-23 · WF-QA-C · Escolha múltipla longa ganha busca e "Pronto" à vista
 
-- **Decisão:** no seletor de vários itens do valor editável, acima de 7 opções aparece a busca (a mesma regra da escolha única), as fichas rolam por dentro e o "Pronto" fica sempre visível. Até 7, nada muda.
+- **Decisão:** no seletor de vários itens do valor editável, a ficha quebra a linha em vez de cortar. Acima de 7 opções aparece a busca (a mesma regra da escolha única), o "Pronto" vem ao lado dela, antes das fichas, e as fichas rolam por dentro; no toque, o foco começa no "Pronto", para o teclado não abrir sozinho.
 - **Por quê:** nos clientes-piloto com 200 clientes eram 200 fichas sem busca e o "Pronto" depois de 7.600px de rolagem.
 - **Telas e ações:** todo valor editável de escolha múltipla com mais de 7 opções.
 - **Impacto no plano:** nenhum.

@@ -144,6 +144,17 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
   ok((await c.getByRole('dialog').count()) > 0, 'celular: "Ver todos" abre a lista completa')
   await c.keyboard.press('Escape')
 
+  await c.getByRole('button', { name: /^Cobertura por cliente/ }).tap()
+  await espera(c, 600)
+  const soFalta = c.getByRole('switch', { name: 'Só com falta' })
+  await soFalta.tap()
+  await espera(c, 300)
+  ok((await soFalta.isEnabled()) && (await soFalta.getAttribute('aria-checked')) === 'true', 'celular: o filtro "Só com falta" continua ligando')
+  await c.goto(`${base}#/config/tema`)
+  await espera(c, 1800)
+  const campos = await c.evaluate(() => [...document.querySelectorAll('[aria-readonly="true"] input:not([type=hidden]), [aria-readonly="true"] select')].filter((e) => e.offsetParent).map((e) => getComputedStyle(e).opacity))
+  ok(campos.length > 0 && campos.every((o) => o === '1'), `celular: os ${campos.length} campos travados de Tema ficam com a opacidade inteira`)
+
   // "Simular" é consulta e funciona no celular; quem não entra em Configurações não leva a trava junto.
   await c.goto(`${base}#/config/permissoes`)
   await espera(c, 1800)
@@ -259,6 +270,35 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
   await espera(m, 300)
   const achadas = await escolha.getByRole('group').getByRole('button').count()
   ok(achadas > 0 && achadas < 30, `clientes-piloto com 200: a busca reduz as fichas (${achadas})`)
+
+  // Recentes: o caminho de um arquivo leva à pasta dele, na aba Pastas.
+  await t.goto(`${base}#/arquivos/recentes`)
+  await espera(t, 1800)
+  const trilha = t.locator('[data-doc] button.hover\\:underline:visible').first()
+  const destino = (await trilha.textContent()).split(' / ').pop()
+  await trilha.click()
+  await espera(t, 900)
+  const atual = t.getByRole('navigation', { name: 'Pasta atual' })
+  ok(t.url().includes('#/arquivos/pastas') && (await atual.count()) > 0 && (await atual.textContent()).endsWith(destino) , `Recentes: o caminho do arquivo abre a pasta dele (${destino})`)
+
+  // "Faz sozinho" com a lista vazia: não diz "nada ligado" e logo abaixo que há atividades ligadas.
+  const z = await noCenario('i0')
+  await z.goto(`${base}#/config/integrantes`)
+  await espera(z, 2500)
+  await z.getByRole('button', { name: 'Faz sozinho', exact: true }).first().click()
+  await espera(z, 500)
+  const listaDele = await z.getByRole('dialog').textContent()
+  ok(!(listaDele.includes('Nada ligado') && /atividades? ligadas?/.test(listaDele.split('conclui.')[1] ?? '')), '"Faz sozinho" com a lista vazia não se contradiz')
+
+  // Um de cada no app do cliente: o singular aparece e nada sai como "1 documentos".
+  const um = await noCenario('i1.app-so')
+  const errados = []
+  for (const r of ['inicio', 'pendencias', 'documentos', 'financeiro', 'servicos', 'empresa']) {
+    await um.goto(`${base}#/app/${r}`)
+    await espera(um, 2000)
+    errados.push(...(await um.evaluate(() => document.body.innerText)).split('\n').filter((l) => /(^|[^\d.,/])1 (documentos|pendências|itens|pedidos|faturas|arquivos|avisos|dias|empregados|vencimentos)\b/.test(l)))
+  }
+  ok(errados.length === 0, `app com um de cada: nenhum plural depois de 1 (${errados.slice(0, 3).join(' | ')})`)
 
   // Pastas do agente: tirar todas não grava; o valor volta e o motivo aparece.
   const a = await noCenario('i3.arm-servidor')

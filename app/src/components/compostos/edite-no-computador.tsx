@@ -34,7 +34,7 @@ export const useSoLeitura = () => useContext(Leitura)
  * no botão ou em volta dele.
  */
 export const classeSoLeitura =
-  '[&_button:not([data-leitura-livre],[data-leitura-livre]_*)]:pointer-events-none [&_button:not([data-leitura-livre],[data-leitura-livre]_*,.valor-editavel,[aria-current])]:opacity-50 [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_[role=switch]]:pointer-events-none [&_[role=switch]]:opacity-50 [&_.valor-editavel]:no-underline!'
+  '[&_button:not([data-leitura-livre],[data-leitura-livre]_*)]:pointer-events-none [&_button:not([data-leitura-livre],[data-leitura-livre]_*,.valor-editavel,[aria-current])]:opacity-50 [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_[role=switch]:not([data-leitura-livre]_*)]:pointer-events-none [&_[role=switch]:not([data-leitura-livre]_*)]:opacity-50 [&_input[data-travado=pela-trava]]:opacity-100 [&_select[data-travado=pela-trava]]:opacity-100 [&_textarea[data-travado=pela-trava]]:opacity-100 [&_.valor-editavel]:no-underline!'
 
 /**
  * A trava também vale para teclado e leitor de tela: o que não é `data-leitura-livre` fica
@@ -46,20 +46,42 @@ export function travarLeitura(raiz: HTMLElement | null) {
   const aplicar = () => {
     for (const e of raiz.querySelectorAll<HTMLButtonElement>('button, input, select, textarea')) {
       if (e.closest('[data-leitura-livre]')) continue
-      if (!e.hasAttribute('data-travado')) e.setAttribute('data-travado', e.disabled ? 'ja-estava' : 'pela-trava')
+      if (!e.hasAttribute('data-travado')) {
+        e.setAttribute('data-travado', e.disabled ? 'ja-estava' : 'pela-trava')
+        const aria = e.getAttribute('aria-disabled')
+        if (aria !== null) e.setAttribute('data-travado-aria', aria)
+      }
       if (!e.disabled) e.disabled = true
       if (e.getAttribute('aria-disabled') !== 'true') e.setAttribute('aria-disabled', 'true')
     }
   }
   aplicar()
-  const vigia = new MutationObserver(aplicar)
-  vigia.observe(raiz, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] })
+  const vigia = new MutationObserver((mudancas) => {
+    // O que a tela muda enquanto a trava vale é o que volta quando ela sair.
+    for (const m of mudancas) {
+      const e = m.target as HTMLButtonElement
+      if (m.type !== 'attributes' || !e.hasAttribute('data-travado')) continue
+      if (m.attributeName === 'disabled') {
+        if (!e.disabled) e.setAttribute('data-travado', 'pela-trava')
+        else if (m.oldValue !== null) e.setAttribute('data-travado', 'ja-estava')
+      } else {
+        const v = e.getAttribute('aria-disabled')
+        if (v === null) e.removeAttribute('data-travado-aria')
+        else if (v !== 'true' || m.oldValue === 'true') e.setAttribute('data-travado-aria', v)
+      }
+    }
+    aplicar()
+  })
+  vigia.observe(raiz, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['disabled', 'aria-disabled'] })
   return () => {
     vigia.disconnect()
     for (const e of raiz.querySelectorAll<HTMLButtonElement>('[data-travado]')) {
       if (e.getAttribute('data-travado') === 'pela-trava') e.disabled = false
+      const aria = e.getAttribute('data-travado-aria')
+      if (aria === null) e.removeAttribute('aria-disabled')
+      else e.setAttribute('aria-disabled', aria)
       e.removeAttribute('data-travado')
-      e.removeAttribute('aria-disabled')
+      e.removeAttribute('data-travado-aria')
     }
   }
 }

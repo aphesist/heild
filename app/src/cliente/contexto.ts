@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { NOME_TRIAGEM } from '@/telas/crm/numero-unico/triagem'
 import { fichas, type ContatoCliente, type FichaCliente } from '@/ambiente/clientes'
 import { banco } from '@/nucleo/banco'
 import { useBanco, useEscritorio } from '@/nucleo/react'
@@ -72,7 +73,8 @@ export const nomeSetor: Partial<Record<SetorIntegrante | 'financeiro_escritorio'
 
 /** Quem assina a mensagem no app. Sem autor gravado, o setor; sem nome de setor, o escritório: nunca fica em branco. */
 export const quemFala = (m: { de: string; autor?: string; setor?: SetorIntegrante }, setorDaConversa: SetorIntegrante) =>
-  m.autor || nomeSetor[m.setor ?? setorDaConversa] || (m.de === 'atendente' ? 'Escritório' : 'Atendimento')
+  // Para o cliente, o integrante da triagem é o Atendimento.
+  (m.autor === NOME_TRIAGEM ? 'Atendimento' : m.autor) || nomeSetor[m.setor ?? setorDaConversa] || (m.de === 'atendente' ? 'Escritório' : 'Atendimento')
 
 export const primeiroNome = (n: string) => n.replace('Dra. ', '').split(' ')[0]
 export const idDoUsuario = (nome?: string) => banco.ler('usuario').find((u) => u.nome === nome)?.id
