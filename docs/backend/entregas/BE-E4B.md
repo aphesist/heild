@@ -3,9 +3,10 @@
 A parte da E4 que serve o escritório com servidor próprio: os arquivos ficam onde estão e a
 Heild guarda índice, texto e miniaturas. Desenho: `docs/planos/apis/ARMAZENAMENTO.md`, seção 3.
 
-Nada foi aplicado em nuvem. O programa **não foi executado em Windows nesta entrega**: compila e
-passa no `go vet` para Windows; os testes de Windows e a instalação do serviço nos dois
-sistemas estão no fluxo `.github/workflows/agente.yml`, que roda no PR.
+Nada foi aplicado em nuvem. Em Windows, o programa só rodou no CI (`.github/workflows/agente.yml`,
+Windows Server 2025): testes de unidade, inclusive junção, DPAPI e permissões da pasta de dados,
+e instalação e remoção do serviço. **O ponta a ponta (vincular, indexar, buscar) só rodou em
+Linux.**
 
 ## O que foi feito
 
@@ -147,9 +148,9 @@ mostra o código gerado), `servidor/src/contratos.ts`, `servidor/contratos/*.jso
 
 - **Do dono:** certificado de assinatura de código (OV) e a chave de publicação das
   atualizações (gerar com `heild-assinar chave`; guardar fora do repositório).
-- **Windows de verdade:** serviço, junção, permissões, DPAPI, proxy e compartilhamento de rede
-  num Windows Server do tipo do escritório. Arquivos "sob demanda" de nuvem (OneDrive) podem ser
-  ignorados pela varredura.
+- **Windows de verdade:** vincular, indexar, buscar, gravar, atualizar, proxy e compartilhamento
+  de rede num Windows Server do tipo do escritório (no CI o serviço sobe sem vínculo). Arquivos
+  "sob demanda" de nuvem (OneDrive) podem ser ignorados pela varredura.
 - MSI assinado, pacote `.rpm` e imagem de contêiner para NAS (há `.deb` e roteiros).
 - **Encaixe com a BE-E2** (o branch dela já tem `conexao_armazenamento` e
   `raiz_armazenamento`):
