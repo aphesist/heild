@@ -118,6 +118,7 @@ Prazos: acesso 15 min, conexão 90 dias sem esticar. A trilha `mcp_chamada` (que
 | `HEILD_SUPABASE_PUBLISHABLE_KEY` | chave publicável do projeto (login na tela de consentimento) |
 | `HEILD_PROXIES_CONFIAVEIS` | os IPs ou redes do proxy, ou `nenhum` |
 | `HEILD_SEGREDO_CARTAO` | **obrigatória fora da demonstração**, com 32 caracteres ou mais (`openssl rand -hex 32`), a mesma em todas as instâncias. Assina os cartões de aprovação; sem ela a API não sobe |
+| `HEILD_DEMONSTRACAO` e `HEILD_SEGREDO_TOKEN` | `0` escrito e um segredo próprio de 32 caracteres ou mais. Com `HEILD_API_HOST` aberto à rede (`0.0.0.0`), banco em outra máquina, projeto Supabase ou `NODE_ENV=production`, a API não sobe sem as duas (regra da BE-SYNC) |
 | `HEILD_MCP_LIMITE_ENDERECO`, `HEILD_MCP_LIMITE_CONEXAO`, `HEILD_MCP_LIMITE_ESCRITORIO`, `HEILD_MCP_PROPOSTAS_PENDENTES`, `HEILD_MCP_REGISTROS_MAXIMO` | opcionais (30000, 120, 600, 30, 5000) |
 
    Sem as duas primeiras ou sem a dos proxies, fora da demonstração, o MCP não sobe e o resto da API segue normal. Valor malformado (vazio, texto, zero, negativo) derruba a subida da API e a mensagem diz qual variável.
@@ -191,12 +192,15 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 
 ## Arquivos compartilhados alterados
 
-- `servidor/src/executor/executor.ts`: `pedirAprovacao` ganha o parâmetro opcional `deFora`, e `aplicar` chama `protegerCartao` ao gravar em `cartao_aprovacao`. **Vale para todo cartão que guarda ação** (`argumentos_hash`, `execucao_id`, `tipo` diferente de `aprovacao`); o cartão comum da tela segue como antes.
+- `servidor/src/executor/executor.ts`: `pedirAprovacao` ganha o parâmetro opcional `deFora`, e o cartão sai assinado. A trava na gravação (`protegerCartao`) é a da BE-SYNC.
 - `servidor/src/executor/aprovacao.ts`: decidir reconhece a proposta de fora; `recusarPropostas`, e a gravação da decisão virou função própria (`gravarDecisao`). O sistema só pode recusar (`recusarPorSeguranca`).
 - `pacotes/processos/src/motor/motor.ts`, em `decidirCartao`: a execução precisa esperar aquele cartão; e nos cartões `orcamento`, `nao_consegui` e `escolha_responsavel`, quem decide (e quem é escolhido) precisa poder agora, pela mesma regra que montou a lista. Antes só valia a lista gravada. No cartão de ato, os argumentos e o hash precisam ser os que a execução preparou (calculados de novo do que ela gravou nos passos), na decisão e antes de o efeito sair. Trocar os dois juntos no cartão dá `CARTAO_ALTERADO`, e só resta recusar. A edição de quem aprova fica à parte, em `argumentos_editados`, como no executor: `argumentos` e o hash continuam os do pedido, o efeito sai com os editados e o evento registra a diferença, campo a campo. Vale também para o `nao_consegui` (o rascunho do integrante continua no cartão) e para a escolha do responsável. Editar sem mudar nada conta como aprovar. Junto, um defeito antigo: a edição no cartão de competência era sempre recusada, porque o validador não recebia o campo editado.
 - **Copiado da BE-E7B (`02a1ac1`, PR #64), sem o Financeiro:** `pacotes/dominio/src/{alcada,erros,index}.ts`, `carregarPerfis` em `servidor/src/auth/sessao.ts`, `quemDecide` e `exigirAlcada` no executor, e `servidor/test/alcada.test.ts`. Ao juntar, há conflito esperado em `pedirAprovacao`, `decidir` e `pedirDeNovo`: ficam as duas partes, a de fora antes. Mantenha também a exigência de `a.alcada` para rodar como pessoa.
+- **Cartão pedido por uma pessoa** (`aprovacao.ts`): a BE-SYNC recusava todos por enquanto, até haver quem pediu gravado no cartão, a execução com o perfil de agora dessa pessoa e a recusa sem exigir quem execute. As três estão aqui, então a recusa provisória dela saiu: o cartão roda como quem pediu, só com a assinatura do servidor e a alçada, e quem pediu não decide. O teste dela passou a provar que a cópia de um cartão com o pedido trocado para uma pessoa não executa.
 - `servidor/src/executor/leitura.ts`: `ler` ganha o parâmetro opcional `recorte`.
-- `servidor/src/executor/assinatura.ts` e `servidor/test/cartao-assinatura.test.ts` (novos), duas palavras em `servidor/test/aprovacao-executor.test.ts`, e um caso em `pacotes/processos/testes/ecd.test.ts`.
+- `servidor/src/executor/assinatura.ts` e `servidor/test/cartao-assinatura.test.ts` (novos); ajustes em `servidor/test/aprovacao-executor.test.ts` e casos em `pacotes/processos/testes/{ecd,competencia}.test.ts`.
+- `pacotes/integrantes/src/execucao.ts` (`aprenderComCartao` lê `argumentos_editados`), com o teste em `feedforward.test.ts`.
+- `app/src/nucleo/permissoes/regras-leitura.ts`: as sete tabelas `mcp_*` em `TABELAS_DO_SERVIDOR`.
 - `servidor/src/config.ts` (`HEILD_PROXIES_CONFIAVEIS`), `servidor/src/app.ts` (montagem e `trustProxy`) e `contratos.ts` (rotas de gestão no OpenAPI; `openapi.json` regenerado).
 - `servidor/{package.json,tsconfig.json,vitest.config.ts}`, `package.json`, `package-lock.json` e `.github/workflows/backend.yml` (suíte nova).
 
@@ -225,7 +229,7 @@ A revisão leu o `da2c025`. O que faltava entrou no `2daf3bc`.
 | 14 | Testes que podiam passar sem provar | Não | Cartão forjado e editado pela API; RLS com linhas dos dois escritórios em todas as tabelas | `ferramentas`, `seguranca` |
 
 - **Achado 7, conferido:** `cartao.atualizar` pede `aprovacao.decidir`, que não tem papel mínimo, e aceita `extras` inteiro. Qualquer conta ativa da equipe podia trocar a prévia do cartão de outra. A trava vale para todos os caminhos de escrita, porque fica no ponto único de gravação.
-- **Aberto, do núcleo:** qualquer conta da equipe apaga (comando `linhas`) ou marca como lido (`notificacao.ler` com o `usuario_id` de outra pessoa) o aviso de outra. Vale para todos os avisos, inclusive o de assistente conectado. A lista de conexões e os eventos na cadeia não têm esse problema.
+- **Fechado pela BE-SYNC (#77):** qualquer conta da equipe apagava ou marcava como lido o aviso de outra pessoa.
 - **Achado 14, conferido:** o teste antigo de RLS mandava o escritório no lugar errado do token e recebia lista vazia: passava sem provar nada. A separação em si estava certa.
 - **Os oito processos de setor** rodam a operação para conferir a proposta. O teste compara todas as tabelas antes e depois: só mudam o cartão, o evento, a trilha e o aviso de sincronização, e nada sai pela rede.
 - Seis das travas foram desligadas uma a uma, e em todas os testes delas falharam.

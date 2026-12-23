@@ -146,12 +146,15 @@ describe('proposta', () => {
     const r = await decidir('u2', corpo.cartao_id)
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
     expect((await banco()`select status from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0].status).toBe('em_andamento')
-    const ev = await banco()`select ator_id, origem, sessao_auth_id from evento where aprovacao_id = ${corpo.cartao_id} and ferramenta like 'tarefa.%'`
+    const ev = await banco()`select ator_id, origem, sessao_auth_id from evento where aprovacao_id = ${corpo.cartao_id} and ferramenta like 'tarefa.%' and nome <> 'aprovacao.decidir'`
     expect(ev.length).toBeGreaterThan(0)
     for (const e of ev) expect(e).toMatchObject({ ator_id: 'u2', origem: 'api_externa', sessao_auth_id: `mcp:${joao.id}` })
+    // A decisão foi na tela, por quem autorizou, e se lê como o cartão: leva a ferramenta dele.
+    const [d] = await banco()`select ator_id, origem, ferramenta, resultado from evento where aprovacao_id = ${corpo.cartao_id} and nome = 'aprovacao.decidir'`
+    expect(d).toEqual({ ator_id: 'u2', origem: 'tela', ferramenta: 'tarefa.iniciar', resultado: 'aprovado' })
     const de_novo = await decidir('u2', corpo.cartao_id)
     expect([200, 409]).toContain(de_novo.status)
-    const [x] = await banco()`select count(*)::int n from evento where aprovacao_id = ${corpo.cartao_id} and ferramenta like 'tarefa.%'`
+    const [x] = await banco()`select count(*)::int n from evento where aprovacao_id = ${corpo.cartao_id} and ferramenta like 'tarefa.%' and nome <> 'aprovacao.decidir'`
     expect(x.n).toBe(ev.length)
   })
 
