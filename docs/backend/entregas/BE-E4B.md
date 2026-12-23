@@ -3,7 +3,11 @@
 A parte da E4 que serve o escritório com servidor próprio: os arquivos ficam onde estão e a
 Heild guarda índice, texto e miniaturas. Desenho: `docs/planos/apis/ARMAZENAMENTO.md`, seção 3.
 
-## Antes de instalar num escritório: ensaiar num Windows de verdade
+## Ainda não instalar em escritório nenhum
+
+A segunda revisão de segurança liberou integrar no `backend`, mas **não instalar**. Faltam os
+itens de [Antes da primeira instalação](#antes-da-primeira-instalação-segunda-revisão) e este
+ensaio num Windows de verdade.
 
 O CI roda os testes de unidade e instala, reinstala e remove o serviço num Windows Server 2025,
 **sem vínculo**. Antes do piloto, num Windows do tipo do escritório:
@@ -11,11 +15,16 @@ O CI roda os testes de unidade e instala, reinstala e remove o serviço num Wind
 1. **Permissão efetiva da conta** `NT SERVICE\HeildAgente`. Ela também é `Users` e
    `Authenticated Users`: lê o que esses grupos leem. O que prende o agente às pastas é o
    próprio agente, não o sistema operacional. Conferir também que ela só **lê** o `config.json`.
-2. **Junções em `C:\ProgramData\Heild`**: um usuário comum cria antes da instalação
-   (a pasta, `versoes`, um arquivo seu) e a instalação tem de recusar.
+2. **Pasta criada antes** em `C:\ProgramData\Heild`, por um usuário comum. Hoje a instalação
+   recusa junção ou atalho e, **dentro** da pasta de dados, o que é de outro usuário; a pasta
+   `Heild` ou `Heild\Agente` criada antes **é assumida, não recusada** (item A1). Ensaiar
+   também com um handle aberto antes da instalação.
 3. **Parar e reinstalar** o serviço com um envio grande em andamento.
 4. **Proxy** do escritório (o do sistema, o com autenticação, o que corta WebSocket).
 5. **Caminhos de rede** (`\\servidor\pasta`, o UNC para a própria máquina, unidade mapeada).
+6. **Privilégios efetivos** do serviço (`whoami /priv` na conta dele).
+7. **NAS desligado** com o serviço rodando.
+8. **Uma atualização completa**, do `heild-assinar` à versão nova conectada.
 
 Nada foi aplicado em nuvem. Em Windows, o programa só rodou no CI (`.github/workflows/agente.yml`,
 Windows Server 2025): testes de unidade, inclusive junção, DPAPI e permissões da pasta de dados,
@@ -71,6 +80,10 @@ go run ./cmd/heild-assinar manifesto --chave /fora/.../chave --versao 1.0.1 --ca
   --pasta $HEILD_AGENTE_ATUALIZACOES/piloto linux-amd64=... windows-amd64=...
 ```
 
+Compile com o `construir.sh` e o mesmo número: o `heild-assinar` lê a versão gravada no
+programa e recusa publicar um binário que se diga de outra (o agente o aplicaria sem sair da
+versão antiga). O agente também não aplica de novo a versão que já aplicou.
+
 Etapas: `etapas.json` na pasta do canal (`{"percentual": 10}`).
 
 ## Instalar no escritório
@@ -98,8 +111,9 @@ agente-heild pastas --pasta-de-gravacao Heild         # onde pode gravar (padrã
 agente-heild pastas --host-arquivo balde.s3.sa-east-1.amazonaws.com
 ```
 
-O `config.json` é do root (Linux) ou de Administradores (Windows) e o serviço só o lê; se não
-for, o serviço não sobe. Quem editar na mão precisa manter o dono.
+O `config.json` é do root (Linux) ou de Administradores (Windows) e o serviço só o lê; se o
+**dono** não for esse, o serviço não sobe (a lista de acesso ainda não é conferida: item M6).
+Quem editar na mão precisa manter o dono.
 
 Só se gravam documentos, dados fiscais e imagens (PDF, XML, TXT, CSV, JSON, RTF, DOC/X, ODT,
 XLS/X, ODS, imagens, OFX, OFC, QIF, REC, DEC, DBK, P7S, ZIP). Outro tipo é recusado; a lista
@@ -189,12 +203,13 @@ grandes de verdade e disco do escritório são mais lentos que os do teste).
 - Versão nova que não conecta em 5 min volta e é tentada de novo mais tarde (6 h, 12 h); na
   terceira vez é recusada. A que cai ou trava 4 vezes em uma hora é recusada.
 
-### Chave de publicação: não há rotação automática
+### Chave de publicação: hoje só se troca reinstalando
 
-A chave pública vai dentro do binário. Para trocar: publicar, **assinada com a chave antiga**,
-uma versão compilada com a chave nova, esperar todos atualizarem, e só então assinar com a
-nova; quem ficar para trás precisa reinstalar. Se a chave antiga vazar, o caminho é reinstalar
-nos escritórios com um binário novo. Guardar a chave privada fora de máquina ligada à internet.
+A chave pública vai dentro do binário, e quem confere a versão antes de executar é o programa
+**instalado**, que só conhece a chave com que foi compilado. Publicar, com a chave antiga, uma
+versão que traz a chave nova **não funciona**: a versão seguinte, assinada com a nova, é baixada
+e recusada em definitivo (item M2). Trocar a chave, ou perder a privada, exige reinstalar nos
+escritórios. Guardar a chave privada fora de máquina ligada à internet, com cópia.
 
 ### Arquivos compartilhados que receberam acréscimo
 
@@ -219,13 +234,13 @@ mostra o código gerado), `servidor/src/contratos.ts`, `servidor/contratos/*.jso
 | 8 reinstalação deixa sem serviço | Copia antes; espera parar com prazo; troca atômica; o serviço é atualizado, não apagado | passo do CI no Windows (reinstala por cima) |
 | 9 canal vem do servidor | Fixado no vínculo ou por `--canal` | `TestLimitesDeclarados`, `TestProcurarRecusaOQueNaoDeve` |
 | 10 `rc10` < `rc9` | Números comparados como números | `TestNaoVoltaVersao` |
-| 11 `construir.sh` aceita chave ruim | Valida o formato; publicar exige a chave; rotação documentada | `TestConstruirRecusaChaveRuim` |
+| 11 `construir.sh` aceita chave ruim | Valida o formato; publicar exige a chave. Rotação **não** há (M2) | `TestConstruirRecusaChaveRuim` |
 | 12 permissões largas no Linux | `UMask=0027`; pasta e arquivo novos seguem a pasta de cima, sem escrita para todos | `TestPublicarNuncaSobrescreve`, `TestGravar` |
 | 13 corrida entre conferir e criar | A pasta de destino é aberta como raiz própria e comparada com a conferida | `TestCorridaComLink` |
 | 14 nomes sem normalizar na API | NFC no que se mostra, controle e direção recusados; a `chave` fica como o disco a tem; gravação tem de voltar na pasta pedida | `rotas.test.ts`, `anonimo.test.ts` |
 | 15 cai a cada 6 min ou trava | Janela de 1 h para as quedas; batimento, e sem ele o agente é encerrado | `TestQuedaEspacadaTambemReverte`, `TestAgenteTravadoEEncerradoERevertido` |
 | 16 nomes de arquivo no registro; ações por etiqueta | Erros sem caminho; ações do `agente.yml` fixadas por SHA | `TestErroSemNomeDeArquivo` |
-| P1 pasta de dados criada antes | Recusa atalho ou junção em qualquer nível e, no Windows, o que outro usuário criou, já com a pasta fechada. **Não feito:** executar a versão nova de uma cópia em pasta só de administradores, porque quem troca de versão é o próprio serviço, sem esse direito; exigiria um segundo serviço privilegiado | `TestConteudoComAtalho`, `TestProtegerDadosRecusaJuncaoDentro` (CI Windows) |
+| P1 pasta de dados criada antes | Recusa atalho ou junção em qualquer nível e, no Windows, o que outro usuário criou **dentro** dela. A própria pasta e a mãe `Heild` criadas antes são assumidas (A1). **Não feito:** executar a versão nova de uma cópia em pasta só de administradores, porque quem troca de versão é o próprio serviço, sem esse direito; exigiria um segundo serviço privilegiado | `TestConteudoComAtalho`, `TestProtegerDadosRecusaJuncaoDentro` (CI Windows) |
 | P2 conta tem mais acesso que o dito | Comentário e documento corrigidos (ver o topo). **Não se nega nada no instalador:** token restrito quebraria o DPAPI da chave e não há como ensaiar aqui | ensaio 1 |
 | P3 UNC para a própria máquina | Recusado, assim como compartilhamento `$` | `TestCaminhoDeRedeParaAPropriaMaquina` |
 | P4 ponto ou espaço no fim | Não se abre nem se grava (pasta: o ponto sai) | `TestNomesQueSeGravam`, `raizes_windows_test.go` |
@@ -233,10 +248,44 @@ mostra o código gerado), `servidor/src/contratos.ts`, `servidor/contratos/*.jso
 | P6 colisão de md5 | Índice único por SHA-256 (a migração ainda não foi aplicada em lugar nenhum) | `rotas.test.ts` |
 | a) lista não revalidada | Cada entrada é conferida ao usar; `--substituir` sem pasta só reaproveita o que continua válido | `TestLimitesDeclarados`, `pastas_obrigatorias_test.go` |
 | b) permissão pelo texto do caminho | Volume e id da pasta gravados e conferidos | `TestPermissaoEDaPastaENaoDoTexto` |
-| c) `config.json` gravável pelo serviço | Dono root ou Administradores, serviço só lê, e o serviço recusa o que não estiver assim | `TestConfigTemDonoCerto`, `TestProtegerConfig` (CI Windows) |
+| c) `config.json` gravável pelo serviço | Dono root ou Administradores e serviço só lê; o serviço recusa outro dono. Restam caminhos em que ele ganha escrita (M6) | `TestConfigTemDonoCerto`, `TestProtegerConfig` (CI Windows) |
 | d) junção no lugar da pasta declarada | Coberto pela conferência da lista | `TestJuncaoNoLugarDaPastaDeclarada` (CI Windows) |
 | teto local de gravação | `pastas_de_gravacao` na máquina (padrão `Heild`); vale a interseção com a tela | `TestGravar` |
 | testes que faltavam | `Procurar`, laço de reversão, destino, corrida com link, junção, extensão, `cliente` e `buscar` | os acima |
+
+## Segunda revisão
+
+Veredito sobre `93ce80d`: pode integrar no `backend`, sem instalar em escritório. Corrigido
+para integrar:
+
+| Achado | O que foi feito | Teste |
+| --- | --- | --- |
+| M3 a mesma versão volta sem fim | `Procurar` compara também com a versão aplicada; o supervisor ignora pendente que não é posterior a ela; o `heild-assinar` lê a versão no binário e recusa a errada | `TestProcurarRecusaOQueNaoDeve`, `TestPendenteIgualAAplicadaEIgnorada`, `TestManifestoConfereAVersaoDoPrograma` |
+| T1 teste do redirecionamento não provava nada | O destino responde e as chamadas são contadas | `TestRedirecionamentoNaoESeguido` |
+| Documento dizia mais do que o código faz | Instalação sobre pasta existente, rotação de chave e `config.json` descritos como são | |
+
+### Antes da primeira instalação (segunda revisão)
+
+Nenhum está feito. Vão num PR seguinte.
+
+| Item | O que há hoje | O que falta |
+| --- | --- | --- |
+| A1 (alta) pasta criada antes | `Heild` e `Heild\Agente` de um usuário comum são assumidas; ele pode guardar um handle que muda a permissão depois | Criar já com o descritor fechado; se existe, abrir sem seguir reparse e recusar outro dono antes de mudar qualquer coisa; ACL pelo handle |
+| M1 privilégios do serviço | Os padrão, inclusive `SeImpersonatePrivilege` | Declarar só `SeChangeNotifyPrivilege` e ensaiar |
+| M2 rotação de chave | Não funciona | Manifesto com duas assinaturas ou lista de chaves autorizada pela antiga |
+| M4 NAS fora do ar | Abre pasta de rede segurando a trava do batimento: pode parecer travamento e reverter uma versão boa | Abrir fora da trava, com prazo por pasta |
+| M5 erro de leitura | Sem recuo: arquivo grande com trecho travado é relido a cada varredura | O mesmo recuo do arquivo instável |
+| M6 escrita no `config.json` | `vincular --substituir` que falha, e o `HerdarDono` no Linux, deixam o serviço gravar; só o dono é conferido | Pasta em que o serviço só lê; conferir a DACL |
+| B1 | `.doc`, `.xls` e `.rtf` graváveis, sem marca da Web | Tirar os formatos antigos com macro ou gravar `Zone.Identifier` |
+| B2 | `buscar` não deixa evento na trilha | Registrar a leitura na cadeia, sem a URL assinada |
+| B3 | `vincular --substituir` sem `--host-arquivo` troca os hosts fixados pelo administrador | Manter os fixados |
+| B4 | `instalar.ps1` sem `-Substituir`; o vínculo antigo não é revogado | Acrescentar |
+| B5 | Parada acima de 1 min sai antes de registrar o religamento | Registrar antes |
+| B6 | Identificação do volume em XFS | Conferir |
+| B7 | `instalar.ps1` só avisa de assinatura inválida | Recusar |
+| B8 | Com 1 milhão de arquivos o batimento percorre o índice (0,9 s) e o mapa ocupa 267 MiB | Contar sem percorrer |
+| T2, T3, T4 | Sem teste que caia se `ConfigProtegida` sair de `umVinculo`; queda espaçada testa só a contagem; `donoConfiavel` sem teste | Escrever |
+| CI no Windows | Não roda supervisor, `raizes_test.go`, atualização nem ponta a ponta | Levar para lá |
 
 ## O que falta
 

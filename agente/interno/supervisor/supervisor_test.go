@@ -146,3 +146,28 @@ func TestQuedaEspacadaTambemReverte(t *testing.T) {
 		t.Fatal("queda antiga continuou contando", len(q))
 	}
 }
+
+// Uma pendente igual à aplicada não é aplicada outra vez.
+func TestPendenteIgualAAplicadaEIgnorada(t *testing.T) {
+	publica, privada, _ := ed25519.GenerateKey(rand.Reader)
+	antes := versao.ChaveAtualizacao
+	versao.ChaveAtualizacao = base64.RawURLEncoding.EncodeToString(publica)
+	defer func() { versao.ChaveAtualizacao = antes }()
+	dados := t.TempDir()
+	vezes := filepath.Join(dados, "vezes")
+	publicar(t, dados, "9.0.0", "#!/bin/sh\necho \"x$HEILD_AGENTE_SAUDE\" >> "+vezes+"\necho ok > \"$HEILD_AGENTE_BATIDA\"\nexec cat >/dev/null\n", privada)
+	if err := atualizacao.Marcar(dados, "atual", "9.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	s := &Supervisor{Dados: dados, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Proprio: "/bin/false", PrazoSaude: time.Second, Espera: 10 * time.Millisecond}
+	ctx, parar := context.WithTimeout(context.Background(), time.Second)
+	defer parar()
+	if err := s.Rodar(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(vezes)
+	// Rodou uma vez, como versão aplicada (sem o marcador de saúde de quem está sendo tentado).
+	if string(b) != "x\n" || atualizacao.Ler(dados, "pendente") != "" || atualizacao.Estado(dados) != nil {
+		t.Fatalf("%q pendente=%q", b, atualizacao.Ler(dados, "pendente"))
+	}
+}

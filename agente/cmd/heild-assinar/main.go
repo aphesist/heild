@@ -15,6 +15,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -84,6 +86,18 @@ func novaChave(w io.Writer, arquivo string) error {
 	return nil
 }
 
+// A barra em `\{` impede que a própria expressão se pareça com uma marca.
+var marcaDeVersao = regexp.MustCompile(`heild-versao\{([0-9][0-9A-Za-z.-]{0,40})\}`)
+
+func versoesDoPrograma(b []byte) []string {
+	var v []string
+	for _, m := range marcaDeVersao.FindAllSubmatch(b, -1) {
+		v = append(v, string(m[1]))
+	}
+	slices.Sort(v)
+	return slices.Compact(v)
+}
+
 func manifesto(w io.Writer, arquivoChave, versao, canal, pasta string, programas []string) error {
 	if arquivoChave == "" || versao == "" || pasta == "" || len(programas) == 0 || (canal != "estavel" && canal != "piloto") {
 		return errors.New("informe --chave, --versao, --canal, --pasta e ao menos um plataforma=programa")
@@ -108,6 +122,11 @@ func manifesto(w io.Writer, arquivoChave, versao, canal, pasta string, programas
 		b, err := os.ReadFile(caminho)
 		if err != nil {
 			return err
+		}
+		// O programa tem de se dizer da versão publicada: se não, o agente o aplica e continua
+		// achando que está atrasado.
+		if achadas := versoesDoPrograma(b); len(achadas) != 1 || achadas[0] != versao {
+			return fmt.Errorf("%s não é da versão %s (no programa: %q): compile com VERSAO=%s", caminho, versao, achadas, versao)
 		}
 		nome := fmt.Sprintf("agente-heild-%s-%s", versao, plataforma)
 		if strings.HasPrefix(plataforma, "windows") {

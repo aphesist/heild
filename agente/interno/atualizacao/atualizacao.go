@@ -284,7 +284,10 @@ func Procurar(ctx context.Context, cli *cliente.Cliente, dados, canal string) (s
 	if canal != "piloto" && m.Canal != "estavel" {
 		return "", nil
 	}
-	if !MaisNova(m.Versao, versao.Versao) || !Aceitavel(dados, m.Versao, time.Now()) || Ler(dados, "pendente") == m.Versao {
+	// Também contra a versão já aplicada: um programa que se diga menor do que o manifesto
+	// faria a mesma versão ser baixada e aplicada sem fim, em todos os escritórios juntos.
+	atual := Ler(dados, "atual")
+	if !MaisNova(m.Versao, versao.Versao) || (atual != "" && !MaisNova(m.Versao, atual)) || !Aceitavel(dados, m.Versao, time.Now()) || Ler(dados, "pendente") == m.Versao {
 		return "", nil
 	}
 	b, ok := m.Binarios[Plataforma()]

@@ -212,7 +212,13 @@ func (s *Supervisor) Rodar(ctx context.Context) error {
 	var quedas []time.Time
 	for ctx.Err() == nil {
 		var f *filho
-		if v := atualizacao.Ler(s.Dados, "pendente"); v != "" {
+		v, atual := atualizacao.Ler(s.Dados, "pendente"), atualizacao.Ler(s.Dados, "atual")
+		if v != "" && atual != "" && !atualizacao.MaisNova(v, atual) {
+			s.Log.Warn("atualização pendente ignorada: não é posterior à aplicada", "versao", v, "atual", atual)
+			_ = atualizacao.Marcar(s.Dados, "pendente", "")
+			continue
+		}
+		if v != "" {
 			if f = s.tentar(ctx, v); f == nil {
 				continue
 			}

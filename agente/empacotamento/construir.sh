@@ -51,7 +51,7 @@ for alvo in linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
   dir="$saida/$so-$arq"
   mkdir -p "$dir"
   (cd "$aqui/.." && CGO_ENABLED=0 GOOS="$so" GOARCH="$arq" go build -trimpath \
-    -ldflags "-s -w -X $pacote.Versao=$VERSAO -X $pacote.ChaveAtualizacao=${HEILD_CHAVE_ATUALIZACAO:-}" \
+    -ldflags "-s -w -X $pacote.Marca=heild-versao{$VERSAO} -X $pacote.ChaveAtualizacao=${HEILD_CHAVE_ATUALIZACAO:-}" \
     -o "$dir/agente-heild$ext" ./cmd/agente-heild)
   assinar "$dir/agente-heild$ext"
   if [[ "$so" == windows ]]; then

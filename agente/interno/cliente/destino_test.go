@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -49,10 +50,6 @@ func TestOsArquivosSoVaoParaOsHostsFixados(t *testing.T) {
 	var recebidos atomic.Int32
 	outro := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		recebidos.Add(1)
-		if r.URL.Path == "/volta" {
-			http.Redirect(w, r, "http://127.0.0.1:1/x", http.StatusFound)
-			return
-		}
 		_, _ = io.WriteString(w, "ok")
 	}))
 	defer outro.Close()
@@ -101,9 +98,35 @@ func TestOsArquivosSoVaoParaOsHostsFixados(t *testing.T) {
 	if n := recebidos.Load(); n != antes {
 		t.Fatal("um pedido recusado chegou a sair", n-antes)
 	}
-	// Redirecionamento não é seguido.
-	if _, err := c.Receber(ctx, outro.URL+"/volta", nil); err == nil {
-		t.Fatal("seguiu o redirecionamento")
+}
+
+// O redirecionamento aponta para um destino que responde: se fosse seguido, a chamada chegaria.
+func TestRedirecionamentoNaoESeguido(t *testing.T) {
+	var chegaram atomic.Int32
+	destino := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chegaram.Add(1)
+		_, _ = io.WriteString(w, "segredo da rede")
+	}))
+	defer destino.Close()
+	balde := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		codigo, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/"))
+		if err != nil {
+			t.Error(err)
+		}
+		http.Redirect(w, r, destino.URL+"/x", codigo)
+	}))
+	defer balde.Close()
+	c := novoCliente(t, "http://127.0.0.1:9", []string{strings.TrimPrefix(balde.URL, "http://")})
+	for _, codigo := range []string{"301", "302", "303", "307", "308"} {
+		if _, err := c.Receber(context.Background(), balde.URL+"/"+codigo, nil); err == nil {
+			t.Error("recebeu seguindo", codigo)
+		}
+		if err := c.Enviar(context.Background(), balde.URL+"/"+codigo, nil, strings.NewReader("x"), 1); err == nil {
+			t.Error("enviou seguindo", codigo)
+		}
+	}
+	if n := chegaram.Load(); n != 0 {
+		t.Fatal("o redirecionamento foi seguido", n)
 	}
 }
 

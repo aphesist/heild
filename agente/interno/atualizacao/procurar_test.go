@@ -79,6 +79,13 @@ func TestProcurarRecusaOQueNaoDeve(t *testing.T) {
 	if procurar("2.2.0", "estavel", "estavel") != "2.2.0" || baixados != 1 {
 		t.Fatal("a versão nova de verdade não entrou")
 	}
+	// Aplicada, não volta a ser baixada, mesmo que o programa continue se dizendo o antigo.
+	_ = Marcar(dados, "pendente", "")
+	_ = Marcar(dados, "atual", "2.2.0")
+	if procurar("2.2.0", "estavel", "estavel") != "" || baixados != 1 {
+		t.Fatal("baixou de novo a versão já aplicada", baixados)
+	}
+	_ = Marcar(dados, "atual", "")
 	// Recusada, ou adiada por não ter conectado, não é baixada de novo.
 	_ = Marcar(dados, "pendente", "")
 	if err := Adiar(dados, "2.2.0", time.Now()); err != nil {

@@ -28,7 +28,7 @@ const go = () => process.env.HEILD_GO ?? (existsSync('/usr/local/go/bin/go') ? '
 
 export function compilar(saida: string, pacote: string, o: { versao?: string; chave?: string } = {}) {
   const x = 'github.com/aphesist/heild/agente/interno/versao'
-  const ld = [o.versao ? `-X ${x}.Versao=${o.versao}` : '', o.chave ? `-X ${x}.ChaveAtualizacao=${o.chave}` : ''].filter(Boolean).join(' ')
+  const ld = [o.versao ? `-X ${x}.Marca=heild-versao{${o.versao}}` : '', o.chave ? `-X ${x}.ChaveAtualizacao=${o.chave}` : ''].filter(Boolean).join(' ')
   execFileSync(go(), ['build', '-trimpath', ...(ld ? ['-ldflags', ld] : []), '-o', saida, pacote], { cwd: PASTA_GO, stdio: 'inherit', env: { ...process.env, CGO_ENABLED: '0' } })
 }
 

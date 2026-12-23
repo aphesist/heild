@@ -426,7 +426,7 @@ describe('agente local de ponta a ponta', () => {
     await atualizacao('aplicada')
 
     // Assinada, mas quebrada: o supervisor volta para a anterior.
-    await writeFile(path.join(binarios, 'quebrada'), '#!/bin/sh\nexit 3\n', { mode: 0o755 })
+    await writeFile(path.join(binarios, 'quebrada'), '#!/bin/sh\n# heild-versao{0.3.0}\nexit 3\n', { mode: 0o755 })
     publicar('0.3.0', path.join(binarios, 'quebrada'))
     const depois = await atualizacao('revertida')
     expect(depois.versao_agente).toBe('0.2.0')
