@@ -154,8 +154,8 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
             }}
           />
           {p.modelos.map((m) => (
-            <span key={m} className="inline-flex max-w-full min-w-0 items-baseline gap-1">
-              <span className="shrink-0">{m} por</span> <ValorEditavel rotulo={`Caminho de ${m}`} valor={p.caminho[m] ?? ''} vazio="escolher" config={{ tipo: 'escolha', opcoes: caminhos.map((c) => ({ valor: c, rotulo: c })) }} onMudar={(v: string) => gravar(`o caminho de ${m}`, { caminho: { ...p.caminho, [m]: v as CaminhoCaptura } })} />
+            <span key={m} className="inline-flex max-w-full min-w-0 flex-wrap items-baseline gap-x-1">
+              <span className="min-w-0 break-words">{m} por</span> <ValorEditavel rotulo={`Caminho de ${m}`} valor={p.caminho[m] ?? ''} vazio="escolher" config={{ tipo: 'escolha', opcoes: caminhos.map((c) => ({ valor: c, rotulo: c })) }} onMudar={(v: string) => gravar(`o caminho de ${m}`, { caminho: { ...p.caminho, [m]: v as CaminhoCaptura } })} />
             </span>
           ))}
         </>

@@ -61,40 +61,71 @@ export function Pergunta({ children, acao }: { children: ReactNode; acao?: React
   )
 }
 
-/** Linha do dia: blocos por confiança sobre a régua de horas; o agente numa faixa à parte. */
+/** Faixas dos blocos que acontecem ao mesmo tempo: cada um fica à vista e abre, em vez de um cobrir o outro. */
+function faixasDoDia(linhas: LinhaDia[]) {
+  const faixas = new Map<string, { faixa: number; de: number }>()
+  let grupo: string[] = []
+  let livres: number[] = []
+  const fechar = () => {
+    for (const id of grupo) faixas.set(id, { faixa: faixas.get(id)!.faixa, de: livres.length })
+    grupo = []
+    livres = []
+  }
+  for (const l of [...linhas].sort((a, b) => minDoDia(a.inicio) - minDoDia(b.inicio) || minDoDia(b.fim) - minDoDia(a.fim))) {
+    const inicio = minDoDia(l.inicio)
+    if (livres.every((f) => f <= inicio)) fechar()
+    const achada = livres.findIndex((f) => f <= inicio)
+    const faixa = achada < 0 ? livres.length : achada
+    livres[faixa] = minDoDia(l.fim)
+    grupo.push(l.id)
+    faixas.set(l.id, { faixa, de: 1 })
+  }
+  fechar()
+  return faixas
+}
+
+/**
+ * Linha do dia: blocos por confiança sobre a régua de horas; o agente numa faixa à parte. O bloco é um espelho
+ * (`data-espelho`): a mesma sessão abre pela linha da lista, com alvo inteiro no toque.
+ */
 export function LinhaDoDia({ linhas, agente, onAbrir, rotulo }: { linhas: LinhaDia[]; agente?: { inicio: string; minutos: number; cor: string; texto: string }[]; onAbrir?: (l: LinhaDia) => void; rotulo: (l: LinhaDia) => string }) {
   if (!linhas.length && !agente?.length) return <p className="text-muted-foreground py-4 text-center text-sm">Nada registrado neste dia.</p>
   // A escala cobre as sessões e o trabalho dos integrantes.
   const inicios = [...linhas.map((s) => minDoDia(s.inicio)), ...(agente ?? []).map((a) => minDoDia(a.inicio))]
   const fins = [...linhas.map((s) => minDoDia(s.fim)), ...(agente ?? []).map((a) => minDoDia(a.inicio) + a.minutos)]
   const ini = Math.floor(Math.min(...inicios) / 60)
-  const fim = Math.max(ini + 1, Math.ceil(Math.max(...fins) / 60))
+  // A régua para à meia-noite: o que o integrante roda até o dia seguinte não espreme o dia da pessoa.
+  const fim = Math.min(24, Math.max(ini + 1, Math.ceil(Math.max(...fins) / 60)))
   const total = (fim - ini) * 60
   const pos = (m: number) => ((m - ini * 60) / total) * 100
   const horas = Array.from({ length: fim - ini + 1 }, (_, i) => ini + i)
   const passo = horas.length > 14 ? 2 : 1
+  const faixas = faixasDoDia(linhas)
+  const maisFaixas = Math.max(1, ...[...faixas.values()].map((f) => f.de))
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="relative h-11">
+      <div className="relative" style={{ height: `max(2.75rem, ${maisFaixas * 1.75}rem)` }}>
         {linhas.map((l) => {
           const c = confiancaDaLinha(l)
           const e = estiloConfianca(c)
           const fora = l.tipo === 'sessao' && l.s.fora_da_jornada
+          const { faixa, de } = faixas.get(l.id) ?? { faixa: 0, de: 1 }
           return (
             <Tooltip key={l.id} conteudo={`${hm(l.inicio)}–${hm(l.fim)} · ${rotulo(l)} · ${rotuloConfianca[c]}`}>
               <button
                 type="button"
+                data-espelho
                 onClick={() => onAbrir?.(l)}
                 aria-label={`${hm(l.inicio)} a ${hm(l.fim)}, ${rotulo(l)}, ${rotuloConfianca[c]}`}
-                className={cn('absolute inset-y-0 cursor-pointer rounded-xs transition-opacity hover:opacity-80', e.className, fora && 'ring-warning ring-2 ring-inset', l.tipo === 'sessao' && l.s.ao_vivo && 'animate-pulse')}
-                style={{ ...e.style, left: `calc(${pos(minDoDia(l.inicio))}% + 1px)`, width: `max(4px, calc(${pos(minDoDia(l.fim)) - pos(minDoDia(l.inicio))}% - 2px))` }}
+                className={cn('absolute cursor-pointer rounded-xs transition-opacity after:content-none hover:opacity-80', e.className, fora && 'ring-warning ring-2 ring-inset', l.tipo === 'sessao' && l.s.ao_vivo && 'animate-pulse')}
+                style={{ ...e.style, top: `${(faixa / de) * 100}%`, height: de > 1 ? `calc(${100 / de}% - 1px)` : '100%', left: `calc(${pos(minDoDia(l.inicio))}% + 1px)`, width: `max(2px, calc(${pos(minDoDia(l.fim)) - pos(minDoDia(l.inicio))}% - 1px))` }}
               />
             </Tooltip>
           )
         })}
       </div>
       {agente && agente.length > 0 && (
-        <div className="relative h-3 overflow-hidden" aria-label="Trabalho dos integrantes (série separada)">
+        <div className="relative h-3 overflow-hidden rounded-full" aria-label="Trabalho dos integrantes (série separada)">
           {agente.map((a, i) => (
             <Tooltip key={`${a.inicio}-${i}`} conteudo={`agente · ${hm(a.inicio)} · ${a.texto} · ${a.minutos} min de máquina`}>
               <span className="absolute inset-y-0 rounded-full" style={{ left: `${pos(minDoDia(a.inicio))}%`, width: `max(6px, ${(a.minutos / total) * 100}%)`, background: a.cor }} />
