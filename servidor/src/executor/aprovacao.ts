@@ -1,4 +1,4 @@
-import { campoNaoEditavel, canonizar, catalogo, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { campoNaoEditavel, canonizar, catalogo, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
 import { carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
@@ -182,7 +182,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     const desconhecido = !f && Object.keys(editados).find((k) => !(k in original))
     if (desconhecido) throw new ErroApi('ENTRADA_INVALIDA', { campo: `argumentos_editados.${desconhecido}`, mensagem: `O pedido não tem o campo ${desconhecido}: só se editam os campos que o integrante mandou.` })
     diferenca = {}
-    for (const [k, v] of Object.entries(editados)) if (JSON.stringify(original[k]) !== JSON.stringify(v)) diferenca[k] = { de: original[k] ?? null, para: v }
+    for (const [k, v] of Object.entries(editados)) if (!mesmoValor(original[k], v)) diferenca[k] = { de: original[k] ?? null, para: v }
     if (!Object.keys(diferenca).length) diferenca = null
     if (f) {
       const nova = f.entrada.safeParse({ ...original, ...editados })

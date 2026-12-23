@@ -1,4 +1,5 @@
 import { isIP } from 'node:net'
+import { segredoProprio } from '@heild/dominio'
 
 /**
  * Configuração do servidor, toda por variável de ambiente (nada de segredo no código
@@ -77,7 +78,7 @@ export function modoDemonstracao(e: Ambiente): boolean {
 export const SEGREDO_LOCAL = 'segredo-local-de-desenvolvimento-nao-usar-fora-daqui'
 export function segredoDoToken(e: Ambiente): string {
   const s = e.HEILD_SEGREDO_TOKEN || SEGREDO_LOCAL
-  if (foraDoLocal(e) && (s === SEGREDO_LOCAL || s.length < 32))
+  if (foraDoLocal(e) && !segredoProprio(s))
     throw new Error('Defina HEILD_SEGREDO_TOKEN (32 caracteres ou mais, sorteado): fora do ambiente local o servidor não usa o segredo padrão, que está no repositório.')
   return s
 }
@@ -153,5 +154,5 @@ export type Config = typeof config
  */
 export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartao'> = config): void {
   if (c.demonstracao && !c.foraDoLocal) return
-  if (c.segredoCartao === SEGREDO_CARTAO_LOCAL || c.segredoCartao.length < 32) throw new Error('Defina HEILD_SEGREDO_CARTAO com 32 caracteres ou mais (por exemplo, `openssl rand -hex 32`): é o que assina os cartões de aprovação.')
+  if (!segredoProprio(c.segredoCartao)) throw new Error('Defina HEILD_SEGREDO_CARTAO com 32 caracteres ou mais, e nenhum dos segredos do repositório (por exemplo, `openssl rand -hex 32`): é o que assina os cartões de aprovação.')
 }

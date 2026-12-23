@@ -1,3 +1,4 @@
+import { segredoProprio } from '@heild/dominio'
 import { z } from 'zod'
 
 /**
@@ -77,8 +78,8 @@ export function configuracaoDoAmbiente(o: { demonstracao: boolean; foraDoLocal: 
   const e = lido.data
   if (!o.demonstracao && (!e.HEILD_MCP_URL_PUBLICA || !o.proxiesDeclarados)) return null
   if (!o.demonstracao || o.foraDoLocal) {
-    if (e.HEILD_MCP_SEGREDO === SEGREDO_LOCAL) throw new Error('HEILD_MCP_SEGREDO: o segredo padrão está no repositório; sorteie um (por exemplo, `openssl rand -hex 32`).')
     if (!e.HEILD_MCP_SEGREDO) return null
+    if (!segredoProprio(e.HEILD_MCP_SEGREDO)) throw new Error('HEILD_MCP_SEGREDO: use 32 caracteres ou mais, e nenhum dos segredos do repositório; sorteie um (por exemplo, `openssl rand -hex 32`).')
   }
   const emissor = e.HEILD_MCP_URL_PUBLICA ?? `http://localhost:${o.porta}`
   if (!o.demonstracao && !emissor.startsWith('https:')) throw new Error('HEILD_MCP_URL_PUBLICA: precisa ser https.')

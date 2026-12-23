@@ -50,7 +50,7 @@ describe('segredo do token de demonstração', () => {
   const bom = 'x'.repeat(40)
   it('fora do ambiente local, o padrão do repositório e o curto não sobem', () => {
     for (const e of FORA) {
-      for (const s of [undefined, '', SEGREDO_LOCAL, 'curto']) expect(() => segredoDoToken({ ...e, HEILD_SEGREDO_TOKEN: s }), JSON.stringify([e, s])).toThrow(/HEILD_SEGREDO_TOKEN/)
+      for (const s of [undefined, '', SEGREDO_LOCAL, 'curto', 'segredo-local-dos-cartoes-nao-usar-fora-daqui', 'segredo-local-do-mcp-aberto-so-para-demonstracao', ' '.repeat(32)]) expect(() => segredoDoToken({ ...e, HEILD_SEGREDO_TOKEN: s }), JSON.stringify([e, s])).toThrow(/HEILD_SEGREDO_TOKEN/)
       expect(segredoDoToken({ ...e, HEILD_SEGREDO_TOKEN: bom })).toBe(bom)
     }
   })
@@ -79,7 +79,7 @@ describe('segredo dos cartões, na partida', () => {
 
   it('demonstração com banco remoto ou API aberta à rede não sobe com o do repositório nem com um curto', async () => {
     for (const e of [{ HEILD_PG_URL_API: 'postgres://app_api:s@banco.exemplo.com:5432/heild' }, { HEILD_API_HOST: '0.0.0.0' }]) {
-      for (const s of [undefined, '', 'curto']) await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: s }), JSON.stringify([e, s])).rejects.toThrow(/HEILD_SEGREDO_CARTAO/)
+      for (const s of [undefined, '', 'curto', SEGREDO_LOCAL, 'segredo-local-dos-cartoes-nao-usar-fora-daqui', 'segredo-local-do-mcp-aberto-so-para-demonstracao', ' '.repeat(32)]) await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: s }), JSON.stringify([e, s])).rejects.toThrow(/HEILD_SEGREDO_CARTAO/)
       await subir({ ...e, HEILD_SEGREDO_CARTAO: bom })
     }
   })

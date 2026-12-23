@@ -168,11 +168,40 @@ describe('proposta', () => {
     const editar = (argumentos_editados: Record<string, unknown>) => decidir('u3', b.corpo.cartao_id, 'editado_e_aprovado', { argumentos_editados })
     // Só o que a tela oferece corrigir: nem outra tarefa, nem o que não é texto, data ou competência.
     const outra = await tarefa('contabil')
-    for (const [e, campo] of [[{ tarefa_id: outra.id }, 'tarefa_id'], [{ campos: { titulo: 'x', prioridade: 'baixa' } }, 'campos.prioridade'], [{ campos: { titulo: 'x', prioridade: 'urgente', responsavel_id: 'u1' } }, 'campos.responsavel_id']] as const)
+    for (const [e, campo] of [[{ tarefa_id: outra.id }, 'tarefa_id'], [{ campos: { titulo: 'x', prioridade: 'baixa' } }, 'campos.prioridade'], [{ campos: { titulo: 'x', prioridade: 'urgente', responsavel_id: 'u1' } }, 'campos.responsavel_id'], [{ campos: { titulo: 'x', prioridade: 'urgente', toString: 'x' } }, 'campos.toString'], [{ constructor: 1 }, 'constructor']] as const)
       expect((await editar(e)).corpo, campo).toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: `argumentos_editados.${campo}` })
     expect((await editar({ campos: { titulo: 'Da pessoa', prioridade: 'urgente' } })).status).toBe(200)
     expect((await banco()`select titulo, prioridade from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0]).toEqual({ titulo: 'Da pessoa', prioridade: 'urgente' })
     await banco()`update tarefa set titulo = ${t.titulo}, prioridade = ${t.prioridade} where id = ${t.id} and escritorio_id = 'esc-andrade'`
+  })
+
+  it('`null` na edição não apaga o que a proposta não mudava: o vínculo da tarefa, nem os extras do cliente', async () => {
+    const [cv] = await banco()`select id from conversa where escritorio_id = 'esc-andrade' order by id limit 1`
+    const t = await tarefa('dp')
+    await banco()`update tarefa set conversa_id = ${cv!.id} where id = ${t.id} and escritorio_id = 'esc-andrade'`
+    const daTarefa = (await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Do assistente' } })).corpo.cartao_id
+    expect((await decidir('u3', daTarefa, 'editado_e_aprovado', { argumentos_editados: { campos: { titulo: 'Da Ana', conversa_id: null } } })).corpo).toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: 'argumentos_editados.campos.conversa_id' })
+    expect((await banco()`select conversa_id from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0].conversa_id).toBe(cv!.id)
+    await decidir('u3', daTarefa, 'recusado')
+    await banco()`update tarefa set conversa_id = ${t.conversa_id} where id = ${t.id} and escritorio_id = 'esc-andrade'`
+
+    const [c] = await banco()`select id, nome, extras from cliente where escritorio_id = 'esc-andrade' order by id limit 1`
+    await banco()`update cliente set extras = '{"nota": "fica"}' where id = ${c!.id} and escritorio_id = 'esc-andrade'`
+    const p = await chamar(app, fernanda.acesso, 'propor_cliente_atualizar', { cliente_id: c!.id, campos: { nome: 'Do assistente' } })
+    expect(p.corpo.cartao_id, p.texto).toBeTruthy()
+    for (const campo of ['extras', 'grupo_economico_id']) expect((await decidir('u1', p.corpo.cartao_id, 'editado_e_aprovado', { argumentos_editados: { campos: { nome: 'Da Fernanda', [campo]: null } } })).corpo, campo).toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: `argumentos_editados.campos.${campo}` })
+    expect((await banco()`select nome, extras from cliente where id = ${c!.id} and escritorio_id = 'esc-andrade'`)[0]).toEqual({ nome: c!.nome, extras: { nota: 'fica' } })
+    await decidir('u1', p.corpo.cartao_id, 'recusado')
+    await banco()`update cliente set extras = ${c!.extras} where id = ${c!.id} and escritorio_id = 'esc-andrade'`
+  })
+
+  it('devolver o pedido como estava, com as chaves em outra ordem, é aprovar, e não aprovar com alterações', async () => {
+    const t = await tarefa('dp')
+    const p = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Mesma coisa', descricao: 'Igual' } })
+    const r = await decidir('u3', p.corpo.cartao_id, 'editado_e_aprovado', { argumentos_editados: { campos: { descricao: 'Igual', titulo: 'Mesma coisa' } } })
+    expect(r.corpo.dados, JSON.stringify(r.corpo)).toMatchObject({ status: 'aprovado' })
+    expect((await banco()`select status, argumentos_editados from cartao_aprovacao where id = ${p.corpo.cartao_id} and escritorio_id = 'esc-andrade'`)[0]).toEqual({ status: 'aprovado', argumentos_editados: null })
+    await banco()`update tarefa set titulo = ${t.titulo}, descricao = ${t.descricao} where id = ${t.id} and escritorio_id = 'esc-andrade'`
   })
 
   it('o cartão leva o setor e o cliente da ação: quem é do setor vê, quem não é não vê, e ninguém mais decide', async () => {

@@ -281,8 +281,8 @@ Neste PR o cartão tem só a assinatura do pedido (HMAC), que o executor cria e 
 Vale para todo cartão com ação, do motor e do executor, não só os do MCP.
 
 - **O padrão é nada.** O passo de aprovação declara em `editaveis` os campos que quem aprova pode mudar; no executor, quem declara é a ferramenta do catálogo (`app/src/nucleo/permissoes/ferramentas.ts`). O caminho usa ponto (`campos.titulo`), e o que está dentro de um campo declarado vai junto.
-- **Mudar outro campo é `CAMPO_NAO_EDITAVEL`** (422), com o nome do campo, antes de qualquer validador. Mandar o campo como estava não é mudar. No motor, a conferência se repete antes de o efeito sair.
-- **Id nunca muda, nem declarado.** Declarar um id num procedimento é erro de definição. No executor, a ação corrigida é conferida de novo, e o setor e o cliente têm de ser os do cartão: um campo comum que leve o ato para outro setor também é recusado.
+- **Mudar outro campo é `CAMPO_NAO_EDITAVEL`** (422), com o nome do campo, antes de qualquer validador. Mandar o campo como estava, em qualquer ordem, não é mudar. Ausente e `null` são coisas diferentes: `null` escrito apaga o que está no registro, e só passa em campo declarado. No motor, a conferência se repete antes de o efeito sair.
+- **Id, CNPJ, CPF e chave nunca mudam, nem declarados.** Vale pelo nome do campo, em qualquer nível (`cliente_id`, `clienteID`, `prestador_cnpj`, `nota_chave`). Declarar um deles num procedimento é erro de definição. No executor, a ação corrigida é conferida de novo, e o setor e o cliente têm de ser os do cartão: um campo comum que leve o ato para outro setor também é recusado.
 
 | Cartão | O que se corrige |
 |---|---|
@@ -292,11 +292,16 @@ Vale para todo cartão com ação, do motor e do executor, não só os do MCP.
 | `cliente.criar`, `cliente.atualizar` | nome |
 | `conversa.responder` | texto da mensagem |
 | Competência de documento | competência, com a conferência de futura e de fechada |
-| Triagem | setor de destino e resumo; na pergunta ao cliente, o texto |
+| Triagem | setor de destino e resumo; na pergunta ao cliente, o texto. O aviso ao cliente, a saída e o aviso ao integrante seguem o setor aprovado |
 
 Todo o resto está fechado, até o dono declarar: a transmissão da ECD, Financeiro, BPO, NFS-e, Timesheet e os procedimentos feitos por `escolha.ts`, cuja fábrica ainda não recebe `editaveis`. O setor de destino da triagem é o conteúdo do ato, e não o alvo do cartão. `prioridade` ficou de fora porque a tela não a oferece. A tela deixar de oferecer campo fechado fica para a ligação das telas; a recusa já traz a lista em `detalhes.editaveis` no executor.
 
-**Para quem escreve procedimento.** Declare só o campo que o efeito lê do cartão e que `revalidar` confere de novo. `revalidar` enxerga a entrada, o editado e as saídas dos passos. Mudar `editaveis` ou `revalidar` não pede versão nova. **Mudar a conta de `argumentos(s)` sem subir a versão trava as execuções que já esperam cartão**: o recalculado deixa de bater e só resta recusar. Isso inclui o texto de um resumo que entra nos argumentos, como o da triagem. O texto de `resumo()` que só aparece no cartão não trava nada.
+**Para quem escreve procedimento:**
+
+- **Campo que determina sobre quem ou sobre o quê o ato recai não se declara**, qualquer que seja o nome dele. A trava pelo nome pega id, CNPJ, CPF e chave; no motor ela é a única, porque lá o alvo não é recalculado como no executor. Período, exercício ou número de contrato que escolhem o registro também contam.
+- Declare só o que **tudo** o que vem depois lê do cartão: o ato, os avisos, a saída e o evento. E o que `revalidar` confere de novo; ele enxerga a entrada, o editado e as saídas dos passos.
+- **Mudar `editaveis` pede versão nova do procedimento.** A execução em andamento é conferida com a lista de agora: uma edição já aprovada num campo que saiu da lista para em `CARTAO_ALTERADO`.
+- **Mudar a conta de `argumentos(s)` também pede versão nova.** O recalculado deixa de bater, as execuções que já esperam cartão travam, e só resta recusar. Isso inclui o texto de um resumo que entra nos argumentos, como o da triagem. O texto de `resumo()` que só aparece no cartão não trava nada.
 
 `argumentos(s)` do passo de aprovação é calculado de novo na decisão e antes do efeito. Precisa dar sempre o mesmo resultado para a mesma execução: sem relógio, sorteio nem leitura do que pode mudar. O que varia vai antes, para a saída de um passo, que fica gravada. Quem lê o que foi aprovado num cartão editado lê `argumentos_editados`; `argumentos` é o pedido.
 
@@ -314,12 +319,27 @@ Todo o resto está fechado, até o dono declarar: a transmissão da ECD, Finance
 
 Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 
+**Leitura do que mudou acima** (o delta até `52516d1`), com cada correção também provada por retirada:
+
+| Achado | O que mudou | Teste |
+|---|---|---|
+| `null` acrescentado apagava campo não declarado, inclusive o vínculo da tarefa e os `extras` do cliente | Ausente e `null` são diferentes; objeto que vira `null` é mudança do próprio campo | `edicao`, `ferramentas` |
+| Na triagem v3, trocar o setor no cartão avisava o cliente com o setor antigo | Aviso, saída, evento e aviso ao integrante usam o setor aprovado; trocado, sai o aviso fixo | `triagem` |
+| Chave herdada (`constructor`, `toString`) dava 500 | Só contam as chaves do próprio objeto: 422 | `edicao`, `ferramentas` |
+| As mesmas chaves em outra ordem viravam "aprovado com alterações" | Comparação pela forma canônica | `ferramentas` |
+| O segredo padrão de um servia no outro, e 32 espaços serviam | Fora do ambiente local, nenhum dos três do repositório serve em nenhum dos três, e espaço nas pontas não conta (`pacotes/dominio/src/segredo.ts`) | `config`, `unidade` |
+| CNPJ, CPF, chave e `clienteID` podiam ser declarados | A trava pelo nome cobre todos | `edicao`, `definicao` |
+
 **Junção com o Timesheet (#66).** A resposta da decisão devolvia o custo da hora ao Gestor mesmo com "só o Administrador vê": passou a usar a mesma restrição da escrita comum (`restringirCusto`). As duas conferências que rodam a ação sem gravar vão com `validarApenas`, porque algumas operações do Timesheet gravam ao se preparar.
 
 **Fica declarado:**
 
 - **A prévia não entra na assinatura.** A assinatura cobre o que roda e quem decide, e não `extras`. Quem escrevesse por SQL com o papel da API trocaria o texto que a pessoa lê num cartão pendente, sem mudar o que executa. O congelamento de colunas é o gatilho da BE-SYNC, e `extras` não está nele.
-- **Competência fechada durante a espera.** `revalidar` só roda na edição. Aprovar **sem editar** um cartão de competência que foi fechada depois do pedido (até 48 h) ainda grava. Já era assim antes deste PR.
+- **O que mudou durante a espera** (até 48 h). `revalidar` só roda na edição. Aprovar **sem editar** um cartão de competência que foi fechada depois do pedido ainda grava, e a ECD ainda sai se a competência foi reaberta na espera. Já era assim antes deste PR.
+- **Execução antiga com edição hoje proibida e envio já reservado** fica sem saída: o certo é consultar o órgão pela chave antes de recusar.
+- **`propor` e `pedirDeNovo` rodam a ação sem `validarApenas`.** Nenhuma ferramenta exposta hoje grava ao se preparar.
+
+Os três ficam para o PR seguinte.
 
 Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o hash antigo: é preciso pedir de novo. Eles duram 48 h.
 

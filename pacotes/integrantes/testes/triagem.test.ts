@@ -274,6 +274,17 @@ describe('triagem como conversa (v3)', () => {
     expect(certa).toEqual({ setor_id: 'contabil', resumo: 'É do balanço.' })
     const [outra] = await admin`select setor_id, resumo from conversa where id = ${doDp}`
     expect(outra).toEqual({ setor_id: 'dp', resumo: null })
+    // O cliente, o integrante e a trilha ouvem o setor aprovado, e não o que o integrante tinha escolhido.
+    const [aviso] = await falas(id)
+    expect(aviso!.corpo).toContain('Vou passar sua mensagem para o pessoal da contabilidade')
+    expect(aviso!.corpo).not.toMatch(/fiscal/i)
+    expect((await lerExecucao(admin, s.esc, ex.id)).saida).toMatchObject({ setor: 'contabil', integrante_id: 'i-contabil' })
+    const textos = (await admin`select texto from evento where execucao_id = ${ex.id} and nome in ('conversa.rotear', 'conversa.triagem_responder') and resultado = 'ok'`).map((e) => e.texto)
+    expect(textos).toHaveLength(2)
+    for (const t of textos) expect(t).toContain('ao setor contabil')
+    const acordado = await admin`select resumo from item_fila where execucao_id = ${ex.id}`
+    expect(acordado.length).toBeGreaterThan(0)
+    for (const a of acordado) expect(JSON.stringify(a.resumo)).not.toContain('fiscal')
   })
 
   it('mensagem fora do tom (menu) não sai: escala uma vez e, sem conserto, vai ao cartão', async () => {

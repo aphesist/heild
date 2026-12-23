@@ -42,7 +42,8 @@ describe('configuração', () => {
     const local = configuracaoDoAmbiente({ ...producao, demonstracao: true, foraDoLocal: false }, {})!.segredo
     const demonstracao = { ...producao, demonstracao: true }
     expect(configuracaoDoAmbiente(demonstracao, {})).toBeNull()
-    for (const o of [demonstracao, producao]) expect(() => configuracaoDoAmbiente(o, { ...certo, HEILD_MCP_SEGREDO: local })).toThrow('HEILD_MCP_SEGREDO')
+    // Nem o dos outros dois, nem só espaço.
+    for (const o of [demonstracao, producao]) for (const s of [local, 'segredo-local-de-desenvolvimento-nao-usar-fora-daqui', 'segredo-local-dos-cartoes-nao-usar-fora-daqui', ` ${local} `, ' '.repeat(40)]) expect(() => configuracaoDoAmbiente(o, { ...certo, HEILD_MCP_SEGREDO: s }), s).toThrow('HEILD_MCP_SEGREDO')
     expect(configuracaoDoAmbiente(demonstracao, { HEILD_MCP_SEGREDO: segredo })).toMatchObject({ segredo })
   })
   it('número malformado derruba a subida, dizendo a variável e nunca o valor', () => {

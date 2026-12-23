@@ -48,10 +48,10 @@ describe('regras de definição (o que o CI recusa)', () => {
     ).toThrow(/outra ferramenta/)
   })
 
-  it('id não se declara editável no cartão', () => {
+  it('o que diz sobre quem ou o quê o ato recai não se declara editável no cartão', () => {
     const com = (editaveis: string[]) => () =>
       definirProcedimento({ ...base, passos: [{ tipo: 'aprovacao', nome: 'ap', ferramenta: 'documento.classificar', exigida: 'sempre', esquema, editaveis, argumentos: (s) => s.entrada, resumo: () => 'x' }, concluir] })
-    expect(com(['cliente_id'])).toThrow(/cliente_id é id/)
+    for (const c of ['cliente_id', 'clienteID', 'cnpj', 'socio_cpf', 'nota.chave']) expect(com([c]), c).toThrow(new RegExp(`${c} é id, CNPJ, CPF ou chave`))
     expect(com(['competencia'])).not.toThrow()
   })
 
