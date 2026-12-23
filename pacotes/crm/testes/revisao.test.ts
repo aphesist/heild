@@ -174,19 +174,21 @@ describe('5. número de outro escritório ou sem prova', () => {
   })
 })
 
-describe('6. caixa de e-mail local', () => {
-  it('só existe em demonstração declarada ou teste; sem ela, o cadastro é recusado', async () => {
+describe('6. o que não liga fora de desenvolvimento', () => {
+  it('WAHA e caixa de e-mail local só com o ambiente declarado; fora dele o cadastro é recusado e o webhook não existe', async () => {
     const nomes = (env: NodeJS.ProcessEnv) => adaptadoresPadrao(env).map((a) => a.conector)
-    expect(nomes({})).not.toContain('email_local')
-    expect(nomes({ NODE_ENV: 'production' })).not.toContain('email_local')
-    expect(nomes({ NODE_ENV: 'production', HEILD_DEMONSTRACAO: '0' })).not.toContain('email_local')
-    expect(nomes({ HEILD_DEMONSTRACAO: '1' })).toContain('email_local')
+    for (const env of [{}, { NODE_ENV: 'production' }, { NODE_ENV: 'production', HEILD_DEMONSTRACAO: '0' }]) expect(nomes(env)).toEqual(['whatsapp_cloud', 'gmail', 'graph'])
+    for (const env of [{ HEILD_DEMONSTRACAO: '1' }, { NODE_ENV: 'development' }]) expect(nomes(env)).toEqual(expect.arrayContaining(['whatsapp_web', 'email_local']))
     const s = await semear(sql)
-    const local = m.d.adaptadores.get('email_local')!
+    const todos = new Map(m.d.adaptadores)
     m.d.adaptadores.delete('email_local')
+    m.d.adaptadores.delete('whatsapp_web')
     try {
       expect(await chamar(m, s.esc, 'u-admin', 'canal.criar', { nome: 'Caixa', conector: 'email_local', endereco: 'caixa@vizinho.test' })).toMatchObject({ codigo: 'CONECTOR_INDISPONIVEL' })
-    } finally { m.d.adaptadores.set('email_local', local) }
+      await aceitar(m, s.esc)
+      expect(await chamar(m, s.esc, 'u-admin', 'canal.criar', { nome: 'Número', conector: 'whatsapp_web', endereco: novoNumero() })).toMatchObject({ codigo: 'CONECTOR_INDISPONIVEL' })
+      expect(await receberWebhook(m.d, 'whatsapp_web', pedidoWaha(mensagemWaha('s-x', { de: novoContato(), texto: 'oi' })))).toEqual({ situacao: 'desconhecido' })
+    } finally { for (const [k, a] of todos) m.d.adaptadores.set(k, a) }
   })
 })
 

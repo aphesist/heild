@@ -42,8 +42,15 @@ export interface ExtensaoCrm extends ExtensaoProcessos {
   parar: () => Promise<void>
 }
 
-/** A caixa em pasta não prova de quem é o endereço: só existe em demonstração declarada ou em teste. */
-export const adaptadoresPadrao = (env: NodeJS.ProcessEnv = process.env): AdaptadorCanal[] => [adaptadorWaha(), adaptadorMeta(), adaptadorGmail(), adaptadorGraph(), ...(env.HEILD_DEMONSTRACAO === '1' || env.NODE_ENV === 'test' ? [adaptadorEmailLocal()] : [])]
+/** Desenvolvimento é sempre declarado: sem nenhuma das duas variáveis, vale como produção. */
+const emDesenvolvimento = (env: NodeJS.ProcessEnv) => env.HEILD_DEMONSTRACAO === '1' || env.NODE_ENV === 'development' || env.NODE_ENV === 'test'
+/**
+ * Os conectores que existem neste ambiente. Dois não ligam fora de desenvolvimento:
+ *  - `whatsapp_web`: fala HTTP na rede interna e lê a chave do ambiente. Espera a exceção no contrato
+ *    dos conectores, com a chave no cofre (BE-E4A).
+ *  - `email_local`: a caixa em pasta não prova de quem é o endereço.
+ */
+export const adaptadoresPadrao = (env: NodeJS.ProcessEnv = process.env): AdaptadorCanal[] => [adaptadorMeta(), adaptadorGmail(), adaptadorGraph(), ...(emDesenvolvimento(env) ? [adaptadorWaha(), adaptadorEmailLocal()] : [])]
 
 const registrar = (o: Record<string, unknown>) => console.error(JSON.stringify({ quando: new Date().toISOString(), modulo: 'crm', ...o }))
 
