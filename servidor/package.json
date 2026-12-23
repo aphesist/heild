@@ -17,7 +17,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "aplicar-projeto": "tsx src/banco/aplicar-projeto.ts",
-    "cofre": "tsx src/cofre/servico.ts"
+    "cofre": "tsx src/cofre/servico.ts",
+    "cofre:deposito": "HEILD_COFRE_PAPEL=deposito tsx src/cofre/servico.ts",
+    "cofre:uso": "HEILD_COFRE_PAPEL=uso tsx src/cofre/servico.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

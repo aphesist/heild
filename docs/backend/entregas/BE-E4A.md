@@ -2,15 +2,17 @@
 
 O cofre de credenciais, a estrutura de conectores e a captura automática de notas estão prontos e testados contra um simulador dos serviços do governo. **Nenhum serviço real foi chamado e nada foi aplicado na nuvem.** Falta o ensaio real, que precisa de certificados de clientes (roteiro abaixo).
 
-Para o cliente, o caminho é um só: enviar o A1 e aceitar o termo. A captura de NF-e, CT-e e NFS-e liga sozinha.
+Para o cliente, o caminho é enviar o A1, aceitar o termo e responder uma pergunta: outro sistema já busca as notas deste CNPJ? Com "não", a captura liga sozinha. Até o ensaio real confirmar os formatos, só a NF-e chama o órgão; CT-e, NFS-e e Consulta CNPJ paga nascem desligados.
+
+A revisão de segurança independente do PR #65 está respondida na tabela "Revisão de segurança", achado por achado.
 
 ## O que foi feito
 
 | Parte | O que faz | Onde |
 | --- | --- | --- |
-| Cofre | Recebe A1, e-CNPJ, token, chave ou OAuth. Confere senha, titular e validade, cifra com uma chave por escritório (KMS) e guarda. Depois só **usa**: abre TLS mútuo, assina XML, confere HMAC. Não existe método que devolva o segredo | `pacotes/cofre` |
-| Processo do cofre | Porta pública que só recebe e porta interna que só usa, com token de serviço. A faxina apaga o cifrado do que foi trocado, revogado ou nunca ganhou termo | `servidor/src/cofre` |
-| Estrutura de conectores | Definição declarativa, cursor que retoma, ritmo e espera do órgão, retentativa, fila morta, teto de custo com aviso em 80%, cache, idempotência de envio, dúvida depois de queda, webhook assinado | `pacotes/conectores` |
+| Cofre | Recebe A1, e-CNPJ, token, chave ou OAuth. Confere senha, titular e validade, cifra com uma chave por escritório (KMS) e guarda. Depois só **usa**, e só no que a capacidade declara: conexão com o órgão, evento da NF-e montado e assinado por ele, HMAC. Nenhum método público devolve o segredo | `pacotes/cofre` |
+| Processo do cofre | Dois processos: o que recebe (porta pública) e o que usa (porta interna, com um token por processo chamador). A faxina apaga o cifrado do que foi trocado, revogado ou nunca ganhou termo | `servidor/src/cofre` |
+| Estrutura de conectores | Definição declarativa, cursor que retoma, lacunas buscadas por número, ritmo e espera do órgão, retentativa, fila morta, teto de custo com aviso em 80%, cache, idempotência de envio, dúvida depois de queda, webhook assinado | `pacotes/conectores` |
 | Fonte pública | Conector `global`: sem conexão nem credencial, resposta e ritmo da plataforma, registro e teto por escritório | `pacotes/conectores` |
 | NF-e | Distribuição por NSU com o A1 do cliente; autXML com o e-CNPJ do escritório (traz as saídas); ciência automática; manifestação conclusiva, sempre com cartão | `pacotes/notas/src/conectores/nfe.ts` |
 | CT-e e NFS-e Nacional | Distribuição por NSU | `cte.ts`, `adn.ts` |
@@ -18,33 +20,41 @@ Para o cliente, o caminho é um só: enviar o A1 e aceitar o termo. A captura de
 | Entidade nota | `nota` e `nota_evento`, sem repetir por chave; o resumo vira nota completa quando o XML chega; cancelamento avisa | `src/gravar.ts` |
 | Ferramentas | 27 novas na API: `conector.*`, `credencial.*`, `nota.*`, `notas.*`, `captura.saude`, `perfil_captura.obter`, `cadastro.consultar_cnpj`, `consumo.por_cliente`, `rotina.reprocessar` | `servidor/contratos` |
 
-Migração: `20261222110000_e4a_cofre_conectores_notas.sql` (14 tabelas, RLS forçada, só `api_executor` escreve).
+Migração: `20261222110000_e4a_cofre_conectores_notas.sql` (16 tabelas, RLS forçada, só `api_executor` escreve).
 
 ## Como rodar
 
 ```bash
 npm install
 npm run preparar -w @heild/servidor
-export HEILD_COFRE_TOKEN=$(openssl rand -hex 24)   # o mesmo nos três processos
+export HEILD_COFRE_TOKEN_WORKER=$(openssl rand -hex 24) HEILD_COFRE_TOKEN_API=$(openssl rand -hex 24)
 export HEILD_COFRE_URL=http://127.0.0.1:8789
-npm run cofre -w @heild/servidor    # 8788 pública, 8789 interna
-npm run worker -w @heild/notas      # motor, integrantes, conectores e notas
-npm run dev -w @heild/servidor
+
+# Um terminal para cada um. No desenvolvimento, o cofre junta as duas portas: 8788 pública, 8789 interna.
+HEILD_COFRE_LOCAL=1 npm run cofre -w @heild/servidor
+HEILD_COFRE_TOKEN=$HEILD_COFRE_TOKEN_WORKER npm run worker -w @heild/notas
+HEILD_COFRE_TOKEN=$HEILD_COFRE_TOKEN_API npm run dev -w @heild/servidor
 ```
+
+Fora da máquina de desenvolvimento, o cofre são dois processos: `npm run cofre:deposito` e `npm run cofre:uso` (também em `@heild/servidor`).
 
 O `worker` de `@heild/notas` substitui o de `@heild/integrantes`: carrega tudo o que aquele carrega. **Atenção:** com o cofre ligado e um A1 verdadeiro vinculado, o worker fala com o governo real. Sem `HEILD_COFRE_URL`, nada sai.
 
 | Variável | Para quê |
 | --- | --- |
-| `HEILD_COFRE_TOKEN` | Token de serviço, 32 caracteres ou mais (cofre, worker e API) |
-| `HEILD_COFRE_URL` | Porta interna do cofre (worker e API) |
-| `HEILD_AMBIENTE`, `HEILD_COFRE_BUCKET`, `HEILD_COFRE_REGIAO` | Nuvem: KMS e S3. Sem eles o cofre só sobe com o banco na própria máquina |
-| `HEILD_ICP_CADEIA` | PEM com as raízes da ICP-Brasil; soma às do Node |
+| `HEILD_COFRE_TOKEN_WORKER`, `HEILD_COFRE_TOKEN_API` | No cofre de uso: o token de cada processo que chama, 32 caracteres ou mais e diferentes entre si. O da API não assina nem usa certificado |
+| `HEILD_COFRE_TOKEN` | No worker e na API: o token daquele processo |
+| `HEILD_COFRE_URL` | No worker e na API: a porta interna do cofre |
+| `HEILD_COFRE_PAPEL` | `deposito` ou `uso`. Obrigatória fora do desenvolvimento; os dois comandos acima já a definem |
+| `HEILD_COFRE_LOCAL` | `1` libera a chave e a pasta de desenvolvimento. Só vale com o banco na própria máquina, sem `NODE_ENV=production` e sem as variáveis de nuvem |
+| `HEILD_AMBIENTE`, `HEILD_COFRE_BUCKET`, `HEILD_COFRE_REGIAO` | Nuvem: KMS e S3 |
+| `HEILD_ICP_CADEIA` | Arquivo PEM com as autoridades da ICP-Brasil. Obrigatória no cofre de depósito fora do desenvolvimento; no worker, soma às raízes do Node |
+| `HEILD_CONECTORES_CONFIRMADOS` | No worker e na API: conectores já ensaiados, separados por vírgula (`cte_distribuicao,adn_nfse,serpro_cnpj`). Vazia, eles ficam desligados |
 | `HEILD_COFRE_PORTA`, `HEILD_COFRE_HOST`, `HEILD_COFRE_PORTA_INTERNA`, `HEILD_COFRE_HOST_INTERNO` | Endereços. A porta interna nunca é publicada |
 | `HEILD_COFRE_PASTA` | Só no desenvolvimento |
 | `HEILD_LIMITE_DEPOSITO`, `HEILD_LIMITE_WEBHOOK` | Por minuto (10 e 600) |
 
-O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/credenciais` com o token da sessão e `{ tipo: 'a1_cliente', cliente_id, pfx_b64, senha }`. A resposta traz a credencial `a_vincular`. O aceite do termo é na API: `credencial.vincular` (equipe) ou `credencial.vincular_minha` (cliente). A captura começa no minuto seguinte.
+O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/credenciais` com o token da sessão e `{ tipo: 'a1_cliente', cliente_id, pfx_b64, senha }`. A resposta traz a credencial `a_vincular`. O aceite do termo é na API: `credencial.vincular` (equipe) ou `credencial.vincular_minha` (cliente), com `outro_sistema: 'nao' | 'sim' | 'nao_sei'`. Com "não", a captura começa no minuto seguinte. Nos outros casos, ou sem resposta, NF-e e CT-e ficam pausados com a explicação, e `notas.configurar_captura` recebe a decisão: `nao` ou `convive`.
 
 ## Como testar
 
@@ -52,18 +62,49 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 
 | Suíte | Testes |
 | --- | --- |
-| Cofre | 22 |
-| Conectores | 52 |
-| Notas | 51 |
-| API (com 6 novos, de ponta a ponta) | 160, mais 2 que só rodam na nuvem |
+| Cofre | 42 |
+| Conectores | 65 |
+| Notas | 56 |
+| API (com 8 novos, de ponta a ponta) | @API@, mais 2 que só rodam na nuvem |
 | Motor (B2), sem mudança | 38 |
 | Integrantes (B3), sem mudança | 78 |
 
 As quatro primeiras passaram em três rodadas seguidas, rodando juntas.
 
-Os casos pedidos estão cobertos: cursor que retoma, 137 e 656, lote vazio, documento repetido, certificado vencido, teto de custo, fila morta e vazamento entre escritórios (também do segredo, em log, erro, evento e banco).
+Os casos pedidos estão cobertos: cursor que retoma, 137 e 656, lote vazio, documento repetido, certificado vencido, teto de custo, fila morta e vazamento entre escritórios. O segredo é procurado no banco, nos eventos, nos erros (do KMS, da trilha e do cliente remoto) e em tudo o que as três portas HTTP respondem e escrevem no log, no nível mais falante.
 
-**Consultas com volume** (300 mil notas, 300 clientes, 200 mil itens): lista, completude, saúde, perfil e filas usam índice; a consulta mais lenta levou 6 ms.
+**Consultas com volume** (300 mil notas, 300 clientes, 200 mil itens): lista, completude, saúde, perfil e filas usam índice; a consulta mais lenta levou 6 ms. A trilha de uso (200 mil linhas) e as lacunas (100 mil) também: até 0,7 ms.
+
+## Revisão de segurança
+
+| # | Achado | O que foi feito | Teste |
+| --- | --- | --- | --- |
+| 1 | O cofre fazia qualquer coisa para quem tivesse o token | O chamador diz só conector e capacidade; serviço do termo, host, método, caminho e parâmetros saem da cópia do cofre. `assinar_xml` acabou: `assinar_evento_nfe` monta o XML dentro do cofre. Conclusiva só com cartão aprovado, conferido no banco. Um token por processo: o da API não assina nem usa certificado | `cofre/testes/seguranca.test.ts` |
+| 2 | Um PFX montado de propósito travava o cofre | O arquivo é examinado antes de abrir (iterações, número de derivações, profundidade) e aberto numa thread com prazo e fila limitada. Receber e usar são processos separados | Mesma suíte; papéis em `e4a-ponta-a-ponta` |
+| 3 | A trilha vinha depois do uso | `credencial_uso` grava "iniciado" antes; se não gravar, nada sai. O desfecho guarda host, método e status. O que ficou aberto é fechado como "sem desfecho" | `cofre/testes/seguranca.test.ts` |
+| 4 | Depois do 656, o trecho pulado sumia | O cursor não pula mais. Página nossa que caiu no caminho vira lacuna, buscada por `consNSU`, 18 por hora (o órgão aceita 20). Sem página nossa no ar é outro sistema: pausa e pergunta. A lacuna aparece em `captura.saude` e na completude, também a que o órgão já não guarda | `conectores/testes/seguranca.test.ts`, com perda de posse seguida de 656; `notas/testes/captura.test.ts` |
+| 5 | A credencial de API servia a outro conector | O destino tem de ser o conector, e a forma de autenticar é fixa na definição | `cofre/testes/seguranca.test.ts` |
+| 6 | A chave local subia por dedução | Só com `HEILD_COFRE_LOCAL=1`, nunca em produção | `e4a-ponta-a-ponta` |
+| 7 | O depósito não conferia permissão | Autorizado como `credencial.vincular`, com o cliente como alvo. A carteira vale até para quem tem a tela liberada por exceção | `cofre/testes/seguranca.test.ts` |
+| 8 | O cartão não era ligado ao que autoriza | Conferidos a ferramenta, o hash dos argumentos, a pessoa e o escritório, na estrutura e de novo no cofre | As duas suítes de segurança |
+| 9 | Data em texto fazia a validade passar | Uma guarda só (`emDia`), que recusa quando não consegue comparar. Sobre a conexão própria, ver o desvio 7 | `cofre/testes/seguranca.test.ts` |
+| 10 | Consulta paga contava como leitura | `cadastro.consultar_cnpj` é nível executar; só uma pessoa refaz a que ainda vale | `notas/testes/ferramentas.test.ts` |
+| 11 | A equipe ampliava o termo do cliente; listas ignoravam a carteira | O aceite do cliente é o teto: a equipe só restringe, também na troca do certificado. Credencial, saúde, fila morta e consumo respeitam a carteira | As duas suítes de segurança |
+| 12 | A troca podia destruir o A1 bom | A cadeia da ICP-Brasil é conferida no depósito. O anterior fica guardado até o novo funcionar uma vez, e dá para voltar | `cofre/testes/seguranca.test.ts` |
+| 13 | Cofre mal configurado derrubava a API | A API sobe; só o que depende do cofre responde, dizendo o que corrigir | `e4a-ponta-a-ponta` |
+| 14 | KMS, webhook e manifestação | A chave recebida do KMS é zerada, a troca anual é ligada e o cofre não tem método de apagar chave. A chave do webhook não aparece no log e a mensagem assinada vale 5 minutos, uma vez | `cofre`, `conectores` e `e4a-ponta-a-ponta` |
+| 14 | A manifestação reenviava sozinha depois de queda | Não reenvia: fica em dúvida e se resolve quando o próprio evento volta pela distribuição. **Não consulta o protocolo**, como a revisão pediu: não achei a tabela oficial de endereços por estado | `notas/testes/captura.test.ts` |
+| P | CNPJ minúsculo no autXML; resolvedor dos testes saía para a rede | Comparação em maiúsculas; host sem endereço no simulador falha | `notas`, `cofre` |
+
+Os testes novos acharam mais um vazamento, também corrigido: um pedido a endereço inexistente escrevia o endereço inteiro no log, com a chave do webhook ou uma senha posta ali por engano.
+
+### Papéis na nuvem
+
+| Processo | KMS | S3 |
+| --- | --- | --- |
+| Depósito | `CreateKey`, `CreateAlias`, `DescribeKey`, `EnableKeyRotation`, `TagResource`, `GenerateDataKey` | `PutObject` |
+| Uso | `Decrypt` | `GetObject`, `DeleteObject` |
+| Administração, por uma pessoa, na saída do escritório | `DescribeKey`, `ScheduleKeyDeletion` | nenhum |
 
 ## Contrato dos conectores: o que mudou a pedido das fontes abertas
 
@@ -84,32 +125,47 @@ A regra é a de `@heild/dominio` (#61), também na comparação do certificado c
 
 A NT 2026.004 adapta a NF-e ao formato novo e, segundo o resumo público dela, inclui a distribuição de DF-e. As cópias dos XSD que os testes usam são anteriores: a de notas e eventos aceita letra, a da distribuição, a do CT-e e a da NFS-e ainda não. Por isso o pedido com letra não é validado contra elas.
 
-## O que veio de fonte oficial e o que não veio
+## O que veio de fonte oficial
 
-| Serviço | Base | Confiança |
+| Serviço | Base |
+| --- | --- |
+| NF-e: distribuição (também `consNSU`), eventos, documentos | XSD oficiais; pedidos e respostas do simulador validados neles |
+| CT-e e NFS-e: documentos e eventos | XSD oficiais |
+
+## Sem fonte oficial, a confirmar no ensaio
+
+Os três conectores abaixo ficam **desligados** até o id entrar em `HEILD_CONECTORES_CONFIRMADOS`. Antes disso, a ferramenta responde `AGUARDANDO_ENSAIO` com o motivo, e nada sai. Depois, o que esperava anda sozinho.
+
+| Conector | O que falta confirmar | De onde veio |
 | --- | --- | --- |
-| NF-e: distribuição, eventos, documentos | XSD oficiais; pedidos e respostas do simulador validados neles | Alta |
-| CT-e: documentos e eventos | XSD oficiais | Alta |
-| CT-e: envelope da distribuição | **Não achei o XSD oficial.** Segue o da NF-e, na versão 1.00 | Média |
-| NFS-e: documento e eventos | XSD oficiais 1.01 | Alta |
-| NFS-e: API de distribuição (ADN) | **O manual oficial respondeu 401.** Formato tirado de bibliotecas públicas | Média |
-| SERPRO Consulta CNPJ v2: formato e preços | **De conhecimento, sem confirmação.** Preços em `serpro.ts` (65,91, 86,83 e 117,17 centavos) | Baixa: conferir no contrato |
-| Prazos da manifestação (10 e 180 dias) | Ajuste SINIEF 07/05, de conhecimento | Conferir |
+| `cte_distribuicao` | Envelope da distribuição | Não achei o XSD; segue o da NF-e, na versão 1.00 |
+| `adn_nfse` | API de distribuição do ADN | O manual oficial respondeu 401; formato de bibliotecas públicas |
+| `serpro_cnpj` | Formato da resposta e preços (65,91, 86,83 e 117,17 centavos) | De conhecimento; conferir no contrato |
+
+Também a conferir: os prazos da manifestação (10 e 180 dias, Ajuste SINIEF 07/05), escritos de conhecimento. O limite de 20 consultas por hora e o bloqueio de uma hora vieram de resumos públicos da NT 2014.002, não do texto dela.
+
+## Emissão de NFS-e: o que já existe para a trilha própria
+
+Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor nacional, assinada com o e-CNPJ) é outra trilha, e a BE-E7B depende dela.
+
+- **Já serve:** capacidade `envio` com chave natural (não emite duas vezes), dúvida depois de queda, cartão conferido pelo cofre, trilha, teto e ritmo; o e-CNPJ do escritório no cofre; os XSD 1.01.
+- **Falta:** o conector de emissão e uma operação própria no cofre, `assinar_dps`, que monte a DPS lá dentro como `assinar_evento_nfe` faz. Não há assinatura de XML livre, de propósito. Faltam também o cancelamento, a substituição e a numeração da DPS.
 
 ## Desvios do desenho, e por quê
 
 1. **O cofre só usa, nunca entrega a chave.** O STACK 9 deixava entregá-la ao worker quando a biblioteca exigisse. Não precisou, e a superfície ficou menor.
 2. **`credencial.usar` é a trilha, e não uma ação.** O uso acontece dentro do cofre; a ferramenta mostra quem usou, para quê e quando.
 3. **Receber e valer são dois passos.** O depósito gera `credencial.receber`; `credencial.vincular` é o aceite do termo. Certificado sem termo não é usado.
-4. **Conector gratuito do governo nasce ligado.** Só o pago pede `conector.habilitar` e teto.
+4. **Só o ADN dispensa habilitar e perguntar**, conforme a decisão da coordenação, e ainda assim espera o ensaio. NF-e e CT-e dependem da resposta sobre outro sistema, porque a punição da SEFAZ é por CNPJ. O pago pede `conector.habilitar` e teto.
 5. **Ciência automática só com o termo e dentro de 10 dias.** As conclusivas são irreversíveis: sempre com cartão de uma pessoa.
 6. **Emitente não recebe a própria NF-e pela distribuição.** As saídas chegam pelo autXML, que depende de o emissor do cliente informar o CNPJ do escritório. `perfil_captura.obter` mostra a cobertura.
-7. **A API ganhou uma conexão própria para os conectores** (até 4 por instância). A conexão da API devolve datas como texto e os pacotes comparam datas; sem isso, a checagem de validade falharia em silêncio.
+7. **A API tem uma conexão própria para os conectores** (até 4 por instância). A validade não depende mais dela: as guardas aceitam data em texto e recusam o que não entendem. Ela fica porque a captura e as listas ainda leem datas como `Date`; dá para tirar quando a API passar a devolver datas assim.
+8. **O segundo escritório com o mesmo CNPJ é tratado como outro sistema.** A captura dele pausa e pergunta, em vez de disputar a fila.
 
 ## Arquivos compartilhados que mudaram
 
 - `servidor/src/b2.ts`: procedimento e extensões novas; `ligarProcessos` também devolve `conectores`.
-- `servidor/src/app.ts`: uma rota, `POST /v1/webhooks/{conector}/{chave}` (em `webhooks.ts`).
+- `servidor/src/app.ts`: uma rota, `POST /v1/webhooks/{conector}/{chave}` (em `webhooks.ts`), e a chave dela fora do log. O 404 responde o mesmo corpo de antes.
 - `servidor/src/banco/pg.ts` (`comTls`) e `servidor/src/limites.ts` (dois limites).
 - `pacotes/processos/src/eventos.ts`: `visivel` e `despachar`, opcionais. O padrão não muda.
 - `package.json`, `package-lock.json`, `servidor/package.json`, `servidor/tsconfig.json`, `servidor/vitest.config.ts`, `.gitignore`, `.github/workflows/backend.yml`.
@@ -127,9 +183,9 @@ A NT 2026.004 adapta a NF-e ao formato novo e, segundo o resumo público dela, i
 Precisa de: um cliente de cada escritório do piloto que aceite, o A1 de cada um, o cofre com KMS e S3, e acesso à produção restrita do ADN.
 
 1. Aplicar a migração em homologação e subir cofre, worker e API com as variáveis acima. Usar o banco de homologação, nunca o cofre de desenvolvimento, para A1 verdadeiro.
-2. Conferir que nenhum outro sistema do cliente consulta a distribuição na mesma hora. A SEFAZ conta por CNPJ: dois sistemas juntos levam ao bloqueio de uma hora (656).
-3. NFS-e primeiro na produção restrita: antes de vincular o certificado, chamar `conector.habilitar` com `{ conector: 'adn_nfse', ambiente: 'teste', aceita_termo: true }`. Para passar à produção depois, apagar a conexão no banco de homologação e vincular de novo (ainda não há ferramenta que troque o ambiente).
-4. Enviar o A1 e aceitar o termo só com `captura`. Sem `manifestacao_ciencia`, nada é escrito na SEFAZ.
+2. Perguntar ao cliente se outro sistema (ERP, contador anterior) busca as notas pelo CNPJ dele, e responder isso no vínculo. A SEFAZ conta por CNPJ: dois sistemas juntos levam ao bloqueio de uma hora (656). Começar por quem responde "não".
+3. Pôr em `HEILD_CONECTORES_CONFIRMADOS`, só em homologação, o conector que vai ser ensaiado. NFS-e primeiro na produção restrita: antes de vincular o certificado, chamar `conector.habilitar` com `{ conector: 'adn_nfse', ambiente: 'teste', aceita_termo: true }`. Para passar à produção depois, apagar a conexão no banco de homologação e vincular de novo (ainda não há ferramenta que troque o ambiente).
+4. Enviar o A1 e aceitar o termo só com `captura`. Com o arquivo das autoridades da ICP-Brasil em `HEILD_ICP_CADEIA`, conferir que o A1 verdadeiro é aceito. Sem `manifestacao_ciencia`, nada é escrito na SEFAZ.
 5. Esperar a fila esvaziar: `captura.saude` em `ok`. A SEFAZ guarda 90 dias; escolher um mês fechado dentro deles.
 6. A pessoa baixa do portal os XML do mês, ou a lista de chaves em CSV, numa pasta.
 7. Comparar:
@@ -140,14 +196,16 @@ Precisa de: um cliente de cada escritório do piloto que aceite, o A1 de cada um
 
    O script só lê. Mostra o que falta aqui, o que sobra, valor ou situação diferente e notas só em resumo. Sai com 0 quando tudo confere.
 8. Com a leitura conferida, autorizar a ciência num cliente e ver o resumo virar nota completa.
-9. Revogar o certificado ao fim, se o cliente não for seguir.
+9. Comparar a resposta de cada serviço com o que o conector espera. Bateu: o id entra em `HEILD_CONECTORES_CONFIRMADOS` de produção. Não bateu: corrigir antes.
+10. Revogar o certificado ao fim, se o cliente não for seguir.
 
 ## O que falta
 
 - O ensaio real, e com ele a confirmação do envelope do CT-e, do ADN e do SERPRO.
-- Preencher por `consNSU` ou `consChNFe` o trecho que outro sistema leu. Hoje a lacuna é registrada e aparece na completude.
+- Consultar o protocolo da manifestação que ficou em dúvida. Falta a tabela oficial de endereços por estado; até lá, ela se resolve pela distribuição ou por uma pessoa.
+- A lacuna que passar dos 90 dias que a SEFAZ guarda é encerrada como perdida. `captura.saude` diz a data e a completude acusa os meses atingidos; falta uma importação de XML para completá-los.
 - Baixar o pacote de XSD da NT 2026.004 e os equivalentes do CT-e e da NFS-e, e tirar a exceção do CNPJ com letra do teste de XSD em `captura.test.ts`.
-- Conferir a cadeia da ICP-Brasil até a raiz no depósito. Hoje confere titular, validade e o CNPJ no formato da ICP; quem valida a cadeia é o órgão.
-- Coordenar o ritmo do mesmo CNPJ entre dois escritórios. Hoje o segundo recebe o 656 e espera.
+- Baixar as autoridades da ICP-Brasil do repositório oficial para `HEILD_ICP_CADEIA`, e definir quem atualiza o arquivo. A revogação (LCR/OCSP) não é conferida no depósito; o órgão a confere no uso.
+- Declarar as 16 tabelas em `regras-leitura.ts` quando o `be-sync` entrar no `backend`.
 - Do catálogo de Notas, não entraram: emissão de NFS-e, registro de NFS-e municipal, pacote de guarda, conferência de entrada e envio ao sistema contábil.
-- Infra (CDK) do cofre: papel com `kms:Decrypt`, bucket e grupo de segurança. A porta interna precisa de TLS se sair da rede privada.
+- Infra (CDK) do cofre: os papéis da tabela acima, bucket e grupo de segurança. A porta interna precisa de TLS se sair da rede privada.

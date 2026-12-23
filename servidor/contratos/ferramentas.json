@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "1751c563ee02fd15",
+  "catalogo_hash": "becaf68979bc21b6",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -626,16 +626,16 @@
         "additionalProperties": false
       },
       "annotations": {
-        "readOnlyHint": true,
+        "readOnlyHint": false,
         "idempotentHint": true,
         "destructiveHint": false,
         "openWorldHint": false
       },
-      "x-heild-nivel": "ler",
+      "x-heild-nivel": "executar",
       "x-heild-setor": "geral",
       "x-heild-modulo": "painel",
       "x-heild-aprovacao": "nunca",
-      "x-heild-idempotencia": "natural",
+      "x-heild-idempotencia": "pelo_motor",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [],
@@ -2669,7 +2669,7 @@
     {
       "name": "credencial_rotacionar",
       "nome": "credencial.rotacionar",
-      "description": "Troca a credencial ativa pela nova que já está no cofre. A antiga deixa de valer na hora.",
+      "description": "Troca a credencial ativa pela nova que já está no cofre. A antiga deixa de valer na hora e fica guardada até a nova funcionar uma vez.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2711,6 +2711,14 @@
               "type": "string",
               "maxLength": 80
             }
+          },
+          "outro_sistema": {
+            "type": "string",
+            "enum": [
+              "nao",
+              "sim",
+              "nao_sei"
+            ]
           }
         },
         "required": [
@@ -2786,7 +2794,7 @@
     {
       "name": "credencial_vincular",
       "nome": "credencial.vincular",
-      "description": "Aceita o termo de uma credencial que já está no cofre e liga o que ela permite.",
+      "description": "Aceita o termo de uma credencial que já está no cofre e liga o que ela permite. `outro_sistema` diz se outro programa já busca as notas deste CNPJ: só com \"nao\" a captura de NF-e e CT-e liga sozinha.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2828,6 +2836,14 @@
               "type": "string",
               "maxLength": 80
             }
+          },
+          "outro_sistema": {
+            "type": "string",
+            "enum": [
+              "nao",
+              "sim",
+              "nao_sei"
+            ]
           }
         },
         "required": [
@@ -2885,6 +2901,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 40
+          },
+          "outro_sistema": {
+            "type": "string",
+            "enum": [
+              "nao",
+              "sim",
+              "nao_sei"
+            ]
           }
         },
         "required": [
@@ -4460,7 +4484,7 @@
     {
       "name": "notas_configurar_captura",
       "nome": "notas.configurar_captura",
-      "description": "Liga ou desliga a captura de um documento de um cliente. Desligar guarda o ponto; ligar continua dali.",
+      "description": "Liga ou desliga a captura de um documento de um cliente (`nfe_autxml` é a do escritório, sem cliente). Desligar guarda o ponto; ligar continua dali. Se ela espera saber de outro sistema, ligar pede `outro_sistema`: \"nao\" se só a Heild busca, \"convive\" para seguir com os dois.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4475,15 +4499,22 @@
             "enum": [
               "nfe",
               "cte",
-              "nfse"
+              "nfse",
+              "nfe_autxml"
             ]
           },
           "ativa": {
             "type": "boolean"
+          },
+          "outro_sistema": {
+            "type": "string",
+            "enum": [
+              "nao",
+              "convive"
+            ]
           }
         },
         "required": [
-          "cliente_id",
           "documento",
           "ativa"
         ],

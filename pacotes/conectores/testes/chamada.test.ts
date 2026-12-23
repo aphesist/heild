@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ErroRegra, type ContextoExec } from '@heild/processos'
 import { consulta, definirConector, envio, FILAS_CONECTORES, type ErroConector, type PedidoChamada } from '../src/index.ts'
-import { comA1, comPago, fonte, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
+import { cartao, comA1, comPago, fonte, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
 
 let m: Mundo
 let a: Ambiente
@@ -190,15 +190,22 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     expect(f.recebidos.get('m1')).toBe(1)
   })
 
-  it('irreversível só com cartão aprovado neste escritório', async () => {
+  it('irreversível só com o cartão certo: aprovado, deste escritório, desta ferramenta e com estes dados', async () => {
     const f = caixa()
-    const cartao = async (esc: string, status: string) => (await a.sql`insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, decidido_por, decidido_em) values (${esc}, 'x', '{}', 'x', 'integrante', 'i-contabil', '{}', ${status}, ${status === 'aprovado' ? 'u-admin' : null}, ${status === 'aprovado' ? new Date() : null}) returning id`)[0]!.id as string
+    const ferramenta = 'teste.transmitir'
+    const argumentos = { id: 't1' }
     const outro = await semear(a.sql)
-    expect(await codigo(enviar('t1', 'transmitir'))).toBe('DA_CIENCIA')
-    expect(await codigo(enviar('t1', 'transmitir', { cartao_id: await cartao(s.esc, 'pendente') }))).toBe('DA_CIENCIA')
-    expect(await codigo(enviar('t1', 'transmitir', { cartao_id: await cartao(outro.esc, 'aprovado') }))).toBe('DA_CIENCIA')
+    const ruins = [
+      null,
+      await cartao(a.sql, s.esc, { ferramenta, argumentos, status: 'pendente' }),
+      await cartao(a.sql, outro.esc, { ferramenta, argumentos }),
+      await cartao(a.sql, s.esc, { ferramenta: 'x', argumentos }),
+      await cartao(a.sql, s.esc, { ferramenta, argumentos: { id: 't2' } }),
+      await cartao(a.sql, s.esc, { ferramenta, argumentos: {} }),
+    ]
+    for (const cartao_id of ruins) expect(await codigo(enviar('t1', 'transmitir', { cartao_id }))).toBe('DA_CIENCIA')
     expect(f.recebidos.size).toBe(0)
-    expect((await enviar('t1', 'transmitir', { cartao_id: await cartao(s.esc, 'aprovado') })).repetido).toBe(false)
+    expect((await enviar('t1', 'transmitir', { cartao_id: await cartao(a.sql, s.esc, { ferramenta, argumentos }) })).repetido).toBe(false)
   })
 
   it('na forma do motor: erro definitivo não repete, passageiro repete, repetido não duplica', async () => {
@@ -264,6 +271,18 @@ describe('webhook', () => {
     expect(await pedir('chave-que-nao-existe-123', assinar(corpo))).toEqual({ status: 404, novos: 0 })
     expect(await a.c.webhook('orgao', x!.webhook_chave, { cabecalhos: {}, corpo: new Uint8Array(), recebido_em: new Date() })).toEqual({ status: 404, novos: 0 })
     expect(await a.c.processar({ escritorio_id: s.esc, conexao_id: conexao, capacidade: 'recebidas', alvo: '' })).toMatchObject({ novos: 2 })
+  })
+
+  it('aviso copiado não serve depois de 5 minutos, nem com a assinatura certa', async () => {
+    const { assinar } = await import('./ambiente.ts')
+    const [x] = await a.sql`select webhook_chave from conexao where id = ${conexao}`
+    const pedir = (em: number) => {
+      const corpo = JSON.stringify([{ id: `w-${em}`, em }])
+      return a.c.webhook('pago', x!.webhook_chave, { cabecalhos: { 'x-assinatura': assinar(corpo) }, corpo: Buffer.from(corpo), recebido_em: new Date() })
+    }
+    expect((await pedir(Date.now() - 4 * 60_000)).status).toBe(200)
+    expect((await pedir(Date.now() - 6 * 60_000)).status).toBe(401)
+    expect((await pedir(Date.now() + 6 * 60_000)).status).toBe(401)
   })
 })
 
@@ -425,6 +444,6 @@ describe('contrato', () => {
     expect(() => definirConector({ ...fonte, capacidades: { serie: { ...fonte.capacidades.serie!, ritmo: [{ escopo: 'conexao', maximo: 1, janela_segundos: 1 }] } } })).toThrow(/ritmo por conexao/)
     expect(() => definirConector({ ...base, capacidades: { consultar: { ...c, ritmo: [{ escopo: 'fonte', maximo: 1, janela_segundos: 1 }] } } })).toThrow(/ritmo por fonte/)
     expect(() => definirConector({ ...fonte, capacidades: { serie: { ...fonte.capacidades.serie!, cache_segundos: undefined } as never } })).toThrow(/dado_vencido/)
-    expect(Object.values(FILAS_CONECTORES)).toHaveLength(5)
+    expect(Object.values(FILAS_CONECTORES)).toHaveLength(6)
   })
 })

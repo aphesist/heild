@@ -5,7 +5,7 @@ import { ErroCofre, type PedidoHttps, type RespostaHttps } from './contrato.ts'
 export interface OpcoesRede {
   /** Raízes a mais: os serviços do governo usam certificado da ICP-Brasil, que não vem no Node. */
   ca?: string[]
-  /** Só para o simulador dos testes: resolve o host permitido para um endereço local. */
+  /** Só para o simulador dos testes: resolve o host para um endereço local. Com ele, host sem endereço falha: teste nunca sai para a rede de verdade. */
   resolver?: (host: string) => { host: string; porta: number } | null
 }
 
@@ -18,7 +18,9 @@ export function pedirHttps(p: PedidoHttps, material: { chave_pem: string; certif
   const teto = p.max_bytes ?? 10 * 1024 * 1024
   const desvio = o.resolver?.(url.hostname) ?? null
   const corpo = p.corpo === undefined ? undefined : typeof p.corpo === 'string' ? Buffer.from(p.corpo, 'utf8') : Buffer.from(p.corpo)
+  if (o.resolver && !desvio) return Promise.reject(new ErroCofre('FALHA_DE_REDE', `O simulador não atende ${url.hostname}.`))
   return new Promise((resolver, rejeitar) => {
+    let status: number | null = null
     let fim = false
     const falhar = (e: ErroCofre) => {
       if (fim) return
@@ -28,7 +30,7 @@ export function pedirHttps(p: PedidoHttps, material: { chave_pem: string; certif
       req.destroy()
       rejeitar(e)
     }
-    const abortar = () => falhar(new ErroCofre('TEMPO_ESGOTADO', `${url.hostname} não respondeu a tempo.`))
+    const abortar = () => falhar(new ErroCofre('TEMPO_ESGOTADO', `${url.hostname} não respondeu a tempo.`, status))
     const req = https.request(
       {
         method: p.metodo,
@@ -44,14 +46,15 @@ export function pedirHttps(p: PedidoHttps, material: { chave_pem: string; certif
         ...(o.ca?.length ? { ca: [...tls.rootCertificates, ...o.ca] } : {}),
       },
       (res) => {
+        status = res.statusCode ?? null
         const partes: Buffer[] = []
         let total = 0
         res.on('data', (d: Buffer) => {
           total += d.length
-          if (total > teto) return falhar(new ErroCofre('RESPOSTA_GRANDE_DEMAIS', `${url.hostname} respondeu mais do que o limite.`))
+          if (total > teto) return falhar(new ErroCofre('RESPOSTA_GRANDE_DEMAIS', `${url.hostname} respondeu mais do que o limite.`, status))
           partes.push(d)
         })
-        res.on('error', () => falhar(new ErroCofre('FALHA_DE_REDE', `A conexão com ${url.hostname} caiu no meio da resposta.`)))
+        res.on('error', () => falhar(new ErroCofre('FALHA_DE_REDE', `A conexão com ${url.hostname} caiu no meio da resposta.`, status)))
         res.on('end', () => {
           if (fim) return
           fim = true
@@ -69,7 +72,7 @@ export function pedirHttps(p: PedidoHttps, material: { chave_pem: string; certif
     req.on('error', (e: NodeJS.ErrnoException) => {
       // A mensagem do TLS e do Node não vai adiante: só a classe do problema.
       if (material && FALHAS_DE_CERTIFICADO.test(`${e.code ?? ''} ${e.message}`)) falhar(new ErroCofre('CREDENCIAL_RECUSADA', `${url.hostname} recusou o certificado.`))
-      else falhar(new ErroCofre('FALHA_DE_REDE', `Não deu para falar com ${url.hostname}.`))
+      else falhar(new ErroCofre('FALHA_DE_REDE', `Não deu para falar com ${url.hostname}.`, status))
     })
     req.end(corpo)
   })

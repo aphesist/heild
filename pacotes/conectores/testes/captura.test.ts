@@ -196,7 +196,7 @@ describe('credencial', () => {
   it('o que a pessoa desligou continua desligado quando o certificado é trocado', async () => {
     await comA1(a, s, admin)
     const k = await alvoDe(a.sql, s)
-    await comEscritorio(a.sql, s.esc, (tx) => a.c.definirCapturaDoCliente(tx, { escritorio_id: s.esc, cliente_id: s.cliente, conector: 'orgao', capacidade: 'documentos', ativa: false }))
+    await comEscritorio(a.sql, s.esc, (tx) => a.c.definirCaptura(tx, { escritorio_id: s.esc, cliente_id: s.cliente, conector: 'orgao', capacidade: 'documentos', ativa: false }))
     await comA1(a, s, admin)
     expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'pausado', motivo: 'escritorio' })
     expect((await a.c.capturar(k)).situacao).toBe('pausada')

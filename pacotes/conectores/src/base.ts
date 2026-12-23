@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { pedirHttps, ErroCofre, type Credenciais, type OpcoesRede, type PedidoHttps, type UsoDoCofre, soDocumento } from '@heild/cofre'
-import type { Autenticacao, TipoCredencial } from '@heild/cofre/contrato'
+import type { TipoCredencial } from '@heild/cofre/contrato'
 import { comEscritorio, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { ErroConector, type Capacidade, type Cliente, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento } from './contrato.ts'
 
@@ -9,6 +9,8 @@ export const FILAS_CONECTORES = {
   agendar: 'conector.agendar',
   capturar: 'conector.capturar',
   processar: 'conector.processar',
+  /** Busca, um a um, o que passou pela fila do órgão sem ser lido. */
+  lacuna: 'conector.lacuna',
   /** Envio ou consulta pedidos por um processamento, depois do commit dele. */
   pedido: 'conector.pedido',
   /** Uma vez por dia: validade das credenciais e limpeza. */
@@ -29,6 +31,8 @@ export interface Dependencias {
   enfileirar: Enfileirar
   agora: () => Date
   rede: OpcoesRede
+  /** Conectores `a_confirmar` que já passaram pelo ensaio. */
+  confirmados: ReadonlySet<string> | 'todos'
   /** Diagnóstico sem conteúdo: conector, capacidade e o nome do erro. */
   registrar: (d: Record<string, unknown>) => void
 }
@@ -46,6 +50,12 @@ export function acharCapacidade(d: Dependencias, conector: string, capacidade: s
   return { def, cap }
 }
 
+/** O formato deste conector já foi conferido com o serviço real? */
+export const ensaiado = (d: Dependencias, def: DefinicaoConector) => !def.a_confirmar || d.confirmados === 'todos' || d.confirmados.has(def.id)
+export const exigirEnsaiado = (d: Dependencias, def: DefinicaoConector) => {
+  if (!ensaiado(d, def)) throw new ErroConector('AGUARDANDO_ENSAIO', `${def.nome} está desligado até o ensaio com o serviço real: ${def.a_confirmar}. Depois do ensaio, quem cuida da instalação inclui ${def.id} em HEILD_CONECTORES_CONFIRMADOS.`)
+}
+
 /** Qualquer erro vira um dos códigos fixos, com frase nossa: a mensagem original não vai adiante. */
 export function traduzirErro(e: unknown): ErroConector {
   if (e instanceof ErroConector) return e
@@ -53,7 +63,9 @@ export function traduzirErro(e: unknown): ErroConector {
     const c = e.codigo
     if (c === 'FALHA_DE_REDE' || c === 'TEMPO_ESGOTADO' || c === 'COFRE_INDISPONIVEL') return new ErroConector('INDISPONIVEL', e.message, { codigo_externo: c })
     if (c === 'RESPOSTA_GRANDE_DEMAIS') return new ErroConector('ESQUEMA_EXTERNO', e.message, { codigo_externo: c })
-    if (c === 'HOST_NAO_PERMITIDO') return new ErroConector('ENTRADA_INVALIDA', e.message, { codigo_externo: c })
+    if (c === 'SEM_CARTAO') return new ErroConector('DA_CIENCIA', e.message, { codigo_externo: c })
+    // Erro nosso ou de configuração: a credencial do cliente está boa, e nada para por causa dela.
+    if (c === 'HOST_NAO_PERMITIDO' || c === 'CHAMADOR_NAO_AUTORIZADO') return new ErroConector('ENTRADA_INVALIDA', e.message, { codigo_externo: c })
     return new ErroConector('CREDENCIAL', e.message, { codigo_externo: c })
   }
   if (e instanceof z.ZodError || e instanceof SyntaxError) return new ErroConector('ESQUEMA_EXTERNO', 'A resposta veio num formato que não conhecemos. Pode ter havido mudança do outro lado.')
@@ -67,13 +79,13 @@ export interface Escolhida {
 }
 
 /** O contexto que o conector recebe: rede só para os hosts dele, segredo só pelo cofre. */
-export function contexto(d: Dependencias, o: { def: DefinicaoConector; cap: Capacidade; conexao: Linha; execucao_id: string; cliente: Cliente | null; credencial: Escolhida | null; tempo_ms: number }): ContextoConector {
+export function contexto(d: Dependencias, o: { def: DefinicaoConector; cap: Capacidade; conexao: Linha; execucao_id: string; cliente: Cliente | null; credencial: Escolhida | null; tempo_ms: number; cartao?: { id: string; entrada: Record<string, unknown> } | null }): ContextoConector {
   const hosts = o.conexao.ambiente === 'teste' ? (o.def.hosts_teste ?? []) : o.def.hosts
   const sinal = AbortSignal.timeout(o.tempo_ms)
   const inicio = Date.now()
   const usar = (uso: Parameters<UsoDoCofre['usar']>[0]['uso']) => {
     if (!o.credencial) throw new ErroConector('CREDENCIAL', 'Esta chamada precisa de credencial e a conexão não tem.')
-    return d.cofre.usar({ escritorio_id: o.conexao.escritorio_id, credencial_id: o.credencial.id, conector: o.def.id, capacidade: o.cap.nome, servico: o.cap.servico, cliente_id: o.cliente?.id ?? null, uso })
+    return d.cofre.usar({ escritorio_id: o.conexao.escritorio_id, credencial_id: o.credencial.id, conector: o.def.id, capacidade: o.cap.nome, cliente_id: o.cliente?.id ?? null, cartao_id: o.cartao?.id ?? null, entrada: o.cartao?.entrada ?? null, uso })
   }
   const rodar = async <T>(f: () => Promise<T>): Promise<T> => {
     if (sinal.aborted) throw new ErroConector('INDISPONIVEL', `${o.def.nome} demorou demais.`)
@@ -93,16 +105,16 @@ export function contexto(d: Dependencias, o: { def: DefinicaoConector; cap: Capa
     ambiente: o.conexao.ambiente,
     sinal,
     agora: d.agora,
-    http: (p: PedidoHttps & { autenticacao?: Autenticacao[] }) =>
+    http: (p: PedidoHttps & { credencial?: boolean }) =>
       rodar(async () => {
-        const { autenticacao, ...resto } = p
+        const { credencial, ...resto } = p
         const url = URL.canParse(p.url) ? new URL(p.url) : null
         if (!url || url.protocol !== 'https:' || !hosts.includes(url.hostname) || (url.port && url.port !== '443') || url.username) throw new ErroConector('ENTRADA_INVALIDA', 'O conector pediu um endereço fora da lista dele.')
         const sobra = Math.max(o.tempo_ms - (Date.now() - inicio), 1)
         const pedido = { ...resto, tempo_ms: Math.min(resto.tempo_ms ?? 30_000, sobra) }
-        return autenticacao?.length ? ((await usar({ tipo: 'https', pedido, autenticacao })) as Awaited<ReturnType<ContextoConector['http']>>) : pedirHttps(pedido, null, d.rede, sinal)
+        return credencial ? ((await usar({ tipo: 'https', pedido })) as Awaited<ReturnType<ContextoConector['http']>>) : pedirHttps(pedido, null, d.rede, sinal)
       }),
-    assinarXml: (p) => rodar(async () => ((await usar({ tipo: 'assinar_xml', ...p })) as { xml: string }).xml),
+    assinarEventoNfe: (e) => rodar(async () => ((await usar({ tipo: 'assinar_evento_nfe', evento: { ...e, ambiente: o.conexao.ambiente } })) as { xml: string }).xml),
   }
 }
 

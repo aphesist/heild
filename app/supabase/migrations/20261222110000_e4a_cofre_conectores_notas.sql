@@ -32,6 +32,10 @@ create table public.credencial (
   servicos_autorizados text[] not null default '{}',
   termo_versao text,
   termo_aceito_em timestamptz,
+  -- Quem aceitou: o que o cliente aceitou pelo app, a equipe não amplia.
+  termo_aceito_por text check (termo_aceito_por is null or termo_aceito_por in ('pessoa','pessoa_cliente','sistema')),
+  -- Outro sistema já consulta a distribuição (NF-e e CT-e) deste CNPJ? A fila do órgão é uma só por CNPJ.
+  outro_sistema text check (outro_sistema is null or outro_sistema in ('nao','sim','nao_sei')),
   compartilhada_com text[] not null default '{}',
   versao integer not null default 1,
   substituida_por text,
@@ -42,6 +46,8 @@ create table public.credencial (
   avisos_enviados text[] not null default '{}',
   ultimo_uso_em timestamptz,
   usos bigint not null default 0,
+  -- Primeiro uso que o outro lado aceitou. Até lá, o cifrado da anterior não é apagado.
+  confirmada_em timestamptz,
   primary key (escritorio_id, id),
   foreign key (escritorio_id, cliente_id) references public.cliente (escritorio_id, id),
   constraint credencial_titular check ((titular_tipo = 'cliente') = (cliente_id is not null)),
@@ -52,6 +58,35 @@ create unique index credencial_ativa on public.credencial (escritorio_id, tipo, 
 create index credencial_por_cliente on public.credencial (escritorio_id, cliente_id, criado_em desc) where cliente_id is not null;
 create index credencial_a_apagar on public.credencial (criado_em) where cofre_ref is not null and situacao in ('revogada','substituida','a_vincular');
 create index credencial_validade on public.credencial (valido_ate) where situacao = 'ativa' and valido_ate is not null;
+
+-- Cada uso do segredo, anotado ANTES de acontecer: `iniciado` sem fim é prova de que algo saiu e não
+-- voltou. O desfecho também vira evento na cadeia do escritório; esta tabela fica fora dela para não
+-- disputar a fila da cadeia a cada página de captura.
+create table public.credencial_uso (
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  id text not null default gen_random_uuid()::text,
+  ordem bigint generated always as identity,
+  criado_em timestamptz not null default now(),
+  -- Sem chave estrangeira: a tentativa com credencial que não existe também é registrada.
+  credencial_id text not null,
+  conector_id text not null,
+  capacidade text not null,
+  servico text,
+  cliente_id text,
+  uso text not null,
+  -- O processo que pediu, pelo token dele.
+  chamador text not null,
+  host text,
+  metodo text,
+  cartao_id text,
+  situacao text not null check (situacao in ('iniciado','ok','negado','erro','sem_desfecho')),
+  codigo text,
+  status_http integer,
+  terminado_em timestamptz,
+  primary key (escritorio_id, id)
+);
+create index credencial_uso_lista on public.credencial_uso (escritorio_id, credencial_id, ordem desc);
+create index credencial_uso_aberto on public.credencial_uso (criado_em) where situacao = 'iniciado';
 
 -- 2. Conectores ---------------------------------------------------------------------------
 
@@ -114,8 +149,17 @@ create table public.conexao_cursor (
   cursor jsonb not null default '{}',
   -- `morta`: esgotou as retentativas; segue com uma sondagem por dia até voltar.
   situacao text not null default 'ativo' check (situacao in ('ativo','pausado','morta')),
-  -- Por que está pausado: `credencial` volta sozinho quando chega a nova; `escritorio`, só por pessoa.
-  motivo text check (motivo is null or motivo in ('credencial','escritorio')),
+  -- Por que está pausado: `credencial` volta sozinho quando chega a nova; `escritorio`, só por pessoa;
+  -- `outro_sistema`, quando alguém disser se outro sistema usa a mesma fila; `ensaio`, quando a
+  -- configuração confirmar que o formato do serviço foi ensaiado.
+  motivo text check (motivo is null or motivo in ('credencial','escritorio','outro_sistema','ensaio')),
+  -- Fila única por CNPJ: `exclusiva` (só a Heild consulta) ou `compartilhada` (há outro sistema, e a
+  -- pessoa quis ligar assim mesmo: o que ele pegar vira lacuna e é buscado um a um).
+  convivencia text check (convivencia is null or convivencia in ('exclusiva','compartilhada')),
+  -- Há uma página pedida e ainda não gravada. Se sobrar ligado, o órgão pode ter andado sem nós.
+  pagina_em_voo boolean not null default false,
+  -- Onde o órgão disse que a fila está, quando a captura parou por causa de outro sistema.
+  cursor_do_orgao jsonb,
   proxima_em timestamptz not null default now(),
   -- O órgão pediu para esperar até aqui (137, 656, 429): nem o pedido de uma pessoa consulta antes.
   nao_antes_de timestamptz,
@@ -133,6 +177,44 @@ create table public.conexao_cursor (
 );
 create index conexao_cursor_vencidos on public.conexao_cursor (proxima_em) where situacao <> 'pausado';
 create index conexao_cursor_cliente on public.conexao_cursor (escritorio_id, cliente_id) where cliente_id is not null;
+
+-- Trecho da fila externa que passou sem ser lido: buscado item a item, na fila própria, do mais novo
+-- para o mais velho (o órgão guarda por prazo). Aberta, a captura não está em dia.
+create table public.conexao_lacuna (
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  id text not null default gen_random_uuid()::text,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  conexao_id text not null,
+  capacidade text not null,
+  alvo text not null default '',
+  cliente_id text,
+  de bigint not null check (de >= 0),
+  ate bigint not null,
+  -- O próximo a buscar; anda para baixo até `de`.
+  proximo bigint not null,
+  motivo text not null check (motivo in ('pagina_perdida','outro_sistema')),
+  -- `fechada`: tudo buscado. `expirada`: o órgão já não guarda o resto.
+  situacao text not null default 'aberta' check (situacao in ('aberta','fechada','expirada')),
+  achados integer not null default 0,
+  vazios_seguidos integer not null default 0,
+  tentativas integer not null default 0,
+  proxima_em timestamptz not null default now(),
+  em_execucao_ate timestamptz,
+  execucao_id text,
+  ultima_falha_codigo text,
+  ultima_falha_texto text,
+  terminada_em timestamptz,
+  -- Até quando a captura estava em dia: diz que meses uma lacuna expirada atinge. Nulo: nunca esteve.
+  em_dia_ate timestamptz,
+  primary key (escritorio_id, id),
+  check (ate >= de),
+  foreign key (escritorio_id, conexao_id) references public.conexao (escritorio_id, id) on delete cascade,
+  foreign key (escritorio_id, cliente_id) references public.cliente (escritorio_id, id)
+);
+create index conexao_lacuna_vencidas on public.conexao_lacuna (proxima_em) where situacao = 'aberta';
+-- As que ainda pesam na completude: por buscar ou perdidas.
+create index conexao_lacuna_faltantes on public.conexao_lacuna (escritorio_id, conexao_id, capacidade, alvo) where situacao in ('aberta', 'expirada');
 
 create table public.conexao_execucao (
   escritorio_id text not null references public.escritorio (id) on delete cascade,
@@ -341,7 +423,7 @@ create table public.nota_evento (
 do $$
 declare t text;
 begin
-  foreach t in array array['credencial','conexao','conexao_cursor','conexao_execucao','conexao_item','conexao_cache','conexao_ritmo','conexao_consumo','conector_teto','nota','nota_evento'] loop
+  foreach t in array array['credencial','credencial_uso','conexao','conexao_cursor','conexao_lacuna','conexao_execucao','conexao_item','conexao_cache','conexao_ritmo','conexao_consumo','conector_teto','nota','nota_evento'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
     execute format('create policy %I on public.%I for select using (escritorio_id = public.escritorio_atual())', t || '_ler', t);
@@ -350,10 +432,14 @@ begin
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select, insert, update on public.%I to api_executor', t);
   end loop;
-  foreach t in array array['credencial','conexao','conexao_cursor','conexao_execucao','nota'] loop
+  foreach t in array array['credencial','conexao','conexao_cursor','conexao_lacuna','conexao_execucao','nota'] loop
     execute format('create trigger tocar before update on public.%I for each row execute function public.tocar_atualizado_em()', t);
   end loop;
 end $$;
+
+-- O uso só muda enquanto está aberto: fechado, nem a API reescreve.
+drop policy credencial_uso_atualizar on public.credencial_uso;
+create policy credencial_uso_fechar on public.credencial_uso for update using (escritorio_id = public.escritorio_atual() and situacao = 'iniciado') with check (escritorio_id = public.escritorio_atual() and situacao <> 'iniciado');
 
 -- O evento de uma nota não muda depois de gravado.
 revoke update on public.nota_evento from api_executor;
@@ -399,6 +485,38 @@ language sql security definer set search_path = public as $$
   returning c.escritorio_id, c.conexao_id, c.capacidade, c.alvo
 $$;
 
+create or replace function heild_interno.lacunas_vencidas(p_agora timestamptz, p_limite integer)
+returns table (escritorio_id text, lacuna_id text)
+language sql security definer set search_path = public as $$
+  update public.conexao_lacuna l set proxima_em = p_agora + interval '10 minutes'
+  from (
+    select g.escritorio_id, g.id from public.conexao_lacuna g
+    join public.conexao_cursor k on k.escritorio_id = g.escritorio_id and k.conexao_id = g.conexao_id and k.capacidade = g.capacidade and k.alvo = g.alvo and k.situacao <> 'pausado'
+    join public.conexao x on x.escritorio_id = g.escritorio_id and x.id = g.conexao_id and x.situacao in ('ativa','erro_fornecedor')
+    where g.situacao = 'aberta' and g.proxima_em <= p_agora and (g.em_execucao_ate is null or g.em_execucao_ate <= p_agora)
+    order by g.proxima_em limit least(p_limite, 1000) for update of g skip locked
+  ) v
+  where l.escritorio_id = v.escritorio_id and l.id = v.id
+  returning l.escritorio_id, l.id
+$$;
+
+-- O formato foi ensaiado e a configuração confirmou: as capturas que esperavam só isso voltam.
+create or replace function heild_interno.religar_ensaiadas(p_agora timestamptz, p_quais text[]) returns integer
+language sql security definer set search_path = public as $$
+  with r as (
+    update public.conexao_cursor k set situacao = 'ativo', motivo = null, proxima_em = p_agora
+    from public.conexao x where x.escritorio_id = k.escritorio_id and x.id = k.conexao_id and k.situacao = 'pausado' and k.motivo = 'ensaio' and x.conector_id || '|' || k.capacidade = any(p_quais)
+    returning 1)
+  select count(*)::integer from r
+$$;
+
+-- Usos do cofre que começaram e não fecharam.
+create or replace function heild_interno.usos_sem_desfecho(p_antes timestamptz, p_limite integer)
+returns table (escritorio_id text, uso_id text)
+language sql stable security definer set search_path = public as $$
+  select u.escritorio_id, u.id from public.credencial_uso u where u.situacao = 'iniciado' and u.criado_em < p_antes order by u.criado_em limit least(p_limite, 1000)
+$$;
+
 create or replace function heild_interno.itens_vencidos(p_agora timestamptz, p_limite integer)
 returns table (escritorio_id text, conexao_id text, capacidade text, alvo text)
 language sql stable security definer set search_path = public as $$
@@ -433,13 +551,17 @@ language sql stable security definer set search_path = public as $$
   select distinct c.escritorio_id from public.credencial c where c.situacao = 'ativa' and c.valido_ate <= p_ate
 $$;
 
--- O cifrado que já não serve a ninguém (revogada, substituída, ou enviada e nunca confirmada): o
--- cofre apaga o objeto e limpa a referência.
+-- O cifrado que já não serve a ninguém: revogada, enviada e nunca aceita, ou substituída por uma que
+-- já funcionou (antes disso a troca pode ser desfeita). O cofre apaga o objeto e limpa a referência.
 create or replace function heild_interno.cifrados_a_apagar(p_agora timestamptz, p_limite integer)
 returns table (escritorio_id text, credencial_id text)
 language sql stable security definer set search_path = public as $$
   select c.escritorio_id, c.id from public.credencial c
-  where c.cofre_ref is not null and (c.situacao in ('revogada','substituida') or (c.situacao = 'a_vincular' and c.criado_em < p_agora - interval '1 day'))
+  left join public.credencial n on n.escritorio_id = c.escritorio_id and n.id = c.substituida_por
+  where c.cofre_ref is not null and (
+    c.situacao = 'revogada'
+    or (c.situacao = 'a_vincular' and c.criado_em < p_agora - interval '1 day')
+    or (c.situacao = 'substituida' and (n.id is null or n.confirmada_em is not null or n.situacao = 'revogada' or c.valido_ate <= p_agora)))
   limit least(p_limite, 1000)
 $$;
 
@@ -459,7 +581,7 @@ $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['limpar_conectores(timestamptz)','cifrados_a_apagar(timestamptz, integer)','capturas_vencidas(timestamptz, integer)','itens_vencidos(timestamptz, integer)','pedidos_vencidos(timestamptz, integer)','conexao_do_webhook(text, text)','escritorios_com_validade(timestamptz)'] loop
+  foreach f in array array['limpar_conectores(timestamptz)','lacunas_vencidas(timestamptz, integer)','religar_ensaiadas(timestamptz, text[])','usos_sem_desfecho(timestamptz, integer)','cifrados_a_apagar(timestamptz, integer)','capturas_vencidas(timestamptz, integer)','itens_vencidos(timestamptz, integer)','pedidos_vencidos(timestamptz, integer)','conexao_do_webhook(text, text)','escritorios_com_validade(timestamptz)'] loop
     execute 'revoke all on function heild_interno.' || f || ' from public';
     execute 'grant execute on function heild_interno.' || f || ' to api_executor';
   end loop;

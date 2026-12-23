@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { errosDaPolitica, type PoliticaConector } from '@heild/cofre'
 import type { Capacidade, Captura, Consulta, DefinicaoConector, Envio } from './contrato.ts'
 
 export const consulta = <E extends z.ZodObject, S extends z.ZodType>(c: Omit<Consulta<E, S>, 'tipo'>): Capacidade => ({ tipo: 'consulta', ...c }) as unknown as Capacidade
@@ -7,6 +8,23 @@ export const captura = (c: Omit<Captura, 'tipo'>): Capacidade => ({ tipo: 'captu
 
 const estrito = (o: z.ZodObject) => (z.toJSONSchema(o, { io: 'input' }) as { additionalProperties?: unknown }).additionalProperties === false
 const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/
+
+/** Nome da pseudo capacidade de `conector.testar` na política do cofre. */
+export const TESTAR = 'testar'
+
+/** A política do cofre sai das definições: o mesmo código que declara o pedido é o que libera. */
+export const politicaDe = (d: DefinicaoConector): PoliticaConector => ({
+  hosts: [...d.hosts, ...(d.hosts_teste ?? [])],
+  capacidades: {
+    ...Object.fromEntries(
+      Object.values(d.capacidades).map((c) => {
+        const doWebhook = d.webhook?.capacidade === c.nome ? d.webhook.hmac : undefined
+        return [c.nome, { servico: c.servico, tipos: c.credencial ?? (doWebhook ? d.credenciais_aceitas : []), pedidos: c.pedidos ?? [], assina: c.assina, cartao: c.cartao, hmac: doWebhook }]
+      }),
+    ),
+    ...(d.testar ? { [TESTAR]: { servico: d.testar.servico, tipos: d.credenciais_aceitas, pedidos: d.testar.pedidos ?? [] } } : {}),
+  },
+})
 
 /** Define um conector e recusa na hora o que quebraria uma regra do 08 (C1 a C10). */
 export function definirConector(d: DefinicaoConector): DefinicaoConector {
@@ -17,6 +35,9 @@ export function definirConector(d: DefinicaoConector): DefinicaoConector {
   const global = d.escopo === 'global'
   if (global && (d.credenciais_aceitas.length || d.webhook || d.testar || d.configuracao)) erros.push('conector global não tem credencial, webhook, teste nem configuração')
   for (const [chave, c] of Object.entries(d.capacidades)) {
+    if (chave === TESTAR) erros.push(`${chave}: nome reservado`)
+    if ((c.irreversivel || c.da_ciencia) && !c.cartao) erros.push(`${chave}: ato sem volta ou que dá ciência precisa declarar a ferramenta do cartão`)
+    if (c.pedidos?.length && !c.credencial?.length) erros.push(`${chave}: pedido autenticado sem credencial`)
     if (c.nome !== chave) erros.push(`capacidade ${chave}: o nome tem de ser igual à chave`)
     if (c.nivel === 'A$' && !c.custo) erros.push(`${chave}: nível A$ sem custo declarado`)
     if (c.custo && !(c.custo.centavos > 0)) erros.push(`${chave}: custo tem de ser maior que zero`)
@@ -28,12 +49,14 @@ export function definirConector(d: DefinicaoConector): DefinicaoConector {
     if (c.tipo === 'captura') {
       // Rotina automática nunca dá ciência (C7).
       if (c.da_ciencia || c.irreversivel) erros.push(`${chave}: captura não pode dar ciência nem ser irreversível`)
+      if (c.preencher && c.custo) erros.push(`${chave}: captura paga não preenche lacuna sozinha`)
       if (c.frequencia_segundos < 60) erros.push(`${chave}: frequência mínima de 60 s`)
     }
     for (const r of c.ritmo ?? []) if (r.maximo < 1 || r.maximo > 5000 || r.janela_segundos < 1) erros.push(`${chave}: limite de ritmo inválido`)
     for (const r of c.ritmo ?? []) if (global ? r.escopo !== 'fonte' && r.escopo !== 'escritorio' : r.escopo === 'fonte') erros.push(`${chave}: ritmo por ${r.escopo} não existe em conector ${global ? 'global' : 'de escritório'}`)
   }
   if (d.webhook && d.capacidades[d.webhook.capacidade]?.tipo !== 'captura') erros.push('webhook: a capacidade tem de ser uma captura')
+  erros.push(...errosDaPolitica(d.id, politicaDe(d)))
   if (erros.length) throw new Error(`Conector ${d.id} inválido:\n- ${erros.join('\n- ')}`)
   return d
 }

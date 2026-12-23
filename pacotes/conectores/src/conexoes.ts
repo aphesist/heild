@@ -1,8 +1,11 @@
 import { randomBytes } from 'node:crypto'
 import { exigirPessoa, type PoliticaConector } from '@heild/cofre'
 import { ErroHeild, ErroRegra, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { comEscritorio, contexto, mesDe, traduzirErro, type Dependencias, type Linha } from './base.ts'
-import { ErroConector, type Captura, type DefinicaoConector } from './contrato.ts'
+import { comEscritorio, contexto, ensaiado, exigirEnsaiado, mesDe, traduzirErro, type Dependencias, type Linha } from './base.ts'
+import { ErroConector, type Captura, type DefinicaoConector, type FilaAndou } from './contrato.ts'
+import { politicaDe, TESTAR } from './definir.ts'
+import { FRASE_IMPEDIMENTO, impedimentoDe, pedirResposta, type Impedimento } from './inicio.ts'
+import { abrirLacuna } from './lacuna.ts'
 import { anotarFalha, anotarSucesso } from './saude.ts'
 
 const pago = (def: DefinicaoConector) => Object.values(def.capacidades).some((c) => c.custo)
@@ -12,8 +15,8 @@ const pago = (def: DefinicaoConector) => Object.values(def.capacidades).some((c)
  */
 export const nasceSozinha = (def: DefinicaoConector) => def.escopo === 'global' || (!pago(def) && (def.credenciais_aceitas.length === 0 || ['governo_federal', 'estadual', 'municipal'].includes(def.familia)))
 
-/** A política do cofre sai das definições: o mesmo código que declara o host é o que libera. */
-export const politicasDoCofre = (conectores: Iterable<DefinicaoConector>): Map<string, PoliticaConector> => new Map([...conectores].map((d) => [d.id, { hosts: [...d.hosts, ...(d.hosts_teste ?? [])], tipos: d.credenciais_aceitas }]))
+/** A política que o processo do cofre carrega: as mesmas definições, lidas do lado dele. */
+export const politicasDoCofre = (conectores: Iterable<DefinicaoConector>): Map<string, PoliticaConector> => new Map([...conectores].map((d) => [d.id, politicaDe(d)]))
 
 const FRASE: Record<string, string> = {
   nao_habilitada: 'ainda não foi habilitado',
@@ -181,11 +184,12 @@ export async function testar(d: Dependencias, ctx: ContextoExec, e: { conector: 
     return { conexao: l, credencial: c ? { id: c.id as string, nome: c.titular_nome as string | null, documento: c.titular_documento as string | null } : null }
   })
   if (!def.testar) return { ok: true, detalhe: 'Este conector não tem teste próprio: a primeira execução confirma.', situacao: conexao.situacao as string }
-  const cap = { ...Object.values(def.capacidades)[0]!, nome: 'testar', custo: undefined }
+  const cap = { ...Object.values(def.capacidades)[0]!, nome: TESTAR, servico: def.testar.servico, custo: undefined }
   let falha: ErroConector | null = null
   let detalhe = ''
   try {
-    detalhe = (await def.testar(contexto(d, { def, cap, conexao, execucao_id: 'teste', cliente: null, credencial, tempo_ms: 30_000 }))).detalhe
+    exigirEnsaiado(d, def)
+    detalhe = (await def.testar.executar(contexto(d, { def, cap, conexao, execucao_id: 'teste', cliente: null, credencial, tempo_ms: 30_000 }))).detalhe
   } catch (x) {
     falha = traduzirErro(x)
     detalhe = falha.message
@@ -211,24 +215,46 @@ const capturas = (def: DefinicaoConector) => Object.values(def.capacidades).filt
 
 /** Cursor único da conexão (as capturas `por: 'conexao'`). */
 async function ligarCursoresDaConexao(d: Dependencias, tx: Tx, def: DefinicaoConector, conexao: Linha) {
-  for (const c of capturas(def).filter((c) => c.por === 'conexao')) await criarCursor(d, tx, conexao, c, null)
+  for (const c of capturas(def).filter((c) => c.por === 'conexao')) {
+    const impedimento = await impedimentoDe(d, tx, def, c, { cliente_id: null, convivencia: null })
+    await criarCursor(d, tx, conexao, c, null, impedimento)
+    if (impedimento === 'outro_sistema') await pedirResposta(tx, def, conexao, c, null)
+  }
 }
 
-async function criarCursor(d: Dependencias, tx: Tx, conexao: Linha, cap: Captura, cliente_id: string | null, pausado = false) {
+async function criarCursor(d: Dependencias, tx: Tx, conexao: Linha, cap: Captura, cliente_id: string | null, motivo: 'escritorio' | Impedimento | null = null) {
   await tx`
     insert into conexao_cursor (escritorio_id, conexao_id, capacidade, alvo, cliente_id, cursor, proxima_em, situacao, motivo)
-    values (${conexao.escritorio_id}, ${conexao.id}, ${cap.nome}, ${cliente_id ?? ''}, ${cliente_id}, ${tx.json(cap.cursor_inicial as never)}, ${d.agora()}, ${pausado ? 'pausado' : 'ativo'}, ${pausado ? 'escritorio' : null})
+    values (${conexao.escritorio_id}, ${conexao.id}, ${cap.nome}, ${cliente_id ?? ''}, ${cliente_id}, ${tx.json(cap.cursor_inicial as never)}, ${d.agora()}, ${motivo ? 'pausado' : 'ativo'}, ${motivo})
     on conflict (escritorio_id, conexao_id, capacidade, alvo) do nothing`
+}
+
+/** Cria o cursor ou solta o que esperava credencial ou resposta, se nada mais impede. Devolve 1 se ficou ligado. */
+async function ligarCursor(d: Dependencias, tx: Tx, def: DefinicaoConector, conexao: Linha, cap: Captura, cliente_id: string | null, outro_sistema: string | null): Promise<number> {
+  const alvo = cliente_id ?? ''
+  const [antes] = await tx`select convivencia from conexao_cursor where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} for update`
+  const impedimento = await impedimentoDe(d, tx, def, cap, { cliente_id, convivencia: (antes?.convivencia as string | null | undefined) ?? null, outro_sistema })
+  await criarCursor(d, tx, conexao, cap, cliente_id, impedimento)
+  // `outro_sistema` com convivência já respondida é a captura que parou no 656: só a pessoa solta.
+  await tx`
+    update conexao_cursor set situacao = ${impedimento ? 'pausado' : 'ativo'}, motivo = ${impedimento}, tentativas = 0, proxima_em = greatest(least(proxima_em, ${d.agora()}), nao_antes_de)
+    where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo}
+      and (motivo = 'credencial' or (motivo = 'outro_sistema' and convivencia is null) or (situacao = 'morta' and ultima_falha_codigo = 'CREDENCIAL'))`
+  if (impedimento === 'outro_sistema') await pedirResposta(tx, def, conexao, cap, cliente_id)
+  else if (!impedimento && cap.fila_unica) await tx`update conexao_cursor set convivencia = 'exclusiva' where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} and convivencia is null`
+  return impedimento ? 0 : 1
 }
 
 /**
  * Chegou credencial: liga sozinho tudo o que ela permite. Para o A1 de um cliente, um cursor por
  * captura autorizada no termo, no mesmo dia (a SEFAZ só guarda documentos a partir do primeiro
- * acesso). O que a pessoa pausou continua pausado. Idempotente: o evento pode chegar duas vezes.
+ * acesso). O que a pessoa pausou continua pausado. A captura de fila única espera a resposta sobre
+ * outro sistema, e a de formato não ensaiado espera a confirmação. Idempotente: o evento pode chegar
+ * duas vezes.
  */
 export async function ligarPelaCredencial(d: Dependencias, escritorio_id: string, credencial_id: string): Promise<number> {
   return comEscritorio(d.sql, escritorio_id, async (tx) => {
-    const [c] = await tx`select id, tipo, titular_tipo, cliente_id, destino, servicos_autorizados from credencial where id = ${credencial_id} and situacao = 'ativa'`
+    const [c] = await tx`select id, tipo, titular_tipo, cliente_id, destino, servicos_autorizados, outro_sistema from credencial where id = ${credencial_id} and situacao = 'ativa'`
     if (!c) return 0
     let n = 0
     for (const def of d.conectores.values()) {
@@ -238,11 +264,7 @@ export async function ligarPelaCredencial(d: Dependencias, escritorio_id: string
         if (!caps.length || !nasceSozinha(def)) continue
         const conexao = await garantirConexao(tx, def, escritorio_id)
         for (const k of caps) {
-          await criarCursor(d, tx, conexao, k, c.cliente_id)
-          const r = await tx`
-            update conexao_cursor set situacao = 'ativo', motivo = null, tentativas = 0, proxima_em = greatest(least(proxima_em, ${d.agora()}), nao_antes_de)
-            where conexao_id = ${conexao.id} and capacidade = ${k.nome} and alvo = ${c.cliente_id} and (motivo = 'credencial' or (situacao = 'morta' and ultima_falha_codigo = 'CREDENCIAL')) returning 1`
-          n += r.length || 1
+          n += await ligarCursor(d, tx, def, conexao, k, c.cliente_id, c.outro_sistema)
         }
         continue
       }
@@ -251,9 +273,7 @@ export async function ligarPelaCredencial(d: Dependencias, escritorio_id: string
         if (!caps.length) continue
         const conexao = await garantirConexao(tx, def, escritorio_id)
         for (const k of caps) {
-          await criarCursor(d, tx, conexao, k, null)
-          await tx`update conexao_cursor set situacao = 'ativo', motivo = null, tentativas = 0, proxima_em = greatest(least(proxima_em, ${d.agora()}), nao_antes_de) where conexao_id = ${conexao.id} and capacidade = ${k.nome} and alvo = '' and motivo = 'credencial'`
-          n++
+          n += await ligarCursor(d, tx, def, conexao, k, null, c.outro_sistema)
         }
         continue
       }
@@ -287,17 +307,36 @@ export async function pausarPelaCredencial(d: Dependencias, escritorio_id: strin
   })
 }
 
-/** Liga ou desliga capturas de um cliente, por decisão do escritório. */
-export async function definirCapturaDoCliente(d: Dependencias, tx: Tx, e: { escritorio_id: string; cliente_id: string; conector: string; capacidade: string; ativa: boolean }): Promise<boolean> {
+/**
+ * Liga ou desliga uma captura, por decisão do escritório. Se ela espera a resposta sobre outro
+ * sistema, ligar exige dizer: `nao` (só a Heild busca) ou `convive` (há outro, e o que ele levar é
+ * buscado um a um). O trecho que passou enquanto estava parada vira lacuna, nunca é pulado.
+ */
+export async function definirCaptura(d: Dependencias, tx: Tx, e: { escritorio_id: string; cliente_id: string | null; conector: string; capacidade: string; ativa: boolean; outro_sistema?: 'nao' | 'convive' }): Promise<boolean> {
   const def = d.conectores.get(e.conector)
   const cap = def?.capacidades[e.capacidade]
-  if (!def || cap?.tipo !== 'captura' || cap.por !== 'cliente') throw new ErroHeild('NAO_ENCONTRADO', 'Esta captura não existe.')
+  if (!def || cap?.tipo !== 'captura' || (cap.por === 'cliente') !== (e.cliente_id !== null)) throw new ErroHeild('NAO_ENCONTRADO', 'Esta captura não existe.')
   const conexao = await garantirConexao(tx, def, e.escritorio_id)
-  await criarCursor(d, tx, conexao, cap, e.cliente_id, !e.ativa)
-  const r = e.ativa
-    ? await tx`update conexao_cursor set situacao = 'ativo', motivo = null, tentativas = 0, proxima_em = greatest(least(proxima_em, ${d.agora()}), nao_antes_de) where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${e.cliente_id} and situacao = 'pausado' returning 1`
-    : await tx`update conexao_cursor set situacao = 'pausado', motivo = 'escritorio' where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${e.cliente_id} and motivo is distinct from 'escritorio' returning 1`
-  return r.length > 0
+  const alvo = e.cliente_id ?? ''
+  if (!e.ativa) {
+    await criarCursor(d, tx, conexao, cap, e.cliente_id, 'escritorio')
+    return (await tx`update conexao_cursor set situacao = 'pausado', motivo = 'escritorio' where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} and motivo is distinct from 'escritorio' returning 1`).length > 0
+  }
+  exigirEnsaiado(d, def)
+  const [k] = await tx`select * from conexao_cursor where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} for update`
+  const resposta = e.outro_sistema === 'nao' ? 'exclusiva' : e.outro_sistema === 'convive' ? 'compartilhada' : null
+  const parou = (k?.cursor_do_orgao as FilaAndou | null | undefined) ?? null
+  const impedimento = parou ? 'outro_sistema' : await impedimentoDe(d, tx, def, cap, { cliente_id: e.cliente_id, convivencia: (k?.convivencia as string | null | undefined) ?? null })
+  if (cap.fila_unica && !resposta && impedimento)
+    throw new ErroRegra('OUTRO_SISTEMA', `${parou ? FRASE_IMPEDIMENTO.divide : FRASE_IMPEDIMENTO.outro_sistema} Para ligar, informe outro_sistema: "nao" se só a Heild vai buscar (desligue o outro antes), ou "convive" para seguir com os dois; o que o outro levar é buscado um a um, até 18 por hora.`, 'outro_sistema')
+  await criarCursor(d, tx, conexao, cap, e.cliente_id)
+  const convivencia = cap.fila_unica ? (resposta ?? (k?.convivencia as string | null | undefined) ?? 'exclusiva') : null
+  if (parou) await abrirLacuna(d, tx, { escritorio_id: e.escritorio_id, conexao_id: conexao.id, capacidade: cap.nome, alvo, cliente_id: e.cliente_id, def, de: parou.de, ate: parou.ate, motivo: 'outro_sistema' })
+  const [n] = await tx`
+    update conexao_cursor set situacao = case when situacao = 'pausado' then 'ativo' else situacao end, motivo = null, tentativas = 0, convivencia = ${convivencia}, proxima_em = greatest(least(proxima_em, ${d.agora()}), nao_antes_de),
+      cursor = coalesce(${parou ? tx.json(parou.cursor as never) : null}::jsonb, cursor), cursor_do_orgao = null, ultima_falha_codigo = case when ${Boolean(parou)} then null else ultima_falha_codigo end, ultima_falha_texto = case when ${Boolean(parou)} then null else ultima_falha_texto end
+    where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} returning convivencia`
+  return !k || k.situacao === 'pausado' || k.convivencia !== n!.convivencia
 }
 
 /* ---------- Leitura ---------- */
@@ -325,7 +364,7 @@ export async function verConexoes(d: Dependencias, ctx: ContextoExec, f: { conec
       conectores: [...d.conectores.values()]
         .filter((def) => !f.conector || def.id === f.conector)
         .map((def) => ({
-          id: def.id, nome: def.nome, familia: def.familia, setor: def.setor, versao_api_externa: def.versao_api_externa, risco_mudanca: def.risco_mudanca, credenciais_aceitas: def.credenciais_aceitas, automatico: nasceSozinha(def), escopo: def.escopo ?? ('escritorio' as const), ...(def.escopo === 'global' ? { custo_no_mes_centavos: globais.get(def.id) ?? 0 } : {}),
+          id: def.id, nome: def.nome, familia: def.familia, setor: def.setor, versao_api_externa: def.versao_api_externa, risco_mudanca: def.risco_mudanca, credenciais_aceitas: def.credenciais_aceitas, automatico: nasceSozinha(def), escopo: def.escopo ?? ('escritorio' as const), aguardando_ensaio: ensaiado(d, def) ? null : def.a_confirmar!, ...(def.escopo === 'global' ? { custo_no_mes_centavos: globais.get(def.id) ?? 0 } : {}),
           capacidades: Object.values(def.capacidades).map((c) => ({ nome: c.nome, tipo: c.tipo, nivel: c.nivel, descricao: c.descricao, irreversivel: Boolean(c.irreversivel), da_ciencia: Boolean(c.da_ciencia), custo_centavos: c.custo?.centavos ?? 0, ...(c.custo ? { tabela: c.custo.tabela_ref } : {}) })),
           conexoes: (porConector.get(def.id) ?? []).map((l) => ({ ...conexaoPublica(l), custo_no_mes_centavos: Number(l.gasto), chamadas_pagas_no_mes: l.chamadas, clientes: l.cursores, clientes_pausados: l.pausados, clientes_parados: l.parados })),
         })),

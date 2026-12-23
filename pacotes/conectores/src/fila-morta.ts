@@ -1,4 +1,4 @@
-import { exigirPessoa } from '@heild/cofre'
+import { carteiraDe, exigirPessoa } from '@heild/cofre'
 import { ErroHeild, ErroRegra, nomeDoAtor, type ContextoExec } from '@heild/processos'
 import { acharCapacidade, comEscritorio, FILAS_CONECTORES, type Dependencias } from './base.ts'
 
@@ -13,17 +13,19 @@ export async function listarParados(d: Dependencias, ctx: ContextoExec, f: { con
   return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
     const conector = f.conector ?? null
     const cliente = f.cliente_id ?? null
+    const carteira = carteiraDe(ctx)
+    const daCarteira = (coluna: string) => tx`(${carteira}::text[] is null or ${tx(coluna)} is null or ${tx(coluna)} = any(${carteira}))`
     const capturas = await tx`
       select k.conexao_id, k.capacidade, k.alvo, k.cliente_id, k.ultima_falha_codigo as codigo, k.ultima_falha_texto as texto, k.proxima_em, x.conector_id
       from conexao_cursor k join conexao x on x.escritorio_id = k.escritorio_id and x.id = k.conexao_id
-      where k.situacao = 'morta' and (${conector}::text is null or x.conector_id = ${conector}) and (${cliente}::text is null or k.cliente_id = ${cliente}) order by k.proxima_em limit ${LIMITE}`
+      where k.situacao = 'morta' and (${conector}::text is null or x.conector_id = ${conector}) and (${cliente}::text is null or k.cliente_id = ${cliente}) and ${daCarteira('k.cliente_id')} order by k.proxima_em limit ${LIMITE}`
     const itens = await tx`
       select i.id, i.capacidade, i.cliente_id, i.tipo, i.erro_codigo as codigo, i.erro_texto as texto, i.recebido_em, x.conector_id
       from conexao_item i join conexao x on x.escritorio_id = i.escritorio_id and x.id = i.conexao_id
-      where i.situacao = 'morta' and (${conector}::text is null or x.conector_id = ${conector}) and (${cliente}::text is null or i.cliente_id = ${cliente}) order by i.ordem desc limit ${LIMITE}`
+      where i.situacao = 'morta' and (${conector}::text is null or x.conector_id = ${conector}) and (${cliente}::text is null or i.cliente_id = ${cliente}) and ${daCarteira('i.cliente_id')} order by i.ordem desc limit ${LIMITE}`
     const pedidos = await tx`
       select id, conector_id, capacidade, cliente_id, situacao, erro_codigo as codigo, erro_texto as texto, criado_em from conexao_execucao
-      where situacao in ('morta', 'em_duvida') and (${conector}::text is null or conector_id = ${conector}) and (${cliente}::text is null or cliente_id = ${cliente}) order by criado_em desc limit ${LIMITE}`
+      where situacao in ('morta', 'em_duvida') and (${conector}::text is null or conector_id = ${conector}) and (${cliente}::text is null or cliente_id = ${cliente}) and ${daCarteira('cliente_id')} order by criado_em desc limit ${LIMITE}`
     return [
       ...capturas.map((l) => ({ tipo: 'captura' as const, id: `captura:${l.conexao_id}:${l.capacidade}:${l.alvo}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.codigo as string, texto: l.texto as string, desde: null as Date | null, proxima_sondagem: l.proxima_em as Date })),
       ...itens.map((l) => ({ tipo: 'documento' as const, id: `documento:${l.id}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.codigo as string, texto: l.texto as string, desde: l.recebido_em as Date | null })),
@@ -75,6 +77,9 @@ export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: s
       cliente_id = l.cliente_id
       texto = 'um envio'
     } else throw naoAchou()
+    // Fora da carteira é como se não existisse: a transação desfaz.
+    const carteira = carteiraDe(ctx)
+    if (carteira && cliente_id && !carteira.includes(cliente_id)) throw naoAchou()
     await d.eventos.gravar(tx, ctx, { nome: 'rotina.reprocessar', ferramenta: 'rotina.reprocessar', nivel: 'executar', resultado: 'ok', texto: `${nomeDoAtor(ctx.ator)} mandou tentar de novo ${texto}`, cliente_id, resultado_ref: conexao_id, argumentos_resumo: { id: e.id, motivo: e.motivo ?? null } })
     return { id: e.id, situacao: 'na_fila' as const }
   })

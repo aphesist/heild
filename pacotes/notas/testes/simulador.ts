@@ -19,6 +19,8 @@ interface Fila {
   /** Quando a fila acabou (137, ou o fim dela): nova consulta só uma hora depois. */
   acabou_em: number | null
   bloqueada_ate: number
+  /** Hora de cada consulta por NSU: mais de 20 numa hora é consumo indevido. */
+  por_numero: number[]
 }
 
 /**
@@ -43,7 +45,7 @@ export async function simulador() {
   }
   const fila = (servico: 'nfe' | 'cte' | 'nfse', documento: string) => {
     const k = `${servico}:${documento}`
-    if (!filas.has(k)) filas.set(k, { docs: [], entregue: 0, acabou_em: null, bloqueada_ate: 0 })
+    if (!filas.has(k)) filas.set(k, { docs: [], entregue: 0, acabou_em: null, bloqueada_ate: 0, por_numero: [] })
     return filas.get(k)!
   }
   const titular = (p: PedidoRecebido) => /:([0-9A-Z]{14})$/.exec(p.certificado ?? '')?.[1] ?? null
@@ -60,7 +62,7 @@ export async function simulador() {
     if (servico === 'nfe') xmls.distDFeInt.add(pedido)
     const d = lerXml(pedido, 'pedido').distDFeInt
     const documento = (d.CNPJ ?? d.CPF) as string
-    const ult = Number(d.distNSU.ultNSU)
+    const ult = Number(d.distNSU?.ultNSU ?? 0)
     const f = fila(servico, documento)
     const agora = estado.agora().getTime()
     const maximo = f.docs.at(-1)?.nsu ?? 0
@@ -73,6 +75,12 @@ export async function simulador() {
     const indevido = () => {
       f.bloqueada_ate = agora + HORA
       return responder('656', 'Rejeicao: Consumo Indevido (Deve ser utilizado o ultNSU nas solicitacoes subsequentes. Tente apos 1 hora)', f.entregue)
+    }
+    if (d.consNSU) {
+      f.por_numero = [...f.por_numero.filter((t) => t > agora - HORA), agora]
+      if (agora < f.bloqueada_ate || f.por_numero.length > 20) return indevido()
+      const x = f.docs.find((y) => y.nsu === Number(d.consNSU.NSU))
+      return x ? responder('138', 'Documento localizado', x.nsu, `<loteDistDFeInt><docZip NSU="${nsu(x.nsu)}" schema="${x.tipo}">${zip(x.xml)}</docZip></loteDistDFeInt>`) : responder('137', 'Nenhum documento localizado', 0)
     }
     if (agora < f.bloqueada_ate || ult < f.entregue || (f.acabou_em !== null && agora < f.acabou_em + HORA)) return indevido()
     f.acabou_em = null

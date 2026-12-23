@@ -1,4 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Cofre, CofreRemoto, GuardaMemoria, KmsLocal } from '@heild/cofre'
@@ -7,11 +10,11 @@ import { extensaoConectores, politicasDoCofre } from '@heild/conectores'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas } from '@heild/notas'
 import { conectar, criarProcessos, FornecedorDemonstracao, PortaEventos, type Processos } from '@heild/processos'
-import { gerarA1 } from '../../pacotes/cofre/testes/a1.ts'
+import { AC_TESTE_PEM, gerarA1 } from '../../pacotes/cofre/testes/a1.ts'
 import { FORNECEDOR, procNFe } from '../../pacotes/notas/testes/documentos.ts'
 import { simulador, type Simulador } from '../../pacotes/notas/testes/simulador.ts'
 import { criarApp } from '../src/app.ts'
-import { guardaDoAmbiente } from '../src/cofre/ambiente.ts'
+import { autoridadesDoCofre, guardaDoAmbiente, papelDoAmbiente } from '../src/cofre/ambiente.ts'
 import { criarCofreInterno, criarCofrePublico } from '../src/cofre/app.ts'
 import { config } from '../src/config.ts'
 import { sqlAdmin, sqlApi } from '../src/banco/pg.ts'
@@ -25,7 +28,10 @@ import { entrar, ferramenta } from './ajuda.ts'
  */
 const ESC = 'esc-andrade'
 const CLIENTE = 'c2'
-const TOKEN = 'token-de-servico-do-teste-com-mais-de-32-caracteres'
+const TOKENS = { worker: 'token-do-worker-no-teste-com-mais-de-32-caracteres', api: 'token-da-api-no-teste-com-mais-de-32-caracteres' }
+/** Tudo o que os três processos HTTP escreveriam no log, no nível mais falante. */
+const registros: string[] = []
+const logs = { write: (linha: string) => void registros.push(linha) }
 const adm = sqlAdmin()
 let m: Simulador
 let worker: Processos
@@ -48,18 +54,18 @@ beforeAll(async () => {
   m = await simulador()
   const conectores = conectoresDeNotas()
   sqlCofre = conectar(config.pgApi, 4)
-  const cofre = new Cofre({ sql: sqlCofre, eventos: new PortaEventos({ send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never), kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), rede: m.rede })
-  publico = criarCofrePublico({ cofre, sql: sqlApi(), logs: false })
-  interno = criarCofreInterno({ cofre, token: TOKEN, logs: false })
+  const cofre = new Cofre({ sql: sqlCofre, eventos: new PortaEventos({ send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never), kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), autoridades: [AC_TESTE_PEM], rede: m.rede })
+  publico = criarCofrePublico({ cofre, sql: sqlApi(), logs })
+  interno = criarCofreInterno({ cofre, tokens: TOKENS, logs })
   await interno.listen({ port: 0, host: '127.0.0.1' })
-  const remoto = new CofreRemoto({ url: `http://127.0.0.1:${(interno.server.address() as AddressInfo).port}`, token: TOKEN })
-  const ext = extensaoConectores({ conectores, cofre: remoto, rede: m.rede, sem_agenda: true })
+  const remoto = new CofreRemoto({ url: `http://127.0.0.1:${(interno.server.address() as AddressInfo).port}`, token: TOKENS.worker })
+  const ext = extensaoConectores({ conectores, confirmados: 'todos', cofre: remoto, rede: m.rede, sem_agenda: true })
   worker = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, ...procedimentosDeNotas], extensoes: [extensaoIntegrantes(), ext, extensaoNotas({ conectores: () => ext.conectores })], conectores: ext.paraOMotor, filas: { esperaInicialSegundos: 1 } })
   await worker.iniciarWorkers({ intervalo: 0.5 })
   // Sem o relógio do pg-boss: o teste faz o papel do minuto que passa.
   agendar = () => ext.conectores.agendar()
   doApi = await ligarProcessos(sqlApi())
-  app = criarApp({ logs: false, processos: doApi, relogios: false })
+  app = criarApp({ logs, processos: doApi, relogios: false })
   token = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
   cnpj = normalizarCnpj((await adm`select documento from cliente where escritorio_id = ${ESC} and id = ${CLIENTE}`)[0]!.documento as string)!
 })
@@ -83,7 +89,7 @@ describe('E4A pela API', () => {
     for (const segredo of [...a1.segredos, a1.senha]) expect(d.body).not.toContain(segredo)
     const credencial_id = d.json().dados.id as string
 
-    const v = await ferramenta(app, token, 'credencial.vincular', { credencial_id, servicos_autorizados: ['captura'], termo_versao: 'v1' })
+    const v = await ferramenta(app, token, 'credencial.vincular', { credencial_id, servicos_autorizados: ['captura'], termo_versao: 'v1', outro_sistema: 'nao' })
     expect(v).toMatchObject({ status: 200, corpo: { dados: { situacao: 'ativa' } } })
     await esperar(async () => {
       await agendar()
@@ -132,15 +138,66 @@ describe('E4A pela API', () => {
     const usar = (autorizacao?: string) => interno.inject({ method: 'POST', url: '/interno/v1/usar', payload: { qualquer: 1 }, headers: autorizacao ? { authorization: autorizacao } : {} })
     expect((await usar()).statusCode).toBe(401)
     expect((await usar(`Bearer ${token}`)).statusCode).toBe(401)
-    expect((await usar(`Bearer ${TOKEN}`)).statusCode).toBe(400)
-    expect(() => criarCofreInterno({ cofre: null as never, token: 'curto', logs: false })).toThrow(/32/)
+    expect((await usar(`Bearer ${TOKENS.worker}`)).statusCode).toBe(400)
+    expect(() => criarCofreInterno({ cofre: null as never, tokens: { worker: 'curto' }, logs: false })).toThrow(/32/)
+    expect(() => criarCofreInterno({ cofre: null as never, tokens: { worker: TOKENS.api, api: TOKENS.api }, logs: false })).toThrow(/diferentes/)
   })
 
-  it('fora da máquina de desenvolvimento, só sobe com KMS e bucket', () => {
-    expect(() => guardaDoAmbiente({}, 'postgres://x@db.exemplo.supabase.co/postgres')).toThrow(/KMS/)
-    expect(() => guardaDoAmbiente({ HEILD_AMBIENTE: 'producao' }, 'postgres://x@127.0.0.1/heild')).toThrow(/KMS/)
-    expect(() => guardaDoAmbiente({ HEILD_COFRE_BUCKET: 'b' }, 'postgres://x@127.0.0.1/heild')).toThrow(/HEILD_AMBIENTE/)
+  it('a chave local só com a flag e o banco nesta máquina; fora disso, KMS, papel e cadeia da ICP-Brasil', () => {
+    const aqui = 'postgres://x@127.0.0.1/heild'
+    const pasta = mkdtempSync(path.join(tmpdir(), 'cofre-'))
+    const dev = { HEILD_COFRE_LOCAL: '1', HEILD_COFRE_PASTA: pasta }
+    for (const [env, url] of [[{}, aqui], [{ ...dev, NODE_ENV: 'production' }, aqui], [{ ...dev, HEILD_AMBIENTE: 'producao' }, aqui], [dev, 'postgres://x@db.exemplo.supabase.co/postgres']] as const) {
+      expect(() => guardaDoAmbiente(env, url)).toThrow(/KMS/)
+      expect(() => papelDoAmbiente(env, url)).toThrow(/HEILD_COFRE_PAPEL/)
+      expect(() => autoridadesDoCofre(env, url, 'deposito')).toThrow(/HEILD_ICP_CADEIA/)
+    }
+    expect(guardaDoAmbiente(dev, aqui)).toMatchObject({ kms: { nome: 'local' } })
+    expect([papelDoAmbiente(dev, aqui), autoridadesDoCofre(dev, aqui, 'os_dois')]).toEqual(['os_dois', 'dispensada'])
+    expect(() => guardaDoAmbiente({ HEILD_COFRE_BUCKET: 'b' }, aqui)).toThrow(/HEILD_AMBIENTE/)
     expect(guardaDoAmbiente({ HEILD_COFRE_BUCKET: 'b', HEILD_AMBIENTE: 'homologacao' }, 'postgres://x@db/heild')).toMatchObject({ kms: { nome: 'aws' }, guarda: { nome: 's3' } })
+    expect(papelDoAmbiente({ HEILD_COFRE_PAPEL: 'uso' }, 'postgres://x@db/heild')).toBe('uso')
+    expect(() => papelDoAmbiente({ ...dev, HEILD_COFRE_PAPEL: 'tudo' }, aqui)).toThrow(/deposito ou uso/)
+    const pem = path.join(pasta, 'icp.pem')
+    writeFileSync(pem, AC_TESTE_PEM)
+    expect(autoridadesDoCofre({ HEILD_ICP_CADEIA: pem }, 'postgres://x@db/heild', 'deposito')).toHaveLength(1)
+    rmSync(pasta, { recursive: true })
+  })
+
+  it('configuração torta do cofre não derruba a API: só o que depende dele responde o que falta', async () => {
+    const antes = { ...process.env }
+    Object.assign(process.env, { HEILD_ICP_CADEIA: '/nao/existe.pem', HEILD_COFRE_URL: 'nada', HEILD_COFRE_TOKEN: 'curto' })
+    const outra = await ligarProcessos(sqlApi())
+    const x = criarApp({ logs: false, processos: outra, relogios: false })
+    try {
+      expect((await ferramenta(x, token, 'conector.ver', {}, { chave: null })).status).toBe(200)
+      expect((await ferramenta(x, token, 'nota.listar_entradas', { cliente_id: CLIENTE }, { chave: null })).status).toBe(200)
+    } finally {
+      await x.close()
+      await desligarProcessos(outra)
+      for (const k of ['HEILD_ICP_CADEIA', 'HEILD_COFRE_URL', 'HEILD_COFRE_TOKEN']) if (antes[k] === undefined) delete process.env[k]
+        else process.env[k] = antes[k]
+    }
+  })
+
+  it('o segredo não vaza pelas portas HTTP: log, resposta e erro, no nível mais falante', async () => {
+    const a1 = gerarA1({ cnpj })
+    const corpo = { tipo: 'a1_cliente', cliente_id: CLIENTE, pfx_b64: a1.pfx.toString('base64'), senha: a1.senha }
+    const chave = 'k'.repeat(32)
+    const respostas = [
+      await depositar(corpo),
+      await depositar({ ...corpo, senha: `${a1.senha}-errada` }),
+      await depositar({ ...corpo, tipo: 'nada' }),
+      await publico.inject({ method: 'POST', url: `/cofre/v1/credenciais?senha=${a1.senha}`, payload: corpo }),
+      await interno.inject({ method: 'POST', url: '/interno/v1/usar', payload: { segredo: a1.senha }, headers: { authorization: `Bearer ${TOKENS.api}` } }),
+      await app.inject({ method: 'POST', url: `/v1/webhooks/nada/${chave}?t=1`, payload: '{}' }),
+      await app.inject({ method: 'GET', url: `/v1/webhooks/nada/${chave}` }),
+    ]
+    expect(respostas.map((r) => r.statusCode)).toEqual([201, 422, 400, 401, 400, 404, 404])
+    const tudo = [...registros, ...respostas.map((r) => r.body)].join('\n')
+    expect(registros.length).toBeGreaterThan(20)
+    expect(tudo).toContain('/v1/webhooks/nada/[chave]')
+    for (const x of [...a1.segredos, a1.senha, corpo.pfx_b64.slice(0, 200), TOKENS.worker, TOKENS.api, chave]) expect(tudo).not.toContain(x)
   })
 
   it('webhook de conector que não existe é 404, com corpo de qualquer tipo; as outras rotas seguem lendo JSON', async () => {

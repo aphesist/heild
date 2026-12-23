@@ -92,10 +92,18 @@ async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: 
     on conflict (escritorio_id, cliente_id, chave, tipo, sequencia) do nothing returning id`
   if (!novo) return { novo: false, ref: null }
   const nota = await aplicarEvento(tx, c.id, e.chave, e.modelo, e.tipo, e.registrado_em)
+  // A manifestação que ficou em dúvida (o envio caiu no meio) se resolve com o próprio evento: ele entrou.
+  const conclusiva = e.modelo === 'nfe' ? CONCLUSIVA[e.tipo] : undefined
+  if (conclusiva)
+    await tx`
+      update conexao_execucao set situacao = 'ok', pode_ter_saido = false, erro_codigo = null, erro_texto = null, terminado_em = ${f.agora()}, resposta = ${tx.json({ protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null, repetido: true })}
+      where conexao_id = ${item.conexao_id} and capacidade = 'nfe.manifestar' and chave = ${`${e.chave}:${conclusiva}`} and cliente_id = ${c.id} and situacao = 'em_duvida'`
   // Nota cancelada depois de capturada pode já estar escriturada: a linha do tempo mostra.
   if (nota && e.situacao) await f.evento({ nome: 'nota.cancelar', texto: `${NOME_DO_MODELO[e.modelo]} ${nota.numero ?? ''} de ${nota.emitente_nome ?? nota.emitente_documento ?? 'emitente'} foi ${e.situacao}`, cliente_id: c.id, setor: 'notas', resultado_ref: nota.id as string, argumentos_resumo: { nota_id: nota.id, chave: e.chave, tipo: e.tipo, competencia: nota.competencia, valor_centavos: Number(nota.valor_centavos) } })
   return { novo: true, ref: (nota?.id as string | undefined) ?? null }
 }
+
+const CONCLUSIVA: Record<string, string> = { '210200': 'confirmada', '210220': 'desconhecida', '210240': 'nao_realizada' }
 
 export const NOME_DO_MODELO = { nfe: 'NF-e', cte: 'CT-e', nfse: 'NFS-e' } as const
 

@@ -1,8 +1,9 @@
 import { Credenciais, REGUA_VENCIMENTO, type OpcoesRede, type UsoDoCofre } from '@heild/cofre'
 import { ErroRegra, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
-import { comEscritorio, FILAS_CONECTORES, traduzirErro, type Dependencias, type Enfileirar } from './base.ts'
+import { comEscritorio, ensaiado, FILAS_CONECTORES, traduzirErro, type Dependencias, type Enfileirar } from './base.ts'
 import { chaveDe, executarCaptura, processarPendentes, receberWebhook, type AlvoCaptura } from './captura.ts'
 import { chamar, executarPedido } from './chamada.ts'
+import { preencherLacuna } from './lacuna.ts'
 import * as conexoes from './conexoes.ts'
 import type { DefinicaoConector, PedidoChamada, PedidoWebhook, RespostaChamada } from './contrato.ts'
 import { listarParados, reprocessar } from './fila-morta.ts'
@@ -16,6 +17,8 @@ export interface OpcoesEstrutura {
   agora?: () => Date
   rede?: OpcoesRede
   registrar?: (d: Record<string, unknown>) => void
+  /** Conectores `a_confirmar` já ensaiados contra o serviço real. Padrão: nenhum. `todos` é para os testes. */
+  confirmados?: Iterable<string> | 'todos'
 }
 
 /** A estrutura comum dos conectores: tudo o que se faz com eles passa por aqui. */
@@ -28,7 +31,7 @@ export class Conectores {
       conectores.set(c.id, c)
     }
     const agora = o.agora ?? (() => new Date())
-    this.d = { sql: o.sql, eventos: o.eventos, cofre: o.cofre, conectores, enfileirar: o.enfileirar, agora, rede: o.rede ?? {}, credenciais: new Credenciais({ sql: o.sql, eventos: o.eventos, agora }), registrar: o.registrar ?? (() => undefined) }
+    this.d = { sql: o.sql, eventos: o.eventos, cofre: o.cofre, conectores, enfileirar: o.enfileirar, confirmados: o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados ?? []), agora, rede: o.rede ?? {}, credenciais: new Credenciais({ sql: o.sql, eventos: o.eventos, agora }), registrar: o.registrar ?? (() => undefined) }
   }
 
   get credenciais() {
@@ -48,6 +51,9 @@ export class Conectores {
   pedido(j: { escritorio_id: string; execucao_id: string }) {
     return executarPedido(this.d, j)
   }
+  lacuna(j: { escritorio_id: string; lacuna_id: string }) {
+    return preencherLacuna(this.d, j)
+  }
   webhook(conector: string, chave: string, p: PedidoWebhook) {
     return receberWebhook(this.d, conector, chave, p)
   }
@@ -60,12 +66,12 @@ export class Conectores {
   ver = (ctx: ContextoExec, f?: { conector?: string }) => conexoes.verConexoes(this.d, ctx, f)
   parados = (ctx: ContextoExec, f?: Parameters<typeof listarParados>[2]) => listarParados(this.d, ctx, f)
   reprocessar = (ctx: ContextoExec, e: Parameters<typeof reprocessar>[2]) => reprocessar(this.d, ctx, e)
-  definirCapturaDoCliente = (tx: Tx, e: Parameters<typeof conexoes.definirCapturaDoCliente>[2]) => conexoes.definirCapturaDoCliente(this.d, tx, e)
+  definirCaptura = (tx: Tx, e: Parameters<typeof conexoes.definirCaptura>[2]) => conexoes.definirCaptura(this.d, tx, e)
   ligarPelaCredencial = (escritorio_id: string, credencial_id: string) => conexoes.ligarPelaCredencial(this.d, escritorio_id, credencial_id)
   pausarPelaCredencial = (escritorio_id: string, credencial_id: string) => conexoes.pausarPelaCredencial(this.d, escritorio_id, credencial_id)
 
   /** Varredura de cada minuto: o que venceu vai para as filas. Não fala com ninguém de fora. */
-  async agendar(limite = 500): Promise<{ capturas: number; itens: number; pedidos: number }> {
+  async agendar(limite = 500): Promise<{ capturas: number; itens: number; pedidos: number; lacunas: number }> {
     const agora = this.d.agora()
     return this.d.sql.begin(async (t) => {
       const tx = t as unknown as Tx
@@ -73,11 +79,13 @@ export class Conectores {
       const capturas = await tx`select * from heild_interno.capturas_vencidas(${agora}, ${limite})`
       const itens = await tx`select * from heild_interno.itens_vencidos(${agora}, ${limite})`
       const pedidos = await tx`select * from heild_interno.pedidos_vencidos(${agora}, ${limite})`
+      const lacunas = await tx`select * from heild_interno.lacunas_vencidas(${agora}, ${limite})`
+      for (const l of lacunas) await this.d.enfileirar(tx, FILAS_CONECTORES.lacuna, { ...l }, { singleton: l.lacuna_id as string })
       for (const c of capturas) await this.d.enfileirar(tx, FILAS_CONECTORES.capturar, { ...c }, { singleton: chaveDe(c as unknown as AlvoCaptura) })
       for (const c of itens) await this.d.enfileirar(tx, FILAS_CONECTORES.processar, { ...c }, { singleton: chaveDe(c as unknown as AlvoCaptura) })
       for (const p of pedidos) await this.d.enfileirar(tx, FILAS_CONECTORES.pedido, { ...p }, { singleton: p.execucao_id as string })
-      return { capturas: capturas.length, itens: itens.length, pedidos: pedidos.length }
-    }) as Promise<{ capturas: number; itens: number; pedidos: number }>
+      return { capturas: capturas.length, itens: itens.length, pedidos: pedidos.length, lacunas: lacunas.length }
+    }) as Promise<{ capturas: number; itens: number; pedidos: number; lacunas: number }>
   }
 
   /** Uma vez por dia: validade das credenciais (30, 15 e 5 dias) e limpeza. */
@@ -99,8 +107,11 @@ export class Conectores {
     return { escritorios: escritorios.length }
   }
 
-  /** Grava o catálogo no banco (na subida do worker, com o dono do esquema). */
+  /** Grava o catálogo no banco (na subida do worker, com o dono do esquema) e solta o que só esperava o ensaio. */
   async publicar() {
+    const ensaiadas = [...this.d.conectores.values()].filter((c) => c.a_confirmar && ensaiado(this.d, c)).flatMap((c) => Object.keys(c.capacidades).map((k) => `${c.id}|${k}`))
+    // A captura de fila única ainda pergunta do outro sistema: a conferência é de novo na hora de rodar.
+    if (ensaiadas.length) await this.d.sql`select heild_interno.religar_ensaiadas(${this.d.agora()}, ${ensaiadas})`
     for (const c of this.d.conectores.values()) {
       const capacidades = Object.values(c.capacidades).map((k) => ({ nome: k.nome, tipo: k.tipo, nivel: k.nivel, descricao: k.descricao, servico: k.servico, irreversivel: Boolean(k.irreversivel), da_ciencia: Boolean(k.da_ciencia), custo: k.custo ?? null }))
       const linha = { id: c.id, nome: c.nome, familia: c.familia, perfil: c.perfil, versao_adaptador: c.versao_adaptador, versao_api_externa: c.versao_api_externa, setor: c.setor, credenciais_aceitas: c.credenciais_aceitas, modo_teste: c.modo_teste, risco_mudanca: c.risco_mudanca, escopo: c.escopo ?? 'escritorio', capacidades: this.d.sql.json(capacidades as never), publicado_em: new Date() }

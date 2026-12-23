@@ -1,3 +1,4 @@
+import type { PedidoPermitido } from '@heild/cofre/contrato'
 import { ErroConector, type ContextoConector, type ItemBruto, type PaginaCaptura } from '@heild/conectores'
 import { descomprimir, foraDoFormato, lerXml, texto, type No } from '../xml.ts'
 
@@ -21,10 +22,14 @@ const LEITURA = { 'content-type': 'application/soap+xml; charset=utf-8' }
 const CERTIFICADO = new Set(['280', '281', '282', '283', '284', '285', '286', '593'])
 const PARADO = new Set(['108', '109', '999'])
 
+/** O pedido com o certificado na conexão, como o cofre o confere. */
+export const comCertificado = (metodo: PedidoPermitido['metodo'], url: string, consulta?: string[]): PedidoPermitido => ({ metodo, url, ...(consulta ? { consulta } : {}), autenticacao: [{ forma: 'mtls' }] })
+export const pedidosDaDistribuicao = (s: ServicoDistribuicao) => [comCertificado('POST', s.url.producao), comCertificado('POST', s.url.teste)]
+
 /** Envelope SOAP 1.2, chamada com o certificado e o corpo da resposta já lido. */
 export async function chamarSoap(x: ContextoConector, p: { url: string; acao: string; corpo: string; sigla: string }): Promise<No> {
   const r = await x.http({
-    metodo: 'POST', url: p.url, autenticacao: [{ forma: 'mtls' }], cabecalhos: { ...LEITURA, 'content-type': `${LEITURA['content-type']}; action="${p.acao}"` },
+    metodo: 'POST', url: p.url, credencial: true, cabecalhos: { ...LEITURA, 'content-type': `${LEITURA['content-type']}; action="${p.acao}"` },
     corpo: `<?xml version="1.0" encoding="UTF-8"?><soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body>${p.corpo}</soap12:Body></soap12:Envelope>`,
   })
   const codigo_externo = `HTTP ${r.status}`
@@ -53,23 +58,41 @@ const nsu15 = (n: string) => n.padStart(15, '0')
 const semZeros = (n: string) => String(BigInt(n))
 const eNsu = (v: unknown): v is string => typeof v === 'string' && /^\d{1,15}$/.test(v)
 
-/** Uma página da distribuição: até 50 documentos depois do último NSU que já temos. */
-export async function distribuir(s: ServicoDistribuicao, documento: string, cursor: Record<string, unknown>, x: ContextoConector): Promise<PaginaCaptura> {
-  const ultimo = eNsu(cursor.ult_nsu) ? cursor.ult_nsu : '0'
+/** O órgão aceita 20 consultas por hora de cada CNPJ (NT 2014.002). A folga é para a captura do dia. */
+export const LACUNAS_POR_HORA = 18
+
+/** Pergunta à distribuição e devolve o retorno já lido, com o código. */
+async function perguntar(s: ServicoDistribuicao, documento: string, x: ContextoConector, pergunta: string): Promise<{ ret: No; cStat: string }> {
   const quem = documento.length === 11 ? `<CPF>${documento}</CPF>` : `<CNPJ>${documento}</CNPJ>`
-  const pedido = `<distDFeInt xmlns="${s.namespace}" versao="${s.versao}"><tpAmb>${x.ambiente === 'producao' ? 1 : 2}</tpAmb>${quem}<distNSU><ultNSU>${nsu15(ultimo)}</ultNSU></distNSU></distDFeInt>`
+  const pedido = `<distDFeInt xmlns="${s.namespace}" versao="${s.versao}"><tpAmb>${x.ambiente === 'producao' ? 1 : 2}</tpAmb>${quem}${pergunta}</distDFeInt>`
   const corpo = await chamarSoap(x, { url: s.url[x.ambiente], acao: `${s.wsdl}/${s.operacao}`, sigla: s.sigla, corpo: `<${s.operacao} xmlns="${s.wsdl}"><${s.dados}>${pedido}</${s.dados}></${s.operacao}>` })
   const ret = corpo[`${s.operacao}Response`]?.[`${s.operacao}Result`]?.retDistDFeInt as No | undefined
   const cStat = texto(ret?.cStat)
   if (!ret || !cStat) throw foraDoFormato(`A resposta da distribuição de ${s.sigla}`)
+  return { ret, cStat }
+}
+
+/** Um NSU só, para preencher o que passou sem ser lido. `null`: o órgão não tem (ou não guarda mais). */
+export async function buscarNsu(s: ServicoDistribuicao, documento: string, nsu: number, x: ContextoConector): Promise<ItemBruto | null> {
+  const { ret, cStat } = await perguntar(s, documento, x, `<consNSU><NSU>${nsu15(String(nsu))}</NSU></consNSU>`)
+  if (cStat === '137') return null
+  if (cStat !== '138') throw recusaDaSefaz(cStat, texto(ret.xMotivo), x)
+  const d = ((ret.loteDistDFeInt?.docZip ?? []) as No[])[0]
+  return d ? itemDe(d, s.sigla) : null
+}
+
+/** Uma página da distribuição: até 50 documentos depois do último NSU que já temos. */
+export async function distribuir(s: ServicoDistribuicao, documento: string, cursor: Record<string, unknown>, x: ContextoConector): Promise<PaginaCaptura> {
+  const ultimo = eNsu(cursor.ult_nsu) ? cursor.ult_nsu : '0'
+  const { ret, cStat } = await perguntar(s, documento, x, `<distNSU><ultNSU>${nsu15(ultimo)}</ultNSU></distNSU>`)
 
   const informado = eNsu(ret.ultNSU) ? semZeros(ret.ultNSU) : null
   const maximo = eNsu(ret.maxNSU) ? semZeros(ret.maxNSU) : null
   const adiante = informado !== null && BigInt(informado) > BigInt(ultimo)
   if (cStat === '656' && adiante) {
-    // O órgão diz onde a fila está para ele: outro sistema usou este CNPJ. O trecho pulado fica anotado.
+    // O órgão diz onde a fila está para ele: alguém leu este trecho e não fomos nós, ou a resposta se perdeu.
     const base = recusaDaSefaz(cStat, null, x)
-    throw new ErroConector(base.codigo, base.message, { codigo_externo: cStat, tentar_de_novo_em: base.tentar_de_novo_em, cursor: { ...cursor, ult_nsu: informado, ...(ultimo === '0' ? {} : { lacuna: { de: String(BigInt(ultimo) + 1n), ate: informado } }) } })
+    throw new ErroConector(base.codigo, base.message, { codigo_externo: cStat, tentar_de_novo_em: base.tentar_de_novo_em, andou: { cursor: { ...cursor, ult_nsu: informado }, de: Number(ultimo) + 1, ate: Number(informado) } })
   }
   if (cStat !== '137' && cStat !== '138') throw recusaDaSefaz(cStat, texto(ret.xMotivo), x)
 

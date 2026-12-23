@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
-import { CreateAliasCommand, CreateKeyCommand, DecryptCommand, DescribeKeyCommand, GenerateDataKeyCommand, KMSClient, NotFoundException, ScheduleKeyDeletionCommand } from '@aws-sdk/client-kms'
+import { CreateAliasCommand, CreateKeyCommand, DecryptCommand, DescribeKeyCommand, EnableKeyRotationCommand, GenerateDataKeyCommand, KMSClient, NotFoundException, ScheduleKeyDeletionCommand } from '@aws-sdk/client-kms'
 
 /** Contexto de cifra: vai autenticado. Cifrado de uma credencial não abre com o contexto de outra. */
 export type ContextoCifra = Readonly<{ escritorio_id: string; credencial_id: string }>
@@ -14,7 +14,13 @@ export interface Kms {
   garantirChave(escritorio_id: string): Promise<string>
   gerarChaveDeDados(chave_id: string, contexto: ContextoCifra): Promise<{ clara: Buffer; cifrada: Buffer }>
   decifrarChaveDeDados(chave_id: string, cifrada: Buffer, contexto: ContextoCifra): Promise<Buffer>
-  /** Saída do escritório (06 12.6). No KMS da nuvem, agenda; não é imediata. */
+}
+
+/**
+ * Saída do escritório (06 12.6): destruir a chave dele. De propósito fora do `Kms`: o cofre não tem
+ * este método nem, na nuvem, esta permissão. Roda com o papel de administração, por uma pessoa.
+ */
+export interface AdministracaoDeChaves {
   destruirChave(escritorio_id: string): Promise<void>
 }
 
@@ -24,17 +30,18 @@ const aad = (chave_id: string, c: ContextoCifra) => Buffer.from(JSON.stringify([
  * KMS de desenvolvimento e teste: deriva a chave de cada escritório de uma mestra na memória. NÃO
  * serve para produção (a mestra fica no processo); o serviço recusa subir com ele fora do ambiente local.
  */
-export class KmsLocal implements Kms {
+export class KmsLocal implements Kms, AdministracaoDeChaves {
   readonly nome = 'local'
-  private readonly mestra: Buffer
+  /** `#`: não aparece em log, em `JSON.stringify` nem em `util.inspect`. */
+  readonly #mestra: Buffer
   private readonly destruidas = new Set<string>()
   constructor(mestra: Buffer = randomBytes(32)) {
     if (mestra.length !== 32) throw new Error('A chave mestra local tem de ter 32 bytes.')
-    this.mestra = Buffer.from(mestra)
+    this.#mestra = Buffer.from(mestra)
   }
   private chave(chave_id: string) {
     if (this.destruidas.has(chave_id)) throw new Error('Chave destruída.')
-    return Buffer.from(hkdfSync('sha256', this.mestra, 'heild-cofre', chave_id, 32))
+    return Buffer.from(hkdfSync('sha256', this.#mestra, 'heild-cofre', chave_id, 32))
   }
   garantirChave(escritorio_id: string) {
     return Promise.resolve(`local/${escritorio_id}`)
@@ -56,10 +63,23 @@ export class KmsLocal implements Kms {
   }
 }
 
+const apelidoDe = (ambiente: string, escritorio_id: string) => `alias/heild-${ambiente}-${escritorio_id.replaceAll(/[^A-Za-z0-9/_-]/g, '_')}`
+
+/** A chave de dados vem em claro na resposta da biblioteca: copia e apaga a dela. */
+function tomar(claro: Uint8Array | undefined): Buffer {
+  if (!claro?.length) throw new Error('O KMS não devolveu a chave de dados.')
+  const meu = Buffer.from(claro)
+  claro.fill(0)
+  return meu
+}
+
 /**
- * AWS KMS (STACK 9). Uma chave simétrica por escritório, achada pelo apelido
+ * AWS KMS (STACK 9). Uma chave simétrica por escritório, com troca anual ligada, achada pelo apelido
  * `alias/heild-<ambiente>-<escritorio>`. As credenciais da AWS vêm do papel da máquina, nunca de
- * arquivo. A permissão do cofre: GenerateDataKey e Decrypt com o contexto de cifra obrigatório.
+ * arquivo. Permissões, com o contexto de cifra obrigatório:
+ *  - quem recebe: DescribeKey, CreateKey, EnableKeyRotation, CreateAlias e GenerateDataKey;
+ *  - quem usa: DescribeKey, Decrypt e GenerateDataKey (o refresh token que gira é regravado).
+ * Nenhum dos dois tem ScheduleKeyDeletion nem DisableKey.
  */
 export class KmsAws implements Kms {
   readonly nome = 'aws'
@@ -70,13 +90,10 @@ export class KmsAws implements Kms {
     this.ambiente = o.ambiente
     this.cliente = o.cliente ?? new KMSClient({ region: o.regiao ?? 'sa-east-1' })
   }
-  private apelido(escritorio_id: string) {
-    return `alias/heild-${this.ambiente}-${escritorio_id.replaceAll(/[^A-Za-z0-9/_-]/g, '_')}`
-  }
   async garantirChave(escritorio_id: string) {
     const guardada = this.conhecidas.get(escritorio_id)
     if (guardada) return guardada
-    const apelido = this.apelido(escritorio_id)
+    const apelido = apelidoDe(this.ambiente, escritorio_id)
     let arn: string | undefined
     try {
       arn = (await this.cliente.send(new DescribeKeyCommand({ KeyId: apelido }))).KeyMetadata?.Arn
@@ -86,6 +103,8 @@ export class KmsAws implements Kms {
         new CreateKeyCommand({ Description: `Cofre da Heild (${this.ambiente})`, KeyUsage: 'ENCRYPT_DECRYPT', KeySpec: 'SYMMETRIC_DEFAULT', Tags: [{ TagKey: 'heild:escritorio', TagValue: escritorio_id }, { TagKey: 'heild:ambiente', TagValue: this.ambiente }] }),
       )
       arn = nova.KeyMetadata?.Arn
+      // Antes do apelido: chave sem troca automática nunca chega a ser usada.
+      await this.cliente.send(new EnableKeyRotationCommand({ KeyId: arn }))
       await this.cliente.send(new CreateAliasCommand({ AliasName: apelido, TargetKeyId: arn }))
     }
     if (!arn) throw new Error('O KMS não devolveu a chave do escritório.')
@@ -94,15 +113,25 @@ export class KmsAws implements Kms {
   }
   async gerarChaveDeDados(chave_id: string, contexto: ContextoCifra) {
     const r = await this.cliente.send(new GenerateDataKeyCommand({ KeyId: chave_id, KeySpec: 'AES_256', EncryptionContext: { ...contexto } }))
-    return { clara: Buffer.from(r.Plaintext!), cifrada: Buffer.from(r.CiphertextBlob!) }
+    return { clara: tomar(r.Plaintext), cifrada: Buffer.from(r.CiphertextBlob!) }
   }
   async decifrarChaveDeDados(chave_id: string, cifrada: Buffer, contexto: ContextoCifra) {
     const r = await this.cliente.send(new DecryptCommand({ KeyId: chave_id, CiphertextBlob: cifrada, EncryptionContext: { ...contexto } }))
-    return Buffer.from(r.Plaintext!)
+    return tomar(r.Plaintext)
+  }
+}
+
+/** Destrói a chave de um escritório: agenda, com 30 dias para voltar atrás. Usa o papel de administração. */
+export class AdministracaoAws implements AdministracaoDeChaves {
+  private readonly cliente: KMSClient
+  private readonly ambiente: string
+  constructor(o: { ambiente: string; cliente: KMSClient }) {
+    this.ambiente = o.ambiente
+    this.cliente = o.cliente
   }
   async destruirChave(escritorio_id: string) {
-    const chave = await this.garantirChave(escritorio_id)
-    await this.cliente.send(new ScheduleKeyDeletionCommand({ KeyId: chave, PendingWindowInDays: 30 }))
-    this.conhecidas.delete(escritorio_id)
+    // Apagar pelo apelido não é aceito: acha a chave, e não cria nenhuma.
+    const { KeyMetadata } = await this.cliente.send(new DescribeKeyCommand({ KeyId: apelidoDe(this.ambiente, escritorio_id) }))
+    await this.cliente.send(new ScheduleKeyDeletionCommand({ KeyId: KeyMetadata!.Arn, PendingWindowInDays: 30 }))
   }
 }

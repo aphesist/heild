@@ -3,6 +3,7 @@ import { consulta, definirConector, ErroConector, type Capacidade } from '@heild
 import { foraDoFormato } from '../xml.ts'
 
 const HOST = 'gateway.apiserpro.serpro.gov.br'
+const BASES = ['consulta-cnpj-df/v2', 'consulta-cnpj-df-trial/v2'] as const
 const TABELA = 'serpro:consulta-cnpj:2026'
 /** Preço da primeira faixa de consumo, em centavos: o pior caso, que é o que o teto deve reservar. */
 const PERFIS = { basica: 65.91, qsa: 86.83, empresa: 117.17 } as const
@@ -53,10 +54,11 @@ const perfil = (nome: keyof typeof PERFIS, descricao: string): [string, Capacida
   `cnpj.${nome}`,
   consulta({
     nome: `cnpj.${nome}`, nivel: 'A$', descricao, servico: 'consultas', credencial: ['token_api'], custo: { centavos: PERFIS[nome], tabela_ref: `${TABELA}:${nome}` }, cache_segundos: 30 * 86_400, tempo_ms: 30_000,
+    pedidos: BASES.map((b) => ({ metodo: 'GET' as const, url: `https://${HOST}/${b}/${nome}/{cnpj}`, autenticacao: [{ forma: 'oauth2_cliente' as const, url_token: `https://${HOST}/token` }] })),
     entrada: z.object({ cnpj: z.string().regex(/^[0-9A-Z]{12}\d{2}$/) }).strict(), saida: CadastroCnpj,
     executar: async (e, x) => {
-      const base = x.ambiente === 'producao' ? 'consulta-cnpj-df/v2' : 'consulta-cnpj-df-trial/v2'
-      const r = await x.http({ metodo: 'GET', url: `https://${HOST}/${base}/${nome}/${e.cnpj}`, cabecalhos: { accept: 'application/json' }, autenticacao: [{ forma: 'oauth2_cliente', url_token: `https://${HOST}/token` }] })
+      const base = BASES[x.ambiente === 'producao' ? 0 : 1]
+      const r = await x.http({ metodo: 'GET', url: `https://${HOST}/${base}/${nome}/${e.cnpj}`, cabecalhos: { accept: 'application/json' }, credencial: true })
       const codigo_externo = `HTTP ${r.status}`
       if (r.status === 404) return vazio(e.cnpj)
       if (r.status === 401 || r.status === 403) throw new ErroConector('CREDENCIAL', 'O SERPRO recusou a chave de acesso.', { codigo_externo })
@@ -77,6 +79,6 @@ const perfil = (nome: keyof typeof PERFIS, descricao: string): [string, Capacida
 /** Consulta CNPJ do SERPRO: paga por consulta, com cache de 30 dias e teto. */
 export const conectorSerproCnpj = definirConector({
   id: 'serpro_cnpj', nome: 'Consulta CNPJ (SERPRO)', familia: 'governo_federal', perfil: 'nacional', versao_adaptador: '1.0.0', versao_api_externa: 'consulta-cnpj-df v2', setor: 'legalizacao',
-  hosts: [HOST], hosts_teste: [HOST], credenciais_aceitas: ['token_api'], modo_teste: 'sandbox', risco_mudanca: 'baixo', teto_padrao_centavos: 10_000,
+  a_confirmar: 'o formato da resposta e os preços do contrato SERPRO não foram conferidos', hosts: [HOST], hosts_teste: [HOST], credenciais_aceitas: ['token_api'], modo_teste: 'sandbox', risco_mudanca: 'baixo', teto_padrao_centavos: 10_000,
   capacidades: Object.fromEntries([perfil('basica', 'Cadastro do CNPJ'), perfil('qsa', 'Cadastro com o quadro de sócios'), perfil('empresa', 'Cadastro completo com sócios e vínculos')]),
 })

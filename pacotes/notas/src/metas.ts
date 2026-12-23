@@ -11,5 +11,6 @@ export const metasNotas: Ferramenta[] = [
   f('nota.obter', 'ler'),
   f('perfil_captura.obter', 'ler'),
   f('captura.saude', 'ler'),
-  f('cadastro.consultar_cnpj', 'ler', { setor: 'geral' }),
+  // Pode custar: integrante de leitura não gasta o dinheiro do escritório.
+  f('cadastro.consultar_cnpj', 'executar', { setor: 'geral' }),
 ]

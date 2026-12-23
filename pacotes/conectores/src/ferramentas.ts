@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ServicoAutorizado, TipoCredencial } from '@heild/cofre'
+import { carteiraDe, OutroSistema, ServicoAutorizado, TipoCredencial } from '@heild/cofre'
 import { definirFerramenta, ErroPermissao, metadadosDoCatalogo, type ContextoExec, type DefinicaoFerramenta, type Envelope } from '@heild/processos'
 import { comEscritorio, mesDe } from './base.ts'
 import { ErroConector } from './contrato.ts'
@@ -26,12 +26,15 @@ const doApp = (ctx: ContextoExec, nome: string) => {
 
 /** As ferramentas de Configurações, Conectores, e as do certificado no app do cliente. `c` só existe na execução. */
 export function ferramentasDosConectores(c: () => Conectores): DefinicaoFerramenta[] {
-  const definir = <E extends z.ZodObject>(nome: string, descricao_modelo: string, entrada: E, executar: (e: z.infer<E>, ctx: ContextoExec) => Promise<Envelope>, o: { mcp?: boolean } = {}) =>
-    definirFerramenta({ nome, versao: 1, descricao_modelo, entrada, meta: metasConectores.find((m) => m.nome === nome) ?? metadadosDoCatalogo(nome)!, exposta_mcp: o.mcp ?? false, recorte: 'geral', executar: (e, ctx) => comErroDeConector(() => executar(e as z.infer<E>, ctx)) }) as unknown as DefinicaoFerramenta
+  const definir = <E extends z.ZodObject>(nome: string, descricao_modelo: string, entrada: E, executar: (e: z.infer<E>, ctx: ContextoExec) => Promise<Envelope>, o: { mcp?: boolean; alvo?: (e: z.infer<E>, ctx: ContextoExec) => Promise<{ cliente_id: string | null }> } = {}) =>
+    definirFerramenta({ nome, versao: 1, descricao_modelo, entrada, meta: metasConectores.find((m) => m.nome === nome) ?? metadadosDoCatalogo(nome)!, exposta_mcp: o.mcp ?? false, recorte: 'geral', ...(o.alvo ? { alvo: (e: z.infer<E>, ctx: ContextoExec) => o.alvo!(e, ctx) } : {}), executar: (e, ctx) => comErroDeConector(() => executar(e as z.infer<E>, ctx)) }) as unknown as DefinicaoFerramenta
+
+  /** O cliente da credencial é o alvo: quem trabalha por carteira só mexe nas dos clientes dele. */
+  const daCredencial = async (e: { credencial_id: string }, ctx: ContextoExec) => ({ cliente_id: await comEscritorio(c().d.sql, ctx.escritorio_id, async (tx) => ((await tx`select cliente_id from credencial where id = ${e.credencial_id}`)[0]?.cliente_id as string | null | undefined) ?? null) })
 
   const Conexao = { conector: NomeConector, conexao_id: Id.optional() }
   const Configuracao = z.record(z.string().max(60), z.unknown())
-  const Vincular = z.object({ credencial_id: Id, servicos_autorizados: z.array(ServicoAutorizado).min(1).max(10), termo_versao: z.string().min(1).max(40), compartilhada_com: z.array(z.string().max(80)).max(20).optional() }).strict()
+  const Vincular = z.object({ credencial_id: Id, servicos_autorizados: z.array(ServicoAutorizado).min(1).max(10), termo_versao: z.string().min(1).max(40), compartilhada_com: z.array(z.string().max(80)).max(20).optional(), outro_sistema: OutroSistema.optional() }).strict()
 
   return [
     definir('conector.ver', 'Conectores do escritório: situação, saúde, custo do mês contra o teto e o que está parado esperando uma pessoa.', z.object({ conector: NomeConector.optional() }).strict(), async (e, ctx) => ok({ ...(await c().ver(ctx, e)), parados: await c().parados(ctx, e) }), { mcp: true }),
@@ -42,17 +45,17 @@ export function ferramentasDosConectores(c: () => Conectores): DefinicaoFerramen
     definir('conector.teto', 'Teto de gasto do mês, de um conector ou do escritório inteiro (sem `conector`). Em 80% avisa; em 100% as chamadas automáticas param.', z.object({ conector: NomeConector.optional(), conexao_id: Id.optional(), teto_centavos: z.number().int().min(0).max(100_000_000).nullable() }).strict(), async (e, ctx) => ok(await c().mudarTeto(ctx, e))),
     definir('rotina.reprocessar', 'Tenta de novo o que parou (captura, documento ou envio), pelo id que `conector.ver` lista em `parados`.', z.object({ id: z.string().min(3).max(300), confirmo_que_nao_saiu: z.boolean().optional(), motivo: z.string().min(3).max(300).optional() }).strict(), async (e, ctx) => ok(await c().reprocessar(ctx, e))),
 
-    definir('credencial.listar', 'Credenciais do escritório e dos clientes: titular, validade, situação e serviços autorizados. Nunca o segredo.', z.object({ cliente_id: Id.optional(), tipo: TipoCredencial.optional(), situacao: z.enum(['a_vincular', 'ativa', 'vencida', 'revogada', 'substituida']).optional(), limite: z.number().int().min(1).max(100).optional(), depois_de: Id.optional() }).strict(), async (e, ctx) => ok(await c().credenciais.listar(ctx, e)), { mcp: true }),
-    definir('credencial.usar', 'A trilha de uso de uma credencial: quem usou, para quê, quando e com que resultado. Não usa nem mostra o segredo.', z.object({ credencial_id: Id, limite: z.number().int().min(1).max(100).optional(), antes_de: z.number().int().positive().optional() }).strict(), async (e, ctx) => ok(await c().credenciais.usos(ctx, e.credencial_id, e)), { mcp: true }),
-    definir('credencial.vincular', 'Aceita o termo de uma credencial que já está no cofre e liga o que ela permite.', Vincular, async (e, ctx) => ok(await c().credenciais.vincular(ctx, e))),
-    definir('credencial.rotacionar', 'Troca a credencial ativa pela nova que já está no cofre. A antiga deixa de valer na hora.', Vincular, async (e, ctx) => ok(await c().credenciais.vincular(ctx, { ...e, ferramenta: 'credencial.rotacionar' }))),
-    definir('credencial.revogar', 'Revoga de vez. O que dependia dela para; o histórico de uso fica.', z.object({ credencial_id: Id, motivo: z.string().min(3).max(300) }).strict(), async (e, ctx) => ok(await c().credenciais.revogar(ctx, e))),
+    definir('credencial.listar', 'Credenciais do escritório e dos clientes: titular, validade, situação e serviços autorizados. Nunca o segredo.', z.object({ cliente_id: Id.optional(), tipo: TipoCredencial.optional(), situacao: z.enum(['a_vincular', 'ativa', 'vencida', 'revogada', 'substituida']).optional(), limite: z.number().int().min(1).max(100).optional(), depois_de: Id.optional() }).strict(), async (e, ctx) => ok(await c().credenciais.listar(ctx, e)), { mcp: true, alvo: async (e) => ({ cliente_id: e.cliente_id ?? null }) }),
+    definir('credencial.usar', 'A trilha de uso de uma credencial: quem usou, para quê, quando e com que resultado. Não usa nem mostra o segredo.', z.object({ credencial_id: Id, limite: z.number().int().min(1).max(100).optional(), antes_de: z.number().int().positive().optional() }).strict(), async (e, ctx) => ok(await c().credenciais.usos(ctx, e.credencial_id, e)), { mcp: true, alvo: daCredencial }),
+    definir('credencial.vincular', 'Aceita o termo de uma credencial que já está no cofre e liga o que ela permite. `outro_sistema` diz se outro programa já busca as notas deste CNPJ: só com "nao" a captura de NF-e e CT-e liga sozinha.', Vincular, async (e, ctx) => ok(await c().credenciais.vincular(ctx, e)), { alvo: daCredencial }),
+    definir('credencial.rotacionar', 'Troca a credencial ativa pela nova que já está no cofre. A antiga deixa de valer na hora e fica guardada até a nova funcionar uma vez.', Vincular, async (e, ctx) => ok(await c().credenciais.vincular(ctx, { ...e, ferramenta: 'credencial.rotacionar' })), { alvo: daCredencial }),
+    definir('credencial.revogar', 'Revoga de vez. O que dependia dela para; o histórico de uso fica.', z.object({ credencial_id: Id, motivo: z.string().min(3).max(300) }).strict(), async (e, ctx) => ok(await c().credenciais.revogar(ctx, e)), { alvo: daCredencial }),
 
     definir('credencial.listar_minhas', 'O certificado da empresa do cliente: validade, serviços autorizados e situação.', z.object({}).strict(), async (_e, ctx) => {
       doApp(ctx, 'credencial.listar_minhas')
       return ok(await c().credenciais.listar(ctx, {}))
     }),
-    definir('credencial.vincular_minha', 'O cliente aceita o termo do certificado que enviou e escolhe os serviços.', z.object({ credencial_id: Id, servicos_autorizados: z.array(z.enum(['captura', 'manifestacao_ciencia', 'emissao', 'consultas'])).min(1).max(4), termo_versao: z.string().min(1).max(40) }).strict(), async (e, ctx) => {
+    definir('credencial.vincular_minha', 'O cliente aceita o termo do certificado que enviou e escolhe os serviços.', z.object({ credencial_id: Id, servicos_autorizados: z.array(z.enum(['captura', 'manifestacao_ciencia', 'emissao', 'consultas'])).min(1).max(4), termo_versao: z.string().min(1).max(40), outro_sistema: OutroSistema.optional() }).strict(), async (e, ctx) => {
       doApp(ctx, 'credencial.vincular_minha')
       return ok(await c().credenciais.vincular(ctx, { ...e, ferramenta: 'credencial.vincular_minha' }))
     }),
@@ -63,10 +66,11 @@ export function ferramentasDosConectores(c: () => Conectores): DefinicaoFerramen
 
     definir('consumo.por_cliente', 'Quanto os conectores pagos custaram no mês, por cliente e por conector.', z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), conector: NomeConector.optional() }).strict(), async (e, ctx) => {
       const mes = e.mes ?? mesDe(c().d.agora())
+      const carteira = carteiraDe(ctx)
       const linhas = await comEscritorio(c().d.sql, ctx.escritorio_id, (tx) => tx`
         select nullif(k.cliente_id, '') as cliente_id, c.nome as cliente, k.conector_id as conector, sum(k.chamadas)::int as chamadas, sum(k.centavos)::float8 as centavos
         from conexao_consumo k left join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id
-        where k.mes = ${mes} and (${e.conector ?? null}::text is null or k.conector_id = ${e.conector ?? null})
+        where k.mes = ${mes} and (${e.conector ?? null}::text is null or k.conector_id = ${e.conector ?? null}) and (${carteira}::text[] is null or k.cliente_id = any(${carteira}))
         group by 1, 2, 3 having sum(k.chamadas) > 0 order by 5 desc, 1 limit 500`)
       return ok({ mes, linhas: linhas.map((l) => ({ ...l })) })
     }, { mcp: true }),

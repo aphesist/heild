@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { atenderUso, ErroCofre, tokenDeServicoConfere, type Cofre, type Deposito } from '@heild/cofre'
+import { atenderUso, ErroCofre, chamadorDoToken, conferirTokens, type Chamador, type Cofre, type Deposito } from '@heild/cofre'
 import { envelopeParaHttp, ErroHeild, ErroPermissao, type ContextoExec } from '@heild/processos'
 import { abrirSessao, verificarToken } from '../auth/sessao.ts'
 import { config } from '../config.ts'
@@ -9,9 +9,10 @@ import { ErroApi, erroDeEntrada } from '../executor/erro.ts'
 import { consumir, LIMITES } from '../limites.ts'
 
 /**
- * O processo do cofre (STACK 9; ARQUITETURA 3), com duas portas:
+ * O processo do cofre (STACK 9; ARQUITETURA 3), com duas portas,
+ * que na nuvem são dois processos:
  *  - a pública só RECEBE: o app manda o certificado e a senha direto aqui, sem passar pela API;
- *  - a interna só USA: o worker pede uma operação, com o token de serviço. Nunca é publicada.
+ *  - a interna só USA: o worker pede uma operação, com o token do processo dele, que diz o que ele pode pedir. Nunca é publicada.
  * Nenhuma das duas devolve segredo, e nenhum corpo vai para o log.
  */
 const b64 = (max: number) => z.base64().min(4).max(max)
@@ -22,10 +23,17 @@ const EntradaDeposito = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.enum(['token_api', 'oauth', 'chave_nuvem']), destino: z.string().min(1).max(40), campos: z.record(z.string().max(40), z.string().min(1).max(20_000)), valido_ate: z.iso.datetime({ offset: true }).optional() }).strict(),
 ])
 
-const LOG = { level: config.logs, redact: ['req.headers.authorization'] }
+/** `true` (padrão) escreve na saída do processo; os testes passam um destino para ler tudo o que sairia. */
+export type Logs = boolean | { write: (linha: string) => void }
+/** O log guarda o caminho, nunca a consulta do endereço: há quem mande a senha ali por engano. */
+const caminho = (url: string) => url.split('?')[0]!
+const LOG = { level: config.logs, redact: ['req.headers.authorization'], serializers: { req: (r: { method: string; url: string; ip?: string }) => ({ method: r.method, url: caminho(r.url), remoteAddress: r.ip }) } }
+const semRota = (app: FastifyInstance) => app.setNotFoundHandler((_req, rep) => rep.code(404).send({ codigo: 'NAO_ENCONTRADO', mensagem: 'Este endereço não existe.' }))
+const registro = (logs: Logs | undefined) => (logs === false ? false : typeof logs === 'object' ? { ...LOG, level: 'trace', stream: logs } : LOG)
 
-export function criarCofrePublico(o: { cofre: Cofre; sql: Sql; logs?: boolean }): FastifyInstance {
-  const app = Fastify({ logger: o.logs === false ? false : LOG, bodyLimit: 256 * 1024, requestTimeout: config.tempoPedidoMs, connectionTimeout: config.tempoPedidoMs })
+export function criarCofrePublico(o: { cofre: Cofre; sql: Sql; logs?: Logs }): FastifyInstance {
+  const app = Fastify({ logger: registro(o.logs), bodyLimit: 256 * 1024, requestTimeout: config.tempoPedidoMs, connectionTimeout: config.tempoPedidoMs })
+  semRota(app)
   app.addHook('onRequest', async (req, rep) => {
     rep.header('X-Content-Type-Options', 'nosniff').header('Cache-Control', 'no-store')
     const origem = req.headers.origin
@@ -68,10 +76,11 @@ export function criarCofrePublico(o: { cofre: Cofre; sql: Sql; logs?: boolean })
   return app
 }
 
-export function criarCofreInterno(o: { cofre: Cofre; token: string; logs?: boolean }): FastifyInstance {
-  if (o.token.length < 32) throw new Error('HEILD_COFRE_TOKEN precisa de pelo menos 32 caracteres.')
+export function criarCofreInterno(o: { cofre: Pick<Cofre, 'usar'>; tokens: Partial<Record<Chamador['nome'], string>>; logs?: Logs }): FastifyInstance {
+  conferirTokens(o.tokens)
   // O pedido mais longo é o de um órgão lento (120 s); o corpo maior, o de um XML assinado em base64.
-  const app = Fastify({ logger: o.logs === false ? false : LOG, bodyLimit: 8 * 1024 * 1024, requestTimeout: 135_000 })
+  const app = Fastify({ logger: registro(o.logs), bodyLimit: 8 * 1024 * 1024, requestTimeout: 135_000 })
+  semRota(app)
   app.setErrorHandler((e: Error & { statusCode?: number }, req, rep) => {
     req.log.warn({ erro: e.name }, 'pedido interno recusado')
     return rep.code(e.statusCode && e.statusCode < 500 ? e.statusCode : 500).send({ codigo: 'COFRE_INDISPONIVEL', mensagem: 'O cofre não conseguiu atender o pedido.' })
@@ -80,10 +89,10 @@ export function criarCofreInterno(o: { cofre: Cofre; token: string; logs?: boole
   app.post('/interno/v1/usar', {
     // Antes de ler o corpo: sem o token, nada é lido.
     onRequest: async (req, rep) => {
-      if (!tokenDeServicoConfere(req.headers.authorization, o.token)) return rep.code(401).send({ codigo: 'SERVICO_NAO_AUTORIZADO', mensagem: 'Token de serviço inválido.' })
+      if (!chamadorDoToken(req.headers.authorization, o.tokens)) return rep.code(401).send({ codigo: 'SERVICO_NAO_AUTORIZADO', mensagem: 'Token de serviço inválido.' })
     },
   }, async (req, rep) => {
-    const r = await atenderUso(o.cofre, req.body)
+    const r = await atenderUso(o.cofre, req.body, chamadorDoToken(req.headers.authorization, o.tokens)!)
     return rep.code(r.status).send(r.corpo)
   })
   return app

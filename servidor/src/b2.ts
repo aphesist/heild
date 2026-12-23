@@ -53,7 +53,8 @@ export const operacoesDeProcesso = new Set(ligacao.ferramentas.map((f) => f.nome
 export type ProcessosDaApi = Processos & { conectores: Conectores; fecharConectores: () => Promise<void> }
 
 export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<ProcessosDaApi> {
-  // Os conectores comparam datas, e a conexão da API as devolve como texto: eles têm a deles, pequena.
+  // As leituras de Notas formatam datas, e a conexão da API as devolve como texto: elas têm a delas,
+  // pequena. As travas (validade, prazo, posse) não dependem disto: aceitam as duas formas.
   const sqlConectores = conectarB2(comTls(url), 4)
   const conectores = extensaoConectores({ conectores: conectoresDeNotas(), sql: sqlConectores })
   const p = await criarProcessos({

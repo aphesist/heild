@@ -1,0 +1,305 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { comEscritorio, type ContextoExec } from '@heild/processos'
+import { captura, definirConector, politicaDe, type ErroConector } from '../src/index.ts'
+import type { PedidoRecebido, RespostaSimulada } from '../../cofre/testes/a1.ts'
+import { alvoDe, cartao, comA1, comPago, cursor, fila_unica, incerto, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
+
+/** Os achados da revisão de segurança que moram na estrutura de conectores (tabela em BE-E4A.md). */
+let m: Mundo
+let a: Ambiente
+let s: Semente
+let admin: ContextoExec
+
+beforeAll(async () => {
+  m = await mundo()
+  a = await montar(m, { conectores: [fila_unica, orgao, pago] })
+})
+afterAll(async () => {
+  await a.parar()
+  await m.fechar()
+})
+beforeEach(async () => {
+  s = await semear(a.sql)
+  admin = await pessoa(a.sql, s.esc, 'u-admin', 'tela')
+  a.relogio.adiantado = 0
+  m.limpar()
+})
+const codigo = (p: Promise<unknown>) => p.then(() => 'passou', (e) => (e as ErroConector).codigo)
+
+/** A fila do órgão: uma só por CNPJ, anda para quem pedir, e recusa quem vier com número velho. */
+function orgaoComFila(total: number, o: { guardados?: (n: number) => boolean } = {}) {
+  let entregue = 0
+  const f = {
+    por: 10,
+    /** Outro sistema leu até aqui. */
+    outroLeu: (n: number) => void (entregue = n),
+    total: (n: number) => void (total = n),
+    interferir: null as ((p: PedidoRecebido) => RespostaSimulada | null) | null,
+  }
+  m.estado.responder = (p) => {
+    const r = f.interferir?.(p)
+    if (r) return r
+    const u = new URL(p.caminho, 'https://x')
+    if (u.pathname.startsWith('/numero/')) {
+      const n = Number(u.pathname.split('/')[2])
+      return n <= total && (o.guardados?.(n) ?? true) ? {} : { status: 404 }
+    }
+    const de = Number(u.searchParams.get('de'))
+    if (de < entregue) return respostaJson({ docs: [], ultimo: entregue }, { status: 429 })
+    const docs = Array.from({ length: Math.min(f.por, total - de) }, (_, i) => de + i + 1)
+    entregue = de + docs.length
+    return respostaJson({ docs, ultimo: entregue })
+  }
+  return f
+}
+const numeros = async () => (await a.sql`select id_externo::int as n from conexao_item where escritorio_id = ${s.esc} order by 1`).map((l) => l.n as number)
+const ate = (n: number, de = 1) => Array.from({ length: n - de + 1 }, (_, i) => de + i)
+const lacunas = () => a.sql`select id, de::int as de, ate::int as ate, proximo::int as proximo, motivo, situacao, achados, em_dia_ate from conexao_lacuna where escritorio_id = ${s.esc} order by criado_em`
+/** Roda as lacunas abertas até fecharem, adiantando o relógio como as horas passariam. */
+async function preencherTudo(rodadas = 40) {
+  for (let i = 0; i < rodadas; i++) {
+    const abertas = (await lacunas()).filter((l) => l.situacao === 'aberta')
+    if (!abertas.length) return
+    for (const l of abertas) await a.c.lacuna({ escritorio_id: s.esc, lacuna_id: l.id })
+    a.relogio.passar(3601)
+  }
+  throw new Error('A lacuna não fechou.')
+}
+
+describe('4. nada do que passou pela fila do órgão se perde', () => {
+  it('uma página nossa que caiu no caminho vira lacuna e é buscada número por número, sem parar a captura', async () => {
+    await comA1(a, s, admin, { outro_sistema: 'nao' })
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    const f = orgaoComFila(30)
+    expect(await a.c.capturar(k)).toMatchObject({ situacao: 'ok', novos: 10 })
+    // O órgão entregou a página e a conexão caiu antes de ela chegar.
+    f.interferir = (p) => (p.caminho.startsWith('/fila') ? (f.outroLeu(20), (f.interferir = null), { derrubar: true }) : null)
+    expect(await a.c.capturar(k)).toMatchObject({ situacao: 'falhou' })
+    a.relogio.passar(61)
+    expect(await a.c.capturar(k)).toMatchObject({ situacao: 'esperando', codigo: 'LIMITE_EXTERNO' })
+    expect(await lacunas()).toMatchObject([{ de: 11, ate: 20, motivo: 'pagina_perdida', situacao: 'aberta', em_dia_ate: expect.any(Date) }])
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', cursor: { n: 20 }, pagina_em_voo: false })
+    // A captura do dia segue pela frente enquanto a lacuna é preenchida por trás.
+    a.relogio.passar(3601)
+    expect(await a.c.capturar(k)).toMatchObject({ situacao: 'ok', novos: 10 })
+    expect((await a.c.agendar()).lacunas).toBeGreaterThanOrEqual(1)
+    await preencherTudo()
+    expect(await numeros()).toEqual(ate(30))
+    expect(await lacunas()).toMatchObject([{ situacao: 'fechada', achados: 10 }])
+    expect((await a.sql`select nome from evento where escritorio_id = ${s.esc} and nome like 'conector.lacuna.%' order by seq`).map((e) => e.nome)).toEqual(['conector.lacuna.abrir', 'conector.lacuna.fechar'])
+  })
+
+  it('o worker que perdeu a posse com a página na mão, seguido do 656, também não perde nada', async () => {
+    await comA1(a, s, admin, { outro_sistema: 'nao' })
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    const f = orgaoComFila(20)
+    await a.c.capturar(k)
+    f.interferir = () => ((f.interferir = null), f.outroLeu(20), respostaJson({ docs: ate(20, 11), ultimo: 20 }, { atraso_ms: 400 }))
+    const lenta = a.c.capturar(k)
+    await new Promise((r) => setTimeout(r, 200))
+    // O prazo dela venceu e a varredura entregou o cursor a outro worker.
+    await a.sql`update conexao_cursor set execucao_id = null, em_execucao_ate = null where escritorio_id = ${s.esc}`
+    const outra = a.c.capturar(k)
+    expect((await lenta).situacao).toBe('ocupada')
+    expect(await outra).toMatchObject({ situacao: 'esperando', codigo: 'LIMITE_EXTERNO' })
+    expect(await numeros()).toEqual(ate(10))
+    expect(await lacunas()).toMatchObject([{ de: 11, ate: 20, motivo: 'pagina_perdida' }])
+    await preencherTudo()
+    expect(await numeros()).toEqual(ate(20))
+  })
+
+  it('sem página nossa no ar é outro sistema: para, abre a pendência e não pula nada até alguém escolher', async () => {
+    await comA1(a, s, admin, { outro_sistema: 'nao' })
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    const f = orgaoComFila(30)
+    await a.c.capturar(k)
+    f.outroLeu(25)
+    a.relogio.passar(3601)
+    expect(await a.c.capturar(k)).toMatchObject({ situacao: 'pausada' })
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'pausado', motivo: 'outro_sistema', cursor: { n: 10 }, cursor_do_orgao: { cursor: { n: 25 }, de: 11, ate: 25 } })
+    expect(await lacunas()).toHaveLength(0)
+    expect(await a.sql`select titulo from notificacao where escritorio_id = ${s.esc} and id like '%captura-parada:%'`).toHaveLength(1)
+    // Trocar o certificado não responde a pergunta.
+    await comA1(a, s, admin, { outro_sistema: 'nao' })
+    expect((await cursor(a.sql, k)).situacao).toBe('pausado')
+    const ligar = (outro_sistema?: 'nao' | 'convive') => comEscritorio(a.sql, s.esc, (tx) => a.c.definirCaptura(tx, { escritorio_id: s.esc, cliente_id: s.cliente, conector: 'fila', capacidade: 'leitura', ativa: true, ...(outro_sistema ? { outro_sistema } : {}) }))
+    expect(await codigo(ligar())).toBe('OUTRO_SISTEMA')
+    expect(await ligar('convive')).toBe(true)
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', convivencia: 'compartilhada', cursor: { n: 25 }, cursor_do_orgao: null })
+    a.relogio.passar(3601)
+    expect(await a.c.capturar(k)).toMatchObject({ situacao: 'ok', novos: 5 })
+    // Daqui em diante, o que o outro levar vira lacuna sem parar de novo.
+    f.total(40)
+    f.outroLeu(38)
+    a.relogio.passar(3601)
+    expect(await a.c.capturar(k)).toMatchObject({ situacao: 'esperando' })
+    a.relogio.passar(3601)
+    await a.c.capturar(k)
+    await preencherTudo()
+    expect(await numeros()).toEqual(ate(40))
+    expect((await lacunas()).map((l) => [l.de, l.ate, l.motivo])).toEqual([[11, 25, 'outro_sistema'], [31, 38, 'outro_sistema']])
+  })
+
+  it('a lacuna respeita o limite do órgão, espera quando ele recusa e segura a captura junto', async () => {
+    await comA1(a, s, admin, { outro_sistema: 'nao' })
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    const f = orgaoComFila(60)
+    f.por = 1
+    await a.c.capturar(k)
+    f.outroLeu(50)
+    a.relogio.passar(3601)
+    await a.c.capturar(k)
+    await comEscritorio(a.sql, s.esc, (tx) => a.c.definirCaptura(tx, { escritorio_id: s.esc, cliente_id: s.cliente, conector: 'fila', capacidade: 'leitura', ativa: true, outro_sistema: 'convive' }))
+    a.relogio.passar(3601)
+    const [l] = await lacunas()
+    const j = { escritorio_id: s.esc, lacuna_id: l!.id as string }
+    m.limpar()
+    // 18 por hora, nunca mais, do mais novo para o mais velho.
+    expect(await a.c.lacuna(j)).toMatchObject({ situacao: 'aberta', consultados: 18, codigo: 'LIMITE_EXTERNO' })
+    expect(await a.c.lacuna(j)).toMatchObject({ consultados: 0, codigo: 'LIMITE_EXTERNO' })
+    expect(m.pedidos().map((p) => Number(p.caminho.split('/').pop()))).toEqual(ate(50, 33).reverse())
+    // O nosso próprio limite não segura a captura do dia.
+    expect((await cursor(a.sql, k)).nao_antes_de.getTime()).toBeLessThan(a.relogio.agora().getTime())
+    // O 656 na lacuna é bloqueio do CNPJ: a captura também espera a hora passar.
+    a.relogio.passar(3601)
+    f.interferir = () => respostaJson({}, { status: 429 })
+    const r = await a.c.lacuna(j)
+    expect(r).toMatchObject({ situacao: 'aberta', consultados: 0, codigo: 'LIMITE_EXTERNO' })
+    expect((await cursor(a.sql, k)).nao_antes_de).toEqual(r.proxima_em)
+    m.limpar()
+    expect((await a.c.capturar(k)).situacao).toBe('esperando')
+    expect(m.pedidos()).toHaveLength(0)
+    // Fora do ar: espera e volta ao mesmo número.
+    a.relogio.passar(3601)
+    f.interferir = () => ({ status: 503 })
+    expect(await a.c.lacuna(j)).toMatchObject({ situacao: 'aberta', codigo: 'INDISPONIVEL' })
+    f.interferir = null
+    expect((await lacunas())[0]!.proximo).toBe(32)
+  })
+
+  it('o que já saiu do prazo do órgão encerra a busca, e o que já temos não é pedido', async () => {
+    await comA1(a, s, admin, { outro_sistema: 'nao' })
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    orgaoComFila(5_000, { guardados: (n) => n > 4_990 })
+    await a.sql`insert into conexao_lacuna (escritorio_id, conexao_id, capacidade, alvo, cliente_id, de, ate, proximo, motivo, proxima_em) values (${s.esc}, ${k.conexao_id}, 'leitura', ${s.cliente}, ${s.cliente}, 1, 5000, 5000, 'outro_sistema', now())`
+    await a.sql`insert into conexao_item (escritorio_id, id, conexao_id, capacidade, alvo, cliente_id, id_externo, tipo, conteudo_gz, hash_sha256, metadados, recebido_em, proxima_em)
+      select ${s.esc}, ${s.esc} || n, ${k.conexao_id}, 'leitura', ${s.cliente}, ${s.cliente}, n::text, 'doc', '', 'x', '{}', now(), now() from generate_series(4995, 4999) n`
+    await preencherTudo()
+    expect(await lacunas()).toMatchObject([{ situacao: 'expirada', achados: 5 }])
+    // 5000, 4994 a 4991 e os 50 vazios que provam o fim do prazo.
+    expect(m.pedidos()).toHaveLength(55)
+    expect(await numeros()).toEqual(ate(5_000, 4_991))
+  })
+})
+
+describe('4. a pergunta sobre outro sistema', () => {
+  it('só o "não" liga; "sim", "não sei" e o silêncio deixam parada com a explicação, e a pessoa resolve', async () => {
+    for (const outro_sistema of ['sim', 'nao_sei', undefined] as const) {
+      const e = await semear(a.sql)
+      const adm = await pessoa(a.sql, e.esc, 'u-admin', 'tela')
+      await comA1(a, e, adm, { outro_sistema })
+      const k = await alvoDe(a.sql, e, e.cliente, 'leitura')
+      expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'pausado', motivo: 'outro_sistema', convivencia: null })
+      // O conector que não tem fila única liga do mesmo jeito.
+      expect((await cursor(a.sql, await alvoDe(a.sql, e))).situacao).toBe('ativo')
+      expect(await a.c.capturar(k)).toMatchObject({ situacao: 'pausada' })
+      expect(m.pedidos()).toHaveLength(0)
+      expect(await a.sql`select 1 from notificacao where escritorio_id = ${e.esc} and id like '%outro-sistema:%'`).toHaveLength(1)
+      await comEscritorio(a.sql, e.esc, (tx) => a.c.definirCaptura(tx, { escritorio_id: e.esc, cliente_id: e.cliente, conector: 'fila', capacidade: 'leitura', ativa: true, outro_sistema: 'nao' }))
+      expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', convivencia: 'exclusiva' })
+    }
+  })
+
+  it('a resposta "não" que chega depois, no certificado novo, também liga', async () => {
+    await comA1(a, s, admin)
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    expect((await cursor(a.sql, k)).situacao).toBe('pausado')
+    await comA1(a, s, admin, { outro_sistema: 'nao' })
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', convivencia: 'exclusiva' })
+  })
+})
+
+describe('formato sem fonte oficial', () => {
+  it('nasce desligado e responde o que falta; a confirmação na configuração solta o que esperava', async () => {
+    const antes = await montar(m, { conectores: [incerto], confirmados: [] })
+    const depois = await montar(m, { conectores: [incerto], confirmados: ['incerto'] })
+    try {
+      await comA1(antes, s, admin)
+      const k = await alvoDe(a.sql, s)
+      expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'pausado', motivo: 'ensaio' })
+      expect(await antes.c.capturar(k)).toMatchObject({ situacao: 'pausada', codigo: 'AGUARDANDO_ENSAIO' })
+      expect(await codigo(antes.c.chamar({ escritorio_id: s.esc, conector: 'incerto', capacidade: 'espiar', entrada: { url: 'https://orgao.gov.teste/docs' } }))).toBe('AGUARDANDO_ENSAIO')
+      expect(await codigo(comEscritorio(a.sql, s.esc, (tx) => antes.c.definirCaptura(tx, { escritorio_id: s.esc, cliente_id: s.cliente, conector: 'incerto', capacidade: 'documentos', ativa: true })))).toBe('AGUARDANDO_ENSAIO')
+      expect(m.pedidos()).toHaveLength(0)
+      // Ativo no banco não basta: a porta é conferida na hora de falar com o órgão.
+      await a.sql`update conexao_cursor set situacao = 'ativo', motivo = null where escritorio_id = ${s.esc}`
+      expect(await antes.c.capturar(k)).toMatchObject({ situacao: 'pausada', codigo: 'AGUARDANDO_ENSAIO' })
+      await antes.c.publicar()
+      expect((await cursor(a.sql, k)).situacao).toBe('pausado')
+      await depois.c.publicar()
+      expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', motivo: null })
+      // Cada um destes dois tem o seu cofre de memória.
+      await comA1(depois, s, admin)
+      m.estado.responder = () => respostaJson({ docs: [], ultimo: 0, ha_mais: false })
+      expect((await depois.c.capturar(k)).situacao).toBe('ok')
+    } finally {
+      await Promise.all([antes.parar(), depois.parar()])
+    }
+  })
+})
+
+describe('1 e 8. o que o conector declara é o que o cofre aceita', () => {
+  it('pedido fora do declarado não sai, nem do próprio conector', async () => {
+    const torto = definirConector({ ...pago, capacidades: { ...pago.capacidades, consultar: { ...pago.capacidades.consultar!, pedidos: [{ metodo: 'GET', url: 'https://api.pago.teste/outra', autenticacao: [{ forma: 'bearer' }] }] } as never } })
+    const x = await montar(m, { conectores: [torto] })
+    try {
+      await comPago(x, s, admin)
+      m.limpar()
+      expect(await codigo(x.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'consultar', entrada: { doc: '1' } }))).toBe('ENTRADA_INVALIDA')
+      expect(m.pedidos()).toHaveLength(0)
+    } finally {
+      await x.parar()
+    }
+  })
+
+  it('o que não tem volta ou dá ciência não se define sem cartão', () => {
+    const { cartao: _, ...sem } = pago.capacidades.transmitir!
+    expect(() => definirConector({ ...pago, capacidades: { ...pago.capacidades, transmitir: sem as never } })).toThrow(/cartão|cartao/)
+    expect(politicaDe(pago).capacidades.transmitir).toMatchObject({ servico: 'transmissao', cartao: { ferramenta: 'teste.transmitir' } })
+    expect(() => definirConector({ ...orgao, capacidades: { documentos: captura({ ...orgao.capacidades.documentos, pedidos: [{ metodo: 'GET', url: 'https://fora.exemplo/', autenticacao: [{ forma: 'mtls' }] }] } as never) } })).toThrow(/hosts/)
+  })
+
+  it('o cartão usado fica na execução e na trilha da credencial', async () => {
+    const { id } = await comPago(a, s, admin)
+    m.estado.responder = () => respostaJson({ recibo: 'r' })
+    const cartao_id = await cartao(a.sql, s.esc, { ferramenta: 'teste.transmitir', argumentos: { id: 't9' } })
+    await a.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'transmitir', entrada: { id: 't9' }, cartao_id })
+    expect(await a.sql`select cartao_id from credencial_uso where escritorio_id = ${s.esc} and conector_id = 'pago' and capacidade = 'transmitir'`).toEqual([expect.objectContaining({ cartao_id })])
+    expect(id).toBeTruthy()
+  })
+})
+
+describe('11. quem trabalha por carteira só alcança os clientes dela', () => {
+  it('credencial, fila morta e consumo de outro cliente não aparecem nem se mexem', async () => {
+    const l = await semear(a.sql, { carteira_ligada: true })
+    await a.sql`insert into cliente (escritorio_id, id, tipo, codigo, documento, nome, estado_ciclo, estado_ciclo_desde, regime) values (${l.esc}, 'c-2', 'pj', '002', '11222333000181', 'Mercado Dois', 'ativo', '2024-01-01', 'simples')`
+    await a.sql`insert into carteira_cliente (escritorio_id, usuario_id, cliente_id) values (${l.esc}, 'u-ana', 'c-1')`
+    const chefe = await pessoa(a.sql, l.esc, 'u-admin', 'tela')
+    await comA1(a, l, chefe)
+    const deles = await comA1(a, l, chefe, { cliente_id: 'c-2', cnpj: '11222333000181' })
+    await a.sql`update conexao_cursor set situacao = 'morta', motivo = null, ultima_falha_codigo = 'INDISPONIVEL', ultima_falha_texto = 'x' where escritorio_id = ${l.esc} and capacidade = 'documentos'`
+    await a.sql`insert into conexao_consumo (escritorio_id, conexao_id, conector_id, cliente_id, mes, chamadas, centavos) select ${l.esc}, x.id, 'orgao', c, to_char(now(), 'YYYY-MM'), 1, 5 from conexao x, unnest(array['c-1', 'c-2']) c where x.escritorio_id = ${l.esc} and x.conector_id = 'orgao'`
+    const ana = await pessoa(a.sql, l.esc, 'u-ana', 'tela')
+    ;(ana.ator as { perfil: { excecoes: object[] } }).perfil.excecoes.push({ tela: 'config.conectores', efeito: 'liberar', nivel_max: 'executar' })
+    const chamar = (ctx: ContextoExec, nome: string, e: object) => a.registro.chamar(ctx, nome, e) as Promise<{ resultado: string; codigo?: string; dados?: any }>
+    expect((await a.c.parados(chefe)).map((p) => p.cliente_id).sort()).toEqual(['c-1', 'c-2'])
+    expect((await a.c.parados(ana)).map((p) => p.cliente_id)).toEqual(['c-1'])
+    const alheia = (await a.c.parados(chefe)).find((p) => p.cliente_id === 'c-2')!
+    expect(await codigo(a.c.reprocessar(ana, { id: alheia.id }))).toBe('NAO_ENCONTRADO')
+    expect((await cursor(a.sql, await alvoDe(a.sql, l, 'c-2'))).situacao).toBe('morta')
+    for (const [nome, e] of [['credencial.vincular', { servicos_autorizados: ['captura'], termo_versao: 'v1' }], ['credencial.revogar', { motivo: 'teste' }]] as const) expect(await chamar(ana, nome, { credencial_id: deles.id, ...e })).toMatchObject({ resultado: 'erro', codigo: 'NAO_ENCONTRADO' })
+    expect((await chamar(ana, 'credencial.listar', {})).dados.itens.map((c: any) => c.cliente_id)).toEqual(['c-1'])
+    expect((await chamar(ana, 'consumo.por_cliente', {})).dados.linhas.map((c: any) => c.cliente_id)).toEqual(['c-1'])
+    expect((await chamar(chefe, 'consumo.por_cliente', {})).dados.linhas).toHaveLength(2)
+  })
+})

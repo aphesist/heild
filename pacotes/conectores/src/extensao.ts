@@ -16,9 +16,22 @@ export interface OpcoesExtensaoConectores {
   rede?: OpcoesRede
   agora?: () => Date
   registrar?: (d: Record<string, unknown>) => void
+  /** Conectores já ensaiados contra o serviço real. Padrão: `HEILD_CONECTORES_CONFIRMADOS` (ids separados por vírgula). */
+  confirmados?: Iterable<string> | 'todos'
   /** Testes: sem o relógio do pg-boss, quem agenda é o teste. */
   sem_agenda?: boolean
 }
+
+/** Lista de autoridades ilegível não derruba a API nem o worker: avisa, e segue só com as raízes do Node. */
+function redeOuPadrao(): OpcoesRede {
+  try {
+    return redeDoAmbiente()
+  } catch (e) {
+    console.error(`[conectores] HEILD_ICP_CADEIA não pôde ser lida: ${(e as Error).message}`)
+    return {}
+  }
+}
+const confirmadosDoAmbiente = () => (process.env.HEILD_CONECTORES_CONFIRMADOS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 
 export interface ExtensaoConectores extends ExtensaoProcessos {
   /** Disponível depois do `criarProcessos`. */
@@ -41,7 +54,7 @@ export function extensaoConectores(o: OpcoesExtensaoConectores): ExtensaoConecto
     // `short`: um pedido igual já esperando na fila basta. O grupo divide os workers entre escritórios.
     const enfileirar: Enfileirar = (tx, fila, dados, x) =>
       b.boss.send(fila, dados, { db: bossNaTransacao(tx), group: { id: (dados as { escritorio_id: string }).escritorio_id }, ...(x?.singleton ? { singletonKey: x.singleton } : {}), ...(x?.depois ? { startAfter: x.depois } : {}) })
-    montada = new Conectores({ sql: o.sql ?? b.sql, eventos: b.eventos, conectores: o.conectores, cofre: o.cofre ?? cofreDoAmbiente(), rede: o.rede ?? redeDoAmbiente(), agora: o.agora, registrar: o.registrar, enfileirar })
+    montada = new Conectores({ sql: o.sql ?? b.sql, eventos: b.eventos, conectores: o.conectores, cofre: o.cofre ?? cofreDoAmbiente(), rede: o.rede ?? redeOuPadrao(), agora: o.agora, registrar: o.registrar, confirmados: o.confirmados ?? confirmadosDoAmbiente(), enfileirar })
   }
   const reagir = (evento: string, f: (c: Conectores, escritorio_id: string, credencial_id: string) => Promise<unknown>): ObservadorEvento => ({
     evento,
@@ -75,6 +88,7 @@ export function extensaoConectores(o: OpcoesExtensaoConectores): ExtensaoConecto
         [FILAS_CONECTORES.ronda, { expireInSeconds: 1800, retryLimit: 3, retryDelay: 300 }],
         [FILAS_CONECTORES.capturar, { expireInSeconds: 3600, ...comum }],
         [FILAS_CONECTORES.processar, { expireInSeconds: 600, ...comum }],
+        [FILAS_CONECTORES.lacuna, { expireInSeconds: 1500, ...comum }],
         [FILAS_CONECTORES.pedido, { expireInSeconds: 300, ...comum }],
       ]
       for (const [nome, opcoes] of filas) {
@@ -96,6 +110,7 @@ export function extensaoConectores(o: OpcoesExtensaoConectores): ExtensaoConecto
       await trabalhar(FILAS_CONECTORES.ronda, 1, undefined, () => c.ronda())
       await trabalhar<AlvoCaptura>(FILAS_CONECTORES.capturar, 8, 3, (a) => c.capturar(a))
       await trabalhar<AlvoCaptura>(FILAS_CONECTORES.processar, 4, 2, (a) => c.processar(a))
+      await trabalhar<{ escritorio_id: string; lacuna_id: string }>(FILAS_CONECTORES.lacuna, 2, 1, (j) => c.lacuna(j))
       await trabalhar<{ escritorio_id: string; execucao_id: string }>(FILAS_CONECTORES.pedido, 4, 2, (j) => c.pedido(j))
     },
   }

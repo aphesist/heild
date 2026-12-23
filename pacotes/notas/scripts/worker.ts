@@ -4,7 +4,9 @@
  * Uso: npm run worker -w @heild/notas   (DATABASE_URL padrão: o banco `heild` da API local)
  *
  * Sem HEILD_COFRE_URL e HEILD_COFRE_TOKEN, nenhuma chamada a órgão sai daqui: toda captura precisa
- * do certificado, e só o cofre o usa. Em produção, HEILD_ICP_CADEIA aponta para as raízes da ICP-Brasil.
+ * do certificado, e só o cofre o usa. O token é o do worker (no cofre, HEILD_COFRE_TOKEN_WORKER).
+ * CT-e, NFS-e e SERPRO só andam com o id em HEILD_CONECTORES_CONFIRMADOS, depois do ensaio.
+ * Em produção, HEILD_ICP_CADEIA aponta para as raízes da ICP-Brasil.
  */
 import { extensaoConectores } from '@heild/conectores'
 import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'

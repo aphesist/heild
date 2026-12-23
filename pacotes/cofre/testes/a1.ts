@@ -33,6 +33,10 @@ function certificado(o: { cn: string; emissor?: { cert: forge.pki.Certificate; c
 export const AC_TESTE = certificado({ cn: 'AC TESTE HEILD', extensoes: [{ name: 'basicConstraints', cA: true }, { name: 'keyUsage', keyCertSign: true, cRLSign: true }] })
 export const AC_TESTE_PEM = pki.certificateToPem(AC_TESTE.cert)
 
+/** A AC impostora: mesmo nome da boa, outra chave. É como sai um certificado feito em casa com o CNPJ alheio. */
+let impostora: ReturnType<typeof certificado> | null = null
+const acImpostora = () => (impostora ??= certificado({ cn: 'AC TESTE HEILD', extensoes: [{ name: 'basicConstraints', cA: true }, { name: 'keyUsage', keyCertSign: true, cRLSign: true }] }))
+
 export interface A1DeTeste {
   pfx: Buffer
   senha: string
@@ -40,17 +44,18 @@ export interface A1DeTeste {
   segredos: string[]
 }
 
-export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date; algoritmo?: '3des' | 'aes256'; sem_icp?: boolean; senha?: string }): A1DeTeste {
+export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date; algoritmo?: '3des' | 'aes256'; sem_icp?: boolean; senha?: string; impostor?: boolean; iteracoes?: number }): A1DeTeste {
+  const ac = o.impostor ? acImpostora() : AC_TESTE
   const senha = o.senha ?? `senha-secreta-${Math.random().toString(36).slice(2, 10)}`
   const san = asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, [OTHER('2.16.76.1.3.4', '01011980111111111110000000000000000000000000000SSPSP'), OTHER('2.16.76.1.3.3', o.cnpj)])
   const t = certificado({
     cn: o.sem_icp ? 'servidor qualquer' : `${o.nome ?? 'EMPRESA DE TESTE LTDA'}:${o.cnpj}`,
-    emissor: AC_TESTE,
+    emissor: ac,
     de: o.de,
     ate: o.ate,
     extensoes: [{ name: 'keyUsage', digitalSignature: true, nonRepudiation: true, keyEncipherment: true }, { name: 'extKeyUsage', clientAuth: true, emailProtection: true }, ...(o.sem_icp ? [] : [{ id: '2.5.29.17', value: san }])],
   })
-  const p12 = forge.pkcs12.toPkcs12Asn1(t.chave, [t.cert, AC_TESTE.cert], senha, { algorithm: o.algoritmo ?? '3des' })
+  const p12 = forge.pkcs12.toPkcs12Asn1(t.chave, [t.cert, ac.cert], senha, { algorithm: o.algoritmo ?? '3des', ...(o.iteracoes ? { count: o.iteracoes } : {}) })
   const pem = pki.privateKeyToPem(t.chave)
   const miolo = pem.split('\n').filter((l) => !l.startsWith('-') && l.trim().length > 20).map((l) => l.trim())
   // As primeiras linhas são o módulo RSA, que é público e viaja no certificado: segredo é daí para a frente.

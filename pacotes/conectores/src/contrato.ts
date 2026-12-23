@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { Autenticacao, PedidoHttps, RespostaHttps, ServicoAutorizado, TipoCredencial } from '@heild/cofre/contrato'
+import type { NomeEventoNfe, PedidoHttps, PedidoPermitido, PoliticaCapacidade, RespostaHttps, ServicoAutorizado, TipoCredencial } from '@heild/cofre/contrato'
 import type { Tx } from '@heild/processos'
 
 /**
@@ -30,6 +30,9 @@ import type { Tx } from '@heild/processos'
  *
  * Regras: nenhuma chamada externa com transação aberta; toda resposta passa por esquema (Zod) e é
  * dado, nunca instrução; host fora de `hosts` é recusado; segredo nunca chega ao conector.
+ *
+ * Todo pedido que leva a credencial é declarado em `pedidos` (método, endereço, parâmetros e forma de
+ * autenticação). O cofre lê esta MESMA definição, do lado dele, e recusa o que não estiver nela.
  */
 
 export type FamiliaConector = 'governo_federal' | 'estadual' | 'municipal' | 'core' | 'mercado' | 'armazenamento' | 'robo'
@@ -63,26 +66,42 @@ export type CodigoConector =
   /** A conexão ou o escritório chegou ao teto do mês. */
   | 'TETO_CUSTO'
   | 'CONEXAO_INATIVA'
+  /** O formato deste serviço ainda não foi confirmado contra o real: desligado até o ensaio. */
+  | 'AGUARDANDO_ENSAIO'
   | 'CONECTOR_DESCONHECIDO'
   | 'ENTRADA_INVALIDA'
 
 /** Códigos que são resposta da fonte: ela está de pé e atendeu. Contam como sucesso para a saúde e para o custo. */
 export const RESPOSTAS_DE_NEGOCIO: ReadonlySet<CodigoConector> = new Set(['NAO_ENCONTRADO', 'DADO_NAO_PUBLICADO'])
 
+export interface FilaAndou {
+  /** O cursor na posição em que o órgão está. */
+  cursor: Record<string, unknown>
+  /** O trecho que passou sem ser lido, inclusive. */
+  de: number
+  ate: number
+}
+
 export class ErroConector extends Error {
   readonly codigo: CodigoConector
   readonly tentar_de_novo_em: Date | null
   /** Código do fornecedor (cStat 656, HTTP 429), para o diagnóstico. */
   readonly codigo_externo: string | null
-  /** Captura: o cursor corrigido pela própria recusa (o 656 informa o NSU certo). Grava junto com a espera. */
+  /** Captura: o cursor corrigido por uma resposta de negócio. */
   readonly cursor: Record<string, unknown> | null
-  constructor(codigo: CodigoConector, mensagem: string, o: { tentar_de_novo_em?: Date | null; codigo_externo?: string | null; cursor?: Record<string, unknown> } = {}) {
+  /**
+   * Captura: a recusa diz que a fila andou sem nós (o 656 informa o NSU em que o órgão está). Quem
+   * decide se é página nossa que se perdeu ou outro sistema na mesma fila é a estrutura.
+   */
+  readonly andou: FilaAndou | null
+  constructor(codigo: CodigoConector, mensagem: string, o: { tentar_de_novo_em?: Date | null; codigo_externo?: string | null; cursor?: Record<string, unknown>; andou?: FilaAndou } = {}) {
     super(mensagem)
     this.name = 'ErroConector'
     this.codigo = codigo
     this.tentar_de_novo_em = o.tentar_de_novo_em ?? null
     this.codigo_externo = o.codigo_externo ?? null
     this.cursor = o.cursor ?? null
+    this.andou = o.andou ?? null
   }
 }
 
@@ -110,14 +129,14 @@ export interface ContextoConector {
   readonly sinal: AbortSignal
   agora(): Date
   /**
-   * A única saída de rede. Com `autenticacao`, o pedido sai pelo cofre (o segredo não passa por
-   * aqui); sem ela, sai direto. Nos dois casos o host tem de estar em `hosts` e redirecionamento
+   * A única saída de rede. Com `credencial`, o pedido sai pelo cofre, autenticado do jeito declarado
+   * em `pedidos` (o segredo não passa por aqui); sem ela, sai direto. Nos dois casos o host tem de estar em `hosts` e redirecionamento
    * não é seguido. Rede, tempo esgotado e credencial recusada já viram `ErroConector`; status HTTP
    * de erro volta como resposta, para o conector ler.
    */
-  http(p: PedidoHttps & { autenticacao?: Autenticacao[] }): Promise<RespostaHttps>
-  /** Assina com o certificado da credencial (NF-e, NFS-e). */
-  assinarXml(p: { xml: string; id: string; algoritmo?: 'rsa-sha1' | 'rsa-sha256' }): Promise<string>
+  http(p: PedidoHttps & { credencial?: boolean }): Promise<RespostaHttps>
+  /** O cofre monta e assina o evento da NF-e com o certificado do cliente. Devolve o XML do evento. */
+  assinarEventoNfe(e: { nome: NomeEventoNfe; chave: string; justificativa: string | null }): Promise<string>
 }
 
 /* ---------- Capacidades ---------- */
@@ -130,8 +149,14 @@ interface CapacidadeBase {
   servico: ServicoAutorizado
   /** Credencial exigida, na ordem de preferência; `null` para fonte pública. */
   credencial: TipoCredencial[] | null
+  /** Os pedidos que levam a credencial. O cofre recusa qualquer outro. */
+  pedidos?: PedidoPermitido[]
+  /** O que o cofre pode assinar por esta capacidade. */
+  assina?: PoliticaCapacidade['assina']
   irreversivel?: boolean
   da_ciencia?: boolean
+  /** A ferramenta do cartão que autoriza. Obrigatório no irreversível e no que dá ciência; conferido aqui e no cofre. */
+  cartao?: { ferramenta: string }
   /** Preço de tabela por chamada, em centavos (aceita fração), com a referência da tabela. */
   custo?: { centavos: number; tabela_ref: string }
   /** Limites do fornecedor, além dos do conector. */
@@ -209,7 +234,14 @@ export interface Captura extends CapacidadeBase {
   frequencia_segundos: number
   /** Teto de páginas por execução; o resto continua na próxima. Padrão 20. */
   max_paginas?: number
+  /**
+   * A fila do órgão é uma só por CNPJ: se outro sistema também lê, cada um fica com metade. Só liga
+   * quando alguém disser que não há outro, ou quiser ligar assim mesmo.
+   */
+  fila_unica?: boolean
   buscar: (cursor: Record<string, unknown>, x: ContextoConector) => Promise<PaginaCaptura>
+  /** Busca um número só da fila, para preencher o que passou sem ser lido. `null`: o órgão não tem mais. */
+  preencher?: { maximo_por_hora: number; buscar: (numero: number, x: ContextoConector) => Promise<ItemBruto | null> }
   /** Transforma o bruto em dado da plataforma. Idempotente: pode rodar de novo sobre o mesmo item. */
   processar: (item: ItemGuardado, f: FacilidadesProcessamento) => Promise<ResultadoProcessamento>
   /**
@@ -252,8 +284,15 @@ export interface PedidoWebhook {
 export interface Webhook {
   /** Captura que processa o que chega (os itens entram na mesma fila, com a mesma deduplicação). */
   capacidade: string
+  /** Como o fornecedor assina, e o campo da credencial que tem o segredo. */
+  hmac?: PoliticaCapacidade['hmac']
   /** Confere a assinatura. `hmac` pergunta ao cofre; o segredo não aparece. */
-  verificar: (p: PedidoWebhook, f: { hmac: (o: { algoritmo: 'sha256' | 'sha512'; mensagem: Uint8Array; assinatura: string; codificacao: 'hex' | 'base64'; campo?: string }) => Promise<boolean> }) => Promise<boolean>
+  verificar: (p: PedidoWebhook, f: { hmac: (o: { mensagem: Uint8Array; assinatura: string }) => Promise<boolean> }) => Promise<boolean>
+  /**
+   * A hora que o fornecedor assinou junto. Declarada, o aviso com mais de 5 minutos é recusado: um
+   * aviso copiado não serve depois. Sem ela, a repetição para na deduplicação pelo `id_externo`.
+   */
+  assinado_em?: (p: PedidoWebhook) => Date | null
   extrair: (p: PedidoWebhook) => (ItemBruto & { cliente_id?: string | null })[]
 }
 
@@ -274,6 +313,11 @@ export interface DefinicaoConector {
   versao_api_externa: string
   /** Setor dono (recebe o aviso da fila morta), pelo código. */
   setor: string
+  /**
+   * O que falta confirmar contra o serviço real (não há fonte oficial do formato). Com isto, o conector
+   * nasce desligado e só anda quando a configuração o listar em `HEILD_CONECTORES_CONFIRMADOS`.
+   */
+  a_confirmar?: string
   /** Lista fechada de hosts. A do ambiente de teste vale só em `ambiente: 'teste'`. */
   hosts: string[]
   hosts_teste?: string[]
@@ -287,7 +331,7 @@ export interface DefinicaoConector {
   capacidades: Record<string, Capacidade>
   webhook?: Webhook
   /** Prova barata de que a conexão funciona (`conector.testar`). Sem ela, a conexão fica ativa ao vincular a credencial. */
-  testar?: (x: ContextoConector) => Promise<{ detalhe: string }>
+  testar?: { servico: ServicoAutorizado; pedidos?: PedidoPermitido[]; executar: (x: ContextoConector) => Promise<{ detalhe: string }> }
 }
 
 /* ---------- Como se chama ---------- */
@@ -309,7 +353,7 @@ export interface PedidoChamada {
   aceita_vencido?: boolean
   /** Pessoa que autorizou passar do teto do mês. Job e integrante não passam. */
   acima_do_teto?: { usuario_id: string; motivo: string }
-  /** Cartão aprovado, exigido por capacidade que dá ciência ou é irreversível. */
+  /** Cartão aprovado, exigido por capacidade que dá ciência ou é irreversível: da ferramenta dela e com esta mesma entrada. */
   cartao_id?: string | null
 }
 

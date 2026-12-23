@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { cartaoAutoriza } from '@heild/cofre'
 import { hashDe, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { acharCapacidade, comEscritorio, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, facilidades, lerCliente, mais, traduzirErro, type Dependencias, type Escolhida, type Linha } from './base.ts'
+import { acharCapacidade, comEscritorio, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, exigirEnsaiado, facilidades, lerCliente, mais, traduzirErro, type Dependencias, type Escolhida, type Linha } from './base.ts'
 import { acharConexao } from './conexoes.ts'
 import { ErroConector, RESPOSTAS_DE_NEGOCIO, type Capacidade, type Cliente, type CodigoConector, type Consulta, type DefinicaoConector, type Envio, type PedidoChamada, type RespostaChamada } from './contrato.ts'
 import { cobrado, consumirRitmo, devolverCusto, reservarCusto } from './limites.ts'
@@ -15,40 +16,46 @@ interface Preparo {
   execucao_id: string
   custo: number
   tentativa: number
+  cartao: { id: string; entrada: Record<string, unknown> } | null
 }
 
 /** Falha que garante que o efeito NÃO saiu: pode repetir sem perguntar a ninguém. */
-const NAO_SAIU = new Set(['CREDENCIAL', 'LIMITE_EXTERNO', 'TETO_CUSTO', 'RECUSADO', 'CAPTCHA', 'DA_CIENCIA', 'CONEXAO_INATIVA', 'ENTRADA_INVALIDA', 'CONECTOR_DESCONHECIDO', ...RESPOSTAS_DE_NEGOCIO])
+const NAO_SAIU = new Set(['CREDENCIAL', 'LIMITE_EXTERNO', 'TETO_CUSTO', 'RECUSADO', 'CAPTCHA', 'DA_CIENCIA', 'AGUARDANDO_ENSAIO', 'CONEXAO_INATIVA', 'ENTRADA_INVALIDA', 'CONECTOR_DESCONHECIDO', ...RESPOSTAS_DE_NEGOCIO])
 
 /** Consulta ou envio, na hora. Captura não passa por aqui: ela tem cursor e fila. */
 export async function chamar<S = unknown>(d: Dependencias, p: PedidoChamada, ctx?: ContextoExec): Promise<RespostaChamada<S>> {
   const { def, cap } = acharCapacidade(d, p.conector, p.capacidade)
   if (cap.tipo === 'captura') throw new ErroConector('ENTRADA_INVALIDA', `${cap.nome} é captura: roda pela agenda, não por chamada.`)
+  exigirEnsaiado(d, def)
   const v = cap.entrada.safeParse(p.entrada)
   if (!v.success) throw new ErroConector('ENTRADA_INVALIDA', v.error.issues.map((i) => `${i.path.join('.') || 'entrada'}: ${i.message}`).join('; '))
-  const r = cap.tipo === 'consulta' ? await consultar(d, def, cap, v.data, p, ctx) : await enviar(d, def, cap, v.data, p, ctx)
+  // Daqui em diante vale a entrada conferida: é ela que sai, e é dela que o cartão tem de ser.
+  const q = { ...p, entrada: v.data as Record<string, unknown> }
+  const r = cap.tipo === 'consulta' ? await consultar(d, def, cap, q.entrada, q, ctx) : await enviar(d, def, cap, q.entrada, q, ctx)
   return r as RespostaChamada<S>
 }
 
-/** Ciência e ato irreversível só com cartão aprovado por uma pessoa, conferido no banco (C7). */
-async function exigirCartao(tx: Tx, cap: Capacidade, cartao_id: string | null | undefined) {
-  if (!cap.da_ciencia && !cap.irreversivel) return
-  const [c] = cartao_id ? await tx`select status from cartao_aprovacao where id = ${cartao_id}` : []
-  if (c?.status !== 'aprovado' && c?.status !== 'editado_e_aprovado') throw new ErroConector('DA_CIENCIA', cap.da_ciencia ? 'Esta consulta conta como ciência no órgão e precisa da aprovação de uma pessoa.' : 'Este envio não tem volta e precisa da aprovação de uma pessoa.')
+/**
+ * Ciência e ato irreversível só com o cartão aprovado por uma pessoa, desta ferramenta e com esta
+ * mesma entrada, conferido no banco (C7). O cofre confere de novo antes de usar o certificado.
+ */
+async function exigirCartao(tx: Tx, cap: Capacidade, p: PedidoChamada) {
+  if (!cap.cartao || (await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cap.cartao.ferramenta, cliente_id: p.cliente_id ?? null, entrada: p.entrada }))) return
+  throw new ErroConector('DA_CIENCIA', cap.da_ciencia ? 'Esta consulta conta como ciência no órgão e precisa da aprovação de uma pessoa, para estes mesmos dados.' : 'Este envio não tem volta e precisa da aprovação de uma pessoa, para estes mesmos dados.')
 }
 
 const motivoDe = (p: PedidoChamada) => p.acima_do_teto?.motivo ?? p.forcar?.motivo ?? null
 
 async function preparar(d: Dependencias, tx: Tx, def: DefinicaoConector, cap: Consulta | Envio, conexao: Linha, p: PedidoChamada, execucao: { id: string; tentativa: number }): Promise<Preparo> {
-  await exigirCartao(tx, cap, p.cartao_id)
+  await exigirCartao(tx, cap, p)
   const cliente = await lerCliente(tx, p.cliente_id ?? null)
   const credencial = await escolherCredencial(d, tx, def, cap, conexao, cliente?.id ?? null)
   const custo = await reservarCusto(d, tx, def, cap, conexao, cliente?.id ?? null, Boolean(p.acima_do_teto))
   await consumirRitmo(d, tx, def, cap, conexao, cliente)
-  return { def, cap, conexao, cliente, credencial, execucao_id: execucao.id, custo, tentativa: execucao.tentativa }
+  return { def, cap, conexao, cliente, credencial, execucao_id: execucao.id, custo, tentativa: execucao.tentativa, cartao: cap.cartao && p.cartao_id ? { id: p.cartao_id, entrada: p.entrada } : null }
 }
 
-const contextoDe = (d: Dependencias, x: Preparo) => contexto(d, { def: x.def, cap: x.cap, conexao: x.conexao, execucao_id: x.execucao_id, cliente: x.def.escopo === 'global' ? null : x.cliente, credencial: x.credencial, tempo_ms: x.cap.tempo_ms ?? 60_000 })
+const contextoDe = (d: Dependencias, x: Preparo) => contexto(d, { def: x.def, cap: x.cap, conexao: x.conexao, execucao_id: x.execucao_id, cliente: x.def.escopo === 'global' ? null : x.cliente, credencial: x.credencial, tempo_ms: x.cap.tempo_ms ?? 60_000, cartao: x.cartao })
 
 /** O teto recusa DEPOIS de gravar o aviso dele: a transação fecha, e só então o erro sobe. */
 async function ateOTeto<T>(f: () => Promise<T>): Promise<T | { recusa: ErroConector }> {
@@ -226,7 +233,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     const [l] = await tx`select * from conexao_execucao where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and chave = ${chave} for update`
     const linha = l!
     if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora) } }
-    if (linha.situacao === 'em_andamento' && linha.em_execucao_ate > agora) throw new ErroConector('INDISPONIVEL', 'Este mesmo envio já está em andamento.', { tentar_de_novo_em: linha.em_execucao_ate, codigo_externo: 'EM_ANDAMENTO' })
+    if (linha.situacao === 'em_andamento' && new Date(linha.em_execucao_ate).getTime() > agora.getTime()) throw new ErroConector('INDISPONIVEL', 'Este mesmo envio já está em andamento.', { tentar_de_novo_em: new Date(linha.em_execucao_ate), codigo_externo: 'EM_ANDAMENTO' })
     // Em andamento com o prazo vencido: o processo caiu no meio. É dúvida, como o tempo esgotado.
     const duvida = linha.pode_ter_saido as boolean
     if (duvida && !cap.consultar) {
@@ -323,6 +330,7 @@ export async function executarPedido(d: Dependencias, j: { escritorio_id: string
   const { def, cap } = acharCapacidade(d, l.conector_id, l.capacidade)
   const p: PedidoChamada = { escritorio_id: j.escritorio_id, conector: l.conector_id, conexao_id: l.conexao_id, capacidade: l.capacidade, entrada: l.entrada, cliente_id: l.cliente_id, cartao_id: l.cartao_id }
   try {
+    exigirEnsaiado(d, def)
     if (cap.tipo === 'envio') await enviar(d, def, cap, l.entrada, p, ctxSistema(j.escritorio_id, 'Conectores'), true)
     else {
       await chamar(d, p)
@@ -333,7 +341,7 @@ export async function executarPedido(d: Dependencias, j: { escritorio_id: string
     // O envio que chegou a sair já anotou o próprio destino. O resto (parou antes de sair) anota aqui.
     await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
       const [atual] = await tx`select situacao, proxima_em, em_execucao_ate, tentativas from conexao_execucao where id = ${l.id} for update`
-      if (!atual || (atual.situacao !== 'na_fila' && atual.situacao !== 'em_andamento') || (atual.proxima_em ?? atual.em_execucao_ate) > d.agora()) return
+      if (!atual || (atual.situacao !== 'na_fila' && atual.situacao !== 'em_andamento') || new Date(atual.proxima_em ?? atual.em_execucao_ate).getTime() > d.agora().getTime()) return
       const tentativa = Number(atual.tentativas) + 1
       const r = proximaTentativa(d, erro, tentativa, false)
       const situacao = r.situacao === 'falhou' && cap.tipo === 'consulta' ? 'ok' : r.situacao

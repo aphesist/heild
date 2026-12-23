@@ -1,11 +1,11 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { createHmac } from 'node:crypto'
+import { inspect } from 'node:util'
 import { KMSClient } from '@aws-sdk/client-kms'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { SignedXml } from 'xml-crypto'
 import { comEscritorio, type ContextoExec } from '@heild/processos'
-import { atenderUso, ErroCofre, GuardaMemoria, KmsAws, KmsLocal, tokenDeServicoConfere, CofreRemoto, type PedidoUso } from '../src/index.ts'
+import { atenderUso, ErroCofre, chamadorDoToken, CHAMADORES, KmsAws, KmsLocal, CofreRemoto, type PedidoUso } from '../src/index.ts'
 import { cifrar, decifrar } from '../src/envelope.ts'
 import { gerarA1, servidorHttps, type RespostaSimulada } from './a1.ts'
 import { conectarTeste, doCliente, montarCofre, pessoa, semear, type Semente } from './ambiente.ts'
@@ -41,8 +41,8 @@ beforeEach(async () => {
 const rede = () => ({ resolver: (h: string) => sefaz.resolver(h) ?? asaas.resolver(h) })
 const montar = (o: Parameters<typeof montarCofre>[1] = {}) => montarCofre(sql, { rede: rede(), ...o })
 const usoHttps = (credencial_id: string, o: Partial<PedidoUso> = {}): PedidoUso => ({
-  escritorio_id: s.esc, credencial_id, conector: 'dfe', capacidade: 'nfe.distribuir', servico: 'captura', cliente_id: s.cliente,
-  uso: { tipo: 'https', pedido: { metodo: 'GET', url: 'https://www1.nfe.fazenda.gov.br/ws' }, autenticacao: [{ forma: 'mtls' }] }, ...o,
+  escritorio_id: s.esc, credencial_id, conector: 'dfe', capacidade: 'nfe.distribuir', cliente_id: s.cliente,
+  uso: { tipo: 'https', pedido: { metodo: 'GET', url: 'https://www1.nfe.fazenda.gov.br/ws' } }, ...o,
 })
 async function a1Ativo(m: ReturnType<typeof montar>, a1 = gerarA1({ cnpj: s.cnpj })) {
   const c = await m.cofre.depositar(doCliente(s), { tipo: 'a1_cliente', pfx: a1.pfx, senha: a1.senha })
@@ -171,15 +171,15 @@ describe('usar sem entregar', () => {
     const m = montar()
     const { id } = await a1Ativo(m)
     const antes = sefaz.recebidos.length
-    const url = (u: string) => codigo(m.cofre.usar(usoHttps(id, { uso: { tipo: 'https', pedido: { metodo: 'GET', url: u }, autenticacao: [{ forma: 'mtls' }] } })))
-    for (const u of ['https://evil.exemplo/', 'http://www1.nfe.fazenda.gov.br/', 'https://www1.nfe.fazenda.gov.br:8443/', 'https://www1.nfe.fazenda.gov.br@evil.exemplo/', 'https://www1.nfe.fazenda.gov.br.evil.exemplo/', 'nada']) expect(await url(u)).toBe('HOST_NAO_PERMITIDO')
-    expect(await codigo(m.cofre.usar(usoHttps(id, { servico: 'manifestacao_conclusiva' })))).toBe('SERVICO_NAO_AUTORIZADO')
+    const url = (u: string) => codigo(m.cofre.usar(usoHttps(id, { uso: { tipo: 'https', pedido: { metodo: 'GET', url: u } } })))
+    for (const u of ['https://evil.exemplo/', 'http://www1.nfe.fazenda.gov.br/', 'https://www1.nfe.fazenda.gov.br:8443/', 'https://www1.nfe.fazenda.gov.br@evil.exemplo/', 'https://www1.nfe.fazenda.gov.br.evil.exemplo/', 'https://www1.nfe.fazenda.gov.br/outro', 'https://www1.nfe.fazenda.gov.br/ws?a=1', 'nada']) expect(await url(u)).toBe('HOST_NAO_PERMITIDO')
+    expect(await codigo(m.cofre.usar(usoHttps(id, { capacidade: 'nfe.emitir' })))).toBe('SERVICO_NAO_AUTORIZADO')
     expect(await codigo(m.cofre.usar(usoHttps(id, { cliente_id: 'c-2' })))).toBe('CREDENCIAL_INCOMPATIVEL')
-    expect(await codigo(m.cofre.usar(usoHttps(id, { conector: 'asaas', uso: { tipo: 'https', pedido: { metodo: 'GET', url: 'https://api.asaas.com/' }, autenticacao: [{ forma: 'mtls' }] } })))).toBe('CREDENCIAL_INCOMPATIVEL')
+    expect(await codigo(m.cofre.usar(usoHttps(id, { conector: 'asaas', capacidade: 'bearer', uso: { tipo: 'https', pedido: { metodo: 'POST', url: 'https://api.asaas.com/eco' } } })))).toBe('CREDENCIAL_INCOMPATIVEL')
     expect(await codigo(m.cofre.usar(usoHttps(id, { conector: 'inventado' })))).toBe('HOST_NAO_PERMITIDO')
     expect(sefaz.recebidos.length).toBe(antes)
     const negados = await comEscritorio(sql, s.esc, (tx) => tx`select 1 from evento where nome = 'credencial.usar' and resultado = 'negado'`)
-    expect(negados).toHaveLength(10)
+    expect(negados).toHaveLength(12)
   })
 
   it('não usa a que ainda não tem termo, a vencida nem a revogada', async () => {
@@ -209,18 +209,6 @@ describe('usar sem entregar', () => {
     expect((await m.credenciais.listar(outroCliente, {})).itens).toEqual([])
     expect(await codigo(m.credenciais.revogar(outroCliente, { credencial_id: id, motivo: 'x' }))).toBe('NAO_ENCONTRADO')
   })
-
-  it('assina XML que confere com o certificado', async () => {
-    const m = montar()
-    const { id } = await a1Ativo(m)
-    const r = (await m.cofre.usar(usoHttps(id, { uso: { tipo: 'assinar_xml', id: 'ID1', xml: '<evento xmlns="urn:x"><infEvento Id="ID1"><a>1</a></infEvento></evento>' } }))) as unknown as { xml: string }
-    expect(r.xml).toMatch(/<\/infEvento><Signature xmlns="http:\/\/www.w3.org\/2000\/09\/xmldsig#">/)
-    const cert = /<X509Certificate>([^<]+)</.exec(r.xml)![1]!
-    const conferir = new SignedXml({ publicCert: `-----BEGIN CERTIFICATE-----\n${cert.match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE-----` })
-    conferir.loadSignature(/<Signature.*<\/Signature>/s.exec(r.xml)![0])
-    expect(conferir.checkSignature(r.xml)).toBe(true)
-    expect(await codigo(m.cofre.usar(usoHttps(id, { uso: { tipo: 'assinar_xml', id: "x'] | //*[@Id='", xml: '<a/>' } })))).toBe('CREDENCIAL_INCOMPATIVEL')
-  })
 })
 
 describe('token, chave e OAuth', () => {
@@ -230,20 +218,20 @@ describe('token, chave e OAuth', () => {
     await m.credenciais.vincular(admin, { credencial_id: c.id, servicos_autorizados: ['cobranca'], termo_versao: 'v1' })
     return c.id
   }
-  const pedir = (m: ReturnType<typeof montar>, id: string, caminho: string, autenticacao: any[], extra: object = {}) =>
-    m.cofre.usar({ escritorio_id: s.esc, credencial_id: id, conector: 'asaas', capacidade: 'x', servico: 'cobranca', cliente_id: null, uso: { tipo: 'https', pedido: { metodo: 'POST', url: `https://api.asaas.com${caminho}`, ...extra }, autenticacao } })
+  const pedir = (m: ReturnType<typeof montar>, id: string, caminho: string, capacidade: string, extra: object = {}) =>
+    m.cofre.usar({ escritorio_id: s.esc, credencial_id: id, conector: 'asaas', capacidade, cliente_id: null, uso: { tipo: 'https', pedido: { metodo: 'POST', url: `https://api.asaas.com${caminho}`, ...extra } } })
 
   it('põe o segredo onde o fornecedor pede, e o eco dele volta sem a chave', async () => {
     const m = montar()
     const id = await token(m, { token: chave })
-    const formas: [any, (p: any) => string][] = [
-      [{ forma: 'bearer' }, (p) => p.cabecalhos.authorization],
-      [{ forma: 'cabecalho', nome: 'X-Api-Key' }, (p) => p.cabecalhos['x-api-key']],
-      [{ forma: 'parametro', onde: 'query', nome: 'k' }, (p) => p.caminho],
-      [{ forma: 'parametro', onde: 'formulario', nome: 'k' }, (p) => p.corpo.toString()],
+    const formas: [string, (p: any) => string][] = [
+      ['bearer', (p) => p.cabecalhos.authorization],
+      ['cabecalho', (p) => p.cabecalhos['x-api-key']],
+      ['query', (p) => p.caminho],
+      ['formulario', (p) => p.corpo.toString()],
     ]
     for (const [f, ler] of formas) {
-      const r = await pedir(m, id, '/eco', [f])
+      const r = await pedir(m, id, '/eco', f)
       expect(ler(asaas.recebidos.at(-1))).toContain(chave)
       expect(Buffer.from(r.corpo).toString() + JSON.stringify(r.cabecalhos)).not.toContain(chave)
       expect(Buffer.from(r.corpo).toString()).toContain('[removido]')
@@ -251,28 +239,27 @@ describe('token, chave e OAuth', () => {
   })
 
   it('troca o token de OAuth dentro do cofre, guarda pelo prazo e regrava o refresh que girou', async () => {
-    const m = montar()
+    const kms = new KmsLocal()
+    const m = montar({ kms })
     const id = await token(m, { client_id: 'cid', client_secret: 'segredo-do-cliente', refresh_token: 'antigo-abcdefgh' }, 'oauth')
     const antes = tokensEmitidos
-    const f = { forma: 'oauth2_renovacao', url_token: 'https://auth.asaas.com/token' }
-    await pedir(m, id, '/eco', [f])
-    await pedir(m, id, '/eco', [f])
+    await pedir(m, id, '/eco', 'renovacao')
+    await pedir(m, id, '/eco', 'renovacao')
     expect(tokensEmitidos).toBe(antes + 1)
     expect(asaas.recebidos.filter((p) => p.caminho === '/token').at(-1)!.corpo.toString()).toContain('refresh_token=antigo-abcdefgh')
     // Um cofre novo (processo reiniciado) lê o refresh novo do cifrado.
-    const reiniciado = montar({ guarda: m.guarda, kms: (m.cofre as any).o.kms })
-    await pedir(reiniciado, id, '/eco', [f])
+    const reiniciado = montar({ guarda: m.guarda, kms })
+    await pedir(reiniciado, id, '/eco', 'renovacao')
     expect(asaas.recebidos.filter((p) => p.caminho === '/token').at(-1)!.corpo.toString()).toContain('refresh_token=renovado-abcdefgh')
-    expect(await codigo(pedir(m, id, '/eco', [{ ...f, url_token: 'https://evil.exemplo/token' }]))).toBe('HOST_NAO_PERMITIDO')
-    expect(await codigo(pedir(m, id, '/eco', [{ ...f, url_token: 'https://auth.asaas.com/token-recusado' }]))).toBe('CREDENCIAL_RECUSADA')
+    expect(await codigo(pedir(m, id, '/eco', 'renovacao_recusada'))).toBe('CREDENCIAL_RECUSADA')
   })
 
   it('não segue redirecionamento e respeita tempo e tamanho', async () => {
     const m = montar()
     const id = await token(m, { token: chave })
-    expect((await pedir(m, id, '/longe', [{ forma: 'bearer' }])).status).toBe(302)
-    expect(await codigo(pedir(m, id, '/lento', [{ forma: 'bearer' }], { tempo_ms: 200 }))).toBe('TEMPO_ESGOTADO')
-    expect(await codigo(pedir(m, id, '/grande', [{ forma: 'bearer' }], { max_bytes: 1000 }))).toBe('RESPOSTA_GRANDE_DEMAIS')
+    expect((await pedir(m, id, '/longe', 'bearer')).status).toBe(302)
+    expect(await codigo(pedir(m, id, '/lento', 'bearer', { tempo_ms: 200 }))).toBe('TEMPO_ESGOTADO')
+    expect(await codigo(pedir(m, id, '/grande', 'bearer', { max_bytes: 1000 }))).toBe('RESPOSTA_GRANDE_DEMAIS')
   })
 
   it('confere a assinatura de um webhook', async () => {
@@ -280,7 +267,7 @@ describe('token, chave e OAuth', () => {
     const id = await token(m, { segredo: 'segredo-do-webhook' })
     const mensagem = Buffer.from('{"a":1}')
     const certa = createHmac('sha256', 'segredo-do-webhook').update(mensagem).digest('hex')
-    const conferir = (assinatura: string) => m.cofre.usar({ escritorio_id: s.esc, credencial_id: id, conector: 'asaas', capacidade: 'webhook', servico: 'cobranca', cliente_id: null, uso: { tipo: 'verificar_hmac', algoritmo: 'sha256', mensagem, assinatura, codificacao: 'hex' } })
+    const conferir = (assinatura: string) => m.cofre.usar({ escritorio_id: s.esc, credencial_id: id, conector: 'asaas', capacidade: 'webhook', cliente_id: null, uso: { tipo: 'verificar_hmac', mensagem, assinatura } })
     expect(await conferir(certa)).toEqual({ confere: true })
     expect(await conferir(certa.replace(/^./, (c) => (c === 'a' ? 'b' : 'a')))).toEqual({ confere: false })
     expect(await conferir('00')).toEqual({ confere: false })
@@ -295,9 +282,12 @@ describe('ciclo de vida', () => {
     const { itens } = await m.credenciais.listar(admin, { cliente_id: s.cliente })
     expect(itens.map((c) => [c.id, c.situacao, c.versao])).toEqual([[novo.id, 'ativa', 2], [velho.id, 'substituida', 1]])
     expect(m.guarda.objetos.size).toBe(2)
+    // A antiga só vai embora depois que a nova funcionar uma vez: até lá a troca pode ser desfeita.
+    await m.cofre.faxina()
+    expect(m.guarda.objetos.size).toBe(2)
+    await m.cofre.usar(usoHttps(novo.id))
     await m.cofre.faxina()
     expect([...m.guarda.objetos.keys()]).toEqual([`${s.esc}/${novo.id}`])
-    await m.cofre.usar(usoHttps(novo.id))
     // Repetir o vínculo não gera segunda rotação.
     await m.credenciais.vincular(admin, { credencial_id: novo.id, servicos_autorizados: ['captura'], termo_versao: 'v1' })
     const ev = await comEscritorio(sql, s.esc, (tx) => tx`select nome from evento where nome in ('credencial.vincular', 'credencial.rotacionar') order by seq`)
@@ -336,8 +326,9 @@ describe('o fio entre o worker e o cofre', () => {
       let t = ''
       req.on('data', (d) => (t += d))
       req.on('end', async () => {
-        if (!tokenDeServicoConfere(req.headers.authorization, token)) return res.writeHead(401).end('{}')
-        const r = await atenderUso(m.cofre, JSON.parse(t))
+        const quem = chamadorDoToken(req.headers.authorization, { worker: token })
+        if (!quem) return res.writeHead(401).end('{}')
+        const r = await atenderUso(m.cofre, JSON.parse(t), quem)
         res.writeHead(r.status, { 'content-type': 'application/json' }).end(JSON.stringify(r.corpo))
       })
     })
@@ -348,10 +339,10 @@ describe('o fio entre o worker e o cofre', () => {
     const r = (await remoto.usar(p)) as { status: number; corpo: Uint8Array }
     expect(r.status).toBe(200)
     expect(Buffer.from(r.corpo).toString()).toContain(s.cnpj)
-    expect(await codigo(remoto.usar({ ...p, servico: 'emissao' }))).toBe('SERVICO_NAO_AUTORIZADO')
+    expect(await codigo(remoto.usar({ ...p, capacidade: 'nfe.emitir' }))).toBe('SERVICO_NAO_AUTORIZADO')
     expect(await codigo(new CofreRemoto({ url, token: 'x'.repeat(40) }).usar(p))).toBe('COFRE_INDISPONIVEL')
-    expect(tokenDeServicoConfere('Bearer curto', 'curto')).toBe(false)
-    expect((await atenderUso(m.cofre, { ...p, obter: true })).status).toBe(400)
+    expect(chamadorDoToken('Bearer curto', { worker: 'curto' })).toBeNull()
+    expect((await atenderUso(m.cofre, { ...p, obter: true }, CHAMADORES.worker)).status).toBe(400)
     await new Promise((ok) => srv.close(ok))
   })
 })
@@ -373,12 +364,12 @@ describe('o segredo não vaza', () => {
       await guardar(m.cofre.depositar(doCliente(s), { tipo: 'a1_cliente', pfx: a1.pfx.subarray(0, 900), senha: a1.senha }))
       const { id } = await a1Ativo(m, a1)
       await guardar(m.cofre.usar(usoHttps(id)))
-      await guardar(m.cofre.usar(usoHttps(id, { servico: 'emissao' })))
-      await guardar(m.cofre.usar(usoHttps(id, { uso: { tipo: 'assinar_xml', id: 'nao-existe', xml: '<a/>' } })))
-      await guardar(m.cofre.usar(usoHttps(id, { uso: { tipo: 'https', pedido: { metodo: 'GET', url: 'https://www1.nfe.fazenda.gov.br/' }, autenticacao: [{ forma: 'bearer' }] } })))
+      await guardar(m.cofre.usar(usoHttps(id, { capacidade: 'nfe.emitir' })))
+      await guardar(m.cofre.usar(usoHttps(id, { capacidade: 'nfe.ciencia', uso: { tipo: 'assinar_evento_nfe', evento: { nome: 'ciencia', chave: 'torta', justificativa: null, ambiente: 'teste' } } })))
+      await guardar(m.cofre.usar(usoHttps(id, { uso: { tipo: 'https', pedido: { metodo: 'GET', url: 'https://www1.nfe.fazenda.gov.br/' } } })))
       const t = await m.cofre.depositar(admin, { tipo: 'token_api', destino: 'asaas', campos: { token: chave } })
       await m.credenciais.vincular(admin, { credencial_id: t.id, servicos_autorizados: ['cobranca'], termo_versao: 'v1' })
-      const uso = (caminho: string) => m.cofre.usar({ escritorio_id: s.esc, credencial_id: t.id, conector: 'asaas', capacidade: 'x', servico: 'cobranca', cliente_id: null, uso: { tipo: 'https', pedido: { metodo: 'GET', url: `https://api.asaas.com${caminho}`, tempo_ms: 200 }, autenticacao: [{ forma: 'bearer' }, { forma: 'parametro', onde: 'query', nome: 'k' }] } })
+      const uso = (caminho: string) => m.cofre.usar({ escritorio_id: s.esc, credencial_id: t.id, conector: 'asaas', capacidade: 'dois', cliente_id: null, uso: { tipo: 'https', pedido: { metodo: 'GET', url: `https://api.asaas.com${caminho}`, tempo_ms: 200 } } })
       await guardar(uso('/eco'))
       await guardar(uso('/lento'))
       await guardar(m.credenciais.listar(admin, {}))
@@ -390,16 +381,19 @@ describe('o segredo não vaza', () => {
       process.stdout.write = originais.o
       process.stderr.write = originais.e
     }
-    const banco = await sql`select (select string_agg(e::text, ' ') from evento e where escritorio_id = ${s.esc}) as eventos, (select string_agg(c::text, ' ') from credencial c where escritorio_id = ${s.esc}) as credenciais, (select string_agg(n::text, ' ') from notificacao n where escritorio_id = ${s.esc}) as avisos`
+    const banco = await sql`select (select string_agg(e::text, ' ') from evento e where escritorio_id = ${s.esc}) as eventos, (select string_agg(c::text, ' ') from credencial c where escritorio_id = ${s.esc}) as credenciais, (select string_agg(n::text, ' ') from notificacao n where escritorio_id = ${s.esc}) as avisos, (select string_agg(u::text, ' ') from credencial_uso u where escritorio_id = ${s.esc}) as usos`
     const mundo = [tudo.join('\n'), saida.join('\n'), JSON.stringify(banco)].join('\n')
     expect(tudo).toHaveLength(11)
     for (const x of [...a1.segredos, chave, Buffer.from(chave).toString('base64'), 'BEGIN RSA PRIVATE KEY', 'BEGIN PRIVATE KEY']) expect(mundo).not.toContain(x)
   })
 
-  it('o cofre não tem método que devolva segredo', () => {
-    const m = montar()
+  it('o cofre não tem método que devolva segredo, nem para quem está no mesmo processo', () => {
+    const kms = new KmsLocal(Buffer.alloc(32, 'M'))
+    const m = montar({ kms })
     const metodos = Object.getOwnPropertyNames(Object.getPrototypeOf(m.cofre)).filter((n) => n !== 'constructor')
-    expect(metodos.sort()).toEqual(['abrir', 'autorizar', 'depositar', 'executar', 'faxina', 'montar', 'token', 'trilha', 'usar'])
-    expect(new GuardaMemoria().nome).toBe('memoria')
+    // Os que abrem, executam e montam com o segredo são `#`: não existem para quem está de fora.
+    expect(metodos.sort()).toEqual(['anunciar', 'autorizar', 'cartaoServe', 'dadosDoUso', 'depositar', 'faxina', 'fechar', 'fecharPendentes', 'insistir', 'recusar', 'usar'])
+    for (const x of [kms, m.cofre]) for (const texto of [JSON.stringify(Object.keys(x)), inspect(x, { depth: 8, showHidden: true })]) expect(texto).not.toMatch(/M{8}|4d 4d 4d|77, *77, *77/)
+    expect(JSON.stringify(kms)).toBe('{"nome":"local","destruidas":{}}')
   })
 })

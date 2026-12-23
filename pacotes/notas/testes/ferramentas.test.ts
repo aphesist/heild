@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ContextoExec, Envelope } from '@heild/processos'
 import type { CadastroCnpj } from '../src/index.ts'
+import { ferramentasDeNotas } from '../src/ferramentas.ts'
 import { comA1, esperar, eventosDe, integrante, mesPassado, montar, noMes, notas, pessoa, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
 import { FORNECEDOR, nfse, procCTe, procNFe, resNFe } from './documentos.ts'
 import { simulador, type Simulador } from './simulador.ts'
@@ -105,6 +106,9 @@ describe('leitura', () => {
     await comA1(a, s)
     await rodar(a, s.esc)
     await esperar(async () => (await notas(a, s.esc)).length === 7, 10_000)
+    // Recém-ligado, o mês de antes da janela do órgão não pode sair como completo; em quem já estava ligado, sim.
+    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(5) }))).toMatchObject({ completa: false, buracos: [], alertas: [expect.stringContaining('só guarda 90 dias'), expect.stringContaining('só guarda 90 dias')] })
+    await a.sql`update conexao_cursor set criado_em = now() - interval '400 days' where escritorio_id = ${s.esc}`
     const r = await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(2), receita_declarada_centavos: 6_000 }))
     expect(r).toMatchObject({ completa: false, notas: 6, so_resumo: 1, saidas_centavos: 5_000, alertas: [], receita: { diferenca_centavos: 1_000 } })
     expect(r.buracos).toEqual([{ modelo: 'nfe', serie: '1', de: '9', ate: '9', faltam: 1 }, { modelo: 'nfe', serie: '1', de: '12', ate: '14', faltam: 3 }])
@@ -237,6 +241,16 @@ describe('Consulta CNPJ', () => {
     expect(await dados(chamar('cadastro.consultar_cnpj', { cnpj: CNPJ }))).toMatchObject({ razao_social: 'SERVICO DE TESTE', custo_centavos: 65.91 })
     aberta = null
     expect(await dados(chamar('cadastro.consultar_cnpj', { cnpj: '11222333000181' }))).toMatchObject({ encontrado: false })
+  })
+
+  it('gasta do teto, então não é leitura: nem o MCP a anuncia assim, e só uma pessoa refaz a que ainda vale', async () => {
+    m.cadastros.set(CNPJ, cadastro)
+    await comSerpro()
+    expect(ferramentasDeNotas(() => null as never).find((f) => f.nome === 'cadastro.consultar_cnpj')!.meta.nivel).toBe('executar')
+    await a.sql`insert into integrante (escritorio_id, id, tipo, setor, nome_exibido, canal_aviso, situacao) values (${s.esc}, 'i-notas', 'padrao_setor', 'notas', 'Notas', 'chat', 'ativo')`
+    const robo = await integrante(a, s.esc, 'i-notas')
+    expect(await chamar('cadastro.consultar_cnpj', { cnpj: CNPJ, atualizar: { motivo: 'quero de novo' } }, robo)).toMatchObject({ resultado: 'negado' })
+    expect(await dados(chamar('cadastro.consultar_cnpj', { cnpj: CNPJ, atualizar: { motivo: 'cliente contestou' } }))).toMatchObject({ custo_centavos: 65.91 })
   })
 
   it('CNPJ com letra: aceita com máscara e minúscula, e pergunta com as letras', async () => {
