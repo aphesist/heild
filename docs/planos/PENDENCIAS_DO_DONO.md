@@ -43,6 +43,8 @@ Nenhuma trava o trabalho: cada uma segue com a proposta abaixo até você dizer 
 - [ ] **Limite de desconto somado.** Vários descontos pequenos seguidos passavam sem chegar ao Administrador (três aditivos de 10% somam 27%). Proposta em aplicação: o limite compara o desconto acumulado do cliente em 12 meses, somando aditivos e acordos; encargo dispensado num acordo conta como desconto.
 - [ ] **"Travar estas regras" nas instruções do integrante.** A sessão de revisão das Configurações achou que esse controle aparecia na tela mas nunca era gravado. Proposta em aplicação: o controle sai da tela até você decidir; a recomendação é recriá-lo só junto das instruções pessoais do integrante.
 - [ ] **Avisos empilhados no canto da tela.** Três ou quatro ações seguidas empilhavam avisos do pé da tela até o meio, por cima dos botões das listas. Proposta em aplicação: a pilha em repouso ocupa a altura de um aviso, com os anteriores recolhidos atrás, e abre ao passar o mouse; no máximo três vivos.
+- [ ] **"SAIR" entre canais.** Quando o cliente manda "SAIR" no WhatsApp, o e-mail também para? Proposta em aplicação: o descadastro vale para o canal por onde veio (aquele número ou aquele endereço), e a equipe é avisada para combinar com o cliente por onde ele recebe as guias.
+- [ ] **Reabrir mês fechado do Timesheet.** Nesta entrega, mês fechado fica fechado. A reabertura pede desenho: o que acontece com a fotografia do mês e com o que já foi cobrado.
 - [ ] **Horário do suporte da Heild (D11).** Proposta: segunda a sexta, das 8h às 18h.
 
 ## 1. Lista do dia 1 do piloto (caminho crítico)
