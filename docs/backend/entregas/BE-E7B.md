@@ -34,6 +34,11 @@ Quem já foi ao provedor uma vez não volta a `pendente`, e a dúvida é resolvi
 | `provedor` | é o mesmo dinheiro: a baixa passa a valer pelo bruto do aviso, com a tarifa, e guarda o id dele |
 | `fora` | é outro pagamento, sempre: os dois contam no caixa, e o que sobra é crédito do cliente (`nao_localizado`, com `cliente_id`), com aviso alto |
 | sem a informação (antiga, ou crédito que o extrato não diz de quem é); `provedor` em outra parcela, do mesmo valor, até 10 dias; ou `provedor` já conciliada por outro valor | não se junta sozinho: fica pendente (`talvez_igual_a`), fora do caixa e à parte em `a_confirmar_centavos`, e uma pessoa responde com `recebimento.resolver_duvida` (`mesmo` ou `outro`) |
+| já devolvida pelo escritório, sem ser `fora` | pergunta "É o pagamento que já foi devolvido?". `mesmo`: a devolvida recebe o id, o bruto e a tarifa, e nada volta a contar como pago; `outro`: conta como novo |
+
+**Confirmada em dinheiro no painel do Asaas** (`billingType: RECEIVED_IN_CASH`). Entra como `fora` e sem tarifa, porque o dinheiro não passou pelo provedor. Se já há baixa manual, sempre pergunta. **Desfeita** (`PAYMENT_RECEIVED_IN_CASH_UNDONE`), não é estorno: nenhum dinheiro saiu. O registro que só existia pela marca sai (em mês fechado, vira estorno no mês aberto), e a baixa feita por uma pessoa continua. Nos dois casos o id fica livre, o mesmo boleto volta a valer e o pagamento seguinte entra. Um `pago` que encontra o registro estornado avisa a gestão, sempre.
+
+**Estornado pelo provedor enquanto espera resposta.** A pergunta continua e trava o mês. `mesmo`: o id e o estorno passam para a baixa, que cai, e o aviso se arquiva. `outro`: a baixa fica, e o aviso conta a entrada e a saída dele.
 
 Enquanto há resposta pendente, a régua não cobra (o cartão que ela já tinha pedido cai), não sai aviso formal, 2ª via, acordo nem perda, a baixa não se estorna e o mês não fecha, nem aceitando pendências (decisão da coordenação: caixa de mês fechado não muda). **Prazo e dono:** a gestão do Financeiro é avisada na chegada; a partir do segundo dia útil seguinte sem resposta, o Administrador recebe um aviso por dia útil, com todos os que esperam. `fechamento.conferir` dá à tela a contagem e a lista antes de tentar fechar. O erro do `fechamento.fechar` traz a mesma lista, na mensagem e em `detalhes.a_confirmar`: id, cliente, valor e data de cada um, para responder dali. **Estornar um pagamento não reabre a cobrança se outro dela continua de pé:** o crédito ou o que sobrou do outro cobre a parcela, e só reabre o que faltar. Em acordo, a baixa manual exige a parcela. Se já há recebimento do cliente com o mesmo valor (bruto ou líquido) em até 10 dias, a baixa pede `confirmar_outro` com o motivo.
 
@@ -149,13 +154,14 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
   - Pedido de integrante com dono não muda: o dono decide. O `autorizar` continua sem pedir outra pessoa por conta própria quando quem age é uma pessoa: cada módulo declara com `ErroAlcada`.
 - `app/src/nucleo/cnpj.ts` e `servidor/test/cnpj.test.ts`: vieram do PR 61, por cherry-pick (d2f621c).
 - `servidor/src/executor/operacoes.ts` e `contratos.ts`: campo `interna`.
+- `servidor/src/executor/banco-servidor.ts` e `executor.ts`: os ids das primeiras linhas de um filtro, sem travar (`achar`), e colunas vazias no filtro (`nulas`). É o que lista as outras baixas e cobranças do mesmo valor.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: contagem no banco sem carregar nem travar linhas (`contar`) e o campo `congelado` no cartão (o dia em que a conta do acordo foi feita, para aprovar o total que a pessoa viu).
 - `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. Quando a assinatura do cartão (BE-MCP) entrar, **o worker precisa do mesmo `HEILD_SEGREDO_CARTAO` da API**, e de `exigirSegredos` na partida.
 - `servidor/src/app.ts` e `limites.ts` (`esgotou`): o limite do webhook é por endereço. O teto por IP (`HEILD_LIMITE_WEBHOOK_ERRADO`, 120 por minuto) conta só endereço desconhecido ou segredo errado. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS` (seção 3), que vem com a BE-MCP; não dupliquei.
 - `servidor/src/executor/relogio.ts` (novo), usado em `executor.ts`, `aprovacao.ts`, `cancelar-cartao.ts` e `cartoes-do-sistema.ts`: o prazo do cartão usa um relógio que o teste injeta. Em produção é o relógio de verdade.
 - `servidor/src/executor/aprovacao.ts`, `executor.ts` e `banco-servidor.ts`: `decisao.editado` diz à operação que quem aprovou mudou a entrada.
 - `servidor/src/limites.ts`: `HEILD_LIMITE_WEBHOOK`.
-- `app/src/nucleo/permissoes/regras-leitura.ts`: as nove tabelas. `decisao.ts`: a exceção da alçada em "quem pediu não decide" (seção 14).
+- `app/src/nucleo/permissoes/regras-leitura.ts`: as nove tabelas. `decisao.ts`: a exceção da alçada em "quem pediu não decide" (seção 15).
 - `servidor/src/executor/cartao.ts`: o prazo usa o relógio de `relogio.ts`.
 - `servidor/vitest.config.ts`, `test/preparar.ts` e `test/banco-por-arquivo.ts`: iguais aos do #68 (BE-E2), menos o pacote dela.
 - `pacotes/processos/src/dominio.ts`: **correção**. Com nome repetido no catálogo, `metadadosDoCatalogo` pegava o primeiro, do BPO, e a tela usa o último. O Gestor do Financeiro era recusado em `conciliacao.confirmar`.
@@ -202,8 +208,10 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **Primeiro mês cheio.** O contrato começa por mês: não há valor proporcional aos dias.
 - **2ª via paga depois da data dela** quita a parcela. A multa e os juros que faltaram ficam em `encargos_faltando_centavos`, e a gestão é avisada; cobrar é decisão de uma pessoa.
 - **Baixa manual com a origem errada.** O servidor acredita em `entrou_por`. Quem marca `fora` um pagamento feito pelo boleto vê um crédito do cliente que não existe, com aviso alto; estornar a baixa manual resolve, e o boleto fica no lugar dela. Quem marca `provedor` uma TED no mesmo valor e na mesma semana do boleto junta os dois até a TED aparecer no extrato: sem ela, nada distingue um do outro. O contrário também: boleto dito `fora`, com uma TED igual no extrato, só se separa quando o aviso chega. A tela deve explicar as duas opções.
-- **Linha do extrato sem nome e de valor igual ao de uma baixa `fora`** é conciliada com ela, que é o caso comum. Se era outro dinheiro, só se vê quando a segunda linha ou o aviso do provedor chega.
-- **Estorno pelo provedor de um pagamento em dúvida.** A pergunta acaba, porque o pagamento já não existe, e a gestão recebe o aviso: se era a baixa manual, estorne-a também. O fechamento não espera por isso.
+- **Linha do extrato sem nome e de valor igual ao de uma baixa `fora`** só se concilia com ela sem perguntar se o meio não é dinheiro nem cheque (reconhecidos pelo texto do meio) e se nenhuma outra baixa ou cobrança em aberto do escritório tem o mesmo valor. Fora disso, `conciliacao.confirmar` pede `mesmo_dinheiro` e lista as outras. Sem outra do mesmo valor, o erro só se vê quando a segunda linha ou o aviso do provedor chega.
+- **Resposta errada à pergunta do aviso** (`mesmo` quando eram dois) só aparece quando a linha do outro pagamento chega no extrato.
+- **Crédito nascido de outra cobrança não segura a régua.** Ele não paga esta sozinho: uma pessoa abate. Quem tem crédito solto de uma cobrança pode receber lembrete de outra em aberto.
+- **13º `integral` com política `diluido`.** Cada mês cobra um doze avos, a partir do início: contrato de R$ 1.000,00 que começa em julho cobra R$ 499,98 de 13º no ano, e não R$ 1.000,01. A pergunta vai ao dono.
 - **Repasse somado com devolução no meio.** Se o provedor desconta do repasse uma devolução ou uma taxa avulsa, o líquido não fecha ao centavo e a conciliação recusa. Resolve-se com `conciliacao.ajustar`.
 - **Segredo errado no webhook ainda consulta o banco.** O teto por IP conta só quem erra, e por isso é conferido depois do segredo (`servidor/src/app.ts`, na rota do webhook): cada tentativa custa uma leitura por índice, limitada pelo teto do endereço.
 - **Baixa manual confirmada em mês fechado.** O caixa do mês não muda: fica o valor registrado, sem a tarifa. Se ele não é o bruto nem o líquido do aviso, vai para uma pessoa.
@@ -243,12 +251,12 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 
 | Suíte | Resultado |
 |---|---|
-| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 63 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 152 testes do Financeiro de ponta a ponta, o teste por modelo (200 roteiros, seção 13) e 11 da alçada comum | 413 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 67 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 171 testes do Financeiro de ponta a ponta, o teste por modelo (104 roteiros, seção 13) e 11 da alçada comum | 437 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 38 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 78 passam, 3 rodadas seguidas |
 | Agente no servidor e fontes abertas | 22 (1 pulado) e 80 passam, 3 rodadas seguidas |
-| Teste por modelo, fora do CI | 4.200 roteiros, em sete sementes de 600, sem falha |
+| Teste por modelo, fora do CI | 2.400 roteiros, em quatro sementes de 600 (28 a 31), sem falha no código final. As sementes 11 a 27 acharam os casos raros da seção 14 |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois Administradores; lote repetido; mês fechado; vazamento entre escritórios; encerrar a cobrança com a chamada de emissão no ar; edição pelo aprovador; troca de credencial; baixa manual antes do aviso. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
 
@@ -381,15 +389,15 @@ Os testes estão no bloco "quarta leitura" de `servidor/test/financeiro.test.ts`
 
 `servidor/test/financeiro-modelo.test.ts`. O modelo é a lista dos movimentos reais (boleto pago, crédito direto, boleto da segunda cobrança, devoluções) e o que o sistema já soube de cada um. Cada roteiro sorteia de 4 a 10 passos: baixa manual com origem certa ou errada, pelo bruto ou pelo líquido; aviso cedo, tarde, repetido ou nunca; extrato com ou sem nome; repasse simples e somado; respostas certas e erradas; conciliação desfeita; crédito abatido ou devolvido; devolução, inclusive antes do pagamento; régua. Depois de cada passo confere:
 
-- **I1.** O caixa é a soma dos movimentos reais conhecidos, menos as devoluções.
+- **I1.** O caixa de cada mês é a soma dos movimentos reais conhecidos, menos as devoluções feitas nele.
 - **I2.** Cobrança coberta não reabre nem recebe régua.
-- **I3.** O crédito é o que entrou menos o que pagou cobrança, nunca negativo. No fim, todo ele sai: abatido ou devolvido.
+- **I3.** O crédito é o que o razão dos movimentos diz que o cliente pagou a mais, e não o que o sistema gravou. Nunca negativo. No fim, todo ele sai: abatido ou devolvido.
 - **I4.** Com dúvida aberta, aviso formal, 2ª via, acordo e perda são recusados.
 - **I5.** O que está em dúvida fica fora do caixa, aparece em `fechamento.conferir` e trava o fechamento.
 
 Quando a pessoa erra, o caixa pode divergir da verdade. Aí o teste exige aviso, pergunta ou pendência no passo em que divergiu. As exceções são os casos sem como saber da seção 7, e só até o dado que falta chegar.
 
-São 200 roteiros por execução, com semente fixa, em cerca de um minuto e meio. A falha imprime a semente, o roteiro e os passos. Repetir: `HEILD_MODELO_SEMENTE=20261223 HEILD_MODELO_ROTEIRO=62 npx vitest run test/financeiro-modelo.test.ts`.
+São 100 roteiros por execução, com semente fixa, em quatro testes de 25, mais os quatro que já acharam defeito (20261217/185, 20261586/42, 20262200/49 e 20262776/141), que correm sempre com o sorteio de quando foram achados. Metade dos sorteados vira o mês no meio, e 40% dos créditos vêm sem nome no extrato (eram 15%). Entre os passos entrou a cobrança recebida em dinheiro no painel e desfeita. Cada teste tem teto próprio. A falha imprime a semente, o roteiro e os passos. Repetir: `HEILD_MODELO_SEMENTE=20261223 HEILD_MODELO_ROTEIRO=62 npx vitest run test/financeiro-modelo.test.ts`.
 
 **O que ele achou** (corrigido, cada um com cenário de nome próprio no bloco "quarta leitura" ou nas regras puras):
 
@@ -407,9 +415,33 @@ São 200 roteiros por execução, com semente fixa, em cerca de um minuto e meio
 | O aviso preferia a baixa de valor cheio dita por uma pessoa ao repasse que o banco mostrou | O repasse no líquido certo vem primeiro |
 | Baixa e aviso com datas diferentes: o repasse não achava o par | Guarda a data do provedor (`pago_no_provedor`) |
 
-**O que ele não cobre:** acordo e parcelas, mês fechado no meio, contas a pagar, dois clientes ao mesmo tempo, execução em paralelo, Efí e Inter, NFS-e, devolução parcial e contestação. Esses têm só os cenários escritos à mão.
+**O que ele não cobre:** acordo e parcelas, mês fechado (a virada, sim) no meio, contas a pagar, dois clientes ao mesmo tempo, execução em paralelo, Efí e Inter, NFS-e, devolução parcial e contestação. Esses têm só os cenários escritos à mão.
 
-## 14. Encaixe na fundação (`backend` 6898ab3)
+## 14. Quinta leitura: item → o que foi feito
+
+Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; todas falham com o código anterior (3769e68).
+
+| Item | O que foi feito |
+|---|---|
+| 1. Pagamento devolvido pelo escritório antes do aviso contava duas vezes | O aviso procura também o que já foi devolvido e pergunta. Se é o mesmo, o devolvido recebe o id e a tarifa. O que não voltou, até o valor da tarifa, é tarifa; acima disso, é crédito do cliente. Se a pessoa responde "não é esta baixa" e há outro já devolvido, a pergunta passa para ele. Devolvido mais do que o provedor avisou: a gestão é avisada da diferença |
+| 2. Recebido em dinheiro, desfeito e pago de novo | `PAYMENT_RECEIVED_IN_CASH_UNDONE` solta o id e o boleto volta a valer (seção 1). `pago` sobre registro estornado sempre avisa |
+| 2, achado ao corrigir | A marca "recebido em dinheiro" no painel do Asaas, com a baixa manual `fora` já feita, contava duas vezes e virava crédito. Agora pergunta |
+| Achado pelo modelo nesta rodada | Baixa dita `provedor` e um crédito sem nome no líquido exato do aviso: o aviso se juntava à baixa calado. São dois candidatos, e agora pergunta |
+| Achado pelo modelo nesta rodada | Baixa ligada por engano ao extrato, estornada pelo provedor e depois desligada: a baixa continuava valendo sem ninguém saber. Desfazer a conciliação agora faz a pergunta do item 3 (em mês fechado, só o aviso) |
+| Achado pelo modelo nesta rodada | Entre dois créditos do extrato, a pergunta começava pelo do valor bruto. Repasse chega pelo líquido: começa por ele |
+| Achado pelo modelo nesta rodada | Dois créditos sem nome antes do aviso, e "não é esta" sobre o primeiro: o aviso contava como novo sem perguntar do segundo. A pergunta passa para ele |
+| 3. Estorno de pagamento em dúvida | A pergunta continua e trava o mês; "mesmo" leva o id e o estorno para a baixa, com o crédito que tinha sobrado dela |
+| 4. Baixa em dinheiro e crédito sem nome | Dinheiro e cheque sempre perguntam. Nos outros meios, pergunta quando há outra baixa ou cobrança em aberto do mesmo valor, e a mensagem lista as duas coisas |
+| 5. Repasse somado comparava `pago_em` | Usa o dia do provedor |
+| 6. Aviso "devolva" não citava a baixa `fora` | Cita, com a data, e diz para estornar a baixa se era este boleto |
+| 7. Migração | `valor_estornado` maior que zero e até o valor; `parte_de` referencia o recebimento; `competencia_caixa` preenchida nas linhas que já existirem |
+| 8. Contrato refeito sem o 13º | O desconto compara o mês com um doze avos do 13º de cada contrato |
+| 9. Teste por modelo | Seção 13, "Teste por modelo" |
+| 10. 13º `integral` diluído | Descrito na seção 7; a pergunta vai ao dono |
+
+**Eventos equivalentes nos outros provedores.** Na Efí, `settled` é a confirmação manual, é final e não se desfaz, e não traz valor: o adaptador só baixa com `paid`, então não há o que tratar. No Inter, a documentação pública não foi encontrada: continua sem conferir e travado para produção.
+
+## 15. Encaixe na fundação (`backend` 6898ab3)
 
 | Regra da fundação | Como ficou aqui |
 |---|---|
