@@ -173,7 +173,7 @@ def test_o_saldo_prova_o_lado():
     e = ler_texto("04/10/2026 TARIFA 10,00 1.390,00\n03/10/2026 CLIENTE X 50,00 1.400,00\n02/10/2026 PAGTO 150,00 1.350,00\n01/10/2026 SALDO ANTERIOR 1.500,00\n")
     assert _linhas(e) == [(-1000, None), (5000, None), (-15000, None)] and e["saldo_final_centavos"] == 139000
     # Sem o saldo de antes, a primeira linha não tem prova.
-    assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 X RECEBIDO 50,00 1.400,00") == [(15000, "sem_sinal"), (5000, None)]
+    assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 PIX RECEBIDO X 50,00 1.400,00") == [(15000, "sem_sinal"), (5000, None)]
     # E, se nenhuma linha confirma que o saldo sem sinal é positivo, a conta podia ser negativa: ninguém tem prova.
     assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 X 50,00 1.400,00") == [(15000, "sem_sinal"), (5000, "sem_sinal")]
     # Um saldo por dia: um lançamento sem lado se descobre; dois, não.
@@ -194,8 +194,9 @@ def test_o_saldo_prova_o_lado():
 
 def test_linha_de_saldo_escrita_de_outro_jeito():
     for nome in ("S A L D O", "SALDO", "Sdo anterior", "SDO. DO DIA", "(=) Saldo final", "SALDOANTERIOR", "Saldo em 02/10"):
-        e = ler_texto(f"02/10/2026 {nome} 850,00 C\n03/10/2026 a -1,00\n")
-        assert _linhas(e) == [(-100, None)] and e["saldo_final_centavos"] == 85000, nome
+        e = ler_texto(f"01/10/2026 a -1,00\n02/10/2026 {nome} 850,00 C\n")
+        # O saldo anterior é o de antes do lançamento, esteja onde estiver: não é o final.
+        assert _linhas(e) == [(-100, None)] and e["saldo_final_centavos"] == (None if "anterior" in nome.lower() else 85000), nome
         assert _linhas(ler_csv(f"Data;Histórico;Valor\n02/10/2026;{nome};850,00 C\n03/10/2026;a;-1,00\n")) == [(-100, None)], nome
     assert _pdf("02/10/2026 SALDANHA PNEUS 8,00 D", "02/10/2026 SD CARD LOJA 9,00 D") == [(-800, None), (-900, None)]
 
@@ -221,7 +222,7 @@ def test_data_e_moeda_estrangeira_no_lugar_do_valor():
 def test_pdf_com_tres_valores_na_linha():
     assert _pdf("02/10/2026 PAGTO 10,00 20,00 30,00") == [(2000, "mais_de_um_valor")]
     # Mesmo com o saldo fechando: não se sabe de qual coluna veio.
-    assert _pdf("01/10/2026 SALDO ANTERIOR 50,00", "02/10/2026 PAGTO 10,00 20,00 30,00") == [(-2000, "mais_de_um_valor")]
+    assert _pdf("01/10/2026 SALDO ANTERIOR 50,00 C", "02/10/2026 PAGTO 10,00 20,00 30,00 C") == [(-2000, "mais_de_um_valor")]
 
 
 def test_linha_descartada_e_contada(tmp_path):
@@ -356,3 +357,26 @@ def test_duvida_fica_abaixo_do_corte():
     assert tipo_do_texto("bom dia")[0] is None
     c, _, _ = extrair("Vencimento: 31/02/2026 CNPJ 11.111.111/1111-11")
     assert c["vencimento"] is None and c["cnpjs"] == []
+
+
+def test_extrato_nao_e_descartado_calado(tmp_path):
+    curto = ["Banco Fictício S.A.", "Extrato de conta corrente", "Período: 01/10/2026 a 31/10/2026", "05/10/2026 DARF 100,00 D", "06/10/2026 PIX RECEBIDO ANA 50,00 C"]
+    _, r, _ = ler(tmp_path, ex.pdf(curto), "application/pdf")
+    assert r["tipo"] == "extrato" and _linhas(r["extrato"]) == [(-10000, None), (5000, None)] and r["avisos"] == []
+    # Sem o título, parece guia: não vira extrato sozinho, mas avisa e pede uma pessoa.
+    _, r, _ = ler(tmp_path, ex.pdf(["Banco Fictício S.A.", "05/10/2026 DARF 100,00 D", "06/10/2026 PIX RECEBIDO ANA 50,00 C", "07/10/2026 X 5,00 C"]), "application/pdf")
+    assert r["tipo"] == "guia" and r["confianca"] < 0.8 and r["extrato"] is None and "como um extrato" in r["avisos"][0]
+    # A foto de um extrato e o OFX vazio dizem extrato e não trazem lançamento.
+    _, r, _ = ler(tmp_path, b"OFXHEADER:100\n\n<OFX></OFX>", "application/x-ofx", "ofx")
+    assert any("nenhum lançamento foi lido" in a for a in r["avisos"])
+    # A folha com datas de admissão continua folha.
+    _, r, _ = ler(tmp_path, ex.pdf(["Folha de pagamento", "05/03/2020 ANA 2.500,00", "06/03/2020 BIA 2.500,00", "07/03/2020 CAIO 2.500,00"]), "application/pdf")
+    assert r["tipo"] == "folha" and r["confianca"] >= 0.8 and r["extrato"] is None and r["avisos"] == []
+
+
+def test_avisos_de_futuros_e_de_duas_contas(tmp_path):
+    _, r, _ = ler(tmp_path, ex.pdf(["Extrato de conta corrente", "05/10/2026 TARIFA 1,00 D", "Lançamentos futuros", "06/11/2026 BOLETO 5,00 D", "Outro 1,00 D"]), "application/pdf")
+    assert _linhas(r["extrato"]) == [(-100, None)] and r["avisos"] == ["2 lançamentos futuros não entraram no extrato"]
+    conta = "<STMTRS><BANKACCTFROM><ACCTID>{}</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261002<TRNAMT>-1.00</STMTTRN></BANKTRANLIST></STMTRS>"
+    _, r, _ = ler(tmp_path, f"<OFX>{conta.format(1)}{conta.format(2)}</OFX>".encode(), "application/x-ofx", "ofx")
+    assert len(r["extrato"]["lancamentos"]) == 1 and "2 contas" in r["avisos"][0]

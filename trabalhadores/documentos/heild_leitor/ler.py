@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from decimal import ROUND_HALF_UP, Decimal
 
-from .campos import extrair, vazios
+from .campos import extrair, simples, vazios
 from .extrato import ler_csv, ler_ofx, ler_texto
 
 PAGINAS_TEXTO = 300
@@ -175,11 +175,18 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
     if tipo == "application/pdf":
         texto, origem, paginas, lidas, mini = _pdf(entrada, pasta, avisos)
         campos, tipo_doc, confianca = extrair(texto)
-        if tipo_doc in (None, "extrato"):
-            extrato = ler_texto(texto)
+        # O holerite e a folha têm linhas com data e valor, e não são extrato.
+        if tipo_doc not in ("holerite", "folha"):
+            lido = ler_texto(texto)
+            linhas = lido["com_data"] if lido else 0
+            # O título diz extrato: uma linha de DARF ou de recibo no meio não muda o que o papel é.
+            titulo = re.search(r"\bextrato\b", simples(texto[:1500]))
             # Duas linhas soltas com data e valor não fazem um extrato.
-            if extrato and tipo_doc is None and sum(1 for x in extrato["lancamentos"] if x["conferir"] != "data_incerta") < 3:
-                extrato = None
+            if tipo_doc == "extrato" or (linhas and titulo) or (tipo_doc is None and linhas >= 3):
+                extrato = lido
+            elif linhas >= 3:
+                confianca = min(confianca, 0.5)
+                avisos.append(f"O arquivo tem {linhas} linhas com data e valor, como um extrato, mas parece ser outro documento: confira o tipo")
     elif tipo.startswith("image/"):
         texto, origem, paginas, lidas, mini = _imagem(entrada, pasta, avisos)
         campos, tipo_doc, confianca = extrair(texto)
@@ -198,13 +205,21 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         campos["competencia"] = campos["competencia"] or (meses.pop() if len(meses) == 1 else None)
         campos["valor_centavos"] = campos["valor_conferir"] = None
         conferir = sum(1 for x in extrato["lancamentos"] if x["conferir"])
-        fora = sum(x["linhas"] for x in extrato["descartadas"] if x["motivo"] != "saldo")
+        fora = sum(x["linhas"] for x in extrato["descartadas"] if x["motivo"] not in ("saldo", "resumo", "futuro", "outra_conta"))
+        futuros = sum(x["linhas"] for x in extrato["descartadas"] if x["motivo"] == "futuro")
         if conferir:
             avisos.append(f"O arquivo não deixa claro o sinal ou o valor de {conferir} lançamentos: confira")
         if fora:
             avisos.append(f"{fora} linhas do extrato com dinheiro ficaram de fora")
+        if futuros:
+            avisos.append(f"{futuros} lançamentos futuros não entraram no extrato")
+        if extrato["contas"] > 1:
+            avisos.append(f"O arquivo tem {extrato['contas']} contas, e só a primeira foi lida: envie um arquivo por conta")
         if extrato["saldo_sem_sinal"]:
             avisos.append("Nenhum saldo do extrato diz se é positivo ou negativo: confira antes de usar")
+        extrato = {k: v for k, v in extrato.items() if k != "com_data"}
+    if (tipo_doc == "extrato" or extensao == "ofx") and not (extrato and extrato["lancamentos"]):
+        avisos.append("O arquivo parece um extrato, mas nenhum lançamento foi lido: confira")
     if campos["valor_conferir"]:
         avisos.append("O arquivo não deixa claro qual é o valor: confira")
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8", errors="replace") as f:
