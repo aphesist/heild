@@ -7,8 +7,8 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 | Parte | Onde |
 |---|---|
 | Regras puras (dinheiro, baixa, encargos, alçada, régua, conciliação) | `pacotes/financeiro/src/{dinheiro,regras}.ts` |
-| Escritas, como ferramentas tipadas no executor (50) | `src/ferramentas.ts`, `src/entradas.ts`, `src/operacoes/` |
-| Leituras (23), na lista das ferramentas da B2 | `src/leituras.ts`, `src/extrato.ts` |
+| Escritas, como ferramentas tipadas no executor (53) | `src/ferramentas.ts`, `src/entradas.ts`, `src/operacoes/` |
+| Leituras (25), na lista das ferramentas da B2 | `src/leituras.ts`, `src/extrato.ts` |
 | Trabalhos da fila: emitir, avisos, notas, lote, régua, varredura | `src/trabalho.ts`, `src/extensao.ts` |
 | Webhook `POST /v1/webhooks/cobranca/:endereco` | `src/webhook.ts`, `servidor/src/app.ts` |
 | Provedores Asaas, Efí e Inter, com a mesma interface | `src/provedores/` |
@@ -17,7 +17,7 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 
 **Dinheiro.** Conta em centavos inteiros, moeda `BRL` explícita, meio centavo arredonda para longe do zero, rateio nunca perde centavo. As tabelas antigas seguem em `numeric(14,2)`; as novas, em centavos.
 
-**Nunca duas cobranças.** Cada parcela e via tem uma chave fixa (hash do escritório, da parcela e da via), com índice único. Enquanto há uma chamada de emissão no ar, ou que ficou sem resposta, ninguém procura nem encerra a via antes de 90 s (`reivindicada_em`): "não achei" ainda não prova nada. A marca só sai antes quando se sabe que a cobrança não saiu. A consulta que antecede a emissão não gasta o prazo dela: a reivindicação é renovada. O boleto que chega depois de a via ter sido encerrada tem o número guardado e é cancelado; se outro trabalhador já tinha emitido, o segundo é cancelado na hora. Ao cancelar, a procura se repete até não achar mais nenhum. **Limite:** se a resposta se perde e o provedor só cria a cobrança mais de 90 s depois, com a via já encerrada, nada aqui fica sabendo até o pagamento chegar; ele entra como crédito do cliente, com aviso. Cancelamento que não anda em 3 horas avisa a gestão e continua sendo tentado. Se a resposta do provedor se perde, a emissão fica `em_duvida` e o passo seguinte procura pela chave antes de emitir. Onde o provedor não permite procurar (boleto da Efí e Inter), quem confere é uma pessoa, com `cobranca.resolver_emissao`. **Consulta que falha não prova nada:** com limite de chamadas, credencial recusada ou queda na consulta, a emissão segue pendente de conferência (`CONSULTA_FALHOU`), a fila consulta de novo e nem a pessoa consegue reemitir. Vale também para o cancelamento e para a NFS-e. Antes desta correção, esses erros podiam gerar cobrança repetida.
+**Nunca duas cobranças.** Cada parcela e via tem uma chave fixa (hash do escritório, da parcela e da via), com índice único. Enquanto há uma chamada de emissão no ar, ou que ficou sem resposta, ninguém procura nem encerra a via antes de 90 s (`reivindicada_em`): "não achei" ainda não prova nada. A marca só sai antes quando se sabe que a cobrança não saiu. A consulta que antecede a emissão não gasta o prazo dela: a reivindicação é renovada. O boleto que chega depois de a via ter sido encerrada tem o número guardado e é cancelado; se outro trabalhador já tinha emitido, o segundo é cancelado na hora. Ao cancelar, a procura se repete até não achar mais nenhum. Se a resposta se perde e o provedor só cria a cobrança mais de 90 s depois, com a via já encerrada, o aviso de criação (`PAYMENT_CREATED`, no Asaas) a encontra, e ela é cancelada lá. **Limite:** sem esse evento (Efí, Inter), nada aqui fica sabendo até o pagamento chegar; ele entra como crédito do cliente, com aviso. Cancelamento que não anda em 3 horas avisa a gestão e continua sendo tentado. Se a resposta do provedor se perde, a emissão fica `em_duvida` e o passo seguinte procura pela chave antes de emitir. Onde o provedor não permite procurar (boleto da Efí e Inter), quem confere é uma pessoa, com `cobranca.resolver_emissao`. **Consulta que falha não prova nada:** com limite de chamadas, credencial recusada ou queda na consulta, a emissão segue pendente de conferência (`CONSULTA_FALHOU`), a fila consulta de novo e nem a pessoa consegue reemitir. Vale também para o cancelamento e para a NFS-e. Antes desta correção, esses erros podiam gerar cobrança repetida.
 
 Quem já foi ao provedor uma vez não volta a `pendente`, e a dúvida é resolvida na conexão em que nasceu, mesmo que a ativa seja outra. Com boleto valendo ou em dúvida, a conexão não troca de credencial nem de ambiente, nem é desligada: pausa-se essa (ela continua ouvindo os avisos) e cria-se outra.
 
@@ -32,12 +32,18 @@ Quem já foi ao provedor uma vez não volta a `pendente`, e a dúvida é resolvi
 | Baixa manual | Aviso do provedor na mesma via |
 |---|---|
 | `provedor` | é o mesmo dinheiro: a baixa passa a valer pelo bruto do aviso, com a tarifa, e guarda o id dele |
-| `fora`, ou já conciliada com o extrato | é outro pagamento, sempre: os dois contam no caixa, e o que sobra é crédito do cliente (`nao_localizado`, com `cliente_id`), com aviso alto |
-| antiga, sem a informação; ou `provedor` em outra parcela, do mesmo valor, até 10 dias | não se junta sozinho: fica pendente (`talvez_igual_a`), fora do caixa e à parte em `a_confirmar_centavos`, e uma pessoa responde com `recebimento.resolver_duvida` (`mesmo` ou `outro`) |
+| `fora` | é outro pagamento, sempre: os dois contam no caixa, e o que sobra é crédito do cliente (`nao_localizado`, com `cliente_id`), com aviso alto |
+| sem a informação (antiga, ou crédito que o extrato não diz de quem é); `provedor` em outra parcela, do mesmo valor, até 10 dias; ou `provedor` já conciliada por outro valor | não se junta sozinho: fica pendente (`talvez_igual_a`), fora do caixa e à parte em `a_confirmar_centavos`, e uma pessoa responde com `recebimento.resolver_duvida` (`mesmo` ou `outro`) |
 
-Enquanto há resposta pendente, a régua não cobra, a baixa não se estorna e o mês não fecha, nem aceitando pendências (decisão da coordenação: caixa de mês fechado não muda). **Prazo e dono:** a gestão do Financeiro é avisada na chegada; a partir do segundo dia útil seguinte sem resposta, o Administrador recebe um aviso por dia útil, com todos os que esperam. `fechamento.conferir` dá à tela a contagem e a lista antes de tentar fechar. O erro do `fechamento.fechar` traz a mesma lista, na mensagem e em `detalhes.a_confirmar`: id, cliente, valor e data de cada um, para responder dali. **Estornar um pagamento não reabre a cobrança se outro dela continua de pé:** o crédito ou o que sobrou do outro cobre a parcela, e só reabre o que faltar. Em acordo, a baixa manual exige a parcela. Se já há recebimento do cliente com o mesmo valor (bruto ou líquido) em até 10 dias, a baixa pede `confirmar_outro` com o motivo.
+Enquanto há resposta pendente, a régua não cobra (o cartão que ela já tinha pedido cai), não sai aviso formal, 2ª via, acordo nem perda, a baixa não se estorna e o mês não fecha, nem aceitando pendências (decisão da coordenação: caixa de mês fechado não muda). **Prazo e dono:** a gestão do Financeiro é avisada na chegada; a partir do segundo dia útil seguinte sem resposta, o Administrador recebe um aviso por dia útil, com todos os que esperam. `fechamento.conferir` dá à tela a contagem e a lista antes de tentar fechar. O erro do `fechamento.fechar` traz a mesma lista, na mensagem e em `detalhes.a_confirmar`: id, cliente, valor e data de cada um, para responder dali. **Estornar um pagamento não reabre a cobrança se outro dela continua de pé:** o crédito ou o que sobrou do outro cobre a parcela, e só reabre o que faltar. Em acordo, a baixa manual exige a parcela. Se já há recebimento do cliente com o mesmo valor (bruto ou líquido) em até 10 dias, a baixa pede `confirmar_outro` com o motivo.
 
-O extrato procura primeiro o dinheiro que já entrou (id do pagamento, `endToEndId`, ou valor bruto ou líquido e data próxima) e só depois sugere cobrança em aberto. **Recebimento do provedor só casa com o repasse dele** (o nome do provedor no extrato, ou a conta que é dele, na Efí e no Inter). Crédito em nome do cliente é outro pagamento. Quando o extrato não diz de quem é, `conciliacao.confirmar` pede `mesmo_dinheiro`.
+O extrato procura primeiro o dinheiro que já entrou (id do pagamento, `endToEndId`, ou valor bruto ou líquido e data próxima) e só depois sugere cobrança em aberto. **Recebimento do provedor só casa com o repasse dele** (o nome do provedor no extrato, ou a conta que é dele, na Efí e no Inter). Crédito em nome do cliente é outro pagamento. Quando o extrato não diz de quem é, ou mostra em nome do cliente o que a pessoa disse ter vindo do provedor, `conciliacao.confirmar` pede `mesmo_dinheiro`, e a resposta **corrige a origem** da baixa. Resposta errada se desfaz com `conciliacao.desfazer`, com motivo e outra pessoa.
+
+**Repasse do provedor nunca é crédito do cliente.** Ele se liga ao pagamento avisado; se soma vários, a todos de uma vez (vínculo `repasse`, com `recebimento_ids`), e o líquido tem de fechar ao centavo. Sem o aviso, a conciliação recusa e diz para esperar.
+
+**A baixa dita `provedor` espera o aviso.** Até ele chegar, nada se cobra do cliente: o que falta pode ser só a tarifa. Três dias úteis sem aviso, a gestão sabe.
+
+**O que sobra é um crédito com id próprio.** `recebimento.separar_excedente` tira a sobra do pagamento (`parte_de`), e ela se abate (`recebimento.vincular`) ou se devolve (`recebimento.estornar`) sem mexer na cobrança paga. Não é dinheiro novo no caixa. Se o provedor estorna depois o pagamento inteiro, a devolução da parte e a do todo contam as duas: saíram as duas. `credito_cliente.listar` dá o saldo por cliente, e quem decide cobrar o vê no cartão.
 
 **Mês fechado não muda.** A regra vale na ferramenta e em gatilho do banco. Reabrir pede motivo, só o último mês, e o retrato anterior fica guardado.
 
@@ -48,7 +54,7 @@ O extrato procura primeiro o dinheiro que já entrou (id do pagamento, `endToEnd
 | Permissão | Leituras |
 |---|---|
 | `financeiro.ler_contratos` | `contrato_honorarios.listar`, `contrato.honorario_na_competencia`, `despesa.listar_pendentes`, `repasse_custo.listar` |
-| `financeiro.ler_cobrancas` | `cobranca.listar`, `.obter`, `.simular_acordo`, `emissao_cobranca.listar_paradas`, `recebimento.listar`, `inadimplencia.apurar`, `lote_faturamento.obter` |
+| `financeiro.ler_cobrancas` | `cobranca.listar`, `.obter`, `.simular_acordo`, `emissao_cobranca.listar_paradas`, `recebimento.listar`, `credito_cliente.listar`, `inadimplencia.apurar`, `lote_faturamento.obter` |
 | `financeiro.ler_contas_pagar` | `conta_pagar.listar` |
 | `financeiro.ler_conciliacao` | `lancamento.listar` |
 | `financeiro.ler_resultado` | `resultado.apurar`, `rentabilidade.listar`, `orcamento.comparar`: Administrador e Gestor do Financeiro, nunca por exceção |
@@ -72,16 +78,16 @@ Escrita: `POST /v1/ferramentas/{nome}` com `Idempotency-Key`. Resposta 200 é fe
 | `servicosAvulsos.*`, `despesasAdiantadas.*` | `avulso.registrar`, `avulso.decidir`, `despesa.registrar`, `despesa.conferir`, `despesa.perdoar` |
 | `lotesFaturamento.*` | `faturamento.preparar_lote`, `lote_faturamento.obter`, `faturamento.aprovar_lote` |
 | `cobrancas.criar`, `.cancelar`, `.anotar`, `parcelas.*` | `cobranca.criar`, `.cancelar`, `.substituir`, `.segunda_via`, `.simular_acordo`, `.propor_acordo`, `acordo.quebrar`, `cobranca.pausar_regua`, `.enviar_lembrete`, `.baixar_perda`, `suspensao.aplicar` |
-| `recebimentos.*` | `recebimento.informar`, `.baixar` (com `entrou_por`), `.resolver_duvida`, `.vincular`, `.estornar` |
+| `recebimentos.*` | `recebimento.informar`, `.baixar` (com `entrou_por`), `.resolver_duvida`, `.separar_excedente`, `.vincular`, `.estornar` |
 | `notasEscritorio.*` | `nfse.escritorio.emitir`, `nfse.escritorio.cancelar` |
 | `contasPagar.*` | `conta_pagar.capturar`, `.classificar`, `.aprovar`, `.baixar`, `.cancelar`, `.contestar` |
-| `lancamentos.*`, `regrasCategorizacao.*` | `extrato.importar`, `conciliacao.confirmar`, `conciliacao.ajustar`, `regra_categorizacao.propor`, `regra_categorizacao.aprovar` |
+| `lancamentos.*`, `regrasCategorizacao.*` | `extrato.importar`, `conciliacao.confirmar`, `conciliacao.desfazer`, `conciliacao.ajustar`, `regra_categorizacao.propor`, `regra_categorizacao.aprovar` |
 | `fechamentos.fechar`, `.reabrir` | `fechamento.fechar`, `fechamento.reabrir` |
 | `politicasFinanceiras.*`, `cenariosCaixa.*` | `financeiro.configurar`, `caixa.salvar_cenario` |
 
 Sem par na tela de hoje: `cobranca.resolver_emissao` e `emissao_cobranca.listar_paradas` (cobranças que não saíram), `conexao_cobranca.configurar` e `.listar` (conexão e endereço do webhook), `repasse_custo.*`, `orcamento.salvar`, `.aprovar` e `.comparar`.
 
-Leituras de tela: `cobranca.listar`, `cobranca.obter`, `recebimento.listar`, `conta_pagar.listar`, `lancamento.listar`, `contrato_honorarios.listar`, `contrato.honorario_na_competencia`, `contrato.conferir_cobranca`, `despesa.listar_pendentes`, `inadimplencia.apurar`, `caixa.projetar`, `resultado.apurar`, `custo_hora.apurar`, `rentabilidade.listar`, `financeiro.conferir_alcada`, `fechamento.conferir` (mostrar antes do botão de fechar). As listas andam por cursor (`limite`, `cursor`, `proximo`). Quem lê cada uma está na seção 1.
+Leituras de tela: `cobranca.listar`, `cobranca.obter`, `recebimento.listar`, `credito_cliente.listar`, `conta_pagar.listar`, `lancamento.listar`, `contrato_honorarios.listar`, `contrato.honorario_na_competencia`, `contrato.conferir_cobranca`, `despesa.listar_pendentes`, `inadimplencia.apurar`, `caixa.projetar`, `resultado.apurar`, `custo_hora.apurar`, `rentabilidade.listar`, `financeiro.conferir_alcada`, `fechamento.conferir` (mostrar antes do botão de fechar). **A tela da demonstração "Pagamento fora do provedor"** (`CobrancaTela.tsx`) grava o recebimento sem `entrou_por`. Ao trocar para `recebimento.baixar`, ela tem de perguntar por onde o dinheiro entrou: o campo é obrigatório lá. As listas andam por cursor (`limite`, `cursor`, `proximo`). Quem lê cada uma está na seção 1.
 
 Contas bancárias, centros de custo, categorias e tabela de avulsos ainda não têm ferramenta de escrita: seguem pelas operações genéricas na demonstração e ficam sem escrita no modo estrito.
 
@@ -101,7 +107,7 @@ Antes de qualquer provedor:
 1. Criar a conta de homologação e a chave de API. Cofre: cabeçalho `access_token`.
 2. Sortear um segredo para o webhook, guardar no cofre e calcular o SHA-256 dele em hexadecimal.
 3. `conexao_cobranca.configurar`: provedor `asaas`, ambiente `teste`, situação `ativa`, `conexao_ref`, `webhook_segredo_hash`.
-4. `conexao_cobranca.listar` devolve `webhook_caminho`. Cadastrar no painel do Asaas a URL pública da API com esse caminho e o segredo como token de autenticação. Eventos de cobrança: `PAYMENT_RECEIVED`, `PAYMENT_CONFIRMED`, `PAYMENT_REFUNDED`, `PAYMENT_PARTIALLY_REFUNDED`, `PAYMENT_CHARGEBACK_REQUESTED`, `PAYMENT_CHARGEBACK_DISPUTE`, `PAYMENT_RECEIVED_IN_CASH_UNDONE` e `PAYMENT_DELETED`.
+4. `conexao_cobranca.listar` devolve `webhook_caminho`. Cadastrar no painel do Asaas a URL pública da API com esse caminho e o segredo como token de autenticação. Eventos de cobrança: `PAYMENT_CREATED` (é ele que acha o boleto criado depois de a resposta se perder), `PAYMENT_RECEIVED`, `PAYMENT_CONFIRMED`, `PAYMENT_REFUNDED`, `PAYMENT_PARTIALLY_REFUNDED`, `PAYMENT_CHARGEBACK_REQUESTED`, `PAYMENT_CHARGEBACK_DISPUTE`, `PAYMENT_RECEIVED_IN_CASH_UNDONE` e `PAYMENT_DELETED`.
 5. `cobranca.criar` de R$ 5,00 em boleto para um CNPJ de teste, aprovar o cartão e conferir em `cobranca.obter`: via `emitida`, linha digitável e Pix.
 6. Simular o pagamento no painel. Esperado: cobrança `paga`, um recebimento com a tarifa.
 7. Reenviar o mesmo evento pelo painel. Esperado: nada muda; `evento_provedor.vezes` sobe.
@@ -145,6 +151,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: contagem no banco sem carregar nem travar linhas (`contar`) e o campo `congelado` no cartão (o dia em que a conta do acordo foi feita, para aprovar o total que a pessoa viu).
 - `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. Quando a assinatura do cartão (BE-MCP) entrar, **o worker precisa do mesmo `HEILD_SEGREDO_CARTAO` da API**, e de `exigirSegredos` na partida.
 - `servidor/src/app.ts` e `limites.ts` (`esgotou`): o limite do webhook é por endereço. O teto por IP (`HEILD_LIMITE_WEBHOOK_ERRADO`, 120 por minuto) conta só endereço desconhecido ou segredo errado. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS` (seção 3), que vem com a BE-MCP; não dupliquei.
+- `servidor/src/executor/relogio.ts` (novo), usado em `executor.ts`, `aprovacao.ts`, `cancelar-cartao.ts` e `cartoes-do-sistema.ts`: o prazo do cartão usa um relógio que o teste injeta. Em produção é o relógio de verdade.
 - `servidor/src/executor/aprovacao.ts`, `executor.ts` e `banco-servidor.ts`: `decisao.editado` diz à operação que quem aprovou mudou a entrada.
 - `servidor/src/config.ts` e `limites.ts`: `HEILD_FINANCEIRO_ESTRITO`, `HEILD_LIMITE_WEBHOOK`.
 - `pacotes/processos/src/dominio.ts`: **correção**. Com nome repetido no catálogo, `metadadosDoCatalogo` pegava o primeiro, do BPO, e a tela usa o último. O Gestor do Financeiro era recusado em `conciliacao.confirmar`.
@@ -176,21 +183,27 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 | `reajuste.*` fora da data-base ou antes de 12 meses | outro Administrador, com motivo | 09, 4.3; segunda revisão, 2.9 |
 | `cobranca.baixar_perda` | outra pessoa, Administrador | 09, 8.2 (perdoar dívida); decisão 1 |
 | `recebimento.estornar` | outra pessoa | 09, 3.3 (pagamento errado é estornado); decisão 1 |
-| `conciliacao.ajustar` | outra pessoa | 09, 3.3 (ajuste); decisão 1 |
+| `conciliacao.ajustar`, `conciliacao.desfazer` | outra pessoa | 09, 3.3 (ajuste); decisão 1; quarta leitura, 13 |
+| `contrato.encerrar` | outra pessoa | quarta leitura, 6 |
+| `contrato.criar` por menos do que o cliente pagava em contrato encerrado há pouco | outra pessoa; Administrador acima do percentual, somando doze meses | quarta leitura, 6 |
 | `conta_pagar.aprovar` | nunca quem lançou; Administrador acima da alçada; dois Administradores diferentes acima do segundo limite | 09, 6.1 |
 
-Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `faturamento.aprovar_lote`, `nfse.escritorio.*`, aditivo que não reduz o valor, reajuste no aniversário, encerramento de contrato, fechamento do mês e suspensão.
+Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `faturamento.aprovar_lote`, `nfse.escritorio.*`, aditivo que não reduz o valor, reajuste no aniversário, fechamento do mês e suspensão.
 
-**Desconto acumulado.** O limite é `acordo_desconto_max`, e compara a soma dos percentuais de aditivos e acordos do cliente em doze meses. Acordo quebrado devolve o desconto; os encargos dispensados nele continuam contando. **A fazer na política:** um percentual próprio para aditivo, porque desconto de mensalidade e de dívida são coisas diferentes. Aditivos anteriores a esta entrega não têm o desconto gravado e não entram na soma.
+**Desconto acumulado.** O limite é `acordo_desconto_max`, e compara a soma dos percentuais de aditivos e acordos do cliente em doze meses. Acordo quebrado devolve o desconto; os encargos dispensados nele continuam contando. **A fazer na política:** um percentual próprio para aditivo, porque desconto de mensalidade e de dívida são coisas diferentes. Aditivo anterior a esta entrega, sem o desconto gravado, entra pelo que mudou (`diff`).
 
 **13º de quem entrou no meio do ano** (proposta ao dono e ao contador): `decimo_na_entrada` no contrato, `integral` (padrão, e nenhum contrato existente muda) ou `proporcional`. Proporcional são os avos dos meses desde o primeiro contrato do cliente, para que a renovação não conte como entrada: contrato de novembro com R$ 1.000,00 paga 2/12, R$ 166,67. No diluído, os centavos que faltam vão na última parcela.
 
 ## 7. Limites conhecidos
 - **Primeiro mês cheio.** O contrato começa por mês: não há valor proporcional aos dias.
 - **2ª via paga depois da data dela** quita a parcela. A multa e os juros que faltaram ficam em `encargos_faltando_centavos`, e a gestão é avisada; cobrar é decisão de uma pessoa.
-- **Baixa manual com a origem errada.** O servidor acredita em `entrou_por`. Quem marca `fora` um pagamento feito pelo boleto vê um crédito do cliente que não existe, com aviso alto; estornar a baixa manual resolve, e o boleto fica no lugar dela. A tela deve explicar as duas opções.
+- **Baixa manual com a origem errada.** O servidor acredita em `entrou_por`. Quem marca `fora` um pagamento feito pelo boleto vê um crédito do cliente que não existe, com aviso alto; estornar a baixa manual resolve, e o boleto fica no lugar dela. Quem marca `provedor` uma TED no mesmo valor e na mesma semana do boleto junta os dois até a TED aparecer no extrato: sem ela, nada distingue um do outro. O contrário também: boleto dito `fora`, com uma TED igual no extrato, só se separa quando o aviso chega. A tela deve explicar as duas opções.
+- **Linha do extrato sem nome e de valor igual ao de uma baixa `fora`** é conciliada com ela, que é o caso comum. Se era outro dinheiro, só se vê quando a segunda linha ou o aviso do provedor chega.
+- **Estorno pelo provedor de um pagamento em dúvida.** A pergunta acaba, porque o pagamento já não existe, e a gestão recebe o aviso: se era a baixa manual, estorne-a também. O fechamento não espera por isso.
+- **Repasse somado com devolução no meio.** Se o provedor desconta do repasse uma devolução ou uma taxa avulsa, o líquido não fecha ao centavo e a conciliação recusa. Resolve-se com `conciliacao.ajustar`.
+- **Segredo errado no webhook ainda consulta o banco.** O teto por IP conta só quem erra, e por isso é conferido depois do segredo (`servidor/src/app.ts`, na rota do webhook): cada tentativa custa uma leitura por índice, limitada pelo teto do endereço.
 - **Baixa manual confirmada em mês fechado.** O caixa do mês não muda: fica o valor registrado, sem a tarifa. Se ele não é o bruto nem o líquido do aviso, vai para uma pessoa.
-- **Crédito do cliente.** Abater é `recebimento.vincular` em outra cobrança. Devolver é feito no banco ou no provedor, e aqui se estorna o recebimento.
+- **Crédito do cliente.** Abater é `recebimento.vincular` em outra cobrança do mesmo cliente. Devolver é feito no banco ou no provedor, e aqui se estorna o recebimento.
 - **Efí (boleto) e Inter em dúvida** nunca emitem de novo sozinhos: o aviso diz o que procurar no painel (cobrança, cliente, valor, vencimento e referência) e o que responder.
 - `congelado` fica dentro de `argumentos` do cartão, que a assinatura da BE-MCP cobre inteiro; o hash de hoje cobre só o comando.
 
@@ -226,10 +239,12 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 
 | Suíte | Resultado |
 |---|---|
-| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 60 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 123 testes do Financeiro de ponta a ponta e 9 da alçada comum | 292 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 63 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 149 testes do Financeiro de ponta a ponta, o teste por modelo (200 roteiros, seção 13) e 9 da alçada comum | 319 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 38 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 78 passam, 3 rodadas seguidas |
+| Agente no servidor e fontes abertas | 22 (1 pulado) e 80 passam, 3 rodadas seguidas |
+| Teste por modelo, fora do CI | 4.200 roteiros, em sete sementes de 600, sem falha |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois Administradores; lote repetido; mês fechado; vazamento entre escritórios; encerrar a cobrança com a chamada de emissão no ar; edição pelo aprovador; troca de credencial; baixa manual antes do aviso. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
 
@@ -316,7 +331,7 @@ Os testes estão no bloco "terceira leitura" de `servidor/test/financeiro.test.t
 | E. Baixa em acordo sem parcela | A parcela é obrigatória; valor igual em até 10 dias pede confirmação |
 | F. Pix em nome do cliente casava com o boleto | Recebimento do provedor só casa com o repasse dele |
 | G. Cancelamento com erro 5xx ficava mudo | Aviso depois de 3 horas em `cancelar` |
-| H. Cartão da régua morria calado | `expirado`, aviso e novo pedido. O teste envelhece o cartão, porque o prazo usa o relógio real |
+| H. Cartão da régua morria calado | `expirado`, aviso e novo pedido. O relógio do prazo passou a ser injetado na quarta leitura |
 | I. 13º proporcional mudava contrato existente | Padrão `integral`; `proporcional` conta desde o primeiro contrato |
 | J. Dois boletos com resposta tardia | O segundo é cancelado na hora; cancelar procura até não achar |
 | K. Descontos pequenos fugiam do Administrador | Acumulado de doze meses, encargo dispensado e qualquer redução do valor do mês |
@@ -332,3 +347,60 @@ Os testes estão no bloco "terceira leitura" de `servidor/test/financeiro.test.t
 Os cinco testes que afirmavam menos do que o nome foram completados ou cobertos pelos novos: ordem inversa do honorário, edição de valor, bordas de data e líquido, acordo com parcela e teto por IP.
 
 **Mudou no comum do servidor:** `aprovacao.ts` (alvo do cartão do sistema), `cancelar-cartao.ts` (vencer cartões do sistema), `executor.ts` (a recusa de uma regra pode levar `detalhes`), `app.ts` e `limites.ts` (ordem do teto por IP).
+
+## 13. Quarta leitura: item → o que foi feito
+
+Os testes estão no bloco "quarta leitura" de `servidor/test/financeiro.test.ts`.
+
+| Item | O que foi feito |
+|---|---|
+| 1. Repasse conciliado antes do aviso contava o boleto duas vezes | Repasse do provedor não vira crédito do cliente. Crédito sem nome vira, mas o aviso que chega depois pergunta |
+| 2 e 3. Baixa dita `provedor` por engano; `mesmo_dinheiro` não corrigia a origem | O extrato em nome do cliente pergunta, e a resposta corrige a origem. A de antes fica guardada, para desfazer |
+| 4. Excedente sem saída | Crédito próprio, que se abate ou se devolve sem reabrir quem pagou. O aviso sai nos três caminhos (baixa, conciliação, provedor) |
+| 5. Aviso formal, 2ª via, acordo e perda com pagamento em dúvida | Recusados até a resposta. Quando a dúvida nasce, os cartões da régua caem |
+| 6. Encerrar e refazer o contrato fugia da alçada | Encerrar é de outra pessoa; refazer por menos é desconto e entra na soma de doze meses, como os aditivos antigos |
+| 7. Dois boletos vivos | O segundo é anotado, cancelado no provedor com nova tentativa, e avisado; `PAYMENT_CREATED` acha o que nasceu tarde |
+| 8. `provedor` declarado, e o aviso nunca chega | Aviso à gestão em três dias úteis; até lá nada se cobra |
+| 9. Junção com datas distantes | Junta, e com mais de dez dias pede para conferir |
+| 10. Repasse que soma vários boletos | Vínculo `repasse` |
+| 11. Crédito de um cliente na cobrança de outro | Recusado |
+| 12. Devolução depois de desligar a conexão | A conexão desligada continua ouvindo |
+| 13. Desfazer conciliação | `conciliacao.desfazer`, com motivo e outra pessoa |
+| 14. Crédito à vista de quem cobra | No cartão da régua e do aviso formal, e em `credito_cliente.listar`. Com crédito, o passo automático vira cartão |
+| 15 e 16 | Anotados nas seções 7 e 2 |
+| H. Um aviso por cartão vencido; relógio | Um aviso por dia, com todos; o relógio é injetado |
+| Testes que faltavam | Estorno pelo provedor com outro pagamento no lugar; cobrança criada depois dos 90 s |
+
+27 correções foram desfeitas de propósito, uma por vez: 24 derrubam um cenário, e `regua aviso` só o teste por modelo. A ordem do repasse provado e a sobra já usada são regra pura, com teste próprio em `pacotes/financeiro/testes/regras.test.ts`.
+
+### Teste por modelo
+
+`servidor/test/financeiro-modelo.test.ts`. O modelo é a lista dos movimentos reais (boleto pago, crédito direto, boleto da segunda cobrança, devoluções) e o que o sistema já soube de cada um. Cada roteiro sorteia de 4 a 10 passos: baixa manual com origem certa ou errada, pelo bruto ou pelo líquido; aviso cedo, tarde, repetido ou nunca; extrato com ou sem nome; repasse simples e somado; respostas certas e erradas; conciliação desfeita; crédito abatido ou devolvido; devolução, inclusive antes do pagamento; régua. Depois de cada passo confere:
+
+- **I1.** O caixa é a soma dos movimentos reais conhecidos, menos as devoluções.
+- **I2.** Cobrança coberta não reabre nem recebe régua.
+- **I3.** O crédito é o que entrou menos o que pagou cobrança, nunca negativo. No fim, todo ele sai: abatido ou devolvido.
+- **I4.** Com dúvida aberta, aviso formal, 2ª via, acordo e perda são recusados.
+- **I5.** O que está em dúvida fica fora do caixa, aparece em `fechamento.conferir` e trava o fechamento.
+
+Quando a pessoa erra, o caixa pode divergir da verdade. Aí o teste exige aviso, pergunta ou pendência no passo em que divergiu. As exceções são os casos sem como saber da seção 7, e só até o dado que falta chegar.
+
+São 200 roteiros por execução, com semente fixa, em cerca de um minuto e meio. A falha imprime a semente, o roteiro e os passos. Repetir: `HEILD_MODELO_SEMENTE=20261223 HEILD_MODELO_ROTEIRO=62 npx vitest run test/financeiro-modelo.test.ts`.
+
+**O que ele achou** (corrigido, cada um com cenário de nome próprio no bloco "quarta leitura" ou nas regras puras):
+
+| Achado | Correção |
+|---|---|
+| Devolução antes do pagamento, com baixa dita `provedor`: o dinheiro devolvido ficava no caixa | O pagamento entra primeiro, e a devolução acha a baixa |
+| A mesma, com a baixa dita `fora`: ninguém sabia | Aviso à gestão |
+| Repasse maior que o que faltava virava sobra do cliente | Recusado |
+| Crédito usado em parte: o resto perdia a cobrança de origem | O resto já nasce como crédito próprio, ligado a ela |
+| Sobra já usada voltava a pagar a cobrança quando o aviso vinha menor | Descontada antes de refazer a baixa |
+| Parte devolvida e depois o pagamento inteiro estornado: o caixa contava uma saída só | Contam as duas (`valor_estornado`) |
+| `mesmo_dinheiro: true` juntava com o pagamento que o extrato mostrava ser outro | Vale primeiro para o que estava em dúvida |
+| Repasse sem nome, menor só pela tarifa: virava crédito calado | Pergunta (folga de 5% ou R$ 10,00) |
+| Crédito que já abateu outra cobrança não era achado pelo aviso do boleto | Guarda de onde veio (`veio_de`) |
+| O aviso preferia a baixa de valor cheio dita por uma pessoa ao repasse que o banco mostrou | O repasse no líquido certo vem primeiro |
+| Baixa e aviso com datas diferentes: o repasse não achava o par | Guarda a data do provedor (`pago_no_provedor`) |
+
+**O que ele não cobre:** acordo e parcelas, mês fechado no meio, contas a pagar, dois clientes ao mesmo tempo, execução em paralelo, Efí e Inter, NFS-e, devolução parcial e contestação. Esses têm só os cenários escritos à mão.
