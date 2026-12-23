@@ -101,7 +101,8 @@ create table public.conexao (
 
 -- A fila "itens a buscar": um cursor por cliente (ou um só, `alvo` vazio) e capacidade.
 create table public.conexao_cursor (
-  escritorio_id text not null,
+  -- Direto do escritório (e não só pela conexão): sem isto, apagar o escritório esbarra no cliente.
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
   conexao_id text not null,
   capacidade text not null,
   alvo text not null default '',

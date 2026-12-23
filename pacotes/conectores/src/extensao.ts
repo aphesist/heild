@@ -1,5 +1,5 @@
 import { cofreDoAmbiente, redeDoAmbiente, type OpcoesRede, type UsoDoCofre } from '@heild/cofre'
-import { bossNaTransacao, type BaseExtensao, type Conector as ConectorDoMotor, type ExtensaoProcessos, type ObservadorEvento } from '@heild/processos'
+import { bossNaTransacao, type BaseExtensao, type Conector as ConectorDoMotor, type ExtensaoProcessos, type ObservadorEvento, type Sql } from '@heild/processos'
 import { FILAS_CONECTORES, type Enfileirar } from './base.ts'
 import type { AlvoCaptura } from './captura.ts'
 import type { DefinicaoConector } from './contrato.ts'
@@ -9,6 +9,8 @@ import { metasConectores } from './metas.ts'
 
 export interface OpcoesExtensaoConectores {
   conectores: DefinicaoConector[]
+  /** Conexão própria, quando a do processo devolve datas como texto (a da API). Aqui datas são `Date`. */
+  sql?: Sql
   /** Padrão: o cofre configurado no ambiente (`HEILD_COFRE_URL`). */
   cofre?: UsoDoCofre
   rede?: OpcoesRede
@@ -39,7 +41,7 @@ export function extensaoConectores(o: OpcoesExtensaoConectores): ExtensaoConecto
     // `short`: um pedido igual já esperando na fila basta. O grupo divide os workers entre escritórios.
     const enfileirar: Enfileirar = (tx, fila, dados, x) =>
       b.boss.send(fila, dados, { db: bossNaTransacao(tx), group: { id: (dados as { escritorio_id: string }).escritorio_id }, ...(x?.singleton ? { singletonKey: x.singleton } : {}), ...(x?.depois ? { startAfter: x.depois } : {}) })
-    montada = new Conectores({ sql: b.sql, eventos: b.eventos, conectores: o.conectores, cofre: o.cofre ?? cofreDoAmbiente(), rede: o.rede ?? redeDoAmbiente(), agora: o.agora, registrar: o.registrar, enfileirar })
+    montada = new Conectores({ sql: o.sql ?? b.sql, eventos: b.eventos, conectores: o.conectores, cofre: o.cofre ?? cofreDoAmbiente(), rede: o.rede ?? redeDoAmbiente(), agora: o.agora, registrar: o.registrar, enfileirar })
   }
   const reagir = (evento: string, f: (c: Conectores, escritorio_id: string, credencial_id: string) => Promise<unknown>): ObservadorEvento => ({
     evento,

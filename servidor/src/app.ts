@@ -29,6 +29,8 @@ import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
 import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
 import type { Processos } from '@heild/processos'
+import type { Conectores } from '@heild/conectores'
+import { rotasDeWebhook } from './webhooks.ts'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
 
@@ -52,7 +54,7 @@ declare module 'fastify' {
 
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
-export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Processos | null; relogios?: boolean } = {}): FastifyInstance {
+export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: (Processos & { conectores?: Conectores }) | null; relogios?: boolean } = {}): FastifyInstance {
   const sql = opcoes.sql ?? sqlApi()
   const b2 = opcoes.processos ?? null
   const fluxo = new Fluxo(sql)
@@ -298,6 +300,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     }
     return responder(rep, r)
   })
+
+  /* ---------- Webhooks dos conectores (E4A) ---------- */
+
+  app.register(rotasDeWebhook(b2?.conectores ?? null))
 
   app.get('/v1/openapi.json', async () => gerarOpenApi())
 

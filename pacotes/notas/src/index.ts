@@ -8,3 +8,4 @@ export { cnpjValido, ferramentasDeNotas, type DependenciasNotas } from './ferram
 export type { DepositarOriginal } from './gravar.ts'
 export { manifestar, procedimentosDeNotas } from './manifestar.ts'
 export { metasNotas } from './metas.ts'
+export { conferirComPortal, lerDoPortal, type Conferencia, type NotaDoPortal } from './ensaio.ts'

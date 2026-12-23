@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { pedirHttps, ErroCofre, type Credenciais, type OpcoesRede, type PedidoHttps, type UsoDoCofre } from '@heild/cofre'
+import { pedirHttps, ErroCofre, type Credenciais, type OpcoesRede, type PedidoHttps, type UsoDoCofre, soDocumento } from '@heild/cofre'
 import type { Autenticacao, TipoCredencial } from '@heild/cofre/contrato'
 import { comEscritorio, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { ErroConector, type Capacidade, type Cliente, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento } from './contrato.ts'
@@ -110,7 +110,8 @@ export async function lerCliente(tx: Tx, cliente_id: string | null): Promise<Cli
   if (!cliente_id) return null
   const [c] = await tx`select id, nome, documento from cliente where id = ${cliente_id}`
   if (!c) throw new ErroConector('ENTRADA_INVALIDA', 'Cliente não encontrado.')
-  return { id: c.id, nome: c.nome, documento: c.documento }
+  // O cadastro guarda com máscara; todo órgão quer só os caracteres.
+  return { id: c.id, nome: c.nome, documento: soDocumento(c.documento) }
 }
 
 export async function escolherCredencial(d: Dependencias, tx: Tx, def: DefinicaoConector, cap: Capacidade, conexao: Linha, cliente_id: string | null): Promise<Escolhida | null> {
