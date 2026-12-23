@@ -7,6 +7,7 @@ import type { Aviso } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { useLoja } from '@/ambiente/loja'
+import { abrirAprovacoes } from '@/ambiente/cartoes-aprovacao'
 import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
 
 interface Props {
@@ -17,6 +18,8 @@ interface Props {
   embutido?: boolean
   /** Id do registro da decisão na loja (o cartão no chat): decidir aqui vale na contagem de pendentes e em toda tela. */
   idDecisao?: string
+  /** "Corrigir": padrão, abre a central de aprovações focada no cartão (`idDecisao`). */
+  onCorrigir?: () => void
   className?: string
 }
 
@@ -25,7 +28,7 @@ interface Props {
  * (subplano 02, 3.2; Home, subplano 03, 4.1). Decidido some da Home; aqui
  * mostra o resultado para o laboratório.
  */
-export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDecisao, className }: Props) {
+export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDecisao, onCorrigir, className }: Props) {
   const { integrante } = useTema()
   const i = integrante(aviso.setor)
   const loja = useLoja()
@@ -47,10 +50,10 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
       )}
 
       <div className="flex flex-col gap-2">
-        {aviso.fiz && <Bloco icone={<CheckCircleIcon className="text-success" />} rotulo="Fiz" texto={aviso.fiz} />}
+        {aviso.fiz && <Bloco icone={<CheckCircleIcon className="text-success-text" />} rotulo="Fiz" texto={aviso.fiz} />}
         {aviso.decisao && (
           <Bloco
-            icone={<QuestionIcon className="text-warning" />}
+            icone={<QuestionIcon className="text-warning-text" />}
             rotulo="Decisão"
             texto={aviso.decisao.texto}
             extra={aviso.decisao.expiraEm && !decidido ? <span className="text-muted-foreground text-xs">{aviso.decisao.expiraEm}</span> : undefined}
@@ -66,8 +69,10 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
           ) : (
             <BotoesDecisao
               lote={aviso.decisao.lote}
+              // Corrigir no padrão novo: a central abre com este cartão e o argumento se corrige no lugar.
+              onCorrigir={onCorrigir ?? (idDecisao ? () => abrirAprovacoes({ cartao: idDecisao }) : undefined)}
               onDecidir={(d) => {
-                if (d !== 'editar_e_aprovar') setDecidido(d)
+                setDecidido(d)
                 onDecidir?.(d)
               }}
             />

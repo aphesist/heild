@@ -1,5 +1,7 @@
 import { autorizar, type Alvo } from './autorizar'
+import { ferramentas } from './ferramentas'
 import type { Contexto, Perfil } from './perfil'
+import { FIN, FIN_QUALQUER_ABA, REGRAS_DE_LEITURA, type RegraDeLeitura } from './regras-leitura'
 import type { NomeTabela, Registro } from '../modelo/entidades'
 
 /**
@@ -20,8 +22,17 @@ import type { NomeTabela, Registro } from '../modelo/entidades'
 
 export type Classe = 1 | 2 | 3
 
-/** Classe de cada tabela no desenho (ARQUITETURA 6.1). Fora da lista: classe 1. */
-export const CLASSE_DESENHO: Partial<Record<NomeTabela, Classe>> = {
+/**
+ * Classe de cada tabela no desenho (ARQUITETURA 6.1). Toda tabela declara a sua: sem ela o typecheck
+ * falha. É a que vale fora da demonstração; nela, ver `TABELAS_F1`.
+ */
+export const CLASSE_DESENHO: Record<NomeTabela, Classe> = {
+  // 1 · Inteira na sessão: cadastro e configuração
+  escritorio: 1, assinatura: 1, pessoa: 1, identidade: 1, usuario: 1, vinculo_setor: 1, excecao_tela: 1, carteira_cliente: 1, convite: 1, setor: 1,
+  cliente: 1, versao_perfil: 1, obrigacao: 1, lead: 1, integrante: 1, registro_tela: 1, custo_hora: 1, vinculo_extensao: 1, portal_extensao: 1,
+  conector_core: 1, equivalencia_core: 1, duracao_padrao: 1, subinquilino: 1, bpo_configuracao: 1, bpo_perfil: 1, bpo_conexao_erp: 1,
+  bpo_conta_bancaria: 1, bpo_fornecedor: 1, bpo_alcada: 1, bpo_rotina: 1, bpo_convidado: 1, contrato_honorarios: 1, item_contrato: 1,
+  item_tabela_avulsos: 1, conta_bancaria: 1, centro_custo: 1, categoria_gerencial: 1, regra_categorizacao: 1, politica_financeira: 1,
   // 2 · Janela
   tarefa: 2, conversa: 2, cartao_aprovacao: 2, notificacao: 2, item_fila: 2, mensagem_integrante: 2, conversa_interna: 2, participacao: 2,
   sessao_trabalho: 2, item_confirmacao: 2, ausencia: 2, cobranca: 2, parcela: 2, conta_pagar: 2, nota_emitida: 2, servico_avulso: 2,
@@ -29,12 +40,13 @@ export const CLASSE_DESENHO: Partial<Record<NomeTabela, Classe>> = {
   bpo_item_fila: 2, bpo_lote: 2, bpo_conta: 2,
   // 3 · Consulta paginada
   evento: 3, mensagem: 3, mensagem_interna: 3, documento: 3, registro_entrega: 3, lancamento: 3, recebimento: 3,
-  nota_servico_escritorio: 3, bpo_transacao: 3, bpo_entrega: 3, bpo_volume: 3, pulso_portal: 3,
+  nota_servico_escritorio: 3, bpo_transacao: 3, bpo_entrega: 3, bpo_volume: 3, bpo_documento: 3, pulso_portal: 3,
 }
 
 /**
  * As tabelas que a F1 já migrou (ARQUITETURA 7, F1: os repositórios do núcleo). Só nelas a
- * classe do desenho vale agora; as outras ficam na classe 1 de transição até a fase delas.
+ * classe do desenho vale na demonstração; as outras ficam nela na classe 1 de transição até a tela
+ * delas consultar por página. Fora da demonstração vale sempre a do desenho (BE-SYNC).
  */
 export const TABELAS_F1 = new Set<NomeTabela>([
   'escritorio', 'assinatura', 'setor', 'usuario', 'vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite', 'pessoa', 'identidade',
@@ -42,76 +54,82 @@ export const TABELAS_F1 = new Set<NomeTabela>([
   'registro_tela', 'evento',
 ])
 
-export const classeDaTabela = (t: NomeTabela): Classe => (TABELAS_F1.has(t) ? (CLASSE_DESENHO[t] ?? 1) : 1)
+export const classeDaTabela = (t: NomeTabela, demonstracao = true): Classe => (!demonstracao || TABELAS_F1.has(t) ? CLASSE_DESENHO[t] : 1)
 
 /** Janela da classe 2, em dias, para o que já fechou (o aberto vai sempre). */
 export const JANELA_DIAS: Partial<Record<NomeTabela, number>> = { tarefa: 60, cartao_aprovacao: 30 }
 
+/**
+ * Fora da demonstração, a janela das outras tabelas grandes da classe 2 (BE-SYNC). `aberta`: o estado em
+ * que a linha vai sempre, tenha a idade que tiver. As que não estão aqui vão inteiras, ainda filtradas
+ * pela leitura, até a fase delas definir a janela.
+ */
+export const JANELA_FORA_DA_DEMO: Partial<Record<NomeTabela, { dias: number; campo: string; aberta?: { campo: string; valores: string[] } }>> = {
+  conversa: { dias: 60, campo: 'ultima_mensagem_em', aberta: { campo: 'status', valores: ['nova', 'em_atendimento', 'aguardando_cliente', 'aguardando_interno'] } },
+  sessao_trabalho: { dias: 60, campo: 'inicio' },
+  item_confirmacao: { dias: 60, campo: 'inicio', aberta: { campo: 'situacao', valores: ['pendente', 'marcado'] } },
+  notificacao: { dias: 60, campo: 'criado_em' },
+  mensagem_integrante: { dias: 60, campo: 'criado_em' },
+}
+
 type Linha = Registro & Record<string, unknown>
 
-/** Ferramenta de leitura pela qual a linha de cada módulo é autorizada (o setor vem da linha). */
-const LER_POR_TABELA: Partial<Record<NomeTabela, string>> = {
-  cliente: 'cliente.listar',
-  versao_perfil: 'cliente.listar',
-  obrigacao: 'obrigacao.listar',
-  conversa: 'conversa.listar',
-  mensagem: 'conversa.listar',
-  lead: 'conversa.listar',
-  documento: 'documento.listar',
-  registro_entrega: 'documento.listar',
-  cartao_aprovacao: 'aprovacao.listar',
-}
-const LER_POR_PREFIXO: [string, string][] = [
-  ['bpo_', 'bpo.ler'],
-  ['subinquilino', 'bpo.ler'],
-]
-
 /**
- * Cadastro da equipe (classe 1): a estrutura das contas, não dado do setor. A coluna
- * `setor_id` aqui diz a que setor a conta pertence; quem é da equipe vê a equipe inteira
- * (é o que monta os perfis, as listas de pessoas e o "agindo como"). Para a pessoa do
- * cliente, continuam fora (SO_EQUIPE).
+ * O cartão e o evento levam o valor no texto e nos argumentos: os das ferramentas do Financeiro
+ * são lidos pela mesma aba da ferramenta. Nome que o BPO também usa (`conta_pagar.capturar`)
+ * vale para os dois setores.
  */
-const CADASTRO_DA_EQUIPE = new Set<NomeTabela>(['usuario', 'vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite', 'setor', 'integrante'])
+const LER_DA_ABA: Record<string, string> = {
+  'aba.financeiro.contratos': FIN.contratos,
+  'aba.financeiro.cobrancas': FIN.cobrancas,
+  'aba.financeiro.contas_pagar': FIN.pagar,
+  'aba.financeiro.conciliacao': FIN.conciliacao,
+  'aba.financeiro.visao': FIN.visao,
+  'aba.financeiro.caixa': FIN.visao,
+}
+const LER_POR_FERRAMENTA = new Map<string, string[]>([['custo_hora.definir', [FIN.resultado]]])
+for (const f of ferramentas) {
+  if (f.modulo !== 'financeiro' || f.nivel === 'ler') continue
+  LER_POR_FERRAMENTA.set(f.nome, [LER_DA_ABA[f.tela ?? ''] ?? FIN.resultado, ...(ferramentas.some((x) => x.nome === f.nome && x.modulo === 'bpo') ? ['bpo.ler'] : [])])
+}
+const COM_FERRAMENTA = new Set<NomeTabela>(['cartao_aprovacao', 'evento'])
+/** O integrante do Financeiro: a conversa do time com ele fala de fatura e honorário (09, 10.6 e R4). */
+const SESSAO_DO_FINANCEIRO = 'time:i-financeiro'
 
 /**
  * Decisão do Enzo de 15/11/2026: a lista da equipe é de toda a equipe, como o diretório do
- * Teams (nome, foto, setor, papel e carteira: o CADASTRO_DA_EQUIPE acima). O que é custo e
- * desempenho de cada pessoa fica com Gestor e Administrador:
- *  - o custo do escritório (custo-hora) e o fechamento do timesheet por cliente (que leva o
- *    custo-hora e o honorário): só Gestor e Administrador;
- *  - o timesheet de cada pessoa (sessões e confirmações): a própria pessoa, o Administrador e o
- *    Gestor que gere o setor da linha.
- * Salário e avaliações ainda não têm tabela: quando tiverem, entram aqui.
+ * Teams (nome, foto, setor, papel e carteira). O que é custo e desempenho de cada pessoa fica
+ * com Gestor e Administrador (`gestores` e `pessoa` em `regras-leitura.ts`). Salário e
+ * avaliações ainda não têm tabela: quando tiverem, a regra é declarada lá.
  */
-const CUSTO_DO_ESCRITORIO = new Set<NomeTabela>(['custo_hora', 'fechamento_timesheet'])
-const TIMESHEET_DA_PESSOA = new Set<NomeTabela>(['sessao_trabalho', 'item_confirmacao'])
 const gereOuAdministra = (p: Perfil) => p.papel === 'administrador' || p.papel === 'gestor'
 
 /** O alvo de autorização de uma linha: setor e cliente, quando a linha tem. */
 export function alvoDaLinha(t: NomeTabela, l: Linha): Alvo {
   if (t === 'cliente') return { cliente_id: l.id }
+  // Conversa que ainda não tem setor está na triagem: é de Gestão e Atendimento (04, 3.2).
+  if (t === 'conversa' && !l.setor_id) return { setor_id: 'gestao_atendimento', cliente_id: typeof l.cliente_id === 'string' ? l.cliente_id : null }
   if (t === 'obrigacao') return { setor_id: (l.gera_tarefa_para_setor as string | null) ?? null }
   const setor = typeof l.setor_id === 'string' ? l.setor_id : null
-  const cliente = typeof l.cliente_id === 'string' ? l.cliente_id : null
+  const cliente = typeof l.cliente_id === 'string' ? l.cliente_id : typeof l.titular_cliente_id === 'string' ? l.titular_cliente_id : null
   return { ...(setor ? { setor_id: setor } : {}), ...(cliente ? { cliente_id: cliente } : {}) }
 }
 
-/** A ferramenta do catálogo com que a linha é lida. */
-export function ferramentaDeLeitura(t: NomeTabela, alvo: Alvo): string | null {
-  const direta = LER_POR_TABELA[t] ?? LER_POR_PREFIXO.find(([p]) => t.startsWith(p))?.[1]
-  if (direta) return direta
+/** As ferramentas do catálogo com que a linha é lida (basta uma permitir), ou o alcance direto. */
+function ferramentasDeLeitura(t: NomeTabela, l: Linha, alvo: Alvo): string[] | 'equipe' | 'administrador' {
+  const { equipe } = REGRAS_DE_LEITURA[t]
+  const daFerramenta = COM_FERRAMENTA.has(t) ? LER_POR_FERRAMENTA.get(String(l.ferramenta)) : undefined
+  if (daFerramenta) return daFerramenta
+  if (t === 'mensagem_integrante' && l.sessao_chave === SESSAO_DO_FINANCEIRO) return FIN_QUALQUER_ABA
+  // O caixa é do escritório ou da empresa do BPO (titular): cada um segue o próprio setor (10, F1).
+  if (typeof equipe === 'object') return l.titular_tipo && l.titular_tipo !== 'escritorio' ? ['bpo.ler'] : equipe.ferramentas
+  if (equipe === 'equipe') return 'equipe'
   // Linha de um setor: o vínculo ao setor manda (a ferramenta de leitura do Painel, setor = alvo).
-  if (alvo.setor_id) return 'tarefa.listar'
+  if (alvo.setor_id) return ['tarefa.listar']
   // Linha só de um cliente: a carteira manda.
-  if (alvo.cliente_id) return 'cliente.listar'
-  return null
+  if (alvo.cliente_id) return ['cliente.listar']
+  return equipe === 'linha' ? 'administrador' : 'equipe'
 }
-
-/** Tabelas que a pessoa do cliente nunca recebe (configuração e trilha internas da equipe). */
-const SO_EQUIPE = new Set<NomeTabela>(['vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite', 'registro_tela', 'conversa_interna', 'participacao', 'mensagem_interna', 'item_fila', 'mensagem_integrante', 'evento', 'cartao_aprovacao', 'custo_hora'])
-/** Tabelas sem cliente que o app do cliente precisa para montar a tela. */
-const GERAIS_DO_CLIENTE = new Set<NomeTabela>(['escritorio', 'assinatura', 'setor', 'integrante', 'usuario'])
 
 /** O que é da pessoa: só ela recebe (aviso, conversa interna de que participa). */
 function daPessoa(t: NomeTabela, l: Linha, usuarioId: string, participacoes: ReadonlySet<string>): boolean | null {
@@ -131,6 +149,11 @@ export interface EscopoLeitura {
   participacoes?: ReadonlySet<string>
   /** Conversas internas abertas a todos (canais), para a leitura de mensagem interna. */
   canais?: ReadonlySet<string>
+  /**
+   * Conversas com cliente que a pessoa lê: as dos setores dela e o histórico das que foram transferidas
+   * para eles (04, 10.1). A mensagem não tem setor: segue a conversa dela.
+   */
+  conversas?: ReadonlySet<string>
 }
 
 /**
@@ -140,11 +163,14 @@ export interface EscopoLeitura {
 export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean {
   const a = e.ctx.ator
   if (a.tipo === 'sistema') return true
+  // Tabela sem regra declarada não sai para ninguém.
+  const regra = REGRAS_DE_LEITURA[t] as RegraDeLeitura | undefined
+  if (!regra) return false
   if (a.tipo === 'pessoa_cliente') {
-    if (SO_EQUIPE.has(t)) return false
+    if (regra.cliente === 'nunca') return false
     if (t === 'cliente') return l.id === a.cliente_id
-    if (typeof l.cliente_id === 'string') return l.cliente_id === a.cliente_id
-    return GERAIS_DO_CLIENTE.has(t)
+    if (typeof l.cliente_id === 'string') return l.cliente_id === a.cliente_id && (SO_DO_CLIENTE[t]?.(l) ?? true)
+    return regra.cliente === 'geral'
   }
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.dono
   if (perfil) {
@@ -152,9 +178,10 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
     if (propria === false) return false
     if (t === 'mensagem_interna' && propria === null && !(e.canais ?? new Set()).has(String(l.conversa_interna_id))) return false
   }
-  if (CADASTRO_DA_EQUIPE.has(t)) return true
-  if (CUSTO_DO_ESCRITORIO.has(t) && !(perfil && gereOuAdministra(perfil))) return false
-  if (TIMESHEET_DA_PESSOA.has(t)) {
+  if (t === 'conversa' && e.conversas?.has(l.id)) return true
+  if (regra.equipe === 'conversa') return !perfil || perfil.papel === 'administrador' || !!e.conversas?.has(String(l.conversa_id))
+  if (regra.equipe === 'gestores' && !(perfil && gereOuAdministra(perfil))) return false
+  if (regra.equipe === 'pessoa') {
     if (!perfil) return false
     if ((l.usuario_dono_id ?? l.usuario_id) === perfil.usuario_id || perfil.papel === 'administrador') return true
     const setor = typeof l.setor_id === 'string' ? l.setor_id : null
@@ -163,9 +190,56 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
   // O que é da própria pessoa (a sessão de trabalho dela, o que um integrante fez em nome dela) ela sempre vê.
   if (perfil && (l.usuario_id === perfil.usuario_id || l.usuario_dono_id === perfil.usuario_id)) return true
   const alvo = alvoDaLinha(t, l)
-  const f = ferramentaDeLeitura(t, alvo)
-  if (!f) return true
-  return autorizar(e.ctx, f, alvo, 'ler').permitido
+  // Quem foi nomeado para decidir o cartão precisa vê-lo.
+  if (perfil && t === 'cartao_aprovacao' && Array.isArray(l.pode_aprovar) && l.pode_aprovar.includes(perfil.usuario_id)) return true
+  const fs = ferramentasDeLeitura(t, l, alvo)
+  if (fs === 'equipe') return true
+  if (fs === 'administrador') return !perfil || perfil.papel === 'administrador'
+  return fs.some((f) => autorizar(e.ctx, f, alvo, 'ler').permitido)
+}
+
+/** Linhas do cliente que ele não recebe: o trabalho interno do escritório sobre ele. */
+const SO_DO_CLIENTE: Partial<Record<NomeTabela, (l: Linha) => boolean>> = {
+  // Só o que ele pediu e o que o escritório espera dele (06, 4.1 e 4.3).
+  // `orgao` no detalhe é protocolo de um órgão, não pendência dele.
+  tarefa: (l) => l.origem === 'pedido_cliente' || l.status === 'aguardando_cliente' || (!!l.aguardando_detalhe && !(l.aguardando_detalhe as { orgao?: unknown }).orgao && l.status !== 'concluida' && l.status !== 'cancelada'),
+  bpo_item_fila: (l) => l.visibilidade === 'compartilhada',
+  // O aviso à equipe sobre o cliente não é aviso ao cliente.
+  notificacao: (l) => l.destinatario_tipo === 'pessoa',
+}
+const BASE = ['id', 'escritorio_id', 'cliente_id', 'criado_em', 'atualizado_em', 'arquivado_em', 'versao_linha']
+/** Tabelas em que o cliente recebe só estes campos. */
+const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, string[]>> = {
+  usuario: ['id', 'escritorio_id', 'nome', 'papel', 'situacao', 'criado_em', 'atualizado_em', 'versao_linha'],
+  tarefa: [...BASE, 'setor_id', 'atividade_id', 'titulo', 'origem', 'status', 'status_desde', 'competencia', 'prazo_interno', 'prazo_legal', 'aguardando_detalhe', 'conversa_id'],
+  conversa: [...BASE, 'setor_id', 'pessoa_id', 'status', 'canal_resposta_atual', 'ultima_mensagem_em'],
+}
+/** Campos internos nas outras tabelas do cliente: régua de cobrança, custo e anotação do escritório. */
+const INTERNOS: Partial<Record<NomeTabela, string[]>> = {
+  cobranca: ['historico', 'regua_etapa'],
+  contrato_honorarios: ['indicado_por', 'faixa_estourada'],
+  versao_perfil: ['motivo_versao'],
+  bpo_perfil: ['horas_mes'],
+  nota_servico_escritorio: ['motivo'],
+  documento: ['caminho', 'backend_id'],
+}
+
+/**
+ * A linha para a pessoa do cliente. `extras` nunca vai: é onde a tela do escritório guarda anotação,
+ * ficha e rascunho. Do pedido vai só o tipo, que ele mesmo escolheu.
+ */
+function projetarParaOCliente(t: NomeTabela, l: Linha): Linha {
+  const campos = CAMPOS_DO_CLIENTE[t]
+  const r: Record<string, unknown> = campos ? Object.fromEntries(campos.filter((c) => c in l).map((c) => [c, l[c]])) : { ...l }
+  for (const c of INTERNOS[t] ?? []) if (c in r) r[c] = null
+  // Vazia, e não nula: a tela lê o cenário de dentro dela.
+  if (t === 'escritorio') r.configuracao = {}
+  if ('extras' in r) r.extras = null
+  if (t === 'tarefa') {
+    const tipo = (l.extras as { pedido?: { tipo?: unknown } } | null | undefined)?.pedido?.tipo
+    if (typeof tipo === 'string') r.extras = { pedido: { tipo } }
+  }
+  return r as Linha
 }
 
 /** Linha da janela da classe 2: aberta, ou fechada há menos de `JANELA_DIAS`. */
@@ -178,8 +252,31 @@ export function naJanela(t: NomeTabela, l: Linha, agora = Date.now()): boolean {
   return true
 }
 
-/** Para a pessoa do cliente, só o que a tela dela mostra de uma conta da equipe (nome e papel). */
-export function projetarParaCliente(t: NomeTabela, l: Linha): Linha {
-  if (t === 'usuario') return { id: l.id, escritorio_id: l.escritorio_id, nome: l.nome, papel: l.papel, situacao: l.situacao, criado_em: l.criado_em, atualizado_em: l.atualizado_em, versao_linha: l.versao_linha } as Linha
-  return l
+/**
+ * A linha como a conta pode ver: some só o campo restrito, quando o resto da linha é dela.
+ *  - para a pessoa do cliente, ver `projetarParaOCliente`;
+ *  - o honorário do BPO e do contratante é de quem gere o setor, e a margem é só do
+ *    Administrador (09, R8; 10, 5.4): o Membro do BPO vê o caixa da empresa, nunca o que ela
+ *    paga ao escritório. Quem não vê o campo também não o grava (a escrita pede gestão).
+ */
+export function projetarLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha {
+  const a = e.ctx.ator
+  if (a.tipo === 'sistema') return l
+  if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l)
+  const campos = HONORARIO_DO_BPO[t]
+  const perfil = a.tipo === 'pessoa' ? a.perfil : a.dono
+  if (!campos || !perfil || perfil.papel === 'administrador') return l
+  const gere = perfil.vinculos.some((v) => v.setor === 'bpo_financeiro' && v.modo === 'gestao')
+  const some = [...(gere ? [] : campos.honorario), ...(campos.margem ?? [])]
+  if (!some.length) return l
+  const r = { ...l, ...Object.fromEntries(some.map((c) => [c, null])) } as Linha
+  // O crédito do SLA fechado é um percentual do honorário: some junto.
+  const extras = l.extras as { sla_fechado?: object } | null | undefined
+  if (!gere && extras?.sla_fechado) r.extras = { ...extras, sla_fechado: { ...extras.sla_fechado, credito: null } } as Linha['extras']
+  return r
+}
+const HONORARIO_DO_BPO: Partial<Record<NomeTabela, { honorario: string[]; margem?: string[] }>> = {
+  bpo_perfil: { honorario: ['honorario'] },
+  bpo_volume: { honorario: ['extra_valor'] },
+  subinquilino: { honorario: ['honorario_mes'], margem: ['margem'] },
 }

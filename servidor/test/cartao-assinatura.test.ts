@@ -82,19 +82,20 @@ describe('cartão forjado', () => {
     const mudancas: Record<string, unknown>[] = [
       { pode_aprovar: ['u4'] }, { usuario_dono_id: 'u4' }, { pedido_por_id: 'outro' }, { pedido_por_tipo: 'usuario' }, { argumentos: { ...antes[0]!.argumentos, comando: comando() } }, { argumentos_hash: null },
       { ferramenta: 'tarefa.atualizar' }, { resumo_humano: 'Nada demais' }, { expira_em: '2099-01-01T00:00:00.000Z' }, { tipo: 'memoria' }, { execucao_id: 'ex-de-outra' }, { opcoes: [] }, { resposta: {} }, { argumentos_editados: {} },
-      { extras: { chave_nova: 1 } }, { extras: { decidido_por_nome: 'Fernanda' } }, { status: 'aprovado', decidido_por: 'u1', decidido_em: new Date().toISOString() }, { status: 'cancelado' },
+      { extras: { chave_nova: 1 } }, { extras: { argumentos_editados: { corpo: 'x' } } }, { extras: { decidido_por_nome: 'Fernanda' } }, { status: 'aprovado', decidido_por: 'u1', decidido_em: new Date().toISOString() }, { status: 'cancelado' },
     ]
     for (const quem of [atendimento, adm]) {
-      for (const m of mudancas) recusado(await linhas({ id, ...m }, quem), 'IMUTAVEL', JSON.stringify(m).slice(0, 80))
-      recusado(await operacao(app, quem, { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: [id, 'aprovado', {}], ids: [] }), 'IMUTAVEL', 'cartoes.decidir')
+      // Camadas diferentes recusam (a porta, quem escreve, a regra da operação e a trava), cada uma com o seu código; as linhas são conferidas abaixo.
+      const trancado = (r: { status: number; corpo: Record<string, any> }, qual: string) => expect(['NEGADO', 'REGRA_DE_NEGOCIO', 'IMUTAVEL', 'USE_FERRAMENTA_TIPADA'], `${qual}: ${r.status} ${JSON.stringify(r.corpo)}`).toContain(r.corpo.codigo)
+      for (const m of mudancas) trancado(await linhas({ id, ...m }, quem), JSON.stringify(m).slice(0, 80))
+      trancado(await operacao(app, quem, { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: [id, 'aprovado', {}], ids: [] }), 'cartoes.decidir')
     }
     // Nem o cartão comum vira um que guarda ação.
-    recusado(await linhas({ ...forjado('comum') }), 'IMUTAVEL', 'comum vira ação')
+    recusado(await linhas({ ...forjado('comum') }), 'NEGADO', 'comum vira ação')
+    recusado(await linhas({ id: 'comum', argumentos_hash: forjado('comum').argumentos_hash }, adm), 'IMUTAVEL', 'comum vira ação, por quem decide')
     expect([await linha(id), await linha('comum')]).toEqual(antes)
-    // Segue funcionando: o cartão da tela, o rascunho de quem decide (e só dele) e a decisão.
-    expect((await linhas({ id: 'comum', resumo_humano: 'Texto da tela' })).status).toBe(200)
-    recusado(await linhas({ id, extras: { argumentos_editados: { corpo: 'x' } } }), 'IMUTAVEL', 'rascunho de outra conta')
-    expect((await linhas({ id, extras: { argumentos_editados: { corpo: 'x' } } }, adm)).status).toBe(200)
+    // Segue funcionando: o cartão da tela e a decisão.
+    expect((await linhas({ id: 'comum', resumo_humano: 'Texto da tela' }, adm)).status).toBe(200)
     expect((await decidir(id, adm)).status).toBe(200)
     expect(await mensagens(texto)).toBe(1)
     await encerrar('comum')

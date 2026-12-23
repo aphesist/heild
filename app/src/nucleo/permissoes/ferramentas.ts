@@ -29,6 +29,8 @@ export interface Ferramenta {
   exposta_ao_cliente?: boolean
   /** Agrupamento de tela a que a exceção por tela se aplica (`aba.financeiro.contratos`). */
   tela?: string
+  /** Nome antigo da mesma tela, ainda gravado em exceções de contas (`aba.financeiro.honorarios`). */
+  tela_antiga?: string
 }
 
 const f = (nome: string, modulo: Ferramenta['modulo'], nivel: Nivel, setor: Ferramenta['setor'], resto: Partial<Ferramenta> = {}): Ferramenta => ({ nome, modulo, nivel, setor, ...resto })
@@ -72,6 +74,7 @@ export const ferramentas: Ferramenta[] = [
   f('conversa.resolver', 'crm', 'executar', 'alvo'),
   f('conversa.responder', 'crm', 'executar', 'alvo', { irreversivel: true, exige_aprovacao: 'se_integrante', exposta_ao_cliente: true }),
   f('conversa.nota_interna', 'crm', 'executar', 'alvo'),
+  f('lead.listar', 'crm', 'ler', 'gestao_atendimento'), // 04, 10.1
   f('lead.criar', 'crm', 'executar', 'gestao_atendimento'),
   f('lead.atualizar', 'crm', 'executar', 'gestao_atendimento'),
   f('lead.mover', 'crm', 'executar', 'gestao_atendimento'),
@@ -111,6 +114,7 @@ export const ferramentas: Ferramenta[] = [
   f('timesheet.registrar', 'timesheet', 'executar', 'geral'),
   f('timesheet.confirmar', 'timesheet', 'executar', 'geral'),
   f('timesheet.confirmar_lote', 'timesheet', 'executar', 'geral'),
+  f('timesheet.lancar', 'timesheet', 'executar', 'geral'), // S06b: lançamento manual da própria pessoa
   f('timesheet.contestar', 'timesheet', 'executar', 'geral'),
   f('timesheet.decidir_contestacao', 'timesheet', 'executar', 'alvo', { papel_minimo: 'gestor', gestao: true }),
   f('timesheet.atribuir_artefato', 'timesheet', 'executar', 'geral', { papel_minimo: 'gestor', gestao: true }),

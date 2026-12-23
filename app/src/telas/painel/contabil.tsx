@@ -57,7 +57,9 @@ export function widgetsContabil(ctx: CtxAba): WidgetsAba {
     return {
       catalogo: [
         widgetObrigacoesDoSetor('contabil', ctx),
-        w('kanban', 'Kanban do fechamento', 'CTB-026; D-21, D-22', 'Pendente, em andamento, conferência e concluído; arrastar e filtrar por fase', KanbanIcon, ['XL'], () => <KanbanCarteira />),
+        // Área de trabalho: largura inteira e três células de altura (PADRAO_DE_INTERFACE.md, 3).
+        // Quatro colunas de no mínimo 15rem, os vãos e o respiro do card pedem ~64rem: a largura inteira até 1152px; no ultrawide, o lado sobra para outro widget.
+        { ...w('kanban', 'Kanban do fechamento', 'CTB-026; D-21, D-22', 'Pendente, em andamento, conferência e concluído; arrastar e filtrar por fase', KanbanIcon, ['XL'], () => <KanbanCarteira />), larguraMinima: 64, linhasMaximas: 4 },
         w('minha-fila', 'Minha fila', 'D-22', 'Meus clientes, do mais atrasado ao menos', ListNumbersIcon, ['M', 'G'], (t) => <MinhaFila tamanho={t} />),
         w('carteira-fechamento', `Etapas por analista · ${COMPETENCIA}`, 'CTB-026', 'Clientes por etapa do fechamento e analista', FlagCheckeredIcon, ['G', 'XL'], () => <EtapasCarteira />),
         w('fila-assinatura', 'Fila de assinatura do contador', 'D-16', 'Tudo o que espera a assinatura do contador, de todos os clientes', PenNibIcon, ['M', 'G'], () => <FilaCarteira />),
@@ -169,15 +171,15 @@ function FechamentoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
     )
   return (
     <div className="flex h-full flex-col gap-2">
-      {estado.reaberta && <p className="bg-warning/10 rounded-[10px] px-2 py-1 text-xs">Reaberta por {estado.reaberta.por} ({estado.reaberta.quando}): {estado.reaberta.motivo}</p>}
+      {estado.reaberta && <p className="bg-warning/10 rounded-sm px-2 py-1 text-xs">Reaberta por {estado.reaberta.por} ({estado.reaberta.quando}): {estado.reaberta.motivo}</p>}
       <ol className="grid flex-1 grid-cols-2 gap-2 @lg:grid-cols-5">
         {etapasFechamento.map((e, i) => {
           const s = situacao(i)
           const trava = b[e.id]
           return (
             <li key={e.id}>
-              <button type="button" onClick={() => setVer(ver === e.id ? null : e.id)} className={cn('flex h-full w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-[14px] px-2.5 py-1.5 text-left', s === 'feito' ? 'bg-success/10' : s === 'andamento' ? 'bg-raised shadow-contorno' : 'bg-sunken/60')} aria-expanded={ver === e.id}>
-                <span className="text-muted-foreground flex items-center gap-1.5 text-[11px]">
+              <button type="button" onClick={() => setVer(ver === e.id ? null : e.id)} className={cn('flex h-full w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-left', s === 'feito' ? 'bg-success/10' : s === 'andamento' ? 'bg-raised shadow-contorno' : 'bg-sunken/60')} aria-expanded={ver === e.id}>
+                <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
                   {s === 'feito' ? <CheckIcon weight="bold" className="text-success size-3" /> : <span className="tabular-nums">{i + 1}</span>}
                   {s === 'feito' ? 'feito' : s === 'andamento' ? 'em andamento' : 'a fazer'}
                 </span>
@@ -189,7 +191,7 @@ function FechamentoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
         })}
       </ol>
       {ver && (
-        <div className="bg-sunken/60 rounded-[12px] px-3 py-2 text-xs">
+        <div className="bg-sunken/60 rounded-md px-3 py-2 text-xs">
           <strong className="font-medium">{etapasFechamento[ordemEtapa(ver)].rotulo}: </strong>
           {b[ver].length ? b[ver].join(' · ') : 'nada travando.'}
         </div>
@@ -243,7 +245,7 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
   if (tamanho === 'P')
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', faltam.length && 'text-warning')}>{faltam.length}</span>
+        <span className={cn('font-heading text-4xl font-light tabular-nums', faltam.length && 'text-warning-text')}>{faltam.length}</span>
         <span className="text-muted-foreground text-xs">faltando</span>
       </div>
     )
@@ -255,7 +257,7 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
           const chegou = x.chegou || !!estado.chegou[x.id]
           return <ItemChegada key={x.id} chegou={chegou} nome={x.item} detalhe={chegou ? (estado.chegou[x.id] ? `marcado ${estado.chegou[x.id]}` : x.quando) : `${x.quando}${estado.cobrancas[x.id] ? ` · +${estado.cobrancas[x.id]} pela régua` : ''}`} onMarcar={() => marcar(x.id, x.item)} />
         })}
-        <li className="text-muted-foreground pt-1 text-[11px]">Contas esperadas por banco (D-03)</li>
+        <li className="text-muted-foreground pt-1 text-xs">Contas esperadas por banco (D-03)</li>
         {contas.map((x) => {
           const chegou = x.chegou || !!estado.chegou[x.id]
           return <ItemChegada key={x.id} chegou={chegou} nome={`${x.banco} · conta ${x.conta}`} detalhe={chegou ? `${x.origem}${x.buracos.length ? ` · buraco ${x.buracos[0]}` : ' · sem buracos'}` : `${x.banco} não mandou extrato · ${x.quando}`} onMarcar={() => marcar(x.id, `Extrato ${x.banco}`)} />
@@ -360,15 +362,15 @@ function TriagemBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
   return (
     <div className="flex flex-col gap-2">
       <SaudeConectores ids={['email', 'whatsapp', 'open_finance']} />
-      <p className="text-muted-foreground text-[11px]">Regras do mês (D-02): nome do arquivo, pasta e conteúdo decidem a competência; mês futuro não conta; mais de 3 meses vai para “conferir”. Um .zip é aberto e cada arquivo entra sozinho (D-04).</p>
+      <p className="text-muted-foreground text-xs">Regras do mês (D-02): nome do arquivo, pasta e conteúdo decidem a competência; mês futuro não conta; mais de 3 meses vai para “conferir”. Um .zip é aberto e cada arquivo entra sozinho (D-04).</p>
       <ul className="divide-border/70 flex flex-col divide-y">
         {d.triagem.map((t) => {
           const conf = estado.triagem[t.id]
           return (
             <li key={t.id} className="flex flex-wrap items-center gap-2 py-1.5 first:pt-0">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 grow basis-40">
                 <span className="block truncate font-mono text-xs">{t.nome}</span>
-                <span className="text-muted-foreground block truncate text-[11px]">
+                <span className="text-muted-foreground block truncate text-xs">
                   {t.canal} · {conf ? `confirmado ${conf.confirmado}` : `${t.regra}: ${t.detalhe}`}
                 </span>
               </span>
@@ -390,7 +392,7 @@ function TriagemBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       {tamanho === 'XL' && estado.extratos.length > 0 && (
         <ul className="flex flex-col gap-1 text-xs">
           {estado.extratos.map((x) => (
-            <li key={x.nome + x.quando} className="bg-raised rounded-[10px] px-2 py-1">
+            <li key={x.nome + x.quando} className="bg-raised rounded-sm px-2 py-1">
               <strong className="font-medium">{x.nome}</strong> · {x.formato} · {x.linhas} linhas{x.duplicadas ? ` · ${x.duplicadas} duplicadas descartadas` : ''} · sócios: {x.socios || '—'} · {x.quando}
             </li>
           ))}
@@ -496,7 +498,7 @@ function ClassificacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
             <tr key={l.id} className={cn(!feito && l.confianca < 0.7 && 'bg-warning/5')}>
               <td className="py-1.5 pr-2">
                 <div className="font-mono text-xs">{l.descricao}</div>
-                <div className="text-muted-foreground text-[11px]">{l.data}</div>
+                <div className="text-muted-foreground text-xs">{l.data}</div>
               </td>
               <td className="py-1.5 pr-2 text-right tabular-nums">{brl(l.valor)}</td>
               <td className="py-1.5 pr-2">{feito ? feito.conta : aprendida ? `${aprendida.conta} (regra)` : l.sugestao}</td>
@@ -557,7 +559,7 @@ function ConciliacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
   if (tamanho === 'P')
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', abertas.length && 'text-warning')}>{abertas.filter((c) => !estado.diferencas[c.id]).length}</span>
+        <span className={cn('font-heading text-4xl font-light tabular-nums', abertas.length && 'text-warning-text')}>{abertas.filter((c) => !estado.diferencas[c.id]).length}</span>
         <span className="text-muted-foreground text-xs">diferenças sem tarefa</span>
       </div>
     )
@@ -573,7 +575,7 @@ function ConciliacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
   return (
     <ul className={cn('grid gap-1.5', tamanho === 'XL' && 'grid-cols-2')}>
       {d.conciliacoes.map((c) => (
-        <li key={c.id} className={cn('flex items-center gap-3 rounded-[12px] px-3 py-1', c.diferenca === 0 ? 'bg-raised' : 'bg-warning/10')}>
+        <li key={c.id} className={cn('flex items-center gap-3 rounded-md px-3 py-1', c.diferenca === 0 ? 'bg-raised' : 'bg-warning/10')}>
           {c.diferenca === 0 ? <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="conciliada" /> : <WarningIcon weight="fill" className="text-warning size-4 shrink-0" aria-label="diferença" />}
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm">{c.conta}</span>
@@ -644,9 +646,9 @@ function LucrosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
   return (
     <div className="flex flex-col gap-2">
       {alerta && (
-        <div role="alert" className="bg-warning/12 flex flex-wrap items-center gap-2 rounded-[12px] px-3 py-2 text-sm">
+        <div role="alert" className="bg-warning/12 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm">
           <WarningIcon weight="fill" className="text-warning size-4 shrink-0" />
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 grow basis-40">
             <strong className="font-medium">{alerta.socio}</strong> recebeu {brl(alerta.lucro)} de lucro em {alerta.mes}: acima de R$ 50 mil, retenção de 10% = <strong className="font-medium">{brl(alerta.lucro * 0.1)}</strong>, DARF até 20/{String(Number(alerta.mes.slice(0, 2)) + 1).padStart(2, '0')} (Lei 15.270/2025).
           </span>
           <Button size="sm" variant="ghost" onClick={() => (atualizar((x) => ({ ...x, alertas50k: { ...x.alertas50k, [`${alerta.socio}:${alerta.mes}`]: hojeCurto() } })), loja.registrar(usuario.nome, `Viu o alerta de R$ 50 mil: ${alerta.socio} ${alerta.mes} · ${cliente.nome} (D-14)`))}>
@@ -659,13 +661,13 @@ function LucrosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
           <tr key={t.socio}>
             <td className="py-1.5 pr-2">{t.socio}</td>
             {t.meses.map((m) => (
-              <td key={m.mes} className={cn('py-1.5 pr-2 text-right tabular-nums', m.lucro > 50_000 && 'text-warning font-medium')}>
+              <td key={m.mes} className={cn('py-1.5 pr-2 text-right tabular-nums', m.lucro > 50_000 && 'text-warning-text font-medium')}>
                 <div className="flex items-center justify-end gap-1">
                   {travado(m.mes) && <LockSimpleIcon className="text-muted-foreground size-3" aria-label="trimestre travado depois do REINF" />}
                   {brl0(m.lucro)}
                 </div>
                 {tamanho === 'XL' && (
-                  <div className="text-muted-foreground text-[11px] font-normal">
+                  <div className="text-muted-foreground text-xs font-normal">
                     pró-labore {brl0(m.proLabore)}
                     {m.devolucao ? ` · devol. ${brl0(m.devolucao)}` : ''}
                     {m.suspeita ? ` · ${m.suspeita} dúvida` : ''}
@@ -679,8 +681,8 @@ function LucrosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
       <div className="flex flex-col gap-1">
         <span className="text-muted-foreground text-xs">{duvidas.length ? `${duvidas.length} dúvida(s) do integrante` : 'Sem dúvidas: todas as saídas classificadas.'}</span>
         {duvidas.slice(0, tamanho === 'XL' ? 4 : 2).map((s) => (
-          <div key={s.id} className="bg-raised flex flex-wrap items-center gap-2 rounded-[10px] px-2 py-1 text-sm">
-            <span className="min-w-0 flex-1 truncate">
+          <div key={s.id} className="bg-raised flex flex-wrap items-center gap-2 rounded-sm px-2 py-1 text-sm">
+            <span className="min-w-0 grow basis-40 truncate">
               {s.data} · {s.favorecido} · {brl(s.valor)}
             </span>
             {travado(s.mes) ? (
@@ -711,13 +713,13 @@ function LucrosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
         <BotaoNivel compacto nivel="executar" ferramenta="contabil.lucros.exportar" setor="contabil" variante="ghost" onClick={() => setExportar(true)}>
           Exportar trimestre
         </BotaoNivel>
-        <span className="text-muted-foreground text-[11px]">{reinf.length ? '3º trimestre travado: REINF enviado em 15/10.' : 'Sem REINF neste regime: trimestres abertos até o fechamento anual.'}</span>
+        <span className="text-muted-foreground text-xs">{reinf.length ? '3º trimestre travado: REINF enviado em 15/10.' : 'Sem REINF neste regime: trimestres abertos até o fechamento anual.'}</span>
       </div>
       {duvida && (
         <GavetaFormulario aberta onFechar={() => setDuvida(null)} titulo="Dúvida da distribuição de lucros" descricao={`${duvida.data} · ${duvida.favorecido} · ${brl(duvida.valor)} · ${cliente.nome}. A resposta pode virar regra por favorecido (D-13).`} acao="Responder" onAcao={responder}>
           <div role="radiogroup" aria-label="O que é esta saída" className="flex flex-col gap-1.5">
             {perguntasLucro.map((q, i) => (
-              <button key={q.valor} type="button" role="radio" aria-checked={resposta === q.valor} onClick={() => setResposta(q.valor)} className={cn('flex cursor-pointer items-center gap-2 rounded-[12px] border px-3 py-2 text-left text-sm', resposta === q.valor ? 'border-foreground/30 bg-raised font-medium' : 'border-border text-muted-foreground')}>
+              <button key={q.valor} type="button" role="radio" aria-checked={resposta === q.valor} onClick={() => setResposta(q.valor)} className={cn('flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-left text-sm', resposta === q.valor ? 'border-foreground/30 bg-raised font-medium' : 'border-border text-muted-foreground')}>
                 <span className="tabular-nums">{i + 1}.</span> {q.rotulo}
               </button>
             ))}
@@ -876,7 +878,7 @@ function RelatoriosBloco({ cliente }: { cliente: Cliente }) {
   return (
     <div className="flex flex-col gap-2">
       {r.abertas.length > 0 && (
-        <p className="bg-destructive/10 flex items-center gap-2 rounded-[10px] px-2 py-1 text-xs">
+        <p className="bg-destructive/10 flex items-center gap-2 rounded-sm px-2 py-1 text-xs">
           <ShieldWarningIcon className="text-destructive size-4" /> {r.abertas.length} trava(s) aberta(s): balancete, DRE e comparativo não viram cartão (D-26).
         </p>
       )}
@@ -889,11 +891,11 @@ function RelatoriosBloco({ cliente }: { cliente: Cliente }) {
           return (
             <li key={rel.id} className="flex flex-col gap-1.5 py-1.5 first:pt-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 grow basis-40">
                   <span className="block truncate text-sm">
                     {rel.nome} {rel.fase > 1 && <SeloFase fase={rel.fase} />}
                   </span>
-                  <span className="text-muted-foreground block truncate text-[11px]">
+                  <span className="text-muted-foreground block truncate text-xs">
                     {rel.assina ? 'sai assinado pelo contador' : 'sem assinatura'}
                     {e?.motivo ? ` · ${e.motivo}` : ''}
                     {e?.recibo ? ` · recibo ${e.recibo}` : ''}
@@ -1024,10 +1026,10 @@ function FilaAssinaturaBloco({ cliente }: { cliente: Cliente }) {
           const [rot, tom] = rotuloSituacao[it.e!.situacao]
           const pend = r.estado.pendentes[`enviar:${it.id}`]
           return (
-            <li key={it.id} className="bg-raised flex flex-col gap-1.5 rounded-[12px] px-3 py-2">
+            <li key={it.id} className="bg-raised flex flex-col gap-1.5 rounded-md px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <PenNibIcon className="text-muted-foreground size-4 shrink-0" />
-                <span className="min-w-0 flex-1 text-sm">
+                <span className="min-w-0 grow basis-40 text-sm">
                   {it.nome}
                   <span className="text-muted-foreground block text-[11px]">{it.e!.motivo ?? `desde ${it.e!.quando}`}</span>
                 </span>
@@ -1090,7 +1092,7 @@ function DeclaracaoBloco({ cliente }: { cliente: Cliente }) {
         return (
           <div key={pd.id} className="flex flex-col gap-1.5 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 grow basis-40">
                 {pd.pedidoPor} pediu em {pd.quando}
                 <span className="text-muted-foreground block text-xs">
                   {pd.finalidade} · últimos {pd.meses} meses
@@ -1181,12 +1183,12 @@ function Fase4Bloco({ cliente }: { cliente: Cliente }) {
   return (
     <div className="flex flex-col gap-2 text-sm">
       <dl className="grid grid-cols-2 gap-2">
-        <div className="bg-raised rounded-[12px] px-3 py-1.5">
-          <dt className="text-muted-foreground text-[11px]">Margem líquida {COMPETENCIA}</dt>
+        <div className="bg-raised rounded-md px-3 py-1.5">
+          <dt className="text-muted-foreground text-xs">Margem líquida {COMPETENCIA}</dt>
           <dd className="font-medium tabular-nums">{r.faturamento ? pct(margem) : '—'}</dd>
         </div>
-        <div className="bg-raised rounded-[12px] px-3 py-1.5">
-          <dt className="text-muted-foreground text-[11px]">Custo sobre receita</dt>
+        <div className="bg-raised rounded-md px-3 py-1.5">
+          <dt className="text-muted-foreground text-xs">Custo sobre receita</dt>
           <dd className="font-medium tabular-nums">{r.faturamento ? pct(r.custos / r.faturamento) : '—'}</dd>
         </div>
       </dl>
@@ -1262,8 +1264,8 @@ function KanbanCarteira() {
             loja.registrar(usuario.nome, `Moveu ${l?.c.nome} no Kanban do fechamento para ${colunasKanban.find((c) => c.id === coluna)?.titulo} (D-22)`)
           }}
           render={(l) => (
-            <div className="bg-raised shadow-contorno flex flex-col gap-1 rounded-[14px] px-3 py-2 text-sm">
-              <span className="truncate font-medium">{l.c.nome}</span>
+            <div className="flex min-w-0 flex-col gap-1 px-1 py-0.5 text-sm">
+              <span className="truncate font-medium" title={l.c.nome}>{l.c.nome}</span>
               <span className="text-muted-foreground text-xs">
                 {l.p.analista} · {etapasFechamento[ordemEtapa(l.etapa)].rotulo}
                 {l.d.atrasoDias ? ` · ${l.d.atrasoDias} dias de atraso` : ''}
@@ -1309,7 +1311,7 @@ function EtapasCarteira() {
           <tr key={l.c.id}>
             <td className="py-2 pr-2">
               <div>{l.c.nome}</div>
-              {parado && idx < 5 && <div className="text-warning text-[11px]">{parado}</div>}
+              {parado && idx < 5 && <div className="text-warning-text text-xs">{parado}</div>}
             </td>
             <td className="text-muted-foreground py-2 pr-2">{l.p.analista}</td>
             {etapasFechamento.map((e, i) => (

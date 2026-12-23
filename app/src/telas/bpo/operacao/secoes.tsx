@@ -87,7 +87,7 @@ export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir 
           Contas a pagar
         </TituloBloco>
         {e.erp.efetiva === 'credencial_vencida' && (
-          <Regra icone={<WarningIcon weight="duotone" />}>
+          <Regra icone={<WarningIcon />}>
             A credencial do {e.erp.provedor} venceu: a captura parou até o cliente autorizar de novo.{' '}
             <button type="button" className="text-foreground cursor-pointer underline underline-offset-2" onClick={() => onEscolher(e.clienteId, 'carteira')}>
               Pedir nova autorização
@@ -120,15 +120,15 @@ export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir 
                       {c.conferencias.length > 0 && ` · conferiu ${c.conferencias.map((x) => x.nome).join(' e ')}`}
                     </span>
                     {c.alerta && (
-                      <span className="text-warning-foreground flex items-center gap-1 text-xs">
-                        <WarningIcon weight="fill" className="text-warning shrink-0" /> {c.alerta}
+                      <span className="text-warning-text flex items-center gap-1 text-xs">
+                        <WarningIcon weight="fill" className="text-warning-text shrink-0" /> {c.alerta}
                       </span>
                     )}
                     {c.lancar_no_erp && <span className="text-muted-foreground block text-xs">em “lançar no {e.erp.provedor}”</span>}
                   </span>
                   <Badge variant={c.etapa === 'capturada' ? 'destaque' : c.etapa === 'paga' ? 'sucesso' : c.etapa === 'recusada' ? 'erro' : 'outline'}>{rotuloEtapa[c.etapa]}</Badge>
-                  <span className={cn('w-14 text-right text-xs', contaAberta(c) && diasAte(c.vencimento) < 0 ? 'text-destructive' : 'text-muted-foreground')}>{quando(c.vencimento)}</span>
-                  <span className="w-24 text-right tabular-nums">{brl(c.valor)}</span>
+                  <span className={cn('w-14 text-right text-xs', contaAberta(c) && diasAte(c.vencimento) < 0 ? 'text-destructive-text' : 'text-muted-foreground')}>{quando(c.vencimento)}</span>
+                  <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
                   {c.etapa === 'capturada' && (
                     <Button size="sm" variant="ghost" className="rounded-full" title={voceDigitou ? 'Você digitou: outra pessoa confere' : undefined} onClick={() => onEscolher(e.clienteId, 'aprovacoes')}>
                       {voceDigitou ? 'Outra pessoa confere' : 'Conferir'} <ArrowRightIcon />
@@ -266,10 +266,10 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
                     {c.etapa === 'atrasada' && ` · ${-diasAte(c.vencimento)} dias de atraso`}
                   </span>
                   {c.alerta && <span className="text-muted-foreground block text-xs">{c.alerta}</span>}
-                  {t && <span className="text-success block text-xs">o extrato tem {t.descricao} ({brl(t.valor)}): pode ser este</span>}
+                  {t && <span className="text-success-text block text-xs">o extrato tem {t.descricao} ({brl(t.valor)}): pode ser este</span>}
                 </span>
                 <Badge variant={c.etapa === 'atrasada' ? 'erro' : c.etapa === 'recebida' ? 'sucesso' : 'outline'}>{rotuloEtapa[c.etapa]}</Badge>
-                <span className="w-24 text-right tabular-nums">{brl(c.valor)}</span>
+                <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
                 {c.etapa !== 'recebida' && (
                   <SePode ferramenta="conta_receber.baixar" alvo={{ cliente_id: e.clienteId }}>
                     <Button
@@ -348,15 +348,15 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
               const vence = b.consentimento_ate ? diasAte(b.consentimento_ate) : null
               return (
                 <li key={b.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
-                  <BankIcon className="text-muted-foreground size-5 shrink-0" weight="duotone" />
+                  <BankIcon className="text-muted-foreground size-5 shrink-0" />
                   <span className="min-w-0 flex-1 basis-48">
                     <span className="block truncate">{b.nome}</span>
                     <span className="text-muted-foreground block text-xs">
                       {b.via === 'open_finance' ? 'Open Finance' : b.via === 'api_banco' ? 'API do banco' : b.via === 'ofx' ? 'arquivo OFX' : 'lançado à mão'} · lido {dataHora(b.saldo_em)}
-                      {vence !== null && <span className={cn(vence <= 30 && 'text-warning-foreground')}> · consentimento até {dataCurta(b.consentimento_ate)}</span>}
+                      {vence !== null && <span className={cn(vence <= 30 && 'text-warning-text')}> · consentimento até {dataCurta(b.consentimento_ate)}</span>}
                     </span>
                   </span>
-                  <span className={cn('tabular-nums', b.saldo < 0 && 'text-destructive')}>{brl(b.saldo)}</span>
+                  <span className={cn('tabular-nums', b.saldo < 0 && 'text-destructive-text')}>{brl(b.saldo)}</span>
                 </li>
               )
             })}
@@ -419,7 +419,7 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
                       </span>
                     </span>
                     <Badge variant={b === 'manual_pendente' ? 'destaque' : 'outline'}>{b === 'erp' ? `baixa no ${e.erp.provedor}` : b === 'manual_pendente' ? 'lançar no ERP' : b === 'manual_feita' ? 'lançada à mão' : 'conciliada'}</Badge>
-                    <span className="w-24 text-right tabular-nums">{brl(t.valor, true)}</span>
+                    <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(t.valor, true)}</span>
                     {b !== 'manual_feita' && (
                       <SePode ferramenta="conciliacao.confirmar" alvo={{ cliente_id: e.clienteId }}>
                         <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Desfazer a conciliação de ${t.descricao}`} title="Desfazer" onClick={() => executar(() => conciliacaoOperacao.desfazer(t.id), { sucesso: 'Conciliação desfeita: voltou para conferir' })}>
@@ -505,7 +505,7 @@ export function SecaoLancamentos({ e }: { e: EmpresaVista }) {
                   {c.categoria} · vence {dataCurta(c.vencimento)} · lançada na plataforma por {c.digitado_por_nome}
                 </span>
               </span>
-              <span className="w-24 text-right tabular-nums">{brl(c.valor)}</span>
+              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
               <SePode ferramenta="erp.lancar" alvo={{ cliente_id: e.clienteId }}>
                 <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => conciliacaoOperacao.marcarContaLancada(c.id), { sucesso: `${c.contraparte} lançada no ${e.erp.provedor}` })}>
                   <CheckIcon /> Lancei no {e.erp.provedor}
@@ -521,7 +521,7 @@ export function SecaoLancamentos({ e }: { e: EmpresaVista }) {
                   {dataCurta(t.data)} · {t.categoria} · conciliada por {t.conciliada_por}
                 </span>
               </span>
-              <span className="w-24 text-right tabular-nums">{brl(t.valor, true)}</span>
+              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(t.valor, true)}</span>
               <SePode ferramenta="erp.baixar" alvo={{ cliente_id: e.clienteId }}>
                 <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => conciliacaoOperacao.marcarBaixaLancada(t.id), { sucesso: `Baixa lançada no ${e.erp.provedor} (manual)` })}>
                   <CheckIcon /> Lancei no {e.erp.provedor}

@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "e22251a47d57b79c",
+  "catalogo_hash": "98433ebfbd8bef6d",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -581,7 +581,7 @@
     {
       "name": "cartao_atualizar",
       "nome": "cartao.atualizar",
-      "description": "Muda campos editáveis (extras). O resto muda só pela ferramenta da transição.",
+      "description": "Muda campos editáveis (argumentos, comentario, extras). O resto muda só pela ferramenta da transição.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -595,6 +595,31 @@
           "campos": {
             "type": "object",
             "properties": {
+              "argumentos": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "comentario": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "extras": {
                 "anyOf": [
                   {

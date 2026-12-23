@@ -11,7 +11,7 @@ Vem **desligado por escritório**. Nada foi aplicado em nuvem.
 | Servidor MCP, OAuth, telas e gestão | `pacotes/mcp-aberto/src` |
 | Encaixe na API (sessão, leitura, evento) | `servidor/src/mcp-aberto.ts` |
 | Proposta (confere e cria o cartão) | `servidor/src/executor/proposta.ts` |
-| Trava do cartão que guarda ação | `servidor/src/executor/cartao-de-fora.ts` |
+| Trava do cartão que guarda ação | `servidor/src/executor/cartao.ts` e o gatilho `cartao_so_pela_decisao` (BE-SYNC) |
 | Tabelas `mcp_*` | `app/supabase/migrations/20261222160000_mcp_aberto.sql` |
 | Testes | `pacotes/mcp-aberto/testes` (`npm run test:mcp`) |
 
@@ -88,8 +88,8 @@ Cada linha tem teste, quase todas em `testes/seguranca.test.ts`.
 | Reuso de renovação | Rotativa. Por 60 s, e enquanto nenhum sucessor foi usado, o token velho dá mais um par, no máximo dois ao todo (duas trocas ao mesmo tempo, ou resposta perdida). O primeiro sucessor usado descarta o irmão, que fica marcado: se voltar, não vale, grava evento e avisa a pessoa e o Administrador. Fora disso, o velho de volta derruba a conexão |
 | Phishing pelo retorno compartilhado | Conector cadastrado pelo Administrador, um a um; nome dele na tela |
 | Prévia adulterada | O que a pessoa lê sai do comando que vai rodar, e ninguém edita o cartão de proposta (nem a dona) |
-| Cartão desviado ou decidido à mão | No cartão de proposta, a lista é do que **pode** mudar: a decisão, só por `aprovacao.decidir`, e o rascunho da edição, só por quem decide. O motor só retoma a execução pelo cartão que ela espera |
-| Cartão falso com poder de outra pessoa | Vale para todos os cartões, não só os do MCP. Cartão que guarda ação só nasce pelo executor; por fora, só muda o rascunho da edição, e só por quem decide. `argumentos_hash` é uma assinatura com segredo do servidor, que cobre o comando, quem pediu, o dono, quem decide, a validade e o id: linha plantada no banco não executa e fica no log (`CARTAO_SEM_ASSINATURA`). E quem decide precisa poder fazer aquilo agora |
+| Cartão desviado ou decidido à mão | No cartão de proposta, a prévia, o comando e quem decide não mudam. A decisão, só por `aprovacao.decidir`; o comentário, só por quem decide. O motor só retoma a execução pelo cartão que ela espera |
+| Cartão falso com poder de outra pessoa | Vale para todos os cartões, não só os do MCP. Cartão que guarda ação só nasce pelo executor; por fora, nada do que foi pedido muda. `argumentos_hash` é uma assinatura com segredo do servidor, que cobre o comando, quem pediu, o dono, quem decide, a validade e o id: linha plantada no banco não executa e fica no log (`CARTAO_SEM_ASSINATURA`). E quem decide precisa poder fazer aquilo agora |
 | Token de outro recurso | O do MCP não abre `/v1`, o login não abre o MCP, e o `resource` é conferido |
 | CSRF e roubo de clique | Pedido assinado (10 min) preso a cookie `HttpOnly; SameSite=Strict`, `Origin` conferido, CSP sem script e sem moldura |
 | SSRF na leitura do documento do aplicativo | Domínio da lista, só https/443, endereço público fixado na conexão, sem redirecionamento, 32 KB, 5 s |
@@ -247,11 +247,13 @@ Leu o `01950a6`.
 
 **Achado além da lista, grave.** Pela porta genérica (`/v1/operacoes`, comando `linhas`), qualquer conta da equipe criava um cartão com um comando à escolha, o próprio nome em `pode_aprovar` e a Administradora como dona do integrante. Aprovava, e o comando rodava com o poder dela. **Reproduzido no `backend` limpo, em `229ca67`**, com um Colaborador que recebe 403 pelo caminho normal. Com a alçada do #64 dava para fazer o mesmo pondo a Administradora como quem pediu.
 
-A trava definitiva na gravação é a da BE-SYNC (`servidor/src/executor/cartao.ts` e um gatilho), que entra antes deste PR. Ao trazer o `backend`:
+A trava na gravação é a da BE-SYNC (`servidor/src/executor/cartao.ts` e um gatilho). A que este PR tinha saiu. Ficam por cima, porque são só daqui:
 
-- `cartao-de-fora.ts` sai, e fica só o `cartao.ts` dela. O que o meu cobre a mais entra lá: a marca `extras.mcp_aberto` num cartão sem hash, e o rascunho `extras.argumentos_editados`, que a tela grava antes de decidir;
-- a recusa por segurança (`gravarDecisao` com o ator sistema, por `cartoes.atualizar`) precisa contar como decisão, ou o gatilho dela a barra;
-- ficam por cima, porque são só daqui: a assinatura (`assinatura.ts`), a conferência de quem decide (`exigirPoderDeQuemDecide`) e as duas do motor.
+- a assinatura (`assinatura.ts`), a conferência de quem decide (`exigirPoderDeQuemDecide`) e as duas do motor;
+- a recusa em massa ao revogar uma conexão (`gravarRecusa`): quem revoga pode não estar em `pode_aprovar`, então o servidor grava a recusa, com o autor de verdade no cartão e no evento. Só recusa, nunca aprova;
+- as sete tabelas `mcp_*` declaradas em `TABELAS_DO_SERVIDOR`: não vão à sincronização e a porta genérica não as conhece.
+
+Na demonstração, quem decide ainda pode arquivar, reordenar e comentar o próprio cartão, pela regra da BE-SYNC. Nada disso muda o que roda. Fora dela, só o comentário.
 
 Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o hash antigo: é preciso pedir de novo. Eles duram 48 h.
 

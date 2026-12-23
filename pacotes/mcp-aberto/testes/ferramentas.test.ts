@@ -250,6 +250,7 @@ describe('proposta', () => {
       // Lista do que pode, e não do que não pode: chave nova também não entra.
       { ...antes.extras, decidido_por_nome: 'Ana' },
       { ...antes.extras, chave_nova: 1 },
+      { ...antes.extras, argumentos_editados: { campos: { titulo: 'Rascunho' } } },
     ]
     for (const u of ['u4', 'u3', 'u1']) {
       const quem = await sessao(app, u)
@@ -258,7 +259,7 @@ describe('proposta', () => {
         barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'cartoes.atualizar', argumentos: [corpo.cartao_id, { extras }], ids: [] } }), `${u} por operação`)
         barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha: { id: corpo.cartao_id, extras } }], remover: [] } }), `${u} por linha`)
       }
-      for (const linha of [{ resumo_humano: 'Inofensivo' }, { pode_aprovar: ['u4'] }, { usuario_dono_id: 'u4' }, { expira_em: '2099-01-01T00:00:00Z' }, { ferramenta: 'tarefa.cancelar' }, { argumentos: {} }, { status: 'aprovado' }, { status: 'recusado', decidido_por: 'u3', decidido_em: new Date().toISOString() }, { decidido_por: 'u3' }, { comentario: 'x' }, { tipo: 'orcamento' }, { execucao_id: 'ex-de-outra' }, { tipo: 'orcamento', execucao_id: 'ex-de-outra' }, { opcoes: [] }, { resposta: {} }, { argumentos_editados: {} }, { argumentos_hash: 'x' }, { arquivado_em: new Date().toISOString() }, { ordem: 9 }])
+      for (const linha of [{ resumo_humano: 'Inofensivo' }, { pode_aprovar: ['u4'] }, { usuario_dono_id: 'u4' }, { expira_em: '2099-01-01T00:00:00Z' }, { ferramenta: 'tarefa.cancelar' }, { argumentos: {} }, { status: 'aprovado' }, { status: 'recusado', decidido_por: 'u3', decidido_em: new Date().toISOString() }, { decidido_por: 'u3' }, { tipo: 'orcamento' }, { execucao_id: 'ex-de-outra' }, { tipo: 'orcamento', execucao_id: 'ex-de-outra' }, { opcoes: [] }, { resposta: {} }, { argumentos_editados: {} }, { argumentos_hash: 'x' }])
         barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha: { id: corpo.cartao_id, ...linha } }], remover: [] } }), `${u} ${JSON.stringify(linha)}`)
       barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'linhas', gravar: [], remover: [{ tabela: 'cartao_aprovacao', id: corpo.cartao_id }] } }), `${u} remover`)
       // A decisão só pela ferramenta dela, que confere quem decide e executa o comando: nem a dona marca à mão.
@@ -266,11 +267,10 @@ describe('proposta', () => {
         barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: [corpo.cartao_id, status, {}], ids: [] } }), `${u} decidir ${status}`)
     }
     expect((await cartoesDe(ana.id)).find((x) => x.id === corpo.cartao_id)).toEqual(antes)
-    // O rascunho da edição, que a tela grava em `extras`, é só da dona. Ele não muda o que roda.
-    const rascunhar = async (u: string) => chamarApi(app, await sessao(app, u), 'POST', '/v1/ferramentas/cartao.atualizar', { cartao_id: corpo.cartao_id, campos: { extras: { ...antes.extras, argumentos_editados: { campos: { titulo: 'Rascunho' } } } } })
-    for (const u of ['u4', 'u1']) barrado(await rascunhar(u), `${u} rascunho`)
-    const rascunho = await rascunhar('u3')
-    expect(rascunho.status, JSON.stringify(rascunho.corpo)).toBe(200)
+    // O comentário não muda o que roda nem a prévia: só quem decide escreve.
+    const comentar = async (u: string) => chamarApi(app, await sessao(app, u), 'POST', '/v1/ferramentas/cartao.atualizar', { cartao_id: corpo.cartao_id, campos: { comentario: 'Vou conferir.' } })
+    for (const u of ['u4', 'u1']) barrado(await comentar(u), `${u} comenta`)
+    expect((await comentar('u3')).status).toBe(200)
     expect((await decidir('u3', corpo.cartao_id)).status).toBe(200)
     expect((await banco()`select titulo from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0].titulo).toBe('Título verdadeiro')
   })

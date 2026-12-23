@@ -4,6 +4,7 @@ import { ResponsavelTarefa, StatusTarefaBadge } from '@/components/compostos/car
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { atrasadaE, diasNoStatus, responsavelE, type TarefaE } from './modelo'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /** Gaveta larga das telas da S04 (ficha, trilha, lista completa). No celular ocupa a tela. */
 export function GavetaLarga({ titulo, descricao, onFechar, children, rodape, largura = 'xl' }: { titulo: ReactNode; descricao?: ReactNode; onFechar: () => void; children: ReactNode; rodape?: ReactNode; largura?: 'xl' | '3xl' | '5xl' }) {
@@ -20,7 +21,7 @@ export function GavetaLarga({ titulo, descricao, onFechar, children, rodape, lar
           <SheetTitle className="text-base leading-snug">{titulo}</SheetTitle>
           {descricao && <SheetDescription asChild><div>{descricao}</div></SheetDescription>}
         </SheetHeader>
-        <div className="area-rolagem-dupla flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">{children}</div>
+        <AreaRolagem className="flex flex-1 flex-col gap-5 p-4">{children}</AreaRolagem>
         {rodape && <footer className="flex flex-wrap items-center gap-2 border-t p-3">{rodape}</footer>}
       </SheetContent>
     </Sheet>
@@ -53,7 +54,7 @@ export function ResponsavelDe({ t }: { t: TarefaE }) {
 /** Filtro em select nativo (teclado e leitor de tela de graça). */
 export function FiltroSelect({ rotulo, valor, onMudar, opcoes, className }: { rotulo: string; valor: string; onMudar: (v: string) => void; opcoes: { valor: string; rotulo: string }[]; className?: string }) {
   return (
-    <label className={cn('hover:bg-accent relative flex h-8 items-center gap-1 rounded-md border px-2 text-xs', className)}>
+    <label className={cn('hover:bg-accent relative flex min-h-8 min-w-0 items-center gap-1 rounded-md border px-2 text-xs', className)}>
       <span className="text-muted-foreground">{rotulo}:</span>
       <select aria-label={rotulo} value={valor} onChange={(e) => onMudar(e.target.value)} className="bg-popover max-w-[9rem] cursor-pointer appearance-none truncate bg-transparent pr-4 font-medium outline-none">
         {opcoes.map((o) => (

@@ -1,4 +1,4 @@
-import { ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
 import { carregarPerfil, carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
@@ -222,41 +222,47 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   return { status: 200, corpo }
 }
 
-/**
- * A decisão, como a pessoa: a mesma operação de sempre (autor, data, evento na cadeia). O sistema só
- * recusa, e só por segurança: `cartoes.decidir` é de pessoa, então ele grava os mesmos campos.
- */
+/** A decisão, como a pessoa: a mesma operação de sempre (autor, data, evento na cadeia). */
 async function gravarDecisao(tx: Tx, s: Sessao, c: Registro & Record<string, unknown>, statusFinal: string, d: DecisaoExecutor, diferenca: Record<string, unknown> | null): Promise<Aplicado> {
-  const doSistema = s.ctx.ator.tipo === 'sistema'
-  if (doSistema && statusFinal !== 'recusado') throw new ErroApi('SO_PESSOA_DECIDE')
-  const pDecisao: Pedido = {
-    sessao: s,
-    comando: {
-      tipo: 'operacao',
-      ...(doSistema
-        ? { operacao: 'cartoes.atualizar', argumentos: [c.id, { status: statusFinal, decidido_por: 'sistema', decidido_em: new Date().toISOString(), comentario: d.comentario, extras: { ...(c.extras as object), decidido_por_nome: nomeDoAtor(s.ctx.ator) } }, { texto: `${nomeDoAtor(s.ctx.ator)} recusou ${String(c.resumo_humano)}` }] }
-        : { operacao: 'cartoes.decidir', argumentos: [c.id, statusFinal, d.comentario ? { comentario: d.comentario } : {}] }),
-      ids: [],
-    },
-    chave: null,
-    validarApenas: false,
-    rotulo: 'aprovacao.decidir',
-    confiavel: true,
-    entradaOriginal: d,
-    aprovacaoId: String(c.id),
-  }
+  const pDecisao = pedidoDaDecisao(s, c, { operacao: 'cartoes.decidir', argumentos: [c.id, statusFinal, d.comentario ? { comentario: d.comentario } : {}] }, d)
   const bsDecisao = new BancoServidor(s.claims.escritorio_id)
   await rodar(tx, bsDecisao, pDecisao)
-  for (const e of bsDecisao.escritas) {
-    if (e.tabela !== 'evento' || !e.linha) continue
-    Object.assign(e.linha, {
-      // O mesmo nome do evento de decisão do motor: é o que o gatilho 18 da B3 escuta.
-      nome: 'aprovacao.decidir',
-      resultado: statusFinal === 'recusado' ? 'recusado' : 'aprovado',
-      ...(diferenca ? { texto: `${nomeDoAtor(s.ctx.ator)} aprovou com alterações (${Object.keys(diferenca).join(', ')}): ${String(c.resumo_humano)}`, argumentos_resumo: { diferenca } } : {}),
-    })
-  }
-  return aplicar(tx, bsDecisao, pDecisao, 'decide')
+  marcarEvento(bsDecisao, {
+    resultado: statusFinal === 'recusado' ? 'recusado' : 'aprovado',
+    ...(diferenca ? { texto: `${nomeDoAtor(s.ctx.ator)} aprovou com alterações (${Object.keys(diferenca).join(', ')}): ${String(c.resumo_humano)}`, argumentos_resumo: { diferenca } } : {}),
+  })
+  return aplicar(tx, bsDecisao, pDecisao)
+}
+
+/**
+ * Recusa de quem revogou a conexão, ou do sistema, que não estão em `pode_aprovar`: quem chama já
+ * conferiu que pode revogar. Só recusa, nunca aprova, e o autor de verdade fica no cartão e no evento.
+ */
+async function gravarRecusa(tx: Tx, s: Sessao, c: Registro & Record<string, unknown>, comentario: string): Promise<Aplicado> {
+  const autor = s.ctx.ator
+  const [quem, nome] = [idDoAtor(autor), nomeDoAtor(autor)]
+  const campos = { status: 'recusado', decidido_por: quem ?? 'sistema', decidido_em: new Date().toISOString(), comentario, extras: { ...(c.extras as object), decidido_por_nome: nome } }
+  const p = pedidoDaDecisao(s, c, { operacao: 'cartoes.atualizar', argumentos: [c.id, campos, { texto: `${nome} recusou ${String(c.resumo_humano)}` }] }, { cartao_id: c.id, decisao: 'recusado', comentario })
+  const bs = new BancoServidor(s.claims.escritorio_id)
+  await rodar(tx, bs, { ...p, sessao: { ...s, ctx: { ...s.ctx, ator: SISTEMA } } })
+  marcarEvento(bs, { resultado: 'recusado', ...(autor.tipo === 'pessoa' ? { ator_tipo: 'pessoa', ator_id: quem, ator_nome: nome, usuario_dono_id: quem } : {}) })
+  return aplicar(tx, bs, p, true)
+}
+
+const pedidoDaDecisao = (s: Sessao, c: Registro, comando: { operacao: string; argumentos: unknown[] }, entradaOriginal: unknown): Pedido => ({
+  sessao: s,
+  comando: { tipo: 'operacao', ...comando, ids: [] },
+  chave: null,
+  validarApenas: false,
+  rotulo: 'aprovacao.decidir',
+  confiavel: true,
+  entradaOriginal,
+  aprovacaoId: String(c.id),
+})
+
+/** O mesmo nome do evento de decisão do motor: é o que o gatilho 18 da B3 escuta. */
+function marcarEvento(bs: BancoServidor, campos: Record<string, unknown>) {
+  for (const e of bs.escritas) if (e.tabela === 'evento' && e.linha) Object.assign(e.linha, { nome: 'aprovacao.decidir', ...campos })
 }
 
 /**
@@ -272,7 +278,7 @@ export async function recusarPropostas(tx: Tx, s: Sessao, conexao_id: string, co
   let recusadas = 0
   for (const c of cartoes) {
     try {
-      await tx.savepoint((sp) => gravarDecisao(sp as Tx, s, paraJson(c) as unknown as Registro & Record<string, unknown>, 'recusado', { cartao_id: String(c.id), decisao: 'recusado', comentario }, null))
+      await tx.savepoint((sp) => gravarRecusa(sp as Tx, s, paraJson(c) as unknown as Registro & Record<string, unknown>, comentario))
       recusadas++
     } catch (e) {
       console.error('[heild] não deu para recusar a proposta', String(c.id), e)

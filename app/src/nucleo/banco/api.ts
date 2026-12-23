@@ -62,7 +62,11 @@ interface ItemFila {
   chave: string
   comando: Comando
   ator: AtorComando
+  /** As linhas que o comando mudou na tela (`tabela id`): enquanto ele espera, a versão do servidor não passa por cima. */
+  toca?: string[]
 }
+
+const chaveLinha = (tabela: string, id: string) => `${tabela} ${id}`
 
 const chaveFila = (escritorioId: Id) => `heild:fila-api:${escritorioId}`
 const novaChave = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`)
@@ -92,12 +96,39 @@ export interface PaginaConsulta {
   total: number
 }
 
+/** O que uma ferramenta chamada pela tela respondeu (sucesso ou recusa: quem chama decide o que mostrar). */
+export interface RespostaFerramenta<T = Record<string, unknown>> {
+  status: number
+  /** `dados` do envelope (só no sucesso). */
+  dados: T | null
+  /** Código e mensagem do erro acionável (API_INTERNA 4), quando não deu certo. */
+  codigo: string | null
+  mensagem: string | null
+  campo: string | null
+  detalhes: Record<string, unknown> | null
+}
+
+export interface OpcoesChamada {
+  /** Cancela a chamada (a pessoa continuou digitando, saiu da tela). */
+  sinal?: AbortSignal
+  /** Muda alguma coisa no servidor: espera a fila sair antes, leva chave de idempotência e pede o delta depois. */
+  escreve?: boolean
+  /** Chave de idempotência (só com `escreve`); repetir com a mesma é seguro. */
+  chave?: string
+}
+
 const rotuloDe = (c: Comando) => (c.tipo === 'ferramenta' ? c.ferramenta : c.tipo === 'operacao' ? c.operacao : 'linhas')
 
 /** O que o adaptador expõe além do Adaptador (para a captura instalada pelos repositórios e para o useConsulta). */
 export interface AdaptadorApi extends Adaptador {
   nome: 'api'
-  enfileirar(escritorio: Id, comando: Comando, ator: AtorComando): void
+  enfileirar(escritorio: Id, comando: Comando, ator: AtorComando, toca?: string[]): void
+  /**
+   * Chama uma ferramenta e espera a resposta, como a pessoa da tela: para o que não é otimista
+   * (decidir um cartão do servidor, falar com o Assistente). Recusa não é exceção: volta em
+   * `codigo`/`mensagem`. Exceção é só a falta de resposta (rede) e o cancelamento (`AbortError`).
+   */
+  chamarFerramenta<T = Record<string, unknown>>(ferramenta: string, entrada: Record<string, unknown>, opcoes?: OpcoesChamada): Promise<RespostaFerramenta<T>>
   /** Uma página de uma ferramenta de lista, como a pessoa da tela; as linhas entram no cache da classe 3. */
   consultar(ferramenta: string, entrada: Record<string, unknown>): Promise<PaginaConsulta>
   /** Avisa quando chega mudança de uma tabela da classe 3 (o useConsulta relê a primeira página). */
@@ -131,8 +162,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   let leitor: (() => AtorComando) | null = null
   let fluxo: { chave: string; parar: () => void } | null = null
 
-  const chamar = async (metodo: 'GET' | 'POST', caminho: string, corpo?: unknown, cabecalhos: Record<string, string> = {}) => {
-    const r = await fetch(`${base}${caminho}`, { method: metodo, headers: { ...(corpo !== undefined ? { 'content-type': 'application/json' } : {}), ...cabecalhos }, body: corpo !== undefined ? JSON.stringify(corpo) : undefined, keepalive: metodo === 'POST' && JSON.stringify(corpo ?? '').length < 60_000 })
+  const chamar = async (metodo: 'GET' | 'POST', caminho: string, corpo?: unknown, cabecalhos: Record<string, string> = {}, sinal?: AbortSignal) => {
+    const r = await fetch(`${base}${caminho}`, { method: metodo, headers: { ...(corpo !== undefined ? { 'content-type': 'application/json' } : {}), ...cabecalhos }, body: corpo !== undefined ? JSON.stringify(corpo) : undefined, keepalive: metodo === 'POST' && !sinal && JSON.stringify(corpo ?? '').length < 60_000, signal: sinal })
     const texto = await r.text()
     let json: unknown = null
     try {
@@ -152,7 +183,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           ? { escritorio_id: escritorio, usuario_id: ator.dono_usuario_id }
           : ator.tipo === 'pessoa_cliente' && ator.cliente_id
             ? { escritorio_id: escritorio, cliente_id: ator.cliente_id }
-            : ultimaPessoa.get(escritorio)
+            : ator.tipo !== 'pessoa_cliente' && ultimaPessoa.get(escritorio)
               ? { escritorio_id: escritorio, usuario_id: ultimaPessoa.get(escritorio)! }
               : { escritorio_id: escritorio, papel: 'administrador' }
     const k = JSON.stringify(pedido)
@@ -183,6 +214,49 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     return foto
   }
 
+  /**
+   * Põe no cache as linhas que o servidor mandou, menos as que ainda têm comando na fila: a versão
+   * intermediária apagaria da tela o que a pessoa acabou de fazer (e o próximo clique partiria do
+   * valor velho). Elas esperam em `adiadas` e entram quando o último comando da linha é respondido.
+   * E nada volta no tempo: uma leitura pedida antes pode chegar depois da resposta da edição seguinte.
+   * `versao_linha` vem de uma sequência só, que nunca recua (nem ao restaurar a demonstração).
+   */
+  const adiadas = new Map<string, { tabela: NomeTabela; linha: Registro }>()
+  const versaoDa = (l: Registro) => Number((l as Registro & { versao_linha?: number }).versao_linha ?? 0)
+  const aplicar = (escritorio: Id, linhas: { tabela: NomeTabela; linha: Registro }[], removidas: { tabela: NomeTabela; id: Id }[]) => {
+    if (banco?.escritorioId !== escritorio) return
+    const naFila = new Set(lerFila(escritorio).flatMap((x) => x.toca ?? []))
+    const todas = new Map(adiadas)
+    for (const l of linhas) {
+      const k = chaveLinha(l.tabela, l.linha.id)
+      const antes = todas.get(k)
+      if (!antes || versaoDa(l.linha) >= versaoDa(antes.linha)) todas.set(k, l)
+    }
+    for (const x of removidas) todas.delete(chaveLinha(x.tabela, x.id))
+    adiadas.clear()
+    const prontas: { tabela: NomeTabela; linha: Registro }[] = []
+    for (const [k, l] of todas) {
+      const naTela = banco.obter(l.tabela, l.linha.id) as Registro | undefined
+      if (naFila.has(k)) adiadas.set(k, l)
+      else if (!naTela || versaoDa(l.linha) >= versaoDa(naTela)) prontas.push(l)
+    }
+    banco.aplicarDoServidor(prontas, removidas)
+  }
+  const linhasDaResposta = (r: Record<string, unknown>) => ({
+    linhas: Object.entries((r.linhas ?? {}) as Record<string, Registro[]>).flatMap(([tabela, ls]) => ls.map((linha) => ({ tabela: tabela as NomeTabela, linha }))),
+    removidas: Object.entries((r.removidas ?? {}) as Record<string, string[]>).flatMap(([tabela, ids]) => ids.map((id) => ({ tabela: tabela as NomeTabela, id }))),
+  })
+
+  /** Quanto esperar quando o servidor pede calma (429): até a hora que ele diz, no máximo um minuto. */
+  const esperaDoLimite = (json: Record<string, unknown> | undefined) => {
+    const em = Date.parse(String((json?.detalhes as { tentar_de_novo_em?: string } | undefined)?.tentar_de_novo_em ?? ''))
+    return Math.min(60_000, Math.max(1000, Number.isNaN(em) ? 5000 : em - Date.now()))
+  }
+  /** Espera sem segurar quem restaura a demonstração (a fila dela mudou de geração). */
+  const esperarNaFila = async (escritorio: Id, minha: number, ms: number) => {
+    for (const fim = Date.now() + ms; Date.now() < fim && (geracao.get(escritorio) ?? 0) === minha; ) await new Promise((ok) => setTimeout(ok, Math.min(250, ms)))
+  }
+
   /** Manda a fila do escritório, em ordem. O que o servidor confirmou sai; o recusado sai e é anotado. */
   const enviarFila = async (escritorio: Id) => {
     const minha = geracao.get(escritorio) ?? 0
@@ -202,6 +276,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         // Login recusado (conta inativa, escritório errado) não é rede: o comando é recusado
         // e sai da fila, senão travaria todos os seguintes.
         const status = (e as { status?: number }).status
+        if (status === 429) {
+          await esperarNaFila(escritorio, minha, esperaDoLimite(undefined))
+          continue
+        }
         if (status && status >= 400 && status < 500) {
           guardarFila(escritorio, lerFila(escritorio).filter((x) => x.chave !== item.chave))
           recusas.push(`${rotuloDe(item.comando)}: ${e instanceof Error ? e.message : String(e)}`)
@@ -210,16 +288,16 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         // Rede: fica na fila (mesma chave) para a próxima tentativa.
         throw new ErroAdaptador('api', `Sem resposta da API: ${e instanceof Error ? e.message : String(e)}`)
       }
+      // Limite de taxa não é recusa: a escrita fica na fila e vai de novo, com a mesma chave.
+      if (r.status === 429) {
+        await esperarNaFila(escritorio, minha, esperaDoLimite(r.json))
+        continue
+      }
       if (r.status >= 500) throw new ErroAdaptador('api', `A API falhou (${r.status}): ${String(r.json?.mensagem ?? '')}`)
       guardarFila(escritorio, lerFila(escritorio).filter((x) => x.chave !== item.chave))
       if (r.status === 200 || r.status === 202) {
-        const linhas = (r.json.linhas ?? {}) as Record<string, Registro[]>
-        const removidas = (r.json.removidas ?? {}) as Record<string, string[]>
-        if (banco && banco.escritorioId === escritorio && (geracao.get(escritorio) ?? 0) === minha)
-          banco.aplicarDoServidor(
-            Object.entries(linhas).flatMap(([tabela, ls]) => ls.map((linha) => ({ tabela: tabela as NomeTabela, linha }))),
-            Object.entries(removidas).flatMap(([tabela, ids]) => ids.map((id) => ({ tabela: tabela as NomeTabela, id }))),
-          )
+        const { linhas, removidas } = linhasDaResposta(r.json)
+        if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, removidas)
       } else {
         recusas.push(`${rotuloDe(item.comando)}: ${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`)
       }
@@ -273,6 +351,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     if (!tabelas.escritorio?.length) return null
     versoes.set(escritorio, Number(r.json.versao ?? 0))
     leitorSincronizado = chaveDoLeitor()
+    adiadas.clear()
     // Classe 3: o que já estava no cache fica (é histórico consultado), mais a página mais recente.
     const quentes = await aquecer(escritorio)
     for (const t of Object.keys(LISTA_DA_TABELA) as NomeTabela[]) {
@@ -295,11 +374,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         const desde = versoes.get(escritorio)
         if (desde === undefined || banco?.escritorioId !== escritorio) return
         const r = await chamar('GET', `/v1/sincronizar?classes=1,2&desde=${desde}`, undefined, await cabecalhosDe(escritorio, atorLeitor()))
+        if (r.status === 429) setTimeout(() => pedirDelta(escritorio), esperaDoLimite(r.json))
         if (r.status !== 200 || banco?.escritorioId !== escritorio) return
         versoes.set(escritorio, Math.max(desde, Number(r.json.versao ?? desde)))
         const tabelas = (r.json.tabelas ?? {}) as Record<string, Registro[]>
         const removidas = (r.json.removidas ?? []) as { tabela: NomeTabela; id: Id }[]
-        banco.aplicarDoServidor(
+        aplicar(
+          escritorio,
           Object.entries(tabelas).flatMap(([tabela, ls]) => ls.map((linha) => ({ tabela: tabela as NomeTabela, linha }))),
           removidas,
         )
@@ -405,6 +486,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       // Restaurar a demonstração: o servidor semeia com o mesmo código da semente e devolve o escritório.
       geracao.set(escritorioId, (geracao.get(escritorioId) ?? 0) + 1)
       guardarFila(escritorioId, [])
+      adiadas.clear()
       // A escrita que já estava a caminho termina antes (a fila para depois dela, pela geração):
       // senão ela corre junto com a restauração e espera a trava do escritório (com a API longe
       // do banco, passa do teto de trava e volta 500).
@@ -421,7 +503,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       guardarFila(escritorioId, [])
     },
 
-    enfileirar(escritorio, comando, ator) {
+    enfileirar(escritorio, comando, ator, toca) {
       // Integrante que não existe no escritório aberto (o motor da demonstração do escritório
       // anterior, depois da troca): a ação não vale aqui; o servidor recusaria (NAO_ENCONTRADO).
       if (ator.tipo === 'integrante' && banco?.escritorioId === escritorio && !banco.obter('integrante', ator.integrante_id)) {
@@ -429,7 +511,31 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         return
       }
       if (ator.tipo === 'pessoa') ultimaPessoa.set(escritorio, ator.usuario_id)
-      guardarFila(escritorio, [...lerFila(escritorio), { escritorio, chave: novaChave(), comando, ator }])
+      guardarFila(escritorio, [...lerFila(escritorio), { escritorio, chave: novaChave(), comando, ator, ...(toca?.length ? { toca } : {}) }])
+    },
+
+    async chamarFerramenta<T>(ferramenta: string, entrada: Record<string, unknown>, opcoes: OpcoesChamada = {}): Promise<RespostaFerramenta<T>> {
+      const escritorio = banco?.escritorioId
+      if (!escritorio) throw new ErroAdaptador('api', 'Nenhum escritório aberto.')
+      garantirFluxo(escritorio)
+      let r: { status: number; json: Record<string, unknown> } | null = null
+      const mandar = async () => {
+        opcoes.sinal?.throwIfAborted()
+        r = await chamar('POST', `/v1/ferramentas/${ferramenta}`, entrada, { ...(await cabecalhosDe(escritorio, atorLeitor())), ...(opcoes.escreve ? { 'idempotency-key': opcoes.chave ?? novaChave() } : {}) }, opcoes.sinal)
+      }
+      // Na mesma série da fila: o que a tela já mandou chega antes, e nada passa na frente.
+      if (opcoes.escreve) await emSerie(async () => (await enviarFila(escritorio), await mandar()))
+      else await mandar()
+      const { status, json } = r!
+      const deu = status === 200 || status === 202
+      if (deu) {
+        const { linhas, removidas } = linhasDaResposta(json)
+        if (linhas.length || removidas.length) aplicar(escritorio, linhas, removidas)
+      }
+      // O motor muda as linhas fora da resposta (e a recusa também pode mudar: o cartão novo do 409).
+      if (opcoes.escreve) pedirDelta(escritorio)
+      const texto = (v: unknown) => (typeof v === 'string' && v ? v : null)
+      return { status, dados: deu ? ((json?.dados ?? {}) as T) : null, codigo: deu ? null : (texto(json?.codigo) ?? String(status)), mensagem: deu ? null : texto(json?.mensagem), campo: texto(json?.campo), detalhes: (json?.detalhes ?? null) as Record<string, unknown> | null }
     },
 
     async consultar(ferramenta, entrada) {
@@ -439,7 +545,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const p = await pagina(escritorio, ferramenta, entrada)
       // As linhas consultadas (visão de tela) entram no cache da classe 3: as telas que leem a tabela as veem.
       const tabela = (Object.entries(LISTA_DA_TABELA).find(([, f]) => f === ferramenta)?.[0] ?? null) as NomeTabela | null
-      if (tabela && entrada.visao === 'tela' && banco?.escritorioId === escritorio) banco.aplicarDoServidor(p.linhas.map((linha) => ({ tabela, linha })))
+      if (tabela && entrada.visao === 'tela' && banco?.escritorioId === escritorio) aplicar(escritorio, p.linhas.map((linha) => ({ tabela, linha })), [])
       return p
     },
 
@@ -520,8 +626,11 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
         remover: marcas.filter((m) => m.removido).map((m) => ({ tabela: m.tabela, id: m.removido! })),
       },
       atorDe(d.contextoAtual()),
+      tocadas(marcas),
     )
   }
+
+  const tocadas = (marcas: MarcaEscrita[]) => [...new Set(marcas.filter((m) => m.linha).map((m) => chaveLinha(m.tabela, m.linha!.id)))]
 
   const embrulhar = (repo: Record<string, unknown>, caminho: string, proprios = false) => {
     const metodos = new Set<string>()
@@ -554,8 +663,8 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
           const comCtx = args.find((a) => a && typeof a === 'object' && !Array.isArray(a) && 'ctx' in a && (a as { ctx?: Contexto }).ctx) as { ctx: Contexto } | undefined
           const ator = atorDe(comCtx?.ctx ?? d.contextoAtual())
           // F1: a chamada vira a ferramenta tipada (os ids gerados vão com a primeira); fora da F1, operação.
-          if (traducoes) traducoes.forEach((t, i) => adaptador.enfileirar(esc, { tipo: 'ferramenta', ferramenta: t.ferramenta, entrada: t.entrada, ids: i === 0 ? ids : [], ...(t.texto !== undefined ? { texto: t.texto } : {}) }, ator))
-          else adaptador.enfileirar(esc, { tipo: 'operacao', operacao, argumentos: serializar(args), ids }, ator)
+          if (traducoes) traducoes.forEach((t, i) => adaptador.enfileirar(esc, { tipo: 'ferramenta', ferramenta: t.ferramenta, entrada: t.entrada, ids: i === 0 ? ids : [], ...(t.texto !== undefined ? { texto: t.texto } : {}) }, ator, tocadas(atual.marcas)))
+          else adaptador.enfileirar(esc, { tipo: 'operacao', operacao, argumentos: serializar(args), ids }, ator, tocadas(atual.marcas))
         }
         try {
           const r = original.apply(repo, args)
