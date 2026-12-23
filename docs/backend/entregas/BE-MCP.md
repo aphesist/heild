@@ -334,7 +334,7 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 
 **Fica declarado:**
 
-- **A prévia não entra na assinatura.** A assinatura cobre o que roda e quem decide, e não `extras`. Quem escrevesse por SQL com o papel da API trocaria o texto que a pessoa lê num cartão pendente, sem mudar o que executa. A leva 2 da BE-SYNC fecha isso no banco (gatilho `previa_nao_muda`, migração `20261223090000_sync_restauracao.sql`, ainda fora do `backend`): a prévia do pendente não muda, salvo o aviso de conexão revogada.
+- **A prévia não entra na assinatura.** A assinatura cobre o que roda e quem decide, e não `extras`. Quem escrevesse por SQL com o papel da API trocaria o texto que a pessoa lê num cartão pendente, sem mudar o que executa. A leva 2 da BE-SYNC fecha isso no banco (#84, gatilho `previa_nao_muda`, migração `20261223090000_sync_restauracao.sql`): a prévia do pendente não muda, salvo o aviso de conexão revogada.
 
 **Cartão que ficou para trás durante a espera** (PR à parte, depois do #58). O que o passo declara em `revalidar` é conferido em toda decisão, com ou sem edição, e de novo logo antes do ato, porque entre os dois passa a fila. Se não vale mais, a decisão é recusada com `CARTAO_DESATUALIZADO`. Aprovando, editando ou mandando igual, a frase é a mesma: recuse e peça de novo. Depois da decisão, a execução para com o mesmo código e a frase é só "Peça de novo", porque o cartão decidido não se recusa. Se a obrigação já foi entregue, a mensagem traz só o recibo. O que a pessoa estragou ao editar, e que no pedido valia, continua falhando com o código do validador (`COMPETENCIA_FECHADA`), e ela corrige. Não se confere outra vez quando um ato do mesmo cartão já saiu.
 
