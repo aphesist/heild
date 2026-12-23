@@ -251,7 +251,33 @@ Commit à parte, depois da junção com a fundação. Testes em `timesheet-horas
 
 ## O que o adaptador `api` da tela precisa chamar
 
-**Falta na tela (achado na junção):** o tradutor (`app/src/nucleo/banco/traducao.ts`, da BE-SYNC) não mapeia nenhuma operação do Timesheet, e fora da demonstração `/v1/operacoes` recusa as tabelas do módulo (`USE_FERRAMENTA_TIPADA`). Toda escrita da tabela abaixo precisa ser trocada antes de a tela do Timesheet funcionar em produção.
+**Ligado no PR da tela:** o mapa está em `app/src/nucleo/banco/traducao-timesheet.ts` e entra no `traducao.ts` (da BE-SYNC) como segunda fonte, depois dos casos dela. As telas não mudaram. `servidor/test/timesheet-tela.test.ts` tira do código das telas a lista de chamadas de escrita do módulo e confere que cada uma vira ferramenta com entrada que o esquema aceita: chamada nova sem tradução derruba o teste.
+
+O tradutor precisou de três coisas que o servidor não fazia, agora feitas no módulo: `timesheet.nao_era_esta` ("Não era esta", do assistente); o item que pede à pessoa para conferir a sessão anômala quando quem revisa escolhe "pedir correção"; e `core.equivalencia` com `nao_medido`. Também: o lançamento aceita o id que a tela gerou, o esquema de atividade aceita as internas (`INT-…`), e o item cuja sessão já foi resolvida se encerra no lote em vez de ficar marcado.
+
+No adaptador (`api.ts`, da BE-SYNC), três marcas opcionais da tradução: `provisorias` (o que a tela criou e o servidor não devolveu sai do cache), `silenciosa` (a recusa do sinal de presença não vira erro) e `reler`. O que o lote pula (`recusados`) vira aviso.
+
+Escolhas do tradutor, **a confirmar** (a tela não pergunta): a sobreposição vai `manter` em confirmar, corrigir, editar e parar o cronômetro (nada se apaga; sobre hora confirmada o servidor recusa); o motivo de quem descarta na revisão é o texto da própria anomalia; portal pedido sem motivo vai como "sem motivo informado".
+
+Leitura nova: `timesheet.listar_pulsos` (os tempos nos portais de "Meu tempo", só os da própria pessoa). Entra no aquecimento do adaptador (`LISTA_DA_TABELA`), como o histórico; o app do cliente não a pede. Usa o índice que já existia (18 ms com 25 mil pulsos de uma pessoa).
+
+### Roteiros `s06` e `s06b` no modo `api`
+
+Rodados com `HEILD_PORTA_GENERICA_FECHADA=1` (o app só tem o login da demonstração) e também com a porta aberta. **Não passam inteiros.** O que sobra do Timesheet é o mesmo nos dois:
+
+| Checagem | Por quê |
+| --- | --- |
+| `s06` custo-hora (nova versão, e depois de recarregar) | A tela grava com vigência no mês anterior, que na semente está fechado: `COMPETENCIA_FECHADA` |
+| `s06b` "lançar de novo o de ontem" | O lançamento repetido cairia sobre outro já confirmado: o servidor não conta a hora duas vezes |
+| `s06b` "cronômetro conta" | A tela usa o dia fixo da demonstração (18/11) e o servidor, a data real: o contador fica em zero. Só se resolve com a tela fora da data fixa |
+
+Com a porta fechada, há ainda a recusa de `item_fila` (motor de processos) e `mensagem_integrante` (chat), de outros módulos; ela aparece já no `s01`. Ela derruba a checagem "sem erros no console".
+
+**Proposta, a decidir pela coordenação:** `custo_hora.definir` aceitar vigência em mês fechado. A fotografia do mês (`fechamento_timesheet`) guarda o custo-hora que usou, então o número fechado não mudaria; só os meses abertos passariam a usar o novo. Hoje, depois de fechar o mês anterior, a tela não consegue definir custo-hora. Pede migração nova (o gatilho `competencia_fechada`); não mudei.
+
+A sessão "ao vivo" que a tela abre é só dela: ao servidor vai o sinal de presença, e a sessão de verdade sai da derivação. Até recarregar, as duas podem aparecer juntas.
+
+Na demonstração em modo `api`, a simulação da extensão (laboratório) deixa de gravar os pulsos e os itens que ela inventa: quem os cria, de verdade, é o servidor.
 
 Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega chega inteira só a quem gere o setor; aos demais, como `ausente`.
 
@@ -278,10 +304,11 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | `itensConfirmacao.confirmarLote`, `.marcar`, `.atribuir` | `timesheet.confirmar_lote`, `.marcar`, `.atribuir_artefato` |
 | `sessoes.descartar`, `itensConfirmacao.descartar` | `timesheet.descartar` |
 | `sessoes.contestar`, `.decidirContestacao`, `.revisarAnomalia` | `timesheet.contestar`, `.decidir_contestacao`, `.revisar_anomalia` |
-| `sessoes.criar`/`.atualizar` do lançamento manual (s06b) | `timesheet.lancar`, `.lancamento.editar`, `.lancamento.duplicar`, `.cronometro.parar` |
+| `sessoes.lancarManual`, `.editarManual`, `.duplicarManual`, `.pararCronometro`, `sessoes.criar` (classificar intervalo) | `timesheet.lancar`, `.lancamento.editar`, `.lancamento.duplicar`, `.cronometro.parar` |
 | `sessoes.reconstruir` | `timesheet.reconstruir` (do escritório inteiro, só agenda) |
+| Leitura dos pulsos | `timesheet.listar_pulsos` |
 | `sessoes.abrirAoVivo`, `.estender`, `.fecharAoVivo` (`captura.tsx`) | **Desligar no modo `api`** e mandar `atividade.pulso` (`tela`, `cliente_id?`, `tarefa_id?`), no máximo 1 por minuto, com ação nos últimos 60 s |
-| `itensConfirmacao.criar` | Nada: os itens saem da derivação |
+| `itensConfirmacao.criar` | `timesheet.nao_era_esta` para o "Não era esta"; os outros tipos saem da derivação |
 | `ausencias.criar`, `ausencias.atualizar`/arquivar | `ausencia.registrar`, `ausencia.cancelar` |
 | `custosHora.criar` | `custo_hora.definir` |
 | `duracoesPadrao.atualizar`, ajustes do módulo | `timesheet.configurar` (e `timesheet.calibrar`) |
@@ -313,6 +340,9 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | `servidor/src/app.ts` e `contratos.ts` | rotas, relógio e ferramentas diretas; operações internas fora da lista e dos contratos |
 | `servidor/tsconfig.json`, `package.json`, `package-lock.json` | o pacote novo |
 | `servidor/contratos/*.json` | regenerados |
+| `app/src/nucleo/banco/traducao.ts` (BE-SYNC) | o mapa do Timesheet como segunda fonte, `obter` repassado, três marcas opcionais em `Traducao` |
+| `app/src/nucleo/banco/api.ts` (BE-SYNC) | as três marcas na fila; a linha que o servidor não devolveu sai do cache; `recusados` do lote vira aviso; `pulso_portal` em `LISTA_DA_TABELA`, sem perder o que a fotografia da demonstração já trouxe |
+| `pacotes/dominio/src/index.ts` | exporta `novoId` |
 
 ## Desvios do desenho e propostas
 
@@ -338,7 +368,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 
 - **Reabrir mês fechado:** não existe ferramenta nem evento. Pede desenho: o que acontece com a fotografia e com o que já foi cobrado.
 
-- **Tela:** traduzir as operações do Timesheet para as ferramentas (tabela acima), a leitura por página de `pulso_portal` e a página `extensao/vincular`.
+- **Tela:** a leitura por página de `pulso_portal` (os tempos nos portais de "Meu tempo" ficam vazios no modo `api`) e a página `extensao/vincular` (vincular e aceitar o termo).
 - **Ligar a captura de downloads à BE-E2** (`be-e2-arquivos`, commit `621db90`): quem entrar por último no `backend` acrescenta, no começo de `registrarRotasDoTimesheet`, `ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })`. O daqui já aceita o token nesses dois nomes e confere versão mínima, captura ligada, ciência vigente e pausa. Sem essa linha, a captura não sobe arquivo.
 - **Seletores e rótulos de identificação nos portais:** a lista vai sem eles; a extensão identifica o cliente por URL e título (e pelos rótulos que ela embute). Preenchem-se no piloto, olhando os portais de verdade, e então a lista passa a mandá-los.
 - **Inscrição estadual:** o pulso resolve por `cliente.extras.inscricoes_estaduais`, uma lista `[{ uf, numero }]` (o perfil do cliente não tem onde guardar registro fiscal), comparando só letras e algarismos. Nenhuma tela ou ferramenta grava o campo ainda: o cadastro do cliente precisa passar a gravá-lo.

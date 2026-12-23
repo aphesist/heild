@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "d6015990720ab2a2",
+  "catalogo_hash": "86e68b77e29e616c",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -3085,7 +3085,7 @@
     {
       "name": "core_equivalencia",
       "nome": "core.equivalencia",
-      "description": "Liga um tipo de tarefa do sistema contábil a uma atividade do catálogo (ou desfaz).",
+      "description": "Liga um tipo de tarefa do sistema contábil a uma atividade do catálogo (ou desfaz). `nao_medido`: não é trabalho medido.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3100,12 +3100,15 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "nao_medido": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7962,7 +7965,7 @@
               "properties": {
                 "atividade_id": {
                   "type": "string",
-                  "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                  "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
                 },
                 "adotada_min": {
                   "anyOf": [
@@ -8057,7 +8060,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                      "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
                     },
                     {
                       "type": "null"
@@ -8243,7 +8246,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                    "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
                   },
                   {
                     "type": "null"
@@ -8418,7 +8421,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                    "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
                   },
                   {
                     "type": "null"
@@ -8740,7 +8743,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
               },
               {
                 "type": "null"
@@ -8858,7 +8861,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^[A-Z]{2,4}-\\d{3}$"
+                "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
               },
               {
                 "type": "null"
@@ -9024,6 +9027,56 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "timesheet_listar_pulsos",
+      "nome": "timesheet.listar_pulsos",
+      "description": "Lista o seu tempo nos portais, medido pela extensão, por dia.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dia": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "visao": {
+            "default": "compacta",
+            "type": "string",
+            "enum": [
+              "compacta",
+              "tela"
+            ]
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "CURSOR_INVALIDO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "timesheet_listar_sessoes",
       "nome": "timesheet.listar_sessoes",
       "description": "Lista sessões de trabalho do seu escopo, por período, pessoa, cliente ou setor.",
@@ -9135,6 +9188,100 @@
           "item_id",
           "marcado"
         ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "timesheet_nao_era_esta",
+      "nome": "timesheet.nao_era_esta",
+      "description": "Diz que a tarefa aberta não era a certa: o intervalo vira item de confirmação da própria pessoa, para corrigir. Informe a sessão (sessao_id) ou o intervalo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sessao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "inicio": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "sugestao": {
+            "type": "object",
+            "properties": {
+              "cliente_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "atividade_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tarefa_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "origem_tela": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
         "additionalProperties": false
       },
       "annotations": {

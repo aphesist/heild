@@ -21,7 +21,8 @@ import { z } from 'zod'
 
 const Instante = z.iso.datetime({ offset: true, message: 'Instante no formato ISO 8601, com fuso (AAAA-MM-DDTHH:MM:SS-03:00).' })
 const Texto = (max: number) => z.string().trim().min(1).max(max)
-const Atividade = z.string().regex(/^[A-Z]{2,4}-\d{3}$/, 'Atividade no formato XXX-000.')
+// As internas do catálogo (reunião, treinamento, administrativo) não têm número.
+const Atividade = z.string().regex(/^([A-Z]{2,4}-\d{3}|INT-[A-Z]{3,20})$/, 'Atividade no formato XXX-000 (ou INT-NOME, as internas).')
 const Paginacao = { visao: Visao, limite: z.number().int().min(1).max(100).optional(), cursor: z.string().max(400).optional() }
 
 const escrita = <E extends z.ZodObject>(nome: string, operacao: string, descricao_modelo: string, entrada: E, erros: CodigoErro[] = ['NAO_ENCONTRADO', 'COMPETENCIA_FECHADA']): FerramentaEscrita => ({
@@ -58,6 +59,20 @@ const Hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:M
 export const ferramentasDeEscrita: FerramentaEscrita[] = [
   escrita('timesheet.confirmar', 'confirmar', 'Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).', z.object({ ...Alvo, escolha: z.enum(['sugestao', 'alternativa']).optional(), partes: z.array(Parte).min(1).max(6).optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita('timesheet.confirmar_lote', 'confirmar_lote', 'Confirma em lote os próprios itens marcados (até 50).', z.object({ item_ids: z.array(Id).min(1).max(50) }).strict()),
+  escrita(
+    'timesheet.nao_era_esta',
+    'nao_era_esta',
+    'Diz que a tarefa aberta não era a certa: o intervalo vira item de confirmação da própria pessoa, para corrigir. Informe a sessão (sessao_id) ou o intervalo.',
+    z
+      .object({
+        sessao_id: Id.optional(),
+        inicio: Instante.optional(),
+        fim: Instante.optional(),
+        sugestao: z.object({ cliente_id: Id.nullable().optional(), atividade_id: Atividade.nullable().optional(), tarefa_id: Id.nullable().optional() }).strict().optional(),
+        origem_tela: Texto(200).optional(),
+      })
+      .strict(),
+  ),
   escrita('timesheet.marcar', 'marcar', 'Marca (ou desmarca) um item próprio para confirmar em lote.', z.object({ item_id: Id, marcado: z.boolean() }).strict()),
   escrita('timesheet.descartar', 'descartar', 'Marca como "não era trabalho" um item de confirmação ou uma sessão própria: sai da contagem, sem apagar.', z.object({ ...Alvo, motivo: Texto(300).optional() }).strict()),
   escrita(
@@ -150,7 +165,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
       })
       .strict(),
   ),
-  escrita('core.equivalencia', 'equivalencia', 'Liga um tipo de tarefa do sistema contábil a uma atividade do catálogo (ou desfaz).', z.object({ equivalencia_id: Id, atividade_id: Atividade.nullable() }).strict()),
+  escrita('core.equivalencia', 'equivalencia', 'Liga um tipo de tarefa do sistema contábil a uma atividade do catálogo (ou desfaz). `nao_medido`: não é trabalho medido.', z.object({ equivalencia_id: Id, atividade_id: Atividade.nullable(), nao_medido: z.boolean().optional() }).strict()),
   escrita(
     'core.conectar',
     'conectar_core',
@@ -241,6 +256,26 @@ export const ferramentasDeLeitura: FerramentaLeitura[] = [
       ]
     },
     compacta: (l) => ({ id: l.id, usuario_id: l.usuario_id ?? null, dia: l.dia, inicio: l.inicio, fim: l.fim ?? null, tipo: l.tipo, texto: l.texto, situacao: l.situacao }),
+  },
+  {
+    tipo: 'leitura',
+    nome: 'timesheet.listar_pulsos',
+    versao: 1,
+    descricao_modelo: 'Lista o seu tempo nos portais, medido pela extensão, por dia.',
+    entrada: z.object({ dia: DataEsquema.optional(), ...Paginacao }).strict() as unknown as z.ZodObject,
+    erros: ['CURSOR_INVALIDO'],
+    exposta_mcp: true,
+    tabela: 'pulso_portal',
+    autorizar_com: 'timesheet.listar_sessoes',
+    alvo: () => ({}),
+    // Só os da própria pessoa, qualquer que seja o papel: é o que "Meu tempo" mostra.
+    filtros: (x, ctx) => {
+      const e = x as { dia?: string }
+      const a = ctx?.ator
+      const eu = a?.tipo === 'pessoa' ? a.perfil.usuario_id : a?.tipo === 'integrante' ? a.dono?.usuario_id : undefined
+      return [{ coluna: 'usuario_id', op: '=' as const, valor: eu ?? '' }, ...(e.dia ? [{ coluna: 'dia', op: '=' as const, valor: e.dia }] : [])]
+    },
+    compacta: (l) => ({ id: l.id, dia: l.dia, portal: l.portal, cliente_id: l.cliente_id ?? null, minutos: l.minutos, primeiro: l.primeiro, ultimo: l.ultimo }),
   },
 ]
 

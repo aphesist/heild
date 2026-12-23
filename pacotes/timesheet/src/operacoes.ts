@@ -5,6 +5,7 @@ import {
   ErroPermissao,
   ErroRegra,
   nomeDoAtor,
+  novoId,
   registrarEvento,
   repos,
   bancoAtual,
@@ -112,6 +113,18 @@ async function prepararItens(p: Preparo, ids: string[], outros: string[] = []) {
 const arg = <T>(p: Preparo) => p.argumentos[0] as T
 
 /* ---------- confirmação, contestação e revisão ---------- */
+
+const PRAZO_DO_ITEM_MS = 7 * 86_400_000
+const duracaoEmTexto = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`)
+
+interface NaoEraEsta {
+  sessao_id?: string
+  inicio?: string
+  fim?: string
+  sugestao?: { cliente_id?: string | null; atividade_id?: string | null; tarefa_id?: string | null }
+  /** O pedido que veio de outra tela: repetido, não cria outro item. */
+  origem_tela?: string
+}
 
 interface Alvo_ {
   item_id?: string
@@ -532,6 +545,12 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       for (const id of a.item_ids) {
         const item = repos.itensConfirmacao.obter(id)
         if (!item || !(item.sugestao?.cliente_id || item.sugestao?.atividade_id)) continue
+        // O tempo já foi resolvido na própria sessão: o item só se encerra, senão fica marcado para sempre.
+        const resolvida = item.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id)?.substituida_por : null
+        if (resolvida && item.usuario_id === pessoaDoCtx(contextoAtual()) && (item.situacao === 'pendente' || item.situacao === 'marcado')) {
+          repos.itensConfirmacao.atualizar(id, { situacao: resolvida === 'descartada' ? 'descartado' : 'confirmado', resultado: 'já resolvido na sessão' }, { ferramenta: 'timesheet.confirmar_lote' })
+          continue
+        }
         let conferido: ReturnType<typeof conferirItem>
         try {
           conferido = conferirItem(id, 'sugestao', undefined, x)
@@ -543,6 +562,60 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
         confirmados.push(gravarConfirmadas(x.e, conferido.cruzam, undefined, () => repos.itensConfirmacao.confirmar(id, conferido.partes ?? 'sugestao', { lote: true }).id, conferido.ref))
       }
       return { confirmados, recusados }
+    },
+  },
+  {
+    // "Não era esta" (05, H2 e H7): o intervalo vira item da própria pessoa, para corrigir.
+    nome: 'nao_era_esta',
+    preparar: async (p) => {
+      const a = arg<NaoEraEsta>(p)
+      if (p.usuarioId) await travarPessoa(p.tx, p.usuarioId)
+      if (a.sessao_id) await prepararSessao(p, a.sessao_id)
+      else p.bs.carregarTabela('sessao_trabalho', [])
+      p.bs.carregarTabela('item_confirmacao', (await p.tx`select * from item_confirmacao where usuario_id = ${p.usuarioId} and tipo = 'nao_era_esta'`) as unknown as Registro[])
+      preparado.set(a, await conferencia(p, [a.sugestao ?? {}]))
+    },
+    executar: (a: NaoEraEsta) => {
+      const x = preparado.get(a) as Conferencia
+      const ctx = exigir('timesheet.confirmar')
+      const u = exigirPessoa(ctx, 'dizer que não era esta a tarefa')
+      const s = a.sessao_id ? repos.sessoes.obter(a.sessao_id) : undefined
+      if (a.sessao_id && !s) throw new ErroRegra(`Não encontrei a sessão ${a.sessao_id}.`)
+      if (s && s.usuario_dono_id !== u) throw new ErroPermissao('timesheet.confirmar', 'Só a própria pessoa diz que não era esta.')
+      const inicio = s?.inicio ?? a.inicio
+      const fim = s?.fim ?? a.fim
+      if (!inicio || !fim) throw new ErroRegra('Informe a sessão ou o início e o fim.')
+      if (!s) {
+        if (Date.parse(fim) <= Date.parse(inicio)) throw new ErroRegra('O fim precisa ser depois do início.')
+        if (Date.parse(fim) - Date.parse(inicio) > MAXIMO_MS) throw new ErroRegra('Um intervalo tem no máximo 24 horas.')
+        naoNoFuturo(fim)
+      }
+      const sug = a.sugestao
+      if (sug?.cliente_id && !x.clientes.has(sug.cliente_id)) throw new ErroRegra(`Não encontrei o cliente ${sug.cliente_id}.`)
+      if (sug?.tarefa_id && !x.tarefas.has(sug.tarefa_id)) throw new ErroRegra(`Não encontrei a tarefa ${sug.tarefa_id}.`)
+      const repetido = repos.itensConfirmacao.listar((i) => (a.origem_tela ? i.extras?.s04 === a.origem_tela : s ? i.sessao_ref_id === s.id : Date.parse(i.inicio) === Date.parse(inicio)))[0]
+      if (repetido) return repetido
+      const minutos = Math.max(1, Math.round((Date.parse(fim) - Date.parse(inicio)) / 60_000))
+      const meus = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.vinculos.map((v) => String(v.setor)) : []
+      const setor_id = (s?.setor_id ?? (sug?.tarefa_id ? x.tarefas.get(sug.tarefa_id) : undefined) ?? (meus.includes(SETOR_PADRAO) ? SETOR_PADRAO : (meus[0] ?? SETOR_PADRAO))) as SessaoTrabalho['setor_id']
+      return repos.itensConfirmacao.criar(
+        {
+          usuario_id: u,
+          setor_id,
+          dia: diaLocal(Date.parse(inicio), x.e.fuso),
+          inicio,
+          fim,
+          tipo: 'nao_era_esta',
+          texto: `"Não era esta": ${s ? `${`${s.atividade_id ?? ''} ${s.rotulo}`.trim()} ` : 'tarefa '}aberta por engano`,
+          pista: `${minutos} min na tarefa errada`,
+          sugestao: sug?.cliente_id || sug?.atividade_id ? { cliente_id: sug.cliente_id ?? null, atividade_id: sug.atividade_id ?? null, tarefa_id: sug.tarefa_id ?? null, rotulo: atividadeTs(sug.atividade_id ?? null)?.rotulo ?? 'corrigido', minutos } : null,
+          sessao_ref_id: s?.id ?? null,
+          situacao: sug?.cliente_id || sug?.atividade_id ? 'marcado' : 'pendente',
+          expira_em: new Date(Date.now() + PRAZO_DO_ITEM_MS).toISOString(),
+          ...(a.origem_tela ? { extras: { s04: a.origem_tela } } : {}),
+        },
+        { ferramenta: 'timesheet.confirmar' },
+      )
     },
   },
   {
@@ -661,6 +734,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
     preparar: async (p) => {
       const a = arg<{ sessao_id: string }>(p)
       await prepararSessao(p, a.sessao_id)
+      p.bs.carregarTabela('item_confirmacao', (await p.tx`select * from item_confirmacao where sessao_ref_id = ${a.sessao_id}`) as unknown as Registro[])
       preparado.set(a, await escritorioDoTimesheet(p.tx))
     },
     executar: (a: { sessao_id: string; revisao: 'descartada' | 'mantida' | 'corrigida'; motivo?: string }) => {
@@ -677,6 +751,27 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
         const doDia = bancoAtual().ler('sessao_trabalho').filter((n) => n.ator_tipo === 'pessoa' && n.usuario_dono_id === r.usuario_dono_id && !n.substituida_por && diaLocal(Date.parse(n.inicio), e.fuso) === dia)
         const anomalia = { ...r.anomalia, total_revisto_seg: totalQueConta(doDia) / 1000 }
         bancoAtual().transacao((tx) => tx.gravar('sessao_trabalho', { ...r, anomalia: anomalia as SessaoTrabalho['anomalia'] }))
+      }
+      // Pedir correção: a pessoa recebe o item em Confirmações (um só enquanto não responder).
+      if (a.revisao === 'corrigida' && s.ator_tipo === 'pessoa' && s.usuario_dono_id && !repos.itensConfirmacao.listar((i) => i.sessao_ref_id === s.id && (i.situacao === 'pendente' || i.situacao === 'marcado')).length) {
+        const minutos = Math.round((Date.parse(s.fim) - Date.parse(s.inicio)) / 60_000)
+        repos.itensConfirmacao.criar(
+          {
+            usuario_id: s.usuario_dono_id,
+            setor_id: s.setor_id,
+            dia: diaLocal(Date.parse(s.inicio), e.fuso),
+            inicio: s.inicio,
+            fim: s.fim,
+            tipo: 'sessao_longa',
+            texto: `Confirma ${duracaoEmTexto(minutos)} em ${`${s.atividade_id ?? ''} ${s.rotulo}`.trim()}?`,
+            pista: s.anomalia?.texto ?? 'sessão anômala',
+            sugestao: { atividade_id: s.atividade_id, rotulo: s.rotulo, cliente_id: s.cliente_id, minutos, tarefa_id: s.tarefa_id },
+            sessao_ref_id: s.id,
+            situacao: 'pendente',
+            expira_em: new Date(Date.now() + PRAZO_DO_ITEM_MS).toISOString(),
+          },
+          { ferramenta: 'timesheet.revisar_anomalia' },
+        )
       }
       if (a.revisao === 'descartada' && s.ator_tipo === 'pessoa' && s.usuario_dono_id) {
         const ctx = contextoAtual()
@@ -897,6 +992,8 @@ function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = [])
   const nova = devolvendo(x.e, () => {
     const criada = repos.sessoes.criar(
     {
+      // O mesmo prefixo da tela: o id que ela gerou vale no servidor.
+      id: novoId('sm'),
       ator_tipo: 'pessoa',
       ator_id: u,
       usuario_dono_id: u,
@@ -1476,8 +1573,10 @@ const operacoesDeGestao: OperacaoTimesheet[] = [
 const operacoesDeIntegracao: OperacaoTimesheet[] = [
   {
     nome: 'equivalencia',
-    executar: (a: { equivalencia_id: string; atividade_id: string | null }) =>
-      repos.equivalencias.atualizar(a.equivalencia_id, { atividade_id: a.atividade_id, situacao: a.atividade_id ? 'equivalente' : 'sem_equivalente' }, { ferramenta: 'core.equivalencia' }),
+    executar: (a: { equivalencia_id: string; atividade_id: string | null; nao_medido?: boolean }) => {
+      const atividade_id = a.nao_medido ? null : a.atividade_id
+      return repos.equivalencias.atualizar(a.equivalencia_id, { atividade_id, situacao: a.nao_medido ? 'nao_medido' : atividade_id ? 'equivalente' : 'sem_equivalente' }, { ferramenta: 'core.equivalencia' })
+    },
   },
   {
     nome: 'conectar_core',
