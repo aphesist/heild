@@ -149,8 +149,8 @@ E do que é dele, só o que é para ele (`projetarParaOCliente`):
 
 ### Testes
 
-- `servidor/test/sigilo-leitura.test.ts`, 20 casos: o que cada conta recebe, com e sem carteira, por exceção, no delta, na transferência de conversa, na resposta da escrita e no app do cliente. Falhava antes da correção.
-- `servidor/test/regras-leitura.test.ts`, 7 casos.
+- `servidor/test/sigilo-leitura.test.ts`, 22 casos: o que cada conta recebe, com e sem carteira, por exceção, no delta, na transferência de conversa, na resposta da escrita e no app do cliente. Falhava antes da correção.
+- `servidor/test/regras-leitura.test.ts`, 8 casos.
 - `app/scripts/api-tela-ligada.cjs`: o navegador do Colaborador do Fiscal não recebe nada do Financeiro, o de quem tem a exceção dos honorários recebe só os contratos, e as telas abrem.
 - A regra nova foi comparada com a anterior ao refatoramento em 78 mil decisões (conta × linha): nenhuma abriu.
 
@@ -299,7 +299,7 @@ A mensagem com um integrante não muda de conversa, e a do Assistente só o dono
 
 O nome da pessoa vai no token: na demonstração a tela passou a mandá-lo, porque é ele que está na lista do lote.
 
-Testes: `servidor/test/cliente-e-sigilo.test.ts`, 13 casos.
+Testes: `servidor/test/cliente-e-sigilo.test.ts`, 14 casos.
 
 ### Segredo do token
 
@@ -312,6 +312,31 @@ As duas travas são do servidor. `aplicar-projeto`, que aplica migração na nuv
 ### Classe na sincronização
 
 Toda tabela declara a classe em `CLASSE_DESENHO` (sem ela o typecheck falha). Fora da demonstração vale a do desenho: `mensagem`, `pulso_portal`, `documento`, `lancamento` e as outras da classe 3 não vão na sincronização, e `conversa`, `item_confirmacao`, `notificacao` e `mensagem_integrante` vão com o que está aberto e os últimos 60 dias; `sessao_trabalho`, 62. Na demonstração, as que a tela ainda não consulta por página seguem inteiras: quando a tela trocar, a tabela entra em `TABELAS_F1`.
+
+### Como ligar a tela de um módulo
+
+A tela não muda: ela segue chamando `repos.sessoes.confirmar(...)`, e o tradutor manda a ferramenta. Um PR por módulo, depois de as ferramentas dele entrarem no `backend`.
+
+1. **Declare num arquivo do módulo,** `app/src/nucleo/banco/traducao/<modulo>.ts`, e ponha uma linha em `MODULOS` (`traducao/modulos.ts`). Ninguém edita `traducao.ts`, que é das entidades da F1.
+
+   ```ts
+   // `sessao.confirmar` é nome de exemplo: use o do catálogo.
+   export const timesheet: TraducaoDoModulo = {
+     'sessoes.confirmar': {
+       traduzir: ([id]) => [{ ferramenta: 'sessao.confirmar', entrada: { sessao_id: String(id) } }],
+       exemplo: ['s1'],
+     },
+   }
+   ```
+
+2. **Comece pela lista do módulo** em `npm run conferir:escrita -- --inventario` (em `app/`). O módulo está ligado quando a coluna "Só na demonstração" dele fica vazia ou só com o que o passo 6 explica.
+3. **Um ato da tela, uma ferramenta.** Várias chamadas vão em ordem, mas cada uma é uma transação: se a segunda for recusada, a primeira fica. Se o ato precisa ser inteiro, a ferramenta é que tem de fazer tudo.
+4. **Não mande quem fez, quando, nem o estado.** Autor, hora, situação e versão são do servidor. Se o repositório recebe um deles como argumento, a tradução deixa de fora.
+5. **Os ids que a tela gerou vão no envelope** (`heild_tela.ids`), não na entrada. A ferramenta que passa pelo executor já os usa e devolve `linhas` e `removidas`. A que grava por fora do executor tem de fazer os dois, senão a linha provisória fica ao lado da verdadeira até recarregar.
+6. **A tradução vale também na demonstração.** O que só o motor simulado grava (uma captura, uma leitura de documento) a ferramenta recusaria, com razão: devolva `null` nesse caso, e ele segue pela porta genérica, que só a demonstração aceita.
+7. **Campo que só o servidor calcula** não aparece na hora: a tela aplica o que o repositório fez e troca pela linha da resposta.
+
+**Pronto quando:** `servidor/test/traducao-modulos.test.ts` passa (a operação existe, a ferramenta é de escrita e o `exemplo` cabe no esquema dela), a suíte da tela passa nos dois modos, e o script do módulo passa com `HEILD_PORTA_GENERICA_FECHADA=1` nas gravações que ele ligou.
 
 ### Tabela nova: três linhas
 
@@ -370,6 +395,10 @@ Os três nomes repetidos ficaram com o Financeiro do escritório; o BPO usa `bpo
 ### Cartão já decidido
 
 A resposta e a edição guardadas não mudam mais, nem com a marca da decisão. `extras` do cartão que guarda uma ação só muda por quem decide.
+
+### Quem age na tela ligada à API (achado da EXT, #81)
+
+Confirmado, e só no `npm run app` (React de desenvolvimento). Depois de recarregar com a conta guardada, o StrictMode desmonta e monta os efeitos sem renderizar: a limpeza da sessão punha o contexto em "sistema", ninguém o devolvia, e na demonstração o sistema sem pessoa entra como Administrador. O Membro lia e escrevia como a Administradora. No app construído não acontecia. A sessão agora se declara de novo ao montar, e a limpeza só tira o que é dela. O teste `app/scripts/identidade-da-sessao.cjs` entra como Membro nos dois apps, recarrega, escreve e confere no banco o autor, o histórico e a credencial; falhava nas quatro checagens do app de desenvolvimento.
 
 ### Outros
 
@@ -431,5 +460,12 @@ Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s
 - `pacotes/dominio/src/leitura.ts`: reexporta a declaração.
 - `servidor/test/sigilo-leitura.test.ts`, `regras-leitura.test.ts`, `porta-generica.test.ts`, `cartao-e-aviso.test.ts`, `cartao-forjado.test.ts`, `cliente-e-sigilo.test.ts` e `config.test.ts`: os testes das seções 5 e 6.
 - `package.json` da raiz: os arquivos novos no `lint`.
+- **Nesta leva:**
+  - `servidor/src/executor/sincronizar.ts`, `fluxo.ts`, `leitura.ts`, `aprovacao.ts`, `cliente.ts`, `linhas.ts`: a marca no lugar do id, o aviso `acesso`, os eventos só a quem lê e o que o cliente muda.
+  - `servidor/src/auth/sessao.ts` e `app.ts`: `pessoa_id` só no token da demonstração. `config.ts`: `NODE_ENV` que começa com `prod`.
+  - `servidor/src/banco/migrar.ts` e `aplicar-projeto.ts`: a marca de demonstração.
+  - `pacotes/processos/src/ferramentas.ts`: o custo da execução só a quem gere. `scripts/banco.sh`, `vitest.config.ts` e `testes/preparar.ts` da B2 e da B3: o banco de nome sorteado.
+  - `pacotes/dominio/src/traducao.ts`: reexporta `MODULOS`.
+  - Testes novos: `servidor/test/fronteiras.test.ts` e `traducao-modulos.test.ts`.
 - As cinco tabelas do agente local (BE-E4B, #62) entraram em `TABELAS_DO_SERVIDOR`: não sincronizam, e só a ferramenta própria as lê, com a autorização dela (`servidor/src/executor/leitura.ts`). Sem esse ajuste `agente.saude` vinha vazia.
 

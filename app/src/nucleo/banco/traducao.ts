@@ -1,5 +1,6 @@
 import type { NomeTabela, Registro } from '../modelo/entidades'
 import { ENTIDADES_F1, entidadePorRepo, type Entidade } from '../permissoes/ferramentas-entidade'
+import { operacaoDoModulo } from './traducao/modulos'
 
 /**
  * O caminho de volta (B5; ARQUITETURA 6.2): a chamada que a tela fez num repositório do
@@ -43,7 +44,7 @@ const TRANSICAO: Record<string, string> = {
   concluida: 'tarefa.concluir',
 }
 
-type Obter = (tabela: NomeTabela, id: string) => Registro | undefined
+export type Obter = (tabela: NomeTabela, id: string) => Registro | undefined
 type Args = unknown[]
 
 const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -209,6 +210,8 @@ const ESPECIFICOS: Record<string, (a: Args) => Traducao[] | null> = {
 export function traduzirOperacao(operacao: string, argumentos: unknown[], obter?: Obter): Traducao[] | null {
   const especifico = ESPECIFICOS[operacao]
   if (especifico) return especifico(argumentos)
+  const doModulo = operacaoDoModulo(operacao)
+  if (doModulo) return doModulo.traduzir(argumentos, obter)
   const ponto = operacao.lastIndexOf('.')
   const repo = operacao.slice(0, ponto)
   const metodo = operacao.slice(ponto + 1)
