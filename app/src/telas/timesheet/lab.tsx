@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { capturaRapidaLigada, EVENTO_CAPTURA_RAPIDA } from './captura'
 import { PausarExtensao } from './configuracao'
 import { useTimesheet } from './dados'
+import { plural } from '@/lib/plural'
 
 export const EVENTO_EXTENSAO_LAB = 'heild:ts-extensao-lab'
 
@@ -104,13 +105,13 @@ export function ComoAExtensaoVe({ onFechar }: { onFechar: () => void }) {
         const aoVivo = ts.sessoes.find((s) => s.usuario_dono_id === u && s.ao_vivo)
         const atividade = (portal.atividade_sugerida.match(/[A-Z]{2,3}-\d{3}/) ?? ['FIS-005'])[0]
         if (aoVivo && aoVivo.tarefa_id && identificado && aoVivo.cliente_id && aoVivo.cliente_id !== identificado) {
-          repos.itensConfirmacao.criar({ usuario_id: u, setor_id: aoVivo.setor_id, dia: HOJE_TS, inicio: ini, fim, tipo: 'conflito', texto: `${aoVivo.atividade_id} de ${ts.nomeCliente(aoVivo.cliente_id)} aberta; o portal mostrou ${ts.nomeCliente(identificado)}`, pista: `extensão · ${d.pulsos} pulsos (${d.metodo})`, sugestao: { atividade_id: aoVivo.atividade_id, rotulo: aoVivo.rotulo, cliente_id: aoVivo.cliente_id, minutos: d.pulsos }, alternativa_cliente_id: identificado, situacao: 'pendente', expira_em: new Date(Date.now() + 7 * 86400000).toISOString() })
+          repos.itensConfirmacao.criar({ usuario_id: u, setor_id: aoVivo.setor_id, dia: HOJE_TS, inicio: ini, fim, tipo: 'conflito', texto: `${aoVivo.atividade_id} de ${ts.nomeCliente(aoVivo.cliente_id)} aberta; o portal mostrou ${ts.nomeCliente(identificado)}`, pista: `extensão · ${plural(d.pulsos, 'pulso', 'pulsos')} (${d.metodo})`, sugestao: { atividade_id: aoVivo.atividade_id, rotulo: aoVivo.rotulo, cliente_id: aoVivo.cliente_id, minutos: d.pulsos }, alternativa_cliente_id: identificado, situacao: 'pendente', expira_em: new Date(Date.now() + 7 * 86400000).toISOString() })
           efeito = `A sessão continua na tarefa aberta (${aoVivo.atividade_id} · ${ts.nomeCliente(aoVivo.cliente_id)}); o CNPJ diferente virou item "cliente diferente do portal" em Confirmações.`
         } else if (aoVivo) {
-          repos.sessoes.atualizar(aoVivo.id, { fim: Date.parse(fim) > Date.parse(aoVivo.fim) ? fim : aoVivo.fim, evidencias: [...aoVivo.evidencias, `${d.pulsos} pulsos no ${portal.portal}${identificado ? ` com o CNPJ de ${ts.nomeCliente(identificado)}` : ''}`] }, { texto: '' })
+          repos.sessoes.atualizar(aoVivo.id, { fim: Date.parse(fim) > Date.parse(aoVivo.fim) ? fim : aoVivo.fim, evidencias: [...aoVivo.evidencias, `${plural(d.pulsos, 'pulso', 'pulsos')} no ${portal.portal}${identificado ? ` com o CNPJ de ${ts.nomeCliente(identificado)}` : ''}`] }, { texto: '' })
           efeito = `Os pulsos estenderam a sessão ao vivo (${aoVivo.rotulo}) e viraram evidência; o modo de espera foi adiado.`
         } else if (identificado) {
-          repos.itensConfirmacao.criar({ usuario_id: u, setor_id: setorDaAtividade(atividade), dia: HOJE_TS, inicio: ini, fim, tipo: 'portal', texto: `${portal.portal} com o CNPJ de ${ts.nomeCliente(identificado)}, sem tarefa aberta`, pista: `extensão · ${d.pulsos} pulsos (${d.metodo})`, sugestao: { atividade_id: atividade, rotulo: rotuloAtividade(atividade), cliente_id: identificado, minutos: d.pulsos }, situacao: 'marcado', expira_em: new Date(Date.now() + 7 * 86400000).toISOString() })
+          repos.itensConfirmacao.criar({ usuario_id: u, setor_id: setorDaAtividade(atividade), dia: HOJE_TS, inicio: ini, fim, tipo: 'portal', texto: `${portal.portal} com o CNPJ de ${ts.nomeCliente(identificado)}, sem tarefa aberta`, pista: `extensão · ${plural(d.pulsos, 'pulso', 'pulsos')} (${d.metodo})`, sugestao: { atividade_id: atividade, rotulo: rotuloAtividade(atividade), cliente_id: identificado, minutos: d.pulsos }, situacao: 'marcado', expira_em: new Date(Date.now() + 7 * 86400000).toISOString() })
           efeito = `Sem tarefa aberta: o trecho de portal virou item em Confirmações, já com ${atividade} · ${ts.nomeCliente(identificado)} (pulso não abre sessão sozinho).`
         } else efeito = 'Pulsos sem cliente identificado: contam como sinal de atividade e não viram sessão nem item.'
       } else if (portalId === FORA) efeito = 'Fora da lista: a extensão não roda e nada sai do navegador.'
@@ -175,7 +176,7 @@ export function ComoAExtensaoVe({ onFechar }: { onFechar: () => void }) {
           <div className="flex flex-col gap-3" data-testid="ts-extensao-resultado">
             <div className="flex flex-col gap-1.5">
               <span className="flex items-center gap-2 text-sm font-medium">
-                Enviado à plataforma <Badge variant={resultado.pulsos ? 'sucesso' : 'outline'}>{resultado.pulsos} pulsos</Badge> <SeloDemonstracao />
+                Enviado à plataforma <Badge variant={resultado.pulsos ? 'sucesso' : 'outline'}>{plural(resultado.pulsos, 'pulso', 'pulsos')}</Badge> <SeloDemonstracao />
               </span>
               {resultado.enviado.length ? (
                 <dl className="bg-sunken grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg px-3 py-2.5 font-mono text-xs">

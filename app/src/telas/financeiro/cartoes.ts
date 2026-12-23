@@ -7,6 +7,7 @@ import { agora, novoId, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import type { AcaoCartao } from './dados'
 import { centavos, dataCurta, gruposDeNota, HOJE, itensNaCompetencia, linhasDoContrato, rotuloCompetencia, servicos as tabServicos, somarDias } from './dominio'
+import { plural } from '@/lib/plural'
 
 /*
  * S07 · O que cada cartão do Financeiro faz quando uma pessoa decide
@@ -121,8 +122,8 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
         n++
         total += cb.valor
       }
-      repos.lotesFaturamento.atualizar(lote.id, { situacao: lote.excecoes.length ? 'parcial' : 'emitido' }, { texto: `${quem} aprovou o lote de ${rotuloCompetencia(lote.competencia)}: ${lote.quantidade} cobranças com NFS-e por serviço` })
-      return { texto: `Lote de ${rotuloCompetencia(lote.competencia)} aprovado: ${n} cobranças de exemplo (${brl(total)}) e mais ${lote.agregado?.clientes ?? 0} da carteira saem com boleto, Pix e NFS-e por serviço.`, destino: { modulo: 'financeiro', aba: 'cobranca' }, rotulo: 'Ver as faturas' }
+      repos.lotesFaturamento.atualizar(lote.id, { situacao: lote.excecoes.length ? 'parcial' : 'emitido' }, { texto: `${quem} aprovou o lote de ${rotuloCompetencia(lote.competencia)}: ${plural(lote.quantidade, 'cobrança', 'cobranças')} com NFS-e por serviço` })
+      return { texto: `Lote de ${rotuloCompetencia(lote.competencia)} aprovado: ${plural(n, 'cobrança', 'cobranças')} de exemplo (${brl(total)}) e mais ${lote.agregado?.clientes ?? 0} da carteira saem com boleto, Pix e NFS-e por serviço.`, destino: { modulo: 'financeiro', aba: 'cobranca' }, rotulo: 'Ver as faturas' }
     }
     case 'cancelar_cobranca': {
       const cb = repos.cobrancas.cancelar(a.cobranca_id, a.motivo)
@@ -161,7 +162,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
       const total = centavos(cb.valor * (1 - a.desconto / 100))
       const parcela = centavos(total / a.parcelas)
       for (let i = 0; i < a.parcelas; i++) repos.parcelas.criar({ cobranca_id: cb.id, numero: i + 1, vencimento: somarDias(a.primeira, 30 * i), valor: i === a.parcelas - 1 ? centavos(total - parcela * (a.parcelas - 1)) : parcela, situacao: 'aberta' }, { texto: `Parcela ${i + 1} de ${a.parcelas} do acordo` })
-      repos.cobrancas.anotar(cb.id, `Acordo em ${a.parcelas} parcela(s)${a.desconto ? ` com ${a.desconto}% de desconto` : ''}, aprovado por ${quem}; a régua para enquanto as parcelas estiverem em dia`, { situacao: 'em_acordo', regua_etapa: 'acordo' }, { ferramenta: 'cobranca.propor_acordo' })
+      repos.cobrancas.anotar(cb.id, `Acordo em ${plural(a.parcelas, 'parcela', 'parcelas')}${a.desconto ? ` com ${a.desconto}% de desconto` : ''}, aprovado por ${quem}; a régua para enquanto as parcelas estiverem em dia`, { situacao: 'em_acordo', regua_etapa: 'acordo' }, { ferramenta: 'cobranca.propor_acordo' })
       return { texto: `Acordo registrado: ${a.parcelas}× ${brl(parcela)}. A proposta vai ao cliente pelo número de Gestão e Atendimento.` }
     }
     case 'regua_firme':
@@ -179,7 +180,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
       const avulsos = a.avulsos.map((id) => repos.servicosAvulsos.obter(id)!).filter(Boolean)
       const despesas = a.despesas.map((id) => repos.despesasAdiantadas.obter(id)!).filter(Boolean)
       const linhas: LinhaCobranca[] = [...avulsos.map((x, k) => ({ id: `la${k}`, tipo: 'avulso' as const, descricao: x.descricao, valor: x.valor, codigo: '17.19', servico: 'societario' as const, ref_id: x.id })), ...despesas.map((d, k) => ({ id: `lr${k}`, tipo: 'reembolso' as const, descricao: `Reembolso: ${d.descricao}`, valor: d.valor, ref_id: d.id }))]
-      const cb = criarCobranca({ cliente_id: a.cliente_id, competencia: a.vencimento.slice(0, 7), origem: avulsos.length ? 'avulsa' : 'reembolso', linhas, vencimento: a.vencimento, texto: `Cobrança avulsa combinando ${linhas.length} item(ns), aprovada por ${quem}` })
+      const cb = criarCobranca({ cliente_id: a.cliente_id, competencia: a.vencimento.slice(0, 7), origem: avulsos.length ? 'avulsa' : 'reembolso', linhas, vencimento: a.vencimento, texto: `Cobrança avulsa combinando ${plural(linhas.length, 'item', 'itens')}, aprovada por ${quem}` })
       marcarFaturados(cb)
       return { texto: `Cobrança avulsa ${cb.numero} emitida (${brl(cb.valor)}).`, destino: { modulo: 'financeiro', aba: 'cobranca', fatura: cb.id }, rotulo: 'Abrir' }
     }
@@ -196,7 +197,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
         repos.contasPagar.atualizar(id, { situacao: 'agendada', aprovador_nome: quem, alerta: null }, { ferramenta: 'conta_pagar.aprovar', texto: `${quem} aprovou e agendou ${c.fornecedor} (${brl(c.valor)}); liberação final no banco` })
         total += c.valor
       }
-      return { texto: `${a.ids.length} conta(s) agendada(s) · ${brl(total)}. A liberação final sai no banco, com o token de quem libera.` }
+      return { texto: `${plural(a.ids.length, 'conta agendada', 'contas agendadas')} · ${brl(total)}. A liberação final sai no banco, com o token de quem libera.` }
     }
     case 'ajuste_conciliacao':
       repos.lancamentos.ajustar(a.lancamento_id, a.valor, a.categoria, a.motivo)
@@ -226,7 +227,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
         const antes = itens.reduce((s, i) => s + i.valor, 0)
         repos.aditivos.criar({ contrato_id: c.id, tipo: 'reajuste', situacao: 'comunicado', vigente_de: a.competencia, resumo: `Reajuste de ${rotuloCompetencia(a.competencia)} pelo ${a.indice} (${x.percentual.toLocaleString('pt-BR')}%): carta pelo ${a.canal}`, diff: [{ campo: 'total', antes: brl(antes), depois: brl(centavos(antes * (1 + x.percentual / 100))) }], versao_para: c.versao + 1, comunicado_em: quando() })
       }
-      return { texto: `Cartas de reajuste enviadas a ${a.contratos.length} clientes. A aplicação dos valores é outro cartão, na data-base.`, destino: { modulo: 'financeiro', aba: 'contratos' } }
+      return { texto: `Cartas de reajuste enviadas a ${plural(a.contratos.length, 'cliente', 'clientes')}. A aplicação dos valores é outro cartão, na data-base.`, destino: { modulo: 'financeiro', aba: 'contratos' } }
     }
     case 'aplicar_reajuste': {
       for (const x of a.contratos) {
@@ -243,7 +244,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
         })
         for (const ad of banco.ler('aditivo').filter((d) => d.contrato_id === c.id && d.tipo === 'reajuste' && d.situacao === 'comunicado')) repos.aditivos.atualizar(ad.id, { situacao: 'vigente' }, { texto: 'Reajuste comunicado passou a valer' })
       }
-      return { texto: `Reajuste aplicado a ${a.contratos.length} contratos a partir de ${rotuloCompetencia(a.competencia)} (nunca retroativo).` }
+      return { texto: `Reajuste aplicado a ${plural(a.contratos.length, 'contrato', 'contratos')} a partir de ${rotuloCompetencia(a.competencia)} (nunca retroativo).` }
     }
     case 'propor_avulso': {
       const av = repos.servicosAvulsos.atualizar(a.avulso_id, { extras: { proposta_enviada_em: quando() } }, { texto: `${quem} aprovou o envio da proposta do avulso ao cliente` })

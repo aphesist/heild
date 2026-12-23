@@ -139,14 +139,12 @@ export function UsuariosTela() {
   const cancelarConvite = async (c: Convite) => {
     if (!(await confirmar({ titulo: `Cancelar o convite de ${c.destino}?`, descricao: 'O link deixa de funcionar na hora. A conta convidada fica desativada.', acao: 'Cancelar convite', perigo: true }))) return
     try {
-      const antes = repos.convites.excluir(c.id, { texto: `Cancelou o convite de ${c.destino}` })
-      const u = usuarios.find((x) => x.email === c.destino && x.situacao === 'convidado')
-      if (u) mudarConta({ ...u, situacao: 'desativado', ultimoAcesso: 'convite cancelado' })
-      setFicha(null)
-      loja.toastDesfazer(`Convite de ${c.destino} cancelado.`, () => {
-        if (antes) repos.convites.reverter(antes)
-        if (u) salvarContas([{ ...u, situacao: 'convidado' }])
+      loja.fazerComDesfazer(`Convite de ${c.destino} cancelado.`, () => {
+        repos.convites.excluir(c.id, { texto: `Cancelou o convite de ${c.destino}` })
+        const u = usuarios.find((x) => x.email === c.destino && x.situacao === 'convidado')
+        if (u) mudarConta({ ...u, situacao: 'desativado', ultimoAcesso: 'convite cancelado' })
       })
+      setFicha(null)
     } catch (e) {
       avisar(e)
     }

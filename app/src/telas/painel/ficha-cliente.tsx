@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowSquareOutIcon, ClockCounterClockwiseIcon, StarIcon, WarningIcon } from '@phosphor-icons/react'
-import type { ContatoCliente, FichaCliente, PreferenciaEntrega, ServicoFicha } from '@/ambiente/clientes'
+import { comIdDeContato, type ContatoCliente, type FichaCliente, type PreferenciaEntrega, type ServicoFicha } from '@/ambiente/clientes'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useContas, useLoja, useNavegacao } from '@/ambiente/loja'
 import { rotuloSetorCurto, useSessao } from '@/ambiente/sessao'
@@ -17,7 +17,7 @@ import { contratos, faturas, totalContrato } from '@/dados/financeiro'
 import { diffFicha, emailValido, papeisPorServico, papelNoServico, resumoEntrega, rotuloModoEntrega, rotuloServicoFicha, telefoneValido } from '@/dados/s02/ficha'
 import { catalogoServicos, rotuloEstadoServico, type EstadoServico } from '@/dados/servicos-extras'
 import { useTabela } from '@/nucleo/react'
-import { registrar } from '@/nucleo/repositorios'
+import { novoId, registrar } from '@/nucleo/repositorios'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
 
@@ -60,7 +60,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
   const servicosFicha: ServicoFicha[] = [...(pacotes.includes('contabil') ? (['contabil'] as const) : []), ...(pacotes.includes('bpo') || pacotes.includes('bpo_financeiro') ? (['bpo_financeiro'] as const) : [])]
   const temBpo = servicosFicha.includes('bpo_financeiro')
 
-  const base: FichaCliente = loja.fichaDe(clienteId) ?? { id: clienteId, contatos: [], responsaveis: {}, conversas: {} }
+  const base: FichaCliente = comIdDeContato(loja.fichaDe(clienteId) ?? { id: clienteId, contatos: [], responsaveis: {}, conversas: {} })
   const { contatos, responsaveis: resp } = base
   const servicos = base.servicos ?? {}
   const entrega: PreferenciaEntrega = base.entrega ?? { modo: 'digital' }
@@ -98,12 +98,9 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
     registrar(`${usuario.nome} atualizou a ficha de ${nome}: ${mudancas.join('; ')}`, 'ficha.atualizar', { cliente_id: clienteId })
   }
   /** O mesmo, para o que não é um valor sublinhado (interruptor, tirar contato): o aviso traz o "Desfazer". */
-  const gravarComAviso = (aviso: string, f: (x: FichaCliente) => FichaCliente, volta: (x: FichaCliente) => FichaCliente) => {
-    gravar(f)
-    loja.toastDesfazer(aviso, () => gravar(volta))
-  }
+  const gravarComAviso = (aviso: string, f: (x: FichaCliente) => FichaCliente) => loja.fazerComDesfazer(aviso, () => gravar(f))
   const comContatos = (f: (xs: ContatoCliente[]) => ContatoCliente[]) => (x: FichaCliente): FichaCliente => ({ ...x, contatos: f(x.contatos) })
-  const muda = (i: number, p: Partial<ContatoCliente>) => comContatos((xs) => xs.map((c, k) => (k === i ? { ...c, ...p } : c)))
+  const muda = (id: string, p: Partial<ContatoCliente>) => comContatos((xs) => xs.map((c) => (c.id === id ? { ...c, ...p } : c)))
   const exigirCanal = (c: ContatoCliente) => {
     if (!c.whatsapp && !c.email && !c.app) throw new Error('Sem WhatsApp, e-mail ou app: não dá para falar com ele.')
   }
@@ -158,16 +155,16 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
             Quem recebe cada assunto e com que papel entra no app em cada serviço contratado. O principal é quem recebe o que não tem dono.
           </p>
           {contatos.length === 0 && !incluindo && <EstadoVazio compacto titulo="Nenhum contato" descricao="Sem contato, cobranças e guias não têm para quem ir. Inclua pelo menos o sócio." />}
-          {contatos.map((c, i) => (
-            <div key={i} className="bg-sunken flex flex-col gap-1 rounded-md p-3" role="group" aria-label={`Contato ${c.nome}`}>
+          {contatos.map((c) => (
+            <div key={c.id} className="bg-sunken flex flex-col gap-1 rounded-md p-3" role="group" aria-label={`Contato ${c.nome}`}>
               <div className="flex min-h-7 items-center gap-2">
                 <TextoLinha className="text-sm font-medium">
                   <ValorEditavel
                     rotulo="Nome do contato"
                     valor={c.nome}
-                    config={{ tipo: 'texto', placeholder: 'Nome completo', validar: (v) => (!v.trim() ? 'Informe o nome.' : contatos.some((o, k) => k !== i && o.nome === v.trim()) ? 'Já há um contato com este nome.' : null) }}
+                    config={{ tipo: 'texto', placeholder: 'Nome completo', validar: (v) => (!v.trim() ? 'Informe o nome.' : contatos.some((o) => o.id !== c.id && o.nome === v.trim()) ? 'Já há um contato com este nome.' : null) }}
                     desabilitado={!editaFicha}
-                    onMudar={(v) => gravar(muda(i, { nome: v.trim() }), `contato ${c.nome} passou a se chamar ${v.trim()}`)}
+                    onMudar={(v) => gravar(muda(c.id!, { nome: v.trim() }), `contato ${c.nome} passou a se chamar ${v.trim()}`)}
                   />
                 </TextoLinha>
                 {c.principal && (
@@ -182,9 +179,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                     variant="ghost"
                     className="ml-auto h-7 rounded-full px-2 text-xs"
                     onClick={() => {
-                      const antes = contatos.findIndex((x) => x.principal)
-                      const tornar = (n: number) => comContatos((xs) => xs.map((x, k) => ({ ...x, principal: k === n })))
-                      gravarComAviso(`${c.nome} é o contato principal`, tornar(i), tornar(antes))
+                      gravarComAviso(`${c.nome} é o contato principal`, comContatos((xs) => xs.map((x) => ({ ...x, principal: x.id === c.id }))))
                     }}
                   >
                     Tornar principal
@@ -193,7 +188,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
               </div>
               <dl className="divide-border/70 divide-y">
                 <Propriedade rotulo="Papel na empresa">
-                  <ValorEditavel rotulo={`Papel de ${c.nome}`} valor={c.papel} config={{ tipo: 'escolha', opcoes: papeis.map((x) => ({ valor: x, rotulo: x })) }} desabilitado={!editaFicha} onMudar={(v) => gravar(muda(i, { papel: v }))} />
+                  <ValorEditavel rotulo={`Papel de ${c.nome}`} valor={c.papel} config={{ tipo: 'escolha', opcoes: papeis.map((x) => ({ valor: x, rotulo: x })) }} desabilitado={!editaFicha} onMudar={(v) => gravar(muda(c.id!, { papel: v }))} />
                 </Propriedade>
                 <Propriedade rotulo="WhatsApp">
                   <ValorEditavel
@@ -205,7 +200,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                     onMudar={(v) => {
                       const p = { whatsapp: v.trim() || undefined }
                       exigirCanal({ ...c, ...p })
-                      gravar(muda(i, p))
+                      gravar(muda(c.id!, p))
                     }}
                   />
                 </Propriedade>
@@ -218,12 +213,12 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                     onMudar={(v) => {
                       const p = { email: v.trim() || undefined }
                       exigirCanal({ ...c, ...p })
-                      gravar(muda(i, p))
+                      gravar(muda(c.id!, p))
                     }}
                   />
                 </Propriedade>
                 <Propriedade rotulo="Recebe">
-                  <ValorEditavel rotulo={`Assuntos de ${c.nome}`} valor={c.assuntos} vazio="nenhum assunto" config={{ tipo: 'multipla', opcoes: assuntos.filter((a) => a.valor !== 'pagamentos' || temBpo) }} desabilitado={!editaFicha} onMudar={(v) => gravar(muda(i, { assuntos: v }))} />
+                  <ValorEditavel rotulo={`Assuntos de ${c.nome}`} valor={c.assuntos} vazio="nenhum assunto" config={{ tipo: 'multipla', opcoes: assuntos.filter((a) => a.valor !== 'pagamentos' || temBpo) }} desabilitado={!editaFicha} onMudar={(v) => gravar(muda(c.id!, { assuntos: v }))} />
                 </Propriedade>
                 <div className="py-2">
                   <Interruptor
@@ -231,7 +226,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                     desabilitado={!editaFicha}
                     onMudar={(v) => {
                       if (!v && !c.whatsapp && !c.email) return loja.toast('Sem WhatsApp nem e-mail, o app é o único jeito de falar com ele. Inclua um antes de tirar o app.')
-                      gravarComAviso(`${c.nome}: ${v ? 'usa' : 'não usa mais'} o app`, muda(i, { app: v }), muda(i, { app: !v }))
+                      gravarComAviso(`${c.nome}: ${v ? 'usa' : 'não usa mais'} o app`, muda(c.id!, { app: v }))
                     }}
                     rotulo="Usa o app do cliente"
                     detalhe={c.app ? 'Entra com o papel de cada serviço abaixo.' : 'Recebe pelo WhatsApp ou e-mail.'}
@@ -245,7 +240,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                         valor={papelNoServico(c, s)}
                         config={{ tipo: 'escolha', opcoes: papeisPorServico[s].map((x) => ({ valor: x, rotulo: x })) }}
                         desabilitado={!editaFicha}
-                        onMudar={(v) => gravar(muda(i, { papeis: { ...c.papeis, [s]: v } }))}
+                        onMudar={(v) => gravar(muda(c.id!, { papeis: { ...c.papeis, [s]: v } }))}
                       />
                     </Propriedade>
                   ))}
@@ -256,7 +251,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                   size="sm"
                   variant="ghost"
                   className="text-destructive-text w-fit self-end rounded-full"
-                  onClick={() => gravarComAviso(`${c.nome} saiu dos contatos`, comContatos((xs) => xs.filter((_, k) => k !== i)), comContatos((xs) => [...xs.slice(0, i), c, ...xs.slice(i)]))}
+                  onClick={() => gravarComAviso(`${c.nome} saiu dos contatos`, comContatos((xs) => xs.filter((x) => x.id !== c.id)))}
                 >
                   Tirar contato
                 </Button>
@@ -269,7 +264,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                 nomes={contatos.map((c) => c.nome)}
                 onCancelar={() => setIncluindo(false)}
                 onIncluir={(c) => {
-                  gravarComAviso(`${c.nome} entrou nos contatos`, comContatos((xs) => [...xs, c]), comContatos((xs) => xs.filter((x) => x.nome !== c.nome)))
+                  gravarComAviso(`${c.nome} entrou nos contatos`, comContatos((xs) => [...xs, { ...c, id: novoId('ct') }]))
                   setIncluindo(false)
                 }}
               />
@@ -373,8 +368,7 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
                     ligado={!!entrega.protocolo}
                     desabilitado={!editaFicha}
                     onMudar={(protocolo) => {
-                      gravarEntrega({ protocolo })
-                      loja.toastDesfazer(protocolo ? 'Entrega com protocolo de devolução' : 'Entrega sem protocolo de devolução', () => gravarEntrega({ protocolo: !protocolo }))
+                      loja.fazerComDesfazer(protocolo ? 'Entrega com protocolo de devolução' : 'Entrega sem protocolo de devolução', () => gravarEntrega({ protocolo }))
                     }}
                     rotulo="Protocolo de devolução"
                     detalhe="O cliente assina o recebimento; o protocolo volta e entra em Arquivos com origem “malote”."

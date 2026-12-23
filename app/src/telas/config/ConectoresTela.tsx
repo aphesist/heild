@@ -155,9 +155,10 @@ function Conexoes({ conectores }: { conectores: SaudeConector[] }) {
   const desconectar = async (c: SaudeConector) => {
     const ok = await confirmar({ titulo: `Desconectar ${c.nome}?`, descricao: 'As rotinas que usam este conector param e o setor é avisado. A credencial continua no cofre até ser revogada.', acao: 'Desconectar', perigo: true })
     if (!ok) return
-    definirEstadoConector(c.id, { estado: 'desconectado', fila: 0 })
-    registrar(`${usuario.nome} desconectou ${c.nome}`, 'conector.configurar')
-    loja.toastDesfazer(`${c.nome} desconectado.`, () => definirEstadoConector(c.id, { estado: c.estado, fila: c.fila }))
+    loja.fazerComDesfazer(`${c.nome} desconectado.`, () => {
+      definirEstadoConector(c.id, { estado: 'desconectado', fila: 0 })
+      registrar(`${usuario.nome} desconectou ${c.nome}`, 'conector.configurar')
+    })
   }
 
   return (
@@ -736,15 +737,12 @@ function Custo() {
       // Recusado: o campo nasce de novo com o teto que está gravado.
       if (!segue) return setRecusas((n) => n + 1)
     }
-    const antes = teto
-    setTeto(novo)
-    for (const c of mudam) definirEstadoConector(c.id, { estado: atingido ? 'pausado_teto' : 'ativo' })
-    if (atingido && mudam.length) loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de custo atingido', detalhe: `${plural(mudam.length, 'conector pago pausado', 'conectores pagos pausados')}; os gratuitos seguem`, destino: { modulo: 'config', aba: 'conectores' } })
-    registrar(`${usuario.nome} definiu o teto de custo dos conectores em ${reais(novo)}`, 'conector.teto')
-    loja.toastDesfazer(atingido ? `Teto de ${reais(novo)} já atingido: ${mudam.length ? plural(mudam.length, 'conector pago pausou', 'conectores pagos pausaram') : 'nada a pausar'}.` : `Teto do mês: ${reais(novo)}.`, () => {
-      setTeto(antes)
-      for (const c of mudam) definirEstadoConector(c.id, { estado: c.estado })
-      registrar(`${usuario.nome} desfez a troca do teto: voltou a ${reais(antes)}`, 'conector.teto')
+    const aviso = atingido ? `Teto de ${reais(novo)} já atingido: ${mudam.length ? plural(mudam.length, 'conector pago pausou', 'conectores pagos pausaram') : 'nada a pausar'}.` : `Teto do mês: ${reais(novo)}.`
+    loja.fazerComDesfazer(aviso, () => {
+      setTeto(novo)
+      for (const c of mudam) definirEstadoConector(c.id, { estado: atingido ? 'pausado_teto' : 'ativo' })
+      if (atingido && mudam.length) loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de custo atingido', detalhe: `${plural(mudam.length, 'conector pago pausado', 'conectores pagos pausados')}; os gratuitos seguem`, destino: { modulo: 'config', aba: 'conectores' } })
+      registrar(`${usuario.nome} definiu o teto de custo dos conectores em ${reais(novo)}`, 'conector.teto')
     })
   }
 

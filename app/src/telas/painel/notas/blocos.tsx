@@ -21,6 +21,7 @@ import { contatoDocs, nomeCliente } from './acoes'
 import { GavetaAbrirZip, GavetaConfigurarCaptura, GavetaDivergencia, GavetaRegistrarNfse, caminhos, modelos } from './gavetas'
 import { useForcarCaptura, usePodeNotas } from './hooks'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 const botaoAcao = 'h-6 rounded-full px-2 text-xs'
 const fmt = (n: number) => n.toLocaleString('pt-BR')
@@ -281,7 +282,7 @@ function Manifestacao({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
             ...x,
             resumos: x.resumos.map((r) => (r.situacao === 'sem_ciencia' ? { ...r, situacao: 'ciencia' } : r)),
           }),
-          `Notas deu ciência de ${semCiencia.length} resumos de ${nome} (NFE-014, faz sozinho)`,
+          `Notas deu ciência de ${plural(semCiencia.length, 'resumo', 'resumos')} de ${nome} (NFE-014, faz sozinho)`,
         ),
     })
   const concluir = (id: string, evento: 'confirmada' | 'desconhecida' | 'nao_realizada') => {
@@ -607,7 +608,7 @@ function EnvioCore({ clienteId, t }: { clienteId: string; t: TamanhoWidget }) {
             ...x,
             guarda: x.guarda.map((g) => (g.competencia === comp ? { ...g, gerado_em: agoraCurto(), hash, arquivos } : g)),
           }),
-          `Pacote de guarda ${comp} de ${nome} gerado: ${arquivos} arquivos, hash ${hash} (NFE-036)`,
+          `Pacote de guarda ${comp} de ${nome} gerado: ${plural(arquivos, 'arquivo', 'arquivos')}, hash ${hash} (NFE-036)`,
         )
         loja.adicionarDocumento({
           nome: `Guarda ${comp.replace('/', '-')} ${nome}.zip`,
@@ -620,7 +621,7 @@ function EnvioCore({ clienteId, t }: { clienteId: string; t: TamanhoWidget }) {
           tamanho: '38 MB',
           quando: 'agora',
           por: 'Notas (integrante)',
-          dados: { manifesto: `${arquivos} arquivos`, hash },
+          dados: { manifesto: `${plural(arquivos, 'arquivo', 'arquivos')}`, hash },
         })
         fluxos.baixar(`Guarda ${comp.replace('/', '-')} ${nome}.zip`)
       },
@@ -655,7 +656,7 @@ function EnvioCore({ clienteId, t }: { clienteId: string; t: TamanhoWidget }) {
                 Guarda {g.competencia}{' '}
                 {g.gerado_em ? (
                   <span className="text-muted-foreground text-xs">
-                    · {g.arquivos} arquivos · hash {g.hash}
+                    · {plural(g.arquivos ?? 0, 'arquivo', 'arquivos')} · hash {g.hash}
                   </span>
                 ) : (
                   <span className="text-muted-foreground text-xs">· a gerar</span>
@@ -1013,7 +1014,7 @@ function CapturaCarteira() {
       <div className="flex flex-wrap items-center gap-2">
         {pode.capturar && (
           <Button size="sm" variant="outline" className={botaoAcao} disabled={!sel.length || cap.rodando.length > 0} onClick={() => cap.forcar(sel, 'lote').then(() => setSel([]))}>
-            <CloudArrowDownIcon /> {cap.rodando.length ? 'Capturando…' : `Forçar captura em lote${sel.length ? ` · ${sel.length} clientes` : ''}`}
+            <CloudArrowDownIcon /> {cap.rodando.length ? 'Capturando…' : `Forçar captura em lote${sel.length ? ` · ${plural(sel.length, 'cliente', 'clientes')}` : ''}`}
           </Button>
         )}
         {pode.capturar && (
@@ -1036,7 +1037,7 @@ function CapturaCarteira() {
             <td className="py-2 pr-2">{c.nome}</td>
             <td className={cn('py-2 pr-2', e.captura.situacao === 'ok' ? 'text-muted-foreground' : e.captura.situacao === 'parada' ? 'text-destructive-text font-medium' : 'font-medium')}>
               {e.captura.situacao === 'parada'
-                ? `parada há ${e.captura.dias} dias · ${e.captura.motivo?.split(':')[0]}`
+                ? `parada há ${plural(e.captura.dias ?? 0, 'dia', 'dias')} · ${e.captura.motivo?.split(':')[0]}`
                 : e.captura.situacao === 'sem_configuracao'
                   ? 'sem configuração'
                   : `${e.captura.ultima}${e.captura.motivo ? ` · ${e.captura.motivo}` : ''}`}

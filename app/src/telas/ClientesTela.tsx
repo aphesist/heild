@@ -205,7 +205,7 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
                       <span className="text-muted-foreground w-28 text-xs">{p.app ? 'usa o app' : 'sem app'}</span>
                       <span className="w-40 text-xs sm:text-right">{p.alcadaPagamento ? `aprova até ${brl(p.alcadaPagamento)}${p.reforcada ? ' · reforçada' : ''}` : <span className="text-muted-foreground">não aprova pagamentos</span>}</span>
                       <Button size="sm" variant="ghost" className="rounded-full" onClick={() => fluxos.fichaCliente(c.id)}>
-                        Editar
+                        Abrir ficha
                       </Button>
                     </li>
                   ))}

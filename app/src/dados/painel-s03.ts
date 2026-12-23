@@ -1,6 +1,7 @@
 // S03: dados das abas Fiscal, Contábil e Consultoria por cliente (Painel B).
 import type { Cliente } from './tipos'
 import { comCenarioPor } from '@/nucleo/semente/cenario'
+import { plural } from '@/lib/plural'
 
 /**
  * Cada cliente tem os próprios números: os clientes do escritório de exemplo
@@ -462,7 +463,7 @@ function fiscalS03Base(p: PerfilS03): FiscalS03 {
     resumoMes:
       p.tipo === 'pf'
         ? `Oi! Resumo de outubro: carnê-leão de ${brl(guias[0]?.valor ?? 0)} vence em 30/11 e a 7ª quota do IRPF em 28/11. Os recibos de outubro já estão aqui.`
-        : `Oi! Resumo fiscal de outubro de ${p.nome}: receita de ${brl0(rec)}, ${guias.filter((x) => x.competencia === COMPETENCIA && x.valor > 0).length} guias geradas que somam ${brl(guias.filter((x) => x.competencia === COMPETENCIA).reduce((t, x) => t + x.valor, 0))}. ${certidoes.some((c) => c.dias < 0) ? 'Há uma certidão positiva: estamos cuidando.' : 'Certidões em dia.'}`,
+        : `Oi! Resumo fiscal de outubro de ${p.nome}: receita de ${brl0(rec)}, ${plural(guias.filter((x) => x.competencia === COMPETENCIA && x.valor > 0).length, 'guia gerada', 'guias geradas')} que somam ${brl(guias.filter((x) => x.competencia === COMPETENCIA).reduce((t, x) => t + x.valor, 0))}. ${certidoes.some((c) => c.dias < 0) ? 'Há uma certidão positiva: estamos cuidando.' : 'Certidões em dia.'}`,
     trimestresReinf,
     pf,
     creditos,

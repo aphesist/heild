@@ -11,6 +11,7 @@ import { corrigirNomeWindows, estadoNotas, mudarNotas, reverterNotas, type Camin
 import { servicos } from '@/servicos'
 import type { CamposLidos } from '@/servicos'
 import { nomeCliente } from './acoes'
+import { plural } from '@/lib/plural'
 
 export const modelos: ModeloDoc[] = ['NF-e', 'NFC-e', 'NFS-e', 'CT-e', 'MDF-e']
 export const caminhos: CaminhoCaptura[] = ['DF-e (SEFAZ)', 'autXML', 'ADN (padrão nacional)', 'Prefeitura (robô)', 'E-mail de recepção']
@@ -240,8 +241,8 @@ export function GavetaAbrirZip({ clienteId, onFechar }: { clienteId: string; onF
       onAcao={() => {
         const nome = nomeCliente(clienteId)
         for (const i of marcados) loja.adicionarDocumento({ nome: corrigirNomeWindows(i), clienteId, pasta: ['Notas', 'Recebidos do cliente'], tipo: /\.xml$/.test(i) ? 'xml' : 'outro', competencia: estadoNotas(clienteId).competencia, origem: 'conversa', conector: 'drive', tamanho: '40 KB', quando: 'agora', por: `${usuario.nome} (de ${zip})` })
-        mudarNotas(clienteId, (e) => e, `${usuario.nome} abriu ${zip} de ${nome}: ${marcados.length} documentos registrados (D-04)`)
-        loja.toast(`${marcados.length} documentos de ${zip} registrados em Notas / Recebidos do cliente.`, { modulo: 'arquivos', pasta: { clienteId, caminho: ['Notas', 'Recebidos do cliente'] } }, 'Ver em Arquivos')
+        mudarNotas(clienteId, (e) => e, `${usuario.nome} abriu ${zip} de ${nome}: ${plural(marcados.length, 'documento registrado', 'documentos registrados')} (D-04)`)
+        loja.toast(`${plural(marcados.length, 'documento', 'documentos')} de ${zip}, já em Notas / Recebidos do cliente.`, { modulo: 'arquivos', pasta: { clienteId, caminho: ['Notas', 'Recebidos do cliente'] } }, 'Ver em Arquivos')
         onFechar()
       }}
     >

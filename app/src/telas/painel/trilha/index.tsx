@@ -19,6 +19,7 @@ import { Entrada, GavetaLarga, Secao } from '@/telas/tarefas/pecas'
 import { bloqueio, bloqueiosDaMudanca, gerarTrilha, gravarTrilha, lerTrilha, moldes, moldeSugerido, mudarEstado, nomeSetor, rotuloCiclo, useTrilha, type EstadoTrilha, type IdMolde } from './modelo'
 import { EscolhaCurta } from '../ajustes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /**
  * Trilha de implantação (S04-T07) e de saída e baixa (S04-T08), por cima do
@@ -84,7 +85,7 @@ function GerarTrilha({ c, tipo }: { c: ClienteE; tipo: 'entrada' | 'saida' }) {
         return raiz
       })
       setGerando(false)
-      if (r) loja.toast(`Societário gerou a trilha ${moldes[molde].nome} de ${c.nome}: ${moldes[molde].marcos.length} marcos, cada um na aba do seu setor.`, undefined, undefined, { tipo: 'integrante', setor: 'societario', estado: 'concluido' })
+      if (r) loja.toast(`Societário gerou a trilha ${moldes[molde].nome} de ${c.nome}: ${plural(moldes[molde].marcos.length, 'marco', 'marcos')}, cada um na aba do seu setor.`, undefined, undefined, { tipo: 'integrante', setor: 'societario', estado: 'concluido' })
     }, 1600)
   }
   if (tipo === 'saida' && !gere) return <EstadoVazio titulo="Sem trilha de saída." descricao="Iniciar a saída é do Gestor (CIC-003)." />
@@ -101,7 +102,7 @@ function GerarTrilha({ c, tipo }: { c: ClienteE; tipo: 'entrada' | 'saida' }) {
           <EscolhaCurta aria-label="Molde" value={molde} onChange={(e) => setMolde(e.target.value as IdMolde)}>
             {opcoes.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.nome} · {m.marcos.length} marcos{m.id === moldeSugerido(c, tipo) ? ' (sugerido)' : ''}
+                {m.nome} · {plural(m.marcos.length, 'marco', 'marcos')}{m.id === moldeSugerido(c, tipo) ? ' (sugerido)' : ''}
               </option>
             ))}
           </EscolhaCurta>
@@ -244,7 +245,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
         <p className="text-sm">
           Molde <strong className="font-medium">{m.nome}</strong> · responsável {estado.responsavel} · corte {estado.corte} · desde {diaMes(estado.desde)} ·{' '}
           <span className="tabular-nums">
-            {feitas} de {filhas.length} passos
+            {feitas} de {plural(filhas.length, 'passo', 'passos')}
           </span>
         </p>
         <div className="bg-sunken h-1.5 overflow-hidden rounded-full" role="progressbar" aria-valuenow={feitas} aria-valuemax={filhas.length} aria-label="Progresso da trilha">
@@ -261,7 +262,7 @@ function TrilhaEntrada({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           </span>
           {gargalos.map((t) => (
             <span key={t.id}>
-              {t.atividade_id} ({t.titulo}): parado há {diasEntre(estado.desde, HOJE_ISO) + 3} dias · {estado.cliente.filter((i) => i.marco === t.extras?.marco).reduce((s, i) => s + i.cobrancas, 0)} cobranças
+              {t.atividade_id} ({t.titulo}): parado há {plural(diasEntre(estado.desde, HOJE_ISO) + 3, 'dia', 'dias')} · {estado.cliente.filter((i) => i.marco === t.extras?.marco).reduce((s, i) => s + i.cobrancas, 0)} cobranças
             </span>
           ))}
         </div>
@@ -474,8 +475,8 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
     const setores = ['Fiscal', 'DP', 'Contábil', 'Notas', 'Societário']
     const manifesto = setores.flatMap((st) => [1, 2].map((n) => ({ setor: st, arquivo: `${st}/${c.codigo}-${st.toLowerCase()}-${n === 1 ? 'obrigacoes' : 'documentos'}.zip`, hash: Math.random().toString(16).slice(2, 14) })))
     atualizar({ dossie: { gerado_em: HOJE_ISO, manifesto } })
-    loja.registrar(usuario.nome, `Gerou o dossiê de saída de ${c.nome} (CIC-003): ${manifesto.length} pacotes com manifesto`)
-    loja.toast(`Dossiê gerado: ${manifesto.length} pacotes por setor, índice com manifesto e hash, termo de entrega.`)
+    loja.registrar(usuario.nome, `Gerou o dossiê de saída de ${c.nome} (CIC-003): ${plural(manifesto.length, 'pacote', 'pacotes')} com manifesto`)
+    loja.toast(`Dossiê gerado: ${plural(manifesto.length, 'pacote', 'pacotes')} por setor, índice com manifesto e hash, termo de entrega.`)
   }
   return (
     <>
@@ -530,7 +531,7 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           {estado.dossie ? (
             <>
               <p className="text-xs">
-                Gerado em {diaMes(estado.dossie.gerado_em)} · {estado.dossie.manifesto.length} pacotes{estado.dossie.enviado_em ? ` · enviado em ${diaMes(estado.dossie.enviado_em)}` : ''} <SeloDemonstracao fonte="armazenamento" />
+                Gerado em {diaMes(estado.dossie.gerado_em)} · {plural(estado.dossie.manifesto.length, 'pacote', 'pacotes')}{estado.dossie.enviado_em ? ` · enviado em ${diaMes(estado.dossie.enviado_em)}` : ''} <SeloDemonstracao fonte="armazenamento" />
               </p>
               <AreaRolagem as="ul" className="flex max-h-32 flex-col gap-0.5 text-xs">
                 {estado.dossie.manifesto.map((x) => (

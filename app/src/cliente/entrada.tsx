@@ -16,6 +16,7 @@ import { useAcesso, useConvites, type AcessoPessoa } from './estado'
 import { Campo, classeCampo, Faixa } from './pecas'
 import { enviarCodigo } from './simulados'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /**
  * S10-T01 · Entrada, primeiro acesso e convite (06, 2.1 e 2.2). Sem senha:
@@ -334,7 +335,7 @@ function PassoCodigo({ alvo, onVoltar, onOk, onBloqueado, primeiroAcesso, onEntr
         placeholder="000000"
         className={cn(classeCampo, 'font-mono text-lg tracking-[0.4em]', errado && 'ring-destructive ring-2')}
       />
-      {errado && tentativas > 0 && <p className="text-destructive-text text-xs">Código errado. Restam {tentativas} tentativas.</p>}
+      {errado && tentativas > 0 && <p className="text-destructive-text text-xs">Código errado. Restam {plural(tentativas, 'tentativa', 'tentativas')}.</p>}
       <p className="text-muted-foreground text-xs tabular-nums">{resta > 0 ? `Vence em ${Math.floor(resta / 60)}:${String(resta % 60).padStart(2, '0')}` : 'O código venceu.'}</p>
       <Button className="rounded-full" disabled={codigo.length !== 6 || !envio || resta === 0} onClick={conferir}>
         {primeiroAcesso ? 'Confirmar' : 'Entrar'}

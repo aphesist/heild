@@ -385,7 +385,7 @@ function AuditoriaQualidade({ lista }: { lista: EmpresaVista[] }) {
     const candidatas = todasContas.filter(({ c }) => ['aguardando_cliente', 'aprovada', 'liberada', 'paga', 'conferida'].includes(c.etapa))
     const ids = [...candidatas].sort(() => Math.random() - 0.5).slice(0, 3).map((x) => x.c.id)
     setAmostra({ ids, resultado: {}, por: usuario.nome, em: agoraBpo() })
-    eventoBpo(banco, `Auditoria de qualidade (BPO-013): amostra de ${ids.length} contas sorteada por ${usuario.nome}`, lista.length === 1 ? lista[0].clienteId : null)
+    eventoBpo(banco, `Auditoria de qualidade (BPO-013): amostra de ${plural(ids.length, 'conta', 'contas')} sorteada por ${usuario.nome}`, lista.length === 1 ? lista[0].clienteId : null)
   }
   const marcar = (id: string, r: { ok: boolean; motivo?: string }) => {
     if (!amostra) return
@@ -394,7 +394,7 @@ function AuditoriaQualidade({ lista }: { lista: EmpresaVista[] }) {
     if (Object.keys(resultado).length === amostra.ids.length) {
       const div = Object.values(resultado).filter((x) => !x.ok).length
       setHistorico([{ em: agoraBpo(), por: usuario.nome, total: amostra.ids.length, divergencias: div }, ...historico].slice(0, 5))
-      eventoBpo(banco, `Auditoria de qualidade concluída por ${usuario.nome}: ${plural(div, 'divergência', 'divergências')} em ${amostra.ids.length} contas`, null)
+      eventoBpo(banco, `Auditoria de qualidade concluída por ${usuario.nome}: ${plural(div, 'divergência', 'divergências')} em ${plural(amostra.ids.length, 'conta', 'contas')}`, null)
     }
   }
   const divergencia = async (id: string) => {
@@ -519,7 +519,7 @@ export function BlocoAssinatura({ empresas, contratantes }: { empresas: EmpresaV
               {ativos.length} contratante{ativos.length === 1 ? '' : 's'} · {brl(490)} + {ativos.length} × {brl(120)} = <span className="tabular-nums">{brl(490 + ativos.length * 120)}</span>
             </dd>
             <dd className="text-muted-foreground text-xs">
-              {finais} clientes finais somam na faixa de clientes; {convidados} convidado{convidados === 1 ? '' : 's'} sem preço por usuário (teto de abuso, não cobrança).
+              {plural(finais, 'cliente final soma', 'clientes finais somam')} na faixa de clientes; {convidados} convidado{convidados === 1 ? '' : 's'} sem preço por usuário (teto de abuso, não cobrança).
             </dd>
           </div>
         )}
@@ -600,17 +600,17 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
   }
   const faturar = async (e: EmpresaVista) => {
     const n = excedenteDe(e)
-    const ok = await confirmar({ titulo: `Lançar ${n} lançamentos acima da faixa (${brl(n * PRECO_EXCEDENTE)}) como extra?`, descricao: `Vira serviço avulso aceito na próxima fatura única de ${e.nome}, numa linha própria; a NFS-e sai por serviço (${tributacaoServico.bpo.codigo}).`, acao: 'Lançar o extra' })
+    const ok = await confirmar({ titulo: `Lançar ${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${brl(n * PRECO_EXCEDENTE)}) como extra?`, descricao: `Vira serviço avulso aceito na próxima fatura única de ${e.nome}, numa linha própria; a NFS-e sai por serviço (${tributacaoServico.bpo.codigo}).`, acao: 'Lançar o extra' })
     if (ok !== true || !e.volume) return
     const antes = e.volume
     const r = executar(
       () => {
-        const av = repos.servicosAvulsos.criar({ cliente_id: e.clienteId, descricao: `Excedente do BPO: ${n} lançamentos acima da faixa (${rotuloCompetencia(COMPETENCIA_BPO)})`, valor: n * PRECO_EXCEDENTE, origem: 'faixa', situacao: 'a_faturar', aceite_ref: `ok de ${usuario.nome} no BPO › Volume (faixa: ${e.perfil.volume.faixa})` }, { texto: `Excedente do BPO de ${e.nome} entra na próxima fatura` })
+        const av = repos.servicosAvulsos.criar({ cliente_id: e.clienteId, descricao: `Excedente do BPO: ${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${rotuloCompetencia(COMPETENCIA_BPO)})`, valor: n * PRECO_EXCEDENTE, origem: 'faixa', situacao: 'a_faturar', aceite_ref: `ok de ${usuario.nome} no BPO › Volume (faixa: ${e.perfil.volume.faixa})` }, { texto: `Excedente do BPO de ${e.nome} entra na próxima fatura` })
         repos.bpo.volumes.atualizar(antes.id, { situacao: 'faturado', extra_valor: n * PRECO_EXCEDENTE, faturado_por: usuario.nome, extras: { ...antes.extras, avulso_id: av.id } }, { ferramenta: 'bpo.volume.faturar', texto: `${usuario.nome} lançou o excedente de ${e.nome} (${brl(n * PRECO_EXCEDENTE)}) na fatura única` })
         return av
       },
       {
-        sucesso: `${n} lançamentos acima da faixa (${brl(n * PRECO_EXCEDENTE)}) vão na próxima fatura única`,
+        sucesso: `${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${brl(n * PRECO_EXCEDENTE)}) vão na próxima fatura única`,
         desfazer: (av) => {
           repos.servicosAvulsos.atualizar(av.id, { situacao: 'cancelado', motivo: 'desfeito no BPO › Volume' })
           repos.bpo.volumes.reverter(antes)
@@ -622,8 +622,8 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
   const proporAditivo = (e: EmpresaVista) => {
     const v = e.volume
     if (!v) return
-    const ok = executar(() => repos.bpo.volumes.atualizar(v.id, { extras: { ...v.extras, aditivo_proposto_em: agoraBpo(), aditivo_proposto_por: usuario.nome } }, { texto: `faixa.estourar: ${usuario.nome} propôs aditivo de faixa para ${e.nome} (${e.perfil.volume.lancamentos} lançamentos para ${e.perfil.volume.faixa})` }), { sucesso: 'Proposta de aditivo enviada ao Financeiro (Contratos)' })
-    if (ok) loja.avisar({ para: [], tipo: 'sistema', setor: 'financeiro_escritorio', titulo: `Aditivo de faixa do BPO para ${e.nome}`, detalhe: `${e.perfil.volume.lancamentos} lançamentos no mês para a faixa ${e.perfil.volume.faixa}`, destino: { modulo: 'financeiro', aba: 'contratos' } })
+    const ok = executar(() => repos.bpo.volumes.atualizar(v.id, { extras: { ...v.extras, aditivo_proposto_em: agoraBpo(), aditivo_proposto_por: usuario.nome } }, { texto: `faixa.estourar: ${usuario.nome} propôs aditivo de faixa para ${e.nome} (${plural(e.perfil.volume.lancamentos, 'lançamento', 'lançamentos')} para ${e.perfil.volume.faixa})` }), { sucesso: 'Proposta de aditivo enviada ao Financeiro (Contratos)' })
+    if (ok) loja.avisar({ para: [], tipo: 'sistema', setor: 'financeiro_escritorio', titulo: `Aditivo de faixa do BPO para ${e.nome}`, detalhe: `${plural(e.perfil.volume.lancamentos, 'lançamento', 'lançamentos')} no mês para a faixa ${e.perfil.volume.faixa}`, destino: { modulo: 'financeiro', aba: 'contratos' } })
   }
 
   return (
@@ -665,7 +665,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
                         <button type="button" className="min-w-0 flex-1 basis-56 cursor-pointer text-left" onClick={() => setAberto((x) => (x === e.clienteId ? null : e.clienteId))} aria-expanded={aberto === e.clienteId}>
                           <span className="block truncate text-sm font-medium" title={e.nome}>{e.nome}</span>
                           <span className="text-muted-foreground block text-xs">
-                            {e.perfil.volume.faixa} · {e.perfil.volume.contas} conta{e.perfil.volume.contas > 1 ? 's' : ''} · {e.perfil.volume.conciliacoes.toLocaleString('pt-BR')} conciliações · {aberto === e.clienteId ? 'fechar extrato' : 'ver extrato'}
+                            {e.perfil.volume.faixa} · {e.perfil.volume.contas} conta{e.perfil.volume.contas > 1 ? 's' : ''} · {plural(e.perfil.volume.conciliacoes, 'conciliação', 'conciliações')} · {aberto === e.clienteId ? 'fechar extrato' : 'ver extrato'}
                           </span>
                           <span className="text-muted-foreground block text-xs">
                             {e.contabil && loja.estado.cenario !== 'bpo_puro' ? `Fatura única: contábil + BPO${exc > 0 ? ' + excedente' : ''} · NFS-e por serviço (${tributacaoServico.contabil.codigo} e ${tributacaoServico.bpo.codigo})` : `Fatura do BPO${exc > 0 ? ' com a linha do excedente' : ''} · NFS-e ${tributacaoServico.bpo.codigo}`}
@@ -892,7 +892,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
     executar(() => {
       for (const i of propItens) repos.bpo.fila.reatribuir(i.id, i.para)
       return repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null)
-    }, { sucesso: `${propItens.length} item(ns) reatribuído(s) conforme a sugestão` })
+    }, { sucesso: `${plural(propItens.length, 'item reatribuído', 'itens reatribuídos')} conforme a sugestão` })
   }
 
   return (

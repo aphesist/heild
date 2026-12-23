@@ -118,7 +118,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                 <Caixa>
                   <Pergunta acao={<span className="text-muted-foreground text-xs">clique num cliente para ver o detalhe</span>}>Quais clientes dão prejuízo?</Pergunta>
                   <Divergente
-                    dados={[...comContrato].sort((a, b) => a.margem! - b.margem!).map((l) => ({ nome: l.nome, valor: Math.round(l.margem!), pct: Math.round(l.pct!), detalhe: `${String(l.horas).replace('.', ',')} h · hon. ${brl(l.honorario!)}${l.deficitario ? ' · deficitário' : ''}` }))}
+                    dados={[...comContrato].sort((a, b) => a.margem! - b.margem!).map((l) => ({ nome: l.nome, valor: Math.round(l.margem!), pct: l.pct == null ? undefined : Math.round(l.pct), detalhe: `${String(l.horas).replace('.', ',')} h · hon. ${brl(l.honorario!)}${l.deficitario ? ' · deficitário' : ''}` }))}
                     selecionado={escolhido?.nome}
                     onSelecionar={(n) => setSel(filtradas.find((l) => l.nome === n)?.cliente_id ?? null)}
                   />

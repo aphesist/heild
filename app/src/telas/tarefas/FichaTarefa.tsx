@@ -26,6 +26,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { TextoLinha } from '@/components/compostos/texto-linha'
+import { useConfirmarPrazo } from '@/components/compostos/prazo-legal'
 import { rotuloStatusLongo } from '@/components/compostos/rotulos'
 import { ListaComTeto, useAcao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
 import { DuasPilhas } from '@/components/kit/duas-pilhas'
@@ -61,6 +62,7 @@ import {
 } from './modelo'
 import { EscolhaCurta } from '../painel/ajustes'
 import { AreaTexto, Entrada, GavetaLarga, ResponsavelDe, Secao, StatusE } from './pecas'
+import { plural } from '@/lib/plural'
 
 export interface CallbacksFicha {
   onFechar: () => void
@@ -87,6 +89,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   const aparencia = useAparencia()
   const executar = useAcao()
   const confirmar = useConfirmar()
+  const confirmarPrazo = useConfirmarPrazo()
   const decidir = useDecidirCartaoS04()
   const tarefas = useTarefasE()
   const clientes = useClientesE()
@@ -303,6 +306,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
                   config={{ tipo: 'data' }}
                   formatar={(v) => diaMes(v)}
                   className={cn(atrasadaE(t) && 'text-destructive-text font-medium')}
+                  antesDeMudar={(v: string) => confirmarPrazo({ titulo: t.titulo, setor: t.setor_id, legal: t.prazo_legal }, v)}
                   onMudar={(v: string) => {
                     acoesFeitas.current++
                     acoesTarefa.reprogramar(t.id, v)
@@ -343,6 +347,11 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
           <Dado rotulo="Quem conclui" valor={rotuloQuemConclui[t.quem_conclui]} />
           <Dado rotulo="Aberta por" valor={t.extras?.aberta_por_nome ? `${String(t.extras.aberta_por_nome)} (agora)` : 'ninguém agora'} />
         </dl>
+        {(fechada || !podeReatribuir) && (
+          <p className="text-muted-foreground text-xs">
+            {fechada ? 'Tarefa encerrada: prazo e responsável ficam como estavam.' : 'Aqui, só o Gestor do setor ou o Administrador muda prazo e responsável. As suas tarefas você reprograma no calendário do Início.'}
+          </p>
+        )}
         {a && (
           <p className="text-muted-foreground text-xs">
             {a.id}: {a.nome} · o integrante {rotuloAutonomia[a.autonomia]} · fase {a.fase}
@@ -628,7 +637,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
           ))}
           {resp?.tipo === 'integrante' && (
             <li className="flex items-center gap-2">
-              <SparkleIcon className="text-muted-foreground size-4" /> {resp.nome} (integrante) · 4 min de máquina{gere ? ` · ${tokens.toLocaleString('pt-BR')} tokens` : ''}
+              <SparkleIcon className="text-muted-foreground size-4" /> {resp.nome} (integrante) · 4 min de máquina{gere ? ` · ${plural(tokens, 'token', 'tokens')}` : ''}
             </li>
           )}
           {sessoes.length === 0 && resp?.tipo !== 'integrante' && <li className="text-muted-foreground">Nenhuma sessão registrada hoje. Abrir a tarefa conta o tempo.</li>}

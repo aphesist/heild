@@ -10,6 +10,7 @@ import { pastaDoCliente, type Documento } from '@/dados/arquivos'
 import { HOJE_DEMO } from '@/dados/obrigacoes-setor'
 import { registrar } from '@/nucleo/repositorios'
 import { Ficha } from '../config/comum-s09'
+import { plural } from '@/lib/plural'
 
 /**
  * O que precisa de atenção no índice (S09-T01; 01, 7.4; D-05): arquivos sem
@@ -94,7 +95,7 @@ export function FilaAtencao({ onIrPasta }: { onIrPasta: (d: Documento) => void }
                   {atual === 'origem' && `${pastaDoCliente(d.clienteId).split(' - ').pop()} · ${d.pasta.join('/')} · posto direto na nuvem em ${d.quando}`}
                   {atual === 'conflito' && `cópia de “${d.s09?.conflito?.original}” · ${d.s09?.conflito?.quando}`}
                   {atual === 'sem_bytes' && `indisponível desde ${d.s09?.indisponivelDesde} · ${pastaDoCliente(d.clienteId).split(' - ').pop()}`}
-                  {atual === 'repetidos' && `mesma impressão digital em ${grupo.length} lugares: ${grupo.map((g) => g.pasta.join('/')).join(' · ')}`}
+                  {atual === 'repetidos' && `mesma impressão digital em ${plural(grupo.length, 'lugar', 'lugares')}: ${grupo.map((g) => g.pasta.join('/')).join(' · ')}`}
                   {atual === 'conferencia' && `${d.s09?.conferencia?.por} pediu para levar a ${pastaDoCliente(d.s09?.conferencia?.clienteDestino === '_escritorio' ? undefined : d.s09?.conferencia?.clienteDestino).split(' - ').pop()} · ${d.s09?.conferencia?.quando}`}
                 </span>
               </span>

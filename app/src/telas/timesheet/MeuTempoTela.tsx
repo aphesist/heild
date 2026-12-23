@@ -1,7 +1,7 @@
 import { CaretLeftIcon, CaretRightIcon, ChatCircleIcon, GlobeIcon, PauseIcon, PlayIcon, PuzzlePieceIcon, ShieldCheckIcon, TagIcon, TimerIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useNavegacao } from '@/ambiente/loja'
-import { TextoLinha } from '@/components/compostos/texto-linha'
+import { TextoLinha, temDado } from '@/components/compostos/texto-linha'
 import { DuasPilhas, ListaComTeto, useAcao } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -235,7 +235,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                             {hm(l.inicio)}–{hm(l.fim)}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <TextoLinha className="text-sm max-sm:line-clamp-2 max-sm:whitespace-normal" title={rotuloLinha(l)}>
+                            <TextoLinha className={cn('text-sm', !temDado(rotuloLinha(l)) && 'max-sm:line-clamp-2 max-sm:whitespace-normal')} title={rotuloLinha(l)}>
                               {rotuloLinha(l)}
                             </TextoLinha>
                             <TextoLinha className="text-muted-foreground text-xs">

@@ -62,6 +62,7 @@ import { AvisoForaDoAr, ConversaAnterior, FaixaNumero, GavetaTransferir, rotuloN
 import { nomeDeQuemFala } from './numero-unico/triagem'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { agoraCrm, hojeCrm, horaDoCrm } from './numero-unico/relogio'
+import { plural } from '@/lib/plural'
 
 type Visao = 'sem' | 'minhas' | 'setor' | 'todas' | 'fluxo'
 
@@ -232,7 +233,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                 {clientes
                   .filter((k) => conversas.some((c) => c.clienteId === k.id))
                   .map((k) => (
-                    <ItemMenu key={k.id} onClick={() => setClienteId(k.id)} detalhe={`${conversas.filter((c) => c.clienteId === k.id).length} conversas`}>
+                    <ItemMenu key={k.id} onClick={() => setClienteId(k.id)} detalhe={`${plural(conversas.filter((c) => c.clienteId === k.id).length, 'conversa', 'conversas')}`}>
                       {k.nome}
                     </ItemMenu>
                   ))}
@@ -297,7 +298,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                     </span>
                     <span className="flex items-center gap-1.5 text-xs">
                       <IconeCanal canal={c.canal} className="text-muted-foreground" />
-                      <span data-corte-livre className={cn('min-w-0 flex-1 truncate', c.naoLidas ? 'text-foreground' : 'text-muted-foreground')}>{loja.estado.digitando[c.id] ? <em className="text-success-text not-italic">digitando…</em> : c.previa}</span>
+                      <span data-corte-livre="mensagem" className={cn('min-w-0 flex-1 truncate', c.naoLidas ? 'text-foreground' : 'text-muted-foreground')}>{loja.estado.digitando[c.id] ? <em className="text-success-text not-italic">digitando…</em> : c.previa}</span>
                       {c.naoLidas ? <span className="bg-destructive text-destructive-foreground flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums">{c.naoLidas}</span> : null}
                     </span>
                     <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
@@ -450,14 +451,11 @@ function Conversa({
   const novoContato = !pendencia && podeContato && fichaDoCliente ? contatoAOferecer(c, fichaDoCliente.contatos) : null
   const adicionarContato = (contato: ContatoCliente) => {
     if (!fichaDoCliente) return
-    lojaConv.salvarFicha({ ...fichaDoCliente, contatos: [...fichaDoCliente.contatos, contato] })
-    registrar(`${eu} adicionou ${contato.nome} (${contato.email}) aos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
-    setAdicionando(false)
-    lojaConv.toastDesfazer(`${contato.nome} agora é contato do cliente`, () => {
-      const atual = lojaConv.fichaDe(c.clienteId) ?? fichaDoCliente
-      lojaConv.salvarFicha({ ...atual, contatos: atual.contatos.filter((k) => k.email !== contato.email) })
-      registrar(`${eu} desfez: ${contato.nome} saiu dos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
+    lojaConv.fazerComDesfazer(`${contato.nome} agora é contato do cliente`, () => {
+      lojaConv.salvarFicha({ ...fichaDoCliente, contatos: [...fichaDoCliente.contatos, contato] })
+      registrar(`${eu} adicionou ${contato.nome} (${contato.email}) aos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
     })
+    setAdicionando(false)
   }
   const verNumeros = () => nav.irPara({ modulo: 'crm', aba: 'numeros' })
   const passarPara = (s: SetorIntegrante, op: { manter_numero: boolean; avisar: boolean; motivo: string }) => {
@@ -1280,7 +1278,7 @@ function Lateral({ c, tarefas, onAbrirLead, className }: { c: ConversaCrm; taref
       )}
       {lat && (
         <Bloco titulo="Histórico">
-          <p className="text-xs">{lat.historico} conversas neste setor</p>
+          <p className="text-xs">{plural(lat.historico, 'conversa', 'conversas')} neste setor</p>
           {lat.outrosSetores > 0 && <p className="text-muted-foreground text-xs">{lat.outrosSetores} em outros setores (sem acesso ao conteúdo)</p>}
         </Bloco>
       )}

@@ -11,6 +11,7 @@ import { dimensoes, type DefWidget, type TamanhoWidget } from '@/components/widg
 import { cn } from '@/lib/utils'
 import type { FichaLab } from './fichas'
 import { textoDe, type ParamsLab } from './parametros'
+import { plural } from '@/lib/plural'
 
 /* ---------- Contraste medido na tela (WCAG 2.x) ---------- */
 
@@ -84,7 +85,7 @@ function Grade() {
     tamanhos: ['P', 'M', 'G', 'L', 'XL'],
     conteudo: (tam) => (
       <p className="text-muted-foreground text-sm">
-        {tam === 'P' ? `P · ${dimensoes.P.rotulo}` : `${tam} · ${dimensoes[tam].rotulo}: ${dimensoes[tam].colunas} colunas de largura; teto de ${dimensoes[tam].linhas} célula(s). A altura é a do conteúdo.`}
+        {tam === 'P' ? `P · ${dimensoes.P.rotulo}` : `${tam} · ${dimensoes[tam].rotulo}: ${plural(dimensoes[tam].colunas, 'coluna', 'colunas')} de largura; teto de ${dimensoes[tam].linhas} célula(s). A altura é a do conteúdo.`}
       </p>
     ),
   }))

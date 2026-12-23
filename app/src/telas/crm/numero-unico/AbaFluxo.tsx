@@ -102,9 +102,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
               variant="ghost"
               className="rounded-full"
               onClick={() => {
-                const antes = g.rascunho
-                guardar({ ...g, rascunho: null })
-                loja.toastDesfazer('Rascunho descartado.', () => guardar((x) => ({ ...x, rascunho: antes })))
+                loja.fazerComDesfazer('Rascunho descartado.', () => guardar({ ...g, rascunho: null }))
               }}
             >
               <ArrowCounterClockwiseIcon /> Descartar

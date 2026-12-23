@@ -93,6 +93,8 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
     }
     setFaturavel(!!cliente && !ehInterna(t?.atividade_id ?? v))
   }
+  // Interno nunca é faturável: sem cliente, ou com atividade interna, a chave trava desligada.
+  const interno = !cliente || ehInterna(atividade)
   const dados = { cliente_id: cliente || null, atividade_id: atividade, rotulo, tarefa_id: tarefa || null, setor_id: tarefa ? (ts.tarefa(tarefa)?.setor_id ?? setorDaAtividade(atividade)) : setorDaAtividade(atividade), inicio: inicioIso, fim: fimIso, descricao, faturavel }
   const salvar = () => {
     executar(() => repos.sessoes.lancarManual(dados, { sobreposicao: sobreposicao ?? undefined, cfg: ts.cfg }), { sucesso: `Lançado à mão: ${fmtH(duracaoMin({ inicio: inicioIso, fim: fimIso }))} em ${rotulo}` }) && onFechar()
@@ -157,7 +159,7 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
       </div>
       {!erroTempo && <p className="text-muted-foreground -mt-2 text-xs tabular-nums">{hm(inicioIso)}–{hm(fimIso)} · {fmtH(duracaoMin({ inicio: inicioIso, fim: fimIso }))}</p>}
       <Campo rotulo="Descrição (opcional)">{(id) => <CampoArea id={id} linhas={2} valor={descricao} onMudar={setDescricao} />}</Campo>
-      <Interruptor ligado={faturavel} onMudar={setFaturavel} rotulo="Faturável" detalhe="Entra nas horas cobráveis (valor-hora de cobrança e serviço extra). Interno nunca é faturável." />
+      <Faturavel ligado={faturavel} interno={interno} onMudar={setFaturavel} />
       {erroQue && escolha !== '' && <p className="text-destructive-text text-sm">{erroQue}</p>}
       {cruzam.length > 0 && (
         <div className="bg-warning/10 flex flex-col gap-2 rounded-lg px-3 py-2.5 text-sm" data-testid="ts-sobreposicao">
@@ -183,6 +185,11 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
       )}
     </GavetaFormulario>
   )
+}
+
+/** A chave "Faturável". Tempo interno (sem cliente ou com atividade interna) nunca é faturável: ela trava e diz por quê. */
+function Faturavel({ ligado, interno, onMudar }: { ligado: boolean; interno: boolean; onMudar: (v: boolean) => void }) {
+  return <Interruptor ligado={ligado && !interno} desabilitado={interno} onMudar={onMudar} rotulo="Faturável" detalhe={interno ? 'Tempo interno nunca é faturável. Escolha o cliente e uma atividade de cliente para poder ligar.' : 'Entra nas horas cobráveis (valor-hora de cobrança e serviço extra).'} />
 }
 
 /**
@@ -272,7 +279,7 @@ export function FichaLancamento({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
             )}
             {campo('Descrição', <ValorEditavel rotulo="Descrição" valor={s.descricao ?? ''} vazio="escrever" config={{ tipo: 'texto', multilinha: true }} onMudar={(v: string) => gravar({ descricao: v })} />)}
           </dl>
-          <Interruptor ligado={!!s.faturavel} onMudar={(v) => executar(() => gravar({ faturavel: v }), { sucesso: v ? 'Faturável' : 'Não faturável' })} rotulo="Faturável" detalhe="Entra nas horas cobráveis (valor-hora de cobrança e serviço extra). Interno nunca é faturável." />
+          <Faturavel ligado={!!s.faturavel} interno={!s.cliente_id || ehInterna(s.atividade_id ?? '')} onMudar={(v) => executar(() => gravar({ faturavel: v }), { sucesso: v ? 'Faturável' : 'Não faturável', desfazer: true })} />
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <span className="flex flex-wrap items-baseline gap-x-2 text-sm">
               Duplicar para <ValorEditavel rotulo="Duplicar para o dia" valor={duplicarPara} config={{ tipo: 'data' }} desfazer={false} onMudar={(v: string) => setDuplicarPara(v)} />

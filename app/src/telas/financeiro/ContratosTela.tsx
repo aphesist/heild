@@ -119,7 +119,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <Numero valor={brl(receita)} rotulo="receita contratada por mês" detalhe={agregado.clientes ? `${fin.contratos.length} contratos de exemplo + ${agregado.clientes} da carteira` : undefined} />
+          <Numero valor={brl(receita)} rotulo="receita contratada por mês" detalhe={agregado.clientes ? `${plural(fin.contratos.length, 'contrato', 'contratos')} de exemplo + ${agregado.clientes} da carteira` : undefined} />
           <Numero valor={fin.contratos.length + agregado.clientes} rotulo="clientes com contrato estruturado" detalhe={`${fin.semContrato.length + agregado.semContrato} sem contrato: honorário não informado`} />
           <Numero valor={estouradas.length} rotulo="passaram da faixa contratada" detalhe="notas, funcionários ou lançamentos" />
           <Numero valor={fin.contratos.filter((c) => c.data_base === Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5))).length + (agregado.clientes ? 23 : 0)} rotulo={`reajustes em ${mesesExtenso[Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5)) - 1]}`} detalhe={plural(comunicados.length, 'carta já enviada', 'cartas já enviadas')} />
@@ -267,7 +267,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                     integrante.pedirCartao({
                       id: `aplicar-reajuste-${comunicados.map((a) => a.id).join('-').slice(0, 40)}`,
                       acao: { tipo: 'aplicar_reajuste', competencia: comunicados[0].vigente_de, indice: comunicados[0].resumo.match(/pelo (\S+)/)?.[1] ?? 'índice', contratos: comunicados.map((a) => ({ id: a.contrato_id, percentual: Number(a.resumo.match(/\(([\d,]+)%\)/)?.[1]?.replace(',', '.') ?? 0) })) },
-                      resumo: `Aplicar o reajuste de ${rotuloCompetencia(comunicados[0].vigente_de)} a ${comunicados.length} contrato(s)`,
+                      resumo: `Aplicar o reajuste de ${rotuloCompetencia(comunicados[0].vigente_de)} a ${plural(comunicados.length, 'contrato', 'contratos')}`,
                       argumentos: [
                         { rotulo: 'Contratos', valor: String(comunicados.length) },
                         { rotulo: 'A partir de', valor: rotuloCompetencia(comunicados[0].vigente_de) },
@@ -837,7 +837,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
                   { rotulo: 'Total', valor: brl(total, true) },
                   { rotulo: 'Vence', valor: dataCurta(venc) },
                 ],
-                texto: `Juntei ${escolhidos.length} item(ns) de ${fin.nomeCliente(cli)} numa cobrança à parte (serviço com NFS-e; reembolso com recibo e comprovante).`,
+                texto: `Juntei ${plural(escolhidos.length, 'item', 'itens')} de ${fin.nomeCliente(cli)} numa cobrança à parte (serviço com NFS-e; reembolso com recibo e comprovante).`,
                 aba: 'cobranca',
                 alcada: 'gestor',
                 ferramenta: 'cobranca.criar',
@@ -988,8 +988,8 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
       largura="lg"
       onFechar={onFechar}
       titulo={`Campanha de reajuste: ${mesesExtenso[mes - 1]}`}
-      descricao={`${daData.length || alvo.length} contrato(s) de exemplo com data-base em ${mesesExtenso[mes - 1]} (+ 23 da carteira). O integrante Financeiro prepara; o envio e a aplicação são sempre cartão do Administrador.`}
-      acao={ultimo ? `Preparar o cartão (${cartas.length} cartas)` : 'Continuar'}
+      descricao={`${plural(daData.length || alvo.length, 'contrato', 'contratos')} de exemplo com data-base em ${mesesExtenso[mes - 1]} (+ 23 da carteira). O integrante Financeiro prepara; o envio e a aplicação são sempre cartão do Administrador.`}
+      acao={ultimo ? `Preparar o cartão (${plural(cartas.length, 'carta', 'cartas')})` : 'Continuar'}
       acaoDesabilitada={(passo === 0 && !pct) || (ultimo && !cartas.length)}
       onAcao={() => {
         if (!ultimo) return setPasso((p) => p + 1)
@@ -1083,7 +1083,7 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
             )}
           </Campo>
           <Nota>
-            <ReceiptIcon className="mr-1 inline size-4" /> {cartas.length} cartas com 30 dias de antecedência, ao contato com o assunto “honorários”, pelo CRM. Aprovando o cartão, cada contrato ganha o aditivo “comunicado”; os valores mudam só com o segundo cartão, na data-base.
+            <ReceiptIcon className="mr-1 inline size-4" /> {plural(cartas.length, 'carta', 'cartas')} com 30 dias de antecedência, ao contato com o assunto “honorários”, pelo CRM. Aprovando o cartão, cada contrato ganha o aditivo “comunicado”; os valores mudam só com o segundo cartão, na data-base.
           </Nota>
         </>
       )}

@@ -43,6 +43,7 @@ import { moldes, type IdMolde } from './trilha/modelo'
 import type { CtxAba, WidgetsAba } from './tipos'
 import { EscolhaCurta } from './ajustes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { concorda, plural } from '@/lib/plural'
 
 /**
  * Gestão (S04-T02; 03, 6.9): equipe, carteira, permissões, produtividade,
@@ -90,7 +91,7 @@ function Equipe({ t }: { t: TamanhoWidget }) {
                 </TextoLinha>
                 <TextoLinha className="text-muted-foreground text-xs">
                   {u.papel === 'administrador' ? 'Administrador' : u.papel === 'gestor' ? 'Gestor' : 'Membro'} · {u.vinculos.map((v) => `${rotuloSetorCurto[v.setor]}${v.modo === 'gestao' ? ' (gestão)' : ''}`).join(', ') || 'todos os setores'}
-                  {u.excecoes.length ? ` · ${u.excecoes.length} exceção` : ''}
+                  {u.excecoes.length ? ` · ${plural(u.excecoes.length, 'exceção', 'exceções')}` : ''}
                 </TextoLinha>
               </span>
               <span className="flex w-24 shrink-0 items-center gap-2" title="tarefas abertas">
@@ -224,7 +225,7 @@ function PassarFila({ modo, contas, onFeito, executar }: { modo: 'ferias' | 'lot
         )}
       </div>
       <p className="text-muted-foreground">
-        {abertas.length} tarefas abertas e {conversas.length} conversas passam para {destino?.nome ?? '…'}.
+        {plural(abertas.length, 'tarefa aberta', 'tarefas abertas')} e {plural(conversas.length, 'conversa', 'conversas')} {concorda(abertas.length + conversas.length, 'passa', 'passam')} para {destino?.nome ?? '…'}.
       </p>
       <div className="flex gap-1.5">
         <Button
@@ -237,9 +238,9 @@ function PassarFila({ modo, contas, onFeito, executar }: { modo: 'ferias' | 'lot
               executar(() => {
                 gravarGestao((g) => ({ ausencias: [...g.ausencias, { id: `au${Date.now()}`, pessoa: origem.nome, de: HOJE_ISO, ate, substituto: destino.nome, repassadas: abertas.length }] }))
                 abertas.forEach((t) => acoesTarefa.reatribuir(t.id, { tipo: 'pessoa', id: destino.id, nome: destino.nome }))
-              }, { sucesso: `Férias de ${origem.nome} registradas; ${abertas.length} tarefas com ${destino.nome}` })
+              }, { sucesso: `Férias de ${origem.nome} registradas; ${plural(abertas.length, 'tarefa', 'tarefas')} com ${destino.nome}` })
             } else {
-              executar(() => criarCartaoS04({ acao: 'gestao.redistribuir', resumo: `Redistribuir ${abertas.length} tarefas e ${conversas.length} conversas de ${origem.nome} para ${destino.nome}`, argumentos: { De: origem.nome, Para: destino.nome, Tarefas: String(abertas.length), Conversas: String(conversas.length) }, setor: 'gestao_atendimento', integrante: 'Atendimento', dados: { de: origem.id, para: destino.id, para_nome: destino.nome, de_nome: origem.nome } }), { sucesso: 'Cartão em lote criado para aprovar' })
+              executar(() => criarCartaoS04({ acao: 'gestao.redistribuir', resumo: `Redistribuir ${plural(abertas.length, 'tarefa', 'tarefas')} e ${plural(conversas.length, 'conversa', 'conversas')} de ${origem.nome} para ${destino.nome}`, argumentos: { De: origem.nome, Para: destino.nome, Tarefas: String(abertas.length), Conversas: String(conversas.length) }, setor: 'gestao_atendimento', integrante: 'Atendimento', dados: { de: origem.id, para: destino.id, para_nome: destino.nome, de_nome: origem.nome } }), { sucesso: 'Cartão em lote criado para aprovar' })
             }
             onFeito()
           }}
@@ -255,7 +256,7 @@ registrarEfeitoS04('gestao.redistribuir', (c, ctx) => {
   const ts = repos.tarefas.listar((t) => t.responsavel_id === d.de && !['concluida', 'cancelada'].includes(t.status))
   ts.forEach((t) => acoesTarefa.reatribuir(t.id, { tipo: 'pessoa', id: d.para, nome: d.para_nome }))
   repos.conversas.listar((x) => (x.extras?.tela as { responsavel?: string } | undefined)?.responsavel === d.de_nome && x.status !== 'resolvida').forEach((x) => repos.conversas.atualizar(x.id, { responsavel_id: d.para, extras: { ...x.extras, tela: { ...(x.extras?.tela as object), responsavel: d.para_nome } } }, { texto: `conversa passada para ${d.para_nome}` }))
-  ctx.loja.toast(`${ts.length} tarefas passaram de ${d.de_nome} para ${d.para_nome}.`)
+  ctx.loja.toast(`${plural(ts.length, 'tarefa passou', 'tarefas passaram')} de ${d.de_nome} para ${d.para_nome}.`)
 })
 
 /* ---------- Permissões e "o que Fulano vê?" (S04-A19) ---------- */
@@ -351,14 +352,14 @@ function Produtividade({ t }: { t: TamanhoWidget }) {
                 <span className="bg-foreground/70 h-full" style={{ width: `${(x.feitas / max) * 100}%` }} />
                 <span className="bg-foreground/25 h-full" style={{ width: `${(x.abertas / max) * 100}%` }} />
               </span>
-              <span className={cn('w-36 text-right text-xs tabular-nums', x.atrasadas ? 'text-destructive-text font-medium' : 'text-muted-foreground')}>
-                {x.abertas} abertas · {x.atrasadas} atras.{t === 'XL' ? ` · ${x.revisao} em revisão · ${x.reabertas} correções` : ''}
+              <span className={cn('w-40 text-right text-xs tabular-nums', x.atrasadas ? 'text-destructive-text font-medium' : 'text-muted-foreground')}>
+                {plural(x.abertas, 'aberta', 'abertas')} · {plural(x.atrasadas, 'atrasada', 'atrasadas')}{t === 'XL' ? ` · ${x.revisao} em revisão · ${plural(x.reabertas, 'correção', 'correções')}` : ''}
               </span>
             </button>
           </li>
         ))}
       </ul>
-      <p className="text-muted-foreground text-xs">concluídas · abertas · {semResposta} conversas sem resposta no prazo · tempo médio iniciar → concluir: 1,8 dia</p>
+      <p className="text-muted-foreground text-xs">concluídas · abertas · {plural(semResposta, 'conversa', 'conversas')} sem resposta no prazo · tempo médio iniciar → concluir: 1,8 dia</p>
     </div>
   )
 }
@@ -478,7 +479,7 @@ function Catalogo() {
         <button type="button" aria-pressed={semEq} onClick={() => setSemEq(!semEq)} className={cn('h-8 cursor-pointer rounded-md border px-2 text-xs', semEq && 'bg-foreground text-background')}>
           sem equivalente
         </button>
-        <span className="text-muted-foreground text-xs">{ativas} ativas (fases 0 a 2)</span>
+        <span className="text-muted-foreground text-xs">{plural(ativas, 'ativa', 'ativas')} (fases 0 a 2)</span>
       </div>
       <Tabela colunas={[{ rotulo: 'Atividade' }, { rotulo: 'Ativa', centro: true }, { rotulo: 'Horas', direita: true }, { rotulo: 'Equivalente no core' }]} minimo={560}>
         {lista.map((a) => {
@@ -575,7 +576,7 @@ function Processos() {
                 <span className="min-w-0 grow basis-40">
                   <TextoLinha>{p.nome}</TextoLinha>
                   <TextoLinha className="text-muted-foreground text-xs">
-                    {p.regra} · {rotuloSetorCurto[p.setor as SetorIntegrante]} · {p.clientes === 'todos' ? 'todos os ativos' : p.clientes.length ? `${p.clientes.length} clientes` : 'interna'} · {p.geradas} geradas
+                    {p.regra} · {rotuloSetorCurto[p.setor as SetorIntegrante]} · {p.clientes === 'todos' ? 'todos os ativos' : p.clientes.length ? `${plural(p.clientes.length, 'cliente', 'clientes')}` : 'interna'} · {plural(p.geradas, 'gerada', 'geradas')}
                   </TextoLinha>
                 </span>
                 <label className="flex items-center gap-1 text-xs">

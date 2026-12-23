@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { EdicaoEmLinha, EstadoVazio, ListaOrdenavel, SePode, useAcao, useConfirmar, usePode } from '@/components/kit'
+import { EdicaoEmLinha, EstadoVazio, ListaOrdenavel, SePode, TetoDeFilhos, useAcao, useConfirmar, usePode } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
@@ -154,28 +154,26 @@ function SecaoHoje({ e, onSecao, onEscolher }: { e: EmpresaVista; onSecao: (s: S
   return (
     <div className="flex flex-col gap-4">
       <Caixa>
-        <TituloBloco descricao={`${ativas.filter((r) => r.feita_em).length} de ${ativas.length} feitas · ${e.perfil.analista_nome} faz, ${e.perfil.responsavel_nome} confere. A seta leva aonde a rotina se faz.`}>Checklist</TituloBloco>
+        <TituloBloco descricao={`${ativas.filter((r) => r.feita_em).length} de ${plural(ativas.length, 'feita', 'feitas')} · ${e.perfil.analista_nome} faz, ${e.perfil.responsavel_nome} confere. A seta leva aonde a rotina se faz.`}>Checklist</TituloBloco>
         {ativas.length === 0 ? (
           <EstadoVazio compacto icone={ListChecksIcon} titulo="Nenhuma rotina ativa" descricao="O Gestor configura as rotinas desta empresa em “Configurar rotinas”." />
         ) : (
           <div className="grid items-start gap-4 lg:grid-cols-3">
             {cadencias.map((c) => {
-              const rs = ativas.filter((r) => r.cadencia === c)
+              const daCadencia = ativas.filter((r) => r.cadencia === c)
+              // Passou do teto, a pendente vem antes: o "Ver todos" nunca esconde o que falta fazer.
+              const rs = daCadencia.length > 12 ? [...daCadencia.filter((r) => !r.feita_em), ...daCadencia.filter((r) => r.feita_em)] : daCadencia
               return (
                 // Cada cadência é uma pilha com a altura das suas rotinas (como a DuasPilhas): o fim da mais curta é o desenho.
                 <div key={c} data-pilha className="flex min-w-0 flex-col gap-1">
                   <span className="text-muted-foreground text-xs font-medium capitalize">
                     {c} · {rs.filter((r) => r.feita_em).length}/{rs.length}
                   </span>
-                  {rs.length === 0 ? (
-                    <p className="text-muted-foreground px-1.5 text-xs">nenhuma</p>
-                  ) : (
-                    <ul className="flex flex-col gap-0.5">
-                      {rs.map((r) => (
-                        <ItemRotina key={r.id} e={e} r={r} onIr={irPara(r)} />
-                      ))}
-                    </ul>
-                  )}
+                  <TetoDeFilhos teto={12} titulo={`Rotinas · ${c}`} classeLista="flex flex-col gap-0.5" vazio={<p className="text-muted-foreground px-1.5 text-xs">nenhuma</p>}>
+                    {rs.map((r) => (
+                      <ItemRotina key={r.id} e={e} r={r} onIr={irPara(r)} />
+                    ))}
+                  </TetoDeFilhos>
                 </div>
               )
             })}
@@ -221,7 +219,7 @@ function Calendario({ e }: { e: EmpresaVista }) {
               key={d.dia}
               type="button"
               aria-pressed={dia === d.dia}
-              aria-label={`${d.rotulo} ${d.dia}: ${itens.length} itens`}
+              aria-label={`${d.rotulo} ${d.dia}: ${plural(itens.length, 'item', 'itens')}`}
               onClick={() => setDia(dia === d.dia ? null : d.dia)}
               className={cn('bg-sunken/50 flex min-w-0 cursor-pointer flex-col gap-1 rounded-md p-1.5 text-left', d.dia === hoje && 'ring-foreground/20 ring-1', dia === d.dia && 'ring-foreground/50 ring-2')}
             >
@@ -282,7 +280,7 @@ function LinhaCarteira({ e, onEscolher, onSecao }: { e: EmpresaVista; onEscolher
           </span>
         </span>
       </span>
-      <span className="flex w-28 flex-col gap-1" title={`${f.feitas} de ${f.total} rotinas feitas`}>
+      <span className="flex w-28 flex-col gap-1" title={`${f.feitas} de ${plural(f.total, 'rotina feita', 'rotinas feitas')}`}>
         <span className="text-muted-foreground text-xs">
           checklist {f.feitas}/{f.total}
         </span>

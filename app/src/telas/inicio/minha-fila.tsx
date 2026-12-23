@@ -43,10 +43,10 @@ export function MinhaFila({ className }: { className?: string }) {
   const { usuario } = useSessao()
 
   const mudar = (t: Tarefa, status: Tarefa['status'], texto: string) => {
-    const antes = t.status
-    loja.atualizarTarefa(t.id, { status })
-    loja.registrar(usuario.nome, `${texto}: ${t.codigo} · ${t.titulo}`)
-    loja.toastDesfazer(`${texto}: ${t.titulo}`, () => loja.atualizarTarefa(t.id, { status: antes }))
+    loja.fazerComDesfazer(`${texto}: ${t.titulo}`, () => {
+      loja.atualizarTarefa(t.id, { status })
+      loja.registrar(usuario.nome, `${texto}: ${t.codigo} · ${t.titulo}`)
+    })
   }
 
   return (

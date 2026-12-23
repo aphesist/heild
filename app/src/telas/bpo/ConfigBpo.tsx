@@ -462,10 +462,10 @@ function PassosEscalonamento({ e, edita }: { e: EmpresaVista; edita: boolean }) 
           <ValorEditavel
             rotulo="Abertura da janela"
             valor={e.perfil.janela.abertura}
-            config={{ tipo: 'texto', placeholder: '09:00', validar: (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v.trim()) ? null : 'Escreva a hora como 09:00.') }}
+            config={{ tipo: 'hora' }}
             desabilitado={!edita}
             className="tabular-nums"
-            onMudar={(v) => gravar({ abertura: v.trim() }, `abertura às ${v.trim()}`)}
+            onMudar={(v: string) => gravar({ abertura: v }, `abertura às ${v}`)}
           />
         </span>
         <span>abre a janela; o cartão vai a {aprovador}</span>

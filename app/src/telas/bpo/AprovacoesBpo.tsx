@@ -22,6 +22,7 @@ import { useAcoesErp } from './FichaEmpresa'
 import { usePedirBpo } from './integrantes'
 import { acaoLigada, avancarEscalonamento, confirmarDadosBancarios, escalonamentoDo, excecoesDa, impressao, limitesDa, loteForaDoSla, modoDoLote, motivoLimiteConferir, motivoLimiteLote, motivoNaoEntraNoLote, nomesPassos, regrasSlaDe, trilhaDoLote } from './regras-s08c'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 const categorias = ['Matéria-prima', 'Mercadoria para revenda', 'Ocupação', 'Energia', 'Água', 'Software', 'Serviços de terceiros', 'Impostos e taxas', 'Despesas gerais']
 
@@ -511,7 +512,7 @@ function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVis
   const teto = config?.teto_whatsapp ?? 3_000
   const rotulo = {
     aguardando: `aguardando ${podem.map((p) => p.nome.split(' ')[0]).join(l.aprovadores_necessarios > 1 ? ' e ' : ' ou ') || 'o aprovador'}`,
-    parcial: `${l.aprovacoes.length} de ${l.aprovadores_necessarios} aprovações`,
+    parcial: `${l.aprovacoes.length} de ${plural(l.aprovadores_necessarios, 'aprovação', 'aprovações')}`,
     aprovado: l.modo_pagamento === 'M1' ? 'aprovado · o cliente libera no banco' : 'aprovado · agendado por API no vencimento',
     liberado: 'liberado no banco',
     recusado: 'recusado',

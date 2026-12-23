@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import type { Comunicado, Regua } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /* ---------- S05-A40: segmento descrito em texto vira predicado em tabela para confirmar ---------- */
 
@@ -86,7 +87,7 @@ export function SegmentoPorTexto({ onUsar }: { onUsar: (descricao: string, predi
             </tbody>
           </table>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-muted-foreground text-xs">→ {alcance} clientes na carteira. Confira antes de usar: a IA só traduz o texto em filtro.</span>
+            <span className="text-muted-foreground text-xs">→ {plural(alcance, 'cliente', 'clientes')} na carteira. Confira antes de usar: a IA só traduz o texto em filtro.</span>
             <Button size="sm" className="ml-auto rounded-full" onClick={() => onUsar(resultado.map((p) => `${p.campo.split(' (')[0]} ${p.operador} ${p.valor}`).join(' · '), resultado, alcance)}>
               Usar este segmento
             </Button>
@@ -311,8 +312,7 @@ export function ReguasPorCliente({ reguas }: { reguas: Regua[] }) {
               aria-label={`Tirar o combinado de ${x.cliente}`}
               onClick={async () => {
                 if (!(await confirmar({ titulo: 'Tirar este combinado?', descricao: `${x.cliente} volta a seguir a régua do escritório.`, acao: 'Tirar', perigo: true }))) return
-                setLista((l) => l.filter((y) => y.id !== x.id))
-                loja.toastDesfazer('Combinado tirado', () => setLista((l) => [...l, x]))
+                loja.fazerComDesfazer('Combinado tirado', () => setLista((l) => l.filter((y) => y.id !== x.id)))
               }}
             >
               <TrashIcon />

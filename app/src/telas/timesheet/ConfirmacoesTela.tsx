@@ -13,6 +13,7 @@ import { AtribuirArtefato, Corrigir } from './acoes'
 import { Caixa, CabecalhoTs, TimesheetVazio } from './comum'
 import { pendentesDe, useTimesheet, type PapelTs } from './dados'
 import { Pergunta } from './graficos'
+import { plural } from '@/lib/plural'
 
 const primeiroNome = (n: string) => n.split(' ').slice(0, 2).join(' ').replace(/ (Ltda|ME|S\.A\.|Eireli)$/, '')
 
@@ -60,7 +61,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   return (
     <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
       <div className="pagina flex flex-col gap-4 pt-1">
-        <CabecalhoTs titulo="Confirmações" sub={`${pendentes.length} pendentes · leva uns 2 min · o que não for confirmado em 7 dias fica como sem classificação, sem cobrança`} papel={papel} />
+        <CabecalhoTs titulo="Confirmações" sub={`${plural(pendentes.length, 'pendente', 'pendentes')} · leva uns 2 min · o que não for confirmado em 7 dias fica como sem classificação, sem cobrança`} papel={papel} />
         <div className={cn('grid items-start gap-4', gestor && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
           <div data-pilha className="flex min-w-0 flex-col gap-4">
             {dias.map((dia) => {
@@ -128,8 +129,8 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
             )}
             {marcados.length > 0 && (
               <div className="bg-surface shadow-painel sticky bottom-3 flex items-center gap-3 rounded-full py-2 pr-2 pl-4 text-sm">
-                <span className="flex-1">{marcados.length} marcados com a sugestão</span>
-                <Button size="sm" className="rounded-full" onClick={() => executar(() => repos.itensConfirmacao.confirmarLote(marcados.map((m) => m.id)), { sucesso: `${marcados.length} confirmados` })}>
+                <span className="flex-1">{plural(marcados.length, 'marcado', 'marcados')} com a sugestão</span>
+                <Button size="sm" className="rounded-full" onClick={() => executar(() => repos.itensConfirmacao.confirmarLote(marcados.map((m) => m.id)), { sucesso: `${plural(marcados.length, 'confirmado', 'confirmados')}` })}>
                   <CheckIcon /> Confirmar tudo marcado
                 </Button>
               </div>

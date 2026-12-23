@@ -15,6 +15,7 @@ import { useVariaveisContratante } from './ModuloBpo'
 import { rotuloBola, slaDe } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia, siglaDe } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 type Aba = 'inicio' | 'fila' | 'aprovacoes' | 'relatorios' | 'volume' | 'conversa'
 const rotuloPapel = (p: string) => (p === 'responsavel_tecnico' ? 'responsável técnico' : p === 'socio' ? 'sócio' : 'equipe')
@@ -147,7 +148,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                   {rt && pendentesRt.length > 0 && (
                     <button type="button" className="bg-surface shadow-cartao flex cursor-pointer items-center gap-3 rounded-cartao p-4 text-left text-sm" onClick={() => setAba('aprovacoes')}>
                       <span className="flex-1">
-                        {pendentesRt.length} revisão(ões) esperando o seu “pode transmitir”
+                        {plural(pendentesRt.length, 'revisão', 'revisões')} esperando o seu “pode transmitir”
                         <span className="text-muted-foreground block text-xs">{pendentesRt.map((f) => `${f.texto} até ${quando(f.prazo_legal ?? f.prazo)}`).join(' · ')}</span>
                       </span>
                       <Badge variant="destaque">revisar</Badge>

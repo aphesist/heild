@@ -17,6 +17,7 @@ import { cnpjValido, formatarCnpj } from '@/servicos/cadastros'
 import { Ajuste, GavetaAjustes, GrupoAjustes } from '../ajustes'
 import { rotuloEstado } from '../anatomia'
 import { checklistPadrao, colAcessos, colCredenciais, colProcessos, type Credencial, type Processo } from './dados'
+import { plural } from '@/lib/plural'
 
 /* ---------- Rótulos ---------- */
 
@@ -63,7 +64,7 @@ export function GavetaCadastrarCnpj({ onFechar }: { onFechar: () => void }) {
       cliente: nome,
       atividade: 'SOC-001',
       inicio: `Cadastrando ${nome} com os dados da Receita.`,
-      etapas: ['Gravando o cadastro com os dados da Receita', 'Criando a primeira versão do perfil', `Ligando ${dados.qsa.length} sócios como pessoas`, 'Deixando o cliente em "aceito"'],
+      etapas: ['Gravando o cadastro com os dados da Receita', 'Criando a primeira versão do perfil', `Ligando ${plural(dados.qsa.length, 'sócio', 'sócios')} como pessoas`, 'Deixando o cliente em "aceito"'],
       seg: 0.8,
       texto: `${nome} cadastrado em “aceito”, com a primeira versão do perfil (${rotuloRegime[regime]}, ${dados.endereco.uf}) e os sócios na ficha. A trilha de implantação começa quando o Gestor mudar para “em implantação”.`,
       aviso: `${nome} cadastrado`,
@@ -226,7 +227,7 @@ registrarExecutor('cliente.versionar_perfil', (acao, { loja, quem }) => {
       const lista = (banco.ler('registro_tela').find((r) => r.id === 's02:divergencias-resolvidas')?.valor as string[] | undefined) ?? []
       repos.telas.lembrar('s02:divergencias-resolvidas', [...lista, String(acao.divergenciaId)])
     }
-    loja.toast(`Perfil versionado a partir de ${ddmm(vigencia)}. ${futuras.length ? `${futuras.length} obrigações futuras regeradas.` : 'Calendário conferido: nada a regerar.'}`, { modulo: 'painel', aba: 'obrigacoes', cliente: clienteId }, 'Ver obrigações')
+    loja.toast(`Perfil versionado a partir de ${ddmm(vigencia)}. ${futuras.length ? `${plural(futuras.length, 'obrigação futura regerada', 'obrigações futuras regeradas')}.` : 'Calendário conferido: nada a regerar.'}`, { modulo: 'painel', aba: 'obrigacoes', cliente: clienteId }, 'Ver obrigações')
   } catch (e) {
     loja.toastErro(erroTexto(e))
   }
@@ -352,11 +353,7 @@ export function GavetaRegistrarA3({ cliente, onFechar }: { cliente: Cliente; onF
       acao="Registrar"
       acaoDesabilitada={!ok || !titular.trim()}
       onAcao={() => {
-        const c = colCredenciais.criar({ cliente_id: cliente.id, tipo, titular: titular.trim(), validade, servicos: usos.split(',').map((x) => x.trim()).filter(Boolean), situacao: 'valido', sem_arquivo: true, trilha: [{ quando: new Date().toISOString(), quem: usuario.nome, uso: 'registro do certificado (sem arquivo)' }] }, { texto: `${usuario.nome} registrou ${tipo} de ${cliente.nome} (validade ${ddmm(validade)})` })
-        loja.toastDesfazer(`${tipo} registrado até ${ddmm(validade)}/${validade.slice(0, 4)}.`, () => {
-          const lista = colCredenciais.listar().filter((x) => x.id !== c.id)
-          repos.telas.lembrar('s02:credenciais', lista)
-        })
+        loja.fazerComDesfazer(`${tipo} registrado até ${ddmm(validade)}/${validade.slice(0, 4)}.`, () => colCredenciais.criar({ cliente_id: cliente.id, tipo, titular: titular.trim(), validade, servicos: usos.split(',').map((x) => x.trim()).filter(Boolean), situacao: 'valido', sem_arquivo: true, trilha: [{ quando: new Date().toISOString(), quem: usuario.nome, uso: 'registro do certificado (sem arquivo)' }] }, { texto: `${usuario.nome} registrou ${tipo} de ${cliente.nome} (validade ${ddmm(validade)})` }))
         onFechar()
       }}
     >
@@ -393,7 +390,7 @@ export function GavetaAbrirProcesso({ cliente, onFechar }: { cliente: Cliente; o
       onAcao={() => {
         const t = repos.tarefas.criar({ cliente_id: cliente.id, setor_id: 'societario', atividade_id: tipo === 'abertura' ? 'SOC-025' : tipo === 'alteração' ? 'SOC-027' : tipo === 'baixa' ? 'SOC-030' : tipo === 'fiscalização' ? 'C2-21' : 'SOC-032', titulo: `${titulo.trim()} · ${orgao}`, origem: 'pessoa', quem_conclui: 'pessoa', status: 'em_andamento', status_desde: new Date().toISOString(), prioridade: 'normal', checklist: itens.map((item) => ({ item, feito: false })), risco: false, responsavel_tipo: 'usuario', responsavel_id: usuario.id, extras: { responsavel_nome: usuario.nome, responsavel_tipo_tela: 'pessoa' } }, { texto: `${usuario.nome} abriu o processo ${titulo.trim()} (${orgao})` })
         colProcessos.criar({ cliente_id: cliente.id, orgao, tipo, titulo: titulo.trim(), uf, etapa: 'aberto', situacao: 'andamento', checklist: itens.map((item) => ({ item, feito: false })), andamentos: [{ quando: new Date().toISOString(), texto: 'Processo aberto', por: usuario.nome }], tarefa_id: t.id }, { texto: `Processo de ${tipo} aberto: ${titulo.trim()}` })
-        loja.toast(`Processo aberto com ${itens.length} passos e a tarefa no Societário.`)
+        loja.toast(`Processo aberto com ${plural(itens.length, 'passo', 'passos')} e a tarefa no Societário.`)
         onFechar()
       }}
     >
@@ -553,7 +550,7 @@ export function GavetaFundir({ cliente, onFechar }: { cliente: Cliente; onFechar
           conversas.forEach((c) => repos.conversas.atualizar(c.id, { cliente_id: cliente.id }, { ferramenta: 'cliente.fundir' }))
           loja.documentos.filter((d) => d.clienteId === alvo.id).forEach((d) => loja.ajustarDocumento(d.id, { clienteId: cliente.id }))
           repos.clientes.atualizar(alvo.id, { fundido_em: cliente.id, arquivado_em: new Date().toISOString() }, { ferramenta: 'cliente.fundir', texto: `${usuario.nome} fundiu ${alvo.nome} em ${cliente.nome}` })
-          loja.toast(`${alvo.nome} fundido: ${tarefas.length} tarefas e ${conversas.length} conversas agora em ${cliente.nome}.`)
+          loja.toast(`${alvo.nome} fundido: ${plural(tarefas.length, 'tarefa', 'tarefas')} e ${plural(conversas.length, 'conversa', 'conversas')} agora em ${cliente.nome}.`)
           onFechar()
         } catch (e) {
           loja.toastErro(erroTexto(e))
@@ -563,7 +560,7 @@ export function GavetaFundir({ cliente, onFechar }: { cliente: Cliente; onFechar
       <Campo rotulo="Cadastro duplicado">{(id) => <CampoEscolha id={id} valor={outro} onMudar={setOutro} opcoes={clientes.map((c) => ({ valor: c.id, rotulo: `${c.codigo} - ${c.nome}` }))} />}</Campo>
       {alvo && (
         <p className="text-muted-foreground text-sm">
-          {repos.tarefas.listar((t) => t.cliente_id === alvo.id).length} tarefas e {repos.conversas.listar((c) => c.cliente_id === alvo.id).length} conversas vão para {cliente.nome}.
+          {plural(repos.tarefas.listar((t) => t.cliente_id === alvo.id).length, 'tarefa', 'tarefas')} e {plural(repos.conversas.listar((c) => c.cliente_id === alvo.id).length, 'conversa', 'conversas')} vão para {cliente.nome}.
         </p>
       )}
     </GavetaFormulario>

@@ -44,7 +44,7 @@ export function ConciliacaoTela() {
   const porRegra = conciliados.filter((l) => l.regra_id).length
   const categorias = fin.categorias.filter((c) => c.ativa).map((c) => c.nome)
   const vencidas = fin.contasBancarias.filter((c) => c.situacao === 'consentimento_vencido' || (c.consentimento_ate && diasEntre(HOJE, c.consentimento_ate) <= 30))
-  const nomeConta = (id: string) => fin.contasBancarias.find((c) => c.id === id)?.nome ?? id
+  const nomeConta = (id: string) => fin.contasBancarias.find((c) => c.id === id)?.nome ?? 'conta removida'
 
   const confirmarUm = (l: Lancamento, categoria: string, texto?: string) => {
     executar(() => {
@@ -101,7 +101,7 @@ export function ConciliacaoTela() {
       {vencidas.slice(0, 2).map((c) => (
         <Nota key={c.id} tom="alerta">
           <WarningIcon className="text-warning mr-1 inline size-4" weight="fill" />
-          {c.situacao === 'consentimento_vencido' ? `${c.nome}: o consentimento do Open Finance venceu em ${dataCurta(c.consentimento_ate)}; o extrato parou de chegar.` : `${c.nome}: o consentimento vence em ${dataCurta(c.consentimento_ate)} (${diasEntre(HOJE, c.consentimento_ate!)} dias).`}{' '}
+          {c.situacao === 'consentimento_vencido' ? `${c.nome}: o consentimento do Open Finance venceu em ${dataCurta(c.consentimento_ate)}; o extrato parou de chegar.` : `${c.nome}: o consentimento vence em ${dataCurta(c.consentimento_ate)} (${plural(diasEntre(HOJE, c.consentimento_ate!), 'dia', 'dias')}).`}{' '}
           {podeConectar && (
             <Button size="sm" variant="outline" className="ml-1 rounded-full" onClick={() => setModal({ tipo: 'renovar', conta: c.id })}>
               Renovar consentimento

@@ -18,6 +18,7 @@ import { BotaoNivel, Rotulo, SeloFase, Vazio } from './s03/pecas'
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { IconeSituacao, Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { plural } from '@/lib/plural'
 
 /**
  * Consultoria e Reforma (03, 6.7; 02, 10; 07; mapa S03-T03): perguntas técnicas
@@ -115,7 +116,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
       inicio: 'Vou percorrer a base legal e montar o rascunho com as citações conferidas.',
       etapas: ['Classificando a pergunta', 'Buscando na base legal (versão de hoje)', 'Conferindo citações e vigência', 'Escrevendo com a data de referência'],
       seg: 1.1,
-      fim: r.abstencao ? { texto: r.abstencao, aviso: `Consultor sem base para: ${q.pergunta}` } : { texto: `Rascunho pronto para “${q.pergunta}”, com ${r.paragrafos.filter((x) => x.fonte && x.fonte !== 'calculo').length} citação(ões). O que não tem suporte está marcado para você revisar.`, aviso: `Rascunho de parecer pronto · ${cliente.nome}` },
+      fim: r.abstencao ? { texto: r.abstencao, aviso: `Consultor sem base para: ${q.pergunta}` } : { texto: `Rascunho pronto para “${q.pergunta}”, com ${plural(r.paragrafos.filter((x) => x.fonte && x.fonte !== 'calculo').length, 'citação', 'citações')}. O que não tem suporte está marcado para você revisar.`, aviso: `Rascunho de parecer pronto · ${cliente.nome}` },
     })
     window.setTimeout(() => {
       if (r.abstencao) setAbst((x) => ({ ...x, [q.id]: r.abstencao! }))
@@ -202,7 +203,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
           )
         })}
       </ul>
-      {avulsos.length > 0 && <span className="sr-only">{avulsos.length} avulsos</span>}
+      {avulsos.length > 0 && <span className="sr-only">{plural(avulsos.length, 'avulso', 'avulsos')}</span>}
       <Aprendizado acao="consultoria.parecer.enviar" />
       {q && <EditorParecer pergunta={q} cliente={cliente} onFechar={() => setEditar(null)} />}
     </div>
@@ -227,14 +228,14 @@ function EditorParecer({ pergunta, cliente, onFechar }: { pergunta: PerguntaS03 
       acao="Salvar revisão"
       onAcao={() => {
         atualizar((x) => ({ ...x, perguntas: { ...x.perguntas, [pergunta.id]: { ...x.perguntas[pergunta.id], status: 'revisada', rascunho: pars } } }))
-        loja.registrar(usuario.nome, `Revisou o rascunho do parecer “${pergunta.pergunta}” · ${cliente.nome} (${semSuporte.length} afirmação(ões) sem suporte)`)
-        loja.toast(semSuporte.length ? `Revisão salva com ${semSuporte.length} afirmação(ões) sem suporte destacada(s).` : 'Revisão salva. Pronto para enviar com aprovação.')
+        loja.registrar(usuario.nome, `Revisou o rascunho do parecer “${pergunta.pergunta}” · ${cliente.nome} (${plural(semSuporte.length, 'afirmação', 'afirmações')} sem suporte)`)
+        loja.toast(semSuporte.length ? `Revisão salva com ${plural(semSuporte.length, 'afirmação sem suporte destacada', 'afirmações sem suporte destacadas')}.` : 'Revisão salva. Pronto para enviar com aprovação.')
         onFechar()
       }}
     >
       {semSuporte.length > 0 && (
         <p className="bg-warning/12 flex items-center gap-2 rounded-sm px-3 py-2 text-xs">
-          <WarningIcon weight="fill" className="text-warning size-4" /> {semSuporte.length} afirmação(ões) sem suporte. Cite uma norma ou um cálculo, ou reescreva.
+          <WarningIcon weight="fill" className="text-warning size-4" /> {plural(semSuporte.length, 'afirmação', 'afirmações')} sem suporte. Cite uma norma ou um cálculo, ou reescreva.
         </p>
       )}
       {pars.map((par, i) => {
@@ -280,7 +281,7 @@ function PareceresBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
         <Linha
           key={p.id}
           titulo={p.titulo}
-          detalhe={`${p.data} · ${p.base} · v${p.versao} · ${p.citacoes} citações`}
+          detalhe={`${p.data} · ${p.base} · v${p.versao} · ${plural(p.citacoes, 'citação', 'citações')}`}
           fim={
             <Button size="sm" variant="ghost" onClick={() => reaproveitar(p.titulo)}>
               Modelo

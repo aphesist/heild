@@ -122,10 +122,11 @@ export function DocumentosDaAba({ itens: fixos, compacto, limite }: { itens: Doc
     })
   const forcar = (d: Linha) => {
     if (!d.doc) return
-    const antes = d.doc.forcarVisivel
-    loja.ajustarDocumento(d.doc.id, { forcarVisivel: !d.visivelNoApp, dados: { ...d.doc.dados, forcado_por: usuario.nome } })
-    loja.registrar(usuario.nome, `Forçou ${d.nome} como ${d.visivelNoApp ? 'oculto' : 'visível'} no app (${ctx.cliente})`)
-    loja.toastDesfazer(`${d.nome}: agora ${d.visivelNoApp ? 'oculto' : 'visível'} no app. Registrado em seu nome.`, () => loja.ajustarDocumento(d.doc!.id, { forcarVisivel: antes }))
+    const { doc } = d
+    loja.fazerComDesfazer(`${d.nome}: agora ${d.visivelNoApp ? 'oculto' : 'visível'} no app. Registrado em seu nome.`, () => {
+      loja.ajustarDocumento(doc.id, { forcarVisivel: !d.visivelNoApp, dados: { ...doc.dados, forcado_por: usuario.nome } })
+      loja.registrar(usuario.nome, `Forçou ${d.nome} como ${d.visivelNoApp ? 'oculto' : 'visível'} no app (${ctx.cliente})`)
+    })
   }
   const acoes = (d: Linha): AcaoMenu[] => [
     { rotulo: 'Abrir no visualizador', onSelecionar: () => abrir(d) },

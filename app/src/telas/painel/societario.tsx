@@ -53,6 +53,7 @@ import {
 import { GavetaAbrirProcesso, GavetaCadastrarCnpj, GavetaCorrigir, GavetaFundir, GavetaMudarEstado, GavetaPedirAcesso, GavetaProcesso, GavetaRegistrarA3, GavetaVersionar, rotuloRegime, useAbrirComunicacao, useGatilhoCertificados } from './societario/gavetas'
 import { Dias, IconeSituacao, Linha, Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { plural } from '@/lib/plural'
 
 /**
  * Clientes e Societário (03, 6.1; S02-T02): a base de tudo. Ficha com versões,
@@ -323,7 +324,7 @@ function Acessos({ t }: { t: TamanhoWidget }) {
             <td className="py-1.5 pr-2">{a.orgao}</td>
             <td className="text-muted-foreground py-1.5 pr-2">{a.servico}</td>
             <td className="py-1.5 pr-2 tabular-nums">{a.validade}</td>
-            <td className="py-1.5 text-xs">{a.situacao === 'pedida' ? `pedida · ${a.cobrancas ?? 0} cobranças` : a.situacao}</td>
+            <td className="py-1.5 text-xs">{a.situacao === 'pedida' ? `pedida · ${plural(a.cobrancas ?? 0, 'cobrança', 'cobranças')}` : a.situacao}</td>
           </tr>
         ))}
       </Tabela>
@@ -575,7 +576,7 @@ function Processos({ t }: { t: TamanhoWidget }) {
                   <span className="block text-sm">{p.titulo}</span>
                   <span className="text-muted-foreground block text-xs">
                     {p.orgao} · {p.etapa}
-                    {p.prazo ? ` · ${p.prazo}` : ''} · {feitos}/{p.checklist.length} passos
+                    {p.prazo ? ` · ${p.prazo}` : ''} · {feitos}/{plural(p.checklist.length, 'passo', 'passos')}
                   </span>
                 </span>
               </button>
@@ -638,7 +639,7 @@ function Comunicacoes() {
                   {c.tipo} · {c.tribunal}
                 </span>
                 <span className="text-muted-foreground block text-xs">
-                  {c.processo} · {c.aberta_em ? `ciência em ${new Date(c.aberta_em).toLocaleDateString('pt-BR')} por ${c.aberta_por}` : `ciência tácita em ${ddmm(c.prazo_ciencia)} (${dias(c.prazo_ciencia)} dias)`}
+                  {c.processo} · {c.aberta_em ? `ciência em ${new Date(c.aberta_em).toLocaleDateString('pt-BR')} por ${c.aberta_por}` : `ciência tácita em ${ddmm(c.prazo_ciencia)} (${plural(dias(c.prazo_ciencia), 'dia', 'dias')})`}
                 </span>
               </span>
               {!c.aberta_em && podeSoc && (
@@ -774,7 +775,7 @@ function AppDoCliente({ t }: { t: TamanhoWidget }) {
         )}
         {gestor && (
           <Button size="sm" variant="ghost" className="h-7 rounded-full" onClick={() => fluxos.fichaCliente(cliente.id)}>
-            Serviços extras ({servicosExtras} ativos)
+            Serviços extras ({plural(servicosExtras, 'ativo', 'ativos')})
           </Button>
         )}
       </div>
@@ -917,7 +918,7 @@ const repetidos: DefWidget = {
 function CertificadosCarteira() {
   const lista = useColecao<Credencial>('credenciais', credenciaisSemente)
   const clientes = useTabela('cliente')
-  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? id
+  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? 'cliente fora da lista'
   const ordenados = [...lista].sort((a, b) => a.validade.localeCompare(b.validade))
   if (!ordenados.length) return <VazioWidget>Nenhum certificado digital na carteira. Eles entram pela ficha de cada cliente.</VazioWidget>
   return (
@@ -942,11 +943,11 @@ function ReguaCertificados() {
       onClick={() =>
         trabalhar({
           setor: 'societario',
-          titulo: `Régua de ${lista.length} certificados`,
+          titulo: `Régua de ${plural(lista.length, 'certificado', 'certificados')}`,
           atividade: 'SOC-009',
           etapas: ['Separando os certificados que vencem em 60 dias', 'Preparando um pedido por cliente'],
-          texto: `Preparei a régua de renovação para ${lista.length} clientes, um pedido por cliente pelo app.`,
-          cartao: { acao: { tipo: 'societario.regua_certificados', ids: lista.map((c) => c.id) }, resumo: `Régua de renovação · ${lista.length} certificados`, argumentos: [['Certificados', String(lista.length)]] },
+          texto: `Preparei a régua de renovação para ${plural(lista.length, 'cliente', 'clientes')}, um pedido por cliente pelo app.`,
+          cartao: { acao: { tipo: 'societario.regua_certificados', ids: lista.map((c) => c.id) }, resumo: `Régua de renovação · ${plural(lista.length, 'certificado', 'certificados')}`, argumentos: [['Certificados', String(lista.length)]] },
         })
       }
     >
@@ -958,7 +959,7 @@ function ReguaCertificados() {
 registrarExecutor('societario.regua_certificados', (acao, { loja, quem }) => {
   const ids = acao.ids as string[]
   ids.forEach((id) => colCredenciais.atualizar(id, { situacao: 'pedido_ao_cliente' }, { texto: `${quem} aprovou a régua de renovação do certificado` }))
-  loja.toast(`Régua ligada para ${ids.length} certificados: cada cliente recebe o pedido no app.`)
+  loja.toast(`Régua ligada para ${plural(ids.length, 'certificado', 'certificados')}: cada cliente recebe o pedido no app.`)
 })
 
 const certificadosCarteira: DefWidget = {
@@ -1034,7 +1035,7 @@ const estadosCarteira: DefWidget = {
 function AcessosCarteira() {
   const lista = useColecao<AcessoOrgao>('acessos', acessosSemente, (a) => a.situacao !== 'confirmada')
   const clientes = useTabela('cliente')
-  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? id
+  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? 'cliente fora da lista'
   if (!lista.length) return <EstadoVazio compacto titulo="Nenhum acesso pendente" descricao="Todas as procurações e senhas da carteira estão confirmadas." />
   return (
     <Tabela colunas={[{ rotulo: 'Cliente' }, { rotulo: 'Acesso' }, { rotulo: 'Parado há', direita: true }, { rotulo: 'Cobranças', direita: true }]} minimo={420}>
@@ -1044,7 +1045,7 @@ function AcessosCarteira() {
           <td className="text-muted-foreground py-1.5 pr-2">
             {a.orgao} · {a.servico}
           </td>
-          <td className="py-1.5 pr-2 text-right tabular-nums">{a.pedida_em ? `${diasEntre(a.pedida_em, HOJE_DEMO)} dias` : '—'}</td>
+          <td className="py-1.5 pr-2 text-right tabular-nums">{a.pedida_em ? `${plural(diasEntre(a.pedida_em, HOJE_DEMO), 'dia', 'dias')}` : '—'}</td>
           <td className="py-1.5 text-right tabular-nums">{a.cobrancas ?? 0}</td>
         </tr>
       ))}
@@ -1065,11 +1066,11 @@ function LotePedirAcessos() {
       onClick={() =>
         trabalhar({
           setor: 'gestao_atendimento',
-          titulo: `Pedir ${lista.length} autorizações paradas`,
+          titulo: `Pedir ${plural(lista.length, 'autorização parada', 'autorizações paradas')}`,
           atividade: 'SOC-014',
           etapas: ['Separando os clientes parados em SOC-014 e SOC-011', 'Escrevendo o passo a passo de cada órgão'],
-          texto: `Preparei ${lista.length} pedidos, um por cliente, com o passo a passo do órgão. Aprove para eu mandar pelo app.`,
-          cartao: { acao: { tipo: 'societario.pedir_acessos_lote', ids: lista.map((a) => a.id) }, resumo: `Pedir ${lista.length} autorizações de acesso`, argumentos: [['Clientes', String(new Set(lista.map((a) => a.cliente_id)).size)]] },
+          texto: `Preparei ${plural(lista.length, 'pedido', 'pedidos')}, um por cliente, com o passo a passo do órgão. Aprove para eu mandar pelo app.`,
+          cartao: { acao: { tipo: 'societario.pedir_acessos_lote', ids: lista.map((a) => a.id) }, resumo: `Pedir ${plural(lista.length, 'autorização', 'autorizações')} de acesso`, argumentos: [['Clientes', String(new Set(lista.map((a) => a.cliente_id)).size)]] },
         })
       }
     >
@@ -1084,7 +1085,7 @@ registrarExecutor('societario.pedir_acessos_lote', (acao, { loja, quem }) => {
     const a = colAcessos.obter(id)
     if (a) colAcessos.atualizar(id, { situacao: 'pedida', pedida_em: a.pedida_em ?? HOJE_DEMO, cobrancas: (a.cobrancas ?? 0) + 1 }, { texto: `${quem} aprovou o pedido de ${a.servico} (lote)` })
   })
-  loja.toast(`${ids.length} pedidos de autorização enviados pelo app, com o passo a passo.`)
+  loja.toast(`${plural(ids.length, 'pedido', 'pedidos')} de autorização enviados pelo app, com o passo a passo.`)
 })
 
 const acessosCarteira: DefWidget = {
@@ -1101,7 +1102,7 @@ const acessosCarteira: DefWidget = {
 function LicencasCarteira() {
   const lista = useColecao<Licenca>('licencas', licencasSemente)
   const clientes = useTabela('cliente')
-  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? id
+  const nome = (id: string) => clientes.find((c) => c.id === id)?.nome ?? 'cliente fora da lista'
   const ordenadas = useMemo(() => [...lista].sort((a, b) => a.validade.localeCompare(b.validade)), [lista])
   if (!ordenadas.length) return <VazioWidget>Nenhuma licença com validade na carteira. Elas entram pela ficha de cada cliente.</VazioWidget>
   return (

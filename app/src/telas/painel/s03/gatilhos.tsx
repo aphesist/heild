@@ -5,6 +5,7 @@ import { definirEstadoConector, useEstadoConector } from '@/dados/conectores'
 import { brl, COMPETENCIA, ddmm, fiscalS03, HOJE, perfilS03, somarDias } from '@/dados/painel-s03'
 import { usePostarS03 } from './cartoes'
 import { chaveContabil, chaveFiscal, contabilVazio, fiscalVazio, gravarEstado, hojeCurto } from './estado'
+import { plural } from '@/lib/plural'
 
 /**
  * Cada botão dispara o que no produto viria de um evento ou de um job (02, 7.1
@@ -81,7 +82,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
 
   const jobPgdas = () => {
     const simples = clientes.filter((c) => c.regime === 'Simples Nacional')
-    loja.iniciarTrabalho({ id: `s03-gatilho-pgdas-${Date.now()}`, integrante: 'i-fiscal', setor: 'fiscal', titulo: 'PGDAS-D da carteira (job do dia 8)', inicio: `Vou apurar o PGDAS-D de ${COMPETENCIA} de ${simples.length} clientes do Simples.`, etapas: ['Somando as notas de saída de cada cliente', 'Segregando por anexo e calculando o fator R', 'Separando quem tem pendência'], seg: 1.1, fim: { texto: `PGDAS-D de ${COMPETENCIA} apurado para ${simples.length} clientes. Os prontos estão no lote da carteira (aba Fiscal sem cliente); os de fora, com o motivo.`, aviso: `PGDAS-D da carteira apurado (${simples.length} clientes)`, cartoes: [] } })
+    loja.iniciarTrabalho({ id: `s03-gatilho-pgdas-${Date.now()}`, integrante: 'i-fiscal', setor: 'fiscal', titulo: 'PGDAS-D da carteira (job do dia 8)', inicio: `Vou apurar o PGDAS-D de ${COMPETENCIA} de ${plural(simples.length, 'cliente', 'clientes')} do Simples.`, etapas: ['Somando as notas de saída de cada cliente', 'Segregando por anexo e calculando o fator R', 'Separando quem tem pendência'], seg: 1.1, fim: { texto: `PGDAS-D de ${COMPETENCIA} apurado para ${plural(simples.length, 'cliente', 'clientes')}. Os prontos estão no lote da carteira (aba Fiscal sem cliente); os de fora, com o motivo.`, aviso: `PGDAS-D da carteira apurado (${plural(simples.length, 'cliente', 'clientes')})`, cartoes: [] } })
     feito()
   }
 

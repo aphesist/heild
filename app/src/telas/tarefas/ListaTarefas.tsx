@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { semQuebrarCodigo, TextoLinha } from '@/components/compostos/texto-linha'
+import { semQuebrarCodigo, TextoLinha, temDado } from '@/components/compostos/texto-linha'
 import { Calendario, isoDeDiaMes } from '@/components/compostos/calendario'
 import { rotuloStatus, statusFinal } from '@/components/compostos/rotulos'
 import { BarraLote, CaixaSelecao, Celula, GrupoColunas, LinhaColunas, ListaColunas, type ColunaLista, EstadoVazio, Quadro, useAcao, useConfirmar, useSelecao, type ColunaQuadro } from '@/components/kit'
@@ -230,10 +230,13 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
           </span>
           <TextoLinha className="text-muted-foreground text-xs">
             {cliente ? `${cliente} · ` : ''}
-            <span className="@4xl:hidden">
+            {/* Sem a coluna de prazo (`media`), o prazo mora aqui em qualquer largura. */}
+            <span className={cn(!media && '@4xl:hidden')}>
               {semQuebrarCodigo(t.atividade_id)} · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
+              {t.prazo_legal && t.prazo_legal !== prazoE(t) ? ` · legal ${diaMes(t.prazo_legal)}` : ''}
             </span>
-            {t.competencia ? <span className="hidden @4xl:inline">competência {t.competencia}</span> : null}
+            {/* Na linha estreita, a competência só sai se o título já a diz. */}
+            {t.competencia ? <span className={cn(t.titulo.includes(t.competencia) && 'hidden @4xl:inline')}>{media ? ' · ' : <span className="@4xl:hidden"> · </span>}competência {t.competencia}</span> : null}
           </TextoLinha>
         </button>
         {!media && (
@@ -348,13 +351,12 @@ export function PorResponsavel({ tarefas, setor, gere }: { tarefas: TarefaE[]; s
             if (!t || coluna === 'sem') return
             const [tipo, ref] = coluna.split(':')
             const r = tipo === 'integrante' ? { tipo: 'integrante' as const, id: `i-${ref}`, nome: aparencia({ setor: ref as SetorIntegrante }).nome, setor: ref as SetorIntegrante } : { tipo: 'pessoa' as const, id: ref, nome: repos.usuarios.obter(ref)?.nome ?? ref }
-            const antes = repos.tarefas.obter(id)
-            executar(() => acoesTarefa.reatribuir(id, r), { sucesso: `${t.atividade_id} passou para ${r.nome}`, desfazer: () => antes && repos.tarefas.reverter(antes) })
+            executar(() => acoesTarefa.reatribuir(id, r), { sucesso: `${t.atividade_id} passou para ${r.nome}`, desfazer: true })
             void loja
           }}
           render={(t) => (
             <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="bg-card flex w-full cursor-pointer flex-col gap-1 rounded-md border px-2.5 py-2 text-left text-xs">
-              <span className="line-clamp-2 text-sm">{t.titulo}</span>
+              <span className={cn('text-sm', !temDado(t.titulo) && 'line-clamp-2')} title={t.titulo}>{t.titulo}</span>
               <span className="text-muted-foreground flex items-center gap-1">
                 <span className="font-mono">{t.atividade_id}</span> · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
                 <span className="ml-auto">

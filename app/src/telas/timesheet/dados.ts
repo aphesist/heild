@@ -152,8 +152,8 @@ export function useTimesheet() {
   const telas = useTabela('registro_tela')
   const papel: PapelTs = permissoes.papelTimesheet
   return useMemo(() => {
-    const nomeCliente = (id?: string | null) => (id ? (clientes.find((c) => c.id === id)?.nome ?? id) : 'interno')
-    const nomeUsuario = (id?: string | null) => (id ? (usuarios.find((u) => u.id === id)?.nome ?? id) : '—')
+    const nomeCliente = (id?: string | null) => (id ? (clientes.find((c) => c.id === id)?.nome ?? 'cliente fora da lista') : 'interno')
+    const nomeUsuario = (id?: string | null) => (id ? (usuarios.find((u) => u.id === id)?.nome ?? 'conta removida') : '—')
     const custoAtual = [...custos].sort((a, b) => a.criado_em.localeCompare(b.criado_em)).at(-1)
     const tarefa = (id?: string | null) => (id ? tarefas.find((t) => t.id === id) : undefined)
     /** C2-25: horas de serviço extra (a tarefa marcada como extra na ficha, S04). */

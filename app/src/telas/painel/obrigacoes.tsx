@@ -43,6 +43,7 @@ import { SeloStatusObrigacao } from './obrigacoes-setor'
 import { FeitoPor } from './anatomia'
 import { Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { plural } from '@/lib/plural'
 
 /**
  * Obrigações e Prazos (03, 6.2 e ad. "Obrigações dinâmica por setor", 14/11):
@@ -359,7 +360,7 @@ function useGerarCalendario() {
   return (competencia: string, clienteId?: string) => {
     const perfis = perfisDaFoto({ cliente: clientes, versao_perfil: versoes }).filter((p) => !clienteId || p.clienteId === clienteId)
     const plano = planejarCalendario(competencia, perfis, regras, tarefas)
-    const alvo = clienteId ? (clientes.find((c) => c.id === clienteId)?.nome ?? '') : `${perfis.length} clientes`
+    const alvo = clienteId ? (clientes.find((c) => c.id === clienteId)?.nome ?? '') : `${plural(perfis.length, 'cliente', 'clientes')}`
     if (!plano.length) {
       loja.toast(`Nada a gerar: o calendário de ${competencia} de ${alvo} já está completo.`)
       return
@@ -372,9 +373,9 @@ function useGerarCalendario() {
       clienteId,
       atividade: 'FIS-001',
       inicio: `Gerando o calendário de ${competencia} de ${alvo}: cruzo o perfil vigente com as regras e crio uma tarefa por obrigação, no setor dono.`,
-      etapas: ['Lendo o perfil vigente de cada cliente', 'Cruzando com as regras de obrigação (federais, estaduais, municipais)', 'Calculando prazo legal e prazo interno (D-2 úteis)', `Criando ${plano.length} tarefas nos setores donos`],
+      etapas: ['Lendo o perfil vigente de cada cliente', 'Cruzando com as regras de obrigação (federais, estaduais, municipais)', 'Calculando prazo legal e prazo interno (D-2 úteis)', `Criando ${plural(plano.length, 'tarefa', 'tarefas')} nos setores donos`],
       seg: 1,
-      texto: `Calendário de ${competencia} gerado para ${alvo}: ${plano.length} obrigações (${porSetor.map(([s, n]) => `${rotuloSetorCurto[s]} ${n}`).join(', ')}). Rodar de novo não duplica nada.`,
+      texto: `Calendário de ${competencia} gerado para ${alvo}: ${plural(plano.length, 'obrigação', 'obrigações')} (${porSetor.map(([s, n]) => `${rotuloSetorCurto[s]} ${n}`).join(', ')}). Rodar de novo não duplica nada.`,
       aviso: `Calendário de ${competencia} gerado`,
       aoTerminar: () => {
         plano.forEach((p) =>
@@ -1037,7 +1038,7 @@ function AcoesCarteira() {
             titulo: `Cobrar ${faltando.length} pré-requisitos da carteira`,
             atividade: 'FIS-046',
             etapas: ['Separando o que falta por cliente', 'Escolhendo o contato de cada assunto', 'Montando a mensagem da régua'],
-            texto: `Preparei ${faltando.length} cobranças, uma por cliente, com o item certo. Aprove para eu enviar.`,
+            texto: `Preparei ${plural(faltando.length, 'cobrança', 'cobranças')}, uma por cliente, com o item certo. Aprove para eu enviar.`,
             cartao: { acao: { tipo: 'obrigacoes.cobrar_lote', itens: faltando.map((i) => ({ id: i.id, cliente: i.cliente, setor: i.setor, falta: i.falta })) }, resumo: `Cobrar ${faltando.length} pré-requisitos`, argumentos: [['Clientes', String(new Set(faltando.map((i) => i.cliente)).size)]] },
           })
         }
@@ -1068,5 +1069,5 @@ registrarExecutor('obrigacoes.cobrar_lote', (acao, { loja, quem }) => {
     if (t && t.status !== 'aguardando_cliente' && t.status !== 'concluida' && t.status !== 'cancelada') repos.tarefas.mudarStatus(i.id, 'aguardando_cliente')
   })
   loja.registrar(quem, `Aprovou a cobrança em lote de ${itens.length} pré-requisitos`)
-  loja.toast(`${itens.length} cobranças enviadas pela régua, cada uma ao contato do assunto.`, { modulo: 'crm', aba: 'conversas' }, 'Ver no CRM')
+  loja.toast(`${plural(itens.length, 'cobrança enviada', 'cobranças enviadas')} pela régua, cada uma ao contato do assunto.`, { modulo: 'crm', aba: 'conversas' }, 'Ver no CRM')
 })

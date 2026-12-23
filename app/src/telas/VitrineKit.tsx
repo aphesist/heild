@@ -16,6 +16,7 @@ import { irParaPagina } from '@/nucleo/rotas'
 import { agora, repos } from '@/nucleo/repositorios'
 import { catalogoServicos, servicos, type Resultado } from '@/servicos'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { plural } from '@/lib/plural'
 
 /**
  * Vitrine viva do kit de interação e dos serviços simulados (#/kit). Tudo
@@ -131,7 +132,7 @@ function QuadroTarefas() {
   ]
   const lote = (status: StatusTarefa) => (ids: string[]) => {
     const antes = ids.map((id) => repos.tarefas.obter(id)!)
-    executar(() => ids.forEach((id) => repos.tarefas.mudarStatus(id, status)), { sucesso: `${ids.length} tarefas atualizadas`, desfazer: () => antes.forEach((a) => repos.tarefas.reverter(a)) })
+    executar(() => ids.forEach((id) => repos.tarefas.mudarStatus(id, status)), { sucesso: `${plural(ids.length, 'tarefa atualizada', 'tarefas atualizadas')}`, desfazer: () => antes.forEach((a) => repos.tarefas.reverter(a)) })
     selecao.limpar()
   }
   return (

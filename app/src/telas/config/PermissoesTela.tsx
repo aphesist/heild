@@ -17,6 +17,9 @@ import { abasInternas, modulosLaterais, type IdModulo } from '../modulos'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Ficha } from './comum-s09'
 
+/** Pessoas na matriz antes do "Ver todas". */
+const TETO_PESSOAS = 15
+
 type Nivel = 'executa' | 'gere' | 'le' | 'nao'
 const rotuloNivel: Record<Nivel, string> = { gere: 'gere', executa: 'executa', le: 'só lê', nao: 'não vê' }
 
@@ -62,6 +65,7 @@ export function PermissoesTela() {
   const { definirVerComo } = useSessao()
   const nav = useNavegacao()
   const [modulo, setModulo] = useState<IdModulo | 'todos'>('painel')
+  const [todas, setTodas] = useState(false)
   const [detalhe, setDetalhe] = useState<{ u: UsuarioCfg; col: (typeof colunas)[number]; c: Celula } | null>(null)
   const extra = { carteira_ligada: escritorio?.carteira_ligada ?? false, modulos: assinatura?.modulos ?? [] }
 
@@ -139,7 +143,7 @@ export function PermissoesTela() {
                   </tr>
                 </thead>
                 <tbody>
-                  {matriz.map(({ u, celulas }) => (
+                  {(todas ? matriz : matriz.slice(0, TETO_PESSOAS)).map(({ u, celulas }) => (
                     <tr key={u.id} className="border-border/70 border-t">
                       <th scope="row" className="bg-surface sticky left-0 z-10 py-2 pr-3 text-left font-normal">
                         <span className="block text-sm">{u.nome}</span>
@@ -186,6 +190,11 @@ export function PermissoesTela() {
               </table>
             </AreaRolagem>
           )}
+          {matriz.length > TETO_PESSOAS && (
+            <Button variant="ghost" size="sm" className="self-start rounded-full" data-leitura-livre onClick={() => setTodas(!todas)}>
+              {todas ? 'Mostrar menos' : `Ver todas (${matriz.length.toLocaleString('pt-BR')})`}
+            </Button>
+          )}
           <p className="text-muted-foreground flex items-start gap-1.5 text-xs">
             <InfoIcon className="mt-0.5 size-3.5 shrink-0" /> “Simular” mostra o sistema com o papel e os setores da pessoa sem trocar de conta; a faixa no topo avisa e tem o botão para sair.
           </p>
@@ -199,7 +208,7 @@ export function PermissoesTela() {
               <li key={r.papel} className="flex flex-col gap-0.5 py-2.5 text-sm sm:grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-4">
                 <span className="font-medium sm:row-span-2">{r.papel}</span>
                 <span className="min-w-0 text-pretty">{r.ve}</span>
-                <span className="text-muted-foreground text-xs sm:col-start-2">Nunca: {r.nunca}</span>
+                {r.nunca !== '—' && <span className="text-muted-foreground text-xs sm:col-start-2">Nunca: {r.nunca}</span>}
               </li>
             ))}
           </ul>

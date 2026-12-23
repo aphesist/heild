@@ -17,6 +17,7 @@ import { Campo, CampoTexto } from '@/components/ui/formulario'
 import { useEscritorio } from '@/nucleo/react'
 import { cn } from '@/lib/utils'
 import { papelExibido, permissoesDe, useSessao } from '@/ambiente/sessao'
+import { plural } from '@/lib/plural'
 
 /**
  * Entrada do painel da equipe (Fundações 2.1): e-mail e senha, verificação em
@@ -59,7 +60,7 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
   const [novaSenha, setNovaSenha] = useState('')
   const [senhaTrocada, setSenhaTrocada] = useState(false)
   /** Mais de um contexto: equipe do BPO com subinquilino (01, 2.5). */
-  const contextos = (u: UsuarioCfg) => (u.vinculos.some((v) => v.setor === 'bpo_financeiro') && (modoBpo || subs.length > 0) ? [{ id: 'mae', nome: escritorio.razaoSocial, sub: 'escritório principal' }, ...subs.map((x) => ({ id: x.id, nome: x.nome, sub: `subinquilino · ${x.clientes} clientes` }))] : [])
+  const contextos = (u: UsuarioCfg) => (u.vinculos.some((v) => v.setor === 'bpo_financeiro') && (modoBpo || subs.length > 0) ? [{ id: 'mae', nome: escritorio.razaoSocial, sub: 'escritório principal' }, ...subs.map((x) => ({ id: x.id, nome: x.nome, sub: `subinquilino · ${plural(x.clientes, 'cliente', 'clientes')}` }))] : [])
   const concluirEntrada = (u: UsuarioCfg) => (contextos(u).length > 1 ? setPasso('contexto') : onEntrar(u.id))
   const conta = usuariosCfg.find((u) => u.email.toLowerCase() === email.trim().toLowerCase())
 

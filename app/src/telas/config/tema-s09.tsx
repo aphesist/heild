@@ -3,6 +3,7 @@ import { type CSSProperties } from 'react'
 import { useSetoresCfg } from '@/ambiente/configuracoes'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { Caixa, TituloBloco } from '@/components/compostos/blocos'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useConfirmar, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -146,11 +147,11 @@ export function ModelosDocumento() {
           <li key={m.id} className="bg-sunken/50 flex flex-col gap-2 rounded-lg p-2.5">
             <span aria-hidden className="flex aspect-[1/0.55] w-full flex-col gap-1 rounded-sm bg-white p-2 text-black shadow-[0_1px_2px_rgba(0,0,0,.12)]">
               <span className="flex items-center gap-1 border-b border-black/10 pb-1 text-[9px]">
-                <strong className="shrink-0 whitespace-nowrap">{tema.sigla}</strong> <span data-corte-livre className="truncate text-black/60">{m.titulo}</span>
+                <strong className="shrink-0 whitespace-nowrap">{tema.sigla}</strong> <TextoLinha className="text-black/60">{m.titulo}</TextoLinha>
               </span>
               <span className="h-1 w-full rounded bg-black/10" />
               <span className="h-1 w-4/5 rounded bg-black/10" />
-              <span data-corte-livre className="mt-auto truncate border-t border-black/10 pt-0.5 text-[8px] text-black/45">{m.rodape}</span>
+              <TextoLinha className="mt-auto border-t border-black/10 pt-0.5 text-[8px] text-black/45">{m.rodape}</TextoLinha>
             </span>
             <span className="text-sm">{m.nome}</span>
             <dl className="flex flex-col gap-1 text-xs">

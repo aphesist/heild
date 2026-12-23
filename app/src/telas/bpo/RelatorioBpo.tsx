@@ -10,6 +10,7 @@ import type { BpoEntrega } from '@/nucleo/modelo/entidades'
 import { useEscritorio, useTabela } from '@/nucleo/react'
 import { brl, dataHora, diasAte, quando, type ContratanteVista, type EmpresaVista } from './dados'
 import { useVariaveisContratante } from './ModuloBpo'
+import { plural } from '@/lib/plural'
 
 /**
  * S08d · O relatório mensal como folha (10, 7.4): o da empresa BPO com a marca
@@ -132,7 +133,7 @@ export function RelatorioEmpresa({ e, entrega, aberto, onFechar, podeFechar, onF
                     <WarningIcon className="text-warning mt-0.5 size-4 shrink-0" weight="fill" /> {m.texto}
                   </li>
                 ))}
-                {e.fila.length > 0 && <li className="text-muted-foreground text-xs">{e.fila.length} pedido(s) em andamento na fila</li>}
+                {e.fila.length > 0 && <li className="text-muted-foreground text-xs">{plural(e.fila.length, 'pedido', 'pedidos')} em andamento na fila</li>}
               </ul>
             )}
           </Secao>
@@ -197,7 +198,7 @@ export function RelatorioContratante({ c, entrega, aberto, onFechar, podeFechar,
           <DialogTitle className="text-lg font-normal">Relatório de {rotuloCompetencia(competencia)} · {c.nome}</DialogTitle>
           <DialogDescription>{enviado ? `Enviado ${dataHora(entrega?.enviado_em)} por ${entrega?.enviado_por}. Sai com a marca de ${c.nome}, nunca com a do BPO.` : 'Rascunho. Sai com a marca do contratante, nunca com a do BPO.'}</DialogDescription>
         </DialogHeader>
-        <Folha estilo={estilo} marca={c.nome} sigla={siglaDe(c.nome)} titulo={`Relatório do mês · ${rotuloCompetencia(competencia)}`} sub={`${c.clientes_finais.length} empresas atendidas · contrato de ${c.contrato.sla_h} h por pedido completo`} rodape="Desvios explicados: do lado de vocês (bola com vocês ou com o cliente final, SLA pausado) ou da equipe. Controles: trilha por contratante, acessos de convidados registrados, lista de suboperadores (LGPD).">
+        <Folha estilo={estilo} marca={c.nome} sigla={siglaDe(c.nome)} titulo={`Relatório do mês · ${rotuloCompetencia(competencia)}`} sub={`${plural(c.clientes_finais.length, 'empresa atendida', 'empresas atendidas')} · contrato de ${c.contrato.sla_h} h por pedido completo`} rodape="Desvios explicados: do lado de vocês (bola com vocês ou com o cliente final, SLA pausado) ou da equipe. Controles: trilha por contratante, acessos de convidados registrados, lista de suboperadores (LGPD).">
           <div className="grid gap-4 sm:grid-cols-2">
             <Secao titulo="SLA">
               <Linha rotulo="No prazo no mês" valor={`${c.sla_mes}%`} tom={c.sla_mes < 90 ? 'erro' : 'ok'} />

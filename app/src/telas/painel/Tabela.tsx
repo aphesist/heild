@@ -4,6 +4,7 @@ import type { Situacao } from '@/dados/painel-abas'
 import { cn } from '@/lib/utils'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /**
  * Tabela compacta dos widgets do Painel: rola de lado e para baixo dentro da caixa quando não cabe.
@@ -68,7 +69,7 @@ export function IconeSituacao({ s, className }: { s: Situacao; className?: strin
 export function Dias({ dias }: { dias: number }) {
   return (
     <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs whitespace-nowrap tabular-nums', dias < 0 ? 'bg-destructive/12 text-foreground' : dias <= 30 ? 'bg-warning/15' : 'bg-sunken text-muted-foreground')}>
-      {dias < 0 ? `vencido há ${-dias} ${dias === -1 ? 'dia' : 'dias'}` : `${dias} dias`}
+      {dias < 0 ? `vencido há ${-dias} ${dias === -1 ? 'dia' : 'dias'}` : `${plural(dias, 'dia', 'dias')}`}
     </span>
   )
 }

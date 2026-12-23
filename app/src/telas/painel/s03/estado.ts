@@ -30,6 +30,8 @@ export interface EstadoFiscal {
   situacaoEm?: string
   intimacoes: Record<string, 'rascunho' | 'aguardando' | 'enviada'>
   resumo?: 'aguardando' | 'enviado'
+  /** O resumo do mês como a pessoa deixou; sem ele, vale o que o integrante escreveu. */
+  resumoTexto?: string
   /** Cartão pendente por chave de ação ("transmitir:<decl>", "guia:<id>"). */
   pendentes: Record<string, string>
   irpf: { etapa?: number; coletados?: number; transmitido?: string }

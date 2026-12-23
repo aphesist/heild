@@ -12,6 +12,7 @@ import { useReenvios, useSaidaEscritorio } from './estado'
 import { prepararReenvio, prepararTermo } from './motor'
 import { Selo, type Tom } from './pecas'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /**
  * Visão "App do cliente" do wireframe: o webapp instalável num aparelho (ou
@@ -125,7 +126,7 @@ function Farol() {
         const abriu = (d.entregas ?? []).some((e) => e.acao === 'visto' || e.acao === 'baixado' || e.acao === 'confirmado')
         const u = uteis(diasDesde(d.quando))
         const tom: Tom = abriu ? 'ok' : u <= 3 ? 'atencao' : 'erro'
-        return { d, tom, rotulo: abriu ? 'abriu' : u <= 3 ? 'no prazo' : `${u} dias úteis sem abrir`, ordem: tom === 'erro' ? 0 : tom === 'atencao' ? 1 : 2 }
+        return { d, tom, rotulo: abriu ? 'abriu' : u <= 3 ? 'no prazo' : `${plural(u, 'dia útil', 'dias úteis')} sem abrir`, ordem: tom === 'erro' ? 0 : tom === 'atencao' ? 1 : 2 }
       })
       .sort((a, b) => a.ordem - b.ordem)
       .slice(0, 6)

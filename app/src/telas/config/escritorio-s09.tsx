@@ -93,8 +93,7 @@ export function CalendarioEscritorio() {
                 aria-label={`Tirar ${f.nome}`}
                 onClick={async () => {
                   if (!(await confirmar({ titulo: `Tirar ${f.nome}?`, descricao: 'O dia volta a contar como útil para prazos internos e para o CRM.', acao: 'Tirar', perigo: true }))) return
-                  setFeriados((xs) => xs.filter((x) => x.id !== f.id))
-                  loja.toastDesfazer(`${f.nome} tirado do calendário.`, () => setFeriados((xs) => [...xs, f]))
+                  loja.fazerComDesfazer(`${f.nome} tirado do calendário.`, () => setFeriados((xs) => xs.filter((x) => x.id !== f.id)))
                 }}
               >
                 <TrashIcon />
@@ -168,7 +167,7 @@ export function SetoresNaoAtendidos() {
                 loja.toast(v ? `${s.rotulo}: obrigações voltam a aparecer.` : `${s.rotulo}: obrigações escondidas (${s.exemplo}).`)
               }}
               rotulo={s.rotulo}
-              detalhe={nao.includes(s.id) ? `não atende · ${s.exemplo} escondidos` : s.exemplo}
+              detalhe={nao.includes(s.id) ? `não atende · ${s.exemplo} fora do calendário` : s.exemplo}
             />
           </li>
         ))}

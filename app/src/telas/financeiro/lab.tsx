@@ -4,6 +4,7 @@ import { useLoja } from '@/ambiente/loja'
 import { banco } from '@/nucleo/banco'
 import { comoAtor, repos } from '@/nucleo/repositorios'
 import { dataCurta, HOJE } from './dominio'
+import { concorda, plural } from '@/lib/plural'
 
 /*
  * S07 no painel Demonstração: o que acontece de fora com o Financeiro (o
@@ -70,7 +71,7 @@ export function LabS07({ onFeito }: { onFeito: () => void }) {
         const contas = banco.ler('conta_pagar').filter((c) => c.extras?.primeiro_aprovador && c.situacao === 'aguardando_aprovacao')
         if (!contas.length) return loja.toast('Nada esperando o segundo sócio.')
         comoAtor(sistema, () => contas.forEach((c) => repos.contasPagar.atualizar(c.id, { situacao: 'agendada', alerta: null, extras: { ...c.extras, segundo_aprovador: 'João Pereira' } }, { ferramenta: 'conta_pagar.aprovar', texto: `João Pereira (segundo sócio) aprovou ${c.fornecedor}; agendada no banco` })))
-        loja.toast(`${contas.length} conta(s) com as duas aprovações: agendadas no banco.`, { modulo: 'financeiro', aba: 'pagar' }, 'Ver')
+        loja.toast(`${plural(contas.length, 'conta', 'contas')} com as duas aprovações: ${concorda(contas.length, 'agendada', 'agendadas')} no banco.`, { modulo: 'financeiro', aba: 'pagar' }, 'Ver')
       },
     ],
   ]

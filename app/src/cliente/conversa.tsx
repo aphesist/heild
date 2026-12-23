@@ -20,6 +20,7 @@ import { prepararResposta } from './motor'
 import { usePendencias, useResponderPendencia, defDoItem } from './pendencias'
 import { Faixa, Folha, Selo, TituloTela, type Tom } from './pecas'
 import { gravarAudio } from './simulados'
+import { plural } from '@/lib/plural'
 
 /**
  * S10-T06 · Conversa (06, 7; 04, 11). Um fio por setor exibido, o mesmo do
@@ -40,7 +41,7 @@ const canalRotulo = { whatsapp: 'por WhatsApp', email: 'por e-mail', app: '' } a
 function pedidoImplicito(texto: string) {
   const t = texto.toLowerCase()
   const n = t.match(/(\d+|dois|duas|três|tres)\s+(funcion|pessoa|empregad)/)
-  if (/contrat(ei|amos|ar)|admit|novo funcion|nova funcion/.test(t)) return { tipo: 'Admissão', campos: { nome: '', cargo: /balconist/.test(t) ? 'Balconista' : '', inicio: '' }, frase: `abrir pedido de admissão${n ? ` (${n[1]} pessoas)` : ''} com estes dados?` }
+  if (/contrat(ei|amos|ar)|admit|novo funcion|nova funcion/.test(t)) return { tipo: 'Admissão', campos: { nome: '', cargo: /balconist/.test(t) ? 'Balconista' : '', inicio: '' }, frase: `abrir pedido de admissão${n ? ` (${plural(Number(n[1]), 'pessoa', 'pessoas')})` : ''} com estes dados?` }
   if (/f[ée]rias/.test(t)) return { tipo: 'Férias', campos: {}, frase: 'abrir pedido de férias?' }
   if (/demit|mandar embora|desligar|rescis/.test(t)) return { tipo: 'Simulado de rescisão', campos: { tipo: /acordo/.test(t) ? 'Acordo (art. 484-A)' : 'Sem justa causa' }, frase: 'pedir um simulado da rescisão antes de decidir?' }
   if (/certid/.test(t)) return { tipo: 'Certidão', campos: {}, frase: 'abrir pedido de certidão?' }
@@ -80,7 +81,7 @@ export function Conversa({ ctx }: { ctx: Ctx }) {
           <button key={c.id} type="button" onClick={() => ctx.abrirConversa(c.setor)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-3 text-left">
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2 text-sm font-medium">{nomeSetor[c.setor] ?? c.setor}</span>
-              <span data-corte-livre className="text-muted-foreground line-clamp-1 text-xs">{ultima ? `${ultima.de === 'cliente' ? 'Você: ' : ''}${ultima.texto ?? (ultima.audio ? 'Áudio' : 'Anexo')}` : c.previa}</span>
+              <span data-corte-livre="mensagem" className="text-muted-foreground line-clamp-1 text-xs">{ultima ? `${ultima.de === 'cliente' ? 'Você: ' : ''}${ultima.texto ?? (ultima.audio ? 'Áudio' : 'Anexo')}` : c.previa}</span>
             </span>
             <Selo tom={st.tom}>{st.rotulo}</Selo>
           </button>

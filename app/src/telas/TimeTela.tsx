@@ -173,10 +173,13 @@ function ChatIntegrante({
       )}
 
       <AreaRolagem className="flex-1 px-4 pt-4 sm:px-6">
-        {mensagens.length === 0 ? <Vazio integrante={integrante} onPedir={(s) => enviar(s, [])} /> : <ListaMensagens className="mx-auto max-w-3xl pb-6 ultra:max-w-4xl" mensagens={mensagens} acoes={{ onAbrirIntegrante, onVerNaAba }} />}
-        {trabalhos.map((x) => (
-          <ProgressoTrabalho key={x.uid} trabalho={x} className="mx-auto mb-6 max-w-3xl ultra:max-w-4xl" />
-        ))}
+        {/* Coluna da altura da área: sem conversa, o vazio cede o lugar do trabalho em andamento, que fica à vista. */}
+        <div className="flex min-h-full flex-col">
+          {mensagens.length === 0 ? <Vazio integrante={integrante} onPedir={(s) => enviar(s, [])} /> : <ListaMensagens className="mx-auto w-full max-w-3xl pb-6 ultra:max-w-4xl" mensagens={mensagens} acoes={{ onAbrirIntegrante, onVerNaAba }} />}
+          {trabalhos.map((x) => (
+            <ProgressoTrabalho key={x.uid} trabalho={x} className="mx-auto mb-6 w-full max-w-3xl ultra:max-w-4xl" />
+          ))}
+        </div>
       </AreaRolagem>
       <div ref={refCampo} className="flex flex-col gap-2 px-3 pb-3 sm:px-6 sm:pb-5">
         <FilaIntegrante className="mx-auto w-full max-w-3xl ultra:max-w-4xl" integrante={integrante} />
@@ -195,7 +198,7 @@ function Vazio({ integrante, onPedir }: { integrante: Integrante; onPedir: (s: s
   const aparencia = useAparencia()
   const t = aparencia(integrante)
   return (
-    <div className="mx-auto flex min-h-full max-w-xl flex-col items-center justify-center gap-4 py-8 text-center">
+    <div className="mx-auto flex max-w-xl flex-1 flex-col items-center justify-center gap-4 py-8 text-center">
       <Orb cor={t.cor} corOlhos={t.corOlhos} tamanho={72} estado={integrante.situacao === 'pausado' ? 'dormindo' : integrante.estado} animado vivo modo="follow" espelho={{ id: integrante.id, papel: 'grande' }} />
       <div>
         <h3 className="text-xl font-light">Ainda não conversamos.</h3>

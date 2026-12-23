@@ -43,6 +43,7 @@ import { Linha, Tabela } from './Tabela'
 import { widgetCicloDeVida } from './trilha/faixa'
 import { EscolhaCurta } from './ajustes'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { plural } from '@/lib/plural'
 
 const contar = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
 
@@ -349,7 +350,7 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
       <div className="flex h-full flex-col justify-end gap-1">
         <span className="text-sm">
           <strong className="font-heading text-3xl font-light tabular-nums">{e.variaveis.filter((v) => v.recebido).length}</strong>
-          <span className="text-muted-foreground"> de {e.variaveis.length} variáveis</span>
+          <span className="text-muted-foreground"> de {plural(e.variaveis.length, 'variável', 'variáveis')}</span>
         </span>
         <TextoLinha className="text-muted-foreground text-xs">prévia: {e.previa}{e.importada ? ' · importada no core' : ''}</TextoLinha>
       </div>
@@ -468,7 +469,7 @@ function Guias({ id, t }: { id: string; t: TamanhoWidget }) {
       titulo: `Pacote da folha · ${cliente}`,
       cliente,
       inicio: 'Vou juntar guias, holerites e resumo num pacote só.',
-      etapas: ['Juntando GFD, DARF e guias sindicais', `Conferindo ${e.holerites.total} holerites com prova de entrega`, 'Escolhendo o contato do assunto “folha”'],
+      etapas: ['Juntando GFD, DARF e guias sindicais', `Conferindo ${plural(e.holerites.total, 'holerite', 'holerites')} com prova de entrega`, 'Escolhendo o contato do assunto “folha”'],
       fim: 'Pacote pronto. Enviar ao cliente é com aprovação: o cartão está com você.',
       depois: () => gravarDP(id, () => ({ pacote: 'cartao' })),
       cartao: { acao: 'dp.pacote', resumo: `Enviar o pacote da folha 10/2026 a ${cliente}`, argumentos: { Para: 'contato do assunto folha', Guias: e.guias.map((g) => g.nome.split(' ')[0]).join(', '), Holerites: String(e.holerites.total), Canal: 'WhatsApp e app' }, clienteId: id, clienteNome: cliente, dados: { cliente: id } },
@@ -560,7 +561,7 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1">
                 <TextoLinha className="text-sm">{f.nome}</TextoLinha>
-                <TextoLinha className={cn('text-xs', f.alerta && !f.programada ? 'text-foreground font-medium' : 'text-muted-foreground')}>{f.programada ? `programadas: ${diaMes(f.programada.inicio)}, ${f.programada.dias} dias${f.programada.abono ? ' com abono' : ''} · aviso ao cliente enviado` : f.detalhe}</TextoLinha>
+                <TextoLinha className={cn('text-xs', f.alerta && !f.programada ? 'text-foreground font-medium' : 'text-muted-foreground')}>{f.programada ? `programadas: ${diaMes(f.programada.inicio)}, ${plural(f.programada.dias, 'dia', 'dias')}${f.programada.abono ? ' com abono' : ''} · aviso ao cliente enviado` : f.detalhe}</TextoLinha>
               </span>
               {f.alerta && !f.programada && t !== 'M' && <Mini onClick={() => setProgramando(programando === f.nome ? null : f.nome)}>Programar</Mini>}
             </div>
@@ -913,7 +914,7 @@ function Det({ id }: { id: string }) {
         <Linha
           key={n.id}
           titulo={n.notificacao}
-          detalhe={`prazo ${diaMes(n.prazo)} · ${dias(n.prazo)} dias`}
+          detalhe={`prazo ${diaMes(n.prazo)} · ${plural(dias(n.prazo), 'dia', 'dias')}`}
           fim={
             n.tarefa ? (
               <Mini onClick={() => fluxos.abrirTarefa(n.tarefa!)}>Ver tarefa</Mini>
@@ -952,7 +953,7 @@ function Termos({ id }: { id: string }) {
           <Linha
             key={x.id}
             titulo={`${x.tipo} · ${x.empregado}`}
-            detalhe={x.status === 'enviado' ? `aguardando assinatura · ${x.regua} lembretes da régua` : x.status === 'cartao' ? 'cartão de envio aguardando você' : x.status}
+            detalhe={x.status === 'enviado' ? `aguardando assinatura · ${plural(x.regua, 'lembrete', 'lembretes')} da régua` : x.status === 'cartao' ? 'cartão de envio aguardando você' : x.status}
             fim={x.status === 'enviado' ? <Mini onClick={() => gravarDP(id, (y) => ({ termos: y.termos.map((z) => (z.id === x.id ? { ...z, status: 'assinado' } : z)) }))}>Simular: assinou</Mini> : x.status === 'assinado' ? <Selo feito>assinado</Selo> : undefined}
           />
         ))}
@@ -1038,11 +1039,11 @@ function Carteira() {
           className="h-7 w-fit rounded-full"
           onClick={() =>
             integrante({
-              titulo: `Pedir variáveis em lote (${faltando.length} clientes)`,
+              titulo: `Pedir variáveis em lote (${plural(faltando.length, 'cliente', 'clientes')})`,
               cliente: 'carteira',
-              inicio: `Vou pedir as variáveis de novembro a ${faltando.length} clientes.`,
+              inicio: `Vou pedir as variáveis de novembro a ${plural(faltando.length, 'cliente', 'clientes')}.`,
               etapas: faltando.map((l) => `Enviando o formulário a ${l.nome}`),
-              fim: `Pedi as variáveis a ${faltando.length} clientes. Vou cobrando pela régua; as respostas chegam no CRM e já entram aqui.`,
+              fim: `Pedi as variáveis a ${plural(faltando.length, 'cliente', 'clientes')}. Vou cobrando pela régua; as respostas chegam no CRM e já entram aqui.`,
               depois: () => faltando.forEach((l) => gravarDP(l.id, (x) => ({ variaveis: x.variaveis.map((v) => ({ ...v, esperado: `${v.esperado} · pedido em lote` })) }))),
             })
           }

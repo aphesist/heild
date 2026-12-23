@@ -14,6 +14,7 @@ import { ID_ANDRADE } from '@/nucleo/semente'
 import { montador } from '@/nucleo/semente/comum'
 import { sementeS07Andrade, sementeS07Horizonte } from '@/nucleo/semente/s07'
 import { emAberto, HOJE, itensVigentes, situacaoDaCobranca, somaItens } from './dominio'
+import { plural } from '@/lib/plural'
 
 /*
  * S07 · Leitura do Financeiro no banco (entidades do 09, 3.1) e a ponte com o
@@ -76,7 +77,7 @@ export function useFin() {
 
   return useMemo(() => {
     const clientes = ativos(tCliente)
-    const nomeCliente = (id?: string | null) => clientes.find((c) => c.id === id)?.nome ?? tCliente.find((c) => c.id === id)?.nome ?? id ?? '—'
+    const nomeCliente = (id?: string | null) => clientes.find((c) => c.id === id)?.nome ?? tCliente.find((c) => c.id === id)?.nome ?? (id ? 'cliente fora da lista' : '—')
     const regimeRotulo = { simples: 'Simples Nacional', presumido: 'Lucro Presumido', real: 'Lucro Real', mei: 'MEI', imune_isento: 'Imune ou isento', pf: 'Pessoa física' } as const
     const contratos: ContratoTela[] = ativos(tContratos)
       .filter((c) => c.situacao !== 'cancelado')
@@ -217,7 +218,7 @@ function gravarCartao(p: PedidoCartao, visivelApos = 0): string {
   return id
 }
 
-const cartaoChat = (id: string, p: PedidoCartao): Cartao => ({ tipo: 'aprovacao', id, resumo: p.resumo, argumentos: p.argumentos, expiraEm: `expira em ${p.expiraDias ?? 5} dias` })
+const cartaoChat = (id: string, p: PedidoCartao): Cartao => ({ tipo: 'aprovacao', id, resumo: p.resumo, argumentos: p.argumentos, expiraEm: `expira em ${plural(p.expiraDias ?? 5, 'dia', 'dias')}` })
 
 /**
  * Hook com as duas formas de o integrante entregar trabalho:

@@ -20,18 +20,11 @@ export function usePilotos() {
     if (!novos.length && automaticas.length) {
       setEnvio((x) => Object.fromEntries(Object.entries(x).map(([k, m]) => [k, m === 'automatico' ? 'cartao' : m])))
       loja.toast(`Sem clientes-piloto, ${automaticas.length === 1 ? 'a categoria no automático voltou' : `as ${automaticas.length} categorias no automático voltaram`} ao cartão.`)
-      return automaticas
     }
-    return []
-  }
-  /** Desfazer de uma troca de lista: devolve os clientes e religa só as categorias que ela desligou. */
-  const restaurar = (ids: string[], categorias: string[]) => {
-    setCfg((x) => ({ ...x, pilotos: ids }))
-    if (categorias.length) setEnvio((x) => ({ ...x, ...Object.fromEntries(categorias.map((k) => [k, 'automatico' as const])) }))
   }
   const alternar = (id: string) => {
     const ids = daLista.map((c) => c.id)
     definir(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])
   }
-  return { ids: daLista.map((c) => c.id), nomes: daLista.map((c) => c.nome), definida: daLista.length > 0, alternar, definir, restaurar }
+  return { ids: daLista.map((c) => c.id), nomes: daLista.map((c) => c.nome), definida: daLista.length > 0, alternar, definir }
 }

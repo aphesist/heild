@@ -17,6 +17,7 @@ import { ErroServico } from '@/servicos/tipos'
 import { cn } from '@/lib/utils'
 import { Ajuste, GavetaAjustes, GrupoAjustes } from '../painel/ajustes'
 import { brl, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type PapelTs } from './dados'
+import { plural } from '@/lib/plural'
 
 /** Passos no topo das gavetas de setup (mesma peça do conectar número do CRM). */
 function Passos({ nomes, atual }: { nomes: readonly string[]; atual: number }) {
@@ -353,7 +354,7 @@ export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
     return repos.escritorios.atualizar(e.id, { ...(inatividade !== undefined && { inatividade_min: inatividade }), configuracao: { ...e.configuracao, timesheet: novo } }, { ferramenta: 'escritorio.configurar', texto: `Configurações do Timesheet: ${oQue}` })
   }
   const ligar = (chave: 'extensao' | 'artefatos' | 'benchmark', nome: string) => (v: boolean) =>
-    executar(() => gravar(`${nome} ${v ? 'ligada' : 'desligada'}`, { [chave]: v }), { sucesso: `${nome}: ${v ? 'ligada' : 'desligada'}`, desfazer: () => gravar(`${nome} ${v ? 'desligada' : 'ligada'}`, { [chave]: !v }) })
+    executar(() => gravar(`${nome} ${v ? 'ligada' : 'desligada'}`, { [chave]: v }), { sucesso: `${nome}: ${v ? 'ligada' : 'desligada'}`, desfazer: true })
   const hora = (rotulo: string, chave: 'fechamento' | 'jornada_inicio' | 'jornada_fim' | 'intervalo_inicio' | 'intervalo_fim') => (
     <ValorEditavel rotulo={rotulo} valor={c[chave]} config={{ tipo: 'hora' }} onMudar={(v) => gravar(`${rotulo.toLowerCase()} às ${v}`, { [chave]: v })} className="tabular-nums" />
   )
@@ -364,7 +365,7 @@ export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
           <ValorEditavel rotulo="Modo de espera" valor={ts.escritorio?.inatividade_min ?? 3} config={{ tipo: 'numero', min: 2, max: 5, unidade: 'min' }} onMudar={(v) => gravar(`modo de espera em ${v} min`, {}, v)} />
         </Ajuste>
         <Ajuste rotulo="Itens de confirmação por dia" ajuda="Acima disso vira apontamento manual com outro nome. O resto fica como sem classificação. De 4 a 12.">
-          <ValorEditavel rotulo="Itens de confirmação por dia" valor={c.itens_dia} config={{ tipo: 'numero', min: 4, max: 12 }} formatar={(v) => `até ${v}`} onMudar={(v) => gravar(`até ${v} itens de confirmação por dia`, { itens_dia: v })} />
+          <ValorEditavel rotulo="Itens de confirmação por dia" valor={c.itens_dia} config={{ tipo: 'numero', min: 4, max: 12 }} formatar={(v) => `até ${v}`} onMudar={(v) => gravar(`até ${plural(v, 'item', 'itens')} de confirmação por dia`, { itens_dia: v })} />
         </Ajuste>
         <Ajuste rotulo="Horário da lista de confirmações" ajuda="A lista aparece neste horário e na manhã seguinte, no login.">
           {hora('Lista de confirmações', 'fechamento')}
@@ -384,7 +385,7 @@ export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
             rotulo="Aba Equipe aberta ao Gestor"
             valor={String(c.equipe_apos_semanas)}
             config={{ tipo: 'escolha', opcoes: ['0', '1', '2', '3', '4'].map((v) => ({ valor: v, rotulo: v === '0' ? 'já' : `após ${v} ${v === '1' ? 'semana' : 'semanas'}` })) }}
-            onMudar={(v) => gravar(`aba Equipe aberta ao Gestor ${v === '0' ? 'já' : `após ${v} semana(s)`}`, { equipe_apos_semanas: Number(v) })}
+            onMudar={(v) => gravar(`aba Equipe aberta ao Gestor ${v === '0' ? 'já' : `após ${plural(Number(v), 'semana', 'semanas')}`}`, { equipe_apos_semanas: Number(v) })}
           />
         </Ajuste>
         <Ajuste rotulo="Meta de cobertura automática" ajuda="Alterdata com extensão: 80%; Domínio sem API: 70%; Contmatic: 60% (05, 11.1).">
@@ -409,11 +410,10 @@ type Tempos = ConfigTimesheet['tempos_padrao']
 
 /** S06b: tempo padrão do que é feito por fora (ligação, guia no portal...): o lançamento manual já vem com a duração. */
 function TemposPadraoEditor({ lista, onMudar }: { lista: Tempos; onMudar: (oQue: string, muda: (l: Tempos) => Tempos) => unknown }) {
-  const loja = useLoja()
   const executar = useAcao()
   const muda = (t: Tempos[number], patch: Partial<Tempos[number]>, oQue: string) => onMudar(oQue, (l) => l.map((x) => (x.id === t.id ? { ...x, ...patch } : x)))
-  const tirar = (t: Tempos[number], i: number) =>
-    executar(() => onMudar(`tempo padrão “${t.nome}” tirado`, (l) => l.filter((x) => x.id !== t.id))) && loja.toastDesfazer(`${t.nome} saiu dos tempos padrão`, () => onMudar(`tempo padrão “${t.nome}” de volta`, (l) => [...l.slice(0, i), t, ...l.slice(i)]))
+  const tirar = (t: Tempos[number]) =>
+    executar(() => onMudar(`tempo padrão “${t.nome}” tirado`, (l) => l.filter((x) => x.id !== t.id)), { sucesso: `${t.nome} saiu dos tempos padrão`, desfazer: true })
   return (
     <GrupoAjustes titulo="Tempo padrão do que é feito por fora" detalhe="Ao lançar tempo à mão, escolher um destes preenche a duração; a pessoa pode alterar. A captura automática continua sendo o principal." data-testid="ts-tempos-padrao">
       {lista.map((t, i) => (
@@ -430,7 +430,7 @@ function TemposPadraoEditor({ lista, onMudar }: { lista: Tempos; onMudar: (oQue:
             />
           </div>
           <ValorEditavel className="tabular-nums" rotulo={`Minutos do tempo padrão ${i + 1}`} valor={t.minutos} config={{ tipo: 'numero', min: 1, max: 480, passo: 5, unidade: 'min' }} onMudar={(v) => muda(t, { minutos: v }, `“${t.nome}” em ${v} min`)} />
-          <Button type="button" size="icon-sm" variant="ghost" className="-my-1.5 rounded-full" aria-label={`Tirar ${t.nome}`} onClick={() => tirar(t, i)}>
+          <Button type="button" size="icon-sm" variant="ghost" className="-my-1.5 rounded-full" aria-label={`Tirar ${t.nome}`} onClick={() => tirar(t)}>
             <XIcon />
           </Button>
         </div>
@@ -592,7 +592,7 @@ export function ConectarCore({ inicial, onFechar }: { inicial?: ConectorCore['co
       core,
       modo: api ? 'API ePlugin' : core === 'Contmatic' ? 'arquivos na pasta + relatório' : 'relatório importado',
       status: api ? ('conectado' as const) : ('importacao' as const),
-      detalhe: api ? `leitura a cada 15 min · primeira leitura agora · ${testado} tarefas no mês` : arquivo ? `relatório importado agora · ${arquivo.linhas} linhas, ${arquivo.semEquivalente} sem equivalente` : `pasta ${pasta}`,
+      detalhe: api ? `leitura a cada 15 min · primeira leitura agora · ${plural(testado ?? 0, 'tarefa', 'tarefas')} no mês` : arquivo ? `relatório importado agora · ${plural(arquivo.linhas, 'linha', 'linhas')}, ${arquivo.semEquivalente} sem equivalente` : `pasta ${pasta}`,
       ultima_leitura: agoraDemo(),
     }
     const r = executar(() => (existente ? repos.conectoresCore.atualizar(existente.id, dados) : repos.conectoresCore.criar({ ...dados, mapa_departamento: [], mapa_responsavel: [] })), { sucesso: api ? `${core} conectado` : `Relatório do ${core} importado` })
@@ -634,7 +634,7 @@ export function ConectarCore({ inicial, onFechar }: { inicial?: ConectorCore['co
           </Campo>
           {testado != null ? (
             <p className="bg-success/10 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2.5 text-sm">
-              <CheckCircleIcon weight="fill" className="text-success size-5" /> Conexão ok · {testado} tarefas encontradas no mês. <SeloDemonstracao />
+              <CheckCircleIcon weight="fill" className="text-success size-5" /> Conexão ok · {plural(testado, 'tarefa encontrada', 'tarefas encontradas')} no mês. <SeloDemonstracao />
             </p>
           ) : (
             <Button type="button" variant="outline" className="w-fit rounded-full" disabled={token.length < 8 || testando} onClick={() => chamar(async () => setTestado((await servicos.cores.testarToken(core, token)).dados.tarefasNoMes))}>
@@ -651,7 +651,7 @@ export function ConectarCore({ inicial, onFechar }: { inicial?: ConectorCore['co
           </p>
           {core === 'Contmatic' && <Campo rotulo="Pasta dos arquivos na nuvem do escritório" ajuda="{cliente} é trocado pela pasta de cada cliente.">{(id) => <CampoTexto id={id} mono valor={pasta} onMudar={setPasta} />}</Campo>}
           <Button type="button" variant={arquivo ? 'secondary' : 'outline'} className="w-fit rounded-full" disabled={testando} onClick={() => chamar(async () => setArquivo((await servicos.cores.importarRelatorio(core, 'produtividade-semana-16-11.xlsx')).dados))}>
-            {testando ? <SpinnerIcon className="animate-spin" /> : <FileArrowUpIcon />} {arquivo ? `produtividade-semana-16-11.xlsx · ${arquivo.linhas} linhas` : testando ? 'Lendo o relatório…' : 'Escolher relatório'}
+            {testando ? <SpinnerIcon className="animate-spin" /> : <FileArrowUpIcon />} {arquivo ? `produtividade-semana-16-11.xlsx · ${plural(arquivo.linhas, 'linha', 'linhas')}` : testando ? 'Lendo o relatório…' : 'Escolher relatório'}
           </Button>
         </>
       )}

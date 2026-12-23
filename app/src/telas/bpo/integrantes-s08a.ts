@@ -8,6 +8,7 @@ import { comoAtor, repos } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { agoraBpo, brl } from './dados'
 import { extrasS08a, gravarS08a, type ConviteApp } from './perfil-s08a'
+import { plural } from '@/lib/plural'
 
 /**
  * S08a · Trabalhos dos integrantes na Visão geral, na Carteira, na ficha BPO
@@ -72,7 +73,7 @@ function aplicar(integrante: IntegranteS08a, ef: EfeitoS08a) {
       const contas = banco.ler('bpo_conta').filter((c) => c.cliente_id === ef.clienteId && c.tipo === 'pagar')
       const preparadas = Math.max(contas.length, 6)
       const divergencias = [`1 conta paga pelo cliente fora do lote: ${contas[0]?.contraparte ?? 'Energia (concessionária)'} (${brl(contas[0]?.valor ?? 412)}), sem passar pelo cartão`, '1 boleto com vencimento diferente do ERP (o ERP vence; a divergência virou pendência)']
-      gravarS08a(ef.perfilId, (x) => ({ ...x, paralelo: { ...(x.paralelo ?? { inicio: agoraBpo() }), comparacao: { preparadas, pagas_pelo_cliente: preparadas - 1, iguais: preparadas - 2, divergencias, por: quem, em: agoraBpo() } } }), {}, { ferramenta: 'bpo.onboarding', texto: `${quem} comparou o mês em paralelo: ${preparadas - 2} de ${preparadas} iguais, ${divergencias.length} divergências` })
+      gravarS08a(ef.perfilId, (x) => ({ ...x, paralelo: { ...(x.paralelo ?? { inicio: agoraBpo() }), comparacao: { preparadas, pagas_pelo_cliente: preparadas - 1, iguais: preparadas - 2, divergencias, por: quem, em: agoraBpo() } } }), {}, { ferramenta: 'bpo.onboarding', texto: `${quem} comparou o mês em paralelo: ${preparadas - 2} de ${plural(preparadas, 'igual', 'iguais')}, ${plural(divergencias.length, 'divergência', 'divergências')}` })
     }
     if (ef.tipo === 'preparar_convite') {
       gravarS08a(ef.perfilId, (x) => ({ ...x, convites: ef.convites.map((c) => ({ ...c, situacao: 'preparado' as const })), cartao_convite: ef.cartaoId }), {}, { ferramenta: 'bpo.onboarding', texto: `${quem} preparou o convite do app para ${ef.convites.map((c) => c.nome).join(' e ')} (pede aprovação antes de sair)` })
@@ -176,5 +177,5 @@ export function explicarAudit(e: { nome: string; audit: { cor: string; pontos: n
   if (!e.audit.motivos.length) return `${e.nome} está em dia: conciliação, aprovações, ERP e caixa sem pendência. Sigo nas rotinas.`
   const vistos = new Set<string>()
   const itens = e.audit.motivos.filter((m) => (vistos.has(m.criterio) ? false : (vistos.add(m.criterio), true))).slice(0, 4)
-  return `${e.nome} está em “${rot}” com ${e.audit.pontos} pontos. ${itens.map((m, i) => `${i === 0 ? 'O que mais pesa' : 'Depois'}: ${m.texto} (peso ${m.peso}); sugiro ${sugestaoCriterio[m.criterio] ?? 'olhar o item'}.`).join(' ')} Pagar, conferir e confirmar dado bancário continuam com vocês.`
+  return `${e.nome} está em “${rot}” com ${plural(e.audit.pontos, 'ponto', 'pontos')}. ${itens.map((m, i) => `${i === 0 ? 'O que mais pesa' : 'Depois'}: ${m.texto} (peso ${m.peso}); sugiro ${sugestaoCriterio[m.criterio] ?? 'olhar o item'}.`).join(' ')} Pagar, conferir e confirmar dado bancário continuam com vocês.`
 }

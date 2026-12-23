@@ -74,7 +74,7 @@ export function useAcoesErp(e: EmpresaVista | undefined) {
           fim: { texto: textoCaptura(r.dados.novas, e.erp.provedor), aviso: `Contas a Pagar capturou ${r.dados.novas.length} conta${r.dados.novas.length > 1 ? 's' : ''} de ${e.nome}` },
           efeito: { tipo: 'capturar', clienteId: e.clienteId, novas: r.dados.novas },
         })
-      else loja.toast(arquivo ? `Arquivo do ${e.erp.provedor} importado: ${arquivo.dados.linhas} linhas, ${arquivo.dados.baixasParaLancar} baixas para lançar à mão` : `${e.erp.provedor} sincronizado: ${r?.dados.lidos ?? 0} registros lidos, nada novo`)
+      else loja.toast(arquivo ? `Arquivo do ${e.erp.provedor} importado: ${plural(arquivo.dados.linhas, 'linha', 'linhas')}, ${plural(arquivo.dados.baixasParaLancar, 'baixa', 'baixas')} para lançar à mão` : `${e.erp.provedor} sincronizado: ${plural(r?.dados.lidos ?? 0, 'registro lido', 'registros lidos')}, nada novo`)
     } catch (err) {
       setEstado({ erro: err instanceof ErroServico ? err.message : `O ${e.erp.provedor} não respondeu.` })
     }
@@ -175,7 +175,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
   }, [secao])
   if (!perfilBruto) return null
   const perfil = perfilBruto
-  const nome = e?.nome ?? banco.obter('cliente', clienteId)?.nome ?? clienteId
+  const nome = e?.nome ?? banco.obter('cliente', clienteId)?.nome ?? 'cliente fora da lista'
   const x = extrasS08a(perfil)
   const implantando = perfil.situacao === 'onboarding' || perfil.situacao === 'paralelo'
   const saindo = perfil.situacao === 'encerrando' && !!perfil.encerramento
@@ -265,7 +265,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
                   <Propriedade rotulo="Saldo nos bancos">
                     <span className={e.bancos.length && e.caixa < perfil.caixa_minimo ? 'text-destructive-text' : e.bancos.length ? undefined : 'text-muted-foreground'}>{e.bancos.length ? brl(e.caixa) : 'nenhum banco conectado'}</span>
                   </Propriedade>
-                  <Propriedade rotulo="A pagar em aberto">{`${e.contas.filter(contaAberta).length} contas · ${brl(e.contas.filter(contaAberta).reduce((s, c) => s + c.valor, 0))}`}</Propriedade>
+                  <Propriedade rotulo="A pagar em aberto">{`${plural(e.contas.filter(contaAberta).length, 'conta', 'contas')} · ${brl(e.contas.filter(contaAberta).reduce((s, c) => s + c.valor, 0))}`}</Propriedade>
                   <Propriedade rotulo="Lotes com o cliente">{e.lotesAbertos.length ? e.lotesAbertos.map((l) => `${brl(l.total)} (expira ${quando(l.expira_em.slice(0, 10))})`).join(' · ') : 'nenhum'}</Propriedade>
                   <Propriedade rotulo="Fila">{`${plural(e.fila.length, 'item', 'itens')} · ${e.fila.filter((f) => f.bola === 'bpo').length} conosco · ${e.fila.filter((f) => f.bola === 'cliente').length} com o cliente`}</Propriedade>
                   <Propriedade rotulo="SLA do mês">{`${perfil.sla.mes}% (meta ${perfil.sla.meta}%)`}</Propriedade>

@@ -16,6 +16,7 @@ import { comoIntegrante, criarTarefa, diaMes, HOJE_ISO, useTarefasE } from '@/te
 import type { CtxAba } from '../tipos'
 import { pedirMudanca } from './index'
 import { bloqueiosDaMudanca, historicoCiclo, moldes, ordemCiclo, proximosEstados, rotuloCiclo, useTrilha } from './modelo'
+import { plural } from '@/lib/plural'
 
 /**
  * Faixa de ciclo de vida (S04-T09; contrato C6; 03, 8.1): cliente em
@@ -53,7 +54,7 @@ export function FaixaCicloDeVida({ cliente, className }: { cliente: Cliente; cla
           <strong className="font-medium">{rotuloCiclo[c.estado_ciclo][0].toUpperCase() + rotuloCiclo[c.estado_ciclo].slice(1)}</strong>
           {trilha ? ` (${moldes[trilha.molde].nome.split(' (')[0]})` : ''} · desde {diaMes(c.estado_ciclo_desde)}
           {encerrado ? ` · só leitura, retenção até ${Number(c.estado_ciclo_desde.slice(0, 4)) + 5}` : ''}
-          {trilha && !encerrado ? ` · ${feitas} de ${filhas.length} passos · corte ${trilha.saida?.corte ?? trilha.corte}` : ''}
+          {trilha && !encerrado ? ` · ${feitas} de ${plural(filhas.length, 'passo', 'passos')} · corte ${trilha.saida?.corte ?? trilha.corte}` : ''}
         </span>
       )}
       {excecao && <span className="font-medium">{rotuloExcecao[excecao.tipo] ?? excecao.tipo} · desde {diaMes(excecao.desde)}</span>}

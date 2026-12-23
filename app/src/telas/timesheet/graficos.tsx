@@ -242,7 +242,7 @@ export function Barras({ dados, unidade = 'h', destacar, onClicar }: { dados: { 
 }
 
 /** Barras divergentes de margem: prejuízo à esquerda, lucro à direita, ordenadas. */
-export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome: string; valor: number; pct: number; detalhe: string }[]; selecionado?: string; onSelecionar?: (n: string) => void }) {
+export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome: string; valor: number; /** Sem ele (honorário zero), só o valor. */ pct?: number; detalhe: string }[]; selecionado?: string; onSelecionar?: (n: string) => void }) {
   const max = Math.max(1, ...dados.map((d) => Math.abs(d.valor)))
   const brl = (v: number) => `${v < 0 ? '−' : '+'}R$ ${Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`
   return (
@@ -262,8 +262,8 @@ export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome
             <span className="-ml-2 flex h-4">{d.valor >= 0 && <span className="bg-success/75 h-full rounded-r-xs" style={{ width: `${(d.valor / max) * 100}%` }} />}</span>
             <span className="text-right text-xs tabular-nums">
               <span className={cn('font-medium', d.valor < 0 && 'text-destructive-text')}>
-                {brl(d.valor)} ({d.pct > 0 ? '+' : d.pct < 0 ? '−' : ''}
-                {Math.abs(d.pct)}%)
+                {brl(d.valor)}
+                {d.pct != null && ` (${d.pct > 0 ? '+' : d.pct < 0 ? '−' : ''}${Math.abs(d.pct)}%)`}
               </span>
               <span className="text-muted-foreground block text-pretty sm:truncate" title={d.detalhe}>{d.detalhe}</span>
             </span>

@@ -27,6 +27,7 @@ import { ordemPrazo } from './minha-fila'
 import { useImplantacao } from '@/dados/implantacao'
 import { ListaPendencias } from './pendencias'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /*
  * Widgets vivos da Visão geral (S01-T05; 03, 4): tudo sai das tarefas,
@@ -144,9 +145,10 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   // O Calendario (S04, C5) confere quem pode mover e pede confirmação ao passar do prazo legal; aqui só grava.
   const reprogramar = (t: Tarefa, novo: string) => {
     const antes = t.prazo
-    loja.atualizarTarefa(t.id, { prazo: novo })
-    loja.registrar(usuario.nome, `tarefa.reprogramar: ${t.codigo} · ${t.cliente} de ${antes} para ${novo} (prazo interno)`)
-    loja.toastDesfazer(`${t.codigo}: prazo interno agora ${novo}.`, () => loja.atualizarTarefa(t.id, { prazo: antes }))
+    loja.fazerComDesfazer(`${t.codigo}: prazo interno agora ${novo}.`, () => {
+      loja.atualizarTarefa(t.id, { prazo: novo })
+      loja.registrar(usuario.nome, `tarefa.reprogramar: ${t.codigo} · ${t.cliente} de ${antes} para ${novo} (prazo interno)`)
+    })
   }
 
   const efeitos = useEfeitosCartao()
@@ -188,7 +190,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   const catalogo: DefWidget[] = [
     ind('ind-atrasadas', 'Atrasadas', WarningIcon, String(atrasadas.length), quebra(atrasadas) ?? (atrasadas[0] ? `${atrasadas[0].codigo} e mais ${Math.max(0, atrasadas.length - 1)}` : 'nada atrasado'), atrasadas.length ? 'atencao' : 'bom', () => irObrigacoes()),
     ind('ind-hoje', 'Vencem hoje', CalendarBlankIcon, String(hoje.length), hoje.map((t) => t.codigo).join(', ') || 'nada vence hoje', undefined, () => irObrigacoes()),
-    ind('ind-entregues', 'Entregues no mês', ChartBarIcon, `${entregues}/${doMes.length}`, doMes.length ? `${Math.round((entregues / doMes.length) * 100)}% · ${doMes.length - entregues} pendentes` : 'sem tarefas no mês', entregues === doMes.length ? 'bom' : undefined, () => irObrigacoes()),
+    ind('ind-entregues', 'Entregues no mês', ChartBarIcon, `${entregues}/${doMes.length}`, doMes.length ? `${Math.round((entregues / doMes.length) * 100)}% · ${plural(doMes.length - entregues, 'pendente', 'pendentes')}` : 'sem tarefas no mês', entregues === doMes.length ? 'bom' : undefined, () => irObrigacoes()),
     ind('ind-conversas', 'Conversas sem resposta', PaperPlaneTiltIcon, String(semResposta.length), semResposta[0] ? `a mais antiga: ${semResposta[0].pessoa.nome}` : 'tudo respondido', semResposta.length ? 'atencao' : 'bom', () => nav.irPara({ modulo: 'crm', aba: 'conversas' })),
     ind('ind-horas', 'Horas da semana', TimerIcon, `${Math.round(horasSemana)}h`, `${Math.round(horasEstimadas)}h estimadas; confirme no Timesheet`, undefined, () => nav.irPara({ modulo: 'timesheet', aba: 'meu' })),
     {
@@ -270,7 +272,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             variant="link"
             className="text-muted-foreground h-auto px-0"
             onClick={async () => {
-              if (!(await confirmar({ titulo: `Aprovar as ${pendentesDecisao.length} decisões?`, descricao: pendentesDecisao.map((a) => `• ${a.decisao!.texto}`).join('\n'), acao: 'Aprovar todas' }))) return
+              if (!(await confirmar({ titulo: `Aprovar as ${plural(pendentesDecisao.length, 'decisão', 'decisões')}?`, descricao: pendentesDecisao.map((a) => `• ${a.decisao!.texto}`).join('\n'), acao: 'Aprovar todas' }))) return
               pendentesDecisao.forEach((a) => efeitos(a.cartaoChat ?? `aviso-${a.id}`, 'aprovar'))
             }}
           >

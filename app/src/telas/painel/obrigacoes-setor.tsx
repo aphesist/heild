@@ -13,6 +13,7 @@ import { useTabela } from '@/nucleo/react'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
 import type { CtxAba } from './tipos'
+import { plural } from '@/lib/plural'
 
 /**
  * Contrato C1 (S02): bloco "Obrigações do setor" (03, ad. 14/11). Cada aba de
@@ -116,7 +117,7 @@ function ObrigacoesDoSetor({ setor, clienteId, tamanho }: { setor: SetorIntegran
         })}
       </ul>
       <p className="text-muted-foreground mt-auto text-xs">
-        {abertas.length > limite ? `mais ${abertas.length - limite} abertas · ` : ''}
+        {abertas.length > limite ? `mais ${plural(abertas.length - limite, 'aberta', 'abertas')} · ` : ''}
         {entregues} {entregues === 1 ? 'entregue' : 'entregues'} com recibo
       </p>
     </div>

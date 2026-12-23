@@ -1,5 +1,5 @@
 import { CheckCircleIcon, ClockCounterClockwiseIcon, GlobeIcon, ImageIcon, SpinnerIcon, WarningIcon } from '@phosphor-icons/react'
-import { usePersistente } from '@/ambiente/loja'
+import { useLoja, usePersistente } from '@/ambiente/loja'
 import { BotaoFeito } from '@/ambiente/interface'
 import { useState, type CSSProperties } from 'react'
 import { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
@@ -123,7 +123,17 @@ const modelosTexto = [
  */
 export function TemaTela() {
   const { tema } = useTema()
-  const [r, setR] = useState<Tema>(() => JSON.parse(JSON.stringify(tema)))
+  // O rascunho fica guardado até publicar ou descartar, um por tema: sair da tela ou trocar de tema não perde o que se mudou.
+  const [publicado, setPublicado] = usePersistente<Tema | null>(`cfg.tema.publicado.${tema.id}`, null)
+  const [rascunho, setRascunho] = usePersistente<Tema | null>(`cfg.tema.rascunho.${tema.id}`, null)
+  const base = publicado ?? tema
+  const r = rascunho ?? base
+  const setR = (novo: Tema | ((x: Tema) => Tema)) =>
+    setRascunho((x) => {
+      const n = typeof novo === 'function' ? novo(x ?? base) : novo
+      return JSON.stringify(n) === JSON.stringify(base) ? null : n
+    })
+  const loja = useLoja()
   const [modo, setModo] = useState<ModoCor>('claro')
   const [versoes, setVersoes] = usePersistente('cfg.tema.versoes', versoesIniciais)
   const [modal, setModal] = useState<'publicar' | 'logo' | null>(null)
@@ -138,7 +148,7 @@ export function TemaTela() {
     email: 'atendimento@contabilandrade.com.br',
     ok: true,
   })
-  const alterado = JSON.stringify(r) !== JSON.stringify(tema)
+  const alterado = !!rascunho
   const marca = useMarcaBranca()
   const t = tokensDoModo(r, modo)
 
@@ -166,11 +176,18 @@ export function TemaTela() {
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Tema"
-          sub={`Versão ${versoes[0].versao} publicada · o tema de fábrica é só o ponto de partida e nunca aparece para o cliente`}
+          sub={`Versão ${versoes[0].versao} publicada · o tema de fábrica é só o ponto de partida e nunca aparece para o cliente${alterado ? ' · há mudanças em rascunho' : ''}`}
           acao={
-            <Button size="sm" className="rounded-full" disabled={!alterado || !marca.contratada} title={!marca.contratada ? 'Publicar depende do complemento de marca branca' : undefined} onClick={() => setModal('publicar')}>
-              Publicar versão {versoes[0].versao + 1}
-            </Button>
+            <span className="flex flex-wrap items-center gap-2">
+              {alterado && (
+                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => loja.fazerComDesfazer('Rascunho do tema descartado.', () => setRascunho(null))}>
+                  Descartar
+                </Button>
+              )}
+              <Button size="sm" className="rounded-full" disabled={!alterado || !marca.contratada} title={!marca.contratada ? 'Publicar depende do complemento de marca branca' : undefined} onClick={() => setModal('publicar')}>
+                Publicar versão {versoes[0].versao + 1}
+              </Button>
+            </span>
           }
         />
 
@@ -221,7 +238,7 @@ export function TemaTela() {
                     <li key={c.chave} className="bg-sunken/50 flex min-w-0 flex-col gap-1 rounded-md px-2.5 py-2">
                       <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
                         <span className="text-sm">{c.rotulo}</span>
-                        <ValorEditavel rotulo={`Cor ${c.rotulo}`} valor={valor} config={{ tipo: 'cor', opcoes: [], livre: true }} desfazer={false} onMudar={(v) => setToken(c.chave, v)} className="font-mono text-xs" />
+                        <ValorEditavel rotulo={`Cor ${c.rotulo}`} valor={valor} config={{ tipo: 'cor', opcoes: [], livre: true }} onMudar={(v) => setToken(c.chave, v)} className="font-mono text-xs" />
                       </span>
                       <span className="text-muted-foreground truncate text-xs" title={c.ajuda}>
                         {c.ajuda}
@@ -346,7 +363,7 @@ export function TemaTela() {
                   return (
                     <li key={s} className="bg-sunken/50 flex items-center gap-2 rounded-md px-2.5 py-2">
                       {/* O orb é a amostra da cor: tocar abre o seletor, como nas Cores acima. */}
-                      <ValorEditavel rotulo={`Cor do orb de ${i.nome}`} valor={i.avatar.cor} config={{ tipo: 'cor', opcoes: [], livre: true }} desfazer={false} onMudar={(v) => setIntegrante(s, { cor: v })} className="shrink-0">
+                      <ValorEditavel rotulo={`Cor do orb de ${i.nome}`} valor={i.avatar.cor} config={{ tipo: 'cor', opcoes: [], livre: true }} onMudar={(v) => setIntegrante(s, { cor: v })} className="shrink-0">
                         <Orb cor={(modo === 'escuro' && i.avatar.cor_escuro) || i.avatar.cor} corOlhos={i.avatar.cor_olhos} tamanho={26} cutucavel={false} extras={false} />
                       </ValorEditavel>
                       <span className="min-w-0 flex-1">
@@ -434,6 +451,8 @@ export function TemaTela() {
               },
               ...xs,
             ])
+            setPublicado(r)
+            setRascunho(null)
             setModal(null)
           }}
         />

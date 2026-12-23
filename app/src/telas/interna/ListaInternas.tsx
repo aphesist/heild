@@ -14,6 +14,7 @@ import type { ConversaInterna, Id } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import { PontoPresenca } from './pecas'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 const icone = { pessoal: UserIcon, grupo: UsersThreeIcon, canal_setor: HashIcon, canal_geral: MegaphoneIcon }
 type Periodo = 'todos' | 'hoje' | '7' | '30'
@@ -137,7 +138,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
         </div>
         {(pessoa || cliente || periodo !== 'todos') && (
           <div className="flex flex-wrap gap-1.5 text-xs">
-            {periodo !== 'todos' && <Ficha texto={periodo === 'hoje' ? 'últimas 24 h' : `últimos ${periodo} dias`} onTirar={() => setPeriodo('todos')} />}
+            {periodo !== 'todos' && <Ficha texto={periodo === 'hoje' ? 'últimas 24 h' : `últimos ${plural(Number(periodo), 'dia', 'dias')}`} onTirar={() => setPeriodo('todos')} />}
             {pessoa && <Ficha texto={`de ${contas.find((u) => u.id === pessoa)?.nome}`} onTirar={() => setPessoa(null)} />}
             {cliente && <Ficha texto={`cita ${loja.clientes.find((c) => c.id === cliente)?.nome}`} onTirar={() => setCliente(null)} />}
           </div>
@@ -165,7 +166,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
                           </TextoLinha>
                           <span className="shrink-0">{quando(m.criado_em)}</span>
                         </span>
-                        <span data-corte-livre className="line-clamp-2 text-sm">{m.corpo}</span>
+                        <span data-corte-livre="mensagem" className="line-clamp-2 text-sm">{m.corpo}</span>
                       </button>
                     </li>
                   )
@@ -216,7 +217,7 @@ export function ListaInternas({ ativa, onAbrir, onNova, compacto }: { ativa?: Id
                               <span className="text-muted-foreground ml-auto shrink-0 text-[11px] tabular-nums">{u ? quando(u.criado_em) : ''}</span>
                             </span>
                             <span className="flex items-center gap-2">
-                              <span data-corte-livre className="text-muted-foreground min-w-0 flex-1 truncate text-xs">{u ? `${extrasDe(u).sistema ? '' : `${nomeAutor(u)}: `}${u.corpo}` : 'Sem mensagens'}</span>
+                              <span data-corte-livre="mensagem" className="text-muted-foreground min-w-0 flex-1 truncate text-xs">{u ? `${extrasDe(u).sistema ? '' : `${nomeAutor(u)}: `}${u.corpo}` : 'Sem mensagens'}</span>
                               {silenciada ? n > 0 && <span className="bg-sunken text-muted-foreground rounded-full px-1.5 text-xs tabular-nums">{n}</span> : <Contador valor={n} />}
                             </span>
                           </span>

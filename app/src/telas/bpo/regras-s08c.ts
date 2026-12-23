@@ -4,6 +4,7 @@ import { banco } from '@/nucleo/banco'
 import type { BpoConfiguracao, BpoConta, BpoLote, Evento } from '@/nucleo/modelo/entidades'
 import { eventoBpo, repos } from '@/nucleo/repositorios'
 import { aprovadoresPara, brl, dataCurta, diasAte, hojeBpo, type EmpresaVista } from './dados'
+import { plural } from '@/lib/plural'
 
 /**
  * S08c · Regras e simulações das telas Aprovações (S08-T05) e Configuração
@@ -133,7 +134,7 @@ export function excecoesDa(c: BpoConta, e: EmpresaVista): Excecao[] {
   if (abertas.some((x) => x.valor === c.valor)) r.push({ tipo: 'duplicidade', texto: 'duplicidade suspeita: mesmo fornecedor e mesmo valor em aberto' })
   const mesmoDia = abertas.filter((x) => x.vencimento === c.vencimento)
   const soma = mesmoDia.reduce((s, x) => s + x.valor, c.valor)
-  if (mesmoDia.length && c.valor <= e.faixa1 && soma > e.faixa1) r.push({ tipo: 'fracionamento', texto: `fracionamento: ${mesmoDia.length + 1} contas do mesmo fornecedor no dia somam ${brl(soma)}` })
+  if (mesmoDia.length && c.valor <= e.faixa1 && soma > e.faixa1) r.push({ tipo: 'fracionamento', texto: `fracionamento: ${plural(mesmoDia.length + 1, 'conta', 'contas')} do mesmo fornecedor no dia somam ${brl(soma)}` })
   if (/\d{3}\.\d{3}\.\d{3}-\d{2}/.test(c.contraparte) || (f?.documento && !normalizarCnpj(f.documento) && f.documento.replace(/\D/g, '').length === 11)) r.push({ tipo: 'pessoa_fisica', texto: 'pagamento a pessoa física' })
   return r
 }

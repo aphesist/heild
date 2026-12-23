@@ -73,7 +73,7 @@ export function diffFicha(antes: FichaCliente, depois: FichaCliente, servicos: S
   const nomesAntes = antes.contatos.map((c) => c.nome)
   const nomesDepois = depois.contatos.map((c) => c.nome)
   for (const c of depois.contatos) {
-    const a = antes.contatos.find((x) => x.nome === c.nome)
+    const a = antes.contatos.find((x) => (c.id && x.id ? x.id === c.id : x.nome === c.nome))
     if (!a) {
       m.push(`incluiu o contato ${c.nome} (${c.papel})`)
       continue

@@ -21,6 +21,7 @@ import { Caixa, CabecalhoTs, Numero, TimesheetVazio, usePacote } from './comum'
 import { ConectarCore, MapasCore } from './configuracao'
 import { agrupar, cargaPrevista, diasAusente, doPacote, HORAS_DIA, humana, linhaDoDia, nomeSetor, registrada, resumoDe, rotuloConfianca, rotuloOrigem, useTimesheet, vale, type Ts } from './dados'
 import { Amostra, Barras, Capacidade, ColunasEmpilhadas, Legenda, LinhasEmpilhadas, Pergunta } from './graficos'
+import { plural } from '@/lib/plural'
 
 type Periodo = 'semana' | 'mes' | 'anterior'
 /** Quantas linhas cada bloco mostra antes do "Ver todos". */
@@ -102,7 +103,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
 
   if (ts.vazio) return <TimesheetVazio />
   if (!admin && HOJE_TS < abreEm)
-    return <EstadoVazio icone={LockSimpleIcon} className="h-full" titulo={`A aba Equipe abre em ${ddmm(abreEm)}`} descricao={`O Administrador configurou ${ts.cfg.equipe_apos_semanas} semanas para cada pessoa ver o próprio tempo antes do Gestor ver o da equipe (05, 10.6).`} />
+    return <EstadoVazio icone={LockSimpleIcon} className="h-full" titulo={`A aba Equipe abre em ${ddmm(abreEm)}`} descricao={`O Administrador configurou ${plural(ts.cfg.equipe_apos_semanas, 'semana', 'semanas')} para cada pessoa ver o próprio tempo antes do Gestor ver o da equipe (05, 10.6).`} />
 
   const { humanas, regs, agentes, semMin } = dados
   const minTotal = regs.reduce((t, s) => t + duracaoMin(s), 0)
@@ -156,9 +157,9 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
   const concluidasSemSessao = ts.tarefas.filter((t) => t.status === 'concluida' && setores.includes(t.setor_id) && !ts.sessoes.some((s) => s.tarefa_id === t.id)).length
   const diagnostico = [
     // Até três, o nome ajuda a resolver; acima disso é uma linha só com a contagem.
-    ...(semExtensao.length > 3 ? [{ item: `${semExtensao.length} pessoas sem a extensão vinculada`, impacto: 'alto' }] : semExtensao.map((p) => ({ item: `${p.nome} sem a extensão vinculada`, impacto: 'alto' }))),
-    ...(fila.length ? [{ item: `${fila.length} tipos de tarefa do core sem equivalente`, impacto: 'alto' }] : []),
-    ...(concluidasSemSessao ? [{ item: `${concluidasSemSessao} tarefas concluídas sem sessão (fez e só marcou)`, impacto: 'médio' }] : []),
+    ...(semExtensao.length > 3 ? [{ item: `${plural(semExtensao.length, 'pessoa', 'pessoas')} sem a extensão vinculada`, impacto: 'alto' }] : semExtensao.map((p) => ({ item: `${p.nome} sem a extensão vinculada`, impacto: 'alto' }))),
+    ...(fila.length ? [{ item: `${plural(fila.length, 'tipo', 'tipos')} de tarefa do core sem equivalente`, impacto: 'alto' }] : []),
+    ...(concluidasSemSessao ? [{ item: `${plural(concluidasSemSessao, 'tarefa concluída', 'tarefas concluídas')} sem sessão (fez e só marcou)`, impacto: 'médio' }] : []),
     ...porAtividadeEst.filter((a) => a.pct > 50).map((a) => ({ item: `${a.atividade} com ${a.pct}% estimado`, impacto: 'médio' })),
     ...(pausadas.length ? [{ item: `${pausadas.length} ${pausadas.length === 1 ? 'pessoa com a extensão pausada agora' : 'pessoas com a extensão pausada agora'} (direito delas; só a contagem)`, impacto: 'baixo' }] : []),
   ]
@@ -477,7 +478,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                         aria-label={`Cancelar a ausência de ${ts.nomeUsuario(a.usuario_id)}`}
                         onClick={async () => {
                           const r = await confirmar({ titulo: 'Cancelar a ausência?', descricao: 'Ela sai da capacidade e fica no histórico como cancelada.', acao: 'Cancelar ausência', perigo: true })
-                          if (r) executar(() => repos.ausencias.arquivar(a.id, { motivo: 'cancelada' }), { sucesso: 'Ausência cancelada', desfazer: () => repos.ausencias.desarquivar(a.id) })
+                          if (r) executar(() => repos.ausencias.arquivar(a.id, { motivo: 'cancelada' }), { sucesso: 'Ausência cancelada', desfazer: true })
                         }}
                       >
                         <XIcon />
@@ -591,7 +592,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                             setLendo(c.id)
                             try {
                               const r = await servicos.cores.lerAgora(c.core)
-                              executar(() => repos.conectoresCore.atualizar(c.id, { ultima_leitura: agoraDemo(), detalhe: `leitura a cada 15 min · última agora · ${r.dados.novas} tarefas novas` }, { ferramenta: 'core.conectar' }), { sucesso: `${c.core}: ${r.dados.novas} tarefas novas lidas` })
+                              executar(() => repos.conectoresCore.atualizar(c.id, { ultima_leitura: agoraDemo(), detalhe: `leitura a cada 15 min · última agora · ${plural(r.dados.novas, 'tarefa nova', 'tarefas novas')}` }, { ferramenta: 'core.conectar' }), { sucesso: `${c.core}: ${plural(r.dados.novas, 'tarefa nova lida', 'tarefas novas lidas')}` })
                             } catch (e) {
                               executar(() => {
                                 throw e
@@ -691,7 +692,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
               <div className="border-t pt-2 text-sm">
                 <span className="text-muted-foreground block text-xs">Integrantes fora do horário do escritório</span>
                 <span className="flex justify-between gap-3">
-                  <span>{agentesFora.length} trabalhos</span>
+                  <span>{plural(agentesFora.length, 'trabalho', 'trabalhos')}</span>
                   <span className="text-muted-foreground tabular-nums">{fmtH(agentesFora.reduce((t, a) => t + (a.custo?.maquina_seg ?? 0), 0) / 60)} de máquina</span>
                 </span>
               </div>

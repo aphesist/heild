@@ -57,7 +57,7 @@ export function BlocoRaioX() {
           </SeloEstado>
           {rx.rodado_em ? (
             <span className="min-w-0 text-pretty">
-              Último em {new Date(rx.rodado_em).toLocaleDateString('pt-BR')}: {r.casaram} de {plural(r.pastasCliente, 'pasta casou', 'pastas casaram')}; {rx.aplicado_em ? 'decisões aplicadas' : `${Object.keys(rx.decisoes).length} decisões tomadas, falta aplicar`}.
+              Último em {new Date(rx.rodado_em).toLocaleDateString('pt-BR')}: {r.casaram} de {plural(r.pastasCliente, 'pasta casou', 'pastas casaram')}; {rx.aplicado_em ? 'decisões aplicadas' : `${plural(Object.keys(rx.decisoes).length, 'decisão tomada', 'decisões tomadas')}, falta aplicar`}.
             </span>
           ) : (
             <span className="text-muted-foreground">Ainda não rodou.</span>
@@ -85,9 +85,10 @@ export function BlocoManutencao() {
   const [itens, setItens] = usePersistente<ItemManutencao[]>('s09:arm:manutencao', manutencaoDoEscritorio)
   const abertos = itens.filter((i) => !i.resolvido)
   const resolver = (i: ItemManutencao, como: string) => {
-    setItens((xs) => xs.map((x) => (x.id === i.id ? { ...x, resolvido: como } : x)))
-    registrar(`${usuario.nome} resolveu manutenção de pasta (${rotuloTipo[i.tipo]}): ${i.pasta} → ${como}`, 'armazenamento.manutencao')
-    loja.toastDesfazer(`${i.pasta}: ${como}.`, () => setItens((xs) => xs.map((x) => (x.id === i.id ? { ...x, resolvido: undefined } : x))))
+    loja.fazerComDesfazer(`${i.pasta}: ${como}.`, () => {
+      setItens((xs) => xs.map((x) => (x.id === i.id ? { ...x, resolvido: como } : x)))
+      registrar(`${usuario.nome} resolveu manutenção de pasta (${rotuloTipo[i.tipo]}): ${i.pasta} → ${como}`, 'armazenamento.manutencao')
+    })
   }
   return (
     <Caixa>

@@ -13,6 +13,7 @@ import { ValorEditavel } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto } from './s05/comunicados'
 import { FilePdfIcon } from '@phosphor-icons/react'
+import { plural } from '@/lib/plural'
 
 /**
  * CRM › Comunicados (04, 7): comunicados segmentados pelo perfil, com opt-in,
@@ -240,7 +241,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
 const corStatus: Record<Comunicado['status'], 'sucesso' | 'outline' | 'destaque' | 'secondary'> = { enviado: 'sucesso', agendado: 'outline', 'em aprovação': 'destaque', rascunho: 'secondary' }
 
 function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () => void }) {
-  const pct = (n?: number) => (n != null ? Math.round((n / c.destinatarios) * 100) : 0)
+  const pct = (n?: number) => (n != null && c.destinatarios ? Math.round((n / c.destinatarios) * 100) : 0)
   return (
     <article className="bg-surface shadow-cartao flex flex-col gap-3 rounded-campo p-4">
       <div className="flex items-start gap-2">
@@ -273,7 +274,7 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
         </div>
       ) : (
         <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
-          <UsersIcon className="size-4" /> {c.destinatarios} destinatários · {c.status === 'agendado' ? `sai ${c.quando}` : 'modelo aguardando a Meta'}
+          <UsersIcon className="size-4" /> {plural(c.destinatarios, 'destinatário', 'destinatários')} · {c.status === 'agendado' ? `sai ${c.quando}` : 'modelo aguardando a Meta'}
         </p>
       )}
       <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
@@ -285,7 +286,7 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
           </Button>
         )}
         {c.status === 'enviado' && (c.falhas ?? 0) > 0 && (
-          <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail aos ${c.falhas} contatos em que o WhatsApp falhou.`}>
+          <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail aos ${plural(c.falhas ?? 0, 'contato', 'contatos')} em que o WhatsApp falhou.`}>
             Reenviar por e-mail aos {c.falhas}
           </BotaoFeito>
         )}
@@ -386,7 +387,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
           </ul>
         )}
         <p className="text-muted-foreground text-xs">
-          → {nClientes} {nClientes === 1 ? 'cliente' : 'clientes'} · {pessoas} pessoas com o assunto "comunicados" · {optIn} com opt-in no WhatsApp
+          → {nClientes} {nClientes === 1 ? 'cliente' : 'clientes'} · {plural(pessoas, 'pessoa', 'pessoas')} com o assunto "comunicados" · {optIn} com opt-in no WhatsApp
         </p>
       </Linha>
       <Linha rotulo="Modelo">
@@ -462,7 +463,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
                     tipo: 'cartao',
                     setor: 'gestao_atendimento',
                     titulo: `${usuario.nome} pediu aprovação de um comunicado`,
-                    detalhe: `PGDAS-D de dezembro · ${total} destinatários`,
+                    detalhe: `PGDAS-D de dezembro · ${plural(total, 'destinatário', 'destinatários')}`,
                     destino: { modulo: 'crm', aba: 'comunicados' },
                   })
                   loja.toast('Comunicado enviado para aprovação da Fernanda Lima. Você é avisado quando sair.')

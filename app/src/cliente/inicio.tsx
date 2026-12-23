@@ -28,6 +28,12 @@ import { plural } from '@/telas/financeiro/comum'
 
 let tocouNoApp = false
 
+/** "20/11" ou "20/11/2026" na ordem do calendário (sem ano, é o deste). */
+const ordemDoDia = (d: string) => {
+  const [dia, mes, ano] = d.split('/')
+  return `${ano ?? '2026'}${mes}${dia}`
+}
+
 /** Quantos itens cada bloco mostra: o Início é um resumo, a lista inteira mora na aba. */
 const TETO = 5
 
@@ -63,6 +69,9 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
   const guias = ctx.areas.includes('guias') ? fis.guias.filter((g) => !g.paga && g.valor !== '—') : []
   const docDaGuia = (tributo: string, competencia: string) => docs.find((d) => d.tipo === 'guia' && d.dados?.tributo === tributo && d.competencia === competencia)
   const honorarios: Fatura[] = ctx.areas.includes('financeiro') ? faturas.filter((f) => f.cliente === ctx.clienteNome && f.situacao !== 'paga' && f.situacao !== 'cancelada') : []
+  // Guias e honorários numa lista só, o que vence antes primeiro; o resto abre aqui mesmo.
+  const vencimentos = [...guias.map((g) => ({ g, f: undefined, vence: g.vencimento })), ...honorarios.map((f) => ({ g: undefined, f, vence: f.vencimento }))].sort((a, b) => ordemDoDia(a.vence).localeCompare(ordemDoDia(b.vence)))
+  const [verVencimentos, setVerVencimentos] = useState(false)
   const novos = docs.filter((d) => estadoDoc(d, ctx.contato.nome) === 'novo' && d.origem !== 'upload_cliente_app')
   const pedidos = loja.tarefas.filter((t) => t.cliente === ctx.clienteNome && t.origem === 'pedido_cliente' && t.status !== 'concluida' && t.status !== 'cancelada')
   const aguardandoVoce = pedidos.filter((t) => t.status === 'aguardando_cliente' || (extras[t.id]?.avulso && !extras[t.id]?.avulso?.autorizado && !extras[t.id]?.avulso?.recusado))
@@ -188,9 +197,24 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
         </Bloco>
       )}
 
-      {(guias.length > 0 || honorarios.length > 0) && (
+      {vencimentos.length > 0 && (
         <Bloco titulo="Próximos vencimentos">
-          {guias.map((g) => {
+          {vencimentos.slice(0, verVencimentos ? undefined : TETO).map(({ g, f }) => {
+            if (f)
+              return (
+                <div key={f.id} className="flex items-center gap-2 text-sm">
+                  <WalletIcon className="text-muted-foreground size-5 shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block">Honorários {f.competencia}</span>
+                    <span className="text-muted-foreground block text-xs">
+                      {brl(f.valor)} · vence {f.vencimento}
+                    </span>
+                  </span>
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => ctx.ir('financeiro', f.id)}>
+                    Pagar
+                  </Button>
+                </div>
+              )
             const d = docDaGuia(g.tributo, g.competencia)
             const chave = d?.id ?? `guia:${g.id}`
             const informada = informadas[chave]
@@ -231,20 +255,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               </div>
             )
           })}
-          {honorarios.map((f) => (
-            <div key={f.id} className="flex items-center gap-2 text-sm">
-              <WalletIcon className="text-muted-foreground size-5 shrink-0" />
-              <span className="min-w-0 flex-1">
-                <span className="block">Honorários {f.competencia}</span>
-                <span className="text-muted-foreground block text-xs">
-                  {brl(f.valor)} · vence {f.vencimento}
-                </span>
-              </span>
-              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => ctx.ir('financeiro', f.id)}>
-                Pagar
-              </Button>
-            </div>
-          ))}
+          {!verVencimentos && <VerTodas total={vencimentos.length} onVer={() => setVerVencimentos(true)} rotulo="Ver todos" />}
         </Bloco>
       )}
 

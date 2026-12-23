@@ -16,6 +16,7 @@ import { brl, SeloErp } from './comum'
 import { agoraBpo, dataCurta, dataHora, hojeBpo, type EmpresaVista } from './dados'
 import { nomeIntegranteS08a, usePedirS08a, useTrabalhandoS08a } from './integrantes-s08a'
 import { extrasS08a, gravarS08a, maisDias, prova, type ConviteApp } from './perfil-s08a'
+import { plural } from '@/lib/plural'
 
 /** Passos da implantação da empresa no BPO (10, 3.3), na ordem do plano. */
 export const passosImplantacao: { id: string; rotulo: string; detalhe: string; quem: string }[] = [
@@ -400,7 +401,7 @@ function PassoErp({ e, perfil, nome, pode, onConectar }: { e?: EmpresaVista; per
   return (
     <div className="flex flex-col gap-2">
       {conectado ? <SeloErp e={e} /> : <p className="text-muted-foreground text-xs">Conta Azul, Omie e Bling por API; Nibo e Granatum por arquivo; sem ERP, livro próprio com plano de contas gerencial.</p>}
-      {x.carga && <Feito>{`Carga inicial: ${x.carga.extrato_dias} dias de extrato e ${x.carga.contas} contas em aberto no espelho (${x.carga.por}, ${dataHora(x.carga.em)}).`}</Feito>}
+      {x.carga && <Feito>{`Carga inicial: ${plural(x.carga.extrato_dias, 'dia', 'dias')} de extrato e ${plural(x.carga.contas, 'conta', 'contas')} em aberto no espelho (${x.carga.por}, ${dataHora(x.carga.em)}).`}</Feito>}
       {pode && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant={conectado ? 'ghost' : 'outline'} className="rounded-full" onClick={onConectar}>
@@ -472,7 +473,7 @@ function PassoFornecedores({ e, nome, feito, pode, onAba, onConcluir }: { e?: Em
           Confirmar na lista de fornecedores
         </Button>
         {pode && (
-          <Button size="sm" className="rounded-full" disabled={fs.length === 0 || pendentes.length > 0} onClick={() => onConcluir(`${fs.length} confirmados`)} title={pendentes.length ? 'Confirme todos antes' : undefined}>
+          <Button size="sm" className="rounded-full" disabled={fs.length === 0 || pendentes.length > 0} onClick={() => onConcluir(`${plural(fs.length, 'confirmado', 'confirmados')}`)} title={pendentes.length ? 'Confirme todos antes' : undefined}>
             Concluir o passo
           </Button>
         )}
@@ -490,7 +491,7 @@ function PassoParalelo({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empre
   const x = extrasS08a(perfil)
   const trabalhando = useTrabalhandoS08a('comparar_paralelo', perfil.cliente_id)
   const c = x.paralelo?.comparacao
-  if (feito) return <Feito>{c ? `Paralelo revisado por ${x.paralelo?.revisada_por ?? 'Gestor'}: ${c.iguais} de ${c.preparadas} iguais.` : 'Mês em paralelo concluído.'}</Feito>
+  if (feito) return <Feito>{c ? `Paralelo revisado por ${x.paralelo?.revisada_por ?? 'Gestor'}: ${c.iguais} de ${plural(c.preparadas, 'igual', 'iguais')}.` : 'Mês em paralelo concluído.'}</Feito>
   if (perfil.situacao !== 'paralelo')
     return (
       <div className="flex flex-col gap-2">
@@ -508,7 +509,7 @@ function PassoParalelo({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empre
       {c ? (
         <div className="bg-raised/60 flex flex-col gap-1.5 rounded-md p-3 text-xs">
           <span className="text-sm">
-            {c.iguais} de {c.preparadas} iguais · o cliente pagou {c.pagas_pelo_cliente}
+            {c.iguais} de {plural(c.preparadas, 'igual', 'iguais')} · o cliente pagou {c.pagas_pelo_cliente}
           </span>
           {c.divergencias.map((d) => (
             <span key={d} className="flex items-start gap-1.5">
@@ -546,7 +547,7 @@ function PassoParalelo({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empre
           className="w-fit rounded-full"
           onClick={() => {
             gravarS08a(perfil.id, (s) => ({ ...s, paralelo: { ...s.paralelo!, revisada_por: usuario.nome, revisada_em: agoraBpo() } }), {}, { ferramenta: 'bpo.onboarding', texto: `${usuario.nome} revisou a comparação do paralelo de ${nome}` })
-            onConcluir(`${c.iguais} de ${c.preparadas} iguais, revisado`)
+            onConcluir(`${c.iguais} de ${plural(c.preparadas, 'igual', 'iguais')}, revisado`)
           }}
         >
           Revisei a comparação
@@ -647,7 +648,7 @@ export function SaidaBpo({ e, perfil, nome, onConcluir }: { e?: EmpresaVista; pe
                   <span className={cn('block', feito && 'text-muted-foreground line-through')}>{p.rotulo}</span>
                   <span className="text-muted-foreground block text-xs">
                     {p.id === 'mes' && (relatorio ? `relatório de novembro ${relatorio.situacao === 'enviado' ? `enviado ${dataHora(relatorio.enviado_em)}` : 'ainda pendente (Entregas)'}` : p.detalhe)}
-                    {p.id === 'pacote' && (s.manifesto ? `manifesto com ${s.manifesto.itens.length} itens · ${s.manifesto.por}, ${dataHora(s.manifesto.em)}` : p.detalhe)}
+                    {p.id === 'pacote' && (s.manifesto ? `manifesto com ${plural(s.manifesto.itens.length, 'item', 'itens')} · ${s.manifesto.por}, ${dataHora(s.manifesto.em)}` : p.detalhe)}
                     {p.id === 'revogar' && (s.revogado ? `revogado por ${s.revogado.por}: ${s.revogado.conexoes.join(', ') || 'nenhuma ativa'}` : p.detalhe)}
                     {p.id === 'espelho' && (s.prova_exclusao ? `prova ${s.prova_exclusao.hash} · ${s.prova_exclusao.por}` : p.detalhe)}
                     {p.id === 'servico' && p.detalhe}
