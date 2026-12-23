@@ -19,6 +19,8 @@
 //     --filtro=<regex>           fichas (Lab) ou rotas (telas)
 //     --larguras=390,1440        (padrão: 390,768,1024,1440,1920)
 //     --variantes=demo,escuro    (telas; padrão: demo,horizonte,membro,escuro)
+//     --variantes=cen:i50,cen:i15.tl.ve:escuro   telas reais com um cenário de dados (semente/cenario.ts): abre o
+//                                escritório `esc-cenario:<nome>` só em memória, com a moldura e as rotas de verdade
 //     --doc                      reescreve a contagem em docs/wireframe/UI_LAB_QA.md
 // Widgets: cada widget real (Início e as oito abas do Painel, com cliente e na carteira) com os
 // cenários de dados (semente/cenario.ts): todo cenário de quantidade (0, 1, 3, 15, 50, 200) roda em
@@ -33,7 +35,7 @@ const fs = require('fs')
 const path = require('path')
 const { detectar, regras } = require('./lib/detector.cjs')
 const { entrar, entrarApp, espera } = require('./lib/entrar.cjs')
-const { rotas, rotasApp } = require('./lib/rotas-qa.cjs')
+const { rotas, rotasApp, rotasContratantes } = require('./lib/rotas-qa.cjs')
 
 const pasta = process.argv[2]
 if (!pasta || pasta.startsWith('--')) {
@@ -283,8 +285,16 @@ async function frenteLab(navegador) {
 
 /* ---------- Frente 2: as telas reais ---------- */
 
+/** O escritório de cenário não vai para o localStorage (200 clientes passam da cota): cada carga da página o monta de novo. */
+function naoGuardarCenario() {
+  const guardar = Storage.prototype.setItem
+  Storage.prototype.setItem = function (k, v) {
+    if (!String(k).startsWith('heild:banco:esc-cenario:')) guardar.call(this, k, v)
+  }
+}
+
 async function frenteTelas(navegador) {
-  const lista = [...rotas, ...rotasApp].filter((r) => !filtro || filtro.test(r.rota))
+  const lista = [...rotas, ...rotasContratantes, ...rotasApp].filter((r) => !filtro || filtro.test(r.rota))
   console.log(`Telas: ${lista.length} rotas × ${larguras.length} larguras × ${variantesTelas.length} variantes`)
   const tarefas = []
   for (const variante of variantesTelas) for (const largura of larguras) tarefas.push({ variante, largura })
@@ -294,11 +304,14 @@ async function frenteTelas(navegador) {
     Array.from({ length: Math.min(Number(process.env.QA_NAVEGADORES) || 5, tarefas.length) }, async () => {
       while (i < tarefas.length) {
         const { variante, largura } = tarefas[i++]
-        const { ctx, p } = await novoContexto(navegador, largura, variante === 'escuro' ? { colorScheme: 'dark' } : {})
+        const [tipo, cenario, modo] = variante.split(':')
+        const { ctx, p } = await novoContexto(navegador, largura, variante === 'escuro' || modo === 'escuro' ? { colorScheme: 'dark' } : {})
         const erros = []
         p.on('pageerror', (e) => erros.push(e.message))
+        if (tipo === 'cen') await p.addInitScript(naoGuardarCenario)
+        let contexto = null
         try {
-          await entrar(p, base, variante === 'horizonte' ? { escritorio: 'esc-horizonte', pessoa: /Helena Duarte/ } : {})
+          await entrar(p, base, tipo === 'cen' ? { escritorio: `esc-cenario:${cenario}`, pessoa: /Fernanda ?Lima/ } : variante === 'horizonte' ? { escritorio: 'esc-horizonte', pessoa: /Helena Duarte/ } : {})
           if (variante === 'membro') {
             await p.waitForFunction(() => window.__demonstracao && window.__demonstracao.verComo, null, { timeout: 15000 })
             await p.evaluate(() => window.__demonstracao.verComo({ papel: 'colaborador', vinculos: [{ setor: 'fiscal', modo: 'execucao' }] }))
@@ -319,6 +332,14 @@ async function frenteTelas(navegador) {
           erros.length = 0
           await p.goto(base + r.rota)
           await espera(p, 1700)
+          if (r.contratante !== undefined && r.contratante !== contexto) {
+            // A frente e o contexto ficam lembrados: só troca quando muda.
+            if (!(await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).count())) continue
+            await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).first().click()
+            await p.getByLabel('Contexto do BPO entre escritórios').selectOption(r.contratante)
+            contexto = r.contratante
+            await espera(p, 1200)
+          }
           await p.keyboard.press('Escape').catch(() => {})
           await espera(p, 250)
           let achados
@@ -328,8 +349,8 @@ async function frenteTelas(navegador) {
           } catch (e) {
             achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
           }
-          const nomeRota = r.rota.replace(/^#\//, '').replace(/[?=&/]+/g, '_')
-          const arquivo = path.join(pasta, 'telas', nomeRota, `${variante}__${largura}.png`)
+          const nomeRota = r.rota.replace(/^#\//, '').replace(/[?=&/]+/g, '_') + (r.contratante === undefined ? '' : `_contratantes_${r.contratante || 'mae'}`)
+          const arquivo = path.join(pasta, 'telas', nomeRota, `${variante.replace(/:/g, '-')}__${largura}.png`)
           await fotografar(p, arquivo, largura)
           for (const a of achados) resultado.telas.achados.push({ rota: r.rota, grupo: r.grupo, variante, largura, print: path.relative(pasta, arquivo), ...a })
           if (erros.length) resultado.errosDePagina.push({ rota: r.rota, variante, largura, erros: [...new Set(erros)].slice(0, 5) })

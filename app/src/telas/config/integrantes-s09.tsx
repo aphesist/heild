@@ -4,39 +4,25 @@ import { useSessao } from '@/ambiente/sessao'
 import { BarraUso, Caixa, TituloBloco } from '@/components/compostos/blocos'
 import { usePode, ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import { CampoEscolha, Interruptor } from '@/components/ui/formulario'
+import { Interruptor } from '@/components/ui/formulario'
 import { registrar } from '@/nucleo/repositorios'
+import { EnvioPorCategoria } from '../crm/numero-unico/EnvioPorCategoria'
+import { usePilotos } from '../crm/numero-unico/pilotos'
 import { reais } from './comum-s09'
 
 /**
- * Blocos novos de Configurações › Integrantes (S09-T06): liberação no
- * atendimento (D-33, começa vazia, com amostragem GES-062), clientes-piloto
+ * Blocos novos de Configurações › Integrantes (S09-T06): envio ao
+ * cliente por categoria (04, A.11; no lugar da liberação da D-33), clientes-piloto
  * (D-31), modo simulação (D-30) e o teto de gasto que cai para uma pessoa
  * sem deixar o cliente mudo (D-32).
  */
-
-interface Categoria {
-  id: string
-  nome: string
-  exemplo: string
-  ligada: boolean
-  amostragem: number
-}
-
-const categoriasIniciais: Categoria[] = [
-  { id: 'segunda_via', nome: 'Segunda via de guia já emitida', exemplo: '“Pode mandar o DAS de novo?”', ligada: false, amostragem: 20 },
-  { id: 'status', nome: 'Andamento de um serviço', exemplo: '“Como está a alteração contratual?”', ligada: false, amostragem: 20 },
-  { id: 'pendencia', nome: 'Lembrete de documento pendente', exemplo: '“Faltam os extratos de outubro.”', ligada: false, amostragem: 10 },
-  { id: 'horario', nome: 'Horário, endereço e contatos do escritório', exemplo: '“Vocês abrem sábado?”', ligada: false, amostragem: 5 },
-  { id: 'prazo', nome: 'Prazo de obrigação já calculado', exemplo: '“Até quando pago o ISS?”', ligada: false, amostragem: 30 },
-]
 
 export function LiberacaoAtendimento() {
   const loja = useLoja()
   const { usuario } = useSessao()
   const pode = usePode('integrante.configurar')
-  const [cats, setCats] = usePersistente<Categoria[]>('s09:int:categorias', categoriasIniciais)
-  const [pilotos, setPilotos] = usePersistente<{ ligado: boolean; clientes: string[] }>('s09:int:pilotos', { ligado: true, clientes: [] })
+  // A lista é a mesma de CRM › Números.
+  const pilotos = usePilotos()
   const [simulacao, setSimulacao] = usePersistente<boolean>('s09:int:simulacao', false)
 
   return (
@@ -46,26 +32,22 @@ export function LiberacaoAtendimento() {
           <FlaskIcon className="size-4 shrink-0" /> Modo simulação ligado: a equipe testa os integrantes sem gravar nada nem enviar ao cliente.
         </p>
       )}
-      {/* A-5: os dois interruptores do escritório lado a lado, da mesma altura; a liberação por assunto embaixo, em largura inteira. */}
+      {/* A-5: os dois interruptores do escritório lado a lado, da mesma altura; o envio por categoria embaixo, em largura inteira. */}
       <div className="grid gap-4 md:grid-cols-2">
         <Caixa>
-          <TituloBloco descricao="No começo, a IA só fala com cliente real desta lista (D-31). Os outros clientes recebem resposta de uma pessoa.">Clientes-piloto</TituloBloco>
-          <Interruptor ligado={pilotos.ligado} desabilitado={!pode} onMudar={(v) => setPilotos({ ...pilotos, ligado: v })} rotulo="Só com os clientes-piloto" detalhe={pilotos.ligado ? (pilotos.clientes.length ? undefined : 'nenhum escolhido: a IA não fala com cliente nenhum') : 'desligado: a IA fala com todos, dentro das categorias liberadas'} />
-          {pilotos.ligado && (
-            <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-sm">
-              <span className="text-muted-foreground">Falam com a IA:</span>
-              <ValorEditavel
-                rotulo="Clientes-piloto"
-                valor={pilotos.clientes}
-                desabilitado={!pode}
-                vazio="escolher"
-                formatar={(v) => resumoNomes((v as string[]).map((id) => loja.clientes.find((c) => c.id === id)?.nome ?? id))}
-                config={{ tipo: 'multipla', opcoes: loja.clientes.map((c) => ({ valor: c.id, rotulo: c.nome })), outra: false }}
-                onMudar={(v) => setPilotos({ ...pilotos, clientes: v as string[] })}
-                className="min-w-0"
-              />
-            </p>
-          )}
+          <TituloBloco descricao="A mensagem que sai sozinha vai só a eles (D-31). Para os outros, uma pessoa aprova no cartão. A triagem do número compartilhado atende todos.">Clientes-piloto</TituloBloco>
+          <p className="min-w-0 text-sm break-words" data-pilotos>
+            <ValorEditavel
+              rotulo="Clientes-piloto"
+              valor={pilotos.ids}
+              desabilitado={!pode}
+              vazio="Nenhum escolhido: o envio automático não pode ser ligado."
+              formatar={() => resumoNomes(pilotos.nomes)}
+              config={{ tipo: 'multipla', opcoes: loja.clientes.map((c) => ({ valor: c.id, rotulo: c.nome })), outra: false }}
+              onMudar={(v) => pilotos.definir(v as string[])}
+              className="min-w-0"
+            />
+          </p>
         </Caixa>
         <Caixa>
           <TituloBloco descricao="Para treinar a equipe: os integrantes respondem e preparam, mas nada é gravado nem enviado (D-30).">Modo simulação</TituloBloco>
@@ -83,36 +65,8 @@ export function LiberacaoAtendimento() {
         </Caixa>
       </div>
       <Caixa>
-        <TituloBloco descricao="Assuntos em que o integrante pode responder sozinho ao cliente. Começa vazio (D-33): tudo vira rascunho para uma pessoa até você liberar. Uma amostra das respostas volta para revisão (GES-062).">Liberação no atendimento</TituloBloco>
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {cats.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5">
-              <span className="min-w-0 flex-1 basis-48 text-sm">
-                <span className="block">{c.nome}</span>
-                <span className="text-muted-foreground block text-xs">
-                  {c.exemplo}
-                  {c.ligada && ` · revisa ${c.amostragem}% por amostragem`}
-                </span>
-              </span>
-              {c.ligada && pode && (
-                <span className="w-28">
-                  <CampoEscolha rotulo={`Amostragem de ${c.nome}`} valor={String(c.amostragem)} onMudar={(v) => setCats((xs) => xs.map((x) => (x.id === c.id ? { ...x, amostragem: Number(v) } : x)))} opcoes={['5', '10', '20', '30', '50', '100'].map((v) => ({ valor: v, rotulo: `${v}% revisado` }))} />
-                </span>
-              )}
-              <Interruptor
-                ocultarRotulo
-                rotulo={`Liberar ${c.nome}`}
-                ligado={c.ligada}
-                desabilitado={!pode}
-                onMudar={(v) => {
-                  setCats((xs) => xs.map((x) => (x.id === c.id ? { ...x, ligada: v } : x)))
-                  registrar(`${usuario.nome} ${v ? 'liberou' : 'tirou'} a resposta sozinha em “${c.nome}”`, 'integrante.configurar')
-                  loja.toast(v ? `Liberado: o integrante responde sozinho sobre ${c.nome.toLowerCase()} (${c.amostragem}% revisado).` : `${c.nome}: volta a ser rascunho para uma pessoa.`)
-                }}
-              />
-            </li>
-          ))}
-        </ul>
+        <TituloBloco descricao="Escolha, para cada tipo de mensagem, se uma pessoa aprova no cartão ou se ela sai sozinha. Todas começam no cartão.">Envio ao cliente</TituloBloco>
+        <EnvioPorCategoria />
       </Caixa>
     </>
   )

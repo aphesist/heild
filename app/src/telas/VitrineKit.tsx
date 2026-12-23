@@ -1,6 +1,7 @@
 import { ArchiveIcon, ArrowLeftIcon, CheckCircleIcon, ClockCounterClockwiseIcon, EnvelopeSimpleIcon, PencilSimpleIcon, PlusIcon, ProhibitIcon, TrashIcon, TrayIcon, XCircleIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
+import { agoraDemo } from '@/dados/timesheet-tempo'
 import { useSessao, useSessaoBruta } from '@/ambiente/sessao'
 import { BarraLote, BotaoAcoes, CaixaSelecao, Carregando, EdicaoEmLinha, EstadoErro, EstadoVazio, FormularioModal, ListaOrdenavel, MenuContexto, Quadro, SeloDemonstracao, SePode, useAcao, useConfirmar, useFormulario, useSelecao, type AcaoMenu } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -389,7 +390,7 @@ function Convites() {
         formulario={f}
         acao="Enviar convite"
         onSalvar={(v) => {
-          const c = repos.convites.criar({ tipo: 'usuario_escritorio', destino: v.email.trim().toLowerCase(), papel_proposto: 'colaborador', setores_propostos: [v.setor], expira_em: new Date(Date.now() + 7 * 864e5).toISOString(), enviado_por: usuario.id })
+          const c = repos.convites.criar({ tipo: 'usuario_escritorio', destino: v.email.trim().toLowerCase(), papel_proposto: 'colaborador', setores_propostos: [v.setor], expira_em: new Date(Date.parse(agoraDemo()) + 7 * 864e5).toISOString(), enviado_por: usuario.id })
           void servicos.email.enviar({ para: [c.destino], assunto: 'Convite para a equipe', corpo: 'Crie sua senha pelo link.' })
         }}
       >
