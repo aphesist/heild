@@ -305,6 +305,53 @@ let pagina = null
   ok((await p.getByText(/pausada por 30 min/).count()) > 0, 'e continua na tela')
   await p.unrouteAll({ behavior: 'ignoreErrors' })
 
+  /* ---------- 9. Sigilo: cada conta recebe só o que pode ler, e a tela dela abre inteira ---------- */
+  const FIN = ['contrato_honorarios', 'item_contrato', 'cobranca', 'parcela', 'recebimento', 'conta_pagar', 'lancamento', 'conta_bancaria', 'fechamento_financeiro']
+  const comoConta = async (nome, modulos) => {
+    const c2 = await b.newContext({ viewport: { width: 1440, height: 900 } })
+    const q = await c2.newPage()
+    const errosDela = []
+    const recebidas = new Set()
+    q.on('pageerror', (e) => errosDela.push(e.message))
+    q.on('response', async (r) => {
+      if (!/\/v1\/sincronizar/.test(r.url()) || !r.ok()) return
+      const { tabelas } = await r.json().catch(() => ({ tabelas: {} }))
+      // A foto inteira troca o que a tela tem; o delta só soma. (Antes do login a demonstração lê como Administrador.)
+      if (!/desde=/.test(r.url())) recebidas.clear()
+      for (const t of FIN) if (tabelas[t]?.length) recebidas.add(t)
+    })
+    await q.goto(base)
+    await q.getByRole('button', { name: nome }).first().click({ timeout: 45000 })
+    const fotoDela = q.waitForResponse((r) => /\/v1\/sincronizar/.test(r.url()) && !/desde=/.test(r.url()) && r.ok(), { timeout: 20000 })
+    await q.getByRole('button', { name: 'Entrar', exact: true }).click()
+    const codigo = q.getByLabel('Código', { exact: true })
+    const barraOuCodigo = await Promise.race([codigo.waitFor({ timeout: 20000 }).then(() => 'codigo', () => 'nada'), q.getByRole('button', { name: 'CRM' }).first().waitFor({ timeout: 20000 }).then(() => 'barra', () => 'nada')])
+    if (barraOuCodigo === 'codigo') {
+      await codigo.fill('123456')
+      await codigo.press('Enter')
+    }
+    await fotoDela
+    const barra = q.getByRole('navigation').first()
+    await barra.getByRole('button', { name: 'CRM' }).or(barra.getByRole('link', { name: 'CRM' })).first().waitFor({ timeout: 20000 })
+    const item = (n) => barra.getByRole('button', { name: n }).or(barra.getByRole('link', { name: n }))
+    const temFinanceiro = (await item('Financeiro').count()) > 0
+    const textos = {}
+    for (const m of modulos) {
+      await item(m).first().click()
+      await q.waitForTimeout(700)
+      textos[m] = await q.locator('main').first().innerText()
+    }
+    await q.screenshot({ path: `${out}/api-sigilo-${nome.source.toLowerCase()}.png` })
+    await c2.close()
+    return { errosDela, recebidas: [...recebidas].sort(), temFinanceiro, textos }
+  }
+  const rafael = await comoConta(/Rafael/, ['Painel', 'Timesheet'])
+  ok(rafael.recebidas.length === 0 && !rafael.temFinanceiro, `o Colaborador do Fiscal não recebe nada do Financeiro (${rafael.recebidas.join(', ') || 'nenhuma tabela'})`)
+  ok(rafael.errosDela.length === 0, `e as telas dele abrem sem erro${rafael.errosDela.length ? `: ${rafael.errosDela[0]}` : ''}`)
+  const joao = await comoConta(/João/, ['Financeiro', 'Timesheet'])
+  ok(joao.recebidas.join() === 'contrato_honorarios,item_contrato', `quem tem a exceção dos honorários recebe só os contratos (${joao.recebidas.join(', ')})`)
+  ok(/R\$/.test(joao.textos.Financeiro) && joao.errosDela.length === 0, `e a aba Contratos abre com os valores${joao.errosDela.length ? `: ${joao.errosDela[0]}` : ''}`)
+
   ok(erros.length === 0, `sem erros no console${erros.length ? `: ${erros.slice(0, 3).join(' | ')}` : ''}`)
   console.log(`\n${falhas} falha(s)`)
   await b.close()
