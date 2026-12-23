@@ -63,17 +63,26 @@ export function estaAberto(h: HorarioEscritorio, quando: Date, setor?: SetorInte
   return j.dias.includes(dia) && hhmm >= j.inicio && hhmm < j.fim
 }
 
-/** Quando abre de novo ("segunda, às 8h"), a partir de `quando`. */
-export function proximaAbertura(h: HorarioEscritorio, quando: Date, setor?: SetorIntegrante, porSetor?: HorarioSetor[], feriados: { data: string }[] = []): string {
+/** Quando abre de novo ("segunda, às 8h"), contado de `quando`. */
+export function proximaAbertura(...a: Parameters<typeof quandoAbre>): string {
+  const [, quando] = a
+  const d = quandoAbre(...a)
+  if (!d) return 'no próximo dia útil'
+  const dias = Math.round((new Date(d).setHours(12, 0, 0, 0) - new Date(quando).setHours(12, 0, 0, 0)) / 864e5)
+  return `${dias === 0 ? 'no mesmo dia' : dias === 1 ? 'no dia seguinte' : nomeDia[diasSemana[(d.getDay() + 6) % 7]]}, às ${horaFalada(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)}`
+}
+
+/** A próxima abertura depois de `quando`; null se não abre em duas semanas. */
+export function quandoAbre(h: HorarioEscritorio, quando: Date, setor?: SetorIntegrante, porSetor?: HorarioSetor[], feriados: { data: string }[] = []): Date | null {
   const j = setor ? janelaDoSetor(h, setor, porSetor) : h
   for (let i = 0; i < 15; i++) {
     const d = new Date(quando)
     d.setDate(d.getDate() + i)
     const [hh, mm] = j.inicio.split(':').map(Number)
     d.setHours(hh, mm, 0, 0)
-    if (d > quando && estaAberto({ ...h, ligado: true }, d, setor, porSetor, feriados)) return `${i === 0 ? 'hoje' : i === 1 ? 'amanhã' : nomeDia[diasSemana[(d.getDay() + 6) % 7]]}, às ${horaFalada(j.inicio)}`
+    if (d > quando && estaAberto({ ...h, ligado: true }, d, setor, porSetor, feriados)) return d
   }
-  return 'no próximo dia útil'
+  return null
 }
 
 export const textoForaDoHorario = (h: HorarioEscritorio, nome: string, janela: Janela = h) => preencher(h.mensagem, { nome, horario: horarioPorExtenso(janela) })

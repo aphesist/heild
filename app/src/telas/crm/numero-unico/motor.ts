@@ -12,8 +12,9 @@ import { chamar } from '../s05/sugestao'
 import { CHAVE_NUMEROS, numeroDaConversa, numeroNoAr, numeroProprioDe, numerosIniciais, triagemEfetiva, type CanalNumero } from './canais'
 import { argumentosDoEnvio, anexoDoEnvio, categoriasEnvio, CHAVE_ENVIO, envioInicial, modoDe, textoDoEnvio, type ArgumentosEnvio, type ConfigEnvio } from './envio'
 import { fluxoGuardadoInicial, iniciarFluxo, passarTempo, publicada, responderFluxo, type CtxFluxo, type ExecucaoFluxo, type FluxoGuardado, type PassoFluxo } from './fluxo'
-import { estaAberto, feriadosIniciais, horarioInicial, horariosIniciais, janelaDoSetor, textoForaDoHorario, type HorarioEscritorio } from './horario'
+import { estaAberto, feriadosIniciais, horarioInicial, horariosIniciais, janelaDoSetor, quandoAbre, textoForaDoHorario, type HorarioEscritorio } from './horario'
 import { identificar, nomeDeQuemFala, pareceDeOutroSetor, proximoPasso, reconhecer, type CtxTriagem, type QuemFala } from './triagem'
+import { agoraCrm, hojeCrm, horaDoCrm, lerMomento } from './relogio'
 
 /**
  * O número único em ação (04, adendo): a mensagem que chega, a triagem, o
@@ -30,7 +31,7 @@ export const CHAVE_FLUXOS = 'crm.fluxos'
 /** Tempo de "digitando" do integrante e do chatbot (demonstração). */
 const PENSA = 1300
 
-const horaAgora = () => new Date().toTimeString().slice(0, 5)
+const horaAgora = horaDoCrm
 let seq = 0
 const novo = (p: string) => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`
 const marco = (texto: string): ItemConversa => ({ tipo: 'marco', id: novo('x'), hora: horaAgora(), texto })
@@ -173,7 +174,7 @@ function conduzir(loja: Loja, id: string) {
   const canal = numeroDaConversa(c, lerNumeros())
   if (!canal) return
   const horario = lerHorario()
-  const agora = new Date()
+  const agora = lerMomento()
 
   if (!c.no_fluxo) {
     lerDepois(loja, c, canal)
@@ -203,6 +204,9 @@ function responderForaDoHorario(loja: Loja, c: ConversaCrm, h: HorarioEscritorio
   const texto = textoForaDoHorario(h, c.lead ? '' : chamar(c.pessoa.nome), janelaDoSetor(h, c.setor, porSetor))
   loja.salvarConversa({ ...c, status: 'nova', previa: texto, itens: [...c.itens, { tipo: 'mensagem', id: novo('fh'), de: 'auto', hora: horaAgora(), canal: 'whatsapp', texto: comIdentificacao(c, texto, { tipo: 'automatica', escritorio: nomeDoEscritorio(c) }), modelo: 'fora_de_horario', entrega: 'entregue' }] })
 }
+
+/** Quando o setor abre, contado do momento da demonstração. */
+export const proximoExpediente = (setor: SetorIntegrante) => quandoAbre(lerHorario(), lerMomento(), setor, lerPorSetor(), lerFeriados())
 
 /** Abriu o expediente: a triagem lê o que o cliente já escreveu e segue. */
 export function retomarTriagem(loja: Loja, id: string) {
@@ -262,7 +266,7 @@ function contextoFluxo(c: ConversaCrm, canal: CanalNumero, versao: number): CtxF
     escritorio: nomeDoEscritorio(c),
     setor_entrada: canal.setor_entrada_id,
     versao,
-    foraDoHorario: (s) => (estaAberto(h, new Date(), s, porSetor, lerFeriados()) ? null : textoForaDoHorario(h, c.lead ? '' : chamar(c.pessoa.nome), janelaDoSetor(h, s, porSetor))),
+    foraDoHorario: (s) => (estaAberto(h, lerMomento(), s, porSetor, lerFeriados()) ? null : textoForaDoHorario(h, c.lead ? '' : chamar(c.pessoa.nome), janelaDoSetor(h, s, porSetor))),
   }
 }
 
@@ -340,7 +344,7 @@ export function rotear(loja: Loja, c: ConversaCrm, setor: SetorIntegrante, op: O
     no_fluxo: null,
     origem_roteamento: op.origem,
     motivo_roteamento: op.motivo,
-    roteada_em: new Date().toISOString(),
+    roteada_em: agoraCrm(),
     resumo: op.resumo ? op.resumo.split('\n').slice(1).join(' ') || c.resumo : c.resumo,
     itens: [...c.itens, marco(`${quem} repassou para ${destino} · ${op.motivo}`), ...(op.resumo ? [{ tipo: 'nota' as const, id: novo('rs'), autor: quem, hora: horaAgora(), texto: op.resumo }] : [])],
   })
@@ -440,7 +444,7 @@ export function transferir(loja: Loja, c: ConversaCrm, setor: SetorIntegrante, o
     janelaAberta: manter ? c.janelaAberta : false,
     origem_roteamento: 'pessoa',
     motivo_roteamento: motivo || undefined,
-    roteada_em: new Date().toISOString(),
+    roteada_em: agoraCrm(),
     conversa_anterior_id: c.id,
     itens: [marco(`${op.quem} transferiu do ${nomeSetor(c.setor)}${motivo ? ` · ${motivo}` : ''}`)],
   })
@@ -496,7 +500,7 @@ export function prepararEnvio(loja: Loja, p: PedidoEnvio): { modo: 'cartao' | 'a
   if (modo === 'automatico' && pilotos.ligado && !lerCfg().pilotos.includes(p.clienteId)) modo = 'cartao'
 
   const conversa = (p.conversaId && lerConversa(p.conversaId)) || conversaDoSetor(loja, p.clienteId, cat.setor)
-  const venc = new Date()
+  const venc = hojeCrm()
   venc.setDate(venc.getDate() + 5)
   const mes = new Date(venc.getFullYear(), venc.getMonth() - 1, 1)
   const args: ArgumentosEnvio = {

@@ -3,12 +3,13 @@ import type { ReactNode } from 'react'
 import type { ItemConversa } from '@/dados/crm'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { numeroNoAr, useNumeros } from '@/telas/crm/numero-unico/canais'
-import { passarTempoNoFluxo, retomarTriagem, prepararEnvio, receber } from '@/telas/crm/numero-unico/motor'
+import { passarTempoNoFluxo, retomarTriagem, prepararEnvio, proximoExpediente, receber } from '@/telas/crm/numero-unico/motor'
 import { useAcoesInternas } from './interna'
 import { useLoja } from './loja'
 import { useSessaoBruta } from './sessao'
+import { agoraCrm, horaDoCrm, useMomento } from '@/telas/crm/numero-unico/relogio'
 
-const hora = () => new Date().toTimeString().slice(0, 5)
+const hora = horaDoCrm
 
 /**
  * S05 no painel Demonstração: o que de fora acontece com o CRM e com a
@@ -20,6 +21,7 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
   const sessao = useSessaoBruta()
   const acoes = useAcoesInternas()
   const [numeros, setNumeros] = useNumeros()
+  const [, setMomento] = useMomento()
   if (!sessao?.usuario) return null
   const eu = sessao.usuario
   const conversa = (id: string) => loja.conversas.find((c) => c.id === id) ?? loja.conversas.find((c) => !c.lead && !c.transferidaPara)
@@ -52,6 +54,8 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
     [<ClockIcon key="n8" />, 'O expediente abre', () => {
       const esperando = loja.conversas.filter((x) => x.no_fluxo === 'aguardando_abertura')
       if (!esperando.length) throw new Error('Nenhuma conversa à espera de abrir. Ligue o horário de atendimento e mande uma mensagem fora dele.')
+      const abre = proximoExpediente(esperando.at(-1)!.setor)
+      if (abre) setMomento({ dia: abre.toLocaleDateString('sv-SE'), hora: abre.toTimeString().slice(0, 5) })
       for (const c of esperando) retomarTriagem(loja, c.id)
       loja.toast('O escritório abriu: a triagem começou de onde o cliente parou.', { modulo: 'crm', aba: 'conversas', conversa: esperando.at(-1)!.id }, 'Ver')
     }],
@@ -63,7 +67,7 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
     [<LinkBreakIcon key="n7" />, compartilhado && !numeroNoAr(compartilhado) ? 'O número compartilhado volta' : 'O número compartilhado cai', () => {
       if (!compartilhado) throw new Error('Nenhum número compartilhado ligado.')
       const cai = numeroNoAr(compartilhado)
-      setNumeros((xs) => xs.map((n) => (n.id === compartilhado.id ? { ...n, estado: cai ? 'caida' : 'conectada', estado_desde: new Date().toISOString(), estado_detalhe: undefined } : n)))
+      setNumeros((xs) => xs.map((n) => (n.id === compartilhado.id ? { ...n, estado: cai ? 'caida' : 'conectada', estado_desde: agoraCrm(), estado_detalhe: undefined } : n)))
       registrar(cai ? `O número ${compartilhado.numero} caiu` : `O número ${compartilhado.numero} voltou`, 'whatsapp_web.sessao_saude')
       if (cai) loja.avisar({ para: [], titulo: `${compartilhado.numero} caiu há 15 minutos`, detalhe: 'Nada entra nem sai por ele. Reconecte pelo QR em CRM › Números.', tipo: 'sistema', destino: { modulo: 'crm', aba: 'numeros' } })
       loja.toast(cai ? 'O número compartilhado caiu; a triagem está em pausa.' : 'O número compartilhado voltou.', { modulo: 'crm', aba: 'numeros' }, 'Ver')

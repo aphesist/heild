@@ -1,7 +1,7 @@
 import { PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useState } from 'react'
-import { ValorEditavel, type Opcao } from '@/components/kit'
+import { ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { CabecalhoSecao, Campo, CampoArea, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { diasSemana, equipeCrm, feriados as feriadosIniciais, horarios as horariosIniciais, mensagensAutomaticas, regrasSla, rotuloSetor, type DiaSemana, type HorarioSetor, type MensagemAutomatica, type RegraSla } from '@/dados/crm'
@@ -15,17 +15,8 @@ const resumoDias = (d: string[]) => {
   return seguidos ? `${d[0]} a ${d[d.length - 1]}` : d.join(', ')
 }
 
-/** Horas cheias e meias, das 06:00 às 22:00: as opções de abrir, fechar e intervalo. */
-const meiasHoras = Array.from({ length: 33 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
-const opcoesHora: Opcao[] = meiasHoras.map((h) => ({ valor: h, rotulo: h }))
-const ehHora = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
-/** "12:00–13:00" para o intervalo; "sem" quando não há. */
 const SEM = 'sem'
-const opcoesIntervalo = (atual?: [string, string]): Opcao[] => {
-  const janelas = meiasHoras.filter((h) => h >= '11:00' && h <= '14:00').map((h) => `${h}–${meiasHoras[meiasHoras.indexOf(h) + 2]}`)
-  const chave = atual ? `${atual[0]}–${atual[1]}` : null
-  return [{ valor: SEM, rotulo: 'Sem intervalo' }, ...(chave && !janelas.includes(chave) ? [chave] : []).concat(janelas).map((j) => ({ valor: j, rotulo: j.replace('–', ' às ') }))]
-}
+const somarHora = (h: string) => `${String(Number(h.slice(0, 2)) + 1).padStart(2, '0')}${h.slice(2)}`
 
 /** Horário por setor, plantão e feriados (04, 4.5; A.12: só com o horário do escritório ligado). Cada valor da linha muda no lugar. */
 export function Horario({ porSetor = true }: { porSetor?: boolean }) {
@@ -61,10 +52,9 @@ export function Horario({ porSetor = true }: { porSetor?: boolean }) {
                     <ValorEditavel
                       rotulo={`Abertura de ${setor}`}
                       valor={h.inicio}
-                      config={{ tipo: 'escolha', opcoes: opcoesHora }}
+                      config={{ tipo: 'hora', max: h.fim }}
                       className="tabular-nums"
                       onMudar={(v) => {
-                        if (!ehHora(v)) throw new Error('Escreva a hora como 08:30.')
                         if (v >= h.fim) throw new Error('Abre depois de fechar.')
                         mudar(h.setor, { inicio: v })
                       }}
@@ -73,10 +63,9 @@ export function Horario({ porSetor = true }: { porSetor?: boolean }) {
                     <ValorEditavel
                       rotulo={`Fechamento de ${setor}`}
                       valor={h.fim}
-                      config={{ tipo: 'escolha', opcoes: opcoesHora }}
+                      config={{ tipo: 'hora', min: h.inicio }}
                       className="tabular-nums"
                       onMudar={(v) => {
-                        if (!ehHora(v)) throw new Error('Escreva a hora como 18:00.')
                         if (v <= h.inicio) throw new Error('Fecha antes de abrir.')
                         mudar(h.setor, { fim: v })
                       }}
@@ -85,19 +74,35 @@ export function Horario({ porSetor = true }: { porSetor?: boolean }) {
                       {' '}
                       · intervalo{' '}
                       <ValorEditavel
-                        rotulo={`Intervalo de almoço de ${setor}`}
-                        valor={h.intervalo ? `${h.intervalo[0]}–${h.intervalo[1]}` : SEM}
-                        config={{ tipo: 'escolha', opcoes: opcoesIntervalo(h.intervalo) }}
+                        rotulo={`Começo do intervalo de ${setor}`}
+                        valor={h.intervalo?.[0] ?? ''}
+                        vazio="sem intervalo"
+                        config={{ tipo: 'hora', min: h.inicio, max: h.fim, limpar: 'Sem intervalo' }}
                         className="tabular-nums"
                         onMudar={(v) => {
-                          if (v === SEM) return mudar(h.setor, { intervalo: undefined })
-                          const m = v.match(/(\d{1,2}:\d{2})\D+(\d{1,2}:\d{2})/)
-                          const par = m ? ([m[1].padStart(5, '0'), m[2].padStart(5, '0')] as [string, string]) : null
-                          if (!par || !ehHora(par[0]) || !ehHora(par[1])) throw new Error('Escreva como 12:00 às 13:00.')
-                          if (par[0] >= par[1] || par[0] <= h.inicio || par[1] >= h.fim) throw new Error('O intervalo fica dentro do horário.')
-                          mudar(h.setor, { intervalo: par })
+                          if (!v) return mudar(h.setor, { intervalo: undefined })
+                          // Sem fim escolhido (ou com o começo passando dele), o intervalo dura uma hora.
+                          const fim = h.intervalo && h.intervalo[1] > v ? h.intervalo[1] : somarHora(v)
+                          if (v <= h.inicio || fim >= h.fim) throw new Error('O intervalo fica dentro do horário.')
+                          mudar(h.setor, { intervalo: [v, fim] })
                         }}
                       />
+                      {h.intervalo && (
+                        <>
+                          {' '}
+                          às{' '}
+                          <ValorEditavel
+                            rotulo={`Fim do intervalo de ${setor}`}
+                            valor={h.intervalo[1]}
+                            config={{ tipo: 'hora', min: h.intervalo[0], max: h.fim }}
+                            className="tabular-nums"
+                            onMudar={(v) => {
+                              if (v <= h.intervalo![0] || v >= h.fim) throw new Error('O intervalo fica dentro do horário.')
+                              mudar(h.setor, { intervalo: [h.intervalo![0], v] })
+                            }}
+                          />
+                        </>
+                      )}
                     </span>
                   </span>
                   <span className="text-muted-foreground">

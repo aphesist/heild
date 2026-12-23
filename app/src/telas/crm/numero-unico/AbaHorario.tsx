@@ -1,17 +1,18 @@
 import { useEscritorioCfg } from '@/ambiente/configuracoes'
 import { usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { usePode, ValorEditavel, type Opcao } from '@/components/kit'
+import { SeloDemonstracao, usePode, ValorEditavel } from '@/components/kit'
 import { CabecalhoSecao, Interruptor } from '@/components/ui/formulario'
 import { diasSemana, feriados as feriadosIniciais, horarios as horariosIniciais, type DiaSemana } from '@/dados/crm'
 import { registrar } from '@/nucleo/repositorios'
 import { Horario } from '../config/Atendimento'
 import { useNumeros } from './canais'
-import { diasPorExtenso, estaAberto, horarioPorExtenso, proximaAbertura, textoForaDoHorario, useHorarioEscritorio } from './horario'
+import { diasPorExtenso, estaAberto, horarioPorExtenso, janelaDoSetor, proximaAbertura, textoForaDoHorario, useHorarioEscritorio } from './horario'
+import { dataDoMomento, useMomento } from './relogio'
 
-const horas: Opcao[] = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`).map((h) => ({ valor: h, rotulo: h }))
-const ehHora = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
 const rotuloDia: Record<DiaSemana, string> = { seg: 'segunda', ter: 'terça', qua: 'quarta', qui: 'quinta', sex: 'sexta', sab: 'sábado', dom: 'domingo' }
+/** '2026-11-18' → 'quarta, 18/11'. */
+const diaFalado = (iso: string) => `${rotuloDia[diasSemana[(new Date(`${iso}T12:00:00`).getDay() + 6) % 7]]}, ${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
 /**
  * CRM › Números › Horário (04, A.12): desligado por padrão, e aí o atendimento
@@ -28,17 +29,20 @@ export function AbaHorario() {
   const nomeVisto = numeros.find((n) => n.modo === 'compartilhado')?.nome || escritorio.nomeFantasia
   const { usuario } = useSessao()
   const pode = usePode('canal.configurar')
-  const agora = new Date()
-  const aberto = estaAberto(h, agora, undefined, porSetor, feriados)
+  const [momento, setMomento] = useMomento()
+  const quando = dataDoMomento(momento)
+  // Quem escreve no compartilhado cai no setor de entrada: é o horário dele que vale.
+  const setor = numeros.find((n) => n.modo === 'compartilhado')?.setor_entrada_id
+  const aberto = estaAberto(h, quando, setor, porSetor, feriados)
+  const feriado = feriados.find((f) => f.data === momento.dia.slice(5).split('-').reverse().join('/'))
   const hora = (rotulo: string, campo: 'inicio' | 'fim') => (
     <ValorEditavel
       rotulo={rotulo}
       valor={h[campo]}
       desabilitado={!pode}
       className="tabular-nums"
-      config={{ tipo: 'escolha', opcoes: horas, outra: true }}
+      config={{ tipo: 'hora', ...(campo === 'inicio' ? { max: h.fim } : { min: h.inicio }) }}
       onMudar={(v) => {
-        if (!ehHora(v)) throw new Error('Escreva a hora como 08:30.')
         const novo = { ...h, [campo]: v }
         if (novo.inicio >= novo.fim) throw new Error(campo === 'inicio' ? 'Abre depois de fechar.' : 'Fecha antes de abrir.')
         setH((x) => ({ ...x, [campo]: v }))
@@ -73,8 +77,7 @@ export function AbaHorario() {
                 setH((x) => ({ ...x, dias: diasSemana.filter((d) => v.includes(d)) }))
               }}
             />
-            , das {hora('Abre às', 'inicio')} às {hora('Fecha às', 'fim')}.{' '}
-            <span className="text-muted-foreground">{aberto ? 'Está aberto agora.' : `Está fechado agora; abre ${proximaAbertura(h, agora, undefined, porSetor, feriados)}.`}</span>
+            , das {hora('Abre às', 'inicio')} às {hora('Fecha às', 'fim')}.
           </p>
           <section aria-label="Resposta fora do horário" className="bg-sunken flex flex-col gap-2 rounded-lg p-4">
             <h4 className="text-sm font-medium">Resposta fora do horário</h4>
@@ -90,9 +93,31 @@ export function AbaHorario() {
             <div className="flex flex-col gap-1">
               <span className="text-muted-foreground text-xs">Como o João recebe, sem IA:</span>
               <p className="bg-secondary text-secondary-foreground w-fit max-w-full rounded-lg rounded-tl-sm px-3 py-2 text-sm break-words" data-previa-horario>
-                <strong className="font-medium">{nomeVisto}:</strong> {textoForaDoHorario(h, 'João')}
+                <strong className="font-medium">{nomeVisto}:</strong> {textoForaDoHorario(h, 'João', setor ? janelaDoSetor(h, setor, porSetor) : h)}
               </p>
             </div>
+          </section>
+          <section aria-label="Testar o horário" className="flex flex-col gap-1" data-teste-horario={aberto ? 'aberto' : 'fechado'}>
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="text-sm font-medium">Testar</h4>
+              <SeloDemonstracao fonte="Relógio" />
+            </div>
+            <p className="text-sm leading-relaxed">
+              Se um cliente escrever{' '}
+              <ValorEditavel rotulo="Dia do teste" valor={momento.dia} config={{ tipo: 'data' }} formatar={(v) => diaFalado(v as string)} onMudar={(v) => setMomento((m) => ({ ...m, dia: v }))} /> às{' '}
+              <ValorEditavel rotulo="Hora do teste" valor={momento.hora} className="tabular-nums" config={{ tipo: 'hora' }} onMudar={(v) => setMomento((m) => ({ ...m, hora: v }))} />,{' '}
+              {aberto ? (
+                <>
+                  o escritório está <strong className="font-medium">aberto</strong>: o atendimento começa na hora.
+                </>
+              ) : (
+                <>
+                  o escritório está <strong className="font-medium">fechado</strong>
+                  {feriado ? ` (${feriado.nome})` : ''}: sai a resposta fixa, e o atendimento começa {proximaAbertura(h, quando, setor, porSetor, feriados)}.
+                </>
+              )}
+            </p>
+            <p className="text-muted-foreground text-xs">As mensagens de demonstração chegam neste dia e hora.</p>
           </section>
           <Interruptor ligado={h.por_setor} desabilitado={!pode} onMudar={(v) => setH((x) => ({ ...x, por_setor: v }))} rotulo="Cada setor com o seu horário" detalhe="Sem isto, todos seguem o horário do escritório." />
           <Horario porSetor={h.por_setor} />

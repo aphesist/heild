@@ -17,10 +17,11 @@ import { useNumeros } from '../numero-unico/canais'
 import { categoriasEnvio, exemploEnvio, modoDe, textoDoEnvio, useEnvio, type ConfigEnvio } from '../numero-unico/envio'
 import { proximoPasso, type CtxTriagem } from '../numero-unico/triagem'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { agoraCrm, hojeCrm, horaDoCrm } from '../numero-unico/relogio'
 
 type Atualizar = (f: (c: ConversaCrm) => ConversaCrm) => void
 type MsgItem = Extract<ItemConversa, { tipo: 'mensagem' }>
-const hora = () => new Date().toTimeString().slice(0, 5)
+const hora = horaDoCrm
 const marco = (texto: string): ItemConversa => ({ tipo: 'marco', id: `x${Date.now()}${Math.random().toString(36).slice(2, 6)}`, hora: hora(), texto })
 
 function Modal({ aberto, onFechar, titulo, descricao, children, rodape, largo }: { aberto: boolean; onFechar: () => void; titulo: string; descricao?: string; children: React.ReactNode; rodape?: React.ReactNode; largo?: boolean }) {
@@ -42,7 +43,7 @@ function Modal({ aberto, onFechar, titulo, descricao, children, rodape, largo }:
 
 function proximosHorarios(): string[] {
   const r: string[] = []
-  const d = new Date()
+  const d = hojeCrm()
   const slots = ['10:00', '14:30', '09:00']
   let i = 0
   while (r.length < 3) {
@@ -196,7 +197,7 @@ export function DialogoAutorizacao({ c, aberto, onFechar, onAtualizar }: { c: Co
               if (!m || !t) return
               const real = repos.tarefas.obter(t.id)
               try {
-                if (real) repos.tarefas.atualizar(t.id, { extras: { ...real.extras, autorizacao: { texto: m.texto, conversa: c.id, mensagem: m.id, registrada_por: usuario.nome, em: new Date().toISOString() } } }, { texto: `${usuario.nome} registrou a autorização do cliente na tarefa ${t.titulo}` })
+                if (real) repos.tarefas.atualizar(t.id, { extras: { ...real.extras, autorizacao: { texto: m.texto, conversa: c.id, mensagem: m.id, registrada_por: usuario.nome, em: agoraCrm() } } }, { texto: `${usuario.nome} registrou a autorização do cliente na tarefa ${t.titulo}` })
                 else registrar(`${usuario.nome} registrou a autorização do cliente na tarefa ${t.titulo}`)
               } catch (e) {
                 loja.toastErro(e instanceof Error ? e.message : String(e))
@@ -281,12 +282,12 @@ export function exportarConversa(c: ConversaCrm, quem: string) {
     const extra = [i.audio ? `áudio ${i.audio.duracao}: "${i.audio.transcricao}"` : '', ...(i.anexos ?? []).map((a) => `anexo: ${a.nome}`), i.apagada ? '(apagada pelo cliente; original guardado)' : '', i.editadaDe ? `(editada pelo cliente; antes: "${i.editadaDe}")` : '', i.entrega ? `[${i.entrega}]` : ''].filter(Boolean).join(' ')
     return `[${i.hora}] ${autor} por ${i.canal}: ${i.texto ?? ''} ${extra}`.trim()
   })
-  const corpo = [`Conversa ${c.id} · ${c.cliente ?? 'Lead'} · ${c.pessoa.nome} (${c.pessoa.contato})`, `Setor: ${rotuloSetor[c.setor]} · status: ${c.status}`, `Exportada por ${quem} em ${new Date().toLocaleString('pt-BR')}`, ...linhas].join('\n')
+  const corpo = [`Conversa ${c.id} · ${c.cliente ?? 'Lead'} · ${c.pessoa.nome} (${c.pessoa.contato})`, `Setor: ${rotuloSetor[c.setor]} · status: ${c.status}`, `Exportada por ${quem} em ${new Date(agoraCrm()).toLocaleString('pt-BR')}`, ...linhas].join('\n')
   const texto = `${corpo}\n\nImpressão digital do conteúdo: ${hashSimples(corpo)}\n`
   const url = URL.createObjectURL(new Blob([texto], { type: 'text/plain;charset=utf-8' }))
   const a = document.createElement('a')
   a.href = url
-  a.download = `conversa-${c.id}-${new Date().toISOString().slice(0, 10)}.txt`
+  a.download = `conversa-${c.id}-${agoraCrm().slice(0, 10)}.txt`
   a.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   registrar(`${quem} exportou a conversa com ${c.pessoa.nome} (${c.cliente ?? 'lead'})`, 'conversa.exportar')

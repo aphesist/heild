@@ -18,6 +18,7 @@ import { CartaoNumero, setoresDoAtendimento, setoresResumidos } from './numero-u
 import { ConectarNumero, GavetaAceite } from './numero-unico/ConectarNumero'
 import { useTemIntegrante } from './numero-unico/useTemIntegrante'
 import { AtendimentoAutomatico, Bloqueados, CaixasEmail, NomeQuemAtende, Privacidade, Provedores } from './s05/ConfigS05'
+import { agoraCrm } from './numero-unico/relogio'
 
 type Secao = 'fluxo' | 'auto' | 'horario' | 'modelos' | 'automaticas' | 'sla' | 'etiquetas' | 'respostas' | 'quem' | 'emails' | 'provedores' | 'bloqueados' | 'privacidade'
 
@@ -72,7 +73,7 @@ export function NumerosTela() {
   }
   const desligar = async (n: CanalNumero) => {
     if (!(await confirmar({ titulo: `Desconectar ${n.numero}?`, descricao: 'Nada mais entra nem sai por ele até ligar de novo. As conversas continuam no CRM.', acao: 'Desconectar' }))) return
-    gravar({ ...n, estado: 'desconectada', estado_desde: new Date().toISOString(), estado_detalhe: undefined }, `${usuario.nome} desconectou o número ${n.numero}`)
+    gravar({ ...n, estado: 'desconectada', estado_desde: agoraCrm(), estado_detalhe: undefined }, `${usuario.nome} desconectou o número ${n.numero}`)
     loja.toast(`${n.numero} desconectado.`)
   }
   const verificar = (n: CanalNumero) => {

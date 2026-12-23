@@ -12,11 +12,12 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import type { AceiteRisco, CanalNumero, ModoCanal, ProvedorCanal } from './canais'
 import { opcoesSetor, SeletorModo } from './CartaoNumero'
 import { CLAUSULA_TEXTO, CLAUSULA_TITULO, hashDoTexto, VERSAO_CLAUSULA } from './clausula'
+import { agoraCrm } from './relogio'
 
 /** Quem aceitou, com o texto inteiro: a prova fica no número e no registro de atividades. */
 export async function registrarAceite(por: string): Promise<AceiteRisco> {
   const texto = `${CLAUSULA_TITULO} ${CLAUSULA_TEXTO}`
-  return { por, em: new Date().toISOString(), versao: VERSAO_CLAUSULA, hash: await hashDoTexto(texto), texto, agente: navigator.userAgent }
+  return { por, em: agoraCrm(), versao: VERSAO_CLAUSULA, hash: await hashDoTexto(texto), texto, agente: navigator.userAgent }
 }
 
 /** A cláusula inteira, com a caixa de aceite. Só o Administrador marca. */
@@ -138,7 +139,7 @@ export function ConectarNumero({ inicial, existentes, temIntegrante, podeAceitar
       }),
       aceite: provedor === 'whatsapp_web' ? aceite : null,
       estado: 'conectada',
-      estado_desde: new Date().toISOString(),
+      estado_desde: agoraCrm(),
       estado_detalhe: undefined,
     })
   }

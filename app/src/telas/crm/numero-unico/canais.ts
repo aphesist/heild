@@ -3,6 +3,7 @@ import { canaisSetor, rotuloSetor, type CanalSetor, type ConversaCrm } from '@/d
 import { useBanco } from '@/nucleo/react'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { CLAUSULA_TEXTO, CLAUSULA_TITULO, DIAS_PARA_NOVO_ACEITE, HASH_CLAUSULA_V1, VERSAO_CLAUSULA } from './clausula'
+import { agoraDemo } from '@/dados/timesheet-tempo'
 
 /**
  * Canal do escritório (04, adendo de 15/11/2026, A.1 e A.7): cada número é de
@@ -143,7 +144,7 @@ export function canalDeSetor(c: CanalSetor): CanalNumero {
     triagem: 'manual',
     quem_passa_pelo_menu: 'por_contexto',
     estado: 'conectada',
-    estado_desde: new Date().toISOString(),
+    estado_desde: agoraDemo(),
     estado_detalhe: c.statusTexto,
     email: c.email,
   }
@@ -163,7 +164,7 @@ export function useNumeros() {
 export type SituacaoAceite = 'dispensado' | 'ausente' | 'valido' | 'renovar' | 'vencido'
 
 /** Situação do aceite: a API oficial não pede; texto novo dá 30 dias para aceitar de novo. */
-export function situacaoAceite(n: Pick<CanalNumero, 'provedor' | 'aceite'>, versao = VERSAO_CLAUSULA, publicadaEm?: string, agora = Date.now()): SituacaoAceite {
+export function situacaoAceite(n: Pick<CanalNumero, 'provedor' | 'aceite'>, versao = VERSAO_CLAUSULA, publicadaEm?: string, agora = Date.parse(agoraDemo())): SituacaoAceite {
   if (n.provedor === 'whatsapp_cloud') return 'dispensado'
   if (!n.aceite) return 'ausente'
   if (n.aceite.versao >= versao) return 'valido'

@@ -1,7 +1,7 @@
 // Teste de ponta a ponta do CRM com número único (04-CRM, adendo A.1 a A.13):
 // os números e os modos com o aceite do risco, a triagem do integrante, o
 // repasse e a transferência sem trocar de número, o chatbot sem IA (edição,
-// conferência, teste e publicação), o horário de atendimento, o envio ao
+// conferência, teste e publicação), o horário de atendimento (com a prova de data), o envio ao
 // cliente por categoria e a sugestão com lacunas. Cada bloco roda num navegador
 // próprio, em paralelo, com o banco de demonstração limpo.
 // Uso: app servido em URL_APP (padrão http://localhost:6100/) e
@@ -11,6 +11,13 @@ const { entrar } = require('./lib/entrar.cjs')
 
 const out = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : '.'
 const base = process.env.URL_APP || 'http://localhost:6100/'
+/**
+ * Prova de data: estes blocos rodam de novo com o relógio do navegador em
+ * 15/06/2027, às 3h da manhã. As mesmas conferências têm de dar o mesmo
+ * resultado, porque a tela segue o dia da demonstração.
+ */
+const MADRUGADA = '2027-06-15T03:00:00-03:00'
+const comRelogio = ['numeros', 'triagem', 'chatbot', 'horario', 'envio']
 const so = (process.argv.find((a) => a.startsWith('--so=')) || '').slice(5).split(',').filter(Boolean)
 let falhas = 0
 
@@ -45,7 +52,7 @@ const blocos = {
     await p.getByRole('button', { name: 'Concluir' }).click()
     await espera(500)
     const novo = p.locator('[data-numero]').filter({ hasText: 'Contábil' }).filter({ hasText: 'De um setor' })
-    ok((await visivel(novo)) && /Risco aceito por Fernanda Lima/.test(await novo.innerText()), 'o número novo entra ligado, com o aceite de quem conectou')
+    ok((await visivel(novo)) && /Risco aceito por Fernanda Lima em 18\/11\/2026/.test(await novo.innerText()), 'o número novo entra ligado, com o aceite de quem conectou no dia da demonstração')
     await novo.getByRole('button', { name: 'Ver o texto aceito' }).click()
     await espera(300)
     ok(/Fernanda Lima/.test(await p.getByRole('dialog').innerText()) && (await p.getByRole('dialog').innerText()).length > 400, 'o texto aceito fica guardado inteiro')
@@ -233,30 +240,41 @@ const blocos = {
     await chave.click()
     await espera(300)
     ok(/segunda a sexta/.test(await p.locator('main, body').first().innerText()) && (await visivel(p.locator('[data-previa-horario]'))), 'ligar sugere segunda a sexta, das 8h às 18h, com a resposta fixa à vista')
-    // Deixa aberto só num dia que não é hoje: agora está fora do horário, seja qual for a hora do teste.
-    const dias = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
-    const hoje = new Date().getDay()
-    const outro = dias[(hoje + 3) % 7]
-    await p.getByRole('button', { name: /^Dias de atendimento/ }).click()
-    await espera(200)
-    const caixa = p.locator('[data-radix-popper-content-wrapper]')
-    for (const [d, marcado] of dias.map((d, i) => [d, i >= 1 && i <= 5])) if (marcado !== (d === outro) && d === outro) await caixa.getByText(d, { exact: true }).click()
-    for (const [d, marcado] of dias.map((d, i) => [d, i >= 1 && i <= 5])) if (marcado && d !== outro) await caixa.getByText(d, { exact: true }).click()
-    const aplicar = caixa.getByRole('button', { name: /Aplicar|Pronto|OK/ })
-    if (await aplicar.count()) await aplicar.first().click()
-    else await p.keyboard.press('Escape')
-    await espera(400)
-    ok(await visivel(p.getByText(/Está fechado agora; abre/)), 'a tela diz que está fechado e quando abre')
+    // O momento da demonstração decide (quarta, 18/11, às 10h), não a hora em que o teste roda.
+    const teste = p.locator('[data-teste-horario]')
+    ok((await teste.getAttribute('data-teste-horario')) === 'aberto' && /quarta, 18\/11 às 10:00/.test((await teste.innerText()).replace(/\s+/g, ' ')), 'o Testar começa na quarta, 18/11, às 10h: aberto')
+    const porHora = async (rotulo, hora) => {
+      await p.getByRole('button', { name: new RegExp(`^${rotulo}`) }).click()
+      await espera(200)
+      await p.locator('[data-radix-popper-content-wrapper]').getByRole('textbox').fill(hora)
+      await p.keyboard.press('Enter')
+      await espera(300)
+    }
+    await porHora('Fecha às', '17h30')
+    ok(/das 08:00 às 17:30/.test((await p.locator('body').innerText()).replace(/\s+/g, ' ')), 'a hora de fechar muda no seletor de hora (“17h30” vira 17:30)')
+    await porHora('Hora do teste', '17:29')
+    ok((await teste.getAttribute('data-teste-horario')) === 'aberto', 'um minuto antes de fechar: aberto')
+    await porHora('Hora do teste', '17:30')
+    ok((await teste.getAttribute('data-teste-horario')) === 'fechado' && /começa no dia seguinte, às 8h/.test(await teste.innerText()), 'na hora de fechar: fechado, e a tela diz quando abre')
     await shot('30-horario')
     await demo('Cliente escreve no número compartilhado')
     await espera(1900)
     const hist = await p.getByRole('region', { name: 'Conversa', exact: true }).innerText()
-    ok(/resposta automática, sem IA · fora do horário/.test(hist) && hist.includes(outro), 'fora do horário, sai a resposta fixa, sem IA, com o horário')
+    ok(/resposta automática, sem IA · fora do horário/.test(hist) && /das 8h às 17h30/.test(hist) && hist.includes('17:30'), 'fora do horário, sai a resposta fixa, sem IA, com o horário e a hora testada')
     ok((await p.locator('[data-quem-fala="integrante"]').count()) === 0 && (await visivel(p.locator('[data-faixa-numero="aguardando_abertura"]'))), 'a triagem não começa até abrir')
     await shot('31-fora-do-horario')
     await demo('O expediente abre')
     await espera(1900)
     ok((await p.locator('[data-quem-fala="integrante"]').count()) >= 1, 'quando abre: o integrante retoma do que o cliente escreveu')
+    await p.goto(base + '#/crm/numeros')
+    await espera(900)
+    await p.getByRole('tab', { name: 'Horário', exact: true }).click()
+    await espera(300)
+    ok((await teste.getAttribute('data-teste-horario')) === 'aberto' && /quinta, 19\/11 às 08:00/.test((await teste.innerText()).replace(/\s+/g, ' ')), 'o relógio da demonstração anda até a abertura (quinta, às 8h)')
+    // Dentro do horário a triagem começa na hora.
+    await demo('Cliente reclama no compartilhado')
+    await espera(1900)
+    ok(!/fora do horário/.test(await p.getByRole('region', { name: 'Conversa', exact: true }).innerText()), 'dentro do horário, nenhuma resposta fixa')
   },
 
   async envio({ p, ok, espera, shot, visivel, demo }) {
@@ -357,14 +375,16 @@ const blocos = {
 
 ;(async () => {
   const b = await chromium.launch()
-  const nomes = Object.keys(blocos).filter((n) => !so.length || so.includes(n))
+  const nomes = [...Object.keys(blocos), ...comRelogio.map((n) => `${n}@madrugada`)].filter((n) => !so.length || so.includes(n))
   const saidas = {}
   const fila = [...nomes]
   const rodar = async () => {
     for (let nome = fila.shift(); nome; nome = fila.shift()) {
       const linhas = (saidas[nome] = [])
-      const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR' })
+      const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })
+      const [bloco, relogio] = nome.split('@')
       const p = await ctx.newPage()
+      if (relogio) await p.clock.install({ time: new Date(MADRUGADA) })
       p.setDefaultTimeout(8000)
       const erros = []
       p.on('pageerror', (e) => erros.push(e.message))
@@ -375,7 +395,7 @@ const blocos = {
       }
       const espera = (ms = 400) => p.waitForTimeout(ms)
       const visivel = async (loc) => (await loc.count()) > 0 && (await loc.first().isVisible())
-      const shot = (n) => p.screenshot({ path: `${out}/s05b-${n}.png` })
+      const shot = (n) => p.screenshot({ path: `${out}/s05b-${n}${relogio ? '-madrugada' : ''}.png` })
       /** Botão do painel Demonstração; abre a conversa que ele cria pelo aviso "Ver". */
       const demo = async (rotulo, abrir = true) => {
         if (!(await p.getByRole('button', { name: /Demonstração/ }).count())) await p.keyboard.press('Control+Shift+D')
@@ -388,8 +408,8 @@ const blocos = {
         await espera(700)
       }
       try {
-        await entrar(p, base, nome === 'semPermissao' ? { pessoa: /João Pereira/ } : {})
-        await blocos[nome]({ p, ok, espera, shot, visivel, demo })
+        await entrar(p, base, bloco === 'semPermissao' ? { pessoa: /João Pereira/ } : {})
+        await blocos[bloco]({ p, ok, espera, shot, visivel, demo })
       } catch (e) {
         ok(false, `parou: ${String(e.message).split('\n').slice(0, 3).join(' ')}`)
         await shot(`erro-${nome}`).catch(() => {})

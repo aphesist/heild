@@ -16,6 +16,7 @@ import { estaAberto, janelaDoSetor, textoForaDoHorario, useHorarioEscritorio } f
 import { CHAVE_FLUXOS } from './motor'
 import { SimuladorFluxo } from './SimuladorFluxo'
 import { useTemIntegrante } from './useTemIntegrante'
+import { agoraCrm, dataDoMomento, useMomento } from './relogio'
 
 const data = (iso: string) => new Date(iso).toLocaleDateString('pt-BR')
 
@@ -28,6 +29,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
   const [numeros] = useNumeros()
   const [fluxos, setFluxos] = usePersistente<Record<string, FluxoGuardado>>(CHAVE_FLUXOS, {})
   const [horario] = useHorarioEscritorio()
+  const [momento] = useMomento()
   const [porSetor] = usePersistente('crm.cfg.atend.horarios', horariosIniciais)
   const [feriados] = usePersistente('crm.cfg.atend.feriados', feriadosIniciais)
   const temIntegrante = useTemIntegrante()
@@ -51,7 +53,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
   const mudar = (fluxo: FluxoAtendimento) => guardar((x) => ({ ...x, rascunho: fluxo }))
   const publicar = () => {
     const versao = (noAr?.versao ?? 0) + 1
-    guardar({ versoes: [...g.versoes, { versao, fluxo: f, publicado_por: usuario.nome, publicado_em: new Date().toISOString() }], rascunho: null })
+    guardar({ versoes: [...g.versoes, { versao, fluxo: f, publicado_por: usuario.nome, publicado_em: agoraCrm() }], rascunho: null })
     registrar(`${usuario.nome} publicou a versão ${versao} do fluxo de atendimento do ${numero.numero}`, 'fluxo.publicar', { setor_id: 'gestao_atendimento' })
     loja.toast(`Versão ${versao} no ar. Vale para as conversas novas; as que estão no menu terminam na versão delas.`)
   }
@@ -144,7 +146,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
             nome: 'João',
             escritorio: numero?.nome || escritorio.nomeFantasia,
             setor_entrada: numero.setor_entrada_id,
-            foraDoHorario: (s) => (estaAberto(horario, new Date(), s, porSetor, feriados) ? null : textoForaDoHorario(horario, 'João', janelaDoSetor(horario, s, porSetor))),
+            foraDoHorario: (s) => (estaAberto(horario, dataDoMomento(momento), s, porSetor, feriados) ? null : textoForaDoHorario(horario, 'João', janelaDoSetor(horario, s, porSetor))),
           }}
         />
       </div>

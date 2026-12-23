@@ -14,6 +14,7 @@ import { useNumeros, type CanalNumero } from '../numero-unico/canais'
 import { saudeDoCanal, setoresResumidos } from '../numero-unico/CartaoNumero'
 import { EnvioPorCategoria } from '../numero-unico/EnvioPorCategoria'
 import { assinar, useBloqueados, useCaixasEmail, useCfgAtendimento, useProvedores } from './config'
+import { agoraCrm, hojeCrm } from '../numero-unico/relogio'
 
 function SoAdministrador() {
   return (
@@ -291,8 +292,8 @@ export function Provedores() {
                   disabled={!admin}
                   onClick={async () => {
                     if (!(await confirmar({ titulo: `Migrar ${n.numero} para a Cloud API?`, descricao: 'O número, as conversas e os modelos continuam; só muda quem conecta. O aceite do risco fica guardado e os comunicados voltam a ficar disponíveis.', acao: 'Migrar' }))) return
-                    setProvedores((x) => ({ ...x, [n.id]: { provedor: 'cloud_api', desde: new Date().toLocaleDateString('pt-BR') } }))
-                    setNumeros((xs) => xs.map((x) => (x.id === n.id ? { ...x, provedor: 'whatsapp_cloud', estado: 'conectada', estado_desde: new Date().toISOString(), estado_detalhe: undefined } : x)))
+                    setProvedores((x) => ({ ...x, [n.id]: { provedor: 'cloud_api', desde: hojeCrm().toLocaleDateString('pt-BR') } }))
+                    setNumeros((xs) => xs.map((x) => (x.id === n.id ? { ...x, provedor: 'whatsapp_cloud', estado: 'conectada', estado_desde: agoraCrm(), estado_detalhe: undefined } : x)))
                     registrar(`${usuario.nome} migrou o número ${n.numero} para a Cloud API`, 'canal.migrar')
                     loja.toast(`${n.numero} migrado; o histórico ficou.`)
                   }}

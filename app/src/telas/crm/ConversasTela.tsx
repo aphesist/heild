@@ -57,6 +57,7 @@ import { comIdentificacao, lerConversa, precisaIdentificar, transferir } from '.
 import { AvisoForaDoAr, ConversaAnterior, FaixaNumero, GavetaTransferir, rotuloNoFluxo } from './numero-unico/PecasConversa'
 import { nomeDeQuemFala } from './numero-unico/triagem'
 import { registrar, repos } from '@/nucleo/repositorios'
+import { agoraCrm, hojeCrm, horaDoCrm } from './numero-unico/relogio'
 
 type Visao = 'sem' | 'minhas' | 'setor' | 'todas' | 'fluxo'
 
@@ -73,10 +74,10 @@ interface Props {
   onAbrirLead?: () => void
 }
 
-const hora = () => new Date().toTimeString().slice(0, 5)
+const hora = horaDoCrm
 
 /** Pessoa assumiu ou respondeu: o integrante (ou o chatbot) para, e a conversa fica com ela no setor de entrada. */
-const saiDaTriagem = (x: ConversaCrm): Partial<ConversaCrm> => (x.no_fluxo ? { no_fluxo: null, origem_roteamento: 'pessoa', motivo_roteamento: 'assumida durante a triagem', roteada_em: new Date().toISOString() } : {})
+const saiDaTriagem = (x: ConversaCrm): Partial<ConversaCrm> => (x.no_fluxo ? { no_fluxo: null, origem_roteamento: 'pessoa', motivo_roteamento: 'assumida durante a triagem', roteada_em: agoraCrm() } : {})
 
 /** Prazo de resposta como aparece na lista e no cabeçalho. */
 function Prazo({ c, compacto }: { c: ConversaCrm; compacto?: boolean }) {
@@ -769,7 +770,7 @@ function Conversa({
                 desabilitado={!podeGerirConv}
                 detalhe="spam ou golpe · só Gestor"
                 onClick={() => {
-                  setBloqueados((xs) => [...xs.filter((b) => b.numero !== c.pessoa.contato), { numero: c.pessoa.contato, motivo: 'Spam ou golpe (marcado na conversa)', por: eu, em: new Date().toLocaleDateString('pt-BR').slice(0, 5), mensagens: 0 }])
+                  setBloqueados((xs) => [...xs.filter((b) => b.numero !== c.pessoa.contato), { numero: c.pessoa.contato, motivo: 'Spam ou golpe (marcado na conversa)', por: eu, em: hojeCrm().toLocaleDateString('pt-BR').slice(0, 5), mensagens: 0 }])
                   onAtualizar((x) => ({ ...x, status: 'resolvida', prazoMin: null, prazoTexto: 'bloqueada', itens: [...x.itens, marco(`identidade bloqueada por ${eu} · mensagens futuras guardadas sem abrir conversa`)] }))
                   lojaConv.toast('Número bloqueado. Dá para desbloquear em Números › Bloqueados.', { modulo: 'crm', aba: 'numeros' }, 'Ver bloqueados')
                 }}
@@ -1027,7 +1028,7 @@ function Conversa({
                         {d.nome_arquivo}
                       </ItemMenu>
                     ))}
-                    <ItemMenu onClick={() => setAnexo(`Documento ${c.cliente ?? ''} ${new Date().toLocaleDateString('pt-BR')}.pdf`.replace('  ', ' '))}>Enviar arquivo do computador</ItemMenu>
+                    <ItemMenu onClick={() => setAnexo(`Documento ${c.cliente ?? ''} ${hojeCrm().toLocaleDateString('pt-BR')}.pdf`.replace('  ', ' '))}>Enviar arquivo do computador</ItemMenu>
                     {docOutraEmpresa && c.clienteId && (
                       <ItemMenu detalhe="demonstra a conferência do CNPJ (D-34)" onClick={() => setAnexoDoc({ nome: docOutraEmpresa.nome_arquivo, clienteId: docOutraEmpresa.cliente_id })}>
                         {docOutraEmpresa.nome_arquivo} (de outra empresa)
