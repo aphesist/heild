@@ -85,21 +85,19 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 454 de 454, em três rodadas completas seguidas |
-| API (`npm test`) | 518 de 518, com 2 pulados, em três rodadas completas seguidas. Entre 12h e 13h de Brasília, 1 falha: veja abaixo |
+| CRM (`test:e6`) | 455 de 455, em três rodadas completas seguidas |
+| API (`npm test`) | 581 de 581, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 55 de 55 |
 | Integrantes (`test:b3`) | 214 de 214 |
 | Cofre, conectores e captura de notas | 82, 89 e 116, todos certos |
 | Conectores abertos (`test:abertos`) | 80 de 80 |
 | Agente local (`test:e4b`) | 22 de 22, com 1 pulado, que já era (espera o gancho de `armazenamento.configurar`) |
 | Acesso de assistentes externos (`test:mcp`) | 170 de 170 |
-| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 17 das 19 rodadas sem falha, 883 checagens certas e 6 falhas, todas do Timesheet (`s06` e `s06b`) e já conhecidas. O `s08-bpo` passa |
-| Tela no modo `local` (`--modo=local`) | 17 de 17 rodadas, 812 checagens certas |
+| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 19 de 19 rodadas, 891 checagens certas |
+| Tela no modo `local` (`--modo=local`) | 17 de 17 rodadas, 813 checagens certas |
 | Typecheck, lint e contratos | sem aviso |
 
-**Sobre o `backend` em `1e1bd11d`.** O que mudou está nas quatro seções de junção.
-
-**Um teste do Timesheet falha na hora do almoço.** "O relógio de um passo demorado…" (`servidor/test/timesheet-derivacao.test.ts`) cria um trabalho no horário de agora, e a derivação não estima hora no intervalo do escritório. Entre 12h e 13h de Brasília ele falha sempre; sem o intervalo, passa. Este PR não muda o Timesheet. Não mexi nele: é da BE-E7A.
+**Sobre o `backend` em `ef095cf4`.** O que mudou está nas seções de junção. A do #83 (Timesheet) só conflitou nos contratos gerados, que foram regenerados; o `executor.ts` juntou sozinho. As duas rodadas da tela são de antes do último ajuste, na leitura da caixa de e-mail, que elas não usam.
 
 Os 2 testes pulados da API são os que exigem o projeto na nuvem; já eram pulados antes.
 
@@ -465,6 +463,7 @@ Testes em `pacotes/crm/testes/decima-revisao.test.ts`, com o motor, o cartão e 
 | 7. Arquivar não cancelava o agendado | O mesmo gatilho cancela na hora o que está na fila ou agendado. O worker avisa quem escreveu ou aprovou na volta seguinte dele. Desarquivar não solta mensagem velha. Na fusão, também (`CLIENTE_FUNDIDO`). |
 | 8. Pergunta seguida de outro pedido | Se o cliente escreveu depois da mensagem que motivou a resposta automática, ela não sai e vira cartão. No chat do app, que não tem fila, ela não é escrita e a equipe é avisada. |
 | 9. Mensagem de conversa inexistente | O banco recusa, também a nota interna. |
+| Achado nas rodadas: e-mail que esperava um minuto | Quando duas leituras da mesma caixa se cruzavam, a que perdia desistia, e o e-mail só entrava na visita seguinte. Agora ela lê de novo. |
 
 **De onde vem cada campo que vai ao provedor:**
 
@@ -684,7 +683,7 @@ Segui com estas decisões para não parar:
   - `src/envio.ts`: as variáveis que o sistema preenche em cada categoria e a recusa do automático com variável livre, ou com número e data no texto fixo.
   - `src/texto-com-dado.ts` (novo): o que conta como número, data, campo por preencher ou nada visível num texto.
   - `src/escolha.ts` e `src/setores/fiscal.ts`: a mensagem automática da guia leva o registro de onde saiu; sem código de receita ou sem liberação ao cliente, vai a cartão.
-  - `src/base-perguntas.ts` (novo), `src/metas.ts`, `src/extensao.ts`: a base de perguntas e as quatro ferramentas dela. `src/integrantes.ts`: uma frase.
+  - `src/base-perguntas.ts` (novo), `src/metas.ts`, `src/extensao.ts`: a base de perguntas e as seis ferramentas dela. `src/integrantes.ts`: uma frase.
   - `src/escolha.ts`, `src/setores/atendimento.ts` e `src/integrantes.ts`: o campo `texto`, `editaveis` e a v4 da pergunta frequente.
   - `src/base-perguntas.ts`, `src/setores/atendimento.ts`, `src/metas.ts` e `src/extensao.ts`: as outras redações da pergunta e as duas ferramentas delas; a trava por comparação no lugar da gramática.
   - `src/escolha.ts`: a mensagem leva o id da que a motivou. `src/horario.ts`: `semVariaveis`. `src/setores/triagem-conversa.ts`: o nome de contato escrito por integrante não é usado, e o texto de fora do horário ruim dá lugar ao fixo.
