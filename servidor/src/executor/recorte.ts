@@ -1,5 +1,5 @@
 import { canonizar, nomeNaTrilha, podeLerDocumento, podeLerLinha, setorDoDocumento, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
-import { atorCliente, clienteVeDocumento, clienteVeSetor, mudouOAcesso, nomesDasEscritas, porAutomacao, recusaDaTroca, semASuspeita, temArea, type Area } from '@heild/arquivos'
+import { atorCliente, clienteVeDocumento, clienteVeSetor, mudouOAcesso, nomesDasEscritas, porAutomacao, recusaDaTroca, semASuspeita, suspeitaDePessoal, temArea, type Area } from '@heild/arquivos'
 import type { BancoServidor } from './banco-servidor.ts'
 import { conferirBpo, conferirPortaDoBpo } from './bpo.ts'
 import { ErroApi } from './erro.ts'
@@ -98,8 +98,8 @@ function fecharEvento(bs: BancoServidor, evento: Linha) {
 
 const escritasDaE2 = new Set(nomesDasEscritas())
 const PROTEGIDOS = ['tipo', 'visivel_ao_cliente', 'hash_sha256', 'cliente_id', 'caminho', 'backend_id', 'tamanho_bytes', 'versao', 'versao_de', 'origem', 'arquivado_em'] as const
-/** Em `extras`: quem enviou (vê sempre), a área (que logins veem), o palpite de documento de pessoal (quem lê) e o de outro cliente. */
-const DO_ACESSO = ['enviado_por_login', 'area', 'tipo_sugerido', 'cliente_sugerido'] as const
+/** Em `extras`: quem enviou (vê sempre), a área (que logins veem), o palpite de documento de pessoal (quem lê), quem disse que não é, e o de outro cliente. */
+const DO_ACESSO = ['enviado_por_login', 'area', 'tipo_sugerido', 'nao_e_pessoal', 'cliente_sugerido'] as const
 
 function conferirIndice(antes: Linha | undefined, linha: Linha | null, p: Pedido) {
   if (!linha) return
@@ -117,7 +117,9 @@ function conferirIndice(antes: Linha | undefined, linha: Linha | null, p: Pedido
   if (antes && canonizar(antes.mensagem_id ?? null) !== canonizar(linha.mensagem_id ?? null)) throw recusar('mensagem_id')
   // O que o cliente enviou ele vê sempre: a origem não muda depois.
   if (antes && canonizar(antes.origem ?? null) !== canonizar(linha.origem ?? null)) throw recusar('origem')
-  const negada = antes && !noIndice ? recusaDaTroca(p.sessao.ctx, antes.tipo, linha.tipo, (antes.cliente_id as string | null) ?? null) : null
+  // Trocar o tipo do que pode ser de pessoal, ou tirar a suspeita, é do DP.
+  const suspeita = antes && (antes.tipo !== linha.tipo || !suspeitaDePessoal(linha)) ? suspeitaDePessoal(antes) : null
+  const negada = antes && !noIndice ? recusaDaTroca(p.sessao.ctx, antes.tipo, linha.tipo, (antes.cliente_id as string | null) ?? null, suspeita) : null
   if (negada) throw new ErroApi('NEGADO', { campo: 'documento.tipo', mensagem: negada })
   if (!noIndice) return
   const mudou = antes ? PROTEGIDOS.find((k) => canonizar(antes[k] ?? null) !== canonizar(linha[k] ?? null)) : 'backend_id'

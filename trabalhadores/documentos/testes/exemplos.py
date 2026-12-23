@@ -48,6 +48,22 @@ def pdf(linhas, senha=None, paginas=1) -> bytes:
     return b.getvalue()
 
 
+def pdf_em_paginas(paginas) -> bytes:
+    """Uma lista de linhas por página; `None` é uma página digitalizada, sem texto."""
+    from reportlab.lib.utils import ImageReader
+
+    b = io.BytesIO()
+    c = canvas.Canvas(b, pagesize=A4)
+    for linhas in paginas:
+        if linhas is None:
+            c.drawImage(ImageReader(io.BytesIO(foto(["."]))), 0, 300, width=595, height=396)
+        for i, l in enumerate(linhas or []):
+            c.drawString(50, 780 - 24 * i, l)
+        c.showPage()
+    c.save()
+    return b.getvalue()
+
+
 def foto(linhas, formato="PNG") -> bytes:
     """O mesmo documento como imagem, para o OCR."""
     img = Image.new("RGB", (1654, 1100), "white")

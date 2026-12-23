@@ -101,4 +101,7 @@ export async function lerLote(m: Mundo, token: string, lote_id: string, tirar: s
   const contas = (l.conta_ids as string[]).filter((id) => !removidos.includes(id)).map((id) => t.bpo_conta!.find((x) => x.id === id)!)
   return { lote_id, total_centavos: contas.reduce((s, c) => s + Math.round(c.valor * 100), 0), contas: contas.map((c) => ({ conta_id: c.id as string, versao_linha: Number(c.versao_linha) })), removidos }
 }
+/** Um PDF com estas linhas em cada página; `null` é uma página digitalizada em que não se lê nada. */
+export const pdfCom = (...paginas: (string[] | null)[]): Buffer =>
+  execFileSync('python3', ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); import exemplos as ex; sys.stdout.buffer.write(ex.pdf_em_paginas(json.load(sys.stdin)))', path.join(raiz, 'trabalhadores/documentos/testes')], { input: JSON.stringify(paginas), maxBuffer: 64 * 1024 * 1024 })
 export { entrar, ferramenta }

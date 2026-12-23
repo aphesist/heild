@@ -56,7 +56,7 @@ afterAll(async () => {
   await m?.parar()
 })
 
-describe('folha e holerite: só DP, Gestor e Administrador', () => {
+describe('folha e holerite: só quem é do DP e o Administrador', () => {
   let holerite: Record<string, any>
   let guia: Record<string, any>
   beforeAll(async () => {
@@ -92,10 +92,11 @@ describe('folha e holerite: só DP, Gestor e Administrador', () => {
     expect((await ler(fiscal, 'documento.obter_link', { documento_id: guia.id })).status).toBe(200)
   })
 
-  it('DP, Gestor e Administrador veem', async () => {
-    for (const [quem, t] of [['dp', dp], ['gestora', gestora], ['adm', adm]] as const) {
-      expect((await ler(t, 'documento.listar', { cliente_id: 'c2', limite: 100 })).corpo.dados.documentos.map((d: { id: string }) => d.id), quem).toContain(holerite.id)
-      expect((await ler(t, 'documento.obter_link', { documento_id: holerite.id })).status, quem).toBe(200)
+  it('membro e gestor do DP e o Administrador veem; o Gestor de outro setor, não', async () => {
+    const gestorDp = await conta('u-rev-gestor-dp', 'Davi Fictício', 'gestor', [['dp', 'gestao']], ['c2'])
+    for (const [quem, t, ve] of [['dp', dp, true], ['gestor do dp', gestorDp, true], ['adm', adm, true], ['gestora do fiscal', gestora, false]] as const) {
+      expect((await ler(t, 'documento.listar', { cliente_id: 'c2', limite: 100 })).corpo.dados.documentos.some((d: { id: string }) => d.id === holerite.id), quem).toBe(ve)
+      expect((await ler(t, 'documento.obter_link', { documento_id: holerite.id })).status === 200, quem).toBe(ve)
     }
   })
 

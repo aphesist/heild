@@ -8,13 +8,15 @@ import type { Contexto, Perfil } from './perfil'
  *
  * Tipo fora da tabela segue `documento.listar` e a carteira. Tipo da tabela pede, além disso, o
  * vínculo com o setor dono ou um dos papéis. Decisão da coordenação de 22/12/2026, a confirmar
- * pelo dono: folha e holerite têm salário e dado pessoal de empregado.
+ * pelo dono: folha e holerite têm salário e dado pessoal de empregado. Até ele decidir, fica o lado
+ * restrito (coordenação, 23/12/2026): quem tem o setor do DP, membro ou gestor, e o Administrador. O
+ * Gestor de outro setor não lê.
  */
 export interface LeitoresDoTipo {
   setor: SetorIntegrante
   papeis: readonly Papel[]
 }
-const PESSOAL: LeitoresDoTipo = { setor: 'dp', papeis: ['gestor', 'administrador'] }
+const PESSOAL: LeitoresDoTipo = { setor: 'dp', papeis: ['administrador'] }
 export const QUEM_LE_DOCUMENTO: Readonly<Record<string, LeitoresDoTipo>> = { holerite: PESSOAL, folha: PESSOAL }
 /** Documento de outro tipo que mora na área de folha do app do cliente segue a mesma regra. */
 export const QUEM_LE_AREA: Readonly<Record<string, LeitoresDoTipo>> = { folha: PESSOAL }

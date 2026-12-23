@@ -50,6 +50,7 @@ import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { TABELAS_INTERNAS } from '@heild/arquivos'
 import { limparArgumentos, operacoes } from './operacoes.ts'
 import { conferirPorta, conferirRecorte, daE2, podeLer } from './recorte.ts'
+import { resumoDoDocumento } from './resumo-documento.ts'
 import { guardarTimesheet, sanearEventos } from '../timesheet.ts'
 
 /**
@@ -537,7 +538,9 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   const { pode_aprovar, alcada }: { pode_aprovar: string[]; alcada?: Alcada } = deFora ? { pode_aprovar: [deFora.usuario_id] } : await quemDecide(tx, p, e)
   const bs = new BancoServidor(esc)
   const expira = new Date(Date.now() + 48 * 3600_000).toISOString()
-  const resumo = deFora ? deFora.resumo_humano : e instanceof ErroAlcada ? e.resumo : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
+  const documento = p.confiavel ? await resumoDoDocumento(tx, e.ferramenta, p.entradaOriginal) : null
+  const base = deFora ? deFora.resumo_humano : e instanceof ErroAlcada ? e.resumo : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}${documento ? '' : `: ${p.rotulo}`}`
+  const resumo = documento ? `${base}: ${documento}` : base
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {
     bs.recomecar()

@@ -18,7 +18,7 @@ import { ESPERA_DONO } from './regras.ts'
 type L = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const NO_DOCUMENTO = ['tipo', 'cliente_id', 'origem', 'visivel_ao_cliente', 'versao', 'versao_de', 'mensagem_id', 'arquivado_em', 'backend_id'] as const
-const NOS_EXTRAS = ['area', 'enviado_por_login'] as const
+const NOS_EXTRAS = ['area', 'enviado_por_login', 'nao_e_pessoal'] as const
 const NO_ARQUIVO = ['cliente_id', 'pasta', 'pasta_fixada', 'visibilidade_forcada', 'visibilidade_por', 'dono_confirmado', 'estado', 'suspeita_mensagem_id'] as const
 
 const igual = (a: unknown, b: unknown) => canonizar(a ?? null) === canonizar(b ?? null)
@@ -83,17 +83,20 @@ export function semASuspeita(tabela: string, antes: L | undefined, depois: L | n
 
 /** De que setor é cada tipo: trocar o tipo pede o vínculo com o dono do que sai e com o do que entra. */
 const SETOR_DO_TIPO: Partial<Record<TipoDocumento, string>> = { guia: 'fiscal', recibo: 'fiscal', nfse: 'notas', xml: 'notas', holerite: 'dp', folha: 'dp', contrato: 'societario', procuracao: 'societario', certidao: 'societario', cadastro: 'societario' }
-export function setoresDaTroca(de: unknown, para: unknown, mais?: string): string[] {
-  const donos = [SETOR_DO_TIPO[de as TipoDocumento], SETOR_DO_TIPO[para as TipoDocumento], mais].filter((s): s is string => Boolean(s))
+/** O tipo de pessoal que alguém ou o leitor suspeitou, se o tipo do documento não é um. Gruda até o DP dizer que não é. */
+export const suspeitaDePessoal = (d: L): TipoDocumento | null => (!regraDoDocumento({ tipo: d.tipo }) && regraDoDocumento({ tipo: d.extras?.tipo_sugerido }) ? d.extras.tipo_sugerido : null)
+/** `suspeita`: dizer o tipo de um documento que pode ser de pessoal é dizer que não é, e isso é do DP. */
+export function setoresDaTroca(de: unknown, para: unknown, mais?: string, suspeita?: unknown): string[] {
+  const donos = [...(suspeita && de === para ? [] : [SETOR_DO_TIPO[de as TipoDocumento], SETOR_DO_TIPO[para as TipoDocumento]]), suspeita ? SETOR_DO_TIPO[suspeita as TipoDocumento] : undefined, mais].filter((s): s is string => Boolean(s))
   return donos.length ? [...new Set(donos)] : ['contabil']
 }
 /**
  * Por que esta pessoa não pode trocar o tipo, ou `null`. Vale a permissão de `documento.classificar` seja qual
  * for a porta: a de confirmar a origem ou de registrar não olha o setor.
  */
-export function recusaDaTroca(ctx: Contexto, de: unknown, para: unknown, cliente_id: string | null): string | null {
-  if (de === para) return null
-  for (const setor_id of setoresDaTroca(de, para)) {
+export function recusaDaTroca(ctx: Contexto, de: unknown, para: unknown, cliente_id: string | null, suspeita?: unknown): string | null {
+  if (de === para && !suspeita) return null
+  for (const setor_id of setoresDaTroca(de, para, undefined, suspeita)) {
     const r = autorizarFerramenta(ctx, metadadosDoCatalogo('documento.classificar')!, { setor_id, cliente_id })
     if (!r.permitido) return r.motivo
   }
@@ -120,8 +123,9 @@ export function comSugestao(d: L, s: { tipo?: string; pasta?: string; cliente_id
 /** O que a captura soube é do arquivo que a extensão trouxe, e não passa à versão que entra no lugar dele. */
 export function semIdentificacao(detalhe: L | null | undefined): L | null {
   if (!detalhe) return null
-  const { identificacao: _i, cnpj_de_outro: _c, ...resto } = detalhe
+  const { identificacao: _i, cnpj_de_outro: _c, espera: _e, ...resto } = detalhe
   void _i
   void _c
+  void _e
   return resto
 }

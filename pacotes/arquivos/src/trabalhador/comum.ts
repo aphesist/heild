@@ -59,9 +59,16 @@ export const pedir = (b: Base, tx: Tx, fila: string, dados: object, o: { priorid
 /** `tx.json(null)` grava o JSON `null`; aqui, ausência é NULL do banco. */
 export const jsonOuNulo = (tx: Tx, v: unknown) => (v === null || v === undefined ? null : tx.json(v as never))
 
-/** Aviso no sino de quem tem um destes papéis no escritório da transação. Falso: ninguém para avisar, ou o aviso já existe. */
-export async function notificar(tx: Tx, o: { id: string; papeis: string[]; titulo: string; corpo: string; quando?: Date }): Promise<boolean> {
-  const quem = (await tx`select escritorio_id, id from usuario where papel = any(${o.papeis}) and situacao = 'ativo' order by id`) as unknown as L[]
+/**
+ * Aviso no sino de quem trabalha no setor ou, sem setor ou sem ninguém nele, de quem tem um destes papéis no
+ * escritório da transação. Falso: ninguém para avisar, ou o aviso já existe.
+ */
+export async function notificar(tx: Tx, o: { id: string; setor?: string; papeis: string[]; titulo: string; corpo: string; quando?: Date }): Promise<boolean> {
+  const doSetor = o.setor
+    ? ((await tx`select distinct u.escritorio_id, u.id from usuario u join vinculo_setor v on v.escritorio_id = u.escritorio_id and v.usuario_id = u.id join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
+        where s.codigo = ${o.setor} and u.situacao = 'ativo' and (v.vigente_ate is null or v.vigente_ate >= current_date) order by u.id`) as unknown as L[])
+    : []
+  const quem = doSetor.length ? doSetor : (await tx`select escritorio_id, id from usuario where papel = any(${o.papeis}) and situacao = 'ativo' order by id`) as unknown as L[]
   if (!quem.length) return false
   const r = await tx`insert into notificacao ${tx({
     escritorio_id: quem[0]!.escritorio_id, id: o.id, destinatario_tipo: 'usuario', destinatario_ids: quem.map((u) => String(u.id)), categoria: 'documento', prioridade: 'alta', titulo: o.titulo, corpo: o.corpo,

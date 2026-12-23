@@ -28,6 +28,11 @@ export const LeituraEsquema = z.object({
   paginas_lidas: z.number().int().min(0).max(100_000),
   tipo: TipoDocumentoEsquema.nullable(),
   confianca: z.number().min(0).max(1),
+  /** Há folha, holerite ou sinal deles no arquivo, seja qual for o `tipo`: o acesso fecha até alguém do DP dizer que não. */
+  pessoal: z.enum(['folha', 'holerite']).nullable(),
+  sinal_de_pessoal: z.string().max(40).nullable(),
+  /** O que do arquivo não foi lido com certeza. Vazio: leu tudo. */
+  faltou: z.array(z.enum(['paginas', 'pagina_sem_texto', 'pagina_de_imagem', 'formulario', 'texto_cortado'])).max(10),
   campos: z.object({
     cnpjs: z.array(z.string().regex(/^[0-9A-Z]{12}\d{2}$/)).max(20),
     cpfs: z.array(z.string().regex(/^\d{11}$/)).max(20),
@@ -55,7 +60,7 @@ export const LeituraEsquema = z.object({
       contas: z.number().int().min(1).default(1),
       lancamentos: z.array(LancamentoEsquema).max(20_000),
       /** Linhas do arquivo que não viraram lançamento, por motivo, com o número das primeiras. */
-      descartadas: z.array(z.object({ motivo: z.enum(['data', 'valor', 'formato', 'saldo', 'resumo', 'futuro', 'outra_conta', 'limite']), linhas: z.number().int().min(1), primeiras: z.array(z.number().int().min(1)).max(20) })).max(10),
+      descartadas: z.array(z.object({ motivo: z.enum(['data', 'valor', 'formato', 'saldo', 'resumo', 'futuro', 'outra_conta', 'limite', 'texto', 'pagina']), linhas: z.number().int().min(1), primeiras: z.array(z.number().int().min(1)).max(20) })).max(10),
     })
     .nullable(),
   miniatura: z.boolean(),

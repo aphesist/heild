@@ -38,4 +38,4 @@ export const nomesDasEscritas = () => ferramentas.map((f) => f.nome)
 /** Tabelas que só o servidor vê: nunca voltam na resposta nem na idempotência. */
 export const TABELAS_INTERNAS = new Set(['conexao_armazenamento', 'raiz_armazenamento', 'pasta_cliente', 'documento_arquivo', 'envio_arquivo', 'pasta_visivel', 'login_cliente', 'conta_cliente', 'convite_cliente', 'pendencia_resposta', 'link_compartilhado', 'pacote_documentos', 'email_enviado'])
 export { porAutomacao } from './remetente.ts'
-export { mudouOAcesso, recusaDaTroca, semASuspeita } from './acesso.ts'
+export { mudouOAcesso, recusaDaTroca, semASuspeita, suspeitaDePessoal } from './acesso.ts'

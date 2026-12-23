@@ -266,8 +266,8 @@ def test_o_traco_entre_a_descricao_e_o_valor_nao_e_sinal():
 def test_linha_sem_data_herda_a_de_cima_com_marca():
     e = ler_texto("Limite da conta 5.000,00\n02/10/2026 PIX ENVIADO ANA 50,00 D\nTARIFA 10,00 D\nPAGTO 1.500\nTotal do dia 60,00 D\nOUTRO 7,00 D\nCNPJ 12.345.678/0001-95 taxa 1,99%\n")
     assert [(x["data"], x["valor_centavos"], x["conferir"]) for x in e["lancamentos"]] == [("2026-10-02", -5000, None), ("2026-10-02", -1000, "data_incerta")]
-    # O limite, o pagamento sem centavos, o total e o que vem depois dele: contados, com a linha.
-    assert sorted(n for x in e["descartadas"] for n in x["primeiras"]) == [1, 4, 5, 6]
+    # O limite, o pagamento sem centavos, o total e o que vem depois dele, até o rodapé: contados, com a linha.
+    assert sorted(n for x in e["descartadas"] for n in x["primeiras"]) == [1, 4, 5, 6, 7]
 
 
 # --- a quinta leitura: cada caso dela, e os que o gerador não escrevia
@@ -490,6 +490,14 @@ def test_linhas_iguais_nao_se_juntam():
     assert len(ler_csv("Data;Histórico;Valor\n" + "02/10/2026;TARIFA PIX;-1,50\n" * 3)["lancamentos"]) == 3
 
 
+def test_saldo_que_nunca_traz_sinal_so_sai_com_um_lancamento_certo():
+    # A conta está negativa e o banco não escreve: -40,00 aparece como 40,00.
+    _, texto, leitor, ls, ruido = sortear(701375)
+    e = leitor(texto)
+    assert e["saldo_sem_sinal"] and e["saldo_final_centavos"] is None
+    conferir(e, ls, ruido=ruido)
+
+
 def test_relatorio_da_maquininha_nao_diz_o_lado():
     e = ler_csv("Data;Descrição;Bandeira;Tipo;Valor\n02/10/2026;VENDA;VISA;Débito;100,00\n")
     assert _ls(e) == [("2026-10-02", 10000, "sem_sinal")]
@@ -565,6 +573,63 @@ def test_toda_linha_que_nao_entra_e_contada():
         assert {x["motivo"]: x["primeiras"] for x in e["descartadas"]}.get("formato") == [2] and _ls(e)[-1][2] == "sem_sinal", linha
     # O período e a hora da emissão não são lançamento.
     assert ler_texto("01/10/2026 a 31/10/2026 Banco\n05/11/2026 14:30 emitido\n05/11/2026 as 14h30 Pagina 1\n02/10/2026 X 1,00 D\n")["descartadas"] == []
+
+
+def partir(c: int, r) -> str:
+    """O milhar solto do resto, como o PDF e o OCR o deixam: `1. 000,00`, `1 000,00`, `1 .000,00`."""
+    inteiro, resto = br(c).split(".", 1)
+    return r.choice([f"{inteiro}. {resto}", f"{inteiro} {resto}", f"{inteiro} .{resto}"])
+
+
+@pytest.mark.parametrize("conta", CONTAS)
+@pytest.mark.parametrize("ordem", ["antigo", "novo", "dias"])
+def test_o_milhar_partido_nao_estraga_a_linha_vizinha(conta, ordem):
+    """O valor partido sai errado, e sai marcado. As outras linhas saem certas ou marcadas."""
+    partidas = provadas = 0
+    for semente, valor, saldo, onde, redondo in product(range(12), ["nada", "menos", "dc"], ["nada", "menos", "dc"], ["linha", "dia", "propria"], [True, False]):
+        r = random.Random(f"partido-{semente}")
+        inicial, ls = razao(conta, semente, 14, "claro", redondo=redondo)
+        # Os valores do razão são pequenos: o partido ganha o seu milhar, e o saldo de baixo acompanha.
+        a_mais, novas, quais = 0, [], set(r.sample(range(len(ls)), 3))
+        for i, (dia, d, v, s) in enumerate(ls):
+            v2 = v + (1 if v > 0 else -1) * r.choice([100_000, 200_000, 1_000_000]) if i in quais else v
+            a_mais += v2 - v
+            novas.append((dia, f"{d} L{chr(65 + i)}", v2, s + a_mais))
+        if conta != "cruza" and any((s > 0) != (inicial > 0) for *_, s in novas):
+            continue
+        texto = pdf(inicial, novas, valor, saldo, onde, ordem, "toda")
+        for i in quais:
+            _, d, v, _ = novas[i]
+            assert texto.count(f"{d} {escrito(v, valor)}") == 1
+            texto = texto.replace(f"{d} {escrito(v, valor)}", f"{d} {escrito(v, valor).replace(br(v), partir(v, r))}")
+        for imagem in (False, True):
+            e = ler_texto(texto, imagem)
+            certo = {d: v for _, d, v, _ in novas}
+            for x in e["lancamentos"]:
+                nome = next(d for d in certo if x["descricao"].startswith(d))
+                assert x["conferir"] or x["valor_centavos"] == certo[nome], f"{conta} {ordem} {semente} {valor} {saldo} {onde}: {x}\n{texto}"
+                partidas += x["valor_centavos"] != certo[nome]
+                provadas += not x["conferir"]
+            assert e["saldo_final_centavos"] in (None, novas[-1][3])
+    assert partidas > 1_000 and provadas > 1_000
+
+
+def test_a_linha_de_valor_duvidoso_nao_prova_a_vizinha():
+    for a in ("1. 000,00", "1 000,00", "1 .000,00"):
+        for imagem in (False, True):
+            e = ler_texto(f"01/10/2026 SALDO ANTERIOR 10.000,00 C\n02/10/2026 PAGTO FORNECEDOR {a} 9.000,00 C\n03/10/2026 VENDA BALCAO 500,00 9.500,00 C\n", imagem)
+            assert all(x["conferir"] for x in e["lancamentos"]), a
+
+
+def test_linha_com_algarismo_depois_do_primeiro_lancamento_e_sempre_contada():
+    base = "Agencia 1234 Conta 12345-6\n01/10/2026 SALDO ANTERIOR 10.000,00 C\n02/10/2026 PAGTO X 500,00 9.500,00 C\n"
+    casos = {"PIX LOJA 200,00-D": "formato", "PIX LOJA 2OO,00": "formato", "PIX LOJA 200,0": "formato", "PIX LOJA 200": "formato", "05/10/2026 200,0": "formato", "200.5": "formato", "DOC 123456 JOAO": "texto",
+             "CPF ***.123.456-**": "pagina", "Pagina 2 de 3": "pagina", "Agencia 1234 Conta 12345-6": "pagina", "Periodo 01/10/2026 a 31/10/2026": "pagina", "CNPJ 12.345.678/0001-95 taxa 1,99%": "pagina"}
+    for linha, motivo in casos.items():
+        e = ler_texto(base + linha + "\n03/10/2026 VENDA BALCAO 500,00 10.000,00 C\n")
+        assert {x["motivo"]: x["primeiras"] for x in e["descartadas"]} == {"saldo": [2], motivo: [4]}, linha
+        # O que pode ter um valor deixa lacuna: a venda não se prova por ele. O que não tem não atrapalha.
+        assert bool(_ls(e)[-1][2]) == (motivo == "formato"), linha
 
 
 def test_o_milhar_partido_por_espaco_vai_para_conferencia():

@@ -240,7 +240,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         extrato: l?.extrato ? { ...l.extrato, lancamentos: l.extrato.lancamentos.slice(0, 500), total_lancamentos: l.extrato.lancamentos.length, a_conferir: l.extrato.lancamentos.filter((x: L) => x.conferir).length } : null,
         miniatura: await miniatura(ctx.escritorio_id, arq), ...(e.texto ? { texto } : {}),
         ...(suspeita ? { aviso: avisoSemProva(suspeita) } : {}),
-        ...(a ? {} : { metadados: doc.metadados, origem: { caminho: arq.caminho_origem, raiz_id: arq.raiz_id, gravacao: arq.gravacao, gravacao_erro: arq.gravacao_erro }, visibilidade: { forcada: arq.visibilidade_forcada, motivo: arq.visibilidade_motivo } }),
+        ...(a ? {} : { metadados: doc.metadados, espera: arq.conferencia === 'captura' ? [...(arq.conferencia_detalhe?.espera ?? []), ...(arq.conferencia_detalhe?.cnpj_de_outro ? ['cnpj_de_outro'] : [])] : [], origem: { caminho: arq.caminho_origem, raiz_id: arq.raiz_id, gravacao: arq.gravacao, gravacao_erro: arq.gravacao_erro }, visibilidade: { forcada: arq.visibilidade_forcada, motivo: arq.visibilidade_motivo } }),
       })
     },
   })

@@ -324,7 +324,8 @@ export const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, readonly string[]>> =
   bpo_perfil: campos(DELE, 'situacao escopo modo_pagamento teto_m2 responsavel_nome caixa_minimo termo_aceito_em janela escalonamento sla volume honorario fluxo'),
   bpo_alcada: campos(DELE, 'situacao faixa1 faixa2 janela pessoas proposta_por_nome aceito_por aceito_em vigencia_ate'),
   bpo_conexao_erp: campos(DELE, 'provedor modo situacao ultima_sincronizacao'),
-  bpo_conta: campos(DELE, 'tipo contraparte categoria valor vencimento etapa lote_id alerta motivo'),
+  // Sem `alerta`: a equipe escreve nele o que é de dentro (o fornecedor que mudou de banco, a dúvida da conferência).
+  bpo_conta: campos(DELE, 'tipo contraparte categoria valor vencimento etapa lote_id motivo'),
   bpo_conta_bancaria: campos(DELE, 'nome saldo saldo_em via consentimento_ate'),
   bpo_entrega: campos(DELE, 'competencia tipo situacao documento_id enviado_em'),
   bpo_fornecedor: campos(DELE, 'nome risco'),

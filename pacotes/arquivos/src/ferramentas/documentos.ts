@@ -1,6 +1,6 @@
 import { bancoAtual, CompetenciaEsquema, ErroPermissao, idDoAtor, IdEsquema as Id, mesmoCnpj, normalizarCnpj, novoIdPadrao, pedirJob, nomeNaTrilha, podeLerDocumento, regraDoDocumento, setorDoDocumento, type Transacao } from '@heild/dominio'
 import { z } from 'zod'
-import { comSugestao, depoisDaEspera, esperaPorSuspeita, recusaDaTroca, semIdentificacao, setoresDaTroca } from '../acesso.ts'
+import { comSugestao, depoisDaEspera, esperaPorSuspeita, recusaDaTroca, semIdentificacao, setoresDaTroca, suspeitaDePessoal } from '../acesso.ts'
 import { FILAS_ARQUIVOS } from '../filas.ts'
 import { agora, clienteVeDocumento, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 import {
@@ -48,8 +48,8 @@ function conferirMensagem(id: string, cliente_id: string | null, automatico: boo
   if (automatico && cliente_id && semProva(m.extras)) throw erro('REGRA_DE_NEGOCIO', RECUSA_SEM_PROVA)
 }
 
-function conferirTroca(c: ChamadaEscrita, de: string, para: string, cliente_id: string | null) {
-  const motivo = recusaDaTroca(c.ctx, de, para, cliente_id)
+function conferirTroca(c: ChamadaEscrita, d: Linha, para: string, cliente_id: string | null) {
+  const motivo = recusaDaTroca(c.ctx, d.tipo, para, cliente_id, suspeitaDePessoal(d))
   if (motivo) throw new ErroPermissao('documento.classificar', motivo)
 }
 
@@ -77,12 +77,14 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
   const nome = nomeSeguro(e.nome_arquivo ?? envio.nome_arquivo)
   // A versão nova tira a anterior da lista e entra no lugar dela, à vista de quem a via.
   if (anterior && automatico) throw soPessoa('Trocar um documento por uma versão nova')
-  if (anterior && e.tipo) conferirTroca(c, anterior.tipo, e.tipo, envio.cliente_id ?? null)
+  if (anterior && e.tipo) conferirTroca(c, anterior, e.tipo, envio.cliente_id ?? null)
   // A versão nova nasce onde a anterior estava, e escondida se ela estava: trocar o arquivo não mostra nada.
   const anteriorArq = anterior ? obter('documento_arquivo', anterior.id) : undefined
   const forcada: boolean | null = !anterior ? null : anteriorArq ? (anteriorArq.visibilidade_forcada ?? null) : anterior.visivel_ao_cliente ? null : false
   const heranca = anteriorArq ? { visibilidade_motivo: anteriorArq.visibilidade_motivo ?? null, visibilidade_por: anteriorArq.visibilidade_por ?? null, ...(anteriorArq.conferencia && anteriorArq.conferencia !== 'conflito' ? { conferencia: anteriorArq.conferencia, conferencia_detalhe: semIdentificacao(anteriorArq.conferencia_detalhe) } : {}), dono_confirmado: anteriorArq.dono_confirmado } : {}
   const tipo = e.tipo ?? (anterior?.tipo as TipoDocumento | undefined) ?? tipoPeloNome(nome)
+  // O nome diz holerite e quem registrou disse outra coisa: já nasce fechado, sem esperar a leitura.
+  const pessoalPeloNome = !regraDoDocumento({ tipo }) && tipoPeloNome(nome) === 'holerite' ? 'holerite' : null
   const origem = c.cliente ? 'upload_cliente_app' : envio.dispositivo_id ? 'captura_governo' : e.mensagem_id ? 'conversa' : c.ctx.ator.tipo === 'pessoa' ? 'upload_equipe' : 'gerado_plataforma'
   const pasta = normalizarPasta(c.cliente ? PASTA_RECEBIDOS : (e.pasta ?? anteriorArq?.pasta ?? pastaDoTipo(tipo)))
   const v = posicaoAtual({ cliente_id: envio.cliente_id ?? null, tipo, origem, pasta, estado: 'aguardando_conferencia' })
@@ -99,7 +101,7 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
     versao: anterior ? Number(anterior.versao) + 1 : 1, versao_de: anterior?.id ?? null, tarefa_id: e.tarefa_id ?? null,
     // A versão nova de um anexo continua sendo daquela mensagem.
     mensagem_id: e.mensagem_id ?? anterior?.mensagem_id ?? null,
-    extras: { area: v.area, pasta, ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(!e.tipo && anterior?.extras?.tipo_sugerido ? { tipo_sugerido: anterior.extras.tipo_sugerido, triar: true } : {}), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}), ...(e.origem_portal ? { portal: e.origem_portal } : {}) },
+    extras: { area: v.area, pasta, ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(!e.tipo && anterior?.extras?.tipo_sugerido ? { tipo_sugerido: anterior.extras.tipo_sugerido, triar: true } : pessoalPeloNome ? { tipo_sugerido: pessoalPeloNome, triar: true } : {}), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}), ...(e.origem_portal ? { portal: e.origem_portal } : {}) },
   } as unknown as Linha
   gravar(tx, 'documento', doc)
   gravar(tx, 'documento_arquivo', {
@@ -152,8 +154,14 @@ function sugerir(tx: Transacao, c: ChamadaEscrita, d: Linha, s: { tipo?: string;
     const arq = obter('documento_arquivo', d.id) ?? semIndice(d)
     const nova = esperaPorSuspeita(d, arq, { cliente_id: s.cliente_id!, por: c.quem, motivo: s.motivo }) as Linha
     if (nova !== arq) gravar(tx, 'documento_arquivo', nova)
-    if (nova !== arq && !ESPERA_DONO.includes(arq.conferencia)) avisarSetor(tx, d)
+    if (nova !== arq && !ESPERA_DONO.includes(arq.conferencia)) {
+      avisarSetor(tx, d, setorDoDocumento(d) ?? setoresDaTroca(d.tipo, d.tipo)[0]!, 'Documento pode estar no cliente errado',
+        `Um integrante sugeriu trocar o cliente de um documento${d.visivel_ao_cliente ? ' que o cliente atual via' : ''}. Ele está escondido até alguém confirmar de quem é, em Documentos.`)
+    }
   }
+  // Folha ou holerite: quem não é do DP deixa de ver na hora, e o DP precisa saber que há um para olhar.
+  const dePessoal = s.tipo !== undefined && !regraDoDocumento(d) ? setorDoDocumento({ tipo: s.tipo }) : null
+  if (dePessoal) avisarSetor(tx, d, dePessoal, 'Documento pode ser de pessoal', 'Um integrante sugeriu que um documento é de folha ou holerite. Só quem é do Departamento Pessoal o vê até alguém de lá dizer se é, em Documentos.')
   const visivel = suspeita ? false : (d.visivel_ao_cliente as boolean)
   gravar(tx, 'documento', { ...comSugestao(d, { ...m, por: c.quem, em: agora() }), visivel_ao_cliente: visivel, ...(competencia !== undefined ? { competencia } : {}) })
   return { documento_id: d.id as string, visivel_ao_cliente: visivel, ...(s.tipo !== undefined ? { triar: true, tipo_sugerido: s.tipo } : {}), ...(s.pasta !== undefined ? { pasta_sugerida: s.pasta } : {}), ...(s.cliente_id !== undefined ? { cliente_sugerido: s.cliente_id } : {}) }
@@ -162,21 +170,19 @@ function sugerir(tx: Transacao, c: ChamadaEscrita, d: Linha, s: { tipo?: string;
 /** O anexo que o CRM guardou por conta própria não tem a parte física, e é nela que a espera fica. */
 const semIndice = (d: Linha) => ({ id: d.id, escritorio_id: d.escritorio_id, criado_em: agora(), atualizado_em: agora(), cliente_id: d.cliente_id ?? null, estado: 'disponivel', leitura_estado: 'sem_leitor', pasta: '', conferencia: null, conferencia_detalhe: null }) as unknown as Linha
 
-/** Avisa quem trabalha no setor dono do documento; sem ninguém nele, os administradores e gestores. */
-function avisarSetor(tx: Transacao, d: Linha) {
+/** Avisa quem trabalha no setor. Sem ninguém nele, os administradores e gestores; o de pessoal, só os administradores. */
+function avisarSetor(tx: Transacao, d: Linha, setor: string, titulo: string, corpo: string) {
   const banco = bancoAtual()
-  const codigos = [setorDoDocumento(d) ?? setoresDaTroca(d.tipo, d.tipo)[0]]
-  const setores = new Set((banco.ler('setor') as unknown as Linha[]).filter((x) => codigos.includes(x.codigo)).map((x) => x.id))
+  const setores = new Set((banco.ler('setor') as unknown as Linha[]).filter((x) => x.codigo === setor).map((x) => x.id))
   const hoje = agora().slice(0, 10)
   const doSetor = new Set((banco.ler('vinculo_setor') as unknown as Linha[]).filter((v) => setores.has(v.setor_id) && (!v.vigente_ate || String(v.vigente_ate).slice(0, 10) >= hoje)).map((v) => v.usuario_id))
   const ativos = (banco.ler('usuario') as unknown as Linha[]).filter((u) => u.situacao === 'ativo')
   const equipe = ativos.filter((u) => doSetor.has(u.id))
-  const quem = equipe.length ? equipe : ativos.filter((u) => u.papel === 'administrador' || u.papel === 'gestor')
+  const quem = equipe.length ? equipe : ativos.filter((u) => u.papel === 'administrador' || (u.papel === 'gestor' && setor !== 'dp'))
   if (!quem.length) return
   gravar(tx, 'notificacao', {
     id: novoIdPadrao('nt'), escritorio_id: d.escritorio_id, criado_em: agora(), atualizado_em: agora(), destinatario_tipo: 'usuario', destinatario_ids: quem.map((u) => u.id).sort(), categoria: 'documento', prioridade: 'alta',
-    titulo: 'Documento pode estar no cliente errado',
-    corpo: `Um integrante sugeriu trocar o cliente de um documento${d.visivel_ao_cliente ? ' que o cliente atual via' : ''}. Ele está escondido até alguém confirmar de quem é, em Documentos.`,
+    titulo, corpo,
     publicada_por_tipo: 'sistema', lida_por: [], quando: new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(new Date()),
   })
 }
@@ -274,6 +280,8 @@ const estadoAtual = (d: Linha, arq: Linha): EstadoDaPosicao => ({ cliente_id: d.
 const CONFIRMADO = { dono_confirmado: true }
 /** O que uma pessoa decidiu apaga a sugestão. */
 const SEM_TIPO_SUGERIDO = { triar: false, tipo_sugerido: null }
+/** O tipo que uma pessoa disse. Se tirou o documento de pessoal, o que o leitor achar no mesmo arquivo não o fecha de novo. */
+const tipoDito = (d: Linha, tipo: string, c: ChamadaEscrita) => ({ ...SEM_TIPO_SUGERIDO, ...(regraDoDocumento(d) && !regraDoDocumento({ tipo }) ? { nao_e_pessoal: c.quem } : {}) })
 /** Sai a chave: `null` nela é a sugestão de deixar o documento sem cliente. */
 const semClienteSugerido = (d: Linha) => ({ cliente_sugerido: undefined, sugestao_motivo: undefined, triar: Boolean(d.extras?.tipo_sugerido) })
 
@@ -285,7 +293,7 @@ definirEscrita({
   executar: (e, c) => {
     const d = obter('documento', e.documento_id)
     if (!d || !podeLerDocumento(c.ctx, d) || (c.cliente && !clienteVeDocumento(c.cliente, d))) throw naoEncontrei('esse documento')
-    for (const setor_id of setoresDaTroca(d.tipo, e.tipo, e.setor_id)) c.autorizar({ setor_id, cliente_id: d.cliente_id ?? null })
+    for (const setor_id of setoresDaTroca(d.tipo, e.tipo, e.setor_id, suspeitaDePessoal(d))) c.autorizar({ setor_id, cliente_id: d.cliente_id ?? null })
     const arq = doArquivo(d.id)
     // A pasta acompanha o tipo só enquanto ninguém a escolheu e ela não veio da origem.
     const acompanha = !arq.pasta_fixada && d.origem !== 'nuvem_escritorio' && d.origem !== 'upload_cliente_app'
@@ -300,7 +308,7 @@ definirEscrita({
         ? sugerir(tx, c, d, { tipo: e.tipo, ...(automatico && acompanha && pasta !== arq.pasta ? { pasta } : {}), ...(automatico ? competencia : {}) })
         : automatico
           ? (gravar(tx, 'documento', { ...d, ...competencia, atualizado_em: agora() }), { documento_id: d.id, visivel_ao_cliente: d.visivel_ao_cliente, triar: false })
-          : { ...reposicionar(tx, d, arq, { tipo: e.tipo, extras: { ...SEM_TIPO_SUGERIDO, pasta_sugerida: null }, ...competencia, ...(acompanha ? { pasta } : {}) }), triar: false }
+          : { ...reposicionar(tx, d, arq, { tipo: e.tipo, extras: { ...tipoDito(d, e.tipo, c), pasta_sugerida: null }, ...competencia, ...(acompanha ? { pasta } : {}) }), triar: false }
       c.evento(tx, { texto: triar ? `deixou ${nomeNaTrilha({ ...d, tipo: e.tipo })} para triar` : `classificou ${nomeNaTrilha({ ...d, tipo: e.tipo })} como ${e.tipo}`, doc: d.id, cliente_id: d.cliente_id, resumo: { tipo: e.tipo, confianca: e.confianca ?? null, triar } })
       return r
     })
@@ -452,7 +460,7 @@ definirEscrita({
       if (!obter('cliente', e.cliente_id)) throw naoEncontrei('esse cliente')
       c.autorizar({ cliente_id: e.cliente_id })
     }
-    if (e.tipo) conferirTroca(c, d.tipo, e.tipo, d.cliente_id ?? null)
+    if (e.tipo) conferirTroca(c, d, e.tipo, d.cliente_id ?? null)
     const automatico = porAutomacao(c.ctx)
     if (automatico && e.cliente_id && suspeitaDe(arq)) throw erro('REGRA_DE_NEGOCIO', RECUSA_SEM_PROVA)
     // Quem não é pessoa não desfaz a espera que existe para uma pessoa olhar.
@@ -468,7 +476,7 @@ definirEscrita({
     return bancoAtual().transacao((tx) => {
       // O que uma pessoa mostrou ou escondeu deste cliente continua valendo: aqui só se diz de quem é.
       const forcada = forcadaAoConfirmar(d, arq, e.cliente_id)
-      const r = reposicionar(tx, d, arq, { cliente_id: e.cliente_id, tipo: e.tipo, forcada, extras: { ...semClienteSugerido(d), ...(e.tipo ? SEM_TIPO_SUGERIDO : {}) }, arquivo: { ...depoisDaEspera(arq), ...CONFIRMADO, ...(forcada && !arq.visibilidade_por ? { visibilidade_por: c.quem, visibilidade_motivo: 'Confirmado como deste cliente' } : {}), ...(arq.visibilidade_por === 'sistema' && forcada === null ? { visibilidade_motivo: null, visibilidade_por: null } : {}) } })
+      const r = reposicionar(tx, d, arq, { cliente_id: e.cliente_id, tipo: e.tipo, forcada, extras: { ...semClienteSugerido(d), ...(e.tipo ? tipoDito(d, e.tipo, c) : {}) }, arquivo: { ...depoisDaEspera(arq), ...CONFIRMADO, ...(forcada && !arq.visibilidade_por ? { visibilidade_por: c.quem, visibilidade_motivo: 'Confirmado como deste cliente' } : {}), ...(arq.visibilidade_por === 'sistema' && forcada === null ? { visibilidade_motivo: null, visibilidade_por: null } : {}) } })
       c.evento(tx, { texto: `confirmou de quem é ${nomeNaTrilha(d)}`, doc: d.id, cliente_id: e.cliente_id, resumo: { cliente_id: e.cliente_id, era: arq.conferencia } })
       return r
     })

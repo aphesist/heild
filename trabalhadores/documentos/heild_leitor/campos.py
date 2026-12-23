@@ -148,11 +148,11 @@ PISTAS = [
 ]
 
 
-def tipo_do_texto(t: str):
+def tipo_do_texto(t: str, menos=()):
     t = t[:20_000]
     soma: dict[str, int] = {}
     for tipo, peso, padrao in PISTAS:
-        if re.search(padrao, t, re.S):
+        if tipo not in menos and re.search(padrao, t, re.S):
             soma[tipo] = soma.get(tipo, 0) + peso
     if not soma:
         return None, 0.0

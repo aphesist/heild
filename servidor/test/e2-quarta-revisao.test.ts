@@ -48,7 +48,7 @@ async function raiz() {
   return ok(await ferramenta(m.app, adm, 'armazenamento.configurar', { tipo: 'pasta_local', nome: 'Servidor', raizes: [{ localizacao: 'Quarta' }] })).raizes[0] as string
 }
 
-const VAZIA: Lido['leitura'] = { versao: 1, paginas: 1, paginas_lidas: 1, origem_texto: 'arquivo', tipo: null, confianca: 0, campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, avisos: [], extrato: null, miniatura: false } as never
+const VAZIA: Lido['leitura'] = { versao: 1, paginas: 1, paginas_lidas: 1, origem_texto: 'arquivo', tipo: null, confianca: 0, pessoal: null, sinal_de_pessoal: null, faltou: [], campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, avisos: [], extrato: null, miniatura: false } as never
 
 beforeAll(async () => {
   m = await montarMundo()

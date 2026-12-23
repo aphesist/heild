@@ -29,11 +29,11 @@ O recorte do app do cliente tinha cinco furos no código anterior à E2:
 
 ### Holerite e folha: quem lê
 
-**Decisão da coordenação, a confirmar pelo dono.** Holerite, folha e os demais documentos de pessoal são lidos por quem tem vínculo com o DP, pelo Gestor e pelo Administrador. Antes, toda a equipe com o cliente na carteira lia.
+**Decisão da coordenação, a confirmar pelo dono.** Holerite, folha e os demais documentos de pessoal são lidos por quem tem vínculo com o DP, membro ou gestor, e pelo Administrador. O Gestor de outro setor não lê: até o dono decidir, fica o lado restrito (coordenação, 23/12). Antes, toda a equipe com o cliente na carteira lia.
 
 A regra é uma tabela só, "tipo de documento → quem lê", em `app/src/nucleo/permissoes/documentos.ts` (`QUEM_LE_DOCUMENTO` e `podeLerDocumento`), e vale na lista, na busca, no link, no texto, na miniatura, nas entregas, no `sincronizar`, no aviso do SSE, no Assistente e nas escritas. Três detalhes:
 
-- na dúvida, fecha: se o leitor suspeita de holerite sem ter certeza, o documento já fica restrito até alguém classificar;
+- dado de pessoal gruda: folha, holerite ou sinal deles no arquivo fecham o documento, seja qual for o tipo dito e seja quem for que disse, até uma pessoa do DP ou um Administrador dizer que não é (seção 2.9);
 - o evento de um documento de pessoal leva o setor DP; enquanto o tipo não é conhecido, o evento não diz o nome do arquivo, porque a trilha não se reescreve;
 - no app do cliente, folha exige a área `folha`, e holerite nunca sai por link compartilhado. **O login do app é da empresa, não do empregado:** quem tem a área `folha` vê os holerites da empresa. Um acesso por empregado não existe; se vier a existir, precisa de regra própria.
 
@@ -159,7 +159,7 @@ Se nenhum saldo do arquivo tem sinal, D ou C, o extrato traz `saldo_sem_sinal: t
 
 **Linha de fora deixa lacuna.** Toda linha com dinheiro que ficou de fora **no meio** do extrato, com ou sem saldo ao lado, abre lacuna: o trecho entre os dois saldos vizinhos não prova o lado de ninguém. Só não abre a que vem depois do último saldo e do último lançamento (o rodapé: limite, CET, IOF acumulado, saldo bloqueado) e a de valor `0,00`; essas também não tiram o saldo final. Com valor e saldo **diferentes** ao lado, a linha é lançamento, mesmo com o nome inteiro de total (`TOTAL DE DEBITOS`).
 
-**O que não é lançamento** sai da lista e vai para `descartadas`: linha de total ou resumo, mesmo com data (`resumo`), lançamento com data depois do fim do período (`futuro`) e, no OFX com mais de uma conta, o que não é da primeira (`outra_conta`). Os três trazem aviso com a quantidade. A mesma conta em dois blocos do OFX é lida inteira.
+**O que não é lançamento** sai da lista e vai para `descartadas`: linha de total ou resumo, mesmo com data (`resumo`), lançamento com data depois do fim do período (`futuro`) e, no OFX com mais de uma conta, o que não é da primeira (`outra_conta`). Os três trazem aviso com a quantidade. Depois do primeiro lançamento, toda linha com algarismo é contada: cabeçalho e rodapé repetidos saem como `pagina`, sem aviso, e a linha que só tem número de documento, como `texto`, com aviso; nenhum dos dois abre lacuna. A mesma conta em dois blocos do OFX é lida inteira.
 
 **O preço é a conferência.** Quanto de um PDF de 80 lançamentos, com Pix e TED dos dois lados, vai para uma pessoa:
 
@@ -312,8 +312,9 @@ Os testes estão em `servidor/test/e2-quarta-revisao.test.ts` (bloco "sexta leit
 
 - o CNPJ da página é o do cadastro do cliente, conferido no registro e de novo depois da leitura;
 - a própria extensão o enviou e disse, no registro, que é guia, e o leitor também o reconheceu como guia. Uma versão nova não herda a identificação;
-- o CNPJ do cadastro, **inteiro**, está também dentro do arquivo, e nenhum outro lá é de outro cliente do escritório. Sem CNPJ dentro, espera. A mesma raiz não basta: matriz e filial podem ser clientes diferentes, e o cadastro ainda não diz quando são o mesmo. São duas testemunhas, por decisão da coordenação.
+- o CNPJ do cadastro, **inteiro**, está também dentro do arquivo, e nenhum outro lá, CNPJ ou CPF, é de outro cliente do escritório, em qualquer página e em qualquer grafia (com espaços, partido em duas linhas, com letra no lugar do algarismo). Sem CNPJ dentro, espera. A mesma raiz não basta: matriz e filial podem ser clientes diferentes, e o cadastro ainda não diz quando são o mesmo. São duas testemunhas, por decisão da coordenação.
   Quando a guia não traz o CNPJ do cadastro, ou traz o de outro cliente, Administradores e Gestores recebem um aviso, seja qual for o modo como o cliente foi identificado: é o sinal do clique no cliente errado. Custo: a guia da filial paga pelo CNPJ da matriz espera uma pessoa;
+- o arquivo foi lido **inteiro e com certeza**: espera uma pessoa se alguma página ficou sem texto ou foi lida de imagem, se há mais páginas do que o leitor lê (300), se o texto foi cortado ou se há formulário preenchível. Espera também com qualquer sinal de dado de pessoal. O porquê fica em `conferencia_detalhe.espera`;
 - os mesmos bytes não vieram de um e-mail não confirmado, e ninguém o escondeu nem mudou nesse meio tempo.
 
 Entre a conferência e a leitura ele continua escondido; se o leitor não o lê, espera uma pessoa. Folha e holerite esperam sempre, mesmo quando a extensão diz que é guia, e depois de confirmados só os vê quem tem a área de folha. Nos que esperam, mudar de pasta, mostrar ou enviar antes de confirmar não adianta, e o que uma pessoa escondeu continua escondido depois de confirmado. A resposta do registro traz `ao_cliente`: `apos_conferencia`, `espera_confirmacao` ou `nunca` (a pasta do tipo não é visível ao cliente). O teste é `servidor/test/e2-captura.test.ts`.
@@ -358,7 +359,54 @@ O executor passa toda linha gravada pela mesma função, venha de ferramenta tip
 
 `e2-acesso.test.ts` enumera as ferramentas de escrita, as operações de `documentos`, as colunas das duas tabelas e os arquivos com SQL direto em `documento`. O que é novo e não está nas listas derruba o teste.
 
-**O que isso muda para quem usa integrante:** a troca de cliente sugerida não esconde mais o documento dos dois lados. Ele fica como estava até a pessoa mover. A conversa religada a outro cliente (`soltarDocumentosDaConversa`) continua escondendo dos dois.
+## 2.9. Oitava leitura: achado → o que foi feito
+
+Os testes estão em `servidor/test/e2-pessoal.test.ts` (novo), `e2-captura.test.ts`, `e2-acesso.test.ts` e `trabalhadores/documentos/testes` (`test_pessoal.py`, novo, e `test_extrato_gerador.py`).
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| 1 | O relatório da folha emitido pelo banco saía `extrato`, e o colega sem DP lia nome e salário | É dado de pessoal. Os lançamentos continuam sendo lidos, e só quem pode os vê; o trecho do texto não vai para `metadados` |
+| 2 | Integrante registrava holerite dizendo `guia`, e nada era marcado | O que o leitor acha vale contra o tipo dito por qualquer um. O cartão passou a dizer o documento |
+| 3 | Milhar redondo partido por espaço invertia a linha vizinha, sem marca | Grupo com linha de valor duvidoso não prova as outras, mesmo fechando a conta. O gerador passou a partir milhares |
+| 4 | Troca de cliente sugerida não escondia | Esconde na hora dos dois clientes (seção 2.8) |
+| 5 | Parte não lida do arquivo não impedia a guia capturada de aparecer sozinha | Regra ampliada na seção 2.7: página sem texto, páginas além do teto, texto cortado, CNPJ ou CPF de outro cliente em qualquer grafia, sinal de pessoal |
+| 6 | Integrante sugeria folha ou holerite, o documento sumia, e ninguém era avisado | A equipe do DP recebe um aviso, uma vez e sem o nome do arquivo. O mesmo quando quem acha é o leitor. Sem ninguém no DP, os Administradores |
+| 7 | Linha sem data com valor em forma não entendida sumia calada | Depois do primeiro lançamento, toda linha com algarismo é contada |
+| 8 | `bpo_conta.alerta` ia ao cliente | Saiu da lista: é nota interna. Um alerta para o cliente seria um campo escrito para ele |
+| 9 | Qualquer Gestor lia holerite | Só o DP e o Administrador, até o dono decidir |
+| 10 | O teste que enumera deixava caminhos de fora | Lista abaixo |
+| — | Achado no sorteio: extrato que nunca imprime o sinal do saldo dava o saldo final positivo numa conta negativa, com `saldo_sem_sinal` | O saldo final só sai se há um lançamento certo que diga de que lado ele está e nenhuma linha ficou de fora |
+
+**Dado de pessoal gruda** (regra da coordenação, 23/12):
+
+- O leitor devolve `pessoal` (`folha`, `holerite` ou nada) e `sinal_de_pessoal`, à parte do `tipo`. Contam: folha ou holerite reconhecidos, nome com salário, matrícula com nome, contrato de trabalho e as palavras da folha, em qualquer página. Não contam: o total da folha numa linha de extrato comum, sem nome de ninguém; o contrato ou a nota que só cita o serviço de folha; a matrícula de imóvel.
+- Se o tipo dito não é de pessoal, ele fica como está e o achado vai para `extras.tipo_sugerido`, que já fecha a leitura. Vale para integrante, pessoa, captura e leitor.
+- Arquivo com nome de holerite registrado como outra coisa já nasce fechado, antes da leitura.
+- Só quem tem o setor do DP, ou o Administrador, tira a suspeita: `documento.classificar` com o tipo certo, ou `documento.confirmar_origem` com `tipo`. Quem não é do DP nem encontra o documento. Fica anotado em `extras.nao_e_pessoal`, e uma releitura do mesmo arquivo não o fecha de novo; uma suspeita nova, sim.
+- A versão nova herda a suspeita, a não ser que alguém do DP diga o tipo no registro.
+
+**O cartão de aprovação** de qualquer ferramenta `documento.*` diz o nome do arquivo, o tipo com que foi registrado, o que o leitor achou (ou que ainda não leu) e o cliente. O cartão é lido por toda a carteira do cliente; por isso, no documento de pessoal, ele diz "um documento de pessoal" no lugar do nome. Se a leitura termina depois do pedido, o cartão antigo é cancelado ao aprovar e nasce outro, com o que se sabe agora.
+
+**O que o teste enumera a mais** (`e2-acesso.test.ts`): registro novo de integrante com cada tipo dito; `folha` e `holerite` em `documento.classificar`; as origens MCP, chat, job, evento e extensão, direto no executor; o login do cliente em todas as ferramentas e na porta genérica; as contas do banco que gravam em `documento`; gatilhos; SQL nas migrações e com o nome da tabela numa variável.
+
+**Quem escreve em `documento` por SQL, fora do executor, e por que não abre nada a ninguém:**
+
+| Arquivo | O que grava | Por que não muda quem vê |
+| --- | --- | --- |
+| `pacotes/arquivos/src/trabalhador/documentos.ts` | Conferência, leitura e recálculo | A leitura não mostra o que o cliente não via, salvo a guia capturada que cumpre a regra da seção 2.7. O tipo só é preenchido quando ninguém o disse. Achado de pessoal só fecha |
+| `pacotes/arquivos/src/trabalhador/indice.ts` | O que mudou no armazenamento do escritório | Quem mudou o arquivo de pasta foi uma pessoa. Pasta de outro cliente espera confirmação, escondida. A versão nova herda a visibilidade e a suspeita |
+| `pacotes/arquivos/src/trabalhador/index.ts` | Objetos vencidos e reinício da leitura | Só colunas físicas |
+| `pacotes/arquivos/src/conversa.ts` | Documentos de conversa que mudou de cliente | Só esconde, e espera uma pessoa |
+| `pacotes/integrantes/src/escolha.ts` | A decisão do procedimento em `metadados` | Só acrescenta uma chave, que nunca é `do_escritorio` (o teste confere) |
+| `pacotes/processos/src/procedimentos/contabil/competencia-documento.ts` | `competencia` e a origem dela | A competência não diz quem vê |
+| `pacotes/integrantes/src/avaliacao/avaliar.ts`, `servidor/src/banco/semear.ts` | Sementes | Só na avaliação e na demonstração |
+
+**Limites conhecidos:**
+
+- Entre o registro e a leitura, que leva segundos, vale o tipo dito. Se o nome do arquivo não denuncia, o colega da carteira pode abrir um holerite registrado como guia nesse intervalo, e o evento do registro guarda o nome do arquivo. O cliente não o vê, porque o de integrante nasce escondido.
+- O arquivo que o leitor não consegue ler fica com o tipo dito.
+- O holerite achado na varredura do armazenamento fecha e vai para a triagem, sem aviso no sino: na primeira varredura seriam milhares.
+- O integrante que muda o CNPJ do cadastro por `cliente.atualizar` está com a BE-SYNC.
 
 ## 3. Como rodar
 
@@ -460,10 +508,11 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Aprovar pagamento (BPO). **Só na demonstração**: em produção responde `DEMONSTRACAO_DESLIGADA`, e a tela deve esconder a ação | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
 | Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover`. De integrante vêm `tipo_sugerido`, `pasta_sugerida` e `cliente_sugerido`, com `sugerido_por`: aceitar é `documento.classificar` ou `.mover` por uma pessoa |
 | Cliente posto em dúvida por integrante, conversa religada ou mudança de pasta no armazenamento | `documento.obter` com `conferencia: 'cliente_mudou'` (o sugerido está em `conferencia_detalhe`; de integrante, também em `cliente_sugerido` e `sugestao_motivo`): `documento.confirmar_origem {cliente_id}` |
-| Capturado pela extensão e ainda sem dono confirmado | `documento.listar {conferencia: 'captura'}` traz os que esperam. `documento.confirmar_origem {cliente_id}` diz de quem é, e só então ele aparece ao cliente, se a pasta for visível |
+| Capturado pela extensão e ainda sem dono confirmado | `documento.listar {conferencia: 'captura'}` traz os que esperam. `documento.confirmar_origem {cliente_id}` diz de quem é, e só então ele aparece ao cliente, se a pasta for visível. `espera`, em `documento.obter`, diz por que esperou: `paginas`, `pagina_sem_texto`, `pagina_de_imagem`, `formulario`, `texto_cortado`, `pessoal` ou `cnpj_de_outro` |
+| Documento que pode ser de pessoal | Só o DP e o Administrador o recebem, com `tipo_sugerido` `folha` ou `holerite`. `documento.classificar` com o tipo certo confirma ou dispensa |
 | Dizer que o documento é do escritório | `documento.marcar_do_escritorio {documento_id, do_escritorio: true}`, com uma confirmação que explique: ele poderá ser anexado à conversa de qualquer cliente |
 | Valor lido do papel | `documento.obter`, em `campos.valor_conferir`: com motivo, mostre o valor como dúvida e peça que alguém confira |
-| Extrato | `documento.obter` traz em `extrato` quantos lançamentos pedem conferência (`a_conferir`), o motivo em cada um (`conferir`) e as linhas que não entraram (`descartadas`). Mostre os três: um lançamento a conferir não deve virar baixa sozinho. Motivos novos: `outra_moeda` e `saldo_nao_fecha`; em `descartadas`, `resumo`, `futuro` e `outra_conta`. Com `saldo_final_centavos` nulo, diga que o saldo não foi lido |
+| Extrato | `documento.obter` traz em `extrato` quantos lançamentos pedem conferência (`a_conferir`), o motivo em cada um (`conferir`) e as linhas que não entraram (`descartadas`). Mostre os três: um lançamento a conferir não deve virar baixa sozinho. Motivos novos: `outra_moeda` e `saldo_nao_fecha`; em `descartadas`, `resumo`, `futuro`, `outra_conta`, `pagina` (cabeçalho e rodapé: não precisa mostrar) e `texto`. Com `saldo_final_centavos` nulo, diga que o saldo não foi lido |
 | Zip do mês | `documento.baixar_mes` (`202` até ficar pronto) |
 | Compartilhar com terceiro | `documento.compartilhar` (a `url` vem na resposta), `.listar_links`, `.revogar_link`. A página `/compartilhado#<token>` chama `POST /v1/links/abrir` |
 | Trocar de empresa | `sessao.empresas` e `sessao.trocar_empresa`; com `renovar_sessao: true`, renove a sessão do Supabase |
@@ -576,6 +625,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/test/regras-leitura.test.ts`, `sigilo-leitura.test.ts` | A lista fechada do cliente e o holerite; campo que ia nulo agora não vai |
 | `pacotes/integrantes/src/assistente.ts` | O Assistente não abre documento que a pessoa não lê |
 | `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; versão do acesso da pessoa do cliente e saída do documento que vira de pessoal; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
+| `servidor/src/executor/resumo-documento.ts` (novo) | O que o cartão diz do documento |
 | `servidor/src/executor/aprovacao.ts` | O comando do cartão aprovado passa pela mesma porta e pelas mesmas travas de um pedido direto |
 | `servidor/test/preparar.ts`, `banco-por-arquivo.ts` (novo), `vitest.config.ts`, `tsconfig.json`, `package.json` | Um banco por rodada, com nome sorteado, e um por arquivo de teste; o pacote novo |
 | `servidor/src/timesheet.ts` | Uma linha: liga o token da extensão à captura de downloads |

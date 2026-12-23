@@ -1,6 +1,6 @@
 import { novoIdPadrao, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
 import type { Tx } from '@heild/processos'
-import { semIdentificacao } from '../acesso.ts'
+import { semIdentificacao, suspeitaDePessoal } from '../acesso.ts'
 import type { Base } from '../ambiente.ts'
 import { ErroConector, ItemOrigemEsquema, LIMITES_CONECTOR, type ItemOrigem, type MudancaOrigem } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobRaiz } from '../filas.ts'
@@ -165,7 +165,7 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
       Object.assign(n.arq, { cliente_id: doc.cliente_id ?? null, pasta: arq.pasta, pasta_fixada: arq.pasta_fixada, visibilidade_forcada: a.visibilidade_forcada, visibilidade_motivo: a.visibilidade_motivo, visibilidade_por: a.visibilidade_por, conferencia: arq.conferencia, conferencia_detalhe: semIdentificacao(arq.conferencia_detalhe), dono_confirmado: a.dono_confirmado })
       const p = posicao(n.doc, n.arq, marcas)
       n.doc.visivel_ao_cliente = p.visivel
-      n.doc.extras = { area: p.area, pasta: arq.pasta, tipo_deduzido: doc.extras?.tipo_deduzido === true }
+      n.doc.extras = { area: p.area, pasta: arq.pasta, tipo_deduzido: doc.extras?.tipo_deduzido === true, ...(suspeitaDePessoal(doc) ? { tipo_sugerido: suspeitaDePessoal(doc), triar: true } : {}) }
       await tx`update documento_arquivo set id_externo = null, bytes_ausentes_desde = ${a.bytes_ausentes_desde ?? new Date().toISOString()} where id = ${doc.id}`
       await inserir(tx, [n.doc], [n.arq])
       await substituirAnterior(tx, n.doc)

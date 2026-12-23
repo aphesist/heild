@@ -5,8 +5,9 @@ import shutil
 import subprocess
 from decimal import ROUND_HALF_UP, Decimal
 
-from .campos import extrair, simples, vazios
+from .campos import extrair, simples, tipo_do_texto, vazios
 from .extrato import ler_csv, ler_ofx, ler_texto
+from .pessoal import achar_pessoal
 
 PAGINAS_TEXTO = 300
 PAGINAS_OCR = 15
@@ -15,9 +16,8 @@ PIXELS = 40_000_000
 MINIATURA = (400, 566)
 
 
-# O extrato que o banco emite, e as palavras que só o papel de pessoal tem. `Extrato mensal` é relatório de folha.
-DO_BANCO = re.compile(r"\bextrato (?:de |da |do )?(?:conta|bancario|consolidado|c/c)|\bextrato\b(?=.*\bag(?:encia|\.))(?=.*\b(?:conta|c/c)\b)", re.S)
-DE_PESSOAL = re.compile(r"\b(?:matricula|admissao|cbo|proventos|empregados?|funcionarios?|colaborador(?:es)?|salario[- ]base|liquido a receber|fgts do mes|faixa irrf)\b")
+# O extrato que o banco emite. `Extrato mensal` é relatório de folha, e o do pagamento da folha é de pessoal (`pessoal.py`).
+DO_BANCO = re.compile(r"\bextrato (?:de |da |do )?(?:conta|bancario|consolidado|c/c)|(?s:\A(?=.*\bextrato\b)(?=.*\bag(?:encia|\.))(?=.*\b(?:conta|c/c)\b))")
 
 
 class NaoLeu(Exception):
@@ -58,7 +58,22 @@ def _miniatura(imagem, pasta: str) -> bool:
     return True
 
 
-def _pdf(caminho: str, pasta: str, avisos: list):
+def _so_imagem(pagina) -> bool:
+    """Uma imagem cobre boa parte da página: pode haver texto nela que o PDF não traz escrito."""
+    import pypdfium2.raw as crua
+
+    l, a = pagina.get_size()
+    try:
+        for o in pagina.get_objects(filter=(crua.FPDF_PAGEOBJ_IMAGE,), max_depth=3):
+            e, b, d, c = o.get_bounds() if hasattr(o, "get_bounds") else o.get_pos()
+            if (d - e) * (c - b) >= 0.3 * l * a:
+                return True
+    except Exception:  # noqa: BLE001 — se não dá para saber, conta como imagem
+        return True
+    return False
+
+
+def _pdf(caminho: str, pasta: str, avisos: list, faltou: set):
     import pypdfium2 as pdfium
 
     try:
@@ -96,8 +111,13 @@ def _pdf(caminho: str, pasta: str, avisos: list):
                 lido = ""
             if lido.strip():
                 texto, origem = lido, "ocr"
+                faltou.add("pagina_de_imagem")
         elif texto.strip() and origem == "nenhuma":
             origem = "pdf"
+        if len(re.sub(r"\s", "", texto)) < 20:
+            faltou.add("pagina_sem_texto")
+        elif imagem is None and _so_imagem(pagina):
+            faltou.add("pagina_de_imagem")
         if i == 0:
             mini = _miniatura(imagem or desenhar(1.2), pasta)
         partes.append(texto.replace("\r\n", "\n").replace("\r", "\n"))
@@ -107,6 +127,10 @@ def _pdf(caminho: str, pasta: str, avisos: list):
             break
     if lidas < total:
         avisos.append(f"Leu {lidas} de {total} páginas")
+        faltou.add("paginas")
+    if doc.get_formtype():
+        # O que foi preenchido no formulário não vem no texto da página.
+        faltou.add("formulario")
     return "\n\f\n".join(partes), origem, total, lidas, mini
 
 
@@ -176,20 +200,27 @@ def _xml(t: str):
 
 def ler(entrada: str, pasta: str, tipo: str, extensao: str):
     avisos: list = []
+    # O que do arquivo não foi lido com certeza: quem decide sozinho pela leitura espera uma pessoa.
+    faltou: set = set()
     extrato, mini = None, False
     if tipo == "application/pdf":
-        texto, origem, paginas, lidas, mini = _pdf(entrada, pasta, avisos)
+        texto, origem, paginas, lidas, mini = _pdf(entrada, pasta, avisos, faltou)
         campos, tipo_doc, confianca = extrair(texto)
         lido = ler_texto(texto, imagem=origem == "ocr")
         linhas = lido["com_data"] if lido else 0
         topo = simples(texto[:1500])
+        pessoal, sinal = achar_pessoal(texto, tipo_doc, confianca, [x["descricao"] for x in lido["lancamentos"]] if lido else (), linhas >= 1 and bool(DO_BANCO.search(topo)))
+        if tipo_doc in ("holerite", "folha") and not pessoal and not DO_BANCO.search(topo):
+            # A nota e o contrato que citam a folha: o tipo é o que sobra.
+            tipo_doc, confianca = tipo_do_texto(re.sub(r"\s+", " ", simples(texto)), menos=("holerite", "folha"))
         # O extrato do banco que paga a folha diz "folha de pagamento" numa linha, e isso não o torna uma folha.
-        if tipo_doc == "folha" and linhas >= 3 and DO_BANCO.search(topo) and not DE_PESSOAL.search(simples(texto)):
+        if tipo_doc == "folha" and linhas >= 3 and DO_BANCO.search(topo) and not pessoal:
             tipo_doc = "extrato"
         # O título diz extrato: uma linha de DARF ou de recibo no meio não muda o que o papel é.
         titulo = re.search(r"\bextrato\b", topo)
         # O holerite e a folha têm linhas com data e valor, e não são extrato. Duas linhas soltas também não fazem um.
-        if tipo_doc not in ("holerite", "folha") and (tipo_doc == "extrato" or (linhas and titulo) or (tipo_doc is None and linhas >= 3)):
+        # O extrato do pagamento da folha tem os lançamentos lidos, e é de pessoal: só quem pode os vê.
+        if (tipo_doc not in ("holerite", "folha") or (tipo_doc == "folha" and linhas >= 3 and DO_BANCO.search(topo))) and (tipo_doc == "extrato" or (linhas and titulo) or (tipo_doc is None and linhas >= 3)):
             extrato = lido
         elif linhas >= 3 and (tipo_doc not in ("holerite", "folha") or titulo or re.search(r"\bsaldo (?:anterior|do dia)\b", simples(texto))):
             confianca = min(confianca, 0.5) if tipo_doc not in ("holerite", "folha") else confianca
@@ -200,30 +231,42 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
     elif tipo.startswith("image/"):
         texto, origem, paginas, lidas, mini = _imagem(entrada, pasta, avisos)
         campos, tipo_doc, confianca = extrair(texto)
+        pessoal, sinal = achar_pessoal(texto, tipo_doc, confianca)
+        faltou.add("pagina_de_imagem" if texto.strip() else "pagina_sem_texto")
     else:
         with open(entrada, "rb") as f:
             texto = _decodificar(f.read(20_000_000))
+            if f.read(1):
+                faltou.add("texto_cortado")
         origem, paginas, lidas = "arquivo", 1, 1
         if tipo == "application/xml":
             campos, tipo_doc, confianca = _xml(texto)
         else:
             extrato = ler_ofx(texto) or (ler_csv(texto) if extensao in ("csv", "txt") else None)
             campos, tipo_doc, confianca = (vazios(), None, 0.0) if extrato or extensao == "ofx" else extrair(texto)
+        # Das etiquetas do XML e do OFX fica só o que elas guardam.
+        so_texto = re.sub(r"<[^<>]{1,200}>", "\n", texto) if tipo != "text/csv" else texto
+        pessoal, sinal = achar_pessoal(so_texto, tipo_doc, confianca, [x["descricao"] for x in extrato["lancamentos"]] if extrato else (), bool(extrato))
+    if len(texto) > TETO_TEXTO:
+        faltou.add("texto_cortado")
     if extrato:
-        tipo_doc, confianca = "extrato", 0.95
+        if tipo_doc != "folha":
+            tipo_doc, confianca = "extrato", 0.95
         meses = {x["data"][:7] for x in extrato["lancamentos"]}
         campos["competencia"] = campos["competencia"] or (meses.pop() if len(meses) == 1 else None)
         campos["valor_centavos"] = campos["valor_conferir"] = None
         conferir = sum(1 for x in extrato["lancamentos"] if x["conferir"])
         por = {x["motivo"]: x["linhas"] for x in extrato["descartadas"]}
         # `saldo` é a linha que serviu de saldo: foi entendida. Todas as outras são avisadas.
-        fora = sum(n for m, n in por.items() if m not in ("saldo", "resumo", "futuro", "outra_conta"))
+        fora = sum(n for m, n in por.items() if m not in ("saldo", "resumo", "futuro", "outra_conta", "pagina", "texto"))
         if conferir:
             avisos.append(f"O arquivo não deixa claro o sinal ou o valor de {conferir} lançamentos: confira")
         if fora:
             avisos.append(f"{fora} linhas do extrato com dinheiro ficaram de fora")
         if por.get("resumo"):
             avisos.append(f"{por['resumo']} linhas com nome de total, saldo ou limite não entraram como lançamento: confira se nenhuma era")
+        if por.get("texto"):
+            avisos.append(f"{por['texto']} linhas com número e sem valor não entraram: confira se nenhuma era lançamento")
         if por.get("futuro"):
             avisos.append(f"{por['futuro']} lançamentos futuros não entraram no extrato")
         if extrato["contas"] > 1:
@@ -237,4 +280,4 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         avisos.append("O arquivo não deixa claro qual é o valor: confira")
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8", errors="replace") as f:
         f.write(texto[:TETO_TEXTO])
-    return {"versao": 1, "origem_texto": origem, "paginas": paginas, "paginas_lidas": lidas, "tipo": tipo_doc, "confianca": confianca, "campos": campos, "extrato": extrato, "miniatura": mini, "avisos": avisos[:20]}
+    return {"versao": 1, "origem_texto": origem, "paginas": paginas, "paginas_lidas": lidas, "tipo": tipo_doc, "confianca": confianca, "pessoal": pessoal, "sinal_de_pessoal": sinal, "faltou": sorted(faltou), "campos": campos, "extrato": extrato, "miniatura": mini, "avisos": avisos[:20]}

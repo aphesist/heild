@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { lerDocumento, regrasDeCors, type Base } from '@heild/arquivos'
 import { banco, chave, entrar, ferramenta } from './ajuda.ts'
-import { convidarEAceitar, enviar, esperar, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
+import { convidarEAceitar, enviar, esperar, montarMundo, pdfCom, sha, type Mundo } from './e2-ajuda.ts'
 
 /**
  * Quando o arquivo capturado pela extensão aparece ao cliente (EXTENSAO.md, adendo de 23/12/2026): sozinho,
@@ -171,6 +171,44 @@ describe('o que o portal identifica', () => {
       expect(await doc(d.id), String(suspeita)).toMatchObject(suspeita ? { ...espera, arq: { ...espera.arq, leitura_estado: 'lida' } } : { visivel_ao_cliente: true, arq: { conferencia: null } })
     }
   })
+
+  it('o que não foi lido, o CPF ou o CNPJ de outro cliente em qualquer grafia e o sinal de pessoal: espera', async () => {
+    const G = ['Documento de Arrecadacao do Simples Nacional - DAS', `CNPJ: ${CNPJ}`, 'Periodo de Apuracao: Outubro/2026', 'Data de Vencimento: 20/11/2026', 'Valor Total do Documento 1.234,56']
+    const [c3] = await banco()`select documento from cliente where escritorio_id = ${ESC} and id = 'c3'`
+    const doC3 = (x: string) => banco()`update cliente set documento = ${x} where escritorio_id = ${ESC} and id = 'c3'`
+    const linhas = (n: number) => Array.from({ length: 30 }, (_x, i) => `Linha ${n} da guia, sem nada de mais ${i}`)
+    try {
+      await doC3('11.222.333/0001-81')
+      // A guia de duas páginas, toda lida e sem ninguém mais no meio, aparece: os casos abaixo caem pelo que têm a mais.
+      expect((await capturar(pdfCom(G, linhas(1)), DO_PORTAL)).d).toMatchObject({ visivel_ao_cliente: true, arq: { conferencia: null } })
+      const casos: [string, Buffer, object][] = [
+        ['página digitalizada no meio', pdfCom(G, null, linhas(1)), { espera: ['pagina_sem_texto'] }],
+        ['mais páginas do que se lê', pdfCom(G, ...Array.from({ length: 300 }, () => linhas(1).slice(0, 3))), { espera: ['paginas'] }],
+        ['CNPJ do outro com espaços', pdfCom(G, [...linhas(1), 'Tomador 1 1 . 2 2 2 . 3 3 3 / 0 0 0 1 - 8 1']), { cnpj_de_outro: 'cliente' }],
+        ['CNPJ do outro com letra no lugar do zero', pdfCom(G, [...linhas(1), 'Tomador 11.222.333/OOO1-81']), { cnpj_de_outro: 'cliente' }],
+        ['CNPJ do outro partido em duas linhas', pdfCom(G, [...linhas(1), 'Tomador 11.222.333/', '0001-81']), { cnpj_de_outro: 'cliente' }],
+        ['matrícula e salário na página 2', pdfCom(G, ['Matricula 00123 JOAO DA SILVA', 'Salario base 2.500,00']), { espera: ['pessoal'] }],
+      ]
+      for (const [nome, bytes, detalhe] of casos) {
+        const { d } = await capturar(bytes, DO_PORTAL)
+        expect(d, nome).toMatchObject({ tipo: 'guia', ...espera, arq: { ...espera.arq, conferencia_detalhe: detalhe } })
+        expect(await avisos(d.id), nome).toBe('cnpj_de_outro' in detalhe ? 1 : 0)
+        expect((await certo(ferramenta(m.app, adm, 'documento.obter', { documento_id: d.id }, { chave: null }))).espera, nome).toEqual('espera' in detalhe ? detalhe.espera : ['cnpj_de_outro'])
+      }
+      // O cliente que é pessoa física, pelo CPF.
+      await doC3('529.982.247-25')
+      for (const cpf of ['529.982.247-25', '52998224725', '529 982 247 25']) expect((await capturar(pdfCom(G, [...linhas(1), `Socio ${cpf}`]), DO_PORTAL)).d, cpf).toMatchObject({ ...espera, arq: { ...espera.arq, conferencia_detalhe: { cnpj_de_outro: 'cliente' } } })
+      expect((await capturar(pdfCom(G, [...linhas(1), 'Socio 111.444.777-35']), DO_PORTAL)).d, 'CPF que não é de cliente').toMatchObject({ visivel_ao_cliente: true })
+      // Bem depois dos 200 mil caracteres de onde o leitor tira os campos.
+      await doC3('11.222.333/0001-81')
+      const cheias = Array.from({ length: 120 }, (_x, p) => Array.from({ length: 30 }, (_y, i) => `${p}.${i} ${'texto comum da guia '.repeat(4)}`))
+      const longa = await capturar(pdfCom(G, ...cheias, [...linhas(1), 'Tomador 11.222.333/0001-81']), DO_PORTAL)
+      expect(longa.d).toMatchObject({ ...espera, arq: { ...espera.arq, conferencia_detalhe: { cnpj_de_outro: 'cliente' }, leitura: { campos: { cnpjs: ['12345678000195'] }, faltou: [] } } })
+      expect((await capturar(pdfCom(G, ...cheias, linhas(1)), DO_PORTAL)).d).toMatchObject({ visivel_ao_cliente: true })
+    } finally {
+      await doC3(String(c3!.documento))
+    }
+  }, 240_000)
 
   it('a versão nova de uma guia capturada não herda a identificação: espera uma pessoa', async () => {
     const { d } = await capturar(guia, { como: 'pessoa' })

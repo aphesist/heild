@@ -2,8 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { mudouOAcesso, semASuspeita, nomesDasEscritas } from '@heild/arquivos'
+import { mudouOAcesso, porAutomacao, semASuspeita, nomesDasEscritas } from '@heild/arquivos'
 import { Repositorio } from '@heild/dominio'
+import { TipoDocumentoEsquema } from '../../pacotes/arquivos/src/regras.ts'
+import { abrirSessao, verificarToken } from '../src/auth/sessao.ts'
+import { sqlApi } from '../src/banco/pg.ts'
+import { executar } from '../src/executor/executor.ts'
+import { LIMITES } from '../src/limites.ts'
 import { operacoes } from '../src/executor/operacoes.ts'
 import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, type Mundo } from './e2-ajuda.ts'
@@ -59,6 +64,8 @@ async function doCrm() {
 const S: Record<'contrato' | 'holerite' | 'captura' | 'semDono' | 'solto' | 'conflito' | 'crm', string> = {} as never
 
 beforeAll(async () => {
+  // São centenas de chamadas por minuto: um 429 passaria por recusa, e o teste não provaria nada.
+  LIMITES.equipe.porMinuto = LIMITES.cliente.porMinuto = 1_000_000
   m = await montarMundo()
   adm = await entrar(m.app, { escritorio_id: ESC, papel: 'administrador' })
   guias = (await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Gilda Fictícia', email: 'gilda.acesso@exemplo.test', papel: 'financeiro', areas: ['guias'] })).token
@@ -112,6 +119,7 @@ const CASOS: Record<string, typeof SEM_DOCUMENTO | Caso[]> = {
   'conta_cliente.revogar': SEM_DOCUMENTO,
   'pendencia.conferir': SEM_DOCUMENTO,
 }
+const sessaoDe = async (t: string) => abrirSessao(sqlApi(), await verificarToken(`Bearer ${t}`))
 const cada = (f: (id: string) => L) => ({ cada: todos().map(f) })
 async function novaVersao(versao_de: string, mais: L = {}) {
   const x = await enviar(m, adm, 'extrato.csv', { cliente_id: 'c2', ...INTEGRANTE, bytes: Buffer.from(`data;historico;valor\n01/10/2026;${randomUUID()};-10,00\n`) })
@@ -172,6 +180,88 @@ describe('ferramentas tipadas', () => {
     expect((await doc(S.contrato)).extras).toMatchObject({ triar: true, pasta_sugerida: expect.any(String), sugerido_por: expect.any(String) })
     expect((await doc(S.semDono)).extras).toHaveProperty('cliente_sugerido')
   }, 240_000)
+
+  it('de integrante, o registro novo com cada tipo dito nasce fora da vista do cliente, em qualquer pasta', async () => {
+    const antes = (await vistos()).guias
+    for (const tipo of TipoDocumentoEsquema.options) for (const pasta of [undefined, 'Entregáveis']) {
+      const { versao_de: _v, ...e } = await novaVersao('', { tipo, ...(pasta ? { pasta } : {}) })
+      void _v
+      const r = await ferramenta(m.app, adm, 'documento.registrar', e, INTEGRANTE)
+      expect(r.status, `${tipo} ${JSON.stringify(r.corpo)}`).toBe(200)
+      const id = r.corpo.dados.documento_id as string
+      const d = await esperar(() => doc(id), (x) => x.arq.leitura_estado !== 'pendente' && x.arq.estado !== 'aguardando_conferencia')
+      expect(d, `${tipo} ${pasta}`).toMatchObject({ tipo: tipo === 'outro' ? expect.any(String) : tipo, visivel_ao_cliente: false })
+      expect((await ferramenta(m.app, guias, 'documento.obter', { documento_id: id }, { chave: null })).status, `${tipo} ${pasta}`).toBe(404)
+      const colega = (await ferramenta(m.app, semFolha, 'documento.obter', { documento_id: id }, { chave: null })).status
+      expect(colega === 200, `${tipo}: o colega sem o DP`).toBe(!['folha', 'holerite'].includes(tipo))
+    }
+    expect((await vistos()).guias).toEqual(antes)
+  }, 120_000)
+
+  it('de integrante, dizer que é folha ou holerite só fecha: nada mais muda, e ninguém passa a ver', async () => {
+    for (const tipo of ['folha', 'holerite']) {
+      const ids = [await subir({ tipo: 'contrato', pasta: 'Entregáveis' }), await subir({ tipo: 'guia' }), await subir({ tipo: 'outro', pasta: 'Interno' })]
+      for (const documento_id of ids) {
+        const era = await acesso(documento_id)
+        expect((await ferramenta(m.app, semFolha, 'documento.obter', { documento_id }, { chave: null })).status, tipo).toBe(200)
+        expect((await ferramenta(m.app, adm, 'documento.classificar', { documento_id, tipo }, INTEGRANTE)).corpo.dados, tipo).toMatchObject({ triar: true, tipo_sugerido: tipo })
+        expect(await acesso(documento_id), tipo).toEqual(era)
+        for (const t of [guias, semFolha]) expect((await ferramenta(m.app, t, 'documento.obter', { documento_id }, { chave: null })).status, tipo).toBe(404)
+      }
+    }
+  }, 60_000)
+
+  it('por qualquer origem que não seja a tela, a pessoa também só sugere: MCP, chat, job, evento e extensão', async () => {
+    const { perfil } = await sessaoDe(adm)
+    const pessoa = { tipo: 'pessoa', perfil }
+    const integrante = { tipo: 'integrante', id: 'i-atendimento', nome: 'Atendimento', dono: perfil }
+    const casos: [string, L][] = [
+      ...['mcp', 'chat', 'job', 'evento', 'api_externa', 'extensao', 'core', 'migracao'].map((origem) => [`pessoa por ${origem}`, { ator: pessoa, origem }] as [string, L]),
+      ...['tela', 'mcp', 'chat', 'job'].map((origem) => [`integrante por ${origem}`, { ator: integrante, origem }] as [string, L]),
+      ['sistema por job', { ator: { tipo: 'sistema', nome: 'Motor' }, origem: 'job' }],
+    ]
+    expect(porAutomacao({ ator: pessoa, origem: 'tela' })).toBe(false)
+    const id = await subir({ tipo: 'contrato', pasta: 'Entregáveis' })
+    const era = await acesso(id)
+    const chamar = async (ctx: L, nome: string, e: L) => {
+      const s = await sessaoDe(adm)
+      return executar(sqlApi(), { sessao: { ...s, ctx: ctx as never }, comando: { tipo: 'operacao', operacao: `arquivos.${nome.replace(/[._]([a-z])/g, (_x, l: string) => l.toUpperCase())}`, argumentos: [e], ids: [] }, chave: `origem-${randomUUID()}`, validarApenas: false, rotulo: nome, confiavel: true, entradaOriginal: e })
+    }
+    for (const [quem, ctx] of casos) {
+      expect(porAutomacao(ctx as never), quem).toBe(true)
+      for (const [nome, e] of [
+        ['documento.classificar', { tipo: 'guia' }], ['documento.mover', { pasta: 'Interno/Outra' }], ['documento.arquivar', { motivo }],
+        ['documento.forcar_visibilidade', { visivel: false, motivo }], ['documento.enviar_cliente', {}],
+      ] as const) {
+        const r = await chamar(ctx, nome, { documento_id: id, ...e })
+        expect(r.status, `${quem} ${nome} ${JSON.stringify(r.corpo)}`).toBeLessThan(500)
+        expect(await acesso(id), `${quem} ${nome} ${JSON.stringify(r.corpo)}`).toEqual(era)
+      }
+    }
+    // A mesma chamada, da mesma pessoa na tela, muda.
+    expect((await chamar({ ator: pessoa, origem: 'tela' }, 'documento.classificar', { documento_id: id, tipo: 'guia' })).status).toBe(200)
+    expect((await doc(id)).tipo).toBe('guia')
+  }, 120_000)
+
+  it('o login do cliente não muda quem vê documento nenhum, por ferramenta nem pela porta genérica', async () => {
+    const antes = new Map(await Promise.all(Object.values(S).map(async (id) => [id, await acesso(id)] as const)))
+    const viam = await vistos()
+    for (const [nome, casos] of Object.entries(CASOS)) {
+      if (!Array.isArray(casos) || nome === 'documento.registrar') continue
+      for (const caso of casos) {
+        const e = await caso()
+        for (const entrada of (e.cada as L[] | undefined) ?? [e]) {
+          const r = await ferramenta(m.app, guias, nome, entrada)
+          expect(r.status, `${nome} ${JSON.stringify(entrada)} ${JSON.stringify(r.corpo)}`).toBeGreaterThanOrEqual(400)
+          expect(r.status, `${nome} ${JSON.stringify(r.corpo)}`).toBeLessThan(500)
+        }
+      }
+    }
+    for (const id of Object.values(S)) for (const campos of [{ tipo: 'guia' }, { visivel_ao_cliente: true }, { extras: { area: 'guias' } }, { cliente_id: 'c3' }])
+      expect((await operacao(m.app, guias, { tipo: 'operacao', operacao: 'documentos.atualizar', argumentos: [id, campos] })).status, JSON.stringify(campos)).toBeGreaterThanOrEqual(400)
+    for (const id of Object.values(S)) expect(await acesso(id)).toEqual(antes.get(id))
+    expect(await vistos()).toEqual(viam)
+  }, 120_000)
 
   it('o envio ao cliente que uma pessoa aprova no cartão passa pela mesma barreira', async () => {
     const id = await subir({ tipo: 'guia', pasta: 'Interno' })
@@ -366,6 +456,14 @@ describe('porta genérica', () => {
   })
 })
 
+it('no banco, só a conta da API escreve em documento, e gatilho nenhum muda quem vê', async () => {
+  const contas = await banco()`select distinct grantee as c from information_schema.role_table_grants where table_schema = 'public' and table_name in ('documento', 'documento_arquivo') and privilege_type in ('INSERT', 'UPDATE', 'DELETE') and grantee not in (select rolname from pg_roles where rolsuper)`
+  // `service_role` é a administração do Supabase, que ignora o RLS por definição: nada na Heild entra com ela.
+  expect(contas.map((x) => x.c).sort()).toEqual(['api_executor', 'service_role'])
+  const gatilhos = await banco()`select distinct p.proname as f from pg_trigger t join pg_proc p on p.oid = t.tgfoid where not t.tgisinternal and t.tgrelid in ('public.documento'::regclass, 'public.documento_arquivo'::regclass)`
+  expect(gatilhos.map((x) => x.f).sort()).toEqual(['anotar_mudanca', 'marcar_versao', 'recusar_operacao', 'tocar_atualizado_em'])
+})
+
 it('o SQL direto em documento está só onde se sabe', () => {
   /** Arquivo → por que ele não é um caminho de integrante para quem vê o documento. */
   const SABIDOS: Record<string, string> = {
@@ -388,6 +486,21 @@ it('o SQL direto em documento está só onde se sabe', () => {
   for (const p of readdirSync(path.join(raiz, 'pacotes'))) andar(path.join(raiz, 'pacotes', p, 'src'))
   andar(path.join(raiz, 'servidor/src'))
   expect(achados.sort()).toEqual(Object.keys(SABIDOS).sort())
+  // Com o nome da tabela numa variável, a lista acima não pega: só o executor (que passa por `conferirRecorte`) e a semente.
+  const dinamico: string[] = []
+  const procurar = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name)
+      if (e.isDirectory() && e.name !== 'node_modules') procurar(p)
+      else if (/\.ts$/.test(e.name) && /(insert into|update|delete from) +(public\.|")?\$\{/i.test(readFileSync(p, 'utf8'))) dinamico.push(path.relative(raiz, p))
+    }
+  }
+  for (const p of readdirSync(path.join(raiz, 'pacotes'))) procurar(path.join(raiz, 'pacotes', p, 'src'))
+  procurar(path.join(raiz, 'servidor/src'))
+  expect(dinamico.sort()).toEqual(['pacotes/conectores-abertos/src/cnpj/carga.ts', 'servidor/src/banco/semear.ts', 'servidor/src/executor/executor.ts'])
+  // Função ou gatilho de migração que escrevesse em documento passaria por fora de tudo: não há nenhum.
+  const migracoes = path.join(raiz, 'app/supabase/migrations')
+  for (const a of readdirSync(migracoes)) expect(readFileSync(path.join(migracoes, a), 'utf8'), a).not.toMatch(/(insert\s+into|update|delete\s+from)\s+(only\s+)?(public\.)?"?(documento|documento_arquivo)"?\s/i)
   // As chaves que os procedimentos gravam em `metadados` nunca são a marca do escritório.
   const integrantes = path.join(raiz, 'pacotes/integrantes/src/setores')
   for (const a of readdirSync(integrantes)) expect(readFileSync(path.join(integrantes, a), 'utf8')).not.toMatch(/chave_metadados: 'do_escritorio'/)

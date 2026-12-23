@@ -197,6 +197,8 @@ ABRE = re.compile(r"(?:s\s*)?(?:ant(?:erior)?|inic(?:ial)?)\b")
 
 # O valor da linha não é certo: ela não prova nada sobre os saldos em volta.
 DO_VALOR = ("mais_de_um_valor", "outra_moeda", "credito_e_debito")
+# Ela pode ter perdido o milhar (`1. 234,56`). Sozinha entre dois saldos, a conta ainda diz se o valor é aquele.
+DE_VALOR = (*DO_VALOR, "leitura_incerta")
 
 
 class Linha:
@@ -233,7 +235,9 @@ class Grupo:
         # Trocar o sinal de um só dos saldos também explica: a conta passou pelo zero aqui dentro, ou não. Não prova.
         self.outra = any(self._conta(a * de.com_sinal, b * ate.com_sinal)[0] for a, b in self._trocas() if a != b)
         self.turva = any(y.turva or y.duvida in DO_VALOR for y in ys)
-        if (self.fecha and self.outra and de.centavos and ate.centavos) or (self.turva and not self.fecha) or any(y.turva for y in ys):
+        # Com um valor duvidoso no meio, fechar é coincidência: o erro dele cai inteiro na linha vizinha.
+        contagia = len(ys) > 1 and any(y.duvida in DE_VALOR for y in ys)
+        if (self.fecha and self.outra and de.centavos and ate.centavos) or (self.turva and not self.fecha) or contagia or any(y.turva for y in ys):
             self.fecha = None
 
     def _trocas(self):
@@ -582,6 +586,9 @@ def _montar(formato, lancamentos, descarte, **resto):
     datas = sorted(x["data"] for x in lancamentos)
     base = {"formato": formato, "banco": None, "agencia": None, "conta": None, "inicio": datas[0] if datas else None, "fim": datas[-1] if datas else None, "saldo_final_centavos": None, "saldo_sem_sinal": False, "lancamentos": lancamentos, "com_data": len(lancamentos), "contas": 1, "descartadas": descarte.lista()}
     base.update({k: v for k, v in resto.items() if v is not None})
+    # O extrato nunca escreve o sinal do saldo: quem diz de que lado ele está é um lançamento certo, sem linha de fora no meio.
+    if base["saldo_sem_sinal"] and (all(x["conferir"] for x in lancamentos) or any(x["motivo"] not in ("saldo", "pagina", "texto") for x in base["descartadas"])):
+        base["saldo_final_centavos"] = None
     return base
 
 
@@ -903,6 +910,10 @@ COM_DATA = re.compile(r"^\s*(\d{2}/\d{2}(?:/\d{2,4})?)\s+(?=\S)")
 LINHA = re.compile(rf"^\s*(.*?[^\W\d_].*?)\s+({DINHEIRO})(?:\s+({DINHEIRO}))?\s*$", re.I)
 # Tem dinheiro, mesmo se o resto não foi entendido. CNPJ, CPF, data e porcentagem não são dinheiro.
 PARECE = re.compile(r"(?<![\d.,/\-])(?:\d[\d.,]*[.,]\d{2}|\d{1,3}(?:\.\d{3})+)(?![\d/\-]|[.,]\d|\s*%)")
+# O que não é dinheiro numa linha: data, hora, CNPJ, CPF, porcentagem e o número comprido de um documento.
+NAO_E_VALOR = re.compile(r"(?<![\d.,])(?:\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}(?![\d,.])|\d{4}[/.\-]\d{2}[/.\-]\d{2}(?![\d,.])|\d{1,2}[/\-]\d{1,2}(?![\d,.])|\d{1,2}/\d{4}(?![\d,.])|\d{1,2}[:h]\d{2}(?::\d{2})?|[\d*x]{2,3}\.?[\d*x]{3}\.?[\d*x]{3}(?:/\d{4})?-?[\d*x]{2}(?![\d,.])|\d+(?:,\d+)?\s*%|\d{5,}(?:-[\dx])?(?![\d,.])|0\d*(?![\d,.]))", re.I)
+# O cabeçalho e o rodapé que se repetem em toda página.
+DA_PAGINA = re.compile(r"^\W*(?:(?:pag(?:ina)?|folha|fl)\b\.?\W*\d+(?:\W*(?:de|/)\W*\d+)?\W*$|\d+\W*(?:de|/)\W*\d+\W*$|\d{1,3}\W*$|(?:periodo|emitid[oa]|emissao|data d[ae] emissao|agencia|ag|conta(?: corrente)?|c/c|cnpj|cpf|sac|ouvidoria|central de atendimento|telefones?)\b(?!.*(?:pix|ted|doc|pagto|tarifa|compra|boleto)))")
 # O menos solto entre a descrição e o valor: `JOAO DA SILVA - 150,00`. Pode ser sinal ou só um traço.
 SOLTO = re.compile(r"^-\s")
 # O traço depois do valor, com espaço: `100,25 -` pode ser o menos ou a coluna de débito vazia.
@@ -973,14 +984,16 @@ def ler_texto(texto: str, imagem: bool = False):
     achadas, fora, acima, parte, com_data, totais = [], Descarte(), None, Parte(periodos), 0, []
     # As colunas de crédito e de débito, sem a do saldo: o segundo valor da linha não é saldo.
     duas = any("credito" in l and "debito" in l and "saldo" not in l and not re.search(r"\d", l) for l in t.splitlines()[:2_000])
+    comecou = False
     for n, linha in enumerate(texto.splitlines(), 1):
         # Um caractere por um: as posições da descrição valem na linha original.
         reta = linha.rstrip().translate(MENOS)
         if len(reta) > LINHA_MAXIMA:
-            if PARECE.search(reta):
+            if PARECE.search(reta) or (comecou and re.search(r"\d", reta)):
                 fora.linha("formato", n)
                 achadas.append(_lacuna())
             continue
+        comecou = comecou or any(y.x for y in achadas[-1:])
         com = COM_DATA.match(reta)
         inicio = com.end() if com else 0
         d, incerta = (None, True) if not com else (_data(com[1]), False) if com[1].count("/") == 2 else _data_curta(com[1], periodos, palpite)
@@ -993,9 +1006,20 @@ def ler_texto(texto: str, imagem: bool = False):
                 fora.linha("futuro" if futura else "formato", n)
                 achadas.append(_lacuna(d, futura or not (com or acima)))
                 acima = d or acima
-            elif not com and len(reta) < 120:
+                continue
+            if not com and len(reta) < 120:
                 parte.titulo(reta)
                 acima = None if parte.dentro else acima
+            # Depois do primeiro lançamento, linha com algarismo não some calada. A que pode ter um valor numa forma
+            # que não se entende (`200,00-D`, `2OO,00`, `200`) deixa lacuna; o número do documento só é contado.
+            if comecou and re.search(r"\d", reta):
+                sobra, sem_acento = NAO_E_VALOR.sub(" ", resto), simples(reta)
+                da_pagina = DA_PAGINA.match(sem_acento) and not re.search(r"\d[.,]", sobra)
+                if re.search(r"\d", sobra) and not da_pagina:
+                    fora.linha("formato", n)
+                    achadas.append(_lacuna(d, parte.dentro or not acima))
+                else:
+                    fora.linha("pagina" if da_pagina or SO_DATA.match(sem_acento) else "texto", n)
             continue
         if len(achadas) >= TETO:
             fora.linha("limite", n)
