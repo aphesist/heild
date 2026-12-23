@@ -70,4 +70,4 @@ A mudança no `ui-lab-qa.cjs` aumenta o que ele enxerga em **todos** os grupos: 
 
 O `qa-financeiro-bpo.cjs` cobre: vazio explicado em todas as abas, escritório sem contratos, 200 itens com teto de página, trabalhos simulados que terminam uma vez só, edição no lugar gravada e recusada com motivo, celular, formulários que não acusam ao abrir e resposta do contato no WhatsApp.
 
-Depois da última mudança, com o `wireframe` juntado, repeti o build, a suíte inteira, `qa-financeiro-bpo`, a prova de data e as telas do grupo no escritório completo. As outras variantes e os cenários são da rodada anterior a ela.
+Em conferência: com o `wireframe` juntado (inclusive a WF-CRM), build e typecheck passam; a suíte inteira, os testes novos e as telas do grupo estão sendo repetidos. Os resultados da tabela são de antes desse merge.
