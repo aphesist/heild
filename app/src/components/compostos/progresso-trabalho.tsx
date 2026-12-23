@@ -38,7 +38,7 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
       <div className="flex items-center gap-3">
         {ap && <Orb cor={ap.cor} corOlhos={ap.corOlhos} estado={concluido ? 'concluido' : 'trabalhando'} tamanho={compacto ? 28 : 36} animado modo="drift" extras={false} cutucavel={false} />}
         <div className="min-w-0 flex-1">
-          <Troca ligado={concluido} className="text-sm font-medium" antes={`${nome} está fazendo: ${t.titulo}`} depois={`${nome} fez: ${t.titulo}`} />
+          <Troca ligado={concluido} linhas={2} className="text-sm font-medium" antes={`${nome} está fazendo: ${t.titulo}`} depois={`${nome} fez: ${t.titulo}`} />
           <Troca
             ligado={concluido}
             className="text-muted-foreground text-xs"
@@ -78,14 +78,15 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
   )
 }
 
-/** Dois textos na mesma célula: troca de um para o outro com um esmaecer, sem mudar a altura da linha. */
-function Troca({ ligado, antes, depois, className }: { ligado: boolean; antes: string; depois: string; className?: string }) {
+/** Dois textos na mesma célula: troca de um para o outro com um esmaecer, sem mudar a altura (a do mais alto dos dois). */
+function Troca({ ligado, antes, depois, linhas = 1, className }: { ligado: boolean; antes: string; depois: string; linhas?: 1 | 2; className?: string }) {
+  const corte = linhas === 2 ? 'line-clamp-2' : 'truncate'
   return (
     <div className={cn('grid', className)}>
-      <span aria-hidden={ligado || undefined} className={cn('truncate transition-[opacity,translate] duration-300 [grid-area:1/1]', ligado && '-translate-y-1 opacity-0')}>
+      <span title={antes} aria-hidden={ligado || undefined} className={cn(corte, 'transition-[opacity,translate] duration-300 [grid-area:1/1]', ligado && '-translate-y-1 opacity-0')}>
         {antes}
       </span>
-      <span aria-hidden={!ligado || undefined} className={cn('truncate transition-[opacity,translate] delay-100 duration-400 [grid-area:1/1]', !ligado && 'translate-y-1 opacity-0')}>
+      <span title={depois} aria-hidden={!ligado || undefined} className={cn(corte, 'transition-[opacity,translate] delay-100 duration-400 [grid-area:1/1]', !ligado && 'translate-y-1 opacity-0')}>
         {depois}
       </span>
     </div>

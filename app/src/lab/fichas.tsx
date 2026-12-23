@@ -7,6 +7,9 @@ import { DialogoConfirmacao } from '@/components/kit/confirmar'
 import { AbasSegmentadas } from '@/components/compostos/abas-segmentadas'
 import { BarraUso, Caixa, Numero, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 import { BolhaChat } from '@/components/compostos/bolha-chat'
+import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
+import { ProgressoTrabalho } from '@/components/compostos/progresso-trabalho'
+import type { Trabalho } from '@/ambiente/loja'
 import { Calendario } from '@/components/compostos/calendario'
 import { CampoChat } from '@/components/compostos/campo-chat'
 import { StatusTarefaBadge } from '@/components/compostos/cartao-tarefa'
@@ -235,9 +238,6 @@ function FichaSelos({ p }: { p: ParamsLab }) {
           </span>
         ))}
       </div>
-    </div>
-  )
-}
       {/* Sobre o ícone, como no cabeçalho: a bolinha cresce para fora e o "99+" fica numa linha. */}
       <div className="flex flex-wrap items-center gap-4">
         {[1, 9, 10, 99, 100, 1000].map((n) => (
@@ -247,6 +247,9 @@ function FichaSelos({ p }: { p: ParamsLab }) {
           </Button>
         ))}
       </div>
+    </div>
+  )
+}
 
 function FichaBotoes({ p }: { p: ParamsLab }) {
   const variantes = ['default', 'secondary', 'outline', 'ghost', 'destructive', 'success', 'link'] as const
@@ -324,6 +327,7 @@ function FichaCampos({ p }: { p: ParamsLab }) {
       <Campo rotulo="Regime">{(id) => <CampoEscolha id={id} rotulo="Regime" valor={escolha} onMudar={setEscolha} opcoes={[{ valor: 'a', rotulo: textoDe(p.texto, 4) }, { valor: 'b', rotulo: 'Lucro presumido' }]} />}</Campo>
       <Campo rotulo="Observação">{(id) => <CampoArea id={id} valor={area} onMudar={setArea} placeholder="Escreva aqui" />}</Campo>
       <Interruptor ligado={lig} onMudar={setLig} rotulo={textoDe(p.texto, 5)} detalhe={textoDe(p.texto, 5, 'detalhe')} desabilitado={desab} />
+      <Interruptor ligado={!lig} onMudar={(v) => setLig(!v)} rotulo={textoDe(p.texto, 6)} detalhe={textoDe(p.texto, 6, 'detalhe')} desabilitado={desab} />
       <label className="flex items-center gap-2 text-sm">
         <CaixaSelecao marcado={marcado} onMudar={() => setMarcado(!marcado)} rotulo="Marcar" />
         <span className="min-w-0">{textoDe(p.texto, 6)}</span>
@@ -508,6 +512,34 @@ function FichaChat({ p }: { p: ParamsLab }) {
   )
 }
 
+/** Os cartões do chat que levam texto de fora: a aprovação com o prazo dela e o trabalho do integrante, andando e pronto. */
+function FichaCartoesChat({ p }: { p: ParamsLab }) {
+  const [inicio] = useState(() => Date.now())
+  const trabalho = (pronto: boolean): Trabalho => ({
+    uid: `lab-trabalho-${pronto}`,
+    id: 'lab-trabalho',
+    integrante: 'i-fiscal',
+    setor: 'fiscal',
+    titulo: textoDe(p.texto, pronto ? 1 : 0),
+    cliente: textoDe(p.texto, 0, 'detalhe'),
+    inicio: '',
+    etapas: [0, 1, 2].map((i) => textoDe(p.texto, i)),
+    seg: 600,
+    fim: { texto: '' } as Trabalho['fim'],
+    inicioEm: inicio - 900_000,
+    ...(pronto ? { situacao: 'concluido', fimEm: inicio } : { situacao: 'rodando' }),
+  })
+  return (
+    <div className="flex max-w-xl flex-col gap-4">
+      {[textoDe(p.texto, 0), 'expira em 2 dias'].map((expiraEm, i) => (
+        <CartaoAprovacao key={i} cartao={{ tipo: 'aprovacao', id: `lab-expira-${i}`, resumo: textoDe(p.texto, i), expiraEm, argumentos: [{ rotulo: textoDe(p.texto, i, 'rotulo'), valor: textoDe(p.texto, i, 'detalhe') }] }} />
+      ))}
+      <ProgressoTrabalho trabalho={trabalho(false)} />
+      <ProgressoTrabalho trabalho={trabalho(true)} />
+    </div>
+  )
+}
+
 function FichaAvatares({ p }: { p: ParamsLab }) {
   const n = Math.max(1, quantos(p.itens, 8))
   return (
@@ -590,6 +622,7 @@ export const fichasComponentes: FichaLab[] = [
   { id: 'calendario', nome: 'Calendário', grupo: 'Dados visuais', descricao: 'Calendario na semana (no celular, o dia).', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: ['G', 'XL', 'livre'] }, render: (p) => <FichaCalendario p={p} /> },
   { id: 'linha-do-tempo', nome: 'Linha do tempo', grupo: 'Dados visuais', descricao: 'LinhaDoTempo num widget.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: todosTamanhos }, render: (p) => <FichaLinhaDoTempo p={p} /> },
   { id: 'chat', nome: 'Bolha e campo de chat', grupo: 'Dados visuais', descricao: 'BolhaChat numa área que rola e o CampoChat.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true }, render: (p) => <FichaChat p={p} /> },
+  { id: 'cartoes-chat', nome: 'Cartões do chat', grupo: 'Dados visuais', descricao: 'CartaoAprovacao com prazo curto e longo (o prazo desce de linha em vez de sair do cartão) e ProgressoTrabalho andando e pronto (título em até duas linhas).', eixos: { estados: ['padrao'], texto: true }, render: (p) => <FichaCartoesChat p={p} /> },
   { id: 'avatares', nome: 'Avatar, orb e integrantes', grupo: 'Dados visuais', descricao: 'Avatar, Orb nos tamanhos e ListaIntegrantes.', eixos: { estados: ['padrao', 'selecionado'], itens: true, texto: true }, render: (p) => <FichaAvatares p={p} /> },
   { id: 'rolagem', nome: 'Área de rolagem', grupo: 'Rolagem', descricao: 'AreaRolagem vertical, horizontal e tabela com cabeçalho fixo: o esmaecido aparece só do lado em que há mais conteúdo.', eixos: { estados: ['padrao'], itens: true, texto: true }, render: (p) => <FichaRolagem p={p} /> },
   {
