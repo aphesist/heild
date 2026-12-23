@@ -398,6 +398,10 @@ describe('agente local de ponta a ponta', () => {
     const c = await ferramenta(app, admin, 'auditoria.verificar_cadeia', {}, { chave: null })
     expect(c.corpo.dados).toMatchObject({ ok: true, fora_da_cadeia: 0 })
     // Uma linha por arquivo que de fato nasceu no disco, com o nome que ficou.
+    // O que saiu do servidor do escritório também fica na trilha, sem o endereço do envio.
+    const lidos = (await banco()`select texto from evento where escritorio_id = ${ESC} and nome = 'agente.arquivo.lido'`).map((e) => e.texto as string)
+    expect(lidos.length).toBeGreaterThan(0)
+    expect(lidos.join('\n')).not.toMatch(/https?:|X-Amz/i)
     const trilha = (await banco()`select texto from evento where escritorio_id = ${ESC} and nome = 'agente.arquivo.gravado' order by seq`).map((e) => e.texto as string)
     expect(trilha).toHaveLength(4)
     expect(trilha[2]).toBe('O agente gravou "guia DAS março (2).pdf" em "Heild/Recebidos/Clínica Vitória" no servidor do escritório')

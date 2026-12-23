@@ -82,6 +82,11 @@ jobs:
             throw "o serviço não está rodando: $($s.Status)"
           }
           icacls "$env:ProgramData\Heild\Agente"
+          # O serviço fica só com o privilégio de atravessar pastas.
+          $privilegios = (sc.exe qprivs HeildAgente 5000) -join "`n"
+          $privilegios
+          $todos = [regex]::Matches($privilegios, "Se\w+Privilege") | ForEach-Object { $_.Value }
+          if (($todos -join ",") -ne "SeChangeNotifyPrivilege") { throw "privilégios do serviço: $($todos -join ',')" }
           # Reinstalação por cima: o serviço é atualizado, não apagado, e volta a rodar.
           ./agente-heild.exe instalar
           if ($LASTEXITCODE -ne 0) { throw "reinstalar falhou" }

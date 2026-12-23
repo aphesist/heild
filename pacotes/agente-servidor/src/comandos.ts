@@ -58,20 +58,30 @@ export async function devolverEntregues(tx: Tx, dispositivoId: string) {
   await tx`update agente_comando set estado = 'pendente', atualizado_em = now() where dispositivo_id = ${dispositivoId} and estado = 'entregue' and expira_em > now()`
 }
 
+function partesDe(caminho: string) {
+  const corte = caminho.lastIndexOf('/')
+  return { pasta: caminho.slice(0, Math.max(corte, 0)), nome: caminho.slice(corte + 1) }
+}
+
 export async function concluirComando(portas: Portas, alvo: { escritorio_id: string; dispositivo_id: string }, comandoId: string, r: ResultadoComando): Promise<boolean> {
   const feito = await portas.noEscritorio({ sub: `agente:${alvo.dispositivo_id}`, escritorio_id: alvo.escritorio_id }, async (tx) => {
     const [c] = await tx`update agente_comando set estado = ${r.ok ? 'concluido' : 'falhou'}, resultado = ${tx.json(r as never)}, concluido_em = now(), atualizado_em = now()
       where id = ${comandoId} and dispositivo_id = ${alvo.dispositivo_id}
-        and (estado in ('pendente', 'entregue') or (estado = 'expirado' and tipo = 'gravar' and ${r.ok})) returning id, tipo, dados`
-    // Gravação é o único efeito no servidor do escritório: fica na trilha, mesmo que a
-    // resposta chegue depois de quem pediu ter desistido.
+        and (estado in ('pendente', 'entregue') or (estado = 'expirado' and tipo in ('gravar', 'buscar') and ${r.ok})) returning id, tipo, dados`
+    // Documento de cliente que saiu do servidor do escritório, ou que foi gravado nele, fica na
+    // trilha, mesmo que a resposta chegue depois de quem pediu ter desistido. O endereço
+    // temporário do envio não vai: ele dá acesso ao arquivo.
+    if (c && c.tipo === 'buscar' && r.ok) {
+      const { pasta, nome } = partesDe(limpar((c.dados as { chave: string }).chave))
+      await portas.evento(tx, alvo.escritorio_id, { nome: 'agente.arquivo.lido', texto: `O agente enviou "${nome}" de "${pasta}" do servidor do escritório`, ref: alvo.dispositivo_id })
+    }
     if (c && c.tipo === 'gravar' && r.ok && r.dados?.situacao !== 'ja_existia') {
       // O nome que ficou no disco (com sufixo, se já havia outro com o pedido).
       // O agente não escreve na trilha o caminho que quiser: fora da pasta pedida, vale o pedido.
       const pedida = (c.dados as { chave: string }).chave
       const caminho = limpar(r.dados?.chave && naPastaPedida(pedida, r.dados.chave) ? r.dados.chave : pedida)
-      const corte = caminho.lastIndexOf('/')
-      await portas.evento(tx, alvo.escritorio_id, { nome: 'agente.arquivo.gravado', texto: `O agente gravou "${caminho.slice(corte + 1)}" em "${caminho.slice(0, Math.max(corte, 0))}" no servidor do escritório`, ref: alvo.dispositivo_id })
+      const { pasta, nome } = partesDe(caminho)
+      await portas.evento(tx, alvo.escritorio_id, { nome: 'agente.arquivo.gravado', texto: `O agente gravou "${nome}" em "${pasta}" no servidor do escritório`, ref: alvo.dispositivo_id })
     }
     return Boolean(c)
   })

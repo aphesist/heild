@@ -256,7 +256,8 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 		return errors.New("informe --servidor e --codigo")
 	}
 	anterior, err := config.Ler(dados)
-	if err == nil && !substituir {
+	jaHavia := err == nil
+	if jaHavia && !substituir {
 		return fmt.Errorf("este computador já está vinculado (%s); use --substituir", anterior.Nome)
 	}
 	base, err := cliente.Endereco(servidor)
@@ -309,6 +310,9 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 		return err
 	}
 	fmt.Fprintf(w, "Vinculado como %q. Agora escolha as pastas na tela de Armazenamento.\n", v.Nome)
+	if jaHavia {
+		fmt.Fprintf(w, "O vínculo anterior (%q) continua valendo no servidor: revogue-o na tela de Armazenamento.\n", anterior.Nome)
+	}
 	mostrarLimites(w, c)
 	return nil
 }
