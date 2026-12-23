@@ -48,7 +48,7 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
       const corpo = (q.headers().authorization ?? '').split('.')[1]
       if (!corpo) return
       const quem = Buffer.from(corpo, 'base64url').toString()
-      if (q.headers()['idempotency-key']) escrevem.push(quem)
+      if (q.headers()['idempotency-key']) escrevem.push({ quem, oque: `${new URL(q.url()).pathname} ${(q.postData() ?? '').slice(0, 160)}` })
       else if (/\/v1\/sincronizar/.test(q.url())) leem.push(quem)
     })
     const pronto = () => p.waitForFunction(() => document.body && !document.body.innerText.includes('Abrindo o escritório'), null, { timeout: 45000 })
@@ -80,7 +80,8 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     ok(linha?.autor_id === 'u3', `app ${qual}: a mensagem do Membro ficou em nome dele (${linha?.autor_id ?? 'não gravou'})`)
     const eventos = linha ? await sql`select ator_tipo, ator_id from evento where resultado_ref = ${linha.id}` : []
     ok(eventos.length > 0 && eventos.every((e) => e.ator_tipo === 'pessoa' && e.ator_id === 'u3'), `app ${qual}: o histórico registra o Membro como autor (${JSON.stringify(eventos)})`)
-    ok(escrevem.length > 0 && escrevem.every((c) => c.includes('"u3"')), `app ${qual}: toda escrita saiu com a credencial dele (${escrevem.length})`)
+    const deOutro = escrevem.filter((c) => !c.quem.includes('"u3"'))
+    ok(escrevem.length > 0 && !deOutro.length, `app ${qual}: toda escrita saiu com a credencial dele (${escrevem.length}${deOutro.length ? `; de outra conta: ${deOutro.map((c) => `${/"(u\d+|pc-[^"]*)"/.exec(c.quem)?.[1]} ${c.oque}`).join(' | ')}` : ''})`)
     // Desde a primeira: antes de a tela montar já se sabe quem é a pessoa, pela sessão guardada.
     for (let i = 0; i < 25 && !leem.at(-1)?.includes('"u3"'); i++) await p.waitForTimeout(200)
     ok(leem.length > 0 && leem.every((c) => c.includes('"u3"')), `app ${qual}: recarregada, a tela lê com a credencial dele desde a primeira leitura (${leem.length})`)

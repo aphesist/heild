@@ -500,7 +500,7 @@ let pagina = null
   const tentativas = []
   await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
     const q = rota.request()
-    if (!/vinculosExtensao|vinculo_extensao/.test(q.postData() ?? '')) return rota.fallback()
+    if (!ehDaPausa(q)) return rota.fallback()
     tentativas.push(q.headers()['idempotency-key'])
     if (tentativas.length > 1) return rota.fallback()
     return rota.fulfill({ status: 401, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'NAO_AUTENTICADO', mensagem: 'Token vencido.' }) })
