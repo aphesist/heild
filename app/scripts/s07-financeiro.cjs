@@ -246,6 +246,8 @@ const { chromium } = require('playwright')
   await espera(600)
   ok(await tem('Papelaria Central Ltda'), 'S07-A24: capturar conta à mão (fornecedor novo vai com alerta)')
   await p.getByRole('button', { name: /Buscar no DDA/ }).click()
+  // A busca simulada leva alguns segundos: sem esperar, as contas chegavam com o mês já fechado, e o servidor as recusa.
+  await p.getByText('Sabesp').first().waitFor({ timeout: 60000 })
   ok(true, 'S07-A24: DDA e e-mail como origens (o integrante captura)')
   await shot('pagar')
 
