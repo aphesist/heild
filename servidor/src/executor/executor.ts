@@ -26,6 +26,7 @@ import {
 } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { config } from '../config.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
 import { decideCartao, protegerCartao } from './cartao.ts'
@@ -248,7 +249,7 @@ async function conferirConversaAnterior(tx: Tx, bs: BancoServidor, p: Pedido) {
   }
 }
 
-type MensagemDoIntegrante = Registro & { sessao_chave?: string; extras?: Record<string, unknown> | null }
+type MensagemDoIntegrante = Registro & { sessao_chave?: string; autor_tipo?: string; extras?: Record<string, unknown> | null }
 /**
  * A mensagem fica na conversa em que nasceu. A conversa com o Assistente é de quem a escreve: o dono vem da
  * sessão e não muda, e só ele a lê e a altera. (Fora da demonstração, nenhuma porta escreve nesta tabela.)
@@ -258,7 +259,9 @@ async function conferirMensagem(tx: Tx, antes: Registro | undefined, linha: Regi
   const era = antes as MensagemDoIntegrante | undefined
   if (era) {
     const integrantes = new Map((await tx`select id, setor from integrante`).map((i) => [String(i.id), String(i.setor)]))
-    if (!podeLerLinha({ ctx, integrantes }, 'mensagem_integrante', era as never)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'mensagem_integrante', mensagem: `Não encontrei a mensagem ${linha.id}.` })
+    // Na demonstração, o motor simulado termina de escrever a fala do integrante na sessão de quem estiver na tela.
+    const doMotorSimulado = config.demonstracao && era.sessao_chave?.startsWith('time:') && era.autor_tipo === 'integrante'
+    if (!doMotorSimulado && !podeLerLinha({ ctx, integrantes }, 'mensagem_integrante', era as never)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'mensagem_integrante', mensagem: `Não encontrei a mensagem ${linha.id}.` })
     if (era.sessao_chave !== l.sessao_chave) throw new ErroApi('IMUTAVEL', { campo: 'mensagem_integrante.sessao_chave', mensagem: 'A mensagem não muda de conversa.' })
   }
   if (!l.sessao_chave?.startsWith('assistente:')) return

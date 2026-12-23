@@ -344,7 +344,7 @@ Fechada antes de qualquer sessão de cliente ou dado real, menos o que está em 
 | `execucao.obter` | Custo, total e por passo, só para o Administrador e o Gestor do setor |
 | Tabela interna | Pela ferramenta própria, só a visão compacta, também com `visao: 'tela'` |
 | Conversa interna | Entra quem a conversa chama: quem criou ou participa. A pessoal é só dos dois. Quem criou vem da sessão e não muda. Canal continua aberto |
-| Mensagem com o time | Só altera quem lê a conversa daquele setor, também na demonstração |
+| Mensagem com o time | Só altera quem lê a conversa daquele setor. Na demonstração, a fala do integrante passa: o motor simulado a termina na sessão de quem estiver na tela |
 | Lote do BPO | Aprovar, recusar, liberar e expirar só alcançam a conta que ainda está no lote |
 
 ### O id do que a pessoa não lê

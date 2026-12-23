@@ -199,6 +199,16 @@ describe('a tabela interna do servidor', () => {
 
 describe('a conversa com os integrantes', () => {
   const mensagem = (id: string, sessao_chave: string, extras: object = {}) => ({ tabela: 'mensagem_integrante', linha: { id, sessao_chave, autor_tipo: 'usuario', autor_id: 'Ana', corpo: 'Particular', extras } })
+  it('com o time de outro setor, ninguém altera a fala de uma pessoa; a do integrante, só o motor simulado termina', async () => {
+    expect((await linhas(ana, [mensagem('mi-time-pessoa', 'time:i-dp')])).status).toBe(200)
+    const fala = { tabela: 'mensagem_integrante', linha: { id: 'mi-time-fala', sessao_chave: 'time:i-dp', autor_tipo: 'integrante', autor_id: 'dp', corpo: '', extras: {} } }
+    expect((await linhas(ana, [fala])).status).toBe(200)
+    const trocar = (id: string) => linhas(rafael, [{ tabela: 'mensagem_integrante', linha: { id, corpo: 'Trocado' } }])
+    expect((await trocar('mi-time-pessoa')).corpo.codigo).toBe('NAO_ENCONTRADO')
+    expect((await linhaDe('mensagem_integrante', 'mi-time-pessoa')).corpo).toBe('Particular')
+    expect((await trocar('mi-time-fala')).status).toBe(200)
+  })
+
   it('com o Assistente, só quem escreveu lê, e ninguém escreve em nome de outra pessoa', async () => {
     expect((await linhas(ana, [mensagem('mi-teste-ana', 'assistente:conversa-1')])).status).toBe(200)
     expect((await linhas(rafael, [mensagem('mi-teste-rafael', 'assistente:conversa-1', { dono_id: 'u3' })])).status).toBe(200)

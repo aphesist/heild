@@ -62,7 +62,8 @@ export function aplicarLinhas(bs: BancoServidor, ctx: Contexto, c: ComandoLinhas
         if (fora.length) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: `${g.tabela}.${fora[0]}`, mensagem: `${g.tabela}.${fora.join(', ')} não muda por linha: use a ferramenta da transição.` })
       }
       const ferramenta = antes ? r.ferramentas.atualizar : r.ferramentas.criar
-      autorizarCom(ferramenta, linha, r.alvo?.(linha as never) ?? {})
+      // A mensagem do CRM só entra por linha na demonstração, pelo motor simulado, que atende todo setor na sessão de quem estiver na tela.
+      autorizarCom(ferramenta, linha, g.tabela === 'mensagem' ? {} : (r.alvo?.(linha as never) ?? {}))
       if (antes && r.antesDeAtualizar) linha = r.antesDeAtualizar(antes as never, linha as never, ctx) as Registro
       const erro = r.validar?.(linha as never)
       if (erro) throw new ErroRegra(erro)
