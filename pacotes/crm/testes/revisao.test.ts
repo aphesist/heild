@@ -202,8 +202,8 @@ describe('7. o cartão', () => {
     const pendente = async () => (await sql`select id from cartao_aprovacao where escritorio_id = ${c.esc} and status = 'pendente'`)[0]!.id as string
     await m.registro.chamar(ctx, 'conversa.responder', { conversa_id: um.cv.id, texto: 'Sua guia vence dia 20.' })
     const k = await pendente()
-    for (const troca of [{ conversa_id: outro.cv.id }, { documento_ids: ['d-1'] }, { texto: 'ok', conversa_id: outro.cv.id }]) await expect(decidir(m, c.esc, 'u-gestora', { cartao_id: k, decisao: 'aprovar', argumentos_editados: troca })).rejects.toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL' })
-    expect(await decidir(m, c.esc, 'u-gestora', { cartao_id: k, decisao: 'aprovar', argumentos_editados: { texto: 'Sua guia vence dia 21.' } })).toMatchObject({ resultado: 'ok' })
+    for (const troca of [{ conversa_id: outro.cv.id }, { documento_ids: ['d-1'] }, { texto: 'ok', conversa_id: outro.cv.id }]) await expect(decidir(m, c.esc, 'u-gestora', { cartao_id: k, decisao: 'editar', argumentos_editados: troca })).rejects.toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL' })
+    expect(await decidir(m, c.esc, 'u-gestora', { cartao_id: k, decisao: 'editar', argumentos_editados: { texto: 'Sua guia vence dia 21.' } })).toMatchObject({ resultado: 'ok' })
     await drenar(m, c.esc, c.id)
     expect(enviadas(outro.de)).toHaveLength(0)
     expect(enviadas(um.de)[0]!.texto).toContain('dia 21')

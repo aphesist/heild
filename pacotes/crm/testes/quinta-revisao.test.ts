@@ -3,7 +3,7 @@ import { comEscritorio } from '@heild/processos'
 import { mudarSituacao, lerCanal } from '../src/canal.ts'
 import { drenarCanal } from '../src/saida.ts'
 import { baixarMidia } from '../src/tempos.ts'
-import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { adulterar, arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
 
 /** O que a leitura seguinte do delta apontou: cada teste cai se a correção for retirada. */
 const sql = sqlAdmin()
@@ -86,7 +86,7 @@ describe('N1. o cartão pendente e a conversa que mudou de cliente', () => {
     const c = await cenario()
     const { cv } = await conversa(c)
     const r = (await m.registro.chamar(await comoIntegrante(m, c.esc), 'conversa.responder', { conversa_id: cv.id, texto: 'Olá' })) as any
-    await sql`update cartao_aprovacao set argumentos = jsonb_set(argumentos, '{para,cliente_id}', '"c-2"') where id = ${r.cartao_id}`
+    await adulterar(sql, r.cartao_id, ['para', 'cliente_id'], 'c-2')
     await expect(decidir(m, c.esc, 'u-gestora', { cartao_id: r.cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ codigo: 'CARTAO_ALTERADO' })
   })
 })

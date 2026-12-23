@@ -99,6 +99,16 @@ export async function arquivo(m: Montagem, sql: Sql, s: Semente, bytes: Buffer =
   return id
 }
 
+/**
+ * Mexe num cartão como quem tem a credencial do banco e desliga os gatilhos: por qualquer outro caminho
+ * o banco já recusa. É assim que se confere que o hash pega a troca.
+ */
+export const adulterar = (sql: Sql, cartao_id: string, caminho: string[], valor: unknown) =>
+  sql.begin(async (t) => {
+    await t`set local session_replication_role = replica`
+    await t`update cartao_aprovacao set argumentos = jsonb_set(argumentos, ${caminho}, ${t.json(valor as never)}) where id = ${cartao_id}`
+  })
+
 /** A guia que o cliente já pode ver: o registro que a categoria `guia_emitida` pede para sair sozinha. */
 export async function guiaLiberada(m: Montagem, sql: Sql, s: Semente, metadados: Record<string, unknown> = {}) {
   const id = await arquivo(m, sql, s)

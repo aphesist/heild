@@ -4,7 +4,7 @@ import { CATEGORIAS_DE_ENVIO, dadosDaGuia, textoTemNumeroOuData, VARIAVEIS_DO_SI
 import { mudarSituacao, lerCanal } from '../src/canal.ts'
 import { saidaDosIntegrantes } from '../src/saida-integrantes.ts'
 import { baixarMidia } from '../src/tempos.ts'
-import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, guiaLiberada, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { adulterar, arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, guiaLiberada, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
 
 /** O que a terceira leitura do delta apontou: cada teste cai se a correção for retirada. */
 const sql = sqlAdmin()
@@ -387,7 +387,7 @@ describe('9 e 10. o cartão do modelo', () => {
     const { cv } = await conversa(c)
     const mod = await modelo(c)
     const um = await enviar(c, { conversa_id: cv.id, modelo_id: mod })
-    await sql`update cartao_aprovacao set argumentos = jsonb_set(argumentos, '{para,texto,redacao}', '"Pague hoje"') where id = ${um.cartao_id}`
+    await adulterar(sql, um.cartao_id, ['para', 'texto', 'redacao'], 'Pague hoje')
     await expect(decidir(m, c.esc, 'u-gestora', { cartao_id: um.cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ codigo: 'CARTAO_ALTERADO' })
     const dois = await enviar(c, { conversa_id: cv.id, modelo_id: mod })
     await ok(m, c.esc, 'u-gestora', 'modelo_mensagem.salvar', { modelo_id: mod, setor: 'gestao_atendimento', nome: 'Trocado', textos: ['Outra coisa.'] })

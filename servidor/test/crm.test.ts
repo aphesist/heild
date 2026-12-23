@@ -54,6 +54,12 @@ afterAll(async () => {
   for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k]
 })
 
+/** O aceite do risco pode já ter sido dado por outro teste deste arquivo. */
+async function aceitarRisco() {
+  const { versao, hash } = (await ferramenta(app, admin, 'whatsapp_web.clausula_risco', {}, { chave: null })).corpo.dados
+  await ferramenta(app, admin, 'whatsapp_web.aceitar_risco', { versao, hash, li_e_aceito: true })
+}
+
 describe('webhook', () => {
   it('assinado, grava uma vez e não processa nada no pedido', async () => {
     const corpo = mensagem('sessao-api', 'AAA1')
@@ -217,9 +223,7 @@ describe('de onde veio o dado, pelos eventos de verdade', () => {
     await adm`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${ESC}, ${p!.id}, ${cliente_id})`
     await adm`insert into conversa (escritorio_id, id, canal_id, setor_id, status, assunto, identidade_id, pessoa_id, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-cv-avs', 'canal-api', 'gestao_atendimento', 'em_atendimento', 'Aviso', 'ident-avs', ${p!.id}, ${cliente_id}, 'whatsapp', now())`
     await adm`insert into contato_canal (escritorio_id, canal_id, identidade_id, chat_id, ultima_entrada_em) values (${ESC}, 'canal-api', 'ident-avs', '554199990077@c.us', now())`
-    // O aceite do risco pode já ter sido dado por outro teste deste arquivo.
-    const clausula = await ferramenta(app, admin, 'whatsapp_web.clausula_risco', {}, { chave: null })
-    await ferramenta(app, admin, 'whatsapp_web.aceitar_risco', { versao: clausula.corpo.dados.versao, hash: clausula.corpo.dados.hash, li_e_aceito: true })
+    await aceitarRisco()
     const [configuracao_antes] = await adm`select configuracao from escritorio where id = ${ESC}`
     try {
       const mod = await ferramenta(app, admin, 'modelo_mensagem.salvar', { setor: 'gestao_atendimento', nome: 'Serviço concluído', textos: ['{servico}: {situacao}.'], categoria: 'tarefa_concluida' })
@@ -241,5 +245,103 @@ describe('de onde veio o dado, pelos eventos de verdade', () => {
     } finally {
       await adm`update escritorio set configuracao = ${configuracao_antes!.configuracao === null ? null : adm.json(configuracao_antes!.configuracao)} where id = ${ESC}`
     }
+  })
+})
+
+describe('sigilo: o que cada conta recebe do CRM', () => {
+  const TABELAS = ['contato_cliente', 'canal', 'aceite_risco_whatsapp', 'ritmo_canal', 'contato_canal', 'fluxo_atendimento', 'fluxo_versao', 'execucao_fluxo', 'modelo_mensagem', 'mensagem_versao', 'webhook_recebido', 'entrega_mensagem']
+  const sincronizar = async (token: string) => {
+    const r = await app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${token}` } })
+    expect(r.statusCode, r.body).toBe(200)
+    return r.json() as { tabelas: Record<string, Record<string, unknown>[]> }
+  }
+  let dp: string, fiscal: string, cliente: string, cartao_id: string
+  const SEGREDO = 'A rescisão da Paula ficou em aberto'
+  beforeAll(async () => {
+    await aceitarRisco()
+    fiscal = await entrar(app, { escritorio_id: ESC, usuario_id: 'u7' })
+    dp = await entrar(app, { escritorio_id: ESC, usuario_id: 'u3' })
+    cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c2' })
+    const [p] = await adm`insert into pessoa (escritorio_id, nome, tipo) values (${ESC}, 'Contato do DP', 'cliente') returning id`
+    await adm`insert into identidade (escritorio_id, id, pessoa_id, tipo, valor) values (${ESC}, 'ident-sig', ${p!.id}, 'telefone', '554199990088')`
+    await adm`insert into conversa (escritorio_id, id, canal_id, setor_id, status, assunto, identidade_id, pessoa_id, cliente_id, canal_resposta_atual, ultima_mensagem_em, resumo, extras) values (${ESC}, 'zz-cv-sig', 'canal-api', 'dp', 'em_atendimento', 'Rescisão', 'ident-sig', ${p!.id}, 'c1', 'whatsapp', now(), ${SEGREDO}, ${adm.json({ rascunho: { texto: SEGREDO } })})`
+    await adm`insert into contato_canal (escritorio_id, canal_id, identidade_id, chat_id, ultima_entrada_em) values (${ESC}, 'canal-api', 'ident-sig', '554199990088@c.us', now())`
+    const r = await ferramenta(app, admin, 'conversa.responder', { conversa_id: 'zz-cv-sig', texto: SEGREDO })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    const k = await ferramenta(app, admin, 'conversa.responder', { conversa_id: 'zz-cv-sig', texto: SEGREDO }, { integrante: 'i-dp' })
+    expect(k.status, JSON.stringify(k.corpo)).toBe(202)
+    cartao_id = String(k.corpo.cartao_id)
+  })
+
+  it('a conversa do DP, a mensagem, o cartão e a trilha dela vão ao DP, e nada disso ao Fiscal nem a outro cliente', async () => {
+    const doDp = await sincronizar(dp)
+    expect(doDp.tabelas.conversa!.map((x) => x.id)).toContain('zz-cv-sig')
+    expect(doDp.tabelas.mensagem!.filter((x) => x.conversa_id === 'zz-cv-sig')).toHaveLength(1)
+    expect(doDp.tabelas.cartao_aprovacao!.map((x) => x.id)).toContain(cartao_id)
+    for (const [quem, token] of [['fiscal', fiscal], ['cliente', cliente]] as const) {
+      const f = JSON.stringify(await sincronizar(token))
+      for (const x of [SEGREDO, 'zz-cv-sig', cartao_id]) expect(f, `${quem}: ${x}`).not.toContain(x)
+    }
+    // A trilha se lê pela ferramenta, e nem ao DP ela mostra o texto da mensagem.
+    const trilha = async (token: string) => JSON.stringify((await ferramenta(app, token, 'evento.listar', { resultado_ref: cartao_id }, { chave: null })).corpo.dados.linhas)
+    expect(await trilha(dp)).toContain('Pediu aprovação: enviar uma mensagem ao cliente')
+    expect(await trilha(dp)).not.toContain(SEGREDO)
+    expect(await trilha(fiscal)).toBe('[]')
+    // À pessoa da própria empresa, a conversa vai sem o resumo e sem o rascunho; a mensagem, só pela ferramenta do app dela.
+    const dela = await sincronizar(await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' }))
+    expect(JSON.stringify(dela)).not.toContain(SEGREDO)
+  })
+  it('as tabelas do CRM só saem pelas ferramentas dele', async () => {
+    const f = await sincronizar(admin)
+    for (const t of TABELAS) {
+      expect(f.tabelas[t], t).toBeUndefined()
+      const r = await operacao(app, admin, { tipo: 'linhas', gravar: [{ tabela: t, linha: { id: 'x' } }], remover: [] })
+      expect(r.status, t).toBeGreaterThanOrEqual(400)
+    }
+  })
+
+  it('ninguém forja nem muda um cartão do CRM pela porta genérica', async () => {
+    const [antes_do_ataque] = await adm`select * from cartao_aprovacao where id = ${cartao_id}`
+    const argumentos = { ...(antes_do_ataque!.argumentos as object), entrada: { conversa_id: 'zz-cv-sig', texto: 'Pague nesta conta' } }
+    const saidas = async () => (await adm`select 1 from mensagem where escritorio_id = ${ESC} and conversa_id = 'zz-cv-sig'`).length
+    const antes_n = await saidas()
+    for (const [quem, token, eu] of [['fiscal', fiscal, 'u7'], ['cliente', cliente, 'c2']] as const) {
+      const linha = { id: `zz-forjado-${quem}`, ferramenta: 'conversa.responder', argumentos, resumo_humano: 'Enviar', pedido_por_tipo: 'integrante', pedido_por_id: 'i-dp', pode_aprovar: [eu], status: 'pendente' }
+      const gravar = (l: Record<string, unknown>) => operacao(app, token, { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha: l }], remover: [] })
+      // Com o hash certo, ou trocando o que já existe: recusado na gravação.
+      const comHash = await gravar({ ...linha, id: `${linha.id}-h`, argumentos_hash: antes_do_ataque!.argumentos_hash })
+      expect(comHash.status, JSON.stringify(comHash.corpo)).toBeGreaterThanOrEqual(400)
+      for (const troca of [{ argumentos }, { pode_aprovar: [eu] }, { status: 'aprovado' }]) expect((await gravar({ id: cartao_id, ...troca })).status, JSON.stringify(troca)).toBeGreaterThanOrEqual(400)
+      // Sem o hash, a demonstração ainda aceita o cartão simulado: decidi-lo não executa nada.
+      await gravar(linha)
+      await operacao(app, token, { tipo: 'operacao', operacao: 'cartoes.criar', argumentos: [{ ...linha, id: `${linha.id}-op` }] })
+      for (const id of [linha.id, `${linha.id}-h`, `${linha.id}-op`, cartao_id]) {
+        const r = await ferramenta(app, token, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' })
+        expect(r.status, `${quem} ${id}: ${JSON.stringify(r.corpo)}`).toBeGreaterThanOrEqual(400)
+      }
+    }
+    expect(await saidas()).toBe(antes_n)
+    expect((await adm`select * from cartao_aprovacao where id = ${cartao_id}`)[0]).toEqual(antes_do_ataque)
+  })
+  it('sem o CRM no ar, o cartão dele não se decide nem se perde', async () => {
+    const so_api = criarApp({ logs: false, relogios: false })
+    const r = await ferramenta(so_api, admin, 'aprovacao.decidir', { cartao_id, decisao: 'aprovado' })
+    expect([r.status, r.corpo.codigo]).toEqual([503, 'SERVICO_INDISPONIVEL'])
+    await so_api.close()
+    expect((await adm`select status from cartao_aprovacao where id = ${cartao_id}`)[0]!.status).toBe('pendente')
+    expect((await ferramenta(app, admin, 'aprovacao.decidir', { cartao_id, decisao: 'aprovado', argumentos_editados: { texto: 'Está resolvido.' } })).corpo).toMatchObject({ dados: { status: 'editado_e_aprovado' } })
+  })
+  it('a mensagem gravada pelo executor tem o setor e o cliente da conversa, no cartão e na trilha, sem o corpo', async () => {
+    const corpo = 'Texto que só a conversa mostra'
+    const criar = (o: { integrante?: string }) => operacao(app, admin, { tipo: 'operacao', operacao: 'mensagens.criar', argumentos: [{ conversa_id: 'zz-cv-app', direcao: 'saida', canal: 'chat_app', autor_tipo: 'usuario', corpo }] }, o)
+    await adm`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-cv-app', 'dp', 'em_atendimento', 'c1', 'chat_app', now())`
+    const k = await criar({ integrante: 'i-dp' })
+    expect(k.status, JSON.stringify(k.corpo)).toBe(202)
+    expect((await adm`select argumentos->'alvo' as alvo from cartao_aprovacao where id = ${k.corpo.cartao_id}`)[0]!.alvo).toMatchObject({ setor_id: 'dp', cliente_id: 'c1' })
+    const r = await criar({})
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    const [e] = await adm`select setor_id, cliente_id, texto from evento where escritorio_id = ${ESC} and id = ${r.corpo.evento_id}`
+    expect(e).toMatchObject({ setor_id: 'dp', cliente_id: 'c1' })
+    expect(e!.texto).not.toContain('Texto que')
   })
 })

@@ -325,8 +325,8 @@ async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferrament
   let pode = await aprovadores(tx, { ...p, dono_id: dono })
   if (!pode.length) pode = await aprovadores(tx, { responsavel_id: null, setor_id: p.setor_id, dono_id: dono })
   if (!pode.length) throw new ErroRegra('SEM_APROVADOR', 'Não há ninguém ativo para aprovar neste setor.')
-  // De que setor e cliente é o cartão decide quem o lê, e fica dentro do hash. Conversa ainda sem setor é da triagem.
-  const alvo = { setor_id: p.alvo.setor_id ?? p.setor_id ?? 'gestao_atendimento', cliente_id: p.alvo.cliente_id ?? null }
+  // De que setor e cliente é o cartão decide quem o lê, e fica dentro do hash.
+  const alvo = { setor_id: p.alvo.setor_id ?? null, cliente_id: p.alvo.cliente_id ?? null }
   const argumentos = { crm: p.ferramenta, alvo, entrada: p.entrada, para: p.para }
   const [c] = await tx`
     insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em)
@@ -370,7 +370,7 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
       throw new ErroRegra('CARTAO_DECIDIDO', `Este cartão já está ${c.status}.`)
     }
     if (c.expira_em && new Date(c.expira_em) < d.agora()) throw new ErroRegra('CARTAO_EXPIRADO', 'Este cartão expirou.')
-    const args = c.argumentos as { crm: string; alvo: { setor_id: string; cliente_id: string | null }; entrada: Record<string, unknown>; para: ParaQuem }
+    const args = c.argumentos as { crm: string; alvo: { setor_id: string | null; cliente_id: string | null }; entrada: Record<string, unknown>; para: ParaQuem }
     if (hashDe(args) !== c.argumentos_hash) throw new ErroRegra('CARTAO_ALTERADO', 'O conteúdo do cartão não confere com o que foi pedido.')
     // Quem aprova ajusta o que se diz, nunca a quem se diz nem o que vai junto.
     const troca = Object.keys(p.argumentos_editados ?? {}).find((k) => !EDITAVEIS.includes(k))

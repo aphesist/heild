@@ -92,7 +92,8 @@ describe('a pessoa do cliente', () => {
     const [minha] = await banco()`select id from conversa where escritorio_id = ${ESC} and cliente_id = 'c1' limit 1`
     const msg = (id: string, conversa_id: string) => op(c1, 'mensagens.criar', { id, conversa_id, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi' })
     const r = await msg('m-teste-alheia', dela.id)
-    expect([r.status, r.corpo.codigo, r.corpo.campo]).toEqual([403, 'NEGADO', 'mensagem.conversa_id'])
+    // A mensagem tem o alvo da conversa: a autorização recusa antes da conferência da ligação.
+    expect([r.status, r.corpo.codigo]).toEqual([403, 'NEGADO'])
     const t = await ferramenta(app, c1, 'tarefa.criar', { id: 'tk-teste-ligada', cliente_id: 'c1', setor_id: 'fiscal', atividade_id: 'FIS-001', titulo: 'Pedido', conversa_id: dela.id })
     expect([t.corpo.codigo, t.corpo.campo], JSON.stringify(t.corpo)).toEqual(['NEGADO', 'tarefa.conversa_id'])
     expect(await linhaDe('mensagem', 'm-teste-alheia')).toBeUndefined()
