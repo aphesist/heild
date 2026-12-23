@@ -139,6 +139,12 @@ describe('emissão', () => {
     expect(asaas.vivas(c.chave)).toHaveLength(1)
     expect(asaas.vivas(c.chave)[0]!.value).toBe(1234.56)
   })
+  it('cliente com CNPJ alfanumérico é cobrado, e o documento chega inteiro ao provedor', async () => {
+    await adm`update cliente set documento = '12.ABC.345/01DE-35' where escritorio_id = ${ESC} and id = 'c4'`
+    const c = await cobrar({ cliente_id: 'c4' })
+    expect((await emissoes(c.id))[0]!.situacao).toBe('emitida')
+    expect([...asaas.clientes.values()].map((x) => x.cpfCnpj)).toContain('12ABC34501DE35')
+  })
   it('o mesmo pedido com a mesma chave não cria outra; aprovar duas vezes também não', async () => {
     const k = chave('igual')
     const e = { cliente_id: 'c1', competencia: '2026-11', vencimento: '2026-12-10', meio: 'pix', linhas: [{ descricao: 'Pedido repetido', valor_centavos: 5000 }] }

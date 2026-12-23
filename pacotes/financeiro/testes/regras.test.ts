@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arredondar, deReais, paraReais, percentual, ratear, somarDiasUteis, somarMeses } from '../src/dinheiro.ts'
-import { alcadaDaConta, chaveDeEmissao, encargos, gruposDeNota, montarFatura, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type PassoRegua } from '../src/regras.ts'
+import { alcadaDaConta, chaveDeEmissao, DOCUMENTO, encargos, gruposDeNota, limparDocumento, montarFatura, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type PassoRegua } from '../src/regras.ts'
 import { lerOfx } from '../src/extrato.ts'
 
 const politica = { juros_mes: 1, multa: 2 }
@@ -110,6 +110,12 @@ describe('conciliação', () => {
     expect(sugerir(l, { ...vazio, cobrancas: [cob] })).toMatchObject({ situacao: 'sugerido', confianca: 'alta' })
     expect(sugerir(l, { ...vazio, cobrancas: [{ ...cob, valor: 90_000 }] })).toMatchObject({ situacao: 'nao_conciliado', divergencia: 'valor diferente do cobrado' })
     expect(sugerir(l, vazio)).toMatchObject({ situacao: 'nao_conciliado', divergencia: 'pagador desconhecido' })
+  })
+  it('CNPJ com letras não perde as letras', () => {
+    expect(limparDocumento('12.abc.345/01DE-35')).toBe('12ABC34501DE35')
+    expect(['12ABC34501DE35', '23456789000101', '12345678901'].every((d) => DOCUMENTO.test(d))).toBe(true)
+    expect(['12ABC34501DEX5', '1234567890A', '123'].some((d) => DOCUMENTO.test(d))).toBe(false)
+    expect(sugerir({ ...l, descricao: 'PIX REC 12.ABC.345/01DE-35' }, { ...vazio, cobrancas: [{ ...cob, cliente_nome: 'Outro Nome', documento: '12ABC34501DE35' }] })).toMatchObject({ situacao: 'sugerido', confianca: 'alta' })
   })
   it('conta paga sem aprovação aparece como divergência; transferência acha o par', () => {
     const conta = { id: 'cp', fornecedor: 'Energisa', codigo_barras: null, valor: 100_000, vencimento: '2026-11-20', categoria: 'Energia', aprovada: false }

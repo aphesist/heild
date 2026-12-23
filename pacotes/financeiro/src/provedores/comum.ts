@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { consulta, definirConector, envio, ErroConector, type ContextoConector, type DefinicaoConector, type LimiteRitmo } from '@heild/conectores'
+import { DOCUMENTO } from '../regras.ts'
 import type { Autenticacao, PedidoHttps } from '@heild/cofre/contrato'
 
 /**
@@ -16,7 +17,7 @@ export const EntradaEmitir = z
     moeda: z.literal('BRL'),
     vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     meio: z.enum(['boleto', 'pix']),
-    pagador: z.object({ nome: z.string().min(1).max(200), documento: z.string().regex(/^(\d{11}|\d{14})$/) }).strict(),
+    pagador: z.object({ nome: z.string().min(1).max(200), documento: z.string().regex(DOCUMENTO) }).strict(),
     multa_pct: z.number().min(0).max(20),
     juros_mes_pct: z.number().min(0).max(20),
   })

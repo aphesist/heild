@@ -122,6 +122,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - **Achado fora desta trilha:** `podeLerLinha` (em `app/`) autoriza contrato de honorários e cobrança por `cliente.listar`. Um Colaborador com carteira pode receber valores de honorários na sincronização, contra o subplano 09. Não foi corrigido aqui.
 - Cartão da régua recusado deixa o passo como `cartao` até o passo seguinte cancelá-lo. Nada é enviado.
 - Devolução parcial, contestação e cobrança apagada no painel do Asaas avisam uma pessoa; nada muda sozinho.
+- CNPJ alfanumérico é aceito daqui para fora; se Asaas, Efí e Inter o aceitam é item do ensaio. Quando a regra única do domínio entrar (PR 61), trocar `limparDocumento` e `DOCUMENTO` por ela.
 - O extrato entra por arquivo OFX. Open Finance fica para a trilha dos conectores.
 - O orçado e realizado só responde com 6 meses fechados e um orçamento aprovado.
 
@@ -131,13 +132,11 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 
 | Suíte | Resultado |
 |---|---|
-| `npm run test:e7b`: regras, provedores, workers reais, RLS e índices | 33 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 37 testes do Financeiro de ponta a ponta | 183 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:e7b`: regras, provedores, workers reais, RLS e índices | 34 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 38 testes do Financeiro de ponta a ponta | 184 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 38 passam |
-| `npm run test:b3` | 77 passam e 1 falha, que já existe em `backend` (abaixo) |
+| `npm run test:b3` | 78 passam |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois aprovadores; lote repetido; mês fechado; vazamento entre escritórios. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
-
-**Falha antiga na B3.** `triagem.test.ts`, "horário ligado: fora dele…", usa o sábado 21/11/2026 como agora e agenda um job para 23/11. Essa data já passou: o job roda na hora e, se o relógio real estiver fora do expediente, cria outro. Falhou 3 de 3 no `backend` sem este branch, à noite. O CI pode ficar vermelho fora do horário comercial até o teste ser corrigido.
 
 Não testado: provedores reais, a junção em execução com a BE-E4A e a BE-E7A, e o mTLS na borda.
