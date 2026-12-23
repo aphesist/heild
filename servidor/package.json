@@ -27,6 +27,7 @@
     "@heild/dominio": "0.1.0",
     "@heild/processos": "0.1.0",
     "@heild/integrantes": "0.1.0",
+    "@heild/agente-servidor": "0.1.0",
     "@heild/conectores-abertos": "0.1.0"
   },
   "devDependencies": {

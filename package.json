@@ -13,11 +13,12 @@
     "pg": "servidor/scripts/pg-local.sh",
     "dev": "npm run dev -w @heild/servidor",
     "test": "npm test -w @heild/servidor",
-    "typecheck": "npm run typecheck -w @heild/servidor && npm run typecheck -w @heild/processos && npm run typecheck -w @heild/integrantes && npm run typecheck -w @heild/conectores-abertos",
+    "typecheck": "npm run typecheck -w @heild/servidor && npm run typecheck -w @heild/processos && npm run typecheck -w @heild/integrantes && npm run typecheck -w @heild/conectores-abertos && npm run typecheck -w @heild/agente-servidor",
     "test:b2": "npm test -w @heild/processos",
     "test:b3": "npm test -w @heild/integrantes",
     "test:abertos": "npm test -w @heild/conectores-abertos",
-    "lint": "app/node_modules/.bin/oxlint -c app/.oxlintrc.json --deny-warnings pacotes/integrantes/src pacotes/integrantes/testes pacotes/integrantes/scripts pacotes/processos/src pacotes/conectores-abertos/src pacotes/conectores-abertos/testes pacotes/conectores-abertos/scripts pacotes/dominio/src servidor/src servidor/test app/src/nucleo/banco app/src/nucleo/permissoes/leitura.ts app/src/nucleo/permissoes/ferramentas-entidade.ts app/src/nucleo/consulta.ts",
+    "test:e4b": "npm test -w @heild/agente-servidor",
+    "lint": "app/node_modules/.bin/oxlint -c app/.oxlintrc.json --deny-warnings pacotes/integrantes/src pacotes/integrantes/testes pacotes/integrantes/scripts pacotes/processos/src pacotes/conectores-abertos/src pacotes/conectores-abertos/testes pacotes/conectores-abertos/scripts pacotes/dominio/src pacotes/agente-servidor/src pacotes/agente-servidor/testes servidor/src servidor/test app/src/nucleo/banco app/src/nucleo/permissoes/leitura.ts app/src/nucleo/permissoes/ferramentas-entidade.ts app/src/nucleo/consulta.ts",
     "contratos:conferir": "npm run contratos -w @heild/servidor && git diff --exit-code -- servidor/contratos"
   }
 }

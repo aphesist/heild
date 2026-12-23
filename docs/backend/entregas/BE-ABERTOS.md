@@ -140,6 +140,23 @@ Em `irpj` e `csll`, `quota` é obrigatória: `trimestral_unica`, `estimativa` e 
 
 IRRF tem outros prazos além do decêndio: informar a data da obrigação, não um dia fixo.
 
+## Tabelas e sincronização
+
+Todas no esquema `fontes`, sem RLS (dado público, sem recorte de escritório). **Nenhuma vai à sincronização** (`/v1/sincronizar`): nenhuma é da classe 1 ou 2; o navegador nem enxerga o esquema, e só recebe esses dados como resposta de ferramenta.
+
+| Tabela | O que é | Classe | Sincroniza | `api_executor` |
+|---|---|---|---|---|
+| `fontes.cache` | respostas das fontes, com validade | interna do servidor | não | lê e grava |
+| `fontes.cnpj_versao` | mês publicado da base | interna do servidor | não | lê |
+| `fontes.cnpj_carga` | andamento da carga | operação (só a carga) | não | sem acesso |
+| `fontes.cnpj_empresa` | dados abertos: empresas | 3, só por consulta | não | lê |
+| `fontes.cnpj_estabelecimento` | dados abertos: estabelecimentos | 3, só por consulta | não | lê |
+| `fontes.cnpj_socio` | dados abertos: sócios | 3, só por consulta | não | lê |
+| `fontes.cnpj_simples` | dados abertos: Simples e MEI | 3, só por consulta | não | lê |
+| `fontes.cnpj_dicionario` | nomes dos códigos | 3, só por consulta | não | lê |
+
+Durante a carga existe o esquema temporário `fontes_carga`, com cópias das cinco tabelas `cnpj_*` de dados; também não sincroniza e ninguém além do dono o acessa.
+
 ## Como rodar
 
 - `HEILD_ABERTOS_BRASILAPI=0` desliga a reserva de CNPJ pela BrasilAPI.
@@ -158,7 +175,7 @@ npm run ao-vivo -w @heild/conectores-abertos          # cada fonte de verdade, u
 
 Em 22/12/2026 o roteiro ao vivo passou nas 15 conferências (as ferramentas, o CNPJ pela reserva e a listagem da Receita). O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo.
 
-Resultado das três rodadas depois da terceira leitura: a registrar.
+Resultado em 23/12/2026, depois da terceira leitura e com o `backend` 50c5c71 junto (uma rodada): `npm test` com 160 aprovados e 2 pulados, `test:abertos` com 80, `test:b2` com 38, `test:b3` com 78 e `test:e4b` com 22 e 1 pulado; typecheck, lint e contratos sem diferença.
 
 ## Carga completa do CNPJ (passo de operação, não executado)
 
