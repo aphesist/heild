@@ -49,6 +49,7 @@ const adm = sqlAdmin()
 const SEGREDO = 'segredo-do-modelo'
 const asaas = new AsaasSimulado()
 let dono: Processos
+let trabalhador: Processos
 let p: Processos
 let app: FastifyInstance
 let base: Base
@@ -110,11 +111,12 @@ beforeAll(async () => {
   inicio = (await adm`select now() as t`)[0]!.t as Date
   definirRelogio(() => new Date(HOJE))
   definirRelogioDosCartoes(agora)
-  dono = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao() })
+  dono = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), extensoes: [extensaoFinanceiro()] })
+  // O worker como fica no ar: com o login dele, que não é dono de nada.
+  trabalhador = await criarProcessos({ url: config.pgWorker, modo: 'worker', publicado: true, fornecedor: new FornecedorDemonstracao() })
   p = await ligarProcessos(sqlApi())
   app = criarApp({ logs: false, processos: p, relogios: false })
-  await extensaoFinanceiro().criarFilas!({ boss: dono.boss } as never)
-  base = { sql: p.sql, boss: p.boss, eventos: p.eventos, conectores: portaLocal({ conectores: Object.values(provedores).map((x) => x.conector), http: (r) => asaas.http(r) }), notas: null, cartoes: cartoesDoSistema('Financeiro') }
+  base = { sql: trabalhador.sql, boss: trabalhador.boss, eventos: trabalhador.eventos, conectores: portaLocal({ conectores: Object.values(provedores).map((x) => x.conector), http: (r) => asaas.http(r) }), notas: null, cartoes: cartoesDoSistema('Financeiro') }
   fernanda = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
   await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${fernanda}` } })
   await adm`insert into usuario (escritorio_id, id, pessoa_id, nome, papel, email_login, situacao) values (${ESC}, 'u-fabia', 'p-fabia', 'Fábia Lima', 'gestor', 'fabia@teste.invalid', 'ativo') on conflict do nothing`
@@ -137,6 +139,7 @@ afterAll(async () => {
   await adm`delete from pgboss.job where state = 'created' and created_on >= ${inicio} and (name = 'evento.despachar' or name like 'financeiro.%')`
   await app.close()
   await desligarProcessos(p)
+  await trabalhador.parar()
   await dono.parar()
   expect(r.statusCode).toBe(200)
 })

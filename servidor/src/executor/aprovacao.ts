@@ -1,4 +1,6 @@
 import { campoNaoEditavel, canonizar, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { selarCartao } from '@heild/processos'
+import { config } from '../config.ts'
 import { carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
@@ -250,6 +252,8 @@ async function responder(
     cartoes: r.outra ? [r.outra] : [],
   }
   await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set argumentos_editados = ${r.diferenca ? tx.json(r.editados as never) : null}, resposta = ${tx.json(corpo as never)} where id = ${c.id}`)
+  // A última escrita da decisão: o selo cobre a edição que acabou de entrar.
+  await selarCartao(tx, String(c.id), config.chaveDoCartao)
   return { status: 200, corpo }
 }
 

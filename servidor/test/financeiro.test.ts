@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process'
+import { generateKeyPairSync } from 'node:crypto'
 import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { digitosDoCnpj } from '@heild/dominio'
 import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { comEscritorio, criarProcessos, FornecedorDemonstracao, type Processos } from '@heild/processos'
+import { colunasDaDecisao, comEscritorio, criarProcessos, FornecedorDemonstracao, seloConfere, type DecisaoDoCartao, type Processos } from '@heild/processos'
 import { agora as agoraDoFinanceiro, andarRegua, avisarAcordosVencidos, cancelarSobras, cobrarAvisos, cobrarRespostas, chaveDeEmissao, definirDemonstracao, definirRelogio, emitir, extensaoFinanceiro, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, vencerCartoes, type Base, type PortaNotas } from '@heild/financeiro'
 import { ErroConector } from '@heild/conectores'
 import { LIMITES } from '../src/limites.ts'
@@ -28,6 +29,8 @@ const adm = sqlAdmin()
 const SEGREDO = 'segredo-do-webhook-de-teste'
 const asaas = new AsaasSimulado()
 let dono: Processos
+/** O worker como fica no ar: com o login dele (`app_worker`), que não é dono de nada. */
+let trabalhador: Processos
 let p: Processos
 let app: FastifyInstance
 let base: Base
@@ -92,11 +95,11 @@ beforeAll(async () => {
   inicio = (await um(adm`select now() as t`)).t as Date
   definirRelogio(() => new Date('2026-11-23T15:00:00Z'))
   definirRelogioDosCartoes(agoraDoFinanceiro)
-  dono = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao() })
+  dono = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), extensoes: [extensaoFinanceiro()] })
+  trabalhador = await criarProcessos({ url: config.pgWorker, modo: 'worker', publicado: true, fornecedor: new FornecedorDemonstracao() })
   p = await ligarProcessos(sqlApi())
   app = criarApp({ logs: false, processos: p, relogios: false })
-  await extensaoFinanceiro().criarFilas!({ boss: dono.boss } as never)
-  base = { sql: p.sql, boss: p.boss, eventos: p.eventos, conectores: portaLocal({ conectores: Object.values(provedores).map((x) => x.conector), http: (r) => asaas.http(r) }), notas: null, cartoes: cartoesDoSistema('Financeiro') }
+  base = { sql: trabalhador.sql, boss: trabalhador.boss, eventos: trabalhador.eventos, conectores: portaLocal({ conectores: Object.values(provedores).map((x) => x.conector), http: (r) => asaas.http(r) }), notas: null, cartoes: cartoesDoSistema('Financeiro') }
   fernanda = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
   await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${fernanda}` } })
   await adm`insert into usuario (escritorio_id, id, pessoa_id, nome, papel, email_login, situacao) values (${ESC}, 'u-fabia', 'p-fabia', 'Fábia Lima', 'gestor', 'fabia@teste.invalid', 'ativo')`
@@ -119,6 +122,7 @@ afterAll(async () => {
   await adm`delete from pgboss.job where state = 'created' and created_on >= ${inicio} and (name = 'evento.despachar' or name like 'financeiro.%')`
   await app.close()
   await desligarProcessos(p)
+  await trabalhador.parar()
   await dono.parar()
   expect(r.statusCode).toBe(200)
 })
@@ -694,14 +698,33 @@ describe('régua', () => {
     expect((await cobranca(c.id)).pausa_parcial_em).not.toBeNull()
     expect(JSON.stringify(await um(adm`select argumentos_resumo from evento where escritorio_id = ${ESC} and nome = 'suspensao.pausa_parcial' and resultado_ref = ${c.id}`))).toContain('excecao_segregacao')
   })
+  it('o selo da decisão cobre a exceção: mudar `quem_pede_decide` depois de decidido o desfaz', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const antes = config.chaveDoCartao
+    config.chaveDoCartao = privateKey
+    try {
+      // Fábia pede e decide: só pode porque a alçada diz.
+      const r = await f(fabia, 'cobranca.criar', { cliente_id: 'c1', competencia: '2026-11', vencimento: '2026-12-10', meio: 'pix', linhas: [{ descricao: `Serviço ${chave('x')}`, valor_centavos: 5000 }] })
+      ok(await f(fabia, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' }))
+      const c = (await um(adm`select ${colunasDaDecisao(adm as never)} from cartao_aprovacao c where c.escritorio_id = ${ESC} and c.id = ${r.corpo.cartao_id}`)) as DecisaoDoCartao & { selo: string }
+      const a = c.argumentos as { alcada: Record<string, unknown> }
+      expect([c.status, c.decidido_por, a.alcada.quem_pede_decide]).toEqual(['aprovado', 'u-fabia', true])
+      expect(seloConfere(c, c.selo, publicKey)).toBe(true)
+      const { quem_pede_decide: _, ...semExcecao } = a.alcada
+      for (const alcada of [semExcecao, { ...a.alcada, fora: ['u-fabia'] }]) expect(seloConfere({ ...c, argumentos: { ...a, alcada } }, c.selo, publicKey)).toBe(false)
+    } finally {
+      config.chaveDoCartao = antes
+    }
+  })
   it('pelo integrante, na operação em que quem pede decide, o dono continua podendo decidir', async () => {
     const r = await f(fabia, 'cobranca.criar', { cliente_id: 'c1', competencia: '2026-11', vencimento: '2026-12-10', meio: 'pix', linhas: [{ descricao: `Serviço ${chave('x')}`, valor_centavos: 5000 }] }, { integrante: 'i-financeiro' })
     expect(r.status, JSON.stringify(r.corpo)).toBe(202)
     ok(await f(fabia, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' }))
   })
-  it('o worker não sobe fora do ambiente local sem o segredo dos cartões', () => {
+  it.each(['integrantes', 'notas'])('o worker de %s não sobe fora do ambiente local sem o segredo dos cartões', (pacote) => {
     const { HEILD_SEGREDO_CARTAO: _, ...env } = process.env
-    const r = spawnSync(process.execPath, ['--import', 'tsx', '../pacotes/integrantes/scripts/worker.ts'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...env, HEILD_DEMONSTRACAO: '0', DATABASE_URL: 'postgres://ninguem@10.255.255.1:1/nada' }, encoding: 'utf8', timeout: 25_000 })
+    const HEILD_CARTAO_CHAVE_PUBLICA = generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
+    const r = spawnSync(process.execPath, ['--import', 'tsx', `../pacotes/${pacote}/scripts/worker.ts`], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...env, HEILD_CARTAO_CHAVE_PUBLICA, HEILD_DEMONSTRACAO: '0', DATABASE_URL: 'postgres://ninguem@10.255.255.1:1/nada', HEILD_PG_URL_WORKER: 'postgres://ninguem@10.255.255.1:1/nada' }, encoding: 'utf8', timeout: 25_000 })
     expect(r.status).toBe(1)
     expect(r.stderr).toContain('HEILD_SEGREDO_CARTAO')
   })

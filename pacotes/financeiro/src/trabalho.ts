@@ -214,7 +214,7 @@ class ConsultaFalhou extends Error {
 }
 
 /** `EM_DUVIDA` é da execução da E4-A: pode ter saído e ela não tem como conferir. Sem consulta pela nossa chave, quem decide é uma pessoa. */
-const semConsulta = (x: unknown) => x instanceof ErroConector && (x.codigo_externo === 'SEM_CONSULTA' || (x.codigo as string) === 'EM_DUVIDA')
+const semConsulta = (x: unknown) => x instanceof ErroConector && (x.codigo_externo === 'SEM_CONSULTA' || x.codigo === 'EM_DUVIDA')
 
 /** O que cada erro do provedor quer dizer: esperar, repetir com cuidado, ou chamar uma pessoa. */
 async function falhou(b: Base, esc: string, e: L, erro: unknown, acao: 'emitir' | 'cancelar') {
@@ -222,9 +222,9 @@ async function falhou(b: Base, esc: string, e: L, erro: unknown, acao: 'emitir' 
   const c = x instanceof ErroConector ? x : null
   // Erro na consulta (limite, credencial, queda) nunca prova que a cobrança não saiu: segue em dúvida e só a consulta destrava.
   const conferindo = erro instanceof ConsultaFalhou
-  const naoSaiu = c && !conferindo && ['CREDENCIAL', 'LIMITE_EXTERNO', 'RECUSADO', 'ENTRADA_INVALIDA', 'TETO_CUSTO', 'CONEXAO_INATIVA', 'CONECTOR_DESCONHECIDO'].includes(c.codigo)
+  const naoSaiu = c && !conferindo && ['CREDENCIAL', 'LIMITE_EXTERNO', 'RECUSADO', 'ENTRADA_INVALIDA', 'TETO_CUSTO', 'CONEXAO_INATIVA', 'AGUARDANDO_ENSAIO', 'CONECTOR_DESCONHECIDO'].includes(c.codigo)
   const naoConsulta = semConsulta(x)
-  const espera = c && ['LIMITE_EXTERNO', 'TETO_CUSTO', 'CONEXAO_INATIVA'].includes(c.codigo)
+  const espera = c && ['LIMITE_EXTERNO', 'TETO_CUSTO', 'CONEXAO_INATIVA', 'AGUARDANDO_ENSAIO'].includes(c.codigo)
   const situacao = acao === 'cancelar' ? 'cancelar' : naoConsulta || conferindo || espera ? 'em_duvida' : naoSaiu ? 'falhou' : 'em_duvida'
   // Só fica marcado com código o que espera uma pessoa: o resto a varredura tenta de novo.
   const pessoa = naoConsulta || (naoSaiu && !espera)
@@ -963,7 +963,7 @@ export async function cobrarAvisos(b: Base, j: { escritorio_id: string }): Promi
   let apos = { t: '-infinity', id: '' }
   for (;;) {
     const rs = await comEscritorio(b.sql, j.escritorio_id, async (tx) => {
-      const ls = await tx`select r.id, r.criado_em, r.criado_em::text as t, r.valor, r.pago_em, r.lancamento_id, r.cobranca_id, r.cliente_id, c.numero, k.nome, exists (select 1 from notificacao n where n.escritorio_id = r.escritorio_id and n.id = 'fin-sem-aviso-' || r.id) as ja from recebimento r join cobranca c on c.escritorio_id = r.escritorio_id and c.id = r.cobranca_id join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id where r.entrou_por = 'provedor' and r.id_externo is null and r.situacao = 'confirmado' and r.parte_de is null and r.arquivado_em is null and (r.criado_em, r.id) > (${apos.t}::timestamptz, ${apos.id}) order by r.criado_em, r.id limit 200`
+      const ls = await tx`select r.id, r.criado_em, r.criado_em::text as t, r.valor, r.pago_em, r.lancamento_id, r.cobranca_id, r.cliente_id, c.numero, k.nome, exists (select 1 from notificacao n where n.escritorio_id = r.escritorio_id and n.id = 'fin-sem-aviso-' || r.id) as ja from recebimento r join cobranca c on c.escritorio_id = r.escritorio_id and c.id = r.cobranca_id join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id where r.entrou_por = 'provedor' and r.id_externo is null and r.situacao = 'confirmado' and r.parte_de is null and r.arquivado_em is null and (r.criado_em, r.id) > (${apos.t}::text::timestamptz, ${apos.id}) order by r.criado_em, r.id limit 200`
       for (const r of ls) {
         if (r.ja || hoje() < somarDiasUteis(diaLocal(new Date(r.criado_em).toISOString()), DIAS_DO_AVISO)) continue
         await avisar(tx, j.escritorio_id, { id: `fin-sem-aviso-${r.id}`, cliente_id: r.cliente_id, titulo: 'O provedor não avisou este pagamento', corpo: `${r.nome}, ${r.numero}: a baixa de ${emReais(deReais(r.valor))} de ${dataCurta(dia(r.pago_em))} foi dita pelo provedor, e em três dias úteis ele não avisou nada. ${r.lancamento_id ? 'O repasse está no extrato: peça ao provedor para reenviar o aviso' : 'Confira no painel dele: se o pagamento está lá, peça para reenviar o aviso; se o dinheiro entrou por fora, concilie com o extrato, ou estorne e baixe de novo como "por fora"'}. Até lá, a régua não cobra o que falta.`, acao: { modulo: 'financeiro', recebimento_id: r.id } })

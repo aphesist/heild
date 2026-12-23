@@ -81,7 +81,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const ls = await tx`
         select c.*, c.criado_em::text as _quando, k.nome as cliente from cobranca c join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id
         where c.arquivado_em is null ${e.cliente_id ? tx`and c.cliente_id = ${e.cliente_id}` : tx``} ${e.competencia ? tx`and c.competencia = ${e.competencia}` : tx``} ${e.situacao ? tx`and c.situacao = ${e.situacao}` : tx``}
-        ${e.so_vencidas ? tx`and c.situacao in ('emitida','paga_parcial','em_acordo') and c.sucessora_id is null and c.vencimento < ${atrasadoAntesDe(hoje())}` : tx``} ${c ? tx`and (c.criado_em, c.id) < (${c[0]}::timestamptz, ${c[1]})` : tx``}
+        ${e.so_vencidas ? tx`and c.situacao in ('emitida','paga_parcial','em_acordo') and c.sucessora_id is null and c.vencimento < ${atrasadoAntesDe(hoje())}` : tx``} ${c ? tx`and (c.criado_em, c.id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``}
         order by c.criado_em desc, c.id desc limit ${e.limite + 1}`
       return fatiar(ls, e.limite, cobrancaCompacta)
     }),
@@ -112,12 +112,12 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
     }),
     ler('emissao_cobranca.listar_paradas', 'Cobranças que não saíram no provedor, com o motivo.', z.object({ ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)
-      const ls = await tx`select *, criado_em::text as _quando from emissao_cobranca where situacao in ('pendente','emitindo','em_duvida','cancelar','falhou') and (situacao <> 'falhou' or not exists (select 1 from emissao_cobranca n where n.escritorio_id = emissao_cobranca.escritorio_id and n.parcela_id = emissao_cobranca.parcela_id and n.via > emissao_cobranca.via)) ${c ? tx`and (criado_em, id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
+      const ls = await tx`select *, criado_em::text as _quando from emissao_cobranca where situacao in ('pendente','emitindo','em_duvida','cancelar','falhou') and (situacao <> 'falhou' or not exists (select 1 from emissao_cobranca n where n.escritorio_id = emissao_cobranca.escritorio_id and n.parcela_id = emissao_cobranca.parcela_id and n.via > emissao_cobranca.via)) ${c ? tx`and (criado_em, id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
       return fatiar(ls, e.limite, (x) => ({ id: x.id, cobranca_id: x.cobranca_id, cliente_id: x.cliente_id, situacao: x.situacao, erro_codigo: x.erro_codigo, erro: x.erro, tentativas: x.tentativas, valor_centavos: centavos(x.valor_centavos), ...BRL }))
     }),
     ler('recebimento.listar', 'Recebimentos, mais novos primeiro. `nao_localizado` são os que chegaram sem cobrança; com `talvez_igual_a`, o que pode ser uma baixa manual e espera resposta.', z.object({ situacao: z.enum(['informado', 'confirmado', 'estornado', 'nao_localizado']).optional(), ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)
-      const ls = await tx`select *, criado_em::text as _quando from recebimento where arquivado_em is null ${e.situacao ? tx`and situacao = ${e.situacao}` : tx``} ${c ? tx`and (criado_em, id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
+      const ls = await tx`select *, criado_em::text as _quando from recebimento where arquivado_em is null ${e.situacao ? tx`and situacao = ${e.situacao}` : tx``} ${c ? tx`and (criado_em, id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
       return fatiar(ls, e.limite, (r) => ({ id: r.id, cobranca_id: r.cobranca_id, sugestao_cobranca_id: r.sugestao_cobranca_id, valor_centavos: deReais(r.valor), excedente_centavos: deReais(r.excedente), tarifa_centavos: deReais(r.tarifa), ...BRL, pago_em: dia(r.pago_em), meio: r.meio, pagador: r.pagador, origem: r.origem, situacao: r.situacao, motivo: r.motivo, entrou_por: r.entrou_por, talvez_igual_a: r.talvez_igual_a, cliente_id: r.cliente_id, parte_de: r.parte_de }))
     }),
     ler('credito_cliente.listar', 'Quanto cada cliente tem de crédito para abater ou devolver, e quanto espera resposta. Com `cliente_id`, também de que recebimentos ele vem.', z.object({ cliente_id: Id.optional(), ...pagina, cursor: Id.optional() }).strict(), async (tx, e) => {
@@ -135,12 +135,12 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
     }),
     ler('conta_pagar.listar', 'Contas a pagar do escritório, mais novas primeiro.', z.object({ situacao: z.enum(['capturada', 'classificada', 'aguardando_aprovacao', 'aprovada', 'agendada', 'paga', 'contestada', 'cancelada']).optional(), competencia: Comp.optional(), vence_ate: Data.optional(), ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)
-      const ls = await tx`select *, criado_em::text as _quando from conta_pagar where titular_tipo = 'escritorio' and arquivado_em is null ${e.situacao ? tx`and situacao = ${e.situacao}` : tx``} ${e.competencia ? tx`and competencia = ${e.competencia}` : tx``} ${e.vence_ate ? tx`and vencimento <= ${e.vence_ate}` : tx``} ${c ? tx`and (criado_em, id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
+      const ls = await tx`select *, criado_em::text as _quando from conta_pagar where titular_tipo = 'escritorio' and arquivado_em is null ${e.situacao ? tx`and situacao = ${e.situacao}` : tx``} ${e.competencia ? tx`and competencia = ${e.competencia}` : tx``} ${e.vence_ate ? tx`and vencimento <= ${e.vence_ate}` : tx``} ${c ? tx`and (criado_em, id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
       return fatiar(ls, e.limite, (x) => ({ id: x.id, fornecedor: x.fornecedor, valor_centavos: deReais(x.valor), ...BRL, vencimento: dia(x.vencimento), competencia: x.competencia, categoria: x.categoria, centro_custo_id: x.centro_custo_id, situacao: x.situacao, alerta: x.alerta, competencia_fechada: x.competencia_fechada, aprovador: x.aprovador_nome, falta_segunda: !!x.primeiro_aprovador_id && x.situacao === 'aguardando_aprovacao' }))
     }),
     ler('lancamento.listar', 'Movimentos do extrato do escritório, com a sugestão de conciliação.', z.object({ situacao: z.enum(['nao_conciliado', 'sugerido', 'conciliado', 'transferencia', 'ignorado']).optional(), conta_id: Id.optional(), ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)
-      const ls = await tx`select *, criado_em::text as _quando from lancamento where titular_tipo = 'escritorio' and arquivado_em is null ${e.situacao ? tx`and situacao = ${e.situacao}` : tx``} ${e.conta_id ? tx`and conta_id = ${e.conta_id}` : tx``} ${c ? tx`and (criado_em, id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
+      const ls = await tx`select *, criado_em::text as _quando from lancamento where titular_tipo = 'escritorio' and arquivado_em is null ${e.situacao ? tx`and situacao = ${e.situacao}` : tx``} ${e.conta_id ? tx`and conta_id = ${e.conta_id}` : tx``} ${c ? tx`and (criado_em, id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
       return fatiar(ls, e.limite, (l) => ({ id: l.id, conta_id: l.conta_id, data: dia(l.data), valor_centavos: deReais(l.valor), ...BRL, descricao: l.descricao_extrato, situacao: l.situacao, vinculo: l.vinculo, categoria: l.categoria, sugestao: l.sugestao, confianca: l.confianca, divergencia: l.divergencia }))
     }),
     ler('contrato_honorarios.listar', 'Contratos de honorários com o valor que vale na competência.', z.object({ cliente_id: Id.optional(), situacao: z.enum(['aguardando_assinatura', 'ativo', 'suspenso', 'encerrado', 'cancelado']).optional(), competencia: Comp.optional(), ...pagina }).strict(), async (tx, e) => {
@@ -149,7 +149,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const ls = await tx`
         select k.*, k.criado_em::text as _quando, cl.nome as cliente, (select coalesce(sum(i.valor), 0) from item_contrato i where i.escritorio_id = k.escritorio_id and i.contrato_id = k.id and i.arquivado_em is null and i.vigente_de <= ${comp} and (i.vigente_ate is null or i.vigente_ate > ${comp})) as mensal
         from contrato_honorarios k join cliente cl on cl.escritorio_id = k.escritorio_id and cl.id = k.cliente_id
-        where k.arquivado_em is null ${e.cliente_id ? tx`and k.cliente_id = ${e.cliente_id}` : tx``} ${e.situacao ? tx`and k.situacao = ${e.situacao}` : tx``} ${c ? tx`and (k.criado_em, k.id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by k.criado_em desc, k.id desc limit ${e.limite + 1}`
+        where k.arquivado_em is null ${e.cliente_id ? tx`and k.cliente_id = ${e.cliente_id}` : tx``} ${e.situacao ? tx`and k.situacao = ${e.situacao}` : tx``} ${c ? tx`and (k.criado_em, k.id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``} order by k.criado_em desc, k.id desc limit ${e.limite + 1}`
       return fatiar(ls, e.limite, (k) => ({ id: k.id, numero: k.numero, cliente_id: k.cliente_id, cliente: k.cliente, versao: k.versao, situacao: k.situacao, dia_vencimento: k.dia_vencimento, meio: k.meio_pagamento, indice: k.indice, faixa_estourada: k.faixa_estourada, mensal_centavos: deReais(k.mensal), competencia: comp, ...BRL }))
     }),
     ler('conexao_cobranca.listar', 'Conexões com o provedor de cobrança e o caminho do webhook de cada uma.', z.object({}).strict(), async (tx) =>
@@ -177,13 +177,13 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
     ler('despesa.listar_pendentes', 'Reembolsos que ainda não voltaram: adiantados pelo escritório e ainda não pagos pelo cliente.', z.object({ cliente_id: Id.optional(), ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)
       const f = tx`situacao in ('registrada','conferida','na_fatura') and arquivado_em is null ${e.cliente_id ? tx`and cliente_id = ${e.cliente_id}` : tx``}`
-      const ls = await tx`select *, criado_em::text as _quando from despesa_adiantada where ${f} ${c ? tx`and (criado_em, id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
+      const ls = await tx`select *, criado_em::text as _quando from despesa_adiantada where ${f} ${c ? tx`and (criado_em, id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
       const [t] = await tx`select coalesce(sum(valor), 0) as v from despesa_adiantada where ${f}`
       return { ...fatiar(ls, e.limite, (d) => ({ id: d.id, cliente_id: d.cliente_id, descricao: d.descricao, valor_centavos: deReais(d.valor), pago_em: dia(d.pago_em), situacao: d.situacao, tem_comprovante: !!d.comprovante, cobranca_id: d.cobranca_id })), total_centavos: deReais(t!.v), ...BRL }
     }),
     ler('repasse_custo.listar', 'Custos variáveis por cliente e a decisão de cada um (absorver ou repassar).', z.object({ competencia: Comp.optional(), decisao: z.enum(['pendente', 'absorver', 'repassar']).optional(), ...pagina }).strict(), async (tx, e) => {
       const c = lerCursor(e.cursor)
-      const ls = await tx`select *, criado_em::text as _quando from repasse_custo where arquivado_em is null ${e.competencia ? tx`and competencia = ${e.competencia}` : tx``} ${e.decisao ? tx`and decisao = ${e.decisao}` : tx``} ${c ? tx`and (criado_em, id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
+      const ls = await tx`select *, criado_em::text as _quando from repasse_custo where arquivado_em is null ${e.competencia ? tx`and competencia = ${e.competencia}` : tx``} ${e.decisao ? tx`and decisao = ${e.decisao}` : tx``} ${c ? tx`and (criado_em, id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
       return fatiar(ls, e.limite, (r) => ({ id: r.id, cliente_id: r.cliente_id, competencia: r.competencia, origem: r.origem, descricao: r.descricao, valor_centavos: centavos(r.valor_centavos), ...BRL, decisao: r.decisao, avulso_id: r.avulso_id }))
     }),
     ler('cobranca.simular_acordo', 'Simula um acordo sem gravar: saldo, encargos, desconto e quem precisa aprovar.', z.object({ cobranca_id: Id, parcelas: z.number().int().min(1).max(36), desconto_pct: z.number().min(0).max(100).default(0), cobrar_encargos: z.boolean().default(true) }).strict(), async (tx, e) => {
@@ -302,7 +302,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const [l] = await tx`select * from lote_faturamento where id = ${e.lote_id}`
       if (!l) throw new ErroRegra('NAO_ENCONTRADO', 'Não encontrei este lote.', 'lote_id')
       const c = lerCursor(e.cursor)
-      const ls = await tx`select i.*, i.criado_em::text as _quando, k.nome as cliente from lote_item i join cliente k on k.escritorio_id = i.escritorio_id and k.id = i.cliente_id where i.lote_id = ${l.id} ${e.situacao ? tx`and i.situacao = ${e.situacao}` : tx``} ${c ? tx`and (i.criado_em, i.id) < (${c[0]}::timestamptz, ${c[1]})` : tx``} order by i.criado_em desc, i.id desc limit ${e.limite + 1}`
+      const ls = await tx`select i.*, i.criado_em::text as _quando, k.nome as cliente from lote_item i join cliente k on k.escritorio_id = i.escritorio_id and k.id = i.cliente_id where i.lote_id = ${l.id} ${e.situacao ? tx`and i.situacao = ${e.situacao}` : tx``} ${c ? tx`and (i.criado_em, i.id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``} order by i.criado_em desc, i.id desc limit ${e.limite + 1}`
       return { id: l.id, competencia: l.competencia, situacao: l.situacao, quantidade: l.quantidade, total_centavos: deReais(l.total), ...BRL, ...fatiar(ls, e.limite, (i) => ({ id: i.id, cliente_id: i.cliente_id, cliente: i.cliente, valor_centavos: centavos(i.valor_centavos), vencimento: semData(i.vencimento), situacao: i.situacao, motivo: i.motivo, cobranca_id: i.cobranca_id, linhas: (i.linhas as Linha[]).map((x) => ({ tipo: x.tipo, descricao: x.descricao, valor_centavos: deReais(x.valor) })) })) }
     }),
 

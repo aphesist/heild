@@ -4,24 +4,35 @@ import { z } from 'zod'
  * Contrato do cofre (STACK 9; subplano 08, seção 3). O chamador pede uma OPERAÇÃO e recebe o
  * resultado dela; nenhum método devolve o segredo, a senha, a chave ou o caminho do objeto.
  *
- * - `usar({ uso: { tipo: 'https' } })`: o cofre abre a conexão (TLS mútuo com o certificado, ou o
- *   token no cabeçalho) e devolve a resposta. O host tem de estar na política do conector.
- * - `usar({ uso: { tipo: 'assinar_xml' } })`: assina o XML com o certificado (XMLDSig da NF-e).
- * - `usar({ uso: { tipo: 'verificar_hmac' } })`: confere a assinatura de um webhook.
+ * O chamador diz conector, capacidade, credencial e os dados da operação. O resto (serviço do termo,
+ * endereço, método, forma de autenticação, o que se pode assinar, se precisa de cartão) sai da
+ * política que o cofre carrega das MESMAS definições, do lado dele. Quem tiver só o token de serviço
+ * não escolhe para onde o certificado fala nem o que ele assina.
  *
- * Cada uso grava o evento `credencial.usar` na cadeia do escritório, inclusive o recusado.
+ * - `https`: o cofre abre a conexão (TLS mútuo com o certificado, ou o token no cabeçalho) e devolve
+ *   a resposta. Método e endereço têm de casar com um dos `pedidos` da capacidade.
+ * - `assinar_evento_nfe`: o cofre monta o evento da NF-e e assina. Não existe assinatura de XML pronto.
+ * - `verificar_hmac`: confere a assinatura de um webhook.
+ *
+ * Cada uso é anotado ANTES de acontecer (`credencial_uso`) e fecha com um evento `credencial.usar` na
+ * cadeia do escritório, inclusive o recusado.
  */
 
 /** Tipos do cofre (08, 3.1). `login_portal` não se guarda na v1. */
 export const TipoCredencial = z.enum(['ecnpj_escritorio', 'a1_cliente', 'procuracao_rfb', 'procuracao_estadual', 'token_api', 'oauth', 'chave_nuvem'])
 export type TipoCredencial = z.infer<typeof TipoCredencial>
 
-export const SituacaoCredencial = z.enum(['ativa', 'vencida', 'revogada', 'substituida'])
+/** `a_vincular`: o segredo já está no cofre e falta o aceite do termo (`credencial.vincular`). */
+export const SituacaoCredencial = z.enum(['a_vincular', 'ativa', 'vencida', 'revogada', 'substituida'])
 export type SituacaoCredencial = z.infer<typeof SituacaoCredencial>
 
 /** Serviços que o termo autoriza. O uso fora deles é recusado (08, 3.2, regra 4). */
 export const ServicoAutorizado = z.enum(['captura', 'manifestacao_ciencia', 'manifestacao_conclusiva', 'emissao', 'consultas', 'consultas_por_fornecedor', 'transmissao', 'mensagens', 'cobranca', 'armazenamento'])
 export type ServicoAutorizado = z.infer<typeof ServicoAutorizado>
+
+/** Se outro sistema já consulta a distribuição de NF-e e CT-e deste CNPJ (a fila do órgão é uma só por CNPJ). */
+export const OutroSistema = z.enum(['nao', 'sim', 'nao_sei'])
+export type OutroSistema = z.infer<typeof OutroSistema>
 
 /** Como o segredo entra no pedido. Os nomes em `campo` são os campos guardados na credencial. */
 export type Autenticacao =
@@ -42,7 +53,7 @@ export type Autenticacao =
 
 export interface PedidoHttps {
   metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-  /** URL completa, sempre https. O host é conferido contra a política do conector. Redirecionamento não é seguido. */
+  /** URL completa, sempre https. Conferida contra os pedidos da capacidade. Redirecionamento não é seguido. */
   url: string
   cabecalhos?: Record<string, string>
   corpo?: string | Uint8Array
@@ -58,23 +69,84 @@ export interface RespostaHttps {
   corpo: Uint8Array
 }
 
-export type UsoCofre =
-  | { tipo: 'https'; pedido: PedidoHttps; autenticacao: Autenticacao[] }
-  /** Assinatura enveloped do elemento com o `Id` dado (NF-e: C14N, RSA-SHA1, exigido pelo leiaute). */
-  | { tipo: 'assinar_xml'; xml: string; id: string; algoritmo?: 'rsa-sha1' | 'rsa-sha256' }
-  | { tipo: 'verificar_hmac'; algoritmo: 'sha256' | 'sha512'; mensagem: Uint8Array; assinatura: string; codificacao: 'hex' | 'base64'; campo?: string }
+/** Eventos da NF-e que o cofre sabe montar e assinar. */
+export const NomeEventoNfe = z.enum(['ciencia', 'confirmada', 'desconhecida', 'nao_realizada'])
+export type NomeEventoNfe = z.infer<typeof NomeEventoNfe>
+export interface EventoNfe {
+  nome: NomeEventoNfe
+  chave: string
+  /** Só vai no XML da operação não realizada. */
+  justificativa: string | null
+}
 
-export type ResultadoUso<U extends UsoCofre = UsoCofre> = U extends { tipo: 'https' } ? RespostaHttps : U extends { tipo: 'assinar_xml' } ? { xml: string } : { confere: boolean }
+export type UsoCofre =
+  | { tipo: 'https'; pedido: PedidoHttps }
+  /** Evento da NF-e montado aqui, com o CNPJ do cliente lido do cadastro (C14N, RSA-SHA1, exigido pelo leiaute). */
+  | { tipo: 'assinar_evento_nfe'; evento: EventoNfe }
+  | { tipo: 'verificar_hmac'; mensagem: Uint8Array; assinatura: string }
+
+export type ResultadoUso<U extends UsoCofre = UsoCofre> = U extends { tipo: 'https' } ? RespostaHttps : U extends { tipo: 'assinar_evento_nfe' } ? { xml: string } : { confere: boolean }
 
 export interface PedidoUso<U extends UsoCofre = UsoCofre> {
   escritorio_id: string
   credencial_id: string
-  /** Quem está usando: sai no evento e escolhe a política (hosts e tipos aceitos). */
   conector: string
   capacidade: string
-  servico: ServicoAutorizado
+  /** A conexão que está chamando. É dela, no banco, que o cofre tira o ambiente (produção ou teste). */
+  conexao_id: string
   cliente_id: string | null
+  /** O cartão aprovado e a entrada que ele aprovou. Obrigatórios quando a capacidade exige cartão. */
+  cartao_id?: string | null
+  entrada?: Record<string, unknown> | null
   uso: U
+}
+
+/* ---------- Política: o que cada capacidade pode pedir ---------- */
+
+/** Um pedido autenticado que a capacidade faz. Sai da definição do conector, nunca do chamador. */
+export interface PedidoPermitido {
+  metodo: PedidoHttps['metodo']
+  /** Endereço inteiro; cada `{nome}` vale um trecho do caminho, sem barra: `https://api.x.com/clientes/{id}`. */
+  url: string
+  /** Parâmetros de consulta aceitos. Os que não estão aqui são recusados. */
+  consulta?: string[]
+  /** Como o segredo entra, com os nomes dos campos. */
+  autenticacao: Autenticacao[]
+  /** Só quando o mesmo host atende os dois ambientes; nos outros casos o host já diz. */
+  ambiente?: Ambiente
+}
+
+export type Ambiente = 'producao' | 'teste'
+
+export interface PoliticaCapacidade {
+  servico: ServicoAutorizado
+  tipos: TipoCredencial[]
+  pedidos: PedidoPermitido[]
+  assina?: { evento_nfe: NomeEventoNfe[] }
+  hmac?: { algoritmo: 'sha256' | 'sha512'; codificacao: 'hex' | 'base64'; campo: string }
+  /** Ato sem volta ou que dá ciência: só com cartão aprovado desta ferramenta, para esta mesma entrada. */
+  cartao?: { ferramenta: string }
+}
+
+export interface PoliticaConector {
+  /** Hosts de produção. Conexão em teste não fala com eles, e vice-versa. */
+  hosts: string[]
+  hosts_teste?: string[]
+  /** O formato ainda não passou pelo ensaio: o cofre só usa a credencial se a configuração DELE confirmar. */
+  a_confirmar?: boolean
+  capacidades: Record<string, PoliticaCapacidade>
+}
+
+/** O que cada processo pode pedir ao cofre. Cada um tem o próprio token. */
+export interface Chamador {
+  nome: 'api' | 'worker'
+  usos: UsoCofre['tipo'][]
+  /** Se pode usar certificado (A1, e-CNPJ). A API não assina nem se identifica como o cliente. */
+  certificado: boolean
+}
+export const CHAMADORES: Record<Chamador['nome'], Chamador> = {
+  api: { nome: 'api', usos: ['https', 'verificar_hmac'], certificado: false },
+  worker: { nome: 'worker', usos: ['https', 'assinar_evento_nfe', 'verificar_hmac'], certificado: true },
 }
 
 /** O que qualquer leitura devolve sobre uma credencial. Nunca o segredo nem o caminho dele. */
@@ -83,6 +155,8 @@ export interface CredencialPublica {
   tipo: TipoCredencial
   titular_tipo: 'escritorio' | 'cliente' | 'usuario'
   cliente_id: string | null
+  /** O que a credencial abre, quando não é certificado (id do conector). */
+  destino: string | null
   titular_nome: string | null
   titular_documento: string | null
   emissor: string | null
@@ -93,13 +167,27 @@ export interface CredencialPublica {
   termo_versao: string | null
   compartilhada_com: string[]
   versao: number
+  /** Resposta de quem aceitou o termo: outro sistema já consulta a distribuição deste CNPJ? */
+  outro_sistema: OutroSistema | null
+  /** Primeira resposta boa, conferida por quem leu. Até lá, a anterior continua guardada. */
+  confirmada_em: string | null
   ultimo_uso_em: string | null
   usos: number
+  /** Saiu de uso: o arquivo é apagado nesta data. A revogada volta até lá (`credencial.desfazer_revogacao`). */
+  apagar_em: string | null
 }
 
-/** O que os conectores enxergam do cofre: só o uso. */
+/** A resposta que veio pelo cofre foi conferida e é boa: a credencial funciona, e o cartão está gasto. */
+export type Confirmacao = Pick<PedidoUso, 'escritorio_id' | 'credencial_id' | 'conector' | 'capacidade' | 'cartao_id'>
+
+/** O que os conectores enxergam do cofre: o uso, e o aviso de que ele deu certo. */
 export interface UsoDoCofre {
   usar<U extends UsoCofre>(p: PedidoUso<U>): Promise<ResultadoUso<U>>
+  /**
+   * Só quem leu a resposta sabe se o órgão aceitou: a SEFAZ recusa certificado com HTTP 200. Antes
+   * desta confirmação a credencial anterior não é apagada. Repetir não muda nada.
+   */
+  confirmar(p: Confirmacao): Promise<void>
 }
 
 export type CodigoCofre =
@@ -118,13 +206,22 @@ export type CodigoCofre =
   | 'TEMPO_ESGOTADO'
   | 'RESPOSTA_GRANDE_DEMAIS'
   | 'COFRE_INDISPONIVEL'
+  /** A capacidade exige cartão, e o que veio não autoriza esta operação. */
+  | 'SEM_CARTAO'
+  /** Este processo não pode pedir este uso. */
+  | 'CHAMADOR_NAO_AUTORIZADO'
+  /** O conector ainda não passou pelo ensaio, pela configuração do cofre. */
+  | 'AGUARDANDO_ENSAIO'
 
 /** Erro do cofre: código estável e frase para a pessoa. Nunca carrega a causa original (poderia trazer material). */
 export class ErroCofre extends Error {
   readonly codigo: CodigoCofre
-  constructor(codigo: CodigoCofre, mensagem: string) {
+  /** Status HTTP que o outro lado deu antes da falha, para a trilha. */
+  readonly status_http: number | null
+  constructor(codigo: CodigoCofre, mensagem: string, status_http: number | null = null) {
     super(mensagem)
     this.name = 'ErroCofre'
     this.codigo = codigo
+    this.status_http = status_http
   }
 }

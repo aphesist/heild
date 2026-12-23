@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ErroConector, type ContextoConector } from '@heild/conectores'
 import { deReais, diaLocal } from '../dinheiro.ts'
-import { conectorDeCobranca, exigir, naoConfirmado, pedir, type AvisoPagamento, type Provedor } from './comum.ts'
+import { conectorDeCobranca, exigir, naoConfirmado, nosDoisAmbientes, pedir, type AvisoPagamento, type Provedor } from './comum.ts'
 
 /**
  * Efí (dev.efipay.com.br, conferida em 22/12/2026), duas APIs:
@@ -13,10 +13,14 @@ import { conectorDeCobranca, exigir, naoConfirmado, pedir, type AvisoPagamento, 
  * `GET /v1/charges` filtra por `custom_id` com qual `charge_type`. Por isso o boleto que cair no meio
  * da emissão não é repetido: para em dúvida e uma pessoa decide.
  */
-const cob = (x: ContextoConector) => (x.ambiente === 'producao' ? 'https://cobrancas.api.efipay.com.br' : 'https://cobrancas-h.api.efipay.com.br')
-const pix = (x: ContextoConector) => (x.ambiente === 'producao' ? 'https://pix.api.efipay.com.br' : 'https://pix-h.api.efipay.com.br')
-const authCob = (x: ContextoConector) => [{ forma: 'oauth2_cliente' as const, url_token: `${cob(x)}/v1/authorize` }]
-const authPix = (x: ContextoConector) => [{ forma: 'mtls' as const }, { forma: 'oauth2_cliente' as const, url_token: `${pix(x)}/oauth/token` }]
+const COB = { producao: 'https://cobrancas.api.efipay.com.br', teste: 'https://cobrancas-h.api.efipay.com.br' }
+const PIX = { producao: 'https://pix.api.efipay.com.br', teste: 'https://pix-h.api.efipay.com.br' }
+const cob = (x: ContextoConector) => COB[x.ambiente]
+const pix = (x: ContextoConector) => PIX[x.ambiente]
+const pedidosCob = (...p: Parameters<typeof nosDoisAmbientes>[2]) => nosDoisAmbientes(Object.values(COB), (r) => [{ forma: 'oauth2_cliente', url_token: `${r}/v1/authorize` }], p)
+// A API Pix exige também o certificado que a Efí emite para a conta (mTLS), e o cofre só apresenta
+// certificado ICP-Brasil (A1): enquanto não guardar o da Efí, o Pix não passa lá. Está em `a_confirmar`.
+const pedidosPix = (...p: Parameters<typeof nosDoisAmbientes>[2]) => nosDoisAmbientes(Object.values(PIX), (r) => [{ forma: 'oauth2_cliente', url_token: `${r}/oauth/token` }], p)
 
 const Configuracao = z
   .object({
@@ -48,21 +52,26 @@ const PixRecebido = z.looseObject({
 })
 
 export const efi: Provedor = {
-  // Faltam conferir na homologação: caminho e valores da consulta do aviso de boleto, formato de erro
-  // da API Cobranças e o CNPJ do devedor no Pix (BE-E7B.md, roteiro da Efí). Até lá, só em teste.
-  conferido: false,
   // A Efí não assina o aviso: a prova é o mTLS (na borda) e o endereço secreto.
   cabecalho_segredo: null,
   conector: conectorDeCobranca({
     id: 'cobranca_efi', nome: 'Efí', versao_api: 'Cobranças v1, Pix v2', hosts: ['cobrancas.api.efipay.com.br', 'pix.api.efipay.com.br'], hosts_teste: ['cobrancas-h.api.efipay.com.br', 'pix-h.api.efipay.com.br'],
     credenciais: ['oauth'], modo_teste: 'sandbox', configuracao: Configuracao,
+    // O roteiro do ensaio está em BE-E7B.md. Até lá, só em teste.
+    a_confirmar: 'falta conferir na homologação o caminho e os valores da consulta do aviso de boleto, o formato de erro da API Cobranças e o CNPJ do devedor no Pix, e o cofre ainda não guarda o certificado que a Efí emite para a API Pix',
+    pedidos: {
+      emitir: [...pedidosPix(['PUT', '/v2/cobv/{txid}']), ...pedidosCob(['POST', '/v1/charge/one-step'])],
+      procurar: pedidosPix(['GET', '/v2/cobv/{txid}']),
+      cancelar: [...pedidosPix(['PATCH', '/v2/cobv/{txid}']), ...pedidosCob(['PUT', '/v1/charge/{id}/cancel'])],
+      avisar: [...pedidosPix(['GET', '/v2/pix/{id}']), ...pedidosCob(['GET', '/v1/notification/{token}'], ['GET', '/notification/{token}'])],
+    },
     emitir: async (e, x) => {
       const cfg = Configuracao.parse(x.configuracao)
       const pj = e.pagador.documento.length === 14
       if (e.meio === 'pix') {
         if (!cfg.chave_pix) throw new ErroConector('RECUSADO', 'Falta a chave Pix na configuração da conexão da Efí.')
         const c = await pedir(x, Cobv, {
-          metodo: 'PUT', url: `${pix(x)}/v2/cobv/${e.chave}`, autenticacao: authPix(x),
+          metodo: 'PUT', url: `${pix(x)}/v2/cobv/${e.chave}`,
           json: {
             calendario: { dataDeVencimento: e.vencimento, validadeAposVencimento: cfg.dias_apos_vencimento ?? 60 },
             devedor: { [pj ? 'cnpj' : 'cpf']: e.pagador.documento, nome: e.pagador.nome },
@@ -74,7 +83,7 @@ export const efi: Provedor = {
         return tituloPix(exigir(c, 'a cobrança Pix'))
       }
       const r = await pedir(x, Charge, {
-        metodo: 'POST', url: `${cob(x)}/v1/charge/one-step`, autenticacao: authCob(x),
+        metodo: 'POST', url: `${cob(x)}/v1/charge/one-step`,
         json: {
           items: [{ name: e.descricao.slice(0, 255), value: e.valor_centavos, amount: 1 }],
           metadata: { custom_id: e.chave, ...(cfg.url_notificacao ? { notification_url: cfg.url_notificacao } : {}) },
@@ -93,18 +102,18 @@ export const efi: Provedor = {
     },
     procurar: async (chave, e, x) => {
       if (e.meio === 'boleto') throw new ErroConector('RECUSADO', 'A Efí não confirma por referência se o boleto saiu: confira no painel e resolva a emissão.', { codigo_externo: 'SEM_CONSULTA' })
-      const c = await pedir(x, Cobv, { metodo: 'GET', url: `${pix(x)}/v2/cobv/${chave}`, autenticacao: authPix(x) })
+      const c = await pedir(x, Cobv, { metodo: 'GET', url: `${pix(x)}/v2/cobv/${chave}` })
       return c ? tituloPix(c) : null
     },
     cancelar: async (e, x) => {
-      if (e.meio === 'pix') await pedir(x, Cobv, { metodo: 'PATCH', url: `${pix(x)}/v2/cobv/${encodeURIComponent(e.id_externo)}`, json: { status: 'REMOVIDA_PELO_USUARIO_RECEBEDOR' }, autenticacao: authPix(x) })
-      else await pedir(x, z.looseObject({ code: z.number() }), { metodo: 'PUT', url: `${cob(x)}/v1/charge/${encodeURIComponent(e.id_externo)}/cancel`, autenticacao: authCob(x) })
+      if (e.meio === 'pix') await pedir(x, Cobv, { metodo: 'PATCH', url: `${pix(x)}/v2/cobv/${encodeURIComponent(e.id_externo)}`, json: { status: 'REMOVIDA_PELO_USUARIO_RECEBEDOR' } })
+      else await pedir(x, z.looseObject({ code: z.number() }), { metodo: 'PUT', url: `${cob(x)}/v1/charge/${encodeURIComponent(e.id_externo)}/cancel` })
     },
     avisar: async (e, x) => {
-      if (e.pix) return pedir(x, PixRecebido, { metodo: 'GET', url: `${pix(x)}/v2/pix/${encodeURIComponent(e.pix)}`, autenticacao: authPix(x) })
+      if (e.pix) return pedir(x, PixRecebido, { metodo: 'GET', url: `${pix(x)}/v2/pix/${encodeURIComponent(e.pix)}` })
       if (!e.token) throw new ErroConector('ENTRADA_INVALIDA', 'A Efí confere por token ou por Pix.')
       const caminho = Configuracao.parse(x.configuracao).caminho_notificacao ?? '/v1/notification'
-      return exigir(await pedir(x, Notificacao, { metodo: 'GET', url: `${cob(x)}${caminho}/${encodeURIComponent(e.token)}`, autenticacao: authCob(x) }), 'a notificação')
+      return exigir(await pedir(x, Notificacao, { metodo: 'GET', url: `${cob(x)}${caminho}/${encodeURIComponent(e.token)}` }), 'a notificação')
     },
   }),
   receber: (texto) => {

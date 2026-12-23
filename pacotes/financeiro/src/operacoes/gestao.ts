@@ -131,7 +131,7 @@ export const gestao = {
     if (Object.keys(e.configuracao).some((k) => /senha|secret|token|chave_api|client/i.test(k))) recusar('Segredo não entra aqui: ele mora no cofre.', 'ENTRADA_INVALIDA')
     const hash = e.webhook_segredo_hash ?? antes?.webhook_segredo_hash ?? null
     if (e.situacao === 'ativa') {
-      if (e.ambiente === 'producao' && !p.conferido) recusar(`O adaptador do ${p.conector.nome} ainda não foi conferido por inteiro (roteiro do ensaio em BE-E7B.md): não ativa em produção.`)
+      if (e.ambiente === 'producao' && p.conector.a_confirmar) recusar(`O adaptador do ${p.conector.nome} ainda não foi conferido por inteiro (roteiro do ensaio em BE-E7B.md): não ativa em produção.`)
       if (e.ambiente === 'teste' && !emDemonstracao()) recusar('Conexão de teste não atende cobrança de verdade: aqui só ativa conexão de produção.')
       if (!e.conexao_ref && !antes?.conexao_ref) recusar('Falta a credencial no cofre: conecte antes de ativar.')
       if (p.cabecalho_segredo && !hash) recusar(`O ${p.conector.nome} assina o aviso com um segredo: informe o hash dele antes de ativar.`)

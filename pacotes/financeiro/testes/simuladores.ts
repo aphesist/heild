@@ -1,13 +1,13 @@
 import { z } from 'zod'
-import type { ContextoConector } from '@heild/conectores'
 import { hoje } from '../src/dinheiro.ts'
+import type { HttpLocal } from '../src/portas.ts'
 
 /**
  * Os provedores de mentira, no formato da documentação de cada um (Asaas v3; Efí Cobranças v1 e Pix
  * v2; Inter Cobrança v3, este sem conferência na fonte). O pedido também é conferido: campo a mais
  * ou tipo errado devolve 400, como o provedor faria.
  */
-type Http = ContextoConector['http']
+type Http = HttpLocal
 type Pedido = Parameters<Http>[0]
 const resposta = (status: number, corpo: unknown, cabecalhos: Record<string, string> = {}) => ({ status, cabecalhos: { 'content-type': 'application/json', ...cabecalhos }, corpo: new TextEncoder().encode(JSON.stringify(corpo)) })
 const corpoDe = (p: Pedido) => JSON.parse(typeof p.corpo === 'string' ? p.corpo : new TextDecoder().decode(p.corpo)) as unknown
@@ -39,7 +39,7 @@ export class AsaasSimulado {
     const u = new URL(p.url)
     const rota = `${p.metodo} ${u.pathname.replace('/v3', '')}`
     this.pedidos.push(rota)
-    if (!p.autenticacao?.some((a) => a.forma === 'cabecalho' && a.nome === 'access_token')) return resposta(401, { errors: [{ code: 'invalid_access_token', description: 'A chave de API fornecida é inválida' }] })
+    if (!p.autenticacao.some((a) => a.forma === 'cabecalho' && a.nome === 'access_token')) return resposta(401, { errors: [{ code: 'invalid_access_token', description: 'A chave de API fornecida é inválida' }] })
     if (rota === 'GET /customers') return resposta(200, { object: 'list', hasMore: false, totalCount: 0, limit: 10, offset: 0, data: [...this.clientes.values()].filter((c) => c.cpfCnpj === u.searchParams.get('cpfCnpj')) })
     if (rota === 'POST /customers') {
       const c = z.object({ name: z.string(), cpfCnpj: z.string(), notificationDisabled: z.literal(true) }).strict().parse(corpoDe(p))
@@ -136,8 +136,8 @@ export class EfiSimulado {
 
   http: Http = async (p) => {
     const u = new URL(p.url)
-    if (!p.autenticacao?.some((a) => a.forma === 'oauth2_cliente')) return resposta(401, { error: 'invalid_client' })
-    if (u.hostname.startsWith('pix') && !p.autenticacao?.some((a) => a.forma === 'mtls')) return resposta(401, { error: 'mtls' })
+    if (!p.autenticacao.some((a) => a.forma === 'oauth2_cliente')) return resposta(401, { error: 'invalid_client' })
+    // A de verdade exige também o certificado da conta no host do Pix (mTLS), que o cofre ainda não guarda: `a_confirmar`.
     const rec = /^\/v2\/pix\/(\w+)$/.exec(u.pathname)
     if (rec) return this.recebidos.has(rec[1]!) ? resposta(200, this.recebidos.get(rec[1]!)) : resposta(404, { nome: 'pix_nao_encontrado', mensagem: 'Nenhum Pix encontrado' })
     const cobv = /^\/v2\/cobv\/(\w+)$/.exec(u.pathname)

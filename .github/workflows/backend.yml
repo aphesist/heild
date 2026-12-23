@@ -36,7 +36,7 @@ jobs:
         run: |
           npm ci
           (cd app && npm ci)
-      - name: Typecheck (servidor, processos, integrantes, MCP aberto e o app)
+      - name: Typecheck (servidor, pacotes e o app)
         run: |
           npm run typecheck
           (cd app && npx tsc --noEmit -p tsconfig.app.json)
@@ -54,5 +54,7 @@ jobs:
         run: npm run test:b3
       - name: Testes do Financeiro (E7-B)
         run: npm run test:e7b
+      - name: Testes do cofre, dos conectores e das notas (E4A, com os serviços simulados)
+        run: npm run test:e4a
       - name: Testes do MCP aberto (BE-MCP)
         run: npm run test:mcp

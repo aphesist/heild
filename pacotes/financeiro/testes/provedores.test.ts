@@ -120,7 +120,19 @@ describe('Inter', () => {
   })
 })
 
-it('host fora da lista do conector é recusado', async () => {
-  const porta = portaLocal({ conectores: [{ ...provedores.asaas!.conector, hosts_teste: ['outro.exemplo'] }], http: new AsaasSimulado().http })
-  await expect(porta.chamar({ escritorio_id: 'e', conector: 'cobranca_asaas', capacidade: 'cobranca.emitir', entrada: entrada(), conexao_ref: null, configuracao: {}, ambiente: 'teste' })).rejects.toThrow(/Host fora da lista/)
+it('pedido que a capacidade não declara é recusado, e a credencial não sai', async () => {
+  const asaas = provedores.asaas!.conector
+  const emitir = asaas.capacidades['cobranca.emitir']!
+  const s = new AsaasSimulado()
+  const tentar = (c: typeof asaas, ambiente: 'teste' | 'producao' = 'teste') => portaLocal({ conectores: [c], http: s.http }).chamar({ escritorio_id: 'e', conector: 'cobranca_asaas', capacidade: 'cobranca.emitir', entrada: entrada(), conexao_ref: null, configuracao: {}, ambiente })
+  // Os pedidos de produção não servem para a conexão de teste, nem os de teste para a de produção.
+  const so = (host: string) => ({ ...asaas, capacidades: { ...asaas.capacidades, 'cobranca.emitir': { ...emitir, pedidos: emitir.pedidos!.filter((q) => q.url.includes(host)) } } })
+  await expect(tentar(so('//api.asaas.com'))).rejects.toThrow(/não está entre os desta capacidade/)
+  await expect(tentar(so('//api-sandbox.asaas.com'), 'producao')).rejects.toThrow(/não está entre os desta capacidade/)
+  expect(s.pedidos).toEqual([])
+  await tentar(so('//api-sandbox.asaas.com'))
+  expect(s.pedidos).toContain('POST /payments')
+})
+it('quem ainda depende de ensaio diz o que falta', () => {
+  expect(Object.fromEntries(Object.entries(provedores).map(([k, p]) => [k, p.conector.a_confirmar === null]))).toEqual({ asaas: true, efi: false, inter: false })
 })

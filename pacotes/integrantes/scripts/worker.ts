@@ -3,33 +3,31 @@
  * Contábil e a fila do Assistente (`assistente.rotear`, o roteamento com modelo). É ele que roda
  * junto com a API da B1, que agora expõe as operações de processo de todos os setores.
  *
- * Uso: npm run worker -w @heild/integrantes   (DATABASE_URL padrão: o banco `heild` da API local)
- * Com o modelo real: HEILD_IA_FORNECEDOR=anthropic HEILD_DOLAR_REAIS=... ANTHROPIC_API_KEY=... npm run worker -w @heild/integrantes
+ * Uso: HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes   (DATABASE_URL padrão: o banco `heild` da API local)
+ * Fora da máquina de desenvolvimento: HEILD_CARTAO_CHAVE_PUBLICA no lugar de HEILD_WORKER_LOCAL (sem ela não sobe).
+ * Com o modelo real: HEILD_IA_FORNECEDOR=anthropic HEILD_DOLAR_REAIS=... ANTHROPIC_API_KEY=... HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes
  */
 import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
-import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
-import { extensaoFinanceiro } from '@heild/financeiro'
+import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente, seloDoWorker } from '@heild/processos'
 // O cartão de aprovação só nasce pelo executor, que é do servidor.
 import { encaixarFila } from '../../../servidor/src/b2.ts'
-import { cartoesDoSistema } from '../../../servidor/src/cartoes-do-sistema.ts'
-import { config, exigirSegredos, foraDoLocal, modoDemonstracao } from '../../../servidor/src/config.ts'
+import { financeiroDoWorker } from '../../../servidor/src/cartoes-do-sistema.ts'
 import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '../src/index.ts'
 
 const url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild'
-// A mesma exigência da API: com o banco em outra máquina, `HEILD_DEMONSTRACAO` tem de estar escrita (0 ou 1).
-const ambiente = { ...process.env, HEILD_PG_URL_ADMIN: url }
-// E o segredo próprio dos cartões: a régua assina aqui o cartão que a API confere, e o segredo tem de ser o mesmo.
-exigirSegredos({ demonstracao: modoDemonstracao(ambiente), foraDoLocal: foraDoLocal(ambiente), segredoCartao: config.segredoCartao })
+// Primeiro a chave que confere a decisão dos cartões, depois o segredo com que a régua assina os que pede.
+const selo = seloDoWorker(url)
+const financeiro = financeiroDoWorker(url)
 const real = fornecedorDoAmbiente()
 const p = await criarProcessos({
   url,
   modo: 'worker',
+  selo,
   fornecedor: real?.fornecedor ?? new FornecedorDemonstracao(),
   // Os contratos que o portão liberou para o Haiku (src/modelos.ts).
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
   procedimentos: procedimentosDosIntegrantes,
-  // E7-B: as portas (conectores e notas) entram aqui quando a E4-A ligar a execução.
-  extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), extensaoFinanceiro({ conectores: null, notas: null, cartoes: cartoesDoSistema('Financeiro') })],
+  extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), financeiro],
 })
 encaixarFila(p)
 await p.iniciarWorkers()

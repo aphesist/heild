@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { ErroConector, type ContextoConector, type DefinicaoConector, type PedidoChamada, type RespostaChamada } from '@heild/conectores'
+import { acharPedido } from '@heild/cofre'
+import type { Autenticacao, PedidoHttps, RespostaHttps } from '@heild/cofre/contrato'
+import { ErroConector, politicaDe, type ContextoConector, type DefinicaoConector, type PedidoChamada, type RespostaChamada } from '@heild/conectores'
 import type { Tx } from '@heild/processos'
 import type { NomeEscrita } from './entradas.ts'
 
@@ -7,7 +9,7 @@ import type { NomeEscrita } from './entradas.ts'
  * As duas portas para fora. O Financeiro nunca fala HTTP: pede uma capacidade.
  *
  * `PortaConectores` é a execução da E4-A (credencial do cofre, retentativa, ritmo, eventos). O
- * contrato dela já existe; a execução, ainda não. Sem porta ligada, a emissão fica pendente e a tela
+ * contrato e a execução são os do pacote de conectores. Sem porta ligada, a emissão fica pendente e a tela
  * mostra que falta a conexão: nada finge que saiu.
  */
 export interface PortaConectores {
@@ -54,10 +56,12 @@ export interface PortaNotas {
 
 /**
  * Execução mínima para desenvolvimento e teste, com a rede trocada por um simulador. Não é a da
- * E4-A: sem cofre, sem ritmo, sem fila morta. Respeita o que importa aqui: host da lista, entrada e
- * saída pelo esquema.
+ * E4-A: sem cofre, sem ritmo, sem fila morta, e sem esperar o ensaio de quem tem `a_confirmar`.
+ * Respeita o que importa aqui: entrada e saída pelo esquema, e só os pedidos que a capacidade declara,
+ * conferidos pela mesma regra do cofre. O simulador recebe a autenticação que o cofre poria.
  */
-export function portaLocal(o: { conectores: DefinicaoConector[]; http: ContextoConector['http']; agora?: () => Date }): PortaConectores {
+export type HttpLocal = (p: PedidoHttps & { autenticacao: Autenticacao[] }) => Promise<RespostaHttps>
+export function portaLocal(o: { conectores: DefinicaoConector[]; http: HttpLocal; agora?: () => Date }): PortaConectores {
   const porId = new Map(o.conectores.map((c) => [c.id, c]))
   return {
     async chamar(p) {
@@ -66,23 +70,19 @@ export function portaLocal(o: { conectores: DefinicaoConector[]; http: ContextoC
       if (!c || !cap || cap.tipo === 'captura') throw new ErroConector('CONECTOR_DESCONHECIDO', `${p.conector}.${p.capacidade} não existe.`)
       const e = cap.entrada.safeParse(p.entrada)
       if (!e.success) throw new ErroConector('ENTRADA_INVALIDA', e.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
-      const hosts = new Set(p.ambiente === 'teste' ? (c.hosts_teste ?? []) : c.hosts)
+      const politica = politicaDe(c)
       const execucao_id = `cx${randomUUID()}`
       const x: ContextoConector = {
         escritorio_id: p.escritorio_id, conexao_id: p.conexao_ref ?? 'local', execucao_id, cliente: null, configuracao: p.configuracao, ambiente: p.ambiente, sinal: AbortSignal.timeout(cap.tempo_ms ?? 60_000), agora: o.agora ?? (() => new Date()),
-        http: (r) => {
-          const u = new URL(r.url)
-          if (u.protocol !== 'https:' || !hosts.has(u.hostname)) throw new ErroConector('RECUSADO', `Host fora da lista do conector: ${u.hostname}`)
-          return o.http(r)
-        },
-        // Campo que o contrato ganha no branch da E4-A: assim compila antes e depois da junção.
-        ...{ titular: null },
-        assinarXml: () => Promise.reject(new ErroConector('CREDENCIAL', 'Sem cofre na execução local.')),
+        // Fora dos pedidos declarados, o cofre recusa e a credencial não sai.
+        http: async (r) => o.http({ ...r, autenticacao: acharPedido(politica, politica.capacidades[p.capacidade]!, r, p.ambiente).autenticacao }),
+        titular: null,
+        assinarEventoNfe: () => Promise.reject(new ErroConector('CREDENCIAL', 'Sem cofre na execução local.')),
       }
       const bruto: unknown = cap.tipo === 'envio' ? await cap.executar(e.data as never, { ...x, chave: cap.chave(e.data as never) }) : await cap.executar(e.data as never, x)
       const s = cap.saida.safeParse(bruto)
       if (!s.success) throw new ErroConector('ESQUEMA_EXTERNO', 'Saída fora do esquema da capacidade.')
-      return { dados: s.data, cache: false, repetido: false, custo_centavos: 0, execucao_id }
+      return { dados: s.data, cache: false, obtido_em: x.agora(), vencido: null, repetido: false, custo_centavos: 0, execucao_id }
     },
   }
 }
