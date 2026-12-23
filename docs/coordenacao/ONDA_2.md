@@ -116,3 +116,14 @@ O que as trilhas descobriram e que não é de nenhuma delas. A coordenação faz
 | 23/12 | Revisões independentes (#66, #67, #68, #62) | Defeito de raiz comum a quatro PRs: tabela nova nascia aberta na sincronização e na porta genérica de escrita. Padrão fechado, com declaração obrigatória por tabela e teste; entra primeiro no `backend`, pelo PR da BE-SYNC | `app/src/nucleo/permissoes/leitura.ts`, `app/src/nucleo/banco/traducao.ts`, `servidor/src/executor` | com a BE-SYNC |
 | 23/12 | Coordenação | **Limite diário de publicações da Vercel estourado** (100 em 6 horas): cada push em qualquer branch criava uma publicação de prévia. O `vercel.json` na raiz passa a publicar só o `wireframe` (`main`, `backend`, `be-*`, `wf-*` e `ext-*` não publicam). Enquanto o limite não zera (24 horas), a demonstração não recebe versão nova. O "Vercel=failure" que aparece nos commits não é o CI | `vercel.json` em `main`, `backend` e `wireframe` | feito no `main`; nos outros dois na próxima integração |
 
+## 6. Anotações para a passada de beleza
+
+O que a coordenação viu nos prints ao conferir os PRs de tela e que não trava a integração.
+
+| Data | Onde | O que |
+| --- | --- | --- |
+| 23/12 | Cabeçalho de módulo, modo escuro (visto em CRM › Números) | O título da página fica mais apagado que o subtítulo logo abaixo; a hierarquia se inverte. No claro está certo |
+| 23/12 | Cabeçalho de módulo, 390 (CRM › Números) | O botão de ação ("Conectar número") fica ao lado do subtítulo e o espreme em três linhas; no celular o botão cabe melhor abaixo, na largura do conteúdo |
+| 23/12 | CRM › Números, 1440 | Com um cartão à esquerda e dois à direita sobra um vão sob o cartão da esquerda; avaliar a ordem (o número compartilhado em largura inteira, os de setor abaixo) |
+| 23/12 | CRM › Números | Treze abas de configuração em duas linhas; avaliar agrupar (atendimento, mensagens, canal) |
+
