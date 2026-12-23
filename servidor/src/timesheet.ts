@@ -158,6 +158,8 @@ export async function sessaoDaExtensao(sql: Sql, req: FastifyRequest, nome: stri
     const d = await lerAcesso(bruto, exigirSegredo())
     if (!d) throw new ErroApi('SESSAO_INVALIDA')
     if (!DA_EXTENSAO.has(nome)) throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'O token da extensão não vale para esta ferramenta.' })
+    // As de outras trilhas não levam a versão no corpo: a mínima é conferida aqui, pelo cabeçalho.
+    if (nome.startsWith('documento.')) exigirVersao(req.headers['x-heild-extensao-versao'])
     const espera = consumir(`dsp:${d.dispositivo_id}`, { porMinuto: 30 }) ?? (nome === 'extensao.pulso' ? consumir(`pulso:${d.dispositivo_id}`, LIMITE_PULSO) : null)
     if (espera) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: espera } })
     // Revogado vale na chamada seguinte, mesmo com o token de acesso no prazo. Desvincular é a

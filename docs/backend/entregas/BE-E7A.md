@@ -40,7 +40,7 @@ cd servidor && npx tsx --tsconfig tsconfig.json ../pacotes/timesheet/scripts/vol
 
 Testes do Timesheet: `servidor/test/timesheet-derivacao.test.ts` (repetição, evento fora de ordem, virada de dia no fuso, competência fechada, reconstrução), `timesheet-api.test.ts` (papéis, contestação, vazamento entre escritórios e do custo-hora, fechamento, relatórios) e `timesheet-extensao.test.ts` (vínculo, pulso, lote, giro do token, desvincular, captura).
 
-A extensão rodou os testes de ponta a ponta dela contra o commit `5c62fc0`; o que veio depois (giro, desvincular, lote, captura) ainda não foi rodado por ela.
+A extensão rodou os testes de ponta a ponta dela contra o commit `8adfdaf` (giro, desvincular, inscrição estadual, captura na configuração e CNPJ alfanumérico).
 
 ### Volume (`EXPLAIN ANALYZE`, Postgres local, papel `api_executor`, com RLS)
 
@@ -57,7 +57,7 @@ As consultas de sessão, evento e sinal usam índice nos dois volumes. A mediç�
 
 ## O que o adaptador `api` da tela precisa chamar
 
-Em `app/`, além da migração, só há duas coisas: a entrada `timesheet.lancar` no catálogo de permissões e a regra do CNPJ (`app/src/nucleo/cnpj.ts`, commit da coordenação, PR #61). Todas as chamadas são `POST /v1/ferramentas/{nome}`; os esquemas estão em `GET /v1/ferramentas` e `servidor/contratos/`.
+Em `app/`, além da migração, só há a entrada `timesheet.lancar` no catálogo de permissões. Todas as chamadas são `POST /v1/ferramentas/{nome}`; os esquemas estão em `GET /v1/ferramentas` e `servidor/contratos/`.
 
 | Na tela (repositório ou serviço) | Chamar |
 | --- | --- |
@@ -109,8 +109,8 @@ Em `app/`, além da migração, só há duas coisas: a entrada `timesheet.lancar
 ## O que falta
 
 - **Tela:** adaptador `api` (tabela acima) e a página `extensao/vincular`.
-- **`documento.preparar_envio` e `documento.registrar` com o token do dispositivo** (BE-E2): o escopo já os lista e `sessaoDaExtensao` está exportada em `servidor/src/timesheet.ts`; as rotas deles precisam chamá-la. Sem isso, a captura de downloads não sobe arquivo.
+- **Ligar a captura de downloads à BE-E2** (`be-e2-arquivos`, commit `621db90`): quem entrar por último no `backend` acrescenta, no começo de `registrarRotasDoTimesheet`, `ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })`. O lado dela exige captura ligada e ciência aceita; o daqui já aceita o token nesses dois nomes e confere a versão mínima. Sem essa linha, a captura não sobe arquivo.
+- **Seletores e rótulos de identificação nos portais:** a lista vai sem eles; a extensão identifica o cliente por URL e título (e pelos rótulos que ela embute). Preenchem-se no piloto, olhando os portais de verdade, e então a lista passa a mandá-los.
 - **Inscrição estadual:** o pulso resolve por `cliente.extras.inscricao_estadual` (ou `inscricoes_estaduais`), mas nenhuma tela ou ferramenta grava esse campo ainda. Proposta: o cadastro do cliente passa a gravá-lo.
-- **Rodar a extensão contra este servidor** (giro, desvincular, lote e captura).
 - **Sistema contábil:** `core.conectar` só registra a configuração; a leitura de tarefas é do conector (BE-E4A).
 - **Nuvem:** aplicar a migração e definir `HEILD_SEGREDO_EXTENSAO` no HEILD-BACKEND.
