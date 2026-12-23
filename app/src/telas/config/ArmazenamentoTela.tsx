@@ -185,7 +185,7 @@ export function ArmazenamentoTela() {
                     desabilitado={!pode}
                     config={{ tipo: 'escolha', opcoes: pastasDeDestino.map((p) => ({ valor: p, rotulo: p })), outra: false }}
                     onMudar={(v) => setDestinos((xs) => xs.map((x, k) => (k === i ? { ...x, pasta: v } : x)))}
-                    className="min-w-0 break-all"
+                    className="min-w-0 wrap-anywhere"
                   />
                 </span>
               </li>

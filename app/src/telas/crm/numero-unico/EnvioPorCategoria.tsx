@@ -33,7 +33,7 @@ export function LinhaCategoriaEnvio({ categoria: c, modo, onMudar, desabilitado,
           {exemplo?.texto ?? (textoDoEnvio(args) || c.modelo)}
           {anexo && (
             <span className="mt-0.5 flex items-center gap-1">
-              <PaperclipIcon className="size-3.5 shrink-0" aria-label="Anexo" /> <span className="min-w-0 break-all">{anexo}</span>
+              <PaperclipIcon className="size-3.5 shrink-0" aria-label="Anexo" /> <span className="min-w-0 wrap-anywhere">{anexo}</span>
             </span>
           )}
         </p>

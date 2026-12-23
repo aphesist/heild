@@ -260,7 +260,7 @@ export function TemaTela() {
                     </span>
                     {!dominios[k].ok && (
                       <span className="mt-1.5 flex flex-col items-start gap-1.5">
-                        <code className="bg-sunken/60 rounded-md px-3 py-1.5 text-xs break-all">
+                        <code className="bg-sunken/60 rounded-md px-3 py-1.5 text-xs wrap-anywhere">
                           {dominios[k].host.split('.')[0]} CNAME {k}.plataforma-contabil.com.br
                         </code>
                         <Button type="button" size="sm" variant="outline" className="rounded-full" disabled={verificando === k} onClick={() => verificarDns(k)}>
@@ -297,7 +297,7 @@ export function TemaTela() {
                   ) : (
                     <span className="mt-1.5 flex flex-col items-start gap-1.5">
                       {['SPF  TXT  v=spf1 include:mail.plataforma-contabil.com.br ~all', 'DKIM CNAME pc._domainkey → dkim.plataforma-contabil.com.br'].map((x) => (
-                        <code key={x} className="bg-sunken/60 rounded-md px-3 py-1.5 text-xs break-all">
+                        <code key={x} className="bg-sunken/60 rounded-md px-3 py-1.5 text-xs wrap-anywhere">
                           {x}
                         </code>
                       ))}
@@ -403,8 +403,8 @@ export function TemaTela() {
               <ul className="divide-border/70 flex flex-col divide-y">
                 {modelos.map((m) => (
                   <li key={m.chave} className="flex flex-col py-2">
-                    <span className="flex items-center gap-2 text-sm">
-                      <code>{m.chave}</code> <span className="text-muted-foreground text-xs">{m.grupo}</span>
+                    <span className="flex flex-wrap items-center gap-x-2 text-sm">
+                      <code className="max-w-full shrink-0">{m.chave}</code> <span className="text-muted-foreground min-w-0 text-xs">{m.grupo}</span>
                     </span>
                     <span className="text-muted-foreground text-xs">
                       <ValorEditavel rotulo={`Texto de ${m.chave}`} valor={m.texto} config={{ tipo: 'texto', multilinha: true, validar: exigeTexto }} onMudar={(v) => setModelos((xs) => xs.map((x) => (x.chave === m.chave ? { ...x, texto: v } : x)))} />

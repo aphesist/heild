@@ -22,7 +22,7 @@ export function PreviaEnvio({ args, className }: { args: ArgumentosEnvio; classN
         <p className="min-w-0 break-words whitespace-pre-wrap">{textoDoEnvio(args)}</p>
         {anexo && (
           <span className="flex min-w-0 items-center gap-1.5 text-xs">
-            <PaperclipIcon className="size-3.5 shrink-0" aria-label="Anexo" /> <span className="min-w-0 break-all">{anexo}</span>
+            <PaperclipIcon className="size-3.5 shrink-0" aria-label="Anexo" /> <span className="min-w-0 wrap-anywhere">{anexo}</span>
           </span>
         )}
       </div>

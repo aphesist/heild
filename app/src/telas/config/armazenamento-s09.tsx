@@ -104,7 +104,7 @@ export function BlocoManutencao() {
               <span className="min-w-0 flex-1 basis-60 text-sm">
                 <span className="flex flex-wrap items-center gap-1.5">
                   <Badge variant="outline">{rotuloTipo[i.tipo]}</Badge>
-                  <span className="break-all">{i.pasta}</span>
+                  <span className="min-w-0 wrap-anywhere">{i.pasta}</span>
                 </span>
                 <span className="text-muted-foreground block text-xs">{i.detalhe}</span>
               </span>

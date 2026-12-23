@@ -216,7 +216,7 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                         <span className="min-w-0 flex-1 basis-64">
                           <span className="flex flex-wrap items-center gap-1.5 text-sm">
                             <Badge variant="outline">{rotuloTipoAchado[a.tipo]}</Badge>
-                            {veNomes || !a.cliente_id ? <span className="font-medium break-all">{a.pasta}</span> : <span className="text-muted-foreground flex items-center gap-1"><EyeSlashIcon className="size-3.5" /> nome oculto (só o Administrador vê)</span>}
+                            {veNomes || !a.cliente_id ? <span className="font-medium wrap-anywhere">{a.pasta}</span> : <span className="text-muted-foreground flex items-center gap-1"><EyeSlashIcon className="size-3.5" /> nome oculto (só o Administrador vê)</span>}
                           </span>
                           <span className="block text-xs">Sugestão: {veNomes || !a.cliente_id ? a.sugestao : 'ligar a um cliente'}</span>
                           <span className="text-muted-foreground block text-xs">

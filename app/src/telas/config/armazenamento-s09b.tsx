@@ -358,7 +358,7 @@ export function CartaoAgente({ agenteId, onRevogado }: { agenteId: string; onRev
             if (!pastas.length) throw new Error('O agente precisa de pelo menos uma pasta; para parar de ler, revogue o dispositivo.')
             setAgentes((xs) => xs.map((x) => (x.id === a.id ? { ...x, pastas } : x)))
           }}
-          className="min-w-0 font-mono break-all"
+          className="min-w-0 font-mono wrap-anywhere"
         />
       </span>
       {!revogado && (
