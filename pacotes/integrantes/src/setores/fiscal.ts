@@ -59,13 +59,15 @@ const mesmaGuia = (tx: Tx, p: { tributo: string; competencia: string }) => {
 }
 /**
  * Há outra guia, mais nova, do mesmo cliente, tributo e competência? A retificadora pode chegar solta,
- * sem dizer qual substitui. `competencia` é `aaaa-mm`.
+ * sem dizer qual substitui. Nulo se não há; senão, a frase para a equipe, com o nome dela e, se o valor é o
+ * mesmo, a saída: arquivar a repetida. `competencia` é `aaaa-mm`.
  */
-export async function haGuiaMaisNova(tx: Tx, p: { documento_id: string; cliente_id: string; tributo: string; competencia: string }): Promise<boolean> {
-  const l = await tx`
-    select 1 from documento n join documento d on d.id = ${p.documento_id} and d.escritorio_id = n.escritorio_id
-    where n.cliente_id = ${p.cliente_id} and n.tipo = 'guia' and n.arquivado_em is null and n.id <> d.id and n.criado_em > d.criado_em and ${mesmaGuia(tx, p)} limit 1`
-  return l.length > 0
+export async function guiaMaisNova(tx: Tx, p: { documento_id: string; cliente_id: string; tributo: string; competencia: string }): Promise<string | null> {
+  const [n] = await tx`
+    select n.nome_arquivo, n.metadados->'valor_centavos' = d.metadados->'valor_centavos' as igual from documento n join documento d on d.id = ${p.documento_id} and d.escritorio_id = n.escritorio_id
+    where n.cliente_id = ${p.cliente_id} and n.tipo = 'guia' and n.arquivado_em is null and n.id <> d.id and n.criado_em > d.criado_em and ${mesmaGuia(tx, p)} order by n.criado_em desc, n.id limit 1`
+  if (!n) return null
+  return `Há uma guia mais nova de ${p.tributo} em ${p.competencia.split('-').reverse().join('/')}: “${n.nome_arquivo}”${n.igual ? ', do mesmo valor. Se for repetida, basta arquivá-la e seguir com esta; se não for, esta não vale mais.' : '.'}`
 }
 
 /**
@@ -80,7 +82,8 @@ export async function lerGuia(tx: Tx, p: { documento_id: string; cliente_id: str
   if (!d) return 'A guia foi arquivada ou não é mais deste cliente.'
   if (d.cliente_arquivado) return 'O cliente foi arquivado.'
   if (d.trocada) return 'Há uma versão mais nova desta guia.'
-  if (await haGuiaMaisNova(tx, p)) return `Há uma guia mais nova de ${p.tributo} em ${p.competencia.split('-').reverse().join('/')}.`
+  const nova = await guiaMaisNova(tx, p)
+  if (nova) return nova
   const m = (d.metadados ?? {}) as MetadadosDaGuia
   if (typeof m.valor_centavos !== 'number' || m.apuracao?.[p.tributo]?.[p.competencia] !== m.valor_centavos) return `O valor da guia não é o da apuração de ${p.tributo} em ${p.competencia.split('-').reverse().join('/')}.`
   return { valores: { tributo: p.tributo, competencia: p.competencia.split('-').reverse().join('/'), valor: reais(m.valor_centavos) }, guia: comoEstava(m, d.visivel_ao_cliente === true) }

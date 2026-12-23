@@ -145,6 +145,21 @@ describe('B4. a retificadora que chega solta', () => {
     expect(textos(f.de)).toEqual([])
     expect(await erros(f.c)).toEqual(['DADO_MUDOU'])
   })
+  it('a repetida também barra: a mensagem diz qual é, e basta arquivá-la', async () => {
+    const g = await guiaNoCartao()
+    const repetida = await guiaLiberada(m, sql, g.c, DAS)
+    await sql`update documento set nome_arquivo = 'das-copia.pdf' where id = ${repetida}`
+    await expect(decidirDoMotor(g.c, 'u-fiscal', g.ex.cartao_id!)).rejects.toThrow('“das-copia.pdf”, do mesmo valor. Se for repetida, basta arquivá-la')
+    await sql`update documento set arquivado_em = now() where id = ${repetida}`
+    await decidirDoMotor(g.c, 'u-fiscal', g.ex.cartao_id!)
+    await fim(g.c, g.ex.id)
+    await drenar(m, g.c.esc, g.c.id)
+    expect(textos(g.de)).toHaveLength(1)
+    // De outro valor, é retificadora: a mensagem não sugere arquivar.
+    const h = await guiaNoCartao()
+    await retificadora(h)
+    await expect(decidirDoMotor(h.c, 'u-fiscal', h.ex.cartao_id!)).rejects.not.toThrow('basta arquivá-la')
+  })
   it('a guia de outro tributo, de outro mês, de outro cliente ou mais velha não atrapalha', async () => {
     const g = await guiaNaFila()
     await guiaLiberada(m, sql, g.c, { valor_centavos: 1, apuracao: { ISS: { '2026-10': 1 } } })
@@ -225,6 +240,8 @@ describe('B5. a falha depois de aprovar chega a quem aprovou, e a guia volta a p
     const g = await guiaNaFila()
     const falha = (codigo: string) => comEscritorio(sql, g.c.esc, (tx) => avisarFalha(m.d, tx, g.mensagem_id, { codigo, mensagem: 'Não deu.' }))
     await falha('AMBIGUO')
+    // Quem aprovou é avisado, sem o convite a conferir de novo.
+    expect((await avisos(g.c, 'u-fiscal')).map((x) => x.corpo)).toEqual(['Não deu.'])
     expect(await envioDa(g)).toMatchObject({ enviada: true })
     await falha('INDISPONIVEL')
     expect(await envioDa(g)).toMatchObject({ enviada: false })

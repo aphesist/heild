@@ -79,7 +79,7 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 366 de 366, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 367 de 367 (366 em três rodadas seguidas; a última mudança, numa) |
 | API (`npm test`) | 274 de 274, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 38 de 38 |
 | Integrantes (`test:b3`) | 178 de 178 |
@@ -405,7 +405,7 @@ Testes em `pacotes/crm/testes/oitava-revisao.test.ts`, com o motor, o cartão e 
 | B1. Pedido composto com cortesia no meio recebia resposta automática | A trava junta os espaços depois de tirar o "por favor" ou o "desde já". As duas frases do achado estão em `setima-revisao.test.ts`. |
 | B2. Cliente arquivado ainda recebia | A leitura da guia e a do registro recusam o cliente arquivado, ao pedir, ao aprovar e na saída (`CLIENTE_ARQUIVADO`). |
 | B3. O nome interno do modelo ia no assunto do e-mail | `modelo_mensagem` ganhou `assunto`: uma linha, sem variável, com a mesma trava do texto, e congelado no cartão. Sem ele, vai um assunto fixo da categoria. |
-| B4. Retificadora solta não invalidava a guia antiga | A guia não sai se houver outra mais nova do mesmo cliente, tributo e competência, com ou sem código de receita. Vale também quando as duas têm o mesmo valor: basta arquivar a repetida. |
+| B4. Retificadora solta não invalidava a guia antiga | A guia não sai se houver outra mais nova do mesmo cliente, tributo e competência, com ou sem código de receita. Vale também quando as duas têm o mesmo valor: a mensagem à equipe diz qual é a repetida e que basta arquivá-la. |
 | B5. Falha depois de aprovar deixava a equipe sem caminho | Quem aprovou recebe um aviso que diz o que mudou, nos dois casos: a guia muda antes do efeito (aviso do motor, para todo procedimento) ou com a mensagem na fila. Neste, o responsável da conversa também recebe. O documento volta a poder ser conferido. |
 | B6. Texto invisível ou com chave passava | O texto do cartão precisa de ao menos uma letra ou número e não aceita campo entre chaves. A base de perguntas segue a mesma regra. |
 | B7. `fila_do_anterior` mostrava conversa que a pessoa não lê | Só vem o que ela lê. O resto vira número, em `fila_do_anterior_oculta`. |

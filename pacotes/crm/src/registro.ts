@@ -1,5 +1,5 @@
 import { ErroRegra, type Tx } from '@heild/processos'
-import { CategoriaEnvio, dadosDaGuia, documentoLiberado, guiaMudou, haGuiaMaisNova, lerGuia, VARIAVEIS_DO_SISTEMA, type GuiaLida } from '@heild/integrantes'
+import { CategoriaEnvio, dadosDaGuia, documentoLiberado, guiaMudou, guiaMaisNova, lerGuia, VARIAVEIS_DO_SISTEMA, type GuiaLida } from '@heild/integrantes'
 import { lerEscritorio } from './canal.ts'
 
 /**
@@ -54,7 +54,8 @@ export async function lerDoRegistro(tx: Tx, p: { categoria: CategoriaEnvio; id: 
   }
   if (!servem[p.categoria]) throw nao('Este registro não serve a esta categoria: confira a situação dele e se o cliente já pode vê-lo.')
   const guia = tipo === 'documento' && r.tipo === 'guia' ? dadosDaGuia(r.metadados) : null
-  if (guia && !recebido && (await haGuiaMaisNova(tx, { documento_id: p.id, cliente_id: p.cliente_id, tributo: guia.tributo, competencia: guia.competencia.split('/').reverse().join('-') }))) throw nao(`Há uma guia mais nova de ${guia.tributo} em ${guia.competencia}.`)
+  const nova = guia && !recebido ? await guiaMaisNova(tx, { documento_id: p.id, cliente_id: p.cliente_id, tributo: guia.tributo, competencia: guia.competencia.split('/').reverse().join('-') }) : null
+  if (nova) throw nao(nova)
   if (p.fonte === 'guia') {
     const valores = guia
     if (!valores) throw nao('A guia não tem o código de receita, ou o valor dela não é o da apuração.')
