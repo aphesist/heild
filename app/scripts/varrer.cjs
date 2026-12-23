@@ -65,7 +65,8 @@ const filtro = new RegExp(process.argv[2] || '.')
       // Volta à rota limpa quando o clique abriu algo ou saiu dela.
       if (p.url() !== antes.url || (await p.locator('[role=dialog], [role=menu], [data-radix-popper-content-wrapper]').count())) await ir()
     }
-    console.log(`varrida ${rota} (${total} botões)`)
+    const daqui = mortos.filter((m) => m.startsWith(`${rota}:`))
+    console.log(`varrida ${rota} (${total} botões)${daqui.length ? `, sem efeito:\n  ${daqui.join('\n  ')}` : ''}`)
   }
   console.log(mortos.length ? `\nSEM EFEITO (${mortos.length}):\n${mortos.join('\n')}` : '\nNenhum botão sem efeito.')
   console.log('erros', JSON.stringify([...new Set(erros)].slice(0, 5)))
