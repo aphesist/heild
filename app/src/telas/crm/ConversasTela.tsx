@@ -1,5 +1,6 @@
+import type { ContatoCliente } from '@/ambiente/clientes'
 import { mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
-import { AvisoRemetente, confirmarRemetente, semConfirmacao, SeloRemetente, TRAVA_REMETENTE } from './remetente'
+import { AvisoRemetente, confirmarRemetente, contatoAOferecer, GavetaContato, OfertaContato, pedidoDeConfirmacao, pendenciaDe, porQueTravou, SeloRemetente, TRAVA_REMETENTE } from './remetente'
 import {
   ArrowBendUpRightIcon,
   ChatsCircleIcon,
@@ -302,7 +303,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                       <span className={cn('min-w-0 truncate', !c.responsavel && !c.no_fluxo && c.status !== 'resolvida' && 'text-warning-text font-medium')}>{c.responsavel ?? (c.status === 'resolvida' ? '' : c.no_fluxo ? rotuloNoFluxo[c.no_fluxo] : 'sem responsável')}</span>
                       <span className="ml-auto shrink-0">{rotuloStatus[c.status]}</span>
                     </span>
-                    {semConfirmacao(c) && <SeloRemetente />}
+                    {pendenciaDe(c) && <SeloRemetente motivo={pendenciaDe(c)!.motivo} />}
                   </button>
                 </li>
               ))}
@@ -426,20 +427,37 @@ function Conversa({
   const identifica = canal === 'whatsapp' && precisaIdentificar(c, numeros)
   const anterior = conversas.find((x) => x.id === c.conversa_anterior_id)
   const [destinoTransf, setDestinoTransf] = useState<SetorIntegrante | null>(null)
-  // E-mail de endereço não comprovado: nada de documento nem de cadastro até uma pessoa confirmar.
-  const remetentePendente = semConfirmacao(c)
+  // E-mail de quem não se sabe se fala pelo cliente: nada de documento nem de cadastro até uma pessoa confirmar.
+  const pendencia = pendenciaDe(c)
+  const remetentePendente = !!pendencia
   const confirmar = useConfirmar()
   const podeConfirmar = usePode('conversa.confirmar_remetente', { setor_id: c.setor, cliente_id: c.clienteId }) && !somenteLeitura
   const pedirConfirmacao = async () => {
-    const nome = c.pessoa.nome
-    if (!(await confirmar({ titulo: `Foi mesmo ${nome} quem escreveu?`, descricao: `O e-mail veio de ${c.pessoa.contato}. Confira por outro meio: fale com ${nome} por um telefone do cadastro, nunca pelo que veio na mensagem. Vale só para as mensagens que já chegaram e fica registrado com o seu nome.`, acao: 'Conferi: este e-mail é do cliente' }))) return
+    if (!pendencia || !(await confirmar(pedidoDeConfirmacao(pendencia, c.cliente)))) return
+    const outra = pendencia.motivo === 'nao_e_contato'
     onAtualizar((x) => {
-      const y = confirmarRemetente(x, eu, agoraCrm())
-      return { ...y, itens: [...y.itens, marco(`${eu} confirmou o remetente`)] }
+      const y = confirmarRemetente(x, pendencia, eu, agoraCrm())
+      return { ...y, itens: [...y.itens, marco(outra ? `${eu} confirmou que ${pendencia.nome} fala pelo cliente` : `${eu} confirmou o remetente`)] }
     })
-    registrar(`${eu} confirmou que ${c.pessoa.contato} é de ${nome}`, 'conversa.confirmar_remetente', { cliente_id: c.clienteId, setor_id: c.setor })
+    registrar(outra ? `${eu} confirmou que ${pendencia.nome} (${pendencia.contato}) fala por ${c.cliente ?? 'este cliente'}` : `${eu} confirmou que ${pendencia.contato} é de ${pendencia.nome}`, 'conversa.confirmar_remetente', { cliente_id: c.clienteId, setor_id: c.setor })
   }
-  const recusarSemConfirmar = () => lojaConv.toastErro('Confirme o remetente antes: alguém pode estar se passando pelo cliente.')
+  const recusarSemConfirmar = () => lojaConv.toastErro(porQueTravou(pendencia))
+  // Confirmada, a pessoa pode virar contato do cliente: passo à parte, nunca automático.
+  const fichaDoCliente = lojaConv.fichaDe(c.clienteId)
+  const [adicionando, setAdicionando] = useState(false)
+  const podeContato = usePode('cliente.atualizar', { cliente_id: c.clienteId }) && !somenteLeitura
+  const novoContato = !pendencia && podeContato && fichaDoCliente ? contatoAOferecer(c, fichaDoCliente.contatos) : null
+  const adicionarContato = (contato: ContatoCliente) => {
+    if (!fichaDoCliente) return
+    lojaConv.salvarFicha({ ...fichaDoCliente, contatos: [...fichaDoCliente.contatos, contato] })
+    registrar(`${eu} adicionou ${contato.nome} (${contato.email}) aos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
+    setAdicionando(false)
+    lojaConv.toastDesfazer(`${contato.nome} agora é contato do cliente`, () => {
+      const atual = lojaConv.fichaDe(c.clienteId) ?? fichaDoCliente
+      lojaConv.salvarFicha({ ...atual, contatos: atual.contatos.filter((k) => k.email !== contato.email) })
+      registrar(`${eu} desfez: ${contato.nome} saiu dos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
+    })
+  }
   const verNumeros = () => nav.irPara({ modulo: 'crm', aba: 'numeros' })
   const passarPara = (s: SetorIntegrante, op: { manter_numero: boolean; avisar: boolean; motivo: string }) => {
     const id = transferir(lojaConv, lerConversa(c.id) ?? c, s, { quem: eu, ...op })
@@ -806,7 +824,9 @@ function Conversa({
           </div>
         )}
         <FaixaNumero c={c} numero={numero} onVerNumeros={verNumeros} />
-        {remetentePendente && <AvisoRemetente endereco={c.pessoa.contato} onConfirmar={podeConfirmar ? pedirConfirmacao : undefined} />}
+        {pendencia && <AvisoRemetente pendencia={pendencia} onConfirmar={podeConfirmar ? pedirConfirmacao : undefined} />}
+        {novoContato && <OfertaContato pessoa={novoContato} cliente={c.cliente ?? 'este cliente'} onAdicionar={() => setAdicionando(true)} onDispensar={() => onAtualizar((x) => ({ ...x, contatos_dispensados: [...(x.contatos_dispensados ?? []), novoContato.contato] }))} />}
+        {novoContato && adicionando && <GavetaContato pessoa={novoContato} cliente={c.cliente ?? 'Este cliente'} onFechar={() => setAdicionando(false)} onSalvar={adicionarContato} />}
       </header>
 
       {/* Histórico */}
@@ -897,7 +917,8 @@ function Conversa({
               </div>
             </div>
           )}
-          <div ref={fim} />
+          {/* A folga de baixo entra na conta: a última mensagem não fica atrás do botão do chat. */}
+        <div ref={fim} className="scroll-mb-16" />
         </div>
       </AreaRolagem>
 

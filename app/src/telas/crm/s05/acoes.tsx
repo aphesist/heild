@@ -17,6 +17,7 @@ import { useNumeros } from '../numero-unico/canais'
 import { categoriasEnvio, exemploEnvio, modoDe, textoDoEnvio, useEnvio, type ConfigEnvio } from '../numero-unico/envio'
 import { proximoPasso, type CtxTriagem } from '../numero-unico/triagem'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { acharPergunta, lerPerguntas } from '../numero-unico/perguntas'
 import { agoraCrm, hojeCrm, horaDoCrm } from '../numero-unico/relogio'
 
 type Atualizar = (f: (c: ConversaCrm) => ConversaCrm) => void
@@ -319,6 +320,9 @@ function respostaSimulada(falas: string[], perguntas: number, envio: ConfigEnvio
     const modo = modoDe(envio, categoria)
     if (modo !== 'desligado') return { de: 'integrante', texto: textoDoEnvio({ ...exemploEnvio, categoria }), nota: modo === 'cartao' ? 'vai no cartão: uma pessoa aprova antes' : 'no automático: sai sozinha' }
   }
+  const frequente = acharPergunta(falas.at(-1) ?? '', lerPerguntas())
+  const modoFrequente = modoDe(envio, 'resposta_factual')
+  if (frequente && modoFrequente !== 'desligado') return { de: 'integrante', texto: frequente.resposta, nota: modoFrequente === 'cartao' ? 'vai no cartão: uma pessoa aprova antes' : 'no automático: sai sozinha' }
   const passo = proximoPasso(falas, perguntas, ctx)
   return { de: 'integrante', texto: passo.texto, nota: passo.acao === 'perguntar' ? undefined : `passa para ${rotuloSetor[passo.setor]}: ${passo.motivo}`, repassou: passo.acao !== 'perguntar' }
 }

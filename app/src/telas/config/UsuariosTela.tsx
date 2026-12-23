@@ -379,12 +379,13 @@ function Pessoa({ nome, foto, detalhe, quando, selos, onAbrir }: { nome: string;
           )}
           {selos}
         </span>
-        {/* Estreito, são duas linhas; largo, uma. Só o que vem antes da data pode ser cortado. */}
+        {/* Estreito, são duas linhas; largo, uma. Só o que vem antes da data pode ser cortado: a data
+            quebra a linha, sem passar por cima do que está ao lado. */}
         <span className="text-muted-foreground flex min-w-0 flex-col text-xs @md:flex-row @md:gap-x-1">
           <span className="min-w-0 truncate" title={detalhe}>
             {detalhe}
           </span>
-          {quando && <span className="@md:shrink-0 @md:before:mr-1 @md:before:content-['·']">{quando}</span>}
+          {quando && <span className="min-w-0 [overflow-wrap:anywhere] @md:max-w-3/5 @md:shrink-0 @md:before:mr-1 @md:before:content-['·']">{quando}</span>}
         </span>
       </span>
     </span>

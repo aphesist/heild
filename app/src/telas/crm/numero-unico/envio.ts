@@ -1,6 +1,7 @@
 import { usePersistente } from '@/ambiente/loja'
 import type { ArgumentoCartao } from '@/dados/tipos'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { lerPerguntas, perguntaAprovada } from './perguntas'
 
 /**
  * Envio ao cliente por categoria (04, A.11; 02, adendo "Envio ao cliente"):
@@ -26,17 +27,6 @@ export interface CategoriaEnvio {
   /** Quando o que se manda é outro documento, não uma guia. */
   comDocumento?: { modelo: string; anexo: string }
 }
-
-/**
- * Perguntas frequentes: a resposta é o texto fixo e aprovado da base do setor,
- * sem dado do cliente. Se a resposta depende de dado dele, vale outra categoria.
- */
-export const perguntasFrequentes: { id: string; pergunta: string; resposta: string; reconhece: RegExp }[] = [
-  { id: 'segunda_via_boleto', pergunta: 'Como pego a segunda via do boleto de honorários?', resposta: 'A segunda via do boleto de honorários fica no app, em Financeiro › Boletos. Se preferir, respondemos com o PDF por aqui.', reconhece: /boleto.{0,30}(honor[áa]rio|mensalidade|contabilidade)|segunda via do boleto/i },
-  { id: 'prazo_guias', pergunta: 'Quando recebo as guias do mês?', resposta: 'As guias do mês são enviadas até o dia 10, pelo app e por aqui. Avisamos se alguma depender de documento seu.', reconhece: /quando.{0,25}(receb|chega|mandam).{0,25}guia/i },
-  { id: 'enviar_documentos', pergunta: 'Como envio os documentos do mês?', resposta: 'Os documentos do mês podem ser enviados pelo app, em Arquivos › Enviar, ou respondendo esta conversa com os arquivos.', reconhece: /(como|por onde).{0,20}(envio|mando|enviar|mandar).{0,30}(documento|nota|extrato)/i },
-  { id: 'certidao_negativa', pergunta: 'Como consigo uma certidão negativa?', resposta: 'Pedimos a certidão negativa para você. Ela fica no app, em Arquivos › Certidões, assim que for emitida.', reconhece: /certid[ãa]o|\bcnd\b/i },
-]
 
 export const categoriasEnvio: CategoriaEnvio[] = [
   { id: 'guia_emitida', grupo: 'aviso', nome: 'Guia emitida', quando: 'a guia do cliente fica pronta', setor: 'fiscal', modelo: 'Oi, {nome}! A sua guia de {guia} de {competencia} está pronta: {valor}, vence em {vencimento}. Segue em anexo.', anexo: '{guia} {competencia}.pdf' },
@@ -82,7 +72,8 @@ export interface ArgumentosEnvio {
 const ddmm = (iso?: string) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : (iso ?? ''))
 const brl = (v?: number) => (v === undefined ? '' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' '))
 
-const respostaPronta = (id?: string) => perguntasFrequentes.find((x) => x.id === id)?.resposta ?? ''
+/** Só o texto aprovado sai: a pergunta que voltou a rascunho não tem resposta. */
+const respostaPronta = (id?: string) => perguntaAprovada(id)?.resposta ?? ''
 
 const trocar = (t: string, a: Partial<ArgumentosEnvio>) =>
   t.replace(/\{(\w+)\}/g, (_m, k: string) => (k === 'valor' ? brl(a.valor) : k === 'vencimento' ? ddmm(a.vencimento) : k === 'resposta' ? respostaPronta(a.pergunta) : String((a as Record<string, unknown>)[k] ?? '')))
@@ -114,7 +105,7 @@ export function argumentosDoEnvio(args: ArgumentosEnvio, para: string): Argument
   const usa = (k: string) => new RegExp(`\\{${k}\\}`).test(`${m.modelo} ${m.anexo ?? ''}`)
   return [
     { rotulo: 'Para', valor: para },
-    ...(usa('resposta') ? [{ rotulo: 'Pergunta', valor: perguntasFrequentes.find((x) => x.id === args.pergunta)?.pergunta ?? '', campo: 'pergunta', bruto: args.pergunta, editavel: { tipo: 'escolha' as const, opcoes: perguntasFrequentes.map((x) => ({ valor: x.id, rotulo: x.pergunta })) } }] : []),
+    ...(usa('resposta') ? [{ rotulo: 'Pergunta', valor: perguntaAprovada(args.pergunta)?.pergunta ?? '', campo: 'pergunta', bruto: args.pergunta, editavel: { tipo: 'escolha' as const, opcoes: lerPerguntas().filter((x) => x.aprovada).map((x) => ({ valor: x.id, rotulo: x.pergunta })) } }] : []),
     ...(usa('guia') ? [{ rotulo: 'Guia', valor: args.guia!, campo: 'guia', bruto: args.guia, editavel: { tipo: 'escolha' as const, opcoes: ['DAS', 'ISS', 'ICMS', 'PIS/COFINS', 'FGTS', 'INSS'].map((v) => ({ valor: v, rotulo: v })) } }] : []),
     ...(usa('competencia') ? [{ rotulo: 'Competência', valor: args.competencia!, campo: 'competencia', bruto: args.competencia, editavel: { tipo: 'competencia' as const } }] : []),
     ...(usa('valor') ? [{ rotulo: 'Valor', valor: brl(args.valor), campo: 'valor', bruto: args.valor, editavel: { tipo: 'dinheiro' as const, min: 0.01 } }] : []),

@@ -1,4 +1,4 @@
-import { CheckIcon, ChecksIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, FlowArrowIcon, GearSixIcon, MicrophoneIcon, NotePencilIcon, PencilSimpleIcon, UserIcon, WarningCircleIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
+import { CheckIcon, ChecksIcon, ClockIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, FlowArrowIcon, GearSixIcon, MicrophoneIcon, NotePencilIcon, PencilSimpleIcon, UserIcon, WarningCircleIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,8 @@ import { rotuloCanal } from '@/dados/crm'
 import { useAparencia } from '@/hooks/useAparencia'
 import { cn } from '@/lib/utils'
 import { CartaoEnvio } from './numero-unico/CartaoEnvio'
+import { textoDaSaida } from './numero-unico/horario'
+import { dataDoMomento, useMomento } from './numero-unico/relogio'
 import { MarcaRemetente } from './remetente'
 
 export function IconeCanal({ canal, className }: { canal: CanalCrm; className?: string }) {
@@ -16,6 +18,16 @@ export function IconeCanal({ canal, className }: { canal: CanalCrm; className?: 
   if (canal === 'whatsapp') return <WhatsappLogoIcon className={c} aria-label="WhatsApp" />
   if (canal === 'email') return <EnvelopeSimpleIcon className={c} aria-label="E-mail" />
   return <DeviceMobileIcon className={c} aria-label="App" />
+}
+
+/** Aviso que espera a manhã: diz quando sai, pelo relógio do CRM. */
+function NaFila({ sairEm }: { sairEm: string }) {
+  const [momento] = useMomento()
+  return (
+    <span data-na-fila className="flex items-center gap-1">
+      <ClockIcon className="size-3.5 shrink-0" aria-hidden /> na fila: {textoDaSaida(sairEm, dataDoMomento(momento))}
+    </span>
+  )
 }
 
 function StatusEntrega({ entrega }: { entrega?: Entrega }) {
@@ -186,8 +198,8 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
       </div>
       {!doCliente && item.de !== 'auto' && (
         <div className="text-muted-foreground flex flex-wrap items-center justify-end gap-1 text-xs">
-          por {rotuloCanal[item.canal]} <StatusEntrega entrega={item.entrega} />
-          {item.anexos?.length ? <Farol item={item} onReenviar={onReenviar} /> : null}
+          por {rotuloCanal[item.canal]} {item.na_fila ? <NaFila sairEm={item.na_fila.sair_em} /> : <StatusEntrega entrega={item.entrega} />}
+          {item.anexos?.length && !item.na_fila ? <Farol item={item} onReenviar={onReenviar} /> : null}
         </div>
       )}
       {item.devolvido && (

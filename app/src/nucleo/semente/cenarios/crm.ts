@@ -38,6 +38,24 @@ export function numerosDoCenario(c: Cenario) {
   })
 }
 
+/** Perguntas frequentes do cenário: duas aprovadas para cada rascunho; a de índice 4 pede dado do cliente e não pode ser aprovada. */
+export function perguntasDoCenario(c: Pick<Cenario, 'itens' | 'texto'>) {
+  const base = [
+    ['Como envio os documentos do mês?', 'Pelo app, em Arquivos › Enviar, ou respondendo esta conversa com os arquivos.'],
+    ['Como pego a segunda via do boleto de honorários?', 'No app, em Financeiro › Boletos.'],
+    ['Como consigo uma certidão negativa?', 'Pedimos para você. Ela fica no app, em Arquivos › Certidões.'],
+    ['Vocês atendem por vídeo?', 'Atendemos. Diga o melhor dia e a equipe manda o convite.'],
+    ['Quando vence a minha guia?', 'A guia vence em 20/11/2026.'],
+  ]
+  // Texto curto cortaria a pergunta na primeira palavra: aqui ela fica inteira.
+  const t = c.texto === 'curto' ? {} : { texto: c.texto }
+  return Array.from({ length: c.itens ?? 3 }, (_, i) => {
+    const [pergunta, resposta] = base[i % base.length]
+    const n = i < base.length ? '' : ` (${i + 1})`
+    return { id: `pf-cen-${i}`, pergunta: nomeado(pergunta, t) + n, resposta: nomeado(resposta, t), ...(i % 3 === 2 || i % base.length === 4 ? {} : { aprovada: { por: nomeado('Marina Costa', c), em: '2026-11-03T13:10:00.000Z' } }) }
+  })
+}
+
 /** O banco do cenário com os números e, nas conversas, o número, a triagem e quem repassou, em rodízio. */
 export function cenarioCrm(foto: Fotografia, _base: Fotografia, c: Cenario, escritorioId: string) {
   const numeros = numerosDoCenario(c)
@@ -51,7 +69,9 @@ export function cenarioCrm(foto: Fotografia, _base: Fotografia, c: Cenario, escr
     const extras = (l.extras ?? {}) as Record<string, unknown>
     return { ...l, extras: { ...extras, tela: { ...(extras.tela as Record<string, unknown> | undefined), canal_id: numeros[i % Math.min(numeros.length, 6)].id, ...pontos[i % pontos.length] } } }
   })
-  // Em rodízio: e-mail sem o endereço confirmado, confirmado depois, e mensagem da equipe editada no celular.
+  // A base de perguntas na quantidade do cenário, com aprovadas e rascunhos em rodízio.
+  f.registro_tela.push({ ...registro, id: 'crm.perguntas', valor: perguntasDoCenario(c) })
+  // Em rodízio: e-mail sem o endereço confirmado, de quem não é contato, confirmado depois, mensagem editada no celular e aviso na fila.
   const posicao = new Map(f.conversa.map((l, i) => [l.id, i]))
   f.mensagem = (f.mensagem ?? []).map((m) => {
     const extras = (m.extras ?? {}) as Record<string, unknown>
@@ -59,7 +79,7 @@ export function cenarioCrm(foto: Fotografia, _base: Fotografia, c: Cenario, escr
     const i = posicao.get(m.conversa_id) ?? 0
     if (item?.tipo !== 'mensagem') return m
     const marca =
-      item.de === 'cliente' && i % 4 === 1 ? { remetente_nao_confirmado: true } : item.de === 'cliente' && i % 4 === 2 ? { remetente_nao_confirmado: true, remetente_confirmado: { por: nomeado('Marina Costa', c), em: '2026-11-18T13:00:00.000Z' } } : item.de === 'atendente' && item.texto ? { editada_no_aparelho: { texto: nomeado('Vence no dia 21', c), em: '2026-11-18T13:05:00.000Z' } } : null
+      item.de === 'cliente' && i % 8 === 5 ? { remetente_nao_confirmado: true, remetente_motivo: 'nao_e_contato', remetente: { nome: nomeado('Paula Reis', c), contato: 'paula.reis@cliente.example' } } : item.de === 'cliente' && i % 4 === 1 ? { remetente_nao_confirmado: true } : item.de === 'cliente' && i % 4 === 2 ? { remetente_nao_confirmado: true, remetente_confirmado: { por: nomeado('Marina Costa', c), em: '2026-11-18T13:00:00.000Z' } } : item.de === 'atendente' && item.texto ? { editada_no_aparelho: { texto: nomeado('Vence no dia 21', c), em: '2026-11-18T13:05:00.000Z' } } : item.de === 'integrante' && i % 2 === 0 ? { na_fila: { sair_em: new Date('2026-11-19T08:00').toISOString() } } : null
     return marca ? { ...m, extras: { ...extras, item: { ...item, ...marca } } } : m
   })
 }

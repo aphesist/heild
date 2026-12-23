@@ -292,6 +292,11 @@ export const ferramentas: Ferramenta[] = [
   f('conversa.rotear', 'crm', 'executar', 'alvo'),
   // Só pessoa: o integrante nunca diz que um e-mail é mesmo do cliente.
   f('conversa.confirmar_remetente', 'crm', 'executar', 'alvo', { irreversivel: true }),
+  // Base de perguntas frequentes (04, A.15): a equipe do setor escreve; quem gere o setor aprova.
+  f('base_perguntas.listar', 'crm', 'ler', 'gestao_atendimento'),
+  f('base_perguntas.salvar', 'crm', 'rascunhar', 'gestao_atendimento'),
+  f('base_perguntas.tirar', 'crm', 'rascunhar', 'gestao_atendimento'),
+  f('base_perguntas.aprovar', 'crm', 'executar', 'gestao_atendimento', { papel_minimo: 'gestor', gestao: true }),
   f('conversa.rascunhar_resposta', 'crm', 'rascunhar', 'alvo'),
   f('mensagem.enviar_modelo', 'crm', 'executar', 'alvo', { exige_aprovacao: 'se_integrante' }),
 ]

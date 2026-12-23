@@ -1713,3 +1713,39 @@ Formato de cada registro:
 - **Impacto no plano:** 01, 4.1 pode registrar o lugar.
 - **Arquivos compartilhados:** `telas/modulos.ts`, `telas/Plataforma.tsx`, `telas/interna/AbaEquipe.tsx` (trilha WF-QA-A: um botão no rodapé), `scripts/lib/rotas-qa.cjs`; novos `telas/equipe/*`.
 - **Situação:** aprovada pela coordenação (lugar do diretório).
+
+#### 2026-12-23 · WF-CRM · Base de perguntas frequentes (proposta da coordenação, para o dono ver)
+
+- **Decisão:** na linha "Pergunta frequente", "Base de perguntas (N)" abre a lista de perguntas e respostas do escritório. Cria-se numa gaveta e corrige-se no lugar. Toda pergunta nasce em rascunho; só Gestor ou Administrador aprova, e a tela guarda quem e quando. Mudar a pergunta ou a resposta volta a rascunho. O cliente recebe o texto aprovado, sem alteração. Um aviso fixo diz que ali não entra data, valor nem situação de cliente; pergunta que pede isso não pode ser aprovada. "Automático" só habilita com ao menos uma pergunta aprovada e volta ao cartão quando a última sai. Um cartão à espera cuja resposta voltou a rascunho não pode ser aprovado.
+- **Por quê:** o plano (04, A.15) diz que o texto é fixo, escrito e aprovado pelo escritório, e não havia onde escrever nem aprovar. Sem a tela, a categoria não funciona.
+- **Telas e ações:** CRM › Números › Respostas do integrante e Configurações › Integrantes. `base_perguntas.listar`, `.salvar`, `.tirar` e `.aprovar`, no setor Gestão e Atendimento, com os nomes do servidor. `memoria.propor` não serve: no motor, propõe a memória inteira de um setor.
+- **Além do pedido:** "Tirar da base", com Desfazer (todo aviso da base diz de qual pergunta fala; retiradas seguidas viram um aviso só, que desfaz todas), e "Começar com 3 exemplos" na base vazia, que entram em rascunho.
+- **Impacto no plano:** a tela entra no 04 (A.15).
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (quatro linhas).
+- **Situação:** proposta da coordenação; espera o dono. Decidido pela coordenação: o servidor segue a tela. Sem pergunta aprovada pelo escritório, uma pessoa responde; os exemplos da Heild só existem como rascunho que o escritório adota.
+
+#### 2026-12-23 · WF-CRM · Quem escreveu não é contato do cliente
+
+- **Decisão:** quando o e-mail é verdadeiro, mas de alguém que não é contato do cliente, o aviso é outro: "Este endereço não é de um contato do cliente; confira quem é antes de mandar documento ou mudar cadastro." As travas são as mesmas do remetente não confirmado. A pessoa confirma com "Conferi: esta pessoa fala pelo cliente". Depois, a conversa oferece adicionar como contato do cliente: passo à parte, opcional, e o contato entra sem receber nada até alguém escolher os assuntos na ficha. Cada confirmação vale para um remetente e um motivo.
+- **Por quê:** o servidor distingue os dois casos (`remetente_motivo`), e falar em alguém "se passando pelo cliente" seria errado aqui.
+- **Telas e ações:** Conversas. `conversa.confirmar_remetente` e, para o contato, `cliente.atualizar`.
+- **Impacto no plano:** nenhum além do já registrado.
+- **Arquivos compartilhados:** `dados/crm.ts` (campos opcionais), `ambiente/lab-s05.tsx` (demonstração).
+- **Situação:** texto aprovado pela coordenação.
+
+#### 2026-12-23 · WF-CRM · Aviso automático só entre 8h e 20h
+
+- **Decisão:** o aviso que sai sozinho fora desse período fica na conversa como "na fila: sai às 8h", com o dia quando não é hoje, pelo relógio da demonstração. Resposta a quem perguntou e envio aprovado por uma pessoa saem a qualquer hora.
+- **Por quê:** é a regra do servidor, e a tela mostrava a mensagem como enviada.
+- **Telas e ações:** Conversas; em Números › Horário, mudar o dia ou a hora de "Testar" solta a fila.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `dados/crm.ts` (campo opcional), `ambiente/lab-s05.tsx` (demonstração).
+- **Quem escreveu na última hora:** a mensagem sai na hora, mesmo fora do período, porque é resposta, e não aviso iniciado pelo sistema. Não precisa de estado próprio na tela.
+- **Situação:** pedido da coordenação, que também decidiu o caso de quem escreveu na última hora.
+
+#### 2026-12-23 · WF-CRM · Defeito do componente comum: a pilha de avisos cobre as ações da direita
+
+- **O que acontece:** no computador, até três avisos empilham no canto de baixo e, com "Desfazer" ou "Ver", ficam 8 segundos. Com três, a pilha cobre os botões da direita das listas, como a lixeira da base de perguntas. O `s05b` encontrou o caso.
+- **Quem corrige:** WF-QA-A, dona do componente (`ambiente/interface.tsx`), com a pilha recolhida. Esta trilha não mexeu nele.
+- **Enquanto isso:** a base de perguntas troca o aviso em vez de empilhar, e o roteiro aciona esses botões pelo teclado, sem depender de os avisos saírem.
+- **Situação:** encaminhado pela coordenação.
