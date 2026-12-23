@@ -197,7 +197,7 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 | Suíte | Resultado |
 |---|---|
 | `npm run test:e7b`: regras, provedores, workers reais, RLS e índices | 49 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 70 testes do Financeiro de ponta a ponta e 9 da alçada comum | 233 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm test`: servidor, com 70 testes do Financeiro de ponta a ponta e 9 da alçada comum | 235 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 38 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 78 passam, 3 rodadas seguidas |
 
