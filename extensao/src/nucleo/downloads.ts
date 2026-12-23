@@ -97,6 +97,16 @@ export function conferirDestino(s: SituacaoDoDestino, cnpjsDoArquivo?: string[])
   return { cliente, conferido: false }
 }
 
+/**
+ * O cliente que a própria pessoa escolheu na busca. A escolha é explícita: o portal só avisa, mas
+ * arquivo que traz CNPJ e não traz o do escolhido não sobe para ele.
+ */
+export function conferirEscolha(cliente: ClienteDoArquivo, cnpjsDoArquivo: string[]): Destino {
+  const tem = !!cliente.cnpj && cnpjsDoArquivo.includes(cliente.cnpj)
+  if (cliente.cnpj && cnpjsDoArquivo.length && !tem) return { bloqueio: 'arquivo_diverge' }
+  return { cliente, conferido: tem && cnpjsDoArquivo.length === 1 }
+}
+
 /** A URL de envio só vale em `https` num dos hosts exatos do armazenamento. */
 export function hostDeArmazenamento(url: string, hosts: string[]): boolean {
   let u: URL

@@ -4,7 +4,7 @@
  */
 import { sha256Hex } from '../contrato.ts'
 import { formatarCnpj } from '../nucleo/cnpj.ts'
-import { classificar, competenciaDoNome, conferirDestino, copiaConfere, TAMANHO_MAXIMO, type Bloqueio, type ClienteDoArquivo } from '../nucleo/downloads.ts'
+import { classificar, competenciaDoNome, conferirDestino, conferirEscolha, copiaConfere, TAMANHO_MAXIMO, type Bloqueio, type ClienteDoArquivo } from '../nucleo/downloads.ts'
 import { cnpjsDoArquivo } from '../nucleo/leitor.ts'
 import type { Pendente } from '../fundo/armazem.ts'
 import type { contexto as Contexto } from '../fundo/downloads.ts'
@@ -106,6 +106,7 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
     }
     return texto[motivo]
   }
+  const outroNoPortal = (c: Ctx, cliente: ClienteDoArquivo) => [c.cnpjPortal, ...c.cnpjsAntes].find((x) => x && x !== cliente.cnpj)
   const noArquivo = (cnpjs: string[]) =>
     cnpjs.length > 1 ? ` (o arquivo tem mais de um CNPJ: ${lista(cnpjs)})` : ''
   const bloqueado = (b: Bloqueio, c: Ctx, cnpjs: string[] = []) => {
@@ -119,17 +120,48 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
       varias_empresas: `Você abriu mais de uma empresa neste portal antes deste download${noArquivo(cnpjs)}. Não vou sugerir destino.`,
       sem_confirmacao: `Nem o arquivo nem o portal confirmam de qual cliente ele é${noArquivo(cnpjs)}. Não vou sugerir destino.`,
     }
+    const arquivos = 'guarde pelo Arquivos da Heild.'
     mostrar(
-      h('p', { class: b === 'sem_cliente' ? 'suave' : 'atencao', 'data-divergencia': b === 'sem_cliente' ? false : b }, `${texto[b]} Guarde pelo Arquivos da Heild.`),
+      h('p', { class: b === 'sem_cliente' ? 'suave' : 'atencao', 'data-divergencia': b === 'sem_cliente' ? false : b }, `${texto[b]} Escolha o cliente abaixo ou ${arquivos}`),
+      busca(c),
       h('div', { class: 'linha' }, dispensar()),
     )
   }
+
+  /** A pessoa escolhe o cliente; só depois o arquivo é pedido e o "Guardar" aparece. */
+  const busca = (c: Ctx) => {
+    const campo = h('input', { type: 'search', 'data-busca': true, maxlength: 80, placeholder: 'Nome ou começo do CNPJ', 'aria-label': 'Buscar cliente' })
+    const saida = h('div', { 'data-clientes': true })
+    const dizer = (classe: string, texto: string) => saida.replaceChildren(h('p', { class: classe }, texto))
+    // Só no clique ou no Enter: o servidor limita as consultas.
+    const procurar = async () => {
+      if (campo.value.trim().length < 3) return dizer('suave rotulo', 'Escreva ao menos 3 caracteres.')
+      try {
+        const r = await pedir<{ clientes: ClienteDoArquivo[]; temMais: boolean }>({ tipo: 'clientes', busca: campo.value })
+        if (!r.clientes.length) return dizer('suave rotulo', 'Nenhum cliente da sua carteira com esse texto.')
+        saida.replaceChildren(
+          ...r.clientes.map((x) => h('div', { class: 'linha' }, botao(`${x.nome}${x.cnpj ? ` (${formatarCnpj(x.cnpj)})` : ''}`, async () => {
+            await pedir({ tipo: 'escolher', id: p.id, cliente: x })
+            await obter({ ...c, escolhido: x })
+          }))),
+          ...(r.temMais ? [h('p', { class: 'suave rotulo' }, 'Há mais: escreva um pouco mais para refinar.')] : []),
+        )
+      } catch (e) {
+        dizer('erro', e instanceof Error ? e.message : 'A busca falhou.')
+      }
+    }
+    campo.addEventListener('keydown', (e) => void (e.key === 'Enter' && (e.preventDefault(), procurar())))
+    return h('div', {}, h('div', { class: 'linha' }, campo, botao('Buscar', procurar)), saida)
+  }
   const situacao = (c: Ctx) => ({ noDownload: c.cliente, agora: c.agora, cnpjPortal: c.cnpjPortal, cnpjsAntes: c.cnpjsAntes, exigirArquivo: !(c.tamanho > 0) })
 
-  const subido: { envio_id?: string } = {}
+  let subido: { envio_id?: string; cliente?: string } = {}
+  /** O arquivo já recebido nesta página: trocar de cliente não pede de novo. */
+  let naMao: Arquivo | null = null
   const decidir = async (c: Ctx, a: Arquivo) => {
+    naMao = a
     const cnpjs = await cnpjsDoArquivo(a.dados, a.nome)
-    const d = conferirDestino(situacao(c), cnpjs)
+    const d = c.escolhido ? conferirEscolha(c.escolhido, cnpjs) : conferirDestino(situacao(c), cnpjs)
     if ('bloqueio' in d) return bloqueado(d.bloqueio, c, cnpjs)
     const { cliente, conferido } = d
     const competencia = h('input', { type: 'month', 'data-competencia': true, value: competenciaDoNome(a.nome) ?? '' })
@@ -138,6 +170,8 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
     competencia.addEventListener('input', () => (pergunta.textContent = `Guardar em ${destino()}?`))
     const guardar = botao('Guardar', async () => {
       guardar.disabled = true
+      // Um envio preparado para outro cliente não serve.
+      if (subido.cliente !== cliente.id) subido = { cliente: cliente.id }
       try {
         await enviar(c, cliente, a, competencia.value, subido)
         mostrar(h('p', { class: 'sucesso' }, `✓ Guardado em ${destino()}.`))
@@ -147,8 +181,10 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
     }, true)
     mostrar(
       pergunta,
+      !!c.escolhido && !!outroNoPortal(c, cliente) && h('p', { class: 'atencao rotulo', 'data-portal-mostrou': true }, `O portal mostrou o CNPJ ${formatarCnpj(outroNoPortal(c, cliente))}, que não é o deste cliente.`),
       h('p', { class: conferido ? 'suave rotulo' : 'atencao rotulo' },
         conferido ? `CNPJ lido no arquivo: ${formatarCnpj(cliente.cnpj)}`
+          : c.escolhido ? `Cliente escolhido por você. ${cnpjs.length ? `CNPJ no arquivo: ${lista(cnpjs)}.` : 'Não consegui ler CNPJ no arquivo.'} Confira antes de guardar.`
           : `O portal mostrava o CNPJ deste cliente no download. ${cnpjs.length ? `O arquivo tem mais de um: ${lista(cnpjs)}.` : 'Não consegui ler o CNPJ no arquivo.'} Confira antes de guardar.`),
       h('label', { class: 'rotulo' }, 'Competência (deixe vazio se não souber) ', competencia),
       h('div', { class: 'linha' }, guardar, dispensar()),
@@ -175,30 +211,38 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
     )
   }
 
+  /** Pega o arquivo: o que já está aqui, a cópia da sessão, o portal (com clique) ou a pessoa arrasta. */
+  const obter = async (c: Ctx) => {
+    if (naMao) return decidir(c, naMao)
+    if (arrastando) return pedirSolto(c)
+    const lembrado = await arquivoLembrado(p.id)
+    if (lembrado) return decidir(c, lembrado)
+    if (!c.repetivel || c.buscado) return pedirArraste()
+    // Só depois do clique: buscar de novo é um pedido ao portal com a sessão da pessoa.
+    const conferir = botao('Conferir', async () => {
+      conferir.disabled = true
+      await pedir({ tipo: 'buscado', id: p.id })
+      const a = await buscarDeNovo(c)
+      if (!a) return pedirArraste()
+      await lembrarArquivo(p.id, a)
+      await decidir(c, a)
+    }, true)
+    mostrar(
+      h('p', { class: 'suave' }, `Baixado do ${p.portalNome}. Para sugerir onde guardar, a extensão busca o arquivo mais uma vez no portal.`),
+      h('div', { class: 'linha' }, conferir, dispensar()),
+    )
+  }
+
   const carregar = async () => {
     mostrar(h('p', { class: 'suave' }, `Baixado do ${p.portalNome}. Conferindo…`))
     try {
       const c = await pedir<Ctx | null>({ tipo: 'contexto', id: p.id })
       if (!c) return caixa.remove()
-      const antes = conferirDestino(situacao(c))
-      if ('bloqueio' in antes) return bloqueado(antes.bloqueio, c)
-      if (arrastando) return pedirSolto(c)
-      const lembrado = await arquivoLembrado(p.id)
-      if (lembrado) return decidir(c, lembrado)
-      if (!c.repetivel || c.buscado) return pedirArraste()
-      // Só depois do clique: buscar de novo é um pedido ao portal com a sessão da pessoa.
-      const conferir = botao('Conferir', async () => {
-        conferir.disabled = true
-        await pedir({ tipo: 'buscado', id: p.id })
-        const a = await buscarDeNovo(c)
-        if (!a) return pedirArraste()
-        await lembrarArquivo(p.id, a)
-        await decidir(c, a)
-      }, true)
-      mostrar(
-        h('p', { class: 'suave' }, `Baixado do ${p.portalNome}. Para sugerir onde guardar, a extensão busca o arquivo mais uma vez no portal.`),
-        h('div', { class: 'linha' }, conferir, dispensar()),
-      )
+      if (!c.escolhido) {
+        const antes = conferirDestino(situacao(c))
+        if ('bloqueio' in antes) return bloqueado(antes.bloqueio, c)
+      }
+      await obter(c)
     } catch (e) {
       falhou(e, carregar)
     }
