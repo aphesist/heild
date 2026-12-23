@@ -71,31 +71,77 @@ O detalhe por módulo (serviços, roteiros, operações sem ferramenta tipada) s
 
 ## 5. Sigilo na leitura
 
-Achado da BE-E7B, confirmado e maior que o relatado. `podeLerLinha` (`app/src/nucleo/permissoes/leitura.ts`) entregava contrato e cobrança por `cliente.listar`, item de contrato por `tarefa.listar`, e contas a pagar, extrato, parcelas, recebimentos, contas bancárias e fechamento sem regra nenhuma: toda a equipe recebia. O teste de vazamento (`servidor/test/sigilo-leitura.test.ts`, 11 casos) falhava antes da correção.
+Achado da BE-E7B, confirmado e maior que o relatado: além de contrato e cobrança, contas a pagar, extrato, parcelas, recebimentos, contas bancárias e fechamento chegavam a toda a equipe no `sincronizar`, sem regra nenhuma. O defeito era de classe: a tabela sem regra própria caía num padrão aberto.
 
-| O que | Quem recebe agora | Plano |
+Agora cada tabela **declara** quem lê, em `app/src/nucleo/permissoes/regras-leitura.ts`, e sem declaração a linha não sai para ninguém. `podeLerLinha` (`sincronizar`, SSE e leitura tipada) aplica a declaração.
+
+### O que mudou, tabela por tabela
+
+"Setor da linha" é `tarefa.listar` no setor dela; "carteira" é `cliente.listar`. Administrador e Gestor com o Financeiro leem todas as do Financeiro.
+
+| Tabela | Exigia antes | Exige agora | Plano |
+| --- | --- | --- | --- |
+| `contrato_honorarios`, `servico_avulso`, `despesa_adiantada` | carteira | `financeiro.ler_contratos` | 09, R8 e 10.6 |
+| `item_contrato` | setor da linha (o Gestor do Financeiro não recebia) | `financeiro.ler_contratos` | 09, 10.6 |
+| `aditivo`, `item_tabela_avulsos` | nada | `financeiro.ler_contratos` | 09, 10.6 |
+| `cobranca`, `nota_servico_escritorio` | carteira | `financeiro.ler_cobrancas` | 09, 10.6 |
+| `lote_faturamento`, `parcela`, `recebimento` | nada | `financeiro.ler_cobrancas` | 09, 10.6 |
+| `conta_pagar` | nada | `financeiro.ler_contas_pagar`; com titular empresa, `bpo.ler` | 09, 10.6; 10, F1 |
+| `conta_bancaria`, `lancamento` | nada | `financeiro.ler_conciliacao`; com titular empresa, `bpo.ler` | 09, 10.6; 10, F1 |
+| `regra_categorizacao` | nada | `financeiro.ler_conciliacao` | 09, 10.6 |
+| `cenario_caixa` | nada | `financeiro.ler` | 09, 10.6 |
+| `fechamento_financeiro` | nada | `financeiro.ler_resultado` (nunca por exceção) | 09, P5 |
+| `centro_custo`, `categoria_gerencial`, `politica_financeira` | nada | qualquer uma das leituras do Financeiro | apoio das telas |
+| `cartao_aprovacao` das ferramentas do Financeiro | `aprovacao.listar` (toda a equipe) | a aba da ferramenta, ou ser quem decide o cartão | levava o valor no texto |
+| `evento` das ferramentas do Financeiro | setor da linha, carteira, ou nada | a aba da ferramenta | idem |
+| `mensagem_integrante` do time com o Financeiro | nada | qualquer uma das leituras do Financeiro | 09, 10.6 |
+| `mensagem` | nada (não tem setor) | ler a conversa dela | 04, 10.1 |
+| `lead` | nada (não tem setor) | `lead.listar`, de Gestão e Atendimento | 04, 10.1 |
+| `pulso_portal` | carteira ou nada | a própria pessoa, Gestor, Administrador | 05, 8.1 |
+| `vinculo_extensao`, `ausencia` | nada | a própria pessoa, Gestor, Administrador | 05, 8.1 |
+| `tarefa`, `nota_emitida` sem setor e sem cliente | nada | só o Administrador | padrão fechado |
+
+Para a **pessoa do cliente**: `sessao_trabalho`, `pulso_portal` e `fechamento_timesheet` (que leva o custo-hora) saíam com o cliente dela; agora nunca saem. `lead` e `item_confirmacao` também ficaram fechados.
+
+**Campos** que somem da linha (vêm nulos): `bpo_perfil.honorario`, `bpo_volume.extra_valor`, `subinquilino.honorario_mes` e o crédito do SLA fechado, para quem não gere o BPO; `subinquilino.margem`, para quem não é Administrador (09, R8; 10, 5.4). Vale no `sincronizar` e na resposta da escrita.
+
+**Exceção na conta:** a de `aba.financeiro.contratos` (ou `.honorarios`, o nome antigo) abre só Contratos; `.cobrancas`, `.contas_pagar` e `.conciliacao`, só a sua. `financeiro.ler` passou a pedir gestão do setor: o Membro do Financeiro não lê sem exceção.
+
+### O que conferi e mantive
+
+| Tabelas | Quem lê | Observação |
 | --- | --- | --- |
-| Contratos, itens, aditivos, avulsos, despesas | Administrador, Gestor com o Financeiro, exceção `aba.financeiro.contratos` (ou `.honorarios`, o nome antigo) | 09, R8 e 10.6 |
-| Lote, cobrança, parcela, recebimento, nota do escritório | idem, exceção `.cobrancas` | 09, 10.6 |
-| Contas a pagar | idem, exceção `.contas_pagar` | 09, 10.6 |
-| Contas bancárias, extrato, regras | idem, exceção `.conciliacao` | 09, 10.6 |
-| Fechamento financeiro | Administrador e Gestor com o Financeiro; nunca por exceção | 09, P5 |
-| Categorias, centros de custo, política | quem lê qualquer aba | apoio das telas |
-| Conta e extrato com titular empresa | setor do BPO | 10, F1 |
-| Cartão, evento e conversa do time do integrante do Financeiro | quem lê a aba da ferramenta (e quem foi nomeado para decidir o cartão) | levavam o valor no texto |
-| Honorário do BPO, extra do volume, crédito de SLA | quem gere o BPO; para o Membro o campo vem nulo | 09, R8 |
-| Margem do contratante | só o Administrador | 10, 5.4 |
-| Portal, extensão e ausência | a própria pessoa, Gestor e Administrador | 05, 8.1 |
-| Tempo e fechamento do Timesheet | nunca a pessoa do cliente (o fechamento leva o custo-hora) | 05, 8.4 |
+| `escritorio`, `assinatura`, `setor`, `usuario`, `integrante` | toda a equipe; o cliente recebe para montar a tela (da conta, só nome e papel) | decisão de 15/11/2026 |
+| `vinculo_setor`, `excecao_tela`, `carteira_cliente`, `convite` | toda a equipe | idem |
+| `pessoa`, `identidade`, `registro_tela`, `item_fila`, `mensagem_integrante` (demais) | toda a equipe | |
+| `cliente`, `versao_perfil` | carteira | |
+| `obrigacao`, `conversa` | setor da linha; sem setor, toda a equipe | para a conversa ainda sem setor, o 04 (linha 898) pede só Gestor e atendentes do setor de entrada: fica com a BE-E6 |
+| `documento`, `registro_entrega` | `documento.listar`: só a carteira | documento de folha chega ao Membro do Fiscal com o cliente: a decidir com a BE-E2 |
+| `tarefa`, `nota_emitida` com setor ou cliente | setor da linha ou carteira | |
+| `evento`, `cartao_aprovacao` (demais), `notificacao` | setor ou carteira, `aprovacao.listar`, e o aviso de uma pessoa só para ela | o aviso ao setor leva o texto que tiver |
+| `conversa_interna`, `participacao`, `mensagem_interna` | canais abertos; grupo e privada, quem participa | |
+| `sessao_trabalho`, `item_confirmacao` | a própria pessoa, o Gestor do setor, o Administrador | já era assim para a equipe |
+| `custo_hora`, `fechamento_timesheet` | Gestor e Administrador | decisão de 15/11/2026; o 05 (8.1) fala em Gestor com Gestão ou Financeiro: a confirmar com o dono |
+| `portal_extensao`, `conector_core`, `equivalencia_core`, `duracao_padrao` | toda a equipe | configuração, sem valor nem pessoa |
+| `subinquilino` e as 15 `bpo_*` | setor do BPO | fora os campos acima |
 
-A leitura do Financeiro passou a ter uma ferramenta por aba (`financeiro.ler_contratos`, `_cobrancas`, `_contas_pagar`, `_conciliacao`, `_resultado`), e `financeiro.ler` passou a pedir gestão do setor.
+### Tabela nova
 
-O que fica:
+- **A tela recebe** (está em `Tabelas`): uma linha em `REGRAS_DE_LEITURA`, `tabela: r(quem, cliente)`. Sem ela o typecheck falha.
+- **Só o servidor lê** (criada em SQL): uma linha em `TABELAS_DO_SERVIDOR`, com o motivo, num bloco da trilha. Ela não pode avisar mudança pelo SSE.
+- `servidor/test/regras-leitura.test.ts` percorre todas as tabelas do banco e falha com o nome da que não foi declarada (provado com uma migração temporária). As trilhas BE-E2, BE-E4A, BE-E6, BE-E7A e BE-E7B foram avisadas: as tabelas delas ainda não estão declaradas, então o teste falha no merge até declararem.
 
-- **Modo local.** A regra não é chamada no navegador: a demonstração inteira mora nele, para qualquer conta, e a tela esconde pelo perfil. Não mudei.
-- **Antes do login no modo `api`.** Só na demonstração, a tela lê como Administrador para montar a lista de contas; até um segundo depois de a conta entrar, a leitura dela substitui tudo. Com login de verdade isso não pode existir.
-- **Avisos.** O texto de um aviso ao setor segue a regra do setor do aviso.
-- **Custo-hora e fechamento do Timesheet** seguem com qualquer Gestor (decisão de 15/11/2026). O 05 (8.1) fala em Gestor com Gestão ou Financeiro: a confirmar com o dono.
+### Testes
+
+- `servidor/test/sigilo-leitura.test.ts`, 13 casos: o que cada conta recebe, com e sem carteira, por exceção, no delta e na resposta da escrita. Falhava antes da correção.
+- `servidor/test/regras-leitura.test.ts`, 7 casos.
+- `app/scripts/api-tela-ligada.cjs`: o navegador do Colaborador do Fiscal não recebe nada do Financeiro, o de quem tem a exceção dos honorários recebe só os contratos, e as telas abrem.
+- A regra nova foi comparada com a anterior ao refatoramento em 78 mil decisões (conta × linha): nenhuma abriu.
+
+### O que fica
+
+- **Demonstração.** A regra só vale onde há servidor. No modo local, o escritório fictício inteiro mora no navegador e a tela apenas esconde pelo perfil. O modo Supabase do `wireframe` (HEILD-PROD) também é só demonstração. **Nenhum dos dois pode receber dado real.**
+- **Antes do login no modo `api`.** Só com `HEILD_DEMONSTRACAO`, a tela lê como Administrador para montar a lista de contas; até um segundo depois de a conta entrar, a leitura dela substitui tudo. Com login de verdade isso não pode existir.
 - **BPO, Rentabilidade pelo recebido.** O Gestor do BPO com Gestão e sem Financeiro não recebe cobrança, então essa visão mostra zero para ele no modo `api`. Proposta: a leitura vir pronta do servidor.
 
 ## 6. Desvios e propostas (para a coordenação)
@@ -111,7 +157,9 @@ O que fica:
 
 - `servidor/contratos/*`: regenerados pelo script.
 - `servidor/test/aprovacao-executor.test.ts`: um teste a mais, da regra do desvio 2.
-- `servidor/src/executor/sincronizar.ts` e `executor.ts`: a linha sai sem o campo que a conta não pode ver.
-- `servidor/test/sigilo-leitura.test.ts`: o teste de vazamento.
+- `servidor/src/executor/sincronizar.ts` e `executor.ts`: a linha sai sem o campo que a conta não pode ver; o escopo da sessão traz as conversas que ela lê.
+- `servidor/src/fluxo.ts`: conversa nova ou transferida refaz o escopo de quem está conectado.
+- `pacotes/dominio/src/leitura.ts`: reexporta a declaração.
+- `servidor/test/sigilo-leitura.test.ts` e `regras-leitura.test.ts`: os testes da seção 5.
 - `package.json` da raiz: os arquivos novos no `lint`.
 
