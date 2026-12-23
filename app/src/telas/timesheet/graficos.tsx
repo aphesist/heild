@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { ListaComTeto } from '@/components/kit'
 import { Tooltip } from '@/components/ui/tooltip'
 import { fmtH, hm, minDoDia } from '@/dados/timesheet-tempo'
@@ -233,7 +233,7 @@ export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome
                 {brl(d.valor)} ({d.pct > 0 ? '+' : d.pct < 0 ? '−' : ''}
                 {Math.abs(d.pct)}%)
               </span>
-              <span className="text-muted-foreground block truncate">{d.detalhe}</span>
+              <span className="text-muted-foreground block text-pretty sm:truncate" title={d.detalhe}>{d.detalhe}</span>
             </span>
           </button>
       )}
@@ -244,7 +244,18 @@ export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome
 /** Linha de 12 meses com a linha do zero, marcos e cursor com o valor. */
 export function Linha12({ valores, rotulos, marcos = [], sufixo = '%' }: { valores: number[]; rotulos: string[]; marcos?: { mes: number; texto: string }[]; sufixo?: string }) {
   const [hover, setHover] = useState<number | null>(null)
-  const W = 600
+  // O desenho usa a largura medida: com viewBox fixo a linha encolhia no meio do card e saía de cima dos meses.
+  const caixa = useRef<HTMLDivElement>(null)
+  const [W, setW] = useState(600)
+  useLayoutEffect(() => {
+    const el = caixa.current
+    if (!el) return
+    const medir = () => setW(Math.max(200, el.clientWidth))
+    medir()
+    const ro = new ResizeObserver(medir)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const H = 160
   const pad = 16
   const lo = Math.min(0, ...valores)
@@ -253,7 +264,7 @@ export function Linha12({ valores, rotulos, marcos = [], sufixo = '%' }: { valor
   const y = (v: number) => pad + ((hi - v) / (hi - lo || 1)) * (H - pad * 2)
   const pontos = valores.map((v, i) => `${x(i)},${y(v)}`).join(' ')
   return (
-    <div className="relative">
+    <div ref={caixa} className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="h-40 w-full overflow-visible" onMouseLeave={() => setHover(null)} role="img" aria-label={`Margem mês a mês: ${valores.map((v, i) => `${rotulos[i]} ${v}${sufixo}`).join(', ')}`}>
         <line x1={pad} x2={W - pad} y1={y(0)} y2={y(0)} stroke="currentColor" className="text-muted-foreground" strokeOpacity={0.4} strokeDasharray="4 4" />
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={pad} y2={H - pad} stroke="currentColor" strokeOpacity={0.25} />}
@@ -266,9 +277,11 @@ export function Linha12({ valores, rotulos, marcos = [], sufixo = '%' }: { valor
           <rect key={i} x={x(i) - (W - pad * 2) / (valores.length - 1) / 2} y={0} width={(W - pad * 2) / (valores.length - 1)} height={H} fill="transparent" onMouseEnter={() => setHover(i)} />
         ))}
       </svg>
-      <div className="text-muted-foreground flex justify-between px-1 text-xs">
-        {rotulos.map((r) => (
-          <span key={r}>{r}</span>
+      <div aria-hidden className="text-muted-foreground relative h-4 text-xs">
+        {rotulos.map((r, i) => (
+          <span key={i} className="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={{ left: x(i) }}>
+            {r}
+          </span>
         ))}
       </div>
       {hover != null && (

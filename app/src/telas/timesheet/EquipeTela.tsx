@@ -187,8 +187,8 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
         <CabecalhoTs titulo="Equipe" sub={`${periodo === 'semana' ? 'Esta semana' : periodo === 'mes' ? rotuloCompetencia(competenciaDe(HOJE_TS)) : rotuloCompetencia(somarMeses(competenciaDe(HOJE_TS), -1))} · ${admin ? 'todos os setores' : 'os setores que você gere'}${clienteNome ? ` · só ${clienteNome}` : ''}`} papel={papel}>
           {chip}
         </CabecalhoTs>
-        <div className="flex flex-wrap items-center gap-2" data-testid="ts-filtros-equipe">
-          <span className="w-44">
+        <div className="grid grid-cols-2 items-center gap-2 max-sm:[&>[role=radiogroup]]:order-first max-sm:[&>[role=radiogroup]]:col-span-2 sm:flex sm:flex-wrap" data-testid="ts-filtros-equipe">
+          <span className="min-w-0 sm:w-44">
             <CampoEscolha rotulo="Setor" valor={setor} onMudar={setSetor} opcoes={[{ valor: 'todos', rotulo: admin ? 'Todos os setores' : 'Todos os meus setores' }, ...meusSetores.map((s) => ({ valor: s, rotulo: nomeSetor(s) }))]} />
           </span>
           <Segmentado
@@ -201,21 +201,21 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
               { valor: 'anterior', rotulo: 'Mês anterior' },
             ]}
           />
-          <span className="w-44">
+          <span className="min-w-0 sm:w-44">
             <CampoEscolha rotulo="Pessoa" valor={pessoa} onMudar={setPessoa} opcoes={[{ valor: 'todas', rotulo: 'Todas as pessoas' }, ...pessoas.map((p) => ({ valor: p.id, rotulo: p.nome }))]} />
           </span>
-          <span className="w-40">
+          <span className="min-w-0 sm:w-40">
             <CampoEscolha rotulo="Confiança" valor={confianca} onMudar={setConfianca} opcoes={[{ valor: 'todas', rotulo: 'Toda confiança' }, ...(['automatica', 'confirmada', 'estimada', 'contestada'] as const).map((c) => ({ valor: c, rotulo: rotuloConfianca[c] }))]} />
           </span>
-          <span className="w-36">
+          <span className="min-w-0 sm:w-36">
             <CampoEscolha rotulo="Origem" valor={origem} onMudar={setOrigem} opcoes={[{ valor: 'todas', rotulo: 'Toda origem' }, ...origens.map((o) => ({ valor: o, rotulo: o }))]} />
           </span>
           {temBpo && (
             <>
-              <span className="w-44">
+              <span className="min-w-0 sm:w-44">
                 <CampoEscolha rotulo="Contratante" valor={contratante} onMudar={setContratante} opcoes={[{ valor: 'todos', rotulo: 'Todo contratante' }, { valor: 'escritorio', rotulo: 'O próprio escritório' }, ...subinquilinos.map((s) => ({ valor: s.id, rotulo: s.nome }))]} />
               </span>
-              <span className="w-44">
+              <span className="min-w-0 sm:w-44">
                 <CampoEscolha
                   rotulo="Frente"
                   valor={frente}
@@ -267,7 +267,6 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                         {p.nome}
                       </span>
                       <span className="bg-sunken flex h-3 overflow-hidden rounded-full" title={`${p.pct}% manual`}>
-                        <span className="h-full" style={{ width: `${100 - p.pct}%`, background: 'color-mix(in oklab, var(--foreground) 70%, transparent)' }} />
                         <span className="bg-warning h-full" style={{ width: `${p.pct}%` }} />
                       </span>
                       <span className="text-right text-xs tabular-nums">
@@ -278,7 +277,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                 />
               </div>
               <p className="text-muted-foreground text-xs">
-                Manual × automático das horas registradas: {minTotal ? Math.round((minManual / minTotal) * 100) : 0}% lançado à mão no período. Muito manual costuma ser captura fraca (extensão desligada, tarefa não aberta), não falta da pessoa.
+                {minTotal ? Math.round((minManual / minTotal) * 100) : 0}% das horas do período foram lançadas à mão. Muito manual costuma ser captura fraca (extensão desligada, tarefa não aberta), não falta da pessoa.
               </p>
             </Caixa>
             {/* T-3: de lg a xl a coluna é a tela inteira; o gráfico de três semanas fica ao lado do diagnóstico. */}

@@ -263,7 +263,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
 
             {vista === 'mes' && (
               <>
-                <div className="grid gap-4 xl:grid-cols-2">
+                <div className="grid items-start gap-4 xl:grid-cols-2">
                   <Caixa>
                     <Pergunta>Em que clientes o meu tempo foi?</Pergunta>
                     <Barras dados={porCliente} destacar={filtroMes ?? clienteNome} onClicar={setFiltroMes} />
