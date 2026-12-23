@@ -618,25 +618,23 @@ A coordenação conferiu o HEILD-BACKEND em 23/12: nenhum repetido.
 
 ### Resultado dos testes
 
-Contra o Postgres local, depois de juntar o #83 e os dois commits do Timesheet (948a364f e 3472f8f0). A rodada foi sobre o 78bdef20. **Os ajustes da terceira leitura vieram depois dela, e a rodada completa com eles ainda está em curso.** Os números abaixo são os da rodada anterior:
+Contra o Postgres local, numa rodada só, sobre o 2540f2cd, sem falha. Depois dele só mudou este documento:
 
 | Conjunto | Resultado |
 | --- | --- |
-| Tela, modo `api` | 21 de 21 scripts, 938 checagens |
+| Tela, modo `api` | 21 de 21 scripts, 963 checagens |
 | Tela, modo local | 17 de 17 scripts, 815 checagens |
 | `qa-edicao.cjs` | 198 casos, 0 falhas |
-| Servidor | 589 passaram, 2 pulados (precisam da nuvem) |
+| Servidor | 595 passaram, 2 pulados (precisam da nuvem) |
 | B2 / B3 | 59 / 79 |
 | MCP aberto (`test:mcp`) | 170 |
 | Cofre, conectores e notas (`test:e4a`) | 82, 89 e 116 |
 | Agente local (`test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`test:abertos`) | 80 |
 
-Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80 (local 79), s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, e só no `api`: `api-tela-ligada` 73, `fila-da-tela` 26, `identidade-da-sessao` 17 e `api-simulacao` 5. Typecheck, lint da raiz, `contratos:conferir` e `conferir:escrita` limpos. O lint de `app/` não tem erro e mantém os avisos que já tinha.
+Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80 (local 79), s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, e só no `api`: `api-tela-ligada` 73, `fila-da-tela` 51, `identidade-da-sessao` 17 e `api-simulacao` 5. Typecheck, lint da raiz, `contratos:conferir` e `conferir:escrita` limpos. O lint de `app/` não tem erro e mantém os avisos que já tinha.
 
-**Uma checagem caiu na rodada inteira, por defeito do roteiro.** Em `api-tela-ligada`, o caso do token vencido procurava a pausa da extensão no formato de antes do #83 e nunca simulava o 401. Corrigido, o script passou inteiro 3 vezes em 3. O total acima já conta essa checagem.
-
-**Repetições no modo `api`:** fumaça 10 em 10. Os três que caíram uma vez na máquina carregada da coordenação, `s05-crm-interna`, `s09-arquivos-config` e `identidade-da-sessao`, passaram 4 em 4 cada um, com três faixas ao mesmo tempo. A queda do `s05` tem causa conhecida e consertada (a foto antiga por cima da tela). As outras duas não se repetiram aqui, e a causa delas não foi achada. O `identidade-da-sessao` agora diz qual escrita saiu em nome de outra conta.
+**Repetições no modo `api`:** fumaça 10 em 10. Antes, sobre o 78bdef20, os três que caíram uma vez na máquina carregada da coordenação, `s05-crm-interna`, `s09-arquivos-config` e `identidade-da-sessao`, passaram 4 em 4 cada um, com três faixas ao mesmo tempo. A queda do `s05` tem causa conhecida e consertada (a foto antiga por cima da tela). As outras duas não se repetiram aqui, e a causa delas não foi achada. O `identidade-da-sessao` agora diz qual escrita saiu em nome de outra conta.
 
 ### Fora de `app/`
 
