@@ -405,6 +405,7 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
   /** Quem deve de verdade pode ser cobrado; quem já pagou, ou espera resposta ou aviso, não. */
   async function regua() {
     const antes = await passos(c.id)
+    const temCredito = (await credito()) > 0
     const rs = await recebimentos()
     // O que abateu a segunda não paga esta.
     // O boleto dela que chegou com ela já abatida é crédito, e não é ele que a paga.
@@ -414,6 +415,7 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
     await em(VENCIDA, () => andarRegua(base, { escritorio_id: ESC }))
     const andou = (await passos(c.id)) - antes
     trilha.push(`  ${andou} passo(s)`)
+    if (temCredito) expect(andou, 'I2: a régua cobrou quem tem crédito no escritório').toBe(0)
     if (pagou && !erros.size) expect(andou, 'I2: a régua cobrou quem pagou, ou quem espera resposta').toBe(0)
   }
   const dePe = () => [P, D, P2].reduce((t, m) => t + (m && m !== P2 && conhecido(m) && !m.devolvido ? sabido(m) - m.em_parte : 0), 0)

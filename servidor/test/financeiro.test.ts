@@ -39,6 +39,11 @@ const ok = (r: Chamada) => {
   if (r.status !== 200) throw new Error(`${r.status}: ${JSON.stringify(r.corpo).slice(0, 900)}`)
   return r.corpo.dados
 }
+/** O crédito que outros testes deixaram: quem tem crédito não é cobrado. */
+async function zerarCreditos() {
+  await adm`update recebimento set arquivado_em = now() where escritorio_id = ${ESC} and situacao = 'nao_localizado' and talvez_igual_a is null and arquivado_em is null`
+  await adm`update recebimento set excedente = 0 where escritorio_id = ${ESC} and situacao = 'confirmado' and excedente > 0`
+}
 /** Pede (tem de virar cartão) e decide. Devolve o retorno da ferramenta. */
 async function comCartao(quemPede: string, nome: string, e: Record<string, unknown>, quemDecide = fernanda) {
   const r = await f(quemPede, nome, e)
@@ -1080,6 +1085,7 @@ describe('revisão independente: um cenário por achado', () => {
     await comCartao(fabia, 'cobranca.criar', { ...e, confirmar_duplicada: 'São duas filiais' })
   })
   it('15. régua: feriado não roda, e passo do Administrador sem Administrador ativo não fica preso', async () => {
+    await zerarCreditos()
     const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
     const c = await cobrar({ cliente_id: 'c2', vencimento: '2026-12-10' })
     await em('2026-12-25T15:00:00Z', async () => expect(await andarRegua(base, { escritorio_id: ESC })).toBe(0))
@@ -1485,6 +1491,7 @@ describe('segunda revisão: um cenário por achado', () => {
     })
   })
   it('2.5 a 2ª via tira o boleto antigo da parcela, e o lembrete aprovado leva o que vale na hora', async () => {
+    await zerarCreditos()
     const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
     await adm`update politica_financeira set regua = ${adm.json([{ id: 'dia-25', dias: 0, canal: 'whatsapp', tom: 'cordial', texto: 'Oi, {{contato}}', quem: 'cartao', ativo: true }])} where escritorio_id = ${ESC}`
     try {
@@ -1603,6 +1610,7 @@ describe('segunda revisão: um cenário por achado', () => {
     }
   })
   it('2ª via paga depois da data dela: quita, guarda o que faltou e avisa', async () => {
+    await zerarCreditos()
     const c = await cobrar({ vencimento: '2026-11-24' })
     await em('2026-12-04T15:00:00Z', async () => {
       ok(await f(fabia, 'cobranca.segunda_via', { cobranca_id: c.id, pagar_em: '2026-12-24' }))
@@ -1908,6 +1916,7 @@ describe('terceira leitura: um cenário por item', () => {
     expect((await emissoes(c.id))[0]).toMatchObject({ situacao: 'cancelada', cancelar_desde: null })
   })
   it('H. o cartão da régua que venceu sai da fila, avisa a gestão, e o último passo é pedido de novo', async () => {
+    await zerarCreditos()
     const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
     await adm`update politica_financeira set regua = ${adm.json([{ id: 'ultimo', dias: -20, canal: 'whatsapp', tom: 'formal', texto: 'Aviso', quem: 'cartao', ativo: true }])} where escritorio_id = ${ESC}`
     try {
@@ -2118,6 +2127,7 @@ describe('terceira leitura: um cenário por item', () => {
     await rodarEmissao(c.id)
   })
   it('cartão do sistema: o texto se edita, o alvo não', async () => {
+    await zerarCreditos()
     const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
     await adm`update politica_financeira set regua = ${adm.json([{ id: 'alvo', dias: 0, canal: 'whatsapp', tom: 'formal', texto: 'Aviso', quem: 'cartao', ativo: true }])} where escritorio_id = ${ESC}`
     try {
@@ -2254,6 +2264,7 @@ describe('quarta leitura: um cenário por item', () => {
     expect((await avisosComo(`fin-estorno-${boleto.id}`))[0]!.corpo).toContain('já tinham sido devolvidos')
   })
   it('5. com um pagamento esperando resposta, nada se cobra, renegocia ou perdoa; o cartão da régua cai', async () => {
+    await zerarCreditos()
     const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
     await adm`update politica_financeira set regua = ${adm.json([{ id: 'q5', dias: 1, canal: 'whatsapp', tom: 'formal', texto: 'Aviso', quem: 'cartao', ativo: true }])} where escritorio_id = ${ESC}`
     try {
@@ -2463,20 +2474,49 @@ describe('quarta leitura: um cenário por item', () => {
     expect(await um(adm`select situacao, pago_em, lancamento_id from conta_pagar where escritorio_id = ${ESC} and id = ${conta}`)).toEqual({ situacao: 'aprovada', pago_em: null, lancamento_id: null })
     expect(await um(adm`select situacao, vinculo from lancamento where escritorio_id = ${ESC} and id = ${l.id}`)).toEqual({ situacao: 'nao_conciliado', vinculo: null })
   })
-  it('14. quem cobra vê o crédito: no cartão da régua, no do aviso formal e na leitura por cliente', async () => {
+  it('14. crédito em aberto segura a cobrança: régua, aviso formal e 2ª via esperam uma pessoa abater ou devolver', async () => {
     const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
+    await zerarCreditos()
     await adm`update politica_financeira set regua = ${adm.json([{ id: 'q14', dias: 0, canal: 'whatsapp', tom: 'formal', texto: 'Aviso', quem: 'automatico', ativo: true }])} where escritorio_id = ${ESC}`
     try {
-      const c = await cobrar({ cliente_id: 'c4', valor: 61_100, vencimento: '2026-11-23' })
-      expect(await saldo('c4')).toBeGreaterThan(0)
+      // Um crédito nascido de outra cobrança do cliente: paga pelo boleto, e de novo por TED.
+      const paga = await cobrar({ cliente_id: 'c4', valor: 20_100 })
+      await aviso(asaas.evento('PAYMENT_RECEIVED', paga.chave))
+      ok(await conciliar(await importar('Q14', '20261120', 201, 'CREDITO EM CONTA'), paga, { mesmo_dinheiro: false }))
+      expect(await saldo('c4')).toBe(20_100)
+      // O de outro cliente não segura ninguém.
+      const [c, livre] = [await cobrar({ cliente_id: 'c4', valor: 61_100, vencimento: '2026-11-23' }), await cobrar({ cliente_id: 'c2', valor: 61_200, vencimento: '2026-11-23' })]
+      const passos = (id: string) => adm`select situacao, cartao_id from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${id}`
       await andarRegua(base, { escritorio_id: ESC })
-      const [p1] = await adm`select situacao, cartao_id from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id}`
-      expect(p1!.situacao).toBe('cartao')
-      expect((await cartaoDe(p1!.cartao_id)).resumo_humano).toContain('de crédito para abater ou devolver')
+      await andarRegua(base, { escritorio_id: ESC })
+      expect(await passos(c.id)).toHaveLength(0)
+      expect(await passos(livre.id)).toHaveLength(1)
+      const avisos = await adm`select corpo from notificacao where escritorio_id = ${ESC} and id like ${`fin-regua-credito-${c.id}-%`}`
+      expect(avisos).toHaveLength(1)
+      expect(avisos[0]!.corpo).toMatch(/201,00 de crédito.*611,00 em aberto/)
+      const cobrancas = [['suspensao.aplicar', { cobranca_id: c.id, medida: 'aviso_formal' }], ['cobranca.segunda_via', { cobranca_id: c.id, pagar_em: '2026-11-30' }]] as const
       await em('2026-11-25T15:00:00Z', async () => {
-        const r = await f(fernanda, 'suspensao.aplicar', { cobranca_id: c.id, medida: 'aviso_formal' })
-        expect((await cartaoDe(r.corpo.cartao_id)).resumo_humano).toContain('de crédito para abater ou devolver')
+        for (const [nome, e] of cobrancas) {
+          const r = await f(fernanda, nome, e)
+          expect(r.status, nome).toBe(422)
+          expect(r.corpo.erro?.mensagem ?? r.corpo.mensagem ?? JSON.stringify(r.corpo)).toContain('de crédito no escritório')
+        }
       })
+      const todos = ok(await f(fabia, 'credito_cliente.listar', { cliente_id: 'c4' }))
+      ok(await f(fabia, 'recebimento.vincular', { recebimento_id: todos.itens[0].recebimentos[0].id, cobranca_id: c.id }))
+      // Abatido, o que falta se cobra.
+      const d = await cobrar({ cliente_id: 'c4', valor: 61_300, vencimento: '2026-11-23' })
+      await andarRegua(base, { escritorio_id: ESC })
+      expect(await passos(c.id)).toHaveLength(1)
+      const [p] = await passos(d.id)
+      expect(p).toMatchObject({ situacao: 'cartao' })
+      // E o lembrete já pedido não sai se um crédito aparece antes da decisão.
+      ok(await conciliar(await importar('Q14b', '20261121', 33, 'CREDITO EM CONTA'), paga, { mesmo_dinheiro: false }))
+      expect((await f(fabia, 'aprovacao.decidir', { cartao_id: p!.cartao_id, decisao: 'aprovado' })).status).toBe(422)
+      // Dois clientes com crédito, para a leitura em páginas.
+      const outra = await cobrar({ cliente_id: 'c2', valor: 20_200 })
+      await aviso(asaas.evento('PAYMENT_RECEIVED', outra.chave))
+      ok(await conciliar(await importar('Q14c', '20261120', 202, 'CREDITO EM CONTA'), outra, { mesmo_dinheiro: false }))
     } finally {
       await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
     }

@@ -883,6 +883,12 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   const adms = cfg.aprovadores.filter((a) => a.papel === 'administrador').map((a) => a.id)
   const pausar = p.quem === 'administrador' && p.tom === 'pausa' && !!c.aviso_formal_em
   if (!cfg.aprovadores.length || (p.quem === 'administrador' && (!adms.length || (!pausar && !!c.aviso_formal_em)))) return 0
+  // Quem tem crédito aqui não é cobrado: a régua espera uma pessoa abater ou devolver, e avisa uma vez por passo.
+  const credito = creditoLivre(await tx`select situacao, excedente, valor, cliente_id, talvez_igual_a, arquivado_em from recebimento where cliente_id = ${c.cliente_id} and arquivado_em is null and situacao in ('confirmado','nao_localizado')`)
+  if (credito > 0) {
+    await avisar(tx, esc, { id: `fin-regua-credito-${c.id}-${p.id}`, cliente_id: c.cliente_id, titulo: 'A régua espera: o cliente tem crédito', corpo: `${c.cliente_nome} tem ${emReais(credito)} de crédito, e ${c.numero} tem ${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto. Abata o crédito ou devolva: até lá, nenhum lembrete sai.`, acao: { modulo: 'financeiro', cobranca_id: c.id } })
+    return 0
+  }
   const passo: L = { id: novoId('pr'), cobranca_id: c.id, cliente_id: c.cliente_id, passo: p.id, dias: p.dias, vencimento }
   const [novo] = await tx`insert into passo_regua (escritorio_id, id, cobranca_id, cliente_id, passo, dias, vencimento, situacao) values (${esc}, ${passo.id}, ${c.id}, ${c.cliente_id}, ${p.id}, ${p.dias}, ${vencimento}, 'avisado') on conflict (escritorio_id, cobranca_id, passo, vencimento) where situacao <> 'expirado' do nothing returning id`
   if (!novo) return 0
@@ -917,9 +923,7 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   }
   const [cv] = await tx`select id, canal_resposta_atual, pessoa_id from conversa where cliente_id = ${c.cliente_id} and arquivado_em is null order by ultima_mensagem_em desc limit 1`
   const [pc] = await tx`select case when e.id is not null then e.linha_digitavel when not exists (select 1 from emissao_cobranca x where x.escritorio_id = p.escritorio_id and x.parcela_id = p.id) then p.linha_digitavel end as linha_digitavel, case when e.id is not null then e.pix_copia_cola when not exists (select 1 from emissao_cobranca x where x.escritorio_id = p.escritorio_id and x.parcela_id = p.id) then p.pix_copia_cola end as pix_copia_cola, e.url from parcela p left join emissao_cobranca e on e.escritorio_id = p.escritorio_id and e.parcela_id = p.id and e.situacao = 'emitida' where p.cobranca_id = ${c.id} and p.situacao = 'aberta' order by p.numero limit 1`
-  // Quem tem crédito não recebe cobrança sem que alguém veja: o cartão diz quanto ele tem.
-  const credito = creditoLivre(await tx`select situacao, excedente, valor, cliente_id, talvez_igual_a, arquivado_em from recebimento where cliente_id = ${c.cliente_id} and arquivado_em is null and situacao in ('confirmado','nao_localizado')`)
-  const modo = p.quem === 'gestor' || (credito > 0 && cfg.modo === 'automatico') ? (cfg.modo === 'desligado' ? 'desligado' : 'cartao') : cfg.modo
+  const modo = p.quem === 'gestor' ? (cfg.modo === 'desligado' ? 'desligado' : 'cartao') : cfg.modo
   const parado = modo === 'desligado' ? 'desligado' : !cv ? 'sem_conversa' : !(pc?.linha_digitavel || pc?.pix_copia_cola || pc?.url) ? 'avisado' : null
   if (parado) {
     const porque = parado === 'desligado' ? 'o envio desta categoria está desligado' : parado === 'sem_conversa' ? 'o cliente não tem conversa no CRM' : 'ainda não há boleto nem Pix emitido'

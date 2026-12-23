@@ -105,10 +105,10 @@ const exigirSaldoCerto = (c: Reg) => {
   const r = recebimentosDe(c).find((x) => x.cobranca_id === c.id && esperaAviso(x))
   if (r) recusar(`A baixa de ${emReais(deReais(r.valor))} em ${c.numero} foi dita pelo provedor, e ele ainda não avisou: o que falta pode ser só a tarifa. Confira antes de cobrar o cliente.`)
 }
-/** Quem decide uma cobrança vê o crédito que o cliente já tem. */
-const comCredito = (c: Reg) => {
+/** Quem tem crédito aqui não é cobrado antes de uma pessoa decidir o que fazer com ele. */
+const exigirSemCredito = (c: Reg) => {
   const livre = creditoLivre(recebimentosDe(c))
-  return livre ? `. Atenção: o cliente tem ${emReais(livre)} de crédito para abater ou devolver` : ''
+  if (livre) recusar(`${nomeDoCliente(c)} tem ${emReais(livre)} de crédito no escritório: abata na cobrança (\`recebimento.vincular\`) ou devolva (\`recebimento.estornar\`), e só então cobre.`)
 }
 export const partesDe = (id: string) => banco().lerPor('recebimento', 'parte_de', id).filter((r) => !r.arquivado_em)
 const recusarAcordo = (c: Reg) => {
@@ -192,6 +192,7 @@ export const cobrancas = {
     if (aprovacao) recusar('A 2ª via precisa de uma pessoa.', 'EXIGE_APROVACAO')
     exigirAberta(c)
     exigirSemDuvida(c)
+    exigirSemCredito(c)
     if (e.pagar_em < hoje()) recusar('A data de pagamento já passou.')
     let ps = parcelasDe(c.id).filter((p) => p.situacao !== 'cancelada')
     const novas: [string, Reg][] = []
@@ -536,9 +537,10 @@ export const cobrancas = {
     if (!aceitaPagamento(c as never)) recusar('A cobrança não está mais em aberto: a mensagem não sai.')
     if (passo.situacao !== 'cartao') recusar('Este lembrete já foi tratado.', 'JA_DECIDIDO')
     exigirSaldoCerto(c)
+    exigirSemCredito(c)
     const cv = conversaDe(c.cliente_id) ?? recusar('O cliente não tem conversa no CRM.')
     const via = viaQueVale(c.id)
-    exigirCartao({ ferramenta: 'cobranca.pausar_regua', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `Enviar a ${nomeDoCliente(c)} (${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))}), com o boleto ou o Pix que valer na hora do envio: ${e.texto}${comCredito(c)}` })
+    exigirCartao({ ferramenta: 'cobranca.pausar_regua', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `Enviar a ${nomeDoCliente(c)} (${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))}), com o boleto ou o Pix que valer na hora do envio: ${e.texto}` })
     if (!via) recusar('A cobrança está sem boleto nem Pix valendo agora (uma 2ª via pode estar saindo): aprove de novo em instantes.')
     const m = mensagemAoCliente(cv, c, comDadosParaPagar(e.texto, via!))
     gravar([['mensagem', m], ['passo_regua', { ...passo, situacao: 'enviado', mensagem_id: m.id }], ['cobranca', { ...c, regua_etapa: passo.passo, historico: historico(c, `Régua ${passo.passo}: mensagem enviada`) }]], { nome: 'cobranca.enviar_lembrete', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, ref: c.id, texto: `Régua ${passo.passo} de ${c.numero}: mensagem aprovada por ${quem()} e enviada` })
@@ -550,10 +552,11 @@ export const cobrancas = {
     const c = exigirLinha('cobranca', e.cobranca_id, 'a cobrança')
     if (!aceitaPagamento(c as never)) recusar('A cobrança não está mais em aberto.')
     exigirSaldoCerto(c)
+    exigirSemCredito(c)
     if (e.medida === 'pausa_parcial' && !c.aviso_formal_em) recusar('A pausa parcial vem depois do aviso formal.')
     if (dia(c.vencimento) >= atrasadoAntesDe(hoje())) recusar('A cobrança não está vencida.')
     const pausa = e.medida === 'pausa_parcial'
-    exigirCartao({ ferramenta: 'suspensao.aplicar', papel: 'administrador', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `${pausa ? `Pausa parcial de ${nomeDoCliente(c)} por ${c.numero} (${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto): pedidos novos e serviços extras em espera. Obrigações, prazos legais, guias e documentos devidos continuam` : `Aviso formal de débito a ${nomeDoCliente(c)}: ${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto desde ${dataCurta(dia(c.vencimento))}`}${comCredito(c)}` })
+    exigirCartao({ ferramenta: 'suspensao.aplicar', papel: 'administrador', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `${pausa ? `Pausa parcial de ${nomeDoCliente(c)} por ${c.numero} (${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto): pedidos novos e serviços extras em espera. Obrigações, prazos legais, guias e documentos devidos continuam` : `Aviso formal de débito a ${nomeDoCliente(c)}: ${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto desde ${dataCurta(dia(c.vencimento))}`}` })
     const passos = banco().lerPor('passo_regua', 'cobranca_id', c.id).filter((p) => p.situacao === 'cartao' && p.cartao_id === banco().decisao?.cartao_id)
     // O aviso formal vai na conversa do cliente; sem conversa, quem aprovou entrega por outro meio.
     const cv = pausa ? undefined : conversaDe(c.cliente_id)

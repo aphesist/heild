@@ -44,6 +44,8 @@ Enquanto há resposta pendente, a régua não cobra (o cartão que ela já tinha
 
 O extrato procura primeiro o dinheiro que já entrou (id do pagamento, `endToEndId`, ou valor bruto ou líquido e data próxima) e só depois sugere cobrança em aberto. **Recebimento do provedor só casa com o repasse dele** (o nome do provedor no extrato, ou a conta que é dele, na Efí e no Inter). Crédito em nome do cliente é outro pagamento. Quando o extrato não diz de quem é, ou mostra em nome do cliente o que a pessoa disse ter vindo do provedor, `conciliacao.confirmar` pede `mesmo_dinheiro`, e a resposta **corrige a origem** da baixa. Resposta errada se desfaz com `conciliacao.desfazer`, com motivo e outra pessoa.
 
+**Crédito do cliente segura a cobrança** (decisão da coordenação). Quem tem crédito solto no escritório, de qualquer cobrança, não recebe lembrete, aviso formal, pausa parcial nem 2ª via antes de uma pessoa abater ou devolver. A régua espera e avisa a gestão uma vez por passo; o cartão que já tinha saído é recusado na decisão, com o motivo. Depois de resolvido, o passo sai na rodada seguinte.
+
 **Repasse do provedor nunca é crédito do cliente.** Ele se liga ao pagamento avisado; se soma vários, a todos de uma vez (vínculo `repasse`, com `recebimento_ids`), e o líquido tem de fechar ao centavo. Sem o aviso, a conciliação recusa e diz para esperar.
 
 **A baixa dita `provedor` espera o aviso.** Até ele chegar, nada se cobra do cliente: o que falta pode ser só a tarifa. Três dias úteis sem aviso, a gestão sabe.
@@ -210,7 +212,6 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **Baixa manual com a origem errada.** O servidor acredita em `entrou_por`. Quem marca `fora` um pagamento feito pelo boleto vê um crédito do cliente que não existe, com aviso alto; estornar a baixa manual resolve, e o boleto fica no lugar dela. Quem marca `provedor` uma TED no mesmo valor e na mesma semana do boleto junta os dois até a TED aparecer no extrato: sem ela, nada distingue um do outro. O contrário também: boleto dito `fora`, com uma TED igual no extrato, só se separa quando o aviso chega. A tela deve explicar as duas opções.
 - **Linha do extrato sem nome e de valor igual ao de uma baixa `fora`** só se concilia com ela sem perguntar se o meio não é dinheiro nem cheque (reconhecidos pelo texto do meio) e se nenhuma outra baixa ou cobrança em aberto do escritório tem o mesmo valor. Fora disso, `conciliacao.confirmar` pede `mesmo_dinheiro` e lista as outras. Sem outra do mesmo valor, o erro só se vê quando a segunda linha ou o aviso do provedor chega.
 - **Resposta errada à pergunta do aviso** (`mesmo` quando eram dois) só aparece quando a linha do outro pagamento chega no extrato.
-- **Crédito nascido de outra cobrança não segura a régua.** Ele não paga esta sozinho: uma pessoa abate. Quem tem crédito solto de uma cobrança pode receber lembrete de outra em aberto.
 - **13º `integral` com política `diluido`.** Cada mês cobra um doze avos, a partir do início: contrato de R$ 1.000,00 que começa em julho cobra R$ 499,98 de 13º no ano, e não R$ 1.000,01. A pergunta vai ao dono.
 - **Repasse somado com devolução no meio.** Se o provedor desconta do repasse uma devolução ou uma taxa avulsa, o líquido não fecha ao centavo e a conciliação recusa. Resolve-se com `conciliacao.ajustar`.
 - **Segredo errado no webhook ainda consulta o banco.** O teto por IP conta só quem erra, e por isso é conferido depois do segredo (`servidor/src/app.ts`, na rota do webhook): cada tentativa custa uma leitura por índice, limitada pelo teto do endereço.
@@ -378,7 +379,7 @@ Os testes estão no bloco "quarta leitura" de `servidor/test/financeiro.test.ts`
 | 11. Crédito de um cliente na cobrança de outro | Recusado |
 | 12. Devolução depois de desligar a conexão | A conexão desligada continua ouvindo |
 | 13. Desfazer conciliação | `conciliacao.desfazer`, com motivo e outra pessoa |
-| 14. Crédito à vista de quem cobra | No cartão da régua e do aviso formal, e em `credito_cliente.listar`. Com crédito, o passo automático vira cartão |
+| 14. Crédito à vista de quem cobra | Em `credito_cliente.listar`. Depois da quinta leitura, o crédito segura a cobrança (seção 1) |
 | 15 e 16 | Anotados nas seções 7 e 2 |
 | H. Um aviso por cartão vencido; relógio | Um aviso por dia, com todos; o relógio é injetado |
 | Testes que faltavam | Estorno pelo provedor com outro pagamento no lugar; cobrança criada depois dos 90 s |
@@ -390,7 +391,7 @@ Os testes estão no bloco "quarta leitura" de `servidor/test/financeiro.test.ts`
 `servidor/test/financeiro-modelo.test.ts`. O modelo é a lista dos movimentos reais (boleto pago, crédito direto, boleto da segunda cobrança, devoluções) e o que o sistema já soube de cada um. Cada roteiro sorteia de 4 a 10 passos: baixa manual com origem certa ou errada, pelo bruto ou pelo líquido; aviso cedo, tarde, repetido ou nunca; extrato com ou sem nome; repasse simples e somado; respostas certas e erradas; conciliação desfeita; crédito abatido ou devolvido; devolução, inclusive antes do pagamento; régua. Depois de cada passo confere:
 
 - **I1.** O caixa de cada mês é a soma dos movimentos reais conhecidos, menos as devoluções feitas nele.
-- **I2.** Cobrança coberta não reabre nem recebe régua.
+- **I2.** Cobrança coberta não reabre nem recebe régua, e quem tem crédito não é cobrado.
 - **I3.** O crédito é o que o razão dos movimentos diz que o cliente pagou a mais, e não o que o sistema gravou. Nunca negativo. No fim, todo ele sai: abatido ou devolvido.
 - **I4.** Com dúvida aberta, aviso formal, 2ª via, acordo e perda são recusados.
 - **I5.** O que está em dúvida fica fora do caixa, aparece em `fechamento.conferir` e trava o fechamento.
