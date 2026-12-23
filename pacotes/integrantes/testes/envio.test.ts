@@ -127,12 +127,13 @@ describe('base de perguntas do escritório', () => {
     expect(await admin`select 1 from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`).toHaveLength(0)
   })
 
-  it('trocar a pergunta no cartão manda a resposta da escolhida', async () => {
+  it.each([['sem o texto', false], ['com o texto antigo junto, como a tela manda', true]])('trocar a pergunta no cartão manda a resposta da escolhida: %s', async (_n, junto) => {
     const s = await semear(admin)
     await baseDoEscritorio(s)
     const { conversa_id, doc } = await perguntaNaConversa(s, COMO)
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
-    await h.motor.decidirCartao(await pessoa(admin, s.esc, 'u-ana'), { cartao_id: ex.cartao_id!, decisao: 'editar', argumentos_editados: { documento_id: doc, faq_id: 'enviar_documentos' } })
+    const [k] = await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
+    await h.motor.decidirCartao(await pessoa(admin, s.esc, 'u-ana'), { cartao_id: ex.cartao_id!, decisao: 'editar', argumentos_editados: { ...(junto ? k!.argumentos : { documento_id: doc }), faq_id: 'enviar_documentos' } })
     await esperar(() => lerExecucao(admin, s.esc, ex.id), (e) => e.estado === 'concluida')
     const [m] = await admin`select corpo from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`
     expect(m!.corpo).toContain('Arquivos › Enviar')

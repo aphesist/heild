@@ -109,16 +109,16 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Confirmar o cliente sugerido pelo CNPJ | `cliente_sugerido` de `conversa.obter` → `conversa.ligar_cliente` |
 | Confirmar quem escreveu um e-mail marcado | `conversa.confirmar_remetente` (`conversa_id`, `mensagem_ids` conferidos por outro canal). Só pessoa, com acesso ao setor da conversa. Cada mensagem ganha `remetente_confirmado` (quem e quando); os anexos dela passam ao cliente se a conversa já está ligada a ele. As próximas mensagens chegam marcadas de novo. Mensagem marcada nunca serve de prova em `conversa.registrar_autorizacao`, nem depois de confirmada |
 | Cadastrar quem escreveu como contato do cliente | `conversa.adicionar_contato` (`conversa_id`, `mensagem_id`), num passo separado, depois de confirmar o remetente e com o cliente da conversa certo. Só pessoa. As próximas mensagens dela deixam de chegar como `nao_e_contato` (nome proposto) |
-| Tirar uma pessoa dos contatos do cliente | `conversa.tirar_contato` (`conversa_id`; `pessoa_id` se não for a da conversa). Só pessoa. Todas as conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação (`conversas_a_confirmar`). `documentos_a_conferir` traz os que ela mandou e já estão no cliente: a tela avisa que podem ser de outro (nome proposto) |
+| Tirar uma pessoa dos contatos do cliente | `conversa.tirar_contato` (`conversa_id`; `pessoa_id` se não for a da conversa; `cliente_id` se não for o da conversa, como o anterior de uma religada). Só pessoa. Todas as conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação (`conversas_a_confirmar`). `documentos_a_conferir` traz os que ela mandou e já estão no cliente: a tela avisa que podem ser de outro (nome proposto) |
 | Mensagem em dúvida (`conversa_em_duvida`) | `mensagem.mover`: leva a mensagem, recebida ou enviada pelo celular do escritório, e os documentos dela, e devolve `documentos` com o cliente de cada um. Se era dali mesmo, a própria conversa como destino confirma e tira a marca. Documento a que alguém já deu outro cliente fica como está |
 | Documento com o dono por confirmar | `documentos_a_confirmar` (número) em `conversa.listar` (`visao: "tela"`) e `conversa.obter`. Em cada mensagem, `conversa_em_duvida` e `cliente_anterior_id` (de quem era antes de religar). `conversa.confirmar_documento` (`conversa_id`, `documento_id`, `cliente_id`) diz de quem é, um a um. Só pessoa. Devolve quantos faltam (nome proposto) |
-| Ligar a conversa a um cliente | `conversa.ligar_cliente` devolve `segue_contato_do_anterior` (id do cliente anterior, se a pessoa continua cadastrada como contato dele, ou nulo: a tela pode oferecer `conversa.tirar_contato`; nome proposto), `contato_cadastrado` (falso quando falta a prova de quem escreveu), `documentos_a_confirmar` (os ids dos que eram do cliente anterior e agora não são de nenhum) e `documentos_de_outro_cliente` (os que estão num terceiro e não mudam: a tela mostra para conferir) |
-| Responder com dado do cliente | `mensagem.enviar_modelo` com `registro_id` (o documento ou a tarefa): o servidor preenche as variáveis do sistema. Mandar o valor de uma delas junto é recusado (`VARIAVEL_DO_SISTEMA`). Ao salvar o modelo de uma categoria no automático: `MODELO_COM_VARIAVEL_LIVRE` e `MODELO_COM_NUMERO` |
-| Mensagem que não saiu | `falhou` com um código. Novos: `PESSOA_ASSUMIU` e `PERDEU_A_HORA` (resposta automática descartada), `ANEXO_SEM_CLIENTE`, `CLIENTE_MUDOU` (a conversa passou a outro cliente depois de escrita), `DADO_MUDOU` (o registro mudou depois de escrita, também na mensagem aprovada ou agendada), `DADO_DE_INTEGRANTE`, `ANEXO_PEDE_PESSOA` e `NAO_E_CONTATO`. Os dois primeiros também voltam de `aprovacao.decidir`: o cartão ainda pode ser recusado. O aviso de `PERDEU_A_HORA` junta as conversas do número em `acao.conversa_ids`. Ao pedir o envio: `ANEXO_SEM_CLIENTE` e `ANEXO_EM_CONFERENCIA` (tentar de novo em instantes) |
+| Ligar a conversa a um cliente | `conversa.ligar_cliente` devolve `segue_contato_do_anterior` (id do cliente anterior, se a pessoa continua cadastrada como contato dele, ou nulo: a tela pode oferecer `conversa.tirar_contato` com o `cliente_id` dele; nome proposto), `fila_do_anterior` (as mensagens que ainda vão sair em outras conversas da pessoa com o cliente anterior, até 50, com `mensagem_id`, `conversa_id` e `sair_em`: nada é cancelado sozinho, alguém decide; nome proposto), `contato_cadastrado` (falso quando falta a prova de quem escreveu), `documentos_a_confirmar` (os ids dos que eram do cliente anterior e agora não são de nenhum) e `documentos_de_outro_cliente` (os que estão num terceiro e não mudam: a tela mostra para conferir) |
+| Responder com dado do cliente | `mensagem.enviar_modelo` com `registro_id` (o documento ou a tarefa): o servidor preenche as variáveis do sistema. Mandar o valor de uma delas junto é recusado (`VARIAVEL_DO_SISTEMA`). Ao salvar o modelo de uma categoria no automático: `MODELO_COM_VARIAVEL_LIVRE` e `MODELO_COM_NUMERO`. Com `nome_externo`, uma redação só (`MODELO_DA_META`) |
+| Mensagem que não saiu | `falhou` com um código. Novos: `PESSOA_ASSUMIU` e `PERDEU_A_HORA` (resposta automática descartada), `ANEXO_SEM_CLIENTE`, `CLIENTE_MUDOU` (a conversa passou a outro cliente depois de escrita), `DADO_MUDOU` (o registro mudou depois de escrita, também na mensagem aprovada ou agendada), `DADO_DE_INTEGRANTE`, `TITULO_INTERNO`, `ANEXO_PEDE_PESSOA` e `NAO_E_CONTATO`. Os dois primeiros também voltam de `aprovacao.decidir`: o cartão ainda pode ser recusado. O aviso de `PERDEU_A_HORA` junta as conversas do número em `acao.conversa_ids`. Ao pedir o envio: `ANEXO_SEM_CLIENTE` e `ANEXO_EM_CONFERENCIA` (tentar de novo em instantes) |
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar`, `whatsapp_cloud.janela` |
-| Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre. No cartão de `mensagem.enviar_modelo`, o texto inteiro que vai ao cliente está em `argumentos.para.texto.texto`. Se o modelo mudou depois, aprovar é recusado (`MODELO_MUDOU`). Corrigir o texto pede `argumentos_editados`; com "recusar", a correção é erro. Sem o motor no ar, a resposta é `SERVICO_INDISPONIVEL` (503) e o cartão continua pendente |
+| Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre. No cartão de `mensagem.enviar_modelo`, o texto inteiro que vai ao cliente está em `argumentos.para.texto.texto`. Se o texto, o `nome_externo` ou o idioma do modelo mudou depois, aprovar é recusado (`MODELO_MUDOU`). No cartão da guia do Fiscal, o que mudou na guia também impede (`CARTAO_DESATUALIZADO`). Corrigir o texto pede `argumentos_editados`; com "recusar", a correção é erro. Sem o motor no ar, a resposta é `SERVICO_INDISPONIVEL` (503) e o cartão continua pendente |
 | Números: lista, saúde, criar, mudar | `canal.listar`, `canal.saude`, `canal.criar`, `canal.configurar` |
 | Conectar | `whatsapp_web.clausula_risco` → `whatsapp_web.aceitar_risco` → `canal.conectar` → `canal.qr` a cada poucos segundos, até a situação ser `conectado` |
 | Pausar, desconectar | `canal.pausar`, `canal.desconectar` |
@@ -174,15 +174,17 @@ Os mesmos ids nos dois lados. Todas nascem em `cartao`.
 
 - Qualquer outra variável é livre e pede cartão. Categoria com modelo assim não vai para o automático, e categoria no automático não aceita modelo assim (`MODELO_COM_VARIAVEL_LIVRE`).
 - **Os exemplos da tela usam `{nome}`, `{valor}`, `{data}`, `{lista}` e `{empresa}`, que não são do sistema.** Com eles, nenhuma categoria vai ao automático. `{nome}` e `{empresa}` viram `{cliente}`; `{data}`, `{vencimento}`; `{valor}` e `{lista}` não têm equivalente. A troca na tela fica para o encaixe com a API.
-- Texto fixo com número, data, dia, mês ou valor ("vence dia 20") também não serve ao automático (`MODELO_COM_NUMERO`): nenhum registro o confere. A data entra por `{vencimento}`.
+- **`{servico}` nunca sai sozinho** (`TITULO_INTERNO`): é o título da tarefa, escrito para a equipe ("Garantir que o S-2200 foi transmitido até a véspera"), venha de onde vier. O modelo que o usa vai a cartão. O catálogo de obrigações e trilhas ainda não tem o nome público do serviço; quando tiver, `{servico}` passa a lê-lo pela ligação da tarefa com o catálogo.
+- Texto fixo com número, data, dia, hora, véspera, feriado, mês, valor, atraso ou multa ("vence dia 20", "a guia já está vencida") também não serve ao automático (`MODELO_COM_NUMERO`): nenhum registro o confere. A data entra por `{vencimento}`.
 - O registro é pedido mesmo quando o modelo não tem variável: "a sua guia já saiu" também afirma algo.
 - **Anexo, no automático: só o próprio documento do registro, e só se o cliente já pode vê-lo.** Qualquer outro vai a cartão, e a saída confere de novo (`ANEXO_PEDE_PESSOA`).
+- **Guia do Fiscal, no cartão:** tributo, competência e valor são lidos de novo ao aprovar e ao sair, também na guia sem código de receita. Se a guia mudou de cliente, foi arquivada, substituída ou escondida, ou se o valor ou a apuração mudou, não sai.
 - **Guia do Fiscal:** sozinha, só a que está liberada ao cliente e em que o tributo saiu do código de receita e o valor é o da apuração (`dadosDaGuia`). Se foi o modelo de IA que escolheu o tributo ou a competência, vai a cartão.
 - O registro precisa servir à categoria (documento do tipo `guia`, na versão que vale e que o cliente já pode ver; tarefa aberta com prazo; em `admissao_feita`, a DP-006, que transmite ao eSocial) e ser do cliente da conversa, e a pessoa precisa ser contato cadastrado dele. Na saída, tudo é lido de novo: se mudou, não sai.
-- Registro escrito por integrante vai com cartão: criado, alterado ou concluído por ele, ou com a competência escolhida pelo modelo de IA. Também vai a tarefa que não nasceu de obrigação, trilha ou core, e aquela cujo título alguém mudou: o título interno ("Refazer DAS que erramos") iria ao cliente.
+- Registro escrito por integrante vai com cartão: criado, alterado ou concluído por ele, ou com a competência escolhida pelo modelo de IA. Também vai a tarefa que não nasceu de obrigação, trilha ou core.
 - **Falta o valor da guia nos modelos.** `documento` não tem coluna de valor, então nenhum modelo com valor sai sozinho. Quando a BE-E2 gravar esse campo, ele entra na lista.
 
-**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente, nem com cartão, mesmo abreviada ou com erro de digitação. O modelo nem é chamado, e uma pessoa responde. **Sozinha, só sai a resposta a uma pergunta única de como se faz** ("como", "onde", "o que preciso para": `perguntaDeProcesso`), em português, sem outra frase junto além de cumprimento e sem um segundo assunto ("mais o", "também", "e extratos"; por isso "Como envio notas e extratos?" vai a cartão). Texto com mais de 4.000 letras vai sempre a uma pessoa. **E o texto da base não pode ter número (em algarismo ou por extenso), dia, mês, semana, feriado, hora, porcentagem ou moeda, contar o que já aconteceu nem afirmar a situação de alguém** ("sua empresa está…", `respostaPedePessoa`). Qualquer outra vira cartão, mesmo com a categoria em automático. A pergunta `prazo_guias` saiu dos exemplos, e uma igual na base do escritório é ignorada.
+**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente, nem com cartão, mesmo abreviada ou com erro de digitação. O modelo nem é chamado, e uma pessoa responde. **Sozinha, só sai a resposta a uma pergunta única de como se faz** ("como", "onde", "o que preciso para": `perguntaDeProcesso`), em português, sem outra frase junto além de cumprimento e sem um segundo assunto ("mais o", "também", "bem como", "&", "e extratos" ou uma lista só com vírgula; por isso "Como envio notas e extratos?" vai a cartão). Texto com mais de 4.000 letras vai sempre a uma pessoa. **E o texto da base não pode ter número (em algarismo ou por extenso), dia, mês, semana, feriado, hora, porcentagem ou moeda, contar o que já aconteceu nem afirmar a situação de alguém** ("sua empresa está…", `respostaPedePessoa`). Qualquer outra vira cartão, mesmo com a categoria em automático. A pergunta `prazo_guias` saiu dos exemplos, e uma igual na base do escritório é ignorada.
 
 **A base é do escritório, pergunta a pergunta** (decisão da coordenação, igual à tela):
 
@@ -362,7 +364,7 @@ Testes em `pacotes/crm/testes/sexta-revisao.test.ts`, salvo onde a linha diz out
 | 5. O mesmo telefone em dois cadastros | Os clientes são contados pela `identidade_chave`. |
 | 6. Citar mensagem de antes da religação | A citação só vale se a mensagem era do cliente atual da conversa. Senão, o arquivo fica em dúvida. |
 | 7. O que os procedimentos escrevem | Contam a competência escolhida pelo modelo de IA, a tarefa concluída pelo integrante e as transições de tarefa. As transições e o título são testados pela API, com o evento gravado por ela (`servidor/test/crm.test.ts`). |
-| 8. O título interno ia ao cliente | Só tarefa de obrigação, trilha ou core, com o título original. |
+| 8. O título interno ia ao cliente | Só tarefa de obrigação, trilha ou core, com o título original. Depois, nenhum título: ver a leitura seguinte. |
 | 9. O cartão do modelo não congelava o texto | A redação e o texto final ficam no cartão, dentro do hash. |
 | 10. O segundo anexo falhava no WhatsApp | O automático só tem um anexo. No cartão aprovado saem todos. Cada um guarda o registro, para que nenhum saia se o dado mudar. |
 | 11. O integrante religava uma conversa certa | Ele só liga conversa sem cliente ou com o cliente por confirmar. |
@@ -374,6 +376,25 @@ Testes em `pacotes/crm/testes/sexta-revisao.test.ts`, salvo onde a linha diz out
 | Baixo: trava com texto longo | Mais de 4.000 letras vai a uma pessoa, sem análise. |
 
 **Muda para quem usa:** a conversa transferida não aceita mais ser ligada a um cliente. Liga-se a que continua dela, e a de origem acompanha.
+
+## Quarta leitura do delta: achado → o que foi feito
+
+Testes em `pacotes/crm/testes/setima-revisao.test.ts`, com o motor, o cartão e a fila de verdade, salvo onde a linha diz outro lugar. Retirei cada correção, uma por vez, e conferi que o teste dela cai.
+
+| Achado | O que foi feito |
+| --- | --- |
+| 1. A guia aprovada saía com o valor de quando o cartão nasceu | O registro acompanha a mensagem também com cartão, e a saída o relê. Ao aprovar, relê cliente, arquivamento, versão, visibilidade, valor e apuração, com ou sem código de receita. Seis mudanças testadas, com o cartão esperando e com a mensagem na fila. O teste que fixava o contrário foi invertido (`sexta-revisao.test.ts`). |
+| O cliente recebia o texto original, não o corrigido | A mensagem é montada com o que a pessoa aprovou: o tributo e a competência na guia, o texto na pergunta frequente. Trocar só a pergunta continua mandando a resposta da escolhida. Texto em branco não se aprova. |
+| 2. O título interno saía sozinho | `{servico}` vai sempre a cartão (`TITULO_INTERNO`), qualquer que seja a origem declarada. |
+| 5. O cartão não congelava o modelo da Meta | `nome_externo` e idioma ficam no cartão, dentro do hash. O modelo da Meta tem uma redação só, a aprovada lá, e ela passa pela trava de número e data. |
+| 3. A fila das outras conversas ao religar | `conversa.ligar_cliente` devolve `fila_do_anterior`. Nada é cancelado sozinho. |
+| 4. Tirar o contato do cliente anterior | `conversa.tirar_contato` aceita `cliente_id`. |
+| 6. Trava do texto fixo | Pega hora, véspera, feriado, atraso, multa e dívida. "Pendente" continua permitido, porque é como se pede documento. |
+| 7. Dois assuntos sem "e" | "&", "bem como", "além de" e a lista só com vírgula vão a uma pessoa. |
+| 8. No automático, o Fiscal quase nunca fala | Declarado em "O que falta": falha para o lado seguro. |
+| Religar e a conta do cliente novo | Vale a leitura do `backend`: por `/v1/sincronizar`, ela recebe as conversas sem resumo, assunto, rascunho nem aviso da equipe (`servidor/test/crm.test.ts`). |
+
+**Edição do cartão:** a regra dos campos que quem aprova pode mudar (`editaveis`) entra na junção com o #58. Nos cartões daqui, só o texto da resposta e as variáveis livres; nunca a conversa, o cliente nem o anexo.
 
 ## Junção com a fundação (BE-SYNC)
 
@@ -453,6 +474,9 @@ Segui com estas decisões para não parar:
 
 **Não entregue**
 
+- **Guia automática do Fiscal:** só fala a guia ligada a uma mensagem que não seja do cliente, e quase nenhuma está. Na prática, o aviso da guia ainda depende do cartão ou de um modelo com `registro_id`.
+- **Nome público do serviço** no catálogo de obrigações e trilhas. Sem ele, `{servico}` só vai com cartão.
+- **Texto aprovado na Meta:** o que está no modelo daqui é digitado por quem gere o setor. O sistema não o compara com o da Meta; no ensaio do número oficial, confira os dois.
 - Prazo de resposta por setor, mensagem de espera e pesquisa de satisfação.
 - Comunicados em massa e réguas. O ritmo, o teto diário e o opt-in que eles usarão já valem.
 - Transcrição: a porta está pronta, sem fornecedor escolhido.
@@ -531,7 +555,7 @@ Só depois da exceção do HTTP interno no contrato dos conectores (ver "O que f
 1. O dono cria o aplicativo na Meta e o número de teste.
 2. Preencher o segredo do aplicativo e o token de verificação. Cadastrar a URL `https://<api>/v1/webhooks/whatsapp_cloud`, assinando o campo `messages`.
 3. `canal.criar` com `phone_number_id`, gravar o token do canal e `canal.conectar`.
-4. Conferir texto, mídia, modelo aprovado e o aviso de janela fechada depois de 24 h.
+4. Conferir texto, mídia, modelo aprovado (o texto daqui igual ao da Meta) e o aviso de janela fechada depois de 24 h.
 
 ### 5. IA de verdade
 
