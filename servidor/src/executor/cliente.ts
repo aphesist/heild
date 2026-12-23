@@ -1,13 +1,15 @@
 import { alvoDaLinha, canonizar, motivoParaNaoDecidir, podeLerLinha, REGRAS_DE_LEITURA, type CartaoADecidir, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
 import type { Tx } from '../banco/pg.ts'
 import type { BancoServidor } from './banco-servidor.ts'
+import { colunasDe } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 
 /**
  * A pessoa do cliente só mexe no que é do cliente dela (BE-SYNC). A autorização confere o alvo que o
  * repositório declara; aqui o servidor confere cada linha que a operação ia gravar, como estava e como
  * fica, inclusive as que ela mexe por dentro, e o registro a que a linha se liga (a conversa da mensagem,
- * o lote da conta). O trabalho interno sobre a empresa dela, que ela não lê, ela também não muda. Vale para
+ * o lote da conta). Tabela que diz o cliente leva o dela na linha: a ligação só responde pela que não diz
+ * (a mensagem). O trabalho interno sobre a empresa dela, que ela não lê, ela também não muda. Vale para
  * qualquer porta e operação, antes de gravar a primeira linha.
  */
 
@@ -46,15 +48,20 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
     throw new ErroApi('NEGADO', { campo: tabela, mensagem: 'Este registro não é da sua empresa.' })
   }
   if (!meu) return recusar('cliente_id')
+  const colunas = await colunasDe(tx)
   for (const { tabela, id, linha } of escritas) {
     if (tabela === 'evento') continue
     const antes = bs.antes(tabela, id) as Linha | undefined
+    const doCliente = (l: Linha | null | undefined) => (l ? alvoDaLinha(tabela, l).cliente_id : null)
     let dele = false
     for (const l of [antes, linha as Linha | null]) {
-      const cliente = l ? alvoDaLinha(tabela, l).cliente_id : null
+      const cliente = doCliente(l)
       if (cliente && cliente !== meu) recusar(tabela)
       if (cliente) dele = true
     }
+    // A linha nova diz de quem é, e a que dizia não deixa de dizer.
+    const dizCliente = colunas.get(tabela)?.has('cliente_id') || colunas.get(tabela)?.has('titular_cliente_id')
+    if (linha && dizCliente && !doCliente(linha as Linha) && (!antes || doCliente(antes))) recusar(tabela)
     for (const [coluna, destino] of Object.entries(LIGACOES)) {
       const alvo = typeof destino === 'string' ? destino : destino[tabela]
       if (!alvo) continue

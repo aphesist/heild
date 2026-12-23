@@ -127,7 +127,7 @@ E do que é dele, só o que é para ele (`projetarParaOCliente`):
 | --- | --- | --- |
 | `escritorio`, `assinatura`, `setor`, `usuario`, `integrante` | toda a equipe; o cliente recebe para montar a tela (da conta, só nome e papel) | decisão de 15/11/2026 |
 | `vinculo_setor`, `excecao_tela`, `carteira_cliente`, `convite` | toda a equipe | idem |
-| `pessoa`, `identidade`, `registro_tela` (demais), `item_fila` | toda a equipe | |
+| `pessoa`, `identidade`, `registro_tela` (demais), `item_fila` | toda a equipe | `item_fila` vai sem o `resumo`: ele repete a frase e os valores do cartão, e o item não diz de que setor é. A leitura por setor e cliente fica para a segunda leva |
 | `cliente`, `versao_perfil` | carteira | |
 | `obrigacao` | setor da linha; sem setor, toda a equipe | |
 | `documento`, `registro_entrega` | `documento.listar`: só a carteira | documento de folha chega ao Membro do Fiscal com o cliente: a decidir com a BE-E2 |
@@ -286,7 +286,7 @@ Nada se aplica na nuvem sem a autorização do dono. A `20261222090000` foi edit
 
 ### A pessoa do cliente só mexe no que é dela
 
-Ela mudava a tarefa de outro cliente e recebia a linha de volta. Agora a autorização recusa o alvo de outra empresa e, no ponto de gravação (`servidor/src/executor/cliente.ts`), o servidor confere cada linha como estava e como fica, e o registro a que ela se liga (a conversa da mensagem, o lote da conta, a tarefa principal). A resposta só leva as linhas que ela pode ler.
+Ela mudava a tarefa de outro cliente e recebia a linha de volta. Agora a autorização recusa o alvo de outra empresa e, no ponto de gravação (`servidor/src/executor/cliente.ts`), o servidor confere cada linha como estava e como fica, e o registro a que ela se liga (a conversa da mensagem, o lote da conta, a tarefa principal). A linha nova de tabela que diz o cliente leva o dela: a ligação só responde pela que não diz, como a mensagem. A resposta só leva as linhas que ela pode ler.
 
 - O trabalho interno sobre a empresa dela, que ela não lê, ela também não muda. Ela conclui só a tarefa que está aguardando o cliente, e `tarefa.iniciar` saiu do app do cliente (a tela nunca usou).
 - Registro novo tem de dizer que é da empresa dela.
@@ -300,9 +300,9 @@ Testes: `servidor/test/cliente-e-sigilo.test.ts`, 13 casos.
 
 ### Segredo do token
 
-Com projeto Supabase, `NODE_ENV=production` ou banco em outra máquina, o servidor não sobe sem `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais: o padrão está no repositório e qualquer um assinaria um token com ele. `backend-nuvem.yml` passou a sortear um por execução. **Quem publica a API precisa definir a variável.**
+Com projeto Supabase, `NODE_ENV=production`, banco em outra máquina ou a API aberta à rede (`HEILD_API_HOST` diferente de `127.0.0.1`, `localhost` e `::1`), o servidor não sobe sem `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais: o padrão está no repositório e qualquer um assinaria um token com ele. `backend-nuvem.yml` passou a sortear um por execução. **Quem publica a API precisa definir a variável.**
 
-A mesma conta vale para `HEILD_DEMONSTRACAO`: com o banco em outra máquina, o servidor não sobe sem ela escrita. Antes, esquecê-la abria o login sem senha. O modo ligado aparece no registro mesmo com `HEILD_LOGS=warn`.
+A mesma conta vale para `HEILD_DEMONSTRACAO`: nesses casos o servidor não sobe sem ela escrita, nem no servidor único, com o Postgres na mesma máquina. Na URL do banco sem host vale o `PGHOST`. Antes, esquecê-la abria o login sem senha. O modo ligado aparece no registro mesmo com `HEILD_LOGS=warn`.
 
 As duas travas são do servidor. `aplicar-projeto`, que aplica migração na nuvem, continua pedindo só a conexão do projeto (`servidor/src/banco/conexao.ts`).
 
@@ -321,7 +321,7 @@ Testes: `servidor/test/porta-generica.test.ts`, 10 casos. Um percorre todas as t
 - Na demonstração, `cartao.criar` ainda aceita `pode_aprovar` e `pedido_por_*` de quem chama: são os cartões simulados da tela, que não guardam ação. Fora dela é recusado.
 - Na demonstração, `notificacao.criar` publica aviso para qualquer pessoa (é assim que a tela avisa). A ferramenta é tipada, mas não confere quem publica.
 - `motor.ts` não confere `ex.cartao_id = c.id` ao decidir `orcamento` e `escolha_responsavel`. Com `execucao_id` imutável não há como desviar, mas a conferência cabe à trilha do motor.
-- `HEILD_DEMONSTRACAO` tem de estar escrita (`0` ou `1`) quando há banco em outra máquina, projeto Supabase ou `NODE_ENV=production`: sem ela o servidor não sobe. Só o banco local assume demonstração. A linha de partida diz o modo. Teste em `servidor/test/config.test.ts`.
+- `HEILD_DEMONSTRACAO` tem de estar escrita (`0` ou `1`) quando a API atende a rede ou há banco em outra máquina, projeto Supabase ou `NODE_ENV=production`: sem ela o servidor não sobe. Só a própria máquina assume demonstração. A linha de partida diz o modo. Teste em `servidor/test/config.test.ts`.
 
 ## 7. O que falta: a segunda leva da revisão independente
 
@@ -340,6 +340,13 @@ Vem no PR seguinte, neste branch. **Precisa estar fechada antes de qualquer sess
 11. O preparo dos testes de B2 e B3 apaga um banco de nome fixo: adotar o nome sorteado da BE-E2 (#68).
 12. Tela: `bpo.lotes.recusar` e `expirar` alcançam conta que já está em outro lote (achado da BE-E2). A linha `ausente` do Timesheet, sem o motivo, não pode ser descartada no navegador (BE-E7A).
 13. O cliente muda qualquer campo da tarefa que ele lê, inclusive o prazo legal do próprio pedido. A tela não usa.
+14. `notificacao`: a pessoa do cliente só lê a de tipo `pessoa` com o `cliente_id` dela (já vale; falta o teste próprio). Duas pessoas da mesma empresa ainda leriam o aviso uma da outra: a sessão do cliente precisa trazer o `pessoa_id`. `todos` é a equipe inteira e não abre para o cliente.
+15. `item_fila` lido pelo setor e pelo cliente da execução ou do cartão, no lugar de toda a equipe sem o `resumo`.
+16. Na demonstração, a mensagem do time de outro setor se altera pela porta genérica, e a tela regrava o resumo do cartão num evento solto (`agente-s02.ts`, `loja.tsx`): mandar setor e cliente no `registrar`.
+17. O cartão de `conversa.responder` nasce sem alvo (só o Administrador e o dono o veem), e o evento `mensagem.criar` sai sem alvo com o começo do corpo. A alinhar com a BE-E6.
+18. A bolha fica em "Buscando o cartão…" para sempre se o cartão não chega: limite de tempo e texto final.
+19. `pessoa.criar` está exposta ao cliente e é sempre recusada: tirar a exposição ou declarar. `NODE_ENV=prod` não conta como produção.
+20. O teste "a tabela interna… por nenhum outro caminho" aceita qualquer 4xx na escrita e só confere `dispositivo_agente` na leitura por ferramenta.
 
 A edição guardada à parte no motor é da BE-MCP, no #58.
 
@@ -354,7 +361,7 @@ A edição guardada à parte no motor é da BE-MCP, no #58.
 
 ### Resultado dos testes
 
-Contra o Postgres local, na árvore do PR:
+Contra o Postgres local. Depois do último commit de correção (`item_fila`, linha nova do cliente e API aberta à rede) repeti o servidor, a B2 e 8 dos 18 scripts no modo `api` (369 checagens, 0 falhas); os outros números são da árvore anterior a ele:
 
 | Conjunto | Resultado | Referência da B5 |
 | --- | --- | --- |

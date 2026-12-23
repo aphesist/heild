@@ -63,7 +63,19 @@ describe('a pessoa do cliente', () => {
   it('não liga uma tarefa à de outro cliente, não grava registro sem empresa, e `validar_apenas` já avisa', async () => {
     const nova = { id: 'tk-teste-filha', cliente_id: 'c1', setor_id: 'fiscal', atividade_id: 'FIS-001', titulo: 'Filha', origem: 'pedido_cliente', status: 'a_fazer', tarefa_pai_id: 'tb1' }
     const semEmpresa = { ...nova, id: 'tk-teste-orfa', cliente_id: null, tarefa_pai_id: null }
-    for (const linha of [nova, semEmpresa]) {
+    // A ligação com o que é dele não dispensa dizer de quem é a linha.
+    const [minha] = await banco()`select id from conversa where escritorio_id = ${ESC} and cliente_id = 'c1' limit 1`
+    const ligadas = [{ ...semEmpresa, id: 'tk-teste-orfa-pai', tarefa_pai_id: 't17' }, { ...semEmpresa, id: 'tk-teste-orfa-conversa', conversa_id: minha.id }]
+    for (const { id, setor_id, atividade_id, titulo, tarefa_pai_id, ...resto } of ligadas) {
+      const conversa_id = 'conversa_id' in resto ? resto.conversa_id : undefined
+      const t = await ferramenta(app, c1, 'tarefa.criar', { id, setor_id, atividade_id, titulo, ...(tarefa_pai_id ? { tarefa_pai_id } : {}), ...(conversa_id ? { conversa_id } : {}) })
+      expect([t.status, t.corpo.codigo], JSON.stringify(t.corpo)).toEqual([403, 'NEGADO'])
+    }
+    // E a dele não vira de ninguém.
+    const solta = await linhas(c1, [{ tabela: 'tarefa', linha: { id: 't17', cliente_id: null } }])
+    expect(solta.status, JSON.stringify(solta.corpo)).not.toBe(200)
+    expect((await linhaDe('tarefa', 't17')).cliente_id).toBe('c1')
+    for (const linha of [nova, semEmpresa, ...ligadas]) {
       const r = await linhas(c1, [{ tabela: 'tarefa', linha }])
       expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'NEGADO'])
       expect(await linhaDe('tarefa', linha.id)).toBeUndefined()

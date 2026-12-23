@@ -80,7 +80,7 @@ export const REGRAS_DE_LEITURA: Record<NomeTabela, RegraDeLeitura> = {
   evento: r('linha_ou_equipe'), // o das ferramentas do Financeiro segue a aba (`leitura.ts`)
   cartao_aprovacao: r('linha'), // quem decide, pediu ou responde por ele, ou tem o setor ou cliente do cartão (`leitura.ts`)
   notificacao: r('linha_ou_equipe', 'dele'), // a de uma pessoa, só ela
-  item_fila: r('equipe'),
+  item_fila: r('equipe'), // sem o `resumo`, que repete o cartão (`projetarLinha`)
   mensagem_integrante: r('linha'), // a do Assistente, só quem escreveu; a do time, o setor do integrante (`leitura.ts`)
   // Conversas
   lead: r(por('lead.listar')), // só Gestão e Atendimento (04, 10.1)

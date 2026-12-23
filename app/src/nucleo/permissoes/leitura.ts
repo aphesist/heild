@@ -304,6 +304,11 @@ export function projetarLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha 
     const { resposta: _doServidor, ...resto } = l
     return resto as Linha
   }
+  // O recado ao integrante repete a frase e os valores do cartão, e o item não diz de que setor é: é só do servidor.
+  if (t === 'item_fila' && 'resumo' in l) {
+    const { resumo: _doServidor, ...resto } = l
+    return resto as Linha
+  }
   if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l)
   const campos = HONORARIO_DO_BPO[t]
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.dono

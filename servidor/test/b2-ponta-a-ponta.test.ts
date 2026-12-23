@@ -126,6 +126,15 @@ describe('B1 ↔ B2 pela API', () => {
     expect(await le(joao)).toBe(true)
     for (const u of ['u3', 'u7', 'u8']) expect(await le(await entrar(app, { escritorio_id: ESC, usuario_id: u })), u).toBe(false)
 
+    // O recado ao integrante repete os totais do cartão: ninguém o recebe, só que o item existe.
+    const [recado] = await adm`select id, resumo from item_fila where execucao_id = ${id} and resumo->>'estado' = 'aguardando_cartao'`
+    expect(JSON.stringify(recado!.resumo)).toContain(cartao!.resumo_humano)
+    for (const t of [joao, await entrar(app, { escritorio_id: ESC, usuario_id: 'u3' })]) {
+      const item = (await app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${t}` } })).json().tabelas.item_fila.find((i: { id: string }) => i.id === recado!.id)
+      expect(item).toMatchObject({ execucao_id: id })
+      expect(item).not.toHaveProperty('resumo')
+    }
+
     // O integrante (agindo pelo João) não decide; só a pessoa.
     const pelo_integrante = await ferramenta(app, joao, 'aprovacao.decidir', { cartao_id: cartao!.id, decisao: 'aprovado' }, { integrante: 'i-contabil' })
     expect(pelo_integrante.status).toBe(403)
