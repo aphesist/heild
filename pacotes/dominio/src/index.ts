@@ -18,7 +18,7 @@ export { autorizar, autorizarPerfil, ErroPermissao, ErroRegra, type Alvo, type D
 export { ferramentas as catalogo, ferramenta as ferramentaDoCatalogo, type Ferramenta } from '@/nucleo/permissoes/ferramentas'
 export { permissoesDoPerfil, type Permissoes } from '@/nucleo/permissoes/telas'
 export { rotuloSetorCurto } from '@/nucleo/permissoes/setores'
-export { acharCnpjs, cnpjValido, digitosDoCnpj, formatarCnpj, mesmaRaizDeCnpj, mesmoCnpj, normalizarCnpj, raizDoCnpj } from '@/nucleo/cnpj'
+export { acharCnpjs, cnpjValido, digitosDoCnpj, formatarCnpj, localizarCnpjs, mesmaRaizDeCnpj, mesmoCnpj, normalizarCnpj, raizDoCnpj, type CnpjNoTexto } from '@/nucleo/cnpj'
 export { nomeDoAtor, idDoAtor, type Ator, type Contexto, type Perfil } from '@/nucleo/permissoes/perfil'
 export { contaParaTela, perfilDeConta } from '@/nucleo/mapeadores'
 export { Banco, bancoAtual, comBanco, type Transacao } from '@/nucleo/banco'

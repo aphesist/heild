@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acharCnpjs, cnpjValido, digitosDoCnpj, formatarCnpj, mesmaRaizDeCnpj, mesmoCnpj, normalizarCnpj, raizDoCnpj } from '@heild/dominio'
+import { acharCnpjs, cnpjValido, digitosDoCnpj, formatarCnpj, localizarCnpjs, mesmaRaizDeCnpj, mesmoCnpj, normalizarCnpj, raizDoCnpj } from '@heild/dominio'
 
 /** O exemplo da Receita para o CNPJ alfanumérico: 12.ABC.345/01DE-35. */
 const ALFA = '12ABC34501DE35'
@@ -59,5 +59,21 @@ describe('CNPJ numérico e alfanumérico', () => {
     expect(acharCnpjs('https://portal.exemplo.gov.br/empresa/12ABC34501DE35/guias?ie=123456789')).toEqual([ALFA])
     expect(acharCnpjs('sem nada aqui')).toEqual([])
     expect(acharCnpjs(null)).toEqual([])
+  })
+
+  it('localiza no texto tudo o que tem a forma de um CNPJ, com a posição, valha ou não nos dígitos', () => {
+    const texto = 'Straße ß: lançar para 12.345.678/0001-90 hoje e para 12.abc.345/01de-35 amanhã'
+    const achados = localizarCnpjs(texto)
+    expect(achados.map((a) => [a.cnpj, a.valido])).toEqual([
+      ['12345678000190', false],
+      [ALFA, true],
+    ])
+    // A posição é a do texto original: serve para sublinhar o trecho na tela.
+    expect(texto.slice(achados[0]!.ini, achados[0]!.fim)).toBe('12.345.678/0001-90')
+    expect(texto.slice(achados[1]!.ini, achados[1]!.fim)).toBe('12.abc.345/01de-35')
+    // Para casar com um cadastro conhecido a forma basta; para tirar de texto solto, só o que confere.
+    expect(mesmoCnpj(achados[0]!.cnpj, '12.345.678/0001-90')).toBe(true)
+    expect(acharCnpjs(texto)).toEqual([ALFA])
+    expect(localizarCnpjs(null)).toEqual([])
   })
 })
