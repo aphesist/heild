@@ -207,7 +207,7 @@ Branch `wf-qa-c`. O que entrou da UI-3 no `wireframe` (X-1, X-2, A-2 a A-5, K-1,
 | Volume | feito | `?cenario=` abre o app real com 0 a 200 itens, nomes e valores extremos, conectores e armazenamento em cada estado. Toda lista longa do grupo tem teto e "Ver todos" |
 | Edição no lugar | feito | Ver [EDICAO_NO_LUGAR.md](EDICAO_NO_LUGAR.md) |
 
-Defeitos achados no caminho e corrigidos: no celular, sair de Arquivos para Configurações pelo endereço voltava para Recentes; a aba ativa ficava fora da faixa de abas; "Resposta de undefined" em aviso automático do app; cor de atenção do tema diferente da usada de fato; nomes de documento espremidos no farol de abertura; "1 dias"; integrante do BPO sem o nome do setor; pagamento em lote do app renderizando sem parar; tela travada com o banco cheio.
+Defeitos achados no caminho e corrigidos: no celular, sair de Arquivos para Configurações pelo endereço voltava para Recentes; a aba ativa ficava fora da faixa de abas; "Resposta de undefined" em aviso automático do app; cor de atenção do tema diferente da usada de fato; nomes de documento espremidos no farol de abertura; "1 dias"; integrante do BPO sem o nome do setor; faixa "Vendo como" quebrada no celular; Membro sem acesso a Configurações ficando no Início com os botões mortos pela trava; pagamento em lote do app renderizando sem parar; tela travada com o banco cheio.
 
 ### Contagens (antes → depois)
 

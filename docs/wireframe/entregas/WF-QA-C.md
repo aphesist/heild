@@ -37,7 +37,7 @@ Rodam com `URL_APP` (padrão `http://localhost:6300/`) e saem com código de err
 | `padrao-visual`, `vaos` | removidos | só prints, ou dependiam do Storybook; o detector mede os vãos |
 | `inspecionar_fontes.py` | mantido | utilitário de fonte, não é teste |
 
-Testes novos: `s09c-volume-e-celular.cjs` (13 verificações) e `lib/teste.cjs`.
+Testes novos: `s09c-volume-e-celular.cjs` (15 verificações) e `lib/teste.cjs`.
 
 ## Contagens do QA
 
@@ -67,6 +67,8 @@ Sobre os números:
 | `components/kit/lista-com-teto.tsx` | "Ver todos" funciona na trava e a gaveta a respeita |
 | `theme/variaveis.ts` | exporta a cor de atenção que o app usa |
 | `nucleo/mapeadores/index.ts` | formatador único de hora |
+| `telas/Moldura.tsx` | a trava do celular só vale para quem entra em Configurações (antes, o Membro ficava no Início com os botões mortos) |
+| `ambiente/ver-como.tsx` | a faixa "Vendo como" usa a largura da tela; "Voltar" não quebra em três linhas |
 | `scripts/qa-interface.cjs` | área de toque dos pseudo-elementos; coluna em pilha não conta como buraco (mesma regra do `lib/detector.cjs`) |
 | `scripts/ui-lab-qa.cjs`, `scripts/lib/entrar.cjs` | foto que falha não derruba a rodada; entrada tolera nomes longos |
 | `telas/crm/numero-unico/pilotos.ts` (WF-CRM) | `definir(ids)`, para os clientes-piloto se editarem no próprio valor |
@@ -82,6 +84,8 @@ Sobre os números:
 ## O que falta
 
 - **Kit (pedir a quem cuida dele):** o `ValorEditavel` devia comparar listas pelo conteúdo; hoje qualquer chamada com lista montada na hora repete o laço. Não mudei o componente sem combinar.
+- **Usuários no celular (WF-EQUIPE):** "Mostrar desativados" e "O que vê" são só consulta e estão travados, agora aparecendo apagados. Basta pôr `data-leitura-livre` nos dois.
+- **Casca:** quando o acesso é negado, a tela fica onde estava mas o endereço continua apontando para a tela negada.
 - **Desempenho da casca:** com 200 itens, o app segue redesenhando avisos e integrantes a cada evento simulado. Não trava como antes, mas pesa.
 - **Pergunta ao dono:** "Travar estas regras" (time padrão) nunca era gravado. Recomendação: só recriar junto com as instruções pessoais sobre o integrante.
 
