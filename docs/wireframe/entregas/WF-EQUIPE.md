@@ -1,6 +1,6 @@
 # Entrega WF-EQUIPE · Contas da equipe
 
-**Branch:** `wf-equipe-contas` (de `wireframe`) · **22/12/2026**
+**Branch:** `wf-equipe-contas` (de `wireframe`) · **23/12/2026**
 
 ## O que ficou pronto
 
@@ -45,6 +45,7 @@ Para ver os estados sem esperar: julia.ramos@ com `VENC-2345-6789` (vencido), lu
 
 - Texto "Usuários" ainda em `telas/inicio/roteador.ts` (WF-QA-A), `telas/config/EscritorioTela.tsx` e `PermissoesTela.tsx` (WF-QA-C), `telas/bpo/ConfigBpo.tsx` (WF-QA-B) e `telas/configuracoes.stories.tsx`.
 - No celular, Configurações continua só leitura (regra anterior): criar conta é no computador ou no tablet.
+- **Montador da equipe para as telas reais** (`cen:<nome>` com 1 a 200 pessoas): a coordenação pediu que use o auxiliar `cenarios/equipe-base.ts` da WF-QA-A, que ainda não está no remoto. Os volumes da equipe estão nas fichas do UI Lab; nas telas reais, os cenários variam os textos, não o tamanho da equipe.
 
 ## Como testar
 
@@ -59,12 +60,16 @@ Na mão: entre como Fernanda (código do app: 123456) → Configurações › Eq
 
 ## Testes
 
+Sobre o branch com o `wireframe` de 23/12 (f5e8b45) mesclado, no modo local (sem `.env.local`).
+
 | Verificação | Resultado |
 | --- | --- |
-| `npm run build` (regras de rolagem e de raios, typecheck) | passa |
+| `npm run typecheck` e `npm run build` (com as regras de rolagem e de raios) | passam |
+| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s06b`, `s08a` a `s08d`, `s09b`, `s09c`) | 18 arquivos, 896 verificações, 0 falhas |
 | `s09c-equipe-contas.cjs` (novo) | 85/85 |
-| `s09-arquivos-config.cjs` | 48/48 (também duas vezes com o relógio em 2027-06-15) |
-| `qa-edicao.cjs` | 198 casos, 0 falhas |
-| `ui-lab-qa.cjs`, fichas `equipe-*` | 400 casos, 0 achados |
-| `ui-lab-qa.cjs`, telas Equipe e Diretório | 40 casos, 0 achados |
-| Suíte completa | em andamento |
+| `qa-edicao.cjs` | 198 casos, 0 com falha |
+| `ui-lab-qa.cjs`, fichas `equipe-*` (5 larguras) | 391 casos, 0 achados |
+| `ui-lab-qa.cjs`, telas Equipe, Diretório e Escritório (5 larguras × 4 variantes) | 60 casos, 0 achados |
+| `ui-lab-qa.cjs`, telas Equipe e Diretório com cenários (`cen:i50`, `cen:i15.tl.ve`, `cen:i15.ts`) | 30 casos, 0 achados |
+
+Prints olhados em 390, 768, 1024, 1440 e 1920, claro e escuro.
