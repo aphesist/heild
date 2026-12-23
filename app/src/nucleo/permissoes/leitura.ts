@@ -171,6 +171,8 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
   }
   // O evento do tempo e da ausência de alguém é dado da pessoa, não linha do tempo da equipe
   // (05, 8.2: o colega nunca vê horas nem contestações de outros).
+  // Pausar a extensão é direito, não é dado de gestão: nem a tentativa recusada sai da pessoa.
+  if (t === 'evento' && l.ferramenta === 'extensao.pausar') return !!perfil && l.ator_id === perfil.usuario_id
   if (t === 'evento' && EVENTO_DA_PESSOA.test(String(l.ferramenta))) {
     if (!perfil) return false
     const dono = String(l.usuario_dono_id ?? l.ator_id)

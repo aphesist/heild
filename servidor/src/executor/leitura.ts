@@ -54,7 +54,7 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && podeLerLinha(escopo, f.tabela, l)
       const visao = entrada.visao === 'tela' ? 'tela' : 'compacta'
       const mostrar = (l: Registro & Record<string, unknown>) => {
-        const v = escopo.custoSoAdmin && f.tabela === 'sessao_trabalho' ? semCustoDaMaquina({ ...l }) : l
+        const v = escopo.custoSoAdmin && (f.tabela === 'sessao_trabalho' || f.tabela === 'evento') ? semCustoDaMaquina({ ...l }) : l
         return visao === 'tela' ? v : f.compacta(v as typeof l)
       }
 

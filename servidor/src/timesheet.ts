@@ -119,7 +119,8 @@ const FRASES: [RegExp, string][] = [
 
 export function sanearEventos(eventos: Registro[], ctx: Contexto): void {
   for (const e of eventos as unknown as Record<string, unknown>[]) {
-    if (e.resultado === 'negado' || e.resultado === 'erro') continue
+    // O do ajuste só nomeia os campos que mudaram: fica como está.
+    if (e.resultado === 'negado' || e.resultado === 'erro' || e.nome === 'sessao_trabalho.ajustar') continue
     const frase = FRASES.find(([r]) => r.test(String(e.ferramenta)))?.[1]
     if (!frase) continue
     e.texto = `${nomeDoAtor(ctx.ator)} ${frase}`

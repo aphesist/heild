@@ -40,7 +40,7 @@ function janelaDoTimesheet(tx: Tx, t: NomeTabela, ctx: Sessao['ctx']) {
   return tx``
 }
 
-/** Com o custo restrito ao Administrador, o custo da máquina nas sessões de integrante também não sai. */
+/** Com o custo restrito ao Administrador, o custo da máquina (sessão de integrante e evento) também não sai. */
 export function semCustoDaMaquina(l: Record<string, unknown>) {
   if (l.custo) l.custo = { ...(l.custo as Record<string, unknown>), centavos: undefined }
   return l
@@ -103,7 +103,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
-      if (escopo.custoSoAdmin && t === 'sessao_trabalho') semCustoDaMaquina(l)
+      if (escopo.custoSoAdmin && (t === 'sessao_trabalho' || t === 'evento')) semCustoDaMaquina(l)
       // O fechamento leva o custo-hora, o honorário e o variável por cliente, de onde o custo se
       // calcula: com a restrição ligada, quem não vê custo recebe só as horas.
       if (escopo.custoSoAdmin && t === 'fechamento_timesheet') {

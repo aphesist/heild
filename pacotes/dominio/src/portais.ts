@@ -26,9 +26,18 @@ const BLOQUEADOS = [
   'yahoo.com.br', 'uol.com.br', 'bol.com.br', 'terra.com.br', 'icloud.com', 'dropbox.com', 'amazonaws.com',
   'whatsapp.com', 'whatsapp.net', 'telegram.org', 'facebook.com', 'messenger.com', 'instagram.com', 'linkedin.com', 'slack.com', 'discord.com',
   'caixa.gov.br', 'itaubba.com.br', 'zoho.com', 'zohomail.com', 'box.com', 'wetransfer.com',
-  // Todo `.b.br` é banco, e `.coop.br` é cooperativa (de crédito, na prática de quem usa a extensão).
-  'b.br', 'coop.br',
+  // Todo `.b.br` é banco.
+  'b.br',
+  'bnb.gov.br', 'brb.com.br', 'banestes.com.br', 'banese.com.br', 'bancoamazonia.com.br', 'daycoval.com.br', 'bmg.com.br', 'bv.com.br', 'btgpactual.com.br', 'c6bank.com', 'nubank.com', 'pagbank.com', 'pagseguro.com.br',
+  'mercadopago.com', 'asaas.com.br', 'santandernegocioseempresas.com.br', 'safraempresas.com.br',
+  'onedrive.com', 'mediafire.com', 'pcloud.com', 'mail.protonmail.com', 'webmail.locaweb.com.br', 'zoho.com.br',
 ]
+
+/** As cooperativas de crédito, pelo nome (cada uma tem vários endereços, em `.com.br` e `.coop.br`). */
+const COOPERATIVA_DE_CREDITO = /^(sicoob|sicredi|cresol|unicred|ailos)/
+
+/** A exceção ao bloqueio da Caixa: as páginas do FGTS, o endereço exato (a confirmar com o contador do piloto). */
+const FGTS_DA_CAIXA = new Set(['conectividadesocial.caixa.gov.br', 'conectividade.caixa.gov.br', 'empregador.caixa.gov.br', 'consulta-crf.caixa.gov.br'])
 
 const FORMATO = /^(\*\.)?([a-z0-9-]+\.)+(br|com|net|org)$/
 
@@ -40,7 +49,9 @@ export function dominioDePortalAceito(d: string): boolean {
   // Nome com acento ou letra de outro alfabeto imita endereço conhecido: fica de fora.
   if (host.split('.').some((r) => r.startsWith('xn--'))) return false
   if (getDomain(host, { allowPrivateDomains: true }) === null) return false
+  if (FGTS_DA_CAIXA.has(d)) return true
   if (BLOQUEADOS.some((b) => host === b || host.endsWith(`.${b}`))) return false
+  if (host.split('.').some((r) => COOPERATIVA_DE_CREDITO.test(r))) return false
   if (!d.startsWith('*.')) return true
   return EMBUTIDOS.some((b) => b.startsWith('*.') && casa(host, b))
 }

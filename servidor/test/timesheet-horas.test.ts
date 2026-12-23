@@ -290,7 +290,17 @@ describe('cada um recebe só o que pode', () => {
     }
     await ferramenta(app, marina, 'extensao.captura.consentir', { termo_versao: '1', aceita: false })
     ok(await ferramenta(app, marina, 'extensao.revogar', {}))
-    for (const nome of ['extensao.pausar', 'extensao.captura.consentir', 'extensao.revogar']) {
+    // A pausa (mesmo recusada) é só de quem tentou: nem o Administrador lê.
+    const pausa = { ...q, ferramenta: 'extensao.pausar' }
+    const daPessoa = await ferramenta(app, bruno, 'evento.listar', pausa)
+    ok(daPessoa)
+    expect((daPessoa.corpo.dados.linhas as unknown[]).length).toBeGreaterThan(0)
+    for (const token of [adm, gestorContabil, ana]) {
+      const r = await ferramenta(app, token, 'evento.listar', pausa)
+      ok(r)
+      expect(r.corpo.dados.linhas).toEqual([])
+    }
+    for (const nome of ['extensao.captura.consentir', 'extensao.revogar']) {
       const outra = { ...q, ferramenta: nome }
       const todos = await ferramenta(app, adm, 'evento.listar', outra)
       ok(todos)
@@ -323,12 +333,15 @@ describe('cada um recebe só o que pode', () => {
   it('endereço de banco, e-mail, mensageiro ou curinga solto não vira portal', async () => {
     const [portal] = await banco()`select id from portal_extensao where escritorio_id = ${ESC} limit 1`
     const bancosEArquivos = ['www.caixa.gov.br', 'itaubba.com.br', 'sicoob.coop.br', 'banco.b.br', 'box.com', 'wetransfer.com', 'mail.zoho.com', 'xn--ita-yla.com.br', 'itau.com.br']
+    bancosEArquivos.push('bnb.gov.br', 'brb.com.br', 'banestes.com.br', 'banese.com.br', 'bancoamazonia.com.br', 'cresol.com.br', 'unicred.com.br', 'daycoval.com.br', 'bmg.com.br', 'bv.com.br', 'btgpactual.com.br', 'c6bank.com', 'nubank.com', 'pagbank.com', 'pagseguro.com.br', 'mercadopago.com', 'asaas.com.br', 'santandernegocioseempresas.com.br', 'safraempresas.com.br', 'onedrive.com', 'mediafire.com', 'pcloud.com', 'mail.protonmail.com', 'webmail.locaweb.com.br', 'zoho.com.br', 'sicredicentro.com.br', 'viacredi.ailos.coop.br', 'internetbanking.caixa.gov.br', 'x.conectividade.caixa.gov.br')
     for (const dominio of ['*.com.br', 'com.br', 'mail.google.com', 'web.whatsapp.com', 'https://exemplo.com.br/entrar', ...bancosEArquivos]) {
       const pedido = await ferramenta(app, marina, 'extensao.portal.pedir', { portal: 'Portal de teste', dominio, motivo: 'teste' })
       expect(pedido.status, `${dominio}: ${JSON.stringify(pedido.corpo)}`).toBe(400)
       expect((await ferramenta(app, adm, 'extensao.portal.configurar', { portal_id: portal.id, dominio })).status, dominio).toBe(400)
     }
-    ok(await ferramenta(app, marina, 'extensao.portal.pedir', { portal: 'Portal de teste', dominio: 'portal.prefeituradeteste.sp.gov.br', motivo: 'teste' }))
+    // Cooperativa que não é de crédito entra; da Caixa, só as páginas do FGTS, o endereço exato.
+    for (const dominio of ['portal.prefeituradeteste.sp.gov.br', 'unimed.coop.br', 'sescoop.coop.br', 'conectividadesocial.caixa.gov.br', 'conectividade.caixa.gov.br', 'empregador.caixa.gov.br', 'consulta-crf.caixa.gov.br'])
+      ok(await ferramenta(app, marina, 'extensao.portal.pedir', { portal: `Portal ${dominio}`, dominio, motivo: 'teste' }))
   })
 })
 
@@ -348,6 +361,21 @@ describe('o ajuste do Gestor depois da recusa', () => {
     expect((await vivas(21)).map((s) => [s.inicio, s.minutos])).toEqual([[iso(h(21, '01:00')), 120]])
     const [nova] = await decidida(21)
     expect(nova.cliente_id).toBe('c5')
+
+    // A trilha fica: o pedido, o motivo, a recusa e quem recusou; o ajuste vai em campo próprio.
+    for (const id of ['ss-h-ajuste', nova.id]) {
+      const c = (await linha(id)).contestacao as Record<string, unknown> & { anteriores: Record<string, unknown>[]; ajuste: Record<string, unknown> }
+      expect(c).toMatchObject({ status: 'recusada', motivo: 'tempo', motivo_recusa: 'os sinais mostram', decidido_por: 'u1', ajuste: { cliente_id: 'c5', por: 'u1' } })
+      expect(c.correcao_dados).toEqual({ inicio: h(21, '00:00'), fim: h(21, '05:00') })
+      expect(c.anteriores).toHaveLength(1)
+      expect(c.anteriores[0]).toMatchObject({ status: 'recusada', motivo_recusa: 'os sinais mostram' })
+    }
+    const [evento] = await banco()`select texto from evento where escritorio_id = ${ESC} and nome = 'sessao_trabalho.ajustar' and resultado_ref = 'ss-h-ajuste'`
+    expect(evento.texto).toContain('mudou o cliente')
+    // Já ajustada, aceitar sem dizer o que muda não traz de volta o pedido recusado; e não se tira o cliente.
+    await recusa(adm, 'timesheet.decidir_contestacao', { sessao_id: nova.id, aceita: true }, 'ajuste')
+    await recusa(adm, 'timesheet.decidir_contestacao', { sessao_id: nova.id, aceita: true, ajuste: { cliente_id: null } }, 'tem cliente')
+    await recusa(adm, 'timesheet.decidir_contestacao', { sessao_id: nova.id, aceita: true, ajuste: { atividade_id: null } }, 'tem atividade')
 
     // O que nasceu do ajuste segue só do Gestor.
     const partes = [parte(h(21, '01:00'), h(21, '05:00'))]
@@ -422,6 +450,98 @@ describe('o que o "manter" cortou volta quando quem cortou sai', () => {
   })
 })
 
+describe('cada corte volta só no trecho que cortou', () => {
+  /** Medida 1h–4h e, no meio, um lançamento 2h–3h com "manter"; devolve o lançamento e a sobra das 3h. */
+  const cortadaNoMeio = async (atras: number) => {
+    await medida(`ss-h-meio-${atras}`, h(atras, '01:00'), h(atras, '04:00'))
+    const r = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c5', inicio: h(atras, '02:00'), fim: h(atras, '03:00'), sobreposicao: 'manter' })
+    ok(r)
+    const id = r.corpo.linhas.sessao_trabalho.find((s: { origem: string }) => s.origem === 'manual').id as string
+    const [sobra] = (await banco()`select id from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and substituida_por is null and inicio = ${h(atras, '03:00')}`) as unknown as { id: string }[]
+    return { id, sobra: sobra.id }
+  }
+
+  it('o trecho descartado não volta quando o lançamento estica por cima e sai', async () => {
+    const { id, sobra } = await cortadaNoMeio(44)
+    ok(await ferramenta(app, marina, 'timesheet.descartar', { sessao_id: sobra }))
+    ok(await ferramenta(app, marina, 'timesheet.lancamento.editar', { sessao_id: id, fim: h(44, '04:00') }))
+    ok(await ferramenta(app, marina, 'timesheet.descartar', { sessao_id: id }))
+    expect(await contando(44)).toBe(120)
+  })
+
+  it('nem quando ele se move para lá e depois para outro horário', async () => {
+    const { id, sobra } = await cortadaNoMeio(36)
+    ok(await ferramenta(app, marina, 'timesheet.descartar', { sessao_id: sobra }))
+    ok(await ferramenta(app, marina, 'timesheet.lancamento.editar', { sessao_id: id, inicio: h(36, '03:00'), fim: h(36, '04:00') }))
+    expect(await contando(36)).toBe(180)
+    ok(await ferramenta(app, marina, 'timesheet.lancamento.editar', { sessao_id: id, inicio: h(36, '05:00'), fim: h(36, '06:00') }))
+    expect(await contando(36)).toBe(180)
+  })
+
+  it('quem já existia e passou a cobrir o trecho o devolve quando sai', async () => {
+    await medida('ss-h-herdeiro', h(37, '01:00'), h(37, '04:00'))
+    ok(await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c5', inicio: h(37, '02:00'), fim: h(37, '04:00'), sobreposicao: 'manter' }))
+    const r = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c3', inicio: h(37, '04:00'), fim: h(37, '05:00') })
+    ok(r)
+    const id = r.corpo.linhas.sessao_trabalho[0].id as string
+    ok(await ferramenta(app, marina, 'timesheet.lancamento.editar', { sessao_id: id, inicio: h(37, '03:00'), sobreposicao: 'substituir' }))
+    expect(await contando(37)).toBe(240)
+    ok(await ferramenta(app, marina, 'timesheet.descartar', { sessao_id: id }))
+    expect(await contando(37)).toBe(180)
+  })
+
+  it('o cronômetro que substitui quem cortou e é descartado devolve a capturada', async () => {
+    const ha = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+    const minhas = async () => {
+      const s = await banco()`select inicio, fim from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u7' and substituida_por is null and confianca <> 'estimada' and inicio >= ${ha(105)}`
+      return Math.round(s.reduce((t, x) => t + (Date.parse(x.fim as string) - Date.parse(x.inicio as string)) / 60_000, 0))
+    }
+    await sessao('ss-h-rafael', { ator_id: 'u7', usuario_dono_id: 'u7', confianca: 'automatica', derivacao: 'eventos', inicio: ha(100), fim: ha(40) })
+    const c = await ferramenta(app, rafael, 'timesheet.lancar', { cliente_id: 'c3', cronometro: true })
+    ok(c)
+    const id = c.corpo.linhas.sessao_trabalho[0].id as string
+    await banco()`update sessao_trabalho set inicio = ${ha(120)}, fim = ${ha(120)} where escritorio_id = ${ESC} and id = ${id}`
+    ok(await ferramenta(app, rafael, 'timesheet.lancar', { cliente_id: 'c5', inicio: ha(90), fim: ha(60), sobreposicao: 'manter' }))
+    ok(await ferramenta(app, rafael, 'timesheet.cronometro.parar', { sessao_id: id, sobreposicao: 'substituir' }))
+    ok(await ferramenta(app, rafael, 'timesheet.descartar', { sessao_id: id }))
+    expect(await minhas()).toBe(30)
+    // O tempo de hoje do u7 sai: outro arquivo deriva o dia dele e conta com a fila vazia.
+    await banco()`delete from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u7' and inicio >= ${ha(121)}`
+    await banco()`delete from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u7'`
+  })
+
+  it('o descarte feito depois de uma recusa ainda pode ser revisto', async () => {
+    await sessao('ss-h-recusada-descartada', { confianca: 'automatica', derivacao: 'eventos', setor_id: 'contabil', anomalia: banco().json({ tipo: 'sessao_longa', texto: 'longa' }), inicio: h(38, '01:00'), fim: h(38, '03:00') })
+    ok(await ferramenta(app, marina, 'timesheet.contestar', { sessao_id: 'ss-h-recusada-descartada', motivo: 'tempo', correcao: 'foi mais', correcao_dados: { fim: h(38, '05:00') } }))
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-recusada-descartada', aceita: false, motivo_recusa: 'não foi' }))
+    ok(await ferramenta(app, gestorContabil, 'timesheet.revisar_anomalia', { sessao_id: 'ss-h-recusada-descartada', revisao: 'descartada', motivo: 'engano' }))
+    expect(await contando(38)).toBe(0)
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-recusada-descartada', aceita: true }))
+    expect(await contando(38)).toBe(120)
+  })
+
+  it('o ajuste de um lançamento leva o faturável e a descrição', async () => {
+    const r = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c3', setor_id: 'fiscal', atividade_id: 'FIS-010', inicio: h(39, '01:00'), fim: h(39, '02:00'), faturavel: true, descricao: 'reunião' })
+    ok(r)
+    const id = r.corpo.linhas.sessao_trabalho[0].id as string
+    ok(await ferramenta(app, marina, 'timesheet.contestar', { sessao_id: id, motivo: 'tempo', correcao: 'foi mais', correcao_dados: { fim: h(39, '03:00') } }))
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: id, aceita: false, motivo_recusa: 'não' }))
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: id, aceita: true, ajuste: { cliente_id: 'c5' } }))
+    const [nova] = await banco()`select faturavel, descricao, cliente_id from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and substituida_por is null and inicio = ${h(39, '01:00')}`
+    expect(nova).toMatchObject({ faturavel: true, descricao: 'reunião', cliente_id: 'c5' })
+  })
+
+  it('mexer em quem cortou uma sessão de mês fechado não tenta escrever nela', async () => {
+    // Capturada 31/10 22h–1h, cortada por um lançamento de 1/11; outubro já está fechado na semente.
+    const corte = { por: 'ss-h-novembro', inicio: '2026-11-01T03:00:00.000Z', fim: '2026-11-01T04:00:00.000Z', em: '2026-11-01T12:00:00.000Z' }
+    await sessao('ss-h-outubro', { confianca: 'automatica', derivacao: 'eventos', inicio: '2026-10-31T22:00:00-03:00', fim: '2026-11-01T01:00:00-03:00', substituida_por: 'ss-h-novembro', cortada_por_sessao_id: 'ss-h-novembro', extras: banco().json({ cortes: [corte] }) })
+    await sessao('ss-h-novembro', { origem: 'manual', confianca: 'confirmada', inicio: corte.inicio, fim: corte.fim })
+    ok(await ferramenta(app, marina, 'timesheet.descartar', { sessao_id: 'ss-h-novembro' }))
+    const voltou = await banco()`select inicio, fim from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and substituida_por is null and inicio = ${corte.inicio}`
+    expect(voltou.map((s) => iso(s.fim as string))).toEqual([corte.fim])
+  })
+})
+
 describe('cronômetro, teto e travas', () => {
   it('parar desconta o trecho em disputa e não mexe nele', async () => {
     const c = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c3', cronometro: true })
@@ -430,12 +550,130 @@ describe('cronômetro, teto e travas', () => {
     const ha = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
     await banco()`update sessao_trabalho set inicio = ${ha(120)}, fim = ${ha(120)} where escritorio_id = ${ESC} and id = ${id}`
     for (const [nome, status, de, ate] of [['ss-h-pendente', 'pendente', 90, 70], ['ss-h-negada', 'recusada', 50, 40]] as const)
-      await sessao(nome, { confianca: status === 'pendente' ? 'contestada' : 'automatica', derivacao: 'eventos', contestacao: banco().json({ status, motivo: 'tempo', correcao: 'x' }), inicio: ha(de), fim: ha(ate) })
+      await sessao(nome, { confianca: status === 'pendente' ? 'contestada' : 'automatica', derivacao: 'eventos', contestacao: banco().json({ status, motivo: status === 'pendente' ? 'nao_era_trabalho' : 'tempo', correcao: 'x', por: 'u8', confianca_antes: 'automatica' }), inicio: ha(de), fim: ha(ate) })
     ok(await ferramenta(app, marina, 'timesheet.cronometro.parar', { sessao_id: id }))
     const pedacos = await banco()`select inicio, fim from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and origem = 'manual' and substituida_por is null and inicio >= ${ha(121)} order by inicio`
     const total = pedacos.reduce((t, s) => t + (Date.parse(s.fim as string) - Date.parse(s.inicio as string)) / 60_000, 0)
     expect([pedacos.length, Math.round(total)]).toEqual([3, 90])
     for (const nome of ['ss-h-pendente', 'ss-h-negada']) expect((await linha(nome)).substituida_por).toBeNull()
+
+    // A disputa que sai ou encolhe devolve o trecho ao cronômetro: o total do período não muda.
+    const noPeriodo = async () => {
+      const s = await banco()`select inicio, fim from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and substituida_por is null and confianca <> 'estimada' and inicio >= ${ha(121)}`
+      return Math.round(s.reduce((t, x) => t + (Date.parse(x.fim as string) - Date.parse(x.inicio as string)) / 60_000, 0))
+    }
+    expect(await noPeriodo()).toBe(120)
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-pendente', aceita: true }))
+    expect(await noPeriodo()).toBe(120)
+    expect((await linha('ss-h-pendente')).substituida_por).not.toBeNull()
+  })
+
+  it('a disputada que encolhe devolve ao cronômetro o que sobrou', async () => {
+    const bruno = await entrar(app, { escritorio_id: ESC, usuario_id: 'u4' })
+    const c = await ferramenta(app, bruno, 'timesheet.lancar', { cliente_id: 'c5', cronometro: true })
+    ok(c)
+    const id = c.corpo.linhas.sessao_trabalho[0].id as string
+    const setor = c.corpo.linhas.sessao_trabalho[0].setor_id as string
+    const ha = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+    const inicio = ha(100)
+    await banco()`update sessao_trabalho set inicio = ${inicio}, fim = ${inicio} where escritorio_id = ${ESC} and id = ${id}`
+    const de = ha(90)
+    await sessao('ss-h-encolhe', { ator_id: 'u4', usuario_dono_id: 'u4', setor_id: setor, cliente_id: 'c5', atividade_id: null, confianca: 'contestada', derivacao: 'eventos', inicio: de, fim: ha(70), contestacao: banco().json({ status: 'pendente', motivo: 'tempo', correcao: 'foram 5 min', por: 'u4', confianca_antes: 'automatica', correcao_dados: { fim: new Date(Date.parse(de) + 5 * 60_000).toISOString() } }) })
+    const total = async () => {
+      const s = await banco()`select inicio, fim from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u4' and substituida_por is null and confianca <> 'estimada' and inicio >= ${inicio}`
+      return Math.round(s.reduce((t, x) => t + (Date.parse(x.fim as string) - Date.parse(x.inicio as string)) / 60_000, 0))
+    }
+    ok(await ferramenta(app, bruno, 'timesheet.cronometro.parar', { sessao_id: id }))
+    const antes = await total()
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-encolhe', aceita: true }))
+    expect([antes, await total()]).toEqual([100, 100])
+  })
+
+  it('o dia revisto volta a pedir revisão quando o medido cresce', async () => {
+    ok(await ferramenta(app, adm, 'timesheet.configurar', { teto_medido_horas: 4 }))
+    try {
+      ok(await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c5', inicio: h(33, '00:00'), fim: h(33, '03:00') }))
+      await sinais(ESC, 'u8', h(33, '03:10'), h(33, '05:00'), { tarefa_id: 't3', cliente_id: 'c3', naHora: true })
+      await derivar(ESC, 'u8', dia(33), dia(33))
+      const marcada = async () => (await banco()`select id, anomalia from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and substituida_por is null and anomalia ->> 'tipo' = 'dia_longo' and inicio >= ${h(33, '00:00')} and inicio < ${h(33, '12:00')}`)[0]
+      const primeira = await marcada()
+      ok(await ferramenta(app, adm, 'timesheet.revisar_anomalia', { sessao_id: String(primeira.id), revisao: 'mantida' }))
+      await derivar(ESC, 'u8', dia(33), dia(33))
+      expect((await marcada()).anomalia).toHaveProperty('revisada_em')
+      await sinais(ESC, 'u8', h(33, '05:01'), h(33, '06:40'), { tarefa_id: 't3', cliente_id: 'c3', naHora: true })
+      await derivar(ESC, 'u8', dia(33), dia(33))
+      expect((await marcada()).anomalia).not.toHaveProperty('revisada_em')
+    } finally {
+      ok(await ferramenta(app, adm, 'timesheet.configurar', { teto_medido_horas: 14 }))
+    }
+  })
+
+  /** Segura a trava da pessoa, deixa `pedido` chegar nela, faz o que quem escreve faria e solta. */
+  const enquantoEscreve = async <T>(pedido: () => Promise<T>, escrever: (tx: ReturnType<typeof banco>) => Promise<unknown>): Promise<T> => {
+    let resposta: Promise<T> | undefined
+    await noEscritorio(sqlApi(), { sub: 'u8', escritorio_id: ESC }, async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended('timesheet:' || public.escritorio_atual() || ':' || ${'u8'}, 0))`
+      resposta = pedido()
+      resposta.catch(() => {})
+      for (let i = 0; i < 100; i++) {
+        const [e] = await banco()`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`
+        if (e.n > 0) break
+        await new Promise((r) => setTimeout(r, 20))
+      }
+      await escrever(tx as never)
+    })
+    return resposta!
+  }
+
+  it('reconstruir trava a pessoa antes dos itens dela', async () => {
+    await banco()`insert into item_confirmacao (escritorio_id, id, usuario_id, setor_id, dia, inicio, fim, tipo, texto, pista, situacao, expira_em)
+      values (${ESC}, 'ic-h-vencido', 'u8', 'fiscal', ${dia(34)}, ${h(34, '01:00')}, ${h(34, '02:00')}, 'buraco', 'teste', 'teste', 'pendente', now() - interval '1 day')`
+    const r = await enquantoEscreve(
+      () => ferramenta(app, adm, 'timesheet.reconstruir', { de: dia(34), ate: dia(34), usuario_id: 'u8' }),
+      (tx) => tx`update item_confirmacao set texto = 'mexido' where id = 'ic-h-vencido'`,
+    )
+    ok(r)
+  })
+
+  it('o fechamento espera quem escreve, sem impasse', async () => {
+    const mes = dia(33).slice(0, 7)
+    await sessao('ss-h-aberto', { ator_id: 'u7', usuario_dono_id: 'u7', origem: 'manual', confianca: 'confirmada', ao_vivo: true, extras: banco().json({ cronometro: true }), inicio: h(33, '06:00'), fim: h(33, '06:00') })
+    try {
+      await banco()`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, 'u8', ${dia(33)}) on conflict do nothing`
+      const r = await enquantoEscreve(
+        () => ferramenta(app, adm, 'timesheet.fechar_mes', { competencia: mes }),
+        (tx) => tx`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, 'u8', ${dia(33)}) on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now()`,
+      )
+      // Recusado pelo cronômetro aberto (e não por impasse): o mês segue aberto.
+      expect(r.status, JSON.stringify(r.corpo)).toBe(422)
+      expect(r.corpo.mensagem).toContain('cronômetro aberto')
+    } finally {
+      await banco()`delete from sessao_trabalho where id = 'ss-h-aberto'`
+    }
+  })
+
+  it('impasse no banco responde "tente de novo", não erro interno', async () => {
+    for (const codigo of ['40P01', '55P03']) {
+      await banco().unsafe(`create or replace function provocar_h() returns trigger language plpgsql as $$ begin if new.rotulo = 'provocar' then raise exception using errcode = '${codigo}'; end if; return new; end $$;
+        create or replace trigger provocar_h before insert on sessao_trabalho for each row execute function provocar_h();`)
+      try {
+        const r = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c5', rotulo: 'provocar', inicio: h(40, '01:00'), fim: h(40, '02:00') })
+        expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([409, 'VERSAO_DESATUALIZADA'])
+      } finally {
+        await banco().unsafe('drop trigger provocar_h on sessao_trabalho; drop function provocar_h();')
+      }
+    }
+  })
+
+  it('o erro na derivação de uma pessoa não segura as outras', async () => {
+    await banco()`delete from derivacao_pendente where escritorio_id = ${ESC}`
+    await banco()`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, 'u8', ${dia(41)}), (${ESC}, 'u3', ${dia(41)})`
+    let chamadas = 0
+    // A primeira transação lista quem tem marca; a segunda é a da primeira pessoa.
+    const comEscritorio = <T>(escritorio: string, fn: (tx: never) => Promise<T>) => (++chamadas === 2 ? Promise.reject(new Error('caiu')) : (noEscritorio(sqlApi(), { sub: 'u8', escritorio_id: escritorio }, fn as never) as Promise<T>))
+    await expect(derivarPendentes(comEscritorio as never, ESC)).rejects.toThrow('caiu')
+    expect(await banco()`select usuario_id from derivacao_pendente where escritorio_id = ${ESC} and dia = ${dia(41)}`).toHaveLength(1)
+    await banco()`delete from derivacao_pendente where escritorio_id = ${ESC} and dia = ${dia(41)}`
   })
 
   it('o teto vale para o dia somado, e a anomalia revista volta quando o lançamento estica', async () => {
@@ -499,6 +737,23 @@ describe('cronômetro, teto e travas', () => {
     try {
       expect(await centavos(gestorContabil)).toEqual([undefined, undefined])
       expect(await centavos(adm)).toEqual([4321, 4321])
+      // O evento do integrante leva o mesmo custo.
+      await banco()`insert into evento (escritorio_id, nome, ator_tipo, ator_id, usuario_dono_id, setor_id, ferramenta, nivel, resultado, origem, texto, custo, seq, hash, hash_anterior)
+        values (${ESC}, 'execucao.concluir', 'integrante', 'ig-fiscal', 'u2', 'contabil', 'teste.custo', 'executar', 'ok', 'job', 'teste de custo', ${banco().json({ centavos: 4321 })}, 999999999, 'teste', 'teste')`
+      try {
+        const doEvento = async (token: string) => {
+          const r = await ferramenta(app, token, 'evento.listar', { ferramenta: 'teste.custo', so_linha_do_tempo: false, visao: 'tela' })
+          ok(r)
+          return (r.corpo.dados.linhas as { custo?: { centavos?: number } }[]).map((e) => e.custo?.centavos)
+        }
+        expect(await doEvento(gestorContabil)).toEqual([undefined])
+        expect(await doEvento(adm)).toEqual([4321])
+      } finally {
+        await banco().begin(async (tx) => {
+          await tx`set local session_replication_role = replica`
+          await tx`delete from evento where ferramenta = 'teste.custo'`
+        })
+      }
       const rel = await ferramenta(app, gestorContabil, 'timesheet.relatorio.integrantes', { de: dia(2), ate: dia(0) })
       ok(rel)
       expect((rel.corpo.dados.linhas as Record<string, unknown>[]).filter((l) => 'centavos' in l)).toEqual([])

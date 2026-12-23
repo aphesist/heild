@@ -13,6 +13,8 @@ export interface Escritorio_ {
   fuso: string
   inatividadeMs: number
   cfg: ConfigTimesheet
+  /** Competências fechadas ('AAAA-MM'): o que está nelas não se escreve. */
+  fechadas: Set<string>
 }
 
 export async function escritorioDoTimesheet(tx: Tx): Promise<Escritorio_> {
@@ -23,6 +25,7 @@ export async function escritorioDoTimesheet(tx: Tx): Promise<Escritorio_> {
     // O desenho fixa de 2 a 5 minutos (05, H3).
     inatividadeMs: Math.min(5, Math.max(2, Number(e.inatividade_min) || 3)) * 60_000,
     cfg: configTimesheet(e as unknown as Escritorio),
+    fechadas: await competenciasFechadas(tx),
   }
 }
 

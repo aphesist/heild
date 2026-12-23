@@ -280,18 +280,20 @@ async function reconciliar(tx: Tx, e: Escritorio_, usuarioId: string, de: string
 
 /**
  * O teto é do dia inteiro: o medido que chega depois de um lançamento soma com ele. Passando, a
- * última sessão medida fica marcada para outra pessoa conferir (uma vez por dia).
+ * última sessão medida fica marcada para outra pessoa conferir. Revisto, só pede de novo se o dia
+ * passar do total que foi revisto.
  */
 async function marcarDiasLongos(tx: Tx, e: Escritorio_, usuarioId: string, dias: string[], tetoSeg: number) {
   for (const dia of dias) {
     const de = new Date(instante(dia, '00:00', e.fuso)).toISOString()
     const ate = new Date(instante(somarDias(dia, 1), '00:00', e.fuso)).toISOString()
-    const doDia = tx`usuario_dono_id = ${usuarioId} and ator_tipo = 'pessoa' and substituida_por is null and confianca <> 'estimada' and inicio >= ${de} and inicio < ${ate}`
+    const doDia = tx`usuario_dono_id = ${usuarioId} and ator_tipo = 'pessoa' and substituida_por is null and inicio >= ${de} and inicio < ${ate}`
     await tx`
-      update sessao_trabalho set anomalia = ${tx.json({ tipo: 'dia_longo', texto: 'o dia passa do teto de horas: outra pessoa confere' })}
-      where id = (select id from sessao_trabalho where ${doDia} and derivacao = 'eventos' and confianca = 'automatica' and anomalia is null order by inicio desc limit 1)
-        and (select coalesce(sum(extract(epoch from fim - inicio)), 0) from sessao_trabalho where ${doDia}) > ${tetoSeg}
-        and not exists (select 1 from sessao_trabalho where ${doDia} and anomalia ->> 'tipo' = 'dia_longo')`
+      update sessao_trabalho set anomalia = (coalesce(anomalia, '{}'::jsonb) - '{revisada_em,revisao,total_revisto_seg}'::text[]) || ${tx.json({ tipo: 'dia_longo', texto: 'o dia passa do teto de horas: outra pessoa confere' })}
+      where id = (select id from sessao_trabalho where ${doDia} and derivacao = 'eventos' and confianca = 'automatica' and (anomalia is null or anomalia ->> 'revisada_em' is not null) order by (anomalia is not null), inicio desc limit 1)
+        and (select coalesce(sum(extract(epoch from fim - inicio)), 0) from sessao_trabalho where ${doDia} and confianca <> 'estimada')
+          > greatest(${tetoSeg}::numeric, coalesce((select max((anomalia ->> 'total_revisto_seg')::numeric) from sessao_trabalho where ${doDia}), 0))
+        and not exists (select 1 from sessao_trabalho where ${doDia} and anomalia ->> 'tipo' = 'dia_longo' and anomalia ->> 'revisada_em' is null)`
   }
 }
 

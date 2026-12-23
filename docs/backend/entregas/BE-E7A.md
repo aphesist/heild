@@ -36,7 +36,7 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 ## Como testar
 
 ```bash
-npm test                              # servidor (267 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
+npm test                              # servidor (280 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
 npm run test:b2                       # motor de procedimentos (38 passam)
 npm run test:b3                       # integrantes (78 passam)
 npm run typecheck && npm run lint
@@ -60,7 +60,7 @@ A extensão rodou os testes de ponta a ponta dela contra o commit `8adfdaf` (gir
 | Sincronização completa, Colaborador | 152 ms | 444 ms |
 | Sincronização completa, Administrador | 908 ms | **8,4 s** |
 
-Medido em 23/12 depois da terceira revisão, já com a restrição de exclusão. Os tempos variam de uma rodada a outra nesta máquina: a rodada anterior a 10× deu 7,4 s na sincronização do Administrador, com os mesmos planos de consulta, e antes da segunda revisão o commit `99afaaf` tinha dado 7,6 s. A tabela compara ordens de grandeza, não garante tempo. Depois da quarta revisão só a de 1× foi refeita (sincronização do Administrador em 427 ms e do Colaborador em 72 ms, com os mesmos índices).
+Medido em 23/12 depois da terceira revisão, já com a restrição de exclusão. Os tempos variam de uma rodada a outra nesta máquina: a rodada anterior a 10× deu 7,4 s na sincronização do Administrador, com os mesmos planos de consulta, e antes da segunda revisão o commit `99afaaf` tinha dado 7,6 s. A tabela compara ordens de grandeza, não garante tempo. Depois da quarta e da quinta revisões só a de 1× foi refeita (na última, sincronização do Administrador em 605 ms e do Colaborador em 101 ms; cada relatório faz uma consulta a mais, a dos meses fechados).
 
 As consultas de sessão, evento e sinal usam índice. A exceção é a janela da sincronização de quem vê a equipe: 62 dias são perto de um quinto da tabela e o Postgres prefere varrer (1,4 s na consulta a 10×). Ela está limitada, mas pesa: para o Gestor e o Administrador de um escritório grande, o caminho é o adaptador `api` ler o tempo da equipe pelos relatórios e por `timesheet.listar_sessoes`, e as sessões antigas virarem classe 3 (sob demanda, fora da sincronização).
 
@@ -174,7 +174,7 @@ Todos os testes novos estão em `servidor/test/timesheet-horas.test.ts` e caem s
 | B2 e B3 | Anomalia revista volta quando o horário estica; o teto é do dia inteiro (lançado mais medido) | os dois casos |
 | B4 | O descarte contestado e recusado pode ser revisto por `decidir_contestacao` | recusar e depois aceitar |
 | B5 | Todo evento `extensao.*` (menos o de portal) é dado da pessoa | pausa recusada, ciência e revogação |
-| B6 | Portal recusa `*.b.br`, `*.coop.br`, `caixa.gov.br`, `itaubba.com.br`, `zoho.com`, `box.com`, `wetransfer.com` e nomes `xn--`. **Isso inclui a Conectividade Social (FGTS), que é da Caixa:** se o dono quiser essa página na extensão, precisa de exceção | cada um |
+| B6 | Portal recusa `*.b.br`, `caixa.gov.br`, `itaubba.com.br`, `zoho.com`, `box.com`, `wetransfer.com` e nomes `xn--` (a lista foi ampliada na quinta revisão) | cada um |
 | B7 | Com o custo restrito, `custo.centavos` das sessões de integrante não sai na sincronização, nas leituras, na resposta da escrita nem no relatório | Gestor e Administrador |
 | Testes fracos | A fila antiga é testada pelo papel da API; o teste de domínio inclui bancos; o `ajuste` é testado com pedido anterior; o colega não vê revogação nem captura | — |
 
@@ -182,11 +182,36 @@ Todos os testes novos estão em `servidor/test/timesheet-horas.test.ts` e caem s
 
 **Fora da restrição de sobreposição:** a sessão `automatica` sem `derivacao` (hoje só a semente e a demonstração gravam assim) conta no custo e pode se sobrepor. **Qualquer importação futura de horas tem de entrar na restrição.**
 
+## Quinta revisão do PR #66: achado → o que foi feito
+
+Testes em `servidor/test/timesheet-horas.test.ts`.
+
+| # | O que foi feito | Teste |
+| --- | --- | --- |
+| 1 | Cada corte guarda **quem cobriu e qual trecho** (`extras.cortes`). Só o trecho cortado volta, uma vez; quem passa a cobri-lo (nova ou já existente) herda a marca e o devolve quando sai | descartar, esticar, mover, herdeiro já existente, cronômetro por cima |
+| 2 | A trilha não se apaga: `contestacao.anteriores[]` guarda a anterior inteira; o ajuste vai em `contestacao.ajuste` (o pedido, o motivo, a recusa e quem recusou ficam); o evento diz quais campos mudaram, sem os valores (hora e cliente ficam na linha) | trilha e evento; aceitar sem `ajuste` o que já foi ajustado é recusado |
+| 3 | Com o custo restrito, `evento.custo` também não sai (leitura e sincronização) | Gestor e Administrador |
+| 4 | A revisão guarda o total do dia visto (`anomalia.total_revisto_seg`); passando dele, volta a pedir revisão | medido que cresce depois de revisto |
+| 5 | O trecho em disputa que sai ou encolhe volta ao cronômetro | "não era trabalho" e pedido que encolhe |
+| 6 | `reconstruir` trava a pessoa antes dos itens dela e só mexe nos dela; `fechar_mes` só tira as marcas de quem travou | os dois, com a escrita no meio |
+| 7 | Descarte feito depois de uma recusa também se revê | descartar pela anomalia e aceitar |
+| 8 | A marca de uma sessão de mês fechado não é reescrita | lançamento de novembro sobre sessão de outubro |
+| 9 | O ajuste (e a confirmação) levam `faturavel` e `descricao`; `ajuste` não tira cliente nem atividade | lançamento faturável; nulos |
+| B5 | A pausa da extensão, mesmo recusada, só a própria pessoa lê | Administrador, Gestor e colega |
+| B6 | Mais bancos, meios de pagamento, e-mail e arquivos; cooperativa de crédito pelo nome (o resto de `.coop.br` entra); da Caixa, só os quatro endereços exatos do FGTS (**a confirmar com o contador do piloto**) | cada um |
+
+**Pendências que ficam com outras trilhas:**
+
+- `execucao.obter` devolve `custo.centavos` e `custo_centavos` por passo mesmo com o custo restrito (`motor.ts`, arquivo de outras trilhas). A coordenação passa à BE-SYNC na leva 2.
+- A extensão (`ext-navegador`) não tem a lista de bloqueio nova nem a regra `xn--`: fica para a trilha da extensão.
+
 ## O que o adaptador `api` da tela precisa chamar
 
 **Fora da demonstração, `/v1/operacoes` recusa `sessoes.*`, `itensConfirmacao.*`, `ausencias.*`, `vinculosExtensao.*` e `pulsos.*`:** toda escrita da tabela abaixo precisa estar trocada antes de a tela entrar no modo `api`.
 
 Ligar a tela à API é da BE-SYNC; o encaixe do Timesheet entra nesse momento. Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega chega inteira só a quem gere o setor; aos demais, como `ausente`.
+
+Da quinta revisão: `contestacao` pode vir com `anteriores[]`, `ajuste` e `so_gestor`; uma sessão ajustada continua com `status: 'recusada'` (o pedido foi recusado) e a tela deve mostrar também o `ajuste`. `decidir_contestacao` numa sessão já ajustada exige `ajuste`.
 
 Da quarta revisão: `timesheet.cronometro.parar` pode devolver o cronômetro dividido em mais de uma linha (o trecho em disputa sai); descartar ou mover um lançamento pode fazer reaparecer a captura que ele cobria; `decidir_contestacao` também revê descarte recusado.
 
