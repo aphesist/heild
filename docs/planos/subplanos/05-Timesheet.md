@@ -715,3 +715,14 @@ Regras fixadas pela coordenação depois de três revisões independentes do Tim
 - **Quem vê.** Ausência: a pessoa, o Administrador e o Gestor do setor dela; os colegas veem só "ausente". Pausa da extensão: só a pessoa. Quem não vê custo recebe a faixa de margem e as horas, sem honorário nem custos exatos. Horários, contestações e pausas de uma pessoa não aparecem para colegas nem pelos eventos.
 - **Correção e contestação.** A pessoa corrige a própria sessão enquanto o mês está aberto, e a correção fica visível ao Gestor; depois de uma contestação recusada, a sessão só muda pelo Gestor. Quem descartou uma sessão não decide a contestação do próprio descarte.
 
+## Adendo: cortar, substituir, ajustar e o cronômetro em disputa (23/12/2026, mais tarde)
+
+Regras fixadas pela coordenação depois da quinta e da sexta leitura independentes do Timesheet no servidor; completam o adendo anterior do mesmo dia. Seguem como proposta até a confirmação do Enzo.
+
+- **"Manter as duas" corta só o trecho; "substituir" troca a sessão capturada inteira.** No "manter", a hora medida perde só o trecho coberto pelo lançamento, e o sistema guarda qual trecho foi cortado. Se o lançamento sai, muda de horário ou encolhe, volta exatamente o trecho que ele cortou, e nunca um trecho que a pessoa já tinha descartado.
+- **Ajuste do Gestor depois de recusar.** O Gestor pode corrigir a sessão cuja contestação recusou (horário, cliente, atividade). A sessão ajustada parte de como estava, nunca do pedido recusado; guarda o pedido, o motivo, a recusa e quem recusou; e dali em diante só o Gestor a muda.
+- **Cronômetro com uma sessão em disputa no meio.** Parar o cronômetro desconta o trecho em disputa. Se a sessão disputada sai ou encolhe, o trecho volta ao cronômetro, com os dados que o cronômetro tem naquele momento; se a pessoa já descartou ou moveu o cronômetro, nada volta.
+- **Não se contesta hora estimada:** ela se confirma ou se descarta.
+- **Mês fechado fica fechado nesta entrega.** A reabertura pede desenho próprio (o que acontece com a fotografia do mês e com o que já foi cobrado).
+- **Extensão: onde ela não mede.** Sites de banco, de meio de pagamento, de armazenamento de arquivos e de e-mail não podem ser cadastrados como portal de trabalho. Das páginas da Caixa, só as de FGTS (Conectividade Social, empregador e CRF) ficam abertas, a confirmar com o contador do piloto.
+
