@@ -6,6 +6,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { EstadoErro, SeloDemonstracao, useConfirmar } from '@/components/kit'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { ddmm, HOJE_DEMO, itensDeObrigacao } from '@/dados/obrigacoes-setor'
+import { textoDoValor } from '@/components/kit/valor-editavel'
 import { banco } from '@/nucleo/banco'
 import type { Cliente, EstadoCiclo, Regime, VersaoPerfil } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
@@ -99,7 +100,7 @@ export function GavetaCadastrarCnpj({ onFechar }: { onFechar: () => void }) {
       )}
       {estado === 'erro' && <EstadoErro titulo="A consulta não respondeu" descricao={erro} onTentar={consultar} />}
       {estado === 'pronto' && dados && (
-        <div className="bg-sunken flex flex-col gap-2 rounded-[14px] p-3 text-sm">
+        <div className="bg-sunken flex flex-col gap-2 rounded-md p-3 text-sm">
           <div className="flex items-center gap-2">
             <strong className="font-medium">{dados.razao_social}</strong>
             <SeloDemonstracao fonte="consulta CNPJ (API-12)" />
@@ -173,7 +174,7 @@ export function GavetaVersionar({ cliente, inicial, motivoInicial, onFechar }: {
           etapas: ['Conferindo a mudança com o cadastro', 'Simulando o efeito no calendário de obrigações'],
           seg: 0.9,
           texto: `Preparei a versão nova do perfil de ${cliente.nome} a partir de ${ddmm(vigencia)}: ${diff.map(([c, a, b]) => `${c} ${a} → ${b}`).join('; ')}. Aprovado, eu regero as obrigações futuras não iniciadas.`,
-          cartao: { acao: { tipo: 'cliente.versionar_perfil', clienteId: cliente.id, regime, uf, cnaes: novos, vigencia, motivo }, resumo: 'Versionar o perfil', argumentos: [...diff.map(([c, a, b]) => [c, `${a} → ${b}`] as [string, string]), ['Vigente de', ddmm(vigencia)], ['Motivo', motivo]] },
+          cartao: { acao: { tipo: 'cliente.versionar_perfil', clienteId: cliente.id, regime, uf, cnaes: novos, vigencia, motivo }, resumo: 'Versionar o perfil', argumentos: [...diff.map(([c, a, b]) => [c, `${a} → ${b}`] as [string, string]), { rotulo: 'Vigente de', valor: textoDoValor({ tipo: 'data' }, vigencia), campo: 'vigencia', bruto: vigencia, editavel: { tipo: 'data' } }, { rotulo: 'Motivo', valor: motivo, campo: 'motivo', bruto: motivo, editavel: { tipo: 'texto', validar: (t: string) => (t.trim().length < 3 ? 'Diga o motivo em poucas palavras' : null) } }] },
         })
         onFechar()
       }}
@@ -189,7 +190,7 @@ export function GavetaVersionar({ cliente, inicial, motivoInicial, onFechar }: {
       <Campo rotulo="Motivo" erro={motivo && motivo.trim().length < 4 ? 'Diga o motivo da mudança.' : undefined}>
         {(id) => <CampoArea id={id} linhas={2} valor={motivo} onMudar={setMotivo} placeholder="Ex.: alteração contratual registrada na JUCESP" />}
       </Campo>
-      <div className="bg-sunken rounded-[14px] p-3 text-sm">
+      <div className="bg-sunken rounded-md p-3 text-sm">
         <p className="mb-1 font-medium">O que muda</p>
         {diff.length ? (
           <ul className="flex flex-col gap-1">
@@ -319,7 +320,7 @@ export function GavetaPedirAcesso({ cliente, onFechar, registrarFora }: { client
       {registrarFora ? (
         <Campo rotulo="Validade (mês/ano)">{(id) => <CampoTexto id={id} tipo="month" valor={validade} onMudar={setValidade} />}</Campo>
       ) : (
-        <div className="bg-sunken rounded-[14px] p-3 text-sm">
+        <div className="bg-sunken rounded-md p-3 text-sm">
           <p className="mb-1 font-medium">Passo a passo que o cliente vê no app</p>
           <ol className="text-muted-foreground list-decimal pl-4">
             {o.passos.split(' › ').map((p) => (
@@ -406,7 +407,7 @@ export function GavetaAbrirProcesso({ cliente, onFechar }: { cliente: Cliente; o
         <Campo rotulo="Órgão">{(id) => <CampoTexto id={id} valor={orgao} onMudar={setOrgao} />}</Campo>
         <Campo rotulo="UF">{(id) => <CampoEscolha id={id} valor={uf} onMudar={setUf} opcoes={ufs.map((u) => ({ valor: u, rotulo: u }))} />}</Campo>
       </div>
-      <div className="bg-sunken rounded-[14px] p-3 text-sm">
+      <div className="bg-sunken rounded-md p-3 text-sm">
         <p className="mb-1 font-medium">Checklist ({uf})</p>
         <ul className="text-muted-foreground flex flex-col gap-0.5">
           {itens.map((i) => (
@@ -507,7 +508,7 @@ export function GavetaMudarEstado({ cliente, onFechar }: { cliente: Cliente; onF
       }}
     >
       <Campo rotulo="Novo estado">{(id) => <CampoEscolha id={id} valor={estado} onMudar={(v) => setEstado(v as EstadoCiclo)} opcoes={estadosOrdem.map((e) => ({ valor: e, rotulo: rotuloEstado[e] }))} />}</Campo>
-      {bloqueio && <p className="bg-warning/10 rounded-[12px] px-3 py-2 text-sm">{bloqueio}</p>}
+      {bloqueio && <p className="bg-warning/10 rounded-md px-3 py-2 text-sm">{bloqueio}</p>}
       <Campo rotulo="Motivo">{(id) => <CampoArea id={id} linhas={2} valor={motivo} onMudar={setMotivo} placeholder="Ex.: contrato assinado em 18/11" />}</Campo>
     </GavetaFormulario>
   )

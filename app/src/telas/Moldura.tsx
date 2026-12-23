@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { hashParaDestino, useHash } from '@/nucleo/rotas'
 import { TarefasTela } from './tarefas/GavetaTarefas'
 import { ListaPendencias, usePendenciasPorCliente } from './inicio/pendencias'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 export interface EstadoLateral {
   aberta: boolean
@@ -172,7 +173,7 @@ function MenuInferior({ maisAberto, onMais, onFecharMais }: { maisAberto: boolea
             onClick={acao}
             aria-current={ativo === id ? 'page' : undefined}
             aria-label={contador ? `${rotulo}, ${contador}` : rotulo}
-            className={cn('relative flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] transition-colors', ativo === id ? 'text-foreground font-medium' : 'text-muted-foreground')}
+            className={cn('relative flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 text-xs transition-colors', ativo === id ? 'text-foreground font-medium' : 'text-muted-foreground')}
           >
             {ativo === id && <motion.span layoutId="menu-inferior-traco" className="bg-foreground absolute top-0 h-[3px] w-8 rounded-b-full" />}
             <span className="relative">
@@ -189,7 +190,7 @@ function MenuInferior({ maisAberto, onMais, onFecharMais }: { maisAberto: boolea
             <SheetTitle>{gaveta === 'tarefas' ? 'Tarefas' : 'Pendências'}</SheetTitle>
             <SheetDescription>{gaveta === 'tarefas' ? 'As tarefas dos seus setores: decidir num toque; editar, na ficha da tarefa.' : 'O que os clientes devem. Cobrar vai pela conversa do setor, com o seu nome.'}</SheetDescription>
           </SheetHeader>
-          <div className="area-rolagem-dupla min-h-0 flex-1 overflow-y-auto p-4">{gaveta === 'tarefas' ? <TarefasTela /> : <ListaPendencias compacta />}</div>
+          <AreaRolagem className="flex-1 p-4">{gaveta === 'tarefas' ? <TarefasTela /> : <ListaPendencias compacta />}</AreaRolagem>
         </SheetContent>
       </Sheet>
     </>

@@ -115,13 +115,13 @@ function Erro({ texto, onTentar }: { texto: string; onTentar: () => void }) {
 function SimplesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWidget }) {
   const { f, estado } = useFiscal(cliente)
   const s = f.simples!
-  const decl = f.declaracoes.find((d) => d.nome === 'PGDAS-D')!
-  const transmitida = estado.transmitidas[decl.id]
+  const decl = f.declaracoes.find((d) => d.nome === 'PGDAS-D')
+  const transmitida = decl ? estado.transmitidas[decl.id] : undefined
   return (
     <div className="flex h-full flex-col gap-3">
       <MedidorSublimite rotulo="Receita 12 meses × sublimite" usado={s.rbt12} teto={3_600_000} semAviso={tamanho === 'M'} />
       {tamanho !== 'M' && (
-        <dl className="grid grid-cols-2 gap-2 text-sm @md:grid-cols-3">
+        <dl className="grid grid-cols-2 gap-2 text-sm @md:grid-cols-3 [&>:last-child:nth-child(odd)]:col-span-2 @md:[&>:last-child:nth-child(odd)]:col-span-1">
           <Dado rotulo="Fator R" valor={pct(s.fatorR)} detalhe={s.anexo === 'III' || s.anexo === 'V' ? `Anexo ${s.anexo}${s.fatorR >= 0.28 ? ' (≥ 28%)' : ' (< 28%)'}` : 'não se aplica'} />
           <Dado rotulo="Alíquota efetiva" valor={pct(s.aliquota.efetiva, 2)} detalhe={`${s.aliquota.faixa}ª faixa · Anexo ${s.anexo}`} />
           <Dado rotulo={`DAS ${COMPETENCIA}`} valor={brl(s.das)} detalhe="vence 20/11" />
@@ -159,10 +159,10 @@ function SimplesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
 
 function Dado({ rotulo, valor, detalhe }: { rotulo: string; valor: ReactNode; detalhe?: string }) {
   return (
-    <div className="bg-raised min-w-0 rounded-[12px] px-3 py-2">
-      <dt className="text-muted-foreground truncate text-[11px]">{rotulo}</dt>
+    <div className="bg-raised min-w-0 rounded-md px-3 py-2">
+      <dt className="text-muted-foreground truncate text-xs">{rotulo}</dt>
       <dd className="truncate font-medium tabular-nums">{valor}</dd>
-      {detalhe && <dd className="text-muted-foreground truncate text-[11px]">{detalhe}</dd>}
+      {detalhe && <dd className="text-muted-foreground truncate text-xs">{detalhe}</dd>}
     </div>
   )
 }
@@ -201,14 +201,14 @@ function CaixasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
   if (tamanho === 'P')
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', novas.length && 'text-warning')}>{novas.length}</span>
+        <span className={cn('font-heading text-4xl font-light tabular-nums', novas.length && 'text-warning-text')}>{novas.length}</span>
         <span className="text-muted-foreground text-xs">{novas.length === 1 ? 'mensagem não aberta' : 'mensagens não abertas'}</span>
       </div>
     )
   return (
     <div className="flex flex-col gap-2">
       <SaudeConectores ids={['integra_contador', 'dte_estadual']} />
-      <p className="text-muted-foreground text-[11px]">Lidas pelo Fiscal hoje às 06:00 (rotina diária). Listar e resumir nunca dá ciência.</p>
+      <p className="text-muted-foreground text-xs">Lidas pelo Fiscal hoje às 06:00 (rotina diária). Listar e resumir nunca dá ciência.</p>
       {!f.caixas.length && <Vazio>Nenhuma mensagem nova nas caixas postais.</Vazio>}
       <ul className="flex flex-col gap-2">
         {f.caixas.map((m) => {
@@ -217,7 +217,7 @@ function CaixasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
           const dias = diasAte(tacita)
           const pend = estado.pendentes[`abrir:${m.id}`]
           return (
-            <li key={m.id} className="bg-raised flex flex-col gap-1.5 rounded-[14px] px-3 py-2.5">
+            <li key={m.id} className="bg-raised flex flex-col gap-1.5 rounded-md px-3 py-2.5">
               <button type="button" className="flex cursor-pointer items-start gap-3 text-left" onClick={() => setAberta(aberta === m.id ? null : m.id)} aria-expanded={aberta === m.id}>
                 {ciencia ? <EnvelopeOpenIcon weight="duotone" className="text-muted-foreground mt-0.5 size-5 shrink-0" /> : <EnvelopeSimpleIcon weight="duotone" className="mt-0.5 size-5 shrink-0" />}
                 <span className="min-w-0 flex-1">
@@ -235,7 +235,7 @@ function CaixasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
                     {m.resumo}
                   </p>
                   {ciencia ? (
-                    <p className="bg-sunken rounded-[10px] px-3 py-2 text-xs leading-relaxed">
+                    <p className="bg-sunken rounded-sm px-3 py-2 text-xs leading-relaxed">
                       <span className="text-muted-foreground block">Teor completo</span>
                       {m.teor}
                     </p>
@@ -337,7 +337,7 @@ function SituacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanh
         <BotaoNivel compacto nivel="executar" ferramenta="fiscal.situacao.consultar" setor="fiscal" onClick={gerar}>
           Gerar agora
         </BotaoNivel>
-        <span className="text-muted-foreground text-[11px]">{estado.situacaoEm ? `consultado ${estado.situacaoEm} · comparado com a consulta anterior` : 'última consulta hoje 06:10 (rotina)'}</span>
+        <span className="text-muted-foreground text-xs">{estado.situacaoEm ? `consultado ${estado.situacaoEm} · comparado com a consulta anterior` : 'última consulta hoje 06:10 (rotina)'}</span>
         {fonte && <SeloDemonstracao fonte={fonte} />}
       </div>
     </div>
@@ -370,6 +370,7 @@ function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
   return (
     <div className="flex flex-col gap-2">
       <SaudeConectores ids={['integra_contador', 'reinf']} />
+      {!f.declaracoes.length && <Vazio>Nenhuma declaração neste mês para o perfil do cliente.</Vazio>}
       <ul className="divide-border/70 flex flex-col divide-y">
         {f.declaracoes.map((d) => {
           const tx = estado.transmitidas[d.id]
@@ -380,7 +381,7 @@ function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
           return (
             <li key={d.id} className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 grow basis-40">
                   <span className="block text-sm">
                     {d.nome} <span className="text-muted-foreground">{d.competencia}</span>
                   </span>
@@ -402,7 +403,7 @@ function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
                   </BotaoNivel>
                 )}
               </div>
-              {falha && !recibo && <p className="text-destructive text-xs">Última tentativa falhou: {falha}. Peça de novo.</p>}
+              {falha && !recibo && <p className="text-destructive-text text-xs">Última tentativa falhou: {falha}. Peça de novo.</p>}
               {pend && !recibo && <CartaoPendente id={pend} />}
             </li>
           )
@@ -481,12 +482,12 @@ function ApuracoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
                 <tr key={x.id} className={cn(Math.abs(dif) > 0.5 && 'bg-warning/5')}>
                   <td className="py-1.5 pr-2">
                     <div>{x.item}</div>
-                    <div className="text-muted-foreground text-[11px]">{x.origem}</div>
+                    <div className="text-muted-foreground text-xs">{x.origem}</div>
                   </td>
                   <td className="py-1.5 pr-2 text-right tabular-nums">{brl(x.apurado)}</td>
                   <td className="py-1.5 pr-2 text-right tabular-nums">
                     {brl(x.declarado)}
-                    {Math.abs(dif) > 0.5 && <div className="text-warning text-[11px]">diferença {brl(dif)}</div>}
+                    {Math.abs(dif) > 0.5 && <div className="text-warning-text text-xs">diferença {brl(dif)}</div>}
                   </td>
                   <td className="py-1.5 text-right whitespace-nowrap">
                     {Math.abs(dif) > 0.5 ? (
@@ -538,13 +539,13 @@ function ConferenciaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
             <li key={x.id} className="flex items-center gap-2 text-sm">
               {Math.abs(dif) > 0.5 ? <WarningIcon weight="fill" className="text-warning size-4 shrink-0" aria-label="diferença" /> : <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="confere" />}
               <span className="min-w-0 flex-1 truncate">{x.rotulo}</span>
-              <span className={cn('text-xs tabular-nums', Math.abs(dif) > 0.5 ? 'text-warning' : 'text-muted-foreground')}>{Math.abs(dif) > 0.5 ? `dif. ${brl(dif)}` : 'confere'}</span>
+              <span className={cn('text-xs tabular-nums', Math.abs(dif) > 0.5 ? 'text-warning-text' : 'text-muted-foreground')}>{Math.abs(dif) > 0.5 ? `dif. ${brl(dif)}` : 'confere'}</span>
             </li>
           )
         })}
       </ul>
       {tamanho !== 'M' && f.reforma.base > 0 && (
-        <div className="bg-raised rounded-[12px] px-3 py-2 text-xs">
+        <div className="bg-raised rounded-md px-3 py-2 text-xs">
           <span className="block text-sm">
             Reforma: CBS {brl(f.reforma.base * f.reforma.cbs)} · IBS {brl(f.reforma.base * f.reforma.ibs)} <span className="text-muted-foreground">destacados em {COMPETENCIA}</span>
           </span>
@@ -645,7 +646,7 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
         ].map((x) => (
           <div key={x.r} className="flex flex-col">
             <span className="font-heading text-2xl font-light tabular-nums">{x.v}</span>
-            <span className="text-muted-foreground text-[11px]">{x.r}</span>
+            <span className="text-muted-foreground text-xs">{x.r}</span>
           </div>
         ))}
       </div>
@@ -662,12 +663,12 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
             <tr key={g.id} className={cn(vencida && 'bg-destructive/5')}>
               <td className="py-1.5 pr-2">
                 {g.tributo} <span className="text-muted-foreground text-xs">{g.competencia}</span>
-                {g.eventual && <div className="text-muted-foreground text-[11px]">eventual: só sai com imposto (D-23)</div>}
-                {g.licenca && <div className="text-muted-foreground text-[11px]">taxa anual de licença (C2-22)</div>}
-                {g.recalculo && <div className="text-[11px]">recalculada: {brl(g.recalculo.total)} até {ddmm(g.recalculo.novoVencimento)} · {g.recalculo.memoria[0]}</div>}
+                {g.eventual && <div className="text-muted-foreground text-xs">eventual: só sai com imposto (D-23)</div>}
+                {g.licenca && <div className="text-muted-foreground text-xs">taxa anual de licença (C2-22)</div>}
+                {g.recalculo && <div className="text-xs">recalculada: {brl(g.recalculo.total)} até {ddmm(g.recalculo.novoVencimento)} · {g.recalculo.memoria[0]}</div>}
               </td>
               <td className="py-1.5 pr-2 text-right tabular-nums">{g.valor > 0 ? brl(g.valor) : 'sem imposto'}</td>
-              <td className={cn('py-1.5 pr-2 tabular-nums', vencida && 'text-destructive')}>{ddmm(g.vencimento)}</td>
+              <td className={cn('py-1.5 pr-2 tabular-nums', vencida && 'text-destructive-text')}>{ddmm(g.vencimento)}</td>
               <td className="py-1.5 pr-2">
                 {g.valor > 0 ? (
                   <span className="flex flex-wrap gap-1">
@@ -715,7 +716,7 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
           </BotaoNivel>
         )
       )}
-      <p className="text-muted-foreground text-[11px]">Gatilhos: “guia vence sem pagamento” cobra pela régua às 08:00; “pagamento informado” no app baixa a guia sozinho.</p>
+      <p className="text-muted-foreground text-xs">Gatilhos: “guia vence sem pagamento” cobra pela régua às 08:00; “pagamento informado” no app baixa a guia sozinho.</p>
     </div>
   )
 }
@@ -727,7 +728,7 @@ function ParcelamentosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
     const atrasadas = f.parcelamentos.reduce((t, x) => t + x.atrasadas, 0)
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', atrasadas && 'text-warning')}>{atrasadas}</span>
+        <span className={cn('font-heading text-4xl font-light tabular-nums', atrasadas && 'text-warning-text')}>{atrasadas}</span>
         <span className="text-muted-foreground text-xs">{atrasadas === 1 ? 'parcela atrasada' : 'parcelas atrasadas'}</span>
       </div>
     )
@@ -739,7 +740,7 @@ function ParcelamentosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
           <span className="block truncate">{x.modalidade}</span>
           <span className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
             {x.pagas} de {x.total} pagas · {brl(x.parcela)}/mês ·{' '}
-            <span className={cn(x.atrasadas && 'text-warning font-medium')}>
+            <span className={cn(x.atrasadas && 'text-warning-text font-medium')}>
               {x.atrasadas} atrasada{x.atrasadas === 1 ? '' : 's'} ({x.risco})
             </span>
           </span>
@@ -815,10 +816,10 @@ function CertidoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
             const dias = diasAte(i.prazo)
             const pend = estado.pendentes[`intimacao:${i.id}`]
             return (
-              <div key={i.id} className="bg-raised flex flex-col gap-1.5 rounded-[12px] px-3 py-2">
+              <div key={i.id} className="bg-raised flex flex-col gap-1.5 rounded-md px-3 py-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <GavelIcon className="text-muted-foreground size-4 shrink-0" />
-                  <span className="min-w-0 flex-1 text-sm">
+                  <span className="min-w-0 grow basis-40 text-sm">
                     {i.numero} · {i.assunto}
                     <span className="text-muted-foreground block text-xs">
                       {i.orgao} · prazo {ddmm(i.prazo)} ({dias} dias) · pede: {i.documentos.join(', ')}
@@ -889,7 +890,7 @@ function ReinfBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
   return (
     <div className="flex flex-col gap-1.5">
       {f.trimestresReinf.slice(tamanho === 'M' ? -2 : 0).map((t) => (
-        <div key={t.id} className="bg-raised rounded-[12px] px-3 py-1.5">
+        <div key={t.id} className="bg-raised rounded-md px-3 py-1.5">
           <div className="flex items-center gap-2 text-sm">
             <LockSimpleIcon className="size-4 shrink-0" aria-label="travado" />
             <span className="min-w-0 flex-1 truncate">{t.trimestre}</span>
@@ -922,7 +923,7 @@ function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
   const pend = estado.pendentes['resumo']
   return (
     <div className="flex h-full flex-col gap-2">
-      <p className="bg-raised line-clamp-4 rounded-[12px] px-3 py-2 text-sm leading-relaxed">{texto}</p>
+      <p className="bg-raised line-clamp-4 rounded-md px-3 py-2 text-sm leading-relaxed">{texto}</p>
       {tamanho !== 'M' && (
         <div className="text-muted-foreground text-xs">
           Respostas recorrentes (FIS-044): “como pago o DAS?”, “o que é a DCTFWeb?”, “por que a guia mudou de valor?”
@@ -1074,7 +1075,7 @@ function CarneLeaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
         <ul className="grid grid-cols-2 gap-1.5 text-xs">
           <li className="text-muted-foreground col-span-2">Receita Saúde: {pf.receitaSaude ? 'recibos emitidos pelo app da Receita entram sozinhos' : 'não se aplica (não é profissional de saúde)'}</li>
           {pf.outros.map((o) => (
-            <li key={o.item} className="bg-raised flex items-center gap-2 rounded-[10px] px-2 py-1">
+            <li key={o.item} className="bg-raised flex items-center gap-2 rounded-sm px-2 py-1">
               <span className="min-w-0 flex-1">
                 <span className="block text-sm">{o.item}</span>
                 <span className="text-muted-foreground">{o.situacao}</span>
@@ -1128,7 +1129,7 @@ function CarteiraFiscal() {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-sm">
+        <p className="min-w-0 grow basis-40 text-sm">
           PGDAS-D de outubro de <strong className="font-medium">{prontos.length} {prontos.length === 1 ? 'cliente pronto' : 'clientes prontos'}</strong>
           {deFora.length ? `; ${deFora.length} de fora` : ''}.
         </p>
@@ -1143,7 +1144,7 @@ function CarteiraFiscal() {
           <tr key={l.c.id} className="hover:bg-sunken/50 cursor-pointer" onClick={() => fluxos.feito(`Escolha ${l.c.nome} no seletor de cliente para ver a aba Fiscal dele.`)}>
             <td className="py-1.5 pr-2">
               <div>{l.c.nome}</div>
-              <div className="text-muted-foreground text-[11px]">{l.c.regime}</div>
+              <div className="text-muted-foreground text-xs">{l.c.regime}</div>
             </td>
             <td className="py-1.5 pr-2">
               {!l.principal ? (
@@ -1163,11 +1164,11 @@ function CarteiraFiscal() {
             <td className="py-1.5 pr-2 text-center text-xs tabular-nums">
               {l.guias.filter((g) => g.enviada).length}/{l.guias.filter((g) => g.lida).length}/{l.guias.filter((g) => g.paga).length}
             </td>
-            <td className={cn('py-1.5 text-center tabular-nums', l.novas && 'text-warning font-medium')}>{l.novas || '·'}</td>
+            <td className={cn('py-1.5 text-center tabular-nums', l.novas && 'text-warning-text font-medium')}>{l.novas || '·'}</td>
           </tr>
         ))}
       </Tabela>
-      <p className="text-muted-foreground text-[11px]">Cada cliente do lote vira uma linha do cartão: aprovar todos ou tirar um a um.</p>
+      <p className="text-muted-foreground text-xs">Cada cliente do lote vira uma linha do cartão: aprovar todos ou tirar um a um.</p>
     </div>
   )
 }
@@ -1186,14 +1187,14 @@ function GuiasCarteira({ tamanho }: { tamanho: TamanhoWidget }) {
       <div className={cn('grid h-full grid-cols-4 gap-2', tamanho === 'M' ? 'items-end' : 'content-start')}>
         {(['enviadas', 'lidas', 'pagas', 'vencidas'] as const).map((k) => (
           <div key={k} className="flex flex-col">
-            <span className={cn('font-heading text-2xl font-light tabular-nums', k === 'vencidas' && t(k) > 0 && 'text-destructive')}>{t(k)}</span>
-            <span className="text-muted-foreground text-[11px]">{k}</span>
+            <span className={cn('font-heading text-2xl font-light tabular-nums', k === 'vencidas' && t(k) > 0 && 'text-destructive-text')}>{t(k)}</span>
+            <span className="text-muted-foreground text-xs">{k}</span>
           </div>
         ))}
         {tamanho === 'G' && (
           <ul className="col-span-4 mt-2 flex flex-col gap-1 text-xs">
             {linhas.filter((l) => l.vencidas).map((l) => (
-              <li key={l.c.id} className="text-destructive">
+              <li key={l.c.id} className="text-destructive-text">
                 {l.c.nome}: {l.vencidas} vencida(s)
               </li>
             ))}
@@ -1209,7 +1210,7 @@ function GuiasCarteira({ tamanho }: { tamanho: TamanhoWidget }) {
           <td className="py-1.5 pr-2 text-right tabular-nums">{l.enviadas}</td>
           <td className="py-1.5 pr-2 text-right tabular-nums">{l.lidas}</td>
           <td className="py-1.5 pr-2 text-right tabular-nums">{l.pagas}</td>
-          <td className={cn('py-1.5 text-right tabular-nums', l.vencidas && 'text-destructive font-medium')}>{l.vencidas || '·'}</td>
+          <td className={cn('py-1.5 text-right tabular-nums', l.vencidas && 'text-destructive-text font-medium')}>{l.vencidas || '·'}</td>
         </tr>
       ))}
     </Tabela>
@@ -1226,7 +1227,7 @@ function CaixasCarteira({ tamanho }: { tamanho: TamanhoWidget }) {
   if (tamanho === 'P')
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', itens.length && 'text-warning')}>{itens.length}</span>
+        <span className={cn('font-heading text-4xl font-light tabular-nums', itens.length && 'text-warning-text')}>{itens.length}</span>
         <span className="text-muted-foreground text-xs">não abertas na carteira</span>
       </div>
     )
@@ -1262,7 +1263,7 @@ function CampanhaCarteira() {
           </li>
         )
       })}
-      <li className="text-muted-foreground text-[11px]">Na temporada (março a maio), a Visão geral mostra a campanha. O envio é sempre de uma pessoa.</li>
+      <li className="text-muted-foreground text-xs">Na temporada (março a maio), a Visão geral mostra a campanha. O envio é sempre de uma pessoa.</li>
     </ul>
   )
 }

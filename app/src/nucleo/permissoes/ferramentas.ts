@@ -25,10 +25,14 @@ export interface Ferramenta {
   /** Irreversível (transmitir, enviar, pagar): integrante nunca faz sozinho. */
   irreversivel?: boolean
   exige_aprovacao?: 'nunca' | 'sempre' | 'se_integrante' | 'se_fora_da_lista'
+  /** A pessoa que pediu pode decidir o próprio cartão (o padrão é outra pessoa decidir). */
+  quem_pede_decide?: boolean
   /** A pessoa do cliente pode usar pelo app (Fundações 3.2, regra 3). */
   exposta_ao_cliente?: boolean
   /** Agrupamento de tela a que a exceção por tela se aplica (`aba.financeiro.contratos`). */
   tela?: string
+  /** Nome antigo da mesma tela, ainda gravado em exceções de contas (`aba.financeiro.honorarios`). */
+  tela_antiga?: string
 }
 
 const f = (nome: string, modulo: Ferramenta['modulo'], nivel: Nivel, setor: Ferramenta['setor'], resto: Partial<Ferramenta> = {}): Ferramenta => ({ nome, modulo, nivel, setor, ...resto })
@@ -47,7 +51,7 @@ export const ferramentas: Ferramenta[] = [
   f('tarefa.listar', 'painel', 'ler', 'alvo'),
   f('tarefa.criar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true }),
   f('tarefa.atualizar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true }),
-  f('tarefa.iniciar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true }),
+  f('tarefa.iniciar', 'painel', 'executar', 'alvo'),
   f('tarefa.aguardar_cliente', 'painel', 'executar', 'alvo'),
   f('tarefa.aguardar_terceiro', 'painel', 'executar', 'alvo'),
   f('tarefa.enviar_revisao', 'painel', 'executar', 'alvo'),
@@ -72,6 +76,7 @@ export const ferramentas: Ferramenta[] = [
   f('conversa.resolver', 'crm', 'executar', 'alvo'),
   f('conversa.responder', 'crm', 'executar', 'alvo', { irreversivel: true, exige_aprovacao: 'se_integrante', exposta_ao_cliente: true }),
   f('conversa.nota_interna', 'crm', 'executar', 'alvo'),
+  f('lead.listar', 'crm', 'ler', 'gestao_atendimento'), // 04, 10.1
   f('lead.criar', 'crm', 'executar', 'gestao_atendimento'),
   f('lead.atualizar', 'crm', 'executar', 'gestao_atendimento'),
   f('lead.mover', 'crm', 'executar', 'gestao_atendimento'),

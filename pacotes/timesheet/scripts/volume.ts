@@ -23,6 +23,7 @@ const { conectar, fecharConexoes, noEscritorio, sqlApi } = await import('../../.
 const { abrirSessao } = await import('../../../servidor/src/auth/sessao.ts')
 const { ler } = await import('../../../servidor/src/executor/leitura.ts')
 const { sincronizar } = await import('../../../servidor/src/executor/sincronizar.ts')
+const { config } = await import('../../../servidor/src/config.ts')
 await import('../../../servidor/src/timesheet.ts')
 const { ferramentaTipada } = await import('@heild/dominio')
 const T = await import('../src/index.ts')
@@ -156,6 +157,8 @@ await medir('derivar 1 pessoa, 1 dia (desfeito)', () =>
   }),
 )
 await medir('contexto atual', () => noEsc((tx) => T.contextoAtualDaPessoa(tx, membroS.ctx, 'v-3', AGORA)))
+// A sincronização como em produção: fora da demonstração valem a janela e as classes do desenho.
+config.demonstracao = false
 await medir('sincronização completa, Administrador', () => noEsc((tx) => sincronizar(tx, adminS)))
 await medir('sincronização completa, Colaborador', () => noEsc((tx) => sincronizar(tx, membroS)))
 

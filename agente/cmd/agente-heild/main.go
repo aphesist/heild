@@ -173,26 +173,49 @@ func declarar(dados string, c config.Config, l limitesLocais) (config.Config, er
 			}
 			c.HostsDeArquivo = append(c.HostsDeArquivo, n)
 		}
+		c.HostsDoAdministrador = true
 	}
 	switch l.canal {
 	case "":
 	case "estavel", "piloto":
-		c.CanalAtualizacao = l.canal
+		c.CanalAtualizacao, c.CanalDoAdministrador = l.canal, true
 	default:
 		return c, fmt.Errorf("--canal é estavel ou piloto, não %q", l.canal)
 	}
 	return c, nil
 }
 
+// fixarDoServidor guarda os hosts e o canal no vínculo; o que o administrador informou fica.
+func fixarDoServidor(c *config.Config, hosts []string, canal string) {
+	if !c.HostsDoAdministrador {
+		c.HostsDeArquivo = nil
+		for _, h := range hosts {
+			if n, err := cliente.HostDeArquivo(h); err == nil {
+				c.HostsDeArquivo = append(c.HostsDeArquivo, n)
+			}
+		}
+	}
+	if !c.CanalDoAdministrador {
+		c.CanalAtualizacao = "estavel"
+		if canal == "piloto" {
+			c.CanalAtualizacao = "piloto"
+		}
+	}
+}
+
+// Os testes trocam, para conferir que o serviço é religado.
+var pausarServico = servico.Pausar
+
 // gravarConfig grava e fecha o que o serviço não pode mudar.
 func gravarConfig(dados string, c config.Config) error {
 	if err := config.Gravar(dados, c); err != nil {
 		return err
 	}
-	if err := sistema.HerdarDono(dados); err != nil {
+	// Primeiro o config.json: até ser fechado, o serviço não o lê.
+	if err := servico.ProtegerConfig(dados); err != nil {
 		return err
 	}
-	return servico.ProtegerConfig(dados)
+	return sistema.HerdarDono(dados)
 }
 
 func mostrarLimites(w io.Writer, c config.Config) {
@@ -221,6 +244,9 @@ func pastas(w io.Writer, dados string, l limitesLocais) error {
 		return err
 	}
 	if len(l.pastas)+len(l.gravacao)+len(l.hosts) > 0 || l.canal != "" {
+		if err := servico.ConferirPastaFechada(dados); err != nil {
+			return err
+		}
 		if c, err = declarar(dados, c, l); err != nil {
 			return err
 		}
@@ -237,7 +263,12 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 		return errors.New("informe --servidor e --codigo")
 	}
 	anterior, err := config.Ler(dados)
-	if err == nil && !substituir {
+	// O que não é do administrador não serve de ponto de partida para os limites novos.
+	if errors.Is(err, sistema.ErrConfigDeOutro) {
+		return err
+	}
+	jaHavia := err == nil
+	if jaHavia && !substituir {
 		return fmt.Errorf("este computador já está vinculado (%s); use --substituir", anterior.Nome)
 	}
 	base, err := cliente.Endereco(servidor)
@@ -247,12 +278,26 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 	// Outro servidor: os hosts e o canal fixados no vínculo antigo não valem.
 	if antigo, errA := cliente.Endereco(anterior.Servidor); errA != nil || antigo.Host != base.Host {
 		anterior.HostsDeArquivo, anterior.CanalAtualizacao = nil, ""
+		anterior.HostsDoAdministrador, anterior.CanalDoAdministrador = false, false
 	}
 	// Os limites são conferidos antes de gastar o código.
 	c, err := declarar(dados, anterior, l)
 	if err != nil {
 		return err
 	}
+	// Ctrl+C passa a cancelar o pedido em vez de matar o processo, para o serviço ser religado.
+	ctx, soltar := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer soltar()
+	// Com o serviço parado ninguém da conta dele mexe na pasta enquanto ela é refeita.
+	religar, err := pausarServico()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := religar(); err != nil {
+			fmt.Fprintf(w, "ATENÇÃO: o serviço do agente ficou parado (%v). Inicie-o.\n", err)
+		}
+	}()
 	if err := servico.ProtegerDados(dados); err != nil {
 		return err
 	}
@@ -272,7 +317,7 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 			nome = "servidor"
 		}
 	}
-	v, err := cliente.Vincular(context.Background(), servidor, proxy, cliente.PedidoVinculo{
+	v, err := cliente.Vincular(ctx, servidor, proxy, cliente.PedidoVinculo{
 		Codigo: codigo, ChavePublica: chave.Publica(), Prova: chave.Assinar("heild-vinculo:" + normal + ":" + chave.Publica()),
 		NomeDispositivo: nome, Sistema: runtime.GOOS, Arquitetura: runtime.GOARCH, VersaoAgente: versao.Versao,
 	})
@@ -280,21 +325,7 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 		return err
 	}
 	c.Servidor, c.EscritorioID, c.DispositivoID, c.Nome, c.Proxy, c.Selo = servidor, v.EscritorioID, v.DispositivoID, v.Nome, proxy, v.Selo
-	// Hosts e canal ficam fixados agora; o que o administrador informou vence o servidor.
-	if len(l.hosts) == 0 {
-		c.HostsDeArquivo = nil
-		for _, h := range v.HostsDeArquivo {
-			if n, err := cliente.HostDeArquivo(h); err == nil {
-				c.HostsDeArquivo = append(c.HostsDeArquivo, n)
-			}
-		}
-	}
-	if l.canal == "" {
-		c.CanalAtualizacao = "estavel"
-		if v.CanalAtualizacao == "piloto" {
-			c.CanalAtualizacao = "piloto"
-		}
-	}
+	fixarDoServidor(&c, v.HostsDeArquivo, v.CanalAtualizacao)
 	// Só agora, com o vínculo aceito, a chave e a configuração trocam. O serviço percebe sozinho.
 	if err := chave.Salvar(dados); err != nil {
 		return err
@@ -303,6 +334,9 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 		return err
 	}
 	fmt.Fprintf(w, "Vinculado como %q. Agora escolha as pastas na tela de Armazenamento.\n", v.Nome)
+	if jaHavia {
+		fmt.Fprintf(w, "O vínculo anterior (%q) continua valendo no servidor: revogue-o na tela de Armazenamento.\n", anterior.Nome)
+	}
 	mostrarLimites(w, c)
 	return nil
 }

@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, chave, entrar, ferramenta, operacao } from './ajuda.ts'
+import { carregarPerfil } from '../src/auth/sessao.ts'
 import { config } from '../src/config.ts'
+import { sincronizar } from '../src/executor/sincronizar.ts'
 import { noEscritorio, sqlApi, type Tx } from '../src/banco/pg.ts'
 
 /**
@@ -231,20 +233,32 @@ describe('quem recebe o Timesheet na sincronização', () => {
     }
   })
 
-  it('só a janela recente sobe: sessão velha fica para os relatórios', async () => {
-    await banco()`insert into sessao_trabalho ${banco()({ escritorio_id: ESC, id: 'ss-antiga', ator_tipo: 'pessoa', ator_id: 'u7', usuario_dono_id: 'u7', cliente_id: 'c3', setor_id: 'fiscal', rotulo: 'Antiga', origem: 'plataforma', inicio: '2025-03-02T09:00:00-03:00', fim: '2025-03-02T10:00:00-03:00', confianca: 'automatica', pacote: 'contabil' } as never)}`
-    const ids = (await tabelas(adm)).sessao_trabalho.map((x) => x.id)
-    expect(ids.length).toBeGreaterThan(0)
-    expect(ids).not.toContain('ss-antiga')
-
-    // O Colaborador busca só o próprio, com a mesma janela.
+  it('fora da demonstração, só a janela recente sobe: sessão velha fica para os relatórios', async () => {
     const ontem = Date.now() - 86_400_000
-    await banco()`insert into sessao_trabalho ${banco()({ escritorio_id: ESC, id: 'ss-recente', ator_tipo: 'pessoa', ator_id: 'u7', usuario_dono_id: 'u7', cliente_id: 'c3', setor_id: 'fiscal', rotulo: 'Recente', origem: 'plataforma', inicio: new Date(ontem - 3_600_000).toISOString(), fim: new Date(ontem).toISOString(), confianca: 'automatica', pacote: 'contabil' } as never)}`
-    const minhas = (await tabelas(rafael)).sessao_trabalho
-    await banco()`delete from sessao_trabalho where escritorio_id = ${ESC} and id in ('ss-recente', 'ss-antiga')`
-    expect(minhas.map((x) => x.id)).toContain('ss-recente')
-    expect(minhas.map((x) => x.id)).not.toContain('ss-antiga')
-    expect([...new Set(minhas.map((x) => x.usuario_dono_id))]).toEqual(['u7'])
+    const sessao = (id: string, inicio: string, fim: string) => ({ escritorio_id: ESC, id, ator_tipo: 'pessoa', ator_id: 'u7', usuario_dono_id: 'u7', cliente_id: 'c3', setor_id: 'fiscal', rotulo: id, origem: 'plataforma', inicio, fim, confianca: 'automatica', pacote: 'contabil' })
+    await banco()`insert into sessao_trabalho ${banco()(sessao('ss-antiga', '2025-03-02T09:00:00-03:00', '2025-03-02T10:00:00-03:00') as never)}`
+    await banco()`insert into sessao_trabalho ${banco()(sessao('ss-recente', new Date(ontem - 3_600_000).toISOString(), new Date(ontem).toISOString()) as never)}`
+    // Direto na função: o token de demonstração não vale com a demonstração desligada.
+    const sincronizadas = (usuario: string) =>
+      noEscritorio(sqlApi(), { sub: usuario, escritorio_id: ESC }, async (tx) => {
+        const perfil = await carregarPerfil(tx, usuario)
+        const foto = await sincronizar(tx, { ctx: { ator: { tipo: 'pessoa', perfil: perfil! }, origem: 'tela' } } as never)
+        return foto.tabelas.sessao_trabalho as { id: string; usuario_dono_id: string }[]
+      })
+    config.demonstracao = false
+    try {
+      const ids = (await sincronizadas('u1')).map((x) => x.id)
+      expect(ids).toContain('ss-recente')
+      expect(ids).not.toContain('ss-antiga')
+      // O Colaborador busca só o próprio, com a mesma janela.
+      const minhas = await sincronizadas('u7')
+      expect(minhas.map((x) => x.id)).toContain('ss-recente')
+      expect(minhas.map((x) => x.id)).not.toContain('ss-antiga')
+      expect([...new Set(minhas.map((x) => x.usuario_dono_id))]).toEqual(['u7'])
+    } finally {
+      config.demonstracao = true
+      await banco()`delete from sessao_trabalho where escritorio_id = ${ESC} and id in ('ss-recente', 'ss-antiga')`
+    }
   })
 })
 
@@ -262,6 +276,7 @@ describe('fora da demonstração, só as ferramentas tipadas escrevem o tempo', 
       { tipo: 'linhas', gravar: [{ tabela: 'sessao_trabalho', linha: { ...forjada, id: 'ss-forjada' } }], remover: [] },
       { tipo: 'operacao', operacao: 'ausencias.criar', argumentos: [{ usuario_id: 'u7', tipo: 'atestado', inicio: '2027-02-01', fim: '2027-02-02', registrada_por: 'u7', observacao: 'x' }] },
       { tipo: 'operacao', operacao: 'vinculosExtensao.atualizar', argumentos: ['ve-u7', { pausada_ate: null }] },
+      { tipo: 'linhas', gravar: [{ tabela: 'ausencia', linha: { id: 'au-forjada', usuario_id: 'u7', tipo: 'ferias', inicio: '2027-02-01', fim: '2027-02-02', registrada_por: 'u7' } }], remover: [] },
     ]
     config.demonstracao = false
     try {
@@ -269,15 +284,15 @@ describe('fora da demonstração, só as ferramentas tipadas escrevem o tempo', 
         const r = await operacao(app, rafael, c)
         expect([r.status, r.corpo.codigo], JSON.stringify(c)).toEqual([400, 'USE_FERRAMENTA_TIPADA'])
       }
-      // Ausência por linha já cai no papel de quem chama.
-      const porLinha = await operacao(app, rafael, { tipo: 'linhas', gravar: [{ tabela: 'ausencia', linha: { id: 'au-forjada', usuario_id: 'u7', tipo: 'ferias', inicio: '2027-02-01', fim: '2027-02-02', registrada_por: 'u7' } }], remover: [] })
-      expect([porLinha.status, porLinha.corpo.codigo]).toEqual([403, 'PAPEL_INSUFICIENTE'])
       expect((await banco()`select 1 from ausencia where id = 'au-forjada'`).length).toBe(0)
       // A ferramenta tipada continua valendo.
       ok(await ferramenta(app, rafael, 'timesheet.lancamento.editar', { sessao_id: s.id, fim: h('08', '10:15') }))
     } finally {
       config.demonstracao = true
     }
+    // Na demonstração a porta fica aberta, e a ausência por linha continua caindo no papel de quem chama.
+    const porLinha = await operacao(app, rafael, comandos.at(-1)!)
+    expect([porLinha.status, porLinha.corpo.codigo]).toEqual([403, 'PAPEL_INSUFICIENTE'])
     const [{ n }] = await banco()`select count(*)::int as n from sessao_trabalho where escritorio_id = ${ESC} and (rotulo = 'Forjada' or derivacao = 'execucao:ex-1')`
     expect(n).toBe(0)
     expect((await linha(s.id)).origem).toBe('manual')

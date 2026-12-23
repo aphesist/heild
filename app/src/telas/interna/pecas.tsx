@@ -48,6 +48,7 @@ import { useEscritorio, useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 /* ---------- Presença e autor ---------- */
 
@@ -121,13 +122,13 @@ export function CartaoCitacao({ c }: { c: Citacao }) {
       type="button"
       onClick={abrir}
       disabled={!pode}
-      className={cn('bg-raised shadow-contorno flex max-w-xs items-center gap-2.5 rounded-[14px] px-3 py-2 text-left text-xs', pode ? 'hover:bg-sunken cursor-pointer' : 'cursor-not-allowed opacity-80')}
+      className={cn('bg-raised shadow-contorno flex max-w-xs items-center gap-2.5 rounded-md px-3 py-2 text-left text-xs', pode ? 'hover:bg-sunken cursor-pointer' : 'cursor-not-allowed opacity-80')}
     >
       <span className="bg-sunken text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-full">
         <Icone className="size-3.5" />
       </span>
       <span className="min-w-0">
-        <span className="text-muted-foreground block text-[10px] tracking-wide uppercase">{pode ? rotuloCitacao[c.tipo] : 'Sem acesso'}</span>
+        <span className="text-muted-foreground block text-xs tracking-wide uppercase">{pode ? rotuloCitacao[c.tipo] : 'Sem acesso'}</span>
         <span className="block truncate font-medium">{pode ? c.rotulo : `${rotuloCitacao[c.tipo]} de um cliente que você não vê`}</span>
         {pode && tarefa && <span className="text-muted-foreground block truncate">{tarefa.status.replace(/_/g, ' ')}{tarefa.prazo_legal ? ` · prazo ${tarefa.prazo_legal.split('-').reverse().slice(0, 2).join('/')}` : ''}</span>}
       </span>
@@ -144,7 +145,7 @@ export function ListaAnexos({ m }: { m: MensagemInterna }) {
   return (
     <div className="flex flex-wrap gap-2">
       {anexos.map((a) => (
-        <button key={a.nome} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex cursor-pointer items-center gap-2 rounded-[12px] px-3 py-2 text-xs">
+        <button key={a.nome} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
           <PaperclipIcon className="text-muted-foreground size-3.5" />
           <span className="max-w-48 truncate font-medium">{a.nome}</span>
           <span className="text-muted-foreground">{a.tamanho}</span>
@@ -174,7 +175,7 @@ export function PlayerAudio({ m, onTentar }: { m: MensagemInterna; onTentar: () 
         <span className="bg-sunken relative h-1.5 flex-1 overflow-hidden rounded-full">
           <span className="bg-primary absolute inset-y-0 left-0 rounded-full transition-[width] duration-1000 ease-linear" style={{ width: `${(pos / a.duracao_seg) * 100}%` }} />
         </span>
-        <span className="text-muted-foreground pr-2 text-[11px] tabular-nums">{mmss(tocando ? pos : a.duracao_seg)}</span>
+        <span className="text-muted-foreground pr-2 text-xs tabular-nums">{mmss(tocando ? pos : a.duracao_seg)}</span>
       </div>
       <p className="text-muted-foreground text-xs">
         {a.estado === 'transcrevendo' && 'Transcrevendo…'}
@@ -186,7 +187,7 @@ export function PlayerAudio({ m, onTentar }: { m: MensagemInterna; onTentar: () 
         {a.estado === 'indisponivel' && (
           <>
             Transcrição indisponível.{' '}
-            <button type="button" className="text-primary cursor-pointer underline-offset-2 hover:underline" onClick={onTentar}>
+            <button type="button" className="text-primary-text cursor-pointer underline-offset-2 hover:underline" onClick={onTentar}>
               Tentar de novo
             </button>
           </>
@@ -202,19 +203,19 @@ export function DialogoVersoes({ m, onFechar }: { m: MensagemInterna | null; onF
   const { nomeDe } = useAcoesInternas()
   return (
     <Dialog open={!!m} onOpenChange={(v) => !v && onFechar()}>
-      <DialogContent className="bg-surface rounded-[24px] border-0 p-5 sm:max-w-lg">
+      <DialogContent className="bg-surface rounded-campo border-0 p-5 sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-medium">Histórico de versões</DialogTitle>
           <DialogDescription>Mensagens não se apagam: cada edição guarda a versão anterior, visível a quem participa da conversa.</DialogDescription>
         </DialogHeader>
         {m && (
           <ol className="flex flex-col gap-3">
-            <li className="bg-raised shadow-contorno rounded-[14px] p-3 text-sm">
+            <li className="bg-raised shadow-contorno rounded-md p-3 text-sm">
               <span className="text-muted-foreground mb-1 block text-xs">Versão atual · editada {m.editada_em ? quando(m.editada_em) : ''}</span>
               {m.corpo}
             </li>
             {[...m.versoes].reverse().map((v, i) => (
-              <li key={i} className="bg-sunken rounded-[14px] p-3 text-sm">
+              <li key={i} className="bg-sunken rounded-md p-3 text-sm">
                 <span className="text-muted-foreground mb-1 block text-xs">
                   Versão {m.versoes.length - i} · {nomeDe(v.por)} · até {quando(v.ate)}
                 </span>
@@ -280,7 +281,7 @@ export function DialogoVirarTarefa({ m, inicial, onFechar, onCriada }: { m: Mens
       <Campo rotulo="Descrição">{(id) => <CampoArea id={id} valor={f.valores.descricao} onMudar={(x) => f.definir('descricao', x)} placeholder={m?.corpo} linhas={3} />}</Campo>
       <button
         type="button"
-        className="text-primary -mt-1 self-start text-xs underline-offset-2 hover:underline"
+        className="text-primary-text -mt-1 self-start text-xs underline-offset-2 hover:underline"
         onClick={() => {
           // Contrato C4: o formulário completo da S04 recebe os campos que ele já souber usar.
           const pedido: PedidoNovaTarefa = { setor: f.valores.setor as SetorIntegrante, cliente: loja.clientes.find((c) => c.id === f.valores.cliente)?.nome, titulo: f.valores.titulo, origem: 'conversa_interna', origemRef: m?.id }
@@ -339,12 +340,12 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
     }
   }
   return (
-    <li ref={ref} id={`mi-${m.id}`} className={cn('group relative flex gap-3 rounded-[16px] px-2 py-2 transition-colors', destaque ? 'bg-primary/8' : 'hover:bg-sunken/60', m.fixada && conversa.tipo === 'canal_geral' && 'ring-warning/40 ring-1')}>
+    <li ref={ref} id={`mi-${m.id}`} className={cn('group relative flex gap-3 rounded-lg px-2 py-2 transition-colors', destaque ? 'bg-primary/8' : 'hover:bg-sunken/60', m.fixada && conversa.tipo === 'canal_geral' && 'ring-warning/40 ring-1')}>
       <AvatarAutor m={m} tamanho={compacto ? 'sm' : 'md'} />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
           <span className="text-foreground text-sm font-medium">{e.ia ? e.ia.nome : nomeDe(m.autor_id)}</span>
-          {e.ia && <Badge variant="outline" className="h-4 px-1.5 text-[10px]">IA · integrante</Badge>}
+          {e.ia && <Badge variant="outline" className="h-4 px-1.5 text-xs">IA · integrante</Badge>}
           <span className="text-muted-foreground tabular-nums">{quando(m.criado_em)}</span>
           {m.editada_em && (
             <button type="button" className="text-muted-foreground hover:text-foreground cursor-pointer underline-offset-2 hover:underline" onClick={() => acoes.onVersoes(m)}>
@@ -356,7 +357,7 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
               <PushPinIcon weight="fill" className="text-warning size-3" /> fixada{e.fixada_por ? ` por ${e.fixada_por}` : ''}
             </span>
           )}
-          {e.resumo === 'manha' && <Badge variant="destaque" className="h-4 px-1.5 text-[10px]">resumo da manhã</Badge>}
+          {e.resumo === 'manha' && <Badge variant="destaque" className="h-4 px-1.5 text-xs">resumo da manhã</Badge>}
         </div>
         {editando ? (
           <div className="flex flex-col gap-2">
@@ -373,7 +374,7 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
                 if (x.key === 'Escape') setEditando(false)
               }}
               rows={2}
-              className="bg-raised shadow-contorno w-full resize-y rounded-[12px] px-3 py-2 text-sm outline-none"
+              className="bg-raised shadow-contorno w-full resize-y rounded-md px-3 py-2 text-sm outline-none"
             />
             <div className="flex items-center gap-2 text-xs">
               <Button size="sm" className="rounded-full" onClick={salvar}>
@@ -389,7 +390,7 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
           <p className="text-foreground/90 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
             {partes.map((p, i) =>
               p.mencao ? (
-                <span key={i} className={cn('rounded px-0.5 font-medium', p.mencao.tipo === 'integrante' ? 'bg-primary/10 text-primary' : p.mencao.id === usuario.id ? 'bg-warning/25' : 'bg-sunken')}>
+                <span key={i} className={cn('rounded px-0.5 font-medium', p.mencao.tipo === 'integrante' ? 'bg-primary/10 text-primary-text' : p.mencao.id === usuario.id ? 'bg-warning/25' : 'bg-sunken')}>
                   {p.texto}
                 </span>
               ) : p.citacao ? (
@@ -405,8 +406,8 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
         {e.audio && <PlayerAudio m={m} onTentar={() => acoesInternas.transcreverDeNovo(m.id)} />}
         <ListaAnexos m={m} />
         {reuniao && (
-          <a href={reuniao} target="_blank" rel="noreferrer" className="bg-raised shadow-contorno hover:bg-sunken flex w-fit items-center gap-2 rounded-[12px] px-3 py-2 text-xs">
-            <VideoCameraIcon className="text-primary size-4" /> Entrar na reunião <span className="text-muted-foreground max-w-40 truncate">{reuniao.replace(/^https?:\/\//, '')}</span>
+          <a href={reuniao} target="_blank" rel="noreferrer" className="bg-raised shadow-contorno hover:bg-sunken flex w-fit items-center gap-2 rounded-md px-3 py-2 text-xs">
+            <VideoCameraIcon className="text-primary-text size-4" /> Entrar na reunião <span className="text-muted-foreground max-w-40 truncate">{reuniao.replace(/^https?:\/\//, '')}</span>
           </a>
         )}
         {!!e.citacoes?.length && (
@@ -417,12 +418,12 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
           </div>
         )}
         {e.tarefa_id && (
-          <button type="button" onClick={() => fluxos.abrirTarefa(e.tarefa_id!)} className="text-primary flex w-fit cursor-pointer items-center gap-1.5 text-xs underline-offset-2 hover:underline">
+          <button type="button" onClick={() => fluxos.abrirTarefa(e.tarefa_id!)} className="text-primary-text flex w-fit cursor-pointer items-center gap-1.5 text-xs underline-offset-2 hover:underline">
             <CheckSquareOffsetIcon className="size-3.5" /> Virou tarefa: {e.tarefa_titulo}
           </button>
         )}
         {e.proposta && (
-          <div className="bg-raised shadow-contorno flex max-w-md flex-col gap-2 rounded-[14px] p-3 text-xs">
+          <div className="bg-raised shadow-contorno flex max-w-md flex-col gap-2 rounded-md p-3 text-xs">
             <span className="text-muted-foreground">Proposta de tarefa · {rotuloSetorCurto[e.proposta.setor as SetorIntegrante] ?? e.proposta.setor}</span>
             <span className="text-sm font-medium">{e.proposta.titulo}</span>
             {e.proposta.situacao === 'aberta' && !acoes.somenteLeitura ? (
@@ -441,11 +442,11 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
         )}
         {e.ia?.demonstracao && <SeloDemonstracao fonte="Integrante (IA)" />}
         {!!respostas.length && acoes.onFio && (
-          <button type="button" onClick={() => acoes.onFio?.(m)} className="text-primary flex w-fit cursor-pointer items-center gap-1.5 text-xs font-medium underline-offset-2 hover:underline">
+          <button type="button" onClick={() => acoes.onFio?.(m)} className="text-primary-text flex w-fit cursor-pointer items-center gap-1.5 text-xs font-medium underline-offset-2 hover:underline">
             <ArrowBendUpLeftIcon className="size-3.5 -scale-x-100" /> {respostas.length} {respostas.length === 1 ? 'resposta' : 'respostas'} · última {quando(respostas.at(-1)!.criado_em)}
           </button>
         )}
-        {vistoPor && vistoPor.length > 0 && <span className="text-muted-foreground text-[11px]">visto por {vistoPor.join(', ')}</span>}
+        {vistoPor && vistoPor.length > 0 && <span className="text-muted-foreground text-xs">visto por {vistoPor.join(', ')}</span>}
       </div>
       {!acoes.somenteLeitura && !editando && (
         <div className="bg-surface shadow-contorno absolute -top-3 right-2 hidden items-center gap-0.5 rounded-full p-0.5 group-focus-within:flex group-hover:flex">
@@ -617,21 +618,21 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
   return (
     <div className={cn('relative flex flex-col gap-2', compacto ? 'p-2' : 'p-3')}>
       {lista.length > 0 && (
-        <ul role="listbox" aria-label={gatilho?.[1] === '@' ? 'Mencionar' : 'Citar'} className="bg-popover shadow-lg absolute right-3 bottom-full left-3 z-20 mb-1 flex max-h-72 flex-col overflow-y-auto rounded-[16px] border p-1">
-          <li className="text-muted-foreground px-3 py-1 text-[11px]">{gatilho?.[1] === '@' ? 'Mencionar pessoa, equipe ou integrante' : 'Citar cliente, tarefa, obrigação ou documento'}</li>
+        <AreaRolagem as="ul" role="listbox" aria-label={gatilho?.[1] === '@' ? 'Mencionar' : 'Citar'} className="bg-popover shadow-lg absolute right-3 bottom-full left-3 z-20 mb-1 flex max-h-72 flex-col rounded-lg border p-1">
+          <li className="text-muted-foreground px-3 py-1 text-xs">{gatilho?.[1] === '@' ? 'Mencionar pessoa, equipe ou integrante' : 'Citar cliente, tarefa, obrigação ou documento'}</li>
           {lista.map((s, i) => (
             <li key={s.chave} role="option" aria-selected={i === sel}>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => escolher(s)} className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-3 py-1.5 text-left text-sm', i === sel ? 'bg-sunken' : 'hover:bg-sunken')}>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => escolher(s)} className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-sm', i === sel ? 'bg-sunken' : 'hover:bg-sunken')}>
                 <span className="text-muted-foreground flex size-5 items-center justify-center">{s.icone}</span>
                 <span className="min-w-0 flex-1 truncate">{s.rotulo}</span>
-                <span className="text-muted-foreground shrink-0 text-xs">{s.detalhe}</span>
+                <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{s.detalhe}</span>
               </button>
             </li>
           ))}
-        </ul>
+        </AreaRolagem>
       )}
       {aviso && (
-        <div role="alert" className="bg-warning/12 flex flex-col gap-2 rounded-[14px] p-3 text-sm">
+        <div role="alert" className="bg-warning/12 flex flex-col gap-2 rounded-md p-3 text-sm">
           <span className="flex items-start gap-2">
             <WarningIcon weight="fill" className="text-warning mt-0.5 size-4 shrink-0" />
             Parece haver {aviso} nesta mensagem, e este canal é amplo. Dados pessoais do cliente ficam melhor na tarefa dele.
@@ -666,10 +667,10 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
               </button>
             </span>
           ))}
-          <span className="text-muted-foreground self-center text-[11px]">vão para Arquivos e não se apagam</span>
+          <span className="text-muted-foreground self-center text-xs">vão para Arquivos e não se apagam</span>
         </div>
       )}
-      <div className="bg-raised shadow-contorno flex flex-col rounded-[18px]">
+      <div className="bg-raised shadow-contorno flex flex-col rounded-lg">
         {gravando !== null ? (
           <div className="flex items-center gap-3 px-4 py-3 text-sm">
             <span className="bg-destructive size-2.5 animate-pulse rounded-full" />
@@ -779,7 +780,7 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
                 #
               </Button>
             </Tooltip>
-            <span className="text-muted-foreground ml-1 hidden truncate text-[11px] sm:inline">{conversa.tipo === 'pessoal' ? 'Só vocês dois leem. Integrantes só se chamados.' : 'Mensagens não se apagam; dá para editar.'}</span>
+            <span className="text-muted-foreground ml-1 hidden truncate text-xs sm:inline">{conversa.tipo === 'pessoal' ? 'Só vocês dois leem. Integrantes só se chamados.' : 'Mensagens não se apagam; dá para editar.'}</span>
             <span className="flex-1" />
             <Button size="icon-sm" className="rounded-full" aria-label="Enviar" disabled={!texto.trim() && !arquivos.length} onClick={() => void enviar()}>
               <PaperPlaneRightIcon />

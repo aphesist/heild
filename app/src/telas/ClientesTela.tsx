@@ -70,8 +70,8 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
   const conta = (s: string) => todos.filter((c) => situacaoBpo(c) === s).length
 
   return (
-    <AreaRolagem className="h-full px-3 pb-10 sm:px-5">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 pt-1 ultra:max-w-[1600px]">
+    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+      <div className="pagina flex flex-col gap-4 pt-1">
         <header className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1 basis-72">
             <h1 className="text-2xl font-light tracking-tight sm:text-3xl">{aba === 'contatos' ? 'Contatos dos clientes' : 'Clientes'}</h1>
@@ -286,7 +286,7 @@ function NovoCliente({ aberta, onFechar, todos, bpoPuro, podeBpo, executar, quem
         {(id) => <CampoTexto id={id} mono valor={r.documento} onMudar={(v) => setR((s) => ({ ...s, documento: v }))} />}
       </Campo>
       {(existente || mesmoNome) && (
-        <div className="bg-warning/10 flex flex-col gap-2 rounded-[14px] p-3 text-sm" role="alert">
+        <div className="bg-warning/10 flex flex-col gap-2 rounded-md p-3 text-sm" role="alert">
           <span>{existente ? `Este documento já está no cadastro: ${existente.codigo} · ${existente.nome}. O cadastro é um só.` : `Já existe um cliente com esse nome: ${mesmoNome!.codigo} · ${mesmoNome!.nome}. Confira antes de cadastrar outro.`}</span>
           <Button size="sm" variant="outline" className="w-fit rounded-full" onClick={() => onAbrirExistente((existente ?? mesmoNome)!.id)}>
             Abrir a ficha existente

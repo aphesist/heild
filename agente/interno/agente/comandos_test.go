@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -183,5 +184,67 @@ func TestErroSemNomeDeArquivo(t *testing.T) {
 	a.log.Warn("publicar", "erro", semNome(&os.LinkError{Op: "link", Old: "Cliente Sigiloso/a", New: "Cliente Sigiloso/b", Err: os.ErrExist}))
 	if s := registro.String(); strings.Contains(s, "Sigiloso") || strings.Contains(s, "holerite") || !strings.Contains(s, "open") {
 		t.Fatal(s)
+	}
+}
+
+// gravar põe a marca da Web; num disco que não a guarda, .doc, .xls e .rtf são recusados.
+func TestGravarMarcaAOrigem(t *testing.T) {
+	a, s, pasta := bancada(t, nil)
+	antes := marcarDaInternet
+	defer func() { marcarDaInternet = antes }()
+	var marcados []string
+	var semMarca error
+	marcarDaInternet = func(_ *os.Root, nome string) error {
+		marcados = append(marcados, nome)
+		return semMarca
+	}
+	s.entrega = "planilha"
+	soma := sha256.Sum256([]byte(s.entrega))
+	pedir := func(chave string) protocolo.Resultado {
+		return a.gravar(context.Background(), protocolo.DadosComando{RaizID: "r1", Chave: chave, URL: s.URL + "/g", Tamanho: int64(len(s.entrega)), SHA256: hex.EncodeToString(soma[:])})
+	}
+	if r := pedir("Heild/um.xls"); !r.OK || len(marcados) != 1 {
+		t.Fatalf("%+v %v", r, marcados)
+	}
+	semMarca = errors.New("sem fluxo alternativo")
+	for _, nome := range []string{"dois.xls", "tres.DOC", "quatro.rtf"} {
+		if r := pedir("Heild/" + nome); r.OK {
+			t.Error("gravou sem a marca:", nome)
+		}
+		if _, err := os.Stat(filepath.Join(pasta, "Heild", nome)); err == nil {
+			t.Error("ficou no disco:", nome)
+		}
+	}
+	if len(marcados) != 4 {
+		t.Error(marcados)
+	}
+	if r := pedir("Heild/cinco.pdf"); !r.OK || len(a.erros) != 1 {
+		t.Errorf("%+v %v", r, a.erros)
+	}
+	if sobras, _ := filepath.Glob(filepath.Join(pasta, "Heild", ".heild-tmp-*")); len(sobras) != 0 {
+		t.Error("sobrou temporário", sobras)
+	}
+}
+
+// Onde não há link, o arquivo é copiado: a cópia também precisa da marca.
+func TestCopiaSemMarcaNaoFica(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	escrever(t, filepath.Join(dir, "tmp"), "planilha")
+	antes := marcarDaInternet
+	defer func() { marcarDaInternet = antes }()
+	marcarDaInternet = func(*os.Root, string) error { return errors.New("sem fluxo alternativo") }
+	if err := copiarExclusivo(root, "tmp", "a.xls", 0o600); !errors.Is(err, errSemMarca) {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.xls")); err == nil {
+		t.Fatal("a cópia sem marca ficou")
+	}
+	if err := copiarExclusivo(root, "tmp", "a.pdf", 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -59,7 +59,8 @@ export function sementeAndrade(): Fotografia {
     c.excecoes.forEach((x) => add('excecao_tela', x))
     c.carteira.forEach((x) => add('carteira_cliente', x))
   }
-  add('convite', { id: 'cv-carla', tipo: 'usuario_escritorio', destino: 'carla@contabilandrade.com.br', papel_proposto: 'colaborador', setores_propostos: ['fiscal'], expira_em: '2026-11-23T12:00:00.000Z', enviado_por: 'u1' })
+  // O convite vale 7 dias a partir da semeadura: com a data fixa, o primeiro acesso da demonstração morria em 23/11/2026.
+  add('convite', { id: 'cv-carla', tipo: 'usuario_escritorio', destino: 'carla@contabilandrade.com.br', papel_proposto: 'colaborador', setores_propostos: ['fiscal'], expira_em: new Date(Math.max(Date.parse('2026-11-23T12:00:00.000Z'), Date.now() + 7 * 86_400_000)).toISOString(), enviado_por: 'u1' })
 
   for (const c of exemplo.clientes) {
     add('cliente', clienteParaModelo(c, fichas[c.id]))
