@@ -36,7 +36,7 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 ## Como testar
 
 ```bash
-npm test                              # servidor (233 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
+npm test                              # servidor (255 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
 npm run test:b2                       # motor de procedimentos (38 passam)
 npm run test:b3                       # integrantes (78 passam)
 npm run typecheck && npm run lint
@@ -51,20 +51,20 @@ A extensão rodou os testes de ponta a ponta dela contra o commit `8adfdaf` (gir
 
 | Consulta | Piloto: 20 pessoas, 68 mil sessões | 10×: 200 pessoas, 677 mil sessões |
 | --- | --- | --- |
-| Cobertura, 31 dias | 209 ms | 169 ms |
-| Rentabilidade por cliente, mês | 33 ms | 201 ms |
-| Fechamento do mês (cálculo) | 21 ms | 214 ms |
-| Listar sessões de 1 semana (Administrador) | 111 ms | 536 ms |
-| Exportar 500 linhas | 18 ms | 15 ms |
-| Derivar 1 pessoa, 1 dia | 61 ms | 50 ms |
-| Sincronização completa, Colaborador | 93 ms | 307 ms |
-| Sincronização completa, Administrador | 841 ms | **6,2 s** |
+| Cobertura, 31 dias | 252 ms | 232 ms |
+| Rentabilidade por cliente, mês | 57 ms | 223 ms |
+| Fechamento do mês (cálculo) | 27 ms | 313 ms |
+| Listar sessões de 1 semana (Administrador) | 96 ms | 597 ms |
+| Exportar 500 linhas | 25 ms | 27 ms |
+| Derivar 1 pessoa, 1 dia | 99 ms | 72 ms |
+| Sincronização completa, Colaborador | 152 ms | 444 ms |
+| Sincronização completa, Administrador | 908 ms | **8,4 s** |
 
-Medido em 23/12 depois da segunda revisão, numa máquina mais lenta que a da primeira entrega: o commit anterior (`99afaaf`), na mesma máquina e a 10×, deu o mesmo (7,6 s na sincronização do Administrador e 576 ms na listagem), então a diferença não é do código. A tabela compara ordens de grandeza, não garante tempo.
+Medido em 23/12 depois da terceira revisão, já com a restrição de exclusão. Os tempos variam de uma rodada a outra nesta máquina: a rodada anterior a 10× deu 7,4 s na sincronização do Administrador, com os mesmos planos de consulta, e antes da segunda revisão o commit `99afaaf` tinha dado 7,6 s. A tabela compara ordens de grandeza, não garante tempo.
 
 As consultas de sessão, evento e sinal usam índice. A exceção é a janela da sincronização de quem vê a equipe: 62 dias são perto de um quinto da tabela e o Postgres prefere varrer (1,4 s na consulta a 10×). Ela está limitada, mas pesa: para o Gestor e o Administrador de um escritório grande, o caminho é o adaptador `api` ler o tempo da equipe pelos relatórios e por `timesheet.listar_sessoes`, e as sessões antigas virarem classe 3 (sob demanda, fora da sincronização).
 
-**Limite conhecido** (aceito pela coordenação): 6,2 s na sincronização completa do Administrador a 10× o piloto. A saída é a classe 3, depois que a BE-SYNC entrar.
+**Limite conhecido** (aceito pela coordenação): de 6 a 8 s na sincronização completa do Administrador a 10× o piloto. A saída é a classe 3, depois que a BE-SYNC entrar.
 
 ## Revisão do PR #66: achado → o que foi feito
 
