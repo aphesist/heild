@@ -336,11 +336,21 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 
 - **A prévia não entra na assinatura.** A assinatura cobre o que roda e quem decide, e não `extras`. Quem escrevesse por SQL com o papel da API trocaria o texto que a pessoa lê num cartão pendente, sem mudar o que executa. A leva 2 da BE-SYNC fecha isso no banco (gatilho `previa_nao_muda`, migração `20261223090000_sync_restauracao.sql`, ainda fora do `backend`): a prévia do pendente não muda, salvo o aviso de conexão revogada.
 
-**Cartão que ficou para trás durante a espera** (PR à parte, depois do #58). O que o passo declara em `revalidar` é conferido em toda decisão, com ou sem edição, e de novo logo antes do ato, porque entre os dois passa a fila. Se não vale mais, a decisão é recusada com `CARTAO_DESATUALIZADO`, que manda recusar e pedir de novo; depois da decisão, a execução para com o mesmo código. O campo que a pessoa acabou de corrigir continua falhando com o código do validador (`COMPETENCIA_FECHADA`). Não se confere outra vez quando um ato do mesmo cartão já saiu.
+**Cartão que ficou para trás durante a espera** (PR à parte, depois do #58). O que o passo declara em `revalidar` é conferido em toda decisão, com ou sem edição, e de novo logo antes do ato, porque entre os dois passa a fila. Se não vale mais, a decisão é recusada com `CARTAO_DESATUALIZADO`. Aprovando, editando ou mandando igual, a frase é a mesma: recuse e peça de novo. Depois da decisão, a execução para com o mesmo código e a frase é só "Peça de novo", porque o cartão decidido não se recusa. Se a obrigação já foi entregue, a mensagem traz só o recibo. O que a pessoa estragou ao editar, e que no pedido valia, continua falhando com o código do validador (`COMPETENCIA_FECHADA`), e ela corrige. Não se confere outra vez quando um ato do mesmo cartão já saiu.
 
 - **ECD:** confere de novo o arquivo, as doze competências e se já foi entregue. Competência reaberta ou entrega feita por outro pedido na espera para a transmissão.
-- **Envio já reservado antes de uma queda:** se o cartão não vale mais, ou se a edição dele deixou de ser permitida, a retomada só consulta o órgão pela chave. Se chegou, registra e conclui; se não chegou, para com o motivo, sem reenviar, e a chave fica livre para um pedido novo.
+- **Envio que pode ter chegado:** vale para o efeito `reservado` e também para o `falhou`, porque a consulta pode ter caído ou respondido cedo demais. Se o cartão não vale mais, a retomada só consulta o órgão pela chave. Se chegou, registra e conclui; se não chegou, para com o motivo, sem reenviar, e a chave fica livre para um pedido novo.
+- **O recibo é de quem enviou.** Quem toma a chave de um envio que falhou guarda de quem ele era (`resultado.anterior`) até enviar o seu. Se a consulta acha o envio anterior, o efeito é confirmado no nome dele, e o pedido novo termina com `ja_feito`, sem gravar o próprio arquivo nem quem o aprovou. A pessoa lê que a ECD já estava transmitida e, se for o caso, com outro arquivo: trocar é retificação, outro ato. Retomar o pedido que enviou registra a entrega dele.
+- **Falha atrasada** só mexe na reserva da própria execução e na tentativa em andamento.
 - **`propor` e `pedirDeNovo`** conferem com `validarApenas`: a operação não grava nada ao se preparar.
+
+**Para depois**, antes de um conector de verdade:
+
+- O conector precisa de limite de tempo próprio, menor que o do job. Hoje a repetição pode desistir com o primeiro envio ainda em voo; retomar a execução recupera.
+- Se o envio anterior chega só depois de o pedido novo ter enviado o dele sem resposta, o recibo não diz de qual dos dois é. O conector deve devolver o hash do arquivo na consulta.
+- "Já saiu" conta também o ato que outra execução fez (`ja_feito`) e não tem prazo. Nenhum procedimento de hoje tem dois atos no mesmo cartão.
+- A conferência não trava a competência entre a leitura do validador e a gravação: sobra uma janela de milissegundos.
+- `fechar_mes` confere sem derivar as pendências.
 
 Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o hash antigo: é preciso pedir de novo. Eles duram 48 h.
 

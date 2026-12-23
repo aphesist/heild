@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { verificarCadeia, bytesToHex } from '@heild/dominio'
-import { comEscritorio, definirValidador, hashDe, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
+import { comEscritorio, definirValidador, ErroRegra, hashDe, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
 import { contar, documentoEcd, esperar, integrante, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 
 /**
@@ -208,7 +208,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
       const s = await semear(admin)
       const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
       const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
-      return { s, ctx, execucao_id, envios: h.sped.envios, aprovar: () => h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'aprovar' }) }
+      return { s, ctx, execucao_id, envios: h.sped.envios, aprovar: () => h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'aprovar' }), editar: async (mais: object) => h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'editar', argumentos_editados: { ...(await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`)[0]!.argumentos, ...mais } }) }
     }
     try {
       // O envio chegou, e a queda veio antes da resposta: a retomada termina, com um envio só.
@@ -228,6 +228,18 @@ describe('CTB-ECD-TRANSMITIR', () => {
       await esperar(() => estado(naoSaiu.s.esc, naoSaiu.execucao_id), (e) => ['concluida', 'falhou'].includes(e.estado))
       expect(await estado(naoSaiu.s.esc, naoSaiu.execucao_id)).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO' } })
       expect(h.sped.envios).toBe(naoSaiu.envios)
+
+      // Editar outro campo não esconde que o pedido já não valia: a mesma frase de quem aprova.
+      const editado = await aprovado()
+      const outroCampo = passo as { editaveis?: string[]; revalidar?: string[] }
+      outroCampo.editaveis = ['hash_arquivo']
+      outroCampo.revalidar = ['teste_ainda_vale']
+      conferir = () => false
+      const r = await editado.editar({ hash_arquivo: 'f'.repeat(64) })
+      expect(r, JSON.stringify(r)).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_DESATUALIZADO' })
+      expect(JSON.stringify(r)).toContain('Recuse e peça de novo.')
+      delete outroCampo.editaveis
+      outroCampo.revalidar = [...antes!, 'teste_ainda_vale']
 
       // O órgão recusou, então nada saiu: retomar confere de novo.
       const recusado = await aprovado()
@@ -271,6 +283,8 @@ describe('CTB-ECD-TRANSMITIR', () => {
     const r = await h.registro.chamar(bruno.ctx, 'aprovacao.decidir', { cartao_id: eb!.cartao_id, decisao: 'aprovar' })
     expect(r, JSON.stringify(r)).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_DESATUALIZADO' })
     expect(JSON.stringify(r)).toContain(feita.saida.recibo)
+    // Já foi entregue: não há o que pedir de novo.
+    expect(JSON.stringify(r)).not.toMatch(/pe[çc]a de novo/i)
     expect((await estado(s.esc, bruno.execucao_id)).estado).toBe('aguardando_cartao')
     expect(h.sped.envios).toBe(envios)
   })
@@ -310,6 +324,203 @@ describe('CTB-ECD-TRANSMITIR', () => {
       passo.revalidar = antes.revalidar
       h.sped.falharAntesDeEnviar = h.sped.falharDepoisDeEnviar = 0
     }
+  })
+
+  describe('o envio que pode ter chegado', () => {
+    const FIM = ['concluida', 'falhou']
+    const efeito = async (esc: string) => (await admin`select * from efeito_externo where escritorio_id = ${esc}`)[0]!
+    const reabrir = (esc: string) => admin`update competencia_contabil set situacao = 'aberta' where escritorio_id = ${esc} and competencia = '2025-07'`
+    /** Troca o conector só para as próximas chamadas, uma função por chamada; depois volta a ser o simulado. */
+    const naVez = async (o: { enviar?: ((normal: () => Promise<unknown>) => Promise<unknown>)[]; consultar?: ((normal: () => Promise<unknown>) => Promise<unknown>)[] }, fazer: () => Promise<void>) => {
+      const [executar, consultar] = [h.sped.executar, h.sped.consultar]
+      const [e, c] = [[...(o.enviar ?? [])], [...(o.consultar ?? [])]]
+      h.sped.executar = (async (...a: Parameters<typeof executar>) => (e.shift() ?? ((n) => n()))(() => executar.apply(h.sped, a))) as typeof executar
+      h.sped.consultar = (async (...a: Parameters<typeof consultar>) => (c.shift() ?? ((n) => n()))(() => consultar.apply(h.sped, a))) as typeof consultar
+      try {
+        await fazer()
+      } finally {
+        h.sped.executar = executar
+        h.sped.consultar = consultar
+      }
+    }
+    const chegaESomeAResposta = async (normal: () => Promise<unknown>) => {
+      await normal()
+      throw new Error('Tempo esgotado esperando o recibo.')
+    }
+    const naoChega = async () => {
+      throw new Error('Conexão recusada.')
+    }
+    const consultaRecusada = async () => {
+      throw new ErroRegra('CONSULTA_INDISPONIVEL', 'O órgão não respondeu à consulta.')
+    }
+    const pedido = async (s: Awaited<ReturnType<typeof semear>>, quem = 'u-ana') => {
+      const documento = await documentoEcd(admin, s)
+      const { ctx, execucao_id } = await pedirEcd(s.esc, quem, documento)
+      const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
+      const [d] = await admin`select hash_sha256 from documento where id = ${documento} and escritorio_id = ${s.esc}`
+      const parar = () => esperar(() => estado(s.esc, execucao_id), (e) => FIM.includes(e.estado))
+      return {
+        execucao_id, cartao_id: ex.cartao_id as string, hash: d!.hash_sha256 as string, parar,
+        aprovar: async () => {
+          expect(await h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'aprovar' })).toMatchObject({ resultado: 'ok' })
+          return parar()
+        },
+        retomar: async () => {
+          expect(await h.registro.chamar(ctx, 'execucao.retomar', { execucao_id })).toMatchObject({ resultado: 'em_execucao' })
+          return parar()
+        },
+      }
+    }
+    /** O envio de A chega ao órgão, a resposta se perde e a consulta seguinte falha: A para, e o efeito fica `falhou`. */
+    const chegouEFalhou = async (s: Awaited<ReturnType<typeof semear>>) => {
+      const a = await pedido(s)
+      await naVez({ enviar: [chegaESomeAResposta], consultar: [consultaRecusada] }, async () => {
+        expect(await a.aprovar()).toMatchObject({ estado: 'falhou', erro: { codigo: 'CONSULTA_INDISPONIVEL' } })
+      })
+      expect(await efeito(s.esc)).toMatchObject({ estado: 'falhou', execucao_id: a.execucao_id })
+      return a
+    }
+
+    it('efeito `falhou` cujo envio chegou: retomar consulta e conclui, mesmo com o cartão desatualizado', async () => {
+      const s = await semear(admin)
+      const a = await chegouEFalhou(s)
+      await reabrir(s.esc)
+      const [envios, consultas] = [h.sped.envios, h.sped.consultas]
+      expect(await a.retomar()).toMatchObject({ estado: 'concluida' })
+      expect([h.sped.envios, h.sped.consultas]).toEqual([envios, consultas + 1])
+      expect(await efeito(s.esc)).toMatchObject({ estado: 'confirmado', execucao_id: a.execucao_id })
+      expect(await contar(admin, 'entrega_obrigacao', { execucao_id: a.execucao_id })).toBe(1)
+    })
+
+    it('a consulta respondeu cedo demais: o efeito fica `falhou`, e retomar acha o que chegou depois', async () => {
+      const s = await semear(admin)
+      const a = await pedido(s)
+      const envios = h.sped.envios
+      await naVez({ enviar: [async (n) => { await reabrir(s.esc); return chegaESomeAResposta(n) }], consultar: [async () => null] }, async () => {
+        const fim = await a.aprovar()
+        expect(fim).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO' } })
+        // O cartão já foi decidido: não dá mais para recusar.
+        expect(fim.erro.mensagem).toMatch(/Peça de novo\.$/)
+        expect(fim.erro.mensagem).not.toContain('Recuse')
+      })
+      expect(await a.retomar()).toMatchObject({ estado: 'concluida' })
+      expect(h.sped.envios).toBe(envios + 1)
+    })
+
+    it('o recibo achado é do pedido que enviou: o arquivo corrigido de outro pedido não vira entrega', async () => {
+      for (const queda of [false, true]) {
+        const s = await semear(admin)
+        const a = await chegouEFalhou(s)
+        const b = await pedido(s, 'u-bruno')
+        expect(b.hash).not.toBe(a.hash)
+        const envios = h.sped.envios
+        // Com a queda no meio, a autoria do envio anterior não se perde entre uma tentativa e outra.
+        await naVez({ consultar: queda ? [naoChega] : [] }, async () => {
+          expect(await b.aprovar()).toMatchObject({ estado: 'concluida', saida: { entrega_id: null, ja_entregue_por: a.execucao_id } })
+        })
+        expect(h.sped.envios).toBe(envios)
+        expect(await efeito(s.esc)).toMatchObject({ estado: 'confirmado', execucao_id: a.execucao_id, cartao_id: a.cartao_id })
+        expect(await contar(admin, 'entrega_obrigacao', { escritorio_id: s.esc })).toBe(0)
+        const [item] = await admin`select resumo from item_fila where execucao_id = ${b.execucao_id} order by enfileirado_em desc limit 1`
+        expect(item!.resumo.titulo).toBe('ECD já estava transmitida, com outro arquivo')
+        expect(JSON.stringify(item!.resumo)).toContain('Este arquivo não foi enviado')
+        // Retomar o pedido que enviou registra a entrega, com o arquivo e quem aprovou dele.
+        expect(await a.retomar()).toMatchObject({ estado: 'concluida' })
+        expect((await admin`select hash_arquivo, aprovado_por, cartao_id from entrega_obrigacao where escritorio_id = ${s.esc}`)[0]).toEqual({ hash_arquivo: a.hash, aprovado_por: 'u-ana', cartao_id: a.cartao_id })
+      }
+    })
+
+    it('o envio anterior não chegou: o pedido novo envia o dele, e o recibo é dele também depois de uma queda', async () => {
+      const s = await semear(admin)
+      const a = await pedido(s)
+      await naVez({ enviar: [naoChega], consultar: [consultaRecusada] }, async () => void (await a.aprovar()))
+      const b = await pedido(s, 'u-bruno')
+      const envios = h.sped.envios
+      await naVez({ enviar: [chegaESomeAResposta] }, async () => void expect(await b.aprovar()).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } }))
+      expect(h.sped.envios).toBe(envios + 1)
+      expect(await efeito(s.esc)).toMatchObject({ estado: 'confirmado', execucao_id: b.execucao_id, cartao_id: b.cartao_id })
+      expect((await admin`select hash_arquivo, aprovado_por from entrega_obrigacao where escritorio_id = ${s.esc}`)[0]).toEqual({ hash_arquivo: b.hash, aprovado_por: 'u-bruno' })
+    })
+
+    it('o órgão recusou o pedido novo: o que chegar depois continua sendo do anterior', async () => {
+      const s = await semear(admin)
+      const a = await pedido(s)
+      let entregarTarde: () => Promise<unknown> = async () => null
+      await naVez({ enviar: [async (n) => { entregarTarde = n; return naoChega() }], consultar: [consultaRecusada] }, async () => void (await a.aprovar()))
+      const b = await pedido(s, 'u-bruno')
+      await naVez({ enviar: [async () => { throw new ErroRegra('RECUSADO_PELO_ORGAO', 'Já há um envio em processamento.') }] }, async () => void expect(await b.aprovar()).toMatchObject({ estado: 'falhou', erro: { codigo: 'RECUSADO_PELO_ORGAO' } }))
+      await entregarTarde()
+      await reabrir(s.esc)
+      const envios = h.sped.envios
+      expect(await a.retomar()).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } })
+      expect(h.sped.envios).toBe(envios)
+      expect(await efeito(s.esc)).toMatchObject({ estado: 'confirmado', execucao_id: a.execucao_id })
+    })
+
+    it('a aprovação deixou de valer com o envio reservado: consulta uma vez; se não chegou, para sem reenviar', async () => {
+      for (const chegou of [true, false]) {
+        const s = await semear(admin)
+        const a = await pedido(s)
+        const [envios, consultas] = [h.sped.envios, h.sped.consultas]
+        const recusar = () => admin.begin(async (tx) => {
+          await tx`set local session_replication_role = replica`
+          await tx`update cartao_aprovacao set status = 'recusado' where id = ${a.cartao_id}`
+        })
+        await naVez({ enviar: [async (n) => { await recusar(); return chegou ? chegaESomeAResposta(n) : naoChega() }] }, async () => {
+          expect(await a.aprovar()).toMatchObject(chegou ? { estado: 'concluida' } : { estado: 'falhou', erro: { codigo: 'SEM_APROVACAO' } })
+        })
+        expect((await admin`select status from cartao_aprovacao where id = ${a.cartao_id}`)[0]!.status).toBe('recusado')
+        expect(h.sped.consultas).toBe(consultas + 1)
+        expect(h.sped.envios).toBe(envios + (chegou ? 1 : 0))
+      }
+    })
+
+    it('a reserva só dispensa a conferência para o mesmo cartão e os mesmos argumentos', async () => {
+      for (const campo of ['cartao_id', 'argumentos_hash']) {
+        const s = await semear(admin)
+        const a = await pedido(s)
+        const consultas = h.sped.consultas
+        await naVez({ enviar: [async () => {
+          await admin`update efeito_externo set ${admin({ [campo]: 'outro' })} where escritorio_id = ${s.esc}`
+          await reabrir(s.esc)
+          return naoChega()
+        }] }, async () => void expect(await a.aprovar(), campo).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO' } }))
+        expect(h.sped.consultas, campo).toBe(consultas)
+      }
+    })
+
+    it('a consulta que cai por erro técnico mantém a reserva, e a repetição consulta de novo', async () => {
+      const s = await semear(admin)
+      const a = await pedido(s)
+      const envios = h.sped.envios
+      const vistos: string[] = []
+      await naVez({ enviar: [chegaESomeAResposta], consultar: [naoChega, async (n) => { vistos.push((await efeito(s.esc)).estado); return n() }] }, async () => void expect(await a.aprovar()).toMatchObject({ estado: 'concluida' }))
+      expect(vistos).toEqual(['reservado'])
+      expect(h.sped.envios).toBe(envios + 1)
+    })
+
+    it('a falha atrasada não derruba a reserva de outra execução, nem a tentativa nova da mesma', async () => {
+      for (const caso of ['outra execução', 'outra tentativa']) {
+        const s = await semear(admin)
+        const a = await pedido(s)
+        let atrasou = false
+        await naVez({ enviar: [async () => {
+          if (caso === 'outra execução') {
+            await admin`update execucao set estado = 'falhou' where id = ${a.execucao_id}`
+            await admin`update efeito_externo set execucao_id = 'ex-outra' where escritorio_id = ${s.esc}`
+          } else await admin`update execucao set tentativa_passo = tentativa_passo + 1 where id = ${a.execucao_id}`
+          atrasou = true
+          throw new ErroRegra('RECUSADO_PELO_ORGAO', 'Tarde demais.')
+        }] }, async () => {
+          const { ctx } = { ctx: await pessoa(admin, s.esc, 'u-ana') }
+          await h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: a.cartao_id, decisao: 'aprovar' })
+          await esperar(async () => atrasou, Boolean)
+          await new Promise((r) => setTimeout(r, 700))
+        })
+        expect((await efeito(s.esc)).estado, caso).toBe('reservado')
+        if (caso === 'outra tentativa') expect((await estado(s.esc, a.execucao_id)).estado).toBe('aguardando_externo')
+      }
+    })
   })
 
   it('recusa definitiva do órgão para a execução; retomar depois de corrigir transmite uma vez', async () => {

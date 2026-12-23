@@ -210,7 +210,16 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       executar: async (s, { tx }) => {
         const t = s.saidas.transmitir as { recibo: string; ja_feito: boolean; por_execucao: string }
         const ap = s.saidas.aprovar_transmissao as { cartao_id: string; decidido_por: string; argumentos: { hash_arquivo: string } }
-        if (t.ja_feito) return { dados: { entrega_id: null, ja_entregue_por: t.por_execucao }, texto_evento: `ECD ${s.entrada.exercicio} já tinha sido transmitida (recibo ${t.recibo})` }
+        if (t.ja_feito) {
+          // Nada deste pedido chegou ao órgão: o recibo é do outro, e o arquivo dele pode não ser este.
+          const [o] = await tx`select coalesce(argumentos_editados, argumentos) ->> 'hash_arquivo' as hash from cartao_aprovacao
+            where execucao_id = ${t.por_execucao} and ferramenta = 'contabil.ecd_ecf.transmitir' and status in ('aprovado', 'editado_e_aprovado') order by decidido_em desc limit 1`
+          const outro_arquivo = o?.hash !== ap.argumentos.hash_arquivo
+          return {
+            dados: { entrega_id: null, ja_entregue_por: t.por_execucao, outro_arquivo },
+            texto_evento: `ECD ${s.entrada.exercicio} já tinha sido transmitida (recibo ${t.recibo})${outro_arquivo ? ', com outro arquivo: o deste pedido não foi enviado' : ''}`,
+          }
+        }
         const [e] = await tx`
           insert into entrega_obrigacao (escritorio_id, cliente_id, obrigacao, periodo, recibo, hash_arquivo, execucao_id, cartao_id, aprovado_por)
           values (${s.execucao.escritorio_id}, ${s.entrada.cliente_id}, 'ECD', ${s.entrada.exercicio}, ${t.recibo}, ${ap.argumentos.hash_arquivo}, ${s.execucao.id}, ${ap.cartao_id}, ${ap.decidido_por})
@@ -226,8 +235,11 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       nome: 'concluir',
       saida: (s) => ({ recibo: s.saidas.transmitir.recibo, entrega_id: s.saidas.registrar_entrega.entrega_id, ja_entregue_por: s.saidas.registrar_entrega.ja_entregue_por }),
       acordar: (s) => ({
-        titulo: s.saidas.registrar_entrega.ja_entregue_por ? 'ECD já estava transmitida' : 'ECD transmitida',
-        cartoes: [{ tipo: 'aviso', titulo: 'Recibo', texto: s.saidas.transmitir.recibo }],
+        titulo: s.saidas.registrar_entrega.outro_arquivo ? 'ECD já estava transmitida, com outro arquivo' : s.saidas.registrar_entrega.ja_entregue_por ? 'ECD já estava transmitida' : 'ECD transmitida',
+        cartoes: [
+          { tipo: 'aviso', titulo: 'Recibo', texto: s.saidas.transmitir.recibo },
+          ...(s.saidas.registrar_entrega.outro_arquivo ? [{ tipo: 'aviso' as const, titulo: 'Este arquivo não foi enviado', texto: 'O recibo é de outro pedido, com outro arquivo. Para trocar o que foi entregue, é preciso retificar.' }] : []),
+        ],
         dados: { recibo: s.saidas.transmitir.recibo },
       }),
     },
