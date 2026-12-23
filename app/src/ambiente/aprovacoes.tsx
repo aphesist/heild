@@ -329,7 +329,7 @@ export function CentralAprovacoes() {
         <Button
           variant="ghost"
           size="icon"
-          className="relative shrink-0 rounded-full"
+          className={cn('relative shrink-0 rounded-full', itens.length > 99 && 'mr-3')}
           aria-label={`Aprovações (${itens.length} esperando você)`}
           onClick={() => {
             setFiltro({})
@@ -337,7 +337,7 @@ export function CentralAprovacoes() {
           }}
         >
           <ShieldCheckIcon weight="duotone" className="size-5" />
-          <Contador valor={itens.length} className="absolute top-1 right-1" />
+          <Contador valor={itens.length} className="absolute top-0.5 left-1/2" />
         </Button>
       </Tooltip>
       <Sheet open={aberto} onOpenChange={setAberto}>

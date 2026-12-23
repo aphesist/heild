@@ -178,7 +178,7 @@ function ItemModulo({ item, ativo, aberta, onClick }: { item: ItemLateral; ativo
       <span className="relative flex size-11 shrink-0 items-center justify-center">
         <Icone weight={ativo ? 'fill' : 'duotone'} className="size-[26px] transition-transform group-hover:scale-105" />
         <span aria-hidden>
-          <Contador valor={item.contador ?? 0} className="absolute top-0.5 right-0.5" />
+          <Contador valor={item.contador ?? 0} className="absolute top-0.5 left-[calc(100%-1.375rem)]" />
         </span>
       </span>
       <Rotulo aberta={aberta} className={cn('relative text-[15px]', ativo && 'font-medium')}>

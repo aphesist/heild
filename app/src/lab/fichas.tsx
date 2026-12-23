@@ -1,4 +1,4 @@
-import { CheckIcon, FileTextIcon, ListChecksIcon, PencilSimpleIcon, PlusIcon, TrashIcon, TrayIcon } from '@phosphor-icons/react'
+import { BellIcon, CheckIcon, FileTextIcon, ListChecksIcon, PencilSimpleIcon, PlusIcon, TrashIcon, TrayIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { Toasts } from '@/ambiente/interface'
@@ -238,6 +238,15 @@ function FichaSelos({ p }: { p: ParamsLab }) {
     </div>
   )
 }
+      {/* Sobre o ícone, como no cabeçalho: a bolinha cresce para fora e o "99+" fica numa linha. */}
+      <div className="flex flex-wrap items-center gap-4">
+        {[1, 9, 10, 99, 100, 1000].map((n) => (
+          <Button key={n} variant="ghost" size="icon" className="relative shrink-0 rounded-full" aria-label={`Notificações (${n})`}>
+            <BellIcon weight="duotone" className="size-5" />
+            <Contador valor={n} className="absolute top-0.5 left-1/2" />
+          </Button>
+        ))}
+      </div>
 
 function FichaBotoes({ p }: { p: ParamsLab }) {
   const variantes = ['default', 'secondary', 'outline', 'ghost', 'destructive', 'success', 'link'] as const

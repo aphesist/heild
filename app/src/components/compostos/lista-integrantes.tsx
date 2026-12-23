@@ -106,7 +106,7 @@ export function ListaIntegrantes({ integrantes, selecionado, onSelecionar, onCri
                 className={cn('relative shrink-0 cursor-pointer rounded-full p-1 transition', ativo ? 'ring-primary ring-2' : 'hover:bg-accent')}
               >
                 <Orb cor={t.cor} corOlhos={t.corOlhos} estado={it.estado} tamanho={36} cutucavel={false} animado modo="wander" espelho={{ id: it.id, papel: 'lateral' }} />
-                <Contador valor={it.pendentes} className="absolute -top-0.5 -right-0.5" />
+                <Contador valor={it.pendentes} className="absolute -top-0.5 left-[calc(100%-1.125rem)]" />
               </button>
             </Tooltip>
           )
@@ -170,7 +170,7 @@ function ItemColuna({ it, ativo, onClick }: { it: Integrante; ativo: boolean; on
     >
       <span className={cn('relative', pausado && 'text-muted-foreground grayscale')}>
         <Orb cor={t.cor} corOlhos={t.corOlhos} estado={pausado ? 'dormindo' : it.estado} tamanho={48} cutucavel={false} animado modo="wander" espelho={{ id: it.id, papel: 'lateral' }} />
-        <Contador valor={it.pendentes} className="absolute -top-0.5 -right-0.5" />
+        <Contador valor={it.pendentes} className="absolute -top-0.5 left-[calc(100%-1.125rem)]" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">

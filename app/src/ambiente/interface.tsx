@@ -304,9 +304,9 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
   return (
     <Popover open={aberto} onOpenChange={setAberto}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative shrink-0 rounded-full" aria-label={`Notificações (${naoLidos})`}>
+        <Button variant="ghost" size="icon" className={cn('relative shrink-0 rounded-full', naoLidos > 99 && 'mr-3')} aria-label={`Notificações (${naoLidos})`}>
           <BellIcon weight="duotone" className="size-5" />
-          <Contador valor={naoLidos} className="absolute top-1 right-1" />
+          <Contador valor={naoLidos} className="absolute top-0.5 left-1/2" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(28rem,calc(100vw-1.5rem))] p-0">
