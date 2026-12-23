@@ -147,11 +147,17 @@ describe('CTB-COMPETENCIA-DOC', () => {
     const doc = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-01' } })
     await registrarDocumento(admin, s, doc, 'nfe')
     const [ex] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'aguardando_cartao')
-    const [c] = await admin`select id, argumentos from cartao_aprovacao where id = ${ex!.cartao_id}`
+    const [c] = await admin`select id, argumentos, argumentos_hash from cartao_aprovacao where id = ${ex!.cartao_id}`
     const r = await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'editar', argumentos_editados: { ...c!.argumentos, competencia: '2026-09' } })
     expect(r, JSON.stringify(r)).toMatchObject({ resultado: 'ok' })
     await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'concluida')
     expect((await documento(s, doc)).competencia).toBe('2026-09')
+    // O pedido fica como foi feito; a edição vai à parte, e a diferença, no evento.
+    const [depois] = await admin`select status, argumentos, argumentos_hash, argumentos_editados from cartao_aprovacao where id = ${c!.id}`
+    expect(depois).toEqual({ status: 'editado_e_aprovado', argumentos: c!.argumentos, argumentos_hash: c!.argumentos_hash, argumentos_editados: { ...c!.argumentos, competencia: '2026-09' } })
+    const [ev] = await admin`select texto, argumentos_resumo from evento where nome = 'aprovacao.decidir' and aprovacao_id = ${c!.id}`
+    expect(ev!.argumentos_resumo).toEqual({ diferenca: { competencia: { de: '2026-10', para: '2026-09' } } })
+    expect(ev!.texto).toContain('aprovou com alterações (competencia)')
   })
 
   it('"Para quem quer rotear?": a pessoa escolhida vira responsável e o custo sai do plano dela', async () => {

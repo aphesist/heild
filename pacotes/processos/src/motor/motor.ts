@@ -161,6 +161,15 @@ function preparado(passo: Extract<Passo, { tipo: 'aprovacao' }>, s: Estado): str
   return v.success ? hashDe(v.data) : null
 }
 
+/** O pedido guardado no cartão (argumentos e hash) ainda é o que a execução preparou? */
+const comoPreparado = (c: { argumentos?: unknown; argumentos_hash?: unknown }, original: string | null) => original !== null && c.argumentos_hash === original && hashDe(c.argumentos) === original
+
+/** Campo a campo, o que a pessoa mudou. Null quando nada mudou. */
+function diferencas(de: Record<string, unknown>, para: Record<string, unknown>): Record<string, { de: unknown; para: unknown }> | null {
+  const campos = [...new Set([...Object.keys(de), ...Object.keys(para)])].filter((k) => hashDe(de[k] ?? null) !== hashDe(para[k] ?? null))
+  return campos.length ? Object.fromEntries(campos.map((k) => [k, { de: de[k] ?? null, para: para[k] ?? null }])) : null
+}
+
 export class Motor {
   readonly procedimentos = new Map<string, Procedimento>()
   private readonly limites: LimitesPadrao
@@ -693,9 +702,9 @@ export class Motor {
 
   /**
    * Defesa em profundidade: antes de um efeito que pede aprovação, confere NO BANCO que há um cartão
-   * desta execução, desta ferramenta, decidido por uma pessoa, com o hash exato dos argumentos que
-   * vão sair. Aprovado sem edição, eles são também os que a execução preparou: trocar argumentos e
-   * hash juntos no cartão não passa. Cartão dispensado só vale para ferramenta que a regra deixa fazer sozinho.
+   * desta execução, desta ferramenta, decidido por uma pessoa. O pedido guardado no cartão tem de ser o
+   * que a execução preparou (trocar argumentos e hash juntos não passa), e o que sai é ele, ou a edição
+   * registrada em `argumentos_editados` por quem aprovou. Cartão dispensado só vale para ferramenta que a regra deixa fazer sozinho.
    */
   private async conferirAprovacao(tx: Tx, ex: LinhaExecucao, s: Estado, nomePasso: string, f: Ferramenta, argumentos: Record<string, unknown> | null): Promise<string | null> {
     const ap = s.saidas[nomePasso] as { dispensada?: boolean; cartao_id?: string; argumentos?: Record<string, unknown> } | undefined
@@ -705,14 +714,14 @@ export class Motor {
       if (exigeCartaoSempre(f) && !(ap as { por_categoria?: string }).por_categoria) throw new ErroRegra('SEM_APROVACAO', `${f.nome} exige cartão humano; não pode ser dispensado.`)
       return null
     }
-    const [c] = await tx`select id, status, ferramenta, argumentos_hash, decidido_por, execucao_id from cartao_aprovacao where id = ${ap.cartao_id ?? ''}`
+    const [c] = await tx`select id, status, ferramenta, argumentos, argumentos_hash, argumentos_editados, decidido_por, execucao_id from cartao_aprovacao where id = ${ap.cartao_id ?? ''}`
     if (!argumentos) throw new ErroRegra('SEM_APROVACAO', `${f.nome}: argumentos aprovados ausentes.`)
-    const hashEsperado = hashDe(argumentos)
+    const aprovados = c?.status === 'editado_e_aprovado' ? c.argumentos_editados : c?.argumentos
     const [pessoa] = c?.decidido_por ? await tx`select id from usuario where id = ${c.decidido_por}` : []
-    if (!c || !['aprovado', 'editado_e_aprovado'].includes(c.status) || c.ferramenta !== f.nome || c.execucao_id !== ex.id || c.argumentos_hash !== hashEsperado || !pessoa)
+    if (!c || !['aprovado', 'editado_e_aprovado'].includes(c.status) || c.ferramenta !== f.nome || c.execucao_id !== ex.id || hashDe(aprovados ?? null) !== hashDe(argumentos) || !pessoa)
       throw new ErroRegra('SEM_APROVACAO', `${f.nome} só sai com cartão aprovado por uma pessoa, com estes mesmos argumentos.`)
     const passo = this.versao(ex.procedimento_id, ex.versao).passos.find((x) => x.nome === nomePasso)
-    if (c.status === 'aprovado' && (passo?.tipo !== 'aprovacao' || preparado(passo, s) !== hashEsperado))
+    if (passo?.tipo !== 'aprovacao' || !comoPreparado(c, preparado(passo, s)))
       throw new ErroRegra('CARTAO_ALTERADO', `${f.nome}: o cartão aprovado não é o que a execução preparou.`)
     return c.id
   }
@@ -802,14 +811,15 @@ export class Motor {
       if (ex.cartao_id !== c.id) throw new ErroRegra('CARTAO_FORA_DE_HORA', 'A execução não está esperando este cartão.')
       const p = this.versao(ex.procedimento_id, ex.versao)
       const s = await this.estado(tx, ex, p)
-      const decidir = async (status: string, argumentos?: unknown) => {
-        await naDecisaoDoCartao(tx, async () => {
-          await tx`update cartao_aprovacao set status = ${status}, decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${d.comentario ?? null} where id = ${c.id}`
-          if (argumentos !== undefined) await tx`update cartao_aprovacao set argumentos = ${tx.json(argumentos as never)}, argumentos_hash = ${hashDe(argumentos)} where id = ${c.id}`
-        })
+      // O pedido fica como foi feito: o que a pessoa mudou ou escolheu vai à parte, e a diferença, no evento.
+      const decidir = async (status: string, mudou?: { editados: Record<string, unknown>; de: Record<string, unknown> }) => {
+        await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${status}, decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${d.comentario ?? null},
+          argumentos_editados = ${mudou ? tx.json(mudou.editados as never) : null} where id = ${c.id}`)
+        const diferenca = mudou ? diferencas(mudou.de, mudou.editados) : null
+        const verbo = status === 'recusado' ? 'recusou' : status === 'editado_e_aprovado' && diferenca ? `aprovou com alterações (${Object.keys(diferenca).join(', ')})` : 'aprovou'
         return this.d.eventos.gravar(tx, ctx, {
           nome: 'aprovacao.decidir', ferramenta: c.ferramenta, nivel: 'executar', resultado: status === 'recusado' || status === 'expirado' ? 'recusado' : 'aprovado',
-          texto: `${pessoa.nome} ${status === 'recusado' ? 'recusou' : 'aprovou'}: ${c.resumo_humano}`, cliente_id: ex.cliente_id, setor: ex.setor,
+          texto: `${pessoa.nome} ${verbo}: ${c.resumo_humano}`, ...(diferenca ? { argumentos_resumo: { diferenca } } : {}), cliente_id: ex.cliente_id, setor: ex.setor,
           execucao_id: ex.id, aprovacao_id: c.id, resultado_ref: c.id,
         })
       }
@@ -834,7 +844,7 @@ export class Motor {
         }
         const escolha = d.escolha ?? pessoa.usuario_id
         if (!(c.opcoes as { usuario_id: string }[]).some((o) => o.usuario_id === escolha) || !doSetor!.has(escolha)) throw new ErroRegra('ESCOLHA_INVALIDA', 'Essa pessoa não tem acesso ao integrante do setor.')
-        await decidir('aprovado', { execucao_id: ex.id, responsavel_id: escolha })
+        await decidir('aprovado', { editados: { responsavel_id: escolha }, de: {} })
         const pag = await this.pagadorPara(tx, escolha)
         await tx`update execucao set responsavel_id = ${escolha}, pagador_tipo = ${pag.tipo}, pagador_id = ${pag.id}, estado = 'pendente', cartao_id = null where id = ${ex.id}`
         await enfileirar(this.d.boss, tx, FILAS.admitir, { escritorio_id: ex.escritorio_id })
@@ -865,7 +875,10 @@ export class Motor {
         if (!op || op.tipo !== 'operario') throw new Error('Cartão "não consegui" sem operário.')
         const v = op.contrato.devolve.safeParse(d.argumentos_editados)
         if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.'), mensagem: i.message })))
-        await decidir('editado_e_aprovado', d.argumentos_editados)
+        // A proposta leva marcas do motor (classe, modelo): só os campos da resposta contam.
+        const proposta = (c.argumentos as { proposta?: Record<string, unknown> | null }).proposta ?? {}
+        const editados = v.data as Record<string, unknown>
+        await decidir('editado_e_aprovado', { editados, de: Object.fromEntries(Object.keys(editados).map((k) => [k, proposta[k]])) })
         const t = await this.proximaTentativa(tx, ex.id, ordem)
         await tx`insert into passo_execucao (escritorio_id, execucao_id, ordem, nome, tipo, tentativa, estado, saida, fim)
                  values (${ex.escritorio_id}, ${ex.id}, ${ordem}, ${op.nome}, 'operario', ${t}, 'concluido', ${tx.json({ ...v.data, origem: 'pessoa', decidido_por: pessoa.usuario_id } as never)}, now())`
@@ -889,8 +902,7 @@ export class Motor {
       let argumentos = c.argumentos as Record<string, unknown>
       let status = 'aprovado'
       // O que a pessoa leu tem de ser o que a execução preparou, também quando ela edita a partir dele.
-      const original = preparado(passo, s)
-      if (c.argumentos_hash !== original || hashDe(argumentos) !== original) throw new ErroRegra('CARTAO_ALTERADO', 'O cartão não é mais o que a execução preparou: não executo. Recuse e peça de novo.')
+      if (!comoPreparado(c, preparado(passo, s))) throw new ErroRegra('CARTAO_ALTERADO', 'O cartão não é mais o que a execução preparou: não executo. Recuse e peça de novo.')
       if (d.decisao === 'editar') {
         const v = passo.esquema.safeParse(d.argumentos_editados)
         if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.'), mensagem: i.message })))
@@ -899,9 +911,10 @@ export class Motor {
         const falhas = r.filter((x) => !x.ok)
         if (falhas.length) throw new ErroRegra(falhas[0]!.codigo ?? 'VALIDACAO', falhas.map((x) => x.mensagem).join(' '))
         argumentos = v.data as Record<string, unknown>
-        status = 'editado_e_aprovado'
+        // Editar sem mudar nada é aprovar.
+        if (hashDe(argumentos) !== c.argumentos_hash) status = 'editado_e_aprovado'
       }
-      const evento_id = await decidir(status, status === 'editado_e_aprovado' ? argumentos : undefined)
+      const evento_id = await decidir(status, status === 'editado_e_aprovado' ? { editados: argumentos, de: c.argumentos as Record<string, unknown> } : undefined)
       await tx`update execucao set cartao_id = null where id = ${ex.id}`
       await this.concluirPasso(tx, ex, ex.passo_atual, ex.tentativa_passo, passo, {
         cartao_id: c.id, decisao: status, argumentos, argumentos_hash: hashDe(argumentos), decidido_por: pessoa.usuario_id,

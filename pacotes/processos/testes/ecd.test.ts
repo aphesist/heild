@@ -121,7 +121,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
   })
 
   it('não transmite se o cartão no banco não foi decidido por pessoa ou se os argumentos mudaram', async () => {
-    for (const fraude of ['integrante_decidiu', 'argumento_trocado', 'cartao_trocado'] as const) {
+    for (const fraude of ['integrante_decidiu', 'argumento_trocado', 'cartao_trocado', 'editado_com_original_trocado', 'editado_sem_registro'] as const) {
       const s = await semear(admin)
       const enviosAntes = h.sped.envios
       const { execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
@@ -129,16 +129,18 @@ describe('CTB-ECD-TRANSMITIR', () => {
       const [c] = await admin`select * from cartao_aprovacao where id = ${ex.cartao_id}`
       // Simula um defeito que pulasse o aprovacao.decidir e escrevesse direto no banco.
       const decidido_por = fraude === 'integrante_decidiu' ? 'i-contabil' : 'u-ana'
-      await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'aprovado', decidido_por = ${decidido_por}, decidido_em = now() where id = ${c!.id}`))
+      const editado = fraude.startsWith('editado')
       const argumentos = fraude === 'integrante_decidiu' ? c!.argumentos : { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) }
+      await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${editado ? 'editado_e_aprovado' : 'aprovado'}, decidido_por = ${decidido_por}, decidido_em = now(),
+        argumentos_editados = ${fraude === 'editado_com_original_trocado' ? tx.json(argumentos) : null} where id = ${c!.id}`))
       // O pior caso: cartão, hash e saída do passo trocados juntos. Só difere do que a execução preparou.
-      if (fraude === 'cartao_trocado') await reescrever(c!.id, argumentos)
-      await admin`update passo_execucao set estado = 'concluido', fim = now(), saida = ${admin.json({ cartao_id: c!.id, decisao: 'aprovado', argumentos, decidido_por } as never)}
+      if (fraude === 'cartao_trocado' || fraude === 'editado_com_original_trocado') await reescrever(c!.id, argumentos)
+      await admin`update passo_execucao set estado = 'concluido', fim = now(), saida = ${admin.json({ cartao_id: c!.id, decisao: editado ? 'editado_e_aprovado' : 'aprovado', argumentos, decidido_por } as never)}
                   where execucao_id = ${execucao_id} and ordem = 5 and estado = 'aguardando'`
       await admin`update execucao set estado = 'executando', passo_atual = 6, tentativa_passo = 0, cartao_id = null where id = ${execucao_id}`
       await h.boss.send('procedimento.passo', { escritorio_id: s.esc, execucao_id, ordem: 6, tentativa: 0 })
       const fim = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'falhou')
-      expect(fim.erro.codigo).toBe(fraude === 'cartao_trocado' ? 'CARTAO_ALTERADO' : 'SEM_APROVACAO')
+      expect(fim.erro.codigo, fraude).toBe(fraude === 'cartao_trocado' || fraude === 'editado_com_original_trocado' ? 'CARTAO_ALTERADO' : 'SEM_APROVACAO')
       expect(h.sped.envios).toBe(enviosAntes)
       expect(await contar(admin, 'efeito_externo', { execucao_id })).toBe(0)
     }

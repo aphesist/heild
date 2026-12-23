@@ -72,7 +72,7 @@ export async function aprenderComCartao(sql: Sql, eventos: PortaEventos, ctx: Co
   const achado = await comEscritorio(sql, ctx.escritorio_id, async (tx) => {
     const [ex] = await tx`select procedimento_id, setor, entrada from execucao where id = ${execucao_id}`
     if (!ex) return null
-    const [c] = await tx`select id, argumentos, decidido_por from cartao_aprovacao where execucao_id = ${execucao_id} and tipo = 'nao_consegui' and status = 'editado_e_aprovado'
+    const [c] = await tx`select id, argumentos_editados, decidido_por from cartao_aprovacao where execucao_id = ${execucao_id} and tipo = 'nao_consegui' and status = 'editado_e_aprovado'
                          order by decidido_em desc limit 1`
     const [doc] = ex.entrada?.documento_id ? await tx`select metadados->>'texto_extraido' as texto from documento where id = ${ex.entrada.documento_id}` : []
     return { ex, c, texto: (doc?.texto as string | undefined) ?? '' }
@@ -85,7 +85,7 @@ export async function aprenderComCartao(sql: Sql, eventos: PortaEventos, ctx: Co
   return proporMemoria(sql, eventos, ctx, {
     setor: achado.ex.setor,
     chave: `correcao:${achado.ex.procedimento_id}:${assinatura}`,
-    valor: { decisao: achado.c.argumentos, decidido_por: achado.c.decidido_por, execucao_id },
+    valor: { decisao: achado.c.argumentos_editados, decidido_por: achado.c.decidido_por, execucao_id },
     motivo: `Uma pessoa corrigiu ${achado.ex.procedimento_id} no cartão "não consegui"; guardar para os próximos casos iguais.`,
   })
 }
