@@ -78,8 +78,31 @@ func copiar(de, para string) error {
 	return os.Rename(para+".novo", para)
 }
 
-// Pausar só faz falta no Windows: aqui o bit sticky da pasta já protege o que é do root.
-func Pausar() (func(), error) { return func() {}, nil }
+// Pausar só faz falta no Windows. Aqui o bit sticky protege o config.json que já existe, e o
+// que a conta do serviço criar antes disso não é lido por quem manda como root.
+func Pausar() (func() error, error) { return func() error { return nil }, nil }
+
+// ConferirPastaFechada recusa gravar o config.json numa pasta em que a conta do serviço manda:
+// ali ela trocaria o arquivo no meio da gravação.
+func ConferirPastaFechada(dados string) error {
+	uid, _, existe := sistema.ContaNoSistema()
+	if !existe || os.Geteuid() != 0 {
+		return nil
+	}
+	return conferirFechada(dados, uid)
+}
+
+func conferirFechada(dados string, uidDoServico int) error {
+	info, err := os.Stat(dados)
+	if err != nil {
+		return err
+	}
+	s, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(s.Uid) == uidDoServico || (info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0) {
+		return fmt.Errorf("a pasta de dados %s não está fechada: rode `sudo agente-heild instalar` antes", dados)
+	}
+	return nil
+}
 
 // fecharPasta deixa a pasta de dados do root, com o serviço no grupo e o bit sticky: ele cria e
 // troca o que é dele, mas não apaga, renomeia nem substitui o que é do root (o config.json).
@@ -129,7 +152,7 @@ func ProtegerDados(dados string) error {
 }
 
 // Instalar cria a conta sem login, a pasta de dados e o serviço, e o inicia.
-func Instalar(dados string, saida io.Writer) error {
+func Instalar(dados string, saida io.Writer) (err error) {
 	if os.Geteuid() != 0 {
 		return errors.New("rode como root (sudo)")
 	}
@@ -165,6 +188,21 @@ func Instalar(dados string, saida io.Writer) error {
 	if err := copiar(eu, programa); err != nil {
 		return err
 	}
+	// O serviço fica parado enquanto a pasta dele é refeita; se algo falhar, volta. Para-se sempre
+	// que ele existe: à espera de reinício ele não conta como ativo e voltaria no meio.
+	if _, errU := os.Stat(ArqSystemd); errU == nil {
+		ligado := rodar("systemctl", "is-active", "--quiet", Nome) == nil || rodar("systemctl", "is-enabled", "--quiet", Nome) == nil
+		if err := rodar("systemctl", "stop", Nome); err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil && ligado {
+				if errR := rodar("systemctl", "start", Nome); errR != nil {
+					err = errors.Join(err, fmt.Errorf("e o serviço ficou parado: %w", errR))
+				}
+			}
+		}()
+	}
 	// Fechada a pasta antes de olhar o config.json: daqui em diante o serviço não o troca.
 	if err := fecharPasta(dados, gid); err != nil {
 		return err
@@ -172,11 +210,11 @@ func Instalar(dados string, saida io.Writer) error {
 	if err := conferirConfig(dados); err != nil {
 		return err
 	}
-	// O que o `vincular` gravou antes (como root) passa para a conta do serviço.
-	if err := sistema.HerdarDono(dados); err != nil {
+	if err := ProtegerConfig(dados); err != nil {
 		return err
 	}
-	if err := ProtegerConfig(dados); err != nil {
+	// O que o `vincular` gravou antes (como root) passa para a conta do serviço.
+	if err := sistema.HerdarDono(dados); err != nil {
 		return err
 	}
 	texto, err := Unidade(programa, dados, Usuario)

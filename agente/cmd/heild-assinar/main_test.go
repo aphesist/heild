@@ -113,9 +113,18 @@ func TestCadeiaQuebradaNaoEPublicada(t *testing.T) {
 	if _, err := publicar(primeira, ""); err == nil {
 		t.Error("publicou sem --confia")
 	}
-	pasta, err := publicar(terceira, raiz, um, dois)
-	if err != nil {
+	// Pela linha de comando, com as declarações separadas por vírgula.
+	pasta := filepath.Join(dir, "canal-cli")
+	var saida strings.Builder
+	if err := executar([]string{"manifesto", "--chave", terceira, "--confia", raiz, "--cadeia", um + "," + dois, "--versao", "9.1.0", "--canal", "estavel", "--pasta", pasta, "linux-amd64=" + programa}, &saida); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(saida.String(), "Sem --cadeia") {
+		t.Error(saida.String())
+	}
+	saida.Reset()
+	if err := executar([]string{"manifesto", "--chave", primeira, "--confia", raiz, "--versao", "9.1.0", "--canal", "estavel", "--pasta", filepath.Join(dir, "canal-sem"), "linux-amd64=" + programa}, &saida); err != nil || !strings.Contains(saida.String(), "Sem --cadeia") {
+		t.Error(err, saida.String())
 	}
 	corpo, _ := os.ReadFile(filepath.Join(pasta, "manifesto.json"))
 	sig, _ := os.ReadFile(filepath.Join(pasta, "manifesto.sig"))

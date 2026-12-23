@@ -242,5 +242,8 @@ func manifesto(w io.Writer, arquivoChave, confia, versao, canal, pasta string, p
 		return err
 	}
 	fmt.Fprintf(w, "Versão %s (%s) publicada em %s\n", versao, canal, pasta)
+	if len(elos) == 0 {
+		fmt.Fprintln(w, "Sem --cadeia, só aceita quem foi instalado com esta chave. Se ela já foi trocada, --confia é a do primeiro build.")
+	}
 	return nil
 }
