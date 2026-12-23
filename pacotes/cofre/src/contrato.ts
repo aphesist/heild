@@ -114,6 +114,12 @@ export interface PedidoPermitido {
   autenticacao: Autenticacao[]
   /** Só quando o mesmo host atende os dois ambientes; nos outros casos o host já diz. */
   ambiente?: Ambiente
+  /**
+   * Só pergunta ao órgão o que ele tem, e não muda nada lá: sai sem o cartão que a capacidade exige. Vale só
+   * para um envio registrado que pode ter saído, do mesmo cliente: `elemento` é onde o corpo (XML) diz do que
+   * se pergunta, e `campo`, o nome dele na entrada do envio.
+   */
+  so_pergunta?: { elemento: string; campo: string }
 }
 
 export type Ambiente = 'producao' | 'teste'

@@ -7,6 +7,6 @@ export { lerDocumento, type EventoLido, type Modelo, type NotaLida } from './doc
 export { conectoresDeNotas, extensaoNotas } from './extensao.ts'
 export { ferramentasDeNotas, type DependenciasNotas } from './ferramentas.ts'
 export type { DepositarOriginal } from './gravar.ts'
-export { manifestar, procedimentosDeNotas } from './manifestar.ts'
+export { manifestar, procedimentosDeNotas, procedimentosDeNotasCom } from './manifestar.ts'
 export { metasNotas } from './metas.ts'
 export { conferirComPortal, lerDoPortal, type Conferencia, type NotaDoPortal } from './ensaio.ts'

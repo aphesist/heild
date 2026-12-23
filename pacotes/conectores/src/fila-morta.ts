@@ -1,6 +1,7 @@
 import { carteiraDe, exigirPessoa } from '@heild/cofre'
 import { autorizarPerfil, ErroHeild, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec } from '@heild/processos'
 import { acharCapacidade, comEscritorio, FILAS_CONECTORES, type Dependencias } from './base.ts'
+import { soProtocolo } from './chamada.ts'
 
 const LIMITE = 100
 
@@ -25,7 +26,7 @@ export async function listarParados(d: Dependencias, ctx: ContextoExec, f: { con
       where i.situacao = 'morta' and (${conector}::text is null or x.conector_id = ${conector}) and (${cliente}::text is null or i.cliente_id = ${cliente}) and ${daCarteira('i.cliente_id')} order by i.ordem desc limit ${LIMITE}`
     const pedidos = await tx`
       select id, conector_id, capacidade, cliente_id, situacao, pode_ter_saido, erro_codigo as codigo, erro_texto as texto, codigo_externo, criado_em from conexao_execucao
-      where situacao in ('morta', 'em_duvida') and (${conector}::text is null or conector_id = ${conector}) and (${cliente}::text is null or cliente_id = ${cliente}) and ${daCarteira('cliente_id')} order by criado_em desc limit ${LIMITE}`
+      where (situacao in ('morta', 'em_duvida') or (situacao in ('na_fila', 'em_andamento') and pode_ter_saido and (resolucao ->> 'so_perguntar')::boolean)) and (${conector}::text is null or conector_id = ${conector}) and (${cliente}::text is null or cliente_id = ${cliente}) and ${daCarteira('cliente_id')} order by criado_em desc limit ${LIMITE}`
     return [
       ...capturas.map((l) => ({ tipo: 'captura' as const, id: `captura:${l.conexao_id}:${l.capacidade}:${l.alvo}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.codigo as string, texto: l.texto as string, desde: null as Date | null, proxima_sondagem: l.proxima_em as Date })),
       ...itens.map((l) => ({ tipo: 'documento' as const, id: `documento:${l.id}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.codigo as string, texto: l.texto as string, desde: l.recebido_em as Date | null })),
@@ -82,8 +83,10 @@ export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: s
       cliente_id = l.cliente_id
       texto = 'a leitura de um documento'
     } else if (tipo === 'envio' && resto.length === 1) {
-      const [l] = await tx`select * from conexao_execucao where id = ${resto[0]!} and situacao in ('morta', 'em_duvida') for update`
+      // A pergunta que a Heild pôs na fila sozinha não tira de ninguém o direito de responder: a resposta vale por ela.
+      const [l] = await tx`select * from conexao_execucao where id = ${resto[0]!} and (situacao in ('morta', 'em_duvida') or (situacao in ('na_fila', 'em_andamento') and (resolucao ->> 'so_perguntar')::boolean)) for update`
       if (!l) throw naoAchou()
+      if (l.situacao === 'em_andamento') throw new ErroRegra('PERGUNTANDO', 'A Heild está perguntando ao órgão agora. Tente de novo em um minuto.', 'id')
       const { cap } = acharCapacidade(d, l.conector_id, l.capacidade)
       if (e.saiu && !((l.situacao === 'em_duvida' || l.pode_ter_saido) && cap.tipo === 'envio' && cap.conferidoPorPessoa)) throw new ErroRegra('NAO_SE_APLICA', 'Só o envio em dúvida, de um serviço que tem protocolo, pode ser dado como feito.', 'saiu')
       const semComoConferir = !e.saiu && l.pode_ter_saido && !(cap.tipo === 'envio' && cap.consultar)
@@ -95,12 +98,12 @@ export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: s
       const recusa = l.erro_codigo === 'RECUSADO' ? (l.codigo_externo as string | null) : null
       if (recusa && cap.tipo === 'envio' && cap.consultar && e.confirmo_que_nao_saiu && e.recusa_vista !== recusa) throw new ErroRegra('RECUSA_NAO_VISTA', `${l.erro_texto as string} Para mandar repetir assim mesmo, confirme que viu esta recusa (código ${recusa}).`, 'recusa_vista')
       Object.assign(visto, { situacao: l.situacao, codigo: l.erro_codigo, codigo_externo: l.codigo_externo, recusa: l.erro_texto })
-      const quem = { por: nomeDoAtor(ctx.ator), em: agora.toISOString() }
-      const resolucao = e.saiu ? { saiu: true, protocolo: e.saiu.protocolo, ...quem } : e.confirmo_que_nao_saiu ? { saiu: false, recusa_vista: recusa ? (e.recusa_vista ?? null) : null, ...quem } : l.resolucao?.saiu ? l.resolucao : null
+      const quem = { por: nomeDoAtor(ctx.ator), por_id: ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : null, em: agora.toISOString() }
+      const resolucao = e.saiu ? { saiu: true, protocolo: e.saiu.protocolo, ...quem } : e.confirmo_que_nao_saiu ? { saiu: false, recusa_vista: recusa ? (e.recusa_vista ?? null) : null, ...quem } : l.resolucao?.saiu ? { ...soProtocolo(l.resolucao), por_id: quem.por_id } : quem
       // Quem só manda perguntar de novo não apaga o protocolo que alguém informou: sem ele, o envio sairia outra vez.
       if (l.resolucao?.saiu) Object.assign(visto, { protocolo_informado_antes: l.resolucao.protocolo })
       // `pode_ter_saido` fica como está: quem tira a dúvida é o worker, depois de perguntar.
-      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, motivo = ${e.motivo ?? null}, resolucao = ${resolucao ? tx.json(resolucao) : null} where id = ${l.id}`
+      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, motivo = ${e.motivo ?? null}, resolucao = ${tx.json(resolucao as never)} where id = ${l.id}`
       await d.enfileirar(tx, FILAS_CONECTORES.pedido, { escritorio_id: ctx.escritorio_id, execucao_id: l.id }, { singleton: l.id })
       conexao_id = l.conexao_id
       cliente_id = l.cliente_id

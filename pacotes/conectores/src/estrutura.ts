@@ -2,7 +2,7 @@ import { Credenciais, REGUA_VENCIMENTO, type OpcoesRede, type UsoDoCofre } from 
 import { ErroRegra, papelDe, type ChavesDoSelo, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { comEscritorio, ensaiado, FILAS_CONECTORES, traduzirErro, type Dependencias, type Enfileirar } from './base.ts'
 import { chaveDe, executarCaptura, processarPendentes, receberWebhook, type AlvoCaptura } from './captura.ts'
-import { chamar, executarPedido } from './chamada.ts'
+import { chamar, executarPedido, pedirPerguntas, perguntar } from './chamada.ts'
 import { preencherLacuna } from './lacuna.ts'
 import * as conexoes from './conexoes.ts'
 import type { DefinicaoConector, PedidoChamada, PedidoWebhook, RespostaChamada } from './contrato.ts'
@@ -73,6 +73,9 @@ export class Conectores {
   ligarPelaCredencial = (escritorio_id: string, credencial_id: string) => conexoes.ligarPelaCredencial(this.d, escritorio_id, credencial_id)
   pausarPelaCredencial = (escritorio_id: string, credencial_id: string) => conexoes.pausarPelaCredencial(this.d, escritorio_id, credencial_id)
 
+  /** Pergunta ao órgão sobre os envios destas chaves que podem ter saído. Não manda repetir nenhum. */
+  perguntarDeNovo = (escritorio_id: string, o: { conector: string; capacidade: string; chaves: string[] }) => comEscritorio(this.d.sql, escritorio_id, (tx) => pedirPerguntas(this.d, tx, { escritorio_id, ...o }))
+
   /** Varredura de cada minuto: o que venceu vai para as filas. Não fala com ninguém de fora. */
   async agendar(limite = 500): Promise<{ capturas: number; itens: number; pedidos: number; lacunas: number }> {
     const agora = this.d.agora()
@@ -142,6 +145,8 @@ export class Conectores {
       if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'LIMITE_EXTERNO') throw erro
       throw new ErroRegra(erro.codigo, erro.message)
     }
+    // `envio.cartao_id`: o cartão do pedido cujo envio o órgão tem. Nulo, veio de fora; sem `envio`, não se sabe.
+    const daResposta = (r: RespostaChamada<Record<string, unknown>>) => ({ ...r.dados, repetido: r.repetido, ...(r.envio ? { envio: r.envio } : {}) })
     return {
       executar: async (metodo, argumentos, o) => {
         const { cliente_id, ...entrada } = argumentos as { cliente_id?: string } & Record<string, unknown>
@@ -151,13 +156,21 @@ export class Conectores {
           const reserva = { chave: o.chave, execucao_id: o.execucao_id }
           const cartao_id = await comEscritorio(this.d.sql, o.escritorio_id, async (tx) => ((await tx`select cartao_id from efeito_externo where chave = ${o.chave} and execucao_id = ${o.execucao_id} and estado = 'reservado'`)[0]?.cartao_id as string | undefined) ?? null)
           const r = await this.chamar<Record<string, unknown>>({ escritorio_id: o.escritorio_id, conector, capacidade: metodo, entrada, cliente_id: cliente_id ?? null, cartao_id, reserva, ao_sair: o.ao_sair })
-          return { ...r.dados, repetido: r.repetido }
+          return daResposta(r)
         } catch (e) {
           return traduzir(e)
         }
       },
-      // Sem `consultar`: a dúvida é resolvida dentro de `chamar`, que pergunta ao órgão antes de repetir. Um
-      // `null` aqui diria ao motor que ninguém recebeu nada, e isso esta porta não sabe.
+      // `executar` já pergunta antes de repetir. Esta só pergunta, e não pede cartão que valha: é a saída da
+      // execução cuja aprovação não vale mais e cujo envio pode ter chegado.
+      consultar: async (metodo, chave, o) => {
+        try {
+          const r = await perguntar(this.d, { escritorio_id: o.escritorio_id, conector, capacidade: metodo, chave })
+          return r && daResposta(r)
+        } catch (e) {
+          return traduzir(e)
+        }
+      },
     }
   }
 }
