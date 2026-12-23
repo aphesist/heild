@@ -140,7 +140,7 @@ export const cenarioAppCliente: ModuloDeCenario = {
           ...modelo,
           id: `fat-app-${i}`,
           competencia: `${String(12 - (i % 12)).padStart(2, '0')}/${2026 - Math.floor(i / 12)}`,
-          situacao: ['aberta', 'paga', 'vencida', 'paga', 'cancelada'][i % 5],
+          situacao: ['a_vencer', 'paga', 'vencida', 'paga', 'cancelada'][i % 5],
           valor: modelo.valor + i,
           vencimento: dia(-30 * i),
         })),

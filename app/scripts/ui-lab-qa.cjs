@@ -383,10 +383,12 @@ async function frenteTelas(navegador) {
         }
         let entrouApp = false
         for (const r of lista) {
-          if (r.app && variante !== 'demo' && variante !== 'escuro') continue
+          if (r.app && variante !== 'demo' && variante !== 'escuro' && tipo !== 'cen') continue
           if (r.app && !entrouApp) {
             await entrarApp(p, base).catch(() => {})
             entrouApp = true
+            // Quem não entrou mede a tela de entrada, e não as abas: o relatório diz.
+            if (await p.getByLabel('WhatsApp ou e-mail').count()) resultado.telas.semPasso = [...(resultado.telas.semPasso ?? []), `#/app#entrar · ${variante} · ${largura}`]
           }
           erros.length = 0
           await p.goto(base + r.rota)

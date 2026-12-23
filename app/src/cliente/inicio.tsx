@@ -28,6 +28,18 @@ import { plural } from '@/telas/financeiro/comum'
 
 let tocouNoApp = false
 
+/** Quantos itens cada bloco mostra: o Início é um resumo, a lista inteira mora na aba. */
+const TETO = 5
+
+function VerTodas({ total, onVer, rotulo = 'Ver todas' }: { total: number; onVer: () => void; rotulo?: string }) {
+  if (total <= TETO) return null
+  return (
+    <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={onVer}>
+      {rotulo} ({total})
+    </Button>
+  )
+}
+
 export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
   const loja = useLoja()
   const { tema } = useTema()
@@ -96,7 +108,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
 
       {abertas.length > 0 && !ctx.leitura && (
         <Bloco titulo={`O escritório precisa de você (${abertas.length})`}>
-          {abertas.map((t) => {
+          {abertas.slice(0, TETO).map((t) => {
             const tipo = defDoItem(t).tipo
             return (
               <div key={t.id} className="flex items-center gap-2 text-sm">
@@ -123,12 +135,13 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               </div>
             )
           })}
+          <VerTodas total={abertas.length} onVer={() => ctx.ir('pendencias')} />
         </Bloco>
       )}
 
       {paraAssinar.length > 0 && !ctx.leitura && (
         <Bloco titulo={`Para assinar (${paraAssinar.length})`}>
-          {paraAssinar.map((a) => (
+          {paraAssinar.slice(0, TETO).map((a) => (
             <div key={a.id} className="flex items-center gap-2 text-sm">
               <PenNibIcon className="text-muted-foreground size-5 shrink-0" />
               <span className="min-w-0 flex-1">
@@ -143,13 +156,14 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               </Button>
             </div>
           ))}
+          <VerTodas total={paraAssinar.length} onVer={() => ctx.ir('assinaturas')} />
         </Bloco>
       )}
 
       {ctx.areas.includes('bpo') && !ctx.leitura && <PropostaAlcadaApp ctx={ctx} />}
       {ctx.areas.includes('bpo') && lotes.length > 0 && !ctx.leitura && (
         <Bloco titulo={`Pagamentos para aprovar (${lotes.length})`}>
-          {lotes.map((l) => (
+          {lotes.slice(0, TETO).map((l) => (
             <div key={l.id} className="flex items-center gap-2 text-sm">
               <SealCheckIcon className="text-muted-foreground size-5 shrink-0" />
               <span className="min-w-0 flex-1">
@@ -161,6 +175,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
               </Button>
             </div>
           ))}
+          <VerTodas total={lotes.length} onVer={() => ctx.ir('aprovacoes')} rotulo="Ver todos" />
         </Bloco>
       )}
 
