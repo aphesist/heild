@@ -109,6 +109,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
         throw e
       }
       if (p.validarApenas) {
+        await conferirEscritas(tx, bs, p, escritasFinais(bs))
         const corpo: RespostaValidado = { resultado: 'validado', erros: [], previa: contarPorTabela(bs) }
         return { status: 200, corpo }
       }
@@ -246,29 +247,61 @@ async function conferirConversaAnterior(tx: Tx, bs: BancoServidor, p: Pedido) {
   }
 }
 
-/** A conversa com o Assistente é de quem a escreve: o dono vem da sessão e não muda (a leitura é só dele). */
-function marcarDono(antes: Registro | undefined, linha: Registro, ctx: Contexto) {
-  const l = linha as Registro & { sessao_chave?: string; extras?: Record<string, unknown> | null }
+type MensagemDoIntegrante = Registro & { sessao_chave?: string; extras?: Record<string, unknown> | null }
+/**
+ * A mensagem fica na conversa em que nasceu. A conversa com o Assistente é de quem a escreve: o dono vem da
+ * sessão e não muda, e só ele a lê e a altera. (Fora da demonstração, nenhuma porta escreve nesta tabela.)
+ */
+function conferirMensagem(antes: Registro | undefined, linha: Registro, ctx: Contexto) {
+  const l = linha as MensagemDoIntegrante
+  const era = antes as MensagemDoIntegrante | undefined
+  if (era) {
+    if (era.sessao_chave?.startsWith('assistente:') && !podeLerLinha({ ctx }, 'mensagem_integrante', era as never)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'mensagem_integrante', mensagem: `Não encontrei a mensagem ${linha.id}.` })
+    if (era.sessao_chave !== l.sessao_chave) throw new ErroApi('IMUTAVEL', { campo: 'mensagem_integrante.sessao_chave', mensagem: 'A mensagem não muda de conversa.' })
+  }
   if (!l.sessao_chave?.startsWith('assistente:')) return
-  const dono = (antes as typeof l | undefined)?.extras?.dono_id
-  if (antes && !podeLerLinha({ ctx }, 'mensagem_integrante', antes as never)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'mensagem_integrante', mensagem: `Não encontrei a mensagem ${linha.id}.` })
+  const dono = era?.extras?.dono_id
   const quem = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
   l.extras = { ...l.extras, dono_id: dono ?? quem }
 }
 
-/** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
-export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInterno = false): Promise<Aplicado> {
-  const esc = p.sessao.claims.escritorio_id
-  await conferirConversaAnterior(tx, bs, p)
-  const colunas = await colunasDe(tx)
-  // A última escrita de cada (tabela, id) vale; a ordem é a da primeira.
-  const finais = new Map<string, { tabela: NomeTabela; id: string; linha: Registro | null }>()
+type Escrita = { tabela: NomeTabela; id: string; linha: Registro | null }
+
+/** A última escrita de cada (tabela, id) vale; a ordem é a da primeira. */
+function escritasFinais(bs: BancoServidor): Escrita[] {
+  const finais = new Map<string, Escrita>()
   for (const e of bs.escritas) {
     const k = `${e.tabela}\u0000${e.id}`
     if (finais.has(k)) finais.delete(k)
     finais.set(k, e)
   }
-  await conferirCliente(tx, bs, p.sessao.ctx, [...finais.values()])
+  return [...finais.values()]
+}
+
+/** A operação que decide um cartão, quando o pedido é uma delas. */
+const decisaoDe = (p: Pedido) => (p.comando.tipo === 'operacao' && decideCartao(p.comando.operacao) ? p.comando.operacao : null)
+
+/** O que o servidor confere em cada linha, antes de gravar a primeira. `validar_apenas` passa pela mesma conferência. */
+async function conferirEscritas(tx: Tx, bs: BancoServidor, p: Pedido, finais: Escrita[], cartaoInterno = false) {
+  const ctx = p.sessao.ctx
+  await conferirConversaAnterior(tx, bs, p)
+  await conferirCliente(tx, bs, ctx, finais)
+  for (const { tabela, id, linha } of finais) {
+    const antes = bs.antes(tabela, id)
+    if (tabela === 'cartao_aprovacao') {
+      if (linha) protegerCartao(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>, { ctx, decide: decisaoDe(p), interno: cartaoInterno, daAcao: p.aprovacaoId ?? null })
+      else if (antes) throw new ErroApi('IMUTAVEL', { campo: `cartao_aprovacao.${id}`, mensagem: 'O cartão de aprovação não se apaga.' })
+    }
+    if (tabela === 'mensagem_integrante' && linha) conferirMensagem(antes, linha, ctx)
+  }
+}
+
+/** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
+export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInterno = false): Promise<Aplicado> {
+  const esc = p.sessao.claims.escritorio_id
+  const finais = escritasFinais(bs)
+  await conferirEscritas(tx, bs, p, finais, cartaoInterno)
+  const colunas = await colunasDe(tx)
   const r: Aplicado = { linhas: {}, removidas: {}, eventos: [], versao: null }
   const anotar = (t: string, l: Record<string, unknown>) => {
     ;(r.linhas[t] ??= []).push(l)
@@ -277,10 +310,9 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
   }
   const eventos: Registro[] = []
   // O banco também recusa mudar o estado do cartão fora da decisão (gatilho `cartao_so_pela_decisao`).
-  const comCartao = [...finais.values()].some((e) => e.tabela === 'cartao_aprovacao')
-  const decide = p.comando.tipo === 'operacao' && decideCartao(p.comando.operacao) ? p.comando.operacao : null
-  if (comCartao) await tx`select set_config('heild.cartao', ${decide || cartaoInterno ? 'decisao' : 'fechado'}, true)`
-  for (const { tabela, id, linha } of finais.values()) {
+  const comCartao = finais.some((e) => e.tabela === 'cartao_aprovacao')
+  if (comCartao) await tx`select set_config('heild.cartao', ${decisaoDe(p) || cartaoInterno ? 'decisao' : 'fechado'}, true)`
+  for (const { tabela, id, linha } of finais) {
     const antes = bs.antes(tabela, id)
     if (tabela === 'evento') {
       if (antes) throw new ErroApi('IMUTAVEL', { campo: `evento.${id}`, mensagem: 'O registro de eventos é imutável: correção é um evento novo (5.2).' })
@@ -291,15 +323,12 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
     if (!cols) throw new ErroApi('TABELA_SEM_REGRA', { campo: tabela })
     if (!linha) {
       if (!antes) continue
-      if (tabela === 'cartao_aprovacao') throw new ErroApi('IMUTAVEL', { campo: `cartao_aprovacao.${id}`, mensagem: 'O cartão de aprovação não se apaga.' })
       const apagadas = await tx`delete from ${tx(tabela)} where escritorio_id = ${esc} and id = ${id} and versao_linha = ${(antes as unknown as { versao_linha: number }).versao_linha} returning id`
       if (!apagadas.length) throw new ErroApi('VERSAO_DESATUALIZADA', { campo: `${tabela}.${id}`, detalhes: { tabela, id } })
       await tx`insert into remocao (escritorio_id, tabela, id) values (${esc}, ${tabela}, ${id})`
       ;(r.removidas[tabela] ??= []).push(id)
       continue
     }
-    if (tabela === 'cartao_aprovacao') protegerCartao(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>, { ctx: p.sessao.ctx, decide, interno: cartaoInterno, daAcao: p.aprovacaoId ?? null })
-    if (tabela === 'mensagem_integrante') marcarDono(antes, linha, p.sessao.ctx)
     const pronta = prepararLinha(tx, tabela, linha, cols, esc)
     if (!antes) {
       const [nova] = await tx`insert into ${tx(tabela)} ${tx(pronta.valores, pronta.colunas)} returning *`

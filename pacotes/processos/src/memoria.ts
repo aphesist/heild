@@ -10,7 +10,9 @@ import type { PortaEventos } from './eventos.ts'
  * início). Mudar o que vale para todos nasce como proposta: `memoria.propor` cria um cartão para
  * quem gere o setor ou para o Administrador; só a decisão humana grava.
  */
-const decidirMeta = (setor: string): Ferramenta => ({ nome: 'memoria.decidir', modulo: 'agentes', nivel: 'executar', setor, gestao: true })
+// `quem_pede_decide`: a memória é alçada de quem gere o setor. O integrante propõe e o Gestor decide; a que o
+// próprio Gestor escreve ele também aprova (decisão da coordenação, BE-SYNC).
+const decidirMeta = (setor: string): Ferramenta => ({ nome: 'memoria.decidir', modulo: 'agentes', nivel: 'executar', setor, gestao: true, quem_pede_decide: true })
 
 export async function proporMemoria(sql: Sql, eventos: PortaEventos, ctx: ContextoExec, e: { setor: string; chave: string; valor: unknown; motivo: string }) {
   return comEscritorio(sql, ctx.escritorio_id, async (tx) => {
@@ -28,9 +30,9 @@ export async function proporMemoria(sql: Sql, eventos: PortaEventos, ctx: Contex
     const resumo = `Mudar a memória do setor ${e.setor}: "${e.chave}". Motivo: ${e.motivo}`
     const argumentos = { setor: e.setor, chave: e.chave, valor: e.valor }
     const [c] = await tx`
-      insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, argumentos_hash, tipo)
+      insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, argumentos_hash, tipo, extras)
       values (${ctx.escritorio_id}, 'memoria.decidir', ${tx.json(argumentos as never)}, ${resumo}, ${ctx.ator.tipo === 'pessoa' ? 'usuario' : ctx.ator.tipo === 'integrante' ? 'integrante' : 'sistema'},
-        ${ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? ctx.ator.id : null}, ${pode}, 'pendente', ${hashDe(argumentos)}, 'memoria')
+        ${ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? ctx.ator.id : null}, ${pode}, 'pendente', ${hashDe(argumentos)}, 'memoria', ${tx.json({ setor: e.setor })})
       returning id`
     await eventos.gravar(tx, ctx, { nome: 'memoria.propor', ferramenta: 'memoria.propor', nivel: 'rascunhar', resultado: 'aguardando_aprovacao', texto: resumo, setor: e.setor, aprovacao_id: c!.id, resultado_ref: c!.id })
     return { id: c!.id as string, resumo }

@@ -101,6 +101,8 @@ const SESSAO_DO_FINANCEIRO = 'time:i-financeiro'
 /** A conversa da pessoa com o Assistente: a linha da mensagem e a cópia que a tela guarda. */
 const CONVERSA_PARTICULAR = 'assistente:'
 const TELA_PARTICULAR = 's01:assistente:'
+/** O que aconteceu com um cartão (criado, decidido, comentado, cancelado): a frase traz o resumo dele. */
+const EVENTO_DE_CARTAO = /^(cartao_aprovacao|aprovacao)\./
 /** Integrantes que atendem o escritório inteiro. */
 const SETORES_DE_TODOS = new Set(['geral', 'consultor'])
 
@@ -129,9 +131,12 @@ function ferramentasDeLeitura(t: NomeTabela, l: Linha, alvo: Alvo): string[] | '
   const { equipe } = REGRAS_DE_LEITURA[t]
   const daFerramenta = COM_FERRAMENTA.has(t) ? LER_POR_FERRAMENTA.get(String(l.ferramenta)) : undefined
   if (daFerramenta) return daFerramenta
-  if (t === 'cartao_aprovacao') {
+  // O evento do cartão se lê como o cartão: sem setor nem cliente, é do Administrador e de quem agiu.
+  if (t === 'cartao_aprovacao' || (t === 'evento' && EVENTO_DE_CARTAO.test(String(l.nome)))) {
     if (SO_DO_BPO.has(String(l.ferramenta))) return ['bpo.ler']
-    return alvo.setor_id ? ['tarefa.listar'] : alvo.cliente_id ? ['cliente.listar'] : 'administrador'
+    if (alvo.setor_id) return ['tarefa.listar']
+    // Cartão de execução sempre diz o setor: sem ele, a carteira não abre o que o motor preparou.
+    return alvo.cliente_id && !l.execucao_id ? ['cliente.listar'] : 'administrador'
   }
   // O caixa é do escritório ou da empresa do BPO (titular): cada um segue o próprio setor (10, F1).
   if (typeof equipe === 'object') return l.titular_tipo && l.titular_tipo !== 'escritorio' ? ['bpo.ler'] : equipe.ferramentas
@@ -297,6 +302,11 @@ export function projetarLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha 
   // A resposta guardada da decisão leva as linhas que a ação mexeu: é só do servidor.
   if (t === 'cartao_aprovacao' && 'resposta' in l) {
     const { resposta: _doServidor, ...resto } = l
+    return resto as Linha
+  }
+  // O recado ao integrante repete a frase e os valores do cartão, e o item não diz de que setor é: é só do servidor.
+  if (t === 'item_fila' && 'resumo' in l) {
+    const { resumo: _doServidor, ...resto } = l
     return resto as Linha
   }
   if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l)

@@ -43,6 +43,13 @@ export async function operacao(app: FastifyInstance, token: string, comando: Rec
 /** Consulta como superusuário (só para conferir o estado; o caminho do pedido nunca usa isto). */
 export const banco = () => sqlAdmin()
 
+/** Toda tabela do banco: a de `public` pelo nome; a de outro esquema, com ele na frente (menos a fila, que é do pg-boss). */
+export const tabelasDoBanco = async () =>
+  (
+    await sqlAdmin()`select case n.nspname when 'public' then c.relname else n.nspname || '.' || c.relname end as nome from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where c.relkind in ('r', 'p') and not c.relispartition and n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast', 'pgboss') and n.nspname not like 'pg_temp%' order by 1`
+  ).map((t) => String(t.nome))
+
 export async function contarEventos(escritorio: string): Promise<number> {
   const [r] = await sqlAdmin()`select count(*)::int as n from evento where escritorio_id = ${escritorio}`
   return r.n as number

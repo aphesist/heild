@@ -275,7 +275,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
     const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
     const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
     const [c] = await admin`select * from cartao_aprovacao where id = ${ex.cartao_id}`
-    expect(c!.tipo).toBe('nao_consegui')
+    expect(c).toMatchObject({ tipo: 'nao_consegui', extras: { setor: 'contabil' } })
     expect(await contar(admin, 'chamada_modelo', { execucao_id })).toBe(2)
     // Resposta com número é recusada pelo mesmo validador e volta como "não consegui".
     await h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'editar', argumentos_editados: { apontamentos: [] } })
@@ -295,7 +295,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
     expect(ex.erro.codigo).toBe('BOLSA_SEM_SALDO')
     expect(h.fornecedor.chamadas.length).toBe(antes)
     const [c] = await admin`select * from cartao_aprovacao where id = ${ex.cartao_id}`
-    expect(c!.tipo).toBe('orcamento')
+    expect(c).toMatchObject({ tipo: 'orcamento', extras: { setor: 'contabil' } })
     expect(c!.pode_aprovar).toEqual(expect.arrayContaining(['u-admin', 'u-gestora']))
     expect(c!.pode_aprovar).not.toContain('u-ana')
     await admin`update bolsa_setor set saldo_centavos = 500 where escritorio_id = ${s.esc}`

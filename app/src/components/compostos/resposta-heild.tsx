@@ -6,6 +6,7 @@ import { useLoja } from '@/ambiente/loja'
 import { RascunhoComLacunas, textoDoValor, type QualquerValor } from '@/components/kit/valor-editavel'
 import type { CartaoVisual, PedidoRespondido, SuposicaoServidor, TipoDadoResposta } from '@/dados/resposta-heild'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
+import { useTabela } from '@/nucleo/react'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { CartaoChat, type AcoesCartao } from './cartoes-chat'
 
@@ -19,6 +20,8 @@ const ICONES: Partial<Record<TipoDadoResposta, Icon>> = { cliente: BuildingsIcon
 export function RespostaDoServidor({ pedidoId, pedido, acoes }: { pedidoId: string; /** O que a pessoa escreveu (para escolher o setor e pedir de novo). */ pedido?: string; acoes?: AcoesCartao }) {
   const leitura = usePedidoRespondido(pedidoId)
   const r = leitura?.dados?.resposta
+  // A resposta pode chegar antes do cartão dela. Sem a linha, a tela o trataria como cartão da demonstração.
+  const cartaoChegou = useTabela('cartao_aprovacao').some((c) => c.id === r?.acao?.cartao_id)
   if (!r) return leitura?.erro ? <p className="text-muted-foreground text-sm">{leitura.erro}</p> : <p className="text-muted-foreground text-sm" aria-live="polite">Buscando a resposta…</p>
   const destino = leitura.dados!.encaminhado_para
   return (
@@ -30,7 +33,8 @@ export function RespostaDoServidor({ pedidoId, pedido, acoes }: { pedidoId: stri
         <Visual key={i} cartao={c} id={`${pedidoId}-v${i}`} acoes={acoes} />
       ))}
       {/* Com lacunas, preencher é a decisão; o mesmo cartão também está na central de aprovações. */}
-      {r.acao && !r.lacunas.length && <CartaoChat cartao={{ tipo: 'aprovacao', id: r.acao.cartao_id, resumo: r.acao.resumo_humano, argumentos: [], ...(r.acao.expira_em ? { expiraEm: expira(r.acao.expira_em) } : {}) }} acoes={acoes} />}
+      {r.acao && !r.lacunas.length && !cartaoChegou && <p className="text-muted-foreground text-sm" aria-live="polite">Buscando o cartão…</p>}
+      {r.acao && !r.lacunas.length && cartaoChegou && <CartaoChat cartao={{ tipo: 'aprovacao', id: r.acao.cartao_id, resumo: r.acao.resumo_humano, argumentos: [], ...(r.acao.expira_em ? { expiraEm: expira(r.acao.expira_em) } : {}) }} acoes={acoes} />}
       {r.opcoes.length > 0 &&
         (acoes?.onEnviar && pedido ? (
           <CartaoChat cartao={{ tipo: 'escolha', id: `${pedidoId}-opcoes`, pergunta: r.titulo, opcoes: r.opcoes.map((o) => ({ rotulo: o.rotulo, texto: `${pedido} (${o.rotulo})` })) }} acoes={acoes} />

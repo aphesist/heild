@@ -80,7 +80,7 @@ export const REGRAS_DE_LEITURA: Record<NomeTabela, RegraDeLeitura> = {
   evento: r('linha_ou_equipe'), // o das ferramentas do Financeiro segue a aba (`leitura.ts`)
   cartao_aprovacao: r('linha'), // quem decide, pediu ou responde por ele, ou tem o setor ou cliente do cartão (`leitura.ts`)
   notificacao: r('linha_ou_equipe', 'dele'), // a de uma pessoa, só ela
-  item_fila: r('equipe'),
+  item_fila: r('equipe'), // sem o `resumo`, que repete o cartão (`projetarLinha`)
   mensagem_integrante: r('linha'), // a do Assistente, só quem escreveu; a do time, o setor do integrante (`leitura.ts`)
   // Conversas
   lead: r(por('lead.listar')), // só Gestão e Atendimento (04, 10.1)
@@ -187,4 +187,15 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   mcp_codigo: 'MCP aberto: resumo dos códigos de autorização',
   mcp_token: 'MCP aberto: resumo dos tokens',
   mcp_chamada: 'MCP aberto: trilha das chamadas, lida pela gestão dele',
+  // Fora do esquema `public`, que é o único que o executor enxerga: declaradas com o esquema na frente
+  'heild_interno.migracao': 'controle das migrações aplicadas',
+  // Fontes públicas (BE-E8): dado aberto, sem escritório; lido pelas ferramentas de `@heild/conectores-abertos`
+  'fontes.cache': 'fontes: resposta guardada de consulta pública',
+  'fontes.cnpj_versao': 'fontes: versão da base do CNPJ em uso',
+  'fontes.cnpj_carga': 'fontes: carga da base do CNPJ',
+  'fontes.cnpj_empresa': 'fontes: base pública do CNPJ',
+  'fontes.cnpj_estabelecimento': 'fontes: base pública do CNPJ',
+  'fontes.cnpj_simples': 'fontes: base pública do CNPJ',
+  'fontes.cnpj_socio': 'fontes: base pública do CNPJ',
+  'fontes.cnpj_dicionario': 'fontes: base pública do CNPJ',
 }

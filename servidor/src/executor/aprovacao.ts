@@ -128,7 +128,8 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
       : ctxIntegrante && dono
         ? { claims: s.claims, perfil: dono, ctx: ctxIntegrante }
         : null
-  if (!porAlcada && !quemPediu) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Quem pediu (ou o dono do integrante que pediu) não está mais ativo: o cartão não executa.' })
+  // Recusar não executa nada: não exige quem execute.
+  if (aprovar && !porAlcada && !quemPediu) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Quem pediu (ou o dono do integrante que pediu) não está mais ativo: o cartão não executa.' })
   const pedidoDoIntegrante = (comando: ComandoValidado, aprovadas: string[]): Pedido => ({
     sessao: porAlcada && aprovadas.length ? s : (quemPediu ?? s),
     comando,

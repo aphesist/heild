@@ -129,6 +129,9 @@ interface JobPasso {
   tentativa: number
 }
 
+/** De que setor e cliente é o cartão da execução: é o que decide quem o lê (`alvoDoCartao`). */
+const deQuem = (ex: LinhaExecucao) => ({ setor: ex.setor, cliente_id: ex.cliente_id })
+
 const congelar = <T>(o: T): T => {
   if (o && typeof o === 'object' && !Object.isFrozen(o)) {
     Object.freeze(o)
@@ -663,7 +666,7 @@ export class Motor {
         status, expira_em, execucao_id, argumentos_hash, tipo, opcoes, extras)
       values (${ex.escritorio_id}, ${passo.ferramenta}, ${tx.json(parsed.data as never)}, ${resumo},
         ${ex.ator_tipo === 'pessoa' ? 'usuario' : ex.ator_tipo}, ${ex.ator_id}, ${ex.responsavel_id}, ${pode}, 'pendente', ${expira}, ${ex.id},
-        ${hashDe(parsed.data)}, 'aprovacao', null, ${tx.json({ passo: passo.nome, ordem: job.ordem, cartoes: passo.cartoes?.(s) ?? [] } as never)})
+        ${hashDe(parsed.data)}, 'aprovacao', null, ${tx.json({ ...deQuem(ex), passo: passo.nome, ordem: job.ordem, cartoes: passo.cartoes?.(s) ?? [] } as never)})
       returning id`
     await tx`insert into passo_execucao (escritorio_id, execucao_id, ordem, nome, tipo, tentativa, estado, saida)
              values (${ex.escritorio_id}, ${ex.id}, ${job.ordem}, ${passo.nome}, 'aprovacao', ${job.tentativa}, 'aguardando', ${tx.json({ cartao_id: c!.id } as never)})`
@@ -741,7 +744,7 @@ export class Motor {
         status, expira_em, execucao_id, argumentos_hash, tipo, extras)
       values (${ex.escritorio_id}, 'execucao.resolver', ${tx.json({ execucao_id: ex.id, passo: sobre, proposta: ultima ?? null } as never)}, ${resumo},
         ${ex.ator_tipo === 'pessoa' ? 'usuario' : ex.ator_tipo}, ${ex.ator_id}, ${ex.responsavel_id}, ${pode}, 'pendente',
-        ${new Date(Date.now() + 72 * 3_600_000)}, ${ex.id}, ${hashDe({ passo: sobre })}, 'nao_consegui', ${tx.json({ passo: sobre, falhas } as never)})
+        ${new Date(Date.now() + 72 * 3_600_000)}, ${ex.id}, ${hashDe({ passo: sobre })}, 'nao_consegui', ${tx.json({ ...deQuem(ex), passo: sobre, falhas } as never)})
       returning id`
     await tx`update execucao set estado = 'aguardando_cartao', cartao_id = ${c!.id} where id = ${ex.id}`
     await this.acordarIntegrante(tx, ex, 'nao_consegui', { titulo: 'Não consegui: falta uma decisão', dados: { cartao_id: c!.id, falhas: falhas.map((x) => ({ codigo: x.codigo, mensagem: x.mensagem })) } })
@@ -759,9 +762,9 @@ export class Motor {
     }
     const pode = await this.aprovadores(tx, { ...ex, responsavel_id: null }, DECIDE.orcamento(ex.setor))
     const [c] = await tx`
-      insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, execucao_id, argumentos_hash, tipo)
+      insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, execucao_id, argumentos_hash, tipo, extras)
       values (${ex.escritorio_id}, 'execucao.retomar', ${tx.json({ execucao_id: ex.id } as never)}, ${`${p.nome} parou por orçamento: ${e.message} Aprove para continuar depois de ajustar o saldo.`},
-        'sistema', null, ${pode}, 'pendente', ${ex.id}, ${hashDe({ execucao_id: ex.id })}, 'orcamento')
+        'sistema', null, ${pode}, 'pendente', ${ex.id}, ${hashDe({ execucao_id: ex.id })}, 'orcamento', ${tx.json(deQuem(ex) as never)})
       returning id`
     await tx`update execucao set estado = 'parcial', cartao_id = ${c!.id}, erro = ${tx.json({ codigo: e.codigo, mensagem: e.message } as never)} where id = ${ex.id}`
     await this.acordarIntegrante(tx, ex, 'parcial', { titulo: `${p.nome} parou por orçamento`, dados: { codigo: e.codigo, cartao_id: c!.id } })
@@ -772,10 +775,10 @@ export class Motor {
     const pessoas = await pessoasDoSetor(tx, p.setor)
     const [c] = await tx`
       insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, expira_em,
-        execucao_id, argumentos_hash, tipo, opcoes)
+        execucao_id, argumentos_hash, tipo, opcoes, extras)
       values (${ex.escritorio_id}, 'integrante.perguntar_responsavel', ${tx.json({ execucao_id: ex.id } as never)}, ${`Para quem quer rotear esta atividade? (${p.nome})`},
         'integrante', ${ex.integrante_id}, ${pessoas.map((x) => x.id as string)}, 'pendente', ${new Date(Date.now() + 4 * 3_600_000)}, ${ex.id},
-        ${hashDe({ execucao_id: ex.id })}, 'escolha_responsavel', ${tx.json(pessoas.map((x) => ({ usuario_id: x.id, nome: x.nome })) as never)})
+        ${hashDe({ execucao_id: ex.id })}, 'escolha_responsavel', ${tx.json(pessoas.map((x) => ({ usuario_id: x.id, nome: x.nome })) as never)}, ${tx.json(deQuem(ex) as never)})
       returning id`
     await tx`update execucao set cartao_id = ${c!.id} where id = ${ex.id}`
     await enfileirar(this.d.boss, tx, FILAS.expirarCartao, { escritorio_id: ex.escritorio_id, cartao_id: c!.id }, { depois: new Date(Date.now() + 4 * 3_600_000) })

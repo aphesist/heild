@@ -9,6 +9,17 @@ const env = process.env
 const porta = Number(env.HEILD_PG_PORTA ?? 54329)
 const nomeBanco = env.HEILD_PG_BANCO ?? 'heild'
 
+type Ambiente = Record<string, string | undefined>
+const DESTA_MAQUINA = ['localhost', '127.0.0.1', '::1', '[::1]']
+/** `PGHOST` pode ser uma lista, e o que começa com barra é um soquete daqui. */
+const hostDaqui = (h: string) => h.split(',').every((x) => DESTA_MAQUINA.includes(x) || x.startsWith('/'))
+/** O banco configurado está em outra máquina? URL sem host usa o `PGHOST`, como o cliente do Postgres. Endereço que não se entende conta como fora. */
+const bancoFora = (e: Ambiente) => [e.HEILD_PG_URL_API, e.HEILD_PG_URL_ADMIN].some((u) => u !== undefined && !hostDaqui((u ? (URL.parse(u)?.hostname ?? '?') : '') || e.PGHOST || 'localhost'))
+/** A API atende fora desta máquina? Escuta vazia é a rede inteira. */
+const abertaARede = (e: Ambiente) => e.HEILD_API_HOST !== undefined && !DESTA_MAQUINA.includes(e.HEILD_API_HOST)
+/** Fora do ambiente local: API aberta à rede, banco em outra máquina, projeto Supabase ou `NODE_ENV=production`. */
+const foraDoLocal = (e: Ambiente) => abertaARede(e) || bancoFora(e) || !!e.HEILD_SUPABASE_URL || !!e.HEILD_SUPABASE_JWKS_URL || e.NODE_ENV === 'production'
+
 const SEM_PROXY = 'nenhum'
 
 /**
@@ -48,27 +59,25 @@ const SEGREDO_CARTAO_LOCAL = 'segredo-local-dos-cartoes-nao-usar-fora-daqui'
 
 /**
  * A demonstração liga o login por papel e abre a porta genérica, então esquecê-la em produção abriria tudo.
- * Com projeto Supabase ou `NODE_ENV=production`, `HEILD_DEMONSTRACAO` tem de estar escrita (0 ou 1) ou o
- * servidor não sobe. Só o banco local, sem essas duas, assume demonstração.
+ * Fora do ambiente local, `HEILD_DEMONSTRACAO` tem de estar escrita (0 ou 1) ou o servidor não sobe. Só a API
+ * que atende a própria máquina, com o banco nela, assume demonstração.
  */
-export function modoDemonstracao(e: Record<string, string | undefined>): boolean {
+export function modoDemonstracao(e: Ambiente): boolean {
   const v = e.HEILD_DEMONSTRACAO
   if (v === '1' || v === '0') return v === '1'
   if (v) throw new Error(`HEILD_DEMONSTRACAO deve ser 0 ou 1 (veio "${v}").`)
-  if (e.HEILD_SUPABASE_URL || e.HEILD_SUPABASE_JWKS_URL || e.NODE_ENV === 'production') throw new Error('Defina HEILD_DEMONSTRACAO: 0 em produção, 1 só para demonstração. Sem ela o servidor não sobe com projeto Supabase nem com NODE_ENV=production.')
+  if (foraDoLocal(e)) throw new Error('Defina HEILD_DEMONSTRACAO: 0 em produção, 1 só para demonstração. Sem ela o servidor não sobe com a API aberta à rede (HEILD_API_HOST), banco em outra máquina, projeto Supabase ou NODE_ENV=production.')
   return true
 }
 
 /**
  * O segredo do token de demonstração. O valor padrão está no repositório, então qualquer um assinaria um
- * token com ele: fora do ambiente local (banco em outra máquina, projeto Supabase ou `NODE_ENV=production`)
- * o servidor não sobe sem um segredo próprio, de 32 caracteres ou mais.
+ * token com ele: fora do ambiente local o servidor não sobe sem um segredo próprio, de 32 caracteres ou mais.
  */
 export const SEGREDO_LOCAL = 'segredo-local-de-desenvolvimento-nao-usar-fora-daqui'
-export function segredoDoToken(e: Record<string, string | undefined>): string {
-  const foraDaMaquina = [e.HEILD_PG_URL_API, e.HEILD_PG_URL_ADMIN].some((u) => u && !['localhost', '127.0.0.1', '[::1]', ''].includes(URL.parse(u)?.hostname ?? '?'))
+export function segredoDoToken(e: Ambiente): string {
   const s = e.HEILD_SEGREDO_TOKEN || SEGREDO_LOCAL
-  if ((foraDaMaquina || e.HEILD_SUPABASE_URL || e.HEILD_SUPABASE_JWKS_URL || e.NODE_ENV === 'production') && (s === SEGREDO_LOCAL || s.length < 32))
+  if (foraDoLocal(e) && (s === SEGREDO_LOCAL || s.length < 32))
     throw new Error('Defina HEILD_SEGREDO_TOKEN (32 caracteres ou mais, sorteado): fora do ambiente local o servidor não usa o segredo padrão, que está no repositório.')
   return s
 }

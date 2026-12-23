@@ -57,9 +57,9 @@ describe('aprovar executa o comando guardado', () => {
     expect(c).toMatchObject({ status: 'aprovado', decidido_por: 'u1' })
     expect(c.resposta).toBeTruthy()
     // Os eventos (da mensagem e da decisão) levam o cartão; o da mensagem tem o integrante como ator.
-    const eventos = await banco()`select ator_tipo, ator_id, resultado, ferramenta from evento where escritorio_id = 'esc-andrade' and aprovacao_id = ${id} order by seq`
+    const eventos = await banco()`select nome, ator_tipo, ator_id, resultado, ferramenta from evento where escritorio_id = 'esc-andrade' and aprovacao_id = ${id} order by seq`
     expect(eventos.some((e) => e.ator_tipo === 'integrante' && e.ator_id === 'i-atendimento')).toBe(true)
-    expect(eventos.some((e) => e.ator_tipo === 'pessoa' && e.ator_id === 'u1' && e.resultado === 'aprovado' && e.ferramenta === 'aprovacao.decidir')).toBe(true)
+    expect(eventos.some((e) => e.ator_tipo === 'pessoa' && e.ator_id === 'u1' && e.resultado === 'aprovado' && e.nome === 'aprovacao.decidir' && e.ferramenta === c.ferramenta)).toBe(true)
     // Duplo clique (outra chave de idempotência): a mesma resposta, sem mandar de novo.
     const de_novo = await decidir(adm, { cartao_id: id, decisao: 'aprovado' })
     expect(de_novo.status).toBe(200)
@@ -101,8 +101,8 @@ describe('editar antes de aprovar (argumentos_editados)', () => {
     expect(await mensagensCom(original)).toBe(0)
     const c = await cartao(id)
     expect(c).toMatchObject({ status: 'editado_e_aprovado', argumentos_editados: { corpo: corrigido } })
-    const [ev] = await banco()`select nome, argumentos_resumo, texto from evento where escritorio_id = 'esc-andrade' and aprovacao_id = ${id} and ferramenta = 'aprovacao.decidir'`
-    expect(ev.nome).toBe('aprovacao.decidir')
+    const [ev] = await banco()`select ferramenta, argumentos_resumo, texto from evento where escritorio_id = 'esc-andrade' and aprovacao_id = ${id} and nome = 'aprovacao.decidir'`
+    expect(ev.ferramenta).toBe(c.ferramenta)
     expect(ev.argumentos_resumo).toMatchObject({ diferenca: { corpo: { de: original, para: corrigido } } })
     expect(ev.texto).toMatch(/aprovou com alterações \(corpo\)/)
   })
@@ -187,6 +187,17 @@ describe('cartão que não existe ou já foi decidido (BE-E6, PR #67)', () => {
     return c
   }
   const cartaoDe = async (id: string) => (await banco()`select status, decidido_por from cartao_aprovacao where id = ${id}`)[0]
+
+  it('cartão de integrante copiado como se uma pessoa tivesse pedido não executa', async () => {
+    const id = await pedir('Pedido entre pessoas.')
+    await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras)
+      select escritorio_id, 'ca-de-pessoa', ferramenta, argumentos, argumentos_hash, resumo_humano, 'usuario', 'u2', pode_aprovar, 'pendente', extras from cartao_aprovacao where escritorio_id = 'esc-andrade' and id = ${id}`
+    const r = await decidir(adm, { cartao_id: 'ca-de-pessoa', decisao: 'aprovado' })
+    expect([r.status, r.corpo.codigo]).toEqual([422, 'REGRA_DE_NEGOCIO'])
+    expect(r.corpo.mensagem).toMatch(/não confere com a assinatura/)
+    expect((await cartao('ca-de-pessoa')).status).toBe('pendente')
+    expect(await mensagensCom('Pedido entre pessoas.')).toBe(0)
+  })
 
   it('id que não existe: NAO_ENCONTRADO, nada criado, nenhum evento de decisão', async () => {
     const antes = await retrato()

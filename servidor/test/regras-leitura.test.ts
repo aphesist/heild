@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import { FIN, nomesTabelas, podeLerLinha, REGRAS_DE_LEITURA, TABELAS_DO_SERVIDOR, type EscopoLeitura, type NomeTabela, type Perfil } from '@heild/dominio'
 import { ferramentas } from '@/nucleo/permissoes/ferramentas'
-import { banco } from './ajuda.ts'
+import { banco, tabelasDoBanco } from './ajuda.ts'
 
 /**
  * Nenhuma tabela nasce aberta (BE-SYNC): toda tabela do banco tem a leitura declarada em
@@ -9,8 +9,6 @@ import { banco } from './ajuda.ts'
  * em `REGRAS_DE_LEITURA` (a tela recebe) ou em `TABELAS_DO_SERVIDOR` (só ferramenta própria lê).
  */
 
-const doBanco = async () =>
-  (await banco()`select relname from pg_class where relkind in ('r', 'p') and not relispartition and relnamespace = 'public'::regnamespace order by 1`).map((t) => String(t.relname))
 afterAll(async () => {
   await banco().end({ timeout: 1 }).catch(() => {})
 })
@@ -22,7 +20,7 @@ const pessoa = (p: Perfil): EscopoLeitura => ({ ctx: { ator: { tipo: 'pessoa', p
 
 describe('toda tabela tem a leitura declarada', () => {
   it('as do banco: na regra da tela ou na lista do servidor, nunca nas duas', async () => {
-    const tabelas = await doBanco()
+    const tabelas = await tabelasDoBanco()
     expect(tabelas.length).toBeGreaterThan(80)
     const semRegra = tabelas.filter((t) => !(t in REGRAS_DE_LEITURA) && !(t in TABELAS_DO_SERVIDOR))
     expect(semRegra, 'tabela sem leitura declarada: veja app/src/nucleo/permissoes/regras-leitura.ts').toEqual([])
@@ -30,7 +28,7 @@ describe('toda tabela tem a leitura declarada', () => {
   })
 
   it('as declaradas existem (nome errado também é falta de regra), e o modelo inteiro está na regra', async () => {
-    const tabelas = new Set(await doBanco())
+    const tabelas = new Set(await tabelasDoBanco())
     expect(Object.keys(REGRAS_DE_LEITURA).filter((t) => !tabelas.has(t))).toEqual([])
     expect(Object.keys(TABELAS_DO_SERVIDOR).filter((t) => !tabelas.has(t))).toEqual([])
     expect(Object.keys(REGRAS_DE_LEITURA).sort()).toEqual([...nomesTabelas].sort())

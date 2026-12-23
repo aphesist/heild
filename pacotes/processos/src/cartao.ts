@@ -6,13 +6,21 @@ import type { PortaEventos } from './eventos.ts'
 /**
  * O estado do cartão de aprovação só muda numa escrita marcada (`heild.cartao = 'decisao'`): o gatilho
  * `cartao_so_pela_decisao` recusa todo o resto. Quem decide, expira ou cancela em SQL próprio passa por
- * aqui. A marca volta ao que era assim que a escrita termina.
+ * aqui. A marca volta ao que era assim que a escrita termina, também quando ela falha.
  */
 export async function naDecisaoDoCartao<T>(tx: Tx, escrever: () => Promise<T>): Promise<T> {
   const [antes] = await tx`select coalesce(current_setting('heild.cartao', true), '') as marca`
   await tx`select set_config('heild.cartao', 'decisao', true)`
-  const r = await escrever()
-  await tx`select set_config('heild.cartao', ${String(antes!.marca)}, true)`
+  const voltar = () => tx`select set_config('heild.cartao', ${String(antes!.marca)}, true)`
+  let r: T
+  try {
+    r = await escrever()
+  } catch (e) {
+    // Se o erro foi do banco, a transação já não aceita comando e a marca some com ela.
+    await voltar().catch(() => {})
+    throw e
+  }
+  await voltar()
   return r
 }
 

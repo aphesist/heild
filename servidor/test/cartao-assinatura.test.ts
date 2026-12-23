@@ -171,7 +171,9 @@ describe('cartão forjado', () => {
     const { alcada: _, ...argumentos } = semAlcada.argumentos as Record<string, unknown>
     await plantar({ ...semAlcada, argumentos, argumentos_hash: assinarCartao(E, { ...semAlcada, argumentos }) })
     recusado(await decidir('pessoas-sem-alcada', adm), 'REGRA_DE_NEGOCIO', 'sem alçada')
-    await encerrar('pessoas-u4', 'pessoas-sem-alcada')
+    // Recusar não precisa de quem execute.
+    expect((await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: 'pessoas-sem-alcada', decisao: 'recusado' })).status).toBe(200)
+    await encerrar('pessoas-u4')
   })
 
   it('fora da demonstração, a API não sobe sem um segredo próprio e longo', () => {

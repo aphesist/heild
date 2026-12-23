@@ -18,6 +18,7 @@ Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até 6a77dce
 - **`nucleo/semente/cenario.ts`:** o UI Lab lê `entidades.ts` como texto com `?raw`, que só o Vite entende. O worker importa a semente em Node e não subia. Agora é `import.meta.glob`, vazio fora do Vite.
 - **`kit/valor-editavel`:** tipos que o servidor passou a alcançar moravam em arquivo de tela. Foram para `tipos.ts`.
 - **`components/widgets/grade.tsx`:** ao remedir os widgets, a grade zerava a rolagem de dentro deles: a lista que a pessoa rolou voltava ao topo, e um menu aberto saía da tela. No modo `api`, onde dado novo chega o tempo todo, o s02 caía em cerca de uma rodada a cada três sob carga. A rolagem agora é guardada e devolvida, com checagem no s02. **O mesmo defeito está no `wireframe`** (commit "Widget: a rolagem de dentro fica onde estava").
+- **Resposta do integrante antes do cartão (achado desta rodada):** no modo `api`, a bolha podia mostrar "Aprovar" antes de a linha do cartão chegar. O clique ia para o caminho da demonstração e o servidor recusava. Agora a bolha espera o cartão (`resposta-heild.tsx`).
 - **Convite da semente (`cv-carla`) com data fixa, já vencida:** a s09 falhava nos dois modos. A validade passou a ser relativa a hoje. **O mesmo defeito está no `wireframe`** e precisa ser corrigido lá.
 
 ### Migração que veio junto
@@ -126,7 +127,7 @@ E do que é dele, só o que é para ele (`projetarParaOCliente`):
 | --- | --- | --- |
 | `escritorio`, `assinatura`, `setor`, `usuario`, `integrante` | toda a equipe; o cliente recebe para montar a tela (da conta, só nome e papel) | decisão de 15/11/2026 |
 | `vinculo_setor`, `excecao_tela`, `carteira_cliente`, `convite` | toda a equipe | idem |
-| `pessoa`, `identidade`, `registro_tela` (demais), `item_fila` | toda a equipe | |
+| `pessoa`, `identidade`, `registro_tela` (demais), `item_fila` | toda a equipe | `item_fila` vai sem o `resumo`: ele repete a frase e os valores do cartão, e o item não diz de que setor é. A leitura por setor e cliente fica para a segunda leva |
 | `cliente`, `versao_perfil` | carteira | |
 | `obrigacao` | setor da linha; sem setor, toda a equipe | |
 | `documento`, `registro_entrega` | `documento.listar`: só a carteira | documento de folha chega ao Membro do Fiscal com o cliente: a decidir com a BE-E2 |
@@ -142,6 +143,7 @@ E do que é dele, só o que é para ele (`projetarParaOCliente`):
 
 - **A tela recebe** (está em `Tabelas`): uma linha em `REGRAS_DE_LEITURA`, `tabela: r(quem, cliente)`. Sem ela o typecheck falha.
 - **Só o servidor lê** (criada em SQL): uma linha em `TABELAS_DO_SERVIDOR`, com o motivo, num bloco da trilha. Ela não pode avisar mudança pelo SSE.
+- **Em outro esquema** (as oito de `fontes`, da BE-E8): o executor só enxerga o `public`, então elas não sincronizam nem aceitam escrita por construção. Mesmo assim são declaradas em `TABELAS_DO_SERVIDOR`, com o esquema na frente (`'fontes.cache'`), e o teste cobra as novas. Só a fila (`pgboss`) fica fora: quem cria as tabelas dela é a biblioteca.
 - `servidor/test/regras-leitura.test.ts` percorre todas as tabelas do banco e falha com o nome da que não foi declarada (provado com uma migração temporária). As trilhas BE-E2, BE-E4A, BE-E6, BE-E7A e BE-E7B foram avisadas: as tabelas delas ainda não estão declaradas, então o teste falha no merge até declararem.
 
 ### Testes
@@ -170,8 +172,9 @@ Toda decisão confere quem pode (`app/src/nucleo/permissoes/decisao.ts`), guarde
 
 - **Com `pode_aprovar`, vale a lista:** a conta, `administrador` ou `gestor:<setor>`. O nome só vale para a pessoa do cliente, num cartão do cliente dela (o lote do BPO). Nem o Administrador decide por fora da lista.
 - **Sem lista,** vale a autorização no alvo do cartão: papel, setor e carteira. Sem setor e sem cliente, só o Administrador.
-- **Quem pediu não decide o próprio pedido,** com lista ou sem. Exceções: a ferramenta que declarar `quem_pede_decide` e a proposta de um assistente de fora (`extras.mcp_aberto`, da BE-MCP), que a pessoa só confirma. Nenhuma ferramenta declara hoje.
-- **O motor (B2) tem regra própria:** quem iniciou o procedimento decide se estiver em `pode_aprovar`. É o desenho da B2 e não mudei; a decidir com a coordenação.
+- **Quem pediu não decide o próprio pedido,** com lista ou sem. Exceções: a ferramenta que declarar `quem_pede_decide` e a proposta de um assistente de fora (`extras.mcp_aberto`, da BE-MCP), que a pessoa só confirma. Vale para o pedido feito **por pessoa, em nome próprio**.
+- **No motor, quem iniciou o procedimento pode decidir** (decisão da coordenação). Não é autoaprovação: o integrante prepara e pede, a pessoa responsável aprova. Exigir outra pessoa é exceção do procedimento, num campo do passo de aprovação (por exemplo `exige_outra_pessoa`). Nenhum procedimento usa hoje e o campo ainda não existe.
+- **Memória do setor:** o integrante propõe e o Gestor decide. A que o próprio Gestor escreve ele também aprova, porque é a alçada dele: `memoria.decidir` declara `quem_pede_decide`.
 - Corrigir ou comentar o cartão segue a mesma regra, mais quem o pediu e quem o decidiu, seja a sessão de pessoa, de integrante ou de cliente.
 - Exceção, só na demonstração: o cartão simulado que nasce na decisão e não diz o setor continua aceito, porque a tela não manda o setor.
 - `imutabilidade.test.ts` usava o Administrador recusando um lote que é do cliente. Isso agora é negado, e o teste passou a usar um cartão dele.
@@ -219,7 +222,7 @@ As **16 transações diretas** (comando `linhas`) também param fora da demonstr
 
 As revisões do #58 e a BE-MCP mostraram, pela API, que o comando `linhas` reescrevia qualquer cartão: quem decide, o hash, o estado e o nome de quem decidiu. Dava até para criar um cartão já com comando e hash e mandar executar. Isso está fechado também na demonstração, em `servidor/src/executor/cartao.ts`, que roda no ponto de gravação:
 
-- Quem pediu, a ferramenta, o dono, o hash, a execução, o tipo e a lista de quem decide não mudam depois de criado. Exceção, só na demonstração: a lista do lote do BPO, à qual a tela junta o substituto do cliente (S08c), e só pela pessoa daquele cliente. Fora dela, o substituto entra por ferramenta tipada do BPO (encaixe para a onda do BPO).
+- Quem pediu, a ferramenta, o dono, o hash, a execução, o tipo e a lista de quem decide não mudam depois de criado. Exceção, só na demonstração: a lista do lote do BPO, à qual a **equipe do BPO** junta o substituto do cliente (S08c), que aprova no app dele. A lista só cresce, com o lote pendente, e nem o cliente nem um integrante mexe nela. Fora da demonstração, o substituto entra por ferramenta tipada do BPO (encaixe para a onda do BPO).
 - O estado e o nome de quem decidiu só mudam pela decisão, e o nome é o da sessão. Cartão expirado, cancelado ou vencido não se decide, guarde ação ou não. (O prazo vencido só é conferido fora da demonstração: a semente tem datas fixas.)
 - A operação do lote decide **só o cartão daquele lote**, na empresa da sessão, com o nome dela e se o cartão a nomeia.
 - **Editar e aprovar é uma chamada só** de `aprovacao.decidir`, com `argumentos_editados`. Sem dizer o que mudou, ou recusando com correção, a resposta é 400. No cartão do executor o servidor valida os argumentos novos e executa o editado; no simples guarda a edição à parte. O pedido original fica como estava. A tela de tarefas mandava a edição numa escrita antes da decisão, e isso não funcionaria fora da demonstração: agora manda junto, no cartão da tarefa e no do trabalho preparado (que descartava a correção).
@@ -228,6 +231,7 @@ As revisões do #58 e a BE-MCP mostraram, pela API, que o comando `linhas` reesc
 - Fora da demonstração, todo cartão nasce no servidor e, sem decisão, só o comentário muda.
 - **O banco repete a regra** (migração `20261222090000_sync_cartao.sql`), com o padrão fechado: quem decide, expira ou cancela marca a escrita, e sem a marca nada disso passa. Congela também resumo, opções, prazo e lista no cartão que guarda ação. A exclusão só passa na restauração da demonstração, feita pelo dono da tabela.
 - **Quem escreve decisão de cartão em SQL próprio usa `naDecisaoDoCartao(tx, ...)`**, de `@heild/processos`. O motor, a memória e o executor já usam.
+- **O que aconteceu com o cartão se lê como o cartão.** O evento de criar, decidir, comentar e cancelar leva a ferramenta, o setor e o cliente dele. Antes saía sem alvo, e toda a equipe lia no histórico o resumo e a diferença de um cartão que não recebia. Sem setor nem cliente, o evento é do Administrador e de quem agiu.
 - **Cancelar um cartão** cujo motivo deixou de existir: `cancelarCartao(tx, eventos, ctx, { cartao_id, motivo })`, do mesmo lugar (pedido da BE-E7B). Só o sistema ou quem pediu, com motivo; o cartão fica como `cancelado` e entra na trilha. O de execução não se cancela por ali.
 
 **Aplicar na nuvem:** é da coordenação, e só no HEILD-BACKEND. No HEILD-PROD a demonstração grava cartão já decidido direto no banco, e o gatilho recusaria.
@@ -236,19 +240,71 @@ O aviso só é lido pela pessoa da sessão, e só se for dela. Ninguém apaga o 
 
 Quem somar decisão de cartão por outra operação acrescenta o nome dela em `DECIDEM`, em `cartao.ts` (as `arquivos.pagamentoLote*` da BE-E2). A assinatura do hash com segredo do servidor e a conferência na decisão ficam no #58, da BE-MCP.
 
-Testes: `servidor/test/cartao-e-aviso.test.ts`, 16 casos, que conferem o código da recusa e não só o status, com Colaborador, pessoa do cliente e integrante; e `cartao-forjado.test.ts`, a reprodução da BE-MCP, que falha no `backend` 229ca67 e passa aqui.
+Testes: `servidor/test/cartao-e-aviso.test.ts`, 17 casos, que conferem o código da recusa e não só o status, com Colaborador, pessoa do cliente e integrante; e `cartao-forjado.test.ts`, a reprodução da BE-MCP, que falha no `backend` 229ca67 e passa aqui.
+
+### Como nasce um cartão de dentro de uma ferramenta
+
+**Todo cartão diz o setor, e o cliente quando houver.** É isso que decide quem o lê: com cliente e sem setor, ele cai na carteira e chega a colaborador de outro setor.
+
+1. **Ferramenta tipada do executor.** Não crie o cartão: declare a regra no catálogo (`irreversivel` ou `exige_aprovacao`) e o `alvo` no repositório (`{ setor_id, cliente_id }`). Quando um integrante a chama, `autorizar` pede aprovação e o executor chama `pedirAprovacao`, que grava o cartão com o comando, o hash, as versões lidas e o alvo, e responde 202. A pessoa decide por `aprovacao.decidir`, que executa o comando guardado.
+
+   ```ts
+   // catálogo
+   f('conversa.responder', 'crm', 'executar', 'alvo', { irreversivel: true, exige_aprovacao: 'se_integrante' })
+   // repositório
+   regras({ tabela: 'conversa', alvo: (r) => ({ setor_id: r.setor_id, cliente_id: r.cliente_id }), ... })
+   ```
+
+2. **De um worker, com ferramenta do executor.** O mesmo caminho: chame `executar` com o contexto do integrante, montado por `contextoDoIntegrante(tx, integrante_id, dono)`. O 202 traz o `cartao_id`. Não chame `pedirAprovacao` solto, porque ele depende do que a operação leu.
+
+   ```ts
+   const r = await executar(sql, { sessao: { claims, perfil: dono, ctx }, comando, chave, validarApenas: false, rotulo: 'conversa.responder', confiavel: true, entradaOriginal: entrada })
+   if (r.status === 202) (r.corpo as { cartao_id: string }).cartao_id
+   ```
+
+3. **De um pacote com decisão própria** (motor, memória, CRM, Financeiro), em SQL: `pendente`, sem `decidido_*`, com `argumentos_hash` e `extras: { setor, cliente_id }`. A decisão vai dentro de `naDecisaoDoCartao`. O evento leva o setor, o cliente e a ferramenta do cartão.
+
+Uma operação que grava cartão por dentro do repositório (`bpo.lotes.montarEEnviar`) responde `USE_FERRAMENTA_TIPADA` fora da demonstração. É o esperado: ela precisa virar um dos três casos.
+
+**Cartão com ação pedido por uma pessoa ainda não executa.** `aprovacao.decidir` só executa em nome de um integrante, e agora responde isso (antes dizia que o integrante não estava mais ativo). Para a alçada entre pessoas da BE-E7B encaixar, faltam três coisas:
+
+- `pedirAprovacao` gravar `pedido_por_tipo: 'usuario'`, quem pediu e a lista de quem aprova. Hoje ele grava sempre como integrante e só põe o dono na lista;
+- `decidir`, em `aprovacao.ts`, montar o contexto de quem pediu com o perfil de agora, no lugar do contexto do integrante;
+- recusar sem exigir quem execute.
+
+Quem pediu não decide: isso já vale para esse cartão.
+
+### Migrações: quais vão para onde
+
+| Migração | HEILD-BACKEND | HEILD-PROD | Por quê |
+| --- | --- | --- | --- |
+| `20261115180000_s06b_lancamento_manual` | falta aplicar | é do `wireframe`: conferir com ele | veio com o merge |
+| `20261222090000_sync_cartao` | falta aplicar | **nunca** | no PROD a demonstração grava cartão já decidido direto no banco |
+| `20261222120000_e4b_agente`, `20261222170000_abertos_fontes` | faltam aplicar | não | são do agente local e das fontes públicas, que só o servidor usa |
+
+Nada se aplica na nuvem sem a autorização do dono. A `20261222090000` foi editada no lugar durante este PR: ela nunca entrou no `backend`, e só bancos locais descartáveis, recriados a cada rodada, tiveram a versão antiga. Depois do merge, mudança nela é migração nova.
 
 ### A pessoa do cliente só mexe no que é dela
 
-Ela mudava a tarefa de outro cliente e recebia a linha de volta. Agora a autorização recusa o alvo de outra empresa e, no ponto de gravação (`servidor/src/executor/cliente.ts`), o servidor confere cada linha como estava e como fica, e o registro a que ela se liga (a conversa da mensagem, o lote da conta). A resposta só leva as linhas que ela pode ler.
+Ela mudava a tarefa de outro cliente e recebia a linha de volta. Agora a autorização recusa o alvo de outra empresa e, no ponto de gravação (`servidor/src/executor/cliente.ts`), o servidor confere cada linha como estava e como fica, e o registro a que ela se liga (a conversa da mensagem, o lote da conta, a tarefa principal). A linha nova de tabela que diz o cliente leva o dela: a ligação só responde pela que não diz, como a mensagem. A resposta só leva as linhas que ela pode ler.
+
+- O trabalho interno sobre a empresa dela, que ela não lê, ela também não muda. Ela conclui só a tarefa que está aguardando o cliente, e `tarefa.iniciar` saiu do app do cliente (a tela nunca usou).
+- Registro novo tem de dizer que é da empresa dela.
+- `validar_apenas` passa pela mesma conferência, a do cliente e a do cartão: antes respondia "validado" para o que seria recusado.
+
+A mensagem com um integrante não muda de conversa, e a do Assistente só o dono altera: trocar a chave abria a conversa particular de outra pessoa. Na demonstração, a do time de outro setor ainda se altera pela porta genérica, porque o motor simulado escreve nela em nome da pessoa da sessão. Fora dela, nenhuma porta escreve nessa tabela.
 
 O nome da pessoa vai no token: na demonstração a tela passou a mandá-lo, porque é ele que está na lista do lote.
 
-Testes: `servidor/test/cliente-e-sigilo.test.ts`, 9 casos.
+Testes: `servidor/test/cliente-e-sigilo.test.ts`, 13 casos.
 
 ### Segredo do token
 
-Com projeto Supabase, `NODE_ENV=production` ou banco em outra máquina, o servidor não sobe sem `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais: o padrão está no repositório e qualquer um assinaria um token com ele. `backend-nuvem.yml` passou a sortear um por execução. **Quem publica a API precisa definir a variável.**
+Com projeto Supabase, `NODE_ENV=production`, banco em outra máquina ou a API aberta à rede (`HEILD_API_HOST` diferente de `127.0.0.1`, `localhost` e `::1`), o servidor não sobe sem `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais: o padrão está no repositório e qualquer um assinaria um token com ele. `backend-nuvem.yml` passou a sortear um por execução. **Quem publica a API precisa definir a variável.**
+
+A mesma conta vale para `HEILD_DEMONSTRACAO`: nesses casos o servidor não sobe sem ela escrita, nem no servidor único, com o Postgres na mesma máquina. Na URL do banco sem host vale o `PGHOST`. Antes, esquecê-la abria o login sem senha. O modo ligado aparece no registro mesmo com `HEILD_LOGS=warn`.
+
+As duas travas são do servidor. `aplicar-projeto`, que aplica migração na nuvem, continua pedindo só a conexão do projeto (`servidor/src/banco/conexao.ts`).
 
 ### Classe na sincronização
 
@@ -265,7 +321,7 @@ Testes: `servidor/test/porta-generica.test.ts`, 10 casos. Um percorre todas as t
 - Na demonstração, `cartao.criar` ainda aceita `pode_aprovar` e `pedido_por_*` de quem chama: são os cartões simulados da tela, que não guardam ação. Fora dela é recusado.
 - Na demonstração, `notificacao.criar` publica aviso para qualquer pessoa (é assim que a tela avisa). A ferramenta é tipada, mas não confere quem publica.
 - `motor.ts` não confere `ex.cartao_id = c.id` ao decidir `orcamento` e `escolha_responsavel`. Com `execucao_id` imutável não há como desviar, mas a conferência cabe à trilha do motor.
-- `HEILD_DEMONSTRACAO` tem de estar escrita (`0` ou `1`) quando há projeto Supabase ou `NODE_ENV=production`: sem ela o servidor não sobe. Só o banco local assume demonstração. A linha de partida diz o modo. Teste em `servidor/test/config.test.ts`.
+- `HEILD_DEMONSTRACAO` tem de estar escrita (`0` ou `1`) quando a API atende a rede ou há banco em outra máquina, projeto Supabase ou `NODE_ENV=production`: sem ela o servidor não sobe. Só a própria máquina assume demonstração. A linha de partida diz o modo. Teste em `servidor/test/config.test.ts`.
 
 ## 7. O que falta: a segunda leva da revisão independente
 
@@ -275,7 +331,24 @@ Vem no PR seguinte, neste branch. **Precisa estar fechada antes de qualquer sess
 2. O delta e o SSE entregam o id do que a pessoa não pode ler. Hoje um teste de `sigilo-leitura` afirma esse comportamento e vai mudar junto.
 3. O recorte de colunas do cliente vira lista do que vai, em toda tabela, com a BE-E2 dentro de `projetarLinha`. Hoje ainda saem `cobranca.motivo`, `regua_pausa_motivo`, `contrato_honorarios.encerrado_motivo`, rascunhos e documento não visível.
 4. Quem perde setor, carteira ou exceção continua com os dados no navegador até recarregar.
-5. `restaurar_demonstracao()` chamável por `authenticated`; `tela.lembrar` e `tela.esquecer` sem autorização; `notificacao.criar` aceita do cliente um aviso `sistema`; `versao_perfil.honorario` chega a quem tem a carteira.
+5. `tela.lembrar` e `tela.esquecer` sem autorização; `notificacao.criar` aceita do cliente um aviso `sistema`; `versao_perfil.honorario` chega a quem tem a carteira.
+6. **`heild.em_restauracao()`**, no lugar da marca `heild.restaurando`: qualquer SQL com o papel da API liga a marca e passa pelos gatilhos de "nada se apaga". A função só diz sim ao dono do banco. **As trilhas usam a função, nunca a marca crua.** São 48 usos em 7 migrações.
+7. **`restaurar_demonstracao()`** recusa no banco fora da demonstração, por uma marca que só o dono grava, e deixa de ser chamável por `authenticated`.
+8. Cartão já decidido: com a marca ainda dá para trocar argumentos, hash, `resposta` e `argumentos_editados`, e `extras` muda até sem ela. O cartão simulado do chat grava `argumentos` antes de decidir.
+9. Nomes repetidos no catálogo (`conta_pagar.capturar`, `conta_pagar.cancelar`, `conciliacao.confirmar`, do escritório e do BPO): a regra por titular, com teste dos dois.
+10. `execucao.obter` devolve o custo a quem não vê custo. Tabela interna só com a visão compacta.
+11. O preparo dos testes de B2 e B3 apaga um banco de nome fixo: adotar o nome sorteado da BE-E2 (#68).
+12. Tela: `bpo.lotes.recusar` e `expirar` alcançam conta que já está em outro lote (achado da BE-E2). A linha `ausente` do Timesheet, sem o motivo, não pode ser descartada no navegador (BE-E7A).
+13. O cliente muda qualquer campo da tarefa que ele lê, inclusive o prazo legal do próprio pedido. A tela não usa.
+14. `notificacao`: a pessoa do cliente só lê a de tipo `pessoa` com o `cliente_id` dela (já vale; falta o teste próprio). Duas pessoas da mesma empresa ainda leriam o aviso uma da outra: a sessão do cliente precisa trazer o `pessoa_id`. `todos` é a equipe inteira e não abre para o cliente.
+15. `item_fila` lido pelo setor e pelo cliente da execução ou do cartão, no lugar de toda a equipe sem o `resumo`.
+16. Na demonstração, a mensagem do time de outro setor se altera pela porta genérica, e a tela regrava o resumo do cartão num evento solto (`agente-s02.ts`, `loja.tsx`): mandar setor e cliente no `registrar`.
+17. O cartão de `conversa.responder` nasce sem alvo (só o Administrador e o dono o veem), e o evento `mensagem.criar` sai sem alvo com o começo do corpo. A alinhar com a BE-E6.
+18. A bolha fica em "Buscando o cartão…" para sempre se o cartão não chega: limite de tempo e texto final.
+19. `pessoa.criar` está exposta ao cliente e é sempre recusada: tirar a exposição ou declarar. `NODE_ENV=prod` não conta como produção.
+20. O teste "a tabela interna… por nenhum outro caminho" aceita qualquer 4xx na escrita e só confere `dispositivo_agente` na leitura por ferramenta.
+
+A edição guardada à parte no motor é da BE-MCP, no #58.
 
 ## 8. Desvios e propostas (para a coordenação)
 
@@ -288,14 +361,14 @@ Vem no PR seguinte, neste branch. **Precisa estar fechada antes de qualquer sess
 
 ### Resultado dos testes
 
-Contra o Postgres local, na árvore do PR:
+Contra o Postgres local. Depois do último commit de correção (`item_fila`, linha nova do cliente e API aberta à rede) repeti o servidor, a B2 e 8 dos 18 scripts no modo `api` (369 checagens, 0 falhas); os outros números são da árvore anterior a ele:
 
 | Conjunto | Resultado | Referência da B5 |
 | --- | --- | --- |
 | Tela, modo `api` | 18 de 18 scripts, 868 checagens, 0 falhas | s01 a s10 inteiros |
 | Tela, modo local | 17 de 17 scripts, 812 checagens, 0 falhas | |
 | `qa-edicao.cjs` | 198 casos, 0 falhas | |
-| Servidor | 242 passaram, 2 pulados (precisam da nuvem) | 146 |
+| Servidor | 249 passaram, 2 pulados (precisam da nuvem) | 146 |
 | B2 / B3 | 38 / 78 | 38 / 78 |
 | Agente local (`test:e4b`) | 22 passaram, 1 pulado | veio com o #62 |
 | Fontes públicas (`test:abertos`) | 80 | veio com o #59 |
@@ -310,8 +383,9 @@ Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s
 - `servidor/src/app.ts`: o cartão que guarda uma ação só se decide pela ferramenta; a porta genérica confere a declaração.
 - `servidor/src/executor/porta-generica.ts` (novo), `linhas.ts` e `config.ts`: a porta fechada.
 - `servidor/src/executor/cartao.ts` e `cliente.ts` (novos): a regra única do cartão e a do cliente, chamadas por `aplicar`.
+- `servidor/src/banco/conexao.ts` (novo): a opção de conexão de `migrar.ts`, para `aplicar-projeto` não depender da configuração da API.
 - `servidor/src/executor/aprovacao.ts`: a edição obrigatória, a marca da decisão e a resposta projetada.
-- `pacotes/processos` (da B2): `src/cartao.ts` (novo); `motor.ts` e `memoria.ts` marcam a decisão e recusam edição sem argumentos.
+- `pacotes/processos` (da B2): `src/cartao.ts` (novo); `motor.ts` e `memoria.ts` marcam a decisão, recusam edição sem argumentos e gravam o setor e o cliente no cartão.
 - `pacotes/dominio`: `aprovacao.decidir` leva a edição; código `SERVICO_INDISPONIVEL`.
 - `pacotes/processos/testes/ecd.test.ts` e `pacotes/integrantes/testes/decisoes.test.ts`: escreviam decisão por SQL sem a marca. O que conferem é o mesmo.
 - `.github/workflows/backend-nuvem.yml`: o segredo sorteado por execução.
