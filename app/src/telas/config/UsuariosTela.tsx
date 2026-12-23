@@ -260,7 +260,7 @@ export function UsuariosTela() {
         <Caixa data-bloco="pessoas">
           <TituloBloco
             acao={
-              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setMostrarInativos((v) => !v)}>
+              <Button data-leitura-livre size="sm" variant="ghost" className="rounded-full" onClick={() => setMostrarInativos((v) => !v)}>
                 {mostrarInativos ? 'Esconder desativados' : 'Mostrar desativados'}
               </Button>
             }
@@ -302,7 +302,7 @@ export function UsuariosTela() {
                   />
                   <span className="flex gap-1">
                     {u.papel !== 'administrador' && u.situacao === 'ativo' && (
-                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setVendo(u)}>
+                      <Button data-leitura-livre size="sm" variant="ghost" className="rounded-full" onClick={() => setVendo(u)}>
                         <EyeIcon /> O que vê
                       </Button>
                     )}

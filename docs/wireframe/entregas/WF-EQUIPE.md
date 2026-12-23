@@ -99,8 +99,8 @@ Depois das correções da revisão, sobre o branch com o `wireframe` que já tem
 | Verificação | Resultado |
 | --- | --- |
 | `npm run typecheck` e `npm run build` (com as regras de rolagem e de raios) | passam |
-| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`, `s09c`) | 19 arquivos, 1143 verificações, 0 falhas |
-| `s09c-equipe-contas.cjs` | 115/115 |
+| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`, `s09c`) | 19 arquivos, 1171 verificações, 0 falhas. O `s02` parou uma vez com a máquina carregada (item de menu fora da tela, no calendário) e passou sozinho, 29/29 |
+| `s09c-equipe-contas.cjs` | 145/145 |
 | `qa-edicao.cjs` | 258 casos, 0 com falha |
 | `ui-lab-qa.cjs`, fichas `equipe-*` (5 larguras) | 391 casos, 0 achados |
 | `ui-lab-qa.cjs`, telas Equipe, Diretório e Escritório (claro e escuro) | 30 casos, 0 achados |
