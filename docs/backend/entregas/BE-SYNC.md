@@ -1,6 +1,6 @@
 # BE-SYNC: o wireframe no backend e a tela ligada à API
 
-Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até 52fd194 (#57, #60, #61, #62 e #69). Trouxe o `wireframe` em 4597eaf. Nada em nuvem: tudo foi feito e testado contra o Postgres local.
+Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até d12ba54 (#57, #59, #60, #61, #62 e #69). Trouxe o `wireframe` em 4597eaf. Nada em nuvem: tudo foi feito e testado contra o Postgres local.
 
 ## 1. O merge
 
