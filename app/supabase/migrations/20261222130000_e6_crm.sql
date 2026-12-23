@@ -341,21 +341,27 @@ end $$;
 create trigger nao_se_reescreve before update on public.mensagem for each row execute function public.mensagem_nao_se_reescreve();
 
 -- O anexo de um e-mail sem prova de quem mandou não vira documento do cliente, por caminho nenhum, até uma
--- pessoa confirmar o remetente (conversa.confirmar_remetente).
+-- pessoa confirmar o remetente (conversa.confirmar_remetente). Também não se solta da mensagem, nem ainda sem
+-- cliente: senão bastaria soltar e, depois, pôr o cliente. `security definer`: a regra não depende de quem
+-- chama enxergar a mensagem.
 create or replace function public.documento_de_remetente_provado() returns trigger
-language plpgsql as $$
+language plpgsql security definer set search_path = '' as $$
+declare
+  soltou boolean := tg_op = 'UPDATE' and new.mensagem_id is distinct from old.mensagem_id;
 begin
-  if current_setting('heild.restaurando', true) is not distinct from 'sim' or new.cliente_id is null then return new; end if;
-  if tg_op = 'UPDATE' and new.mensagem_id is not distinct from old.mensagem_id and new.cliente_id is not distinct from old.cliente_id then return new; end if;
+  if current_setting('heild.restaurando', true) is not distinct from 'sim' then return new; end if;
+  if tg_op = 'UPDATE' and not soltou and new.cliente_id is not distinct from old.cliente_id then return new; end if;
   if exists (
-    select 1 from public.mensagem m where m.escritorio_id = new.escritorio_id and m.id in (new.mensagem_id, case when tg_op = 'UPDATE' then old.mensagem_id end)
+    select 1 from public.mensagem m where m.escritorio_id = new.escritorio_id
+      and ((new.cliente_id is not null and m.id = new.mensagem_id) or (soltou and m.id = old.mensagem_id))
       and m.extras ? 'remetente_nao_confirmado' and not m.extras ? 'remetente_confirmado'
   ) then
-    raise exception 'o remetente do e-mail não foi confirmado: o anexo não entra no cliente' using errcode = 'restrict_violation';
+    raise exception 'o remetente do e-mail não foi confirmado: o anexo não entra no cliente nem se solta da mensagem' using errcode = 'restrict_violation';
   end if;
   return new;
 end $$;
-create trigger remetente_provado before insert or update of cliente_id, mensagem_id on public.documento for each row when (new.mensagem_id is not null or new.cliente_id is not null) execute function public.documento_de_remetente_provado();
+revoke all on function public.documento_de_remetente_provado() from public;
+create trigger remetente_provado before insert or update of cliente_id, mensagem_id on public.documento for each row execute function public.documento_de_remetente_provado();
 
 -- 5. Entrada e saída ----------------------------------------------------------------------
 

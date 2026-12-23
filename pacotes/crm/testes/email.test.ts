@@ -205,6 +205,14 @@ describe('caixa local e e-mail que vira tarefa', () => {
     // Nem por fora das ferramentas: o banco recusa o documento no cliente enquanto a mensagem não for confirmada.
     await expect(sql`update documento set cliente_id = 'c-1' where escritorio_id = ${c.esc} and id = ${doc!.id}`).rejects.toThrow('remetente do e-mail não foi confirmado')
     await expect(sql`update documento set cliente_id = 'c-1', mensagem_id = null where escritorio_id = ${c.esc} and id = ${doc!.id}`).rejects.toThrow('remetente do e-mail não foi confirmado')
+    // Nem em dois passos: soltar o documento da mensagem (ou trocá-la) também é recusado, mesmo ainda sem cliente.
+    await expect(sql`update documento set mensagem_id = null where escritorio_id = ${c.esc} and id = ${doc!.id}`).rejects.toThrow('remetente do e-mail não foi confirmado')
+    await expect(sql`update documento set mensagem_id = 'outra' where escritorio_id = ${c.esc} and id = ${doc!.id}`).rejects.toThrow('remetente do e-mail não foi confirmado')
+    // Vale para o papel que a API e o worker usam, e para documento novo que já nasce no cliente.
+    await expect(comEscritorio(sql, c.esc, (tx) => tx`update documento set mensagem_id = null where id = ${doc!.id}`)).rejects.toThrow('remetente do e-mail não foi confirmado')
+    await expect(comEscritorio(sql, c.esc, (tx) => tx`insert into documento (escritorio_id, cliente_id, mensagem_id, tipo, nome_arquivo, mime, hash_sha256, origem, backend_id) select escritorio_id, 'c-1', mensagem_id, tipo, nome_arquivo, mime, hash_sha256, origem, backend_id from documento where id = ${doc!.id}`)).rejects.toThrow('remetente do e-mail não foi confirmado')
+    // O resto do documento continua livre.
+    await sql`update documento set nome_arquivo = nome_arquivo where escritorio_id = ${c.esc} and id = ${doc!.id}`
     const mensagem_id = vista.mensagens[0].id as string
     expect(await chamar(w, c.esc, 'u-gestora', 'conversa.confirmar_remetente', confirmar(['mensagem-de-outra']))).toMatchObject({ codigo: 'MENSAGEM_INVALIDA' })
     expect(await w.registro.chamar(await comoIntegrante(w, c.esc), 'conversa.confirmar_remetente', confirmar([mensagem_id]))).toMatchObject({ resultado: 'negado' })

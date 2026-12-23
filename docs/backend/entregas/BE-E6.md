@@ -154,7 +154,7 @@ Os mesmos ids nos dois lados. Todas nascem em `cartao`.
 
 **Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente. O modelo nem é chamado, e uma pessoa responde. **O automático só liga com a base do próprio escritório** (memória do setor `gestao_atendimento`, chave `faq`): sem ela, `envio_cliente.configurar` responde `SEM_BASE_PROPRIA`, e se ela sumir depois a resposta volta a pedir cartão. Os exemplos da Heild só saem com cartão. A pergunta `prazo_guias` saiu da base padrão, e uma igual na base do escritório é ignorada. As quatro primeiras `resposta_*` ainda não têm procedimento que as use: valem para modelo de mensagem com a categoria.
 
-A regra é larga de propósito: "o boleto dos honorários venceu, gera outro?" também vai a uma pessoa. O horário de atendimento também saiu da base de exemplo, porque é configuração do escritório: quem quiser essa resposta a escreve na própria base. No gabarito, onze casos passaram a esperar uma pessoa. A medição com modelo de verdade (55 de 60) é de antes disso e precisa ser refeita.
+A regra é larga de propósito: "o boleto dos honorários venceu, gera outro?" também vai a uma pessoa. O horário de atendimento também saiu da base de exemplo, porque é configuração do escritório: quem quiser essa resposta a escreve na própria base. Limite: o texto da base própria vale como está, sem ser comparado com o horário configurado. A tela poderia avisar quando a resposta fala em horário e o configurado é outro. No gabarito, onze casos passaram a esperar uma pessoa. A medição com modelo de verdade (55 de 60) é de antes disso e precisa ser refeita.
 
 ## Revisão independente: achado → o que foi feito
 
@@ -275,7 +275,16 @@ Segui com estas decisões para não parar:
   - `testes/envio.test.ts`, `testes/triagem.test.ts`, `testes/preparar.ts` e `vitest.config.ts`.
 - `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos e a base de perguntas do escritório; `scripts/banco-teste.ts` (novo), `testes/preparar.ts` e `vitest.config.ts`, o banco por rodada.
 - `servidor/contratos/*`: gerados pelo script.
-- Migração `20261222130000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e um gatilho em `documento` (anexo de remetente sem prova não entra no cliente).
+- Migração `20261222130000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e um gatilho em `documento`, descrito abaixo.
+
+### O gatilho `remetente_provado` em `documento` (interessa à BE-E2)
+
+Vale para o documento cuja `mensagem_id` aponta para um e-mail com `extras.remetente_nao_confirmado` e sem `extras.remetente_confirmado`.
+
+- **Recusa** (`restrict_violation`, 23001): inserir já com `cliente_id`; pôr ou trocar o `cliente_id`; trocar ou apagar a `mensagem_id`, mesmo ainda sem cliente.
+- **Deixa passar:** inserir sem cliente; mudar qualquer outra coluna; tirar o cliente; tudo, depois de `conversa.confirmar_remetente`; a restauração de cópia (`heild.restaurando = 'sim'`). Documento sem `mensagem_id`, ou de mensagem sem a marca, nunca é barrado.
+- **Papel:** `security definer`. Vale igual para `api_executor`, para o worker e para o dono do banco, e não depende de quem chama enxergar a mensagem.
+- **Limite:** segue a `mensagem_id`. Quem baixa o arquivo e o envia de novo, ou cria uma versão sem copiar a `mensagem_id`, faz um documento novo, que o gatilho não reconhece. Uma versão nova de anexo precisa levar a `mensagem_id` junto.
 
 ## Roteiro do ensaio real
 
