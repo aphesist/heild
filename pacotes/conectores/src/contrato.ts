@@ -199,7 +199,13 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
   saida: S
   /** Chave natural do efeito (id da mensagem, da cobrança, do evento). Única por conexão e capacidade. */
   chave: (entrada: z.output<E>) => string
-  executar: (entrada: z.output<E>, x: ContextoConector & { chave: string }) => Promise<z.input<S>>
+  executar: (entrada: z.output<E>, x: ContextoConector & { chave: string; anotarEnvio: (marca: string) => Promise<void> }) => Promise<z.input<S>>
+  /**
+   * O que identifica, na resposta, qual envio o órgão tem: o digest do evento, o hash do arquivo. Nulo quando
+   * ele não diz. Quem declara chama `x.anotarEnvio(marca)` logo antes de mandar. Com isto o recibo fica com o
+   * pedido que enviou, mesmo que um envio antigo apareça depois de um novo, e o que veio de fora não é de ninguém.
+   */
+  marca?: (dados: z.output<S>) => string | null
   /**
    * Pergunta ao fornecedor se a chave já entrou, antes de repetir um envio que caiu no meio.
    * Sem ela, um envio em dúvida para em `em_duvida` e uma pessoa decide: nunca repete às cegas. Com
@@ -216,7 +222,7 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
    * saído. Com um envio em dúvida, quem responde primeiro é o órgão: perguntar não envia nada, e é o que
    * encerra a dúvida.
    */
-  impedimento?: (tx: Tx, r: { entrada: z.output<E>; cliente_id: string | null }) => Promise<ErroConector | null>
+  impedimento?: (tx: Tx, r: { entrada: z.output<E>; cliente_id: string | null; agora: Date }) => Promise<ErroConector | null>
   /**
    * A recusa com este `codigo_externo` é um registro contrário, que uma pessoa pode ver e mandar passar por
    * cima. Sem isto, ou com qualquer outro código, o que o órgão recusa na consulta nunca sai. Quando são
@@ -234,8 +240,9 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
   /**
    * Grava o efeito na plataforma, na mesma transação que marca o envio como feito. Roda uma vez por chave.
    * `por_cima_de` traz os registros contrários que uma pessoa viu e mandou passar por cima, se foi assim.
+   * `cartao_id` é o do pedido que perguntou; `envio`, o do pedido cujo envio o órgão tem (veja `marca`).
    */
-  aoConcluir?: (r: { entrada: z.output<E>; dados: z.output<S>; cliente_id: string | null; por_cima_de: string | null }, f: FacilidadesProcessamento) => Promise<void>
+  aoConcluir?: (r: { entrada: z.output<E>; dados: z.output<S>; cliente_id: string | null; cartao_id: string | null; envio: { cartao_id: string | null } | null; por_cima_de: string | null }, f: FacilidadesProcessamento) => Promise<void>
 }
 
 /** Um item que chegou de fora, como veio. */
@@ -408,6 +415,8 @@ export interface RespostaChamada<S = unknown> {
   vencido: { desde: Date; motivo: CodigoConector } | null
   /** Envio repetido: o efeito já tinha saído e esta é a resposta dele. */
   repetido: boolean
+  /** O cartão do pedido cujo envio o órgão tem; `cartao_id` nulo, veio de fora. Ausente: a resposta não diz qual é. */
+  envio?: { cartao_id: string | null }
   custo_centavos: number
   execucao_id: string
 }

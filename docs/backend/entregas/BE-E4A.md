@@ -21,7 +21,7 @@ As oito revisões de segurança independentes do PR #65 estão respondidas achad
 | Prazo da manifestação | Data-limite e dias restantes em cada NF-e, lista por quem vence primeiro, pendência a 30 dias e urgência a 10 | `src/prazo.ts` |
 | Ferramentas | 31 novas na API: `conector.*`, `credencial.*`, `nota.*`, `notas.*`, `captura.saude`, `perfil_captura.obter`, `cadastro.consultar_cnpj`, `consumo.por_cliente`, `rotina.reprocessar` | `servidor/contratos` |
 
-Migração: `20261223120000_e4a_cofre_conectores_notas.sql` (16 tabelas, RLS forçada, um papel de escrita para cada processo: API, worker, cofre de uso e cofre de depósito). **Ela foi reescrita neste PR:** quem aplicou uma versão anterior num banco de teste precisa recriar o banco (`npm run preparar -w @heild/servidor`), porque a migração já marcada como aplicada não roda de novo.
+Migração: `20261223120000_e4a_cofre_conectores_notas.sql` (16 tabelas, RLS forçada, um papel de escrita para cada processo: API, worker, cofre de uso e cofre de depósito). **Ela foi reescrita neste PR:** quem aplicou uma versão anterior num banco de teste precisa recriar o banco (`npm run preparar -w @heild/servidor`), porque a migração já marcada como aplicada não roda de novo. Depois do #65 veio `20261223190000_e4a_envio_em_duvida.sql`: duas colunas em `conexao_execucao` e a guarda da API sobre a fila.
 
 ## Como rodar
 
@@ -75,9 +75,9 @@ PUBLICA=$(echo "$PRIVADA" | base64 -d | openssl pkey -inform DER -pubout -outfor
 
 1. No worker e no cofre, `HEILD_CARTAO_CHAVE_PUBLICA=nova,anterior`, e reiniciar os dois.
 2. Na API, a privada nova. O que for decidido daqui em diante leva o selo novo; o decidido antes segue valendo pela anterior.
-3. Tirar a anterior quando não houver execução, envio na fila ou parado, nem manifestação em dúvida de antes da troca.
+3. Tirar a anterior quando não houver execução nem envio na fila ou parado de antes da troca.
 
-Tirar a anterior cedo demais prende esses casos: a execução para com `CARTAO_SEM_SELO`, e o que pode ter saído não se resolve com um pedido novo, que é recusado com `MANIFESTACAO_EM_DUVIDA`. Volta a andar quando a anterior volta para a lista. Se a privada anterior vazou, a pública dela sai na hora, e esses casos se conferem no portal, um a um.
+Tirar a anterior cedo demais faz a execução parar com `CARTAO_SEM_SELO`. O que ainda não saiu precisa de cartão novo. O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a dúvida acaba quando ela mostra o evento ou quando alguém diz que ele não entrou. Se a privada anterior vazou, a pública dela sai na hora.
 
 O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/credenciais` com o token da sessão e `{ tipo: 'a1_cliente', cliente_id, pfx_b64, senha }`. A resposta traz a credencial `a_vincular`. O aceite do termo é na API: `credencial.vincular` (equipe) ou `credencial.vincular_minha` (cliente), com `outro_sistema: 'nao' | 'sim' | 'nao_sei'`. Com "não", a captura começa no minuto seguinte. Nos outros casos, ou sem resposta, NF-e e CT-e ficam pausados com a explicação, e `notas.configurar_captura` recebe a decisão: `nao` ou `convive`.
 
@@ -87,9 +87,9 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 
 | Suíte | Testes |
 | --- | --- |
-| Cofre | 82 |
+| Cofre | 84 |
 | Conectores | 89 |
-| Notas | 116 |
+| Notas | 129 |
 | API, com a ponta a ponta da E4A (13) | 489, mais 2 que só rodam na nuvem |
 | Motor (B2), com os do selo e da desistência | 55 |
 | Integrantes (B3), sem mudança | 79 |
@@ -260,7 +260,7 @@ Leitura do `c1bddf4`.
 | 3 | `marcar_timesheet_pendente` roda como o dono, e qualquer papel podia pendurá-la numa tabela temporária | `revoke execute` de `public`, `anon`, `authenticated` e `service_role` | `cofre/testes/seguranca.test.ts` tenta o ataque |
 | 4 | Desistir valia para qualquer pessoa do setor, e quem aprovou não ficava sabendo | A regra de retomar: solicitante, responsável ou gestão. Quem aprovou recebe um aviso, com o motivo e o que estava aprovado | `processos/testes/desistir.test.ts` |
 | 5 | A desistência não cobria `rotina.reprocessar`: o ato podia sair depois dela | Desistir prende a linha do envio, depois o efeito, na ordem do conector, e encerra o envio parado, que assim não volta à fila | As duas ordens em `conectores/testes/chamada.test.ts` |
-| 6 | O conector respondia `null` ("não chegou") ao motor sem ter perguntado | `consultar` virou opcional na porta do motor, e a estrutura não a implementa: quem pergunta é o próprio envio, antes de repetir | `conectores/testes/chamada.test.ts` |
+| 6 | O conector respondia `null` ("não chegou") ao motor sem ter perguntado | `consultar` virou opcional na porta do motor. A estrutura não a implementava; no PR seguinte passou a implementar, perguntando de verdade ("A dúvida pergunta à SEFAZ") | `conectores/testes/chamada.test.ts` |
 | 7 | Trocar o par prendia os cartões em andamento | Lista de públicas no motor, nos conectores e no cofre; o roteiro da troca está em "Como rodar" | `processos/testes/selo.test.ts`, `cofre/testes/seguranca.test.ts` |
 | 8 | `administrador` e `gestor:<setor>` em `pode_aprovar` não têm quem os produza | Saíram, e com eles a leitura do papel, do vínculo e do setor. Do usuário, o cofre só lê que a conta existe | `cofre/testes/seguranca.test.ts` |
 
@@ -415,12 +415,44 @@ Os endereços da distribuição, dos eventos e da consulta de protocolo (12 auto
 
 ### Manifestação enviada e sem resposta
 
-Se a resposta se perde, a nota aparece em `captura.saude` como "enviada, aguardando confirmação pela distribuição", com a data do prazo, que continua correndo: a 10 dias dele, o aviso é diário. Ela se resolve quando o evento volta pela distribuição ou na consulta de protocolo. Depois de 24 horas, uma pessoa é chamada. Para conferir à mão:
+Se a resposta se perde, a nota aparece em `captura.saude` como "enviada, aguardando confirmação pela distribuição", com a data do prazo, que continua correndo: a 10 dias dele, o aviso é diário. Ela se resolve quando o evento volta pela distribuição ou na consulta de protocolo, que é refeita todo dia. Depois de 24 horas, uma pessoa é chamada. Para conferir à mão:
 
 1. No portal nacional da NF-e, abrir a consulta completa da nota pela chave de acesso, com o certificado do cliente.
 2. Ver, nos eventos da nota, se a manifestação está lá.
 3. Está: `rotina.reprocessar` com `saiu: { protocolo }`, os 15 algarismos do protocolo **do evento**, e não os da autorização da nota. O envio não sai de novo. Ele conclui quando a SEFAZ mostrar o evento, na consulta ou pela distribuição; até lá, `captura.saude` mostra o protocolo e quem informou.
 4. Não está: `rotina.reprocessar` com `confirmo_que_nao_saiu: true`. O envio volta à fila e consulta a SEFAZ antes de repetir. Se ela responder que há outra manifestação, o envio para de novo. `conector.ver` mostra qual é, a data e um `codigo_externo`: para passar por cima, repetir a ordem com esse código em `recusa_vista`. Se a recusa for outra (a nota não consta, foi cancelada), repetir com o código encerra a dúvida e nada sai.
+
+### A dúvida pergunta à SEFAZ
+
+PR seguinte ao #65. Antes, se a aprovação deixasse de valer (prazo do cartão, selo, execução cancelada), nenhum caminho perguntava à SEFAZ, e a dúvida não acabava.
+
+**Perguntar não pede cartão.** A pergunta usa o certificado, o termo e o serviço autorizado, como qualquer consulta. No conector, o pedido que só pergunta leva `so_pergunta`; o cofre dispensa o cartão nele, e só nele. Assinar e enviar continuam exigindo o cartão válido. O cartão do envio vai citado: se a SEFAZ mostra o evento, ele fica gasto.
+
+| A SEFAZ responde | O que acontece |
+| --- | --- |
+| Está lá | Conclui. Nada sai de novo |
+| Não está, a aprovação vale e o prazo não passou | `rotina.reprocessar` e a retomada enviam com a aprovação que já existe |
+| Não está, e a aprovação não vale ou o prazo passou | Para e diz por quê. A dúvida continua até alguém afirmar que não entrou (`confirmo_que_nao_saiu`); aí acaba, e a nota aceita outro pedido, se ainda houver prazo |
+| Não respondeu | Volta à lista de parados, em dúvida. Pergunta de novo no dia seguinte |
+
+"Não está" nunca encerra a dúvida sozinho: a SEFAZ do estado pode demorar a mostrar o evento.
+
+**Quem pergunta:**
+
+- `rotina.reprocessar` e a retomada da execução.
+- O pedido novo da mesma nota, que continua recusado com `MANIFESTACAO_EM_DUVIDA`. Ele só pergunta: quem pede o ato contrário não quer que o primeiro saia outra vez.
+- A ronda, todo dia.
+- O motor, por `consultar(metodo, chave, { escritorio_id })`: o resultado, `null` ("perguntei, e lá não aparece" ou "nada saiu"), ou erro quando não conseguiu perguntar.
+
+Entre duas perguntas automáticas sobre a mesma nota passam pelo menos dez minutos, porque a SEFAZ trata consulta repetida como consumo indevido. Enquanto a pergunta automática está na fila, o envio continua na lista de parados e aceita a resposta da pessoa. No instante em que ela está sendo feita, `rotina.reprocessar` responde `PERGUNTANDO`.
+
+**De quem é o recibo.** Cada envio grava, antes de sair, o digest da assinatura do evento, o cartão e a justificativa (`conexao_execucao.saidas`). A SEFAZ devolve o evento com a mesma assinatura, na consulta e na distribuição, e é por ela que se sabe qual envio chegou. O resultado de `executar` e de `consultar` traz:
+
+- `envio: { cartao_id }`: chegou o envio daquele cartão, que pode ser um pedido anterior;
+- `envio: { cartao_id: null }`: o evento é de fora da Heild;
+- sem `envio`: a SEFAZ não disse qual é (o 573, "já registrado"). Quando o evento chega pela captura, o recibo é corrigido.
+
+Se o que está registrado não é o do último pedido, um aviso diz de onde veio e, se for outra, a justificativa que vale.
 
 ## Sem fonte oficial, a confirmar no ensaio
 
@@ -432,7 +464,7 @@ Os três conectores abaixo ficam **desligados** até o id entrar em `HEILD_CONEC
 | `adn_nfse` | API de distribuição para contribuintes | O manual da API respondeu 401; formato de bibliotecas públicas. O manual para municípios (v2.1, 23/11/2026) confirma lote de 50, ordem por NSU e espera de uma hora |
 | `serpro_cnpj` | Formato da resposta e preços (65,91, 86,83 e 117,17 centavos) | De conhecimento; conferir no contrato |
 
-Também a conferir: se o destinatário recebe pela distribuição o evento que ele mesmo enviou (o simulador supõe que sim, e disso depende a dúvida se resolver sozinha); e se a SEFAZ da UF devolve a manifestação na consulta de protocolo feita com o certificado do destinatário, e em quanto tempo ela chega do Ambiente Nacional. Se não devolver, o envio em dúvida repete o mesmo evento, sem efeito duplo; a pergunta antes do primeiro envio não protege; e o protocolo informado por uma pessoa fica à vista até a distribuição trazer o evento.
+Também a conferir: se a consulta de protocolo devolve o evento com a assinatura que foi enviada (o leiaute diz que sim, e disso depende saber de quem é o recibo; sem ela, o resultado sai sem `envio`); se o destinatário recebe pela distribuição o evento que ele mesmo enviou (o simulador supõe que sim, e disso depende a dúvida se resolver sozinha); e se a SEFAZ da UF devolve a manifestação na consulta de protocolo feita com o certificado do destinatário, e em quanto tempo ela chega do Ambiente Nacional. Se não devolver, o envio em dúvida repete o mesmo evento, sem efeito duplo; a pergunta antes do primeiro envio não protege; e o protocolo informado por uma pessoa fica à vista até a distribuição trazer o evento.
 
 ## Emissão de NFS-e: o que já existe para a trilha própria
 
@@ -472,12 +504,13 @@ Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor naci
 - `app/scripts/api-tela-apoio.ts`: uma opção, `selo: { publicas: 'dispensado' }`, porque o worker de apoio da suíte da tela não sobe mais sem dizer isso.
 - `package.json`, `package-lock.json`, `servidor/package.json`, `servidor/tsconfig.json`, `servidor/vitest.config.ts`, `.gitignore`, `.github/workflows/backend.yml`. `backend-nuvem.yml`: sorteia a chave privada do selo a cada rodada.
 - Testes: `servidor/test/cartao-assinatura.test.ts` e `config.test.ts` (a chave privada na partida); no motor, `selo.test.ts` e `desistir.test.ts`, novos; no MCP, `ponta-a-ponta.test.ts` (a chave do selo).
+- No PR seguinte ao #65: nenhum além da migração nova, em `app/supabase/migrations`.
 - `servidor/contratos/*`: gerado. 31 ferramentas novas, nenhuma das 89 anteriores mudou.
 
 ## Encaixe com as outras frentes
 
 - **E2 (documentos):** `conectoresDeNotas({ depositar })` entrega o XML original para guardar. Até lá, ele fica em `conexao_item` e `documento_id` fica nulo.
-- **Tela de conectores:** ao repetir um envio recusado, mostrar o texto da recusa e mandar o `codigo_externo` dela em `recusa_vista`.
+- **Tela de conectores:** `rotina.reprocessar` pode responder `PERGUNTANDO`: pedir para tentar em um minuto. Ao repetir um envio recusado, mostrar o texto da recusa e mandar o `codigo_externo` dela em `recusa_vista`.
 - **App do cliente:** ao revogar, dizer o que mais saiu (`tambem_revogadas`). E mostrar o aceite da manifestação conclusiva em separado, com o texto de `credencial.listar_minhas`.
 - **Conectores novos:** definir com `definirConector`, sempre com `a_confirmar`, e somar à lista de `extensaoConectores` no worker, em `b2.ts` e em `servidor/src/cofre/servico.ts` (a lista de hosts do cofre sai dali).
 - **Dados abertos (#59):** `extensaoNotas({ fonte_aberta })` responde à consulta de CNPJ antes da fonte paga, com `portaCnpjAberto` ligada na API e no worker. `cadastro.consultar_cnpj` fica aqui, por decisão da coordenação. Se dois pacotes registrarem o mesmo nome, a API não sobe e o CI falha, dizendo quais são.
@@ -488,7 +521,7 @@ Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor naci
 **Antes de usar um A1 verdadeiro:**
 
 - O par do selo sorteado: a chave privada só na API, a pública no worker e no cofre. `HEILD_WORKER_LOCAL` e `HEILD_COFRE_LOCAL` ausentes.
-- **Condição do piloto, para a manifestação conclusiva:** a saída da manifestação em dúvida ("O que falta", primeiro item).
+- A condição do piloto para a manifestação conclusiva (a saída da que ficou em dúvida) está cumprida: "A dúvida pergunta à SEFAZ".
 - TLS nas conexões do worker e da publicação, com o banco fora da máquina.
 - `HEILD_DEMONSTRACAO=0`, Data API desligada e a política do bucket exigindo `If-None-Match`.
 - O ensaio nesta ordem: só a captura; depois a ciência; a conclusiva por último, numa nota que o cliente de fato queira manifestar.
@@ -515,7 +548,7 @@ Precisa de: um cliente de cada escritório do piloto que aceite, o A1 de cada um
 
 ## O que falta
 
-- **Condição do piloto: a saída da manifestação `em_duvida`.** Quando a conferência do cartão deixa de valer (prazo, selo), nenhum dos caminhos pergunta à SEFAZ: retomar para antes, o pedido novo dá `MANIFESTACAO_EM_DUVIDA`, e `rotina.reprocessar` volta a `em_duvida`. Falta uma consulta de verdade (os eventos da nota pela chave, com o certificado e sem cartão, porque é só pergunta) e, no motor, a regra "reservado por esta execução e a conferência não vale mais: só pergunta; chegou, conclui; não chegou, para". A segunda é a da BE-MCP. As duas viram uma implementação só, num PR depois deste, junto com o caso de dois atos no mesmo cartão que param no meio.
+- No motor (BE-MCP): a execução cuja aprovação deixou de valer só pergunta, pela porta `consultar` daqui, e conclui se o envio chegou. Enquanto isso não entra, a nota se resolve, mas a execução parada continua `falhou`. Junto vai o caso de dois atos no mesmo cartão que param no meio.
 - Decidir com a BE-SYNC a espera da fila quando a SEFAZ do estado está fora do ar (proposta na quinta revisão).
 - O ensaio real, e com ele a confirmação do CT-e, do ADN e do SERPRO.
 - Aprovar o texto do aceite da manifestação conclusiva que o cliente dá no app (`ACEITE_CONCLUSIVA`, em `conectores/src/ferramentas.ts`). É proposta nossa.

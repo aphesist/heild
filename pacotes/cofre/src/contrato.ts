@@ -114,6 +114,8 @@ export interface PedidoPermitido {
   autenticacao: Autenticacao[]
   /** Só quando o mesmo host atende os dois ambientes; nos outros casos o host já diz. */
   ambiente?: Ambiente
+  /** Só pergunta ao órgão o que ele tem, e não muda nada lá: sai sem o cartão que a capacidade exige. */
+  so_pergunta?: boolean
 }
 
 export type Ambiente = 'producao' | 'teste'

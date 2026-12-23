@@ -1,6 +1,6 @@
 import type { ContextoConector } from '@heild/conectores'
 import { NS_NFE as NS } from '@heild/cofre'
-import { dataHora, documentoDe, foraDoFormato, texto, type No } from '../xml.ts'
+import { dataHora, digestDe, documentoDe, foraDoFormato, texto, type No } from '../xml.ts'
 import { CODIGO_DA_UF } from '../uf.ts'
 import { chamarSoap, comCertificado, recusaDaSefaz } from './dfe.ts'
 
@@ -33,7 +33,7 @@ const TODOS = [...Object.values(PROPRIOS), SVRS]
 const hosts = (a: 'producao' | 'teste') => TODOS.map((e) => new URL(e[a]).hostname)
 
 export const HOSTS_CONSULTA = { producao: hosts('producao'), teste: hosts('teste') }
-export const PEDIDOS_CONSULTA = TODOS.flatMap((e) => [comCertificado('POST', e.producao), comCertificado('POST', e.teste)])
+export const PEDIDOS_CONSULTA = TODOS.flatMap((e) => [comCertificado('POST', e.producao), comCertificado('POST', e.teste)]).map((p) => ({ ...p, so_pergunta: true }))
 /** O endereço que responde pela chave: a UF são os dois primeiros algarismos. */
 export const enderecoDaConsulta = (chave: string, ambiente: 'producao' | 'teste') => POR_CODIGO.get(chave.slice(0, 2))?.[ambiente] ?? null
 
@@ -46,6 +46,9 @@ export interface EventoNaSefaz {
   documento: string
   protocolo: string | null
   registrado_em: Date | null
+  /** O digest da assinatura: diz qual envio é este. */
+  marca: string | null
+  justificativa: string | null
 }
 
 /** Como a nota está na SEFAZ que a autorizou, e os eventos que ela tem. */
@@ -65,7 +68,7 @@ export async function notaNaSefaz(x: ContextoConector, chave: string): Promise<{
     const tipo = texto(pedido?.tpEvento)
     const documento = documentoDe(pedido)
     if (!tipo || !documento) throw foraDoFormato('Um evento na consulta de protocolo')
-    return { tipo, sequencia: Number(texto(pedido?.nSeqEvento) ?? 0), documento, protocolo: texto(resposta?.nProt), registrado_em: dataHora(resposta?.dhRegEvento) }
+    return { tipo, sequencia: Number(texto(pedido?.nSeqEvento) ?? 0), documento, protocolo: texto(resposta?.nProt), registrado_em: dataHora(resposta?.dhRegEvento), marca: digestDe(p.evento), justificativa: texto(pedido?.detEvento?.xJust) }
   })
   return { cStat, situacao, eventos }
 }

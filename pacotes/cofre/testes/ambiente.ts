@@ -21,7 +21,7 @@ export const POLITICAS = new Map<string, PoliticaConector>([
       'nfe.emitir': { servico: 'emissao', tipos: certificado, pedidos: naSefaz },
       'nfe.item': { servico: 'captura', tipos: certificado, pedidos: [{ metodo: 'GET', url: 'https://www1.nfe.fazenda.gov.br/item/{n}/xml', consulta: ['lote'], autenticacao: [{ forma: 'mtls' }] }] },
       'nfe.ciencia': { servico: 'manifestacao_ciencia', tipos: certificado, pedidos: naSefaz, assina: { evento_nfe: ['ciencia'] } },
-      'nfe.manifestar': { servico: 'manifestacao_conclusiva', tipos: certificado, pedidos: naSefaz, assina: { evento_nfe: ['confirmada', 'desconhecida', 'nao_realizada'] }, cartao: { ferramenta: 'notas.manifestar' } },
+      'nfe.manifestar': { servico: 'manifestacao_conclusiva', tipos: certificado, pedidos: [...naSefaz, { metodo: 'GET', url: 'https://www1.nfe.fazenda.gov.br/consulta', autenticacao: [{ forma: 'mtls' }], so_pergunta: true }], assina: { evento_nfe: ['confirmada', 'desconhecida', 'nao_realizada'] }, cartao: { ferramenta: 'notas.manifestar' } },
     },
   }],
   ['asaas', {

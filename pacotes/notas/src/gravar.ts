@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { soDocumento } from '@heild/cofre'
+import { avisar, EVENTOS_NFE, soDocumento } from '@heild/cofre'
 import { raizDoCnpj } from '@heild/dominio'
-import type { FacilidadesProcessamento, ItemGuardado, ResultadoProcessamento } from '@heild/conectores'
+import { saidaDaMarca, type FacilidadesProcessamento, type ItemGuardado, type ResultadoProcessamento } from '@heild/conectores'
 import type { Tx } from '@heild/processos'
 import { lerDocumento, type EventoLido, type NotaLida } from './documentos.ts'
 import { conclusivaAte } from './prazo.ts'
@@ -87,6 +87,23 @@ async function gravarNota(f: FacilidadesProcessamento, item: ItemGuardado, c: Cl
   return { novo, ref: id }
 }
 
+export const NOME_CONCLUSIVA: Record<string, string> = { [EVENTOS_NFE.confirmada.tipo]: 'confirmação da operação', [EVENTOS_NFE.desconhecida.tipo]: 'desconhecimento da operação', [EVENTOS_NFE.nao_realizada.tipo]: 'operação não realizada' }
+
+/**
+ * A SEFAZ tem o mesmo ato, mas não é o que o último pedido enviou: é de um pedido anterior que chegou depois,
+ * ou de outro programa. O ato vale, e nada mais sai; quem pediu precisa saber que o texto registrado é o outro.
+ */
+export async function avisarDeOutro(r: { chave: string; tipo: string; cliente_id: string; envio: { cartao_id: string | null } | null; registrada: string | null; pedido: { cartao_id: string | null; justificativa: string | null } }, f: FacilidadesProcessamento) {
+  if (!r.envio || (r.envio.cartao_id !== null && r.envio.cartao_id === r.pedido.cartao_id)) return
+  const [n] = await f.tx`select n.numero, c.nome from cliente c left join nota n on n.escritorio_id = c.escritorio_id and n.cliente_id = c.id and n.chave = ${r.chave} where c.id = ${r.cliente_id}`
+  const outroTexto = r.tipo === EVENTOS_NFE.nao_realizada.tipo && r.registrada !== r.pedido.justificativa
+  await avisar(f.tx, {
+    chave: `manifestacao-de-outro:${r.chave}:${r.tipo}`, prioridade: outroTexto ? 'alta' : 'normal', categoria: 'notas', cliente_id: r.cliente_id, setor_id: null,
+    titulo: `A SEFAZ já tinha esta manifestação: ${(n?.nome as string | undefined) ?? 'cliente'}`,
+    corpo: `NF-e ${(n?.numero as string | null) ?? r.chave}: a ${NOME_CONCLUSIVA[r.tipo]} registrada lá é ${r.envio.cartao_id ? 'a de um pedido anterior desta nota' : 'de fora da Heild'}, e não a do último pedido.${outroTexto ? ` A justificativa que vale é a de lá: "${r.registrada ?? 'não informada'}".` : ''}`,
+  })
+}
+
 async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: Cliente, e: EventoLido): Promise<{ novo: boolean; ref: string | null }> {
   const { tx } = f
   const [novo] = await tx`
@@ -99,10 +116,20 @@ async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: 
   const nota = await aplicarEvento(tx, c.id, e.chave, e.modelo, e.tipo)
   // A manifestação que ficou em dúvida (o envio caiu no meio) se resolve com o próprio evento: ele entrou.
   const conclusiva = e.modelo === 'nfe' ? CONCLUSIVA[e.tipo] : undefined
-  if (conclusiva)
-    await tx`
-      update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', erro_codigo = null, erro_texto = null, terminado_em = ${f.agora()}, resposta = ${tx.json({ protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null, repetido: true })}
-      where conexao_id = ${item.conexao_id} and capacidade = 'nfe.manifestar' and chave = ${`${e.chave}:${conclusiva}`} and cliente_id = ${c.id} and (pode_ter_saido or duvida_encerrada is not null)`
+  if (conclusiva) {
+    // O que já estava concluído sem se saber qual envio entrou (o 573 não diz) também se acerta aqui.
+    const [l] = await tx`
+      select id, saidas, situacao, cartao_id, entrada from conexao_execucao
+      where conexao_id = ${item.conexao_id} and capacidade = 'nfe.manifestar' and chave = ${`${e.chave}:${conclusiva}`} and cliente_id = ${c.id} and (pode_ter_saido or duvida_encerrada is not null or (situacao = 'ok' and resposta ->> 'marca' is null)) for update`
+    // O recibo é do pedido que enviou, que pode não ser o último: a linha volta a ser a dele.
+    const chegou = saidaDaMarca(l?.saidas, e.marca)
+    if (l && (l.situacao !== 'ok' || e.marca))
+      await tx`
+        update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', resolucao = null, erro_codigo = null, erro_texto = null, codigo_externo = null, proxima_em = null, em_execucao_ate = null, terminado_em = ${f.agora()},
+          resposta = ${tx.json({ protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null, repetido: true, marca: e.marca, justificativa: e.justificativa })}
+          ${chegou ? tx`, cartao_id = ${chegou.cartao_id}, entrada = ${tx.json(chegou.entrada as never)}` : tx``} where id = ${l.id}`
+    if (l && e.marca) await avisarDeOutro({ chave: e.chave, tipo: e.tipo, cliente_id: c.id, envio: { cartao_id: chegou?.cartao_id ?? null }, registrada: e.justificativa, pedido: { cartao_id: l.cartao_id as string | null, justificativa: (l.entrada?.justificativa as string | undefined) ?? null } }, f)
+  }
   // Nota cancelada depois de capturada pode já estar escriturada: a linha do tempo mostra.
   if (nota && e.situacao) await f.evento({ nome: 'nota.cancelar', texto: `${NOME_DO_MODELO[e.modelo]} ${nota.numero ?? ''} de ${nota.emitente_nome ?? nota.emitente_documento ?? 'emitente'} foi ${e.situacao}`, cliente_id: c.id, setor: 'notas', resultado_ref: nota.id as string, argumentos_resumo: { nota_id: nota.id, chave: e.chave, tipo: e.tipo, competencia: nota.competencia, valor_centavos: Number(nota.valor_centavos) } })
   return { novo: Boolean(novo.inserido), ref: (nota?.id as string | undefined) ?? null }

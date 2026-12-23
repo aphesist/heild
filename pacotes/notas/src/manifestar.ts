@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import type { Conectores } from '@heild/conectores'
 import { definirProcedimento, definirValidador, desistirDaExecucaoParada, ErroRegra, type ContextoExec, type PortaEventos, type Procedimento, type Tx } from '@heild/processos'
 import { Chave, Justificativa, RegistroManifestacao } from './conectores/nfe.ts'
-import { conclusivaAte, dataBr, diaEmBrasilia, EM_DUVIDA, enviosSemProva, PRAZO_CONCLUSIVA_DIAS } from './prazo.ts'
+import { dataBr, diaEmBrasilia, EM_DUVIDA, enviosSemProva, limiteDe, PRAZO_PASSOU } from './prazo.ts'
 
 const Evento = z.enum(['confirmada', 'desconhecida', 'nao_realizada'])
 const NOME = { confirmada: 'Confirmar a operação', desconhecida: 'Declarar desconhecimento da operação', nao_realizada: 'Declarar operação não realizada' } as const
@@ -53,9 +54,6 @@ const aindaCabe = definirValidador({
   },
 })
 
-const PRAZO_PASSOU = `O prazo de ${PRAZO_CONCLUSIVA_DIAS} dias da autorização passou, e o silêncio vale como confirmação da operação. Procure a SEFAZ do estado.`
-const limiteDe = (n: Record<string, unknown>) => (n.conclusiva_ate ? new Date(n.conclusiva_ate as string) : conclusivaAte(new Date(n.emitida_em as string)))
-
 /**
  * Um cartão de manifestação aberto por nota: com dois, uma pessoa confirma e a outra desconhece. A linha
  * da nota é a trava (`for update` em `carregar`), então de dois pedidos ao mesmo tempo só um passa.
@@ -103,10 +101,20 @@ async function desistirDaParada(tx: Tx, eventos: PortaEventos, ctx: ContextoExec
 }
 
 /**
+ * O pedido será recusado porque já saiu uma manifestação da nota: a SEFAZ é perguntada sobre a que saiu. Só
+ * perguntada, porque quem pede outro ato não quer que o primeiro se repita. Em transação própria: a do passo
+ * se desfaz na recusa.
+ */
+async function perguntarDaNota(conectores: (() => Conectores) | undefined, tx: Tx, e: { id: string; escritorio_id: string }, chave: string) {
+  const [eu] = await tx`select sombra from execucao where id = ${e.id}`
+  if (!eu?.sombra) await conectores?.().perguntarDeNovo(e.escritorio_id, { conector: 'nfe_distribuicao', capacidade: 'nfe.manifestar', chaves: Evento.options.map((x) => `${chave}:${x}`) })
+}
+
+/**
  * NOT-MANIFESTAR · Manifestação conclusiva do destinatário (NFE-015, NFE-016). O ato vale perante o
  * fisco e o fornecedor, e não se desfaz: só sai com o cartão aprovado por uma pessoa.
  */
-export const manifestar = definirProcedimento({
+const montar = (conectores?: () => Conectores) => definirProcedimento({
   id: 'NOT-MANIFESTAR',
   versao: 1,
   nome: 'Manifestar o destinatário da NF-e',
@@ -130,7 +138,10 @@ export const manifestar = definirProcedimento({
         if (n.modelo !== 'nfe' || n.papel !== 'destinatario') throw new ErroRegra('NAO_MANIFESTAVEL', 'Só o destinatário manifesta, e só em NF-e.', 'nota_id')
         if (n.situacao !== 'autorizada') throw new ErroRegra('NAO_MANIFESTAVEL', `A nota está ${n.situacao}.`, 'nota_id')
         if (n.manifestacao !== 'nenhuma' && n.manifestacao !== 'ciencia') throw new ErroRegra('JA_MANIFESTADA', 'Esta nota já tem uma manifestação conclusiva.', 'nota_id')
-        if (n.aguardando) throw new ErroRegra('MANIFESTACAO_EM_DUVIDA', 'Já saiu uma manifestação desta nota e o órgão ainda não confirmou. Ela se resolve quando o evento voltar pela distribuição; se demorar, confira no portal e responda em Configurações, Conectores.', 'nota_id')
+        if (n.aguardando) {
+          await perguntarDaNota(conectores, tx, s.execucao, n.chave as string)
+          throw new ErroRegra('MANIFESTACAO_EM_DUVIDA', 'Já saiu uma manifestação desta nota e o órgão ainda não confirmou. A Heild pergunta à SEFAZ de novo por causa deste pedido (e todo dia): se ela chegou, a nota aparece manifestada em instantes. Se não, confira no portal e responda em Configurações, Conectores, se ela entrou ou não.', 'nota_id')
+        }
         await exigirUnicoPedido(tx, n.id as string, n.cliente_id as string, s.execucao.id)
         const limite = limiteDe(n)
         if (Date.now() > limite.getTime()) throw new ErroRegra('PRAZO_VENCIDO', PRAZO_PASSOU, 'nota_id')
@@ -191,4 +202,8 @@ export const manifestar = definirProcedimento({
   ],
 })
 
-export const procedimentosDeNotas = [manifestar] as unknown as Procedimento[]
+export const manifestar = montar()
+
+/** Os procedimentos de quem roda os passos. Sem `conectores` (publicar, API), a lista é a mesma. */
+export const procedimentosDeNotasCom = (conectores?: () => Conectores) => [montar(conectores)] as unknown as Procedimento[]
+export const procedimentosDeNotas = procedimentosDeNotasCom()

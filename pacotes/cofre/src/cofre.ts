@@ -213,7 +213,8 @@ export class Cofre {
       const [x] = await tx`select conector_id, ambiente, situacao from conexao where id = ${p.conexao_id}`
       if (!x || x.conector_id !== p.conector || CONEXAO_PARADA.has(x.situacao)) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'A conexão deste pedido não existe, é de outro conector ou está parada.')
       const ambiente = x.ambiente as Ambiente
-      const autenticacao = p.uso.tipo === 'https' ? acharPedido(politica, cap, p.uso.pedido, ambiente).autenticacao : []
+      const pedido = p.uso.tipo === 'https' ? acharPedido(politica, cap, p.uso.pedido, ambiente) : null
+      const autenticacao = pedido?.autenticacao ?? []
       const alvo = p.uso.tipo === 'https' ? { host: new URL(p.uso.pedido.url).hostname, metodo: p.uso.pedido.metodo } : null
       const [l] = await tx`select id, tipo, titular_tipo, cliente_id, destino, situacao, servicos_autorizados, valido_ate, cofre_ref, versao from credencial where id = ${p.credencial_id}`
       if (!l) throw new ErroCofre('CREDENCIAL_INEXISTENTE', 'Credencial não encontrada.')
@@ -226,7 +227,10 @@ export class Cofre {
       // O certificado de um cliente só fala por ele.
       if (l.titular_tipo === 'cliente' && l.cliente_id !== p.cliente_id) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'A credencial é de outro cliente.')
       if (!(l.servicos_autorizados as string[]).includes(cap.servico)) throw new ErroCofre('SERVICO_NAO_AUTORIZADO', 'O termo desta credencial não autoriza este serviço.')
-      if (cap.cartao && !(await this.cartaoServe(tx, p, cap.cartao))) throw new ErroCofre('SEM_CARTAO', 'Este ato só sai com o cartão aprovado por uma pessoa, com estes mesmos dados.')
+      // Perguntar não muda nada no órgão, e é o que resolve o envio em dúvida cuja aprovação não vale mais. O cartão
+      // citado diz de que envio se trata: se a resposta for boa, ele fica gasto. Por isso tem de ser um deste ato.
+      const serve = !cap.cartao || (pedido?.so_pergunta ? !p.cartao_id || Boolean((await tx`select 1 from cartao_aprovacao where id = ${p.cartao_id} and ferramenta = ${cap.cartao.ferramenta}`)[0]) : await this.cartaoServe(tx, p, cap.cartao))
+      if (!serve) throw new ErroCofre('SEM_CARTAO', 'Este ato só sai com o cartão aprovado por uma pessoa, com estes mesmos dados.')
       const [c] = p.uso.tipo === 'assinar_evento_nfe' ? await tx`select documento from cliente where id = ${p.cliente_id ?? ''}` : []
       if (p.uso.tipo === 'assinar_evento_nfe' && !c) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'O evento precisa do cliente que manifesta.')
       const [u] = await tx`

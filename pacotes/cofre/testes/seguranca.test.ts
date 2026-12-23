@@ -10,7 +10,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { SignedXml } from 'xml-crypto'
 import { chavesDoSelo, colunasDaDecisao, comEscritorio, comPapel, exigirChavesDoSelo, hashDe, PAPEL_COFRE, PAPEL_DEPOSITO, PAPEL_ESCRITA, PAPEL_WORKER, seloConfere, seloDaApi, type ChavesDoSelo, type ContextoExec, type DecisaoDoCartao, type Sql } from '@heild/processos'
-import { atenderUso, avisarNaCarencia, chamadorDoToken, CHAMADORES, Cofre, cofreDoAmbiente, CofreRemoto, conferirTokens, GuardaMemoria, GuardaPasta, KmsAws, KmsLocal, AdministracaoAws, redeDoAmbiente, type ErroCofre, type EventoNfe, type PedidoUso } from '../src/index.ts'
+import { atenderUso, avisarNaCarencia, chamadorDoToken, CHAMADORES, Cofre, cofreDoAmbiente, CofreRemoto, conferirTokens, errosDaPolitica, GuardaMemoria, GuardaPasta, KmsAws, KmsLocal, AdministracaoAws, redeDoAmbiente, type ErroCofre, type EventoNfe, type PedidoUso } from '../src/index.ts'
 import { cifrar, decifrar } from '../src/envelope.ts'
 import { examinarPfx } from '../src/pfx-exame.ts'
 import { abrirPfx } from '../src/pfx.ts'
@@ -107,6 +107,31 @@ describe('1. quem tem o token não usa o certificado como quer', () => {
     // A conexão que envia o evento também exige o cartão.
     expect(await codigo(m.usar(naSefaz(id, { capacidade: 'nfe.manifestar' })))).toBe('SEM_CARTAO')
     expect((await usosDe(id)).at(-2)).toMatchObject({ situacao: 'ok', capacidade: 'nfe.manifestar', cartao_id: bom })
+  })
+
+  it('perguntar ao órgão dispensa o cartão que vale, e só isso: enviar e assinar seguem exigindo, e o termo também', async () => {
+    const m = montar()
+    const id = await a1Ativo(m)
+    const entrada = { nota_id: 'n-1', chave: CHAVE, evento: 'confirmada', justificativa: null }
+    const vencido = await cartao(sql, s.esc, { ferramenta: 'notas.manifestar', argumentos: { cliente_id: s.cliente, ...entrada }, status: 'pendente' })
+    const deOutroAto = await cartao(sql, s.esc, { ferramenta: 'outra.coisa', argumentos: { cliente_id: s.cliente, ...entrada } })
+    const perguntar = (cartao_id: string | null) => codigo(m.usar(naSefaz(id, { capacidade: 'nfe.manifestar', cartao_id, entrada }, 'https://www1.nfe.fazenda.gov.br/consulta')))
+    expect([await perguntar(null), await perguntar(vencido), await perguntar(deOutroAto)]).toEqual(['passou', 'passou', 'SEM_CARTAO'])
+    expect((await usosDe(id)).filter((u) => u.capacidade === 'nfe.manifestar' && u.situacao === 'ok').map((u) => u.cartao_id)).toEqual([null, vencido])
+    for (const cartao_id of [null, vencido]) {
+      expect(await codigo(m.usar(naSefaz(id, { capacidade: 'nfe.manifestar', cartao_id, entrada })))).toBe('SEM_CARTAO')
+      expect(await codigo(m.usar(assinar(id, 'nfe.manifestar', { nome: 'confirmada' }, { cartao_id, entrada })))).toBe('SEM_CARTAO')
+    }
+    await sql`update credencial set servicos_autorizados = '{captura}' where escritorio_id = ${s.esc} and id = ${id}`
+    expect(await perguntar(null)).toBe('SERVICO_NAO_AUTORIZADO')
+  })
+
+  it('a política não deixa a pergunta ser também o ato, nem dispensar cartão que não existe', () => {
+    const pedido = { metodo: 'POST' as const, url: 'https://www1.nfe.fazenda.gov.br/ws', autenticacao: [{ forma: 'mtls' as const }] }
+    const erros = (pedidos: object[], comCartao = true) => errosDaPolitica('x', { hosts: ['www1.nfe.fazenda.gov.br'], capacidades: { c: { servico: 'captura', tipos: ['a1_cliente'], pedidos, ...(comCartao ? { cartao: { ferramenta: 'notas.manifestar' } } : {}) } } } as never)
+    expect(erros([pedido, { ...pedido, url: `${pedido.url}2`, so_pergunta: true }])).toEqual([])
+    expect(erros([pedido, { ...pedido, so_pergunta: true }])).toEqual([expect.stringContaining('como pergunta e como ato')])
+    expect(erros([{ ...pedido, so_pergunta: true }], false)).toEqual([expect.stringContaining('dispensa o cartão')])
   })
 
   it('método, caminho e parâmetros são os declarados; o trecho variável não vira outro caminho', async () => {
@@ -837,6 +862,16 @@ describe('segunda revisão: cada processo grava só o que é dele', () => {
     await sql`update conexao_execucao set situacao = 'em_duvida' where escritorio_id = ${s.esc}`
     for (const mudanca of [`entrada = '{"a":1}'`, `situacao = 'ok'`, `situacao = 'na_fila', cartao_id = 'c'`, `situacao = 'na_fila', chave = 'k-2'`, `situacao = 'na_fila', resposta = '{}'`, `situacao = 'na_fila', pode_ter_saido = not pode_ter_saido`]) expect(await tentar(PAPEL_ESCRITA, `update conexao_execucao set ${mudanca}`), mudanca).toBe('negado')
     expect(await tentar(PAPEL_ESCRITA, `update conexao_execucao set situacao = 'na_fila', motivo = 'conferi'`)).toBe(1)
+    // Já na fila, só responde à dúvida que esperava a pergunta da própria Heild. O envio de verdade, ninguém toca.
+    const naFila = (resolucao: string | null) => sql`update conexao_execucao set situacao = 'na_fila', pode_ter_saido = true, resolucao = ${resolucao}::text::jsonb where escritorio_id = ${s.esc}`
+    const responder = `update conexao_execucao set situacao = 'na_fila', resolucao = '{"saiu": true, "protocolo": "1"}'`
+    for (const r of [null, '{}', '{"saiu": false}']) {
+      await naFila(r)
+      expect(await tentar(PAPEL_ESCRITA, responder), String(r)).toBe('negado')
+    }
+    await naFila('{"so_perguntar": true}')
+    expect(await tentar(PAPEL_ESCRITA, `${responder}, cartao_id = 'c'`)).toBe('negado')
+    expect(await tentar(PAPEL_ESCRITA, responder)).toBe(1)
     // Encerra só o que parou sem ter saído (é o que a desistência faz), e sem mexer em mais nada.
     const parado = (pode_ter_saido: boolean) => sql`update conexao_execucao set situacao = 'morta', pode_ter_saido = ${pode_ter_saido} where escritorio_id = ${s.esc}`
     await parado(true)

@@ -693,7 +693,8 @@ describe('manifestação conclusiva', () => {
     Object.assign(m.estado, { uf_atrasada: true, derrubar_evento: true })
     const x = await aprovada(n.id)
     await x.em('concluida')
-    expect([envios().length, perguntas().length, m.eventos.size]).toEqual([2, 2, 1])
+    // Uma antes de enviar, a de quem retoma, e a que a própria repetição faz antes de sair.
+    expect([envios().length, perguntas().length, m.eventos.size]).toEqual([2, 3, 1])
     expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
   })
 
