@@ -334,14 +334,14 @@ begin
     raise exception 'mensagem só muda de conversa pela ferramenta mensagem.mover' using errcode = 'restrict_violation';
   end if;
   -- O que saiu, quem falou e quem aprovou: nem o CRM muda depois.
-  foreach chave in array array['anexos', 'quem_fala', 'aprovada_por', 'categoria', 'modo', 'modelo', 'natureza', 'em_lote', 'assunto', 'responde_a', 'cliente_id', 'cliente_certo', 'identidade_id'] loop
+  foreach chave in array array['anexos', 'quem_fala', 'aprovada_por', 'categoria', 'modo', 'modelo', 'natureza', 'em_lote', 'assunto', 'responde_a', 'cliente_id', 'cliente_certo', 'identidade_id', 'registro'] loop
     if new.extras->chave is distinct from old.extras->chave then
       raise exception 'a mensagem do CRM não muda de % depois de gravada', chave using errcode = 'restrict_violation';
     end if;
   end loop;
   -- Por onde saiu, o que o áudio diz e quem provou o remetente: só pelo CRM.
   if not do_crm and (row(new.canal_id, new.id_externo, new.transcricao) is distinct from row(old.canal_id, old.id_externo, old.transcricao)
-    or row(new.extras->'remetente_nao_confirmado', new.extras->'remetente_motivo', new.extras->'remetente_confirmado', new.extras->'conversa_em_duvida') is distinct from row(old.extras->'remetente_nao_confirmado', old.extras->'remetente_motivo', old.extras->'remetente_confirmado', old.extras->'conversa_em_duvida')) then
+    or row(new.extras->'remetente_nao_confirmado', new.extras->'remetente_motivo', new.extras->'remetente_confirmado', new.extras->'conversa_em_duvida', new.extras->'cliente_anterior_id') is distinct from row(old.extras->'remetente_nao_confirmado', old.extras->'remetente_motivo', old.extras->'remetente_confirmado', old.extras->'conversa_em_duvida', old.extras->'cliente_anterior_id')) then
     raise exception 'canal, transcrição e remetente de uma mensagem só mudam pelas ferramentas do CRM' using errcode = 'restrict_violation';
   end if;
   return new;

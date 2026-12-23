@@ -35,6 +35,7 @@ export async function lerConversa(tx: Tx, id: string, travar = true): Promise<Co
   return c as unknown as Conversa
 }
 export const alvoDa = (c: Conversa) => ({ setor_id: c.setor_id, cliente_id: c.cliente_id })
+export const clienteCerto = (c: Pick<Conversa, 'cliente_id' | 'cliente_inferido'>) => c.cliente_id !== null && !c.cliente_inferido
 
 /* ---------- Mensagem ---------- */
 
@@ -86,7 +87,7 @@ export async function falar(tx: Tx, c: Conversa, canal: Canal | null, quem: Quem
     const anterior = (u?.quem as string | null) ?? /^(\*[^*\n]+\*)\n/.exec(String(u?.corpo ?? ''))?.[1]
     corpo = anterior === nome ? texto : comQuemFala(quem, texto)
   }
-  return gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: email ? 'email' : 'whatsapp', autor_tipo: autor.tipo, autor_id: autor.id, corpo, canal_id: canal?.id ?? null, extras: { ...extras, quem_fala: nome, cliente_id: c.cliente_id, cliente_certo: c.cliente_id !== null && !c.cliente_inferido } })
+  return gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: email ? 'email' : 'whatsapp', autor_tipo: autor.tipo, autor_id: autor.id, corpo, canal_id: canal?.id ?? null, extras: { ...extras, quem_fala: nome, cliente_id: c.cliente_id, cliente_certo: clienteCerto(c) } })
 }
 
 /** Quem fala, a partir do ator: a pessoa com o setor, ou o integrante com o "(IA)". */
@@ -119,16 +120,20 @@ export const remetenteAConfirmar = (tx: Tx, conversa: ReturnType<Tx>) => tx`coal
 
 /**
  * Os documentos ainda sem cliente que não podem sair por esta conversa: os que não chegaram por ela
- * (podem ser de outro cliente) e os de e-mail com o remetente por confirmar. Só passa sem ter chegado por
+ * (podem ser de outro cliente), os da mensagem em dúvida e os de e-mail com o remetente por confirmar. Só passa sem ter chegado por
  * ela o modelo do escritório, com a marca `metadados.do_escritorio`: estar sem dono não prova que é de todos.
  */
-export const ANEXO_SEM_CLIENTE = 'Ainda não se sabe de qual cliente é este anexo: ele não chegou por esta conversa ou veio de um remetente não confirmado.'
+export const ANEXO_SEM_CLIENTE = 'Ainda não se sabe de qual cliente é este anexo: ele não chegou por esta conversa, está com o dono por confirmar ou veio de um remetente não confirmado.'
 export async function anexosDeFora(tx: Tx, conversa_id: string, ids: string[]): Promise<string[]> {
   const l = await tx`
     ${comCadeia(tx, tx`${conversa_id}`)} select d.id from documento d left join mensagem m on m.id = d.mensagem_id
-    where d.id = any(${ids}) and d.cliente_id is null and ((m.id is null and not (d.mensagem_id is null and coalesce(d.metadados->'do_escritorio' = 'true'::jsonb, false))) or m.conversa_id not in (select id from cadeia) or (coalesce(m.extras ? 'remetente_nao_confirmado', false) and not coalesce(m.extras ? 'remetente_confirmado', false)))`
+    where d.id = any(${ids}) and d.cliente_id is null and ((m.id is null and not (d.mensagem_id is null and coalesce(d.metadados->'do_escritorio' = 'true'::jsonb, false))) or m.conversa_id not in (select id from cadeia) or coalesce(m.extras ? 'conversa_em_duvida', false) or (coalesce(m.extras ? 'remetente_nao_confirmado', false) and not coalesce(m.extras ? 'remetente_confirmado', false)))`
   return l.map((x) => String(x.id))
 }
+
+/** Quantos documentos desta conversa esperam uma pessoa dizer de qual cliente são. `conversa` é a coluna com o id. */
+export const documentosAConfirmar = (tx: Tx, conversa: ReturnType<Tx>) => tx`(
+  ${comCadeia(tx, conversa)} select count(*)::int from documento d join mensagem u on u.id = d.mensagem_id join cadeia k on k.id = u.conversa_id where d.cliente_id is null and d.arquivado_em is null and u.extras ? 'conversa_em_duvida')`
 
 /** Com o remetente por confirmar, nenhum integrante escreve ao cliente, nem com cartão: quem responde é uma pessoa. */
 export async function exigirRemetente(tx: Tx, conversa_id: string) {

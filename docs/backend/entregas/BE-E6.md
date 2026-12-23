@@ -8,7 +8,7 @@ Branch `be-e6-crm`, a partir de `backend`. Fonte: `docs/planos/subplanos/04-CRM.
 
 | Item | Como ficou |
 | --- | --- |
-| Núcleo do CRM | 57 ferramentas novas em `/v1/ferramentas/{nome}`: `conversa.*`, `mensagem.*`, `lead.*`, `canal.*`, `fluxo.*`, `identidade.*`, `email.*`, `modelo_mensagem.*`. Cursor, visão compacta, autorização por setor e carteira, evento na cadeia e idempotência. Escrita pela rota sem `Idempotency-Key` é recusada. |
+| Núcleo do CRM | 58 ferramentas novas em `/v1/ferramentas/{nome}`: `conversa.*`, `mensagem.*`, `lead.*`, `canal.*`, `fluxo.*`, `identidade.*`, `email.*`, `modelo_mensagem.*`. Cursor, visão compacta, autorização por setor e carteira, evento na cadeia e idempotência. Escrita pela rota sem `Idempotency-Key` é recusada. |
 | Mensagem | Nunca é apagada nem reescrita (gatilhos no banco). O que o contato apaga no WhatsApp fica marcado; o que ele edita guarda as versões em `mensagem_versao`, só de inserção. Toda saída diz quem falou: pessoa, integrante "(IA)" ou, na resposta automática, o nome do número. |
 | Número único | Modo por número (de um setor ou compartilhado). Transferir fecha na origem, abre no destino com a conversa anterior ligada e mantém o número. |
 | Triagem | Padrão: o integrante de Atendimento conversa, com o procedimento da B3. Sem integrante ativo: fluxo de menu, sem IA. Ou manual. |
@@ -78,10 +78,10 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 238 de 238, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 269 de 269, em três rodadas completas seguidas |
 | API (`npm test`) | 170 de 170, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 38 de 38 |
-| Integrantes (`test:b3`) | 128 de 128 |
+| Integrantes (`test:b3`) | 172 de 172 |
 | Typecheck, lint e contratos | sem aviso |
 
 **Junto com o `be-sync`** (`4e44976`), numa cópia local que não foi enviada: na suíte inteira da API, 217 testes passaram, 2 foram pulados e 1 falhou, com as 12 tabelas declaradas em `TABELAS_DO_SERVIDOR`. O que falhou era um teste novo, por erro na consulta dele; corrigido, passou com o resto do arquivo dele. Ele confere que, pelo `/v1/sincronizar`, o colaborador do Fiscal não recebe a mensagem de uma conversa do DP, e a conta de cliente não recebe resumo, rascunho nem mensagem. Esse teste, a declaração das tabelas e o acerto dos conflitos (`package.json`, `servidor/src/app.ts` e contratos) entram neste branch quando o `be-sync` estiver no `backend`; sozinho, este branch falharia no teste.
@@ -106,10 +106,12 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Confirmar o cliente sugerido pelo CNPJ | `cliente_sugerido` de `conversa.obter` → `conversa.ligar_cliente` |
 | Confirmar quem escreveu um e-mail marcado | `conversa.confirmar_remetente` (`conversa_id`, `mensagem_ids` conferidos por outro canal). Só pessoa, com acesso ao setor da conversa. Cada mensagem ganha `remetente_confirmado` (quem e quando); os anexos dela passam ao cliente se a conversa já está ligada a ele. As próximas mensagens chegam marcadas de novo. Mensagem marcada nunca serve de prova em `conversa.registrar_autorizacao`, nem depois de confirmada |
 | Cadastrar quem escreveu como contato do cliente | `conversa.adicionar_contato` (`conversa_id`, `mensagem_id`), num passo separado, depois de confirmar o remetente e com o cliente da conversa certo. Só pessoa. As próximas mensagens dela deixam de chegar como `nao_e_contato` (nome proposto) |
-| Tirar uma pessoa dos contatos do cliente | `conversa.tirar_contato` (`conversa_id`; `pessoa_id` se não for a da conversa). Só pessoa. As conversas abertas dela com esse cliente voltam a pedir confirmação (`conversas_a_confirmar`) (nome proposto) |
-| Mensagem em dúvida entre duas conversas (`conversa_em_duvida`) | `mensagem.mover`: leva a mensagem e os documentos dela, e devolve `documentos` com o cliente de cada um. Se era dali mesmo, a própria conversa como destino confirma e tira a marca |
-| Ligar a conversa a um cliente | `conversa.ligar_cliente` devolve `contato_cadastrado` (falso quando falta a prova de quem escreveu) e `documentos_de_outro_cliente` (os da conversa que já estão em outro cliente e não mudam sozinhos: a tela mostra para conferir) |
-| Mensagem que não saiu | `falhou` com um código. Novos: `PESSOA_ASSUMIU` e `PERDEU_A_HORA` (resposta automática descartada), `ANEXO_SEM_CLIENTE`, `CLIENTE_MUDOU` (a conversa passou a outro cliente depois de escrita). O aviso de `PERDEU_A_HORA` junta as conversas do número em `acao.conversa_ids`. Ao pedir o envio: `ANEXO_SEM_CLIENTE` e `ANEXO_EM_CONFERENCIA` (tentar de novo em instantes) |
+| Tirar uma pessoa dos contatos do cliente | `conversa.tirar_contato` (`conversa_id`; `pessoa_id` se não for a da conversa). Só pessoa. Todas as conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação (`conversas_a_confirmar`). `documentos_a_conferir` traz os que ela mandou e já estão no cliente: a tela avisa que podem ser de outro (nome proposto) |
+| Mensagem em dúvida (`conversa_em_duvida`) | `mensagem.mover`: leva a mensagem, recebida ou enviada pelo celular do escritório, e os documentos dela, e devolve `documentos` com o cliente de cada um. Se era dali mesmo, a própria conversa como destino confirma e tira a marca. Documento a que alguém já deu outro cliente fica como está |
+| Documento com o dono por confirmar | `documentos_a_confirmar` (número) em `conversa.listar` (`visao: "tela"`) e `conversa.obter`. Em cada mensagem, `conversa_em_duvida` e `cliente_anterior_id` (de quem era antes de religar). `conversa.confirmar_documento` (`conversa_id`, `documento_id`, `cliente_id`) diz de quem é, um a um. Só pessoa. Devolve quantos faltam (nome proposto) |
+| Ligar a conversa a um cliente | `conversa.ligar_cliente` devolve `contato_cadastrado` (falso quando falta a prova de quem escreveu), `documentos_a_confirmar` (os ids dos que eram do cliente anterior e agora não são de nenhum) e `documentos_de_outro_cliente` (os que estão num terceiro e não mudam: a tela mostra para conferir) |
+| Responder com dado do cliente | `mensagem.enviar_modelo` com `registro_id` (o documento ou a tarefa): o servidor preenche as variáveis do sistema. Mandar o valor de uma delas junto é recusado (`VARIAVEL_DO_SISTEMA`) |
+| Mensagem que não saiu | `falhou` com um código. Novos: `PESSOA_ASSUMIU` e `PERDEU_A_HORA` (resposta automática descartada), `ANEXO_SEM_CLIENTE`, `CLIENTE_MUDOU` (a conversa passou a outro cliente depois de escrita), `DADO_MUDOU` (o registro mudou depois de escrita) e `NAO_E_CONTATO`. Os dois primeiros também voltam de `aprovacao.decidir`: o cartão ainda pode ser recusado. O aviso de `PERDEU_A_HORA` junta as conversas do número em `acao.conversa_ids`. Ao pedir o envio: `ANEXO_SEM_CLIENTE` e `ANEXO_EM_CONFERENCIA` (tentar de novo em instantes) |
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar`, `whatsapp_cloud.janela` |
@@ -160,7 +162,20 @@ Os mesmos ids nos dois lados. Todas nascem em `cartao`.
 | `resposta_andamento` | Andamento de um serviço | "Como está a minha alteração?" |
 | `resposta_factual` | Pergunta frequente | Texto fixo do escritório, igual para todo cliente. Não serve para modelo de mensagem (`CATEGORIA_DA_BASE`) |
 
-**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente, nem com cartão, mesmo abreviada ou com erro de digitação. O modelo nem é chamado, e uma pessoa responde. **Sozinha, só sai a resposta a uma pergunta única de como se faz** ("como", "onde", "o que preciso para": `perguntaDeProcesso`), em português e sem outra frase junto além de cumprimento, **e só se o texto da base não tem número (em algarismo ou por extenso), dia, mês, semana, "hoje", "amanhã", porcentagem, moeda nem afirma a situação de alguém** ("sua empresa está…", `respostaPedePessoa`). Qualquer outra vira cartão, mesmo com a categoria em automático. A pergunta `prazo_guias` saiu dos exemplos, e uma igual na base do escritório é ignorada.
+**De onde vem o dado, no automático** (decisão da coordenação). Só sai sem cartão o modelo em que toda variável é preenchida pelo sistema, a partir de um registro daquele cliente (`VARIAVEIS_DO_SISTEMA`, em `pacotes/integrantes/src/envio.ts`):
+
+| Categorias | Registro | Variáveis |
+| --- | --- | --- |
+| `guia_emitida`, `resposta_guia`, `resposta_documento` | Documento | `{cliente}`, `{documento}`, `{competencia}`, `{recebido_em}` |
+| `documento_faltando`, `prazo_chegando`, `tarefa_concluida`, `admissao_feita`, `resposta_prazo`, `resposta_andamento` | Tarefa | `{cliente}`, `{servico}`, `{competencia}`, `{vencimento}`, `{situacao}`, `{concluido_em}` |
+
+- Qualquer outra variável é livre e pede cartão. Categoria com modelo assim não vai para o automático, e categoria no automático não aceita modelo assim (`MODELO_COM_VARIAVEL_LIVRE`).
+- As `resposta_*` pedem o registro mesmo quando o modelo não tem variável: "a sua guia já saiu" também afirma algo.
+- O registro precisa servir à categoria (guia que o cliente já pode ver, tarefa aberta com prazo) e ser do cliente da conversa, e a pessoa precisa ser contato cadastrado dele. Na saída, tudo é lido de novo: se mudou, não sai.
+- Registro escrito por integrante, ou nascido de conversa, vai com cartão: senão bastaria pôr a frase no título de uma tarefa.
+- **Falta o valor da guia.** `documento` não tem coluna de valor, então nenhum modelo com valor sai sozinho. Quando a BE-E2 gravar esse campo, ele entra na lista.
+
+**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente, nem com cartão, mesmo abreviada ou com erro de digitação. O modelo nem é chamado, e uma pessoa responde. **Sozinha, só sai a resposta a uma pergunta única de como se faz** ("como", "onde", "o que preciso para": `perguntaDeProcesso`), em português e sem outra frase junto além de cumprimento, **e só se o texto da base não tem número (em algarismo ou por extenso), dia, mês, semana, feriado, hora, porcentagem, moeda, não conta o que já aconteceu nem afirma a situação de alguém** ("sua empresa está…", `respostaPedePessoa`). Qualquer outra vira cartão, mesmo com a categoria em automático. A pergunta `prazo_guias` saiu dos exemplos, e uma igual na base do escritório é ignorada.
 
 **A base é do escritório, pergunta a pergunta** (decisão da coordenação, igual à tela):
 
@@ -300,6 +315,33 @@ Testes em `pacotes/crm/testes/quarta-revisao.test.ts`, salvo onde a linha diz ou
 
 **Muda para quem usa:** se o cliente manda "SAIR" com uma resposta ainda na fila, ela também não sai, e quem escreveu é avisado.
 
+## Segunda leitura do delta: achado → o que foi feito
+
+Testes em `pacotes/crm/testes/quinta-revisao.test.ts`, salvo onde a linha diz outro lugar. Retirei cada correção, uma por vez, e conferi que o teste dela cai.
+
+| Achado | O que foi feito |
+| --- | --- |
+| N1. O cartão pendente não via a troca de cliente | O cartão guarda o cliente e se ele era certo, dentro do hash. Aprovar depois da troca é recusado (`CLIENTE_MUDOU`), na resposta, no modelo e no e-mail novo (este em `quarta-revisao.test.ts`). |
+| N2. Tirar o contato ignorava a conversa resolvida | Vale para todas as conversas da pessoa com o cliente, também a de origem da transferência. A mensagem na fila não sai, e a conversa reaberta volta com o cliente por confirmar. |
+| N3. Documento no cliente errado sem marca | De quem fala por mais de um cliente, o arquivo nasce sem cliente e em dúvida, seja qual for o número de conversas abertas, salvo se cita uma mensagem que não está em dúvida ou segue o fio do e-mail. Vale para o celular do escritório, e `mensagem.mover` corrige essa saída. |
+| N4. Integrante escrevia o dado da resposta automática | O dado vem do registro (ver "De onde vem o dado", acima). |
+| Conversa religada | Os documentos do cliente anterior, na conversa e nas de origem por transferência, ficam sem cliente e em dúvida, inclusive o arquivo que ainda descia. Somem dos dois clientes e de qualquer envio até uma pessoa confirmar, um a um. |
+| N5. Mover pelo integrante | A mensagem fica sempre em dúvida. |
+| N6. Lista vazia depois de transferir | Procura também nas conversas de origem. |
+| N7. O prazo do limite corria com a mensagem parada por outro motivo | O prazo para enquanto ela está adiada ou o número está fora do ar (ver "Diferença", abaixo). |
+| N8. Fila de uma conversa somava 24 horas por mensagem | As de trás contam o mesmo prazo da primeira, e quem as escreveu é avisado, uma vez cada. Se a primeira sai, o prazo das outras recomeça. |
+| N9. A trava ainda deixava passar | As frases listadas viraram casos de teste (`pacotes/integrantes/testes/envio.test.ts`), e as respostas e perguntas úteis continuam saindo. |
+| Baixo: anexo em dúvida | Não sai nem na conversa em que caiu. |
+| Baixo: cliente posto à mão | `mensagem.mover` não troca. |
+| Baixo: resposta automática agendada | Recusada ao pedir (`DATA_INVALIDA`). |
+| Baixo: modelo sem categoria | Conta como aviso: não vai a quem mandou "SAIR". |
+| Baixo: contato tirado | A ferramenta devolve os documentos que ele já mandou, para conferir. |
+| Lead que vira cliente | Leva os documentos das conversas dele, menos os que estão em dúvida. |
+
+**Diferença do que foi pedido (N7):** pediram zerar o prazo ao adiar ou ao cair o número. Em vez de zerar, ele para e continua depois. Zerando, um envio em lote recusado de dia e adiado toda noite nunca chegaria ao fim. O caso relatado (recusada na sexta às 17h59, adiada para segunda às 8h) fica resolvido.
+
+**Quanto dura a espera de verdade:** sem um `Retry-After` longo do fornecedor, as 24 tentativas acabam em cerca de 19 horas. As 24 horas só são alcançadas quando ele pede esperas maiores.
+
 ## Decisões da coordenação já aplicadas
 
 - **Confirmação do remetente** em ferramenta própria, `conversa.confirmar_remetente`: só pessoa, por mensagem, na trilha.
@@ -326,7 +368,10 @@ Segui com estas decisões para não parar:
 11. **Nomes que o plano não tem:** `conversa.adicionar_contato`, `conversa.tirar_contato`, `base_perguntas.*`, `modelo_mensagem.*`, `conversa.contar`, `canal.pausar`, `atendimento.configurar_horario`, `identidade.registrar_consentimento`.
 12. **Modelo do escritório:** documento sem cliente e sem mensagem só sai com `metadados.do_escritorio = true` em `documento`. Nada grava essa marca ainda: a BE-E2 a gravaria no que está na pasta `_escritorio` com o dono confirmado.
 13. **"SAIR"** vale só para o canal por onde veio.
-14. **Conversa religada a outro cliente:** o documento que já estava no cliente anterior não muda sozinho. A lista volta em `documentos_de_outro_cliente`, para a pessoa conferir.
+14. **Conversa religada a outro cliente:** decidida pela coordenação. Os documentos do cliente anterior ficam sem dono até uma pessoa confirmar.
+15. **`conversa.confirmar_documento`** é nome novo. O cliente informado tem de ser o da conversa, o anterior ou outro por quem a pessoa fala.
+16. **Arquivo em conversa nova:** a regra de quem fala por vários clientes vale também aqui e no e-mail novo.
+17. **Registro escrito por integrante** não dispensa cartão.
 
 ## O que falta
 
@@ -361,12 +406,14 @@ Segui com estas decisões para não parar:
   - `src/setores/atendimento.ts`, `src/envio.ts`, `src/validadores.ts` e `src/avaliacao/`: a trava da pergunta frequente, a exigência da base do escritório e o gabarito.
   - `src/setores/triagem-conversa.ts`: a triagem se cala quando alguém assume.
   - `src/escolha.ts`: `aprovacao.cartao_se`, o que ainda pede cartão com a categoria em automático; `aprovacao.ainda_vale`, por que o cartão não vale mais; a mensagem segue a escolha feita no cartão.
+  - `src/envio.ts`: as variáveis que o sistema preenche em cada categoria e a recusa do automático com variável livre.
   - `src/base-perguntas.ts` (novo), `src/metas.ts`, `src/extensao.ts`: a base de perguntas e as quatro ferramentas dela. `src/integrantes.ts`: uma frase.
   - `testes/envio.test.ts`, `testes/setores.test.ts`, `testes/triagem.test.ts`, `testes/preparar.ts` e `vitest.config.ts`.
 - `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos e a base de perguntas do escritório; `src/motor/definicao.ts` e `motor.ts`: `cartao_se` e `ainda_vale` no passo de aprovação, opcionais, que só apertam; `src/memoria.ts`: a proposta genérica recusa a chave que tem ferramenta própria; `scripts/banco-teste.ts` (novo), `testes/preparar.ts` e `vitest.config.ts`, o banco por rodada.
 - `servidor/src/executor/executor.ts`: a recusa de gatilho (23001) vira regra de negócio.
 - `servidor/contratos/*`: gerados pelo script.
 - Migração `20261222130000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e um gatilho em `documento`, descrito abaixo.
+- **Troca de dono em lote (interessa à BE-E2):** ao religar a conversa, o CRM põe `cliente_id = null` em `documento`, por `update` direto, nos que vieram pelas mensagens dela e eram do cliente anterior. A marca fica na mensagem (`extras.conversa_em_duvida` e `cliente_anterior_id`), não no documento. `conversa.confirmar_documento` põe o dono de volta, um por vez.
 
 ### O gatilho `remetente_provado` em `documento` (interessa à BE-E2)
 
@@ -426,5 +473,5 @@ Só com a confirmação do dono, pelas variáveis já descritas na B3. Repetir a
 1. Ligar uma caixa Gmail e uma Microsoft 365 de teste, sem cliente nenhum.
 2. Mandar para cada uma um e-mail de Gmail, de Microsoft 365, de domínio próprio e de provedor brasileiro. Um deles por lista ou encaminhado.
 3. No Gmail, abrir "Mostrar original" e guardar o `Authentication-Results`. Conferir que o resultado do DMARC aparece uma vez fora dos parênteses. O do ARC, dentro deles, não conta. No Microsoft 365, ver os cabeçalhos da mensagem.
-4. No Microsoft 365, responder a um e-mail comum e a um que traga `Reply-To` para outro endereço. O primeiro sai só para quem escreveu. O segundo falha com aviso, e o rascunho some da caixa. Conferir nos enviados quem recebeu.
+4. No Microsoft 365, responder a um e-mail comum e a um que traga `Reply-To` para outro endereço. O primeiro sai só para quem escreveu. O segundo falha com aviso (`OUTRO_DESTINATARIO`), e o rascunho some da caixa. Conferir nos enviados quem recebeu. **Atenção:** `Reply-To` legítimo (sistema de chamados, secretária) falha sempre, e a resposta tem de sair por um e-mail novo. Contar quantos aparecem: se forem comuns, a pessoa precisará poder confirmar o outro endereço.
 5. **Passa** se todo e-mail legítimo entrar sem `remetente_a_confirmar`. O encaminhado pode ficar por confirmar.

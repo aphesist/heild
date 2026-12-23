@@ -28,7 +28,8 @@ export const BASE_PADRAO: PerguntaFrequente[] = [
   { id: 'certidao_negativa', pergunta: 'Como consigo uma certidão negativa?', palavras: ['certidão', 'certidao', 'negativa', 'cnd'], resposta: 'Pedimos a certidão negativa para você. Ela fica no app, em Arquivos › Certidões, assim que for emitida.' },
 ]
 
-const normalizar = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+/** `NFKC` antes: "５", "½" e "Ⅴ" são número como os outros. */
+const normalizar = (s: string) => s.normalize('NFKC').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
 const MESES = 'janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro'
 const DADO_DO_CLIENTE = [
@@ -65,8 +66,8 @@ export function pedeDadoDoCliente(texto: string) {
 const NUMERO_POR_EXTENSO = 'dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil|milhao|milhoes|meia|metade|dobro|primeir[oa]|terceir[oa]|quint[oa]|sext[oa]|setim[oa]|oitav[oa]|non[oa]|decim[oa]|vigesim[oa]|ultim[oa]'
 const MESES_CURTOS = 'jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez'
 const RESPOSTA_COM_DADO = [
-  // Número, por extenso ou não ("um" só junto de dia ou de dinheiro: sozinho, é artigo), porcentagem e moeda.
-  new RegExp(`\\d|\\b(${NUMERO_POR_EXTENSO})\\b|%|\\bpor cento\\b|\\bpercentual\\b`),
+  // Número por extenso (o algarismo é conferido à parte, em qualquer escrita; "um" só junto de dia ou de dinheiro: sozinho, é artigo), porcentagem e moeda.
+  new RegExp(`\\b(${NUMERO_POR_EXTENSO})\\b|%|\\bpor cento\\b|\\bpercentual\\b`),
   /[$€£]|\b(reais|real|centavos?|dolar|dolares|euros?|pila|contos?)\b/,
   /\bdias?\b|\bsemanas?\b|\bquinzenas?\b|\bfim de semana\b|\b(hoje|ontem|amanha|mensalmente|semanalmente|anualmente)\b/,
   // "Segunda via" não é dia da semana.
@@ -76,26 +77,45 @@ const RESPOSTA_COM_DADO = [
   // Afirma algo sobre quem perguntou.
   /\b(sua|seu|suas|seus|tua|teu)\b[^.!?]*\b(esta|estao|foi|foram|ficou|ficaram|consta|constam|continua|continuam|segue|seguem|encontra-se)\b|\b[ao]s? (?:[a-z-]+\s+){1,6}(esta|estao|foi|foram|ficou|ficaram|consta|constam)\b(?! n[ao]s?\b)|\b(voce|vc|voces|vcs|o senhor|a senhora) (ja |nao |ainda )*(esta|estao|tem|possui|deve|devem)\b/,
   /\b(ir)?regular(es|izad[oa]s?)?\b|(?<!\bfor(em)? )\b(quitad|liberad|aprovad|emitid|vencid|cancelad|suspens|baixad)[oa]s?\b/,
+  /\be mei[oa]\b/,
+  // Data sem dia: festa, feriado e o tempo que falta.
+  /\b(carnaval|pascoa|natal|reveillon|ano novo|feriad\w*|festas?|recesso|ferias)\b|\b(horas?|minutos?|instantes?|em breve)\b|\b(bi|tri|quadri|se)mestr\w*/,
+  // A situação de alguém, dita sem "sua" nem "você".
+  /\bconst(a|am|ando|ou|aram)\b|\batras|\btudo (certo|ok|em ordem|resolvido|regularizado|pronto)\b|\bdeu\b|\brestric|\bisen[tc]|\bimun(e|es|idade)\b|\boptante|\benquadrad|\brestitui[cd]|\breembols|\b(a|para) receber\b|\bbloquead/,
+  /\b(voce|vc|voces|vcs|o senhor|a senhora) (ja |nao |ainda )*(e|eh|sao|era|eram|foi|foram|ficou|ficaram)\b/,
+  /\bja [a-z]+[aei]mos\b/,
 ]
+/**
+ * O que já aconteceu ("a Receita negou", "aprovaram o pedido") é notícia do caso de alguém. "Se mudou de
+ * celular", "quando chegou" é condição, vale para todos.
+ */
+const CONTA_O_QUE_HOUVE = /(?<!\b(?:se|caso|quando|quem|que)\b[^.!?,;]*)\b(?!(?:sou|vou|dou|estou|eu|meu|seu|teu|queiram)\b)[a-z]+(?:ou|aram|eram|iram|eu|iu)\b/
 /**
  * A resposta traz número, data, dinheiro ou afirma a situação de alguém? Pode servir a uma pergunta e
  * errar em outra: só sai com uma pessoa lendo. Na dúvida, cartão.
  */
-export const respostaPedePessoa = (resposta: string) => RESPOSTA_COM_DADO.some((r) => r.test(normalizar(resposta))) || pedeDadoDoCliente(resposta)
+export const respostaPedePessoa = (resposta: string) => /\p{N}/u.test(resposta) || [...RESPOSTA_COM_DADO, CONTA_O_QUE_HOUVE].some((r) => r.test(normalizar(resposta))) || pedeDadoDoCliente(resposta)
 
 const PERGUNTA_DE_PROCESSO = /\bcomo\b(?!\s+((e\s+)?(que|q)\s+)?(esta|estao|ta|tao|anda|andam|ficou|ficaram|foi|vai|vao)\b)|\bonde\b|\bo (que|q) (eu |a gente )?(preciso|precisa|precisamos|devo|tenho que|e preciso|e necessario)\b|\bqual (e )?(o |a )?(jeito|forma|maneira|caminho|passo|procedimento)\b/
 /** O que, junto de um "como", mostra que a pessoa também quer saber do caso dela. */
 const PEDE_MAIS = [
-  /\d/,
+  /\p{N}/u,
+  /\b(sei|saber|descubro|descobrir|vejo|ver|verifico|verificar|confiro|conferir|consulto|consultar) (se|quando|quanto|qual)\b|\bse (eu )?(sou|estou|tenho|devo|deu)\b/,
+  /\bonde (que )?(esta|ta|anda|andam|foi|parou|ficou)\b/,
+  // Outro assunto na mesma frase: "as notas e o alvará". Em "qual é o jeito", o "e" é o verbo.
+  /(?<!\b(qual|quais|que|q|quem|como|onde) )\be (o|a|os|as|meu|minha|meus|minhas)\b/,
+  // O documento ou o pedido dela, não o assunto em geral.
+  /\b(meu|minha|meus|minhas) ([a-z]+ ){0,2}(certid|cnd|alvara|processo|pedido|protocolo|contrato|licenc|inscric|cnpj|cadastro|restitu|declarac|balanc|abertura|alterac|caso|empresa|situac|solicitac|registro|requeriment)/,
+  /\b(expir|venc|caduc|bloque|neg|indefer|recus|aprov)(ou|aram|eu|eram|iu|iram)\b/,
   /\b(ta|tao|esta|estao|ficou|ficaram|foi|foram|consta|constam|liberad[oa]s?|quando|qdo|porque|pq|por que|quem)\b/,
   /\bdevo\b(?!\s+[a-z]+[aei]r\b)|\b(regulariz|quit|acert|negoci|devolv|cancel)[a-z]*/,
 ]
 const OUTRA_LINGUA = [/[¿¡ñ]|cómo|cuánd|cuánt|dónde/i, /\b(mi|mis|el|los|las|es|y|yo|cuando|cuanto|donde|hola|gracias|necesito|puedo|quiero|hacer|usted|factura|impuesto|how|what|where|when|the|my|is|are|can|you|your|please|invoice|tax|hello|thanks|bonjour|merci|comment)\b/]
 const CORTESIA = /\b(muito |mto )?(obrigad[oa]|obg|brigad[oa]|valeu|vlw|grat[oa]|agradeco|desde ja|bom dia|boa tarde|boa noite|oi|ola|por favor|pfv|pf|abracos?|abs|att|tudo bem|td bem|tudo bom)\b/g
-/** Uma pergunta só? Antes ou depois dela, só cumprimento e agradecimento. */
+/** Uma pergunta só? Antes ou depois dela, só cumprimento e agradecimento. Ponto e quebra de linha também separam. */
 function umaPerguntaSo(t: string) {
-  const [antes, ...resto] = t.replace(/\b(tudo bem|td bem|tudo bom)\s*\?+/g, ' ').split(/\?+/)
-  return PERGUNTA_DE_PROCESSO.test(antes!) && !/[a-z]/.test(resto.join(' ').replace(CORTESIA, ' '))
+  const frases = t.replace(CORTESIA, ' ').split(/[.!?;\n]+/).filter((x) => /[a-z]/.test(x))
+  return frases.length === 1 && PERGUNTA_DE_PROCESSO.test(frases[0]!)
 }
 /**
  * "Como", "onde", "o que preciso para": o que é igual para todo cliente. Só isto sai sozinho, e só se a

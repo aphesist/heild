@@ -127,6 +127,20 @@ export interface Acao<E, S, R> {
   evento: (e: Omit<NovoEvento, 'ferramenta' | 'nivel' | 'resultado'> & Partial<Pick<NovoEvento, 'resultado'>>) => Promise<string>
 }
 
+/**
+ * O alvo, com o que o cartão guarda para conferir ao aprovar: se o cliente é certo (e não palpite) e os
+ * valores que o sistema leu do registro para o texto.
+ */
+export interface Carregado<S> {
+  alvo: Alvo
+  s: S
+  certo?: boolean
+  dados?: Record<string, string> | null
+}
+/** O que foi escrito para um cliente não vale para outro, nem quando o cliente voltou a ser dúvida. */
+export const clienteMudou = (antes: { cliente_id?: string | null; cliente_certo?: boolean }, agora: { cliente_id?: string | null; cliente_certo?: boolean }) =>
+  Boolean(antes.cliente_id) && (agora.cliente_id !== antes.cliente_id || (antes.cliente_certo === true && !agora.cliente_certo))
+
 export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   nome: string
   versao?: number
@@ -137,7 +151,7 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   mcp?: boolean
   recorte?: string
   /** Lê e trava o alvo. A autorização usa o que saiu daqui, na mesma transação do efeito. */
-  carregar?: (tx: Tx, e: z.output<E>, ctx: ContextoExec) => Promise<{ alvo: Alvo; s: S }>
+  carregar?: (tx: Tx, e: z.output<E>, ctx: ContextoExec) => Promise<Carregado<S>>
   /** Conferência além de `autorizar` (ex.: só Gestor de Gestão e Atendimento). Lança `ErroPermissao`. */
   conferir?: (ctx: ContextoExec, e: z.output<E>, s: S) => void
   resumo?: (e: z.output<E>, s: S, tx: Tx) => string | Promise<string>
@@ -148,11 +162,18 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   executar: (a: Acao<z.output<E>, S, R>) => Promise<unknown>
 }
 
+/** Para quem o cartão foi pedido e com que dados: fica nos argumentos dele, dentro do hash. */
+export interface ParaQuem {
+  cliente_id: string | null
+  cliente_certo: boolean
+  dados: Record<string, string> | null
+}
+
 export interface FerramentaCrm {
   definicao: DefinicaoFerramenta
   meta: Ferramenta
   /** Executa a ação guardada num cartão aprovado, dentro da transação da decisão. */
-  aprovada: (tx: Tx, ctx: ContextoExec, entrada: unknown, por: { usuario_id: string; nome: string }, cartao_id: string) => Promise<unknown>
+  aprovada: (tx: Tx, ctx: ContextoExec, entrada: unknown, por: { usuario_id: string; nome: string }, cartao_id: string, para: ParaQuem) => Promise<unknown>
 }
 
 class SoValidou extends Error {
@@ -183,7 +204,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
   const meta: Ferramenta = doCatalogo ?? { nome: o.nome, modulo: 'crm', setor: 'alvo', ...o.meta! }
   const leitura = meta.nivel === 'ler'
   const entrada = (leitura ? o.entrada : o.entrada.extend({ validar_apenas: z.boolean().optional(), chave_idempotencia: z.string().min(8).max(200).optional() })).strict()
-  const carregar = async (tx: Tx, e: z.output<E>, ctx: ContextoExec) => (o.carregar ? o.carregar(tx, e, ctx) : { alvo: {} as Alvo, s: null as S })
+  const carregar = async (tx: Tx, e: z.output<E>, ctx: ContextoExec) => (o.carregar ? o.carregar(tx, e, ctx) : ({ alvo: {} as Alvo, s: null as S } as Carregado<S>))
 
   const autorizar = (ctx: ContextoExec, e: z.output<E>, alvo: Alvo, s: S) => {
     // O catálogo expõe `conversa.responder` e `conversa.criar` ao cliente (o chat do app dele), sem olhar
@@ -234,12 +255,12 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
       }
       return await comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
         await reservar(tx)
-        const { alvo, s } = await carregar(tx, e, ctx)
+        const { alvo, s, certo, dados: lidos } = await carregar(tx, e, ctx)
         const cartao = autorizar(ctx, e, alvo, s) && !(await o.dispensa_cartao?.(tx, e, s))
         if (cartao) {
           if (validar_apenas) return { resultado: 'ok', dados: { validado: true, exige_aprovacao: true } }
           const quem = o.quem_aprova?.(s) ?? { responsavel_id: null, setor_id: alvo.setor_id ?? null }
-          return guardar(tx, await pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, alvo, ...quem }))
+          return guardar(tx, await pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: lidos ?? null }, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, alvo, ...quem }))
         }
         const dados = await o.executar(acao(tx, ctx, e, s, r, alvo, null, null))
         // `validar_apenas` percorre tudo e desfaz: a regra conferida é exatamente a que vale.
@@ -259,10 +280,13 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
   return {
     meta,
     definicao: definirFerramenta({ nome: o.nome, versao: o.versao ?? 1, descricao_modelo: o.descricao, entrada: entrada as z.ZodObject, meta, exposta_mcp: o.mcp ?? false, recorte: o.recorte ?? 'geral', executar: (e, ctx) => executar(e as Record<string, unknown>, ctx) }),
-    aprovada: async (tx, ctx, bruta, por, cartao_id) => {
+    aprovada: async (tx, ctx, bruta, por, cartao_id, para) => {
       const v = o.entrada.strict().safeParse(bruta)
       if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.') || '(entrada)', mensagem: i.message })))
-      const { alvo, s } = await carregar(tx, v.data as z.output<E>, ctx)
+      const { alvo, s, certo, dados } = await carregar(tx, v.data as z.output<E>, ctx)
+      // Quem aprova leu "Enviar a Mercado": se a conversa passou a outro cliente, aquele texto não é dele.
+      if (clienteMudou(para, { cliente_id: alvo.cliente_id, cliente_certo: Boolean(certo) })) throw new ErroRegra('CLIENTE_MUDOU', 'O cliente mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
+      if (hashDe(para.dados ?? null) !== hashDe(dados ?? null)) throw new ErroRegra('DADO_MUDOU', 'O dado do cliente mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
       autorizar(ctx, v.data as z.output<E>, alvo, s)
       // Vale o modo da categoria de agora: desligada enquanto o cartão esperava, a mensagem não sai.
       await o.dispensa_cartao?.(tx, v.data as z.output<E>, s)
@@ -284,12 +308,12 @@ async function aprovadores(tx: Tx, a: { responsavel_id: string | null; setor_id:
   return l.map((x) => String(x.id))
 }
 
-async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferramenta: string; nivel: Ferramenta['nivel']; entrada: unknown; resumo: string; alvo: Alvo; responsavel_id: string | null; setor_id: string | null }): Promise<Envelope> {
+async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferramenta: string; nivel: Ferramenta['nivel']; entrada: unknown; para: ParaQuem; resumo: string; alvo: Alvo; responsavel_id: string | null; setor_id: string | null }): Promise<Envelope> {
   const dono = ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
   let pode = await aprovadores(tx, { ...p, dono_id: dono })
   if (!pode.length) pode = await aprovadores(tx, { responsavel_id: null, setor_id: p.setor_id, dono_id: dono })
   if (!pode.length) throw new ErroRegra('SEM_APROVADOR', 'Não há ninguém ativo para aprovar neste setor.')
-  const argumentos = { crm: p.ferramenta, entrada: p.entrada }
+  const argumentos = { crm: p.ferramenta, entrada: p.entrada, para: p.para }
   const [c] = await tx`
     insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em)
     values (${ctx.escritorio_id}, ${p.ferramenta}, ${tx.json(argumentos as never)}, ${hashDe(argumentos)}, ${p.resumo}, 'integrante', ${idDoAtor(ctx.ator)}, ${dono}, ${pode}, 'pendente', now() + make_interval(hours => ${HORAS_CARTAO}))
@@ -328,7 +352,7 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
       throw new ErroRegra('CARTAO_DECIDIDO', `Este cartão já está ${c.status}.`)
     }
     if (c.expira_em && new Date(c.expira_em) < d.agora()) throw new ErroRegra('CARTAO_EXPIRADO', 'Este cartão expirou.')
-    const args = c.argumentos as { crm: string; entrada: Record<string, unknown> }
+    const args = c.argumentos as { crm: string; entrada: Record<string, unknown>; para: ParaQuem }
     if (hashDe(args) !== c.argumentos_hash) throw new ErroRegra('CARTAO_ALTERADO', 'O conteúdo do cartão não confere com o que foi pedido.')
     // Quem aprova ajusta o que se diz, nunca a quem se diz nem o que vai junto.
     const troca = Object.keys(p.argumentos_editados ?? {}).find((k) => !EDITAVEIS.includes(k))
@@ -339,7 +363,7 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
       const f = ferramentas.get(args.crm)
       if (!f) throw new ErroRegra('FERRAMENTA_DESCONHECIDA', `A ferramenta ${args.crm} não existe mais.`)
       const como = await contextoDeIntegrante(tx, ctx.escritorio_id, c.pedido_por_id, 'tela', c.usuario_dono_id)
-      resposta = await f.aprovada(tx, como, { ...args.entrada, ...p.argumentos_editados }, { usuario_id: pessoa.usuario_id, nome: pessoa.nome }, c.id)
+      resposta = await f.aprovada(tx, como, { ...args.entrada, ...p.argumentos_editados }, { usuario_id: pessoa.usuario_id, nome: pessoa.nome }, c.id, args.para)
     }
     const dados = { cartao_id: c.id, status, resultado: resposta }
     await tx`update cartao_aprovacao set status = ${status}, decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${p.comentario ?? null}, argumentos_editados = ${p.argumentos_editados ? tx.json(p.argumentos_editados as never) : null}, resposta = ${tx.json(dados as never)} where id = ${c.id}`

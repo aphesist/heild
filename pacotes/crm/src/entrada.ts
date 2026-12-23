@@ -4,6 +4,7 @@ import { setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, responsavelValido, rotear, setorPeloContexto } from './atendimento.ts'
 import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
+import { falaPorVarios } from './registro.ts'
 import { criarConversa, descadastrar, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { conferirHmac, type PedidoWebhook } from './externo.ts'
 import { ctxSistema, semEscritorio, type DepsCrm } from './nucleo.ts'
@@ -273,12 +274,14 @@ async function mensagemNossa(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem, tent
   }
   const contato = await resolverContato(d, tx, canal, { chat_id: m.chat_id, telefone: m.telefone, nome: null }, null)
   if (contato.bloqueada) return 'contato bloqueado'
-  let c = (await conversaDaMensagem(tx, canal, contato, m)).conversa
+  const escolha = await conversaDaMensagem(tx, canal, contato, m)
+  const duvida = await arquivoSemDono(tx, contato, m, escolha)
+  let c = escolha.conversa
   if (!c || c.status === 'resolvida')
     c = c ? await reabrir(d, tx, c) : await criarConversa(tx, { canal, setor_id: canal.modo === 'setor' ? canal.setores_atendidos[0]! : canal.setor_entrada_id, ...contato, assunto: m.email?.assunto, fio: m.email?.fio })
   // Alguém do escritório assumiu pelo aparelho: o robô sai de cena.
   await interromperFluxo(tx, c.id)
-  const id = await gravarMensagem(tx, canal.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: ehEmail(canal) ? 'email' : 'whatsapp', autor_tipo: 'usuario', autor_id: null, corpo: corpoDe(m), canal_id: canal.id, id_externo: m.id, origem_externa: true, status_entrega: 'enviada', em: m.em, extras: { ...extrasDe(m), quem_fala: ehEmail(canal) ? 'E-mail do escritório' : 'Celular do escritório', tipo: 'pelo_aparelho' } })
+  const id = await gravarMensagem(tx, canal.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: ehEmail(canal) ? 'email' : 'whatsapp', autor_tipo: 'usuario', autor_id: null, corpo: corpoDe(m), canal_id: canal.id, id_externo: m.id, origem_externa: true, status_entrega: 'enviada', em: m.em, extras: { ...extrasDe(m), quem_fala: ehEmail(canal) ? 'E-mail do escritório' : 'Celular do escritório', tipo: 'pelo_aparelho', ...(duvida ? { conversa_em_duvida: true } : {}) } })
   await tx`update conversa set status = case when status = 'nova' then 'em_atendimento' else status end, etiquetas = case when 'triada' = any(etiquetas) then etiquetas else array_append(etiquetas, 'triada') end where id = ${c.id}`
   await guardarMidias(d, tx, canal.escritorio_id, id, m)
   return null
@@ -292,12 +295,19 @@ async function reabrir(d: DepsCrm, tx: Tx, c: Conversa): Promise<Conversa> {
 }
 
 /**
+ * De qual cliente é o arquivo? De quem fala por mais de um, só a mensagem citada (ou o fio do e-mail) diz:
+ * a conversa em que ele cai é palpite, seja a única aberta ou a do assunto. Sem isso, nasce sem cliente,
+ * marcado, e uma pessoa diz de quem é.
+ */
+const arquivoSemDono = async (tx: Tx, contato: Contato, m: Mensagem, e: { duvida: boolean; citada?: boolean }) => e.duvida || (m.midias.length > 0 && !e.citada && (await falaPorVarios(tx, contato.pessoa_id)))
+
+/**
  * A conversa a que a mensagem pertence: a citada na resposta; o mesmo fio de e-mail; a aberta do
  * contato neste número (várias: a do assunto; empate, a última, com aviso e `mensagem.mover`); ou a
  * resolvida há pouco. Resolvida por transferência leva à que nasceu dela. E-mail sem prova do remetente
  * não reabre a resolvida: abre outra, que não fica com o fio dela.
  */
-async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Mensagem, semProva = false): Promise<{ conversa: Conversa | null; duvida: boolean; anterior: string | null; fio_alheio?: boolean }> {
+async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Mensagem, semProva = false): Promise<{ conversa: Conversa | null; duvida: boolean; anterior: string | null; fio_alheio?: boolean; citada?: boolean }> {
   const nada = { conversa: null, duvida: false, anterior: null }
   if (m.email) {
     const [c] = await tx`select * from conversa where canal_id = ${canal.id} and fio_externo = ${m.email.fio} and arquivado_em is null order by ultima_mensagem_em desc limit 1 for update`
@@ -308,11 +318,12 @@ async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Men
     }
     if (!c) return nada
     const viva = c.status !== 'resolvida' || new Date(c.resolvida_em ?? c.ultima_mensagem_em) > new Date(Date.now() - REABRIR_DIAS * 86_400_000)
-    return viva ? { conversa: c as unknown as Conversa, duvida: false, anterior: null } : { ...nada, anterior: String(c.id) }
+    return viva ? { conversa: c as unknown as Conversa, duvida: false, anterior: null, citada: true } : { ...nada, anterior: String(c.id) }
   }
   if (m.responde_a) {
-    const [c] = await tx`select c.* from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
-    if (c) return { conversa: c as unknown as Conversa, duvida: false, anterior: null }
+    const [c] = await tx`select c.*, coalesce(m.extras ? 'conversa_em_duvida', false) as citada_em_duvida from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
+    // Citar a que ninguém sabe de quem é não tira a dúvida.
+    if (c) return { conversa: c as unknown as Conversa, duvida: false, anterior: null, citada: !c.citada_em_duvida }
   }
   const l = (await tx`select * from conversa where canal_id = ${canal.id} and identidade_id = ${contato.identidade_id} and arquivado_em is null order by ultima_mensagem_em desc, id desc limit 10 for update`) as unknown as (Conversa & { resolvida_em: Date | null })[]
   const abertas = l.filter((c) => c.status !== 'resolvida')
@@ -342,6 +353,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   const suposto = semProva ? contato.cliente_id : null
   if (semProva) Object.assign(contato, { cliente_id: null, cliente_inferido: false, lead_id: null })
   const escolha = await conversaDaMensagem(tx, canal, contato, m, semProva)
+  const duvida = await arquivoSemDono(tx, contato, m, escolha)
   let c = escolha.conversa
   const nova = !c
   if (c?.status === 'resolvida') c = await reabrir(d, tx, c)
@@ -359,7 +371,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   const de_fora = email && !semProva && c.pessoa_id !== contato.pessoa_id && !(await tx`select 1 from contato_cliente where pessoa_id = ${contato.pessoa_id} and cliente_id = ${c.cliente_id} and arquivado_em is null`).length
   // O relógio do provedor tem segundos: a mensagem que cruzou com a nossa fica depois dela.
   const [cruzou] = await tx`select max(criado_em) + interval '1 millisecond' as em from mensagem where conversa_id = ${c.id} and direcao = 'saida' and criado_em > ${m.em} and criado_em < ${m.em}::timestamptz + interval '5 seconds'`
-  const id = await gravarMensagem(tx, canal.escritorio_id, { conversa_id: c.id, direcao: 'entrada', canal: email ? 'email' : 'whatsapp', autor_tipo: 'pessoa', autor_id: contato.pessoa_id, corpo: corpoDe(m), canal_id: canal.id, id_externo: m.id, em: cruzou?.em ? new Date(cruzou.em) : m.em, extras: { ...extrasDe(m), identidade_id: contato.identidade_id, ...(de_fora ? { remetente_nao_confirmado: true, remetente_motivo: 'nao_e_contato' } : {}), ...(escolha.duvida ? { conversa_em_duvida: true } : {}) } })
+  const id = await gravarMensagem(tx, canal.escritorio_id, { conversa_id: c.id, direcao: 'entrada', canal: email ? 'email' : 'whatsapp', autor_tipo: 'pessoa', autor_id: contato.pessoa_id, corpo: corpoDe(m), canal_id: canal.id, id_externo: m.id, em: cruzou?.em ? new Date(cruzou.em) : m.em, extras: { ...extrasDe(m), identidade_id: contato.identidade_id, ...(de_fora ? { remetente_nao_confirmado: true, remetente_motivo: 'nao_e_contato' } : {}), ...(duvida ? { conversa_em_duvida: true } : {}) } })
   await guardarMidias(d, tx, canal.escritorio_id, id, m)
   await d.eventos.gravar(tx, ctxSistema(canal.escritorio_id, 'Canais'), { nome: 'mensagem.receber', ferramenta: 'mensagem.receber', nivel: 'executar', resultado: 'ok', texto: `Mensagem recebida por ${canal.nome}`, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: id, argumentos_resumo: { conversa_id: c.id, canal_id: canal.id, midias: m.midias.length } })
 

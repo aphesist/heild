@@ -38,6 +38,29 @@ export const CATEGORIAS_DE_ENVIO = {
 export type CategoriaEnvio = keyof typeof CATEGORIAS_DE_ENVIO
 export const CategoriaEnvio = z.enum(Object.keys(CATEGORIAS_DE_ENVIO) as [CategoriaEnvio, ...CategoriaEnvio[]])
 
+/**
+ * As variáveis que o sistema preenche, lidas do registro do cliente (o documento ou a tarefa) na hora do
+ * envio. Só modelo feito inteiro delas sai sem cartão (decisão da coordenação, 23/12/2026): qualquer outra
+ * variável é livre, o integrante a escreve, e o que ele escreve passa por uma pessoa em toda categoria.
+ */
+const DO_DOCUMENTO = { registro: 'documento', variaveis: ['cliente', 'documento', 'competencia', 'recebido_em'] } as const
+const DA_TAREFA = { registro: 'tarefa', variaveis: ['cliente', 'servico', 'competencia', 'vencimento', 'situacao', 'concluido_em'] } as const
+export const VARIAVEIS_DO_SISTEMA: Record<CategoriaEnvio, { registro: 'documento' | 'tarefa' | null; variaveis: readonly string[] }> = {
+  guia_emitida: DO_DOCUMENTO,
+  resposta_guia: DO_DOCUMENTO,
+  resposta_documento: DO_DOCUMENTO,
+  documento_faltando: DA_TAREFA,
+  prazo_chegando: DA_TAREFA,
+  tarefa_concluida: DA_TAREFA,
+  admissao_feita: DA_TAREFA,
+  resposta_prazo: DA_TAREFA,
+  resposta_andamento: DA_TAREFA,
+  resposta_factual: { registro: null, variaveis: [] },
+}
+export const variaveisLivres = (categoria: CategoriaEnvio, variaveis: readonly string[]) => variaveis.filter((v) => !VARIAVEIS_DO_SISTEMA[categoria].variaveis.includes(v))
+/** As respostas que dependem de dado do cliente: sozinhas, só com o registro de onde ele veio. */
+export const respondeComDado = (categoria: unknown) => String(categoria ?? '').startsWith('resposta_') && categoria !== 'resposta_factual'
+
 export async function modosDeEnvio(tx: Tx): Promise<Record<CategoriaEnvio, ModoEnvio>> {
   const [e] = await tx`select configuracao->'envio_ao_cliente' as envio from escritorio where id = escritorio_atual()`
   const salvo = (e?.envio ?? {}) as Record<string, unknown>
@@ -69,6 +92,11 @@ export async function configurarEnvio(tx: Tx, categoria: CategoriaEnvio, modo: M
     throw new ErroRegra('SEM_CLIENTES_PILOTO', 'Defina os clientes-piloto antes de ligar o envio automático.', 'modo', 'Escolha os clientes com envio_cliente.definir_pilotos.')
   if (modo === 'automatico' && categoria === 'resposta_factual' && !(await temBasePropria(tx)))
     throw new ErroRegra('SEM_BASE_PROPRIA', 'Aprove ao menos uma pergunta frequente do escritório antes de ligar o envio automático.', 'modo', 'Escreva com base_perguntas.salvar e aprove com base_perguntas.aprovar.')
+  if (modo === 'automatico') {
+    const livres = (await tx`select nome, variaveis from modelo_mensagem where categoria = ${categoria} and arquivado_em is null order by nome`).filter((m) => variaveisLivres(categoria, m.variaveis as string[]).length)
+    if (livres.length)
+      throw new ErroRegra('MODELO_COM_VARIAVEL_LIVRE', `Nesta categoria há modelo com variável que o integrante escreveria: ${livres.slice(0, 5).map((m) => `“${m.nome}” ({${variaveisLivres(categoria, m.variaveis as string[]).join('}, {')}})`).join(', ')}. No automático, só o que o sistema preenche.`, 'modo', 'Troque as variáveis, mude a categoria do modelo ou mantenha o cartão.')
+  }
   await tx`
     update escritorio set configuracao = jsonb_set(coalesce(configuracao, '{}'::jsonb), '{envio_ao_cliente}',
       coalesce(configuracao->'envio_ao_cliente', '{}'::jsonb) || jsonb_build_object(${categoria}::text, ${modo}::text))

@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "4fdf4425449aeced",
+  "catalogo_hash": "0231cfe016f1f3a2",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -2612,6 +2612,62 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "conversa_confirmar_documento",
+      "nome": "conversa.confirmar_documento",
+      "description": "Diz de qual cliente é um documento que está com o dono por confirmar nesta conversa: o da conversa, o anterior ou outro por quem a pessoa fala. Um documento por vez.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "documento_id",
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "conversa_confirmar_remetente",
       "nome": "conversa.confirmar_remetente",
       "description": "Diz que uma pessoa da equipe conferiu, por outro canal, quem mandou os e-mails marcados com remetente não confirmado. Vale só para as mensagens indicadas: as próximas chegam marcadas de novo.",
@@ -2816,7 +2872,7 @@
     {
       "name": "conversa_ligar_cliente",
       "nome": "conversa.ligar_cliente",
-      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente.",
+      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. Se a conversa era de outro cliente, os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3498,7 +3554,7 @@
     {
       "name": "conversa_tirar_contato",
       "nome": "conversa.tirar_contato",
-      "description": "Tira uma pessoa da lista de contatos do cliente desta conversa. As conversas abertas dela com esse cliente voltam a pedir confirmação, e o que ela mandar não entra mais como sendo dele.",
+      "description": "Tira uma pessoa da lista de contatos do cliente desta conversa. As conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação, e o que ela mandar não entra mais como sendo dele. Os documentos que já entraram no cliente por ela voltam numa lista, para conferir.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7750,7 +7806,7 @@
     {
       "name": "mensagem_enviar_modelo",
       "nome": "mensagem.enviar_modelo",
-      "description": "Envia ao cliente uma mensagem padronizada do escritório, com as variáveis preenchidas. Do integrante, segue o modo da categoria: cartão, automático ou desligado.",
+      "description": "Envia ao cliente uma mensagem padronizada do escritório, com as variáveis preenchidas. Do integrante, segue o modo da categoria: cartão, automático ou desligado. No automático, toda variável vem do registro do cliente (`registro_id`: o documento ou a tarefa), nunca de texto do integrante.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7770,6 +7826,11 @@
             "pattern": "^[a-z_]{2,40}$"
           },
           "modelo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "registro_id": {
             "type": "string",
             "minLength": 1,
             "maxLength": 80
@@ -7894,7 +7955,7 @@
     {
       "name": "mensagem_mover",
       "nome": "mensagem.mover",
-      "description": "Leva uma mensagem que caiu na conversa errada para outra conversa da mesma pessoa, com os documentos dela. Com a própria conversa como destino, confirma a mensagem marcada em dúvida.",
+      "description": "Leva uma mensagem que caiu na conversa errada (recebida, ou enviada pelo celular do escritório) para outra conversa da mesma pessoa, com os documentos dela. Com a própria conversa como destino, confirma a mensagem marcada em dúvida. O documento a que alguém já deu outro cliente fica como está.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

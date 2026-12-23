@@ -321,6 +321,13 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     'O alvará foi liberado? Como envio as notas?', 'como envio as notas? e o alvará', 'como mando as notas e quando vocês fecham', 'como faço para quitar', 'how do I send the invoices, como faço'])('pergunta com mais de um assunto, do caso dela ou em outra língua pede uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t)).toBe(false))
   it.each(['Bom dia! Tudo bem? Como envio as notas? Obrigada!', 'o que eu devo mandar?', 'Oi, como consigo a certidão negativa de débitos, por favor?', 'o q preciso pra abrir filial'])('a pergunta simples de como se faz continua saindo: "%s"', (t) => expect(perguntaDeProcesso(t)).toBe(true))
 
+  /** As da quinta leitura: data sem dia, número disfarçado, situação dita de outro jeito e a segunda pergunta sem "?". */
+  it.each(['Só depois do carnaval.', 'Depois das festas', 'Logo após o feriado', 'Dentro de uma hora', 'Todo trimestre', 'Vence no ５', 'Toque no item ５', '½ da taxa', 'Veja o anexo Ⅴ', 'Um e meio por mês', 'um e meio', 'Só ｈｏｊｅ', 'Consta no sistema da prefeitura', 'Você é da faixa de cima',
+    'Consta em atraso.', 'Está tudo certo com a sua empresa', 'Há restrição no seu CNPJ', 'Você é isento', 'Você é optante do MEI', 'Tem restituição a receber', 'Já enviamos', 'A Receita negou o pedido', 'Deu certo o pedido'])('a resposta da quinta leitura pede uma pessoa: "%s"', (t) => expect(respostaPedePessoa(t)).toBe(true))
+  it.each(['como envio as notas e o alvará', 'Como mando as notas. E a minha certidão', 'Como mando as notas. Tem novidade', 'como sei se sou isento', 'como sei se deu certo', 'onde anda minha certidão', 'onde anda a certidão', 'como faço, meu alvará expirou', 'como faço, o acesso expirou', 'como sei se o app abriu', 'qual o caminho do meu processo'])('a pergunta da quinta leitura pede uma pessoa: "%s"', (t) => expect(perguntaDeProcesso(t)).toBe(false))
+  it.each(['Pelo app, em Arquivos.', 'A segunda via fica no app, em Financeiro > Boletos.', 'Se você mudou de celular, entre de novo com o seu e-mail.', 'Envie por aqui mesmo, em PDF ou foto.', 'Por meio do app, em Arquivos.', 'Os arquivos podem ser em PDF ou XML.'])('a resposta útil continua saindo: "%s"', (t) => expect(respostaPedePessoa(t)).toBe(false))
+  it.each(['Qual é o jeito de mandar as notas?', 'Como pego a minha segunda via do boleto?', 'Como envio notas e extratos?', 'Boa tarde.\nComo mando as notas fiscais?'])('a pergunta útil continua saindo: "%s"', (t) => expect(perguntaDeProcesso(t)).toBe(true))
+
   it('a guia em envio automático sai sem cartão; a categoria de outra mensagem não muda o cartão da guia', async () => {
     const s = await semear(admin)
     await pilotos(s, ['c-1'])

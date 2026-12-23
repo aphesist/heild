@@ -5,7 +5,7 @@ import { processarEntradas } from '../src/entrada.ts'
 import { semEscritorio } from '../src/nucleo.ts'
 import { saidaDosIntegrantes } from '../src/saida-integrantes.ts'
 import { baixarMidia, lerCaixa, vencerEsperas, vencerFluxos } from '../src/tempos.ts'
-import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, drenar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
 
 /** O que a leitura do delta apontou: cada teste cai se a correção for retirada. */
 const sql = sqlAdmin()
@@ -123,7 +123,8 @@ describe('A1. a mensagem em dúvida e o documento dela', () => {
     const { c, padaria, msg, baixar } = await extratoEmDuvida()
     await baixar()
     const r = (await m.registro.chamar(await comoIntegrante(m, c.esc), 'mensagem.mover', { mensagem_id: msg.id, conversa_destino_id: padaria.id })) as any
-    if (r.resultado === 'ok') expect((await mensagensDe(sql, c.esc, padaria.id)).find((x) => x.id === msg.id).extras).toMatchObject({ conversa_em_duvida: true })
+    expect(r).toMatchObject({ resultado: 'ok' })
+    expect((await mensagensDe(sql, c.esc, padaria.id)).find((x) => x.id === msg.id).extras).toMatchObject({ conversa_em_duvida: true })
     expect(await documentos(c.esc)).toMatchObject([{ cliente_id: null }])
   })
   it('era dali mesmo: a pessoa confirma na própria conversa, uma vez', async () => {
@@ -134,10 +135,10 @@ describe('A1. a mensagem em dúvida e o documento dela', () => {
     expect(await documentos(c.esc)).toMatchObject([{ cliente_id: 'c-2' }])
     expect((await mensagensDe(sql, c.esc, mercado.id)).find((x) => x.id === msg.id).extras).not.toHaveProperty('movida_de')
     expect(await confirmar()).toMatchObject({ codigo: 'MESMA_CONVERSA' })
-    // Religada a conversa, o documento que já tem dono não muda sozinho: quem ligou recebe a lista para conferir.
+    // Religada a conversa, nem o confirmado fica: some dos dois até alguém dizer de quem é.
     const [doc] = await documentos(c.esc)
-    expect(await ligar(c, mercado, 'c-1')).toMatchObject({ documentos_de_outro_cliente: [doc!.id] })
-    expect(await documentos(c.esc)).toEqual([doc])
+    expect(await ligar(c, mercado, 'c-1')).toMatchObject({ documentos_a_confirmar: [doc!.id], documentos_de_outro_cliente: [] })
+    expect(await documentos(c.esc)).toMatchObject([{ cliente_id: null }])
   })
   it('levada enquanto o arquivo descia: o documento nasce no cliente da conversa nova', async () => {
     const { c, padaria, msg, baixar } = await extratoEmDuvida()
@@ -167,6 +168,47 @@ describe('A1. a mensagem em dúvida e o documento dela', () => {
     await baixar({ ...m.d, armazem })
     await mudanca
     expect(await documentos(c.esc)).toMatchObject([{ cliente_id: 'c-1' }])
+  })
+})
+
+describe('N1 e N3, por e-mail', () => {
+  const deDois = async () => {
+    const c = await caixa()
+    const p = await pessoaCom(c.esc, 'dona@padaria.test')
+    await sql`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${c.esc}, ${p.pessoa_id}, 'c-2')`
+    return { c, ...p }
+  }
+  const anexo = () => ({ nome: 'extrato.pdf', mime: 'application/pdf', bytes: Buffer.from(`%PDF-1.4 email ${++serie}`) })
+  const ultima = async (esc: string) => (await sql`select id, conversa_id, extras from mensagem where escritorio_id = ${esc} order by criado_em desc, id desc limit 1`)[0]!
+  it('e-mail novo de quem fala por dois clientes: em dúvida; no mesmo fio, o arquivo é da conversa', async () => {
+    const { c } = await deDois()
+    const fio = await c.chega({ de: 'dona@padaria.test', texto: 'segue', anexo: anexo() })
+    const nova = await ultima(c.esc)
+    expect(nova.extras).toMatchObject({ conversa_em_duvida: true })
+    await c.chega({ de: 'dona@padaria.test', texto: 'mais um', fio, anexo: anexo() })
+    expect((await sql`select extras from mensagem where escritorio_id = ${c.esc} and id <> ${nova.id}`)[0]!.extras).not.toHaveProperty('conversa_em_duvida')
+  })
+  it('confirmar quem mandou não diz de qual cliente é o arquivo', async () => {
+    const { c } = await deDois()
+    await c.chega({ de: 'dona@padaria.test', texto: 'segue', anexo: anexo(), autenticacao: FORJADO() })
+    const msg = await ultima(c.esc)
+    const [doc] = await sql`insert into documento (escritorio_id, tipo, nome_arquivo, mime, hash_sha256, origem, backend_id, mensagem_id) values (${c.esc}, 'outro', 'extrato.pdf', 'application/pdf', ${'a'.repeat(64)}, 'email', 'local', ${msg.id}) returning id`
+    await ok(m, c.esc, 'u-admin', 'conversa.ligar_cliente', { conversa_id: msg.conversa_id, cliente_id: 'c-1' })
+    const dizer = () => chamar(m, c.esc, 'u-admin', 'conversa.confirmar_documento', { conversa_id: msg.conversa_id, documento_id: doc!.id, cliente_id: 'c-2' })
+    expect(await dizer()).toMatchObject({ codigo: 'REMETENTE_NAO_CONFIRMADO' })
+    expect(await ok(m, c.esc, 'u-gestora', 'conversa.confirmar_remetente', { conversa_id: msg.conversa_id, mensagem_ids: [msg.id] })).toMatchObject({ documentos_do_cliente: [] })
+    expect(await dizer()).toMatchObject({ resultado: 'ok' })
+    expect((await sql`select cliente_id from documento where id = ${doc!.id}`)[0]!.cliente_id).toBe('c-2')
+  })
+  it('o cartão do e-mail novo também não vale se o contato mudou de cliente', async () => {
+    const c = await caixa()
+    const p = await pessoaCom(c.esc, 'dona@padaria.test')
+    const r = (await m.registro.chamar(await comoIntegrante(m, c.esc), 'email.enviar', { setor: 'gestao_atendimento', identidade_id: p.identidade_id, assunto: 'Imposto', texto: 'O imposto é R$ 4.820' })) as any
+    expect(r.resultado).toBe('aguardando_aprovacao')
+    // Passou a falar por dois: o último atendimento foi da Padaria, mas agora é palpite.
+    await sql`insert into conversa (escritorio_id, cliente_id, pessoa_id, setor_id, status, canal_resposta_atual, ultima_mensagem_em) values (${c.esc}, 'c-1', ${p.pessoa_id}, 'fiscal', 'resolvida', 'email', now())`
+    await sql`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${c.esc}, ${p.pessoa_id}, 'c-2')`
+    await expect(decidir(m, c.esc, 'u-admin', { cartao_id: r.cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ codigo: 'CLIENTE_MUDOU' })
   })
 })
 
@@ -226,6 +268,9 @@ describe('A5. a categoria da pergunta frequente não é de modelo', () => {
     await configurar(c, { resposta_factual: 'automatico' })
     const r = (await m.registro.chamar(await comoIntegrante(m, c.esc), 'mensagem.enviar_modelo', { conversa_id: cv.id, modelo_id: mod, variaveis: { texto: 'sua guia de R$ 1.234 vence dia 20' } })) as any
     expect(r.resultado).toBe('aguardando_aprovacao')
+    // Nem sem variável: a resposta que sai sozinha é a da base, conferida por ela.
+    await sql`update modelo_mensagem set textos = array['A sua guia vence dia 20.'], variaveis = '{}' where id = ${mod}`
+    expect(((await m.registro.chamar(await comoIntegrante(m, c.esc), 'mensagem.enviar_modelo', { conversa_id: cv.id, modelo_id: mod })) as any).resultado).toBe('aguardando_aprovacao')
     await drenar(m, c.esc, c.id)
     expect(enviadas(de)).toHaveLength(0)
   })
