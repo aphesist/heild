@@ -381,16 +381,20 @@ export function CartaoPassagem({ cartao, onAbrir, className }: { cartao: Por<'pa
       <ArrowsLeftRightIcon className="text-muted-foreground size-4 shrink-0" />
       <span className="flex items-center gap-1.5">
         <Orb cor={de.cor} corOlhos={de.corOlhos} tamanho={18} extras={false} cutucavel={false} />
-        <strong className="font-medium">{cartao.de.pessoa}</strong>
-        <span className="text-muted-foreground">(de {cartao.de.dono})</span>
+        {/* Nome e dono num texto só: com dono comprido, a linha quebra entre palavras, e não o nome no meio. */}
+        <span className="min-w-0">
+          <strong className="font-medium">{cartao.de.pessoa}</strong> <span className="text-muted-foreground">(de {cartao.de.dono})</span>
+        </span>
       </span>
       <span className="text-muted-foreground">passou</span>
       <strong className="font-medium">{cartao.assunto}</strong>
       <span className="text-muted-foreground">da {cartao.cliente} para</span>
       <span className="flex items-center gap-1.5">
         <Orb cor={para.cor} corOlhos={para.corOlhos} tamanho={18} extras={false} cutucavel={false} />
-        <strong className="font-medium">{cartao.para.pessoa}</strong>
-        <span className="text-muted-foreground">(de {cartao.para.dono})</span>
+        {/* Nome e dono num texto só: com dono comprido, a linha quebra entre palavras, e não o nome no meio. */}
+        <span className="min-w-0">
+          <strong className="font-medium">{cartao.para.pessoa}</strong> <span className="text-muted-foreground">(de {cartao.para.dono})</span>
+        </span>
       </span>
       {onAbrir && (
         <Button size="sm" variant="link" className="ml-auto h-auto px-0" onClick={onAbrir}>

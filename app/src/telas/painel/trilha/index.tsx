@@ -158,15 +158,17 @@ function Marcos({ filhas }: { filhas: TarefaE[] }) {
         const estado = t.status === 'concluida' ? 'feito' : falta.length ? 'bloqueado' : t.status === 'a_fazer' ? 'a fazer' : 'em andamento'
         const I = estado === 'feito' ? CheckCircleIcon : estado === 'bloqueado' ? LockSimpleIcon : estado === 'a fazer' ? CircleDashedIcon : CircleHalfIcon
         return (
-          <div key={t.id} role="listitem" className={cn('flex items-center gap-1 rounded-full border py-0.5 pr-1 pl-2 text-xs', estado === 'feito' && 'bg-success/10 border-transparent', estado === 'bloqueado' && 'text-muted-foreground border-dashed')}>
-            <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="flex cursor-pointer items-center gap-1" title={falta.length ? `depende de ${falta.join(', ')}` : estado}>
-              <I className={cn('size-3.5', estado === 'feito' && 'text-success-text')} weight={estado === 'feito' ? 'fill' : 'regular'} />
-              {t.titulo}
-              <span className="sr-only">: {estado}</span>
-              {falta.length > 0 && <span className="text-xs">· depende de {falta.join(', ')}</span>}
+          <div key={t.id} role="listitem" className={cn('rounded-campo flex max-w-full min-w-0 items-center gap-1 border py-0.5 pr-1 pl-2 text-xs', estado === 'feito' && 'bg-success/10 border-transparent', estado === 'bloqueado' && 'text-muted-foreground border-dashed')}>
+            <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="flex min-w-0 cursor-pointer items-center gap-1.5 text-left" title={falta.length ? `depende de ${falta.join(', ')}` : estado}>
+              <I className={cn('size-3.5 shrink-0', estado === 'feito' && 'text-success-text')} weight={estado === 'feito' ? 'fill' : 'regular'} />
+              <span className="min-w-0">
+                {t.titulo}
+                <span className="sr-only">: {estado}</span>
+                {falta.length > 0 && ` · depende de ${falta.join(', ')}`}
+              </span>
             </button>
             {estado !== 'feito' && estado !== 'bloqueado' && (
-              <button type="button" className="hover:bg-accent cursor-pointer rounded-full px-1.5 py-0.5 text-xs underline" onClick={() => executar(() => concluirMarco(t, filhas), { sucesso: `${String(t.extras?.marco)} concluído: os dependentes foram liberados` })}>
+              <button type="button" className="hover:bg-accent shrink-0 cursor-pointer rounded-full px-1.5 py-0.5 text-xs whitespace-nowrap underline" onClick={() => executar(() => concluirMarco(t, filhas), { sucesso: `${String(t.extras?.marco)} concluído: os dependentes foram liberados` })}>
                 concluir
               </button>
             )}
