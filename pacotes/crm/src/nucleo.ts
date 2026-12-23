@@ -180,6 +180,8 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   quem_aprova?: (s: S) => { responsavel_id: string | null; setor_id: string | null }
   fora?: (e: z.output<E>, ctx: ContextoExec, s: S) => Promise<R>
   executar: (a: Acao<z.output<E>, S, R>) => Promise<unknown>
+  /** O que `validar_apenas` mostra do que sairia, a partir da resposta de `executar`. */
+  previa?: (resposta: Record<string, unknown>) => Record<string, unknown>
 }
 
 /** Para quem o cartão foi pedido e com que dados: fica nos argumentos dele, dentro da assinatura. */
@@ -292,7 +294,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
       })
     } catch (erro) {
       if (erro instanceof Respondida) return erro.envelope
-      if (erro instanceof SoValidou) return { resultado: 'ok', dados: { validado: true } }
+      if (erro instanceof SoValidou) return { resultado: 'ok', dados: { validado: true, ...o.previa?.(erro.dados as Record<string, unknown>) } }
       if (erro instanceof ErroPermissao) {
         await comEscritorio(d.sql, ctx.escritorio_id, (tx) => d.eventos.gravar(tx, ctx, { nome: o.nome, ferramenta: o.nome, nivel: meta.nivel, resultado: 'negado', texto: `Negado: ${erro.message}` }))
       }

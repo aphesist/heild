@@ -599,11 +599,16 @@ export class Motor {
       nome: 'execucao.falhar', ferramenta: p.operacao, nivel: p.nivel_maximo, resultado: 'erro', texto: `${p.nome} parou: ${erro.mensagem}`,
       cliente_id: ex.cliente_id, setor: ex.setor, execucao_id: ex.id, argumentos_resumo: { codigo: erro.codigo },
     })
-    // Quem aprovou conta com o que aprovou: fica sabendo que parou, e por quê.
+    // Quem aprovou conta com o que aprovou: fica sabendo que parou, e por quê. Se já saiu do escritório, quem gere o setor fica.
     if (!ex.sombra) await tx`
       insert into notificacao (escritorio_id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, acao, publicada_por_tipo, quando)
-      select ${ex.escritorio_id}, 'usuario', array[c.decidido_por], ${ex.cliente_id}, (select id from setor where codigo = ${ex.setor} limit 1), 'aprovacao', 'alta', ${`${p.nome} parou depois da sua aprovação`}, ${erro.mensagem}, ${tx.json({ tela: 'execucao', execucao_id: ex.id })}, 'sistema', ${new Date().toISOString()}
-      from cartao_aprovacao c where c.execucao_id = ${ex.id} and c.tipo = 'aprovacao' and c.status in ('aprovado', 'editado_e_aprovado') and c.decidido_por is not null order by c.decidido_em desc limit 1`
+      select ${ex.escritorio_id}, 'usuario', q.ids, ${ex.cliente_id}, (select id from setor where codigo = ${ex.setor} limit 1), 'aprovacao', 'alta', ${`${p.nome} parou depois `} || case when q.ids = array[c.decidido_por] then 'da sua aprovação' else 'de aprovado' end, ${erro.mensagem}, ${tx.json({ tela: 'execucao', execucao_id: ex.id })}, 'sistema', ${new Date().toISOString()}
+      from cartao_aprovacao c cross join lateral (select case when exists (select 1 from usuario u where u.id = c.decidido_por and u.situacao = 'ativo' and u.arquivado_em is null) then array[c.decidido_por] else (
+        select array_agg(distinct u.id) from usuario u
+        left join vinculo_setor v on v.escritorio_id = u.escritorio_id and v.usuario_id = u.id and v.arquivado_em is null and v.modo = 'gestao'
+        left join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
+        where u.situacao = 'ativo' and u.arquivado_em is null and (u.papel = 'administrador' or s.codigo = ${ex.setor})) end as ids) q
+      where q.ids is not null and c.execucao_id = ${ex.id} and c.tipo = 'aprovacao' and c.status in ('aprovado', 'editado_e_aprovado') and c.decidido_por is not null order by c.decidido_em desc limit 1`
     await this.acordarIntegrante(tx, ex, 'falhou', { titulo: `${p.nome} parou`, dados: { codigo: erro.codigo, mensagem: erro.mensagem } })
     await enfileirar(this.d.boss, tx, FILAS.admitir, { escritorio_id: ex.escritorio_id })
   }

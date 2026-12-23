@@ -234,7 +234,9 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
           ...(o.aprovacao.categoria ? { categoria: o.aprovacao.categoria } : {}),
           cartao_se: (s) => o.aprovacao.cartao_se?.(escolhida(s.saidas, campos).escolha, lido(s)) ?? false,
           ainda_vale: async (tx, s, args) => {
-            const mudou = await o.aprovacao.ainda_vale?.(tx, escolhaDe(args), lido(s), s.entrada)
+            // Para cliente arquivado nenhum cartão sai; quem aprova fica sabendo aqui, e o envio confere de novo.
+            const arquivado = o.aprovacao.mensagem_ao_cliente && (await tx`select 1 from cliente where id = ${s.entrada.cliente_id} and arquivado_em is not null`).length > 0
+            const mudou = arquivado ? 'O cliente foi arquivado.' : await o.aprovacao.ainda_vale?.(tx, escolhaDe(args), lido(s), s.entrada)
             return mudou ? `${mudou} Recuse este cartão e ${refazer}.` : null
           },
           esquema: Args,

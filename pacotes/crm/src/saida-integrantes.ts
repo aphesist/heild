@@ -1,22 +1,28 @@
 import { ErroRegra, type Tx } from '@heild/processos'
 import { respondeComDado, semPrefixo, type SaidaAoCliente } from '@heild/integrantes'
 import { avisar, type Canal } from './canal.ts'
-import { canalDoSetor, contatoDaIdentidade, criarConversa, exigirRemetente, falar, lerConversa, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
+import { canalDoSetor, contatoDaIdentidade, criarConversa, exigirClienteAtivo, exigirRemetente, falar, lerConversa, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { PODE_CONFERIR, quemEscreveu } from './entrada.ts'
 import { canalParaResponder, conferirEnvio, conferirTexto } from './ferramentas/conversas.ts'
 import type { DepsCrm } from './nucleo.ts'
 import { oQueMudou, pedePessoa, SEM_REGISTRO, type DoRegistro } from './registro.ts'
 
+/** Por onde o setor avisa o contato, e a conversa que já está aberta ali. */
+export async function abertaDoAviso(tx: Tx, identidade_id: string, setor_id: string): Promise<{ email: boolean; canal: Canal | null; id: string | null; assunto: string | null }> {
+  const [i] = await tx`select tipo from identidade where id = ${identidade_id}`
+  const email = i!.tipo === 'email'
+  const canal = await canalDoSetor(tx, setor_id, email)
+  const [ja] = canal ? await tx`select id, assunto from conversa where canal_id = ${canal.id} and identidade_id = ${identidade_id} and setor_id = ${setor_id} and status <> 'resolvida' and arquivado_em is null order by ultima_mensagem_em desc limit 1` : []
+  return { email, canal, id: (ja?.id as string | undefined) ?? null, assunto: (ja?.assunto as string | null | undefined) ?? null }
+}
+
 /** A conversa em que um aviso do escritório entra: a que já está aberta com o contato no canal do setor, ou uma nova. */
 export async function conversaDoAviso(tx: Tx, p: { contato: Contato; setor_id: string; assunto: string }): Promise<{ conversa: Conversa; canal: Canal }> {
   const k = p.contato
-  const [i] = await tx`select tipo from identidade where id = ${k.identidade_id}`
-  const email = i!.tipo === 'email'
-  const canal = await canalDoSetor(tx, p.setor_id, email)
+  const { email, canal, id } = await abertaDoAviso(tx, k.identidade_id, p.setor_id)
   if (!canal) throw new ErroRegra('SEM_CANAL', email ? 'O setor não tem caixa de e-mail ligada.' : 'O setor não tem número de WhatsApp ligado.')
-  const [ja] = await tx`select id from conversa where canal_id = ${canal.id} and identidade_id = ${k.identidade_id} and setor_id = ${p.setor_id} and status <> 'resolvida' and arquivado_em is null order by ultima_mensagem_em desc limit 1`
-  const conversa = ja
-    ? await lerConversa(tx, String(ja.id))
+  const conversa = id
+    ? await lerConversa(tx, id)
     : await criarConversa(tx, { canal, setor_id: p.setor_id, identidade_id: k.identidade_id, pessoa_id: k.pessoa_id, cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido, lead_id: k.lead_id, responsavel_id: await responsavelDaCarteira(tx, k.cliente_id, p.setor_id), status: 'aguardando_cliente', etiquetas: ['triada'], origem: 'regra', assunto: p.assunto })
   return { conversa, canal }
 }
@@ -45,6 +51,8 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
       const t = sp as unknown as Tx
       const { conversa: c, canal } = await ondeFalar(t, f.conversa_id, Boolean(f.aviso))
       await exigirRemetente(t, c.id)
+      // Também no chat do app do cliente, que não passa pela fila de saída.
+      await exigirClienteAtivo(t, c.cliente_id)
       if (f.cliente_id && (c.cliente_id !== f.cliente_id || c.cliente_inferido)) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'A conversa não está ligada, com certeza, ao cliente deste aviso.')
       const texto = semPrefixo(f.quem, f.corpo)
       conferirTexto(texto)

@@ -43,11 +43,12 @@ export async function rotear(d: DepsCrm, tx: Tx, ctx: ContextoExec, c: Conversa,
   return nova as unknown as Conversa
 }
 
+export const avisarResponsavel = (tx: Tx, c: Conversa, titulo: string, corpo?: string) => avisarDaConversa(tx, c, c.responsavel_id ? [c.responsavel_id] : [], titulo, corpo)
 /** Uma notificação por conversa enquanto a anterior não foi lida: dez mensagens não viram dez avisos. */
-export async function avisarResponsavel(tx: Tx, c: Conversa, titulo: string, corpo?: string) {
-  if (!c.responsavel_id) return
-  const [ja] = await tx`select 1 from notificacao where categoria = 'conversa' and destinatario_ids = ${[c.responsavel_id]} and acao->>'conversa_id' = ${c.id} and not (${c.responsavel_id} = any(lida_por)) and criado_em > now() - interval '1 day' limit 1`
-  if (!ja) await avisar(tx, c.escritorio_id, [c.responsavel_id], { categoria: 'conversa', prioridade: 'normal', titulo, corpo: corpo?.slice(0, 200), cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id } })
+export async function avisarDaConversa(tx: Tx, c: Conversa, para: string[], titulo: string, corpo?: string) {
+  if (!para.length) return
+  const [ja] = await tx`select 1 from notificacao where categoria = 'conversa' and destinatario_ids = ${para} and acao->>'conversa_id' = ${c.id} and not (lida_por && ${para}) and criado_em > now() - interval '1 day' limit 1`
+  if (!ja) await avisar(tx, c.escritorio_id, para, { categoria: 'conversa', prioridade: 'normal', titulo, corpo: corpo?.slice(0, 200), cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id } })
 }
 
 /**

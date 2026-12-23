@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { temTexto } from '@heild/integrantes'
 import { normal, problemaDeLink } from '../texto.ts'
 
 /**
@@ -10,7 +11,7 @@ import { normal, problemaDeLink } from '../texto.ts'
 export const MAX_AUTOMATICAS = 3
 export const MAX_NIVEIS = 3
 const Id = z.string().regex(/^[a-z0-9_-]{1,40}$/, 'O id do bloco usa letras minúsculas, números, - e _.')
-const Texto = z.string().trim().min(1).max(1000)
+const Texto = z.string().trim().min(1).max(1000).refine(temTexto, 'O texto não pode ficar em branco.')
 const Setor = z.string().min(1).max(40)
 
 export const Bloco = z.discriminatedUnion('tipo', [
@@ -19,7 +20,7 @@ export const Bloco = z.discriminatedUnion('tipo', [
     .object({
       tipo: z.literal('menu'),
       texto: Texto,
-      opcoes: z.array(z.object({ numero: z.number().int().min(1).max(10), rotulo: z.string().trim().min(1).max(80), palavras: z.array(z.string().trim().min(1).max(40)).max(20).default([]), proximo: Id }).strict()).min(2).max(10),
+      opcoes: z.array(z.object({ numero: z.number().int().min(1).max(10), rotulo: z.string().trim().min(1).max(80).refine(temTexto, 'O nome da opção não pode ficar em branco.'), palavras: z.array(z.string().trim().min(1).max(40)).max(20).default([]), proximo: Id }).strict()).min(2).max(10),
     })
     .strict(),
   z.object({ tipo: z.literal('coletar'), texto: Texto, dado: z.enum(['cnpj', 'nome_empresa', 'nome_pessoa', 'nome_funcionario', 'texto']), proximo: Id }).strict(),

@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { autorizarFerramenta, enfileirar, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { NOME_DO_SETOR } from '@heild/integrantes'
+import { NOME_DO_SETOR, temAlgoVisivel, temChave } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
 import { avisar, ehEmail, lerCanal, type Canal } from '../canal.ts'
-import { alvoDa, clienteCerto, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
+import { alvoDa, clienteArquivado, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
 import { ehAviso, impedimento, naturezaDoEnvio } from '../saida.ts'
 import { FILA_LEMBRETE } from '../tempos.ts'
@@ -46,14 +46,19 @@ const daConversa = (c: Conversa, acao: string, texto: string, extra: Record<stri
 
 /* ---------- O que sai ao cliente ---------- */
 
-/** O texto pode sair? (lacuna, link) A mesma régua para pessoa, integrante e modelo. */
-export function conferirTexto(texto: string) {
-  if (temLacuna(texto)) throw new ErroRegra('TEXTO_COM_LACUNA', 'O texto tem campo sem preencher. Complete antes de enviar.', 'texto')
+/**
+ * O texto pode sair? (vazio, lacuna, link) A mesma régua para pessoa, integrante, cartão editado e modelo.
+ * `modelo`: o texto ainda por preencher, em que `{variavel}` é o lugar do dado, não lacuna.
+ */
+export function conferirTexto(texto: string, modelo = false) {
+  if (!temAlgoVisivel(texto)) throw new ErroRegra('TEXTO_VAZIO', 'O texto não tem nada que se veja: o cliente receberia um balão vazio.', 'texto')
+  if (temLacuna(texto) || (!modelo && temChave(texto))) throw new ErroRegra('TEXTO_COM_LACUNA', 'O texto tem campo sem preencher. Complete antes de enviar.', 'texto')
   const link = problemaDeLink(texto)
   if (link) throw new ErroRegra('LINK_RECUSADO', link, 'texto')
 }
 
-export async function conferirEnvio(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal, o: { tem_modelo?: boolean; categoria?: unknown; modelo?: boolean } = {}) {
+export async function conferirEnvio(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal, o: { tem_modelo?: boolean; categoria?: unknown; modelo?: boolean; /** Uma pessoa escreveu agora, sem cartão nem modelo. */ a_mao?: boolean } = {}) {
+  if (!o.a_mao) await exigirClienteAtivo(tx, c.cliente_id)
   const natureza = await naturezaDoEnvio(d, tx, canal, c.identidade_id)
   const i = await impedimento(d, tx, { canal, identidade_id: c.identidade_id, natureza, em_lote: false, tem_modelo: o.tem_modelo ?? false, aviso: ehAviso(o.categoria, o.modelo) })
   if (i) throw new ErroRegra(i.codigo, i.tentar_de_novo_em ? `${i.mensagem} Tente a partir de ${i.tentar_de_novo_em.toISOString()}.` : i.mensagem, undefined, i.codigo === 'MODELO_OBRIGATORIO' ? 'Use mensagem.enviar_modelo com um modelo aprovado.' : undefined)
@@ -84,8 +89,10 @@ export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
   })
 }
 
-/** Para o cartão: quem aprova vê de quem é a conversa e qual arquivo vai. Anexo que não pode sair nem vira cartão. */
-export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[]) {
+/** Para o cartão: quem aprova vê de quem é a conversa e qual arquivo vai. O que não pode sair (texto, anexo, cliente arquivado) nem vira cartão. */
+export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[], texto: string) {
+  conferirTexto(texto)
+  await exigirClienteAtivo(tx, c.cliente_id)
   const [cl] = c.cliente_id ? await tx`select nome from cliente where id = ${c.cliente_id}` : []
   const nomes = (await conferirAnexos(tx, c, ids)).map((a) => `“${a.nome}”`)
   return { para: cl ? `${cl.nome}${c.cliente_inferido ? ' (cliente a confirmar)' : ''}` : 'contato sem cliente', anexos: nomes.length ? ` com ${nomes.length === 1 ? 'o anexo' : 'os anexos'} ${nomes.join(', ')}` : '' }
@@ -138,7 +145,7 @@ async function transferir(d: DepsCrm, tx: Tx, ctx: ContextoExec, c: Conversa, e:
   const nome = NOME_DO_SETOR[e.setor] ?? e.setor
   const trocou = Boolean(origem && destino && destino.id !== origem.id)
   // Quem nunca foi atendido não precisa saber que mudou de setor; quem precisa ligar a outro número, precisa.
-  const avisa = Boolean(origem && (trocou || (e.avisar_cliente && c.responsavel_id)))
+  const avisa = Boolean(origem && (trocou || (e.avisar_cliente && c.responsavel_id))) && !(await clienteArquivado(tx, c.cliente_id))
   if (avisa) {
     const texto = trocou ? `Seu assunto passou ao setor ${nome}; fale por ${ehEmail(destino!) ? destino!.endereco : `+${destino!.endereco}`}.` : `Seu assunto passou ao setor ${nome}; continue por aqui.`
     await falar(tx, c, origem, { tipo: 'sistema', escritorio: origem!.nome }, { tipo: 'sistema', id: null }, texto, { tipo: 'aviso_transferencia', natureza: await naturezaDoEnvio(d, tx, origem!, c.identidade_id) })
@@ -180,7 +187,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const eu = idDoAtor(ctx.ator)
         const busca = e.busca ? `%${e.busca.replace(/[\\%_]/g, '\\$&')}%` : null
         const l = await tx`
-          select c.id, c.setor_id, c.status, c.cliente_id, cl.nome as cliente, c.cliente_inferido, c.lead_id, c.pessoa_id, p.nome as contato, c.responsavel_id, u.nome as responsavel, c.canal_id, c.canal_resposta_atual as canal, c.assunto, c.etiquetas, c.resumo, c.no_fluxo, c.tarefa_id,
+          select c.id, c.setor_id, c.status, c.cliente_id, cl.nome as cliente, cl.arquivado_em is not null as cliente_arquivado, c.cliente_inferido, c.lead_id, c.pessoa_id, p.nome as contato, c.responsavel_id, u.nome as responsavel, c.canal_id, c.canal_resposta_atual as canal, c.assunto, c.etiquetas, c.resumo, c.no_fluxo, c.tarefa_id,
             c.origem_roteamento, c.escolha_cliente, c.sugestao_integrante, c.aguardando_ate, c.motivo_resolucao, c.ultima_mensagem_em, c.criado_em, ${instante(tx, 'c.ultima_mensagem_em')} as marca ${e.visao === 'tela' ? tx`, um.direcao as ultima_direcao, um.autor_tipo as ultima_autor, left(um.corpo, 140) as ultima_previa, um.status_entrega as ultima_entrega, case when c.canal_resposta_atual = 'email' then ${remetenteAConfirmar(tx, tx`c.id`)} else false end as remetente_a_confirmar, ${documentosAConfirmar(tx, tx`c.id`)} as documentos_a_confirmar` : tx``}
           from conversa c left join pessoa p on p.escritorio_id = c.escritorio_id and p.id = c.pessoa_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.responsavel_id
             ${e.visao === 'tela' ? tx`left join lateral (select direcao, autor_tipo, corpo, status_entrega from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id and m.direcao <> 'nota_interna' order by m.criado_em desc, m.id desc limit 1) um on true` : tx``}
@@ -223,7 +230,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       executar: async ({ tx, ctx, e, s: c }) => {
         const cadeia = await cadeiaDe(tx, c.id)
         const [ficha] = await tx`
-          select p.nome as contato, p.tipo as contato_tipo, i.valor as endereco, i.opt_in_em, ${descadastro(tx, tx`c.identidade_id`)} as opt_out_em, i.bloqueada_em, cl.nome as cliente, u.nome as responsavel, k.nome as canal_nome, k.modo as canal_modo, l.etapa as lead_etapa, ${remetenteAConfirmar(tx, tx`c.id`)} as remetente_a_confirmar, ${documentosAConfirmar(tx, tx`c.id`)} as documentos_a_confirmar,
+          select p.nome as contato, p.tipo as contato_tipo, i.valor as endereco, i.opt_in_em, ${descadastro(tx, tx`c.identidade_id`)} as opt_out_em, i.bloqueada_em, cl.nome as cliente, cl.arquivado_em is not null as cliente_arquivado, u.nome as responsavel, k.nome as canal_nome, k.modo as canal_modo, l.etapa as lead_etapa, ${remetenteAConfirmar(tx, tx`c.id`)} as remetente_a_confirmar, ${documentosAConfirmar(tx, tx`c.id`)} as documentos_a_confirmar,
             (select n.id from conversa n where n.escritorio_id = c.escritorio_id and n.conversa_anterior_id = c.id order by n.criado_em desc limit 1) as conversa_seguinte_id
           from conversa c left join pessoa p on p.escritorio_id = c.escritorio_id and p.id = c.pessoa_id left join identidade i on i.escritorio_id = c.escritorio_id and i.id = c.identidade_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id
             left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.responsavel_id left join canal k on k.escritorio_id = c.escritorio_id and k.id = c.canal_id left join lead l on l.escritorio_id = c.escritorio_id and l.id = c.lead_id where c.id = ${c.id}`
@@ -625,7 +632,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         return r
       },
       resumo: async (e, c, tx) => {
-        const q = await quemEOque(tx, c, e.documento_ids)
+        const q = await quemEOque(tx, c, e.documento_ids, e.texto)
         return `Enviar a ${q.para}: “${cortar(e.texto, 200)}”${q.anexos}`
       },
       pedido: 'enviar uma mensagem ao cliente',
@@ -634,7 +641,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         aberta(c)
         conferirTexto(e.texto)
         const canal = await canalParaResponder(tx, c)
-        const natureza = await conferirEnvio(d, tx, c, canal)
+        const natureza = await conferirEnvio(d, tx, c, canal, { a_mao: ctx.ator.tipo === 'pessoa' && !aprovada_por })
         const anexos = await conferirAnexos(tx, c, e.documento_ids)
         let citada: string | null = null
         if (e.responde_a) {

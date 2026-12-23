@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { comEscritorio, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { HORARIO_PADRAO, horarioDe, HorarioAtendimento, mensagemForaDoHorario, SETORES_DE_DESTINO, textoDoHorario } from '@heild/integrantes'
+import { HORARIO_PADRAO, horarioDe, HorarioAtendimento, mensagemForaDoHorario, SETORES_DE_DESTINO, temTexto, textoDoHorario } from '@heild/integrantes'
 import { CONECTORES } from '../adaptadores/contrato.ts'
 import { adaptadorDe, CLAUSULA_RISCO, conferirSaude, conforme, contextoDoCanal, ehEmail, encerrarSessao, enderecoEmUso, hashDaClausula, lerCanal, mudarSituacao, NUMERO_EM_USO, situacaoDoAceite, triagemDo, type Canal } from '../canal.ts'
 import { fluxoDoCanal } from '../atendimento.ts'
@@ -56,7 +56,7 @@ const publico = (c: Canal) => ({
   id: c.id, nome: c.nome, conector: c.conector, endereco: c.endereco, modo: c.modo, setores_atendidos: c.setores_atendidos, setor_entrada_id: c.setor_entrada_id, triagem: c.triagem, quem_passa_pelo_menu: c.quem_passa_pelo_menu, fluxo_id: c.fluxo_id, principal: c.principal,
   situacao: c.situacao, situacao_desde: c.situacao_desde, situacao_motivo: c.situacao_motivo, restrito_ate: c.restrito_ate, restrito_codigo: c.restrito_codigo, aquecimento_ate: c.aquecimento_ate,
 })
-const MensagemFora = z.string().trim().min(3).max(600).superRefine((t, x) => {
+const MensagemFora = z.string().trim().min(3).max(600).refine(temTexto, 'A mensagem não pode ficar em branco.').superRefine((t, x) => {
   const estranha = [...t.matchAll(/\{([^{}]*)\}/g)].find(([, v]) => !/^(nome|hor[aá]rio|escrit[oó]rio)$/i.test(v!))
   if (estranha) x.addIssue({ code: 'custom', message: `A variável ${estranha[0]} não existe. Use {nome}, {horario} ou {escritorio}.` })
   const link = problemaDeLink(t)

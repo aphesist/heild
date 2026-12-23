@@ -22,6 +22,11 @@ export const NUMERO_OU_DATA = [
 
 /** Uma letra ou um número que se veja: espaço de largura zero, braile em branco e os "enchimentos" do hangul parecem vazios. */
 export const temTexto = (texto: string) => /[\p{L}\p{N}]/u.test(texto.replace(/[\u115F\u1160\u3164\uFFA0]/g, ''))
+/**
+ * Algo que se veja no balão: letra, número, sinal ou emoji ("👍" de uma pessoa é resposta). Os caracteres sem
+ * desenho (largura zero, hífen opcional, enchimento do hangul, braile e nota em branco) não contam.
+ */
+export const temAlgoVisivel = (texto: string) => texto.replace(/[\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}]/gu, '') !== ''
 /** Chave que ninguém preencheu: "Olá, {cliente}". */
 export const temChave = (texto: string) => /\{[^{}\n]*\}/.test(texto)
 

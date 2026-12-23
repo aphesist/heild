@@ -201,8 +201,9 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
   // Respostas primeiro. Dentro da conversa, a ordem em que foram escritas; a que foi adiada (agendada,
   // restrição, horário) ou espera o ritmo das iniciadas não segura as que vêm depois dela.
   const [e] = await tx`
-    select e.mensagem_id, e.criado_em, e.conversa_id, e.natureza, e.em_lote, e.tentativas, e.esperas_do_limite, e.limite_desde, e.limite_avisado_em, e.sair_em, ${ehAutomatica(tx, 'm')} as automatica, c.assumida_em, c.status, c.resolvida_em, c.motivo_resolucao, m.autor_tipo, m.corpo, m.extras, m.canal, c.identidade_id, c.pessoa_id, c.cliente_id, c.cliente_inferido, c.assunto, c.fio_externo
-    from entrega_mensagem e join mensagem m on m.id = e.mensagem_id and m.criado_em = e.criado_em join conversa c on c.id = e.conversa_id
+    select e.mensagem_id, e.criado_em, e.conversa_id, e.natureza, e.em_lote, e.tentativas, e.esperas_do_limite, e.limite_desde, e.limite_avisado_em, e.sair_em, ${ehAutomatica(tx, 'm')} as automatica, c.assumida_em, c.status, c.resolvida_em, c.motivo_resolucao, m.autor_tipo, m.corpo, m.extras, m.canal, c.identidade_id, c.pessoa_id, c.cliente_id, c.cliente_inferido, c.assunto, c.fio_externo,
+      cl.arquivado_em is not null and not (m.autor_tipo = 'usuario' and coalesce(m.extras->>'tipo', '') <> 'modelo' and m.criado_em > cl.arquivado_em) as cliente_arquivado
+    from entrega_mensagem e join mensagem m on m.id = e.mensagem_id and m.criado_em = e.criado_em join conversa c on c.id = e.conversa_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id
     where e.canal_id = ${canal_id} and e.estado = 'na_fila' and e.sair_em <= now() and (e.natureza = 'resposta' or ${Boolean(t.livre)})
       and not exists (select 1 from entrega_mensagem a where a.conversa_id = e.conversa_id and a.canal_id = e.canal_id and (a.estado = 'enviando' or (a.estado = 'na_fila' and (a.natureza = 'resposta' or ${Boolean(t.livre)}) and (a.sair_em <= now()
         or (((a.erro_codigo = 'LIMITE_EXTERNO' and a.natureza = 'resposta') or ((a.tentativas > 0 or a.erro_codigo is not null) and a.sair_em < now() + make_interval(secs => ${REPETE_EM_S})))
@@ -225,6 +226,8 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
     await avisarFalha(d, tx, String(e.mensagem_id), { codigo, mensagem }, calado)
     return 'pulada' as const
   }
+  // Toda saída passa por aqui: é a última conferência, e quem escreveu ou aprovou é avisado.
+  if (e.cliente_arquivado) return recusar('CLIENTE_ARQUIVADO', 'O cliente foi arquivado depois que esta mensagem foi preparada, e ela não saiu. Se ele ainda precisa saber, escreva de novo na conversa.')
   // Pergunta da triagem, menu e "estamos fechados" são da hora em que nasceram: atrasados, não saem.
   const perdeuAHora = () => recusar('PERDEU_A_HORA', PERDEU_A_HORA)
   if (automatica) {
@@ -312,7 +315,8 @@ async function separar(d: DepsCrm, tx: Tx, canal_id: string, dono: string, vez: 
     anexos: docs.map((x) => ({ documento_id: String(x.id), nome: String(x.nome_arquivo), mime: String(x.mime), caminho: String(x.caminho), hash: String(x.hash_sha256) })),
   }
 }
-const assuntoDe = (a: string | null, resposta: boolean) => (!a ? 'Mensagem do seu escritório de contabilidade' : resposta && !/^(re|res|fwd?|enc):/i.test(a) ? `Re: ${a}` : a)
+/** O assunto que o cliente lê: na conversa em que ele já escreveu, é resposta. */
+export const assuntoDe = (a: string | null, resposta: boolean) => (!a ? 'Mensagem do seu escritório de contabilidade' : resposta && !/^(re|res|fwd?|enc):/i.test(a) ? `Re: ${a}` : a)
 
 async function saiu(d: DepsCrm, tx: Tx, p: Pronta, r: { id_externo: string; fio?: string }) {
   await liberarMudanca(tx, p.mensagem_id)

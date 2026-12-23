@@ -1,7 +1,7 @@
 import { acharCnpjs, normalizarCnpj } from '@heild/dominio'
 import { ErroRegra, idDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { comQuemFala, prefixoDeQuemFala, type QuemFala } from '@heild/integrantes'
-import { avisar, ehEmail, gestores, lerCanal, type Canal } from './canal.ts'
+import { avisar, ehEmail, lerCanal, quemAvisar, type Canal } from './canal.ts'
 import { ctxSistema, type DepsCrm } from './nucleo.ts'
 import { chaveTelefone, cortar } from './texto.ts'
 
@@ -193,6 +193,16 @@ export async function atendeSetor(tx: Tx, usuario_id: string, setor_id: string):
   return (u as { id: string; nome: string } | undefined) ?? null
 }
 
+/**
+ * Para cliente arquivado só sai o que uma pessoa escreve à mão, depois de arquivado: nada automático, nada
+ * que já estava escrito, agendado ou num cartão, e nenhum modelo. Vale ao pedir, ao aprovar e na hora de sair.
+ */
+export const clienteArquivado = async (tx: Tx, cliente_id: string | null) => cliente_id !== null && (await tx`select 1 from cliente where id = ${cliente_id} and arquivado_em is not null`).length > 0
+export const CLIENTE_ARQUIVADO = 'O cliente desta conversa está arquivado: só sai para ele o que uma pessoa escrever à mão.'
+export async function exigirClienteAtivo(tx: Tx, cliente_id: string | null) {
+  if (await clienteArquivado(tx, cliente_id)) throw new ErroRegra('CLIENTE_ARQUIVADO', CLIENTE_ARQUIVADO, 'conversa_id')
+}
+
 /** Tira do fluxo do chatbot quando uma pessoa ou outra regra assume a conversa. */
 export async function interromperFluxo(tx: Tx, conversa_id: string) {
   await tx`update execucao_fluxo set resultado = 'interrompido', encerrado_em = now(), lembrar_em = null, expira_em = null where conversa_id = ${conversa_id} and resultado is null`
@@ -287,7 +297,7 @@ export async function descadastrar(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal
   await tx`update identidade set opt_out_em = greatest(opt_out_em, ${p.em}::timestamptz), opt_out_texto = ${cortar(p.texto, 60)} where id = ${p.identidade_id}`
   if (antes!.em) return
   await d.eventos.gravar(tx, ctxSistema(c.escritorio_id, 'Canais'), { nome: 'opt_in.revogar', ferramenta: 'opt_in.revogar', nivel: 'executar', resultado: 'ok', texto: 'O contato pediu para não receber mais avisos', cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: p.identidade_id, argumentos_resumo: { canal_id: canal.id, origem: 'mensagem' } })
-  await avisar(tx, c.escritorio_id, c.responsavel_id ? [c.responsavel_id] : await gestores(tx, [c.setor_id]), { categoria: 'conversa', prioridade: 'alta', titulo: 'O contato pediu para não receber avisos', corpo: `Nenhum aviso sai mais para este ${ehEmail(canal) ? 'e-mail' : 'número'}. Combine com o cliente por onde ele recebe as guias.`, cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: p.mensagem_id } })
+  await avisar(tx, c.escritorio_id, await quemAvisar(tx, [c.responsavel_id], c.setor_id), { categoria: 'conversa', prioridade: 'alta', titulo: 'O contato pediu para não receber avisos', corpo: `Nenhum aviso sai mais para este ${ehEmail(canal) ? 'e-mail' : 'número'}. Combine com o cliente por onde ele recebe as guias.`, cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: p.mensagem_id } })
 }
 
 /** Busca pela chave normalizada: "+55 41 99812-3344" e "554198123344@c.us" são a mesma pessoa. */

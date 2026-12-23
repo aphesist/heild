@@ -2,10 +2,10 @@ import { z } from 'zod'
 import { comEscritorio, enfileirar, type Tx } from '@heild/processos'
 import { marcarConferencia, setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
-import { avancarFluxo, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, responsavelValido, rotear, setorPeloContexto } from './atendimento.ts'
-import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
+import { avancarFluxo, avisarDaConversa, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, responsavelValido, rotear, setorPeloContexto } from './atendimento.ts'
+import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, quemAvisar, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
 import { falaPorVarios } from './registro.ts'
-import { criarConversa, descadastrar, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
+import { clienteArquivado, criarConversa, descadastrar, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { conferirHmac, type PedidoWebhook } from './externo.ts'
 import { ctxSistema, semEscritorio, type DepsCrm } from './nucleo.ts'
 import { marcarRitmo } from './ritmo.ts'
@@ -212,10 +212,9 @@ export async function confirmarEntrega(d: DepsCrm, tx: Tx, e: { mensagem_id: str
   if (e.situacao !== 'enviada' && antes < 1) await d.eventos.gravar(tx, ctxSistema(String(m.escritorio_id), 'Canais'), { nome: 'mensagem.entregar', ferramenta: 'mensagem.entregar', nivel: 'executar', resultado: 'ok', texto: 'Mensagem entregue ao cliente', resultado_ref: String(m.id), argumentos_resumo: { conversa_id: m.conversa_id } })
 }
 
-/** A pessoa que escreveu; sem pessoa por trás, o responsável da conversa ou quem gere o setor. */
+/** A pessoa que escreveu e a que aprovou; sem pessoa por trás, o responsável da conversa. Quem já saiu não recebe: sem ninguém, vai a quem gere o setor. */
 export async function quemEscreveu(tx: Tx, m: { autor_tipo?: unknown; autor_id?: unknown; responsavel_id?: unknown; aprovada_por?: unknown; setor_id?: unknown }): Promise<string[]> {
-  const ids = [m.autor_tipo === 'usuario' ? m.autor_id : m.responsavel_id, m.aprovada_por].filter(Boolean).map(String)
-  return ids.length ? [...new Set(ids)] : gestores(tx, [String(m.setor_id)])
+  return quemAvisar(tx, [m.autor_tipo === 'usuario' ? m.autor_id : m.responsavel_id, m.aprovada_por], String(m.setor_id))
 }
 export const PODE_CONFERIR = ' O documento já pode ser conferido de novo.'
 
@@ -391,7 +390,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   // Só vale de quem provou ser o dono do endereço.
   const pediuParaSair = pedeParaSair(m.texto, email)
   if (pediuParaSair && semProva)
-    await avisar(tx, canal.escritorio_id, c.responsavel_id ? [c.responsavel_id] : await gestores(tx, [c.setor_id]), { categoria: 'conversa', prioridade: 'alta', titulo: 'Pedido para não receber avisos, sem prova do remetente', corpo: 'O e-mail pede para sair da lista, mas o provedor não confirmou quem mandou. Confira com o contato e, se for dele, registre em Consentimento.', cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: id } })
+    await avisar(tx, canal.escritorio_id, await quemAvisar(tx, [c.responsavel_id], c.setor_id), { categoria: 'conversa', prioridade: 'alta', titulo: 'Pedido para não receber avisos, sem prova do remetente', corpo: 'O e-mail pede para sair da lista, mas o provedor não confirmou quem mandou. Confira com o contato e, se for dele, registre em Consentimento.', cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: id } })
   else if (pediuParaSair) {
     await descadastrar(d, tx, c, canal, { identidade_id: contato.identidade_id, em: m.em, texto: m.texto, mensagem_id: id })
     if (!email) {
@@ -405,15 +404,23 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
     return null
   }
 
-  if (c.no_fluxo && (await avancarFluxo(d, tx, c, canal, { tipo: 'mensagem', texto: m.texto }))) return null
+  // Com o cliente arquivado, quem responde é gente: nem fluxo, nem triagem, nem o aviso de fora do horário.
+  const arquivado = await clienteArquivado(tx, c.cliente_id)
+  if (arquivado) await interromperFluxo(tx, c.id)
+  else if (c.no_fluxo && (await avancarFluxo(d, tx, c, canal, { tipo: 'mensagem', texto: m.texto }))) return null
   const esperaTriagem = canal.modo === 'compartilhado' && !c.responsavel_id && c.setor_id === canal.setor_entrada_id && !c.etiquetas.includes('triada')
   if (esperaTriagem) {
     const forma = await triagemDo(tx, canal)
-    if (forma === 'integrante') {
+    if (arquivado) {
+      const contexto = forma === 'manual' ? null : await setorPeloContexto(tx, contato, canal)
+      if (contexto) c = await rotear(d, tx, ctxSistema(canal.escritorio_id), c, { setor: contexto.setor, origem: 'regra' })
+      // Sem o menu nem a triagem, ninguém levaria a conversa ao setor certo: quem gere a entrada fica sabendo.
+      else if (forma !== 'manual') await avisarDaConversa(tx, c, await gestores(tx, [c.setor_id]), 'Mensagem de cliente arquivado', m.texto)
+    } else if (forma === 'integrante') {
       await enfileirar(d.boss, tx, FILA_TRIAR, { escritorio_id: canal.escritorio_id, conversa_id: c.id }, { depois: Math.max(1, d.config.juntar_mensagens_s) })
       return null
     }
-    if (forma === 'menu') {
+    else if (forma === 'menu') {
       const contexto = canal.quem_passa_pelo_menu === 'por_contexto' ? await setorPeloContexto(tx, contato, canal) : null
       if (contexto) c = await rotear(d, tx, ctxSistema(canal.escritorio_id), c, { setor: contexto.setor, origem: 'regra' })
       else if (canal.quem_passa_pelo_menu === 'desconhecidos' && contato.conhecido) await tx`update conversa set etiquetas = array_append(etiquetas, 'triada') where id = ${c.id}`
@@ -424,7 +431,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
       }
     }
   }
-  await avisarForaDoHorario(d, tx, await lerConversa(tx, c.id), canal, await lerEscritorio(tx))
+  if (!arquivado) await avisarForaDoHorario(d, tx, await lerConversa(tx, c.id), canal, await lerEscritorio(tx))
   await avisarResponsavel(tx, c, nova ? 'Conversa nova para você' : 'Mensagem nova na conversa', m.texto)
   return null
 }

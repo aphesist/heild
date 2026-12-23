@@ -73,7 +73,7 @@ describe('B2. o cliente arquivado não recebe mais nada com dado dele', () => {
     await arquivarCliente(g.c)
     await drenar(m, g.c.esc, g.c.id)
     expect(textos(g.de)).toEqual([])
-    expect(await erros(g.c)).toEqual(['DADO_MUDOU'])
+    expect(await erros(g.c)).toEqual(['CLIENTE_ARQUIVADO'])
   })
   it('no automático, nem o que já estava na fila nem o pedido depois', async () => {
     const c = await cenario()
@@ -86,7 +86,7 @@ describe('B2. o cliente arquivado não recebe mais nada com dado dele', () => {
     expect(await enviar(c, { conversa_id: cv.id, modelo_id, registro_id })).toMatchObject({ codigo: 'CLIENTE_ARQUIVADO' })
     await drenar(m, c.esc, c.id)
     expect(textos(de)).toEqual([])
-    expect(await erros(c)).toEqual(['DADO_MUDOU'])
+    expect(await erros(c)).toEqual(['CLIENTE_ARQUIVADO'])
   })
 })
 
@@ -125,13 +125,12 @@ describe('B3. o assunto do e-mail é escrito para o cliente', () => {
     expect(await chamar(m, c.esc, 'u-admin', 'envio_cliente.configurar', { categoria: 'guia_emitida', modo: 'automatico' })).toMatchObject({ codigo: 'MODELO_COM_NUMERO' })
   })
   it('o assunto trocado com o cartão esperando: não se aprova', async () => {
-    const c = await cenario()
-    const { cv } = await conversa(c)
+    const c = await comCaixa()
     const base = { nome: 'Aviso', setor: 'gestao_atendimento', textos: ['Temos uma novidade sua.'], assunto: 'Uma novidade' }
     const modelo_id = await modelo(c, base)
-    const { cartao_id } = await enviar(c, { conversa_id: cv.id, modelo_id })
+    const { cartao_id } = await enviar(c, { identidade_id: await c.contato(), modelo_id })
     await ok(m, c.esc, 'u-gestora', 'modelo_mensagem.salvar', { modelo_id, ...base, assunto: 'Outra novidade' })
-    await expect(decidir(m, c.esc, 'u-gestora', { cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ codigo: 'MODELO_MUDOU' })
+    await expect(decidir(m, c.esc, 'u-gestora', { cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ codigo: 'ASSUNTO_MUDOU' })
   })
 })
 

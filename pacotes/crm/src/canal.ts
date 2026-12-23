@@ -195,6 +195,12 @@ export async function gestores(tx: Tx, setores: string[]): Promise<string[]> {
       select 1 from vinculo_setor v where v.usuario_id = u.id and v.setor_id = any(${setores}) and v.modo = 'gestao' and v.arquivado_em is null)) order by u.id`
   return l.map((x) => String(x.id))
 }
+/** De `ids`, quem ainda trabalha no escritório; ninguém, quem gere o setor: aviso a quem já saiu não chega a ninguém. */
+export async function quemAvisar(tx: Tx, ids: unknown[], setor_id: string): Promise<string[]> {
+  const pedidos = [...new Set(ids.filter(Boolean).map(String))]
+  const l = pedidos.length ? await tx`select id from usuario where id = any(${pedidos}) and situacao = 'ativo' and arquivado_em is null` : []
+  return l.length ? l.map((x) => String(x.id)).sort() : gestores(tx, [setor_id])
+}
 export async function avisar(tx: Tx, escritorio_id: string, para: (string | null)[], n: { categoria: string; prioridade: 'urgente' | 'alta' | 'normal' | 'baixa'; titulo: string; corpo?: string; cliente_id?: string | null; setor_id?: string | null; acao?: Record<string, unknown> }) {
   const ids = [...new Set(para.filter((x): x is string => Boolean(x)))]
   if (!ids.length) return
