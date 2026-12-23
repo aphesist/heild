@@ -152,7 +152,8 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
           {!editando && def.acao && <div className="ml-auto flex shrink-0 items-center">{def.acao}</div>}
           {editando && !fixo && <ArrowsOutCardinalIcon className="text-muted-foreground ml-auto size-4" aria-hidden />}
         </header>
-        <AreaRolagem ref={corpo} data-corpo-widget className={cn('@container flex-1', editando && 'pointer-events-none')}>
+        {/* No toque, o alvo de 44px dos botões passa até 10px da última linha: esse respiro o acomoda sem contar como transbordo. */}
+        <AreaRolagem ref={corpo} data-corpo-widget className={cn('@container flex-1 pointer-coarse:-mb-2.5 pointer-coarse:pb-2.5', editando && 'pointer-events-none')}>
           {dados.estado === 'pronto' ? (
             <div data-conteudo-widget className="contents">
               {def.conteudo(usado)}

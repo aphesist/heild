@@ -73,7 +73,7 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
       if (!art || !corpo) continue
       const a = getComputedStyle(art)
       const cabecalho = art.querySelector('header')?.offsetHeight ?? 0
-      const total = parseFloat(a.paddingTop) + parseFloat(a.paddingBottom) + cabecalho + (parseFloat(a.rowGap) || 0) + corpo.offsetHeight
+      const total = parseFloat(a.paddingTop) + parseFloat(a.paddingBottom) + cabecalho + (parseFloat(a.rowGap) || 0) + corpo.offsetHeight + (parseFloat(getComputedStyle(corpo).marginBottom) || 0)
       novo.set(id, Math.ceil((total + VAO_PX) / MODULO_PX))
     }
     for (const { corpo } of partes) {

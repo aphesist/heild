@@ -71,11 +71,14 @@ export function tamanhoValido(def: Pick<DefWidget, 'tamanhos'>, pedido: TamanhoW
  * Vão máximo do widget numa grade de `colunas`: colunas e teto de altura em
  * módulos. Quando a grade é mais estreita que o widget (L e XL no celular),
  * ele ganha altura em vez de ficar achatado: L vira 2×2 células, XL 2×3.
+ * M e G no celular (tela inteira) podem ganhar uma célula, se o conteúdo pedir.
  * `colunasMinimas` é o que a `larguraMinima` pede nesta grade (só no XL).
  */
 export function vao(tamanho: TamanhoWidget, colunas: number, def?: Pick<DefWidget, 'linhasMaximas'>, colunasMinimas = 0, mpc = modulosPorCelula()) {
   const d = dimensoes[tamanho]
   const v = d.colunas <= colunas ? { colunas: d.colunas, linhas: d.linhas } : { colunas, linhas: d.linhas + Math.ceil(d.colunas / colunas) - 1 }
+  // No celular o widget ocupa a tela inteira e ninguém fica ao lado: uma célula a mais de teto evita cortar texto e lista curta. A altura continua a do conteúdo.
+  if (colunas === 2 && v.colunas === 2) v.linhas = Math.max(v.linhas, d.linhas + 1)
   if (tamanho === 'XL') {
     v.colunas = Math.min(colunas, Math.max(v.colunas, colunasMinimas))
     if (def?.linhasMaximas) v.linhas = Math.max(v.linhas, def.linhasMaximas)
