@@ -1,0 +1,99 @@
+# Verificação diária dos dois projetos do Supabase.
+#
+# No plano gratuito, o Supabase pausa o projeto depois de cerca de uma semana sem uso. Foi o que
+# aconteceu entre 15/11 e 23/12/2026: a demonstração publicada e o projeto do backend ficaram fora
+# do ar até o Enzo restaurar os dois à mão. Esta verificação usa os dois todo dia e, se um deles
+# não responder, falha, e o GitHub avisa por e-mail.
+#
+# O que ela faz, e só isto:
+#  - abre a demonstração publicada (que lê do HEILD-PROD), sem entrar em conta nenhuma, e confere
+#    que o banco respondeu;
+#  - faz uma consulta mínima, só de leitura, no HEILD-BACKEND (zfjivmgujytrqaiagvpm, São Paulo).
+# Não migra, não semeia, não restaura e não grava no banco do backend.
+#
+# Fica no `main` porque o GitHub só agenda fluxos do branch padrão.
+name: verificacao-diaria
+
+on:
+  schedule:
+    # Todo dia às 09h17 UTC (06h17 em Brasília).
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: verificacao-diaria
+  cancel-in-progress: false
+
+jobs:
+  demonstracao:
+    name: Demonstração publicada (HEILD-PROD)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      URL_DEMO: https://heild-six.vercel.app/
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Navegador
+        run: |
+          npm init -y > /dev/null
+          npm install --no-save playwright@1.63.0 > /dev/null
+          npx playwright install --with-deps chromium
+      - name: Abre e confere que o banco respondeu
+        run: |
+          cat > demo.cjs <<'EOF'
+          // Abre a demonstração publicada e confere que o banco respondeu.
+          const { chromium } = require('playwright')
+          ;(async () => {
+            const b = await chromium.launch()
+            const p = await b.newPage({ viewport: { width: 1280, height: 900 } })
+            const banco = { ok: 0, falha: 0 }
+            const erros = []
+            p.on('pageerror', (e) => erros.push(String(e).slice(0, 200)))
+            p.on('response', (r) => {
+              if (!/\.supabase\.co\//.test(r.url())) return
+              if (r.status() < 400) banco.ok++
+              else banco.falha++
+            })
+            await p.goto(process.env.URL_DEMO, { waitUntil: 'networkidle', timeout: 90000 })
+            // Só abre: a tela de entrada já lê do banco. Não entra em conta nenhuma, para não gravar nada todo dia.
+            await p.getByText('Entrar').first().waitFor({ timeout: 60000 })
+            await b.close()
+            console.log(`respostas do banco: ${banco.ok} certas, ${banco.falha} com erro; erros de página: ${erros.length}`)
+            if (!banco.ok) throw new Error('a demonstração abriu, mas nenhuma resposta do banco chegou (projeto pausado?)')
+            if (banco.falha) throw new Error(`${banco.falha} resposta(s) do banco com erro`)
+            if (erros.length) throw new Error(`erro de página: ${erros[0]}`)
+            console.log('tudo certo')
+          })().catch((e) => {
+            console.error(`FALHA: ${String(e.message ?? e).slice(0, 300)}`)
+            process.exit(1)
+          })
+          EOF
+          node demo.cjs
+
+  backend:
+    name: Consulta mínima no HEILD-BACKEND
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Uma leitura pelo pooler de São Paulo
+        env:
+          # Segredo do repositório, o mesmo do backend-nuvem. O GitHub mascara o valor; nada aqui o imprime.
+          HEILD_BACKEND_DATABASE_URL: ${{ secrets.HEILD_BACKEND_DATABASE_URL }}
+          PGSSLMODE: require
+          PGCONNECT_TIMEOUT: '20'
+        run: |
+          set -euo pipefail
+          if [ -z "${HEILD_BACKEND_DATABASE_URL:-}" ]; then echo "Falta o segredo HEILD_BACKEND_DATABASE_URL."; exit 1; fi
+          # Só o projeto do backend, pelo pooler de São Paulo: qualquer outra conexão para tudo.
+          case "$HEILD_BACKEND_DATABASE_URL" in
+            *zfjivmgujytrqaiagvpm*sa-east-1*) ;;
+            *) echo "A conexão não é do HEILD-BACKEND em São Paulo. Nada foi feito."; exit 1 ;;
+          esac
+          command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+          psql "$HEILD_BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -X -q -tA \
+            -c "set default_transaction_read_only = on" \
+            -c "select 'HEILD-BACKEND respondeu; migrações registradas: ' || count(*) from heild_interno.migracao"
