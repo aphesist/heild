@@ -174,7 +174,7 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       ferramenta: 'contabil.ecd_ecf.transmitir',
       exigida: 'sempre',
       esquema: ArgumentosTransmissao,
-      revalidar: ['arquivo_aprovado_confere', 'competencias_fechadas'],
+      revalidar: ['arquivo_aprovado_confere', 'competencias_fechadas', 'ainda_nao_entregue:ECD'],
       argumentos: (s) => ({ cliente_id: s.entrada.cliente_id, exercicio: s.entrada.exercicio, documento_id: s.saidas.carregar.documento_id, hash_arquivo: s.saidas.carregar.hash }),
       // Texto do cartão montado pelo sistema, com números do arquivo (nunca do modelo).
       resumo: (s) => resumoTransmissao(s) + (comRevisor ? linhaDaRevisao(s.saidas.revisar) : ''),

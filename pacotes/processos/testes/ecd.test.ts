@@ -260,6 +260,21 @@ describe('CTB-ECD-TRANSMITIR', () => {
     expect(h.sped.envios).toBe(envios)
   })
 
+  it('a ECD foi entregue por outro pedido durante a espera: aprovar este não transmite e diz o recibo', async () => {
+    const s = await semear(admin)
+    const ana = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
+    const bruno = await pedirEcd(s.esc, 'u-bruno', await documentoEcd(admin, s))
+    const [ea, eb] = await Promise.all([ana, bruno].map((x) => esperar(() => estado(s.esc, x.execucao_id), (e) => e.estado === 'aguardando_cartao')))
+    await h.registro.chamar(ana.ctx, 'aprovacao.decidir', { cartao_id: ea!.cartao_id, decisao: 'aprovar' })
+    const feita = await esperar(() => estado(s.esc, ana.execucao_id), (e) => e.estado === 'concluida')
+    const envios = h.sped.envios
+    const r = await h.registro.chamar(bruno.ctx, 'aprovacao.decidir', { cartao_id: eb!.cartao_id, decisao: 'aprovar' })
+    expect(r, JSON.stringify(r)).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_DESATUALIZADO' })
+    expect(JSON.stringify(r)).toContain(feita.saida.recibo)
+    expect((await estado(s.esc, bruno.execucao_id)).estado).toBe('aguardando_cartao')
+    expect(h.sped.envios).toBe(envios)
+  })
+
   it('edição que deixou de ser permitida com o envio já reservado: consulta o órgão antes de recusar, e nunca reenvia', async () => {
     const passo = h.motor.procedimentos.get('CTB-ECD-TRANSMITIR@1')!.passos.find((p) => p.nome === 'aprovar_transmissao') as { revalidar?: string[]; editaveis?: string[] }
     const antes = { revalidar: passo.revalidar, editaveis: passo.editaveis }

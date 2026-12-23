@@ -334,11 +334,11 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 
 **Fica declarado:**
 
-- **A prévia não entra na assinatura.** A assinatura cobre o que roda e quem decide, e não `extras`. Quem escrevesse por SQL com o papel da API trocaria o texto que a pessoa lê num cartão pendente, sem mudar o que executa. O congelamento de colunas é o gatilho da BE-SYNC, e `extras` não está nele.
+- **A prévia não entra na assinatura.** A assinatura cobre o que roda e quem decide, e não `extras`. Quem escrevesse por SQL com o papel da API trocaria o texto que a pessoa lê num cartão pendente, sem mudar o que executa. A leva 2 da BE-SYNC fecha isso no banco (gatilho `previa_nao_muda`, migração `20261223090000_sync_restauracao.sql`, ainda fora do `backend`): a prévia do pendente não muda, salvo o aviso de conexão revogada.
 
 **Cartão que ficou para trás durante a espera** (PR à parte, depois do #58). O que o passo declara em `revalidar` é conferido em toda decisão, com ou sem edição, e de novo logo antes do ato, porque entre os dois passa a fila. Se não vale mais, a decisão é recusada com `CARTAO_DESATUALIZADO`, que manda recusar e pedir de novo; depois da decisão, a execução para com o mesmo código. O campo que a pessoa acabou de corrigir continua falhando com o código do validador (`COMPETENCIA_FECHADA`). Não se confere outra vez quando um ato do mesmo cartão já saiu.
 
-- **ECD:** confere de novo o arquivo e as doze competências. Competência reaberta na espera para a transmissão.
+- **ECD:** confere de novo o arquivo, as doze competências e se já foi entregue. Competência reaberta ou entrega feita por outro pedido na espera para a transmissão.
 - **Envio já reservado antes de uma queda:** se o cartão não vale mais, ou se a edição dele deixou de ser permitida, a retomada só consulta o órgão pela chave. Se chegou, registra e conclui; se não chegou, para com o motivo, sem reenviar, e a chave fica livre para um pedido novo.
 - **`propor` e `pedirDeNovo`** conferem com `validarApenas`: a operação não grava nada ao se preparar.
 
