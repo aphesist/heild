@@ -1,4 +1,4 @@
-import { autorizar, canonizar, codigoDaNegacao, podeLerLinha, sha256Hex, type FerramentaLeitura, type Registro } from '@heild/dominio'
+import { autorizar, canonizar, codigoDaNegacao, podeLerLinha, projetarLinha, sha256Hex, type FerramentaLeitura, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { colunasDe } from './colunas.ts'
@@ -53,7 +53,11 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       const escopo = await escopoDaSessao(tx, sessao)
       const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && podeLerLinha(escopo, f.tabela, l)
       const visao = entrada.visao === 'tela' ? 'tela' : 'compacta'
-      const mostrar = (l: Registro & Record<string, unknown>) => (visao === 'tela' ? l : f.compacta(l))
+      // O recorte por campo é o mesmo do sincronizar: a linha sai sem o que a conta não pode ver.
+      const mostrar = (bruta: Registro & Record<string, unknown>) => {
+        const l = projetarLinha(escopo, f.tabela, bruta) as Registro & Record<string, unknown>
+        return visao === 'tela' ? l : f.compacta(l)
+      }
 
       if (f.unica) {
         const id = f.unica(entrada as never)

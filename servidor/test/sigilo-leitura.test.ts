@@ -334,6 +334,8 @@ describe('App do cliente: nada interno do escritório', () => {
           expect(f.tabelas.tarefa.every((x) => x.origem === 'pedido_cliente' || x.status === 'aguardando_cliente' || x.aguardando_detalhe)).toBe(true)
           expect(f.tabelas.tarefa.some((x) => x.id === orgao), 'protocolo de órgão não é pendência dele').toBe(false)
         }
+        // Pela ferramenta de leitura ele nem entra; a que abrir para ele já passa por `projetarLinha`.
+        expect((await ferramenta(app, token, 'tarefa.listar', { visao: 'tela' })).corpo.codigo).toBe('FORA_DO_APP_CLIENTE')
       },
     )
   })

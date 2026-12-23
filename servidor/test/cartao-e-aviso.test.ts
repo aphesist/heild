@@ -75,11 +75,38 @@ describe('cartão de aprovação', () => {
     expect(await linhaDe('cartao_aprovacao', SIMPLES)).toEqual(antes)
   })
 
+  it('reescrever o comando e o hash de um cartão pendente, para o Administrador aprovar outra coisa: recusado para todo ator', async () => {
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+    const antes = await linhaDe('cartao_aprovacao', COM_ACAO)
+    const troca = { argumentos: { valor: 999 }, argumentos_hash: 'hash-novo-certo' }
+    const falso = { id: 'ca-teste-ator', ferramenta: 'tarefa.criar', argumentos: {}, resumo_humano: 'Falso', pedido_por_tipo: 'usuario', pode_aprovar: ['u1'], status: 'aprovado', decidido_por: 'u1', decidido_em: '2026-12-01T00:00:00Z', argumentos_hash: 'x' }
+    const atores: [string, string, string?][] = [['colaborador', lucas], ['cliente', cliente], ['integrante', dono, 'i-fiscal']]
+    for (const [quem, token, integrante] of atores)
+      for (const linha of [{ id: COM_ACAO, ...troca }, falso]) {
+        const r = await operacao(app, token, { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha }], remover: [] }, integrante ? { integrante } : {})
+        expect(['IMUTAVEL', 'NEGADO', 'REGRA_DE_NEGOCIO'], `${quem}: ${JSON.stringify(r.corpo)}`).toContain(r.corpo.codigo)
+      }
+    expect(await linhaDe('cartao_aprovacao', COM_ACAO)).toEqual(antes)
+    expect(await linhaDe('cartao_aprovacao', 'ca-teste-ator')).toBeUndefined()
+  })
+
+  it('o cartão simulado da tela segue editável antes de decidir (tarefas/cartoes.ts); o que guarda ação, só pela decisão', async () => {
+    const id = 'ca-teste-rascunho'
+    await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras) values (${ESC}, ${id}, 'aprovacao.decidir', '{"valor":"10"}', 'Simulado', 'integrante', 'i-fiscal', '{u3}', 'pendente', '{"setor":"dp"}')`
+    const editou = await ferramenta(app, dono, 'cartao.atualizar', { cartao_id: id, campos: { extras: { setor: 'dp', argumentos_editados: { valor: '12' } } } })
+    expect(editou.status, JSON.stringify(editou.corpo)).toBe(200)
+    expect((await op(dono, 'cartoes.decidir', id, 'editado_e_aprovado')).status).toBe(200)
+    expect(await linhaDe('cartao_aprovacao', id)).toMatchObject({ status: 'editado_e_aprovado', decidido_por: 'u3', extras: { argumentos_editados: { valor: '12' } } })
+  })
+
   it('não nasce decidido nem com ação guardada, e não se apaga', async () => {
     const novo = { ferramenta: 'tarefa.criar', argumentos: {}, resumo_humano: 'Falso', pedido_por_tipo: 'usuario', pode_aprovar: ['u7'], status: 'pendente' }
-    for (const extra of [{ status: 'aprovado' }, { argumentos_hash: 'x' }, { execucao_id: 'ex-1' }, { tipo: 'memoria' }])
+    for (const extra of [{ status: 'aprovado' }, { argumentos_hash: 'x' }, { execucao_id: 'ex-1' }, { tipo: 'memoria' }, { tipo: 'orcamento' }, { extras: { mcp_aberto: true } }])
       expect((await linhas(lucas, [{ tabela: 'cartao_aprovacao', linha: { id: 'ca-teste-falso', ...novo, ...extra } }])).corpo.codigo, JSON.stringify(extra)).toBe('IMUTAVEL')
     expect((await linhas(dono, [], [{ tabela: 'cartao_aprovacao', id: SIMPLES }])).corpo.codigo).toBe('EXCLUSAO_PROIBIDA')
+    // Pela ferramenta tipada também: ela aceita `tipo` e `extras`.
+    for (const extra of [{ tipo: 'orcamento' }, { extras: { mcp_aberto: true } }])
+      expect((await ferramenta(app, lucas, 'cartao.criar', { id: 'ca-teste-falso', ...novo, ...extra })).corpo.codigo, JSON.stringify(extra)).toBe('IMUTAVEL')
     config.portaGenericaFechada = true
     expect((await ferramenta(app, lucas, 'cartao.criar', { id: 'ca-teste-falso', ...novo })).corpo.codigo).toBe('USE_FERRAMENTA_TIPADA')
     expect(await linhaDe('cartao_aprovacao', 'ca-teste-falso')).toBeUndefined()
@@ -92,6 +119,17 @@ describe('cartão de aprovação', () => {
     })
     for (const [campo, valor] of MUDANCAS.filter(([c]) => c !== 'pode_aprovar')) await expect(mudar(SIMPLES, campo, valor), campo).rejects.toThrow(/cartão/)
     await expect(mudar(COM_ACAO, 'pode_aprovar', ['u7'])).rejects.toThrow(/guarda uma ação/)
+    const trocar = (fechado: string) => banco().begin(async (tx) => {
+      await tx`select set_config('heild.cartao', ${fechado}, true)`
+      await tx`update cartao_aprovacao set argumentos = '{"valor":999}', argumentos_hash = 'hash-novo-certo' where escritorio_id = ${ESC} and id = ${COM_ACAO}`
+    })
+    await expect(trocar('fechado')).rejects.toThrow(/guarda uma ação/)
+    const nascer = (status: string, hash: string | null) => banco().begin(async (tx) => {
+      await tx`select set_config('heild.cartao', 'fechado', true)`
+      await tx`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, status, argumentos_hash) values (${ESC}, 'ca-teste-nascer', 'x', 'x', 'usuario', ${status}, ${hash})`
+    })
+    await expect(nascer('aprovado', null)).rejects.toThrow(/nasce pendente/)
+    await expect(nascer('pendente', 'x')).rejects.toThrow(/nasce pendente/)
   })
 
   it('quem pode decide, com o próprio nome', async () => {

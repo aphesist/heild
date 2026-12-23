@@ -7,6 +7,19 @@ const env = process.env
 const porta = Number(env.HEILD_PG_PORTA ?? 54329)
 const nomeBanco = env.HEILD_PG_BANCO ?? 'heild'
 
+/**
+ * A demonstração liga o login por papel e abre a porta genérica, então esquecê-la em produção abriria tudo.
+ * Com projeto Supabase ou `NODE_ENV=production`, `HEILD_DEMONSTRACAO` tem de estar escrita (0 ou 1) ou o
+ * servidor não sobe. Só o banco local, sem essas duas, assume demonstração.
+ */
+export function modoDemonstracao(e: Record<string, string | undefined>): boolean {
+  const v = e.HEILD_DEMONSTRACAO
+  if (v === '1' || v === '0') return v === '1'
+  if (v) throw new Error(`HEILD_DEMONSTRACAO deve ser 0 ou 1 (veio "${v}").`)
+  if (e.HEILD_SUPABASE_URL || e.HEILD_SUPABASE_JWKS_URL || e.NODE_ENV === 'production') throw new Error('Defina HEILD_DEMONSTRACAO: 0 em produção, 1 só para demonstração. Sem ela o servidor não sobe com projeto Supabase nem com NODE_ENV=production.')
+  return true
+}
+
 export const config = {
   porta: Number(env.HEILD_API_PORTA ?? 8787),
   host: env.HEILD_API_HOST ?? '127.0.0.1',
@@ -35,7 +48,7 @@ export const config = {
   // Decisão do Enzo de 15/11/2026: Administrador e Gestor definem o MFA no primeiro acesso.
   mfaPapeis: (env.HEILD_MFA_PAPEIS ?? 'administrador,gestor').split(',').map((x) => x.trim()).filter(Boolean),
   /** Liga login por papel, restaurar demonstração e o cabeçalho de integrante simulado. */
-  demonstracao: (env.HEILD_DEMONSTRACAO ?? '1') === '1',
+  demonstracao: modoDemonstracao(env),
   /**
    * Na demonstração a porta genérica (`/v1/operacoes`) aceita toda operação de repositório. Fora dela só o
    * que `REGRAS_DE_ESCRITA` permite; `1` fecha também na demonstração, para conferir a tela assim.

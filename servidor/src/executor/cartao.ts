@@ -30,7 +30,8 @@ export function protegerCartao(antes: Linha | undefined, linha: Linha, o: { ctx:
   const fechada = portaFechada()
   if (!antes) {
     if (fechada) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'cartao_aprovacao', mensagem: 'O cartão nasce no servidor, quando uma ferramenta pede aprovação: não se cria à mão.' })
-    const c = ['argumentos_hash', 'execucao_id', 'argumentos_editados', 'resposta'].find((k) => linha[k] != null) ?? (linha.tipo === 'memoria' ? 'tipo' : null)
+    // `mcp_aberto` marca a proposta que veio de um assistente de fora: também é só do servidor.
+    const c = ['argumentos_hash', 'execucao_id', 'argumentos_editados', 'resposta'].find((k) => linha[k] != null) ?? ((linha.tipo ?? 'aprovacao') !== 'aprovacao' ? 'tipo' : objeto(linha.extras).mcp_aberto ? 'extras.mcp_aberto' : null)
     if (c) recusa(c, 'O cartão que guarda uma ação só nasce pelo servidor.')
     if (linha.status !== 'pendente' && !o.decide) recusa('status', 'O cartão nasce pendente: quem o decide é uma pessoa.')
     return
