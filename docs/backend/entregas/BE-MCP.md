@@ -347,12 +347,12 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `11899cf` (Timesheet, #66, dentro). Três rodadas completas, uma suíte por vez, todas verdes.
+Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `31f6501` (Timesheet, #66, e Extensão, #81, dentro). Três rodadas completas, uma suíte por vez, todas verdes.
 
 | Suíte | Resultado (igual nas três) |
 |---|---|
-| MCP aberto (`npm run test:mcp`) | 168 passaram |
-| API (`npm test`) | 430 passaram, 2 pulados (os da nuvem) |
+| MCP aberto (`npm run test:mcp`) | 170 passaram |
+| API (`npm test`) | 438 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
 | Motor (`npm run test:b2`) | 43 passaram |
