@@ -156,11 +156,13 @@ describe('a derivação não passa por cima do que já vale', () => {
     await sessao('ss-h-antiga', { confianca: 'automatica', derivacao: 'eventos', inicio: h(100, '01:00'), fim: h(100, '02:00') })
     await sessao('ss-h-recente', { confianca: 'automatica', derivacao: 'eventos', inicio: h(20, '01:00'), fim: h(20, '02:00') })
     await banco()`delete from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u8'`
-    await noEscritorio(sqlApi(), { sub: 'u8', escritorio_id: ESC }, async (tx) => {
-      // O mês da antiga está fechado na semente: aqui só interessa o gatilho da fila.
-      await tx`select set_config('heild.restaurando', 'sim', true)`
-      await tx`update sessao_trabalho set substituida_por = 'descartada' where id in ('ss-h-antiga', 'ss-h-recente')`
-    })
+    // O mês da antiga está fechado na semente, e aqui só interessa o gatilho da fila: o dono do banco desliga o do fechamento.
+    await banco()`alter table sessao_trabalho disable trigger competencia_fechada`
+    try {
+      await noEscritorio(sqlApi(), { sub: 'u8', escritorio_id: ESC }, (tx) => tx`update sessao_trabalho set substituida_por = 'descartada' where id in ('ss-h-antiga', 'ss-h-recente')`)
+    } finally {
+      await banco()`alter table sessao_trabalho enable trigger competencia_fechada`
+    }
     const marcados = await banco()`select to_char(dia, 'YYYY-MM-DD') as dia from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u8' order by 1`
     expect(marcados.map((m) => m.dia)).toEqual([dia(20)])
   })

@@ -48,9 +48,27 @@ export async function semearEscritorio(tx: Tx, escritorioId: string, foto?: Foto
   return { linhas, eventos: eventos.length }
 }
 
+/** Impasse e conflito de transação: o Postgres desfez tudo, e repetir a transação inteira é seguro. */
+const REPETE = new Set(['40P01', '40001'])
+const TENTATIVAS = 5
+
+/** Com a API no ar, o relógio do Timesheet pode estar derivando enquanto a semente apaga o escritório. */
+export async function repetirNoImpasse<T>(transacao: () => Promise<T>, dizer: (m: string) => void = console.log, espera = 200): Promise<T> {
+  for (let vez = 1; ; vez++) {
+    try {
+      return await transacao()
+    } catch (e) {
+      const codigo = String((e as { code?: string }).code)
+      if (!REPETE.has(codigo) || vez === TENTATIVAS) throw e
+      dizer(`O banco desfez a transação (${codigo}); tentando de novo, ${vez + 1} de ${TENTATIVAS}.`)
+      await new Promise((ok) => setTimeout(ok, espera * vez))
+    }
+  }
+}
+
 export async function semearTodos(sql: Sql = sqlApi(), ids = escritoriosDeExemplo.map((e) => e.id)) {
   for (const id of ids) {
-    const r = await noEscritorio(sql, { sub: 'semente', escritorio_id: id }, (tx) => semearEscritorio(tx, id))
+    const r = await repetirNoImpasse(() => noEscritorio(sql, { sub: 'semente', escritorio_id: id }, (tx) => semearEscritorio(tx, id)))
     console.log(`${id}: ${r.linhas} linhas e ${r.eventos} eventos na cadeia.`)
   }
 }

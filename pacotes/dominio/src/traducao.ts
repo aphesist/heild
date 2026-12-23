@@ -4,3 +4,4 @@
  * USE_FERRAMENTA_TIPADA). Ver app/src/nucleo/banco/traducao.ts.
  */
 export * from '@/nucleo/banco/traducao'
+export * from '@/nucleo/banco/traducao/modulos'

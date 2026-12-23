@@ -162,7 +162,7 @@ function LinhaDocumento({ d, e, mostrarEmpresa, lendo, onLer, onRevisar, onEscol
             <LinkIcon /> Guardar com a conta {comprovanteDe.contraparte}
           </Button>
         ) : d.situacao === 'lido' ? (
-          <SePode ferramenta="conta_pagar.capturar">
+          <SePode ferramenta="bpo.conta.capturar">
             <Button size="sm" variant="outline" className="rounded-full" onClick={onRevisar}>
               Revisar e lançar
             </Button>
