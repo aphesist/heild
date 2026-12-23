@@ -98,19 +98,19 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
   const idNota = `nota-${cartao.id}`
   return (
     <div data-cartao-pendente={!decidido || undefined} className={cn(casca, !decidido && 'border-warning/60', className)}>
-      <div className="flex items-start gap-2">
+      <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
         <ShieldCheckIcon className="text-warning mt-0.5 size-4 shrink-0" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 grow basis-40">
           <div className="text-muted-foreground text-xs">Pede sua aprovação{cartao.lote ? ` · lote de ${cartao.lote}` : ''}</div>
           <div className="text-sm font-medium break-words">{cartao.resumo}</div>
         </div>
-        {cartao.expiraEm && !decidido && <span className="text-muted-foreground shrink-0 text-xs">{cartao.expiraEm}</span>}
+        {cartao.expiraEm && !decidido && <span className="text-muted-foreground max-w-full text-xs break-words">{cartao.expiraEm}</span>}
       </div>
       {args.length > 0 && (
-        <dl className="bg-muted/60 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
+        <dl className="bg-muted/60 grid grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
           {args.map((a, i) => (
             <div key={a.rotulo} className="contents">
-              <dt className="text-muted-foreground">{a.rotulo}</dt>
+              <dt className="text-muted-foreground min-w-0 break-words">{a.rotulo}</dt>
               <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
             </div>
           ))}
