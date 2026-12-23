@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config'
 import { urlDeTeste } from './scripts/banco-teste.ts'
 
 // Os testes rodam contra o Postgres local da B1 (servidor/scripts/pg-local.sh), num banco à
-// parte (heild_b2_teste_<pid>), recriado do zero com as migrações a cada rodada (testes/preparar.ts).
+// parte (heild_b2_teste_<nome sorteado>), criado com as migrações a cada rodada e apagado no fim (testes/preparar.ts).
 export default defineConfig({
   resolve: {
     alias: {

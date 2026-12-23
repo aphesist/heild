@@ -2,8 +2,8 @@ import path from 'node:path'
 import { defineConfig } from 'vitest/config'
 import { urlDeTeste } from '../processos/scripts/banco-teste.ts'
 
-// Os testes da B3 rodam contra o Postgres local da B1, num banco à parte (heild_b3_teste_<pid>),
-// recriado com todas as migrações a cada rodada (testes/preparar.ts). O simulado é o padrão:
+// Os testes da B3 rodam contra o Postgres local da B1, num banco à parte (heild_b3_teste_<nome sorteado>),
+// criado com todas as migrações a cada rodada e apagado no fim (testes/preparar.ts). O simulado é o padrão:
 // nenhum modelo de verdade é chamado aqui (o real é o roteiro scripts/avaliar.ts, por variável).
 export default defineConfig({
   resolve: {

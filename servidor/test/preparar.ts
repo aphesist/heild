@@ -3,7 +3,9 @@ import path from 'node:path'
 import postgres from 'postgres'
 
 /**
- * Recria o banco de teste do zero: Postgres local no ar, banco limpo, migrações e semente.
+ * Monta o banco de teste da rodada: Postgres local no ar, banco novo, migrações e semente. O nome é
+ * sorteado (vitest.config.ts), e só se apaga o que esta rodada criou: o servidor pode já estar no ar,
+ * com o trabalho de outra pessoa ou de outra rodada.
  *
  * Modo remoto (critério da E1: vazamento contra o Supabase de São Paulo): com
  * HEILD_TESTE_URL_ADMIN apontando para um projeto de HOMOLOGAÇÃO (ou um branch dele), aplica
@@ -18,11 +20,33 @@ export default async function preparar() {
   execFileSync(path.join(raiz, 'scripts/pg-local.sh'), ['iniciar'], { stdio: 'inherit' })
   const porta = process.env.HEILD_PG_PORTA ?? '54329'
   const adm = postgres(`postgres://postgres@127.0.0.1:${porta}/postgres`, { onnotice: () => {} })
-  await adm.unsafe('drop database if exists heild_teste with (force)')
-  await adm.end()
-  process.env.HEILD_PG_BANCO = 'heild_teste'
+  const banco = process.env.HEILD_TESTE_BANCO ?? ''
+  if (!/^heild_teste_[a-z0-9]+$/.test(banco)) throw new Error('HEILD_TESTE_BANCO tem de ser heild_teste_<nome>.')
+  try {
+    // Sem apagar antes: se o nome existe, o banco é de outro, e a rodada para aqui.
+    await adm.unsafe(`create database ${banco}`)
+  } finally {
+    await adm.end()
+  }
+  // Daqui em diante ele é desta rodada.
+  const limpar = async () => {
+    const sql = postgres(`postgres://postgres@127.0.0.1:${porta}/postgres`, { onnotice: () => {}, max: 1 })
+    await sql.unsafe(`drop database if exists ${banco} with (force)`)
+    await sql.end()
+  }
+  try {
+    await montar(porta, banco)
+  } catch (e) {
+    await limpar()
+    throw e
+  }
+  return limpar
+}
+
+async function montar(porta: string, banco: string) {
+  process.env.HEILD_PG_BANCO = banco
   const { migrar } = await import('../src/banco/migrar.ts')
-  await migrar(`postgres://postgres@127.0.0.1:${porta}/heild_teste`, { silencioso: true })
+  await migrar(`postgres://postgres@127.0.0.1:${porta}/${banco}`, { silencioso: true })
   const { semearTodos } = await import('../src/banco/semear.ts')
   const { fecharConexoes } = await import('../src/banco/pg.ts')
   const log = console.log
