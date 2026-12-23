@@ -974,3 +974,17 @@ Fechado pelas sessões de construção da tela e do servidor e aceito pela coord
 - **E-mail de remetente não confirmado.** A mensagem fica marcada e a conversa mostra o aviso. Enquanto a marca existir, o sistema não envia resposta automática nem resposta de integrante com dado do cliente, e não deixa anexar documento ao cliente a partir dela. Uma pessoa (nunca um integrante) confirma o remetente pela operação `conversa.confirmar_remetente`, que registra quem confirmou e quando e vale só para as mensagens que já chegaram.
 - **Mensagem editada no aparelho.** Aparece como "editada", com o original guardado e à vista; nada se apaga.
 
+## Adendo: o que sai sozinho ao cliente e de quem é o documento (23/12/2026)
+
+Regras fixadas pela coordenação depois de quatro leituras independentes do CRM no servidor; completam o A.15 (categorias de envio). Seguem como proposta até a confirmação do Enzo.
+
+- **Resposta com dado do cliente só sai sozinha se o dado vem do sistema.** As categorias "resposta de guia", "de prazo", "de documento" e "de andamento" existem para responder com o que já está registrado (a guia emitida, o vencimento, o documento recebido, o andamento do serviço). No automático, a mensagem sai de um modelo em que cada variável é preenchida pelo sistema a partir do registro daquele cliente, com o contato confirmado. Texto livre escrito pelo integrante nunca dispensa o cartão, em categoria nenhuma.
+- **Pergunta frequente.** No automático, a resposta não tem data, valor nem situação de cliente, e a trava confere a pergunta e a resposta. Na dúvida, vira cartão. Sem pergunta aprovada pelo escritório na base, nada é proposto.
+- **Automática que atrasa não sai.** Vale por uma hora; se uma pessoa assumiu, respondeu ou encerrou nesse meio tempo, é descartada. Em conversa transferida, só sai o aviso de transferência.
+- **"SAIR" vale para o canal por onde veio** (aquele número ou aquele endereço). A equipe é avisada para combinar com o cliente por onde ele recebe as guias. Novo consentimento só por pessoa, na trilha.
+- **De quem é o arquivo que chega.** Contato que responde por mais de um cliente e não cita mensagem: o arquivo nasce sem cliente, até uma pessoa dizer de quem é. Vale também para o que a equipe envia pelo celular do escritório.
+- **Conversa religada a outro cliente.** Os documentos nascidos naquela conversa (e nas conversas de origem, se houve transferência) saem da vista dos dois clientes e de qualquer envio até uma pessoa confirmar cada um. O cartão que esperava aprovação quando a conversa mudou de cliente não se aprova mais.
+- **Tirar um contato** vale para todas as conversas daquela pessoa com o cliente, inclusive as resolvidas: o que estava na fila não sai, e uma mensagem nova dela volta a ser de alguém de fora.
+- **Documento do escritório** (sem cliente) só é anexado a um envio se uma pessoa o marcou como modelo do escritório.
+- **Remetente de e-mail sem prova** nunca vira contato do cliente, nunca reabre conversa nem canal descadastrado, e o anexo dele não vira documento do cliente por outro caminho.
+
