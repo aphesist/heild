@@ -128,11 +128,14 @@ function rodar(script, faixa, vez) {
   for (let i = 0; i < Math.min(faixas, fila.length); i++) prontas.push(await prepararFaixa(i))
   console.log(`modo ${modo}, ${prontas.length} faixas, ${fila.length} rodadas; registros em ${saida}`)
   const resultados = []
+  const comecou = {}
   await Promise.all(
     prontas.map(async (faixa) => {
       for (let s = fila.shift(); s; s = fila.shift()) {
-        await faixa.antes(s)
-        const r = await rodar(s, faixa, resultados.filter((x) => x.script === s).length + 1)
+        const vez = (comecou[s] = (comecou[s] ?? 0) + 1)
+        // Banco que não ficou pronto é falha deste roteiro: a faixa segue, e as outras nem percebem.
+        const semBanco = await faixa.antes(s).then(() => null, (e) => ({ script: s, oks: 0, falhas: [`FALHA o banco não ficou pronto: ${e.message}`], codigo: 1, seg: 0, fim: '' }))
+        const r = semBanco ?? (await rodar(s, faixa, vez))
         resultados.push(r)
         console.log(`${r.falhas.length || r.codigo ? 'FALHA' : 'ok   '} ${s.padEnd(26)} ${String(r.oks).padStart(3)} ok ${r.falhas.length} falha(s) ${r.seg}s`)
         r.falhas.forEach((l) => console.log(`        ${l}`))
