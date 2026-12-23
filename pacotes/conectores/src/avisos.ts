@@ -24,18 +24,25 @@ const doCliente = async (tx: Tx, cliente_id: string | null) => {
   return c ? `: ${c.nome as string}` : ''
 }
 
-/** O envio acabou sem nada ter saído desta vez. Quem mandou, pediu ou aprovou pode achar que foi. */
-export async function avisarSemEnvio(d: Dependencias, tx: Tx, e: Envio) {
+/** O envio acabou sem o ato registrado: nada saiu desta vez, ou saiu e o órgão recusou. Quem mandou, pediu ou aprovou pode achar que foi. */
+export async function avisarSemEnvio(d: Dependencias, tx: Tx, e: Envio & { enviou?: boolean }) {
   await avisar(tx, {
     chave: `sem-envio:${e.id}:${d.agora().toISOString()}`, prioridade: 'alta', categoria: 'conectores', cliente_id: e.cliente_id, setor_id: null, para: await quemCuida(tx, { setor: e.def.setor, cartao_id: e.cartao_id, pessoa_id: e.pessoa_id }),
-    titulo: `Encerrado sem envio${await doCliente(tx, e.cliente_id)}`, corpo: `${e.cap.descricao}: nada saiu agora, e a Heild não tenta de novo sozinha. ${e.erro.message}`,
+    titulo: `${e.enviou ? 'O órgão recusou o envio' : 'Encerrado sem envio'}${await doCliente(tx, e.cliente_id)}`, corpo: `${e.cap.descricao}: ${e.enviou ? 'saiu, e o órgão não aceitou' : 'nada saiu agora'}, e a Heild não tenta de novo sozinha. ${e.erro.message}`,
   })
 }
 
-/** Perguntado sobre o envio em dúvida, o órgão mostrou outra coisa. Uma vez por resposta diferente. */
+/**
+ * Quando o último envio saiu. A linha é uma por ato, e o mesmo ato pode ficar em dúvida mais de uma vez: o
+ * aviso é por envio, e não por linha. Sem a marca não se guarda a hora, e vale a de quando ele parou.
+ */
+export const ultimaSaida = (tx: Tx) => tx`coalesce((saidas -> -1 ->> 'em')::timestamptz, terminado_em, criado_em)`
+
+/** Perguntado sobre o envio em dúvida, o órgão mostrou outra coisa. Uma vez por envio e por resposta diferente. */
 export async function avisarDoQueConsta(tx: Tx, e: Envio) {
+  const [l] = await tx`select ${ultimaSaida(tx)} as saiu_em from conexao_execucao where id = ${e.id}`
   await avisar(tx, {
-    chave: `consta-outro:${e.id}:${e.erro.codigo_externo ?? 'recusa'}`, prioridade: 'urgente', categoria: 'conectores', cliente_id: e.cliente_id, setor_id: null, para: await quemCuida(tx, { setor: e.def.setor, cartao_id: e.cartao_id, pessoa_id: e.pessoa_id }),
+    chave: `consta-outro:${e.id}:${new Date(l!.saiu_em as string).toISOString()}:${e.erro.codigo_externo ?? 'recusa'}`, prioridade: 'urgente', categoria: 'conectores', cliente_id: e.cliente_id, setor_id: null, para: await quemCuida(tx, { setor: e.def.setor, cartao_id: e.cartao_id, pessoa_id: e.pessoa_id }),
     titulo: `O órgão respondeu, e não é o que foi enviado${await doCliente(tx, e.cliente_id)}`, corpo: `${e.cap.descricao}: a Heild perguntou sobre o envio sem confirmação. ${e.erro.message} O envio continua em dúvida, e nada mais sai até alguém decidir em Configurações, Conectores.`,
   })
 }

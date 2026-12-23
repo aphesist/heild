@@ -93,12 +93,12 @@ export const NOME_CONCLUSIVA: Record<string, string> = { [EVENTOS_NFE.confirmada
  * A SEFAZ tem o mesmo ato, mas não é o que o último pedido enviou: é de um pedido anterior que chegou depois,
  * ou de outro programa. O ato vale, e nada mais sai; quem pediu precisa saber que o texto registrado é o outro.
  */
-export async function avisarDeOutro(r: { chave: string; tipo: string; cliente_id: string; envio: { cartao_id: string | null } | null; registrada: string | null; pedido: { cartao_id: string | null; justificativa: string | null } }, f: FacilidadesProcessamento) {
+export async function avisarDeOutro(r: { chave: string; tipo: string; cliente_id: string; envio: { cartao_id: string | null } | null; registrada: string | null; pedido: { cartao_id: string | null; justificativa: string | null }; pessoa_id?: string | null }, f: FacilidadesProcessamento) {
   if (!r.envio || (r.envio.cartao_id !== null && r.envio.cartao_id === r.pedido.cartao_id)) return
   const [n] = await f.tx`select n.numero, c.nome from cliente c left join nota n on n.escritorio_id = c.escritorio_id and n.cliente_id = c.id and n.chave = ${r.chave} where c.id = ${r.cliente_id}`
   const outroTexto = r.tipo === EVENTOS_NFE.nao_realizada.tipo && r.registrada !== r.pedido.justificativa
   await avisar(f.tx, {
-    chave: `manifestacao-de-outro:${r.chave}:${r.tipo}`, prioridade: outroTexto ? 'alta' : 'normal', categoria: 'notas', cliente_id: r.cliente_id, setor_id: null,
+    chave: `manifestacao-de-outro:${r.chave}:${r.tipo}`, prioridade: outroTexto ? 'alta' : 'normal', categoria: 'notas', cliente_id: r.cliente_id, setor_id: null, para: await quemCuida(f.tx, { setor: 'notas', cartao_id: r.pedido.cartao_id, pessoa_id: r.pessoa_id ?? null }),
     titulo: `A SEFAZ já tinha esta manifestação: ${(n?.nome as string | undefined) ?? 'cliente'}`,
     corpo: `NF-e ${(n?.numero as string | null) ?? r.chave}: a ${NOME_CONCLUSIVA[r.tipo]} registrada lá é ${r.envio.cartao_id ? 'a de um pedido anterior desta nota' : 'de fora da Heild'}, e não a do último pedido.${outroTexto ? ` A justificativa que vale é a de lá: "${r.registrada ?? 'não informada'}".` : ''}`,
   })
@@ -139,8 +139,8 @@ async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: 
       where conexao_id = ${item.conexao_id} and capacidade = 'nfe.manifestar' and chave = ${`${e.chave}:${conclusiva}`} and cliente_id = ${c.id} and (pode_ter_saido or duvida_encerrada is not null or (situacao = 'ok' and resposta ->> 'marca' is null)) for update`
     // O recibo é do pedido que enviou, que pode não ser o último: a linha volta a ser a dele.
     const chegou = saidaDaMarca(l?.saidas, e.marca)
-    // Podia ter saído e não há registro do quê: é de antes de a Heild guardar isto, e não se diz de quem é.
-    const { envio } = l && l.situacao !== 'ok' && !(l.saidas as unknown[]).length ? {} : donoDoEnvio(l?.saidas, e.marca)
+    // Saiu e não há registro do quê: é de antes de a Heild guardar isto, e não se diz de quem é.
+    const { envio } = l && !(l.saidas as unknown[]).length ? {} : donoDoEnvio(l?.saidas, e.marca)
     if (l && (l.situacao !== 'ok' || e.marca))
       await tx`
         update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', resolucao = null, ultima_resposta = null, erro_codigo = null, erro_texto = null, codigo_externo = null, proxima_em = null, em_execucao_ate = null, terminado_em = ${f.agora()},

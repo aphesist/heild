@@ -253,6 +253,11 @@ interface Resposta {
 }
 /** O órgão conta pergunta repetida da mesma nota como consumo indevido: entre uma resposta e outra pergunta, no mínimo isto. */
 export const ENTRE_PERGUNTAS_SEGUNDOS = 600
+/**
+ * Para enviar por cima do "não aparece", ele tem de ser desta mesma retomada (quem retoma pergunta e envia em
+ * seguida). Mais velho que isto, alguém pode ter registrado o contrário por fora, e o órgão é perguntado.
+ */
+const MESMA_RETOMADA_SEGUNDOS = 60
 /** A resposta que ainda vale por uma pergunta nova. Pergunta que ficou sem resposta não conta: pode ser refeita. */
 const recente = (r: unknown, agora: Date): Resposta | null => (r && new Date((r as Resposta).em) > mais(agora, -ENTRE_PERGUNTAS_SEGUNDOS) ? (r as Resposta) : null)
 const RESPOSTA_DO_ORGAO = new Set<CodigoConector>(['RECUSADO', 'ESQUEMA_EXTERNO', 'LIMITE_EXTERNO', 'NAO_ENCONTRADO', 'DADO_NAO_PUBLICADO', 'PRAZO_ENCERRADO'])
@@ -388,7 +393,12 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       return x
     }
     // O ato que tem contrário nunca sai sem perguntar: outro programa pode ter registrado o oposto.
-    const ultima = duvida || informado ? recente(linha.ultima_resposta, agora) : null
+    const guardada = duvida || informado ? recente(linha.ultima_resposta, agora) : null
+    // Se daqui pode sair um envio, o "não aparece" só vale fresco. E quem manda passar por cima de uma recusa
+    // pede a lista de agora: outro registro pode ter entrado depois da que a pessoa viu.
+    const podeSair = !so_pergunta && !informado
+    const velha = guardada && (guardada.codigo === null ? podeSair && new Date(guardada.em) <= mais(agora, -MESMA_RETOMADA_SEGUNDOS) : negada && guardada.codigo === 'RECUSADO')
+    const ultima = velha ? null : guardada
     const conferir = so_pergunta || ((duvida || Boolean(cap.excludentes) || Boolean(informado)) && Boolean(cap.consultar))
     // Guardada na linha, e não só aqui: se o processo cair durante a pergunta, a ordem não se perde.
     const ordem: Ordem | null = !so_pergunta ? null : ((linha.resolucao?.ordem as Ordem | undefined) ?? (linha.situacao === 'na_fila' && !linha.resolucao?.so_perguntar ? { resolucao: linha.resolucao, em: linha.proxima_em, tentativas: Number(linha.tentativas) } : null))
@@ -399,7 +409,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     // pode ser de antes do envio, e "não chegou" seria falso.
     await tx`
       update conexao_execucao set situacao = 'em_andamento', ultima_resposta = null, tentativas = tentativas + 1, em_execucao_ate = ${mais(agora, tempo / 1000 + 30)}, custo_centavos = ${x.custo}, tabela_ref = ${cap.custo?.tabela_ref ?? null}, pode_ter_saido = true,
-        entrada = ${tx.json(pedido.entrada as never)}, cartao_id = ${pedido.cartao_id}, proxima_em = null, saidas = saidas || ${tx.json(semMarca as never)}::jsonb, resolucao = ${resolucao ? tx.json(resolucao as never) : null}, perguntado_em = case when ${conferir && (!ultima || (negada && ultima.codigo === 'RECUSADO'))} then ${agora} else perguntado_em end, recusas_vistas = coalesce(${soma}::text[], recusas_vistas) where id = ${linha.id}`
+        entrada = ${tx.json(pedido.entrada as never)}, cartao_id = ${pedido.cartao_id}, proxima_em = null, saidas = saidas || ${tx.json(semMarca as never)}::jsonb, resolucao = ${resolucao ? tx.json(resolucao as never) : null}, perguntado_em = case when ${conferir && !ultima} then ${agora} else perguntado_em end, recusas_vistas = coalesce(${soma}::text[], recusas_vistas) where id = ${linha.id}`
     return { x, conferir, so_pergunta, automatica: soPediuPergunta, ultima, antes: linha, pessoa_id: pessoaDa(linha.resolucao) ?? pessoaDa(ordem?.resolucao), aprovada, pedido, duvida: duvida || Boolean(informado), negada, informado, vista, desde: linha.terminado_em ? new Date(linha.terminado_em) : null, decisao: negada ? (linha.resolucao as Linha) : null }
   })
   if ('recusa' in posse) throw posse.recusa
@@ -426,8 +436,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
   /** Pergunta, ou aproveita o que o órgão acabou de responder: repetir em seguida é consumo indevido. */
   const consultar = async (): Promise<unknown> => {
     const u = posse.ultima
-    // Quem manda passar por cima de uma recusa pede a lista de agora: outro registro pode ter entrado depois dela.
-    if (u && !(posse.negada && u.codigo === 'RECUSADO')) {
+    if (u) {
       if (!u.codigo) return null
       if (u.codigo === 'RECUSADO') throw new ErroConector(u.codigo, u.texto ?? 'O órgão recusou.', { codigo_externo: u.codigo_externo })
       throw new ErroConector('LIMITE_EXTERNO', `O órgão foi perguntado às ${horaEm(u.em)}, e perguntar de novo em seguida é consumo indevido. ${u.texto ?? ''}`.trim(), { codigo_externo: u.codigo_externo, tentar_de_novo_em: mais(new Date(u.em), ENTRE_PERGUNTAS_SEGUNDOS) })
@@ -450,6 +459,8 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
   try {
     let bruto: unknown = null
     let jaTinha = false
+    // O que o órgão tem no lugar do nosso, quando a pessoa já viu e mandou passar por cima.
+    let constaLa: string | null = null
     if (posse.conferir) {
       bruto = await consultar().catch((e: unknown) => {
         // O órgão repetiu a mesma recusa que a pessoa já tinha visto ao mandar repetir: o nosso não entrou.
@@ -457,6 +468,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
         // consta, foi cancelada) fecha a dúvida, e nada sai. Recusa nova para de novo, para ela ver.
         if (e instanceof ErroConector && e.codigo === 'RECUSADO' && jaVista(e.codigo_externo, posse.vista)) {
           afastada = true
+          constaLa = e.message
           if (cap.recusaVencivel?.(e.codigo_externo!)) return null
           encerrada = true
         }
@@ -468,7 +480,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
         // Quem conferiu disse que não saiu, e o órgão também não mostra: acabou, e dá para pedir de novo.
         if (posse.negada || !posse.duvida) afastada = encerrada = true
         const naoVale = posse.aprovada ? '' : ' A aprovação deste envio não vale mais, então ele não se repete.'
-        throw new NaoAparece(`${def.nome}: ${quando}, o órgão não mostra este envio. Nada foi enviado.${naoVale} ${encerrada ? 'Se ainda for o caso, peça de novo.' : 'A pergunta se repete todo dia. Se no portal do órgão ele também não está, responda em Configurações, Conectores, que não saiu.'}${encerrada ? '' : denovo}`)
+        throw new NaoAparece(`${def.nome}: ${quando}, o órgão não mostra este envio${constaLa ? `, e mostra outra coisa. ${constaLa}` : '.'} Nada foi enviado.${naoVale} ${encerrada ? 'Se ainda for o caso, peça de novo.' : 'A pergunta se repete todo dia. Se no portal do órgão ele também não está, responda em Configurações, Conectores, que não saiu.'}${encerrada ? '' : denovo}`)
       }
     }
     if (!jaTinha) {
@@ -531,7 +543,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       const ordenada = naFila && !posse.automatica
       if (ordenada && (r.situacao === 'morta' || r.situacao === 'em_duvida')) await avisarParada(d, tx, x.conexao, envio, posse.antes.resolucao)
       if (posse.duvida && incerto && !volta && !enviou && erro.codigo === 'RECUSADO') await avisarDoQueConsta(tx, envio)
-      if (r.situacao === 'falhou' && !cap.repetivel && (posse.duvida || (ordenada && cap.cartao))) await avisarSemEnvio(d, tx, envio)
+      if (r.situacao === 'falhou' && !cap.repetivel && (posse.duvida || (ordenada && cap.cartao))) await avisarSemEnvio(d, tx, { ...envio, enviou })
     })
     throw erro
   }
@@ -594,7 +606,14 @@ export async function executarPedido(d: Dependencias, j: { escritorio_id: string
   // "consulta" que aponta para um envio, ou um envio com outra entrada, para aqui, antes do certificado.
   const lida = cap.tipo === 'captura' || cap.tipo !== l.tipo ? null : cap.entrada.safeParse(l.entrada ?? {})
   if (!lida?.success || (cap.tipo === 'envio' && cap.chave(lida.data as never) !== l.chave)) {
-    await comEscritorio(d.sql, j.escritorio_id, (tx) => tx`update conexao_execucao set situacao = ${l.pode_ter_saido ? 'em_duvida' : 'falhou'}, erro_codigo = 'ENTRADA_INVALIDA', erro_texto = 'O pedido não é o que a capacidade dele aceita. Nada saiu.', terminado_em = ${d.agora()}, em_execucao_ate = null, proxima_em = null where id = ${l.id}`)
+    const erro = new ErroConector('ENTRADA_INVALIDA', `O pedido não é o que a capacidade dele aceita. Nada saiu${l.pode_ter_saido ? ' desta vez' : ''}.`)
+    await comEscritorio(d.sql, j.escritorio_id, async (tx) => {
+      const [parou] = await tx`update conexao_execucao set situacao = ${l.pode_ter_saido ? 'em_duvida' : 'falhou'}, erro_codigo = ${erro.codigo}, erro_texto = ${erro.message}, resolucao = ${soProtocoloJson(tx, l.resolucao)}, terminado_em = ${(l.pode_ter_saido && l.terminado_em) || d.agora()}, em_execucao_ate = null, proxima_em = null where id = ${l.id} and situacao = ${l.situacao} returning id`
+      if (!parou || cap.tipo !== 'envio' || l.tipo !== 'envio') return
+      const envio = { def, cap, id: l.id as string, cliente_id: l.cliente_id as string | null, cartao_id: l.cartao_id as string | null, pessoa_id: pessoaDa(l.resolucao), erro }
+      if (l.pode_ter_saido) await avisarParada(d, tx, { id: l.conexao_id, escritorio_id: j.escritorio_id }, envio, l.resolucao)
+      else if (cap.cartao) await avisarSemEnvio(d, tx, envio)
+    })
     d.registrar({ conector: def.id, capacidade: cap.nome, etapa: 'pedido', codigo: 'ENTRADA_INVALIDA' })
     return l.pode_ter_saido ? 'em_duvida' : 'falhou'
   }

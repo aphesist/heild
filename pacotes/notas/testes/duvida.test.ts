@@ -435,6 +435,141 @@ describe('uma pergunta por vez', () => {
   })
 })
 
+describe('releitura do c89d6b5', () => {
+  const NAO_SAIU = { confirmo_que_nao_saiu: true }
+  /** A pergunta terminou, e a linha saiu da fila. */
+  const parou = () => esperar(async () => !['na_fila', 'em_andamento'].includes((await linha()).situacao as string))
+
+  it('o contrário registrado por fora depois do último "não aparece": pergunta de novo antes de enviar, e nada sai', async () => {
+    const n = await comNota()
+    await comEquipe()
+    const { enviar } = await emDuvida(n, { chegou: false, decidido_por: 'u-aprova' })
+    expect(await porta(`${n.chave}:confirmada`)).toBeNull()
+    m.registrar(n.chave, deFora('210220', ha(0)))
+    a.relogio.passar(9 * 60)
+    const antes = perguntas()
+    await reprocessar(NAO_SAIU)
+    await parou()
+    expect([perguntas(), envios().length, m.eventos.size]).toEqual([antes + 1, 1, 0])
+    expect(await linha()).toMatchObject({ situacao: 'em_duvida', erro_codigo: 'RECUSADO', codigo_externo: '210220' })
+    expect(await manifestacao()).toBe('nenhuma')
+    expect(await avisos('consta-outro:')).toHaveLength(1)
+    // Quem retoma também não passa: a recusa guardada segura, sem perguntar outra vez.
+    await expect(enviar()).rejects.toMatchObject({ codigo: 'RECUSADO' })
+    expect([perguntas(), envios().length]).toEqual([antes + 1, 1])
+    // E quem pede outra lê o que o órgão respondeu.
+    const y = await execucao('confirmada')
+    await y.em('falhou')
+    expect((await y.ver()).erro).toMatchObject({ codigo: 'MANIFESTACAO_EM_DUVIDA', mensagem: expect.stringMatching(/respondeu outra coisa: .*desconhecimento/) })
+    expect((await y.ver()).erro.mensagem).not.toMatch(/ainda não confirmou/)
+  })
+
+  it('o "não aparece" de mais de um minuto não autoriza envio, nem na retomada', async () => {
+    const n = await comNota()
+    const { enviar } = await emDuvida(n, { chegou: false })
+    expect(await porta(`${n.chave}:confirmada`)).toBeNull()
+    a.relogio.passar(61)
+    const antes = perguntas()
+    // Para só perguntar, ele ainda serve.
+    expect([await porta(`${n.chave}:confirmada`), perguntas()]).toEqual([null, antes])
+    await enviar()
+    expect([perguntas(), envios().length, m.eventos.size]).toEqual([antes + 1, 2, 1])
+  })
+
+  it('a segunda dúvida do mesmo ato avisa de novo: o aviso é por envio', async () => {
+    const n = await comNota()
+    await emDuvida(n, { chegou: false })
+    a.relogio.passar(25 * 3600)
+    for (let i = 0; i < 2; i++) await a.c.ronda()
+    await parou()
+    expect(await avisos('em-duvida:')).toHaveLength(1)
+    a.relogio.passar(700)
+    // O pedido novo sai, e a resposta também se perde.
+    m.estado.antes = (p) => (eEnvio(p) ? { derrubar: true } : null)
+    await expect((await aprovado(n, 'confirmada')).enviar()).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    m.estado.antes = () => null
+    expect(envios()).toHaveLength(2)
+    a.relogio.passar(25 * 3600)
+    for (let i = 0; i < 2; i++) await a.c.ronda()
+    await parou()
+    expect(await avisos('em-duvida:')).toHaveLength(2)
+    // O contrário achado para cada envio também avisa uma vez por envio.
+    m.registrar(n.chave, deFora('210220', ha(0)))
+    a.relogio.passar(700)
+    await expect(porta(`${n.chave}:confirmada`)).rejects.toMatchObject({ codigo: 'RECUSADO' })
+    a.relogio.passar(700)
+    await expect(porta(`${n.chave}:confirmada`)).rejects.toMatchObject({ codigo: 'RECUSADO' })
+    expect(await avisos('consta-outro:')).toHaveLength(1)
+  })
+
+  it('a dúvida que um evento de fora encerra avisa quem aprovou e a gestão', async () => {
+    const n = await comNota()
+    await comEquipe()
+    await emDuvida(n, { chegou: false, decidido_por: 'u-aprova' })
+    m.registrar(n.chave, deFora('210200', ha(1)))
+    expect(await porta(`${n.chave}:confirmada`)).toMatchObject({ envio: { cartao_id: null } })
+    const [aviso] = await avisos('manifestacao-de-outro:')
+    expect([...(aviso!.destinatario_ids as string[])].sort()).toEqual(TODOS_DO_ATO)
+  })
+
+  it('a concluída antes desta migração, sem marca, não vira "de fora" quando o evento chega pela captura', async () => {
+    const n = await comNota()
+    await (await aprovado(n, 'confirmada')).enviar()
+    await a.sql`update conexao_execucao set saidas = '[]', resposta = resposta - 'marca' - 'envio' where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`
+    m.publicar('nfe', s.cnpj, 'procEventoNFe_v1.00.xsd', eventoEnviado(0))
+    a.relogio.passar(4 * 3600)
+    await rodar(a, s.esc)
+    await esperar(async () => Boolean((await linha()).resposta.marca))
+    expect((await linha()).resposta).not.toHaveProperty('envio')
+    expect(await avisos('manifestacao-de-outro:')).toEqual([])
+  })
+
+  it('o pedido que não é o que diz ser para avisando, com dúvida ou sem', async () => {
+    const n = await comNota()
+    await comEquipe()
+    await emDuvida(n, { chegou: false, decidido_por: 'u-aprova' })
+    const ordem = { saiu: false, recusa_vista: null, por: 'Admin', por_id: 'u-admin', em: new Date().toISOString() }
+    const torto = (pode_ter_saido: boolean) => a.sql`update conexao_execucao set situacao = 'na_fila', pode_ter_saido = ${pode_ter_saido}, proxima_em = now() - interval '1 minute', resolucao = ${a.sql.json(ordem)}, entrada = '{"chave":"x"}' where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`
+    const rodarPedido = async () => a.c.pedido({ escritorio_id: s.esc, execucao_id: (await linha()).id as string })
+    await torto(true)
+    expect(await rodarPedido()).toBe('em_duvida')
+    expect(await linha()).toMatchObject({ pode_ter_saido: true, erro_codigo: 'ENTRADA_INVALIDA', resolucao: null })
+    const [parado] = await avisos('fila-morta:')
+    expect([...(parado!.destinatario_ids as string[])].sort()).toEqual(TODOS_DO_ATO)
+    await torto(false)
+    expect(await rodarPedido()).toBe('falhou')
+    expect(await avisos('sem-envio:')).toHaveLength(1)
+    expect(envios()).toHaveLength(1)
+  })
+
+  it('encerrar o que tem um contrário lá diz qual é, e que foi perguntado agora', async () => {
+    const n = await comNota()
+    const { cartao_id } = await emDuvida(n, { chegou: false })
+    m.registrar(n.chave, deFora('210220', ha(1)))
+    await expect(porta(`${n.chave}:confirmada`)).rejects.toMatchObject({ codigo: 'RECUSADO' })
+    await naoValeMais(cartao_id)
+    a.relogio.passar(120)
+    await reprocessar({ ...NAO_SAIU, recusa_vista: '210220' })
+    await parou()
+    expect(await linha()).toMatchObject({ situacao: 'falhou', pode_ter_saido: false })
+    const [aviso] = await avisos('sem-envio:')
+    expect(aviso!.corpo).toMatch(/perguntado agora, o órgão não mostra este envio, e mostra outra coisa\. .*desconhecimento/)
+    expect(aviso!.corpo).not.toMatch(/perguntado às/)
+  })
+
+  it('o reenvio que a SEFAZ recusa não é contado como "nada saiu"', async () => {
+    const n = await comNota()
+    await emDuvida(n, { chegou: false })
+    m.estado.recusa_evento = { cStat: '596', xMotivo: 'Rejeicao: Evento apresentado fora do prazo' }
+    await reprocessar(NAO_SAIU)
+    await parou()
+    expect(envios()).toHaveLength(2)
+    expect(await linha()).toMatchObject({ situacao: 'falhou', pode_ter_saido: false })
+    const [aviso] = await avisos('sem-envio:')
+    expect(aviso).toMatchObject({ titulo: expect.stringMatching(/^O órgão recusou o envio/), corpo: expect.stringContaining('saiu, e o órgão não aceitou') })
+  })
+})
+
 /** O evento que saiu no envio `i`, como a SEFAZ o devolveria: com a assinatura que foi. */
 const eventoEnviado = (i: number, protocolo = '891260000000777') => {
   const evento = /<evento[\s\S]*<\/evento>/.exec(envios()[i]!.corpo.toString())![0]

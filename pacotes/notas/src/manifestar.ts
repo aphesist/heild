@@ -147,8 +147,10 @@ const montar = (conectores?: () => Conectores) => definirProcedimento({
         if (n.situacao !== 'autorizada') throw new ErroRegra('NAO_MANIFESTAVEL', `A nota está ${n.situacao}.`, 'nota_id')
         if (n.manifestacao !== 'nenhuma' && n.manifestacao !== 'ciencia') throw new ErroRegra('JA_MANIFESTADA', 'Esta nota já tem uma manifestação conclusiva.', 'nota_id')
         if (n.aguardando) {
+          // Lido antes de perguntar: o que o órgão já respondeu não se esconde atrás de "ainda não confirmou".
+          const [r] = await tx`select erro_texto from conexao_execucao where capacidade = 'nfe.manifestar' and tipo = 'envio' and pode_ter_saido and erro_codigo = 'RECUSADO' and codigo_externo is not null and cliente_id = ${n.cliente_id} and chave = any(${Evento.options.map((o) => `${n.chave as string}:${o}`)}) limit 1`
           const pergunta = await perguntarDaNota(conectores, tx, s.execucao, n.chave as string)
-          throw new ErroRegra('MANIFESTACAO_EM_DUVIDA', `Já saiu uma manifestação desta nota e o órgão ainda não confirmou. ${pergunta} Se ela não aparecer, confira no portal e responda em Configurações, Conectores, se ela entrou ou não.`, 'nota_id')
+          throw new ErroRegra('MANIFESTACAO_EM_DUVIDA', `Já saiu uma manifestação desta nota, e o órgão ${r ? `respondeu outra coisa: ${r.erro_texto as string}` : 'ainda não confirmou.'} ${pergunta} Se ela não aparecer, confira no portal e responda em Configurações, Conectores, se ela entrou ou não.`, 'nota_id')
         }
         await exigirUnicoPedido(tx, n.id as string, n.cliente_id as string, s.execucao.id)
         const limite = limiteDe(n)
