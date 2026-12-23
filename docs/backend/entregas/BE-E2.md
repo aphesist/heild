@@ -418,7 +418,7 @@ Pedido da coordenação em 23/12: enquanto o leitor não termina, o tipo é só 
 | `extras.leitura` | Quando | Quem alcança |
 | --- | --- | --- |
 | `pendente` | Do registro, ou da varredura, até o leitor terminar. Leitor fora do ar continua `pendente` | A equipe, pelo tipo dito, com `nao_lido: true` na resposta. Nenhuma pessoa do cliente, menos quem enviou |
-| `lida` | O leitor terminou | A regra do tipo, com a de pessoal por cima (seção 2.9) |
+| `lida` | O leitor terminou | A regra do tipo, com a de pessoal por cima (seção 2.9). Tipo que o leitor não reconheceu: só quem, no cliente, vê folha (abaixo) |
 | `falhou` | O arquivo não pôde ser lido (senha, defeito) | O mesmo que `pendente`, e vai para a triagem, até uma pessoa da equipe dizer o tipo |
 | `a_confirmar` | Não vai ao leitor (planilha, Word, ZIP, vazio, grande demais, ou pasta que o escritório mandou não processar) e nenhuma pessoa da equipe respondeu pelo tipo: registrado por integrante, automação, captura, varredura ou cliente, ou por pessoa que não disse o tipo | O mesmo que `falhou`. Também responde por ele a pessoa da equipe que o mostra ao cliente, o envia ou confirma de quem ele é; esconder não conta, nem aprovar o cartão de um integrante |
 | `sem_leitor` | O mesmo formato, registrado por uma pessoa da equipe que disse o tipo | A regra do tipo: ela respondeu por ele |
@@ -436,6 +436,15 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 - integrante, automação e assistente externo não abrem o conteúdo (`documento.obter_link`). O texto lido ainda não existe;
 - nenhuma escrita genérica tira a marca. Só a leitura e, no `falhou` e no `a_confirmar`, `documento.classificar` por uma pessoa.
 
+**Tipo não confirmado.** O login do cliente sem a área de folha (só guias, só financeiro, qualquer acesso parcial) só vê o documento de tipo confirmado: o leitor reconheceu aquele tipo, ou uma pessoa da equipe o disse **depois** da leitura. O que o leitor não reconheceu, ou reconheceu de outro tipo, pode ser de pessoal: aparece ao sócio e a quem vê folha, e vai para a triagem da equipe.
+
+- A regra é uma só, `tipoIncerto` (`app/src/nucleo/permissoes/documentos.ts`), e a marca é `extras.tipo_confirmado`: `leitor`, `pessoa` ou vazio. Nenhuma escrita genérica a muda.
+- Confirma quem diz o tipo: `documento.classificar`, ou `documento.confirmar_origem` com `tipo`, por uma pessoa e depois da leitura. Mostrar ou enviar leva o documento só a quem vê folha.
+- Vale para varredura, envio pelo app e registro por uma pessoa. O de integrante e o de captura continuam fechados a todo o cliente até uma pessoa.
+- Quem enviou vê o próprio arquivo, e não o compartilha até o escritório dizer o que é.
+- Documento de antes, sem `extras.leitura` e com tipo, segue como era. O anexo do CRM sem leitura e de tipo `outro` só aparece a quem vê folha.
+- A versão nova de tipo não confirmado troca a anterior: quem vê folha recebe a nova, e o acesso parcial espera a triagem.
+
 **Versão nova.** A anterior continua à vista do cliente até a nova ser lida e liberada, e só então as duas trocam (`versaoAssume`, em `pacotes/arquivos/src/nucleo.ts`, a mesma decisão no worker, na varredura e nas ferramentas):
 
 - na anterior fica `extras.versao_nova`, com o id da que espera; a lista da equipe devolve `versao_nova` nela e `nao_lido` na outra, para a tela dizer "versão nova ainda não lida";
@@ -443,6 +452,7 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 - se a nova traz sinal de pessoal, a anterior fica até o DP dizer o que ela é;
 - se uma pessoa esconde a nova, a põe em pasta interna ou diz que é de pessoal, a anterior sai na hora: é decisão, não fila;
 - arquivar a nova, ou ela ser recusada na conferência, devolve o lugar à anterior;
+- a nova que ainda espera dono (`captura`, `cliente_mudou`), ou que é de outro cliente, não assume o lugar. Se a que já assumiu troca de cliente, a anterior volta, e a nova fica sozinha no cliente dela;
 - enquanto a nova espera, mudar, arquivar ou trocar a anterior é recusado: muda-se a nova.
 
 **Leitura parada.** A cada cinco minutos o relógio procura documento que espera há mais de dez. Achou, avisa Administradores e Gestores ("A leitura de documentos está parada"), com a quantidade e sem nome de arquivo, no máximo uma vez a cada três horas, e deixa o evento `documento.leitura_parada`. O que veio da pasta do escritório só conta se nada foi lido nesses dez minutos: a primeira varredura traz milhares, e a fila longa que anda não é defeito.
@@ -471,7 +481,7 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 | B7 | O aviso ao DP era calado em toda varredura | Só na primeira (`extras.primeira_varredura`) |
 | B8 | O líquido do holerite ia para `metadados.valor_centavos`, que os integrantes leem | Documento de pessoal não leva o valor, e perde o que tinha |
 
-A migração desta entrega passou a se chamar `20261223140000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. O conteúdo é o mesmo, e ela não foi aplicada em lugar nenhum.
+A migração desta entrega passou a se chamar `20261223140000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. Além do nome, ela ganhou a função `leituras_esperando` e a permissão dela, que o relógio da leitura parada usa. Não foi aplicada em lugar nenhum. O número muda de novo na junção final, para ficar depois da última que estiver no `backend`.
 
 **A3, caso a caso** (`e2-janela.test.ts` e `e2-indice.test.ts`):
 
@@ -508,6 +518,37 @@ Dos 218 de pessoal, 19 fecham por `duvida`. Nenhum comum fecha.
 - Os quatro conjuntos são inventados. Falta medir com papel de verdade do escritório, sem tirar o papel de lá.
 - Texto desenhado em curvas num PDF não é texto nem imagem, e o leitor não percebe que ele existe.
 - Arquivo de remessa sem separador, em colunas fixas (SEFIP, por exemplo), só é reconhecido se trouxer o que a lista acima procura.
+
+## 2.12. Décima leitura: achado → o que foi feito
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| 1 | Papel de pessoal que o leitor não reconhecia aparecia ao cliente com acesso parcial | "Tipo não confirmado", seção 2.10. `e2-tipo.test.ts` passa cinco papéis (os três da revisão, o comprovante de um salário e um comunicado) pelas cinco origens, com login só de guias, só financeiro, com folha, de sócio e o que enviou |
+| 2 | O valor que perdeu a vírgula (`407 76 C`, `40776 C`) deixava o saldo entrar como valor | A descrição que acaba em algarismos com D/C ou sinal, ou em número com letra no lugar de algarismo, vai para conferência. Sem o D/C (`CLIENTE 40776`), pode ser o número do documento: só há dúvida onde as outras linhas trazem o saldo ao lado. A página de imagem com texto por baixo passa a valer como OCR |
+| 2 | O gerador só partia números, e sempre com milhar | Ele estraga de todas as formas: partido, sem vírgula, com espaço no lugar dela, sem ponto, com letra no lugar de algarismo, com e sem milhar, no valor e no saldo. No leitor de antes, o novo gerador acusa o erro |
+| 3 | `documento.resolver_conflito` arquivava a versão nova e deixava a anterior presa | Passa pela mesma troca das outras portas |
+| 4 | Versão nova de outro cliente, ou à espera de dono, assumia o lugar | "Versão nova", seção 2.10 |
+| 5 | Planilha trocada na pasta antes da varredura saía com a resposta dada à de antes | O hash é tirado quando a pessoa responde, e a entrega confere a versão do armazenamento: se mudou, não entrega e pede a varredura |
+| 6 | `TRCT_joao.pdf`, `FGTS joao rescisao.pdf`, `contra cheque joao.pdf` e `informe de rendimentos joao.pdf` não fechavam pelo nome | O nome é lido sem acento e com espaço no lugar do que gruda as palavras. O papel de uma pessoa ganha da guia. O informe de banco ou de aplicação segue aberto |
+| 7 | `PAG 200`, `TARIFA 10, 00 D` antes do primeiro lançamento e linhas do extrato que só traz a data na primeira linha do dia sumiam sem contagem; a última linha partida deixava o saldo anterior como final | Tudo conta. `PAG` só é página por extenso, com ponto ou `2/3`. A linha que não se entendeu também começa o extrato. O valor duvidoso que não fecha não escolhe mais a ordem do arquivo |
+| 8 | Proposta comercial com "folha de pagamento até 10 funcionários" fechava como folha | "Até, para ou com N funcionários" é serviço oferecido, não título |
+| — | Achado nesta rodada: arquivo com nome de pessoal, enviado pelo app com outro tipo dito, era recusado com `NEGADO`, porque o aviso ao DP parecia registro de outra empresa | O aviso que a ferramenta dá à equipe passa. O envio entra fechado e o DP é avisado |
+
+**O extrato, medido:** nenhuma linha errada sem marca, nenhuma sumida e nenhum saldo final errado em 1,2 milhão de linhas, com a data só na primeira linha do dia ou em todas e até três estragadas por arquivo. No extrato comum com número de documento na descrição, as linhas marcadas são as mesmas de antes quando há D/C (nenhuma).
+
+**De pessoal, medido.** O conjunto da revisão (50 de pessoal, 50 comuns e os três do item 1) entrou como veio, em `conjunto_pessoal_5.json`:
+
+| | No `36668fcc` | Hoje |
+| --- | --- | --- |
+| De pessoal fechados | 27 de 50 | 45 de 50 |
+| Comuns abertos | 49 de 50 | 50 de 50 |
+| Os três do item 1 | 0 de 3 | 3 de 3, por dúvida |
+
+Os outros quatro conjuntos seguem sem erro (218 de 218 e 247 de 247). Entraram a tabela com coluna de nome e dinheiro, a relação de nomes com valor num papel de tipo desconhecido, o conferente por CPF, a conta vinculada do FGTS, o atestado médico, o seguro-desemprego e o recibo de bolsa.
+
+**O que esperar de papel novo: escapa entre 1 em 5 e 1 em 2.** Os papéis da revisão foram escritos por quem tinha lido a regra, e a regra foi depois ajustada a eles: servem de regressão, e o placar de hoje não diz o que esperar. Cinco continuam abertos, e ficam listados no teste (`NAO_FECHA`): holerite em colunas soltas sem título, comprovante de Pix com "salário" só na descrição, e-mail sobre pró-labore, ofício de pensão alimentícia e lista de horas extras com primeiro nome.
+
+**Para o outro lado:** em 20 papéis comuns com nomes e dinheiro escritos nesta rodada, a regra nova fechou 6 à primeira vista, e 2 depois do ajuste, os mesmos 2 que a anterior já fechava. Lista de nomes com valor, sem mais nada que diga o que é, vai para o DP olhar.
 
 ## 3. Como rodar
 
@@ -600,6 +641,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | --- | --- |
 | Enviar arquivo | `documento.preparar_envio` → `PUT` na `url` com os `cabecalhos` devolvidos (o navegador põe o `content-length` sozinho) → `documento.registrar {envio_id}`. `412` no `PUT` significa que o arquivo já subiu: siga para o registro |
 | Marcar o que ainda não foi lido | `extras.leitura` no `sincronizar`, ou `nao_lido` em `documento.obter` e `documento.listar`: `pendente` é "ainda não lido"; `falhou` e `a_confirmar`, "não foi lido, diga o tipo" (`documento.classificar`). `versao_nova` na anterior é "versão nova ainda não lida". Seção 2.10 |
+| Pedir o tipo do que o leitor não reconheceu | `tipo_a_confirmar: true` em `documento.obter`, em `documento.listar` e na resposta de `documento.forcar_visibilidade` e das outras que mudam o lugar do documento (`extras.tipo_confirmado` no `sincronizar`: `leitor`, `pessoa` ou vazio). Diga "tipo não confirmado: só o sócio e quem cuida da folha veem" e ofereça `documento.classificar {tipo}`, que também serve para confirmar o tipo que já está lá |
 | Arquivo igual ao de um e-mail não confirmado | `aviso` em `preparar_envio`, `registrar` e `documento.obter`: mostre a mensagem e o atalho para a conversa (`conversa_id`) |
 | Acompanhar a conferência | `documento.obter`: `estado` (`aguardando_conferencia`, `disponivel`, `recusado` com `motivo_recusa`) e `leitura`. Sem texto, `leitura_erro` diz o motivo; com `leitura_indisponivel`, a leitura volta sozinha e não há o que a pessoa fazer |
 | Abrir ou baixar | `documento.obter_link {baixar}`. `202` com `em_execucao`: chame de novo. `503 ORIGEM_INDISPONIVEL`: mostre a miniatura que vem em `acao_sugerida`. `sendo_atualizado: true` (também em `documento.obter` e nas listas): mostre "sendo atualizado pelo escritório", sem o botão de baixar |
@@ -711,6 +753,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 
 **Condição do piloto:**
 
+- **Papel de pessoal não reconhecido, dentro do escritório.** O cliente com acesso parcial não o vê (seção 2.10), mas o colega da equipe sem o setor DP vê. Fica assim, declarado, até a classificação por modelo dos integrantes somar à do leitor.
 - **Confirmar em lote o tipo de planilhas e documentos Word.** O escritório que liga a pasta dele pela primeira vez tem de responder por esses arquivos um a um antes de o cliente os ver. A confirmação em lote é uma entrega pequena, depois do #68, e o piloto não começa sem ela. Na semente de exemplo **nenhum documento** fica nessa situação: dos 101, 99 são PDF, nenhum veio de uma varredura e não há planilha nem Word à vista do cliente. O número de um escritório de verdade só aparece na primeira varredura dele.
 
 **Fica para outra entrega:**
@@ -732,7 +775,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/src/auth/sessao.ts`, `contas.ts` | `login_id` no token e conta conferida a cada pedido; duas funções exportadas; marca do login criado pelo convite |
 | `app/src/nucleo/permissoes/documentos.ts` (novo), `leitura.ts`, `index.ts` e `pacotes/dominio/src/leitura.ts` | **Exceção à regra de não mexer em `app/`**, por ordem da coordenação: quem lê documento de pessoal e a lista fechada do cliente |
 | `app/src/nucleo/permissoes/regras-leitura.ts`, `decisao.ts`, `perfil.ts` | As treze tabelas; quatro tabelas que o cliente deixa de receber, e `bpo_fornecedor` só com o nome do recorrente; a pessoa do cliente nomeada pelo cadastro (pelo nome, só na demonstração) |
-| `servidor/src/executor/cartao.ts`, `cliente.ts` | Duas operações em `DECIDEM`; a lista do que o cliente grava e a devolução do que ele não recebeu |
+| `servidor/src/executor/cartao.ts`, `cliente.ts` | Duas operações em `DECIDEM`; a lista do que o cliente grava, a devolução do que ele não recebeu e o aviso da ferramenta à equipe |
 | `servidor/test/regras-leitura.test.ts`, `sigilo-leitura.test.ts` | A lista fechada do cliente e o holerite; campo que ia nulo agora não vai |
 | `pacotes/integrantes/src/assistente.ts` | O Assistente não abre documento que a pessoa não lê |
 | `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; versão do acesso da pessoa do cliente e saída do documento que vira de pessoal; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
