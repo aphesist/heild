@@ -4,17 +4,15 @@
 
 A origem de cada item está no plano de APIs ([apis/ORDEM_DE_IMPLEMENTACAO.md](apis/ORDEM_DE_IMPLEMENTACAO.md), seções 1, 2.2 e 2.3, e [apis/PERGUNTAS.md](apis/PERGUNTAS.md)).
 
-## 0. Urgente: os dois projetos do Supabase estão pausados (23/12/2026)
+## 0. Resolvido: os dois projetos do Supabase voltaram (23/12/2026)
 
-Achado em 23/12/2026: os endereços dos dois projetos deixaram de existir na internet (`jccwtyeqookthkonbbxn.supabase.co`, o HEILD-PROD do wireframe, e `zfjivmgujytrqaiagvpm.supabase.co`, o HEILD-BACKEND). É o que acontece quando o plano gratuito pausa um projeto sem uso por cerca de uma semana; os dois ficaram parados desde 15/11.
+Os dois projetos tinham sido pausados pelo plano gratuito, por falta de uso desde 15/11: o HEILD-PROD (`jccwtyeqookthkonbbxn`, do wireframe) e o HEILD-BACKEND (`zfjivmgujytrqaiagvpm`). O Enzo restaurou os dois em 23/12/2026, e a coordenação conferiu: os endereços voltaram a existir por volta das 04h50 (UTC) e a demonstração publicada (`heild-six.vercel.app`) abre a tela de entrada com as contas de demonstração.
 
-- **Efeito:** a demonstração publicada (`heild-six.vercel.app`) não abre ("Não foi possível abrir os dados do escritório"), e a conferência do backend na nuvem (`backend-nuvem`) falha a cada integração.
-- **O que fazer:** no painel do Supabase, organização HEILD, abrir cada projeto e clicar em restaurar. Leva alguns minutos por projeto. Um projeto pausado por mais de 90 dias deixa de poder ser restaurado (só dá para baixar os dados): o prazo dos dois vence por volta do fim de fevereiro de 2027.
-- **Para não voltar a acontecer:** ou o plano pago, ou uma tarefa diária que faça uma consulta mínima em cada projeto (a coordenação prepara quando os projetos voltarem).
-- **Token de gestão:** o token da API de gestão do Supabase guardado no ambiente das sessões deixou de valer (resposta 401). Sem ele, as sessões não conseguem conferir nem aplicar nada nos projetos; renovar em Configurações do ambiente quando for preciso.
-
-- [ ] HEILD-PROD restaurado
-- [ ] HEILD-BACKEND restaurado
+- [x] HEILD-PROD restaurado (23/12/2026)
+- [x] HEILD-BACKEND restaurado (23/12/2026)
+- [ ] **Para não voltar a acontecer:** o plano gratuito pausa de novo depois de cerca de uma semana sem uso. Ou o plano pago, ou uma verificação diária que abra a demonstração e faça uma consulta mínima no projeto do backend (proposta da coordenação, a ligar com o seu de acordo).
+- [ ] **Migrações novas no HEILD-BACKEND.** O `backend` ganhou migrações desde a última conferência na nuvem (contas da equipe, agente local, fontes públicas); a conferência `backend-nuvem` não migra sozinha e para quando falta migração. Aplicar no projeto pede a sua autorização, como da outra vez.
+- [ ] **Token de gestão:** o token da API de gestão do Supabase guardado no ambiente das sessões deixou de valer (resposta 401), e o conector do Supabase desta sessão está ligado a outra organização, que não tem os projetos da Heild. Sem um dos dois, as sessões não conseguem conferir o estado dos projetos; renovar quando for preciso.
 
 ## 0.1 Pequenas conferências que só uma pessoa de fora consegue fazer (23/12/2026)
 
