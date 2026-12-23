@@ -204,6 +204,21 @@ async function novoContexto(navegador, largura, extra = {}) {
 }
 
 /**
+ * Mede com a tela parada. Um aviso flutuante pode chegar entre a espera e a medida: se dois avisos aparecem
+ * sobrepostos, espera e mede de novo (até três vezes). Sobreposição de verdade continua lá e é acusada.
+ */
+async function medirParado(p, opcoes) {
+  const avisos = (a) => a.regra === 'sobreposicao' && a.detalhe.split(' × ').every((x) => x.startsWith('div.pointer-events-auto.w-full'))
+  let achados = await p.evaluate(detectar, opcoes)
+  for (let i = 0; i < 2 && achados.some(avisos); i++) {
+    await espera(p, 300)
+    await assentar(p)
+    achados = await p.evaluate(detectar, opcoes)
+  }
+  return achados
+}
+
+/**
  * Print: a tela; se o conteúdo é mais alto, a página toda (até 4000px). Com `medir`, mede também com a página
  * aberta (até 9000px): na altura da janela, o detector não vê o que está abaixo da dobra.
  */
@@ -292,7 +307,7 @@ async function frenteLab(navegador) {
         let achados
         try {
           await assentar(p)
-          achados = await p.evaluate(detectar, { toque: !!todasLarguras[largura].toque })
+          achados = await medirParado(p, { toque: !!todasLarguras[largura].toque })
         } catch (e) {
           achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
         }
@@ -377,7 +392,7 @@ async function frenteTelas(navegador) {
           let achados
           try {
             await assentar(p)
-            achados = await p.evaluate(detectar, { toque: !!todasLarguras[largura].toque })
+            achados = await medirParado(p, { toque: !!todasLarguras[largura].toque })
           } catch (e) {
             achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
           }
@@ -386,7 +401,7 @@ async function frenteTelas(navegador) {
           await fotografar(p, arquivo, largura, async () => {
             const vistos = new Set(achados.map((a) => `${a.regra}|${a.detalhe}`))
             try {
-              for (const a of await p.evaluate(detectar, { toque: !!todasLarguras[largura].toque })) if (!vistos.has(`${a.regra}|${a.detalhe}`)) achados.push({ ...a, dobra: true })
+              for (const a of await medirParado(p, { toque: !!todasLarguras[largura].toque })) if (!vistos.has(`${a.regra}|${a.detalhe}`)) achados.push({ ...a, dobra: true })
             } catch (e) {
               achados.push({ regra: 'erro', detalhe: `página aberta: ${String(e).slice(0, 180)}` })
             }
@@ -470,7 +485,7 @@ async function frenteWidgets(navegador) {
     let achados
     try {
       await assentar(p)
-          achados = await p.evaluate(detectar, { toque: !!todasLarguras[largura].toque })
+          achados = await medirParado(p, { toque: !!todasLarguras[largura].toque })
     } catch (e) {
       if (caiu(e)) throw e
       achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
