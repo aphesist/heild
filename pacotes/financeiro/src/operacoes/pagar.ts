@@ -1,8 +1,8 @@
 import { ErroAlcada } from '@heild/dominio'
-import { deReais, dia, emReais, hoje, paraReais, agora, somar } from '../dinheiro.ts'
-import { aprovadores, autorizado, banco, exigirCartao, exigirLinha, exigirMesAberto, gravar, novoId, pessoaAtual, pessoaResponsavel, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
+import { dataCurta, deReais, dia, emReais, hoje, paraReais, agora, somar, somarDias } from '../dinheiro.ts'
+import { aprovadores, autorizado, avisoDaGestao, banco, exigirCartao, exigirLinha, exigirMesAberto, gravar, mesFechado, novoId, pessoaAtual, pessoaResponsavel, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
-import { alcadaDaConta, grupoDeAlcada, somaNaAlcada, JANELA_ALCADA, hashDeDuplicidade, creditoDoCliente as creditoEmNomeDoCliente, contaDoProvedor, creditoDoProvedor, diaNoProvedor, esperaAviso, mesmoDinheiro, talvezLiquido, normalizar, normalizarDocumento, raizDoDocumento, SETOR } from '../regras.ts'
+import { alcadaDaConta, grupoDeAlcada, somaNaAlcada, JANELA_ALCADA, hashDeDuplicidade, creditoDoCliente as creditoEmNomeDoCliente, contaDoProvedor, creditoDoProvedor, DIAS_PARECIDOS, diaNoProvedor, esperaAviso, mesmoDinheiro, talvezLiquido, normalizar, normalizarDocumento, raizDoDocumento, SETOR } from '../regras.ts'
 import { baixa, creditoDoCliente, exigirDoCliente, partesDe, pessoaOuDecisao, recebimentosDe, semEsteRecebimento, temAberta } from './cobranca.ts'
 
 /** Contas a pagar do escritório e conciliação (09, 6). O dinheiro sai no banco: aqui se aprova e se registra. */
@@ -31,6 +31,33 @@ function pagar(c: Reg, o: { pago_em: string; comprovante?: string | null; lancam
   return { ...c, situacao: 'paga', pago_em: o.pago_em, comprovante: o.comprovante ?? c.comprovante ?? null, lancamento_id: o.lancamento_id ?? null }
 }
 
+/** O que mais tem este valor e o banco ainda não mostrou: baixas de qualquer cliente em data próxima e cobranças em aberto. */
+function doMesmoValor(l: Reg, valor: number, exceto: string[]): string {
+  const igual = { valor: String(paraReais(valor)) }
+  const nome = (id: string | null) => String((id && banco().obter('cliente', id)?.nome) || 'sem cliente')
+  const baixas = banco().achar('recebimento', { igual, em: { coluna: 'situacao', valores: ['confirmado', 'nao_localizado'] }, entre: { coluna: 'pago_em', de: somarDias(dia(l.data), -DIAS_PARECIDOS), ate: somarDias(dia(l.data), 3) }, nulas: ['lancamento_id', 'parte_de', 'arquivado_em'] }, 20).flatMap((id) => banco().obter('recebimento', id) ?? []).filter((r) => !exceto.includes(r.id) && !r.lancamento_id)
+  const abertas = banco().achar('cobranca', { igual, em: { coluna: 'situacao', valores: ['emitida', 'paga_parcial', 'em_acordo'] }, nulas: ['sucessora_id', 'arquivado_em'] }, 20).flatMap((id) => banco().obter('cobranca', id) ?? []).filter((c) => !exceto.includes(c.id))
+  const lista = (xs: string[]) => `${xs.slice(0, 5).join('; ')}${xs.length > 5 ? '; e outras' : ''}`
+  return [
+    baixas.length ? `Outras baixas deste valor sem extrato: ${lista(baixas.map((r) => `${nome(r.cliente_id)}, ${dataCurta(dia(r.pago_em))} (${r.id})`))}` : '',
+    abertas.length ? `Cobranças em aberto deste valor: ${lista(abertas.map((c) => `${nome(c.cliente_id)}, ${c.numero}`))}` : '',
+  ].filter(Boolean).join('. ')
+}
+/** Enquanto a conciliação errada dizia que a baixa entrou por fora, o provedor pode ter devolvido o pagamento dela: agora que ela volta a poder ser dele, uma pessoa diz. */
+function devolvidoEnquantoErrada(c: Reg, r: Reg): [string, Reg][] {
+  if (r.situacao !== 'confirmado' || r.id_externo || r.entrou_por === 'fora') return []
+  const d = banco().lerPor('recebimento', 'sugestao_cobranca_id', c.id).find((x) => x.situacao === 'estornado' && x.origem === 'webhook' && x.id_externo && !x.talvez_igual_a && !x.arquivado_em && (deReais(x.valor) === deReais(r.valor) || talvezLiquido({ bruto: deReais(x.valor), pago_em: dia(x.pago_em) }, { valor: deReais(r.valor), data: dia(r.pago_em) })))
+  if (!d) return []
+  const fechado = mesFechado(d.competencia_caixa)
+  const fato = `${c.numero}: o provedor devolveu ${emReais(deReais(d.valor))} em ${dataCurta(dia(d.estornado_em))}, e, sem esta conciliação, a baixa de ${emReais(deReais(r.valor))} de ${dataCurta(dia(r.pago_em))} pode ser esse dinheiro.`
+  return [
+    ...(fechado ? [] : [['recebimento', { ...d, talvez_igual_a: r.id, extras: { ...(d.extras ?? {}), duvida_desde: hoje() } }] as [string, Reg]]),
+    avisoDaGestao({ id: `fin-duvida-${d.id}-${r.id}`, cliente_id: c.cliente_id, titulo: 'A baixa é o pagamento que o provedor devolveu?', corpo: fechado ? `${fato} Se for, estorne a baixa.` : `${fato} Responda se é o mesmo dinheiro: até lá, o mês não fecha.`, acao: { modulo: 'financeiro', recebimento_id: fechado ? r.id : d.id } }),
+  ]
+}
+/** Dinheiro vivo nunca tem linha própria no extrato, e o cheque só quando compensa: o crédito do banco pode ser outro. */
+const emEspecie = (r: Reg) => /\b(DINHEIRO|ESPECIE|CHEQUE)\b/.test(normalizar(String(r.meio ?? '')))
+
 /** O dinheiro deste crédito já foi registrado (pelo aviso do provedor ou à mão), em qualquer cobrança do cliente? `entrou_por`: por onde o extrato diz que este crédito entrou, ou nulo quando ele não diz. */
 function jaRecebido(c: Reg, l: Reg, valor: number, resposta?: boolean): { ja?: Reg; entrou_por: 'provedor' | 'fora' | null } {
   const k = exigirLinha('cliente', c.cliente_id, 'o cliente')
@@ -41,13 +68,17 @@ function jaRecebido(c: Reg, l: Reg, valor: number, resposta?: boolean): { ja?: R
   const entrou_por = doProvedor ? 'provedor' : emNomeDele ? 'fora' : null
   const indicado = (l.extras as { recebimento_id?: string } | null)?.recebimento_id
   const candidatos = new Map([...recebimentosDe(c), ...(indicado ? [exigirLinha('recebimento', indicado, 'o recebimento')] : [])].map((r) => [r.id, r]))
-  const servem = [...candidatos.values()].filter((r) => !r.lancamento_id && !r.parte_de && !r.arquivado_em && (r.situacao === 'confirmado' || r.situacao === 'nao_localizado') && (mesmoDinheiro({ bruto: deReais(r.valor), liquido: deReais(r.valor) - deReais(r.tarifa), pago_em: diaNoProvedor(r) }, { valor, data: dia(l.data) }) || (!entrou_por && esperaAviso(r) && talvezLiquido({ bruto: deReais(r.valor), pago_em: dia(r.pago_em) }, { valor, data: dia(l.data) }))))
+  const servem = [...candidatos.values()].filter((r) => !r.lancamento_id && !r.parte_de && !r.arquivado_em && (r.situacao === 'confirmado' || r.situacao === 'nao_localizado' || (r.situacao === 'estornado' && !!r.talvez_igual_a)) && (mesmoDinheiro({ bruto: deReais(r.valor), liquido: deReais(r.valor) - deReais(r.tarifa), pago_em: diaNoProvedor(r) }, { valor, data: dia(l.data) }) || (!entrou_por && esperaAviso(r) && talvezLiquido({ bruto: deReais(r.valor), pago_em: dia(r.pago_em) }, { valor, data: dia(l.data) }))))
   if (servem.some((r) => r.talvez_igual_a)) recusar('O provedor avisou um pagamento deste valor que pode ser uma baixa manual já feita: responda isso antes de conciliar.')
   if (resposta === false) return { entrou_por }
   const conexoes = servem.some((r) => r.conexao_id) ? banco().ler('conexao_cobranca') : []
   // Pagamento pelo boleto chega ao banco como repasse do provedor. Crédito em nome do cliente é outro dinheiro.
+  // O extrato não diz de quem é: o mesmo valor em outra baixa ou cobrança já basta para a pessoa ter de escolher.
+  const outros = !entrou_por && servem.some((r) => !r.conexao_id && r.entrou_por !== 'provedor') ? doMesmoValor(l, valor, [c.id, ...servem.map((r) => r.id)]) : ''
   const e = (r: Reg): 'mesmo' | 'outro' | 'duvida' => {
-    if (r.id === indicado) return 'mesmo'
+    if (r.id === indicado && !emEspecie(r)) return 'mesmo'
+    if (emEspecie(r)) return doProvedor ? 'outro' : 'duvida'
+    if (outros && !r.conexao_id && r.entrou_por !== 'provedor') return 'duvida'
     // Sem o aviso, dizer que foi pelo provedor é só a palavra de quem deu a baixa: se o extrato não confirma, pergunta-se.
     if (!r.conexao_id) return r.entrou_por === 'provedor' ? (doProvedor ? 'mesmo' : 'duvida') : r.entrou_por === 'fora' && doProvedor ? 'outro' : 'mesmo'
     const cx = conexoes.find((x) => x.id === r.conexao_id)
@@ -58,6 +89,10 @@ function jaRecebido(c: Reg, l: Reg, valor: number, resposta?: boolean): { ja?: R
   // A pessoa disse que é o mesmo: vale para o que estava em dúvida, antes do que o extrato já mostra ser outro.
   const mesmos = [quais('mesmo'), ...(resposta ? [quais('duvida'), quais('outro')] : [])].find((x) => x.length) ?? []
   const [duvida] = quais('duvida')
+  if (!mesmos.length && duvida && (duvida.entrou_por === 'fora' || (!duvida.conexao_id && duvida.entrou_por !== 'provedor'))) {
+    const mais = outros || (emEspecie(duvida) && !entrou_por ? doMesmoValor(l, valor, [c.id, duvida.id]) : '')
+    recusar(`Já há ${emReais(deReais(duvida.valor))} de ${k.nome} recebidos em ${dataCurta(dia(duvida.pago_em))} (${duvida.meio ?? 'meio não informado'}), por fora do provedor, e o extrato ${emNomeDele ? 'mostra o crédito em nome do cliente' : 'não diz de quem é este crédito'}. Diga em \`mesmo_dinheiro\` se é este dinheiro ou se é outro pagamento.${mais ? ` ${mais}.` : ''}`)
+  }
   if (!mesmos.length && duvida) recusar(`Já há ${emReais(deReais(duvida.valor))} recebidos pelo provedor em ${dia(duvida.pago_em)}${duvida.conexao_id ? '' : ', segundo a baixa manual'}, e o extrato ${emNomeDele ? 'mostra o crédito em nome do cliente' : 'não diz de quem é este crédito'}. Diga em \`mesmo_dinheiro\` se é o repasse dele ou se é outro pagamento.`)
   // A cobrança escolhida primeiro; depois o que a importação indicou.
   return { ja: mesmos.find((r) => r.cobranca_id === c.id) ?? mesmos.find((r) => r.id === indicado) ?? mesmos[0], entrou_por }
@@ -74,9 +109,9 @@ function repasse(l: Reg, ids: string[], valor: number): Reg[] {
   const rs = [...new Set(ids)].map((id) => exigirLinha('recebimento', id, 'o recebimento'))
   for (const r of rs) {
     if (r.arquivado_em || r.parte_de || r.talvez_igual_a || r.lancamento_id || (r.situacao !== 'confirmado' && r.situacao !== 'nao_localizado')) recusar(`O recebimento ${r.id} não está livre para conciliar.`)
-    if (!r.conexao_id) recusar(`O provedor não avisou o recebimento ${r.id}: o repasse só soma o que ele avisou.`)
+    if (!r.conexao_id || r.entrou_por === 'fora') recusar(`O provedor não avisou o recebimento ${r.id}: o repasse só soma o que ele avisou.`)
     if (r.conexao_id !== rs[0]!.conexao_id) recusar('Um repasse é de uma conexão só.')
-    if (dia(r.pago_em) > dia(l.data)) recusar(`O recebimento ${r.id} é de depois deste crédito.`)
+    if (diaNoProvedor(r) > dia(l.data)) recusar(`O recebimento ${r.id} é de depois deste crédito.`)
   }
   const soma = somar(rs.map((r) => deReais(r.valor) - deReais(r.tarifa)))
   if (soma !== valor) recusar(`O líquido desses recebimentos soma ${emReais(soma)}, e o banco creditou ${emReais(valor)}: confira quais entraram neste repasse.`)
@@ -269,7 +304,10 @@ export const pagarContas = {
         if (usada) recusar(`O que sobrou deste pagamento já foi usado ou devolvido (${usada.id}): estorne isso antes.`)
         const fora = { arquivado_em: agora().toISOString(), motivo: `Conciliação desfeita: ${e.motivo}` }
         linhas.push(['recebimento', { ...r, ...fora }], ...partes.map((p) => ['recebimento', { ...p, ...fora }] as [string, Reg]), ...semEsteRecebimento(c, r, e.motivo, 'desfeito'))
-      } else linhas.push(['recebimento', { ...r, lancamento_id: null, extras, ...(entrou_por_antes !== undefined && !r.id_externo ? { entrou_por: entrou_por_antes } : {}) }])
+      } else {
+        const solta: Reg = { ...r, lancamento_id: null, extras, ...(entrou_por_antes !== undefined && !r.id_externo ? { entrou_por: entrou_por_antes } : {}) }
+        linhas.push(['recebimento', solta], ...(c ? devolvidoEnquantoErrada(c, solta) : []))
+      }
     }
     if (vinculo?.tipo === 'conta_pagar') {
       const c = contaDoEscritorio(vinculo.id!)

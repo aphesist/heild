@@ -2,7 +2,7 @@ import { agora, somar, somarMeses, deReais, diasEntre, emReais, hoje, paraReais,
 import { autorizado, banco, politica, exigirCartao, exigirLinha, gravar, novoId, pessoaAtual, quem, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
 import { descontosJaDados } from './cobranca.ts'
-import { descontoDoAditivo, passaDoLimite, pctTexto, MESES_DO_ACUMULADO, setorDe, valeNa } from '../regras.ts'
+import { descontoDoAditivo, mensalComDecimo, passaDoLimite, pctTexto, MESES_DO_ACUMULADO, setorDe, valeNa } from '../regras.ts'
 
 /** Contrato, aditivo, reajuste, avulso e despesa. Mudança de contrato é aditivo, daqui para a frente (09, 4). */
 const mesDeHoje = () => hoje().slice(0, 7)
@@ -23,12 +23,13 @@ const exigirSemSobreposicao = (cliente_id: string, de: string, exceto?: string) 
 /** Integrante em ação que pede pessoa: sem cartão próprio aqui, é proposta que uma pessoa registra. */
 const soPessoa = (oque: string) => pessoaAtual() ?? recusar(`${oque} é de uma pessoa: o integrante propõe, quem registra é a equipe.`, 'SO_PESSOA_DECIDE')
 
-/** Quanto o cliente deixa de pagar por mês com o contrato novo, contra o último dele que valeu nos doze meses antes. */
+/** Quanto o cliente deixa de pagar por mês com o contrato novo, contra o último dele que valeu nos doze meses antes. O 13º conta: tirá-lo é desconto. */
 function reducaoDoContratoNovo(cliente_id: string, de: string, novo: number) {
   const anterior = banco().lerPor('contrato_honorarios', 'cliente_id', cliente_id).filter((c) => c.situacao === 'encerrado' && c.vigente_ate && c.vigente_ate > c.vigente_de && c.vigente_ate >= somarMeses(de, -MESES_DO_ACUMULADO)).sort((a, b) => (a.vigente_ate < b.vigente_ate ? 1 : -1))[0]
   if (!anterior) return null
-  const base = somar(itensDe(anterior.id).filter((i) => valeNa(i as never, somarMeses(anterior.vigente_ate, -1))).map((i) => deReais(i.valor)))
-  return base > novo ? { anterior, base, desconto: base - novo } : null
+  const base = mensalComDecimo(itensDe(anterior.id).filter((i) => valeNa(i as never, somarMeses(anterior.vigente_ate, -1))) as never, anterior.politica_13o)
+  const semDecimo = somar(itensDe(anterior.id).filter((i) => valeNa(i as never, somarMeses(anterior.vigente_ate, -1))).map((i) => deReais(i.valor)))
+  return base > novo ? { anterior, base, semDecimo, desconto: base - novo } : null
 }
 
 /** O que muda no contrato quando o aditivo passa a valer. Guardado no próprio aditivo. */
@@ -64,9 +65,10 @@ export const contratos = {
     exigirSemSobreposicao(e.cliente_id, e.vigente_de)
     // Encerrar e refazer por menos é um desconto como o do aditivo: a mesma conta, e a mesma alçada.
     const mensal = somar(e.itens.map((i) => i.valor_centavos))
-    const r = reducaoDoContratoNovo(e.cliente_id, e.vigente_de, mensal)
+    const comDecimo = mensalComDecimo(e.itens.map((i) => ({ servico: i.servico, valor: paraReais(i.valor_centavos), vigente_de: e.vigente_de, vigente_ate: null })) as never, e.politica_13o)
+    const r = reducaoDoContratoNovo(e.cliente_id, e.vigente_de, comDecimo)
     const jaDado = r ? descontosJaDados(e.cliente_id) : 0
-    const x = r ? exigirCartao({ ferramenta: 'contrato.criar', papel: passaDoLimite({ desconto: r.desconto, base: r.base, antes: jaDado, maximo: Number(politica().acordo_desconto_max) }) ? 'administrador' : 'financeiro', outraPessoa: true, cliente_id: e.cliente_id, registro: { tabela: 'contrato_honorarios', id: r.anterior.id }, resumo: `Contrato novo de ${cliente.nome} por ${emReais(mensal)} por mês, ${emReais(r.desconto)} a menos que o anterior (${r.anterior.numero}, ${emReais(r.base)})${jaDado ? `, e o cliente já teve ${pctTexto(jaDado)} em doze meses` : ''}` }) : {}
+    const x = r ? exigirCartao({ ferramenta: 'contrato.criar', papel: passaDoLimite({ desconto: r.desconto, base: r.base, antes: jaDado, maximo: Number(politica().acordo_desconto_max) }) ? 'administrador' : 'financeiro', outraPessoa: true, cliente_id: e.cliente_id, registro: { tabela: 'contrato_honorarios', id: r.anterior.id }, resumo: `Contrato novo de ${cliente.nome} por ${emReais(mensal)} por mês${comDecimo !== mensal || r.base !== r.semDecimo ? ` (com o 13º, ${emReais(comDecimo)})` : ''}, ${emReais(r.desconto)} a menos que o anterior (${r.anterior.numero}, ${emReais(r.base)}${r.base !== r.semDecimo ? ' com o 13º' : ''})${jaDado ? `, e o cliente já teve ${pctTexto(jaDado)} em doze meses` : ''}` }) : {}
     const n = banco().obter('numerador', 'contrato')
     const ultimo = (n?.ultimo ?? 0) + 1
     const c: Reg = {

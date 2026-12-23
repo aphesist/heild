@@ -52,7 +52,7 @@ alter table public.recebimento
   -- O que sobrou de outro recebimento e virou crédito do cliente: abate-se ou devolve-se sozinho. O dinheiro é o do recebimento de origem, e só ele soma no caixa.
   add column parte_de text,
   -- Quanto saiu no estorno, quando não foi tudo: o que tinha sobrado já havia sido devolvido antes. Nulo: o valor inteiro.
-  add column valor_estornado numeric(14,2),
+  add column valor_estornado numeric(14,2) check (valor_estornado > 0 and valor_estornado <= valor),
   -- Mês em que o dinheiro conta no caixa: o de `pago_em`, ou o primeiro aberto depois dele.
   add column competencia_caixa text,
   add column estornado_em date,
@@ -61,6 +61,7 @@ alter table public.recebimento
 alter table public.recebimento add column a_confirmar_em text
   generated always as (case when talvez_igual_a is not null and arquivado_em is null then competencia_caixa end) stored;
 
+alter table public.recebimento add constraint parte_do_recebimento foreign key (escritorio_id, parte_de) references public.recebimento (escritorio_id, id);
 alter table public.recebimento add constraint parte_sem_dinheiro_proprio check (parte_de is null or (id_externo is null and lancamento_id is null and talvez_igual_a is null and tarifa = 0));
 
 alter table public.nota_servico_escritorio
@@ -355,12 +356,13 @@ language sql stable set search_path = public as $$
     select coalesce(sum(round(valor * 100)) filter (where talvez_igual_a is null), 0) as recebido,
            coalesce(sum(round(valor * 100)) filter (where situacao = 'nao_localizado' and talvez_igual_a is null), 0) as nao_identificado,
            coalesce(sum(round(valor * 100)) filter (where talvez_igual_a is not null), 0) as a_confirmar,
-           coalesce(sum(round(tarifa * 100)) filter (where situacao <> 'estornado' and talvez_igual_a is null), 0) as tarifas
+           coalesce(sum(round(tarifa * 100)) filter (where (situacao <> 'estornado' or valor_estornado is not null) and talvez_igual_a is null), 0) as tarifas
     from recebimento where escritorio_id = esc and competencia_caixa = comp and situacao in ('confirmado','estornado','nao_localizado') and arquivado_em is null and parte_de is null
   ), estornos as (
+    -- O que espera resposta não entrou nem saiu: as duas pontas contam juntas, depois dela.
     -- O provedor devolve sempre o pagamento inteiro, mesmo que o escritório já tenha devolvido uma parte: as duas saídas contam.
     select coalesce(sum(round(coalesce(valor_estornado, valor) * 100)), 0) as c from recebimento
-    where escritorio_id = esc and situacao = 'estornado' and arquivado_em is null
+    where escritorio_id = esc and situacao = 'estornado' and talvez_igual_a is null and arquivado_em is null
       and estornado_em >= (comp || '-01')::date and estornado_em < (comp || '-01')::date + interval '1 month'
   )
   select jsonb_build_object(
@@ -463,10 +465,11 @@ begin
   end if;
   if tg_op = 'UPDATE' then
     -- A única exceção: a baixa manual que o provedor confirma passa a valer pelo bruto do aviso, com o mês dela aberto.
+    -- O id só se solta (o provedor desfez um recebimento em dinheiro), nunca se troca.
     -- A parte separada não é dinheiro novo: ela diminui quando uma nova parte sai dela, ou quando o aviso muda o que sobrou.
     if (new.valor <> old.valor and new.parte_de is null and not (old.id_externo is null and new.id_externo is not null and not public.mes_financeiro_fechado(old.escritorio_id, old.competencia_caixa)))
        or new.parte_de is distinct from old.parte_de
-       or (new.id_externo is distinct from old.id_externo and old.id_externo is not null) then
+       or (new.id_externo <> old.id_externo) then
       raise exception 'O valor de um recebimento não muda: estorne e registre de novo.' using errcode = '42501';
     end if;
     if new.competencia_caixa is not distinct from old.competencia_caixa then return new; end if;
@@ -497,6 +500,8 @@ create trigger mes_aberto before insert or update on public.lancamento for each 
   when (current_setting('heild.restaurando', true) is distinct from 'sim') execute function public.lancamento_do_extrato();
 create trigger mes_aberto before insert or update on public.conta_pagar for each row
   when (current_setting('heild.restaurando', true) is distinct from 'sim') execute function public.conta_pagar_protegida();
+-- O que já existia conta no mês em que entrou.
+update public.recebimento set competencia_caixa = to_char(pago_em, 'YYYY-MM') where competencia_caixa is null;
 create trigger mes_aberto before insert or update on public.recebimento for each row execute function public.recebimento_no_mes();
 
 -- 4. Webhook sem sessão --------------------------------------------------------------------
@@ -565,6 +570,9 @@ create index recebimento_por_cobranca on public.recebimento (escritorio_id, cobr
 create index recebimento_por_cliente on public.recebimento (escritorio_id, cliente_id) where cliente_id is not null;
 create index recebimento_sem_extrato on public.recebimento (escritorio_id, pago_em) where lancamento_id is null;
 create index recebimento_dia_no_provedor on public.recebimento (escritorio_id, (extras->>'pago_no_provedor')) where lancamento_id is null and extras->>'pago_no_provedor' is not null;
+-- Outros recebimentos e cobranças do valor de um crédito que o extrato não diz de quem é.
+create index recebimento_por_valor on public.recebimento (escritorio_id, valor, pago_em) where lancamento_id is null;
+create index cobranca_aberta_por_valor on public.cobranca (escritorio_id, situacao, valor) where sucessora_id is null;
 create index recebimento_por_caixa on public.recebimento (escritorio_id, competencia_caixa);
 create index recebimento_estornado on public.recebimento (escritorio_id, estornado_em) where estornado_em is not null;
 create index recebimento_recentes on public.recebimento (escritorio_id, criado_em desc, id desc);

@@ -40,8 +40,9 @@ export const Cancelado = z.object({ cancelado: z.boolean() })
 
 /** O que um aviso do provedor diz, já normalizado. O corpo é dado de fora: nada aqui é instrução. */
 export interface AvisoPagamento {
+  /** `desfeito`: o recebimento em dinheiro, marcado à mão no painel, foi desmarcado. Nenhum dinheiro voltou, e o mesmo id volta a poder ser pago. */
   /** `criada`: o provedor criou uma cobrança; só interessa se não é a que conhecemos. */
-  tipo: 'pago' | 'estornado' | 'criada' | 'conferir' | 'ignorado'
+  tipo: 'pago' | 'estornado' | 'desfeito' | 'criada' | 'conferir' | 'ignorado'
   /** Id do dinheiro no provedor: é o que impede baixar duas vezes. */
   id_pagamento: string
   /** O id do pagamento como a fonte escreve, e o do Pix (endToEndId): é o que aparece no extrato. */
@@ -55,6 +56,8 @@ export interface AvisoPagamento {
   meio: string
   pagador: { nome: string | null; documento: string | null }
   detalhe: string
+  /** Marcado como recebido em dinheiro no painel do provedor: o dinheiro não passou por ele. */
+  em_dinheiro?: boolean
 }
 
 /** Um aviso que chegou pelo webhook, antes de processar. */

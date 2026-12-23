@@ -72,6 +72,10 @@ export function decimoNaCompetencia(itens: ItemVigente[], politica: string, comp
   return 0
 }
 
+/** Quanto o contrato cobra por mês num ano cheio, com um doze avos do 13º: é o que se compara quando ele é refeito. */
+export const mensalComDecimo = (itens: ItemVigente[], politica: string): Centavos =>
+  somar(itens.map((i) => deReais(i.valor))) + arredondar(somar(Array.from({ length: 12 }, (_, m) => decimoNaCompetencia(itens, politica, `2026-${String(m + 1).padStart(2, '0')}`))) / 12)
+
 /** Uma linha por serviço do contrato (a receita vai para o setor do item), mais 13º, avulsos e reembolsos. */
 export function montarFatura(o: {
   competencia: string
@@ -283,6 +287,8 @@ export interface BaixaManual {
   conciliada: boolean
   valor: Centavos
   pago_em: string
+  /** O escritório já a devolveu ao cliente, e o aviso do provedor não tinha chegado. */
+  devolvida?: boolean
 }
 /** Dois registros do mesmo valor até estes dias um do outro pedem confirmação. Nunca decidem sozinhos. */
 export const DIAS_PARECIDOS = 10
@@ -309,17 +315,31 @@ export const esperaAviso = (r: any): boolean => r.entrou_por === 'provedor' && !
  * O aviso do provedor é o dinheiro de uma baixa manual que ainda não tem o id dele?
  *  - pelo provedor, na parcela da mesma via: é o mesmo (conciliada, o banco já disse o valor: só se ele bate);
  *  - por fora: é outro, sempre; sem a informação e conciliada por valor diferente, também;
- *  - sem a informação, ou pelo provedor em outra parcela ou na cobrança que ficou no lugar: só uma pessoa sabe.
+ *  - sem a informação, ou pelo provedor em outra parcela ou na cobrança que ficou no lugar: só uma pessoa sabe;
+ *  - já devolvida pelo escritório: só uma pessoa sabe, e só se pergunta por ela quando nenhuma de pé serve;
+ *  - marcado como recebido em dinheiro no painel: a baixa dita por fora também pode ser ele.
  */
-export function deQuemEOAviso(o: { manuais: BaixaManual[]; cobranca_id: string; parcela_id: string; valor: Centavos; liquido: Centavos; pago_em: string }): { e: 'novo' } | { e: 'mesmo' | 'perguntar'; id: string } {
+export function deQuemEOAviso(o: { manuais: BaixaManual[]; cobranca_id: string; parcela_id: string; valor: Centavos; liquido: Centavos; pago_em: string; em_dinheiro?: boolean }): { e: 'novo' } | { e: 'mesmo' | 'perguntar'; id: string } {
+  const devolvidas = o.manuais.filter((m) => m.devolvida)
+  if (devolvidas.length) {
+    const deQuem = (manuais: BaixaManual[]) => deQuemEOAviso({ ...o, manuais: manuais.map((m) => ({ ...m, devolvida: false })) })
+    const viva = deQuem(o.manuais.filter((m) => !m.devolvida))
+    const x = viva.e === 'novo' ? deQuem(devolvidas) : viva
+    return x.e === 'mesmo' && x !== viva ? { ...x, e: 'perguntar' } : x
+  }
   const valores = [o.valor, o.liquido]
   // O repasse que o banco já mostrou, no líquido certo, prova mais que o valor cheio dito por uma pessoa.
   const provada = (m: BaixaManual) => m.conciliada && m.entrou_por === 'provedor' && m.valor === o.liquido
-  const peso = (m: BaixaManual) => (provada(m) ? -1 : valores.includes(m.valor) ? valores.indexOf(m.valor) : 2) * 1e6 + Math.abs(diasEntre(o.pago_em, m.pago_em))
-  const ms = o.manuais.filter((m) => m.entrou_por === 'provedor' || (m.entrou_por === null && (!m.conciliada || valores.includes(m.valor)))).sort((a, b) => peso(a) - peso(b))
+  // Uma pessoa costuma anotar o bruto; o banco mostra o repasse pelo líquido.
+  const peso = (m: BaixaManual) => (provada(m) ? -1 : valores.includes(m.valor) ? (m.conciliada ? [o.liquido, o.valor] : valores).indexOf(m.valor) : 2) * 1e6 + Math.abs(diasEntre(o.pago_em, m.pago_em))
+  const ms = o.manuais.map((m) => (o.em_dinheiro && m.entrou_por === 'fora' ? { ...m, entrou_por: null } : m)).filter((m) => m.entrou_por === 'provedor' || (m.entrou_por === null && (!m.conciliada || valores.includes(m.valor)))).sort((a, b) => peso(a) - peso(b))
   const daVia = (m: BaixaManual) => m.cobranca_id === o.cobranca_id && (m.parcelas.includes(o.parcela_id) || m.parcelas.includes(null))
   const certa = ms.find((m) => m.entrou_por === 'provedor' && daVia(m) && (!m.conciliada || valores.includes(m.valor)))
-  if (certa) return { e: 'mesmo', id: certa.id }
+  // A baixa é palavra de uma pessoa; se o banco já mostrou, sem dizer de quem, um crédito no líquido exato deste aviso, são dois candidatos.
+  const doBanco = certa && !certa.conciliada && !o.em_dinheiro ? ms.find((m) => m.entrou_por === null && m.conciliada && m.valor === o.liquido && Math.abs(diasEntre(o.pago_em, m.pago_em)) <= DIAS_PARECIDOS) : undefined
+  if (doBanco) return { e: 'perguntar', id: doBanco.id }
+  // Marcado em dinheiro no painel, o dinheiro não passou pelo provedor, e a marca pode ser desfeita: nada se junta sem uma pessoa dizer.
+  if (certa) return { e: o.em_dinheiro ? 'perguntar' : 'mesmo', id: certa.id }
   const duvida = ms.find((m) => daVia(m) || m.cobranca_id !== o.cobranca_id || (valores.includes(m.valor) && Math.abs(diasEntre(o.pago_em, m.pago_em)) <= DIAS_PARECIDOS))
   return duvida ? { e: 'perguntar', id: duvida.id } : { e: 'novo' }
 }
@@ -352,6 +372,24 @@ export function planejarMesmo(o: {
   const usado = Math.min(m.usado ?? 0, a.valor)
   const plano = usado === a.valor ? null : [a.parcela_id, m.alocacao[0]!.parcela_id].map((parcela_id) => planejarBaixa({ parcelas, parcela_id, acordo: o.acordo, valor: a.valor - usado, pago_em: a.pago_em, politica: o.politica, encargos_da_via: o.encargos_da_via })).find((p) => p) ?? null
   return { ...valores, plano, excedente: plano ? plano.excedente + usado : sobra }
+}
+
+export const perguntaDaBaixa = (o: { numero: string; valor: Centavos; pago_em: string; baixa: Centavos; baixada_em: string; conciliada: boolean }) =>
+  `${o.numero}: o provedor avisou ${emReais(o.valor)} pagos em ${dataCurta(o.pago_em)}, e há ${o.conciliada ? 'um crédito do extrato' : 'uma baixa manual'} de ${emReais(o.baixa)} de ${dataCurta(o.baixada_em)}. Responda se é o mesmo dinheiro: até lá, ele não conta no caixa, e o mês não fecha.`
+export const perguntaDeDevolvido = (o: { numero: string; valor: Centavos; pago_em: string; devolvido: Centavos; entrou_em: string; saiu_em: string }) =>
+  `${o.numero}: o provedor avisou ${emReais(o.valor)} pagos em ${dataCurta(o.pago_em)}. Um recebimento de ${dataCurta(o.entrou_em)} já foi devolvido ao cliente em ${dataCurta(o.saiu_em)} (${emReais(o.devolvido)}). É o que já foi devolvido? Se for, não há nada a devolver de novo. Até a resposta, ele não conta no caixa, e o mês não fecha.`
+/**
+ * O aviso é o dinheiro que o escritório já tinha devolvido: a linha passa a valer pelo bruto, e o que saiu continua
+ * o que saiu. A diferença é a tarifa, que ficou com o provedor; acima dela, o cliente pagou mais do que recebeu de volta, e é crédito.
+ */
+export function planejarDevolvido(o: { valor: Centavos; /** Tudo o que já voltou ao cliente. */ saiu: Centavos; aviso: { valor: Centavos; tarifa: Centavos }; mes_fechado: boolean }): { impede: string } | { valor: Centavos; tarifa: Centavos; credito: Centavos; sobra: Centavos; falta: Centavos } {
+  const { valor: a, tarifa } = o.aviso
+  if (o.mes_fechado && o.valor !== a) {
+    if (o.valor !== a - tarifa) return { impede: `O recebimento devolvido era de ${emReais(o.valor)} e o provedor avisou ${emReais(a)}, num mês já fechado: reabra o mês antes de juntar os dois.` }
+    return { valor: o.valor, tarifa: 0, credito: 0, sobra: 0, falta: 0 }
+  }
+  const sobra = Math.max(0, a - o.saiu)
+  return { valor: Math.max(a, o.saiu), tarifa, credito: sobra > tarifa ? sobra : 0, sobra, falta: Math.max(0, o.saiu - a) }
 }
 
 /* ---------- Chaves ---------- */

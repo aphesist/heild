@@ -37,7 +37,9 @@ const Evento = z.looseObject({
   dateCreated: z.string().optional(),
 })
 const PAGO = new Set(['PAYMENT_RECEIVED'])
-const ESTORNO = new Set(['PAYMENT_REFUNDED', 'PAYMENT_RECEIVED_IN_CASH_UNDONE'])
+const ESTORNO = new Set(['PAYMENT_REFUNDED'])
+/** Desmarcar o recebimento em dinheiro "não movimenta dinheiro e não realiza estorno": a cobrança volta a ficar em aberto, com o mesmo id. */
+const DESFEITO = new Set(['PAYMENT_RECEIVED_IN_CASH_UNDONE'])
 
 /** Dinheiro que volta em parte, contestação ou cobrança apagada no painel: uma pessoa olha. */
 const CONFERIR = new Set(['PAYMENT_PARTIALLY_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE', 'PAYMENT_DELETED'])
@@ -80,12 +82,14 @@ export const asaas: Provedor = {
     const v = Evento.parse(corpo)
     const p = v.payment
     // PAYMENT_CONFIRMED não baixa: no Pix pode ficar bloqueado por até 72 h. Vale o PAYMENT_RECEIVED.
-    const tipo: AvisoPagamento['tipo'] = !p ? 'ignorado' : PAGO.has(v.event) ? 'pago' : ESTORNO.has(v.event) ? 'estornado' : CONFERIR.has(v.event) ? 'conferir' : v.event === 'PAYMENT_CREATED' ? 'criada' : 'ignorado'
+    const tipo: AvisoPagamento['tipo'] = !p ? 'ignorado' : PAGO.has(v.event) ? 'pago' : ESTORNO.has(v.event) ? 'estornado' : DESFEITO.has(v.event) ? 'desfeito' : CONFERIR.has(v.event) ? 'conferir' : v.event === 'PAYMENT_CREATED' ? 'criada' : 'ignorado'
     const valor = deReais(p?.value)
+    // Confirmar em dinheiro no painel também manda PAYMENT_RECEIVED, com este `billingType`.
+    const em_dinheiro = p?.billingType === 'RECEIVED_IN_CASH' || p?.status === 'RECEIVED_IN_CASH'
     return [{
       tipo, id_pagamento: `asaas:${p?.id ?? createHash('sha256').update(v.id).digest('hex')}`, id_fonte: p?.id ?? null, e2e_id: null, chave: p?.externalReference ?? null, id_externo: p?.id ?? null, valor_centavos: valor,
-      tarifa_centavos: p?.netValue != null ? Math.max(0, valor - deReais(p.netValue)) : 0,
-      pago_em: (p?.clientPaymentDate ?? p?.paymentDate ?? p?.confirmedDate ?? v.dateCreated ?? '').slice(0, 10), meio: p?.billingType === 'PIX' ? 'Pix' : 'Boleto', pagador: { nome: null, documento: null }, detalhe: v.event,
+      tarifa_centavos: !em_dinheiro && p?.netValue != null ? Math.max(0, valor - deReais(p.netValue)) : 0,
+      pago_em: (p?.clientPaymentDate ?? p?.paymentDate ?? p?.confirmedDate ?? v.dateCreated ?? '').slice(0, 10), meio: em_dinheiro ? 'Dinheiro' : p?.billingType === 'PIX' ? 'Pix' : 'Boleto', em_dinheiro, pagador: { nome: null, documento: null }, detalhe: v.event,
     }]
   },
 }

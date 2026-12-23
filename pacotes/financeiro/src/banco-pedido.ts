@@ -14,7 +14,9 @@ interface BancoPedido {
   /** Só os filhos de um registro (extensão da E7-B no BancoServidor). */
   lerPor(t: string, coluna: string, valor: string): Reg[]
   /** Quantas linhas atendem ao filtro, sem carregar nem travar (extensão da E7-B no BancoServidor). */
-  contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre?: { coluna: string; de: string; ate: string } }): number
+  contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre?: { coluna: string; de: string; ate: string }; nulas?: string[] }): number
+  /** Os ids das primeiras linhas que atendem ao filtro, sem travar (extensão da E7-B no BancoServidor). */
+  achar(t: string, c: Parameters<BancoPedido['contar']>[1], limite: number): string[]
   transacao(f: (tx: { gravar(t: string, l: Reg): void }) => void): void
   /** Cartões do sistema que perderam o motivo: o executor cancela ao aplicar. */
   cancelamentos: { cartao_ids: string[]; motivo: string }[]
