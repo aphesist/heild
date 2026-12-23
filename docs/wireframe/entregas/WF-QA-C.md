@@ -37,25 +37,23 @@ Rodam com `URL_APP` (padrão `http://localhost:6300/`) e saem com código de err
 | `padrao-visual`, `vaos` | removidos | só prints, ou dependiam do Storybook; o detector mede os vãos |
 | `inspecionar_fontes.py` | mantido | utilitário de fonte, não é teste |
 
-Testes novos: `s09d-volume-e-celular.cjs` (19 verificações), `lib/teste.cjs` e `lib/prova-de-data-arquivos-config-app.cjs`.
+Testes novos: `s09d-volume-e-celular.cjs` (21 verificações), `lib/teste.cjs` e `lib/prova-de-data-arquivos-config-app.cjs`.
 
 ## Contagens do QA
 
 | Medição | Antes (`wireframe` de partida) | Depois |
 | --- | --- | --- |
 | `ui-lab-qa`, telas do grupo (280 casos: 5 larguras; demo, horizonte, membro, escuro) | 0 achados | 0 achados, 0 erros de JavaScript |
-| `ui-lab-qa`, Lab | 2.124 casos, 51 achados | 2.855 casos, 45 achados |
+| `ui-lab-qa`, Lab | 2.124 casos, 51 achados | 3.525 casos, 123 achados, nenhum só deste branch (o `wireframe` 00088c3 sozinho: 124) |
 | `qa-interface`, 18 rotas (1440 / 1024 / 768 / 390) | 2 / 2 / 107 / 0 | 0 / 0 / 0 / 0 |
 | `qa-edicao` | — | 258 casos, 0 com falha |
-| Cenário vazio (`i0`) e cheio (`i200`) | — | 0 achados |
-| Cenário de 3 itens (`i3.ts`) | 24 achados | 0 nas três telas que acusavam |
-| Cenário de 50 itens (`i50.tl.ve`) | 6 achados | 0 |
+| Cenários `i0`, `i3`, `i15.tl.ve`, `i50.tl`, `i50.ts` (escuro) e `i200`, 300 casos | 30 achados nos de 3 e 50 itens | 0 |
 
 Sobre os números:
 
-- **Lab:** os 45 que sobram são vãos da central de aprovações do Início (trilha WF-QA-A, corrigidos na `wf-qa-a` em `510f628`, ainda fora do `wireframe`). Há mais casos porque entraram as fichas de hora, data com "limpar", cor livre e `Segmentado`.
-- **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script passou a medi-la. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia.
-- **Suíte:** `fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b` e `s09d` passam no modo local.
+- **Lab:** os 123 estão fora das telas do grupo: 58 em `widgets-reais` (rolagem sem esmaecido), 50 na central de aprovações (45 vãos e 5 rolagens) e 15 em caixa, linha, tarefas e rolagem. Os mesmos saem no `wireframe` sem este branch.
+- **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script passou a medi-la. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia. Nas 68 rotas do app, o `wireframe` juntado tem 8 itens, todos em Início, Painel e Timesheet.
+- **Suíte:** os 21 roteiros (`fundacao-fumaca`, `qa-financeiro-bpo`, `s01` a `s10` com os intermediários e `s09d`) passam no modo local. O `s09c` importa módulos do código-fonte e roda no servidor de desenvolvimento.
 
 ## Arquivos compartilhados que mudaram
 
@@ -73,21 +71,18 @@ Sobre os números:
 | `scripts/ui-lab-qa.cjs`, `scripts/lib/entrar.cjs` | foto que falha não derruba a rodada; entrada tolera nomes longos |
 | `telas/crm/numero-unico/pilotos.ts` (WF-CRM) | `definir(ids)`, para os clientes-piloto se editarem no próprio valor |
 
-**Para juntar** (branches ainda abertas), em todos os casos ficando com os dois lados:
-
-| Branch | Conflita em |
-| --- | --- |
-| `wf-qa-a` | `scripts/qa-interface.cjs`, `DECISOES.md` |
-| `wf-qa-b` | `scripts/qa-interface.cjs`, `scripts/ui-lab-qa.cjs` |
-| `wf-equipe-contas` | `lab/UiLab.tsx`, `cenario.ts`, `config/EscritorioTela.tsx` (a minha parte é o `DuasPilhas` nos três pares de cards), `DECISOES.md` |
-
 ## Segunda rodada (pedidos da coordenação)
 
 - **Prova de data:** as telas do grupo seguem o relógio da demonstração; 27 telas iguais com a máquina em 15/06/2027, de manhã e à noite. A lista de rotas está em `app/scripts/lib/prova-de-data-arquivos-config-app.cjs` e a prova roda no `s09d`.
 - **CNPJ alfanumérico:** regra do núcleo em todos os campos do grupo (`telas/config/cnpj-campo.ts`).
 - **Agente local:** código de pareamento vale 1 hora.
 - **Texto:** "Usuários" virou "Equipe" onde o texto mandava ir até lá.
-- **Depois de #71 e #70:** juntar o `wireframe`, trocar `?cenario=` pelo mecanismo comum (`MODULOS` e `cen:<nome>`) e fechar os achados da régua nova.
+
+## Terceira rodada (depois de #71, #79, #70, #76 e #80)
+
+- **Cenário:** as telas do grupo usam o mecanismo comum (`MODULOS` e `cen:<nome>`); o `?cenario=` saiu.
+- **Datas e valores cortados:** em Arquivos, nome e detalhe do arquivo quebram linha a 390 e 768, e sem largura para o nome o resto da linha desce. Ficam com reticências, de propósito, as prévias de conversa do app (o texto inteiro está a um toque) e a prévia do modelo de texto em Tema.
+- **Card esticado:** "Limites" e "Modelos do escritório", em Integrantes, viraram duas pilhas.
 
 ## O que falta
 

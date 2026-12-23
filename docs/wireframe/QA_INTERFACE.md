@@ -247,15 +247,13 @@ Defeitos achados no caminho e corrigidos: no celular, sair de Arquivos para Conf
 | Medição | Antes (`wireframe` de partida) | Depois |
 | --- | --- | --- |
 | `ui-lab-qa`, telas do grupo (280 casos: 5 larguras; demo, horizonte, membro, escuro) | 0 achados | 0 achados, 0 erros de JavaScript |
-| `ui-lab-qa`, Lab | 2.124 casos, 51 achados | 2.855 casos, 45 achados |
+| `ui-lab-qa`, Lab | 2.124 casos, 51 achados | 3.525 casos, 123 achados, nenhum só deste branch (o `wireframe` 00088c3 sozinho: 124) |
 | `qa-interface`, 18 rotas (1440 / 1024 / 768 / 390) | 2 / 2 / 107 / 0 | 0 / 0 / 0 / 0 |
 | `qa-edicao` | — | 258 casos, 0 com falha |
-| Cenário vazio (`i0`) e cheio (`i200`) | — | 0 achados |
-| Cenário de 3 itens (`i3.ts`) | 24 achados | 0 nas três telas que acusavam |
-| Cenário de 50 itens (`i50.tl.ve`) | 6 achados | 0 |
+| Cenários `i0`, `i3`, `i15.tl.ve`, `i50.tl`, `i50.ts` (escuro) e `i200`, 300 casos | 30 achados nos de 3 e 50 itens | 0 |
 
 Sobre os números:
 
-- **Lab:** os 45 que sobram são vãos da central de aprovações do Início (trilha WF-QA-A, corrigidos na `wf-qa-a` em `510f628`, ainda fora do `wireframe`). Há mais casos porque entraram as fichas de hora, data com "limpar", cor livre e `Segmentado`.
-- **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script passou a medi-la. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia.
-- **Suíte:** `fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b` e `s09d` passam no modo local.
+- **Lab:** os 123 estão fora das telas do grupo: 58 em `widgets-reais` (rolagem sem esmaecido), 50 na central de aprovações (45 vãos e 5 rolagens) e 15 em caixa, linha, tarefas e rolagem. Os mesmos saem no `wireframe` sem este branch.
+- **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script passou a medi-la. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia. Nas 68 rotas do app, o `wireframe` juntado tem 8 itens, todos em Início, Painel e Timesheet.
+- **Suíte:** os 21 roteiros (`fundacao-fumaca`, `qa-financeiro-bpo`, `s01` a `s10` com os intermediários e `s09d`) passam no modo local. O `s09c` importa módulos do código-fonte e roda no servidor de desenvolvimento.
