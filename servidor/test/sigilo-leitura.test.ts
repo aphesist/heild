@@ -195,6 +195,35 @@ describe('BPO: honorário e margem', () => {
   })
 })
 
+describe('CRM: a conversa é do setor (04, 10.1)', () => {
+  it('a mensagem segue a conversa dela, também quando chega no delta', async () => {
+    const tudo = await sinc(adm)
+    const rafael = await conta('u7')
+    const f = await sinc(rafael)
+    const dele = new Set(f.tabelas.conversa.map((c) => c.id))
+    expect(dele.size).toBeLessThan(tudo.tabelas.conversa.length)
+    expect(f.tabelas.mensagem.length).toBeGreaterThan(0)
+    expect(f.tabelas.mensagem.map((m) => m.id).sort()).toEqual(tudo.tabelas.mensagem.filter((m) => dele.has(m.conversa_id)).map((m) => m.id).sort())
+    const alheia = tudo.tabelas.mensagem.find((m) => !dele.has(m.conversa_id))!
+    await banco()`update mensagem set atualizado_em = now() where escritorio_id = ${ESC} and id = ${alheia.id}`
+    const d = await sinc(rafael, `?desde=${f.versao}`)
+    expect(d.tabelas.mensagem.map((m) => m.id)).not.toContain(alheia.id)
+  })
+
+  it('o lead é só de Gestão e Atendimento', async () => {
+    await durante(
+      () => banco()`insert into lead (escritorio_id, id, pessoa_id, empresa_nome, etapa, origem) select ${ESC}, 'l-teste-sigilo', id, 'Empresa nova', 'lead', 'site' from pessoa where escritorio_id = ${ESC} limit 1`,
+      () => apagar('lead', 'l-teste-sigilo'),
+      async () => {
+        const le = async (u: string) => (await sinc(await conta(u))).tabelas.lead.map((l) => l.id)
+        expect(await le('u1')).toEqual(['l-teste-sigilo'])
+        expect(await le('u4')).toEqual(['l-teste-sigilo']) // Bruno tem Gestão e Atendimento
+        expect(await le('u7')).toEqual([])
+      },
+    )
+  })
+})
+
 describe('Timesheet: o tempo é da pessoa', () => {
   it('o Membro só recebe o próprio portal, extensão e ausência; o Gestor e o Administrador recebem os da equipe', async () => {
     const f = await sinc(await conta('u7'))

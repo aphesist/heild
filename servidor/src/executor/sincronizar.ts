@@ -20,16 +20,22 @@ export interface Fotografia {
   classes: Classe[]
 }
 
-/** O escopo de leitura da sessão: o contexto e as conversas internas de que a pessoa participa. */
+/** O escopo de leitura da sessão: o contexto, as conversas internas de que a pessoa participa e as de cliente que ela lê. */
 export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<EscopoLeitura> {
   const a = sessao.ctx.ator
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : null
   if (!perfil) return { ctx: sessao.ctx }
-  const [part, canais] = await Promise.all([
+  const [part, canais, conversas] = await Promise.all([
     tx`select conversa_interna_id from participacao where usuario_id = ${perfil.usuario_id} and saiu_em is null`,
     tx`select id from conversa_interna where tipo in ('canal_geral', 'canal_setor')`,
+    tx`select id, setor_id, cliente_id from conversa`,
   ])
-  return { ctx: sessao.ctx, participacoes: new Set(part.map((p) => String(p.conversa_interna_id))), canais: new Set(canais.map((c) => String(c.id))) }
+  return {
+    ctx: sessao.ctx,
+    participacoes: new Set(part.map((p) => String(p.conversa_interna_id))),
+    canais: new Set(canais.map((c) => String(c.id))),
+    conversas: new Set(conversas.filter((c) => podeLerLinha({ ctx: sessao.ctx }, 'conversa', c as unknown as Registro & Record<string, unknown>)).map((c) => String(c.id))),
+  }
 }
 
 export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[] } = {}): Promise<Fotografia> {

@@ -74,6 +74,7 @@ export const ferramentas: Ferramenta[] = [
   f('conversa.resolver', 'crm', 'executar', 'alvo'),
   f('conversa.responder', 'crm', 'executar', 'alvo', { irreversivel: true, exige_aprovacao: 'se_integrante', exposta_ao_cliente: true }),
   f('conversa.nota_interna', 'crm', 'executar', 'alvo'),
+  f('lead.listar', 'crm', 'ler', 'gestao_atendimento'), // 04, 10.1
   f('lead.criar', 'crm', 'executar', 'gestao_atendimento'),
   f('lead.atualizar', 'crm', 'executar', 'gestao_atendimento'),
   f('lead.mover', 'crm', 'executar', 'gestao_atendimento'),
