@@ -17,7 +17,7 @@ import {
   type SessaoTrabalho,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
-import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarFechamento, travarPessoa, travarPessoas, type Escritorio_, type Tx } from './base.ts'
+import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarFechamento, travarPessoa, travarPessoas, type Escritorio_, type Tx, vinculoVigente } from './base.ts'
 import { subtrair } from './derivacao.ts'
 import { derivarIntegrante, derivarPessoa } from './derivar.ts'
 import { competenciaIso, diaLocal, fimDaCompetencia, horaLocal, inicioDaCompetencia, instante, somarDias } from './tempo.ts'
@@ -1270,7 +1270,7 @@ const operacoesDeCadastro: OperacaoTimesheet[] = [
     preparar: async (p) => {
       const a = arg<{ ausencia_id: string }>(p)
       const linhas = await p.tx`select * from ausencia where id = ${a.ausencia_id} and arquivado_em is null for update`
-      const setores = linhas[0] ? (await p.tx`select setor_id from vinculo_setor where usuario_id = ${String(linhas[0].usuario_id)} and vigente_ate is null and arquivado_em is null`).map((v) => String(v.setor_id)) : []
+      const setores = linhas[0] ? (await p.tx`select setor_id from vinculo_setor where usuario_id = ${String(linhas[0].usuario_id)} and ${vinculoVigente(p.tx)}`).map((v) => String(v.setor_id)) : []
       preparado.set(a, { setores })
       p.bs.carregarTabela('ausencia', linhas as unknown as Registro[])
     },
@@ -1291,7 +1291,7 @@ const operacoesDeCadastro: OperacaoTimesheet[] = [
       const a = arg<{ usuario_id: string; substituto_id?: string }>(p)
       const [u] = await p.tx`select id from usuario where id = ${a.usuario_id}`
       const [s] = a.substituto_id ? await p.tx`select id from usuario where id = ${a.substituto_id}` : [{ id: null }]
-      const setores = (await p.tx`select setor_id from vinculo_setor where usuario_id = ${a.usuario_id} and vigente_ate is null and arquivado_em is null`).map((v) => String(v.setor_id))
+      const setores = (await p.tx`select setor_id from vinculo_setor where usuario_id = ${a.usuario_id} and ${vinculoVigente(p.tx)}`).map((v) => String(v.setor_id))
       preparado.set(a, { existe: !!u, substituto: !!s, setores })
       p.bs.carregarTabela('ausencia', (await p.tx`select * from ausencia where usuario_id = ${a.usuario_id}`) as unknown as Registro[])
     },

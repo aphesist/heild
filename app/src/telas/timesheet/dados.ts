@@ -104,6 +104,9 @@ export function diasAusente(a: Ausencia[], usuarioId: string, de: string, ate: s
 
 /* ---------- Rentabilidade (05, 8.4) ---------- */
 
+/** Vínculo ainda não encerrado no dia: sem fim, ou com o fim nele ou depois. */
+export const valeNoDia = (v: { vigente_ate?: string | null }, dia: string) => !v.vigente_ate || v.vigente_ate >= dia
+
 export interface LinhaRent {
   cliente_id: string
   nome: string
@@ -164,7 +167,7 @@ export function useTimesheet() {
     }
     const vinculoDe = (u: string) => vinculos.find((v) => v.usuario_id === u)
     /** Pessoas que trabalham num setor (vínculo; o Administrador aparece onde tem sessão). */
-    const pessoasDoSetor = (setores: string[]) => usuarios.filter((u) => u.situacao === 'ativo' && (vinculosSetor.some((v) => v.usuario_id === u.id && setores.includes(v.setor_id) && !v.vigente_ate) || sessoes.some((s) => s.usuario_dono_id === u.id && setores.includes(s.setor_id) && humana(s))))
+    const pessoasDoSetor = (setores: string[]) => usuarios.filter((u) => u.situacao === 'ativo' && (vinculosSetor.some((v) => v.usuario_id === u.id && setores.includes(v.setor_id) && valeNoDia(v, HOJE_TS)) || sessoes.some((s) => s.usuario_dono_id === u.id && setores.includes(s.setor_id) && humana(s))))
     const gestaoS04 = telas.find((t) => t.id === 's04:gestao')?.valor as { ausencias?: { id: string; pessoa: string; de: string; ate: string; substituto: string }[] } | undefined
     const idPorNome = (n?: string) => usuarios.find((u) => u.nome === n)?.id
     const ausenciasS04: Ausencia[] = (gestaoS04?.ausencias ?? [])

@@ -170,7 +170,7 @@ Todos os testes novos estão em `servidor/test/timesheet-horas.test.ts` e caem s
 | A3 | Colunas com prefixo em `timesheet.relatorio.integrantes` | Gestor, Colaborador e Administrador |
 | M1 e M2 | O que o "manter" cortou volta quando quem cortou é descartado, encurtado, movido ou trocado, sem depender da derivação; o gatilho marca o dia antigo e o novo | mover, descartar, trocar e descartar |
 | M3 | O que nasce de uma decisão depois da recusa leva a marca "só o Gestor muda" (`contestacao.so_gestor`) | confirmar, lançar por cima e contestar |
-| M5 | A derivação (no relógio e no fechamento) trava a pessoa antes de tirar as marcas; falha numa pessoa não segura as outras; impasse e trava que não veio respondem `VERSAO_DESATUALIZADA` ("tente de novo") | a escrita e a derivação ao mesmo tempo |
+| M5 | A derivação (no relógio e no fechamento) trava a pessoa antes de tirar as marcas; falha numa pessoa não segura as outras; impasse e trava que não veio respondem 503 `SERVICO_INDISPONIVEL` ("tente de novo"; mudou de 409 na BE-SYNC leva 3, para a fila da tela repetir) | a escrita e a derivação ao mesmo tempo |
 | M6 | Parar o cronômetro desconta o trecho em disputa e não mexe nele | contestada e recusada no meio |
 | B1 | O item de sessão recusada não a troca | item |
 | B2 e B3 | Anomalia revista volta quando o horário estica; o teto é do dia inteiro (lançado mais medido) | os dois casos |
@@ -384,7 +384,7 @@ Testes em `servidor/test/timesheet-travas-relogio.test.ts`: a derivação do rel
 - A migração `20261223120000_e4a` reescreve `marcar_dia_da_sessao` e `recusar_competencia_fechada` a partir da definição que está no banco: a troca da marca de restauração da leva 2 se mantém, e as travas passam a valer também para `worker_executor`.
 - Nenhuma genérica `sessoes.*` ou `itensConfirmacao.*` tinha `preparar` próprio (conferido de novo aqui): as 39 recebem a que trava.
 - As duas migrações novas passaram a `20261223130000` e `20261223130001`, depois das que o `backend` já aplicou: a ordem é a mesma em banco novo e em banco já migrado. Regra para as próximas: carimbo posterior à última do `backend`.
-- **Marca que falha no commit** (os gatilhos são adiados): a escrita inteira se desfaz e a resposta é 409 `VERSAO_DESATUALIZADA`, "Outra gravação acontecia ao mesmo tempo: tente de novo". Há teste.
+- **Marca que falha no commit** (os gatilhos são adiados): a escrita inteira se desfaz e a resposta é 503 `SERVICO_INDISPONIVEL`, "Outra gravação acontecia ao mesmo tempo: tente de novo". Há teste.
 - **Quem lê `derivacao_pendente` na transação em que escreve:** o fechamento do mês lê e apaga as marcas antes de qualquer escrita sua que marque dia, e não relê; a reconstrução insere as marcas direto; o relógio apaga e não relê. Nenhum caminho depende de ver a marca do gatilho antes do commit.
 
 ### Rótulo da pausa da extensão
