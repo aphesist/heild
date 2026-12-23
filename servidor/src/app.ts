@@ -25,6 +25,7 @@ import { cartaoDoExecutor, decidirCartaoDoExecutor, type DecisaoExecutor } from 
 import { ativarNoPrimeiroAcesso, convidar, novoAcesso, primeiroAcesso, revogarCodigo } from './auth/contas.ts'
 import { ler } from './executor/leitura.ts'
 import { operacoes, tabelasComRepositorio } from './executor/operacoes.ts'
+import { conferirOperacao } from './executor/porta-generica.ts'
 import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
 import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
@@ -215,6 +216,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         acao_sugerida: sugestao ? { ferramenta: sugestao.ferramenta, entrada: sugestao.entrada } : null,
       })
     }
+    if (comando.tipo === 'operacao') conferirOperacao(comando.operacao, comando.argumentos)
     // O cartão que guarda uma ação (do executor, de execução ou de memória) só se decide pela ferramenta:
     // é ela que confere quem pode aprovar e executa o que foi guardado.
     if (comando.tipo === 'operacao' && comando.operacao === 'cartoes.decidir') {

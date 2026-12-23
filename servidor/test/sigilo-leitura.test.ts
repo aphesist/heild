@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { podeLerLinha } from '@heild/dominio'
 import { carregarPerfil } from '../src/auth/sessao.ts'
+import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -248,10 +249,7 @@ describe('CRM: a conversa é do setor (04, 10.1)', () => {
   it('a conversa sem setor está na triagem: só Gestão e Atendimento e o Administrador', async () => {
     const semSetor = { id: 'cv-triagem', setor_id: null, cliente_id: null } as never
     const le = async (u: string) => {
-      const [perfil] = await banco().begin(async (tx) => {
-        await tx`select set_config('app.escritorio_id', ${ESC}, true)`
-        return [await carregarPerfil(tx as never, u)]
-      })
+      const perfil = await noEscritorio(sqlApi(), { sub: u, escritorio_id: ESC }, (tx) => carregarPerfil(tx, u))
       return podeLerLinha({ ctx: { ator: { tipo: 'pessoa', perfil: perfil! }, origem: 'tela' } }, 'conversa', semSetor)
     }
     expect([await le('u1'), await le('u4'), await le('u7')]).toEqual([true, true, false])

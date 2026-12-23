@@ -1,6 +1,7 @@
-import { classeDaTabela, JANELA_DIAS, nomesTabelas, podeLerLinha, projetarLinha, REGRAS_DE_LEITURA, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { classeDaTabela, JANELA_DIAS, JANELA_FORA_DA_DEMO, nomesTabelas, podeLerLinha, projetarLinha, REGRAS_DE_LEITURA, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { paraJson, type Tx } from '../banco/pg.ts'
+import { config } from '../config.ts'
 import { colunasDe } from './colunas.ts'
 
 /**
@@ -38,6 +39,14 @@ export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promi
   }
 }
 
+/** Fora da demonstração, as tabelas grandes da classe 2 também vão só com o que está aberto ou é recente. */
+function janelaForaDaDemo(tx: Tx, t: NomeTabela) {
+  const j = JANELA_FORA_DA_DEMO[t]
+  if (!j) return tx``
+  const limite = new Date(Date.now() - j.dias * 86_400_000).toISOString()
+  return j.aberta ? tx`and (${tx(j.aberta.campo)} = any(${j.aberta.valores}) or ${tx(j.campo)} >= ${limite})` : tx`and ${tx(j.campo)} >= ${limite}`
+}
+
 interface LinhaConversa {
   id: string
   conversa_anterior_id: string | null
@@ -64,6 +73,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
   const classes = o.classes?.length ? o.classes : ([1, 2] as Classe[])
   const escopo = await escopoDaSessao(tx, sessao)
   const colunas = await colunasDe(tx)
+  const demonstracao = config.demonstracao
   const tabelas: Fotografia['tabelas'] = {}
   const removidas: Fotografia['removidas'] = []
   let versao = o.desde ?? 0
@@ -73,8 +83,8 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
       ? (await tx`with recursive h as (select id, conversa_anterior_id from conversa where versao_linha > ${o.desde} union select a.id, a.conversa_anterior_id from h join conversa a on a.id = h.conversa_anterior_id) select id from h`).map((c) => String(c.id))
       : []
   for (const t of nomesTabelas as NomeTabela[]) {
-    if (!colunas.has(t) || !classes.includes(classeDaTabela(t))) continue
-    const dias = classeDaTabela(t) === 2 ? JANELA_DIAS[t] : undefined
+    if (!colunas.has(t) || !classes.includes(classeDaTabela(t, demonstracao))) continue
+    const dias = classeDaTabela(t, demonstracao) === 2 ? JANELA_DIAS[t] : undefined
     const limite = dias ? new Date(Date.now() - dias * 86_400_000).toISOString() : null
     // A janela vai no SQL (índice por escritório e versão; a tabela inteira nunca sobe).
     const janela =
@@ -82,7 +92,9 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
         ? tx`and (status not in ('concluida', 'cancelada') or atualizado_em >= ${limite})`
         : limite && t === 'cartao_aprovacao'
           ? tx`and (status = 'pendente' or coalesce(decidido_em, atualizado_em) >= ${limite})`
-          : tx``
+          : demonstracao
+            ? tx``
+            : janelaForaDaDemo(tx, t)
     // A conversa transferida leva o histórico ao setor novo, e a que trocou de setor sai de quem não a lê mais.
     const daConversa = !mexidas.length ? tx`` : t === 'conversa' ? tx`or id = any(${mexidas})` : REGRAS_DE_LEITURA[t].equipe === 'conversa' ? tx`or conversa_id = any(${mexidas})` : tx``
     const linhas =

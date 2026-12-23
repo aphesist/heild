@@ -22,8 +22,17 @@ import type { NomeTabela, Registro } from '../modelo/entidades'
 
 export type Classe = 1 | 2 | 3
 
-/** Classe de cada tabela no desenho (ARQUITETURA 6.1). Fora da lista: classe 1. */
-export const CLASSE_DESENHO: Partial<Record<NomeTabela, Classe>> = {
+/**
+ * Classe de cada tabela no desenho (ARQUITETURA 6.1). Toda tabela declara a sua: sem ela o typecheck
+ * falha. É a que vale fora da demonstração; nela, ver `TABELAS_F1`.
+ */
+export const CLASSE_DESENHO: Record<NomeTabela, Classe> = {
+  // 1 · Inteira na sessão: cadastro e configuração
+  escritorio: 1, assinatura: 1, pessoa: 1, identidade: 1, usuario: 1, vinculo_setor: 1, excecao_tela: 1, carteira_cliente: 1, convite: 1, setor: 1,
+  cliente: 1, versao_perfil: 1, obrigacao: 1, lead: 1, integrante: 1, registro_tela: 1, custo_hora: 1, vinculo_extensao: 1, portal_extensao: 1,
+  conector_core: 1, equivalencia_core: 1, duracao_padrao: 1, subinquilino: 1, bpo_configuracao: 1, bpo_perfil: 1, bpo_conexao_erp: 1,
+  bpo_conta_bancaria: 1, bpo_fornecedor: 1, bpo_alcada: 1, bpo_rotina: 1, bpo_convidado: 1, contrato_honorarios: 1, item_contrato: 1,
+  item_tabela_avulsos: 1, conta_bancaria: 1, centro_custo: 1, categoria_gerencial: 1, regra_categorizacao: 1, politica_financeira: 1,
   // 2 · Janela
   tarefa: 2, conversa: 2, cartao_aprovacao: 2, notificacao: 2, item_fila: 2, mensagem_integrante: 2, conversa_interna: 2, participacao: 2,
   sessao_trabalho: 2, item_confirmacao: 2, ausencia: 2, cobranca: 2, parcela: 2, conta_pagar: 2, nota_emitida: 2, servico_avulso: 2,
@@ -31,12 +40,13 @@ export const CLASSE_DESENHO: Partial<Record<NomeTabela, Classe>> = {
   bpo_item_fila: 2, bpo_lote: 2, bpo_conta: 2,
   // 3 · Consulta paginada
   evento: 3, mensagem: 3, mensagem_interna: 3, documento: 3, registro_entrega: 3, lancamento: 3, recebimento: 3,
-  nota_servico_escritorio: 3, bpo_transacao: 3, bpo_entrega: 3, bpo_volume: 3, pulso_portal: 3,
+  nota_servico_escritorio: 3, bpo_transacao: 3, bpo_entrega: 3, bpo_volume: 3, bpo_documento: 3, pulso_portal: 3,
 }
 
 /**
  * As tabelas que a F1 já migrou (ARQUITETURA 7, F1: os repositórios do núcleo). Só nelas a
- * classe do desenho vale agora; as outras ficam na classe 1 de transição até a fase delas.
+ * classe do desenho vale na demonstração; as outras ficam nela na classe 1 de transição até a tela
+ * delas consultar por página. Fora da demonstração vale sempre a do desenho (BE-SYNC).
  */
 export const TABELAS_F1 = new Set<NomeTabela>([
   'escritorio', 'assinatura', 'setor', 'usuario', 'vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite', 'pessoa', 'identidade',
@@ -44,10 +54,23 @@ export const TABELAS_F1 = new Set<NomeTabela>([
   'registro_tela', 'evento',
 ])
 
-export const classeDaTabela = (t: NomeTabela): Classe => (TABELAS_F1.has(t) ? (CLASSE_DESENHO[t] ?? 1) : 1)
+export const classeDaTabela = (t: NomeTabela, demonstracao = true): Classe => (!demonstracao || TABELAS_F1.has(t) ? CLASSE_DESENHO[t] : 1)
 
 /** Janela da classe 2, em dias, para o que já fechou (o aberto vai sempre). */
 export const JANELA_DIAS: Partial<Record<NomeTabela, number>> = { tarefa: 60, cartao_aprovacao: 30 }
+
+/**
+ * Fora da demonstração, a janela das outras tabelas grandes da classe 2 (BE-SYNC). `aberta`: o estado em
+ * que a linha vai sempre, tenha a idade que tiver. As que não estão aqui vão inteiras, ainda filtradas
+ * pela leitura, até a fase delas definir a janela.
+ */
+export const JANELA_FORA_DA_DEMO: Partial<Record<NomeTabela, { dias: number; campo: string; aberta?: { campo: string; valores: string[] } }>> = {
+  conversa: { dias: 60, campo: 'ultima_mensagem_em', aberta: { campo: 'status', valores: ['nova', 'em_atendimento', 'aguardando_cliente', 'aguardando_interno'] } },
+  sessao_trabalho: { dias: 60, campo: 'inicio' },
+  item_confirmacao: { dias: 60, campo: 'inicio', aberta: { campo: 'situacao', valores: ['pendente', 'marcado'] } },
+  notificacao: { dias: 60, campo: 'criado_em' },
+  mensagem_integrante: { dias: 60, campo: 'criado_em' },
+}
 
 type Linha = Registro & Record<string, unknown>
 

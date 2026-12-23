@@ -95,13 +95,21 @@ Agora cada tabela **declara** quem lê, em `app/src/nucleo/permissoes/regras-lei
 | `cartao_aprovacao` das ferramentas do Financeiro | `aprovacao.listar` (toda a equipe) | a aba da ferramenta, ou ser quem decide o cartão | levava o valor no texto |
 | `evento` das ferramentas do Financeiro | setor da linha, carteira, ou nada | a aba da ferramenta | idem |
 | `mensagem_integrante` do time com o Financeiro | nada | qualquer uma das leituras do Financeiro | 09, 10.6 |
-| `mensagem` | nada (não tem setor) | ler a conversa dela; na transferência, as antigas chegam ao setor novo e saem do antigo | 04, 10.1 |
+| `conversa` | setor da linha; sem setor, toda a equipe | setor da linha; sem setor, só Gestão e Atendimento; transferida (`conversa_anterior_id`), o destino lê também as anteriores e a origem não lê a nova | 04, 3.2 e 10.1 |
+| `mensagem` | nada (não tem setor) | ler a conversa dela, inclusive no delta quando ela muda de setor | 04, 10.1 |
 | `lead` | nada (não tem setor) | `lead.listar`, de Gestão e Atendimento | 04, 10.1 |
 | `pulso_portal` | carteira ou nada | a própria pessoa, Gestor, Administrador | 05, 8.1 |
 | `vinculo_extensao`, `ausencia` | nada | a própria pessoa, Gestor, Administrador | 05, 8.1 |
 | `tarefa`, `nota_emitida` sem setor e sem cliente | nada | só o Administrador | padrão fechado |
 
 Para a **pessoa do cliente**: `sessao_trabalho`, `pulso_portal` e `fechamento_timesheet` (que leva o custo-hora) saíam com o cliente dela; agora nunca saem. `lead` e `item_confirmacao` também ficaram fechados.
+
+E do que é dele, só o que é para ele (`projetarParaOCliente`):
+
+- `tarefa`: só o pedido dele e o que se espera dele, com título, situação, prazos e o que falta. A descrição interna, o responsável, o risco e o checklist não saem.
+- `conversa`: sem resumo, etiquetas nem responsável. `bpo_item_fila`: só a compartilhada. `notificacao`: só a dirigida à pessoa.
+- `extras` nunca sai (é onde a tela guarda anotação e ficha), nem a régua e o histórico da cobrança, nem as horas do BPO.
+- Fica para decidir: `escritorio.configuracao`, `integrante` (instruções) e `nota_servico_escritorio.motivo` ainda vão ao cliente; `documento.visivel_ao_cliente` é da BE-E2.
 
 **Campos** que somem da linha (vêm nulos): `bpo_perfil.honorario`, `bpo_volume.extra_valor`, `subinquilino.honorario_mes` e o crédito do SLA fechado, para quem não gere o BPO; `subinquilino.margem`, para quem não é Administrador (09, R8; 10, 5.4). Vale no `sincronizar` e na resposta da escrita.
 
@@ -115,7 +123,7 @@ Para a **pessoa do cliente**: `sessao_trabalho`, `pulso_portal` e `fechamento_ti
 | `vinculo_setor`, `excecao_tela`, `carteira_cliente`, `convite` | toda a equipe | idem |
 | `pessoa`, `identidade`, `registro_tela`, `item_fila`, `mensagem_integrante` (demais) | toda a equipe | |
 | `cliente`, `versao_perfil` | carteira | |
-| `obrigacao`, `conversa` | setor da linha; sem setor, toda a equipe | para a conversa ainda sem setor, o 04 (linha 898) pede só Gestor e atendentes do setor de entrada: fica com a BE-E6 |
+| `obrigacao` | setor da linha; sem setor, toda a equipe | |
 | `documento`, `registro_entrega` | `documento.listar`: só a carteira | documento de folha chega ao Membro do Fiscal com o cliente: a decidir com a BE-E2 |
 | `tarefa`, `nota_emitida` com setor ou cliente | setor da linha ou carteira | |
 | `evento`, `cartao_aprovacao` (demais), `notificacao` | setor ou carteira, `aprovacao.listar`, e o aviso de uma pessoa só para ela | o aviso ao setor leva o texto que tiver |
@@ -133,7 +141,7 @@ Para a **pessoa do cliente**: `sessao_trabalho`, `pulso_portal` e `fechamento_ti
 
 ### Testes
 
-- `servidor/test/sigilo-leitura.test.ts`, 15 casos: o que cada conta recebe, com e sem carteira, por exceção, no delta, na transferência de conversa e na resposta da escrita. Falhava antes da correção.
+- `servidor/test/sigilo-leitura.test.ts`, 20 casos: o que cada conta recebe, com e sem carteira, por exceção, no delta, na transferência de conversa, na resposta da escrita e no app do cliente. Falhava antes da correção.
 - `servidor/test/regras-leitura.test.ts`, 7 casos.
 - `app/scripts/api-tela-ligada.cjs`: o navegador do Colaborador do Fiscal não recebe nada do Financeiro, o de quem tem a exceção dos honorários recebe só os contratos, e as telas abrem.
 - A regra nova foi comparada com a anterior ao refatoramento em 78 mil decisões (conta × linha): nenhuma abriu.
@@ -149,10 +157,70 @@ Para a **pessoa do cliente**: `sessao_trabalho`, `pulso_portal` e `fechamento_ti
 - `aprovacao.decidir` com id inexistente, ou de outro escritório, respondia 200 e criava um cartão já decidido: a chamada caía em `cartoes.decidir`, que cria os cartões simulados da tela. Agora responde `NAO_ENCONTRADO` e nada nasce; só a tela, dizendo que cartão é (`criarSeFaltar`), cria o simulado.
 - Achado no caminho: `cartoes.decidir` por `/v1/operacoes` marcava como aprovado um cartão que **guarda uma ação** (do executor, de execução ou de memória), sem executar e sem conferir `pode_aprovar`. Agora responde `USE_FERRAMENTA_TIPADA`.
 - O status é 422, o de `NAO_ENCONTRADO` em toda a API (`statusDoCodigo`), e não 404. A tentativa recusada fica na trilha com resultado `erro`, como em qualquer ferramenta.
-- Fica: no cartão que **não** guarda ação (os da demonstração), `aprovacao.decidir` não confere `pode_aprovar`.
 - Testes: 4 casos em `servidor/test/aprovacao-executor.test.ts`, que falhavam antes.
 
-## 6. Desvios e propostas (para a coordenação)
+### Quem decide o cartão
+
+Toda decisão confere quem pode (`app/src/nucleo/permissoes/decisao.ts`), guarde o cartão uma ação ou não:
+
+- **Com `pode_aprovar`, vale a lista:** a conta, `administrador` ou `gestor:<setor>`. O nome só vale para a pessoa do cliente, num cartão do cliente dela (o lote do BPO). Nem o Administrador decide por fora da lista.
+- **Sem lista,** vale a autorização no alvo do cartão: papel, setor e carteira. Sem setor e sem cliente, só o Administrador. Quem pediu não decide o próprio pedido.
+- Corrigir ou comentar o cartão segue a mesma regra, mais quem o pediu e quem o decidiu.
+- Exceção, só na demonstração: o cartão simulado que nasce na decisão e não diz o setor continua aceito, porque a tela não manda o setor.
+- `imutabilidade.test.ts` usava o Administrador recusando um lote que é do cliente. Isso agora é negado, e o teste passou a usar um cartão dele.
+- Testes: 7 casos em `aprovacao-executor.test.ts`.
+
+## 6. Escrita: a porta genérica fechada fora da demonstração
+
+`POST /v1/operacoes` só exigia ferramenta tipada nas tabelas da F1. Em qualquer outra, quem tivesse o setor criava e mudava a linha inteira, pela operação de repositório ou pelo comando `linhas`: mensagem com autoria forjada, hora marcada como capturada, contestação reescrita (achados das revisões do #66 e do #67).
+
+**Agora o padrão é fechado.** Fora da demonstração (`HEILD_DEMONSTRACAO=0`), a porta só aceita o que está em `app/src/nucleo/permissoes/regras-escrita.ts`, campo a campo. O resto responde `USE_FERRAMENTA_TIPADA` e nada grava, nem na trilha. O evento escrito pela tela e a tabela da F1 por `linhas` também são recusados. A demonstração continua como está; `HEILD_PORTA_GENERICA_FECHADA=1` fecha nela também, para conferir a tela assim.
+
+**O que fica aceito, e por quê.** Só cadastro sem dinheiro, acesso nem autoria (`bpo_rotina`, os pesos em `bpo_configuracao`, a aparência em `subinquilino`) e método de argumentos fixos, com a regra inteira no repositório. `extras`, situação e `*_por` nunca entram, e um teste segura isso.
+
+**Achados na leitura dos métodos**, todos fechados pela lista. Quem fizer a F6 e a BE-E7A não deve levá-los para a ferramenta tipada:
+
+- `bpo.alcadas.propor` aceita `situacao` de quem chama: a alçada nascia vigente, sem o aceite do sócio.
+- `bpo.contas.capturar` aceita `etapa` e `conferencias`: a conta nascia conferida ou paga.
+- `bpo.lotes.aprovar` usa o nome que vem na chamada: uma pessoa do cliente fazia sozinha a aprovação de duas.
+- `bpo.contas.tirarDoLote`, `bpo.lotes.refazer`, `bpo.lotes.expirar` e `bpo.alcadas.retirar` não conferem o estado.
+- `sessoes.estender` e `fecharAoVivo` não conferem o dono; `sessoes.editarManual` aceita qualquer campo; `sessoes.descartar` não confere que a sessão é da pessoa.
+
+### O que a tela ainda escreve pela porta genérica, por módulo
+
+Sai de `npm run conferir:escrita -- --inventario`, em `app/`. Enquanto a tela não troca, o módulo não grava isso fora da demonstração.
+
+| Módulo | Quem traz a ferramenta | O que para de gravar fora da demonstração | O que continua aceito |
+| --- | --- | --- | --- |
+| ambiente | BE-E6 (conversa), BE-E2 (documento), BE-E4A (nota) | `conversas.atualizar`, `documentos.atualizar`, `documentos.criar`, `notas.atualizar`, `notas.criar` | — |
+| bpo | F6: nenhuma trilha da onda 2 | `bpo.alcadas.propor`, `bpo.alcadas.retirar`, `bpo.bancos.arquivar`, `bpo.bancos.atualizar`, `bpo.bancos.criar`, `bpo.conexoes.atualizar`, `bpo.conexoes.criar`, `bpo.contas.atualizar`, `bpo.contas.capturar`, `bpo.contas.tirarDoLote`, `bpo.convidados.atualizar`, `bpo.convidados.criar`, `bpo.entregas.atualizar`, `bpo.entregas.criar`, `bpo.fila.atualizar`, `bpo.fila.criarPedido`, `bpo.fornecedores.atualizar`, `bpo.fornecedores.criar`, `bpo.lotes.atualizar`, `bpo.lotes.expirar`, `bpo.lotes.montarEEnviar`, `bpo.lotes.refazer`, `bpo.perfis.atualizar`, `bpo.perfis.criar`, `bpo.subinquilinos.arquivar`, `bpo.subinquilinos.criar`, `bpo.transacoes.atualizar`, `bpo.volumes.atualizar`, `bpo.volumes.reverter`, `servicosAvulsos.atualizar`, `servicosAvulsos.criar` | `bpo.configuracao.atualizar`, `bpo.contas.cancelar`, `bpo.contas.clienteConfere`, `bpo.contas.conferir`, `bpo.contas.marcarPaga`, `bpo.fila.completar`, `bpo.fila.passarBola`, `bpo.fila.reatribuir`, `bpo.fila.resolver`, `bpo.rotinas.atualizar`, `bpo.rotinas.criar`, `bpo.rotinas.excluir`, `bpo.rotinas.reordenar`, `bpo.subinquilinos.atualizar` |
+| cliente | F6, com a conta do cliente da BE-E2 | `bpo.alcadas.aceitar`, `bpo.alcadas.recusar`, `bpo.conexoes.atualizar`, `bpo.fila.atualizar`, `bpo.lotes.aprovar`, `bpo.lotes.liberar`, `bpo.lotes.recusar`, `bpo.volumes.atualizar` | — |
+| crm | BE-E2 | `documentos.criar` | — |
+| financeiro | BE-E7B | `aditivos.atualizar`, `aditivos.criar`, `categoriasGerenciais.atualizar`, `categoriasGerenciais.criar`, `cenariosCaixa.criar`, `cenariosCaixa.excluir`, `cenariosCaixa.reverter`, `centrosCusto.atualizar`, `centrosCusto.criar`, `cobrancas.anotar`, `cobrancas.atualizar`, `cobrancas.cancelar`, `cobrancas.criar`, `contasBancarias.atualizar`, `contasBancarias.criar`, `contasPagar.atualizar`, `contasPagar.cancelar`, `contasPagar.criar`, `contratosHonorarios.aditar`, `contratosHonorarios.atualizar`, `contratosHonorarios.criar`, `despesasAdiantadas.atualizar`, `despesasAdiantadas.criar`, `fechamentos.atualizar`, `fechamentos.fechar`, `fechamentos.reabrir`, `itensContrato.criar`, `lancamentos.ajustar`, `lancamentos.atualizar`, `lancamentos.criar`, `lotesFaturamento.atualizar`, `lotesFaturamento.criar`, `notasEscritorio.atualizar`, `notasEscritorio.criar`, `parcelas.atualizar`, `parcelas.criar`, `politicasFinanceiras.atualizar`, `recebimentos.atualizar`, `recebimentos.criar`, `regrasCategorizacao.atualizar`, `regrasCategorizacao.criar`, `regrasCategorizacao.excluir`, `servicosAvulsos.atualizar`, `servicosAvulsos.criar`, `tabelaAvulsos.atualizar`, `tabelaAvulsos.criar`, `tabelaAvulsos.excluir`, `tabelaAvulsos.reverter` | — |
+| painel | BE-E6 | `conversas.atualizar` | — |
+| tarefas | BE-E2 | `documentos.atualizar`, `documentos.criar` | — |
+| timesheet | BE-E7A | `ausencias.arquivar`, `ausencias.criar`, `ausencias.desarquivar`, `conectoresCore.atualizar`, `conectoresCore.criar`, `custosHora.criar`, `duracoesPadrao.atualizar`, `equivalencias.atualizar`, `itensConfirmacao.atribuir`, `itensConfirmacao.criar`, `portaisExtensao.atualizar`, `portaisExtensao.criar`, `pulsos.atualizar`, `pulsos.criar`, `sessoes.abrirAoVivo`, `sessoes.atualizar`, `sessoes.criar`, `sessoes.descartar`, `sessoes.editarManual`, `sessoes.estender`, `sessoes.fecharAoVivo`, `sessoes.reconstruir`, `sessoes.revisarAnomalia`, `vinculosExtensao.atualizar`, `vinculosExtensao.criar` | `itensConfirmacao.confirmar`, `itensConfirmacao.confirmarLote`, `itensConfirmacao.descartar`, `itensConfirmacao.marcar`, `sessoes.confirmar`, `sessoes.contestar`, `sessoes.corrigir`, `sessoes.decidirContestacao`, `sessoes.duplicarManual`, `sessoes.lancarManual`, `sessoes.pararCronometro` |
+
+Os objetos de operação do BPO (S08b) seguem a mesma regra: `filaOperacao` inteiro; `conciliacaoOperacao` menos `importarExtrato`; `fechamentoOperacao` menos `gravarRascunho`; `documentosBpo` menos `receber` (e o `criar` e o `atualizar` genéricos).
+
+As **16 transações diretas** (comando `linhas`) também param fora da demonstração: 8 em `ambiente/loja.tsx`, 6 no BPO, 1 no Financeiro e 1 no Timesheet. Quase todas são o motor da demonstração. A exceção é `loja.registrar`, a "atividade registrada" da tela, que precisa de ferramenta ou some: o evento já vem da ferramenta que fez a mudança.
+
+### Classe na sincronização
+
+Toda tabela declara a classe em `CLASSE_DESENHO` (sem ela o typecheck falha). Fora da demonstração vale a do desenho: `mensagem`, `pulso_portal`, `documento`, `lancamento` e as outras da classe 3 não vão na sincronização, e `conversa`, `sessao_trabalho`, `item_confirmacao`, `notificacao` e `mensagem_integrante` vão com o que está aberto e os últimos 60 dias (proposta). Na demonstração, as que a tela ainda não consulta por página seguem inteiras: quando a tela trocar, a tabela entra em `TABELAS_F1`.
+
+### Tabela nova: três linhas
+
+1. Leitura em `regras-leitura.ts`. 2. Escrita em `regras-escrita.ts`, quase sempre `so('a ferramenta dela')`. 3. Classe em `CLASSE_DESENHO`. A que só o servidor usa vai em `TABELAS_DO_SERVIDOR` e mais nada: não sincroniza e a porta genérica não a conhece.
+
+Testes: `servidor/test/porta-generica.test.ts`, 10 casos. Um percorre todas as tabelas do banco e do modelo, outro traz a lista exata das operações aceitas, outro repete os ataques das revisões.
+
+### O que fica
+
+- `cartao.criar` (F1) ainda aceita `pode_aprovar` e `pedido_por_*` de quem chama. O cartão criado assim não executa nada, porque o que executa leva o hash que só o executor grava. Proposta: fora da demonstração, o servidor preencher os dois.
+- `HEILD_DEMONSTRACAO` vale `1` quando não está definida. Proposta: quando houver `HEILD_SUPABASE_URL`, exigir o valor escrito.
+
+## 7. Desvios e propostas (para a coordenação)
 
 1. **`usar_modelo: false` na prévia.** A prévia das suposições roda a cada pausa de digitação e a API sobe com o fornecedor de demonstração, que não tem resposta para ela: a tela pede só as regras. O pedido em si não manda o campo. Proposta: a API decide pelo ambiente e a tela deixa de mandar.
 2. **Cartão corrigível.** `cartao.atualizar` passou a aceitar `argumentos`, `comentario` e `extras` (a fase 6 do `wireframe` corrige no próprio cartão). A regra do repositório segura o resto: cartão do executor, do motor, de memória ou já decidido não muda por ali.
@@ -166,9 +234,11 @@ Para a **pessoa do cliente**: `sessao_trabalho`, `pulso_portal` e `fechamento_ti
 - `servidor/contratos/*`: regenerados pelo script.
 - `servidor/test/aprovacao-executor.test.ts`: um teste a mais, da regra do desvio 2.
 - `servidor/src/executor/sincronizar.ts` e `executor.ts`: a linha sai sem o campo que a conta não pode ver; o escopo da sessão traz as conversas que ela lê.
-- `servidor/src/app.ts`: o cartão que guarda uma ação só se decide pela ferramenta.
+- `servidor/src/app.ts`: o cartão que guarda uma ação só se decide pela ferramenta; a porta genérica confere a declaração.
+- `servidor/src/executor/porta-generica.ts` (novo), `linhas.ts` e `config.ts`: a porta fechada.
+- `servidor/src/executor/executor.ts`: só liga a conversa anterior quem a lê.
 - `servidor/src/fluxo.ts`: conversa nova ou transferida refaz o escopo de quem está conectado.
 - `pacotes/dominio/src/leitura.ts`: reexporta a declaração.
-- `servidor/test/sigilo-leitura.test.ts` e `regras-leitura.test.ts`: os testes da seção 5.
+- `servidor/test/sigilo-leitura.test.ts`, `regras-leitura.test.ts` e `porta-generica.test.ts`: os testes das seções 5 e 6.
 - `package.json` da raiz: os arquivos novos no `lint`.
 

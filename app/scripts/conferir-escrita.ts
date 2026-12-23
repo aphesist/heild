@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url'
 import { parseAst } from 'vite'
 import { camposEditaveis, METODOS_GENERICOS, traduzirOperacao } from '../src/nucleo/banco/traducao'
 import { entidadePorRepo } from '../src/nucleo/permissoes/ferramentas-entidade'
+import { REGRAS_DE_ESCRITA } from '../src/nucleo/permissoes/regras-escrita'
+import { repos, Repositorio } from '../src/nucleo/repositorios'
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src')
 const inventario = process.argv.includes('--inventario')
@@ -44,7 +46,7 @@ const CONHECIDOS: Record<string, string> = {
   'telas/painel/societario/gavetas.tsx tarefas.cliente_id': 'fundir clientes: `cliente.fundir` ainda não religa as tarefas no servidor (BE-SYNC, propostas)',
 }
 /** Métodos de repositório que só leem. */
-const LEITURA = /^(listar|obter|ler|de|do|da|por|contar|existe|buscar|vigente|proposta|historico|atual|sobrepostas|valor|tem|pode|resumo)(?=[A-Z]|$)/
+const LEITURA = /^(listar|motivoNao|conferencias|obter|ler|de|do|da|por|contar|existe|buscar|vigente|proposta|historico|atual|sobrepostas|valor|tem|pode|resumo)(?=[A-Z]|$)/
 
 interface No {
   type: string
@@ -143,10 +145,20 @@ for (const [a, x] of Object.entries(DIRETAS)) if ((diretas.get(a) ?? 0) < x.veze
 
 for (const c of Object.keys(CONHECIDOS)) if (!usados.has(c)) problemas.push(`app/src/${c}: está em CONHECIDOS e não aparece mais; tire da lista`)
 
+/** A operação ainda passa pela porta genérica fora da demonstração (`regras-escrita.ts`)? */
+function passaFora(operacao: string): boolean {
+  const partes = operacao.split('.')
+  const metodo = partes.pop()!
+  const repo = partes.reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], repos)
+  const regra = repo instanceof Repositorio ? REGRAS_DE_ESCRITA[repo.tabela as keyof typeof REGRAS_DE_ESCRITA] : undefined
+  if (metodo === 'criar' || metodo === 'atualizar') return !!regra?.[metodo]
+  return !!(regra?.metodos?.includes(metodo) || (regra?.outras as string[] | undefined)?.includes(metodo))
+}
+
 if (inventario) {
-  console.log('| Módulo | Tipadas (F1) | Operações por /v1/operacoes | Diretas | Serviços simulados | Roteiros |\n| --- | --- | --- | --- | --- | --- |')
+  console.log('| Módulo | Tipadas (F1) | Só na demonstração: falta ferramenta tipada | Aceitas também fora dela | Diretas | Serviços simulados | Roteiros |\n| --- | --- | --- | --- | --- | --- | --- |')
   const lista = (s: Set<string>) => [...s].sort().map((x) => `\`${x}\``).join(', ') || '—'
-  for (const [nome, m] of [...modulos].sort(([a], [b]) => a.localeCompare(b))) if (m.tipadas || m.operacoes.size || m.diretas || m.servicos.size || m.roteiros.size) console.log(`| ${nome} | ${m.tipadas} | ${lista(m.operacoes)} | ${m.diretas || '—'} | ${lista(m.servicos)} | ${lista(m.roteiros)} |`)
+  for (const [nome, m] of [...modulos].sort(([a], [b]) => a.localeCompare(b))) if (m.tipadas || m.operacoes.size || m.diretas || m.servicos.size || m.roteiros.size) console.log(`| ${nome} | ${m.tipadas} | ${lista(new Set([...m.operacoes].filter((o) => !passaFora(o))))} | ${lista(new Set([...m.operacoes].filter(passaFora)))} | ${m.diretas || '—'} | ${lista(m.servicos)} | ${lista(m.roteiros)} |`)
 }
 problemas.forEach((p) => console.log(`ACUSA ${p}`))
 console.log(`${arquivos.length} arquivos, ${[...modulos.values()].reduce((n, m) => n + m.tipadas, 0)} chamadas tipadas, ${[...diretas.values()].reduce((a, b) => a + b, 0)} transações diretas conhecidas, ${problemas.length} problema(s)`)

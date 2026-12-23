@@ -36,6 +36,11 @@ export const config = {
   mfaPapeis: (env.HEILD_MFA_PAPEIS ?? 'administrador,gestor').split(',').map((x) => x.trim()).filter(Boolean),
   /** Liga login por papel, restaurar demonstração e o cabeçalho de integrante simulado. */
   demonstracao: (env.HEILD_DEMONSTRACAO ?? '1') === '1',
+  /**
+   * Na demonstração a porta genérica (`/v1/operacoes`) aceita toda operação de repositório. Fora dela só o
+   * que `REGRAS_DE_ESCRITA` permite; `1` fecha também na demonstração, para conferir a tela assim.
+   */
+  portaGenericaFechada: env.HEILD_PORTA_GENERICA_FECHADA === '1',
   /** Origens aceitas pelo CORS (o Vite do app). */
   origens: (env.HEILD_ORIGENS ?? 'http://localhost:6100,http://127.0.0.1:6100,http://localhost:5173').split(','),
   logs: env.HEILD_LOGS ?? 'info',
