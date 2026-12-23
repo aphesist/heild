@@ -73,12 +73,16 @@ def _linhas(e):
 
 
 def test_csv_o_lado_pelo_comeco_da_palavra():
-    lados = {"Débito automático": -1, "DEB. AUTOM.": -1, "Debitado": -1, "D": -1, "DB": -1, "Saída de caixa": -1, "Crédito em conta": 1, "CRED": 1, "CR": 1, "Creditado": 1, "Entrada": 1}
+    lados = {"Débito automático": -1, "DEB. AUTOM.": -1, "Debitado": -1, "D": -1, "DB": -1, "Saída de caixa": -1, "Crédito em conta": 1, "CR": 1, "Creditado": 1, "Entrada": 1}
     for tipo, lado in lados.items():
         assert _linhas(ler_csv(f"Data;Histórico;Valor;Tipo\n02/10/2026;x;100,00;{tipo}\n")) == [(lado * 10000, None)], tipo
     # Parecem, e não são: não dizem o lado, e a linha vai para conferência.
     for tipo in ("Debênture", "Credenciadora", "C/C", "Cartão de crédito", "Documento", "Débito/Crédito"):
         assert _linhas(ler_csv(f"Data;Histórico;Valor;Tipo\n02/10/2026;x;100,00;{tipo}\n")) == [(10000, "sem_sinal")], tipo
+    # Na coluna `Tipo`, `Débito` pode ser o cartão da venda. Numa coluna que só fala do lado, é o lado.
+    for tipo in ("Débito", "CRED", "Débito à vista", "Crédito parcelado"):
+        assert _linhas(ler_csv(f"Data;Histórico;Valor;Tipo\n02/10/2026;VENDA;100,00;{tipo}\n"))[0][1] == "sem_sinal", tipo
+    assert _linhas(ler_csv("Data;Histórico;Valor;Natureza\n02/10/2026;x;100,00;Débito\n")) == [(-10000, None)]
 
 
 def test_csv_sinal_escrito_no_valor_e_respeitado():
@@ -168,12 +172,15 @@ def test_fatura_de_cartao_nao_vira_entrada():
 
 def test_o_saldo_prova_o_lado():
     # As colunas de crédito e débito se perdem no texto do PDF: a conta do saldo diz qual era.
-    assert _pdf("01/10/2026 SALDO ANTERIOR 1.500,00", "02/10/2026 PAGTO COBRANCA ENERGISA 150,00 1.350,00", "03/10/2026 CLIENTE X 50,00 1.400,00", "04/10/2026 TARIFA -10,00 1.390,00") == [(-15000, None), (5000, None), (-1000, None)]
+    assert _pdf("01/10/2026 SALDO ANTERIOR 1.500,00", "02/10/2026 COBRANCA ENERGISA 150,00 1.350,00", "03/10/2026 CLIENTE X 50,00 1.400,00", "04/10/2026 TARIFA -10,00 1.390,00") == [(-15000, None), (5000, None), (-1000, None)]
     # Do mais novo ao mais velho, também.
-    e = ler_texto("04/10/2026 TARIFA 10,00 1.390,00\n03/10/2026 CLIENTE X 50,00 1.400,00\n02/10/2026 PAGTO 150,00 1.350,00\n01/10/2026 SALDO ANTERIOR 1.500,00\n")
+    e = ler_texto("04/10/2026 PIX ENVIADO 10,00 1.390,00\n03/10/2026 PIX RECEBIDO 50,00 1.400,00\n02/10/2026 PAGTO 150,00 1.350,00\n01/10/2026 SALDO ANTERIOR 1.500,00\n")
     assert _linhas(e) == [(-1000, None), (5000, None), (-15000, None)] and e["saldo_final_centavos"] == 139000
     # Sem o saldo de antes, a primeira linha não tem prova.
-    assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 PIX RECEBIDO X 50,00 1.400,00") == [(15000, "sem_sinal"), (5000, None)]
+    assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 PIX RECEBIDO 50,00 1.400,00", "03/10/2026 TED ENVIADA 10,00 1.390,00") == [(15000, "sem_sinal"), (5000, None), (-1000, None)]
+    # Uma testemunha só, ou só o começo da frase, não prova.
+    for a, b in (("PIX RECEBIDO", "X"), ("X", "TED ENVIADA"), ("PIX RECEBIDO ANA", "TED ENVIADA"), ("PIX ENVIADO POR CLIENTE", "TED RECEBIDA")):
+        assert [x[1] for x in _pdf("01/10/2026 SALDO ANTERIOR 1.000,00", f"02/10/2026 {a} 150,00 1.150,00", f"03/10/2026 {b} 50,00 1.100,00")] == ["sem_sinal"] * 2, (a, b)
     # E, se nenhuma linha confirma que o saldo sem sinal é positivo, a conta podia ser negativa: ninguém tem prova.
     assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 X 50,00 1.400,00") == [(15000, "sem_sinal"), (5000, "sem_sinal")]
     # Um saldo por dia: um lançamento sem lado se descobre; dois, não.
@@ -186,10 +193,14 @@ def test_o_saldo_prova_o_lado():
     # Um dia só, sem saldo anterior: aqui a conta fecha, por acaso, na ordem errada (o certo é +30,00).
     assert _linhas(ler_csv("Data;Histórico;Valor;Saldo\n01/10/2026;a;20,00;160,00\n01/10/2026;b;-10,00;\n01/10/2026;c;30,00;\n01/10/2026;Saldo em conta;;120,00\n")) == [(2000, "sem_sinal"), (-1000, None), (3000, "sem_sinal")]
     # A conta fechada vale mais que a descrição e que os dois jeitos de escrever o débito.
-    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "02/10/2026 PIX RECEBIDO -10,00 90,00") == [(-1000, None)]
+    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "02/10/2026 PAGTO DE CLIENTE 10,00 C 110,00") == [(1000, None)]
+    # Menos a expressão fechada: o PIX recebido que sai é para uma pessoa olhar.
+    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "02/10/2026 PIX RECEBIDO -10,00 90,00") == [(-1000, "sinal_contraditorio")]
     assert _linhas(ler_csv("Data;Histórico;Crédito;Débito;Saldo\n01/10/2026;Saldo anterior;;;100,00\n02/10/2026;a;;150,00;-50,00\n03/10/2026;b;;-50,00;0,00\n")) == [(-15000, None), (5000, None)]
     # O saldo bloqueado não é o da conta.
-    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "01/10/2026 SALDO BLOQUEADO 40,00", "02/10/2026 TARIFA 10,00 90,00") == [(-1000, None)]
+    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "01/10/2026 SALDO BLOQUEADO 0,00", "02/10/2026 X 10,00 D 90,00") == [(-1000, None)]
+    # No meio do extrato, o que não é zero deixa lacuna: o nome não prova que não era lançamento.
+    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00 C", "01/10/2026 SALDO BLOQUEADO 0,00", "02/10/2026 X 10,00 90,00 C", "03/10/2026 SALDO BLOQUEADO 40,00", "03/10/2026 Y 10,00 80,00 C") == [(-1000, None), (1000, "sem_sinal")]
 
 
 def test_linha_de_saldo_escrita_de_outro_jeito():
@@ -370,6 +381,11 @@ def test_extrato_nao_e_descartado_calado(tmp_path):
     _, r, _ = ler(tmp_path, b"OFXHEADER:100\n\n<OFX></OFX>", "application/x-ofx", "ofx")
     assert any("nenhum lançamento foi lido" in a for a in r["avisos"])
     # A folha com datas de admissão continua folha.
+    _, r, _ = ler(tmp_path, ex.pdf([*curto[:3], "05/10/2026 FOLHA DE PAGAMENTO 100,00 D", "06/10/2026 PIX RECEBIDO ANA 50,00 C", "07/10/2026 X 5,00 D"]), "application/pdf")
+    # O extrato do banco com a linha da folha continua extrato; o relatório de pessoal continua folha, e avisa.
+    assert r["tipo"] == "extrato" and len(r["extrato"]["lancamentos"]) == 3
+    _, r, _ = ler(tmp_path, ex.pdf(["Extrato mensal", "Folha de pagamento", "Empregado ANA admissao", "05/03/2020 A 1,00", "06/03/2020 B 2,00", "07/03/2020 C 3,00"]), "application/pdf")
+    assert r["tipo"] == "folha" and r["extrato"] is None and "como um extrato" in r["avisos"][0]
     _, r, _ = ler(tmp_path, ex.pdf(["Folha de pagamento", "05/03/2020 ANA 2.500,00", "06/03/2020 BIA 2.500,00", "07/03/2020 CAIO 2.500,00"]), "application/pdf")
     assert r["tipo"] == "folha" and r["confianca"] >= 0.8 and r["extrato"] is None and r["avisos"] == []
 

@@ -19,7 +19,7 @@ import { TipoDocumentoEsquema } from '../regras.ts'
  */
 const Data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 /** Por que uma pessoa precisa conferir o lançamento: o arquivo não deixa claro o sinal ou o valor, e o leitor não adivinha. */
-export const ConferirEsquema = z.enum(['sem_sinal', 'sinal_contraditorio', 'credito_e_debito', 'mais_de_um_valor', 'outra_moeda', 'saldo_nao_fecha', 'parece_saldo', 'data_incerta'])
+export const ConferirEsquema = z.enum(['sem_sinal', 'sinal_contraditorio', 'credito_e_debito', 'mais_de_um_valor', 'outra_moeda', 'saldo_nao_fecha', 'parece_saldo', 'data_incerta', 'leitura_incerta'])
 export const LancamentoEsquema = z.object({ data: Data, descricao: z.string().max(600), valor_centavos: z.number().int(), id: z.string().max(200).nullable(), conferir: ConferirEsquema.nullable() })
 export const LeituraEsquema = z.object({
   versao: z.literal(1),

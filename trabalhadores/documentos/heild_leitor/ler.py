@@ -15,6 +15,11 @@ PIXELS = 40_000_000
 MINIATURA = (400, 566)
 
 
+# O extrato que o banco emite, e as palavras que só o papel de pessoal tem. `Extrato mensal` é relatório de folha.
+DO_BANCO = re.compile(r"\bextrato (?:de |da |do )?(?:conta|bancario|consolidado|c/c)|\bextrato\b(?=.*\bag(?:encia|\.))(?=.*\b(?:conta|c/c)\b)", re.S)
+DE_PESSOAL = re.compile(r"\b(?:matricula|admissao|cbo|proventos|empregados?|funcionarios?|colaborador(?:es)?|salario[- ]base|liquido a receber|fgts do mes|faixa irrf)\b")
+
+
 class NaoLeu(Exception):
     pass
 
@@ -175,18 +180,23 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
     if tipo == "application/pdf":
         texto, origem, paginas, lidas, mini = _pdf(entrada, pasta, avisos)
         campos, tipo_doc, confianca = extrair(texto)
-        # O holerite e a folha têm linhas com data e valor, e não são extrato.
-        if tipo_doc not in ("holerite", "folha"):
-            lido = ler_texto(texto)
-            linhas = lido["com_data"] if lido else 0
-            # O título diz extrato: uma linha de DARF ou de recibo no meio não muda o que o papel é.
-            titulo = re.search(r"\bextrato\b", simples(texto[:1500]))
-            # Duas linhas soltas com data e valor não fazem um extrato.
-            if tipo_doc == "extrato" or (linhas and titulo) or (tipo_doc is None and linhas >= 3):
-                extrato = lido
-            elif linhas >= 3:
-                confianca = min(confianca, 0.5)
-                avisos.append(f"O arquivo tem {linhas} linhas com data e valor, como um extrato, mas parece ser outro documento: confira o tipo")
+        lido = ler_texto(texto, imagem=origem == "ocr")
+        linhas = lido["com_data"] if lido else 0
+        topo = simples(texto[:1500])
+        # O extrato do banco que paga a folha diz "folha de pagamento" numa linha, e isso não o torna uma folha.
+        if tipo_doc == "folha" and linhas >= 3 and DO_BANCO.search(topo) and not DE_PESSOAL.search(simples(texto)):
+            tipo_doc = "extrato"
+        # O título diz extrato: uma linha de DARF ou de recibo no meio não muda o que o papel é.
+        titulo = re.search(r"\bextrato\b", topo)
+        # O holerite e a folha têm linhas com data e valor, e não são extrato. Duas linhas soltas também não fazem um.
+        if tipo_doc not in ("holerite", "folha") and (tipo_doc == "extrato" or (linhas and titulo) or (tipo_doc is None and linhas >= 3)):
+            extrato = lido
+        elif linhas >= 3 and (tipo_doc not in ("holerite", "folha") or titulo or re.search(r"\bsaldo (?:anterior|do dia)\b", simples(texto))):
+            confianca = min(confianca, 0.5) if tipo_doc not in ("holerite", "folha") else confianca
+            avisos.append(f"O arquivo tem {linhas} linhas com data e valor, como um extrato, mas parece ser outro documento: confira o tipo")
+        if extrato and lidas < paginas:
+            # O saldo final é o da última página, que não foi lida.
+            extrato["saldo_final_centavos"] = None
     elif tipo.startswith("image/"):
         texto, origem, paginas, lidas, mini = _imagem(entrada, pasta, avisos)
         campos, tipo_doc, confianca = extrair(texto)
@@ -205,14 +215,17 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         campos["competencia"] = campos["competencia"] or (meses.pop() if len(meses) == 1 else None)
         campos["valor_centavos"] = campos["valor_conferir"] = None
         conferir = sum(1 for x in extrato["lancamentos"] if x["conferir"])
-        fora = sum(x["linhas"] for x in extrato["descartadas"] if x["motivo"] not in ("saldo", "resumo", "futuro", "outra_conta"))
-        futuros = sum(x["linhas"] for x in extrato["descartadas"] if x["motivo"] == "futuro")
+        por = {x["motivo"]: x["linhas"] for x in extrato["descartadas"]}
+        # `saldo` é a linha que serviu de saldo: foi entendida. Todas as outras são avisadas.
+        fora = sum(n for m, n in por.items() if m not in ("saldo", "resumo", "futuro", "outra_conta"))
         if conferir:
             avisos.append(f"O arquivo não deixa claro o sinal ou o valor de {conferir} lançamentos: confira")
         if fora:
             avisos.append(f"{fora} linhas do extrato com dinheiro ficaram de fora")
-        if futuros:
-            avisos.append(f"{futuros} lançamentos futuros não entraram no extrato")
+        if por.get("resumo"):
+            avisos.append(f"{por['resumo']} linhas com nome de total, saldo ou limite não entraram como lançamento: confira se nenhuma era")
+        if por.get("futuro"):
+            avisos.append(f"{por['futuro']} lançamentos futuros não entraram no extrato")
         if extrato["contas"] > 1:
             avisos.append(f"O arquivo tem {extrato['contas']} contas, e só a primeira foi lida: envie um arquivo por conta")
         if extrato["saldo_sem_sinal"]:

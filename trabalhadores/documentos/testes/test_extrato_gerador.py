@@ -13,8 +13,9 @@ from itertools import product
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path[:0] = [os.path.join(os.path.dirname(__file__), ".."), os.path.dirname(__file__)]
 
+from descricoes import AMBIGUAS, MINHAS_E, MINHAS_S, RESUMOS, REVISOR_E, REVISOR_S, SALDOS
 from heild_leitor.extrato import ler_csv, ler_ofx, ler_texto
 
 SAIDAS = ["PIX ENVIADO", "TARIFA PACOTE", "PAGTO FORNECEDOR", "DARF", "COMPRA CARTAO", "BOLETO", "TED ENVIADA", "ALUGUEL", "CONVENIO", "TRANSF"]
@@ -27,15 +28,19 @@ HOSTIS_E = ["CIELO VENDAS DEBITO", "REDE COMPRAS DEBITO", "PAGTO DE CLIENTE", "P
 # Lançamentos com nome de total, saldo, limite ou rodapé: os que o leitor tem mais chance de jogar fora.
 ARMADILHAS_S = ["LIMITE EXCEDIDO TARIFA", "DEBITOS AUTORIZADOS LUZ", "JUROS CHEQUE ESPECIAL", "ENCARGOS LIMITE", "TOTAL SEGUROS SA", "SAIDAS CAIXA", "TAXAS ADM", "RESUMO CONTAB LTDA", "AGENDAMENTO PIX", "MOVIMENTO LOJA"]
 ARMADILHAS_E = ["LIMITE LIBERADO CONTA", "CREDITOS PIX LOJA", "JUROS S/ APLICACAO", "SDO TRANSFERIDO POUP", "TAXA DEVOLVIDA", "TOTALPASS ESTORNO", "ENTRADA VENDA", "CET DEVOLUCAO", "PROXIMO MES CREDITO", "DISPONIVEL RESGATE"]
-VOCABULARIOS = {"armadilha": (ARMADILHAS_S, ARMADILHAS_E), "claro": (SAIDAS, ENTRADAS), "hostil": (HOSTIS_S, HOSTIS_E), "misto": (SAIDAS + HOSTIS_S, ENTRADAS + HOSTIS_E)}
+VOCABULARIOS = {"revisor": (REVISOR_S + AMBIGUAS, REVISOR_E + AMBIGUAS), "escrito": (MINHAS_S, MINHAS_E), "tudo": (REVISOR_S + AMBIGUAS + MINHAS_S + SAIDAS, REVISOR_E + AMBIGUAS + MINHAS_E + ENTRADAS), "armadilha": (ARMADILHAS_S, ARMADILHAS_E), "claro": (SAIDAS, ENTRADAS), "hostil": (HOSTIS_S, HOSTIS_E), "misto": (SAIDAS + HOSTIS_S, ENTRADAS + HOSTIS_E)}
 CONTAS = {"positiva": 5_000_000, "negativa": -9_000_000, "cruza": 20_000}
 SEMENTES = range(4)
 
 
-def razao(conta: str, semente: int, n: int = 80, vocabulario: str = "claro"):
-    """`(saldo de antes, [(dia, descrição, valor, saldo)])`. A descrição é única: é por ela que se confere."""
+def razao(conta: str, semente: int, n: int = 80, vocabulario: str = "claro", redondo: bool = False, resumos: float = 0.0):
+    """
+    `(saldo de antes, [(dia, descrição, valor, saldo)])`. As descrições se repetem, como no banco: nenhum sufixo as
+    distingue. `redondo`: valores redondos, para a conta poder fechar por acaso. `resumos`: a parte dos
+    lançamentos cuja descrição inteira é nome de total, saldo ou limite.
+    """
     r = random.Random(f"{conta}-{semente}")
-    saldo = inicial = CONTAS[conta] + r.randint(-9_999, 9_999)
+    saldo = inicial = CONTAS[conta] + (r.randint(-9, 9) * 1_000 if redondo else r.randint(-9_999, 9_999))
     dia, ls, (saidas, entradas) = 1, [], VOCABULARIOS[vocabulario]
     for i in range(n):
         dia = min(28, dia + (r.random() < 0.35))
@@ -43,10 +48,11 @@ def razao(conta: str, semente: int, n: int = 80, vocabulario: str = "claro"):
         if conta == "cruza" and abs(saldo) > 80_000:
             lado = -1 if saldo > 0 else 1
         # Valores que se repetem, para que a ordem trocada também possa fechar.
-        valor = lado * (r.choice([1_000, 5_000, 15_000]) if r.random() < 0.3 else r.randint(100, 60_000))
+        valor = lado * (r.choice([1_000, 2_000, 5_000, 10_000, 20_000]) if redondo else r.choice([1_000, 5_000, 15_000]) if r.random() < 0.3 else r.randint(100, 60_000))
         saldo += valor
-        nome = "".join(r.choice("BCFGHJKLMNPQRSTVWXZ") for _ in range(4)) + chr(65 + i // 26) + chr(65 + i % 26)
-        ls.append((dia, f"{r.choice(entradas if lado > 0 else saidas)} {nome}", valor, saldo))
+        # O último não: sem saldo ao lado, no fim do arquivo, ele não se distingue do rodapé (limite declarado).
+        de_resumo = r.random() < resumos and i < n - 1
+        ls.append((dia, r.choice(RESUMOS if de_resumo else entradas if lado > 0 else saidas), valor, saldo))
     if conta != "cruza":
         assert all((s > 0) == (inicial > 0) for *_, s in ls)
     return inicial, ls
@@ -69,35 +75,41 @@ def ordenar(ls: list, ordem: str) -> list:
     return [x for d in sorted({x[0] for x in ls}, reverse=True) for x in ls if x[0] == d]
 
 
-def conferir(e: dict, ls: list, prefixo: str = "10", armadilha: bool = False) -> int:
-    """As três regras. Devolve quantas linhas saíram marcadas."""
-    certo = {d: (f"2026-{prefixo}-{dia:02d}", v) for dia, d, v, _ in ls}
-    lidas = [x["descricao"] for x in e["lancamentos"]]
-    assert not [d for d, n in Counter(lidas).items() if n > 1 or d not in certo], "lançamento inventado ou repetido"
-    errados = [(x, certo[x["descricao"]]) for x in e["lancamentos"] if not x["conferir"] and (x["data"], x["valor_centavos"]) != certo[x["descricao"]]]
-    assert not errados, f"{len(errados)} de {len(ls)} errados sem marca: {errados[:3]}"
-    assert all(abs(x["valor_centavos"]) == abs(certo[x["descricao"]][1]) for x in e["lancamentos"])
-    fora = len(ls) - len(lidas)
-    contadas = {m: sum(x["linhas"] for x in e["descartadas"] if (x["motivo"] == "saldo") == m) for m in (True, False)}
-    # Só o vocabulário da armadilha tem lançamento que pode sair contado como saldo.
-    assert fora == contadas[False] or (armadilha and contadas[False] <= fora <= sum(contadas.values())), "linha do razão que sumiu sem ser contada"
+def conferir(e: dict, ls: list, prefixo: str = "10", ruido=()) -> int:
+    """
+    As quatro regras. Devolve quantas linhas saíram marcadas. As descrições se repetem: compara-se o conjunto do
+    que saiu com o do razão. `ruido`: as linhas que estão no arquivo e não no razão, e que só podem sair marcadas.
+    """
+    razao_, nomes = Counter((f"2026-{prefixo}-{dia:02d}", d, v) for dia, d, v, _ in ls), Counter((d, abs(v)) for _, d, v, _ in ls)
+    livres = Counter((x["data"], x["descricao"], x["valor_centavos"]) for x in e["lancamentos"] if not x["conferir"])
+    assert not livres - razao_, f"{sum((livres - razao_).values())} de {len(ls)} errados sem marca: {list(livres - razao_)[:3]}"
+    a_mais = Counter((x["descricao"], abs(x["valor_centavos"])) for x in e["lancamentos"]) - nomes
+    assert not a_mais - Counter(ruido), f"lançamento inventado ou repetido: {list(a_mais - Counter(ruido))[:3]}"
+    contadas = sum(x["linhas"] for x in e["descartadas"] if x["motivo"] != "saldo")
+    assert len(e["lancamentos"]) + contadas == len(ls) + len(ruido), "linha que sumiu sem ser contada"
     assert e["saldo_final_centavos"] in (None, ls[-1][3]), f"saldo final {e['saldo_final_centavos']}, e o do razão é {ls[-1][3]}"
-    if e["saldo_final_centavos"] is not None and not fora and not any(x["conferir"] for x in e["lancamentos"]):
+    if e["saldo_final_centavos"] is not None and not contadas and not any(x["conferir"] for x in e["lancamentos"]):
         assert ls[0][3] - ls[0][2] + sum(x["valor_centavos"] for x in e["lancamentos"]) == e["saldo_final_centavos"], "a soma não dá o saldo final"
     return sum(1 for x in e["lancamentos"] if x["conferir"])
 
 
-def pdf(inicial, ls, valor, saldo, onde, ordem, datas, abre=True) -> str:
-    """`onde`: o saldo em cada linha, só no fim do dia, numa linha própria, ou em lugar nenhum."""
-    corpo, ultimo = [], {x[0]: x[1] for x in ls}
-    for dia, d, v, s in ordenar(ls, ordem):
-        fim = ultimo[dia] == d
+def pdf(inicial, ls, valor, saldo, onde, ordem, datas, abre=True, ruido=(), rodape=()) -> str:
+    """
+    `onde`: o saldo em cada linha, só no fim do dia, numa linha própria, ou em lugar nenhum. `ruido`: linhas
+    `(posição, descrição, centavos)` com data e um valor só, no meio, que não são do razão.
+    """
+    corpo, ultimo, soltas = [], {x[0]: id(x) for x in ls}, {p: (d, c) for p, d, c in ruido}
+    for i, x in enumerate(ordenar(ls, ordem)):
+        dia, d, v, s = x
+        if i in soltas and datas != "primeira":
+            corpo.append((dia, f"{soltas[i][0]} {br(soltas[i][1])}"))
+        fim = ultimo[dia] == id(x)
         corpo.append((dia, f"{d} {escrito(v, valor)}" + (f" {escrito(s, saldo)}" if onde == "linha" or (onde == "dia" and fim) else "")))
         if onde == "propria" and fim:
             corpo.append((dia, f"SALDO DO DIA {escrito(s, saldo)}"))
     if onde == "propria" and ordem == "novo":
         # Do mais novo ao mais velho, o saldo do dia vem antes dos lançamentos dele.
-        corpo = [corpo[i + 1] if i + 1 < len(corpo) and "SALDO" in corpo[i + 1][1] else corpo[i - 1] if "SALDO" in x[1] else x for i, x in enumerate(corpo)]
+        corpo = [corpo[i + 1] if i + 1 < len(corpo) and corpo[i + 1][1].startswith("SALDO DO DIA ") else corpo[i - 1] if x[1].startswith("SALDO DO DIA ") else x for i, x in enumerate(corpo)]
     if abre and onde != "nada":
         linha = (1, f"SALDO ANTERIOR {escrito(inicial, saldo)}")
         corpo = [linha, *corpo] if ordem == "antigo" else [*corpo, linha]
@@ -105,7 +117,7 @@ def pdf(inicial, ls, valor, saldo, onde, ordem, datas, abre=True) -> str:
     for dia, x in corpo:
         saida.append(x if datas == "primeira" and dia == anterior else f"{dia:02d}/10/2026 {x}" if datas != "curta" else f"{dia:02d}/10 {x}")
         anterior = dia
-    return "\n".join(saida) + "\n"
+    return "\n".join([*saida, *rodape]) + "\n"
 
 
 @pytest.mark.parametrize("conta", CONTAS)
@@ -119,7 +131,7 @@ def test_pdf(conta, ordem, onde, vocabulario):
         e = ler_texto(texto)
         caso = f"{conta} {ordem} saldo:{onde}/{saldo} valor:{valor} datas:{datas} abre:{abre} semente:{semente}"
         try:
-            marcadas = conferir(e, ls, armadilha=vocabulario == "armadilha")
+            marcadas = conferir(e, ls)
         except AssertionError as erro:
             raise AssertionError(f"{caso}: {erro}") from None
         if datas == "primeira" or vocabulario != "claro":
@@ -172,7 +184,7 @@ def test_csv(conta, ordem, vocabulario):
             saida.append(f"{dia:02d}/10/2026;{d};{meio}" + (f";{escrito(s, saldo)}" if saldo else ""))
         caso = f"{conta} {ordem} {colunas} saldo:{saldo} semente:{semente}"
         try:
-            marcadas = conferir(ler_csv("\n".join(saida)), ls, armadilha=vocabulario == "armadilha")
+            marcadas = conferir(ler_csv("\n".join(saida)), ls)
         except AssertionError as erro:
             raise AssertionError(f"{caso}: {erro}") from None
         if colunas in ("duas", "dc") and ordem != "dias" and vocabulario == "claro":
@@ -207,7 +219,7 @@ def test_fatura_de_cartao(cabecalho, vocabulario):
         sep = ";" if ";" in cabecalho else ","
         num = (lambda c: ("-" if c > 0 else "") + br(c)) if sep == ";" else (lambda c: f"{'-' if c > 0 else ''}{abs(c) / 100:.2f}")
         saida = [cabecalho] + [sep.join([f"2026-10-{dia:02d}", d, "ANA", num(v), "1/1"] if sep == ";" else [f"2026-10-{dia:02d}", d, num(v)]) for dia, d, v, _ in ls]
-        conferir(ler_csv("\n".join(saida)), ls, armadilha=vocabulario == "armadilha")
+        conferir(ler_csv("\n".join(saida)), ls)
 
 
 @pytest.mark.parametrize("conta", CONTAS)
@@ -221,7 +233,9 @@ def test_ofx(conta):
 @pytest.mark.parametrize("rotulo", ["SLD ANTERIOR", "SALD ANT", "SD ANT", "C/C SALDO ANTERIOR", "TRANSPORTE DE SALDO", "VLR DISPONIVEL", "SALDO ANTERIOR", "S A L D O", "SALDO DISPONIVEL", "SDO DO DIA"])
 def test_linha_de_saldo_nao_e_lancamento(rotulo):
     for e in (ler_texto(f"01/10/2026 {rotulo} 850,00 C\n02/10/2026 PIX ENVIADO ANA 50,00 D\n"), ler_csv(f"Data;Histórico;Valor\n01/10/2026;{rotulo};850,00 C\n02/10/2026;PIX ENVIADO ANA;50,00 D\n")):
-        assert [(x["valor_centavos"], x["conferir"]) for x in e["lancamentos"]] == [(-5000, None)] and e["descartadas"][0]["motivo"] == "saldo"
+        assert [(x["valor_centavos"], x["conferir"]) for x in e["lancamentos"]] == [(-5000, None)]
+        # O disponível não é o saldo da conta: conta entre as que não entraram, e a pessoa é avisada.
+        assert e["descartadas"] == [{"motivo": "resumo" if "DISP" in rotulo else "saldo", "linhas": 1, "primeiras": [1 if e["formato"] == "pdf" else 2]}]
 
 
 def test_linha_enorme_nao_trava_e_e_contada():
@@ -282,14 +296,72 @@ def test_meses_negativos_sem_palavra_clara(semente):
 
 
 def test_um_voto_contrario_derruba_a_prova():
-    base = "01/10/2026 SALDO ANTERIOR 1.000,00\n02/10/2026 PIX RECEBIDO ANA 100,00 1.100,00\n03/10/2026 X 50,00 1.050,00\n"
+    base = "01/10/2026 SALDO ANTERIOR 1.000,00\n02/10/2026 PIX RECEBIDO 100,00 1.100,00\n03/10/2026 TED ENVIADA 50,00 1.050,00\n"
     e = ler_texto(base)
     assert [x["conferir"] for x in e["lancamentos"]] == [None, None] and e["saldo_final_centavos"] == 105000
-    e = ler_texto(base + "04/10/2026 BOLETO 10,00 1.060,00\n")
-    assert all(x["conferir"] for x in e["lancamentos"]) and e["saldo_final_centavos"] is None
+    for contra in ("BOLETO", "TAR MANUTENCAO", "ENCARGOS", "PARCELA EMPRESTIMO", "JUROS"):
+        e = ler_texto(base + f"04/10/2026 {contra} 10,00 1.060,00\n")
+        assert all(x["conferir"] for x in e["lancamentos"]) and e["saldo_final_centavos"] is None
     # `crédito` e `débito` na descrição não votam: um pagamento de cartão não derruba o arquivo inteiro.
     e = ler_texto(base + "04/10/2026 PAGTO CARTAO DE CREDITO 10,00 1.040,00\n05/10/2026 CIELO VENDAS DEBITO 30,00 1.070,00\n")
     assert _ls(e) == [("2026-10-02", 10000, None), ("2026-10-03", -5000, None), ("2026-10-04", -1000, None), ("2026-10-05", 3000, None)]
+
+
+@pytest.mark.parametrize("sinal", [1, -1])
+def test_os_totais_do_rodape_provam_o_lado_da_conta(sinal):
+    """Nenhuma testemunha, saldo e valor sem sinal: as somas de débito e de crédito dizem se a conta é negativa."""
+    inicial, ls = razao("positiva" if sinal > 0 else "negativa", 3, vocabulario="escrito")
+    soma = {l: sum(abs(v) for _, _, v, _ in ls if (v > 0) == (l > 0)) for l in (1, -1)}
+    totais = [f"TOTAL DE CREDITOS {br(soma[1])}", f"TOTAL DE DEBITOS {br(soma[-1])}"]
+    for ordem in ("antigo", "novo"):
+        e = ler_texto(pdf(inicial, ls, "nada", "nada", "linha", ordem, "toda", rodape=totais))
+        assert conferir(e, ls, ruido=[("TOTAL DE CREDITOS", soma[1]), ("TOTAL DE DEBITOS", soma[-1])]) < 10 and not {"sem_sinal", "saldo_nao_fecha"} & {x["conferir"] for x in e["lancamentos"]}
+        assert e["saldo_final_centavos"] == ls[-1][3] and not e["saldo_sem_sinal"]
+    # Um total que não bate, ou um só, não prova.
+    for rodape in ([totais[0]], [totais[0], f"TOTAL DE DEBITOS {br(soma[-1] + 1)}"]):
+        assert all(x["conferir"] for x in ler_texto(pdf(inicial, ls, "nada", "nada", "linha", "antigo", "toda", rodape=rodape))["lancamentos"])
+
+
+RUIDO = [d for d in RESUMOS]
+RODAPE = ["Limite do cheque especial 5.000,00", "CET 12,50", "IOF ACUMULADO NO MES 3,20", "SALDO BLOQUEADO 0,00"]
+
+
+def sortear(semente):
+    """Um extrato qualquer, com todas as escolhas do sorteio. Devolve `(caso, texto ou csv, leitor, ls, ruido)`."""
+    r = random.Random(f"tudo-{semente}")
+    conta, voc = r.choice(list(CONTAS)), r.choice(list(VOCABULARIOS))
+    n = r.choice([3, 5, 10, 20, 40])
+    inicial, ls = razao(conta, semente, n, voc, redondo=r.random() < 0.6, resumos=r.choice([0, 0.05, 0.3]))
+    ordem, saldo = r.choice(["antigo", "novo", "dias"]), r.choice(["nada", "menos", "dc"])
+    ruido = [(r.randrange(1, n), r.choice(RUIDO), r.choice([1_000, 5_000, 20_000, r.randint(100, 90_000)])) for _ in range(r.choice([0, 0, 1, 1 + n // 20]))]
+    ruido = list({p: (p, d, c) for p, d, c in ruido}.values())
+    if r.random() < 0.6:
+        valor, onde, datas, abre = r.choice(["nada", "menos", "dc"]), r.choice(["linha", "dia", "propria", "nada"]), r.choice(["toda", "curta", "primeira"]), r.random() < 0.7
+        ruido = [] if datas == "primeira" else ruido
+        rodape = r.choice([[], RODAPE])
+        texto = pdf(inicial, ls, valor, saldo, onde, ordem, datas, abre, ruido, rodape)
+        fora = [(d, c) for _, d, c in ruido] + ([(None, 0)] * 3 if rodape else [])
+        return f"pdf {conta} {voc} n={n} {ordem} saldo:{onde}/{saldo} valor:{valor} datas:{datas} abre:{abre}", texto, ler_texto, ls, fora
+    colunas, tem = r.choice(["valor", "duas", "dc", "sem"]), r.random() < 0.7
+    soltas = {p: (d, c) for p, d, c in ruido}
+    cab = {"valor": "Data;Histórico;Valor", "sem": "Data;Histórico;Valor", "duas": "Data;Histórico;Crédito;Débito", "dc": "Data;Histórico;Valor;D/C"}[colunas]
+    saida = [cab + (";Saldo" if tem else "")]
+    for i, (dia, d, v, s) in enumerate(ordenar(ls, ordem)):
+        if i in soltas and colunas in ("valor", "sem", "dc"):
+            saida.append(f"{dia:02d}/10/2026;{soltas[i][0]};{br(soltas[i][1])}" + ";" * ((colunas == "dc") + tem))
+        meio = {"valor": escrito(v, "menos"), "sem": br(v), "duas": f"{br(v)};" if v > 0 else f";{br(v)}", "dc": f"{br(v)};{'C' if v > 0 else 'D'}"}[colunas]
+        saida.append(f"{dia:02d}/10/2026;{d};{meio}" + (f";{escrito(s, saldo)}" if tem else ""))
+    return f"csv {conta} {voc} n={n} {ordem} {colunas} saldo:{saldo if tem else None}", "\n".join(saida), ler_csv, ls, [(d, c) for _, d, c in ruido] if colunas != "duas" else []
+
+
+def test_sorteio_com_nomes_de_total_no_meio():
+    """Valores redondos, descrições que são só nome de total, saldo ou limite, e linhas que não são do extrato."""
+    for semente in range(4_000):
+        caso, texto, leitor, ls, ruido = sortear(semente)
+        try:
+            conferir(leitor(texto), ls, ruido=ruido)
+        except AssertionError as erro:
+            raise AssertionError(f"semente {semente}: {caso}: {erro}\n{texto}") from None
 
 
 def test_saldo_sem_confirmacao_nao_sai_como_final():
@@ -318,11 +390,9 @@ def test_virada_de_ano_com_data_curta(cabecalho, ordem):
     ls = [(d, x, v, s) for d, x, v, s in ls if d <= 14]
     # Dezembro nos primeiros dias do razão, janeiro nos outros: 15 a 21/12 e 08 a 14/01.
     quando = lambda d: f"{d + 14}/12" if d <= 7 else f"{d:02d}/01"
-    certo = {x: (f"2025-12-{d + 14}" if d <= 7 else f"2026-01-{d:02d}", v) for d, x, v, _ in ls}
+    certo = Counter((f"2025-12-{d + 14}" if d <= 7 else f"2026-01-{d:02d}", x, v) for d, x, v, _ in ls)
     e = ler_texto("\n".join(["BANCO X", "Emitido em 20/01/2026", cabecalho] + [f"{quando(d)} {x} {escrito(v, 'dc')}" for d, x, v, _ in ordenar(ls, ordem)]))
-    assert len(e["lancamentos"]) == len(ls)
-    for x in e["lancamentos"]:
-        assert (x["data"], x["valor_centavos"]) == certo[x["descricao"]] and x["conferir"] is None
+    assert Counter((x["data"], x["descricao"], x["valor_centavos"]) for x in e["lancamentos"]) == certo and not any(x["conferir"] for x in e["lancamentos"])
 
 
 def test_data_curta_sem_periodo_ou_fora_dele_vai_para_conferencia():
@@ -406,8 +476,12 @@ def test_ofx_com_duas_contas_le_a_primeira_e_conta_o_resto():
     assert _ls(e) == [("2026-10-02", -100, None), ("2026-10-02", -200, None)] and (e["conta"], e["contas"], e["saldo_final_centavos"]) == ("111", 2, 1000)
     assert e["descartadas"] == [{"motivo": "outra_conta", "linhas": 1, "primeiras": [3]}]
     # A mesma conta em dois blocos, um por mês: é um extrato só, com o saldo do último.
-    e = ler_ofx(f"<OFX>{conta('111', '10.00', '-1.00')}{conta('111', '8.00', '-2.00')}</OFX>")
-    assert len(e["lancamentos"]) == 2 and (e["contas"], e["saldo_final_centavos"], e["descartadas"]) == (1, 800, [])
+    set_, out = conta('111', '10.00', '-1.00').replace("20261002", "20260902"), conta('111', '8.00', '-2.00')
+    for blocos in (set_ + out, out + set_):
+        e = ler_ofx(f"<OFX>{blocos}</OFX>")
+        assert len(e["lancamentos"]) == 2 and (e["contas"], e["saldo_final_centavos"], e["descartadas"]) == (1, 800, [])
+    # Sem data que diga qual é o mais novo, nenhum dos dois saldos sai.
+    assert ler_ofx(f"<OFX>{out}{conta('111', '9.00', '-3.00')}</OFX>")["saldo_final_centavos"] is None
 
 
 def test_linhas_iguais_nao_se_juntam():
@@ -426,7 +500,9 @@ def test_a_linha_que_parece_rodape_entra_ou_deixa_lacuna():
     dia = "01/10/2026 SALDO ANTERIOR 50,00 D\nTRANSF ANA 50,00 D 100,00 D\n"
     e = ler_texto(dia + "IOF S/ CREDITO 20,00 D 120,00 D\n")
     assert [(x["valor_centavos"], x["conferir"]) for x in e["lancamentos"]] == [(-5000, "data_incerta"), (-2000, "data_incerta")] and e["saldo_final_centavos"] == -12000
-    assert ler_texto(dia + "IOF S/ CREDITO 20,00 D\n")["saldo_final_centavos"] is None
+    # Depois do último saldo e do último lançamento, é rodapé: o saldo final fica, e a linha é contada.
+    e = ler_texto(dia + "IOF S/ CREDITO 20,00 D\n")
+    assert e["saldo_final_centavos"] == -10000 and e["descartadas"][-1] == {"motivo": "data", "linhas": 1, "primeiras": [3]}
     assert ler_texto(dia + "LIMITE DO CHEQUE ESPECIAL 5.000,00\nTOTAL DE DEBITOS 50,00\n")["saldo_final_centavos"] == -10000
     e = ler_texto("01/10/2026 SALDO ANTERIOR 50,00 C\n02/10/2026 IOF ADICIONAL 1,00 D 49,00 C\nIOF S/ CREDITO 20,00\n03/10/2026 ESTORNO DE IOF 10,00 39,00 C\n")
     assert (e["lancamentos"][-1]["descricao"], e["lancamentos"][-1]["conferir"]) == ("ESTORNO DE IOF", "sem_sinal")
@@ -436,3 +512,86 @@ def test_a_linha_que_parece_rodape_entra_ou_deixa_lacuna():
 def test_o_nome_de_total_com_saldo_ao_lado_e_lancamento(descricao):
     for e in (ler_texto(f"01/10/2026 SALDO ANTERIOR 100,00 C\n02/10/2026 {descricao} 20,00 D 80,00 C\n"), ler_csv(f"Data;Histórico;Valor;Saldo\n01/10/2026;SALDO ANTERIOR;;100,00 C\n02/10/2026;{descricao};-20,00;80,00 C\n")):
         assert [(x["descricao"], x["valor_centavos"]) for x in e["lancamentos"]] == [(descricao, -2000)] and e["saldo_final_centavos"] == 8000
+
+
+# --- a sétima leitura
+
+
+@pytest.mark.parametrize("descricao", [d for d in RESUMOS if "24H" not in d] + ["SALDO", "SALDO EM CONTA"])
+def test_nome_inteiro_de_total_com_saldo_ao_lado_e_lancamento(descricao):
+    """Descartada, a linha fazia a vizinha sair com o sinal trocado."""
+    for e in (ler_texto(f"01/10/2026 SALDO ANTERIOR 1.000,00 C\n02/10/2026 {descricao} 200,00 800,00 C\n03/10/2026 Z 100,00 900,00 C\n"),
+              ler_csv(f"Data;Histórico;Valor;Saldo\n01/10/2026;SALDO ANTERIOR;;1.000,00 C\n02/10/2026;{descricao};200,00;800,00 C\n03/10/2026;Z;100,00;900,00 C\n")):
+        assert [(x["descricao"], x["valor_centavos"], x["conferir"]) for x in e["lancamentos"]] == [(descricao, -20000, None), ("Z", 10000, None)] and e["saldo_final_centavos"] == 90000
+    # Sem o saldo ao lado, no meio: fica de fora, contada, e a vizinha não prova.
+    e = ler_texto(f"01/10/2026 SALDO ANTERIOR 1.000,00 C\n02/10/2026 {descricao} 200,00\n03/10/2026 Z 100,00 900,00 C\n")
+    if descricao not in SALDOS:
+        assert [x for x in _ls(e) if x[2] is None] == [] and sum(x["linhas"] for x in e["descartadas"] if x["motivo"] != "saldo") + len(e["lancamentos"]) == 2
+
+
+@pytest.mark.parametrize("descricoes", [("FOLHA", "SISPAG", "TARIFA EXTORNADA", "ALUGUEL"), ("TARIFA ABONADA", "PIX ENVIADO NAO EFETIVADO", "TED ENVIADA RETORNADA", "PIX ENVIADO POR CLIENTE"), ("PIX RECEBIDO CONTESTADO", "PIX RECEBIDO INDEVIDO", "TED RECEBIDA RETORNO", "TARIFA")])
+def test_conta_negativa_sem_sinal_nao_sai_invertida_por_expressao(descricoes):
+    saldo, linhas = 9_000_000, ["01/10/2026 SALDO ANTERIOR 90.000,00"]
+    for i, d in enumerate(descricoes):
+        saldo += (1 if i % 2 else -1) * 10_000 * (i + 1)
+        linhas.append(f"0{i + 2}/10/2026 {d} {br(10_000 * (i + 1))} {br(saldo)}")
+    e = ler_texto("\n".join(linhas))
+    assert len(e["lancamentos"]) == 4 and all(x["conferir"] for x in e["lancamentos"]) and e["saldo_final_centavos"] is None
+
+
+def test_expressao_fechada_contra_o_lado_provado_marca():
+    assert _ls(ler_texto("01/10/2026 SALDO ANTERIOR 100,00 C\n02/10/2026 PIX ENVIADO 200,00 300,00 C\n")) == [("2026-10-02", 20000, "sinal_contraditorio")]
+    e = ler_ofx("<OFX><STMTTRN><DTPOSTED>20261002<TRNAMT>+5.00<MEMO>PIX ENVIADO</STMTTRN><STMTTRN><DTPOSTED>20261002<TRNAMT>+5.00<MEMO>PIX ENVIADO DEVOLVIDO</STMTTRN></OFX>")
+    assert [x["conferir"] for x in e["lancamentos"]] == ["sinal_contraditorio", None]
+
+
+def test_o_futuro_e_so_o_que_passa_do_periodo():
+    # O detalhe do lançamento não abre a parte dos futuros: apagava o resto do extrato.
+    dias = "".join(f"{d:02d}/10/2026 X 1,00 D\n" for d in range(3, 15))
+    for detalhe in ("PAGAMENTO AGENDADO", "Pagamentos agendados"):
+        e = ler_texto(f"Periodo: 01/10/2026 a 31/10/2026\n02/10/2026 BOLETO 9,00 D\n{detalhe}\n{dias}05/11/2026 Y 7,00 D\n")
+        assert len(e["lancamentos"]) == (14 if detalhe.isupper() else 13)
+        # Debaixo do título e com data do período: lida, e uma pessoa confere se já aconteceu.
+        assert all(x["conferir"] == (None if detalhe.isupper() else "leitura_incerta") for x in e["lancamentos"][1:13])
+    assert len(ler_texto(f"02/10/2026 BOLETO 9,00 D\nPAGAMENTO AGENDADO\n{dias}")["lancamentos"]) == 13
+
+
+def test_toda_linha_que_nao_entra_e_contada():
+    for d in ("DISPONIBILIZACAO DE EMPRESTIMO", "SALDO DE SALARIO JOAO", "LIMITE ENGENHARIA LTDA"):
+        assert [x["valor_centavos"] for x in ler_texto(f"02/10/2026 {d} 50.000,00 C\n")["lancamentos"]] == [5_000_000], d
+    base = "01/10/2026 SALDO ANTERIOR 100,00 C\n"
+    for linha in ("02/10/2026 PIX ENVIADO 500 D", "02/10/2026 COMPRA CARTAO", "02/10/2026 X 1.2.3", "02/10/2026 " + "a" * 500 + " 5,00"):
+        e = ler_texto(base + linha + "\n03/10/2026 Y 10,00 90,00 C\n")
+        assert {x["motivo"]: x["primeiras"] for x in e["descartadas"]}.get("formato") == [2] and _ls(e)[-1][2] == "sem_sinal", linha
+    # O período e a hora da emissão não são lançamento.
+    assert ler_texto("01/10/2026 a 31/10/2026 Banco\n05/11/2026 14:30 emitido\n05/11/2026 as 14h30 Pagina 1\n02/10/2026 X 1,00 D\n")["descartadas"] == []
+
+
+def test_o_milhar_partido_por_espaco_vai_para_conferencia():
+    for linha in ("PAGTO FORNECEDOR 1. 234,56 D", "PAGTO FORNECEDOR 1 234,56 D", "PAGTO 12.345 678,90 D"):
+        assert _ls(ler_texto(f"02/10/2026 {linha}\n"))[0][2] == "leitura_incerta", linha
+    # Com a conta fechando, o valor é aquele. A data da compra não é milhar.
+    assert _ls(ler_texto("01/10/2026 SALDO ANTERIOR 100,00 C\n02/10/2026 PARCELA 3 10,00 D 90,00 C\n")) == [("2026-10-02", -1000, None)]
+    assert _ls(ler_texto("02/10/2026 COMPRA CARTAO 05/10 10,00 D\n")) == [("2026-10-02", -1000, None)]
+
+
+def test_o_rodape_nao_tira_o_saldo_final():
+    base = "01/10/2026 SALDO ANTERIOR 100,00 C\n02/10/2026 X 10,00 D 90,00 C\n"
+    for rodape in ("IOF acumulado no mês 3,20", "CET 12,50", "Saldo bloqueado 0,00", "Limite do cheque especial 5.000,00", "31/10/2026 SALDO DISPONIVEL 5.090,00", "TOTAL 10,00 0,00", "TOTAL 500,00 700,00", "Juros acumulados 1,00\nTarifas pagas no mês 2,00"):
+        e = ler_texto(base + rodape + "\n")
+        assert e["saldo_final_centavos"] == 9000 and len(e["lancamentos"]) == 1, rodape
+    # A linha que não se entendeu não é rodapé.
+    assert ler_texto(base + "03/10/2026 Y 3x10,00\n")["saldo_final_centavos"] is None
+
+
+def test_o_que_veio_de_imagem_so_sai_provado_pela_conta():
+    linhas = "02/10/2026 X 10,00 D\n03/10/2026 Y 5,00 C\n"
+    assert [x[2] for x in _ls(ler_texto(linhas, imagem=True))] == ["leitura_incerta"] * 2
+    e = ler_texto("01/10/2026 SALDO ANTERIOR 100,00 C\n02/10/2026 X 10,00 D 90,00 C\n03/10/2026 Y 5,00 C 95,00 C\n", imagem=True)
+    assert [x[2] for x in _ls(e)] == [None, None] and e["saldo_final_centavos"] == 9500
+    assert ler_texto(linhas + "03/10/2026 SALDO 850,00 C\n", imagem=True)["saldo_final_centavos"] is None
+
+
+def test_csv_a_coluna_tipo_nao_diz_o_lado_da_venda():
+    assert _ls(ler_csv("Data;Descrição;Tipo;Valor\n02/10/2026;VENDA;Débito;100,00\n"))[0][2] == "sem_sinal"
+    assert _ls(ler_csv("Data;Descrição;D/C;Valor\n02/10/2026;ALUGUEL;Débito;100,00\n")) == [("2026-10-02", -10000, None)]
