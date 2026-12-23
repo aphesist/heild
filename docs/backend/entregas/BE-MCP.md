@@ -44,7 +44,7 @@ Vem **desligado por escritório**. Nada foi aplicado em nuvem.
 
 Com a conexão **revogada ou vencida**, aprovar é recusado, com ou sem edição: a pessoa só pode recusar, ou deixar o cartão expirar (48 h). Revogar costuma ser reação a uma suspeita, e a proposta de uma conexão suspeita não deve ser aprovada por engano; o custo é refazer o pedido. **Isto revê o item 3 da primeira leitura**, que deixava aprovar com o aviso (decisão da coordenação, 23/12/2026). No vencimento, o cartão não muda sozinho: o motivo aparece ao tentar aprovar.
 
-Na revogação comum, o cartão continua visível e passa a dizer "(conexão revogada em DD/MM/AAAA; peça de novo ao assistente depois de reconectar)", com a data também em `extras.mcp_aberto.conexao_revogada_em`.
+Na revogação comum, o cartão continua visível e a prévia dele ganha uma primeira linha: "Atenção: Conexão revogada em DD/MM/AAAA; peça de novo ao assistente depois de reconectar. Só dá para recusar." O resumo do cartão não muda, porque o gatilho da BE-SYNC o congela. A data também fica em `extras.mcp_aberto.conexao_revogada_em`.
 
 Quando a Heild revoga **por sinal de vazamento** (código ou renovação reusados), as pendentes da conexão são recusadas junto, pelo sistema, com o motivo no cartão e um evento por cartão. A proposta pode não ter vindo do assistente da pessoa. Vale também quando o sinal chega com a conexão já revogada. Cada recusa é isolada: se uma falhar, a revogação e as outras valem, e o evento diz quantas ficaram. Com `recusar_pendentes: true`, quem revoga (a pessoa ou o Administrador) recusa junto todas as daquela conexão, com um evento por cartão e um da recusa em conjunto. Funciona também em conexão já revogada. A pessoa pode revogar todas as suas de uma vez. Proposta e revogação usam a mesma trava: depois de revogar, nenhuma proposta nasce.
 
@@ -252,10 +252,12 @@ Leu o `01950a6`.
 A trava na gravação é a da BE-SYNC (`servidor/src/executor/cartao.ts` e um gatilho). A que este PR tinha saiu. Ficam por cima, porque são só daqui:
 
 - a assinatura (`assinatura.ts`), a conferência de quem decide (`exigirPoderDeQuemDecide`) e as três do motor;
-- a recusa em massa ao revogar uma conexão (`gravarRecusa`): quem revoga pode não estar em `pode_aprovar`, então o servidor grava a recusa, com o autor de verdade no cartão e no evento. Só recusa, nunca aprova;
+- a recusa em massa ao revogar uma conexão (`gravarRecusa`): quem revoga pode não estar em `pode_aprovar`, então o servidor grava a recusa, com o autor de verdade no cartão e no evento. Só recusa, nunca aprova, e passa pela marca `heild.cartao = 'decisao'` que o gatilho exige;
 - as sete tabelas `mcp_*` declaradas em `TABELAS_DO_SERVIDOR`: não vão à sincronização e a porta genérica não as conhece.
 
-Na demonstração, quem decide ainda pode arquivar, reordenar e comentar o próprio cartão, pela regra da BE-SYNC. Nada disso muda o que roda. Fora dela, só o comentário.
+Na demonstração, quem decide ainda pode reordenar e comentar o próprio cartão, pela regra da BE-SYNC. Nada disso muda o que roda. Fora dela, só o comentário.
+
+**Quem pediu não decide o próprio pedido** (regra da BE-SYNC, entre pessoas) não vale para a proposta do MCP: quem decide é a pessoa que autorizou o assistente, e a ação roda com o poder dela. A regra comum isenta o cartão pela marca `extras.mcp_aberto`; aqui a marca é conferida contra a conexão no banco, que precisa ser da mesma pessoa e estar viva. O segundo cartão, quando a ação exige outra pessoa, é comum e segue a regra.
 
 ### Interface para o selo da decisão (BE-E4A, #65)
 
