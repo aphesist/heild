@@ -17,7 +17,10 @@ export interface OrigemDoEnvio {
 export interface ControleDoEnvio {
   /** Passaram pela porta de saída e podem ter chegado, do mais antigo ao mais novo. */
   envios: OrigemDoEnvio[]
-  /** Pedidos de que alguém desistiu antes de sair. Não são donos de nada: quem os aprovou é avisado se algo aparecer. */
+  /**
+   * Os que contam como não saídos pela palavra de alguém: o pedido desistido antes da porta e o que uma pessoa disse
+   * que não chegou. A marca do órgão pode mostrar que era um deles; sem marca, nenhum vira dono sozinho.
+   */
   desistidos: OrigemDoEnvio[]
   /** Quem está com o envio na mão agora, e até quando ele ainda pode estar saindo. */
   posse: { id: string; ate: string | null } | null
@@ -41,7 +44,10 @@ export function controleDe(ef: LinhaEfeito | null | undefined): ControleDoEnvio 
 
 /** O que o conector devolve em `consultar` quando sabe que nada desta chave saiu. `null` não diz isso. */
 export const NAO_SAIU = { nao_saiu: true } as const
+/** A dúvida foi encerrada pela palavra de uma pessoa: solta a chave, mas ninguém sabe se saiu, e os candidatos ficam. */
+export const DADO_COMO_NAO_SAIDO = { nao_saiu: true, sem_prova: true } as const
 export const naoSaiu = (r: Record<string, unknown> | null): boolean => r?.nao_saiu === true
+export const provaQueNaoSaiu = (r: Record<string, unknown> | null): boolean => naoSaiu(r) && r?.sem_prova !== true
 
 /**
  * O conector parou, e o que saiu antes (ou agora) continua sem resposta certa. O efeito fica reservado: só o
@@ -65,24 +71,29 @@ export const semOsDoMotor = (r: Record<string, unknown>, declarados: Record<stri
 /** `de_fora`: o órgão mostra um envio que não é de nenhum pedido da Heild. */
 export type DonoDoEnvio = { dono: OrigemDoEnvio } | { dono: null; de_fora: boolean }
 
+/** Todos os que podem ser o dono do que o órgão mostrar, uma vez cada. */
+export const candidatosDe = (c: Pick<ControleDoEnvio, 'envios' | 'desistidos'>) => c.desistidos.reduce(comEnvio, c.envios)
+
 /**
  * De quem é o que o órgão mostrou, na ordem do que prova mais: o cartão que o conector aponta (`envio`), a
  * marca do conteúdo (`marca`, o hash do arquivo) comparada com o que cada cartão aprovou, e, sem nada disso,
  * haver um candidato só. Na dúvida, ninguém: a entrega não se grava em nome de quem pode não ter enviado.
  */
-export async function donoDoQueChegou(tx: Tx, o: { resposta: Record<string, unknown>; envios: OrigemDoEnvio[]; eu: OrigemDoEnvio; marca?: (argumentos: Record<string, unknown>) => string }): Promise<DonoDoEnvio> {
+export async function donoDoQueChegou(tx: Tx, o: { resposta: Record<string, unknown>; controle: Pick<ControleDoEnvio, 'envios' | 'desistidos'>; eu: OrigemDoEnvio; marca?: (argumentos: Record<string, unknown>) => string }): Promise<DonoDoEnvio> {
+  const todos = candidatosDe(o.controle)
   const envio = o.resposta.envio as { cartao_id?: string | null } | undefined
   if (envio && typeof envio === 'object' && envio.cartao_id !== undefined) {
     if (envio.cartao_id === null) return { dono: null, de_fora: true }
-    const conhecido = [...o.envios, o.eu].find((x) => x.cartao_id === envio.cartao_id)
+    const conhecido = [...todos, o.eu].find((x) => x.cartao_id === envio.cartao_id)
     if (conhecido) return { dono: conhecido }
     const [c] = await tx`select execucao_id, id as cartao_id, argumentos_hash from cartao_aprovacao where id = ${envio.cartao_id} and execucao_id is not null`
     return c ? { dono: origem(c as unknown as OrigemDoEnvio) } : { dono: null, de_fora: false }
   }
   if (typeof o.resposta.marca === 'string' && o.marca) {
-    const cartoes = await tx`select id, coalesce(argumentos_editados, argumentos) as argumentos from cartao_aprovacao where id = any(${o.envios.flatMap((x) => x.cartao_id ?? [])})`
-    const iguais = o.envios.filter((x) => cartoes.some((c) => c.id === x.cartao_id && o.marca!(c.argumentos as Record<string, unknown>) === o.resposta.marca))
+    const cartoes = await tx`select id, coalesce(argumentos_editados, argumentos) as argumentos from cartao_aprovacao where id = any(${todos.flatMap((x) => x.cartao_id ?? [])})`
+    const iguais = todos.filter((x) => cartoes.some((c) => c.id === x.cartao_id && o.marca!(c.argumentos as Record<string, unknown>) === o.resposta.marca))
     return iguais.length === 1 ? { dono: iguais[0]! } : { dono: null, de_fora: iguais.length === 0 }
   }
-  return o.envios.length === 1 ? { dono: o.envios[0]! } : { dono: null, de_fora: false }
+  // Sem marca, o desistido também pode ser o dono: ele tira a certeza, e não a ganha.
+  return todos.length === 1 && o.controle.envios.length === 1 ? { dono: todos[0]! } : { dono: null, de_fora: false }
 }

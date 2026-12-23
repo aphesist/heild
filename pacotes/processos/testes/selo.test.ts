@@ -1,6 +1,6 @@
-import { generateKeyPairSync } from 'node:crypto'
+import { generateKeyPairSync, sign } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { colunasDaDecisao, comEscritorio, naDecisaoDoCartao, seloConfere, type DecisaoDoCartao } from '../src/index.ts'
+import { canonico, colunasDaDecisao, comEscritorio, hashDe, naDecisaoDoCartao, seloConfere, type DecisaoDoCartao } from '../src/index.ts'
 import { documentoEcd, esperar, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 
 /** O selo da decisão no motor: quem decide assina, e nada sai de um cartão que a API não decidiu. */
@@ -38,6 +38,19 @@ describe('selo da decisão', () => {
     expect(seloConfere(c, c.selo, publica)).toBe(true)
     // Em milissegundos no banco: o que se lê é o que foi assinado.
     expect((await admin`select decidido_em = date_trunc('milliseconds', decidido_em) as ms from cartao_aprovacao where id = ${x.cartao_id}`)[0]!.ms).toBe(true)
+  })
+
+  it('o cartão selado antes de haver prazo na decisão continua conferindo', async () => {
+    const x = await comCartao()
+    await h.registro.chamar(x.ctx, 'aprovacao.decidir', { cartao_id: x.cartao_id, decisao: 'aprovar' })
+    const c = await x.decisao()
+    // A mensagem como era, campo a campo: se o selo mudar de forma sem querer, este teste cai.
+    const antiga = canonico({
+      finalidade: 'heild.cartao.decisao.v1', escritorio_id: c.escritorio_id, id: c.id, execucao_id: c.execucao_id, tipo: c.tipo, ferramenta: c.ferramenta,
+      argumentos_hash: c.argumentos_hash, pedido: hashDe(c.argumentos), executa: hashDe(c.argumentos), status: c.status, decidido_por: c.decidido_por,
+      decidido_em: new Date(c.decidido_em!).toISOString(), expira_em: new Date(c.expira_em!).toISOString(),
+    })
+    expect(seloConfere(c, sign(null, Buffer.from(antiga), privada).toString('base64'), publica)).toBe(true)
   })
 
   it('a recusa também é assinada', async () => {

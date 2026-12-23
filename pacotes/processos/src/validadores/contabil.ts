@@ -90,7 +90,8 @@ definirValidador({
   dados: z.object({ entrada: z.object({ cliente_id: z.string(), exercicio: z.string() }) }),
   conferir: async ({ entrada }, { tx, parametro }) => {
     if (!tx) return { ok: false, codigo: 'SEM_BANCO', mensagem: 'Validador precisa do banco.' }
-    const [e] = await tx`select recibo from entrega_obrigacao where cliente_id = ${entrada.cliente_id} and obrigacao = ${parametro ?? 'ECD'} and periodo = ${entrada.exercicio}`
+    const [e] = await tx`select recibo from entrega_obrigacao where cliente_id = ${entrada.cliente_id} and obrigacao = ${parametro ?? 'ECD'} and periodo = ${entrada.exercicio}
+      union all select recibo from entrega_a_confirmar where cliente_id = ${entrada.cliente_id} and obrigacao = ${parametro ?? 'ECD'} and periodo = ${entrada.exercicio} limit 1`
     return e ? { ok: false, codigo: 'JA_ENTREGUE', mensagem: `Já entregue (recibo ${e.recibo}).` } : ok
   },
 })

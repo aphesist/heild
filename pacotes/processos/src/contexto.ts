@@ -1,5 +1,5 @@
 import type { Tx } from './banco.ts'
-import type { Ator, Modulo, Perfil } from './dominio.ts'
+import type { Ator, Decisao, Modulo, Perfil } from './dominio.ts'
 
 /** Origem da chamada, como no evento (5.1), mais `mcp` para o servidor MCP. */
 export type Origem = 'tela' | 'chat' | 'job' | 'evento' | 'mcp'
@@ -25,36 +25,78 @@ export const nomeDoAtor = (a: Ator) =>
   a.tipo === 'pessoa' ? a.perfil.nome : a.tipo === 'integrante' ? (a.nome ?? a.id) : a.tipo === 'pessoa_cliente' ? a.nome : (a.nome ?? 'Sistema')
 export const tipoDoAtor = (a: Ator): 'pessoa' | 'integrante' | 'sistema' => (a.tipo === 'pessoa' ? 'pessoa' : a.tipo === 'integrante' ? 'integrante' : 'sistema')
 
+/** O que dá acesso a uma pessoa, com as datas: o que vale hoje e o que começa ou acaba depois. */
+interface Acesso {
+  hoje: string
+  base: Omit<Perfil, 'vinculos' | 'excecoes' | 'modulos'>
+  vinculos: Vigencia<Perfil['vinculos'][number]>[]
+  excecoes: Vigencia<Perfil['excecoes'][number]>[]
+  modulos: Vigencia<Modulo[]>[]
+}
+/** `ate` é o último dia que vale; `depois`, o primeiro que não vale mais. Datas em `AAAA-MM-DD`, no fuso do banco. */
+interface Vigencia<T> {
+  de: string
+  ate: string | null
+  depois: string | null
+  o: T
+}
+
+async function lerAcesso(tx: Tx, usuario_id: string): Promise<Acesso | null> {
+  const [u] = await tx`select id, nome, papel, situacao, current_date::text as hoje from usuario where id = ${usuario_id} and arquivado_em is null`
+  if (!u || u.situacao !== 'ativo') return null
+  const datas = tx`vigente_de::text as de, vigente_ate::text as ate, (vigente_ate + 1)::text as depois`
+  const [esc] = await tx`select carteira_ligada from escritorio where id = escritorio_atual()`
+  const vinculos = await tx`
+    select s.codigo as setor, v.modo, ${datas} from vinculo_setor v join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
+    where v.usuario_id = ${usuario_id} and v.arquivado_em is null and (v.vigente_ate is null or v.vigente_ate >= current_date)`
+  const excecoes = await tx`
+    select tela_ou_ferramenta as tela, efeito, nivel_max, motivo, ${datas} from excecao_tela
+    where usuario_id = ${usuario_id} and arquivado_em is null and (vigente_ate is null or vigente_ate >= current_date)`
+  const carteira = await tx`select cliente_id from carteira_cliente where usuario_id = ${usuario_id} and arquivado_em is null`
+  const assin = await tx`select modulos, ${datas} from assinatura where dono_tipo = 'escritorio' and arquivado_em is null and (vigente_ate is null or vigente_ate >= current_date)`
+  const v = <T>(l: Record<string, unknown>, o: T): Vigencia<T> => ({ de: l.de as string, ate: l.ate as string | null, depois: l.depois as string | null, o })
+  return {
+    hoje: u.hoje,
+    base: { usuario_id: u.id, nome: u.nome, papel: u.papel, carteira: carteira.map((c) => c.cliente_id as string), carteira_ligada: Boolean(esc?.carteira_ligada) },
+    vinculos: vinculos.map((l) => v(l, { setor: l.setor, modo: l.modo })),
+    excecoes: excecoes.map((l) => v(l, { tela: l.tela, efeito: l.efeito, nivel_max: l.nivel_max ?? undefined, motivo: l.motivo ?? undefined })),
+    modulos: assin.map((l) => v(l, l.modulos as Modulo[])),
+  }
+}
+
+/** O perfil como ele é em `dia`, com o que hoje já está gravado. */
+function perfilEm(a: Acesso, dia: string): Perfil {
+  const nele = <T>(l: Vigencia<T>[]) => l.filter((x) => x.de <= dia && (x.ate === null || x.ate >= dia)).map((x) => x.o)
+  return { ...a.base, vinculos: nele(a.vinculos), excecoes: nele(a.excecoes), modulos: [...new Set(nele(a.modulos).flat())] }
+}
+
 /**
  * Perfil materializado de uma pessoa (Fundações 3.2), lido do banco sob RLS.
  * Interface mínima da B2: a B1 é dona do perfil com cache e invalidação por `conta.*`;
  * quando entregar, este carregador passa a chamar o dela.
  */
 export async function carregarPerfil(tx: Tx, usuario_id: string): Promise<Perfil | null> {
-  const [u] = await tx`select id, nome, papel, situacao from usuario where id = ${usuario_id} and arquivado_em is null`
-  if (!u || u.situacao !== 'ativo') return null
-  const [esc] = await tx`select carteira_ligada from escritorio where id = escritorio_atual()`
-  const vinculos = await tx`
-    select s.codigo as setor, v.modo from vinculo_setor v join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
-    where v.usuario_id = ${usuario_id} and v.arquivado_em is null and v.vigente_de <= current_date and (v.vigente_ate is null or v.vigente_ate >= current_date)`
-  const excecoes = await tx`
-    select tela_ou_ferramenta as tela, efeito, nivel_max, motivo from excecao_tela
-    where usuario_id = ${usuario_id} and arquivado_em is null and vigente_de <= current_date and (vigente_ate is null or vigente_ate >= current_date)`
-  const carteira = await tx`select cliente_id from carteira_cliente where usuario_id = ${usuario_id} and arquivado_em is null`
-  const assin = await tx`
-    select modulos from assinatura where dono_tipo = 'escritorio' and arquivado_em is null and vigente_de <= current_date
-    and (vigente_ate is null or vigente_ate >= current_date)`
-  const modulos = [...new Set(assin.flatMap((a) => a.modulos as Modulo[]))]
-  return {
-    usuario_id: u.id,
-    nome: u.nome,
-    papel: u.papel,
-    vinculos: vinculos.map((v) => ({ setor: v.setor, modo: v.modo })),
-    excecoes: excecoes.map((x) => ({ tela: x.tela, efeito: x.efeito, nivel_max: x.nivel_max ?? undefined, motivo: x.motivo ?? undefined })),
-    carteira: carteira.map((c) => c.cliente_id),
-    carteira_ligada: Boolean(esc?.carteira_ligada),
-    modulos,
-  }
+  const a = await lerAcesso(tx, usuario_id)
+  return a && perfilEm(a, a.hoje)
+}
+
+/** Quem decide espera a perda de acesso que está sendo gravada, e ela espera a decisão (`derrubar_decisoes`, no banco). */
+export const travarAcesso = (tx: Tx, escritorio_id: string) => tx`select pg_advisory_xact_lock_shared(hashtextextended(${`heild.acesso:${escritorio_id}`}, 0))`
+
+/**
+ * Até quando esta pessoa pode isto, pelo que já está gravado: o começo do primeiro dia em que não pode mais. Cada
+ * dia em que algo começa ou acaba passa pela mesma regra de acesso, então vale o caminho que dura mais. Nulo,
+ * nada vence. Quem não pode nem hoje não decide.
+ */
+export async function podeAte(tx: Tx, usuario_id: string, pode: (p: Perfil) => Decisao): Promise<{ hoje: Decisao; ate: Date | null }> {
+  const a = await lerAcesso(tx, usuario_id)
+  const hoje: Decisao = a ? pode(perfilEm(a, a.hoje)) : { permitido: false, motivo: 'A conta não está ativa.' }
+  if (!a || !hoje.permitido) return { hoje, ate: null }
+  const dias = new Set([...a.vinculos, ...a.excecoes, ...a.modulos].flatMap((x: Vigencia<unknown>) => [x.de, x.depois ?? '']).filter((d) => d > a.hoje))
+  const fim = [...dias].sort().find((d) => !pode(perfilEm(a, d)).permitido)
+  if (!fim) return { hoje, ate: null }
+  const [r] = await tx`select ${fim}::date::timestamptz as ate`
+  return { hoje, ate: new Date(r!.ate as string) }
 }
 
 export async function contextoDePessoa(tx: Tx, escritorio_id: string, usuario_id: string, origem: Origem): Promise<ContextoExec> {

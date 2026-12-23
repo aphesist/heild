@@ -171,6 +171,7 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   comparacao_sombra: 'motor: modo sombra',
   competencia_contabil: 'motor: estado da competência',
   entrega_obrigacao: 'motor: entregas das obrigações',
+  entrega_a_confirmar: 'motor: entregas sem autor, lidas por obrigacao.autorias_a_confirmar',
   // Integrantes (B3)
   pedido_assistente: 'lida por assistente.obter, só pelo dono do pedido',
   // Agente do servidor do escritório (BE-E4B)

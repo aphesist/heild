@@ -68,7 +68,7 @@ const ecd: PacoteProcedimento = {
   tipos_documento: ['ecd'],
   aceita_documentos: ['ecd'],
   descricao_roteamento: 'Conferir e transmitir a ECD (escrituração contábil digital) do exercício.',
-  apresentar: (s) => ({ titulo: s.ja_entregue_por ? 'ECD já estava transmitida' : 'ECD transmitida', texto: `A ECD foi transmitida com o recibo ${s.recibo}.`, dados: { recibo: String(s.recibo) } }),
+  apresentar: (s) => ({ titulo: s.entrega_id ? 'ECD transmitida' : 'ECD já estava transmitida', texto: s.entrega_id ? `A ECD foi transmitida com o recibo ${s.recibo}.` : `A ECD deste exercício já está no órgão, com o recibo ${s.recibo}.`, dados: { recibo: String(s.recibo) } }),
   // A decisão do integrante na ECD são as contas que ele aponta antes do cartão.
   decisao: (e) => {
     const ap = e.passos.apontar_atencao as { apontamentos?: { conta_codigo: string }[]; pulado?: boolean } | null

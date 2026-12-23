@@ -1,5 +1,5 @@
 import { Credenciais, REGUA_VENCIMENTO, type OpcoesRede, type UsoDoCofre } from '@heild/cofre'
-import { ErroEnvioEmDuvida, ErroRegra, NAO_SAIU, papelDe, type ChavesDoSelo, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { DADO_COMO_NAO_SAIDO, ErroEnvioEmDuvida, ErroRegra, NAO_SAIU, papelDe, type ChavesDoSelo, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { comEscritorio, ensaiado, FILAS_CONECTORES, traduzirErro, type Dependencias, type Enfileirar } from './base.ts'
 import { chaveDe, executarCaptura, processarPendentes, receberWebhook, type AlvoCaptura } from './captura.ts'
 import { chamar, executarPedido, pedirPerguntas, perguntar } from './chamada.ts'
@@ -179,8 +179,11 @@ export class Conectores {
         try {
           const r = await perguntar(this.d, { escritorio_id: o.escritorio_id, conector, capacidade: metodo, chave })
           if (r) return daResposta(r)
-          // "Não aparece" só é "não saiu" quando nada desta chave ficou em dúvida.
-          return (await emDuvida(o.escritorio_id, metodo, chave)) ? null : NAO_SAIU
+          // "Não aparece" só é "não saiu" quando nada desta chave ficou em dúvida. Dúvida encerrada pela palavra de
+          // uma pessoa também solta a chave, sem provar nada.
+          if (await emDuvida(o.escritorio_id, metodo, chave)) return null
+          const [encerrada] = await comEscritorio(this.d.sql, o.escritorio_id, (tx) => tx`select 1 from conexao_execucao where conector_id = ${conector} and capacidade = ${metodo} and tipo = 'envio' and chave = ${chave} and duvida_encerrada is not null limit 1`)
+          return encerrada ? DADO_COMO_NAO_SAIDO : NAO_SAIU
         } catch (e) {
           return traduzir(e, { escritorio_id: o.escritorio_id, capacidade: metodo, chave })
         }

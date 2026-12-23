@@ -52,7 +52,7 @@ export async function semear(sql: Sql, o: Parameters<typeof semearEscritorio>[1]
 }
 
 /** Um cartão como o motor deixa: de uma execução, com o hash dos argumentos, quem podia decidir e quem decidiu. */
-export async function cartao(sql: Sql, esc: string, o: { ferramenta: string; argumentos: Record<string, unknown>; status?: string; decidido_por?: string | null; hash?: string; pode_aprovar?: string[]; expira_em?: Date; tipo?: string; execucao?: string | null; editados?: Record<string, unknown>; selar?: KeyObject }): Promise<string> {
+export async function cartao(sql: Sql, esc: string, o: { ferramenta: string; argumentos: Record<string, unknown>; status?: string; decidido_por?: string | null; hash?: string; pode_aprovar?: string[]; expira_em?: Date; tipo?: string; execucao?: string | null; editados?: Record<string, unknown>; selar?: KeyObject; vale_ate?: Date }): Promise<string> {
   const status = o.status ?? (o.editados ? 'editado_e_aprovado' : 'aprovado')
   const [ex] = o.execucao === null ? [] : await sql`
     insert into execucao (escritorio_id, procedimento_id, versao, setor, entrada, hash_entrada, estado, ator_tipo, origem, prioridade, pagador_tipo, orcamento_centavos, orcamento_tokens, chave_idempotencia)
@@ -65,7 +65,7 @@ export async function cartao(sql: Sql, esc: string, o: { ferramenta: string; arg
     // Nasce pendente e só muda pela decisão, como o banco exige de qualquer um.
     if (status !== 'pendente') {
       await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${status}, decidido_por = ${o.decidido_por === undefined ? 'u-admin' : o.decidido_por}, decidido_em = ${new Date()}, argumentos_editados = ${o.editados ? tx.json(o.editados as never) : null} where escritorio_id = ${esc} and id = ${id}`)
-      await selarCartao(tx, id, o.selar)
+      await selarCartao(tx, id, o.selar, o.vale_ate)
     }
     return id
   }) as Promise<string>

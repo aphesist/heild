@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { NAO_SAIU, type ContextoExec, type Envelope } from '@heild/processos'
+import { DADO_COMO_NAO_SAIDO, NAO_SAIU, type ContextoExec, type Envelope } from '@heild/processos'
 import { cartao } from '../../cofre/testes/ambiente.ts'
 import { comA1, esperar, montar, notas, pessoa, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
 import { FORNECEDOR, procEventoNFe, procNFe, resEvento } from './documentos.ts'
@@ -121,6 +121,8 @@ describe('a dúvida pergunta à SEFAZ sem cartão que valha', () => {
     await reprocessar({ confirmo_que_nao_saiu: true, motivo: 'conferi no portal' })
     expect(await perguntada(antes)).toMatchObject({ situacao: 'falhou', pode_ter_saido: false, duvida_encerrada: { por: expect.any(String) } })
     expect(envios()).toHaveLength(1)
+    // Para o motor, a chave está solta, mas ninguém provou nada.
+    expect(await porta(`${n.chave}:confirmada`)).toEqual(DADO_COMO_NAO_SAIDO)
     const x = await execucao('confirmada')
     await x.em('aguardando_cartao')
   })
