@@ -100,7 +100,8 @@ export const config = {
    * Segredo que assina os cartões de aprovação (HMAC): sem ele, quem escrevesse no banco poderia plantar um
    * cartão que executa. O mesmo em todas as instâncias. Trocar invalida os cartões pendentes (duram 48 h).
    */
-  segredoCartao: env.HEILD_SEGREDO_CARTAO ?? SEGREDO_CARTAO_LOCAL,
+  segredoCartao: env.HEILD_SEGREDO_CARTAO || SEGREDO_CARTAO_LOCAL,
+  foraDoLocal: foraDoLocal(env),
   /**
    * Autenticação de produção: o JWT do Supabase Auth (ES256/RS256), verificado pelo JWKS do
    * projeto. `HEILD_SUPABASE_URL` é a URL do projeto (https://<ref>.supabase.co, ou a stack
@@ -146,8 +147,11 @@ export const config = {
 
 export type Config = typeof config
 
-/** Chamado na partida: fora da demonstração, a API não sobe com o segredo de desenvolvimento nem com um curto. */
-export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'segredoCartao'> = config): void {
-  if (c.demonstracao) return
+/**
+ * Chamado na partida: a API não sobe com o segredo de desenvolvimento nem com um curto, fora da demonstração
+ * e também na demonstração fora do ambiente local, a mesma regra do segredo do token.
+ */
+export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartao'> = config): void {
+  if (c.demonstracao && !c.foraDoLocal) return
   if (c.segredoCartao === SEGREDO_CARTAO_LOCAL || c.segredoCartao.length < 32) throw new Error('Defina HEILD_SEGREDO_CARTAO com 32 caracteres ou mais (por exemplo, `openssl rand -hex 32`): é o que assina os cartões de aprovação.')
 }

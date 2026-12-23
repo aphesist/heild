@@ -117,7 +117,7 @@ Prazos: acesso 15 min, conexão 90 dias sem esticar. A trilha `mcp_chamada` (que
 | `HEILD_MCP_SEGREDO` | aleatório, 32 caracteres ou mais |
 | `HEILD_SUPABASE_PUBLISHABLE_KEY` | chave publicável do projeto (login na tela de consentimento) |
 | `HEILD_PROXIES_CONFIAVEIS` | os IPs ou redes do proxy, ou `nenhum` |
-| `HEILD_SEGREDO_CARTAO` | **obrigatória fora da demonstração**, com 32 caracteres ou mais (`openssl rand -hex 32`), a mesma em todas as instâncias. Assina os cartões de aprovação; sem ela a API não sobe |
+| `HEILD_SEGREDO_CARTAO` | **obrigatória fora da demonstração, e também na demonstração com `HEILD_API_HOST` aberto à rede, banco em outra máquina, projeto Supabase ou `NODE_ENV=production`** (a mesma regra do token), com 32 caracteres ou mais (`openssl rand -hex 32`), a mesma em todas as instâncias. Assina os cartões de aprovação; sem ela a API não sobe |
 | `HEILD_DEMONSTRACAO` e `HEILD_SEGREDO_TOKEN` | `0` escrito e um segredo próprio de 32 caracteres ou mais. Com `HEILD_API_HOST` aberto à rede (`0.0.0.0`), banco em outra máquina, projeto Supabase ou `NODE_ENV=production`, a API não sobe sem as duas (regra da BE-SYNC) |
 | `HEILD_MCP_LIMITE_ENDERECO`, `HEILD_MCP_LIMITE_CONEXAO`, `HEILD_MCP_LIMITE_ESCRITORIO`, `HEILD_MCP_PROPOSTAS_PENDENTES`, `HEILD_MCP_REGISTROS_MAXIMO` | opcionais (30000, 120, 600, 30, 5000) |
 
@@ -271,7 +271,7 @@ Neste PR o cartão tem só a assinatura do pedido (HMAC), que o executor cria e 
 - **`argumentos_hash` tem dois sentidos.** No cartão do executor é o HMAC do pedido, e não se compara com o hash dos argumentos. No do motor (com `execucao_id`), no cartão de ato, é `hashDe(argumentos)` do pedido original, também depois de editado.
 - **O que cobrir além do pedido.** O `tipo` do cartão e, em `editado_e_aprovado`, o hash do que vai de fato executar.
 - **`decidido_em`.** O motor grava `now()` do Postgres, em microssegundos. O selo precisa do horário gerado no servidor, em milissegundos, gravado igual.
-- **Partida.** `exigirSegredos()`, em `servidor/src/config.ts`, já derruba a subida sem segredo fora da demonstração: a chave privada entra ali.
+- **Partida.** `exigirSegredos()`, em `servidor/src/config.ts`, já derruba a subida sem segredo fora da demonstração ou do ambiente local: a chave privada entra ali.
 
 **Regra para quem escreve procedimento.** `argumentos(s)` do passo de aprovação é calculado de novo na decisão e antes do efeito. Precisa dar sempre o mesmo resultado para a mesma execução: sem relógio, sorteio nem leitura do que pode mudar. O que varia vai antes, para a saída de um passo, que fica gravada. Quem lê o que foi aprovado num cartão editado lê `argumentos_editados`; `argumentos` é o pedido.
 

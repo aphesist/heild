@@ -178,10 +178,10 @@ describe('cartão forjado', () => {
 
   it('fora da demonstração, a API não sobe sem um segredo próprio e longo', () => {
     const segredoCartao = 'a'.repeat(32)
-    expect(() => exigirSegredos({ demonstracao: false, segredoCartao: config.segredoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
-    expect(() => exigirSegredos({ demonstracao: false, segredoCartao: 'curto' })).toThrow('HEILD_SEGREDO_CARTAO')
-    expect(() => exigirSegredos({ demonstracao: false, segredoCartao })).not.toThrow()
-    expect(() => exigirSegredos({ demonstracao: true, segredoCartao: config.segredoCartao })).not.toThrow()
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: config.segredoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: 'curto' })).toThrow('HEILD_SEGREDO_CARTAO')
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao })).not.toThrow()
+    expect(() => exigirSegredos({ demonstracao: true, foraDoLocal: false, segredoCartao: config.segredoCartao })).not.toThrow()
     // A partida chama a conferência.
     config.demonstracao = false
     try {

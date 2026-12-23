@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { modoDemonstracao, segredoDoToken, SEGREDO_LOCAL } from '../src/config.ts'
 
 type Ambiente = Record<string, string>
@@ -56,5 +56,42 @@ describe('segredo do token de demonstração', () => {
   })
   it('na máquina de quem desenvolve, o padrão vale', () => {
     for (const e of DAQUI) expect(segredoDoToken(e), JSON.stringify(e)).toBe(SEGREDO_LOCAL)
+  })
+})
+
+describe('segredo dos cartões, na partida', () => {
+  const bom = 'x'.repeat(40)
+  /** A configuração lida de novo com este ambiente, como na partida. Sempre em demonstração. */
+  const comAmbiente = (e: Record<string, string | undefined>) => {
+    vi.resetModules()
+    for (const k of ['HEILD_PG_URL_API', 'HEILD_PG_URL_ADMIN', 'PGHOST', 'HEILD_SUPABASE_URL', 'HEILD_SUPABASE_JWKS_URL', 'NODE_ENV', 'HEILD_API_HOST', 'HEILD_SEGREDO_CARTAO']) vi.stubEnv(k, e[k])
+    vi.stubEnv('HEILD_DEMONSTRACAO', '1')
+    vi.stubEnv('HEILD_SEGREDO_TOKEN', bom)
+  }
+  const subir = async (e: Record<string, string | undefined>) => {
+    comAmbiente(e)
+    await (await import('../src/app.ts')).criarApp({ logs: false }).close()
+  }
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+
+  it('demonstração com banco remoto ou API aberta à rede não sobe com o do repositório nem com um curto', async () => {
+    for (const e of [{ HEILD_PG_URL_API: 'postgres://app_api:s@banco.exemplo.com:5432/heild' }, { HEILD_API_HOST: '0.0.0.0' }]) {
+      for (const s of [undefined, '', 'curto']) await expect(subir({ ...e, HEILD_SEGREDO_CARTAO: s }), JSON.stringify([e, s])).rejects.toThrow(/HEILD_SEGREDO_CARTAO/)
+      await subir({ ...e, HEILD_SEGREDO_CARTAO: bom })
+    }
+  })
+  it('na máquina de quem desenvolve, sobe sem ele', async () => {
+    await subir({})
+  })
+  it('fora do local é o mesmo do token, caso a caso', async () => {
+    for (const e of [...FORA, ...DAQUI]) {
+      comAmbiente(e)
+      const { exigirSegredos } = await import('../src/config.ts')
+      if (FORA.includes(e)) expect(() => exigirSegredos(), JSON.stringify(e)).toThrow(/HEILD_SEGREDO_CARTAO/)
+      else expect(() => exigirSegredos(), JSON.stringify(e)).not.toThrow()
+    }
   })
 })
