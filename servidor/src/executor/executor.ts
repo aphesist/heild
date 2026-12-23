@@ -65,6 +65,8 @@ export interface Pedido {
   aprovadas?: string[]
   /** O cartão decidido que liberou este pedido: vai em `aprovacao_id` de cada evento (correlação). */
   aprovacaoId?: string
+  /** Quem aprovou mudou a entrada do cartão (E7-B: há operações em que isso não vale). */
+  editado?: boolean
   /** Frase do evento que a tela mandou (ferramenta tipada): o cartão guarda para rodar igual depois. */
   texto?: string
 }
@@ -144,7 +146,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
 
 /** Roda a operação no banco do pedido; carrega o que ela pedir e roda de novo (sem efeito até o fim). */
 export async function rodar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<unknown> {
-  bs.decisao = p.aprovacaoId && p.aprovadas?.length ? { cartao_id: p.aprovacaoId, ferramentas: new Set(p.aprovadas) } : null
+  bs.decisao = p.aprovacaoId && p.aprovadas?.length ? { cartao_id: p.aprovacaoId, ferramentas: new Set(p.aprovadas), editado: p.editado === true } : null
   for (let i = 0; i < MAX_TENTATIVAS; i++) {
     bs.recomecar()
     try {
@@ -206,8 +208,9 @@ async function carregar(tx: Tx, bs: BancoServidor, e: PrecisaCarregar) {
     bs.carregarLinha(e.tabela, e.id, linha ? (paraJson(linha) as unknown as Registro) : undefined)
   } else if (e.contagem) {
     const { igual, em, entre } = e.contagem
-    for (const c of [...Object.keys(igual), em.coluna, entre.coluna]) if (!colunas.get(e.tabela)!.has(c)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Contagem em coluna inexistente: ${c}` })
-    let onde = tx`${tx(em.coluna)} = any(${em.valores}) and ${tx(entre.coluna)} >= ${entre.de} and ${tx(entre.coluna)} < ${entre.ate}`
+    for (const c of [...Object.keys(igual), em.coluna, ...(entre ? [entre.coluna] : [])]) if (!colunas.get(e.tabela)!.has(c)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Contagem em coluna inexistente: ${c}` })
+    let onde = tx`${tx(em.coluna)} = any(${em.valores})`
+    if (entre) onde = tx`${onde} and ${tx(entre.coluna)} >= ${entre.de} and ${tx(entre.coluna)} < ${entre.ate}`
     for (const [c, v] of Object.entries(igual)) onde = tx`${onde} and ${tx(c)} = ${v}`
     const [n] = await tx`select count(*)::int as n from ${tx(e.tabela)} where ${onde}`
     bs.carregarContagem(e.tabela, e.contagem, n!.n)

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { cnpjValido, normalizarCnpj, type Alcada } from '@heild/dominio'
-import { dataCurta, deReais, diasEntre, emReais, percentual, proximoDiaUtil, ratear, somar, type Centavos } from './dinheiro.ts'
+import { arredondar, dataCurta, deReais, diasEntre, emReais, percentual, proximoDiaUtil, ratear, somar, type Centavos } from './dinheiro.ts'
 
 /**
  * Regras puras do Financeiro (subplano 09): sem banco, sem relógio, em centavos. As operações do
@@ -41,10 +41,29 @@ export interface ItemVigente {
 }
 export const valeNa = (i: Pick<ItemVigente, 'vigente_de' | 'vigente_ate'>, comp: string) => i.vigente_de <= comp && (!i.vigente_ate || i.vigente_ate > comp)
 
-/** Quanto do 13º entra na competência, conforme a política do contrato. */
-export function decimoNaCompetencia(itens: ItemVigente[], politica: string, comp: string): Centavos {
+/** Como o 13º conta no ano em que o contrato começou. */
+export interface Entrada {
+  vigente_de: string
+  regra: string | null
+}
+/**
+ * Quanto do 13º entra na competência, conforme a política do contrato. No ano em que o contrato
+ * começou, são os avos dos meses que ele valeu (o mês do começo conta inteiro, porque o contrato começa por
+ * mês), a não ser que o contrato diga `integral`. Proposta, a confirmar com o dono e o contador.
+ */
+export function decimoNaCompetencia(itens: ItemVigente[], politica: string, comp: string, entrada?: Entrada): Centavos {
   const base = somar(itens.filter((i) => grupoDe(i.servico) === 'contabil').map((i) => deReais(i.valor)))
   const mes = comp.slice(5, 7)
+  const primeiro = entrada?.vigente_de.slice(0, 4) === comp.slice(0, 4) ? Number(entrada.vigente_de.slice(5, 7)) : 1
+  if (primeiro > 1) {
+    const meses = 13 - primeiro
+    const total = entrada!.regra === 'integral' ? base : arredondar((base * meses) / 12)
+    if (politica === 'dezembro' || (politica === 'duas_parcelas' && primeiro === 12)) return mes === '12' ? total : 0
+    if (politica === 'duas_parcelas') return mes === '11' ? Math.floor(total / 2) : mes === '12' ? total - Math.floor(total / 2) : 0
+    // Diluído nos meses que sobraram: os centavos que faltam vão na última parcela.
+    const parcela = Math.floor(total / meses)
+    return politica === 'diluido' ? (mes === '12' ? total - parcela * (meses - 1) : parcela) : 0
+  }
   if (politica === 'dezembro') return mes === '12' ? base : 0
   // Um doze avos por mês; a sobra dos centavos fica nos primeiros meses do ano, e o ano fecha na base.
   if (politica === 'diluido') return ratear(base, 12)[Number(mes) - 1]!
@@ -57,20 +76,38 @@ export function montarFatura(o: {
   competencia: string
   itens: ItemVigente[]
   politica_13o: string
+  entrada?: Entrada
   avulsos: { id: string; descricao: string; valor: number }[]
   despesas: { id: string; descricao: string; valor: number }[]
 }): { linhas: Linha[]; total: Centavos } {
   const linhas: Linha[] = o.itens
     .filter((i) => valeNa(i, o.competencia))
     .map((i) => ({ id: i.id, tipo: 'item', descricao: i.descricao, valor: i.valor, codigo: NOTA[grupoDe(i.servico)].codigo, servico: i.servico, ref_id: i.id }))
-  const decimo = decimoNaCompetencia(o.itens.filter((i) => valeNa(i, o.competencia)), o.politica_13o, o.competencia)
+  const decimo = decimoNaCompetencia(o.itens.filter((i) => valeNa(i, o.competencia)), o.politica_13o, o.competencia, o.entrada)
   if (decimo > 0) linhas.push({ id: `13-${o.competencia}`, tipo: 'decimo', descricao: '13º honorário', valor: decimo / 100, codigo: NOTA.contabil.codigo, servico: 'contabil' })
   for (const a of o.avulsos) linhas.push({ id: a.id, tipo: 'avulso', descricao: a.descricao, valor: a.valor, codigo: NOTA.contabil.codigo, servico: 'contabil', ref_id: a.id })
   for (const d of o.despesas) linhas.push({ id: d.id, tipo: 'reembolso', descricao: d.descricao, valor: d.valor, ref_id: d.id })
   return { linhas, total: totalDasLinhas(linhas) }
 }
 export const totalDasLinhas = (ls: Pick<Linha, 'valor'>[]): Centavos => somar(ls.map((l) => deReais(l.valor)))
+/** Tudo o que a fatura tem, com a origem de cada linha: é o que o lote congela na aprovação. */
 export const hashDasLinhas = (ls: Linha[]) => createHash('sha256').update(JSON.stringify(ls.map((l) => [l.tipo, l.descricao, deReais(l.valor), l.ref_id ?? null]).sort())).digest('hex')
+
+const chaveDeHonorario = (l: Linha) => `${normalizar(l.descricao)}|${deReais(l.valor)}`
+/** A mesma cobrança, venha de onde vier: o honorário digitado à mão não tem o id do item do contrato. */
+export const mesmasLinhas = (a: Linha[], b: Linha[]) => {
+  const chave = (ls: Linha[]) => JSON.stringify(ls.map((l) => (l.tipo === 'item' ? ['item', chaveDeHonorario(l)] : [l.tipo, normalizar(l.descricao), deReais(l.valor), l.ref_id ?? null])).sort())
+  return chave(a) === chave(b)
+}
+/** O honorário de uma já está na outra? `linha`: a mesma descrição e o mesmo valor. `valor`: só o total dos honorários. */
+export function repeteHonorario(a: Linha[], b: Linha[]): 'linha' | 'valor' | null {
+  // Serviço avulso com registro próprio não é honorário; o digitado à mão pode ser.
+  const honorarios = (ls: Linha[]) => ls.filter((l) => l.tipo === 'item' || (l.tipo === 'avulso' && !l.ref_id))
+  const [x, y] = [honorarios(a), honorarios(b)]
+  if (!x.length || !y.length) return null
+  const jaTem = new Set(y.map(chaveDeHonorario))
+  return x.some((l) => jaTem.has(chaveDeHonorario(l))) ? 'linha' : totalDasLinhas(x) === totalDasLinhas(y) ? 'valor' : null
+}
 
 /** Uma NFS-e por código de serviço; reembolso, juros, multa e saldo de acordo (já faturado na cobrança de origem) ficam fora da nota. Desconto abate do grupo dele. */
 export function gruposDeNota(linhas: Linha[]) {
@@ -116,12 +153,17 @@ export interface PlanoBaixa {
   principal: Centavos
   encargos: Centavos
   excedente: Centavos
+  /** Multa e juros devidos até o dia do pagamento que ele não cobriu. A parcela fica quitada; cobrar é decisão de uma pessoa. */
+  encargos_faltando: Centavos
   parcelas: { id: string | null; pago: Centavos; situacao: 'aberta' | 'paga' }[]
   pago_total: Centavos
 }
 const quitada = (p: ParcelaBaixa) => p.situacao === 'paga' || p.pago >= p.valor
 /** Em aberto no contas a receber. Com sucessora (substituída ou renegociada em acordo), quem se cobra é a outra. */
 export const aceitaPagamento = (c: { situacao: string; sucessora_id?: string | null }) => !c.sucessora_id && (c.situacao === 'emitida' || c.situacao === 'paga_parcial' || c.situacao === 'em_acordo')
+
+/** Em parcelas de acordo. O que sobrou de um acordo quebrado é dívida comum, e volta para a régua. */
+export const ehAcordo = (c: { situacao: string; extras?: { acordo?: { quebrado?: boolean } } | null }) => c.situacao === 'em_acordo' || (!!c.extras?.acordo && !c.extras.acordo.quebrado)
 
 /**
  * Aloca um pagamento: primeiro o principal, depois juros e multa, e o que sobrar é excedente (fica à
@@ -134,6 +176,7 @@ export function planejarBaixa(o: { parcelas: ParcelaBaixa[]; parcela_id?: string
   if (!alvos.length || o.valor <= 0) return null
   let resto = o.valor
   let cobrados = 0
+  let faltando = 0
   const alocacao: PlanoBaixa['alocacao'] = []
   const pagos = new Map(vivas.map((p) => [p.id, p.situacao === 'paga' ? Math.max(p.pago, p.valor) : p.pago]))
   for (const p of alvos) {
@@ -144,14 +187,16 @@ export function planejarBaixa(o: { parcelas: ParcelaBaixa[]; parcela_id?: string
     pagos.set(p.id, p.pago + usa)
     alocacao.push({ parcela_id: p.id, centavos: usa })
     if (usa === falta) {
-      const e = Math.min(resto, Math.max(encargos(falta, p.vencimento, o.pago_em, o.politica).total, o.encargos_da_via ?? 0))
+      const devidos = Math.max(encargos(falta, p.vencimento, o.pago_em, o.politica).total, o.encargos_da_via ?? 0)
+      const e = Math.min(resto, devidos)
+      faltando += devidos - e
       cobrados += e
       resto -= e
     }
   }
   const parcelas = vivas.map((p) => ({ id: p.id, pago: pagos.get(p.id)!, situacao: pagos.get(p.id)! >= p.valor ? ('paga' as const) : ('aberta' as const) }))
   const tudo = parcelas.every((p) => p.situacao === 'paga')
-  return { situacao: tudo ? 'paga' : o.acordo ? 'em_acordo' : 'paga_parcial', alocacao, principal: somar(alocacao.map((a) => a.centavos)), encargos: cobrados, excedente: resto, parcelas, pago_total: somar(parcelas.map((p) => p.pago)) }
+  return { situacao: tudo ? 'paga' : o.acordo ? 'em_acordo' : 'paga_parcial', alocacao, principal: somar(alocacao.map((a) => a.centavos)), encargos: cobrados, encargos_faltando: faltando, excedente: resto, parcelas, pago_total: somar(parcelas.map((p) => p.pago)) }
 }
 
 /** Desfaz a alocação de um recebimento estornado. */
@@ -199,9 +244,39 @@ export const hashDeDuplicidade = (c: { codigo_barras?: string | null; fornecedor
   const quem = normalizarDocumento(c.fornecedor_documento) || normalizar(c.fornecedor)
   return createHash('sha256').update(barras ? `b|${barras}|${c.valor}` : `f|${quem}|${c.valor}|${c.vencimento}`).digest('hex')
 }
-/** Contas do mesmo fornecedor (pelo nome, sem acento nem pontuação) no mesmo vencimento: dividir a conta não reduz a alçada. */
-export const grupoDeAlcada = (c: { fornecedor: string; vencimento: string }) => `${normalizar(c.fornecedor)}|${c.vencimento}`
+/** O fornecedor pelo nome, sem acento nem pontuação: como a conta é achada para somar na alçada. */
+export const grupoDeAlcada = (c: { fornecedor: string }) => normalizar(c.fornecedor)
+/** Contas do mesmo fornecedor que vencem até estes dias uma da outra somam para a alçada. Menos que um mês: a conta mensal não soma com a seguinte. */
+export const JANELA_ALCADA = 15
+/** Dividir a conta (outro nome, outra data) não reduz a alçada. O documento manda quando as duas têm; sem ele, o nome. */
+export const somaNaAlcada = (a: ContaDaAlcada, b: ContaDaAlcada) => {
+  const [x, y] = [normalizarDocumento(a.fornecedor_documento), normalizarDocumento(b.fornecedor_documento)]
+  return (x && y ? x === y : normalizar(a.fornecedor) === normalizar(b.fornecedor)) && Math.abs(diasEntre(a.vencimento, b.vencimento)) <= JANELA_ALCADA
+}
+export interface ContaDaAlcada {
+  fornecedor: string
+  fornecedor_documento?: string | null
+  vencimento: string
+}
 export const normalizar = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
+
+/* ---------- Contrato ---------- */
+
+/**
+ * Quanto um aditivo baixa do que o cliente paga pelo que continua contratado, por serviço: trocar o
+ * item por outro mais barato do mesmo serviço também é desconto. Serviço que sai inteiro é escopo, a não ser no aditivo de desconto.
+ */
+export function descontoDoAditivo(itens: { id: string; servico: string; valor: number }[], m: { alterar: { item_id: string; valor_centavos: number }[]; encerrar: string[]; incluir: { servico: string; valor_centavos: number }[] }, tipo: string): { base: Centavos; desconto: Centavos } {
+  const antes = new Map<string, Centavos>()
+  const depois = new Map<string, Centavos>()
+  const mais = (x: Map<string, Centavos>, s: string, v: Centavos) => x.set(s, (x.get(s) ?? 0) + v)
+  for (const i of itens) {
+    mais(antes, i.servico, deReais(i.valor))
+    if (!m.encerrar.includes(i.id)) mais(depois, i.servico, m.alterar.find((x) => x.item_id === i.id)?.valor_centavos ?? deReais(i.valor))
+  }
+  for (const i of m.incluir) mais(depois, i.servico, i.valor_centavos)
+  return { base: somar(antes.values()), desconto: somar([...antes].map(([s, v]) => (depois.has(s) || tipo === 'desconto' ? Math.max(0, v - (depois.get(s) ?? 0)) : 0))) }
+}
 
 /* ---------- Régua ---------- */
 
@@ -230,12 +305,17 @@ export function passoDeHoje(regua: PassoRegua[], vencimento: string, hoje: strin
 export const CATEGORIA_COBRANCA = 'cobranca_honorarios'
 export const canalDe = (c: string | null | undefined) => (['whatsapp', 'email', 'chat_app'].includes(c ?? '') ? c! : 'whatsapp')
 
-/** O texto do passo, com os campos da política, e o que o cliente precisa para pagar. */
-export function textoDoPasso(o: { texto: string; contato: string; competencia: string; vencimento: string; linha_digitavel: string | null; pix_copia_cola: string | null; url: string | null }) {
+/** O texto do passo, com os campos da política. O boleto e o Pix entram só no envio (`comDadosParaPagar`). */
+export function textoDoPasso(o: { texto: string; contato: string; competencia: string; vencimento: string }) {
   const campos: Record<string, string> = { contato: o.contato, competencia: `${o.competencia.slice(5, 7)}/${o.competencia.slice(0, 4)}`, vencimento: dataCurta(o.vencimento) }
-  const pagar = [o.linha_digitavel && `Boleto: ${o.linha_digitavel}`, o.pix_copia_cola && `Pix copia e cola: ${o.pix_copia_cola}`, o.url && `Fatura: ${o.url}`].filter(Boolean)
-  return [o.texto.replace(/\{\{(\w+)\}\}/g, (_t, k: string) => campos[k] ?? ''), ...pagar].join('\n')
+  return o.texto.replace(/\{\{(\w+)\}\}/g, (_t, k: string) => campos[k] ?? '')
 }
+/** A mensagem com o que o cliente precisa para pagar, da via que vale agora. */
+export const comDadosParaPagar = (texto: string, v: { linha_digitavel?: string | null; pix_copia_cola?: string | null; url?: string | null }) =>
+  [texto, v.linha_digitavel && `Boleto: ${v.linha_digitavel}`, v.pix_copia_cola && `Pix copia e cola: ${v.pix_copia_cola}`, v.url && `Fatura: ${v.url}`].filter(Boolean).join('\n')
+/** O que a pessoa procura no painel do provedor quando ele não tem consulta pela nossa chave, e o que responder. */
+export const oQueOlhar = (o: { provedor: string; conexao: string; numero: string; cliente: string; valor: Centavos; vencimento: string; chave: string; cancelando: boolean }) =>
+  `No painel do ${o.provedor} (conexão ${o.conexao}), procure a cobrança ${o.numero} de ${o.cliente}: ${emReais(o.valor)}, vencimento ${dataCurta(o.vencimento)}, nossa referência ${o.chave}. ${o.cancelando ? 'Se ela existir, responda que saiu e informe o número dela, para ser cancelada; se não existir, responda que não saiu.' : 'Se ela existir, responda que saiu e informe o número dela; se não existir, responda que não saiu. Nada é emitido de novo antes da resposta.'}`
 export const avisoFormal = (o: { numero: string; competencia: string; falta: Centavos; vencimento: string; ate: string }) =>
   `Aviso formal de débito. A fatura ${o.numero}, de ${o.competencia.slice(5, 7)}/${o.competencia.slice(0, 4)}, venceu em ${dataCurta(o.vencimento)} e tem ${emReais(o.falta)} em aberto. O prazo para regularizar é ${dataCurta(o.ate)}. Depois dele, pedidos novos e serviços extras podem ficar em espera. Obrigações, prazos legais, guias e documentos devidos continuam.`
 

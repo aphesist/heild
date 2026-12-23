@@ -2,7 +2,7 @@ import { ErroAlcada } from '@heild/dominio'
 import { deReais, dia, emReais, hoje, paraReais, agora, somar } from '../dinheiro.ts'
 import { aprovadores, autorizado, banco, exigirCartao, exigirLinha, exigirMesAberto, gravar, novoId, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
-import { alcadaDaConta, grupoDeAlcada, hashDeDuplicidade, mesmoDinheiro, normalizar, SETOR } from '../regras.ts'
+import { alcadaDaConta, grupoDeAlcada, somaNaAlcada, JANELA_ALCADA, hashDeDuplicidade, mesmoDinheiro, normalizar, SETOR } from '../regras.ts'
 import { baixa, pessoaOuDecisao } from './cobranca.ts'
 
 /** Contas a pagar do escritório e conciliação (09, 6). O dinheiro sai no banco: aqui se aprova e se registra. */
@@ -79,14 +79,16 @@ export const pagarContas = {
     if (c.situacao !== 'classificada' && c.situacao !== 'aguardando_aprovacao') recusar(c.situacao === 'capturada' ? 'Classifique a conta antes de aprovar.' : 'Esta conta não está para aprovar.')
     const pol = politica()
     const valor = deReais(c.valor)
-    // Contas do mesmo fornecedor no mesmo vencimento somam: dividir não reduz a alçada.
-    const irmas = c.grupo_alcada ? banco().lerPor('conta_pagar', 'grupo_alcada', c.grupo_alcada).filter((x) => x.id !== c.id && x.titular_tipo === 'escritorio' && x.situacao !== 'cancelada' && x.situacao !== 'contestada') : []
+    // Contas do mesmo fornecedor em datas próximas somam: dividir por nome ou por vencimento não reduz a alçada.
+    const comoConta = (x: Reg) => ({ fornecedor: x.fornecedor as string, fornecedor_documento: x.fornecedor_documento as string | null, vencimento: dia(x.vencimento) })
+    const candidatas = new Map([...banco().lerPor('conta_pagar', 'grupo_alcada', grupoDeAlcada({ fornecedor: c.fornecedor })), ...(c.fornecedor_documento ? banco().lerPor('conta_pagar', 'fornecedor_documento', c.fornecedor_documento) : [])].map((x) => [x.id, x]))
+    const irmas = [...candidatas.values()].filter((x) => x.id !== c.id && somaNaAlcada(comoConta(c), comoConta(x)) && x.titular_tipo === 'escritorio' && x.situacao !== 'cancelada' && x.situacao !== 'contestada')
     const soma = valor + somar(irmas.map((x) => deReais(x.valor)))
     const eu = pessoaAtual()
     const a = alcadaDaConta({ valor: soma, limite_gestor: deReais(pol.limite_gestor), limite_dois: deReais(pol.limite_dois_aprovadores), segregacao: pol.segregacao_contas_pagar !== false, criado_por: c.criado_por_id ?? null, primeiro: c.primeiro_aprovador_id ?? null, quem: aprovacao ? null : eu, aprovadores: aprovadores() })
     if (!a.pode) {
       if (!a.quem.length) recusar(a.motivo)
-      throw new ErroAlcada('conta_pagar.aprovar', a.motivo, { setor_id: SETOR }, { alcada: a.alcada, registro: { tabela: 'conta_pagar', id: c.id }, resumo: `Pagar ${c.fornecedor}: ${emReais(valor)}, vence ${dia(c.vencimento)}, ${c.categoria}${irmas.length ? `. Com outras ${irmas.length} do mesmo fornecedor e vencimento, são ${emReais(soma)}` : ''}${c.primeiro_aprovador_id ? ' (segunda aprovação)' : ''}${c.alerta ? `. Atenção: ${c.alerta}` : ''}` })
+      throw new ErroAlcada('conta_pagar.aprovar', a.motivo, { setor_id: SETOR }, { alcada: a.alcada, registro: { tabela: 'conta_pagar', id: c.id }, resumo: `Pagar ${c.fornecedor}: ${emReais(valor)}, vence ${dia(c.vencimento)}, ${c.categoria}${irmas.length ? `. Com outras ${irmas.length} do mesmo fornecedor em até ${JANELA_ALCADA} dias, são ${emReais(soma)}` : ''}${c.primeiro_aprovador_id ? ' (segunda aprovação)' : ''}${c.alerta ? `. Atenção: ${c.alerta}` : ''}` })
     }
     if (a.segundo === false) {
       gravar([['conta_pagar', { ...c, situacao: 'aguardando_aprovacao', primeiro_aprovador_id: eu }]], { nome: 'conta_pagar.primeira_aprovacao', ferramenta: 'conta_pagar.aprovar', ref: c.id, texto: `${quem()} deu a primeira aprovação para ${c.fornecedor} (${emReais(valor)}): falta a segunda, de outra pessoa` })

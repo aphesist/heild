@@ -22,6 +22,8 @@ export class AsaasSimulado {
   falhas: Falha[] = []
   /** Falhas da consulta pela nossa chave (`GET /payments`). */
   naConsulta: ('limite' | 'credencial' | 'cair_antes')[] = []
+  /** Segura a resposta de `POST /payments`: a cobrança só passa a existir no provedor quando isto se resolve. */
+  segurar: Promise<void> | null = null
   private n = 0
   private readonly Novo = z.object({
     customer: z.string(), billingType: z.enum(['BOLETO', 'PIX']), value: z.number().positive(), dueDate: DataIso, description: z.string().max(500), externalReference: z.string(),
@@ -47,6 +49,7 @@ export class AsaasSimulado {
     }
     if (rota === 'GET /payments') return resposta(200, { object: 'list', hasMore: false, data: [...this.cobrancas.values()].filter((c) => c.externalReference === u.searchParams.get('externalReference')) })
     if (rota === 'POST /payments') {
+      await this.segurar
       const falha = this.falhas[0] === 'cair_no_boleto' ? undefined : this.falhas.shift()
       if (falha === 'cair_antes') throw new Error('ECONNRESET')
       if (falha === 'recusar') return resposta(400, { errors: [{ code: 'invalid_dueDate', description: 'O vencimento não pode ser anterior a hoje' }] })

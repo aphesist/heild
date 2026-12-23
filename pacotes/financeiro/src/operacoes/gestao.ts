@@ -102,6 +102,10 @@ export const gestao = {
     const p = provedores[e.provedor]!
     const antes = e.conexao_id ? exigirLinha('conexao_cobranca', e.conexao_id, 'a conexão') : null
     if (antes && antes.provedor !== e.provedor) recusar('Trocar de provedor é outra conexão: as cobranças desta continuam ligadas a ela.')
+    // A credencial diz de que conta do provedor se fala. Trocada, a consulta não acha os boletos da antiga (e emitiria outros), e o cancelamento lá não os alcança.
+    const trocou = antes && (e.ambiente !== antes.ambiente || (!!antes.conexao_ref && !!e.conexao_ref && e.conexao_ref !== antes.conexao_ref))
+    const vivas = trocou ? banco().contar('emissao_cobranca', { igual: { conexao_id: antes.id }, em: { coluna: 'situacao', valores: ['emitindo', 'em_duvida', 'emitida', 'cancelar'] } }) : 0
+    if (vivas) recusar(`Esta conexão tem ${vivas} ${vivas === 1 ? 'boleto ou Pix valendo ou em dúvida' : 'boletos ou Pix valendo ou em dúvida'}: a credencial e o ambiente dela não mudam. Pause esta e crie uma conexão nova; os antigos continuam sendo tratados por aqui.`)
     const cfg = p.conector.configuracao!.safeParse(e.configuracao)
     if (!cfg.success) recusar(`Configuração inválida: ${cfg.error.issues[0]?.path.join('.') || 'campo'} não é aceito pelo ${p.conector.nome}.`, 'ENTRADA_INVALIDA')
     if (Object.keys(e.configuracao).some((k) => /senha|secret|token|chave_api|client/i.test(k))) recusar('Segredo não entra aqui: ele mora no cofre.', 'ENTRADA_INVALIDA')

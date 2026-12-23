@@ -173,7 +173,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   // 1. Aprovar: executa o comando guardado como o integrante, com a ferramenta do cartão liberada.
   let executado: { aplicado: Aplicado; retorno: unknown } | null = null
   if (aprovar) {
-    const p = pedidoDoIntegrante(comando, [String(c.ferramenta)])
+    const p = { ...pedidoDoIntegrante(comando, [String(c.ferramenta)]), editado: !!diferenca }
     const bs = new BancoServidor(s.claims.escritorio_id)
     let retorno: unknown
     try {

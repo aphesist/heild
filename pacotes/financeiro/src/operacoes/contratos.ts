@@ -1,7 +1,7 @@
-import { agora, deReais, diasEntre, emReais, hoje, paraReais, percentual } from '../dinheiro.ts'
-import { autorizado, banco, exigirCartao, exigirLinha, gravar, novoId, pessoaAtual, quem, recusar, type Reg } from '../banco-pedido.ts'
+import { agora, somarMeses, deReais, diasEntre, emReais, hoje, paraReais, percentual } from '../dinheiro.ts'
+import { autorizado, banco, politica, exigirCartao, exigirLinha, gravar, novoId, pessoaAtual, quem, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
-import { setorDe, valeNa } from '../regras.ts'
+import { descontoDoAditivo, setorDe, valeNa } from '../regras.ts'
 
 /** Contrato, aditivo, reajuste, avulso e despesa. Mudança de contrato é aditivo, daqui para a frente (09, 4). */
 const mesDeHoje = () => hoje().slice(0, 7)
@@ -31,8 +31,8 @@ interface Mudanca {
 }
 function vigorar(a: Reg, c: Reg): [string, Reg][] {
   const m = a.extras?.mudanca as Mudanca
-  // Competência que já tem fatura não é recalculada: aditivo nunca volta no tempo.
-  const faturada = banco().lerPor('cobranca', 'cliente_id', c.cliente_id).find((x) => x.contrato_id === c.id && x.competencia >= a.vigente_de && x.situacao !== 'cancelada' && x.situacao !== 'substituida')
+  // Competência que já tem fatura não é recalculada: aditivo nunca volta no tempo. O acordo é saldo de fatura antiga, não a do mês.
+  const faturada = banco().lerPor('cobranca', 'cliente_id', c.cliente_id).find((x) => x.contrato_id === c.id && x.origem !== 'acordo' && x.competencia >= a.vigente_de && x.situacao !== 'cancelada' && x.situacao !== 'substituida')
   if (faturada) recusar(`A competência ${faturada.competencia} já foi faturada: o aditivo vale a partir da próxima.`)
   const itens = itensDe(c.id)
   const item = (id: string) => itens.find((i) => i.id === id) ?? recusar(`O item ${id} não é deste contrato.`)
@@ -57,7 +57,7 @@ export const contratos = {
     const ultimo = (n?.ultimo ?? 0) + 1
     const c: Reg = {
       id: novoId('ch'), cliente_id: e.cliente_id, numero: `CH-${hoje().slice(0, 4)}-${String(ultimo).padStart(4, '0')}`, versao: 1, vigente_de: e.vigente_de, vigente_ate: null, situacao: 'aguardando_assinatura', dia_vencimento: e.dia_vencimento,
-      meio_pagamento: e.meio_pagamento, indice: e.indice, data_base: e.data_base, politica_13o: e.politica_13o, retencoes: e.retencoes,
+      meio_pagamento: e.meio_pagamento, indice: e.indice, data_base: e.data_base, politica_13o: e.politica_13o, decimo_na_entrada: e.decimo_na_entrada, retencoes: e.retencoes,
     }
     gravar([['numerador', { ...(n ?? {}), id: 'contrato', ultimo }], ['contrato_honorarios', c], ...e.itens.map((i) => ['item_contrato', novoItem(c.id, i, e.vigente_de)] as [string, Reg])], { nome: 'contrato.criar', ferramenta: 'contrato.criar', cliente_id: e.cliente_id, ref: c.id, texto: `${quem()} montou o contrato ${c.numero} de ${cliente.nome}: ${emReais(e.itens.reduce((s, i) => s + i.valor_centavos, 0))} por mês, esperando a assinatura` })
     return { id: c.id, numero: c.numero }
@@ -97,8 +97,11 @@ export const contratos = {
     const a = exigirLinha('aditivo', e.aditivo_id, 'o aditivo')
     const c = contratoAtivo(a.contrato_id)
     if (a.situacao !== 'proposto' || a.tipo === 'reajuste') recusar('Este aditivo não está para enviar.')
-    exigirCartao({ ferramenta: 'contrato.enviar_aditivo', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'aditivo', id: a.id }, resumo: `Enviar para assinatura o aditivo de ${c.numero}: ${a.resumo}, a partir de ${a.vigente_de}` })
-    gravar([['aditivo', { ...a, situacao: 'aguardando_assinatura', comunicado_em: agora().toISOString() }]], { nome: 'contrato.enviar_aditivo', ferramenta: 'contrato.enviar_aditivo', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aprovou o envio do aditivo de ${c.numero}` })
+    // Desconto acima do percentual da política é do Administrador, e quem pede não aprova (09, 4.2).
+    const d = descontoDoAditivo(itensDe(c.id).filter((i) => valeNa(i as never, a.vigente_de)) as never, a.extras.mudanca as Mudanca, a.tipo)
+    const acima = d.desconto > percentual(d.base, Number(politica().acordo_desconto_max))
+    const x = exigirCartao({ ferramenta: 'contrato.enviar_aditivo', papel: acima ? 'administrador' : 'financeiro', outraPessoa: d.desconto > 0, cliente_id: c.cliente_id, registro: { tabela: 'aditivo', id: a.id }, resumo: `Enviar para assinatura o aditivo de ${c.numero}: ${a.resumo}, a partir de ${a.vigente_de}${d.desconto ? `. Desconto de ${emReais(d.desconto)} por mês sobre ${emReais(d.base)}` : ''}` })
+    gravar([['aditivo', { ...a, situacao: 'aguardando_assinatura', comunicado_em: agora().toISOString() }]], { nome: 'contrato.enviar_aditivo', ferramenta: 'contrato.enviar_aditivo', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aprovou o envio do aditivo de ${c.numero}`, dados: { ...(d.desconto ? { desconto_centavos: d.desconto } : {}), ...x } })
     return { id: a.id }
   },
 
@@ -128,16 +131,24 @@ export const contratos = {
     if (e.vigente_de <= mesDeHoje()) recusar('O reajuste vale de uma competência futura: o cliente é avisado antes.')
     if (c.indice === 'sem reajuste') recusar('Este contrato é sem reajuste: mude por aditivo.')
     const itens = itensDe(c.id).filter((i) => valeNa(i as never, e.vigente_de))
-    if (banco().lerPor('aditivo', 'contrato_id', c.id).some((a) => a.tipo === 'reajuste' && a.situacao === 'comunicado')) recusar('Já há um reajuste comunicado para este contrato.')
+    const reajustes = banco().lerPor('aditivo', 'contrato_id', c.id).filter((a) => a.tipo === 'reajuste')
+    if (reajustes.some((a) => a.situacao === 'comunicado')) recusar('Já há um reajuste comunicado para este contrato.')
+    // O reajuste é anual, no aniversário (09, 4.3). Fora disso é exceção: tem motivo, e quem pede não aprova.
+    const ultimo = reajustes.filter((a) => a.situacao === 'vigente').map((a) => a.vigente_de as string).sort().at(-1) ?? (c.vigente_de as string)
+    const fora = [
+      ...(Number(c.data_base) && Number(e.vigente_de.slice(5, 7)) !== Number(c.data_base) ? [`fora da data-base (mês ${c.data_base})`] : []),
+      ...(e.vigente_de < somarMeses(ultimo, 12) ? [`antes de doze meses ${reajustes.some((a) => a.situacao === 'vigente') ? 'do último reajuste' : 'do começo do contrato'} (${ultimo})`] : []),
+    ].join(' e ')
+    if (fora && !e.motivo) recusar(`O reajuste em ${e.vigente_de} está ${fora}: diga o motivo, e outra pessoa aprova.`)
     const alterar = itens.map((i) => ({ item_id: i.id, valor_centavos: deReais(i.valor) + percentual(deReais(i.valor), e.percentual) }))
     const de = itens.reduce((s, i) => s + deReais(i.valor), 0)
     const para = alterar.reduce((s, i) => s + i.valor_centavos, 0)
-    exigirCartao({ ferramenta: 'reajuste.aplicar', papel: 'administrador', cliente_id: c.cliente_id, registro: { tabela: 'contrato_honorarios', id: c.id }, resumo: `Comunicar reajuste de ${e.percentual}% (${c.indice}) no contrato ${c.numero}: de ${emReais(de)} para ${emReais(para)}, a partir de ${e.vigente_de}` })
+    const x = exigirCartao({ ferramenta: 'reajuste.aplicar', papel: 'administrador', outraPessoa: !!fora, cliente_id: c.cliente_id, registro: { tabela: 'contrato_honorarios', id: c.id }, resumo: `Comunicar reajuste de ${e.percentual}% (${c.indice}) no contrato ${c.numero}: de ${emReais(de)} para ${emReais(para)}, a partir de ${e.vigente_de}${fora ? `. Atenção: ${fora}. Motivo: ${e.motivo}` : ''}` })
     const a: Reg = {
       id: novoId('ad'), contrato_id: c.id, tipo: 'reajuste', situacao: 'comunicado', vigente_de: e.vigente_de, resumo: `Reajuste de ${e.percentual}% (${c.indice})`, versao_para: c.versao + 1, comunicado_em: agora().toISOString(),
-      diff: itens.map((i, k) => ({ campo: i.descricao, de: i.valor, para: paraReais(alterar[k]!.valor_centavos) })), extras: { mudanca: { incluir: [], alterar, encerrar: [] }, percentual: e.percentual },
+      diff: itens.map((i, k) => ({ campo: i.descricao, de: i.valor, para: paraReais(alterar[k]!.valor_centavos) })), extras: { mudanca: { incluir: [], alterar, encerrar: [] }, percentual: e.percentual, ...(fora ? { fora_da_regra: fora, motivo: e.motivo } : {}) },
     }
-    gravar([['aditivo', a]], { nome: 'reajuste.comunicar', ferramenta: 'reajuste.aplicar', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aprovou comunicar o reajuste de ${e.percentual}% em ${c.numero}`, dados: { de_centavos: de, para_centavos: para } })
+    gravar([['aditivo', a]], { nome: 'reajuste.comunicar', ferramenta: 'reajuste.aplicar', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aprovou comunicar o reajuste de ${e.percentual}% em ${c.numero}`, dados: { de_centavos: de, para_centavos: para, ...(fora ? { fora_da_regra: fora, motivo: e.motivo } : {}), ...x } })
     return { id: a.id }
   },
 
@@ -147,8 +158,9 @@ export const contratos = {
     if (a.tipo !== 'reajuste' || a.situacao !== 'comunicado') recusar('Só se aplica reajuste já comunicado ao cliente.')
     if (a.versao_para !== c.versao + 1) recusar('O contrato mudou depois do comunicado: comunique o reajuste de novo.')
     const linhas = vigorar(a, c)
-    exigirCartao({ ferramenta: 'reajuste.aplicar', papel: 'administrador', cliente_id: c.cliente_id, registro: { tabela: 'aditivo', id: a.id }, resumo: `Aplicar em ${c.numero}: ${a.resumo}, a partir de ${a.vigente_de}` })
-    gravar([...linhas, ['aditivo', { ...a, situacao: 'vigente' }]], { nome: 'reajuste.aplicar', ferramenta: 'reajuste.aplicar', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aplicou ${a.resumo} em ${c.numero}, a partir de ${a.vigente_de}` })
+    const fora = a.extras?.fora_da_regra as string | undefined
+    const x = exigirCartao({ ferramenta: 'reajuste.aplicar', papel: 'administrador', outraPessoa: !!fora, cliente_id: c.cliente_id, registro: { tabela: 'aditivo', id: a.id }, resumo: `Aplicar em ${c.numero}: ${a.resumo}, a partir de ${a.vigente_de}${fora ? `. Atenção: ${fora}. Motivo: ${a.extras.motivo}` : ''}` })
+    gravar([...linhas, ['aditivo', { ...a, situacao: 'vigente' }]], { nome: 'reajuste.aplicar', ferramenta: 'reajuste.aplicar', cliente_id: c.cliente_id, ref: a.id, texto: `${quem()} aplicou ${a.resumo} em ${c.numero}, a partir de ${a.vigente_de}`, dados: x })
     return { id: a.id }
   },
 
@@ -170,7 +182,8 @@ export const contratos = {
     if (a.situacao === 'cancelado') recusar('Este serviço já foi cancelado.', 'JA_DECIDIDO')
     if (e.decisao === 'aceito' && !e.aceite_ref) recusar('Diga onde está o aceite do cliente (mensagem, assinatura ou documento).')
     if (e.decisao === 'cancelado' && !e.motivo) recusar('Cancelar pede motivo.')
-    gravar([['servico_avulso', { ...a, situacao: e.decisao === 'aceito' ? 'a_faturar' : 'cancelado', aceite_ref: e.aceite_ref ?? a.aceite_ref, motivo: e.motivo ?? null }]], { nome: 'avulso.decidir', ferramenta: 'avulso.decidir', cliente_id: a.cliente_id, ref: a.id, texto: `${quem()} ${e.decisao === 'aceito' ? 'registrou o aceite de' : 'cancelou'} "${a.descricao}"${e.motivo ? `: ${e.motivo}` : ''}` })
+    const x = e.decisao === 'cancelado' ? exigirCartao({ ferramenta: 'avulso.decidir', papel: 'financeiro', outraPessoa: true, cliente_id: a.cliente_id, registro: { tabela: 'servico_avulso', id: a.id }, resumo: `Cancelar o serviço avulso "${a.descricao}" (${emReais(deReais(a.valor))}), que não será cobrado. Motivo: ${e.motivo}` }) : {}
+    gravar([['servico_avulso', { ...a, situacao: e.decisao === 'aceito' ? 'a_faturar' : 'cancelado', aceite_ref: e.aceite_ref ?? a.aceite_ref, motivo: e.motivo ?? null }]], { nome: 'avulso.decidir', ferramenta: 'avulso.decidir', cliente_id: a.cliente_id, ref: a.id, texto: `${quem()} ${e.decisao === 'aceito' ? 'registrou o aceite de' : 'cancelou'} "${a.descricao}"${e.motivo ? `: ${e.motivo}` : ''}`, dados: { valor_centavos: deReais(a.valor), ...x } })
     return { id: a.id }
   },
 
@@ -197,7 +210,8 @@ export const contratos = {
     const d = exigirLinha('despesa_adiantada', e.despesa_id, 'a despesa')
     if (autorizado('despesa.perdoar', d.cliente_id).aprovacao || !pessoaAtual()) recusar('Perdoar despesa é de uma pessoa.', 'SO_PESSOA_DECIDE')
     if (d.situacao !== 'registrada' && d.situacao !== 'conferida') recusar('Só se perdoa despesa que ainda não foi para a fatura.')
-    gravar([['despesa_adiantada', { ...d, situacao: 'perdoada', motivo: e.motivo }]], { nome: 'despesa.perdoar', ferramenta: 'despesa.perdoar', cliente_id: d.cliente_id, ref: d.id, texto: `${quem()} perdoou ${emReais(deReais(d.valor))} de "${d.descricao}": ${e.motivo}` })
+    const x = exigirCartao({ ferramenta: 'despesa.perdoar', papel: 'financeiro', outraPessoa: true, cliente_id: d.cliente_id, registro: { tabela: 'despesa_adiantada', id: d.id }, resumo: `Perdoar ${emReais(deReais(d.valor))} de "${d.descricao}", adiantados pelo escritório. Motivo: ${e.motivo}` })
+    gravar([['despesa_adiantada', { ...d, situacao: 'perdoada', motivo: e.motivo }]], { nome: 'despesa.perdoar', ferramenta: 'despesa.perdoar', cliente_id: d.cliente_id, ref: d.id, texto: `${quem()} perdoou ${emReais(deReais(d.valor))} de "${d.descricao}": ${e.motivo}`, dados: { valor_centavos: deReais(d.valor), ...x } })
     return { id: d.id }
   },
 }

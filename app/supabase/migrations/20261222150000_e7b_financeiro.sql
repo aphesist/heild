@@ -25,6 +25,10 @@ alter table public.cobranca
   -- A cobrança que ficou no lugar desta (substituição ou acordo): quem se cobra é ela, e pagamento desta segue para ela.
   add column sucessora_id text;
 
+-- 13º no ano em que o contrato começou: por avos (padrão, proposta ao dono) ou inteiro.
+alter table public.contrato_honorarios
+  add column decimo_na_entrada text not null default 'proporcional' check (decimo_na_entrada in ('proporcional','integral'));
+
 alter table public.parcela
   add column valor_pago numeric(14,2) not null default 0 check (valor_pago >= 0);
 
@@ -62,7 +66,7 @@ alter table public.conta_pagar
   add column primeiro_aprovador_id text,
   add column aprovado_em timestamptz,
   add column hash_duplicidade text,
-  -- Mesmo fornecedor e vencimento: as contas do grupo somam para a alçada (dividir a conta não a reduz).
+  -- O nome do fornecedor, sem acento nem pontuação: com o documento e a janela de dias, acha as contas que somam para a alçada.
   add column grupo_alcada text,
   add column pago_em date,
   add column lancamento_id text,
@@ -128,6 +132,8 @@ create table public.emissao_cobranca (
   erro text,
   tentativas integer not null default 0,
   emitida_em timestamptz,
+  -- Há uma chamada de emissão no ar desde este instante. Nulo: ninguém está falando com o provedor.
+  reivindicada_em timestamptz,
   primary key (escritorio_id, id)
 );
 
@@ -488,9 +494,11 @@ grant execute on function heild_interno.escritorios_do_financeiro() to api_execu
 
 create unique index conexao_cobranca_endereco on public.conexao_cobranca (webhook_endereco);
 create unique index conexao_cobranca_ativa on public.conexao_cobranca (escritorio_id) where situacao = 'ativa';
--- Um pedido de emissão vivo por parcela; a chave nunca se repete no escritório.
+-- Um pedido de emissão valendo por parcela; a chave nunca se repete no escritório. `cancelar` fica de fora: o boleto
+-- que chega depois de a via ser encerrada volta a `cancelar`, e a que a sucedeu já pode estar valendo.
 create unique index emissao_cobranca_chave on public.emissao_cobranca (escritorio_id, chave);
-create unique index emissao_cobranca_viva on public.emissao_cobranca (escritorio_id, parcela_id) where situacao in ('pendente','emitindo','em_duvida','emitida','cancelar');
+create unique index emissao_cobranca_viva on public.emissao_cobranca (escritorio_id, parcela_id) where situacao in ('pendente','emitindo','em_duvida','emitida');
+create index emissao_cobranca_por_conexao on public.emissao_cobranca (escritorio_id, conexao_id) where situacao in ('emitindo','em_duvida','emitida','cancelar');
 create unique index emissao_cobranca_externa on public.emissao_cobranca (escritorio_id, conexao_id, id_externo) where id_externo is not null;
 create index emissao_cobranca_por_cobranca on public.emissao_cobranca (escritorio_id, cobranca_id);
 create index emissao_cobranca_a_fazer on public.emissao_cobranca (escritorio_id, situacao, criado_em) where situacao in ('pendente','emitindo','em_duvida','cancelar');
@@ -524,6 +532,7 @@ create index lancamento_por_data on public.lancamento (escritorio_id, data);
 create index lancamento_recentes on public.lancamento (escritorio_id, criado_em desc, id desc);
 create index conta_pagar_por_competencia on public.conta_pagar (escritorio_id, competencia);
 create index conta_pagar_duplicada on public.conta_pagar (escritorio_id, hash_duplicidade) where hash_duplicidade is not null;
+create index conta_pagar_por_documento on public.conta_pagar (escritorio_id, fornecedor_documento) where fornecedor_documento is not null;
 create index conta_pagar_grupo on public.conta_pagar (escritorio_id, grupo_alcada) where grupo_alcada is not null;
 create index conta_pagar_recentes on public.conta_pagar (escritorio_id, criado_em desc, id desc);
 create index contrato_honorarios_recentes on public.contrato_honorarios (escritorio_id, criado_em desc, id desc);

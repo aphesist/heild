@@ -16,7 +16,7 @@ export interface Contagem {
   igual: Record<string, string>
   em: { coluna: string; valores: string[] }
   /** `de` entra, `ate` não. */
-  entre: { coluna: string; de: string; ate: string }
+  entre?: { coluna: string; de: string; ate: string }
 }
 
 export class PrecisaCarregar extends Error {
@@ -56,7 +56,7 @@ export class BancoServidor extends Banco {
   /** Filtros já carregados por `lerPor`: "tabela|coluna|valor". */
   private readonly filtrados = new Set<string>()
   /** O cartão que uma pessoa decidiu e que liberou este pedido (aprovacao.decidir). */
-  decisao: { cartao_id: string; ferramentas: ReadonlySet<string> } | null = null
+  decisao: { cartao_id: string; ferramentas: ReadonlySet<string>; /** Quem aprovou mudou a entrada. */ editado: boolean } | null = null
 
   constructor(escritorioId: Id) {
     super(adaptadorMemoria())

@@ -1,6 +1,60 @@
 {
-  "catalogo_hash": "5a3eaffe7699c766",
+  "catalogo_hash": "07e3f38b365729ee",
   "ferramentas": [
+    {
+      "name": "acordo_quebrar",
+      "nome": "acordo.quebrar",
+      "description": "Quebra um acordo com parcela vencida: o desconto deixa de valer, e o que falta da dívida original vira cobrança nova. Só por pessoa, e outra aprova.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "vencimento": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "vencimento",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
     {
       "name": "aprovacao_decidir",
       "nome": "aprovacao.decidir",
@@ -581,7 +635,7 @@
     {
       "name": "avulso_decidir",
       "nome": "avulso.decidir",
-      "description": "Registra o aceite ou cancela o serviço avulso.",
+      "description": "Registra o aceite ou cancela o serviço avulso. Cancelar é cartão de outra pessoa.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3595,6 +3649,14 @@
               "diluido"
             ]
           },
+          "decimo_na_entrada": {
+            "default": "proporcional",
+            "type": "string",
+            "enum": [
+              "proporcional",
+              "integral"
+            ]
+          },
           "retencoes": {
             "default": [],
             "maxItems": 10,
@@ -4538,7 +4600,7 @@
     {
       "name": "despesa_perdoar",
       "nome": "despesa.perdoar",
-      "description": "Perdoa a despesa adiantada, com motivo.",
+      "description": "Perdoa a despesa adiantada, com motivo. Cartão de outra pessoa.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7850,7 +7912,7 @@
     {
       "name": "reajuste_comunicar",
       "nome": "reajuste.comunicar",
-      "description": "Primeiro passo do reajuste: comunica ao cliente. Cartão do Administrador.",
+      "description": "Primeiro passo do reajuste: comunica ao cliente. Fora do aniversário do contrato, ou antes de doze meses do último, pede motivo. Cartão do Administrador.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7868,6 +7930,11 @@
           "vigente_de": {
             "type": "string",
             "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
           }
         },
         "required": [

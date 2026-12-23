@@ -147,16 +147,16 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
     /* ---------- Contrato e cobrança: conferências ---------- */
     ler('contrato.honorario_na_competencia', 'Quanto o contrato de um cliente manda cobrar numa competência, linha a linha.', z.object({ cliente_id: Id, competencia: Comp }).strict(), async (tx, e) => {
       const [f] = await faturasDaCompetencia(tx, e.competencia, [e.cliente_id])
-      return f ? { contrato_id: f.contrato.id, numero: f.contrato.numero, competencia: e.competencia, linhas: f.linhas.map((l) => ({ tipo: l.tipo, descricao: l.descricao, valor_centavos: deReais(l.valor) })), total_centavos: f.total, ...BRL, vencimento: f.vencimento, problema: f.problema } : { contrato_id: null, competencia: e.competencia, linhas: [], total_centavos: 0, ...BRL, problema: 'O cliente não tem contrato valendo nesta competência.' }
+      return f ? { contrato_id: f.contrato.id, numero: f.contrato.numero, competencia: e.competencia, linhas: f.linhas.map((l) => ({ tipo: l.tipo, descricao: l.descricao, valor_centavos: deReais(l.valor) })), total_centavos: f.total, ...BRL, vencimento: f.vencimento, problema: f.problema, aviso: f.aviso } : { contrato_id: null, competencia: e.competencia, linhas: [], total_centavos: 0, ...BRL, problema: 'O cliente não tem contrato valendo nesta competência.' }
     }),
     ler('contrato.conferir_cobranca', 'Compara o que foi cobrado com o que o contrato manda, por cliente, numa competência.', z.object({ competencia: Comp }).strict(), async (tx, e) => {
-      const fs = await tx`select k.id, k.cliente_id, c.nome, k.politica_13o from contrato_honorarios k join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id where (k.situacao = 'ativo' or (k.situacao = 'encerrado' and k.vigente_ate > ${e.competencia})) and k.vigente_de <= ${e.competencia} and k.arquivado_em is null order by c.nome limit 5000`
+      const fs = await tx`select k.id, k.cliente_id, c.nome, k.politica_13o, k.vigente_de, k.decimo_na_entrada from contrato_honorarios k join cliente c on c.escritorio_id = k.escritorio_id and c.id = k.cliente_id where (k.situacao = 'ativo' or (k.situacao = 'encerrado' and k.vigente_ate > ${e.competencia})) and k.vigente_de <= ${e.competencia} and k.arquivado_em is null order by c.nome limit 5000`
       const itens = await tx`select * from item_contrato where contrato_id = any(${fs.map((f) => f.id)}) and arquivado_em is null`
       const cobradas = await tx`select id, cliente_id, linhas from cobranca where competencia = ${e.competencia} and situacao not in ('cancelada','substituida','rascunho','aguardando_aprovacao')`
       const porContrato = agrupar(itens, 'contrato_id')
       const porCliente = agrupar(cobradas, 'cliente_id')
       const comparados = fs.map((f) => {
-        const devido = montarFatura({ competencia: e.competencia, itens: (porContrato.get(f.id) ?? []) as never, politica_13o: f.politica_13o, avulsos: [], despesas: [] }).total
+        const devido = montarFatura({ competencia: e.competencia, itens: (porContrato.get(f.id) ?? []) as never, politica_13o: f.politica_13o, entrada: { vigente_de: f.vigente_de, regra: f.decimo_na_entrada }, avulsos: [], despesas: [] }).total
         const cobrado = totalDasLinhas((porCliente.get(f.cliente_id) ?? []).flatMap((c) => (c.linhas as Linha[]).filter((l) => l.tipo === 'item' || l.tipo === 'decimo')))
         return { cliente_id: f.cliente_id, cliente: f.nome, contrato_centavos: devido, cobrado_centavos: cobrado, diferenca_centavos: cobrado - devido }
       })
@@ -294,7 +294,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
         // Vencimento apertado (lote preparado tarde) vai para dali a cinco dias, e a linha diz isso.
         const vencimento = comPrazo(f.vencimento)
         const atrasado = vencimento !== f.vencimento
-        return { id: novoId('li'), lote_id, cliente_id: f.contrato.cliente_id, contrato_id: f.contrato.id, vencimento, meio: f.contrato.meio_pagamento, linhas: f.linhas, valor_centavos: Math.max(0, f.total), situacao: f.problema ? 'excecao' : 'incluido', motivo: f.problema ?? (atrasado ? `Vencimento ajustado: o dia ${f.contrato.dia_vencimento} ficou perto demais.` : null), extras: { hash: f.hash } }
+        return { id: novoId('li'), lote_id, cliente_id: f.contrato.cliente_id, contrato_id: f.contrato.id, vencimento, meio: f.contrato.meio_pagamento, linhas: f.linhas, valor_centavos: Math.max(0, f.total), situacao: f.problema ? 'excecao' : 'incluido', motivo: f.problema ?? ([f.aviso, atrasado ? `Vencimento ajustado: o dia ${f.contrato.dia_vencimento} ficou perto demais.` : null].filter(Boolean).join(' ') || null), extras: { hash: f.hash } }
       })
       for (const c of semContrato) itens.push({ id: novoId('li'), lote_id, cliente_id: c.id, linhas: [], valor_centavos: 0, situacao: 'excecao', motivo: 'Cliente ativo sem contrato de honorários.' })
       const dentro = itens.filter((i) => i.situacao === 'incluido')
@@ -316,7 +316,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
         await inserir(tx, ctx.escritorio_id, 'lote_item', itens.map((i) => ({ contrato_id: null, vencimento: null, meio: null, extras: null, ...i })))
       }
       await b.eventos.gravar(tx, ctx, { nome: 'faturamento.preparar_lote', ferramenta: 'faturamento.preparar_lote', nivel: 'rascunhar', resultado: 'ok', setor: SETOR, resultado_ref: lote_id, texto: `Lote de ${e.competencia} ${refaz ? 'refeito' : 'preparado'}: ${dentro.length} clientes, ${emReais(total)}, ${itens.length - dentro.length} exceções`, argumentos_resumo: { quantidade: dentro.length, total_centavos: total } })
-      return { lote_id, competencia: e.competencia, quantidade: dentro.length, total_centavos: total, ...BRL, excecoes: itens.length - dentro.length, mudancas: mudancas.length }
+      return { lote_id, competencia: e.competencia, quantidade: dentro.length, total_centavos: total, ...BRL, avisos: fs.filter((f) => f.aviso && !f.problema).slice(0, 200).map((f) => ({ cliente_id: f.contrato.cliente_id, texto: f.aviso })), excecoes: itens.length - dentro.length, mudancas: mudancas.length }
     }, { permissao: 'faturamento.preparar_lote', nivel: 'rascunhar' }),
     ler('extrato.importar', 'Importa um extrato OFX do escritório: não repete movimento e sugere o par de cada um.', z.object({ conta_id: Id, ofx: z.string().min(50).max(900_000) }).strict(), (tx, e, ctx) => importarExtrato(tx, b.eventos, ctx, e), { permissao: 'conciliacao.confirmar', nivel: 'executar', mcp: false }),
   ]

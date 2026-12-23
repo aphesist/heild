@@ -15,6 +15,8 @@ export const LIMITES = {
   cliente: { porMinuto: Number(process.env.HEILD_LIMITE_CLIENTE ?? 60) },
   login: { porMinuto: Number(process.env.HEILD_LIMITE_LOGIN ?? 30) },
   webhook: { porMinuto: Number(process.env.HEILD_LIMITE_WEBHOOK ?? 600) },
+  /** Por IP, só os avisos com endereço desconhecido ou segredo errado. */
+  webhookErrado: { porMinuto: Number(process.env.HEILD_LIMITE_WEBHOOK_ERRADO ?? 120) },
 } satisfies Record<string, Limite>
 
 const janelas = new Map<string, { inicio: number; usados: number }>()
@@ -29,6 +31,12 @@ export function consumir(chave: string, limite: Limite, agora = Date.now()): str
   if (j.usados >= limite.porMinuto) return new Date(j.inicio + 60_000).toISOString()
   j.usados++
   return null
+}
+
+/** A chave já gastou a janela dela? Só olha: não conta. */
+export function esgotou(chave: string, limite: Limite, agora = Date.now()): boolean {
+  const j = janelas.get(chave)
+  return !!j && agora - j.inicio < 60_000 && j.usados >= limite.porMinuto
 }
 
 // Limpa janelas velhas a cada minuto, sem segurar o processo aberto.

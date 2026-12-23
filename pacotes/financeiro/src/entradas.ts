@@ -21,13 +21,13 @@ const Pct = z.number().min(0).max(100)
 
 export const entradas = {
   // Contratos, reajuste, avulsos e despesas
-  'contrato.criar': o({ cliente_id: Id, vigente_de: Comp, dia_vencimento: z.number().int().min(1).max(28), meio_pagamento: Meio, indice: z.enum(['IPCA', 'INPC', 'IGP-M', 'salário mínimo', 'sem reajuste']), data_base: z.number().int().min(0).max(12), politica_13o: z.enum(['nenhum', 'dezembro', 'duas_parcelas', 'diluido']), retencoes: lista(z.string().max(20), 10).default([]), itens: lista(ItemContrato, 30).min(1), moeda: Moeda }),
+  'contrato.criar': o({ cliente_id: Id, vigente_de: Comp, dia_vencimento: z.number().int().min(1).max(28), meio_pagamento: Meio, indice: z.enum(['IPCA', 'INPC', 'IGP-M', 'salário mínimo', 'sem reajuste']), data_base: z.number().int().min(0).max(12), politica_13o: z.enum(['nenhum', 'dezembro', 'duas_parcelas', 'diluido']), decimo_na_entrada: z.enum(['proporcional', 'integral']).default('proporcional'), retencoes: lista(z.string().max(20), 10).default([]), itens: lista(ItemContrato, 30).min(1), moeda: Moeda }),
   'contrato.registrar_assinatura': o({ contrato_id: Id, assinatura_ref: Texto }),
   'contrato.aditar': o({ contrato_id: Id, tipo: z.enum(['escopo', 'faixa', 'desconto', 'vencimento']), vigente_de: Comp, resumo: Texto, incluir: lista(ItemContrato, 30).default([]), alterar: lista(o({ item_id: Id, valor_centavos: Valor }), 30).default([]), encerrar_itens: lista(Id, 30).default([]), dia_vencimento: z.number().int().min(1).max(28).optional(), moeda: Moeda }),
   'contrato.enviar_aditivo': o({ aditivo_id: Id }),
   'contrato.registrar_aceite': o({ aditivo_id: Id, aceito: z.boolean(), aceite_ref: Texto }),
   'contrato.encerrar': o({ contrato_id: Id, vigente_ate: Comp, motivo: Motivo }),
-  'reajuste.comunicar': o({ contrato_id: Id, percentual: z.number().min(0.01).max(50), vigente_de: Comp }),
+  'reajuste.comunicar': o({ contrato_id: Id, percentual: z.number().min(0.01).max(50), vigente_de: Comp, motivo: Motivo.optional() }),
   'reajuste.aplicar': o({ aditivo_id: Id }),
   'avulso.registrar': o({ cliente_id: Id, descricao: Texto, valor_centavos: Valor, moeda: Moeda, atividade_id: Id.optional(), tarefa_id: Id.optional(), aceite_ref: Texto.optional() }),
   'avulso.decidir': o({ avulso_id: Id, decisao: z.enum(['aceito', 'cancelado']), aceite_ref: Texto.optional(), motivo: Motivo.optional() }),
@@ -42,6 +42,7 @@ export const entradas = {
   'cobranca.substituir': o({ cobranca_id: Id, vencimento: Data, linhas: lista(LinhaCobranca, 50).min(1).optional(), meio: Meio.optional(), motivo: Motivo, moeda: Moeda }),
   'cobranca.segunda_via': o({ cobranca_id: Id, parcela_id: Id.optional(), pagar_em: Data }),
   'cobranca.propor_acordo': o({ cobranca_id: Id, parcelas: z.number().int().min(1).max(36), primeiro_vencimento: Data, desconto_pct: Pct.default(0), cobrar_encargos: z.boolean().default(true) }),
+  'acordo.quebrar': o({ cobranca_id: Id, vencimento: Data, motivo: Motivo }),
   'cobranca.pausar_regua': o({ cobranca_id: Id, ate: Data.nullable(), motivo: Motivo }),
   'cobranca.baixar_perda': o({ cobranca_id: Id, motivo: Motivo }),
   'cobranca.enviar_lembrete': o({ cobranca_id: Id, passo_id: Id, texto: z.string().trim().min(5).max(1500) }),

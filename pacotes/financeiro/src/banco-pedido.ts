@@ -14,11 +14,11 @@ interface BancoPedido {
   /** Só os filhos de um registro (extensão da E7-B no BancoServidor). */
   lerPor(t: string, coluna: string, valor: string): Reg[]
   /** Quantas linhas atendem ao filtro, sem carregar nem travar (extensão da E7-B no BancoServidor). */
-  contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre: { coluna: string; de: string; ate: string } }): number
+  contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre?: { coluna: string; de: string; ate: string } }): number
   transacao(f: (tx: { gravar(t: string, l: Reg): void }) => void): void
   /** Cartões do sistema que perderam o motivo: o executor cancela ao aplicar. */
   cancelamentos: { cartao_ids: string[]; motivo: string }[]
-  decisao?: { cartao_id: string; ferramentas: ReadonlySet<string> } | null
+  decisao?: { cartao_id: string; ferramentas: ReadonlySet<string>; /** Quem aprovou mudou a entrada do cartão. */ editado?: boolean } | null
 }
 export const banco = () => bancoAtual() as unknown as BancoPedido
 export const novoId = (p: string) => `${p}-${randomUUID().replaceAll('-', '').slice(0, 20)}`
@@ -56,6 +56,8 @@ export const aprovadores = () => aprovadoresDe({ usuarios: banco().ler('usuario'
  *
  * `outraPessoa`: o que reduz o que o cliente deve, ou mexe no caixa, não é aprovado por quem pediu.
  * Se não há outra pessoa com alçada, quem pediu aprova, e o evento guarda a exceção.
+ * Nas operações que têm essa regra (o campo presente, verdadeiro ou não), quem aprova não edita: trocar o
+ * registro, o valor ou o desconto seria decidir sozinho. Quer diferente, recusa e pede de novo.
  */
 export function exigirCartao(o: { ferramenta: string; papel: 'financeiro' | 'administrador'; resumo: string; cliente_id?: string | null; registro?: { tabela: string; id?: string }; outraPessoa?: boolean; congelado?: Fila }): { excecao_segregacao?: string } {
   autorizado(o.ferramenta, o.cliente_id ?? null)
@@ -68,6 +70,7 @@ export function exigirCartao(o: { ferramenta: string; papel: 'financeiro' | 'adm
   const dec = banco().decisao
   const a = contextoAtual().ator
   if (dec?.ferramentas.has(o.ferramenta) && a.tipo === 'pessoa') {
+    if (dec.editado && o.outraPessoa !== undefined) recusar('Quem aprova não muda este pedido: recuse o cartão e peça de novo como deve ser.')
     if (!podeAprovar(a.perfil, ferramentaDoCatalogo(o.ferramenta), alvo, alcada)) throw new ErroPermissao(o.ferramenta, 'Sua alçada mudou: este cartão é de outra pessoa.')
     return sozinho ? { excecao_segregacao: 'Quem pediu aprovou: não há outra pessoa com alçada no escritório.' } : {}
   }

@@ -1,7 +1,7 @@
 import { ErroRegra } from '@heild/dominio'
 import { agora, dataCurta, deReais, dia, diasEntre, emReais, hoje, paraReais, percentual, ratear, somar, somarDias, somarDiasUteis, atrasadoAntesDe, type Centavos } from '../dinheiro.ts'
 import { autorizado, banco, diaDoCalculo, primeiroMesAberto, exigirCartao, exigirLinha, exigirMesAberto, FILAS_FIN, gravar, historico, novoId, pedir, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
-import { aceitaPagamento, avisoFormal, canalDe, CATEGORIA_COBRANCA, chaveDeEmissao, encargos, gruposDeNota, NOTA, grupoDe, planejarBaixa, planejarEstorno, hashDasLinhas, totalDasLinhas, type Linha, type ParcelaBaixa } from '../regras.ts'
+import { aceitaPagamento, comDadosParaPagar, ehAcordo, mesmasLinhas, repeteHonorario, avisoFormal, canalDe, CATEGORIA_COBRANCA, chaveDeEmissao, encargos, gruposDeNota, NOTA, grupoDe, planejarBaixa, planejarEstorno, totalDasLinhas, type Linha, type ParcelaBaixa } from '../regras.ts'
 import type { E } from '../entradas.ts'
 
 /* ---------- Peças ---------- */
@@ -15,7 +15,7 @@ export function paraBaixa(c: Reg, ps: Reg[]): ParcelaBaixa[] {
   if (!ps.length) return [{ id: null, numero: 1, vencimento: dia(c.vencimento), valor: deReais(c.valor), pago: deReais(c.valor_pago), situacao: c.situacao === 'paga' ? 'paga' : 'aberta' }]
   return ps.map((p) => ({ id: p.id, numero: p.numero, vencimento: dia(p.vencimento), valor: deReais(p.valor), pago: deReais(p.valor_pago), situacao: p.situacao }))
 }
-export const emAcordo = (c: Reg) => c.situacao === 'em_acordo' || !!(c.extras as { acordo?: unknown } | null)?.acordo
+export const emAcordo = (c: Reg) => ehAcordo(c as never)
 
 export function novaEmissao(c: Reg, p: Reg, via: number, valor: Centavos, vencimento: string, extras?: Reg['extras']): Reg {
   return {
@@ -28,7 +28,8 @@ const pedirEmissao = (e: Reg) => pedir(FILAS_FIN.emitir, { emissao_id: e.id })
 /** Emissões que não valem mais: a que saiu é cancelada no provedor; a que nem saiu, aqui mesmo. */
 export function encerrarEmissoes(cobranca_id: string, exceto?: string | null): [string, Reg][] {
   return emissoesDe(cobranca_id).filter((e) => VIVAS.has(e.situacao) && e.id !== exceto).map((e) => {
-    if (e.situacao === 'pendente') return ['emissao_cobranca', { ...e, situacao: 'cancelada' }]
+    // `pendente` que já foi tentada (o provedor pediu espera, ou a pessoa disse que não saiu) ainda é procurada lá.
+    if (e.situacao === 'pendente' && !e.tentativas && !e.conexao_id) return ['emissao_cobranca', { ...e, situacao: 'cancelada' }]
     pedirEmissao(e)
     return ['emissao_cobranca', { ...e, situacao: 'cancelar' }]
   })
@@ -65,19 +66,19 @@ export function cancelarCartoesDaRegua(cobranca_id: string, motivo: string): [st
 }
 
 /** Monta cobrança, parcela única e emissão. Chamada só depois do cartão. */
-export function montarCobranca(o: { cliente_id: string; competencia: string; origem: string; linhas: Linha[]; vencimento: string; meio: string; contrato_id?: string | null; substitui_id?: string | null; texto: string; retencoes: string[] }) {
+export function montarCobranca(o: { cliente_id: string; competencia: string; origem: string; linhas: Linha[]; vencimento: string; meio: string; contrato_id?: string | null; substitui_id?: string | null; texto: string; retencoes: string[]; semNota?: boolean; extras?: Reg['extras'] }) {
   const total = totalDasLinhas(o.linhas)
   if (total <= 0) recusar('A cobrança precisa de valor maior que zero.')
   exigirMesAberto(o.competencia)
   const n = proximoNumero(o.competencia)
   const c: Reg = {
     id: novoId('cb'), cliente_id: o.cliente_id, numero: n.numero, competencia: o.competencia, origem: o.origem, linhas: o.linhas, valor: paraReais(total), moeda: 'BRL', valor_pago: 0, vencimento: o.vencimento, meio: o.meio,
-    situacao: 'emitida', contrato_id: o.contrato_id ?? null, substitui_id: o.substitui_id ?? null, solicitada_por: quem(), historico: [{ quando: agora().toISOString(), texto: o.texto }],
+    situacao: 'emitida', contrato_id: o.contrato_id ?? null, substitui_id: o.substitui_id ?? null, solicitada_por: quem(), historico: [{ quando: agora().toISOString(), texto: o.texto }], ...(o.extras ? { extras: o.extras } : {}),
   }
   const p: Reg = { id: novoId('pc'), cobranca_id: c.id, numero: 1, vencimento: o.vencimento, valor: c.valor, valor_pago: 0, situacao: 'aberta' }
   const e = novaEmissao(c, p, 1, total, o.vencimento)
   pedirEmissao(e)
-  const notas = politica().nfse?.envio === 'com_a_cobranca' ? notasDaCobranca(c, o.retencoes) : []
+  const notas = !o.semNota && politica().nfse?.envio === 'com_a_cobranca' ? notasDaCobranca(c, o.retencoes) : []
   return { cobranca: c, linhas: [n.linha, ['cobranca', c], ['parcela', p], ['emissao_cobranca', e], ...notas.map((x) => ['nota_servico_escritorio', x] as [string, Reg])] as [string, Reg][] }
 }
 
@@ -125,10 +126,9 @@ export const cobrancas = {
     }
     if (!linhas.length) recusar('A cobrança precisa de ao menos uma linha.')
     // Dois pedidos iguais, com chaves diferentes, são o mesmo pedido até alguém dizer que não.
-    const hash = hashDasLinhas(linhas)
-    const igual = banco().lerPor('cobranca', 'cliente_id', e.cliente_id).find((x) => x.competencia === e.competencia && x.situacao !== 'cancelada' && x.situacao !== 'substituida' && hashDasLinhas(x.linhas as Linha[]) === hash)
-    if (igual && !e.confirmar_duplicada) recusar(`${cliente} já tem a cobrança ${igual.numero} em ${e.competencia} com as mesmas linhas (${emReais(deReais(igual.valor))}). Se for outra, confirme com o motivo.`)
-    exigirCartao({ ferramenta: 'cobranca.criar', papel: 'financeiro', cliente_id: e.cliente_id, resumo: `Emitir cobrança de ${emReais(totalDasLinhas(linhas))} para ${cliente}, vencimento ${dataCurta(e.vencimento)}, com a NFS-e dos serviços${igual ? `. Atenção: igual à ${igual.numero}, confirmada como outra (${e.confirmar_duplicada})` : ''}` })
+    const igual = banco().lerPor('cobranca', 'cliente_id', e.cliente_id).find((x) => x.competencia === e.competencia && x.origem !== 'acordo' && x.situacao !== 'cancelada' && x.situacao !== 'substituida' && (mesmasLinhas(x.linhas as Linha[], linhas) || (x.origem === 'lote' && repeteHonorario(linhas, x.linhas as Linha[]))))
+    if (igual && !e.confirmar_duplicada) recusar(`${cliente} já tem a cobrança ${igual.numero} em ${e.competencia} com ${igual.origem === 'lote' ? 'o mesmo honorário, no faturamento do mês' : 'as mesmas linhas'} (${emReais(deReais(igual.valor))}). Se for outra, confirme com o motivo.`)
+    exigirCartao({ ferramenta: 'cobranca.criar', papel: 'financeiro', cliente_id: e.cliente_id, resumo: `Emitir cobrança de ${emReais(totalDasLinhas(linhas))} para ${cliente}, vencimento ${dataCurta(e.vencimento)}, com a NFS-e dos serviços${igual ? `. Atenção: parece a ${igual.numero}, confirmada como outra (${e.confirmar_duplicada})` : ''}` })
     const m = montarCobranca({ cliente_id: e.cliente_id, competencia: e.competencia, origem: linhas.every((l) => l.tipo === 'reembolso') ? 'reembolso' : 'avulsa', linhas, vencimento: e.vencimento, meio: e.meio, retencoes: retencoesDe(e.cliente_id), texto: `Cobrança avulsa aprovada por ${quem()}` })
     const marcados: [string, Reg][] = [
       ...(e.avulso_ids ?? []).map((id) => ['servico_avulso', { ...exigirLinha('servico_avulso', id, ''), situacao: 'faturado', cobranca_id: m.cobranca.id }] as [string, Reg]),
@@ -184,6 +184,8 @@ export const cobrancas = {
     const falta = deReais(p.valor) - deReais(p.valor_pago)
     const enc = encargos(falta, dia(p.vencimento), e.pagar_em, politica() as never)
     const antigas = emissoesDe(c.id).filter((x) => x.parcela_id === p.id)
+    // O boleto e o Pix da via anterior deixam de valer já: ninguém os vê nem os recebe enquanto a nova não sai.
+    if (!novas.length && (p.linha_digitavel || p.pix_copia_cola)) novas.push(['parcela', { ...p, linha_digitavel: null, pix_copia_cola: null }])
     // Só uma via viva por parcela: enquanto a anterior não termina de sair ou de cancelar, espera.
     const andando = antigas.find((x) => ['emitindo', 'em_duvida', 'cancelar'].includes(x.situacao))
     if (andando) recusar('A via anterior ainda está sendo processada no provedor: tente em instantes.')
@@ -226,8 +228,12 @@ export const cobrancas = {
     const desconto = percentual(saldo + enc, e.desconto_pct)
     const total = saldo + enc - desconto
     if (total <= 0) recusar('O acordo ficou sem valor.')
-    const acima = e.desconto_pct > Number(pol.acordo_desconto_max) || e.parcelas > Number(pol.acordo_parcelas_max)
-    const x = exigirCartao({ ferramenta: 'cobranca.ajustar', papel: acima ? 'administrador' : 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, outraPessoa: desconto > 0 || devidos > enc, congelado: { calculado_em: em }, resumo: `Acordo da cobrança ${c.numero}: saldo de ${emReais(saldo)}${enc ? ` mais ${emReais(enc)} de multa e juros até ${dataCurta(em)}` : devidos ? `, sem os ${emReais(devidos)} de multa e juros` : ''}${desconto ? `, desconto de ${emReais(desconto)}` : ''}, em ${e.parcelas}x a partir de ${dataCurta(e.primeiro_vencimento)}. Total ${emReais(total)}` })
+    // Renegociar de novo não zera a conta: o que conta para a alçada é tudo o que já se descontou da dívida de origem.
+    const antes = descontosAnteriores(c)
+    const base = antes?.divida ?? saldo + enc
+    const acumulado = (antes?.desconto ?? 0) + desconto
+    const acima = acumulado > percentual(base, Number(pol.acordo_desconto_max)) || e.parcelas > Number(pol.acordo_parcelas_max)
+    const x = exigirCartao({ ferramenta: 'cobranca.ajustar', papel: acima ? 'administrador' : 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, outraPessoa: desconto > 0 || devidos > enc, congelado: { calculado_em: em }, resumo: `Acordo da cobrança ${c.numero}: saldo de ${emReais(saldo)}${enc ? ` mais ${emReais(enc)} de multa e juros até ${dataCurta(em)}` : devidos ? `, sem os ${emReais(devidos)} de multa e juros` : ''}${desconto ? `, desconto de ${emReais(desconto)}` : ''}${antes?.desconto ? ` (com os acordos anteriores, ${emReais(acumulado)} de desconto sobre a dívida de ${emReais(base)})` : ''}, em ${e.parcelas}x a partir de ${dataCurta(e.primeiro_vencimento)}. Total ${emReais(total)}` })
     const competencia = primeiroMesAberto()
     const n = proximoNumero(competencia)
     const linhasDaNova: Linha[] = [
@@ -241,13 +247,7 @@ export const cobrancas = {
     }
     const linhas: [string, Reg][] = [
       n.linha,
-      ['cobranca', { ...c, situacao: 'em_acordo', sucessora_id: nova.id, regua_pausa_motivo: 'acordo', historico: historico(c, `O saldo de ${emReais(saldo)} virou o acordo ${nova.numero}, aprovado por ${quem()}`) }],
-      ['cobranca', nova],
-      // Parcela paga em parte guarda o que foi pago; o saldo dela é o do acordo.
-      ...ps.filter((p) => p.situacao !== 'paga' && p.situacao !== 'cancelada').map((p) => ['parcela', deReais(p.valor_pago) > 0 ? { ...p, valor: p.valor_pago, situacao: 'paga' } : { ...p, situacao: 'cancelada' }] as [string, Reg]),
-      ...encerrarEmissoes(c.id),
-      ...cancelarCartoesDaRegua(c.id, 'Virou acordo.'),
-      ...banco().lerPor('despesa_adiantada', 'cobranca_id', c.id).filter((d) => d.situacao === 'na_fatura').map((d) => ['despesa_adiantada', { ...d, cobranca_id: nova.id }] as [string, Reg]),
+      ...passarSaldo(c, ps, nova, `O saldo de ${emReais(saldo)} virou o acordo ${nova.numero}, aprovado por ${quem()}`),
     ]
     ratear(total, e.parcelas).forEach((v, i) => {
       const venc = somaMes(e.primeiro_vencimento, i)
@@ -258,6 +258,36 @@ export const cobrancas = {
     })
     gravar(linhas, { nome: 'cobranca.acordo', ferramenta: 'cobranca.ajustar', cliente_id: c.cliente_id, ref: nova.id, texto: `${quem()} aprovou o acordo de ${c.numero} em ${e.parcelas}x: ${emReais(total)}, na cobrança ${nova.numero}`, dados: { de: c.id, saldo_centavos: saldo, encargos_centavos: enc, desconto_centavos: desconto, parcelas: e.parcelas, ...x } })
     return { id: nova.id, numero: nova.numero, de: c.id, total_centavos: total, moeda: 'BRL' }
+  },
+
+  /**
+   * Quebra do acordo (proposta ao dono): o desconto deixa de valer, e o que falta da dívida (saldo, com a multa e os
+   * juros que o acordo tinha somado, menos o que foi pago) vira uma cobrança comum, que volta para a régua.
+   * Só uma pessoa pede, outra aprova, e nada se quebra sozinho.
+   */
+  quebrarAcordo(e: E<'acordo.quebrar'>) {
+    const c = exigirLinha('cobranca', e.cobranca_id, 'o acordo')
+    autorizado('cobranca.ajustar', c.cliente_id)
+    if (!pessoaAtual()) recusar('Quebrar acordo é de uma pessoa.', 'SO_PESSOA_DECIDE')
+    if (c.origem !== 'acordo' || !emAcordo(c)) recusar('Só se quebra um acordo.')
+    exigirAberta(c)
+    if (e.vencimento < hoje()) recusar('O vencimento já passou: escolha uma data de hoje em diante.')
+    const ps = parcelasDe(c.id)
+    const vencidas = ps.filter((p) => p.situacao === 'aberta' && dia(p.vencimento) < atrasadoAntesDe(hoje())).length
+    if (!vencidas) recusar('O acordo está em dia: nenhuma parcela venceu.')
+    const ls = c.linhas as Linha[]
+    const divida = somar(ls.filter((l) => l.tipo !== 'desconto').map((l) => deReais(l.valor)))
+    const desconto = -somar(ls.filter((l) => l.tipo === 'desconto').map((l) => deReais(l.valor)))
+    const pago = deReais(c.valor_pago)
+    const saldo = divida - pago
+    const x = exigirCartao({ ferramenta: 'cobranca.ajustar', papel: 'financeiro', outraPessoa: true, cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `Quebrar o acordo ${c.numero} de ${nomeDe(c.cliente_id)}, com ${vencidas} ${vencidas === 1 ? 'parcela vencida' : 'parcelas vencidas'}: dívida de ${emReais(divida)} menos ${emReais(pago)} pagos${desconto ? `, sem o desconto de ${emReais(desconto)}` : ''}. Cobrança nova de ${emReais(saldo)}, vencimento ${dataCurta(e.vencimento)}. Motivo: ${e.motivo}` })
+    const linhas: Linha[] = [
+      { id: novoId('l'), tipo: 'acordo', descricao: `Saldo do acordo ${c.numero}`, valor: paraReais(saldo - desconto), ref_id: c.id },
+      ...(desconto ? [{ id: novoId('l'), tipo: 'desconto' as const, descricao: 'Desconto do acordo que deixou de valer', valor: paraReais(desconto), servico: 'contabil' }] : []),
+    ]
+    const m = montarCobranca({ cliente_id: c.cliente_id, competencia: primeiroMesAberto(), origem: 'acordo', linhas, vencimento: e.vencimento, meio: c.meio, contrato_id: c.contrato_id, substitui_id: c.id, retencoes: [], semNota: true, extras: { acordo: { de: c.id, quebrado: true } }, texto: `Saldo do acordo ${c.numero}, quebrado por ${quem()}: ${e.motivo}` })
+    gravar([...m.linhas, ...passarSaldo(c, ps, m.cobranca, `Acordo quebrado por ${quem()}: ${e.motivo}. O saldo de ${emReais(saldo)} é da ${m.cobranca.numero}`)], { nome: 'acordo.quebrar', ferramenta: 'cobranca.ajustar', cliente_id: c.cliente_id, ref: m.cobranca.id, texto: `${quem()} aprovou quebrar o acordo ${c.numero}: ${emReais(saldo)} na cobrança ${m.cobranca.numero}`, dados: { acordo: c.id, divida_centavos: divida, pago_centavos: pago, desconto_desfeito_centavos: desconto, saldo_centavos: saldo, motivo: e.motivo, ...x } })
+    return { id: m.cobranca.id, numero: m.cobranca.numero, de: c.id, saldo_centavos: saldo, moeda: 'BRL' }
   },
 
   pausarRegua(e: E<'cobranca.pausar_regua'>) {
@@ -341,7 +371,7 @@ export const cobrancas = {
     if (m.erro_codigo === 'ESTORNADA') recusar('Esta via foi paga e estornada: emita a 2ª via para cobrar de novo.')
     if (e.saiu && !e.id_externo) recusar('Informe o número da cobrança no provedor.')
     // "Não saiu" só vale com a resposta do provedor: ele recusou, ou não tem consulta e a pessoa olhou o painel.
-    const semResposta = m.erro_codigo === 'CONSULTA_FALHOU' || (cancelando ? m.erro_codigo === 'CREDENCIAL' : m.situacao === 'em_duvida' && m.erro_codigo !== 'SEM_CONSULTA')
+    const semResposta = m.erro_codigo === 'CONSULTA_FALHOU' || (cancelando ? m.erro_codigo === 'CREDENCIAL' || m.erro_codigo === 'SEM_CONEXAO' : m.situacao === 'em_duvida' && m.erro_codigo !== 'SEM_CONSULTA')
     if (!e.saiu && semResposta) recusar('O provedor ainda não respondeu se esta cobrança existe: ela fica pendente de conferência, e a consulta é repetida sozinha. Se o aviso falar em credencial, religue a conexão.')
     const viva = emissoesDe(m.cobranca_id).find((x) => x.parcela_id === m.parcela_id && x.id !== m.id && VIVAS.has(x.situacao))
     if (viva) recusar('Já existe outra via valendo para esta parcela.')
@@ -376,8 +406,10 @@ export const cobrancas = {
     if (!aceitaPagamento(c as never)) recusar('A cobrança não está mais em aberto: a mensagem não sai.')
     if (passo.situacao !== 'cartao') recusar('Este lembrete já foi tratado.', 'JA_DECIDIDO')
     const cv = conversaDe(c.cliente_id) ?? recusar('O cliente não tem conversa no CRM.')
-    exigirCartao({ ferramenta: 'cobranca.pausar_regua', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `Enviar a ${nomeDoCliente(c)} (${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))}): ${e.texto}` })
-    const m = mensagemAoCliente(cv, c, e.texto)
+    const via = viaQueVale(c.id)
+    exigirCartao({ ferramenta: 'cobranca.pausar_regua', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `Enviar a ${nomeDoCliente(c)} (${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))}), com o boleto ou o Pix que valer na hora do envio: ${e.texto}` })
+    if (!via) recusar('A cobrança está sem boleto nem Pix valendo agora (uma 2ª via pode estar saindo): aprove de novo em instantes.')
+    const m = mensagemAoCliente(cv, c, comDadosParaPagar(e.texto, via!))
     gravar([['mensagem', m], ['passo_regua', { ...passo, situacao: 'enviado', mensagem_id: m.id }], ['cobranca', { ...c, regua_etapa: passo.passo, historico: historico(c, `Régua ${passo.passo}: mensagem enviada`) }]], { nome: 'cobranca.enviar_lembrete', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, ref: c.id, texto: `Régua ${passo.passo} de ${c.numero}: mensagem aprovada por ${quem()} e enviada` })
     return { id: m.id }
   },
@@ -404,12 +436,46 @@ const conversaDe = (cliente_id: string) => banco().lerPor('conversa', 'cliente_i
 const mensagemAoCliente = (cv: Reg, c: Reg, corpo: string): Reg => ({
   id: novoId('ms'), conversa_id: cv.id, direcao: 'saida', canal: canalDe(cv.canal_resposta_atual), autor_tipo: 'usuario', autor_id: pessoaAtual(), corpo, extras: { tipo: 'mensagem_padronizada', categoria: CATEGORIA_COBRANCA, modo: 'cartao', cobranca_id: c.id },
 })
+/** O boleto e o Pix da primeira parcela em aberto, da via que vale agora. Cobrança antiga (S07), sem emissão, guarda os dela na parcela. */
+function viaQueVale(cobranca_id: string): { linha_digitavel?: string | null; pix_copia_cola?: string | null; url?: string | null } | null {
+  const p = parcelasDe(cobranca_id).find((x) => x.situacao === 'aberta')
+  if (!p) return null
+  const es = emissoesDe(cobranca_id).filter((x) => x.parcela_id === p.id)
+  const v: Record<string, string | null> | undefined = es.length ? es.find((x) => x.situacao === 'emitida') : p
+  return v && (v.linha_digitavel || v.pix_copia_cola || v.url) ? v : null
+}
 /** Pessoa agindo direto, ou cartão já decidido para esta ferramenta. */
 export const pessoaOuDecisao = (f: string) => !!pessoaAtual() && (!banco().decisao || banco().decisao!.ferramentas.has(f))
 
 const somaMes = (d: string, n: number) => {
   const m = Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1 + n
   return `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}-${d.slice(8, 10)}`
+}
+
+/** O saldo de uma cobrança passa para outra (acordo, ou acordo quebrado): a antiga fica como estava, fora do que se cobra. */
+function passarSaldo(c: Reg, ps: Reg[], nova: Reg, texto: string): [string, Reg][] {
+  return [
+    ['cobranca', { ...c, situacao: 'em_acordo', sucessora_id: nova.id, regua_pausa_motivo: 'acordo', historico: historico(c, texto) }],
+    ...(nova.situacao === 'em_acordo' ? [['cobranca', nova] as [string, Reg]] : []),
+    // Parcela paga em parte guarda o que foi pago; o saldo dela vai para a nova.
+    ...ps.filter((p) => p.situacao !== 'paga' && p.situacao !== 'cancelada').map((p) => ['parcela', deReais(p.valor_pago) > 0 ? { ...p, valor: p.valor_pago, situacao: 'paga' } : { ...p, situacao: 'cancelada' }] as [string, Reg]),
+    ...encerrarEmissoes(c.id),
+    ...cancelarCartoesDaRegua(c.id, 'O saldo foi para outra cobrança.'),
+    ...banco().lerPor('despesa_adiantada', 'cobranca_id', c.id).filter((d) => d.situacao === 'na_fatura').map((d) => ['despesa_adiantada', { ...d, cobranca_id: nova.id }] as [string, Reg]),
+  ]
+}
+/** A dívida que o primeiro acordo da fila renegociou e tudo o que se descontou dela desde então (o que um acordo quebrado devolveu se desconta sozinho). */
+function descontosAnteriores(c: Reg): { divida: Centavos; desconto: Centavos } | null {
+  let divida: Centavos | null = null
+  let desconto = 0
+  for (let x: Reg | undefined = c, i = 0; x?.origem === 'acordo' && i < 50; i++) {
+    const ls = x.linhas as Linha[]
+    divida = somar(ls.filter((l) => l.tipo !== 'desconto').map((l) => deReais(l.valor)))
+    desconto -= somar(ls.filter((l) => l.tipo === 'desconto').map((l) => deReais(l.valor)))
+    const de: string | undefined = (x.extras as { acordo?: { de?: string } } | null)?.acordo?.de
+    x = de ? banco().obter('cobranca', de) : undefined
+  }
+  return divida === null ? null : { divida, desconto }
 }
 
 /** Tira a cobrança do contas a receber: parcelas, vias no provedor, régua, notas e o que ela tinha faturado. */
@@ -447,7 +513,7 @@ export function baixa(c: Reg, o: { parcela_id: string | null; valor: Centavos; p
   const recebimento: Reg = {
     ...(existente ?? { id: novoId('rc'), valor: paraReais(o.valor), moeda: 'BRL', pago_em: o.pago_em, meio: o.meio, tarifa: 0, pagador: o.pagador, origem: o.origem, comprovante: o.comprovante ?? null, id_externo: o.id_externo ?? null }),
     cobranca_id: c.id, parcela_id: plano.alocacao[0]?.parcela_id ?? null, situacao: 'confirmado', excedente: paraReais(plano.excedente), sugestao_cobranca_id: null, lancamento_id: o.lancamento_id ?? existente?.lancamento_id ?? null,
-    extras: { ...(existente?.extras ?? {}), alocacao: plano.alocacao, encargos_centavos: plano.encargos },
+    extras: { ...(existente?.extras ?? {}), alocacao: plano.alocacao, encargos_centavos: plano.encargos, ...(plano.encargos_faltando ? { encargos_faltando_centavos: plano.encargos_faltando } : {}) },
   }
   const resumo = `${plano.situacao === 'paga' ? 'cobrança paga' : plano.situacao === 'em_acordo' ? 'parcela do acordo' : 'paga em parte'}${plano.excedente ? `, ${emReais(plano.excedente)} a mais` : ''}`
   const linhas: [string, Reg][] = [
@@ -466,7 +532,7 @@ export function baixa(c: Reg, o: { parcela_id: string | null; valor: Centavos; p
     const dona = cobrancaDaNota(c)
     if (politica().nfse?.envio === 'apos_liquidacao' && !banco().lerPor('nota_servico_escritorio', 'cobranca_id', dona.id).some((n) => n.situacao !== 'cancelada')) linhas.push(...notasDaCobranca(dona, []).map((n) => ['nota_servico_escritorio', n] as [string, Reg]))
   }
-  return { linhas, recebimento, resumo, dados: { situacao: plano.situacao, principal_centavos: plano.principal, encargos_centavos: plano.encargos, excedente_centavos: plano.excedente, moeda: 'BRL' } }
+  return { linhas, recebimento, resumo, dados: { situacao: plano.situacao, principal_centavos: plano.principal, encargos_centavos: plano.encargos, encargos_faltando_centavos: plano.encargos_faltando, excedente_centavos: plano.excedente, moeda: 'BRL' } }
 }
 
 function reabrir(c: Reg, ps: Reg[], r: Reg, texto: string): [string, Reg][] {
