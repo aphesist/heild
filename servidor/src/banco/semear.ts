@@ -1,4 +1,5 @@
 import { escritoriosDeExemplo, nomesTabelas, type Fotografia, type NomeTabela, type Registro } from '@heild/dominio'
+import { travarPessoas } from '@heild/timesheet'
 import { colunasDe, prepararLinha } from '../executor/colunas.ts'
 import { gravarEventos } from '../executor/cadeia.ts'
 import { config } from '../config.ts'
@@ -31,6 +32,14 @@ export async function semearEscritorio(tx: Tx, escritorioId: string, foto?: Foto
   const exemplo = escritoriosDeExemplo.find((e) => e.id === escritorioId)
   if (!foto && !exemplo) throw new Error(`Não há semente para o escritório ${escritorioId}.`)
   const dados = foto ?? exemplo!.semente()
+  // A ordem de quem escreve (pessoa, linhas, cadeia, marca no commit): o relógio do Timesheet de
+  // quem está no escritório, ou vai estar, espera a semente terminar. Integrante conta como pessoa.
+  const jaHa = await tx`select id from usuario union all select 'integrante:' || id from integrante`
+  await travarPessoas(tx, [
+    ...jaHa.map((l) => String(l.id)),
+    ...((dados.usuario ?? []) as Registro[]).map((u) => u.id),
+    ...((dados.integrante ?? []) as Registro[]).map((i) => `integrante:${i.id}`),
+  ])
   await tx`select restaurar_demonstracao()`
   const colunas = await colunasDe(tx)
   let linhas = 0
@@ -60,6 +69,10 @@ export async function semearEscritorio(tx: Tx, escritorioId: string, foto?: Foto
   await tx`select set_config('heild.semente', '', true)`
   const eventos = ([...((dados.evento ?? []) as Registro[])]).sort((a, b) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id))
   await gravarEventos(tx, escritorioId, eventos, { sessao_auth_id: null, idempotencia_chave: null }, { manterHora: true })
+  // O tempo da semente já vem derivado. Cada evento dela marcou o dia da pessoa para o relógio derivar de novo, e a
+  // demonstração mudava sozinha logo depois de restaurada. As marcas só nascem no fim: adianta, e tira.
+  await tx`set constraints all immediate`
+  await tx`delete from derivacao_pendente`
   return { linhas, eventos: eventos.length }
 }
 

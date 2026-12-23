@@ -24,6 +24,9 @@ beforeAll(async () => {
   marina = await entrar(app, { escritorio_id: ESC, usuario_id: 'u8' })
   ana = await entrar(app, { escritorio_id: ESC, usuario_id: 'u3' })
   rafael = await entrar(app, { escritorio_id: ESC, usuario_id: 'u7' })
+  // A semente tem datas fixas e os dias daqui contam para trás de hoje: conforme a data em que roda,
+  // um caía no outro e somava horas. Neste banco (cada arquivo tem o seu) sai o tempo da semente.
+  await banco()`delete from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id in ('u7', 'u8')`
 })
 afterAll(() => app.close())
 

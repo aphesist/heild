@@ -12,7 +12,7 @@ import type { Ausencia, ContestacaoSessao, DuracaoPadrao, ItemConfirmacao, Sessa
 import { itemNaoEraEsta, repos, rotuloMotivoContestacao, type Parte } from '@/nucleo/repositorios'
 import { useNavegacao } from '@/ambiente/loja'
 import { Amostra } from './graficos'
-import { brl, confiancaDaLinha, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type LinhaDia, type LinhaRent } from './dados'
+import { brl, confiancaDaLinha, depoisDaRecusa, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type LinhaDia, type LinhaRent } from './dados'
 
 const opcoesAtividade = [...catalogoTs.map((a) => ({ valor: a.id, rotulo: `${a.id} · ${a.rotulo}` }))]
 const opcoesInternas = atividadesInternas.map((a) => ({ valor: a.id, rotulo: a.rotulo }))
@@ -206,7 +206,7 @@ export function DetalheLinha({ linha, onFechar }: { linha: LinhaDia; onFechar: (
       {s?.contestacao && (
         <p className="bg-sunken rounded-lg px-3 py-2.5 text-sm">
           Contestada: {rotuloMotivoContestacao(s.contestacao.motivo)} → {s.contestacao.correcao} ·{' '}
-          {s.contestacao.status === 'pendente' ? 'aguardando o Gestor' : s.contestacao.status === 'aceita' ? `aceita por ${s.contestacao.decidido_por_nome}` : `recusada por ${s.contestacao.decidido_por_nome}: ${s.contestacao.motivo_recusa}`}
+          {s.contestacao.status === 'pendente' ? 'aguardando o Gestor' : s.contestacao.status === 'aceita' ? `aceita por ${s.contestacao.decidido_por_nome}` : `recusada por ${s.contestacao.decidido_por_nome}: ${s.contestacao.motivo_recusa}${depoisDaRecusa(s.contestacao)}`}
         </p>
       )}
       {s?.anomalia && (

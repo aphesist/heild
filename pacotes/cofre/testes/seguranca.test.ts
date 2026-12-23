@@ -769,9 +769,23 @@ describe('segunda revisão: cada processo grava só o que é dele', () => {
     for (const papel of [PAPEL_COFRE, PAPEL_DEPOSITO]) for (const texto of ['select 1 from derivacao_pendente', `insert into derivacao_pendente (escritorio_id, usuario_id, dia) values ('${s.esc}', 'x', now())`]) expect(await tentar(papel, texto)).toBe('negado')
     await sql`insert into fechamento_timesheet (escritorio_id, competencia, cliente_id, pacote, horas, custo_hora) values (${s.esc}, '2025-03', ${s.cliente}, 'contabil', 1, 50)`
     const custo = (mes: string) => `insert into custo_hora (escritorio_id, competencia, modo, horas_produtivas, valor, definido_por) values ('${s.esc}', '${mes}', 'direto', 100, 50, 'x')`
-    for (const papel of [PAPEL_ESCRITA, PAPEL_WORKER]) {
-      expect(await tentar(papel, custo('2025-03')), papel).toMatch(/^HE001/)
-      expect(await tentar(papel, custo('2025-04')), papel).toBe(1)
+    const sessao = (dia: string) => `insert into sessao_trabalho (escritorio_id, ator_tipo, ator_id, usuario_dono_id, setor_id, rotulo, origem, inicio, fim, confianca, pacote) select '${s.esc}', 'pessoa', 'u-admin', 'u-admin', id, 'x', 'manual', '${dia}T12:00:00Z', '${dia}T13:00:00Z', 'confirmada', 'contabil' from setor where escritorio_id = '${s.esc}' order by id limit 1`
+    // Postos pelo dono do banco, que a trava não alcança: é o que há para mudar no mês fechado.
+    await sql.unsafe(custo('2025-03'))
+    await sql.unsafe(sessao('2025-03-10'))
+    for (const [i, papel] of [PAPEL_ESCRITA, PAPEL_WORKER].entries()) {
+      for (const texto of [
+        `update custo_hora set valor = 60 where competencia = '2025-03'`,
+        `delete from custo_hora where competencia = '2025-03'`,
+        sessao(`2025-03-1${i + 1}`),
+        `update sessao_trabalho set rotulo = 'y' where inicio = '2025-03-10T12:00:00Z'`,
+        `delete from sessao_trabalho where inicio = '2025-03-10T12:00:00Z'`,
+      ]) expect(await tentar(papel, texto), `${papel}: ${texto}`).toMatch(/^HE001/)
+      // No mês aberto os dois escrevem: a recusa acima é a do mês.
+      expect(await tentar(papel, sessao(`2025-04-1${i + 1}`)), papel).toBe(1)
+      // Definição nova de custo-hora passa, mesmo valendo desde um mês fechado: a fotografia do mês
+      // guarda o custo-hora que usou, e relatório de mês fechado não recalcula pelo vigente.
+      expect(await tentar(papel, custo('2025-03')), papel).toBe(1)
     }
   })
 

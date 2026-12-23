@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { repetirNoImpasse } from '../src/banco/pg.ts'
+import { repetirNoImpasse, sqlApi } from '../src/banco/pg.ts'
+import { passoDoTimesheet } from '../src/timesheet.ts'
 import { api, banco, entrar } from './ajuda.ts'
 
 /** A semente com a API no ar: o impasse no banco repete a transação; outro erro continua derrubando. */
@@ -67,5 +68,23 @@ describe('restaurar a demonstração com gente gravando', () => {
     expect(avisos.mock.calls.flat().filter((m) => String(m).includes('40P01'))).toEqual([])
     avisos.mockRestore()
     expect(await banco()`select 1 from derivacao_pendente where escritorio_id = ${ESC} and dia = '2026-01-05'`).toHaveLength(0)
+  })
+})
+
+describe('a demonstração restaurada', () => {
+  const app = api()
+  afterAll(() => app.close())
+
+  it('não muda sozinha: o relógio do Timesheet não acha nada para derivar', async () => {
+    for (const ESC of ['esc-andrade', 'esc-horizonte']) {
+      const token = await entrar(app, { escritorio_id: ESC })
+      const r = await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${token}` }, payload: {} })
+      expect(r.statusCode, r.body.slice(0, 300)).toBe(200)
+      const conta = async () => (await banco()`select (select count(*)::int from item_confirmacao where escritorio_id = ${ESC}) as itens, (select count(*)::int from sessao_trabalho where escritorio_id = ${ESC}) as sessoes, (select count(*)::int from derivacao_pendente where escritorio_id = ${ESC}) as marcas`)[0]
+      const antes = await conta()
+      expect(antes.marcas).toBe(0)
+      await passoDoTimesheet(sqlApi())
+      expect(await conta()).toEqual(antes)
+    }
   })
 })
