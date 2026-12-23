@@ -432,7 +432,7 @@ export function TemaTela() {
         />
       )}
       {modal === 'logo' && (
-        <GavetaFormulario aberta onFechar={() => setModal(null)} titulo="Logotipo e ícones" descricao="Viram documentos do escritório. O ícone do app e o favicon saem do ícone." acao="Salvar" onAcao={() => setModal(null)}>
+        <GavetaFormulario aberta onFechar={() => setModal(null)} titulo="Logotipo e ícones" descricao="Viram documentos do escritório. O ícone do app e o favicon saem do ícone." acao="Concluir" onAcao={() => setModal(null)}>
           {['Logotipo (SVG ou PNG, fundo transparente)', 'Ícone quadrado (512 px)', 'Logotipo para o modo escuro (opcional)'].map((x) => (
             <div key={x} className="border-border flex items-center gap-3 rounded-lg border border-dashed px-3 py-4 text-sm">
               <ImageIcon className="text-muted-foreground size-6" />
