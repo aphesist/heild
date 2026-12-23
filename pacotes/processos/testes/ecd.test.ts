@@ -280,6 +280,11 @@ describe('CTB-ECD-TRANSMITIR', () => {
       for (const decisao of ['aprovar', 'recusar']) expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'aprovacao.decidir', { cartao_id: falso, decisao }), `${tipo} ${decisao}`).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_FORA_DE_HORA' })
     }
     expect((await estado(s.esc, execucao_id)).estado).toBe('parcial')
+    // Está na lista do cartão, mas deixou de gerir o setor: não aprova nem recusa.
+    await admin`update vinculo_setor set modo = 'execucao' where escritorio_id = ${s.esc} and usuario_id = 'u-gestora'`
+    for (const decisao of ['aprovar', 'recusar']) expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, decisao })).toMatchObject({ resultado: 'negado' })
+    expect((await estado(s.esc, execucao_id)).estado).toBe('parcial')
+    await admin`update vinculo_setor set modo = 'gestao' where escritorio_id = ${s.esc} and usuario_id = 'u-gestora'`
     await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'aprovar' })
     await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
     expect(await contar(admin, 'chamada_modelo', { execucao_id })).toBe(1)

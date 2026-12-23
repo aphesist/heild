@@ -142,6 +142,18 @@ const congelar = <T>(o: T): T => {
  * ANTES de avançar, e o próximo job entra na mesma transação do checkpoint e do evento. Uma queda
  * retoma do último passo gravado, sem repetir efeito.
  */
+/** Quem decide os cartões que o próprio motor cria: a mesma regra escolhe a lista e confere a decisão. */
+const DECIDE = {
+  nao_consegui: (setor: string) => ({ nome: 'execucao.resolver', modulo: 'painel', nivel: 'executar', setor }) as Ferramenta,
+  orcamento: (setor: string) => ({ nome: 'execucao.retomar', modulo: 'painel', nivel: 'executar', setor, gestao: true }) as Ferramenta,
+}
+
+const pessoasDoSetor = (tx: Tx, setor: string) => tx`
+  select distinct u.id, u.nome from usuario u
+  join vinculo_setor v on v.escritorio_id = u.escritorio_id and v.usuario_id = u.id and v.arquivado_em is null
+  join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
+  where s.codigo = ${setor} and u.situacao = 'ativo' and u.arquivado_em is null order by u.nome`
+
 export class Motor {
   readonly procedimentos = new Map<string, Procedimento>()
   private readonly limites: LimitesPadrao
@@ -702,8 +714,7 @@ export class Motor {
       await enfileirar(this.d.boss, tx, FILAS.admitir, { escritorio_id: ex.escritorio_id })
       return
     }
-    const f = { nome: 'execucao.resolver', modulo: 'painel', nivel: 'executar', setor: ex.setor } as Ferramenta
-    const pode = await this.aprovadores(tx, ex, f)
+    const pode = await this.aprovadores(tx, ex, DECIDE.nao_consegui(ex.setor))
     const resumo = `Não consegui concluir ${p.nome}: ${falhas.map((x) => x.mensagem).join(' ')}`
     const [c] = await tx`
       insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar,
@@ -726,8 +737,7 @@ export class Motor {
       await enfileirar(this.d.boss, tx, FILAS.admitir, { escritorio_id: ex.escritorio_id })
       return
     }
-    const f = { nome: 'execucao.retomar', modulo: 'painel', nivel: 'executar', setor: ex.setor, gestao: true } as Ferramenta
-    const pode = await this.aprovadores(tx, { ...ex, responsavel_id: null }, f)
+    const pode = await this.aprovadores(tx, { ...ex, responsavel_id: null }, DECIDE.orcamento(ex.setor))
     const [c] = await tx`
       insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, execucao_id, argumentos_hash, tipo)
       values (${ex.escritorio_id}, 'execucao.retomar', ${tx.json({ execucao_id: ex.id } as never)}, ${`${p.nome} parou por orçamento: ${e.message} Aprove para continuar depois de ajustar o saldo.`},
@@ -739,11 +749,7 @@ export class Motor {
   }
 
   private async cartaoEscolhaResponsavel(tx: Tx, ex: LinhaExecucao, p: Procedimento) {
-    const pessoas = await tx`
-      select distinct u.id, u.nome from usuario u
-      join vinculo_setor v on v.escritorio_id = u.escritorio_id and v.usuario_id = u.id and v.arquivado_em is null
-      join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
-      where s.codigo = ${p.setor} and u.situacao = 'ativo' and u.arquivado_em is null order by u.nome`
+    const pessoas = await pessoasDoSetor(tx, p.setor)
     const [c] = await tx`
       insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, expira_em,
         execucao_id, argumentos_hash, tipo, opcoes)
@@ -786,6 +792,13 @@ export class Motor {
           execucao_id: ex.id, aprovacao_id: c.id, resultado_ref: c.id,
         })
       }
+      // Estar na lista do cartão não basta: vale o que a pessoa pode agora, para aprovar e para recusar.
+      if (c.tipo === 'orcamento' || c.tipo === 'nao_consegui') {
+        const dec = autorizarFerramenta(ctx, DECIDE[c.tipo as 'orcamento' | 'nao_consegui'](ex.setor), { setor_id: ex.setor, cliente_id: ex.cliente_id })
+        if (!dec.permitido) throw new ErroPermissao(c.ferramenta, dec.motivo)
+      }
+      const doSetor = c.tipo === 'escolha_responsavel' ? new Set((await pessoasDoSetor(tx, p.setor)).map((x) => x.id as string)) : null
+      if (doSetor && !doSetor.has(pessoa.usuario_id)) throw new ErroPermissao(c.ferramenta, 'Sua conta não tem mais esse setor.')
       const cancelar = async (motivo: string) => {
         await tx`update execucao set estado = 'cancelada', concluida_em = now(), erro = ${tx.json({ codigo: 'RECUSADO', mensagem: motivo } as never)} where id = ${ex.id}`
         await this.acordarIntegrante(tx, ex, 'recusado', { titulo: `${p.nome}: cartão recusado`, dados: { cartao_id: c.id, comentario: d.comentario ?? null } })
@@ -799,7 +812,7 @@ export class Motor {
           return { estado: 'cancelada' as const }
         }
         const escolha = d.escolha ?? pessoa.usuario_id
-        if (!(c.opcoes as { usuario_id: string }[]).some((o) => o.usuario_id === escolha)) throw new ErroRegra('ESCOLHA_INVALIDA', 'Essa pessoa não tem acesso ao integrante do setor.')
+        if (!(c.opcoes as { usuario_id: string }[]).some((o) => o.usuario_id === escolha) || !doSetor!.has(escolha)) throw new ErroRegra('ESCOLHA_INVALIDA', 'Essa pessoa não tem acesso ao integrante do setor.')
         await decidir('aprovado', { execucao_id: ex.id, responsavel_id: escolha })
         const pag = await this.pagadorPara(tx, escolha)
         await tx`update execucao set responsavel_id = ${escolha}, pagador_tipo = ${pag.tipo}, pagador_id = ${pag.id}, estado = 'pendente', cartao_id = null where id = ${ex.id}`

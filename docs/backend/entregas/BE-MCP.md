@@ -191,7 +191,7 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 
 - `servidor/src/executor/executor.ts`: `pedirAprovacao` ganha o parâmetro opcional `deFora`, e `aplicar` chama `protegerCartao` ao gravar em `cartao_aprovacao`. **Vale para todo cartão que guarda ação** (`argumentos_hash`, `execucao_id`, `tipo` diferente de `aprovacao`); o cartão comum da tela segue como antes.
 - `servidor/src/executor/aprovacao.ts`: decidir reconhece a proposta de fora; `recusarPropostas`, e a gravação da decisão virou função própria (`gravarDecisao`). O sistema só pode recusar (`recusarPorSeguranca`).
-- `pacotes/processos/src/motor/motor.ts`: uma linha em `decidirCartao`, que confere se a execução espera aquele cartão.
+- `pacotes/processos/src/motor/motor.ts`, em `decidirCartao`: a execução precisa esperar aquele cartão; e nos cartões `orcamento`, `nao_consegui` e `escolha_responsavel`, quem decide (e quem é escolhido) precisa poder agora, pela mesma regra que montou a lista. Antes só valia a lista gravada.
 - **Copiado da BE-E7B (`02a1ac1`, PR #64), sem o Financeiro:** `pacotes/dominio/src/{alcada,erros,index}.ts`, `carregarPerfis` em `servidor/src/auth/sessao.ts`, `quemDecide` e `exigirAlcada` no executor, e `servidor/test/alcada.test.ts`. Ao juntar, há conflito esperado em `pedirAprovacao`, `decidir` e `pedirDeNovo`: ficam as duas partes, a de fora antes. Mantenha também a exigência de `a.alcada` para rodar como pessoa.
 - `servidor/src/executor/leitura.ts`: `ler` ganha o parâmetro opcional `recorte`.
 - `servidor/src/executor/assinatura.ts` e `servidor/test/cartao-assinatura.test.ts` (novos), duas palavras em `servidor/test/aprovacao-executor.test.ts`, e um caso em `pacotes/processos/testes/ecd.test.ts`.
@@ -251,7 +251,7 @@ A trava definitiva na gravação é a da BE-SYNC (`servidor/src/executor/cartao.
 
 - `cartao-de-fora.ts` sai, e fica só o `cartao.ts` dela. O que o meu cobre a mais entra lá: a marca `extras.mcp_aberto` num cartão sem hash, e o rascunho `extras.argumentos_editados`, que a tela grava antes de decidir;
 - a recusa por segurança (`gravarDecisao` com o ator sistema, por `cartoes.atualizar`) precisa contar como decisão, ou o gatilho dela a barra;
-- ficam por cima, porque são só daqui: a assinatura (`assinatura.ts`), a conferência de quem decide (`exigirPoderDeQuemDecide`) e a linha do motor.
+- ficam por cima, porque são só daqui: a assinatura (`assinatura.ts`), a conferência de quem decide (`exigirPoderDeQuemDecide`) e as duas do motor.
 
 Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o hash antigo: é preciso pedir de novo. Eles duram 48 h.
 

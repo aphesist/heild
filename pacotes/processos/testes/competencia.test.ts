@@ -99,6 +99,12 @@ describe('CTB-COMPETENCIA-DOC', () => {
     expect(c!.tipo).toBe('nao_consegui')
     // Sem responsável (veio de evento): quem gere o setor e o Administrador decidem.
     expect(c!.pode_aprovar).toEqual(expect.arrayContaining(['u-admin', 'u-gestora']))
+    // Está na lista do cartão, mas saiu do setor: não resolve nem encerra.
+    const vinculo = (arquivado: boolean) => admin`update vinculo_setor set arquivado_em = ${arquivado ? new Date() : null} where escritorio_id = ${s.esc} and usuario_id = 'u-gestora'`
+    await vinculo(true)
+    for (const mais of [{ decisao: 'recusar' }, { decisao: 'editar', argumentos_editados: { competencia: '2026-07', confianca: 1, motivo: 'x' } }])
+      expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, ...mais })).toMatchObject({ resultado: 'negado' })
+    await vinculo(false)
     const r = await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', {
       cartao_id: c!.id, decisao: 'editar', argumentos_editados: { competencia: '2026-07', confianca: 1, motivo: 'Conferi no recibo.' },
     })
@@ -147,7 +153,16 @@ describe('CTB-COMPETENCIA-DOC', () => {
     expect(c!.opcoes.map((o: { usuario_id: string }) => o.usuario_id).sort()).toEqual(['u-ana', 'u-bruno', 'u-gestora'])
     // O integrante não escolhe por ninguém.
     expect((await h.registro.chamar(await integrante(admin, s.esc), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'escolher', escolha: 'u-bruno' })).resultado).toBe('negado')
-    await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'escolher', escolha: 'u-bruno' })
+    // Nem quem saiu do setor depois do cartão escolhe, nem é escolhido.
+    const vinculo = (quem: string, arquivado: boolean) => admin`update vinculo_setor set arquivado_em = ${arquivado ? new Date() : null} where escritorio_id = ${s.esc} and usuario_id = ${quem}`
+    const escolher = async () => h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'escolher', escolha: 'u-bruno' })
+    await vinculo('u-ana', true)
+    expect(await escolher()).toMatchObject({ resultado: 'negado' })
+    await vinculo('u-ana', false)
+    await vinculo('u-bruno', true)
+    expect(await escolher()).toMatchObject({ resultado: 'erro', codigo: 'ESCOLHA_INVALIDA' })
+    await vinculo('u-bruno', false)
+    expect(await escolher()).toMatchObject({ resultado: 'ok' })
     const [fim] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'concluida')
     expect(fim!.responsavel_id).toBe('u-bruno')
     expect(fim!.pagador_tipo).toBe('usuario')
