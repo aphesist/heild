@@ -178,7 +178,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                         </Pergunta>
                         <dl className="grid grid-cols-2 gap-2 text-sm lg:max-xl:grid-cols-4">
                           {[
-                            ['Horas × custo-hora', admin ? `${String(escolhido.horas).replace('.', ',')} h × ${brl(custoHora)}` : `${String(escolhido.horas).replace('.', ',')} h`],
+                            ['Horas × custo-hora', admin && escolhido.custoHora ? `${String(escolhido.horas).replace('.', ',')} h × ${brl(escolhido.custoHora)}` : `${String(escolhido.horas).replace('.', ',')} h`],
                             ['Variáveis (agentes, serviços)', brl(escolhido.variaveis)],
                             ['Custo do período', brl(escolhido.custo)],
                             ['Honorário', escolhido.honorario != null ? brl(escolhido.honorario) : 'não informado'],
@@ -216,7 +216,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
       </div>
 
       {editandoCusto && <CustoHora onFechar={() => setEditandoCusto(false)} />}
-      {reajuste && escolhido && <ProporReajuste r={escolhido} custoHora={custoHora} onFechar={() => setReajuste(false)} />}
+      {reajuste && escolhido && <ProporReajuste r={escolhido} onFechar={() => setReajuste(false)} />}
     </AreaRolagem>
   )
 }
