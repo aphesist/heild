@@ -363,7 +363,7 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
               {v.recebido ? 'recebida' : 'falta'}
             </Selo>
             <span className="min-w-0 flex-1 truncate">{v.item}</span>
-            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{v.via ?? v.esperado}</span>
+            <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{v.via ?? v.esperado}</TextoLinha>
           </li>
         ))}
         {!e.variaveis.length && <li className="text-muted-foreground text-sm">Nenhuma variável esperada.</li>}
@@ -439,8 +439,8 @@ function Esocial({ id, t }: { id: string; t: TamanhoWidget }) {
         <li key={x.evento} className={cn('flex items-start gap-3 rounded-md px-3 py-2', x.situacao === 'rejeitado' ? 'bg-destructive/8' : 'bg-raised')}>
           {x.situacao === 'aceito' ? <CheckIcon weight="bold" className="text-success mt-0.5 size-4 shrink-0" /> : x.situacao === 'rejeitado' ? <XCircleIcon weight="fill" className="text-destructive mt-0.5 size-4 shrink-0" /> : <WarningIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">{x.evento}</span>
-            <span className="text-muted-foreground block truncate text-xs">{x.situacao === 'cartao' ? 'cartão de transmissão aguardando você' : x.recibo ? `recibo ${x.recibo}` : (x.motivo ?? x.situacao)}</span>
+            <TextoLinha className="text-sm">{x.evento}</TextoLinha>
+            <TextoLinha className="text-muted-foreground text-xs">{x.situacao === 'cartao' ? 'cartão de transmissão aguardando você' : x.recibo ? `recibo ${x.recibo}` : (x.motivo ?? x.situacao)}</TextoLinha>
           </span>
           {(x.situacao === 'pendente' || x.situacao === 'rejeitado') && <Mini onClick={() => transmitir(x.evento)}>{x.situacao === 'rejeitado' ? 'Corrigir' : 'Transmitir'}</Mini>}
         </li>
@@ -597,9 +597,9 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
           {e.sst.map((s) => (
             <div key={s.id} className="flex items-center gap-2 text-sm">
               <FirstAidKitIcon className="text-muted-foreground size-4" />
-              <span className="min-w-0 flex-1 truncate">
+              <TextoLinha className="flex-1">
                 {s.nome} · {s.tipo}
-              </span>
+              </TextoLinha>
               {s.cat === 'pendente' && (
                 <Mini
                   onClick={() =>

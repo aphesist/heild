@@ -164,8 +164,8 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                         </div>
                       )}
                     </Caixa>
-                    {/* T-3: de lg a xl, custo e setores lado a lado sob a margem; no xl, em pilha ao lado dela. */}
-                    <div className="grid gap-4 lg:grid-cols-2 lg:items-start xl:flex xl:flex-col xl:items-stretch">
+                    {/* T-3: custo e setores em pilha, sob a margem ou, no xl, ao lado dela. Um tem três vezes a altura do outro: lado a lado sobrava um vão. */}
+                    <div className="flex flex-col gap-4">
                       <Caixa>
                         <Pergunta
                           acao={
@@ -176,7 +176,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                         >
                           De onde vem o custo?
                         </Pergunta>
-                        <dl className="grid grid-cols-2 gap-2 text-sm">
+                        <dl className="grid grid-cols-2 gap-2 text-sm lg:max-xl:grid-cols-4">
                           {[
                             ['Horas × custo-hora', admin ? `${String(escolhido.horas).replace('.', ',')} h × ${brl(custoHora)}` : `${String(escolhido.horas).replace('.', ',')} h`],
                             ['Variáveis (agentes, serviços)', brl(escolhido.variaveis)],

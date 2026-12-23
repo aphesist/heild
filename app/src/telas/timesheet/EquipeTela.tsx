@@ -1,5 +1,6 @@
 import { ArrowSquareOutIcon, CheckIcon, LockSimpleIcon, PlugsConnectedIcon, PlusIcon, SpinnerIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useNavegacao } from '@/ambiente/loja'
 import { EstadoVazio, ListaComTeto, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -503,13 +504,13 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   return (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5">
                       <span className="min-w-0 grow basis-40">
-                        <span className="line-clamp-2 text-sm wrap-anywhere">
+                        <span className="line-clamp-4 text-sm text-pretty">
                           {ts.nomeUsuario(s.usuario_dono_id)} · {rotuloMotivoContestacao(c.motivo)} → {c.correcao}
                         </span>
-                        <span className="text-muted-foreground line-clamp-2 text-xs wrap-anywhere">
+                        <TextoLinha className="text-muted-foreground text-xs">
                           {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} · {ts.nomeCliente(s.cliente_id)}
                           {c.status === 'recusada' && c.motivo_recusa && ` · motivo: ${c.motivo_recusa}`}
-                        </span>
+                        </TextoLinha>
                       </span>
                       {c.status !== 'pendente' ? (
                         <Badge variant={c.status === 'aceita' ? 'sucesso' : 'outline'}>{c.status === 'aceita' ? 'aceita' : 'recusada'}</Badge>
@@ -537,12 +538,12 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   render={(s) => (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5">
                     <span className="min-w-0 grow basis-40">
-                      <span className="line-clamp-2 text-sm wrap-anywhere">
+                      <span className="line-clamp-4 text-sm text-pretty">
                         {ts.nomeUsuario(s.usuario_dono_id)} · {s.anomalia!.texto}
                       </span>
-                      <span className="text-muted-foreground block truncate text-xs">
+                      <TextoLinha className="text-muted-foreground text-xs">
                         {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} {s.rotulo}
-                      </span>
+                      </TextoLinha>
                     </span>
                     {s.anomalia!.revisada_em ? (
                       <Badge variant="outline">{s.anomalia!.revisao === 'corrigida' ? 'correção pedida' : s.anomalia!.revisao}</Badge>

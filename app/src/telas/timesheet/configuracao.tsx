@@ -313,7 +313,7 @@ export function Dominios({ admin, onFechar }: { admin: boolean; onFechar: () => 
               <div className="font-medium">{d.portal}</div>
               <code className="text-muted-foreground block truncate text-xs">{d.dominio}</code>
               <div className="text-muted-foreground text-xs">
-                lê: {d.leitura} · sugere {d.atividade_sugerida}
+                lê: {d.leitura} · sugere <span className="whitespace-nowrap">{d.atividade_sugerida}</span>
               </div>
             </div>
             {admin ? (

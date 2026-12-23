@@ -677,9 +677,9 @@ function LucrosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
         <span className="text-muted-foreground text-xs">{duvidas.length ? `${duvidas.length} dúvida(s) do integrante` : 'Sem dúvidas: todas as saídas classificadas.'}</span>
         {duvidas.slice(0, tamanho === 'XL' ? 4 : 2).map((s) => (
           <div key={s.id} className="bg-raised flex flex-wrap items-center gap-2 rounded-sm px-2 py-1 text-sm">
-            <span className="min-w-0 grow basis-40 truncate">
+            <TextoLinha className="grow basis-40">
               {s.data} · {s.favorecido} · {brl(s.valor)}
-            </span>
+            </TextoLinha>
             {travado(s.mes) ? (
               <Rotulo tom="neutro">
                 <LockSimpleIcon className="size-3" /> travado: vira complementar
