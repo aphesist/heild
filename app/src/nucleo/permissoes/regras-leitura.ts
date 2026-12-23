@@ -179,6 +179,16 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   agente_arquivo: 'agente: índice dos arquivos do servidor do escritório',
   agente_comando: 'agente: fila de comandos',
   agente_nonce: 'agente: números já usados',
+  // Financeiro do escritório (BE-E7B)
+  conexao_cobranca: 'financeiro: conta no provedor de cobrança (a credencial fica no cofre)',
+  emissao_cobranca: 'financeiro: cada via emitida no provedor',
+  evento_provedor: 'financeiro: avisos recebidos do provedor',
+  lote_item: 'financeiro: itens do lote de faturamento',
+  passo_regua: 'financeiro: passos já dados pela régua',
+  numerador: 'financeiro: próximo número de fatura',
+  orcamento: 'financeiro: lido por orcamento.comparar',
+  orcamento_linha: 'financeiro: lido por orcamento.comparar',
+  repasse_custo: 'financeiro: lido por repasse_custo.listar',
   // Fora do esquema `public`, que é o único que o executor enxerga: declaradas com o esquema na frente
   'heild_interno.migracao': 'controle das migrações aplicadas',
   // Fontes públicas (BE-E8): dado aberto, sem escritório; lido pelas ferramentas de `@heild/conectores-abertos`

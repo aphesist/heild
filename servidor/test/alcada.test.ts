@@ -17,7 +17,7 @@ vi.mock('@/nucleo/permissoes/autorizar', async (original) => {
     },
   }
 })
-const { ferramentaDoCatalogo, podeAprovar } = await import('@heild/dominio')
+const { ferramentaDoCatalogo, motivoParaNaoDecidir, podeAprovar } = await import('@heild/dominio')
 const { api, banco, chave, entrar, ferramenta } = await import('./ajuda.ts')
 
 const app = api()
@@ -117,7 +117,30 @@ describe('quem pode aprovar', () => {
   })
 })
 
+describe('quem pediu e a alçada do cartão', () => {
+  const ctx = { ator: { tipo: 'pessoa', perfil: { usuario_id: 'x', nome: 'X', papel: 'administrador', vinculos: [], excecoes: [], carteira: [], carteira_ligada: false, modulos: ['painel'] } }, origem: 'ui' } as never
+  const c = (mais = {}) => ({ ferramenta: 'cobranca.criar', pode_aprovar: ['x'], pedido_por_tipo: 'usuario', pedido_por_id: 'x', argumentos_hash: 'h', argumentos: { alcada: { papel_minimo: 'gestor', fora: [] } }, ...mais })
+  it('só decide o próprio pedido quando a operação, no servidor, não o excluiu', () => {
+    expect(motivoParaNaoDecidir(ctx, c())).toBeNull()
+    for (const x of [{ argumentos: { alcada: { papel_minimo: 'gestor', fora: ['x'] } } }, { argumentos: {} }, { argumentos: { alcada: {} } }, { pode_aprovar: ['administrador'] }, { pode_aprovar: [] }, { argumentos_hash: null }]) expect(motivoParaNaoDecidir(ctx, c(x)), JSON.stringify(x)).toMatch(/Quem pediu não decide/)
+  })
+})
+
 describe('decidir', () => {
+  it('recusar não exige que quem pediu ainda esteja ativo; aprovar exige', async () => {
+    const c = await pedir('u3', contabil, { titulo: 'Pedinte desligado' })
+    await com(
+      () => banco()`update usuario set situacao = 'desativado' where escritorio_id = ${E} and id = 'u3'`,
+      () => banco()`update usuario set situacao = 'ativo' where escritorio_id = ${E} and id = 'u3'`,
+      async () => {
+        expect((await decidir('u2', String(c.id))).status).toBe(422)
+        expect((await decidir('u2', String(c.id), { decisao: 'recusado' })).status).toBe(200)
+      },
+    )
+    expect(await cartao(String(c.id))).toMatchObject({ status: 'recusado', decidido_por: 'u2' })
+    expect((await tarefa(contabil)).titulo).not.toBe('Pedinte desligado')
+  })
+
   it('aprovar executa uma vez, como quem pediu, e o evento diz quem aprovou', async () => {
     const c = await pedir('u3', contabil, { titulo: 'Aprovada pelo Gestor' })
     const r = await decidir('u2', String(c.id))

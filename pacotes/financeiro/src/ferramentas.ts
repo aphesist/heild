@@ -77,12 +77,3 @@ export const ferramentasDoFinanceiro: FerramentaEscrita[] = (Object.keys(tabela)
 export const operacoesDoFinanceiro = (Object.keys(tabela) as NomeEscrita[]).map((nome) => ({
   nome: `financeiro.${nome}`, metodo: 'rodar', repositorio: { regras: { ferramentas: {} as Record<string, string> }, rodar: (e: unknown) => (tabela[nome][0] as (x: unknown) => unknown)(entradas[nome].parse(e)) },
 }))
-
-/** Os repositórios do protótipo (app/src/nucleo/repositorios/financeiro.ts) e as tabelas do módulo. O BPO não entra. */
-const REPOSITORIOS = new Set('contratosHonorarios itensContrato aditivos tabelaAvulsos servicosAvulsos despesasAdiantadas lotesFaturamento cobrancas parcelas recebimentos notasEscritorio contasBancarias lancamentos contasPagar centrosCusto categoriasGerenciais regrasCategorizacao fechamentos politicasFinanceiras cenariosCaixa'.split(' '))
-const TABELAS = new Set('contrato_honorarios item_contrato aditivo item_tabela_avulsos servico_avulso despesa_adiantada lote_faturamento cobranca parcela recebimento nota_servico_escritorio conta_bancaria lancamento conta_pagar centro_custo categoria_gerencial regra_categorizacao fechamento_financeiro politica_financeira cenario_caixa'.split(' '))
-/** Uma operação genérica (nome) ou um comando de linhas (qualquer tabela citada) que escreveria no Financeiro sem alçada. */
-export function operacaoGenericaDoFinanceiro(x: string | { gravar: { tabela: string }[]; remover: { tabela: string }[] }): boolean {
-  if (typeof x === 'string') return REPOSITORIOS.has(x.split('.')[0]!)
-  return [...x.gravar, ...x.remover].some((l) => TABELAS.has(l.tabela))
-}

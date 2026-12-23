@@ -59,11 +59,8 @@ const ABA: Record<string, string> = {
   'orcamento.comparar': 'financeiro.ler_resultado',
   'custo_hora.apurar': 'custo_hora.propor',
 }
-const aba = (nome: string, tela?: string): Ferramenta => ({ nome, modulo: 'financeiro', nivel: 'ler', setor: SETOR, gestao: true, ...(tela ? { tela } : { papel_minimo: 'gestor' }) })
-/** As permissões por aba entram no catálogo com a BE-SYNC. Até lá valem estas, iguais às de lá. */
-const ATE_ENTRAR_NO_CATALOGO = new Map([aba('financeiro.ler_contratos', 'aba.financeiro.contratos'), aba('financeiro.ler_cobrancas', 'aba.financeiro.cobrancas'), aba('financeiro.ler_contas_pagar', 'aba.financeiro.contas_pagar'), aba('financeiro.ler_conciliacao', 'aba.financeiro.conciliacao'), aba('financeiro.ler_resultado')].map((f) => [f.nome, f]))
 function permissaoDeLeitura(nome: string): Ferramenta {
-  const f = metadadosDoCatalogo(nome) ?? ATE_ENTRAR_NO_CATALOGO.get(nome)
+  const f = metadadosDoCatalogo(nome)
   if (!f) throw new Error(`Permissão fora do catálogo: ${nome}`)
   return nome === 'financeiro.ler' ? { ...f, gestao: true } : f
 }

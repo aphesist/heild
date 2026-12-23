@@ -63,13 +63,13 @@ O extrato procura primeiro o dinheiro que já entrou (id do pagamento, `endToEnd
 
 No Resultado e no orçado, o Gestor do Financeiro não vê distribuição, vê o que é pago a pessoas somado em `Pessoal` e não vê o que entra no custo-hora. Na rentabilidade, não vê as horas (09, 10.6).
 
-As cinco permissões entram no catálogo com a BE-SYNC. Até lá, `leituras.ts` traz a mesma definição (`ATE_ENTRAR_NO_CATALOGO`), que o catálogo substitui sozinho; depois, é só apagar. O nome antigo `aba.financeiro.honorarios` só passa a valer com o branch dela.
+As cinco permissões são as do catálogo da BE-SYNC. As nove tabelas novas são só do servidor (`TABELAS_DO_SERVIDOR`): não vão na sincronização, não avisam o SSE, e a porta genérica não as conhece. Só as ferramentas acima as leem.
 
 ## 2. O que o adaptador `api` da tela precisa chamar
 
 Escrita: `POST /v1/ferramentas/{nome}` com `Idempotency-Key`. Resposta 200 é feito; 202 é cartão (`cartao_id`), decidido por `aprovacao.decidir`. Valores vão e voltam em `*_centavos`. Os esquemas estão em `servidor/contratos/`.
 
-**As operações genéricas (`/v1/operacoes`) das tabelas do Financeiro ficam fechadas fora da demonstração** (`HEILD_FINANCEIRO_ESTRITO`, ligado por padrão quando `HEILD_DEMONSTRACAO` não é `1`): elas não têm alçada nem cartão no servidor. A tela precisa trocar antes de sair da demonstração:
+**Fora da demonstração, as operações genéricas (`/v1/operacoes`) das tabelas do Financeiro ficam fechadas** pela porta da BE-SYNC (`regras-escrita.ts`): elas não têm alçada nem cartão no servidor. `HEILD_PORTA_GENERICA_FECHADA=1` fecha também na demonstração, para conferir a tela assim. A tela precisa trocar antes de sair da demonstração:
 
 | Hoje, no repositório | Ferramenta |
 |---|---|
@@ -89,14 +89,14 @@ Sem par na tela de hoje: `cobranca.resolver_emissao` e `emissao_cobranca.listar_
 
 Leituras de tela: `cobranca.listar`, `cobranca.obter`, `recebimento.listar`, `credito_cliente.listar`, `conta_pagar.listar`, `lancamento.listar`, `contrato_honorarios.listar`, `contrato.honorario_na_competencia`, `contrato.conferir_cobranca`, `despesa.listar_pendentes`, `inadimplencia.apurar`, `caixa.projetar`, `resultado.apurar`, `custo_hora.apurar`, `rentabilidade.listar`, `financeiro.conferir_alcada`, `fechamento.conferir` (mostrar antes do botão de fechar). **A tela da demonstração "Pagamento fora do provedor"** (`CobrancaTela.tsx`) grava o recebimento sem `entrou_por`. Ao trocar para `recebimento.baixar`, ela tem de perguntar por onde o dinheiro entrou: o campo é obrigatório lá. As listas andam por cursor (`limite`, `cursor`, `proximo`). Quem lê cada uma está na seção 1.
 
-Contas bancárias, centros de custo, categorias e tabela de avulsos ainda não têm ferramenta de escrita: seguem pelas operações genéricas na demonstração e ficam sem escrita no modo estrito.
+Contas bancárias, centros de custo, categorias e tabela de avulsos ainda não têm ferramenta de escrita: seguem pelas operações genéricas na demonstração e ficam sem escrita fora dela.
 
 ## 3. Roteiro do ensaio real
 
 Antes de qualquer provedor:
 
 0. `HEILD_PROXIES_CONFIAVEIS` com os proxies da borda (vem com a BE-MCP). **Obrigatória antes da produção:** sem ela todos os provedores chegam com o IP do proxy, e quem sorteia endereços de webhook faria os avisos legítimos serem recusados. O Asaas pausa a fila depois de 15 falhas seguidas.
-0. `HEILD_DEMONSTRACAO=0` na API **e** no worker. É ele que exige CNPJ com dígito válido e recusa conexão de teste. Para ensaiar no ambiente de testes do provedor, usar um ambiente em demonstração.
+0. `HEILD_DEMONSTRACAO=0` na API **e** no worker, e `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais, nos dois se tiverem as variáveis do projeto Supabase. Sem a primeira, nenhum dos dois sobe com o banco em outra máquina. É ela que exige CNPJ com dígito válido e recusa conexão de teste. Para ensaiar no ambiente de testes do provedor, usar um ambiente em demonstração.
 1. Aplicar a migração no projeto do backend (nunca no HEILD-PROD, onde o wireframe grava pelo navegador).
 2. Ligar a execução dos conectores (seção 4). Sem ela, as cobranças ficam `pendente`, à vista.
 3. Guardar a credencial no cofre. Ela nunca passa por `conexao_cobranca.configurar`, que recebe só a referência (`conexao_ref`).
@@ -136,13 +136,14 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 
 ## 5. Acréscimos em arquivos compartilhados
 
-- `servidor/src/app.ts`: rota do webhook (corpo cru, endereço fora do log), e recusa das operações internas e das genéricas do Financeiro.
+- `servidor/src/app.ts`: rota do webhook (corpo cru, endereço fora do log), e recusa das operações internas.
 - `servidor/src/b2.ts`: registro das ferramentas, das operações e da extensão.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: leitura filtrada por coluna (`lerPor`, teto de 2.000 linhas) e o cartão em uso (`decisao`).
 - **Alçada entre pessoas, regra comum** (commit próprio): `pacotes/dominio/src/alcada.ts` (`podeAprovar`, `ErroAlcada`), `pacotes/dominio/src/erros.ts` (`SEM_APROVADOR`), `servidor/src/auth/sessao.ts` (`carregarPerfis`), `servidor/src/executor/executor.ts` (`quemDecide`, em `pedirAprovacao`) e `aprovacao.ts`. Vale para qualquer módulo:
   - Quem pode aprovar: quem o `autorizar` deixa usar a ferramenta naquele registro **e** é Administrador ou gere o setor. A operação pode exigir mais (`papel_minimo: 'administrador'` acima de um valor) e tirar pessoas (`fora`).
   - Pedido de uma pessoa, sem alçada declarada: Gestor do setor ou Administrador (Fundações, `pode_aprovar`), nunca quem pediu. Aprovado, roda como quem pediu.
   - Com `ErroAlcada`, roda com o perfil de quem aprovou. É o caso do Financeiro.
+  - Recusar não exige que quem pediu ainda esteja ativo; aprovar exige, porque roda em nome dele.
   - Ninguém pode aprovar: 422 `SEM_APROVADOR`, com o que fazer, e nenhum cartão.
   - Na decisão, papel, setor e exceções são lidos do banco e conferidos de novo, também quando a pessoa edita o pedido antes de aprovar.
   - Pedido de integrante com dono não muda: o dono decide. O `autorizar` continua sem pedir outra pessoa por conta própria quando quem age é uma pessoa: cada módulo declara com `ErroAlcada`.
@@ -153,7 +154,10 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - `servidor/src/app.ts` e `limites.ts` (`esgotou`): o limite do webhook é por endereço. O teto por IP (`HEILD_LIMITE_WEBHOOK_ERRADO`, 120 por minuto) conta só endereço desconhecido ou segredo errado. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS` (seção 3), que vem com a BE-MCP; não dupliquei.
 - `servidor/src/executor/relogio.ts` (novo), usado em `executor.ts`, `aprovacao.ts`, `cancelar-cartao.ts` e `cartoes-do-sistema.ts`: o prazo do cartão usa um relógio que o teste injeta. Em produção é o relógio de verdade.
 - `servidor/src/executor/aprovacao.ts`, `executor.ts` e `banco-servidor.ts`: `decisao.editado` diz à operação que quem aprovou mudou a entrada.
-- `servidor/src/config.ts` e `limites.ts`: `HEILD_FINANCEIRO_ESTRITO`, `HEILD_LIMITE_WEBHOOK`.
+- `servidor/src/limites.ts`: `HEILD_LIMITE_WEBHOOK`.
+- `app/src/nucleo/permissoes/regras-leitura.ts`: as nove tabelas. `decisao.ts`: a exceção da alçada em "quem pediu não decide" (seção 14).
+- `servidor/src/executor/cartao.ts`: o prazo usa o relógio de `relogio.ts`.
+- `servidor/vitest.config.ts`, `test/preparar.ts` e `test/banco-por-arquivo.ts`: iguais aos do #68 (BE-E2), menos o pacote dela.
 - `pacotes/processos/src/dominio.ts`: **correção**. Com nome repetido no catálogo, `metadadosDoCatalogo` pegava o primeiro, do BPO, e a tela usa o último. O Gestor do Financeiro era recusado em `conciliacao.confirmar`.
 - `pacotes/integrantes`: extensão no worker e a categoria `cobranca_honorarios` no envio ao cliente.
 - `package.json` da raiz, `package-lock.json`, configurações de TypeScript e Vitest, CI (`npm run test:e7b`) e contratos regenerados.
@@ -207,7 +211,7 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - **Efí (boleto) e Inter em dúvida** nunca emitem de novo sozinhos: o aviso diz o que procurar no painel (cobrança, cliente, valor, vencimento e referência) e o que responder.
 - `congelado` fica dentro de `argumentos` do cartão, que a assinatura da BE-MCP cobre inteiro; o hash de hoje cobre só o comando.
 
-- **Achado fora desta trilha, já corrigido na BE-SYNC:** a sincronização entregava valores do Financeiro a toda a equipe.
+- **Achado fora desta trilha, corrigido na BE-SYNC (#77):** a sincronização entregava valores do Financeiro a toda a equipe.
 - **Nomes repetidos no catálogo.** Vale o último, tanto em `autorizar` quanto na lista da B2. A coordenação decide se renomeia:
 
 | Nome | Primeira definição | Última definição (a que vale) | Efeito hoje |
@@ -217,12 +221,12 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 | `conciliacao.confirmar` | BPO: qualquer pessoa do setor BPO | Financeiro: gestão do setor Financeiro | quem opera o BPO é recusado |
 | `integrante.configurar` | só Administrador | setor `configuracoes`, tela `config.integrantes` | deixa de exigir o papel de Administrador |
 
-  **Decidido pela coordenação:** uma ferramenta por nome, e o `autorizar` escolhe a regra pelo titular (escritório: aba do Financeiro; empresa do BPO: `bpo_financeiro`, com o cliente como alvo). **Falta fazer:** a mudança é em `app/src/nucleo/permissoes`, que esta trilha não altera e a BE-SYNC está mudando. Aqui, as operações só aceitam conta do escritório.
+  **Decidido pela coordenação:** uma ferramenta por nome, e o `autorizar` escolhe a regra pelo titular (escritório: aba do Financeiro; empresa do BPO: `bpo_financeiro`, com o cliente como alvo). **Falta fazer:** a mudança é em `app/src/nucleo/permissoes`, que esta trilha não altera e fica com a BE-SYNC, na segunda leva dela. Aqui, as operações só aceitam conta do escritório.
 - **Cartão da régua que vence sem resposta** sai como `expirado` na rotina diária, a gestão é avisada e o passo é pedido de novo, inclusive o último. No cartão pedido pelo sistema, o texto se edita; o alvo (cobrança, cliente), não.
 - Cartão da régua recusado deixa o passo como `cartao` até o passo seguinte cancelá-lo. Nada é enviado.
 - Devolução parcial, contestação e cobrança apagada no painel do Asaas avisam uma pessoa; nada muda sozinho.
 - CNPJ alfanumérico usa a regra única do domínio no pagador, no tomador da NFS-e e na conciliação, e vai como texto. Se Asaas, Efí e Inter o aceitam é item do ensaio. **Na entrada, fora da demonstração, o dígito verificador é conferido** (`cnpjValido`): na captura de conta a pagar, antes de incluir no lote, de emitir a cobrança e de emitir a nota. Na demonstração ele não é exigido, porque a semente tem CNPJ fictício. Para casar com cadastro que já existe, a comparação é pelo número normalizado, sem conferir o dígito.
-- **Cartão só pelo executor.** Nenhum arquivo do pacote escreve em `cartao_aprovacao` (`testes/cartao.test.ts` falha se alguém voltar a fazer). O cartão da régua, do aviso formal e da pausa nasce por `pedirAprovacao`, em nome do sistema: quem decide, o resumo e a alçada saem da regra da operação. Dura cinco dias, para atravessar o fim de semana; os outros duram 48 horas. Ao pagar, cancelar ou andar a régua, o executor cancela o cartão, e só se foi o sistema que pediu e ninguém decidiu.
+- **Cartão só pelo executor.** Nenhum arquivo do pacote escreve em `cartao_aprovacao` (`testes/cartao.test.ts` falha se alguém voltar a fazer). O cartão da régua, do aviso formal e da pausa nasce por `pedirAprovacao`, em nome do sistema: quem decide, o resumo e a alçada saem da regra da operação. Dura cinco dias, para atravessar o fim de semana; os outros duram 48 horas. Ao pagar, cancelar ou andar a régua, o executor cancela o cartão, e só se foi o sistema que pediu e ninguém decidiu, por `cancelarCartao`, com evento na trilha.
 - Se a regra recusa o pedido da régua, o passo não é gravado, um aviso chega a quem cuida do Financeiro, as outras cobranças seguem e o passo tenta de novo na rodada seguinte.
 - O desconto dado num acordo não reduz a NFS-e da cobrança de origem: a nota sai pelo valor dos serviços, porque o desconto é condicionado e vem depois deles (LC 116/2003, art. 7º; STJ, AgInt nos EDcl no REsp 1.893.596/SP, indicados pela revisão). A confirmar com o contador, pela lei do município.
 - Feriados são os nacionais e os bancários (Carnaval, Sexta-feira Santa, Corpus Christi). Municipais e estaduais não entram.
@@ -240,7 +244,7 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 | Suíte | Resultado |
 |---|---|
 | `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 63 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 149 testes do Financeiro de ponta a ponta, o teste por modelo (200 roteiros, seção 13) e 9 da alçada comum | 319 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm test`: servidor, com 150 testes do Financeiro de ponta a ponta, o teste por modelo (200 roteiros, seção 13) e 11 da alçada comum | 411 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 38 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 78 passam, 3 rodadas seguidas |
 | Agente no servidor e fontes abertas | 22 (1 pulado) e 80 passam, 3 rodadas seguidas |
@@ -250,7 +254,7 @@ Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a m
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
-Com o `backend` de 23/12 (#57, #59 e #62) trazido por merge, as três rodadas foram refeitas.
+Com o `backend` 6898ab3 (#77 e #78) trazido por merge, as três rodadas foram refeitas. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
 
 Não testado: provedores reais, a junção em execução com a BE-E4A e a BE-E7A, e o mTLS na borda.
 
@@ -404,3 +408,17 @@ São 200 roteiros por execução, com semente fixa, em cerca de um minuto e meio
 | Baixa e aviso com datas diferentes: o repasse não achava o par | Guarda a data do provedor (`pago_no_provedor`) |
 
 **O que ele não cobre:** acordo e parcelas, mês fechado no meio, contas a pagar, dois clientes ao mesmo tempo, execução em paralelo, Efí e Inter, NFS-e, devolução parcial e contestação. Esses têm só os cenários escritos à mão.
+
+## 14. Encaixe na fundação (`backend` 6898ab3)
+
+| Regra da fundação | Como ficou aqui |
+|---|---|
+| Leitura fechada por padrão | As nove tabelas em `TABELAS_DO_SERVIDOR`, sem o gatilho de aviso (`mudanca`). `ATE_ENTRAR_NO_CATALOGO` saiu |
+| Porta genérica | Vale a da fundação. `HEILD_FINANCEIRO_ESTRITO` e `operacaoGenericaDoFinanceiro` saíram |
+| Cartão só por `pedirAprovacao`, com setor e cliente | Já era. O alvo vai em `argumentos.alvo`, e os eventos de pedir, cancelar e expirar levam o setor, o cliente e a ferramenta do cartão. O texto do pedido não repete o resumo |
+| Estado só pela marca | O cancelamento usa `cancelarCartao`; a expiração, `naDecisaoDoCartao`. Os dois passam a deixar evento na trilha |
+| `DECIDEM` | Nada a acrescentar: o Financeiro só decide por `aprovacao.decidir` (`cartoes.decidir`) |
+| Cartão com ação pedido por pessoa | As três coisas que faltavam: `pedirAprovacao` grava quem pediu e quem aprova; `decidir` roda com o perfil de agora; recusar não exige quem execute. Cartão de pessoa ou do sistema sem alçada guardada continua sem executar |
+| Quem pediu não decide | Continua sendo a regra. A exceção é a da operação: no cartão que guarda uma ação, se a alçada gravada pelo servidor não põe quem pediu em `fora` e ele está na lista, ele decide (seção 6, decisões 1 e 2). Sem hash, sem alçada ou fora da lista, vale a regra geral |
+| Aviso | Todos os do Financeiro são para a equipe (`usuario`, com a lista de quem gere). Ao cliente vai mensagem na conversa, nunca aviso |
+| Partida | O worker faz a mesma exigência da API: com o banco em outra máquina, `HEILD_DEMONSTRACAO` tem de estar escrita. Antes ele assumia demonstração calado, e a conexão de teste e o CNPJ fictício passariam |

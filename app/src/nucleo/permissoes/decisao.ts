@@ -10,7 +10,7 @@ import type { Contexto, Perfil } from './perfil'
  *  - sem lista, vale a autorização no alvo do cartão (papel, setor e carteira). Sem setor e sem
  *    cliente, só o Administrador;
  *  - com lista ou sem, a pessoa que pediu não decide o próprio pedido, salvo ferramenta que declare
- *    `quem_pede_decide` e a proposta de um assistente de fora (`extras.mcp_aberto`), que ela só confirma.
+ *    `quem_pede_decide`, a operação com alçada que não o exclua e a proposta de um assistente de fora (`extras.mcp_aberto`), que ela só confirma.
  * Devolve o motivo da recusa, ou null quando pode.
  */
 export interface CartaoADecidir {
@@ -20,6 +20,7 @@ export interface CartaoADecidir {
   pedido_por_id?: string | null
   argumentos?: Record<string, unknown> | null
   extras?: Record<string, unknown> | null
+  argumentos_hash?: string | null
 }
 
 const FORA_DA_LISTA = 'Este cartão não é para você decidir: só quem está em "pode aprovar".'
@@ -35,7 +36,16 @@ export function alvoDoCartao(c: CartaoADecidir): Alvo {
   return { setor_id: setor?.startsWith('bpo_') ? 'bpo_financeiro' : setor, cliente_id: cliente }
 }
 
-const confirmaOProprio = (c: CartaoADecidir) => !!c.extras?.mcp_aberto || ferramentas.some((f) => f.nome === c.ferramenta && f.quem_pede_decide)
+/**
+ * No cartão com alçada (BE-E7B), que só o servidor grava, a segregação é a da operação: `fora` diz quem não
+ * decide. Quem pediu só passa quando a operação não o pôs ali e o deixou na lista de quem aprova.
+ */
+function alcadaDeixa(c: CartaoADecidir): boolean {
+  const fora = (c.argumentos?.alcada as { fora?: unknown } | undefined)?.fora
+  const quem = c.pedido_por_id
+  return !!c.argumentos_hash && !!quem && Array.isArray(fora) && !fora.includes(quem) && !!c.pode_aprovar?.includes(quem)
+}
+const confirmaOProprio = (c: CartaoADecidir) => !!c.extras?.mcp_aberto || alcadaDeixa(c) || ferramentas.some((f) => f.nome === c.ferramenta && f.quem_pede_decide)
 
 /** A pessoa está na lista de quem decide: pela conta, pelo papel ou por gerir o setor. */
 export function estaNaLista(p: Perfil, lista: readonly string[]): boolean {

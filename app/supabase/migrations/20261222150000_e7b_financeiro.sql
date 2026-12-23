@@ -300,8 +300,6 @@ begin
     execute format('create trigger versao_linha before update on public.%I for each row execute function public.marcar_versao()', t);
     execute format('create trigger nunca_apagar before delete on public.%I for each row when (current_setting(''heild.restaurando'', true) is distinct from ''sim'') execute function public.recusar_operacao(''nada se apaga no financeiro (09, 3.3)'')', t);
     execute format('create index %I on public.%I (escritorio_id, versao_linha)', t || '_versao_linha', t);
-    execute format('create trigger mudanca_inserir after insert on public.%I referencing new table as novas for each statement execute function public.anotar_mudanca()', t);
-    execute format('create trigger mudanca_atualizar after update on public.%I referencing new table as novas for each statement execute function public.anotar_mudanca()', t);
   end loop;
 end $$;
 

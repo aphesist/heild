@@ -1,6 +1,7 @@
 import { canonizar, idDoAtor, motivoParaNaoDecidir, nomeDoAtor, type CartaoADecidir, type Contexto } from '@heild/dominio'
 import { ErroApi } from './erro.ts'
 import { portaFechada } from './porta-generica.ts'
+import { agora } from './relogio.ts'
 
 /**
  * Uma regra só para todo cartão de aprovação (BE-SYNC), em qualquer porta (`/v1/operacoes`, `linhas` e
@@ -99,5 +100,5 @@ function conferirDecisao(
   if (!x.eu.includes(linha.decidido_por as string)) x.recusa('decidido_por', 'A decisão é de quem está na sessão.')
   const motivo = motivoParaNaoDecidir(o.ctx, antes as CartaoADecidir)
   if (motivo) throw new ErroApi('NEGADO', { mensagem: motivo })
-  if (x.fechada && antes.expira_em && Date.parse(String(antes.expira_em)) < Date.now()) throw new ErroApi('REGRA_DE_NEGOCIO', { campo: 'cartao_aprovacao.expira_em', mensagem: 'Este cartão venceu: é preciso pedir de novo.' })
+  if (x.fechada && antes.expira_em && Date.parse(String(antes.expira_em)) < agora().getTime()) throw new ErroApi('REGRA_DE_NEGOCIO', { campo: 'cartao_aprovacao.expira_em', mensagem: 'Este cartão venceu: é preciso pedir de novo.' })
 }

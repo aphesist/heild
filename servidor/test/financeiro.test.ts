@@ -192,17 +192,18 @@ describe('quem pode', () => {
       await adm`update vinculo_setor set modo = 'gestao' where escritorio_id = ${ESC} and usuario_id = 'u-fabia'`
     }
   })
-  it('as operações do pacote só entram pela ferramenta tipada; em modo estrito, as genéricas também não', async () => {
+  it('as operações do pacote só entram pela ferramenta tipada; com a porta fechada, as genéricas também não', async () => {
     const r = await operacao(app, fernanda, { tipo: 'operacao', operacao: 'financeiro.cobranca.criar', argumentos: [{}] })
     expect(r.corpo.erro?.codigo ?? r.corpo.codigo).toBe('USE_FERRAMENTA_TIPADA')
-    config.financeiroEstrito = true
+    const era = config.portaGenericaFechada
+    config.portaGenericaFechada = true
     try {
       for (const c of [{ tipo: 'operacao', operacao: 'cobrancas.atualizar', argumentos: ['cb-c5-11', { valor: 1 }] }, { tipo: 'linhas', gravar: [{ tabela: 'recebimento', linha: { id: 'x' } }], remover: [] }]) {
         const x = await operacao(app, fernanda, c)
         expect(x.corpo.erro?.codigo ?? x.corpo.codigo).toBe('USE_FERRAMENTA_TIPADA')
       }
     } finally {
-      config.financeiroEstrito = false
+      config.portaGenericaFechada = era
     }
   })
 })
@@ -612,6 +613,28 @@ describe('régua', () => {
     // A cobrança cancelada por uma pessoa derruba o cartão do sistema, pelo executor.
     await comCartao(fabia, 'cobranca.cancelar', { cobranca_id: c.id, motivo: 'Erro no valor' })
     expect((await um(adm`select status from cartao_aprovacao where escritorio_id = ${ESC} and id = ${k!.id}`)).status).toBe('cancelado')
+    // O pedido e o cancelamento ficam na trilha, lidos por quem lê o cartão: o setor, o cliente e a ferramenta dele.
+    const trilha = await adm`select nome, setor_id, cliente_id, ferramenta, ator_tipo, texto from evento where escritorio_id = ${ESC} and (aprovacao_id = ${k!.id} or resultado_ref = ${k!.id}) order by seq`
+    expect(trilha.map((x) => x.nome)).toContain('aprovacao.cancelar')
+    expect(trilha.length).toBeGreaterThan(1)
+    for (const x of trilha) expect(x).toMatchObject({ setor_id: 'financeiro_escritorio', cliente_id: 'c2', ferramenta: 'cobranca.pausar_regua', ator_tipo: 'sistema' })
+    expect(trilha[0]!.texto).not.toContain(c.numero)
+  })
+  it('com a porta genérica fechada, a pessoa pede, outra decide, e o cartão não se mexe por fora', async () => {
+    const era = config.portaGenericaFechada
+    config.portaGenericaFechada = true
+    try {
+      const c = await cobrar({ cliente_id: 'c2' })
+      const r = await f(fabia, 'cobranca.cancelar', { cobranca_id: c.id, motivo: 'Erro no valor' })
+      expect(r.status).toBe(202)
+      const id = r.corpo.cartao_id
+      expect((await f(fabia, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' })).status).toBe(403)
+      for (const [op, args] of [['cartoes.decidir', [id, 'aprovado', {}]], ['cartoes.atualizar', [id, { pode_aprovar: ['u-fabia'] }]]] as const) expect((await operacao(app, fabia, { tipo: 'operacao', operacao: op, argumentos: args })).status, op).toBeGreaterThanOrEqual(400)
+      expect(await um(adm`select status, pode_aprovar from cartao_aprovacao where escritorio_id = ${ESC} and id = ${id}`)).toMatchObject({ status: 'pendente', pode_aprovar: expect.not.arrayContaining(['u-fabia']) })
+      ok(await f(fernanda, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' }))
+    } finally {
+      config.portaGenericaFechada = era
+    }
   })
   it('o sistema só cancela cartão que ele pediu, e só no próprio escritório', async () => {
     const c = await cobrar()
