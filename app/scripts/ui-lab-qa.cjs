@@ -346,7 +346,7 @@ async function frenteTelas(navegador) {
           for (const rotulo of r.abrir ?? []) {
             const alvo = p.getByRole('radio', { name: rotulo, exact: true }).or(p.getByRole('tab', { name: rotulo, exact: true })).or(p.getByRole('button', { name: rotulo, exact: true })).first()
             if (!(await alvo.count())) semPasso = true
-            else await alvo.click({ timeout: 4000 }).catch((e) => erros.push(`passo "${rotulo}": ${String(e).slice(0, 120)}`))
+            else await alvo.click({ timeout: 4000 }).catch((e) => erros.push(`passo "${rotulo}": ${String(e).slice(0, 900)}`))
             await espera(p, 700)
           }
           if (semPasso) {
