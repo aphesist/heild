@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { lerDocumento, regrasDeCors, type Base } from '@heild/arquivos'
 import { banco, chave, entrar, ferramenta } from './ajuda.ts'
-import { convidarEAceitar, esperar, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
+import { convidarEAceitar, enviar, esperar, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
 
 /**
  * Quando o arquivo capturado pela extensão aparece ao cliente (EXTENSAO.md, adendo de 23/12/2026): sozinho,
@@ -111,12 +111,19 @@ describe('o que o portal identifica', () => {
     expect(d).toMatchObject({ tipo: 'contrato', ...espera })
     // De volta ao instante entre a conferência e a leitura.
     const { d: g } = await capturar(guia, { como: 'pessoa' })
-    const antesDeLer = async (por: string) => {
-      await banco()`update documento_arquivo set leitura_estado = 'pendente', visibilidade_por = ${por}, conferencia_detalhe = ${banco().json({ identificacao: { ...DO_PORTAL, confere: true } })} where escritorio_id = ${ESC} and id = ${g.id}`
+    const antesDeLer = async (por: string, tipo: string | null = 'guia') => {
+      await banco()`update documento_arquivo set leitura_estado = 'pendente', visibilidade_por = ${por}, conferencia_detalhe = ${banco().json({ identificacao: { ...DO_PORTAL, confere: true, ...(tipo ? { tipo } : {}) } })} where escritorio_id = ${ESC} and id = ${g.id}`
       await lerDocumento({ ...m.recursos, sql: m.worker.sql, boss: m.worker.boss, eventos: m.worker.eventos } as Base, { escritorio_id: ESC, documento_id: g.id })
       return doc(g.id)
     }
     expect(await antesDeLer('u1')).toMatchObject(espera)
+    // O tipo que vale é o que a extensão disse ao registrar, e o arquivo é o que ela mesma enviou.
+    for (const tipo of [null, 'contrato']) expect(await antesDeLer('sistema', tipo), String(tipo)).toMatchObject(espera)
+    const envio = (dispositivo: string | null) => banco()`update envio_arquivo set dispositivo_id = ${dispositivo} where escritorio_id = ${ESC} and documento_id = ${g.id}`
+    const [dele] = await banco()`select dispositivo_id from envio_arquivo where escritorio_id = ${ESC} and documento_id = ${g.id}`
+    await envio(null)
+    expect(await antesDeLer('sistema')).toMatchObject(espera)
+    await envio(String(dele!.dispositivo_id))
     expect(await antesDeLer('sistema')).toMatchObject({ visivel_ao_cliente: true, arq: { conferencia: null } })
   })
 
@@ -142,6 +149,30 @@ describe('o que o portal identifica', () => {
     expect(await avisos(d.id)).toBe(1)
     expect((await ferramenta(m.app, adm, 'documento.registrar', { envio_id: 'env-x', identificacao: DO_PORTAL })).corpo.codigo).toBe('ENTRADA_INVALIDA')
     expect((await daExtensao('documento.registrar', { envio_id: 'env-x', origem_portal: portal, identificacao: { ...DO_PORTAL, confirmado: true } })).corpo.codigo).toBe('ENTRADA_INVALIDA')
+  })
+
+  it('sem o CNPJ do cliente dentro do arquivo, espera: a página sozinha não basta', async () => {
+    const muda = path.join(m.exemplos, 'das-sem-cnpj.pdf')
+    execFileSync('python3', ['-c', "import sys; sys.path.insert(0, sys.argv[1]); from exemplos import pdf; open(sys.argv[2], 'wb').write(pdf(['Documento de Arrecadacao do Simples Nacional - DAS', 'Periodo de Apuracao: Outubro/2026', 'Data de Vencimento: 20/11/2026', 'Valor Total do Documento 1.234,56']))", path.resolve(import.meta.dirname, '../../trabalhadores/documentos/testes'), muda])
+    const { d } = await capturar(await readFile(muda), DO_PORTAL)
+    expect(d).toMatchObject({ tipo: 'guia', ...espera, arq: { ...espera.arq, leitura: { tipo: 'guia' } } })
+    expect(d.arq.conferencia_detalhe.cnpj_de_outro).toBeUndefined()
+  })
+
+  it('a versão nova de uma guia capturada não herda a identificação: espera uma pessoa', async () => {
+    const { d } = await capturar(guia, { como: 'pessoa' })
+    // O instante em que o portal a identificou e ela ainda não foi lida.
+    await banco()`update documento_arquivo set conferencia_detalhe = ${banco().json({ cliente_sugerido: 'c2', identificacao: { ...DO_PORTAL, confere: true, tipo: 'guia' } })} where escritorio_id = ${ESC} and id = ${d.id}`
+    const nova = async (o: { integrante?: string } = {}) => {
+      const x = await enviar(m, adm, 'das-10-2026.pdf', { cliente_id: 'c2', ...o })
+      return ferramenta(m.app, adm, 'documento.registrar', { envio_id: x.envio_id, versao_de: d.id }, o)
+    }
+    expect((await nova({ integrante: 'i-atendimento' })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+    expect((await doc(d.id)).arquivado_em).toBeNull()
+    const { documento_id } = await certo(nova())
+    const v = await esperar(() => doc(documento_id), (x) => x.arq.estado === 'disponivel' && x.arq.leitura_estado !== 'pendente')
+    expect(v).toMatchObject({ versao: 2, tipo: 'guia', ...espera, arq: { ...espera.arq, conferencia_detalhe: { cliente_sugerido: 'c2' } } })
+    expect(v.arq.conferencia_detalhe.identificacao).toBeUndefined()
   })
 
   it('matriz e filial: a guia de uma nunca aparece sozinha à outra', async () => {

@@ -215,16 +215,19 @@ export async function ler(b: Base, j: JobDocumento) {
   })
 }
 /**
- * A captura da extensão aparece sozinha ao cliente só quando nada depende da palavra de quem clicou: o CNPJ
- * da página do portal é o do cadastro do cliente (conferido aqui de novo), o arquivo foi registrado e lido
- * como guia, e nenhum CNPJ dentro dele aponta para outro (`cnpjDeOutro`). O que uma pessoa já decidiu fica.
+ * A captura da extensão aparece sozinha ao cliente só com duas testemunhas: o CNPJ inteiro do cadastro dele
+ * na página do portal e dentro do arquivo. Sem CNPJ dentro, espera; com o de outro cliente, espera e avisa
+ * (`cnpjDeOutro`). O arquivo é o que a própria extensão enviou, registrado por ela e lido como guia. O que
+ * uma pessoa já decidiu fica.
  */
 async function capturaSeConfirma(tx: Tx, doc: L, arq: L, l: Lido['leitura'] | undefined): Promise<boolean> {
   const i = arq.conferencia_detalhe?.identificacao
-  if (arq.conferencia !== 'captura' || arq.visibilidade_por !== 'sistema' || i?.como !== 'portal' || arq.suspeita_mensagem_id || doc.arquivado_em) return false
+  if (arq.conferencia !== 'captura' || arq.visibilidade_por !== 'sistema' || i?.como !== 'portal' || i.tipo !== 'guia' || doc.versao_de || arq.suspeita_mensagem_id || doc.arquivado_em) return false
   if (doc.tipo !== 'guia' || l?.tipo !== 'guia' || l.confianca < 0.8 || l.campos.cnpjs.length >= 20) return false // 20 é o teto da leitura: pode faltar algum.
   const [cliente] = await tx`select documento from cliente where id = ${doc.cliente_id}`
-  return mesmoCnpj(i.cnpj, cliente?.documento)
+  if (!mesmoCnpj(i.cnpj, cliente?.documento) || !l.campos.cnpjs.some((x) => mesmoCnpj(x, cliente?.documento))) return false
+  const [envio] = await tx`select 1 from envio_arquivo where documento_id = ${doc.id} and dispositivo_id is not null`
+  return Boolean(envio)
 }
 
 /**

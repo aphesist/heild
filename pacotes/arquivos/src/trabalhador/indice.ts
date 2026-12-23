@@ -1,5 +1,6 @@
 import { novoIdPadrao, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
 import type { Tx } from '@heild/processos'
+import { semIdentificacao } from '../acesso.ts'
 import type { Base } from '../ambiente.ts'
 import { ErroConector, ItemOrigemEsquema, LIMITES_CONECTOR, type ItemOrigem, type MudancaOrigem } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobRaiz } from '../filas.ts'
@@ -161,7 +162,7 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
       // Versão nova: o documento antigo fica (com as entregas e o hash dele) e sai da lista.
       const n = montar(escritorio_id, raiz, i, lido, { cliente_id: doc.cliente_id ?? null, claro: true, confirmado: a.dono_confirmado }, marcas)
       Object.assign(n.doc, { tipo: doc.tipo, competencia: doc.competencia, versao: Number(doc.versao) + 1, versao_de: doc.id, tarefa_id: doc.tarefa_id, mensagem_id: doc.mensagem_id ?? null, cliente_id: doc.cliente_id ?? null })
-      Object.assign(n.arq, { cliente_id: doc.cliente_id ?? null, pasta: arq.pasta, pasta_fixada: arq.pasta_fixada, visibilidade_forcada: a.visibilidade_forcada, visibilidade_motivo: a.visibilidade_motivo, visibilidade_por: a.visibilidade_por, conferencia: arq.conferencia, conferencia_detalhe: arq.conferencia_detalhe, dono_confirmado: a.dono_confirmado })
+      Object.assign(n.arq, { cliente_id: doc.cliente_id ?? null, pasta: arq.pasta, pasta_fixada: arq.pasta_fixada, visibilidade_forcada: a.visibilidade_forcada, visibilidade_motivo: a.visibilidade_motivo, visibilidade_por: a.visibilidade_por, conferencia: arq.conferencia, conferencia_detalhe: semIdentificacao(arq.conferencia_detalhe), dono_confirmado: a.dono_confirmado })
       const p = posicao(n.doc, n.arq, marcas)
       n.doc.visivel_ao_cliente = p.visivel
       n.doc.extras = { area: p.area, pasta: arq.pasta, tipo_deduzido: doc.extras?.tipo_deduzido === true }

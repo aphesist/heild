@@ -224,6 +224,8 @@ describe('app do cliente: área, BPO e portas', () => {
     const fin = await convidarEAceitar(m, adm, { cliente_id: 'c8', nome: 'Fina Fictícia', email: 'fina.rev@exemplo.test', papel: 'financeiro', servico: 'bpo_financeiro', areas: ['bpo'] })
     expect((await ferramenta(m.app, fin.token, 'alcada.aceitar', { alcada_id: 'ba-rev', decisao: 'aceitar' })).corpo.codigo).toBe('NEGADO')
     expect((await ferramenta(m.app, l.outra!.token, 'alcada.aceitar', { alcada_id: 'ba-rev', decisao: 'aceitar' })).corpo.dados).toEqual({ alcada_id: 'ba-rev', situacao: 'vigente' })
+    // O nome não diz quem é: fica o login, e a pessoa dele.
+    expect((await banco()`select extras->'decidida_por' as por from bpo_alcada where escritorio_id = ${ESC} and id = 'ba-rev'`)[0]!.por).toMatchObject({ login_id: l.outra!.login_id, pessoa_id: expect.any(String) })
     expect((await sql`select aceito_por from bpo_alcada where escritorio_id = ${ESC} and id = 'ba-rev'`)[0]!.aceito_por).toBe('Olga Fictícia')
   })
 

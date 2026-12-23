@@ -1,6 +1,6 @@
 import { bancoAtual, canonizar, ehEstaPessoa, IdEsquema as Id, repos, sha256Hex } from '@heild/dominio'
 import { z } from 'zod'
-import { agora, definirEscrita, erro, naoEncontrei, obter, type AtorCliente, type ChamadaEscrita, type Linha } from '../nucleo.ts'
+import { agora, definirEscrita, erro, gravar, naoEncontrei, obter, type AtorCliente, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 
 /**
  * O que a pessoa do cliente decide no BPO pelo app (10, 3.6 e 3.8). Quem decide sai da sessão, nunca
@@ -182,6 +182,8 @@ definirEscrita({
     if (a.papeis && !a.papeis.includes('socio')) throw erro('NEGADO', 'O aceite das alçadas é do sócio da empresa.')
     if (p.situacao !== 'proposta') throw erro('REGRA_DE_NEGOCIO', 'Esta proposta já foi decidida.')
     const r = repos.bpo.alcadas[e.decisao](e.alcada_id, a.nome)
+    // O nome não diz quem é: ficam a pessoa e o login que decidiram.
+    if (a.pessoa_id || a.login_id) bancoAtual().transacao((tx) => gravar(tx, 'bpo_alcada', { ...tx.obter('bpo_alcada', r.id)!, extras: { ...r.extras, decidida_por: { pessoa_id: a.pessoa_id ?? null, login_id: a.login_id ?? null } } }))
     return { alcada_id: r.id, situacao: r.situacao }
   },
 })

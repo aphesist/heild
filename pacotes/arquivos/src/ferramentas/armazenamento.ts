@@ -2,6 +2,7 @@ import { bancoAtual, IdEsquema as Id, pedirJob, type NomeTabela, type Transacao 
 import { z } from 'zod'
 import { TIPOS_CONECTOR } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS } from '../filas.ts'
+import { porAutomacao } from '../remetente.ts'
 import { agora, definirEscrita, erro, gravar, naoEncontrei, obter, type Linha } from '../nucleo.ts'
 import { PastaEsquema, resumo } from '../regras.ts'
 
@@ -106,6 +107,8 @@ definirEscrita({
   erros: ['NAO_ENCONTRADO'],
   executar: (e, c) => {
     c.autorizar({ cliente_id: e.cliente_id })
+    // Pôr a pasta no cliente põe à vista dele tudo o que ela tem.
+    if (porAutomacao(c.ctx)) throw erro('REGRA_DE_NEGOCIO', 'Dizer de que cliente é uma pasta é de uma pessoa, na tela.')
     const r = obter('raiz_armazenamento', e.raiz_id)
     if (!r) throw naoEncontrei('essa pasta raiz')
     if (e.cliente_id && !obter('cliente', e.cliente_id)) throw naoEncontrei('esse cliente')

@@ -58,25 +58,22 @@ beforeAll(async () => {
 afterAll(() => m?.parar())
 
 describe('integrante não mostra documento ao cliente nem o troca de cliente sem pessoa', () => {
-  it('a guia que o cliente via, movida para outro cliente, some dos dois até uma pessoa confirmar', async () => {
+  it('a guia que o cliente vê, movida para outro cliente, fica onde está até uma pessoa mover', async () => {
     const d = await subir({ tipo: 'guia', pasta: 'Entregáveis' })
     expect(d).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: true })
-    const r = ok(await mover(d.id, { cliente_id: 'c3' }, INTEGRANTE))
-    expect(r).toMatchObject({ visivel_ao_cliente: false, conferencia: 'cliente_mudou' })
-    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c3', visivel_ao_cliente: false, arq: { dono_confirmado: false, conferencia: 'cliente_mudou', conferencia_detalhe: { cliente_sugerido: 'c3', cliente_anterior: 'c2' } } })
-    // Nem o próprio integrante desfaz a espera, nem ela se abre por outra porta.
-    expect((await confirmar(d.id, 'c3', INTEGRANTE)).status).toBe(422)
-    expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: d.id })).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('Confirme primeiro') })
-    expect(ok(await confirmar(d.id, 'c3')).visivel_ao_cliente).toBe(true)
+    expect(ok(await mover(d.id, { cliente_id: 'c3' }, INTEGRANTE))).toMatchObject({ visivel_ao_cliente: true, cliente_sugerido: 'c3' })
+    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: true, extras: { cliente_sugerido: 'c3', triar: true, sugerido_por: expect.any(String) }, arq: { conferencia: null } })
+    ok(await mover(d.id, { cliente_id: 'c3' }))
+    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c3', extras: { cliente_sugerido: null, triar: false }, arq: { cliente_id: 'c3', dono_confirmado: true } })
   })
 
-  it('a pasta que o cliente vê vira sugestão; a de dentro do escritório passa; a pessoa move', async () => {
+  it('a pasta que o cliente vê vira sugestão, e a de dentro do escritório também; a pessoa move', async () => {
     const d = await subir({ pasta: 'Interno' })
     expect(d.visivel_ao_cliente).toBe(false)
     expect(ok(await mover(d.id, { pasta: 'Entregáveis' }, INTEGRANTE))).toMatchObject({ visivel_ao_cliente: false, pasta_sugerida: 'Entregáveis' })
     expect(await doc(d.id)).toMatchObject({ visivel_ao_cliente: false, arq: { pasta: 'Interno' }, extras: { pasta_sugerida: 'Entregáveis' } })
-    ok(await mover(d.id, { pasta: 'Interno/Conferir' }, INTEGRANTE))
-    expect((await doc(d.id)).arq.pasta).toBe('Interno/Conferir')
+    expect(ok(await mover(d.id, { pasta: 'Interno/Conferir' }, INTEGRANTE)).pasta_sugerida).toBe('Interno/Conferir')
+    expect((await doc(d.id)).arq.pasta).toBe('Interno')
     expect(ok(await mover(d.id, { pasta: 'Entregáveis' })).visivel_ao_cliente).toBe(true)
     expect((await doc(d.id)).extras.pasta_sugerida ?? null).toBeNull()
   })
@@ -84,20 +81,22 @@ describe('integrante não mostra documento ao cliente nem o troca de cliente sem
   it('o documento sem cliente ganha cliente e pasta visível de uma vez: nada aparece', async () => {
     const d = await subir({}, { cliente_id: null })
     ok(await mover(d.id, { cliente_id: 'c2', pasta: 'Entregáveis' }, INTEGRANTE))
-    expect(await doc(d.id)).toMatchObject({ cliente_id: 'c2', visivel_ao_cliente: false, arq: { dono_confirmado: false }, extras: { pasta_sugerida: 'Entregáveis' } })
-    // Confirmar o cliente não aprova a pasta: ela segue sugestão.
-    ok(await confirmar(d.id, 'c2'))
+    expect(await doc(d.id)).toMatchObject({ cliente_id: null, visivel_ao_cliente: false, extras: { pasta_sugerida: 'Entregáveis', cliente_sugerido: 'c2' } })
+    // Pôr no cliente não aprova a pasta: ela segue sugestão.
+    ok(await mover(d.id, { cliente_id: 'c2', pasta: 'Interno' }))
+    ok(await mover(d.id, { pasta: 'Entregáveis' }, INTEGRANTE))
     expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
   })
 
-  it('forçar a visibilidade é recusado para mostrar e vale para esconder', async () => {
+  it('integrante não força a visibilidade, nem para mostrar nem para esconder', async () => {
     const d = await subir({ pasta: 'Interno' })
     const forcar = (visivel: boolean | null, o = {}) => ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: d.id, visivel, motivo: 'teste da regra' }, o)
     const r = await forcar(true, INTEGRANTE)
     expect(r.corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('documento.enviar_cliente') })
     expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
     expect(ok(await forcar(true)).visivel_ao_cliente).toBe(true)
-    expect(ok(await forcar(false, INTEGRANTE)).visivel_ao_cliente).toBe(false)
+    expect((await forcar(false, INTEGRANTE)).status).toBe(422)
+    expect((await doc(d.id)).visivel_ao_cliente).toBe(true)
     // Soltar o que uma pessoa escondeu também mostraria.
     ok(await mover(d.id, { pasta: 'Entregáveis' }))
     ok(await forcar(false))
@@ -127,8 +126,7 @@ describe('integrante não mostra documento ao cliente nem o troca de cliente sem
     await banco()`update documento set visivel_ao_cliente = false where escritorio_id = ${ESC} and id = ${d.id}`
     ok(await mover(d.id, { competencia: '2026-10' }, INTEGRANTE))
     expect((await doc(d.id)).visivel_ao_cliente).toBe(false)
-    // Fica preso também para o recálculo das pastas, até uma pessoa escolher a pasta.
-    expect((await doc(d.id)).arq).toMatchObject({ visibilidade_forcada: false, visibilidade_por: 'sistema' })
+    expect(await doc(d.id)).toMatchObject({ competencia: '10/2026', arq: { visibilidade_forcada: null, pasta: 'Entregáveis' } })
     expect(ok(await mover(d.id, { pasta: 'Entregáveis' })).visivel_ao_cliente).toBe(true)
   })
 
@@ -189,7 +187,7 @@ describe('antes de o arquivo ser conferido, integrante também não publica', ()
   it('a pasta só fica visível por uma pessoa na tela', async () => {
     const marcar = { pasta: 'trabalho interno/Prévia', visivel: true, cliente_id: 'c2' }
     expect((await peloMcp('pasta.definir_visibilidade', marcar)).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO' })
-    ok(await peloMcp('pasta.definir_visibilidade', { ...marcar, visivel: false }))
+    expect((await peloMcp('pasta.definir_visibilidade', { ...marcar, visivel: false })).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO' })
     ok(await ferramenta(m.app, adm, 'pasta.definir_visibilidade', marcar))
   })
 })

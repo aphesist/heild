@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "ba348badc8c8e8a9",
+    "version": "8c529381c2e36089",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -50756,7 +50756,7 @@
     "/v1/ferramentas/documento.classificar": {
       "post": {
         "operationId": "documento_classificar",
-        "summary": "Diz o tipo e a competência do documento. Com confiança abaixo de 0,7, não muda o tipo: o documento fica marcado para uma pessoa triar. De integrante, também é só sugestão o tipo que tiraria o documento de pessoal ou o mostraria a outras pessoas do cliente.",
+        "summary": "Diz o tipo e a competência do documento. Com confiança abaixo de 0,7, não muda o tipo: o documento fica marcado para uma pessoa triar. De integrante, o tipo novo é sempre sugestão (`tipo_sugerido`), porque ele muda quem vê o documento.",
         "tags": [
           "painel"
         ],
@@ -52555,7 +52555,7 @@
     "/v1/ferramentas/documento.confirmar_origem": {
       "post": {
         "operationId": "documento_confirmar_origem",
-        "summary": "Confirma de que cliente é um arquivo achado no armazenamento do escritório (pasta sem dono claro ou que mudou de cliente) ou capturado pela extensão. Confirmado, ele aparece ao cliente se a pasta aparece.",
+        "summary": "Confirma de que cliente é um arquivo achado no armazenamento do escritório (pasta sem dono claro ou que mudou de cliente) ou capturado pela extensão. Confirmado, ele aparece ao cliente se a pasta aparece. De integrante, o cliente e o tipo ficam como sugestão.",
         "tags": [
           "arquivos"
         ],
@@ -55219,7 +55219,7 @@
     "/v1/ferramentas/documento.forcar_visibilidade": {
       "post": {
         "operationId": "documento_forcar_visibilidade",
-        "summary": "Mostra ou esconde um documento no app do cliente, contra a marca da pasta. `visivel: null` volta a seguir a pasta.",
+        "summary": "Mostra ou esconde um documento no app do cliente, contra a marca da pasta. Só uma pessoa, na tela. `visivel: null` volta a seguir a pasta.",
         "tags": [
           "arquivos"
         ],
@@ -59966,7 +59966,7 @@
     "/v1/ferramentas/documento.mover": {
       "post": {
         "operationId": "documento_mover",
-        "summary": "Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. De integrante, a pasta que mostraria o documento ao cliente fica como sugestão, e a troca de cliente espera uma pessoa confirmar. Com `cliente_id: null`, o documento fica sem cliente. O arquivo do escritório fica onde está.",
+        "summary": "Muda a pasta, a competência ou o cliente do documento no índice da Heild. A visibilidade no app acompanha a pasta nova. De integrante, a pasta e o cliente novos ficam como sugestão, e só a competência muda. Com `cliente_id: null`, o documento fica sem cliente. O arquivo do escritório fica onde está.",
         "tags": [
           "arquivos"
         ],

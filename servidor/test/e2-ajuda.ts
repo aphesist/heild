@@ -68,10 +68,10 @@ export const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex
 export const TIPOS: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', ofx: 'application/x-ofx', csv: 'text/csv', xml: 'application/xml' }
 
 /** Pede a URL, manda os bytes direto ao armazenamento e devolve o id do envio. */
-export async function enviar(m: Mundo, token: string, nome: string, o: { cliente_id?: string; bytes?: Uint8Array } = {}) {
+export async function enviar(m: Mundo, token: string, nome: string, o: { cliente_id?: string; bytes?: Uint8Array; integrante?: string } = {}) {
   const bytes = o.bytes ?? (await readFile(path.join(m.exemplos, nome)))
   const tipo = TIPOS[nome.split('.').pop()!]!
-  const p = await ferramenta(m.app, token, 'documento.preparar_envio', { nome_arquivo: nome, tipo_conteudo: tipo, tamanho_bytes: bytes.length, sha256: sha(bytes), ...(o.cliente_id ? { cliente_id: o.cliente_id } : {}) }, { chave: null })
+  const p = await ferramenta(m.app, token, 'documento.preparar_envio', { nome_arquivo: nome, tipo_conteudo: tipo, tamanho_bytes: bytes.length, sha256: sha(bytes), ...(o.cliente_id ? { cliente_id: o.cliente_id } : {}) }, { chave: null, integrante: o.integrante })
   if (p.status !== 200) throw new Error(`preparar_envio: ${p.status} ${JSON.stringify(p.corpo)}`)
   const { 'content-length': _n, ...cabecalhos } = p.corpo.dados.cabecalhos
   void _n
