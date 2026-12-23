@@ -230,7 +230,7 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
           <span className="text-muted-foreground block truncate text-xs">
             {cliente ? `${cliente} · ` : ''}
             <span className="@4xl:hidden">
-              {t.atividade_id} · {diaMes(prazoE(t))}
+              {t.atividade_id} · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
             </span>
             {t.competencia ? <span className="hidden @4xl:inline">competência {t.competencia}</span> : null}
           </span>
@@ -270,7 +270,7 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
         <div className="bg-sunken/50 mb-2 ml-6 grid gap-2 rounded-md p-3 text-xs sm:grid-cols-2">
           <span>
             <span className="text-muted-foreground">Atividade: </span>
-            {t.atividade_id} · {nomeCurtoAtividade(t.atividade_id)}
+            {[t.atividade_id, nomeCurtoAtividade(t.atividade_id)].filter(Boolean).join(' · ')}
           </span>
           <span>
             <span className="text-muted-foreground">Status: </span>
@@ -355,7 +355,7 @@ export function PorResponsavel({ tarefas, setor, gere }: { tarefas: TarefaE[]; s
             <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="bg-card flex w-full cursor-pointer flex-col gap-1 rounded-md border px-2.5 py-2 text-left text-xs">
               <span className="line-clamp-2 text-sm">{t.titulo}</span>
               <span className="text-muted-foreground flex items-center gap-1">
-                <span className="font-mono">{t.atividade_id}</span> · {diaMes(prazoE(t))}
+                <span className="font-mono">{t.atividade_id}</span> · {prazoE(t) ? diaMes(prazoE(t)) : 'sem prazo'}
                 <span className="ml-auto">
                   <StatusE t={t} />
                 </span>
