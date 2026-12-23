@@ -30,11 +30,11 @@ export const useSoLeitura = () => useContext(Leitura)
 
 /**
  * O que a trava faz: nada muda, e o que mudaria não parece editável (valor sem o sublinhado,
- * interruptor apagado). O que é só para olhar (filtro, "Ver todos") leva `data-leitura-livre`,
+ * botão e interruptor apagados). O que é só para olhar (filtro, "Ver todos") leva `data-leitura-livre`,
  * no botão ou em volta dele.
  */
 export const classeSoLeitura =
-  '[&_button:not([data-leitura-livre],[data-leitura-livre]_*)]:pointer-events-none [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_[role=switch]]:pointer-events-none [&_[role=switch]]:opacity-60 [&_.valor-editavel]:no-underline!'
+  '[&_button:not([data-leitura-livre],[data-leitura-livre]_*)]:pointer-events-none [&_button:not([data-leitura-livre],[data-leitura-livre]_*,.valor-editavel,[aria-current])]:opacity-50 [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_[role=switch]]:pointer-events-none [&_[role=switch]]:opacity-50 [&_.valor-editavel]:no-underline!'
 
 export function SoLeituraNoCelular({ children, texto, ativo = true }: { children: ReactNode; texto?: string; ativo?: boolean }) {
   const celular = useCelular()

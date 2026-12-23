@@ -60,7 +60,7 @@ export function ArmazenamentoTela() {
           sub="A nuvem é uma só; o cliente vê o recorte que você marca."
           acao={
             <>
-              <Button size="sm" variant="outline" className="rounded-full" onClick={() => nav.irPara({ modulo: 'arquivos', aba: 'pastas' })}>
+              <Button size="sm" variant="outline" className="rounded-full" data-leitura-livre onClick={() => nav.irPara({ modulo: 'arquivos', aba: 'pastas' })}>
                 <FolderOpenIcon /> Ver os arquivos
               </Button>
               <Button size="sm" className="rounded-full" onClick={() => setModal('conectar')}>

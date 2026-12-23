@@ -63,7 +63,7 @@ Sobre os números:
 | --- | --- |
 | `App.tsx`, `ambiente/loja.tsx`, `nucleo/banco/index.ts`, `nucleo/semente/cenario.ts` | `?cenario=` abre o app com o banco do cenário |
 | `components/compostos/abas-segmentadas.tsx` | a faixa rola até a aba ativa |
-| `components/compostos/edite-no-computador.tsx` | a trava do celular não remonta a tela; vale também no "Ver todos"; `data-leitura-livre` marca o que só se olha |
+| `components/compostos/edite-no-computador.tsx` | a trava do celular não remonta a tela; vale também no "Ver todos"; `data-leitura-livre` marca o que só se olha; os botões travados aparecem apagados (só Configurações usa a trava) |
 | `components/kit/lista-com-teto.tsx` | "Ver todos" funciona na trava e a gaveta a respeita |
 | `theme/variaveis.ts` | exporta a cor de atenção que o app usa |
 | `nucleo/mapeadores/index.ts` | formatador único de hora |

@@ -150,9 +150,11 @@ export function AssinaturaTela() {
                 </span>
                 <span className="tabular-nums">{f.valor}</span>
                 <Badge variant="sucesso">{f.status}</Badge>
-                <BotaoBaixar nome={`Fatura da plataforma · ${f.mes}.pdf`} size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Baixar fatura de ${f.mes}`}>
-                  <DownloadSimpleIcon />
-                </BotaoBaixar>
+                <span data-leitura-livre className="contents">
+                  <BotaoBaixar nome={`Fatura da plataforma · ${f.mes}.pdf`} size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Baixar fatura de ${f.mes}`}>
+                    <DownloadSimpleIcon />
+                  </BotaoBaixar>
+                </span>
               </div>
             )}
           />

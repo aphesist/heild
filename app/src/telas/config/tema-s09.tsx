@@ -94,6 +94,8 @@ export function SeletorTema() {
                   }
                   window.location.reload()
                 }}
+                // O tema em uso fica legível também na tela travada do celular.
+                aria-current={atual || undefined}
                 className={cn('bg-sunken/50 hover:bg-sunken flex w-full cursor-pointer flex-col gap-2 rounded-lg p-2.5 text-left disabled:cursor-not-allowed disabled:opacity-50', atual && 'ring-foreground/40 ring-2')}
               >
                 <span className="flex gap-1.5">

@@ -258,9 +258,11 @@ export function IntegrantesTela() {
                     · de {c.dono} · {c.setores} · {c.situacao} · {c.custo}
                   </span>
                 </span>
-                <BotaoIr size="sm" variant="ghost" className="rounded-full" destino={{ modulo: 'timesheet', aba: 'equipe' }}>
-                  Ver sessões
-                </BotaoIr>
+                <span data-leitura-livre className="contents">
+                  <BotaoIr size="sm" variant="ghost" className="rounded-full" destino={{ modulo: 'timesheet', aba: 'equipe' }}>
+                    Ver sessões
+                  </BotaoIr>
+                </span>
                 <BotaoAlternar size="sm" variant="ghost" className="rounded-full" rotulos={['Pausar', 'Retomar']} textos={[`${c.nome} pausado: não roda jobs nem gatilhos; o chat continua respondendo.`, `${c.nome} retomado.`]} />
               </li>
             ))}

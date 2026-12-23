@@ -167,6 +167,7 @@ export function PermissoesTela() {
                       <td className="py-1.5 pl-2">
                         {u.papel !== 'administrador' && (
                           <Button
+                            data-leitura-livre
                             size="sm"
                             variant="ghost"
                             className="rounded-full"
