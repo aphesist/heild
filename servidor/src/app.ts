@@ -215,6 +215,16 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         acao_sugerida: sugestao ? { ferramenta: sugestao.ferramenta, entrada: sugestao.entrada } : null,
       })
     }
+    // O cartão que guarda uma ação (do executor, de execução ou de memória) só se decide pela ferramenta:
+    // é ela que confere quem pode aprovar e executa o que foi guardado.
+    if (comando.tipo === 'operacao' && comando.operacao === 'cartoes.decidir') {
+      const id = String(comando.argumentos[0] ?? '')
+      const [c] = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => tx`select execucao_id, tipo, argumentos_hash from cartao_aprovacao where id = ${id}`)
+      if (c && (c.argumentos_hash || c.execucao_id || c.tipo === 'memoria')) {
+        const entrada = { cartao_id: id, decisao: comando.argumentos[1] }
+        throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: 'Este cartão guarda uma ação: decida por /v1/ferramentas/aprovacao.decidir.', acao_sugerida: { ferramenta: 'aprovacao.decidir', entrada } })
+      }
+    }
     const rotulo = comando.tipo === 'operacao' ? comando.operacao : 'linhas.gravar'
     const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!corpo.data.validar_apenas, rotulo, confiavel: false, entradaOriginal: comando })
     return responder(rep, r)

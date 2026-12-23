@@ -162,3 +162,55 @@ describe('o que o cartão não deixa passar', () => {
     expect(await mensagensCom('Mensagem trocada por fora.')).toBe(0)
   })
 })
+
+describe('cartão que não existe ou já foi decidido (BE-E6, PR #67)', () => {
+  /** Escrita recusada deixa só a tentativa na trilha (resultado `erro`), como em toda ferramenta: nenhuma decisão. */
+  const retrato = async () => {
+    const [c] = await banco()`select (select count(*)::int from cartao_aprovacao) as cartoes, (select count(*)::int from evento where resultado <> 'erro') as eventos`
+    return c
+  }
+  const cartaoDe = async (id: string) => (await banco()`select status, decidido_por from cartao_aprovacao where id = ${id}`)[0]
+
+  it('id que não existe: NAO_ENCONTRADO, nada criado, nenhum evento de decisão', async () => {
+    const antes = await retrato()
+    for (const decisao of ['aprovado', 'recusado', 'editado_e_aprovado']) {
+      const r = await decidir(adm, { cartao_id: 'ca-nao-existe', decisao })
+      expect([r.status, r.corpo.codigo], decisao).toEqual([422, 'NAO_ENCONTRADO'])
+    }
+    expect(await cartaoDe('ca-nao-existe')).toBeUndefined()
+    expect(await retrato()).toEqual(antes)
+  })
+
+  it('id de outro escritório: o mesmo erro, e o cartão de lá não muda', async () => {
+    const outro = await entrar(app, { escritorio_id: 'esc-horizonte', papel: 'administrador' })
+    const [alvo] = await banco()`select id, status, decidido_por from cartao_aprovacao where escritorio_id = 'esc-andrade' and status = 'pendente' order by id limit 1`
+    const antes = await retrato()
+    const r = await decidir(outro, { cartao_id: alvo.id, decisao: 'aprovado' })
+    expect([r.status, r.corpo.codigo]).toEqual([422, 'NAO_ENCONTRADO'])
+    expect(await cartaoDe(alvo.id)).toEqual({ status: alvo.status, decidido_por: alvo.decidido_por })
+    expect(await retrato()).toEqual(antes)
+  })
+
+  it('cartão da tela já decidido: 422 na segunda vez, e a primeira decisão fica', async () => {
+    const id = `ca-tela-${Date.now()}`
+    await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, status) values ('esc-andrade', ${id}, 'aprovacao.decidir', 'Cartão da tela', 'integrante', 'pendente')`
+    expect((await decidir(adm, { cartao_id: id, decisao: 'recusado' })).status).toBe(200)
+    const antes = await retrato()
+    const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado' })
+    expect([r.status, r.corpo.codigo]).toEqual([422, 'JA_DECIDIDO'])
+    expect((await cartaoDe(id)).status).toBe('recusado')
+    expect(await retrato()).toEqual(antes)
+  })
+
+  it('a operação genérica não decide o cartão que guarda uma ação, nem cria o que não existe', async () => {
+    const [c] = await banco()`select id from cartao_aprovacao where escritorio_id = 'esc-andrade' and status = 'pendente' and argumentos_hash is not null limit 1`
+    const id = c?.id ?? (await pedir('Cartão que a operação genérica não decide.'))
+    const r = await operacao(app, adm, { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: [id, 'aprovado', { criarSeFaltar: { resumo_humano: 'x' } }] })
+    expect([r.status, r.corpo.codigo]).toEqual([400, 'USE_FERRAMENTA_TIPADA'])
+    expect((await cartaoDe(id)).status).toBe('pendente')
+    const antes = await retrato()
+    const n = await operacao(app, adm, { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: ['ca-nao-existe', 'aprovado', {}] })
+    expect([n.status, n.corpo.codigo]).toEqual([422, 'NAO_ENCONTRADO'])
+    expect(await retrato()).toEqual(antes)
+  })
+})

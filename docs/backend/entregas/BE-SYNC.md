@@ -144,6 +144,14 @@ Para a **pessoa do cliente**: `sessao_trabalho`, `pulso_portal` e `fechamento_ti
 - **Antes do login no modo `api`.** Só com `HEILD_DEMONSTRACAO`, a tela lê como Administrador para montar a lista de contas; até um segundo depois de a conta entrar, a leitura dela substitui tudo. Com login de verdade isso não pode existir.
 - **BPO, Rentabilidade pelo recebido.** O Gestor do BPO com Gestão e sem Financeiro não recebe cobrança, então essa visão mostra zero para ele no modo `api`. Proposta: a leitura vir pronta do servidor.
 
+### Cartão que não existe (achado da BE-E6)
+
+- `aprovacao.decidir` com id inexistente, ou de outro escritório, respondia 200 e criava um cartão já decidido: a chamada caía em `cartoes.decidir`, que cria os cartões simulados da tela. Agora responde `NAO_ENCONTRADO` e nada nasce; só a tela, dizendo que cartão é (`criarSeFaltar`), cria o simulado.
+- Achado no caminho: `cartoes.decidir` por `/v1/operacoes` marcava como aprovado um cartão que **guarda uma ação** (do executor, de execução ou de memória), sem executar e sem conferir `pode_aprovar`. Agora responde `USE_FERRAMENTA_TIPADA`.
+- O status é 422, o de `NAO_ENCONTRADO` em toda a API (`statusDoCodigo`), e não 404. A tentativa recusada fica na trilha com resultado `erro`, como em qualquer ferramenta.
+- Fica: no cartão que **não** guarda ação (os da demonstração), `aprovacao.decidir` não confere `pode_aprovar`.
+- Testes: 4 casos em `servidor/test/aprovacao-executor.test.ts`, que falhavam antes.
+
 ## 6. Desvios e propostas (para a coordenação)
 
 1. **`usar_modelo: false` na prévia.** A prévia das suposições roda a cada pausa de digitação e a API sobe com o fornecedor de demonstração, que não tem resposta para ela: a tela pede só as regras. O pedido em si não manda o campo. Proposta: a API decide pelo ambiente e a tela deixa de mandar.
@@ -158,6 +166,7 @@ Para a **pessoa do cliente**: `sessao_trabalho`, `pulso_portal` e `fechamento_ti
 - `servidor/contratos/*`: regenerados pelo script.
 - `servidor/test/aprovacao-executor.test.ts`: um teste a mais, da regra do desvio 2.
 - `servidor/src/executor/sincronizar.ts` e `executor.ts`: a linha sai sem o campo que a conta não pode ver; o escopo da sessão traz as conversas que ela lê.
+- `servidor/src/app.ts`: o cartão que guarda uma ação só se decide pela ferramenta.
 - `servidor/src/fluxo.ts`: conversa nova ou transferida refaz o escopo de quem está conectado.
 - `pacotes/dominio/src/leitura.ts`: reexporta a declaração.
 - `servidor/test/sigilo-leitura.test.ts` e `regras-leitura.test.ts`: os testes da seção 5.

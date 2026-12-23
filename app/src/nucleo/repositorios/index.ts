@@ -107,6 +107,8 @@ export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
     const decisao = { status, decidido_por: idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator), decidido_em: quando, comentario: op.comentario, extras: { ...(this.obter(id)?.extras ?? op.criarSeFaltar?.extras), decidido_por_nome: nomeDoAtor(ctx.ator) } }
     const texto = `${nomeDoAtor(ctx.ator)} ${status === 'recusado' ? 'recusou' : 'aprovou'} ${this.obter(id)?.resumo_humano ?? op.criarSeFaltar?.resumo_humano ?? 'o cartão'}`
     if (!this.obter(id)) {
+      // Só o cartão que a tela simula nasce na decisão, e ela diz qual é; id desconhecido não vira cartão.
+      if (!op.criarSeFaltar) throw new ErroRegra(`Não encontrei o cartão ${id}.`, 'NAO_ENCONTRADO')
       const base: Omit<CartaoAprovacao, 'escritorio_id' | 'criado_em' | 'atualizado_em'> = { id, ferramenta: 'aprovacao.decidir', argumentos: {}, resumo_humano: '', pedido_por_tipo: 'integrante', pode_aprovar: [], ...op.criarSeFaltar, ...decisao }
       return this.criar(base, { ...op, ferramenta: 'aprovacao.decidir', texto })
     }
