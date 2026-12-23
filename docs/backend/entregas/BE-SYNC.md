@@ -1,6 +1,6 @@
 # BE-SYNC: o wireframe no backend e a tela ligada à API
 
-Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até 229ca67 (#60, #61 e #69). Trouxe o `wireframe` em 4597eaf. Nada em nuvem: tudo foi feito e testado contra o Postgres local.
+Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até 52fd194 (#57, #60, #61, #62 e #69). Trouxe o `wireframe` em 4597eaf. Nada em nuvem: tudo foi feito e testado contra o Postgres local.
 
 ## 1. O merge
 
@@ -92,9 +92,11 @@ Agora cada tabela **declara** quem lê, em `app/src/nucleo/permissoes/regras-lei
 | `cenario_caixa` | nada | `financeiro.ler` | 09, 10.6 |
 | `fechamento_financeiro` | nada | `financeiro.ler_resultado` (nunca por exceção) | 09, P5 |
 | `centro_custo`, `categoria_gerencial`, `politica_financeira` | nada | qualquer uma das leituras do Financeiro | apoio das telas |
-| `cartao_aprovacao` das ferramentas do Financeiro | `aprovacao.listar` (toda a equipe) | a aba da ferramenta, ou ser quem decide o cartão | levava o valor no texto |
+| `cartao_aprovacao` | `aprovacao.listar` (toda a equipe) | quem decide, pediu, decidiu ou é dono; ou o setor do cartão, a carteira quando só há cliente, a aba nas ferramentas do Financeiro, `bpo.ler` no BPO; sem setor e sem cliente, só o Administrador. A `resposta` guardada nunca sai | revisão independente: levava a ação e o resultado a toda a equipe |
 | `evento` das ferramentas do Financeiro | setor da linha, carteira, ou nada | a aba da ferramenta | idem |
-| `mensagem_integrante` do time com o Financeiro | nada | qualquer uma das leituras do Financeiro | 09, 10.6 |
+| `mensagem_integrante` com o Assistente | nada | só quem escreveu (nem o Administrador); o dono vem da sessão e não muda | revisão independente |
+| `mensagem_integrante` do time | nada | o setor do integrante; Geral e Consultor, toda a equipe; o Financeiro, qualquer uma das leituras dele | 09, 10.6 |
+| `registro_tela` da conversa com o Assistente | nada | só a pessoa | é a cópia que a tela guarda |
 | `conversa` | setor da linha; sem setor, toda a equipe | setor da linha; sem setor, só Gestão e Atendimento; transferida (`conversa_anterior_id`), o destino lê também as anteriores e a origem não lê a nova | 04, 3.2 e 10.1 |
 | `mensagem` | nada (não tem setor) | ler a conversa dela, inclusive no delta quando ela muda de setor | 04, 10.1 |
 | `lead` | nada (não tem setor) | `lead.listar`, de Gestão e Atendimento | 04, 10.1 |
@@ -123,12 +125,12 @@ E do que é dele, só o que é para ele (`projetarParaOCliente`):
 | --- | --- | --- |
 | `escritorio`, `assinatura`, `setor`, `usuario`, `integrante` | toda a equipe; o cliente recebe para montar a tela (da conta, só nome e papel) | decisão de 15/11/2026 |
 | `vinculo_setor`, `excecao_tela`, `carteira_cliente`, `convite` | toda a equipe | idem |
-| `pessoa`, `identidade`, `registro_tela`, `item_fila`, `mensagem_integrante` (demais) | toda a equipe | |
+| `pessoa`, `identidade`, `registro_tela` (demais), `item_fila` | toda a equipe | |
 | `cliente`, `versao_perfil` | carteira | |
 | `obrigacao` | setor da linha; sem setor, toda a equipe | |
 | `documento`, `registro_entrega` | `documento.listar`: só a carteira | documento de folha chega ao Membro do Fiscal com o cliente: a decidir com a BE-E2 |
 | `tarefa`, `nota_emitida` com setor ou cliente | setor da linha ou carteira | |
-| `evento`, `cartao_aprovacao` (demais), `notificacao` | setor ou carteira, `aprovacao.listar`, e o aviso de uma pessoa só para ela | o aviso ao setor leva o texto que tiver |
+| `evento` (demais), `notificacao` | setor ou carteira, e o aviso de uma pessoa só para ela | o aviso ao setor leva o texto que tiver |
 | `conversa_interna`, `participacao`, `mensagem_interna` | canais abertos; grupo e privada, quem participa | |
 | `sessao_trabalho`, `item_confirmacao` | a própria pessoa, o Gestor do setor, o Administrador | já era assim para a equipe |
 | `custo_hora`, `fechamento_timesheet` | Gestor e Administrador | decisão de 15/11/2026; o 05 (8.1) fala em Gestor com Gestão ou Financeiro: a confirmar com o dono |
@@ -166,8 +168,10 @@ E do que é dele, só o que é para ele (`projetarParaOCliente`):
 Toda decisão confere quem pode (`app/src/nucleo/permissoes/decisao.ts`), guarde o cartão uma ação ou não:
 
 - **Com `pode_aprovar`, vale a lista:** a conta, `administrador` ou `gestor:<setor>`. O nome só vale para a pessoa do cliente, num cartão do cliente dela (o lote do BPO). Nem o Administrador decide por fora da lista.
-- **Sem lista,** vale a autorização no alvo do cartão: papel, setor e carteira. Sem setor e sem cliente, só o Administrador. Quem pediu não decide o próprio pedido.
-- Corrigir ou comentar o cartão segue a mesma regra, mais quem o pediu e quem o decidiu.
+- **Sem lista,** vale a autorização no alvo do cartão: papel, setor e carteira. Sem setor e sem cliente, só o Administrador.
+- **Quem pediu não decide o próprio pedido,** com lista ou sem. Exceções: a ferramenta que declarar `quem_pede_decide` e a proposta de um assistente de fora (`extras.mcp_aberto`, da BE-MCP), que a pessoa só confirma. Nenhuma ferramenta declara hoje.
+- **O motor (B2) tem regra própria:** quem iniciou o procedimento decide se estiver em `pode_aprovar`. É o desenho da B2 e não mudei; a decidir com a coordenação.
+- Corrigir ou comentar o cartão segue a mesma regra, mais quem o pediu e quem o decidiu, seja a sessão de pessoa, de integrante ou de cliente.
 - Exceção, só na demonstração: o cartão simulado que nasce na decisão e não diz o setor continua aceito, porque a tela não manda o setor.
 - `imutabilidade.test.ts` usava o Administrador recusando um lote que é do cliente. Isso agora é negado, e o teste passou a usar um cartão dele.
 - Testes: 7 casos em `aprovacao-executor.test.ts`.
@@ -186,7 +190,8 @@ Toda decisão confere quem pode (`app/src/nucleo/permissoes/decisao.ts`), guarde
 - `bpo.contas.capturar` aceita `etapa` e `conferencias`: a conta nascia conferida ou paga.
 - `bpo.lotes.aprovar` usa o nome que vem na chamada: uma pessoa do cliente fazia sozinha a aprovação de duas.
 - `bpo.contas.tirarDoLote`, `bpo.lotes.refazer`, `bpo.lotes.expirar` e `bpo.alcadas.retirar` não conferem o estado.
-- `sessoes.estender` e `fecharAoVivo` não conferem o dono; `sessoes.editarManual` aceita qualquer campo; `sessoes.descartar` não confere que a sessão é da pessoa.
+- `bpo.contas.clienteConfere` não confere o estado da conta.
+- **Timesheet, todos os métodos.** `estender` e `fecharAoVivo` não conferem o dono; `editarManual` aceita qualquer campo; `descartar` não confere que a sessão é da pessoa; `corrigir` e `lancarManual` não conferem versão substituída, setor nem jornada. Nenhum passa mais: fora da demonstração o caminho são as ferramentas `timesheet.*` da BE-E7A.
 
 ### O que a tela ainda escreve pela porta genérica, por módulo
 
@@ -195,38 +200,58 @@ Sai de `npm run conferir:escrita -- --inventario`, em `app/`. Enquanto a tela n�
 | Módulo | Quem traz a ferramenta | O que para de gravar fora da demonstração | O que continua aceito |
 | --- | --- | --- | --- |
 | ambiente | BE-E6 (conversa), BE-E2 (documento), BE-E4A (nota) | `conversas.atualizar`, `documentos.atualizar`, `documentos.criar`, `notas.atualizar`, `notas.criar` | — |
-| bpo | F6: nenhuma trilha da onda 2 | `bpo.alcadas.propor`, `bpo.alcadas.retirar`, `bpo.bancos.arquivar`, `bpo.bancos.atualizar`, `bpo.bancos.criar`, `bpo.conexoes.atualizar`, `bpo.conexoes.criar`, `bpo.contas.atualizar`, `bpo.contas.capturar`, `bpo.contas.tirarDoLote`, `bpo.convidados.atualizar`, `bpo.convidados.criar`, `bpo.entregas.atualizar`, `bpo.entregas.criar`, `bpo.fila.atualizar`, `bpo.fila.criarPedido`, `bpo.fornecedores.atualizar`, `bpo.fornecedores.criar`, `bpo.lotes.atualizar`, `bpo.lotes.expirar`, `bpo.lotes.montarEEnviar`, `bpo.lotes.refazer`, `bpo.perfis.atualizar`, `bpo.perfis.criar`, `bpo.subinquilinos.arquivar`, `bpo.subinquilinos.criar`, `bpo.transacoes.atualizar`, `bpo.volumes.atualizar`, `bpo.volumes.reverter`, `servicosAvulsos.atualizar`, `servicosAvulsos.criar` | `bpo.configuracao.atualizar`, `bpo.contas.cancelar`, `bpo.contas.clienteConfere`, `bpo.contas.conferir`, `bpo.contas.marcarPaga`, `bpo.fila.completar`, `bpo.fila.passarBola`, `bpo.fila.reatribuir`, `bpo.fila.resolver`, `bpo.rotinas.atualizar`, `bpo.rotinas.criar`, `bpo.rotinas.excluir`, `bpo.rotinas.reordenar`, `bpo.subinquilinos.atualizar` |
+| bpo | F6: nenhuma trilha da onda 2 | `bpo.alcadas.propor`, `bpo.alcadas.retirar`, `bpo.bancos.arquivar`, `bpo.bancos.atualizar`, `bpo.bancos.criar`, `bpo.conexoes.atualizar`, `bpo.conexoes.criar`, `bpo.contas.atualizar`, `bpo.contas.capturar`, `bpo.contas.clienteConfere`, `bpo.contas.tirarDoLote`, `bpo.convidados.atualizar`, `bpo.convidados.criar`, `bpo.entregas.atualizar`, `bpo.entregas.criar`, `bpo.fila.atualizar`, `bpo.fila.criarPedido`, `bpo.fornecedores.atualizar`, `bpo.fornecedores.criar`, `bpo.lotes.atualizar`, `bpo.lotes.expirar`, `bpo.lotes.montarEEnviar`, `bpo.lotes.refazer`, `bpo.perfis.atualizar`, `bpo.perfis.criar`, `bpo.subinquilinos.arquivar`, `bpo.subinquilinos.criar`, `bpo.transacoes.atualizar`, `bpo.volumes.atualizar`, `bpo.volumes.reverter`, `servicosAvulsos.atualizar`, `servicosAvulsos.criar` | `bpo.configuracao.atualizar`, `bpo.contas.cancelar`, `bpo.contas.conferir`, `bpo.contas.marcarPaga`, `bpo.fila.completar`, `bpo.fila.passarBola`, `bpo.fila.reatribuir`, `bpo.fila.resolver`, `bpo.rotinas.atualizar`, `bpo.rotinas.criar`, `bpo.rotinas.excluir`, `bpo.rotinas.reordenar`, `bpo.subinquilinos.atualizar` |
 | cliente | F6, com a conta do cliente da BE-E2 | `bpo.alcadas.aceitar`, `bpo.alcadas.recusar`, `bpo.conexoes.atualizar`, `bpo.fila.atualizar`, `bpo.lotes.aprovar`, `bpo.lotes.liberar`, `bpo.lotes.recusar`, `bpo.volumes.atualizar` | — |
 | crm | BE-E2 | `documentos.criar` | — |
 | financeiro | BE-E7B | `aditivos.atualizar`, `aditivos.criar`, `categoriasGerenciais.atualizar`, `categoriasGerenciais.criar`, `cenariosCaixa.criar`, `cenariosCaixa.excluir`, `cenariosCaixa.reverter`, `centrosCusto.atualizar`, `centrosCusto.criar`, `cobrancas.anotar`, `cobrancas.atualizar`, `cobrancas.cancelar`, `cobrancas.criar`, `contasBancarias.atualizar`, `contasBancarias.criar`, `contasPagar.atualizar`, `contasPagar.cancelar`, `contasPagar.criar`, `contratosHonorarios.aditar`, `contratosHonorarios.atualizar`, `contratosHonorarios.criar`, `despesasAdiantadas.atualizar`, `despesasAdiantadas.criar`, `fechamentos.atualizar`, `fechamentos.fechar`, `fechamentos.reabrir`, `itensContrato.criar`, `lancamentos.ajustar`, `lancamentos.atualizar`, `lancamentos.criar`, `lotesFaturamento.atualizar`, `lotesFaturamento.criar`, `notasEscritorio.atualizar`, `notasEscritorio.criar`, `parcelas.atualizar`, `parcelas.criar`, `politicasFinanceiras.atualizar`, `recebimentos.atualizar`, `recebimentos.criar`, `regrasCategorizacao.atualizar`, `regrasCategorizacao.criar`, `regrasCategorizacao.excluir`, `servicosAvulsos.atualizar`, `servicosAvulsos.criar`, `tabelaAvulsos.atualizar`, `tabelaAvulsos.criar`, `tabelaAvulsos.excluir`, `tabelaAvulsos.reverter` | — |
 | painel | BE-E6 | `conversas.atualizar` | — |
 | tarefas | BE-E2 | `documentos.atualizar`, `documentos.criar` | — |
-| timesheet | BE-E7A | `ausencias.arquivar`, `ausencias.criar`, `ausencias.desarquivar`, `conectoresCore.atualizar`, `conectoresCore.criar`, `custosHora.criar`, `duracoesPadrao.atualizar`, `equivalencias.atualizar`, `itensConfirmacao.atribuir`, `itensConfirmacao.criar`, `portaisExtensao.atualizar`, `portaisExtensao.criar`, `pulsos.atualizar`, `pulsos.criar`, `sessoes.abrirAoVivo`, `sessoes.atualizar`, `sessoes.criar`, `sessoes.descartar`, `sessoes.editarManual`, `sessoes.estender`, `sessoes.fecharAoVivo`, `sessoes.reconstruir`, `sessoes.revisarAnomalia`, `vinculosExtensao.atualizar`, `vinculosExtensao.criar` | `itensConfirmacao.confirmar`, `itensConfirmacao.confirmarLote`, `itensConfirmacao.descartar`, `itensConfirmacao.marcar`, `sessoes.confirmar`, `sessoes.contestar`, `sessoes.corrigir`, `sessoes.decidirContestacao`, `sessoes.duplicarManual`, `sessoes.lancarManual`, `sessoes.pararCronometro` |
+| timesheet | BE-E7A | `ausencias.arquivar`, `ausencias.criar`, `ausencias.desarquivar`, `conectoresCore.atualizar`, `conectoresCore.criar`, `custosHora.criar`, `duracoesPadrao.atualizar`, `equivalencias.atualizar`, `itensConfirmacao.atribuir`, `itensConfirmacao.confirmar`, `itensConfirmacao.confirmarLote`, `itensConfirmacao.criar`, `itensConfirmacao.descartar`, `itensConfirmacao.marcar`, `portaisExtensao.atualizar`, `portaisExtensao.criar`, `pulsos.atualizar`, `pulsos.criar`, `sessoes.abrirAoVivo`, `sessoes.atualizar`, `sessoes.confirmar`, `sessoes.contestar`, `sessoes.corrigir`, `sessoes.criar`, `sessoes.decidirContestacao`, `sessoes.descartar`, `sessoes.duplicarManual`, `sessoes.editarManual`, `sessoes.estender`, `sessoes.fecharAoVivo`, `sessoes.lancarManual`, `sessoes.pararCronometro`, `sessoes.reconstruir`, `sessoes.revisarAnomalia`, `vinculosExtensao.atualizar`, `vinculosExtensao.criar` | — |
 
 Os objetos de operação do BPO (S08b) seguem a mesma regra: `filaOperacao` inteiro; `conciliacaoOperacao` menos `importarExtrato`; `fechamentoOperacao` menos `gravarRascunho`; `documentosBpo` menos `receber` (e o `criar` e o `atualizar` genéricos).
 
 As **16 transações diretas** (comando `linhas`) também param fora da demonstração: 8 em `ambiente/loja.tsx`, 6 no BPO, 1 no Financeiro e 1 no Timesheet. Quase todas são o motor da demonstração. A exceção é `loja.registrar`, a "atividade registrada" da tela, que precisa de ferramenta ou some: o evento já vem da ferramenta que fez a mudança.
 
+**Encaixe com a BE-E2:** no app do cliente com login próprio, `bpo.lotes.*` e `bpo.alcadas.*` viram `pagamento_lote.aprovar`, `pagamento_lote.recusar`, `pagamento.liberar` e `alcada.aceitar`, com o nome da sessão. A troca na tela é depois que o #68 entrar.
+
 ### Cartão e aviso: a mesma regra em toda porta
 
 As revisões do #58 e a BE-MCP mostraram, pela API, que o comando `linhas` reescrevia qualquer cartão: quem decide, o hash, o estado e o nome de quem decidiu. Dava até para criar um cartão já com comando e hash e mandar executar. Isso está fechado também na demonstração, em `servidor/src/executor/cartao.ts`, que roda no ponto de gravação:
 
-- Quem pediu, a ferramenta, o dono, o hash, a execução, o tipo e a lista de quem decide não mudam depois de criado. Exceção, só na demonstração: a lista do lote do BPO, à qual a tela junta o substituto do cliente (S08c). Fora dela, o substituto entra por ferramenta tipada do BPO (encaixe para a onda do BPO).
-- O estado e o nome de quem decidiu só mudam pela decisão, e o nome é o da sessão.
-- **Editar e aprovar** continua: a edição vai na decisão (`argumentos_editados` de `aprovacao.decidir`), e o servidor valida os argumentos novos pela ferramenta e executa o editado. O cartão guardado não muda. Provado na tela por `api-tela-ligada.cjs` ("Aprovar com a correção") e no servidor por `aprovacao-executor.test.ts`. O rascunho que `tarefas/cartoes.ts` grava em `extras` é do cartão simulado da S04, que não guarda ação, e segue aceito na demonstração.
+- Quem pediu, a ferramenta, o dono, o hash, a execução, o tipo e a lista de quem decide não mudam depois de criado. Exceção, só na demonstração: a lista do lote do BPO, à qual a tela junta o substituto do cliente (S08c), e só pela pessoa daquele cliente. Fora dela, o substituto entra por ferramenta tipada do BPO (encaixe para a onda do BPO).
+- O estado e o nome de quem decidiu só mudam pela decisão, e o nome é o da sessão. Cartão expirado, cancelado ou vencido não se decide, guarde ação ou não. (O prazo vencido só é conferido fora da demonstração: a semente tem datas fixas.)
+- A operação do lote decide **só o cartão daquele lote**, na empresa da sessão, com o nome dela e se o cartão a nomeia.
+- **Editar e aprovar é uma chamada só** de `aprovacao.decidir`, com `argumentos_editados`. Sem dizer o que mudou, ou recusando com correção, a resposta é 400. No cartão do executor o servidor valida os argumentos novos e executa o editado; no simples guarda a edição à parte. O pedido original fica como estava. A tela de tarefas mandava a edição numa escrita antes da decisão, e isso não funcionaria fora da demonstração: agora manda junto, no cartão da tarefa e no do trabalho preparado (que descartava a correção).
+- **Sem o motor ligado,** o cartão de execução ou de memória responde `SERVICO_INDISPONIVEL` (503, código novo) e continua pendente. Antes era aprovado sem executar nada.
 - Todo cartão nasce pendente. O que guarda uma ação só nasce no servidor, e nada do que a pessoa lê nele muda, nem `extras`. Nenhum cartão se apaga.
 - Fora da demonstração, todo cartão nasce no servidor e, sem decisão, só o comentário muda.
-- No banco, a migração `20261222090000_sync_cartao.sql` (gatilho `so_pela_decisao`) repete a parte que vale para qualquer caminho. **Ela precisa ser aplicada na nuvem pela coordenação**, como as outras.
+- **O banco repete a regra** (migração `20261222090000_sync_cartao.sql`), com o padrão fechado: quem decide, expira ou cancela marca a escrita, e sem a marca nada disso passa. Congela também resumo, opções, prazo e lista no cartão que guarda ação. A exclusão só passa na restauração da demonstração, feita pelo dono da tabela.
+- **Quem escreve decisão de cartão em SQL próprio usa `naDecisaoDoCartao(tx, ...)`**, de `@heild/processos`. O motor, a memória e o executor já usam.
+- **Cancelar um cartão** cujo motivo deixou de existir: `cancelarCartao(tx, eventos, ctx, { cartao_id, motivo })`, do mesmo lugar (pedido da BE-E7B). Só o sistema ou quem pediu, com motivo; o cartão fica como `cancelado` e entra na trilha. O de execução não se cancela por ali.
+
+**Aplicar na nuvem:** é da coordenação, e só no HEILD-BACKEND. No HEILD-PROD a demonstração grava cartão já decidido direto no banco, e o gatilho recusaria.
 
 O aviso só é lido pela pessoa da sessão, e só se for dela. Ninguém apaga o de outra pessoa, o de várias, nem o de categoria `sistema` (segurança).
 
 Quem somar decisão de cartão por outra operação acrescenta o nome dela em `DECIDEM`, em `cartao.ts` (as `arquivos.pagamentoLote*` da BE-E2). A assinatura do hash com segredo do servidor e a conferência na decisão ficam no #58, da BE-MCP.
 
-Testes: `servidor/test/cartao-e-aviso.test.ts`, 10 casos, que conferem o código da recusa e não só o status, com Colaborador, pessoa do cliente e integrante; e `cartao-forjado.test.ts`, a reprodução da BE-MCP, que falha no `backend` 229ca67 e passa aqui.
+Testes: `servidor/test/cartao-e-aviso.test.ts`, 16 casos, que conferem o código da recusa e não só o status, com Colaborador, pessoa do cliente e integrante; e `cartao-forjado.test.ts`, a reprodução da BE-MCP, que falha no `backend` 229ca67 e passa aqui.
+
+### A pessoa do cliente só mexe no que é dela
+
+Ela mudava a tarefa de outro cliente e recebia a linha de volta. Agora a autorização recusa o alvo de outra empresa e, no ponto de gravação (`servidor/src/executor/cliente.ts`), o servidor confere cada linha como estava e como fica, e o registro a que ela se liga (a conversa da mensagem, o lote da conta). A resposta só leva as linhas que ela pode ler.
+
+O nome da pessoa vai no token: na demonstração a tela passou a mandá-lo, porque é ele que está na lista do lote.
+
+Testes: `servidor/test/cliente-e-sigilo.test.ts`, 9 casos.
+
+### Segredo do token
+
+Com projeto Supabase, `NODE_ENV=production` ou banco em outra máquina, o servidor não sobe sem `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais: o padrão está no repositório e qualquer um assinaria um token com ele. `backend-nuvem.yml` passou a sortear um por execução. **Quem publica a API precisa definir a variável.**
 
 ### Classe na sincronização
 
-Toda tabela declara a classe em `CLASSE_DESENHO` (sem ela o typecheck falha). Fora da demonstração vale a do desenho: `mensagem`, `pulso_portal`, `documento`, `lancamento` e as outras da classe 3 não vão na sincronização, e `conversa`, `sessao_trabalho`, `item_confirmacao`, `notificacao` e `mensagem_integrante` vão com o que está aberto e os últimos 60 dias (proposta). Na demonstração, as que a tela ainda não consulta por página seguem inteiras: quando a tela trocar, a tabela entra em `TABELAS_F1`.
+Toda tabela declara a classe em `CLASSE_DESENHO` (sem ela o typecheck falha). Fora da demonstração vale a do desenho: `mensagem`, `pulso_portal`, `documento`, `lancamento` e as outras da classe 3 não vão na sincronização, e `conversa`, `item_confirmacao`, `notificacao` e `mensagem_integrante` vão com o que está aberto e os últimos 60 dias; `sessao_trabalho`, 62. Na demonstração, as que a tela ainda não consulta por página seguem inteiras: quando a tela trocar, a tabela entra em `TABELAS_F1`.
 
 ### Tabela nova: três linhas
 
@@ -241,7 +266,17 @@ Testes: `servidor/test/porta-generica.test.ts`, 10 casos. Um percorre todas as t
 - `motor.ts` não confere `ex.cartao_id = c.id` ao decidir `orcamento` e `escolha_responsavel`. Com `execucao_id` imutável não há como desviar, mas a conferência cabe à trilha do motor.
 - `HEILD_DEMONSTRACAO` tem de estar escrita (`0` ou `1`) quando há projeto Supabase ou `NODE_ENV=production`: sem ela o servidor não sobe. Só o banco local assume demonstração. A linha de partida diz o modo. Teste em `servidor/test/config.test.ts`.
 
-## 7. Desvios e propostas (para a coordenação)
+## 7. O que falta: a segunda leva da revisão independente
+
+Vem no PR seguinte, neste branch. **Precisa estar fechada antes de qualquer sessão de cliente ou dado real.**
+
+1. `participacao.criar`: só quem participa ou criou acrescenta alguém; conversa `pessoal` não aceita terceiro.
+2. O delta e o SSE entregam o id do que a pessoa não pode ler. Hoje um teste de `sigilo-leitura` afirma esse comportamento e vai mudar junto.
+3. O recorte de colunas do cliente vira lista do que vai, em toda tabela, com a BE-E2 dentro de `projetarLinha`. Hoje ainda saem `cobranca.motivo`, `regua_pausa_motivo`, `contrato_honorarios.encerrado_motivo`, rascunhos e documento não visível.
+4. Quem perde setor, carteira ou exceção continua com os dados no navegador até recarregar.
+5. `restaurar_demonstracao()` chamável por `authenticated`; `tela.lembrar` e `tela.esquecer` sem autorização; `notificacao.criar` aceita do cliente um aviso `sistema`; `versao_perfil.honorario` chega a quem tem a carteira.
+
+## 8. Desvios e propostas (para a coordenação)
 
 1. **`usar_modelo: false` na prévia.** A prévia das suposições roda a cada pausa de digitação e a API sobe com o fornecedor de demonstração, que não tem resposta para ela: a tela pede só as regras. O pedido em si não manda o campo. Proposta: a API decide pelo ambiente e a tela deixa de mandar.
 2. **Cartão corrigível.** `cartao.atualizar` passou a aceitar `argumentos`, `comentario` e `extras` (a fase 6 do `wireframe` corrige no próprio cartão). A regra do repositório segura o resto: cartão do executor, do motor, de memória ou já decidido não muda por ali.
@@ -250,6 +285,21 @@ Testes: `servidor/test/porta-generica.test.ts`, 10 casos. Um percorre todas as t
 5. **Frase do cartão do executor.** `resumo_humano` chega técnico ("Atendimento (integrante) quer usar conversa.responder: mensagens.criar"). A tela mostra como veio. Proposta: o executor escrever a frase pela ferramenta.
 6. **Tipo do documento anexado.** O servidor só roteia documento de tipo conhecido. No modo `api` a tela classifica pelo nome do arquivo, até a leitura de verdade (BE-E2).
 
+### Resultado dos testes
+
+Contra o Postgres local, na árvore do PR:
+
+| Conjunto | Resultado | Referência da B5 |
+| --- | --- | --- |
+| Tela, modo `api` | 18 de 18 scripts, 867 checagens, 0 falhas | s01 a s10 inteiros |
+| Tela, modo local | 17 de 17 scripts, 811 checagens, 0 falhas | |
+| `qa-edicao.cjs` | 198 casos, 0 falhas | |
+| Servidor | 238 passaram, 2 pulados (precisam da nuvem), duas rodadas | 146 |
+| B2 / B3 | 38 / 78 | 38 / 78 |
+| Agente local (`test:e4b`) | 22 passaram, 1 pulado | veio com o #62 |
+
+Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 29, s03 53, s04 43, s05 42, s06 76, s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, `api-tela-ligada` 55 (só no `api`). Typecheck, lint, build, `contratos:conferir` e `conferir:escrita` limpos.
+
 ### Fora de `app/`
 
 - `servidor/contratos/*`: regenerados pelo script.
@@ -257,10 +307,16 @@ Testes: `servidor/test/porta-generica.test.ts`, 10 casos. Um percorre todas as t
 - `servidor/src/executor/sincronizar.ts` e `executor.ts`: a linha sai sem o campo que a conta não pode ver; o escopo da sessão traz as conversas que ela lê.
 - `servidor/src/app.ts`: o cartão que guarda uma ação só se decide pela ferramenta; a porta genérica confere a declaração.
 - `servidor/src/executor/porta-generica.ts` (novo), `linhas.ts` e `config.ts`: a porta fechada.
-- `servidor/src/executor/cartao.ts` (novo): a regra única do cartão, chamada por `aplicar`.
+- `servidor/src/executor/cartao.ts` e `cliente.ts` (novos): a regra única do cartão e a do cliente, chamadas por `aplicar`.
+- `servidor/src/executor/aprovacao.ts`: a edição obrigatória, a marca da decisão e a resposta projetada.
+- `pacotes/processos` (da B2): `src/cartao.ts` (novo); `motor.ts` e `memoria.ts` marcam a decisão e recusam edição sem argumentos.
+- `pacotes/dominio`: `aprovacao.decidir` leva a edição; código `SERVICO_INDISPONIVEL`.
+- `pacotes/processos/testes/ecd.test.ts` e `pacotes/integrantes/testes/decisoes.test.ts`: escreviam decisão por SQL sem a marca. O que conferem é o mesmo.
+- `.github/workflows/backend-nuvem.yml`: o segredo sorteado por execução.
 - `servidor/src/executor/executor.ts`: só liga a conversa anterior quem a lê.
 - `servidor/src/fluxo.ts`: conversa nova ou transferida refaz o escopo de quem está conectado.
 - `pacotes/dominio/src/leitura.ts`: reexporta a declaração.
-- `servidor/test/sigilo-leitura.test.ts`, `regras-leitura.test.ts`, `porta-generica.test.ts`, `cartao-e-aviso.test.ts`, `cartao-forjado.test.ts` e `config.test.ts`: os testes das seções 5 e 6.
+- `servidor/test/sigilo-leitura.test.ts`, `regras-leitura.test.ts`, `porta-generica.test.ts`, `cartao-e-aviso.test.ts`, `cartao-forjado.test.ts`, `cliente-e-sigilo.test.ts` e `config.test.ts`: os testes das seções 5 e 6.
 - `package.json` da raiz: os arquivos novos no `lint`.
+- As cinco tabelas do agente local (BE-E4B, #62) entraram em `TABELAS_DO_SERVIDOR`: não sincronizam, e só a ferramenta própria as lê, com a autorização dela (`servidor/src/executor/leitura.ts`). Sem esse ajuste `agente.saude` vinha vazia.
 

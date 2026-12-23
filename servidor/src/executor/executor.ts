@@ -22,6 +22,7 @@ import {
   sha256Hex,
   type Alcada,
   type ComandoValidado,
+  type Contexto,
   type NomeTabela,
   type Registro,
   type RespostaOk,
@@ -33,6 +34,7 @@ import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
 import { assinarCartao } from './assinatura.ts'
 import { decideCartao, protegerCartao } from './cartao.ts'
+import { conferirCliente } from './cliente.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
@@ -217,9 +219,19 @@ export interface Aplicado {
   versao: number | null
 }
 
-/** As linhas da resposta, sem o campo que a conta não pode ver (o honorário do BPO), como no `sincronizar`. */
-const comoAContaVe = (p: Pedido, linhas: Aplicado['linhas']): Aplicado['linhas'] =>
-  Object.fromEntries(Object.entries(linhas).map(([t, ls]) => [t, ls.map((l) => projetarLinha({ ctx: p.sessao.ctx }, t as NomeTabela, l as Registro & Record<string, unknown>))]))
+/**
+ * As linhas da resposta, sem o campo que a conta não pode ver, como no `sincronizar`. À pessoa do cliente
+ * só vão as linhas que ela lê: o que a ação dela mexeu por dentro (o cartão, a trilha) não volta.
+ */
+export const comoAContaVe = (p: Pick<Pedido, 'sessao'>, linhas: Aplicado['linhas']): Aplicado['linhas'] => {
+  const escopo = { ctx: p.sessao.ctx }
+  const cliente = p.sessao.ctx.ator.tipo === 'pessoa_cliente'
+  return Object.fromEntries(
+    Object.entries(linhas)
+      .map(([t, ls]) => [t, (ls as (Registro & Record<string, unknown>)[]).filter((l) => !cliente || podeLerLinha(escopo, t as NomeTabela, l)).map((l) => projetarLinha(escopo, t as NomeTabela, l))] as const)
+      .filter(([, ls]) => !cliente || ls.length),
+  )
+}
 
 /**
  * O histórico segue a conversa transferida (`conversa_anterior_id`): só liga a anterior quem já a lê.
@@ -234,6 +246,16 @@ async function conferirConversaAnterior(tx: Tx, bs: BancoServidor, p: Pedido) {
   }
 }
 
+/** A conversa com o Assistente é de quem a escreve: o dono vem da sessão e não muda (a leitura é só dele). */
+function marcarDono(antes: Registro | undefined, linha: Registro, ctx: Contexto) {
+  const l = linha as Registro & { sessao_chave?: string; extras?: Record<string, unknown> | null }
+  if (!l.sessao_chave?.startsWith('assistente:')) return
+  const dono = (antes as typeof l | undefined)?.extras?.dono_id
+  if (antes && !podeLerLinha({ ctx }, 'mensagem_integrante', antes as never)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'mensagem_integrante', mensagem: `Não encontrei a mensagem ${linha.id}.` })
+  const quem = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
+  l.extras = { ...l.extras, dono_id: dono ?? quem }
+}
+
 /** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
 export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInterno = false): Promise<Aplicado> {
   const esc = p.sessao.claims.escritorio_id
@@ -246,6 +268,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
     if (finais.has(k)) finais.delete(k)
     finais.set(k, e)
   }
+  await conferirCliente(tx, bs, p.sessao.ctx, [...finais.values()])
   const r: Aplicado = { linhas: {}, removidas: {}, eventos: [], versao: null }
   const anotar = (t: string, l: Record<string, unknown>) => {
     ;(r.linhas[t] ??= []).push(l)
@@ -255,7 +278,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
   const eventos: Registro[] = []
   // O banco também recusa mudar o estado do cartão fora da decisão (gatilho `cartao_so_pela_decisao`).
   const comCartao = [...finais.values()].some((e) => e.tabela === 'cartao_aprovacao')
-  const decide = p.comando.tipo === 'operacao' && decideCartao(p.comando.operacao)
+  const decide = p.comando.tipo === 'operacao' && decideCartao(p.comando.operacao) ? p.comando.operacao : null
   if (comCartao) await tx`select set_config('heild.cartao', ${decide || cartaoInterno ? 'decisao' : 'fechado'}, true)`
   for (const { tabela, id, linha } of finais.values()) {
     const antes = bs.antes(tabela, id)
@@ -275,7 +298,8 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
       ;(r.removidas[tabela] ??= []).push(id)
       continue
     }
-    if (tabela === 'cartao_aprovacao') protegerCartao(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>, { ctx: p.sessao.ctx, decide, interno: cartaoInterno })
+    if (tabela === 'cartao_aprovacao') protegerCartao(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>, { ctx: p.sessao.ctx, decide, interno: cartaoInterno, daAcao: p.aprovacaoId ?? null })
+    if (tabela === 'mensagem_integrante') marcarDono(antes, linha, p.sessao.ctx)
     const pronta = prepararLinha(tx, tabela, linha, cols, esc)
     if (!antes) {
       const [nova] = await tx`insert into ${tx(tabela)} ${tx(pronta.valores, pronta.colunas)} returning *`

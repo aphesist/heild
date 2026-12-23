@@ -33,6 +33,7 @@ import type { Processos } from '@heild/processos'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
 import { ligarMcpAberto, type OpcoesMcpAberto } from './mcp-aberto.ts'
+import { ligarAgente, mostrarCodigo } from './agente.ts'
 
 /**
  * A API (AGENTICO 8). Uma porta de escrita só: `POST /v1/ferramentas/{nome}` (ferramentas
@@ -138,6 +139,9 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
   }
 
   /* ---------- Infraestrutura ---------- */
+
+  // O agente local do servidor do escritório: rotas próprias, com a credencial do dispositivo (BE-E4B).
+  void app.register(ligarAgente(sql))
 
   app.get('/v1/saude', async () => {
     await sql`select 1`
@@ -270,13 +274,16 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         return responder(rep, await decidirCartaoDoExecutor(sql, s, e.data as unknown as DecisaoExecutor, chaveDe(req)))
       }
     }
+    // O cartão de execução ou de memória só o motor decide: sem ele, aprovar gravaria a decisão e não faria nada.
+    if (cartao && (cartao.execucao_id || cartao.tipo === 'memoria') && !b2) throw new ErroApi('SERVICO_INDISPONIVEL', { campo: 'cartao_id', mensagem: 'Os processos automáticos estão fora do ar: este cartão não pode ser decidido agora. Ele continua esperando você.' })
     if (b2) {
       const ctxB2 = contextoDaSessao(s.claims.escritorio_id, s.ctx)
       if (nome === 'aprovacao.decidir') {
         const corpo = (req.body ?? {}) as Record<string, unknown>
         const c = cartao
         if (c && (c.execucao_id || c.tipo === 'memoria')) {
-          const decisao = ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(corpo.decisao)] ?? corpo.decisao
+          const editou = !!corpo.argumentos_editados && Object.keys(corpo.argumentos_editados).length > 0
+          const decisao = corpo.decisao === 'aprovado' && editou ? 'editar' : (({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(corpo.decisao)] ?? corpo.decisao)
           return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, 'aprovacao.decidir', { ...corpo, decisao })))
         }
       } else if (!ferramentaTipada(nome) && b2.registro.definicao(nome)) {
@@ -313,7 +320,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       const c = r.corpo as { dados: { execucao_id: string; estado: string }; evento_id: string | null }
       return responder(rep, { status: 202, repetida: r.repetida, corpo: { resultado: 'em_execucao', execucao_id: c.dados.execucao_id, estado: c.dados.estado, evento_id: c.evento_id } })
     }
-    return responder(rep, r)
+    // O código de instalação é derivado aqui, nunca guardado (BE-E4B).
+    return responder(rep, f.nome === 'agente.gerar_codigo' ? mostrarCodigo(s, r) : r)
   })
 
   app.get('/v1/openapi.json', async () => gerarOpenApi())

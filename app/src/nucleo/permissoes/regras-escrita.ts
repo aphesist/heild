@@ -67,9 +67,9 @@ export const REGRAS_DE_ESCRITA: Record<NomeTabela, RegraDeEscrita> = {
   documento: ARQUIVOS,
   registro_entrega: ARQUIVOS,
   nota_emitida: so('notas.* e nota.* (BE-E4A); a emissão ainda por criar'),
-  // Timesheet: só o que confere que a pessoa é a dona e monta a sessão por dentro.
-  sessao_trabalho: { ...TEMPO, metodos: ['confirmar', 'corrigir', 'contestar', 'decidirContestacao', 'lancarManual', 'duplicarManual', 'pararCronometro'] },
-  item_confirmacao: { ...TEMPO, metodos: ['marcar', 'confirmar', 'confirmarLote', 'descartar'] },
+  // Timesheet: nada por aqui. Os métodos do repositório não conferem versão substituída, setor nem jornada.
+  sessao_trabalho: TEMPO,
+  item_confirmacao: TEMPO,
   ausencia: TEMPO,
   custo_hora: TEMPO,
   vinculo_extensao: TEMPO,
@@ -103,11 +103,11 @@ export const REGRAS_DE_ESCRITA: Record<NomeTabela, RegraDeEscrita> = {
   // transição com regra própria. De fora, de propósito: `contas.capturar`, `alcadas.propor` e
   // `documentosBpo.receber` (aceitam etapa e situação de quem chama), `lotes.aprovar`, `recusar` e
   // `liberar` e `alcadas.aceitar` e `recusar` (o nome de quem decide vem na chamada),
-  // `contas.tirarDoLote`, `lotes.refazer`, `lotes.expirar` e `alcadas.retirar` (não conferem o estado).
+  // `contas.clienteConfere`, `contas.tirarDoLote`, `lotes.refazer`, `lotes.expirar` e `alcadas.retirar` (não conferem o estado).
   subinquilino: { ...BPO, atualizar: ['tema_id', 'modo_contato', 'convidados_max'] },
   bpo_configuracao: { ...BPO, atualizar: ['pesos', 'limiar_amarelo', 'limiar_vermelho'] },
   bpo_rotina: { ...BPO, criar: ['cliente_id', 'cadencia', 'nome', 'quando', 'codigo', 'ativa'], atualizar: ['cadencia', 'nome', 'quando', 'ativa'], outras: ['excluir', 'reordenar'] },
-  bpo_conta: { ...BPO, metodos: ['conferir', 'clienteConfere', 'porNoProximoLote', 'cancelar', 'marcarPaga'] },
+  bpo_conta: { ...BPO, metodos: ['conferir', 'porNoProximoLote', 'cancelar', 'marcarPaga'] },
   bpo_item_fila: { ...BPO, metodos: ['completar', 'passarBola', 'reatribuir', 'resolver', 'reabrir'] },
   bpo_documento: { ...BPO, metodos: ['registrarLeitura', 'lancar', 'anexar', 'vincularComprovante', 'descartar'] },
   bpo_perfil: BPO,

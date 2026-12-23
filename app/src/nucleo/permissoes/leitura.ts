@@ -1,4 +1,5 @@
 import { autorizar, type Alvo } from './autorizar'
+import { alvoDoCartao, estaNaLista, type CartaoADecidir } from './decisao'
 import { ferramentas } from './ferramentas'
 import type { Contexto, Perfil } from './perfil'
 import { FIN, FIN_QUALQUER_ABA, REGRAS_DE_LEITURA, type RegraDeLeitura } from './regras-leitura'
@@ -66,7 +67,7 @@ export const JANELA_DIAS: Partial<Record<NomeTabela, number>> = { tarefa: 60, ca
  */
 export const JANELA_FORA_DA_DEMO: Partial<Record<NomeTabela, { dias: number; campo: string; aberta?: { campo: string; valores: string[] } }>> = {
   conversa: { dias: 60, campo: 'ultima_mensagem_em', aberta: { campo: 'status', valores: ['nova', 'em_atendimento', 'aguardando_cliente', 'aguardando_interno'] } },
-  sessao_trabalho: { dias: 60, campo: 'inicio' },
+  sessao_trabalho: { dias: 62, campo: 'inicio' },
   item_confirmacao: { dias: 60, campo: 'inicio', aberta: { campo: 'situacao', valores: ['pendente', 'marcado'] } },
   notificacao: { dias: 60, campo: 'criado_em' },
   mensagem_integrante: { dias: 60, campo: 'criado_em' },
@@ -93,8 +94,15 @@ for (const f of ferramentas) {
   LER_POR_FERRAMENTA.set(f.nome, [LER_DA_ABA[f.tela ?? ''] ?? FIN.resultado, ...(ferramentas.some((x) => x.nome === f.nome && x.modulo === 'bpo') ? ['bpo.ler'] : [])])
 }
 const COM_FERRAMENTA = new Set<NomeTabela>(['cartao_aprovacao', 'evento'])
+/** O cartão de uma ferramenta só do BPO (o lote de pagamento) é do setor dele, mesmo com cliente. */
+const SO_DO_BPO = new Set(ferramentas.filter((f) => f.modulo === 'bpo').map((f) => f.nome))
 /** O integrante do Financeiro: a conversa do time com ele fala de fatura e honorário (09, 10.6 e R4). */
 const SESSAO_DO_FINANCEIRO = 'time:i-financeiro'
+/** A conversa da pessoa com o Assistente: a linha da mensagem e a cópia que a tela guarda. */
+const CONVERSA_PARTICULAR = 'assistente:'
+const TELA_PARTICULAR = 's01:assistente:'
+/** Integrantes que atendem o escritório inteiro. */
+const SETORES_DE_TODOS = new Set(['geral', 'consultor'])
 
 /**
  * Decisão do Enzo de 15/11/2026: a lista da equipe é de toda a equipe, como o diretório do
@@ -107,6 +115,7 @@ const gereOuAdministra = (p: Perfil) => p.papel === 'administrador' || p.papel =
 /** O alvo de autorização de uma linha: setor e cliente, quando a linha tem. */
 export function alvoDaLinha(t: NomeTabela, l: Linha): Alvo {
   if (t === 'cliente') return { cliente_id: l.id }
+  if (t === 'cartao_aprovacao') return alvoDoCartao(l as CartaoADecidir)
   // Conversa que ainda não tem setor está na triagem: é de Gestão e Atendimento (04, 3.2).
   if (t === 'conversa' && !l.setor_id) return { setor_id: 'gestao_atendimento', cliente_id: typeof l.cliente_id === 'string' ? l.cliente_id : null }
   if (t === 'obrigacao') return { setor_id: (l.gera_tarefa_para_setor as string | null) ?? null }
@@ -120,7 +129,10 @@ function ferramentasDeLeitura(t: NomeTabela, l: Linha, alvo: Alvo): string[] | '
   const { equipe } = REGRAS_DE_LEITURA[t]
   const daFerramenta = COM_FERRAMENTA.has(t) ? LER_POR_FERRAMENTA.get(String(l.ferramenta)) : undefined
   if (daFerramenta) return daFerramenta
-  if (t === 'mensagem_integrante' && l.sessao_chave === SESSAO_DO_FINANCEIRO) return FIN_QUALQUER_ABA
+  if (t === 'cartao_aprovacao') {
+    if (SO_DO_BPO.has(String(l.ferramenta))) return ['bpo.ler']
+    return alvo.setor_id ? ['tarefa.listar'] : alvo.cliente_id ? ['cliente.listar'] : 'administrador'
+  }
   // O caixa é do escritório ou da empresa do BPO (titular): cada um segue o próprio setor (10, F1).
   if (typeof equipe === 'object') return l.titular_tipo && l.titular_tipo !== 'escritorio' ? ['bpo.ler'] : equipe.ferramentas
   if (equipe === 'equipe') return 'equipe'
@@ -133,6 +145,7 @@ function ferramentasDeLeitura(t: NomeTabela, l: Linha, alvo: Alvo): string[] | '
 
 /** O que é da pessoa: só ela recebe (aviso, conversa interna de que participa). */
 function daPessoa(t: NomeTabela, l: Linha, usuarioId: string, participacoes: ReadonlySet<string>): boolean | null {
+  if (t === 'registro_tela' && l.id.startsWith(TELA_PARTICULAR)) return l.id === TELA_PARTICULAR + usuarioId
   if (t === 'notificacao') {
     const ids = Array.isArray(l.destinatario_ids) ? (l.destinatario_ids as string[]) : []
     return l.destinatario_tipo !== 'usuario' || ids.includes(usuarioId)
@@ -154,6 +167,25 @@ export interface EscopoLeitura {
    * para eles (04, 10.1). A mensagem não tem setor: segue a conversa dela.
    */
   conversas?: ReadonlySet<string>
+  /** O setor de cada integrante, para a conversa do time com ele. */
+  integrantes?: ReadonlyMap<string, string>
+}
+
+/** A conversa com um integrante: a do Assistente é de quem escreveu; a do time, de quem tem o setor dele. */
+function podeLerDoIntegrante(e: EscopoLeitura, l: Linha, perfil: Perfil | undefined): boolean {
+  const chave = String(l.sessao_chave)
+  if (chave.startsWith(CONVERSA_PARTICULAR)) return !!perfil && ((l.extras as { dono_id?: unknown } | null | undefined)?.dono_id ?? l.autor_id) === perfil.usuario_id
+  if (chave === SESSAO_DO_FINANCEIRO) return FIN_QUALQUER_ABA.some((f) => autorizar(e.ctx, f, {}, 'ler').permitido)
+  const setor = e.integrantes?.get(chave.slice(chave.indexOf(':') + 1))
+  if (!setor) return !perfil || perfil.papel === 'administrador'
+  return SETORES_DE_TODOS.has(setor) || autorizar(e.ctx, 'tarefa.listar', { setor_id: setor.startsWith('bpo_') ? 'bpo_financeiro' : setor }, 'ler').permitido
+}
+
+/** O cartão de quem o decide, o decidiu, o pediu ou responde por ele, seja de que setor for. */
+function ehDoCartao(ctx: Contexto, l: Linha, perfil: Perfil | undefined): boolean {
+  if (ctx.ator.tipo === 'integrante' && l.pedido_por_id === ctx.ator.id) return true
+  if (!perfil) return false
+  return [l.usuario_dono_id, l.pedido_por_id, l.decidido_por].includes(perfil.usuario_id) || (Array.isArray(l.pode_aprovar) && estaNaLista(perfil, l.pode_aprovar as string[]))
 }
 
 /**
@@ -190,8 +222,8 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
   // O que é da própria pessoa (a sessão de trabalho dela, o que um integrante fez em nome dela) ela sempre vê.
   if (perfil && (l.usuario_id === perfil.usuario_id || l.usuario_dono_id === perfil.usuario_id)) return true
   const alvo = alvoDaLinha(t, l)
-  // Quem foi nomeado para decidir o cartão precisa vê-lo.
-  if (perfil && t === 'cartao_aprovacao' && Array.isArray(l.pode_aprovar) && l.pode_aprovar.includes(perfil.usuario_id)) return true
+  if (t === 'mensagem_integrante') return podeLerDoIntegrante(e, l, perfil)
+  if (t === 'cartao_aprovacao' && ehDoCartao(e.ctx, l, perfil)) return true
   const fs = ferramentasDeLeitura(t, l, alvo)
   if (fs === 'equipe') return true
   if (fs === 'administrador') return !perfil || perfil.papel === 'administrador'
@@ -262,6 +294,11 @@ export function naJanela(t: NomeTabela, l: Linha, agora = Date.now()): boolean {
 export function projetarLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha {
   const a = e.ctx.ator
   if (a.tipo === 'sistema') return l
+  // A resposta guardada da decisão leva as linhas que a ação mexeu: é só do servidor.
+  if (t === 'cartao_aprovacao' && 'resposta' in l) {
+    const { resposta: _doServidor, ...resto } = l
+    return resto as Linha
+  }
   if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l)
   const campos = HONORARIO_DO_BPO[t]
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.dono

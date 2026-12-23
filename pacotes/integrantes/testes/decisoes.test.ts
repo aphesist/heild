@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { comEscritorio, type Sql } from '@heild/processos'
+import { comEscritorio, naDecisaoDoCartao, type Sql } from '@heild/processos'
 import { esperar, montar, pessoa, semear, sqlAdmin, type Semente } from './ambiente.ts'
 import { prefixoDeQuemFala } from '../src/identificacao.ts'
 
@@ -24,11 +24,11 @@ afterAll(async () => {
 async function decidido(s: Semente, o: { status: string; comentario?: string; diferenca?: Record<string, { de: unknown; para: unknown }>; execucao_id?: string; pedido_por_tipo?: string }) {
   const ctx = await pessoa(admin, s.esc, 'u-fiscal')
   return comEscritorio(admin, s.esc, async (tx) => {
-    const [c] = await tx`
+    const [c] = await naDecisaoDoCartao(tx, () => tx`
       insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, decidido_por, decidido_em, comentario, execucao_id, tipo)
       values (${s.esc}, 'fiscal.guia.enviar', ${tx.json({ tributo: 'DAS', competencia: '2026-11' } as never)}, 'Enviar a guia do DAS de 11/2026.', ${o.pedido_por_tipo ?? 'integrante'}, ${o.pedido_por_tipo === 'usuario' ? 'u-ana' : 'i-fiscal'}, 'u-fiscal', ${['u-fiscal']},
         ${o.status}, 'u-fiscal', now(), ${o.comentario ?? null}, ${o.execucao_id ?? null}, 'aprovacao')
-      returning id`
+      returning id`)
     // O evento como o executor (B5) grava: aprovacao_id aponta o cartão e a diferença vai no resumo.
     const evento_id = await h.eventos.gravar(tx, ctx, {
       nome: 'aprovacao.decidir', ferramenta: 'fiscal.guia.enviar', nivel: 'executar', resultado: o.status === 'recusado' ? 'recusado' : 'aprovado',

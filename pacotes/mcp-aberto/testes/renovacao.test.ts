@@ -115,7 +115,7 @@ describe('limpeza', () => {
 })
 
 describe('revogação por segurança', () => {
-  const situacao = async (id: string) => (await banco()`select status, resumo_humano from cartao_aprovacao where id = ${id}`)[0]
+  const situacao = async (id: string) => (await banco()`select status, extras from cartao_aprovacao where id = ${id}`)[0]
 
   const propor = async (acesso: string, titulo: string) => {
     const [t] = await banco()`select id from tarefa where escritorio_id = 'esc-andrade' and setor_id = 'dp' and status = 'a_fazer' order by id limit 1`
@@ -193,7 +193,7 @@ describe('revogação por segurança', () => {
     expect(await motivo(c.id)).toBe('renovacao_reusada')
     expect(await vale(c.acesso)).toBe(false)
     expect((await situacao(boa)).status).toBe('recusado')
-    expect(await situacao(ruim)).toMatchObject({ status: 'pendente', resumo_humano: expect.stringContaining('conexão revogada em') })
+    expect(await situacao(ruim)).toMatchObject({ status: 'pendente', extras: { argumentos_tela: expect.arrayContaining([{ rotulo: 'Atenção', valor: expect.stringContaining('Conexão revogada em') }]) } })
     const [e] = await banco()`select texto from evento where nome = 'mcp.conexao.revogar' and resultado_ref = ${c.id}`
     expect(e.texto).toContain('a proposta pendente foi recusada. Não deu para recusar 1')
   })

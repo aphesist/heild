@@ -236,9 +236,13 @@ export async function derrubar(p: Portas, tx: Tx, o: { escritorio_id: string; co
   const recusadas = seguranca?.vazamento ? await p.recusarPorSeguranca(tx, o.escritorio_id, o.conexao_id, `Recusada por segurança: ${seguranca.texto}.`) : 0
   // Nos outros casos as propostas pendentes seguem visíveis, com o aviso, e só dá para recusar. Também o que
   // não deu para recusar (a recusa de cada um tem o próprio ponto de retorno, e a revogação vale igual).
-  const sobraram = (await tx`update cartao_aprovacao set resumo_humano = case when extras -> 'mcp_aberto' ? 'conexao_revogada_em' then resumo_humano else resumo_humano || to_char(now() at time zone 'America/Sao_Paulo', '" (conexão revogada em "DD/MM/YYYY"; peça de novo ao assistente depois de reconectar)"') end,
-      extras = jsonb_set(extras, '{mcp_aberto,conexao_revogada_em}', coalesce(extras -> 'mcp_aberto' -> 'conexao_revogada_em', to_jsonb(now())))
-    where escritorio_id = ${o.escritorio_id} and status = 'pendente' and pedido_por_tipo = 'usuario' and extras ? 'mcp_aberto' and extras -> 'mcp_aberto' ->> 'conexao_id' = ${o.conexao_id} returning id`).length
+  // O aviso é a primeira linha da prévia, que a tela mostra: o resumo do cartão não muda depois de criado.
+  await tx`update cartao_aprovacao set extras = jsonb_set(
+        jsonb_set(extras, '{mcp_aberto,conexao_revogada_em}', to_jsonb(now())),
+        '{argumentos_tela}',
+        jsonb_build_array(jsonb_build_object('rotulo', 'Atenção', 'valor', to_char(now() at time zone 'America/Sao_Paulo', '"Conexão revogada em "DD/MM/YYYY"; peça de novo ao assistente depois de reconectar. Só dá para recusar."'))) || coalesce(extras -> 'argumentos_tela', '[]'))
+    where escritorio_id = ${o.escritorio_id} and status = 'pendente' and pedido_por_tipo = 'usuario' and extras ? 'mcp_aberto' and not extras -> 'mcp_aberto' ? 'conexao_revogada_em' and extras -> 'mcp_aberto' ->> 'conexao_id' = ${o.conexao_id}`
+  const sobraram = seguranca ? (await tx`select 1 from cartao_aprovacao where escritorio_id = ${o.escritorio_id} and status = 'pendente' and extras ? 'mcp_aberto' and extras -> 'mcp_aberto' ->> 'conexao_id' = ${o.conexao_id}`).length : 0
   if (seguranca) {
     if (!x && !recusadas && !sobraram) return false
     const [k] = await tx`select c.aplicativo, coalesce(u.nome, c.usuario_id) as nome from mcp_conexao c left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.usuario_id where c.id = ${o.conexao_id}`

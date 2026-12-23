@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { verificarCadeia, bytesToHex } from '@heild/dominio'
-import { comEscritorio, hashDe, type Envelope } from '../src/index.ts'
+import { comEscritorio, hashDe, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
 import { contar, documentoEcd, esperar, integrante, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 
 /**
@@ -129,7 +129,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
       const [c] = await admin`select * from cartao_aprovacao where id = ${ex.cartao_id}`
       // Simula um defeito que pulasse o aprovacao.decidir e escrevesse direto no banco.
       const decidido_por = fraude === 'integrante_decidiu' ? 'i-contabil' : 'u-ana'
-      await admin`update cartao_aprovacao set status = 'aprovado', decidido_por = ${decidido_por}, decidido_em = now() where id = ${c!.id}`
+      await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'aprovado', decidido_por = ${decidido_por}, decidido_em = now() where id = ${c!.id}`))
       const argumentos = fraude === 'integrante_decidiu' ? c!.argumentos : { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) }
       // O pior caso: cartão, hash e saída do passo trocados juntos. Só difere do que a execução preparou.
       if (fraude === 'cartao_trocado') await reescrever(c!.id, argumentos)

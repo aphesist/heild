@@ -126,6 +126,30 @@ let pagina = null
   const cRecusado = await cartao(recusada)
   ok(cRecusado.status === 'recusado' && cRecusado.comentario === 'Este cliente prefere ligação.' && (await mensagens(`Mensagem que ninguém quer mandar (${vez}).`)) === 0, 'recusado com comentário: nada foi enviado')
 
+  /* ---------- 1b. O cartão dentro da tarefa: corrigir e aprovar numa chamada só ---------- */
+  const daTarefa = `ca-ficha-${vez}`
+  const [tf] = await sql`select id from tarefa where escritorio_id = ${ESC} and setor_id = 'fiscal' and status not in ('concluida', 'cancelada') order by id limit 1`
+  await sql`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras)
+    values (${ESC}, ${daTarefa}, 'aprovacao.decidir', ${sql.json({ Competência: '10/2026' })}, 'Usar a competência no lançamento', 'integrante', 'i-fiscal', ${['u1']}, 'pendente', ${sql.json({ setor: 'fiscal', integrante: 'Fiscal', tarefa_id: tf.id })})`
+  const ficha = await ctx.newPage()
+  ficha.setDefaultTimeout(12000)
+  const pedidos = []
+  ficha.on('request', (r) => /\/v1\/ferramentas\/(cartao\.atualizar|aprovacao\.decidir)$/.test(r.url()) && pedidos.push({ nome: r.url().split('/').at(-1), entrada: r.postDataJSON() }))
+  // A sessão mora no sessionStorage da aba: a nova começa com a mesma conta.
+  await ficha.addInitScript((g) => Object.entries(g).forEach(([k, v]) => sessionStorage.setItem(k, v)), await p.evaluate(() => ({ ...sessionStorage })))
+  await ficha.goto(`${base}#/painel/fiscal?tarefa=${tf.id}`)
+  const naFicha = ficha.locator(`[data-cartao="${daTarefa}"]`)
+  ok(await visivel(naFicha, 45000), 'o cartão aparece dentro da tarefa')
+  await naFicha.getByRole('button', { name: /^Competência/ }).click()
+  const valorNovo = ficha.getByRole('textbox', { name: 'Competência' })
+  await valorNovo.fill('11/2026')
+  await valorNovo.press('Enter')
+  await naFicha.getByRole('button', { name: 'Aprovar com a correção' }).click()
+  const cFicha = await ate(() => cartao(daTarefa), (c) => c.status !== 'pendente')
+  ok(cFicha.status === 'editado_e_aprovado' && cFicha.decidido_por === 'u1' && cFicha.extras.argumentos_editados?.Competência === '11/2026', 'na tarefa, aprovar com a correção guarda a edição junto da decisão')
+  ok(cFicha.argumentos.Competência === '10/2026' && pedidos.length === 1 && pedidos[0].nome === 'aprovacao.decidir', `o pedido original fica e foi uma chamada só (${pedidos.map((x) => x.nome).join(', ')})`)
+  await ficha.close()
+
   /* ---------- 2. O registro mudou (409) ---------- */
   const [cob] = await sql`select id from cobranca where escritorio_id = ${ESC} and situacao not in ('paga', 'cancelada', 'substituida') order by id limit 1`
   const velho = await integrantePede('cobrancas.cancelar', [cob.id, 'O cliente pediu para cancelar.'])

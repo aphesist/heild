@@ -182,7 +182,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         : ator.tipo === 'integrante' && ator.dono_usuario_id
           ? { escritorio_id: escritorio, usuario_id: ator.dono_usuario_id }
           : ator.tipo === 'pessoa_cliente' && ator.cliente_id
-            ? { escritorio_id: escritorio, cliente_id: ator.cliente_id }
+            ? { escritorio_id: escritorio, cliente_id: ator.cliente_id, ...(ator.nome ? { nome: ator.nome } : {}) }
             : ator.tipo !== 'pessoa_cliente' && ultimaPessoa.get(escritorio)
               ? { escritorio_id: escritorio, usuario_id: ultimaPessoa.get(escritorio)! }
               : { escritorio_id: escritorio, papel: 'administrador' }

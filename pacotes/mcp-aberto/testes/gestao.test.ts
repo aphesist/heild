@@ -102,11 +102,12 @@ describe('conexões', () => {
     const cartao = await cartaoDe(id)
     const hoje = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date())
     expect(cartao.status).toBe('pendente')
-    expect(cartao.resumo_humano).toContain(`(conexão revogada em ${hoje}; peça de novo ao assistente depois de reconectar)`)
+    expect(cartao.extras.argumentos_tela[0]).toEqual({ rotulo: 'Atenção', valor: `Conexão revogada em ${hoje}; peça de novo ao assistente depois de reconectar. Só dá para recusar.` })
+    expect(cartao.extras.argumentos_tela.length).toBeGreaterThan(1)
     expect(Date.parse(cartao.extras.mcp_aberto.conexao_revogada_em)).toBeGreaterThan(Date.now() - 60_000)
     // Revogar de novo não repete o aviso.
     await como('u1', 'POST', '/conexoes/revogar', { conexao_id: c.id })
-    expect((await cartaoDe(id)).resumo_humano).toBe(cartao.resumo_humano)
+    expect((await cartaoDe(id)).extras).toEqual(cartao.extras)
     expect(await banco()`select 1 from evento where nome = 'mcp.conexao.revogar' and resultado_ref = ${c.id}`).toHaveLength(1)
     expect((await decidir('u1', id)).status).toBe(403)
     const aprovada = await decidir('u3', id)
@@ -260,7 +261,7 @@ describe('conexões', () => {
     const id = await propor(c.acesso, 'Escritório desligou')
     await como('u1', 'POST', '/desligar', {})
     await ligar(app)
-    expect(await cartaoDe(id)).toMatchObject({ status: 'pendente', resumo_humano: expect.stringContaining('conexão revogada em') })
+    expect(await cartaoDe(id)).toMatchObject({ status: 'pendente', extras: { argumentos_tela: expect.arrayContaining([{ rotulo: 'Atenção', valor: expect.stringContaining('Conexão revogada em') }]) } })
   })
 
   it('o próprio assistente desconecta (RFC 7009)', async () => {

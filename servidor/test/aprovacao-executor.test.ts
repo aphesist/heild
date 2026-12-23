@@ -107,6 +107,17 @@ describe('editar antes de aprovar (argumentos_editados)', () => {
     expect(ev.texto).toMatch(/aprovou com alterações \(corpo\)/)
   })
 
+  it('editar sem dizer o que mudou, ou recusar com correção: 400, e o cartão segue pendente', async () => {
+    const texto = 'Mensagem que ninguém corrigiu.'
+    const id = await pedir(texto)
+    for (const d of [{ decisao: 'editado_e_aprovado' }, { decisao: 'editado_e_aprovado', argumentos_editados: {} }, { decisao: 'recusado', argumentos_editados: { corpo: 'x' } }]) {
+      const r = await decidir(adm, { cartao_id: id, ...d })
+      expect([r.status, r.corpo.codigo, r.corpo.campo], JSON.stringify(d)).toEqual([400, 'ENTRADA_INVALIDA', 'argumentos_editados'])
+    }
+    expect((await cartao(id)).status).toBe('pendente')
+    expect(await mensagensCom(texto)).toBe(0)
+  })
+
   it('campo que o integrante não mandou não entra', async () => {
     const id = await pedir('Mensagem com campo extra.')
     const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado', argumentos_editados: { anexo_secreto: 'x' } })
@@ -180,7 +191,7 @@ describe('cartão que não existe ou já foi decidido (BE-E6, PR #67)', () => {
   it('id que não existe: NAO_ENCONTRADO, nada criado, nenhum evento de decisão', async () => {
     const antes = await retrato()
     for (const decisao of ['aprovado', 'recusado', 'editado_e_aprovado']) {
-      const r = await decidir(adm, { cartao_id: 'ca-nao-existe', decisao })
+      const r = await decidir(adm, { cartao_id: 'ca-nao-existe', decisao, ...(decisao === 'editado_e_aprovado' ? { argumentos_editados: { corpo: 'x' } } : {}) })
       expect([r.status, r.corpo.codigo], decisao).toEqual([422, 'NAO_ENCONTRADO'])
     }
     expect(await cartaoDe('ca-nao-existe')).toBeUndefined()

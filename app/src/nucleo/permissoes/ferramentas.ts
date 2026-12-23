@@ -25,6 +25,8 @@ export interface Ferramenta {
   /** Irreversível (transmitir, enviar, pagar): integrante nunca faz sozinho. */
   irreversivel?: boolean
   exige_aprovacao?: 'nunca' | 'sempre' | 'se_integrante' | 'se_fora_da_lista'
+  /** A pessoa que pediu pode decidir o próprio cartão (o padrão é outra pessoa decidir). */
+  quem_pede_decide?: boolean
   /** A pessoa do cliente pode usar pelo app (Fundações 3.2, regra 3). */
   exposta_ao_cliente?: boolean
   /** Agrupamento de tela a que a exceção por tela se aplica (`aba.financeiro.contratos`). */

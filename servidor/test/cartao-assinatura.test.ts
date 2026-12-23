@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { canonizar, sha256Hex } from '@heild/dominio'
 import { config, exigirSegredos } from '../src/config.ts'
+import { naDecisaoDoCartao } from '../src/executor/cartao.ts'
 import { assinarCartao } from '../src/executor/assinatura.ts'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
@@ -38,7 +39,7 @@ const decidir = (cartao_id: string, quem = atendimento) => ferramenta(app, quem,
 const plantar = (c: Record<string, unknown>) => banco()`insert into cartao_aprovacao ${banco()({ escritorio_id: E, ...c } as never)}`
 const linha = async (id: string) => (await banco()`select * from cartao_aprovacao where escritorio_id = ${E} and id = ${id}`)[0] as Record<string, any>
 /** Cartão não se apaga: sai da fila, para não pesar nos outros testes. */
-const encerrar = (...ids: string[]) => banco()`update cartao_aprovacao set status = 'cancelado' where id = any(${ids})`
+const encerrar = (...ids: string[]) => banco().begin((tx) => naDecisaoDoCartao(tx as never, () => tx`update cartao_aprovacao set status = 'cancelado' where id = any(${ids})`))
 /** Um cartão de verdade: o integrante da Administradora pede para escrever ao cliente. */
 async function verdadeiro(corpo: string): Promise<string> {
   const [cv] = await banco()`select id from conversa where escritorio_id = ${E} order by id limit 1`

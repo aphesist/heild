@@ -10,7 +10,7 @@ export function api(): FastifyInstance {
 let contador = 0
 export const chave = (rotulo = 'k') => `teste-${rotulo}-${Date.now().toString(36)}-${++contador}`
 
-export async function entrar(app: FastifyInstance, corpo: { escritorio_id: string; usuario_id?: string; papel?: string; cliente_id?: string }) {
+export async function entrar(app: FastifyInstance, corpo: { escritorio_id: string; usuario_id?: string; papel?: string; cliente_id?: string; nome?: string }) {
   const r = await app.inject({ method: 'POST', url: '/v1/auth/demonstracao', payload: corpo })
   if (r.statusCode !== 200) throw new Error(`login falhou: ${r.body}`)
   return r.json().token as string

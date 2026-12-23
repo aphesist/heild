@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { carregarPerfil } from '../src/auth/sessao.ts'
+import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
 import { config } from '../src/config.ts'
+import { cancelarCartao } from '../src/executor/cartao.ts'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -90,13 +93,20 @@ describe('cartão de aprovação', () => {
     expect(await linhaDe('cartao_aprovacao', 'ca-teste-ator')).toBeUndefined()
   })
 
-  it('o cartão simulado da tela segue editável antes de decidir (tarefas/cartoes.ts); o que guarda ação, só pela decisão', async () => {
+  it('a correção do cartão da tela vai numa chamada só, com a decisão, e o pedido original fica (tarefas/cartoes.ts)', async () => {
     const id = 'ca-teste-rascunho'
     await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras) values (${ESC}, ${id}, 'aprovacao.decidir', '{"valor":"10"}', 'Simulado', 'integrante', 'i-fiscal', '{u3}', 'pendente', '{"setor":"dp"}')`
-    const editou = await ferramenta(app, dono, 'cartao.atualizar', { cartao_id: id, campos: { extras: { setor: 'dp', argumentos_editados: { valor: '12' } } } })
-    expect(editou.status, JSON.stringify(editou.corpo)).toBe(200)
-    expect((await op(dono, 'cartoes.decidir', id, 'editado_e_aprovado')).status).toBe(200)
-    expect(await linhaDe('cartao_aprovacao', id)).toMatchObject({ status: 'editado_e_aprovado', decidido_por: 'u3', extras: { argumentos_editados: { valor: '12' } } })
+    const decidir = (d: object) => ferramenta(app, dono, 'aprovacao.decidir', { cartao_id: id, decisao: 'editado_e_aprovado', ...d })
+    for (const d of [{}, { argumentos_editados: {} }, { argumentos_editados: { conta: '9' } }]) {
+      const r = await decidir(d)
+      expect([r.status, r.corpo.codigo], JSON.stringify(d)).toEqual([400, 'ENTRADA_INVALIDA'])
+    }
+    expect((await linhaDe('cartao_aprovacao', id)).status).toBe('pendente')
+    // Vale também fora da demonstração, com a porta genérica fechada.
+    config.portaGenericaFechada = true
+    const r = await decidir({ argumentos_editados: { valor: '12' } })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(await linhaDe('cartao_aprovacao', id)).toMatchObject({ status: 'editado_e_aprovado', decidido_por: 'u3', argumentos: { valor: '10' }, extras: { argumentos_editados: { valor: '12' } } })
   })
 
   it('não nasce decidido nem com ação guardada, e não se apaga', async () => {
@@ -112,7 +122,102 @@ describe('cartão de aprovação', () => {
     expect(await linhaDe('cartao_aprovacao', 'ca-teste-falso')).toBeUndefined()
   })
 
-  it('o banco recusa por conta própria, fora do executor', async () => {
+  it('nem o integrante nem a pessoa do cliente comentam ou corrigem um cartão que não é deles', async () => {
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+    const antes = await linhaDe('cartao_aprovacao', SIMPLES)
+    const deQuem: [string, string, object][] = [['cliente', cliente, {}], ['integrante de outro setor', lucas, { integrante: 'i-notas' }]]
+    for (const [quem, token, o] of deQuem)
+      for (const campos of [{ comentario: 'x' }, { argumentos: { valor: 2 } }, { extras: { setor: 'fiscal' } }]) {
+        const r = await ferramenta(app, token, 'cartao.atualizar', { cartao_id: SIMPLES, campos }, o)
+        expect([r.status, r.corpo.codigo], `${quem} ${JSON.stringify(campos)}`).toEqual([403, 'NEGADO'])
+      }
+    expect(await linhaDe('cartao_aprovacao', SIMPLES)).toEqual(antes)
+  })
+
+  it('expirado ou vencido, ninguém decide, mesmo sem ação guardada', async () => {
+    const criar = (id: string, expira: string | null) => banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, pode_aprovar, status, expira_em) values (${ESC}, ${id}, 'aprovacao.decidir', 'Vencido', 'integrante', '{u3}', 'pendente', ${expira})`
+    await criar('ca-teste-expirado', null)
+    await banco().begin(async (tx) => {
+      await tx`select set_config('heild.cartao', 'decisao', true)`
+      await tx`update cartao_aprovacao set status = 'expirado' where escritorio_id = ${ESC} and id = 'ca-teste-expirado'`
+    })
+    const r = await ferramenta(app, dono, 'aprovacao.decidir', { cartao_id: 'ca-teste-expirado', decisao: 'aprovado' })
+    expect([r.status, r.corpo.codigo]).toEqual([422, 'JA_DECIDIDO'])
+    expect((await linhaDe('cartao_aprovacao', 'ca-teste-expirado')).status).toBe('expirado')
+    await criar('ca-teste-vencido', '2026-12-01T00:00:00Z')
+    config.portaGenericaFechada = true
+    const v = await ferramenta(app, dono, 'aprovacao.decidir', { cartao_id: 'ca-teste-vencido', decisao: 'aprovado' })
+    expect([v.status, v.corpo.codigo, v.corpo.campo]).toEqual([422, 'REGRA_DE_NEGOCIO', 'cartao_aprovacao.expira_em'])
+    expect((await linhaDe('cartao_aprovacao', 'ca-teste-vencido')).status).toBe('pendente')
+  })
+
+  it('quem pediu não decide o próprio pedido, mesmo na lista; o que ela só confirma, sim', async () => {
+    const criar = (id: string, extras: object) => banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras) values (${ESC}, ${id}, 'aprovacao.decidir', 'Meu pedido', 'usuario', 'u3', '{u3,u1}', 'pendente', ${banco().json(extras as never)})`
+    await criar('ca-teste-proprio', {})
+    await criar('ca-teste-confirma', { mcp_aberto: { concessao: 'x' } })
+    const decidir = (id: string) => ferramenta(app, dono, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' })
+    const r = await decidir('ca-teste-proprio')
+    expect([r.status, r.corpo.codigo]).toEqual([403, 'NEGADO'])
+    expect(r.corpo.mensagem).toMatch(/Quem pediu não decide/)
+    // E não se finge de proposta de assistente para escapar da regra.
+    const marca = await ferramenta(app, dono, 'cartao.atualizar', { cartao_id: 'ca-teste-proprio', campos: { extras: { mcp_aberto: true } } })
+    expect([marca.corpo.codigo, marca.corpo.campo]).toEqual(['IMUTAVEL', 'cartao_aprovacao.extras.mcp_aberto'])
+    expect((await decidir('ca-teste-confirma')).status).toBe(200)
+  })
+
+  it('sem o motor ligado, o cartão de execução ou de memória não se decide: indisponível, e segue pendente', async () => {
+    for (const [id, execucao, tipo] of [['ca-teste-execucao', 'ex-1', 'aprovacao'], ['ca-teste-memoria', null, 'memoria']] as const) {
+      await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, pode_aprovar, status, execucao_id, tipo, argumentos_hash) values (${ESC}, ${id}, 'x', 'Do motor', 'integrante', '{u3}', 'pendente', ${execucao}, ${tipo}, 'h')`
+      const r = await ferramenta(app, dono, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' })
+      expect([r.status, r.corpo.codigo], id).toEqual([503, 'SERVICO_INDISPONIVEL'])
+      expect((await linhaDe('cartao_aprovacao', id)).status).toBe('pendente')
+    }
+  })
+
+  it('cancelar: só o sistema ou quem pediu, com motivo, e o cartão fica', async () => {
+    const id = 'ca-teste-cancelar'
+    await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, argumentos_hash) values (${ESC}, ${id}, 'cobranca.cancelar', '{"cliente_id":"c1"}', 'Cancelar a cobrança', 'integrante', 'i-financeiro', '{u1}', 'pendente', 'h')`
+    const eventos: Record<string, unknown>[] = []
+    const gravar = async (_tx: unknown, _ctx: unknown, e: object) => (eventos.push(e as Record<string, unknown>), 'ev-1')
+    const cancelar = (ator: object, motivo = 'A cobrança foi paga.') =>
+      noEscritorio(sqlApi(), { sub: 'u1', escritorio_id: ESC }, (tx) => cancelarCartao(tx, { gravar } as never, { escritorio_id: ESC, origem: 'job', ator } as never, { cartao_id: id, motivo }))
+    const u1 = await noEscritorio(sqlApi(), { sub: 'u1', escritorio_id: ESC }, (tx) => carregarPerfil(tx, 'u1'))
+    for (const ator of [{ tipo: 'pessoa', perfil: u1 }, { tipo: 'integrante', id: 'i-fiscal' }, { tipo: 'pessoa_cliente', nome: 'X', cliente_id: 'c1' }]) await expect(cancelar(ator), JSON.stringify(ator).slice(0, 60)).rejects.toThrow(/Só o sistema ou quem pediu/)
+    await expect(cancelar({ tipo: 'sistema' }, ' ')).rejects.toThrow(/exige o motivo/)
+    expect(eventos).toEqual([])
+    await cancelar({ tipo: 'sistema' })
+    expect(await linhaDe('cartao_aprovacao', id)).toMatchObject({ status: 'cancelado', comentario: 'A cobrança foi paga.', decidido_por: null, resumo_humano: 'Cancelar a cobrança' })
+    expect(eventos).toMatchObject([{ nome: 'aprovacao.cancelar', ferramenta: 'cobranca.cancelar', aprovacao_id: id, cliente_id: 'c1' }])
+    await expect(cancelar({ tipo: 'sistema' })).rejects.toThrow(/já está cancelado/)
+    const r = await ferramenta(app, await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' }), 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' })
+    expect(r.corpo.codigo).toBe('JA_DECIDIDO')
+  })
+
+  it('o banco recusa por conta própria, sem marca nenhuma: o caminho que esquecer da regra não passa', async () => {
+    const mudar = (id: string, mudanca: object) => banco()`update cartao_aprovacao set ${banco()(mudanca as never)} where escritorio_id = ${ESC} and id = ${id}`
+    for (const [campo, valor] of MUDANCAS.filter(([c]) => c !== 'pode_aprovar')) await expect(mudar(SIMPLES, { [campo]: valor }), campo).rejects.toThrow(/cartão/)
+    // O comando e o hash trocados juntos: tudo confere, e mesmo assim não é o que foi pedido.
+    await expect(mudar(COM_ACAO, { argumentos: { valor: 999 }, argumentos_hash: 'hash-novo-certo' })).rejects.toThrow(/guarda uma ação/)
+    for (const m of [{ resumo_humano: 'Outra coisa' }, { opcoes: [1] }, { expira_em: '2027-01-01T00:00:00Z' }, { pode_aprovar: ['u7'] }, { arquivado_em: '2026-12-01T00:00:00Z' }]) await expect(mudar(COM_ACAO, m), JSON.stringify(m)).rejects.toThrow(/guarda uma ação/)
+    // Nem marcada como decisão o pedido muda enquanto está pendente.
+    await expect(
+      banco().begin(async (tx) => {
+        await tx`select set_config('heild.cartao', 'decisao', true)`
+        await tx`update cartao_aprovacao set argumentos = '{"valor":999}', argumentos_hash = 'hash-novo-certo' where escritorio_id = ${ESC} and id = ${COM_ACAO}`
+      }),
+    ).rejects.toThrow(/guarda uma ação/)
+    await expect(banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, status, decidido_por, decidido_em) values (${ESC}, 'ca-teste-nascer', 'x', 'x', 'usuario', 'aprovado', 'u1', now())`).rejects.toThrow(/nasce pendente/)
+    await expect(banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, status, decidido_por) values (${ESC}, 'ca-teste-nascer', 'x', 'x', 'usuario', 'pendente', 'u1')`).rejects.toThrow(/nasce pendente/)
+    // O papel da API não apaga nem com a marca da restauração, que qualquer sessão escreve.
+    await expect(
+      noEscritorio(sqlApi(), { sub: 'u1', escritorio_id: ESC }, async (tx) => {
+        await tx`select set_config('heild.restaurando', 'sim', true)`
+        await tx`delete from cartao_aprovacao where id = ${SIMPLES}`
+      }),
+    ).rejects.toThrow(/não se apaga/)
+  })
+
+  it('na escrita do executor fora da decisão, o banco também recusa', async () => {
     const mudar = (id: string, campo: string, valor: unknown) => banco().begin(async (tx) => {
       await tx`select set_config('heild.cartao', 'fechado', true)`
       await tx`update cartao_aprovacao set ${tx({ [campo]: valor } as never)} where escritorio_id = ${ESC} and id = ${id}`
@@ -129,7 +234,7 @@ describe('cartão de aprovação', () => {
       await tx`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, status, argumentos_hash) values (${ESC}, 'ca-teste-nascer', 'x', 'x', 'usuario', ${status}, ${hash})`
     })
     await expect(nascer('aprovado', null)).rejects.toThrow(/nasce pendente/)
-    await expect(nascer('pendente', 'x')).rejects.toThrow(/nasce pendente/)
+    await expect(nascer('pendente', 'x')).rejects.toThrow(/só nasce no servidor/)
   })
 
   it('quem pode decide, com o próprio nome', async () => {
