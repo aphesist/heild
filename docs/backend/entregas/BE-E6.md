@@ -61,6 +61,7 @@ Os quatro laços leem tabelas, não filas: precisam rodar junto. Mais de um work
 | `HEILD_SEGREDO_WHATSAPP_CLOUD_APP_SECRET`, `_VERIFY_TOKEN` | API | Assinatura e desafio da Meta |
 | `HEILD_SEGREDO_CANAL_<ID>_TOKEN`, `_REFRESH_TOKEN` | API, worker | Token do número oficial; autorização da caixa de e-mail |
 | `HEILD_SEGREDO_GMAIL_CLIENT_ID`, `_CLIENT_SECRET` (e `GRAPH_`) | API, worker | Aplicativo OAuth |
+| `HEILD_SEGREDO_TOKEN` | API | Da fundação: fora da máquina local, a API não sobe sem um valor próprio, de 32 caracteres ou mais, nem sem `HEILD_DEMONSTRACAO` escrita (`BE-SYNC.md`) |
 | `HEILD_DEMONSTRACAO=1` ou `NODE_ENV=development` | API, worker | Declara desenvolvimento. Vale só o valor escrito, nunca o padrão da API; com `NODE_ENV=production` não vale em nenhum caso. Sem uma das duas, o WAHA (`whatsapp_web`) e a caixa de e-mail em pasta (`email_local`) não existem: o cadastro é recusado e o webhook responde 404 |
 | `HEILD_CRM_ARQUIVOS_DIR`, `HEILD_EMAIL_LOCAL_DIR` | API, worker | Pastas da mídia e da caixa local. A da mídia precisa ser a mesma nos dois |
 
@@ -78,13 +79,15 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 302 de 302, em três rodadas completas seguidas |
-| API (`npm test`) | 171 de 171, com 2 pulados, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 309 de 309, em três rodadas completas seguidas |
+| API (`npm test`) | 269 de 269, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 38 de 38 |
 | Integrantes (`test:b3`) | 177 de 177 |
+| Conectores abertos (`test:abertos`) | 80 de 80 |
+| Agente local (`test:e4b`) | 22 de 22, com 1 pulado, que já era (espera o gancho de `armazenamento.configurar`) |
 | Typecheck, lint e contratos | sem aviso |
 
-**Junto com o `be-sync`** (`4e44976`), numa cópia local que não foi enviada: na suíte inteira da API, 217 testes passaram, 2 foram pulados e 1 falhou, com as 12 tabelas declaradas em `TABELAS_DO_SERVIDOR`. O que falhou era um teste novo, por erro na consulta dele; corrigido, passou com o resto do arquivo dele. Ele confere que, pelo `/v1/sincronizar`, o colaborador do Fiscal não recebe a mensagem de uma conversa do DP, e a conta de cliente não recebe resumo, rascunho nem mensagem. Esse teste, a declaração das tabelas e o acerto dos conflitos (`package.json`, `servidor/src/app.ts` e contratos) entram neste branch quando o `be-sync` estiver no `backend`; sozinho, este branch falharia no teste.
+**Junto com a fundação** (`6898ab3`), já neste branch: o que mudou está em "Junção com a fundação".
 
 Os 2 testes pulados da API são os que exigem o projeto na nuvem; já eram pulados antes.
 
@@ -115,7 +118,7 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar`, `whatsapp_cloud.janela` |
-| Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre. No cartão de `mensagem.enviar_modelo`, o texto inteiro que vai ao cliente está em `argumentos.para.texto.texto`. Se o modelo mudou depois, aprovar é recusado (`MODELO_MUDOU`) |
+| Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre. No cartão de `mensagem.enviar_modelo`, o texto inteiro que vai ao cliente está em `argumentos.para.texto.texto`. Se o modelo mudou depois, aprovar é recusado (`MODELO_MUDOU`). Corrigir o texto pede `argumentos_editados`; com "recusar", a correção é erro. Sem o motor no ar, a resposta é `SERVICO_INDISPONIVEL` (503) e o cartão continua pendente |
 | Números: lista, saúde, criar, mudar | `canal.listar`, `canal.saude`, `canal.criar`, `canal.configurar` |
 | Conectar | `whatsapp_web.clausula_risco` → `whatsapp_web.aceitar_risco` → `canal.conectar` → `canal.qr` a cada poucos segundos, até a situação ser `conectado` |
 | Pausar, desconectar | `canal.pausar`, `canal.desconectar` |
@@ -201,7 +204,7 @@ Testes em `pacotes/crm/testes/revisao.test.ts`, salvo onde a linha diz outro lug
 | Achado | O que foi feito |
 | --- | --- |
 | 1. Porta genérica envia e reescreve | O banco só aceita mensagem marcada pelo CRM em conversa com canal, seja saída, entrada ou "já enviada". Corpo, direção, autor, data e conversa não mudam por fora; a versão antiga vai para `mensagem_versao`. `/v1/operacoes` recusa `conversas.*`, `mensagens.*` e linhas delas quando há canal (`servidor/test/crm.test.ts`). O anexo é conferido de novo ao enviar. |
-| 2. Sincronização entrega `mensagem` inteira | A BE-SYNC fecha isso: fora da demonstração a mensagem não sincroniza, e na demonstração segue o setor e a carteira da conversa. O PR dela entra antes deste. Conferi os dois juntos (abaixo). Deste lado: o endereço interno da mídia não é mais gravado na mensagem. |
+| 2. Sincronização entrega `mensagem` inteira | A BE-SYNC fecha isso: fora da demonstração a mensagem não sincroniza, e na demonstração segue o setor e a carteira da conversa. Já está neste branch, com o teste ("Junção com a fundação"). Deste lado: o endereço interno da mídia não é mais gravado na mensagem. |
 | 3. B3 grava direto | Triagem e procedimentos falam por uma porta que o CRM assume: texto, link, opt-out, aquecimento, restrição, teto e cliente certo. Recusada, nada sai e a equipe é avisada. Sem natureza declarada, vale `iniciada`. |
 | 4. Teto diário em laço | Espera a abertura do dia seguinte. Nenhum adiamento volta antes de 30 segundos. Teste com o relógio numa terça às 10h. |
 | 5. Número de outro escritório | O canal desliga, a sessão é apagada no gateway (com nova tentativa se falhar) e o que chega por ela é ignorado. Sem número legível, o canal e as mensagens esperam a prova. |
@@ -225,7 +228,7 @@ Testes em `pacotes/crm/testes/revisao.test.ts`, salvo onde a linha diz outro lug
 | P5. Item malformado derruba o lote | Entra bruto e falha no processamento, com alerta (WAHA e Meta). |
 | P6. `@lid` e `@c.us` | Viram uma pessoa, um lead e uma conversa quando o telefone aparece; o opt-out e o bloqueio vão junto. |
 | P7. Worker antigo | `registrarFilasDoCrm` exposta. |
-| Testes instáveis | Um banco por rodada, com o pid, em CRM, B3 e B2. O da API continua único. |
+| Testes instáveis | Um banco por rodada, com nome sorteado, em CRM, B3, B2 e API. |
 
 ## Segunda revisão independente: achado → o que foi feito
 
@@ -237,7 +240,7 @@ Testes em `pacotes/crm/testes/segunda-revisao.test.ts`, salvo onde a linha diz o
 | A2. Mensagem agendada fura o descadastro | Toda agendada é iniciativa do escritório. Na hora de sair, tudo é decidido de novo: natureza, descadastro, categoria, piloto, restrição, teto, janela e horário. |
 | A3. Mensagem adiada trava a conversa | Só segura a vez quem já podia sair, quem está saindo e quem falhou há pouco e volta em até 5 minutos e meio (para a ordem não se perder). |
 | A4. Reenvio a cada 5 s na restrição | WAHA 463 e Meta 368 e 131031 esperam o prazo da restrição, também para contato antigo. Conta como tentativa; no limite (5), falha com aviso. |
-| A5. Cartão forjado pela sincronização | Fechado pela BE-SYNC. O teste cruzado entra aqui quando o `be-sync` estiver no `backend`. |
+| A5. Cartão forjado pela sincronização | Fechado pela BE-SYNC. O teste cruzado está em `servidor/test/crm.test.ts`. |
 | M1. 5xx no envio repetia a mensagem | No passo final, 5xx é dúvida: não repete, confere e, sem resposta em 15 minutos, avisa. Falha antes dele (subir o arquivo, criar o rascunho, renovar o acesso) tenta de novo. |
 | M2. Número sem prova parava a entrada de todos | A função do banco devolve só a primeira mensagem de cada conversa. Mensagem de número sem prova sai da fila até ele provar, e a equipe é avisada depois de 5 minutos, uma vez. |
 | M3. Outra pessoa no fio do cliente | A mensagem é marcada (`nao_e_contato`), o anexo fica sem cliente, não serve de prova de autorização e nenhum integrante responde até alguém confirmar. |
@@ -372,6 +375,25 @@ Testes em `pacotes/crm/testes/sexta-revisao.test.ts`, salvo onde a linha diz out
 
 **Muda para quem usa:** a conversa transferida não aceita mais ser ligada a um cliente. Liga-se a que continua dela, e a de origem acompanha.
 
+## Junção com a fundação (BE-SYNC)
+
+Testes em `pacotes/crm/testes/fundacao.test.ts` e no bloco "sigilo" de `servidor/test/crm.test.ts`. Retirei as correções do cartão, do aviso e da mensagem, uma por vez, e conferi que o teste de cada uma cai.
+
+| Ponto | Como ficou |
+| --- | --- |
+| Decisão do cartão | Muda de estado dentro de `naDecisaoDoCartao`. Quem decide segue a regra única, `motivoParaNaoDecidir`. "Editar" sem correção, ou correção com outra decisão, é erro. |
+| De quem é o cartão | O setor e o cliente vão em `argumentos.alvo`, dentro do hash, e decidem quem lê o cartão. |
+| Como o cartão nasce | Em SQL, no motor do CRM, como manda o caso 3 da seção 6 do `BE-SYNC.md`. O `pedirAprovacao` é do executor da API, que o CRM não usa. |
+| Trilha | O pedido e a decisão levam a ferramenta, o setor e o cliente, sem o texto da mensagem. |
+| Nome do arquivo | Aparece também no cartão de `email.enviar` e no do modelo a quem ainda não tem conversa. |
+| Mensagem gravada pelo executor | `repos.mensagens` declara o setor e o cliente da conversa, e o evento cita a conversa, não o corpo. |
+| Leitura | As 12 tabelas estão em `TABELAS_DO_SERVIDOR`. Pelo `/v1/sincronizar`, o Fiscal e a conta de outro cliente não recebem a conversa, a mensagem nem o cartão do DP; a conta do próprio cliente não recebe resumo, rascunho nem mensagem. |
+| Cartão forjado (A5) | O Fiscal e a conta de cliente não gravam cartão com o hash de um do CRM, não mudam o que existe e não decidem nenhum. Nada sai. |
+| Avisos | Os do CRM são só para a equipe, a pessoas nomeadas. Nenhum vai à conta do cliente. |
+| Restauração | Segue a `crm_restaurando()` até a leva 2. |
+| Worker | O do CRM carrega também os conectores abertos, como o da B3. |
+| Testes | Banco com nome sorteado, que só a própria rodada apaga. Rodada interrompida à força deixa o banco dela. |
+
 ## Decisões da coordenação já aplicadas
 
 - **Confirmação do remetente** em ferramenta própria, `conversa.confirmar_remetente`: só pessoa, por mensagem, na trilha.
@@ -409,7 +431,8 @@ Segui com estas decisões para não parar:
 
 - **Cofre e conectores (BE-E4A):** os adaptadores já usam os mesmos nomes do contrato dela (`http`, `autenticacao`, `verificar`, `extrair`, códigos de erro). Para encaixar: trocar `segredosDoAmbiente` pelo cofre (a porta `PortaSegredos` tem um método só) e declarar cada adaptador com `definirConector`. A exceção do HTTP interno vem num PR próprio da BE-E4A, depois do #65: host de uma lista, em rede privada, com a chave do WAHA pelo cofre. Quando entrar, o WAHA passa por ela e sai a trava de `adaptadoresPadrao`. **É condição para o piloto.**
 - **Arquivos (BE-E2):** a mídia vai para uma pasta local pela porta `Armazem`. Com a API e o worker em máquinas separadas, essa pasta não serve.
-- **Sincronização (BE-SYNC):** as regras de leitura de `conversa`, `mensagem` e `lead` foram passadas a ela. **Recomendo integrar o `be-sync` antes deste PR** (ver o achado 2). As 12 tabelas novas são lidas só por ferramenta e não entram na cauda de mudanças. Quando o `be-sync` entrar no `backend`, elas precisam de uma linha cada em `TABELAS_DO_SERVIDOR`.
+- **Dono do documento (BE-E2), num PR pequeno depois dos dois:** todo envio passa a recusar o documento que em `documento_arquivo` tem `dono_confirmado = false` ou `conferencia` preenchida; religar a conversa e `conversa.confirmar_documento` passam a usar as funções dela (`soltarDocumentosDaConversa` e a que põe o dono de volta) no lugar do `update` direto.
+- **Restauração (BE-SYNC, leva 2):** quando existir `heild.em_restauracao()`, ela toma o lugar da `crm_restaurando()` desta migração.
 - **Fechar contrato (encaixe):** `lead.fechar_contrato` cria o cliente e o perfil. Faltam o convite ao app (BE-E2) e a trilha de entrada (Painel), que devem reagir ao evento `lead.fechar_contrato`.
 
 **Não entregue**
@@ -419,13 +442,11 @@ Segui com estas decisões para não parar:
 - Transcrição: a porta está pronta, sem fornecedor escolhido.
 - Consentimento OAuth do Google e da Microsoft: os adaptadores recebem a autorização pronta.
 
-**Visto fora da minha pasta, sem mexer**
-
-- `aprovacao.decidir` com um id que não existe no escritório responde 200 e cria um cartão já decidido (comportamento da B1). Não vaza nem altera cartão de outro escritório. A BE-SYNC vai confirmar e corrigir.
-
 ## Arquivos compartilhados tocados
 
 - `servidor/src/app.ts`: cartão do CRM, dados do pedido (IP, navegador, chave) e registro das rotas. `servidor/src/b2.ts`: extensão e procedimento. Novo: `servidor/src/crm.ts`.
+- `app/src/nucleo/permissoes/regras-leitura.ts`: as 12 tabelas. `app/src/nucleo/repositorios/index.ts`: o setor e o cliente da mensagem, e o texto do evento dela. Os dois a pedido da coordenação.
+- `servidor/test/preparar.ts` e `servidor/vitest.config.ts`: o banco sorteado, com o texto da BE-E2 (#68), menos o banco por arquivo. Em conflito, vale o do #68. `servidor/test/cliente-e-sigilo.test.ts`: uma conferência, porque a recusa agora vem antes, na autorização.
 - `servidor/package.json`, `servidor/tsconfig.json`, `servidor/vitest.config.ts`, `package.json`, `package-lock.json`: o pacote novo.
 - `.github/workflows/backend.yml`: um passo de teste.
 - `pacotes/integrantes` (B3), a pedido da coordenação:
