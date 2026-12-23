@@ -69,6 +69,8 @@ Na escrita dos testes apareceram mais dois casos, também fechados: a pasta suge
 
 **Limites que ficam:**
 
+- não existe acesso ao app por empregado: quem tem a área `folha` vê os holerites de todos os empregados da empresa;
+- as quatro ferramentas de BPO decidem lotes que, fora da demonstração, ainda não têm como nascer. O cartão do lote é criado pela gravação do repositório (`app/src/nucleo/repositorios/bpo.ts`), que a trava da BE-SYNC recusa em produção. Falta a ferramenta que envia o lote para aprovação pelo executor, na entrega do BPO no servidor;
 - uma URL já emitida vale até 5 minutos depois de esconder o documento ou revogar o acesso. É do próprio S3: não há como cancelar;
 - se o processo cair entre gastar o convite e criar o login, o convite fica gasto: reenvie (`conta_cliente.reenviar_convite`);
 - na demonstração sem login, a tela do BPO continua usando a porta antiga, com o nome dito na chamada.
