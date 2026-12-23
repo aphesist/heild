@@ -12,6 +12,7 @@ import { useEscritorioCfg, useSetoresCfg, type EscritorioCfg } from '@/ambiente/
 import { useContas } from '@/ambiente/loja'
 import { cn } from '@/lib/utils'
 import { CalendarioEscritorio, FaixaImplantacao, SetoresNaoAtendidos } from './escritorio-s09'
+import { DuasPilhas } from '@/components/kit/duas-pilhas'
 
 /** Pessoas ativas do escritório (do banco), para escolher responsáveis. */
 const usePessoas = () => useContas().filter((u) => u.situacao === 'ativo').map((u) => u.nome)
@@ -61,61 +62,65 @@ export function EscritorioTela() {
         <CabecalhoConfig titulo="Escritório" sub="Só o Administrador muda. Toda mudança vira evento." />
         <FaixaImplantacao />
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Caixa>
-            <TituloBloco descricao="O nome que aparece para clientes e equipe é o do tema (aba Tema).">Dados</TituloBloco>
-            <dl className="divide-border/70 flex flex-col divide-y">
-              <Propriedade rotulo="Razão social">
-                <ValorEditavel rotulo="Razão social" valor={e.razaoSocial} config={{ tipo: 'texto', validar: exigeTexto }} onMudar={(v) => mudarE({ razaoSocial: v.trim() })} />
-              </Propriedade>
-              <Propriedade rotulo="Nome fantasia">
-                <ValorEditavel rotulo="Nome fantasia" valor={e.nomeFantasia} config={{ tipo: 'texto' }} onMudar={(v) => mudarE({ nomeFantasia: v.trim() })} />
-              </Propriedade>
-              <Propriedade rotulo="CNPJ">
-                <ValorEditavel rotulo="CNPJ" valor={e.cnpj} config={{ tipo: 'texto', validar: exigeCnpj }} className="tabular-nums" onMudar={(v) => mudarE({ cnpj: v.trim() })} />
-              </Propriedade>
-              <Propriedade rotulo="CRC">
-                <ValorEditavel rotulo="CRC" valor={e.crc} vazio="opcional" config={{ tipo: 'texto' }} onMudar={(v) => mudarE({ crc: v.trim() })} />
-              </Propriedade>
-              <Propriedade rotulo="Fuso horário">
-                <ValorEditavel rotulo="Fuso horário" valor={e.fuso} config={{ tipo: 'escolha', opcoes: fusos, outra: false }} onMudar={(v) => mudarE({ fuso: v })} />
-              </Propriedade>
-            </dl>
-          </Caixa>
-          <Caixa>
-            <TituloBloco descricao="A espera só vale nas telas que registram tempo (Painel com cliente e CRM): para o contador no último evento e cobre a tela, sem deslogar. Mexer o mouse não conta como ação.">Regras de acesso</TituloBloco>
-            <dl className="divide-border/70 flex flex-col divide-y">
-              <Propriedade rotulo="Inatividade">
-                espera depois de{' '}
-                <ValorEditavel rotulo="Minutos sem ação até a espera" valor={e.inatividadeMin} config={{ tipo: 'numero', min: 2, max: 5, unidade: 'min' }} className="tabular-nums" onMudar={(v) => mudarE({ inatividadeMin: v })} /> sem ação no Painel e no CRM (não desloga)
-              </Propriedade>
-              <Propriedade rotulo="Segundo fator">
-                <ValorEditavel
-                  rotulo="Segundo fator"
-                  valor={e.segundoFator}
-                  config={{
-                    tipo: 'escolha',
-                    outra: false,
-                    opcoes: [
-                      { valor: 'administradores', rotulo: 'obrigatório para administradores', detalhe: 'Para administradores é sempre obrigatório.' },
-                      { valor: 'todos', rotulo: 'obrigatório para todos' },
-                    ],
-                  }}
-                  formatar={(v) => (v === 'administradores' ? 'obrigatório para administradores' : v === 'todos' ? 'obrigatório para todos' : 'opcional')}
-                  onMudar={(v) => mudarE({ segundoFator: v as EscritorioCfg['segundoFator'] })}
-                />
-              </Propriedade>
-              <Propriedade rotulo="Carteira de clientes">
-                <span className="flex flex-wrap items-center gap-2">
-                  {e.carteiraLigada ? 'ligada: cada pessoa vê só os clientes da carteira' : 'desligada: quem tem o setor vê todos os clientes'}
-                  <Button size="sm" variant="outline" className="h-7 rounded-full px-3 text-xs" onClick={() => (e.carteiraLigada ? setE({ ...e, carteiraLigada: false }) : setModal('carteira'))}>
-                    {e.carteiraLigada ? 'Desligar carteira' : 'Ligar carteira'}
-                  </Button>
-                </span>
-              </Propriedade>
-            </dl>
-          </Caixa>
-        </div>
+        <DuasPilhas
+          esquerda={
+            <Caixa>
+              <TituloBloco descricao="O nome que aparece para clientes e equipe é o do tema (aba Tema).">Dados</TituloBloco>
+              <dl className="divide-border/70 flex flex-col divide-y">
+                <Propriedade rotulo="Razão social">
+                  <ValorEditavel rotulo="Razão social" valor={e.razaoSocial} config={{ tipo: 'texto', validar: exigeTexto }} onMudar={(v) => mudarE({ razaoSocial: v.trim() })} />
+                </Propriedade>
+                <Propriedade rotulo="Nome fantasia">
+                  <ValorEditavel rotulo="Nome fantasia" valor={e.nomeFantasia} config={{ tipo: 'texto' }} onMudar={(v) => mudarE({ nomeFantasia: v.trim() })} />
+                </Propriedade>
+                <Propriedade rotulo="CNPJ">
+                  <ValorEditavel rotulo="CNPJ" valor={e.cnpj} config={{ tipo: 'texto', validar: exigeCnpj }} className="tabular-nums" onMudar={(v) => mudarE({ cnpj: v.trim() })} />
+                </Propriedade>
+                <Propriedade rotulo="CRC">
+                  <ValorEditavel rotulo="CRC" valor={e.crc} vazio="opcional" config={{ tipo: 'texto' }} onMudar={(v) => mudarE({ crc: v.trim() })} />
+                </Propriedade>
+                <Propriedade rotulo="Fuso horário">
+                  <ValorEditavel rotulo="Fuso horário" valor={e.fuso} config={{ tipo: 'escolha', opcoes: fusos, outra: false }} onMudar={(v) => mudarE({ fuso: v })} />
+                </Propriedade>
+              </dl>
+            </Caixa>
+          }
+          direita={
+            <Caixa>
+              <TituloBloco descricao="A espera só vale nas telas que registram tempo (Painel com cliente e CRM): para o contador no último evento e cobre a tela, sem deslogar. Mexer o mouse não conta como ação.">Regras de acesso</TituloBloco>
+              <dl className="divide-border/70 flex flex-col divide-y">
+                <Propriedade rotulo="Inatividade">
+                  espera depois de{' '}
+                  <ValorEditavel rotulo="Minutos sem ação até a espera" valor={e.inatividadeMin} config={{ tipo: 'numero', min: 2, max: 5, unidade: 'min' }} className="tabular-nums" onMudar={(v) => mudarE({ inatividadeMin: v })} /> sem ação no Painel e no CRM (não desloga)
+                </Propriedade>
+                <Propriedade rotulo="Segundo fator">
+                  <ValorEditavel
+                    rotulo="Segundo fator"
+                    valor={e.segundoFator}
+                    config={{
+                      tipo: 'escolha',
+                      outra: false,
+                      opcoes: [
+                        { valor: 'administradores', rotulo: 'obrigatório para administradores', detalhe: 'Para administradores é sempre obrigatório.' },
+                        { valor: 'todos', rotulo: 'obrigatório para todos' },
+                      ],
+                    }}
+                    formatar={(v) => (v === 'administradores' ? 'obrigatório para administradores' : v === 'todos' ? 'obrigatório para todos' : 'opcional')}
+                    onMudar={(v) => mudarE({ segundoFator: v as EscritorioCfg['segundoFator'] })}
+                  />
+                </Propriedade>
+                <Propriedade rotulo="Carteira de clientes">
+                  <span className="flex flex-wrap items-center gap-2">
+                    {e.carteiraLigada ? 'ligada: cada pessoa vê só os clientes da carteira' : 'desligada: quem tem o setor vê todos os clientes'}
+                    <Button size="sm" variant="outline" className="h-7 rounded-full px-3 text-xs" onClick={() => (e.carteiraLigada ? setE({ ...e, carteiraLigada: false }) : setModal('carteira'))}>
+                      {e.carteiraLigada ? 'Desligar carteira' : 'Ligar carteira'}
+                    </Button>
+                  </span>
+                </Propriedade>
+              </dl>
+            </Caixa>
+          }
+        />
 
         <Caixa>
           <TituloBloco descricao="Os setores são fixos e seguem as abas do sistema: não se apagam nem se fundem. Dá para renomear a exibição, desativar um setor que o escritório não atende (a aba some, o integrante pausa; nada se apaga) e escolher quem responde por ele quando o cliente não tem responsável próprio. O número de WhatsApp do setor fica em CRM › Números.">
@@ -166,75 +171,83 @@ export function EscritorioTela() {
           </div>
         </Caixa>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Caixa>
-            <TituloBloco descricao="Padrão para quem não mudou as próprias preferências. Urgente vai a todos os canais e fura o silêncio; alta respeita o silêncio; normal vai para o resumo.">Notificações</TituloBloco>
-            <dl className="divide-border/70 flex flex-col divide-y">
-              <Propriedade rotulo="Resumo diário">
-                às <ValorEditavel rotulo="Hora do resumo diário" valor={e.resumoHora} config={{ tipo: 'hora' }} className="tabular-nums" onMudar={(v) => mudarE({ resumoHora: v })} />, com o que não foi urgente
-              </Propriedade>
-              <Propriedade rotulo="Silêncio">
-                <ValorEditavel rotulo="Silêncio de" valor={e.silencio.de} config={{ tipo: 'hora' }} className="tabular-nums" onMudar={(v) => mudarE({ silencio: { ...ultimo.current.e.silencio, de: v } })} /> às{' '}
-                <ValorEditavel rotulo="Silêncio até" valor={e.silencio.ate} config={{ tipo: 'hora' }} className="tabular-nums" onMudar={(v) => mudarE({ silencio: { ...ultimo.current.e.silencio, ate: v } })} />{' '}
-                <ValorEditavel
-                  rotulo="Silêncio nos fins de semana"
-                  valor={e.silencio.fimDeSemana ? 'sim' : 'nao'}
-                  config={{
-                    tipo: 'escolha',
-                    outra: false,
-                    opcoes: [
-                      { valor: 'sim', rotulo: 'e fins de semana' },
-                      { valor: 'nao', rotulo: 'só nos dias úteis' },
-                    ],
-                  }}
-                  onMudar={(v) => mudarE({ silencio: { ...ultimo.current.e.silencio, fimDeSemana: v === 'sim' } })}
-                />{' '}
-                (urgente fura o silêncio)
-              </Propriedade>
-            </dl>
-          </Caixa>
-          <Caixa>
-            <TituloBloco
-              acao={
-                e.modoBpo ? (
-                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => setModal('sub')}>
-                    <PlusIcon /> Subinquilino
-                  </Button>
-                ) : undefined
-              }
-              descricao="Para quem atende outras empresas com marca, clientes e administradores próprios."
-            >
-              Modo BPO
-            </TituloBloco>
-            <Interruptor ligado={e.modoBpo} onMudar={(v) => setE({ ...e, modoBpo: v })} rotulo="Permitir subinquilinos" detalhe="Cada um tem assinatura e tema próprios; a mãe só vê o que o subinquilino deixar." />
-            {e.modoBpo && (
-              <ListaComTeto
-                teto={5}
-                itens={subs}
-                chave={(s) => s.id}
-                titulo="Subinquilinos"
-                vazio={<p className="text-muted-foreground text-sm">Nenhum subinquilino ainda.</p>}
-                classeLista="flex flex-col gap-2"
-                render={(s) => (
-                  <div className="bg-sunken/60 flex items-center gap-3 rounded-md px-3 py-2 text-sm">
-                    <BuildingsIcon className="text-muted-foreground size-5" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block">{s.nome}</span>
-                      <span className="text-muted-foreground block text-xs">
-                        {s.cnpj} · {s.clientes} clientes · {s.visivelParaMae ? 'visível para a mãe' : 'privado'}
+        <DuasPilhas
+          esquerda={
+            <Caixa>
+              <TituloBloco descricao="Padrão para quem não mudou as próprias preferências. Urgente vai a todos os canais e fura o silêncio; alta respeita o silêncio; normal vai para o resumo.">Notificações</TituloBloco>
+              <dl className="divide-border/70 flex flex-col divide-y">
+                <Propriedade rotulo="Resumo diário">
+                  às <ValorEditavel rotulo="Hora do resumo diário" valor={e.resumoHora} config={{ tipo: 'hora' }} className="tabular-nums" onMudar={(v) => mudarE({ resumoHora: v })} />, com o que não foi urgente
+                </Propriedade>
+                <Propriedade rotulo="Silêncio">
+                  <ValorEditavel rotulo="Silêncio de" valor={e.silencio.de} config={{ tipo: 'hora' }} className="tabular-nums" onMudar={(v) => mudarE({ silencio: { ...ultimo.current.e.silencio, de: v } })} /> às{' '}
+                  <ValorEditavel rotulo="Silêncio até" valor={e.silencio.ate} config={{ tipo: 'hora' }} className="tabular-nums" onMudar={(v) => mudarE({ silencio: { ...ultimo.current.e.silencio, ate: v } })} />{' '}
+                  <ValorEditavel
+                    rotulo="Silêncio nos fins de semana"
+                    valor={e.silencio.fimDeSemana ? 'sim' : 'nao'}
+                    config={{
+                      tipo: 'escolha',
+                      outra: false,
+                      opcoes: [
+                        { valor: 'sim', rotulo: 'e fins de semana' },
+                        { valor: 'nao', rotulo: 'só nos dias úteis' },
+                      ],
+                    }}
+                    onMudar={(v) => mudarE({ silencio: { ...ultimo.current.e.silencio, fimDeSemana: v === 'sim' } })}
+                  />{' '}
+                  (urgente fura o silêncio)
+                </Propriedade>
+              </dl>
+            </Caixa>
+          }
+          direita={
+            <Caixa>
+              <TituloBloco
+                acao={
+                  e.modoBpo ? (
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => setModal('sub')}>
+                      <PlusIcon /> Subinquilino
+                    </Button>
+                  ) : undefined
+                }
+                descricao="Para quem atende outras empresas com marca, clientes e administradores próprios."
+              >
+                Modo BPO
+              </TituloBloco>
+              <Interruptor ligado={e.modoBpo} onMudar={(v) => setE({ ...e, modoBpo: v })} rotulo="Permitir subinquilinos" detalhe="Cada um tem assinatura e tema próprios; a mãe só vê o que o subinquilino deixar." />
+              {e.modoBpo && (
+                <ListaComTeto
+                  teto={5}
+                  itens={subs}
+                  chave={(s) => s.id}
+                  titulo="Subinquilinos"
+                  vazio={<p className="text-muted-foreground text-sm">Nenhum subinquilino ainda.</p>}
+                  classeLista="flex flex-col gap-2"
+                  render={(s) => (
+                    <div className="bg-sunken/60 flex items-center gap-3 rounded-md px-3 py-2 text-sm">
+                      <BuildingsIcon className="text-muted-foreground size-5" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block">{s.nome}</span>
+                        <span className="text-muted-foreground block text-xs">
+                          {s.cnpj} · {s.clientes} clientes · {s.visivelParaMae ? 'visível para a mãe' : 'privado'}
+                        </span>
                       </span>
-                    </span>
-                    <Badge variant="sucesso">{s.situacao}</Badge>
-                  </div>
-                )}
-              />
-            )}
-          </Caixa>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <CalendarioEscritorio />
-          <SetoresNaoAtendidos />
-        </div>
+                      <Badge variant="sucesso">{s.situacao}</Badge>
+                    </div>
+                  )}
+                />
+              )}
+            </Caixa>
+          }
+        />
+        <DuasPilhas
+          esquerda={
+            <CalendarioEscritorio />
+          }
+          direita={
+            <SetoresNaoAtendidos />
+          }
+        />
       </div>
 
       {modal === 'carteira' && (

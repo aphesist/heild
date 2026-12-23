@@ -341,8 +341,8 @@ function ListaArquivos({ itens, comCaminho, onAbrir, onPasta, teto = 40, titulo 
               </button>
             )}
             {con?.situacao === 'somente_leitura' && (
-              <span className="bg-sunken text-muted-foreground flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs">
-                <CloudIcon className="size-3.5" /> {con.nome}
+              <span title={con.nome} className="bg-sunken text-muted-foreground flex max-w-28 min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs sm:max-w-48">
+                <CloudIcon className="size-3.5 shrink-0" /> <span className="truncate">{con.nome}</span>
               </span>
             )}
             {d.s09?.semOrigem && <span className="bg-warning/15 hidden shrink-0 rounded-full px-2 py-0.5 text-xs sm:inline">origem a confirmar</span>}
