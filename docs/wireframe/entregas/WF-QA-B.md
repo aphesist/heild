@@ -31,6 +31,12 @@ Branch `wf-qa-b`, a partir do `wireframe`, com o `wf-qa-a` junto (seletor de hor
 - **Prova de data:** com o relógio do navegador em 15/06/2027, as 33 telas do grupo mostram o mesmo que em 18/11/2026 (texto, campos e barras). Registro novo guarda a hora real e aparece "hoje" (`noDiaDoRegistro`, em `financeiro/dominio.ts`). Rotas e teste em `app/scripts/lib/prova-de-data-bpo-fin.cjs`, para o `prova-de-data.cjs` da onda.
 - **CNPJ alfanumérico:** "Novo contratante", "Importar empresas", "Pôr empresa no BPO" e fornecedor usam `nucleo/cnpj.ts`. Os dígitos verificadores passam a ser conferidos na entrada; o cadastro antigo casa por `mesmoCnpj`. Fornecedor com CNPJ de três letras deixou de ser tomado por pessoa física.
 
+### Pedidos da coordenação depois da entrega
+
+- **Borda esmaecida da `ListaRolavel`:** vem da `AreaRolagem` (`lib/esmaecer-rolagem.ts` e `index.css`), que esmaece só o lado que tem mais conteúdo. A ficha "Lista com teto" do Lab mostra 0, 1, 8 (teto exato), 9 e 200 itens; o `qa-financeiro-bpo` confere todos em claro, em escuro e no toque. No fim da lista, o dedo passa a rolar a página.
+- **Botão apagado diz o que falta:** `Falta` (`financeiro/comum.tsx`) lista o que falta acima do botão; nos formulários longos o aviso fica junto do campo obrigatório. Campos que nasciam em vermelho (motivo, comprovante, dados do banco) agora mostram ajuda.
+- **Avisos flutuantes:** o `ui-lab-qa.cjs` espera os avisos pararem e, se dois aparecem sobrepostos, mede de novo. O cenário de 200 itens passou de 9 para 0.
+
 ## Arquivos compartilhados
 
 | Arquivo | O que mudou |
@@ -70,4 +76,4 @@ A mudança no `ui-lab-qa.cjs` aumenta o que ele enxerga em **todos** os grupos: 
 
 O `qa-financeiro-bpo.cjs` cobre: vazio explicado em todas as abas, escritório sem contratos, 200 itens com teto de página, trabalhos simulados que terminam uma vez só, edição no lugar gravada e recusada com motivo, celular, formulários que não acusam ao abrir e resposta do contato no WhatsApp.
 
-Em conferência: com o `wireframe` juntado (inclusive a WF-CRM), build e typecheck passam; a suíte inteira, os testes novos e as telas do grupo estão sendo repetidos. Os resultados da tabela são de antes desse merge.
+No código final, com o `wireframe` juntado (inclusive a WF-CRM), repeti: build, typecheck, os 18 roteiros (com o `s05b`), `qa-financeiro-bpo`, `qa-edicao`, a prova de data e as telas do grupo em claro, escuro, Horizonte, Membro e nos cenários de 1 item, 200 itens e texto sem espaço, todos com 0 achados. Os cenários de 0, 3 e 50 itens e o de texto longo, as outras fichas do Lab e o `qa-interface` são da rodada anterior ao merge.

@@ -214,7 +214,7 @@ Pastas `telas/financeiro` e `telas/bpo`. O que mudou em cada item da seção 3 e
 | Cenário 15 itens, texto longo, opcionais vazios | 190 | não medido | 0 |
 | Cenário 15 itens, texto sem espaço, valores extremos, escuro | 190 | não medido | 0 |
 | Cenário 50 itens | 190 | não medido | 0 |
-| Cenário 200 itens | 190 | não medido | 9 (avisos flutuantes medidos no meio da animação; a sobreposição dura até 0,65 s) |
+| Cenário 200 itens | 190 | não medido | 0 (os 9 da rodada anterior eram avisos medidos no meio da animação; a régua agora espera) |
 
 | `qa-interface.cjs`, mesmas rotas | 1440 | 1024 | 768 | 390 |
 | --- | --- | --- | --- | --- |
