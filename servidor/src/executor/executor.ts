@@ -27,6 +27,7 @@ import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
+import { decideCartao, protegerCartao } from './cartao.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
@@ -229,7 +230,7 @@ async function conferirConversaAnterior(tx: Tx, bs: BancoServidor, p: Pedido) {
 }
 
 /** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
-export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Aplicado> {
+export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInterno = false): Promise<Aplicado> {
   const esc = p.sessao.claims.escritorio_id
   await conferirConversaAnterior(tx, bs, p)
   const colunas = await colunasDe(tx)
@@ -247,6 +248,10 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Apl
     if (Number.isFinite(v)) r.versao = Math.max(r.versao ?? 0, v)
   }
   const eventos: Registro[] = []
+  // O banco também recusa mudar o estado do cartão fora da decisão (gatilho `cartao_so_pela_decisao`).
+  const comCartao = [...finais.values()].some((e) => e.tabela === 'cartao_aprovacao')
+  const decide = p.comando.tipo === 'operacao' && decideCartao(p.comando.operacao)
+  if (comCartao) await tx`select set_config('heild.cartao', ${decide || cartaoInterno ? 'decisao' : 'fechado'}, true)`
   for (const { tabela, id, linha } of finais.values()) {
     const antes = bs.antes(tabela, id)
     if (tabela === 'evento') {
@@ -258,12 +263,14 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Apl
     if (!cols) throw new ErroApi('TABELA_SEM_REGRA', { campo: tabela })
     if (!linha) {
       if (!antes) continue
+      if (tabela === 'cartao_aprovacao') throw new ErroApi('IMUTAVEL', { campo: `cartao_aprovacao.${id}`, mensagem: 'O cartão de aprovação não se apaga.' })
       const apagadas = await tx`delete from ${tx(tabela)} where escritorio_id = ${esc} and id = ${id} and versao_linha = ${(antes as unknown as { versao_linha: number }).versao_linha} returning id`
       if (!apagadas.length) throw new ErroApi('VERSAO_DESATUALIZADA', { campo: `${tabela}.${id}`, detalhes: { tabela, id } })
       await tx`insert into remocao (escritorio_id, tabela, id) values (${esc}, ${tabela}, ${id})`
       ;(r.removidas[tabela] ??= []).push(id)
       continue
     }
+    if (tabela === 'cartao_aprovacao') protegerCartao(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>, { ctx: p.sessao.ctx, decide, interno: cartaoInterno })
     const pronta = prepararLinha(tx, tabela, linha, cols, esc)
     if (!antes) {
       const [nova] = await tx`insert into ${tx(tabela)} ${tx(pronta.valores, pronta.colunas)} returning *`
@@ -276,6 +283,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<Apl
       anotar(tabela, paraJson(nova))
     }
   }
+  if (comCartao) await tx`select set_config('heild.cartao', '', true)`
   // Jobs pedidos pelo efeito: na mesma transação (encaixe da B2; ver jobs.ts).
   await enfileirarNaTransacao(tx, bs.jobs)
   if (eventos.length) {
@@ -355,7 +363,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   if (!cartao) throw new ErroApi('ERRO_INTERNO')
   // O evento do cartão registra que a ferramenta ficou aguardando aprovação.
   for (const esc2 of bs.escritas) if (esc2.tabela === 'evento' && esc2.linha) Object.assign(esc2.linha, { resultado: 'aguardando_aprovacao', ferramenta: e.ferramenta })
-  const aplicado = await aplicar(tx, bs, p)
+  const aplicado = await aplicar(tx, bs, p, true)
   const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: comoAContaVe(p, aplicado.linhas), eventos: aplicado.eventos, evento_id: aplicado.eventos.at(-1) ?? null }
   if (p.chave) await tx`update idempotencia set status_http = 202, resposta = ${tx.json(corpo as never)} where escritorio_id = ${esc} and chave = ${p.chave}`
   return { status: 202, corpo }

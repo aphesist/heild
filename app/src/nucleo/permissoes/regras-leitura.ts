@@ -61,7 +61,7 @@ export const REGRAS_DE_LEITURA: Record<NomeTabela, RegraDeLeitura> = {
   assinatura: r('equipe', 'geral'),
   setor: r('equipe', 'geral'),
   usuario: r('equipe', 'geral'), // para o cliente, só nome e papel (`projetarLinha`)
-  integrante: r('equipe', 'geral'),
+  integrante: r('equipe'), // as instruções do integrante são internas
   vinculo_setor: r('equipe'),
   excecao_tela: r('equipe'),
   carteira_cliente: r('equipe'),

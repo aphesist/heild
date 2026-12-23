@@ -155,7 +155,13 @@ describe('o que o cartão não deixa passar', () => {
 
   it('comando adulterado depois do cartão (hash não confere): não executa', async () => {
     const id = await pedir('Mensagem original do cartão.')
-    await banco()`update cartao_aprovacao set argumentos = jsonb_set(argumentos, '{comando,argumentos,0,corpo}', '"Mensagem trocada por fora."') where escritorio_id = 'esc-andrade' and id = ${id}`
+    const trocar = (tx: ReturnType<typeof banco>) => tx`update cartao_aprovacao set argumentos = jsonb_set(argumentos, '{comando,argumentos,0,corpo}', '"Mensagem trocada por fora."') where escritorio_id = 'esc-andrade' and id = ${id}`
+    await expect(trocar(banco()), 'o banco já recusa').rejects.toThrow(/guarda uma ação/)
+    // Nem com o gatilho desligado: o executor confere o hash.
+    await banco().begin(async (tx) => {
+      await tx`set local session_replication_role = replica`
+      await trocar(tx as unknown as ReturnType<typeof banco>)
+    })
     const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado' })
     expect(r.status).toBe(422)
     expect(r.corpo.mensagem).toMatch(/hash/)

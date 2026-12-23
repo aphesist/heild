@@ -201,7 +201,8 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
 /** Linhas do cliente que ele não recebe: o trabalho interno do escritório sobre ele. */
 const SO_DO_CLIENTE: Partial<Record<NomeTabela, (l: Linha) => boolean>> = {
   // Só o que ele pediu e o que o escritório espera dele (06, 4.1 e 4.3).
-  tarefa: (l) => l.origem === 'pedido_cliente' || l.status === 'aguardando_cliente' || (!!l.aguardando_detalhe && l.status !== 'concluida' && l.status !== 'cancelada'),
+  // `orgao` no detalhe é protocolo de um órgão, não pendência dele.
+  tarefa: (l) => l.origem === 'pedido_cliente' || l.status === 'aguardando_cliente' || (!!l.aguardando_detalhe && !(l.aguardando_detalhe as { orgao?: unknown }).orgao && l.status !== 'concluida' && l.status !== 'cancelada'),
   bpo_item_fila: (l) => l.visibilidade === 'compartilhada',
   // O aviso à equipe sobre o cliente não é aviso ao cliente.
   notificacao: (l) => l.destinatario_tipo === 'pessoa',
@@ -210,7 +211,7 @@ const BASE = ['id', 'escritorio_id', 'cliente_id', 'criado_em', 'atualizado_em',
 /** Tabelas em que o cliente recebe só estes campos. */
 const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, string[]>> = {
   usuario: ['id', 'escritorio_id', 'nome', 'papel', 'situacao', 'criado_em', 'atualizado_em', 'versao_linha'],
-  tarefa: [...BASE, 'setor_id', 'titulo', 'origem', 'status', 'status_desde', 'competencia', 'prazo_interno', 'prazo_legal', 'aguardando_detalhe', 'conversa_id'],
+  tarefa: [...BASE, 'setor_id', 'atividade_id', 'titulo', 'origem', 'status', 'status_desde', 'competencia', 'prazo_interno', 'prazo_legal', 'aguardando_detalhe', 'conversa_id'],
   conversa: [...BASE, 'setor_id', 'pessoa_id', 'status', 'canal_resposta_atual', 'ultima_mensagem_em'],
 }
 /** Campos internos nas outras tabelas do cliente: régua de cobrança, custo e anotação do escritório. */
@@ -219,6 +220,9 @@ const INTERNOS: Partial<Record<NomeTabela, string[]>> = {
   contrato_honorarios: ['indicado_por', 'faixa_estourada'],
   versao_perfil: ['motivo_versao'],
   bpo_perfil: ['horas_mes'],
+  nota_servico_escritorio: ['motivo'],
+  documento: ['caminho', 'backend_id'],
+  escritorio: ['configuracao'],
 }
 
 /**

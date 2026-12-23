@@ -1,4 +1,4 @@
-import { autorizar, camposEditaveis, canonizar, ENTIDADES_F1, recusaDaLinha, REGRAS_DE_ESCRITA, ErroPermissao, ErroRegra, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
+import { autorizar, camposEditaveis, canonizar, ENTIDADES_F1, recusaDaLinha, REGRAS_DE_ESCRITA, ErroPermissao, ErroRegra, idDoAtor, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
 import { PrecisaCarregar, type BancoServidor } from './banco-servidor.ts'
 import { ErroApi } from './erro.ts'
 import { repositorioDaTabela } from './operacoes.ts'
@@ -85,6 +85,9 @@ export function aplicarLinhas(bs: BancoServidor, ctx: Contexto, c: ComandoLinhas
       if (x.tabela === 'evento' || r.exclusao === 'proibida') throw new ErroRegra(r.motivoExclusaoProibida ?? 'Isso não se apaga (Fundações R7). Arquive ou cancele com motivo.', 'EXCLUSAO_PROIBIDA')
       const antes = tx.obter(x.tabela as NomeTabela, x.id) as Registro | undefined
       if (!antes) continue
+      // O aviso é o registro do que a pessoa soube: ninguém apaga o de outra, nem o de sistema (segurança).
+      const aviso = antes as unknown as { destinatario_ids?: string[]; categoria?: string }
+      if (x.tabela === 'notificacao' && (aviso.categoria === 'sistema' || aviso.destinatario_ids?.length !== 1 || aviso.destinatario_ids[0] !== idDoAtor(ctx.ator))) throw new ErroPermissao('notificacao.ler', 'O aviso é de outra pessoa, de várias ou do sistema: não se apaga.')
       const ferramenta = r.ferramentas.excluir ?? r.ferramentas.atualizar
       autorizarCom(ferramenta, antes, r.alvo?.(antes as never) ?? {})
       tx.remover(x.tabela as NomeTabela, x.id)

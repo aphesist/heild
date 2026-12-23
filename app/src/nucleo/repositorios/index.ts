@@ -128,13 +128,22 @@ export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
 
 /* ---------- Notificação: publicar e marcar lida ---------- */
 
+/** No servidor, o aviso é lido só por quem está na sessão e só quando é dele. */
+function conferirLeitor(usuarioId: Id, avisos: (Notificacao | undefined)[]) {
+  if (!noServidor()) return
+  const eu = idDoAtor(contextoAtual().ator)
+  if (usuarioId !== eu || avisos.some((n) => n && n.destinatario_ids.length && !n.destinatario_ids.includes(eu))) throw new ErroPermissao('notificacao.ler', 'O aviso é de outra pessoa: só ela o marca como lido.')
+}
+
 export class RepositorioNotificacoes extends Repositorio<'notificacao'> {
   ler(id: Id, usuarioId: Id) {
     const n = this.obter(id)
+    conferirLeitor(usuarioId, [n])
     if (!n || n.lida_por.includes(usuarioId)) return
     this.atualizar(id, { lida_por: [...n.lida_por, usuarioId] }, { ferramenta: 'notificacao.ler', texto: '' })
   }
   lerTodas(usuarioId: Id, ids: Id[]) {
+    conferirLeitor(usuarioId, ids.map((id) => this.obter(id)))
     const alvo = ids.map((id) => this.obter(id)).filter((n): n is Notificacao => !!n && !n.lida_por.includes(usuarioId))
     if (!alvo.length) return
     bancoAtual().transacao((tx) => alvo.forEach((n) => tx.gravar('notificacao', { ...n, lida_por: [...n.lida_por, usuarioId], atualizado_em: agora() })))
