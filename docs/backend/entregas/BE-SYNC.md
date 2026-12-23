@@ -600,23 +600,25 @@ A coordenação conferiu o HEILD-BACKEND em 23/12: nenhum repetido.
 
 ### Resultado dos testes
 
-Contra o Postgres local, na terceira leva, depois de juntar o #65 (commit 40a5a031; dali em diante só mudou este documento):
+Contra o Postgres local, depois de juntar o #83 e os dois commits do Timesheet (948a364f e 3472f8f0). A rodada foi sobre o 78bdef20. Dali em diante só mudaram dois roteiros de tela e este documento:
 
 | Conjunto | Resultado |
 | --- | --- |
-| Tela, modo `api` | 18 de 20 scripts inteiros, 902 checagens; 6 falhas, todas no `s06` e no `s06b` |
-| Tela, modo local | 17 de 17 scripts, 812 checagens, 0 falhas |
+| Tela, modo `api` | 21 de 21 scripts, 938 checagens |
+| Tela, modo local | 17 de 17 scripts, 815 checagens |
 | `qa-edicao.cjs` | 198 casos, 0 falhas |
-| Servidor | 507 passaram, 2 pulados (precisam da nuvem) |
-| B2 / B3 | 58 / 79 |
+| Servidor | 589 passaram, 2 pulados (precisam da nuvem) |
+| B2 / B3 | 59 / 79 |
 | MCP aberto (`test:mcp`) | 170 |
 | Cofre, conectores e notas (`test:e4a`) | 82, 89 e 116 |
 | Agente local (`test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`test:abertos`) | 80 |
 
-Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 72 (local 76), s06b 22 (local 24), s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, e só no `api`: `api-tela-ligada` 73, `identidade-da-sessao` 17 e `api-simulacao` 5. Typecheck, lint da raiz, `contratos:conferir` e `conferir:escrita` limpos. O lint de `app/` não tem erro e mantém os avisos que já tinha.
+Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80 (local 79), s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, e só no `api`: `api-tela-ligada` 73, `fila-da-tela` 26, `identidade-da-sessao` 17 e `api-simulacao` 5. Typecheck, lint da raiz, `contratos:conferir` e `conferir:escrita` limpos. O lint de `app/` não tem erro e mantém os avisos que já tinha.
 
-**As falhas do Timesheet no modo `api`** vêm do #66, que passou a conferir a hora no servidor, e as telas só se ligam a ele no #83. São 4 no `s06` e 2 no `s06b`: o servidor recusa a hora já confirmada e o mês fechado. **O teste do Timesheet que depende da hora do dia** (`timesheet-derivacao`) falha no almoço de São Paulo. A BE-E7A conserta em PR próprio.
+**Uma checagem caiu na rodada inteira, por defeito do roteiro.** Em `api-tela-ligada`, o caso do token vencido procurava a pausa da extensão no formato de antes do #83 e nunca simulava o 401. Corrigido, o script passou inteiro 3 vezes em 3. O total acima já conta essa checagem.
+
+**Repetições no modo `api`:** fumaça 10 em 10. Os três que caíram uma vez na máquina carregada da coordenação, `s05-crm-interna`, `s09-arquivos-config` e `identidade-da-sessao`, passaram 4 em 4 cada um, com três faixas ao mesmo tempo. A queda do `s05` tem causa conhecida e consertada (a foto antiga por cima da tela). As outras duas não se repetiram aqui, e a causa delas não foi achada. O `identidade-da-sessao` agora diz qual escrita saiu em nome de outra conta.
 
 ### Fora de `app/`
 
