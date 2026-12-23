@@ -463,3 +463,29 @@ export async function limparTimesheet(tx: Tx, agora = Date.now()) {
     where situacao in ('pendente', 'marcado') and expira_em < ${new Date(agora).toISOString()} returning 1`
   return { pulsos: pulsos.length, codigos: codigos.length, expirados: vencidos.length }
 }
+
+/* ---------- busca de clientes (o destino do arquivo baixado) ---------- */
+
+export const MAX_CLIENTES_NA_BUSCA = 10
+
+const semAcento = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/**
+ * Os clientes da pessoa (carteira aplicada) por trecho do nome, sem diferença de acento, ou pelo
+ * começo do CNPJ (a raiz, 8 posições, ou mais). Só o CNPJ volta como documento: CPF não sai.
+ */
+export async function buscarClientes(tx: Tx, ctx: Contexto, busca: string) {
+  const nome = semAcento(busca.trim())
+  const prefixo = busca.replace(/[./\s-]/g, '').toUpperCase()
+  const porCnpj = /^[0-9A-Z]{8,14}$/.test(prefixo) && /\d/.test(prefixo)
+  const todos = await tx`select id, nome, documento from cliente where fundido_em is null and arquivado_em is null order by nome, id`
+  const achados: { id: string; nome: string; documento: string | null }[] = []
+  for (const c of todos) {
+    const cnpj = normalizarCnpj(String(c.documento))
+    if (!semAcento(String(c.nome)).includes(nome) && !(porCnpj && cnpj?.startsWith(prefixo))) continue
+    if (!podeVerCliente(ctx, String(c.id))) continue
+    achados.push({ id: String(c.id), nome: String(c.nome), documento: cnpj ? String(c.documento) : null })
+    if (achados.length > MAX_CLIENTES_NA_BUSCA) break
+  }
+  return { linhas: achados.slice(0, MAX_CLIENTES_NA_BUSCA), tem_mais: achados.length > MAX_CLIENTES_NA_BUSCA }
+}

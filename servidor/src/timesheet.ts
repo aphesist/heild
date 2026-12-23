@@ -147,9 +147,11 @@ function exigirVersao(v: unknown) {
  * O que o token de dispositivo pode chamar (EXTENSAO.md, 3.2): nada além disto. As duas de
  * `documento.*` são da captura de downloads; a rota delas (BE-E2) chama `sessaoDaExtensao`.
  */
-const DA_EXTENSAO = new Set(['extensao.pulso', 'extensao.configuracao', 'extensao.pausar', 'extensao.revogar', 'extensao.desvincular', 'timesheet.contexto_atual', 'documento.preparar_envio', 'documento.registrar'])
+const DA_EXTENSAO = new Set(['extensao.pulso', 'extensao.configuracao', 'extensao.pausar', 'extensao.revogar', 'extensao.desvincular', 'timesheet.contexto_atual', 'extensao.clientes', 'documento.preparar_envio', 'documento.registrar'])
 /** Pulso: 2 chamadas por minuto por dispositivo (o que ficou no buffer vai numa só). */
 const LIMITE_PULSO = { porMinuto: Number(process.env.HEILD_LIMITE_PULSO ?? 2) }
+/** A busca de clientes pela extensão é para escolher um destino, não para baixar a carteira. */
+const LIMITE_CLIENTES = { porMinuto: Number(process.env.HEILD_LIMITE_CLIENTES_EXTENSAO ?? 10) }
 const LIMITE_RENOVACAO_POR_ENDERECO = { porMinuto: Number(process.env.HEILD_LIMITE_RENOVACAO_IP ?? 600) }
 
 export interface Ligacoes {
@@ -190,7 +192,11 @@ export async function sessaoDaExtensao(sql: Sql, req: FastifyRequest, nome: stri
     if (!DA_EXTENSAO.has(nome)) throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'O token da extensão não vale para esta ferramenta.' })
     // As de outras trilhas não levam a versão no corpo: a mínima é conferida aqui, pelo cabeçalho.
     if (nome.startsWith('documento.')) exigirVersao(req.headers['x-heild-extensao-versao'])
-    const espera = consumir(`dsp:${d.dispositivo_id}`, { porMinuto: 30 }) ?? (nome === 'extensao.pulso' ? consumir(`pulso:${d.dispositivo_id}`, LIMITE_PULSO) : null)
+    const espera =
+      consumir(`dsp:${d.dispositivo_id}`, { porMinuto: 30 }) ??
+      (nome === 'extensao.pulso' ? consumir(`pulso:${d.dispositivo_id}`, LIMITE_PULSO) : null) ??
+      // Por pessoa: vários dispositivos não somam consultas.
+      (nome === 'extensao.clientes' ? consumir(`clientes:${d.escritorio_id}:${d.usuario_id}`, LIMITE_CLIENTES) : null)
     if (espera) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: espera } })
     // Revogado vale na chamada seguinte, mesmo com o token de acesso no prazo. Desvincular é a
     // exceção: repetir depois de revogado responde ok.
@@ -199,7 +205,8 @@ export async function sessaoDaExtensao(sql: Sql, req: FastifyRequest, nome: stri
     if (!linha) throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'O dispositivo foi revogado: vincule a extensão de novo.' })
     // O segundo fator foi passado por quem gerou o código de vínculo.
     const s = await abrirSessao(sql, { sub: d.usuario_id, escritorio_id: d.escritorio_id, tipo: 'equipe', sid: `disp:${d.dispositivo_id}`, aal: 'aal2' })
-    if (nome.startsWith('documento.')) await exigirCaptura(sql, d)
+    // A busca de clientes só existe para a captura: passa pelas mesmas travas.
+    if (nome.startsWith('documento.') || nome === 'extensao.clientes') await exigirCaptura(sql, d)
     // O que nasce do dispositivo é marcado como da extensão (EXTENSAO.md, 4).
     return { s: { ...s, ctx: { ...s.ctx, origem: 'extensao' } }, dispositivo: d }
 }

@@ -29,11 +29,13 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 | `HEILD_EXTENSAO_MINIMA` | Versão mínima aceita da extensão | `0.1.0` |
 | `HEILD_TIMESHEET_MS` | Intervalo do relógio da derivação; `0` desliga | `60000` |
 | `HEILD_LIMITE_PULSO` | Chamadas de pulso por minuto por dispositivo | `2` |
+| `HEILD_LIMITE_CLIENTES_EXTENSAO` | Buscas de cliente pela extensão por minuto, por pessoa | `10` |
+| `HEILD_LIMITE_RENOVACAO_IP` | Teto de renovações por minuto por endereço (o limite justo é por token) | `600` |
 
 ## Como testar
 
 ```bash
-npm test                              # servidor (232 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
+npm test                              # servidor (233 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
 npm run test:b2                       # motor de procedimentos (38 passam)
 npm run test:b3                       # integrantes (78 passam)
 npm run typecheck && npm run lint
@@ -126,9 +128,14 @@ A jornada e o almoço são os do escritório (`configuracao.timesheet`): o model
 | B6 | O gatilho de competência fechada cobre `DELETE` | apagar em mês fechado |
 | B7 | Pulso atrasado do período pausado é descartado depois de retomar | pausa e retomada |
 | Extensão | Portais com `dominios`; inscrição que é CPF válido é recusada (`invalido`); o lote já diz quantos foram descartados e por quê (`descartados` e `itens`) | domínios e CPF |
+| Busca de clientes | `extensao.clientes` (ver abaixo) | travas da captura, carteira, teto e limite |
 | Decisão do dono (proposta) | A pessoa corrige a própria sessão enquanto o mês está aberto; depois de contestação recusada, só o Gestor | recusa |
 
 A corrida do fechamento passou a usar a trava que o gatilho toma; o teste do índice usa `EXPLAIN`.
+
+### `extensao.clientes` (proposta de formato)
+
+Para a pessoa escolher o destino de um arquivo quando a tarefa aberta não basta. `POST /v1/ferramentas/extensao.clientes`, **só com o token do dispositivo**, corpo `{versao_extensao, busca}` (3 a 80 caracteres): trecho do nome, sem diferença de acento, ou a raiz do CNPJ (8 posições) em diante. Responde `{linhas: [{id, nome, documento}], tem_mais}`, no máximo 10, sem cursor (refina-se a busca); `documento` só vem quando é CNPJ. Passa pelas travas de `documento.*` (captura ligada, ciência vigente, sem pausa; senão 403 `NEGADO`), recorta pela carteira da pessoa, limita a 10 consultas por minuto por pessoa e anota a leitura. A extensão ainda não a chama.
 
 ## O que o adaptador `api` da tela precisa chamar
 

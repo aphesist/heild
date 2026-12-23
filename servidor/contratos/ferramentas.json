@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "eca4bb05164c88fc",
+  "catalogo_hash": "42bca1bed3d06398",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -3406,6 +3406,45 @@
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "extensao_clientes",
+      "nome": "extensao.clientes",
+      "description": "A extensão procura um cliente da carteira da pessoa para guardar um arquivo baixado (só com o token do dispositivo e a captura valendo).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "versao_extensao": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "busca": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "busca"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
     },
     {
       "name": "extensao_configuracao",

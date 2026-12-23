@@ -1,7 +1,7 @@
 import { autorizar, DataEsquema, ErroPermissao, ErroRegra, IdEsquema as Id, SetorEsquema, CompetenciaEsquema, type Contexto } from '@heild/dominio'
 import { z } from 'zod'
 import type { Tx } from './base.ts'
-import { configuracaoDaExtensao, contextoAtualDaPessoa, receberPulsos, receberSinal, type Dispositivo, type PulsoExtensao } from './extensao.ts'
+import { buscarClientes, configuracaoDaExtensao, contextoAtualDaPessoa, receberPulsos, receberSinal, type Dispositivo, type PulsoExtensao } from './extensao.ts'
 import { exportar, relatorioCobertura, relatorioIntegrantes, relatorioRentabilidade } from './relatorios.ts'
 
 /**
@@ -166,6 +166,20 @@ export const ferramentasDiretas: FerramentaDireta[] = [
     executar: async (tx, s) => {
       exigir(s, 'timesheet.listar_sessoes', 'ler')
       return contextoAtualDaPessoa(tx, s.ctx, pessoa(s))
+    },
+  }),
+  d({
+    nome: 'extensao.clientes',
+    tipo: 'leitura',
+    descricao_modelo: 'A extensão procura um cliente da carteira da pessoa para guardar um arquivo baixado (só com o token do dispositivo e a captura valendo).',
+    autorizar_com: 'extensao.pulso',
+    exposta_mcp: false,
+    tabela: 'cliente',
+    entrada: z.object({ versao_extensao: z.string().max(20).optional(), busca: z.string().trim().min(3, 'Escreva ao menos 3 caracteres.').max(80) }).strict(),
+    executar: async (tx, s, e) => {
+      exigir(s, 'extensao.pulso')
+      if (!s.dispositivo) throw new ErroPermissao('extensao.clientes', 'A busca é da extensão, com o token do dispositivo.')
+      return buscarClientes(tx, s.ctx, e.busca)
     },
   }),
   d({

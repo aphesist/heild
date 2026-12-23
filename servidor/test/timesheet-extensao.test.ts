@@ -292,6 +292,68 @@ describe('vínculo e pulso', () => {
   })
 })
 
+describe('busca de clientes pela extensão', () => {
+  it('só com a captura valendo, dentro da carteira, por nome sem acento ou raiz do CNPJ, com teto e sem CPF', async () => {
+    const adm = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
+    const d = await vincular(rafael)
+    const buscar = (busca: string, token = d.token) => chamar('/v1/ferramentas/extensao.clientes', { versao_extensao: '1.0.0', busca }, token)
+    await ferramenta(app, adm, 'timesheet.configurar', { captura_downloads: false })
+    expect((await buscar('padaria')).status).toBe(403)
+    await ferramenta(app, adm, 'timesheet.configurar', { captura_downloads: true })
+    await ferramenta(app, rafael, 'extensao.captura.consentir', { termo_versao: '1', aceita: true })
+    try {
+      const [c1] = await banco()`select nome, documento from cliente where escritorio_id = ${ESC} and id = 'c1'`
+      await banco()`update cliente set nome = 'Padaria São João' where escritorio_id = ${ESC} and id = 'c1'`
+      try {
+        const porNome = await buscar('sao joao')
+        expect(porNome.status, JSON.stringify(porNome.corpo)).toBe(200)
+        expect(porNome.corpo.dados.linhas).toEqual([{ id: 'c1', nome: 'Padaria São João', documento: c1.documento }])
+        const porRaiz = await buscar(String(c1.documento).replace(/[./\s-]/g, '').slice(0, 8))
+        expect(porRaiz.corpo.dados.linhas.map((l: { id: string }) => l.id)).toContain('c1')
+      } finally {
+        await banco()`update cliente set nome = ${c1.nome} where escritorio_id = ${ESC} and id = 'c1'`
+      }
+      expect((await buscar('ab')).status).toBe(400)
+      // Com a sessão da pessoa não vale: a tela tem a lista de clientes dela.
+      expect((await buscar('padaria', rafael)).status).toBe(403)
+
+      // Teto de 10 e aviso de que há mais; documento que não é CNPJ não volta.
+      await banco()`insert into cliente select (jsonb_populate_record(null::cliente, to_jsonb(c) || jsonb_build_object('id', 'cb-' || g, 'codigo', 'CB' || g, 'nome', 'Zzbusca ' || lpad(g::text, 2, '0'), 'documento', '529982247' || lpad(g::text, 2, '0')))).*
+        from cliente c, generate_series(1, 12) g where c.escritorio_id = ${ESC} and c.id = 'c1'`
+      try {
+        const muitos = await buscar('zzbusca')
+        expect([muitos.corpo.dados.linhas.length, muitos.corpo.dados.tem_mais]).toEqual([10, true])
+        expect([...new Set(muitos.corpo.dados.linhas.map((l: { documento: unknown }) => l.documento))]).toEqual([null])
+        await banco()`update escritorio set carteira_ligada = true where id = ${ESC}`
+        await banco()`delete from carteira_cliente where escritorio_id = ${ESC} and usuario_id = 'u7'`
+        await banco()`insert into carteira_cliente (escritorio_id, usuario_id, cliente_id) values (${ESC}, 'u7', 'cb-3')`
+        invalidarEscritorio(ESC)
+        try {
+          expect((await buscar('zzbusca')).corpo.dados).toEqual({ linhas: [{ id: 'cb-3', nome: 'Zzbusca 03', documento: null }], tem_mais: false })
+        } finally {
+          await banco()`delete from carteira_cliente where escritorio_id = ${ESC} and usuario_id = 'u7'`
+          await banco()`update escritorio set carteira_ligada = false where id = ${ESC}`
+          invalidarEscritorio(ESC)
+        }
+      } finally {
+        // Cliente não se apaga (Fundações R7): aqui é limpeza de dado de teste, sem os gatilhos.
+        await banco().begin(async (tx) => {
+          await tx`set local session_replication_role = replica`
+          await tx`delete from cliente where escritorio_id = ${ESC} and id like 'cb-%'`
+        })
+      }
+
+      // O limite é por pessoa: outro dispositivo não dá consultas novas.
+      let ultimo = 0
+      for (let i = 0; i < 12; i++) ultimo = (await buscar('padaria')).status
+      expect(ultimo).toBe(429)
+      expect((await buscar('padaria', (await vincular(rafael)).token)).status).toBe(429)
+    } finally {
+      await ferramenta(app, adm, 'timesheet.configurar', { captura_downloads: false })
+    }
+  })
+})
+
 describe('giro do token de renovação', () => {
   const renovar = (renovacao: string, url = '/v1/ferramentas/extensao.renovar') => chamar(url, { renovacao, versao_extensao: '1.0.0' })
   const hash = (t: string) => createHash('sha256').update(t).digest('hex')
