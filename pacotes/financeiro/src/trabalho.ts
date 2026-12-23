@@ -466,8 +466,11 @@ async function desfazerRecebimento(b: Base, tx: Tx, esc: string, o: { antes: L |
   const fica = antes.origem !== 'webhook' || !!antes.lancamento_id || antes.situacao === 'estornado'
   const extras = { ...(antes.extras ?? {}), em_dinheiro: undefined, id_desfeito: antes.id_externo }
   let corpo: string
+  let voltou = true
+  // "São dois", dito sobre a marca, pôs a origem de outras baixas em `fora`. Sem ela, não se sabe por onde entraram. Se o extrato mostrou este dinheiro, a resposta continua valendo.
+  if (antes.origem !== 'webhook' || !antes.lancamento_id) await soltarOrigens(tx, antes)
   if (fica) {
-    await voltarAoQueEra(b, tx, esc, antes, extras)
+    voltou = await voltarAoQueEra(b, tx, esc, antes, extras)
     corpo = antes.situacao === 'estornado' ? `${nome}: desmarcaram no painel do provedor o recebimento em dinheiro de ${valor}, que já estava estornado aqui.` : `${nome}: desmarcaram no painel do provedor o recebimento em dinheiro de ${valor}. ${antes.lancamento_id ? 'O extrato mostra este dinheiro' : 'A baixa manual tem o comprovante dela'}, e ela continua valendo. Se o dinheiro não entrou, estorne a baixa.`
   } else {
     const [f] = await tx`select public.mes_financeiro_fechado(${esc}, ${antes.competencia_caixa}) as fechado`
@@ -478,25 +481,54 @@ async function desfazerRecebimento(b: Base, tx: Tx, esc: string, o: { antes: L |
   }
   if (m) await reviver(b, tx, esc, m.id)
   if (o.boleto) corpo = `${nome}: havia aqui um recebimento em dinheiro de ${valor}, marcado no painel do provedor, e o provedor avisou que o boleto foi ${o.boleto === 'pago' ? 'pago' : 'pago e devolvido'}. ${fica ? 'O que já estava registrado continua, sem a ligação com o provedor.' : 'A marca saiu, e vale o boleto.'}`
+  if (!voltou) corpo += ' O valor da baixa tinha mudado com a marca, e não deu para voltar ao de antes: o mês fechou, ou o crédito dela já foi usado. Confira.'
   await avisar(tx, esc, { id: `fin-${o.boleto ? 'marca' : 'desfeito'}-${antes.id}`, cliente_id: antes.cliente_id ?? m?.cliente_id ?? null, titulo: o.boleto ? 'O boleto marcado em dinheiro foi pago' : 'Recebimento em dinheiro desfeito no provedor', corpo, acao: { modulo: 'financeiro', recebimento_id: antes.id } })
   await evento(b, tx, esc, { nome: 'recebimento.desfazer', ferramenta: 'cobranca.ajustar', cliente_id: antes.cliente_id ?? null, resultado_ref: antes.id, texto: `${nome}: ${o.boleto ? 'o boleto foi pago, e saiu a marca' : 'o provedor desfez o recebimento'} em dinheiro de ${valor}${fica ? ', e o registro daqui continua' : ''}`, argumentos_resumo: { valor_centavos: deReais(antes.valor), continua: fica } })
   return { resultado: fica ? 'recebimento desfeito: o registro continua, sem o id' : 'recebimento desfeito', continua: fica }
 }
 /** A baixa que uma pessoa juntou à marca volta ao valor e à origem que ela tinha escrito, se o mês e o que sobrou dela ainda deixam. */
-async function voltarAoQueEra(b: Base, tx: Tx, esc: string, r: L, extras: L) {
+async function voltarAoQueEra(b: Base, tx: Tx, esc: string, r: L, extras: L): Promise<boolean> {
   const era: L = comoEra<L>({ ...r, extras })
   const [f] = await tx`select public.mes_financeiro_fechado(${esc}, ${r.competencia_caixa}) as fechado`
   const refazer = r.situacao === 'confirmado' && deReais(era.valor) !== deReais(r.valor) && !f?.fechado && !(await tx`select 1 from recebimento where parte_de = ${r.id} and arquivado_em is null and situacao <> 'nao_localizado' limit 1`).length
-  if (!refazer) return void (await mudar(tx, 'recebimento', r.id, { ...SEM_PROVEDOR, entrou_por: era.entrou_por, extras: era.extras }))
+  if (!refazer) {
+    const mudou = deReais(era.valor) !== deReais(r.valor)
+    // Já devolvida quando se respondeu: volta ao valor dela, e o crédito que a resposta criou sai.
+    const devolvida = mudou && r.situacao === 'estornado' && era.situacao === 'estornado' && !f?.fechado ? await semOCreditoDaResposta(tx, r) : false
+    await mudar(tx, 'recebimento', r.id, { ...SEM_PROVEDOR, entrou_por: era.entrou_por, extras: era.extras, ...(devolvida ? { valor: era.valor, tarifa: era.tarifa, valor_estornado: era.valor_estornado } : {}) })
+    return !mudou || devolvida
+  }
   const [pol] = await tx`select juros_mes, multa, nfse from politica_financeira where arquivado_em is null limit 1`
   const { alvo } = await derrubar(tx, r, encargosDe(pol), 'A marca em dinheiro foi desfeita no provedor', 'refeito')
   const solto = { ...SEM_PROVEDOR, valor: era.valor, tarifa: era.tarifa, entrou_por: era.entrou_por, situacao: 'nao_localizado', cobranca_id: null, sugestao_cobranca_id: alvo?.id ?? null, excedente: 0, parcela_id: null, extras: { ...era.extras, alocacao: undefined, encargos_centavos: undefined } }
   await mudar(tx, 'recebimento', r.id, solto)
   const c = alvo ? await travar(tx, alvo.id) : null
   const plano = c && aceitaPagamento(c as { situacao: string }) ? planejarBaixa({ parcelas: c.parcelas, parcela_id: era.parcela_id, acordo: c.acordo, valor: deReais(era.valor), pago_em: dia(r.pago_em), politica: encargosDe(pol), encargos_da_via: 0 }) : null
-  if (!plano || !c) return
+  if (!plano || !c) return true
   await mudar(tx, 'recebimento', r.id, recebimentoUsado(solto, c.id, plano))
   await aplicarNaCobranca(b, tx, esc, c, plano, { pago_em: r.pago_em, texto: `Desfeita a marca em dinheiro no provedor: a baixa volta a ${emReais(deReais(era.valor))}`, nfse: pol?.nfse })
+  return true
+}
+/** O crédito que nasceu ao juntar a marca a uma baixa já devolvida. Se ele já pagou outra cobrança, ou a dela não se refaz mais, nada muda. */
+async function semOCreditoDaResposta(tx: Tx, r: L): Promise<boolean> {
+  const dela = (r.cobranca_id ?? r.sugestao_cobranca_id) as string | null
+  const partes = await tx`select * from recebimento where parte_de = ${r.id} and arquivado_em is null and situacao <> 'estornado' order by criado_em, id for update`
+  const usadas = partes.filter((p) => p.cobranca_id)
+  if (usadas.some((p) => p.cobranca_id !== dela) || partes.some((p) => p.lancamento_id)) return false
+  const c = usadas.length ? await travar(tx, dela!) : null
+  if (usadas.length && (!c || !refazBaixa(c as never))) return false
+  const motivo = 'A marca em dinheiro foi desfeita no provedor'
+  for (const p of partes) await mudar(tx, 'recebimento', p.id, { arquivado_em: agora().toISOString(), motivo })
+  const politica = encargosDe((await tx`select juros_mes, multa from politica_financeira where arquivado_em is null limit 1`)[0])
+  for (const p of usadas) await reabrirSemEle(tx, (await travar(tx, dela!))!, p, politica, 'desfeito')
+  return true
+}
+/** As baixas cuja origem a resposta sobre a marca mudou voltam a não dizer por onde entraram. As respostas dadas antes de "mesmo" estão no registro do aviso, arquivado. */
+async function soltarOrigens(tx: Tx, marca: L) {
+  const aviso = (marca.extras?.respondido as { aviso?: string } | undefined)?.aviso
+  const [guardado] = aviso ? await tx`select extras from recebimento where id = ${aviso}` : []
+  const ids = [marca.extras, guardado?.extras].flatMap((x) => ((x as { origens?: string[] } | null | undefined)?.origens ?? []))
+  if (ids.length) await tx`update recebimento set entrou_por = null where id = any(${ids}) and entrou_por = 'fora' and id_externo is null and arquivado_em is null`
 }
 /** O boleto que tinha sido dado por pago volta a valer no provedor: vale aqui também, se ainda há o que receber por ele; se não, é cancelado lá. */
 async function reviver(b: Base, tx: Tx, esc: string, emissao_id: string) {
