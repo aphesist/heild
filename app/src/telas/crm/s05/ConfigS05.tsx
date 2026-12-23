@@ -7,11 +7,15 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { CabecalhoSecao, CampoArea, CampoEscolha, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
-import { canaisSetor, rotuloSetor, type CanalSetor } from '@/dados/crm'
+import { rotuloSetor } from '@/dados/crm'
 import { registrar } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { assinar, categoriasAtendimento, useBloqueados, useCaixasEmail, useCfgAtendimento, useProvedores } from './config'
-import { usePersistente } from '@/ambiente/loja'
+import { useNumeros, type CanalNumero } from '../numero-unico/canais'
+import { saudeDoCanal, setoresResumidos } from '../numero-unico/CartaoNumero'
+import { EnvioPorCategoria } from '../numero-unico/EnvioPorCategoria'
+import { usePilotos } from '../numero-unico/pilotos'
+import { assinar, useBloqueados, useCaixasEmail, useCfgAtendimento, useProvedores } from './config'
+import { agoraCrm, hojeCrm } from '../numero-unico/relogio'
 
 function SoAdministrador() {
   return (
@@ -25,9 +29,11 @@ function SoAdministrador() {
 export function NomeQuemAtende() {
   const [cfg, setCfg] = useCfgAtendimento()
   const { usuario } = useSessao()
+  const [numeros] = useNumeros()
+  const compartilhado = numeros.some((n) => n.modo === 'compartilhado')
   return (
     <div className="flex flex-col gap-4">
-      <CabecalhoSecao titulo="Nome de quem atende" descricao="Toda mensagem que uma pessoa manda ao cliente leva o nome dela, para o cliente saber com quem fala. O integrante assina como assistente." />
+      <CabecalhoSecao titulo="Nome de quem atende" descricao="Toda mensagem que uma pessoa manda ao cliente leva o nome dela, para o cliente saber com quem fala. O integrante sempre se identifica como IA." />
       <Segmentado
         rotulo="Onde o nome entra"
         valor={cfg.assinatura.modo}
@@ -38,6 +44,7 @@ export function NomeQuemAtende() {
           { valor: 'desligado', rotulo: 'Não mostrar' },
         ]}
       />
+      {compartilhado && <p className="text-muted-foreground text-sm">Isto vale para o número de um setor. No número compartilhado, o cliente sempre vê o setor e o nome (“DP · Ana”), para saber com quem fala{cfg.assinatura.modo === 'desligado' ? ', mesmo com “Não mostrar”' : ''}.</p>}
       {cfg.assinatura.modo !== 'desligado' && (
         <Segmentado
           rotulo="Como o nome aparece"
@@ -58,31 +65,26 @@ export function NomeQuemAtende() {
   )
 }
 
-/** D-31 e D-33: clientes-piloto e categorias que o integrante responde sozinho; satisfação ao resolver. */
+/** Envio ao cliente por categoria (A.11), clientes-piloto (D-31) e satisfação ao resolver. */
 export function AtendimentoAutomatico() {
   const [cfg, setCfg] = useCfgAtendimento()
   const loja = useLoja()
   const { usuario } = useSessao()
   const admin = usuario.papel === 'administrador'
+  const pilotos = usePilotos()
   return (
     <div className="flex flex-col gap-5">
-      <CabecalhoSecao titulo="O que o integrante responde sozinho" descricao="Começa sem nenhuma categoria liberada: o integrante só sugere e uma pessoa envia (D-33). Liberadas, valem primeiro nos clientes-piloto (D-31)." />
+      <CabecalhoSecao titulo="Envio ao cliente" descricao="Escolha, para cada tipo de mensagem, se uma pessoa aprova no cartão ou se ela sai sozinha. Todas começam no cartão." />
       {!admin && <SoAdministrador />}
-      <ul className="flex flex-col gap-2">
-        {categoriasAtendimento.map((c) => (
-          <li key={c.id}>
-            <Interruptor ligado={!!cfg.categorias[c.id]} desabilitado={!admin} onMudar={(v) => setCfg({ ...cfg, categorias: { ...cfg.categorias, [c.id]: v } })} rotulo={c.rotulo} detalhe={`Ex.: ${c.exemplo}`} />
-          </li>
-        ))}
-      </ul>
+      <EnvioPorCategoria />
       <div className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">Clientes-piloto</h3>
-        <p className="text-muted-foreground text-xs">Nos outros, mesmo nas categorias liberadas, o integrante só sugere a resposta.</p>
-        <div className="flex flex-wrap gap-1.5">
+        <p className="text-muted-foreground text-xs">O automático vale só para eles; para os outros clientes, a mensagem vai no cartão. A triagem atende todos.</p>
+        <div className="flex flex-wrap gap-1.5" data-lista-pilotos>
           {loja.clientes.map((k) => {
-            const sel = cfg.pilotos.includes(k.id)
+            const sel = pilotos.ids.includes(k.id)
             return (
-              <button key={k.id} type="button" disabled={!admin} aria-pressed={sel} onClick={() => setCfg({ ...cfg, pilotos: sel ? cfg.pilotos.filter((x) => x !== k.id) : [...cfg.pilotos, k.id] })} className={sel ? 'bg-primary text-primary-foreground cursor-pointer rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed' : 'bg-sunken hover:bg-raised cursor-pointer rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed'}>
+              <button key={k.id} type="button" disabled={!admin} aria-pressed={sel} onClick={() => pilotos.alternar(k.id)} className={sel ? 'bg-primary text-primary-foreground cursor-pointer rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed' : 'bg-sunken hover:bg-raised cursor-pointer rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed'}>
                 {k.nome}
               </button>
             )
@@ -235,35 +237,36 @@ export function Privacidade() {
   )
 }
 
-const rotuloProvedor = { cloud_api: 'Cloud API (oficial)', '360dialog': '360dialog (parceiro oficial)', gupshup: 'Gupshup (parceiro oficial)', zapi: 'Z-API (não oficial)', experimental: 'Experimental (não oficial)' }
+const rotuloProvedor = { cloud_api: 'Cloud API (oficial)', '360dialog': '360dialog (parceiro oficial)', gupshup: 'Gupshup (parceiro oficial)', zapi: 'Z-API (não oficial)', experimental: 'Por QR (não oficial)' }
 
-/** S05-A54 e A53: provedor de cada número, saúde da coexistência e migração em um clique (o histórico fica). */
+/** S05-A54 e A53: provedor de cada número, saúde e migração em um clique (o histórico fica). Os números são os mesmos dos cartões. */
 export function Provedores() {
-  const [canais, setCanais] = usePersistente<CanalSetor[]>('crm.canais', canaisSetor)
+  const [numeros, setNumeros] = useNumeros()
   const [provedores, setProvedores] = useProvedores()
   const { usuario } = useSessao()
   const loja = useLoja()
   const confirmar = useConfirmar()
   const admin = usuario.papel === 'administrador'
   const [verificando, setVerificando] = useState(false)
-  const comNumero = canais.filter((c) => c.numero)
-  const provedorDe = (c: CanalSetor) => provedores[c.setor]?.provedor ?? (c.experimental ? 'experimental' : c.setor === 'dp' ? '360dialog' : 'cloud_api')
+  const provedorDe = (n: CanalNumero) => (n.provedor === 'whatsapp_web' ? 'experimental' : (provedores[n.id]?.provedor ?? 'cloud_api'))
+  const nomeDe = (n: CanalNumero) => (n.modo === 'compartilhado' ? 'Compartilhado' : setoresResumidos(n.setores_atendidos))
   return (
     <div className="flex flex-col gap-4">
       <CabecalhoSecao
         titulo="Provedor e saúde"
-        descricao="Na coexistência, o app do WhatsApp no celular precisa ser aberto a cada 14 dias. Migrar de provedor ou sair do experimental é um clique e o histórico fica."
+        descricao="Na conexão por QR, abra o WhatsApp no celular ao menos uma vez a cada 14 dias. Migrar para a API oficial é um clique e o histórico fica."
         acao={
           <Button
             size="sm"
             variant="outline"
             className="rounded-full"
-            disabled={verificando}
+            disabled={verificando || !numeros.length}
             onClick={() => {
               setVerificando(true)
               window.setTimeout(() => {
                 setVerificando(false)
-                loja.toast('Saúde verificada: qualidade alta em todos os números; o do DP abre o app há 11 dias.')
+                const fora = numeros.filter((n) => n.estado !== 'conectada')
+                loja.toast(fora.length ? `Saúde verificada: ${fora.map((n) => n.numero).join(', ')} ${fora.length === 1 ? 'pede' : 'pedem'} atenção.` : 'Saúde verificada: todos os números enviam e recebem.')
               }, 1300)
             }}
           >
@@ -273,26 +276,26 @@ export function Provedores() {
       />
       {!admin && <SoAdministrador />}
       <ul className="divide-border/70 flex flex-col divide-y">
-        {comNumero.map((c) => {
-          const p = provedorDe(c)
+        {numeros.map((n) => {
+          const p = provedorDe(n)
           return (
-            <li key={c.setor} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 text-sm">
-              <span className="w-40 font-medium">{rotuloSetor[c.setor]}</span>
-              <span className="tabular-nums">{c.numero}</span>
-              <Badge variant={p === 'experimental' || p === 'zapi' ? 'erro' : 'outline'}>{rotuloProvedor[p]}</Badge>
-              <span className="text-muted-foreground min-w-0 grow basis-40 text-xs">{provedores[c.setor] ? `desde ${provedores[c.setor].desde}` : 'qualidade alta · limite do escritório'}</span>
-              {p !== 'cloud_api' && (
+            <li key={n.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 text-sm">
+              <span className="w-40 min-w-0 font-medium break-words">{nomeDe(n)}</span>
+              <span className="tabular-nums">{n.numero}</span>
+              <Badge variant="outline">{rotuloProvedor[p]}</Badge>
+              <span className="text-muted-foreground min-w-0 grow basis-40 text-xs">{provedores[n.id] ? `desde ${provedores[n.id].desde}` : (n.estado_detalhe ?? saudeDoCanal(n.estado).texto)}</span>
+              {n.provedor === 'whatsapp_web' && (
                 <Button
                   size="sm"
                   variant="outline"
                   className="rounded-full"
                   disabled={!admin}
                   onClick={async () => {
-                    if (!(await confirmar({ titulo: `Migrar o ${rotuloSetor[c.setor]} para a Cloud API?`, descricao: 'O número, as conversas e os modelos continuam; só muda quem conecta. Comunicados voltam a ficar disponíveis.', acao: 'Migrar' }))) return
-                    setProvedores((x) => ({ ...x, [c.setor]: { provedor: 'cloud_api', desde: new Date().toLocaleDateString('pt-BR') } }))
-                    setCanais((xs) => xs.map((x) => (x.setor === c.setor ? { ...x, experimental: false, conexao: 'oficial (coexistência)' } : x)))
-                    registrar(`${usuario.nome} migrou o número do ${rotuloSetor[c.setor]} para a Cloud API`, 'canal.migrar')
-                    loja.toast(`Número do ${rotuloSetor[c.setor]} migrado; o histórico ficou.`)
+                    if (!(await confirmar({ titulo: `Migrar ${n.numero} para a Cloud API?`, descricao: 'O número, as conversas e os modelos continuam; só muda quem conecta. O aceite do risco fica guardado e os comunicados voltam a ficar disponíveis.', acao: 'Migrar' }))) return
+                    setProvedores((x) => ({ ...x, [n.id]: { provedor: 'cloud_api', desde: hojeCrm().toLocaleDateString('pt-BR') } }))
+                    setNumeros((xs) => xs.map((x) => (x.id === n.id ? { ...x, provedor: 'whatsapp_cloud', estado: 'conectada', estado_desde: agoraCrm(), estado_detalhe: undefined } : x)))
+                    registrar(`${usuario.nome} migrou o número ${n.numero} para a Cloud API`, 'canal.migrar')
+                    loja.toast(`${n.numero} migrado; o histórico ficou.`)
                   }}
                 >
                   Migrar para a Cloud API
@@ -302,6 +305,7 @@ export function Provedores() {
           )
         })}
       </ul>
+      {!numeros.length && <p className="text-muted-foreground text-sm">Nenhum número conectado ainda.</p>}
       <SeloDemonstracao fonte="WhatsApp Cloud API (Meta)" />
     </div>
   )

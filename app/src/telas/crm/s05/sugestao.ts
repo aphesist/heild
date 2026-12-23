@@ -30,7 +30,7 @@ const impostos = [
 ]
 
 /** Como chamar a pessoa: o primeiro nome, com o tratamento junto se houver ("Dra. Lívia"). */
-const chamar = (nome: string) => {
+export const chamar = (nome: string) => {
   const [a, b] = nome.split(' ')
   return /^(dra?|sra?)\.$/i.test(a) && b ? `${a} ${b}` : a
 }
