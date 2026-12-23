@@ -1,5 +1,5 @@
 import { useEscritorioCfg } from '@/ambiente/configuracoes'
-import { usePersistente } from '@/ambiente/loja'
+import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { SeloDemonstracao, usePode, ValorEditavel } from '@/components/kit'
 import { CabecalhoSecao, Interruptor } from '@/components/ui/formulario'
@@ -9,7 +9,8 @@ import { registrar } from '@/nucleo/repositorios'
 import { Horario } from '../config/Atendimento'
 import { useNumeros } from './canais'
 import { diasPorExtenso, estaAberto, horarioPorExtenso, janelaDoSetor, proximaAbertura, textoForaDoHorario, useHorarioEscritorio } from './horario'
-import { dataDoMomento, useMomento } from './relogio'
+import { soltarFila } from './motor'
+import { dataDoMomento, useMomento, type Momento } from './relogio'
 
 const rotuloDia: Record<DiaSemana, string> = { seg: 'segunda', ter: 'terça', qua: 'quarta', qui: 'quinta', sex: 'sexta', sab: 'sábado', dom: 'domingo' }
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
@@ -32,8 +33,14 @@ export function AbaHorario() {
   // O nome que o cliente vê é o do número compartilhado; sem ele, o do escritório.
   const nomeVisto = numeros.find((n) => n.modo === 'compartilhado')?.nome || escritorio.nomeFantasia
   const { usuario } = useSessao()
+  const loja = useLoja()
   const pode = usePode('canal.configurar')
   const [momento, setMomento] = useMomento()
+  // O relógio andou: o aviso automático que esperava as 8h sai.
+  const andar = (m: Momento) => {
+    setMomento(m)
+    soltarFila(loja, dataDoMomento(m))
+  }
   const quando = dataDoMomento(momento)
   // Quem escreve no compartilhado cai no setor de entrada: é o horário dele que vale.
   const setor = numeros.find((n) => n.modo === 'compartilhado')?.setor_entrada_id
@@ -108,8 +115,8 @@ export function AbaHorario() {
             </div>
             <p className="text-sm leading-relaxed">
               Se um cliente escrever{' '}
-              <ValorEditavel rotulo="Dia do teste" valor={momento.dia} config={{ tipo: 'escolha', opcoes: diasDoTeste(momento.dia).map((d) => ({ valor: d, rotulo: diaFalado(d), detalhe: feriados.find((f) => f.data === ddmm(d))?.nome })) }} onMudar={(v) => setMomento((m) => ({ ...m, dia: v }))} /> às{' '}
-              <ValorEditavel rotulo="Hora do teste" valor={momento.hora} className="tabular-nums" config={{ tipo: 'hora' }} onMudar={(v) => setMomento((m) => ({ ...m, hora: v }))} />,{' '}
+              <ValorEditavel rotulo="Dia do teste" valor={momento.dia} config={{ tipo: 'escolha', opcoes: diasDoTeste(momento.dia).map((d) => ({ valor: d, rotulo: diaFalado(d), detalhe: feriados.find((f) => f.data === ddmm(d))?.nome })) }} onMudar={(v) => andar({ ...momento, dia: v })} /> às{' '}
+              <ValorEditavel rotulo="Hora do teste" valor={momento.hora} className="tabular-nums" config={{ tipo: 'hora' }} onMudar={(v) => andar({ ...momento, hora: v })} />,{' '}
               {aberto ? (
                 <>
                   o escritório está <strong className="font-medium">aberto</strong>: o atendimento começa na hora.
