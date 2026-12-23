@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLoja } from '@/ambiente/loja'
+import { semQuebrarCodigo } from '@/components/compostos/texto-linha'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -130,7 +131,7 @@ export function ValorEditavel<V extends QualquerValor>({
       {children ?? (
         <>
           {amostra}
-          <span className="valor-editavel-texto">{visivel}</span>
+          <span className="valor-editavel-texto">{typeof visivel === 'string' ? semQuebrarCodigo(visivel) : visivel}</span>
         </>
       )}
     </button>

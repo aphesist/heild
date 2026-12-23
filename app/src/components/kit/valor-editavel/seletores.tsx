@@ -144,12 +144,13 @@ function SeletorMultipla({ config, valor, rotulo, aplicar }: PropsSeletor) {
         </div>
       )}
       <EstadoDasOpcoes estado={c}>
-        <AreaRolagem className={longa ? 'max-h-[min(12rem,25dvh)]' : undefined}>
-          <div role="group" aria-label={rotulo} className="flex flex-wrap gap-1.5 p-0.5">
+        {/* Até 7 opções também têm teto: com nomes longos, o "Pronto" continua à vista embaixo. */}
+        <AreaRolagem className={longa ? 'max-h-[min(12rem,25dvh)]' : 'max-h-[min(17rem,40dvh)]'}>
+          <div role="group" aria-label={rotulo} className="flex flex-wrap gap-1.5 p-1">
             {visiveis.map((o) => {
               const sim = marcados.includes(o.valor)
               return (
-                <button key={o.valor} type="button" aria-pressed={sim} onClick={() => alternar(o.valor)} className={cn('flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-left text-sm transition-colors pointer-coarse:min-h-11', sim ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised shadow-contorno')}>
+                <button key={o.valor} type="button" aria-pressed={sim} onClick={() => alternar(o.valor)} className={cn('flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-2xl px-3 py-1 text-left text-sm transition-colors pointer-coarse:min-h-11', sim ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised shadow-contorno')}>
                   {o.icone ? <o.icone className="size-4 shrink-0" aria-hidden /> : null}
                   {/* Quebra em vez de cortar: a ficha pode terminar num valor em reais. */}
                   <span className="min-w-0 break-words">{o.rotulo}</span>

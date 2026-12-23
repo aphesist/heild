@@ -181,6 +181,29 @@ function FichaCorLivre({ p }: { p: ParamsLab }) {
   return <FichaSeletor rotulo="Cor do orb" inicial={p.estado === 'vazio' ? '' : p.estado === 'selecionado' && !so ? paleta[1].valor : p.variante === 'cinza' ? '#808080' : '#b85c9e'} config={{ tipo: 'cor', livre: true, opcoes, limpar: 'Cor padrão' }} frase={p.texto === 'curto' ? 'Orb na cor' : textoDe(p.texto, 0)} vazio="cor padrão" desabilitado={p.estado === 'desabilitado'} />
 }
 
+/** O seletor de vários itens de cada lado do limite (7 sem busca, 8 com) e com a carteira inteira. */
+function FichaMultiplaLonga({ p }: { p: ParamsLab }) {
+  const total = p.estado === 'vazio' ? 0 : Number(p.variante || 200)
+  const opcoes = Array.from({ length: total }, (_, i) => ({ valor: `c${i}`, rotulo: `${textoDe(p.texto, i, 'detalhe')} ${i + 1}` }))
+  const config: ConfigValor = { tipo: 'multipla', outra: false, opcoes }
+  const [valor, setValor] = useState<QualquerValor>(opcoes.slice(0, 2).map((o) => o.valor))
+  return (
+    <div data-vitrine className="grid items-start gap-4 md:grid-cols-[20rem_minmax(0,1fr)]">
+      <Caixa>
+        <p className="text-muted-foreground text-xs">O seletor (popover no computador, folha de baixo no celular)</p>
+        <Seletor config={config} valor={valor} rotulo="Clientes-piloto" aplicar={(v) => setValor(v)} />
+      </Caixa>
+      <Caixa>
+        <p className="text-muted-foreground text-xs">No lugar</p>
+        <p className="text-sm leading-7">
+          O integrante envia sozinho só para <ValorEditavel rotulo="Clientes-piloto" valor={valor} vazio="nenhum cliente" config={config} abertoInicial={p.estado === 'selecionado'} onMudar={setValor} />.
+        </p>
+      </Caixa>
+      <Toasts />
+    </div>
+  )
+}
+
 const pedidos: Record<string, string> = {
   curto: 'Manda a DAS de outubro da Padaria',
   longo: 'Prepare a DAS de 10/2026 da Padaria Pão Quente ME e envie ao contato do assunto fiscal até sexta, com o valor de R$ 2.840,12, e me avise se a receita divergir das notas',
@@ -357,6 +380,14 @@ export const fichasEdicao: FichaLab[] = [
     descricao: 'Data e competência com um botão que tira o valor, com o nome do que fica no lugar ("Fora do paralelo", "Sem prazo"). Só aparece quando há o que tirar, e o aviso traz "Desfazer".',
     eixos: { estados: ['padrao', 'vazio', 'desabilitado', 'foco'], texto: true, variantes: [{ valor: '', rotulo: 'Data' }, { valor: 'competencia', rotulo: 'Competência' }] },
     render: (p) => <FichaDataLimpar key={`${p.variante}-${p.estado}`} p={p} />,
+  },
+  {
+    id: 'multipla-longa',
+    nome: 'Escolha múltipla longa',
+    grupo: 'Edição no lugar',
+    descricao: 'Até 7 opções, só as fichas e o "Pronto" no fim. Da oitava em diante aparece a busca, com o "Pronto" ao lado, e as fichas rolam por dentro, para a carteira inteira caber no popover e na folha do celular.',
+    eixos: { estados: ['padrao', 'selecionado', 'vazio'], texto: true, variantes: [{ valor: '', rotulo: '200 opções' }, { valor: '7', rotulo: '7 opções' }, { valor: '8', rotulo: '8 opções' }] },
+    render: (p) => <FichaMultiplaLonga key={`${p.variante}-${p.estado}-${p.texto}`} p={p} />,
   },
   {
     id: 'cor-livre',
