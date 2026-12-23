@@ -243,18 +243,18 @@ function ArquivosInternos({ onAbrir }: { onAbrir: (conversa: Id, mensagem: Id) =
             render={(a) => {
               const c = conversas.find((x) => x.id === a.m.conversa_interna_id)!
               return (
-                <div className="flex items-center gap-3 px-4 py-3">
+                <div className="flex flex-wrap items-center gap-x-3 px-4 py-3 sm:flex-nowrap">
                   <span className="bg-sunken text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-full">
                     <PaperclipIcon className="size-4" />
                   </span>
-                  <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" title={a.nome} onClick={() => docs.abrir(a.nome)}>
+                  <button type="button" className="min-w-0 grow basis-[calc(100%-3rem)] cursor-pointer text-left sm:basis-0" title={a.nome} onClick={() => docs.abrir(a.nome)}>
                     <span className="block truncate text-sm font-medium">{a.nome}</span>
                     <span className="text-muted-foreground block truncate text-xs">
                       {acoes.nomeDe(a.m.autor_id)} · {quando(a.m.criado_em)} · {a.tamanho}
                     </span>
                   </button>
-                  {/* O nome da conversa cede antes do nome do arquivo. */}
-                  <Button size="sm" variant="ghost" className="max-w-[40%] min-w-0 shrink-0 rounded-full" title={rotulo(c)} onClick={() => onAbrir(c.id, a.m.id)}>
+                  {/* No celular a conversa desce para a linha de baixo (os dois nomes inteiros); no largo, cede antes do nome do arquivo. */}
+                  <Button size="sm" variant="ghost" className="ml-9 max-w-[calc(100%-2.25rem)] min-w-0 shrink-0 rounded-full sm:ml-0 sm:max-w-[40%]" title={rotulo(c)} onClick={() => onAbrir(c.id, a.m.id)}>
                     <span className="truncate">{rotulo(c)}</span>
                   </Button>
                 </div>
