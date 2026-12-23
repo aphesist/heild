@@ -1372,3 +1372,12 @@ Decisão do Enzo de 15/11/2026, transmitida pela coordenação.
 ### Cartão de aprovação com edição in-line (15/11/2026)
 
 Decisão do Enzo de 15/11/2026, transmitida pela coordenação (Desenho, adendo do mesmo dia): em 6.4, "editar e aprovar" deixa de ser uma ação separada. Os argumentos se editam in-line no cartão; aprovar grava `argumentos_editados` e o evento registra a diferença em relação ao que o integrante propôs. `aprovacao.decidir` continua com aprovar e recusar; aprovar com argumentos alterados equivale ao antigo "editar e aprovar".
+
+---
+
+## Adendo: segundo fator para o Gestor e bloqueio por tentativas (23/12/2026)
+
+- **Segundo fator obrigatório para Administrador e Gestor (revê 2.5, item 5, e a P12).** Decisão do Enzo de 15/11/2026, transmitida pela coordenação e já seguida pelo backend (`mfaPapeis`) e pelo wireframe; faltava chegar a este texto. Para os demais papéis continua opcional e configurável.
+- **Bloqueio por tentativas (proposta das sessões de construção, aceita pela coordenação).** No primeiro acesso por código e na segunda etapa: 5 tentativas erradas bloqueiam por 15 minutos, com a resposta de limite (`LIMITE_TAXA`). O Administrador pode gerar outro código; não há como ver nem contornar o segundo fator de outra pessoa, só redefinir.
+- **Respostas do primeiro acesso (completa o adendo de 15/11/2026).** Código errado, revogado ou de outro e-mail dá a mesma resposta (`CODIGO_INVALIDO`); "vencido" (`CODIGO_VENCIDO`) e "já usado" (`CODIGO_JA_USADO`) só aparecem para quem apresenta o código certo com o e-mail certo. Os eventos são `conta.codigo_acesso.gerar`, `.usar` e `.revogar`.
+
