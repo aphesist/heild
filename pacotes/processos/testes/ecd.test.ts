@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { verificarCadeia, bytesToHex } from '@heild/dominio'
-import { comEscritorio, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
+import { comEscritorio, hashDe, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
 import { contar, documentoEcd, esperar, integrante, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 
 /**
@@ -27,6 +27,13 @@ async function pedirEcd(esc: string, usuario: string, documento_id: string, chav
   if (env.resultado !== 'em_execucao' && env.resultado !== 'aguardando_aprovacao' && env.resultado !== 'ok') throw new Error(JSON.stringify(env))
   return { ctx, execucao_id: (env as { execucao_id: string }).execucao_id }
 }
+
+/** Troca argumentos e hash juntos, com os gatilhos desligados: a conferência do motor não depende deles. */
+const reescrever = (cartao_id: string, argumentos: Record<string, unknown>) =>
+  admin.begin(async (tx) => {
+    await tx`set local session_replication_role = replica`
+    await tx`update cartao_aprovacao set argumentos = ${tx.json(argumentos as never)}, argumentos_hash = ${hashDe(argumentos)} where id = ${cartao_id}`
+  })
 
 describe('CTB-ECD-TRANSMITIR', () => {
   it('validação determinística barra o arquivo errado antes de qualquer modelo', async () => {
@@ -114,7 +121,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
   })
 
   it('não transmite se o cartão no banco não foi decidido por pessoa ou se os argumentos mudaram', async () => {
-    for (const fraude of ['integrante_decidiu', 'argumento_trocado'] as const) {
+    for (const fraude of ['integrante_decidiu', 'argumento_trocado', 'cartao_trocado', 'editado_com_original_trocado', 'editado_no_que_nao_se_edita', 'editado_sem_registro'] as const) {
       const s = await semear(admin)
       const enviosAntes = h.sped.envios
       const { execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
@@ -122,17 +129,52 @@ describe('CTB-ECD-TRANSMITIR', () => {
       const [c] = await admin`select * from cartao_aprovacao where id = ${ex.cartao_id}`
       // Simula um defeito que pulasse o aprovacao.decidir e escrevesse direto no banco.
       const decidido_por = fraude === 'integrante_decidiu' ? 'i-contabil' : 'u-ana'
-      await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'aprovado', decidido_por = ${decidido_por}, decidido_em = now() where id = ${c!.id}`))
-      const argumentos = fraude === 'argumento_trocado' ? { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) } : c!.argumentos
-      await admin`update passo_execucao set estado = 'concluido', fim = now(), saida = ${admin.json({ cartao_id: c!.id, decisao: 'aprovado', argumentos, decidido_por } as never)}
+      const editado = fraude.startsWith('editado')
+      const argumentos = fraude === 'integrante_decidiu' ? c!.argumentos : { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) }
+      await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${editado ? 'editado_e_aprovado' : 'aprovado'}, decidido_por = ${decidido_por}, decidido_em = now(),
+        argumentos_editados = ${fraude === 'editado_com_original_trocado' || fraude === 'editado_no_que_nao_se_edita' ? tx.json(argumentos) : null} where id = ${c!.id}`))
+      // O pior caso: cartão, hash e saída do passo trocados juntos. Só difere do que a execução preparou.
+      if (fraude === 'cartao_trocado' || fraude === 'editado_com_original_trocado') await reescrever(c!.id, argumentos)
+      await admin`update passo_execucao set estado = 'concluido', fim = now(), saida = ${admin.json({ cartao_id: c!.id, decisao: editado ? 'editado_e_aprovado' : 'aprovado', argumentos, decidido_por } as never)}
                   where execucao_id = ${execucao_id} and ordem = 5 and estado = 'aguardando'`
       await admin`update execucao set estado = 'executando', passo_atual = 6, tentativa_passo = 0, cartao_id = null where id = ${execucao_id}`
       await h.boss.send('procedimento.passo', { escritorio_id: s.esc, execucao_id, ordem: 6, tentativa: 0 })
       const fim = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'falhou')
-      expect(fim.erro.codigo).toBe('SEM_APROVACAO')
+      expect(fim.erro.codigo, fraude).toBe(['cartao_trocado', 'editado_com_original_trocado', 'editado_no_que_nao_se_edita'].includes(fraude) ? 'CARTAO_ALTERADO' : 'SEM_APROVACAO')
       expect(h.sped.envios).toBe(enviosAntes)
       expect(await contar(admin, 'efeito_externo', { execucao_id })).toBe(0)
     }
+  })
+
+  it('argumentos e hash trocados juntos no cartão pendente: não se aprova nem se edita, só se recusa', async () => {
+    const s = await semear(admin)
+    const envios = h.sped.envios
+    const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
+    const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
+    const [c] = await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
+    await reescrever(ex.cartao_id, { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) })
+    for (const mais of [{ decisao: 'aprovar' }, { decisao: 'editar', argumentos_editados: c!.argumentos }])
+      expect(await h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, ...mais }), mais.decisao).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_ALTERADO' })
+    expect((await estado(s.esc, execucao_id)).estado).toBe('aguardando_cartao')
+    expect((await h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'recusar' })).resultado).toBe('ok')
+    expect((await estado(s.esc, execucao_id)).estado).toBe('cancelada')
+    expect(h.sped.envios).toBe(envios)
+  })
+
+  it('o cartão da transmissão não se edita: nem outro cliente, nem outro exercício, nem outro arquivo', async () => {
+    const s = await semear(admin)
+    const envios = h.sped.envios
+    const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
+    const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
+    const [c] = await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
+    const editar = (mais: object) => h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'editar', argumentos_editados: { ...c!.argumentos, ...mais } })
+    expect(await editar({ cliente_id: 'c-2', exercicio: 2019 })).toMatchObject({ resultado: 'erro', codigo: 'CAMPO_NAO_EDITAVEL' })
+    for (const [campo, valor] of [['cliente_id', 'c-2'], ['exercicio', 2019], ['documento_id', 'd-outro'], ['hash_arquivo', 'f'.repeat(64)]] as const) expect(await editar({ [campo]: valor }), campo).toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: `argumentos_editados.${campo}` })
+    expect((await estado(s.esc, execucao_id)).estado).toBe('aguardando_cartao')
+    expect(h.sped.envios).toBe(envios)
+    expect((await editar({})).resultado).toBe('ok')
+    await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'concluida')
+    expect((await admin`select status from cartao_aprovacao where id = ${ex.cartao_id}`)[0]!.status).toBe('aprovado')
   })
 
   it('retoma depois de falha do conector sem transmitir duas vezes', async () => {
@@ -273,6 +315,18 @@ describe('CTB-ECD-TRANSMITIR', () => {
     expect(c!.pode_aprovar).toEqual(expect.arrayContaining(['u-admin', 'u-gestora']))
     expect(c!.pode_aprovar).not.toContain('u-ana')
     await admin`update bolsa_setor set saldo_centavos = 500 where escritorio_id = ${s.esc}`
+    // Outro cartão com o id desta execução gravado nele não a retoma, de nenhum tipo.
+    for (const tipo of ['orcamento', 'escolha_responsavel', 'nao_consegui']) {
+      const falso = `falso-${tipo}-${execucao_id}`
+      await admin`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, pode_aprovar, status, execucao_id, tipo, opcoes) values (${s.esc}, ${falso}, 'tarefa.atualizar', 'Outro assunto', 'usuario', '{u-ana}', 'pendente', ${execucao_id}, ${tipo}, '[{"usuario_id":"u-ana"}]')`
+      for (const decisao of ['aprovar', 'recusar']) expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'aprovacao.decidir', { cartao_id: falso, decisao }), `${tipo} ${decisao}`).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_FORA_DE_HORA' })
+    }
+    expect((await estado(s.esc, execucao_id)).estado).toBe('parcial')
+    // Está na lista do cartão, mas deixou de gerir o setor: não aprova nem recusa.
+    await admin`update vinculo_setor set modo = 'execucao' where escritorio_id = ${s.esc} and usuario_id = 'u-gestora'`
+    for (const decisao of ['aprovar', 'recusar']) expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, decisao })).toMatchObject({ resultado: 'negado' })
+    expect((await estado(s.esc, execucao_id)).estado).toBe('parcial')
+    await admin`update vinculo_setor set modo = 'gestao' where escritorio_id = ${s.esc} and usuario_id = 'u-gestora'`
     await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'aprovar' })
     await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
     expect(await contar(admin, 'chamada_modelo', { execucao_id })).toBe(1)

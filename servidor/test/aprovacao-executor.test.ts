@@ -118,12 +118,19 @@ describe('editar antes de aprovar (argumentos_editados)', () => {
     expect(await mensagensCom(texto)).toBe(0)
   })
 
-  it('campo que o integrante não mandou não entra', async () => {
-    const id = await pedir('Mensagem com campo extra.')
-    const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado', argumentos_editados: { anexo_secreto: 'x' } })
-    expect(r.status).toBe(400)
-    expect(r.corpo).toMatchObject({ codigo: 'ENTRADA_INVALIDA', campo: 'argumentos_editados.anexo_secreto' })
+  it('só o texto da mensagem se corrige: nem outra conversa, nem quem fala, nem campo que o integrante não mandou', async () => {
+    const texto = 'Mensagem que fica onde foi pedida.'
+    const id = await pedir(texto)
+    const [outra] = await banco()`select id from conversa where escritorio_id = 'esc-andrade' and id <> ${await conversa()} order by id limit 1`
+    for (const [campo, valor] of [['conversa_id', outra!.id], ['autor_tipo', 'pessoa'], ['anexo_secreto', 'x']]) {
+      const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado', argumentos_editados: { corpo: 'Outro texto.', [campo]: valor } })
+      expect([r.status, r.corpo.codigo, r.corpo.campo]).toEqual([422, 'CAMPO_NAO_EDITAVEL', `argumentos_editados.${campo}`])
+    }
     expect((await cartao(id)).status).toBe('pendente')
+    expect(await mensagensCom('Outro texto.')).toBe(0)
+    // Mandar o campo como estava não é mudar.
+    expect((await decidir(adm, { cartao_id: id, decisao: 'aprovado', argumentos_editados: { corpo: 'Texto corrigido na mesma conversa.', conversa_id: await conversa() } })).status).toBe(200)
+    expect(await mensagensCom('Texto corrigido na mesma conversa.')).toBe(1)
   })
 })
 
@@ -164,7 +171,7 @@ describe('o que o cartão não deixa passar', () => {
     expect((await cartao(id)).comentario).toBe('Prefere ligação.')
   })
 
-  it('comando adulterado depois do cartão (hash não confere): não executa', async () => {
+  it('comando adulterado depois do cartão (assinatura não confere): não executa', async () => {
     const id = await pedir('Mensagem original do cartão.')
     const trocar = (tx: ReturnType<typeof banco>) => tx`update cartao_aprovacao set argumentos = jsonb_set(argumentos, '{comando,argumentos,0,corpo}', '"Mensagem trocada por fora."') where escritorio_id = 'esc-andrade' and id = ${id}`
     await expect(trocar(banco()), 'o banco já recusa').rejects.toThrow(/guarda uma ação/)
@@ -175,7 +182,7 @@ describe('o que o cartão não deixa passar', () => {
     })
     const r = await decidir(adm, { cartao_id: id, decisao: 'aprovado' })
     expect(r.status).toBe(422)
-    expect(r.corpo.mensagem).toMatch(/hash/)
+    expect(r.corpo.mensagem).toMatch(/assinatura/)
     expect(await mensagensCom('Mensagem trocada por fora.')).toBe(0)
   })
 })
@@ -188,13 +195,13 @@ describe('cartão que não existe ou já foi decidido (BE-E6, PR #67)', () => {
   }
   const cartaoDe = async (id: string) => (await banco()`select status, decidido_por from cartao_aprovacao where id = ${id}`)[0]
 
-  it('cartão com ação pedido por pessoa ainda não executa, e a resposta diz isso', async () => {
+  it('cartão de integrante copiado como se uma pessoa tivesse pedido não executa', async () => {
     const id = await pedir('Pedido entre pessoas.')
     await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras)
       select escritorio_id, 'ca-de-pessoa', ferramenta, argumentos, argumentos_hash, resumo_humano, 'usuario', 'u2', pode_aprovar, 'pendente', extras from cartao_aprovacao where escritorio_id = 'esc-andrade' and id = ${id}`
     const r = await decidir(adm, { cartao_id: 'ca-de-pessoa', decisao: 'aprovado' })
     expect([r.status, r.corpo.codigo]).toEqual([422, 'REGRA_DE_NEGOCIO'])
-    expect(r.corpo.mensagem).toMatch(/pedido por uma pessoa/)
+    expect(r.corpo.mensagem).toMatch(/não confere com a assinatura/)
     expect((await cartao('ca-de-pessoa')).status).toBe('pendente')
     expect(await mensagensCom('Pedido entre pessoas.')).toBe(0)
   })

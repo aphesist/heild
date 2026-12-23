@@ -11,6 +11,7 @@
     "noUnusedParameters": true,
     "noUncheckedIndexedAccess": true,
     "types": ["chrome", "node"],
+    "paths": { "tldts": ["./node_modules/tldts"] },
     "skipLibCheck": true
   },
   "include": ["src", "testes", "vitest.config.ts"]

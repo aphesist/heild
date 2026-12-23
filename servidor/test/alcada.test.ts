@@ -17,8 +17,10 @@ vi.mock('@/nucleo/permissoes/autorizar', async (original) => {
     },
   }
 })
-const { ferramentaDoCatalogo, motivoParaNaoDecidir, podeAprovar } = await import('@heild/dominio')
-const { api, banco, chave, entrar, ferramenta } = await import('./ajuda.ts')
+const { ErroAlcada, ferramentaDoCatalogo, motivoParaNaoDecidir, podeAprovar } = await import('@heild/dominio')
+const { api, banco, chave, entrar, ferramenta, operacao } = await import('./ajuda.ts')
+
+const { operacoes } = await import('../src/executor/operacoes.ts')
 
 const app = api()
 const E = 'esc-andrade'
@@ -127,20 +129,6 @@ describe('quem pediu e a alçada do cartão', () => {
 })
 
 describe('decidir', () => {
-  it('recusar não exige que quem pediu ainda esteja ativo; aprovar exige', async () => {
-    const c = await pedir('u3', contabil, { titulo: 'Pedinte desligado' })
-    await com(
-      () => banco()`update usuario set situacao = 'desativado' where escritorio_id = ${E} and id = 'u3'`,
-      () => banco()`update usuario set situacao = 'ativo' where escritorio_id = ${E} and id = 'u3'`,
-      async () => {
-        expect((await decidir('u2', String(c.id))).status).toBe(422)
-        expect((await decidir('u2', String(c.id), { decisao: 'recusado' })).status).toBe(200)
-      },
-    )
-    expect(await cartao(String(c.id))).toMatchObject({ status: 'recusado', decidido_por: 'u2' })
-    expect((await tarefa(contabil)).titulo).not.toBe('Pedinte desligado')
-  })
-
   it('aprovar executa uma vez, como quem pediu, e o evento diz quem aprovou', async () => {
     const c = await pedir('u3', contabil, { titulo: 'Aprovada pelo Gestor' })
     const r = await decidir('u2', String(c.id))
@@ -180,14 +168,115 @@ describe('decidir', () => {
     expect((await tarefa(contabil)).titulo).not.toBe('Pedinte sem setor')
   })
 
-  it('editar antes de aprovar não leva o pedido para um setor que quem aprova não gere', async () => {
+  it('editar antes de aprovar não leva o pedido para outra tarefa', async () => {
     const c = await pedir('u3', contabil, { titulo: 'Vai para o DP' })
-    const r = await decidir('u2', String(c.id), { decisao: 'editado_e_aprovado', argumentos_editados: { tarefa_id: dp } })
-    expect(r.status, JSON.stringify(r.corpo)).toBe(403)
+    // Nem quem poderia aprovar nas duas.
+    for (const u of ['u1', 'u2']) {
+      const r = await decidir(u, String(c.id), { decisao: 'editado_e_aprovado', argumentos_editados: { tarefa_id: dp } })
+      expect([r.status, r.corpo.codigo, r.corpo.campo], JSON.stringify(r.corpo)).toEqual([422, 'CAMPO_NAO_EDITAVEL', 'argumentos_editados.tarefa_id'])
+    }
     expect((await tarefa(dp)).titulo).not.toBe('Vai para o DP')
     const ok = await decidir('u2', String(c.id), { decisao: 'editado_e_aprovado', argumentos_editados: { campos: { titulo: 'Fica no contábil' } } })
     expect(ok.status, JSON.stringify(ok.corpo)).toBe(200)
     expect((await tarefa(contabil)).titulo).toBe('Fica no contábil')
+  })
+
+  it('campo declarado que muda o setor do registro também não passa: vale o alvo do cartão', async () => {
+    const f = ferramentaDoCatalogo('obrigacao.criar')
+    f.editaveis = ['nome', 'gera_tarefa_para_setor']
+    regra.exigem.add('obrigacao.criar')
+    try {
+      const p = await ferramenta(app, token.u1!, 'obrigacao.criar', { escopo: 'escritorio', atividade_id: 'a-1', nome: 'Do contábil', periodicidade: 'mensal', regra_prazo: {}, gera_tarefa_para_setor: 'contabil', vigente_de: '2026-01-01' })
+      expect(p.status, JSON.stringify(p.corpo)).toBe(202)
+      expect((await cartao(p.corpo.cartao_id)).argumentos.alvo).toEqual({ setor_id: 'contabil' })
+      // Quem pediu poderia no outro setor; quem aprova, não.
+      const editar = (argumentos_editados: object) => decidir('u2', p.corpo.cartao_id, { decisao: 'editado_e_aprovado', argumentos_editados })
+      const r = await editar({ gera_tarefa_para_setor: 'dp' })
+      expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([422, 'CAMPO_NAO_EDITAVEL'])
+      expect((await cartao(p.corpo.cartao_id)).status).toBe('pendente')
+      expect((await editar({ nome: 'Do contábil, corrigida' })).status).toBe(200)
+      const [o] = await banco()`select gera_tarefa_para_setor from obrigacao where escritorio_id = ${E} and nome = 'Do contábil, corrigida'`
+      expect(o!.gera_tarefa_para_setor).toBe('contabil')
+    } finally {
+      delete f.editaveis
+    }
+  })
+
+  it('quem pediu foi arquivado, ou o vínculo dele: aprovar não executa, recusar sim', async () => {
+    const c = await pedir('u3', contabil, { titulo: 'Pedinte arquivado' })
+    await com(
+      () => banco()`update vinculo_setor set arquivado_em = now() where escritorio_id = ${E} and id = 'vs-alcada-u3'`,
+      () => banco()`update vinculo_setor set arquivado_em = null where escritorio_id = ${E} and id = 'vs-alcada-u3'`,
+      async () => expect((await decidir('u1', String(c.id))).corpo.codigo).toBe('SEM_SETOR'),
+    )
+    await com(
+      () => banco()`update usuario set arquivado_em = now() where escritorio_id = ${E} and id = 'u3'`,
+      () => banco()`update usuario set arquivado_em = null where escritorio_id = ${E} and id = 'u3'`,
+      async () => {
+        expect((await decidir('u1', String(c.id))).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+        expect((await decidir('u1', String(c.id), { decisao: 'recusado' })).status).toBe(200)
+      },
+    )
+    expect((await tarefa(contabil)).titulo).not.toBe('Pedinte arquivado')
+  })
+
+  it('a regra pede outra pessoa: o dono não decide o que pediu pelo próprio integrante', async () => {
+    const mandar = async (corpo: string) => {
+      const [cv] = await banco()`select id from conversa where escritorio_id = ${E} order by id limit 1`
+      const r = await operacao(app, token.u1!, { tipo: 'operacao', operacao: 'mensagens.criar', argumentos: [{ conversa_id: cv!.id, direcao: 'saida', canal: 'whatsapp', autor_tipo: 'integrante', corpo, origem_externa: false }] }, { integrante: 'i-atendimento' })
+      return r
+    }
+    // Sem a regra entre pessoas, é do dono, como sempre.
+    const antes = await mandar('Sem a regra.')
+    expect((await cartao(antes.corpo.cartao_id)).pode_aprovar).toEqual(['u1'])
+    regra.exigem.add('conversa.responder')
+    const r = await mandar('Com a regra.')
+    expect(r.status, JSON.stringify(r.corpo)).toBe(202)
+    const c = await cartao(r.corpo.cartao_id)
+    expect(c).toMatchObject({ pedido_por_tipo: 'integrante', usuario_dono_id: 'u1', argumentos: { alcada: { papel_minimo: 'gestor', fora: ['u1'] } } })
+    expect(c.pode_aprovar).not.toContain('u1')
+    expect(c.pode_aprovar.length).toBeGreaterThan(0)
+    expect((await decidir('u1', String(c.id))).status).toBe(403)
+    const ok = await decidir('u2', String(c.id))
+    expect(ok.status, JSON.stringify(ok.corpo)).toBe(200)
+    const [m] = await banco()`select count(*)::int as n from mensagem where escritorio_id = ${E} and corpo = 'Com a regra.'`
+    expect(m!.n).toBe(1)
+  })
+
+  it('a própria operação pede alçada: o dono do integrante que pediu também fica fora', async () => {
+    const pagar = () => {
+      throw new ErroAlcada('conversa.responder', 'Precisa de alçada.', {}, { alcada: { papel_minimo: 'gestor', fora: [] }, resumo: 'Pagar' })
+    }
+    operacoes.set('teste.pagar', { nome: 'teste.pagar', repositorio: { pagar }, metodo: 'pagar' })
+    try {
+      const r = await operacao(app, token.u1!, { tipo: 'operacao', operacao: 'teste.pagar', argumentos: [{}] }, { integrante: 'i-atendimento' })
+      expect(r.status, JSON.stringify(r.corpo)).toBe(202)
+      const c = await cartao(r.corpo.cartao_id)
+      expect(c.argumentos.alcada.fora).toEqual(['u1'])
+      expect(c.pode_aprovar).toContain('u2')
+      expect(c.pode_aprovar).not.toContain('u1')
+    } finally {
+      operacoes.delete('teste.pagar')
+    }
+  })
+
+  it('com o custo restrito ao Administrador, a resposta da decisão não o mostra ao Gestor', async () => {
+    const custo = { centavos: 4321, maquina_seg: 60, passos: 1, poupadas_min: 5 }
+    const [inicio, fim] = [new Date(Date.now() - 7_200_000), new Date(Date.now() - 7_140_000)]
+    for (const id of ['ss-alcada-1', 'ss-alcada-2'])
+      await banco()`insert into sessao_trabalho (escritorio_id, id, ator_tipo, ator_id, usuario_dono_id, setor_id, rotulo, inicio, fim, origem, confianca, custo, anomalia)
+        values (${E}, ${id}, 'integrante', 'ig-fiscal', 'u2', 'contabil', 'Teste', ${inicio}, ${fim}, 'plataforma', 'automatica', ${banco().json(custo)}, ${banco().json({ motivo: 'longa' })})`
+    regra.exigem.add('timesheet.revisar_anomalia')
+    const centavos = async (id: string) => {
+      const p = await operacao(app, token.u1!, { tipo: 'operacao', operacao: 'sessoes.revisarAnomalia', argumentos: [id, 'mantida'] })
+      expect(p.status, JSON.stringify(p.corpo)).toBe(202)
+      const r = await decidir('u2', p.corpo.cartao_id)
+      expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+      return (r.corpo.linhas.sessao_trabalho as { id: string; custo?: { centavos?: number } }[]).find((x) => x.id === id)!.custo?.centavos
+    }
+    expect(await centavos('ss-alcada-1')).toBe(4321)
+    expect((await ferramenta(app, token.u1!, 'timesheet.configurar', { custo_hora_so_administrador: true })).status).toBe(200)
+    expect(await centavos('ss-alcada-2')).toBeUndefined()
   })
 
   it('o registro mudou: cancela, pede de novo como quem pediu e devolve o cartão novo', async () => {

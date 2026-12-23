@@ -21,21 +21,41 @@ export interface Fotografia {
   classes: Classe[]
 }
 
+/**
+ * O Colaborador (e o integrante dele) só lê o próprio tempo: o dos outros nem se busca (a regra continua
+ * em `podeLerLinha`). A ausência vem de todos, porque do colega se vê só "ausente".
+ */
+function soDoProprio(tx: Tx, t: NomeTabela, ctx: Sessao['ctx']) {
+  const perfil = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil : ctx.ator.tipo === 'integrante' ? ctx.ator.dono : null
+  if (!perfil || perfil.papel === 'administrador' || perfil.papel === 'gestor') return tx``
+  if (t === 'sessao_trabalho') return tx`and usuario_dono_id = ${perfil.usuario_id}`
+  if (t === 'item_confirmacao' || t === 'pulso_portal') return tx`and usuario_id = ${perfil.usuario_id}`
+  return tx``
+}
+
+/** A ausência de um colega: quem e quando, sem o motivo (05, 8.2). */
+const soAusente = (l: Record<string, unknown>) => ({ id: l.id, escritorio_id: l.escritorio_id, criado_em: l.criado_em, atualizado_em: l.atualizado_em, versao_linha: l.versao_linha, usuario_id: l.usuario_id, inicio: l.inicio, fim: l.fim, tipo: 'ausente' })
+
 /** O escopo de leitura da sessão: o contexto, as conversas internas de que a pessoa participa e as de cliente que ela lê. */
 export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<EscopoLeitura> {
   const a = sessao.ctx.ator
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : null
   if (!perfil) return { ctx: sessao.ctx }
-  const [part, canais, conversas, integrantes] = await Promise.all([
+  const geridos = perfil.papel === 'gestor' ? perfil.vinculos.filter((v) => v.modo === 'gestao').map((v) => String(v.setor)) : []
+  const [part, canais, conversas, integrantes, escritorio, equipe] = await Promise.all([
     tx`select conversa_interna_id from participacao where usuario_id = ${perfil.usuario_id} and saiu_em is null`,
     tx`select id from conversa_interna where tipo in ('canal_geral', 'canal_setor')`,
     tx`select id, setor_id, cliente_id, conversa_anterior_id, to_jsonb(conversa) ->> 'motivo_resolucao' as motivo from conversa`,
     tx`select id, setor from integrante`,
+    tx`select configuracao -> 'timesheet' ->> 'custo_hora_so_administrador' as custo_so_admin from escritorio`,
+    geridos.length ? tx`select distinct usuario_id from vinculo_setor where vigente_ate is null and setor_id in ${tx(geridos)}` : [],
   ])
   return {
     ctx: sessao.ctx,
     participacoes: new Set(part.map((p) => String(p.conversa_interna_id))),
     canais: new Set(canais.map((c) => String(c.id))),
+    custoSoAdmin: escritorio[0]?.custo_so_admin === 'true' && perfil.papel !== 'administrador',
+    equipeGerida: new Set(equipe.map((v) => String(v.usuario_id))),
     integrantes: new Map(integrantes.map((i) => [String(i.id), String(i.setor)])),
     conversas: comHistorico(conversas as unknown as LinhaConversa[], (c) => podeLerLinha({ ctx: sessao.ctx }, 'conversa', c as unknown as Registro & Record<string, unknown>)),
   }
@@ -76,6 +96,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
   const escopo = await escopoDaSessao(tx, sessao)
   const colunas = await colunasDe(tx)
   const demonstracao = config.demonstracao
+  const cliente = sessao.ctx.ator.tipo === 'pessoa_cliente'
   const tabelas: Fotografia['tabelas'] = {}
   const removidas: Fotografia['removidas'] = []
   let versao = o.desde ?? 0
@@ -86,6 +107,12 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
       : []
   for (const t of nomesTabelas as NomeTabela[]) {
     if (!colunas.has(t) || !classes.includes(classeDaTabela(t, demonstracao))) continue
+    // O que a pessoa do cliente nunca lê nem se busca: assim o delta não cita os ids.
+    if (cliente && REGRAS_DE_LEITURA[t].cliente === 'nunca') {
+      tabelas[t] = []
+      continue
+    }
+    const proprio = soDoProprio(tx, t, sessao.ctx)
     const dias = classeDaTabela(t, demonstracao) === 2 ? JANELA_DIAS[t] : undefined
     const limite = dias ? new Date(Date.now() - dias * 86_400_000).toISOString() : null
     // A janela vai no SQL (índice por escritório e versão; a tabela inteira nunca sobe).
@@ -101,13 +128,14 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     const daConversa = !mexidas.length ? tx`` : t === 'conversa' ? tx`or id = any(${mexidas})` : REGRAS_DE_LEITURA[t].equipe === 'conversa' ? tx`or conversa_id = any(${mexidas})` : tx``
     const linhas =
       o.desde != null
-        ? await tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${daConversa}) ${janela} order by ordem nulls last, criado_em, id`
-        : await tx`select * from ${tx(t)} where true ${janela} order by ordem nulls last, criado_em, id`
+        ? await tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${daConversa}) ${janela} ${proprio} order by ordem nulls last, criado_em, id`
+        : await tx`select * from ${tx(t)} where true ${janela} ${proprio} order by ordem nulls last, criado_em, id`
     const visiveis: Record<string, unknown>[] = []
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
       if (podeLerLinha(escopo, t, l)) visiveis.push(projetarLinha(escopo, t, l))
+      else if (t === 'ausencia' && sessao.ctx.ator.tipo === 'pessoa' && !l.arquivado_em) visiveis.push(soAusente(l))
       else if (o.desde != null) removidas.push({ tabela: t, id: l.id })
     }
     tabelas[t] = visiveis
@@ -116,6 +144,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     const apagadas = (await tx`select tabela, id, versao_linha from remocao where versao_linha > ${o.desde}`) as unknown as { tabela: string; id: string; versao_linha: number }[]
     for (const r of apagadas) {
       versao = Math.max(versao, Number(r.versao_linha))
+      if (cliente && REGRAS_DE_LEITURA[r.tabela as NomeTabela]?.cliente === 'nunca') continue
       removidas.push({ tabela: r.tabela, id: r.id })
     }
   }

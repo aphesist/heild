@@ -2140,8 +2140,7 @@ describe('terceira leitura: um cenário por item', () => {
       const { entrada } = (await cartaoDe(p.cartao_id)).argumentos as { entrada?: Record<string, unknown> }
       for (const k of Object.keys(entrada ?? { cobranca_id: 1 }).filter((x) => /(^|_)ids?$/.test(x))) {
         const r = await editar({ [k]: outra.id })
-        expect(r.status, k).not.toBe(200)
-        expect(mensagem(r), k).toContain('alvo')
+        expect([r.status, r.corpo.codigo ?? r.corpo.erro?.codigo], k).toEqual([422, 'CAMPO_NAO_EDITAVEL'])
       }
       expect((await cartaoDe(p.cartao_id)).status).toBe('pendente')
     } finally {

@@ -15,6 +15,8 @@ export default defineConfig({
       '@heild/financeiro': path.resolve(import.meta.dirname, '../pacotes/financeiro/src/index.ts'),
       '@heild/conectores': path.resolve(import.meta.dirname, '../pacotes/conectores/src/index.ts'),
       '@heild/cofre': path.resolve(import.meta.dirname, '../pacotes/cofre/src/index.ts'),
+      '@heild/mcp-aberto': path.resolve(import.meta.dirname, '../pacotes/mcp-aberto/src/index.ts'),
+      '@heild/timesheet': path.resolve(import.meta.dirname, '../pacotes/timesheet/src/index.ts'),
       '@heild/agente-servidor': path.resolve(import.meta.dirname, '../pacotes/agente-servidor/src/index.ts'),
       '@heild/arquivos/contrato': path.resolve(import.meta.dirname, '../pacotes/arquivos/src/armazenamento/contrato.ts'),
       '@heild/conectores-abertos': path.resolve(import.meta.dirname, '../pacotes/conectores-abertos/src/index.ts'),
