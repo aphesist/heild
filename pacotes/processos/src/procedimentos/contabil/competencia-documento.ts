@@ -130,7 +130,8 @@ const definirCompetencia = (versao: number, contrato: typeof contratoEscolherCom
       // Faz sozinho se a lista do escritório liberar; senão, cartão.
       exigida: 'por_regra',
       esquema: z.object({ documento_id: z.string(), competencia: Competencia }).strict(),
-      revalidar: ['competencia_nao_futura'],
+      editaveis: ['competencia'],
+      revalidar: ['competencia_nao_futura', 'competencia_aberta'],
       argumentos: (s) => ({ documento_id: s.entrada.documento_id, competencia: escolhida(s.saidas).competencia }),
       resumo: (s) => `Classificar o documento na competência ${escolhida(s.saidas).competencia} (${escolhida(s.saidas).motivo}).`,
     },

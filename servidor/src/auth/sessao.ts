@@ -132,23 +132,28 @@ export async function verificarToken(autorizacao: string | undefined): Promise<C
 /** Esvazia o cache de tokens verificados (testes). */
 export const esquecerTokens = () => verificados.clear()
 
+/** O perfil da conta, pela mesma regra de `carregarPerfis`: nulo se a conta não está ativa. */
+export const carregarPerfil = async (tx: Tx, usuarioId: string): Promise<Perfil | null> => (await carregarPerfis(tx, { usuario_id: usuarioId }))[0] ?? null
+
 /**
- * Monta o perfil da conta a partir do banco, pela mesma função que a sessão do app usa. Conta, vínculo,
- * exceção e carteira arquivados não valem, nem a exceção fora do prazo (na demonstração o prazo é o do cenário).
+ * Os perfis ativos do escritório, para saber quem pode aprovar: lidos do banco agora, sem o cache
+ * da sessão, em consultas fixas (não uma por pessoa). A carteira vem só do cliente em questão ou, para
+ * uma pessoa só e sem cliente, inteira. Conta, vínculo, exceção e carteira arquivados não valem, nem a
+ * vínculo e a exceção fora do prazo (na demonstração o prazo é o do cenário).
  */
-export async function carregarPerfil(tx: Tx, usuarioId: string): Promise<Perfil | null> {
-  const [usuario] = await tx`select * from usuario where id = ${usuarioId} and arquivado_em is null`
-  if (!usuario || usuario.situacao !== 'ativo') return null
-  const [vinculos, excecoes, carteira, escritorio, assinatura] = await Promise.all([
-    tx`select * from vinculo_setor where usuario_id = ${usuarioId} and arquivado_em is null`,
-    tx`select * from excecao_tela where usuario_id = ${usuarioId} and arquivado_em is null and (${config.demonstracao} or current_date between vigente_de and coalesce(vigente_ate, 'infinity'))`,
-    tx`select usuario_id, cliente_id from carteira_cliente where usuario_id = ${usuarioId} and arquivado_em is null`,
+export async function carregarPerfis(tx: Tx, o: { cliente_id?: string | null; usuario_id?: string } = {}): Promise<Perfil[]> {
+  const so = o.usuario_id ?? null
+  const [usuarios, vinculos, excecoes, carteira, escritorio, assinatura] = await Promise.all([
+    tx`select * from usuario where situacao = 'ativo' and arquivado_em is null and (${so}::text is null or id = ${so}) order by id`,
+    tx`select * from vinculo_setor where arquivado_em is null and (${config.demonstracao} or current_date between coalesce(vigente_de, '-infinity') and coalesce(vigente_ate, 'infinity')) and (${so}::text is null or usuario_id = ${so})`,
+    tx`select * from excecao_tela where arquivado_em is null and (${config.demonstracao} or current_date between coalesce(vigente_de, '-infinity') and coalesce(vigente_ate, 'infinity')) and (${so}::text is null or usuario_id = ${so})`,
+    o.cliente_id || so ? tx`select usuario_id, cliente_id from carteira_cliente where arquivado_em is null and (${o.cliente_id ?? null}::text is null or cliente_id = ${o.cliente_id ?? null}) and (${so}::text is null or usuario_id = ${so})` : [],
     tx`select carteira_ligada from escritorio limit 1`,
     // O app usa a primeira linha da tabela assinatura (useTabela('assinatura')[0]): mesma ordem aqui.
     tx`select modulos from assinatura order by ordem nulls last, criado_em limit 1`,
   ])
-  const conta = contaParaTela(usuario as never, vinculos as never, excecoes as never, carteira as never)
-  return perfilDeConta(conta, { carteira_ligada: Boolean(escritorio[0]?.carteira_ligada), modulos: (assinatura[0]?.modulos as Perfil['modulos']) ?? [] })
+  const extra = { carteira_ligada: Boolean(escritorio[0]?.carteira_ligada), modulos: (assinatura[0]?.modulos as Perfil['modulos']) ?? [] }
+  return usuarios.map((u) => perfilDeConta(contaParaTela(u as never, vinculos as never, excecoes as never, carteira as never), extra))
 }
 
 /**

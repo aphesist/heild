@@ -179,6 +179,14 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   agente_arquivo: 'agente: índice dos arquivos do servidor do escritório',
   agente_comando: 'agente: fila de comandos',
   agente_nonce: 'agente: números já usados',
+  // MCP aberto (BE-MCP)
+  mcp_escritorio: 'MCP aberto: configuração do escritório, lida pela gestão dele',
+  mcp_conector: 'MCP aberto: conectores cadastrados, lidos pela gestão dele',
+  mcp_cliente: 'MCP aberto: aplicativos registrados',
+  mcp_conexao: 'MCP aberto: autorizações, lidas pela gestão dele',
+  mcp_codigo: 'MCP aberto: resumo dos códigos de autorização',
+  mcp_token: 'MCP aberto: resumo dos tokens',
+  mcp_chamada: 'MCP aberto: trilha das chamadas, lida pela gestão dele',
   // Timesheet (BE-E7A)
   atividade_pulso: 'timesheet: sinais crus de presença; só a derivação lê',
   derivacao_pendente: 'timesheet: fila da derivação',

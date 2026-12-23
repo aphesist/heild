@@ -135,9 +135,16 @@ create trigger decidido_nao_muda before update on public.cartao_aprovacao
   for each row when (old.status <> 'pendente') execute function public.cartao_decidido_nao_muda();
 
 -- E a prévia (`extras`) do pendente fica parada: é o que a pessoa lê para aprovar, e está fora da assinatura.
+-- A única mudança aceita é a do MCP aberto ao revogar a conexão: a data e o aviso na primeira linha, com o resto igual.
 create or replace function public.cartao_previa_nao_muda() returns trigger
 language plpgsql as $$
 begin
+  if new.extras -> 'mcp_aberto' ? 'conexao_revogada_em' and not old.extras -> 'mcp_aberto' ? 'conexao_revogada_em'
+     and new.extras #- '{mcp_aberto,conexao_revogada_em}' #- '{argumentos_tela,0}' = jsonb_build_object('argumentos_tela', '[]'::jsonb) || old.extras
+     and new.extras #>> '{argumentos_tela,0,rotulo}' = 'Atenção'
+     and new.extras #>> '{argumentos_tela,0,valor}' like 'Conexão revogada em %' then
+    return new;
+  end if;
   raise exception 'O cartão % guarda uma ação: a prévia dele não muda', old.id using errcode = '42501';
 end $$;
 drop trigger if exists previa_nao_muda on public.cartao_aprovacao;

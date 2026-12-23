@@ -27,6 +27,11 @@ export interface Ferramenta {
   exige_aprovacao?: 'nunca' | 'sempre' | 'se_integrante' | 'se_fora_da_lista'
   /** A pessoa que pediu pode decidir o próprio cartão (o padrão é outra pessoa decidir). */
   quem_pede_decide?: boolean
+  /**
+   * O que quem aprova pode mudar no cartão desta ferramenta (`corpo`, `campos.titulo`). Sem declarar, nada.
+   * Id não se declara: a edição nunca troca o registro, o cliente ou o setor do cartão.
+   */
+  editaveis?: string[]
   /** A pessoa do cliente pode usar pelo app (Fundações 3.2, regra 3). */
   exposta_ao_cliente?: boolean
   /** Agrupamento de tela a que a exceção por tela se aplica (`aba.financeiro.contratos`). */
@@ -40,33 +45,33 @@ const f = (nome: string, modulo: Ferramenta['modulo'], nivel: Nivel, setor: Ferr
 export const ferramentas: Ferramenta[] = [
   // Cadastro
   f('cliente.listar', 'plataforma', 'ler', 'geral'),
-  f('cliente.criar', 'plataforma', 'executar', 'geral'),
-  f('cliente.atualizar', 'plataforma', 'executar', 'geral'),
+  f('cliente.criar', 'plataforma', 'executar', 'geral', { editaveis: ['nome'] }),
+  f('cliente.atualizar', 'plataforma', 'executar', 'geral', { editaveis: ['campos.nome'] }),
   f('cliente.mudar_estado', 'plataforma', 'executar', 'geral', { papel_minimo: 'gestor' }),
-  f('cliente.arquivar', 'plataforma', 'executar', 'geral', { papel_minimo: 'gestor' }),
+  f('cliente.arquivar', 'plataforma', 'executar', 'geral', { papel_minimo: 'gestor', editaveis: ['motivo'] }),
   f('cliente.fundir', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
   f('pessoa.criar', 'plataforma', 'executar', 'geral'),
   f('pessoa.atualizar', 'plataforma', 'executar', 'geral'),
   // Tarefas (cada transição é ferramenta própria, 4.8)
   f('tarefa.listar', 'painel', 'ler', 'alvo'),
-  f('tarefa.criar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true }),
-  f('tarefa.atualizar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true }),
+  f('tarefa.criar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true, editaveis: ['titulo', 'descricao', 'competencia', 'prazo_interno', 'prazo_legal'] }),
+  f('tarefa.atualizar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true, editaveis: ['campos.titulo', 'campos.descricao', 'campos.competencia', 'campos.prazo_interno', 'campos.prazo_legal'] }),
   f('tarefa.iniciar', 'painel', 'executar', 'alvo'),
   f('tarefa.aguardar_cliente', 'painel', 'executar', 'alvo'),
   f('tarefa.aguardar_terceiro', 'painel', 'executar', 'alvo'),
   f('tarefa.enviar_revisao', 'painel', 'executar', 'alvo'),
   f('tarefa.concluir', 'painel', 'executar', 'alvo', { exige_aprovacao: 'se_fora_da_lista', exposta_ao_cliente: true }),
-  f('tarefa.cancelar', 'painel', 'executar', 'alvo'),
+  f('tarefa.cancelar', 'painel', 'executar', 'alvo', { editaveis: ['motivo'] }),
   f('tarefa.cancelar_obrigacao', 'painel', 'executar', 'alvo', { papel_minimo: 'gestor', gestao: true }),
   f('tarefa.reatribuir', 'painel', 'executar', 'alvo', { gestao: true }),
   f('tarefa.reordenar', 'painel', 'executar', 'alvo'),
   f('tarefa.checklist_marcar', 'painel', 'executar', 'alvo'),
-  f('tarefa.arquivar', 'painel', 'executar', 'alvo', { gestao: true }),
+  f('tarefa.arquivar', 'painel', 'executar', 'alvo', { gestao: true, editaveis: ['motivo'] }),
   // Obrigações
   f('obrigacao.listar', 'painel', 'ler', 'alvo'),
   f('obrigacao.criar', 'painel', 'executar', 'alvo', { papel_minimo: 'gestor', gestao: true }),
   f('obrigacao.atualizar', 'painel', 'executar', 'alvo', { papel_minimo: 'gestor', gestao: true }),
-  f('obrigacao.cancelar', 'painel', 'executar', 'alvo', { papel_minimo: 'gestor', gestao: true }),
+  f('obrigacao.cancelar', 'painel', 'executar', 'alvo', { papel_minimo: 'gestor', gestao: true, editaveis: ['motivo'] }),
   // CRM
   f('conversa.listar', 'crm', 'ler', 'alvo'),
   f('conversa.criar', 'crm', 'executar', 'alvo', { exposta_ao_cliente: true }),
@@ -74,7 +79,7 @@ export const ferramentas: Ferramenta[] = [
   f('conversa.assumir', 'crm', 'executar', 'alvo'),
   f('conversa.transferir', 'crm', 'executar', 'alvo'),
   f('conversa.resolver', 'crm', 'executar', 'alvo'),
-  f('conversa.responder', 'crm', 'executar', 'alvo', { irreversivel: true, exige_aprovacao: 'se_integrante', exposta_ao_cliente: true }),
+  f('conversa.responder', 'crm', 'executar', 'alvo', { irreversivel: true, exige_aprovacao: 'se_integrante', exposta_ao_cliente: true, editaveis: ['corpo'] }),
   f('conversa.nota_interna', 'crm', 'executar', 'alvo'),
   f('lead.listar', 'crm', 'ler', 'gestao_atendimento'), // 04, 10.1
   f('lead.criar', 'crm', 'executar', 'gestao_atendimento'),
