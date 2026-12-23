@@ -36,7 +36,7 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 ## Como testar
 
 ```bash
-npm test                              # servidor (280 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
+npm test                              # servidor (291 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
 npm run test:b2                       # motor de procedimentos (38 passam)
 npm run test:b3                       # integrantes (78 passam)
 npm run typecheck && npm run lint
@@ -207,7 +207,7 @@ Testes em `servidor/test/timesheet-horas.test.ts`. Os de impasse (`40P01`/`55P03
 
 ## Sexta revisão do PR #66: achado → o que foi feito
 
-Testes em `servidor/test/timesheet-horas.test.ts` e no novo `timesheet-modelo.test.ts`.
+Testes em `servidor/test/timesheet-horas.test.ts` e no novo `timesheet-modelo.test.ts`. O de um pedaço só descartado é de cobertura (passa também no código anterior); os outros novos caem sem a correção. Um teste antigo de `timesheet-api.test.ts` contestava uma estimativa: passou a contestar hora medida.
 
 | # | O que foi feito | Teste |
 | --- | --- | --- |
