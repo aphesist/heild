@@ -32,13 +32,22 @@ describe('destino do arquivo', () => {
     expect(bloqueio({}, [B.cnpj])).toBe('arquivo_diverge')
     expect(bloqueio({ noDownload: PF, agora: PF, cnpjPortal: null }, [B.cnpj])).toBe('arquivo_diverge')
     expect(bloqueio({ noDownload: PF, agora: PF, cnpjPortal: B.cnpj }, [])).toBe('portal_diverge')
-    expect(bloqueio({ noDownload: PF, agora: PF, cnpjPortal: null }, [])).toBeNull()
+  })
+  it('sem confirmação do arquivo nem do portal, não sugere', () => {
+    expect(bloqueio({ cnpjPortal: null }, [])).toBe('sem_confirmacao')
+    expect(bloqueio({ noDownload: PF, agora: PF, cnpjPortal: null }, [])).toBe('sem_confirmacao')
+    expect(conferirDestino(s, [])).toEqual({ cliente: A, conferido: false })
+  })
+  it('arquivo com dois CNPJ não confirma nem anula o portal', () => {
+    expect(bloqueio({ cnpjPortal: B.cnpj }, [B.cnpj, A.cnpj])).toBe('portal_diverge')
+    expect(bloqueio({ cnpjPortal: null }, [B.cnpj, A.cnpj])).toBe('sem_confirmacao')
+    expect(conferirDestino(s, [B.cnpj, A.cnpj])).toEqual({ cliente: A, conferido: false })
   })
 })
 
 describe('competência', () => {
   it('não sai de uma data completa', () => {
-    for (const n of ['DAS_2026-12-20.pdf', 'guia 20-12-2026.pdf', 'recibo 20.12.2026.pdf', 'x_2026_12_01.pdf', 'x_20261220.pdf']) expect(competenciaDoNome(n), n).toBeUndefined()
+    for (const n of ['DAS_2026-12-20.pdf', 'guia 20-12-2026.pdf', 'recibo 20.12.2026.pdf', 'x_2026_12_01.pdf', 'x_20261220.pdf', 'DAS_2026-12-20153000.pdf']) expect(competenciaDoNome(n), n).toBeUndefined()
     expect(competenciaDoNome('DARF 10-2026 (15).pdf')).toBe('2026-10')
     expect(competenciaDoNome('das_2026-11.pdf')).toBe('2026-11')
   })
@@ -50,6 +59,7 @@ describe('detecção', () => {
     expect(cpfValido('11111111111')).toBe(false)
     expect(daUrl('https://x.gov.br/a?ie=123.456.789-09')).toBeNull()
     expect(daUrl('https://x.gov.br/a?inscricao=110042490114')).toBeNull()
+    expect(daUrl('https://x.gov.br/a?ie=00012345678909')).toBeNull()
   })
   it('dois CNPJ na URL ou no título: nenhum, sem procurar em outro lugar', () => {
     expect(daUrl(`https://x.gov.br/a?de=${A.cnpj}&para=${B.cnpj}`)).toEqual({ metodo_deteccao: 'nenhum' })
@@ -61,20 +71,25 @@ describe('detecção', () => {
 
 describe('domínios da lista', () => {
   it('recusa sufixo público, banco, e-mail, mensageiro e o .test fora do pacote de teste', () => {
-    for (const d of ['*.adv.br', '*.app.br', 'adv.br', '*.amazonaws.com', 'x.s3.amazonaws.com', '*.google.com', 'mail.google.com', 'web.whatsapp.com', '*.itau.com.br', 'portal.heild.test'])
+    for (const d of ['*.adv.br', '*.app.br', 'adv.br', '*.amazonaws.com', 'x.s3.amazonaws.com', '*.google.com', 'mail.google.com', 'web.whatsapp.com', '*.itau.com.br', 'portal.heild.test', 'c6bank.com.br', 'bancopan.com.br', 'itau.com', 'hotmail.com', 'sso.acesso.gov.br'])
       expect(Dominio.safeParse(d).success, d).toBe(false)
   })
   it('portal acrescentado não usa curinga, e o recusado aparece', () => {
     const lista = [{ id: 'px-1', portal: 'ISS', dominio: '*.prefeitura.exemplo.com.br, iss.exemplo.com.br, *.fazenda.sp.gov.br e outros' }]
     const portais = portaisDoServidor(lista)
     expect(portais[0]!.dominios).toEqual(['iss.exemplo.com.br', '*.fazenda.sp.gov.br'])
-    expect(dominiosIgnorados(lista)).toEqual(['*.prefeitura.exemplo.com.br'])
+    expect(dominiosIgnorados(lista)).toEqual(['ISS: *.prefeitura.exemplo.com.br outros'])
     expect(dominiosForaDoManifesto(portais, PORTAIS_PADRAO.flatMap((p) => p.dominios))).toEqual([{ dominio: 'iss.exemplo.com.br', portal: 'ISS' }])
   })
-  it('o arquivo só sobe para https no armazenamento', () => {
-    const hosts = ['.s3.sa-east-1.amazonaws.com']
+  it('host escrito pelo Administrador não encolhe o portal embutido', () => {
+    const lista = [{ portal: 'Sefaz SP', id: 'px-5', dominio: 'portal.fazenda.sp.gov.br e outros' }]
+    expect(portaisDoServidor(lista)[0]!.dominios).toEqual(['portal.fazenda.sp.gov.br', '*.fazenda.sp.gov.br'])
+    expect(dominiosIgnorados(lista)).toEqual(['Sefaz SP: outros'])
+  })
+  it('o arquivo só sobe para https no host exato do armazenamento', () => {
+    const hosts = ['balde.s3.sa-east-1.amazonaws.com']
     expect(hostDeArmazenamento('https://balde.s3.sa-east-1.amazonaws.com/k?x=1', hosts)).toBe(true)
-    for (const u of ['http://balde.s3.sa-east-1.amazonaws.com/k', 'https://exemplo.com/k', 'https://s3.sa-east-1.amazonaws.com.exemplo.com/k', 'nada'])
+    for (const u of ['http://balde.s3.sa-east-1.amazonaws.com/k', 'https://exemplo.com/k', 'https://outro.s3.sa-east-1.amazonaws.com/k', 'nada'])
       expect(hostDeArmazenamento(u, hosts), u).toBe(false)
   })
 })

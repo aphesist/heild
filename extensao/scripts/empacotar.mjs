@@ -1,7 +1,10 @@
 // Um `.zip` por loja (Chrome Web Store e Edge Add-ons), a partir do mesmo código.
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { zipSync } from 'fflate'
-import { construir } from './construir.mjs'
+import { construir, hostsDeArmazenamento } from './construir.mjs'
+
+if (!hostsDeArmazenamento(process.env.HEILD_HOSTS_ARMAZENAMENTO).length)
+  throw new Error('Defina HEILD_HOSTS_ARMAZENAMENTO com o host do bucket (ex.: balde.s3.sa-east-1.amazonaws.com).')
 
 const saida = await construir('producao')
 const arquivos = {}

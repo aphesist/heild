@@ -5,7 +5,7 @@ export default defineConfig({
   define: {
     __ORIGEM_API__: JSON.stringify('https://api.heild.test'),
     __ORIGENS_APP__: JSON.stringify(['https://app.heild.test']),
-    __HOSTS_ARMAZENAMENTO__: JSON.stringify(['.s3.sa-east-1.amazonaws.com']),
+    __HOSTS_ARMAZENAMENTO__: JSON.stringify(['balde.s3.sa-east-1.amazonaws.com']),
   },
   test: { include: ['testes/unidade/**/*.test.ts'] },
 })

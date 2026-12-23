@@ -34,11 +34,13 @@ async function buscarDeNovo(c: Ctx): Promise<Arquivo | null> {
 }
 
 /** Uma cópia pequena fica na memória da sessão: reabrir o aviso não pede o arquivo de novo ao portal. */
-const MAXIMO_EM_SESSAO = 4 * 1024 * 1024
+const MAXIMO_EM_SESSAO = 2 * 1024 * 1024
+/** A área de sessão tem 10 MB, e os pulsos e pendentes também moram nela. */
+const SESSAO_CHEIA = 6 * 1024 * 1024
 const chaveDoArquivo = (id: number) => `arquivo:${id}`
 
 async function lembrarArquivo(id: number, a: Arquivo) {
-  if (a.dados.length > MAXIMO_EM_SESSAO) return
+  if (a.dados.length > MAXIMO_EM_SESSAO || (await chrome.storage.session.getBytesInUse(null)) > SESSAO_CHEIA) return
   let s = ''
   for (let i = 0; i < a.dados.length; i += 0x8000) s += String.fromCharCode(...a.dados.subarray(i, i + 0x8000))
   // Sem espaço, paciência: na próxima vez a pessoa arrasta o arquivo.
@@ -60,7 +62,7 @@ async function enviar(c: Ctx, cliente: ClienteDoArquivo, a: Arquivo, competencia
       tipo: 'preparar',
       entrada: { cliente_id: cliente.id, nome_arquivo: nome, tipo_conteudo: a.mime, tamanho_bytes: a.dados.length, sha256: sha },
     })
-    const r = await fetch(envio.url, { method: 'PUT', headers: envio.cabecalhos, body: a.dados as BodyInit, signal: AbortSignal.timeout(60_000) })
+    const r = await fetch(envio.url, { method: 'PUT', headers: envio.cabecalhos, body: a.dados as BodyInit, redirect: 'error', signal: AbortSignal.timeout(60_000) })
     // 412: o arquivo já subiu por esta URL; segue para o registro.
     if (!r.ok && r.status !== 412) throw new Error('O envio do arquivo falhou. Tente de novo.')
     ja.envio_id = envio.envio_id
@@ -86,19 +88,23 @@ export function areaDeSoltar(aoReceber: (a: Arquivo) => void): HTMLElement {
 /** `arrastando`: esta é a página de arrastar (o popup não serve, porque fecha ao perder o foco). */
 export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = false): HTMLElement {
   const caixa = h('section', { class: 'cartao', 'data-download': p.id })
-  const mostrar = (...n: (Node | string | false)[]) => caixa.replaceChildren(h('h2', {}, p.nome), ...n.filter((x): x is Node | string => !!x))
+  let titulo = p.nome
+  const mostrar = (...n: (Node | string | false)[]) => caixa.replaceChildren(h('h2', {}, titulo), ...n.filter((x): x is Node | string => !!x))
   const dispensar = () => botao('Dispensar', () => pedir({ tipo: 'dispensar', id: p.id }).then(depois))
   const falhou = (e: unknown, de_novo: () => unknown) =>
     mostrar(h('p', { class: 'erro' }, e instanceof Error ? e.message : 'Algo deu errado.'), h('div', { class: 'linha' }, botao('Tentar de novo', de_novo, true), dispensar()))
 
+  const noArquivo = (cnpjs: string[]) =>
+    cnpjs.length > 1 ? ` (o arquivo tem mais de um CNPJ: ${cnpjs.map((x) => formatarCnpj(x)).join(', ')})` : ''
   const bloqueado = (b: Bloqueio, c: Ctx, cnpjs: string[] = []) => {
     const nome = c.agora?.nome ?? 'este cliente'
     const texto: Record<Bloqueio, string> = {
-      sem_cliente: 'Não sei de qual cliente é este arquivo.',
+      sem_cliente: 'Não sei de qual cliente é este arquivo: não havia tarefa aberta no download ou não há agora.',
       cliente_mudou: `Quando você baixou este arquivo, a tarefa era de ${c.cliente?.nome}; agora é de ${c.agora?.nome}. Não vou sugerir destino.`,
       arquivo_diverge: `Atenção: o CNPJ no arquivo (${formatarCnpj(cnpjs[0])}) não é o de ${nome}. Não vou sugerir destino.`,
-      portal_diverge: `Atenção: o portal mostrava o CNPJ ${formatarCnpj(c.cnpjPortal)}, que não é o de ${nome}, e não consegui ler o CNPJ no arquivo. Não vou sugerir destino.`,
-      varias_empresas: `Você abriu mais de uma empresa neste portal antes deste download, e não consegui ler o CNPJ no arquivo. Não vou sugerir destino.`,
+      portal_diverge: `Atenção: o portal mostrava o CNPJ ${formatarCnpj(c.cnpjPortal)}, que não é o de ${nome}${noArquivo(cnpjs)}. Não vou sugerir destino.`,
+      varias_empresas: `Você abriu mais de uma empresa neste portal antes deste download${noArquivo(cnpjs)}. Não vou sugerir destino.`,
+      sem_confirmacao: `Nem o arquivo nem o portal confirmam de qual cliente ele é${noArquivo(cnpjs)}. Não vou sugerir destino.`,
     }
     mostrar(
       h('p', { class: b === 'sem_cliente' ? 'suave' : 'atencao', 'data-divergencia': b === 'sem_cliente' ? false : b }, `${texto[b]} Guarde pelo Arquivos da Heild.`),
@@ -130,8 +136,7 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
       pergunta,
       h('p', { class: conferido ? 'suave rotulo' : 'atencao rotulo' },
         conferido ? `CNPJ lido no arquivo: ${formatarCnpj(cliente.cnpj)}`
-          : cnpjs.length ? `CNPJ lido no arquivo: ${formatarCnpj(cnpjs[0])}. Confira o cliente antes de guardar.`
-            : 'Não consegui ler o CNPJ no arquivo: confira o cliente antes de guardar.'),
+          : `O portal mostrava o CNPJ deste cliente. ${cnpjs.length ? `O arquivo tem mais de um: ${cnpjs.map((x) => formatarCnpj(x)).join(', ')}.` : 'Não consegui ler o CNPJ no arquivo.'} Confira antes de guardar.`),
       h('label', { class: 'rotulo' }, 'Competência (deixe vazio se não souber) ', competencia),
       h('div', { class: 'linha' }, guardar, dispensar()),
     )
@@ -143,6 +148,20 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
       h('div', { class: 'linha' }, botao('Arrastar o arquivo', () => chrome.tabs.create({ url: chrome.runtime.getURL(`arquivo.html?id=${p.id}`) }), true), dispensar()),
     )
 
+  /** Só o arquivo baixado: outro tamanho é outro arquivo, e o nome na tela é o do que foi solto. */
+  const pedirSolto = (c: Ctx, recusado?: string) => {
+    titulo = p.nome
+    mostrar(
+      !!recusado && h('p', { class: 'erro', 'data-outro-arquivo': true }, `"${recusado}" não é o arquivo que você baixou (o tamanho é outro).`),
+      areaDeSoltar((a) => {
+        if (c.tamanho > 0 && a.dados.length !== c.tamanho) return pedirSolto(c, a.nome)
+        titulo = a.nome
+        void decidir(c, a)
+      }),
+      h('div', { class: 'linha' }, dispensar()),
+    )
+  }
+
   const carregar = async () => {
     mostrar(h('p', { class: 'suave' }, `Baixado do ${p.portalNome}. Conferindo…`))
     try {
@@ -150,7 +169,7 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
       if (!c) return caixa.remove()
       const antes = conferirDestino(situacao(c))
       if ('bloqueio' in antes) return bloqueado(antes.bloqueio, c)
-      if (arrastando) return mostrar(areaDeSoltar((a) => void decidir(c, a)), h('div', { class: 'linha' }, dispensar()))
+      if (arrastando) return pedirSolto(c)
       const lembrado = await arquivoLembrado(p.id)
       if (lembrado) return decidir(c, lembrado)
       if (!c.repetivel || c.buscado) return pedirArraste()

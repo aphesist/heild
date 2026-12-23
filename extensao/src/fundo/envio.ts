@@ -24,6 +24,7 @@ const tirarDaFila = (itens: ItemFila[]) =>
 
 /** Faz uma chamada da fila e diz o que fazer com o que foi nela. */
 async function enviar(nome: string, entrada: object, chave: string): Promise<Desfecho> {
+  const { geracao } = await ler('geracao')
   let status: number | null = 200
   let dados: unknown
   try {
@@ -32,6 +33,8 @@ async function enviar(nome: string, entrada: object, chave: string): Promise<Des
     if (!(e instanceof FalhaApi)) throw e
     status = e.codigo === 'VERSAO_DESATUALIZADA' ? 503 : e.status
   }
+  // Vinculou ou desvinculou no meio: a resposta é de antes, e a fila já é outra.
+  if ((await ler('geracao')).geracao !== geracao) return 'tentar_depois'
   const fim = desfecho(status)
   await gravar({ semConexao: status === null || status >= 500 })
   if (fim === 'tentar_depois') {

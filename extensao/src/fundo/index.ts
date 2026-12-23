@@ -12,7 +12,7 @@ import { apagarChave } from './cofre.ts'
 import { chamar, chamarAberta, desligarDispositivo, esquecerAcesso, FalhaApi, guardarTokens, renovar, SERIE_DO_VINCULO } from './api.ts'
 import { emSerie, gravar, ler, lerTudo, trancarArmazem } from './armazem.ts'
 import { reconhecidoNaAba, registrarEntrada, situacaoDaAba, tique } from './captura.ts'
-import { atualizarConfiguracao, dominiosExtras, portaisDe, registrarPortaisExtras } from './configuracao.ts'
+import { atualizarConfiguracao, devolverDownloads, dominiosExtras, portaisDe, registrarPortaisExtras } from './configuracao.ts'
 import { colocarNaFila, escoar } from './envio.ts'
 import * as downloads from './downloads.ts'
 
@@ -42,7 +42,11 @@ async function desvincular() {
   // Avisa o servidor, se der. A limpeza local acontece de qualquer jeito.
   let avisado = !vinculo || revogada
   if (!avisado)
-    avisado = await chamar('extensao.desvincular', {}, `desvincular:${vinculo!.dispositivo_id}`).then(() => true, () => false)
+    avisado = await chamar('extensao.desvincular', {}, `desvincular:${vinculo!.dispositivo_id}`).then(
+      () => true,
+      // Sessão que não vale mais: o dispositivo já estava revogado.
+      (e: unknown) => e instanceof FalhaApi && e.codigo === 'SESSAO_INVALIDA',
+    )
   await emSerie(SERIE_DO_VINCULO, async () => {
     const { geracao } = await ler('geracao')
     esquecerAcesso()
@@ -52,6 +56,7 @@ async function desvincular() {
     await gravar({ geracao: geracao + 1, semAviso: !avisado })
   })
   await registrarPortaisExtras()
+  await devolverDownloads()
   await atualizarIcone()
 }
 
@@ -126,7 +131,7 @@ async function daExtensao(m: Pedido): Promise<unknown> {
     case 'painel':
       return painel(m.url, m.aba)
     case 'atendimento':
-      return downloads.clienteDaTarefa()
+      return downloads.atendimento()
     case 'buscado':
       return downloads.marcarBuscado(m.id)
     case 'vincular_abrir':

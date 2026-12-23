@@ -326,6 +326,58 @@ describe('extensão', () => {
     await pagina.close()
   })
 
+  const dispensarTudo = async () => {
+    await popup.click('button:has-text("Dispensar")')
+    await ateQue(async () => (await popup.locator('[data-download]').count()) === 0, 'dispensado')
+  }
+  const esquecerPistas = () => popup.evaluate(() => chrome.storage.session.set({ deteccoes: {} }))
+  const semTexto = { name: 'x.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 recibo') }
+
+  it('arrastar: só o arquivo do tamanho baixado, com o nome dele na tela', async () => {
+    await baixar('#blob')
+    const [pagina] = await Promise.all([a.contexto.waitForEvent('page'), popup.click('button:has-text("Arrastar o arquivo")')])
+    await pagina.waitForSelector('input[type="file"]', { state: 'attached' })
+    await pagina.setInputFiles('input[type="file"]', { ...semTexto, name: 'outro.pdf', buffer: Buffer.from('%PDF-1.4 outro arquivo') })
+    await pagina.waitForSelector('[data-outro-arquivo]')
+    expect(await pagina.locator('button:has-text("Guardar")').count()).toBe(0)
+    await pagina.setInputFiles('input[type="file"]', semTexto)
+    await pagina.waitForSelector('[data-destino]')
+    expect(await pagina.textContent('[data-download] h2')).toBe('x.pdf')
+    await pagina.close()
+    await abrirPopup()
+    await dispensarTudo()
+  })
+
+  it('sem tarefa aberta, o último cliente visto não é destino nem é chamado de tarefa', async () => {
+    a.servidor.estado.tarefa = null
+    await baixar('#darf')
+    await popup.waitForSelector('[data-download] [data-divergencia="sem_confirmacao"], [data-download] button')
+    expect(await popup.locator('button:has-text("Guardar"), button:has-text("Conferir")').count()).toBe(0)
+    await ateQue(async () => (await popup.textContent('[data-atendimento]'))?.includes('Último cliente visto'), 'texto do atendimento')
+    expect(await popup.textContent('[data-atendimento]')).not.toContain('Tarefa em andamento')
+    await dispensarTudo()
+    a.servidor.estado.tarefa = { id: 't1', titulo: 'Fechamento' }
+  })
+
+  it('portal mostrando outra empresa, ou nenhuma, com arquivo ilegível: não sugere', async () => {
+    for (const [consulta, bloqueio] of [['cnpj=45723174000110', 'portal_diverge'], ['semcnpj=1', 'sem_confirmacao']] as const) {
+      await portal.bringToFront()
+      await esquecerPistas()
+      await portal.goto(`${PORTAL}?${consulta}`)
+      await portal.waitForTimeout(1_000)
+      await baixar('#blob')
+      const [pagina] = await Promise.all([a.contexto.waitForEvent('page'), popup.click('button:has-text("Arrastar o arquivo")')])
+      await pagina.waitForSelector('input[type="file"]', { state: 'attached' })
+      await pagina.setInputFiles('input[type="file"]', semTexto)
+      await pagina.waitForSelector(`[data-divergencia="${bloqueio}"]`)
+      await pagina.close()
+      await abrirPopup()
+      await dispensarTudo()
+    }
+    await portal.goto(PORTAL)
+    await esquecerPistas()
+  })
+
   it('download fora da lista não é visto', async () => {
     const fora = await a.contexto.newPage()
     await fora.goto('https://app.heild.test/qualquer')

@@ -24,7 +24,11 @@ export async function atualizarConfiguracao() {
   if ((await ler('geracao')).geracao !== geracao) return
   await gravar({ configuracao: { versao, hash, ligada, portais: portaisDoServidor(portais), captura_downloads, ignorados: dominiosIgnorados(portais) }, semConexao: false })
   await registrarPortaisExtras()
+  if (!captura_downloads?.ligada) await devolverDownloads()
 }
+
+/** Captura desligada ou desvínculo: a permissão de ver downloads volta para o navegador. */
+export const devolverDownloads = () => Promise.resolve(chrome.permissions.remove({ permissions: ['downloads'] })).catch(() => {})
 
 /** Antes da primeira lista do servidor não há portal: nada é capturado. */
 export const portaisDe = (c: Configuracao | null): Portal[] => c?.portais ?? []

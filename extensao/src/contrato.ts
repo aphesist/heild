@@ -1,7 +1,7 @@
 /**
  * O formato das chamadas entre a extensão e a API da Heild: tudo num módulo só.
  *
- * Segue o servidor da trilha do Timesheet (BE-E7A, `be-e7a-timesheet` em 91bb928:
+ * Segue o servidor da trilha do Timesheet (BE-E7A, `be-e7a-timesheet` em 99afaaf:
  * `servidor/src/timesheet.ts` e `pacotes/timesheet/src/{diretas,extensao}.ts`), como manda o
  * adendo do EXTENSAO.md. O que ainda não foi publicado lá está marcado como PENDENTE.
  */
@@ -53,7 +53,9 @@ const TERMINACOES = typeof __ACEITA_TEST__ !== 'undefined' && __ACEITA_TEST__ ? 
 /** Nunca são portal, mesmo que o Administrador os escreva: banco, e-mail, mensageiro e nuvem de arquivos. */
 const BLOQUEADOS = [
   'itau.com.br', 'bradesco.com.br', 'bb.com.br', 'santander.com.br', 'internetbanking.caixa.gov.br', 'nubank.com.br', 'sicoob.com.br', 'sicredi.com.br',
-  'btgpactual.com', 'safra.com.br', 'banrisul.com.br', 'bancointer.com.br', 'mercadopago.com.br', 'paypal.com',
+  'btgpactual.com', 'safra.com.br', 'c6bank.com.br', 'bancopan.com.br', 'itau.com', 'bancodobrasil.com.br', 'neon.com.br', 'pagbank.com.br', 'stone.com.br', 'cora.com.br', 'asaas.com', 'picpay.com', 'wise.com',
+  // O login do gov.br nunca é portal.
+  'acesso.gov.br', 'hotmail.com', 'skype.com', 'banrisul.com.br', 'bancointer.com.br', 'mercadopago.com.br', 'paypal.com',
   'google.com', 'gmail.com', 'outlook.com', 'live.com', 'office.com', 'office365.com', 'microsoft.com', 'microsoftonline.com', 'sharepoint.com', 'yahoo.com',
   'yahoo.com.br', 'uol.com.br', 'bol.com.br', 'terra.com.br', 'icloud.com', 'dropbox.com', 'amazonaws.com',
   'whatsapp.com', 'whatsapp.net', 'telegram.org', 'facebook.com', 'messenger.com', 'instagram.com', 'linkedin.com', 'slack.com', 'discord.com',

@@ -27,6 +27,8 @@ function pedir<T>(modo: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest
           ok(p.result as T)
         }
         t.onerror = () => erro(t.error)
+        // Sem isto uma transação abortada deixaria a série esperando para sempre.
+        t.onabort = () => erro(t.error)
       }),
   )
 }

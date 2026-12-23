@@ -80,7 +80,7 @@ describe('lista de portais', () => {
       { id: 'px-2', portal: 'Sem domínio', dominio: 'lista municipal' },
     ])
     expect(resto).toEqual([])
-    expect(p!.dominios).toEqual(['login.esocial.gov.br', 'fgtsdigital.sistema.gov.br'])
+    expect(p!.dominios).toEqual(['login.esocial.gov.br', 'fgtsdigital.sistema.gov.br', 'www.esocial.gov.br'])
     expect(p!.identificacao.rotulos).toEqual(['empregador'])
   })
   it('só há o que pedir ao navegador para domínio da lista fora do manifesto', () => {

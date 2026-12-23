@@ -1,7 +1,8 @@
 /** Captura de downloads (EXTENSAO, 2.1): nunca automática, só em portal da lista. */
-import { SaidaContexto, SaidaPrepararEnvio, SaidaRegistrar, EntradaPrepararEnvio, EntradaRegistrar } from '../contrato.ts'
+import { Cnpj, SaidaContexto, SaidaPrepararEnvio, SaidaRegistrar, EntradaPrepararEnvio, EntradaRegistrar } from '../contrato.ts'
 import { hostDeArmazenamento, nomeBase, podeRepetir, portalDoDownload, TAMANHO_MAXIMO, type ClienteDoArquivo } from '../nucleo/downloads.ts'
 import { portalDaUrl } from '../nucleo/portais.ts'
+import type { Identificacao } from '../nucleo/deteccao.ts'
 import { HOSTS_ARMAZENAMENTO } from '../ambiente.ts'
 import { downloadsLigados } from '../nucleo/estado.ts'
 import { normalizarCnpj } from '../nucleo/cnpj.ts'
@@ -23,19 +24,29 @@ async function ligados() {
   return downloadsLigados({ ...tudo, agora: Date.now() }) ? portaisDe(tudo.configuracao) : null
 }
 
-/** O cliente da tarefa em andamento, ou `null`. */
-export async function clienteDaTarefa(): Promise<ClienteDoArquivo | null> {
+/**
+ * O cliente em que a pessoa está. Sem tarefa aberta o servidor devolve o último cliente visto na
+ * plataforma: isso serve para informar, nunca para decidir onde guardar.
+ */
+export async function atendimento(): Promise<{ emTarefa: boolean; cliente: ClienteDoArquivo | null }> {
   const r = SaidaContexto.parse(await chamar('timesheet.contexto_atual', {}))
-  return r.cliente ? { id: r.cliente.id, nome: r.cliente.nome, cnpj: normalizarCnpj(r.cliente.documento) } : null
+  const cliente = r.cliente ? { id: r.cliente.id, nome: r.cliente.nome, cnpj: normalizarCnpj(r.cliente.documento) } : null
+  return { emTarefa: !!r.tarefa, cliente }
 }
 
-/** O que a aba do portal mostrava no momento do download. */
+const clienteDaTarefa = () => atendimento().then((a) => (a.emTarefa ? a.cliente : null))
+
+/** O que o portal mostrava no momento do download. */
 async function vistoNoPortal(portal: string, quando: number) {
   const [aba] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
   const aqui = aba?.url && portalDaUrl(aba.url, (await ligados()) ?? [])?.id === portal ? aba.id : undefined
+  // Pergunta à própria aba: a empresa pode ter trocado desde o último tique.
+  const agora = aqui === undefined ? null : ((await chrome.tabs.sendMessage(aqui, { tipo: 'identificar' }, { frameId: 0 }).catch(() => null)) as Identificacao | null)
+  const fresco = Cnpj.safeParse(agora?.cnpj_detectado).data
   const pistas = ((await lerSessao('deteccoes'))[portal] ?? []).filter((d) => quando - d.em < PISTA_MS)
   const daAba = aqui === undefined ? [] : pistas.filter((d) => d.aba === aqui)
-  return { cnpjPortal: (daAba.length ? daAba : pistas).at(-1)?.cnpj ?? null, variasEmpresas: new Set(pistas.map((d) => d.cnpj)).size > 1 }
+  const cnpjPortal = fresco ?? (daAba.length ? daAba : pistas).at(-1)?.cnpj ?? null
+  return { cnpjPortal, variasEmpresas: new Set([...pistas.map((d) => d.cnpj), ...(fresco ? [fresco] : [])]).size > 1 }
 }
 
 async function aoCriar(d: chrome.downloads.DownloadItem) {
@@ -70,7 +81,9 @@ async function concluir(id: number) {
     const [d] = await chrome.downloads.search({ id })
     const final: Pendente = { ...p, nome: nomeBase(d?.filename || p.nome), tamanho: d?.fileSize ?? p.tamanho }
     const pendentes = (await lerSessao('pendentes')).filter((x) => x.id !== id)
-    await gravarSessao({ baixando, pendentes: [...pendentes, final].slice(-20) })
+    const todos = [...pendentes, final]
+    await gravarSessao({ baixando, pendentes: todos.slice(-20) })
+    if (todos.length > 20) await apagarCopias(todos.slice(0, -20).map((x) => x.id))
     return true
   })
   if (!pronto) return
@@ -92,15 +105,26 @@ export function escutarDownloads() {
   chrome.downloads.onChanged.addListener((d) => void aoMudar(d))
 }
 
+/** A cópia do arquivo na memória da sessão não sobrevive ao pendente. */
+const apagarCopias = (ids: number[]) => chrome.storage.session.remove(ids.map((id) => `arquivo:${id}`))
+
 export async function listarPendentes(): Promise<Pendente[]> {
   if (!(await ligados())) return []
-  return (await lerSessao('pendentes')).filter((p) => Date.now() - p.em < VALIDADE_MS)
+  return emSerie('sessao', async () => {
+    const todos = await lerSessao('pendentes')
+    const vivos = todos.filter((p) => Date.now() - p.em < VALIDADE_MS)
+    if (vivos.length !== todos.length) {
+      await gravarSessao({ pendentes: vivos })
+      await apagarCopias(todos.filter((p) => !vivos.includes(p)).map((p) => p.id))
+    }
+    return vivos
+  })
 }
 
 export const dispensar = (id: number) =>
   emSerie('sessao', async () => {
     await gravarSessao({ pendentes: (await lerSessao('pendentes')).filter((p) => p.id !== id) })
-    await chrome.storage.session.remove(`arquivo:${id}`)
+    await apagarCopias([id])
   }).then(() => mudou())
 
 /** O arquivo vai ser buscado agora: daqui em diante o pedido ao portal não se repete. */

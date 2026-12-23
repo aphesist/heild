@@ -8,6 +8,13 @@ import { pathToFileURL } from 'node:url'
 const raiz = new URL('../', import.meta.url)
 const caminho = (c) => new URL(c, raiz).pathname
 
+export function hostsDeArmazenamento(texto = '') {
+  const hosts = texto.split(',').map((s) => s.trim()).filter(Boolean)
+  for (const h of hosts)
+    if (!/^([a-z0-9-]+\.){2,}[a-z]{2,}$/.test(h) || /^s3[.-]/.test(h)) throw new Error(`HEILD_HOSTS_ARMAZENAMENTO pede o host exato do bucket, não "${h}"`)
+  return hosts
+}
+
 export async function construir(alvo = 'producao', saida = caminho(`dist/${alvo}`)) {
   const teste = alvo === 'teste'
   // Aplicação: decisão do dono. API: proposta da coordenação (domínio ainda não comprado).
@@ -16,10 +23,9 @@ export async function construir(alvo = 'producao', saida = caminho(`dist/${alvo}
   const apps = teste ? ['https://app.heild.test'] : [process.env.HEILD_ORIGEM_APP ?? 'https://painel.heild.com.br', ...marcaBranca]
   for (const o of [api, ...apps]) if (o.includes('*') || new URL(o).origin !== o || !o.startsWith('https:')) throw new Error(`Origem inválida: ${o}`)
 
-  // Onde o arquivo pode subir (`.sufixo` ou host exato). Na publicação, o host do bucket.
-  const armazenamento = teste
-    ? ['upload.heild.test']
-    : (process.env.HEILD_HOSTS_ARMAZENAMENTO ?? '.s3.sa-east-1.amazonaws.com').split(',').map((s) => s.trim()).filter(Boolean)
+  // Para onde o arquivo pode subir: o host exato do bucket. Sem a variável, o pacote não envia
+  // arquivo nenhum (e o `empacotar` se recusa a gerar o zip).
+  const armazenamento = teste ? ['upload.heild.test'] : hostsDeArmazenamento(process.env.HEILD_HOSTS_ARMAZENAMENTO)
 
   rmSync(saida, { recursive: true, force: true })
   mkdirSync(saida, { recursive: true })
@@ -55,7 +61,9 @@ export async function construir(alvo = 'producao', saida = caminho(`dist/${alvo}
       const licenca = readdirSync(pasta).find((f) => /^licen[cs]e/i.test(f))
       if (!licenca) throw new Error(`Sem o texto da licença de ${d}`)
       return `== ${d} ==\n\n${readFileSync(`${pasta}/${licenca}`, 'utf8')}`
-    }).join('\n'),
+    }).concat(
+      '== Public Suffix List (embutida no tldts) ==\n\nSujeita à Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/).\nA lista, em forma de código-fonte: https://publicsuffix.org/list/public_suffix_list.dat\n',
+    ).join('\n'),
   )
   cpSync(caminho('icones'), `${saida}/icones`, { recursive: true })
 

@@ -30,7 +30,10 @@ export function cpfValido(texto: string): boolean {
   return digito(9) === Number(texto[9]) && digito(10) === Number(texto[10])
 }
 
-export const inscricaoAceitavel = (d: string | undefined): d is string => !!d && /^\d{8,14}$/.test(d) && !cpfValido(d)
+/** Também o CPF completado com zeros à esquerda. */
+const cpfComZeros = (d: string) => cpfValido(d.slice(-11)) && /^0*$/.test(d.slice(0, -11))
+
+export const inscricaoAceitavel = (d: string | undefined): d is string => !!d && /^\d{8,14}$/.test(d) && !cpfComZeros(d)
 
 export function daUrl(url: string): Identificacao | null {
   const u = new URL(url)

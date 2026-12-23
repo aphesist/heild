@@ -53,23 +53,32 @@ const pedacos = (texto: string) => [...new Set(texto.toLowerCase().split(/[\s,;]
 /** Curinga só no que a lista embutida já cobre: portal acrescentado é host exato. */
 const aceito = (d: string) => Dominio.safeParse(d).success && (!d.startsWith('*.') || coberto(d, EMBUTIDOS))
 
+/** Os portais embutidos que já cobrem algum destes domínios. */
+const embutidosDe = (dominios: string[]) =>
+  PORTAIS_PADRAO.filter((b) => b.dominios.some((bd) => dominios.some((d) => casaDominio(d.replace(/^\*\./, ''), bd))))
+
 /**
  * A lista do servidor virando portais. O domínio é texto livre do Administrador ("a.gov.br,
- * b.gov.br e outros"): só entra o que passa por `aceito`. Os rótulos de identificação vêm dos
- * portais embutidos de mesmo domínio, porque o servidor ainda não os manda.
+ * b.gov.br e outros"): só entra o que passa por `aceito`, somado aos domínios embutidos do mesmo
+ * portal. Os rótulos de identificação vêm dos embutidos, porque o servidor ainda não os manda.
  */
 export function portaisDoServidor(lista: { id: string; portal: string; dominio: string }[]): Portal[] {
   return lista.flatMap((x) => {
-    const dominios = pedacos(x.dominio).filter(aceito)
-    if (!dominios.length) return []
-    const rotulos = PORTAIS_PADRAO.filter((b) => b.dominios.some((bd) => dominios.some((d) => casaDominio(d.replace(/^\*\./, ''), bd)))).flatMap((b) => b.identificacao.rotulos)
-    return [{ id: x.id, nome: x.portal.trim() || dominios[0]!, dominios, ligado: true, identificacao: { seletores: [], rotulos: [...new Set(rotulos)] } }]
+    const escritos = pedacos(x.dominio).filter(aceito)
+    if (!escritos.length) return []
+    const base = embutidosDe(escritos)
+    const dominios = [...new Set([...escritos, ...base.flatMap((b) => b.dominios)])]
+    const rotulos = [...new Set(base.flatMap((b) => b.identificacao.rotulos))]
+    return [{ id: x.id, nome: x.portal.trim() || escritos[0]!, dominios, ligado: true, identificacao: { seletores: [], rotulos } }]
   })
 }
 
-/** O que tinha cara de domínio e ficou de fora, para a pessoa ver em vez de sumir calado. */
-export const dominiosIgnorados = (lista: { dominio: string }[]) =>
-  [...new Set(lista.flatMap((x) => pedacos(x.dominio).filter((d) => /[a-z0-9]\.[a-z]/.test(d) && !aceito(d))))]
+/** O texto da lista que não foi entendido, por portal, para a pessoa ver em vez de sumir calado. */
+export const dominiosIgnorados = (lista: { portal: string; dominio: string }[]) =>
+  lista.flatMap((x) => {
+    const sobra = pedacos(x.dominio).filter((d) => d !== 'e' && !aceito(d))
+    return sobra.length ? [`${x.portal}: ${sobra.join(' ')}`] : []
+  })
 
 /**
  * Os domínios que se pode pedir ao navegador: só os da lista que o servidor mandou e que o

@@ -6,18 +6,20 @@ import type { Pendente } from '../fundo/armazem.ts'
 
 /** A quem a pessoa está atendendo: o CNPJ do portal desta aba e o cliente da tarefa em andamento. */
 function atendimento(reconhecido: string | null): HTMLElement {
-  const tarefa = h('p', { class: 'rotulo suave' }, 'Tarefa em andamento: conferindo…')
+  const tarefa = h('p', { class: 'rotulo suave' }, 'Cliente: conferindo…')
   const caixa = h('section', { class: 'cartao', 'data-atendimento': true },
     h('h2', {}, 'Atendendo'),
     h('p', { class: 'rotulo', 'data-reconhecido': true }, reconhecido ? `No portal: CNPJ ${formatarCnpj(reconhecido)}` : 'No portal: nenhum CNPJ reconhecido nesta aba.'),
     tarefa,
   )
-  void pedir<ClienteDoArquivo | null>({ tipo: 'atendimento' }).then(
-    (c) => {
-      tarefa.textContent = c ? `Tarefa em andamento: ${c.nome}${c.cnpj ? ` (${formatarCnpj(c.cnpj)})` : ''}` : 'Nenhuma tarefa em andamento.'
-      if (c && reconhecido && c.cnpj !== reconhecido) caixa.append(h('p', { class: 'atencao rotulo' }, 'O portal é de outra empresa que não a da tarefa.'))
+  void pedir<{ emTarefa: boolean; cliente: ClienteDoArquivo | null }>({ tipo: 'atendimento' }).then(
+    ({ emTarefa, cliente: c }) => {
+      const quem = c ? `${c.nome}${c.cnpj ? ` (${formatarCnpj(c.cnpj)})` : ''}` : ''
+      // Sem tarefa aberta, o que o servidor manda é o último cliente visto: não é tarefa.
+      tarefa.textContent = !c ? 'Nenhuma tarefa em andamento.' : emTarefa ? `Tarefa em andamento: ${quem}` : `Sem tarefa em andamento. Último cliente visto na Heild: ${quem}`
+      if (emTarefa && c && reconhecido && c.cnpj !== reconhecido) caixa.append(h('p', { class: 'atencao rotulo' }, 'O portal é de outra empresa que não a da tarefa.'))
     },
-    () => (tarefa.textContent = 'Tarefa em andamento: sem resposta da Heild.'),
+    () => (tarefa.textContent = 'Cliente: sem resposta da Heild.'),
   )
   return caixa
 }

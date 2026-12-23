@@ -4,9 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error script de construção sem tipos
-import { construir } from '../../scripts/construir.mjs'
+import { construir, hostsDeArmazenamento } from '../../scripts/construir.mjs'
 
 describe('pacote de produção', () => {
+  it('o armazenamento é host exato de bucket', () => {
+    const ler = hostsDeArmazenamento as (t?: string) => string[]
+    expect(ler('balde.s3.sa-east-1.amazonaws.com')).toEqual(['balde.s3.sa-east-1.amazonaws.com'])
+    expect(ler(undefined)).toEqual([])
+    for (const ruim of ['.com', '.s3.sa-east-1.amazonaws.com', 'com', 's3.sa-east-1.amazonaws.com', '*.exemplo.com.br']) expect(() => ler(ruim), ruim).toThrow()
+  })
   it('permissões mínimas, nada de teste, sem a fonte da marca e com as licenças', async () => {
     const pasta = mkdtempSync(join(tmpdir(), 'heild-prod-'))
     await (construir as (a: string, s: string) => Promise<string>)('producao', pasta)
@@ -19,7 +25,8 @@ describe('pacote de produção', () => {
     const arquivos = readdirSync(pasta, { recursive: true }).map(String)
     expect(arquivos.filter((f) => /\.(woff2?|ttf|otf|map)$/.test(f))).toEqual([])
     expect(readFileSync(join(pasta, 'marca/tokens.css'), 'utf8')).not.toContain('@font-face')
-    expect(readFileSync(join(pasta, 'LICENCAS.txt'), 'utf8')).toContain('MIT')
+    const licencas = readFileSync(join(pasta, 'LICENCAS.txt'), 'utf8')
+    for (const t of ['MIT', 'Mozilla Public License 2.0']) expect(licencas).toContain(t)
     const codigo = arquivos.filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(pasta, f), 'utf8')).join('\n')
     expect(codigo).not.toMatch(/api\.heild\.test|app\.heild\.test|localhost:|127\.0\.0\.1:/)
   })

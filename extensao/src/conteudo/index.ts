@@ -51,6 +51,12 @@ function parar() {
   for (const e of EVENTOS) removeEventListener(e, aoInteragir, true)
 }
 
+// No download, o service worker pergunta quem o portal mostra agora (só o quadro principal responde).
+chrome.runtime.onMessage.addListener((m: { tipo?: string }, remetente, responder) => {
+  if (remetente.id !== chrome.runtime.id || m.tipo !== 'identificar' || !principal || !situacao.ativo) return
+  responder(identificar(location.href, document, { identificacao: situacao.identificacao! }))
+})
+
 for (const e of EVENTOS) addEventListener(e, aoInteragir, { capture: true, passive: true })
 relogio = setInterval(() => void passo(), CADA_MS)
 // Voltou à aba: não espera o próximo passo para saber se está capturando.

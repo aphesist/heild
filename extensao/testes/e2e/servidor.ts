@@ -58,6 +58,8 @@ export async function subirServidor(apiReal?: string) {
     registrados: [] as Record<string, unknown>[],
     /** O cliente da tarefa em andamento. */
     cliente: { id: 'c1', nome: 'Padaria Pão Quente', documento: '11.222.333/0001-81' },
+    /** Sem tarefa, o servidor manda o último cliente visto. */
+    tarefa: { id: 't1', titulo: 'Fechamento' } as { id: string; titulo: string } | null,
     /** Quantas vezes cada arquivo do portal foi pedido. */
     pedidos: {} as Record<string, number>,
     /** O que o servidor real respondeu. */
@@ -187,7 +189,7 @@ export async function subirServidor(apiReal?: string) {
         estado.revogado = true
         return ok({ dispositivo_id: 'dsp-1' })
       case 'timesheet.contexto_atual':
-        return ok({ tarefa: null, cliente: estado.cliente, hoje: '2026-12-22', proxima_virada: '2026-12-23' })
+        return ok({ tarefa: estado.tarefa, cliente: estado.cliente, hoje: '2026-12-22', proxima_virada: '2026-12-23' })
       case 'documento.preparar_envio': {
         const id = `env${envios.size + 1}`
         envios.set(id, entrada as z.infer<typeof c.EntradaPrepararEnvio>)
@@ -267,7 +269,7 @@ export async function subirServidor(apiReal?: string) {
         if (url.pathname === '/darf.pdf') return arquivo(res, 'DARF 10-2026.pdf', pdfCom('CNPJ 11.222.333/0001-81 valor 100,00'))
         if (url.pathname === '/alheio.pdf') return arquivo(res, 'guia DAS 10-2026.pdf', pdfCom('CNPJ 45.723.174/0001-10'))
         return html(res, `
-          <header>Você é procurador de 11.222.333/0001-81 - PADARIA PAO QUENTE LTDA</header>
+          ${url.searchParams.has('semcnpj') ? '' : '<header>Você é procurador de 11.222.333/0001-81 - PADARIA PAO QUENTE LTDA</header>'}
           <p>SEGREDO-DA-PAGINA: saldo devedor de R$ 9.999,99</p>
           <form><input name="cnpj" value="45.723.174/0001-10"><input type="password" name="senha" value="SENHA-SECRETA"></form>
           <a id="darf" href="/darf.pdf?token=URL-SECRETA">Emitir DARF</a>
