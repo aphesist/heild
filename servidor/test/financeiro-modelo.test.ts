@@ -40,6 +40,7 @@ const ESC = 'esc-andrade'
 const HOJE = '2026-11-23T15:00:00Z'
 const DEZEMBRO = '2026-12-02T15:00:00Z'
 let relogio = HOJE
+let nAviso = 0
 const VENCIDA = '2026-12-15T15:00:00Z'
 const TARIFA = 199
 const adm = sqlAdmin()
@@ -184,6 +185,8 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
   // O boleto da segunda cobrança, pago junto em alguns roteiros: o repasse soma os dois.
   const P2: Movimento | null = s.chance(0.3) ? { valor: segunda.valor, dia: P.dia, baixa: null, aviso: false, extrato: null, linha: null, devolvido: false, em_parte: 0, saidas: [] } : null
   const erros = new Set<Erro>()
+  /** A última resposta dada a uma dúvida: a errada se troca. */
+  let respondida: { aviso: string; baixa: string; dada: 'mesmo' | 'outro'; certa: 'mesmo' | 'outro' } | null = null
   /** O extrato que não diz de quem é o crédito. */
   const semNome = fixo ? 0.15 : 0.4
   const mudo = { D: s.chance(semNome), P: s.chance(semNome) }
@@ -195,7 +198,7 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
   const esperando = async () => (await recebimentos()).find((r) => r.talvez_igual_a)
   const passos = async (id: string) => (await adm`select count(*)::int as n from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${id}`)[0]!.n as number
   const avisar = async (event: string, chave: string, dia: string, em_dinheiro = false) => {
-    const r = await app.inject({ method: 'POST', url: caminho, payload: asaas.evento(event, chave, { pago_em: dia, em_dinheiro, id: `evt_${event}_${chave}_${trilha.length}` }), headers: { 'content-type': 'application/json', 'asaas-access-token': SEGREDO } })
+    const r = await app.inject({ method: 'POST', url: caminho, payload: asaas.evento(event, chave, { pago_em: dia, em_dinheiro, id: `evt_${event}_${chave}_${++nAviso}` }), headers: { 'content-type': 'application/json', 'asaas-access-token': SEGREDO } })
     expect(r.statusCode).toBe(200)
     for (const e of await adm`select id from evento_provedor where escritorio_id = ${ESC} and situacao = 'recebido' order by criado_em`) await processarAviso(base, { escritorio_id: ESC, evento_id: e.id })
   }
@@ -266,7 +269,7 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
       const velha = m.baixa && (await adm`select situacao from recebimento where escritorio_id = ${ESC} and id = ${m.baixa.id}`)[0]
       // O que já entrou só entra de novo se a pessoa confirmar que é outro: aqui ela não confirma.
       // Ligada a linha errada, o sistema não sabe deste dinheiro: aí não tem como recusar.
-      if (!novo && valor === sabido(m) && velha?.situacao !== 'estornado' && !erros.has('resposta_do_extrato') && !erros.has('resposta_da_duvida')) expect(r.status, `aceitou o mesmo dinheiro duas vezes: ${mensagem(r)}`).toBe(422)
+      if (!novo && valor === sabido(m) && velha?.situacao !== 'estornado' && !erros.has('resposta_do_extrato') && !erros.has('resposta_da_duvida') && !erros.has('cruzado')) expect(r.status, `aceitou o mesmo dinheiro duas vezes: ${mensagem(r)}`).toBe(422)
       if (r.status !== 200) return void trilha.push(`  recusou: ${mensagem(r).slice(0, 110)}`)
       // A baixa com a origem errada foi levada pelo estorno do boleto: esta é a que vale agora.
       if (!novo && velha?.situacao !== 'estornado') return void erros.add('cruzado')
@@ -323,14 +326,20 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
       // A baixa do direto, dita do provedor por engano, foi levada pela devolução: a linha do boleto fica como crédito.
       if (erros.has('origem_do_direto') && P.extrato !== null && (await recebimentos()).some((r) => r.id === D.baixa?.id && r.id_externo)) erros.add('cruzado')
     } },
-    { nome: 'devolução do crédito direto, pelo escritório', pode: () => conhecido(D) && !D.devolvido && erros.size === 0, fazer: async () => {
+    { nome: 'devolução do crédito direto, pelo escritório', pode: () => conhecido(D) && !D.devolvido && (!fixo || erros.size === 0), fazer: async () => {
       const rs = await recebimentos()
       const r = rs.find((x) => x.lancamento_id === D.linha && D.extrato !== null) ?? rs.find((x) => x.id === D.baixa?.id)
+      if (!r && erros.size) return void trilha.push('  a baixa dele já foi levada por engano')
       if (!r) throw new Error('o crédito direto sumiu')
+      const errado = erros.size > 0
       const q = await comAprovacao('recebimento.estornar', { recebimento_id: r.id, motivo: 'Devolvido ao cliente' })
       if (q.status !== 200) return void trilha.push(`  recusou: ${mensagem(q).slice(0, 110)}`)
-      D.saidas.push({ valor: sabido(D) - D.em_parte, mes: mesDeAgora() })
+      // Depois de um erro, o que sai é o que o registro tinha.
+      const [saiu] = errado ? await adm`select coalesce(valor_estornado, valor) as v from recebimento where escritorio_id = ${ESC} and id = ${r.id}` : []
+      D.saidas.push({ valor: saiu ? centavos(saiu.v) : sabido(D) - D.em_parte, mes: mesDeAgora() })
       D.devolvido = true
+      // A baixa do direto, dita do provedor por engano, já era o boleto: foi ele que o escritório devolveu.
+      if (errado && r.id_externo) erros.add('cruzado')
     } },
     { nome: 'resposta da dúvida', pode: () => true, fazer: async () => {
       const r = await esperando()
@@ -342,6 +351,7 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
       trilha.push(`  ${resposta}${resposta === certa ? '' : ' (errada)'}`)
       const q = await f(fabia, 'recebimento.resolver_duvida', { recebimento_id: r.id, resposta })
       if (q.status !== 200) return void trilha.push(`  recusou: ${mensagem(q).slice(0, 110)}`)
+      respondida = resposta !== certa && erros.has('resposta_da_duvida') ? null : { aviso: r.id, baixa: r.talvez_igual_a, dada: resposta, certa }
       if (resposta !== certa) erros.add('resposta_da_duvida')
       // O escritório anotou a devolução pelo líquido, e o provedor a fez inteira: saiu tudo.
       const doEscritorio = P.saidas.find((x) => !x.provedor && P.devolvido)
@@ -354,22 +364,64 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
       if (D.baixa?.origem === 'provedor') erros.add('origem_do_direto')
       if (!erros.has('cruzado')) erros.delete('resposta_do_extrato')
     } },
-    ...(fixo ? [] : [{ nome: 'recebida em dinheiro no painel do provedor, e desfeita', pode: () => !P.aviso, fazer: async () => {
+    ...(fixo ? [] : [{ nome: 'trocar a resposta da dúvida', pode: () => !!respondida && !erros.has('cruzado'), fazer: async () => {
+      const { aviso, baixa, dada, certa } = respondida!
+      if (await esperando()) return void trilha.push('  ainda há pergunta')
+      const outra = dada === 'mesmo' ? 'outro' : 'mesmo'
+      const trocar = (de: string, para: string) => f(fabia, 'recebimento.trocar_resposta', { recebimento_id: de === 'mesmo' ? baixa : aviso, resposta: para, motivo: 'Resposta errada' })
+      const antes = [await caixa(), await credito(), (await cobranca(c.id)).valor_pago]
+      const q = await trocar(dada, outra)
+      if (q.status !== 200) return void trilha.push(`  recusou: ${mensagem(q).slice(0, 110)}`)
+      trilha.push(`  de ${dada} para ${outra}`)
+      if (dada !== certa) {
+        erros.delete('resposta_da_duvida')
+        respondida = null
+        return
+      }
+      // Estava certa: a pessoa volta atrás, e tudo fica como estava.
+      if (await esperando()) {
+        erros.add('resposta_da_duvida')
+        respondida = null
+        return
+      }
+      ok(await trocar(outra, dada))
+      trilha.push('  e de volta')
+      expect([await caixa(), await credito(), (await cobranca(c.id)).valor_pago], 'trocada e destrocada, e a conta mudou').toEqual(antes)
+    } }, { nome: 'marcado em dinheiro, desmarcado e pago pelo boleto, com os avisos fora de ordem', pode: () => !P.aviso, fazer: async () => {
+      const ordem = outro.um([['dinheiro', 'boleto', 'desfeito'], ['boleto', 'dinheiro', 'desfeito'], ['boleto', 'desfeito'], ['desfeito', 'dinheiro', 'boleto'], ['dinheiro', 'desfeito', 'boleto'], ['desfeito', 'boleto', 'dinheiro']])
+      trilha.push(`  ${ordem.join(', ')}`)
+      for (const x of ordem) {
+        await avisar(x === 'desfeito' ? 'PAYMENT_RECEIVED_IN_CASH_UNDONE' : 'PAYMENT_RECEIVED', c.chave, P.dia, x === 'dinheiro')
+        if (x === 'dinheiro' && x === ordem[0]) await responderAMarca()
+      }
+      P.aviso = true
+      if (erros.has('resposta_do_extrato') || (erros.size && (await esperando()))) erros.add('cruzado')
+    } }, { nome: 'recebida em dinheiro no painel do provedor, e desfeita', pode: () => !P.aviso, fazer: async () => {
       // Nenhum dinheiro entrou nem saiu: tudo volta ao que era, e o boleto ainda pode ser pago.
       const [antes, cobrada] = [await caixa(), await cobranca(c.id)]
       const duvida = (await esperando())?.id
       await avisar('PAYMENT_RECEIVED', c.chave, P.dia, true)
+      if (!duvida) await responderAMarca()
       trilha.push('  desfeita')
       await avisar('PAYMENT_RECEIVED_IN_CASH_UNDONE', c.chave, P.dia, true)
       expect(await caixa(), 'desfeito, e o caixa mudou').toEqual(antes)
       expect(await cobranca(c.id), 'desfeito, e a cobrança mudou').toEqual(cobrada)
       expect((await esperando())?.id).toBe(duvida)
-    } } satisfies Passo]),
+    } }] satisfies Passo[]),
     { nome: 'abater o crédito na segunda cobrança', pode: () => true, fazer: () => usarCredito('abater') },
     { nome: 'devolver o crédito', pode: () => true, fazer: () => usarCredito('devolver') },
     { nome: 'régua, com a cobrança vencida', pode: () => true, fazer: regua },
   ]
 
+  /** Enquanto a marca vale, alguém pode responder qualquer coisa sobre ela: desfeita, nada disso fica. */
+  async function responderAMarca() {
+    for (let r = await esperando(); r && outro.chance(0.7); r = await esperando()) {
+      const resposta = outro.um(['mesmo', 'outro'] as const)
+      const q = await f(fabia, 'recebimento.resolver_duvida', { recebimento_id: r.id, resposta })
+      trilha.push(`  sobre a marca: ${resposta}${q.status === 200 ? '' : `, recusou: ${mensagem(q).slice(0, 90)}`}`)
+      if (q.status !== 200) return
+    }
+  }
   async function usarCredito(como: 'abater' | 'devolver') {
     const saldo = await credito()
     if (saldo <= 0) return void trilha.push('  não há crédito')
@@ -550,7 +602,7 @@ describe('teste por modelo: o dinheiro que entra', () => {
   }, 300_000)
   it('o sorteio exercita os dois lados: gente que acerta e gente que erra', () => {
     if (ROTEIROS < 100) return
-    expect(comErro).toBeGreaterThan(ROTEIROS * 0.08)
+    expect(comErro).toBeGreaterThan(ROTEIROS * 0.15)
     expect(comErro).toBeLessThan(ROTEIROS * 0.85)
   })
 })
