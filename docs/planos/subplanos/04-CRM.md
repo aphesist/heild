@@ -940,3 +940,14 @@ Decisões do Enzo de 15/11/2026, transmitidas pela coordenação.
 ### A.13 Sugestão de resposta com lacunas pontilhadas (15/11/2026, mais tarde)
 
 Decisão do Enzo de 15/11/2026, transmitida pela coordenação. Aplica ao CRM o padrão de lacunas do [Desenho do Sistema](../Desenho_do_Sistema.md) (adendo de 15/11/2026): a sugestão de resposta do integrante (`conversa.rascunhar_resposta`, 8.1) chega ao campo de resposta, **dentro da Heild**, com **lacunas pontilhadas** no lugar do que o integrante não sabe (por exemplo, "o boleto vence em ·····"). A pessoa preenche cada lacuna com o seletor do tipo de dado, e o **envio só libera quando não há lacuna obrigatória**. O cliente recebe pelo WhatsApp **texto puro, já preenchido**, sem marcas. A lista do que faltou vem do campo `lacunas` do formato padrão dos integrantes (02).
+
+### A.14 Acertos da construção (23/12/2026)
+
+Achados das sessões que constroem o CRM (tela e servidor), aceitos pela coordenação.
+
+- **Nome da operação de triagem (revê A.7).** Onde A.7 diz `atendimento.triar_numero_compartilhado`, vale `atendimento.conversa.triar_e_repassar`, o nome que o servidor dos integrantes já usa e com que as execuções ficam registradas. A tela e o catálogo seguem esse nome.
+- **Clientes-piloto e envio automático (completa A.11).** A lista de clientes-piloto limita só o envio automático ao cliente; a triagem do número compartilhado vale para todos, porque quem escreve ainda não foi reconhecido como cliente. Uma categoria só pode ir para "automático" depois que o escritório definir a lista; com a lista, o automático vale só para quem está nela, e os demais seguem por cartão.
+- **Quem escreve o CNPJ de um cliente (completa A.5 e A.10).** O CNPJ é público: a conversa de um número desconhecido nunca se liga sozinha a um cliente por causa do CNPJ escrito. Aparece uma sugestão, e uma pessoa confirma.
+- **Fora do horário (completa A.12).** A resposta automática usa o texto próprio do escritório e assina com o nome do número. Horário por setor e feriados já aparecem na tela; no servidor entram depois, com os feriados tirados do calendário do escritório.
+- **Conversa sem setor.** Enquanto está na triagem, só Gestão e Atendimento leem a conversa; depois do repasse, o setor de destino.
+
