@@ -54,7 +54,9 @@ function CapturaDoMes({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
         </div>
       )}
       {t === 'M' ? (
-        <Numero valor={fmt(totalXmls(e))} legenda={`XMLs capturados em ${e.competencia}`} />
+        <div className="min-h-fit flex-1">
+          <Numero valor={fmt(totalXmls(e))} legenda={`XMLs capturados em ${e.competencia}`} />
+        </div>
       ) : (
         <div className={cn('grid gap-2', t === 'L' ? 'grid-cols-1 sm:grid-cols-3' : e.fluxos.length > 2 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2')}>
           {e.fluxos.map((f) => {

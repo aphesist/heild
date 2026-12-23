@@ -1,4 +1,4 @@
-import { ArrowRightIcon, CalendarBlankIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClockCounterClockwiseIcon, GaugeIcon, HeadsetIcon, PaperPlaneTiltIcon, RocketLaunchIcon, ScalesIcon, SparkleIcon, TimerIcon, TreeStructureIcon, UsersThreeIcon, WarningIcon, type Icon } from '@phosphor-icons/react'
+import { ArrowRightIcon, CalendarBlankIcon, CaretDownIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClockCounterClockwiseIcon, GaugeIcon, HeadsetIcon, PaperPlaneTiltIcon, RocketLaunchIcon, ScalesIcon, SparkleIcon, TimerIcon, TreeStructureIcon, UsersThreeIcon, WarningIcon, type Icon } from '@phosphor-icons/react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useFluxos } from '@/ambiente/fluxos'
@@ -10,6 +10,7 @@ import { Calendario, isoDeDiaMes, HOJE_DEMO, type FiltrosCalendario } from '@/co
 import { statusAberto } from '@/components/compostos/rotulos'
 import { LinkWidget, Medidor } from '@/components/compostos/widgets'
 import { useConfirmar } from '@/components/kit/confirmar'
+import { useMedia } from '@/hooks/useMedia'
 import { EstadoVazio } from '@/components/kit/estados'
 import { Button } from '@/components/ui/button'
 import { GrupoOrbs } from '@/components/ui/orb'
@@ -133,6 +134,8 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   const [quem, setQuem] = usePersistente<'eu' | 'equipe' | 'integrante' | 'todos'>(`s01:visao:calendario:quem:${usuario.id}`, papel === 'colaborador' ? 'eu' : 'equipe')
   const [setorCal, setSetorCal] = useState<SetorIntegrante | 'todos'>('todos')
   const [soAtrasadas, setSoAtrasadas] = useState(false)
+  // Abaixo disso, sete colunas partem as palavras dos cartões: o calendário abre no dia.
+  const semanaCabe = useMedia('(min-width: 1024px)')
   const doCalendario = useMemo(
     () => tarefas.filter((t) => (quem === 'eu' ? t.responsavel?.nome === usuario.nome : quem === 'integrante' ? t.responsavel?.tipo === 'integrante' : quem === 'equipe' ? t.responsavel?.tipo === 'pessoa' : true)),
     [tarefas, quem, usuario.nome],
@@ -229,14 +232,18 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
                 </button>
               ))}
             </div>
-            <select aria-label="Setor" value={setorCal} onChange={(e) => setSetorCal(e.target.value as SetorIntegrante | 'todos')} className="bg-sunken cursor-pointer rounded-full px-2.5 py-1 outline-none">
-              <option value="todos">Todos os setores</option>
-              {setores.map((s) => (
-                <option key={s} value={s}>
-                  {rotuloSetorCurto[s] ?? s}
-                </option>
-              ))}
-            </select>
+            {/* No toque o campo tem 44px de alvo; a pílula à vista fica da altura das vizinhas. */}
+            <span className="bg-sunken has-[:focus-visible]:ring-ring/40 relative flex h-6.5 items-center rounded-full has-[:focus-visible]:ring-[3px]">
+              <select aria-label="Setor" value={setorCal} onChange={(e) => setSetorCal(e.target.value as SetorIntegrante | 'todos')} className="cursor-pointer appearance-none rounded-full bg-transparent pr-7 pl-2.5 outline-none">
+                <option value="todos">Todos os setores</option>
+                {setores.map((s) => (
+                  <option key={s} value={s}>
+                    {rotuloSetorCurto[s] ?? s}
+                  </option>
+                ))}
+              </select>
+              <CaretDownIcon className="text-muted-foreground pointer-events-none absolute right-2.5 size-3" aria-hidden />
+            </span>
             <button type="button" aria-pressed={soAtrasadas} onClick={() => setSoAtrasadas((v) => !v)} className={cn('cursor-pointer rounded-full px-2.5 py-1', soAtrasadas ? 'bg-foreground text-background' : 'bg-sunken')}>
               Só atrasadas
             </button>
@@ -245,8 +252,8 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             {doCalendario.length === 0 ? (
               <EstadoVazio compacto icone={CalendarBlankIcon} titulo="Nenhuma tarefa nesta semana" descricao="Gere o calendário de dezembro em Painel › Obrigações." />
             ) : (
-              // A chave recomeça o calendário quando o widget muda de largura (no celular, abre no dia).
-              <Calendario key={cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} tarefas={doCalendario} filtros={filtros} semFiltros visao={cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} onReprogramar={reprogramar} />
+              // A chave recomeça o calendário quando o widget muda de largura (no celular e no tablet, abre no dia).
+              <Calendario key={semanaCabe && cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} tarefas={doCalendario} filtros={filtros} semFiltros visao={semanaCabe && cabe(t, { colunas: 4 }) ? 'semana' : 'dia'} onReprogramar={reprogramar} />
             )}
           </AreaRolagem>
         </div>

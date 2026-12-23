@@ -258,7 +258,8 @@ registrarEfeitoS04('gestao.redistribuir', (c, ctx) => {
 
 /* ---------- Permissões e "o que Fulano vê?" (S04-A19) ---------- */
 
-const abasMatriz = ['societario', 'obrigacoes', 'notas', 'fiscal', 'dp', 'contabil', 'consultoria', 'gestao']
+const rotuloAba: Record<string, string> = { societario: 'Societário', obrigacoes: 'Obrigações', notas: 'Notas', fiscal: 'Fiscal', dp: 'DP', contabil: 'Contábil', consultoria: 'Consultoria', gestao: 'Gestão' }
+const abasMatriz = Object.keys(rotuloAba)
 const permissoes: DefWidget = { id: 'permissoes', titulo: 'Permissões', atividades: 'GES-021, 041', descricao: 'Pessoa × aba × nível efetivo, calculado; "o que Fulano vê?"', icone: LockKeyIcon, tamanhos: ['XL', 'G'], conteudo: () => <Permissoes /> }
 function Permissoes() {
   const contas = useContas().filter((u) => u.situacao === 'ativo')
@@ -276,7 +277,7 @@ function Permissoes() {
   const sel = visiveis.find((u) => u.id === quem)
   return (
     <div className="flex h-full flex-col gap-1.5">
-      <Tabela colunas={[{ rotulo: '' }, ...abasMatriz.map((a) => ({ rotulo: a === 'consultoria' ? 'Consult.' : a[0].toUpperCase() + a.slice(1, 7), centro: true }))]} minimo={620}>
+      <Tabela colunas={[{ rotulo: '' }, ...abasMatriz.map((a) => ({ rotulo: rotuloAba[a], centro: true }))]} minimo={660}>
         {visiveis.map((u) => (
           <tr key={u.id}>
             <td className="py-1 pr-2 whitespace-nowrap">
@@ -343,7 +344,7 @@ function Produtividade({ t }: { t: TamanhoWidget }) {
         {linhas.map((x) => (
           <li key={x.s}>
             <button type="button" onClick={() => fluxos.verTarefas({ setor: x.s })} className="hover:bg-accent/50 grid w-full cursor-pointer grid-cols-[5.5rem_1fr_auto] items-center gap-2 rounded-md text-left text-sm" title="Abrir a lista">
-              <span className="truncate">{rotuloSetorCurto[x.s]}</span>
+              <span className="leading-tight">{rotuloSetorCurto[x.s]}</span>
               <span className="bg-sunken flex h-2 overflow-hidden rounded-full">
                 <span className="bg-foreground/70 h-full" style={{ width: `${(x.feitas / max) * 100}%` }} />
                 <span className="bg-foreground/25 h-full" style={{ width: `${(x.abertas / max) * 100}%` }} />
@@ -840,10 +841,10 @@ function Rotinas({ t }: { t: TamanhoWidget }) {
     <ul className="flex flex-col gap-1.5">
       {g.rotinas.map((r) => (
         <li key={r.id} className="flex flex-col gap-1 text-sm">
-          <div className="flex items-center gap-2">
+          <div className={cn('flex items-center gap-2', r.status === 'erro' && 'flex-wrap')}>
             <span className={cn('size-2 shrink-0 rounded-full', r.status === 'ok' ? 'bg-success' : r.status === 'erro' ? 'bg-destructive' : 'bg-warning animate-pulse')} aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{r.nome}</span>
-            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{r.status === 'reprocessando' ? 'reprocessando…' : `${r.ultima}${r.fila ? ` · fila ${r.fila}` : ''}`}</span>
+            <span className="min-w-0 grow basis-40 truncate" title={r.nome}>{r.nome}</span>
+            <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs max-sm:ml-4">{r.status === 'reprocessando' ? 'reprocessando…' : `${r.ultima}${r.fila ? ` · fila ${r.fila}` : ''}`}</span>
             {r.status === 'erro' && (
               <Mini onClick={() => reprocessar(r.id)}>
                 <ArrowsClockwiseIcon /> Reprocessar

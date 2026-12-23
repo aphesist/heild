@@ -255,10 +255,10 @@ function LinhaAdmissao({ id, a }: { id: string; a: EstadoDP['admissoes'][number]
   const s2200 = a.etapas.find((x) => x.rotulo === 'S-2200')
   return (
     <li className="bg-raised flex flex-col gap-2 rounded-lg p-3">
-      <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+        <span className="min-w-0 grow basis-48">
           <span className="block truncate text-sm font-medium">{a.nome}</span>
-          <span className="text-muted-foreground block truncate text-xs">
+          <span className="text-muted-foreground block text-xs text-pretty">
             {a.cargo} · início {a.inicio}
             {a.origem === 'app' ? ' · pedido pelo app' : ''}
             {a.piso ? ` · ${a.piso}` : ''}

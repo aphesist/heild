@@ -128,15 +128,17 @@ export function ListaTarefas({
             )
           })}
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        {/* Estreito: as visões e o "+" na primeira linha, os filtros lado a lado na segunda. */}
+        <div className="ml-auto flex flex-wrap items-center gap-1.5 @max-md:contents">
+          <span aria-hidden className="order-1 hidden basis-full @max-md:block" />
           {f.visao !== 'revisao' && (
             <>
-              <FiltroSelect rotulo="Status" valor={f.status} onMudar={(v) => setFiltro({ status: v as Filtro['status'] })} opcoes={[{ valor: 'abertas', rotulo: 'abertas' }, ...(Object.keys(rotuloStatus) as StatusTarefa[]).map((s) => ({ valor: s, rotulo: rotuloStatus[s] })), { valor: 'todas', rotulo: 'todas' }]} />
-              <FiltroSelect rotulo="Responsável" valor={f.responsavel} onMudar={(v) => setFiltro({ responsavel: v })} opcoes={[{ valor: 'todos', rotulo: 'todos' }, { valor: 'eu', rotulo: 'eu' }, { valor: 'integrante', rotulo: 'integrantes' }, { valor: 'sem', rotulo: 'sem responsável' }, ...responsaveis.map((r) => ({ valor: r, rotulo: r }))]} />
+              <FiltroSelect className="@max-md:order-2 @max-md:grow @max-md:basis-[40%]" rotulo="Status" valor={f.status} onMudar={(v) => setFiltro({ status: v as Filtro['status'] })} opcoes={[{ valor: 'abertas', rotulo: 'abertas' }, ...(Object.keys(rotuloStatus) as StatusTarefa[]).map((s) => ({ valor: s, rotulo: rotuloStatus[s] })), { valor: 'todas', rotulo: 'todas' }]} />
+              <FiltroSelect className="@max-md:order-2 @max-md:grow @max-md:basis-[40%]" rotulo="Responsável" valor={f.responsavel} onMudar={(v) => setFiltro({ responsavel: v })} opcoes={[{ valor: 'todos', rotulo: 'todos' }, { valor: 'eu', rotulo: 'eu' }, { valor: 'integrante', rotulo: 'integrantes' }, { valor: 'sem', rotulo: 'sem responsável' }, ...responsaveis.map((r) => ({ valor: r, rotulo: r }))]} />
               {!compacta && (
                 <>
-                  <FiltroSelect rotulo="Prazo" valor={f.prazo} onMudar={(v) => setFiltro({ prazo: v as Filtro['prazo'] })} opcoes={[{ valor: 'todos', rotulo: 'todos' }, { valor: 'hoje', rotulo: 'hoje' }, { valor: 'semana', rotulo: 'esta semana' }, { valor: 'atrasadas', rotulo: 'atrasadas' }]} />
-                  <FiltroSelect rotulo="Origem" valor={f.origem} onMudar={(v) => setFiltro({ origem: v as Filtro['origem'] })} opcoes={[{ valor: 'todas', rotulo: 'todas' }, ...Object.entries(rotuloOrigem).map(([valor, rotulo]) => ({ valor, rotulo }))]} />
+                  <FiltroSelect className="@max-md:order-2 @max-md:grow @max-md:basis-[40%]" rotulo="Prazo" valor={f.prazo} onMudar={(v) => setFiltro({ prazo: v as Filtro['prazo'] })} opcoes={[{ valor: 'todos', rotulo: 'todos' }, { valor: 'hoje', rotulo: 'hoje' }, { valor: 'semana', rotulo: 'esta semana' }, { valor: 'atrasadas', rotulo: 'atrasadas' }]} />
+                  <FiltroSelect className="@max-md:order-2 @max-md:grow @max-md:basis-[40%]" rotulo="Origem" valor={f.origem} onMudar={(v) => setFiltro({ origem: v as Filtro['origem'] })} opcoes={[{ valor: 'todas', rotulo: 'todas' }, ...Object.entries(rotuloOrigem).map(([valor, rotulo]) => ({ valor, rotulo }))]} />
                   <Alternar rotulo="só com pendência" ligado={f.soPendencia} onMudar={(v) => setFiltro({ soPendencia: v })} />
                   <Alternar rotulo="só com cartão" ligado={f.soCartao} onMudar={(v) => setFiltro({ soCartao: v })} />
                 </>
@@ -144,7 +146,7 @@ export function ListaTarefas({
             </>
           )}
           {onNova && (
-            <Button size="icon-sm" variant="outline" onClick={onNova} aria-label="Nova tarefa" title="Nova tarefa">
+            <Button size="icon-sm" variant="outline" className="@max-md:ml-auto" onClick={onNova} aria-label="Nova tarefa" title="Nova tarefa">
               <PlusIcon />
             </Button>
           )}
