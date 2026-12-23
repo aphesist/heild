@@ -16,3 +16,6 @@ servidor/.env*
 .heild/
 __pycache__/
 .pytest_cache/
+
+# Cofre de desenvolvimento (chave e cifrados locais)
+servidor/.cofre-local/

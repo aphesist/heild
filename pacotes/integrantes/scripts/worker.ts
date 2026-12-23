@@ -3,8 +3,9 @@
  * Contábil e a fila do Assistente (`assistente.rotear`, o roteamento com modelo). É ele que roda
  * junto com a API da B1, que agora expõe as operações de processo de todos os setores.
  *
- * Uso: npm run worker -w @heild/integrantes   (DATABASE_URL padrão: o banco `heild` da API local)
- * Com o modelo real: HEILD_IA_FORNECEDOR=anthropic HEILD_DOLAR_REAIS=... ANTHROPIC_API_KEY=... npm run worker -w @heild/integrantes
+ * Uso: HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes   (DATABASE_URL padrão: o banco `heild` da API local)
+ * Fora da máquina de desenvolvimento: HEILD_CARTAO_CHAVE_PUBLICA no lugar de HEILD_WORKER_LOCAL (sem ela não sobe).
+ * Com o modelo real: HEILD_IA_FORNECEDOR=anthropic HEILD_DOLAR_REAIS=... ANTHROPIC_API_KEY=... HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes
  */
 import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
 import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'

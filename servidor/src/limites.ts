@@ -14,6 +14,8 @@ export const LIMITES = {
   equipe: { porMinuto: Number(process.env.HEILD_LIMITE_EQUIPE ?? 300) },
   cliente: { porMinuto: Number(process.env.HEILD_LIMITE_CLIENTE ?? 60) },
   login: { porMinuto: Number(process.env.HEILD_LIMITE_LOGIN ?? 30) },
+  webhook: { porMinuto: Number(process.env.HEILD_LIMITE_WEBHOOK ?? 600) },
+  deposito: { porMinuto: Number(process.env.HEILD_LIMITE_DEPOSITO ?? 10) },
 } satisfies Record<string, Limite>
 
 const janelas = new Map<string, { inicio: number; usados: number }>()

@@ -416,7 +416,7 @@ Os testes estão em `servidor/test/e2-pessoal.test.ts` (novo), `e2-captura.test.
 npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261222100000_e2_arquivos.sql) e semente
 npm run objetos -w @heild/arquivos         # objetos locais (porta 8790)
 npm run cors -w @heild/arquivos            # mostra a regra de CORS; com -- --aplicar, grava no bucket
-npm run worker -w @heild/integrantes       # inclui o worker de arquivos
+HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes       # inclui o worker de arquivos
 npm run dev                                # API
 ```
 
@@ -479,12 +479,16 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
 - **BE-SYNC (leva 2, #84) e BE-MCP (#58).** Segunda junção, sobre o `backend` `d7025fc`:
   - **Marca das exclusões:** `removidas` e o SSE usam o `podeLer` da E2, que confere a área do login, e levam `{tabela, marca, versao}`. O id do que a pessoa não lê não sai.
   - **Quem perde o acesso com a página aberta:** a versão do acesso da pessoa do cliente é a da conta dela (`conta_cliente`). Tirou uma área ou revogou, o SSE manda `acesso` e a sincronização volta com `completa: true`. Quando um documento vira de pessoal, sai da tela de quem não o lê, e também saem os registros de quem o abriu.
-  - **Campos do cliente:** ficou a lista da E2, com o que a tela dele usa e faltava: em `bpo_perfil`, `escalonamento` e `fluxo`; em `bpo_conta`, `alerta`; e quatro chaves de `extras` (`bpo_volume`, `bpo_alcada`). Do aviso saíram `destinatario_ids` e `lida_por`, com o id de outras pessoas. Lista que não vai chega vazia.
+  - **Campos do cliente:** ficou a lista da E2, com o que a tela dele usa e faltava: em `bpo_perfil`, `escalonamento` e `fluxo`; e quatro chaves de `extras` (`bpo_volume`, `bpo_alcada`). Do aviso saíram `destinatario_ids` e `lida_por`, com o id de outras pessoas. Lista que não vai chega vazia.
   - **Linhas do cliente:** entraram as da leva 2 (contrato, cobrança e nota em preparo não vão; aviso nominal só a quem está na lista). O `pessoa_id` vem do cadastro do login; o do token só vale na demonstração.
   - **Edição do cartão:** nenhum cartão da E2 declara `editaveis`. O de `documento.enviar_cliente` só tem o id, que nunca muda, e o aviso por e-mail, que a tela não edita. Quem discorda recusa e pede de novo. Id, CNPJ, valor e conta do lote também não se editam.
   - **Aprovação do cartão:** as mesmas travas de um pedido direto continuam valendo, agora dentro de `aplicar`, na proposta do MCP também. Um assistente de fora conta como automação: o que ele propõe sobre quem vê um documento continua sugestão, mesmo aprovado, menos o envio ao cliente.
   - **Segredo dos links:** `HEILD_SEGREDO_LINKS` recusa os segredos do repositório, como os do #58.
   - **Gatilhos:** a migração da E2 não usa a marca da restauração.
+- **BE-E4A (cofre, conectores e notas, #65).** Terceira junção, sobre o `backend` `1e1bd11`:
+  - **O que mudou à mão:** `servidor/src/b2.ts` (a API liga as extensões das duas, e a lista de definições passa pelo registro da E4A, que recusa dois pacotes com a mesma ferramenta), `package.json`, `servidor/package.json`, `servidor/tsconfig.json`, `.gitignore` e o passo de testes de cada uma no `backend.yml`. O `package-lock.json` e os contratos foram gerados de novo.
+  - **Documentos:** a E4A não grava em `documento`. As notas têm tabelas próprias, que nenhum cliente nem a porta genérica lê.
+  - **Selo da decisão:** o worker só sobe com `HEILD_CARTAO_CHAVE_PUBLICA`, ou com `HEILD_WORKER_LOCAL=1` na máquina de desenvolvimento (`BE-E4A.md`).
 - **Banco de teste.** O preparo com banco de nome sorteado é o padrão; a BE-SYNC adota em B2 e B3.
 - **BE-E6 (anexo de e-mail e de WhatsApp).** A regra do hash está na seção 2.4. **Falta um encaixe:** a BE-E6 grava o anexo direto em `documento`, com o arquivo numa pasta dela, sem linha em `documento_arquivo`. Nesse estado o anexo não abre por `documento.obter_link`, não é lido nem vai ao armazenamento do escritório, e `documento.mover` e `.classificar` respondem que ele não está no índice. Também não há a leitura que reconhece um holerite com nome qualquer: a regra da folha só vale depois que alguém diz o tipo. Ele nasce fora do app do cliente. Proposta: uma função deste pacote que recebe os bytes e cria as duas linhas com a `mensagem_id`, no lugar do `Armazem` local.
 
@@ -536,7 +540,7 @@ Sem estas variáveis, com `HEILD_DEMONSTRACAO=0`, a API e o worker sobem com os 
 | `HEILD_ORIGENS`, `HEILD_ORIGENS_EXTENSAO` | Endereço do app (`https://…`) e, por loja, `chrome-extension://<id>`. Separadas por vírgula; curinga é recusado |
 | `HEILD_LEITURAS_SIMULTANEAS` | Opcional; o padrão é 1. Use o mesmo valor no worker e no leitor |
 
-Fora do ambiente local, a API e o worker também só sobem com `HEILD_DEMONSTRACAO` escrita (`0` em produção) e `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais (BE-SYNC.md, seção 6). O `nuvem.yaml` daqui é só do leitor, que não usa nenhuma das duas.
+Fora do ambiente local, a API e o worker também só sobem com `HEILD_DEMONSTRACAO` escrita (`0` em produção) e `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais (BE-SYNC.md, seção 6), e o worker pede a chave pública do selo da decisão, `HEILD_CARTAO_CHAVE_PUBLICA` (BE-E4A.md). O `nuvem.yaml` daqui é só do leitor, que não usa nenhuma das duas.
 
 Credencial da AWS: papel da tarefa no ECS ou as variáveis padrão da AWS.
 
