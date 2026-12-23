@@ -1438,3 +1438,31 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `theme/temas.ts` (areia-700 no claro da fábrica), `theme/variaveis.ts` (`comContraste` também sobre o `texto_suave` definido pelo tema).
 - **Situação:** (1) aprovada; (2) decidida pelo coordenador.
+
+#### 2026-12-22 · WF-EQUIPE · Conta criada só com o e-mail, com código de acesso
+
+- **Decisão:** em Configurações › Equipe (antes "Usuários") há duas formas de criar a conta: "Convidar" (e-mail, como antes) e "Criar com código" (só o e-mail é obrigatório; papel e setores já vêm preenchidos e podem mudar). O código tem 12 letras e números em três grupos (`XXXX-XXXX-XXXX`, sem 0, O, 1 e I), vale 48 horas, uma vez, e aparece só no momento em que é gerado: a janela não fecha por clique fora, e depois o cartão mostra estado e validade, nunca o código. Só o resumo (SHA-256) fica guardado. Estados da conta: aguardando primeiro acesso, código vencido, muitas tentativas, sem código válido e ativa. "Gerar outro" invalida o anterior; "Cancelar" desativa a conta pendente, com desfazer. No primeiro acesso, cinco erros travam a conta por 15 minutos (um código novo destrava). Recusas distintas: errado, vencido, já usado, substituído e tentativas demais; e-mail sem conta recebe a mesma resposta de código errado.
+- **Por quê:** adendo de 15/11/2026 do 01 (contas da equipe). O número de tentativas, o bloqueio e as recusas distintas não estão no plano.
+- **Telas e ações:** Configurações › Equipe, entrada (link "Primeiro acesso com código"); `conta.codigo_acesso.gerar`, `.usar`, `.revogar`, `conta.convite.aceitar`.
+- **Impacto no plano:** o backend (B5) usa `conta.codigo.gerar/revogar` e um erro único `CODIGO_INVALIDO`. A tela segue os nomes do plano; para os estados, a API precisa dizer o motivo quando o resumo do código confere (vencido, usado, substituído).
+- **Dados:** sem migração. O código é uma linha de `convite` com `extras.forma = 'codigo'`; os dados da conta ficam em `usuario.extras`.
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (11 ferramentas `conta.*`), `ambiente/conta.tsx`, `ambiente/suporte.tsx`, `dados/busca-s01.ts`, `telas/modulos.ts`; novo `nucleo/repositorios/equipe.ts`.
+- **Situação:** proposta.
+
+#### 2026-12-22 · WF-EQUIPE · Verificação em duas etapas
+
+- **Decisão:** obrigatória para Administrador e Gestor (e para todos, se o escritório exigir). Aplicativo autenticador com QR e chave simulados e oito códigos de recuperação, cada um de uso único, mostrados uma vez. Na demonstração vale qualquer sequência de seis números, menos 000000. Quem precisa e não tem configura antes de entrar. Em Minha conta: ligar, trocar o aplicativo, gerar códigos novos e desligar (só quando o papel não obriga). O Administrador só redefine a de outra pessoa, na ficha, com desfazer; nunca vê chave nem códigos. Cinco erros na entrada travam por 15 minutos.
+- **Por quê:** pedido da trilha. Substitui o interruptor de demonstração que havia em Minha conta.
+- **Telas e ações:** entrada, primeiro acesso, aceite do convite, Minha conta, ficha da pessoa; `conta.segundo_fator.ligar`, `.trocar`, `.desligar`, `.gerar_codigos`, `.usar_codigo`, `.redefinir`.
+- **Impacto no plano:** **divergência**: 01, 2.5 e P12 dizem obrigatório só para o Administrador. Atualizar o plano (e o rótulo em Configurações › Escritório) para incluir o Gestor, ou voltar atrás aqui.
+- **Arquivos compartilhados:** `ambiente/conta.tsx`.
+- **Situação:** proposta (aguarda a atualização do plano).
+
+#### 2026-12-22 · WF-EQUIPE · Diretório da equipe
+
+- **Decisão:** aba "Diretório" em Comunicação interna (todos os papéis), com atalho no rodapé do Chat › Equipe e na busca. Cartão com foto, nome, cargo, papel, setores, e-mail e telefone de trabalho (copiar) e "Mensagem"; busca sem acento e filtro por setor (o Administrador aparece em todos); acima de 60, "Mostrar mais". Só contas ativas. A lista é montada campo a campo, então custo-hora, salário, horas, avaliações, exceções e carteira não têm como sair. Cada pessoa cuida da própria foto e telefone em Minha conta; o Administrador edita cargo e telefone na ficha.
+- **Por quê:** adendo de 15/11/2026 do 01 (lista da equipe visível a todos, como o diretório do Teams). O plano não fixa o lugar; a comunicação interna é onde todos já procuram colegas.
+- **Telas e ações:** `#/interna/diretorio`, Chat › Equipe, Minha conta; `conta.perfil.atualizar`.
+- **Impacto no plano:** 01, 4.1 pode registrar o lugar.
+- **Arquivos compartilhados:** `telas/modulos.ts`, `telas/Plataforma.tsx`, `telas/interna/AbaEquipe.tsx` (trilha WF-QA-A: um botão no rodapé), `scripts/lib/rotas-qa.cjs`; novos `telas/equipe/*`.
+- **Situação:** proposta.

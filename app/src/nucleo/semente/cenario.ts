@@ -30,6 +30,7 @@ export interface Cenario {
 
 export const QUANTIDADES = [0, 1, 3, 15, 50, 200] as const
 export const PREFIXO_CENARIO = 'esc-cenario:'
+export * from './cenarios/equipe'
 const HOJE = '2026-11-18'
 
 /* ---------- Identidade do cenário (vai no endereço e no id do escritório) ---------- */

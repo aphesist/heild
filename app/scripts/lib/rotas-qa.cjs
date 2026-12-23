@@ -1,9 +1,9 @@
-// Rotas das telas reais que os scripts de QA percorrem (qa-interface.cjs e ui-lab-qa.cjs): 67 rotas.
+// Rotas das telas reais que os scripts de QA percorrem (qa-interface.cjs e ui-lab-qa.cjs): 68 rotas.
 const abas = {
   inicio: ['assistente', 'time', 'visao'],
   painel: ['societario', 'obrigacoes', 'notas', 'fiscal', 'dp', 'contabil', 'consultoria', 'gestao'],
   crm: ['conversas', 'leads', 'comunicados', 'numeros'],
-  interna: ['conversas', 'arquivos'],
+  interna: ['conversas', 'arquivos', 'diretorio'],
   timesheet: ['meu', 'confirmacoes', 'equipe', 'rentabilidade'],
   financeiro: ['visao', 'contratos', 'cobranca', 'pagar', 'conciliacao', 'caixa', 'resultado'],
   bpo: ['visao', 'carteira', 'fila', 'rotinas', 'aprovacoes', 'entregas', 'volume', 'rentabilidade', 'configuracao'],
