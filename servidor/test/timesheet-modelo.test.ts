@@ -30,13 +30,13 @@ let adm: string
 let rafael: string
 let dia: string
 let zero: number
-/** A ponta da cadeia de eventos antes destes testes: os milhares de eventos daqui saem no fim. */
-let elo: { seq: string; hash: Buffer }
+/** A ponta da cadeia de eventos antes destes testes (pode ainda não haver cadeia): os daqui saem no fim. */
+let elo: { seq: string; hash: Buffer } | undefined
 
 beforeAll(async () => {
   adm = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
   rafael = await entrar(app, { escritorio_id: ESC, usuario_id: DONO })
-  ;[elo] = await banco()<[typeof elo]>`select seq, hash from cadeia_evento where escritorio_id = ${ESC}`
+  ;[elo] = await banco()<{ seq: string; hash: Buffer }[]>`select seq, hash from cadeia_evento where escritorio_id = ${ESC}`
   // Um dia recente em que a pessoa não tem nada: tudo o que houver nele é daqui.
   const hoje = new Date()
   for (let atras = 9; atras < 40; atras++) {
@@ -70,12 +70,12 @@ afterAll(async () => {
   vi.useRealTimers()
   if (zero) await limpar()
   // Um arquivo por vez: o que veio depois da ponta é daqui. A cadeia volta inteira e verificável.
-  if (elo)
-    await banco().begin(async (tx) => {
-      await tx`set local session_replication_role = replica`
-      await tx`delete from evento where escritorio_id = ${ESC} and seq > ${elo.seq}`
-      await tx`update cadeia_evento set seq = ${elo.seq}, hash = ${elo.hash} where escritorio_id = ${ESC}`
-    })
+  await banco().begin(async (tx) => {
+    await tx`set local session_replication_role = replica`
+    await tx`delete from evento where escritorio_id = ${ESC} and seq > ${elo?.seq ?? 0}`
+    if (elo) await tx`update cadeia_evento set seq = ${elo.seq}, hash = ${elo.hash} where escritorio_id = ${ESC}`
+    else await tx`delete from cadeia_evento where escritorio_id = ${ESC}`
+  })
   if (limiteAntes === undefined) delete process.env.HEILD_LIMITE_EQUIPE
   else process.env.HEILD_LIMITE_EQUIPE = limiteAntes
   await app.close()
