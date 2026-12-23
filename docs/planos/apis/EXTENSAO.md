@@ -186,3 +186,12 @@ Achados da sessão que constrói a extensão, aceitos pela coordenação. O terc
 - **Domínios.** A aplicação fica em `painel.heild.com.br` (decisão do dono). O endereço da API não estava decidido: a proposta é `api.heild.com.br`, **a confirmar pelo dono**. Os dois são variáveis do build da extensão, e os domínios de marca branca entram por lista, sem curinga amplo.
 - **Formato das chamadas.** O documento não fixava os corpos de `extensao.vincular`, `extensao.renovar` (nova), `extensao.configuracao`, `extensao.pulso` e `extensao.pausar`. Ficam definidos pelos esquemas do servidor (trilha do Timesheet), com a versão da extensão no cabeçalho `X-Heild-Extensao-Versao`.
 
+## Adendo: quando o arquivo capturado aparece ao cliente (23/12/2026)
+
+Regra fixada pela coordenação depois da leitura independente dos documentos no servidor, que mostrou a guia e o holerite capturados aparecendo ao cliente logo depois da conferência do arquivo, sem ninguém confirmar na plataforma: um clique no cliente errado, na extensão, vira documento de um cliente na tela de outro. Revê o item 2.1 (captura de downloads) e segue como proposta até a confirmação do Enzo.
+
+- **Aparece sozinho só o que o próprio portal identifica.** O arquivo capturado vai ao cliente sem passo a mais quando o CNPJ lido da página do portal confere com o do cliente e o documento é guia. É o caso que a captura veio resolver: a guia emitida no portal chegar ao app sem a pessoa salvar e subir à mão.
+- **O resto espera uma pessoa.** Cliente escolhido à mão na extensão, CNPJ que o portal não mostra ou não confere, mais de uma aba do mesmo portal: o documento nasce fora da vista do cliente até uma pessoa confirmar, na plataforma, de quem é e que pode aparecer.
+- **Folha e holerite sempre esperam,** venham de onde vierem: são dado de pessoa, e só aparecem a quem, no cliente, tem a área de folha.
+- A meta do item 5 continua: nenhum arquivo no cliente errado.
+
