@@ -157,6 +157,8 @@ export async function ler(b: Base, j: JobDocumento) {
     const r = await carregarDocumento(tx, j.documento_id, true)
     if (!r || r.arq.leitura_estado !== 'pendente') return
     const l = lido?.leitura
+    // O tipo que o leitor palpitou também é achado, mesmo sem certeza para valer como tipo.
+    if (l && !l.pessoal && l.confianca >= 0.5 && (l.tipo === 'holerite' || l.tipo === 'folha')) l.pessoal = l.tipo
     const deOutro = await cnpjDeOutro(tx, r.doc, r.arq, l, lido?.texto ?? '')
     const confirmada = !deOutro && (await capturaSeConfirma(tx, r.doc, r.arq, l))
     if (deOutro) {

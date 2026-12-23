@@ -196,7 +196,8 @@ def test_sem_memoria_para_colher_a_leitura_morre(leitor, monkeypatch):
     def sem_thread(t):
         if t.name.startswith("colheita"):
             fim = time.monotonic() + 10
-            while not marca.exists() and time.monotonic() < fim:
+            # Por acréscimo, e só depois da primeira escrita: morrer entre abrir e escrever não deixa o arquivo vazio.
+            while not (marca.exists() and marca.stat().st_size) and time.monotonic() < fim:
                 time.sleep(0.02)
             raise RuntimeError("can't start new thread")
         return original(t)
@@ -206,7 +207,7 @@ def test_sem_memoria_para_colher_a_leitura_morre(leitor, monkeypatch):
         leitor(f"""
 fim = time.time() + 20
 while time.time() < fim:
-    open({str(marca)!r}, "w").write(str(time.time())); time.sleep(0.01)""")
+    open({str(marca)!r}, "a").write(str(time.time())); time.sleep(0.01)""")
     antes = marca.read_text()
     time.sleep(0.3)
     assert antes and marca.read_text() == antes, "continuou vivo"
