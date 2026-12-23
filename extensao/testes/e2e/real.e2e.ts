@@ -111,6 +111,21 @@ describe.skipIf(!API)('extensão contra o servidor do Timesheet', () => {
     expect((await config()).captura_downloads.ligada).toBe(true)
   })
 
+  it('a busca de clientes responde no formato que a extensão lê, e o limite chega com a mensagem', async () => {
+    type Resposta = { ok: boolean; dados?: { clientes: { nome: string; cnpj: string | null }[]; temMais: boolean }; erro?: string }
+    const buscar = () => pedir({ tipo: 'clientes', busca: 'padaria' }) as Promise<Resposta>
+    const r = await buscar()
+    expect(r.ok, r.erro).toBe(true)
+    expect(r.dados!.clientes.map((c) => c.nome).join()).toMatch(/Padaria/i)
+    expect(Object.keys(r.dados!.clientes[0]!).sort()).toEqual(['cnpj', 'id', 'nome'])
+    // 10 por minuto por pessoa: a recusa vem com o texto do servidor, para mostrar na tela.
+    let ultima = r
+    for (let i = 0; i < 12 && ultima.ok; i++) ultima = await buscar()
+    expect(ultima.ok).toBe(false)
+    expect(para('extensao.clientes').at(-1)!.status).toBe(429)
+    expect(ultima.erro).toBe(para('extensao.clientes').at(-1)!.resposta.mensagem)
+  })
+
   it('o vínculo e o contexto atual vêm no formato do contrato', async () => {
     const gerado = await a.servidor.comSessao('/v1/ferramentas/extensao.vincular', { termo_versao: '2026-11-07', navegador: 'chrome' })
     const post = async (caminho: string, corpo: unknown, token?: string) => {
