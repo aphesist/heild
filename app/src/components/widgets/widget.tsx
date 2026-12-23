@@ -80,7 +80,11 @@ function useTransbordo(corpo: React.RefObject<HTMLDivElement | null>, ativo: boo
       // Contra a altura sem o rodapé: medido com ele na tela, "Ver tudo" encolhia o corpo e se justificava para sempre, mesmo com tudo cabendo.
       const rodape = el.parentElement?.querySelector<HTMLElement>(':scope > footer')
       const doRodape = rodape ? rodape.offsetHeight + (parseFloat(getComputedStyle(el.parentElement!).rowGap) || 0) : 0
+      // A área recuada (o corte sobre um texto) mede menos do que tem: a conta é com a altura inteira.
+      const recuo = el.dataset.recuo ? el.style.maxHeight : ''
+      if (recuo) el.style.maxHeight = ''
       const transborda = el.scrollHeight > el.clientHeight + doRodape + 4
+      if (recuo) el.style.maxHeight = recuo
       let n = 0
       // N é o total de verdade: o `data-total` da lista, ou os itens mais o "e mais N" da lista compacta.
       for (const lista of el.querySelectorAll<HTMLElement>('ul, ol, tbody, [role="table"]')) {
@@ -164,7 +168,7 @@ export function Widget({ def, tamanho, conteudo, editando, arrastando, onRemover
           {dados.estado === 'pronto' && vazio && <VazioWidget>Nada por aqui ainda.</VazioWidget>}
         </AreaRolagem>
         {transborda && !editando && (
-          <footer className="-mt-1 flex shrink-0 justify-end">
+          <footer className="mt-auto flex shrink-0 justify-end">
             <Button variant="ghost" size="sm" className="rounded-full" onClick={() => setTudo(true)}>
               Ver tudo{n > 1 ? ` (${n.toLocaleString('pt-BR')})` : ''}
             </Button>

@@ -60,12 +60,14 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
     const partes = itens.map((el) => {
       const art = el.querySelector<HTMLElement>('article')
       const corpo = el.querySelector<HTMLElement>('[data-corpo-widget]')
-      return { id: el.dataset.itemGrade!, art, corpo }
+      // O recuo do corte (lib/esmaecer-rolagem.ts) não é altura do conteúdo: sai durante a medida e volta.
+      return { id: el.dataset.itemGrade!, art, corpo, recuo: corpo?.style.maxHeight ?? '' }
     })
     for (const { corpo } of partes) {
       if (!corpo) continue
       corpo.style.flex = 'none'
       corpo.style.height = 'auto'
+      corpo.style.maxHeight = 'none'
       corpo.style.overflow = 'visible'
     }
     const novo = new Map<string, number>()
@@ -76,8 +78,9 @@ function useAlturas(ref: React.RefObject<HTMLDivElement | null>, chaveLayout: st
       const total = parseFloat(a.paddingTop) + parseFloat(a.paddingBottom) + cabecalho + (parseFloat(a.rowGap) || 0) + corpo.offsetHeight + (parseFloat(getComputedStyle(corpo).marginBottom) || 0)
       novo.set(id, Math.ceil((total + VAO_PX) / MODULO_PX))
     }
-    for (const { corpo } of partes) {
+    for (const { corpo, recuo } of partes) {
       if (!corpo) continue
+      corpo.style.maxHeight = recuo
       corpo.style.removeProperty('flex')
       corpo.style.removeProperty('height')
       corpo.style.removeProperty('overflow')
