@@ -127,6 +127,19 @@ describe('custo-hora é restrito', () => {
     expect(direto.status).toBe(403)
   })
 
+  it('o Gestor lê o custo na sincronização; a restrição ao Administrador liga por configuração', async () => {
+    const tabelas = async (token: string) => (await app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${token}` } })).json().tabelas
+    const antes = await tabelas(gestorContabil)
+    expect(antes.custo_hora.length).toBeGreaterThan(0)
+    expect(antes.fechamento_timesheet[0].custo_hora).toBeGreaterThan(0)
+    ok(await ferramenta(app, adm, 'timesheet.configurar', { custo_hora_so_administrador: true }))
+    const depois = await tabelas(gestorContabil)
+    expect(depois.custo_hora).toEqual([])
+    expect(depois.fechamento_timesheet.every((l: Record<string, unknown>) => l.custo_hora === undefined)).toBe(true)
+    expect((await tabelas(adm)).custo_hora.length).toBeGreaterThan(0)
+    ok(await ferramenta(app, adm, 'timesheet.configurar', { custo_hora_so_administrador: false }))
+  })
+
   it('a rentabilidade é do Administrador (e de quem gere Gestão ou Financeiro); o valor, só do Administrador', async () => {
     const q = { competencia: '2026-11', limite: 5 }
     expect((await ferramenta(app, rafael, 'timesheet.relatorio.rentabilidade', q)).status).toBe(403)
@@ -142,6 +155,21 @@ describe('custo-hora é restrito', () => {
     const setor = await ferramenta(app, adm, 'timesheet.relatorio.rentabilidade', { competencia: '2026-10', agrupar: 'setor' })
     ok(setor)
     expect(setor.corpo.dados.fechada).toBe(true)
+  })
+})
+
+describe('estimativa não é hora real', () => {
+  it('dia sem sinal só entra em custo e rentabilidade depois que a pessoa confirma', async () => {
+    await banco()`insert into sessao_trabalho ${banco()({ escritorio_id: ESC, id: 'ss-estimada', ator_tipo: 'pessoa', ator_id: 'u7', usuario_dono_id: 'u7', cliente_id: 'c5', setor_id: 'fiscal', atividade_id: 'FIS-010', rotulo: 'Estimada', origem: 'plataforma', derivacao: 'eventos', inicio: h('16', '14:00'), fim: h('16', '16:00'), confianca: 'estimada', pacote: 'contabil' } as never)}`
+    const horas = async (agrupar: 'cliente' | 'setor', id: string) => {
+      const r = await ferramenta(app, adm, 'timesheet.relatorio.rentabilidade', { competencia: '2026-12', agrupar, limite: 100 })
+      ok(r)
+      return r.corpo.dados.linhas.find((l: { id: string }) => l.id === id)?.horas ?? 0
+    }
+    const [cliente, setor] = [await horas('cliente', 'c5'), await horas('setor', 'fiscal')]
+    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-estimada' }))
+    expect(await horas('cliente', 'c5')).toBeCloseTo(cliente + 2, 2)
+    expect(await horas('setor', 'fiscal')).toBeCloseTo(setor + 2, 2)
   })
 })
 

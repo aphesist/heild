@@ -88,6 +88,13 @@ describe('vínculo e pulso', () => {
     const [{ n }] = await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and ferramenta = 'extensao.pausar' and resultado = 'ok'`
     expect(n).toBe(0)
 
+    // Só o estado atual: pausar de novo e retomar não deixam histórico.
+    const pausas = async () => (await banco()`select pausas from vinculo_extensao where escritorio_id = ${ESC} and usuario_id = 'u7'`)[0].pausas
+    await chamar('/v1/ferramentas/extensao.pausar', { versao_extensao: '1.0.0', ate: 'religar' }, d.token)
+    expect(await pausas()).toHaveLength(1)
+    await chamar('/v1/ferramentas/extensao.pausar', { versao_extensao: '1.0.0', ate: 'retomar' }, d.token)
+    expect(await pausas()).toEqual([])
+
     const renovado = await chamar('/v1/extensao/token', { renovacao: d.renovacao, versao_extensao: '1.0.0' })
     expect(renovado.status, JSON.stringify(renovado.corpo)).toBe(200)
     expect((await ferramenta(app, ana, 'extensao.revogar', { dispositivo_id: d.dispositivo_id })).status).toBe(422)
@@ -98,7 +105,7 @@ describe('vínculo e pulso', () => {
 
   it('o lote responde item a item; CNPJ alfanumérico e inscrição estadual acham o cliente', async () => {
     await banco()`insert into cliente
-      select (jsonb_populate_record(null::cliente, to_jsonb(c) || ${banco().json({ id: 'c-alfa', codigo: 'ALFA', nome: 'Cliente alfanumérico', documento: '12.ABC.345/01DE-35', extras: { inscricao_estadual: '110.042.490.114' } })})).*
+      select (jsonb_populate_record(null::cliente, to_jsonb(c) || ${banco().json({ id: 'c-alfa', codigo: 'ALFA', nome: 'Cliente alfanumérico', documento: '12.ABC.345/01DE-35', extras: { inscricoes_estaduais: [{ uf: 'SP', numero: '110.042.490.114' }] } })})).*
       from cliente c where c.escritorio_id = ${ESC} and c.id = 'c1'`
     const d = await vincular(rafael)
     const em = (min: number) => new Date(Date.now() - min * 60_000).toISOString()

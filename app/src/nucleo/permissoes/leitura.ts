@@ -131,6 +131,8 @@ export interface EscopoLeitura {
   participacoes?: ReadonlySet<string>
   /** Conversas internas abertas a todos (canais), para a leitura de mensagem interna. */
   canais?: ReadonlySet<string>
+  /** Ligado pelo escritório: o custo-hora só o Administrador lê (desligado: Gestor e Administrador). */
+  custoSoAdmin?: boolean
 }
 
 /**
@@ -154,6 +156,7 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
   }
   if (CADASTRO_DA_EQUIPE.has(t)) return true
   if (CUSTO_DO_ESCRITORIO.has(t) && !(perfil && gereOuAdministra(perfil))) return false
+  if (t === 'custo_hora' && e.custoSoAdmin && perfil?.papel !== 'administrador') return false
   if (TIMESHEET_DA_PESSOA.has(t)) {
     if (!perfil) return false
     if ((l.usuario_dono_id ?? l.usuario_id) === perfil.usuario_id || perfil.papel === 'administrador') return true

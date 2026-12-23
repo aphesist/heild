@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "4a61a54246621803",
+  "catalogo_hash": "6014247a8c512a03",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -6882,6 +6882,9 @@
             "type": "boolean"
           },
           "captura_downloads": {
+            "type": "boolean"
+          },
+          "custo_hora_so_administrador": {
             "type": "boolean"
           },
           "duracoes": {

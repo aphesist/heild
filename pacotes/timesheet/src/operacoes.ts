@@ -445,6 +445,12 @@ interface LinhaFechamento {
   custo_hora: number
 }
 
+/**
+ * O que a derivação estimou (dia sem nenhum sinal de presença) não é hora real até a pessoa
+ * confirmar: fica marcado como estimado e fora de custo, rentabilidade e fechamento.
+ */
+export const contaComoReal = (tx: Tx) => tx`(derivacao is distinct from 'eventos' or confianca <> 'estimada')`
+
 /** As fotografias do mês: horas por cliente e pacote, honorário do contrato, variáveis e custo-hora. */
 export async function calcularFechamento(tx: Tx, competencia: string, e: Escritorio_): Promise<{ linhas: LinhaFechamento[]; custo: number | null }> {
   const de = new Date(instante(inicioDaCompetencia(competencia), '00:00', e.fuso)).toISOString()
@@ -456,7 +462,7 @@ export async function calcularFechamento(tx: Tx, competencia: string, e: Escrito
       coalesce(sum(extract(epoch from fim - inicio)) filter (where ator_tipo = 'pessoa' and confianca = 'estimada'), 0) / 3600 as estimadas,
       coalesce(sum((custo->>'centavos')::numeric) filter (where ator_tipo = 'integrante'), 0) / 100 as variaveis
     from sessao_trabalho
-    where inicio >= ${de} and inicio < ${ate} and cliente_id is not null and substituida_por is null
+    where inicio >= ${de} and inicio < ${ate} and cliente_id is not null and substituida_por is null and ${contaComoReal(tx)}
     group by 1, 2`
   const honorarios = await tx`
     select c.cliente_id, case when i.setor_id = 'bpo_financeiro' then 'bpo' else 'contabil' end as pacote, sum(i.valor) as valor
@@ -717,9 +723,9 @@ const operacoesDeIntegracao: OperacaoTimesheet[] = [
               ? new Date(instante(somarDias(diaLocal(agora, e.fuso), 1), '00:00', e.fuso)).toISOString()
               : '9999-01-01T00:00:00.000Z'
       const rotulo = { '30min': '30 minutos', fim_do_dia: 'até o fim do dia', religar: 'até religar', retomar: null }[a.ate]
-      const pausas = (v.pausas ?? []).map((p) => (!p.ate || Date.parse(p.ate) > agora ? { ...p, ate: quando } : p))
-      // Sem evento: pausar é direito e só a própria pessoa vê (05, 3.6); a cadeia a equipe lê.
-      bancoAtual().transacao((tx) => tx.gravar('vinculo_extensao', { ...v, pausada_ate: ate, pausa_rotulo: rotulo, pausas: ate ? [...pausas, { de: quando, ate: a.ate === 'religar' ? null : ate, rotulo: rotulo! }] : pausas, atualizado_em: quando }))
+      // Sem evento e sem histórico: pausar é direito, não é dado de desempenho. Fica só a pausa atual.
+      const pausas = ate ? [{ de: quando, ate: a.ate === 'religar' ? null : ate, rotulo: rotulo! }] : []
+      bancoAtual().transacao((tx) => tx.gravar('vinculo_extensao', { ...v, pausada_ate: ate, pausa_rotulo: rotulo, pausas, atualizado_em: quando }))
       return { pausada_ate: ate }
     },
   },

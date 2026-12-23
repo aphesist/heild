@@ -262,11 +262,11 @@ async function clientesDosPulsos(tx: Tx, pulsos: PulsoExtensao[]): Promise<(p: P
   }
   const porInscricao = new Map<string, Set<string>>()
   if (pulsos.some((p) => p.inscricao_detectada)) {
-    const comInscricao = await tx`select id, extras from cliente where (extras ? 'inscricao_estadual' or extras ? 'inscricoes_estaduais') and fundido_em is null`
+    // `cliente.extras.inscricoes_estaduais`: [{ uf, numero }] (um cliente pode ter em mais de um estado).
+    const comInscricao = await tx`select id, extras -> 'inscricoes_estaduais' as inscricoes from cliente where jsonb_typeof(extras -> 'inscricoes_estaduais') = 'array' and fundido_em is null`
     for (const c of comInscricao) {
-      const x = c.extras as { inscricao_estadual?: unknown; inscricoes_estaduais?: unknown }
-      for (const v of [x.inscricao_estadual, ...(Array.isArray(x.inscricoes_estaduais) ? x.inscricoes_estaduais : [])]) {
-        const ie = typeof v === 'string' ? soLetrasENumeros(v) : ''
+      for (const v of c.inscricoes as { numero?: unknown }[]) {
+        const ie = typeof v?.numero === 'string' ? soLetrasENumeros(v.numero) : ''
         if (ie) porInscricao.set(ie, (porInscricao.get(ie) ?? new Set()).add(String(c.id)))
       }
     }

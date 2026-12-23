@@ -126,6 +126,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
         sessoes_automaticas: z.boolean().optional(),
         extensao: z.boolean().optional(),
         captura_downloads: z.boolean().optional(),
+        custo_hora_so_administrador: z.boolean().optional(),
         duracoes: z.array(z.object({ atividade_id: Atividade, adotada_min: z.number().int().min(1).max(10_000).nullable() }).strict()).max(200).optional(),
       })
       .strict(),

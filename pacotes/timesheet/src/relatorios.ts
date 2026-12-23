@@ -1,7 +1,7 @@
 import { autorizar, ErroPermissao, ErroRegra, type Contexto, type Perfil } from '@heild/dominio'
 import { buracos } from './derivar.ts'
 import { competenciasFechadas, escritorioDoTimesheet, type Escritorio_, type Tx } from './base.ts'
-import { calcularFechamento } from './operacoes.ts'
+import { calcularFechamento, contaComoReal } from './operacoes.ts'
 import { competenciaIso, diaLocal, diasEntre, fimDaCompetencia, inicioDaCompetencia, instante, somarDias, util } from './tempo.ts'
 
 /**
@@ -253,7 +253,7 @@ export async function relatorioRentabilidade(
         coalesce(sum(extract(epoch from fim - inicio)) filter (where ator_tipo = 'pessoa' and confianca = 'estimada'), 0) / 3600 as estimadas,
         coalesce(sum((custo->>'centavos')::numeric) filter (where ator_tipo = 'integrante'), 0) / 100 as variaveis
       from sessao_trabalho
-      where inicio >= ${desde} and inicio < ${antes} and cliente_id is not null and substituida_por is null ${recorte}
+      where inicio >= ${desde} and inicio < ${antes} and cliente_id is not null and substituida_por is null and ${contaComoReal(tx)} ${recorte}
       group by 1, 2`
     const honorarios = await tx`
       select i.setor_id, sum(i.valor) as valor from contrato_honorarios c join item_contrato i on i.contrato_id = c.id

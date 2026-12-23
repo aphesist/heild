@@ -25,11 +25,12 @@ export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promi
   const a = sessao.ctx.ator
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : null
   if (!perfil) return { ctx: sessao.ctx }
-  const [part, canais] = await Promise.all([
+  const [part, canais, escritorio] = await Promise.all([
     tx`select conversa_interna_id from participacao where usuario_id = ${perfil.usuario_id} and saiu_em is null`,
     tx`select id from conversa_interna where tipo in ('canal_geral', 'canal_setor')`,
+    tx`select configuracao -> 'timesheet' ->> 'custo_hora_so_administrador' as custo_so_admin from escritorio`,
   ])
-  return { ctx: sessao.ctx, participacoes: new Set(part.map((p) => String(p.conversa_interna_id))), canais: new Set(canais.map((c) => String(c.id))) }
+  return { ctx: sessao.ctx, participacoes: new Set(part.map((p) => String(p.conversa_interna_id))), canais: new Set(canais.map((c) => String(c.id))), custoSoAdmin: escritorio[0]?.custo_so_admin === 'true' && perfil.papel !== 'administrador' }
 }
 
 export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[] } = {}): Promise<Fotografia> {
@@ -59,6 +60,8 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
+      // O fechamento leva o custo-hora por cliente: com a restrição ligada, a coluna sai.
+      if (escopo.custoSoAdmin && t === 'fechamento_timesheet') delete l.custo_hora
       if (podeLerLinha(escopo, t, l)) visiveis.push(cliente ? projetarParaCliente(t, l) : l)
       else if (o.desde != null) removidas.push({ tabela: t, id: l.id })
     }
