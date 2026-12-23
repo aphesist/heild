@@ -59,6 +59,29 @@ describe('idempotência obrigatória', () => {
     expect(await contarEventos('esc-horizonte')).toBe(antes + 1)
   })
 
+  it('a mesma chave com a primeira ainda gravando: a resposta diz isso, e nunca que não foi gravado', async () => {
+    // A primeira passa dos 3 s que a segunda espera pela chave.
+    await banco().unsafe(`create function teste_demorar() returns trigger language plpgsql as $$ begin if new.titulo = 'Demora a gravar' then perform pg_sleep(4.2); end if; return new; end $$;
+      create trigger teste_demorar before insert on tarefa for each row execute function teste_demorar()`)
+    try {
+      const k = chave('andamento')
+      const criar = () => ferramenta(app, adm, 'tarefa.criar', { setor_id: 'fiscal', atividade_id: 'FIS-001', titulo: 'Demora a gravar' }, { chave: k })
+      const primeira = criar()
+      await new Promise((r) => setTimeout(r, 300))
+      const segunda = await criar()
+      expect([segunda.status, segunda.corpo.codigo], JSON.stringify(segunda.corpo)).toEqual([409, 'PEDIDO_EM_ANDAMENTO'])
+      expect(segunda.corpo.mensagem).toMatch(/ainda está em andamento/)
+      const a = await primeira
+      expect(a.status, JSON.stringify(a.corpo)).toBe(200)
+      const terceira = await criar()
+      expect([terceira.status, terceira.cabecalhos['idempotent-replayed']]).toEqual([200, 'true'])
+      expect(terceira.corpo).toEqual(a.corpo)
+      expect(await banco()`select id from tarefa where escritorio_id = 'esc-horizonte' and titulo = 'Demora a gravar'`).toHaveLength(1)
+    } finally {
+      await banco().unsafe('drop function teste_demorar() cascade')
+    }
+  }, 20_000)
+
   it('pedido que falhou não gasta a chave: corrigido, a mesma chave executa', async () => {
     const k = chave('falha')
     const id = await tarefaAberta()

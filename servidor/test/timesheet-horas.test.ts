@@ -667,7 +667,7 @@ describe('cronômetro, teto e travas', () => {
         create or replace trigger provocar_h before insert on sessao_trabalho for each row execute function provocar_h();`)
       try {
         const r = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c5', rotulo: 'provocar', inicio: h(40, '01:00'), fim: h(40, '02:00') })
-        expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([409, 'VERSAO_DESATUALIZADA'])
+        expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([503, 'SERVICO_INDISPONIVEL'])
       } finally {
         await banco().unsafe('drop trigger provocar_h on sessao_trabalho; drop function provocar_h();')
       }

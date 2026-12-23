@@ -228,6 +228,7 @@ function DeveChegarBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tama
     loja.toastDesfazer(`${nome}: chegou. A pendência baixou.`, () => atualizar((x) => { const { [id]: _f, ...r } = x.chegou; return { ...x, chegou: r } }))
   }
   const abrir = () => {
+    if (!loja.podeSimular()) return
     atualizar((x) => ({ ...x, competenciaAberta: hojeCurto() }))
     loja.iniciarTrabalho({ id: `s03-abrir-${Date.now()}`, integrante: 'i-contabil', setor: 'contabil', titulo: `Abrir a competência ${COMPETENCIA}`, cliente: cliente.nome, inicio: `Abrindo ${COMPETENCIA} de ${cliente.nome}: gero a lista do mês e ligo a régua.`, etapas: ['Gerando a lista do que deve chegar', `Conferindo ${perfil.bancos.length} conta(s) esperada(s) por banco`, 'Ligando a régua “Documentos da competência”'], seg: 1.1, fim: { texto: `Competência ${COMPETENCIA} aberta. ${faltam.length ? `Faltam ${faltam.length}: ${faltam.map((f) => f.nome).join(', ')}. A régua cobra às 9h.` : 'Já chegou tudo.'}`, aviso: `Competência aberta: ${cliente.nome}` } })
   }

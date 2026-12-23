@@ -32,6 +32,12 @@ const objeto = (v: unknown): Obj | null => (v && typeof v === 'object' && !Array
 /** O adaptador da API, ou `null` nos outros modos (local, laboratório, memória). */
 export const adaptadorDaApi = (): AdaptadorApi | null => (banco.adaptador.nome === 'api' ? (banco.adaptador as AdaptadorApi) : null)
 
+/**
+ * O trabalho simulado dos integrantes pode rodar? No navegador, sempre. No modo `api`, só quando o servidor diz
+ * (a demonstração): fora dela quem trabalha é o motor do servidor, e a tela não escreve no lugar dele.
+ */
+export const simulacaoLigada = () => adaptadorDaApi()?.simulacao() ?? true
+
 /** De quem é o cartão: do executor, do motor, ou da própria tela (`null`). */
 export function donoDoCartao(c: CartaoAprovacao | undefined): 'executor' | 'motor' | null {
   if (!c || !adaptadorDaApi()) return null

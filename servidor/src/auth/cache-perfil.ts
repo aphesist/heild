@@ -29,10 +29,13 @@ export function lerPerfil(escritorio: string, usuario: string): Perfil | null | 
   return undefined
 }
 
+/** O prazo de vínculo e exceção é por dia, no relógio do banco (UTC): o perfil guardado não atravessa a meia-noite. */
+export const viradaDoDia = (agora = Date.now()) => (Math.floor(agora / 86_400_000) + 1) * 86_400_000
+
 export function guardarPerfil(escritorio: string, usuario: string, perfil: Perfil | null) {
   if (config.cachePerfilMs <= 0) return
   if (guardados.size > 20_000) guardados.clear()
-  guardados.set(`${escritorio}\u0000${usuario}`, { perfil, ate: Date.now() + config.cachePerfilMs })
+  guardados.set(`${escritorio}\u0000${usuario}`, { perfil, ate: Math.min(Date.now() + config.cachePerfilMs, viradaDoDia()) })
 }
 
 /** Uma conta mudou (ou uma regra do escritório): todo perfil do escritório sai do cache. */

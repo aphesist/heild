@@ -201,6 +201,11 @@ describe('CTB-COMPETENCIA-DOC', () => {
     await vinculo('u-bruno', true)
     expect(await escolher()).toMatchObject({ resultado: 'erro', codigo: 'ESCOLHA_INVALIDA' })
     await vinculo('u-bruno', false)
+    // O prazo do vínculo conta: vencido ontem, não; marcado para vencer, sim.
+    const prazo = (dias: number) => admin`update vinculo_setor set vigente_ate = current_date + ${dias}::int where escritorio_id = ${s.esc} and usuario_id = 'u-bruno'`
+    await prazo(-1)
+    expect(await escolher()).toMatchObject({ resultado: 'erro', codigo: 'ESCOLHA_INVALIDA' })
+    await prazo(3)
     expect(await escolher()).toMatchObject({ resultado: 'ok' })
     const [fim] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'concluida')
     expect(fim!.responsavel_id).toBe('u-bruno')

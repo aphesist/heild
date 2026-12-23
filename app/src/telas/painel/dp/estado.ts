@@ -141,6 +141,7 @@ export const visaoDP = (): VisaoDP => (repos.telas.obter(CHAVE_VISAO)?.valor as 
 export function useIntegranteDP() {
   const loja = useLoja()
   return (o: { titulo: string; cliente: string; inicio: string; etapas: string[]; fim: string; aviso?: string; depois?: () => void; cartao?: Omit<DadosCartaoS04, 'setor' | 'integrante'> }) => {
+    if (!loja.podeSimular()) return
     const seg = 1.6
     loja.iniciarTrabalho({ id: `s04-dp-${Date.now()}`, integrante: 'i-dp', setor: 'dp', titulo: o.titulo, cliente: o.cliente, inicio: o.inicio, etapas: o.etapas, seg, fim: { texto: o.fim, aviso: o.aviso ?? o.titulo } })
     loja.toast(`DP começou: ${o.titulo}.`, { modulo: 'inicio', aba: 'time', integrante: 'i-dp' }, 'Acompanhar', { tipo: 'integrante', setor: 'dp', estado: 'trabalhando' })

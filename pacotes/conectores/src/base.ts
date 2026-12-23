@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { pedirHttps, ErroCofre, type Credenciais, type OpcoesRede, type PedidoHttps, type UsoDoCofre, soDocumento } from '@heild/cofre'
 import type { TipoCredencial } from '@heild/cofre/contrato'
-import { comEscritorio, type ChavesDoSelo, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { comEscritorio, comEscritorioNoPrazo, type ChavesDoSelo, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { ErroConector, type Capacidade, type Cliente, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento } from './contrato.ts'
 
 export const FILAS_CONECTORES = {
@@ -175,4 +175,4 @@ export function facilidades(d: Dependencias, tx: Tx, o: { escritorio_id: string;
   }
 }
 
-export { comEscritorio }
+export { comEscritorio, comEscritorioNoPrazo }
