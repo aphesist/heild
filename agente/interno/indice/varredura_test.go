@@ -35,7 +35,7 @@ func novoBanco(t *testing.T) *banco {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := raizes.Abrir("r1", b.pasta, raizes.Politica{PastaDeDados: b.dados, Permitidas: []string{declarada}})
+	r, err := raizes.Abrir("r1", b.pasta, raizes.Politica{PastaDeDados: b.dados, Permitidas: []raizes.Permitida{declarada}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,8 +217,14 @@ func TestArquivoQueMudaDuranteALeitura(t *testing.T) {
 	}
 	r := b.varrer()
 	itens, _ := b.esvaziar()
-	if resumo(itens) != "arquivo:parado.pdf" || r.Adiados != 1 || mudancas != tentativas {
+	// O que não para de mudar entra sem hash, para ser lido depois.
+	if resumo(itens) != "arquivo:parado.pdf arquivo:vivo.log" || r.Adiados != 1 || mudancas != tentativas {
 		t.Fatal(resumo(itens), r, mudancas)
+	}
+	for _, it := range itens {
+		if (it.SHA256 == nil) != (it.Chave == "vivo.log") {
+			t.Fatal("hash de arquivo instável", it.Chave)
+		}
 	}
 	// Quando para de mudar, entra inteiro.
 	b.v.aoLer = nil
@@ -361,5 +367,82 @@ func TestLoteNaoRepeteCaminho(t *testing.T) {
 	itens, _ := b.esvaziar()
 	if resumo(itens) != "movido:NF 1.pdf<scan001.pdf" {
 		t.Fatal(resumo(itens))
+	}
+}
+
+func TestAdiaArquivoFrescoEEspacaOInstavel(t *testing.T) {
+	b := novoBanco(t)
+	b.v.Assentar = time.Hour
+	b.escrever("fresco.pdf", "acabou de chegar")
+	lidos := 0
+	b.v.aoLer = func(string) { lidos++ }
+	r := b.varrer()
+	itens, _ := b.esvaziar()
+	if lidos != 0 || r.Adiados != 1 || len(itens) != 1 || itens[0].SHA256 != nil {
+		t.Fatal("arquivo recente não é lido", lidos, r, resumo(itens))
+	}
+	// Sem mudança, nada a reenviar.
+	b.varrer()
+	if itens, _ := b.esvaziar(); len(itens) != 0 {
+		t.Fatal(resumo(itens))
+	}
+	// Assentado, ganha o hash.
+	antigo := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(filepath.Join(b.pasta, "fresco.pdf"), antigo, antigo); err != nil {
+		t.Fatal(err)
+	}
+	b.varrer()
+	if itens, _ := b.esvaziar(); len(itens) != 1 || itens[0].SHA256 == nil || lidos != 1 {
+		t.Fatal(resumo(itens), lidos)
+	}
+
+	// Um que muda a cada leitura deixa de ser lido por um tempo depois da segunda falha.
+	b.v.Assentar = 0
+	b.escrever("vivo.log", "x")
+	lidos = 0
+	n := 1
+	b.v.aoLer = func(chave string) {
+		if chave == "vivo.log" {
+			lidos++
+			n++
+			b.escrever("vivo.log", strings.Repeat("x", n))
+		}
+	}
+	for range 5 {
+		b.varrer()
+		n++
+		b.escrever("vivo.log", strings.Repeat("x", n))
+	}
+	if lidos != 2*tentativas {
+		t.Fatal("leituras de um arquivo instável em cinco varreduras:", lidos)
+	}
+}
+
+func TestPrazosDeLeitura(t *testing.T) {
+	b := novoBanco(t)
+	b.v.MaximoHash = 8
+	b.escrever("grande.pdf", "mais de oito bytes")
+	b.escrever("a.pdf", "a")
+	b.escrever("b.pdf", "b")
+	b.v.PrazoHash = time.Nanosecond
+	r := b.varrer()
+	itens, _ := b.esvaziar()
+	com := 0
+	for _, it := range itens {
+		if it.SHA256 != nil {
+			com++
+		}
+	}
+	// Só o primeiro é lido: o tempo da varredura acabou. O grande nunca é.
+	if len(itens) != 3 || com != 1 || r.Adiados != 1 {
+		t.Fatal(resumo(itens), com, r)
+	}
+	b.v.PrazoHash, b.v.PrazoArquivo = 0, time.Nanosecond
+	b.escrever("c.pdf", "c")
+	b.varrer()
+	for _, it := range func() []protocolo.Item { i, _ := b.esvaziar(); return i }() {
+		if it.SHA256 != nil {
+			t.Fatal("o prazo por arquivo venceu e ainda assim há hash", it.Chave)
+		}
 	}
 }

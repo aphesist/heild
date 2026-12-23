@@ -36,7 +36,7 @@ export async function receberLote(tx: Tx, escritorioId: string, dispositivoId: s
   const sairam = itens.filter((x) => x.tipo === 'removido').map((x) => x.chave)
   if (sairam.length) {
     const r = await tx`update agente_arquivo set removido_em = now(), atualizado_em = now(), versao = nextval('public.agente_indice_versao')
-      where dispositivo_id = ${dispositivoId} and raiz_id = ${lote.raiz_id} and removido_em is null and md5(chave) in (select md5(c) from unnest(${sairam}::text[]) c) and chave in ${tx(sairam)}`
+      where dispositivo_id = ${dispositivoId} and raiz_id = ${lote.raiz_id} and removido_em is null and chave_sha256 in (select public.agente_hash_chave(c) from unnest(${sairam}::text[]) c) and chave in ${tx(sairam)}`
     removidos += r.count
   }
 
@@ -58,7 +58,7 @@ export interface ArquivoRecebido {
 
 export async function gravarArquivos(tx: Tx, escritorioId: string, dispositivoId: string, raizId: string, arquivos: ArquivoRecebido[], varredura: string | null) {
   const lote = tx`jsonb_to_recordset(${tx.json(arquivos as never)}) as x(chave text, caminho text, tamanho bigint, modificado_em timestamptz, sha256 text)`
-  const mesma = tx`a.dispositivo_id = ${dispositivoId} and a.raiz_id = ${raizId} and md5(a.chave) = md5(x.chave) and a.chave = x.chave`
+  const mesma = tx`a.dispositivo_id = ${dispositivoId} and a.raiz_id = ${raizId} and a.chave_sha256 = public.agente_hash_chave(x.chave) and a.chave = x.chave`
   // O que já existe (vivo ou removido) só ganha versão nova se mudou ou voltou. Sem hash neste
   // lote, o anterior vale enquanto tamanho e data forem os mesmos.
   await tx`
@@ -77,7 +77,7 @@ export async function gravarArquivos(tx: Tx, escritorioId: string, dispositivoId
 
 /** Movido ou renomeado: a linha (e o `id_externo`) segue o arquivo. */
 async function mover(tx: Tx, dispositivoId: string, raizId: string, i: ItemIndice): Promise<number> {
-  const da = (chave: string) => tx`select id, removido_em from agente_arquivo where dispositivo_id = ${dispositivoId} and raiz_id = ${raizId} and md5(chave) = md5(${chave}) and chave = ${chave}`
+  const da = (chave: string) => tx`select id, removido_em from agente_arquivo where dispositivo_id = ${dispositivoId} and raiz_id = ${raizId} and chave_sha256 = public.agente_hash_chave(${chave}) and chave = ${chave}`
   const [antes] = await da(i.de!)
   // Sem a origem no índice, é um arquivo novo: o upsert cuida.
   if (!antes) return 0

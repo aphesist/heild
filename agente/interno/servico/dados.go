@@ -12,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/aphesist/heild/agente/interno/config"
+	"github.com/aphesist/heild/agente/interno/sistema"
 )
 
 var nomeDoAgente = regexp.MustCompile(`^(chave|config\.json|logs|versoes|indice-.*\.db|servidor-.*\.json|\.tmp-.*)$`)
@@ -43,6 +46,32 @@ func conferirPastaDeDados(dados string) error {
 		}
 	}
 	return nil
+}
+
+// conferirConteudo recusa, em qualquer nível, o que não podia estar na pasta de dados: atalho
+// ou junção (levaria o agente e o instalador para fora) e, no Windows, o que outro usuário
+// criou antes da instalação (`dono` confere).
+func conferirConteudo(dados string, dono func(string) error) error {
+	return filepath.WalkDir(dados, func(caminho string, e fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if caminho == dados {
+			return nil
+		}
+		if e.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			return fmt.Errorf("%s é um atalho ou junção: apague e rode de novo", caminho)
+		}
+		return dono(caminho)
+	})
+}
+
+// ProtegerConfig fecha o config.json: só o administrador muda o que pode ser compartilhado.
+func ProtegerConfig(dados string) error {
+	return sistema.ProtegerConfig(config.Arquivo(dados))
 }
 
 // sidDoServico calcula o SID da conta virtual de um serviço do Windows (vale antes de o serviço

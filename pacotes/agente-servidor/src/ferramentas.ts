@@ -17,6 +17,7 @@ import {
 } from '@heild/dominio'
 import { codigoDe, hashDoCodigo, VALIDADE_CODIGO_MS } from './codigo.ts'
 import { ONLINE_ATE_MS } from './comandos.ts'
+import { semPerigo } from './protocolo.ts'
 import type { Raiz } from './protocolo.ts'
 
 /**
@@ -33,7 +34,7 @@ type Linha = Registro & Record<string, unknown>
 
 const Motivo = z.string().trim().min(3, 'Escreva o motivo (vai para o evento).').max(500)
 
-const EntradaCodigo = z.object({ nome: z.string().trim().min(1).max(80).optional(), canal_atualizacao: z.enum(['estavel', 'piloto']).optional() }).strict()
+const EntradaCodigo = z.object({ nome: z.string().trim().min(1).max(80).refine(semPerigo, 'Nome com caractere de controle ou de direção.').optional(), canal_atualizacao: z.enum(['estavel', 'piloto']).optional() }).strict()
 const EntradaRevogar = z.object({ dispositivo_id: IdEsquema, motivo: Motivo.optional() }).strict()
 /** As pastas como a conexão de armazenamento as descreve (`RaizConexao` do contrato). */
 const Repasse = z
@@ -77,8 +78,7 @@ const recusar = (caminho: string, motivo: string): never => {
 
 /** Caminho absoluto, sem `..`, e nunca o disco inteiro. O agente confere de novo, no disco. */
 export function normalizarRaiz(caminho: string, sistema: string): string {
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f]/.test(caminho)) recusar('…', 'tem caractere de controle')
+  if (!semPerigo(caminho)) recusar('…', 'tem caractere de controle ou de direção')
   const windows = sistema === 'windows'
   const sep = windows ? '\\' : '/'
   const bruto = windows ? caminho.trim().replaceAll('/', '\\') : caminho.trim()
@@ -107,8 +107,7 @@ export function normalizarRaiz(caminho: string, sistema: string): string {
 
 function normalizarGravacao(pasta: string): string {
   const partes = pasta.replaceAll('\\', '/').split('/').filter((p) => p !== '')
-  // eslint-disable-next-line no-control-regex
-  if (/^([A-Za-z]:|[\\/])/.test(pasta.trim()) || !partes.length || partes.some((p) => p === '.' || p === '..' || /[\u0000-\u001f:]/.test(p)))
+  if (/^([A-Za-z]:|[\\/])/.test(pasta.trim()) || !partes.length || partes.some((p) => p === '.' || p === '..' || p.includes(':') || !semPerigo(p)))
     recusar(pasta, 'a pasta de gravação fica dentro da pasta compartilhada (ex.: Heild/Recebidos)')
   return partes.join('/')
 }

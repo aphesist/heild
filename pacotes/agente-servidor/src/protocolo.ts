@@ -16,8 +16,22 @@ export const VERSAO_PROTOCOLO = 1
 export const ITENS_POR_LOTE = 500
 /** Corpo de um lote: o agente divide antes (1 MiB); o servidor aceita folga. */
 export const BYTES_POR_LOTE = 8 * 1024 * 1024
-export const VALIDADE_TOKEN_S = 15 * 60
-export const PUBLICO_TOKEN = 'heild-agentes'
+
+/** Controle e marcas de direção: num nome, disfarçam a extensão e quebram registro e tela. */
+export const PERIGOSO = /[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u
+export const semPerigo = (s: string) => !PERIGOSO.test(s)
+/** Para texto que só se mostra: NFC, e o caractere perigoso vira o de substituição. */
+export const limpar = (s: string) => s.normalize('NFC').replace(new RegExp(PERIGOSO, 'gu'), '\uFFFD')
+const Texto = (maximo: number) => z.string().max(maximo).transform(limpar)
+
+/**
+ * A chave devolvida por uma gravação tem de ficar na pasta pedida (o agente tira ponto e
+ * espaço do fim do nome de pasta e pode pôr sufixo no arquivo, nada além).
+ */
+export function naPastaPedida(pedida: string, devolvida: string): boolean {
+  const pasta = (c: string) => c.split('/').slice(0, -1).map((s) => s.replace(/[. ]+$/, '')).join('/')
+  return pasta(pedida) === pasta(devolvida)
+}
 
 const Sistema = z.enum(['windows', 'linux'])
 const Arquitetura = z.enum(['amd64', 'arm64', '386'])
@@ -30,7 +44,7 @@ export const PedidoVinculo = z
     chave_publica: z.string().length(43).regex(/^[A-Za-z0-9_-]+$/),
     /** Assinatura Ed25519 de `heild-vinculo:<código sem traços>:<chave_publica>`: prova que o agente tem a privada. */
     prova: z.string().min(80).max(100).regex(/^[A-Za-z0-9_-]+$/),
-    nome_dispositivo: z.string().trim().min(1).max(120),
+    nome_dispositivo: z.string().trim().min(1).max(120).refine(semPerigo, 'Nome com caractere de controle ou de direção.').transform((s) => s.normalize('NFC')),
     sistema: Sistema,
     arquitetura: Arquitetura,
     versao_agente: VersaoAgente,
@@ -45,7 +59,7 @@ export const ChaveArquivo = z
   .string()
   .min(1)
   .max(8000)
-  .refine((c) => !c.startsWith('/') && !c.includes('\u0000') && c.split('/').every((s) => s !== '' && s !== '.' && s !== '..'), 'Caminho relativo inválido.')
+  .refine((c) => !c.startsWith('/') && semPerigo(c) && c.split('/').every((s) => s !== '' && s !== '.' && s !== '..'), 'Caminho relativo inválido.')
 
 const Sha256 = z.string().regex(/^[0-9a-f]{64}$/)
 const Instante = z.iso.datetime({ offset: true })
@@ -55,7 +69,8 @@ export const ItemIndice = z
     tipo: z.enum(['arquivo', 'removido', 'movido']),
     chave: ChaveArquivo,
     /** Nome legível quando a chave carrega bytes que não são UTF-8. */
-    caminho: z.string().max(8000).optional(),
+    // A `chave` volta ao agente como veio; só o que se mostra é normalizado.
+    caminho: z.string().max(8000).refine(semPerigo, 'Caminho com caractere de controle ou de direção.').transform((s) => s.normalize('NFC')).optional(),
     tamanho: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     modificado_em: Instante.optional(),
     sha256: Sha256.nullable().optional(),
@@ -88,7 +103,7 @@ export const ResultadoComando = z
   .object({
     ok: z.boolean(),
     codigo: z.enum(CODIGOS_RESULTADO).optional(),
-    mensagem: z.string().max(500).optional(),
+    mensagem: Texto(500).optional(),
     dados: z
       .object({
         tamanho: z.number().int().min(0).optional(),
@@ -111,11 +126,11 @@ export const Saude = z
     arquivos: z.number().int().min(0),
     bytes: z.number().int().min(0),
     fila_envio: z.number().int().min(0),
-    pastas: z.array(z.object({ raiz_id: z.string().max(60), ok: z.boolean(), motivo: z.string().max(300).optional() }).strict()).max(50),
-    erros: z.array(z.string().max(300)).max(20),
+    pastas: z.array(z.object({ raiz_id: z.string().max(60), ok: z.boolean(), motivo: Texto(300).optional() }).strict()).max(50),
+    erros: z.array(Texto(300)).max(20),
     /** O que a configuração local da máquina permite compartilhar (vazio: sem limite local). */
-    pastas_permitidas_localmente: z.array(z.string().max(1000)).max(50).optional(),
-    atualizacao: z.object({ versao: VersaoAgente, estado: z.enum(['aplicando', 'aplicada', 'revertida', 'recusada']), motivo: z.string().max(300).optional() }).strict().optional(),
+    pastas_permitidas_localmente: z.array(Texto(1000)).max(50).optional(),
+    atualizacao: z.object({ versao: VersaoAgente, estado: z.enum(['aplicando', 'aplicada', 'revertida', 'recusada']), motivo: Texto(300).optional() }).strict().optional(),
   })
   .strict()
 export type Saude = z.output<typeof Saude>
@@ -136,5 +151,5 @@ export type Mensagem =
 
 /** Códigos de fechamento do WebSocket. */
 export const FECHAR_REVOGADO = 4001
-export const FECHAR_TOKEN_VENCIDO = 4002
+export const FECHAR_CANAL_VENCIDO = 4002
 export const FECHAR_SUBSTITUIDO = 4003

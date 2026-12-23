@@ -1,18 +1,14 @@
 // Package protocolo é o espelho de pacotes/agente-servidor/src/protocolo.ts (versão 1).
 package protocolo
 
-import "time"
-
 const (
 	Versao          = 1
 	ItensPorLote    = 500
 	BytesPorLote    = 1 << 20
-	ValidadeToken   = 15 * time.Minute
-	PublicoToken    = "heild-agentes"
 	FormatoInstante = "2006-01-02T15:04:05.000Z"
 
 	FecharRevogado     = 4001
-	FecharTokenVencido = 4002
+	FecharCanalVencido = 4002
 	FecharSubstituido  = 4003
 )
 

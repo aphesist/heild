@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/aphesist/heild/agente/interno/raizes"
 )
 
 // Config é escrita no vínculo; o resto o dono da máquina pode ajustar (limites e pastas permitidas).
@@ -19,12 +21,25 @@ type Config struct {
 	Nome          string `json:"nome"`
 	// Proxy HTTP(S) explícito; vazio usa o do sistema.
 	Proxy string `json:"proxy,omitempty"`
-	// PastasPermitidas é o limite LOCAL e obrigatório, com os caminhos reais: só o que estiver
-	// dentro delas é aceito, mesmo que a tela peça outra pasta. Sem a lista o agente não sobe.
-	PastasPermitidas []string `json:"pastas_permitidas,omitempty"`
+	// PastasPermitidas é o limite LOCAL e obrigatório: só o que estiver dentro delas é aceito,
+	// mesmo que a tela peça outra pasta. Sem a lista o agente não sobe. Muda só por `vincular`
+	// ou `pastas` (administrador): a conta do serviço não escreve neste arquivo.
+	PastasPermitidas []raizes.Permitida `json:"pastas_permitidas,omitempty"`
+	// PastasDeGravacao é o teto local de onde se grava, relativo a cada pasta (padrão: `Heild`).
+	PastasDeGravacao []string `json:"pastas_de_gravacao,omitempty"`
+	// HostsDeArquivo são os únicos endereços (`host` ou `host:porta`) para onde os arquivos
+	// vão e de onde vêm, além do próprio servidor. Fixados no vínculo.
+	HostsDeArquivo []string `json:"hosts_de_arquivo,omitempty"`
+	// CanalAtualizacao fixado no vínculo (`estavel` ou `piloto`): o servidor não muda depois.
+	CanalAtualizacao string `json:"canal_atualizacao,omitempty"`
+	// Selo é a marca do servidor sobre a chave pública deste dispositivo, mandada em cada pedido.
+	Selo string `json:"selo,omitempty"`
 	// Limites em MiB por segundo (0 = o padrão).
 	DiscoMiBs float64 `json:"disco_mib_s,omitempty"`
 	EnvioMiBs float64 `json:"envio_mib_s,omitempty"`
+	// AssentarSegundos: arquivo alterado há menos que isso entra no índice sem hash e é lido
+	// depois (0 = 120; negativo = lê na hora).
+	AssentarSegundos float64 `json:"assentar_segundos,omitempty"`
 	// VarreduraMinutos é o intervalo da varredura completa (0 = 15).
 	VarreduraMinutos float64 `json:"varredura_minutos,omitempty"`
 	// AtualizacaoMinutos é o intervalo da busca por versão nova (0 = um minuto depois de subir
@@ -53,6 +68,9 @@ func PastaPadrao() string {
 }
 
 func arquivo(dados string) string { return filepath.Join(dados, "config.json") }
+
+// Arquivo é o caminho do config.json.
+func Arquivo(dados string) string { return arquivo(dados) }
 
 // ErrSemVinculo: a máquina ainda não foi vinculada.
 var ErrSemVinculo = errors.New("este servidor ainda não foi vinculado: rode `agente-heild vincular`")
@@ -104,4 +122,23 @@ func GravarAtomico(caminho string, b []byte, modo fs.FileMode) error {
 		return err
 	}
 	return os.Rename(f.Name(), caminho)
+}
+
+// Declaradas são as pastas permitidas que foram gravadas como se deve.
+func (c Config) Declaradas() []raizes.Permitida {
+	var d []raizes.Permitida
+	for _, p := range c.PastasPermitidas {
+		if p.Declarada() {
+			d = append(d, p)
+		}
+	}
+	return d
+}
+
+// TetoDeGravacao é o limite local de gravação, com o padrão.
+func (c Config) TetoDeGravacao() []string {
+	if len(c.PastasDeGravacao) > 0 {
+		return c.PastasDeGravacao
+	}
+	return []string{"Heild"}
 }

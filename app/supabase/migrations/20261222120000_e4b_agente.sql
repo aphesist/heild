@@ -9,6 +9,7 @@
 --      conteúdo. É o que o conector de armazenamento lista e do que tira as mudanças.
 --   4. `agente_comando`: o que o servidor pede ao agente (buscar, gravar, varrer). A fila é no
 --      banco porque quem pede (worker) e quem segura o canal (api) podem ser processos diferentes.
+--   5. `agente_nonce`: o número de uso único dos pedidos assinados (vive 10 min).
 
 create table public.dispositivo_agente (
   escritorio_id text not null references public.escritorio (id) on delete cascade,
@@ -66,6 +67,13 @@ create trigger nada_se_apaga before delete on public.dispositivo_agente for each
 -- de transação (`pg_advisory_xact_lock`), então os valores ficam visíveis em ordem.
 create sequence public.agente_indice_versao;
 
+-- O caminho pode passar do limite de uma entrada de índice (caminhos longos): a unicidade é
+-- pelo SHA-256 da chave (colisão de md5 se fabrica, e travaria o índice do escritório). Fica
+-- numa coluna gerada: calculado na consulta, o hash rodaria em cada linha a cada lote.
+create or replace function public.agente_hash_chave(chave text) returns bytea
+language sql immutable parallel safe set search_path = pg_catalog as $$ select sha256(convert_to(chave, 'UTF8')) $$;
+grant execute on function public.agente_hash_chave(text) to api_executor;
+
 create table public.agente_arquivo (
   escritorio_id text not null references public.escritorio (id) on delete cascade,
   id text not null default gen_random_uuid()::text,
@@ -76,6 +84,7 @@ create table public.agente_arquivo (
   -- `chave`: o caminho relativo à raiz, com `/`, exatamente como o agente precisa dele de volta.
   -- `caminho`: o mesmo, para gente (bytes que não são UTF-8 viram o caractere de substituição).
   chave text not null check (length(chave) between 1 and 8000),
+  chave_sha256 bytea not null generated always as (public.agente_hash_chave(chave)) stored,
   caminho text not null,
   tamanho_bytes bigint not null check (tamanho_bytes >= 0),
   modificado_em timestamptz not null,
@@ -86,9 +95,7 @@ create table public.agente_arquivo (
   primary key (escritorio_id, id),
   foreign key (escritorio_id, dispositivo_id) references public.dispositivo_agente (escritorio_id, id) on delete cascade
 );
--- O caminho pode passar do limite de uma entrada de índice (caminhos longos): a unicidade é
--- pelo hash da chave.
-create unique index agente_arquivo_por_chave on public.agente_arquivo (escritorio_id, dispositivo_id, raiz_id, md5(chave));
+create unique index agente_arquivo_por_chave on public.agente_arquivo (escritorio_id, dispositivo_id, raiz_id, chave_sha256);
 create index agente_arquivo_mudancas on public.agente_arquivo (escritorio_id, dispositivo_id, versao);
 create index agente_arquivo_vivos on public.agente_arquivo (escritorio_id, dispositivo_id, raiz_id, id) where removido_em is null;
 
@@ -122,6 +129,23 @@ create table public.agente_comando (
   foreign key (escritorio_id, dispositivo_id) references public.dispositivo_agente (escritorio_id, id) on delete cascade
 );
 create index agente_comando_abertos on public.agente_comando (escritorio_id, dispositivo_id, criado_em) where estado in ('pendente', 'entregue');
+
+-- Número de uso único de cada pedido do agente: um pedido visto no caminho não vale de novo.
+create table public.agente_nonce (
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  dispositivo_id text not null,
+  nonce text not null check (length(nonce) = 22),
+  expira_em timestamptz not null,
+  primary key (escritorio_id, dispositivo_id, nonce),
+  foreign key (escritorio_id, dispositivo_id) references public.dispositivo_agente (escritorio_id, id) on delete cascade
+);
+alter table public.agente_nonce enable row level security;
+alter table public.agente_nonce force row level security;
+create policy agente_nonce_ler on public.agente_nonce for select using (escritorio_id = public.escritorio_atual());
+create policy agente_nonce_inserir on public.agente_nonce for insert with check (escritorio_id = public.escritorio_atual());
+create policy agente_nonce_excluir on public.agente_nonce for delete using (escritorio_id = public.escritorio_atual());
+revoke all on public.agente_nonce from anon, authenticated;
+grant select, insert, delete on public.agente_nonce to api_executor;
 
 do $$
 declare t text;

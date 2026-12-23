@@ -23,7 +23,7 @@ import (
 
 // Os "agentes" do teste são roteiros: o que importa é o que o supervisor faz com eles.
 // Como o agente, saem quando a entrada fecha.
-const deP = "#!/bin/sh\nexec cat >/dev/null\n"
+const deP = "#!/bin/sh\necho ok > \"$HEILD_AGENTE_BATIDA\"\nexec cat >/dev/null\n"
 
 func publicar(t *testing.T, dados, v, programa string, privada ed25519.PrivateKey) {
 	t.Helper()
@@ -45,6 +45,11 @@ func publicar(t *testing.T, dados, v, programa string, privada ed25519.PrivateKe
 
 func rodar(t *testing.T, programa string) (dados string, estado string, recusada bool) {
 	t.Helper()
+	return rodarCom(t, programa, time.Minute, 3*time.Second)
+}
+
+func rodarCom(t *testing.T, programa string, batida, duracao time.Duration) (dados string, estado string, recusada bool) {
+	t.Helper()
 	publica, privada, _ := ed25519.GenerateKey(rand.Reader)
 	antes := versao.ChaveAtualizacao
 	versao.ChaveAtualizacao = base64.RawURLEncoding.EncodeToString(publica)
@@ -55,8 +60,8 @@ func rodar(t *testing.T, programa string) (dados string, estado string, recusada
 		t.Fatal(err)
 	}
 	publicar(t, dados, "9.0.0", programa, privada)
-	s := &Supervisor{Dados: dados, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Proprio: proprio, PrazoSaude: time.Second, Espera: 10 * time.Millisecond}
-	ctx, parar := context.WithTimeout(context.Background(), 3*time.Second)
+	s := &Supervisor{Dados: dados, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Proprio: proprio, PrazoSaude: time.Second, Espera: 10 * time.Millisecond, PrazoBatida: batida}
+	ctx, parar := context.WithTimeout(context.Background(), duracao)
 	defer parar()
 	if err := s.Rodar(ctx); err != nil {
 		t.Fatal(err)
@@ -86,5 +91,58 @@ func TestVersaoNova(t *testing.T) {
 				t.Fatalf("estado=%q recusada=%v atual=%q", estado, recusada, atualizacao.Ler(dados, "atual"))
 			}
 		})
+	}
+}
+
+func TestNaoConectarNoPrazoNaoRepeteParaSempre(t *testing.T) {
+	dados := t.TempDir()
+	agora := time.Now()
+	for vez := 1; vez <= atualizacao.PrazosParaRecusar; vez++ {
+		if !atualizacao.Aceitavel(dados, "9.0.0", agora) {
+			t.Fatal("deveria aceitar na vez", vez)
+		}
+		if err := os.MkdirAll(atualizacao.Pasta(dados), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := atualizacao.Adiar(dados, "9.0.0", agora); err != nil {
+			t.Fatal(err)
+		}
+		if atualizacao.Aceitavel(dados, "9.0.0", agora.Add(time.Hour)) {
+			t.Fatal("tentou de novo cedo demais na vez", vez)
+		}
+		agora = agora.Add(30 * 24 * time.Hour)
+	}
+	if atualizacao.Aceitavel(dados, "9.0.0", agora) {
+		t.Fatal("a versão que nunca conecta continua sendo baixada")
+	}
+	// E o supervisor registra o adiamento quando o prazo vence.
+	d, _, _ := rodar(t, deP)
+	if atualizacao.Aceitavel(d, "9.0.0", time.Now()) {
+		t.Fatal("o prazo vencido não adiou a versão")
+	}
+}
+
+func TestAgenteTravadoEEncerradoERevertido(t *testing.T) {
+	// Sobe, diz que conectou e não bate mais: travado sem cair.
+	travado := "#!/bin/sh\n[ -n \"$HEILD_AGENTE_SAUDE\" ] && echo ok > \"$HEILD_AGENTE_SAUDE\"\nexec sleep 30\n"
+	dados, estado, recusada := rodarCom(t, travado, 300*time.Millisecond, 4*time.Second)
+	if estado != "revertida" || !recusada || atualizacao.Ler(dados, "atual") != "" {
+		t.Fatalf("estado=%q recusada=%v atual=%q", estado, recusada, atualizacao.Ler(dados, "atual"))
+	}
+}
+
+// Cair a cada seis minutos não zera a conta.
+func TestQuedaEspacadaTambemReverte(t *testing.T) {
+	var quedas []time.Time
+	agora := time.Now()
+	for range quedasParaReverter {
+		agora = agora.Add(6 * time.Minute)
+		quedas = contarQueda(quedas, agora)
+	}
+	if len(quedas) < quedasParaReverter {
+		t.Fatal(len(quedas))
+	}
+	if q := contarQueda(quedas, agora.Add(2*janelaDeQuedas)); len(q) != 1 {
+		t.Fatal("queda antiga continuou contando", len(q))
 	}
 }

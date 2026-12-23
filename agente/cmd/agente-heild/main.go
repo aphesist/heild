@@ -33,6 +33,8 @@ const ajuda = `agente-heild, o agente local da Heild
   vincular --servidor URL --codigo COD --pasta-permitida PASTA
                                          vincula este servidor ao escritório; só as pastas
                                          permitidas (pode repetir) podem ser compartilhadas
+  pastas [--pasta-permitida PASTA] [--pasta-de-gravacao P] [--host-arquivo H]
+                                         mostra ou muda os limites deste computador (administrador)
   status                                 mostra o vínculo
   desinstalar [--apagar-dados]           remove o serviço
   versao
@@ -78,8 +80,11 @@ func executar(args []string, w io.Writer) error {
 	substituir := fs.Bool("substituir", false, "vincular de novo um computador já vinculado")
 	apagar := fs.Bool("apagar-dados", false, "apagar chave e índice ao desinstalar")
 	sobSupervisor := fs.Bool("sob-supervisor", false, "uso interno")
-	var permitidas lista
+	var permitidas, gravacao, hosts lista
 	fs.Var(&permitidas, "pasta-permitida", "pasta deste computador que pode ser compartilhada (obrigatória; pode repetir)")
+	fs.Var(&gravacao, "pasta-de-gravacao", "onde a Heild pode gravar, dentro de cada pasta (padrão: Heild; pode repetir)")
+	fs.Var(&hosts, "host-arquivo", "host[:porta] para onde os arquivos podem ir, além do servidor (pode repetir)")
+	canal := fs.String("canal", "", "canal de atualização: estavel ou piloto")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -100,7 +105,9 @@ func executar(args []string, w io.Writer) error {
 		fmt.Fprintf(w, "Versão %s\nServidor: %s\nDispositivo: %s (%s)\n", versao.Versao, c.Servidor, c.Nome, c.DispositivoID)
 		return nil
 	case "vincular":
-		return vincular(w, *dados, *servidor, *codigo, *nome, *proxy, permitidas, *substituir)
+		return vincular(w, *dados, *servidor, *codigo, *nome, *proxy, limitesLocais{permitidas, gravacao, hosts, *canal}, *substituir)
+	case "pastas":
+		return pastas(w, *dados, limitesLocais{permitidas, gravacao, hosts, *canal})
 	case "rodar":
 		return rodar(*dados, *sobSupervisor)
 	case "servico":
@@ -117,7 +124,115 @@ func executar(args []string, w io.Writer) error {
 	}
 }
 
-func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, permitidas []string, substituir bool) error {
+type limitesLocais struct {
+	pastas, gravacao, hosts []string
+	canal                   string
+}
+
+// declarar confere os limites pedidos na linha de comando e os aplica sobre o que já havia.
+// O que já havia só vale se continuar sendo a mesma pasta: nada é reaprovado por tabela.
+func declarar(dados string, c config.Config, l limitesLocais) (config.Config, error) {
+	if len(l.pastas) > 0 {
+		c.PastasPermitidas = nil
+		for _, p := range l.pastas {
+			d, err := raizes.Declarar(p, dados)
+			if err != nil {
+				return c, fmt.Errorf("%s: %w", p, err)
+			}
+			c.PastasPermitidas = append(c.PastasPermitidas, d)
+		}
+	} else {
+		for _, p := range c.PastasPermitidas {
+			if !p.Declarada() {
+				return c, fmt.Errorf("a pasta %s foi declarada por uma versão antiga: informe --pasta-permitida de novo", p.Caminho)
+			}
+			if err := (raizes.Politica{PastaDeDados: dados}).Vale(p); err != nil {
+				return c, fmt.Errorf("%w; informe --pasta-permitida de novo", err)
+			}
+		}
+	}
+	if len(c.PastasPermitidas) == 0 {
+		return c, errors.New("informe --pasta-permitida com a pasta deste computador que pode ser compartilhada (pode repetir); sem ela o agente não sobe")
+	}
+	if len(l.gravacao) > 0 {
+		c.PastasDeGravacao = nil
+		for _, g := range l.gravacao {
+			partes, err := raizes.Partes(strings.Trim(strings.ReplaceAll(g, `\`, "/"), "/"))
+			if err != nil || len(partes) == 0 {
+				return c, fmt.Errorf("pasta de gravação inválida (use um caminho dentro da pasta compartilhada, como Heild): %q", g)
+			}
+			c.PastasDeGravacao = append(c.PastasDeGravacao, strings.Join(partes, "/"))
+		}
+	}
+	if len(l.hosts) > 0 {
+		c.HostsDeArquivo = nil
+		for _, h := range l.hosts {
+			n, err := cliente.HostDeArquivo(h)
+			if err != nil {
+				return c, err
+			}
+			c.HostsDeArquivo = append(c.HostsDeArquivo, n)
+		}
+	}
+	switch l.canal {
+	case "":
+	case "estavel", "piloto":
+		c.CanalAtualizacao = l.canal
+	default:
+		return c, fmt.Errorf("--canal é estavel ou piloto, não %q", l.canal)
+	}
+	return c, nil
+}
+
+// gravarConfig grava e fecha o que o serviço não pode mudar.
+func gravarConfig(dados string, c config.Config) error {
+	if err := config.Gravar(dados, c); err != nil {
+		return err
+	}
+	if err := sistema.HerdarDono(dados); err != nil {
+		return err
+	}
+	return servico.ProtegerConfig(dados)
+}
+
+func mostrarLimites(w io.Writer, c config.Config) {
+	for _, p := range c.PastasPermitidas {
+		situacao := "ok"
+		if !p.Declarada() {
+			situacao = "declarar de novo"
+		}
+		fmt.Fprintf(w, "Pode compartilhar: %s (%s)\n", p.Caminho, situacao)
+	}
+	fmt.Fprintf(w, "Pode gravar em: %s\n", strings.Join(c.TetoDeGravacao(), ", "))
+	fmt.Fprintf(w, "Arquivos vão e vêm de: o próprio servidor")
+	for _, h := range c.HostsDeArquivo {
+		fmt.Fprintf(w, ", %s", h)
+	}
+	canal := c.CanalAtualizacao
+	if canal == "" {
+		canal = "estavel"
+	}
+	fmt.Fprintf(w, "\nCanal de atualização: %s\n", canal)
+}
+
+func pastas(w io.Writer, dados string, l limitesLocais) error {
+	c, err := config.Ler(dados)
+	if err != nil {
+		return err
+	}
+	if len(l.pastas)+len(l.gravacao)+len(l.hosts) > 0 || l.canal != "" {
+		if c, err = declarar(dados, c, l); err != nil {
+			return err
+		}
+		if err := gravarConfig(dados, c); err != nil {
+			return err
+		}
+	}
+	mostrarLimites(w, c)
+	return nil
+}
+
+func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limitesLocais, substituir bool) error {
 	if servidor == "" || codigo == "" {
 		return errors.New("informe --servidor e --codigo")
 	}
@@ -125,23 +240,18 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, permitid
 	if err == nil && !substituir {
 		return fmt.Errorf("este computador já está vinculado (%s); use --substituir", anterior.Nome)
 	}
-	if _, err := cliente.Endereco(servidor); err != nil {
+	base, err := cliente.Endereco(servidor)
+	if err != nil {
 		return err
 	}
-	// A lista é conferida antes de gastar o código. Sem --pasta-permitida, vale a que já havia.
-	declaradas := anterior.PastasPermitidas
-	if len(permitidas) > 0 {
-		declaradas = nil
-		for _, p := range permitidas {
-			real, err := raizes.Declarar(p, dados)
-			if err != nil {
-				return fmt.Errorf("%s: %w", p, err)
-			}
-			declaradas = append(declaradas, real)
-		}
+	// Outro servidor: os hosts e o canal fixados no vínculo antigo não valem.
+	if antigo, errA := cliente.Endereco(anterior.Servidor); errA != nil || antigo.Host != base.Host {
+		anterior.HostsDeArquivo, anterior.CanalAtualizacao = nil, ""
 	}
-	if len(declaradas) == 0 {
-		return errors.New("informe --pasta-permitida com a pasta deste computador que pode ser compartilhada (pode repetir); sem ela o agente não sobe")
+	// Os limites são conferidos antes de gastar o código.
+	c, err := declarar(dados, anterior, l)
+	if err != nil {
+		return err
 	}
 	if err := servico.ProtegerDados(dados); err != nil {
 		return err
@@ -169,21 +279,31 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, permitid
 	if err != nil {
 		return err
 	}
-	c := anterior
-	c.Servidor, c.EscritorioID, c.DispositivoID, c.Nome, c.Proxy = servidor, v.EscritorioID, v.DispositivoID, v.Nome, proxy
-	c.PastasPermitidas = declaradas
+	c.Servidor, c.EscritorioID, c.DispositivoID, c.Nome, c.Proxy, c.Selo = servidor, v.EscritorioID, v.DispositivoID, v.Nome, proxy, v.Selo
+	// Hosts e canal ficam fixados agora; o que o administrador informou vence o servidor.
+	if len(l.hosts) == 0 {
+		c.HostsDeArquivo = nil
+		for _, h := range v.HostsDeArquivo {
+			if n, err := cliente.HostDeArquivo(h); err == nil {
+				c.HostsDeArquivo = append(c.HostsDeArquivo, n)
+			}
+		}
+	}
+	if l.canal == "" {
+		c.CanalAtualizacao = "estavel"
+		if v.CanalAtualizacao == "piloto" {
+			c.CanalAtualizacao = "piloto"
+		}
+	}
 	// Só agora, com o vínculo aceito, a chave e a configuração trocam. O serviço percebe sozinho.
 	if err := chave.Salvar(dados); err != nil {
 		return err
 	}
-	if err := config.Gravar(dados, c); err != nil {
-		return err
-	}
-	if err := sistema.HerdarDono(dados); err != nil {
+	if err := gravarConfig(dados, c); err != nil {
 		return err
 	}
 	fmt.Fprintf(w, "Vinculado como %q. Agora escolha as pastas na tela de Armazenamento.\n", v.Nome)
-	fmt.Fprintf(w, "Este computador só permite compartilhar: %s\n", strings.Join(declaradas, ", "))
+	mostrarLimites(w, c)
 	return nil
 }
 
@@ -205,6 +325,11 @@ func rodar(dados string, sobSupervisor bool) error {
 		Conectado: func() {
 			if f := os.Getenv(supervisor.ArquivoDeSaude); f != "" {
 				_ = os.WriteFile(f, []byte(versao.Versao+" "+time.Now().UTC().Format(protocolo.FormatoInstante)), 0o640)
+			}
+		},
+		Batida: func() {
+			if f := os.Getenv(supervisor.ArquivoDeBatida); f != "" {
+				_ = os.WriteFile(f, []byte(time.Now().UTC().Format(time.RFC3339Nano)), 0o640)
 			}
 		},
 		Atualizado: func() {

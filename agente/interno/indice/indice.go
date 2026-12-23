@@ -23,6 +23,10 @@ type Registro struct {
 	SHA256     string `json:"h,omitempty"`
 	Volume     uint64 `json:"v,omitempty"`
 	Arquivo    uint64 `json:"i,omitempty"`
+	// Falhas e Tentar espaçam as leituras de um arquivo que não dá para ler inteiro (muda sem
+	// parar ou demora demais): quantas vezes seguidas e a partir de quando tentar de novo.
+	Falhas uint8 `json:"f,omitempty"`
+	Tentar int64 `json:"q,omitempty"`
 }
 
 // Mudancas de uma leva da varredura.

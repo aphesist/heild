@@ -3,6 +3,7 @@
 package atualizacao
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -99,7 +100,28 @@ func MaisNova(a, b string) bool {
 	if (pa == "") != (pb == "") {
 		return pa == ""
 	}
-	return pa > pb
+	return compararPre(pa, pb) > 0
+}
+
+var trechos = regexp.MustCompile(`\d+|[^\d.]+|\.`)
+
+// compararPre compara o sufixo lendo os números como números: rc10 vem depois de rc9.
+func compararPre(a, b string) int {
+	x, y := trechos.FindAllString(a, -1), trechos.FindAllString(b, -1)
+	for i := 0; i < len(x) && i < len(y); i++ {
+		m, errM := strconv.ParseUint(x[i], 10, 64)
+		n, errN := strconv.ParseUint(y[i], 10, 64)
+		var d int
+		if errM == nil && errN == nil {
+			d = cmp.Compare(m, n)
+		} else {
+			d = strings.Compare(x[i], y[i])
+		}
+		if d != 0 {
+			return d
+		}
+	}
+	return cmp.Compare(len(x), len(y))
 }
 
 func Pasta(dados string) string { return filepath.Join(dados, "versoes") }
@@ -133,6 +155,47 @@ func recusadas(dados string) []string {
 // Recusar guarda a versão que não subiu, para não tentar de novo.
 func Recusar(dados, v string) error {
 	return config.GravarAtomico(filepath.Join(Pasta(dados), "recusadas"), []byte(strings.Join(append(recusadas(dados), v), "\n")+"\n"), 0o640)
+}
+
+// Uma versão que não conecta no prazo pode ser culpa da rede: é tentada de novo, cada vez
+// mais tarde, e na terceira é recusada.
+const (
+	PrazosParaRecusar = 3
+	recuoDoPrazo      = 6 * time.Hour
+)
+
+type adiada struct {
+	Vezes  int       `json:"vezes"`
+	Depois time.Time `json:"depois"`
+}
+
+func adiadas(dados string) map[string]adiada {
+	m := map[string]adiada{}
+	b, err := os.ReadFile(filepath.Join(Pasta(dados), "adiadas.json"))
+	if err == nil && json.Unmarshal(b, &m) != nil {
+		m = map[string]adiada{}
+	}
+	return m
+}
+
+// Adiar registra que a versão não conectou no prazo.
+func Adiar(dados, v string, agora time.Time) error {
+	m := adiadas(dados)
+	a := m[v]
+	a.Vezes++
+	a.Depois = agora.Add(recuoDoPrazo << min(a.Vezes-1, 4))
+	m[v] = a
+	b, _ := json.Marshal(m)
+	err := config.GravarAtomico(filepath.Join(Pasta(dados), "adiadas.json"), b, 0o640)
+	if a.Vezes >= PrazosParaRecusar {
+		return errors.Join(err, Recusar(dados, v))
+	}
+	return err
+}
+
+// Aceitavel diz se a versão pode ser baixada agora.
+func Aceitavel(dados, v string, agora time.Time) bool {
+	return !slices.Contains(recusadas(dados), v) && !agora.Before(adiadas(dados)[v].Depois)
 }
 
 // Estado da última atualização, para a saúde.
@@ -221,7 +284,7 @@ func Procurar(ctx context.Context, cli *cliente.Cliente, dados, canal string) (s
 	if canal != "piloto" && m.Canal != "estavel" {
 		return "", nil
 	}
-	if !MaisNova(m.Versao, versao.Versao) || slices.Contains(recusadas(dados), m.Versao) || Ler(dados, "pendente") == m.Versao {
+	if !MaisNova(m.Versao, versao.Versao) || !Aceitavel(dados, m.Versao, time.Now()) || Ler(dados, "pendente") == m.Versao {
 		return "", nil
 	}
 	b, ok := m.Binarios[Plataforma()]

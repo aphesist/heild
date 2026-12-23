@@ -4,17 +4,19 @@ package identidade
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aphesist/heild/agente/interno/config"
-	"github.com/aphesist/heild/agente/interno/protocolo"
 )
 
 var b64 = base64.RawURLEncoding
@@ -65,13 +67,27 @@ func (c *Chave) Assinar(mensagem string) string {
 	return b64.EncodeToString(ed25519.Sign(c.privada, []byte(mensagem)))
 }
 
-// Token é um JWT EdDSA de 15 minutos; `agora` já corrigido pelo relógio do servidor.
-func (c *Chave) Token(escritorioID, dispositivoID string, agora time.Time) string {
-	cabecalho := b64.EncodeToString([]byte(`{"alg":"EdDSA","typ":"JWT"}`))
-	corpo, _ := json.Marshal(map[string]any{
-		"iss": dispositivoID, "sub": dispositivoID, "esc": escritorioID, "aud": protocolo.PublicoToken,
-		"iat": agora.Unix(), "exp": agora.Add(protocolo.ValidadeToken).Unix(),
-	})
-	parte := cabecalho + "." + b64.EncodeToString(corpo)
-	return parte + "." + c.Assinar(parte)
+// Credencial é o que identifica o dispositivo num pedido (nada disso é segredo sem a chave).
+type Credencial struct {
+	EscritorioID, DispositivoID, Selo string
+}
+
+// Esquema do cabeçalho `Authorization` do dispositivo.
+const Esquema = "Heild-Agente"
+
+// TextoAssinado é o que a assinatura cobre: método, caminho com a consulta, hash do corpo,
+// hora e um número que só vale uma vez. Quem vir o pedido passar não consegue fazer outro.
+func TextoAssinado(metodo, caminho string, corpo []byte, ms int64, nonce string, cred Credencial) string {
+	soma := sha256.Sum256(corpo)
+	return strings.Join([]string{"heild-pedido-v1", metodo, caminho, hex.EncodeToString(soma[:]), strconv.FormatInt(ms, 10), nonce, cred.EscritorioID, cred.DispositivoID}, "\n")
+}
+
+// Autorizacao assina um pedido; `agora` já corrigido pelo relógio do servidor.
+func (c *Chave) Autorizacao(metodo, caminho string, corpo []byte, cred Credencial, agora time.Time) string {
+	n := make([]byte, 16)
+	_, _ = rand.Read(n)
+	nonce, ms := b64.EncodeToString(n), agora.UnixMilli()
+	return fmt.Sprintf("%s esc=%s,id=%s,pk=%s,selo=%s,ts=%d,n=%s,sig=%s", Esquema,
+		b64.EncodeToString([]byte(cred.EscritorioID)), b64.EncodeToString([]byte(cred.DispositivoID)),
+		c.Publica(), cred.Selo, ms, nonce, c.Assinar(TextoAssinado(metodo, caminho, corpo, ms, nonce, cred)))
 }

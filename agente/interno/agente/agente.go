@@ -41,6 +41,8 @@ type Opcoes struct {
 	Conectado func()
 	// Atualizado: uma versão nova foi baixada e conferida; o processo deve sair para trocar.
 	Atualizado func()
+	// Batida é chamado enquanto o agente anda; o supervisor encerra quem para de chamar.
+	Batida func()
 }
 
 type agente struct {
@@ -101,6 +103,20 @@ func esperar(ctx context.Context, d time.Duration) bool {
 
 var errVinculoMudou = errors.New("o vínculo mudou")
 
+const batidaCada = 20 * time.Second
+
+func (o Opcoes) bater() {
+	if o.Batida != nil {
+		o.Batida()
+	}
+}
+
+// marcaDe: qualquer mudança na configuração (novo vínculo, outras pastas) recomeça o agente.
+func marcaDe(c config.Config) string {
+	b, _ := json.Marshal(c)
+	return string(b)
+}
+
 // Rodar trabalha até o contexto acabar. Sem vínculo, espera o vínculo; revogado, fica parado;
 // vinculado de novo, recomeça sozinho.
 func Rodar(ctx context.Context, op Opcoes) error {
@@ -113,14 +129,15 @@ func Rodar(ctx context.Context, op Opcoes) error {
 	}
 }
 
-func esperarOutroVinculo(ctx context.Context, dados, dispositivo string) bool {
+func esperarOutraConfiguracao(ctx context.Context, op Opcoes, marca string) bool {
 	for {
 		select {
 		case <-ctx.Done():
 			return false
 		case <-time.After(3 * time.Second):
 		}
-		if c, err := config.Ler(dados); err == nil && c.DispositivoID != dispositivo {
+		op.bater()
+		if c, err := config.Ler(op.Dados); err == nil && marcaDe(c) != marca {
 			return true
 		}
 	}
@@ -129,8 +146,14 @@ func esperarOutroVinculo(ctx context.Context, dados, dispositivo string) bool {
 func umVinculo(ctx context.Context, op Opcoes) error {
 	var cfg config.Config
 	for avisou := false; ; {
+		op.bater()
 		c, err := config.Ler(op.Dados)
-		if err == nil && len(c.PastasPermitidas) > 0 {
+		if err == nil {
+			if errP := sistema.ConfigProtegida(config.Arquivo(op.Dados)); errP != nil {
+				err = errP
+			}
+		}
+		if err == nil && len(c.Declaradas()) > 0 {
 			cfg = c
 			break
 		}
@@ -142,7 +165,7 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 			if err != nil {
 				op.Log.Info("aguardando o vínculo (agente-heild vincular)")
 			} else {
-				op.Log.Error("o agente não sobe sem as pastas permitidas: preencha pastas_permitidas no config.json ou vincule de novo com --pasta-permitida")
+				op.Log.Error("o agente não sobe sem as pastas permitidas: declare-as com `agente-heild pastas --pasta-permitida PASTA`")
 			}
 			avisou = true
 		}
@@ -165,6 +188,10 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 	defer ix.Fechar()
 	sistema.BaixaPrioridade()
 
+	assentar := 2 * time.Minute
+	if s := cfg.AssentarSegundos; s != 0 {
+		assentar = max(0, time.Duration(s*float64(time.Second)))
+	}
 	disco, envio := cfg.DiscoMiBs, cfg.EnvioMiBs
 	if disco == 0 {
 		disco = config.DiscoPadraoMiBs
@@ -174,7 +201,7 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 	}
 	a := &agente{
 		op: op, log: op.Log, cfg: cfg, cliente: cli, indice: ix,
-		politica:       raizes.Politica{PastaDeDados: op.Dados, Permitidas: cfg.PastasPermitidas},
+		politica:       raizes.Politica{PastaDeDados: op.Dados, Permitidas: cfg.Declaradas()},
 		envio:          limites.NovaBanda(envio),
 		abertas:        map[string]*raizes.Raiz{},
 		problemas:      map[string]string{},
@@ -186,7 +213,8 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 		pastasMudaram:  make(chan struct{}, 1),
 		comandos:       make(chan protocolo.Mensagem, 200),
 	}
-	a.varredor = &indice.Varredor{Indice: ix, Disco: limites.NovaBanda(disco), NovoID: novoID, AoEnfileirar: func() { sinalizar(a.temEnvio) }}
+	a.varredor = &indice.Varredor{Indice: ix, Disco: limites.NovaBanda(disco), NovoID: novoID, AoEnfileirar: func() { sinalizar(a.temEnvio) },
+		Assentar: assentar, MaximoHash: indice.MaximoHashPadrao, PrazoArquivo: indice.PrazoArquivoPadrao, PrazoHash: indice.PrazoHashPadrao}
 	defer a.fecharRaizes()
 	a.carregarDoServidor()
 
@@ -196,8 +224,23 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		if esperarOutroVinculo(trabalho, op.Dados, cfg.DispositivoID) {
+		if esperarOutraConfiguracao(trabalho, op, marcaDe(cfg)) {
 			revogar(errVinculoMudou)
+		}
+	})
+	// O batimento passa pela trava e pelo índice: agente travado para de bater, e o supervisor age.
+	wg.Go(func() {
+		for {
+			a.mu.Lock()
+			a.mu.Unlock() //nolint:staticcheck // só confere que a trava anda
+			if _, _, _, err := a.indice.Totais(); err == nil {
+				op.bater()
+			}
+			select {
+			case <-trabalho.Done():
+				return
+			case <-time.After(batidaCada):
+			}
 		}
 	})
 	for _, f := range []func(context.Context){a.ligarCanal, a.varrer, a.enviar, a.saude, a.observar, a.atualizar} {
@@ -214,7 +257,7 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 	if errors.Is(context.Cause(trabalho), cliente.ErrRevogado) && ctx.Err() == nil {
 		// Parado, mas vivo (sair faria o serviço reiniciar sem parar), até vincularem de novo.
 		op.Log.Error("dispositivo revogado pelo escritório: o agente não lê nem envia mais nada")
-		if esperarOutroVinculo(ctx, op.Dados, cfg.DispositivoID) {
+		if esperarOutraConfiguracao(ctx, op, marcaDe(cfg)) {
 			return errVinculoMudou
 		}
 	}
@@ -230,8 +273,8 @@ func (a *agente) falhou(ctx context.Context, o string, err error) {
 	if ctx.Err() != nil {
 		return
 	}
-	a.log.Warn(o, "erro", err.Error())
-	a.anotarErro(o + ": " + err.Error())
+	a.log.Warn(o, "erro", semNome(err))
+	a.anotarErro(o + ": " + semNome(err))
 }
 
 func (a *agente) anotarErro(m string) {
@@ -291,7 +334,7 @@ func (a *agente) aplicar(s doServidor) {
 		aberta, err := raizes.Abrir(r.ID, r.Caminho, a.politica)
 		if err != nil {
 			a.problemas[r.ID] = err.Error()
-			a.log.Warn("pasta não aberta", "caminho", r.Caminho, "erro", err.Error())
+			a.log.Warn("pasta não aberta", "caminho", r.Caminho, "erro", semNome(err))
 			continue
 		}
 		a.abertas[r.ID] = aberta
@@ -450,7 +493,7 @@ func (a *agente) ligarCanal(ctx context.Context) {
 			espera = time.Second
 		}
 		if err == nil {
-			// Token vencido: volta já, com um novo.
+			// Canal vencido: volta já, com um pedido novo.
 			espera = time.Second
 			continue
 		}
@@ -547,8 +590,12 @@ func (a *agente) umaVarredura(ctx context.Context) {
 			delete(a.problemas, r.ID)
 		}
 		a.mu.Unlock()
+		// O que ficou para depois por estar fresco é lido quando assentar.
+		if res.Adiados > 0 && a.varredor.Assentar > 0 {
+			time.AfterFunc(a.varredor.Assentar+time.Second, func() { sinalizar(a.pista) })
+		}
 		if err != nil {
-			a.log.Warn("varredura", "raiz", r.Caminho, "erro", err.Error())
+			a.log.Warn("varredura", "raiz", r.Caminho, "erro", semNome(err))
 			continue
 		}
 		a.log.Info("varredura", "raiz", r.Caminho, "vistos", res.Vistos, "enviados", res.Enviados, "movidos", res.Movidos,

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/aphesist/heild/agente/interno/atualizacao"
@@ -22,6 +23,9 @@ const SaidaAtualizar = 75
 // ArquivoDeSaude: a variável com o arquivo que o agente cria quando conecta.
 const ArquivoDeSaude = "HEILD_AGENTE_SAUDE"
 
+// ArquivoDeBatida: a variável com o arquivo que o agente regrava enquanto está andando.
+const ArquivoDeBatida = "HEILD_AGENTE_BATIDA"
+
 type Supervisor struct {
 	Dados string
 	Log   *slog.Logger
@@ -31,16 +35,29 @@ type Supervisor struct {
 	PrazoSaude time.Duration
 	// Espera é a primeira pausa antes de reiniciar (1 s; dobra até 1 min).
 	Espera time.Duration
+	// PrazoBatida: sem batimento por tanto tempo, o agente travou e é encerrado (3 min).
+	PrazoBatida time.Duration
 }
 
-// quedasParaReverter: uma versão atualizada que cai tantas vezes seguidas, mesmo depois de ter
+// Uma versão atualizada que cai (ou trava) tantas vezes dentro da janela, mesmo depois de ter
 // conectado, volta para a anterior.
-const quedasParaReverter = 4
+const (
+	quedasParaReverter = 4
+	janelaDeQuedas     = time.Hour
+)
+
+// contarQueda soma a queda de agora às que ainda estão na janela.
+func contarQueda(quedas []time.Time, agora time.Time) []time.Time {
+	return append(slices.DeleteFunc(quedas, func(q time.Time) bool { return agora.Sub(q) > janelaDeQuedas }), agora)
+}
 
 type filho struct {
 	cmd   *exec.Cmd
 	parar io.Closer
 	saiu  chan error
+	// travou fecha quando o batimento para.
+	travou chan struct{}
+	fim    chan struct{}
 }
 
 func (s *Supervisor) iniciar(programa, saude string) (*filho, error) {
@@ -51,13 +68,44 @@ func (s *Supervisor) iniciar(programa, saude string) (*filho, error) {
 		return nil, err
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	cmd.Env = append(os.Environ(), ArquivoDeSaude+"="+saude)
+	batida := filepath.Join(atualizacao.Pasta(s.Dados), "batida")
+	_ = os.Remove(batida)
+	cmd.Env = append(os.Environ(), ArquivoDeSaude+"="+saude, ArquivoDeBatida+"="+batida)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	f := &filho{cmd, entrada, make(chan error, 1)}
-	go func() { f.saiu <- cmd.Wait() }()
+	f := &filho{cmd, entrada, make(chan error, 1), make(chan struct{}), make(chan struct{})}
+	go func() {
+		err := cmd.Wait()
+		close(f.fim)
+		f.saiu <- err
+	}()
+	go f.vigiar(batida, s.PrazoBatida)
 	return f, nil
+}
+
+// vigiar mede o silêncio pelo relógio daqui (e não pela data do arquivo): ajuste de hora ou
+// máquina que dormiu não contam como travamento.
+func (f *filho) vigiar(batida string, prazo time.Duration) {
+	olhar := time.NewTicker(min(prazo/4, 10*time.Second))
+	defer olhar.Stop()
+	var vista time.Time
+	calado := time.Now()
+	for {
+		select {
+		case <-f.fim:
+			return
+		case <-olhar.C:
+		}
+		if i, err := os.Stat(batida); err == nil && !i.ModTime().Equal(vista) {
+			vista, calado = i.ModTime(), time.Now()
+		}
+		if time.Since(calado) > prazo {
+			close(f.travou)
+			_ = f.cmd.Process.Kill()
+			return
+		}
+	}
 }
 
 func (f *filho) encerrar() {
@@ -130,6 +178,7 @@ func (s *Supervisor) tentar(ctx context.Context, v string) *filho {
 		case <-prazo:
 			f.encerrar()
 			s.reverter(v, "a versão nova não conectou no prazo", false)
+			_ = atualizacao.Adiar(s.Dados, v, time.Now())
 			return nil
 		case <-olhar.C:
 			if _, err := os.Stat(saude); err == nil {
@@ -150,13 +199,17 @@ func (s *Supervisor) Rodar(ctx context.Context) error {
 	if s.PrazoSaude <= 0 {
 		s.PrazoSaude = 5 * time.Minute
 	}
+	if s.PrazoBatida <= 0 {
+		s.PrazoBatida = 3 * time.Minute
+	}
 	if err := os.MkdirAll(atualizacao.Pasta(s.Dados), 0o750); err != nil {
 		return err
 	}
 	if s.Espera <= 0 {
 		s.Espera = time.Second
 	}
-	espera, quedas := s.Espera, 0
+	espera := s.Espera
+	var quedas []time.Time
 	for ctx.Err() == nil {
 		var f *filho
 		if v := atualizacao.Ler(s.Dados, "pendente"); v != "" {
@@ -185,16 +238,22 @@ func (s *Supervisor) Rodar(ctx context.Context) error {
 				continue
 			}
 			if time.Since(inicio) > 5*time.Minute {
-				espera, quedas = s.Espera, 0
+				espera = s.Espera
 			}
-			quedas++
-			if v := atualizacao.Ler(s.Dados, "atual"); v != "" && quedas >= quedasParaReverter {
+			motivo := errText(err)
+			select {
+			case <-f.travou:
+				motivo = "o agente parou de responder"
+			default:
+			}
+			quedas = contarQueda(quedas, time.Now())
+			if v := atualizacao.Ler(s.Dados, "atual"); v != "" && len(quedas) >= quedasParaReverter {
 				s.reverter(v, "a versão caiu várias vezes seguidas", true)
 				_ = atualizacao.Marcar(s.Dados, "atual", atualizacao.Ler(s.Dados, "anterior"))
 				_ = atualizacao.Marcar(s.Dados, "anterior", "")
-				espera, quedas = s.Espera, 0
+				espera, quedas = s.Espera, nil
 			}
-			s.Log.Warn("o agente parou; reiniciando", "erro", errText(err), "em", espera.String())
+			s.Log.Warn("o agente parou; reiniciando", "erro", motivo, "em", espera.String())
 			select {
 			case <-ctx.Done():
 				return nil

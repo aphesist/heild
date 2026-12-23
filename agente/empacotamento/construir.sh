@@ -22,7 +22,16 @@ if [[ -z "${HEILD_ASSINATURA_CMD:-}" && "${HEILD_EXIGIR_ASSINATURA:-}" == 1 ]]; 
   echo "Publicação exige HEILD_ASSINATURA_CMD (certificado de assinatura de código)." >&2
   exit 1
 fi
-[[ -n "${HEILD_CHAVE_ATUALIZACAO:-}" ]] || echo "AVISO: sem HEILD_CHAVE_ATUALIZACAO, este build não aceita atualização." >&2
+# A chave pública de publicação são 32 bytes em base64url. Errada, o agente nunca se atualiza e
+# não há como consertar à distância (não existe rotação automática: ver BE-E4B.md).
+if [[ -n "${HEILD_CHAVE_ATUALIZACAO:-}" ]]; then
+  [[ "$HEILD_CHAVE_ATUALIZACAO" =~ ^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$ ]] || { echo "HEILD_CHAVE_ATUALIZACAO malformada: informe a chave pública que o heild-assinar mostrou." >&2; exit 1; }
+elif [[ "${HEILD_EXIGIR_ASSINATURA:-}" == 1 ]]; then
+  echo "Publicação exige HEILD_CHAVE_ATUALIZACAO: sem ela o agente nunca aceita atualização." >&2
+  exit 1
+else
+  echo "AVISO: sem HEILD_CHAVE_ATUALIZACAO, este build não aceita atualização." >&2
+fi
 
 rm -rf "$saida"
 mkdir -p "$saida"

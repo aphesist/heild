@@ -53,7 +53,7 @@ func (a *agente) observar(ctx context.Context) {
 			}
 			var err error
 			if w, err = fsnotify.NewWatcher(); err != nil {
-				a.log.Warn("sem avisos do sistema de arquivos", "erro", err.Error())
+				a.log.Warn("sem avisos do sistema de arquivos", "erro", semNome(err))
 				w, eventos, falhas = nil, nil, nil
 				continue
 			}

@@ -17,11 +17,14 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
+
+	"github.com/aphesist/heild/agente/interno/sistema"
 )
 
 const (
 	Nome = "HeildAgente"
-	// Usuario é a conta virtual do próprio serviço: sem senha e sem mais acesso que o dado nas pastas.
+	// Usuario é a conta virtual do próprio serviço, sem senha. Atenção: ela também entra em
+	// `Users` e `Authenticated Users`; o que prende o agente às pastas é o próprio agente.
 	Usuario = `NT SERVICE\HeildAgente`
 )
 
@@ -117,6 +120,30 @@ func definirAcessos(caminho, sddl string) error {
 	return nil
 }
 
+func init() { sistema.SIDDoServico = sidDoServico(Nome) }
+
+// donoConfiavel: o que já está na pasta de dados tem de ter sido criado por um administrador,
+// pelo Sistema ou pelo próprio serviço.
+func donoConfiavel(caminho string) error {
+	sd, err := windows.GetNamedSecurityInfo(caminho, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("ler o dono de %s: %w", caminho, err)
+	}
+	dono, _, err := sd.Owner()
+	if err != nil {
+		return err
+	}
+	if dono.IsWellKnown(windows.WinBuiltinAdministratorsSid) || dono.IsWellKnown(windows.WinLocalSystemSid) || dono.String() == sidDoServico(Nome) {
+		return nil
+	}
+	// Quem está instalando (administrador elevado), onde o dono é a conta e não o grupo.
+	eu := windows.GetCurrentProcessToken()
+	if u, err := eu.GetTokenUser(); err == nil && eu.IsElevated() && u.User.Sid.Equals(dono) {
+		return nil
+	}
+	return fmt.Errorf("%s foi criado por outro usuário: apague a pasta de dados e rode de novo", caminho)
+}
+
 // ProtegerDados fecha a pasta de dados antes de a chave ir para lá: dono Administradores e
 // acesso só deles, do Sistema e do serviço. As permissões que já houvesse saem, inclusive as de
 // quem tenha criado a pasta antes da instalação.
@@ -151,6 +178,10 @@ func ProtegerDados(dados string) error {
 			return err
 		}
 	}
+	// Com a pasta já fechada, o que havia dentro é conferido antes de mudar de dono.
+	if err := conferirConteudo(dados, donoConfiavel); err != nil {
+		return err
+	}
 	entradas, err := os.ReadDir(dados)
 	if err != nil || len(entradas) == 0 {
 		return err
@@ -163,9 +194,47 @@ func ProtegerDados(dados string) error {
 	return icacls(conteudo, "/reset", "/T", "/L")
 }
 
+// parar pede a parada e espera o serviço chegar a parado.
+func parar(s *mgr.Service, prazo time.Duration) error {
+	estado, err := s.Query()
+	if err != nil {
+		return err
+	}
+	if estado.State == svc.Stopped {
+		return nil
+	}
+	if estado.State != svc.StopPending {
+		if _, err := s.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+			return fmt.Errorf("parar o serviço: %w", err)
+		}
+	}
+	for fim := time.Now().Add(prazo); time.Now().Before(fim); time.Sleep(500 * time.Millisecond) {
+		if estado, err = s.Query(); err != nil {
+			return err
+		}
+		if estado.State == svc.Stopped {
+			return nil
+		}
+	}
+	return errors.New("o serviço não parou no prazo")
+}
+
+// trocar põe o programa novo no lugar. O Windows pode segurar o antigo por um instante.
+func trocar(novo, programa string) error {
+	var err error
+	for range 20 {
+		if err = os.Rename(novo, programa); err == nil {
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return fmt.Errorf("trocar o programa: %w", err)
+}
+
 // Instalar copia o programa, cria o serviço (início automático e reinício em falha), fecha a
-// pasta de dados e inicia.
-func Instalar(dados string, saida io.Writer) error {
+// pasta de dados e inicia. Numa reinstalação o serviço não é apagado: se algo falhar no meio,
+// o escritório continua com o que já tinha.
+func Instalar(dados string, saida io.Writer) (err error) {
 	eu, err := os.Executable()
 	if err != nil {
 		return err
@@ -176,33 +245,67 @@ func Instalar(dados string, saida io.Writer) error {
 	}
 	defer m.Disconnect()
 	programa := filepath.Join(pastaDoPrograma(), "agente-heild.exe")
-	if s, err := m.OpenService(Nome); err == nil {
-		_, _ = s.Control(svc.Stop)
-		time.Sleep(3 * time.Second)
-		_ = s.Delete()
-		s.Close()
-		time.Sleep(2 * time.Second)
+	if err := os.MkdirAll(filepath.Dir(programa), 0o750); err != nil {
+		return err
+	}
+	// A cópia é feita antes de parar qualquer coisa, num arquivo à parte.
+	novo := programa + ".novo"
+	mudou := eu != programa
+	if mudou {
+		if err := copiar(eu, novo); err != nil {
+			return err
+		}
+		defer os.Remove(novo)
+	}
+	s, errAbrir := m.OpenService(Nome)
+	existe := errAbrir == nil
+	if existe {
+		defer s.Close()
+		if err := parar(s, time.Minute); err != nil {
+			return err
+		}
+		// Daqui para a frente qualquer falha religa o serviço que havia.
+		defer func() {
+			if err != nil {
+				_ = s.Start()
+			}
+		}()
 	}
 	if err := ProtegerDados(dados); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(programa), 0o750); err != nil {
+	if err := ProtegerConfig(dados); err != nil {
 		return err
 	}
-	if err := copiar(eu, programa); err != nil {
-		return err
+	if mudou {
+		if err := trocar(novo, programa); err != nil {
+			return err
+		}
 	}
-	s, err := m.CreateService(Nome, programa, mgr.Config{
+	cfg := mgr.Config{
 		DisplayName:      "Agente Heild",
 		Description:      "Mantém o índice dos arquivos do escritório na Heild. Só conexões de saída.",
 		StartType:        mgr.StartAutomatic,
 		DelayedAutoStart: true,
 		ServiceStartName: Usuario,
-	}, "servico", "--dados", dados)
-	if err != nil {
-		return err
 	}
-	defer s.Close()
+	if !existe {
+		if s, err = m.CreateService(Nome, programa, cfg, "servico", "--dados", dados); err != nil {
+			return err
+		}
+		defer s.Close()
+	} else {
+		atual, err := s.Config()
+		if err != nil {
+			return err
+		}
+		atual.DisplayName, atual.Description, atual.StartType, atual.DelayedAutoStart = cfg.DisplayName, cfg.Description, cfg.StartType, cfg.DelayedAutoStart
+		atual.ServiceStartName, atual.Password = Usuario, ""
+		atual.BinaryPathName = windows.ComposeCommandLine([]string{programa, "servico", "--dados", dados})
+		if err := s.UpdateConfig(atual); err != nil {
+			return fmt.Errorf("atualizar o serviço: %w", err)
+		}
+	}
 	reiniciar := []mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 5 * time.Second}, {Type: mgr.ServiceRestart, Delay: 30 * time.Second}, {Type: mgr.ServiceRestart, Delay: time.Minute}}
 	if err := s.SetRecoveryActions(reiniciar, 86400); err != nil {
 		return err
@@ -229,8 +332,9 @@ func Desinstalar(dados string, apagarDados bool) error {
 		return errors.New("o serviço não está instalado")
 	}
 	defer s.Close()
-	_, _ = s.Control(svc.Stop)
-	time.Sleep(3 * time.Second)
+	if err := parar(s, time.Minute); err != nil {
+		return err
+	}
 	if err := s.Delete(); err != nil {
 		return err
 	}

@@ -60,7 +60,9 @@ export function ligarAgente(sql: Sql) {
   const portas = portasDoAgente(sql)
   ligarConectorDoAgente(portas)
   const pasta = process.env.HEILD_AGENTE_ATUALIZACOES
-  return rotasDoAgente({ portas, segredo: segredoDoAgente, atualizacoes: pasta ? path.resolve(pasta) : null })
+  // O armazenamento de objetos (o balde do escritório): sem isto o agente só fala com a API.
+  const hostsDeArquivo = () => (process.env.HEILD_AGENTE_HOSTS_DE_ARQUIVO ?? '').split(',').map((h) => h.trim()).filter(Boolean)
+  return rotasDoAgente({ portas, segredo: segredoDoAgente, hostsDeArquivo, atualizacoes: pasta ? path.resolve(pasta) : null })
 }
 
 /**

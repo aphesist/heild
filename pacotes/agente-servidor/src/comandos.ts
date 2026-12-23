@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { ErroConector } from '@heild/arquivos/contrato'
 import type { Portas, Tx } from './portas.ts'
+import { limpar, naPastaPedida } from './protocolo.ts'
 import type { Mensagem, ResultadoComando } from './protocolo.ts'
 
 /**
@@ -66,7 +67,9 @@ export async function concluirComando(portas: Portas, alvo: { escritorio_id: str
     // resposta chegue depois de quem pediu ter desistido.
     if (c && c.tipo === 'gravar' && r.ok && r.dados?.situacao !== 'ja_existia') {
       // O nome que ficou no disco (com sufixo, se já havia outro com o pedido).
-      const caminho = r.dados?.chave ?? (c.dados as { chave: string }).chave
+      // O agente não escreve na trilha o caminho que quiser: fora da pasta pedida, vale o pedido.
+      const pedida = (c.dados as { chave: string }).chave
+      const caminho = limpar(r.dados?.chave && naPastaPedida(pedida, r.dados.chave) ? r.dados.chave : pedida)
       const corte = caminho.lastIndexOf('/')
       await portas.evento(tx, alvo.escritorio_id, { nome: 'agente.arquivo.gravado', texto: `O agente gravou "${caminho.slice(corte + 1)}" em "${caminho.slice(0, Math.max(corte, 0))}" no servidor do escritório`, ref: alvo.dispositivo_id })
     }

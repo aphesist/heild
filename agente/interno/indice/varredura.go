@@ -25,6 +25,18 @@ const (
 	levaItens     = 200
 	levaIntervalo = 2 * time.Second
 	tentativas    = 3
+	// Acima disto uma leitura que falhou não se repete na mesma varredura.
+	repetirAte = 32 << 20
+)
+
+// Limites de leitura em uso no serviço: um arquivo enorme ou que não para de mudar não pode
+// ocupar o disco do escritório nem segurar os outros.
+const (
+	MaximoHashPadrao   = 4 << 30
+	PrazoArquivoPadrao = 10 * time.Minute
+	PrazoHashPadrao    = 20 * time.Minute
+	recuoBase          = 15 * time.Minute
+	recuoMaximo        = 24 * time.Hour
 )
 
 // Varredor compara o disco com o índice. É a verdade (o aviso do sistema de arquivos é só pista).
@@ -34,6 +46,14 @@ type Varredor struct {
 	NovoID func() string
 	// AoEnfileirar avisa quem envia.
 	AoEnfileirar func()
+	// Assentar: arquivo alterado há menos que isso entra sem hash e é lido depois (discos com
+	// data grosseira dariam o hash de uma mistura). Zero lê na hora.
+	Assentar time.Duration
+	// MaximoHash, PrazoArquivo e PrazoHash limitam o tamanho lido, o tempo por arquivo e o
+	// tempo de leitura por varredura de cada pasta. Zero não limita.
+	MaximoHash   int64
+	PrazoArquivo time.Duration
+	PrazoHash    time.Duration
 	// aoLer: só para os testes mexerem no arquivo no meio da leitura.
 	aoLer func(chave string)
 }
@@ -77,12 +97,16 @@ func itemDe(tipo, chave string, r Registro) protocolo.Item {
 
 // Hash lê o arquivo inteiro e só aceita se ele não mudou durante a leitura.
 func (v *Varredor) Hash(ctx context.Context, raiz *raizes.Raiz, chave string) (string, Registro, error) {
-	for t := 0; t < tentativas; t++ {
+	vezes := tentativas
+	for t := 0; t < vezes; t++ {
 		f, antes, err := raiz.AbrirArquivo(chave)
 		if err != nil {
 			return "", Registro{}, err
 		}
 		id := sistema.IDDoAberto(f)
+		if antes.Size() > repetirAte {
+			vezes = 1
+		}
 		h := sha256.New()
 		var r io.Reader = v.Disco.Ler(ctx, f)
 		if v.aoLer != nil {
@@ -91,6 +115,9 @@ func (v *Varredor) Hash(ctx context.Context, raiz *raizes.Raiz, chave string) (s
 		n, err := io.Copy(h, r)
 		depois, errS := f.Stat()
 		f.Close()
+		if ctx.Err() != nil {
+			return "", Registro{}, ctx.Err()
+		}
 		if err != nil {
 			return "", Registro{}, err
 		}
@@ -198,6 +225,9 @@ func (v *Varredor) Varrer(ctx context.Context, raiz *raizes.Raiz) (Resumo, error
 		return nil
 	}
 
+	var lendo time.Duration // tempo já gasto lendo nesta varredura
+	agora := time.Now()
+
 	arquivo := func(chave string, info fs.FileInfo) error {
 		vistos[chave] = true
 		res.Vistos++
@@ -205,23 +235,62 @@ func (v *Varredor) Varrer(ctx context.Context, raiz *raizes.Raiz) (Resumo, error
 		if existia && antes.SHA256 != "" && antes.Tamanho == info.Size() && antes.Modificado == milis(info.ModTime()) {
 			return nil
 		}
-		_, reg, err := v.Hash(ctx, raiz, chave)
+		igual := existia && antes.SHA256 == "" && antes.Tamanho == info.Size() && antes.Modificado == milis(info.ModTime())
+		// Entra (ou muda) sem hash; se já foi contado assim, não repete o aviso.
+		semHash := Registro{Tamanho: info.Size(), Modificado: milis(info.ModTime())}
+		if existia {
+			semHash.Falhas, semHash.Tentar = antes.Falhas, antes.Tentar
+		}
+		idade := agora.Sub(info.ModTime())
+		// Data muito no futuro é relógio errado, não arquivo recente.
+		recente := v.Assentar > 0 && idade < v.Assentar && idade > -v.Assentar
+		adiar := recente || (existia && antes.SHA256 == "" && antes.Tentar > agora.UnixMilli()) || (v.PrazoHash > 0 && lendo >= v.PrazoHash)
+		var reg Registro
+		var err error
+		switch {
+		case v.MaximoHash > 0 && info.Size() > v.MaximoHash:
+			reg = semHash
+		case adiar:
+			res.Adiados++
+			reg = semHash
+		default:
+			limite, fim := ctx, context.CancelFunc(func() {})
+			if v.PrazoArquivo > 0 {
+				limite, fim = context.WithTimeout(ctx, v.PrazoArquivo)
+			}
+			inicio := time.Now()
+			_, reg, err = v.Hash(limite, raiz, chave)
+			fim()
+			lendo += max(time.Since(inicio), time.Microsecond) // o relógio do Windows é grosso
+		}
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case errors.Is(err, ErrMudando):
-			// Fica para a próxima: quem existia continua como estava.
+		case errors.Is(err, ErrMudando), errors.Is(err, context.DeadlineExceeded):
 			res.Adiados++
-			return nil
+			reg = semHash
+			reg.Falhas = uint8(min(int(semHash.Falhas)+1, 12))
+			// A primeira falha tenta de novo já na próxima; da segunda em diante, espaça.
+			reg.Tentar = 0
+			if reg.Falhas > 1 {
+				reg.Tentar = agora.Add(min(recuoBase<<(reg.Falhas-2), recuoMaximo)).UnixMilli()
+			}
+			// Quem existia com o mesmo tamanho e data continua como estava, só esperando.
+			if existia && antes.SHA256 == "" {
+				igual = igual || (antes.Tamanho == reg.Tamanho && antes.Modificado == reg.Modificado)
+			}
 		case errors.Is(err, fs.ErrNotExist), errors.Is(err, raizes.ErrFora):
 			vistos[chave] = false
 			return nil
 		case err != nil:
 			// Sem permissão de leitura: entra no índice sem hash (e tenta de novo depois).
-			reg = Registro{Tamanho: info.Size(), Modificado: milis(info.ModTime())}
-			if existia && antes.SHA256 == "" && antes.Tamanho == reg.Tamanho && antes.Modificado == reg.Modificado {
-				return nil
+			reg = semHash
+		}
+		if igual && reg.SHA256 == "" {
+			if reg != antes {
+				leva.Gravar[chave] = reg // só o recuo mudou: nada a avisar
 			}
+			return nil
 		}
 		if !existia && completa {
 			// Pode ser um arquivo movido: decide no fim, quando se sabe o que sumiu.

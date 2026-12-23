@@ -24,12 +24,12 @@ jobs:
     env:
       HEILD_DEMONSTRACAO: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: agente/go.mod
           cache-dependency-path: agente/go.sum
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -60,8 +60,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: agente/go.mod
           cache-dependency-path: agente/go.sum
@@ -82,5 +82,10 @@ jobs:
             throw "o serviço não está rodando: $($s.Status)"
           }
           icacls "$env:ProgramData\Heild\Agente"
+          # Reinstalação por cima: o serviço é atualizado, não apagado, e volta a rodar.
+          ./agente-heild.exe instalar
+          if ($LASTEXITCODE -ne 0) { throw "reinstalar falhou" }
+          Start-Sleep -Seconds 10
+          if ((Get-Service HeildAgente).Status -ne "Running") { throw "o serviço não voltou depois de reinstalar" }
           ./agente-heild.exe desinstalar --apagar-dados
           if ($LASTEXITCODE -ne 0) { throw "desinstalar falhou" }

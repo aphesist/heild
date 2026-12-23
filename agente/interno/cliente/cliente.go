@@ -45,10 +45,10 @@ type Cliente struct {
 	chave *identidade.Chave
 	http  *http.Client
 
-	mu      sync.Mutex
-	token   string
-	emitido time.Time
-	desvio  time.Duration
+	arquivos destinos
+
+	mu     sync.Mutex
+	desvio time.Duration
 }
 
 // Endereco confere o endereço do servidor: HTTPS sempre, menos na própria máquina (testes).
@@ -100,7 +100,7 @@ func comEsquema(p string) string {
 func novoHTTP(proxy string) *http.Client {
 	return &http.Client{
 		Transport: transporte(proxy),
-		// Redirecionamento levaria o token para outro lugar: não se segue.
+		// Redirecionamento levaria o pedido assinado para outro lugar: não se segue.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
@@ -110,7 +110,7 @@ func Novo(cfg config.Config, chave *identidade.Chave) (*Cliente, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Cliente{base: base, cfg: cfg, chave: chave, http: novoHTTP(cfg.Proxy)}, nil
+	return &Cliente{base: base, cfg: cfg, chave: chave, http: novoHTTP(cfg.Proxy), arquivos: novosDestinos(base, cfg.HostsDeArquivo, cfg.Proxy)}, nil
 }
 
 // Agora é o relógio corrigido pelo do servidor (servidor de escritório com hora errada acontece).
@@ -132,24 +132,14 @@ func (c *Cliente) acertarRelogio(h http.Header) {
 		dif = 0
 	}
 	if (dif - c.desvio).Abs() > 30*time.Second {
-		c.desvio, c.token = dif, ""
+		c.desvio = dif
 	}
 }
 
-func (c *Cliente) autorizacao() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	agora := time.Now().Add(c.desvio)
-	if c.token == "" || agora.Sub(c.emitido) > protocolo.ValidadeToken-time.Minute {
-		c.token, c.emitido = c.chave.Token(c.cfg.EscritorioID, c.cfg.DispositivoID, agora), agora
-	}
-	return "Bearer " + c.token
-}
-
-func (c *Cliente) esquecerToken() {
-	c.mu.Lock()
-	c.token = ""
-	c.mu.Unlock()
+// autorizacao assina este pedido (e só ele) com a chave do dispositivo.
+func (c *Cliente) autorizacao(metodo, caminho string, corpo []byte) string {
+	cred := identidade.Credencial{EscritorioID: c.cfg.EscritorioID, DispositivoID: c.cfg.DispositivoID, Selo: c.cfg.Selo}
+	return c.chave.Autorizacao(metodo, caminho, corpo, cred, c.Agora())
 }
 
 type envelope struct {
@@ -194,7 +184,7 @@ func (c *Cliente) pedir(ctx context.Context, metodo, caminho string, corpo, dado
 		if err != nil {
 			return err
 		}
-		req.Header.Set("Authorization", c.autorizacao())
+		req.Header.Set("Authorization", c.autorizacao(metodo, caminho, bruto))
 		req.Header.Set("User-Agent", "heild-agente/"+versao.Versao)
 		if corpo != nil {
 			req.Header.Set("Content-Type", "application/json")
@@ -208,8 +198,7 @@ func (c *Cliente) pedir(ctx context.Context, metodo, caminho string, corpo, dado
 		r.Body.Close()
 		var es *ErroServidor
 		if errors.As(err, &es) && es.Status == 401 && tentativa == 0 {
-			// Relógio corrigido agora ou token velho: um token novo, uma vez.
-			c.esquecerToken()
+			// Relógio corrigido agora: assina de novo, uma vez.
 			continue
 		}
 		return err
@@ -268,7 +257,7 @@ func (c *Cliente) Canal(ctx context.Context, abriu func(), receber func(protocol
 	defer fim()
 	conn, r, err := websocket.Dial(ctxAbrir, u.String(), &websocket.DialOptions{
 		HTTPClient: c.http,
-		HTTPHeader: http.Header{"Authorization": {c.autorizacao()}, "User-Agent": {"heild-agente/" + versao.Versao}},
+		HTTPHeader: http.Header{"Authorization": {c.autorizacao("GET", "/v1/agentes/canal", nil)}, "User-Agent": {"heild-agente/" + versao.Versao}},
 	})
 	if err != nil {
 		if r != nil {
@@ -279,7 +268,6 @@ func (c *Cliente) Canal(ctx context.Context, abriu func(), receber func(protocol
 				case errors.Is(e, ErrRevogado):
 					return ErrRevogado
 				case errors.As(e, &es) && es.Status == 401:
-					c.esquecerToken()
 					return e
 				}
 			}
@@ -315,8 +303,8 @@ func (c *Cliente) Canal(ctx context.Context, abriu func(), receber func(protocol
 			switch websocket.CloseStatus(err) {
 			case protocolo.FecharRevogado:
 				return ErrRevogado
-			case protocolo.FecharTokenVencido:
-				c.esquecerToken()
+			case protocolo.FecharCanalVencido:
+				// O canal dura pouco: volta já, com um pedido novo.
 				return nil
 			}
 			return err
@@ -329,17 +317,7 @@ func (c *Cliente) Canal(ctx context.Context, abriu func(), receber func(protocol
 	}
 }
 
-// urlTemporaria: o envio e o download de arquivos só em HTTPS (ou na própria máquina, quando o
-// servidor é local).
-func (c *Cliente) urlTemporaria(s string) error {
-	u, err := url.Parse(s)
-	if err != nil || u.Host == "" || !(u.Scheme == "https" || (u.Scheme == "http" && c.base.Scheme == "http" && local(u.Hostname()))) {
-		return errors.New("endereço temporário recusado")
-	}
-	return nil
-}
-
-// Enviar faz o PUT dos bytes no endereço pré-assinado (sem o token do dispositivo).
+// Enviar faz o PUT dos bytes no endereço pré-assinado (sem a credencial do dispositivo).
 // semURL tira do erro o endereço pedido: a URL pré-assinada é uma credencial e não vai a log.
 func semURL(err error) error {
 	var ue *url.Error
@@ -350,9 +328,6 @@ func semURL(err error) error {
 }
 
 func (c *Cliente) Enviar(ctx context.Context, endereco string, cabecalhos map[string]string, corpo io.Reader, tamanho int64) error {
-	if err := c.urlTemporaria(endereco); err != nil {
-		return err
-	}
 	if tamanho == 0 {
 		corpo = http.NoBody
 	}
@@ -361,10 +336,7 @@ func (c *Cliente) Enviar(ctx context.Context, endereco string, cabecalhos map[st
 		return semURL(err)
 	}
 	req.ContentLength = tamanho
-	for k, v := range cabecalhos {
-		req.Header.Set(k, v)
-	}
-	r, err := c.http.Do(req)
+	r, err := c.arquivos.pedir(req, cabecalhos)
 	if err != nil {
 		return semURL(err)
 	}
@@ -378,17 +350,11 @@ func (c *Cliente) Enviar(ctx context.Context, endereco string, cabecalhos map[st
 
 // Receber faz o GET do endereço pré-assinado.
 func (c *Cliente) Receber(ctx context.Context, endereco string, cabecalhos map[string]string) (io.ReadCloser, error) {
-	if err := c.urlTemporaria(endereco); err != nil {
-		return nil, err
-	}
 	req, err := http.NewRequestWithContext(ctx, "GET", endereco, nil)
 	if err != nil {
 		return nil, semURL(err)
 	}
-	for k, v := range cabecalhos {
-		req.Header.Set(k, v)
-	}
-	r, err := c.http.Do(req)
+	r, err := c.arquivos.pedir(req, cabecalhos)
 	if err != nil {
 		return nil, semURL(err)
 	}
@@ -419,11 +385,12 @@ func (c *Cliente) Atualizacao(ctx context.Context, atual string) (*Oferta, error
 func (c *Cliente) BaixarVersao(ctx context.Context, canal, arquivo string, para io.Writer, maximo int64) error {
 	ctx, f := comPrazo(ctx, 15*time.Minute)
 	defer f()
-	req, err := http.NewRequestWithContext(ctx, "GET", c.base.String()+"/v1/agentes/atualizacao/"+url.PathEscape(canal)+"/"+url.PathEscape(arquivo), nil)
+	caminho := "/v1/agentes/atualizacao/" + url.PathEscape(canal) + "/" + url.PathEscape(arquivo)
+	req, err := http.NewRequestWithContext(ctx, "GET", c.base.String()+caminho, nil)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", c.autorizacao())
+	req.Header.Set("Authorization", c.autorizacao("GET", caminho, nil))
 	r, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -451,6 +418,10 @@ type Vinculo struct {
 	DispositivoID string `json:"dispositivo_id"`
 	EscritorioID  string `json:"escritorio_id"`
 	Nome          string `json:"nome"`
+	// Selo, hosts de arquivo e canal ficam gravados na máquina e não mudam depois.
+	Selo             string   `json:"selo"`
+	HostsDeArquivo   []string `json:"hosts_de_arquivo"`
+	CanalAtualizacao string   `json:"canal_atualizacao"`
 }
 
 func Vincular(ctx context.Context, servidor, proxy string, p PedidoVinculo) (Vinculo, error) {

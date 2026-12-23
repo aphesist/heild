@@ -35,3 +35,20 @@ func TestSoMexeEmPastaDoAgente(t *testing.T) {
 		}
 	}
 }
+
+func TestConteudoComAtalho(t *testing.T) {
+	d, fora := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(d, "versoes", "1.0.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nada := func(string) error { return nil }
+	if err := conferirConteudo(d, nada); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(fora, filepath.Join(d, "versoes", "atalho")); err != nil {
+		t.Skip("sem permissão para criar link")
+	}
+	if conferirConteudo(d, nada) == nil {
+		t.Fatal("aceitou um atalho dentro da pasta de dados")
+	}
+}

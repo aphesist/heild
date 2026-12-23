@@ -7,7 +7,7 @@ import { avisos, chaveConexao, concluirComando, devolverEntregues, pegarComandos
 import { receberLote } from './indice.ts'
 import { ErroAgente, type Portas } from './portas.ts'
 import { BYTES_POR_LOTE, LoteIndice, PedidoVinculo, ResultadoComando, Saude, type Mensagem } from './protocolo.ts'
-import { autenticarDispositivo, type Dispositivo } from './token.ts'
+import { autenticarDispositivo, conferirAssinatura, lerCredencial, type Credencial, type Dispositivo } from './token.ts'
 import { vincular } from './vinculo.ts'
 
 /**
@@ -18,6 +18,8 @@ export interface OpcoesDoAgente {
   portas: Portas
   /** Segredo do servidor para os códigos de instalação. */
   segredo: () => string
+  /** Para onde o agente pode mandar e de onde pode baixar arquivo, além do próprio servidor. */
+  hostsDeArquivo?: () => string[]
   canais?: Canais
   /** Pasta com as versões assinadas do agente (sem ela, não há atualização a oferecer). */
   atualizacoes?: string | null
@@ -43,9 +45,24 @@ export function rotasDoAgente(o: OpcoesDoAgente) {
     const desligando = new AbortController()
     const autenticados = new WeakMap<FastifyRequest, Dispositivo>()
 
+    const credenciais = new WeakMap<FastifyRequest, Credencial>()
+    const corpos = new WeakMap<FastifyRequest, Buffer>()
+    // O balde por endereço só conta o que FALHOU: atrás de um balanceador todos têm o mesmo
+    // endereço, e o lixo de um não pode barrar quem assina certo (esse conta por dispositivo).
+    const contando = <T,>(req: FastifyRequest, fazer: () => T): T => {
+      try {
+        return fazer()
+      } catch (e) {
+        if (e instanceof ErroAgente && e.status === 401) limitar(o.portas, `agente-falha:${req.ip}`, 'endereco')
+        throw e
+      }
+    }
+    /** Antes de ler o corpo: cabeçalho, selo e hora. */
+    const preConferir = async (req: FastifyRequest) => void credenciais.set(req, contando(req, () => lerCredencial(o.segredo(), req.headers.authorization)))
     const autenticar = async (req: FastifyRequest) => {
-      limitar(o.portas, `agente-ip:${req.ip}`, 'endereco')
-      const d = await autenticarDispositivo(o.portas, req.headers.authorization)
+      const c = credenciais.get(req)!
+      contando(req, () => conferirAssinatura(c, req.method, req.url, corpos.get(req) ?? Buffer.alloc(0)))
+      const d = await autenticarDispositivo(o.portas, c)
       limitar(o.portas, `agente:${d.escritorio_id}/${d.id}`, 'dispositivo')
       return d
     }
@@ -64,12 +81,20 @@ export function rotasDoAgente(o: OpcoesDoAgente) {
     app.addHook('preClose', async () => desligando.abort())
     app.addHook('onClose', async () => canais.fechar())
 
-    app.post('/v1/agentes/vinculo', { bodyLimit: 4 * 1024 }, async (req) => {
-      limitar(o.portas, `agente-vinculo:${req.ip}`, 'vinculo')
-      return { resultado: 'ok', dados: await vincular(o.portas, o.segredo(), conferir(PedidoVinculo, req.body)) }
+    // A assinatura cobre os bytes do corpo como chegaram.
+    const json = app.getDefaultJsonParser('error', 'error')
+    app.removeAllContentTypeParsers()
+    app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, corpo: Buffer, pronto) => {
+      corpos.set(req, corpo)
+      json(req, corpo.toString('utf8'), pronto)
     })
 
-    app.get('/v1/agentes/canal', { websocket: true, preValidation: async (req) => void autenticados.set(req, await autenticar(req)) }, (socket, req) => {
+    app.post('/v1/agentes/vinculo', { bodyLimit: 4 * 1024 }, async (req) => {
+      limitar(o.portas, `agente-vinculo:${req.ip}`, 'vinculo')
+      return { resultado: 'ok', dados: await vincular(o.portas, o.segredo(), conferir(PedidoVinculo, req.body), o.hostsDeArquivo?.()) }
+    })
+
+    app.get('/v1/agentes/canal', { websocket: true, onRequest: preConferir, preValidation: async (req) => void autenticados.set(req, await autenticar(req)) }, (socket, req) => {
       const dispositivo = autenticados.get(req)!
       let desligar: (() => void) | null = null
       let fechado = false
@@ -94,7 +119,7 @@ export function rotasDoAgente(o: OpcoesDoAgente) {
     })
 
     // Espera longa, para o escritório cujo proxy não deixa passar WebSocket.
-    app.get('/v1/agentes/comandos', async (req, rep) => {
+    app.get('/v1/agentes/comandos', { onRequest: preConferir }, async (req, rep) => {
       const d = await autenticar(req)
       const q = conferir(
         z.object({ espera: z.coerce.number().int().min(0).max(ESPERA_MAXIMA_S).default(ESPERA_MAXIMA_S), raizes_versao: z.coerce.number().int().default(-1), retomar: z.literal('1').optional() }).strict(),
@@ -135,14 +160,14 @@ export function rotasDoAgente(o: OpcoesDoAgente) {
       }
     })
 
-    app.post('/v1/agentes/comandos/:id/resultado', { bodyLimit: 16 * 1024 }, async (req) => {
+    app.post('/v1/agentes/comandos/:id/resultado', { bodyLimit: 16 * 1024, onRequest: preConferir }, async (req) => {
       const d = await autenticar(req)
       const { id } = conferir(z.object({ id: z.string().min(1).max(120) }), req.params)
       const aceito = await concluirComando(o.portas, { escritorio_id: d.escritorio_id, dispositivo_id: d.id }, id, conferir(ResultadoComando, req.body))
       return { resultado: 'ok', dados: { aceito } }
     })
 
-    app.post('/v1/agentes/indice', { bodyLimit: BYTES_POR_LOTE }, async (req) => {
+    app.post('/v1/agentes/indice', { bodyLimit: BYTES_POR_LOTE, onRequest: preConferir }, async (req) => {
       const d = await autenticar(req)
       const lote = conferir(LoteIndice, req.body)
       const dados = await o.portas.noEscritorio(claimsDe(d), async (tx) => {
@@ -152,7 +177,7 @@ export function rotasDoAgente(o: OpcoesDoAgente) {
       return { resultado: 'ok', dados }
     })
 
-    app.post('/v1/agentes/saude', { bodyLimit: 128 * 1024 }, async (req) => {
+    app.post('/v1/agentes/saude', { bodyLimit: 128 * 1024, onRequest: preConferir }, async (req) => {
       const d = await autenticar(req)
       const saude = conferir(Saude, req.body)
       await o.portas.noEscritorio(claimsDe(d), async (tx) => {
@@ -168,7 +193,7 @@ export function rotasDoAgente(o: OpcoesDoAgente) {
       return { resultado: 'ok' }
     })
 
-    app.get('/v1/agentes/atualizacao', async (req, rep) => {
+    app.get('/v1/agentes/atualizacao', { onRequest: preConferir }, async (req, rep) => {
       const d = await autenticar(req)
       const q = conferir(z.object({ versao: z.string().min(1).max(40) }).strict(), req.query)
       const [linha] = await o.portas.noEscritorio(claimsDe(d), (tx) => tx`select canal_atualizacao from dispositivo_agente where id = ${d.id}`)
@@ -176,7 +201,7 @@ export function rotasDoAgente(o: OpcoesDoAgente) {
       return oferta ? { resultado: 'ok', dados: oferta } : rep.code(204).send()
     })
 
-    app.get('/v1/agentes/atualizacao/:canal/:arquivo', async (req, rep) => {
+    app.get('/v1/agentes/atualizacao/:canal/:arquivo', { onRequest: preConferir }, async (req, rep) => {
       await autenticar(req)
       const p = conferir(z.object({ canal: z.enum(['estavel', 'piloto']), arquivo: z.string().max(100) }), req.params)
       const b = o.atualizacoes ? await abrirBinario(o.atualizacoes, p.canal, p.arquivo) : null

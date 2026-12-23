@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -158,12 +159,15 @@ func (a *agente) buscar(ctx context.Context, d protocolo.DadosComando) protocolo
 			continue
 		}
 		ultimoErro = err
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, cliente.ErrDestino) {
 			break
 		}
 	}
 	if ultimoErro != nil {
-		a.log.Warn("envio do arquivo falhou", "erro", ultimoErro.Error())
+		a.log.Warn("envio do arquivo falhou", "erro", semNome(ultimoErro))
+		if errors.Is(ultimoErro, cliente.ErrDestino) {
+			return falha(protocolo.FalhaEnvio, "este computador recusou o endereço de envio")
+		}
 		return falha(protocolo.FalhaEnvio, "não foi possível enviar o arquivo")
 	}
 	return falha(protocolo.ArquivoMudou, "o arquivo não parou de mudar")
@@ -186,17 +190,22 @@ func (a *agente) gravar(ctx context.Context, d protocolo.DadosComando) protocolo
 	if !ok {
 		return falha(protocolo.ForaDasPastas, "essa pasta não está compartilhada neste computador")
 	}
-	partes, err := raizes.Partes(d.Chave)
-	if err != nil || indice.Excluido(partes[len(partes)-1]) {
+	pedidas, err := raizes.Partes(d.Chave)
+	if err != nil || len(pedidas) < 2 {
 		return falha(protocolo.ForaDasPastas, "nome de arquivo recusado")
 	}
-	// O agente confere de novo: só dentro das pastas de gravação.
-	permitido := false
-	for _, g := range cfg.PastasDeGravacao {
-		permitido = permitido || (g != "" && strings.HasPrefix(d.Chave, g+"/"))
+	partes, ok := nomesDeGravacao(pedidas)
+	if !ok {
+		return falha(protocolo.ForaDasPastas, "nome ou tipo de arquivo que a Heild não grava")
 	}
-	if !permitido {
+	// O agente confere de novo: só dentro das pastas de gravação que a tela mandou E do teto
+	// declarado nesta máquina.
+	chavePedida := chaveDe(partes)
+	if !sobAlguma(d.Chave, cfg.PastasDeGravacao) {
 		return falha(protocolo.PastaNaoGravavel, "a Heild só grava nas pastas de gravação")
+	}
+	if !sobAlguma(chavePedida, a.cfg.TetoDeGravacao()) {
+		return falha(protocolo.PastaNaoGravavel, "este computador não permite gravar nessa pasta")
 	}
 	if d.Tamanho < 0 || d.Tamanho > maximoTransferido {
 		return falha(protocolo.GrandeDemais, "o arquivo passa do tamanho máximo")
@@ -204,21 +213,28 @@ func (a *agente) gravar(ctx context.Context, d protocolo.DadosComando) protocolo
 	if livre, err := sistema.EspacoLivre(raiz.Caminho); err == nil && livre < uint64(d.Tamanho)+folgaNoDisco {
 		return falha(protocolo.ErroGenerico, "pouco espaço em disco no servidor")
 	}
-	pasta, err := raiz.CriarPasta(partes[:len(partes)-1])
+	root, err := raiz.AbrirPasta(partes[:len(partes)-1])
 	if err != nil {
-		a.log.Warn("criar pasta de gravação", "erro", err.Error())
+		a.log.Warn("criar pasta de gravação", "erro", semNome(err))
 		return falha(protocolo.PastaNaoGravavel, "não foi possível criar a pasta de gravação")
 	}
-	root := raiz.Root()
-	temporario := filepath.Join(pasta, ".heild-tmp-"+novoID())
-	f, err := root.OpenFile(temporario, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o664)
+	defer root.Close()
+	modo, err := modoDosArquivos(root)
 	if err != nil {
-		a.log.Warn("gravar", "erro", err.Error())
+		return falha(protocolo.PastaNaoGravavel, "não foi possível ler a pasta de gravação")
+	}
+	temporario := ".heild-tmp-" + novoID()
+	f, err := root.OpenFile(temporario, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		a.log.Warn("gravar", "erro", semNome(err))
 		return falha(protocolo.PastaNaoGravavel, "a conta do agente não pode gravar nessa pasta")
 	}
 	defer func() { _ = root.Remove(temporario) }()
 	err = func() error {
 		defer f.Close()
+		if err := f.Chmod(modo); err != nil && runtime.GOOS != "windows" {
+			return err
+		}
 		corpo, err := a.cliente.Receber(ctx, d.URL, d.Cabecalhos)
 		if err != nil {
 			return err
@@ -238,28 +254,40 @@ func (a *agente) gravar(ctx context.Context, d protocolo.DadosComando) protocolo
 		return falha(protocolo.HashNaoConfere, "o que chegou não bate com o que foi pedido: nada foi gravado")
 	}
 	if err != nil {
-		a.log.Warn("baixar para gravar", "erro", err.Error())
+		a.log.Warn("baixar para gravar", "erro", semNome(err))
+		if errors.Is(err, cliente.ErrDestino) {
+			return falha(protocolo.FalhaDownload, "este computador recusou o endereço de download")
+		}
 		return falha(protocolo.FalhaDownload, "não foi possível baixar o arquivo")
 	}
 	// Passou do prazo, ninguém mais espera: não grava.
 	if ctx.Err() != nil {
 		return falha(protocolo.FalhaDownload, "o prazo do pedido acabou antes de gravar")
 	}
-	nome := partes[len(partes)-1]
-	final, situacao, err := publicar(root, pasta, temporario, nome, d.SHA256)
+	final, situacao, err := publicar(root, temporario, partes[len(partes)-1], d.SHA256, modo)
 	if err != nil {
-		a.log.Warn("publicar", "erro", err.Error())
+		a.log.Warn("publicar", "erro", semNome(err))
 		return falha(protocolo.PastaNaoGravavel, "não foi possível gravar o arquivo")
 	}
-	info, err := root.Lstat(filepath.Join(pasta, final))
+	info, err := root.Lstat(final)
 	if err != nil {
 		return falha(protocolo.ErroGenerico, "o arquivo gravado não foi encontrado")
 	}
-	chave := d.Chave[:len(d.Chave)-len(raizes.Segmento(nome))] + raizes.Segmento(final)
+	partes[len(partes)-1] = final
 	sinalizar(a.pista)
 	return protocolo.Resultado{OK: true, Dados: &protocolo.DadosResultado{
-		Tamanho: d.Tamanho, SHA256: d.SHA256, ModificadoEm: indice.Instante(info.ModTime().UnixMilli()), Chave: chave, Situacao: situacao,
+		Tamanho: d.Tamanho, SHA256: d.SHA256, ModificadoEm: indice.Instante(info.ModTime().UnixMilli()), Chave: chaveDe(partes), Situacao: situacao,
 	}}
+}
+
+// modoDosArquivos: o arquivo novo segue a leitura e a escrita de grupo da pasta em que nasce,
+// nunca com escrita para todos.
+func modoDosArquivos(pasta *os.Root) (fs.FileMode, error) {
+	info, err := pasta.Stat(".")
+	if err != nil {
+		return 0, err
+	}
+	return info.Mode().Perm()&0o664 | 0o600, nil
 }
 
 var errNaoConfere = errors.New("conteúdo diferente do pedido")
@@ -282,8 +310,8 @@ func hashDe(root *os.Root, caminho string) (string, bool) {
 }
 
 // publicar dá o nome final sem sobrescrever: link (atômico, falha se existir) ou, onde o sistema
-// de arquivos não tem link, criação exclusiva.
-func publicar(root *os.Root, pasta, temporario, nome, soma string) (string, string, error) {
+// de arquivos não tem link, criação exclusiva. `root` é a própria pasta de destino.
+func publicar(root *os.Root, temporario, nome, soma string, modo fs.FileMode) (string, string, error) {
 	ext := filepath.Ext(nome)
 	base := strings.TrimSuffix(nome, ext)
 	for i := 1; i <= 50; i++ {
@@ -291,17 +319,16 @@ func publicar(root *os.Root, pasta, temporario, nome, soma string) (string, stri
 		if i > 1 {
 			candidato, situacao = fmt.Sprintf("%s (%d)%s", base, i, ext), "com_sufixo"
 		}
-		alvo := filepath.Join(pasta, candidato)
-		if _, err := root.Lstat(alvo); err == nil {
+		if _, err := root.Lstat(candidato); err == nil {
 			// Mesmo conteúdo: o pedido já tinha sido atendido (repetir é seguro).
-			if h, ok := hashDe(root, alvo); ok && h == soma {
+			if h, ok := hashDe(root, candidato); ok && h == soma {
 				return candidato, "ja_existia", nil
 			}
 			continue
 		}
-		err := root.Link(temporario, alvo)
+		err := root.Link(temporario, candidato)
 		if err != nil && !errors.Is(err, fs.ErrExist) {
-			err = copiarExclusivo(root, temporario, alvo)
+			err = copiarExclusivo(root, temporario, candidato, modo)
 		}
 		if errors.Is(err, fs.ErrExist) {
 			continue
@@ -314,17 +341,22 @@ func publicar(root *os.Root, pasta, temporario, nome, soma string) (string, stri
 	return "", "", errors.New("há arquivos demais com este nome")
 }
 
-func copiarExclusivo(root *os.Root, de, para string) error {
+func copiarExclusivo(root *os.Root, de, para string, modo fs.FileMode) error {
 	o, err := root.Open(de)
 	if err != nil {
 		return err
 	}
 	defer o.Close()
-	d, err := root.OpenFile(para, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o664)
+	d, err := root.OpenFile(para, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(d, o)
+	if err = d.Chmod(modo); err != nil && runtime.GOOS == "windows" {
+		err = nil
+	}
+	if err == nil {
+		_, err = io.Copy(d, o)
+	}
 	if err == nil {
 		err = d.Sync()
 	}

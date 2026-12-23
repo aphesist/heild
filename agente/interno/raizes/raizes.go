@@ -4,6 +4,7 @@ package raizes
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,7 +29,7 @@ const marcaBytes = "~b64~"
 // Segmento transforma o nome de um arquivo no pedaço da chave. Nome que não é UTF-8 (acontece
 // no Linux) vai em base64, para voltar byte a byte.
 func Segmento(nome string) string {
-	if utf8.ValidString(nome) && !strings.HasPrefix(nome, marcaBytes) {
+	if utf8.ValidString(nome) && !strings.HasPrefix(nome, marcaBytes) && !strings.ContainsFunc(nome, Perigoso) {
 		return nome
 	}
 	return marcaBytes + base64.RawURLEncoding.EncodeToString([]byte(nome))
@@ -39,7 +40,7 @@ func Exibir(chave string) string {
 	partes := strings.Split(chave, "/")
 	for i, p := range partes {
 		if n, err := nomeDe(p); err == nil {
-			partes[i] = strings.ToValidUTF8(n, "\uFFFD")
+			partes[i] = Limpar(n)
 		}
 	}
 	return strings.Join(partes, "/")
@@ -82,15 +83,42 @@ type Raiz struct {
 	ID      string
 	Caminho string
 	r       *os.Root
+	// Ganchos dos testes de corrida: entre a conferência e a abertura.
+	aoConferir func(chave string)
 }
 
 // Politica diz o que esta máquina aceita compartilhar, qualquer que seja o pedido da tela.
 type Politica struct {
 	// PastaDeDados do agente (chave privada e índice): nunca, nem contendo nem contida.
 	PastaDeDados string
-	// Permitidas são as pastas declaradas nesta máquina, já com o caminho real (`Declarar`).
-	// Só o que estiver dentro delas é aceito; vazia, nada é. O servidor não mexe nesta lista.
-	Permitidas []string
+	// Permitidas são as pastas declaradas nesta máquina. Só o que estiver dentro delas é
+	// aceito; vazia, nada é. O servidor não mexe nesta lista.
+	Permitidas []Permitida
+}
+
+// Permitida é uma pasta declarada: o caminho real e que pasta era (volume e id do diretório).
+type Permitida struct {
+	Caminho    string `json:"caminho"`
+	Identidade string `json:"identidade"`
+}
+
+// Vale confere que o que está no caminho declarado ainda é a mesma pasta, sem link no meio.
+func (pol Politica) Vale(p Permitida) error {
+	resolvido, err := pol.conferirLugar(p.Caminho)
+	if err != nil {
+		return err
+	}
+	if normal(resolvido) != normal(p.Caminho) {
+		return fmt.Errorf("%w: a pasta declarada %s hoje leva a outro lugar", ErrRecusada, p.Caminho)
+	}
+	id, err := sistema.IdentidadeDaPasta(resolvido)
+	if err != nil {
+		return fmt.Errorf("%w: a pasta declarada %s não está acessível", ErrRecusada, p.Caminho)
+	}
+	if id != p.Identidade {
+		return fmt.Errorf("%w: a pasta declarada %s foi trocada (outro disco ou outra pasta no mesmo lugar); declare de novo com `agente-heild pastas`", ErrRecusada, p.Caminho)
+	}
+	return nil
 }
 
 func normal(p string) string {
@@ -130,17 +158,19 @@ func real(p string) string {
 
 func recusa(m string) (string, error) { return "", fmt.Errorf("%w: %s", ErrRecusada, m) }
 
-// Declarar confere uma pasta que o dono da máquina quer permitir e devolve o caminho real dela,
-// que é o que se guarda: trocar depois um trecho por um link não leva a permissão junto.
-func Declarar(caminho, pastaDeDados string) (string, error) {
+// Declarar confere uma pasta que o dono da máquina quer permitir e devolve o que se guarda: o
+// caminho real e a identidade. Trocar depois por um link ou outro disco não leva a permissão.
+func Declarar(caminho, pastaDeDados string) (Permitida, error) {
 	resolvido, err := (Politica{PastaDeDados: pastaDeDados}).conferirLugar(caminho)
 	if err != nil {
-		return "", err
+		return Permitida{}, err
 	}
-	if info, err := os.Stat(resolvido); err != nil || !info.IsDir() {
-		return recusa("a pasta não existe neste computador")
+	id, err := sistema.IdentidadeDaPasta(resolvido)
+	if err != nil {
+		_, err = recusa("a pasta não existe neste computador")
+		return Permitida{}, err
 	}
-	return resolvido, nil
+	return Permitida{resolvido, id}, nil
 }
 
 // Conferir recusa a pasta que não pode ser compartilhada. O caminho é resolvido antes: um link
@@ -153,10 +183,16 @@ func (pol Politica) Conferir(caminho string) (string, error) {
 	if len(pol.Permitidas) == 0 {
 		return recusa("nenhuma pasta foi declarada como permitida neste computador")
 	}
+	var motivo error
 	for _, p := range pol.Permitidas {
-		if dentro(resolvido, p) {
-			return resolvido, nil
+		if dentro(resolvido, p.Caminho) {
+			if motivo = pol.Vale(p); motivo == nil {
+				return resolvido, nil
+			}
 		}
+	}
+	if motivo != nil {
+		return "", motivo
 	}
 	return recusa("não está entre as pastas permitidas neste computador")
 }
@@ -165,6 +201,9 @@ func (pol Politica) Conferir(caminho string) (string, error) {
 func (pol Politica) conferirLugar(caminho string) (string, error) {
 	if !filepath.IsAbs(caminho) {
 		return recusa("o caminho não é completo")
+	}
+	if runtime.GOOS == "windows" && uncParaSi(caminho, meusNomes()) {
+		return recusa("é um caminho de rede para a própria máquina ou um compartilhamento administrativo")
 	}
 	// Sem saber onde o caminho vai dar, não se libera (salvo o que nem existe: abrir falha).
 	resolvido, err := sistema.CaminhoReal(filepath.Clean(caminho))
@@ -250,12 +289,23 @@ func (r *Raiz) AbrirArquivo(chave string) (*os.File, fs.FileInfo, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// O Windows ignora ponto e espaço no fim: o nome abriria outro arquivo.
+	if runtime.GOOS == "windows" {
+		for _, n := range partes {
+			if strings.HasSuffix(n, ".") || strings.HasSuffix(n, " ") {
+				return nil, nil, ErrFora
+			}
+		}
+	}
 	antes, err := r.semLink(partes)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !antes.Mode().IsRegular() {
 		return nil, nil, ErrFora
+	}
+	if r.aoConferir != nil {
+		r.aoConferir(chave)
 	}
 	f, err := r.r.Open(filepath.Join(partes...))
 	if err != nil {
@@ -277,7 +327,13 @@ func (r *Raiz) CriarPasta(partes []string) (string, error) {
 		caminho = filepath.Join(caminho, p)
 		info, err := r.r.Lstat(caminho)
 		if errors.Is(err, fs.ErrNotExist) {
-			if err = r.r.Mkdir(caminho, 0o775); err != nil && !errors.Is(err, fs.ErrExist) {
+			err = r.r.Mkdir(caminho, 0o700)
+			if err == nil {
+				err = r.herdarModo(caminho)
+			} else if errors.Is(err, fs.ErrExist) {
+				err = nil
+			}
+			if err != nil {
 				return "", err
 			}
 			info, err = r.r.Lstat(caminho)
@@ -290,4 +346,50 @@ func (r *Raiz) CriarPasta(partes []string) (string, error) {
 		}
 	}
 	return caminho, nil
+}
+
+// herdarModo dá à pasta nova as permissões da pasta em que ela está, sem escrita para todos.
+func (r *Raiz) herdarModo(caminho string) error {
+	pai, err := r.r.Stat(filepath.Dir(caminho))
+	if err != nil {
+		return err
+	}
+	return r.r.Chmod(caminho, pai.Mode().Perm()&^0o002|0o700|pai.Mode()&fs.ModeSetgid)
+}
+
+// Permitida aceita também o formato antigo (só o texto do caminho), que fica sem identidade e
+// por isso não vale: precisa ser declarada de novo.
+func (p *Permitida) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		p.Identidade = ""
+		return json.Unmarshal(b, &p.Caminho)
+	}
+	type cru Permitida
+	return json.Unmarshal(b, (*cru)(p))
+}
+
+// Declarada diz se a entrada foi gravada por `Declarar`.
+func (p Permitida) Declarada() bool { return p.Identidade != "" && filepath.IsAbs(p.Caminho) }
+
+// AbrirPasta cria o que faltar e abre a pasta como raiz própria: daí em diante tudo é feito por
+// esse descritor, e trocar um trecho do caminho por um link não desvia a gravação.
+func (r *Raiz) AbrirPasta(partes []string) (*os.Root, error) {
+	caminho, err := r.CriarPasta(partes)
+	if err != nil {
+		return nil, err
+	}
+	if r.aoConferir != nil {
+		r.aoConferir(caminho)
+	}
+	pasta, err := r.r.OpenRoot(caminho)
+	if err != nil {
+		return nil, err
+	}
+	aberta, errA := pasta.Stat(".")
+	agora, errB := r.semLink(partes)
+	if errA != nil || errB != nil || !os.SameFile(aberta, agora) {
+		pasta.Close()
+		return nil, ErrFora
+	}
+	return pasta, nil
 }

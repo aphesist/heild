@@ -1,6 +1,6 @@
 import { avisos, chaveConexao, devolverEntregues, pegarComandos } from './comandos.ts'
 import type { Portas, Tx } from './portas.ts'
-import { FECHAR_REVOGADO, FECHAR_SUBSTITUIDO, FECHAR_TOKEN_VENCIDO, type Mensagem, type Raiz } from './protocolo.ts'
+import { FECHAR_REVOGADO, FECHAR_CANAL_VENCIDO, FECHAR_SUBSTITUIDO, type Mensagem, type Raiz } from './protocolo.ts'
 import type { Dispositivo } from './token.ts'
 
 /**
@@ -95,8 +95,8 @@ export class Canais {
           if (!d || d.revogado_em) {
             l.conexao.enviar({ tipo: 'revogado' })
             l.conexao.fechar(FECHAR_REVOGADO, 'revogado')
-          } else if (l.dispositivo.token_vence_em <= Date.now()) {
-            l.conexao.fechar(FECHAR_TOKEN_VENCIDO, 'token vencido')
+          } else if (l.dispositivo.canal_vence_em <= Date.now()) {
+            l.conexao.fechar(FECHAR_CANAL_VENCIDO, 'canal vencido')
           } else {
             vivos.push(l)
             if (l.raizes_versao !== Number(d.raizes_versao)) {

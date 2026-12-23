@@ -83,7 +83,10 @@ func ProtegerDados(dados string) error {
 	if err := conferirPastaDeDados(dados); err != nil {
 		return err
 	}
-	return os.MkdirAll(dados, 0o750)
+	if err := os.MkdirAll(dados, 0o750); err != nil {
+		return err
+	}
+	return conferirConteudo(dados, func(string) error { return nil })
 }
 
 // Instalar cria a conta sem login, a pasta de dados e o serviço, e o inicia.
@@ -96,6 +99,9 @@ func Instalar(dados string, saida io.Writer) error {
 		return err
 	}
 	if err := conferirPastaDeDados(dados); err != nil {
+		return err
+	}
+	if err := conferirConteudo(dados, func(string) error { return nil }); err != nil {
 		return err
 	}
 	if _, err := user.Lookup(Usuario); err != nil {
@@ -127,6 +133,9 @@ func Instalar(dados string, saida io.Writer) error {
 		return err
 	}
 	if err := sistema.HerdarDono(dados); err != nil {
+		return err
+	}
+	if err := ProtegerConfig(dados); err != nil {
 		return err
 	}
 	texto, err := Unidade(programa, dados, Usuario)

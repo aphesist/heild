@@ -61,7 +61,7 @@ func TestNaoVoltaVersao(t *testing.T) {
 	for _, c := range []struct {
 		a, b string
 		ok   bool
-	}{{"1.0.1", "1.0.0", true}, {"1.0.0", "1.0.0", false}, {"0.9.9", "1.0.0", false}, {"1.10.0", "1.9.0", true}, {"1.0.0", "1.0.0-rc1", true}, {"1.0.0-rc1", "1.0.0", false}, {"0.1.0", "0.1.0-dev", true}} {
+	}{{"1.0.1", "1.0.0", true}, {"1.0.0", "1.0.0", false}, {"0.9.9", "1.0.0", false}, {"1.10.0", "1.9.0", true}, {"1.0.0", "1.0.0-rc1", true}, {"1.0.0-rc1", "1.0.0", false}, {"0.1.0", "0.1.0-dev", true}, {"1.0.0-rc10", "1.0.0-rc9", true}, {"1.0.0-rc9", "1.0.0-rc10", false}, {"1.0.0-rc.2", "1.0.0-rc.1", true}, {"1.0.0-rc1", "1.0.0-beta2", true}} {
 		if MaisNova(c.a, c.b) != c.ok {
 			t.Errorf("MaisNova(%s, %s) != %v", c.a, c.b, c.ok)
 		}

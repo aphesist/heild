@@ -37,7 +37,7 @@ LockPersonality=true
 MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-UMask=0002
+UMask=0027
 
 [Install]
 WantedBy=multi-user.target

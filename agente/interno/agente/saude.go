@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/aphesist/heild/agente/interno/atualizacao"
+	"github.com/aphesist/heild/agente/interno/config"
 	"github.com/aphesist/heild/agente/interno/indice"
 	"github.com/aphesist/heild/agente/interno/protocolo"
 	"github.com/aphesist/heild/agente/interno/versao"
@@ -20,7 +21,7 @@ func (a *agente) montarSaude() protocolo.Saude {
 	s := protocolo.Saude{
 		VersaoAgente: versao.Versao, Arquivos: arquivos, Bytes: tamanho, FilaEnvio: fila,
 		Pastas: []protocolo.PastaSaude{}, Erros: append([]string{}, a.erros...),
-		PermitidasLocamente: a.cfg.PastasPermitidas, Atualizacao: atualizacao.Estado(a.op.Dados),
+		PermitidasLocamente: caminhosDe(a.cfg), Atualizacao: atualizacao.Estado(a.op.Dados),
 	}
 	if !a.ultima.IsZero() {
 		u := indice.Instante(a.ultima.UnixMilli())
@@ -69,10 +70,8 @@ func (a *agente) atualizar(ctx context.Context) {
 	}
 	for esperar(ctx, espera) {
 		espera = depois
-		a.mu.Lock()
-		canal := a.servidor.CanalAtualizacao
-		a.mu.Unlock()
-		nova, err := atualizacao.Procurar(ctx, a.cliente, a.op.Dados, canal)
+		// O canal é o fixado nesta máquina, não o que o servidor mandar.
+		nova, err := atualizacao.Procurar(ctx, a.cliente, a.op.Dados, a.cfg.CanalAtualizacao)
 		if err != nil {
 			a.falhou(ctx, "atualização", err)
 			sinalizar(a.pedirSaude)
@@ -84,4 +83,12 @@ func (a *agente) atualizar(ctx context.Context) {
 			return
 		}
 	}
+}
+
+func caminhosDe(c config.Config) []string {
+	var p []string
+	for _, x := range c.Declaradas() {
+		p = append(p, x.Caminho)
+	}
+	return p
 }

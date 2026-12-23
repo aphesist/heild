@@ -20,6 +20,7 @@ import {
 import { aguardarResultado, enfileirarComando, ONLINE_ATE_MS } from './comandos.ts'
 import { gravarArquivos, travarIndice } from './indice.ts'
 import type { Portas, Tx } from './portas.ts'
+import { limpar, naPastaPedida } from './protocolo.ts'
 import type { Raiz, ResultadoComando } from './protocolo.ts'
 
 /**
@@ -200,11 +201,12 @@ export class ConectorAgenteLocal implements ConectorArmazenamento {
     if (!raiz.pastas_de_gravacao.some((g) => p.caminho.startsWith(`${g}/`))) throw new ErroConector('FORA_DA_RAIZ', 'A Heild só grava nas pastas de gravação escolhidas pelo escritório.')
     const d = await this.pedir('gravar', { raiz_id: p.raiz_id, chave: p.caminho, url: p.origem.url, cabecalhos: p.origem.cabecalhos, tamanho: p.tamanho, sha256: p.sha256 }, c, PRAZO_GRAVAR_MS)
     if (!d.chave || !d.situacao || !d.modificado_em) throw new ErroConector('ORIGEM_INDISPONIVEL', 'O agente respondeu incompleto.')
+    if (!naPastaPedida(p.caminho, d.chave)) throw new ErroConector('ORIGEM_INDISPONIVEL', 'O agente respondeu com uma pasta que não foi a pedida.')
     // O arquivo entra no índice já (o `id_externo` é desta linha); a varredura do agente confirma depois.
     const linha = await this.banco(async (tx) => {
       await travarIndice(tx, this.conexao.escritorio_id)
-      await gravarArquivos(tx, this.conexao.escritorio_id, this.dispositivoId, p.raiz_id, [{ chave: d.chave!, caminho: d.chave!, tamanho: p.tamanho, modificado_em: d.modificado_em!, sha256: p.sha256 }], null)
-      const [l] = await tx`select * from agente_arquivo where dispositivo_id = ${this.dispositivoId} and raiz_id = ${p.raiz_id} and md5(chave) = md5(${d.chave!}) and chave = ${d.chave!}`
+      await gravarArquivos(tx, this.conexao.escritorio_id, this.dispositivoId, p.raiz_id, [{ chave: d.chave!, caminho: limpar(d.chave!), tamanho: p.tamanho, modificado_em: d.modificado_em!, sha256: p.sha256 }], null)
+      const [l] = await tx`select * from agente_arquivo where dispositivo_id = ${this.dispositivoId} and raiz_id = ${p.raiz_id} and chave_sha256 = public.agente_hash_chave(${d.chave!}) and chave = ${d.chave!}`
       return l
     })
     return { item: item(linha), situacao: d.situacao }

@@ -126,6 +126,7 @@ beforeAll(async () => {
   await rede.ligar()
   objetos = new Objetos()
   await objetos.ligar()
+  process.env.HEILD_AGENTE_HOSTS_DE_ARQUIVO = new URL(objetos.url).host
   admin = await entrar(app, { escritorio_id: ESC, papel: 'administrador' })
   agente = new Agente(path.join(binarios, 'agente'), path.join(base, 'dados'), path.join(base, 'agente.log'))
 })
@@ -166,6 +167,8 @@ describe('agente local de ponta a ponta', () => {
 
     const v = await agente.vincular(rede.url, codigo, [raiz])
     expect(v.saida).toContain('Vinculado como "Servidor da sala"')
+    // O armazenamento de objetos chega fixado no vínculo, como o balde em produção.
+    expect(v.saida).toContain(new URL(objetos.url).host)
     const [d] = await banco()`select id, nome, sistema, chave_publica from dispositivo_agente where escritorio_id = ${ESC}`
     dispositivo = d.id
     expect(d.sistema).toBe('linux')
@@ -177,7 +180,7 @@ describe('agente local de ponta a ponta', () => {
   })
 
   it(`indexa ${QUANTOS} arquivos e retoma depois de cair no meio`, async () => {
-    await agente.ajustar({ varredura_minutos: 0.05, atualizacao_minutos: 0.02, disco_mib_s: 40 })
+    await agente.ajustar({ varredura_minutos: 0.05, atualizacao_minutos: 0.02, disco_mib_s: 40, assentar_segundos: -1 })
     agente.iniciar()
     await online()
     // Vinculado e de pé, mas sem pasta nenhuma: aparece no estado e no log do agente.
