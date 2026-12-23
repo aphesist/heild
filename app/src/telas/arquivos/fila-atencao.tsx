@@ -85,10 +85,10 @@ export function FilaAtencao({ onIrPasta }: { onIrPasta: (d: Documento) => void }
           return (
             <div data-fila={atual} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 text-sm">
               <span className="min-w-0 flex-1 basis-60">
-                <button type="button" className="block w-full cursor-pointer truncate text-left hover:underline" onClick={() => docs.abrirDoc(d)}>
+                <button type="button" className="block w-full cursor-pointer text-left break-words hover:underline" onClick={() => docs.abrirDoc(d)}>
                   {d.nome}
                 </button>
-                <span className="text-muted-foreground block truncate text-xs">
+                <span className="text-muted-foreground block text-xs break-words">
                   {atual === 'origem' && `${pastaDoCliente(d.clienteId).split(' - ').pop()} · ${d.pasta.join('/')} · posto direto na nuvem em ${d.quando}`}
                   {atual === 'conflito' && `cópia de “${d.s09?.conflito?.original}” · ${d.s09?.conflito?.quando}`}
                   {atual === 'sem_bytes' && `indisponível desde ${d.s09?.indisponivelDesde} · ${pastaDoCliente(d.clienteId).split(' - ').pop()}`}

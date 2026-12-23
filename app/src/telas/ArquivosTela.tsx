@@ -328,9 +328,12 @@ function ListaArquivos({ itens, comCaminho, onAbrir, onPasta, teto = 40, titulo 
           <MenuContexto acoes={acoesDe(d)} rotulo={`Ações de ${d.nome}`}>
           <div data-doc={d.nome} className="hover:bg-sunken/50 -mx-2 flex items-center gap-3 rounded-md px-2 py-2 text-sm">
             <FileTextIcon className="text-muted-foreground size-5 shrink-0" />
-            <button type="button" onClick={() => onAbrir(d)} className="min-w-0 flex-1 cursor-pointer text-left">
-              <span className="block truncate">{d.nome}</span>
-              <span className="text-muted-foreground block truncate text-xs">
+            {/* Sem largura para o nome, o resto da linha desce: o nome nunca fica espremido. */}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <button type="button" onClick={() => onAbrir(d)} className="min-w-0 flex-1 basis-44 cursor-pointer text-left">
+              {/* Quebra em vez de cortar: competência e data ficam no fim do nome e do detalhe. */}
+              <span className="block break-words">{d.nome}</span>
+              <span className="text-muted-foreground block text-xs break-words">
                 {rotuloTipoDoc[d.tipo]}
                 {d.competencia ? ` · ${d.competencia}` : ''} · {rotuloOrigem[d.origem]} · {d.por} · {d.quando}
               </span>
@@ -355,6 +358,7 @@ function ListaArquivos({ itens, comCaminho, onAbrir, onPasta, teto = 40, titulo 
             {d.s09?.conferencia && <span className="bg-sunken hidden shrink-0 rounded-full px-2 py-0.5 text-xs sm:inline">em conferência</span>}
             {(porHash.get(d.hash) ?? 0) > 1 && <span className="bg-sunken hidden shrink-0 rounded-full px-2 py-0.5 text-xs sm:inline">repetido</span>}
             {d.clienteId && visivelAoCliente(d) && <EyeIcon className="text-success size-4 shrink-0" aria-label="visível ao cliente" />}
+            </div>
             <span className="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums sm:block">{d.tamanho}</span>
             <BotaoAcoes acoes={acoesDe(d)} rotulo={`Ações de ${d.nome}`} />
           </div>

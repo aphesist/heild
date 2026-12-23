@@ -3,6 +3,7 @@ import { usePersistente } from '@/ambiente/loja'
 import { BotaoAlternar, BotaoIr } from '@/ambiente/interface'
 import { useState } from 'react'
 import { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
+import { DuasPilhas } from '@/components/kit/duas-pilhas'
 import { EstadoVazio, ListaComTeto, ValorEditavel } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -136,74 +137,78 @@ export function IntegrantesTela() {
           </ul>
         </Caixa>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Caixa>
-            <TituloBloco descricao="Tetos por pessoa, somando os integrantes dela; o integrante para e avisa ao chegar. A pessoa vê só a porcentagem; tokens e custo, só Gestor e Administrador.">Limites</TituloBloco>
-            <dl className="divide-border/70 flex flex-col divide-y">
-              <Propriedade rotulo="Uso de IA por mês">
-                <ValorEditavel rotulo="Uso de IA por mês" valor={limites.tokensMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['2 mi por usuário', '4 mi por usuário', '8 mi por usuário', 'sem teto (dentro do plano)']), outra: false }} onMudar={(v) => mudarLimites({ tokensMes: v })} />
-              </Propriedade>
-              <Propriedade rotulo="Custo por mês">
-                <ValorEditavel rotulo="Custo por mês" valor={limites.custoMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['R$ 90 por usuário', 'R$ 180 por usuário', 'R$ 360 por usuário']), outra: false }} onMudar={(v) => mudarLimites({ custoMes: v })} />
-              </Propriedade>
-              <Propriedade rotulo="Integrantes próprios">
-                até <ValorEditavel rotulo="Integrantes próprios por pessoa" valor={limites.integrantesPorUsuario} config={{ tipo: 'numero', min: 0, max: 8 }} className="tabular-nums" onMudar={(v) => mudarLimites({ integrantesPorUsuario: v })} /> por pessoa
-              </Propriedade>
-              <Propriedade rotulo="Tarefas em paralelo">
-                <ValorEditavel rotulo="Tarefas em paralelo por integrante" valor={limites.concorrencia} config={{ tipo: 'numero', min: 1, max: 4 }} className="tabular-nums" onMudar={(v) => mudarLimites({ concorrencia: v })} /> por integrante
-              </Propriedade>
-              <Propriedade rotulo="Jobs fora do horário">
-                <ValorEditavel
-                  rotulo="Jobs fora do horário do escritório"
-                  valor={limites.jobsForaHorario}
-                  config={{
-                    tipo: 'escolha',
-                    outra: false,
-                    opcoes: [
-                      { valor: 'só com aprovação', rotulo: 'Só com aprovação' },
-                      { valor: 'liberado', rotulo: 'Liberado' },
-                      { valor: 'nunca', rotulo: 'Nunca' },
-                    ],
-                  }}
-                  formatar={(v) => v}
-                  onMudar={(v) => mudarLimites({ jobsForaHorario: v })}
-                />
-              </Propriedade>
-            </dl>
-          </Caixa>
-          <Caixa>
-            <TituloBloco
-              acao={
-                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setPublicando(true)}>
-                  <ShareNetworkIcon /> Publicar modelo
-                </Button>
-              }
-              descricao="Um integrante bem ajustado vira modelo para os outros. Não leva memória, clientes nem credenciais."
-            >
-              Modelos do escritório
-            </TituloBloco>
-            <ListaComTeto
-              teto={5}
-              itens={modelos}
-              chave={(m) => m.id}
-              titulo="Modelos do escritório"
-              vazio={<EstadoVazio titulo="Nenhum modelo publicado" descricao="Publique um integrante bem ajustado para os outros usarem." compacto />}
-              classeLista="flex flex-col gap-2 text-sm"
-              render={(m) => (
-                <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1">
-                    <span className="block">
-                      {m.nome} <span className="text-muted-foreground text-xs">v{m.versao}</span>
+        <DuasPilhas
+          esquerda={
+            <Caixa>
+              <TituloBloco descricao="Tetos por pessoa, somando os integrantes dela; o integrante para e avisa ao chegar. A pessoa vê só a porcentagem; tokens e custo, só Gestor e Administrador.">Limites</TituloBloco>
+              <dl className="divide-border/70 flex flex-col divide-y">
+                <Propriedade rotulo="Uso de IA por mês">
+                  <ValorEditavel rotulo="Uso de IA por mês" valor={limites.tokensMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['2 mi por usuário', '4 mi por usuário', '8 mi por usuário', 'sem teto (dentro do plano)']), outra: false }} onMudar={(v) => mudarLimites({ tokensMes: v })} />
+                </Propriedade>
+                <Propriedade rotulo="Custo por mês">
+                  <ValorEditavel rotulo="Custo por mês" valor={limites.custoMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['R$ 90 por usuário', 'R$ 180 por usuário', 'R$ 360 por usuário']), outra: false }} onMudar={(v) => mudarLimites({ custoMes: v })} />
+                </Propriedade>
+                <Propriedade rotulo="Integrantes próprios">
+                  até <ValorEditavel rotulo="Integrantes próprios por pessoa" valor={limites.integrantesPorUsuario} config={{ tipo: 'numero', min: 0, max: 8 }} className="tabular-nums" onMudar={(v) => mudarLimites({ integrantesPorUsuario: v })} /> por pessoa
+                </Propriedade>
+                <Propriedade rotulo="Tarefas em paralelo">
+                  <ValorEditavel rotulo="Tarefas em paralelo por integrante" valor={limites.concorrencia} config={{ tipo: 'numero', min: 1, max: 4 }} className="tabular-nums" onMudar={(v) => mudarLimites({ concorrencia: v })} /> por integrante
+                </Propriedade>
+                <Propriedade rotulo="Jobs fora do horário">
+                  <ValorEditavel
+                    rotulo="Jobs fora do horário do escritório"
+                    valor={limites.jobsForaHorario}
+                    config={{
+                      tipo: 'escolha',
+                      outra: false,
+                      opcoes: [
+                        { valor: 'só com aprovação', rotulo: 'Só com aprovação' },
+                        { valor: 'liberado', rotulo: 'Liberado' },
+                        { valor: 'nunca', rotulo: 'Nunca' },
+                      ],
+                    }}
+                    formatar={(v) => v}
+                    onMudar={(v) => mudarLimites({ jobsForaHorario: v })}
+                  />
+                </Propriedade>
+              </dl>
+            </Caixa>
+          }
+          direita={
+            <Caixa>
+              <TituloBloco
+                acao={
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setPublicando(true)}>
+                    <ShareNetworkIcon /> Publicar modelo
+                  </Button>
+                }
+                descricao="Um integrante bem ajustado vira modelo para os outros. Não leva memória, clientes nem credenciais."
+              >
+                Modelos do escritório
+              </TituloBloco>
+              <ListaComTeto
+                teto={5}
+                itens={modelos}
+                chave={(m) => m.id}
+                titulo="Modelos do escritório"
+                vazio={<EstadoVazio titulo="Nenhum modelo publicado" descricao="Publique um integrante bem ajustado para os outros usarem." compacto />}
+                classeLista="flex flex-col gap-2 text-sm"
+                render={(m) => (
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block">
+                        {m.nome} <span className="text-muted-foreground text-xs">v{m.versao}</span>
+                      </span>
+                      <span className="text-muted-foreground block text-xs">
+                        {m.setores} · de {m.autor} · {m.instancias} {m.instancias === 1 ? 'pessoa usa' : 'pessoas usam'}
+                      </span>
                     </span>
-                    <span className="text-muted-foreground block text-xs">
-                      {m.setores} · de {m.autor} · {m.instancias} {m.instancias === 1 ? 'pessoa usa' : 'pessoas usam'}
-                    </span>
-                  </span>
-                </div>
-              )}
-            />
-          </Caixa>
-        </div>
+                  </div>
+                )}
+              />
+            </Caixa>
+          }
+        />
 
         <Caixa>
           <TituloBloco descricao="O que os integrantes aprenderam e vale para todos do setor. Já está valendo; você confirma ou apaga.">Memória do escritório para revisar</TituloBloco>
