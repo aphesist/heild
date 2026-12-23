@@ -303,7 +303,7 @@ describe('o lead que vira cliente', () => {
 describe('N4. no automático, o dado vem do registro', () => {
   const tarefa = async (c: C, o: Record<string, unknown> = {}) => String((await sql`insert into tarefa ${sql({ escritorio_id: c.esc, cliente_id: 'c-1', setor_id: 'fiscal', atividade_id: 'FIS-001', titulo: 'Apuração do Simples', origem: 'obrigacao', quem_conclui: 'pessoa', status: 'em_andamento', status_desde: new Date(), prioridade: 'normal', competencia: '2026-11', prazo_legal: '2026-12-21', ...o } as never)} returning id`)[0]!.id)
   const enviar = async (c: C, e: Record<string, unknown>) => (await m.registro.chamar(await comoIntegrante(m, c.esc), 'mensagem.enviar_modelo', e)) as any
-  const PRAZO = { categoria: 'resposta_prazo', textos: ['{servico} de {competencia} vence em {vencimento}.'] }
+  const PRAZO = { categoria: 'resposta_prazo', textos: ['O serviço de {competencia} vence em {vencimento}.'] }
   /** O modelo escrito antes de a categoria ir para o automático: a mesma mensagem tenta sair sozinha. */
   async function pronto(o: Record<string, unknown> = PRAZO) {
     const c = await cenario()
@@ -315,13 +315,13 @@ describe('N4. no automático, o dado vem do registro', () => {
 
   it('todas as variáveis do registro deste cliente: sai sozinha, com o valor do sistema', async () => {
     const { c, cv, de, mod } = await pronto()
-    expect(await enviar(c, { conversa_id: cv.id, modelo_id: mod, registro_id: await tarefa(c) })).toMatchObject({ resultado: 'ok', dados: { texto: 'Apuração do Simples de 11/2026 vence em 21/12/2026.' } })
+    expect(await enviar(c, { conversa_id: cv.id, modelo_id: mod, registro_id: await tarefa(c) })).toMatchObject({ resultado: 'ok', dados: { texto: 'O serviço de 11/2026 vence em 21/12/2026.' } })
     await drenar(m, c.esc, c.id)
-    expect(textos(de)).toEqual(['Apuração do Simples de 11/2026 vence em 21/12/2026.'])
+    expect(textos(de)).toEqual(['O serviço de 11/2026 vence em 21/12/2026.'])
   })
   it('o valor escrito pelo integrante, ou o de outro cliente, não', async () => {
     const { c, cv, de, mod } = await pronto()
-    const variaveis = { servico: 'Imposto', competencia: '11/2026', vencimento: '05/01/2027' }
+    const variaveis = { competencia: '11/2026', vencimento: '05/01/2027' }
     expect((await enviar(c, { conversa_id: cv.id, modelo_id: mod, variaveis })).resultado).toBe('aguardando_aprovacao')
     const id = await tarefa(c)
     expect(await enviar(c, { conversa_id: cv.id, modelo_id: mod, registro_id: id, variaveis: { vencimento: '05/01/2027' } })).toMatchObject({ codigo: 'VARIAVEL_DO_SISTEMA' })

@@ -68,7 +68,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         return `Enviar a ${q.para} o modelo “${s.modelo.nome}”: “${cortar(preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }), 200)}”${q.anexos}`
       },
       pedido: 'enviar um modelo de mensagem ao cliente',
-      congelar: (e, s) => ({ redacao: s.redacao, texto: preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }) }),
+      congelar: (e, s) => ({ redacao: s.redacao, nome_externo: s.modelo.nome_externo ?? '', idioma: s.modelo.idioma, texto: preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }) }),
       quem_aprova: (s) => ({ responsavel_id: s.conversa?.responsavel_id ?? null, setor_id: s.setor_id }),
       dispensa_cartao: async (tx, e, s) => {
         const c = CategoriaEnvio.safeParse(s.modelo.categoria)
@@ -83,7 +83,8 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       },
       executar: async ({ tx, ctx, e, s, aprovada_por, congelado, evento }) => {
         const redacao = congelado?.redacao ?? s.redacao
-        if (!s.modelo.textos.includes(redacao)) throw new ErroRegra('MODELO_MUDOU', 'O modelo mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
+        const trocado = congelado && (congelado.nome_externo !== (s.modelo.nome_externo ?? '') || congelado.idioma !== s.modelo.idioma)
+        if (trocado || !s.modelo.textos.includes(redacao)) throw new ErroRegra('MODELO_MUDOU', 'O modelo mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
         const variaveis = { ...e.variaveis, ...s.registro?.valores }
         const texto = preencher(s.modelo, redacao, variaveis)
         conferirTexto(texto)
@@ -152,6 +153,8 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       },
       executar: async ({ tx, ctx, e, evento }) => {
         if (e.categoria === 'resposta_factual' && !e.arquivar) throw new ErroRegra('CATEGORIA_DA_BASE', 'Resposta a pergunta frequente sai da base de perguntas, não de um modelo. Escolha outra categoria.', 'categoria', 'Escreva a pergunta com base_perguntas.salvar.')
+        // Quem escreve o que chega é a Meta: aqui fica o texto aprovado lá, um só, e é ele que as travas leem.
+        if (e.nome_externo && e.textos.length > 1) throw new ErroRegra('MODELO_DA_META', 'O modelo aprovado na Meta tem uma redação só: escreva aqui o texto aprovado lá.', 'textos')
         const porTexto = e.textos.map((t) => [...new Set([...t.matchAll(/\{([^{}]*)\}/g)].map((x) => x[1]!))])
         const ruim = porTexto.flat().find((v) => !Variavel.safeParse(v).success)
         if (ruim !== undefined) throw new ErroRegra('VARIAVEL_INVALIDA', `A variável {${ruim}} só pode ter letras minúsculas, números e _.`, 'textos')

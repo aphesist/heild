@@ -1,5 +1,5 @@
 import { ErroRegra, type Tx } from '@heild/processos'
-import { CategoriaEnvio, dadosDaGuia, documentoLiberado, VARIAVEIS_DO_SISTEMA } from '@heild/integrantes'
+import { CategoriaEnvio, dadosDaGuia, documentoLiberado, guiaMudou, lerGuia, VARIAVEIS_DO_SISTEMA, type GuiaLida } from '@heild/integrantes'
 import { lerEscritorio } from './canal.ts'
 
 /**
@@ -10,8 +10,9 @@ export interface DoRegistro {
   tipo: 'documento' | 'tarefa'
   id: string
   valores: Record<string, string>
-  /** A guia que o Fiscal conferiu: tributo, competência e valor lidos dos dados dela, não das variáveis de modelo. */
-  fonte?: 'guia'
+  /** A guia que o Fiscal conferiu: tributo, competência e valor lidos dos dados dela, não das variáveis de modelo. `guia_aprovada` é a do cartão, e nunca sai sozinha. */
+  fonte?: 'guia' | 'guia_aprovada'
+  guia?: GuiaLida['guia']
 }
 
 const SITUACAO: Record<string, string> = { a_fazer: 'na fila', em_andamento: 'em andamento', aguardando_cliente: 'esperando você', aguardando_terceiro: 'esperando o órgão responsável', em_revisao: 'em revisão', concluida: 'concluído' }
@@ -76,10 +77,10 @@ export async function lerDoRegistro(tx: Tx, p: { categoria: CategoriaEnvio; id: 
 
 /**
  * O registro tem mão de integrante, ou diz algo que não é para o cliente ler? Então vai com cartão:
- *  - um integrante o escreveu ou mudou a situação dele (o título poderia ser frase dele, e "concluído", palpite);
+ *  - um integrante o escreveu ou mudou a situação dele ("concluído" poderia ser palpite);
  *  - a competência do documento foi escolha do modelo de IA;
- *  - a tarefa nasceu de conversa ou à mão, ou alguém mexeu no título: ali o título é recado da equipe
- *    ("Refazer o DAS que erramos"), não o nome do serviço, que só a obrigação, a trilha e o core trazem.
+ *  - a tarefa nasceu de conversa ou à mão, não de obrigação, trilha ou core.
+ * O título da tarefa tem regra própria, em `pedePessoa`.
  */
 export async function escritoPorIntegrante(tx: Tx, r: DoRegistro): Promise<boolean> {
   const [x] = await tx`select exists (select 1 from evento where resultado_ref = ${r.id} and ator_tipo = 'integrante' and ferramenta = any(${FERRAMENTAS_QUE_ESCREVEM})) as sim`
@@ -90,9 +91,7 @@ export async function escritoPorIntegrante(tx: Tx, r: DoRegistro): Promise<boole
     return (await tx`select 1 from documento where id = ${r.id} and metadados->>'competencia_origem' = 'modelo'`).length > 0
   }
   const [t] = await tx`
-    select origem not in ('obrigacao', 'trilha', 'core') or concluida_por_tipo is not distinct from 'integrante'
-      or (${'servico' in r.valores} and exists (select 1 from evento where resultado_ref = ${r.id} and ferramenta = 'tarefa.atualizar' and argumentos_resumo ? 'titulo')) as sim
-    from tarefa where id = ${r.id}`
+    select origem not in ('obrigacao', 'trilha', 'core') or concluida_por_tipo is not distinct from 'integrante' as sim from tarefa where id = ${r.id}`
   return !t || Boolean(t.sim)
 }
 
@@ -105,7 +104,12 @@ export async function ehContato(tx: Tx, pessoa_id: string | null, cliente_id: st
 export async function aindaDizOMesmo(tx: Tx, p: { categoria: unknown; registro: DoRegistro; cliente_id: string | null }): Promise<boolean> {
   const categoria = CategoriaEnvio.safeParse(p.categoria)
   if (!categoria.success) return false
-  const { id, fonte, valores } = p.registro
+  const { id, fonte, valores, guia } = p.registro
+  if (fonte === 'guia_aprovada') {
+    if (categoria.data !== 'guia_emitida' || !guia || !p.cliente_id) return false
+    const antes = { valores: valores as GuiaLida['valores'], guia }
+    return !guiaMudou(antes, await lerGuia(tx, { documento_id: id, cliente_id: p.cliente_id, tributo: antes.valores.tributo, competencia: antes.valores.competencia.split('/').reverse().join('-') }))
+  }
   try {
     const lido = await lerDoRegistro(tx, { categoria: categoria.data, id, cliente_id: p.cliente_id, variaveis: Object.keys(valores), fonte })
     const nomes = Object.keys(valores)
@@ -116,7 +120,7 @@ export async function aindaDizOMesmo(tx: Tx, p: { categoria: unknown; registro: 
   }
 }
 
-const SEM_REGISTRO = 'Mensagem com dado do cliente só sai sozinha com o registro de onde ele veio. Confira e responda.'
+export const SEM_REGISTRO = 'Mensagem com dado do cliente só sai sozinha com o registro de onde ele veio. Confira e responda.'
 /**
  * Por que a mensagem do integrante, numa categoria com dado do cliente, não pode sair sem uma pessoa; ou
  * nulo. A mesma conta ao pedir (vira cartão), na porta dos procedimentos e na hora de sair (não sai).
@@ -124,7 +128,9 @@ const SEM_REGISTRO = 'Mensagem com dado do cliente só sai sozinha com o registr
  */
 export async function pedePessoa(tx: Tx, m: { registro?: DoRegistro | null; corpo?: string; documento_ids: readonly string[]; pessoa_id: string | null; cliente_id: string | null }): Promise<{ codigo: string; mensagem: string } | null> {
   const r = m.registro
-  if (!r) return { codigo: 'DADO_MUDOU', mensagem: SEM_REGISTRO }
+  if (!r || r.fonte === 'guia_aprovada') return { codigo: 'DADO_MUDOU', mensagem: SEM_REGISTRO }
+  // O título da tarefa é texto interno ("Refazer o DAS que erramos"), venha de onde vier: o catálogo ainda não tem o nome do serviço escrito para o cliente.
+  if ('servico' in r.valores) return { codigo: 'TITULO_INTERNO', mensagem: 'O título da tarefa é escrito para a equipe: só uma pessoa o manda ao cliente.' }
   if (m.corpo !== undefined && Object.values(r.valores).some((v) => !m.corpo!.includes(v))) return { codigo: 'DADO_MUDOU', mensagem: SEM_REGISTRO }
   if (await escritoPorIntegrante(tx, r)) return { codigo: 'DADO_DE_INTEGRANTE', mensagem: 'Um integrante mexeu no registro de onde veio o dado desta mensagem: só uma pessoa a envia.' }
   // O anexo também é escolha do integrante: sozinho, só o próprio documento do registro, e se o cliente já pode vê-lo.

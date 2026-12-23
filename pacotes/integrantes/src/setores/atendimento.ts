@@ -3,7 +3,7 @@ import { definirContrato, type Tx } from '@heild/processos'
 import { respostaAindaVale } from '../base-perguntas.ts'
 import { procedimentoDeEscolha, type Escolha, type Lido, type OpcoesEscolha } from '../escolha.ts'
 import { resolverCom } from '../metas.ts'
-import { MAXIMO_DA_TRAVA, MESES, normalizar, NUMERO_OU_DATA } from '../texto-com-dado.ts'
+import { DATA_SEM_DIA, MAXIMO_DA_TRAVA, MESES, normalizar, NUMERO_OU_DATA } from '../texto-com-dado.ts'
 
 /**
  * Gestão e Atendimento. GES-FAQ-RESPONDER: a mensagem do cliente é ligada a uma pergunta
@@ -68,8 +68,7 @@ const RESPOSTA_COM_DADO = [
   /\b(sua|seu|suas|seus|tua|teu)\b[^.!?]*\b(esta|estao|foi|foram|ficou|ficaram|consta|constam|continua|continuam|segue|seguem|encontra-se)\b|\b[ao]s? (?:[a-z-]+\s+){1,6}(esta|estao|foi|foram|ficou|ficaram|consta|constam)\b(?! n[ao]s?\b)|\b(voce|vc|voces|vcs|o senhor|a senhora) (ja |nao |ainda )*(esta|estao|tem|possui|deve|devem)\b/,
   /\b(ir)?regular(es|izad[oa]s?)?\b|(?<!\bfor(em)? )\b(quitad|liberad|aprovad|emitid|vencid|cancelad|suspens|baixad)[oa]s?\b/,
   /\be mei[oa]\b/,
-  // Data sem dia: festa, feriado e o tempo que falta.
-  /\b(carnaval|pascoa|natal|reveillon|ano novo|feriad\w*|festas?|recesso|ferias)\b|\b(horas?|minutos?|instantes?|em breve)\b|\b(bi|tri|quadri|se)mestr\w*/,
+  DATA_SEM_DIA,
   // A situação de alguém, dita sem "sua" nem "você".
   /\bconst(a|am|ando|ou|aram)\b|\batras|\btudo (certo|ok|em ordem|resolvido|regularizado|pronto)\b|\bdeu\b|\brestric|\bisen[tc]|\bimun(e|es|idade)\b|\boptante|\benquadrad|\brestitui[cd]|\breembols|\b(a|para) receber\b|\bbloquead/,
   /\b(voce|vc|voces|vcs|o senhor|a senhora) (ja |nao |ainda )*(e|eh|sao|era|eram|foi|foram|ficou|ficaram)\b/,
@@ -95,7 +94,9 @@ const PEDE_MAIS = [
   // Outro assunto na mesma frase: "as notas e o alvará". Em "qual é o jeito", o "e" é o verbo.
   /(?<!\b(qual|quais|que|q|quem|como|onde) )\be (o|a|os|as|meu|minha|meus|minhas)\b/,
   // Também sem artigo ("notas e boleto"), com "mais" ou "também". "É" escrito sem acento segue sendo o verbo; dois verbos ("emitir e enviar") são uma coisa só.
-  /\bmais (o|a|os|as)\b|\btambem\b/,
+  /\bmais (o|a|os|as)\b|\btambem\b|&|\b(bem|assim) como\b|\balem d[aeo]s?\b/,
+  // Lista sem "e": "as notas, a certidão". O que vem com preposição ("as notas, pelo app") ainda é a mesma pergunta.
+  /\b(como|onde|que|q|qual)\b[^.!?;\n]*,\s*(?!(por|pelo|pela|no|na|em|de|do|da|para|pra|pro|se|que|quando|via|com|sem)\b)[a-z]/,
   /(?<!\b(qual|quais|que|q|quem|como|onde) )\be (?!(o|a|os|as|necessari[oa]s?|precis[oa]|possivel|feit[oa]|que|quem|como|onde|depois)\b)(?![a-z]+[aei]r\b)[a-z]{3,}/,
   // O documento ou o pedido dela, não o assunto em geral.
   /\b(meu|minha|meus|minhas) ([a-z]+ ){0,2}(certid|cnd|alvara|processo|pedido|protocolo|contrato|licenc|inscric|cnpj|cadastro|restitu|declarac|balanc|abertura|alterac|caso|empresa|situac|solicitac|registro|requeriment)/,
@@ -116,7 +117,8 @@ function umaPerguntaSo(t: string) {
  */
 export const perguntaDeProcesso = (texto: string) => {
   const t = normalizar(texto)
-  return !pedeDadoDoCliente(texto) && umaPerguntaSo(t) && ![...PEDE_MAIS, ...OUTRA_LINGUA].some((r) => r.test(t)) && !OUTRA_LINGUA[0]!.test(texto)
+  const pergunta = t.replace(CORTESIA, ' ')
+  return !pedeDadoDoCliente(texto) && umaPerguntaSo(t) && !PEDE_MAIS.some((r) => r.test(pergunta)) && !OUTRA_LINGUA.some((r) => r.test(t)) && !OUTRA_LINGUA[0]!.test(texto)
 }
 
 /** As candidatas por sobreposição de palavras (código), as quatro melhores, mais "nenhuma". */
@@ -218,6 +220,6 @@ export const gesFaqV3 = procedimentoDeEscolha({
     categoria: 'resposta_factual',
     // O texto lido tem até 2.000 letras: numa mensagem maior, o resto não foi conferido.
     cartao_se: (e, l) => l.trecho.length >= 2000 || !perguntaDeProcesso(l.trecho) || respostaPedePessoa((l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? ''),
-    mensagem_ao_cliente: (e, l) => (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? '',
+    mensagem_ao_cliente: (_e, _l, extras) => extras.resposta ?? '',
   },
 })

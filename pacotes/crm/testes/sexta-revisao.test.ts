@@ -206,8 +206,10 @@ describe('3. a regra do dado vale para os avisos', () => {
     expect(await fala(c, cv.id, guia, { valores: { tributo: 'CSLL', competencia: '09/2026', valor: 'R$ 8.700,00' } })).toMatchObject({ enviada: false })
     expect(await fala(c, cv.id, await guiaLiberada(m, sql, c, { ...DARF, codigo_receita: undefined }))).toMatchObject({ enviada: false })
     expect(await entregasDe(sql, c.esc)).toHaveLength(0)
-    // Aprovado por uma pessoa, segue o cartão.
-    expect(await fala(c, cv.id, null, { modo: 'cartao' })).toMatchObject({ enviada: true })
+    // Aprovado por uma pessoa, também: o valor é lido de novo.
+    expect(await fala(c, cv.id, null, { modo: 'cartao' })).toMatchObject({ enviada: false })
+    expect(await fala(c, cv.id, guia, { modo: 'cartao', valores: { tributo: 'IRPJ', competencia: '09/2026', valor: 'R$ 1,00' } })).toMatchObject({ enviada: false })
+    expect(await fala(c, cv.id, guia, { modo: 'cartao' })).toMatchObject({ enviada: true })
     expect(await fala(c, cv.id, guia)).toMatchObject({ enviada: true })
     await drenar(m, c.esc, c.id)
     expect(enviadas(de)).toHaveLength(2)
@@ -320,7 +322,7 @@ describe('5 e 6. de qual cliente é o arquivo', () => {
 })
 
 describe('7 e 8. quem escreveu o registro, e o título da tarefa', () => {
-  const FEITO = { categoria: 'tarefa_concluida', textos: ['{servico}: {situacao}.'] }
+  const FEITO = { categoria: 'tarefa_concluida', textos: ['O serviço que você pediu: {situacao}.'] }
   const feita = { status: 'concluida', concluida_em: new Date(), concluida_por_tipo: 'usuario' }
   it('a competência escolhida pelo modelo de IA pede cartão; a da regra ou da pessoa, não', async () => {
     const { c, cv, de, mod } = await pronto({ categoria: 'resposta_documento', textos: ['Recebemos {documento} de {competencia}.'] })

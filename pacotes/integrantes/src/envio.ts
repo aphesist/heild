@@ -69,7 +69,7 @@ export const respondeComDado = (categoria: unknown) => CategoriaEnvio.safeParse(
 export function modeloPedePessoa(categoria: CategoriaEnvio, m: { textos: readonly string[]; variaveis: readonly string[] }): { codigo: 'MODELO_COM_VARIAVEL_LIVRE' | 'MODELO_COM_NUMERO'; motivo: string } | null {
   const livres = variaveisLivres(categoria, m.variaveis)
   if (livres.length) return { codigo: 'MODELO_COM_VARIAVEL_LIVRE', motivo: `{${livres.join('}, {')}} seria escrita pelo integrante` }
-  if (respondeComDado(categoria) && m.textos.some(textoTemNumeroOuData)) return { codigo: 'MODELO_COM_NUMERO', motivo: 'o texto fixo diz número, data ou valor, que nenhum registro confere' }
+  if (respondeComDado(categoria) && m.textos.some(textoTemNumeroOuData)) return { codigo: 'MODELO_COM_NUMERO', motivo: 'o texto fixo diz número, data, valor ou atraso, que nenhum registro confere' }
   return null
 }
 

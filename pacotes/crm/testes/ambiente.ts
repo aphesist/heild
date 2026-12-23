@@ -19,7 +19,7 @@ export { documento, esperar, fornecedorSimulado, pessoa, semear, sqlAdmin, type 
 /** Ritmo de teste: sem digitação, intervalo nem hora de aviso, salvo onde o teste mede o ritmo. */
 export const RITMO_ZERO: Partial<ConfigCrm> = { digitando: { ms_por_letra: 0, minimo_ms: 0, maximo_ms: 0 }, intervalo_iniciadas_s: [0, 0], juntar_mensagens_s: 1, avisos: { inicio: '00:00', fim: '24:00', dias: [0, 1, 2, 3, 4, 5, 6] } }
 
-export async function montar(o: { workers?: boolean; config?: Partial<ConfigCrm>; responder?: (f: ReturnType<typeof fornecedorSimulado>) => void; transcrever?: (a: { bytes: Uint8Array; mime: string }) => Promise<string> } = {}) {
+export async function montar(o: { workers?: boolean; /** Com os workers no ar, a fila de saída só anda por `drenar`. */ saida_parada?: boolean; config?: Partial<ConfigCrm>; responder?: (f: ReturnType<typeof fornecedorSimulado>) => void; transcrever?: (a: { bytes: Uint8Array; mime: string }) => Promise<string> } = {}) {
   const raiz = await mkdtemp(path.join(tmpdir(), 'heild-crm-'))
   const sim = new Simulador()
   const relogio = { agora: null as Date | null }
@@ -27,7 +27,7 @@ export async function montar(o: { workers?: boolean; config?: Partial<ConfigCrm>
   const crm = extensaoCrm({
     adaptadores: [...adaptadoresPadrao({ NODE_ENV: 'development' }).filter((a) => a.conector !== 'email_local'), adaptadorEmailLocal(path.join(raiz, 'email'))],
     segredos: segredosDoAmbiente(segredos), armazem: armazemLocal(path.join(raiz, 'arquivos')), buscar: sim.buscar, hosts_internos: ['wa-gateway:3000'], resolver: async () => ['172.20.0.5'], transcrever: o.transcrever,
-    agora: () => relogio.agora ?? new Date(), config: { ...RITMO_ZERO, ...o.config }, laco: { mensagens_ms: 50, tempos_ms: 300, canais_ms: 300 },
+    agora: () => relogio.agora ?? new Date(), config: { ...RITMO_ZERO, ...o.config }, laco: { mensagens_ms: o.saida_parada ? 3_600_000 : 50, tempos_ms: 300, canais_ms: 300 },
   })
   const fornecedor = fornecedorSimulado()
   o.responder?.(fornecedor)

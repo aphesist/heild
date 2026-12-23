@@ -213,7 +213,7 @@ describe('cartão do CRM', () => {
 })
 
 describe('de onde veio o dado, pelos eventos de verdade', () => {
-  it('a tarefa que o integrante concluiu, ou cujo título alguém mudou, não vira aviso sozinha', async () => {
+  it('a tarefa que o integrante concluiu, não vira aviso sozinha; o título, de quem quer que seja, também não', async () => {
     const tarefas = (await adm`select id, cliente_id, titulo from tarefa where escritorio_id = ${ESC} and origem = 'obrigacao' and setor_id = 'fiscal' and status = 'em_andamento' and cliente_id is not null and arquivado_em is null order by id limit 1`) as unknown as { id: string; cliente_id: string; titulo: string }[]
     const { cliente_id } = tarefas[0]!
     const novas = ['avs-pessoa', 'avs-integrante', 'avs-titulo']
@@ -226,8 +226,12 @@ describe('de onde veio o dado, pelos eventos de verdade', () => {
     await aceitarRisco()
     const [configuracao_antes] = await adm`select configuracao from escritorio where id = ${ESC}`
     try {
-      const mod = await ferramenta(app, admin, 'modelo_mensagem.salvar', { setor: 'gestao_atendimento', nome: 'Serviço concluído', textos: ['{servico}: {situacao}.'], categoria: 'tarefa_concluida' })
-      expect(mod.status, JSON.stringify(mod.corpo)).toBe(200)
+      const salvar = async (texto: string) => {
+        const r = await ferramenta(app, admin, 'modelo_mensagem.salvar', { setor: 'gestao_atendimento', nome: 'Serviço concluído', textos: [texto], categoria: 'tarefa_concluida' })
+        expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+        return String(r.corpo.dados.modelo_id)
+      }
+      const [sem_titulo, com_titulo] = [await salvar('O serviço que você pediu: {situacao}.'), await salvar('{servico}: {situacao}.')]
       expect((await ferramenta(app, admin, 'envio_cliente.definir_pilotos', { cliente_ids: [cliente_id] })).status).toBe(200)
       expect((await ferramenta(app, admin, 'envio_cliente.configurar', { categoria: 'tarefa_concluida', modo: 'automatico' })).status).toBe(200)
       const mudou = await ferramenta(app, admin, 'tarefa.atualizar', { tarefa_id: 'avs-titulo', campos: { titulo: 'Refazer PGDAS que erramos' } })
@@ -238,10 +242,10 @@ describe('de onde veio o dado, pelos eventos de verdade', () => {
       }
       // Só o evento conta quem agiu: a coluna, aqui, diz que foi uma pessoa.
       await adm`update tarefa set concluida_por_tipo = 'usuario' where escritorio_id = ${ESC} and id = 'avs-integrante'`
-      const enviar = async (registro_id: string) => (await ferramenta(app, admin, 'mensagem.enviar_modelo', { conversa_id: 'zz-cv-avs', modelo_id: mod.corpo.dados.modelo_id, registro_id }, { integrante: 'i-atendimento' })).corpo.resultado
+      const enviar = async (registro_id: string, modelo_id = sem_titulo) => (await ferramenta(app, admin, 'mensagem.enviar_modelo', { conversa_id: 'zz-cv-avs', modelo_id, registro_id }, { integrante: 'i-atendimento' })).corpo.resultado
       expect(await enviar('avs-pessoa')).toBe('ok')
       expect(await enviar('avs-integrante')).toBe('aguardando_aprovacao')
-      expect(await enviar('avs-titulo')).toBe('aguardando_aprovacao')
+      for (const id of ['avs-pessoa', 'avs-titulo']) expect(await enviar(id, com_titulo), id).toBe('aguardando_aprovacao')
     } finally {
       await adm`update escritorio set configuracao = ${configuracao_antes!.configuracao === null ? null : adm.json(configuracao_antes!.configuracao)} where id = ${ESC}`
     }
@@ -290,6 +294,23 @@ describe('sigilo: o que cada conta recebe do CRM', () => {
     // À pessoa da própria empresa, a conversa vai sem o resumo e sem o rascunho; a mensagem, só pela ferramenta do app dela.
     const dela = await sincronizar(await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' }))
     expect(JSON.stringify(dela)).not.toContain(SEGREDO)
+  })
+  it('religada a outro cliente, a conta dele não recebe o resumo, o assunto nem os avisos da conversa de origem', async () => {
+    const DO_C1 = ['Distrato do sócio Bruno', 'Bruno saiu devendo ao caixa', 'Combinar por fora com o Bruno']
+    const [p] = await adm`select id from pessoa where escritorio_id = ${ESC} and nome = 'Contato do DP'`
+    await adm`insert into conversa (escritorio_id, id, canal_id, setor_id, status, assunto, identidade_id, pessoa_id, cliente_id, canal_resposta_atual, ultima_mensagem_em, resumo, extras) values (${ESC}, 'zz-cv-origem', 'canal-api', 'gestao_atendimento', 'em_atendimento', ${DO_C1[0]!}, 'ident-sig', ${p!.id}, 'c1', 'whatsapp', now(), ${DO_C1[1]!}, ${adm.json({ rascunho: { texto: DO_C1[2] } })})`
+    const t = await ferramenta(app, admin, 'conversa.transferir', { conversa_ids: ['zz-cv-origem'], setor: 'fiscal', usuario_id: 'u7', motivo: DO_C1[2] })
+    expect(t.status, JSON.stringify(t.corpo)).toBe(200)
+    const nova = String((await adm`select id from conversa where escritorio_id = ${ESC} and conversa_anterior_id = 'zz-cv-origem'`)[0]!.id)
+    const avisos = await adm`select id from notificacao where escritorio_id = ${ESC} and acao::text like ${`%${nova}%`}`
+    expect(avisos.length).toBeGreaterThan(0)
+    const r = await ferramenta(app, admin, 'conversa.ligar_cliente', { conversa_id: nova, cliente_id: 'c2' })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect((await adm`select cliente_id from conversa where escritorio_id = ${ESC} and id = any(${['zz-cv-origem', nova]})`).map((x) => x.cliente_id)).toEqual(['c2', 'c2'])
+    const f = await sincronizar(cliente)
+    // As conversas chegam a ela; o que a equipe escreveu nelas, não.
+    expect(f.tabelas.conversa!.map((x) => x.id)).toEqual(expect.arrayContaining(['zz-cv-origem', nova]))
+    for (const x of [...DO_C1, ...avisos.map((a) => String(a.id))]) expect(JSON.stringify(f), x).not.toContain(x)
   })
   it('as tabelas do CRM só saem pelas ferramentas dele', async () => {
     const f = await sincronizar(admin)

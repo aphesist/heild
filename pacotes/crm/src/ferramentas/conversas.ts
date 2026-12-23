@@ -480,7 +480,11 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         await evento({ ...daConversa(c, 'ligar_cliente', `Conversa ligada ao cliente ${cl.nome}`, { de: c.cliente_id, para: e.cliente_id, contato, documentos_a_confirmar: soltos.map((x) => x.id) }), cliente_id: e.cliente_id })
         // Quem ligou errado cadastrou a pessoa no cliente errado: ela segue recebendo o que é dele até alguém a tirar.
         const segue = anterior ? (await tx`select 1 from contato_cliente where pessoa_id = ${c.pessoa_id} and cliente_id = ${anterior} and arquivado_em is null`).length > 0 : false
-        return { conversa_id: c.id, cliente_id: e.cliente_id, contato_cadastrado: contato, segue_contato_do_anterior: segue ? anterior : null, documentos_a_confirmar: soltos.map((x) => String(x.id)), documentos_de_outro_cliente: outros.map((x) => String(x.id)) }
+        // As outras conversas dela com o cliente anterior seguem dele, e o que está na fila delas ainda sai: quem religou decide.
+        const fila = anterior ? await tx`
+          select e.mensagem_id, e.conversa_id, e.sair_em from entrega_mensagem e join conversa v on v.id = e.conversa_id
+          where e.estado = 'na_fila' and v.pessoa_id = ${c.pessoa_id} and v.cliente_id = ${anterior} order by e.sair_em, e.mensagem_id limit 50` : []
+        return { conversa_id: c.id, cliente_id: e.cliente_id, contato_cadastrado: contato, segue_contato_do_anterior: segue ? anterior : null, fila_do_anterior: fila.map((x) => ({ mensagem_id: String(x.mensagem_id), conversa_id: String(x.conversa_id), sair_em: new Date(x.sair_em).toISOString() })), documentos_a_confirmar: soltos.map((x) => String(x.id)), documentos_de_outro_cliente: outros.map((x) => String(x.id)) }
       },
     }),
     ferramentaCrm(d, {
@@ -565,24 +569,29 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
     }),
     ferramentaCrm(d, {
       nome: 'conversa.tirar_contato',
-      descricao: 'Tira uma pessoa da lista de contatos do cliente desta conversa. As conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação, e o que ela mandar não entra mais como sendo dele. Os documentos que já entraram no cliente por ela voltam numa lista, para conferir.',
+      descricao: 'Tira uma pessoa da lista de contatos do cliente desta conversa, ou de outro cliente (`cliente_id`), como o anterior de uma conversa religada. As conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação, e o que ela mandar não entra mais como sendo dele. Os documentos que já entraram no cliente por ela voltam numa lista, para conferir.',
       meta: { nivel: 'executar' },
-      entrada: z.object({ conversa_id: Id, pessoa_id: Id.optional() }),
+      entrada: z.object({ conversa_id: Id, pessoa_id: Id.optional(), cliente_id: Id.optional() }),
       carregar: umaConversa,
       conferir: (ctx) => void pessoaDe(ctx, 'conversa.tirar_contato'),
-      executar: async ({ tx, e, s: c, evento }) => {
-        if (!c.cliente_id) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'A conversa não está ligada a um cliente.', 'conversa_id')
+      executar: async ({ tx, ctx, e, s: c, evento }) => {
+        const cliente_id = e.cliente_id ?? c.cliente_id
+        if (e.cliente_id) {
+          const dec = autorizarFerramenta(ctx, { nome: 'conversa.tirar_contato', modulo: 'crm', nivel: 'executar', setor: 'alvo' }, { setor_id: c.setor_id, cliente_id })
+          if (!dec.permitido) throw new ErroPermissao('conversa.tirar_contato', dec.motivo)
+        }
+        if (!cliente_id) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'A conversa não está ligada a um cliente.', 'conversa_id')
         const pessoa_id = e.pessoa_id ?? c.pessoa_id
-        const [k] = await tx`update contato_cliente set arquivado_em = now() where pessoa_id = ${pessoa_id} and cliente_id = ${c.cliente_id} and arquivado_em is null returning pessoa_id`
-        if (!k) throw new ErroRegra('NAO_E_CONTATO', 'Esta pessoa não é contato do cliente da conversa.', 'pessoa_id')
+        const [k] = await tx`update contato_cliente set arquivado_em = now() where pessoa_id = ${pessoa_id} and cliente_id = ${cliente_id} and arquivado_em is null returning pessoa_id`
+        if (!k) throw new ErroRegra('NAO_E_CONTATO', 'Esta pessoa não é contato deste cliente.', 'pessoa_id')
         const [p] = await tx`update pessoa p set tipo = case when tipo = 'cliente' and not exists (select 1 from contato_cliente o where o.pessoa_id = p.id and o.arquivado_em is null) then 'terceiro' else tipo end where id = ${pessoa_id} returning nome`
         // Também as resolvidas: podem ter mensagem na fila, e reabrem se a pessoa escrever logo.
-        const l = await tx`update conversa set cliente_inferido = true where pessoa_id = ${pessoa_id} and cliente_id = ${c.cliente_id} returning id`
+        const l = await tx`update conversa set cliente_inferido = true where pessoa_id = ${pessoa_id} and cliente_id = ${cliente_id} returning id`
         // O que já entrou por ela não muda sozinho: pode ser mesmo dele. Quem tirou o contato confere.
-        const docs = await tx`select x.id from documento x join mensagem m on m.id = x.mensagem_id where x.cliente_id = ${c.cliente_id} and x.arquivado_em is null and m.autor_id = ${pessoa_id} and m.direcao = 'entrada' order by x.criado_em desc limit 200`
+        const docs = await tx`select x.id from documento x join mensagem m on m.id = x.mensagem_id where x.cliente_id = ${cliente_id} and x.arquivado_em is null and m.autor_id = ${pessoa_id} and m.direcao = 'entrada' order by x.criado_em desc limit 200`
         const conferir = docs.map((x) => String(x.id))
-        await evento(daConversa(c, 'tirar_contato', `${p!.nome} deixou de ser contato do cliente${conferir.length ? `. Conferir ${conferir.length} documento(s) que entraram por ela` : ''}`, { pessoa_id, conversas: l.map((x) => x.id), documentos_a_conferir: conferir }))
-        return { conversa_id: c.id, pessoa_id, cliente_id: c.cliente_id, conversas_a_confirmar: l.map((x) => String(x.id)), documentos_a_conferir: conferir }
+        await evento({ ...daConversa(c, 'tirar_contato', `${p!.nome} deixou de ser contato do cliente${conferir.length ? `. Conferir ${conferir.length} documento(s) que entraram por ela` : ''}`, { pessoa_id, conversas: l.map((x) => x.id), documentos_a_conferir: conferir }), cliente_id })
+        return { conversa_id: c.id, pessoa_id, cliente_id, conversas_a_confirmar: l.map((x) => String(x.id)), documentos_a_conferir: conferir }
       },
     }),
     ferramentaCrm(d, {

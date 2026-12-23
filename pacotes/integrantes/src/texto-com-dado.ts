@@ -20,14 +20,19 @@ export const NUMERO_OU_DATA = [
   /\b(mes|ano) (que vem|passad[oa]|seguinte|atual|corrente)\b|\b(proxim|segui?nte)\w*\b|\b(fim|final|inicio|comeco|meio|meados|virada) d[oea]s? (mes|ano)\b|\b(todo|cada|este|esse|neste|nesse|deste|desse) (mes|ano)\b/,
 ]
 
+/** Data sem dia: festa, feriado e o tempo que falta. */
+export const DATA_SEM_DIA = /\b(carnaval|pascoa|natal|reveillon|ano novo|feriad\w*|festas?|recesso|ferias|vesperas?)\b|\b(horas?|minutos?|instantes?|em breve)\b|\b(bi|tri|quadri|se)mestr\w*/
+/** O que afirma dívida ou atraso. "Pendente" fica de fora: é como se pede o documento que falta. */
+const COBRANCA = /\b(vencid[oa]s?|multas?|juros|atrasad[oa]s?|em atraso|dividas?|debitos?|devendo|inadimplen\w*)\b/
+
 /**
- * O texto fixo de um modelo diz número, data ou dinheiro? "A sua guia vence dia 20" afirma o que nenhum
+ * O texto fixo de um modelo diz número, data, dinheiro ou atraso? "A sua guia vence dia 20" afirma o que nenhum
  * registro confere. As variáveis não contam (quem as preenche é o sistema), nem o "bom dia".
  */
 export function textoTemNumeroOuData(texto: string): boolean {
   const t = texto.replace(/\{[^{}]*\}/g, ' ')
   const n = normalizar(t).replace(/\bbom dia\b/g, ' ')
-  return /\p{N}/u.test(t) || NUMERO_OU_DATA.some((r) => r.test(n))
+  return /\p{N}/u.test(t) || [...NUMERO_OU_DATA, DATA_SEM_DIA, COBRANCA].some((r) => r.test(n))
 }
 
 /**
