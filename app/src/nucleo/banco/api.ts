@@ -396,13 +396,24 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     return r
   }
 
+  /**
+   * A foto é de quando foi pedida, e o histórico ainda leva um tempo para vir. O que chegou nesse meio
+   * (o cartão novo, a resposta de uma escrita) está na tela e sai com a troca: a versão volta para a da
+   * foto e o delta traz de novo. Chamada logo antes de devolver a foto: quem pediu troca antes do delta sair.
+   */
+  const retomarDaFoto = (escritorio: Id, versao: number) => {
+    versoes.set(escritorio, versao)
+    pedirDelta(escritorio)
+  }
+
   /** `limpo`: quem lê mudou, ou o acesso dela; nem o histórico que estava no cache continua. */
   const sincronizar = async (escritorio: Id, limpo = false): Promise<Fotografia | null> => {
     const r = await chamar('GET', '/v1/sincronizar?classes=1,2', undefined, await cabecalhosDe(escritorio, atorLeitor()))
     if (r.status !== 200) throw new ErroAdaptador('api', `Não leu o escritório ${escritorio} (${r.status}): ${String(r.json?.mensagem ?? '')}`)
     const tabelas = (r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>
     if (!tabelas.escritorio?.length) return null
-    versoes.set(escritorio, Number(r.json.versao ?? 0))
+    const versaoDaFoto = Number(r.json.versao ?? 0)
+    versoes.set(escritorio, versaoDaFoto)
     leitorSincronizado = chaveDoLeitor()
     esquecerPendencias()
     // Classe 3: o que já estava no cache fica (é histórico consultado), mais a página mais recente.
@@ -414,6 +425,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       tabelas[t] = [...porId.values()].sort((a, b) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id))
     }
     garantirFluxo(escritorio)
+    retomarDaFoto(escritorio, versaoDaFoto)
     return paraFotografia(tabelas)
   }
 
@@ -437,7 +449,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           return
         }
         const removidas = await reconhecer((r.json.removidas ?? []) as { tabela: string; marca: string; versao: number }[])
-        versoes.set(escritorio, Math.max(desde, Number(r.json.versao ?? desde)))
+        // Se a versão mudou no caminho, uma foto entrou: quem conta dali em diante é o delta dela.
+        if (versoes.get(escritorio) === desde) versoes.set(escritorio, Math.max(desde, Number(r.json.versao ?? desde)))
         const tabelas = (r.json.tabelas ?? {}) as Record<string, Registro[]>
         aplicar(
           escritorio,
@@ -558,6 +571,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       versoes.set(escritorioId, Number(r.json.versao ?? 0))
       // O servidor devolve as classes 1 e 2 do escritório semeado; a classe 3 começa da página mais recente (o cache antigo não vale mais).
       const tabelas = { ...((r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>), ...(await aquecer(escritorioId)) }
+      retomarDaFoto(escritorioId, Number(r.json.versao ?? 0))
       return paraFotografia(tabelas)
     },
 

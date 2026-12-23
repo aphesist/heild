@@ -133,8 +133,10 @@ let pagina = null
     values (${ESC}, ${daTarefa}, 'aprovacao.decidir', ${sql.json({ Competência: '10/2026' })}, 'Usar a competência no lançamento', 'integrante', 'i-fiscal', ${['u1']}, 'pendente', ${sql.json({ setor: 'fiscal', integrante: 'Fiscal', tarefa_id: tf.id })})`
   const ficha = await ctx.newPage()
   ficha.setDefaultTimeout(12000)
-  const pedidos = []
-  ficha.on('request', (r) => /\/v1\/ferramentas\/(cartao\.atualizar|aprovacao\.decidir)$/.test(r.url()) && pedidos.push({ nome: r.url().split('/').at(-1), entrada: r.postDataJSON() }))
+  // A fila de escrita é do navegador, não da aba: a outra aba pode mandar por esta, e as duas a mesma chave.
+  const pedidos = new Map()
+  const anotar = (r) => /\/v1\/ferramentas\/(cartao\.atualizar|aprovacao\.decidir)$/.test(r.url()) && r.postDataJSON().cartao_id === daTarefa && pedidos.set(r.headers()['idempotency-key'], r.url().split('/').at(-1))
+  ctx.on('request', anotar)
   // A sessão mora no sessionStorage da aba: a nova começa com a mesma conta.
   await ficha.addInitScript((g) => Object.entries(g).forEach(([k, v]) => sessionStorage.setItem(k, v)), await p.evaluate(() => ({ ...sessionStorage })))
   await ficha.goto(`${base}#/painel/fiscal?tarefa=${tf.id}`)
@@ -147,7 +149,8 @@ let pagina = null
   await naFicha.getByRole('button', { name: 'Aprovar com a correção' }).click()
   const cFicha = await ate(() => cartao(daTarefa), (c) => c.status !== 'pendente')
   ok(cFicha.status === 'editado_e_aprovado' && cFicha.decidido_por === 'u1' && cFicha.extras.argumentos_editados?.Competência === '11/2026', 'na tarefa, aprovar com a correção guarda a edição junto da decisão')
-  ok(cFicha.argumentos.Competência === '10/2026' && pedidos.length === 1 && pedidos[0].nome === 'aprovacao.decidir', `o pedido original fica e foi uma chamada só (${pedidos.map((x) => x.nome).join(', ')})`)
+  ok(cFicha.argumentos.Competência === '10/2026' && [...pedidos.values()].join() === 'aprovacao.decidir', `o pedido original fica e foi uma chamada só (${[...pedidos.values()].join(', ')})`)
+  ctx.off('request', anotar)
   await ficha.close()
 
   /* ---------- 2. O registro mudou (409) ---------- */
@@ -390,7 +393,8 @@ let pagina = null
 
   /* ---------- 7c. A recusa do servidor chega à pessoa, em palavras dela ---------- */
   const recusar = async (codigo, mensagem) => {
-    await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+    // Só as duas escritas do cancelar: o motor simulado também grava por conta própria, e não é dele que se fala.
+    await p.route(/\/v1\/ferramentas\/(convite\.excluir|usuario\.atualizar)$/, async (rota) => {
       if (rota.request().method() !== 'POST' || !rota.request().headers()['idempotency-key']) return rota.continue()
       const origem = rota.request().headers().origin
       await rota.fulfill({ status: 422, headers: { 'access-control-allow-origin': origem, 'content-type': 'application/json' }, body: JSON.stringify({ resultado: 'erro', codigo, campo: null, mensagem, acao_sugerida: null }) })
@@ -410,6 +414,33 @@ let pagina = null
   const provocadas = erros.filter((e) => /Este convite não pode sair|convite\.situacao/.test(e))
   ok(provocadas.length === 2, 'o texto técnico das duas recusas fica no console')
   for (const e of provocadas) erros.splice(erros.indexOf(e), 1)
+
+  /* ---------- 7d. O que chega durante uma leitura completa não some quando ela termina ---------- */
+  // A recusa relê o escritório: a foto vem, e o histórico (evento.listar) fica preso enquanto nasce um cartão.
+  let soltarLeitura
+  const presa = new Promise((r) => (soltarLeitura = r))
+  let naEspera = 0
+  await espera(6500)
+  await p.route(/\/v1\/ferramentas\/evento\.listar$/, async (rota) => {
+    naEspera++
+    await presa
+    await rota.continue().catch(() => {})
+  })
+  await p.route(/\/v1\/ferramentas\/(convite\.excluir|usuario\.atualizar)$/, (rota) =>
+    rota.fulfill({ status: 422, headers: { 'access-control-allow-origin': rota.request().headers().origin, 'content-type': 'application/json' }, body: JSON.stringify({ resultado: 'erro', codigo: 'REGRA_DE_NEGOCIO', campo: null, mensagem: 'Este convite não pode sair.', acao_sugerida: null }) }),
+  )
+  await cancelar()
+  await ate(async () => naEspera, (n) => n > 0, 8000)
+  const noMeio = await mensagem(`Chegou no meio da leitura (${vez}).`)
+  await abrirCentral()
+  const apareceu = await visivel(naCentral(noMeio))
+  soltarLeitura()
+  await visivel(p.getByText(/^Não foi gravado:/).first(), 8000)
+  await espera(2500)
+  ok(naEspera > 0 && apareceu && (await naCentral(noMeio).count()) === 1, 'o cartão que chega durante uma leitura completa continua na central')
+  await p.unrouteAll({ behavior: 'ignoreErrors' })
+  await p.keyboard.press('Escape')
+  for (const e of erros.filter((x) => /Este convite não pode sair/.test(x))) erros.splice(erros.indexOf(e), 1)
   await p.goto(`${base}#/timesheet/meu`)
   await visivel(p.getByRole('button', { name: 'Pausar' }), 10000)
 
