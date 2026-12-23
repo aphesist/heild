@@ -32,6 +32,16 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             app/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: trabalhadores/documentos/requirements.txt
+      - name: Leitor de documentos (OCR em português e bibliotecas do Python)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-por
+          pip install -r trabalhadores/documentos/requirements.txt
       - name: Dependências
         run: |
           npm ci
@@ -50,3 +60,5 @@ jobs:
         run: npm run test:b2
       - name: Testes dos integrantes (B3)
         run: npm run test:b3
+      - name: Testes dos documentos e arquivos (E2)
+        run: npm run test:e2

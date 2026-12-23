@@ -11,6 +11,8 @@
 -- (/v1/operacoes) não as alcança. É de propósito: a URL de um arquivo sai só destas tabelas, nunca
 -- de um campo de `documento` que alguém possa escrever.
 
+create extension if not exists btree_gin;
+
 -- 1. Origens: a conexão com o armazenamento do escritório e as pastas raiz -------------------
 
 create table public.conexao_armazenamento (
@@ -114,8 +116,9 @@ create table public.documento_arquivo (
 -- Um arquivo da origem aponta para um documento só (o da versão atual).
 create unique index documento_arquivo_origem on public.documento_arquivo (escritorio_id, raiz_id, id_externo) where id_externo is not null;
 create index documento_arquivo_caminho on public.documento_arquivo (escritorio_id, raiz_id, caminho_origem) where raiz_id is not null;
-create index documento_arquivo_gravar on public.documento_arquivo (escritorio_id, criado_em) where gravacao = 'pendente';
-create index documento_arquivo_busca on public.documento_arquivo using gin (texto_busca);
+create index documento_arquivo_gravar on public.documento_arquivo (escritorio_id, criado_em) where gravacao in ('pendente', 'falhou');
+-- O escritório entra no índice: a busca de um não passa pelas linhas dos outros.
+create index documento_arquivo_busca on public.documento_arquivo using gin (escritorio_id, texto_busca);
 create index documento_arquivo_conferencia on public.documento_arquivo (escritorio_id, conferencia) where conferencia is not null;
 create index documento_arquivo_processamento on public.documento_arquivo (processamento_expira_em) where chave_processamento is not null;
 create index documento_arquivo_entrega on public.documento_arquivo (entrega_expira_em) where chave_entrega is not null;
@@ -362,10 +365,18 @@ language sql stable security definer set search_path = public as $$
   union all
   (select p.escritorio_id, 'pacote', p.id, p.chave from public.pacote_documentos p where p.chave is not null and p.expira_em < agora limit maximo)
 $$;
+-- A busca no texto. Sob a RLS, o Postgres não leva o operador de busca para o índice (ele não é
+-- `leakproof`) e lê a tabela inteira. Aqui o escritório é fixado por dentro, pelas claims da sessão,
+-- e só saem ids: quem chama ainda passa pela RLS e pelo recorte de `documento`.
+create or replace function heild_interno.documentos_com_texto(consulta text)
+returns setof text
+language sql stable security definer set search_path = public as $$
+  select a.id from public.documento_arquivo a where a.escritorio_id = public.escritorio_atual() and a.texto_busca @@ websearch_to_tsquery('portuguese', consulta)
+$$;
 do $$
 declare f text;
 begin
-  foreach f in array array['convite_cliente_por_hash(text)','link_por_hash(text)','raizes_para_varrer(timestamptz)','copias_vencidas(timestamptz, integer)'] loop
+  foreach f in array array['documentos_com_texto(text)','convite_cliente_por_hash(text)','link_por_hash(text)','raizes_para_varrer(timestamptz)','copias_vencidas(timestamptz, integer)'] loop
     execute 'revoke all on function heild_interno.' || f || ' from public';
     execute 'grant execute on function heild_interno.' || f || ' to api_executor';
   end loop;

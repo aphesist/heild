@@ -84,6 +84,12 @@ describe('id de outro', () => {
       expect(r.status).toBe(200)
       expect(r.corpo.dados.documentos.map((d: { id: string }) => d.id)).not.toContain(doc)
     }
+    // A função da busca fixa o escritório por dentro: quem pergunta de outro não acha nada.
+    const [f0] = await banco().begin(async (tx) => {
+      await tx`select set_config('request.jwt.claims', ${JSON.stringify({ app_metadata: { escritorio_id: 'esc-horizonte' } })}, true), set_config('role', 'api_executor', true)`
+      return tx`select array(select heild_interno.documentos_com_texto('padaria exemplo')) as ids`
+    })
+    expect(f0!.ids).not.toContain(doc)
     // Filtrar pelo cliente do outro não atravessa: nada, ou recusa.
     const f = await ferramenta(m.app, horizonte, 'documento.listar', { cliente_id: 'c2' }, { chave: null })
     expect(f.corpo.dados?.documentos ?? []).toEqual([])

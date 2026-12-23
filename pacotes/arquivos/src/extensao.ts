@@ -104,9 +104,12 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     if (!a) exigir(ctx, nome, { cliente_id: doc.cliente_id })
     const [arq] = await tx`select * from documento_arquivo where id = ${id}`
     if (!arq) throw new ErroHeild('REGRA_DE_NEGOCIO', 'Esse documento ainda não está no índice de arquivos.')
+    return { doc, arq }
+  }
+  /** Antes de conferido, ou recusado, o conteúdo não sai; o estado sai por `documento.obter`. */
+  const exigirDisponivel = (arq: L) => {
     if (arq.estado === 'aguardando_conferencia') throw new ErroHeild('REGRA_DE_NEGOCIO', 'O documento ainda está em conferência. Tente em instantes.')
     if (arq.estado === 'recusado') throw new ErroHeild('REGRA_DE_NEGOCIO', String(arq.motivo_recusa ?? 'O arquivo foi recusado.'))
-    return { doc, arq }
   }
   const assinar = async (esc: string, chave: string, o2: { nome: string; tipo: string; baixar?: boolean }) => {
     exigirChaveDoEscritorio(chave, esc)
@@ -163,6 +166,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
     executar: async (e, ctx, a) => {
       const inicio = Date.now()
       let x = await em(ctx, (tx) => ver(tx, ctx, a, 'documento.obter_link', e.documento_id))
+      exigirDisponivel(x.arq)
       let chave = copiaValida(x.arq)
       if (!chave) {
         const fora = async (arq: L) =>
@@ -181,6 +185,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       await em(ctx, async (tx) => {
         // Confere de novo na hora de entregar: a visibilidade pode ter mudado enquanto a busca corria.
         const v = await ver(tx, ctx, a, 'documento.obter_link', e.documento_id)
+        exigirDisponivel(v.arq)
         if (a) await anotarEntrega(tx, ctx, a, v.doc, e.baixar)
         if (chave === v.arq.chave_entrega) await tx`update documento_arquivo set entrega_expira_em = ${new Date(Date.now() + VALIDADE.entrega).toISOString()} where id = ${v.doc.id} and chave_entrega = ${chave}`
       })
@@ -202,7 +207,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
         texto = { trecho: t.slice(e.a_partir_de, e.a_partir_de + 20_000), proximo: t.length > e.a_partir_de + 20_000 ? e.a_partir_de + 20_000 : null }
       }
       return ok({
-        ...compacto(doc, arq, a), leitura: arq.leitura_estado, paginas: l?.paginas ?? null, campos: l?.campos ?? null,
+        ...compacto(doc, arq, a), motivo_recusa: arq.motivo_recusa ?? null, leitura: arq.leitura_estado, paginas: l?.paginas ?? null, campos: l?.campos ?? null,
         extrato: l?.extrato ? { ...l.extrato, lancamentos: l.extrato.lancamentos.slice(0, 500), total_lancamentos: l.extrato.lancamentos.length } : null,
         miniatura: await miniatura(ctx.escritorio_id, arq), ...(e.texto ? { texto } : {}),
         ...(a ? {} : { metadados: doc.metadados, origem: { caminho: arq.caminho_origem, raiz_id: arq.raiz_id, gravacao: arq.gravacao, gravacao_erro: arq.gravacao_erro }, visibilidade: { forcada: arq.visibilidade_forcada, motivo: arq.visibilidade_motivo } }),
@@ -226,7 +231,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       (tx) => tx`select d.*, to_char(d.criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando, a.estado, a.pasta, a.conferencia, a.bytes_ausentes_desde from documento d left join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id
         where true ${a ? recorteDoCliente(tx, a) : recorteDaCarteira(tx, ctx)} ${a || e.arquivados ? tx`` : tx`and d.arquivado_em is null`} ${e.cliente_id ? tx`and d.cliente_id = ${e.cliente_id}` : tx``} ${e.tipo ? tx`and d.tipo = ${e.tipo}` : tx``}
         ${comp ? tx`and d.competencia in (${comp}, ${competenciaDaTela(comp)})` : tx``} ${e.tarefa_id ? tx`and d.tarefa_id = ${e.tarefa_id}` : tx``} ${e.conferencia ? tx`and a.conferencia = ${e.conferencia}` : tx``}
-        ${e.busca ? tx`and a.texto_busca @@ websearch_to_tsquery('portuguese', ${e.busca})` : tx``} ${depois ? tx`and (d.criado_em, d.id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``}
+        ${e.busca ? tx`and d.id in (select heild_interno.documentos_com_texto(${e.busca}))` : tx``} ${depois ? tx`and (d.criado_em, d.id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``}
         order by d.criado_em desc, d.id desc limit ${e.limite + 1}`,
     )) as unknown as L[]
     const { pagina, proxima } = comCursor(ls, e.limite, filtro)

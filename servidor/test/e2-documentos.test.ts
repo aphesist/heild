@@ -95,6 +95,9 @@ describe('do envio à entrega', () => {
     expect(d.arq.estado).toBe('recusado')
     expect(d.arquivado_em).not.toBeNull()
     expect((await abrir(adm, d.id)).status).toBe(422)
+    // O estado continua à vista, com o motivo, para a tela dizer o que houve.
+    const o = await ferramenta(m.app, adm, 'documento.obter', { documento_id: d.id }, { chave: null })
+    expect(o.corpo.dados).toMatchObject({ estado: 'recusado', motivo_recusa: expect.stringMatching(/\w/), miniatura: null })
   })
 
   it('o que a API recusa antes de assinar', async () => {
@@ -119,6 +122,8 @@ describe('do envio à entrega', () => {
     const f = await abrir(adm, guia)
     expect(f.status).toBe(503)
     expect(f.corpo.codigo).toBe('ORIGEM_INDISPONIVEL')
+    // A tela ainda tem o que mostrar: a miniatura vem junto.
+    expect((await fetch(f.corpo.acao_sugerida.miniatura)).status).toBe(200)
     await writeFile(arquivo, original)
   })
 })
@@ -194,6 +199,20 @@ describe('visibilidade e app do cliente', () => {
     const c2 = await ferramenta(m.app, rh.token, 'documento.assinar_ciencia', { documento_id: holerite })
     expect(c1.status).toBe(200)
     expect(c2.corpo.dados.entrega_id).toBe(c1.corpo.dados.entrega_id)
+  })
+
+  it('muitas mudanças ao mesmo tempo no mesmo documento: nenhuma trava a outra', async () => {
+    const pasta = (await doc(holerite)).arq.pasta as string
+    const rs = await Promise.all(
+      Array.from({ length: 24 }, (_x, i) =>
+        i % 4 === 0 ? ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: holerite, visivel: i % 8 === 0 ? true : null, motivo: 'Teste de concorrência' })
+        : i % 4 === 1 ? abrir(rh.token, holerite)
+        : i % 4 === 2 ? ferramenta(m.app, adm, 'documento.mover', { documento_id: holerite, pasta })
+        : ferramenta(m.app, adm, 'pasta.definir_visibilidade', { cliente_id: 'c2', pasta, visivel: true })),
+    )
+    expect(rs.filter((x) => x.status !== 200).map((x) => [x.status, x.corpo.codigo])).toEqual([])
+    await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: holerite, visivel: null, motivo: 'Fim do teste' })
+    await esperar(() => doc(holerite), (d) => d.visivel_ao_cliente === true)
   })
 
   it('responde a pendência com arquivo: recibo, tarefa volta ao escritório e o arquivo fica em Recebidos', async () => {
