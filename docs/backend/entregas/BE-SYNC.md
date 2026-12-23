@@ -547,24 +547,23 @@ No mesmo teste apareceu outro defeito. Quando a leitura cruzava com a desativaç
 
 ### Resultado dos testes
 
-Contra o Postgres local, na segunda leva, depois de juntar o #58, o #66 e o #81:
+Contra o Postgres local, na terceira leva, depois de juntar o #65 (commit 40a5a031; dali em diante só mudou este documento):
 
 | Conjunto | Resultado |
 | --- | --- |
-| Tela, modo `api` | 17 de 19 scripts inteiros, 884 checagens; 5 falhas, todas no `s06` e no `s06b` |
+| Tela, modo `api` | 18 de 20 scripts inteiros, 902 checagens; 6 falhas, todas no `s06` e no `s06b` |
 | Tela, modo local | 17 de 17 scripts, 812 checagens, 0 falhas |
 | `qa-edicao.cjs` | 198 casos, 0 falhas |
-| Servidor | 474 passaram, 2 pulados (precisam da nuvem) |
-| B2 / B3 | 43 / 79 |
+| Servidor | 507 passaram, 2 pulados (precisam da nuvem) |
+| B2 / B3 | 58 / 79 |
 | MCP aberto (`test:mcp`) | 170 |
+| Cofre, conectores e notas (`test:e4a`) | 82, 89 e 116 |
 | Agente local (`test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`test:abertos`) | 80 |
 
-A tela e o servidor rodaram no commit 71b33f8d. Os outros rodaram no 2275a50a: dali em diante só mudaram `api.ts` (modo `api`), a semente e os scripts da suíte.
+Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 72 (local 76), s06b 22 (local 24), s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, e só no `api`: `api-tela-ligada` 73, `identidade-da-sessao` 17 e `api-simulacao` 5. Typecheck, lint da raiz, `contratos:conferir` e `conferir:escrita` limpos. O lint de `app/` não tem erro e mantém os avisos que já tinha.
 
-Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 73 (local 76), s06b 22 (local 24), s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, `api-tela-ligada` 68 e `identidade-da-sessao` 8 (só no `api`). Typecheck, lint da raiz, build, `contratos:conferir` e `conferir:escrita` limpos. O lint de `app/` não tem erro e mantém os 441 avisos que já tinha.
-
-**As falhas do Timesheet no modo `api`** vêm do #66, que passou a conferir a hora no servidor, e as telas só se ligam a ele no #83. O `s06` falha em 3 ou 4 checagens, conforme a rodada, e o `s06b` em 2. A diferença no `s06` é a confirmação em lote: recusada porque o horário já tem hora, ou por impasse no banco com o relógio da derivação ("Outra gravação acontecia ao mesmo tempo"). O impasse é defeito à parte e está em "O que ainda falta".
+**As falhas do Timesheet no modo `api`** vêm do #66, que passou a conferir a hora no servidor, e as telas só se ligam a ele no #83. São 4 no `s06` e 2 no `s06b`: o servidor recusa a hora já confirmada e o mês fechado. **O teste do Timesheet que depende da hora do dia** (`timesheet-derivacao`) falha no almoço de São Paulo. A BE-E7A conserta em PR próprio.
 
 ### Fora de `app/`
 
