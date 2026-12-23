@@ -367,17 +367,18 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `1e1bd11` (com o #58, o #84 e o #65 dentro). Três rodadas completas, uma suíte por vez, todas verdes.
+Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `ef095cf` (com o #58, o #84, o #65 e o #83 dentro). Uma rodada completa, uma suíte por vez, verde, depois de três iguais e verdes sobre o `1e1bd11`, antes de juntar o #83.
 
-| Suíte | Resultado (igual nas três) |
+| Suíte | Resultado sobre o `ef095cf` |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 171 passaram |
-| API (`npm test`) | 489 passaram, 2 pulados (os da nuvem) |
+| API (`npm test`) | 552 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
 | Motor (`npm run test:b2`) | 80 passaram |
 | Integrantes (`npm run test:b3`) | 79 passaram |
 | Cofre, conectores e notas (`npm run test:e4a`) | 82, 90 e 116 passaram |
+| Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 19 de 19 roteiros, 891 checagens |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
 O teste de ponta a ponta usa o cliente oficial (`@modelcontextprotocol/client`) por HTTP: descobre os metadados, autoriza com PKCE, entra com senha e segundo fator (Supabase falso, com o contrato do verdadeiro), consente, lista, lê, propõe e renova. No fim, confere que as tarefas não mudaram e que o cartão nasceu.
