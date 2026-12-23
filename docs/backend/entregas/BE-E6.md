@@ -79,10 +79,10 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 309 de 309, em três rodadas completas seguidas |
-| API (`npm test`) | 269 de 269, com 2 pulados, em três rodadas completas seguidas |
+| CRM (`test:e6`) | 339 de 339, em três rodadas completas seguidas |
+| API (`npm test`) | 274 de 274, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 38 de 38 |
-| Integrantes (`test:b3`) | 177 de 177 |
+| Integrantes (`test:b3`) | 178 de 178 |
 | Conectores abertos (`test:abertos`) | 80 de 80 |
 | Agente local (`test:e4b`) | 22 de 22, com 1 pulado, que já era (espera o gancho de `armazenamento.configurar`) |
 | Typecheck, lint e contratos | sem aviso |

@@ -299,18 +299,29 @@ describe('sigilo: o que cada conta recebe do CRM', () => {
     const DO_C1 = ['Distrato do sócio Bruno', 'Bruno saiu devendo ao caixa', 'Combinar por fora com o Bruno']
     const [p] = await adm`select id from pessoa where escritorio_id = ${ESC} and nome = 'Contato do DP'`
     await adm`insert into conversa (escritorio_id, id, canal_id, setor_id, status, assunto, identidade_id, pessoa_id, cliente_id, canal_resposta_atual, ultima_mensagem_em, resumo, extras) values (${ESC}, 'zz-cv-origem', 'canal-api', 'gestao_atendimento', 'em_atendimento', ${DO_C1[0]!}, 'ident-sig', ${p!.id}, 'c1', 'whatsapp', now(), ${DO_C1[1]!}, ${adm.json({ rascunho: { texto: DO_C1[2] } })})`
-    const t = await ferramenta(app, admin, 'conversa.transferir', { conversa_ids: ['zz-cv-origem'], setor: 'fiscal', usuario_id: 'u7', motivo: DO_C1[2] })
-    expect(t.status, JSON.stringify(t.corpo)).toBe(200)
-    const nova = String((await adm`select id from conversa where escritorio_id = ${ESC} and conversa_anterior_id = 'zz-cv-origem'`)[0]!.id)
-    const avisos = await adm`select id from notificacao where escritorio_id = ${ESC} and acao::text like ${`%${nova}%`}`
-    expect(avisos.length).toBeGreaterThan(0)
-    const r = await ferramenta(app, admin, 'conversa.ligar_cliente', { conversa_id: nova, cliente_id: 'c2' })
-    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
-    expect((await adm`select cliente_id from conversa where escritorio_id = ${ESC} and id = any(${['zz-cv-origem', nova]})`).map((x) => x.cliente_id)).toEqual(['c2', 'c2'])
-    const f = await sincronizar(cliente)
-    // As conversas chegam a ela; o que a equipe escreveu nelas, não.
-    expect(f.tabelas.conversa!.map((x) => x.id)).toEqual(expect.arrayContaining(['zz-cv-origem', nova]))
-    for (const x of [...DO_C1, ...avisos.map((a) => String(a.id))]) expect(JSON.stringify(f), x).not.toContain(x)
+    try {
+      const t = await ferramenta(app, admin, 'conversa.transferir', { conversa_ids: ['zz-cv-origem'], setor: 'fiscal', usuario_id: 'u7', motivo: DO_C1[2] })
+      expect(t.status, JSON.stringify(t.corpo)).toBe(200)
+      const nova = String((await adm`select id from conversa where escritorio_id = ${ESC} and conversa_anterior_id = 'zz-cv-origem'`)[0]!.id)
+      const avisos = await adm`select id from notificacao where escritorio_id = ${ESC} and acao::text like ${`%${nova}%`}`
+      expect(avisos.length).toBeGreaterThan(0)
+      const r = await ferramenta(app, admin, 'conversa.ligar_cliente', { conversa_id: nova, cliente_id: 'c2' })
+      expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+      expect((await adm`select cliente_id from conversa where escritorio_id = ${ESC} and id = any(${['zz-cv-origem', nova]})`).map((x) => x.cliente_id)).toEqual(['c2', 'c2'])
+      const f = await sincronizar(cliente)
+      // As conversas chegam a ela; o que a equipe escreveu nelas, não.
+      expect(f.tabelas.conversa!.map((x) => x.id)).toEqual(expect.arrayContaining(['zz-cv-origem', nova]))
+      for (const x of [...DO_C1, ...avisos.map((a) => String(a.id))]) expect(JSON.stringify(f), x).not.toContain(x)
+    } finally {
+      // Os arquivos dividem o banco, e a conversa nova tem id sorteado: outro teste que pega "a primeira" cairia nela.
+      await adm.begin(async (tx) => {
+        await tx`set local session_replication_role = replica`
+        const daqui = (await tx`select id from conversa where escritorio_id = ${ESC} and 'zz-cv-origem' in (id, conversa_anterior_id)`).map((x) => String(x.id))
+        for (const { t } of await tx`select c.table_name as t from information_schema.columns c join information_schema.tables b using (table_schema, table_name) where c.table_schema = 'public' and c.column_name = 'conversa_id' and b.table_type = 'BASE TABLE'`) await tx`delete from ${tx(String(t))} where escritorio_id = ${ESC} and conversa_id = any(${daqui})`
+        for (const id of daqui) await tx`delete from notificacao where escritorio_id = ${ESC} and acao::text like ${`%${id}%`}`
+        await tx`delete from conversa where escritorio_id = ${ESC} and id = any(${daqui})`
+      })
+    }
   })
   it('as tabelas do CRM só saem pelas ferramentas dele', async () => {
     const f = await sincronizar(admin)

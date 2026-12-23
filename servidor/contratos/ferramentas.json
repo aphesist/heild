@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "55f2fc9ff38cd923",
+  "catalogo_hash": "386435518ff0e28c",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4285,7 +4285,7 @@
     {
       "name": "conversa_tirar_contato",
       "nome": "conversa.tirar_contato",
-      "description": "Tira uma pessoa da lista de contatos do cliente desta conversa. As conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação, e o que ela mandar não entra mais como sendo dele. Os documentos que já entraram no cliente por ela voltam numa lista, para conferir.",
+      "description": "Tira uma pessoa da lista de contatos do cliente desta conversa, ou de outro cliente (`cliente_id`), como o anterior de uma conversa religada. As conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação, e o que ela mandar não entra mais como sendo dele. Os documentos que já entraram no cliente por ela voltam numa lista, para conferir.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4296,6 +4296,11 @@
             "maxLength": 80
           },
           "pessoa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cliente_id": {
             "type": "string",
             "minLength": 1,
             "maxLength": 80

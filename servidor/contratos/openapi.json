@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "55f2fc9ff38cd923",
+    "version": "386435518ff0e28c",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -54520,7 +54520,7 @@
     "/v1/ferramentas/conversa.tirar_contato": {
       "post": {
         "operationId": "conversa_tirar_contato",
-        "summary": "Tira uma pessoa da lista de contatos do cliente desta conversa. As conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação, e o que ela mandar não entra mais como sendo dele. Os documentos que já entraram no cliente por ela voltam numa lista, para conferir.",
+        "summary": "Tira uma pessoa da lista de contatos do cliente desta conversa, ou de outro cliente (`cliente_id`), como o anterior de uma conversa religada. As conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação, e o que ela mandar não entra mais como sendo dele. Os documentos que já entraram no cliente por ela voltam numa lista, para conferir.",
         "tags": [
           "crm"
         ],
@@ -54539,6 +54539,11 @@
                     "maxLength": 80
                   },
                   "pessoa_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "cliente_id": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 80
