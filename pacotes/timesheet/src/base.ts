@@ -37,6 +37,13 @@ export const primeiroDiaDerivavel = (agora: number, fuso: string) => somarDias(d
 export const comAVespera = (dias: string[]) => [...new Set(dias.flatMap((d) => [somarDias(d, -1), d]))].sort()
 /** A trava de uma pessoa, uma só: a escrita e a derivação no tempo dela se esperam. */
 export const travarPessoa = (tx: Tx, usuarioId: string) => tx`select pg_advisory_xact_lock(hashtextextended('timesheet:' || public.escritorio_atual() || ':' || ${usuarioId}, 0))`
+
+/** Várias pessoas, na ordem do banco: quem trava mais de uma não as pega em ordem trocada. */
+export async function travarPessoas(tx: Tx, ids: (string | null | undefined)[]) {
+  const lista = ids.filter((x): x is string => !!x)
+  if (!lista.length) return
+  for (const d of await tx`select id from unnest(${lista}::text[]) as x(id) group by id order by id`) await travarPessoa(tx, String(d.id))
+}
 /** A idade máxima do pulso que o servidor aceita (a fila da extensão sem conexão). */
 export const PULSO_MAIS_ANTIGO_MS = 24 * 3600_000
 

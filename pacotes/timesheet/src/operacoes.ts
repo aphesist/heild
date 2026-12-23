@@ -17,7 +17,7 @@ import {
   type SessaoTrabalho,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
-import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarPessoa, type Escritorio_, type Tx } from './base.ts'
+import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarPessoa, travarPessoas, type Escritorio_, type Tx } from './base.ts'
 import { subtrair } from './derivacao.ts'
 import { derivarIntegrante, derivarPessoa } from './derivar.ts'
 import { competenciaIso, diaLocal, fimDaCompetencia, horaLocal, inicioDaCompetencia, instante, somarDias } from './tempo.ts'
@@ -588,7 +588,9 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
     nome: 'nao_era_esta',
     preparar: async (p) => {
       const a = arg<NaoEraEsta>(p)
-      if (p.usuarioId) await travarPessoa(p.tx, p.usuarioId)
+      // As duas pessoas (quem pede e o dono da sessão) na ordem de todo o resto.
+      const [dona] = a.sessao_id ? await p.tx`select usuario_dono_id from sessao_trabalho where id = ${a.sessao_id}` : []
+      await travarPessoas(p.tx, [p.usuarioId, dona?.usuario_dono_id as string | null])
       if (a.sessao_id) await prepararSessao(p, a.sessao_id)
       else p.bs.carregarTabela('sessao_trabalho', [])
       p.bs.carregarTabela('item_confirmacao', (await p.tx`select * from item_confirmacao where usuario_id = ${p.usuarioId} and tipo = 'nao_era_esta'`) as unknown as Registro[])
@@ -740,6 +742,9 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
     nome: 'atribuir_artefato',
     preparar: async (p) => {
       const a = arg<{ item_id: string; usuario_id: string }>(p)
+      // Quem recebe o item também se trava, junto do dono de hoje e antes da linha.
+      const [i] = await p.tx`select usuario_id from item_confirmacao where id = ${a.item_id}`
+      await travarPessoas(p.tx, [a.usuario_id, i?.usuario_id as string | null])
       await prepararItens(p, [a.item_id])
       const [u] = await p.tx`select nome from usuario where id = ${a.usuario_id} and situacao = 'ativo'`
       preparado.set(a, u?.nome ?? null)
@@ -1404,6 +1409,8 @@ export async function reconstruir(tx: Tx, de: string, ate: string, usuarioId: st
   }
   const desde = new Date(instante(de, '00:00', e.fuso)).toISOString()
   const antes = new Date(instante(somarDias(ate, 1), '00:00', e.fuso)).toISOString()
+  // A cadeia antes das marcas: quem grava um evento trava a cadeia e só depois marca o dia.
+  await tx`select 1 from cadeia_evento where escritorio_id = ${e.id} for update`
   const marcados = await tx`
     insert into derivacao_pendente (escritorio_id, usuario_id, dia)
     select ${e.id}, quem, dia from (
@@ -1411,6 +1418,7 @@ export async function reconstruir(tx: Tx, de: string, ate: string, usuarioId: st
       union select usuario_id, (em at time zone ${e.fuso})::date from atividade_pulso where em >= ${desde} and em < ${antes}
       union select 'integrante:' || integrante_id, (concluida_em at time zone ${e.fuso})::date from execucao where integrante_id is not null and concluida_em >= ${desde} and concluida_em < ${antes}
     ) x
+    order by quem, dia
     on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now()
     returning usuario_id`
   return { agendados: marcados.length, pessoas: new Set(marcados.map((m) => String(m.usuario_id))).size, expirados: vencidos.length }
@@ -1437,9 +1445,17 @@ const operacoesDeGestao: OperacaoTimesheet[] = [
       // uma reconstrução) não cabe no tempo do pedido: o relógio termina e a pessoa fecha depois.
       const [fila] = await p.tx`select count(*)::int as n from derivacao_pendente where to_char(dia, 'YYYY-MM') = ${competencia}`
       const derivando = Number(fila.n) > FILA_NO_PEDIDO
-      if (!fechadas.has(competencia) && !p.validarApenas && !derivando) {
-        // Todas as pessoas travadas antes de tirar as marcas (a ordem de quem escreve).
-        const quem = await p.tx`select distinct usuario_id from derivacao_pendente where to_char(dia, 'YYYY-MM') = ${competencia} and usuario_id not like 'integrante:%' order by usuario_id`
+      const de = new Date(instante(inicioDaCompetencia(competencia), '00:00', e.fuso)).toISOString()
+      const ate = new Date(instante(somarDias(fimDaCompetencia(competencia), 1), '00:00', e.fuso)).toISOString()
+      const grava = !fechadas.has(competencia) && !p.validarApenas && !derivando
+      // Cronômetro aberto de conta desativada: não tem quem pare, e o fechamento o encerra.
+      const esquecido = p.tx`u.escritorio_id = s.escritorio_id and u.id = s.usuario_dono_id and u.situacao <> 'ativo' and s.origem = 'manual' and s.ao_vivo and s.substituida_por is null and s.inicio >= ${de} and s.inicio < ${ate}`
+      if (grava) {
+        // Todas as pessoas travadas antes de tirar as marcas e de mexer nas linhas (a ordem de quem escreve).
+        const quem = await p.tx`
+          select usuario_id from derivacao_pendente where to_char(dia, 'YYYY-MM') = ${competencia} and usuario_id not like 'integrante:%'
+          union select s.usuario_dono_id from sessao_trabalho s join usuario u on ${esquecido}
+          order by usuario_id`
         for (const u of quem) await travarPessoa(p.tx, String(u.usuario_id))
         // Só o que foi travado (e os integrantes): marca de outra pessoa que chegue agora fica para o relógio.
         const travadas = quem.map((u) => String(u.usuario_id))
@@ -1454,12 +1470,8 @@ const operacoesDeGestao: OperacaoTimesheet[] = [
       }
       // Daqui em diante ninguém escreve na competência até o fim: a mesma trava que o gatilho pega.
       await p.tx`select pg_advisory_xact_lock(hashtextextended(${`timesheet:competencia:${e.id}:${competencia}`}, 0))`
-      const de = new Date(instante(inicioDaCompetencia(competencia), '00:00', e.fuso)).toISOString()
-      const ate = new Date(instante(somarDias(fimDaCompetencia(competencia), 1), '00:00', e.fuso)).toISOString()
-      // Cronômetro de conta desativada não tem quem pare: encerra sem contar tempo.
-      if (!fechadas.has(competencia) && !p.validarApenas)
-        await p.tx`update sessao_trabalho s set ao_vivo = false from usuario u
-          where u.escritorio_id = s.escritorio_id and u.id = s.usuario_dono_id and u.situacao <> 'ativo' and s.origem = 'manual' and s.ao_vivo and s.substituida_por is null and s.inicio >= ${de} and s.inicio < ${ate}`
+      // O cronômetro esquecido é encerrado sem contar tempo.
+      if (grava) await p.tx`update sessao_trabalho s set ao_vivo = false from usuario u where ${esquecido}`
       const abertos = await p.tx`
         select distinct u.nome from sessao_trabalho s join usuario u on u.id = s.usuario_dono_id
         where s.origem = 'manual' and s.ao_vivo and s.substituida_por is null and s.inicio >= ${de} and s.inicio < ${ate} and u.situacao = 'ativo'

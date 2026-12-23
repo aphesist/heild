@@ -1,7 +1,7 @@
 import { autorizar, bancoAtual, contextoAtual, ErroPermissao, ErroRegra, nomeDoAtor, normalizarCnpj, registrarEvento, repos, DOMINIO_DA_NFSE, DOMINIOS_DAS_SEFAZ, dominioDePortalAceito, pedacosDoDominio, type Contexto, type Registro } from '@heild/dominio'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { jwtVerify, SignJWT } from 'jose'
-import { escritorioDoTimesheet, podeVerCliente, podeVerTarefa, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, type Tx } from './base.ts'
+import { escritorioDoTimesheet, podeVerCliente, podeVerTarefa, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, travarPessoa, travarPessoas, type Tx } from './base.ts'
 import type { OperacaoTimesheet, Preparo } from './operacoes.ts'
 import { diaLocal, somarDias } from './tempo.ts'
 
@@ -414,8 +414,10 @@ export async function receberPulsos(tx: Tx, d: Dispositivo, ctx: Contexto, lote:
 
 export async function marcarPendente(tx: Tx, escritorioId: string, usuarioId: string, dias: string[]) {
   if (!dias.length) return
+  // A pessoa antes da marca dela, como todo o resto; os dias em ordem.
+  await travarPessoa(tx, usuarioId)
   await tx`
-    insert into derivacao_pendente ${tx(dias.map((dia) => ({ escritorio_id: escritorioId, usuario_id: usuarioId, dia })))}
+    insert into derivacao_pendente ${tx([...dias].sort().map((dia) => ({ escritorio_id: escritorioId, usuario_id: usuarioId, dia })))}
     on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now()`
 }
 
@@ -487,9 +489,11 @@ export async function limparTimesheet(tx: Tx, agora = Date.now()) {
   const codigos = await tx`delete from extensao_codigo where expira_em < ${new Date(agora - 86_400_000).toISOString()} returning 1`
   await tx`delete from extensao_token_morto where morto_em < ${new Date(agora - 90 * 86_400_000).toISOString()}`
   await tx`delete from extensao_busca where dia < ${new Date(agora - 2 * 86_400_000).toISOString().slice(0, 10)}`
-  const vencidos = await tx`
-    update item_confirmacao set situacao = 'expirado'
-    where situacao in ('pendente', 'marcado') and expira_em < ${new Date(agora).toISOString()} returning 1`
+  // Os donos travados antes dos itens deles, como quem escreve.
+  const aVencer = tx`situacao in ('pendente', 'marcado') and expira_em < ${new Date(agora).toISOString()}`
+  const donos = await tx`select usuario_id from item_confirmacao where ${aVencer} and usuario_id is not null`
+  await travarPessoas(tx, donos.map((d) => String(d.usuario_id)))
+  const vencidos = await tx`update item_confirmacao set situacao = 'expirado' where ${aVencer} returning 1`
   return { pulsos: pulsos.length, codigos: codigos.length, expirados: vencidos.length }
 }
 

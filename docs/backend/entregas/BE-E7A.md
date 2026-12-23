@@ -306,6 +306,38 @@ Leitura nova: `timesheet.listar_pulsos` (os tempos nos portais de "Meu tempo"), 
 
 Testes em `servidor/test/timesheet-travas.test.ts`: cada um faz o que a derivação faz (pessoa, marca do dia, linhas) com o pedido disparado no meio e exige que ele espere **pela pessoa**. Sem o conserto, os cinco casos falham (409 nas ordens de trava; a conferência grava).
 
+### Uma ordem de travas só (`sessao_trabalho`, `item_confirmacao`, `derivacao_pendente`)
+
+A ordem: **pessoa** (mais de uma, na ordem do banco) → **linhas** dela → **mês** (o gatilho pega compartilhada; só o fechamento pega exclusiva) → **cadeia** do escritório → **marca do dia**, no commit. A derivação pega a marca antes das linhas; isso só é seguro porque quem trava linha de uma pessoa o faz com a trava dela e só pede a marca no commit.
+
+| Caminho | Ordem que segue |
+| --- | --- |
+| Derivação do relógio, por pessoa (`derivarPendentes`) | pessoa → marcas dela → sessões e itens dela |
+| Derivação de integrante | marcas dele → sessões dele (não há pessoa nem outra trava) |
+| Limpeza do relógio (`limparTimesheet`) | donos dos itens a vencer → itens |
+| `timesheet.confirmar_lote`, `marcar`, e `confirmar`/`descartar` de item | donos dos itens → itens → sessões dos dias → cadeia → marca |
+| `timesheet.confirmar`/`descartar` de sessão, `contestar`, `decidir_contestacao`, `revisar_anomalia`, `cronometro.parar` | dono da sessão → sessões do dia → cadeia → marca |
+| `timesheet.atribuir_artefato` | quem recebe e dono atual → item |
+| `timesheet.nao_era_esta` | quem pede e dono da sessão → sessões → itens |
+| `timesheet.lancar`, `lancamento.editar`, `lancamento.duplicar` | a própria pessoa → sessões → cadeia → marca |
+| `timesheet.fechar_mes` | pessoas com marca no mês e donas de cronômetro esquecido → marcas e derivação → mês (exclusiva) → encerra os esquecidos → cadeia |
+| `timesheet.reconstruir` de uma pessoa | pessoa → itens a vencer → derivação → cadeia → marca |
+| `timesheet.reconstruir` do escritório | donos dos itens a vencer → itens → cadeia → marcas, por pessoa e dia |
+| Sinal de presença e pulsos da extensão | pessoa → marcas, em ordem de dia |
+| Genéricas `sessoes.*`, `itensConfirmacao.*` e gravação por linhas (só demonstração) | a própria pessoa e os donos citados → linhas → cadeia → marca |
+| Gatilhos de `evento` e `execucao` (qualquer ação) | cadeia → marca, no commit |
+| `restaurar_demonstracao()` (fundação) | **fora desta ordem**: apaga o escritório em cascata. A ordem dela está com a BE-SYNC (leva 3) |
+
+| Impasse achado | O que foi feito |
+| --- | --- |
+| Lote do `s06` contra o relógio (rodada da BE-SYNC): no `backend` a tela manda `itensConfirmacao.confirmarLote` pela operação genérica, que travava o item sem a pessoa | A trava da genérica (seção acima). O caso "o relógio começa primeiro" dessa operação falha sem ela |
+| Gravar no próprio tempo contra qualquer outra ação da mesma pessoa: um lado marcava o dia e pedia a cadeia, o outro o contrário | Migração `20261222140000_e7a_travas_marca_no_fim.sql`: os três gatilhos `timesheet_pendente` viram gatilhos de restrição adiados |
+| Reconstrução do escritório, mesmo ciclo (grava a marca direto) | Trava a cadeia antes das marcas |
+| Limpeza vencia itens sem a pessoa; fechamento encerrava cronômetro de conta desativada sem a pessoa | As duas travam antes; o fechamento também deixa de encerrar quando vai responder que ainda calcula |
+| Sinal de presença e pulsos marcavam sem a pessoa | Travam. Custo: o sinal espera enquanto o relógio deriva aquela pessoa |
+
+Testes em `servidor/test/timesheet-travas-relogio.test.ts`: a derivação do relógio de verdade contra o lote (ferramenta e genérica) e contra o lançamento manual, **nas duas ordens**; um evento qualquer no meio do lançamento e da reconstrução; limpeza, fechamento e sinal. Tirando cada conserto, o caso dele falha.
+
 ### Vínculo de setor arquivado
 
 As consultas do módulo que listam a equipe de um setor passaram a ignorar o vínculo arquivado (`arquivado_em`), além do encerrado (`vigente_ate`), com teste. Dependiam disso:
