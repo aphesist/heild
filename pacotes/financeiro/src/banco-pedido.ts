@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { autorizar, bancoAtual, contextoAtual, ErroAlcada, ErroPermissao, ErroRegra, ferramentaDoCatalogo, idDoAtor, nomeDoAtor, pedirJob, podeAprovar, registrarEvento, type Alcada } from '@heild/dominio'
 import { agora, hoje, somarMeses } from './dinheiro.ts'
-import { SETOR, type Aprovador } from './regras.ts'
+import { creditoLivre, SETOR, type Aprovador } from './regras.ts'
 
 /** O banco de um pedido (executor da B1), visto daqui: síncrono, sem efeito até o fim. */
 export type Fila = Record<string, unknown>
@@ -16,6 +16,8 @@ interface BancoPedido {
   /** Quantas linhas atendem ao filtro, sem carregar nem travar (extensão da E7-B no BancoServidor). */
   contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre?: { coluna: string; de: string; ate: string }; nulas?: string[] }): number
   /** Os ids das primeiras linhas que atendem ao filtro, sem travar (extensão da E7-B no BancoServidor). */
+  /** A linha como está no banco, só para mostrar: não trava, e não serve para decidir nem gravar (extensão da E7-B no BancoServidor). */
+  espiar(t: string, id: string): Reg | undefined
   achar(t: string, c: Parameters<BancoPedido['contar']>[1], limite: number): string[]
   transacao(f: (tx: { gravar(t: string, l: Reg): void }) => void): void
   /** Cartões do sistema que perderam o motivo: o executor cancela ao aplicar. */
@@ -106,9 +108,21 @@ export const pessoaAtual = () => {
   return a.tipo === 'pessoa' ? a.perfil.usuario_id : null
 }
 
+/** Nasceu crédito do cliente: o que a régua já tinha pedido para cobrá-lo cai, e o passo volta depois, se ainda houver o que cobrar. */
+function cartoesQueCaem(linhas: [string, Reg][]): [string, Reg][] {
+  const donos = new Set(linhas.filter(([t, r]) => t === 'recebimento' && creditoLivre([r])).map(([, r]) => (r.cliente_id ?? banco().obter('cobranca', r.cobranca_id)?.cliente_id) as string))
+  const mexidos = new Set(linhas.filter(([t]) => t === 'passo_regua').map(([, p]) => p.id))
+  const atual = banco().decisao?.cartao_id
+  return [...donos].flatMap((id) => banco().lerPor('passo_regua', 'cliente_id', id)).filter((p) => p.situacao === 'cartao' && !mexidos.has(p.id)).map((p) => {
+    if (p.cartao_id && p.cartao_id !== atual) banco().cancelamentos.push({ cartao_ids: [p.cartao_id], motivo: 'O cliente tem crédito no escritório: abata ou devolva antes de cobrar.' })
+    return ['passo_regua', { ...p, situacao: 'expirado' }]
+  })
+}
+
 /** Grava linhas e o evento numa transação só. Linha nova recebe id de quem chama. */
 export function gravar(linhas: [string, Reg][], ev: { nome: string; ferramenta: string; texto: string; cliente_id?: string | null; ref?: string | null; dados?: Record<string, unknown> }) {
   const quando = agora().toISOString()
+  linhas = [...linhas, ...cartoesQueCaem(linhas)]
   banco().transacao((tx) => {
     for (const [t, l] of linhas) tx.gravar(t, { criado_em: quando, ...l, atualizado_em: quando })
     registrarEvento(tx as never, contextoAtual(), { nome: ev.nome, ferramenta: ev.ferramenta, texto: ev.texto, cliente_id: ev.cliente_id ?? null, setor_id: SETOR, resultado_ref: ev.ref ?? null, argumentos_resumo: ev.dados })
@@ -129,9 +143,10 @@ export function exigirMesAberto(comp: string) {
   if (mesFechado(comp)) recusar(`A competência ${comp} está fechada. Reabra o mês com motivo.`, 'COMPETENCIA_FECHADA')
 }
 /** Aviso no sino da gestão do Financeiro, gravado junto com a operação. */
+/** Cada ato de uma pessoa é um aviso novo: respondida, trocada e respondida de novo, a mesma dúvida avisa outra vez. */
 export const avisoDaGestao = (a: { id: string; titulo: string; corpo: string; cliente_id: string | null; acao: Fila }): [string, Reg] => [
   'notificacao',
-  { ...a, destinatario_tipo: 'usuario', destinatario_ids: aprovadores().map((x) => x.id), setor_id: SETOR, categoria: 'financeiro', prioridade: 'alta', publicada_por_tipo: 'sistema', quando: 'agora' },
+  { ...a, id: `${a.id}-${novoId('n')}`, destinatario_tipo: 'usuario', destinatario_ids: aprovadores().map((x) => x.id), setor_id: SETOR, categoria: 'financeiro', prioridade: 'alta', publicada_por_tipo: 'sistema', quando: 'agora' },
 ]
 export const FILAS_FIN = { emitir: 'financeiro.emitir', aviso: 'financeiro.aviso', sobra: 'financeiro.cancelar_sobra', lote: 'financeiro.lote', nota: 'financeiro.nota', regua: 'financeiro.regua', rotina: 'financeiro.rotina', varrer: 'financeiro.varrer', reguaDiaria: 'financeiro.regua_diaria' } as const
 export const pedir = (fila: string, dados: Record<string, unknown>) => pedirJob({ fila, dados: { escritorio_id: banco().escritorioId, ...dados }, prioridade: 20 })

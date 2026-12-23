@@ -31,6 +31,8 @@ export class PrecisaCarregar extends Error {
     readonly contagem?: Contagem,
     /** Com a contagem: os ids das primeiras linhas, em vez do número (E7-B). */
     readonly limite?: number,
+    /** Com o id: só para mostrar, sem travar a linha (E7-B). */
+    readonly semTravar?: boolean,
   ) {
     super(`precisa carregar ${tabela}${id ? `/${id}` : ''}${filtro ? `[${filtro.coluna}]` : ''}`)
   }
@@ -130,6 +132,19 @@ export class BancoServidor extends Banco {
     const ids = this.achados.get(`${tabela}|${limite}|${JSON.stringify(c)}`)
     if (!ids) throw new PrecisaCarregar(tabela, undefined, undefined, c, limite)
     return ids
+  }
+
+  private readonly espiadas = new Map<string, Registro | undefined>()
+  carregarEspiada(tabela: NomeTabela, id: Id, linha: Registro | undefined) {
+    this.espiadas.set(`${tabela}|${id}`, linha)
+  }
+  /** A linha gravada, só para mostrar (E7-B: o nome do outro cliente numa pergunta). Não trava: não serve para decidir nem gravar. */
+  espiar(tabela: NomeTabela, id: Id): Registro | undefined {
+    const l = this.base.get(tabela)?.get(id)
+    if (l || this.completas.has(tabela)) return l
+    const k = `${tabela}|${id}`
+    if (!this.espiadas.has(k)) throw new PrecisaCarregar(tabela, id, undefined, undefined, undefined, true)
+    return this.espiadas.get(k)
   }
 
   /** A linha como estava antes da operação (para saber se é inserção ou atualização). */

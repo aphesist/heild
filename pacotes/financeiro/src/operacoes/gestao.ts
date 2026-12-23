@@ -71,11 +71,13 @@ export const gestao = {
     const soltos = banco().contar('lancamento', { igual: { titular_tipo: 'escritorio' }, em: { coluna: 'situacao', valores: ['nao_conciliado', 'sugerido'] }, entre: { coluna: 'data', de: `${e.competencia}-01`, ate: `${somarMeses(e.competencia, 1)}-01` } })
     if (soltos && !e.aceitar_pendencias) recusar(`Há ${soltos} lançamentos sem conciliar em ${e.competencia}. Concilie, ou feche aceitando as pendências com um motivo.`)
     // O caixa do mês não se fecha com dinheiro que talvez já esteja registrado, nem aceitando pendências: mês fechado não muda.
-    const duvidas = banco().lerPor('recebimento', 'a_confirmar_em', e.competencia).filter((r) => r.talvez_igual_a && !r.arquivado_em)
-    if (duvidas.length) {
-      const a_confirmar = duvidas.slice(0, 50).map((r) => ({ recebimento_id: r.id, cliente_id: r.cliente_id, cliente: String((r.cliente_id && banco().obter('cliente', r.cliente_id)?.nome) || r.pagador), valor_centavos: deReais(r.valor), moeda: 'BRL', pago_em: dia(r.pago_em), baixa_manual_id: r.talvez_igual_a }))
+    // Nem com dúvida de mês anterior: a devolução dela pode cair neste, e um escritório novo pode começar a fechar por qualquer mês.
+    const emDuvida = { igual: {}, em: { coluna: 'situacao', valores: ['nao_localizado', 'estornado'] }, entre: { coluna: 'a_confirmar_em', de: '0000-00', ate: somarMeses(e.competencia, 1) } }
+    const total = banco().contar('recebimento', emDuvida)
+    if (total) {
+      const a_confirmar = banco().achar('recebimento', emDuvida, 50).flatMap((id) => banco().espiar('recebimento', id) ?? []).sort((a, b) => dia(a.pago_em).localeCompare(dia(b.pago_em))).map((r) => ({ recebimento_id: r.id, cliente_id: r.cliente_id, cliente: String((r.cliente_id && banco().espiar('cliente', r.cliente_id)?.nome) || r.pagador), valor_centavos: deReais(r.valor), moeda: 'BRL', pago_em: dia(r.pago_em), baixa_manual_id: r.talvez_igual_a }))
       const lista = a_confirmar.slice(0, 10).map((r) => `${r.cliente}, ${emReais(r.valor_centavos)} em ${dataCurta(r.pago_em)} (${r.recebimento_id})`).join('; ')
-      recusar(`Há ${duvidas.length} ${duvidas.length === 1 ? 'pagamento' : 'pagamentos'} de ${e.competencia} que ${duvidas.length === 1 ? 'pode' : 'podem'} ser a baixa manual já feita. Responda cada um antes de fechar: ${lista}${duvidas.length > 10 ? `; e mais ${duvidas.length - 10}` : ''}.`, 'REGRA_DE_NEGOCIO', { ferramenta: 'recebimento.resolver_duvida', total: duvidas.length, a_confirmar })
+      recusar(`Há ${total} ${total === 1 ? 'pagamento' : 'pagamentos'} até ${e.competencia} que ${total === 1 ? 'pode' : 'podem'} ser a baixa manual já feita. Responda cada um antes de fechar: ${lista}${total > 10 ? `; e mais ${total - 10}` : ''}.`, 'REGRA_DE_NEGOCIO', { ferramenta: 'recebimento.resolver_duvida', total, a_confirmar })
     }
     exigirCartao({ ferramenta: 'fechamento.fechar', papel: 'administrador', ...(f ? { registro: { tabela: 'fechamento_financeiro', id: f.id } } : {}), resumo: `Fechar ${e.competencia}: nada mais muda no mês${soltos ? `. Ficam ${soltos} lançamentos sem conciliar: ${e.aceitar_pendencias}` : ''}` })
     const linha: Reg = { ...(f ?? { id: novoId('ff'), competencia: e.competencia }), situacao: 'fechado', fechado_por: quem(), fechado_por_id: quemId(), fechado_em: agora().toISOString() }

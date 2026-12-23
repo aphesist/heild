@@ -38,6 +38,7 @@ const tabela: { [N in NomeEscrita]: [(e: E<N>) => unknown, string] } = {
   'recebimento.informar': [cobrancas.informarPagamento, 'O cliente disse que pagou: pausa a régua e espera o banco. Não baixa.'],
   'recebimento.baixar': [cobrancas.baixar, 'Baixa manual com comprovante, dizendo por onde o dinheiro entrou (pelo provedor ou por fora). Em acordo, diga a parcela.'],
   'recebimento.resolver_duvida': [cobrancas.resolverDuvida, 'Responde se o pagamento que o provedor avisou é o mesmo da baixa manual ou se são dois. Se são dois, o segundo é crédito do cliente.'],
+  'recebimento.trocar_resposta': [cobrancas.trocarResposta, 'Troca a resposta de uma pergunta sobre o aviso do provedor ("mesmo" ou "outro") que estava errada, e refaz o efeito. Só o Administrador ou o Gestor do Financeiro, com motivo e com o mês aberto.'],
   'recebimento.vincular': [cobrancas.vincular, 'Liga um recebimento sem cobrança a uma cobrança em aberto.'],
   'recebimento.separar_excedente': [cobrancas.separarExcedente, 'Transforma o que sobrou de um pagamento em crédito do cliente, para abater em outra cobrança ou devolver sem mexer no resto.'],
   'recebimento.estornar': [cobrancas.estornar, 'Registra o estorno de um recebimento e reabre a cobrança. Sempre com cartão.'],

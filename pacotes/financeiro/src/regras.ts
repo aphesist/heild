@@ -276,6 +276,30 @@ export const recebimentoUsado = (r: any, cobranca_id: string, u: { alocacao: Pla
 
 /* ---------- Baixa manual e aviso do provedor ---------- */
 
+/** O que uma pessoa respondeu sobre um aviso, guardado no recebimento que ficou: é por aqui que a resposta se troca. */
+export interface Resposta {
+  resposta: 'mesmo' | 'outro'
+  /** "Mesmo": o registro do aviso, arquivado, e como a baixa era antes de se juntar a ele. */
+  aviso?: string
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  antes?: Record<string, any>
+  /** "Outro": a última baixa de que se perguntou, e a cobrança do aviso. */
+  baixa?: string
+  sugestao?: string
+}
+const DA_BAIXA = ['valor', 'tarifa', 'excedente', 'entrou_por', 'situacao', 'valor_estornado', 'lancamento_id', 'parcela_id', 'cobranca_id', 'sugestao_cobranca_id'] as const
+/** A baixa antes de se juntar ao aviso. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const guardarBaixa = (m: any, aviso: string): { respondido: Resposta } => ({ respondido: { resposta: 'mesmo', aviso, antes: { ...Object.fromEntries(DA_BAIXA.map((k) => [k, m[k] ?? null])), alocacao: m.extras?.alocacao ?? null, encargos_centavos: m.extras?.encargos_centavos ?? null } } })
+/** Como ela era: o que se guardou, por cima do que está. Sem resposta guardada, é ela mesma. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const comoEra = <T extends Record<string, any>>(m: T): T => {
+  const { respondido, ...extras } = (m.extras ?? {}) as { respondido?: Resposta }
+  if (!respondido?.antes) return m
+  const { alocacao, encargos_centavos, ...antes } = respondido.antes
+  return { ...m, ...antes, extras: { ...extras, em_dinheiro: undefined, pago_no_provedor: undefined, valor_da_baixa_centavos: undefined, alocacao: alocacao ?? undefined, encargos_centavos: encargos_centavos ?? undefined } }
+}
+
 /** Por onde o dinheiro da baixa manual entrou: pelo boleto ou Pix do provedor, ou por fora dele (TED, Pix na conta, dinheiro, cheque). */
 export type EntrouPor = 'provedor' | 'fora'
 export interface BaixaManual {
@@ -340,7 +364,8 @@ export function deQuemEOAviso(o: { manuais: BaixaManual[]; cobranca_id: string; 
   if (doBanco) return { e: 'perguntar', id: doBanco.id }
   // Marcado em dinheiro no painel, o dinheiro não passou pelo provedor, e a marca pode ser desfeita: nada se junta sem uma pessoa dizer.
   if (certa) return { e: o.em_dinheiro ? 'perguntar' : 'mesmo', id: certa.id }
-  const duvida = ms.find((m) => daVia(m) || m.cobranca_id !== o.cobranca_id || (valores.includes(m.valor) && Math.abs(diasEntre(o.pago_em, m.pago_em)) <= DIAS_PARECIDOS))
+  // A marca é da parcela da via: a baixa dela é a primeira candidata, e depois as outras.
+  const duvida = (o.em_dinheiro ? [...ms.filter(daVia), ...ms.filter((m) => !daVia(m))] : ms).find((m) => daVia(m) || m.cobranca_id !== o.cobranca_id || (valores.includes(m.valor) && Math.abs(diasEntre(o.pago_em, m.pago_em)) <= DIAS_PARECIDOS))
   return duvida ? { e: 'perguntar', id: duvida.id } : { e: 'novo' }
 }
 

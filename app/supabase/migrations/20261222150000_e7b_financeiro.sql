@@ -356,7 +356,7 @@ language sql stable set search_path = public as $$
     select coalesce(sum(round(valor * 100)) filter (where talvez_igual_a is null), 0) as recebido,
            coalesce(sum(round(valor * 100)) filter (where situacao = 'nao_localizado' and talvez_igual_a is null), 0) as nao_identificado,
            coalesce(sum(round(valor * 100)) filter (where talvez_igual_a is not null), 0) as a_confirmar,
-           coalesce(sum(round(tarifa * 100)) filter (where (situacao <> 'estornado' or valor_estornado is not null) and talvez_igual_a is null), 0) as tarifas
+           coalesce(sum(round(tarifa * 100)) filter (where talvez_igual_a is null), 0) as tarifas
     from recebimento where escritorio_id = esc and competencia_caixa = comp and situacao in ('confirmado','estornado','nao_localizado') and arquivado_em is null and parte_de is null
   ), estornos as (
     -- O que espera resposta não entrou nem saiu: as duas pontas contam juntas, depois dela.
@@ -464,10 +464,10 @@ begin
     new.cliente_id := (select c.cliente_id from public.cobranca c where c.escritorio_id = new.escritorio_id and c.id = new.cobranca_id);
   end if;
   if tg_op = 'UPDATE' then
-    -- A única exceção: a baixa manual que o provedor confirma passa a valer pelo bruto do aviso, com o mês dela aberto.
+    -- A única exceção: a baixa manual que o provedor confirma passa a valer pelo bruto do aviso, com o mês dela aberto; separada dele, volta ao que era.
     -- O id só se solta (o provedor desfez um recebimento em dinheiro), nunca se troca.
     -- A parte separada não é dinheiro novo: ela diminui quando uma nova parte sai dela, ou quando o aviso muda o que sobrou.
-    if (new.valor <> old.valor and new.parte_de is null and not (old.id_externo is null and new.id_externo is not null and not public.mes_financeiro_fechado(old.escritorio_id, old.competencia_caixa)))
+    if (new.valor <> old.valor and new.parte_de is null and not ((old.id_externo is null) <> (new.id_externo is null) and not public.mes_financeiro_fechado(old.escritorio_id, old.competencia_caixa)))
        or new.parte_de is distinct from old.parte_de
        or (new.id_externo <> old.id_externo) then
       raise exception 'O valor de um recebimento não muda: estorne e registre de novo.' using errcode = '42501';
@@ -551,6 +551,7 @@ create unique index evento_provedor_unico on public.evento_provedor (escritorio_
 create index evento_provedor_a_fazer on public.evento_provedor (escritorio_id, criado_em) where situacao in ('recebido','falhou');
 create unique index lote_item_unico on public.lote_item (escritorio_id, lote_id, cliente_id);
 create index lote_item_recentes on public.lote_item (escritorio_id, lote_id, criado_em desc, id desc);
+create index passo_regua_do_cliente on public.passo_regua (escritorio_id, cliente_id);
 create unique index passo_regua_unico on public.passo_regua (escritorio_id, cobranca_id, passo, vencimento) where situacao <> 'expirado';
 create unique index orcamento_unico on public.orcamento (escritorio_id, ano, versao);
 create unique index orcamento_linha_unica on public.orcamento_linha (escritorio_id, orcamento_id, competencia, categoria, coalesce(centro_custo_id, ''));

@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "25560a35024f340b",
+  "catalogo_hash": "c23fd2d1acf2db98",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -3105,6 +3105,12 @@
             "type": "string",
             "format": "date",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "apesar_do_credito": {
+            "description": "Só quando o cliente tem crédito no escritório: por que emitir sem abater nem devolver.",
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
           }
         },
         "required": [
@@ -6439,7 +6445,7 @@
     {
       "name": "fechamento_conferir",
       "nome": "fechamento.conferir",
-      "description": "O que falta para fechar uma competência: pagamentos que esperam resposta (impedem) e lançamentos sem conciliar (dá para aceitar com motivo).",
+      "description": "O que falta para fechar uma competência: pagamentos que esperam resposta, deste mês ou de anterior (impedem) e lançamentos sem conciliar (dá para aceitar com motivo).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -9278,6 +9284,64 @@
         },
         "required": [
           "recebimento_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_trocar_resposta",
+      "nome": "recebimento.trocar_resposta",
+      "description": "Troca a resposta de uma pergunta sobre o aviso do provedor (\"mesmo\" ou \"outro\") que estava errada, e refaz o efeito. Só o Administrador ou o Gestor do Financeiro, com motivo e com o mês aberto.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recebimento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "O recebimento que ficou com a resposta: a baixa, se foi \"mesmo\"; o pagamento avisado, se foi \"outro\"."
+          },
+          "resposta": {
+            "type": "string",
+            "enum": [
+              "mesmo",
+              "outro"
+            ],
+            "description": "A resposta certa."
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "recebimento_id",
+          "resposta",
+          "motivo"
         ],
         "additionalProperties": false
       },

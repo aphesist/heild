@@ -1,7 +1,7 @@
-import { ErroRegra } from '@heild/dominio'
+import { ErroPermissao, ErroRegra } from '@heild/dominio'
 import { agora, dataCurta, deReais, dia, diasEntre, emReais, hoje, paraReais, percentual, ratear, somar, somarDias, somarDiasUteis, somarMeses, atrasadoAntesDe, type Centavos } from '../dinheiro.ts'
-import { autorizado, avisoDaGestao, banco, congelado, primeiroMesAberto, exigirCartao, exigirLinha, exigirMesAberto, mesFechado, FILAS_FIN, gravar, historico, novoId, pedir, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
-import { aceitaPagamento, ajustarPartes, comDadosParaPagar, concessaoAntiga, creditoLivre, esperaAviso, ehAcordo, mesmasLinhas, repeteHonorario, avisoFormal, canalDe, CATEGORIA_COBRANCA, chaveDeEmissao, deQuemEOAviso, descontosDaDivida, descontosDoCliente, DIAS_PARECIDOS, encargos, estornarComOutros, gruposDeNota, MESES_DO_ACUMULADO, NOTA, grupoDe, outrosPagamentos, passaDoLimite, pctTexto, perguntaDaBaixa, perguntaDeDevolvido, planejarBaixa, planejarDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, totalDasLinhas, type EntrouPor, type Linha, type PlanoBaixa, type ParcelaBaixa } from '../regras.ts'
+import { aprovadores, autorizado, avisoDaGestao, banco, congelado, primeiroMesAberto, exigirCartao, exigirLinha, exigirMesAberto, mesFechado, FILAS_FIN, gravar, historico, novoId, pedir, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
+import { aceitaPagamento, ajustarPartes, comDadosParaPagar, concessaoAntiga, creditoLivre, esperaAviso, ehAcordo, mesmasLinhas, repeteHonorario, avisoFormal, canalDe, comoEra, guardarBaixa, CATEGORIA_COBRANCA, chaveDeEmissao, deQuemEOAviso, descontosDaDivida, descontosDoCliente, DIAS_PARECIDOS, encargos, estornarComOutros, gruposDeNota, MESES_DO_ACUMULADO, NOTA, grupoDe, outrosPagamentos, passaDoLimite, pctTexto, perguntaDaBaixa, perguntaDeDevolvido, planejarBaixa, planejarDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, totalDasLinhas, type EntrouPor, type Linha, type PlanoBaixa, type ParcelaBaixa, type Resposta } from '../regras.ts'
 import type { E } from '../entradas.ts'
 
 /* ---------- Peças ---------- */
@@ -99,17 +99,15 @@ const exigirSemDuvida = (c: Reg) => {
   const r = recebimentosDe(c).find((x) => x.talvez_igual_a && x.sugestao_cobranca_id === c.id)
   if (r) recusar(`Há um pagamento de ${emReais(deReais(r.valor))} de ${c.numero}, de ${dataCurta(dia(r.pago_em))}, esperando resposta (${r.id}): diga se é a baixa manual já feita ou outro pagamento, e só então siga.`)
 }
-/** O que se manda ao cliente espera também o aviso do provedor de uma baixa dita por ele: o que falta pode ser só a tarifa. */
+/** O que se manda ao cliente espera também o aviso do provedor de uma baixa dita por ele (o que falta pode ser só a tarifa), e que uma pessoa decida o que fazer com o crédito dele. */
 const exigirSaldoCerto = (c: Reg) => {
   exigirSemDuvida(c)
   const r = recebimentosDe(c).find((x) => x.cobranca_id === c.id && esperaAviso(x))
   if (r) recusar(`A baixa de ${emReais(deReais(r.valor))} em ${c.numero} foi dita pelo provedor, e ele ainda não avisou: o que falta pode ser só a tarifa. Confira antes de cobrar o cliente.`)
-}
-/** Quem tem crédito aqui não é cobrado antes de uma pessoa decidir o que fazer com ele. */
-const exigirSemCredito = (c: Reg) => {
   const livre = creditoLivre(recebimentosDe(c))
-  if (livre) recusar(`${nomeDoCliente(c)} tem ${emReais(livre)} de crédito no escritório: abata na cobrança (\`recebimento.vincular\`) ou devolva (\`recebimento.estornar\`), e só então cobre.`)
+  if (livre) recusar(`${temCredito(c, livre)}, e só então cobre.`)
 }
+const temCredito = (c: Reg, livre: Centavos) => `${nomeDoCliente(c)} tem ${emReais(livre)} de crédito no escritório: abata na cobrança (\`recebimento.vincular\`) ou devolva (\`recebimento.estornar\`)`
 export const partesDe = (id: string) => banco().lerPor('recebimento', 'parte_de', id).filter((r) => !r.arquivado_em)
 const recusarAcordo = (c: Reg) => {
   if (c.origem === 'acordo') recusar('Acordo não se cancela nem se substitui: renegocie o saldo em outro acordo, ou baixe como perda.')
@@ -192,7 +190,9 @@ export const cobrancas = {
     if (aprovacao) recusar('A 2ª via precisa de uma pessoa.', 'EXIGE_APROVACAO')
     exigirAberta(c)
     exigirSemDuvida(c)
-    exigirSemCredito(c)
+    // Quem pede a 2ª via vê o crédito antes, e decide: abate, devolve ou emite assim mesmo, com o motivo na trilha.
+    const livre = creditoLivre(recebimentosDe(c))
+    if (livre && !e.apesar_do_credito) recusar(`${temCredito(c, livre)}. Para emitir a 2ª via assim mesmo, diga por quê em \`apesar_do_credito\`.`, 'REGRA_DE_NEGOCIO', { credito_centavos: livre, moeda: 'BRL' })
     if (e.pagar_em < hoje()) recusar('A data de pagamento já passou.')
     let ps = parcelasDe(c.id).filter((p) => p.situacao !== 'cancelada')
     const novas: [string, Reg][] = []
@@ -224,7 +224,7 @@ export const cobrancas = {
       novas.push(['emissao_cobranca', nova])
       pedirEmissao(nova)
     }
-    gravar([...novas, ['cobranca', { ...c, historico: historico(c, `2ª via para ${dataCurta(e.pagar_em)}: ${emReais(falta + enc.total)}`) }]], { nome: 'cobranca.segunda_via', ferramenta: 'cobranca.segunda_via', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} pediu a 2ª via de ${c.numero} para ${dataCurta(e.pagar_em)}: ${emReais(falta + enc.total)}`, dados: { principal_centavos: falta, multa_centavos: enc.multa, juros_centavos: enc.juros } })
+    gravar([...novas, ['cobranca', { ...c, historico: historico(c, `2ª via para ${dataCurta(e.pagar_em)}: ${emReais(falta + enc.total)}`) }]], { nome: 'cobranca.segunda_via', ferramenta: 'cobranca.segunda_via', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} pediu a 2ª via de ${c.numero} para ${dataCurta(e.pagar_em)}: ${emReais(falta + enc.total)}${livre ? `, com ${emReais(livre)} de crédito do cliente em aberto: ${e.apesar_do_credito}` : ''}`, dados: { principal_centavos: falta, multa_centavos: enc.multa, juros_centavos: enc.juros } })
     return { emissao_id: nova.id, principal_centavos: falta, multa_centavos: enc.multa, juros_centavos: enc.juros, total_centavos: falta + enc.total, moeda: 'BRL' }
   },
 
@@ -376,6 +376,8 @@ export const cobrancas = {
     autorizado('recebimento.vincular', c.cliente_id)
     if (!pessoaOuDecisao('recebimento.vincular')) exigirCartao({ ferramenta: 'recebimento.vincular', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'recebimento', id: r.id }, resumo: `Dizer que os ${emReais(deReais(r.valor))} que o provedor avisou em ${dataCurta(dia(r.pago_em))}, da cobrança ${c.numero}, ${e.resposta === 'mesmo' ? (m?.situacao === 'estornado' ? 'são o recebimento que já foi devolvido ao cliente' : 'são a baixa manual já feita') : 'são outro pagamento'}` })
     const via = r.emissao_id ? banco().obter('emissao_cobranca', r.emissao_id) : undefined
+    // Com uma ponta em mês fechado, a resposta mudaria o retrato dele.
+    for (const x of [r, m]) if (x?.estornado_em && mesFechado(dia(x.estornado_em).slice(0, 7)) && (x === r || e.resposta === 'mesmo')) recusar(`Este dinheiro voltou ao cliente em ${dataCurta(dia(x.estornado_em))}, num mês já fechado, e a resposta mudaria o caixa dele: reabra o mês antes de responder.`, 'COMPETENCIA_FECHADA')
     const ev = (texto: string, ref: string, dados: Record<string, unknown>) => ({ nome: 'recebimento.resolver_duvida', ferramenta: 'recebimento.vincular', cliente_id: c.cliente_id, ref, texto: `${quem()} respondeu: ${texto}${e.motivo ? ` (${e.motivo})` : ''}`, dados: { resposta: e.resposta, baixa_manual: r.talvez_igual_a, aviso: r.id, ...dados } })
     // O provedor devolveu este pagamento enquanto ele esperava resposta: a devolução vai junto com ele.
     const devolvidoLa = r.situacao === 'estornado'
@@ -394,7 +396,7 @@ export const cobrancas = {
       if ('impede' in x) return recusar(x.impede)
       const ids = { entrou_por: r.entrou_por ?? 'provedor', id_externo: r.id_externo, id_fonte: r.id_fonte, e2e_id: r.e2e_id, conexao_id: r.conexao_id, emissao_id: r.emissao_id }
       if (credito) {
-        const confirmado: Reg = { ...m, valor: paraReais(x.valor), tarifa: paraReais(x.tarifa), ...ids, extras: { ...(m.extras ?? {}), pago_no_provedor: dia(r.pago_em) } }
+        const confirmado: Reg = { ...m, valor: paraReais(x.valor), tarifa: paraReais(x.tarifa), ...ids, extras: { ...(m.extras ?? {}), ...marcaDe(r), ...guardarBaixa(m, r.id), pago_no_provedor: dia(r.pago_em) } }
         const b = temAberta(dela) ? baixa(dela, { parcela_id: null, valor: x.valor, pago_em: dia(m.pago_em), meio: m.meio, pagador: m.pagador, origem: m.origem }, confirmado).linhas : [['recebimento', confirmado] as [string, Reg]]
         gravar([['recebimento', { ...r, talvez_igual_a: null, arquivado_em: agora().toISOString(), motivo: `É o mesmo dinheiro de ${m.id}` }], ...b], ev(`os ${emReais(deReais(r.valor))} que o provedor avisou são o crédito já conciliado de ${dela.numero}`, m.id, { valor_centavos: x.valor }))
         return { id: m.id, valor_centavos: x.valor, moeda: 'BRL' }
@@ -404,8 +406,8 @@ export const cobrancas = {
         // O registro do aviso sai antes: o id do provedor é um só, e passa para a baixa.
         ['recebimento', { ...r, talvez_igual_a: null, arquivado_em: agora().toISOString(), motivo: `É o mesmo dinheiro de ${m.id}` }],
         ...mudar.map((p) => ['recebimento', { ...partes.find((y) => y.id === p.id)!, ...(p.valor ? { valor: paraReais(p.valor) } : { arquivado_em: agora().toISOString(), motivo: 'O provedor confirmou um valor sem sobra' }) }] as [string, Reg]),
-        ...(falta ? [avisoDaGestao({ id: `fin-credito-a-mais-${novoId('n')}`, cliente_id: dela.cliente_id, titulo: 'O crédito usado passou do que sobrou', corpo: `${dela.numero}: do que tinha sobrado da baixa manual, ${emReais(falta)} já foram usados ou devolvidos, e o provedor avisou menos: decida como cobrar.`, acao: { modulo: 'financeiro', recebimento_id: m.id } })] : []),
-        ['recebimento', { ...m, valor: paraReais(x.valor), tarifa: paraReais(x.tarifa), excedente: paraReais(excedente), ...ids, extras: { ...(m.extras ?? {}), pago_no_provedor: dia(r.pago_em), ...(x.plano ? { alocacao: x.plano.alocacao, encargos_centavos: x.plano.encargos, valor_da_baixa_centavos: deReais(m.valor) } : {}) }, ...(x.plano ? { parcela_id: x.plano.alocacao[0]?.parcela_id ?? null } : {}) }],
+        ...(falta ? [avisoDaGestao({ id: `fin-credito-a-mais-${dela.id}`, cliente_id: dela.cliente_id, titulo: 'O crédito usado passou do que sobrou', corpo: `${dela.numero}: do que tinha sobrado da baixa manual, ${emReais(falta)} já foram usados ou devolvidos, e o provedor avisou menos: decida como cobrar.`, acao: { modulo: 'financeiro', recebimento_id: m.id } })] : []),
+        ['recebimento', { ...m, valor: paraReais(x.valor), tarifa: paraReais(x.tarifa), excedente: paraReais(excedente), ...ids, extras: { ...(m.extras ?? {}), ...marcaDe(r), ...guardarBaixa(m, r.id), pago_no_provedor: dia(r.pago_em), ...(x.plano ? { alocacao: x.plano.alocacao, encargos_centavos: x.plano.encargos, valor_da_baixa_centavos: deReais(m.valor) } : {}) }, ...(x.plano ? { parcela_id: x.plano.alocacao[0]?.parcela_id ?? null } : {}) }],
         ...(x.plano ? comoFica(dela, ps, x.plano, dia(r.pago_em), `O aviso do provedor (${emReais(deReais(r.valor))}) é a baixa manual de ${dataCurta(dia(m.pago_em))}, disse ${quem()}`) : []),
       ], ev(`os ${emReais(deReais(r.valor))} que o provedor avisou são a baixa manual de ${dela.numero}`, m.id, { valor_centavos: x.valor, excedente_centavos: x.excedente }))
       return { id: m.id, valor_centavos: x.valor, excedente_centavos: x.excedente, moeda: 'BRL' }
@@ -415,14 +417,15 @@ export const cobrancas = {
     const parcela_id = via?.cobranca_id === c.id ? via.parcela_id : null
     // Não é esta. Se há outro recebimento que pode ser ele, de pé ou já devolvido, a pergunta passa para esse.
     const nao_e = [...((r.extras?.nao_e as string[]) ?? []), r.talvez_igual_a as string]
-    const outra = outraQuePodeSer(r, c, via?.cobranca_id ?? null, nao_e)
+    const origens = [...((r.extras?.origens as string[]) ?? []), ...antes.map(([, x]) => x.id)]
+    const outra = outraQuePodeSer(r, c, via?.cobranca_id ?? null, nao_e, via?.parcela_id ?? null)
     if (outra) {
       const devolvida = outra.situacao === 'estornado'
       const pergunta = !devolvida ? perguntaDaBaixa({ numero: c.numero, valor: deReais(r.valor), pago_em: dia(r.pago_em), baixa: deReais(outra.valor), baixada_em: dia(outra.pago_em), conciliada: !!outra.lancamento_id }) : perguntaDeDevolvido({ numero: c.numero, valor: deReais(r.valor), pago_em: dia(r.pago_em), devolvido: deReais(outra.valor_estornado ?? outra.valor), entrou_em: dia(outra.pago_em), saiu_em: dia(outra.estornado_em) })
-      gravar([...antes, ['recebimento', { ...r, talvez_igual_a: outra.id, extras: { ...(r.extras ?? {}), nao_e } }], avisoDaGestao({ id: `fin-duvida-${r.id}-${outra.id}`, cliente_id: c.cliente_id, titulo: devolvida ? 'É o pagamento que já foi devolvido?' : 'É o mesmo pagamento ou são dois?', corpo: pergunta, acao: { modulo: 'financeiro', recebimento_id: r.id } })], ev(`não é esta baixa; falta dizer se é ${devolvida ? 'o recebimento já devolvido' : `o recebimento de ${dataCurta(dia(outra.pago_em))}`}`, r.id, { pergunta_agora: outra.id }))
+      gravar([...antes, ['recebimento', { ...r, talvez_igual_a: outra.id, extras: { ...(r.extras ?? {}), nao_e, origens } }], avisoDaGestao({ id: `fin-duvida-${r.id}-${outra.id}`, cliente_id: c.cliente_id, titulo: devolvida ? 'É o pagamento que já foi devolvido?' : 'É o mesmo pagamento ou são dois?', corpo: pergunta, acao: { modulo: 'financeiro', recebimento_id: r.id } })], ev(`não é esta baixa; falta dizer se é ${devolvida ? 'o recebimento já devolvido' : `o recebimento de ${dataCurta(dia(outra.pago_em))}`}`, r.id, { pergunta_agora: outra.id }))
       return { id: r.id }
     }
-    const solto = { ...r, talvez_igual_a: null }
+    const solto = { ...r, talvez_igual_a: null, extras: { ...(r.extras ?? {}), nao_e, origens, respondido: { resposta: 'outro', baixa: r.talvez_igual_a, sugestao: r.sugestao_cobranca_id } satisfies Resposta } }
     // Outro pagamento, que entrou e voltou: as duas pontas contam, e não há o que abater.
     if (devolvidoLa) {
       const fica = m && m.situacao !== 'estornado' ? [avisoDaGestao({ id: `fin-estorno-outro-${r.id}`, cliente_id: c.cliente_id, titulo: 'Voltou um pagamento, e a baixa ficou', corpo: `${c.numero}: ${quem()} respondeu que são dois pagamentos. O provedor devolveu ${emReais(deReais(r.valor))}, e a baixa de ${emReais(deReais(m.valor))} de ${dataCurta(dia(m.pago_em))} continua valendo. Se era o mesmo dinheiro, estorne a baixa.`, acao: { modulo: 'financeiro', recebimento_id: m.id } })] : []
@@ -436,6 +439,38 @@ export const cobrancas = {
     }
     gravar([...antes, ['recebimento', solto], creditoDoCliente(c, solto)], ev(`são dois pagamentos; ${emReais(deReais(r.valor))} são crédito do cliente`, r.id, { credito_centavos: deReais(r.valor) }))
     return { id: r.id, credito_centavos: deReais(r.valor), moeda: 'BRL' }
+  },
+
+  /**
+   * A resposta estava errada: tudo volta ao que era antes dela, e o efeito se refaz com a outra. Só com o mês aberto,
+   * por quem tem alçada, e enquanto nada foi feito por cima (conciliação, crédito usado, devolução).
+   */
+  trocarResposta(e: E<'recebimento.trocar_resposta'>) {
+    let x = exigirLinha('recebimento', e.recebimento_id, 'o recebimento')
+    const dada = x.extras?.respondido as Resposta | undefined
+    autorizado('recebimento.vincular', x.cliente_id)
+    if (!pessoaOuDecisao('recebimento.vincular') || !aprovadores().some((a) => a.id === pessoaAtual())) throw new ErroPermissao('recebimento.vincular', 'Trocar a resposta é do Administrador ou do Gestor do Financeiro.')
+    if (x.talvez_igual_a) recusar('Este pagamento ainda espera a resposta: responda.')
+    if (!dada) return recusar('Ninguém respondeu se este recebimento era outro: não há resposta para trocar.')
+    if (dada.resposta === e.resposta) recusar(`A resposta já é "${e.resposta}".`, 'JA_DECIDIDO')
+    const antes = dada.resposta
+    const pode = (r: Reg) => {
+      exigirMesAberto(String(r.competencia_caixa))
+      if (r.estornado_em) exigirMesAberto(dia(r.estornado_em).slice(0, 7))
+    }
+    pode(x)
+    if (antes === 'mesmo') {
+      const r = banco().obter('recebimento', dada.aviso!) ?? recusar('Não encontrei o aviso desta resposta.')
+      pode(r)
+      x = separarDoAviso(x, r, e.motivo)
+    } else {
+      const m = banco().obter('recebimento', dada.baixa!)
+      if (!m || m.arquivado_em) return recusar('A baixa de que se perguntou não existe mais: não há com o que juntar este pagamento.')
+      pode(m)
+      x = voltarAPergunta(x, m, dada, e.motivo)
+    }
+    const { id } = cobrancas.resolverDuvida({ recebimento_id: x.id, resposta: e.resposta, motivo: e.motivo })
+    return { id, resposta: e.resposta }
   },
 
   /** Liga um recebimento que chegou sem cobrança a uma cobrança em aberto. */
@@ -537,7 +572,6 @@ export const cobrancas = {
     if (!aceitaPagamento(c as never)) recusar('A cobrança não está mais em aberto: a mensagem não sai.')
     if (passo.situacao !== 'cartao') recusar('Este lembrete já foi tratado.', 'JA_DECIDIDO')
     exigirSaldoCerto(c)
-    exigirSemCredito(c)
     const cv = conversaDe(c.cliente_id) ?? recusar('O cliente não tem conversa no CRM.')
     const via = viaQueVale(c.id)
     exigirCartao({ ferramenta: 'cobranca.pausar_regua', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, resumo: `Enviar a ${nomeDoCliente(c)} (${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))}), com o boleto ou o Pix que valer na hora do envio: ${e.texto}` })
@@ -552,7 +586,6 @@ export const cobrancas = {
     const c = exigirLinha('cobranca', e.cobranca_id, 'a cobrança')
     if (!aceitaPagamento(c as never)) recusar('A cobrança não está mais em aberto.')
     exigirSaldoCerto(c)
-    exigirSemCredito(c)
     if (e.medida === 'pausa_parcial' && !c.aviso_formal_em) recusar('A pausa parcial vem depois do aviso formal.')
     if (dia(c.vencimento) >= atrasadoAntesDe(hoje())) recusar('A cobrança não está vencida.')
     const pausa = e.medida === 'pausa_parcial'
@@ -652,7 +685,7 @@ function separar(r: Reg, sobra: Centavos, c: Reg, origem?: string | null): { res
     parte: { id: novoId('rc'), parte_de: r.parte_de ?? r.id, cobranca_id: null, sugestao_cobranca_id: origem ?? c.id, cliente_id: c.cliente_id, valor: paraReais(sobra), moeda: 'BRL', pago_em: dia(r.pago_em), meio: r.meio, tarifa: 0, pagador: r.pagador, origem: r.origem, situacao: 'nao_localizado', entrou_por: r.entrou_por ?? null },
   }
 }
-const avisoDoExcedente = (c: Reg, recebimento_id: string, sobra: Centavos, separado = false) => avisoDaGestao({ id: `fin-excedente-${novoId('n')}`, cliente_id: c.cliente_id, titulo: 'Pagamento a mais', corpo: `${c.numero} recebeu ${emReais(sobra)} além do devido: ${separado ? 'é crédito do cliente' : 'separe como crédito do cliente'}, para devolver ou abater na próxima.`, acao: { modulo: 'financeiro', recebimento_id } })
+const avisoDoExcedente = (c: Reg, recebimento_id: string, sobra: Centavos, separado = false) => avisoDaGestao({ id: `fin-excedente-${recebimento_id}`, cliente_id: c.cliente_id, titulo: 'Pagamento a mais', corpo: `${c.numero} recebeu ${emReais(sobra)} além do devido: ${separado ? 'é crédito do cliente' : 'separe como crédito do cliente'}, para devolver ou abater na próxima.`, acao: { modulo: 'financeiro', recebimento_id } })
 /** O dinheiro de um cliente não paga a cobrança de outro. */
 export const exigirDoCliente = (r: Reg, c: Reg) => {
   if (r.cliente_id && r.cliente_id !== c.cliente_id) recusar(`Este dinheiro é de ${nomeDe(r.cliente_id)}, e a cobrança ${c.numero} é de ${nomeDe(c.cliente_id)}: não se paga a cobrança de um com o crédito de outro.`)
@@ -694,13 +727,79 @@ function comoFica(c: Reg, ps: Reg[], plano: PlanoBaixa, pago_em: string, texto: 
 }
 const despesasDe = (cobranca_id: string, de: string, para: string) => banco().lerPor('despesa_adiantada', 'cobranca_id', cobranca_id).filter((d) => d.situacao === de).map((d) => ['despesa_adiantada', { ...d, situacao: para }] as [string, Reg])
 
+const eventoDaTroca = (cliente_id: string | null, ref: string, texto: string, motivo: string) => ({ nome: 'recebimento.trocar_resposta', ferramenta: 'recebimento.vincular', cliente_id, ref, texto: `${quem()} trocou a resposta: ${texto} (${motivo})`, dados: { motivo } })
+/** O que sobrou deste recebimento e ainda está livre sai com ele. O que já pagou outra cobrança ou voltou ao cliente precisa ser desfeito antes. */
+function partesLivres(r: Reg, dela: string | null): Reg[] {
+  const ps = partesDe(r.id)
+  const usada = ps.find((p) => p.situacao === 'estornado' || (p.cobranca_id && p.cobranca_id !== dela))
+  if (usada) recusar(`Parte do que sobrou deste pagamento já ${usada.situacao === 'estornado' ? 'voltou ao cliente' : `pagou ${banco().obter('cobranca', usada.cobranca_id)?.numero ?? 'outra cobrança'}`} (${usada.id}): a resposta não se troca mais por aqui.`)
+  return ps
+}
+const DESFACA = 'Este recebimento foi conciliado depois da resposta: desfaça a conciliação, troque a resposta e concilie de novo.'
+/** "Mesmo" estava errado: a baixa volta ao que era, e o aviso volta a ser um pagamento à espera de resposta. */
+function separarDoAviso(m: Reg, r: Reg, motivo: string): Reg {
+  const era: Reg = { ...comoEra(m), ...SEM_IDS }
+  if ((m.lancamento_id ?? null) !== (era.lancamento_id ?? null)) recusar(DESFACA)
+  const dela = exigirLinha('cobranca', era.cobranca_id ?? era.sugestao_cobranca_id, 'a cobrança da baixa')
+  // Depois da resposta, quem devolveu? O provedor devolveu o pagamento dele, que é o do aviso; o escritório, o que ele tinha.
+  const caiu = m.situacao === 'estornado' && era.situacao !== 'estornado'
+  const peloProvedor = caiu && (r.situacao === 'estornado' || String(m.motivo ?? '').startsWith('Estorno no provedor'))
+  const aviso: Reg = { ...r, arquivado_em: null, motivo: r.situacao === 'estornado' ? 'Estorno no provedor' : null, talvez_igual_a: m.id, ...(peloProvedor ? { situacao: 'estornado', estornado_em: m.estornado_em, motivo: m.motivo } : {}) }
+  const ev = eventoDaTroca(dela.cliente_id, m.id, `os ${emReais(deReais(r.valor))} que o provedor avisou não são a baixa de ${dela.numero}`, motivo)
+  if (caiu && !peloProvedor) {
+    const voltou = deReais(m.valor_estornado ?? m.valor)
+    if (voltou > deReais(era.valor)) recusar(`O escritório já devolveu ${emReais(voltou)} deste recebimento, mais do que a baixa tinha: a resposta não se troca mais por aqui.`)
+    gravar([['recebimento', { ...era, situacao: 'estornado', valor_estornado: voltou === deReais(era.valor) ? null : paraReais(voltou) }], ['recebimento', aviso]], ev)
+    return aviso
+  }
+  const mesma = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+  // Já devolvida antes da resposta: só o crédito que a resposta criou sai.
+  const devolvida = era.situacao === 'estornado'
+  const refazer = caiu || (!devolvida && (deReais(m.valor) !== deReais(era.valor) || m.situacao !== era.situacao || !mesma(m.extras?.alocacao, era.extras?.alocacao)))
+  if (!refazer && !devolvida) {
+    gravar([['recebimento', era], ['recebimento', aviso]], ev)
+    return aviso
+  }
+  if (!refazBaixa(dela as never)) recusar(`${dela.numero} já saiu do contas a receber: a resposta não se troca mais por aqui.`)
+  const partes = devolvida ? partesDe(m.id).filter((p) => p.situacao !== 'estornado') : partesLivres(m, dela.id)
+  if (devolvida) for (const p of partes) if (p.cobranca_id && p.cobranca_id !== dela.id) recusar(`O crédito desta resposta (${p.id}) já pagou outra cobrança: a resposta não se troca mais por aqui.`)
+  // Uma gravação por passo: a seguinte já lê o que a anterior deixou.
+  const solta: Reg = devolvida ? era : { ...era, situacao: 'nao_localizado', estornado_em: null, valor_estornado: null, motivo: null, cobranca_id: null, sugestao_cobranca_id: dela.id, excedente: 0, parcela_id: null, extras: { ...era.extras, alocacao: undefined, encargos_centavos: undefined } }
+  gravar([['recebimento', solta], ...partes.map((p) => arquivar(p, `A resposta foi trocada: ${motivo}`)), ['recebimento', aviso], ...(m.situacao === 'confirmado' ? semEsteRecebimento(dela, m, motivo, 'refeito') : [])], ev)
+  for (const p of partes) if (p.cobranca_id) gravar(semEsteRecebimento(exigirLinha('cobranca', dela.id, 'a cobrança'), p, motivo, 'refeito'), ev)
+  if (era.situacao !== 'confirmado') return aviso
+  const agoraDela = exigirLinha('cobranca', dela.id, 'a cobrança')
+  const parcela = (era.extras?.alocacao as PlanoBaixa['alocacao'] | undefined)?.[0]?.parcela_id ?? era.parcela_id ?? null
+  const onde = temAberta(agoraDela, parcela) ? parcela : null
+  if (temAberta(agoraDela, onde)) gravar(baixa(agoraDela, { parcela_id: onde, valor: deReais(era.valor), pago_em: dia(era.pago_em), meio: era.meio, pagador: era.pagador, origem: era.origem }, solta).linhas, ev)
+  return aviso
+}
+/** "Outro" estava errado: o pagamento sai do que pagou, e a pergunta volta. */
+function voltarAPergunta(r: Reg, m: Reg, dada: Resposta, motivo: string): Reg {
+  if (r.lancamento_id) recusar(DESFACA)
+  if (r.situacao === 'estornado' && !String(r.motivo ?? '').startsWith('Estorno no provedor')) recusar('O escritório já devolveu este pagamento: a resposta não se troca mais por aqui.')
+  const c = r.cobranca_id ? exigirLinha('cobranca', r.cobranca_id, 'a cobrança') : null
+  if (c && r.situacao === 'confirmado' && !refazBaixa(c as never)) recusar(`${c.numero} já saiu do contas a receber: a resposta não se troca mais por aqui.`)
+  const partes = partesLivres(r, r.cobranca_id ?? null)
+  const { respondido: _, origens = [], nao_e = [], ...extras } = (r.extras ?? {}) as { respondido?: Resposta; origens?: string[]; nao_e?: string[] }
+  const espera: Reg = { ...r, ...(r.situacao === 'estornado' ? {} : { situacao: 'nao_localizado' }), cobranca_id: null, parcela_id: null, excedente: 0, sugestao_cobranca_id: dada.sugestao, talvez_igual_a: m.id, extras: { ...extras, alocacao: undefined, encargos_centavos: undefined, encargos_faltando_centavos: undefined, nao_e: nao_e.filter((x) => x !== m.id), origens: origens.filter((x) => x !== m.id) } }
+  const ev = eventoDaTroca(r.cliente_id, r.id, `os ${emReais(deReais(r.valor))} que o provedor avisou são a baixa de ${dataCurta(dia(m.pago_em))}`, motivo)
+  gravar([['recebimento', espera], ...partes.map((p) => arquivar(p, `A resposta foi trocada: ${motivo}`)), ...(origens.includes(m.id) ? [['recebimento', { ...m, entrou_por: null }] as [string, Reg]] : []), ...(c && r.situacao === 'confirmado' ? semEsteRecebimento(c, r, motivo, 'refeito') : [])], ev)
+  for (const p of partes) if (p.cobranca_id) gravar(semEsteRecebimento(exigirLinha('cobranca', p.cobranca_id, 'a cobrança'), p, motivo, 'refeito'), ev)
+  return espera
+}
+const SEM_IDS = { id_externo: null, id_fonte: null, e2e_id: null, conexao_id: null, emissao_id: null }
+
 type EventoDaResposta = (texto: string, ref: string, dados: Record<string, unknown>) => Parameters<typeof gravar>[1]
 const arquivar = (r: Reg, motivo: string): [string, Reg] => ['recebimento', { ...r, talvez_igual_a: null, arquivado_em: agora().toISOString(), motivo }]
+const marcaDe = (r: Reg) => (r.extras?.em_dinheiro ? { em_dinheiro: true } : {})
 const idsDe = (r: Reg) => ({ entrou_por: r.entrou_por ?? 'provedor', id_externo: r.id_externo, id_fonte: r.id_fonte, e2e_id: r.e2e_id, conexao_id: r.conexao_id, emissao_id: r.emissao_id })
 /** Outro recebimento que pode ser este, de pé ou já devolvido pelo escritório. A mesma regra do aviso (`deQuemEOAviso`), sem os que a pessoa já disse que não são. */
-function outraQuePodeSer(r: Reg, c: Reg, da_via: string | null, nao_e: string[]): Reg | undefined {
-  const rs = recebimentosDe(c).filter((x) => ['confirmado', 'nao_localizado', 'estornado'].includes(x.situacao) && !x.talvez_igual_a && !nao_e.includes(x.id) && x.id !== r.id && !x.id_externo && !x.parte_de && (x.origem === 'manual' || x.origem === 'conciliacao') && x.entrou_por !== 'fora' && [c.id, da_via].some((id) => id && [x.cobranca_id, x.sugestao_cobranca_id, x.extras?.veio_de].includes(id)))
-  const e = deQuemEOAviso({ manuais: rs.map((x) => ({ id: x.id, cobranca_id: c.id, parcelas: [null], devolvida: x.situacao === 'estornado', entrou_por: x.entrou_por ?? null, conciliada: !!x.lancamento_id || x.origem === 'conciliacao', valor: deReais(x.valor), pago_em: dia(x.pago_em) })), cobranca_id: c.id, parcela_id: '', valor: deReais(r.valor), liquido: deReais(r.valor) - deReais(r.tarifa), pago_em: dia(r.pago_em) })
+function outraQuePodeSer(r: Reg, c: Reg, da_via: string | null, nao_e: string[], parcela_id: string | null): Reg | undefined {
+  // Marcado em dinheiro no painel: a baixa dita por fora também pode ser ele, a começar pela da parcela da via.
+  const em_dinheiro = !!r.extras?.em_dinheiro
+  const rs = recebimentosDe(c).filter((x) => ['confirmado', 'nao_localizado', 'estornado'].includes(x.situacao) && !x.talvez_igual_a && !nao_e.includes(x.id) && x.id !== r.id && !x.id_externo && !x.parte_de && (x.origem === 'manual' || x.origem === 'conciliacao') && (x.entrou_por !== 'fora' || em_dinheiro) && [c.id, da_via].some((id) => id && [x.cobranca_id, x.sugestao_cobranca_id, x.extras?.veio_de].includes(id)))
+  const e = deQuemEOAviso({ manuais: rs.map((x) => ({ id: x.id, cobranca_id: em_dinheiro ? (x.cobranca_id ?? x.sugestao_cobranca_id) : c.id, parcelas: em_dinheiro && x.cobranca_id ? alocacaoDe(x, []).map((a) => a.parcela_id) : [null], devolvida: x.situacao === 'estornado', entrou_por: x.entrou_por ?? null, conciliada: !!x.lancamento_id || x.origem === 'conciliacao', valor: deReais(x.valor), pago_em: dia(x.pago_em) })), em_dinheiro, cobranca_id: em_dinheiro ? (da_via ?? c.id) : c.id, parcela_id: (em_dinheiro && parcela_id) || '', valor: deReais(r.valor), liquido: deReais(r.valor) - deReais(r.tarifa), pago_em: dia(r.pago_em) })
   return e.e === 'novo' ? undefined : rs.find((x) => x.id === e.id)
 }
 /** O aviso é o dinheiro que o escritório já devolveu: o recebimento devolvido ganha o id e a tarifa, e nada volta a contar como pago. */
@@ -713,7 +812,7 @@ function eODevolvido(r: Reg, m: Reg, ev: EventoDaResposta) {
   const pelaMesma = r.situacao === 'estornado'
   const x = planejarDevolvido({ valor: deReais(m.valor), saiu, aviso: { valor: deReais(r.valor), tarifa: deReais(r.tarifa) }, mes_fechado: mesFechado(m.competencia_caixa) })
   if ('impede' in x) return recusar(x.impede)
-  const devolvido: Reg = { ...m, valor: paraReais(x.valor), tarifa: paraReais(x.tarifa), ...idsDe(r), valor_estornado: x.valor === saiuDele ? null : paraReais(pelaMesma ? x.valor - (saiu - saiuDele) : saiuDele), extras: { ...(m.extras ?? {}), pago_no_provedor: dia(r.pago_em) } }
+  const devolvido: Reg = { ...m, valor: paraReais(x.valor), tarifa: paraReais(x.tarifa), ...idsDe(r), valor_estornado: x.valor === saiuDele ? null : paraReais(pelaMesma ? x.valor - (saiu - saiuDele) : saiuDele), extras: { ...(m.extras ?? {}), ...marcaDe(r), ...guardarBaixa(m, r.id), pago_no_provedor: dia(r.pago_em) } }
   const linhas: [string, Reg][] = [arquivar(r, `É o mesmo dinheiro de ${m.id}`), ['recebimento', devolvido]]
   const credito = pelaMesma ? 0 : x.credito
   if (credito) {
@@ -735,7 +834,7 @@ function cairComOEstorno(r: Reg, m: Reg, dela: Reg, via: Reg | undefined, quemDi
   const partes = partesDe(m.id)
   const caidas = partes.filter((p) => p.situacao !== 'estornado')
   const devolvido = somar(partes.filter((p) => p.situacao === 'estornado').map((p) => deReais(p.valor)))
-  const cai: Reg = { ...m, valor: fixo ? m.valor : paraReais(bruto), tarifa: fixo ? 0 : paraReais(tarifa), ...idsDe(r), situacao: 'estornado', estornado_em: dia(r.estornado_em), motivo: r.motivo, extras: { ...(m.extras ?? {}), pago_no_provedor: dia(r.pago_em) } }
+  const cai: Reg = { ...m, valor: fixo ? m.valor : paraReais(bruto), tarifa: fixo ? 0 : paraReais(tarifa), ...idsDe(r), situacao: 'estornado', estornado_em: dia(r.estornado_em), motivo: r.motivo, extras: { ...(m.extras ?? {}), ...guardarBaixa(m, r.id), pago_no_provedor: dia(r.pago_em) } }
   const reaberta = semEsteRecebimento(m.cobranca_id ? dela : null, m, `${r.motivo}; é esta baixa, disse ${quemDisse}`)
   const reabriu = !!via && reaberta.some(([t, l]) => t === 'parcela' && l.id === via.parcela_id && l.situacao === 'aberta')
   // Uma gravação por cobrança que muda: a seguinte já lê o que a anterior deixou.

@@ -251,12 +251,12 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
     ler('resultado.apurar', 'Resultado gerencial de uma competência: receita por setor, gastos por natureza, recebido no caixa. Mês fechado devolve o retrato do fechamento.', z.object({ competencia: Comp }).strict(), async (tx, e, ctx) => {
       return paraQuemLe(tx, ctx, await resultadoDe(tx, ctx.escritorio_id, e.competencia))
     }),
-    ler('fechamento.conferir', 'O que falta para fechar uma competência: pagamentos que esperam resposta (impedem) e lançamentos sem conciliar (dá para aceitar com motivo).', z.object({ competencia: Comp }).strict(), async (tx, e) => {
+    ler('fechamento.conferir', 'O que falta para fechar uma competência: pagamentos que esperam resposta, deste mês ou de anterior (impedem) e lançamentos sem conciliar (dá para aceitar com motivo).', z.object({ competencia: Comp }).strict(), async (tx, e) => {
       const [f] = await tx`select situacao from fechamento_financeiro where competencia = ${e.competencia} order by criado_em desc limit 1`
       const [n] = await tx`
-        select (select count(*)::int from recebimento where a_confirmar_em = ${e.competencia}) as a_confirmar,
+        select (select count(*)::int from recebimento where a_confirmar_em <= ${e.competencia}) as a_confirmar,
                (select count(*)::int from lancamento where titular_tipo = 'escritorio' and situacao in ('nao_conciliado','sugerido') and arquivado_em is null and data >= ${`${e.competencia}-01`} and data < ${`${somarMeses(e.competencia, 1)}-01`}) as sem_conciliar`
-      const rs = await tx`select r.id, r.cliente_id, coalesce(k.nome, r.pagador) as cliente, r.valor, r.pago_em, r.talvez_igual_a, r.extras->>'duvida_desde' as desde from recebimento r left join cliente k on k.escritorio_id = r.escritorio_id and k.id = r.cliente_id where r.a_confirmar_em = ${e.competencia} order by r.pago_em, r.id limit 50`
+      const rs = await tx`select r.id, r.cliente_id, coalesce(k.nome, r.pagador) as cliente, r.valor, r.pago_em, r.talvez_igual_a, r.extras->>'duvida_desde' as desde from recebimento r left join cliente k on k.escritorio_id = r.escritorio_id and k.id = r.cliente_id where r.a_confirmar_em <= ${e.competencia} order by r.pago_em, r.id limit 50`
       return { competencia: e.competencia, situacao: f?.situacao ?? 'aberto', pagamentos_a_confirmar: n!.a_confirmar, lancamentos_sem_conciliar: n!.sem_conciliar, a_confirmar: rs.map((r) => ({ recebimento_id: r.id, cliente_id: r.cliente_id, cliente: r.cliente, valor_centavos: deReais(r.valor), ...BRL, pago_em: dia(r.pago_em), baixa_manual_id: r.talvez_igual_a, espera_desde: r.desde })) }
     }),
     ler('custo_hora.apurar', 'Custo da hora do mês: gastos que entram no custo ÷ horas produtivas do Timesheet, ao lado do valor em uso.', z.object({ competencia: Comp }).strict(), async (tx, e, ctx) => {
