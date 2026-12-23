@@ -212,8 +212,9 @@ describe('decidir', () => {
   })
 
   it('a regra pede outra pessoa: o dono não decide o que pediu pelo próprio integrante', async () => {
-    const mandar = async (corpo: string) => {
-      const [cv] = await banco()`select id from conversa where escritorio_id = ${E} order by id limit 1`
+    // A mensagem é do setor da conversa: a do Contábil, que o João gere. No Fiscal ninguém mais teria a alçada.
+    const mandar = async (corpo: string, setor = 'contabil') => {
+      const [cv] = await banco()`select id from conversa where escritorio_id = ${E} and setor_id = ${setor} order by id limit 1`
       const r = await operacao(app, token.u1!, { tipo: 'operacao', operacao: 'mensagens.criar', argumentos: [{ conversa_id: cv!.id, direcao: 'saida', canal: 'whatsapp', autor_tipo: 'integrante', corpo, origem_externa: false }] }, { integrante: 'i-atendimento' })
       return r
     }
@@ -221,6 +222,7 @@ describe('decidir', () => {
     const antes = await mandar('Sem a regra.')
     expect((await cartao(antes.corpo.cartao_id)).pode_aprovar).toEqual(['u1'])
     regra.exigem.add('conversa.responder')
+    expect((await mandar('No Fiscal.', 'fiscal')).corpo.codigo).toBe('SEM_APROVADOR')
     const r = await mandar('Com a regra.')
     expect(r.status, JSON.stringify(r.corpo)).toBe(202)
     const c = await cartao(r.corpo.cartao_id)

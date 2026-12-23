@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { banco } from '@/nucleo/banco'
 import { repos } from '@/nucleo/repositorios'
+import { alvoDaLinha } from '@/nucleo/permissoes/leitura'
 import { nomeDoSetor, type FimFluxo } from '@/dados/simulacao'
 import type { ArgumentoCartao, Cartao } from '@/dados/tipos'
 import type { SetorIntegrante } from '@/theme/tipos'
@@ -110,9 +111,11 @@ export function efeitoCartaoS02(cartaoId: string, decisao: string, ctx: Omit<Con
   const rotulo = String(cartao?.extras?.rotulo ?? cartao?.resumo_humano ?? 'cartão')
   const editado = decisao === 'editar_e_aprovar'
   const integrante = integranteDoSetor(setor)
+  // O registro repete o resumo do cartão: é do mesmo setor e cliente que ele.
+  const alvo = cartao ? alvoDaLinha('cartao_aprovacao', cartao as never) : {}
   const licao = aprender(setor, acao?.tipo ?? 'cartao', rotulo, decisao, ctx.quem, ctx.comentario)
   if (decisao === 'recusar') {
-    ctx.loja.registrar(ctx.quem, `Recusou: ${cartao?.resumo_humano ?? cartaoId}${ctx.comentario ? ` (motivo: ${ctx.comentario})` : ''}`)
+    ctx.loja.registrar(ctx.quem, `Recusou: ${cartao?.resumo_humano ?? cartaoId}${ctx.comentario ? ` (motivo: ${ctx.comentario})` : ''}`, alvo)
     ctx.loja.mensagemTime(integrante, { autor: { tipo: 'integrante', setor }, texto: fraseDoAprendizado(licao, decisao, false) })
     ctx.loja.toast(`Recusado. O ${nomeDoSetor(setor)} não executa e anotou a decisão.`)
     return
@@ -120,7 +123,7 @@ export function efeitoCartaoS02(cartaoId: string, decisao: string, ctx: Omit<Con
   const fn = acao && executores.get(acao.tipo)
   if (fn) fn(acao, { ...ctx, editado })
   else ctx.loja.toast('Aprovado. O integrante segue com o trabalho.')
-  ctx.loja.registrar(ctx.quem, `Aprovou${editado ? ' (com edição)' : ''}: ${cartao?.resumo_humano ?? cartaoId}`)
+  ctx.loja.registrar(ctx.quem, `Aprovou${editado ? ' (com edição)' : ''}: ${cartao?.resumo_humano ?? cartaoId}`, alvo)
   ctx.loja.mensagemTime(integrante, { autor: { tipo: 'integrante', setor }, texto: fraseDoAprendizado(licao, decisao, editado) })
 }
 

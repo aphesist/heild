@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest'
-import { FIN, nomesTabelas, podeLerLinha, REGRAS_DE_LEITURA, TABELAS_DO_SERVIDOR, type EscopoLeitura, type NomeTabela, type Perfil } from '@heild/dominio'
+import { CAMPOS_DO_CLIENTE, FIN, nomesTabelas, podeLerLinha, REGRAS_DE_LEITURA, TABELAS_DO_SERVIDOR, type EscopoLeitura, type NomeTabela, type Perfil } from '@heild/dominio'
 import { ferramentas } from '@/nucleo/permissoes/ferramentas'
 import { banco, tabelasDoBanco } from './ajuda.ts'
 
@@ -32,6 +32,14 @@ describe('toda tabela tem a leitura declarada', () => {
     expect(Object.keys(REGRAS_DE_LEITURA).filter((t) => !tabelas.has(t))).toEqual([])
     expect(Object.keys(TABELAS_DO_SERVIDOR).filter((t) => !tabelas.has(t))).toEqual([])
     expect(Object.keys(REGRAS_DE_LEITURA).sort()).toEqual([...nomesTabelas].sort())
+  })
+
+  it('toda tabela que o app do cliente lê tem a lista do que vai, e as colunas da lista existem', async () => {
+    const lidas = nomesTabelas.filter((t) => REGRAS_DE_LEITURA[t].cliente !== 'nunca')
+    expect(lidas.filter((t) => !CAMPOS_DO_CLIENTE[t]), 'tabela do cliente sem lista: veja CAMPOS_DO_CLIENTE em leitura.ts').toEqual([])
+    expect(Object.keys(CAMPOS_DO_CLIENTE).filter((t) => !lidas.includes(t as NomeTabela))).toEqual([])
+    const colunas = new Set((await banco()`select table_name || '.' || column_name as c from information_schema.columns where table_schema = 'public'`).map((l) => String(l.c)))
+    expect(Object.entries(CAMPOS_DO_CLIENTE).flatMap(([t, cs]) => cs.map((c) => `${t}.${c}`)).filter((c) => !colunas.has(c))).toEqual([])
   })
 
   it('as ferramentas citadas são de leitura e estão no catálogo', () => {

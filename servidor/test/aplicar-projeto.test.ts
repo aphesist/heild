@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { aplicarProjeto, refDoProjeto } from '../src/banco/aplicar-projeto.ts'
+import { aplicarProjeto, aplicarProjetoHttp, refDoProjeto, type Consulta } from '../src/banco/aplicar-projeto.ts'
+import { TROCAR_MARCA } from '../src/banco/conexao.ts'
 
 /** O caminho de aplicar no projeto novo (B5): as travas que valem antes de qualquer conexão. */
 
@@ -16,6 +17,21 @@ describe('aplicar no projeto Supabase novo', () => {
     await expect(aplicarProjeto({ url: 'postgres://postgres@127.0.0.1:54329/heild', confirmar: ref, senhaApi: 'x'.repeat(30), aplicar: true })).rejects.toThrow(/não é de um projeto Supabase/)
     await expect(aplicarProjeto({ url: `postgres://postgres:x@db.${ref}.supabase.co:5432/postgres`, confirmar: 'outroprojetoqualquer', senhaApi: 'x'.repeat(30), aplicar: true })).rejects.toThrow(/HEILD_CONFIRMAR_PROJETO/)
     await expect(aplicarProjeto({ url: `postgres://postgres:x@db.${ref}.supabase.co:5432/postgres`, confirmar: ref, senhaApi: 'curta', aplicar: true })).rejects.toThrow(/HEILD_PG_SENHA_API/)
+  })
+
+  it('depois das migrações, troca a marca crua da restauração, mesmo sem nenhuma migração a aplicar', async () => {
+    const mandados: string[] = []
+    const consulta = Object.assign(
+      async (sql: string) => {
+        mandados.push(sql)
+        return sql.includes('to_regclass') ? [{ tem_app: true, tem_registro: true }] : sql.startsWith('select nome') ? [{ nome: '20261223090000_sync_restauracao.sql' }] : []
+      },
+      { fim: async () => {} },
+    ) as Consulta
+    const r = await aplicarProjetoHttp({ ref, confirmar: ref, senhaApi: 'x'.repeat(30), aplicar: true, dizer: () => {}, consulta })
+    const ultima = mandados.findLastIndex((m) => m.includes('insert into heild_interno.migracao'))
+    expect(r.faltam.length).toBeGreaterThan(0)
+    expect(mandados.indexOf(TROCAR_MARCA)).toBeGreaterThan(ultima)
   })
 
   it('roda só com a conexão do projeto: não pede as variáveis da API', async () => {

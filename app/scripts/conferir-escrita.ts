@@ -16,6 +16,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseAst } from 'vite'
 import { camposEditaveis, METODOS_GENERICOS, traduzirOperacao } from '../src/nucleo/banco/traducao'
+import { operacaoDoModulo } from '../src/nucleo/banco/traducao/modulos'
 import { entidadePorRepo } from '../src/nucleo/permissoes/ferramentas-entidade'
 import { REGRAS_DE_ESCRITA } from '../src/nucleo/permissoes/regras-escrita'
 import { repos, Repositorio } from '../src/nucleo/repositorios'
@@ -112,7 +113,7 @@ for (const a of arquivos.sort()) {
     const repo = c.slice(1, -1).join('.')
     const e = entidadePorRepo.get(repo)
     // Quem responde é o tradutor de verdade: chamada sem os valores, só para saber se há ferramenta.
-    const traduz = traduzirOperacao(`${repo}.${metodo}`, ['x', metodo === 'mudarStatus' ? 'concluida' : {}, {}]) !== null
+    const traduz = !!operacaoDoModulo(`${repo}.${metodo}`) || traduzirOperacao(`${repo}.${metodo}`, ['x', metodo === 'mudarStatus' ? 'concluida' : {}, {}]) !== null
     if (!traduz && (!e || !METODOS_GENERICOS.has(metodo))) {
       m.operacoes.add(`${repo}.${metodo}`)
       return
