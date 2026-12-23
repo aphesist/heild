@@ -195,3 +195,12 @@ Regra fixada pela coordenação depois da leitura independente dos documentos no
 - **Folha e holerite sempre esperam,** venham de onde vierem: são dado de pessoa, e só aparecem a quem, no cliente, tem a área de folha.
 - A meta do item 5 continua: nenhum arquivo no cliente errado.
 
+## Adendo: a guia só aparece sozinha com duas confirmações (23/12/2026, mais tarde)
+
+Regra endurecida pela coordenação depois da leitura seguinte dos documentos no servidor. O adendo anterior deixava a guia aparecer sozinha quando o CNPJ lido da página do portal conferia com o do cliente. A leitura mostrou dois furos: o CNPJ "da página" é só o que a extensão informa, e, comparando pela raiz do CNPJ, a guia da matriz aparecia à filial (e a da filial à matriz) quando as duas são clientes diferentes do escritório. Segue como proposta até a confirmação do Enzo.
+
+- **Duas confirmações, e as duas com o CNPJ inteiro.** A guia capturada vai ao cliente sem passo a mais só quando o CNPJ completo do cadastro do cliente está **dentro do arquivo** e é também o **da página do portal**. A raiz igual não basta.
+- **Espera uma pessoa:** guia sem CNPJ dentro do arquivo; guia cujo arquivo traz o CNPJ de outro cliente do escritório (neste caso Administradores e Gestores são avisados); guia com tantos CNPJs que a leitura não chega ao fim.
+- **Custo conhecido:** a guia da filial paga pelo CNPJ da matriz espera uma pessoa confirmar. O cadastro ainda não tem onde dizer que uma filial pertence ao mesmo cliente; quando tiver, esse caso pode voltar a aparecer sozinho. Fica como pergunta ao Enzo em `PENDENCIAS_DO_DONO.md`.
+- Folha e holerite continuam esperando sempre, e a meta do item 5 continua: nenhum arquivo no cliente errado.
+
