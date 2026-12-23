@@ -12,6 +12,7 @@ import { ddmm, diasEntre, HOJE_DEMO } from '@/dados/obrigacoes-setor'
 import { cn } from '@/lib/utils'
 import type { Cliente, EstadoCiclo, Evento } from '@/nucleo/modelo/entidades'
 import { rotuloSetorCurto } from '@/nucleo/permissoes/setores'
+import { agoraDemo, diaDe, HOJE_TS } from '@/dados/timesheet-tempo'
 import { useRegistro, useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
@@ -84,7 +85,9 @@ export function TrabalhandoEm({ setor, clienteId }: { setor: SetorIntegrante; cl
     [tarefas, setor, clienteId, usuario.id, usuario.nome],
   )
   if (!t) return null
-  const min = Math.max(5, Math.round((Date.now() - Date.parse(t.status_desde)) / 60000) % 600)
+  // A tarefa da semente conta pelo dia da demonstração; a que a pessoa acabou de iniciar, pelo relógio.
+  const agora = diaDe(t.status_desde) > HOJE_TS ? Date.now() : Date.parse(agoraDemo())
+  const min = Math.max(5, Math.round((agora - Date.parse(t.status_desde)) / 60000) % 600)
   const tempo = min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`
   return (
     <div className="bg-surface shadow-contorno flex w-fit max-w-full items-center gap-2 rounded-full py-1 pr-1 pl-3 text-xs">

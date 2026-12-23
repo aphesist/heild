@@ -5,6 +5,7 @@ import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import type { TipoDocumento } from '@/dados/arquivos'
 import { normalizar } from '@/dados/busca'
+import { HOJE_TS } from '@/dados/timesheet-tempo'
 import { pedidosAssistente, respostasProntas } from '@/dados/simulacao'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
@@ -290,7 +291,7 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
     if (pedido && !anexos.length) return pedirAoTime(pedido, conversa.atual.id, conversa.enviar, loja)
     if (anexos.length) {
       // S01-A18: o anexo vira Documento do cliente (classificado pelo nome) e entra no contexto do pedido.
-      const competencia = new Date().toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })
+      const competencia = `${HOJE_TS.slice(5, 7)}/${HOJE_TS.slice(0, 4)}`
       const guardados = anexos.map((a) => {
         const tipo = tipoPeloNome(a.nome)
         loja.adicionarDocumento({ nome: a.nome, ...(cliente ? { clienteId: cliente.id } : {}), pasta: cliente ? pastaDoTipo[tipo] : ['recebidos pelo chat'], tipo, competencia, origem: 'upload_equipe', conector: 'principal', tamanho: a.tamanho ?? '—', quando: 'agora', por: usuario.nome })

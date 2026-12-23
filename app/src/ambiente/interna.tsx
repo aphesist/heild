@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { extrasDe, falasInternas, pareceUmPedido, type Anexo, type Citacao, type ExtrasMensagem, type Mencao } from '@/dados/interna'
+import { HOJE_TS } from '@/dados/timesheet-tempo'
 import type { ConversaInterna, Id, MensagemInterna, Participacao, Tarefa } from '@/nucleo/modelo/entidades'
 import type { Contexto } from '@/nucleo/permissoes'
 import { useTabela } from '@/nucleo/react'
@@ -188,7 +189,8 @@ export function useDigitando(conversa: Id | null | undefined) {
 
 /* ---------- Integrantes por menção: roteiros que leem os dados do escritório ---------- */
 
-const hojeIso = () => new Date().toISOString().slice(0, 10)
+/** O "hoje" dos prazos é o da demonstração, não o relógio da máquina. */
+const hojeIso = () => HOJE_TS
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
 
 function tarefasAbertas(setor?: string): Tarefa[] {
