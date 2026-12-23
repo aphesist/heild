@@ -65,7 +65,7 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 | Cofre | 42 |
 | Conectores | 65 |
 | Notas | 56 |
-| API (com 8 novos, de ponta a ponta) | @API@, mais 2 que só rodam na nuvem |
+| API (com 8 novos, de ponta a ponta) | 163, mais 2 que só rodam na nuvem |
 | Motor (B2), sem mudança | 38 |
 | Integrantes (B3), sem mudança | 78 |
 
@@ -94,7 +94,7 @@ Os casos pedidos estão cobertos: cursor que retoma, 137 e 656, lote vazio, docu
 | 13 | Cofre mal configurado derrubava a API | A API sobe; só o que depende do cofre responde, dizendo o que corrigir | `e4a-ponta-a-ponta` |
 | 14 | KMS, webhook e manifestação | A chave recebida do KMS é zerada, a troca anual é ligada e o cofre não tem método de apagar chave. A chave do webhook não aparece no log e a mensagem assinada vale 5 minutos, uma vez | `cofre`, `conectores` e `e4a-ponta-a-ponta` |
 | 14 | A manifestação reenviava sozinha depois de queda | Não reenvia: fica em dúvida e se resolve quando o próprio evento volta pela distribuição. **Não consulta o protocolo**, como a revisão pediu: não achei a tabela oficial de endereços por estado | `notas/testes/captura.test.ts` |
-| P | CNPJ minúsculo no autXML; resolvedor dos testes saía para a rede | Comparação em maiúsculas; host sem endereço no simulador falha | `notas`, `cofre` |
+| P | CNPJ minúsculo no autXML; resolvedor dos testes saía para a rede | Comparação em maiúsculas; host sem endereço no simulador falha | `notas/testes/captura.test.ts`, `cofre/testes/seguranca.test.ts` |
 
 Os testes novos acharam mais um vazamento, também corrigido: um pedido a endereço inexistente escrevia o endereço inteiro no log, com a chave do webhook ou uma senha posta ali por engano.
 
