@@ -58,7 +58,7 @@ export const Lateral: StoryObj = {
           configuracoes={{ id: 'config', rotulo: 'Configurações', Icone: GearSix }}
           ativo={m}
           onTrocar={setM}
-          usuario={usuario}
+          usuario={{ nome: usuario.nome, papel: usuario.papel, resumo: `${usuario.papel} · ${usuario.setores.join(', ')}` }}
           onAlternarModo={() => {}}
         />
       </div>

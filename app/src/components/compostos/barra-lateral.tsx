@@ -24,7 +24,7 @@ interface Props {
   itens: ItemLateral[]
   ativo: string
   onTrocar: (id: string) => void
-  usuario: { nome: string; papel: string; setores: string[] }
+  usuario: { nome: string; papel: string; /** Papel e setores, para o menu da conta. */ resumo: string }
   /** Configurações, no pé da barra (só Administrador, 03 2.0). */
   configuracoes?: ItemLateral
   aberta: boolean
@@ -107,9 +107,7 @@ export function BarraLateral({ itens, ativo, onTrocar, usuario, configuracoes, a
           <PopoverContent side="right" align="end" className="w-60 p-1">
             <div className="px-3 py-2">
               <div className="text-sm font-medium">{usuario.nome}</div>
-              <div className="text-muted-foreground text-xs">
-                {usuario.papel} · {usuario.setores.join(', ')}
-              </div>
+              <div className="text-muted-foreground text-xs">{usuario.resumo}</div>
               <div className="text-muted-foreground mt-1 text-xs">Papel e setores são editados pelo Administrador.</div>
             </div>
             {alternarModo && (

@@ -239,7 +239,8 @@ function PlataformaInterna(props: Props) {
     setClienteId(id)
     if (a) irPara('bpo', a)
   }
-  const usuarioLateral = { nome: usuario.nome, papel: papelExibido(usuario), setores: [permissoes.resumo] }
+  // O rótulo do Gestor já traz o setor que ele gere: no menu, o resumo diz todos, uma vez.
+  const usuarioLateral = { nome: usuario.nome, papel: papelExibido(usuario), resumo: `${usuario.papel === 'gestor' ? 'Gestor' : papelExibido(usuario)} · ${permissoes.resumo}` }
   // Telas que ainda leem os dados fixos de src/dados mostram os do escritório completo; nos outros
   // escritórios de exemplo, avisam em vez de misturar dados de outro escritório (ver docs/wireframe/STATUS.md).
   const { escritorio: deExemplo } = useBanco()
