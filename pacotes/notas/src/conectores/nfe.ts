@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { captura, definirConector, envio, ErroConector, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento, type ItemGuardado } from '@heild/conectores'
 import { avisar, CHAVE_NFE, EVENTOS_NFE, NS_NFE as NS, type NomeEventoNfe } from '@heild/cofre'
-import { anunciarLote, avisarDeOutro, conclusivasContrarias, NOME_CONCLUSIVA, processarDocumento, recalcularManifestacao, type DepositarOriginal } from '../gravar.ts'
+import { anunciarLote, avisarContrario, avisarDeOutro, conclusivasContrarias, NOME_CONCLUSIVA, processarDocumento, recalcularManifestacao, type DepositarOriginal } from '../gravar.ts'
 import { dataHora, digestDe, foraDoFormato, lerXml, texto, type No } from '../xml.ts'
 import { avisarPrazos, diaEmBrasilia, limiteDe, PRAZO_CIENCIA_DIAS, PRAZO_PASSOU } from '../prazo.ts'
 import { HOSTS_CONSULTA, notaNaSefaz, PEDIDOS_CONSULTA } from './protocolo.ts'
@@ -14,6 +14,9 @@ const DISTRIBUICAO: ServicoDistribuicao = {
 }
 const URL_EVENTO = { producao: 'https://www.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx', teste: 'https://hom1.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx' }
 
+/** De um escritório, somados o envio e a pergunta: folga para quem aprova várias de uma vez, sem despejar tudo na SEFAZ. */
+const MANIFESTACOES_POR_MINUTO = 60
+
 const PEDIDOS_EVENTO = [comCertificado('POST', URL_EVENTO.producao), comCertificado('POST', URL_EVENTO.teste)]
 
 export const Chave = z.string().regex(CHAVE_NFE)
@@ -24,6 +27,10 @@ const Registro = z.object({
   marca: z.string().nullable().default(null),
   /** A justificativa que está registrada lá. */
   justificativa: z.string().nullable().default(null),
+  /** De que cartão é o envio que está lá; nulo, veio de fora. Ausente, não se sabe. */
+  envio: z.object({ cartao_id: z.string().nullable() }).optional(),
+  /** As conclusivas de outro tipo que a SEFAZ mostrou junto com esta. */
+  outras: z.array(z.object({ tipo: z.string(), sequencia: z.number(), protocolo: z.string().nullable(), registrado_em: z.string().nullable() })).optional(),
 })
 export const RegistroManifestacao = Registro
 const CONCLUSIVAS = new Set([EVENTOS_NFE.confirmada.tipo, EVENTOS_NFE.desconhecida.tipo, EVENTOS_NFE.nao_realizada.tipo])
@@ -60,15 +67,16 @@ async function registrarEvento(x: ContextoConector & { anotarEnvio: (marca: stri
  * Só o destinatário manifesta, então toda conclusiva da nota conta, assinada pela matriz ou pela filial. E
  * nota cancelada não se manifesta, mesmo que o cancelamento ainda não tenha chegado pela captura.
  */
-async function conclusivaRegistrada(x: ContextoConector & { primeira: boolean }, chave: string, nome: 'confirmada' | 'desconhecida' | 'nao_realizada'): Promise<z.input<typeof Registro> | null> {
+async function conclusivaRegistrada(x: ContextoConector & { primeira: boolean; marcas: string[] }, chave: string, nome: 'confirmada' | 'desconhecida' | 'nao_realizada'): Promise<z.input<typeof Registro> | null> {
   const { cStat, situacao, eventos } = await notaNaSefaz(x, chave)
   const conclusivas = eventos.filter((e) => CONCLUSIVAS.has(e.tipo))
-  // Da mesma podem ter saído várias, com sequências diferentes: conta a mais recente.
-  const nosso = conclusivas.filter((e) => e.tipo === EVENTOS_NFE[nome].tipo).sort((p, q) => (q.registrado_em?.getTime() ?? 0) - (p.registrado_em?.getTime() ?? 0))[0]
+  // Da mesma podem estar lá várias, com sequências diferentes: conta a que saiu daqui, e entre iguais a mais recente.
+  const daqui = (e: { marca: string | null }) => Number(e.marca !== null && x.marcas.includes(e.marca))
+  const nosso = conclusivas.filter((e) => e.tipo === EVENTOS_NFE[nome].tipo).sort((p, q) => daqui(q) - daqui(p) || (q.registrado_em?.getTime() ?? 0) - (p.registrado_em?.getTime() ?? 0))[0]
   const contrarias = conclusivas.filter((e) => e.tipo !== EVENTOS_NFE[nome].tipo)
   // A mesma já estava lá, mas outra veio depois: o que vale hoje é a outra, e não a que se está pedindo.
   const superada = x.primeira && nosso && contrarias.some((e) => !e.registrado_em || !nosso.registrado_em || e.registrado_em > nosso.registrado_em)
-  if (nosso && !superada) return { protocolo: nosso.protocolo, registrado_em: nosso.registrado_em?.toISOString() ?? null, repetido: true, marca: nosso.marca, justificativa: nosso.justificativa }
+  if (nosso && !superada) return { protocolo: nosso.protocolo, registrado_em: nosso.registrado_em?.toISOString() ?? null, repetido: true, marca: nosso.marca, justificativa: nosso.justificativa, ...(contrarias.length ? { outras: contrarias.map((e) => ({ tipo: e.tipo, sequencia: e.sequencia, protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null })) } : {}) }
   // Antes das contrárias: a recusa de uma manifestação uma pessoa pode mandar passar por cima; esta, não.
   if (situacao !== 'autorizada') throw notaFora(situacao, cStat, x.primeira ? '' : ' agora')
   if (contrarias.length) {
@@ -85,8 +93,10 @@ const notaFora = (situacao: string, codigo_externo: string, agora = '') => new E
 const CSTAT_DA_SITUACAO: Record<string, string> = { cancelada: '101', denegada: '110' }
 
 
+const DESCRICAO: Record<string, string> = Object.fromEntries(Object.values(EVENTOS_NFE).map((e) => [e.tipo, e.descricao]))
+
 /** Grava a manifestação que saiu, sem esperar o evento voltar pela distribuição. */
-async function gravarManifestacao(r: { chave: string; nome: NomeEventoNfe; dados: z.output<typeof Registro>; cliente_id: string | null; cartao_id?: string | null; envio?: { cartao_id: string | null } | null; justificativa?: string | null; por_cima_de?: string | null }, f: FacilidadesProcessamento) {
+async function gravarManifestacao(r: { chave: string; nome: NomeEventoNfe; dados: z.output<typeof Registro>; cliente_id: string | null; cartao_id?: string | null; envio?: { cartao_id: string | null } | null; justificativa?: string | null; por_cima_de?: string | null; pessoa_id?: string | null }, f: FacilidadesProcessamento) {
   if (!r.cliente_id) return
   const { tipo, descricao } = EVENTOS_NFE[r.nome]
   // Sem a data do órgão, fica sem data: a de agora venceria um registro contrário que é mais novo.
@@ -95,7 +105,16 @@ async function gravarManifestacao(r: { chave: string; nome: NomeEventoNfe; dados
     insert into nota_evento (escritorio_id, cliente_id, chave, tipo, sequencia, descricao, registrado_em, protocolo)
     select escritorio_id, ${r.cliente_id}, ${r.chave}, ${tipo}, 1, ${descricao}, ${em}, ${r.dados.protocolo} from cliente where id = ${r.cliente_id}
     on conflict (escritorio_id, cliente_id, chave, tipo, sequencia) do update set registrado_em = excluded.registrado_em, protocolo = coalesce(excluded.protocolo, nota_evento.protocolo) where nota_evento.registrado_em is null and excluded.registrado_em is not null`
+  // As contrárias que vieram na mesma resposta entram já: a captura pode levar horas, e a que vale pode ser uma delas.
+  for (const o of r.dados.outras ?? [])
+    await f.tx`
+      insert into nota_evento (escritorio_id, cliente_id, chave, tipo, sequencia, descricao, registrado_em, protocolo)
+      select escritorio_id, ${r.cliente_id}, ${r.chave}, ${o.tipo}, ${o.sequencia}, ${DESCRICAO[o.tipo] ?? null}, ${o.registrado_em ? new Date(o.registrado_em) : null}, ${o.protocolo} from cliente where id = ${r.cliente_id}
+      on conflict (escritorio_id, cliente_id, chave, tipo, sequencia) do update set registrado_em = excluded.registrado_em, protocolo = coalesce(excluded.protocolo, nota_evento.protocolo) where nota_evento.registrado_em is null and excluded.registrado_em is not null`
   await recalcularManifestacao(f.tx, r.cliente_id, r.chave)
+  const depois = (r.dados.outras ?? []).filter((o) => !em || !o.registrado_em || new Date(o.registrado_em) > em)
+  // Quem mandou passar por cima já sabia das outras: o aviso dele é o de baixo.
+  if (depois.length && !r.por_cima_de) await avisarContrario({ chave: r.chave, cliente_id: r.cliente_id, tipo, outras: depois.map((o) => ({ tipo: o.tipo, em: o.registrado_em ? new Date(o.registrado_em) : null })), cartao_id: r.envio?.cartao_id ?? r.cartao_id ?? null, pessoa_id: r.pessoa_id ?? null, deFora: r.envio?.cartao_id === null }, f)
   // A SEFAZ já tinha esta manifestação, de antes: a ordem de passar por cima não registrou nada, e a
   // contrária que a pessoa viu pode ser a mais nova. Quem mandou precisa saber que não teve efeito.
   if (!r.dados.repetido) return
@@ -159,6 +178,7 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
       }),
       'nfe.manifestar': envio({
         nome: 'nfe.manifestar', nivel: 'A', descricao: 'Manifestação conclusiva do destinatário', servico: 'manifestacao_conclusiva', irreversivel: true, cartao: { ferramenta: 'notas.manifestar' }, credencial: ['a1_cliente'], pedidos: [...PEDIDOS_EVENTO, ...PEDIDOS_CONSULTA], assina: { evento_nfe: ['confirmada', 'desconhecida', 'nao_realizada'] },
+        ritmo: [{ escopo: 'escritorio', maximo: MANIFESTACOES_POR_MINUTO, janela_segundos: 60 }],
         entrada: z.object({ nota_id: z.string().min(1).max(80).optional(), chave: Chave, evento: z.enum(['confirmada', 'desconhecida', 'nao_realizada']), justificativa: Justificativa.nullable() }).strict(), saida: Registro, chave: (e) => `${e.chave}:${e.evento}`,
         executar: (e, x) => {
           if (e.evento === 'nao_realizada' && !e.justificativa) throw new ErroConector('ENTRADA_INVALIDA', 'Operação não realizada pede uma justificativa.')
@@ -182,7 +202,7 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
           return n ? 'Este é o protocolo de autorização da nota, e não o da manifestação. No portal, abra os eventos da nota e copie o protocolo do evento.' : null
         },
         conferidoPorPessoa: ({ protocolo }) => ({ protocolo, registrado_em: null, repetido: true }),
-        aoConcluir: (r, f) => gravarManifestacao({ chave: r.entrada.chave, nome: r.entrada.evento, dados: r.dados, cliente_id: r.cliente_id, cartao_id: r.cartao_id, envio: r.envio, justificativa: r.entrada.justificativa, por_cima_de: r.por_cima_de }, f),
+        aoConcluir: (r, f) => gravarManifestacao({ chave: r.entrada.chave, nome: r.entrada.evento, dados: r.dados, cliente_id: r.cliente_id, cartao_id: r.cartao_id, envio: r.envio, justificativa: r.entrada.justificativa, por_cima_de: r.por_cima_de, pessoa_id: r.pessoa_id }, f),
       }),
     },
   })

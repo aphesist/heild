@@ -109,14 +109,36 @@ describe('1. quem tem o token não usa o certificado como quer', () => {
     expect((await usosDe(id)).at(-2)).toMatchObject({ situacao: 'ok', capacidade: 'nfe.manifestar', cartao_id: bom })
   })
 
-  it('perguntar ao órgão dispensa o cartão que vale, e só isso: enviar e assinar seguem exigindo, e o termo também', async () => {
+  it('perguntar ao órgão dispensa o cartão que vale, mas só sobre um envio deste cliente que pode ter saído; enviar e assinar seguem exigindo, e o termo também', async () => {
     const m = montar()
     const id = await a1Ativo(m)
     const entrada = { nota_id: 'n-1', chave: CHAVE, evento: 'confirmada', justificativa: null }
     const vencido = await cartao(sql, s.esc, { ferramenta: 'notas.manifestar', argumentos: { cliente_id: s.cliente, ...entrada }, status: 'pendente' })
     const deOutroAto = await cartao(sql, s.esc, { ferramenta: 'outra.coisa', argumentos: { cliente_id: s.cliente, ...entrada } })
-    const perguntar = (cartao_id: string | null) => codigo(m.usar(naSefaz(id, { capacidade: 'nfe.manifestar', cartao_id, entrada }, 'https://www1.nfe.fazenda.gov.br/consulta')))
+    const perguntar = (cartao_id: string | null, corpo = `<consSitNFe><chNFe>${CHAVE}</chNFe></consSitNFe>`) =>
+      codigo(m.usar(naSefaz(id, { capacidade: 'nfe.manifestar', cartao_id, entrada, uso: { tipo: 'https', pedido: { metodo: 'POST', url: 'https://www1.nfe.fazenda.gov.br/consulta', corpo } } })))
+    // Nada registrado: nem com o cartão se pergunta.
+    expect([await perguntar(null), await perguntar(vencido)]).toEqual(['SEM_CARTAO', 'SEM_CARTAO'])
+    await sql`insert into cliente (escritorio_id, id, tipo, codigo, nome, documento, regime, estado_ciclo, estado_ciclo_desde) select escritorio_id, 'c-pergunta', tipo, 'c-pergunta', nome, '22333444000181', regime, estado_ciclo, estado_ciclo_desde from cliente where escritorio_id = ${s.esc} and id = ${s.cliente}`
+    const [envio] = await sql`
+      insert into conexao_execucao (escritorio_id, conexao_id, conector_id, capacidade, tipo, situacao, chave, cliente_id, cartao_id, entrada, versao_adaptador, pode_ter_saido)
+      values (${s.esc}, 'cx-dfe', 'dfe', 'nfe.manifestar', 'envio', 'em_duvida', ${`${CHAVE}:confirmada`}, 'c-pergunta', ${vencido}, ${sql.json(entrada)}, '1', true) returning id`
+    // Registrado, mas de outro cliente; depois, deste cliente e já resolvido.
+    expect(await perguntar(null)).toBe('SEM_CARTAO')
+    await sql`update conexao_execucao set cliente_id = ${s.cliente}, pode_ter_saido = false where escritorio_id = ${s.esc} and id = ${envio!.id as string}`
+    expect(await perguntar(null)).toBe('SEM_CARTAO')
+    await sql`update conexao_execucao set pode_ter_saido = true where escritorio_id = ${s.esc} and id = ${envio!.id as string}`
     expect([await perguntar(null), await perguntar(vencido), await perguntar(deOutroAto)]).toEqual(['passou', 'passou', 'SEM_CARTAO'])
+    // O cartão citado é o do envio, deste cliente e desta nota: senão, a resposta boa gastaria o de outro ato.
+    const deOutraNota = await cartao(sql, s.esc, { ferramenta: 'notas.manifestar', argumentos: { cliente_id: s.cliente, ...entrada, chave: CHAVE.replace('3525', '3526') } })
+    const deOutroCliente = await cartao(sql, s.esc, { ferramenta: 'notas.manifestar', argumentos: { cliente_id: 'c-pergunta', ...entrada } })
+    for (const c of [deOutraNota, deOutroCliente, deOutroAto]) {
+      await sql`update conexao_execucao set cartao_id = ${c} where escritorio_id = ${s.esc} and id = ${envio!.id as string}`
+      expect(await perguntar(c)).toBe('SEM_CARTAO')
+    }
+    // Outra nota no corpo, ou a mesma escrita de um jeito que esconda outra.
+    const outra = CHAVE.replace('3525', '3526')
+    for (const corpo of ['', '<chNFe/>', `<chNFe>${outra}</chNFe>`, `<chNFe>${CHAVE}</chNFe><chNFe>${outra}</chNFe>`, `<!--<chNFe>${CHAVE}</chNFe>--><x:chNFe>${outra}</x:chNFe>`]) expect(await perguntar(null, corpo), corpo).toBe('SEM_CARTAO')
     expect((await usosDe(id)).filter((u) => u.capacidade === 'nfe.manifestar' && u.situacao === 'ok').map((u) => u.cartao_id)).toEqual([null, vencido])
     for (const cartao_id of [null, vencido]) {
       expect(await codigo(m.usar(naSefaz(id, { capacidade: 'nfe.manifestar', cartao_id, entrada })))).toBe('SEM_CARTAO')
@@ -128,10 +150,13 @@ describe('1. quem tem o token não usa o certificado como quer', () => {
 
   it('a política não deixa a pergunta ser também o ato, nem dispensar cartão que não existe', () => {
     const pedido = { metodo: 'POST' as const, url: 'https://www1.nfe.fazenda.gov.br/ws', autenticacao: [{ forma: 'mtls' as const }] }
+    const so_pergunta = { elemento: 'chNFe', campo: 'chave' }
     const erros = (pedidos: object[], comCartao = true) => errosDaPolitica('x', { hosts: ['www1.nfe.fazenda.gov.br'], capacidades: { c: { servico: 'captura', tipos: ['a1_cliente'], pedidos, ...(comCartao ? { cartao: { ferramenta: 'notas.manifestar' } } : {}) } } } as never)
-    expect(erros([pedido, { ...pedido, url: `${pedido.url}2`, so_pergunta: true }])).toEqual([])
-    expect(erros([pedido, { ...pedido, so_pergunta: true }])).toEqual([expect.stringContaining('como pergunta e como ato')])
-    expect(erros([{ ...pedido, so_pergunta: true }], false)).toEqual([expect.stringContaining('dispensa o cartão')])
+    expect(erros([pedido, { ...pedido, url: `${pedido.url}2`, so_pergunta }])).toEqual([])
+    expect(erros([pedido, { ...pedido, so_pergunta }])).toEqual([expect.stringContaining('como pergunta e como ato')])
+    expect(erros([{ ...pedido, so_pergunta }], false)).toEqual([expect.stringContaining('dispensa o cartão')])
+    for (const ruim of [{ elemento: 'ch|NFe', campo: 'chave' }, { elemento: 'chNFe', campo: '' }]) expect(erros([{ ...pedido, so_pergunta: ruim }])).toEqual([expect.stringContaining('em que elemento')])
+    expect(erros([{ ...pedido, metodo: 'GET', so_pergunta }])).toEqual([expect.stringContaining('em que elemento')])
   })
 
   it('método, caminho e parâmetros são os declarados; o trecho variável não vira outro caminho', async () => {

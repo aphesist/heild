@@ -129,7 +129,7 @@ export async function conclusivasPorCliente(tx: Tx, agora: Date, f: { cliente_id
  */
 export async function manifestacoesEmDuvida(tx: Tx, agora: Date, espera_horas: number, f: { cliente_id?: string; carteira?: string[] | null; prazo_em_dias?: number } = {}) {
   const linhas = await tx`
-    select e.id, e.cliente_id, c.nome as cliente, n.id as nota_id, n.numero, e.chave, e.resolucao, e.perguntado_em, e.codigo_externo, e.erro_texto, n.conclusiva_ate, coalesce(e.terminado_em, e.criado_em) as desde from conexao_execucao e
+    select e.id, e.cliente_id, c.nome as cliente, n.id as nota_id, n.numero, e.chave, e.resolucao, e.perguntado_em, e.erro_codigo, e.codigo_externo, e.erro_texto, n.conclusiva_ate, coalesce(e.terminado_em, e.criado_em) as desde from conexao_execucao e
     join cliente c on c.escritorio_id = e.escritorio_id and c.id = e.cliente_id left join nota n on n.escritorio_id = e.escritorio_id and n.cliente_id = e.cliente_id and n.chave = split_part(e.chave, ':', 1)
     where e.tipo = 'envio' and e.pode_ter_saido and e.capacidade = 'nfe.manifestar' and (${f.cliente_id ?? null}::text is null or e.cliente_id = ${f.cliente_id ?? null}) and (${f.carteira ?? null}::text[] is null or e.cliente_id = any(${f.carteira ?? null}))
       and (${f.prazo_em_dias ?? null}::int is null or (${SEM_CONCLUSAO(tx)} and n.conclusiva_ate <= ${fimDoDia(agora, f.prazo_em_dias ?? 0)})) order by n.conclusiva_ate nulls last, e.criado_em limit ${f.prazo_em_dias === undefined ? 100 : 500}`
@@ -138,7 +138,7 @@ export async function manifestacoesEmDuvida(tx: Tx, agora: Date, espera_horas: n
     const desde = new Date(l.desde as string)
     const limite = l.conclusiva_ate ? new Date(l.conclusiva_ate as string) : null
     const prazo = limite ? `; o prazo ${limite < agora ? 'terminou' : 'termina'} em ${dataBr(limite)}` : ''
-    return { id: `envio:${l.id as string}`, cliente_id: l.cliente_id as string, cliente: l.cliente as string, nota_id: l.nota_id as string | null, numero: l.numero as string | null, chave: chave!, evento: evento!, situacao: 'aguardando_confirmacao' as const, frase: l.resolucao?.saiu ? `${l.resolucao.por as string} informou que entrou, com o protocolo ${l.resolucao.protocolo as string}; aguardando o órgão mostrar${prazo}` : `enviada, aguardando confirmação pela distribuição${prazo}`, conclusiva_ate: limite?.toISOString() ?? null, dias_restantes: limite ? Math.max(0, diasEntre(diaEmBrasilia(agora), diaEmBrasilia(limite))) : null, protocolo_informado: l.resolucao?.saiu ? (l.resolucao.protocolo as string) : null, recusa: l.codigo_externo ? { codigo_externo: l.codigo_externo as string, texto: l.erro_texto as string } : null, desde: desde.toISOString(), perguntado_em: l.perguntado_em ? new Date(l.perguntado_em as string).toISOString() : null, conferir_a_partir_de: new Date(desde.getTime() + espera_horas * 3_600_000).toISOString() }
+    return { id: `envio:${l.id as string}`, cliente_id: l.cliente_id as string, cliente: l.cliente as string, nota_id: l.nota_id as string | null, numero: l.numero as string | null, chave: chave!, evento: evento!, situacao: 'aguardando_confirmacao' as const, frase: l.resolucao?.saiu ? `${l.resolucao.por as string} informou que entrou, com o protocolo ${l.resolucao.protocolo as string}; aguardando o órgão mostrar${prazo}` : `enviada, aguardando confirmação pela distribuição${prazo}`, conclusiva_ate: limite?.toISOString() ?? null, dias_restantes: limite ? Math.max(0, diasEntre(diaEmBrasilia(agora), diaEmBrasilia(limite))) : null, protocolo_informado: l.resolucao?.saiu ? (l.resolucao.protocolo as string) : null, recusa: l.erro_codigo === 'RECUSADO' && l.codigo_externo ? { codigo_externo: l.codigo_externo as string, texto: l.erro_texto as string } : null, desde: desde.toISOString(), perguntado_em: l.perguntado_em ? new Date(l.perguntado_em as string).toISOString() : null, conferir_a_partir_de: new Date(desde.getTime() + espera_horas * 3_600_000).toISOString() }
   })
 }
 
@@ -165,18 +165,21 @@ export async function enviosSemProva(tx: Tx, cliente_id: string, chave: string) 
 /**
  * Uma vez por dia: o aviso do que está perto do prazo. O pendente, uma vez por semana; o urgente, uma vez
  * por dia. A nota com um envio em dúvida sai dessas contas, mas o prazo dela corre do mesmo jeito: tem o
- * aviso próprio, por dia enquanto dá tempo e por semana depois que o prazo passou.
+ * aviso próprio: por semana desde que faltam 30 dias, por dia nos últimos 10, e por semana depois que passou.
  */
 export async function avisarPrazos(tx: Tx, agora: Date) {
   const hoje = diaEmBrasilia(agora)
   const segunda = diaEmBrasilia(new Date(agora.getTime() - ((new Date(hoje).getUTCDay() + 6) % 7) * DIA_MS))
-  for (const m of await manifestacoesEmDuvida(tx, agora, 0, { prazo_em_dias: URGENTE_DIAS })) {
+  for (const m of await manifestacoesEmDuvida(tx, agora, 0, { prazo_em_dias: PENDENTE_DIAS })) {
     const limite = new Date(m.conclusiva_ate!)
     const passou = limite < agora
+    const noFim = !passou && m.dias_restantes! <= URGENTE_DIAS
+    // O que o órgão já respondeu não se esconde atrás de "ainda não confirmou".
+    const resposta = m.recusa ? `e o órgão respondeu outra coisa sobre o que foi enviado: ${m.recusa.texto}` : 'e o órgão ainda não confirmou o que foi enviado.'
     await avisar(tx, {
-      chave: `conclusiva-em-duvida:${m.id}:${passou ? segunda : hoje}`, prioridade: passou ? 'alta' : 'urgente', categoria: 'notas', cliente_id: m.cliente_id, setor_id: null,
-      titulo: `Manifestação sem confirmação, com o prazo ${passou ? 'encerrado' : 'no fim'}: ${m.cliente}`,
-      corpo: `NF-e ${m.numero ?? m.chave}: o prazo ${passou ? 'terminou' : 'termina'} em ${dataBr(limite)}, e o órgão ainda não confirmou o que foi enviado. ${passou ? 'Se não entrou, o silêncio já vale como confirmação da operação: confira no portal e, se for o caso, procure a SEFAZ do estado.' : 'Se não entrou, o silêncio vai valer como confirmação da operação. Confira no portal hoje e diga em Configurações, Conectores, se entrou (com o protocolo) ou não.'}`,
+      chave: `conclusiva-em-duvida:${m.id}:${noFim ? hoje : segunda}`, prioridade: noFim ? 'urgente' : 'alta', categoria: 'notas', cliente_id: m.cliente_id, setor_id: null,
+      titulo: `Manifestação sem confirmação, com o prazo ${passou ? 'encerrado' : noFim ? 'no fim' : 'correndo'}: ${m.cliente}`,
+      corpo: `NF-e ${m.numero ?? m.chave}: o prazo ${passou ? 'terminou' : 'termina'} em ${dataBr(limite)}, ${resposta} ${passou ? 'Se não entrou, o silêncio já vale como confirmação da operação: confira no portal e, se for o caso, procure a SEFAZ do estado.' : `Se não entrou, o silêncio vai valer como confirmação da operação. Confira no portal${noFim ? ' hoje' : ''} e diga em Configurações, Conectores, se entrou (com o protocolo) ou não.`}`,
     })
   }
   const notas = (n: number) => `${n} ${n === 1 ? 'nota' : 'notas'}`

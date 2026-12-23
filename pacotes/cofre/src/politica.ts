@@ -38,6 +38,7 @@ export function errosDaPolitica(id: string, p: PoliticaConector): string[] {
       else if (!hosts.includes(m.host)) erros.push(`${onde}: ${m.host} não está nos hosts do conector`)
       else if (!ambienteDe(p, q)) erros.push(`${onde}: ${m.host} atende produção e teste; o pedido tem de dizer o ambiente`)
       if (q.so_pergunta && !c.cartao) erros.push(`${onde}: \`so_pergunta\` dispensa o cartão, e esta capacidade não tem um`)
+      if (q.so_pergunta && (q.metodo === 'GET' || !/^[A-Za-z]\w*$/.test(q.so_pergunta.elemento) || !q.so_pergunta.campo)) erros.push(`${onde}: \`so_pergunta\` diz em que elemento do corpo está o que se pergunta`)
       // Pelo endereço o cofre separa a pergunta do ato: o mesmo não pode ser os dois.
       if (q.so_pergunta && c.pedidos.some((o) => !o.so_pergunta && o.metodo === q.metodo && o.url === q.url)) erros.push(`${onde}: ${q.url} está como pergunta e como ato`)
       if (!q.autenticacao.length) erros.push(`${onde}: pedido autenticado sem forma de autenticação`)
@@ -52,6 +53,16 @@ export function errosDaPolitica(id: string, p: PoliticaConector): string[] {
     if (c.assina?.evento_nfe.some((e) => e !== 'ciencia') && !c.cartao) erros.push(`${onde}: manifestação conclusiva exige cartão`)
   }
   return erros
+}
+
+/**
+ * Do que o corpo pergunta. O elemento aparece uma vez só, sem prefixo nem atributo: qualquer outra forma de
+ * escrevê-lo (repetido, em comentário, em outro espaço de nomes) não é a que os conectores montam.
+ */
+export function assuntoDaPergunta(corpo: PedidoHttps['corpo'], elemento: string): string | null {
+  const texto = typeof corpo === 'string' ? corpo : Buffer.from(corpo ?? []).toString('utf8')
+  const m = new RegExp(`<${elemento}>([^<>&]{1,300})</${elemento}>`).exec(texto)
+  return m && texto.split(elemento).length === 3 ? m[1]! : null
 }
 
 /** O pedido declarado que casa com este, no ambiente da conexão. Host fora da lista, caminho fora do modelo e ambiente trocado dão o mesmo erro. */

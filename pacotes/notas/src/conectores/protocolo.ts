@@ -33,7 +33,7 @@ const TODOS = [...Object.values(PROPRIOS), SVRS]
 const hosts = (a: 'producao' | 'teste') => TODOS.map((e) => new URL(e[a]).hostname)
 
 export const HOSTS_CONSULTA = { producao: hosts('producao'), teste: hosts('teste') }
-export const PEDIDOS_CONSULTA = TODOS.flatMap((e) => [comCertificado('POST', e.producao), comCertificado('POST', e.teste)]).map((p) => ({ ...p, so_pergunta: true }))
+export const PEDIDOS_CONSULTA = TODOS.flatMap((e) => [comCertificado('POST', e.producao), comCertificado('POST', e.teste)]).map((p) => ({ ...p, so_pergunta: { elemento: 'chNFe', campo: 'chave' } }))
 /** O endereço que responde pela chave: a UF são os dois primeiros algarismos. */
 export const enderecoDaConsulta = (chave: string, ambiente: 'producao' | 'teste') => POR_CODIGO.get(chave.slice(0, 2))?.[ambiente] ?? null
 

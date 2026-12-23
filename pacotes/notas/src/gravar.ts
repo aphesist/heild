@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import { avisar, EVENTOS_NFE, soDocumento } from '@heild/cofre'
 import { raizDoCnpj } from '@heild/dominio'
-import { saidaDaMarca, type FacilidadesProcessamento, type ItemGuardado, type ResultadoProcessamento } from '@heild/conectores'
+import { donoDoEnvio, quemCuida, saidaDaMarca, type FacilidadesProcessamento, type ItemGuardado, type ResultadoProcessamento } from '@heild/conectores'
 import type { Tx } from '@heild/processos'
 import { lerDocumento, type EventoLido, type NotaLida } from './documentos.ts'
-import { conclusivaAte } from './prazo.ts'
+import { conclusivaAte, diaEmBrasilia } from './prazo.ts'
 
 /**
  * A porta do armazenamento (E2): recebe o XML original e devolve o id do documento da plataforma.
@@ -104,6 +104,21 @@ export async function avisarDeOutro(r: { chave: string; tipo: string; cliente_id
   })
 }
 
+const quando = (d: Date | null) => (d ? ` (${diaEmBrasilia(d).split('-').reverse().join('/')})` : ', sem data')
+
+/**
+ * O que se pediu está na SEFAZ, e depois dele entrou o contrário: vale o último. A nota sai dos alarmes do
+ * prazo, então é por aqui que se sabe.
+ */
+export async function avisarContrario(r: { chave: string; cliente_id: string; tipo: string; outras: { tipo: string; em: Date | null }[]; cartao_id: string | null; pessoa_id: string | null; deFora: boolean }, f: FacilidadesProcessamento) {
+  const [n] = await f.tx`select n.numero, c.nome from cliente c left join nota n on n.escritorio_id = c.escritorio_id and n.cliente_id = c.id and n.chave = ${r.chave} where c.id = ${r.cliente_id}`
+  await avisar(f.tx, {
+    chave: `manifestacao-contraria:${r.chave}:${r.tipo}:${[...new Set(r.outras.map((o) => o.tipo))].sort().join(',')}`, prioridade: 'urgente', categoria: 'notas', cliente_id: r.cliente_id, setor_id: null, para: await quemCuida(f.tx, { setor: 'notas', cartao_id: r.cartao_id, pessoa_id: r.pessoa_id }),
+    titulo: `Outra manifestação entrou depois da que foi pedida: ${(n?.nome as string | undefined) ?? 'cliente'}`,
+    corpo: `NF-e ${(n?.numero as string | null) ?? r.chave}: a ${NOME_CONCLUSIVA[r.tipo]} ${r.deFora ? 'está na SEFAZ' : 'chegou à SEFAZ'}, mas consta lá também: ${r.outras.map((o) => `${NOME_CONCLUSIVA[o.tipo] ?? o.tipo}${quando(o.em)}`).join(' e ')}. Vale a que foi registrada por último. Confira com o cliente quem registrou; se não é essa que deve valer, procure a SEFAZ do estado.`,
+  })
+}
+
 async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: Cliente, e: EventoLido): Promise<{ novo: boolean; ref: string | null }> {
   const { tx } = f
   const [novo] = await tx`
@@ -111,28 +126,37 @@ async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: 
     values (${item.escritorio_id}, ${c.id}, ${e.chave}, ${e.tipo}, ${e.sequencia}, ${e.descricao}, ${e.registrado_em}, ${e.protocolo}, ${item.id})
     on conflict (escritorio_id, cliente_id, chave, tipo, sequencia) do update set registrado_em = excluded.registrado_em, protocolo = coalesce(excluded.protocolo, nota_evento.protocolo), descricao = coalesce(excluded.descricao, nota_evento.descricao), item_id = excluded.item_id
       where nota_evento.registrado_em is null and excluded.registrado_em is not null returning xmax = 0 as inserido`
-  if (!novo) return { novo: false, ref: null }
+  // O resumo do evento chega antes e não diz qual envio é: o inteiro, que vem depois, ainda acerta o recibo.
+  if (!novo && !(e.marca && e.modelo === 'nfe' && CONCLUSIVA[e.tipo])) return { novo: false, ref: null }
   // O que já estava aqui sem data ganhou a do órgão: a ordem entre as conclusivas pode ter mudado.
-  const nota = await aplicarEvento(tx, c.id, e.chave, e.modelo, e.tipo)
+  const nota = novo ? await aplicarEvento(tx, c.id, e.chave, e.modelo, e.tipo) : null
   // A manifestação que ficou em dúvida (o envio caiu no meio) se resolve com o próprio evento: ele entrou.
   const conclusiva = e.modelo === 'nfe' ? CONCLUSIVA[e.tipo] : undefined
   if (conclusiva) {
     // O que já estava concluído sem se saber qual envio entrou (o 573 não diz) também se acerta aqui.
     const [l] = await tx`
-      select id, saidas, situacao, cartao_id, entrada from conexao_execucao
+      select id, saidas, situacao, pode_ter_saido, cartao_id, entrada from conexao_execucao
       where conexao_id = ${item.conexao_id} and capacidade = 'nfe.manifestar' and chave = ${`${e.chave}:${conclusiva}`} and cliente_id = ${c.id} and (pode_ter_saido or duvida_encerrada is not null or (situacao = 'ok' and resposta ->> 'marca' is null)) for update`
     // O recibo é do pedido que enviou, que pode não ser o último: a linha volta a ser a dele.
     const chegou = saidaDaMarca(l?.saidas, e.marca)
+    // Podia ter saído e não há registro do quê: é de antes de a Heild guardar isto, e não se diz de quem é.
+    const { envio } = l && l.situacao !== 'ok' && !(l.saidas as unknown[]).length ? {} : donoDoEnvio(l?.saidas, e.marca)
     if (l && (l.situacao !== 'ok' || e.marca))
       await tx`
-        update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', resolucao = null, erro_codigo = null, erro_texto = null, codigo_externo = null, proxima_em = null, em_execucao_ate = null, terminado_em = ${f.agora()},
-          resposta = ${tx.json({ protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null, repetido: true, marca: e.marca, justificativa: e.justificativa })}
+        update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', resolucao = null, ultima_resposta = null, erro_codigo = null, erro_texto = null, codigo_externo = null, proxima_em = null, em_execucao_ate = null, terminado_em = ${f.agora()},
+          resposta = ${tx.json({ protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null, repetido: true, marca: e.marca, justificativa: e.justificativa, ...(envio ? { envio } : {}) })}
           ${chegou ? tx`, cartao_id = ${chegou.cartao_id}, entrada = ${tx.json(chegou.entrada as never)}` : tx``} where id = ${l.id}`
-    if (l && e.marca) await avisarDeOutro({ chave: e.chave, tipo: e.tipo, cliente_id: c.id, envio: { cartao_id: chegou?.cartao_id ?? null }, registrada: e.justificativa, pedido: { cartao_id: l.cartao_id as string | null, justificativa: (l.entrada?.justificativa as string | undefined) ?? null } }, f)
+    if (l && envio) await avisarDeOutro({ chave: e.chave, tipo: e.tipo, cliente_id: c.id, envio, registrada: e.justificativa, pedido: { cartao_id: l.cartao_id as string | null, justificativa: (l.entrada?.justificativa as string | undefined) ?? null } }, f)
+  }
+  // O contrário do que saiu daqui entrou depois, e é ele que vale agora.
+  if (novo && conclusiva && nota?.manifestacao === conclusiva) {
+    const [nosso] = await tx`select chave, cartao_id from conexao_execucao where capacidade = 'nfe.manifestar' and tipo = 'envio' and situacao = 'ok' and cliente_id = ${c.id} and chave = any(${Object.values(CONCLUSIVA).filter((v) => v !== conclusiva).map((v) => `${e.chave}:${v}`)}) order by terminado_em desc limit 1`
+    const tipo = Object.keys(CONCLUSIVA).find((t) => nosso && String(nosso.chave).endsWith(`:${CONCLUSIVA[t]!}`))
+    if (nosso && tipo) await avisarContrario({ chave: e.chave, cliente_id: c.id, tipo, outras: [{ tipo: e.tipo, em: e.registrado_em }], cartao_id: nosso.cartao_id as string | null, pessoa_id: null, deFora: false }, f)
   }
   // Nota cancelada depois de capturada pode já estar escriturada: a linha do tempo mostra.
   if (nota && e.situacao) await f.evento({ nome: 'nota.cancelar', texto: `${NOME_DO_MODELO[e.modelo]} ${nota.numero ?? ''} de ${nota.emitente_nome ?? nota.emitente_documento ?? 'emitente'} foi ${e.situacao}`, cliente_id: c.id, setor: 'notas', resultado_ref: nota.id as string, argumentos_resumo: { nota_id: nota.id, chave: e.chave, tipo: e.tipo, competencia: nota.competencia, valor_centavos: Number(nota.valor_centavos) } })
-  return { novo: Boolean(novo.inserido), ref: (nota?.id as string | undefined) ?? null }
+  return { novo: Boolean(novo?.inserido), ref: (nota?.id as string | undefined) ?? null }
 }
 
 const CONCLUSIVA: Record<string, string> = { '210200': 'confirmada', '210220': 'desconhecida', '210240': 'nao_realizada' }
@@ -172,7 +196,7 @@ export async function aplicarEvento(tx: Tx, cliente_id: string, chave: string, m
   const situacao = SITUACAO[`${modelo}:${tipo}`]
   if (situacao) await tx`update nota set situacao = ${situacao} where cliente_id = ${cliente_id} and chave = ${chave}`
   if (modelo === 'nfe' && MANIFESTACAO[tipo]) await recalcularManifestacao(tx, cliente_id, chave)
-  const [n] = await tx`select id, numero, emitente_nome, emitente_documento, competencia, valor_centavos from nota where cliente_id = ${cliente_id} and chave = ${chave}`
+  const [n] = await tx`select id, numero, emitente_nome, emitente_documento, competencia, valor_centavos, manifestacao from nota where cliente_id = ${cliente_id} and chave = ${chave}`
   return n ?? null
 }
 

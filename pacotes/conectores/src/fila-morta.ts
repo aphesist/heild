@@ -1,6 +1,7 @@
 import { carteiraDe, exigirPessoa } from '@heild/cofre'
 import { autorizarPerfil, ErroHeild, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec } from '@heild/processos'
 import { acharCapacidade, comEscritorio, FILAS_CONECTORES, type Dependencias } from './base.ts'
+import { soProtocolo } from './chamada.ts'
 
 const LIMITE = 100
 
@@ -97,12 +98,12 @@ export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: s
       const recusa = l.erro_codigo === 'RECUSADO' ? (l.codigo_externo as string | null) : null
       if (recusa && cap.tipo === 'envio' && cap.consultar && e.confirmo_que_nao_saiu && e.recusa_vista !== recusa) throw new ErroRegra('RECUSA_NAO_VISTA', `${l.erro_texto as string} Para mandar repetir assim mesmo, confirme que viu esta recusa (código ${recusa}).`, 'recusa_vista')
       Object.assign(visto, { situacao: l.situacao, codigo: l.erro_codigo, codigo_externo: l.codigo_externo, recusa: l.erro_texto })
-      const quem = { por: nomeDoAtor(ctx.ator), em: agora.toISOString() }
-      const resolucao = e.saiu ? { saiu: true, protocolo: e.saiu.protocolo, ...quem } : e.confirmo_que_nao_saiu ? { saiu: false, recusa_vista: recusa ? (e.recusa_vista ?? null) : null, ...quem } : l.resolucao?.saiu ? l.resolucao : null
+      const quem = { por: nomeDoAtor(ctx.ator), por_id: ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : null, em: agora.toISOString() }
+      const resolucao = e.saiu ? { saiu: true, protocolo: e.saiu.protocolo, ...quem } : e.confirmo_que_nao_saiu ? { saiu: false, recusa_vista: recusa ? (e.recusa_vista ?? null) : null, ...quem } : l.resolucao?.saiu ? { ...soProtocolo(l.resolucao), por_id: quem.por_id } : quem
       // Quem só manda perguntar de novo não apaga o protocolo que alguém informou: sem ele, o envio sairia outra vez.
       if (l.resolucao?.saiu) Object.assign(visto, { protocolo_informado_antes: l.resolucao.protocolo })
       // `pode_ter_saido` fica como está: quem tira a dúvida é o worker, depois de perguntar.
-      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, motivo = ${e.motivo ?? null}, resolucao = ${resolucao ? tx.json(resolucao) : null} where id = ${l.id}`
+      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, motivo = ${e.motivo ?? null}, resolucao = ${tx.json(resolucao as never)} where id = ${l.id}`
       await d.enfileirar(tx, FILAS_CONECTORES.pedido, { escritorio_id: ctx.escritorio_id, execucao_id: l.id }, { singleton: l.id })
       conexao_id = l.conexao_id
       cliente_id = l.cliente_id

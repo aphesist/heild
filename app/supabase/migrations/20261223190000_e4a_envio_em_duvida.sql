@@ -6,9 +6,15 @@
 -- (`conexao_execucao_da_api`) já recusa qualquer coluna fora da lista dela.
 alter table public.conexao_execucao
   add column saidas jsonb not null default '[]',
-  add column perguntado_em timestamptz;
-comment on column public.conexao_execucao.saidas is 'O que saiu, na ordem: [{ marca, cartao_id, entrada, em }].';
-comment on column public.conexao_execucao.perguntado_em is 'A última vez que o órgão foi perguntado sobre este envio.';
+  add column perguntado_em timestamptz,
+  add column ultima_resposta jsonb;
+comment on column public.conexao_execucao.saidas is 'O que saiu, na ordem: [{ marca, cartao_id, entrada, em }]. Marca nula: saiu antes de haver esta coluna.';
+comment on column public.conexao_execucao.perguntado_em is 'A última vez que o órgão foi perguntado sobre este envio, depois que ele saiu.';
+comment on column public.conexao_execucao.ultima_resposta is 'O que o órgão respondeu à última pergunta, se nada saiu depois: { em, codigo, texto, codigo_externo }. Código nulo: ele não mostra o envio.';
+
+-- O cofre só deixa perguntar sem cartão sobre um envio que está registrado e pode ter saído, e confere ele
+-- mesmo de que cliente e de que documento.
+grant select (escritorio_id, conexao_id, capacidade, tipo, cliente_id, cartao_id, pode_ter_saido, entrada) on public.conexao_execucao to cofre_executor;
 
 -- A pergunta que a Heild pôs na fila sozinha não tira de ninguém o direito de responder: a API também devolve
 -- à fila, com a decisão da pessoa, a dúvida que só esperava essa pergunta. O resto da guarda fica como era.

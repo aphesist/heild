@@ -609,7 +609,7 @@ describe('contrato', () => {
     const ato = { ...pago.capacidades.transmitir!, consultar: () => Promise.resolve(null) }
     const [pedido] = ato.pedidos!
     const comPedidos = (...pedidos: object[]) => () => definirConector({ ...base, capacidades: { transmitir: { ...ato, pedidos } } } as never)
-    const pergunta = { ...pedido, metodo: 'GET', so_pergunta: true }
+    const pergunta = { ...pedido, url: 'https://api.pago.teste/p/{id}', so_pergunta: { elemento: 'id', campo: 'id' } }
     expect(comPedidos(pedido!)).toThrow(/só perguntam/)
     expect(comPedidos(pedido!, pergunta)).not.toThrow()
     expect(() => definirConector({ ...base, capacidades: { transmitir: { ...ato, da_ciencia: true, pedidos: [pedido, pergunta] } } } as never)).toThrow(/dá ciência não é só pergunta/)

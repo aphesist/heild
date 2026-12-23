@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { cartaoAutoriza } from '@heild/cofre'
 import { hashDe, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
+import { avisarDoQueConsta, avisarSemEnvio, pessoaDa, quemCuida } from './avisos.ts'
 import { acharCapacidade, comEscritorio, confirmarCredencial, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, exigirEnsaiado, facilidades, lerCliente, mais, traduzirErro, type Dependencias, type Escolhida, type Linha } from './base.ts'
 import { acharConexao } from './conexoes.ts'
 import { ErroConector, RESPOSTAS_DE_NEGOCIO, type Capacidade, type Cliente, type CodigoConector, type Consulta, type DefinicaoConector, type Envio, type PedidoChamada, type RespostaChamada } from './contrato.ts'
@@ -231,7 +232,7 @@ async function fecharComErro(d: Dependencias, tx: Tx, x: Preparo, erro: ErroCone
   if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'ESQUEMA_EXTERNO') await anotarFalha(d, tx, x.def, x.conexao, erro)
 }
 
-type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date; envio?: { cartao_id: string | null } } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; vista: string | null; informado: string | null; decisao: Linha | null; so_pergunta: boolean; aprovada: boolean; pedido: Pedido; desde: Date | null }
+type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date; envio?: { cartao_id: string | null } } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; vista: string | null; informado: string | null; decisao: Linha | null; so_pergunta: boolean; automatica: boolean; aprovada: boolean; pedido: Pedido; desde: Date | null; pessoa_id: string | null; ultima: Resposta | null; antes: Linha }
 
 /** O que está sendo enviado, ou perguntado: na pergunta, é o que a linha do envio guarda. */
 type Pedido = { entrada: Record<string, unknown>; cliente_id: string | null; cartao_id: string | null }
@@ -243,19 +244,55 @@ export class NaoAparece extends ErroConector {
   }
 }
 
+/** O que o órgão respondeu à última pergunta, se nada saiu depois. Sem código: ele não mostra o envio. */
+interface Resposta {
+  em: string
+  codigo: CodigoConector | null
+  texto: string | null
+  codigo_externo: string | null
+}
+/** O órgão conta pergunta repetida da mesma nota como consumo indevido: entre uma resposta e outra pergunta, no mínimo isto. */
+export const ENTRE_PERGUNTAS_SEGUNDOS = 600
+/** A resposta que ainda vale por uma pergunta nova. Pergunta que ficou sem resposta não conta: pode ser refeita. */
+const recente = (r: unknown, agora: Date): Resposta | null => (r && new Date((r as Resposta).em) > mais(agora, -ENTRE_PERGUNTAS_SEGUNDOS) ? (r as Resposta) : null)
+const RESPOSTA_DO_ORGAO = new Set<CodigoConector>(['RECUSADO', 'ESQUEMA_EXTERNO', 'LIMITE_EXTERNO', 'NAO_ENCONTRADO', 'DADO_NAO_PUBLICADO', 'PRAZO_ENCERRADO'])
+const horaEm = (em: string) => new Date(em).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+
+/** A ordem que estava na fila quando a pergunta automática passou na frente: volta para lá depois dela. */
+interface Ordem {
+  resolucao: Linha | null
+  em: string | null
+  tentativas: number
+}
+/** Da decisão guardada, só o protocolo informado continua valendo sozinho. O "não saiu" vale para a ordem que o trouxe. */
+export const soProtocolo = (r: Linha | null | undefined): Linha | null => {
+  if (r?.saiu !== true) return null
+  const { so_perguntar: _, ordem: __, ...resto } = r
+  return resto
+}
+const soProtocoloJson = (tx: Tx, r: Linha | null | undefined) => {
+  const fica = soProtocolo(r)
+  return fica ? tx.json(fica as never) : null
+}
+
 /** Um envio que foi para fora (`conexao_execucao.saidas`), gravado antes de sair. */
 export interface Saida {
-  marca: string
+  /** Nula: saiu antes de a Heild guardar isto, e não há como reconhecê-lo. */
+  marca: string | null
   cartao_id: string | null
   entrada: Record<string, unknown>
   em: string
 }
 /** Qual dos envios nossos tem esta marca. Nulo: nenhum, ou não se sabe a marca. */
 export const saidaDaMarca = (saidas: unknown, marca: string | null | undefined): Saida | null => (marca && Array.isArray(saidas) ? ((saidas as Saida[]).findLast((s) => s.marca === marca) ?? null) : null)
-/** De quem é o envio que o órgão tem. Quando a resposta não o identifica, nada: não é o mesmo que "de fora". */
-const envioDe = (cap: Envio, saidas: unknown, dados: unknown): { envio?: { cartao_id: string | null } } => {
-  const marca = cap.marca?.(dados as never)
-  return marca ? { envio: { cartao_id: saidaDaMarca(saidas, marca)?.cartao_id ?? null } } : {}
+/**
+ * De quem é o envio que o órgão tem: do cartão tal, ou (nulo) de fora. Nada, quando não se sabe: a resposta não
+ * o identifica, ou algum envio nosso saiu sem deixar a marca. Não saber não é o mesmo que "de fora".
+ */
+export const donoDoEnvio = (saidas: unknown, marca: string | null | undefined): { envio?: { cartao_id: string | null } } => {
+  const nossa = saidaDaMarca(saidas, marca)
+  if (!marca || (!nossa && Array.isArray(saidas) && (saidas as Saida[]).some((s) => s.marca === null))) return {}
+  return { envio: { cartao_id: nossa?.cartao_id ?? null } }
 }
 
 /**
@@ -307,7 +344,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     const [l] = await tx`select * from conexao_execucao where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and chave = ${chave} for update`
     const linha = l!
     await exigirReserva(tx, p, chave)
-    if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora), ...envioDe(cap, linha.saidas, linha.resposta) } }
+    if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora), ...(linha.resposta?.envio ? { envio: linha.resposta.envio as { cartao_id: string | null } } : {}) } }
     // Uma pessoa conferiu no portal que entrou. Sem a quem perguntar, conclui com o protocolo dela; havendo,
     // o órgão é perguntado, e só ele conclui. De um jeito ou de outro, não sai de novo.
     const informado = linha.resolucao?.saiu ? String(linha.resolucao.protocolo ?? 'sem número') : null
@@ -321,7 +358,8 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     if (!soPediuPergunta) await exigirSemContrario(tx, cap, entrada, conexao, chave)
     // A recusa que a pessoa viu e mandou passar por cima está na decisão dela, e não na linha: quem só
     // disse que não saiu, sem dizer que recusa viu, não autoriza nada por cima do que há lá.
-    const negada = linha.resolucao?.saiu === false
+    // E a pergunta automática não usa decisão nenhuma: a de antes foi sobre o que havia antes.
+    const negada = !soPediuPergunta && linha.resolucao?.saiu === false
     const agoraVista = negada && typeof linha.resolucao.recusa_vista === 'string' ? (linha.resolucao.recusa_vista as string) : null
     // O banco e o órgão podem mostrar contrários diferentes, um de cada vez: o que ela já viu neste envio
     // soma, senão as duas recusas se revezam e ele nunca sai da lista do que parou.
@@ -350,11 +388,17 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       return x
     }
     // O ato que tem contrário nunca sai sem perguntar: outro programa pode ter registrado o oposto.
+    const ultima = duvida || informado ? recente(linha.ultima_resposta, agora) : null
     const conferir = so_pergunta || ((duvida || Boolean(cap.excludentes) || Boolean(informado)) && Boolean(cap.consultar))
+    // Guardada na linha, e não só aqui: se o processo cair durante a pergunta, a ordem não se perde.
+    const ordem: Ordem | null = !so_pergunta ? null : ((linha.resolucao?.ordem as Ordem | undefined) ?? (linha.situacao === 'na_fila' && !linha.resolucao?.so_perguntar ? { resolucao: linha.resolucao, em: linha.proxima_em, tentativas: Number(linha.tentativas) } : null))
+    const resolucao = so_pergunta ? { ...(soPediuPergunta ? soProtocolo(linha.resolucao) : linha.resolucao), so_perguntar: true, ...(ordem ? { ordem } : {}) } : (soProtocolo(linha.resolucao) ?? (naFila && pessoaDa(linha.resolucao) ? { por: linha.resolucao.por, por_id: linha.resolucao.por_id, em: linha.resolucao.em } : null))
+    // Pode ter saído, e não há registro do quê: é de antes de a Heild guardar isto.
+    const semMarca = cap.marca && (duvida || linha.duvida_encerrada) && !(linha.saidas as Saida[]).length ? [{ marca: null, cartao_id: linha.cartao_id, entrada: linha.entrada, em: linha.criado_em } as Saida] : []
     await tx`
       update conexao_execucao set situacao = 'em_andamento', tentativas = tentativas + 1, em_execucao_ate = ${mais(agora, tempo / 1000 + 30)}, custo_centavos = ${x.custo}, tabela_ref = ${cap.custo?.tabela_ref ?? null}, pode_ter_saido = true,
-        entrada = ${tx.json(pedido.entrada as never)}, cartao_id = ${pedido.cartao_id}, proxima_em = null, resolucao = ${so_pergunta ? tx.json({ ...linha.resolucao, so_perguntar: true }) : informado ? tx.json(linha.resolucao) : null}, perguntado_em = case when ${conferir} then ${agora} else perguntado_em end, recusas_vistas = coalesce(${soma}::text[], recusas_vistas) where id = ${linha.id}`
-    return { x, conferir, so_pergunta, aprovada, pedido, duvida: duvida || Boolean(informado), negada, informado, vista, desde: linha.terminado_em ? new Date(linha.terminado_em) : null, decisao: negada ? (linha.resolucao as Linha) : null }
+        entrada = ${tx.json(pedido.entrada as never)}, cartao_id = ${pedido.cartao_id}, proxima_em = null, saidas = saidas || ${tx.json(semMarca as never)}::jsonb, resolucao = ${resolucao ? tx.json(resolucao as never) : null}, perguntado_em = case when ${conferir && (!ultima || (negada && ultima.codigo === 'RECUSADO'))} then ${agora} else perguntado_em end, recusas_vistas = coalesce(${soma}::text[], recusas_vistas) where id = ${linha.id}`
+    return { x, conferir, so_pergunta, automatica: soPediuPergunta, ultima, antes: linha, pessoa_id: pessoaDa(linha.resolucao) ?? pessoaDa(ordem?.resolucao), aprovada, pedido, duvida: duvida || Boolean(informado), negada, informado, vista, desde: linha.terminado_em ? new Date(linha.terminado_em) : null, decisao: negada ? (linha.resolucao as Linha) : null }
   })
   if ('recusa' in posse) throw posse.recusa
   if ('pronto' in posse) {
@@ -373,15 +417,39 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
   // Gravada antes de sair, e fora da transação de quem envia: se a resposta se perder, é por ela que se sabe.
   const anotar = async (marca: string) => {
     const saida: Saida = { marca, cartao_id: pedido.cartao_id, entrada: pedido.entrada, em: d.agora().toISOString() }
-    const [l] = await comEscritorio(d.sql, p.escritorio_id, (tx) => tx`update conexao_execucao set saidas = saidas || ${tx.json([saida] as never)}::jsonb where id = ${x.execucao_id} and situacao = 'em_andamento' returning id`)
+    const [l] = await comEscritorio(d.sql, p.escritorio_id, (tx) => tx`update conexao_execucao set saidas = saidas || ${tx.json([saida] as never)}::jsonb, perguntado_em = null, ultima_resposta = null where id = ${x.execucao_id} and situacao = 'em_andamento' returning id`)
     if (!l) throw new ErroConector('ENTRADA_INVALIDA', 'Este envio já foi resolvido por outro caminho. Nada saiu.')
   }
+  const visto: { resposta: Resposta | null } = { resposta: null }
+  /** Pergunta, ou aproveita o que o órgão acabou de responder: repetir em seguida é consumo indevido. */
+  const consultar = async (): Promise<unknown> => {
+    const u = posse.ultima
+    // Quem manda passar por cima de uma recusa pede a lista de agora: outro registro pode ter entrado depois dela.
+    if (u && !(posse.negada && u.codigo === 'RECUSADO')) {
+      if (!u.codigo) return null
+      if (u.codigo === 'RECUSADO') throw new ErroConector(u.codigo, u.texto ?? 'O órgão recusou.', { codigo_externo: u.codigo_externo })
+      throw new ErroConector('LIMITE_EXTERNO', `O órgão foi perguntado às ${horaEm(u.em)}, e perguntar de novo em seguida é consumo indevido. ${u.texto ?? ''}`.trim(), { codigo_externo: u.codigo_externo, tentar_de_novo_em: mais(new Date(u.em), ENTRE_PERGUNTAS_SEGUNDOS) })
+    }
+    const marcas = ((posse.antes.saidas ?? []) as Saida[]).flatMap((s) => s.marca ?? [])
+    const em = d.agora().toISOString()
+    try {
+      const r = await cap.consultar!(chave, pedido.entrada as never, Object.assign({}, cc, { primeira: !posse.duvida, marcas }))
+      if (r === null) visto.resposta = { em, codigo: null, texto: null, codigo_externo: null }
+      return r
+    } catch (e) {
+      const erro = traduzirErro(e)
+      if (RESPOSTA_DO_ORGAO.has(erro.codigo)) visto.resposta = { em, codigo: erro.codigo, texto: erro.message, codigo_externo: erro.codigo_externo }
+      throw e
+    }
+  }
+  const quando = posse.ultima ? `perguntado às ${horaEm(posse.ultima.em)}` : 'perguntado agora'
+  const denovo = posse.ultima ? ` Depois das ${horaEm(mais(new Date(posse.ultima.em), ENTRE_PERGUNTAS_SEGUNDOS).toISOString())} dá para perguntar outra vez.` : ''
   const cc = contextoDe(d, x, (metodo) => void (enviou ||= executando && metodo !== 'GET'))
   try {
     let bruto: unknown = null
     let jaTinha = false
     if (posse.conferir) {
-      bruto = await cap.consultar!(chave, pedido.entrada as never, Object.assign({}, cc, { primeira: !posse.duvida })).catch((e: unknown) => {
+      bruto = await consultar().catch((e: unknown) => {
         // O órgão repetiu a mesma recusa que a pessoa já tinha visto ao mandar repetir: o nosso não entrou.
         // Se é um registro contrário, a decisão de passar por cima é dela. Qualquer outra (a nota não
         // consta, foi cancelada) fecha a dúvida, e nada sai. Recusa nova para de novo, para ela ver.
@@ -393,12 +461,12 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
         throw e
       })
       jaTinha = bruto !== null
-      if (!jaTinha && posse.informado) throw new NaoAparece(`Uma pessoa informou que entrou, com o protocolo ${posse.informado}, e o órgão ainda não mostra. Fica à vista até ele confirmar, e não sai de novo.`)
+      if (!jaTinha && posse.informado) throw new NaoAparece(`Uma pessoa informou que entrou, com o protocolo ${posse.informado}, e o órgão ainda não mostra. Fica à vista até ele confirmar, e não sai de novo.${denovo}`)
       if (!jaTinha && posse.so_pergunta) {
         // Quem conferiu disse que não saiu, e o órgão também não mostra: acabou, e dá para pedir de novo.
         if (posse.negada || !posse.duvida) afastada = encerrada = true
         const naoVale = posse.aprovada ? '' : ' A aprovação deste envio não vale mais, então ele não se repete.'
-        throw new NaoAparece(`${def.nome}: perguntado agora, o órgão não mostra este envio. Nada foi enviado.${naoVale} ${encerrada ? 'Se ainda for o caso, peça de novo.' : 'A pergunta se repete todo dia. Se no portal do órgão ele também não está, responda em Configurações, Conectores, que não saiu.'}`)
+        throw new NaoAparece(`${def.nome}: ${quando}, o órgão não mostra este envio. Nada foi enviado.${naoVale} ${encerrada ? 'Se ainda for o caso, peça de novo.' : 'A pergunta se repete todo dia. Se no portal do órgão ele também não está, responda em Configurações, Conectores, que não saiu.'}${encerrada ? '' : denovo}`)
       }
     }
     if (!jaTinha) {
@@ -410,7 +478,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
           // Não cabe mais (o prazo acabou), e o órgão não mostra o anterior. Só acaba se uma pessoa disse o mesmo.
           if (posse.duvida && e instanceof ErroConector && RESPOSTAS_DE_NEGOCIO.has(e.codigo)) {
             if (posse.negada) afastada = encerrada = true
-            throw new ErroConector(e.codigo, `O órgão, perguntado agora, não mostra o envio anterior, e não cabe mais repetir. ${e.message}`)
+            throw new ErroConector(e.codigo, `O órgão, ${quando}, não mostra o envio anterior, e não cabe mais repetir. ${e.message}`)
           }
           throw e
         })
@@ -421,7 +489,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     }
     const dados = conferirSaida(x, bruto)
     const envio = await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
-      const r = await concluirEnvio(d, tx, { def, cap, conexao: x.conexao, entrada: pedido.entrada, cartao_id: pedido.cartao_id, cliente_id: x.cliente?.id ?? null, execucao_id: x.execucao_id, dados, duracao_ms: Date.now() - inicio, por_cima_de: posse.vista && cap.recusaVencivel?.(posse.vista) ? posse.vista : null })
+      const r = await concluirEnvio(d, tx, { def, cap, conexao: x.conexao, entrada: pedido.entrada, cartao_id: pedido.cartao_id, cliente_id: x.cliente?.id ?? null, execucao_id: x.execucao_id, pessoa_id: posse.pessoa_id, dados, duracao_ms: Date.now() - inicio, por_cima_de: posse.vista && cap.recusaVencivel?.(posse.vista) ? posse.vista : null })
       await anotarSucesso(d, tx, def, x.conexao)
       return r
     })
@@ -438,37 +506,53 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       const [atual] = await tx`select situacao, resolucao from conexao_execucao where id = ${x.execucao_id} for update`
       if (atual?.situacao === 'ok') return
       // A pergunta que não deu certo volta para a lista na hora, para alguém poder responder: outra vem amanhã.
-      const r = encerrada ? { situacao: 'falhou' as const, em: null } : naFila && !posse.so_pergunta ? proximaTentativa(d, erro, x.tentativa, incerto, Boolean(cap.consultar)) : { situacao: incerto ? ('em_duvida' as const) : ('falhou' as const), em: null }
+      const { ordem } = ((atual?.resolucao ?? {}) as { ordem?: Ordem })
+      // A pergunta automática (ou de outro pedido) passou na frente de uma ordem que estava na fila: ela volta.
+      const volta = posse.so_pergunta && incerto && ordem && (posse.automatica || !naFila) ? ordem : null
+      const r = volta ? { situacao: 'na_fila' as const, em: volta.em ? new Date(volta.em) : d.agora() } : encerrada ? { situacao: 'falhou' as const, em: null } : naFila && !posse.so_pergunta ? proximaTentativa(d, erro, x.tentativa, incerto, Boolean(cap.consultar)) : { situacao: incerto ? ('em_duvida' as const) : ('falhou' as const), em: null }
       await fecharComErro(d, tx, x, erro, r.situacao, Date.now() - inicio, r.em)
       // A pessoa disse que não saiu e o órgão não mostrou: a dúvida acaba, e não há prova. Fica escrito.
       const semProva = posse.duvida && !incerto && posse.decisao ? { por: posse.decisao.por, em: posse.decisao.em, recusa: erro.codigo_externo, texto: erro.message } : null
-      await tx`update conexao_execucao set pode_ter_saido = ${incerto}, duvida_encerrada = coalesce(${semProva ? tx.json(semProva) : null}, duvida_encerrada), recusas_vistas = case when ${r.situacao === 'falhou'} then '{}' else recusas_vistas end where id = ${x.execucao_id}`
+      await tx`update conexao_execucao set pode_ter_saido = ${incerto}, perguntado_em = case when ${enviou} then null else perguntado_em end, ultima_resposta = case when ${enviou} then null else coalesce(${visto.resposta ? tx.json(visto.resposta as never) : null}, ultima_resposta) end, duvida_encerrada = coalesce(${semProva ? tx.json(semProva) : null}, duvida_encerrada), recusas_vistas = case when ${r.situacao === 'falhou'} then '{}' else recusas_vistas end where id = ${x.execucao_id}`
       if (posse.so_pergunta) {
         // Perguntar não é uma tentativa nova: a dúvida é de antes, e é de lá que se conta a espera.
-        const { so_perguntar: _, ...resto } = (atual?.resolucao ?? {}) as Linha
-        await tx`update conexao_execucao set resolucao = ${resto.saiu === true ? tx.json(resto) : null}, terminado_em = coalesce(${incerto ? posse.desde : null}, terminado_em) where id = ${x.execucao_id}`
-      }
+        const resolucao = volta ? volta.resolucao : soProtocolo(atual?.resolucao as Linha | null)
+        await tx`update conexao_execucao set resolucao = ${resolucao ? tx.json(resolucao) : null}, tentativas = ${volta ? volta.tentativas : tx`tentativas`}, terminado_em = ${volta ? null : tx`coalesce(${incerto ? posse.desde : null}, terminado_em)`} where id = ${x.execucao_id}`
+        if (volta) await d.enfileirar(tx, 'conector.pedido', { escritorio_id: p.escritorio_id, execucao_id: x.execucao_id }, { ...(r.em! > d.agora() ? { depois: r.em! } : {}), singleton: x.execucao_id })
+        // Não conseguir perguntar não apaga a recusa que já se conhece: é dela que a pessoa precisa.
+        if (incerto && !visto.resposta && !posse.ultima && posse.antes.erro_codigo === 'RECUSADO' && !(erro instanceof NaoAparece)) await tx`update conexao_execucao set erro_codigo = 'RECUSADO', erro_texto = ${posse.antes.erro_texto}, codigo_externo = ${posse.antes.codigo_externo} where id = ${x.execucao_id}`
+      } else if (r.situacao !== 'na_fila') await tx`update conexao_execucao set resolucao = ${soProtocoloJson(tx, atual?.resolucao)} where id = ${x.execucao_id}`
       // Limite do outro lado não gasta tentativa.
       if (r.situacao === 'na_fila' && erro.codigo === 'LIMITE_EXTERNO') await tx`update conexao_execucao set tentativas = tentativas - 1 where id = ${x.execucao_id}`
-      if (naFila && !posse.so_pergunta && (r.situacao === 'morta' || r.situacao === 'em_duvida')) await avisarFilaMorta(d, tx, def, x.conexao, { chave: x.execucao_id, oque: cap.descricao.toLowerCase(), erro: erro.message, cliente_id: x.cliente?.id ?? null })
+      const envio = { def, cap, id: x.execucao_id, cliente_id: x.cliente?.id ?? null, cartao_id: pedido.cartao_id, pessoa_id: posse.pessoa_id, erro }
+      const ordenada = naFila && !posse.automatica
+      if (ordenada && (r.situacao === 'morta' || r.situacao === 'em_duvida')) await avisarParada(d, tx, x.conexao, envio, posse.antes.resolucao)
+      if (posse.duvida && incerto && !volta && !enviou && erro.codigo === 'RECUSADO') await avisarDoQueConsta(tx, envio)
+      if (r.situacao === 'falhou' && !cap.repetivel && (posse.duvida || (ordenada && cap.cartao))) await avisarSemEnvio(d, tx, envio)
     })
     throw erro
   }
 }
 
 const EM_DUVIDA = Symbol('em dúvida')
+
+/** A ordem parou. Cada ordem de uma pessoa avisa, mesmo que o mesmo envio já tenha parado antes. */
+async function avisarParada(d: Dependencias, tx: Tx, conexao: Linha, e: Parameters<typeof avisarDoQueConsta>[1], resolucao: Linha | null) {
+  const para = e.cap.cartao || e.pessoa_id ? await quemCuida(tx, { setor: e.def.setor, cartao_id: e.cartao_id, pessoa_id: e.pessoa_id }) : []
+  await avisarFilaMorta(d, tx, e.def, conexao, { chave: `${e.id}${resolucao?.em ? `:${String(resolucao.em)}` : ''}`, oque: e.cap.descricao.toLowerCase(), erro: e.erro.message, cliente_id: e.cliente_id, para })
+}
 const confirmar = (d: Dependencias, x: Preparo) => confirmarCredencial(d, { escritorio_id: x.conexao.escritorio_id, conector: x.def.id, capacidade: x.cap.nome, credencial: x.credencial, cartao_id: x.cartao?.id })
 
 /** O envio está feito: a resposta fica guardada (é o que a repetição recebe) e o efeito, gravado. */
-async function concluirEnvio(d: Dependencias, tx: Tx, o: { def: DefinicaoConector; cap: Envio; conexao: Linha; entrada: Record<string, unknown>; cartao_id: string | null; cliente_id: string | null; execucao_id: string; dados: unknown; duracao_ms: number | null; por_cima_de?: string | null }) {
+async function concluirEnvio(d: Dependencias, tx: Tx, o: { def: DefinicaoConector; cap: Envio; conexao: Linha; entrada: Record<string, unknown>; cartao_id: string | null; cliente_id: string | null; execucao_id: string; dados: unknown; duracao_ms: number | null; por_cima_de?: string | null; pessoa_id?: string | null }) {
   const escritorio_id = o.conexao.escritorio_id as string
   // O recibo é de quem enviou: se o que chegou é um envio de antes, a linha volta a ser a daquele pedido.
   const [l] = await tx`select saidas from conexao_execucao where id = ${o.execucao_id} for update`
   const chegou = o.cap.marca ? saidaDaMarca(l?.saidas, o.cap.marca(o.dados as never)) : null
-  const { envio } = envioDe(o.cap, l?.saidas, o.dados)
+  const { envio } = donoDoEnvio(l?.saidas, o.cap.marca?.(o.dados as never))
   if (chegou) await tx`update conexao_execucao set cartao_id = ${chegou.cartao_id}, entrada = ${tx.json(chegou.entrada as never)} where id = ${o.execucao_id}`
-  await tx`update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', resposta = ${tx.json(o.dados as never)}, erro_codigo = null, erro_texto = null, codigo_externo = null, em_execucao_ate = null, proxima_em = null, duracao_ms = coalesce(${o.duracao_ms}, duracao_ms), terminado_em = ${d.agora()} where id = ${o.execucao_id}`
-  await o.cap.aoConcluir?.({ entrada: o.entrada as never, dados: o.dados as never, cliente_id: o.cliente_id, cartao_id: o.cartao_id, envio: envio ?? null, por_cima_de: o.por_cima_de ?? null }, facilidades(d, tx, { escritorio_id, def: o.def, cliente_id: o.cliente_id, pedir: (q) => pedirNaFila(d, tx, { escritorio_id, conexao_id: o.conexao.id, conector: o.def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? o.cliente_id : q.cliente_id, depois: q.depois }) }))
+  await tx`update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', ultima_resposta = null, resposta = ${tx.json((envio ? { ...(o.dados as object), envio } : o.dados) as never)}, erro_codigo = null, erro_texto = null, codigo_externo = null, em_execucao_ate = null, proxima_em = null, duracao_ms = coalesce(${o.duracao_ms}, duracao_ms), terminado_em = ${d.agora()} where id = ${o.execucao_id}`
+  await o.cap.aoConcluir?.({ entrada: o.entrada as never, dados: o.dados as never, cliente_id: o.cliente_id, cartao_id: o.cartao_id, envio: envio ?? null, por_cima_de: o.por_cima_de ?? null, pessoa_id: o.pessoa_id ?? null }, facilidades(d, tx, { escritorio_id, def: o.def, cliente_id: o.cliente_id, pedir: (q) => pedirNaFila(d, tx, { escritorio_id, conexao_id: o.conexao.id, conector: o.def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? o.cliente_id : q.cliente_id, depois: q.depois }) }))
   return envio ? { envio } : {}
 }
 
@@ -531,10 +615,18 @@ export async function executarPedido(d: Dependencias, j: { escritorio_id: string
       // A mesma recusa que a pessoa já viu, sem nada em dúvida: acabou, e sai da lista do que parou.
       const encerrada = !duvida && erro.codigo === 'RECUSADO' && jaVista(erro.codigo_externo, (l.resolucao?.recusa_vista as string | undefined) ?? null)
       const so_pergunta = l.resolucao?.so_perguntar === true
-      const r = encerrada ? { situacao: 'falhou' as const, em: null } : so_pergunta && duvida ? { situacao: 'em_duvida' as const, em: null } : proximaTentativa(d, erro, tentativa, duvida)
+      const ordem = so_pergunta && duvida ? (l.resolucao?.ordem as Ordem | undefined) : undefined
+      // O ritmo é nosso, e não do órgão: a pergunta espera a vez dela.
+      const semVez = erro.codigo === 'LIMITE_EXTERNO' && erro.codigo_externo === 'RITMO'
+      const r = encerrada ? { situacao: 'falhou' as const, em: null } : ordem || (so_pergunta && duvida && semVez) ? { situacao: 'na_fila' as const, em: (semVez && erro.tentar_de_novo_em) || d.agora() } : so_pergunta && duvida ? { situacao: 'em_duvida' as const, em: null } : proximaTentativa(d, erro, tentativa, duvida)
       const situacao = r.situacao === 'falhou' && cap.tipo === 'consulta' ? 'ok' : r.situacao
       await tx`update conexao_execucao set situacao = ${situacao}, terminado_em = ${so_pergunta && l.terminado_em ? l.terminado_em : situacao === 'na_fila' ? null : d.agora()}, proxima_em = ${r.em}, em_execucao_ate = null, tentativas = ${erro.codigo === 'LIMITE_EXTERNO' ? tentativa - 1 : tentativa}, erro_codigo = ${erro.codigo}, erro_texto = ${erro.message}, codigo_externo = ${erro.codigo_externo} where id = ${l.id}`
-      if (r.situacao === 'morta' || r.situacao === 'em_duvida') await avisarFilaMorta(d, tx, def, { id: l.conexao_id, escritorio_id: j.escritorio_id }, { chave: l.id, oque: cap.descricao.toLowerCase(), erro: erro.message, cliente_id: l.cliente_id })
+      // Parou: o "não saiu" valia para esta ordem, e não para a próxima pergunta. Só o protocolo informado fica.
+      if (ordem) await tx`update conexao_execucao set resolucao = ${ordem.resolucao ? tx.json(ordem.resolucao) : null}, tentativas = ${ordem.tentativas}, terminado_em = null where id = ${l.id}`
+      else if (r.situacao !== 'na_fila') await tx`update conexao_execucao set resolucao = ${soProtocoloJson(tx, l.resolucao)} where id = ${l.id}`
+      const envio = { def, cap, id: l.id as string, cliente_id: l.cliente_id as string | null, cartao_id: l.cartao_id as string | null, pessoa_id: pessoaDa(l.resolucao), erro }
+      if (r.situacao === 'morta' || r.situacao === 'em_duvida') await avisarParada(d, tx, { id: l.conexao_id, escritorio_id: j.escritorio_id }, envio, l.resolucao)
+      if (r.situacao === 'falhou' && cap.tipo === 'envio' && cap.cartao) await avisarSemEnvio(d, tx, envio)
     })
   }
   return comEscritorio(d.sql, j.escritorio_id, async (tx) => (await tx`select situacao from conexao_execucao where id = ${l.id}`)[0]!.situacao as string)
@@ -551,10 +643,15 @@ export async function perguntar(d: Dependencias, p: { escritorio_id: string; con
   exigirEnsaiado(d, def)
   const l = await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
     const conexao = await acharConexao(d, tx, def, p.escritorio_id)
-    return (await tx`select entrada, cliente_id, cartao_id, situacao, pode_ter_saido, resolucao from conexao_execucao where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and tipo = 'envio' and chave = ${p.chave}`)[0]
+    return (await tx`select entrada, cliente_id, cartao_id, situacao, pode_ter_saido, resolucao, ultima_resposta from conexao_execucao where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and tipo = 'envio' and chave = ${p.chave}`)[0]
   })
   if (!l || (l.situacao !== 'ok' && !l.pode_ter_saido && !l.resolucao?.saiu)) return null
   if (l.situacao !== 'ok' && !cap.consultar) throw new ErroConector('EM_DUVIDA', `O envio anterior pode ter chegado a ${def.nome} e não há como conferir daqui. Confira lá e decida.`)
+  const ultima = l.situacao === 'ok' || l.situacao === 'em_andamento' ? null : recente(l.ultima_resposta, d.agora())
+  if (ultima) {
+    if (!ultima.codigo) return null
+    throw new ErroConector(ultima.codigo, ultima.texto ?? 'O órgão recusou.', { codigo_externo: ultima.codigo_externo, tentar_de_novo_em: mais(new Date(ultima.em), ENTRE_PERGUNTAS_SEGUNDOS) })
+  }
   const v = cap.entrada.safeParse(l.entrada)
   if (!v.success || cap.chave(v.data as never) !== p.chave) throw new ErroConector('ENTRADA_INVALIDA', 'O envio guardado não é o que a capacidade dele aceita.')
   try {
@@ -565,8 +662,8 @@ export async function perguntar(d: Dependencias, p: { escritorio_id: string; con
   }
 }
 
-/** A SEFAZ conta consulta repetida da mesma nota como consumo indevido: entre uma pergunta e outra, no mínimo isto. */
-const ENTRE_PERGUNTAS_SEGUNDOS = 600
+/** Um escritório com muitas dúvidas não despeja tudo de uma vez no órgão: uma pergunta a cada tanto. */
+const PASSO_DA_FILA_SEGUNDOS = 2
 
 /**
  * Põe na fila a pergunta sobre os envios em dúvida, sem mandar repetir nenhum: a de todo dia, e a de quem
@@ -583,8 +680,9 @@ export async function pedirPerguntas(d: Dependencias, tx: Tx, p: { escritorio_id
   for (const l of linhas) {
     const cap = d.conectores.get(l.conector_id as string)?.capacidades[l.capacidade as string]
     if (cap?.tipo !== 'envio' || !cap.consultar) continue
-    await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, resolucao = ${tx.json({ ...(l.resolucao as Linha | null), so_perguntar: true })} where id = ${l.id}`
-    await d.enfileirar(tx, 'conector.pedido', { escritorio_id: p.escritorio_id, execucao_id: l.id }, { singleton: l.id as string })
+    const em = mais(agora, pedidas * PASSO_DA_FILA_SEGUNDOS)
+    await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${em}, resolucao = ${tx.json({ ...soProtocolo(l.resolucao as Linha | null), so_perguntar: true })} where id = ${l.id}`
+    await d.enfileirar(tx, 'conector.pedido', { escritorio_id: p.escritorio_id, execucao_id: l.id }, { ...(pedidas ? { depois: em } : {}), singleton: l.id as string })
     pedidas++
   }
   return pedidas
