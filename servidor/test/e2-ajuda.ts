@@ -67,7 +67,7 @@ export async function esperar<T>(ler: () => Promise<T>, ok: (v: T) => boolean, m
 }
 
 export const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
-export const TIPOS: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', ofx: 'application/x-ofx', csv: 'text/csv', xml: 'application/xml' }
+export const TIPOS: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', ofx: 'application/x-ofx', csv: 'text/csv', xml: 'application/xml', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }
 
 /** Pede a URL, manda os bytes direto ao armazenamento e devolve o id do envio. */
 export async function enviar(m: Mundo, token: string, nome: string, o: { cliente_id?: string; bytes?: Uint8Array; integrante?: string } = {}) {

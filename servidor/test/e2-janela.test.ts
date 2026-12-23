@@ -3,6 +3,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 import { avisarLeiturasParadas, LeitorForaDoAr, LeituraFalhou, lerDocumento, type Base } from '@heild/arquivos'
 import { marcaDaLinha } from '../src/executor/sincronizar.ts'
+import { LIMITES } from '../src/limites.ts'
 import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, type Mundo } from './e2-ajuda.ts'
 
@@ -21,15 +22,18 @@ let socia: { token: string; login_id: string }
 /** O que o leitor faz agora: lê, espera ser solto, está fora do ar ou não consegue. */
 let modo: 'le' | 'segura' | 'fora' | 'falha' = 'le'
 let vez = 0
+let fiscal: string
 
 const doc = async (id: string) => (await banco()`select d.*, to_jsonb(a) as arq from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.escritorio_id = ${ESC} and d.id = ${id}`)[0] as L
 const conferido = (id: string) => esperar(() => doc(id), (d) => d.arq.estado !== 'aguardando_conferencia')
 const terminou = (id: string) => esperar(() => doc(id), (d) => d.arq.leitura_estado !== 'pendente')
-async function registrar(nome: string, e: L = {}, o: { t?: string } = {}) {
-  const bytes = Buffer.concat([await readFile(path.join(m.exemplos, nome)), Buffer.from(`\n%${++vez}`)])
+/** Uma planilha que o leitor não abre: basta o começo de um ZIP. */
+const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(200)])
+async function registrar(nome: string, e: L = {}, o: { t?: string; o?: { integrante?: string } } = {}) {
+  const bytes = Buffer.concat([/\.(xlsx|docx)$/.test(nome) ? ZIP : await readFile(path.join(m.exemplos, nome)), Buffer.from(`\n%${++vez}`)])
   const t = o.t ?? adm
-  const x = await enviar(m, t, nome, { ...(o.t ? {} : { cliente_id: 'c2' }), bytes })
-  const r = await ferramenta(m.app, t, 'documento.registrar', { envio_id: x.envio_id, nome_arquivo: `arquivo-${vez}.${nome.split('.').pop()}`, competencia: '2026-10', ...e })
+  const x = await enviar(m, t, nome, { ...(o.t ? {} : { cliente_id: 'c2' }), bytes, integrante: o.o?.integrante })
+  const r = await ferramenta(m.app, t, 'documento.registrar', { envio_id: x.envio_id, nome_arquivo: `arquivo-${vez}.${nome.split('.').pop()}`, competencia: '2026-10', ...e }, o.o)
   expect(r.status, JSON.stringify(r.corpo)).toBe(200)
   const id = r.corpo.dados.documento_id as string
   await conferido(id)
@@ -39,11 +43,12 @@ const ler = (t: string, nome: string, e: L, o: L = {}) => ferramenta(m.app, t, n
 /** Por onde a pessoa do cliente chega ao documento. Todas dizem o mesmo, ou o teste cai. */
 async function ve(t: string, id: string) {
   const s = await m.app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${t}` } })
+  expect(s.statusCode, s.body.slice(0, 300)).toBe(200)
   const portas = {
     obter: (await ler(t, 'documento.obter', { documento_id: id })).status === 200,
     link: (await ler(t, 'documento.obter_link', { documento_id: id })).status === 200,
-    listar: JSON.stringify((await ler(t, 'documento.listar_no_app', { limite: 100 })).corpo).includes(id),
-    sincronizar: JSON.stringify(s.json().tabelas.documento ?? []).includes(id),
+    listar: (await ler(t, 'documento.listar_no_app', { limite: 100 })).corpo.dados.documentos.some((d: L) => d.id === id),
+    sincronizar: (s.json().tabelas.documento ?? []).some((d: L) => d.id === id),
     ciencia: (await ferramenta(m.app, t, 'documento.assinar_ciencia', { documento_id: id })).status === 200,
   }
   expect(new Set(Object.values(portas)).size, JSON.stringify(portas)).toBe(1)
@@ -55,7 +60,18 @@ const soltar = async (id: string) => {
   return terminou(id)
 }
 
+async function contaFiscal() {
+  const sql = banco()
+  const b = { escritorio_id: ESC, criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString() }
+  await sql`insert into pessoa ${sql({ ...b, id: 'pe-jan-fiscal', nome: 'Ana Fictícia', tipo: 'equipe' })}`
+  await sql`insert into usuario ${sql({ ...b, id: 'u-jan-fiscal', pessoa_id: 'pe-jan-fiscal', nome: 'Ana Fictícia', papel: 'gestor', email_login: 'ana.jan@exemplo.test', situacao: 'ativo', segundo_fator: false, preferencias: sql.json({}) } as never)}`
+  await sql`insert into vinculo_setor ${sql({ ...b, id: 'vs-jan-fiscal', usuario_id: 'u-jan-fiscal', setor_id: 'fiscal', modo: 'gestao', vigente_de: '2026-01-01' })}`
+  fiscal = await entrar(m.app, { escritorio_id: ESC, usuario_id: 'u-jan-fiscal' })
+}
+
 beforeAll(async () => {
+  // Aqui se confere quem vê o quê, porta por porta: são mais chamadas por minuto do que um cliente faz (o limite se testa em `portas`).
+  LIMITES.cliente.porMinuto = 2000
   m = await montarMundo({
     leitor: (deVerdade) => ({
       ler: async (p) => {
@@ -68,6 +84,7 @@ beforeAll(async () => {
   })
   base = { ...m.recursos, sql: m.worker.sql, boss: m.worker.boss, eventos: m.worker.eventos } as Base
   adm = await entrar(m.app, { escritorio_id: ESC, papel: 'administrador' })
+  await contaFiscal()
   socio = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Rui Fictício', email: 'rui.jan@exemplo.test', papel: 'socio' })
   socia = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Eva Fictícia', email: 'eva.jan@exemplo.test', papel: 'socio' })
 })
@@ -214,13 +231,109 @@ it('com o leitor fora do ar continua fechado, nem uma pessoa abre, e a gestão �
   expect(await avisos()).toHaveLength(1)
 })
 
-it('formato que o leitor não lê segue o tipo dito', async () => {
-  const id = await registrar('das-10-2026.pdf', { tipo: 'guia', pasta: 'Entregáveis' })
-  await terminou(id)
-  await banco()`update documento set mime = 'application/zip', extras = extras || '{"leitura":"pendente"}' where escritorio_id = ${ESC} and id = ${id}`
-  await banco()`update documento_arquivo set leitura_estado = 'pendente' where escritorio_id = ${ESC} and id = ${id}`
-  expect(await ve(socio.token, id)).toBe(false)
-  await lerDocumento(base, { escritorio_id: ESC, documento_id: id })
-  expect((await doc(id)).extras.leitura).toBe('sem_leitor')
-  expect(await ve(socio.token, id)).toBe(true)
+it('planilha não é lida: vale o tipo que uma pessoa da equipe disse; de integrante, automação ou cliente, espera uma', async () => {
+  const leitura = async (id: string) => (await terminou(id)).extras.leitura
+  // A pessoa abriu o arquivo e respondeu pelo tipo.
+  const dito = await registrar('guia.xlsx', { tipo: 'guia', pasta: 'Entregáveis' })
+  expect(await leitura(dito)).toBe('sem_leitor')
+  expect(await ve(socio.token, dito)).toBe(true)
+  // Sem dizer o tipo, ninguém respondeu.
+  const calado = await registrar('guia.xlsx', { pasta: 'Entregáveis' })
+  expect(await leitura(calado)).toBe('a_confirmar')
+  expect(await ve(socio.token, calado)).toBe(false)
+  // O integrante dizer "guia" não basta, nem mostrar depois.
+  const dele = await registrar('guia.xlsx', { tipo: 'guia', pasta: 'Entregáveis' }, { o: INTEGRANTE })
+  expect((await terminou(dele)).extras).toMatchObject({ leitura: 'a_confirmar', triar: true })
+  await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: dele, visivel: true, motivo: 'mostrar já' })
+  expect(await ve(socio.token, dele)).toBe(false)
+  expect((await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: dele })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+  await ferramenta(m.app, adm, 'documento.classificar', { documento_id: dele, tipo: 'guia' }, INTEGRANTE)
+  expect(await ve(socio.token, dele)).toBe(false)
+  expect((await ferramenta(m.app, adm, 'documento.classificar', { documento_id: dele, tipo: 'guia' })).status).toBe(200)
+  expect((await doc(dele)).extras).toMatchObject({ leitura: 'conferida', triar: false })
+  expect(await ve(socio.token, dele)).toBe(true)
+  // A do cliente aparece a quem enviou; aos outros logins, depois de alguém da equipe olhar.
+  const doCliente = await registrar('guia.xlsx', {}, { t: socio.token })
+  expect(await leitura(doCliente)).toBe('a_confirmar')
+  expect(await ve(socia.token, doCliente)).toBe(false)
+  expect((await ler(socio.token, 'documento.obter', { documento_id: doCliente })).status).toBe(200)
+})
+
+it('planilha com nome de pessoal é de pessoal, diga quem disser', async () => {
+  for (const nome of ['planilha_salarios_10.xlsx', 'DARF e folha 10-2026.xlsx', 'pro-labore socios.docx']) {
+    const id = await registrar('guia.xlsx', { tipo: 'guia', pasta: 'Entregáveis', nome_arquivo: nome })
+    await terminou(id)
+    expect((await doc(id)).extras.tipo_sugerido, nome).toMatch(/^(folha|holerite)$/)
+    expect((await ler(fiscal, 'documento.obter', { documento_id: id })).status, nome).toBe(404)
+    expect((await ferramenta(m.app, adm, 'documento.compartilhar', { documento_ids: [id], destinatario_nome: 'Banco Fictício' })).status, nome).toBeGreaterThanOrEqual(400)
+  }
+})
+
+/** Uma guia lida e à vista, e a versão nova dela com o leitor segurado. */
+async function comVersaoNova(e: L = {}, nome = 'das-10-2026.pdf') {
+  modo = 'le'
+  const v1 = await registrar('das-10-2026.pdf', { tipo: 'guia', pasta: 'Entregáveis' })
+  await terminou(v1)
+  modo = 'segura'
+  return { v1, v2: await registrar(nome, { versao_de: v1, ...e }) }
+}
+const lado = async (v1: string, v2: string) => [await ve(socio.token, v1), await ve(socio.token, v2)]
+
+it('a versão anterior fica à vista até a nova ser lida, e só então troca', async () => {
+  const { v1, v2 } = await comVersaoNova()
+  expect(await lado(v1, v2)).toEqual([true, false])
+  // A equipe vê as duas, e sabe que há uma versão nova ainda não lida.
+  const lista = (await ler(adm, 'documento.listar', { cliente_id: 'c2', limite: 100 })).corpo.dados.documentos as L[]
+  expect(lista.find((d) => d.id === v1)).toMatchObject({ versao_nova: v2, nao_lido: false })
+  expect(lista.find((d) => d.id === v2)).toMatchObject({ versao_nova: null, nao_lido: true, versao: 2 })
+  // Quem manda agora é a nova: na anterior nada muda, e a fila de versões não se abre em duas.
+  const outra = await enviar(m, adm, 'das-10-2026.pdf', { cliente_id: 'c2', bytes: Buffer.concat([await readFile(path.join(m.exemplos, 'das-10-2026.pdf')), Buffer.from('\n%outra')]) })
+  for (const [f, a] of [['documento.forcar_visibilidade', { documento_id: v1, visivel: false, motivo: 'esconder' }], ['documento.classificar', { documento_id: v1, tipo: 'contrato' }], ['documento.arquivar', { documento_id: v1, motivo: 'arquivar' }], ['documento.registrar', { envio_id: outra.envio_id, versao_de: v1 }]] as [string, L][]) {
+    expect((await ferramenta(m.app, adm, f, a)).corpo.mensagem, f).toContain('versão nova esperando a leitura')
+  }
+  await soltar(v2)
+  expect(await lado(v1, v2)).toEqual([false, true])
+  expect((await doc(v1)).extras).toMatchObject({ substituido_por: v2 })
+  expect((await doc(v1)).extras.versao_nova).toBeUndefined()
+  expect((await doc(v1)).arquivado_em).not.toBeNull()
+})
+
+it('versão nova que o leitor não consegue ler espera uma pessoa, com a anterior à vista', async () => {
+  const { v1, v2 } = await comVersaoNova()
+  modo = 'falha'
+  await terminou(v2)
+  expect(await lado(v1, v2)).toEqual([true, false])
+  expect((await ferramenta(m.app, adm, 'documento.classificar', { documento_id: v2, tipo: 'guia' })).status).toBe(200)
+  expect(await lado(v1, v2)).toEqual([false, true])
+})
+
+it('versão nova com sinal de pessoal não toma o lugar da guia até o DP dizer o que é', async () => {
+  const { v1, v2 } = await comVersaoNova({}, 'holerite-foto.png')
+  const d = await soltar(v2)
+  expect(d).toMatchObject({ tipo: 'guia', extras: { leitura: 'lida', tipo_sugerido: 'holerite', triar: true } })
+  expect((await doc(v1)).arquivado_em).toBeNull()
+  expect((await ferramenta(m.app, adm, 'documento.classificar', { documento_id: v2, tipo: 'guia' })).status).toBe(200)
+  expect((await doc(v1)).arquivado_em).not.toBeNull()
+  expect(await lado(v1, v2)).toEqual([false, true])
+})
+
+it('esconder a versão nova esconde o documento; arquivá-la devolve o lugar à anterior', async () => {
+  const a = await comVersaoNova()
+  expect((await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: a.v2, visivel: false, motivo: 'não é para ele' })).status).toBe(200)
+  expect(await lado(a.v1, a.v2)).toEqual([false, false])
+  const b = await comVersaoNova()
+  expect((await ferramenta(m.app, adm, 'documento.arquivar', { documento_id: b.v2, motivo: 'veio errado' })).status).toBe(200)
+  expect(await lado(b.v1, b.v2)).toEqual([true, false])
+  expect((await doc(b.v1)).extras.versao_nova).toBeUndefined()
+  expect((await ferramenta(m.app, adm, 'documento.forcar_visibilidade', { documento_id: b.v1, visivel: false, motivo: 'agora sim' })).status).toBe(200)
+})
+
+it('a terceira versão, lida, tira as duas de antes', async () => {
+  const { v1, v2 } = await comVersaoNova()
+  const v3 = await registrar('das-10-2026.pdf', { versao_de: v2 })
+  expect([...(await lado(v1, v2)), await ve(socio.token, v3)]).toEqual([true, false, false])
+  await soltar(v3)
+  await terminou(v2)
+  expect([...(await lado(v1, v2)), await ve(socio.token, v3)]).toEqual([false, false, true])
+  for (const id of [v1, v2]) expect((await doc(id)).arquivado_em, id).not.toBeNull()
 })

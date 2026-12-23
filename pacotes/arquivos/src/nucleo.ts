@@ -72,6 +72,23 @@ export function clienteVeDocumento(a: AtorCliente, d: Record<string, any>): bool
   return temArea(a, (d.extras?.area as Area | undefined) ?? areaDoTipo(d.tipo))
 }
 
+/**
+ * A versão nova já tomou o lugar da anterior? A anterior continua à vista enquanto a nova espera o leitor, ou
+ * quem diga que ela não é de pessoal. Se a nova não apareceria ao cliente (pasta interna, escondida por uma
+ * pessoa) ou uma pessoa disse que ela é de pessoal, a anterior sai na hora: é decisão, não fila.
+ */
+export function versaoAssume(nova: Record<string, any>, anterior: Record<string, any>): boolean {
+  if (nova.hash_sha256 === 'em_conferencia') return false
+  if (!nova.visivel_ao_cliente || (regraDoDocumento({ tipo: nova.tipo }) && !regraDoDocumento(anterior))) return true
+  return !naoLido(nova) && (!regraDoDocumento(nova) || Boolean(regraDoDocumento(anterior)))
+}
+/** A anterior de uma versão que assumiu: sai da lista e diz quem ficou no lugar. */
+export const substituida = (extras: Record<string, any> | null | undefined, por: string) => {
+  const { versao_nova: _v, ...resto } = extras ?? {}
+  void _v
+  return { ...resto, substituido_por: por }
+}
+
 /** Que setores do escritório falam com cada área (a mesma tabela da tela do cliente). */
 const AREAS_DO_SETOR: Record<string, Area[]> = {
   fiscal: ['guias'], notas: ['guias'], contabil: ['guias', 'documentos'], dp: ['folha'], societario: ['societario'], consultor: ['societario'],

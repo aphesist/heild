@@ -407,7 +407,7 @@ Os testes estão em `servidor/test/e2-pessoal.test.ts` (novo), `e2-captura.test.
 **Limites conhecidos:**
 
 - Entre o registro e a leitura, a equipe vê o documento pelo tipo dito. Se o nome do arquivo não denuncia, o colega da carteira pode abrir um holerite registrado como guia nesse intervalo, e o evento do registro guarda o nome do arquivo. Cliente, link, envio e integrante esperam a leitura (seção 2.10).
-- O arquivo que o leitor não consegue ler fica, para a equipe, com o tipo dito.
+- O arquivo que o leitor não lê fica, para a equipe, com o tipo dito, salvo se o nome tem sinal de pessoal.
 - O holerite achado na varredura do armazenamento fecha e vai para a triagem, sem aviso no sino: na primeira varredura seriam milhares.
 - O integrante que muda o CNPJ do cadastro por `cliente.atualizar` está com a BE-SYNC.
 
@@ -419,25 +419,40 @@ Pedido da coordenação em 23/12: enquanto o leitor não termina, o tipo é só 
 | --- | --- | --- |
 | `pendente` | Do registro, ou da varredura, até o leitor terminar. Leitor fora do ar continua `pendente` | A equipe, pelo tipo dito, com `nao_lido: true` na resposta. Nenhuma pessoa do cliente, menos quem enviou |
 | `lida` | O leitor terminou | A regra do tipo, com a de pessoal por cima (seção 2.9) |
-| `falhou` | O arquivo não pôde ser lido (senha, defeito) | O mesmo que `pendente`, e vai para a triagem, até uma pessoa dizer o tipo |
-| `conferida` | Uma pessoa disse o tipo do que não pôde ser lido | A regra do tipo |
-| `sem_leitor` | Formato que o leitor não lê | A regra do tipo: esperar não adiantaria |
+| `falhou` | O arquivo não pôde ser lido (senha, defeito) | O mesmo que `pendente`, e vai para a triagem, até uma pessoa da equipe dizer o tipo |
+| `a_confirmar` | Não vai ao leitor (planilha, Word, ZIP, vazio, grande demais, ou pasta que o escritório mandou não processar) e nenhuma pessoa da equipe respondeu pelo tipo: registrado por integrante, automação, captura, varredura ou cliente, ou por pessoa que não disse o tipo | O mesmo que `falhou` |
+| `sem_leitor` | O mesmo formato, registrado por uma pessoa da equipe que disse o tipo | A regra do tipo: ela respondeu por ele |
+| `conferida` | Uma pessoa da equipe disse o tipo do `falhou` ou do `a_confirmar` | A regra do tipo |
 | ausente | Documento de antes, da semente ou de fora do índice | A regra do tipo |
 
-Enquanto é `pendente` ou `falhou`:
+No arquivo que não vai ao leitor, o nome é a única testemunha: holerite, folha, salário, pró-labore, férias, rescisão e afins, em qualquer lugar do nome, fecham o documento como de pessoal (seção 2.9), diga quem disser que é outra coisa.
+
+Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 
 - não aparece no app do cliente: lista, documento, `sincronizar`, ciência e pacote do mês;
 - não entra em link novo e some do link que já existia;
 - `documento.enviar_cliente` e `documento.compartilhar` respondem `REGRA_DE_NEGOCIO`, também para quem enviou. O cartão aprovado antes da leitura não envia: quando ela termina, ele é cancelado e nasce outro com o que o leitor achou;
 - `documento.forcar_visibilidade` guarda a escolha, que só vale depois de lido;
 - integrante, automação e assistente externo não abrem o conteúdo (`documento.obter_link`). O texto lido ainda não existe;
-- nenhuma escrita genérica tira a marca. Só a leitura e, no `falhou`, `documento.classificar` por uma pessoa.
+- nenhuma escrita genérica tira a marca. Só a leitura e, no `falhou` e no `a_confirmar`, `documento.classificar` por uma pessoa.
+
+**Versão nova.** A anterior continua à vista do cliente até a nova ser lida e liberada, e só então as duas trocam (`versaoAssume`, em `pacotes/arquivos/src/nucleo.ts`, a mesma decisão no worker, na varredura e nas ferramentas):
+
+- na anterior fica `extras.versao_nova`, com o id da que espera; a lista da equipe devolve `versao_nova` nela e `nao_lido` na outra, para a tela dizer "versão nova ainda não lida";
+- com o leitor fora do ar, ou se a nova não pôde ser lida, o cliente segue vendo a anterior;
+- se a nova traz sinal de pessoal, a anterior fica até o DP dizer o que ela é;
+- se uma pessoa esconde a nova, a põe em pasta interna ou diz que é de pessoal, a anterior sai na hora: é decisão, não fila;
+- arquivar a nova, ou ela ser recusada na conferência, devolve o lugar à anterior;
+- enquanto a nova espera, mudar, arquivar ou trocar a anterior é recusado: muda-se a nova.
 
 **Leitura parada.** A cada cinco minutos o relógio procura documento que espera há mais de dez. Achou, avisa Administradores e Gestores ("A leitura de documentos está parada"), com a quantidade e sem nome de arquivo, no máximo uma vez a cada três horas, e deixa o evento `documento.leitura_parada`. O que veio da pasta do escritório só conta se nada foi lido nesses dez minutos: a primeira varredura traz milhares, e a fila longa que anda não é defeito.
 
-**Propostas, para a coordenação confirmar:** quem enviou pelo app continua vendo o próprio arquivo; `sem_leitor` segue a regra do tipo; `falhou` espera uma pessoa; dez minutos e três horas.
+**Decidido pela coordenação em 23/12:** quem enviou pelo app continua vendo o próprio arquivo, sem compartilhar; o que o leitor não lê espera uma pessoa da equipe, salvo se foi ela quem registrou e disse o tipo; dez minutos e três horas; a versão anterior fica até a nova ser liberada.
 
-**Limite:** quando a versão nova é conferida, a anterior sai da vista. O cliente fica sem nenhuma das duas até a leitura terminar.
+**Limites:**
+
+- Na pasta do escritório, a versão nova é gravada por cima da anterior. O cliente continua vendo a anterior na lista, mas só a baixa se a Heild ainda tem uma cópia dela (72 horas depois da leitura, 7 dias depois de alguém abrir). Sem cópia, o download diz que o arquivo não está disponível.
+- Planilha e Word que já estão numa pasta visível do escritório não aparecem ao cliente até alguém dizer o tipo de cada um, em Documentos. Não há confirmação em lote.
 
 ## 3. Como rodar
 
@@ -529,7 +544,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Ação na tela | Chamada |
 | --- | --- |
 | Enviar arquivo | `documento.preparar_envio` → `PUT` na `url` com os `cabecalhos` devolvidos (o navegador põe o `content-length` sozinho) → `documento.registrar {envio_id}`. `412` no `PUT` significa que o arquivo já subiu: siga para o registro |
-| Marcar o que ainda não foi lido | `extras.leitura` no `sincronizar`, ou `nao_lido` em `documento.obter` e `documento.listar`: `pendente` é "ainda não lido"; `falhou`, "não pôde ser lido, diga o tipo" (`documento.classificar`). Seção 2.10 |
+| Marcar o que ainda não foi lido | `extras.leitura` no `sincronizar`, ou `nao_lido` em `documento.obter` e `documento.listar`: `pendente` é "ainda não lido"; `falhou` e `a_confirmar`, "não foi lido, diga o tipo" (`documento.classificar`). `versao_nova` na anterior é "versão nova ainda não lida". Seção 2.10 |
 | Arquivo igual ao de um e-mail não confirmado | `aviso` em `preparar_envio`, `registrar` e `documento.obter`: mostre a mensagem e o atalho para a conversa (`conversa_id`) |
 | Acompanhar a conferência | `documento.obter`: `estado` (`aguardando_conferencia`, `disponivel`, `recusado` com `motivo_recusa`) e `leitura`. Sem texto, `leitura_erro` diz o motivo; com `leitura_indisponivel`, a leitura volta sozinha e não há o que a pessoa fazer |
 | Abrir ou baixar | `documento.obter_link {baixar}`. `202` com `em_execucao`: chame de novo. `503 ORIGEM_INDISPONIVEL`: mostre a miniatura que vem em `acao_sugerida` |

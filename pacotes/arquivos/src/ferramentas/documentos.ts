@@ -2,13 +2,14 @@ import { bancoAtual, CompetenciaEsquema, ErroPermissao, idDoAtor, IdEsquema as I
 import { z } from 'zod'
 import { comSugestao, depoisDaEspera, esperaPorSuspeita, recusaDaTroca, semIdentificacao, setoresDaTroca, suspeitaDePessoal } from '../acesso.ts'
 import { FILAS_ARQUIVOS } from '../filas.ts'
-import { agora, clienteVeDocumento, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
+import { agora, clienteVeDocumento, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, substituida, temArea, versaoAssume, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 import {
-  AreaEsquema, competenciaDaTela, competenciaIso, idDaMarca, naPastaDoEscritorio, nomeSeguro, normalizarPasta, PASTA_RECEBIDOS, PastaEsquema, pastaDoTipo, posicao, resumo, TipoDocumentoEsquema, tipoPeloNome,
+  AreaEsquema, competenciaDaTela, competenciaIso, idDaMarca, naPastaDoEscritorio, nomeSeguro, normalizarPasta, PASTA_RECEBIDOS, PastaEsquema, pastaDoTipo, pessoalNoNome, posicao, resumo, TipoDocumentoEsquema, tipoPeloNome,
   ESPERA_DONO, type EstadoDaPosicao, type TipoDocumento,
 } from '../regras.ts'
 import { avisoSemProva, naTrilha, porAutomacao, RECUSA_SEM_PROVA, semProva, type Suspeita } from '../remetente.ts'
 import { hashDoToken, tokenDe } from '../segredo.ts'
+import { legivel } from '../trabalhador/leitor.ts'
 
 const Motivo = z.string().trim().min(3).max(280)
 const Nome = z.string().trim().min(1).max(200)
@@ -69,13 +70,14 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
   const anterior = e.versao_de ? c.documento(e.versao_de) : null
   if (anterior && (anterior.cliente_id ?? null) !== (envio.cliente_id ?? null)) throw erro('REGRA_DE_NEGOCIO', 'A versão nova precisa ser do mesmo cliente.')
   if (anterior?.arquivado_em) throw erro('REGRA_DE_NEGOCIO', 'Esse documento já foi arquivado ou substituído.')
+  if (anterior) semVersaoNova(anterior)
   if (e.tarefa_id) {
     const t = obter('tarefa', e.tarefa_id)
     if (!t || (t.cliente_id ?? null) !== (envio.cliente_id ?? null)) throw naoEncontrei('essa tarefa')
   }
   const quando = agora()
   const nome = nomeSeguro(e.nome_arquivo ?? envio.nome_arquivo)
-  // A versão nova tira a anterior da lista e entra no lugar dela, à vista de quem a via.
+  // A versão nova tira a anterior da lista e entra no lugar dela, à vista de quem a via, depois de lida (`versaoAssume`).
   if (anterior && automatico) throw soPessoa('Trocar um documento por uma versão nova')
   if (anterior && e.tipo) conferirTroca(c, anterior, e.tipo, envio.cliente_id ?? null)
   // A versão nova nasce onde a anterior estava, e escondida se ela estava: trocar o arquivo não mostra nada.
@@ -84,7 +86,11 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
   const heranca = anteriorArq ? { visibilidade_motivo: anteriorArq.visibilidade_motivo ?? null, visibilidade_por: anteriorArq.visibilidade_por ?? null, ...(anteriorArq.conferencia && anteriorArq.conferencia !== 'conflito' ? { conferencia: anteriorArq.conferencia, conferencia_detalhe: semIdentificacao(anteriorArq.conferencia_detalhe) } : {}), dono_confirmado: anteriorArq.dono_confirmado } : {}
   const tipo = e.tipo ?? (anterior?.tipo as TipoDocumento | undefined) ?? tipoPeloNome(nome)
   // O nome diz holerite e quem registrou disse outra coisa: já nasce fechado, sem esperar a leitura.
-  const pessoalPeloNome = !regraDoDocumento({ tipo }) && tipoPeloNome(nome) === 'holerite' ? 'holerite' : null
+  // No formato que o leitor não lê, o nome é a única testemunha: qualquer sinal de pessoal fecha.
+  const leGente = legivel(envio.tipo_conteudo)
+  const pessoalPeloNome = regraDoDocumento({ tipo }) ? null : leGente ? (tipoPeloNome(nome) === 'holerite' ? 'holerite' : null) : pessoalNoNome(nome)
+  // Ele só vale pelo tipo dito se quem disse foi uma pessoa da equipe, que abriu o arquivo. De integrante, automação, captura ou cliente, espera uma.
+  const leitura = leGente ? 'pendente' : !automatico && !c.cliente && e.tipo ? 'sem_leitor' : 'a_confirmar'
   const origem = c.cliente ? 'upload_cliente_app' : envio.dispositivo_id ? 'captura_governo' : e.mensagem_id ? 'conversa' : c.ctx.ator.tipo === 'pessoa' ? 'upload_equipe' : 'gerado_plataforma'
   const pasta = normalizarPasta(c.cliente ? PASTA_RECEBIDOS : (e.pasta ?? anteriorArq?.pasta ?? pastaDoTipo(tipo)))
   const v = posicaoAtual({ cliente_id: envio.cliente_id ?? null, tipo, origem, pasta, estado: 'aguardando_conferencia' })
@@ -102,9 +108,10 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
     // A versão nova de um anexo continua sendo daquela mensagem.
     mensagem_id: e.mensagem_id ?? anterior?.mensagem_id ?? null,
     // `leitura`: até o leitor ler, só a equipe e quem enviou veem (`naoLido`).
-    extras: { area: v.area, pasta, leitura: 'pendente', ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(!e.tipo && anterior?.extras?.tipo_sugerido ? { tipo_sugerido: anterior.extras.tipo_sugerido, triar: true } : pessoalPeloNome ? { tipo_sugerido: pessoalPeloNome, triar: true } : {}), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}), ...(e.origem_portal ? { portal: e.origem_portal } : {}) },
+    extras: { area: v.area, pasta, leitura, ...(leitura === 'a_confirmar' ? { triar: true } : {}), ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(!e.tipo && anterior?.extras?.tipo_sugerido ? { tipo_sugerido: anterior.extras.tipo_sugerido, triar: true } : pessoalPeloNome ? { tipo_sugerido: pessoalPeloNome, triar: true } : {}), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}), ...(e.origem_portal ? { portal: e.origem_portal } : {}) },
   } as unknown as Linha
   gravar(tx, 'documento', doc)
+  if (anterior) gravar(tx, 'documento', { ...anterior, extras: { ...anterior.extras, versao_nova: id }, atualizado_em: quando })
   gravar(tx, 'documento_arquivo', {
     ...comum, cliente_id: envio.cliente_id ?? null, pasta, pasta_fixada: (Boolean(e.pasta) || anteriorArq?.pasta_fixada === true) && !c.cliente, chave_processamento: envio.chave, processamento_expira_em: new Date(Date.now() + 72 * HORA).toISOString(), gravacao: 'pendente',
     ...heranca, visibilidade_forcada: forcada,
@@ -112,6 +119,23 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
   gravar(tx, 'envio_arquivo', { ...envio, documento_id: id, chave: '', automatico })
   pedirConferencia(doc.escritorio_id, id)
   return doc
+}
+
+/** Enquanto a versão nova espera a leitura, quem manda é ela: mexer na anterior se perderia na troca. */
+function semVersaoNova(d: Linha) {
+  if (d.extras?.versao_nova) throw erro('REGRA_DE_NEGOCIO', 'Este documento tem uma versão nova esperando a leitura. Mude ou arquive a versão nova.')
+}
+/** Depois de mudar a versão nova: a anterior sai, se ela já assumiu, ou volta a ser a única, se ela foi arquivada. */
+function trocarAnterior(tx: Transacao, nova: Linha) {
+  let de: string | null = nova.versao_de ?? null
+  while (de) {
+    const a = obter('documento', de)
+    if (!a || a.arquivado_em) return
+    if (nova.arquivado_em) return void gravar(tx, 'documento', { ...a, extras: { ...a.extras, versao_nova: undefined }, atualizado_em: agora() })
+    if (!versaoAssume(nova, a)) return
+    gravar(tx, 'documento', { ...a, arquivado_em: agora(), visivel_ao_cliente: false, extras: substituida(a.extras, nova.id), atualizado_em: agora() })
+    de = a.versao_de ?? null
+  }
 }
 
 const doArquivo = (id: string): Linha => {
@@ -126,6 +150,7 @@ const doArquivo = (id: string): Linha => {
  * sugestão (`sugerir`), e o executor recusa a que passar por aqui.
  */
 function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: string | null; tipo?: string; pasta?: string; forcada?: boolean | null; competencia?: string | null; extras?: Record<string, unknown>; arquivo?: Record<string, unknown> }) {
+  semVersaoNova(doc)
   const cliente_id = m.cliente_id !== undefined ? m.cliente_id : (doc.cliente_id ?? null)
   const tipo = m.tipo ?? doc.tipo
   const pasta = normalizarPasta(m.pasta ?? arq.pasta)
@@ -141,6 +166,7 @@ function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: s
   if (novo.metadados?.do_escritorio !== undefined && !podeSerDoEscritorio(novo, fisica)) novo.metadados = { ...novo.metadados, do_escritorio: undefined }
   gravar(tx, 'documento', novo)
   gravar(tx, 'documento_arquivo', { ...arq, cliente_id, pasta, visibilidade_forcada: forcada, ...m.arquivo })
+  trocarAnterior(tx, novo)
   return { documento_id: doc.id, visivel_ao_cliente: novo.visivel_ao_cliente, mudou_visibilidade: novo.visivel_ao_cliente !== doc.visivel_ao_cliente, area: v.area, pasta, ...(naoLido(novo) ? { nao_lido: true } : {}) }
 }
 
@@ -281,8 +307,8 @@ const estadoAtual = (d: Linha, arq: Linha): EstadoDaPosicao => ({ cliente_id: d.
 const CONFIRMADO = { dono_confirmado: true }
 /** O que uma pessoa decidiu apaga a sugestão. */
 const SEM_TIPO_SUGERIDO = { triar: false, tipo_sugerido: null }
-/** O tipo que uma pessoa disse. No arquivo que o leitor não conseguiu ler, é ela quem leu. Se tirou o documento de pessoal, o que o leitor achar no mesmo arquivo não o fecha de novo. */
-const tipoDito = (d: Linha, tipo: string, c: ChamadaEscrita) => ({ ...SEM_TIPO_SUGERIDO, ...(d.extras?.leitura === 'falhou' ? { leitura: 'conferida' } : {}), ...(regraDoDocumento(d) && !regraDoDocumento({ tipo }) ? { nao_e_pessoal: c.quem } : {}) })
+/** O tipo que uma pessoa disse. No arquivo que o leitor não leu, é ela quem leu. Se tirou o documento de pessoal, o que o leitor achar no mesmo arquivo não o fecha de novo. */
+const tipoDito = (d: Linha, tipo: string, c: ChamadaEscrita) => ({ ...SEM_TIPO_SUGERIDO, ...(naoLido(d) && d.extras?.leitura !== 'pendente' ? { leitura: 'conferida' } : {}), ...(regraDoDocumento(d) && !regraDoDocumento({ tipo }) ? { nao_e_pessoal: c.quem } : {}) })
 /** Sai a chave: `null` nela é a sugestão de deixar o documento sem cliente. */
 const semClienteSugerido = (d: Linha) => ({ cliente_sugerido: undefined, sugestao_motivo: undefined, triar: Boolean(d.extras?.tipo_sugerido) })
 
@@ -389,8 +415,11 @@ definirEscrita({
     const d = c.documento(e.documento_id)
     if (d.arquivado_em) return { documento_id: d.id, arquivado: true }
     if (porAutomacao(c.ctx)) throw soPessoa('Arquivar um documento, que o tira da vista de todos,')
+    semVersaoNova(d)
     return bancoAtual().transacao((tx) => {
-      gravar(tx, 'documento', { ...d, arquivado_em: agora(), visivel_ao_cliente: false, atualizado_em: agora() })
+      const fora = { ...d, arquivado_em: agora(), visivel_ao_cliente: false, atualizado_em: agora() }
+      gravar(tx, 'documento', fora)
+      trocarAnterior(tx, fora)
       c.evento(tx, { texto: `arquivou ${nomeNaTrilha(d)}: ${e.motivo}`, doc: d.id, cliente_id: d.cliente_id, resumo: { motivo: e.motivo } })
       return { documento_id: d.id, arquivado: true }
     })
@@ -508,7 +537,7 @@ definirEscrita({
 /** Nada sai para o cliente ou para fora antes de lido, nem o que a própria pessoa enviou. */
 function exigirLido(ds: Linha[]) {
   if (ds.some((d) => d.extras?.leitura === 'pendente')) throw erro('REGRA_DE_NEGOCIO', 'O documento ainda não foi lido. Tente em instantes.')
-  if (ds.some(naoLido)) throw erro('REGRA_DE_NEGOCIO', 'O arquivo não pôde ser lido. Alguém do escritório precisa abrir e dizer o tipo dele antes.')
+  if (ds.some(naoLido)) throw erro('REGRA_DE_NEGOCIO', 'O leitor não leu esse arquivo. Alguém do escritório precisa abrir e dizer o tipo dele antes.')
 }
 
 export function gravarEntrega(tx: Transacao, c: ChamadaEscrita, d: Linha, acao: string, o: { pessoa_id?: string | null; extras?: Record<string, unknown>; id?: string } = {}): string {

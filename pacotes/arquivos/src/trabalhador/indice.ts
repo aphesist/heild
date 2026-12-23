@@ -1,13 +1,13 @@
-import { novoIdPadrao, nomeNaTrilha, setorDoDocumento } from '@heild/dominio'
+import { novoIdPadrao, nomeNaTrilha, regraDoDocumento, setorDoDocumento } from '@heild/dominio'
 import type { Tx } from '@heild/processos'
 import { semIdentificacao, suspeitaDePessoal } from '../acesso.ts'
 import type { Base } from '../ambiente.ts'
 import { ErroConector, ItemOrigemEsquema, LIMITES_CONECTOR, type ItemOrigem, type MudancaOrigem } from '../armazenamento/contrato.ts'
 import { FILAS_ARQUIVOS as F, type JobRaiz } from '../filas.ts'
 import { idDaPastaCliente } from '../ferramentas/armazenamento.ts'
-import { chaveDoDocumento, competenciaDaTela, lerCaminho, naPastaDoEscritorio, TAMANHO_MAXIMO, tipoPelaExtensao, tipoPeloNome, type Marca } from '../regras.ts'
+import { chaveDoDocumento, competenciaDaTela, lerCaminho, naPastaDoEscritorio, pessoalNoNome, TAMANHO_MAXIMO, tipoPelaExtensao, tipoPeloNome, type Marca } from '../regras.ts'
 import { carregarMarcas, comPrazo, conectorDaRaiz, em, jsonOuNulo, pedir, posicao, sistema, type L } from './comum.ts'
-import { substituirAnterior } from './documentos.ts'
+import { trocarAnterior } from './documentos.ts'
 import { legivel } from './leitor.ts'
 
 /**
@@ -17,7 +17,7 @@ import { legivel } from './leitor.ts'
  *   - arquivo novo → documento; o cliente vem da pasta do primeiro nível (CNPJ no nome, decisão do
  *     raio-X ou nome igual); sem dono claro, fica em conferência e o cliente não vê. Achado pelo CNPJ
  *     ou pelo nome é palpite: o cliente só vê depois de uma pessoa confirmar a pasta no raio-X;
- *   - mesmo `id_externo` com outro conteúdo → versão nova, e a anterior sai da lista;
+ *   - mesmo `id_externo` com outro conteúdo → versão nova, e a anterior sai da lista quando a nova é lida;
  *   - mudou de lugar → acompanha; se a pasta agora é de outro cliente, vai para conferência;
  *   - sumiu → fica no índice, marcado "sem os bytes" desde quando.
  */
@@ -136,6 +136,7 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
     if ((semDono || palpite) && 'ignorar' in dono) {
       await tx`update documento set arquivado_em = now(), visivel_ao_cliente = false where id = ${doc.id}`
       await tx`update documento_arquivo set conferencia = null, conferencia_detalhe = null where id = ${doc.id}`
+      await trocarAnterior(tx, String(doc.id))
       continue
     }
     if (semDono && 'claro' in dono) {
@@ -146,7 +147,7 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
         a.dono_confirmado = dono.confirmado
         const processa = raiz.processar && i.tamanho > 0 && i.tamanho <= TAMANHO_MAXIMO && legivel(doc.mime)
         await tx`update documento_arquivo set leitura_estado = ${processa ? 'pendente' : 'sem_leitor'} where id = ${doc.id}`
-        if (processa) await tx`update documento set extras = coalesce(extras, '{}'::jsonb) || '{"leitura": "pendente"}' where id = ${doc.id}`
+        await tx`update documento set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ leitura: processa ? 'pendente' : 'a_confirmar' })} where id = ${doc.id} and coalesce(extras->>'leitura', '') not in ('conferida', 'sem_leitor')`
         if (processa && !mudouConteudo) ler.push(String(doc.id))
       }
     }
@@ -160,16 +161,17 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
     if (novoDono) r.em_conferencia++
     if (mudouLugar) r.movidos++
     if (mudouConteudo) {
-      // Versão nova: o documento antigo fica (com as entregas e o hash dele) e sai da lista.
+      // Versão nova: o documento antigo fica (com as entregas e o hash dele) e sai da lista quando ela é lida.
       const n = montar(escritorio_id, raiz, i, lido, { cliente_id: doc.cliente_id ?? null, claro: true, confirmado: a.dono_confirmado }, marcas)
       Object.assign(n.doc, { tipo: doc.tipo, competencia: doc.competencia, versao: Number(doc.versao) + 1, versao_de: doc.id, tarefa_id: doc.tarefa_id, mensagem_id: doc.mensagem_id ?? null, cliente_id: doc.cliente_id ?? null })
       Object.assign(n.arq, { cliente_id: doc.cliente_id ?? null, pasta: arq.pasta, pasta_fixada: arq.pasta_fixada, visibilidade_forcada: a.visibilidade_forcada, visibilidade_motivo: a.visibilidade_motivo, visibilidade_por: a.visibilidade_por, conferencia: arq.conferencia, conferencia_detalhe: semIdentificacao(arq.conferencia_detalhe), dono_confirmado: a.dono_confirmado })
       const p = posicao(n.doc, n.arq, marcas)
       n.doc.visivel_ao_cliente = p.visivel
-      n.doc.extras = { area: p.area, pasta: arq.pasta, ...(n.arq.leitura_estado === 'pendente' ? { leitura: 'pendente' } : {}), tipo_deduzido: doc.extras?.tipo_deduzido === true, ...(suspeitaDePessoal(doc) ? { tipo_sugerido: suspeitaDePessoal(doc), triar: true } : {}) }
+      n.doc.extras = { area: p.area, pasta: arq.pasta, leitura: n.doc.extras.leitura, ...(n.doc.extras.triar ? { triar: true } : {}), tipo_deduzido: doc.extras?.tipo_deduzido === true, ...((suspeitaDePessoal(doc) ?? n.doc.extras.tipo_sugerido) ? { tipo_sugerido: suspeitaDePessoal(doc) ?? n.doc.extras.tipo_sugerido, triar: true } : {}) }
       await tx`update documento_arquivo set id_externo = null, bytes_ausentes_desde = ${a.bytes_ausentes_desde ?? new Date().toISOString()} where id = ${doc.id}`
+      await tx`update documento set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ versao_nova: n.doc.id })} where id = ${doc.id}`
       await inserir(tx, [n.doc], [n.arq])
-      await substituirAnterior(tx, n.doc)
+      await trocarAnterior(tx, String(n.doc.id))
       if (n.arq.leitura_estado === 'pendente') ler.push(n.doc.id)
       r.versoes++
       await b.eventos.gravar(tx, ctx, { setor: setorDoDocumento(doc), nome: 'documento.versao', ferramenta: 'armazenamento.varrer', nivel: 'executar', resultado: 'ok', texto: `Achou uma versão nova de ${nomeNaTrilha(doc)}`, cliente_id: doc.cliente_id, resultado_ref: n.doc.id, argumentos_resumo: { versao_de: doc.id, versao: n.doc.versao } })
@@ -181,6 +183,7 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
     await tx`update documento_arquivo set id_externo = ${i.id_externo}, caminho_origem = ${i.caminho}, versao_externa = ${i.versao_externa}, modificado_em = ${i.modificado_em}, bytes_ausentes_desde = null, pasta = ${arq.pasta}, pasta_fixada = ${arq.pasta_fixada}, dono_confirmado = ${a.dono_confirmado}, sha256_origem = ${i.sha256},
       conferencia = ${arq.conferencia ?? null}, conferencia_detalhe = ${jsonOuNulo(tx, arq.conferencia_detalhe)} where id = ${doc.id}`
     await tx`update documento set nome_arquivo = ${mudouLugar ? lido.nome : doc.nome_arquivo}, caminho = ${i.caminho}, visivel_ao_cliente = ${p.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta: arq.pasta })} where id = ${doc.id}`
+    if (doc.versao_de) await trocarAnterior(tx, String(doc.id))
     if (novoDono) await b.eventos.gravar(tx, ctx, { setor: setorDoDocumento(doc), nome: 'documento.cliente_mudou', ferramenta: 'armazenamento.varrer', nivel: 'executar', resultado: 'ok', texto: `${nomeNaTrilha(doc)} foi para a pasta de outro cliente: precisa de conferência`, cliente_id: doc.cliente_id, resultado_ref: doc.id })
   }
   await inserir(tx, novos, novosArquivos)
@@ -201,7 +204,9 @@ function montar(escritorio_id: string, raiz: L, i: ItemOrigem, lido: ReturnType<
     raiz_id: raiz.id, id_externo: i.id_externo, caminho_origem: i.caminho, versao_externa: i.versao_externa, sha256_origem: i.sha256, modificado_em: i.modificado_em, leitura_estado: processa ? 'pendente' : 'sem_leitor',
   }
   const p = posicao(doc, arq, marcas)
-  Object.assign(doc, { visivel_ao_cliente: p.visivel, extras: { area: p.area, pasta: lido.pasta, tipo_deduzido: true, ...(processa ? { leitura: 'pendente' } : {}) } })
+  // O que não vai ao leitor espera uma pessoa dizer o tipo, e o nome é a única testemunha de que é de pessoal.
+  const suspeita = processa || regraDoDocumento({ tipo }) ? null : pessoalNoNome(lido.nome)
+  Object.assign(doc, { visivel_ao_cliente: p.visivel, extras: { area: p.area, pasta: lido.pasta, tipo_deduzido: true, leitura: processa ? 'pendente' : 'a_confirmar', ...(!processa && p.visivel ? { triar: true } : {}), ...(suspeita ? { tipo_sugerido: suspeita, triar: true } : {}) } })
   return { doc, arq }
 }
 

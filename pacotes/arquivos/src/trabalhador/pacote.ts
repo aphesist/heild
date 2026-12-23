@@ -1,3 +1,4 @@
+import { NAO_LIDO } from '@heild/dominio'
 import type { Base } from '../ambiente.ts'
 import type { JobPacote } from '../filas.ts'
 import { chaveDoObjeto, exigirChaveDoEscritorio } from '../objetos/contrato.ts'
@@ -18,7 +19,7 @@ export async function montarPacote(b: Base, j: JobPacote) {
   let total = 0
   let erro: string | null = null
   for (const id of p.documento_ids as string[]) {
-    const x = await em(b, j.escritorio_id, async (tx) => (await tx`select d.id, d.nome_arquivo, d.tipo, d.competencia, d.criado_em, a.* from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.id = ${id} and d.cliente_id = ${p.cliente_id} and d.arquivado_em is null and d.visivel_ao_cliente and coalesce(d.extras->>'leitura', '') not in ('pendente', 'falhou')`)[0] as L | undefined)
+    const x = await em(b, j.escritorio_id, async (tx) => (await tx`select d.id, d.nome_arquivo, d.tipo, d.competencia, d.criado_em, a.* from documento d join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.id = ${id} and d.cliente_id = ${p.cliente_id} and d.arquivado_em is null and d.visivel_ao_cliente and not (coalesce(d.extras->>'leitura', '') = any(${[...NAO_LIDO]}))`)[0] as L | undefined)
     if (!x) continue
     const chave = copiaValida(x) ?? (await buscarOrigem(b, { escritorio_id: j.escritorio_id, documento_id: id, para: 'pacote' }))
     if (chave) exigirChaveDoEscritorio(chave, j.escritorio_id)

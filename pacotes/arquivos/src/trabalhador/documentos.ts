@@ -10,14 +10,23 @@ import { caminhoNaArvore, competenciaDaTela, competenciaIso, conteudoConfere, ES
 import { anexoSemProva, naTrilha, RECUSA_SEM_PROVA } from '../remetente.ts'
 import { carregarDocumento, carregarMarcas, comPrazo, conectorDaRaiz, em, HORA, jsonOuNulo, notificar, pedir, posicao, PRAZO, sistema, VALIDADE, type L } from './comum.ts'
 import { legivel, LeitorForaDoAr, LeitorOcupado, LeituraFalhou, limparCaracteres, type Lido } from './leitor.ts'
+import { substituida, versaoAssume } from '../nucleo.ts'
 
 export const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
 const depoisDe = (ms: number) => new Date(Date.now() + ms).toISOString()
 
-/** Conta como o documento atual: troca o anterior e tira as cópias dele. */
-export async function substituirAnterior(tx: Tx, doc: L) {
-  if (!doc.versao_de) return
-  await tx`update documento set arquivado_em = now(), visivel_ao_cliente = false, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ substituido_por: doc.id })} where id = ${doc.versao_de} and arquivado_em is null`
+/** Troca a anterior quando a versão nova assume (`versaoAssume`). A nova que caiu antes disso devolve o lugar. */
+export async function trocarAnterior(tx: Tx, id: string) {
+  const [nova] = await tx`select * from documento where id = ${id}`
+  let de = nova?.versao_de
+  while (de) {
+    const [a] = await tx`select * from documento where id = ${de} for update`
+    if (!a || a.arquivado_em) return
+    if (nova!.arquivado_em && !nova!.extras?.substituido_por) return void (await tx`update documento set extras = extras - 'versao_nova' where id = ${a.id}`)
+    if (!nova!.arquivado_em && !versaoAssume(nova!, a)) return
+    await tx`update documento set arquivado_em = now(), visivel_ao_cliente = false, extras = ${tx.json(substituida(a.extras, nova!.extras?.substituido_por ?? id))} where id = ${a.id}`
+    de = a.versao_de
+  }
 }
 
 /* ---------- 1. Conferir o que subiu ---------- */
@@ -54,6 +63,7 @@ export async function conferir(b: Base, j: JobDocumento) {
       await tx`update documento_arquivo set estado = 'recusado', motivo_recusa = ${motivo}, gravacao = 'nao_pedida', leitura_estado = 'sem_leitor', processamento_expira_em = now() where id = ${doc.id}`
       await tx`update documento set hash_sha256 = 'recusado', visivel_ao_cliente = false, arquivado_em = now(), extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ recusado: motivo })} where id = ${doc.id}`
       await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.recusado', ferramenta: 'documento.registrar', texto: `Recusou ${nomeNaTrilha(doc)}: ${motivo}`, argumentos_resumo: { motivo, ...email } })
+      await trocarAnterior(tx, String(doc.id))
       return
     }
     // Mostrar ao cliente é de uma pessoa: o que um integrante registra numa pasta que ele vê fica escondido
@@ -70,7 +80,7 @@ export async function conferir(b: Base, j: JobDocumento) {
     if (segurar) await tx`update documento_arquivo set visibilidade_forcada = false, visibilidade_motivo = ${captura ? ESPERA_CAPTURA : ESPERA_PESSOA}, visibilidade_por = 'sistema' where id = ${doc.id}`
     if (captura) await tx`update documento_arquivo set conferencia = 'captura', conferencia_detalhe = ${tx.json({ cliente_sugerido: doc.cliente_id, portal: doc.extras?.portal ?? null, ...(arq.conferencia_detalhe?.identificacao ? { identificacao: arq.conferencia_detalhe.identificacao } : {}) })} where id = ${doc.id}`
     await tx`update documento set hash_sha256 = ${hash!}, visivel_ao_cliente = ${p.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, ...(igual ? { igual_a: igual.id } : {}) })} where id = ${doc.id}`
-    await substituirAnterior(tx, doc)
+    await trocarAnterior(tx, String(doc.id))
     await b.eventos.gravar(tx, sistema(j.escritorio_id), { ...base, nome: 'documento.conferido', ferramenta: 'documento.registrar', texto: `Conferiu ${nomeNaTrilha(doc)}${suspeita ? `: ${naTrilha(suspeita)}` : ''}`, argumentos_resumo: { hash, visivel_ao_cliente: p.visivel, igual_a: igual?.id ?? null, ...email } })
     await pedir(b, tx, F.ler, j, { singleton: doc.id, prioridade: 20 })
     await pedir(b, tx, F.gravarOrigem, j, { singleton: doc.id, prioridade: 20 })
@@ -103,8 +113,9 @@ export async function ler(b: Base, j: JobDocumento) {
   if (!legivel(doc.mime) || Number(doc.tamanho_bytes) > TAMANHO_MAXIMO) {
     await em(b, j.escritorio_id, async (tx) => {
       await tx`update documento_arquivo set leitura_estado = 'sem_leitor', texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(doc.nome_arquivo)}), 'A') where id = ${doc.id}`
-      // O leitor não lê este formato e nunca vai ler: vale o tipo que disseram.
-      await tx`update documento set extras = coalesce(extras, '{}'::jsonb) || '{"leitura": "sem_leitor"}' where id = ${doc.id}`
+      // O leitor não lê este formato e nunca vai ler: ou uma pessoa da equipe já disse o tipo (`documento.registrar`), ou espera uma.
+      await tx`update documento set extras = coalesce(extras, '{}'::jsonb) || '{"leitura": "a_confirmar", "triar": true}' where id = ${doc.id} and extras->>'leitura' = 'pendente'`
+      await trocarAnterior(tx, String(doc.id))
     })
     return
   }
@@ -181,14 +192,16 @@ export async function ler(b: Base, j: JobDocumento) {
     // O leitor só preenche o que ninguém disse: tipo "outro" ou deduzido do nome, e competência vazia.
     // Folha e holerite têm acesso mais restrito: o que o nome disse ser um deles não afrouxa pela leitura.
     const deduzido = r.doc.tipo === 'outro' || (r.doc.extras?.tipo_deduzido === true && r.doc.tipo !== 'holerite' && r.doc.tipo !== 'folha')
-    const lidoComo = l?.tipo && deduzido && l.confianca >= 0.8 ? l.tipo : r.doc.tipo
+    // Na versão nova, o de pessoal fica como suspeita, e não como tipo: a anterior só sai quando o DP disser.
+    const soSuspeita = Boolean(r.doc.versao_de) && regraDoDocumento({ tipo: l?.tipo }) && !regraDoDocumento(r.doc)
+    const lidoComo = l?.tipo && deduzido && l.confianca >= 0.8 && !soSuspeita ? l.tipo : r.doc.tipo
     // No documento que o cliente já vê, o tipo que mudaria a área (que logins veem) espera uma pessoa, a não
     // ser o de pessoal, que fecha o acesso.
     const outraArea = Boolean(r.doc.visivel_ao_cliente) && lidoComo !== r.doc.tipo && !regraDoDocumento({ tipo: lidoComo }) && posicao({ ...r.doc, tipo: lidoComo }, r.arq, await carregarMarcas(tx, [{ pasta: r.arq.pasta, cliente_id: r.doc.cliente_id }])).area !== (r.doc.extras?.area ?? null)
     const tipo = outraArea ? r.doc.tipo : lidoComo
     const competencia = r.doc.competencia ?? (l && l.confianca >= 0.8 ? competenciaDaTela(competenciaIso(l.campos.competencia)) : null)
     // Gravado ou não: a ordem em que a leitura e a gravação terminam não muda o que se sugere.
-    const sugerida = tipo !== r.doc.tipo && !r.arq.pasta_fixada && r.doc.origem !== 'nuvem_escritorio' && r.doc.origem !== 'upload_cliente_app' ? pastaDoTipo(tipo) : r.arq.pasta
+    const sugerida = tipo !== r.doc.tipo && !r.doc.versao_de && !r.arq.pasta_fixada && r.doc.origem !== 'nuvem_escritorio' && r.doc.origem !== 'upload_cliente_app' ? pastaDoTipo(tipo) : r.arq.pasta
     const marcas = await carregarMarcas(tx, [{ pasta: sugerida, cliente_id: r.doc.cliente_id }, { pasta: r.arq.pasta, cliente_id: r.doc.cliente_id }])
     // A leitura nunca mostra ao cliente o que ele não via: a pasta visível fica como sugestão, e uma
     // pessoa confirma (`documento.classificar` ou `documento.mover`).
@@ -219,6 +232,7 @@ export async function ler(b: Base, j: JobDocumento) {
     if (confirmada) await tx`update documento_arquivo set conferencia = null, conferencia_detalhe = null, visibilidade_forcada = null, visibilidade_motivo = null, visibilidade_por = null where id = ${doc.id}`
     await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${visivel}, metadados = (coalesce(metadados, '{}'::jsonb) - ${setor ? 'texto_extraido' : ''}::text) || ${tx.json((campos ?? {}) as never)},
       extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: indisponivel ? 'pendente' : falha ? 'falhou' : 'lida', ...(falha && !indisponivel && visivel ? { triar: true } : {}), ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : outraArea ? { tipo_sugerido: lidoComo, triar: true } : {}) })} where id = ${doc.id}`
+    await trocarAnterior(tx, String(doc.id))
     await b.eventos.gravar(tx, sistema(j.escritorio_id), {
       setor, nome: 'documento.registrar_leitura', ferramenta: 'documento.registrar_leitura', nivel: 'executar', resultado: 'ok', texto: falha ? `Não conseguiu ler ${nomeNaTrilha({ ...doc, tipo })}: ${falha}` : `Leu ${nomeNaTrilha({ ...doc, tipo })}`, cliente_id: doc.cliente_id, resultado_ref: doc.id,
       argumentos_resumo: { ...(deOutro ? { cnpj_de_outro: deOutro } : {}), ...(confirmada ? { captura: 'o CNPJ do portal é o do cliente', visivel_ao_cliente: visivel } : {}), origem_texto: l?.origem_texto ?? null, tipo, competencia, confianca: l?.confianca ?? null, lancamentos: l?.extrato?.lancamentos.length ?? 0, a_conferir: l?.extrato?.lancamentos.filter((y) => y.conferir).length ?? 0, linhas_descartadas: l?.extrato?.descartadas.reduce((s, y) => s + y.linhas, 0) ?? 0 },
@@ -311,6 +325,7 @@ export async function gravarOrigem(b: Base, j: JobDocumento) {
       // Se a varredura criou outra entrada para este mesmo arquivo, ela sai: a de verdade é esta.
       const outras = await tx`update documento_arquivo set id_externo = null, raiz_id = null, leitura_estado = 'sem_leitor' where raiz_id = ${x.raiz_id} and id_externo = ${g.item.id_externo} and id <> ${x.doc.id} and gravacao = 'nao_pedida' returning id`
       if (outras.length) await tx`update documento set arquivado_em = now(), visivel_ao_cliente = false, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ substituido_por: x.doc.id })} where id = any(${outras.map((o) => String(o.id))})`
+      for (const o of outras) await trocarAnterior(tx, String(o.id))
       const [jaTem] = await tx`select id from documento_arquivo where raiz_id = ${x.raiz_id} and id_externo = ${g.item.id_externo} and id <> ${x.doc.id}`
       const conflito = g.situacao === 'com_sufixo'
       await tx`update documento_arquivo set gravacao = 'gravado', gravacao_erro = null, gravacao_falhou_em = null, id_externo = ${jaTem ? null : g.item.id_externo}, caminho_origem = ${g.item.caminho}, versao_externa = ${g.item.versao_externa}, modificado_em = ${g.item.modificado_em},
@@ -412,7 +427,7 @@ export async function recalcular(b: Base, j: JobRecalcular): Promise<number> {
       const ids = (await tx`select d.id from documento d where d.id > ${depois} and d.cliente_id is not null and d.arquivado_em is null ${j.cliente_id ? tx`and d.cliente_id = ${j.cliente_id}` : tx``}
         and exists (select 1 from documento_arquivo a where a.escritorio_id = d.escritorio_id and a.id = d.id) order by d.id limit 500 for update of d`).map((l) => String(l.id))
       if (!ids.length) return 0
-      const ls = await tx`select a.id, a.pasta, a.estado, a.conferencia, a.dono_confirmado, a.visibilidade_forcada, d.cliente_id, d.tipo, d.origem, d.arquivado_em, d.visivel_ao_cliente, d.extras from documento_arquivo a join documento d on d.escritorio_id = a.escritorio_id and d.id = a.id
+      const ls = await tx`select a.id, a.pasta, a.estado, a.conferencia, a.dono_confirmado, a.visibilidade_forcada, d.cliente_id, d.tipo, d.origem, d.arquivado_em, d.visivel_ao_cliente, d.versao_de, d.extras from documento_arquivo a join documento d on d.escritorio_id = a.escritorio_id and d.id = a.id
         where a.id = any(${ids}) and d.cliente_id is not null and d.arquivado_em is null`
       const marcas = await carregarMarcas(tx, ls.map((l) => ({ pasta: l.pasta, cliente_id: l.cliente_id })))
       const grupos = new Map<string, { ids: string[]; visivel: boolean; area: string }>()
@@ -428,6 +443,7 @@ export async function recalcular(b: Base, j: JobRecalcular): Promise<number> {
         await tx`update documento set visivel_ao_cliente = ${g.visivel}, extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: g.area })} where id = any(${g.ids})`
         mudados += g.ids.length
       }
+      for (const l of ls) if (l.versao_de) await trocarAnterior(tx, String(l.id))
       depois = ids.at(-1)!
       return ids.length
     })

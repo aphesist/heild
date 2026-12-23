@@ -18,7 +18,7 @@ import { ESPERA_DONO } from './regras.ts'
 type L = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const NO_DOCUMENTO = ['tipo', 'cliente_id', 'origem', 'visivel_ao_cliente', 'versao', 'versao_de', 'mensagem_id', 'arquivado_em', 'backend_id'] as const
-const NOS_EXTRAS = ['area', 'enviado_por_login', 'nao_e_pessoal', 'leitura'] as const
+const NOS_EXTRAS = ['area', 'enviado_por_login', 'nao_e_pessoal', 'leitura', 'versao_nova'] as const
 const NO_ARQUIVO = ['cliente_id', 'pasta', 'pasta_fixada', 'visibilidade_forcada', 'visibilidade_por', 'dono_confirmado', 'estado', 'suspeita_mensagem_id'] as const
 
 const igual = (a: unknown, b: unknown) => canonizar(a ?? null) === canonizar(b ?? null)

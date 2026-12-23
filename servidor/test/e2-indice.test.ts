@@ -2,6 +2,7 @@ import { copyFile, mkdir, readdir, rename, rm, symlink, writeFile } from 'node:f
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ErroConector, limpar, registrarConector, varrer, type Base, type ItemOrigem, type MudancaOrigem } from '@heild/arquivos'
+import { naoLido } from '@heild/dominio'
 import { banco } from './ajuda.ts'
 import { entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
 
@@ -107,6 +108,44 @@ describe('pasta local', () => {
     expect((await lerTool('raiox.obter', { raiz_id })).sem_cliente).toEqual([])
   })
 
+  it('na pasta que o cliente vê, a planilha espera uma pessoa, e a versão anterior fica até a nova ser lida', async () => {
+    const mes = path.join(clientes, c1, '2026', '2026-10', 'Entregáveis')
+    const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(64)])
+    await writeFile(path.join(mes, 'resumo.xlsx'), zip)
+    await writeFile(path.join(mes, 'das e salarios.xlsx'), Buffer.concat([zip, Buffer.from('b')]))
+    await copyFile(path.join(m.exemplos, 'das-10-2026.pdf'), path.join(mes, 'das trocado.pdf'))
+    await passar()
+    expect((await um('resumo.xlsx')).extras).toMatchObject({ leitura: 'a_confirmar', triar: true })
+    // O tipo saiu do nome como guia; o sinal de pessoal vale assim mesmo.
+    expect(await um('das e salarios.xlsx')).toMatchObject({ tipo: 'guia', extras: { leitura: 'a_confirmar', tipo_sugerido: 'folha', triar: true } })
+    expect(naoLido(await um('resumo.xlsx'))).toBe(true)
+    const v1 = await esperar(() => um('das trocado.pdf'), (d) => d.extras.leitura === 'lida')
+    expect(v1.visivel_ao_cliente).toBe(true)
+
+    // Sem o worker por perto: a varredura vê a versão nova, e o leitor ainda não.
+    await copyFile(path.join(m.exemplos, 'guia-digitalizada.pdf'), path.join(mes, 'das trocado.pdf'))
+    const mudo = { ...base, boss: { send: async () => null, insert: async () => null } } as unknown as Base
+    expect(await varrer(mudo, { escritorio_id: ESC, raiz_id })).toMatchObject({ versoes: 1 })
+    const deles = async () => (await linhas()).filter((d) => d.nome_arquivo === 'das trocado.pdf')
+    const [a, b] = await deles()
+    expect(a).toMatchObject({ id: v1.id, arquivado_em: null, visivel_ao_cliente: true, extras: { versao_nova: b!.id } })
+    expect(b).toMatchObject({ versao: 2, extras: { leitura: 'pendente' } })
+    // Terceira versão antes de a segunda ser lida: a que o cliente vê continua sendo a primeira.
+    await copyFile(path.join(m.exemplos, 'extrato.pdf'), path.join(mes, 'das trocado.pdf'))
+    expect(await varrer(mudo, { escritorio_id: ESC, raiz_id })).toMatchObject({ versoes: 1 })
+    expect((await deles()).map((d) => Boolean(d.arquivado_em))).toEqual([false, false, false])
+    // Tirar o arquivo da pasta do cliente é decisão: as três saem da vista dele na hora.
+    await rename(path.join(mes, 'das trocado.pdf'), path.join(clientes, c1, '2026', '2026-10', 'Interno', 'das trocado.pdf')).catch(async () => {
+      await mkdir(path.join(clientes, c1, '2026', '2026-10', 'Interno'), { recursive: true })
+      await rename(path.join(mes, 'das trocado.pdf'), path.join(clientes, c1, '2026', '2026-10', 'Interno', 'das trocado.pdf'))
+    })
+    await varrer(mudo, { escritorio_id: ESC, raiz_id })
+    expect((await deles()).map((d) => [Boolean(d.arquivado_em), d.visivel_ao_cliente])).toEqual([[true, false], [true, false], [false, false]])
+    for (const f of ['resumo.xlsx', 'das e salarios.xlsx']) await rm(path.join(mes, f))
+    await rm(path.join(clientes, c1, '2026', '2026-10', 'Interno', 'das trocado.pdf'))
+    await passar()
+  })
+
   it('mover acompanha; outro conteúdo vira versão; sumir não apaga', async () => {
     const antes = await um('arquivo.pdf')
     const de = path.join(clientes, c1, '2026', '2026-10', 'Entregáveis', 'arquivo.pdf')
@@ -147,11 +186,13 @@ describe('pasta local', () => {
 
   it('pasta do escritório fora do ar: o índice fica e o erro aparece', async () => {
     const n = (await linhas()).length
+    const semBytes = async () => (await linhas()).filter((d) => d.arq.bytes_ausentes_desde && !d.arquivado_em).map((d) => d.id)
+    const antes = await semBytes()
     await rename(clientes, `${clientes}-fora`)
     expect(await passar()).toBeNull()
     expect((await lerTool('armazenamento.obter', {})).conexoes[0].ultimo_erro).toBe('ORIGEM_INDISPONIVEL')
     expect(await linhas()).toHaveLength(n)
-    expect((await linhas()).filter((d) => d.arq.bytes_ausentes_desde && !d.arquivado_em)).toHaveLength(1)
+    expect(await semBytes()).toEqual(antes)
     await rename(`${clientes}-fora`, clientes)
     await passar()
     expect((await lerTool('armazenamento.obter', {})).conexoes[0].ultimo_erro).toBeNull()

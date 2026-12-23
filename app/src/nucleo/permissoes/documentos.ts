@@ -32,12 +32,14 @@ export function regraDoDocumento(d: DocumentoParaLer): LeitoresDoTipo | null {
   return QUEM_LE_DOCUMENTO[String(d.tipo)] ?? QUEM_LE_DOCUMENTO[String(x.tipo_sugerido)] ?? QUEM_LE_AREA[String(x.area)] ?? null
 }
 
+/** `extras.leitura` do que ninguém leu: na fila, o que o leitor não conseguiu, e o formato que ele não lê e nenhuma pessoa confirmou. */
+export const NAO_LIDO = ['pendente', 'falhou', 'a_confirmar'] as const
 /**
- * O leitor ainda não leu o arquivo, ou não conseguiu: o tipo é só o que alguém disse. Até lá o documento
- * não aparece ao cliente, não sai por link nem por envio, e integrante não abre o conteúdo. O que o leitor
- * não conseguiu ler espera uma pessoa dizer o tipo (`documento.classificar`). Sem a marca, vale a regra do tipo.
+ * O leitor ainda não leu o arquivo, ou não vai ler: o tipo é só o que alguém disse. Até lá o documento
+ * não aparece ao cliente, não sai por link nem por envio, e integrante não abre o conteúdo. O que não será
+ * lido espera uma pessoa da equipe dizer o tipo (`documento.classificar`). Sem a marca, vale a regra do tipo.
  */
-export const naoLido = (d: DocumentoParaLer): boolean => ['pendente', 'falhou'].includes(String((d.extras as { leitura?: unknown } | null | undefined)?.leitura))
+export const naoLido = (d: DocumentoParaLer): boolean => (NAO_LIDO as readonly string[]).includes(String((d.extras as { leitura?: unknown } | null | undefined)?.leitura))
 
 /** O setor dono do documento sensível, para o evento dele não aparecer aos outros setores. */
 export const setorDoDocumento = (d: DocumentoParaLer): SetorIntegrante | null => regraDoDocumento(d)?.setor ?? null
