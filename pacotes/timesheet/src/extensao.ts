@@ -202,6 +202,29 @@ const preparadoRevogar = new WeakMap<object, { pode: boolean; ids: string[] }>()
 
 export const operacoesDaCiencia: OperacaoTimesheet[] = [
   {
+    // A ciência do Timesheet dada na tela, sem vincular aparelho (o vínculo, com o código, grava a sua).
+    nome: 'aceitar_termo',
+    preparar: async (p: Preparo) => {
+      p.bs.carregarTabela('vinculo_extensao', p.usuarioId ? ((await p.tx`select * from vinculo_extensao where usuario_id = ${p.usuarioId} for update`) as unknown as Registro[]) : [])
+    },
+    executar: (a: { termo_versao: string }) => {
+      const ctx = contextoAtual()
+      const d = autorizar(ctx, 'extensao.vincular')
+      if (!d.permitido) throw new ErroPermissao('extensao.vincular', d.motivo)
+      if (ctx.ator.tipo !== 'pessoa') throw new ErroPermissao('extensao.vincular', 'A ciência é da própria pessoa.')
+      if (a.termo_versao !== TERMO_EXTENSAO) throw new ErroRegra('O termo mudou: abra a página de novo e leia a versão atual.')
+      const u = ctx.ator.perfil.usuario_id
+      const v = repos.vinculosExtensao.listar((x) => x.usuario_id === u)[0]
+      const dados = { termo_versao: a.termo_versao, termo_aceito_em: new Date().toISOString() }
+      // No catálogo de permissões a ciência é parte do vincular (a mesma regra: só a própria pessoa).
+      const op = { ferramenta: 'extensao.vincular', texto: `${nomeDoAtor(ctx.ator)} aceitou o termo de ciência do Timesheet` }
+      // O mesmo id que a tela usa na linha provisória.
+      if (v) repos.vinculosExtensao.atualizar(v.id, dados, op)
+      else repos.vinculosExtensao.criar({ id: `ve-${u}`, usuario_id: u, ...dados, pausas: [] }, op)
+      return { termo_versao: a.termo_versao }
+    },
+  },
+  {
     nome: 'consentir_captura',
     preparar: async (p: Preparo) => {
       const a = p.argumentos[0] as { termo_versao: string; aceita: boolean }

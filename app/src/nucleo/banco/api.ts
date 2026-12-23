@@ -4,6 +4,7 @@ import { classeDaTabela } from '../permissoes/leitura'
 import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { fotografiaVazia } from './navegador'
+import { ErroRegra } from '../permissoes/autorizar'
 import { traduzirOperacao, type Traducao } from './traducao'
 import { SEM_LINHA_NO_SERVIDOR } from './traducao-timesheet'
 
@@ -69,6 +70,8 @@ interface ItemFila {
   criou?: { tabela: NomeTabela; id: Id }[]
   silenciosa?: boolean
   reler?: boolean
+  /** Instante a partir do qual não se envia mais (sinal de presença). */
+  vence?: number
 }
 
 const chaveLinha = (tabela: string, id: string) => `${tabela} ${id}`
@@ -131,7 +134,7 @@ const rotuloDe = (c: Comando) => (c.tipo === 'ferramenta' ? c.ferramenta : c.tip
 /** O que o adaptador expõe além do Adaptador (para a captura instalada pelos repositórios e para o useConsulta). */
 export interface AdaptadorApi extends Adaptador {
   nome: 'api'
-  enfileirar(escritorio: Id, comando: Comando, ator: AtorComando, toca?: string[], mais?: Pick<ItemFila, 'criou' | 'silenciosa' | 'reler'>): void
+  enfileirar(escritorio: Id, comando: Comando, ator: AtorComando, toca?: string[], mais?: Pick<ItemFila, 'criou' | 'silenciosa' | 'reler' | 'vence'>): void
   /**
    * Chama uma ferramenta e espera a resposta, como a pessoa da tela: para o que não é otimista
    * (decidir um cartão do servidor, falar com o Assistente). Recusa não é exceção: volta em
@@ -282,6 +285,11 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const fila = lerFila(escritorio)
       const item = fila[0]
       if (!item || (geracao.get(escritorio) ?? 0) !== minha) return
+      // Sinal de presença vencido chegaria com a hora da chegada, não a do trabalho: sai sem ir.
+      if (item.vence && Date.now() > item.vence) {
+        guardarFila(escritorio, fila.slice(1))
+        continue
+      }
       let r: { status: number; json: Record<string, unknown> }
       const c = item.comando
       try {
@@ -322,7 +330,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         if (pulados?.length) recusas.push(`${rotuloDe(item.comando)}: ${pulados.length} não entraram · ${String(pulados[0].motivo ?? '')}`)
         if (item.reler) aReler.add(escritorio)
       } else if (!item.silenciosa) {
-        recusas.push(`${rotuloDe(item.comando)}: ${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`)
+        // A porta genérica fechada responde em linguagem de integração: quem está na tela lê o que aconteceu.
+        // A tabela fica ao fim: é o que diz, a quem for olhar, qual gravação não tem caminho.
+        const mensagem = r.json?.codigo === 'USE_FERRAMENTA_TIPADA' ? `Esta ação ainda não vai ao servidor por aqui. Nada foi gravado. (${String(r.json.campo ?? '')})` : `${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`
+        recusas.push(`${rotuloDe(item.comando)}: ${mensagem}`)
       }
     }
   }
@@ -680,7 +691,12 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
         let traducoes: Traducao[] | null = null
         try {
           traducoes = traduzirOperacao(operacao, serializar(args), (t, id) => d.banco.obter(t, id) as Registro | undefined)
-        } catch {
+        } catch (e) {
+          // Recusa da própria tradução (ação que não tem como ir ao servidor): nada muda e a pessoa lê o porquê.
+          if (e instanceof ErroRegra) {
+            profundidade--
+            throw e
+          }
           traducoes = null
         }
         capturando = atual
@@ -703,6 +719,7 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
                 ...(t.provisorias && i === traducoes!.length - 1 && criadas.length ? { criou: criadas } : {}),
                 ...(t.silenciosa ? { silenciosa: true } : {}),
                 ...(t.reler ? { reler: true } : {}),
+                ...(t.vale_ms ? { vence: Date.now() + t.vale_ms } : {}),
               }),
             )
             if (!traducoes.length && SEM_LINHA_NO_SERVIDOR.has(operacao)) d.banco.aplicarDoServidor([], criadas)

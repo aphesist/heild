@@ -136,6 +136,10 @@ export function CapturaTempo({ conta, espera, modulo, aba, clienteId }: { conta:
             fora_da_jornada: foraDaJornada(ini, fim, cfg),
           })
           p.linhaId = s.id
+        } else if (p.linhaId && !repos.sessoes.obter(p.linhaId)) {
+          // A releitura do escritório (modo api) leva a linha que só existia na tela: conta outra, senão a presença para.
+          p.linhaId = null
+          p.inicio = p.ultima
         } else if (p.linhaId) repos.sessoes.estender(p.linhaId, agoraDemo(p.ultima))
       } catch {
         atual.current = null

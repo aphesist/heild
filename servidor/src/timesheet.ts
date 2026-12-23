@@ -250,7 +250,8 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
   const direta = async (req: FastifyRequest, rep: FastifyReply, f: FerramentaDireta, bruto: Record<string, unknown>) => {
     const { s, dispositivo } = await quemChama(req, f.nome)
     exigirEquipe(s, f.nome)
-    const { validar_apenas: validar, ...resto } = bruto
+    // `heild_tela` (os ids e a frase da tela) vai em toda chamada do adaptador; aqui não há o que criar com ele.
+    const { validar_apenas: validar, heild_tela: _tela, ...resto } = bruto
     if (dispositivo) {
       const versao = versaoDe(req, resto)
       exigirVersao(versao)

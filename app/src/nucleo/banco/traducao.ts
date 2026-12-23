@@ -31,6 +31,8 @@ export interface Traducao {
   silenciosa?: boolean
   /** A resposta não basta para a tela ficar igual ao servidor: relê o escritório. */
   reler?: boolean
+  /** Sinal de "agora" (presença): quanto tempo vale na fila; depois disso não é enviado. */
+  vale_ms?: number
 }
 
 /** Métodos genéricos do `Repositorio`: nas tabelas da F1, só por ferramenta tipada. */

@@ -1,4 +1,5 @@
 import type { NomeTabela, Registro } from '../modelo/entidades'
+import { ErroRegra } from '../permissoes/autorizar'
 import type { Obter, Traducao } from './traducao'
 
 /**
@@ -6,9 +7,16 @@ import type { Obter, Traducao } from './traducao'
  * ferramenta tipada e a entrada. As telas não mudam. Fora da demonstração nada do módulo
  * passa por `/v1/operacoes`: chamada sem entrada aqui é escrita que a tela perde.
  *
- * Onde a tela não pergunta o que fazer com a sobreposição (confirmar, corrigir, editar e
- * parar o cronômetro), vai `manter`: nada se apaga, a captura fica como registro no trecho
- * coberto, e sobre hora já confirmada o servidor continua recusando.
+ * Onde a tela não pergunta o que fazer com a sobreposição (confirmar, corrigir, lote, editar,
+ * parar o cronômetro, e o lançamento sem captura à vista), vai `manter`: nada se apaga, a
+ * captura fica como registro no trecho coberto, e sobre hora já confirmada o servidor continua
+ * recusando. O "o meu substitui a capturada" vai como `substituir_capturada`: a tela não lista
+ * as manuais, e o servidor recusa em vez de apagar uma.
+ *
+ * O que não vai ao servidor nunca passa por feito: a ação da pessoa que não tem ferramenta é
+ * recusada aqui (`ErroRegra`, antes de a tela mudar), com o que fazer. Sem chamada e sem aviso
+ * ficam só o que a própria captura faz sozinha (fechar a sessão ao vivo, o item de espera): o
+ * servidor deriva os dois dos sinais.
  *
  * O que só o laboratório da extensão grava (`sessoes.atualizar`, pulsos, itens de portal e de
  * conflito) não tem entrada: é simulação e segue por `/v1/operacoes`, aberta só na demonstração.
@@ -28,18 +36,46 @@ const chamada = (ferramenta: string, entrada: Dados, mais: Partial<Traducao> = {
 
 const linha = (obter: Obter | undefined, tabela: NomeTabela, id: unknown) => obter?.(tabela, String(id)) as (Registro & Dados) | undefined
 
+/**
+ * Tempo interno, ou só com o cliente, não é de um setor: a tela preenche "Gestão" para todos, e
+ * quem não é desse setor seria recusado. Sem o campo, o servidor usa o setor da própria pessoa.
+ */
+const setor = (d: Dados) => (!d.tarefa_id && (!d.atividade_id || String(d.atividade_id).startsWith('INT-')) ? {} : semNulos(escolher(d, 'setor_id')))
+
 const parte = (p: unknown) => {
   const d = objeto(p)
-  return { cliente_id: d.cliente_id ?? null, atividade_id: d.atividade_id ?? null, ...escolher(d, 'rotulo', 'inicio', 'fim', 'tarefa_id'), ...semNulos(escolher(d, 'setor_id')) }
+  return { cliente_id: d.cliente_id ?? null, atividade_id: d.atividade_id ?? null, ...escolher(d, 'rotulo', 'inicio', 'fim', 'tarefa_id'), ...setor(d) }
 }
 
-const LANCAMENTO = ['cliente_id', 'atividade_id', 'tarefa_id', 'rotulo', 'descricao', 'faturavel'] as const
-const lancamento = (d: Dados) => ({ ...escolher(d, ...LANCAMENTO.filter((c) => c !== 'descricao')), ...(typeof d.descricao === 'string' ? { descricao: d.descricao } : {}), ...semNulos(escolher(d, 'setor_id', 'faturavel')) })
+const lancamento = (d: Dados) => ({
+  ...escolher(d, 'cliente_id', 'atividade_id', 'tarefa_id'),
+  ...(typeof d.descricao === 'string' ? { descricao: d.descricao } : {}),
+  ...semNulos(escolher(d, 'rotulo', 'faturavel')),
+  ...setor(d),
+})
+
+/** A escolha da tela sobre a captura; sem escolha, `manter`. */
+const sobreposicaoDaTela = (v: unknown) => (v === 'substituir' ? 'substituir_capturada' : 'manter')
+
+/** A sessão que só existe na tela (a ao vivo da captura): o servidor não a conhece pelo id. */
+function soDaTela(obter: Obter | undefined, id: unknown): Dados | null {
+  const l = linha(obter, 'sessao_trabalho', id)
+  return l && !l.versao_linha && l.origem === 'plataforma' && l.ator_tipo === 'pessoa' ? l : null
+}
+
+function exigirDoServidor(obter: Obter | undefined, id: unknown) {
+  if (soDaTela(obter, id)) throw new ErroRegra('Esta sessão ainda está contando nesta tela e o servidor não a registrou. Espere alguns minutos e faça de novo na sessão do dia.')
+}
+
+/** O lançamento de um trecho que a pessoa classificou (intervalo sem sessão, ou a ao vivo corrigida). */
+const declarado = (d: Dados) => ({ ferramenta: 'timesheet.lancar', entrada: { ...lancamento(d), ...escolher(d, 'inicio', 'fim'), sobreposicao: 'manter' }, provisorias: true })
 
 /* ---------- o sinal de presença (o lugar da sessão ao vivo da demonstração) ---------- */
 
 const INTERVALO_DO_PULSO_MS = 60_000
-let ultimoPulso = 0
+/** O sinal diz "estou aqui agora": o que ficou na fila além disto se joga fora. */
+const VALIDADE_DO_PULSO_MS = 2 * 60_000
+const ultimoPulso = new Map<string, number>()
 
 /** `módulo/aba` de onde a pessoa está (o caminho da rota, sem a busca). */
 function telaAtual(): string {
@@ -48,11 +84,12 @@ function telaAtual(): string {
   return partes.join('/') || 'painel'
 }
 
-/** No máximo um por minuto. A hora é a do servidor; o que vai é o contexto do trabalho. */
+/** No máximo um por minuto e por pessoa. A hora é a do servidor; o que vai é o contexto do trabalho. */
 function pulso(sessao: Dados): Traducao[] {
-  if (Date.now() - ultimoPulso < INTERVALO_DO_PULSO_MS) return []
-  ultimoPulso = Date.now()
-  return [{ ferramenta: 'atividade.pulso', entrada: { tela: telaAtual(), ...semNulos(escolher(sessao, 'cliente_id', 'tarefa_id', 'conversa_id')) }, silenciosa: true }]
+  const quem = String(sessao.usuario_dono_id ?? '')
+  if (Date.now() - (ultimoPulso.get(quem) ?? 0) < INTERVALO_DO_PULSO_MS) return []
+  ultimoPulso.set(quem, Date.now())
+  return [{ ferramenta: 'atividade.pulso', entrada: { tela: telaAtual(), ...semNulos(escolher(sessao, 'cliente_id', 'tarefa_id', 'conversa_id')) }, silenciosa: true, vale_ms: VALIDADE_DO_PULSO_MS }]
 }
 
 /* ---------- o mapa ---------- */
@@ -77,19 +114,34 @@ function conexao(d: Dados): Traducao[] {
   return chamada('core.conectar', { core: d.core, modo: d.modo, ...(departamento?.valor.length ? { mapa_departamento: departamento.valor } : {}), ...(responsavel?.valor.length ? { mapa_responsavel: responsavel.valor } : {}) })
 }
 
-/** A extensão: a pausa vai ao servidor; o vínculo e o termo são da página `extensao/vincular`. */
+/** A extensão: a pausa e a ciência vão ao servidor; o vínculo é feito pela própria extensão. */
 function vinculo(patch: Dados): Traducao[] | null {
-  if (!('pausada_ate' in patch)) return []
+  if (!('pausada_ate' in patch)) {
+    if (patch.termo_aceito_em && patch.termo_versao) return chamada('extensao.termo.aceitar', { termo_versao: patch.termo_versao })
+    throw new ErroRegra('O vínculo se faz pela própria extensão (ícone dela, Vincular). Nada foi gravado.')
+  }
   const rotulo = String(patch.pausa_rotulo ?? '')
   const ate = patch.pausada_ate === null ? 'retomar' : /30 min/.test(rotulo) ? '30min' : /fim do dia/.test(rotulo) ? 'fim_do_dia' : 'religar'
   return chamada('extensao.pausar', { ate })
 }
 
 export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Traducao[] | null> = {
-  'sessoes.confirmar': (a) => chamada('timesheet.confirmar', { sessao_id: String(a[0]), sobreposicao: 'manter' }),
-  'sessoes.corrigir': (a) => chamada('timesheet.confirmar', { sessao_id: String(a[0]), partes: (Array.isArray(a[1]) ? a[1] : []).map(parte), sobreposicao: 'manter' }),
-  'sessoes.descartar': (a) => chamada('timesheet.descartar', { sessao_id: String(a[0]), ...semNulos({ motivo: texto(objeto(a[1]).motivo) }) }),
-  'sessoes.contestar': (a) => {
+  'sessoes.confirmar': (a, obter) => {
+    exigirDoServidor(obter, a[0])
+    return chamada('timesheet.confirmar', { sessao_id: String(a[0]), sobreposicao: 'manter' })
+  },
+  'sessoes.corrigir': (a, obter) => {
+    const partes = (Array.isArray(a[1]) ? a[1] : []).map(objeto)
+    // A correção da ao vivo é hora declarada pela pessoa, como no "não era esta": vai o intervalo.
+    if (soDaTela(obter, a[0])) return partes.map(declarado)
+    return chamada('timesheet.confirmar', { sessao_id: String(a[0]), partes: partes.map(parte), sobreposicao: 'manter' })
+  },
+  'sessoes.descartar': (a, obter) => {
+    exigirDoServidor(obter, a[0])
+    return chamada('timesheet.descartar', { sessao_id: String(a[0]), ...semNulos({ motivo: texto(objeto(a[1]).motivo) }) })
+  },
+  'sessoes.contestar': (a, obter) => {
+    exigirDoServidor(obter, a[0])
     const c = objeto(a[1])
     const dados = objeto(c.correcao_dados)
     return chamada('timesheet.contestar', { sessao_id: String(a[0]), ...escolher(c, 'motivo', 'correcao'), ...(Object.keys(dados).length ? { correcao_dados: dados } : {}), ...semNulos({ nota: texto(c.nota) }) })
@@ -100,17 +152,17 @@ export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Tra
     const anomalia = objeto(linha(obter, 'sessao_trabalho', a[0])?.anomalia)
     return chamada('timesheet.revisar_anomalia', { sessao_id: String(a[0]), revisao: a[1], ...(a[1] === 'descartada' ? { motivo: `revisão de sessão anômala: ${String(anomalia.texto ?? 'sem detalhe')}`.slice(0, 300) } : {}) })
   },
-  // Intervalo sem sessão, classificado pela pessoa: é hora declarada, um lançamento.
+  // Intervalo sem sessão, classificado pela pessoa: é hora declarada, um lançamento. Outra origem
+  // nenhuma tela cria por aqui (só o laboratório da extensão, na demonstração): `null`.
   'sessoes.criar': (a) => {
     const d = objeto(a[0])
-    if (d.origem !== 'confirmacao') return null
-    return chamada('timesheet.lancar', { ...lancamento(d), ...escolher(d, 'inicio', 'fim'), sobreposicao: 'manter' })
+    return d.origem === 'confirmacao' ? [declarado(d)] : null
   },
   'sessoes.lancarManual': (a) => {
     const d = objeto(a[0])
     const op = objeto(a[1])
     // Do cronômetro, o início é o do servidor.
-    return chamada('timesheet.lancar', { ...lancamento(d), ...(op.cronometro ? { cronometro: true } : { ...escolher(d, 'inicio', 'fim'), ...semNulos(escolher(op, 'sobreposicao')) }) })
+    return chamada('timesheet.lancar', { ...lancamento(d), ...(op.cronometro ? { cronometro: true } : { ...escolher(d, 'inicio', 'fim'), sobreposicao: sobreposicaoDaTela(op.sobreposicao) }) })
   },
   'sessoes.editarManual': (a, obter) => {
     const atual = linha(obter, 'sessao_trabalho', a[0])
@@ -118,19 +170,23 @@ export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Tra
     const mudou = Object.fromEntries(Object.entries(lancamentoEHoras(objeto(a[1]))).filter(([k, v]) => !atual || !igual(k, v, atual[k])))
     return Object.keys(mudou).length ? chamada('timesheet.lancamento.editar', { sessao_id: String(a[0]), ...mudou, sobreposicao: 'manter' }) : []
   },
-  'sessoes.duplicarManual': (a) => chamada('timesheet.lancamento.duplicar', { sessao_id: String(a[0]), dia: a[1], sobreposicao: objeto(a[2]).sobreposicao ?? 'manter' }),
+  'sessoes.duplicarManual': (a) => chamada('timesheet.lancamento.duplicar', { sessao_id: String(a[0]), dia: a[1], sobreposicao: sobreposicaoDaTela(objeto(a[2]).sobreposicao) }),
   'sessoes.pararCronometro': (a) => chamada('timesheet.cronometro.parar', { sessao_id: String(a[0]), sobreposicao: 'manter' }),
   'sessoes.reconstruir': (a) => chamada('timesheet.reconstruir', { de: a[0], ate: a[1] }),
   // Captura da demonstração (captura.tsx): no servidor, as sessões saem dos eventos e dos sinais.
   'sessoes.abrirAoVivo': (a) => pulso(objeto(a[0])),
-  'sessoes.estender': (a, obter) => pulso(linha(obter, 'sessao_trabalho', a[0]) ?? {}),
+  'sessoes.estender': (a, obter) => {
+    // A mesma condição do repositório: sem ação nova não há o que enviar, e o minuto não se gasta.
+    const l = linha(obter, 'sessao_trabalho', a[0])
+    return l?.ao_vivo && Date.parse(String(a[1])) > Date.parse(String(l.fim)) ? pulso(l) : []
+  },
   'sessoes.fecharAoVivo': () => [],
   'itensConfirmacao.confirmar': (a) =>
     chamada('timesheet.confirmar', { item_id: String(a[0]), ...(Array.isArray(a[1]) ? { partes: a[1].map(parte) } : { escolha: a[1] }), sobreposicao: 'manter' }),
   'itensConfirmacao.confirmarLote': (a) => {
     const ids = (Array.isArray(a[0]) ? a[0] : []).map(String)
     // A ferramenta leva até 50 por chamada.
-    return Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => chamada('timesheet.confirmar_lote', { item_ids: ids.slice(i * 50, (i + 1) * 50) })[0])
+    return Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => chamada('timesheet.confirmar_lote', { item_ids: ids.slice(i * 50, (i + 1) * 50), sobreposicao: 'manter' })[0])
   },
   'itensConfirmacao.marcar': (a) => chamada('timesheet.marcar', { item_id: String(a[0]), marcado: !!a[1] }),
   'itensConfirmacao.descartar': (a) => chamada('timesheet.descartar', { item_id: String(a[0]) }),
@@ -173,8 +229,8 @@ export const TRADUCOES_TIMESHEET: Record<string, (a: Args, obter?: Obter) => Tra
   'conectoresCore.atualizar': (a, obter) => {
     const patch = objeto(a[1])
     const atual = linha(obter, 'conector_core', a[0])
-    // "Ler agora" só muda a leitura, que é do conector: nada a mandar.
-    if (!atual || !('modo' in patch || 'mapa_departamento' in patch || 'mapa_responsavel' in patch)) return []
+    if (!('modo' in patch || 'mapa_departamento' in patch || 'mapa_responsavel' in patch)) throw new ErroRegra('A leitura do core é feita pelo conector no servidor e não se dispara por aqui. Nada foi gravado.')
+    if (!atual) return null
     return conexao({ core: atual.core, modo: patch.modo ?? atual.modo, mapa_departamento: patch.mapa_departamento, mapa_responsavel: patch.mapa_responsavel })
   },
   'portaisExtensao.criar': (a) => {

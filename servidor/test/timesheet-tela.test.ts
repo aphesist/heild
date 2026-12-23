@@ -68,7 +68,7 @@ const DA_TELA: Record<string, unknown[][]> = {
   'conectoresCore.atualizar': [['co-1', { mapa_departamento: [{ core: 'Fiscal', setor_id: 'fiscal' }], mapa_responsavel: [{ core: 'maria', usuario_id: null }] }]],
   'portaisExtensao.criar': [[{ portal: 'Junta', dominio: 'www.jucesponline.sp.gov.br', situacao: 'pedido', motivo: '' }]],
   'portaisExtensao.atualizar': [['pt-1', { situacao: 'desligado', versao: 2 }, {}]],
-  'vinculosExtensao.criar': [[{ id: 've-u7', usuario_id: 'u7', pausas: [], termo_versao: '2026-11-07' }, {}]],
+  'vinculosExtensao.criar': [[{ id: 've-u7', usuario_id: 'u7', pausas: [], termo_versao: '2026-11-07', termo_aceito_em: inicio }, {}]],
   'vinculosExtensao.atualizar': [
     ['ve-u7', { pausada_ate: fim, pausa_rotulo: 'por 30 min', pausas: [] }, {}],
     ['ve-u7', { pausada_ate: null, pausa_rotulo: null }, {}],
@@ -112,6 +112,11 @@ describe('a lista de chamadas da tela', () => {
     expect(traduzirOperacao('sessoes.fecharAoVivo', DA_TELA['sessoes.fecharAoVivo'][0])).toEqual([])
     expect(traduzirOperacao('itensConfirmacao.criar', [{ tipo: 'espera' }])).toEqual([])
     expect(traduzirOperacao('itensConfirmacao.confirmarLote', DA_TELA['itensConfirmacao.confirmarLote'][0])).toHaveLength(2)
+  })
+
+  it('o que a pessoa faz e não tem como ir ao servidor é recusado com o porquê, nunca dado por feito', () => {
+    expect(() => traduzirOperacao('vinculosExtensao.atualizar', ['ve-u7', { navegador: 'chrome', vinculada_em: inicio }], obter)).toThrow(/pela própria extensão/)
+    expect(() => traduzirOperacao('conectoresCore.atualizar', ['co-1', { ultima_leitura: inicio }], obter)).toThrow(/Nada foi gravado/)
   })
 
   it('editar manda só o que mudou; sessão que só existe na tela não é citada', () => {

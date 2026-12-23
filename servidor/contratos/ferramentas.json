@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "5a8f6cb2f75e89b9",
+  "catalogo_hash": "b0cf3556b0463813",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4514,6 +4514,41 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "extensao_termo_aceitar",
+      "nome": "extensao.termo.aceitar",
+      "description": "Guarda a própria ciência de como o tempo é registrado, na versão do termo que a tela mostrou. Não vincula aparelho.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "termo_versao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "termo_versao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "extensao_vincular",
       "nome": "extensao.vincular",
       "description": "Vincula a extensão: com a sessão da pessoa, gera o código de 60 s; com o código, devolve o token do dispositivo.",
@@ -8157,7 +8192,7 @@
     {
       "name": "timesheet_confirmar_lote",
       "nome": "timesheet.confirmar_lote",
-      "description": "Confirma em lote os próprios itens marcados (até 50).",
+      "description": "Confirma em lote os próprios itens marcados (até 50). `sobreposicao` vale para todos, como no confirmar.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8172,6 +8207,13 @@
               "maxLength": 120,
               "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
             }
+          },
+          "sobreposicao": {
+            "type": "string",
+            "enum": [
+              "manter",
+              "substituir"
+            ]
           }
         },
         "required": [
@@ -8683,7 +8725,8 @@
             "type": "string",
             "enum": [
               "manter",
-              "substituir"
+              "substituir",
+              "substituir_capturada"
             ]
           }
         },
@@ -8839,7 +8882,7 @@
     {
       "name": "timesheet_lancar",
       "nome": "timesheet.lancar",
-      "description": "Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas ou substituir.",
+      "description": "Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas, substituir, ou substituir_capturada (recusa se houver hora confirmada no horário).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8926,7 +8969,8 @@
             "type": "string",
             "enum": [
               "manter",
-              "substituir"
+              "substituir",
+              "substituir_capturada"
             ]
           },
           "cronometro": {

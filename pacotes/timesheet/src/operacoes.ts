@@ -538,29 +538,39 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       preparado.set(a, await conferencia(p, []))
     },
     // Um por vez, cada um vendo o que os anteriores gravaram; o que já foi resolvido fica de fora.
-    executar: (a: { item_ids: string[] }) => {
+    executar: (a: { item_ids: string[]; sobreposicao?: Escolha }) => {
       const x = preparado.get(a) as Conferencia
       const confirmados: string[] = []
       const recusados: { item_id: string; motivo: string; encerrado?: boolean }[] = []
       for (const id of a.item_ids) {
         const item = repos.itensConfirmacao.obter(id)
         if (!item || !(item.sugestao?.cliente_id || item.sugestao?.atividade_id)) continue
-        // O tempo já foi resolvido na própria sessão: o item só se encerra, senão fica marcado para sempre.
-        const resolvida = item.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id)?.substituida_por : null
-        if (resolvida && item.usuario_id === pessoaDoCtx(contextoAtual()) && (item.situacao === 'pendente' || item.situacao === 'marcado')) {
-          repos.itensConfirmacao.atualizar(id, { situacao: resolvida === 'descartada' ? 'descartado' : 'confirmado', resultado: 'já resolvido na sessão' }, { ferramenta: 'timesheet.confirmar_lote' })
+        // Um item de mês fechado não derruba os outros.
+        if (x.e.fechadas.has(item.dia.slice(0, 7))) {
+          recusados.push({ item_id: id, motivo: 'O mês deste item já está fechado: o que foi fechado não muda.' })
+          continue
+        }
+        // Só se encerra o item cujo tempo foi resolvido por inteiro (descartado, ou trocado por outra decisão). A
+        // sessão só cortada por cima ("manter") ou recalculada deixa tempo sem decisão: o item segue aberto.
+        const ref = item.sessao_ref_id ? repos.sessoes.obter(item.sessao_ref_id) : undefined
+        if (ref?.substituida_por && item.usuario_id === pessoaDoCtx(contextoAtual()) && (item.situacao === 'pendente' || item.situacao === 'marcado')) {
+          if (ref.substituida_por !== 'descartada' && (ref.cortada_por_sessao_id || ref.substituida_por === 'recalculada')) {
+            recusados.push({ item_id: id, motivo: 'A sessão deste item mudou e parte do tempo segue sem decisão: confira no dia e descarte o item se não couber mais.' })
+            continue
+          }
+          repos.itensConfirmacao.atualizar(id, { situacao: ref.substituida_por === 'descartada' ? 'descartado' : 'confirmado', resultado: 'já resolvido na sessão' }, { ferramenta: 'timesheet.confirmar_lote' })
           recusados.push({ item_id: id, motivo: 'O tempo deste item já foi resolvido na sessão: o item foi encerrado.', encerrado: true })
           continue
         }
         let conferido: ReturnType<typeof conferirItem>
         try {
-          conferido = conferirItem(id, 'sugestao', undefined, x)
+          conferido = conferirItem(id, 'sugestao', undefined, x, a.sobreposicao)
         } catch (erro) {
           if (!(erro instanceof ErroRegra)) throw erro
           recusados.push({ item_id: id, motivo: erro.message })
           continue
         }
-        confirmados.push(gravarConfirmadas(x.e, conferido.cruzam, undefined, () => repos.itensConfirmacao.confirmar(id, conferido.partes ?? 'sugestao', { lote: true }).id, conferido.ref))
+        confirmados.push(gravarConfirmadas(x.e, conferido.cruzam, a.sobreposicao, () => repos.itensConfirmacao.confirmar(id, conferido.partes ?? 'sugestao', { lote: true }).id, conferido.ref))
       }
       return { confirmados, recusados }
     },
@@ -596,6 +606,8 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       if (sug?.tarefa_id && !x.tarefas.has(sug.tarefa_id)) throw new ErroRegra(`Não encontrei a tarefa ${sug.tarefa_id}.`)
       const repetido = repos.itensConfirmacao.listar((i) => (a.origem_tela ? i.extras?.s04 === a.origem_tela : s ? i.sessao_ref_id === s.id : Date.parse(i.inicio) === Date.parse(inicio)))[0]
       if (repetido) return repetido
+      // Sobre sessão já decidida (descartada, substituída, contestação recusada) o item nunca se resolveria.
+      if (s) exigirDecidivel(s.id)
       const minutos = Math.max(1, Math.round((Date.parse(fim) - Date.parse(inicio)) / 60_000))
       const meus = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.vinculos.map((v) => String(v.setor)) : []
       const setor_id = (s?.setor_id ?? (sug?.tarefa_id ? x.tarefas.get(sug.tarefa_id) : undefined) ?? (meus.includes(SETOR_PADRAO) ? SETOR_PADRAO : (meus[0] ?? SETOR_PADRAO))) as SessaoTrabalho['setor_id']
@@ -934,11 +946,13 @@ export interface DadosLancamento {
   descricao?: string
   faturavel?: boolean
   lancamento_de?: string | null
-  sobreposicao?: Escolha
+  sobreposicao?: EscolhaDoLancamento
   cronometro?: boolean
 }
 
 type Escolha = 'manter' | 'substituir'
+/** Do lançamento: `substituir_capturada` é o "o meu substitui a capturada" da tela, que não apaga hora confirmada. */
+type EscolhaDoLancamento = Escolha | 'substituir_capturada'
 
 const MAXIMO_MS = 24 * 3600_000
 
@@ -1009,7 +1023,7 @@ function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = [])
       confianca: 'confirmada',
       evidencias: [
         `lançado à mão por ${nomeDoAtor(ctx.ator)}${d.lancamento_de ? ' (duplicado de outro lançamento)' : ''}`,
-        ...(cruzam.length ? [`cruza ${cruzam.map((c) => `${faixa(c)} ${c.rotulo} (${c.origem})`).join('; ')}: ${d.sobreposicao === 'substituir' ? 'substituiu a capturada' : 'a capturada fica como registro nesse horário'}`] : []),
+        ...(cruzam.length ? [`cruza ${cruzam.map((c) => `${faixa(c)} ${c.rotulo} (${c.origem})`).join('; ')}: ${d.sobreposicao === 'manter' ? 'a capturada fica como registro nesse horário' : 'substituiu a capturada'}`] : []),
       ],
       pacote: pacoteDe(atividade_id, setor_id),
       fora_da_jornada: d.cronometro ? false : foraDaJornada(Date.parse(inicio), Date.parse(fim), x.e),
@@ -1019,7 +1033,8 @@ function lancar(d: DadosLancamento, x: Preparado, setoresAceitos: string[] = [])
     },
     { ferramenta: 'timesheet.lancar', texto: `${nomeDoAtor(ctx.ator)} ${d.cronometro ? 'iniciou o cronômetro' : 'lançou à mão'}: ${rotulo}${d.cronometro ? '' : `, ${faixa({ inicio, fim })}`}` },
     )
-    if (d.sobreposicao === 'substituir') marcarSubstituidas(cruzam, criada.id)
+    // `substituir_capturada` só chega aqui sem confirmada no caminho: daí em diante é substituir.
+    if (d.sobreposicao && d.sobreposicao !== 'manter') marcarSubstituidas(cruzam, criada.id)
     else cortar(x.e, cruzam, [criada], criada.id)
     return criada
   })
@@ -1032,7 +1047,7 @@ const cruzamentos = (u: string, inicio: string, fim: string, ignorar: string[] =
   repos.sessoes.listar((s) => s.ator_tipo === 'pessoa' && s.usuario_dono_id === u && !s.substituida_por && !ignorar.includes(s.id) && Date.parse(s.inicio) < Date.parse(fim) && Date.parse(s.fim) > Date.parse(inicio))
 
 /** Sobre tempo já confirmado só se substitui (manter as duas contaria em dobro); sobre captura, a pessoa escolhe. */
-function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: 'manter' | 'substituir' | undefined, e: Escritorio_) {
+function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: EscolhaDoLancamento | undefined, e: Escritorio_) {
   const faixa = faixaEm(e)
   // A sessão que começou num mês fechado entrou inteira na fotografia dele (mesmo o que passa da
   // meia-noite do último dia): pôr outra por cima cobraria a mesma hora duas vezes.
@@ -1054,7 +1069,10 @@ function conferirCruzamentos(cruzam: SessaoTrabalho[], escolha: 'manter' | 'subs
   if (pendentes.length) throw new ErroRegra(`Nesse horário há tempo contestado que aguarda o Gestor (${lista(pendentes)}): ajuste o horário.`)
   const confirmada = (c: SessaoTrabalho) => (c.origem as string) === 'manual' || c.confianca === 'confirmada' || c.confianca === 'contestada'
   const manuais = cruzam.filter(confirmada)
-  if (manuais.length && escolha !== 'substituir') throw new ErroRegra(`Este horário já tem hora confirmada sua (${lista(manuais)}): substitua ou ajuste o horário.`)
+  const digitadas = manuais.filter((c) => c.origem === 'manual')
+  if (digitadas.length && escolha === 'substituir_capturada')
+    throw new ErroRegra(`O seu só substitui a capturada, e nesse horário há lançamento seu (${lista(digitadas)}): ajuste o horário, ou edite ou descarte esse lançamento antes.`)
+  if (manuais.length && (!escolha || escolha === 'manter')) throw new ErroRegra(`Este horário já tem hora confirmada sua (${lista(manuais)}): substitua ou ajuste o horário.`)
   const capturadas = cruzam.filter((c) => !confirmada(c))
   if (capturadas.length && !escolha)
     throw new ErroRegra(`Cruza ${capturadas.length === 1 ? 'uma sessão capturada' : `${capturadas.length} sessões capturadas`} (${lista(capturadas)}): escolha manter as duas ou substituir.`)
@@ -1157,7 +1175,7 @@ const operacoesDeLancamento: OperacaoTimesheet[] = [
       const x = await prepararLancamento(p, { inicio: s ? troca(String(s.inicio)) : undefined, cliente_id: (s?.cliente_id as string | null) ?? null, tarefa_id: (s?.tarefa_id as string | null) ?? null }, [d.sessao_id])
       preparado.set(d, { ...x, novo: s ? { inicio: troca(String(s.inicio)), fim: troca(String(s.fim)) } : null })
     },
-    executar: (d: { sessao_id: string; dia: string; sobreposicao?: 'manter' | 'substituir' }) => {
+    executar: (d: { sessao_id: string; dia: string; sobreposicao?: EscolhaDoLancamento }) => {
       const x = preparado.get(d) as Preparado & { novo: { inicio: string; fim: string } | null }
       const s = meuLancamento(d.sessao_id, exigir('timesheet.lancar'), 'duplicar o próprio lançamento')
       return lancar(

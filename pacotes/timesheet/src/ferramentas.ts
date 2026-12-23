@@ -58,7 +58,7 @@ const Hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:M
 
 export const ferramentasDeEscrita: FerramentaEscrita[] = [
   escrita('timesheet.confirmar', 'confirmar', 'Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).', z.object({ ...Alvo, escolha: z.enum(['sugestao', 'alternativa']).optional(), partes: z.array(Parte).min(1).max(6).optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
-  escrita('timesheet.confirmar_lote', 'confirmar_lote', 'Confirma em lote os próprios itens marcados (até 50).', z.object({ item_ids: z.array(Id).min(1).max(50) }).strict()),
+  escrita('timesheet.confirmar_lote', 'confirmar_lote', 'Confirma em lote os próprios itens marcados (até 50). `sobreposicao` vale para todos, como no confirmar.', z.object({ item_ids: z.array(Id).min(1).max(50), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita(
     'timesheet.nao_era_esta',
     'nao_era_esta',
@@ -107,12 +107,12 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
   escrita(
     'timesheet.lancar',
     'lancar',
-    'Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas ou substituir.',
-    z.object({ ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir']).optional(), cronometro: z.boolean().optional() }).strict(),
+    'Lança o próprio tempo à mão (ou inicia o cronômetro). Se cruzar uma sessão capturada, diga `sobreposicao`: manter as duas, substituir, ou substituir_capturada (recusa se houver hora confirmada no horário).',
+    z.object({ ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir', 'substituir_capturada']).optional(), cronometro: z.boolean().optional() }).strict(),
     ['NAO_ENCONTRADO', 'COMPETENCIA_FECHADA', 'CAMPO_OBRIGATORIO'],
   ),
   escrita('timesheet.lancamento.editar', 'editar_lancamento', 'Edita um lançamento manual próprio; a versão anterior fica guardada.', z.object({ sessao_id: Id, ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
-  escrita('timesheet.lancamento.duplicar', 'duplicar_lancamento', 'Repete um lançamento manual próprio em outro dia, nas mesmas horas.', z.object({ sessao_id: Id, dia: DataEsquema, sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
+  escrita('timesheet.lancamento.duplicar', 'duplicar_lancamento', 'Repete um lançamento manual próprio em outro dia, nas mesmas horas.', z.object({ sessao_id: Id, dia: DataEsquema, sobreposicao: z.enum(['manter', 'substituir', 'substituir_capturada']).optional() }).strict()),
   escrita('timesheet.cronometro.parar', 'parar_cronometro', 'Para o próprio cronômetro (o fim é o do servidor). Se cruzar tempo já registrado, diga `sobreposicao`.', z.object({ sessao_id: Id, sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita(
     'ausencia.registrar',
@@ -189,6 +189,8 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
   escrita('extensao.portal.configurar', 'configurar_portal', 'Liga, desliga ou ajusta um portal da lista (só Administrador).', z.object({ portal_id: Id, situacao: z.enum(['ativo', 'desligado']).optional(), dominio: Texto(400).refine((t) => pedacosDoDominio(t).dominios.length > 0 && pedacosDoDominio(t).dominios.every(dominioDePortalAceito), RECUSA_DE_DOMINIO).optional(), leitura: Texto(200).optional(), atividade_sugerida: z.string().trim().max(200).optional() }).strict()),
   escrita('extensao.pausar', 'pausar', 'Pausa ou retoma a extensão da própria pessoa.', z.object({ ate: z.enum(['30min', 'fim_do_dia', 'religar', 'retomar']) }).strict(), []),
   escrita('extensao.revogar', 'revogar_dispositivo', 'Revoga um dispositivo da extensão (o próprio; o Administrador revoga o de qualquer um). Sem `dispositivo_id`, todos os da própria pessoa (o "sair").', z.object({ dispositivo_id: Id.optional() }).strict(), ['NAO_ENCONTRADO']),
+  // Ciência é ato da pessoa: não se oferece a modelo.
+  { ...escrita('extensao.termo.aceitar', 'aceitar_termo', 'Guarda a própria ciência de como o tempo é registrado, na versão do termo que a tela mostrou. Não vincula aparelho.', z.object({ termo_versao: Texto(40) }).strict(), []), exposta_mcp: false },
   escrita('extensao.captura.consentir', 'consentir_captura', 'Aceita ou retira a própria ciência da captura de downloads, na versão do termo que a tela mostrou.', z.object({ termo_versao: Texto(40), aceita: z.boolean() }).strict(), []),
 ]
 
