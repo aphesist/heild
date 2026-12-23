@@ -31,6 +31,10 @@ Depois da primeira entrega, a coordenação autorizou os dez pedidos de componen
 | Gaveta × endereço (`SincronizarRota`) | endereço sem tarefa, ficha nem trilha fecha a gaveta; Voltar reabre a ficha anterior |
 | `ListaColunas` | uma grade só, com `subgrid`: a coluna começa no mesmo x em todas as linhas. O que fica entre a lista e a linha (borda, linha que abre) usa `GrupoColunas` |
 | Camadas | a ordem num lugar só, nos tokens `--camada-*` (`index.css`): aviso acima de gaveta e diálogo, seletor acima do aviso |
+| Avisos | em repouso a pilha ocupa a altura de um aviso, com até dois recolhidos atrás (só a borda, sem clique); abre com o mouse ou o foco e fecha ao sair; o que sai larga o lugar na hora |
+| Rolagem | o corte de uma lista recua até cair num texto, que some no esmaecido (`recuarCorte`, em `lib/esmaecer-rolagem.ts`); vale para toda `AreaRolagem` |
+| `ValorEditavel` | compara o valor pelo conteúdo: a lista montada na hora não repete mais o laço |
+| Acesso negado | a pessoa fica onde pode, o endereço volta a dizer onde ela está e o Voltar não cai de novo no negado (`nucleo/rotas.ts`, `telas/Plataforma.tsx`) |
 | `AbasSegmentadas` | a aba ativa fica à vista ao abrir e ao trocar; sem animação com movimento reduzido |
 | `Calendario` | segue o espaço que ele tem, não a janela: onde a semana não cabe, abre no dia; nenhuma palavra sai partida |
 | Cartão de aprovação no chat | o prazo desce para baixo do resumo em vez de sair do cartão |
@@ -94,7 +98,8 @@ A suíte rodou no `316c35b`. Depois dela só mudou o cenário de volume do Times
 | `telas/arquivos/acoes-documento.tsx`, `telas/bpo/PortalConvidado.tsx`, `telas/config/{armazenamento-s09b,telas-cheias}.tsx` | só a classe da camada, pelo token |
 | `nucleo/semente/cenarios/equipe-base.ts` | cópia idêntica do arquivo da WF-EQUIPE |
 | `components/widgets/{grade,widget}.tsx`, `tipos.ts`, `index.css` | item 3, manipulação direta (autorizado); título inteiro e "Ver tudo" só quando precisa |
-| `telas/Plataforma.tsx`, `telas/AssistenteTela.tsx`, `telas/TimeTela.tsx` | uma condição e o registro da altura do campo, para o Chat não cobrir o "enviar" |
+| `telas/Plataforma.tsx`, `telas/AssistenteTela.tsx`, `telas/TimeTela.tsx` | uma condição e o registro da altura do campo, para o Chat não cobrir o "enviar"; na `Plataforma`, também o endereço depois do acesso negado |
+| `nucleo/rotas.ts`, `lib/esmaecer-rolagem.ts` | acesso negado e recuo do corte (seção 4) |
 | `ambiente/loja.tsx` | uma linha: status da conversa muda pelo sistema na resposta simulada |
 | `dados/s02/colecao.ts` | semente só com clientes do escritório |
 | `dados/timesheet-tempo.ts` | memória das contas do Timesheet |
@@ -106,6 +111,8 @@ A suíte rodou no `316c35b`. Depois dela só mudou o cenário de volume do Times
 
 - Trazer o `wireframe` uma vez, quando a coordenação avisar que os outros quatro PRs entraram, e repetir a conferência.
 - Dois achados do QA em telas de outras trilhas, a 768px, para reconferir nessa junção: em Comunicados (CRM), a área de toque de um valor cobre o botão "Documentos da competência"; em Cobranças (Financeiro), um vão de 122px no fim de uma coluna.
+- Rolagem: levar a `ListaRolavel` da WF-QA-B (com o rodapé "8 de 200") para o kit e fechar os casos que a régua mais exigente dela acusa; depende do #71.
+- Peso com 200 itens: medido, não é a casca. É o trabalho simulado que "termina" a cada 400 ms no cenário de volume. A correção já está no `cenario.ts` da WF-QA-B (#71): nas Conversas do CRM, 15 s de tela parada caíram de 24 s de tarefas longas para 0,7 s. Medir de novo na junção.
 - Gavetas de Alçadas e de NFS-e do escritório: são do Financeiro, avisadas à WF-QA-B.
 
 ## Como testar

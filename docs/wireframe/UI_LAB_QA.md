@@ -30,6 +30,7 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 | `dado-cru` | id no lugar do nome ("c4"), `undefined`, `NaN`, data inválida ou separador dobrado ("· ·") à vista |
 | `colunas-desalinhadas` | numa `ListaColunas`, a mesma coluna começa (ou, alinhada ao fim, termina) a mais de 1px do lugar que tem na primeira linha |
 | `sobreposicao` (controle coberto) | botão, link ou campo coberto por outro que flutua (o botão Chat sobre o "enviar"), só onde rolar não resolve |
+| `sobreposicao` (pilha de avisos) | em repouso, a pilha passa da altura de um aviso e das bordas, tem mais de três vivos ou um recolhido recebe clique |
 | `fora-do-card` | texto, botão, selo ou campo que passa da borda do card (ou da tela) |
 
 ### O que mudou no script com a onda 2 (WF-QA-A e WF-QA-B)
@@ -38,7 +39,7 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 - **Rotas de detalhe** (`lib/rotas-qa.cjs`): fichas, gavetas e subvisões entram com um passo depois do endereço (`#/timesheet/meu#lancar`). Passo que não existe na variante (a ficha de um item com zero itens) sai em `semPasso`; passo que quebra sai inteiro no relatório.
 - **`QA_NAVEGADORES=<n>`** muda quantos navegadores rodam juntos. Foto que não sai no tempo é tentada de novo e fica em `semFoto`, sem derrubar a rodada.
 - **`role="slider"`** (o canto do widget) não conta como alvo de toque pequeno: a área invisível tem 44px e a alternativa está no menu.
-- **`kit-comum.cjs`:** gaveta × endereço, pilha de camadas, aba ativa à vista e contador.
+- **`kit-comum.cjs`:** gaveta × endereço, pilha de camadas, aba ativa à vista, contador, pilha de avisos (1, 3 e 5) e endereço depois do acesso negado.
 - **`prova-de-data.cjs`:** as telas com o relógio do navegador em junho de 2027; nada pode mudar.
 - **`qa-grade.cjs`:** a manipulação direta dos widgets, gesto por gesto.
 
