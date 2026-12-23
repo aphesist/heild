@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "c37e13159e28cb78",
+  "catalogo_hash": "3d25e50570b1de3c",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -2953,7 +2953,7 @@
           },
           "fornecedor_documento": {
             "type": "string",
-            "pattern": "^(\\d{11}|\\d{14})$"
+            "pattern": "^(\\d{11}|[0-9A-Z]{12}\\d{2})$"
           },
           "valor_centavos": {
             "type": "integer",

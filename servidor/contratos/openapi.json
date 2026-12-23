@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "c37e13159e28cb78",
+    "version": "3d25e50570b1de3c",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -36795,7 +36795,7 @@
                   },
                   "fornecedor_documento": {
                     "type": "string",
-                    "pattern": "^(\\d{11}|\\d{14})$"
+                    "pattern": "^(\\d{11}|[0-9A-Z]{12}\\d{2})$"
                   },
                   "valor_centavos": {
                     "type": "integer",
