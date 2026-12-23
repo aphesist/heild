@@ -8,6 +8,7 @@ npm ci
 npm run typecheck
 npm test              # unidade (a leitura de página usa o Chromium)
 npm run test:e2e      # extensão carregada no Chromium, contra o servidor simulado (~3 min; precisa de openssl)
+                      # HEILD_CHROME=<executável> troca o navegador (versão mínima: 140)
                       # com HEILD_API_REAL=<url>, também contra o servidor do Timesheet em demonstração
 npm run construir     # dist/producao/, para "carregar sem compactação"
 npm run empacotar     # dist/heild-extensao-<versão>-{chrome,edge}.zip
@@ -18,6 +19,7 @@ npm run empacotar     # dist/heild-extensao-<versão>-{chrome,edge}.zip
 | `HEILD_ORIGEM_API` | `https://api.heild.com.br` | API (proposta: domínio ainda não comprado) |
 | `HEILD_ORIGEM_APP` | `https://painel.heild.com.br` | Plataforma, onde fica a página de vínculo |
 | `HEILD_ORIGENS_MARCA_BRANCA` | vazio | Domínios de escritórios com marca própria, por vírgula, sem curinga |
+| `HEILD_HOSTS_ARMAZENAMENTO` | `.s3.sa-east-1.amazonaws.com` | Para onde o arquivo pode subir (`.sufixo` ou host exato); na publicação, o host do bucket |
 
 | Pasta | O que tem |
 | --- | --- |

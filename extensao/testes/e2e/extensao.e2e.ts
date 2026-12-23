@@ -18,6 +18,20 @@ describe('extensão', () => {
   const chamadas = (nome: string) => a.servidor.estado.chamadas.filter((c) => c.nome === nome)
   const armazem = () => popup.evaluate(() => chrome.storage.local.get(null))
   const pedir = (m: Record<string, unknown>) => popup.evaluate((x) => chrome.runtime.sendMessage(x), m)
+  /** As chaves guardadas no IndexedDB: para cada uma, se é exportável. */
+  const chavesDoCofre = () =>
+    popup.evaluate(
+      () =>
+        new Promise<boolean[]>((ok, erro) => {
+          const abrir = indexedDB.open('heild-cofre')
+          abrir.onsuccess = () => {
+            const pedido = abrir.result.transaction('chaves').objectStore('chaves').getAll()
+            pedido.onsuccess = () => (abrir.result.close(), ok((pedido.result as CryptoKey[]).map((k) => k.extractable)))
+            pedido.onerror = () => erro(pedido.error)
+          }
+          abrir.onerror = () => erro(abrir.error)
+        }),
+    )
   const abrirPopup = async () => {
     await popup.bringToFront()
     await popup.reload()
@@ -86,8 +100,24 @@ describe('extensão', () => {
     await foto('3-capturando')
     const disco = await armazem()
     expect(Object.keys(disco.renovacao as object).sort()).toEqual(['dados', 'expira_em', 'iv'])
+    // A chave que cifra existe no navegador e não pode ser exportada.
+    expect(await chavesDoCofre()).toEqual([false])
     const [vinculado] = chamadas('extensao.vincular').slice(-1)
     expect(Object.keys(vinculado!.entrada).sort()).toEqual(['codigo', 'versao_extensao'])
+  })
+
+  it('o portal não fala com a extensão nem o script de conteúdo lê o armazenamento', async () => {
+    await portal.goto(PORTAL)
+    expect(await portal.evaluate(() => typeof (globalThis as { chrome?: { runtime?: { sendMessage?: unknown } } }).chrome?.runtime?.sendMessage)).toBe('undefined')
+    const lido = await popup.evaluate(async () => {
+      const [aba] = await chrome.tabs.query({ url: 'https://cav.receita.fazenda.gov.br/*' })
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId: aba!.id! },
+        func: () => chrome.storage.local.get(null).then(() => 'leu', () => 'recusado'),
+      })
+      return r!.result
+    })
+    expect(lido).toBe('recusado')
   })
 
   it('envia o pulso só com o identificador, uma vez por minuto', async () => {
@@ -238,9 +268,21 @@ describe('extensão', () => {
     await abrirPopup()
   }
 
+  const conferir = async () => popup.click('button:has-text("Conferir")')
+
   it('download no portal: pergunta, confere o CNPJ e só envia com o clique', async () => {
+    const antes = a.servidor.estado.pedidos['/darf.pdf'] ?? 0
     await baixar('#darf')
+    await popup.waitForSelector('button:has-text("Conferir")')
+    // Abrir o aviso não pede o arquivo de novo ao portal: só o download em si.
+    expect(a.servidor.estado.pedidos['/darf.pdf']).toBe(antes + 1)
+    await abrirPopup()
+    await conferir()
     await popup.waitForSelector('[data-destino]')
+    await abrirPopup()
+    await popup.waitForSelector('[data-destino]')
+    expect(a.servidor.estado.pedidos['/darf.pdf']).toBe(antes + 2)
+    expect(await popup.textContent('[data-atendimento]')).toContain('Tarefa em andamento: Padaria Pão Quente (11.222.333/0001-81)')
     expect(await popup.textContent('[data-destino]')).toBe('Guardar em Padaria Pão Quente › 2026 › 10 › guias?')
     expect(await popup.textContent('[data-download]')).toContain('11.222.333/0001-81')
     await foto('6-download')
@@ -253,8 +295,23 @@ describe('extensão', () => {
 
   it('CNPJ do arquivo diferente do cliente: não sugere destino', async () => {
     await baixar('#alheio')
+    await conferir()
     await popup.waitForSelector('[data-divergencia]')
     expect(await popup.locator('button:has-text("Guardar")').count()).toBe(0)
+    await popup.click('button:has-text("Dispensar")')
+    await ateQue(async () => (await popup.locator('[data-download]').count()) === 0, 'dispensado')
+  })
+
+  it('a tarefa mudou depois do download: não sugere destino nem busca o arquivo', async () => {
+    await baixar('#darf')
+    const antes = a.servidor.estado.pedidos['/darf.pdf']
+    const cliente = a.servidor.estado.cliente
+    a.servidor.estado.cliente = { id: 'c2', nome: 'Outra Empresa', documento: '45.723.174/0001-10' }
+    await abrirPopup()
+    await popup.waitForSelector('[data-divergencia="cliente_mudou"]')
+    expect(await popup.locator('button:has-text("Guardar"), button:has-text("Conferir")').count()).toBe(0)
+    expect(a.servidor.estado.pedidos['/darf.pdf']).toBe(antes)
+    a.servidor.estado.cliente = cliente
     await popup.click('button:has-text("Dispensar")')
     await ateQue(async () => (await popup.locator('[data-download]').count()) === 0, 'dispensado')
   })
@@ -349,6 +406,9 @@ describe('extensão', () => {
       const disco = await armazem()
       expect([disco.vinculo, disco.renovacao, disco.fila]).toEqual([undefined, undefined, undefined])
       expect(await abrirPopup()).toBe('desvinculada')
+      expect(await popup.locator('[data-sem-aviso]').count()).toBe(foraDoAr ? 1 : 0)
+      expect(await popup.evaluate(() => chrome.storage.session.get(null))).toEqual({})
+      expect(await chavesDoCofre()).toEqual([])
       a.servidor.estado.foraDoAr = false
     }
   })

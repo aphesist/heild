@@ -5,6 +5,7 @@
  * `servidor/src/timesheet.ts` e `pacotes/timesheet/src/{diretas,extensao}.ts`), como manda o
  * adendo do EXTENSAO.md. O que ainda não foi publicado lá está marcado como PENDENTE.
  */
+import { getDomain } from 'tldts'
 import * as z from 'zod'
 
 // O MV3 proíbe `eval`: sem o compilador do Zod.
@@ -45,15 +46,31 @@ export const SaidaRenovar = z.object({
   renovacao_expira_em: Instante,
 })
 
+declare const __ACEITA_TEST__: boolean | undefined
+/** O domínio `.test` só existe no pacote de teste. */
+const TERMINACOES = typeof __ACEITA_TEST__ !== 'undefined' && __ACEITA_TEST__ ? 'br|com|net|org|test' : 'br|com|net|org'
+
+/** Nunca são portal, mesmo que o Administrador os escreva: banco, e-mail, mensageiro e nuvem de arquivos. */
+const BLOQUEADOS = [
+  'itau.com.br', 'bradesco.com.br', 'bb.com.br', 'santander.com.br', 'internetbanking.caixa.gov.br', 'nubank.com.br', 'sicoob.com.br', 'sicredi.com.br',
+  'btgpactual.com', 'safra.com.br', 'banrisul.com.br', 'bancointer.com.br', 'mercadopago.com.br', 'paypal.com',
+  'google.com', 'gmail.com', 'outlook.com', 'live.com', 'office.com', 'office365.com', 'microsoft.com', 'microsoftonline.com', 'sharepoint.com', 'yahoo.com',
+  'yahoo.com.br', 'uol.com.br', 'bol.com.br', 'terra.com.br', 'icloud.com', 'dropbox.com', 'amazonaws.com',
+  'whatsapp.com', 'whatsapp.net', 'telegram.org', 'facebook.com', 'messenger.com', 'instagram.com', 'linkedin.com', 'slack.com', 'discord.com',
+]
+
 /**
- * Só `host` ou `*.host` com um nome antes do sufixo público: nada de caminho, porta, `*` solto,
- * `*.com.br`, `*.gov.br` nem `*.sp.gov.br`.
+ * Só `host` ou `*.host` com um nome antes do sufixo público (Public Suffix List): nada de caminho,
+ * porta, `*` solto, `*.com.br`, `*.adv.br` nem `*.sp.gov.br`, e nada da lista de bloqueio.
  */
 export const Dominio = z
   .string()
   .max(253)
-  .regex(/^(\*\.)?([a-z0-9-]+\.)+(br|com|net|org|test)$/)
-  .refine((d) => !/^(\*\.)?(gov|com|net|org|jus|leg|mp|edu)\.br$/.test(d) && !/^\*\.[a-z]{2}\.(gov|jus|leg|mp)\.br$/.test(d))
+  .regex(new RegExp(`^(\\*\\.)?([a-z0-9-]+\\.)+(${TERMINACOES})$`))
+  .refine((d) => {
+    const host = d.replace(/^\*\./, '')
+    return getDomain(host, { allowPrivateDomains: true }) !== null && !BLOQUEADOS.some((b) => host === b || host.endsWith(`.${b}`))
+  })
 
 /** O portal como a extensão o usa (montado a partir da lista do servidor). */
 export const Portal = z.object({
@@ -93,6 +110,8 @@ export interface Configuracao {
   ligada: boolean
   portais: Portal[]
   captura_downloads: z.infer<typeof CapturaDownloads> | null
+  /** Domínios da lista do servidor que a extensão recusou. */
+  ignorados?: string[]
 }
 
 /** Um pulso. Esquema fechado: não há onde pôr URL, título ou conteúdo. */

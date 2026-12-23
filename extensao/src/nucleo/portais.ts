@@ -11,7 +11,8 @@ const p = (id: string, nome: string, dominios: string[], rotulos: string[] = [])
 
 export const PORTAIS_PADRAO: Portal[] = [
   p('ecac', 'e-CAC', ['cav.receita.fazenda.gov.br'], ['procurador de']),
-  p('simples', 'Simples Nacional', ['www8.receita.fazenda.gov.br'], ['CNPJ']),
+  // Só o rótulo da empresa declarante: um "CNPJ" solto pegaria qualquer um da página.
+  p('simples', 'Simples Nacional', ['www8.receita.fazenda.gov.br'], ['CNPJ Matriz']),
   p('esocial', 'eSocial', ['login.esocial.gov.br', 'www.esocial.gov.br'], ['empregador']),
   p('fgts_digital', 'FGTS Digital', ['fgtsdigital.sistema.gov.br'], ['empregador']),
   p('sefaz_sp', 'Sefaz SP', ['*.fazenda.sp.gov.br']),
@@ -41,26 +42,39 @@ export function portalDaUrl(url: string | undefined, portais: Portal[]): Portal 
 
 export const padraoDeHost = (dominio: string) => `https://${dominio}/*`
 
+/** O manifesto (a lista embutida) já cobre este domínio? */
+const coberto = (d: string, doManifesto: string[]) =>
+  doManifesto.some((b) => b === d || (d.startsWith('*.') ? b.startsWith('*.') && casaDominio(d.slice(2), b) : casaDominio(d, b)))
+
+const EMBUTIDOS = PORTAIS_PADRAO.flatMap((x) => x.dominios)
+
+const pedacos = (texto: string) => [...new Set(texto.toLowerCase().split(/[\s,;]+/))].filter(Boolean)
+
+/** Curinga só no que a lista embutida já cobre: portal acrescentado é host exato. */
+const aceito = (d: string) => Dominio.safeParse(d).success && (!d.startsWith('*.') || coberto(d, EMBUTIDOS))
+
 /**
  * A lista do servidor virando portais. O domínio é texto livre do Administrador ("a.gov.br,
- * b.gov.br e outros"): só entra o que passa por `Dominio`. Os rótulos de identificação vêm dos
+ * b.gov.br e outros"): só entra o que passa por `aceito`. Os rótulos de identificação vêm dos
  * portais embutidos de mesmo domínio, porque o servidor ainda não os manda.
  */
 export function portaisDoServidor(lista: { id: string; portal: string; dominio: string }[]): Portal[] {
   return lista.flatMap((x) => {
-    const dominios = [...new Set(x.dominio.toLowerCase().split(/[\s,;]+/))].filter((d) => Dominio.safeParse(d).success)
+    const dominios = pedacos(x.dominio).filter(aceito)
     if (!dominios.length) return []
     const rotulos = PORTAIS_PADRAO.filter((b) => b.dominios.some((bd) => dominios.some((d) => casaDominio(d.replace(/^\*\./, ''), bd)))).flatMap((b) => b.identificacao.rotulos)
     return [{ id: x.id, nome: x.portal.trim() || dominios[0]!, dominios, ligado: true, identificacao: { seletores: [], rotulos: [...new Set(rotulos)] } }]
   })
 }
 
+/** O que tinha cara de domínio e ficou de fora, para a pessoa ver em vez de sumir calado. */
+export const dominiosIgnorados = (lista: { dominio: string }[]) =>
+  [...new Set(lista.flatMap((x) => pedacos(x.dominio).filter((d) => /[a-z0-9]\.[a-z]/.test(d) && !aceito(d))))]
+
 /**
  * Os domínios que se pode pedir ao navegador: só os da lista que o servidor mandou e que o
  * manifesto ainda não cobre. É a única fonte do `permissions.request` de domínios.
  */
 export function dominiosForaDoManifesto(portais: Portal[], doManifesto: string[]): { dominio: string; portal: string }[] {
-  const coberto = (d: string) =>
-    doManifesto.some((b) => b === d || (d.startsWith('*.') ? b.startsWith('*.') && casaDominio(d.slice(2), b) : casaDominio(d, b)))
-  return portais.filter((p) => p.ligado).flatMap((p) => p.dominios.filter((d) => Dominio.safeParse(d).success && !coberto(d)).map((dominio) => ({ dominio, portal: p.nome })))
+  return portais.filter((p) => p.ligado).flatMap((p) => p.dominios.filter((d) => aceito(d) && !coberto(d, doManifesto)).map((dominio) => ({ dominio, portal: p.nome })))
 }

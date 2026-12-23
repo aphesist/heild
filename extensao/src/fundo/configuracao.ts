@@ -1,11 +1,11 @@
 /** A lista de portais e as chaves chegam como dado, com versão e hash (EXTENSAO, 3.4). */
 import { ConfiguracaoDoServidor, hashDaConfiguracao, type Configuracao, type Portal } from '../contrato.ts'
-import { dominiosForaDoManifesto, padraoDeHost, portaisDoServidor } from '../nucleo/portais.ts'
+import { dominiosForaDoManifesto, dominiosIgnorados, padraoDeHost, portaisDoServidor } from '../nucleo/portais.ts'
 import { chamar, FalhaApi } from './api.ts'
 import { gravar, ler } from './armazem.ts'
 
 export async function atualizarConfiguracao() {
-  const { vinculo, revogada } = await ler('vinculo', 'revogada')
+  const { vinculo, revogada, geracao } = await ler('vinculo', 'revogada', 'geracao')
   if (!vinculo || revogada) return
   let dados: unknown
   try {
@@ -21,7 +21,8 @@ export async function atualizarConfiguracao() {
   // Fica a última boa: só troca se o esquema e o hash valerem.
   if (!c.success || c.data.hash !== (await hashDaConfiguracao(dados as Record<string, unknown>))) return
   const { versao, hash, ligada, portais, captura_downloads = null } = c.data
-  await gravar({ configuracao: { versao, hash, ligada, portais: portaisDoServidor(portais), captura_downloads }, semConexao: false })
+  if ((await ler('geracao')).geracao !== geracao) return
+  await gravar({ configuracao: { versao, hash, ligada, portais: portaisDoServidor(portais), captura_downloads, ignorados: dominiosIgnorados(portais) }, semConexao: false })
   await registrarPortaisExtras()
 }
 
@@ -44,4 +45,13 @@ export async function registrarPortaisExtras() {
   if (atuais.length) await chrome.scripting.unregisterContentScripts({ ids: ['portais-extras'] })
   if (matches.length)
     await chrome.scripting.registerContentScripts([{ id: 'portais-extras', js: ['conteudo.js'], matches, allFrames: true, runAt: 'document_idle' }])
+  await devolverPermissoes(matches)
+}
+
+/** Portal que saiu da lista (ou desvínculo): a permissão dele volta para o navegador. */
+async function devolverPermissoes(emUso: string[]) {
+  const fixas = new Set([...(chrome.runtime.getManifest().host_permissions ?? []), ...emUso])
+  const { origins = [] } = await chrome.permissions.getAll()
+  for (const o of origins)
+    if (!fixas.has(o)) await chrome.permissions.remove({ origins: [o] }).catch(() => {})
 }

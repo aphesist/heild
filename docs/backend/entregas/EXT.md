@@ -1,6 +1,6 @@
 # EXT · Extensão de navegador, versão 1
 
-**22/12/2026 · branch `ext-navegador` · pasta `extensao/`.** Entrega E7 (extensão): v1 e captura de downloads, conforme `docs/planos/apis/EXTENSAO.md` e o subplano 05, seção 3.
+**23/12/2026 · branch `ext-navegador` · pasta `extensao/`.** Entrega E7 (extensão): v1 e captura de downloads, conforme `docs/planos/apis/EXTENSAO.md` e o subplano 05, seção 3.
 
 ## Feito
 
@@ -12,22 +12,25 @@
 - **Fila local** com reenvio, 24 h e 1.500 itens no máximo. O pulso do minuto vai sozinho; o atraso vai em lote (um por minuto, até 60); em erro, a espera cresce (1, 2, 4, 8, 15 min). Lote recusado em definitivo é dividido até sobrar o item ruim, que sai.
 - **Renovação do token:** o novo é gravado antes de qualquer uso; se o service worker morrer no meio, a próxima renovação usa o que está gravado. As renovações são em série; no 409 `RENOVACAO_EM_ANDAMENTO` espera 5,5 s, relê o gravado e tenta de novo, sem tirar nada da fila.
 - **Desvincular** revoga o próprio dispositivo no servidor e apaga chave, token e fila mesmo que a chamada falhe.
-- **Downloads:** só de portal da lista; a extensão busca de novo o arquivo, lê o CNPJ no navegador, mostra o destino e só envia com o clique. `blob:`, `data:` e o que não se repete vão para a página de arrastar. CNPJ divergente não sugere destino.
-- **Interface** em português com tokens, fontes e `<heild-logo>` do design system. Estados: desvinculada, aguardando ciência, capturando, pausada, sem conexão, credencial revogada, desligada pelo escritório e versão desatualizada.
+- **Downloads:** só de portal da lista; no clique em "Conferir" a extensão busca o arquivo mais uma vez, lê o CNPJ no navegador, mostra o destino e a competência (editável, vazia quando não se sabe) e só envia no clique em "Guardar". `blob:`, `data:` e o que não se repete vão para a página de arrastar. O cliente é o da hora do download.
+- **Quando não sugere destino:** cliente desconhecido; tarefa de outro cliente depois do download; CNPJ no arquivo que o cliente não tem (inclusive pessoa física); e, sem CNPJ lido no arquivo, portal mostrando outra empresa ou mais de uma.
+- **Popup:** mostra o CNPJ reconhecido na aba e o cliente da tarefa em andamento, e avisa quando a Heild descarta sinais. A hora do pulso é acertada pelo cabeçalho `Date` da API.
+- **Interface** em português com tokens e `<heild-logo>` do design system e a pilha de fontes do sistema (ver "Fonte da marca"). Estados: desvinculada, aguardando ciência, capturando, pausada, sem conexão, credencial revogada, desligada pelo escritório e versão desatualizada.
 - **Pacotes** `.zip` por loja (`npm run empacotar`).
 
 ## Testes
 
-`npm run typecheck`, `npm test` (32 de unidade) e `npm run test:e2e` (20 ponta a ponta contra o servidor simulado, com a extensão desempacotada no Chromium e os domínios reais dos portais resolvidos para um servidor local).
+`npm run typecheck`, `npm test` (50 de unidade, incluídos o pacote de produção e a comparação com o CNPJ do domínio) e `npm run test:e2e` (22 ponta a ponta contra o servidor simulado, com a extensão desempacotada no Chromium e os domínios reais dos portais resolvidos para um servidor local).
 
-**Contra o servidor da BE-E7A** (`be-e7a-timesheet` em 91bb928, em demonstração, com Postgres local): 8 cenários em `testes/e2e/real.e2e.ts`, todos passando: vínculo, lista de portais com o hash conferido, pulso aceito, lote aceito, renovação com giro do token, captura ligada pelo Administrador e com ciência chegando na configuração, pausa e volta, `timesheet.contexto_atual`, desvincular e revogação pela plataforma. Para repetir, subir aquele servidor (`npm run preparar && npm start`, Node 24) e rodar `HEILD_API_REAL=http://127.0.0.1:8787 npm run test:e2e`.
+**Contra o servidor da BE-E7A** (`be-e7a-timesheet` em 91bb928, em demonstração, com Postgres local): 8 cenários em `testes/e2e/real.e2e.ts`, todos passando: vínculo, lista de portais com o hash conferido, pulso aceito, lote aceito, renovação com giro do token, captura ligada pelo Administrador e com ciência chegando na configuração, pausa e volta, `timesheet.contexto_atual`, desvincular e revogação pela plataforma. Os 22 do simulado também passam no Chrome 140, a versão mínima (`HEILD_CHROME=<executável>`). Para repetir, subir aquele servidor (`npm run preparar && npm start`, Node 24) e rodar `HEILD_API_REAL=http://127.0.0.1:8787 npm run test:e2e`.
 
-**Só contra o simulado:** resposta de renovação perdida com o service worker encerrado, reapresentação de token morto e o envio de arquivos (esquemas da BE-E2 em 621db90; o token do dispositivo só vale neles quando a BE-E7A ligar a porta). O envio de um download normal e de um arquivo arrastado foi conferido à parte contra o código da BE-E2 (preparo, PUT no armazenamento local com CORS e registro), com uma porta de dispositivos de mentira no lugar da do Timesheet.
+**Só contra o simulado:** resposta de renovação perdida com o service worker encerrado, reapresentação de token morto e o envio de arquivos (esquemas da BE-E2 em 621db90; o token do dispositivo só vale neles quando a BE-E7A ligar a porta). Antes das correções da revisão, o envio de um download normal e de um arquivo arrastado foi conferido à parte contra o código da BE-E2 (preparo, PUT no armazenamento local com CORS e registro), com uma porta de dispositivos de mentira no lugar da do Timesheet.
 
 **Não testado:**
 
-- Contra os portais de verdade (exigem login). Os seletores do elemento de identificação estão **vazios**; os rótulos ("procurador de", "empregador", "CNPJ") são suposição a conferir no piloto.
-- No Edge e no Chrome de marca (só o Chromium do contêiner).
+- Contra os portais de verdade (exigem login). Os seletores do elemento de identificação estão **vazios**; os rótulos ("procurador de", "empregador", "CNPJ Matriz") são suposição a conferir no piloto.
+- Com login real: se o arquivo buscado de novo é o mesmo (a comparação é por tamanho e tipo) e se o e-CAC abre serviços em quadros de outros hosts (subcontaria).
+- No Edge e no Chrome de marca (Chromium do contêiner e Chrome for Testing 140).
 - O pedido de permissão do navegador na janela de verdade (`downloads` e portal novo): o teste confere **o que** se pede, não a janela. Conferir à mão antes de publicar.
 - O CI não roda a extensão: o workflow fica fora de `extensao/`.
 
@@ -37,7 +40,9 @@
 | --- | --- | --- | --- |
 | 1 | Ligar o token do dispositivo à porta de `documento.*` (`ligarDispositivos`, em `be-e2-arquivos`) | O aviso aparece e o envio falha com erro na tela | BE-E7A |
 | 2 | Pôr os ids publicados do Chrome e do Edge em `HEILD_ORIGENS_EXTENSAO` (CORS do PUT, já pronto na BE-E2) | O domínio do armazenamento **não** está nas permissões | Implantação |
-| 3 | Seletores e rótulos de identificação na lista (o publicado manda só `leitura`, em texto) | Usa os rótulos embutidos de mesmo domínio | BE-E7A |
+| 3 | Página `extensao/vincular` no aplicativo ligado à API, com o dispositivo e o "Sair" (`extensao.revogar`) | Só a página simulada dos testes: sem ela ninguém vincula | EXT, depois que a BE-SYNC entrar |
+| 4 | Lista estruturada de domínios (hoje é texto livre) | Mostra em Opções o que recusou | BE-E7A |
+| 5 | Seletores e rótulos de identificação na lista (o publicado manda só `leitura`, em texto) | Usa os rótulos embutidos de mesmo domínio | BE-E7A |
 
 O lote fica em 60 pulsos por chamada, o máximo do servidor (a coordenação tinha pedido 120). O servidor responde o resultado por item; como todo item recusado é definitivo, a extensão tira o lote inteiro da fila.
 
@@ -57,7 +62,7 @@ Os textos da coluna da direita vão, como estão, nas fichas das lojas.
 
 Não pede `tabs`, `history`, `cookies`, `webRequest`, `<all_urls>`, `clipboardRead` nem `nativeMessaging`.
 
-**Como o `https://*/*` opcional é contido** (a revisão da loja vai olhar): o único pedido de domínio sai da tela de opções, depois de um clique, e leva só o que `dominiosForaDoManifesto` tira da configuração guardada. A configuração só é aceita se passar no esquema e no hash, e `*.com.br`, `*.gov.br`, `*.sp.gov.br` e afins são descartados. Há teste de unidade e teste de ponta a ponta que interceptam o pedido e conferem os domínios. O hash confere integridade; **não é assinatura**: a origem é garantida pelo HTTPS autenticado. Se quiserem assinatura de verdade, o servidor precisa publicar uma chave.
+**Como o `https://*/*` opcional é contido** (a revisão da loja vai olhar): o único pedido de domínio sai da tela de opções, depois de um clique, e leva só o que `dominiosForaDoManifesto` tira da configuração guardada. A configuração só é aceita se passar no esquema e no hash, sufixos da Public Suffix List (`*.com.br`, `*.adv.br`, `*.sp.gov.br`), bancos, e-mail, mensageiros e nuvem de arquivos são descartados, e portal acrescentado não usa curinga. A permissão de um portal que sai da lista (ou no desvínculo) é devolvida. Há teste de unidade e teste de ponta a ponta que interceptam o pedido e conferem os domínios. O hash confere integridade; **não é assinatura**: a origem é garantida pelo HTTPS autenticado. Se quiserem assinatura de verdade, o servidor precisa publicar uma chave.
 
 ## A credencial: o que protege e o que não protege
 
@@ -76,18 +81,23 @@ A coordenação registra 1 a 3 como adendo no EXTENSAO.md.
 | 3 | Domínios como variáveis do build (aceito) | Não estavam decididos no desenho |
 | 4 | O aviso do download é o popup (com número no ícone), não uma faixa na página | Não mexe na página do governo nem expõe o nome do cliente a ela. O navegador pode recusar abrir o popup sozinho; o número fica |
 | 5 | O CNPJ do arquivo é lido no navegador, pelo melhor esforço (PDF simples e XML) | O desenho quer o CNPJ no aviso, antes de guardar. Sem leitura, o aviso diz isso e pede conferência |
-| 6 | O arquivo é buscado de novo quando o aviso abre, antes do clique em "Guardar" | Para ler o CNPJ. Nada sai do navegador antes do clique, mas o portal recebe um segundo pedido |
+| 6 | O arquivo é buscado de novo, uma vez, no clique em "Conferir" | Para ler o CNPJ. A cópia fica só na memória da sessão (até 4 MB); acima disso, reabrir o aviso pede para arrastar |
 | 7 | Os esquemas estão em `extensao/src/contrato.ts`, não em `pacotes/dominio` | As ferramentas diretas moram em `@heild/timesheet`, que puxa código de servidor; a pasta não é desta trilha |
 | 8 | Sem nome da pessoa e do escritório no popup | O servidor não manda |
-| 9 | Retomada feita na plataforma só vale quando a pausa local vence ou a pessoa clica em "Religar" | Por cautela, a extensão segue a pausa do servidor, mas não a desfaz sozinha |
+| 9 | Sem a PP Neue Montreal no pacote | Ver "Fonte da marca" |
+| 10 | Retomada feita na plataforma só vale quando a pausa local vence ou a pessoa clica em "Religar" | Por cautela, a extensão segue a pausa do servidor, mas não a desfaz sozinha |
 
 O formato das chamadas segue o servidor da BE-E7A, como manda o adendo do EXTENSAO.md. A minha proposta anterior (nomes dos campos, `extensao.renovar`) foi abandonada.
+
+## Fonte da marca
+
+O design system registra licença de uso **web** da PP Neue Montreal; dentro de um pacote de loja ela pode não estar coberta. O pacote sai sem os arquivos da fonte e sem `@font-face`, com a pilha do sistema dos tokens. **Para o dono:** confirmar se a licença cobre a distribuição na extensão.
 
 ## Publicação não listada (depende das contas do dono)
 
 1. **Contas:** Chrome Web Store (taxa única de US$ 5 [a confirmar]) e Partner Center (Edge), no e-mail da Heild, com verificação em duas etapas.
 2. **Antes:** comprar o domínio, publicar a página de vínculo, a API e a política de privacidade; conferir os portais com um escritório.
-3. `npm ci && npm run typecheck && npm test && npm run test:e2e && npm run empacotar`.
+3. Definir `HEILD_HOSTS_ARMAZENAMENTO` com o host exato do bucket (o padrão aceita qualquer bucket S3 de São Paulo). `npm ci && npm run typecheck && npm test && npm run test:e2e && npm run empacotar`.
 4. **Chrome:** Novo item › enviar `heild-extensao-1.0.0-chrome.zip` › ficha (abaixo) › Privacidade (finalidade única, justificativas, dados coletados) › Distribuição: **Não listada** › enviar para revisão.
 5. **Edge:** Partner Center › Extensões › Nova › enviar o `.zip` do Edge › visibilidade **Oculta** › notas para certificação (como testar, com uma conta de demonstração) › publicar.
 6. Anotar o **id** de cada loja: vai em `HEILD_ORIGENS_EXTENSAO` (CORS do upload) e a plataforma recebe o id na URL de vínculo, mas a política de instalação pelo escritório (`ExtensionInstallForcelist`) precisa dele.

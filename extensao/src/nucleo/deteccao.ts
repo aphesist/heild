@@ -19,21 +19,37 @@ const decodificar = (s: string) => {
   }
 }
 
+/** CPF é dado de pessoa: nunca sai como "inscrição". */
+export function cpfValido(texto: string): boolean {
+  if (!/^\d{11}$/.test(texto) || /^(\d)\1{10}$/.test(texto)) return false
+  const digito = (n: number) => {
+    let soma = 0
+    for (let i = 0; i < n; i++) soma += Number(texto[i]) * (n + 1 - i)
+    return ((soma * 10) % 11) % 10
+  }
+  return digito(9) === Number(texto[9]) && digito(10) === Number(texto[10])
+}
+
+export const inscricaoAceitavel = (d: string | undefined): d is string => !!d && /^\d{8,14}$/.test(d) && !cpfValido(d)
+
 export function daUrl(url: string): Identificacao | null {
   const u = new URL(url)
-  const [cnpj] = acharCnpjs(decodificar(`${u.pathname} ${u.search} ${u.hash}`).toUpperCase())
-  if (cnpj) return { metodo_deteccao: 'url', cnpj_detectado: cnpj }
+  const cnpjs = acharCnpjs(decodificar(`${u.pathname} ${u.search} ${u.hash}`).toUpperCase())
+  // Dois CNPJs: não dá para saber de quem é o portal, e não se procura em outro lugar.
+  if (cnpjs.length > 1) return { metodo_deteccao: 'nenhum' }
+  if (cnpjs.length) return { metodo_deteccao: 'url', cnpj_detectado: cnpjs[0]! }
   for (const [nome, valor] of u.searchParams) {
     const d = valor.replace(/[.\-/]/g, '')
-    if (/^(ie|inscricao|inscricaoestadual|nrie|cdie)$/i.test(nome.replace(/_/g, '')) && /^\d{8,14}$/.test(d))
+    if (/^(ie|inscricaoestadual|nrie|cdie)$/i.test(nome.replace(/_/g, '')) && inscricaoAceitavel(d))
       return { metodo_deteccao: 'url', inscricao_detectada: d }
   }
   return null
 }
 
 export function doTitulo(titulo: string): Identificacao | null {
-  const [cnpj] = acharCnpjs(titulo.toUpperCase())
-  return cnpj ? { metodo_deteccao: 'titulo', cnpj_detectado: cnpj } : null
+  const cnpjs = acharCnpjs(titulo.toUpperCase())
+  if (cnpjs.length > 1) return { metodo_deteccao: 'nenhum' }
+  return cnpjs.length ? { metodo_deteccao: 'titulo', cnpj_detectado: cnpjs[0]! } : null
 }
 
 /**

@@ -2,7 +2,7 @@
 // HEILD_ORIGEM_API e HEILD_ORIGEM_APP trocam as origens; HEILD_ORIGENS_MARCA_BRANCA soma os
 // domínios de escritórios com marca própria (separados por vírgula). Nunca curinga.
 import { build } from 'esbuild'
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const raiz = new URL('../', import.meta.url)
@@ -15,6 +15,11 @@ export async function construir(alvo = 'producao', saida = caminho(`dist/${alvo}
   const marcaBranca = process.env.HEILD_ORIGENS_MARCA_BRANCA?.split(',').map((s) => s.trim()).filter(Boolean) ?? []
   const apps = teste ? ['https://app.heild.test'] : [process.env.HEILD_ORIGEM_APP ?? 'https://painel.heild.com.br', ...marcaBranca]
   for (const o of [api, ...apps]) if (o.includes('*') || new URL(o).origin !== o || !o.startsWith('https:')) throw new Error(`Origem inválida: ${o}`)
+
+  // Onde o arquivo pode subir (`.sufixo` ou host exato). Na publicação, o host do bucket.
+  const armazenamento = teste
+    ? ['upload.heild.test']
+    : (process.env.HEILD_HOSTS_ARMAZENAMENTO ?? '.s3.sa-east-1.amazonaws.com').split(',').map((s) => s.trim()).filter(Boolean)
 
   rmSync(saida, { recursive: true, force: true })
   mkdirSync(saida, { recursive: true })
@@ -30,17 +35,28 @@ export async function construir(alvo = 'producao', saida = caminho(`dist/${alvo}
 
   const comum = {
     bundle: true,
-    target: 'chrome127',
-    legalComments: 'none',
+    target: 'chrome140',
+    legalComments: 'none', // as licenças vão em LICENCAS.txt
     minify: false, // a revisão das lojas lê o código
-    define: { __ORIGEM_API__: JSON.stringify(api), __ORIGENS_APP__: JSON.stringify(apps), __COR_AVISO__: JSON.stringify(destaque) },
+    define: { __ORIGEM_API__: JSON.stringify(api), __ORIGENS_APP__: JSON.stringify(apps), __COR_AVISO__: JSON.stringify(destaque), __HOSTS_ARMAZENAMENTO__: JSON.stringify(armazenamento), __ACEITA_TEST__: JSON.stringify(teste) },
     logLevel: 'warning',
   }
   await build({ ...comum, format: 'esm', entryPoints: { fundo: caminho('src/fundo/index.ts'), popup: caminho('src/ui/popup.ts'), opcoes: caminho('src/ui/opcoes.ts'), arquivo: caminho('src/ui/arquivo.ts') }, outdir: saida })
   await build({ ...comum, format: 'iife', entryPoints: { conteudo: caminho('src/conteudo/index.ts') }, outdir: saida })
 
   for (const f of ['popup.html', 'opcoes.html', 'arquivo.html', 'base.css']) cpSync(caminho(`src/ui/${f}`), `${saida}/${f}`)
-  cpSync(caminho('src/ui/marca'), `${saida}/marca`, { recursive: true, filter: (s) => !s.endsWith('.svg') })
+  cpSync(caminho('src/ui/marca'), `${saida}/marca`, { recursive: true, filter: (s) => !s.endsWith('.svg') && !s.endsWith('.woff2') && !s.endsWith('/fontes') })
+  // A fonte da marca não vai no pacote (licença só de web): fica a pilha do sistema dos tokens.
+  writeFileSync(`${saida}/marca/tokens.css`, tokens.replace(/^@font-face\s*\{[^}]*\}\n?/gm, ''))
+  writeFileSync(
+    `${saida}/LICENCAS.txt`,
+    ['zod', 'tldts', 'tldts-core'].map((d) => {
+      const pasta = caminho(`node_modules/${d}`)
+      const licenca = readdirSync(pasta).find((f) => /^licen[cs]e/i.test(f))
+      if (!licenca) throw new Error(`Sem o texto da licença de ${d}`)
+      return `== ${d} ==\n\n${readFileSync(`${pasta}/${licenca}`, 'utf8')}`
+    }).join('\n'),
+  )
   cpSync(caminho('icones'), `${saida}/icones`, { recursive: true })
 
   const manifesto = JSON.parse(readFileSync(caminho('manifest/base.json'), 'utf8'))

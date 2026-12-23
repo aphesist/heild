@@ -41,8 +41,23 @@ async function enviar(nome: string, entrada: object, chave: string): Promise<Des
     return fim
   }
   await gravar({ recuo: null })
-  if (nome === 'extensao.pulso') await seguirPausa(dados)
+  if (nome === 'extensao.pulso' && fim === 'enviado') {
+    await contarDescartes(dados)
+    await seguirPausa(dados)
+  }
   return fim
+}
+
+/** Pausa e repetido são esperados; o resto é hora de trabalho que não entrou, e a pessoa precisa saber. */
+async function contarDescartes(dados: unknown) {
+  const r = SaidaPulso.safeParse(dados)
+  if (!r.success) return
+  const d = r.data.descartados
+  const perdidos = Object.entries(d).filter(([m]) => m !== 'pausada' && m !== 'repetido').reduce((s, [, n]) => s + n, 0)
+  if (!perdidos) return
+  const antes = (await ler('descartes')).descartes
+  const vale = antes && Date.now() - antes.em < 24 * 3_600_000
+  await gravar({ descartes: { total: (vale ? antes.total : 0) + perdidos, relogio: !!(d.antigo || d.futuro) || (!!vale && antes.relogio), em: Date.now() } })
 }
 
 /** A pessoa pode ter pausado pela plataforma: a resposta do pulso conta. */
@@ -62,7 +77,8 @@ export const escoar = (agora = false) =>
     const { revogada, desatualizada, vinculo, recuo, fila } = await ler('revogada', 'desatualizada', 'vinculo', 'recuo', 'fila')
     if (!vinculo || revogada || desatualizada || (recuo && Date.now() < recuo.ate)) return
     const vivos = podar(fila, Date.now())
-    if (vivos.length !== fila.length) await emSerie('fila', () => gravar({ fila: vivos }))
+    // Relida dentro da série: um pulso que entrou agora não se perde.
+    if (vivos.length !== fila.length) await emSerie('fila', async () => gravar({ fila: podar((await ler('fila')).fila, Date.now()) }))
 
     for (const item of vivos.filter((i) => i.ferramenta === 'extensao.pausar')) {
       if ((await enviar(item.ferramenta, item.entrada, item.chave)) === 'tentar_depois') return

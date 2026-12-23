@@ -11,7 +11,8 @@ export async function montar(apiReal?: string) {
   const servidor = await subirServidor(apiReal)
   const destino = `127.0.0.1:${servidor.porta}`
   const contexto = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'heild-perfil-')), {
-    channel: 'chromium',
+    // `HEILD_CHROME` roda os testes noutro executável (a versão mínima, por exemplo).
+    ...(process.env.HEILD_CHROME ? { executablePath: process.env.HEILD_CHROME } : { channel: 'chromium' }),
     ignoreHTTPSErrors: true,
     downloadsPath: mkdtempSync(join(tmpdir(), 'heild-baixados-')),
     args: [

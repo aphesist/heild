@@ -9,9 +9,9 @@ import { NA_API, novaPausa, type ModoPausa } from '../nucleo/pausa.ts'
 import { PORTAIS_PADRAO } from '../nucleo/portais.ts'
 import type { Identificacao } from '../nucleo/deteccao.ts'
 import { apagarChave } from './cofre.ts'
-import { chamar, chamarAberta, esquecerAcesso, FalhaApi, guardarTokens } from './api.ts'
-import { gravar, ler, lerTudo, trancarArmazem } from './armazem.ts'
-import { registrarEntrada, situacaoDaAba, tique } from './captura.ts'
+import { chamar, chamarAberta, desligarDispositivo, esquecerAcesso, FalhaApi, guardarTokens, renovar, SERIE_DO_VINCULO } from './api.ts'
+import { emSerie, gravar, ler, lerTudo, trancarArmazem } from './armazem.ts'
+import { reconhecidoNaAba, registrarEntrada, situacaoDaAba, tique } from './captura.ts'
 import { atualizarConfiguracao, dominiosExtras, portaisDe, registrarPortaisExtras } from './configuracao.ts'
 import { colocarNaFila, escoar } from './envio.ts'
 import * as downloads from './downloads.ts'
@@ -19,15 +19,19 @@ import * as downloads from './downloads.ts'
 export const enderecoDeVinculo = () => `${ORIGENS_APP[0]}/extensao/vincular?extensao=${chrome.runtime.id}`
 
 async function vincular(codigo: string) {
+  // O token do vínculo anterior, para desligar aquele dispositivo depois que o novo valer.
+  const antes = await ler('vinculo', 'revogada')
+  const anterior = antes.vinculo && !antes.revogada ? await renovar().catch(() => null) : null
   const d = SaidaVincular.parse(await chamarAberta('extensao.vincular', { codigo }))
-  esquecerAcesso()
-  // Pode ser outra conta: nada do vínculo anterior segue. A pausa fica, porque é da pessoa.
-  await gravar({ revogada: false, desatualizada: false, semConexao: false, fila: [], configuracao: null, ultimoMinuto: null, recuo: null, ultimoLote: 0, tamanhoLote: null })
-  await chrome.storage.session.clear()
-  await guardarTokens(d)
-  await gravar({
-    vinculo: { dispositivo_id: d.dispositivo_id },
-    vinculandoDesde: null,
+  if (anterior && antes.vinculo!.dispositivo_id !== d.dispositivo_id) await desligarDispositivo(anterior, antes.vinculo!.dispositivo_id).catch(() => {})
+  await emSerie(SERIE_DO_VINCULO, async () => {
+    const { geracao } = await ler('geracao')
+    esquecerAcesso()
+    // Pode ser outra conta: nada do vínculo anterior segue. A pausa fica, porque é da pessoa.
+    await gravar({ geracao: geracao + 1, revogada: false, desatualizada: false, semConexao: false, semAviso: false, descartes: null, fila: [], configuracao: null, ultimoMinuto: null, recuo: null, ultimoLote: 0, tamanhoLote: null })
+    await chrome.storage.session.clear()
+    await guardarTokens(d)
+    await gravar({ vinculo: { dispositivo_id: d.dispositivo_id }, vinculandoDesde: null })
   })
   await atualizarConfiguracao()
   await atualizarIcone()
@@ -36,12 +40,17 @@ async function vincular(codigo: string) {
 async function desvincular() {
   const { vinculo, revogada } = await ler('vinculo', 'revogada')
   // Avisa o servidor, se der. A limpeza local acontece de qualquer jeito.
-  if (vinculo && !revogada)
-    await chamar('extensao.desvincular', {}, `desvincular:${vinculo.dispositivo_id}`).catch(() => {})
-  esquecerAcesso()
-  await apagarChave()
-  await chrome.storage.local.clear()
-  await chrome.storage.session.clear()
+  let avisado = !vinculo || revogada
+  if (!avisado)
+    avisado = await chamar('extensao.desvincular', {}, `desvincular:${vinculo!.dispositivo_id}`).then(() => true, () => false)
+  await emSerie(SERIE_DO_VINCULO, async () => {
+    const { geracao } = await ler('geracao')
+    esquecerAcesso()
+    await apagarChave()
+    await chrome.storage.local.clear()
+    await chrome.storage.session.clear()
+    await gravar({ geracao: geracao + 1, semAviso: !avisado })
+  })
   await registrarPortaisExtras()
   await atualizarIcone()
 }
@@ -75,12 +84,16 @@ async function atualizarIcone() {
   await chrome.action.setTitle({ tabId: aba.id, title: !portal ? 'Heild: fora da lista' : ativo ? 'Heild: ativa neste portal' : 'Heild: parada neste portal' })
 }
 
-async function painel(url: string | undefined) {
+async function painel(url: string | undefined, aba: number | undefined) {
   const { tudo, portal, estado, ativo } = await situacaoDaAba(url)
   return {
     estado,
     ativo,
     portal: portal?.nome ?? null,
+    reconhecido: await reconhecidoNaAba(aba, url),
+    descartes: tudo.descartes && Date.now() - tudo.descartes.em < 24 * 3_600_000 ? tudo.descartes : null,
+    semAviso: tudo.semAviso,
+    ignorados: tudo.configuracao?.ignorados ?? [],
     vinculada: !!tudo.vinculo,
     pausa: tudo.pausa,
     naFila: tudo.fila.length,
@@ -94,7 +107,9 @@ export type Painel = Awaited<ReturnType<typeof painel>>
 
 /** As mensagens das páginas da própria extensão (popup, opções, arquivo). */
 type Pedido =
-  | { tipo: 'painel'; url?: string }
+  | { tipo: 'painel'; url?: string; aba?: number }
+  | { tipo: 'atendimento' }
+  | { tipo: 'buscado'; id: number }
   | { tipo: 'vincular_abrir' }
   | { tipo: 'desvincular' }
   | { tipo: 'pausar'; modo: ModoPausa }
@@ -109,7 +124,11 @@ type Pedido =
 async function daExtensao(m: Pedido): Promise<unknown> {
   switch (m.tipo) {
     case 'painel':
-      return painel(m.url)
+      return painel(m.url, m.aba)
+    case 'atendimento':
+      return downloads.clienteDaTarefa()
+    case 'buscado':
+      return downloads.marcarBuscado(m.id)
     case 'vincular_abrir':
       await gravar({ vinculandoDesde: Date.now() })
       await chrome.tabs.create({ url: enderecoDeVinculo() })
@@ -152,7 +171,7 @@ async function doPortal(m: DoPortal, sender: chrome.runtime.MessageSender) {
 
 chrome.runtime.onMessage.addListener((m, sender, responder) => {
   if (sender.id !== chrome.runtime.id) return false
-  const interna = sender.url?.startsWith(chrome.runtime.getURL(''))
+  const interna = sender.url?.startsWith(chrome.runtime.getURL('')) && (!sender.origin || `${sender.origin}/` === chrome.runtime.getURL(''))
   const tarefa = interna ? daExtensao(m as Pedido) : doPortal(m as DoPortal, sender)
   tarefa.then(
     (dados) => responder({ ok: true, dados }),
@@ -181,11 +200,12 @@ chrome.runtime.onMessageExternal.addListener((m, sender, responder) => {
   return true
 })
 
+/** Os alarmes vêm primeiro: nada que falhe depois pode deixar a fila sem quem a escoe. */
 async function acordar() {
-  await trancarArmazem()
-  await chrome.action.setBadgeBackgroundColor({ color: COR_AVISO })
   if (!(await chrome.alarms.get('minuto'))) await chrome.alarms.create('minuto', { periodInMinutes: 1 })
   if (!(await chrome.alarms.get('configuracao'))) await chrome.alarms.create('configuracao', { periodInMinutes: 15 })
+  await trancarArmazem()
+  await chrome.action.setBadgeBackgroundColor({ color: COR_AVISO })
 }
 
 declare const __COR_AVISO__: string

@@ -46,6 +46,7 @@ async function desenhar() {
       h('p', { class: 'suave' }, 'O tempo registrado mede o esforço por cliente e não substitui o controle de ponto.')),
     secao('Portais da lista',
       h('ul', {}, ...p.portais.map((x) => h('li', {}, `${x.nome}: ${x.dominios.join(', ')}${x.ligado ? '' : ' (desligado)'}`))),
+      !!p.ignorados.length && h('p', { class: 'atencao rotulo', 'data-ignorados': true }, `Domínios da lista que esta extensão não aceita: ${p.ignorados.join(', ')}. Avise o Administrador.`),
       !!faltam.length && h('p', { class: 'atencao' }, `Portais novos esperando permissão: ${faltam.map((e) => e.dominio).join(', ')}`),
       !!faltam.length && h('div', { class: 'linha' }, botao('Permitir', permitirPortais, true))),
     secao('Captura de downloads', ...captura()),

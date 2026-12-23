@@ -1,6 +1,8 @@
 /** Captura de downloads (EXTENSAO, 2.1): nunca automática, só em portal da lista. */
 import { SaidaContexto, SaidaPrepararEnvio, SaidaRegistrar, EntradaPrepararEnvio, EntradaRegistrar } from '../contrato.ts'
-import { nomeBase, podeRepetir, portalDoDownload, TAMANHO_MAXIMO } from '../nucleo/downloads.ts'
+import { hostDeArmazenamento, nomeBase, podeRepetir, portalDoDownload, TAMANHO_MAXIMO, type ClienteDoArquivo } from '../nucleo/downloads.ts'
+import { portalDaUrl } from '../nucleo/portais.ts'
+import { HOSTS_ARMAZENAMENTO } from '../ambiente.ts'
 import { downloadsLigados } from '../nucleo/estado.ts'
 import { normalizarCnpj } from '../nucleo/cnpj.ts'
 import { chamar } from './api.ts'
@@ -21,13 +23,32 @@ async function ligados() {
   return downloadsLigados({ ...tudo, agora: Date.now() }) ? portaisDe(tudo.configuracao) : null
 }
 
+/** O cliente da tarefa em andamento, ou `null`. */
+export async function clienteDaTarefa(): Promise<ClienteDoArquivo | null> {
+  const r = SaidaContexto.parse(await chamar('timesheet.contexto_atual', {}))
+  return r.cliente ? { id: r.cliente.id, nome: r.cliente.nome, cnpj: normalizarCnpj(r.cliente.documento) } : null
+}
+
+/** O que a aba do portal mostrava no momento do download. */
+async function vistoNoPortal(portal: string, quando: number) {
+  const [aba] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
+  const aqui = aba?.url && portalDaUrl(aba.url, (await ligados()) ?? [])?.id === portal ? aba.id : undefined
+  const pistas = ((await lerSessao('deteccoes'))[portal] ?? []).filter((d) => quando - d.em < PISTA_MS)
+  const daAba = aqui === undefined ? [] : pistas.filter((d) => d.aba === aqui)
+  return { cnpjPortal: (daAba.length ? daAba : pistas).at(-1)?.cnpj ?? null, variasEmpresas: new Set(pistas.map((d) => d.cnpj)).size > 1 }
+}
+
 async function aoCriar(d: chrome.downloads.DownloadItem) {
   const portais = await ligados()
   if (!portais || d.incognito) return
   const portal = portalDoDownload(d, portais)
   if (!portal) return // fora da lista: nada é guardado, nem o nome
+  const em = Date.now()
+  const visto = await vistoNoPortal(portal.id, em)
+  // Sem resposta, o cliente fica desconhecido e o aviso não sugere destino.
+  const cliente = await clienteDaTarefa().catch(() => null)
   await emSerie('sessao', async () => {
-    const p: Pendente = { id: d.id, portal: portal.id, portalNome: portal.nome, nome: nomeBase(d.filename), url: d.finalUrl || d.url, tamanho: d.fileSize, em: Date.now() }
+    const p: Pendente = { id: d.id, portal: portal.id, portalNome: portal.nome, nome: nomeBase(d.filename), url: d.finalUrl || d.url, tamanho: d.fileSize, em, cliente, ...visto }
     await gravarSessao({ baixando: { ...(await lerSessao('baixando')), [d.id]: p } })
   })
   // Arquivo pequeno pode terminar antes de o `onCreated` ser tratado.
@@ -41,6 +62,11 @@ async function concluir(id: number) {
     const p = baixando[id]
     if (!p) return false
     delete baixando[id]
+    // Pausada (ou desligada) quando o download terminou: não vira pendente.
+    if (!(await ligados())) {
+      await gravarSessao({ baixando })
+      return false
+    }
     const [d] = await chrome.downloads.search({ id })
     const final: Pendente = { ...p, nome: nomeBase(d?.filename || p.nome), tamanho: d?.fileSize ?? p.tamanho }
     const pendentes = (await lerSessao('pendentes')).filter((x) => x.id !== id)
@@ -74,31 +100,32 @@ export async function listarPendentes(): Promise<Pendente[]> {
 export const dispensar = (id: number) =>
   emSerie('sessao', async () => {
     await gravarSessao({ pendentes: (await lerSessao('pendentes')).filter((p) => p.id !== id) })
+    await chrome.storage.session.remove(`arquivo:${id}`)
   }).then(() => mudou())
 
-/** O que o aviso precisa: para onde iria, e se dá para buscar o arquivo de novo. */
+/** O arquivo vai ser buscado agora: daqui em diante o pedido ao portal não se repete. */
+export const marcarBuscado = (id: number) =>
+  emSerie('sessao', async () => {
+    await gravarSessao({ pendentes: (await lerSessao('pendentes')).map((p) => (p.id === id ? { ...p, buscado: true } : p)) })
+  })
+
+/** O que o aviso precisa: o cliente de agora e se dá para buscar o arquivo de novo. */
 export async function contexto(id: number) {
   const p = (await listarPendentes()).find((x) => x.id === id)
   if (!p) return null
   const portais = (await ligados())!
-  const pistas = ((await lerSessao('deteccoes'))[p.portal] ?? []).filter((d) => p.em - d.em < PISTA_MS)
-  const ultima = pistas.at(-1)
-  const r = SaidaContexto.parse(await chamar('timesheet.contexto_atual', {}))
-  const cnpj = normalizarCnpj(r.cliente?.documento)
   return {
     ...p,
-    cliente: r.cliente ? { id: r.cliente.id, nome: r.cliente.nome, cnpj } : null,
-    /** O portal mostrou há pouco um CNPJ que não é o do cliente da tarefa. */
-    portalDiverge: !!ultima && !!cnpj && ultima.cnpj !== cnpj,
+    agora: await clienteDaTarefa(),
     repetivel: podeRepetir(p.url, portais) && p.tamanho <= TAMANHO_MAXIMO,
-    /** Mais de uma empresa vista neste portal há pouco: a pista pede atenção. */
-    variasEmpresas: pistas.length > 1,
   }
 }
 
 export async function preparar(entrada: unknown) {
   if (!(await ligados())) throw new Error('A captura de downloads está desligada.')
-  return SaidaPrepararEnvio.parse(await chamar('documento.preparar_envio', EntradaPrepararEnvio.parse(entrada)))
+  const r = SaidaPrepararEnvio.parse(await chamar('documento.preparar_envio', EntradaPrepararEnvio.parse(entrada)))
+  if (!hostDeArmazenamento(r.url, HOSTS_ARMAZENAMENTO)) throw new Error('A Heild devolveu um endereço de envio que esta versão não aceita.')
+  return r
 }
 
 export async function registrar(entrada: unknown, id: number) {

@@ -22,7 +22,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, atributos: Reco
 export const botao = (rotulo: string, aoClicar: () => unknown, principal = false) =>
   h('button', { type: 'button', class: principal ? 'principal' : '', onclick: () => void aoClicar() }, rotulo)
 
-export const painel = async (url?: string) => pedir<Painel>({ tipo: 'painel', url })
+export const painel = async (url?: string, aba?: number) => pedir<Painel>({ tipo: 'painel', url, aba })
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 
@@ -36,8 +36,11 @@ export function textoDaPausa(p: Painel['pausa']): string {
 export function cabecalho(p: Painel, recarregar: () => Promise<void>): Node {
   const abrir = () => pedir({ tipo: 'vincular_abrir' }).then(recarregar)
   const pausar = (modo: string) => pedir({ tipo: 'pausar', modo }).then(recarregar)
+  const descartes = p.descartes &&
+    h('p', { class: 'atencao rotulo', 'data-descartes': true },
+      `A Heild descartou ${p.descartes.total} ${p.descartes.total === 1 ? 'sinal' : 'sinais'} nas últimas 24 h.${p.descartes.relogio ? ' Confira o relógio deste computador.' : ''}`)
   const bloco = (titulo: string, texto: string, ...resto: Filho[]) =>
-    h('section', { class: 'cartao', 'data-estado': p.estado }, h('h1', {}, titulo), h('p', { class: 'suave' }, texto), ...resto)
+    h('section', { class: 'cartao', 'data-estado': p.estado }, h('h1', {}, titulo), h('p', { class: 'suave' }, texto), descartes, ...resto)
   const pausas = () =>
     h('div', { class: 'pilha' },
       h('h2', {}, 'Pausar'),
@@ -54,6 +57,7 @@ export function cabecalho(p: Painel, recarregar: () => Promise<void>): Node {
   switch (p.estado) {
     case 'desvinculada':
       return bloco('Extensão desvinculada', 'Vincule à sua conta da Heild. Nada é registrado antes disso.',
+        p.semAviso && h('p', { class: 'atencao rotulo', 'data-sem-aviso': true }, 'Não consegui avisar a Heild ao desvincular: o dispositivo segue ativo lá. Revogue em Minha conta › Dispositivos.'),
         h('div', { class: 'linha' }, botao('Vincular', abrir, true)))
     case 'aguardando_ciencia':
       return bloco('Aguardando a sua ciência', 'Leia, na página da Heild, o que será registrado e confirme. Até lá, a extensão fica parada.',

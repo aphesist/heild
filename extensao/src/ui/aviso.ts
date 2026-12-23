@@ -4,7 +4,7 @@
  */
 import { sha256Hex } from '../contrato.ts'
 import { formatarCnpj } from '../nucleo/cnpj.ts'
-import { classificar, competenciaDoNome, copiaConfere, TAMANHO_MAXIMO } from '../nucleo/downloads.ts'
+import { classificar, competenciaDoNome, conferirDestino, copiaConfere, TAMANHO_MAXIMO, type Bloqueio, type ClienteDoArquivo } from '../nucleo/downloads.ts'
 import { cnpjsDoArquivo } from '../nucleo/leitor.ts'
 import type { Pendente } from '../fundo/armazem.ts'
 import type { contexto as Contexto } from '../fundo/downloads.ts'
@@ -33,18 +33,39 @@ async function buscarDeNovo(c: Ctx): Promise<Arquivo | null> {
   }
 }
 
-async function enviar(c: Ctx, a: Arquivo) {
-  const sha = await sha256Hex(a.dados)
+/** Uma cópia pequena fica na memória da sessão: reabrir o aviso não pede o arquivo de novo ao portal. */
+const MAXIMO_EM_SESSAO = 4 * 1024 * 1024
+const chaveDoArquivo = (id: number) => `arquivo:${id}`
+
+async function lembrarArquivo(id: number, a: Arquivo) {
+  if (a.dados.length > MAXIMO_EM_SESSAO) return
+  let s = ''
+  for (let i = 0; i < a.dados.length; i += 0x8000) s += String.fromCharCode(...a.dados.subarray(i, i + 0x8000))
+  // Sem espaço, paciência: na próxima vez a pessoa arrasta o arquivo.
+  await chrome.storage.session.set({ [chaveDoArquivo(id)]: { dados: btoa(s), nome: a.nome, mime: a.mime } }).catch(() => {})
+}
+
+async function arquivoLembrado(id: number): Promise<Arquivo | null> {
+  const chave = chaveDoArquivo(id)
+  const v = (await chrome.storage.session.get(chave))[chave] as { dados: string; nome: string; mime: string } | undefined
+  return v ? { nome: v.nome, mime: v.mime, dados: Uint8Array.from(atob(v.dados), (x) => x.charCodeAt(0)) } : null
+}
+
+/** `ja`: o arquivo que já subiu. Repetir só o registro não cria o documento duas vezes. */
+async function enviar(c: Ctx, cliente: ClienteDoArquivo, a: Arquivo, competencia: string, ja: { envio_id?: string }) {
   const nome = a.nome.slice(-200)
-  const envio = await pedir<{ envio_id: string; url: string; cabecalhos: Record<string, string> }>({
-    tipo: 'preparar',
-    entrada: { cliente_id: c.cliente!.id, nome_arquivo: nome, tipo_conteudo: a.mime, tamanho_bytes: a.dados.length, sha256: sha },
-  })
-  const r = await fetch(envio.url, { method: 'PUT', headers: envio.cabecalhos, body: a.dados as BodyInit, signal: AbortSignal.timeout(60_000) })
-  // 412: o arquivo já subiu por esta URL; segue para o registro.
-  if (!r.ok && r.status !== 412) throw new Error('O envio do arquivo falhou. Tente de novo.')
-  const competencia = competenciaDoNome(nome)
-  await pedir({ tipo: 'registrar', id: c.id, entrada: { envio_id: envio.envio_id, nome_arquivo: nome, origem_portal: c.portal, ...(competencia ? { competencia } : {}) } })
+  if (!ja.envio_id) {
+    const sha = await sha256Hex(a.dados)
+    const envio = await pedir<{ envio_id: string; url: string; cabecalhos: Record<string, string> }>({
+      tipo: 'preparar',
+      entrada: { cliente_id: cliente.id, nome_arquivo: nome, tipo_conteudo: a.mime, tamanho_bytes: a.dados.length, sha256: sha },
+    })
+    const r = await fetch(envio.url, { method: 'PUT', headers: envio.cabecalhos, body: a.dados as BodyInit, signal: AbortSignal.timeout(60_000) })
+    // 412: o arquivo já subiu por esta URL; segue para o registro.
+    if (!r.ok && r.status !== 412) throw new Error('O envio do arquivo falhou. Tente de novo.')
+    ja.envio_id = envio.envio_id
+  }
+  await pedir({ tipo: 'registrar', id: c.id, entrada: { envio_id: ja.envio_id, nome_arquivo: nome, origem_portal: c.portal, ...(competencia ? { competencia } : {}) } })
 }
 
 export function areaDeSoltar(aoReceber: (a: Arquivo) => void): HTMLElement {
@@ -70,49 +91,81 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
   const falhou = (e: unknown, de_novo: () => unknown) =>
     mostrar(h('p', { class: 'erro' }, e instanceof Error ? e.message : 'Algo deu errado.'), h('div', { class: 'linha' }, botao('Tentar de novo', de_novo, true), dispensar()))
 
+  const bloqueado = (b: Bloqueio, c: Ctx, cnpjs: string[] = []) => {
+    const nome = c.agora?.nome ?? 'este cliente'
+    const texto: Record<Bloqueio, string> = {
+      sem_cliente: 'Não sei de qual cliente é este arquivo.',
+      cliente_mudou: `Quando você baixou este arquivo, a tarefa era de ${c.cliente?.nome}; agora é de ${c.agora?.nome}. Não vou sugerir destino.`,
+      arquivo_diverge: `Atenção: o CNPJ no arquivo (${formatarCnpj(cnpjs[0])}) não é o de ${nome}. Não vou sugerir destino.`,
+      portal_diverge: `Atenção: o portal mostrava o CNPJ ${formatarCnpj(c.cnpjPortal)}, que não é o de ${nome}, e não consegui ler o CNPJ no arquivo. Não vou sugerir destino.`,
+      varias_empresas: `Você abriu mais de uma empresa neste portal antes deste download, e não consegui ler o CNPJ no arquivo. Não vou sugerir destino.`,
+    }
+    mostrar(
+      h('p', { class: b === 'sem_cliente' ? 'suave' : 'atencao', 'data-divergencia': b === 'sem_cliente' ? false : b }, `${texto[b]} Guarde pelo Arquivos da Heild.`),
+      h('div', { class: 'linha' }, dispensar()),
+    )
+  }
+  const situacao = (c: Ctx) => ({ noDownload: c.cliente, agora: c.agora, cnpjPortal: c.cnpjPortal, variasEmpresas: c.variasEmpresas })
+
+  const subido: { envio_id?: string } = {}
   const decidir = async (c: Ctx, a: Arquivo) => {
     const cnpjs = await cnpjsDoArquivo(a.dados, a.nome)
-    const cliente = c.cliente
-    if (!cliente)
-      return mostrar(h('p', { class: 'suave' }, 'Não sei de qual cliente é este arquivo. Guarde pelo Arquivos da Heild.'), h('div', { class: 'linha' }, dispensar()))
-    if (cnpjs.length && cliente.cnpj && !cnpjs.includes(cliente.cnpj))
-      return mostrar(
-        h('p', { class: 'atencao', 'data-divergencia': true }, `Atenção: o CNPJ no arquivo (${formatarCnpj(cnpjs[0]!)}) não é o de ${cliente.nome}. Não vou sugerir destino; guarde pelo Arquivos da Heild.`),
-        h('div', { class: 'linha' }, dispensar()),
-      )
-    const competencia = competenciaDoNome(a.nome)
-    const destino = [cliente.nome, ...(competencia ? competencia.split('-') : []), classificar(a.nome, c.portalNome)].join(' › ')
-    const conferido = cnpjs.length > 0 && !!cliente.cnpj
+    const d = conferirDestino(situacao(c), cnpjs)
+    if ('bloqueio' in d) return bloqueado(d.bloqueio, c, cnpjs)
+    const { cliente, conferido } = d
+    const competencia = h('input', { type: 'month', 'data-competencia': true, value: competenciaDoNome(a.nome) ?? '' })
+    const destino = () => [cliente.nome, ...(competencia.value ? competencia.value.split('-') : []), classificar(a.nome, c.portalNome)].join(' › ')
+    const pergunta = h('p', { 'data-destino': true }, `Guardar em ${destino()}?`)
+    competencia.addEventListener('input', () => (pergunta.textContent = `Guardar em ${destino()}?`))
     const guardar = botao('Guardar', async () => {
       guardar.disabled = true
       try {
-        await enviar(c, a)
-        mostrar(h('p', { class: 'sucesso' }, `✓ Guardado em ${destino}.`))
+        await enviar(c, cliente, a, competencia.value, subido)
+        mostrar(h('p', { class: 'sucesso' }, `✓ Guardado em ${destino()}.`))
       } catch (e) {
         falhou(e, () => decidir(c, a))
       }
     }, true)
     mostrar(
-      h('p', { 'data-destino': true }, `Guardar em ${destino}?`),
+      pergunta,
       h('p', { class: conferido ? 'suave rotulo' : 'atencao rotulo' },
-        conferido ? `CNPJ lido no arquivo: ${formatarCnpj(cliente.cnpj!)}` : 'Não consegui ler o CNPJ no arquivo: confira o cliente antes de guardar.'),
-      c.portalDiverge && !conferido && h('p', { class: 'atencao rotulo' }, 'O portal mostrava o CNPJ de outra empresa há pouco.'),
-      c.variasEmpresas && !conferido && h('p', { class: 'atencao rotulo' }, 'Você abriu mais de uma empresa neste portal há pouco.'),
+        conferido ? `CNPJ lido no arquivo: ${formatarCnpj(cliente.cnpj)}`
+          : cnpjs.length ? `CNPJ lido no arquivo: ${formatarCnpj(cnpjs[0])}. Confira o cliente antes de guardar.`
+            : 'Não consegui ler o CNPJ no arquivo: confira o cliente antes de guardar.'),
+      h('label', { class: 'rotulo' }, 'Competência (deixe vazio se não souber) ', competencia),
       h('div', { class: 'linha' }, guardar, dispensar()),
     )
   }
+
+  const pedirArraste = () =>
+    mostrar(
+      h('p', { class: 'suave' }, 'Este download não dá para buscar de novo.'),
+      h('div', { class: 'linha' }, botao('Arrastar o arquivo', () => chrome.tabs.create({ url: chrome.runtime.getURL(`arquivo.html?id=${p.id}`) }), true), dispensar()),
+    )
 
   const carregar = async () => {
     mostrar(h('p', { class: 'suave' }, `Baixado do ${p.portalNome}. Conferindo…`))
     try {
       const c = await pedir<Ctx | null>({ tipo: 'contexto', id: p.id })
       if (!c) return caixa.remove()
+      const antes = conferirDestino(situacao(c))
+      if ('bloqueio' in antes) return bloqueado(antes.bloqueio, c)
       if (arrastando) return mostrar(areaDeSoltar((a) => void decidir(c, a)), h('div', { class: 'linha' }, dispensar()))
-      const a = await buscarDeNovo(c)
-      if (a) return decidir(c, a)
+      const lembrado = await arquivoLembrado(p.id)
+      if (lembrado) return decidir(c, lembrado)
+      if (!c.repetivel || c.buscado) return pedirArraste()
+      // Só depois do clique: buscar de novo é um pedido ao portal com a sessão da pessoa.
+      const conferir = botao('Conferir', async () => {
+        conferir.disabled = true
+        await pedir({ tipo: 'buscado', id: p.id })
+        const a = await buscarDeNovo(c)
+        if (!a) return pedirArraste()
+        await lembrarArquivo(p.id, a)
+        await decidir(c, a)
+      }, true)
       mostrar(
-        h('p', { class: 'suave' }, 'Este download não dá para buscar de novo.'),
-        h('div', { class: 'linha' }, botao('Arrastar o arquivo', () => chrome.tabs.create({ url: chrome.runtime.getURL(`arquivo.html?id=${p.id}`) }), true), dispensar()),
+        h('p', { class: 'suave' }, `Baixado do ${p.portalNome}. Para sugerir onde guardar, a extensão busca o arquivo mais uma vez no portal.`),
+        h('div', { class: 'linha' }, conferir, dispensar()),
       )
     } catch (e) {
       falhou(e, carregar)

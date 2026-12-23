@@ -56,6 +56,10 @@ export async function subirServidor(apiReal?: string) {
     /** Chave de idempotência → corpo. O teste limpa quando "avança o minuto" à mão. */
     chaves: new Map<string, string>(),
     registrados: [] as Record<string, unknown>[],
+    /** O cliente da tarefa em andamento. */
+    cliente: { id: 'c1', nome: 'Padaria Pão Quente', documento: '11.222.333/0001-81' },
+    /** Quantas vezes cada arquivo do portal foi pedido. */
+    pedidos: {} as Record<string, number>,
     /** O que o servidor real respondeu. */
     reais: [] as { caminho: string; entrada: Record<string, unknown>; status: number; resposta: { resultado: string; dados?: Record<string, unknown>; codigo?: string; mensagem?: string } }[],
   }
@@ -124,7 +128,6 @@ export async function subirServidor(apiReal?: string) {
     return ok({ dispositivo_id: 'dsp-1', ...acesso(), ...renovacaoNova() })
   }
 
-  const cliente = { id: 'c1', nome: 'Padaria Pão Quente', documento: '11.222.333/0001-81' }
   const falha = (status: number, codigo: string) => ({ status, corpo: { resultado: 'erro', codigo, campo: null, mensagem: `Recusado: ${codigo}.`, acao_sugerida: null, tentar_de_novo_em: null } })
   const ok = (dados: unknown) => ({ status: 200, corpo: { resultado: 'ok', dados } })
 
@@ -184,7 +187,7 @@ export async function subirServidor(apiReal?: string) {
         estado.revogado = true
         return ok({ dispositivo_id: 'dsp-1' })
       case 'timesheet.contexto_atual':
-        return ok({ tarefa: null, cliente, hoje: '2026-12-22', proxima_virada: '2026-12-23' })
+        return ok({ tarefa: null, cliente: estado.cliente, hoje: '2026-12-22', proxima_virada: '2026-12-23' })
       case 'documento.preparar_envio': {
         const id = `env${envios.size + 1}`
         envios.set(id, entrada as z.infer<typeof c.EntradaPrepararEnvio>)
@@ -260,6 +263,7 @@ export async function subirServidor(apiReal?: string) {
               new URLSearchParams(location.search).get('extensao'), { tipo: 'heild:vincular', codigo: '${codigo}' },
               (r) => { document.querySelector('output').textContent = JSON.stringify(r ?? chrome.runtime.lastError) })</script>`, 'Vincular a extensão')
         }
+        if (url.pathname.endsWith('.pdf')) estado.pedidos[url.pathname] = (estado.pedidos[url.pathname] ?? 0) + 1
         if (url.pathname === '/darf.pdf') return arquivo(res, 'DARF 10-2026.pdf', pdfCom('CNPJ 11.222.333/0001-81 valor 100,00'))
         if (url.pathname === '/alheio.pdf') return arquivo(res, 'guia DAS 10-2026.pdf', pdfCom('CNPJ 45.723.174/0001-10'))
         return html(res, `

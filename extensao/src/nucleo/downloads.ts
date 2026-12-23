@@ -37,13 +37,67 @@ export function classificar(nome: string, portal: string): TipoArquivo {
   return 'outros'
 }
 
-/** Competência `AAAA-MM` escrita no nome do arquivo; sem ela, `undefined` (não se inventa). */
+/**
+ * Competência `AAAA-MM` sugerida pelo nome do arquivo, só quando o ano e o mês não fazem parte
+ * de uma data completa (`DAS_2026-12-20` diz o dia em que foi gerado, não a competência).
+ * A pessoa vê e corrige antes de guardar.
+ */
 export function competenciaDoNome(nome: string): string | undefined {
   const mm = '(0[1-9]|1[0-2])'
-  const a = nome.match(new RegExp(`(?<!\\d)(20\\d\\d)[-_. ]?${mm}(?!\\d)`))
+  const dia = '(?:0?[1-9]|[12]\\d|3[01])'
+  const a = nome.match(new RegExp(`(?<!\\d)(?<!(?<!\\d)${dia}[-_. ])(20\\d\\d)[-_. ]?${mm}(?!\\d)(?![-_. ]${dia}(?!\\d))`))
   if (a) return `${a[1]}-${a[2]}`
-  const b = nome.match(new RegExp(`(?<!\\d)${mm}[-_. ]?(20\\d\\d)(?!\\d)`))
+  const b = nome.match(new RegExp(`(?<!\\d)(?<!(?<!\\d)${dia}[-_. ])${mm}[-_. ]?(20\\d\\d)(?!\\d)(?![-_. ]${dia}(?!\\d))`))
   return b ? `${b[2]}-${b[1]}` : undefined
+}
+
+export interface ClienteDoArquivo {
+  id: string
+  nome: string
+  /** `null`: pessoa física ou cadastro sem CNPJ. */
+  cnpj: string | null
+}
+
+export interface SituacaoDoDestino {
+  /** O cliente da tarefa quando o arquivo foi baixado. */
+  noDownload: ClienteDoArquivo | null
+  /** O cliente da tarefa agora. */
+  agora: ClienteDoArquivo | null
+  /** O CNPJ que a aba do portal mostrava no download. */
+  cnpjPortal: string | null
+  /** Mais de uma empresa vista neste portal antes do download. */
+  variasEmpresas: boolean
+}
+
+export type Bloqueio = 'sem_cliente' | 'cliente_mudou' | 'arquivo_diverge' | 'portal_diverge' | 'varias_empresas'
+
+export type Destino = { bloqueio: Bloqueio } | { cliente: ClienteDoArquivo; conferido: boolean }
+
+/**
+ * Para onde sugerir guardar. Na dúvida não sugere: arquivo no cliente errado é o erro que não
+ * pode acontecer. Sem o arquivo (`cnpjsDoArquivo` omitido), só o que já dá para saber antes.
+ */
+export function conferirDestino(s: SituacaoDoDestino, cnpjsDoArquivo?: string[]): Destino {
+  if (!s.noDownload || !s.agora) return { bloqueio: 'sem_cliente' }
+  if (s.noDownload.id !== s.agora.id) return { bloqueio: 'cliente_mudou' }
+  const cliente = s.agora
+  if (!cnpjsDoArquivo) return { cliente, conferido: false }
+  const conferido = !!cliente.cnpj && cnpjsDoArquivo.includes(cliente.cnpj)
+  if (cnpjsDoArquivo.length && !conferido) return { bloqueio: 'arquivo_diverge' }
+  if (!conferido && s.cnpjPortal && s.cnpjPortal !== cliente.cnpj) return { bloqueio: 'portal_diverge' }
+  if (!conferido && s.variasEmpresas) return { bloqueio: 'varias_empresas' }
+  return { cliente, conferido }
+}
+
+/** A URL de envio só vale em `https` num host do armazenamento (`.sufixo` ou o host exato). */
+export function hostDeArmazenamento(url: string, hosts: string[]): boolean {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return false
+  }
+  return u.protocol === 'https:' && hosts.some((h) => (h.startsWith('.') ? u.hostname.endsWith(h) : u.hostname === h))
 }
 
 /** A cópia buscada de novo é o arquivo que a pessoa baixou? Página de erro ou de login não é. */
