@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { normalizarCnpj } from '@heild/dominio'
 import { dataCurta, deReais, diasEntre, emReais, percentual, somar, type Centavos } from './dinheiro.ts'
 
 /**
@@ -165,16 +166,20 @@ export function planejarEstorno(o: { parcelas: ParcelaBaixa[]; alocacao: { parce
 /** A referência que vai ao provedor: 32 letras e números, igual para a mesma parcela e via (cabe no txid do Pix). */
 export const chaveDeEmissao = (escritorio: string, parcela: string, via: number) => createHash('sha256').update(`${escritorio}|${parcela}|${via}`).digest('hex').slice(0, 32)
 export const hashDeSegredo = (s: string) => createHash('sha256').update(s).digest('hex')
-/**
- * CPF ou CNPJ sem pontuação. O CNPJ pode ter letras nas 12 primeiras posições (IN RFB 2.229/2024):
- * tirar "tudo que não é número" estraga o documento. Trocar pela regra do domínio quando ela entrar.
- */
-export const limparDocumento = (s: string | null | undefined) => (s ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase()
-export const DOCUMENTO = /^(\d{11}|[0-9A-Z]{12}\d{2})$/
+const cpf = (s: string) => /^\d{11}$/.exec(s.replace(/[.\s-]/g, ''))?.[0] ?? null
+/** CNPJ (regra única do domínio, com letras) ou CPF, sem pontuação; `null` se não tem a forma de nenhum. */
+export const normalizarDocumento = (s: string | null | undefined) => normalizarCnpj(s) ?? cpf(s ?? '')
+/** O documento já normalizado, como vai ao provedor e ao banco: sempre texto. */
+export const documentoNormalizado = (s: string) => normalizarDocumento(s) === s
+/** O documento aparece no texto do extrato, com ou sem pontuação e sem ser pedaço de outro número? */
+const citaDocumento = (texto: string, doc: string) => {
+  const forma = normalizarCnpj(doc) ? doc.replace(/^(..)(...)(...)(....)(..)$/, '$1\\.?$2\\.?$3/?$4-?$5') : doc.replace(/^(...)(...)(...)(..)$/, '$1\\.?$2\\.?$3-?$4')
+  return new RegExp(`(?<![0-9A-Z])${forma}(?![0-9A-Z])`).test(texto.toUpperCase())
+}
 export const soDigitos = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '')
 export const hashDeDuplicidade = (c: { codigo_barras?: string | null; fornecedor: string; fornecedor_documento?: string | null; valor: Centavos; vencimento: string }) => {
   const barras = soDigitos(c.codigo_barras)
-  const quem = limparDocumento(c.fornecedor_documento) || normalizar(c.fornecedor)
+  const quem = normalizarDocumento(c.fornecedor_documento) || normalizar(c.fornecedor)
   return createHash('sha256').update(barras ? `b|${barras}|${c.valor}` : `f|${quem}|${c.valor}|${c.vencimento}`).digest('hex')
 }
 export const normalizar = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -256,7 +261,7 @@ export interface LancamentoExtrato {
 }
 export interface BaseConciliacao {
   recebimentos: { id: string; id_externo: string; cobranca_id: string | null }[]
-  cobrancas: { id: string; cliente_nome: string; documento: string; valor: Centavos; vencimento: string }[]
+  cobrancas: { id: string; cliente_nome: string; documento: string | null; valor: Centavos; vencimento: string }[]
   contas: { id: string; fornecedor: string; codigo_barras: string | null; valor: Centavos; vencimento: string; categoria: string; aprovada: boolean }[]
   /** Lançamentos ainda soltos de outras contas (transferência entre contas). */
   soltos: LancamentoExtrato[]
@@ -287,8 +292,7 @@ export function sugerir(l: LancamentoExtrato, b: BaseConciliacao): Sugestao {
   const r = l.id_externo ? b.recebimentos.find((x) => x.id_externo === l.id_externo || l.descricao.includes(x.id_externo)) : undefined
   if (r && l.valor > 0) return { situacao: 'conciliado', vinculo: { tipo: 'cobranca', id: r.cobranca_id }, categoria: 'Honorários mensais' }
   if (l.valor > 0) {
-    const docs = limparDocumento(l.descricao)
-    const doPagador = b.cobrancas.filter((c) => (c.documento.length >= 11 && docs.includes(c.documento)) || nomesBatem(l.descricao, c.cliente_nome))
+    const doPagador = b.cobrancas.filter((c) => (c.documento && citaDocumento(l.descricao, c.documento)) || nomesBatem(l.descricao, c.cliente_nome))
     const exatas = doPagador.filter((c) => c.valor === l.valor).sort((x, y) => Math.abs(diasEntre(x.vencimento, l.data)) - Math.abs(diasEntre(y.vencimento, l.data)))
     if (exatas.length) return { situacao: 'sugerido', vinculo: { tipo: 'cobranca', id: exatas[0]!.id }, sugestao: 'Honorários mensais', confianca: exatas.length === 1 ? 'alta' : 'baixa' }
     if (doPagador.length) return { situacao: 'nao_conciliado', vinculo: null, sugestao: `Cobrança em aberto de ${doPagador[0]!.cliente_nome}`, confianca: 'baixa', divergencia: 'valor diferente do cobrado' }

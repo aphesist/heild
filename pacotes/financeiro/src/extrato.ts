@@ -1,7 +1,7 @@
 import { ErroRegra, type ContextoExec, type PortaEventos, type Tx } from '@heild/processos'
 import { deReais, dia, paraReais, type Centavos } from './dinheiro.ts'
 import { novoId } from './banco-pedido.ts'
-import { limparDocumento, SETOR, sugerir, type BaseConciliacao, type LancamentoExtrato } from './regras.ts'
+import { normalizarDocumento, SETOR, sugerir, type BaseConciliacao, type LancamentoExtrato } from './regras.ts'
 import { inserir, type L } from './sql.ts'
 
 /** Lê um OFX (1.x em SGML ou 2.x em XML): só data, valor, id e descrição de cada movimento. */
@@ -79,7 +79,7 @@ async function baseDeConciliacao(tx: Tx, ls: { data: string; id_externo: string 
   ])
   return {
     recebimentos: recebimentos as never,
-    cobrancas: cobrancas.map((c) => ({ id: c.id, cliente_nome: c.nome, documento: limparDocumento(c.documento), valor: deReais(c.falta), vencimento: dia(c.vencimento) })),
+    cobrancas: cobrancas.map((c) => ({ id: c.id, cliente_nome: c.nome, documento: normalizarDocumento(c.documento), valor: deReais(c.falta), vencimento: dia(c.vencimento) })),
     contas: contas.map((c) => ({ id: c.id, fornecedor: c.fornecedor, codigo_barras: c.codigo_barras, valor: deReais(c.valor), vencimento: dia(c.vencimento), categoria: c.categoria, aprovada: c.situacao === 'aprovada' || c.situacao === 'agendada' })),
     soltos: soltos.map((l) => ({ id: l.id, conta_id: l.conta_id, data: dia(l.data), valor: deReais(l.valor), descricao: l.descricao_extrato })),
     regras: regras as never,

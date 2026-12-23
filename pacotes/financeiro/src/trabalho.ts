@@ -5,7 +5,7 @@ import { FILAS_FIN, novoId } from './banco-pedido.ts'
 import { agora, dataCurta, deReais, dia, emReais, hoje, paraReais, type Centavos } from './dinheiro.ts'
 import type { PortaConectores, PortaNotas } from './portas.ts'
 import { Achado, provedores, Titulo, type AvisoPagamento } from './provedores/index.ts'
-import { aceitaPagamento, canalDe, CATEGORIA_COBRANCA, chaveDeEmissao, DOCUMENTO, gruposDeNota, hashDasLinhas, limparDocumento, montarFatura, passoDeHoje, planejarBaixa, planejarEstorno, SETOR, textoDoPasso, type Linha, type PassoRegua } from './regras.ts'
+import { aceitaPagamento, canalDe, CATEGORIA_COBRANCA, chaveDeEmissao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, SETOR, textoDoPasso, type Linha, type PassoRegua } from './regras.ts'
 import { agrupar, aprovadoresSql, avisar, centavos, inserir, mudar, paraParcela, type L } from './sql.ts'
 
 /**
@@ -58,7 +58,7 @@ export async function emitir(b: Base, j: { escritorio_id: string; emissao_id: st
     b.conectores!.chamar({ escritorio_id: esc, conector: provedores[cx.provedor]!.conector.id, capacidade, entrada: dados, conexao_ref: cx.conexao_ref, configuracao: cx.configuracao, ambiente: cx.ambiente })
   const entrada = {
     chave: e.chave, numero: r.c.numero, descricao: `Honorários ${r.c.competencia.slice(5, 7)}/${r.c.competencia.slice(0, 4)}: fatura ${r.c.numero}`, valor_centavos: centavos(e.valor_centavos), moeda: 'BRL', vencimento: dia(e.vencimento), meio: e.meio === 'pix' || e.meio === 'pix_automatico' ? 'pix' : 'boleto',
-    pagador: { nome: r.k.nome, documento: limparDocumento(r.k.documento) }, multa_pct: Number(r.p?.multa ?? 0), juros_mes_pct: Number(r.p?.juros_mes ?? 0),
+    pagador: { nome: r.k.nome, documento: normalizarDocumento(r.k.documento) ?? '' }, multa_pct: Number(r.p?.multa ?? 0), juros_mes_pct: Number(r.p?.juros_mes ?? 0),
   }
 
   if (e.situacao === 'cancelar') {
@@ -292,8 +292,7 @@ export async function faturasDaCompetencia(tx: Tx, competencia: string, clientes
   return contratos.map((k) => {
     const f = montarFatura({ competencia, itens: (pi.get(k.id) ?? []) as never, politica_13o: k.politica_13o, avulsos: (pa.get(k.cliente_id) ?? []) as never, despesas: (pd.get(k.cliente_id) ?? []) as never })
     const vencimento = `${competencia}-${String(k.dia_vencimento).padStart(2, '0')}`
-    const doc = limparDocumento(k.documento)
-    const problema = pe.has(k.cliente_id) ? `Já existe a cobrança ${pe.get(k.cliente_id)![0]!.numero} para este mês.` : f.total <= 0 ? 'Não há item de contrato valendo neste mês.' : !DOCUMENTO.test(doc) ? 'O cadastro do cliente está sem CPF ou CNPJ.' : null
+    const problema = pe.has(k.cliente_id) ? `Já existe a cobrança ${pe.get(k.cliente_id)![0]!.numero} para este mês.` : f.total <= 0 ? 'Não há item de contrato valendo neste mês.' : !normalizarDocumento(k.documento) ? 'O cadastro do cliente está sem CPF ou CNPJ.' : null
     return { contrato: k as L, linhas: f.linhas, total: f.total, vencimento, problema, hash: hashDasLinhas(f.linhas) }
   })
 }
@@ -380,7 +379,7 @@ export async function tratarNota(b: Base, j: { escritorio_id: string; nota_id: s
       return
     }
     const antes = r.emissao === 'pendente' ? null : await b.notas.consultar({ escritorio_id: esc, chave: r.chave_emissao })
-    const n = antes ?? (await b.notas.emitir({ escritorio_id: esc, chave: r.chave_emissao, tomador: { nome: r.nome, documento: limparDocumento(r.documento) }, competencia: r.competencia, codigo_servico: r.codigo, descricao: `${r.servico} ${r.competencia}`, valor_centavos: deReais(r.valor), moeda: 'BRL', retencoes: r.retencoes }))
+    const n = antes ?? (await b.notas.emitir({ escritorio_id: esc, chave: r.chave_emissao, tomador: { nome: r.nome, documento: normalizarDocumento(r.documento) ?? '' }, competencia: r.competencia, codigo_servico: r.codigo, descricao: `${r.servico} ${r.competencia}`, valor_centavos: deReais(r.valor), moeda: 'BRL', retencoes: r.retencoes }))
     await marcar({ situacao: 'emitida', emissao: 'emitida', numero: n.numero, id_externo: n.id_externo, motivo: null }, `NFS-e ${n.numero} emitida: ${emReais(deReais(r.valor))}`)
   } catch (x) {
     if (r.emissao !== 'cancelando' && x instanceof ErroConector && (x.codigo === 'RECUSADO' || x.codigo === 'ENTRADA_INVALIDA')) {

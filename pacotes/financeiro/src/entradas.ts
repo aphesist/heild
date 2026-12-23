@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { DOCUMENTO, SERVICOS } from './regras.ts'
+import { documentoNormalizado, SERVICOS } from './regras.ts'
 
 /** As entradas das ferramentas de escrita. Dinheiro sempre em centavos inteiros, com a moeda explícita. */
 export const Id = z.string().min(1).max(80)
@@ -12,7 +12,7 @@ export const Valor = z.number().int().positive().max(1_000_000_000)
 const Moeda = z.literal('BRL').default('BRL')
 const Meio = z.enum(['boleto', 'pix'])
 const Servico = z.enum(SERVICOS)
-const Documento = z.string().regex(DOCUMENTO, 'CPF ou CNPJ sem pontuação.')
+const Documento = z.string().min(11).max(14).refine(documentoNormalizado, 'CPF ou CNPJ sem pontuação (o CNPJ pode ter letras maiúsculas).')
 const LinhaCobranca = z.object({ tipo: z.enum(['item', 'avulso']).default('item'), descricao: Texto, valor_centavos: Valor, servico: Servico.optional() }).strict()
 const ItemContrato = z.object({ servico: Servico, descricao: Texto, valor_centavos: Valor, tipo_cobranca: z.enum(['fixo', 'por_faixa', 'por_unidade']).default('fixo'), faixa: z.string().max(80).optional() }).strict()
 const lista = <T extends z.ZodType>(t: T, max = 100) => z.array(t).max(max)

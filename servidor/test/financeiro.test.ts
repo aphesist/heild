@@ -432,10 +432,12 @@ describe('faturamento do mês e notas', () => {
   })
   it('NFS-e: em dúvida consulta antes de emitir; rejeitada avisa; o reembolso não entra', async () => {
     const emitidas = new Map<string, number>()
+    const tomadores = new Set<string>()
     let cair = true
     const notas: PortaNotas = {
       emitir: async (n) => {
         emitidas.set(n.chave, (emitidas.get(n.chave) ?? 0) + 1)
+        tomadores.add(n.tomador.documento)
         if (cair) {
           cair = false
           throw new Error('ETIMEDOUT')
@@ -445,13 +447,15 @@ describe('faturamento do mês e notas', () => {
       consultar: async ({ chave: k }) => (emitidas.has(k) ? { numero: '2026/77', id_externo: `n-${k}` } : null),
       cancelar: async () => undefined,
     }
-    const c = await cobrar()
+    await adm`update cliente set documento = '12.ABC.345/01DE-35' where escritorio_id = ${ESC} and id = 'c4'`
+    const c = await cobrar({ cliente_id: 'c4' })
     const [n] = await adm`select id, chave_emissao from nota_servico_escritorio where escritorio_id = ${ESC} and cobranca_id = ${c.id}`
     const b = { ...base, notas }
     await tratarNota(b, { escritorio_id: ESC, nota_id: n!.id }).catch(() => undefined)
     await tratarNota(b, { escritorio_id: ESC, nota_id: n!.id })
     await tratarNota(b, { escritorio_id: ESC, nota_id: n!.id })
     expect(emitidas.get(n!.chave_emissao)).toBe(1)
+    expect([...tomadores]).toEqual(['12ABC34501DE35'])
     expect(await um(adm`select numero, situacao from nota_servico_escritorio where escritorio_id = ${ESC} and id = ${n!.id}`)).toEqual({ numero: '2026/77', situacao: 'emitida' })
     expect((await f(fabia, 'nfse.escritorio.emitir', { cobranca_id: c.id })).status).not.toBe(200)
     await comCartao(fabia, 'nfse.escritorio.cancelar', { nota_id: n!.id, motivo: 'Tomador errado' })

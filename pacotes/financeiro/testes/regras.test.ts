@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arredondar, deReais, paraReais, percentual, ratear, somarDiasUteis, somarMeses } from '../src/dinheiro.ts'
-import { alcadaDaConta, chaveDeEmissao, DOCUMENTO, encargos, gruposDeNota, limparDocumento, montarFatura, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type PassoRegua } from '../src/regras.ts'
+import { alcadaDaConta, chaveDeEmissao, documentoNormalizado, encargos, gruposDeNota, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type PassoRegua } from '../src/regras.ts'
 import { lerOfx } from '../src/extrato.ts'
 
 const politica = { juros_mes: 1, multa: 2 }
@@ -112,10 +112,20 @@ describe('conciliação', () => {
     expect(sugerir(l, vazio)).toMatchObject({ situacao: 'nao_conciliado', divergencia: 'pagador desconhecido' })
   })
   it('CNPJ com letras não perde as letras', () => {
-    expect(limparDocumento('12.abc.345/01DE-35')).toBe('12ABC34501DE35')
-    expect(['12ABC34501DE35', '23456789000101', '12345678901'].every((d) => DOCUMENTO.test(d))).toBe(true)
-    expect(['12ABC34501DEX5', '1234567890A', '123'].some((d) => DOCUMENTO.test(d))).toBe(false)
+    expect(normalizarDocumento('12.abc.345/01DE-35')).toBe('12ABC34501DE35')
+    expect(normalizarDocumento('123.456.789-01')).toBe('12345678901')
+    expect(['12ABC34501DEX5', '1234567890A', '123', '', null].map(normalizarDocumento)).toEqual([null, null, null, null, null])
+    expect(['12ABC34501DE35', '23456789000101', '12345678901'].every(documentoNormalizado)).toBe(true)
+    expect(documentoNormalizado('12.ABC.345/01DE-35')).toBe(false)
     expect(sugerir({ ...l, descricao: 'PIX REC 12.ABC.345/01DE-35' }, { ...vazio, cobrancas: [{ ...cob, cliente_nome: 'Outro Nome', documento: '12ABC34501DE35' }] })).toMatchObject({ situacao: 'sugerido', confianca: 'alta' })
+  })
+  it('acha o documento do pagador no extrato, com ou sem pontuação, e não um pedaço de outro número', () => {
+    const acha = (descricao: string, documento: string | null) => sugerir({ ...l, descricao }, { ...vazio, cobrancas: [{ ...cob, cliente_nome: 'Outro Nome', documento }] }).situacao === 'sugerido'
+    for (const d of ['TED-12ABC34501DE35', 'pix cnpj:12.abc.345/01de-35.', '12ABC34501DE35/HONORARIOS']) expect(acha(d, '12ABC34501DE35'), d).toBe(true)
+    expect(acha('PIX 123.456.789-01', '12345678901')).toBe(true)
+    expect(acha('DOC 9912345678901', '12345678901')).toBe(false)
+    expect(acha('PIX 12345018935', '12ABC34501DE35')).toBe(false)
+    expect(acha('PIX SEM DOCUMENTO', null)).toBe(false)
   })
   it('conta paga sem aprovação aparece como divergência; transferência acha o par', () => {
     const conta = { id: 'cp', fornecedor: 'Energisa', codigo_barras: null, valor: 100_000, vencimento: '2026-11-20', categoria: 'Energia', aprovada: false }
