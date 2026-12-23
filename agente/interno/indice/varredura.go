@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -421,13 +422,17 @@ func (v *Varredor) Varrer(ctx context.Context, raiz *raizes.Raiz) (Resumo, error
 	return res, descarregar()
 }
 
+// listar devolve as entradas por nome: a ordem do sistema de arquivos muda de máquina para
+// máquina, e com ela mudaria a ordem da varredura.
 func listar(r *os.Root, dir string) ([]fs.DirEntry, error) {
 	f, err := r.Open(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return f.ReadDir(-1)
+	entradas, err := f.ReadDir(-1)
+	slices.SortFunc(entradas, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return entradas, err
 }
 
 func temPrefixo(chave string, prefixos []string) bool {
