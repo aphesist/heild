@@ -591,15 +591,17 @@ def test_toda_linha_que_nao_entra_e_contada():
 
 
 def partir(c: int, r) -> str:
-    """O milhar solto do resto, como o PDF e o OCR o deixam: `1. 000,00`, `1 000,00`, `1 .000,00`."""
-    inteiro, resto = br(c).split(".", 1)
-    return r.choice([f"{inteiro}. {resto}", f"{inteiro} {resto}", f"{inteiro} .{resto}"])
+    """O número com um espaço em qualquer posição, como o PDF e o OCR o deixam: `1. 000,00`, `1.000, 00`, `1.000,0 0`, `1 000,00`."""
+    n = br(c)
+    i = r.randrange(1, len(n))
+    # Às vezes o ponto ou a vírgula se perde junto.
+    return n[:i] + " " + n[i + (n[i] in ".," and r.random() < 0.3) :]
 
 
 @pytest.mark.parametrize("conta", CONTAS)
 @pytest.mark.parametrize("ordem", ["antigo", "novo", "dias"])
-def test_o_milhar_partido_nao_estraga_a_linha_vizinha(conta, ordem):
-    """O valor partido sai errado, e sai marcado. As outras linhas saem certas ou marcadas."""
+def test_o_numero_partido_nao_estraga_a_linha_vizinha(conta, ordem):
+    """O valor ou o saldo partido, em qualquer posição: a linha sai marcada ou contada. As outras saem certas ou marcadas."""
     partidas = provadas = 0
     for semente, valor, saldo, onde, redondo in product(range(12), ["nada", "menos", "dc"], ["nada", "menos", "dc"], ["linha", "dia", "propria"], [True, False]):
         r = random.Random(f"partido-{semente}")
@@ -616,7 +618,14 @@ def test_o_milhar_partido_nao_estraga_a_linha_vizinha(conta, ordem):
         for i in quais:
             _, d, v, _ = novas[i]
             assert texto.count(f"{d} {escrito(v, valor)}") == 1
-            texto = texto.replace(f"{d} {escrito(v, valor)}", f"{d} {escrito(v, valor).replace(br(v), partir(v, r))}")
+            inteira = next(x for x in texto.splitlines() if f" {d} " in x)
+            alvo, s = f"{d} {escrito(v, valor)}", novas[i][3]
+            # Uma em três parte o saldo da linha, e não o valor.
+            if inteira.endswith(f"{alvo} {escrito(s, saldo)}") and r.random() < 0.33:
+                nova = inteira[: -len(escrito(s, saldo))] + escrito(s, saldo).replace(br(s), partir(s, r))
+            else:
+                nova = inteira.replace(alvo, f"{d} {escrito(v, valor).replace(br(v), partir(v, r))}")
+            texto = texto.replace(inteira, nova)
         for imagem in (False, True):
             e = ler_texto(texto, imagem)
             certo = {d: v for _, d, v, _ in novas}
@@ -638,7 +647,7 @@ def test_a_linha_de_valor_duvidoso_nao_prova_a_vizinha():
 
 def test_linha_com_algarismo_depois_do_primeiro_lancamento_e_sempre_contada():
     base = "Agencia 1234 Conta 12345-6\n01/10/2026 SALDO ANTERIOR 10.000,00 C\n02/10/2026 PAGTO X 500,00 9.500,00 C\n"
-    casos = {"PIX LOJA 200,00-D": "formato", "PIX LOJA 2OO,00": "formato", "PIX LOJA 200,0": "formato", "PIX LOJA 200": "formato", "05/10/2026 200,0": "formato", "200.5": "formato", "DOC 123456 JOAO": "texto",
+    casos = {"PIX LOJA 2OO,00": "formato", "PIX LOJA 200,0": "formato", "PIX LOJA 200": "formato", "05/10/2026 200,0": "formato", "200.5": "formato", "DOC 123456 JOAO": "texto", "NF 1234": "texto", "DOC 1234": "texto", "NFe 12": "texto", "REF 1234": "formato", "DOC 200 D": "formato", "NF 200,0": "formato",
              "CPF ***.123.456-**": "pagina", "Pagina 2 de 3": "pagina", "Agencia 1234 Conta 12345-6": "pagina", "Periodo 01/10/2026 a 31/10/2026": "pagina", "CNPJ 12.345.678/0001-95 taxa 1,99%": "pagina"}
     for linha, motivo in casos.items():
         e = ler_texto(base + linha + "\n03/10/2026 VENDA BALCAO 500,00 10.000,00 C\n")
@@ -647,9 +656,42 @@ def test_linha_com_algarismo_depois_do_primeiro_lancamento_e_sempre_contada():
         assert bool(_ls(e)[-1][2]) == (motivo == "formato"), linha
 
 
+def test_linha_datada_antes_do_primeiro_lancamento_nao_some():
+    """`PAGTO` era tomado por página, e a vizinha saía com o sinal trocado."""
+    antes, depois = "01/10/2026 SALDO ANTERIOR 10.000,00 C\n", "\n03/10/2026 VENDA BALCAO 500,00 9.500,00 C\n"
+    for d in ("PAGTO FORNECEDOR", "PAGAMENTO FORNECEDOR", "02/10/2026 BOLETO", "PAG FORNECEDOR"):
+        for n in ("1.000,00-D", "1000,00-D", "1.000,00 -D"):
+            e = ler_texto(f"{antes}02/10/2026 {d} {n}{depois}")
+            assert [(x["valor_centavos"], x["conferir"]) for x in e["lancamentos"]] == [(-100_000, None), (50_000, None)], (d, n)
+        for n in ("1000", "1.0OO,00", "1OOO,OO"):
+            e = ler_texto(f"{antes}02/10/2026 {d} {n}{depois}")
+            assert [(x["valor_centavos"], x["conferir"]) for x in e["lancamentos"]] == [(50_000, "sem_sinal")], (d, n)
+            assert {x["motivo"]: x["primeiras"] for x in e["descartadas"]} == {"saldo": [1], "formato": [2]}, (d, n)
+
+
+def test_centavo_partido_nao_grava_o_saldo_como_valor():
+    for n in ("1.332, 25 C", "1.332,2 5 C", "1.332 ,25 C", "1.33 2,25 C", "1.332, 25", "1.332, 25-", "332, 25 C"):
+        e = ler_texto(f"01/10/2026 SALDO ANTERIOR 10.100,00 C\n02/10/2026 PIX RECEBIDO JOAO {n} 11.432,25 C\n")
+        assert [x["conferir"] for x in e["lancamentos"]] == ["mais_de_um_valor"], n
+
+
+def test_numero_do_papel_na_continuacao_nao_tira_a_prova():
+    linhas = "01/10/2026 SALDO ANTERIOR 1.000,00 C\n02/10/2026 PAGTO X 100,00 900,00 C\n{0}\n03/10/2026 VENDA 500,00 1.400,00 C\n{0}\n04/10/2026 ALUGUEL 200,00 1.200,00 C\n"
+    for d in ("NF 1234", "AG 1234", "DOC 1234", "NF-e 123", "NF n. 1234 AG 12"):
+        assert [x["conferir"] for x in ler_texto(linhas.format(d))["lancamentos"]] == [None] * 3, d
+
+
+def test_a_primeira_data_ilegivel_nao_da_o_saldo_da_vespera():
+    # Do mais novo ao mais velho: a linha que não se leu é a última do tempo, e não um cabeçalho.
+    for d in ("04/10/2O26", "O4/10/2026", "04/1O/2026", "04102026"):
+        for linha in ("TARIFA 50,00 D 900,00 C", "TARIFA 50,00 D"):
+            e = ler_texto(f"Periodo 01/10/2026 a 31/10/2026\n{d} {linha}\n03/10/2026 PIX RECEBIDO 150,00 C 950,00 C\n02/10/2026 TARIFA 200,00 D 800,00 C\n01/10/2026 SALDO ANTERIOR 1.000,00 C\n", imagem=True)
+            assert e["saldo_final_centavos"] is None, (d, linha)
+
+
 def test_o_milhar_partido_por_espaco_vai_para_conferencia():
     for linha in ("PAGTO FORNECEDOR 1. 234,56 D", "PAGTO FORNECEDOR 1 234,56 D", "PAGTO 12.345 678,90 D"):
-        assert _ls(ler_texto(f"02/10/2026 {linha}\n"))[0][2] == "leitura_incerta", linha
+        assert _ls(ler_texto(f"02/10/2026 {linha}\n"))[0][2] == ("leitura_incerta" if linha == "PAGTO FORNECEDOR 1 234,56 D" else "mais_de_um_valor"), linha
     # Com a conta fechando, o valor é aquele. A data da compra não é milhar.
     assert _ls(ler_texto("01/10/2026 SALDO ANTERIOR 100,00 C\n02/10/2026 PARCELA 3 10,00 D 90,00 C\n")) == [("2026-10-02", -1000, None)]
     assert _ls(ler_texto("02/10/2026 COMPRA CARTAO 05/10 10,00 D\n")) == [("2026-10-02", -1000, None)]

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mudouOAcesso, porAutomacao, semASuspeita, nomesDasEscritas } from '@heild/arquivos'
 import { Repositorio } from '@heild/dominio'
 import { TipoDocumentoEsquema } from '../../pacotes/arquivos/src/regras.ts'
@@ -298,6 +298,39 @@ describe('integrante suspeita que o documento é de outro cliente', () => {
   const avisos = async () => Number((await banco()`select count(*)::int as n from notificacao where escritorio_id = ${ESC} and titulo = 'Documento pode estar no cliente errado'`)[0]!.n)
   const confirmar = (documento_id: string, cliente_id: string | null) => ferramenta(m.app, adm, 'documento.confirmar_origem', { documento_id, cliente_id })
   const ESCONDIDO = { visivel_ao_cliente: false, cliente_id: 'c2', arq: { cliente_id: 'c2', conferencia: 'cliente_mudou' } }
+  // O teto é por cliente e por hora: cada teste começa a hora do zero.
+  const zerarHora = () => banco()`delete from notificacao where escritorio_id = ${ESC} and id like 'nt-junto-%'`
+  beforeEach(zerarHora)
+
+  it('no máximo 10 por cliente e por hora, com um aviso só; e a sugestão que uma pessoa recusou não volta', async () => {
+    const n = await avisos()
+    const ids: string[] = []
+    for (let i = 0; i < 12; i++) ids.push(await subir({ tipo: 'guia' }))
+    // A hora não pode virar no meio das doze.
+    const falta = 3_600_000 - (Date.now() % 3_600_000)
+    if (falta < 20_000) await new Promise((ok) => setTimeout(ok, falta + 100))
+    const respostas = []
+    for (const id of ids) respostas.push(await mover({ documento_id: id, cliente_id: 'c3' }, INTEGRANTE))
+    expect(respostas.map((r) => r.status)).toEqual([...Array(10).fill(200), 422, 422])
+    expect(JSON.stringify(respostas[10]!.corpo)).toContain('Uma pessoa precisa conferir')
+    for (const [i, id] of ids.entries()) expect((await doc(id)).visivel_ao_cliente, String(i)).toBe(i >= 10)
+    expect(await avisos()).toBe(n + 1)
+    const [a] = await banco()`select corpo from notificacao where escritorio_id = ${ESC} and id like 'nt-junto-%'`
+    expect(a!.corpo).toContain('10 documentos')
+    // Mudar o palpite de um já escondido não conta de novo, e o de outro cliente tem a hora dele.
+    expect((await mover({ documento_id: ids[0]!, cliente_id: null }, INTEGRANTE)).status).toBe(200)
+    expect((await mover({ documento_id: ids[0]!, cliente_id: 'c3' }, INTEGRANTE)).status).toBe(200)
+    // Recusada, por confirmar ou por mover, não se repete, nem na hora seguinte. A que ninguém recusou vale.
+    expect((await confirmar(ids[0]!, 'c2')).status).toBe(200)
+    expect((await mover({ documento_id: ids[1]!, cliente_id: 'c2' })).status).toBe(200)
+    await zerarHora()
+    for (const id of ids.slice(0, 2)) {
+      expect(JSON.stringify((await mover({ documento_id: id, cliente_id: 'c3' }, INTEGRANTE)).corpo)).toContain('já recusou')
+      expect((await doc(id)).visivel_ao_cliente).toBe(true)
+    }
+    expect((await mover({ documento_id: ids[0]!, cliente_id: null }, INTEGRANTE)).status).toBe(200)
+    expect((await mover({ documento_id: ids[11]!, cliente_id: 'c3' }, INTEGRANTE)).status).toBe(200)
+  })
 
   it('some do cliente na hora, com o porquê, avisa o setor uma vez, e a pessoa desfaz num gesto', async () => {
     const id = await subir({ tipo: 'guia' })
@@ -346,8 +379,8 @@ describe('integrante suspeita que o documento é de outro cliente', () => {
     const id = String(r.corpo.dados?.documento_id)
     const era = await esperar(() => doc(id), (d) => d.arq.leitura_estado !== 'pendente' && d.arq.estado === 'disponivel')
     expect(era).toMatchObject({ visivel_ao_cliente: false, arq: { visibilidade_forcada: false, visibilidade_por: 'sistema' } })
-    for (const f of ['documento.confirmar_origem', 'documento.mover']) {
-      expect((await mover({ documento_id: id, cliente_id: 'c3' }, INTEGRANTE)).status).toBe(200)
+    for (const [f, para] of [['documento.confirmar_origem', 'c3'], ['documento.mover', null]] as const) {
+      expect((await mover({ documento_id: id, cliente_id: para }, INTEGRANTE)).status).toBe(200)
       expect((await ferramenta(m.app, adm, f, { documento_id: id, cliente_id: 'c2' })).status).toBe(200)
       expect(await doc(id), f).toMatchObject({ visivel_ao_cliente: false, arq: { visibilidade_forcada: false, visibilidade_por: 'sistema', conferencia: null } })
     }

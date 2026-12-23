@@ -228,6 +228,8 @@ class Grupo:
         self.de, self.ys, self.ate = de, ys, ate
         self.sem_sinal = [s for s in (de, ate) if s.centavos and s.lado is None]
         self.solta, self.lado, self.fecha, self.turva, self.certo = None, None, None, False, None
+        # Antes deste grupo faltou uma linha: o que vem de lá não prova nada aqui.
+        self.rompe = False
         soltas = [y for y in ys if not y.dito and y.x["valor_centavos"]]
         if len(soltas) > 1:
             return
@@ -285,7 +287,7 @@ def _corrente(linhas: list):
     Sem isso, a conta poderia ser negativa.
     Devolve também os saldos provados, quantos grupos não fecham e se alguma descrição contradiz a leitura.
     """
-    grupos, anterior, ys, saltos, perdeu = [], None, [], 0, False
+    grupos, anterior, ys, saltos, perdeu, rompe = [], None, [], 0, False, False
     for y in linhas:
         if y.x:
             ys.append(y)
@@ -297,8 +299,12 @@ def _corrente(linhas: list):
             # Falta uma linha aqui no meio: fechar pode ser coincidência, e não fechar não é erro. Não prova nada.
             if perdeu:
                 g.fecha = None
+            g.rompe, rompe = rompe, False
             grupos.append(g)
-        elif anterior is not None and not perdeu and anterior.centavos != y.saldo.centavos:
+        elif anterior is not None and perdeu:
+            # Só a linha perdida entre estes dois saldos: a conta pode ter passado pelo zero nela.
+            rompe = True
+        elif anterior is not None and anterior.centavos != y.saldo.centavos:
             # O saldo mudou sem nenhum lançamento: esta ordem não é a do tempo.
             saltos += 1
         anterior, ys, perdeu = y.saldo, [], False
@@ -309,7 +315,7 @@ def _corrente(linhas: list):
         return grupos, {id(y.saldo) for y in linhas if y.saldo}, erros, False
     trechos, atual = [], []
     for g in grupos:
-        if g.fecha is None or g.turva or not g.de.centavos:
+        if g.fecha is None or g.turva or g.rompe or not g.de.centavos:
             trechos.append(atual)
             atual = []
         if g.fecha is not None:
@@ -907,7 +913,7 @@ def ler_csv(texto: str):
     return None
 
 
-DINHEIRO = r"(?:\(\s?(?:R\$\s*)?[\d.]*\d,\d{2}\s?\)|[-+]?\s?(?:R\$\s*)?[-+]?[\d.]*\d,\d{2}(?!\d)(?:\s*[-+]|\s*(?:CR|DB|C|D)\b)?)"
+DINHEIRO = r"(?:\(\s?(?:R\$\s*)?[\d.]*\d,\d{2}\s?\)|[-+]?\s?(?:R\$\s*)?[-+]?[\d.]*\d,\d{2}(?!\d)(?:\s*[-+]?\s*(?:CR|DB|C|D)\b|\s*[-+])?)"
 # Mais que isto não é uma linha de extrato, e procurar nela custa caro: o texto é de quem mandou o arquivo.
 LINHA_MAXIMA = 400
 COM_DATA = re.compile(r"^\s*(\d{2}/\d{2}(?:/\d{2,4})?)\s+(?=\S)")
@@ -967,11 +973,19 @@ def _data_curta(dia_mes: str, periodos, palpite):
 
 
 # A linha com data que não traz lançamento: o período, a hora da emissão, a página.
-SO_DATA = re.compile(r"^(?:\W|\b(?:a|as|ate|e)\b)*(?:$|\d{2}[/.:h]|pag)")
+SO_DATA = re.compile(r"^(?:\W|\b(?:a|as|ate|e)\b)*(?:$|pag(?:ina)?\b|\d{1,2}[:h]\d{2}|(?<=\w )\d{2}[/.]\d{2})")
+PAGINA = re.compile(r"\bpag(?:ina)?\b\.?\W*\d+(?:\W*(?:de|/)\W*\d+)?", re.I)
+# O número que se apresenta: `NF 1234`, `AG 1234`, `DOC 1234`. Com vírgula, ponto ou D/C depois, pode ser dinheiro.
+DO_PAPEL = re.compile(r"\b(?:nfs?(?:-?e)?|ag(?:encia)?|doc(?:to|umento)?)\b\.?\s*(?:n[ro.º°]*\s*)?:?\s*\d+(?![\d.,])(?!\s*(?:CR|DB|C|D|[-+])(?:\s|$))", re.I)
+# A linha que começa por uma data mal lida (`04/10/2O26`) é do extrato, não do cabeçalho.
+QUASE_DATA = re.compile(r"^\s*(?=\S*\d)[\dOoQIl|SBZ]{1,2}\W?[\dOoQIl|SBZ]{2}\W?(?:[\dOoQIl|SBZ]{2,4})?(?=\s|[^\W\d_])")
 # O valor sem centavos no fim da linha: `PIX ENVIADO 500 D`.
 SEM_CENTAVOS = re.compile(r"[^\W\d_].*\s\d+\s*(?:CR|DB|C|D)$", re.I)
 # A descrição que acaba em algarismos soltos pode ter ficado com o milhar: `PAGTO 1. 234,56`. `COMPRA 05/10` não.
 MILHAR = re.compile(r"(?<!\d)(?<!\d[/\-])\d{1,3}[.,]?$")
+# E a que acaba em número com ponto ou vírgula (`1.332, 25 C`, `123.272 ,39`, `1.3`) ficou com o valor, ou com parte
+# dele: o que sobrou para a coluna do valor pode ser o saldo.
+QUEBRADO = re.compile(r"(?<![\d/\-])(?=[\d\s]*[.,])[\d.,][\d.,\s]*[-+)]?\s*(?:CR|DB|C|D)?$", re.I)
 
 
 def ler_texto(texto: str, imagem: bool = False):
@@ -1005,7 +1019,9 @@ def ler_texto(texto: str, imagem: bool = False):
         if not m:
             resto = reta[inicio:]
             # Com data e texto, é uma linha do extrato, mesmo que o valor não esteja nela ou não se entenda.
-            if PARECE.search(resto) or (com and re.search(r"[^\W\d_]", resto) and not SO_DATA.match(simples(resto))) or (acima and SEM_CENTAVOS.search(resto)):
+            # Isso vale também antes do primeiro lançamento.
+            datada = com and (bool(re.search(r"[^\W\d_]", resto)) and not SO_DATA.match(" " + simples(resto)) or bool(re.search(r"\d", NAO_E_VALOR.sub(" ", PAGINA.sub(" ", resto)))))
+            if PARECE.search(resto) or datada or (acima and SEM_CENTAVOS.search(resto)):
                 futura = parte.futura(d, False, False)
                 fora.linha("futuro" if futura else "formato", n)
                 achadas.append(_lacuna(d, futura or not (com or acima)))
@@ -1017,7 +1033,7 @@ def ler_texto(texto: str, imagem: bool = False):
             # Depois do primeiro lançamento, linha com algarismo não some calada. A que pode ter um valor numa forma
             # que não se entende (`200,00-D`, `2OO,00`, `200`) deixa lacuna; o número do documento só é contado.
             if comecou and re.search(r"\d", reta):
-                sobra, sem_acento = NAO_E_VALOR.sub(" ", resto), simples(reta)
+                sobra, sem_acento = NAO_E_VALOR.sub(" ", DO_PAPEL.sub(" ", resto)), simples(reta)
                 da_pagina = DA_PAGINA.match(sem_acento) and not re.search(r"\d[.,]", sobra)
                 if re.search(r"\d", sobra) and not da_pagina:
                     fora.linha("formato", n)
@@ -1056,7 +1072,7 @@ def ler_texto(texto: str, imagem: bool = False):
             else:
                 if not zero:
                     # Com saldo ao lado e sem nome de total, não é do rodapé: é lançamento que ficou sem data.
-                    achadas.append(_lacuna(d, not duas_colunas or nome == "resumo" or bool(ACUMULA.search(s)) or not any(y.x or y.saldo for y in achadas)))
+                    achadas.append(_lacuna(d, (not duas_colunas and not (QUASE_DATA.match(reta) and nome is None)) or nome == "resumo" or bool(ACUMULA.search(s)) or (nome is not None and not any(y.x or y.saldo for y in achadas))))
                 # Depois de um total ou de um resumo sem data, a data de cima não vale mais.
                 acima = d
             continue
@@ -1076,8 +1092,8 @@ def ler_texto(texto: str, imagem: bool = False):
             saldo = None
         if OUTRA_MOEDA.search(descricao):
             duvida = "outra_moeda"
-        elif re.search(r"\d,\d{2}(?!\d)", descricao):
-            # Três valores na linha: não se sabe qual é o do lançamento.
+        elif re.search(r"\d,\d{2}(?!\d)", descricao) or QUEBRADO.search(descricao):
+            # Três valores na linha, ou um deles partido: não se sabe qual é o do lançamento.
             duvida = "mais_de_um_valor"
         elif nome:
             duvida = duvida or "parece_saldo"

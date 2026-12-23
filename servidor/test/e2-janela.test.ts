@@ -138,6 +138,45 @@ it('o holerite dito guia, com nome neutro, nunca apareceu a quem não tem a folh
   expect(await ve(financeiro.token, id)).toBe(false)
 })
 
+it('o holerite que uma pessoa da equipe registrou como guia, sem pasta, não sai por login nenhum do cliente', async () => {
+  const login = (nome: string, email: string, o: L) => convidarEAceitar(m, adm, { cliente_id: 'c2', nome, email, ...o } as never)
+  const soGuias = await login('Bia Fictícia', 'bia.jan@exemplo.test', { papel: 'financeiro', areas: ['guias'] })
+  const financeiro = await login('Leo Fictício', 'leo.jan@exemplo.test', { papel: 'financeiro' })
+  const compartilhar = (t: string, id: string) => ferramenta(m.app, t, 'documento.compartilhar', { documento_ids: [id], destinatario_nome: 'Banco Fictício' })
+  modo = 'segura'
+  const id = await registrar('holerite-foto.png', { tipo: 'guia' })
+  for (const [quem, l] of Object.entries({ soGuias, financeiro, socio })) {
+    expect(await ve(l.token, id), quem).toBe(false)
+    expect((await compartilhar(l.token, id)).status, quem).toBeGreaterThanOrEqual(400)
+  }
+  await soltar(id)
+  // Lido, vira suspeita: o DP é avisado, e o valor (o que a pessoa ganha) não vai para onde os integrantes leem.
+  const d = await doc(id)
+  expect(d.extras).toMatchObject({ leitura: 'lida', tipo_sugerido: 'holerite' })
+  expect(d.arq.leitura.campos.valor_centavos).toBeGreaterThan(0)
+  expect(d.metadados).not.toHaveProperty('valor_centavos')
+  expect(d.metadados).not.toHaveProperty('texto_extraido')
+  expect(await banco()`select 1 from notificacao where escritorio_id = ${ESC} and id = ${`nt-pessoal-${id}`}`).toHaveLength(1)
+  for (const [quem, l] of Object.entries({ soGuias, financeiro })) {
+    expect(await ve(l.token, id), quem).toBe(false)
+    expect((await compartilhar(l.token, id)).status, quem).toBeGreaterThanOrEqual(400)
+  }
+})
+
+it('o cartão de integrante aprovado antes da leitura não mostra o holerite, nem depois', async () => {
+  const soGuias = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Noa Fictícia', email: 'noa.jan@exemplo.test', papel: 'financeiro', areas: ['guias'] } as never)
+  modo = 'segura'
+  const id = await registrar('holerite-foto.png', { tipo: 'guia', pasta: 'Entregáveis' }, { o: INTEGRANTE })
+  const { cartao_id } = (await ferramenta(m.app, adm, 'documento.enviar_cliente', { documento_id: id }, INTEGRANTE)).corpo
+  expect(cartao_id).toBeTruthy()
+  const aprovar = () => ferramenta(m.app, adm, 'aprovacao.decidir', { cartao_id, decisao: 'aprovado' })
+  expect((await aprovar()).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+  expect(await ve(soGuias.token, id)).toBe(false)
+  await soltar(id)
+  await aprovar()
+  expect(await ve(soGuias.token, id)).toBe(false)
+})
+
 it('o que o cliente envia só quem enviou vê até a leitura, e nem ele manda por link', async () => {
   modo = 'segura'
   const id = await registrar('holerite-foto.png', {}, { t: socio.token })

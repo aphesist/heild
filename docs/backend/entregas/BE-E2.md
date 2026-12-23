@@ -381,7 +381,7 @@ Os testes estão em `servidor/test/e2-pessoal.test.ts` (novo), `e2-captura.test.
 
 **Dado de pessoal gruda** (regra da coordenação, 23/12):
 
-- O leitor devolve `pessoal` (`folha`, `holerite` ou nada) e `sinal_de_pessoal`, à parte do `tipo`. Contam: folha ou holerite reconhecidos, nome com salário, matrícula com nome, contrato de trabalho e as palavras da folha, em qualquer página. Não contam: o total da folha numa linha de extrato comum, sem nome de ninguém; o contrato ou a nota que só cita o serviço de folha; a matrícula de imóvel.
+- O leitor devolve `pessoal` (`folha`, `holerite` ou nada) e `sinal_de_pessoal`, à parte do `tipo`. O que conta é a estrutura do papel, e não a palavra solta: está na seção 2.11.
 - Se o tipo dito não é de pessoal, ele fica como está e o achado vai para `extras.tipo_sugerido`, que já fecha a leitura. Vale para integrante, pessoa, captura e leitor.
 - Holerite dito outra coisa também não sai por link compartilhado: nem no link novo, nem no que já existia.
 - Arquivo com nome de holerite registrado como outra coisa já nasce fechado, antes da leitura.
@@ -408,7 +408,7 @@ Os testes estão em `servidor/test/e2-pessoal.test.ts` (novo), `e2-captura.test.
 
 - Entre o registro e a leitura, a equipe vê o documento pelo tipo dito. Se o nome do arquivo não denuncia, o colega da carteira pode abrir um holerite registrado como guia nesse intervalo, e o evento do registro guarda o nome do arquivo. Cliente, link, envio e integrante esperam a leitura (seção 2.10).
 - O arquivo que o leitor não lê fica, para a equipe, com o tipo dito, salvo se o nome tem sinal de pessoal.
-- O holerite achado na varredura do armazenamento fecha e vai para a triagem, sem aviso no sino: na primeira varredura seriam milhares.
+- O documento de pessoal achado na **primeira** varredura do armazenamento fecha e vai para a triagem, sem aviso no sino: seriam milhares. Nas seguintes, o DP é avisado.
 - O integrante que muda o CNPJ do cadastro por `cliente.atualizar` está com a BE-SYNC.
 
 ## 2.10. A janela entre registrar e ler
@@ -453,6 +453,59 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 
 - Na pasta do escritório, a versão nova é gravada por cima da anterior. O cliente continua vendo a anterior na lista, mas só a baixa se a Heild ainda tem uma cópia dela (72 horas depois da leitura, 7 dias depois de alguém abrir). Sem cópia, o download diz que o arquivo não está disponível.
 - Planilha e Word que já estão numa pasta visível do escritório não aparecem ao cliente até alguém dizer o tipo de cada um, em Documentos. Não há confirmação em lote.
+
+## 2.11. Nona leitura: achado → o que foi feito
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| A1 | Linha com data que o leitor não entendia sumia quando vinha antes do primeiro lançamento; `PAGTO` passava por `pag` de página | Toda linha com data e algarismo conta e abre lacuna, também antes do primeiro lançamento. `pag` só como palavra inteira. `200,00-D`, colado, é valor. A data mal lida também conta |
+| A2 | Com o centavo partido (`1.234, 56`), o saldo ia gravado como valor | Descrição que termina em número com ponto ou vírgula fica `mais_de_um_valor`. O gerador parte o número em qualquer posição, do valor ou do saldo, às vezes sem o ponto ou a vírgula |
+| — | Achado pelo gerador nesta rodada: a linha perdida sozinha entre dois saldos deixava a prova de um lado valer para o outro, com a conta cruzando o zero | A linha perdida separa os trechos |
+| A3 | A janela antes da leitura não cobria o que uma pessoa registra | É o `naoLido` da seção 2.10, conferido caso a caso (tabela abaixo) |
+| A4, B1 | Palavra solta fechava extrato comum, e papel de pessoal com outro título ficava aberto | Regra por estrutura, medida nos dois sentidos (abaixo) |
+| B2 | Digitalização em tiras, imagem menor que a página e anotação passavam por página lida | As áreas das imagens se somam, e a partir de 10% da página ela conta como imagem. Anotação que não é link, janela nem campo entra em `faltou` como `anotacao`. Nos dois casos a captura espera uma pessoa |
+| B3 | O nome do arquivo só era olhado por uma lista | Vale também o tipo que o nome dá (`regraDoDocumento({ tipo: tipoPeloNome(nome) })`), e o DP é avisado no registro |
+| B4 | Um integrante escondia quantos documentos quisesse, com um aviso para cada | No máximo 10 sugestões de outro cliente por cliente e por hora (`TETO_SUGESTOES_HORA`), num aviso só, que diz quantos são. A sugestão que uma pessoa recusou, por confirmar ou por mover, fica em `extras.sugestoes_recusadas` e não se repete. A de pessoal não tem teto, porque fecha para o lado seguro; no documento em que o DP já respondeu, ela é recusada |
+| B5 | Número do papel na continuação (`NF 1234`, `AG 0001`, `DOC 55`) tirava a prova da linha | Só é contado |
+| B6 | No extrato do mais novo ao mais velho lido por OCR, a primeira data ilegível dava o saldo da véspera como final | O saldo final não sai se a linha que o daria não foi lida com certeza |
+| B7 | O aviso ao DP era calado em toda varredura | Só na primeira (`extras.primeira_varredura`) |
+| B8 | O líquido do holerite ia para `metadados.valor_centavos`, que os integrantes leem | Documento de pessoal não leva o valor, e perde o que tinha |
+
+**A3, caso a caso** (`e2-janela.test.ts` e `e2-indice.test.ts`):
+
+| Caso | Antes da leitura | Depois |
+| --- | --- | --- |
+| Pessoa da equipe registra um holerite como `guia`, sem pasta | Login só de guias, financeiro e sócio não listam, não abrem, não baixam e não criam link | Vira suspeita de pessoal: os logins sem a folha continuam sem ver, e o DP é avisado |
+| Arquivo novo em pasta já confirmada | Não aparece, mesmo com o nome dizendo guia | Com certeza do leitor, entra já como de pessoal. Na dúvida, fecha e avisa o DP |
+| Cartão de integrante aprovado antes da leitura | Não envia | O cartão cai, e nasce outro com o que o leitor achou. O login de guias não vê |
+| `falhou`, por defeito do arquivo ou porque o leitor cai sempre nele | Não aparece | Continua fechado até uma pessoa da equipe dizer o tipo. Se o motivo foi o leitor fora do ar, continua `pendente`, e nem uma pessoa o abre ao cliente |
+
+**O que torna um papel de pessoal** (`heild_leitor/pessoal.py`). O campo `sinal_de_pessoal` diz qual foi:
+
+- `titulo`: o papel se anuncia como holerite, folha, informe de rendimentos do trabalho, rescisão, férias, 13º, contrato de trabalho e afins, no lugar de título;
+- `relacao_da_folha`, `nome_com_salario`, `relacao_de_pessoas`, `matricula`: tabela ou lista com pessoas e o que elas ganham;
+- `corpo_de_holerite`, `verbas_de_rescisao`, `esocial`, `remessa_de_salarios`: o corpo do papel, mesmo sem título;
+- `duvida`: três ou quatro assuntos de departamento pessoal num papel que traz alguém e não se anuncia como outra coisa. Fecha e avisa o DP, com o texto próprio da dúvida.
+
+Num extrato bancário, uma linha de salário não o torna de pessoal; só o relatório em que a maior parte é a relação de pessoas com valores.
+
+**A medida.** Os quatro conjuntos estão em `trabalhadores/documentos/testes/conjunto_pessoal*.py`, e o teste exige zero erro nos dois sentidos. Os três últimos foram escritos por quem não viu a regra; a coluna da primeira medida é a que diz o que esperar de papel novo, porque depois dela a regra foi ajustada ao conjunto.
+
+| Conjunto | De pessoal achados na primeira medida | Comuns abertos na primeira medida | Hoje |
+| --- | --- | --- | --- |
+| Próprio (parte dos casos da coordenação) | não se aplica | não se aplica | 48 de 48 e 47 de 47 |
+| 2 | 35 de 50 | 57 de 60 | 50 de 50 e 60 de 60 |
+| 3 | 34 de 60 | 68 de 70 | 60 de 60 e 70 de 70 |
+| 4, depois da regra da dúvida | 48 de 60 | 67 de 70 | 60 de 60 e 70 de 70 |
+
+Dos 218 de pessoal, 19 fecham por `duvida`. Nenhum comum fecha.
+
+**Limites conhecidos:**
+
+- **Papel novo ainda escapa.** Na última medida às cegas, 12 dos 60 de pessoal ficaram abertos. A maioria era incomum (escala de serviço, adesão a plano, proposta de emprego), mas havia corriqueiros: relação de 13º, reajuste por dissídio e lote de Pix de salários em CSV. O que protege nesses casos é o tipo dito por quem registra, o nome do arquivo e a correção por uma pessoa.
+- Os quatro conjuntos são inventados. Falta medir com papel de verdade do escritório, sem tirar o papel de lá.
+- Texto desenhado em curvas num PDF não é texto nem imagem, e o leitor não percebe que ele existe.
+- Arquivo de remessa sem separador, em colunas fixas (SEFIP, por exemplo), só é reconhecido se trouxer o que a lista acima procura.
 
 ## 3. Como rodar
 

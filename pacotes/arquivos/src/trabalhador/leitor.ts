@@ -32,7 +32,7 @@ export const LeituraEsquema = z.object({
   pessoal: z.enum(['folha', 'holerite']).nullable(),
   sinal_de_pessoal: z.string().max(40).nullable(),
   /** O que do arquivo não foi lido com certeza. Vazio: leu tudo. */
-  faltou: z.array(z.enum(['paginas', 'pagina_sem_texto', 'pagina_de_imagem', 'formulario', 'texto_cortado'])).max(10),
+  faltou: z.array(z.enum(['paginas', 'pagina_sem_texto', 'pagina_de_imagem', 'formulario', 'anotacao', 'texto_cortado'])).max(10),
   campos: z.object({
     cnpjs: z.array(z.string().regex(/^[0-9A-Z]{12}\d{2}$/)).max(20),
     cpfs: z.array(z.string().regex(/^\d{11}$/)).max(20),

@@ -7,7 +7,7 @@ import { FILAS_ARQUIVOS as F, type JobRaiz } from '../filas.ts'
 import { idDaPastaCliente } from '../ferramentas/armazenamento.ts'
 import { chaveDoDocumento, competenciaDaTela, lerCaminho, naPastaDoEscritorio, pessoalNoNome, TAMANHO_MAXIMO, tipoPelaExtensao, tipoPeloNome, type Marca } from '../regras.ts'
 import { carregarMarcas, comPrazo, conectorDaRaiz, em, jsonOuNulo, pedir, posicao, sistema, type L } from './comum.ts'
-import { trocarAnterior } from './documentos.ts'
+import { avisarPessoal, trocarAnterior } from './documentos.ts'
 import { legivel } from './leitor.ts'
 
 /**
@@ -187,6 +187,8 @@ export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz:
     if (novoDono) await b.eventos.gravar(tx, ctx, { setor: setorDoDocumento(doc), nome: 'documento.cliente_mudou', ferramenta: 'armazenamento.varrer', nivel: 'executar', resultado: 'ok', texto: `${nomeNaTrilha(doc)} foi para a pasta de outro cliente: precisa de conferência`, cliente_id: doc.cliente_id, resultado_ref: doc.id })
   }
   await inserir(tx, novos, novosArquivos)
+  // O arquivo novo que o leitor não lê e cujo nome diz que é de pessoal: o DP precisa saber. Na primeira varredura seriam milhares.
+  if (raiz.varrida_em) for (const d of novos) if (d.extras.leitura === 'a_confirmar' && d.extras.tipo_sugerido) await avisarPessoal(tx, String(d.id), 'O nome de um arquivo novo na pasta do escritório diz que ele é de pessoal.')
   for (const id of ler) await pedir(b, tx, F.ler, { escritorio_id, documento_id: id }, { singleton: id, prioridade: 5 })
 }
 
@@ -206,7 +208,7 @@ function montar(escritorio_id: string, raiz: L, i: ItemOrigem, lido: ReturnType<
   const p = posicao(doc, arq, marcas)
   // O que não vai ao leitor espera uma pessoa dizer o tipo, e o nome é a única testemunha de que é de pessoal.
   const suspeita = processa || regraDoDocumento({ tipo }) ? null : pessoalNoNome(lido.nome)
-  Object.assign(doc, { visivel_ao_cliente: p.visivel, extras: { area: p.area, pasta: lido.pasta, tipo_deduzido: true, leitura: processa ? 'pendente' : 'a_confirmar', ...(!processa && p.visivel ? { triar: true } : {}), ...(suspeita ? { tipo_sugerido: suspeita, triar: true } : {}) } })
+  Object.assign(doc, { visivel_ao_cliente: p.visivel, extras: { area: p.area, pasta: lido.pasta, tipo_deduzido: true, ...(raiz.varrida_em ? {} : { primeira_varredura: true }), leitura: processa ? 'pendente' : 'a_confirmar', ...(!processa && p.visivel ? { triar: true } : {}), ...(suspeita ? { tipo_sugerido: suspeita, triar: true } : {}) } })
   return { doc, arq }
 }
 

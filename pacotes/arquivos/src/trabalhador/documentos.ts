@@ -89,6 +89,9 @@ export async function conferir(b: Base, j: JobDocumento) {
 
 /* ---------- 2. Ler: texto, campos e miniatura ---------- */
 
+export const avisarPessoal = (tx: Tx, id: string, porque: string) =>
+  notificar(tx, { id: `nt-pessoal-${id}`, setor: 'dp', papeis: ['administrador'], titulo: 'Documento pode ser de pessoal', corpo: `${porque} Só quem é do Departamento Pessoal o vê até alguém de lá dizer se é, em Documentos.` })
+
 /** Pelas três da fila e pelas do relógio: depois disso o documento segue sem leitura, em vez de tentar para sempre. */
 const TENTATIVAS_LEITURA = 12
 const OCUPADO_S = 20
@@ -215,22 +218,19 @@ export async function ler(b: Base, j: JobDocumento) {
     // O trecho em `metadados` é o que os procedimentos dos integrantes leem, sem olhar quem é o dono: o
     // texto de documento de pessoal não vai para lá. Quem pode ler acha em `documento.obter`.
     const setor = setorDoDocumento({ tipo, extras: { ...r.doc.extras, area: p.area, tipo_sugerido: talvezPessoal } })
-    // Quem usava o documento deixa de ver: o DP precisa saber. Na primeira varredura da pasta seriam milhares: lá, fica só na triagem.
-    if (talvezPessoal && l?.pessoal && !suspeitaDePessoal(r.doc) && r.doc.origem !== 'nuvem_escritorio') {
-      await notificar(tx, {
-        id: `nt-pessoal-${doc.id}`, setor: 'dp', papeis: ['administrador'], titulo: 'Documento pode ser de pessoal',
-        corpo: 'O leitor achou dado de folha ou holerite num documento registrado como outro tipo. Só quem é do Departamento Pessoal o vê até alguém de lá dizer se é, em Documentos.',
-      })
+    // Quem usava o documento deixa de ver: o DP precisa saber. Só na primeira varredura da pasta, em que seriam milhares, fica apenas na triagem.
+    if (talvezPessoal && l?.pessoal && !suspeitaDePessoal(r.doc) && !r.doc.extras?.primeira_varredura) {
+      await avisarPessoal(tx, String(doc.id), l.sinal_de_pessoal === 'duvida' ? 'O leitor desconfia que um documento registrado como outro tipo é de folha, e não tem certeza.' : 'O leitor achou dado de folha ou holerite num documento registrado como outro tipo.')
     }
     const campos = l && {
-      ...(l.campos.data_emissao ? { data_emissao: l.campos.data_emissao } : {}), ...(l.campos.vencimento ? { vencimento: l.campos.vencimento } : {}), // Valor em dúvida não vai para onde os integrantes leem: a conferência da guia o tomaria por certo.
-      ...(l.campos.valor_centavos !== null && !l.campos.valor_conferir ? { valor_centavos: l.campos.valor_centavos } : {}),
+      ...(l.campos.data_emissao ? { data_emissao: l.campos.data_emissao } : {}), ...(l.campos.vencimento ? { vencimento: l.campos.vencimento } : {}), // Valor em dúvida não vai para onde os integrantes leem: a conferência da guia o tomaria por certo. O do documento de pessoal é o que alguém ganha, e também não vai.
+      ...(!setor && l.campos.valor_centavos !== null && !l.campos.valor_conferir ? { valor_centavos: l.campos.valor_centavos } : {}),
       ...(l.campos.competencia ? { periodo_referencia: l.campos.competencia } : {}), ...(lido!.texto && !setor ? { texto_extraido: limparCaracteres(lido!.texto.slice(0, 2000)) } : {}),
     }
     await tx`update documento_arquivo set leitura_estado = ${falha ? 'falhou' : 'lida'}, leitura = ${tx.json((l ?? { erro: falha, ...(indisponivel ? { indisponivel } : {}) }) as never)}, lida_em = now(), leitura_ciclos = ${falha ? tx`leitura_ciclos` : 0}, pasta = ${pasta}, chave_texto = ${chaveTexto}, chave_miniatura = ${chaveMini},
       texto_busca = setweight(to_tsvector('portuguese', ${pesquisavel(r.doc.nome_arquivo)}), 'A') || to_tsvector('portuguese', ${(lido?.texto ?? '').slice(0, 400_000)}) where id = ${doc.id}`
     if (confirmada) await tx`update documento_arquivo set conferencia = null, conferencia_detalhe = null, visibilidade_forcada = null, visibilidade_motivo = null, visibilidade_por = null where id = ${doc.id}`
-    await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${visivel}, metadados = (coalesce(metadados, '{}'::jsonb) - ${setor ? 'texto_extraido' : ''}::text) || ${tx.json((campos ?? {}) as never)},
+    await tx`update documento set tipo = ${tipo}, competencia = ${competencia}, visivel_ao_cliente = ${visivel}, metadados = (coalesce(metadados, '{}'::jsonb) - ${setor ? ['texto_extraido', 'valor_centavos'] : []}::text[]) || ${tx.json((campos ?? {}) as never)},
       extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ area: p.area, pasta, leitura: indisponivel ? 'pendente' : falha ? 'falhou' : 'lida', ...(falha && !indisponivel && visivel ? { triar: true } : {}), ...(revelaria ? { pasta_sugerida: sugerida } : {}), ...(talvezPessoal ? { tipo_sugerido: talvezPessoal, triar: true } : outraArea ? { tipo_sugerido: lidoComo, triar: true } : {}) })} where id = ${doc.id}`
     await trocarAnterior(tx, String(doc.id))
     await b.eventos.gravar(tx, sistema(j.escritorio_id), {

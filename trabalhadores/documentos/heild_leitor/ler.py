@@ -7,7 +7,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from .campos import extrair, simples, tipo_do_texto, vazios
 from .extrato import ler_csv, ler_ofx, ler_texto
-from .pessoal import achar_pessoal
+from .pessoal import ESOCIAL, achar_pessoal
 
 PAGINAS_TEXTO = 300
 PAGINAS_OCR = 15
@@ -58,18 +58,55 @@ def _miniatura(imagem, pasta: str) -> bool:
     return True
 
 
+# Logotipo, código de barras e QR somam menos que isto da página. Mais que isto pode ter texto que o PDF não traz escrito.
+AREA_DE_IMAGEM = 0.1
+
+
 def _so_imagem(pagina) -> bool:
-    """Uma imagem cobre boa parte da página: pode haver texto nela que o PDF não traz escrito."""
+    """As imagens da página, somadas, cobrem o bastante para ter texto nelas? A digitalização em tiras é uma imagem só."""
     import pypdfium2.raw as crua
 
     l, a = pagina.get_size()
+    soma = 0.0
     try:
-        for o in pagina.get_objects(filter=(crua.FPDF_PAGEOBJ_IMAGE,), max_depth=3):
-            e, b, d, c = o.get_bounds() if hasattr(o, "get_bounds") else o.get_pos()
-            if (d - e) * (c - b) >= 0.3 * l * a:
-                return True
+        # Dentro de um grupo, a posição é a do grupo: conta a área dele inteiro.
+        for o in pagina.get_objects(max_depth=1):
+            if o.type == crua.FPDF_PAGEOBJ_IMAGE or (o.type == crua.FPDF_PAGEOBJ_FORM and _tem_imagem(o.raw)):
+                e, b, d, c = o.get_bounds() if hasattr(o, "get_bounds") else o.get_pos()
+                soma += max(0.0, min(d, l) - max(e, 0.0)) * max(0.0, min(c, a) - max(b, 0.0))
+                if soma >= AREA_DE_IMAGEM * l * a:
+                    return True
     except Exception:  # noqa: BLE001 — se não dá para saber, conta como imagem
         return True
+    return False
+
+
+def _tem_imagem(grupo, fundo: int = 0) -> bool:
+    import pypdfium2.raw as crua
+
+    if fundo > 5:
+        return True
+    for i in range(crua.FPDFFormObj_CountObjects(grupo)):
+        o = crua.FPDFFormObj_GetObject(grupo, i)
+        tipo = crua.FPDFPageObj_GetType(o)
+        if tipo == crua.FPDF_PAGEOBJ_IMAGE or (tipo == crua.FPDF_PAGEOBJ_FORM and _tem_imagem(o, fundo + 1)):
+            return True
+    return False
+
+
+def _anotada(pagina) -> bool:
+    """Tem anotação com conteúdo (texto livre, carimbo, tinta)? Ele não vem no texto da página. Link e janela não têm."""
+    import pypdfium2.raw as crua
+
+    for i in range(crua.FPDFPage_GetAnnotCount(pagina.raw)):
+        nota = crua.FPDFPage_GetAnnot(pagina.raw, i)
+        try:
+            # O campo de formulário é contado à parte.
+            if not nota or crua.FPDFAnnot_GetSubtype(nota) not in (crua.FPDF_ANNOT_LINK, crua.FPDF_ANNOT_POPUP, crua.FPDF_ANNOT_WIDGET):
+                return True
+        finally:
+            if nota:
+                crua.FPDFPage_CloseAnnot(nota)
     return False
 
 
@@ -118,6 +155,8 @@ def _pdf(caminho: str, pasta: str, avisos: list, faltou: set):
             faltou.add("pagina_sem_texto")
         elif imagem is None and _so_imagem(pagina):
             faltou.add("pagina_de_imagem")
+        if _anotada(pagina):
+            faltou.add("anotacao")
         if i == 0:
             mini = _miniatura(imagem or desenhar(1.2), pasta)
         partes.append(texto.replace("\r\n", "\n").replace("\r", "\n"))
@@ -209,13 +248,10 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         lido = ler_texto(texto, imagem=origem == "ocr")
         linhas = lido["com_data"] if lido else 0
         topo = simples(texto[:1500])
-        pessoal, sinal = achar_pessoal(texto, tipo_doc, confianca, [x["descricao"] for x in lido["lancamentos"]] if lido else (), linhas >= 1 and bool(DO_BANCO.search(topo)))
-        if tipo_doc in ("holerite", "folha") and not pessoal and not DO_BANCO.search(topo):
-            # A nota e o contrato que citam a folha: o tipo é o que sobra.
+        pessoal, sinal = achar_pessoal(texto, tipo_doc, confianca, lido["lancamentos"] if lido else (), bool(DO_BANCO.search(topo)) and (linhas >= 1 or len(re.findall(r"(?m)^\s*\d\d[/.]\d\d\b.*,\d\d\b", texto)) >= 3))
+        if tipo_doc in ("holerite", "folha") and not pessoal:
+            # A nota, o contrato e o extrato que citam a folha: o tipo é o que sobra.
             tipo_doc, confianca = tipo_do_texto(re.sub(r"\s+", " ", simples(texto)), menos=("holerite", "folha"))
-        # O extrato do banco que paga a folha diz "folha de pagamento" numa linha, e isso não o torna uma folha.
-        if tipo_doc == "folha" and linhas >= 3 and DO_BANCO.search(topo) and not pessoal:
-            tipo_doc = "extrato"
         # O título diz extrato: uma linha de DARF ou de recibo no meio não muda o que o papel é.
         titulo = re.search(r"\bextrato\b", topo)
         # O holerite e a folha têm linhas com data e valor, e não são extrato. Duas linhas soltas também não fazem um.
@@ -246,7 +282,10 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
             campos, tipo_doc, confianca = (vazios(), None, 0.0) if extrato or extensao == "ofx" else extrair(texto)
         # Das etiquetas do XML e do OFX fica só o que elas guardam.
         so_texto = re.sub(r"<[^<>]{1,200}>", "\n", texto) if tipo != "text/csv" else texto
-        pessoal, sinal = achar_pessoal(so_texto, tipo_doc, confianca, [x["descricao"] for x in extrato["lancamentos"]] if extrato else (), bool(extrato))
+        pessoal, sinal = ("folha", "esocial") if ESOCIAL.search(texto) else achar_pessoal(so_texto, tipo_doc, confianca, extrato["lancamentos"] if extrato else (), bool(extrato))
+    if tipo != "application/pdf" and tipo_doc in ("holerite", "folha") and not pessoal:
+        # O arquivo que cita a folha sem ser uma: o tipo é o que sobra.
+        tipo_doc, confianca = tipo_do_texto(re.sub(r"\s+", " ", simples(texto)), menos=("holerite", "folha"))
     if len(texto) > TETO_TEXTO:
         faltou.add("texto_cortado")
     if extrato:

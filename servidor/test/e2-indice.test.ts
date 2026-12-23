@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ErroConector, limpar, registrarConector, varrer, type Base, type ItemOrigem, type MudancaOrigem } from '@heild/arquivos'
+import { ErroConector, lerDocumento, limpar, registrarConector, varrer, type Base, type ItemOrigem, type MudancaOrigem } from '@heild/arquivos'
 import { naoLido } from '@heild/dominio'
 import { banco } from './ajuda.ts'
 import { entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
@@ -143,6 +143,46 @@ describe('pasta local', () => {
     expect((await deles()).map((d) => [Boolean(d.arquivado_em), d.visivel_ao_cliente])).toEqual([[true, false], [true, false], [false, false]])
     for (const f of ['resumo.xlsx', 'das e salarios.xlsx']) await rm(path.join(mes, f))
     await rm(path.join(clientes, c1, '2026', '2026-10', 'Interno', 'das trocado.pdf'))
+    await passar()
+  })
+
+  it('o arquivo novo na pasta já confirmada só aparece lido, e o de pessoal avisa o DP', async () => {
+    const mes = path.join(clientes, c1, '2026', '2026-10', 'Entregáveis')
+    const mudo = { ...base, boss: { send: async () => null, insert: async () => null } } as unknown as Base
+    const avisos = async (id: string) => (await banco()`select corpo from notificacao where escritorio_id = ${ESC} and id = ${`nt-pessoal-${id}`}`).length
+    const horas = 'Funcionario;Horas normais;HE 50%;Faltas;Atrasos\nQuiteria Ventura Fictícia;220;12;0;1\nBelmiro Souza Fictício;212;0;1;0\nEdna Lima Fictícia;220;4;0;0\n'
+    await copyFile(path.join(m.exemplos, 'holerite-foto.png'), path.join(mes, 'das novo.png'))
+    await writeFile(path.join(mes, 'das horas.csv'), horas)
+    await writeFile(path.join(mes, 'das e folha.xlsx'), Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(80)]))
+    expect(await varrer(mudo, { escritorio_id: ESC, raiz_id })).toMatchObject({ novos: 3 })
+    // A pasta já é do cliente e o nome diz guia: sem a leitura, nenhum aparece.
+    const lido = async (nome: string) => {
+      const a = await um(nome)
+      expect(a, nome).toMatchObject({ tipo: 'guia', extras: { leitura: 'pendente' } })
+      expect(naoLido(a), nome).toBe(true)
+      await lerDocumento(base, { escritorio_id: ESC, documento_id: String(a.id) })
+      return esperar(() => um(nome), (d) => d.arq.leitura_estado === 'lida')
+    }
+    // O leitor tem certeza: o tipo que saiu do nome cai, e o documento já entra como de pessoal.
+    const certo = await lido('das novo.png')
+    expect(certo).toMatchObject({ tipo: 'holerite', extras: { area: 'folha' } })
+    expect(certo.metadados).not.toHaveProperty('valor_centavos')
+    // Não tem: fecha e avisa o DP.
+    const duvida = await lido('das horas.csv')
+    expect(duvida).toMatchObject({ extras: { tipo_sugerido: 'folha', triar: true }, arq: { leitura: { pessoal: 'folha' } } })
+    expect(duvida.extras).not.toHaveProperty('primeira_varredura')
+    expect(await avisos(String(duvida.id))).toBe(1)
+    // A que o leitor não abre é julgada pelo nome.
+    expect(await avisos(String((await um('das e folha.xlsx')).id))).toBe(1)
+    // Na primeira varredura seriam milhares de avisos: lá, o mesmo achado fica só na triagem.
+    expect((await um('banco.csv')).extras.primeira_varredura).toBe(true)
+    await writeFile(path.join(mes, 'das antigo.csv'), `${horas}Tadeu Reis Fictício;200;0;0;0\n`)
+    await varrer(mudo, { escritorio_id: ESC, raiz_id })
+    const antigo = await um('das antigo.csv')
+    await banco()`update documento set extras = extras || '{"primeira_varredura": true}' where escritorio_id = ${ESC} and id = ${antigo.id}`
+    expect((await lido('das antigo.csv')).extras).toMatchObject({ tipo_sugerido: 'folha', triar: true })
+    expect(await avisos(String(antigo.id))).toBe(0)
+    for (const f of ['das novo.png', 'das horas.csv', 'das antigo.csv', 'das e folha.xlsx']) await rm(path.join(mes, f))
     await passar()
   })
 
