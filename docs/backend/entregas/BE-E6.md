@@ -382,7 +382,7 @@ Testes em `pacotes/crm/testes/fundacao.test.ts` e no bloco "sigilo" de `servidor
 | Ponto | Como ficou |
 | --- | --- |
 | Decisão do cartão | Muda de estado dentro de `naDecisaoDoCartao`. Quem decide segue a regra única, `motivoParaNaoDecidir`. "Editar" sem correção, ou correção com outra decisão, é erro. |
-| De quem é o cartão | O setor e o cliente vão em `argumentos.alvo`, dentro do hash, e decidem quem lê o cartão. |
+| De quem é o cartão | O setor e o cliente vão em `argumentos.alvo`, dentro do hash, e decidem quem lê o cartão. Vão também em `extras`, de onde a tela os lê. |
 | Como o cartão nasce | Em SQL, no motor do CRM, como manda o caso 3 da seção 6 do `BE-SYNC.md`. O `pedirAprovacao` é do executor da API, que o CRM não usa. |
 | Trilha | O pedido e a decisão levam a ferramenta, o setor e o cliente, sem o texto da mensagem. |
 | Nome do arquivo | Aparece também no cartão de `email.enviar` e no do modelo a quem ainda não tem conversa. |
@@ -391,8 +391,24 @@ Testes em `pacotes/crm/testes/fundacao.test.ts` e no bloco "sigilo" de `servidor
 | Cartão forjado (A5) | O Fiscal e a conta de cliente não gravam cartão com o hash de um do CRM, não mudam o que existe e não decidem nenhum. Nada sai. |
 | Avisos | Os do CRM são só para a equipe, a pessoas nomeadas. Nenhum vai à conta do cliente. |
 | Restauração | Segue a `crm_restaurando()` até a leva 2. |
-| Worker | O do CRM carrega também os conectores abertos, como o da B3. |
+| Worker | O do CRM carrega também os conectores abertos, como o da B3. `pacotes/crm/testes/worker.test.ts` sobe o processo de verdade e confere as três extensões, a lista exata de filas (motor, B3 e CRM) e que as da B3 e do CRM são consumidas. Os conectores abertos e o agente local não têm fila: os primeiros são conferidos pela extensão; o agente roda dentro da API. |
+| Partida fora do ambiente local | `servidor/test/partida.test.ts` sobe a API de verdade com `NODE_ENV=production`. Sem `HEILD_DEMONSTRACAO` ou sem `HEILD_SEGREDO_TOKEN`, ela não sobe e diz o que falta. Com as variáveis, sobe com o CRM; o WhatsApp não oficial responde 404, mesmo com `HEILD_DEMONSTRACAO=1`, e o oficial confere a assinatura. |
 | Testes | Banco com nome sorteado, que só a própria rodada apaga. Rodada interrompida à força deixa o banco dela. |
+
+### O que o merge `c3aa99e` mudou à mão
+
+`git show c3aa99e --remerge-diff` mostra só isto. O resto é o `backend` como veio.
+
+| Arquivo | O que não é resolução mecânica |
+| --- | --- |
+| `pacotes/crm/src/nucleo.ts` | O alvo no cartão e no hash, a trilha sem o texto, `naDecisaoDoCartao`, `motivoParaNaoDecidir` e o erro de "editar" sem correção. |
+| `pacotes/crm/src/ferramentas/conversas.ts` | Como o pedido aparece na trilha; a conferência dos anexos aceita também a conversa que ainda vai nascer. |
+| `pacotes/crm/src/ferramentas/mensagens.ts` | O nome do arquivo no cartão de `email.enviar` e no do modelo a quem não tem conversa. |
+| `servidor/src/app.ts` | `decisaoDoMotor` vira uma função só, para o cartão do CRM e o do motor: aprovar com correção é "editar". O cartão do CRM entra na recusa 503 sem o motor. Em `/v1/operacoes`, ficam as duas conferências: primeiro a do CRM, depois a da fundação. |
+| `app/src/nucleo/repositorios/index.ts` | O setor e o cliente da mensagem, pela conversa, e o texto do evento sem o corpo. |
+| `app/src/nucleo/permissoes/regras-leitura.ts` | As 12 tabelas. |
+
+Mecânicos, com os dois lados mantidos: `pacotes/processos/src/memoria.ts` (a recusa da chave com ferramenta própria e a marca da decisão), `servidor/src/b2.ts` (as três extensões), `package.json`, `servidor/package.json`, `servidor/tsconfig.json` e `servidor/vitest.config.ts`. Gerados: `package-lock.json` e `servidor/contratos/*`.
 
 ## Decisões da coordenação já aplicadas
 
