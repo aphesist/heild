@@ -251,6 +251,22 @@ export function alcadaDaConta(o: { valor: Centavos; limite_gestor: Centavos; lim
   return { pode: false, quem: aptos.map((a) => a.id), motivo, alcada: { papel_minimo: soAdm ? 'administrador' : 'gestor', fora } }
 }
 
+/**
+ * O que a equipe atual não consegue aprovar com os limites do escritório. A tela avisa antes; na
+ * hora, a conta é recusada com o motivo, sem cartão. `impede: false`: passa, mas depende de quem lança.
+ */
+export function alcadaQueFalta(o: { limite_gestor: Centavos; limite_dois: Centavos; segregacao: boolean; aprovadores: Aprovador[] }): { acima_de: Centavos; impede: boolean; mensagem: string }[] {
+  const n = o.aprovadores.length
+  const adms = o.aprovadores.filter((a) => a.papel === 'administrador').length
+  if (!n) return [{ acima_de: 0, impede: true, mensagem: 'Ninguém pode aprovar contas a pagar. Dê o setor Financeiro, com gestão, a um Gestor, ou tenha um Administrador ativo.' }]
+  const avisos: { acima_de: Centavos; impede: boolean; mensagem: string }[] = []
+  if (!adms) avisos.push({ acima_de: o.limite_gestor, impede: true, mensagem: `Acima de ${emReais(o.limite_gestor)} só o Administrador aprova, e não há nenhum ativo.` })
+  else if (n < 2) avisos.push({ acima_de: o.limite_dois, impede: true, mensagem: `Acima de ${emReais(o.limite_dois)} são dois aprovadores, e só há um. Cadastre outro ou aumente o limite.` })
+  else if (n === 2 && o.segregacao) avisos.push({ acima_de: o.limite_dois, impede: false, mensagem: `Acima de ${emReais(o.limite_dois)} são dois aprovadores, e só há dois: se um deles lançar a conta, falta alguém para aprovar.` })
+  if (n === 1 && o.segregacao) avisos.push({ acima_de: 0, impede: false, mensagem: 'Só uma pessoa aprova: a conta que ela mesma lançar passa sem segunda pessoa, e o evento registra a exceção.' })
+  return avisos
+}
+
 /* ---------- Conciliação ---------- */
 
 export interface LancamentoExtrato {

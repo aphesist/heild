@@ -1,11 +1,12 @@
 import { z } from 'zod'
+import type { Ferramenta } from '@heild/dominio'
 import { comEscritorio, definirFerramenta, ErroRegra, metadadosDoCatalogo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Tx } from '@heild/processos'
 import { novoId } from './banco-pedido.ts'
 import { deReais, dia, emReais, hoje, paraReais, percentual, somar, somarDias, somarMeses } from './dinheiro.ts'
 import { Comp, Data, Id } from './entradas.ts'
 import { importarExtrato } from './extrato.ts'
-import { encargos, montarFatura, SETOR, totalDasLinhas, type Linha } from './regras.ts'
-import { agrupar, centavos, inserir, type L } from './sql.ts'
+import { alcadaQueFalta, encargos, montarFatura, SETOR, totalDasLinhas, type Linha } from './regras.ts'
+import { agrupar, aprovadoresSql, centavos, inserir, type L } from './sql.ts'
 import { faturasDaCompetencia } from './trabalho.ts'
 
 /**
@@ -32,12 +33,45 @@ const MESES_PARA_COMPARAR = 6
 const BRL = { moeda: 'BRL' as const }
 const cobrancaCompacta = (c: L) => ({ id: c.id, numero: c.numero, cliente_id: c.cliente_id, cliente: c.cliente, competencia: c.competencia, origem: c.origem, valor_centavos: deReais(c.valor), pago_centavos: deReais(c.valor_pago), ...BRL, vencimento: dia(c.vencimento), situacao: c.situacao, vencida: ['emitida', 'paga_parcial', 'em_acordo'].includes(c.situacao) && dia(c.vencimento) < hoje(), regua_etapa: c.regua_etapa, regua_pausada_ate: semData(c.regua_pausada_ate) })
 
+/**
+ * Cada leitura pede a permissão da aba dela (09, 10.6): o Administrador e o Gestor do Financeiro
+ * leem tudo; quem tem exceção por tela lê só a aba liberada; o Resultado não se libera por exceção,
+ * e o custo-hora é só do Administrador. O que junta abas (caixa, conferência do contrato, alçada)
+ * pede `financeiro.ler`. São os mesmos nomes da leitura por linha (`leitura.ts`, no núcleo).
+ */
+const ABA: Record<string, string> = {
+  'contrato_honorarios.listar': 'financeiro.ler_contratos',
+  'contrato.honorario_na_competencia': 'financeiro.ler_contratos',
+  'despesa.listar_pendentes': 'financeiro.ler_contratos',
+  'repasse_custo.listar': 'financeiro.ler_contratos',
+  'cobranca.listar': 'financeiro.ler_cobrancas',
+  'cobranca.obter': 'financeiro.ler_cobrancas',
+  'emissao_cobranca.listar_paradas': 'financeiro.ler_cobrancas',
+  'recebimento.listar': 'financeiro.ler_cobrancas',
+  'cobranca.simular_acordo': 'financeiro.ler_cobrancas',
+  'inadimplencia.apurar': 'financeiro.ler_cobrancas',
+  'lote_faturamento.obter': 'financeiro.ler_cobrancas',
+  'conta_pagar.listar': 'financeiro.ler_contas_pagar',
+  'lancamento.listar': 'financeiro.ler_conciliacao',
+  'resultado.apurar': 'financeiro.ler_resultado',
+  'rentabilidade.listar': 'financeiro.ler_resultado',
+  'orcamento.comparar': 'financeiro.ler_resultado',
+  'custo_hora.apurar': 'custo_hora.propor',
+}
+const aba = (nome: string, tela?: string): Ferramenta => ({ nome, modulo: 'financeiro', nivel: 'ler', setor: SETOR, gestao: true, ...(tela ? { tela } : { papel_minimo: 'gestor' }) })
+/** As permissões por aba entram no catálogo com a BE-SYNC. Até lá valem estas, iguais às de lá. */
+const ATE_ENTRAR_NO_CATALOGO = new Map([aba('financeiro.ler_contratos', 'aba.financeiro.contratos'), aba('financeiro.ler_cobrancas', 'aba.financeiro.cobrancas'), aba('financeiro.ler_contas_pagar', 'aba.financeiro.contas_pagar'), aba('financeiro.ler_conciliacao', 'aba.financeiro.conciliacao'), aba('financeiro.ler_resultado')].map((f) => [f.nome, f]))
+function permissaoDeLeitura(nome: string): Ferramenta {
+  const f = metadadosDoCatalogo(nome) ?? ATE_ENTRAR_NO_CATALOGO.get(nome)
+  if (!f) throw new Error(`Permissão fora do catálogo: ${nome}`)
+  return nome === 'financeiro.ler' ? { ...f, gestao: true } : f
+}
+
 export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
-  const ler = <E extends z.ZodObject>(nome: string, descricao: string, entrada: E, executar: (tx: Tx, e: z.output<E>, ctx: ContextoExec) => Promise<unknown>, o: { adm?: boolean; permissao?: string; nivel?: 'ler' | 'rascunhar' | 'executar'; mcp?: boolean } = {}) =>
+  const ler = <E extends z.ZodObject>(nome: string, descricao: string, entrada: E, executar: (tx: Tx, e: z.output<E>, ctx: ContextoExec) => Promise<unknown>, o: { permissao?: string; nivel?: 'ler' | 'rascunhar' | 'executar'; mcp?: boolean } = {}) =>
     definirFerramenta({
       nome, versao: 1, descricao_modelo: descricao, entrada, exposta_mcp: o.mcp ?? true, recorte: SETOR,
-      // Resultado, custo-hora e rentabilidade são do Administrador (09, 10.6); o resto é de quem lê o Financeiro.
-      meta: { ...metadadosDoCatalogo(o.permissao ?? (o.adm ? 'custo_hora.propor' : 'financeiro.ler'))!, nome, nivel: o.nivel ?? 'ler' },
+      meta: { ...permissaoDeLeitura(o.permissao ?? ABA[nome] ?? 'financeiro.ler'), nome, nivel: o.nivel ?? 'ler' },
       alvo: (e: L) => ({ setor_id: SETOR, cliente_id: typeof e.cliente_id === 'string' ? e.cliente_id : null }),
       executar: async (e, ctx) => ({ resultado: 'ok', dados: await comEscritorio(b.sql, ctx.escritorio_id, (tx) => executar(tx, e as z.output<E>, ctx)) }),
     }) as unknown as DefinicaoFerramenta
@@ -153,6 +187,14 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
     }),
 
     /* ---------- Gestão ---------- */
+    ler('financeiro.conferir_alcada', 'Diz se a equipe de agora consegue cumprir a alçada configurada de contas a pagar, e o que falta.', z.object({}).strict(), async (tx) => {
+      const [p] = await tx`select limite_gestor, limite_dois_aprovadores, segregacao_contas_pagar from politica_financeira where arquivado_em is null limit 1`
+      if (!p) throw new ErroRegra('REGRA_DE_NEGOCIO', 'O escritório ainda não tem política financeira: configure o Financeiro.')
+      const quem = await aprovadoresSql(tx)
+      const o = { limite_gestor: deReais(p.limite_gestor), limite_dois: deReais(p.limite_dois_aprovadores), segregacao: p.segregacao_contas_pagar !== false, aprovadores: quem }
+      const avisos = alcadaQueFalta(o)
+      return { cumprida: !avisos.some((a) => a.impede), avisos: avisos.map((a) => ({ acima_de_centavos: a.acima_de, impede: a.impede, mensagem: a.mensagem })), administradores: quem.filter((a) => a.papel === 'administrador').length, gestores: quem.filter((a) => a.papel === 'gestor').length, limite_gestor_centavos: o.limite_gestor, limite_dois_aprovadores_centavos: o.limite_dois, ...BRL }
+    }),
     ler('inadimplencia.apurar', 'Quanto está vencido, por faixa de atraso e por cliente (os maiores).', z.object({ maiores: z.number().int().min(1).max(100).default(20) }).strict(), async (tx, e) => {
       const d = hoje()
       const abertas = tx`(select c.cliente_id, c.id, coalesce(p.vencimento, c.vencimento) as v, round((coalesce(p.valor - p.valor_pago, c.valor - c.valor_pago)) * 100) as f from cobranca c left join parcela p on p.escritorio_id = c.escritorio_id and p.cobranca_id = c.id and p.situacao = 'aberta' where c.situacao in ('emitida','paga_parcial','em_acordo')) x`
@@ -187,13 +229,13 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
     ler('resultado.apurar', 'Resultado gerencial de uma competência: receita por setor, gastos por natureza, recebido no caixa. Mês fechado devolve o retrato do fechamento.', z.object({ competencia: Comp }).strict(), async (tx, e, ctx) => {
       const r = await resultadoDe(tx, ctx.escritorio_id, e.competencia)
       return r
-    }, { adm: true }),
+    }),
     ler('custo_hora.apurar', 'Custo da hora do mês: gastos que entram no custo ÷ horas produtivas do Timesheet, ao lado do valor em uso.', z.object({ competencia: Comp }).strict(), async (tx, e, ctx) => {
       const r = await resultadoDe(tx, ctx.escritorio_id, e.competencia)
       const t = await custoHoraDoTimesheet(tx, e.competencia)
       const gastos = Number(r.gastos_no_custo_hora_centavos)
       return { competencia: e.competencia, ...BRL, provisorio: r.situacao !== 'fechado', gastos_centavos: gastos, horas_produtivas: t?.horas_produtivas ?? null, apurado_centavos: t?.horas_produtivas ? Math.round(gastos / t.horas_produtivas) : null, em_uso: t ? { competencia: t.competencia, valor_centavos: t.valor_centavos } : null, observacao: t ? null : 'O Timesheet ainda não tem as horas produtivas: não há como apurar.' }
-    }, { adm: true }),
+    }),
     ler('rentabilidade.listar', 'Rentabilidade por cliente numa competência, com as duas margens: pelo faturado e pelo recebido.', z.object({ competencia: Comp, limite: Limite, a_partir_de: Id.optional() }).strict(), async (tx, e) => {
       const ls = await tx`
         with fat as (select b.cliente_id, sum(round((l->>'valor')::numeric * 100)) as c from cobranca b cross join lateral jsonb_array_elements(b.linhas) l where b.competencia = ${e.competencia} and b.situacao not in ('rascunho','aguardando_aprovacao','cancelada','substituida') and coalesce(l->>'tipo', 'item') <> 'reembolso' group by 1),
@@ -210,7 +252,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
         return { cliente_id: l.id, cliente: l.nome, faturado_centavos: centavos(l.fat), recebido_centavos: centavos(l.rec), horas: l.h == null ? null : Number(l.h), custo_centavos: custo, pelo_faturado: m(centavos(l.fat)), pelo_recebido: m(centavos(l.rec)) }
       })
       return { competencia: e.competencia, ...BRL, itens, proximo: ls.length > e.limite ? itens.at(-1)!.cliente_id : null, observacao: 'Cliente sem horas fechadas no Timesheet aparece sem margem.' }
-    }, { adm: true }),
+    }),
     ler('orcamento.comparar', 'Orçado e realizado de uma competência, por categoria.', z.object({ competencia: Comp }).strict(), async (tx, e, ctx) => {
       const [n] = await tx`select count(*)::int as n from fechamento_financeiro where situacao = 'fechado'`
       const [o] = await tx`select id, versao from orcamento where ano = ${Number(e.competencia.slice(0, 4))} and situacao = 'aprovado' order by versao desc limit 1`
@@ -220,7 +262,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const feito = r.por_categoria as Record<string, number>
       const mapa = new Map(orcado.map((x) => [x.categoria as string, centavos(x.c)]))
       return { competencia: e.competencia, disponivel: true, versao: o.versao, provisorio: r.situacao !== 'fechado', ...BRL, linhas: [...new Set([...mapa.keys(), ...Object.keys(feito)])].sort().map((k) => ({ categoria: k, orcado_centavos: mapa.get(k) ?? 0, realizado_centavos: feito[k] ?? 0, diferenca_centavos: (feito[k] ?? 0) - (mapa.get(k) ?? 0) })) }
-    }, { adm: true }),
+    }),
     ler('lote_faturamento.obter', 'Um lote de faturamento com os clientes incluídos e as exceções.', z.object({ lote_id: Id, situacao: z.enum(['incluido', 'excecao', 'emitido']).optional(), ...pagina }).strict(), async (tx, e) => {
       const [l] = await tx`select * from lote_faturamento where id = ${e.lote_id}`
       if (!l) throw new ErroRegra('NAO_ENCONTRADO', 'Não encontrei este lote.', 'lote_id')

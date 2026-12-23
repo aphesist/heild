@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { criarProcessos, FornecedorDemonstracao, type Processos } from '@heild/processos'
-import { andarRegua, chaveDeEmissao, definirRelogio, emitir, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, type Base, type PortaNotas } from '@heild/financeiro'
+import { andarRegua, chaveDeEmissao, definirRelogio, emitir, extensaoFinanceiro, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, type Base, type PortaNotas } from '@heild/financeiro'
+import { ErroConector } from '@heild/conectores'
 import { AsaasSimulado } from '../../pacotes/financeiro/testes/simuladores.ts'
 import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
@@ -73,7 +74,6 @@ beforeAll(async () => {
   dono = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao() })
   p = await ligarProcessos(sqlApi())
   app = criarApp({ logs: false, processos: p, relogios: false })
-  const { extensaoFinanceiro } = await import('@heild/financeiro')
   await extensaoFinanceiro().criarFilas!({ boss: dono.boss } as never)
   base = { sql: p.sql, boss: p.boss, eventos: p.eventos, conectores: portaLocal({ conectores: Object.values(provedores).map((x) => x.conector), http: (r) => asaas.http(r) }), notas: null }
   fernanda = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
@@ -108,9 +108,75 @@ describe('quem pode', () => {
       expect((await f(t, 'cobranca.criar', { cliente_id: 'c1', competencia: '2026-11', vencimento: '2026-12-10', meio: 'pix', linhas: [{ descricao: 'x', valor_centavos: 100 }] })).status).toBe(403)
     }
     expect((await f(fabia, 'cobranca.listar', {})).status).toBe(200)
+    // Resultado: Gestor do Financeiro lê; o custo-hora é só do Administrador (09, 10.6).
     for (const n of ['resultado.apurar', 'custo_hora.apurar', 'rentabilidade.listar', 'orcamento.comparar']) {
-      expect((await f(fabia, n, { competencia: '2026-10' })).status, n).toBe(403)
+      expect((await f(fabia, n, { competencia: '2026-10' })).status, n).toBe(n === 'custo_hora.apurar' ? 403 : 200)
       expect((await f(fernanda, n, { competencia: '2026-10' })).status, n).toBe(200)
+    }
+  })
+
+  /** Cada leitura do pacote, na aba dela. `geral` junta abas; `resultado` e `custo` não se liberam por exceção. */
+  const mes = { competencia: '2026-10' }
+  const ABAS: Record<string, Record<string, Record<string, unknown>>> = {
+    contratos: { 'contrato_honorarios.listar': {}, 'contrato.honorario_na_competencia': { cliente_id: 'c1', ...mes }, 'despesa.listar_pendentes': {}, 'repasse_custo.listar': {} },
+    cobrancas: { 'cobranca.listar': {}, 'cobranca.obter': { cobranca_id: 'cb-c5-11' }, 'emissao_cobranca.listar_paradas': {}, 'recebimento.listar': {}, 'cobranca.simular_acordo': { cobranca_id: 'cb-c5-11', parcelas: 2 }, 'inadimplencia.apurar': {}, 'lote_faturamento.obter': { lote_id: 'nao-existe' } },
+    contas_pagar: { 'conta_pagar.listar': {} },
+    conciliacao: { 'lancamento.listar': {} },
+    geral: { 'contrato.conferir_cobranca': mes, 'caixa.projetar': {}, 'financeiro.conferir_alcada': {} },
+    resultado: { 'resultado.apurar': mes, 'rentabilidade.listar': mes, 'orcamento.comparar': mes },
+    custo: { 'custo_hora.apurar': mes },
+    conexao: { 'conexao_cobranca.listar': {} },
+  }
+  /** As abas que a conta lê. Só o 403 conta como negado: 422 é o registro que não existe. */
+  const abasQueLe = async (t: string) => {
+    const le: string[] = []
+    for (const [a, leituras] of Object.entries(ABAS)) {
+      const r = await Promise.all(Object.entries(leituras).map(async ([n, e]) => [n, (await f(t, n, e)).status] as const))
+      const abertas = r.filter(([, s]) => s !== 403)
+      expect([0, r.length], `${a}: ${JSON.stringify(r)}`).toContain(abertas.length)
+      for (const [n, s] of r) expect([200, 403, 422], n).toContain(s)
+      if (abertas.length) le.push(a)
+    }
+    return le
+  }
+  it('sigilo: a lista acima tem todas as leituras do pacote', () => {
+    const leituras = extensaoFinanceiro().ferramentas!({} as never).filter((d) => d.meta.nivel === 'ler').map((d) => d.nome)
+    expect(Object.values(ABAS).flatMap((x) => Object.keys(x)).sort()).toEqual(leituras.sort())
+  })
+  it('sigilo: cada papel lê só o que o plano deixa', async () => {
+    const tudo = Object.keys(ABAS)
+    expect(await abasQueLe(fernanda)).toEqual(tudo)
+    expect(await abasQueLe(fabia)).toEqual(tudo.filter((a) => a !== 'custo' && a !== 'conexao'))
+    // Colaborador sem o Financeiro e Gestora de outro setor.
+    for (const u of ['u7', 'u8']) expect(await abasQueLe(await entrar(app, { escritorio_id: ESC, usuario_id: u })), u).toEqual([])
+    expect(await abasQueLe(await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' }))).toEqual([])
+  })
+  it('sigilo: vínculo só de execução não lê; a exceção por tela libera a aba dela e nenhuma outra', async () => {
+    const u7 = () => entrar(app, { escritorio_id: ESC, usuario_id: 'u7' })
+    await adm`insert into vinculo_setor (escritorio_id, id, usuario_id, setor_id, modo, vigente_de) values (${ESC}, 'vs-sigilo-fin', 'u7', 'financeiro_escritorio', 'execucao', '2026-01-01')`
+    try {
+      expect(await abasQueLe(await u7())).toEqual([])
+    } finally {
+      await adm`delete from vinculo_setor where escritorio_id = ${ESC} and id = 'vs-sigilo-fin'`
+    }
+    for (const [tela, abre] of [['contratos', ['contratos']], ['cobrancas', ['cobrancas']], ['contas_pagar', ['contas_pagar']], ['conciliacao', ['conciliacao']], ['resultado', []]] as const) {
+      await adm`insert into excecao_tela (escritorio_id, id, usuario_id, tela_ou_ferramenta, efeito, nivel_max, motivo, vigente_de) values (${ESC}, 'x-sigilo-fin', 'u7', ${`aba.financeiro.${tela}`}, 'liberar', 'ler', 'teste', '2026-01-01')`
+      try {
+        expect(await abasQueLe(await u7()), tela).toEqual(abre)
+      } finally {
+        await adm`delete from excecao_tela where escritorio_id = ${ESC} and id = 'x-sigilo-fin'`
+      }
+    }
+  })
+  it('avisa quando a equipe de agora não cumpre a alçada configurada', async () => {
+    expect(ok(await f(fabia, 'financeiro.conferir_alcada', {}))).toMatchObject({ cumprida: true, administradores: 1, gestores: 1, avisos: [{ impede: false }] })
+    await adm`update vinculo_setor set modo = 'execucao' where escritorio_id = ${ESC} and usuario_id = 'u-fabia'`
+    try {
+      const r = ok(await f(fernanda, 'financeiro.conferir_alcada', {}))
+      expect(r).toMatchObject({ cumprida: false, gestores: 0 })
+      expect(r.avisos[0]).toMatchObject({ impede: true, acima_de_centavos: r.limite_dois_aprovadores_centavos })
+    } finally {
+      await adm`update vinculo_setor set modo = 'gestao' where escritorio_id = ${ESC} and usuario_id = 'u-fabia'`
     }
   })
   it('as operações do pacote só entram pela ferramenta tipada; em modo estrito, as genéricas também não', async () => {
@@ -177,6 +243,36 @@ describe('emissão', () => {
       expect((await emissoes(c.id))[0]!.situacao).toBe('emitida')
       expect(asaas.vivas(c.chave)).toHaveLength(1)
     }
+  })
+  it('a consulta falhou: segue em dúvida, ninguém reemite nem com outra chave, e resolve quando o provedor responde', async () => {
+    for (const falha of ['limite', 'credencial', 'cair_antes'] as const) {
+      asaas.falhas.push('cair_depois')
+      const c = await cobrar()
+      for (let i = 0; i < 2; i++) {
+        asaas.naConsulta.push(falha)
+        await rodarEmissao(c.id)
+        expect((await emissoes(c.id))[0], falha).toMatchObject({ situacao: 'em_duvida', erro_codigo: 'CONSULTA_FALHOU' })
+      }
+      const r = await f(fabia, 'cobranca.resolver_emissao', { emissao_id: c.emissao, saiu: false })
+      expect(r.status).toBe(422)
+      expect(r.corpo.mensagem).toContain('ainda não respondeu')
+      expect(await emissoes(c.id)).toHaveLength(1)
+      await rodarEmissao(c.id)
+      expect((await emissoes(c.id))[0]).toMatchObject({ situacao: 'emitida', erro_codigo: null })
+      expect(asaas.vivas(c.chave)).toHaveLength(1)
+    }
+  })
+  it('cancelar com a consulta falhando não dá a cobrança por inexistente', async () => {
+    asaas.falhas.push('cair_depois')
+    const c = await cobrar()
+    await comCartao(fabia, 'cobranca.cancelar', { cobranca_id: c.id, motivo: 'Lançada por engano' })
+    asaas.naConsulta.push('credencial')
+    await rodarEmissao(c.id)
+    expect((await emissoes(c.id))[0]).toMatchObject({ situacao: 'cancelar', erro_codigo: 'CONSULTA_FALHOU' })
+    expect((await f(fabia, 'cobranca.resolver_emissao', { emissao_id: c.emissao, saiu: false })).status).toBe(422)
+    await rodarEmissao(c.id)
+    expect((await emissoes(c.id))[0]!.situacao).toBe('cancelada')
+    expect(asaas.vivas(c.chave)).toHaveLength(0)
   })
   it('recusada pelo provedor: para, avisa, e a pessoa manda de novo com outra chave', async () => {
     asaas.falhas.push('recusar')
@@ -541,6 +637,32 @@ describe('extrato, fechamento e gestão', () => {
     expect(rent.itens.length).toBeGreaterThan(0)
     expect(rent.itens.some((i: { pelo_faturado: unknown }) => i.pelo_faturado)).toBe(true)
     expect(ok(await f(fernanda, 'custo_hora.apurar', { competencia: '2026-10' })).apurado_centavos).toBeGreaterThan(0)
+  })
+  it('NFS-e em dúvida com a consulta recusada não vira rejeitada nem sai de novo', async () => {
+    let emissoesFeitas = 0
+    let consulta: 'recusa' | 'acha' = 'recusa'
+    const notas: PortaNotas = {
+      emitir: async () => {
+        emissoesFeitas++
+        throw new Error('ETIMEDOUT')
+      },
+      consultar: async () => {
+        if (consulta === 'recusa') throw new ErroConector('RECUSADO', 'O emissor recusou a consulta.')
+        return { numero: '2026/90', id_externo: 'n-90' }
+      },
+      cancelar: async () => undefined,
+    }
+    const c = await cobrar()
+    const [n] = await adm`select id from nota_servico_escritorio where escritorio_id = ${ESC} and cobranca_id = ${c.id}`
+    const passo = () => tratarNota({ ...base, notas }, { escritorio_id: ESC, nota_id: n!.id }).catch(() => undefined)
+    const nota = () => um(adm`select emissao, situacao from nota_servico_escritorio where escritorio_id = ${ESC} and id = ${n!.id}`)
+    await passo()
+    await passo()
+    expect(await nota()).toMatchObject({ emissao: 'em_duvida' })
+    consulta = 'acha'
+    await passo()
+    expect(await nota()).toEqual({ emissao: 'emitida', situacao: 'emitida' })
+    expect(emissoesFeitas).toBe(1)
   })
   it('repasse de custo vira avulso, que só entra na fatura com o aceite', async () => {
     ok(await f(fabia, 'repasse_custo.registrar', { cliente_id: 'c4', competencia: '2026-11', origem: 'certidoes', descricao: 'Certidões', valor_centavos: 4500 }))

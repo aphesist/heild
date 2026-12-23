@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arredondar, deReais, paraReais, percentual, ratear, somarDiasUteis, somarMeses } from '../src/dinheiro.ts'
-import { alcadaDaConta, chaveDeEmissao, documentoNormalizado, encargos, gruposDeNota, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type PassoRegua } from '../src/regras.ts'
+import { alcadaDaConta, alcadaQueFalta, chaveDeEmissao, documentoNormalizado, encargos, gruposDeNota, montarFatura, normalizarDocumento, passoDeHoje, planejarBaixa, planejarEstorno, sugerir, textoDoPasso, type Aprovador, type PassoRegua } from '../src/regras.ts'
 import { lerOfx } from '../src/extrato.ts'
 
 const politica = { juros_mes: 1, multa: 2 }
@@ -85,6 +85,27 @@ describe('alçada e segregação', () => {
     expect(alcadaDaConta({ ...base, valor: 1_000_001, quem: 'ges', primeiro: 'ges' })).toMatchObject({ pode: false, quem: ['adm'], alcada: { papel_minimo: 'administrador', fora: ['ges'] } })
     expect(alcadaDaConta({ ...base, valor: 1_000_001, quem: 'adm', primeiro: 'ges' })).toMatchObject({ pode: true, segundo: true })
     expect(alcadaDaConta({ ...base, valor: 1_000_001, quem: 'adm', primeiro: 'adm', aprovadores: [adm] })).toMatchObject({ pode: false, quem: [] })
+  })
+})
+
+describe('a equipe cumpre a alçada configurada?', () => {
+  const pessoas = (...papeis: Aprovador['papel'][]) => papeis.map((papel, i) => ({ id: `p${i}`, papel }))
+  const limites = { limite_gestor: 500_000, limite_dois: 1_000_000 }
+  it('o aviso bate com o que a regra de aprovação faz, em cada tamanho de equipe', () => {
+    const equipes = [pessoas(), pessoas('gestor'), pessoas('administrador'), pessoas('gestor', 'gestor'), pessoas('administrador', 'gestor'), pessoas('administrador', 'administrador', 'gestor')]
+    for (const aprovadores of equipes) {
+      const avisos = alcadaQueFalta({ ...limites, segregacao: true, aprovadores })
+      for (const valor of [1000, 600_000, 1_000_001]) {
+        // Quem lança é de fora: alguém consegue aprovar até o fim?
+        const pode = (primeiro: string | null) => aprovadores.filter((a) => alcadaDaConta({ ...limites, segregacao: true, valor, criado_por: 'fora', primeiro, quem: a.id, aprovadores }).pode)
+        const cumpre = valor > limites.limite_dois ? pode(null).some((a) => pode(a.id).length > 0) : pode(null).length > 0
+        expect(avisos.some((a) => a.impede && valor > a.acima_de), `${aprovadores.map((a) => a.papel)} ${valor}`).toBe(!cumpre)
+      }
+    }
+  })
+  it('dois aprovadores com segregação avisam sem impedir; três não avisam', () => {
+    expect(alcadaQueFalta({ ...limites, segregacao: true, aprovadores: pessoas('administrador', 'gestor') })).toMatchObject([{ impede: false }])
+    expect(alcadaQueFalta({ ...limites, segregacao: true, aprovadores: pessoas('administrador', 'gestor', 'gestor') })).toEqual([])
   })
 })
 

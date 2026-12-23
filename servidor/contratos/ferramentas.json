@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "ef0e5f6012933342",
+  "catalogo_hash": "3b47fdb930ad0320",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -5622,6 +5622,33 @@
         "SO_PESSOA_DECIDE"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "financeiro_conferir_alcada",
+      "nome": "financeiro.conferir_alcada",
+      "description": "Diz se a equipe de agora consegue cumprir a alçada configurada de contas a pagar, e o que falta.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
     },
     {
       "name": "financeiro_configurar",
