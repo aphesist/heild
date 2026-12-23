@@ -36,7 +36,22 @@ type Binario struct {
 	SHA256  string `json:"sha256"`
 }
 
+// Elo declara a chave de publicação seguinte, assinado pela anterior.
+type Elo struct {
+	Chave      string `json:"chave"`
+	Assinatura string `json:"assinatura"`
+}
+
+const maximoDeElos = 8
+
+// TextoDoElo é o que a chave antiga assina. O prefixo impede que a assinatura de um manifesto
+// valha como declaração de chave, e o contrário.
+func TextoDoElo(chaveNova string) []byte { return []byte("heild-rotacao-v1\n" + chaveNova) }
+
 type Manifesto struct {
+	// Cadeia leva quem confia numa chave antiga até a que assinou este manifesto. Vai dentro
+	// de todo manifesto depois de uma troca, para quem ficou desligado também chegar lá.
+	Cadeia      []Elo              `json:"cadeia,omitempty"`
 	Versao      string             `json:"versao"`
 	Canal       string             `json:"canal"`
 	PublicadoEm string             `json:"publicado_em"`
@@ -59,19 +74,41 @@ func Programa() string {
 	return "agente-heild"
 }
 
-// Verificar confere a assinatura sobre os bytes exatos do manifesto.
+func chavePublicaDe(s string) (ed25519.PublicKey, bool) {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	return b, err == nil && len(b) == ed25519.PublicKeySize
+}
+
+func assinou(chave ed25519.PublicKey, texto []byte, assinatura string) bool {
+	sig, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(assinatura))
+	return err == nil && ed25519.Verify(chave, texto, sig)
+}
+
+// Verificar confere a assinatura sobre os bytes exatos do manifesto, com a chave gravada no
+// programa ou com uma que ela (direta ou indiretamente) tenha declarado.
 func Verificar(manifesto []byte, assinatura, chavePublica string) (Manifesto, error) {
 	var m Manifesto
-	chave, err := base64.RawURLEncoding.DecodeString(chavePublica)
-	if err != nil || len(chave) != ed25519.PublicKeySize {
+	chave, ok := chavePublicaDe(chavePublica)
+	if !ok {
 		return m, errors.New("este agente foi compilado sem chave de publicação válida")
 	}
-	sig, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(assinatura))
-	if err != nil || !ed25519.Verify(chave, manifesto, sig) {
-		return m, errors.New("a assinatura da atualização não confere")
+	// A cadeia é lida antes de conferir: nada dela vale sem a assinatura de cada elo.
+	errLido := json.Unmarshal(manifesto, &m)
+	confere := assinou(chave, manifesto, assinatura)
+	if !confere && errLido == nil && len(m.Cadeia) <= maximoDeElos {
+		for _, e := range m.Cadeia {
+			nova, ok := chavePublicaDe(e.Chave)
+			if ok && assinou(chave, TextoDoElo(e.Chave), e.Assinatura) {
+				chave = nova
+			}
+		}
+		confere = assinou(chave, manifesto, assinatura)
 	}
-	if err := json.Unmarshal(manifesto, &m); err != nil {
-		return m, err
+	if !confere {
+		return Manifesto{}, errors.New("a assinatura da atualização não confere")
+	}
+	if errLido != nil {
+		return Manifesto{}, errLido
 	}
 	if !nomeVersao.MatchString(m.Versao) {
 		return m, errors.New("versão inválida no manifesto")

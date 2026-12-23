@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/aphesist/heild/agente/interno/limites"
@@ -446,5 +448,27 @@ func TestPrazosDeLeitura(t *testing.T) {
 		if it.SHA256 != nil {
 			t.Fatal("o prazo por arquivo venceu e ainda assim há hash", it.Chave)
 		}
+	}
+}
+
+// Um arquivo com um trecho que não se lê não é relido inteiro a cada varredura.
+func TestErroDeLeituraEspacaAsTentativas(t *testing.T) {
+	b := novoBanco(t)
+	b.escrever("travado.mdf", "um banco de dados")
+	leituras := 0
+	b.v.trocarLeitor = func(_ string, r io.Reader) io.Reader {
+		leituras++
+		return io.MultiReader(io.LimitReader(r, 5), iotest.ErrReader(errors.New("erro de E/S")))
+	}
+	r := b.varrer()
+	itens, _ := b.esvaziar()
+	if r.Adiados != 1 || len(itens) != 1 || itens[0].SHA256 != nil {
+		t.Fatal(resumo(itens), r)
+	}
+	for range 5 {
+		b.varrer()
+	}
+	if leituras != 2 {
+		t.Fatal("leituras em seis varreduras:", leituras)
 	}
 }

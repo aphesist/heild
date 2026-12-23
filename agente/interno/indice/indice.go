@@ -256,6 +256,9 @@ func (ix *Indice) Totais() (arquivos, tamanho, fila int64, err error) {
 	return
 }
 
+// Vivo confere que o índice ainda responde, sem percorrê-lo.
+func (ix *Indice) Vivo() error { return ix.db.View(func(*bolt.Tx) error { return nil }) }
+
 // Esquecer apaga o que se sabia de raízes que deixaram de ser compartilhadas (o servidor já as
 // tirou da busca).
 func (ix *Indice) Esquecer(manter map[string]bool) error {

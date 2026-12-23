@@ -16,10 +16,10 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"syscall"
 	"text/template"
 
+	"github.com/aphesist/heild/agente/interno/config"
 	"github.com/aphesist/heild/agente/interno/sistema"
 )
 
@@ -78,7 +78,38 @@ func copiar(de, para string) error {
 	return os.Rename(para+".novo", para)
 }
 
-// ProtegerDados confere a pasta de dados e a cria fechada (0750).
+// Pausar só faz falta no Windows: aqui o bit sticky da pasta já protege o que é do root.
+func Pausar() (func(), error) { return func() {}, nil }
+
+// fecharPasta deixa a pasta de dados do root, com o serviço no grupo e o bit sticky: ele cria e
+// troca o que é dele, mas não apaga, renomeia nem substitui o que é do root (o config.json).
+func fecharPasta(dados string, gid int) error {
+	if err := os.Chown(dados, 0, gid); err != nil {
+		return err
+	}
+	return os.Chmod(dados, 0o770|os.ModeSticky)
+}
+
+// conferirConfig recusa, antes de ler ou proteger, um config.json que não seja do root.
+func conferirConfig(dados string) error {
+	_, err := sistema.LerDoAdministrador(config.Arquivo(dados))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// daInstalacao: a pasta é do root ou da conta do serviço (não a de um desenvolvedor).
+func daInstalacao(dados string, uidDoServico int) bool {
+	info, err := os.Stat(dados)
+	if err != nil {
+		return false
+	}
+	s, ok := info.Sys().(*syscall.Stat_t)
+	return ok && (s.Uid == 0 || int(s.Uid) == uidDoServico)
+}
+
+// ProtegerDados confere a pasta de dados e a cria fechada (0750; instalado, 1770 do root).
 func ProtegerDados(dados string) error {
 	if err := conferirPastaDeDados(dados); err != nil {
 		return err
@@ -86,7 +117,15 @@ func ProtegerDados(dados string) error {
 	if err := os.MkdirAll(dados, 0o750); err != nil {
 		return err
 	}
-	return conferirConteudo(dados, func(string) error { return nil })
+	if uid, gid, existe := sistema.ContaNoSistema(); existe && os.Geteuid() == 0 && daInstalacao(dados, uid) {
+		if err := fecharPasta(dados, gid); err != nil {
+			return err
+		}
+	}
+	if err := conferirConteudo(dados, func(string) error { return nil }); err != nil {
+		return err
+	}
+	return conferirConfig(dados)
 }
 
 // Instalar cria a conta sem login, a pasta de dados e o serviço, e o inicia.
@@ -109,18 +148,16 @@ func Instalar(dados string, saida io.Writer) error {
 			return err
 		}
 	}
-	u, err := user.Lookup(Usuario)
-	if err != nil {
-		return err
+	_, gid, existe := sistema.ContaNoSistema()
+	if !existe {
+		return fmt.Errorf("a conta %s não foi criada", Usuario)
 	}
-	uid, _ := strconv.Atoi(u.Uid)
-	gid, _ := strconv.Atoi(u.Gid)
 	for _, d := range []string{PastaBin, dados} {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return err
 		}
 	}
-	// O programa é do root (o serviço não o altera); os dados são da conta do serviço.
+	// O programa e a pasta de dados são do root; o conteúdo da pasta, da conta do serviço.
 	if err := os.Chmod(PastaBin, 0o755); err != nil {
 		return err
 	}
@@ -128,10 +165,14 @@ func Instalar(dados string, saida io.Writer) error {
 	if err := copiar(eu, programa); err != nil {
 		return err
 	}
-	// O que o `vincular` gravou antes (como root) passa para a conta do serviço.
-	if err := os.Chown(dados, uid, gid); err != nil {
+	// Fechada a pasta antes de olhar o config.json: daqui em diante o serviço não o troca.
+	if err := fecharPasta(dados, gid); err != nil {
 		return err
 	}
+	if err := conferirConfig(dados); err != nil {
+		return err
+	}
+	// O que o `vincular` gravou antes (como root) passa para a conta do serviço.
 	if err := sistema.HerdarDono(dados); err != nil {
 		return err
 	}
