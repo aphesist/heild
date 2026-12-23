@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { digitosDoCnpj } from '@heild/dominio'
+import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { comEscritorio, criarProcessos, FornecedorDemonstracao, type Processos } from '@heild/processos'
 import { agora as agoraDoFinanceiro, andarRegua, avisarAcordosVencidos, cancelarSobras, cobrarAvisos, cobrarRespostas, chaveDeEmissao, definirDemonstracao, definirRelogio, emitir, extensaoFinanceiro, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, vencerCartoes, type Base, type PortaNotas } from '@heild/financeiro'
@@ -802,7 +803,7 @@ describe('extrato, fechamento e gestão', () => {
     // A pessoa que lança à mão está na tela: lê o que aconteceu e o que fazer.
     const amao = await f(fabia, 'conta_pagar.capturar', { ...conta, origem: 'manual' })
     expect(amao.status).toBe(422)
-    expect(JSON.stringify(amao.corpo)).toMatch(/2026-10 está fechada, e a conta não foi lançada\. Lance-a em 2026-11, o mês aberto, ou reabra 2026-10 com motivo/)
+    expect(JSON.stringify(amao.corpo)).toMatch(/2026-10 está fechada\. Lance a conta em 2026-11, o mês aberto, ou reabra 2026-10 com motivo/)
     // O integrante a trouxe do DDA.
     const pelaBusca = { integrante: 'i-financeiro' }
     const r = ok(await f(fabia, 'conta_pagar.capturar', conta, pelaBusca))
@@ -846,6 +847,30 @@ describe('extrato, fechamento e gestão', () => {
     } finally {
       await comCartao(fernanda, 'fechamento.fechar', { competencia: '2026-10', aceitar_pendencias: 'Conferido à mão' })
     }
+  })
+  it('o login da API, com a marca da restauração ligada à mão, não mexe em mês fechado nem apaga', async () => {
+    const claims = JSON.stringify({ escritorio_id: ESC, sub: 'u1', app_metadata: { escritorio_id: ESC } })
+    const tentar = (sql: string) =>
+      sqlApi().begin(async (tx) => {
+        await tx`select set_config('request.jwt.claims', ${claims}, true), set_config('heild.restaurando', 'sim', true)`
+        await tx`set local role api_executor`
+        const r = await tx.unsafe(sql)
+        return [r.count, r[0]] as const
+      })
+    const fechado = await um(adm`select situacao from fechamento_financeiro where escritorio_id = ${ESC} and competencia = '2026-10'`)
+    expect(fechado.situacao).toBe('fechado')
+    const recusa = { code: '42501', message: expect.stringMatching(/^A competência 2026-10 está fechada\. Lance no mês aberto, ou reabra este com motivo\.$/) }
+    const inserir = (t: string, resto: string) => `insert into ${t} (escritorio_id, id, titular_tipo, ${resto}`
+    await expect(tentar("update cobranca set valor = valor + 1 where competencia = '2026-10'")).rejects.toMatchObject(recusa)
+    await expect(tentar(`${inserir('conta_pagar', 'fornecedor, valor, vencimento, competencia, origem, categoria, situacao')}) values ('${ESC}', 'cp-marca', 'escritorio', 'X', 1, '2026-10-20', '2026-10', 'manual', 'Software', 'capturada')`)).rejects.toMatchObject(recusa)
+    await expect(tentar(`${inserir('lancamento', 'conta_id, data, valor, descricao_extrato, origem, situacao')}) values ('${ESC}', 'lc-marca', 'escritorio', 'bc-inter', '2026-10-10', 1, 'x', 'manual', 'nao_conciliado')`)).rejects.toMatchObject(recusa)
+    // O dinheiro que chega não se recusa: vai para o primeiro mês aberto, também com a marca.
+    const [, r] = await tentar(`insert into recebimento (escritorio_id, id, valor, pago_em, meio, tarifa, pagador, origem, situacao) values ('${ESC}', 'rc-marca-${chave('m')}', 1, '2026-10-10', 'pix', 0, 'X', 'manual', 'nao_localizado') returning competencia_caixa`)
+    expect(r!.competencia_caixa).toBe('2026-11')
+    await adm`update recebimento set arquivado_em = now() where escritorio_id = ${ESC} and id like 'rc-marca-%'`
+    await expect(tentar('delete from emissao_cobranca')).rejects.toMatchObject({ code: '42501' })
+    // Nem na migração: a troca automática no fim de `migrar` não é o que protege.
+    expect(readFileSync(new URL('../../app/supabase/migrations/20261222150000_e7b_financeiro.sql', import.meta.url), 'utf8')).not.toContain('heild.restaurando')
   })
   it('as leituras de gestão respondem, e o orçado diz por que ainda não liga', async () => {
     const cx = ok(await f(fabia, 'caixa.projetar', {}))

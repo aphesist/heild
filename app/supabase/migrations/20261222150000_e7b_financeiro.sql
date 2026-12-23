@@ -301,7 +301,7 @@ begin
     execute format('grant select, insert, update on public.%I to api_executor', t);
     execute format('create trigger tocar before update on public.%I for each row execute function public.tocar_atualizado_em()', t);
     execute format('create trigger versao_linha before update on public.%I for each row execute function public.marcar_versao()', t);
-    execute format('create trigger nunca_apagar before delete on public.%I for each row when (current_setting(''heild.restaurando'', true) is distinct from ''sim'') execute function public.recusar_operacao(''nada se apaga no financeiro (09, 3.3)'')', t);
+    execute format('create trigger nunca_apagar before delete on public.%I for each row when (not heild.em_restauracao()) execute function public.recusar_operacao(''nada se apaga no financeiro (09, 3.3)'')', t);
     execute format('create index %I on public.%I (escritorio_id, versao_linha)', t || '_versao_linha', t);
   end loop;
 end $$;
@@ -321,7 +321,7 @@ end $$;
 create or replace function public.recusar_mes_fechado(comp text) returns void
 language plpgsql as $$
 begin
-  raise exception 'A competência % está fechada, e nada foi gravado. Lance no mês aberto, ou reabra este com motivo.', comp using errcode = '42501';
+  raise exception 'A competência % está fechada. Lance no mês aberto, ou reabra este com motivo.', comp using errcode = '42501';
 end $$;
 
 -- O resultado gerencial do mês, em centavos (09, 8.4). Uma conta só: a leitura do mês aberto e o
@@ -458,7 +458,7 @@ language plpgsql as $$
 declare
   comp text;
 begin
-  if current_setting('heild.restaurando', true) = 'sim' then
+  if heild.em_restauracao() then
     new.competencia_caixa := coalesce(new.competencia_caixa, to_char(new.pago_em, 'YYYY-MM'));
     return new;
   end if;
@@ -497,11 +497,11 @@ end $$;
 create trigger fornecedor_raiz before insert or update of fornecedor_documento on public.conta_pagar for each row execute function public.conta_pagar_raiz();
 
 create trigger mes_aberto before insert or update on public.cobranca for each row
-  when (current_setting('heild.restaurando', true) is distinct from 'sim') execute function public.cobranca_mes_aberto();
+  when (not heild.em_restauracao()) execute function public.cobranca_mes_aberto();
 create trigger mes_aberto before insert or update on public.lancamento for each row
-  when (current_setting('heild.restaurando', true) is distinct from 'sim') execute function public.lancamento_do_extrato();
+  when (not heild.em_restauracao()) execute function public.lancamento_do_extrato();
 create trigger mes_aberto before insert or update on public.conta_pagar for each row
-  when (current_setting('heild.restaurando', true) is distinct from 'sim') execute function public.conta_pagar_protegida();
+  when (not heild.em_restauracao()) execute function public.conta_pagar_protegida();
 -- O que já existia conta no mês em que entrou.
 update public.recebimento set competencia_caixa = to_char(pago_em, 'YYYY-MM') where competencia_caixa is null;
 create trigger mes_aberto before insert or update on public.recebimento for each row execute function public.recebimento_no_mes();

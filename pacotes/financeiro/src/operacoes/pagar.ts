@@ -128,7 +128,7 @@ export const pagarContas = {
     autorizado('conta_pagar.capturar')
     // Mês fechado não muda, mas a conta que uma busca trouxe existe e vai ter de ser paga: entra como pendência no primeiro mês aberto, e uma pessoa diz em que mês fica.
     const deMesFechado = mesFechado(e.competencia)
-    if (deMesFechado && e.origem === 'manual' && pessoaAtual()) recusar(`A competência ${e.competencia} está fechada, e a conta não foi lançada. Lance-a em ${primeiroMesAberto()}, o mês aberto, ou reabra ${e.competencia} com motivo.`, 'COMPETENCIA_FECHADA')
+    if (deMesFechado && e.origem === 'manual' && pessoaAtual()) recusar(`A competência ${e.competencia} está fechada. Lance a conta em ${primeiroMesAberto()}, o mês aberto, ou reabra ${e.competencia} com motivo.`, 'COMPETENCIA_FECHADA')
     const competencia = deMesFechado ? primeiroMesAberto() : e.competencia
     const classificada = e.categoria !== A_CLASSIFICAR
     if (classificada) exigirCategoria(e.categoria)
