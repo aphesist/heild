@@ -152,6 +152,9 @@ const baseDe = (memoria: Readonly<Record<string, unknown>>) => {
   return (m.success ? m.data : []).flatMap((f) => (f.aprovada && !pedeDadoDoCliente(f.pergunta) ? [{ id: f.id, pergunta: f.pergunta, palavras: f.palavras, resposta: f.resposta }] : []))
 }
 
+const daBase = (e: Escolha, l: Lido) => (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)
+const respostaDe = (e: Escolha, l: Lido) => daBase(e, l)?.resposta ?? ''
+
 const opcoesFaq = {
   id: 'GES-FAQ-RESPONDER',
   versao: 1,
@@ -181,11 +184,11 @@ const opcoesFaq = {
   aprovacao: {
     ferramenta: 'conversa.responder',
     exigida: 'sempre',
-    resumo: (e, l) => `Responder ao cliente com a resposta aprovada de "${(l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.pergunta ?? e.faq_id}".`,
-    cartoes: (e, l) => [{ tipo: 'aviso', titulo: 'Resposta que vai ao cliente', texto: (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? '' }],
-    ainda_vale: (tx: Tx, e, l) => respostaAindaVale(tx, String(e.faq_id), (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? ''),
+    resumo: (e, l) => `Responder ao cliente com a resposta aprovada de "${daBase(e, l)?.pergunta ?? e.faq_id}".`,
+    cartoes: (e, l) => [{ tipo: 'aviso', titulo: 'Resposta que vai ao cliente', texto: respostaDe(e, l) }],
+    ainda_vale: (tx: Tx, e, l) => respostaAindaVale(tx, String(e.faq_id), respostaDe(e, l)),
     refazer: 'responda ao cliente você mesmo',
-    extras: (e, l) => ({ resposta: (l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? '' }),
+    extras: (e, l) => ({ resposta: respostaDe(e, l) }),
   },
   orcamento: { centavos: 8, tokens: 8_000 },
   resolver: resolverCom(),
@@ -199,7 +202,7 @@ const opcoesFaqV2 = {
   versao: 2,
   orcamento: { centavos: 30, tokens: 12_000 },
   revisor: { evidencias: (e: Escolha, l: Lido) => {
-      const f = (l.contexto.base as PerguntaFrequente[]).find((x) => x.id === e.faq_id)
+      const f = daBase(e, l)
       return [
         { rotulo: 'Pergunta da base escolhida', valor: f?.pergunta ?? String(e.faq_id) },
         { rotulo: 'Resposta aprovada que vai ao cliente', valor: (f?.resposta ?? '').slice(0, 300) },
@@ -213,7 +216,7 @@ export const gesFaqV2 = procedimentoDeEscolha(opcoesFaqV2)
  * (cartão por padrão, envio automático ou desligado); o texto é o da base aprovada. Em automático, só
  * sai sozinha a resposta sem número, data, valor nem situação, e a uma pergunta só, de como se faz.
  */
-export const gesFaqV3 = procedimentoDeEscolha({
+const opcoesFaqV3 = {
   ...opcoesFaqV2,
   versao: 3,
   aprovacao: {
@@ -221,7 +224,18 @@ export const gesFaqV3 = procedimentoDeEscolha({
     exigida: 'por_categoria',
     categoria: 'resposta_factual',
     // O texto lido tem até 2.000 letras: numa mensagem maior, o resto não foi conferido.
-    cartao_se: (e, l) => l.trecho.length >= 2000 || !perguntaDeProcesso(l.trecho) || respostaPedePessoa((l.contexto.base as PerguntaFrequente[]).find((f) => f.id === e.faq_id)?.resposta ?? ''),
-    mensagem_ao_cliente: (_e, _l, extras) => extras.resposta ?? '',
+    cartao_se: (e, l) => l.trecho.length >= 2000 || !perguntaDeProcesso(l.trecho) || respostaPedePessoa(respostaDe(e, l)),
+    mensagem_ao_cliente: respostaDe,
   },
+} satisfies OpcoesEscolha
+export const gesFaqV3 = procedimentoDeEscolha(opcoesFaqV3)
+
+/**
+ * v4: o texto da resposta vai no campo `texto` do cartão, que é o que a tela mostra e o único que quem
+ * aprova corrige (a edição é fechada por padrão). Trocar a pergunta não: recuse e responda você mesmo.
+ */
+export const gesFaqV4 = procedimentoDeEscolha({
+  ...opcoesFaqV3,
+  versao: 4,
+  aprovacao: { ...opcoesFaqV3.aprovacao, extras: undefined, texto: respostaDe, mensagem_ao_cliente: (_e, _l, texto) => texto },
 })

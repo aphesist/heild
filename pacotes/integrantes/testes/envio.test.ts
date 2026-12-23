@@ -84,7 +84,7 @@ describe('base de perguntas do escritório', () => {
     expect(await usar(s, 'u-admin', 'aprovar', { id: p.id, versao: 2 })).toMatchObject({ codigo: 'TEXTO_MUDOU' })
     expect((await usar(s, 'u-admin', 'aprovar', { id: p.id, versao: 1 })).dados).toMatchObject({ situacao: 'aprovada', aprovada: { por: 'u-admin', em: expect.any(String) } })
     const certa = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', (await perguntaNaConversa(s, COMO)).doc)
-    expect((await admin`select argumentos from cartao_aprovacao where id = ${certa.cartao_id}`)[0]!.argumentos).toMatchObject({ faq_id: p.id, extras: { resposta: BOLETO.resposta } })
+    expect((await admin`select argumentos from cartao_aprovacao where id = ${certa.cartao_id}`)[0]!.argumentos).toMatchObject({ faq_id: p.id, texto: BOLETO.resposta })
     expect(await configurar(s, 'u-admin', 'resposta_factual', 'automatico')).toMatchObject({ resultado: 'ok' })
 
     // Texto igual não muda nada; texto novo volta a rascunho e desliga o automático.
@@ -118,8 +118,6 @@ describe('base de perguntas do escritório', () => {
     await expect(decidir()).rejects.toThrow('voltou a rascunho')
     await usar(s, 'u-admin', 'aprovar', { id: p.id, versao: 2 })
     await expect(decidir()).rejects.toThrow('mudou na base')
-    // Trocar a escolha por uma que não está na base também não passa.
-    await expect(decidir({ decisao: 'editar', argumentos_editados: { documento_id: doc, faq_id: 'inventada' } })).rejects.toThrow('saiu da base')
     await usar(s, 'u-ana', 'tirar', { id: p.id })
     await expect(decidir()).rejects.toThrow('saiu da base')
     expect((await admin`select status from cartao_aprovacao where id = ${ex.cartao_id}`)[0]!.status).toBe('pendente')
@@ -127,17 +125,23 @@ describe('base de perguntas do escritório', () => {
     expect(await admin`select 1 from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`).toHaveLength(0)
   })
 
-  it.each([['sem o texto', false], ['com o texto antigo junto, como a tela manda', true]])('trocar a pergunta no cartão manda a resposta da escolhida: %s', async (_n, junto) => {
+  it('quem aprova corrige só o texto: a pergunta, o documento e o resto do pedido não mudam', async () => {
     const s = await semear(admin)
     await baseDoEscritorio(s)
     const { conversa_id, doc } = await perguntaNaConversa(s, COMO)
+    const outra = await perguntaNaConversa(s, COMO)
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
+    expect(ex.versao).toBe(4)
     const [k] = await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
-    await h.motor.decidirCartao(await pessoa(admin, s.esc, 'u-ana'), { cartao_id: ex.cartao_id!, decisao: 'editar', argumentos_editados: { ...(junto ? k!.argumentos : { documento_id: doc }), faq_id: 'enviar_documentos' } })
+    const editar = async (mais: object) => h.motor.decidirCartao(await pessoa(admin, s.esc, 'u-ana'), { cartao_id: ex.cartao_id!, decisao: 'editar', argumentos_editados: { ...k!.argumentos, ...mais } })
+    for (const [campo, troca] of [['faq_id', { faq_id: 'enviar_documentos' }], ['documento_id', { documento_id: outra.doc }], ['extras.resposta', { extras: { resposta: 'Outra' } }]] as const)
+      await expect(editar({ texto: 'Fica no app.', ...troca }), campo).rejects.toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: `argumentos_editados.${campo}` })
+    await editar({ texto: 'Fica no app, em Boletos.' })
     await esperar(() => lerExecucao(admin, s.esc, ex.id), (e) => e.estado === 'concluida')
     const [m] = await admin`select corpo from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`
-    expect(m!.corpo).toContain('Arquivos › Enviar')
-    expect((await admin`select metadados from documento where id = ${doc}`)[0]!.metadados.resposta_faq).toMatchObject({ faq_id: 'enviar_documentos', extras: { resposta: expect.stringContaining('Arquivos › Enviar') } })
+    expect(m!.corpo).toContain('Fica no app, em Boletos.')
+    expect(m!.corpo).not.toContain(k!.argumentos.texto)
+    expect((await admin`select metadados from documento where id = ${doc}`)[0]!.metadados.resposta_faq).toMatchObject({ faq_id: k!.argumentos.faq_id, texto: 'Fica no app, em Boletos.' })
   })
 
   it('a memória genérica não escreve na base: gravaria a aprovação junto', async () => {
@@ -180,7 +184,7 @@ describe('configuração do envio por categoria', () => {
   })
 })
 
-describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria', () => {
+describe('GES-FAQ-RESPONDER v4 e FIS-GUIA-CONFERIR v3 leem o modo da categoria', () => {
   it('padrão (cartão): aprovar executa o envio na conversa do cliente, com o prefixo de quem fala', async () => {
     const s = await semear(admin)
     await baseDoEscritorio(s)

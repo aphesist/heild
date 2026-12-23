@@ -88,15 +88,12 @@ describe('1. a guia aprovada no cartão é lida de novo', () => {
     await drenar(m, g.c.esc, g.c.id)
     expect(textos(g.de)).toEqual([expect.stringMatching(/guia de DAS da competência 10\/2026 está pronta: R\$\s1\.234,56/)])
   })
-  it('a pessoa corrigiu o tributo e a competência: é o corrigido que o cliente recebe', async () => {
+  it('o tributo e a competência dizem qual guia é: quem aprova não os troca', async () => {
     const g = await guiaNoCartao()
-    await decidirDoMotor(g.c, 'u-fiscal', g.ex.cartao_id!, { decisao: 'editar', argumentos_editados: { documento_id: g.guia, tributo: 'ISS', competencia: '2026-09' } })
-    await fim(g.c, g.ex.id)
-    await drenar(m, g.c.esc, g.c.id)
-    expect(textos(g.de)).toEqual([expect.stringContaining('guia de ISS da competência 09/2026')])
-    // Sem apuração do que ela escreveu, não se aprova.
-    const h = await guiaNoCartao()
-    await expect(decidirDoMotor(h.c, 'u-fiscal', h.ex.cartao_id!, { decisao: 'editar', argumentos_editados: { documento_id: h.guia, tributo: 'ICMS', competencia: '2026-09' } })).rejects.toThrow('não é o da apuração')
+    const [k] = await sql`select argumentos from cartao_aprovacao where id = ${g.ex.cartao_id}`
+    for (const [campo, valor] of [['tributo', 'ISS'], ['competencia', '2026-09']]) await expect(decidirDoMotor(g.c, 'u-fiscal', g.ex.cartao_id!, { decisao: 'editar', argumentos_editados: { ...k!.argumentos, [campo!]: valor } })).rejects.toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: `argumentos_editados.${campo}` })
+    expect((await sql`select status from cartao_aprovacao where id = ${g.ex.cartao_id}`)[0]!.status).toBe('pendente')
+    expect(textos(g.de)).toEqual([])
   })
 })
 
@@ -109,21 +106,21 @@ describe('C. o cliente recebe o texto que a pessoa aprovou', () => {
     await sql`update documento set tipo = 'mensagem', mensagem_id = ${v.entrada.id}, metadados = ${sql.json({ texto_extraido: 'Como pego a segunda via do boleto?' })} where id = ${doc}`
     const ex = await rodar(c, 'u-ana', 'GES-FAQ-RESPONDER', doc)
     const [k] = await sql`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
-    return { c, ...v, doc, ex, args: k!.argumentos as { faq_id: string; extras: { resposta: string } } & Record<string, unknown> }
+    return { c, ...v, doc, ex, args: k!.argumentos as { faq_id: string; texto: string } & Record<string, unknown> }
   }
   it('o texto corrigido no cartão é o que sai, e o que fica registrado', async () => {
     const f = await faqNoCartao()
     const resposta = 'Fica no app, na parte de boletos. Qualquer coisa, me chame.'
-    await decidirDoMotor(f.c, 'u-ana', f.ex.cartao_id!, { decisao: 'editar', argumentos_editados: { ...f.args, extras: { resposta } } })
+    await decidirDoMotor(f.c, 'u-ana', f.ex.cartao_id!, { decisao: 'editar', argumentos_editados: { ...f.args, texto: resposta } })
     await fim(f.c, f.ex.id)
     await drenar(m, f.c.esc, f.c.id)
     expect(textos(f.de)).toEqual([expect.stringContaining(resposta)])
-    expect(textos(f.de)[0]).not.toContain(f.args.extras.resposta)
-    expect((await sql`select metadados from documento where id = ${f.doc}`)[0]!.metadados.resposta_faq.extras).toEqual({ resposta })
+    expect(textos(f.de)[0]).not.toContain(f.args.texto)
+    expect((await sql`select metadados from documento where id = ${f.doc}`)[0]!.metadados.resposta_faq.texto).toBe(resposta)
   })
   it('em branco, não se aprova', async () => {
     const f = await faqNoCartao()
-    await expect(decidirDoMotor(f.c, 'u-ana', f.ex.cartao_id!, { decisao: 'editar', argumentos_editados: { ...f.args, extras: { resposta: '  ' } } })).rejects.toThrow()
+    await expect(decidirDoMotor(f.c, 'u-ana', f.ex.cartao_id!, { decisao: 'editar', argumentos_editados: { ...f.args, texto: '  ' } })).rejects.toThrow()
     expect(await saidas(f.c, f.cv.id)).toHaveLength(0)
   })
 })

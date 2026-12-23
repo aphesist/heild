@@ -150,7 +150,7 @@ describe('DP, Societário e Atendimento', () => {
     const [c] = await admin`select argumentos, ferramenta, extras from cartao_aprovacao where id = ${ex.cartao_id}`
     expect(c!.ferramenta).toBe('conversa.responder')
     expect(c!.argumentos.faq_id).toBe('segunda_via_boleto')
-    expect(c!.argumentos.extras.resposta).toContain('Financeiro › Boletos')
+    expect(c!.argumentos.texto).toContain('Financeiro › Boletos')
   })
 
   it('GES-FAQ-RESPONDER: a base vem da memória do setor quando há uma aprovada', async () => {
@@ -160,6 +160,6 @@ describe('DP, Societário e Atendimento', () => {
     const doc = await documento(admin, s, 'mensagem', { texto_extraido: 'Vocês aceitam Pix?' })
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
     const [c] = await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
-    expect(c!.argumentos).toMatchObject({ faq_id: 'pix', extras: { resposta: 'Sim, a chave Pix está no boleto.' } })
+    expect(c!.argumentos).toMatchObject({ faq_id: 'pix', texto: 'Sim, a chave Pix está no boleto.' })
   })
 })

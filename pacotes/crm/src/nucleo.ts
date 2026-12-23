@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { motivoParaNaoDecidir, type CartaoADecidir } from '@heild/dominio'
 import {
   autorizarFerramenta,
+  campoNaoEditavel,
   comEscritorio,
   contextoDeIntegrante,
   definirFerramenta,
@@ -340,7 +341,7 @@ async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferrament
 /** O cartão é do CRM? (a rota `aprovacao.decidir` pergunta antes de escolher quem decide) */
 export const cartaoDoCrm = (c: { argumentos?: unknown; execucao_id?: unknown } | undefined) => !c?.execucao_id && typeof (c?.argumentos as { crm?: unknown } | null | undefined)?.crm === 'string'
 
-/** O que a pessoa pode mudar ao aprovar. */
+/** O que a pessoa pode mudar ao aprovar, em qualquer cartão do CRM: o que se diz, nunca a quem nem o que vai junto. */
 const EDITAVEIS = ['texto', 'variaveis']
 
 export const DecisaoCartao = z
@@ -373,19 +374,21 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
     if (c.expira_em && new Date(c.expira_em) < d.agora()) throw new ErroRegra('CARTAO_EXPIRADO', 'Este cartão expirou.')
     const args = c.argumentos as { crm: string; alvo: { setor_id: string | null; cliente_id: string | null }; entrada: Record<string, unknown>; para: ParaQuem }
     if (hashDe(args) !== c.argumentos_hash) throw new ErroRegra('CARTAO_ALTERADO', 'O conteúdo do cartão não confere com o que foi pedido.')
-    // Quem aprova ajusta o que se diz, nunca a quem se diz nem o que vai junto.
-    const troca = Object.keys(p.argumentos_editados ?? {}).find((k) => !EDITAVEIS.includes(k))
-    if (troca) throw new ErroRegra('CAMPO_NAO_EDITAVEL', `No cartão só dá para mudar o texto e as variáveis (${troca} não muda). Recuse e peça outro.`, troca)
-    const status = p.decisao === 'recusar' ? 'recusado' : editou ? 'editado_e_aprovado' : 'aprovado'
+    const entrada = { ...args.entrada, ...p.argumentos_editados }
+    const troca = campoNaoEditavel(args.entrada, entrada, EDITAVEIS)
+    if (troca !== null) throw new ErroRegra('CAMPO_NAO_EDITAVEL', `No cartão só dá para mudar o texto e as variáveis (${troca} não muda). Recuse e peça outro.`, `argumentos_editados.${troca}`)
+    // Editar sem mudar nada é aprovar.
+    const mudou = hashDe(entrada) !== hashDe(args.entrada)
+    const status = p.decisao === 'recusar' ? 'recusado' : mudou ? 'editado_e_aprovado' : 'aprovado'
     let resposta: unknown = null
     const f = ferramentas.get(args.crm)
     if (p.decisao !== 'recusar') {
       if (!f) throw new ErroRegra('FERRAMENTA_DESCONHECIDA', `A ferramenta ${args.crm} não existe mais.`)
       const como = await contextoDeIntegrante(tx, ctx.escritorio_id, c.pedido_por_id, 'tela', c.usuario_dono_id)
-      resposta = await f.aprovada(tx, como, { ...args.entrada, ...p.argumentos_editados }, { usuario_id: pessoa.usuario_id, nome: pessoa.nome }, c.id, args.para)
+      resposta = await f.aprovada(tx, como, entrada, { usuario_id: pessoa.usuario_id, nome: pessoa.nome }, c.id, args.para)
     }
     const dados = { cartao_id: c.id, status, resultado: resposta }
-    await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${status}, decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${p.comentario ?? null}, argumentos_editados = ${editou ? tx.json(p.argumentos_editados as never) : null}, resposta = ${tx.json(dados as never)} where id = ${c.id}`)
+    await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${status}, decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${p.comentario ?? null}, argumentos_editados = ${mudou ? tx.json(p.argumentos_editados as never) : null}, resposta = ${tx.json(dados as never)} where id = ${c.id}`)
     await d.eventos.gravar(tx, ctx, { nome: 'aprovacao.decidir', ferramenta: args.crm, nivel: 'executar', resultado: p.decisao === 'recusar' ? 'recusado' : 'aprovado', texto: `${nomeDoAtor(ctx.ator)} ${p.decisao === 'recusar' ? 'recusou' : 'aprovou'}: ${f?.pedido ?? c.resumo_humano}`, cliente_id: args.alvo.cliente_id, setor: args.alvo.setor_id, aprovacao_id: c.id, resultado_ref: c.id })
     return { resultado: 'ok', dados }
   })

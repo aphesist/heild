@@ -205,6 +205,8 @@ describe('B5. a falha depois de aprovar chega a quem aprovou, e a guia volta a p
     expect(a!.titulo).toContain('parou depois da sua aprovação')
     expect(a!.corpo).toMatch(/8\.700,00[\s\S]*Nada foi enviado ao cliente: confira a guia de novo\./)
     expect(a!.corpo).not.toContain('Recuse')
+    // Só a quem aprovou, que leu o cartão: mais ninguém recebe o motivo.
+    expect((await sql`select destinatario_ids from notificacao where escritorio_id = ${g.c.esc} and titulo like '%parou depois da sua aprovação'`).map((x) => x.destinatario_ids)).toEqual([['u-fiscal']])
     expect((await rodar(g.c, 'u-fiscal', 'FIS-GUIA-CONFERIR', g.guia)).estado).toBe('aguardando_cartao')
   })
   it('a guia muda com a mensagem na fila: o aviso diz o quê, e a guia nova sai pela conferência seguinte', async () => {
@@ -261,11 +263,11 @@ describe('B6. o texto do cartão tem de dizer alguma coisa', () => {
     const ex = await rodar(c, 'u-ana', 'GES-FAQ-RESPONDER', doc)
     const [k] = await sql`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
     for (const resposta of ['\u200B', '\u2800\u2800', '\u3164', '...', 'Oi, {cliente}! Fica no app.', '{}']) {
-      await expect(decidirDoMotor(c, 'u-ana', ex.cartao_id!, { decisao: 'editar', argumentos_editados: { ...k!.argumentos, extras: { resposta } } }), JSON.stringify(resposta)).rejects.toThrow()
+      await expect(decidirDoMotor(c, 'u-ana', ex.cartao_id!, { decisao: 'editar', argumentos_editados: { ...k!.argumentos, texto: resposta } }), JSON.stringify(resposta)).rejects.toThrow()
       expect((await chamar(m, c.esc, 'u-gestora', 'base_perguntas.salvar', { pergunta: 'Como mando as notas?', resposta: resposta.padEnd(5, resposta) })).resultado, JSON.stringify(resposta)).toBe('erro')
     }
     expect(await entregasDe(sql, c.esc)).toHaveLength(0)
-    await decidirDoMotor(c, 'u-ana', ex.cartao_id!, { decisao: 'editar', argumentos_editados: { ...k!.argumentos, extras: { resposta: 'Fica no app (menu Boletos).' } } })
+    await decidirDoMotor(c, 'u-ana', ex.cartao_id!, { decisao: 'editar', argumentos_editados: { ...k!.argumentos, texto: 'Fica no app (menu Boletos).' } })
     expect((await fim(c, ex.id)).estado).toBe('concluida')
   })
 })
