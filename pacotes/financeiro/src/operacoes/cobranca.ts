@@ -303,6 +303,9 @@ export const cobrancas = {
     const cancelando = m.situacao === 'cancelar' && !!m.erro_codigo
     if (m.situacao !== 'em_duvida' && m.situacao !== 'falhou' && !cancelando) recusar('Esta emissão não está parada.')
     if (e.saiu && !e.id_externo) recusar('Informe o número da cobrança no provedor.')
+    // "Não saiu" só vale com a resposta do provedor: ele recusou, ou não tem consulta e a pessoa olhou o painel.
+    const semResposta = m.erro_codigo === 'CONSULTA_FALHOU' || (cancelando ? m.erro_codigo === 'CREDENCIAL' : m.situacao === 'em_duvida' && m.erro_codigo !== 'SEM_CONSULTA')
+    if (!e.saiu && semResposta) recusar('O provedor ainda não respondeu se esta cobrança existe: ela fica pendente de conferência, e a consulta é repetida sozinha. Se o aviso falar em credencial, religue a conexão.')
     const viva = emissoesDe(m.cobranca_id).find((x) => x.parcela_id === m.parcela_id && x.id !== m.id && VIVAS.has(x.situacao))
     if (viva) recusar('Já existe outra via valendo para esta parcela.')
     // Cancelamento parado: se vale lá, tenta cancelar de novo pelo número; se não vale, encerra (e solta a via que esperava).

@@ -56,6 +56,14 @@ export async function emitir(b: Base, j: { escritorio_id: string; emissao_id: st
   const { e, cx } = r
   const chamar = (capacidade: string, dados: Record<string, unknown>) =>
     b.conectores!.chamar({ escritorio_id: esc, conector: provedores[cx.provedor]!.conector.id, capacidade, entrada: dados, conexao_ref: cx.conexao_ref, configuracao: cx.configuracao, ambiente: cx.ambiente })
+  /** Pergunta ao provedor pela nossa chave. Se ele não responde, não sabemos nada: nem saiu, nem deixou de sair. */
+  const procurar = async (): Promise<Titulo | null> => {
+    try {
+      return Achado.parse((await chamar('cobranca.procurar', entrada)).dados).titulo
+    } catch (x) {
+      throw new ConsultaFalhou(x)
+    }
+  }
   const entrada = {
     chave: e.chave, numero: r.c.numero, descricao: `Honorários ${r.c.competencia.slice(5, 7)}/${r.c.competencia.slice(0, 4)}: fatura ${r.c.numero}`, valor_centavos: centavos(e.valor_centavos), moeda: 'BRL', vencimento: dia(e.vencimento), meio: e.meio === 'pix' || e.meio === 'pix_automatico' ? 'pix' : 'boleto',
     pagador: { nome: r.k.nome, documento: normalizarDocumento(r.k.documento) ?? '' }, multa_pct: Number(r.p?.multa ?? 0), juros_mes_pct: Number(r.p?.juros_mes ?? 0),
@@ -65,7 +73,7 @@ export async function emitir(b: Base, j: { escritorio_id: string; emissao_id: st
     try {
       let id = e.id_externo as string | null
       // Caiu no meio da emissão e já não se quer mais: procura antes, para não deixar boleto solto.
-      if (!id) id = Achado.parse((await chamar('cobranca.procurar', entrada)).dados).titulo?.id_externo ?? null
+      if (!id) id = (await procurar())?.id_externo ?? null
       if (id) await chamar('cobranca.cancelar', { id_externo: id, meio: entrada.meio })
     } catch (x) {
       await falhou(b, esc, e, x, 'cancelar')
@@ -80,7 +88,7 @@ export async function emitir(b: Base, j: { escritorio_id: string; emissao_id: st
 
   let titulo: Titulo | null = null
   try {
-    if (r.duvida) titulo = Achado.parse((await chamar('cobranca.procurar', entrada)).dados).titulo
+    if (r.duvida) titulo = await procurar()
     titulo ??= Titulo.parse((await chamar('cobranca.emitir', entrada)).dados)
   } catch (x) {
     await falhou(b, esc, e, x, 'emitir')
@@ -116,24 +124,35 @@ async function encerrar(b: Base, tx: Tx, esc: string, e: L) {
   await enfileirar(b.boss, tx, FILAS_FIN.emitir, { escritorio_id: esc, emissao_id: nova.id })
 }
 
+/** A conferência de uma emissão em dúvida não teve resposta. O erro de origem vai em `cause`. */
+class ConsultaFalhou extends Error {
+  constructor(causa: unknown) {
+    super(mensagemDe(causa), { cause: causa })
+  }
+}
+
 /** O que cada erro do provedor quer dizer: esperar, repetir com cuidado, ou chamar uma pessoa. */
-async function falhou(b: Base, esc: string, e: L, x: unknown, acao: 'emitir' | 'cancelar') {
+async function falhou(b: Base, esc: string, e: L, erro: unknown, acao: 'emitir' | 'cancelar') {
+  const x = erro instanceof ConsultaFalhou ? erro.cause : erro
   const c = x instanceof ErroConector ? x : null
-  const naoSaiu = c && ['CREDENCIAL', 'LIMITE_EXTERNO', 'RECUSADO', 'ENTRADA_INVALIDA', 'TETO_CUSTO', 'CONEXAO_INATIVA', 'CONECTOR_DESCONHECIDO'].includes(c.codigo)
+  // Erro na consulta (limite, credencial, queda) nunca prova que a cobrança não saiu: segue em dúvida e só a consulta destrava.
+  const conferindo = erro instanceof ConsultaFalhou
+  const naoSaiu = c && !conferindo && ['CREDENCIAL', 'LIMITE_EXTERNO', 'RECUSADO', 'ENTRADA_INVALIDA', 'TETO_CUSTO', 'CONEXAO_INATIVA', 'CONECTOR_DESCONHECIDO'].includes(c.codigo)
   // `EM_DUVIDA` é da execução da E4-A: pode ter saído e ela não tem como conferir. Quem decide é uma pessoa.
   const semConsulta = c?.codigo_externo === 'SEM_CONSULTA' || (c?.codigo as string | undefined) === 'EM_DUVIDA'
   const espera = c && ['LIMITE_EXTERNO', 'TETO_CUSTO', 'CONEXAO_INATIVA'].includes(c.codigo)
-  const situacao = acao === 'cancelar' ? 'cancelar' : semConsulta ? 'em_duvida' : espera ? 'pendente' : naoSaiu ? 'falhou' : 'em_duvida'
+  const situacao = acao === 'cancelar' ? 'cancelar' : semConsulta || conferindo ? 'em_duvida' : espera ? 'pendente' : naoSaiu ? 'falhou' : 'em_duvida'
   // Só fica marcado com código o que espera uma pessoa: o resto a varredura tenta de novo.
   const pessoa = semConsulta || (naoSaiu && !espera)
+  const semResposta = conferindo && !semConsulta
   await comEscritorio(b.sql, esc, async (tx) => {
     const [m] = await tx`select situacao from emissao_cobranca where id = ${e.id} for update`
     if (!m || (m.situacao !== 'emitindo' && m.situacao !== 'cancelar')) return
     // Pediram o cancelamento durante a chamada: se não saiu, acabou; se há dúvida, segue em `cancelar`.
     const final = m.situacao === 'cancelar' && acao === 'emitir' ? (naoSaiu && !semConsulta ? 'cancelada' : 'cancelar') : situacao
-    await tx`update emissao_cobranca set situacao = ${final}, erro_codigo = ${pessoa ? (semConsulta ? 'SEM_CONSULTA' : c!.codigo) : null}, erro = ${mensagemDe(x)} where id = ${e.id}`
-    if (pessoa && final !== 'cancelada') {
-      await avisar(tx, esc, { id: `fin-emissao-${e.id}-${acao}`, cliente_id: e.cliente_id, titulo: acao === 'cancelar' ? 'Cobrança não foi cancelada no provedor' : semConsulta ? 'Confira se a cobrança saiu' : 'Cobrança não emitida', corpo: mensagemDe(x), acao: { modulo: 'financeiro', cobranca_id: e.cobranca_id } })
+    await tx`update emissao_cobranca set situacao = ${final}, erro_codigo = ${semResposta ? 'CONSULTA_FALHOU' : pessoa ? (semConsulta ? 'SEM_CONSULTA' : c!.codigo) : null}, erro = ${mensagemDe(x)} where id = ${e.id}`
+    if ((pessoa || (semResposta && c && !espera)) && final !== 'cancelada') {
+      await avisar(tx, esc, { id: `fin-emissao-${e.id}-${acao}`, cliente_id: e.cliente_id, titulo: acao === 'cancelar' ? 'Cobrança não foi cancelada no provedor' : semConsulta ? 'Confira se a cobrança saiu' : semResposta ? 'O provedor não respondeu se a cobrança saiu' : 'Cobrança não emitida', corpo: mensagemDe(x), acao: { modulo: 'financeiro', cobranca_id: e.cobranca_id } })
     }
     if (espera) await enfileirar(b.boss, tx, FILAS_FIN.emitir, { escritorio_id: esc, emissao_id: e.id }, { depois: c!.tentar_de_novo_em ?? 600 })
   })
@@ -378,7 +397,9 @@ export async function tratarNota(b: Base, j: { escritorio_id: string; nota_id: s
       await marcar({ situacao: 'cancelada', emissao: 'cancelada' }, `NFS-e ${r.numero} cancelada`)
       return
     }
-    const antes = r.emissao === 'pendente' ? null : await b.notas.consultar({ escritorio_id: esc, chave: r.chave_emissao })
+    const antes = r.emissao === 'pendente' ? null : await b.notas.consultar({ escritorio_id: esc, chave: r.chave_emissao }).catch((x: unknown) => {
+      throw new ConsultaFalhou(x)
+    })
     const n = antes ?? (await b.notas.emitir({ escritorio_id: esc, chave: r.chave_emissao, tomador: { nome: r.nome, documento: normalizarDocumento(r.documento) ?? '' }, competencia: r.competencia, codigo_servico: r.codigo, descricao: `${r.servico} ${r.competencia}`, valor_centavos: deReais(r.valor), moeda: 'BRL', retencoes: r.retencoes }))
     await marcar({ situacao: 'emitida', emissao: 'emitida', numero: n.numero, id_externo: n.id_externo, motivo: null }, `NFS-e ${n.numero} emitida: ${emReais(deReais(r.valor))}`)
   } catch (x) {
@@ -502,7 +523,7 @@ export async function varrerEscritorio(b: Base, j: { escritorio_id: string }) {
       select m.id from emissao_cobranca m where (
         (m.situacao = 'pendente' and exists (select 1 from conexao_cobranca c where c.situacao = 'ativa'))
         or (m.situacao = 'emitindo' and m.atualizado_em < now() - ${ARRENDAMENTO}::interval)
-        or (m.situacao in ('em_duvida','cancelar') and (m.erro_codigo is null or m.erro_codigo in ('SEM_CONEXAO','NAO_VALE_NO_PROVEDOR'))))
+        or (m.situacao in ('em_duvida','cancelar') and (m.erro_codigo is null or m.erro_codigo in ('SEM_CONEXAO','NAO_VALE_NO_PROVEDOR','CONSULTA_FALHOU'))))
         and m.atualizado_em < now() - interval '1 minute' order by m.criado_em limit 500`
     for (const e of emissoes) await enfileirar(b.boss, tx, FILAS_FIN.emitir, { escritorio_id: esc, emissao_id: e.id })
     const avisos = await tx`select id from evento_provedor where situacao in ('recebido','falhou') and atualizado_em < now() - interval '1 minute' and criado_em > now() - interval '7 days' order by criado_em limit 500`

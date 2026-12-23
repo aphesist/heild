@@ -19,6 +19,8 @@ export class AsaasSimulado {
   cobrancas = new Map<string, Record<string, unknown> & { id: string; externalReference: string; value: number; deleted: boolean }>()
   pedidos: string[] = []
   falhas: Falha[] = []
+  /** Falhas da consulta pela nossa chave (`GET /payments`). */
+  naConsulta: ('limite' | 'credencial' | 'cair_antes')[] = []
   private n = 0
   private readonly Novo = z.object({
     customer: z.string(), billingType: z.enum(['BOLETO', 'PIX']), value: z.number().positive(), dueDate: DataIso, description: z.string().max(500), externalReference: z.string(),
@@ -36,6 +38,11 @@ export class AsaasSimulado {
       const novo = { object: 'customer', id: `cus_${++this.n}`, cpfCnpj: c.cpfCnpj, deleted: false }
       this.clientes.set(novo.id, novo)
       return resposta(200, novo)
+    }
+    if (rota === 'GET /payments' && this.naConsulta.length) {
+      const falha = this.naConsulta.shift()
+      if (falha === 'cair_antes') throw new Error('ETIMEDOUT')
+      return falha === 'limite' ? resposta(429, {}, { 'ratelimit-reset': '30' }) : resposta(401, { errors: [{ code: 'invalid_access_token', description: 'A chave de API fornecida é inválida' }] })
     }
     if (rota === 'GET /payments') return resposta(200, { object: 'list', hasMore: false, data: [...this.cobrancas.values()].filter((c) => c.externalReference === u.searchParams.get('externalReference')) })
     if (rota === 'POST /payments') {
