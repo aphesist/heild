@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { ErroConector, type ContextoConector } from '@heild/conectores'
-import { deReais, paraReais } from '../dinheiro.ts'
-import { conectorDeCobranca, depoisDeCriar, exigir, pedir, type AvisoPagamento, type Provedor } from './comum.ts'
+import { deReais, diaLocal, paraReais } from '../dinheiro.ts'
+import { conectorDeCobranca, depoisDeCriar, exigir, naoConfirmado, pedir, type AvisoPagamento, type Provedor } from './comum.ts'
 
 /**
  * Banco do escritório: Banco Inter, API Cobrança v3 (boleto com Pix).
@@ -23,13 +23,14 @@ const cabecalhos = (x: ContextoConector): Record<string, string> => {
 const seuNumero = (chave: string) => chave.slice(0, 15)
 
 const Detalhe = z.looseObject({
-  cobranca: z.looseObject({ codigoSolicitacao: z.string(), seuNumero: z.string(), situacao: z.string() }),
+  cobranca: z.looseObject({ codigoSolicitacao: z.string(), seuNumero: z.string(), situacao: z.string(), dataSituacao: z.string().nullish(), valorTotalRecebido: z.union([z.string(), z.number()]).nullish(), origemRecebimento: z.string().nullish() }),
   boleto: z.looseObject({ nossoNumero: z.string().nullish(), linhaDigitavel: z.string().nullish() }).nullish(),
   pix: z.looseObject({ pixCopiaECola: z.string().nullish() }).nullish(),
 })
 const titulo = (d: z.output<typeof Detalhe>) => ({ id_externo: d.cobranca.codigoSolicitacao, nosso_numero: d.boleto?.nossoNumero ?? null, linha_digitavel: d.boleto?.linhaDigitavel ?? null, pix_copia_cola: d.pix?.pixCopiaECola ?? null, url: null })
 const obter = async (id: string, x: ContextoConector) => pedir(x, Detalhe, { metodo: 'GET', url: `${raiz(x)}/cobranca/v3/cobrancas/${encodeURIComponent(id)}`, cabecalhos: cabecalhos(x), autenticacao: auth(x) })
 
+const PAGO = new Set(['RECEBIDO', 'MARCADO_RECEBIDO'])
 const Aviso = z.looseObject({ codigoSolicitacao: z.string().min(1).max(80), seuNumero: z.string().nullish(), situacao: z.string().max(40), dataHoraSituacao: z.string().nullish(), valorTotalRecebido: z.union([z.string(), z.number()]).nullish(), origemRecebimento: z.string().nullish() })
 
 export const inter: Provedor = {
@@ -57,6 +58,10 @@ export const inter: Provedor = {
     cancelar: async (e, x) => {
       await pedir(x, z.looseObject({}), { metodo: 'POST', url: `${raiz(x)}/cobranca/v3/cobrancas/${encodeURIComponent(e.id_externo)}/cancelar`, cabecalhos: cabecalhos(x), json: { motivoCancelamento: 'Cancelada pelo escritório' }, autenticacao: auth(x) })
     },
+    avisar: async (e, x) => {
+      if (!e.cobranca) throw new ErroConector('ENTRADA_INVALIDA', 'O Inter confere pela cobrança.')
+      return obter(e.cobranca, x)
+    },
   }),
   receber: (texto) => {
     const o = JSON.parse(texto) as unknown
@@ -65,10 +70,16 @@ export const inter: Provedor = {
       return { id: createHash('sha256').update(`${v.codigoSolicitacao}|${v.situacao}|${v.dataHoraSituacao ?? ''}`).digest('hex'), tipo: v.situacao, corpo: v }
     })
   },
-  interpretar: async (corpo) => {
+  interpretar: async (corpo, perguntar) => {
     const v = Aviso.parse(corpo)
-    const pago = v.situacao === 'RECEBIDO' || v.situacao === 'MARCADO_RECEBIDO'
-    const tipo: AvisoPagamento['tipo'] = pago ? 'pago' : 'ignorado'
-    return [{ tipo, id_pagamento: `inter:${v.codigoSolicitacao}`, chave: null, id_externo: v.codigoSolicitacao, valor_centavos: deReais(v.valorTotalRecebido ?? 0), tarifa_centavos: 0, pago_em: (v.dataHoraSituacao ?? '').slice(0, 10), meio: v.origemRecebimento === 'PIX' ? 'Pix' : 'Boleto', pagador: { nome: null, documento: null }, detalhe: v.situacao }]
+    const base = { id_pagamento: `inter:${v.codigoSolicitacao}`, id_fonte: v.codigoSolicitacao, e2e_id: null, chave: null, id_externo: v.codigoSolicitacao, tarifa_centavos: 0, pagador: { nome: null, documento: null }, detalhe: v.situacao }
+    if (!PAGO.has(v.situacao)) return [{ ...base, tipo: 'ignorado', valor_centavos: 0, pago_em: '', meio: 'Boleto' }]
+    // O Inter não assina o aviso: a situação, o valor e o dia são os da consulta, não os do corpo.
+    const dito = await perguntar({ cobranca: v.codigoSolicitacao })
+    if (!dito) throw naoConfirmado()
+    const c = Detalhe.parse(dito).cobranca
+    if (!PAGO.has(c.situacao) || c.codigoSolicitacao !== v.codigoSolicitacao) throw naoConfirmado()
+    const r: AvisoPagamento = { ...base, tipo: 'pago', valor_centavos: deReais(c.valorTotalRecebido ?? 0), pago_em: diaLocal(c.dataSituacao ?? v.dataHoraSituacao ?? ''), meio: c.origemRecebimento === 'PIX' ? 'Pix' : 'Boleto' }
+    return [r]
   },
 }

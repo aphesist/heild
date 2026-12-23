@@ -44,14 +44,56 @@ export const somarMeses = (comp: string, n: number) => {
   const total = Number(comp.slice(0, 4)) * 12 + Number(comp.slice(5, 7)) - 1 + n
   return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
 }
-/** Soma dias úteis de segunda a sexta (sem feriados: o calendário de feriados é da agenda). */
+/** Domingo de Páscoa do ano (algoritmo gregoriano anônimo). */
+function pascoa(ano: number): string {
+  const a = ano % 19
+  const b = Math.floor(ano / 100)
+  const c = ano % 100
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7
+  const m = Math.floor((a + 11 * h + 22 * l) / 451)
+  const n = h + l - 7 * m + 114
+  return `${ano}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String((n % 31) + 1).padStart(2, '0')}`
+}
+const FIXOS = new Set(['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'])
+/** Dias em relação à Páscoa sem compensação bancária: segunda e terça de Carnaval, Sexta-feira Santa e Corpus Christi. */
+const MOVEIS = [-48, -47, -2, 60]
+/**
+ * Dia de banco aberto no país inteiro. O feriado municipal ou estadual não está aqui: nele a conta
+ * pode vencer um dia antes do que o banco local aceitaria, e quem ajusta é uma pessoa.
+ */
+export function diaUtil(d: string): boolean {
+  const s = new Date(`${d}T12:00:00Z`).getUTCDay()
+  if (s === 0 || s === 6 || FIXOS.has(d.slice(5))) return false
+  const p = pascoa(Number(d.slice(0, 4)))
+  return !MOVEIS.some((n) => somarDias(p, n) === d)
+}
+/** O próprio dia, se é útil, ou o primeiro útil depois dele: até lá o pagamento é em dia. */
+export function proximoDiaUtil(d: string): string {
+  let r = d
+  while (!diaUtil(r)) r = somarDias(r, 1)
+  return r
+}
+/** Em `d`, está atrasado o que venceu ANTES desta data (o que venceu no fim de semana ainda pode ser pago no primeiro dia útil). */
+export function atrasadoAntesDe(d: string): string {
+  let r = d
+  while (!diaUtil(somarDias(r, -1))) r = somarDias(r, -1)
+  return r
+}
 export function somarDiasUteis(d: string, n: number) {
   let r = d
   for (let k = 0; k < n; ) {
     r = somarDias(r, 1)
-    const s = new Date(`${r}T12:00:00Z`).getUTCDay()
-    if (s !== 0 && s !== 6) k++
+    if (diaUtil(r)) k++
   }
   return r
+}
+/** O dia no fuso do escritório: a hora que veio com fuso é convertida; a que veio sem é daqui. */
+export const diaLocal = (t: string): string => (/T.*(Z|[+-]\d{2}:?\d{2})$/i.test(t) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(t)) : t.slice(0, 10))
+/** Boleto nunca sai com menos disto até o vencimento (vale ao preparar, ao aprovar e ao emitir). */
+export const PRAZO_MINIMO = 5
+export const comPrazo = (vencimento: string): string => {
+  const minimo = somarDias(hoje(), PRAZO_MINIMO)
+  return vencimento < minimo ? minimo : vencimento
 }
 export const dataCurta = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`

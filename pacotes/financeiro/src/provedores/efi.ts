@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ErroConector, type ContextoConector } from '@heild/conectores'
-import { deReais } from '../dinheiro.ts'
-import { conectorDeCobranca, exigir, pedir, type AvisoPagamento, type Provedor } from './comum.ts'
+import { deReais, diaLocal } from '../dinheiro.ts'
+import { conectorDeCobranca, exigir, naoConfirmado, pedir, type AvisoPagamento, type Provedor } from './comum.ts'
 
 /**
  * Efí (dev.efipay.com.br, conferida em 22/12/2026), duas APIs:
@@ -101,6 +101,8 @@ export const efi: Provedor = {
       else await pedir(x, z.looseObject({ code: z.number() }), { metodo: 'PUT', url: `${cob(x)}/v1/charge/${encodeURIComponent(e.id_externo)}/cancel`, autenticacao: authCob(x) })
     },
     avisar: async (e, x) => {
+      if (e.pix) return pedir(x, PixRecebido, { metodo: 'GET', url: `${pix(x)}/v2/pix/${encodeURIComponent(e.pix)}`, autenticacao: authPix(x) })
+      if (!e.token) throw new ErroConector('ENTRADA_INVALIDA', 'A Efí confere por token ou por Pix.')
       const caminho = Configuracao.parse(x.configuracao).caminho_notificacao ?? '/v1/notification'
       return exigir(await pedir(x, Notificacao, { metodo: 'GET', url: `${cob(x)}${caminho}/${encodeURIComponent(e.token)}`, autenticacao: authCob(x) }), 'a notificação')
     },
@@ -126,11 +128,15 @@ export const efi: Provedor = {
   interpretar: async (corpo, perguntar) => {
     const c = corpo as { pix?: unknown; notification?: string }
     if (c.pix) {
-      const p = PixRecebido.parse(c.pix)
+      // A Efí não assina o aviso: valem o valor, o dia e as devoluções que ela responder agora.
+      const dito = await perguntar({ pix: PixRecebido.parse(c.pix).endToEndId })
+      if (!dito) throw naoConfirmado()
+      const p = PixRecebido.parse(dito)
+      const ids = { id_pagamento: `efi:${p.endToEndId}`, id_fonte: p.txid ?? null, e2e_id: p.endToEndId }
       const base = { chave: p.txid ?? null, id_externo: p.txid ?? null, valor_centavos: deReais(p.valor), tarifa_centavos: deReais(p.gnExtras?.tarifa ?? 0), pago_em: diaLocal(p.horario), meio: 'Pix', pagador: { nome: p.gnExtras?.pagador?.nome ?? null, documento: p.gnExtras?.pagador?.cnpj ?? p.gnExtras?.pagador?.cpf ?? null } }
-      const r: AvisoPagamento[] = [{ ...base, tipo: 'pago', id_pagamento: `efi:${p.endToEndId}`, detalhe: 'pix' }]
+      const r: AvisoPagamento[] = [{ ...base, ...ids, tipo: 'pago', detalhe: 'pix' }]
       const devolvido = (p.devolucoes ?? []).filter((d) => d.status === 'DEVOLVIDO').reduce((s, d) => s + deReais(d.valor), 0)
-      if (devolvido > 0) r.push({ ...base, valor_centavos: devolvido, tipo: 'estornado', id_pagamento: `efi:${p.endToEndId}`, detalhe: 'devolução' })
+      if (devolvido > 0) r.push({ ...base, valor_centavos: devolvido, ...ids, tipo: 'estornado', detalhe: 'devolução' })
       return r
     }
     const n = Notificacao.parse(await perguntar({ token: c.notification }))
@@ -138,10 +144,7 @@ export const efi: Provedor = {
     return n.data.sort((a, b) => a.id - b.id).filter((i) => i.identifiers.charge_id).map((i) => {
       const s = i.status.current
       const tipo: AvisoPagamento['tipo'] = s === 'paid' && i.value ? 'pago' : s === 'refunded' ? 'estornado' : 'ignorado'
-      return { tipo, id_pagamento: `efi:${i.identifiers.charge_id}`, chave: i.custom_id ?? null, id_externo: String(i.identifiers.charge_id), valor_centavos: i.value ?? 0, tarifa_centavos: 0, pago_em: (i.received_by_bank_at ?? i.created_at).slice(0, 10), meio: 'Boleto', pagador: { nome: null, documento: null }, detalhe: s }
+      return { tipo, id_pagamento: `efi:${i.identifiers.charge_id}`, id_fonte: String(i.identifiers.charge_id), e2e_id: null, chave: i.custom_id ?? null, id_externo: String(i.identifiers.charge_id), valor_centavos: i.value ?? 0, tarifa_centavos: 0, pago_em: diaLocal(i.received_by_bank_at ?? i.created_at), meio: 'Boleto', pagador: { nome: null, documento: null }, detalhe: s }
     })
   },
 }
-
-/** O Pix vem em UTC: um pagamento das 22h de Brasília é do mesmo dia, não do seguinte. */
-const diaLocal = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(iso))

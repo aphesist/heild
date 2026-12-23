@@ -43,6 +43,9 @@ export interface AvisoPagamento {
   tipo: 'pago' | 'estornado' | 'conferir' | 'ignorado'
   /** Id do dinheiro no provedor: é o que impede baixar duas vezes. */
   id_pagamento: string
+  /** O id do pagamento como a fonte escreve, e o do Pix (endToEndId): é o que aparece no extrato. */
+  id_fonte: string | null
+  e2e_id: string | null
   chave: string | null
   id_externo: string | null
   valor_centavos: number
@@ -70,9 +73,19 @@ export interface Provedor {
   /** Como o provedor prova quem é: segredo num cabeçalho, ou só o endereço secreto (com mTLS na borda). */
   cabecalho_segredo: string | null
   receber: (texto: string, tipo: string) => AvisoRecebido[]
-  /** Lê o aviso. `perguntar` chama a capacidade `aviso.consultar`, para quem só manda um token. */
+  /**
+   * Lê o aviso. O aviso é pista: quem não tem `cabecalho_segredo` precisa buscar o fato no provedor com
+   * `perguntar` (capacidade `aviso.consultar`) e responder com o que ele disser, nunca com o corpo recebido.
+   */
   interpretar: (corpo: unknown, perguntar: (entrada: Record<string, unknown>) => Promise<unknown>) => Promise<AvisoPagamento[]>
 }
+
+/** O que se pergunta ao provedor a partir de um aviso: o token dele, um Pix recebido ou uma cobrança. */
+export const EntradaAviso = z.object({ token: z.string().min(8).max(200).optional(), pix: z.string().min(5).max(80).optional(), cobranca: z.string().min(1).max(80).optional() }).strict()
+export type EntradaAviso = z.output<typeof EntradaAviso>
+/** O aviso diz uma coisa e o provedor não confirma: nada é baixado, e a consulta se repete. */
+export const NAO_CONFIRMADO = 'NAO_CONFIRMADO'
+export const naoConfirmado = () => new ErroConector('INDISPONIVEL', 'O provedor não confirma o que este aviso diz: nada foi baixado.', { codigo_externo: NAO_CONFIRMADO })
 
 const texto = (b: Uint8Array) => new TextDecoder().decode(b)
 
@@ -132,7 +145,7 @@ interface Pecas {
   emitir: (e: EntradaEmitir, x: ContextoConector) => Promise<Titulo>
   procurar: (chave: string, e: EntradaEmitir, x: ContextoConector) => Promise<Titulo | null>
   cancelar: (e: z.output<typeof EntradaCancelar>, x: ContextoConector) => Promise<void>
-  avisar?: (e: { token: string }, x: ContextoConector) => Promise<unknown>
+  avisar?: (e: EntradaAviso, x: ContextoConector) => Promise<unknown>
 }
 
 /** Monta o conector (E4-A) com as mesmas capacidades nos três provedores. */
@@ -162,7 +175,7 @@ export function conectorDeCobranca(p: Pecas): DefinicaoConector {
         // Cancelar de novo não faz mal a ninguém: na dúvida, repete.
         consultar: async () => null,
       }),
-      ...(p.avisar ? { 'aviso.consultar': consulta({ ...base, nome: 'aviso.consultar', descricao: 'Lê o que mudou, a partir do token do aviso.', entrada: z.object({ token: z.string().min(8).max(200) }).strict(), saida: z.unknown(), executar: (e, x) => p.avisar!(e, x) }) } : {}),
+      ...(p.avisar ? { 'aviso.consultar': consulta({ ...base, nome: 'aviso.consultar', descricao: 'Confere no provedor o que um aviso diz.', entrada: EntradaAviso, saida: z.unknown(), executar: (e, x) => p.avisar!(e, x) }) } : {}),
     },
   })
 }

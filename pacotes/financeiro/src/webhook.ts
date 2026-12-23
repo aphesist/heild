@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { comEscritorio, enfileirar } from '@heild/processos'
 import { FILAS_FIN, novoId } from './banco-pedido.ts'
+import { emDemonstracao } from './regras.ts'
 import { provedores, type AvisoRecebido } from './provedores/index.ts'
 import type { Base } from './trabalho.ts'
 
@@ -23,6 +24,8 @@ export async function receberWebhook(b: Pick<Base, 'sql' | 'boss'>, p: { enderec
   })
   // Conexão pausada continua ouvindo: o cliente ainda pode pagar o boleto que já saiu.
   if (!c || c.situacao === 'desligada') return nao(401)
+  // Conexão de teste só existe na demonstração: o aviso dela não baixa cobrança de verdade.
+  if (c.ambiente !== 'producao' && !emDemonstracao()) return nao(401)
   const prov = provedores[c.provedor]!
   if (prov.cabecalho_segredo) {
     const veio = p.cabecalhos[prov.cabecalho_segredo]

@@ -83,7 +83,7 @@ export const asaas: Provedor = {
     const tipo: AvisoPagamento['tipo'] = !p ? 'ignorado' : PAGO.has(v.event) ? 'pago' : ESTORNO.has(v.event) ? 'estornado' : CONFERIR.has(v.event) ? 'conferir' : 'ignorado'
     const valor = deReais(p?.value)
     return [{
-      tipo, id_pagamento: `asaas:${p?.id ?? createHash('sha256').update(v.id).digest('hex')}`, chave: p?.externalReference ?? null, id_externo: p?.id ?? null, valor_centavos: valor,
+      tipo, id_pagamento: `asaas:${p?.id ?? createHash('sha256').update(v.id).digest('hex')}`, id_fonte: p?.id ?? null, e2e_id: null, chave: p?.externalReference ?? null, id_externo: p?.id ?? null, valor_centavos: valor,
       tarifa_centavos: p?.netValue != null ? Math.max(0, valor - deReais(p.netValue)) : 0,
       pago_em: (p?.clientPaymentDate ?? p?.paymentDate ?? p?.confirmedDate ?? v.dateCreated ?? '').slice(0, 10), meio: p?.billingType === 'PIX' ? 'Pix' : 'Boleto', pagador: { nome: null, documento: null }, detalhe: v.event,
     }]

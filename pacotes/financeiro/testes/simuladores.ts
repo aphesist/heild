@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ContextoConector } from '@heild/conectores'
+import { hoje } from '../src/dinheiro.ts'
 
 /**
  * Os provedores de mentira, no formato da documentação de cada um (Asaas v3; Efí Cobranças v1 e Pix
@@ -53,6 +54,7 @@ export class AsaasSimulado {
       if (falha === 'credencial') return resposta(401, { errors: [{ code: 'invalid_access_token', description: 'A chave de API fornecida é inválida' }] })
       const v = this.Novo.safeParse(corpoDe(p))
       if (!v.success) return resposta(400, { errors: [{ code: 'invalid_object', description: v.error.issues[0]!.message }] })
+      if (v.data.dueDate < hoje()) return resposta(400, { errors: [{ code: 'invalid_dueDate', description: 'O vencimento não pode ser anterior a hoje' }] })
       const id = `pay_${String(++this.n).padStart(12, '0')}`
       const c = { object: 'payment', ...v.data, id, status: 'PENDING', netValue: v.data.value - 1.99, deleted: false, invoiceUrl: `https://www.asaas.com/i/${id}`, bankSlipUrl: v.data.billingType === 'BOLETO' ? `https://www.asaas.com/b/pdf/${id}` : null, nossoNumero: v.data.billingType === 'BOLETO' ? String(1000 + this.n) : null }
       this.cobrancas.set(id, c)
@@ -95,6 +97,8 @@ export class AsaasSimulado {
 
 export class EfiSimulado {
   pix = new Map<string, Record<string, unknown>>()
+  /** Os Pix que caíram de verdade na conta, por endToEndId (`GET /v2/pix/{e2eid}`). */
+  recebidos = new Map<string, unknown>()
   boletos = new Map<number, Record<string, unknown>>()
   notificacoes = new Map<string, unknown[]>()
   cair: 'depois' | null = null
@@ -118,6 +122,8 @@ export class EfiSimulado {
     const u = new URL(p.url)
     if (!p.autenticacao?.some((a) => a.forma === 'oauth2_cliente')) return resposta(401, { error: 'invalid_client' })
     if (u.hostname.startsWith('pix') && !p.autenticacao?.some((a) => a.forma === 'mtls')) return resposta(401, { error: 'mtls' })
+    const rec = /^\/v2\/pix\/(\w+)$/.exec(u.pathname)
+    if (rec) return this.recebidos.has(rec[1]!) ? resposta(200, this.recebidos.get(rec[1]!)) : resposta(404, { nome: 'pix_nao_encontrado', mensagem: 'Nenhum Pix encontrado' })
     const cobv = /^\/v2\/cobv\/(\w+)$/.exec(u.pathname)
     if (cobv) {
       const id = cobv[1]!
@@ -160,6 +166,10 @@ export class EfiSimulado {
 
 export class InterSimulado {
   cobrancas = new Map<string, Record<string, unknown>>()
+  /** O cliente pagou de verdade. */
+  pagar(id: string, valor: string, quando: string) {
+    Object.assign(this.cobrancas.get(id)!.cobranca as object, { situacao: 'RECEBIDO', valorTotalRecebido: valor, dataSituacao: quando, origemRecebimento: 'BOLETO' })
+  }
   http: Http = async (p) => {
     const u = new URL(p.url)
     if (p.metodo === 'POST' && u.pathname === '/cobranca/v3/cobrancas') {

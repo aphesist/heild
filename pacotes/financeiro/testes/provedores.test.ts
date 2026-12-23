@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ErroConector } from '@heild/conectores'
+import { definirRelogio } from '../src/dinheiro.ts'
 import { portaLocal } from '../src/portas.ts'
 import { provedores, type EntradaEmitir } from '../src/provedores/index.ts'
 import { AsaasSimulado, EfiSimulado, InterSimulado } from './simuladores.ts'
+
+beforeAll(() => definirRelogio(() => new Date('2026-11-23T15:00:00Z')))
+afterAll(() => definirRelogio())
 
 const entrada = (l: Partial<EntradaEmitir> = {}): EntradaEmitir => ({ chave: 'a'.repeat(32), numero: 'FAT-1', descricao: 'Honorários', valor_centavos: 123_456, moeda: 'BRL', vencimento: '2026-12-20', meio: 'boleto', pagador: { nome: 'Padaria', documento: '23456789000101' }, multa_pct: 2, juros_mes_pct: 1, ...l })
 const montar = (p: string, http: never, configuracao: Record<string, unknown> = {}) => {
@@ -72,11 +76,22 @@ describe('Efí', () => {
   it('Pix: recebido e devolvido são fatos diferentes; perto da meia-noite vale o dia daqui', async () => {
     const pix = { endToEndId: 'E1234567820261124013000', txid: 'a'.repeat(32), valor: '1234.56', horario: '2026-11-24T01:30:00.000Z', gnExtras: { tarifa: '0.01', pagador: { nome: 'Rita', cnpj: '23456789000101' } } }
     const p = provedores.efi!
+    const s = new EfiSimulado()
+    const chamar = montar('efi', s.http as never, { chave_pix: 'fin@exemplo.com' })
+    const perguntar = (e: Record<string, unknown>) => chamar('aviso.consultar', e)
     const [r] = p.receber(JSON.stringify({ pix: [pix] }), 'application/json')
     const [d] = p.receber(JSON.stringify({ pix: [{ ...pix, devolucoes: [{ id: 'd1', valor: '1234.56', status: 'DEVOLVIDO' }] }] }), 'application/json')
     expect(r!.id).not.toBe(d!.id)
-    expect(await p.interpretar(r!.corpo, async () => null)).toMatchObject([{ tipo: 'pago', valor_centavos: 123_456, tarifa_centavos: 1, pago_em: '2026-11-23' }])
-    expect((await p.interpretar(d!.corpo, async () => null)).map((x) => x.tipo)).toEqual(['pago', 'estornado'])
+    // Aviso forjado: a Efí não conhece o Pix, e nada sai daqui.
+    await expect(p.interpretar(r!.corpo, perguntar)).rejects.toThrow()
+    s.recebidos.set(pix.endToEndId, pix)
+    expect(await p.interpretar(r!.corpo, perguntar)).toMatchObject([{ tipo: 'pago', valor_centavos: 123_456, tarifa_centavos: 1, pago_em: '2026-11-23', e2e_id: pix.endToEndId }])
+    // O corpo diz que devolveu (ou aumenta o valor); a Efí diz que não: vale o que ela diz.
+    expect((await p.interpretar(d!.corpo, perguntar)).map((x) => x.tipo)).toEqual(['pago'])
+    const [maior] = p.receber(JSON.stringify({ pix: [{ ...pix, valor: '99999.00' }] }), 'application/json')
+    expect(await p.interpretar(maior!.corpo, perguntar)).toMatchObject([{ valor_centavos: 123_456 }])
+    s.recebidos.set(pix.endToEndId, { ...pix, devolucoes: [{ id: 'd1', valor: '1234.56', status: 'DEVOLVIDO' }] })
+    expect((await p.interpretar(d!.corpo, perguntar)).map((x) => x.tipo)).toEqual(['pago', 'estornado'])
   })
   it('boleto: o aviso traz só um token, em formulário, e o histórico é lido na API', async () => {
     const s = new EfiSimulado()
@@ -87,6 +102,21 @@ describe('Efí', () => {
     const chamar = montar('efi', s.http as never)
     const [a] = provedores.efi!.receber('notification=tok-12345678', 'application/x-www-form-urlencoded')
     expect((await provedores.efi!.interpretar(a!.corpo, (e) => chamar('aviso.consultar', e))).map((x) => [x.tipo, x.valor_centavos])).toEqual([['ignorado', 0], ['pago', 500]])
+  })
+})
+
+describe('Inter', () => {
+  it('o aviso é só pista: valor, situação e dia são os da consulta', async () => {
+    const s = new InterSimulado()
+    const chamar = montar('inter', s.http as never)
+    const p = provedores.inter!
+    const t = await chamar('cobranca.emitir', entrada())
+    const [a] = p.receber(JSON.stringify([{ codigoSolicitacao: t.id_externo, situacao: 'RECEBIDO', valorTotalRecebido: '99999.00', dataHoraSituacao: '2026-11-20T10:00:00Z' }]), 'application/json')
+    const ler = () => p.interpretar(a!.corpo, (e) => chamar('aviso.consultar', e))
+    await expect(ler()).rejects.toThrow(/não confirma/)
+    // Pago às 22h30 de Brasília: em UTC já é o dia seguinte.
+    s.pagar(String(t.id_externo), '1234.56', '2026-11-24T01:30:00Z')
+    expect(await ler()).toMatchObject([{ tipo: 'pago', valor_centavos: 123_456, pago_em: '2026-11-23', id_fonte: t.id_externo }])
   })
 })
 

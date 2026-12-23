@@ -19,11 +19,19 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 
 **Nunca duas cobranças.** Cada parcela e via tem uma chave fixa (hash do escritório, da parcela e da via), com índice único. Se a resposta do provedor se perde, a emissão fica `em_duvida` e o passo seguinte procura pela chave antes de emitir. Onde o provedor não permite procurar (boleto da Efí e Inter), quem confere é uma pessoa, com `cobranca.resolver_emissao`. **Consulta que falha não prova nada:** com limite de chamadas, credencial recusada ou queda na consulta, a emissão segue pendente de conferência (`CONSULTA_FALHOU`), a fila consulta de novo e nem a pessoa consegue reemitir. Vale também para o cancelamento e para a NFS-e. Antes desta correção, esses erros podiam gerar cobrança repetida.
 
+Quem já foi ao provedor uma vez não volta a `pendente`, e a dúvida é resolvida na conexão em que nasceu, mesmo que a ativa seja outra.
+
+**O aviso é pista.** A baixa só acontece com segredo conferido (Asaas) ou depois de confirmada no provedor: `GET /v2/pix/{e2eid}` no Pix da Efí, a notificação lida pelo token no boleto da Efí e a consulta da cobrança no Inter. Valor, dia e situação são os da resposta, não os do aviso. Aviso que o provedor não confirma é consultado de novo por um dia e depois ignorado. Conexão de teste só funciona na demonstração: fora dela não ativa, não emite e não baixa.
+
+**Acordo** é uma cobrança nova (`origem: acordo`), no mês aberto, com as parcelas dela. A antiga fica `em_acordo` com `sucessora_id`, sem mudar linhas, valor nem competência. Por isso serve para cobrança de mês fechado. O saldo não vira receita outra vez: na nova só contam multa, juros e desconto. A NFS-e segue a cobrança de origem. **Para a tela:** quem tem `sucessora_id` não está em aberto; o app hoje conta `em_acordo` como aberto e precisa ignorar essas.
+
 **Nunca duas baixas.** Aviso repetido cai no índice único da caixa de entrada; dois avisos do mesmo dinheiro disputam uma trava; o recebimento tem índice único pelo id do pagamento. Estorno que chega antes do pagamento fica guardado, e o pagamento que vier depois não baixa.
+
+O extrato procura primeiro o dinheiro que já entrou (id do pagamento, `endToEndId`, ou cliente, valor bruto ou líquido e data próxima) e só depois sugere cobrança em aberto.
 
 **Mês fechado não muda.** A regra vale na ferramenta e em gatilho do banco. Reabrir pede motivo, só o último mês, e o retrato anterior fica guardado.
 
-**Quem aprova.** Administradores e Gestores com vínculo de gestão no setor Financeiro. Contas a pagar: Gestor até a alçada (R$ 5.000 na semente), Administrador acima, duas pessoas acima do segundo limite (R$ 10.000). Quem lançou não aprova. O segundo aprovador diferente também é um `check` do banco. Os limites são da política do escritório (`financeiro.configurar`). `financeiro.conferir_alcada` diz se a equipe de agora consegue cumpri-los e o que falta: a tela mostra esse aviso ao configurar e quando a equipe muda.
+**Quem aprova.** Administradores e Gestores com vínculo de gestão no setor Financeiro. Contas a pagar: Gestor até a alçada (R$ 5.000 na semente), Administrador acima, dois Administradores acima do segundo limite (R$ 10.000). Contas do mesmo fornecedor no mesmo vencimento somam para a alçada: dividir a conta não a reduz. Quem lançou não aprova. O segundo aprovador diferente também é um `check` do banco. Os limites são da política do escritório (`financeiro.configurar`). `financeiro.conferir_alcada` diz se a equipe de agora consegue cumpri-los e o que falta: a tela mostra esse aviso ao configurar e quando a equipe muda.
 
 **Quem lê.** Cada leitura pede a permissão da aba dela, com os mesmos cinco nomes da BE-SYNC (09, 10.6):
 
@@ -36,6 +44,8 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 | `financeiro.ler_resultado` | `resultado.apurar`, `rentabilidade.listar`, `orcamento.comparar`: Administrador e Gestor do Financeiro, nunca por exceção |
 | `financeiro.ler` (gestão do setor) | `contrato.conferir_cobranca`, `caixa.projetar`, `financeiro.conferir_alcada`: juntam abas |
 | só Administrador | `custo_hora.apurar`, `conexao_cobranca.listar` |
+
+No Resultado e no orçado, o Gestor do Financeiro não vê distribuição, vê o que é pago a pessoas somado em `Pessoal` e não vê o que entra no custo-hora. Na rentabilidade, não vê as horas (09, 10.6).
 
 As cinco permissões entram no catálogo com a BE-SYNC. Até lá, `leituras.ts` traz a mesma definição (`ATE_ENTRAR_NO_CATALOGO`), que o catálogo substitui sozinho; depois, é só apagar. O nome antigo `aba.financeiro.honorarios` só passa a valer com o branch dela.
 
@@ -69,6 +79,7 @@ Contas bancárias, centros de custo, categorias e tabela de avulsos ainda não t
 
 Antes de qualquer provedor:
 
+0. `HEILD_DEMONSTRACAO=0` na API **e** no worker. É ele que exige CNPJ com dígito válido e recusa conexão de teste. Para ensaiar no ambiente de testes do provedor, usar um ambiente em demonstração.
 1. Aplicar a migração no projeto do backend (nunca no HEILD-PROD, onde o wireframe grava pelo navegador).
 2. Ligar a execução dos conectores (seção 4). Sem ela, as cobranças ficam `pendente`, à vista.
 3. Guardar a credencial no cofre. Ela nunca passa por `conexao_cobranca.configurar`, que recebe só a referência (`conexao_ref`).
@@ -120,23 +131,38 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
   - Pedido de integrante com dono não muda: o dono decide. O `autorizar` continua sem pedir outra pessoa por conta própria quando quem age é uma pessoa: cada módulo declara com `ErroAlcada`.
 - `app/src/nucleo/cnpj.ts` e `servidor/test/cnpj.test.ts`: vieram do PR 61, por cherry-pick (d2f621c).
 - `servidor/src/executor/operacoes.ts` e `contratos.ts`: campo `interna`.
+- `servidor/src/executor/banco-servidor.ts` e `executor.ts`: contagem no banco sem carregar nem travar linhas (`contar`) e o campo `congelado` no cartão (o dia em que a conta do acordo foi feita, para aprovar o total que a pessoa viu).
+- `servidor/src/app.ts`: o limite do webhook é por endereço, e o teto por IP é dez vezes maior. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS`, que vem com a BE-MCP; não dupliquei.
 - `servidor/src/config.ts` e `limites.ts`: `HEILD_FINANCEIRO_ESTRITO`, `HEILD_LIMITE_WEBHOOK`.
 - `pacotes/processos/src/dominio.ts`: **correção**. Com nome repetido no catálogo, `metadadosDoCatalogo` pegava o primeiro, do BPO, e a tela usa o último. O Gestor do Financeiro era recusado em `conciliacao.confirmar`.
 - `pacotes/integrantes`: extensão no worker e a categoria `cobranca_honorarios` no envio ao cliente.
 - `package.json` da raiz, `package-lock.json`, configurações de TypeScript e Vitest, CI (`npm run test:e7b`) e contratos regenerados.
 
-## 6. Decisões (aceitas pela coordenação, com ressalva na 2 e na 9)
+## 6. Decisões (revistas pela coordenação depois da revisão independente)
 
-1. No Financeiro, quem pede pode decidir o próprio cartão se tiver alçada (`fora` vazio), salvo em contas a pagar, onde o plano pede segregação. Para exigir outra pessoa em tudo, basta pôr quem pediu em `fora`.
-2. Escritório com um aprovador só: ele aprova o que lançou, e a exceção fica no evento. Acima do segundo limite não há exceção: faltam duas pessoas. *Ressalva atendida:* `financeiro.conferir_alcada` avisa o que a equipe não cumpre, e nunca nasce cartão sem alguém apto.
+1. Quem pede decide o próprio cartão, se tiver alçada, só no que cobra ou registra. O que reduz o que o cliente deve, ou mexe no caixa, é de outra pessoa (tabela abaixo). Se não há outra com alçada, quem pediu aprova, e o evento guarda `excecao_segregacao`.
+2. Escritório com um aprovador só: ele aprova a conta que lançou, e a exceção fica no evento. Acima do segundo limite não há exceção: faltam dois Administradores. `financeiro.conferir_alcada` avisa o que a equipe não cumpre, e nunca nasce cartão sem alguém apto.
 3. `custo_hora.propor` virou leitura (`custo_hora.apurar`); definir o valor é do Timesheet. `remuneracao.apurar` ficou de fora.
-4. Recebimento de um mês já fechado conta no caixa do primeiro mês aberto.
+4. Recebimento de um mês já fechado conta no caixa do primeiro mês aberto. Dinheiro sem cobrança é caixa na data em que entrou ("não identificado"); ligar depois não muda o caixa.
 5. Numeração `FAT-AAAAMM-A0001`, por escritório e mês.
-6. No lote, vencimento a menos de 5 dias vai para hoje mais 5.
-7. A régua roda às 9h07 em dia útil, só depois de aprovada uma vez, e não envia lembrete sem boleto ou Pix.
+6. Nenhum boleto de lote sai com menos de 5 dias: vale ao preparar, ao aprovar, ao gerar a cobrança e ao emitir. Cobrança avulsa cujo vencimento passou antes de sair também ganha 5 dias.
+7. A régua roda às 9h07 em dia útil (feriado nacional não conta), só depois de aprovada uma vez, e não envia lembrete sem boleto ou Pix.
 8. Aviso formal e pausa parcial são sempre cartão do Administrador; a pausa nunca atinge obrigação, prazo, guia ou documento devido.
-9. Emissão conferida como "não saiu" vai de novo com outra chave, como via seguinte. *Ressalva atendida:* só vale com resposta do provedor (recusou, ou a consulta disse que não existe). A exceção é o provedor sem consulta (boleto da Efí e Inter): ali quem confere é a pessoa, no painel dele.
-10. Dinheiro para cobrança já paga ou cancelada vira recebimento sem cobrança, para uma pessoa ligar ou devolver.
+9. Emissão que a pessoa diz que não saiu: a palavra dela não prova. No Pix da Efí, a mesma via volta com o mesmo `txid`. Nos outros casos, a via antiga vai para cancelamento no provedor e só depois a nova sai. No boleto da Efí e no Inter, que não têm consulta pela nossa chave, o cancelamento de uma via sem número do provedor ainda termina na conferência da pessoa no painel.
+10. Pagamento de cobrança substituída ou renegociada baixa a sucessora. Só fica solto o que não tem sucessora.
+
+**Quem pede não aprova.** O mínimo é Gestor do Financeiro, salvo indicação.
+
+| Ferramenta | Regra | De onde saiu |
+|---|---|---|
+| `cobranca.cancelar`, `cobranca.substituir` | outra pessoa | cartão sempre: 09, 1.3 (R4) e 8.2; outra pessoa: decisão 1 |
+| `cobranca.propor_acordo` | outra pessoa se há desconto ou se multa e juros são dispensados; Administrador acima da política | 09, 4.2 (desconto acima do percentual) e 8.2; decisão 1 |
+| `cobranca.baixar_perda` | outra pessoa, Administrador | 09, 8.2 (perdoar dívida); decisão 1 |
+| `recebimento.estornar` | outra pessoa | 09, 3.3 (pagamento errado é estornado); decisão 1 |
+| `conciliacao.ajustar` | outra pessoa | 09, 3.3 (ajuste); decisão 1 |
+| `conta_pagar.aprovar` | nunca quem lançou; Administrador acima da alçada; dois Administradores diferentes acima do segundo limite | 09, 6.1 |
+
+Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `faturamento.aprovar_lote`, `nfse.escritorio.*`, aditivo, reajuste, encerramento de contrato, fechamento do mês e suspensão. `despesa.perdoar` também reduz o que o cliente deve e hoje é da pessoa com alçada, com motivo e sem cartão: não estava na lista da coordenação. **Proposta:** passar a pedir outra pessoa, como as demais.
 
 ## 7. Limites conhecidos
 
@@ -153,8 +179,14 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
   Recomendo renomear as três do BPO (`bpo.conta.capturar`, `bpo.conta.cancelar`, `bpo.conciliacao.confirmar`) e manter uma só `integrante.configurar`.
 - Cartão da régua recusado deixa o passo como `cartao` até o passo seguinte cancelá-lo. Nada é enviado.
 - Devolução parcial, contestação e cobrança apagada no painel do Asaas avisam uma pessoa; nada muda sozinho.
-- CNPJ alfanumérico usa a regra única do domínio no pagador, no tomador da NFS-e e na conciliação, e vai como texto. Se Asaas, Efí e Inter o aceitam é item do ensaio. Os dígitos verificadores não são exigidos: a semente tem CNPJ fictício, e quem recusa é o provedor.
+- CNPJ alfanumérico usa a regra única do domínio no pagador, no tomador da NFS-e e na conciliação, e vai como texto. Se Asaas, Efí e Inter o aceitam é item do ensaio. **Na entrada, fora da demonstração, o dígito verificador é conferido** (`cnpjValido`): na captura de conta a pagar, antes de incluir no lote, de emitir a cobrança e de emitir a nota. Na demonstração ele não é exigido, porque a semente tem CNPJ fictício. Para casar com cadastro que já existe, a comparação é pelo número normalizado, sem conferir o dígito.
 - O cartão da régua nasce no worker, em SQL, com a mesma alçada gravada; a conferência na decisão é a comum.
+- O desconto dado num acordo não reduz a NFS-e da cobrança de origem: a nota sai pelo valor dos serviços. A confirmar com o contador.
+- Feriados são os nacionais e os bancários (Carnaval, Sexta-feira Santa, Corpus Christi). Municipais e estaduais não entram.
+- Na rentabilidade, o que se recebe de um acordo conta na competência do acordo, não na da cobrança de origem.
+- Estorno de pagamento de uma cobrança que já virou acordo não reabre a antiga: avisa uma pessoa.
+- O fracionamento é visto pelo nome do fornecedor e pelo vencimento. Vencimentos diferentes não somam.
+- As consultas de confirmação (Efí e Inter) seguem o formato que se conhece da API; conferir no ensaio, como o resto desses dois.
 - O extrato entra por arquivo OFX. Open Finance fica para a trilha dos conectores.
 - O orçado e realizado só responde com 6 meses fechados e um orçamento aprovado.
 
@@ -164,12 +196,12 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 
 | Suíte | Resultado |
 |---|---|
-| `npm run test:e7b`: regras, provedores, workers reais, RLS e índices | 37 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 45 testes do Financeiro de ponta a ponta e 9 da alçada comum | 208 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
-| `npm run test:b2` | 38 passam |
-| `npm run test:b3` | 78 passam |
+| `npm run test:e7b`: regras, provedores, workers reais, RLS e índices | 49 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 70 testes do Financeiro de ponta a ponta e 9 da alçada comum | 233 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:b2` | 38 passam, 3 rodadas seguidas |
+| `npm run test:b3` | 78 passam, 3 rodadas seguidas |
 
-Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois aprovadores; lote repetido; mês fechado; vazamento entre escritórios. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
+Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois Administradores; lote repetido; mês fechado; vazamento entre escritórios. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
@@ -185,3 +217,31 @@ Não testado: provedores reais, a junção em execução com a BE-E4A e a BE-E7A
 | Ressalva da decisão 9 | Consulta que falha não destrava a reemissão. A revisão achou e corrigiu o caso de cobrança repetida |
 | Ressalva da decisão 2 | Leitura `financeiro.conferir_alcada` |
 | Sigilo por aba | Uma permissão por leitura, com testes por papel e por exceção |
+
+## 10. Revisão independente: achado → o que foi feito
+
+Cada linha tem teste. Os do servidor estão no bloco "revisão independente" de `servidor/test/financeiro.test.ts`; os de regra pura, em `pacotes/financeiro/testes`.
+
+| Achado | O que foi feito |
+|---|---|
+| 1. Conciliação nunca casava pelo id e sugeria o mês seguinte | `recebimento.id_fonte` e `e2e_id` guardam o id cru. Antes de baixar, procura o recebimento do cliente sem lançamento, bruto ou líquido, com data próxima. Escolher outra cobrança para o mesmo dinheiro é recusado |
+| 2. Emissão em dúvida voltava a `pendente` | Nunca volta. Procura antes de emitir, na conexão de origem |
+| 3. Lote aprovado tarde emitia boleto vencido | Mínimo de hoje mais 5 na aprovação, na geração e na emissão |
+| 4. 13º diluído não era cobrado | 1/12 do honorário em cada mês: R$ 1.200 viram R$ 1.300 |
+| 5. Gestor contava acima do limite dele | Acima do limite só Administradores, nas duas aprovações |
+| 6. Mês fechado impedia acordo | Acordo é cobrança nova, no mês aberto. Cancelar e substituir seguem recusados, e a mensagem aponta o acordo |
+| 7. Fechamento quebrava com mais de 2.000 lançamentos | Contagem no banco, só do escritório e do mês |
+| 8. Dinheiro sem cobrança sumia do caixa | Conta no mês em que entrou, com `nao_identificado_centavos` |
+| 9. Dois contratos derrubavam o lote | Vigência sobreposta é recusada. Se já existir, o cliente vira exceção com o motivo, e o lote segue |
+| 10. OFX com milhar americano | O último separador é o decimal; valor ambíguo é recusado |
+| 11. Vencimento em dia sem banco | Sem encargo até o dia útil seguinte, em todas as contas; a régua não fala em atraso nesse dia nem roda em feriado |
+| 12. 2ª via cobrava encargos duas vezes | O provedor recebe multa e juros zero. Pagar antes da data não vira excedente |
+| 13. Reenvio com vencimento passado e via antiga solta | Vencimento refeito; a via antiga é cancelada antes de a nova sair; o simulador recusa data passada de verdade |
+| 14. Total do acordo mudava; cobrança repetida | O dia do cálculo fica no cartão. Cobrança igual (cliente, competência e linhas) pede `confirmar_duplicada` com motivo |
+| 15. Passo da régua preso; data inválida no OFX | Sem quem decida, o passo não é gravado. Data inválida é erro de entrada |
+| Webhook sem origem conferida | Seção 1, "O aviso é pista" |
+| Datas do Inter em UTC | Convertidas para o dia de Brasília |
+| Limite do webhook por IP | Por endereço, com teto maior por IP |
+| Fracionamento de contas | Soma por fornecedor e vencimento |
+| Regra de categorização conciliava crédito de cliente | Em entrada, só sugere |
+| Nomes repetidos no catálogo | Seção 7; a coordenação trata |

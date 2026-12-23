@@ -2,10 +2,10 @@ import { z } from 'zod'
 import type { Ferramenta } from '@heild/dominio'
 import { comEscritorio, definirFerramenta, ErroRegra, metadadosDoCatalogo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Tx } from '@heild/processos'
 import { novoId } from './banco-pedido.ts'
-import { deReais, dia, emReais, hoje, paraReais, percentual, somar, somarDias, somarMeses } from './dinheiro.ts'
+import { atrasadoAntesDe, comPrazo, deReais, dia, emReais, hoje, paraReais, percentual, somar, somarDias, somarMeses } from './dinheiro.ts'
 import { Comp, Data, Id } from './entradas.ts'
 import { importarExtrato } from './extrato.ts'
-import { alcadaQueFalta, encargos, montarFatura, SETOR, totalDasLinhas, type Linha } from './regras.ts'
+import { aceitaPagamento, alcadaQueFalta, normalizar, encargos, montarFatura, SETOR, totalDasLinhas, type Linha } from './regras.ts'
 import { agrupar, aprovadoresSql, centavos, inserir, type L } from './sql.ts'
 import { faturasDaCompetencia } from './trabalho.ts'
 
@@ -31,7 +31,7 @@ const semData = (d: unknown) => (d == null ? null : dia(d))
 const MESES_PARA_COMPARAR = 6
 
 const BRL = { moeda: 'BRL' as const }
-const cobrancaCompacta = (c: L) => ({ id: c.id, numero: c.numero, cliente_id: c.cliente_id, cliente: c.cliente, competencia: c.competencia, origem: c.origem, valor_centavos: deReais(c.valor), pago_centavos: deReais(c.valor_pago), ...BRL, vencimento: dia(c.vencimento), situacao: c.situacao, vencida: ['emitida', 'paga_parcial', 'em_acordo'].includes(c.situacao) && dia(c.vencimento) < hoje(), regua_etapa: c.regua_etapa, regua_pausada_ate: semData(c.regua_pausada_ate) })
+const cobrancaCompacta = (c: L) => ({ id: c.id, numero: c.numero, cliente_id: c.cliente_id, cliente: c.cliente, competencia: c.competencia, origem: c.origem, valor_centavos: deReais(c.valor), pago_centavos: deReais(c.valor_pago), ...BRL, vencimento: dia(c.vencimento), situacao: c.situacao, sucessora_id: c.sucessora_id, vencida: aceitaPagamento(c as never) && dia(c.vencimento) < atrasadoAntesDe(hoje()), regua_etapa: c.regua_etapa, regua_pausada_ate: semData(c.regua_pausada_ate) })
 
 /**
  * Cada leitura pede a permissão da aba dela (09, 10.6): o Administrador e o Gestor do Financeiro
@@ -83,7 +83,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const ls = await tx`
         select c.*, c.criado_em::text as _quando, k.nome as cliente from cobranca c join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id
         where c.arquivado_em is null ${e.cliente_id ? tx`and c.cliente_id = ${e.cliente_id}` : tx``} ${e.competencia ? tx`and c.competencia = ${e.competencia}` : tx``} ${e.situacao ? tx`and c.situacao = ${e.situacao}` : tx``}
-        ${e.so_vencidas ? tx`and c.situacao in ('emitida','paga_parcial','em_acordo') and c.vencimento < ${hoje()}` : tx``} ${c ? tx`and (c.criado_em, c.id) < (${c[0]}::timestamptz, ${c[1]})` : tx``}
+        ${e.so_vencidas ? tx`and c.situacao in ('emitida','paga_parcial','em_acordo') and c.sucessora_id is null and c.vencimento < ${atrasadoAntesDe(hoje())}` : tx``} ${c ? tx`and (c.criado_em, c.id) < (${c[0]}::timestamptz, ${c[1]})` : tx``}
         order by c.criado_em desc, c.id desc limit ${e.limite + 1}`
       return fatiar(ls, e.limite, cobrancaCompacta)
     }),
@@ -98,7 +98,8 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
         tx`select passo, dias, situacao, cartao_id, criado_em from passo_regua where cobranca_id = ${c.id} order by criado_em desc limit 50`,
         tx`select juros_mes, multa from politica_financeira where arquivado_em is null limit 1`,
       ])
-      const falta = deReais(c.valor) - deReais(c.valor_pago)
+      // Com outra no lugar (acordo, substituição), nada mais se paga por esta.
+      const falta = c.sucessora_id ? 0 : deReais(c.valor) - deReais(c.valor_pago)
       const enc = ['emitida', 'paga_parcial'].includes(c.situacao) ? encargos(falta, dia(c.vencimento), hoje(), { juros_mes: Number(pol?.juros_mes ?? 0), multa: Number(pol?.multa ?? 0) }) : { dias: 0, multa: 0, juros: 0, total: 0 }
       return {
         ...cobrancaCompacta(c), meio: c.meio, motivo: c.motivo, historico: c.historico,
@@ -175,15 +176,16 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       return fatiar(ls, e.limite, (r) => ({ id: r.id, cliente_id: r.cliente_id, competencia: r.competencia, origem: r.origem, descricao: r.descricao, valor_centavos: centavos(r.valor_centavos), ...BRL, decisao: r.decisao, avulso_id: r.avulso_id }))
     }),
     ler('cobranca.simular_acordo', 'Simula um acordo sem gravar: saldo, encargos, desconto e quem precisa aprovar.', z.object({ cobranca_id: Id, parcelas: z.number().int().min(1).max(36), desconto_pct: z.number().min(0).max(100).default(0), cobrar_encargos: z.boolean().default(true) }).strict(), async (tx, e) => {
-      const [c] = await tx`select * from cobranca where id = ${e.cobranca_id} and situacao in ('emitida','paga_parcial','em_acordo')`
+      const [c] = await tx`select * from cobranca where id = ${e.cobranca_id} and situacao in ('emitida','paga_parcial','em_acordo') and sucessora_id is null`
       if (!c) throw new ErroRegra('NAO_ENCONTRADO', 'Não encontrei uma cobrança em aberto com este id.', 'cobranca_id')
       const [p] = await tx`select * from politica_financeira where arquivado_em is null limit 1`
       const ps = await tx`select * from parcela where cobranca_id = ${c.id} and situacao = 'aberta'`
       const abertas = ps.length ? ps.map((x) => ({ falta: deReais(x.valor) - deReais(x.valor_pago), v: dia(x.vencimento) })) : [{ falta: deReais(c.valor) - deReais(c.valor_pago), v: dia(c.vencimento) }]
       const saldo = somar(abertas.map((x) => x.falta))
-      const enc = e.cobrar_encargos ? somar(abertas.map((x) => encargos(x.falta, x.v, hoje(), { juros_mes: Number(p!.juros_mes), multa: Number(p!.multa) }).total)) : 0
+      const devidos = somar(abertas.map((x) => encargos(x.falta, x.v, hoje(), { juros_mes: Number(p!.juros_mes), multa: Number(p!.multa) }).total))
+      const enc = e.cobrar_encargos ? devidos : 0
       const desconto = percentual(saldo + enc, e.desconto_pct)
-      return { saldo_centavos: saldo, encargos_centavos: enc, desconto_centavos: desconto, total_centavos: saldo + enc - desconto, parcelas: e.parcelas, ...BRL, quem_aprova: e.desconto_pct > Number(p!.acordo_desconto_max) || e.parcelas > Number(p!.acordo_parcelas_max) ? 'administrador' : 'financeiro' }
+      return { saldo_centavos: saldo, encargos_centavos: enc, desconto_centavos: desconto, total_centavos: saldo + enc - desconto, parcelas: e.parcelas, ...BRL, quem_aprova: e.desconto_pct > Number(p!.acordo_desconto_max) || e.parcelas > Number(p!.acordo_parcelas_max) ? 'administrador' : 'financeiro', outra_pessoa: desconto > 0 || devidos > enc }
     }),
 
     /* ---------- Gestão ---------- */
@@ -196,8 +198,10 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       return { cumprida: !avisos.some((a) => a.impede), avisos: avisos.map((a) => ({ acima_de_centavos: a.acima_de, impede: a.impede, mensagem: a.mensagem })), administradores: quem.filter((a) => a.papel === 'administrador').length, gestores: quem.filter((a) => a.papel === 'gestor').length, limite_gestor_centavos: o.limite_gestor, limite_dois_aprovadores_centavos: o.limite_dois, ...BRL }
     }),
     ler('inadimplencia.apurar', 'Quanto está vencido, por faixa de atraso e por cliente (os maiores).', z.object({ maiores: z.number().int().min(1).max(100).default(20) }).strict(), async (tx, e) => {
-      const d = hoje()
-      const abertas = tx`(select c.cliente_id, c.id, coalesce(p.vencimento, c.vencimento) as v, round((coalesce(p.valor - p.valor_pago, c.valor - c.valor_pago)) * 100) as f from cobranca c left join parcela p on p.escritorio_id = c.escritorio_id and p.cobranca_id = c.id and p.situacao = 'aberta' where c.situacao in ('emitida','paga_parcial','em_acordo')) x`
+      const hj = hoje()
+      // O que venceu em dia sem banco só atrasa depois do primeiro dia útil.
+      const d = atrasadoAntesDe(hj)
+      const abertas = tx`(select c.cliente_id, c.id, coalesce(p.vencimento, c.vencimento) as v, round((coalesce(p.valor - p.valor_pago, c.valor - c.valor_pago)) * 100) as f from cobranca c left join parcela p on p.escritorio_id = c.escritorio_id and p.cobranca_id = c.id and p.situacao = 'aberta' where c.situacao in ('emitida','paga_parcial','em_acordo') and c.sucessora_id is null) x`
       const [t] = await tx`select coalesce(sum(f), 0) as aberto, coalesce(sum(f) filter (where v < ${d}), 0) as vencido,
         coalesce(sum(f) filter (where v < ${d} and v >= ${d}::date - 30), 0) as ate30, coalesce(sum(f) filter (where v < ${d}::date - 30 and v >= ${d}::date - 60), 0) as ate60, coalesce(sum(f) filter (where v < ${d}::date - 60 and v >= ${d}::date - 90), 0) as ate90, coalesce(sum(f) filter (where v < ${d}::date - 90), 0) as mais90 from ${abertas}`
       const cs = await tx`select x.cliente_id, k.nome, sum(f) as f, min(v) as desde, count(distinct x.id)::int as n from ${abertas} join cliente k on k.id = x.cliente_id where v < ${d} group by 1, 2 order by 3 desc, 1 limit ${e.maiores}`
@@ -209,7 +213,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const [cen] = e.cenario_id ? await tx`select * from cenario_caixa where id = ${e.cenario_id}` : []
       if (e.cenario_id && !cen) throw new ErroRegra('NAO_ENCONTRADO', 'Não encontrei este cenário.', 'cenario_id')
       const [s] = await tx`select coalesce(sum(saldo), 0) as v, min(saldo_em) as em from conta_bancaria where titular_tipo = 'escritorio' and situacao <> 'inativa' and tipo <> 'cartao' and arquivado_em is null`
-      const entra = await tx`select greatest(coalesce(p.vencimento, c.vencimento), ${d}::date) as v, sum(round((coalesce(p.valor - p.valor_pago, c.valor - c.valor_pago)) * 100)) as f from cobranca c left join parcela p on p.escritorio_id = c.escritorio_id and p.cobranca_id = c.id and p.situacao = 'aberta' where c.situacao in ('emitida','paga_parcial','em_acordo') and coalesce(p.vencimento, c.vencimento) <= ${fim} group by 1`
+      const entra = await tx`select greatest(coalesce(p.vencimento, c.vencimento), ${d}::date) as v, sum(round((coalesce(p.valor - p.valor_pago, c.valor - c.valor_pago)) * 100)) as f from cobranca c left join parcela p on p.escritorio_id = c.escritorio_id and p.cobranca_id = c.id and p.situacao = 'aberta' where c.situacao in ('emitida','paga_parcial','em_acordo') and c.sucessora_id is null and coalesce(p.vencimento, c.vencimento) <= ${fim} group by 1`
       const sai = await tx`select greatest(vencimento, ${d}::date) as v, sum(round(valor * 100)) as f from conta_pagar where titular_tipo = 'escritorio' and situacao in ('capturada','classificada','aguardando_aprovacao','aprovada','agendada') and vencimento <= ${fim} group by 1`
       const previstas: { v: string; f: number }[] = []
       for (let i = 0; i < 4; i++) for (const f of await faturasDaCompetencia(tx, somarMeses(d.slice(0, 7), i))) if (!f.problema && f.vencimento > d && f.vencimento <= fim) previstas.push({ v: f.vencimento, f: f.total })
@@ -227,8 +231,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       return { ...BRL, saldo_inicial_centavos: deReais(s!.v), saldo_de: s!.em, cenario: cen ? { id: cen.id, nome: cen.nome } : null, semanas, aviso: 'As saídas são só as contas já lançadas: folha e tributos futuros entram quando forem capturados.' }
     }),
     ler('resultado.apurar', 'Resultado gerencial de uma competência: receita por setor, gastos por natureza, recebido no caixa. Mês fechado devolve o retrato do fechamento.', z.object({ competencia: Comp }).strict(), async (tx, e, ctx) => {
-      const r = await resultadoDe(tx, ctx.escritorio_id, e.competencia)
-      return r
+      return paraQuemLe(tx, ctx, await resultadoDe(tx, ctx.escritorio_id, e.competencia))
     }),
     ler('custo_hora.apurar', 'Custo da hora do mês: gastos que entram no custo ÷ horas produtivas do Timesheet, ao lado do valor em uso.', z.object({ competencia: Comp }).strict(), async (tx, e, ctx) => {
       const r = await resultadoDe(tx, ctx.escritorio_id, e.competencia)
@@ -236,9 +239,9 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const gastos = Number(r.gastos_no_custo_hora_centavos)
       return { competencia: e.competencia, ...BRL, provisorio: r.situacao !== 'fechado', gastos_centavos: gastos, horas_produtivas: t?.horas_produtivas ?? null, apurado_centavos: t?.horas_produtivas ? Math.round(gastos / t.horas_produtivas) : null, em_uso: t ? { competencia: t.competencia, valor_centavos: t.valor_centavos } : null, observacao: t ? null : 'O Timesheet ainda não tem as horas produtivas: não há como apurar.' }
     }),
-    ler('rentabilidade.listar', 'Rentabilidade por cliente numa competência, com as duas margens: pelo faturado e pelo recebido.', z.object({ competencia: Comp, limite: Limite, a_partir_de: Id.optional() }).strict(), async (tx, e) => {
+    ler('rentabilidade.listar', 'Rentabilidade por cliente numa competência, com as duas margens: pelo faturado e pelo recebido.', z.object({ competencia: Comp, limite: Limite, a_partir_de: Id.optional() }).strict(), async (tx, e, ctx) => {
       const ls = await tx`
-        with fat as (select b.cliente_id, sum(round((l->>'valor')::numeric * 100)) as c from cobranca b cross join lateral jsonb_array_elements(b.linhas) l where b.competencia = ${e.competencia} and b.situacao not in ('rascunho','aguardando_aprovacao','cancelada','substituida') and coalesce(l->>'tipo', 'item') <> 'reembolso' group by 1),
+        with fat as (select b.cliente_id, sum(round((l->>'valor')::numeric * 100)) as c from cobranca b cross join lateral jsonb_array_elements(b.linhas) l where b.competencia = ${e.competencia} and b.situacao not in ('rascunho','aguardando_aprovacao','cancelada','substituida') and coalesce(l->>'tipo', 'item') not in ('reembolso','acordo') group by 1),
         rec as (select b.cliente_id, sum(round((r.valor - r.excedente) * 100)) as c from recebimento r join cobranca b on b.escritorio_id = r.escritorio_id and b.id = r.cobranca_id where b.competencia = ${e.competencia} and r.situacao = 'confirmado' group by 1),
         ts as (select cliente_id, sum(horas) as h, sum(round(horas * custo_hora * 100)) as c, sum(round(variaveis * 100)) as v from fechamento_timesheet where competencia = ${e.competencia} group by 1),
         rep as (select cliente_id, sum(valor_centavos) as c from repasse_custo where competencia = ${e.competencia} and decisao <> 'repassar' group by 1)
@@ -249,7 +252,7 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const itens = ls.slice(0, e.limite).map((l) => {
         const custo = l.custo == null ? null : centavos(l.custo) + centavos(l.var)
         const m = (v: number) => (custo == null ? null : { margem_centavos: v - custo, margem_pct: pct(v - custo, v) })
-        return { cliente_id: l.id, cliente: l.nome, faturado_centavos: centavos(l.fat), recebido_centavos: centavos(l.rec), horas: l.h == null ? null : Number(l.h), custo_centavos: custo, pelo_faturado: m(centavos(l.fat)), pelo_recebido: m(centavos(l.rec)) }
+        return { cliente_id: l.id, cliente: l.nome, faturado_centavos: centavos(l.fat), recebido_centavos: centavos(l.rec), ...(veTudo(ctx) ? { horas: l.h == null ? null : Number(l.h) } : {}), custo_centavos: custo, pelo_faturado: m(centavos(l.fat)), pelo_recebido: m(centavos(l.rec)) }
       })
       return { competencia: e.competencia, ...BRL, itens, proximo: ls.length > e.limite ? itens.at(-1)!.cliente_id : null, observacao: 'Cliente sem horas fechadas no Timesheet aparece sem margem.' }
     }),
@@ -257,10 +260,15 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const [n] = await tx`select count(*)::int as n from fechamento_financeiro where situacao = 'fechado'`
       const [o] = await tx`select id, versao from orcamento where ano = ${Number(e.competencia.slice(0, 4))} and situacao = 'aprovado' order by versao desc limit 1`
       if (n!.n < MESES_PARA_COMPARAR || !o) return { competencia: e.competencia, disponivel: false, motivo: n!.n < MESES_PARA_COMPARAR ? `Ainda não há dados suficientes para ativar: são ${MESES_PARA_COMPARAR} meses fechados, e há ${n!.n}.` : 'Não há orçamento aprovado para o ano.' }
-      const r = await resultadoDe(tx, ctx.escritorio_id, e.competencia)
+      const r = await paraQuemLe(tx, ctx, await resultadoDe(tx, ctx.escritorio_id, e.competencia))
+      const nome = await nomeVisivel(tx, ctx)
       const orcado = await tx`select categoria, sum(valor_centavos) as c from orcamento_linha where orcamento_id = ${o.id} and competencia = ${e.competencia} group by 1`
       const feito = r.por_categoria as Record<string, number>
-      const mapa = new Map(orcado.map((x) => [x.categoria as string, centavos(x.c)]))
+      const mapa = new Map<string, number>()
+      for (const x of orcado) {
+        const k = nome(x.categoria as string)
+        if (k) mapa.set(k, (mapa.get(k) ?? 0) + centavos(x.c))
+      }
       return { competencia: e.competencia, disponivel: true, versao: o.versao, provisorio: r.situacao !== 'fechado', ...BRL, linhas: [...new Set([...mapa.keys(), ...Object.keys(feito)])].sort().map((k) => ({ categoria: k, orcado_centavos: mapa.get(k) ?? 0, realizado_centavos: feito[k] ?? 0, diferenca_centavos: (feito[k] ?? 0) - (mapa.get(k) ?? 0) })) }
     }),
     ler('lote_faturamento.obter', 'Um lote de faturamento com os clientes incluídos e as exceções.', z.object({ lote_id: Id, situacao: z.enum(['incluido', 'excecao', 'emitido']).optional(), ...pagina }).strict(), async (tx, e) => {
@@ -278,15 +286,15 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       await tx`select pg_advisory_xact_lock(hashtextextended(${`lote|${ctx.escritorio_id}|${e.competencia}`}, 0))`
       const [antes] = await tx`select * from lote_faturamento where competencia = ${e.competencia} and arquivado_em is null order by criado_em desc limit 1 for update`
       if (antes?.situacao === 'aprovado') throw new ErroRegra('REGRA_DE_NEGOCIO', 'O lote deste mês foi aprovado e está sendo emitido: espere terminar.')
-      const minimo = somarDias(hoje(), 5)
       const fs = await faturasDaCompetencia(tx, e.competencia)
       const semContrato = await tx`select c.id from cliente c where c.estado_ciclo = 'ativo' and c.arquivado_em is null and not exists (select 1 from contrato_honorarios k where k.escritorio_id = c.escritorio_id and k.cliente_id = c.id and k.situacao = 'ativo') order by c.nome limit 5000`
       const refaz = antes?.situacao === 'preparado'
       const lote_id = refaz ? (antes.id as string) : novoId('lf')
       const itens: L[] = fs.map((f) => {
         // Vencimento apertado (lote preparado tarde) vai para dali a cinco dias, e a linha diz isso.
-        const atrasado = f.vencimento < minimo
-        return { id: novoId('li'), lote_id, cliente_id: f.contrato.cliente_id, contrato_id: f.contrato.id, vencimento: atrasado ? minimo : f.vencimento, meio: f.contrato.meio_pagamento, linhas: f.linhas, valor_centavos: Math.max(0, f.total), situacao: f.problema ? 'excecao' : 'incluido', motivo: f.problema ?? (atrasado ? `Vencimento ajustado: o dia ${f.contrato.dia_vencimento} ficou perto demais.` : null), extras: { hash: f.hash } }
+        const vencimento = comPrazo(f.vencimento)
+        const atrasado = vencimento !== f.vencimento
+        return { id: novoId('li'), lote_id, cliente_id: f.contrato.cliente_id, contrato_id: f.contrato.id, vencimento, meio: f.contrato.meio_pagamento, linhas: f.linhas, valor_centavos: Math.max(0, f.total), situacao: f.problema ? 'excecao' : 'incluido', motivo: f.problema ?? (atrasado ? `Vencimento ajustado: o dia ${f.contrato.dia_vencimento} ficou perto demais.` : null), extras: { hash: f.hash } }
       })
       for (const c of semContrato) itens.push({ id: novoId('li'), lote_id, cliente_id: c.id, linhas: [], valor_centavos: 0, situacao: 'excecao', motivo: 'Cliente ativo sem contrato de honorários.' })
       const dentro = itens.filter((i) => i.situacao === 'incluido')
@@ -320,6 +328,32 @@ async function resultadoDe(tx: Tx, esc: string, competencia: string): Promise<L>
   if (f?.situacao === 'fechado' && f.retrato) return { ...f.retrato, situacao: 'fechado', fechado_em: f.fechado_em }
   const [r] = await tx`select public.financeiro_resultado(${esc}, ${competencia}) as r`
   return { ...r!.r, situacao: f?.situacao ?? 'aberto' }
+}
+
+/** O Gestor do Financeiro lê o Resultado, mas não a remuneração de cada um nem a distribuição (09, 10.6). */
+const veTudo = (ctx: ContextoExec) => ctx.ator.tipo === 'pessoa' && ctx.ator.perfil.papel === 'administrador'
+const PESSOAL = 'Pessoal'
+/** O nome com que a categoria aparece para quem lê: `null` é distribuição (não aparece), e o que é pago a pessoas vem somado. */
+async function nomeVisivel(tx: Tx, ctx: ContextoExec): Promise<(categoria: string) => string | null> {
+  if (veTudo(ctx)) return (c) => c
+  const ks = new Map((await tx`select nome, grupo, natureza from categoria_gerencial`).map((k) => [k.nome as string, k]))
+  return (c) => {
+    const k = ks.get(c)
+    if (k?.natureza === 'distribuicao' || /DISTRIBUICAO/.test(normalizar(c))) return null
+    return k?.grupo === PESSOAL || /PRO LABORE|SALARIO/.test(normalizar(c)) ? PESSOAL : c
+  }
+}
+async function paraQuemLe(tx: Tx, ctx: ContextoExec, r: L): Promise<L> {
+  if (veTudo(ctx)) return r
+  const nome = await nomeVisivel(tx, ctx)
+  const { gastos_no_custo_hora_centavos: _custo, por_natureza, por_categoria, ...resto } = r
+  const { distribuicao: _dist, ...naturezas } = por_natureza as Record<string, number>
+  const categorias: Record<string, number> = {}
+  for (const [c, v] of Object.entries(por_categoria as Record<string, number>)) {
+    const k = nome(c)
+    if (k) categorias[k] = (categorias[k] ?? 0) + v
+  }
+  return { ...resto, por_natureza: naturezas, por_categoria: categorias, observacao: 'Distribuição e remuneração por pessoa só aparecem para o Administrador.' }
 }
 
 /** Leitura do Timesheet (trilha E7-A): só estas colunas de `custo_hora`. Muda aqui se ela mudar. */

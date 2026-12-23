@@ -14,6 +14,11 @@ const contratoAtivo = (id: string) => {
   if (c.situacao !== 'ativo') recusar('Só contrato ativo recebe aditivo.')
   return c
 }
+/** Encerrado para o futuro ainda cobra até lá: o contrato novo começa quando ele termina. */
+const exigirSemSobreposicao = (cliente_id: string, de: string, exceto?: string) => {
+  const x = banco().lerPor('contrato_honorarios', 'cliente_id', cliente_id).find((c) => c.id !== exceto && c.situacao === 'encerrado' && c.vigente_ate && c.vigente_ate > de)
+  if (x) recusar(`O contrato ${x.numero} ainda vale até ${x.vigente_ate}: o novo começa em ${x.vigente_ate} ou depois.`)
+}
 /** Integrante em ação que pede pessoa: sem cartão próprio aqui, é proposta que uma pessoa registra. */
 const soPessoa = (oque: string) => pessoaAtual() ?? recusar(`${oque} é de uma pessoa: o integrante propõe, quem registra é a equipe.`, 'SO_PESSOA_DECIDE')
 
@@ -47,6 +52,7 @@ export const contratos = {
     autorizado('contrato.criar', e.cliente_id)
     const cliente = exigirLinha('cliente', e.cliente_id, 'o cliente')
     if (banco().lerPor('contrato_honorarios', 'cliente_id', e.cliente_id).some((c) => ['ativo', 'aguardando_assinatura', 'suspenso'].includes(c.situacao))) recusar(`${cliente.nome} já tem contrato: mude por aditivo.`)
+    exigirSemSobreposicao(e.cliente_id, e.vigente_de)
     const n = banco().obter('numerador', 'contrato')
     const ultimo = (n?.ultimo ?? 0) + 1
     const c: Reg = {
@@ -63,6 +69,7 @@ export const contratos = {
     soPessoa('Registrar a assinatura')
     if (c.situacao !== 'aguardando_assinatura') recusar('Este contrato não está esperando assinatura.')
     if (banco().lerPor('contrato_honorarios', 'cliente_id', c.cliente_id).some((x) => x.id !== c.id && x.situacao === 'ativo')) recusar('O cliente já tem um contrato ativo.')
+    exigirSemSobreposicao(c.cliente_id, c.vigente_de, c.id)
     gravar([['contrato_honorarios', { ...c, situacao: 'ativo', extras: { ...(c.extras ?? {}), assinatura_ref: e.assinatura_ref } }]], { nome: 'contrato.ativar', ferramenta: 'contrato.aditar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} registrou a assinatura do contrato ${c.numero}: ativo` })
     return { id: c.id }
   },

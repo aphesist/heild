@@ -130,7 +130,7 @@ describe('banco', () => {
     opcoes.debug = (_: number, q: string, params: unknown[]) => void (/^\s*(select|with|update)\b/i.test(q) && GRANDES.some((t) => new RegExp(`\\b${t}\\b`).test(q)) && vistas.set(q, params))
     const tempos: Record<string, number> = {}
     try {
-      const ctx = { escritorio_id: 'v1' } as never
+      const ctx = { escritorio_id: 'v1', ator: { tipo: 'pessoa', perfil: { usuario_id: 'a', papel: 'administrador' } } } as never
       const chamadas: [string, Record<string, unknown>][] = [
         ['cobranca.listar', { limite: 50 }], ['cobranca.listar', { limite: 50, competencia: '2026-05' }], ['cobranca.listar', { limite: 50, so_vencidas: true }], ['cobranca.listar', { limite: 50, cliente_id: 'k7' }],
         ['cobranca.obter', { cobranca_id: 'c900' }], ['emissao_cobranca.listar_paradas', { limite: 50 }], ['recebimento.listar', { limite: 50 }], ['conta_pagar.listar', { limite: 50 }], ['lancamento.listar', { limite: 50 }],

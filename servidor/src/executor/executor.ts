@@ -203,6 +203,13 @@ async function carregar(tx: Tx, bs: BancoServidor, e: PrecisaCarregar) {
       ? await tx`select * from ${tx(e.tabela)} where id = ${e.id}`
       : await tx`select * from ${tx(e.tabela)} where id = ${e.id} for update`
     bs.carregarLinha(e.tabela, e.id, linha ? (paraJson(linha) as unknown as Registro) : undefined)
+  } else if (e.contagem) {
+    const { igual, em, entre } = e.contagem
+    for (const c of [...Object.keys(igual), em.coluna, entre.coluna]) if (!colunas.get(e.tabela)!.has(c)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Contagem em coluna inexistente: ${c}` })
+    let onde = tx`${tx(em.coluna)} = any(${em.valores}) and ${tx(entre.coluna)} >= ${entre.de} and ${tx(entre.coluna)} < ${entre.ate}`
+    for (const [c, v] of Object.entries(igual)) onde = tx`${onde} and ${tx(c)} = ${v}`
+    const [n] = await tx`select count(*)::int as n from ${tx(e.tabela)} where ${onde}`
+    bs.carregarContagem(e.tabela, e.contagem, n!.n)
   } else if (e.filtro) {
     if (!colunas.get(e.tabela)!.has(e.filtro.coluna)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Filtro em coluna inexistente: ${e.filtro.coluna}` })
     const linhas = await tx`select * from ${tx(e.tabela)} where ${tx(e.filtro.coluna)} = ${e.filtro.valor} order by id limit ${TETO_FILTRO + 1} for update`
@@ -359,6 +366,8 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
               versoes: lido ? versoesLidas(lido, e.registro) : {},
               ...(alcada ? { alcada } : {}),
               ...(e instanceof ErroAlcada ? { executa_como: 'decisor' } : {}),
+              // E7-B: o que a operação quer achar igual na hora de aprovar (ex.: o dia em que os encargos foram calculados).
+              ...('congelado' in e ? { congelado: e.congelado } : {}),
             },
             // Coluna da B2 (o hash do que o cartão executa), fora do tipo do wireframe.
             ...({ argumentos_hash: hashDoComando(p.rotulo, p.comando) } as object),

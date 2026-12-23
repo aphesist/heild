@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "3b47fdb930ad0320",
+  "catalogo_hash": "5a3eaffe7699c766",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -1928,6 +1928,11 @@
             "default": "BRL",
             "type": "string",
             "const": "BRL"
+          },
+          "confirmar_duplicada": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
           }
         },
         "required": [

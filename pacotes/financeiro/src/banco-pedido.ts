@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { autorizar, bancoAtual, contextoAtual, ErroAlcada, ErroPermissao, ErroRegra, ferramentaDoCatalogo, idDoAtor, nomeDoAtor, pedirJob, podeAprovar, registrarEvento, type Alcada } from '@heild/dominio'
-import { agora } from './dinheiro.ts'
+import { agora, hoje, somarMeses } from './dinheiro.ts'
 import { SETOR, type Aprovador } from './regras.ts'
 
 /** O banco de um pedido (executor da B1), visto daqui: síncrono, sem efeito até o fim. */
@@ -13,6 +13,8 @@ interface BancoPedido {
   obter(t: string, id: string): Reg | undefined
   /** Só os filhos de um registro (extensão da E7-B no BancoServidor). */
   lerPor(t: string, coluna: string, valor: string): Reg[]
+  /** Quantas linhas atendem ao filtro, sem carregar nem travar (extensão da E7-B no BancoServidor). */
+  contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre: { coluna: string; de: string; ate: string } }): number
   transacao(f: (tx: { gravar(t: string, l: Reg): void }) => void): void
   decisao?: { cartao_id: string; ferramentas: ReadonlySet<string> } | null
 }
@@ -49,18 +51,43 @@ export const aprovadores = () => aprovadoresDe({ usuarios: banco().ler('usuario'
  * Dinheiro que sai, documento fiscal e o que não volta atrás: sempre por cartão, para qualquer
  * ator. Sem decisão, para aqui e o executor acha quem decide (regra comum de alçada); com decisão,
  * a alçada que vale agora é conferida em quem aprovou.
+ *
+ * `outraPessoa`: o que reduz o que o cliente deve, ou mexe no caixa, não é aprovado por quem pediu.
+ * Se não há outra pessoa com alçada, quem pediu aprova, e o evento guarda a exceção.
  */
-export function exigirCartao(o: { ferramenta: string; papel: 'financeiro' | 'administrador'; resumo: string; cliente_id?: string | null; registro?: { tabela: string; id?: string } }): string {
+export function exigirCartao(o: { ferramenta: string; papel: 'financeiro' | 'administrador'; resumo: string; cliente_id?: string | null; registro?: { tabela: string; id?: string }; outraPessoa?: boolean; congelado?: Fila }): { excecao_segregacao?: string } {
   autorizado(o.ferramenta, o.cliente_id ?? null)
   const alvo = { setor_id: SETOR, cliente_id: o.cliente_id ?? null }
-  const alcada: Alcada = { papel_minimo: o.papel === 'administrador' ? 'administrador' : 'gestor', fora: [] }
+  const papel_minimo = o.papel === 'administrador' ? 'administrador' : 'gestor'
+  const pediu = o.outraPessoa ? quemPediu(o.ferramenta) : null
+  const podem = pediu ? aprovadores().filter((a) => papel_minimo === 'gestor' || a.papel === 'administrador').map((a) => a.id) : []
+  const sozinho = !!pediu && podem.includes(pediu) && podem.length === 1
+  const alcada: Alcada = { papel_minimo, fora: pediu && !sozinho ? [pediu] : [] }
   const dec = banco().decisao
   const a = contextoAtual().ator
   if (dec?.ferramentas.has(o.ferramenta) && a.tipo === 'pessoa') {
     if (!podeAprovar(a.perfil, ferramentaDoCatalogo(o.ferramenta), alvo, alcada)) throw new ErroPermissao(o.ferramenta, 'Sua alçada mudou: este cartão é de outra pessoa.')
-    return dec.cartao_id
+    return sozinho ? { excecao_segregacao: 'Quem pediu aprovou: não há outra pessoa com alçada no escritório.' } : {}
   }
-  throw new ErroAlcada(o.ferramenta, 'Uma pessoa com alçada precisa aprovar.', alvo, { alcada, resumo: o.resumo, registro: o.registro })
+  const e = new ErroAlcada(o.ferramenta, alcada.fora.length ? 'Quem pediu não aprova: outra pessoa com alçada precisa aprovar.' : 'Uma pessoa com alçada precisa aprovar.', alvo, { alcada, resumo: o.resumo, registro: o.registro })
+  throw o.congelado ? Object.assign(e, { congelado: o.congelado }) : e
+}
+/** O cartão que está sendo executado agora, se é o desta ferramenta. */
+function cartaoEmExecucao(ferramenta: string): Reg | undefined {
+  const d = banco().decisao
+  return d?.ferramentas.has(ferramenta) ? banco().obter('cartao_aprovacao', d.cartao_id) : undefined
+}
+/** Quem pediu: a pessoa, ou o dono do integrante que pediu. Na aprovação, quem está no cartão. */
+function quemPediu(ferramenta: string): string | null {
+  const c = cartaoEmExecucao(ferramenta)
+  if (c) return c.usuario_dono_id ?? (c.pedido_por_tipo === 'usuario' ? c.pedido_por_id : null)
+  const a = contextoAtual().ator
+  return a.tipo === 'pessoa' ? a.perfil.usuario_id : a.tipo === 'integrante' ? (a.dono?.usuario_id ?? null) : null
+}
+/** O dia em que a conta do cartão foi feita: aprovar amanhã executa o total que a pessoa viu, não o de amanhã. */
+export const diaDoCalculo = (ferramenta: string): string => {
+  const em = (cartaoEmExecucao(ferramenta)?.argumentos as { congelado?: { calculado_em?: string } } | undefined)?.congelado?.calculado_em
+  return em ?? hoje()
 }
 
 export const quem = () => nomeDoAtor(contextoAtual().ator)
@@ -82,8 +109,15 @@ export function gravar(linhas: [string, Reg][], ev: { nome: string; ferramenta: 
 export function politica(): Reg {
   return banco().ler('politica_financeira').find((p) => !p.arquivado_em) ?? recusar('O escritório ainda não tem política financeira: configure o Financeiro.')
 }
+const mesFechado = (comp: string) => banco().ler('fechamento_financeiro').some((f) => f.competencia === comp && f.situacao === 'fechado')
+/** O mês de hoje, ou o primeiro ainda aberto depois dele. */
+export function primeiroMesAberto(): string {
+  let m = hoje().slice(0, 7)
+  while (mesFechado(m)) m = somarMeses(m, 1)
+  return m
+}
 export function exigirMesAberto(comp: string) {
-  if (banco().ler('fechamento_financeiro').some((f) => f.competencia === comp && f.situacao === 'fechado')) recusar(`A competência ${comp} está fechada. Reabra o mês com motivo.`, 'COMPETENCIA_FECHADA')
+  if (mesFechado(comp)) recusar(`A competência ${comp} está fechada. Reabra o mês com motivo.`, 'COMPETENCIA_FECHADA')
 }
 export const FILAS_FIN = { emitir: 'financeiro.emitir', aviso: 'financeiro.aviso', lote: 'financeiro.lote', nota: 'financeiro.nota', regua: 'financeiro.regua', rotina: 'financeiro.rotina', varrer: 'financeiro.varrer', reguaDiaria: 'financeiro.regua_diaria' } as const
 export const pedir = (fila: string, dados: Record<string, unknown>) => pedirJob({ fila, dados: { escritorio_id: banco().escritorioId, ...dados }, prioridade: 20 })

@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import {
   ferramentasTipadas,
@@ -310,9 +311,12 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     w.removeAllContentTypeParsers()
     w.addContentTypeParser('*', { parseAs: 'string' }, (_req, corpo, pronto) => pronto(null, corpo))
     w.post('/v1/webhooks/cobranca/:endereco', { bodyLimit: TETO_CORPO, logLevel: 'warn', logSerializers: { req: (r) => ({ method: r.method, url: '/v1/webhooks/cobranca/:endereco' }) } }, async (req, rep) => {
-      if (consumir(`webhook:${req.ip}`, LIMITES.webhook)) return rep.code(429).send({ recebido: false })
+      // Cada conexão tem o limite dela: atrás de um proxy o IP é o mesmo para todos os provedores, e um
+      // não pode parar o outro. O teto por IP é dez vezes maior, e segura quem sorteia endereços.
+      const endereco = (req.params as { endereco: string }).endereco
+      if (consumir(`webhook-ip:${req.ip}`, { porMinuto: LIMITES.webhook.porMinuto * 10 }) || consumir(`webhook:${createHash('sha256').update(endereco).digest('hex')}`, LIMITES.webhook)) return rep.code(429).send({ recebido: false })
       if (!b2) return rep.code(503).send({ recebido: false })
-      const r = await receberWebhook({ sql: sql as never, boss: b2.boss }, { endereco: (req.params as { endereco: string }).endereco, cabecalhos: req.headers, corpo: typeof req.body === 'string' ? req.body : '', tipo: req.headers['content-type'] ?? '' })
+      const r = await receberWebhook({ sql: sql as never, boss: b2.boss }, { endereco, cabecalhos: req.headers, corpo: typeof req.body === 'string' ? req.body : '', tipo: req.headers['content-type'] ?? '' })
       return rep.code(r.status).send(r.corpo)
     })
   })

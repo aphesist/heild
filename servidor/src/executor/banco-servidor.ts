@@ -12,12 +12,21 @@ import { adaptadorMemoria, Banco, type Id, type NomeTabela, type PedidoJob, type
  *   numa transação só, com o evento na cadeia.
  */
 
+export interface Contagem {
+  igual: Record<string, string>
+  em: { coluna: string; valores: string[] }
+  /** `de` entra, `ate` não. */
+  entre: { coluna: string; de: string; ate: string }
+}
+
 export class PrecisaCarregar extends Error {
   constructor(
     readonly tabela: NomeTabela,
     readonly id?: Id,
     /** Só as linhas com `coluna = valor` (E7-B): os filhos de um registro, sem carregar a tabela inteira. */
     readonly filtro?: { coluna: string; valor: string },
+    /** Só o número de linhas (E7-B): contar não carrega nem trava ninguém. */
+    readonly contagem?: Contagem,
   ) {
     super(`precisa carregar ${tabela}${id ? `/${id}` : ''}${filtro ? `[${filtro.coluna}]` : ''}`)
   }
@@ -92,6 +101,17 @@ export class BancoServidor extends Banco {
     const camada = this.camada.get(tabela)
     const vistas = new Map<Id, Registro | null>([...(this.base.get(tabela) ?? new Map<Id, Registro>()), ...(camada ?? new Map<Id, Registro | null>())])
     return [...vistas.values()].filter((l): l is Registro => !!l && (l as unknown as Record<string, unknown>)[coluna] === valor)
+  }
+
+  private readonly contagens = new Map<string, number>()
+  carregarContagem(tabela: NomeTabela, c: Contagem, n: number) {
+    this.contagens.set(`${tabela}|${JSON.stringify(c)}`, n)
+  }
+  /** Quantas linhas gravadas atendem ao filtro (E7-B: pendências do mês). Não vê o que a própria operação escreveu. */
+  contar(tabela: NomeTabela, c: Contagem): number {
+    const n = this.contagens.get(`${tabela}|${JSON.stringify(c)}`)
+    if (n === undefined) throw new PrecisaCarregar(tabela, undefined, undefined, c)
+    return n
   }
 
   /** A linha como estava antes da operação (para saber se é inserção ou atualização). */

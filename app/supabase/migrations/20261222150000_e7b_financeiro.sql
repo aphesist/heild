@@ -21,15 +21,21 @@ alter table public.cobranca
   add column moeda text not null default 'BRL' check (moeda = 'BRL'),
   add column contrato_id text,
   add column valor_pago numeric(14,2) not null default 0 check (valor_pago >= 0),
-  add column solicitada_por text;
+  add column solicitada_por text,
+  -- A cobrança que ficou no lugar desta (substituição ou acordo): quem se cobra é ela, e pagamento desta segue para ela.
+  add column sucessora_id text;
 
 alter table public.parcela
   add column valor_pago numeric(14,2) not null default 0 check (valor_pago >= 0);
 
 alter table public.recebimento
   add column moeda text not null default 'BRL' check (moeda = 'BRL'),
-  -- O id do crédito na fonte (pagamento do provedor, endToEndId do Pix): o mesmo dinheiro nunca entra duas vezes.
+  -- O id do crédito na fonte, com o provedor na frente: o mesmo dinheiro nunca entra duas vezes.
   add column id_externo text,
+  -- Os ids como a fonte escreve (do pagamento no provedor e o endToEndId do Pix): são eles que aparecem no extrato.
+  add column id_fonte text,
+  add column e2e_id text,
+  add column cliente_id text,
   add column conexao_id text,
   add column emissao_id text,
   add column lancamento_id text,
@@ -56,6 +62,8 @@ alter table public.conta_pagar
   add column primeiro_aprovador_id text,
   add column aprovado_em timestamptz,
   add column hash_duplicidade text,
+  -- Mesmo fornecedor e vencimento: as contas do grupo somam para a alçada (dividir a conta não a reduz).
+  add column grupo_alcada text,
   add column pago_em date,
   add column lancamento_id text,
   add constraint conta_pagar_dois_aprovadores check (primeiro_aprovador_id is null or aprovador_id is null or primeiro_aprovador_id <> aprovador_id);
@@ -300,11 +308,12 @@ language sql stable set search_path = public as $$
     select coalesce(l->>'tipo', 'item') as tipo, coalesce(l->>'servico', '') as servico, round((l->>'valor')::numeric * 100) as c
     from cobranca b cross join lateral jsonb_array_elements(b.linhas) l
     where b.escritorio_id = esc and b.competencia = comp and b.situacao not in ('rascunho','aguardando_aprovacao','cancelada','substituida')
+  -- O saldo renegociado já é receita da cobrança de origem: na cobrança do acordo só contam encargos e desconto.
   ), receita as (
     select case servico when 'contabil' then 'contabil' when 'fiscal' then 'fiscal' when 'dp' then 'dp' when 'societario' then 'societario'
              when 'consultoria' then 'consultor' when 'atendimento' then 'gestao_atendimento' when 'bpo_financeiro' then 'bpo_financeiro'
              when 'emissao_nfse' then 'notas' else 'sem_setor' end as setor, sum(c) as c
-    from linhas where tipo <> 'reembolso' group by 1
+    from linhas where tipo not in ('reembolso','acordo') group by 1
   ), gastos as (
     select categoria, centro_custo_id, round(valor * 100) as c from conta_pagar
     where escritorio_id = esc and competencia = comp and titular_tipo = 'escritorio' and situacao not in ('cancelada','contestada')
@@ -319,12 +328,15 @@ language sql stable set search_path = public as $$
     from gastos g left join lateral (select natureza, entra_no_custo_hora from categoria_gerencial k where k.escritorio_id = esc and k.nome = g.categoria order by k.id limit 1) k on true
   ), natureza as (select natureza, sum(c) as c from classificados group by 1),
   caixa as (
-    select coalesce(sum(round((valor - excedente) * 100)) filter (where competencia_caixa = comp and situacao in ('confirmado','estornado') and cobranca_id is not null), 0) as recebido,
-           coalesce(sum(round(tarifa * 100)) filter (where competencia_caixa = comp and situacao = 'confirmado'), 0) as tarifas
-    from recebimento where escritorio_id = esc and competencia_caixa = comp
+    -- Caixa é o que entrou, na data em que entrou, ligado a uma cobrança ou não. Ligar depois muda o
+    -- contas a receber, nunca o caixa. O pagamento só informado não entrou.
+    select coalesce(sum(round(valor * 100)), 0) as recebido,
+           coalesce(sum(round(valor * 100)) filter (where situacao = 'nao_localizado'), 0) as nao_identificado,
+           coalesce(sum(round(tarifa * 100)) filter (where situacao <> 'estornado'), 0) as tarifas
+    from recebimento where escritorio_id = esc and competencia_caixa = comp and situacao in ('confirmado','estornado','nao_localizado') and arquivado_em is null
   ), estornos as (
-    select coalesce(sum(round((valor - excedente) * 100)), 0) as c from recebimento
-    where escritorio_id = esc and situacao = 'estornado' and cobranca_id is not null
+    select coalesce(sum(round(valor * 100)), 0) as c from recebimento
+    where escritorio_id = esc and situacao = 'estornado'
       and estornado_em >= (comp || '-01')::date and estornado_em < (comp || '-01')::date + interval '1 month'
   )
   select jsonb_build_object(
@@ -336,6 +348,7 @@ language sql stable set search_path = public as $$
     'por_categoria', coalesce((select jsonb_object_agg(categoria, c) from (select categoria, sum(c) as c from classificados group by 1) x), '{}'::jsonb),
     'gastos_no_custo_hora_centavos', coalesce((select sum(c) from classificados where no_custo_hora), 0),
     'recebido_centavos', (select recebido from caixa) - (select c from estornos),
+    'nao_identificado_centavos', (select nao_identificado from caixa),
     'estornado_centavos', (select c from estornos),
     'tarifas_centavos', (select tarifas from caixa),
     'resultado_centavos', coalesce((select sum(c) from receita), 0) - coalesce((select sum(c) from natureza where natureza not in ('receita','distribuicao')), 0)
@@ -420,6 +433,9 @@ begin
     new.competencia_caixa := coalesce(new.competencia_caixa, to_char(new.pago_em, 'YYYY-MM'));
     return new;
   end if;
+  if new.cobranca_id is not null then
+    new.cliente_id := (select c.cliente_id from public.cobranca c where c.escritorio_id = new.escritorio_id and c.id = new.cobranca_id);
+  end if;
   if tg_op = 'UPDATE' then
     if new.valor <> old.valor or (new.id_externo is distinct from old.id_externo and old.id_externo is not null) then
       raise exception 'O valor de um recebimento não muda: estorne e registre de novo.' using errcode = '42501';
@@ -495,6 +511,8 @@ create index cobranca_por_competencia on public.cobranca (escritorio_id, compete
 create index cobranca_recentes on public.cobranca (escritorio_id, criado_em desc, id desc);
 create unique index recebimento_externo_unico on public.recebimento (escritorio_id, id_externo) where id_externo is not null;
 create index recebimento_por_cobranca on public.recebimento (escritorio_id, cobranca_id);
+create index recebimento_por_cliente on public.recebimento (escritorio_id, cliente_id) where cliente_id is not null;
+create index recebimento_sem_extrato on public.recebimento (escritorio_id, pago_em) where lancamento_id is null;
 create index recebimento_por_caixa on public.recebimento (escritorio_id, competencia_caixa);
 create index recebimento_estornado on public.recebimento (escritorio_id, estornado_em) where estornado_em is not null;
 create index recebimento_recentes on public.recebimento (escritorio_id, criado_em desc, id desc);
@@ -506,6 +524,7 @@ create index lancamento_por_data on public.lancamento (escritorio_id, data);
 create index lancamento_recentes on public.lancamento (escritorio_id, criado_em desc, id desc);
 create index conta_pagar_por_competencia on public.conta_pagar (escritorio_id, competencia);
 create index conta_pagar_duplicada on public.conta_pagar (escritorio_id, hash_duplicidade) where hash_duplicidade is not null;
+create index conta_pagar_grupo on public.conta_pagar (escritorio_id, grupo_alcada) where grupo_alcada is not null;
 create index conta_pagar_recentes on public.conta_pagar (escritorio_id, criado_em desc, id desc);
 create index contrato_honorarios_recentes on public.contrato_honorarios (escritorio_id, criado_em desc, id desc);
 create index servico_avulso_por_cliente on public.servico_avulso (escritorio_id, cliente_id, situacao);

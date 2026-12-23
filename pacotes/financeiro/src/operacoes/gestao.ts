@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { agora, deReais, dia, emReais, hoje, paraReais, somarMeses } from '../dinheiro.ts'
+import { agora, comPrazo, dataCurta, deReais, dia, emReais, hoje, paraReais, somarMeses } from '../dinheiro.ts'
 import { autorizado, banco, exigirCartao, exigirLinha, exigirMesAberto, FILAS_FIN, gravar, novoId, pedir, pessoaAtual, politica, quem, quemId, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
+import { emDemonstracao } from '../regras.ts'
 import { provedores } from '../provedores/index.ts'
 import { encerrarNota, notasDaCobranca } from './cobranca.ts'
 
@@ -17,16 +18,20 @@ export const gestao = {
     const l = exigirLinha('lote_faturamento', e.lote_id, 'o lote')
     if (l.situacao !== 'preparado') recusar('Este lote já foi aprovado.', 'JA_DECIDIDO')
     exigirMesAberto(l.competencia)
-    if (!banco().lerPor('lote_item', 'lote_id', l.id).some((i) => i.situacao === 'incluido')) recusar('O lote não tem cliente para faturar: prepare de novo.')
+    const itens = banco().lerPor('lote_item', 'lote_id', l.id).filter((i) => i.situacao === 'incluido')
+    if (!itens.length) recusar('O lote não tem cliente para faturar: prepare de novo.')
     exigirCartao({ ferramenta: 'aprovacao.decidir_lote', papel: 'financeiro', registro: { tabela: 'lote_faturamento', id: l.id }, resumo: `Faturamento de ${l.competencia}: ${l.quantidade} cobranças, ${emReais(deReais(l.total))}, com as NFS-e. ${(l.excecoes as unknown[]).length} exceções ficam de fora` })
     pedir(FILAS_FIN.lote, { lote_id: l.id })
-    gravar([['lote_faturamento', { ...l, situacao: 'aprovado', cartao_id: banco().decisao?.cartao_id ?? null, extras: { ...(l.extras ?? {}), aprovado_por: quem(), aprovado_por_id: quemId() } }]], { nome: 'faturamento.aprovar_lote', ferramenta: 'aprovacao.decidir_lote', ref: l.id, texto: `${quem()} aprovou o faturamento de ${l.competencia}: ${l.quantidade} cobranças, ${emReais(deReais(l.total))}`, dados: { quantidade: l.quantidade, total_centavos: deReais(l.total) } })
+    // Aprovado dias depois de preparado: nenhum boleto sai vencido, nem em cima da hora.
+    const adiados = itens.filter((i) => comPrazo(dia(i.vencimento)) !== dia(i.vencimento)).map((i) => ['lote_item', { ...i, vencimento: comPrazo(dia(i.vencimento)), motivo: `Vencimento ajustado na aprovação: era ${dataCurta(dia(i.vencimento))}.` }] as [string, Reg])
+    gravar([...adiados, ['lote_faturamento', { ...l, situacao: 'aprovado', cartao_id: banco().decisao?.cartao_id ?? null, extras: { ...(l.extras ?? {}), aprovado_por: quem(), aprovado_por_id: quemId() } }]], { nome: 'faturamento.aprovar_lote', ferramenta: 'aprovacao.decidir_lote', ref: l.id, texto: `${quem()} aprovou o faturamento de ${l.competencia}: ${l.quantidade} cobranças, ${emReais(deReais(l.total))}`, dados: { quantidade: l.quantidade, total_centavos: deReais(l.total), vencimentos_ajustados: adiados.length } })
     return { id: l.id }
   },
 
   emitirNota(e: E<'nfse.escritorio.emitir'>) {
     const c = exigirLinha('cobranca', e.cobranca_id, 'a cobrança')
     if (!['emitida', 'paga_parcial', 'paga', 'em_acordo'].includes(c.situacao)) recusar('Só se emite nota de cobrança emitida.')
+    if (c.origem === 'acordo') recusar('A nota é dos serviços: emita a da cobrança que deu origem ao acordo.')
     const notas = banco().lerPor('nota_servico_escritorio', 'cobranca_id', c.id)
     if (notas.some((n) => n.situacao === 'emitida' || (n.situacao === 'rascunho' && n.emissao && n.emissao !== 'rejeitada'))) recusar('Esta cobrança já tem nota emitida ou na fila.', 'JA_DECIDIDO')
     exigirMesAberto(c.competencia)
@@ -57,12 +62,13 @@ export const gestao = {
     if (f?.situacao === 'fechado') recusar('Este mês já está fechado.', 'JA_DECIDIDO')
     const antes = fs.find((x) => x.competencia < e.competencia && x.situacao !== 'fechado')
     if (antes) recusar(`Feche ${antes.competencia} antes: os meses fecham em ordem.`)
-    const soltos = ['nao_conciliado', 'sugerido'].flatMap((s) => banco().lerPor('lancamento', 'situacao', s)).filter((l) => l.titular_tipo === 'escritorio' && dia(l.data).slice(0, 7) === e.competencia)
-    if (soltos.length && !e.aceitar_pendencias) recusar(`Há ${soltos.length} lançamentos sem conciliar em ${e.competencia}. Concilie, ou feche aceitando as pendências com um motivo.`)
-    exigirCartao({ ferramenta: 'fechamento.fechar', papel: 'administrador', ...(f ? { registro: { tabela: 'fechamento_financeiro', id: f.id } } : {}), resumo: `Fechar ${e.competencia}: nada mais muda no mês${soltos.length ? `. Ficam ${soltos.length} lançamentos sem conciliar: ${e.aceitar_pendencias}` : ''}` })
+    // Contado no banco: o mês pode ter milhares de movimentos, e o extrato do BPO não entra nem é travado.
+    const soltos = banco().contar('lancamento', { igual: { titular_tipo: 'escritorio' }, em: { coluna: 'situacao', valores: ['nao_conciliado', 'sugerido'] }, entre: { coluna: 'data', de: `${e.competencia}-01`, ate: `${somarMeses(e.competencia, 1)}-01` } })
+    if (soltos && !e.aceitar_pendencias) recusar(`Há ${soltos} lançamentos sem conciliar em ${e.competencia}. Concilie, ou feche aceitando as pendências com um motivo.`)
+    exigirCartao({ ferramenta: 'fechamento.fechar', papel: 'administrador', ...(f ? { registro: { tabela: 'fechamento_financeiro', id: f.id } } : {}), resumo: `Fechar ${e.competencia}: nada mais muda no mês${soltos ? `. Ficam ${soltos} lançamentos sem conciliar: ${e.aceitar_pendencias}` : ''}` })
     const linha: Reg = { ...(f ?? { id: novoId('ff'), competencia: e.competencia }), situacao: 'fechado', fechado_por: quem(), fechado_por_id: quemId(), fechado_em: agora().toISOString() }
     const seguinte = somarMeses(e.competencia, 1)
-    gravar([['fechamento_financeiro', linha], ...(fs.some((x) => x.competencia === seguinte) ? [] : [['fechamento_financeiro', { id: novoId('ff'), competencia: seguinte, situacao: 'aberto' }] as [string, Reg]])], { nome: 'fechamento.fechar', ferramenta: 'fechamento.fechar', ref: linha.id, texto: `${quem()} fechou ${e.competencia}`, dados: { pendencias: soltos.length, ...(e.aceitar_pendencias ? { motivo: e.aceitar_pendencias } : {}) } })
+    gravar([['fechamento_financeiro', linha], ...(fs.some((x) => x.competencia === seguinte) ? [] : [['fechamento_financeiro', { id: novoId('ff'), competencia: seguinte, situacao: 'aberto' }] as [string, Reg]])], { nome: 'fechamento.fechar', ferramenta: 'fechamento.fechar', ref: linha.id, texto: `${quem()} fechou ${e.competencia}`, dados: { pendencias: soltos, ...(e.aceitar_pendencias ? { motivo: e.aceitar_pendencias } : {}) } })
     return { id: linha.id }
   },
 
@@ -102,6 +108,7 @@ export const gestao = {
     const hash = e.webhook_segredo_hash ?? antes?.webhook_segredo_hash ?? null
     if (e.situacao === 'ativa') {
       if (e.ambiente === 'producao' && !p.conferido) recusar(`O adaptador do ${p.conector.nome} ainda não foi conferido por inteiro (roteiro do ensaio em BE-E7B.md): não ativa em produção.`)
+      if (e.ambiente === 'teste' && !emDemonstracao()) recusar('Conexão de teste não atende cobrança de verdade: aqui só ativa conexão de produção.')
       if (!e.conexao_ref && !antes?.conexao_ref) recusar('Falta a credencial no cofre: conecte antes de ativar.')
       if (p.cabecalho_segredo && !hash) recusar(`O ${p.conector.nome} assina o aviso com um segredo: informe o hash dele antes de ativar.`)
       const outra = banco().ler('conexao_cobranca').find((c) => c.situacao === 'ativa' && c.id !== antes?.id)
