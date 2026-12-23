@@ -765,3 +765,10 @@ Regras fixadas pela coordenação depois de três revisões independentes do Fin
 - **13º honorário.** O padrão de todo contrato continua integral; o proporcional por avos, para quem entrou no meio do ano, é opção do contrato, e na renovação a contagem parte do primeiro contrato do cliente. A escolha do padrão fica com o Enzo.
 - **Fracionamento de contas a pagar.** A soma para a alçada considera 15 dias e o mesmo fornecedor pela raiz do CNPJ ou pelo nome.
 
+## Adendo: crédito do cliente e a régua de cobrança (23/12/2026, mais tarde)
+
+Regra fixada pela coordenação a partir de um limite apontado na construção do Financeiro no servidor; segue como proposta até a confirmação do Enzo. Completa o adendo do mesmo dia sobre pagamento em dobro.
+
+- **Quem tem crédito no escritório não recebe cobrança sozinha.** Enquanto o cliente tiver crédito em aberto (pagou a mais, pagou em dobro, sobrou de um abatimento), a régua das outras cobranças dele espera: nenhum lembrete, aviso formal ou segunda via sai sem uma pessoa ter decidido.
+- **A gestão é avisada** para abater o crédito na cobrança em aberto ou devolver. Decidido isso, a régua volta a andar do ponto em que parou.
+
