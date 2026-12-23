@@ -1,20 +1,23 @@
 import { PaperclipIcon } from '@phosphor-icons/react'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { usePode } from '@/components/kit'
+import { Aviso, usePode } from '@/components/kit'
 import { Segmentado } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import { registrar } from '@/nucleo/repositorios'
 import { anexoDoEnvio, categoriasEnvio, exemploEnvio, modoDe, rotuloModoEnvio, textoDoEnvio, useEnvio, type CategoriaEnvio, type ModoEnvio } from './envio'
+import { usePilotos } from './pilotos'
+
+const SEM_PILOTOS = 'Escolha antes os clientes-piloto.'
 
 const explica: Record<ModoEnvio, string> = {
   cartao: 'o integrante prepara e uma pessoa aprova',
-  automatico: 'sai sozinha quando acontece',
+  automatico: 'sai sozinha para os clientes-piloto; para os outros, vai no cartão',
   desligado: 'não vai mensagem ao cliente',
 }
 
 /** Uma categoria de mensagem e o modo de envio dela, com o texto que o cliente recebe. */
-export function LinhaCategoriaEnvio({ categoria: c, modo, onMudar, desabilitado, className }: { categoria: CategoriaEnvio; modo: ModoEnvio; onMudar: (m: ModoEnvio) => void; desabilitado?: boolean; className?: string }) {
+export function LinhaCategoriaEnvio({ categoria: c, modo, onMudar, desabilitado, semPilotos, className }: { categoria: CategoriaEnvio; modo: ModoEnvio; onMudar: (m: ModoEnvio) => void; desabilitado?: boolean; /** Sem a lista de clientes-piloto, o automático não pode ser escolhido. */ semPilotos?: boolean; className?: string }) {
   const args = { ...exemploEnvio, categoria: c.id }
   const anexo = anexoDoEnvio(args)
   return (
@@ -32,7 +35,7 @@ export function LinhaCategoriaEnvio({ categoria: c, modo, onMudar, desabilitado,
         </p>
       </div>
       <div className={cn('flex min-w-0 flex-col gap-1', desabilitado && 'pointer-events-none opacity-60')} aria-disabled={desabilitado || undefined} inert={desabilitado || undefined}>
-        <Segmentado rotulo={`Envio de ${c.nome}`} valor={modo} onMudar={onMudar} opcoes={(Object.keys(rotuloModoEnvio) as ModoEnvio[]).map((m) => ({ valor: m, rotulo: rotuloModoEnvio[m] }))} />
+        <Segmentado rotulo={`Envio de ${c.nome}`} valor={modo} onMudar={onMudar} opcoes={(Object.keys(rotuloModoEnvio) as ModoEnvio[]).map((m) => ({ valor: m, rotulo: rotuloModoEnvio[m], impedida: m === 'automatico' && semPilotos ? SEM_PILOTOS : undefined }))} />
         <span className="text-muted-foreground px-1 text-xs">{explica[modo]}</span>
       </div>
     </div>
@@ -46,17 +49,19 @@ export function LinhaCategoriaEnvio({ categoria: c, modo, onMudar, desabilitado,
 export function EnvioPorCategoria() {
   const [cfg, setCfg] = useEnvio()
   const pode = usePode('integrante.configurar')
+  const pilotos = usePilotos()
   const loja = useLoja()
   const { usuario } = useSessao()
   const mudar = (c: CategoriaEnvio, m: ModoEnvio) => {
     const antes = modoDe(cfg, c.id)
-    if (antes === m) return
+    if (antes === m || (m === 'automatico' && !pilotos.definida)) return
     setCfg((x) => ({ ...x, [c.id]: m }))
     registrar(`${usuario.nome} mudou o envio de “${c.nome}” de ${rotuloModoEnvio[antes].toLowerCase()} para ${rotuloModoEnvio[m].toLowerCase()}`, 'integrante.configurar', { setor_id: c.setor })
-    loja.toastDesfazer(`${c.nome}: ${explica[m]}`, () => setCfg((x) => ({ ...x, [c.id]: antes })))
+    loja.toastDesfazer(`${c.nome}: ${m === 'automatico' ? 'sai sozinha para os clientes-piloto' : explica[m]}`, () => setCfg((x) => ({ ...x, [c.id]: antes })))
   }
   return (
     <div className="flex flex-col gap-4">
+      {!pilotos.definida && <Aviso tom="neutro">O automático só pode ser ligado depois que o escritório escolher os clientes-piloto, e vale só para eles.</Aviso>}
       {(['aviso', 'resposta'] as const).map((g) => (
         <section key={g} aria-label={g === 'aviso' ? 'Avisos do escritório' : 'Respostas a perguntas do cliente'}>
           <h4 className="text-muted-foreground text-xs">{g === 'aviso' ? 'O escritório avisa' : 'O cliente pergunta e a resposta já está no sistema'}</h4>
@@ -65,7 +70,7 @@ export function EnvioPorCategoria() {
               .filter((c) => c.grupo === g)
               .map((c) => (
                 <li key={c.id}>
-                  <LinhaCategoriaEnvio categoria={c} modo={modoDe(cfg, c.id)} desabilitado={!pode} onMudar={(m) => mudar(c, m)} />
+                  <LinhaCategoriaEnvio categoria={c} modo={modoDe(cfg, c.id)} desabilitado={!pode} semPilotos={!pilotos.definida} onMudar={(m) => mudar(c, m)} />
                 </li>
               ))}
           </ul>

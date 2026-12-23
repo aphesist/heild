@@ -495,9 +495,8 @@ export function prepararEnvio(loja: Loja, p: PedidoEnvio): { modo: 'cartao' | 'a
     registrar(`${cat.nome}: envio desligado, nada foi ao cliente ${cliente?.nome ?? ''}`.trim(), 'mensagem.enviar_modelo', { cliente_id: p.clienteId, setor_id: cat.setor })
     return { modo }
   }
-  // Com os clientes-piloto ligados, o automático vale só para eles; os outros seguem no cartão (D-31).
-  const pilotos = guardado<{ ligado: boolean }>('s09:int:pilotos', { ligado: true })
-  if (modo === 'automatico' && pilotos.ligado && !lerCfg().pilotos.includes(p.clienteId)) modo = 'cartao'
+  // O automático vale só para os clientes-piloto; os outros seguem no cartão (D-31).
+  if (modo === 'automatico' && !lerCfg().pilotos.includes(p.clienteId)) modo = 'cartao'
 
   const conversa = (p.conversaId && lerConversa(p.conversaId)) || conversaDoSetor(loja, p.clienteId, cat.setor)
   const venc = hojeCrm()

@@ -329,6 +329,33 @@ const blocos = {
     await espera(300)
     await demo('Guia emitida: avisar o cliente', false)
     ok(await visivel(p.getByText(/está desligado: nada foi ao cliente/)), 'desligado: nada vai ao cliente')
+
+    // Clientes-piloto (D-31): o automático só existe com a lista, e vale só para quem está nela.
+    const pilotos = p.locator('[data-lista-pilotos] button')
+    const escolher = async (nome) => (await pilotos.filter({ hasText: nome }).first().click(), espera(250))
+    const marcados = async () => p.locator('[data-lista-pilotos] button[aria-pressed="true"]').allInnerTexts()
+    const auto = linha.getByRole('radio', { name: 'Automático' })
+    await auto.click()
+    await espera(300)
+    ok((await linha.getAttribute('data-modo')) === 'automatico' && (await marcados()).length === 2, 'com clientes-piloto na lista, o automático pode ser ligado')
+    const [primeiro, segundo] = await marcados()
+    await escolher(primeiro)
+    // O aviso de guia emitida da demonstração é para o c1 (o primeiro da lista).
+    await demo('Guia emitida: avisar o cliente')
+    await espera(600)
+    ok((await p.locator('[data-cartao-envio]').count()) === 2, 'cliente fora da lista: mesmo no automático, a mensagem vai no cartão')
+    await p.goto(base + '#/crm/numeros')
+    await espera(900)
+    await escolher(segundo)
+    ok((await linha.getAttribute('data-modo')) === 'cartao' && (await visivel(p.getByText(/no automático voltou ao cartão/))), 'lista vazia: a categoria volta ao cartão, e a tela avisa')
+    ok((await auto.getAttribute('aria-disabled')) === 'true' && /clientes-piloto/.test((await auto.getAttribute('title')) ?? '') && (await visivel(p.getByText(/só pode ser ligado depois que o escritório escolher os clientes-piloto/))), 'sem a lista, o automático aparece desabilitado, com o motivo')
+    await linha.scrollIntoViewIfNeeded()
+    await shot('42-sem-pilotos')
+    await auto.click({ force: true })
+    await espera(250)
+    ok((await linha.getAttribute('data-modo')) === 'cartao', 'sem a lista, tocar em Automático não muda nada')
+    await escolher(primeiro)
+    ok((await auto.getAttribute('aria-disabled')) !== 'true' && (await linha.getAttribute('data-modo')) === 'cartao', 'escolher um cliente libera o automático, sem religar nada sozinho')
   },
 
   async sugestao({ p, ok, espera, shot, visivel }) {

@@ -10,7 +10,7 @@ import { Campo, CampoTexto, GavetaFormulario, Interruptor } from '@/components/u
 import { cn } from '@/lib/utils'
 import { registrar } from '@/nucleo/repositorios'
 import { EnvioPorCategoria } from '../crm/numero-unico/EnvioPorCategoria'
-import { useCfgAtendimento } from '../crm/s05/config'
+import { usePilotos } from '../crm/numero-unico/pilotos'
 import { reais } from './comum-s09'
 
 /**
@@ -24,12 +24,10 @@ export function LiberacaoAtendimento() {
   const loja = useLoja()
   const { usuario } = useSessao()
   const pode = usePode('integrante.configurar')
-  // A lista de clientes é a mesma de CRM › Números (`cfg.pilotos`); aqui mora o interruptor.
-  const [cfgAtend, setCfgAtend] = useCfgAtendimento()
-  const [pilotos, setPilotos] = usePersistente<{ ligado: boolean; clientes: string[] }>('s09:int:pilotos', { ligado: true, clientes: [] })
+  // A lista é a mesma de CRM › Números.
+  const pilotos = usePilotos()
   const [simulacao, setSimulacao] = usePersistente<boolean>('s09:int:simulacao', false)
   const [editandoPilotos, setEditandoPilotos] = useState(false)
-  const nomes = cfgAtend.pilotos.map((id) => loja.clientes.find((c) => c.id === id)?.nome).filter(Boolean)
 
   return (
     <>
@@ -42,7 +40,7 @@ export function LiberacaoAtendimento() {
       <div className="grid gap-4 md:grid-cols-2">
         <Caixa>
           <TituloBloco
-            descricao="No começo, a mensagem que sai sozinha vai só a eles (D-31). Para os outros, uma pessoa aprova no cartão. A triagem do número compartilhado atende todos."
+            descricao="A mensagem que sai sozinha vai só a eles (D-31). Para os outros, uma pessoa aprova no cartão. A triagem do número compartilhado atende todos."
             acao={
               pode && (
                 <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setEditandoPilotos(true)}>
@@ -53,7 +51,9 @@ export function LiberacaoAtendimento() {
           >
             Clientes-piloto
           </TituloBloco>
-          <Interruptor ligado={pilotos.ligado} desabilitado={!pode} onMudar={(v) => setPilotos({ ...pilotos, ligado: v })} rotulo="Só com os clientes-piloto" detalhe={pilotos.ligado ? (nomes.length ? nomes.join(', ') : 'nenhum escolhido: nada sai sozinho') : 'desligado: o automático vale para todos os clientes'} />
+          <p className="text-sm break-words" data-pilotos>
+            {pilotos.definida ? pilotos.nomes.join(', ') : 'Nenhum escolhido: o envio automático não pode ser ligado.'}
+          </p>
         </Caixa>
         <Caixa>
           <TituloBloco descricao="Para treinar a equipe: os integrantes respondem e preparam, mas nada é gravado nem enviado (D-30).">Modo simulação</TituloBloco>
@@ -75,12 +75,12 @@ export function LiberacaoAtendimento() {
         <EnvioPorCategoria />
       </Caixa>
       {editandoPilotos && (
-        <GavetaFormulario aberta onFechar={() => setEditandoPilotos(false)} titulo="Clientes-piloto" descricao="Escolha os clientes com quem a IA pode falar no começo." acao="Salvar" onAcao={() => setEditandoPilotos(false)}>
+        <GavetaFormulario aberta onFechar={() => setEditandoPilotos(false)} titulo="Clientes-piloto" descricao="Os clientes que podem receber mensagem automática. Para os outros, uma pessoa aprova no cartão." acao="Salvar" onAcao={() => setEditandoPilotos(false)}>
           <div className="flex flex-wrap gap-1.5">
             {loja.clientes.map((c) => {
-              const on = cfgAtend.pilotos.includes(c.id)
+              const on = pilotos.ids.includes(c.id)
               return (
-                <button key={c.id} type="button" aria-pressed={on} onClick={() => setCfgAtend((x) => ({ ...x, pilotos: on ? x.pilotos.filter((k) => k !== c.id) : [...x.pilotos, c.id] }))} className={cn('cursor-pointer rounded-full border px-3 py-1 text-xs', on ? 'border-foreground/30 bg-raised font-medium' : 'text-muted-foreground')}>
+                <button key={c.id} type="button" aria-pressed={on} onClick={() => pilotos.alternar(c.id)} className={cn('cursor-pointer rounded-full border px-3 py-1 text-xs', on ? 'border-foreground/30 bg-raised font-medium' : 'text-muted-foreground')}>
                   {c.nome}
                 </button>
               )

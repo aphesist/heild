@@ -1510,3 +1510,12 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum; em produção, o momento é o do servidor, no fuso do escritório.
 - **Arquivos compartilhados:** `ambiente/lab-s05.tsx`.
 - **Situação:** pedido da coordenação.
+
+#### 2026-12-23 · WF-CRM · O envio automático depende da lista de clientes-piloto
+
+- **Decisão:** uma categoria só vai para o automático depois que o escritório escolhe os clientes-piloto, e vale só para eles. Sem a lista, a opção aparece desabilitada com o motivo. Sai o interruptor "Só com os clientes-piloto" de Configurações › Integrantes, que, desligado, liberava o automático para todos. Se a lista ficar vazia, as categorias no automático voltam ao cartão; escolher clientes depois não religa nada sozinho.
+- **Por quê:** regra passada pela coordenação; nada sai sozinho para quem o escritório não escolheu.
+- **Telas e ações:** CRM › Números › Respostas do integrante; Configurações › Integrantes.
+- **Impacto no plano:** A.11 e D-31. No A.7, a triagem passa a se chamar `atendimento.conversa.triar_e_repassar`, o nome da B3.
+- **Arquivos compartilhados:** `components/ui/formulario.tsx` (`Segmentado`: motivo opcional por opção), `telas/config/integrantes-s09.tsx`.
+- **Situação:** aceita inteira pela coordenação em 23/12/2026; o servidor (BE-E6) segue a mesma regra.

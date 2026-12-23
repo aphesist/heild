@@ -1,6 +1,6 @@
 import { ArrowsClockwiseIcon, CheckCircleIcon, EnvelopeSimpleIcon, LockSimpleIcon, PlugsConnectedIcon, ProhibitIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { useLoja, usePersistente } from '@/ambiente/loja'
+import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { SeloDemonstracao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
@@ -13,6 +13,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { useNumeros, type CanalNumero } from '../numero-unico/canais'
 import { saudeDoCanal, setoresResumidos } from '../numero-unico/CartaoNumero'
 import { EnvioPorCategoria } from '../numero-unico/EnvioPorCategoria'
+import { usePilotos } from '../numero-unico/pilotos'
 import { assinar, useBloqueados, useCaixasEmail, useCfgAtendimento, useProvedores } from './config'
 import { agoraCrm, hojeCrm } from '../numero-unico/relogio'
 
@@ -70,8 +71,7 @@ export function AtendimentoAutomatico() {
   const loja = useLoja()
   const { usuario } = useSessao()
   const admin = usuario.papel === 'administrador'
-  // O interruptor mora em Configurações › Integrantes; a lista de clientes é uma só.
-  const [pilotos] = usePersistente<{ ligado: boolean; clientes: string[] }>('s09:int:pilotos', { ligado: true, clientes: [] })
+  const pilotos = usePilotos()
   return (
     <div className="flex flex-col gap-5">
       <CabecalhoSecao titulo="Envio ao cliente" descricao="Escolha, para cada tipo de mensagem, se uma pessoa aprova no cartão ou se ela sai sozinha. Todas começam no cartão." />
@@ -79,12 +79,12 @@ export function AtendimentoAutomatico() {
       <EnvioPorCategoria />
       <div className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">Clientes-piloto</h3>
-        <p className="text-muted-foreground text-xs">{pilotos.ligado ? 'O automático vale só para eles; para os outros clientes, a mensagem vai no cartão.' : 'O limite aos clientes-piloto está desligado em Configurações › Integrantes: o automático vale para todos.'}</p>
-        <div className="flex flex-wrap gap-1.5">
+        <p className="text-muted-foreground text-xs">O automático vale só para eles; para os outros clientes, a mensagem vai no cartão. A triagem atende todos.</p>
+        <div className="flex flex-wrap gap-1.5" data-lista-pilotos>
           {loja.clientes.map((k) => {
-            const sel = cfg.pilotos.includes(k.id)
+            const sel = pilotos.ids.includes(k.id)
             return (
-              <button key={k.id} type="button" disabled={!admin} aria-pressed={sel} onClick={() => setCfg({ ...cfg, pilotos: sel ? cfg.pilotos.filter((x) => x !== k.id) : [...cfg.pilotos, k.id] })} className={sel ? 'bg-primary text-primary-foreground cursor-pointer rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed' : 'bg-sunken hover:bg-raised cursor-pointer rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed'}>
+              <button key={k.id} type="button" disabled={!admin} aria-pressed={sel} onClick={() => pilotos.alternar(k.id)} className={sel ? 'bg-primary text-primary-foreground cursor-pointer rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed' : 'bg-sunken hover:bg-raised cursor-pointer rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed'}>
                 {k.nome}
               </button>
             )

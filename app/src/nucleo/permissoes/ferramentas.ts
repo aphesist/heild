@@ -276,7 +276,7 @@ export const ferramentas: Ferramenta[] = [
   f('fluxo.editar', 'crm', 'executar', 'gestao_atendimento', { papel_minimo: 'gestor', gestao: true }),
   f('fluxo.simular', 'crm', 'ler', 'geral'),
   f('fluxo.publicar', 'crm', 'executar', 'gestao_atendimento', { papel_minimo: 'gestor', gestao: true }),
-  f('atendimento.triar_numero_compartilhado', 'crm', 'executar', 'gestao_atendimento'),
+  f('atendimento.conversa.triar_e_repassar', 'crm', 'executar', 'gestao_atendimento'),
   f('conversa.rotear', 'crm', 'executar', 'alvo'),
   f('conversa.rascunhar_resposta', 'crm', 'rascunhar', 'alvo'),
   f('mensagem.enviar_modelo', 'crm', 'executar', 'alvo', { exige_aprovacao: 'se_integrante' }),
