@@ -1,7 +1,8 @@
 // WF-QA-B · Financeiro e BPO em todos os estados: o que a passada de interface prometeu, conferido sobre
-// o banco. Quatro contextos em paralelo, cada um com o seu banco (cerca de um minuto):
+// o banco. Seis contextos em paralelo, cada um com o seu banco (cerca de um minuto):
 //   vazio     escritório de cenário sem itens: toda aba explica o vazio, sem "NaN", "undefined" nem data inválida;
 //   volume    200 itens: a página tem teto (listas rolam por dentro), "Mostrar mais" anda de 12 em 12;
+//   parado    50 itens e ninguém mexendo: cada trabalho simulado termina uma vez, sem gravar para sempre;
 //   edição    contrato entre escritórios, alçadas e paralelo editados no lugar, gravados e recusados com motivo;
 //             nenhum botão "Editar" nas abas do Financeiro e do BPO;
 //   toque     no celular, lista que cabe inteira não rola à toa; e a resposta do contato no WhatsApp não vira erro.
@@ -27,6 +28,7 @@ function naoGuardarCenario() {
   const guardar = Storage.prototype.setItem
   Storage.prototype.setItem = function (k, v) {
     if (!String(k).startsWith('heild:banco:esc-cenario:')) guardar.call(this, k, v)
+    else if (String(k).endsWith('item_fila')) window.__filaDoTime = v
   }
 }
 
@@ -92,6 +94,15 @@ async function volume(p) {
   const antes = parseInt(await contagem.innerText())
   await mais.click()
   ok(await ate(async () => parseInt(await contagem.innerText()) === antes + 12), 'volume: "Mostrar mais" traz mais 12 entregas')
+}
+
+/** Cada trabalho simulado termina uma vez só: o clone do cenário acompanha o próprio id (senão "termina" a cada 400 ms, para sempre). */
+async function parado(p) {
+  await ir(p, '#/bpo/fila?cliente=todos')
+  const ler = () => p.evaluate(() => [JSON.parse(window.__filaDoTime ?? '[]')].flat().map((x) => ({ id: x.id, uid: x.extras?.trabalho?.uid, status: x.status })))
+  ok(await ate(async () => (await ler()).some((x) => x.status === 'concluido'), 40000), 'parado: os trabalhos do cenário terminam')
+  const trocados = (await ler()).filter((x) => x.uid && x.uid !== x.id)
+  ok(!trocados.length, 'parado: todo trabalho do cenário guarda o próprio id', trocados.slice(0, 3).map((x) => `${x.id} guarda ${x.uid}`).join('; '))
 }
 
 async function edicao(p) {
@@ -185,6 +196,7 @@ async function resposta(p) {
   await Promise.all([
     contexto(b, 'vazio', { cenario: 'i0' }, vazio),
     contexto(b, 'volume', { cenario: 'i200' }, volume),
+    contexto(b, 'parado', { cenario: 'i50' }, parado),
     contexto(b, 'edicao', {}, edicao),
     contexto(b, 'celular', { viewport: { width: 390, height: 844 }, toque: true }, async (p) => {
       await celular(p)

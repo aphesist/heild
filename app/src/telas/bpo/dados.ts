@@ -118,14 +118,17 @@ export function quando(data?: string | null) {
   const d = diasAte(data)
   return d === 0 ? 'hoje' : d === 1 ? 'amanhã' : d === -1 ? 'ontem' : dataCurta(data)
 }
-export const hora = (isoData?: string | null) => (isoData ? new Date(isoData).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }) : '')
-export const dataHora = (isoData?: string | null) => (isoData ? `${quando(new Date(isoData).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }))} ${hora(isoData)}` : '')
+// Um formatador só: criar um por chamada pesava na Fila (centenas de itens, cada um com a sua hora).
+const formatoHora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
+const formatoDia = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' })
+export const hora = (isoData?: string | null) => (isoData ? formatoHora.format(new Date(isoData)) : '')
+export const dataHora = (isoData?: string | null) => (isoData ? `${quando(formatoDia.format(new Date(isoData)))} ${hora(isoData)}` : '')
 /** Data e hora da demonstração para registros novos (o dia é o do BPO; a hora, a do relógio). */
 export function agoraBpo() {
-  const h = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
-  return `${HOJE_BPO}T${h}:00-03:00`
+  return `${HOJE_BPO}T${formatoHora.format(new Date())}:00-03:00`
 }
-export const brl = (v: number, centavos = false) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: centavos ? 2 : 0, maximumFractionDigits: centavos ? 2 : 0 })
+const formatoReal = [0, 2].map((casas) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas }))
+export const brl = (v: number, centavos = false) => formatoReal[centavos ? 1 : 0].format(v)
 
 const abertas = new Set<BpoConta['etapa']>(['capturada', 'conferida', 'em_lote', 'aguardando_cliente'])
 export const contaAberta = (c: BpoConta) => c.tipo === 'pagar' && abertas.has(c.etapa)

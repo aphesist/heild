@@ -197,6 +197,9 @@ function clonar<T>(item: T, k: number): T {
   if (!item || typeof item !== 'object') return item
   const c: Record<string, unknown> = { ...(item as Record<string, unknown>) }
   for (const chave of ['id', 'codigo', 'chave']) if (typeof c[chave] === 'string') c[chave] = `${c[chave]}~${k}`
+  // O trabalho em andamento guarda o próprio id dentro da linha: sem acompanhar o clone, ele "termina" para sempre (a cada 400 ms).
+  const extras = c.extras as { trabalho?: { uid?: string } } | undefined
+  if (extras?.trabalho?.uid && typeof c.id === 'string') c.extras = { ...extras, trabalho: { ...extras.trabalho, uid: c.id } }
   return c as T
 }
 
