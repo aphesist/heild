@@ -1,5 +1,5 @@
 import { DesktopIcon } from '@phosphor-icons/react'
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import { useModoLateral } from '@/hooks/useMedia'
 import { cn } from '@/lib/utils'
 
@@ -24,17 +24,31 @@ export function AvisoEditeNoComputador({ className, texto }: { className?: strin
   )
 }
 
+const Leitura = createContext(false)
+/** Se a tela está travada no celular: o que abre por cima (gaveta, "Ver todos") trava junto. */
+export const useSoLeitura = () => useContext(Leitura)
+
+/**
+ * O que a trava faz: nada muda, e o que mudaria não parece editável (valor sem o sublinhado,
+ * interruptor apagado). O que é só para olhar (filtro, "Ver todos") leva `data-leitura-livre`,
+ * no botão ou em volta dele.
+ */
+export const classeSoLeitura =
+  '[&_button:not([data-leitura-livre],[data-leitura-livre]_*)]:pointer-events-none [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_[role=switch]]:pointer-events-none [&_[role=switch]]:opacity-60 [&_.valor-editavel]:no-underline!'
+
 export function SoLeituraNoCelular({ children, texto, ativo = true }: { children: ReactNode; texto?: string; ativo?: boolean }) {
   const celular = useCelular()
   const trava = celular && ativo
   // A mesma árvore com e sem a trava (`contents` não cria caixa): trocar de estrutura remontava a
   // tela que estava saindo, e ela regravava o próprio endereço por cima do novo.
   return (
-    <div className={trava ? 'flex h-full min-h-0 flex-col' : 'contents'} data-so-leitura={trava || undefined}>
-      {trava && <AvisoEditeNoComputador className="mx-3 mt-2 mb-1 shrink-0" texto={texto} />}
-      <div aria-readonly={trava || undefined} className={trava ? 'min-h-0 flex-1 [&_button:not([data-leitura-livre])]:pointer-events-none [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_[role=switch]]:pointer-events-none' : 'contents'}>
-        {children}
+    <Leitura.Provider value={trava}>
+      <div className={trava ? 'flex h-full min-h-0 flex-col' : 'contents'} data-so-leitura={trava || undefined}>
+        {trava && <AvisoEditeNoComputador className="mx-3 mt-2 mb-1 shrink-0" texto={texto} />}
+        <div aria-readonly={trava || undefined} className={trava ? cn('min-h-0 flex-1', classeSoLeitura) : 'contents'}>
+          {children}
+        </div>
       </div>
-    </div>
+    </Leitura.Provider>
   )
 }

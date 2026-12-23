@@ -17,6 +17,7 @@ import { atencaoPadrao, textoSobre, tokensDoModo, variaveisCss } from '@/theme/v
 import { CabecalhoConfig } from './EscritorioTela'
 import { EstadoComplemento, ModelosDocumento, NomeWhatsapp, SeletorTema } from './tema-s09'
 import { useMarcaBranca } from './marca-branca'
+import { quebravel } from './quebravel'
 
 /** Contraste WCAG entre duas cores hex. */
 function contraste(a: string, b: string) {
@@ -197,15 +198,17 @@ export function TemaTela() {
             <Caixa>
               <TituloBloco
                 acao={
-                  <Segmentado
-                    rotulo="Modo"
-                    valor={modo}
-                    onMudar={setModo}
-                    opcoes={[
-                      { valor: 'claro', rotulo: 'Claro' },
-                      { valor: 'escuro', rotulo: 'Escuro' },
-                    ]}
-                  />
+                  <div data-leitura-livre>
+                    <Segmentado
+                      rotulo="Modo"
+                      valor={modo}
+                      onMudar={setModo}
+                      opcoes={[
+                        { valor: 'claro', rotulo: 'Claro' },
+                        { valor: 'escuro', rotulo: 'Escuro' },
+                      ]}
+                    />
+                  </div>
                 }
                 descricao="As camadas (superfície, elevada, rebaixada) saem do fundo e do texto; dá para ajustar uma a uma depois."
               >
@@ -248,9 +251,11 @@ export function TemaTela() {
                         rotulo={k === 'painel' ? 'Domínio do painel da equipe' : 'Domínio do app do cliente'}
                         valor={dominios[k].host}
                         config={{ tipo: 'texto', validar: exigeHost }}
-                        className="min-w-0 font-mono text-xs break-all"
+                        className="min-w-0 font-mono text-xs break-words"
                         onMudar={(v) => setDominios((x) => ({ ...x, [k]: { host: v.trim().toLowerCase(), ok: false } }))}
-                      />
+                      >
+                        {quebravel(dominios[k].host)}
+                      </ValorEditavel>
                       {dominios[k].ok ? <Badge variant="sucesso">verificado</Badge> : <Badge variant="destaque">aguardando DNS</Badge>}
                     </span>
                     {!dominios[k].ok && (
@@ -279,9 +284,11 @@ export function TemaTela() {
                       rotulo="Endereço do remetente"
                       valor={remetente.email}
                       config={{ tipo: 'texto', validar: exigeEmail }}
-                      className="break-all"
+                      className="break-words"
                       onMudar={(v) => setRemetente((x) => ({ ...x, email: v.trim(), ok: v.trim().split('@')[1] === x.email.split('@')[1] && x.ok }))}
-                    />
+                    >
+                      {quebravel(remetente.email)}
+                    </ValorEditavel>
                   </span>
                   {remetente.ok ? (
                     <Badge variant="sucesso" className="mt-1">

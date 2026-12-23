@@ -13,6 +13,7 @@ import { assinatura as inicial, modulosAssinatura, planos } from '@/dados/config
 import { cn } from '@/lib/utils'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Complementos, Pacotes, PlanosIa } from './assinatura-s09'
+import { quebravel } from './quebravel'
 
 type Cobranca = typeof inicial.cobranca
 const formasPagamento = [
@@ -116,9 +117,7 @@ export function AssinaturaTela() {
                 </Propriedade>
                 <Propriedade rotulo="E-mail financeiro">
                   <ValorEditavel rotulo="E-mail que recebe as faturas" valor={a.cobranca.email} config={{ tipo: 'texto', validar: exigeEmail }} className="break-words" onMudar={(v) => mudarCobranca({ email: v.trim() })}>
-                    {/* Quebra no @, não no meio da palavra. */}
-                    {a.cobranca.email.split('@')[0]}@<wbr />
-                    {a.cobranca.email.split('@')[1]}
+                    {quebravel(a.cobranca.email)}
                   </ValorEditavel>
                 </Propriedade>
                 <Propriedade rotulo="Forma">

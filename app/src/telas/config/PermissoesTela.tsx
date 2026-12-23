@@ -151,6 +151,7 @@ export function PermissoesTela() {
                           <td key={`${c.modulo}-${c.aba}`} className="px-1 py-1.5">
                             <button
                               type="button"
+                              data-leitura-livre
                               onClick={() => setDetalhe({ u, col: c, c: cel })}
                               aria-label={`${u.nome} · ${c.rotulo}: ${rotuloNivel[cel.nivel]}`}
                               className={cn(
