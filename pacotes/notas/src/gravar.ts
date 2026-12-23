@@ -101,8 +101,8 @@ async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: 
   const conclusiva = e.modelo === 'nfe' ? CONCLUSIVA[e.tipo] : undefined
   if (conclusiva)
     await tx`
-      update conexao_execucao set situacao = 'ok', pode_ter_saido = false, erro_codigo = null, erro_texto = null, terminado_em = ${f.agora()}, resposta = ${tx.json({ protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null, repetido: true })}
-      where conexao_id = ${item.conexao_id} and capacidade = 'nfe.manifestar' and chave = ${`${e.chave}:${conclusiva}`} and cliente_id = ${c.id} and pode_ter_saido`
+      update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', erro_codigo = null, erro_texto = null, terminado_em = ${f.agora()}, resposta = ${tx.json({ protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null, repetido: true })}
+      where conexao_id = ${item.conexao_id} and capacidade = 'nfe.manifestar' and chave = ${`${e.chave}:${conclusiva}`} and cliente_id = ${c.id} and (pode_ter_saido or duvida_encerrada is not null)`
   // Nota cancelada depois de capturada pode já estar escriturada: a linha do tempo mostra.
   if (nota && e.situacao) await f.evento({ nome: 'nota.cancelar', texto: `${NOME_DO_MODELO[e.modelo]} ${nota.numero ?? ''} de ${nota.emitente_nome ?? nota.emitente_documento ?? 'emitente'} foi ${e.situacao}`, cliente_id: c.id, setor: 'notas', resultado_ref: nota.id as string, argumentos_resumo: { nota_id: nota.id, chave: e.chave, tipo: e.tipo, competencia: nota.competencia, valor_centavos: Number(nota.valor_centavos) } })
   return { novo: Boolean(novo.inserido), ref: (nota?.id as string | undefined) ?? null }

@@ -72,7 +72,7 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 | --- | --- |
 | Cofre | 74 |
 | Conectores | 84 |
-| Notas | 102 |
+| Notas | 108 |
 | API (com 13 novos, 12 deles de ponta a ponta) | 169, mais 2 que só rodam na nuvem |
 | Motor (B2), com 4 novos | 42 |
 | Integrantes (B3), sem mudança | 78 |
@@ -216,7 +216,19 @@ O teste do A1 achou um defeito antigo no motor, também corrigido: editar o cart
 | 7 | O cliente que nunca aceitou termo revogava, desfazia e passava a "autorizar" a conclusiva | Desfazer renova o aceite que ele já deu, e nunca vale como o primeiro. A credencial volta como a equipe a tinha | Mesma suíte |
 | 7 | "Diferente do último que você aceitou", para quem só aceitou um | A mensagem diz o que passa: mais serviços, ou outro termo, do que vale hoje pelo aceite dele | Mesma suíte |
 
-O cartão novo depois do 217 está testado: a nota volta ao prazo e ao alarme, e a manifestação sai.
+O cartão novo depois do 217 está testado com o envio chamado direto: a nota volta ao prazo e ao alarme, e a manifestação sai. Quando a dúvida nasce no motor e as tentativas acabam, o cartão novo do mesmo ato é recusado com `RETOMAR_ANTERIOR`, e quem conclui é `execucao.retomar`.
+
+### Sétima revisão
+
+O código foi aprovado, com cinco ajustes.
+
+| # | Achado | O que foi feito | Teste |
+| --- | --- | --- | --- |
+| A | O 217 encerra uma dúvida sem provar que o envio não entrou, e isso não ficava à vista | O envio guarda quem encerrou, quando e com que recusa (`duvida_encerrada`). O cartão de outro ato da mesma nota começa por esse aviso, e `nota.obter` traz a lista em `envios_sem_prova`. O cartão aberto antes do encerramento é recusado (`CARTAO_DESATUALIZADO`). Se o evento chega depois pela captura, o envio passa a feito e o aviso some | `notas/testes/ferramentas.test.ts` |
+| B | O banco com uma contrária e a SEFAZ da UF com outra: as duas recusas se revezavam sem fim | As contrárias já vistas naquele envio somam (`recusas_vistas`), até ele acabar | Mesma suíte |
+| C | Não dava para corrigir a justificativa da que parou sem sair | `RETOMAR_ANTERIOR` diz qual texto a antiga envia. Com `desistir_da_parada`, uma pessoa larga a antiga e pede outra: a antiga é cancelada e não se retoma, e o cartão novo diz que está no lugar dela. Só vale se nada saiu: o conector marca o envio no banco antes de mandar, e com a marca o pedido é recusado (`MANIFESTACAO_EM_DUVIDA`). A SEFAZ ainda é perguntada antes de sair a nova | Mesma suíte |
+| D, E | Dois textos deste documento diziam menos do que acontece | Corrigidos: o resíduo de quem revogou mais de uma, abaixo, e o cartão novo depois do 217, acima | — |
+
 
 ### O que cada processo pode, e o que resta
 
@@ -238,7 +250,8 @@ O cartão novo depois do 217 está testado: a nota volta ao prazo e ao alarme, e
 - Na carência, o arquivo revogado ainda existe. É o preço de poder desfazer.
 - Quem toma a API lê o código da recusa e pode gravá-lo em `resolucao.recusa_vista`, como se uma pessoa tivesse visto. O envio ainda depende do cartão, da justificativa e do evento que a pessoa aprovou.
 - Quem toma a API ainda pode criar a conexão principal no ambiente de teste num escritório que não usou o conector, ou trocá-la antes do primeiro documento. As telas dizem em que ambiente ela está. Depois do primeiro documento ou envio, o banco não deixa.
-- Quem revogou pelo app mais de uma credencial, sem nunca ter aceitado um termo, e desfaz só uma, segue como quem revogou: o próximo certificado pede o aceite dele.
+- Quem revogou pelo app mais de uma credencial, sem nunca ter aceitado um termo, e desfaz só uma, segue como quem revogou. Enquanto a outra continua revogada, o próximo certificado pede o aceite dele, e a equipe também não consegue restringir os serviços da que ele trouxe de volta (`TERMO_DO_CLIENTE`): só ele muda.
+- O encerramento com 217 não é prova. Se a confirmação entrou no Ambiente Nacional e a UF não a mostra, alguém pode aprovar o desconhecimento, e a SEFAZ fica com os dois; vale o último. O cartão avisa na primeira linha e pede para conferir no portal nacional, mas não impede.
 - Quem toma o depósito pode desistir de uma credencial que chegou há menos de uma hora e ainda não tem termo (G14).
 
 **Selo da decisão, combinado com a BE-MCP.** Um HMAC obrigaria o cofre a guardar o segredo de quem aprova. A assinatura é Ed25519: a API assina a decisão com a chave privada (`HEILD_CARTAO_CHAVE_PRIVADA`) na coluna `selo_decisao`, e o cofre confere só com a pública. A conferência no cofre está pronta e testada (`pacotes/cofre/src/selo.ts`), desligada até a API assinar. O resto entra neste PR depois do #58, que ainda muda os dois pontos em que a decisão é gravada:

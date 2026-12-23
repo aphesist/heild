@@ -2,7 +2,7 @@ import { emDia } from '@heild/cofre'
 import { DUVIDA_AVISA_APOS_HORAS, FRASE_IMPEDIMENTO, semConsulta, type SemConsulta } from '@heild/conectores'
 import { ErroHeild, type Tx } from '@heild/processos'
 import { lerMarca, marca } from './marca.ts'
-import { conclusivasPorCliente, EM_DUVIDA, manifestacoesEmDuvida, prazoDaConclusiva } from './prazo.ts'
+import { conclusivasPorCliente, EM_DUVIDA, enviosSemProva, manifestacoesEmDuvida, prazoDaConclusiva } from './prazo.ts'
 
 /** Leituras sobre `nota`. Só SQL do escritório da transação (RLS); nenhuma fala com fora. */
 
@@ -75,7 +75,7 @@ export async function obterNota(tx: Tx, agora: Date, id: string) {
   if (!n) throw new ErroHeild('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
   const eventos = await tx`select tipo, sequencia, descricao, registrado_em, protocolo from nota_evento where cliente_id = ${n.cliente_id} and chave = ${n.chave} order by registrado_em nulls first, sequencia limit 50`
   const { escritorio_id: _, item_id, valor_centavos, aguardando, conclusiva_ate, ...resto } = n
-  return { ...resto, valor_centavos: numero(valor_centavos), original_guardado: Boolean(item_id), conclusiva: prazoDaConclusiva({ ...resto, conclusiva_ate, aguardando } as never, agora), eventos: eventos.map((e) => ({ ...e })) }
+  return { ...resto, valor_centavos: numero(valor_centavos), original_guardado: Boolean(item_id), conclusiva: prazoDaConclusiva({ ...resto, conclusiva_ate, aguardando } as never, agora), eventos: eventos.map((e) => ({ ...e })), envios_sem_prova: await enviosSemProva(tx, n.cliente_id as string, n.chave as string) }
 }
 
 /**

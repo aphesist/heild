@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { definirProcedimento, definirValidador, ErroRegra, type Procedimento, type Tx } from '@heild/processos'
+import { definirProcedimento, definirValidador, ErroRegra, type ContextoExec, type Procedimento, type Tx } from '@heild/processos'
 import { Chave, Justificativa, RegistroManifestacao } from './conectores/nfe.ts'
-import { conclusivaAte, diaEmBrasilia, EM_DUVIDA, PRAZO_CONCLUSIVA_DIAS } from './prazo.ts'
+import { conclusivaAte, dataBr, diaEmBrasilia, EM_DUVIDA, enviosSemProva, PRAZO_CONCLUSIVA_DIAS } from './prazo.ts'
 
 const Evento = z.enum(['confirmada', 'desconhecida', 'nao_realizada'])
 const NOME = { confirmada: 'Confirmar a operação', desconhecida: 'Declarar desconhecimento da operação', nao_realizada: 'Declarar operação não realizada' } as const
@@ -32,8 +32,8 @@ const aindaCabe = definirValidador({
   nome: 'manifestacao_ainda_cabe',
   versao: 1,
   descricao: 'A nota ainda aceita esta manifestação: autorizada, no prazo e sem outra registrada ou em dúvida.',
-  dados: z.object({ argumentos: Argumentos }),
-  conferir: async ({ argumentos: a }, { tx }) => {
+  dados: z.object({ argumentos: Argumentos, carregar: z.object({ sem_prova: z.array(z.object({ id: z.string(), encerrado_em: z.string() })).default([]) }) }),
+  conferir: async ({ argumentos: a, carregar: c }, { tx }) => {
     if (!tx) return { ok: false, codigo: 'SEM_BANCO', mensagem: 'Validador precisa do banco.' }
     const [n] = await tx`select situacao, manifestacao, conclusiva_ate, emitida_em from nota where id = ${a.nota_id} and cliente_id = ${a.cliente_id} and chave = ${a.chave}`
     if (!n) return { ok: false, codigo: 'NAO_ENCONTRADO', mensagem: 'Nota não encontrada.', campo: 'nota_id' }
@@ -45,6 +45,10 @@ const aindaCabe = definirValidador({
     if (n.situacao !== 'autorizada') return { ok: false, codigo: 'NAO_MANIFESTAVEL', mensagem: `A nota está ${n.situacao as string}.`, campo: 'nota_id' }
     if (n.manifestacao !== 'nenhuma' && n.manifestacao !== 'ciencia') return { ok: false, codigo: 'JA_MANIFESTADA', mensagem: 'Esta nota já tem uma manifestação conclusiva.', campo: 'nota_id' }
     if (Date.now() > limiteDe(n).getTime()) return { ok: false, codigo: 'PRAZO_VENCIDO', mensagem: PRAZO_PASSOU, campo: 'nota_id' }
+    // Quem aprovou leu o cartão: o que apareceu depois dele, e pode ser o ato contrário, pede outro cartão.
+    const aVista = new Set(c.sem_prova.map((p) => `${p.id}|${p.encerrado_em}`))
+    const novo = (await enviosSemProva(tx, a.cliente_id, a.chave)).find((p) => !aVista.has(`${p.id}|${p.encerrado_em}`))
+    if (novo) return { ok: false, codigo: 'CARTAO_DESATUALIZADO', mensagem: `${novo.frase}, e este cartão não dizia isso. Peça de novo.`, campo: 'nota_id' }
     return { ok: true }
   },
 })
@@ -68,9 +72,39 @@ async function exigirUnicoPedido(tx: Tx, nota_id: string, cliente_id: string, ex
  * tentativas). O envio continua reservado para ele, e um cartão novo seria aprovado para falhar: quem anda é
  * aquele, retomado, com a aprovação que já tem.
  */
-async function exigirEfeitoLivre(tx: Tx, chave: string, execucao_id: string) {
-  const [r] = await tx`select e.id from efeito_externo f join execucao e on e.escritorio_id = f.escritorio_id and e.id = f.execucao_id where f.chave = ${chave} and f.estado = 'reservado' and f.execucao_id <> ${execucao_id} and e.estado in ('falhou', 'parcial')`
-  if (r) throw new ErroRegra('RETOMAR_ANTERIOR', `Esta manifestação já foi aprovada e parou sem resposta do órgão. Retome aquela execução (${r.id as string}) em vez de pedir outro cartão: ela confere na SEFAZ e segue com a aprovação que já tem.`, 'nota_id', { ferramenta: 'execucao.retomar', argumentos: { execucao_id: r.id as string } })
+async function exigirEfeitoLivre(tx: Tx, chave: string, execucao_id: string, justificativa: string | null) {
+  const [r] = await tx`select e.id, e.entrada ->> 'justificativa' as justificativa from efeito_externo f join execucao e on e.escritorio_id = f.escritorio_id and e.id = f.execucao_id where f.chave = ${chave} and f.estado = 'reservado' and f.execucao_id <> ${execucao_id} and e.estado in ('falhou', 'parcial')`
+  if (!r) return
+  const antiga = r.justificativa as string | null
+  throw new ErroRegra(
+    'RETOMAR_ANTERIOR',
+    `Esta manifestação já foi aprovada e parou sem resposta do órgão. Retome aquela execução (${r.id as string}) em vez de pedir outro cartão: ela confere na SEFAZ e segue com a aprovação que já tem.${antiga && antiga !== justificativa ? ` Ela envia a justificativa que foi aprovada ("${antiga}"), e não a deste pedido.` : ''} Se não é mais isso que se quer, peça de novo com \`desistir_da_parada\`: nada dela saiu.`,
+    'nota_id',
+    { ferramenta: 'execucao.retomar', argumentos: { execucao_id: r.id as string } },
+  )
+}
+
+/**
+ * Desistir do que foi aprovado e parou antes de sair, para pedir outra coisa. Só depois de conferido que
+ * nenhum envio desta nota saiu nem está na fila (`carregar` confere, com a nota presa): o conector marca o
+ * envio antes de mandar, então sem a marca nada foi. A desistida não se retoma, e a SEFAZ é perguntada de
+ * novo antes de sair qualquer outra.
+ */
+async function desistirDaParada(tx: Tx, ctx: ContextoExec, chave: string, execucao_id: string) {
+  const paradas = await tx`
+    select e.id, f.chave, f.atualizado_em, e.sombra from efeito_externo f join execucao e on e.escritorio_id = f.escritorio_id and e.id = f.execucao_id
+    where f.chave = any(${Evento.options.map((o) => `${chave}:${o}`)}) and f.estado = 'reservado' and f.execucao_id <> ${execucao_id} and e.estado in ('falhou', 'parcial') for update of f, e`
+  if (!paradas.length) return []
+  if (ctx.ator.tipo !== 'pessoa') throw new ErroRegra('SO_PESSOA', 'Desistir de uma manifestação que já foi aprovada só uma pessoa faz.', 'desistir_da_parada')
+  // Na sombra nada muda de verdade: diz o que faria.
+  const [eu] = await tx`select sombra from execucao where id = ${execucao_id}`
+  const erro = { codigo: 'DESISTIU', mensagem: `${ctx.ator.perfil.nome} desistiu desta manifestação antes de ela sair, e pediu outra.` }
+  if (!eu?.sombra)
+    for (const p of paradas) {
+      await tx`update efeito_externo set estado = 'falhou', resultado = ${tx.json(erro)} where chave = ${p.chave}`
+      await tx`update execucao set estado = 'cancelada', concluida_em = now(), erro = ${tx.json(erro)} where id = ${p.id}`
+    }
+  return paradas.map((p) => ({ evento: String(p.chave).split(':')[1]!, em: dataBr(new Date(p.atualizado_em as string)) }))
 }
 
 /**
@@ -84,8 +118,8 @@ export const manifestar = definirProcedimento({
   setor: 'notas',
   nivel_maximo: 'rascunhar',
   operacao: 'notas.manifestar',
-  descricao_modelo: 'Manifestação conclusiva de uma NF-e recebida (confirmar, desconhecer ou não realizada). Prepara e pede o cartão; só sai depois que uma pessoa aprova. A ciência não precisa: é automática.',
-  entrada: z.object({ cliente_id: z.string().min(1).max(80), nota_id: z.string().min(1).max(80), evento: Evento, justificativa: Justificativa.optional() }).strict(),
+  descricao_modelo: 'Manifestação conclusiva de uma NF-e recebida (confirmar, desconhecer ou não realizada). Prepara e pede o cartão; só sai depois que uma pessoa aprova. A ciência não precisa: é automática. `desistir_da_parada` larga a que foi aprovada e parou sem sair, para pedir outra (com outra justificativa, por exemplo).',
+  entrada: z.object({ cliente_id: z.string().min(1).max(80), nota_id: z.string().min(1).max(80), evento: Evento, justificativa: Justificativa.optional(), desistir_da_parada: z.boolean().optional() }).strict(),
   saida: z.object({ nota_id: z.string(), manifestacao: Evento, protocolo: z.string().nullable() }).strict(),
   orcamento: { centavos: 0, tokens: 0 },
   cliente: (e) => e.cliente_id,
@@ -93,7 +127,7 @@ export const manifestar = definirProcedimento({
     {
       tipo: 'deterministico',
       nome: 'carregar',
-      executar: async (s, { tx }) => {
+      executar: async (s, { tx, ctx }) => {
         const [n] = await tx`select n.id, n.cliente_id, n.chave, n.modelo, n.papel, n.situacao, n.manifestacao, n.emitida_em, n.conclusiva_ate, ${EM_DUVIDA(tx)} as aguardando, n.numero, n.serie, n.emitente_nome, n.emitente_documento, n.valor_centavos, c.nome as cliente from nota n join cliente c on c.escritorio_id = n.escritorio_id and c.id = n.cliente_id where n.id = ${s.entrada.nota_id} for update of n`
         if (!n) throw new ErroRegra('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
         // Quem pode mexer num cliente não alcança a nota de outro trocando o id.
@@ -103,7 +137,6 @@ export const manifestar = definirProcedimento({
         if (n.manifestacao !== 'nenhuma' && n.manifestacao !== 'ciencia') throw new ErroRegra('JA_MANIFESTADA', 'Esta nota já tem uma manifestação conclusiva.', 'nota_id')
         if (n.aguardando) throw new ErroRegra('MANIFESTACAO_EM_DUVIDA', 'Já saiu uma manifestação desta nota e o órgão ainda não confirmou. Ela se resolve quando o evento voltar pela distribuição; se demorar, confira no portal e responda em Configurações, Conectores.', 'nota_id')
         await exigirUnicoPedido(tx, n.id as string, n.cliente_id as string, s.execucao.id)
-        await exigirEfeitoLivre(tx, `${n.chave as string}:${s.entrada.evento}`, s.execucao.id)
         const limite = limiteDe(n)
         if (Date.now() > limite.getTime()) throw new ErroRegra('PRAZO_VENCIDO', PRAZO_PASSOU, 'nota_id')
         if (s.entrada.evento === 'nao_realizada' && !s.entrada.justificativa) throw new ErroRegra('JUSTIFICATIVA_OBRIGATORIA', 'Operação não realizada pede uma justificativa.', 'justificativa')
@@ -113,7 +146,11 @@ export const manifestar = definirProcedimento({
           const [app] = await tx`select 1 from credencial where cliente_id = ${n.cliente_id} and tipo = 'a1_cliente' and termo_aceito_por = 'pessoa_cliente' limit 1`
           throw new ErroRegra('CREDENCIAL', `O termo do certificado deste cliente não autoriza a manifestação conclusiva. ${app ? 'Foi o cliente que aceitou o termo pelo app, e só ele amplia: peça que abra Certificado no app e autorize a manifestação conclusiva' : 'Inclua este serviço em Configurações, Conectores, no certificado do cliente'}. O prazo é ${diaEmBrasilia(limite).split('-').reverse().join('/')}.`)
         }
-        return { evento: s.entrada.evento, justificativa: s.entrada.justificativa ?? null, nota_id: n.id, cliente_id: n.cliente_id, cliente: n.cliente, chave: n.chave, numero: n.numero, serie: n.serie, emitente: n.emitente_nome ?? n.emitente_documento, emitente_documento: n.emitente_documento, valor_centavos: Number(n.valor_centavos), emitida_em: diaEmBrasilia(new Date(n.emitida_em as string)), prazo_ate: diaEmBrasilia(limite) }
+        // Por último: só desiste da anterior quem já pode pedir a nova.
+        const desistiu = s.entrada.desistir_da_parada ? await desistirDaParada(tx, ctx, n.chave as string, s.execucao.id) : []
+        if (!desistiu.length) await exigirEfeitoLivre(tx, `${n.chave as string}:${s.entrada.evento}`, s.execucao.id, s.entrada.justificativa ?? null)
+        const sem_prova = (await enviosSemProva(tx, n.cliente_id as string, n.chave as string)).map((p) => ({ ...p, contrario: p.evento !== s.entrada.evento }))
+        return { desistiu, sem_prova, evento: s.entrada.evento, justificativa: s.entrada.justificativa ?? null, nota_id: n.id, cliente_id: n.cliente_id, cliente: n.cliente, chave: n.chave, numero: n.numero, serie: n.serie, emitente: n.emitente_nome ?? n.emitente_documento, emitente_documento: n.emitente_documento, valor_centavos: Number(n.valor_centavos), emitida_em: diaEmBrasilia(new Date(n.emitida_em as string)), prazo_ate: diaEmBrasilia(limite) }
       },
     },
     {
@@ -126,11 +163,17 @@ export const manifestar = definirProcedimento({
       argumentos: (s) => ({ cliente_id: s.saidas.carregar.cliente_id, nota_id: s.saidas.carregar.nota_id, chave: s.saidas.carregar.chave, evento: s.entrada.evento, justificativa: s.entrada.justificativa ?? null }),
       resumo: (s) => {
         const n = s.saidas.carregar
-        return `${NOME[s.entrada.evento]}: NF-e ${n.numero} de ${n.emitente}, ${reais(n.valor_centavos)}, para ${n.cliente}. Não se desfaz.`
+        // A primeira coisa que se lê: outro ato desta nota pode já estar registrado.
+        const antes = n.sem_prova.filter((p: { contrario: boolean }) => p.contrario).map((p: { frase: string }) => `Atenção: ${p.frase}.\n`).join('')
+        return `${antes}${NOME[s.entrada.evento]}: NF-e ${n.numero} de ${n.emitente}, ${reais(n.valor_centavos)}, para ${n.cliente}. Não se desfaz.`
       },
       cartoes: (s) => {
         const n = s.saidas.carregar
-        return [{ tipo: 'tabela', titulo: 'A nota', colunas: ['Item', 'Valor'], linhas: [['Emitente', `${n.emitente} (${n.emitente_documento})`], ['Número e série', `${n.numero} / ${n.serie}`], ['Emissão', n.emitida_em], ['Prazo para manifestar', n.prazo_ate], ['Valor', reais(n.valor_centavos)], ['Chave', n.chave], ...(s.entrada.justificativa ? [['Justificativa', s.entrada.justificativa]] : [])] }]
+        const avisos = [
+          ...n.sem_prova.map((p: { frase: string; contrario: boolean }) => ({ tipo: 'aviso' as const, titulo: p.contrario ? 'Outro ato desta nota pode já estar registrado' : 'Este ato pode já estar registrado', texto: `${p.frase}. ${p.contrario ? 'Se entrou, a SEFAZ fica com os dois, e vale o último. Confira os eventos da nota no portal nacional antes de aprovar.' : 'A SEFAZ é perguntada de novo antes de sair.'}` })),
+          ...n.desistiu.map((p: { evento: keyof typeof NOME; em: string }) => ({ tipo: 'aviso' as const, titulo: 'No lugar de outra que foi aprovada', texto: `"${NOME[p.evento]}", aprovada antes, parou em ${p.em} sem sair, e quem pediu esta desistiu dela.` })),
+        ]
+        return [...avisos, { tipo: 'tabela', titulo: 'A nota', colunas: ['Item', 'Valor'], linhas: [['Emitente', `${n.emitente} (${n.emitente_documento})`], ['Número e série', `${n.numero} / ${n.serie}`], ['Emissão', n.emitida_em], ['Prazo para manifestar', n.prazo_ate], ['Valor', reais(n.valor_centavos)], ['Chave', n.chave], ...(s.entrada.justificativa ? [['Justificativa', s.entrada.justificativa]] : [])] }]
       },
     },
     {

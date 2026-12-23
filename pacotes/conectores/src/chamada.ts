@@ -215,7 +215,7 @@ async function fecharComErro(d: Dependencias, tx: Tx, x: Preparo, erro: ErroCone
   if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'ESQUEMA_EXTERNO') await anotarFalha(d, tx, x.def, x.conexao, erro)
 }
 
-type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; vista: string | null; informado: string | null }
+type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; vista: string | null; informado: string | null; decisao: Linha | null }
 
 /**
  * Dois envios que se contradizem (confirmar e desconhecer a mesma nota) nunca saem os dois: o primeiro
@@ -274,7 +274,11 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     // A recusa que a pessoa viu e mandou passar por cima está na decisão dela, e não na linha: quem só
     // disse que não saiu, sem dizer que recusa viu, não autoriza nada por cima do que há lá.
     const negada = linha.resolucao?.saiu === false
-    const vista = negada && typeof linha.resolucao.recusa_vista === 'string' ? (linha.resolucao.recusa_vista as string) : null
+    const agoraVista = negada && typeof linha.resolucao.recusa_vista === 'string' ? (linha.resolucao.recusa_vista as string) : null
+    // O banco e o órgão podem mostrar contrários diferentes, um de cada vez: o que ela já viu neste envio
+    // soma, senão as duas recusas se revezam e ele nunca sai da lista do que parou.
+    const soma = agoraVista && cap.recusaVencivel?.(agoraVista) ? [...new Set([...(linha.recusas_vistas as string[]), ...agoraVista.split(',')])].sort() : null
+    const vista = soma?.join(',') ?? agoraVista
     if (linha.situacao === 'em_andamento' && new Date(linha.em_execucao_ate).getTime() > agora.getTime()) throw new ErroConector('INDISPONIVEL', 'Este mesmo envio já está em andamento.', { tentar_de_novo_em: new Date(linha.em_execucao_ate), codigo_externo: 'EM_ANDAMENTO' })
     // Em andamento com o prazo vencido: o processo caiu no meio. É dúvida, como o tempo esgotado.
     const duvida = linha.pode_ter_saido as boolean
@@ -296,9 +300,9 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     }
     await tx`
       update conexao_execucao set situacao = 'em_andamento', tentativas = tentativas + 1, em_execucao_ate = ${mais(agora, tempo / 1000 + 30)}, custo_centavos = ${x.custo}, tabela_ref = ${cap.custo?.tabela_ref ?? null}, pode_ter_saido = true,
-        entrada = ${tx.json(entrada as never)}, cartao_id = coalesce(${p.cartao_id ?? null}, cartao_id), proxima_em = null, resolucao = ${informado ? tx.json(linha.resolucao) : null} where id = ${linha.id}`
+        entrada = ${tx.json(entrada as never)}, cartao_id = coalesce(${p.cartao_id ?? null}, cartao_id), proxima_em = null, resolucao = ${informado ? tx.json(linha.resolucao) : null}, recusas_vistas = coalesce(${soma}::text[], recusas_vistas) where id = ${linha.id}`
     // O ato que tem contrário nunca sai sem perguntar: outro programa pode ter registrado o oposto.
-    return { x, conferir: (duvida || Boolean(cap.excludentes) || Boolean(informado)) && Boolean(cap.consultar), duvida: duvida || Boolean(informado), negada, informado, vista }
+    return { x, conferir: (duvida || Boolean(cap.excludentes) || Boolean(informado)) && Boolean(cap.consultar), duvida: duvida || Boolean(informado), negada, informado, vista, decisao: negada ? (linha.resolucao as Linha) : null }
   })
   if ('recusa' in posse) throw posse.recusa
   if ('pronto' in posse) {
@@ -365,7 +369,9 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       if (atual?.situacao === 'ok') return
       const r = encerrada ? { situacao: 'falhou' as const, em: null } : naFila ? proximaTentativa(d, erro, x.tentativa, incerto, Boolean(cap.consultar)) : { situacao: incerto ? ('em_duvida' as const) : ('falhou' as const), em: null }
       await fecharComErro(d, tx, x, erro, r.situacao, Date.now() - inicio, r.em)
-      await tx`update conexao_execucao set pode_ter_saido = ${incerto} where id = ${x.execucao_id}`
+      // A pessoa disse que não saiu e o órgão não mostrou: a dúvida acaba, e não há prova. Fica escrito.
+      const semProva = posse.duvida && !incerto && posse.decisao ? { por: posse.decisao.por, em: posse.decisao.em, recusa: erro.codigo_externo, texto: erro.message } : null
+      await tx`update conexao_execucao set pode_ter_saido = ${incerto}, duvida_encerrada = coalesce(${semProva ? tx.json(semProva) : null}, duvida_encerrada), recusas_vistas = case when ${r.situacao === 'falhou'} then '{}' else recusas_vistas end where id = ${x.execucao_id}`
       // Limite do outro lado não gasta tentativa.
       if (r.situacao === 'na_fila' && erro.codigo === 'LIMITE_EXTERNO') await tx`update conexao_execucao set tentativas = tentativas - 1 where id = ${x.execucao_id}`
       if (naFila && (r.situacao === 'morta' || r.situacao === 'em_duvida')) await avisarFilaMorta(d, tx, def, x.conexao, { chave: x.execucao_id, oque: cap.descricao.toLowerCase(), erro: erro.message, cliente_id: x.cliente?.id ?? null })
@@ -380,7 +386,7 @@ const confirmar = (d: Dependencias, x: Preparo) => confirmarCredencial(d, { escr
 /** O envio está feito: a resposta fica guardada (é o que a repetição recebe) e o efeito, gravado. */
 async function concluirEnvio(d: Dependencias, tx: Tx, o: { def: DefinicaoConector; cap: Envio; conexao: Linha; entrada: Record<string, unknown>; cliente_id: string | null; execucao_id: string; dados: unknown; duracao_ms: number | null; por_cima_de?: string | null }) {
   const escritorio_id = o.conexao.escritorio_id as string
-  await tx`update conexao_execucao set situacao = 'ok', pode_ter_saido = false, resposta = ${tx.json(o.dados as never)}, erro_codigo = null, erro_texto = null, codigo_externo = null, em_execucao_ate = null, proxima_em = null, duracao_ms = coalesce(${o.duracao_ms}, duracao_ms), terminado_em = ${d.agora()} where id = ${o.execucao_id}`
+  await tx`update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', resposta = ${tx.json(o.dados as never)}, erro_codigo = null, erro_texto = null, codigo_externo = null, em_execucao_ate = null, proxima_em = null, duracao_ms = coalesce(${o.duracao_ms}, duracao_ms), terminado_em = ${d.agora()} where id = ${o.execucao_id}`
   await o.cap.aoConcluir?.({ entrada: o.entrada as never, dados: o.dados as never, cliente_id: o.cliente_id, por_cima_de: o.por_cima_de ?? null }, facilidades(d, tx, { escritorio_id, def: o.def, cliente_id: o.cliente_id, pedir: (q) => pedirNaFila(d, tx, { escritorio_id, conexao_id: o.conexao.id, conector: o.def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? o.cliente_id : q.cliente_id, depois: q.depois }) }))
 }
 

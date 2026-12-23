@@ -485,6 +485,76 @@ describe('manifestação conclusiva', () => {
       expect(envios()).toHaveLength(saiu + sai)
     })
 
+  it('o banco tem uma contrária e a UF tem outra: o que já foi visto soma, e as duas não se revezam', async () => {
+    const n = await emDuvida()
+    m.estado.uf_atrasada = true
+    await chegaComData(n.chave as string, '210240', ha(1))
+    m.estado.uf_atrasada = false
+    m.registrar(n.chave as string, porFora('210220', ha(0)))
+    const saiu = envios().length
+    // A UF responde antes; vista a dela, quem segura é a do banco; vista também esta, sai.
+    expect(await confirmando()).toEqual({ vistas: ['210220'], fim: 'morta' })
+    const [p] = await parados()
+    expect(p!.codigo_externo).toBe('210240')
+    expect(envios()).toHaveLength(saiu)
+    await dados(chamar('rotina.reprocessar', { id: p!.id, confirmo_que_nao_saiu: true, recusa_vista: '210240', motivo: 'a certa é a confirmação' }))
+    await esperar(async () => (await linhaDoEnvio()).situacao === 'ok')
+    expect(envios()).toHaveLength(saiu + 1)
+    expect((await a.sql`select recusas_vistas from conexao_execucao where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`)[0]).toEqual({ recusas_vistas: [] })
+  })
+
+  /** A confirmada entrou no Ambiente Nacional e a resposta se perdeu; a UF responde 217 e a pessoa encerra. */
+  const encerradaSemProva = async () => {
+    const n = await comNota()
+    m.estado.derrubar_evento = true
+    await expect(direto(n as never)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    m.estado.derrubar_evento = false
+    m.ufSemEventos(n.chave as string)
+    m.estado.consulta = { cStat: '217', xMotivo: 'NF-e nao consta na base de dados da SEFAZ' }
+    expect(await confirmando()).toEqual({ vistas: ['217'], fim: 'falhou' })
+    m.estado.consulta = { cStat: '100', xMotivo: 'Autorizado o uso da NF-e' }
+    return n
+  }
+  const cartaoDe = async (id: string) => (await a.sql`select c.id, c.resumo_humano, c.extras from cartao_aprovacao c join execucao e on e.escritorio_id = c.escritorio_id and e.cartao_id = c.id where e.id = ${id}`)[0]!
+
+  it('o que foi encerrado com 217 pode ter entrado: o cartão do outro ato diz isso na primeira linha, e a nota guarda', async () => {
+    const n = await encerradaSemProva()
+    expect((await dados(chamar('nota.obter', { nota_id: n.id }))).envios_sem_prova).toMatchObject([{ evento: 'confirmada', recusa: '217', encerrado_por: expect.any(String), frase: expect.stringMatching(/confirmação da operação.*\d\d\/\d\d\/\d{4} por .*217.*sem prova de que não entrou/) }])
+    const x = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'desconhecida' }))
+    await x.em('aguardando_cartao')
+    const c = await cartaoDe(x.id)
+    expect((c.resumo_humano as string).split('\n')[0]).toMatch(/^Atenção: Um envio de confirmação da operação .*sem prova de que não entrou\.$/)
+    expect((c.extras as { cartoes: object[] }).cartoes[0]).toMatchObject({ tipo: 'aviso', titulo: 'Outro ato desta nota pode já estar registrado' })
+    await a.motor.decidirCartao(s.admin, { cartao_id: c.id as string, decisao: 'recusar', comentario: 'vou conferir no portal' })
+    // O mesmo ato não é contrário: o aviso está no cartão, e não na frente do resumo.
+    const y = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'confirmada' }))
+    await y.em('aguardando_cartao')
+    expect((await cartaoDe(y.id)).resumo_humano).toMatch(/^Confirmar a operação/)
+  })
+
+  it('o que foi encerrado sem prova e aparece depois pela captura conclui, e o aviso some', async () => {
+    const n = await encerradaSemProva()
+    await chegaComData(n.chave as string, '210200', ha(0))
+    expect(await linhaDoEnvio()).toMatchObject({ situacao: 'ok', pode_ter_saido: false })
+    expect((await dados(chamar('nota.obter', { nota_id: n.id }))).envios_sem_prova).toEqual([])
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
+  })
+
+  it('o cartão aberto antes do encerramento sem prova não é aprovado sem dizer isso', async () => {
+    const n = await comNota()
+    const x = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'desconhecida' }))
+    await x.em('aguardando_cartao')
+    // O pedido anterior, retomado enquanto este esperava, saiu e foi encerrado.
+    m.estado.antes = (p) => (p.caminho.includes('RecepcaoEvento') ? { derrubar: true } : null)
+    await expect(direto(n as never)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    m.estado.antes = () => null
+    m.estado.consulta = { cStat: '217', xMotivo: 'NF-e nao consta na base de dados da SEFAZ' }
+    expect(await confirmando()).toMatchObject({ fim: 'falhou' })
+    const saiu = envios().length
+    await expect(a.motor.decidirCartao(s.admin, { cartao_id: (await x.ver()).cartao_id as string, decisao: 'aprovar' })).rejects.toMatchObject({ codigo: 'CARTAO_DESATUALIZADO' })
+    expect(envios()).toHaveLength(saiu)
+  })
+
   it('passar por cima do que já estava registrado não tem efeito, e quem mandou fica sabendo', async () => {
     const n = await comNota()
     // O nosso entrou no Ambiente Nacional e a resposta se perdeu; a UF só mostra o contrário, de outro programa.
@@ -520,6 +590,48 @@ describe('manifestação conclusiva', () => {
     await x.em('concluida')
     expect(m.eventos.size).toBe(1)
     expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
+  }, 90_000)
+
+  const TEXTO = { velho: 'Mercadoria recusada na entrega', novo: 'Pedido cancelado antes do embarque' }
+  /** A "não realizada" foi aprovada e parou: com a SEFAZ fora na pergunta, nada saiu. */
+  const paradaSemSair = async (cair: 'pergunta' | 'envio' = 'pergunta') => {
+    const n = await comNota()
+    m.estado.antes = (p) => (cair === 'pergunta' ? (/nfeconsulta/i.test(p.caminho) ? { status: 503 } : null) : p.caminho.includes('RecepcaoEvento') ? { derrubar: true } : /nfeconsulta/i.test(p.caminho) && envios().length ? { status: 503 } : null)
+    const x = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'nao_realizada', justificativa: TEXTO.velho }))
+    await x.em('aguardando_cartao')
+    await a.motor.decidirCartao(s.admin, { cartao_id: (await x.ver()).cartao_id as string, decisao: 'aprovar' })
+    await esperar(async () => {
+      await a.sql`update pgboss.job set start_after = now() where state = 'retry' and data ->> 'escritorio_id' = ${s.esc}`
+      return (await x.ver()).estado === 'falhou'
+    }, 30_000)
+    m.estado.antes = () => null
+    return { n, x }
+  }
+  const pedirDeNovo = async (nota_id: string, e: object = {}, quem?: Parameters<typeof chamar>[2]) => execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id, evento: 'nao_realizada', justificativa: TEXTO.novo, ...e }, quem))
+
+  it('corrigir a justificativa da que parou sem sair: a mensagem diz qual texto a antiga envia, e desistir dela libera o pedido', async () => {
+    const { n, x } = await paradaSemSair()
+    const y = await pedirDeNovo(n.id)
+    await y.em('falhou')
+    expect((await y.ver()).erro).toMatchObject({ codigo: 'RETOMAR_ANTERIOR', mensagem: expect.stringMatching(new RegExp(`${TEXTO.velho}.*desistir_da_parada`)) })
+    const z = await pedirDeNovo(n.id, { desistir_da_parada: true })
+    await z.em('aguardando_cartao')
+    expect(await x.ver()).toMatchObject({ estado: 'cancelada', erro: { codigo: 'DESISTIU' } })
+    await expect(a.motor.retomar(s.admin, x.id)).rejects.toMatchObject({ codigo: 'EXECUCAO_NAO_RETOMAVEL' })
+    expect(((await cartaoDe(z.id)).extras as { cartoes: object[] }).cartoes[0]).toMatchObject({ tipo: 'aviso', titulo: 'No lugar de outra que foi aprovada' })
+    await a.motor.decidirCartao(s.admin, { cartao_id: (await z.ver()).cartao_id as string, decisao: 'aprovar' })
+    await z.em('concluida')
+    expect(envios()).toHaveLength(1)
+    expect(envios()[0]!.corpo.toString()).toContain(TEXTO.novo)
+  }, 90_000)
+
+  it('da que pode ter saído ninguém desiste', async () => {
+    const { n, x } = await paradaSemSair('envio')
+    expect(await linhaDoEnvio()).toMatchObject({ pode_ter_saido: true })
+    const y = await pedirDeNovo(n.id, { desistir_da_parada: true })
+    await y.em('falhou')
+    expect((await y.ver()).erro).toMatchObject({ codigo: 'MANIFESTACAO_EM_DUVIDA' })
+    expect((await x.ver()).estado).toBe('falhou')
   }, 90_000)
 
   it('a resposta se perdeu: pergunta à SEFAZ da UF da nota, acha o evento e não envia de novo', async () => {

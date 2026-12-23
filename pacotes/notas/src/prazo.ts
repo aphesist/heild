@@ -43,7 +43,7 @@ const NAO_RECONHECIDA = (tx: Tx) => tx`n.nao_reconhecida_em is not null and n.si
 export const EM_DUVIDA = (tx: Tx) => tx`exists (select 1 from conexao_execucao e where e.escritorio_id = n.escritorio_id and e.cliente_id = n.cliente_id and e.capacidade = 'nfe.manifestar' and e.tipo = 'envio' and (e.pode_ter_saido or e.situacao = 'na_fila') and split_part(e.chave, ':', 1) = n.chave)`
 /** Só o que pode mesmo ter saído tira a nota do alarme do prazo, e aí quem avisa é a própria dúvida. */
 const SAIU = (tx: Tx) => tx`exists (select 1 from conexao_execucao e where e.escritorio_id = n.escritorio_id and e.cliente_id = n.cliente_id and e.capacidade = 'nfe.manifestar' and e.tipo = 'envio' and e.pode_ter_saido and split_part(e.chave, ':', 1) = n.chave)`
-const dataBr = (d: Date) => diaEmBrasilia(d).split('-').reverse().join('/')
+export const dataBr = (d: Date) => diaEmBrasilia(d).split('-').reverse().join('/')
 /** A anotação é da Heild: dizer isto evita que alguém a tome pelo desconhecimento registrado. */
 export const SO_ANOTACAO = 'A marcação fica só aqui: não é enviada à SEFAZ.'
 
@@ -136,6 +136,26 @@ export async function manifestacoesEmDuvida(tx: Tx, agora: Date, espera_horas: n
     const limite = l.conclusiva_ate ? new Date(l.conclusiva_ate as string) : null
     const prazo = limite ? `; o prazo ${limite < agora ? 'terminou' : 'termina'} em ${dataBr(limite)}` : ''
     return { id: `envio:${l.id as string}`, cliente_id: l.cliente_id as string, cliente: l.cliente as string, nota_id: l.nota_id as string | null, numero: l.numero as string | null, chave: chave!, evento: evento!, situacao: 'aguardando_confirmacao' as const, frase: l.resolucao?.saiu ? `${l.resolucao.por as string} informou que entrou, com o protocolo ${l.resolucao.protocolo as string}; aguardando o órgão mostrar${prazo}` : `enviada, aguardando confirmação pela distribuição${prazo}`, conclusiva_ate: limite?.toISOString() ?? null, dias_restantes: limite ? Math.max(0, diasEntre(diaEmBrasilia(agora), diaEmBrasilia(limite))) : null, protocolo_informado: l.resolucao?.saiu ? (l.resolucao.protocolo as string) : null, recusa: l.codigo_externo ? { codigo_externo: l.codigo_externo as string, texto: l.erro_texto as string } : null, desde: desde.toISOString(), conferir_a_partir_de: new Date(desde.getTime() + espera_horas * 3_600_000).toISOString() }
+  })
+}
+
+const ATO: Record<string, string> = { confirmada: 'confirmação da operação', desconhecida: 'desconhecimento da operação', nao_realizada: 'operação não realizada' }
+
+/**
+ * Manifestações desta nota que saíram, ficaram sem resposta e foram encerradas porque alguém disse que não
+ * entraram e a SEFAZ da UF não as mostrou. Não é prova: o Ambiente Nacional pode ter a que a UF não tem.
+ */
+export async function enviosSemProva(tx: Tx, cliente_id: string, chave: string) {
+  const linhas = await tx`
+    select id, chave, terminado_em, duvida_encerrada as d from conexao_execucao
+    where tipo = 'envio' and capacidade = 'nfe.manifestar' and cliente_id = ${cliente_id} and chave = any(${Object.keys(ATO).map((e) => `${chave}:${e}`)}) and duvida_encerrada is not null order by criado_em`
+  return linhas.map((l) => {
+    const evento = String(l.chave).split(':')[1]!
+    const em = String(l.d.em)
+    return {
+      id: l.id as string, evento, encerrado_por: String(l.d.por), encerrado_em: em, recusa: (l.d.recusa ?? null) as string | null,
+      frase: `Um envio de ${ATO[evento]!} desta nota ficou sem resposta e foi encerrado em ${dataBr(new Date(em))} por ${String(l.d.por)}${l.d.recusa ? ` (a SEFAZ da UF respondeu ${String(l.d.recusa)})` : ''}, sem prova de que não entrou`,
+    }
   })
 }
 

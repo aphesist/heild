@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "03ca3c7813f0df93",
+  "catalogo_hash": "4e1d50278559fab5",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -4568,7 +4568,7 @@
     {
       "name": "nota_obter",
       "nome": "nota.obter",
-      "description": "Uma nota com partes, valores, tributos e os eventos dela (cancelamento, manifestação, carta de correção).",
+      "description": "Uma nota com partes, valores, tributos e os eventos dela (cancelamento, manifestação, carta de correção). `envios_sem_prova` traz a manifestação que saiu, ficou sem resposta e foi encerrada sem prova de que não entrou.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4748,7 +4748,7 @@
     {
       "name": "notas_manifestar",
       "nome": "notas.manifestar",
-      "description": "Manifestação conclusiva de uma NF-e recebida (confirmar, desconhecer ou não realizada). Prepara e pede o cartão; só sai depois que uma pessoa aprova. A ciência não precisa: é automática.",
+      "description": "Manifestação conclusiva de uma NF-e recebida (confirmar, desconhecer ou não realizada). Prepara e pede o cartão; só sai depois que uma pessoa aprova. A ciência não precisa: é automática. `desistir_da_parada` larga a que foi aprovada e parou sem sair, para pedir outra (com outra justificativa, por exemplo).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4775,6 +4775,9 @@
             "type": "string",
             "minLength": 15,
             "maxLength": 255
+          },
+          "desistir_da_parada": {
+            "type": "boolean"
           }
         },
         "required": [

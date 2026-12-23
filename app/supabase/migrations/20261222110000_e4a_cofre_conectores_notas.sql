@@ -268,6 +268,11 @@ create table public.conexao_execucao (
   resposta jsonb,
   -- Envio em dúvida que uma pessoa conferiu lá fora: saiu (com o protocolo) ou não saiu. O worker conclui com isto.
   resolucao jsonb,
+  -- Os registros contrários que alguém já viu neste envio e mandou passar por cima: somam até ele acabar.
+  recusas_vistas text[] not null default '{}',
+  -- A dúvida acabou pela palavra de uma pessoa e o órgão não mostrou o envio: não há prova de que não entrou.
+  -- Fica à vista no histórico e no próximo cartão, até o órgão mostrar o que houve.
+  duvida_encerrada jsonb,
   custo_centavos numeric(14,4) not null default 0,
   tabela_ref text,
   erro_codigo text,
