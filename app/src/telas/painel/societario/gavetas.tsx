@@ -12,7 +12,8 @@ import type { Cliente, EstadoCiclo, Regime, VersaoPerfil } from '@/nucleo/modelo
 import { useTabela } from '@/nucleo/react'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { servicos, type DadosCnpj } from '@/servicos'
-import { cnpjValido, formatarCnpj, soDigitos } from '@/servicos/cadastros'
+import { mesmoCnpj } from '@/nucleo/cnpj'
+import { cnpjValido, formatarCnpj } from '@/servicos/cadastros'
 import { Ajuste, GavetaAjustes, GrupoAjustes } from '../ajustes'
 import { rotuloEstado } from '../anatomia'
 import { checklistPadrao, colAcessos, colCredenciais, colProcessos, type Credencial, type Processo } from './dados'
@@ -40,7 +41,7 @@ export function GavetaCadastrarCnpj({ onFechar }: { onFechar: () => void }) {
   const [dados, setDados] = useState<DadosCnpj | null>(null)
   const [erro, setErro] = useState('')
   const valido = cnpjValido(cnpj)
-  const repetido = clientes.find((c) => soDigitos(c.documento) === soDigitos(cnpj))
+  const repetido = clientes.find((c) => mesmoCnpj(c.documento, cnpj))
   const consultar = async () => {
     setEstado('consultando')
     try {
