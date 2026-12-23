@@ -177,6 +177,16 @@ describe('só o DP diz que não é', () => {
     expect(await ve(fiscal, v.id)).toBe(false)
   })
 
+  it('o trecho e o valor lidos saem de onde os integrantes leem quando alguém diz, ou sugere, que é de pessoal', async () => {
+    for (const quem of [undefined, INTEGRANTE]) {
+      const d = await subir(await readFile(path.join(m.exemplos, 'das-10-2026.pdf')), { tipo: 'guia' })
+      const lidos = async () => (await banco()`select metadados from documento where escritorio_id = ${ESC} and id = ${d.id}`)[0]!.metadados
+      expect(await lidos()).toMatchObject({ valor_centavos: 123456, texto_extraido: expect.any(String) })
+      expect((await ferramenta(m.app, adm, 'documento.classificar', { documento_id: d.id, tipo: 'holerite' }, quem)).status).toBe(200)
+      for (const campo of ['valor_centavos', 'texto_extraido']) expect(await lidos(), quem ? 'sugestão' : 'pessoa').not.toHaveProperty(campo)
+    }
+  })
+
   it('a sugestão de folha ou de holerite, de integrante, esconde na hora e avisa o DP uma vez', async () => {
     for (const tipo of ['folha', 'holerite']) {
       const d = await subir(pdfCom(...EXTRATO), { tipo: 'extrato' })
