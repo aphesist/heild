@@ -712,3 +712,15 @@ Fonte: [../apis/PERGUNTAS.md](../apis/PERGUNTAS.md) (branch `wf-backend-apis`, c
 - **Armazenamento no escritório:** os arquivos ficam no armazenamento de cada escritório; a Heild guarda índice, texto, miniaturas e cópias de vida curta. Conectores padrão (Google Drive, OneDrive e SharePoint, Dropbox, Box, S3 compatível, WebDAV, SFTP) e **agente local em Go** para servidor próprio, que tem de funcionar no piloto. No piloto, um escritório usa **Google Workspace** (liberação pelo administrador) e o outro, **servidor local com o agente** ([`../apis/ARMAZENAMENTO.md`](../apis/ARMAZENAMENTO.md)).
 - **Extensão de navegador:** escopo da v1, permissões, distribuição e testes do piloto em [`../apis/EXTENSAO.md`](../apis/EXTENSAO.md).
 - **Base legal (Q8):** a API de legislação do Senado funcionou sem cadastro; o LexML segue atrás de desafio antirrobô; o INLABS, em manutenção, pede cadastro gratuito, que o Enzo faz quando voltar.
+
+---
+
+## Adendo: prazo da manifestação do destinatário e achados da leitura das fontes (23/12/2026)
+
+Achado da sessão de construção do cofre e da captura de notas ao ler as fontes oficiais; conferido pela coordenação em publicações do setor.
+
+- **A manifestação conclusiva tem 90 dias, não 180.** O Ajuste SINIEF 14/2026 (DOU de 09/04/2026), em vigor desde 01/06/2026 com a NT 2020.001 v1.60, reduziu de 180 para 90 dias, contados da autorização da NF-e, o prazo de Confirmação da Operação, Desconhecimento da Operação e Operação não Realizada. A Ciência da Emissão continua com 10 dias. **Sem evento conclusivo em 90 dias, a operação é considerada ocorrida, com os efeitos da confirmação.** Estados podem ter prazos menores para certas operações (não tratado por estado nesta versão).
+- **Efeito no produto.** Cada nota capturada mostra a data-limite da conclusiva e os dias que faltam; a fila de "notas sem conclusão" do Painel (subplano 03, Manifestação) sai ordenada por esse prazo, vira pendência a 30 dias do limite e urgente a 10. Nota que o cliente disse não reconhecer e segue sem o desconhecimento registrado é sempre urgente. Para nota vencida o sistema não oferece o cartão de manifestação e explica que o caminho é a SEFAZ do estado.
+- **CT-e.** O pedido de distribuição exige `cUFAutor`; o esquema da distribuição do CT-e existe e é o usado nos testes.
+- **Consulta de protocolo.** A manifestação que fica em dúvida depois de uma queda é resolvida consultando o protocolo no autorizador do estado da nota, pela relação oficial de serviços; não é reenviada às cegas.
+
