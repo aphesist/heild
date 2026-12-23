@@ -30,6 +30,7 @@ import {
   type Registro,
   type RespostaOk,
   type RespostaValidado,
+  SEM_ADMINISTRADOR,
 } from '@heild/dominio'
 import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
 import { gravarNoEscritorio, noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
@@ -298,6 +299,7 @@ async function conferirMensagem(tx: Tx, antes: Registro | undefined, linha: Regi
     if (!doMotorSimulado && !podeLerLinha({ ctx, integrantes }, 'mensagem_integrante', era as never)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'mensagem_integrante', mensagem: `Não encontrei a mensagem ${linha.id}.` })
     if (era.sessao_chave !== l.sessao_chave) throw new ErroApi('IMUTAVEL', { campo: 'mensagem_integrante.sessao_chave', mensagem: 'A mensagem não muda de conversa.' })
   }
+  if (l.sessao_chave != null && typeof l.sessao_chave !== 'string') throw new ErroApi('ENTRADA_INVALIDA', { campo: 'mensagem_integrante.sessao_chave', mensagem: 'A conversa da mensagem é um texto.' })
   if (!l.sessao_chave?.startsWith('assistente:')) return
   const dono = era?.extras?.dono_id
   const quem = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
@@ -393,6 +395,16 @@ async function conferirEscritas(tx: Tx, bs: BancoServidor, p: Pedido, finais: Es
 }
 
 /** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
+/**
+ * O repositório já recusa tirar o último Administrador. Aqui é para dois que saem ao mesmo tempo: cada um
+ * ainda via o outro. Com a trava, o segundo confere depois de o primeiro confirmar.
+ */
+async function exigirAdministrador(tx: Tx, escritorioId: string) {
+  await tx`select pg_advisory_xact_lock(hashtextextended(${`administrador:${escritorioId}`}, 0))`
+  const [um] = await tx`select 1 from usuario where papel = 'administrador' and situacao = 'ativo' and arquivado_em is null limit 1`
+  if (!um) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: SEM_ADMINISTRADOR })
+}
+
 export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInterno = false): Promise<Aplicado> {
   const esc = p.sessao.claims.escritorio_id
   const finais = escritasFinais(bs)
@@ -439,6 +451,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
     }
   }
   if (comCartao) await tx`select set_config('heild.cartao', '', true)`
+  if (finais.some((e) => e.tabela === 'usuario' && bs.antes('usuario', e.id))) await exigirAdministrador(tx, esc)
   // Jobs pedidos pelo efeito: na mesma transação (encaixe da B2; ver jobs.ts).
   await enfileirarNaTransacao(tx, bs.jobs)
   if (eventos.length) {

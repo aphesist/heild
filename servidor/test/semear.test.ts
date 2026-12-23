@@ -50,13 +50,12 @@ describe('restaurar a demonstração com gente gravando', () => {
     const token = await entrar(app, { escritorio_id: ESC })
     const [pessoa] = await banco()`select id from usuario where escritorio_id = ${ESC} limit 1`
     const [cliente] = await banco()`select id from cliente where escritorio_id = ${ESC} limit 1`
-    let restaurando: ReturnType<typeof app.inject> | undefined
+    let restaurando: Promise<{ statusCode: number; body: string }> | undefined
     let acabou = false
     await banco().begin(async (tx) => {
       // Como o Timesheet: primeiro uma linha que a cascata vai apagar, e só no fim o que a restauração trava logo.
       await tx`update cliente set nome = nome where escritorio_id = ${ESC} and id = ${cliente.id}`
-      restaurando = app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${token}` }, payload: {} })
-      void restaurando.then(() => (acabou = true))
+      restaurando = app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${token}` }, payload: {} }).then((x) => ((acabou = true), x))
       await new Promise((r) => setTimeout(r, 600))
       expect(acabou).toBe(false)
       await tx`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, ${pessoa.id}, '2026-01-05') on conflict do nothing`

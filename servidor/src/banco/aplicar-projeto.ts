@@ -18,7 +18,8 @@ import { opcoesConexao, TROCAR_MARCA } from './conexao.ts'
  *    (`heild_interno.migracao`): é a marca de um projeto migrado de outro jeito, como o do wireframe;
  *  - sem `--aplicar`, só lista as migrações que faltam;
  *  - `--demonstracao`, junto com `--aplicar`, marca o banco como de demonstração: só assim ele se
- *    restaura e se semeia. Banco com dado de verdade nunca leva essa opção;
+ *    restaura e se semeia. Vale por aplicação: sem ela, a marca volta a falso, e o ambiente de
+ *    demonstração precisa levá-la toda vez. Banco com dado de verdade nunca leva essa opção;
  *  - não aplica `servidor/sql/00_supabase_local.sql` (papéis e esquema `auth` já existem no Supabase).
  *
  * Sem acesso ao Postgres (o container só sai por HTTPS), `--http` aplica pela API de gestão do
@@ -64,8 +65,11 @@ export function consultaHttp(ref: string): Consulta {
   return c
 }
 
-/** O banco passa a aceitar `restaurar_demonstracao()`. Só o dono grava esta linha, e sem ela a função recusa. */
-const MARCAR_DEMONSTRACAO = 'insert into heild_interno.ambiente (demonstracao) values (true) on conflict (unico) do update set demonstracao = true'
+/**
+ * Diz se o banco aceita `restaurar_demonstracao()`. Só o dono grava esta linha. Vai a cada aplicação: sem
+ * `--demonstracao` a marca volta a falso, senão um projeto marcado uma vez podia ser apagado para sempre.
+ */
+const marcarDemonstracao = (sim: boolean) => `insert into heild_interno.ambiente (demonstracao) values (${sim}) on conflict (unico) do update set demonstracao = excluded.demonstracao`
 
 /** Texto como literal SQL (só para valores nossos: nomes de migração, a senha gerada). */
 const literal = (v: string) => `'${v.replace(/'/g, "''")}'`
@@ -104,7 +108,7 @@ export async function aplicarProjetoHttp(o: { ref: string; confirmar: string | u
   await q(`do $$ begin
     if not exists (select 1 from pg_roles where rolname = 'app_api') then create role app_api login noinherit nobypassrls; end if;
   end $$; alter role app_api with password ${literal(o.senhaApi!)}; grant api_executor to app_api; grant usage on schema public to app_api;`)
-  if (o.demonstracao) await q(MARCAR_DEMONSTRACAO)
+  await q(marcarDemonstracao(o.demonstracao === true))
   dizer('Pronto. Falta: gancho de token (heild_interno.gancho_token) e Data API desligada.')
   return { ref: o.ref, faltam }
 }
@@ -144,7 +148,7 @@ export async function aplicarProjeto(o: { url: string; confirmar: string | undef
     await sql.unsafe(`alter role app_api with password '${o.senhaApi!.replace(/'/g, "''")}'`)
     await sql.unsafe('grant api_executor to app_api')
     await sql.unsafe('grant usage on schema public to app_api')
-    if (o.demonstracao) await sql.unsafe(MARCAR_DEMONSTRACAO)
+    await sql.unsafe(marcarDemonstracao(o.demonstracao === true))
     dizer('Pronto. Falta no painel: gancho de token (heild_interno.gancho_token) e Data API desligada.')
     return { ref, faltam }
   } finally {

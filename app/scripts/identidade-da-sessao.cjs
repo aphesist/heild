@@ -65,6 +65,7 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     await p.waitForFunction(() => sessionStorage.getItem('heild:sessao') === 'u3')
     // Recarregar com a conta guardada: a primeira coisa que ela faz já tem de sair em nome dela.
     await p.goto(`${base}#/kit`)
+    leem.length = 0
     await p.reload()
     await pronto()
     const texto = `Quem escreveu foi a Ana (${qual}, ${randomUUID().slice(0, 6)})`
@@ -80,10 +81,85 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     const eventos = linha ? await sql`select ator_tipo, ator_id from evento where resultado_ref = ${linha.id}` : []
     ok(eventos.length > 0 && eventos.every((e) => e.ator_tipo === 'pessoa' && e.ator_id === 'u3'), `app ${qual}: o histórico registra o Membro como autor (${JSON.stringify(eventos)})`)
     ok(escrevem.length > 0 && escrevem.every((c) => c.includes('"u3"')), `app ${qual}: toda escrita saiu com a credencial dele (${escrevem.length})`)
-    // Só a primeira leitura, antes de haver conta na tela, é a da lista de contas da demonstração.
+    // Desde a primeira: antes de a tela montar já se sabe quem é a pessoa, pela sessão guardada.
     for (let i = 0; i < 25 && !leem.at(-1)?.includes('"u3"'); i++) await p.waitForTimeout(200)
-    ok(!!leem.at(-1)?.includes('"u3"'), `app ${qual}: a tela lê com a credencial dele`)
+    ok(leem.length > 0 && leem.every((c) => c.includes('"u3"')), `app ${qual}: recarregada, a tela lê com a credencial dele desde a primeira leitura (${leem.length})`)
     await p.screenshot({ path: `${out}/identidade-${qual.replaceAll(' ', '-')}.png` })
+    await p.context().close()
+  }
+
+  /* ---------- A pessoa troca, ou perde a conta, com a tela aberta ---------- */
+  {
+    const p = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+    p.setDefaultTimeout(20000)
+    const deQuem = (q) => Buffer.from((q.headers().authorization ?? '').split('.')[1] ?? '', 'base64url').toString()
+    /** As leituras inteiras que chegaram, na ordem: o que está na tela é da última. */
+    const fotos = []
+    p.on('response', (r) => /\/v1\/sincronizar/.test(r.url()) && !/desde=/.test(r.url()) && r.ok() && fotos.push(deQuem(r.request())))
+    const entrar = async (nome, id) => {
+      await p.getByRole('button', { name: nome }).first().click()
+      await p.getByRole('button', { name: 'Entrar', exact: true }).click()
+      await p.waitForTimeout(400)
+      if (await p.getByLabel('Código').count()) {
+        await p.getByLabel('Código').fill('123456')
+        await p.keyboard.press('Enter')
+      }
+      await p.waitForFunction((x) => sessionStorage.getItem('heild:sessao') === x, id)
+    }
+    const sair = async () => {
+      await p.getByRole('button', { name: 'Conta', exact: true }).click()
+      await p.getByRole('button', { name: 'Sair', exact: true }).click()
+      await p.waitForFunction(() => sessionStorage.getItem('heild:sessao') === null)
+    }
+    const ate = async (serve, ms = 15000) => {
+      const fim = Date.now() + ms
+      while (!serve() && Date.now() < fim) await p.waitForTimeout(150)
+      return serve()
+    }
+    await p.goto(process.env.URL_APP)
+    await p.waitForFunction(() => document.body && !document.body.innerText.includes('Abrindo o escritório'), null, { timeout: 45000 })
+    await entrar(/Ana Souza/, 'u3')
+    ok(await ate(() => fotos.at(-1)?.includes('"u3"')), 'a Ana entrou, e a tela leu como ela')
+
+    // A leitura da pessoa nova cai na rede: a tela não pode ficar com o que era da anterior.
+    let caidas = 0
+    await p.route(/\/v1\/sincronizar\?classes=1,2$/, (rota) => (deQuem(rota.request()).includes('"u7"') && caidas++, rota.abort()))
+    await sair()
+    await entrar(/Rafael/, 'u7')
+    await ate(() => caidas > 0)
+    await p.waitForTimeout(500)
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
+    ok((await ate(() => fotos.at(-1)?.includes('"u7"'))) && caidas > 0, `trocou de pessoa sem rede: quando ela volta, a tela relê como o Rafael (${caidas} quedas)`)
+
+    // A leitura da anterior chega depois da troca: não vale para a nova.
+    let segurou = 0
+    await p.route(/\/v1\/sincronizar\?classes=1,2$/, async (rota) => {
+      if (deQuem(rota.request()).includes('"u3"')) {
+        segurou++
+        await new Promise((r) => setTimeout(r, 4000))
+      }
+      await rota.fallback()
+    })
+    await sair()
+    await entrar(/Ana Souza/, 'u3')
+    await ate(() => segurou > 0)
+    await sair()
+    await entrar(/Rafael/, 'u7')
+    await p.waitForTimeout(5000)
+    ok((await ate(() => fotos.at(-1)?.includes('"u7"'))) && segurou > 0, 'a leitura que ainda era da Ana chega tarde e não fica: a última é a do Rafael')
+    await p.unrouteAll({ behavior: 'ignoreErrors' })
+
+    // O Administrador desativa a conta com a tela dela aberta.
+    try {
+      await sql`update usuario set situacao = 'desativado' where escritorio_id = 'esc-andrade' and id = 'u7'`
+      const aviso = await p.getByText(/Sua conta não está mais ativa/).first().waitFor({ state: 'visible', timeout: 20000 }).then(() => true, () => false)
+      const fora = await p.getByRole('button', { name: 'Entrar', exact: true }).waitFor({ state: 'visible' }).then(() => true, () => false)
+      ok(aviso && fora && (await p.evaluate(() => sessionStorage.getItem('heild:sessao'))) === null, 'conta desativada com a tela aberta: ela sai, e a pessoa lê o motivo')
+      await p.screenshot({ path: `${out}/conta-desativada.png` })
+      ok(await ate(() => !fotos.at(-1)?.includes('"u7"')), 'e o que estava na tela dela foi trocado pela leitura da entrada')
+    } finally {
+      await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u7'`
+    }
     await p.context().close()
   }
   await b.close()

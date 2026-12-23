@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http'
 import { podeLerLinha, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import { abrirSessao, type Sessao } from './auth/sessao.ts'
-import { escritoriosComPerfil, invalidarEscritorio, TABELAS_DO_PERFIL } from './auth/cache-perfil.ts'
+import { escritoriosComPerfil, invalidarEscritorio, TABELAS_DO_PERFIL, viradaDoDia } from './auth/cache-perfil.ts'
 import { config } from './config.ts'
 import { noEscritorio, paraJson, type Sql } from './banco/pg.ts'
 import { ErroApi } from './executor/erro.ts'
@@ -53,6 +53,8 @@ export class Fluxo {
   private escritorios = new Map<string, Escritorio>()
   private relogio: ReturnType<typeof setInterval> | null = null
   private rodando = false
+  /** Quando o dia vira: vínculo e exceção vencem sem que linha nenhuma mude. */
+  private vira = viradaDoDia()
   /** Contagem do que foi mandado (para o teste e a métrica). */
   enviados = 0
 
@@ -104,10 +106,17 @@ export class Fluxo {
   }
 
   /** Uma volta: lê a cauda de cada escritório acompanhado. Público para os testes. */
-  async passo() {
+  async passo(agora = Date.now()) {
     if (this.rodando) return
     this.rodando = true
     try {
+      if (agora >= this.vira) {
+        this.vira = viradaDoDia(agora)
+        for (const [esc, e] of this.escritorios) {
+          invalidarEscritorio(esc)
+          for (const c of e.conexoes) await this.remontar(c)
+        }
+      }
       // O cache do perfil também segue a cauda: escritório com perfil guardado é acompanhado.
       for (const esc of escritoriosComPerfil()) if (!this.escritorios.has(esc)) await this.registrar(esc)
       for (const [esc, e] of this.escritorios) {
@@ -148,7 +157,7 @@ export class Fluxo {
     if (mudancas.some((m) => TABELAS_DO_PERFIL.has(m.tabela))) {
       invalidarEscritorio(esc)
       for (const c of e.conexoes) await this.remontar(c)
-    } else if (mudancas.some((m) => m.tabela === 'participacao' || m.tabela === 'conversa_interna' || m.tabela === 'conversa')) {
+    } else if (mudancas.some((m) => m.tabela === 'participacao' || m.tabela === 'conversa_interna' || m.tabela === 'conversa' || m.tabela === 'integrante')) {
       for (const c of e.conexoes) c.escopo = await noEscritorio(this.sql, { sub: c.sessao.claims.sub, escritorio_id: esc }, (tx) => escopoDaSessao(tx, c.sessao))
     }
     for (const c of e.conexoes) {

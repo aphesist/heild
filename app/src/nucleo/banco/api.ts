@@ -198,6 +198,8 @@ export interface AdaptadorApi extends Adaptador {
   aoMudarConsulta(ouvinte: (tabela: NomeTabela) => void): () => void
   /** O trabalho simulado dos integrantes pode rodar aqui? Quem diz é o servidor; até ele dizer, não. */
   simulacao(): boolean
+  /** A conta de quem está na tela deixou de valer: os dados já saíram, falta a sessão sair. */
+  aoPerderConta(ouvinte: () => void): () => void
   /** Quem lê agora (a pessoa da tela), para o token das consultas e do SSE. */
   definirLeitor(quem: () => AtorComando): void
   /**
@@ -224,6 +226,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   let simulacao = false
   /** Última versão sincronizada de cada escritório (para o delta). */
   const versoes = new Map<Id, number>()
+  /** O resumo do acesso com que o cache foi lido: se já não é o do servidor, ele manda tudo de novo. */
+  const acessos = new Map<Id, string>()
+  /** O que toda leitura do escritório diz além das linhas. */
+  const anotarLeitura = (escritorio: Id, json: Record<string, unknown>) => {
+    simulacao = json.simulacao === true
+    if (typeof json.acesso === 'string') acessos.set(escritorio, json.acesso)
+  }
   const ouvintesConsulta = new Set<(tabela: NomeTabela) => void>()
   let leitor: (() => AtorComando) | null = null
   let fluxo: { chave: string; parar: () => void } | null = null
@@ -240,6 +249,15 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     return { status: r.status, json: json as Record<string, unknown> }
   }
 
+  /** A primeira leitura sai antes de a tela saber quem é a pessoa: vale a da sessão guardada, se ela é deste escritório. */
+  const pessoaGuardada = () => {
+    try {
+      return window.sessionStorage.getItem('heild:sessao')
+    } catch {
+      return null
+    }
+  }
+  const semConta = new Set<string>()
   /** Token de demonstração para quem age (cacheado por pessoa). */
   const token = (escritorio: Id, ator: AtorComando): Promise<string> => {
     const pedido =
@@ -251,13 +269,19 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
             ? { escritorio_id: escritorio, cliente_id: ator.cliente_id, ...(ator.nome ? { nome: ator.nome } : {}) }
             : ator.tipo !== 'pessoa_cliente' && ultimaPessoa.get(escritorio)
               ? { escritorio_id: escritorio, usuario_id: ultimaPessoa.get(escritorio)! }
-              : { escritorio_id: escritorio, papel: 'administrador' }
+              : pessoaGuardada() && !semConta.has(`${escritorio}|${pessoaGuardada()}`)
+                ? { escritorio_id: escritorio, usuario_id: pessoaGuardada()! }
+                : { escritorio_id: escritorio, papel: 'administrador' }
     const k = JSON.stringify(pedido)
     let t = tokens.get(k)
     if (!t) {
       t = chamar('POST', '/v1/auth/demonstracao', pedido).then((r) => {
         if (r.status !== 200) {
           tokens.delete(k)
+          if ('usuario_id' in pedido && ator.tipo !== 'pessoa' && r.json?.codigo === 'CONTA_INATIVA' && !semConta.has(`${escritorio}|${pedido.usuario_id}`)) {
+            semConta.add(`${escritorio}|${pedido.usuario_id}`)
+            return token(escritorio, ator)
+          }
           throw Object.assign(new ErroAdaptador('api', `Não entrou na API (${r.status}): ${String(r.json?.mensagem ?? '')}`), { status: r.status })
         }
         return String(r.json.token)
@@ -281,9 +305,22 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const pedirComo = async (escritorio: Id, ator: AtorComando, metodo: 'GET' | 'POST', caminho: string, corpo?: unknown, extras: Record<string, string> = {}, sinal?: AbortSignal) => {
     const cabecalhos = await cabecalhosDe(escritorio, ator)
     const r = await chamar(metodo, caminho, corpo, { ...cabecalhos, ...extras }, sinal)
-    if (r.status !== 401) return r
+    if (r.status !== 401) return conferirConta(escritorio, ator, r)
     await esquecerToken(cabecalhos.authorization)
-    return chamar(metodo, caminho, corpo, { ...(await cabecalhosDe(escritorio, ator)), ...extras }, sinal)
+    return conferirConta(escritorio, ator, await chamar(metodo, caminho, corpo, { ...(await cabecalhosDe(escritorio, ator)), ...extras }, sinal))
+  }
+  /** Conta arquivada ou desativada com a tela aberta: o que ela tinha lido sai do navegador, e ela sai. */
+  const ouvintesConta = new Set<() => void>()
+  const conferirConta = <R extends { status: number; json: Record<string, unknown> }>(escritorio: Id, ator: AtorComando, r: R): R => {
+    if (r.json?.codigo !== 'CONTA_INATIVA' || ator.tipo !== 'pessoa') return r
+    if (ultimaPessoa.get(escritorio) === ator.usuario_id) ultimaPessoa.delete(escritorio)
+    const naTela = atorLeitor()
+    if (naTela.tipo !== 'pessoa' || naTela.usuario_id !== ator.usuario_id || banco?.escritorioId !== escritorio) return r
+    esquecerPendencias()
+    acessos.delete(escritorio)
+    banco.recarregarDe(paraFotografia({ escritorio: banco.ler('escritorio') as Registro[], assinatura: banco.ler('assinatura') as Registro[] }))
+    ouvintesConta.forEach((o) => o())
+    return r
   }
   /** Só o que venceu: outro pedido pode já ter trocado. */
   const esquecerToken = async (authorization: string) => {
@@ -479,14 +516,16 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
 
   /** `limpo`: quem lê mudou, ou o acesso dela; nem o histórico que estava no cache continua. */
   const sincronizar = async (escritorio: Id, limpo = false): Promise<Fotografia | null> => {
+    const quem = chaveDoLeitor()
     const r = await pedirComo(escritorio, atorLeitor(), 'GET', '/v1/sincronizar?classes=1,2')
+    // A pessoa trocou com a leitura a caminho: o que voltou é da outra.
+    if (chaveDoLeitor() !== quem) return sincronizar(escritorio, true)
     if (r.status !== 200) throw new ErroAdaptador('api', `Não leu o escritório ${escritorio} (${r.status}): ${String(r.json?.mensagem ?? '')}`)
     const tabelas = (r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>
     if (!tabelas.escritorio?.length) return null
     const versaoDaFoto = Number(r.json.versao ?? 0)
     versoes.set(escritorio, versaoDaFoto)
-    simulacao = r.json.simulacao === true
-    leitorSincronizado = chaveDoLeitor()
+    anotarLeitura(escritorio, r.json)
     esquecerPendencias()
     // Classe 3: o que já estava no cache fica (é histórico consultado), mais a página mais recente.
     const quentes = await aquecer(escritorio)
@@ -496,6 +535,9 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       for (const l of quentes[t] ?? []) porId.set(l.id, l)
       tabelas[t] = [...porId.values()].sort((a, b) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id))
     }
+    if (chaveDoLeitor() !== quem) return sincronizar(escritorio, true)
+    // Só agora, com tudo na mão: se a rede cair antes, a troca de pessoa continua por fazer.
+    leitorSincronizado = quem
     garantirFluxo(escritorio)
     retomarDaFoto(escritorio, versaoDaFoto)
     return paraFotografia(tabelas)
@@ -520,12 +562,15 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       void (async () => {
         const desde = versoes.get(escritorio)
         if (desde === undefined || banco?.escritorioId !== escritorio) return
-        const r = await pedirComo(escritorio, atorLeitor(), 'GET', `/v1/sincronizar?classes=1,2&desde=${desde}`)
+        const quem = chaveDoLeitor()
+        const acesso = acessos.get(escritorio)
+        const r = await pedirComo(escritorio, atorLeitor(), 'GET', `/v1/sincronizar?classes=1,2&desde=${desde}${acesso ? `&acesso=${acesso}` : ''}`)
+        // Lido para outra pessoa (trocou no caminho, ou a troca ainda não terminou): o `relogioLeitor` relê tudo.
+        if (chaveDoLeitor() !== quem || (leitorSincronizado !== null && leitorSincronizado !== quem)) return
         if (r.status === 429) setTimeout(() => pedirDelta(escritorio), esperaDoLimite(r.json))
         if (r.status >= 500) throw new Error(String(r.status))
         if (r.status !== 200 || banco?.escritorioId !== escritorio) return
         deltasPerdidos = 0
-        simulacao = r.json.simulacao === true
         if (r.json.completa) {
           // O acesso da pessoa mudou: o que estava no navegador sai, e a fila dela vai antes para não se perder.
           await emSerie(() => enviarFila(escritorio))
@@ -557,18 +602,24 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    */
   let leitorSincronizado: string | null = null
   const chaveDoLeitor = () => JSON.stringify(atorLeitor())
+  let relendoPara: string | null = null
   const relogioLeitor = typeof window !== 'undefined' ? window.setInterval(() => {
     const esc = banco?.escritorioId
-    if (!esc || banco?.estado !== 'pronto' || leitorSincronizado === null) return
+    if (!esc || banco?.estado !== 'pronto' || leitorSincronizado === null || relendoPara !== null) return
     const chave = chaveDoLeitor()
     if (chave === leitorSincronizado) return
-    leitorSincronizado = chave
+    relendoPara = chave
     void emSerie(() => enviarFila(esc))
       .then(() => sincronizar(esc, true))
       .then((foto) => {
         if (foto && banco?.escritorioId === esc) banco.recarregarDe(foto)
       })
-      .catch((e) => console.warn('[heild] não reli o escritório para a pessoa nova:', e instanceof Error ? e.message : e))
+      .catch(async (e) => {
+        // Até conseguir: o que está na tela ainda é da pessoa anterior.
+        console.warn('[heild] não reli o escritório para a pessoa nova:', e instanceof Error ? e.message : e)
+        await new Promise((r) => setTimeout(r, 2000))
+      })
+      .finally(() => (relendoPara = null))
   }, 1000) : null
   void relogioLeitor
 
@@ -604,7 +655,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
             const dados = /^data: (.+)$/m.exec(bloco)?.[1]
             if (banco?.escritorioId !== escritorio) continue
             // `pronto`: o fluxo ligou agora; o que mudou enquanto ele estava fora não vem como aviso.
-            if (evento === 'acesso' || evento === 'pronto') pedirDelta(escritorio)
+            // `fim`: o servidor desligou esta conta, ou reiniciou. A leitura diz qual dos dois.
+            if (evento === 'acesso' || evento === 'pronto' || evento === 'fim') pedirDelta(escritorio)
             if (evento !== 'mudanca' || !dados) continue
             const m = JSON.parse(dados) as { tabela: NomeTabela; ids: Id[]; versao: number; marcas?: { marca: string; versao: number }[] }
             if (classeDaTabela(m.tabela) === 3) {
@@ -661,7 +713,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const r = await pedirComo(escritorioId, { tipo: 'sistema' }, 'POST', '/v1/demonstracao/restaurar', {})
       if (r.status !== 200) throw new ErroAdaptador('api', `Não restaurou o escritório ${escritorioId} (${r.status}): ${String(r.json?.mensagem ?? '')}`)
       versoes.set(escritorioId, Number(r.json.versao ?? 0))
-      simulacao = r.json.simulacao === true
+      anotarLeitura(escritorioId, r.json)
       // O servidor devolve as classes 1 e 2 do escritório semeado; a classe 3 começa da página mais recente (o cache antigo não vale mais).
       const tabelas = { ...((r.json.tabelas ?? {}) as Partial<Record<NomeTabela, Registro[]>>), ...(await aquecer(escritorioId)) }
       retomarDaFoto(escritorioId, Number(r.json.versao ?? 0))
@@ -713,16 +765,22 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const escritorio = banco?.escritorioId
       if (!escritorio) throw new ErroAdaptador('api', 'Nenhum escritório aberto.')
       garantirFluxo(escritorio)
+      const quem = chaveDoLeitor()
       const p = await pagina(escritorio, ferramenta, entrada)
       // As linhas consultadas (visão de tela) entram no cache da classe 3: as telas que leem a tabela as veem.
       const tabela = (Object.entries(LISTA_DA_TABELA).find(([, f]) => f === ferramenta)?.[0] ?? null) as NomeTabela | null
-      if (tabela && entrada.visao === 'tela' && banco?.escritorioId === escritorio) aplicar(escritorio, p.linhas.map((linha) => ({ tabela, linha })), [])
+      if (tabela && entrada.visao === 'tela' && chaveDoLeitor() === quem && banco?.escritorioId === escritorio) aplicar(escritorio, p.linhas.map((linha) => ({ tabela, linha })), [])
       return p
     },
 
     aoMudarConsulta(ouvinte) {
       ouvintesConsulta.add(ouvinte)
       return () => ouvintesConsulta.delete(ouvinte)
+    },
+
+    aoPerderConta(ouvinte) {
+      ouvintesConta.add(ouvinte)
+      return () => ouvintesConta.delete(ouvinte)
     },
 
     definirLeitor(quem) {

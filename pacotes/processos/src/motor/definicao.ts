@@ -113,6 +113,11 @@ export type Passo<E = any> =
       chave: (s: Estado<E>) => string
       /** Esquema da resposta do órgão: fora dele é `ESQUEMA_EXTERNO` (OWASP API10; 08, 2.5). */
       resultado: z.ZodObject
+      /**
+       * Até quando insistir com o órgão fora do ar (erro `INDISPONIVEL`: nada saiu). O passo volta em 5, 15 e
+       * 60 minutos, e depois de hora em hora. Sem o prazo, repete poucas vezes e falha, como qualquer outro erro.
+       */
+      esperar_ate?: (s: Estado<E>) => Date
       /** No modo sombra o órgão nunca é chamado: o que o passo devolve no lugar (marcado como sombra). */
       sombra?: (s: Estado<E>) => Record<string, unknown>
     }

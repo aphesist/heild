@@ -31,6 +31,9 @@ export type EstadoExecucao = 'pendente' | 'executando' | 'aguardando_operario' |
 const TERMINAIS: EstadoExecucao[] = ['concluida', 'falhou', 'cancelada']
 const EM_VOO: EstadoExecucao[] = ['pendente', 'executando', 'aguardando_operario', 'aguardando_externo', 'aguardando_cartao', 'parcial']
 
+/** Minutos entre uma volta e outra com o órgão fora do ar; depois da última, de hora em hora. */
+const ESPERAS_MIN = [5, 15, 60]
+
 /** Conector externo (sessão futura). A B2 só define a forma; os testes usam um simulado. */
 export interface Conector {
   executar(metodo: string, argumentos: Record<string, unknown>, opcoes: { chave: string; escritorio_id: string }): Promise<Record<string, unknown>>
@@ -155,6 +158,7 @@ const DECIDE = {
 const pessoasDoSetor = (tx: Tx, setor: string) => tx`
   select distinct u.id, u.nome from usuario u
   join vinculo_setor v on v.escritorio_id = u.escritorio_id and v.usuario_id = u.id and v.arquivado_em is null
+    and v.vigente_de <= current_date and (v.vigente_ate is null or v.vigente_ate >= current_date)
   join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
   where s.codigo = ${setor} and u.situacao = 'ativo' and u.arquivado_em is null order by u.nome`
 
@@ -984,6 +988,7 @@ export class Motor {
         })
         return
       }
+      if ((erro as { codigo?: string })?.codigo === 'INDISPONIVEL' && (await this.esperarOrgao(job, e.passo, erro as Error))) return
       // Volta a `executando` no mesmo passo: a retentativa consulta pela chave antes de reenviar.
       await comEscritorio(this.d.sql, job.escritorio_id, (tx) =>
         tx`update execucao set estado = 'executando', erro = ${tx.json({ codigo: 'EXTERNO', mensagem: String((erro as Error)?.message ?? erro), passo: job.ordem } as never)}
@@ -1003,6 +1008,28 @@ export class Motor {
         argumentos_resumo: { chave: e.chave, argumentos_hash: hashDe(e.argumentos) },
       })
       await this.concluirPasso(tx, ex, job.ordem, job.tentativa, e.passo, { ...resultado, ja_feito: false }, { evento_id })
+    })
+  }
+
+  /**
+   * O órgão está fora do ar e nada saiu: o mesmo passo volta mais tarde, sem gastar as tentativas da fila nem
+   * ocupar vaga (`aguardando_externo` não conta no limite). A última volta é cinco minutos antes do prazo.
+   * Falso quando o procedimento não informa prazo, ou quando ele não deixa mais esperar.
+   */
+  private async esperarOrgao(job: JobPasso, passo: Extract<Passo, { tipo: 'externo' }>, erro: Error): Promise<boolean> {
+    if (!passo.esperar_ate) return false
+    return comEscritorio(this.d.sql, job.escritorio_id, async (tx) => {
+      const ex = await this.travar(tx, job.execucao_id)
+      if (!ex || ex.estado !== 'aguardando_externo' || ex.passo_atual !== job.ordem || ex.tentativa_passo !== job.tentativa) return true // já andou, ou foi cancelada
+      const antes = (ex as unknown as { erro: { codigo?: string; esperas?: number } | null }).erro
+      const esperas = antes?.codigo === 'INDISPONIVEL' ? (antes.esperas ?? 0) : 0
+      const minutos = ESPERAS_MIN[esperas] ?? 60
+      const ultima = passo.esperar_ate!(await this.estado(tx, ex, this.versao(ex.procedimento_id, ex.versao))).getTime() - 5 * 60_000
+      if (!(ultima > Date.now())) return false
+      const volta = new Date(Math.min(Date.now() + minutos * 60_000, ultima))
+      await tx`update execucao set erro = ${tx.json({ codigo: 'INDISPONIVEL', mensagem: erro.message, passo: job.ordem, esperas: esperas + 1, volta_em: volta.toISOString() } as never)} where id = ${ex.id}`
+      await enfileirar(this.d.boss, tx, FILAS.passo, job, { prioridade: ex.prioridade, depois: volta })
+      return true
     })
   }
 

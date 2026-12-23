@@ -183,6 +183,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
     const q = z
       .object({
         desde: z.coerce.number().int().min(0).optional(),
+        /** O resumo do acesso que veio na resposta anterior. */
+        acesso: z.string().regex(/^[0-9a-f]{32}$/).optional(),
         // `classes=1,2` (padrão). A classe 3 não existe aqui: é por consulta paginada (useConsulta).
         classes: z
           .string()
@@ -193,7 +195,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       .strict()
       .safeParse(req.query)
     if (!q.success) throw erroDeEntrada(q.error.issues)
-    const foto = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => sincronizar(tx, s, { desde: q.data.desde, classes: q.data.classes }))
+    const foto = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => sincronizar(tx, s, { desde: q.data.desde, classes: q.data.classes, acesso: q.data.acesso }))
     const quantidade = Object.values(foto.tabelas).reduce((n, ls) => n + (ls?.length ?? 0), 0)
     leituras.registrar(s, { ferramenta: 'sincronizar', quantidade, filtros: { desde: q.data.desde ?? null, classes: foto.classes } })
     return foto

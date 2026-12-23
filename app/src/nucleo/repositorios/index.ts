@@ -1,7 +1,7 @@
 import { banco, bancoAtual } from '../banco'
 import { instalarCapturaApi } from '../banco/api'
 import type { Banco, Transacao } from '../banco/banco'
-import type { CartaoAprovacao, Id, MensagemInterna, NomeTabela, Notificacao, StatusTarefa, Tabelas, Tarefa } from '../modelo/entidades'
+import type { CartaoAprovacao, Id, MensagemInterna, NomeTabela, Notificacao, StatusTarefa, Tabelas, Tarefa, Usuario } from '../modelo/entidades'
 import { ErroPermissao, ErroRegra } from '../permissoes/autorizar'
 import { alvoDoCartao, motivoParaNaoDecidir } from '../permissoes/decisao'
 import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
@@ -198,6 +198,14 @@ function conferirMudancaDeCartao(antes: CartaoAprovacao, depois: CartaoAprovacao
 
 /* ---------- Regras por entidade ---------- */
 
+export const SEM_ADMINISTRADOR = 'O escritório não pode ficar sem Administrador ativo: passe esse papel a outra pessoa antes.'
+const administra = (u: Usuario) => u.papel === 'administrador' && u.situacao === 'ativo' && !u.arquivado_em
+/** A mudança deixa o escritório sem quem administre as contas (e sem quem desfaça isso)? */
+function tiraOAdministrador(depois: Usuario): boolean {
+  const antes = b().obter('usuario', depois.id)
+  return !!antes && administra(antes) && !administra(depois) && !b().ler('usuario').some((u) => u.id !== depois.id && administra(u))
+}
+
 const regras = <K extends NomeTabela>(r: RegrasEntidade<K>) => r
 const porSetor = (r: { setor_id?: Id | null; cliente_id?: Id | null }) => ({ setor_id: r.setor_id ?? null, cliente_id: r.cliente_id ?? null })
 
@@ -206,7 +214,7 @@ export const repos = {
   assinaturas: new Repositorio(b, regras({ tabela: 'assinatura', prefixo: 'ass', artigo: 'a assinatura', ferramentas: { criar: 'escritorio.configurar', atualizar: 'escritorio.configurar' }, exclusao: 'proibida', rotulo: (r) => r.plano })),
   pessoas: new Repositorio(b, regras({ tabela: 'pessoa', prefixo: 'pe', artigo: 'a pessoa', ferramentas: { criar: 'pessoa.criar', atualizar: 'pessoa.atualizar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Pessoa não se apaga: funda ou desative (R7).', rotulo: (r) => r.nome, validar: (r) => (r.nome.trim() ? null : 'A pessoa precisa de um nome.') })),
   identidades: new Repositorio(b, regras({ tabela: 'identidade', prefixo: 'id', artigo: 'a identidade', ferramentas: { criar: 'pessoa.atualizar', atualizar: 'pessoa.atualizar' }, exclusao: 'proibida', rotulo: (r) => r.valor })),
-  usuarios: new Repositorio(b, regras({ tabela: 'usuario', prefixo: 'u', artigo: 'a conta de', ferramentas: { criar: 'conta.usuario.salvar', atualizar: 'conta.usuario.salvar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Conta não se apaga: desative (o histórico continua).', rotulo: (r) => r.nome, validar: (r) => (!r.nome.trim() ? 'A conta precisa de um nome.' : !/^\S+@\S+\.\S+$/.test(r.email_login) ? 'E-mail inválido.' : null) })),
+  usuarios: new Repositorio(b, regras({ tabela: 'usuario', prefixo: 'u', artigo: 'a conta de', ferramentas: { criar: 'conta.usuario.salvar', atualizar: 'conta.usuario.salvar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Conta não se apaga: desative (o histórico continua).', rotulo: (r) => r.nome, validar: (r) => (!r.nome.trim() ? 'A conta precisa de um nome.' : !/^\S+@\S+\.\S+$/.test(r.email_login) ? 'E-mail inválido.' : tiraOAdministrador(r) ? SEM_ADMINISTRADOR : null) })),
   vinculos: new Repositorio(b, regras({ tabela: 'vinculo_setor', prefixo: 'vs', artigo: 'o vínculo', ferramentas: { criar: 'conta.usuario.salvar', atualizar: 'conta.usuario.salvar', excluir: 'conta.usuario.salvar' }, exclusao: 'definitiva', rotulo: (r) => `${r.usuario_id} · ${r.setor_id}` })),
   excecoes: new Repositorio(b, regras({ tabela: 'excecao_tela', prefixo: 'x', artigo: 'a exceção', ferramentas: { criar: 'conta.excecao.salvar', atualizar: 'conta.excecao.salvar', excluir: 'conta.excecao.remover' }, exclusao: 'definitiva', rotulo: (r) => r.tela_ou_ferramenta, validar: (r) => (r.motivo.trim() ? null : 'A exceção precisa de motivo (vai para o evento).') })),
   carteiras: new Repositorio(b, regras({ tabela: 'carteira_cliente', prefixo: 'cc', artigo: 'o cliente da carteira', ferramentas: { criar: 'conta.usuario.salvar', atualizar: 'conta.usuario.salvar', excluir: 'conta.usuario.salvar' }, exclusao: 'definitiva', rotulo: (r) => r.cliente_id })),

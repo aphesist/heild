@@ -283,6 +283,8 @@ Quem pediu não decide: isso já vale para esse cartão.
 | `20261222090000_sync_cartao` | falta aplicar | **nunca** | no PROD a demonstração grava cartão já decidido direto no banco |
 | `20261222090001_sync_em_restauracao` | falta aplicar | não | só acrescenta a função que as migrações das trilhas usam |
 | `20261223090000_sync_restauracao` | falta aplicar | **nunca** | no PROD a tela restaura a demonstração como `authenticated`, e ela tira isso |
+| `20261223120000_sync_restaurar_sem_impasse` | falta aplicar | **nunca** | refaz a restauração da `20261223090000` |
+| `20261223130000_sync_cartao_e_fila` | falta aplicar | **nunca** | refaz o gatilho da `20261222090000` e o alvo da fila da `20261223090000` |
 | `20261222120000_e4b_agente`, `20261222170000_abertos_fontes` | faltam aplicar | não | são do agente local e das fontes públicas, que só o servidor usa |
 
 Nada se aplica na nuvem sem a autorização do dono. A `20261222090000` foi editada no lugar durante este PR: ela nunca entrou no `backend`, e só bancos locais descartáveis, recriados a cada rodada, tiveram a versão antiga. Depois do merge, mudança nela é migração nova.
@@ -433,32 +435,63 @@ Em `/v1/operacoes` com `linhas`, faltar um texto obrigatório respondia 500: a `
 
 ### O que ainda falta
 
-Sigilo e acesso, primeiro na próxima leva e antes de qualquer cliente ou dado real (achados da leitura independente desta):
-
-- **Duas abas da mesma conta** dividem a fila de escrita, que é do navegador. O servidor não duplica (a chave é a mesma), mas se a outra aba envia e ele recusa, o aviso aparece na aba errada.
-- **Perder o acesso sem que uma linha própria mude** não chega à tela: exceção ou vínculo que só venceu, integrante que troca de setor, pessoa que sai da equipe gerida, mudança de acesso confirmada fora de ordem. Proposta: o servidor devolve um resumo do acesso vigente, e responde `completa` quando ele difere do que o navegador mandou.
-- **Trocar de conta no mesmo navegador** com a rede fora, ou com uma leitura ainda a caminho, deixa na tela os dados da conta anterior. Proposta: marcar o leitor só depois de aplicar, e descartar a resposta pedida por outro.
-- **Vínculo com data de fim futura** vale no motor e não na API (`contaParaTela` descarta todo vínculo com `vigente_ate`); e a lista de pessoas do setor, no motor, não olha o prazo.
-- **O único Administrador** pode se desativar ou se rebaixar.
-- **Conta arquivada com a tela aberta:** o servidor recusa tudo, mas o que já estava na tela fica.
-- **O único aprovador que perde o setor** deixa o cartão sem ninguém para aprovar ou recusar até vencer. E a recusa fala da conta errada quando quem perdeu o setor foi quem pediu.
-- **Confirmar hora enquanto o relógio do Timesheet deriva** pode entrar em impasse no banco, e quem perde é a pessoa: recebe "tente de novo". Visto uma vez no `s06`. Proposta: o servidor repetir sozinho a escrita desfeita por impasse, e a derivação pegar as travas na ordem de quem escreve.
-- **O delta que falha** por rede ou por token vencido só avisa no console e espera o próximo aviso do servidor. Falta repetir.
-- **`restaurar_demonstracao()` com a API no ar** pode entrar em impasse com a derivação do Timesheet: falta pegar as travas na mesma ordem de quem escreve. Por ora, só a linha de comando da semente repete.
-- **Menores:** `item_fila` sem alvo no cartão aparece a toda a equipe, e o setor de quem escreve vence o da execução; `mensagem_integrante` com `sessao_chave` numérica responde 500; `aplicar-projeto` não desfaz a marca de demonstração; a primeira leitura depois de recarregar, na demonstração, sai como Administradora.
-
-Depois deles:
-
-1. **O motor simulado da tela grava sozinho.** `loja.tsx` conclui todo `item_fila` "rodando" ao abrir, inclusive o do servidor. Com a porta fechada a escrita é recusada e aparece o aviso "Não foi gravado". Proposta: o servidor diz na sincronização se a simulação vale, e sem isso o motor não liga. É o primeiro item da próxima leva.
-2. **Token de demonstração vencido (12 h).** O adaptador não pede outro: com a aba aberta mais que isso, a escrita é recusada e a leitura para sem aviso. Recarregar resolve. Proposta: no 401, trocar o token e repetir uma vez.
-3. **"Hoje" fixo em 18/11/2026** em todas as telas, também fora da demonstração. Proposta: uma função só, com o momento fixo na demonstração e o relógio no fuso do escritório fora dela. Destrava a correção da sessão ao vivo do Timesheet, que hoje a tela carimba num dia e o servidor mede em outro. Vai num PR só dela, depois do #83 e da junção final do `wireframe`.
-4. **Espera longa do motor (pedido da BE-E4A).** Liberada com o #58. Proposta: erro `INDISPONIVEL` com nada enviado devolve o passo à fila com 5, 15 e 60 minutos, depois de hora em hora, até o prazo que o procedimento informar. Qualquer outro erro, e o que já saiu, seguem como hoje.
-5. **Argumentos e hash na decisão** ainda podem mudar no banco com a marca da decisão. Com a edição à parte do #58 ninguém mais precisa disso: falta fechar o gatilho.
-6. **`s06-timesheet` e `s06b-lancamento-manual` falham no modo `api`** desde o #66 (hora sobreposta e custo-hora em mês fechado). O #83 resolve.
-7. **`quem_pede_decide`** precisa ir gravado e assinado na alçada quando a exceção da BE-E7B (#64) chegar.
+1. **"Hoje" fixo em 18/11/2026** em todas as telas, também fora da demonstração. Proposta: uma função só, com o momento fixo na demonstração e o relógio no fuso do escritório fora dela. Destrava a correção da sessão ao vivo do Timesheet, que hoje a tela carimba num dia e o servidor mede em outro. Vai num PR só dela, depois do #83 e da junção final do `wireframe`.
+2. **`s06-timesheet` e `s06b-lancamento-manual` falham no modo `api`** desde o #66 (hora sobreposta e custo-hora em mês fechado). O #83 resolve.
+3. **`quem_pede_decide`** precisa ir gravado e assinado na alçada quando a exceção da BE-E7B (#64) chegar.
+4. **`DECIDEM`** ganha `arquivos.pagamentoLoteAprovar` e `arquivos.pagamentoLoteRecusar` quando o #68 entrar.
+5. **Chat do integrante só com anexo,** sem texto, ainda responde com o exemplo da tela fora da demonstração. Não grava nada.
+6. **`pacotes/timesheet`** ainda lista a equipe com `vigente_ate is null` (`base.ts`, `operacoes.ts` e `relatorios.ts`): quem tem o vínculo com fim marcado some de lá antes da hora. É da BE-E7A.
+7. **Item da fila de integrante sem setor** (o Assistente) continua à vista da equipe, sem o `resumo`: tipo, estado e datas.
 8. **Cartão simulado do chat** grava os argumentos antes de decidir. Só na demonstração.
-9. **`DECIDEM`** ganha `arquivos.pagamentoLoteAprovar` e `arquivos.pagamentoLoteRecusar` quando o #68 entrar.
-10. **Aviso publicado na demonstração** continua aceito para qualquer pessoa: é assim que a tela avisa.
+9. **Aviso publicado na demonstração** continua aceito para qualquer pessoa: é assim que a tela avisa.
+
+## 7b. A terceira leva
+
+### Quem perde o acesso sem que nada dele mude
+
+A leitura devolve `acesso`, um resumo do que a conta alcança: papel, vínculos, exceções, carteira, módulos, equipe gerida, setor dos integrantes e conversas de que participa. O navegador manda o que tem, e se difere o servidor responde `completa`. Isso cobre o vínculo ou a exceção que só venceu, o integrante que troca de setor, quem sai da equipe gerida e a mudança confirmada fora de ordem. O perfil em cache não atravessa a meia-noite (UTC, como o `current_date` do banco), e na virada o SSE avisa cada conexão.
+
+As conversas de cliente ficaram fora do resumo: mudariam a cada conversa nova. A perda delas já chega pelo delta.
+
+### Quem está na tela
+
+- **Troca de conta:** o leitor só é marcado depois de tudo aplicado, a resposta pedida por outra pessoa é descartada, e a troca que caiu na rede é tentada de novo.
+- **Conta desativada com a tela aberta:** ao ouvir `CONTA_INATIVA`, a tela esvazia o cache, a pessoa sai e a entrada diz o motivo.
+- **Primeira leitura depois de recarregar,** na demonstração: sai com a sessão guardada, não mais como Administradora.
+- **Último Administrador ativo** não se desativa nem muda de papel. A regra é do repositório, e o servidor confere de novo com trava: de dois que saem ao mesmo tempo, um fica.
+- **Vínculo com fim marcado** vale até o dia, na tela, na API e na lista de pessoas do motor.
+
+### Escrita e leitura que caem
+
+- **A fila é de cada aba.** A aba só envia o que é dela, e adota o que ficou de uma que fechou. O aviso de recusa aparece onde a pessoa agiu.
+- **Token vencido:** no 401 a tela troca o token e repete uma vez, com a mesma chave, na escrita, na leitura e no SSE.
+- **Delta que falha** é pedido de novo, com espera crescente.
+- **Impasse no banco (`40P01`):** o servidor repete sozinho a escrita desfeita, no executor, na decisão, na proposta, no Timesheet e na semente.
+- **`restaurar_demonstracao()`** não entra mais em impasse. Ela pede a trava de todas as tabelas de uma vez, sem esperar segurando nada: se uma está em uso, solta tudo e tenta de novo, por até 2 segundos.
+
+### O trabalho simulado
+
+A tela só simula quando o servidor diz `simulacao: true`, o que ele não faz com a porta genérica fechada. Sem isso, nada é gravado sem ação da pessoa, e o pedido que só a simulação atende diz para usar o Assistente. O teste é `app/scripts/api-simulacao.cjs`. Cada aba conclui só o trabalho que ela começou.
+
+### Cartões
+
+- **Argumentos e hash não mudam mais,** nem na decisão. Migração `20261223130000`.
+- **Quem perdeu a alçada** não aprova nem recusa enquanto outra pessoa da lista puder. Se ninguém dela pode mais, quem está nela recusa, e o cartão não fica parado.
+- **A recusa que fala de quem pediu** agora diz isso ("Quem pediu não tem mais acesso a isto").
+- **O item da fila** leva o setor e o cliente da execução ou do cartão. O que quem escreve diz só vale quando o trabalho não diz.
+- `mensagem_integrante` com `sessao_chave` que não é texto responde 400.
+
+### Órgão fora do ar (pedido da BE-E4A)
+
+O passo `externo` ganhou `esperar_ate`, opcional: até quando insistir. Com ele, o erro de código `INDISPONIVEL` (nada saiu) devolve o passo em 5, 15 e 60 minutos, depois de hora em hora, e a última volta é 5 minutos antes do prazo. A execução espera em `aguardando_externo`, sem ocupar vaga, e guarda em `erro` quando volta (`volta_em`). Passado o prazo, repete pela fila como hoje e falha, com aviso. Procedimento que não informa o prazo não muda. **A BE-E4A precisa informar o prazo do ato em `esperar_ate`.**
+
+### Marca de demonstração na nuvem
+
+`aplicar-projeto --aplicar` sem `--demonstracao` agora desfaz a marca. **O HEILD-BACKEND precisa da opção em toda aplicação,** senão deixa de restaurar e de semear.
+
+### Migrações desta leva
+
+`20261223120000` e `20261223130000`. Nenhuma foi aplicada na nuvem, e nenhuma vai ao HEILD-PROD (tabela da seção 6).
 
 ## 8. Desvios e propostas (para a coordenação)
 
@@ -468,6 +501,11 @@ Depois deles:
 4. **Cartão do Financeiro preparado de novo.** No servidor, cartão decidido não volta a pendente: no modo `api`, preparar de novo cria outro cartão e a decisão antiga fica.
 5. **Frase do cartão do executor.** `resumo_humano` chega técnico ("Atendimento (integrante) quer usar conversa.responder: mensagens.criar"). A tela mostra como veio. Proposta: o executor escrever a frase pela ferramenta.
 6. **Tipo do documento anexado.** O servidor só roteia documento de tipo conhecido. No modo `api` a tela classifica pelo nome do arquivo, até a leitura de verdade (BE-E2).
+
+7. **Restauração (leva 3).** O pedido era pegar as travas na ordem de quem escreve. Ficou sem espera segurando trava: a ordem deixa de importar, e tabela nova não precisa entrar numa lista.
+8. **Simulação na demonstração com a porta aberta** continua gravando. Sem ela, 14 checagens dos roteiros do BPO e do app do cliente se perdem. Nada sai sem ação da pessoa.
+9. **Recusar sem alçada** só quando ninguém da lista a tem. A regra larga deixaria um Gestor rebaixado derrubar o cartão que o Administrador ainda pode aprovar.
+10. **Espera longa só com prazo informado.** Um padrão de horas escolhido por mim mudaria procedimentos que já existem.
 
 ### Resultado dos testes
 
@@ -523,4 +561,11 @@ Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s
   - `servidor/test/alcada.test.ts` (do #58): a mensagem é do setor da conversa, então o Gestor do Contábil não aprova a do Fiscal. O caso passou a usar uma conversa do Contábil.
   - Testes novos: `servidor/test/fronteiras.test.ts`, `traducao-modulos.test.ts` e a bancada em `servidor/test/telas/`.
 - As cinco tabelas do agente local (BE-E4B, #62) entraram em `TABELAS_DO_SERVIDOR`: não sincronizam, e só a ferramenta própria as lê, com a autorização dela (`servidor/src/executor/leitura.ts`). Sem esse ajuste `agente.saude` vinha vazia.
-
+- **Na terceira leva:**
+  - `servidor/src/banco/pg.ts`: `gravarNoEscritorio` repete no impasse. Usam: `executor.ts`, `aprovacao.ts`, `proposta.ts`, `timesheet.ts` e `semear.ts`.
+  - `servidor/src/executor/sincronizar.ts`, `app.ts`, `fluxo.ts` e `auth/cache-perfil.ts`: `acesso`, `simulacao` e a virada do dia.
+  - `servidor/src/executor/executor.ts` e `aprovacao.ts`: o último Administrador, a conversa que não é texto e quem recusa.
+  - `servidor/src/banco/aplicar-projeto.ts`: a marca de demonstração.
+  - `pacotes/processos` (da B2): `motor/motor.ts` (prazo do vínculo e a espera do órgão), `motor/definicao.ts` (`esperar_ate`), e casos em `testes/ecd.test.ts`, `competencia.test.ts` e `ambiente.ts`.
+  - `pacotes/dominio/src/index.ts`: exporta a frase do último Administrador.
+  - Testes: `servidor/test/impasse.test.ts` (novo), `semear`, `fronteiras`, `fluxo`, `alcada`, `cartao-e-aviso` e `aplicar-projeto`; `app/scripts/api-simulacao.cjs` (novo), `api-tela-ligada.cjs` e `identidade-da-sessao.cjs`.

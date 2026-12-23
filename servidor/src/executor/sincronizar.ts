@@ -40,6 +40,8 @@ export interface Fotografia {
   completa: boolean
   versao: number
   classes: Classe[]
+  /** Resumo do acesso com que isto foi lido: o navegador devolve no pedido seguinte. */
+  acesso: string
   /** O trabalho simulado dos integrantes (tela) pode gravar aqui: só na demonstração com a porta genérica aberta. */
   simulacao: boolean
 }
@@ -71,7 +73,7 @@ export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promi
     tx`select id, setor_id, cliente_id, conversa_anterior_id, to_jsonb(conversa) ->> 'motivo_resolucao' as motivo from conversa`,
     tx`select id, setor from integrante`,
     tx`select configuracao -> 'timesheet' ->> 'custo_hora_so_administrador' as custo_so_admin from escritorio`,
-    geridos.length ? tx`select distinct usuario_id from vinculo_setor where vigente_ate is null and arquivado_em is null and setor_id in ${tx(geridos)}` : [],
+    geridos.length ? tx`select distinct usuario_id from vinculo_setor where current_date <= coalesce(vigente_ate, 'infinity') and arquivado_em is null and setor_id in ${tx(geridos)}` : [],
   ])
   return {
     ctx: sessao.ctx,
@@ -131,12 +133,40 @@ async function versaoDoAcesso(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<numb
   return Number(r.versao)
 }
 
-export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[] } = {}): Promise<Fotografia> {
+/**
+ * Tudo de que o acesso da pessoa depende, num resumo. A versão das linhas não basta para saber que ele
+ * mudou: a exceção que só venceu não muda linha nenhuma, a equipe gerida e o setor do integrante são
+ * linhas de outros, e uma mudança pode confirmar depois de o navegador já ter passado da versão dela.
+ */
+function resumoDoAcesso(ctx: Sessao['ctx'], e: EscopoLeitura): string {
+  const a = ctx.ator
+  const p = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : null
+  const ordem = (l: Iterable<unknown>) => [...l].map((x) => JSON.stringify(x)).sort()
+  const partes = p
+    ? [
+        [a.tipo === 'integrante' ? a.id : null, p.usuario_id, p.papel, p.carteira_ligada, e.custoSoAdmin ?? false],
+        ordem(p.vinculos.map((v) => [v.setor, v.modo])),
+        ordem(p.excecoes.map((x) => [x.tela, x.efeito, x.nivel_max ?? null])),
+        ordem(p.carteira),
+        ordem(p.modulos),
+        ordem(e.equipeGerida ?? []),
+        ordem(e.integrantes ?? []),
+        ordem(e.participacoes ?? []),
+      ]
+    : a.tipo === 'pessoa_cliente'
+      ? [a.cliente_id ?? null, a.pessoa_id ?? null]
+      : [a.tipo]
+  return createHash('sha256').update(JSON.stringify(partes)).digest('hex').slice(0, 32)
+}
+
+/** `acesso`: o resumo que o navegador recebeu da última vez. Se já não é o de agora, vai tudo de novo. */
+export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[]; acesso?: string } = {}): Promise<Fotografia> {
   const classes = o.classes?.length ? o.classes : ([1, 2] as Classe[])
   const acesso = await versaoDoAcesso(tx, sessao)
-  const completa = o.desde == null || acesso > o.desde
-  if (completa) o = { ...o, desde: undefined }
   const escopo = await escopoDaSessao(tx, sessao)
+  const resumo = resumoDoAcesso(sessao.ctx, escopo)
+  const completa = o.desde == null || acesso > o.desde || (o.acesso !== undefined && o.acesso !== resumo)
+  if (completa) o = { ...o, desde: undefined }
   const colunas = await colunasDe(tx)
   const demonstracao = config.demonstracao
   const cliente = sessao.ctx.ator.tipo === 'pessoa_cliente'
@@ -192,5 +222,5 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
       removidas.push({ tabela: r.tabela, marca: marcaDaLinha(r.tabela, r.id), versao: Number(r.versao_linha) })
     }
   }
-  return { tabelas, removidas, completa, versao, classes, simulacao: !portaFechada() }
+  return { tabelas, removidas, completa, versao, classes, acesso: resumo, simulacao: !portaFechada() }
 }
