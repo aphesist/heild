@@ -40,15 +40,13 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 | Verificação | Resultado |
 | --- | --- |
 | `npm run build` (regras de rolagem e raios) e typecheck | passam |
-| `s05b-crm-numero-unico.cjs` (novo, os seis itens; cinco blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado; cerca de 90 s) | 174 de 174 |
-| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | No commit `73da1c6`, 935 verificações passam, nenhuma falha; `s09-arquivos-config` para no meio (abaixo) |
-| `ui-lab-qa.cjs`, fichas do CRM, cinco larguras | 2.055 casos, 0 achados |
-| `ui-lab-qa.cjs`, Conversas, Números e Configurações › Integrantes, cinco larguras e quatro variantes | 60 casos, 0 achados (igual à base) |
+| `s05b-crm-numero-unico.cjs` (novo, os seis itens; cinco blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado; cerca de 90 s) | 182 de 182 |
+| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 18 de 18 testes, 993 verificações, nenhuma falha |
+| `ui-lab-qa.cjs`, fichas do CRM, do `Segmentado` e das abas, cinco larguras | 2.555 casos, 0 achados |
+| `ui-lab-qa.cjs`, as quatro telas do CRM e Configurações › Integrantes, em 390, 1024 e 1440, quatro variantes | 60 casos, 0 achados |
 | Mesmo detector nas outras abas de Números e nas gavetas, cinco larguras, claro e escuro | 110 telas, 0 achados |
 | `ui-lab-qa.cjs --variantes=cen:…`, as quatro telas do CRM com 0, 1, 15, 50 e 200 itens e textos e valores extremos, em 390 e 1440 | 40 casos, 0 achados |
 | `qa-edicao.cjs` em 390, 768, 1024 e 1440 | passa |
-
-`s09-arquivos-config` para no primeiro acesso por convite, e para no mesmo ponto na base `wireframe`: o convite da semente (`cv-carla`, em `nucleo/semente/andrade.ts`) venceu em novembro de 2026 e a tela mostra "convite vencido". Com o relógio do navegador em 18/11/2026, o mesmo teste passa inteiro (48 de 48). A semente e o teste não foram mexidos, porque são de outra trilha.
 
 ## O que falta
 
