@@ -132,14 +132,17 @@ export async function verificarToken(autorizacao: string | undefined): Promise<C
 /** Esvazia o cache de tokens verificados (testes). */
 export const esquecerTokens = () => verificados.clear()
 
-/** Monta o perfil da conta a partir do banco, pela mesma função que a sessão do app usa. */
+/**
+ * Monta o perfil da conta a partir do banco, pela mesma função que a sessão do app usa. Conta, vínculo,
+ * exceção e carteira arquivados não valem, nem a exceção fora do prazo (na demonstração o prazo é o do cenário).
+ */
 export async function carregarPerfil(tx: Tx, usuarioId: string): Promise<Perfil | null> {
-  const [usuario] = await tx`select * from usuario where id = ${usuarioId}`
+  const [usuario] = await tx`select * from usuario where id = ${usuarioId} and arquivado_em is null`
   if (!usuario || usuario.situacao !== 'ativo') return null
   const [vinculos, excecoes, carteira, escritorio, assinatura] = await Promise.all([
-    tx`select * from vinculo_setor where usuario_id = ${usuarioId}`,
-    tx`select * from excecao_tela where usuario_id = ${usuarioId}`,
-    tx`select usuario_id, cliente_id from carteira_cliente where usuario_id = ${usuarioId}`,
+    tx`select * from vinculo_setor where usuario_id = ${usuarioId} and arquivado_em is null`,
+    tx`select * from excecao_tela where usuario_id = ${usuarioId} and arquivado_em is null and (${config.demonstracao} or current_date between vigente_de and coalesce(vigente_ate, 'infinity'))`,
+    tx`select usuario_id, cliente_id from carteira_cliente where usuario_id = ${usuarioId} and arquivado_em is null`,
     tx`select carteira_ligada from escritorio limit 1`,
     // O app usa a primeira linha da tabela assinatura (useTabela('assinatura')[0]): mesma ordem aqui.
     tx`select modulos from assinatura order by ordem nulls last, criado_em limit 1`,

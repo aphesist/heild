@@ -395,7 +395,7 @@ Os três nomes repetidos ficaram com o Financeiro do escritório; o BPO usa `bpo
 
 ### Cartão já decidido
 
-A resposta e a edição guardadas não mudam mais, nem com a marca da decisão. `extras` do cartão que guarda uma ação só muda por quem decide.
+A resposta e a edição guardadas não mudam mais, nem com a marca da decisão. `extras` do cartão que guarda uma ação só muda por quem decide, e enquanto ele está pendente não muda por ninguém, também no banco: é a prévia que a pessoa lê, e fica fora da assinatura.
 
 ### Quem age na tela ligada à API (achado da EXT, #81)
 
@@ -407,6 +407,10 @@ Confirmado, e só no `npm run app` (React de desenvolvimento). Depois de recarre
 - "Buscando o cartão…" para em 20 segundos e diz onde procurar.
 - `NODE_ENV` que começa com `prod` conta como produção.
 - O preparo da B2 e da B3 cria um banco de nome sorteado e apaga só ele. Duas rodadas ao mesmo tempo não se encontram.
+
+### Conta e vínculo arquivados
+
+A sessão comum lia conta, vínculo, exceção e carteira sem olhar `arquivado_em`: arquivar não tirava o acesso. Agora tira, na API e na tela, como a B2 já fazia. Fora da demonstração, a exceção também só vale entre `vigente_de` e `vigente_ate`; antes, a vencida continuava valendo. As consultas de `pacotes/timesheet` que listam a equipe de um setor ainda não olham `arquivado_em` do vínculo: fica para a BE-E7A.
 
 ### O que ainda falta
 
@@ -434,14 +438,14 @@ Contra o Postgres local, na segunda leva:
 | Tela, modo `api` | 19 de 19 scripts, 880 checagens, 0 falhas | s01 a s10 inteiros |
 | Tela, modo local | 17 de 17 scripts, 812 checagens, 0 falhas | |
 | `qa-edicao.cjs` | 198 casos, 0 falhas | |
-| Servidor | 418 passaram, 2 pulados (precisam da nuvem) | 146 |
+| Servidor | 420 passaram, 2 pulados (precisam da nuvem) | 146 |
 | B2 / B3 | 38 / 78 | 38 / 78 |
 | Agente local (`test:e4b`) | 22 passaram, 1 pulado | veio com o #62 |
 | Fontes públicas (`test:abertos`) | 80 | veio com o #59 |
 
 Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 76, s06b 24, s07 72, s08 51, s08a 76, s08b 63 (local 62), s08c 37, s08d 69, s09 48, s09b 24, s10 41, `api-tela-ligada` 59 e `identidade-da-sessao` 8 (só no `api`). Typecheck, lint, build, `contratos:conferir` e `conferir:escrita` limpos.
 
-O modo local, o `qa-edicao`, a B2, a B3, o agente e as fontes rodaram antes do último conserto (a versão na exclusão), que só muda o adaptador `api` e o servidor. Um intermitente do `s09` no modo `api` (cancelar convite e desfazer) levou a esse conserto; depois dele o script passou 9 vezes seguidas.
+Tudo rodou depois de juntar o #66. Um intermitente do `s09` no modo `api` (cancelar convite e desfazer) levou a esse conserto; depois dele o script passou 9 vezes seguidas.
 
 ### Fora de `app/`
 
@@ -468,6 +472,7 @@ O modo local, o `qa-edicao`, a B2, a B3, o agente e as fontes rodaram antes do �
   - `servidor/src/banco/migrar.ts` e `aplicar-projeto.ts`: a marca de demonstração.
   - `pacotes/processos/src/ferramentas.ts`: o custo da execução só a quem gere. `scripts/banco.sh`, `vitest.config.ts` e `testes/preparar.ts` da B2 e da B3: o banco de nome sorteado.
   - `pacotes/dominio/src/traducao.ts`: reexporta `MODULOS`.
+  - `servidor/test/timesheet-horas.test.ts` (da BE-E7A): um caso mudava um mês fechado com o papel da API e a marca da restauração, a brecha que a migração fecha. Agora o dono do banco desliga o gatilho no teste.
   - Testes novos: `servidor/test/fronteiras.test.ts` e `traducao-modulos.test.ts`.
 - As cinco tabelas do agente local (BE-E4B, #62) entraram em `TABELAS_DO_SERVIDOR`: não sincronizam, e só a ferramenta própria as lê, com a autorização dela (`servidor/src/executor/leitura.ts`). Sem esse ajuste `agente.saude` vinha vazia.
 

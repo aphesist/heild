@@ -133,3 +133,15 @@ end $$;
 drop trigger if exists decidido_nao_muda on public.cartao_aprovacao;
 create trigger decidido_nao_muda before update on public.cartao_aprovacao
   for each row when (old.status <> 'pendente') execute function public.cartao_decidido_nao_muda();
+
+-- E a prévia (`extras`) do pendente fica parada: é o que a pessoa lê para aprovar, e está fora da assinatura.
+create or replace function public.cartao_previa_nao_muda() returns trigger
+language plpgsql as $$
+begin
+  raise exception 'O cartão % guarda uma ação: a prévia dele não muda', old.id using errcode = '42501';
+end $$;
+drop trigger if exists previa_nao_muda on public.cartao_aprovacao;
+create trigger previa_nao_muda before update on public.cartao_aprovacao
+  for each row when (old.status = 'pendente' and new.status = 'pendente' and new.extras is distinct from old.extras
+                     and (old.argumentos_hash is not null or old.execucao_id is not null or old.tipo = 'memoria'))
+  execute function public.cartao_previa_nao_muda();

@@ -199,6 +199,15 @@ describe('cartão de aprovação', () => {
     // O comando e o hash trocados juntos: tudo confere, e mesmo assim não é o que foi pedido.
     await expect(mudar(COM_ACAO, { argumentos: { valor: 999 }, argumentos_hash: 'hash-novo-certo' })).rejects.toThrow(/guarda uma ação/)
     for (const m of [{ resumo_humano: 'Outra coisa' }, { opcoes: [1] }, { expira_em: '2027-01-01T00:00:00Z' }, { pode_aprovar: ['u7'] }, { arquivado_em: '2026-12-01T00:00:00Z' }]) await expect(mudar(COM_ACAO, m), JSON.stringify(m)).rejects.toThrow(/guarda uma ação/)
+    // A prévia é o que a pessoa lê, e não está na assinatura: também não muda enquanto pendente, nem com a marca.
+    for (const marca of ['', 'decisao'])
+      await expect(
+        banco().begin(async (tx) => {
+          await tx`select set_config('heild.cartao', ${marca}, true)`
+          await tx`update cartao_aprovacao set extras = '{"previa":"outra"}' where escritorio_id = ${ESC} and id = ${COM_ACAO}`
+        }),
+        `extras com a marca "${marca}"`,
+      ).rejects.toThrow(/prévia/)
     // Nem marcada como decisão o pedido muda enquanto está pendente.
     await expect(
       banco().begin(async (tx) => {
