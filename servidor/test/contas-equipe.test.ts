@@ -121,7 +121,32 @@ describe('criação manual com código de primeiro acesso', () => {
     expect(auth.senhas.get(authId)).toBe('senha-nova-1')
     const de_novo = await post('/v1/auth/primeiro-acesso', null, { email: 'bruno.novo@contabilandrade.com.br', codigo, senha: 'outra-senha-2' })
     expect(de_novo.status).toBe(401)
+    // Código e e-mail certos: a resposta diz que já foi usado. Com outro e-mail, continua sem dizer nada.
+    expect(de_novo.corpo.codigo).toBe('CODIGO_JA_USADO')
     expect(auth.senhas.get(authId)).toBe('senha-nova-1')
+    const usadoComOutroEmail = await post('/v1/auth/primeiro-acesso', null, { email: 'ana@contabilandrade.com.br', codigo, senha: 'outra-senha-2' })
+    expect(usadoComOutroEmail.corpo.codigo).toBe('CODIGO_INVALIDO')
+    // Os eventos levam os nomes do plano (01, adendo de 15/11/2026).
+    const nomes = (await banco()`select nome from evento where escritorio_id = 'esc-andrade' and (nome like 'conta.codigo%' or nome = 'conta.primeiro_acesso')`).map((x) => String(x.nome))
+    expect(nomes).toContain('conta.codigo_acesso.gerar')
+    expect(nomes).toContain('conta.codigo_acesso.usar')
+    expect(nomes.filter((n) => !n.startsWith('conta.codigo_acesso.'))).toEqual([])
+  })
+
+  it('primeiro acesso: código vencido diz que venceu só para quem tem o código e o e-mail certos', async () => {
+    const r = await convidar({ nome: 'Clara Prazo', email: 'clara.prazo@contabilandrade.com.br', papel: 'colaborador', metodo: 'codigo' })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    const codigo = String(r.corpo.dados.codigo)
+    const u = await usuarioPorEmail('clara.prazo@contabilandrade.com.br')
+    // O prazo passa: a validade é do banco, relativa a agora (nenhuma data fixa).
+    await banco()`update codigo_primeiro_acesso set expira_em = now() - interval '1 minute' where escritorio_id = 'esc-andrade' and usuario_id = ${u.id}`
+    const vencido = await post('/v1/auth/primeiro-acesso', null, { email: 'clara.prazo@contabilandrade.com.br', codigo, senha: 'senha-nova-1' })
+    expect(vencido.status).toBe(401)
+    expect(vencido.corpo.codigo).toBe('CODIGO_VENCIDO')
+    const outroEmail = await post('/v1/auth/primeiro-acesso', null, { email: 'ana@contabilandrade.com.br', codigo, senha: 'senha-nova-1' })
+    expect(outroEmail.corpo.codigo).toBe('CODIGO_INVALIDO')
+    const errado = await post('/v1/auth/primeiro-acesso', null, { email: 'clara.prazo@contabilandrade.com.br', codigo: 'AAAA-BBBB-CCCC', senha: 'senha-nova-1' })
+    expect(errado.corpo.codigo).toBe('CODIGO_INVALIDO')
   })
 
   it('gerar outro código derruba o anterior; revogar derruba o atual; vencido não vale', async () => {
@@ -132,12 +157,19 @@ describe('criação manual com código de primeiro acesso', () => {
     expect(outro.status).toBe(200)
     const segundo = String(outro.corpo.dados.codigo)
     expect(segundo).not.toBe(primeiro)
-    expect((await post('/v1/auth/primeiro-acesso', null, { email: 'clara@contabilandrade.com.br', codigo: primeiro, senha: 'senha-nova-1' })).status).toBe(401)
+    const substituido = await post('/v1/auth/primeiro-acesso', null, { email: 'clara@contabilandrade.com.br', codigo: primeiro, senha: 'senha-nova-1' })
+    expect(substituido.status).toBe(401)
+    expect(substituido.corpo.codigo).toBe('CODIGO_INVALIDO')
     expect((await post('/v1/equipe/acesso/revogar', adm, { usuario_id: u.id })).corpo.dados.revogados).toBe(1)
-    expect((await post('/v1/auth/primeiro-acesso', null, { email: 'clara@contabilandrade.com.br', codigo: segundo, senha: 'senha-nova-1' })).status).toBe(401)
+    const revogado = await post('/v1/auth/primeiro-acesso', null, { email: 'clara@contabilandrade.com.br', codigo: segundo, senha: 'senha-nova-1' })
+    expect(revogado.status).toBe(401)
+    expect(revogado.corpo.codigo).toBe('CODIGO_INVALIDO')
+    expect((await banco()`select nome from evento where escritorio_id = 'esc-andrade' and nome = 'conta.codigo_acesso.revogar'`).length).toBeGreaterThan(0)
     const terceiro = String((await post('/v1/equipe/acesso', adm, { usuario_id: u.id, metodo: 'codigo' })).corpo.dados.codigo)
     await banco()`update codigo_primeiro_acesso set expira_em = now() - interval '1 minute' where escritorio_id = 'esc-andrade' and usuario_id = ${u.id} and revogado_em is null`
-    expect((await post('/v1/auth/primeiro-acesso', null, { email: 'clara@contabilandrade.com.br', codigo: terceiro, senha: 'senha-nova-1' })).status).toBe(401)
+    const vencido = await post('/v1/auth/primeiro-acesso', null, { email: 'clara@contabilandrade.com.br', codigo: terceiro, senha: 'senha-nova-1' })
+    expect(vencido.status).toBe(401)
+    expect(vencido.corpo.codigo).toBe('CODIGO_VENCIDO')
     // O Membro não gera nem revoga.
     expect((await post('/v1/equipe/acesso', ana, { usuario_id: u.id, metodo: 'codigo' })).status).toBe(403)
   })

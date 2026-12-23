@@ -68,18 +68,35 @@ export function mesmaRaizDeCnpj(a: string | null | undefined, b: string | null |
   return x !== null && x === raizDoCnpj(b)
 }
 
-const NO_TEXTO = /(?<![0-9A-Z])[0-9A-Z]{2}\.?[0-9A-Z]{3}\.?[0-9A-Z]{3}\/?[0-9A-Z]{4}-?[0-9]{2}(?![0-9A-Z])/g
+const NO_TEXTO = /(?<![0-9A-Za-z])[0-9A-Za-z]{2}\.?[0-9A-Za-z]{3}\.?[0-9A-Za-z]{3}\/?[0-9A-Za-z]{4}-?[0-9]{2}(?![0-9A-Za-z])/g
+
+/** Um trecho de texto com a forma de um CNPJ: normalizado, com a posição no texto e se os dígitos conferem. */
+export interface CnpjNoTexto {
+  cnpj: string
+  ini: number
+  fim: number
+  valido: boolean
+}
+
+/**
+ * Tudo o que tem a forma de um CNPJ num texto corrido, na ordem em que aparece. Para casar
+ * com um cadastro conhecido a forma basta (compare com `mesmoCnpj`); para tirar CNPJ de texto
+ * solto, use `acharCnpjs`, que só aceita o que passa nos dígitos verificadores.
+ */
+export function localizarCnpjs(texto: string | null | undefined): CnpjNoTexto[] {
+  if (!texto) return []
+  const saida: CnpjNoTexto[] = []
+  for (const m of texto.matchAll(NO_TEXTO)) {
+    const cnpj = normalizarCnpj(m[0])
+    if (cnpj) saida.push({ cnpj, ini: m.index, fim: m.index + m[0].length, valido: cnpjValido(cnpj) })
+  }
+  return saida
+}
 
 /**
  * Os CNPJ válidos que aparecem num texto corrido, normalizados, sem repetição e na ordem em
  * que aparecem. Só entra o que passa nos dígitos verificadores, para palavra não virar CNPJ.
  */
 export function acharCnpjs(texto: string | null | undefined): string[] {
-  if (!texto) return []
-  const achados = new Set<string>()
-  for (const m of texto.toUpperCase().matchAll(NO_TEXTO)) {
-    const c = normalizarCnpj(m[0])
-    if (c && cnpjValido(c)) achados.add(c)
-  }
-  return [...achados]
+  return [...new Set(localizarCnpjs(texto).filter((x) => x.valido).map((x) => x.cnpj))]
 }

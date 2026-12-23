@@ -213,7 +213,7 @@ export async function revogarCodigo(sql: Sql, s: Sessao, bruto: unknown): Promis
       const [u] = await tx`select id, nome from usuario where id = ${e.data.usuario_id}`
       if (!u) throw new ErroApi('NAO_ENCONTRADO', { campo: 'usuario_id' })
       const revogados = await tx`update codigo_primeiro_acesso set revogado_em = now() where usuario_id = ${u.id} and usado_em is null and revogado_em is null returning id`
-      if (revogados.length) await evento(tx, s.claims, s.ctx, { nome: 'conta.codigo.revogar', texto: `${nomeDoAtor(s.ctx.ator)} revogou o código de primeiro acesso de ${u.nome}`, ref: String(u.id) })
+      if (revogados.length) await evento(tx, s.claims, s.ctx, { nome: 'conta.codigo_acesso.revogar', texto: `${nomeDoAtor(s.ctx.ator)} revogou o código de primeiro acesso de ${u.nome}`, ref: String(u.id) })
       return revogados.length
     })
     return { status: 200, corpo: { resultado: 'ok', dados: { usuario_id: e.data.usuario_id, revogados: n } } }
@@ -243,7 +243,7 @@ async function darAcesso(sql: Sql, s: Sessao, usuarioId: string, metodo: 'email'
       await tx`insert into codigo_primeiro_acesso (escritorio_id, usuario_id, auth_id, codigo_hash, expira_em, criado_por) values (${s.claims.escritorio_id}, ${usuarioId}, ${authId}, ${hashDoCodigo(codigo)}, ${expira!}, ${s.claims.sub})`
     }
     await evento(tx, s.claims, s.ctx, {
-      nome: metodo === 'codigo' ? 'conta.codigo.gerar' : 'conta.convite.enviar',
+      nome: metodo === 'codigo' ? 'conta.codigo_acesso.gerar' : 'conta.convite.enviar',
       texto: metodo === 'codigo' ? `${nomeDoAtor(s.ctx.ator)} gerou um código de primeiro acesso para ${u.nome} (vale 48 h)` : `${nomeDoAtor(s.ctx.ator)} enviou o convite por e-mail para ${u.nome}`,
       ref: usuarioId,
     })
@@ -253,7 +253,10 @@ async function darAcesso(sql: Sql, s: Sessao, usuarioId: string, metodo: 'email'
 
 /**
  * Primeiro acesso pelo código (sem sessão: a pessoa ainda não tem senha). E-mail, código e a senha
- * nova; o código vale uma vez. A resposta é a mesma para código errado, vencido, usado ou revogado.
+ * nova; o código vale uma vez. Código errado, revogado ou de outro e-mail dá a mesma resposta
+ * (`CODIGO_INVALIDO`): saber o e-mail de alguém não revela nada. "Vencido" e "já usado" só
+ * aparecem para quem apresenta o código certo com o e-mail certo, que é quem precisa saber
+ * que deve pedir outro ao Administrador.
  */
 export async function primeiroAcesso(sql: Sql, bruto: unknown): Promise<Resultado> {
   try {
@@ -264,15 +267,20 @@ export async function primeiroAcesso(sql: Sql, bruto: unknown): Promise<Resultad
       await tx`select set_config('role', 'api_executor', true)`
       return tx`select * from heild_interno.codigo_por_hash(${h})`
     })
-    if (!c || c.usado_em || c.revogado_em || new Date(c.expira_em) < new Date()) throw new ErroApi('CODIGO_INVALIDO')
+    if (!c) throw new ErroApi('CODIGO_INVALIDO')
     const claims = { sub: 'primeiro-acesso', escritorio_id: String(c.escritorio_id) }
     const [u] = await noEscritorio(sql, claims, (tx) => tx`select id, nome, papel, email_login, situacao from usuario where id = ${c.usuario_id}`)
-    if (!u || String(u.email_login).toLowerCase() !== e.data.email.toLowerCase() || u.situacao !== 'convidado') throw new ErroApi('CODIGO_INVALIDO')
+    if (!u || String(u.email_login).toLowerCase() !== e.data.email.toLowerCase()) throw new ErroApi('CODIGO_INVALIDO')
+    // Daqui em diante o código e o e-mail conferem: dá para dizer por que não vale.
+    if (c.usado_em) throw new ErroApi('CODIGO_JA_USADO')
+    if (c.revogado_em) throw new ErroApi('CODIGO_INVALIDO')
+    if (!(new Date(c.expira_em) > new Date())) throw new ErroApi('CODIGO_VENCIDO')
+    if (u.situacao !== 'convidado') throw new ErroApi('CODIGO_INVALIDO')
     await authAdmin().definirSenha(String(c.auth_id), e.data.senha)
     await noEscritorio(sql, claims, async (tx) => {
       const usado = await tx`update codigo_primeiro_acesso set usado_em = now() where id = ${c.id} and usado_em is null and revogado_em is null returning id`
-      if (!usado.length) throw new ErroApi('CODIGO_INVALIDO')
-      await evento(tx, { sub: 'sistema', escritorio_id: String(c.escritorio_id), sid: null }, { ator: { tipo: 'sistema' }, origem: 'tela' } as Contexto, { nome: 'conta.primeiro_acesso', texto: `${u.nome} definiu a senha no primeiro acesso (código entregue pelo Administrador)`, ref: String(u.id) })
+      if (!usado.length) throw new ErroApi('CODIGO_JA_USADO')
+      await evento(tx, { sub: 'sistema', escritorio_id: String(c.escritorio_id), sid: null }, { ator: { tipo: 'sistema' }, origem: 'tela' } as Contexto, { nome: 'conta.codigo_acesso.usar', texto: `${u.nome} definiu a senha no primeiro acesso (código entregue pelo Administrador)`, ref: String(u.id) })
     })
     return { status: 200, corpo: { resultado: 'ok', dados: { email: String(u.email_login), exige_mfa: config.mfaPapeis.includes(String(u.papel)) } } }
   } catch (x) {
