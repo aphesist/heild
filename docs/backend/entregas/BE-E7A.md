@@ -489,7 +489,18 @@ A tela multiplicava as horas do mês fechado pelo custo-hora vigente, e definir 
 - O wireframe publicado tem a mesma conta (`rentabilidadeDe` com `custoAtual`); não mexi nele.
 
 O que a BE-E7B (`custo_hora.apurar`, Financeiro) conta do Timesheet: a fotografia (`fechamento_timesheet`) não muda por porta da API (só o restaurar da demonstração apaga tudo) e o mês não se reabre.
-**Ainda não garantido, proposto à coordenação:** o gatilho de `custo_hora` só recusa alterar a definição cujo próprio mês está fechado. A definição de um mês anterior aberto, em vigor num mês fechado, o Administrador ainda altera por `custosHora.atualizar`.
+
+**Custo-hora usado não muda** (migração `20261223200000_e7a_custo_hora_usado.sql`, decisão da coordenação): `update` e `delete` de `custo_hora` são recusados (`COMPETENCIA_FECHADA`) quando há mês fechado igual ou posterior ao da definição, para a API e o worker. A recusa diz a partir de quando definir a nova; `custo_hora.definir` só cria e não muda. A alteração espera o fechamento em andamento. A tela não oferece editar nem apagar custo-hora. O `criado_em` mandado pelo cliente numa definição nova é ignorado.
+
+- Testes: `servidor/test/timesheet-custo-usado.test.ts` e os dois papéis em `pacotes/cofre/testes/seguranca.test.ts`.
+- `custo_hora.apurar` (BE-E7B, #64) ainda não está no `backend`: a regressão dele sobre mês fechado fica no PR dela. Aqui está coberta a de `timesheet.relatorio.rentabilidade`.
+- **Na nuvem:** não aplicada; é do dono. Antes, para saber o que já gravado passa a ficar travado (gatilho não valida dado existente, a migração não falha por isso):
+
+  ```sql
+  select c.escritorio_id, c.id, c.competencia, c.criado_em from custo_hora c
+  where exists (select 1 from fechamento_timesheet f where f.escritorio_id = c.escritorio_id and f.competencia >= c.competencia)
+  order by 1, 3, 4;
+  ```
 
 ## Arquivos de fora da minha pasta (acréscimos)
 
