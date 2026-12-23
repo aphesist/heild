@@ -44,6 +44,8 @@ Nenhuma trava o trabalho: cada uma segue com a proposta abaixo até você dizer 
 - [ ] **Avisos empilhados no canto da tela.** Três ou quatro ações seguidas empilhavam avisos do pé da tela até o meio, por cima dos botões das listas. Proposta em aplicação: a pilha em repouso ocupa a altura de um aviso, com os anteriores recolhidos atrás, e abre ao passar o mouse; no máximo três vivos.
 - [ ] **"SAIR" entre canais.** Quando o cliente manda "SAIR" no WhatsApp, o e-mail também para? Proposta em aplicação: o descadastro vale para o canal por onde veio (aquele número ou aquele endereço), e a equipe é avisada para combinar com o cliente por onde ele recebe as guias.
 - [ ] **Reabrir mês fechado do Timesheet.** Nesta entrega, mês fechado fica fechado. A reabertura pede desenho: o que acontece com a fotografia do mês e com o que já foi cobrado.
+- [ ] **Texto do aceite do cliente para a manifestação conclusiva de notas.** Hoje o cliente que aceita o termo pelo app autoriza a captura e a ciência, mas não a manifestação conclusiva (confirmar, desconhecer), e a equipe não pode ampliar por ele. Proposta em aplicação: o app oferece esse serviço com um texto de aceite próprio; o texto é proposta e pede a sua leitura (e a de um advogado, se quiser).
+- [ ] **Certificado que volta ao uso.** Quando a equipe desfaz a revogação de um certificado, ou tenta desfazer uma revogação feita pelo cliente e é recusada, o cliente é avisado no app. O que o cliente revogou, só ele desfaz.
 - [ ] **Horário do suporte da Heild (D11).** Proposta: segunda a sexta, das 8h às 18h.
 
 ## 1. Lista do dia 1 do piloto (caminho crítico)
