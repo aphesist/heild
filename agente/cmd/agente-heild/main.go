@@ -173,15 +173,34 @@ func declarar(dados string, c config.Config, l limitesLocais) (config.Config, er
 			}
 			c.HostsDeArquivo = append(c.HostsDeArquivo, n)
 		}
+		c.HostsDoAdministrador = true
 	}
 	switch l.canal {
 	case "":
 	case "estavel", "piloto":
-		c.CanalAtualizacao = l.canal
+		c.CanalAtualizacao, c.CanalDoAdministrador = l.canal, true
 	default:
 		return c, fmt.Errorf("--canal é estavel ou piloto, não %q", l.canal)
 	}
 	return c, nil
+}
+
+// fixarDoServidor guarda os hosts e o canal no vínculo; o que o administrador informou fica.
+func fixarDoServidor(c *config.Config, hosts []string, canal string) {
+	if !c.HostsDoAdministrador {
+		c.HostsDeArquivo = nil
+		for _, h := range hosts {
+			if n, err := cliente.HostDeArquivo(h); err == nil {
+				c.HostsDeArquivo = append(c.HostsDeArquivo, n)
+			}
+		}
+	}
+	if !c.CanalDoAdministrador {
+		c.CanalAtualizacao = "estavel"
+		if canal == "piloto" {
+			c.CanalAtualizacao = "piloto"
+		}
+	}
 }
 
 // gravarConfig grava e fecha o que o serviço não pode mudar.
@@ -247,6 +266,7 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 	// Outro servidor: os hosts e o canal fixados no vínculo antigo não valem.
 	if antigo, errA := cliente.Endereco(anterior.Servidor); errA != nil || antigo.Host != base.Host {
 		anterior.HostsDeArquivo, anterior.CanalAtualizacao = nil, ""
+		anterior.HostsDoAdministrador, anterior.CanalDoAdministrador = false, false
 	}
 	// Os limites são conferidos antes de gastar o código.
 	c, err := declarar(dados, anterior, l)
@@ -280,21 +300,7 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 		return err
 	}
 	c.Servidor, c.EscritorioID, c.DispositivoID, c.Nome, c.Proxy, c.Selo = servidor, v.EscritorioID, v.DispositivoID, v.Nome, proxy, v.Selo
-	// Hosts e canal ficam fixados agora; o que o administrador informou vence o servidor.
-	if len(l.hosts) == 0 {
-		c.HostsDeArquivo = nil
-		for _, h := range v.HostsDeArquivo {
-			if n, err := cliente.HostDeArquivo(h); err == nil {
-				c.HostsDeArquivo = append(c.HostsDeArquivo, n)
-			}
-		}
-	}
-	if l.canal == "" {
-		c.CanalAtualizacao = "estavel"
-		if v.CanalAtualizacao == "piloto" {
-			c.CanalAtualizacao = "piloto"
-		}
-	}
+	fixarDoServidor(&c, v.HostsDeArquivo, v.CanalAtualizacao)
 	// Só agora, com o vínculo aceito, a chave e a configuração trocam. O serviço percebe sozinho.
 	if err := chave.Salvar(dados); err != nil {
 		return err

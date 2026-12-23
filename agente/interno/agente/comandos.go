@@ -250,6 +250,9 @@ func (a *agente) gravar(ctx context.Context, d protocolo.DadosComando) protocolo
 		}
 		return f.Sync()
 	}()
+	if err == nil {
+		sistema.MarcarDaInternet(root, temporario)
+	}
 	if errors.Is(err, errNaoConfere) {
 		return falha(protocolo.HashNaoConfere, "o que chegou não bate com o que foi pedido: nada foi gravado")
 	}
@@ -365,6 +368,8 @@ func copiarExclusivo(root *os.Root, de, para string, modo fs.FileMode) error {
 	}
 	if err != nil {
 		_ = root.Remove(para)
+		return err
 	}
-	return err
+	sistema.MarcarDaInternet(root, para)
+	return nil
 }

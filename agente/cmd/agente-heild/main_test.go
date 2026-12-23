@@ -74,3 +74,25 @@ func TestConstruirRecusaChaveRuim(t *testing.T) {
 		}
 	}
 }
+
+// Um vínculo novo com o mesmo servidor não troca o que o administrador fixou.
+func TestVinculoNovoNaoTrocaOsHostsDoAdministrador(t *testing.T) {
+	pasta, dados := t.TempDir(), t.TempDir()
+	c, err := declarar(dados, config.Config{}, limitesLocais{pastas: []string{pasta}, hosts: []string{"meu.balde.com"}, canal: "estavel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err = declarar(dados, c, limitesLocais{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixarDoServidor(&c, []string{"outro.exemplo.com"}, "piloto")
+	if strings.Join(c.HostsDeArquivo, ",") != "meu.balde.com:443" || c.CanalAtualizacao != "estavel" {
+		t.Fatal(c.HostsDeArquivo, c.CanalAtualizacao)
+	}
+	var novo config.Config
+	fixarDoServidor(&novo, []string{"balde.exemplo.com", "*.tudo"}, "piloto")
+	if strings.Join(novo.HostsDeArquivo, ",") != "balde.exemplo.com:443" || novo.CanalAtualizacao != "piloto" {
+		t.Fatal(novo.HostsDeArquivo, novo.CanalAtualizacao)
+	}
+}

@@ -32,6 +32,10 @@ type Config struct {
 	HostsDeArquivo []string `json:"hosts_de_arquivo,omitempty"`
 	// CanalAtualizacao fixado no vínculo (`estavel` ou `piloto`): o servidor não muda depois.
 	CanalAtualizacao string `json:"canal_atualizacao,omitempty"`
+	// O que o administrador informou na linha de comando vale mais que o servidor, inclusive
+	// num vínculo novo com o mesmo servidor.
+	HostsDoAdministrador bool `json:"hosts_do_administrador,omitempty"`
+	CanalDoAdministrador bool `json:"canal_do_administrador,omitempty"`
 	// Selo é a marca do servidor sobre a chave pública deste dispositivo, mandada em cada pedido.
 	Selo string `json:"selo,omitempty"`
 	// Limites em MiB por segundo (0 = o padrão).
