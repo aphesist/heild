@@ -53,7 +53,7 @@ Sobre os números:
 
 - **Lab:** os 122 estão fora das telas do grupo: 58 em `widgets-reais` (rolagem sem esmaecido), 49 na central de aprovações (45 vãos e 4 rolagens) e 15 em caixa, linha, tarefas e rolagem. Os mesmos saem no `wireframe` sem este branch.
 - **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script (já no `wireframe`) mede a área. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia. Nas 68 rotas do app, o `wireframe` juntado tem 8 itens, todos em Início, Painel e Timesheet.
-- **Suíte:** os 21 roteiros (`fundacao-fumaca`, `qa-financeiro-bpo`, `s01` a `s10` com os intermediários e `s09d`) passam no modo local. O `s09c` importa módulos do código-fonte e roda no servidor de desenvolvimento.
+- **Suíte:** os 22 roteiros (`fundacao-fumaca`, `qa-financeiro-bpo`, `s01` a `s10` com os intermediários, `s09c` e `s09d`) passam no modo local. O `s09c` importa módulos do código-fonte e roda no servidor de desenvolvimento.
 
 ## Arquivos compartilhados que mudaram
 
@@ -114,10 +114,13 @@ O `s09d` cobre os itens 3 a 7, 9 e a escolha múltipla com 200. A bateria desta 
 | 9 | A árvore de Pastas fica presa abaixo da faixa que esmaece |
 | 10 | Data e assinatura sem dado; a trava devolve `disabled` e `aria-disabled` como a tela queria; o integrante da triagem assina sempre igual; `cen:i1.app-so` prova o singular |
 
+A bateria rodou de novo, inteira, sobre o código final desta rodada: suíte 22 de 22, telas do grupo 280 e cenários 300 sem achados, `qa-edicao` 258 sem falha, Lab 122 achados (nenhum só deste branch) e `qa-interface` igual ao do `wireframe`. O `varrer` passou pelas dez rotas de Arquivos e Configurações sem botão morto. Alguns cliques só chegaram depois de recarregar, por causa do que o clique anterior deixou aberto (diálogo, gaveta de Chat ou aviso).
+
 ## O que falta
 
 - **Kit (repassado à WF-QA-A):** o `ValorEditavel` devia comparar listas pelo conteúdo; hoje qualquer chamada com lista montada na hora repete o laço. Ele também ignora o valor que muda enquanto grava: quem normaliza o texto (CNPJ) precisa passar `formatar`.
 - **Equipe no celular (repassado à WF-EQUIPE):** "Mostrar desativados" e "O que vê" são só consulta e estão travados, agora aparecendo apagados. Basta pôr `data-leitura-livre` nos dois.
+- **Casca:** a pilha de avisos (`ambiente/interface.tsx`, igual à do `wireframe`) cobre o botão flutuante de Chat enquanto há aviso na tela. Recomendação: subir a pilha para acima do botão (proposta, não aplicada).
 - **Casca:** quando o acesso é negado, a tela fica onde estava mas o endereço continua apontando para a tela negada.
 - **Desempenho da casca:** com 200 itens, o app segue redesenhando avisos e integrantes a cada evento simulado. Não trava como antes, mas pesa.
 - **Pergunta ao dono:** "Travar estas regras" (time padrão) nunca era gravado. Recomendação: só recriar junto com as instruções pessoais sobre o integrante.
