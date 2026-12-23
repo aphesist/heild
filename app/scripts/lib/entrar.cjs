@@ -40,7 +40,7 @@ async function entrarApp(p, base) {
   await p.goto(base + '#/app')
   await espera(p, 1200)
   if (await p.getByLabel('WhatsApp ou e-mail').count()) {
-    await p.getByRole('button', { name: /^João ?Batista/ }).click()
+    await p.getByRole('button', { name: /^João ?Batista/ }).first().click()
     await p.getByRole('button', { name: 'Receber código' }).click()
     await espera(p, 1200)
     await p.getByLabel('Código').fill('123456')

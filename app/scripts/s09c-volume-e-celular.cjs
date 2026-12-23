@@ -46,6 +46,21 @@ const { entrar, entrarApp } = require('./lib/entrar.cjs')
   await p.screenshot({ path: `${out}/s09c-app.png` })
   ok((await sobra(p)) <= 0, 'app do cliente com volume: sem rolagem lateral')
 
+  // Clientes-piloto: a lista de Integrantes, editada no próprio valor, é a mesma de CRM › Números.
+  const d = await nova({ viewport: { width: 1440, height: 900 } })
+  await entrar(d, base)
+  await d.goto(`${base}#/config/integrantes`)
+  await espera(d, 1800)
+  await d.getByRole('button', { name: /^Clientes-piloto:/ }).click()
+  const fichas = d.getByRole('group', { name: 'Clientes-piloto' }).getByRole('button')
+  for (const i of [0, 1, 2, 3, 4]) if ((await fichas.nth(i).getAttribute('aria-pressed')) !== 'true') await fichas.nth(i).click()
+  const marcadas = await d.getByRole('group', { name: 'Clientes-piloto' }).locator('button[aria-pressed="true"]').count()
+  await d.getByRole('button', { name: /^Pronto/ }).click()
+  await espera(d)
+  await d.goto(`${base}#/crm/numeros`)
+  await espera(d, 1800)
+  ok((await d.locator('[data-lista-pilotos] button[aria-pressed="true"]').count()) === marcadas, 'clientes-piloto escolhidos em Integrantes aparecem marcados em CRM › Números')
+
   // Celular.
   const c = await nova({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   await entrar(c, base)
