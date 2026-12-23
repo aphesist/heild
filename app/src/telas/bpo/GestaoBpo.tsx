@@ -17,7 +17,7 @@ import { useTabela } from '@/nucleo/react'
 import { agora, ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
 import { COMPETENCIA_BPO } from '@/nucleo/semente/s08'
 import { ChartLineIcon } from '@phosphor-icons/react'
-import { brl, CabecalhoBpo, Caixa, Colunas, Numero, PaginaBpo, TituloBloco, type PropsBpo, ListaRolavel, plural, MostrarMais } from './comum'
+import { brl, CabecalhoBpo, Caixa, Colunas, Numero, PaginaBpo, TituloBloco, type PropsBpo, ListaRolavel, pct, plural, MostrarMais } from './comum'
 import { agoraBpo, contaAberta, dataHora, diasAte, hojeBpo, quando, useBpo, useContratantes, type ContratanteVista, type EmpresaVista } from './dados'
 import { CHAVE_REDISTRIBUICAO, usePedirS08d, useTrabalhandoS08d, type PropostaRedistribuicao } from './efeitos-s08d'
 import { usePedirBpo } from './integrantes'
@@ -162,6 +162,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
             <div className="bg-sunken h-2 overflow-hidden rounded-full" role="meter" aria-label={`SLA no prazo de ${e.nome}`} aria-valuenow={e.perfil.sla.mes} aria-valuemin={0} aria-valuemax={100}>
               <div className={cn('h-full rounded-full', e.perfil.sla.mes < e.perfil.sla.meta ? 'bg-destructive' : 'bg-foreground/70')} style={{ width: `${e.perfil.sla.mes}%` }} />
             </div>
+            <ListaRolavel className="max-h-40">
             <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
               {e.perfil.sla.desvios.length === 0 && <li>sem desvios no mês</li>}
               {e.perfil.sla.desvios.map((d) => (
@@ -170,6 +171,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
                 </li>
               ))}
             </ul>
+            </ListaRolavel>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {slaFechado ? (
                 <Badge variant="sucesso">
@@ -682,7 +684,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
                             </SePode>
                           ) : null}
                         </span>
-                        <span className="min-w-24 shrink-0 whitespace-nowrap text-right text-sm tabular-nums">{brl(e.perfil.honorario)}</span>
+                        <span className="ml-auto min-w-24 shrink-0 whitespace-nowrap text-right text-sm tabular-nums">{brl(e.perfil.honorario)}</span>
                       </div>
                       {aberto === e.clienteId && v && (
                         <div className="bg-sunken/50 flex flex-col gap-2 rounded-lg p-3 text-sm">
@@ -937,9 +939,9 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                         <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{e.perfil.horas_mes.toLocaleString('pt-BR')} h</span>
                         <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(custoHoras)}</span>
                         <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(variaveis)}</span>
-                        <span className={cn('text-right tabular-nums', margem !== null && margem < 20 && 'text-destructive-text')}>{margem === null ? <span className="text-muted-foreground text-xs">a receber</span> : `${margem}%`}</span>
+                        <span className={cn('text-right tabular-nums', margem !== null && margem < 20 && 'text-destructive-text')}>{margem === null ? <span className="text-muted-foreground text-xs">a receber</span> : pct(margem)}</span>
                         <span className="text-muted-foreground col-span-2 text-xs sm:hidden">
-                          {brl(receita)} · {e.perfil.horas_mes} h ({brl(custoHoras)}) · variáveis {brl(variaveis)}
+                          {brl(receita)} · {e.perfil.horas_mes.toLocaleString('pt-BR')} h ({brl(custoHoras)}) · variáveis {brl(variaveis)}
                         </span>
                       </li>
                     ))}
@@ -966,7 +968,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
               <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
                 {pessoas.map((p, i) => (
                   <li key={p} className="flex items-center gap-1.5">
-                    <span className={cn('inline-block size-2.5 rounded-xs', i % 2 ? 'bg-foreground/35' : 'bg-foreground/65')} aria-hidden /> {p}
+                    <span className={cn('inline-block size-2.5 shrink-0 rounded-xs', i % 2 ? 'bg-foreground/35' : 'bg-foreground/65')} aria-hidden /> {p}
                   </li>
                 ))}
                 {semanas.some((s) => s.marcos.length) && <li>marcos: {semanas.map((s) => (s.marcos.length ? `${s.rotulo}: ${s.marcos.join(', ')}` : null)).filter(Boolean).join(' · ')}</li>}
@@ -1063,12 +1065,12 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                           <span className="flex items-center gap-2">
                             <span className="min-w-0 flex-1 truncate">{c.nome}</span>
                             <span className="text-muted-foreground text-xs tabular-nums">{c.horas_mes} h</span>
-                            <span className={cn('w-12 text-right tabular-nums', c.margem < 20 && 'text-destructive-text')}>{c.margem}%</span>
+                            <span className={cn('min-w-12 whitespace-nowrap text-right tabular-nums', c.margem < 20 && 'text-destructive-text')}>{pct(c.margem)}</span>
                           </span>
                           <span className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
                             {margemPorDepto(c).map((d) => (
                               <span key={d.depto} className={cn(d.margem < 20 && 'text-destructive-text')}>
-                                {rotuloDeptoG[d.depto] ?? d.depto}: {d.margem}%
+                                {rotuloDeptoG[d.depto] ?? d.depto}: {pct(d.margem)}
                               </span>
                             ))}
                           </span>

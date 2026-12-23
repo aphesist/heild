@@ -22,6 +22,10 @@ export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 
 /** Real sem centavos (totais) ou com centavos (faturas). */
 export const brl = (v: number, centavos = false) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: centavos ? 2 : 0, maximumFractionDigits: centavos ? 2 : 0 }).replace('-', '−')
+/** Margem em %, com o limite que ainda diz alguma coisa: "−3.703.629.900%" não cabe nem informa. */
+export const pct = (v: number) => (Math.abs(v) > 999 ? `${v < 0 ? 'abaixo de −' : 'acima de '}999%` : `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }).replace('-', '−')}%`)
+/** Com sinal, para ajustes: +1.200 ou −1.200. */
+export const comSinal = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toLocaleString('pt-BR')}`
 /** Milhares compactos para eixos: R$ 198 mil. */
 export const mil = (v: number) => `R$ ${Math.round(v / 1000).toLocaleString('pt-BR')} mil`
 

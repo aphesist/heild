@@ -19,7 +19,7 @@ import { corAudit, criteriosAudit, dataHora, rotuloCor, rotuloSituacaoErp, type 
 
 export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 export { brl } from './dados'
-export { ListaRolavel, Numero, plural } from '../financeiro/comum'
+export { ListaRolavel, Numero, pct, plural } from '../financeiro/comum'
 
 /**
  * Moldura de toda aba do BPO, a mesma do Painel: rolagem com as mesmas margens
@@ -72,7 +72,7 @@ export function CabecalhoBpo({ titulo, sub, status, integrante = 'i-bpo', childr
     <header className="grid grid-cols-1 gap-x-4 gap-y-3 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_auto_1fr] lg:gap-y-0">
       <h1 className="text-2xl font-light tracking-tight sm:text-3xl lg:col-start-1 lg:row-start-1">{titulo}</h1>
       {bpo && t && (
-        <div className="bg-surface shadow-cartao flex min-h-19 w-full items-center gap-3 rounded-cartao p-3 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:self-start">
+        <div data-pilha className="bg-surface shadow-cartao flex min-h-19 w-full items-center gap-3 rounded-cartao p-3 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:self-start">
           <Orb cor={t.cor} corOlhos={t.corOlhos} estado={bpo.estado} tamanho={40} animado modo="wander" cutucavel={false} />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{t.nome}</div>

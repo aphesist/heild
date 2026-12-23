@@ -676,7 +676,7 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
                         <span className="flex max-w-full min-w-0">
                           <SeloErp e={e} />
                         </span>
-                        <span className="min-w-32 shrink-0 whitespace-nowrap text-right text-sm tabular-nums">
+                        <span className="min-w-32 shrink-0 whitespace-nowrap text-sm sm:text-right tabular-nums">
                           {e.bancos.length ? <span className={e.caixa < e.perfil.caixa_minimo ? 'text-destructive-text' : undefined}>{brl(e.caixa)}</span> : <span className="text-muted-foreground text-xs">sem banco</span>}
                           <span className="text-muted-foreground block text-xs">mínimo {brl(e.perfil.caixa_minimo)}</span>
                         </span>

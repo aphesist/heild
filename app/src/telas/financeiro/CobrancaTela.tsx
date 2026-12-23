@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import type { Cobranca, PassoRegua } from '@/nucleo/modelo/financeiro'
 import { useItemNaRota } from '@/nucleo/rotas'
-import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
 import { linhasDoMes } from './cartoes'
@@ -205,9 +204,9 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
   return (
     <Caixa>
       <Pergunta descricao={`${lote.quantidade} cobranças · ${brl(lote.total)} · ${lote.decimos} com 13º · ${lote.avulsos} extras${lote.agregado ? ` · ${lote.agregado.clientes} clientes da carteira entram só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
-      {/* A decisão vem primeiro; no computador largo, fica à direita do que mudou e das exceções. */}
-      <div className={cn('grid items-start gap-4 md:grid-cols-2', lote.excecoes.length > 0 && 'xl:grid-cols-3')}>
-        <div className={cn('min-w-0', lote.excecoes.length > 0 ? 'md:col-span-2 xl:order-last xl:col-span-1' : 'md:order-last')}>
+      {/* A decisão vem primeiro; no computador, fica à direita da pilha do que mudou e das exceções. */}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div data-pilha className="min-w-0 lg:order-last">
           {lote.situacao === 'preparado' && lote.cartao_id && !decidido && (
             <CartaoAprovacao cartao={{ tipo: 'aprovacao', id: lote.cartao_id, resumo: `Gerar as cobranças de ${rotuloCompetencia(lote.competencia)} com NFS-e`, argumentos: [{ rotulo: 'Clientes', valor: String(lote.quantidade) }, { rotulo: 'Total', valor: brl(lote.total) }, { rotulo: 'Saem em', valor: `01/${lote.competencia.slice(5)} às 06:00` }], expiraEm: 'expira em 5 dias' }} onDecidir={(d) => efeitos(lote.cartao_id!, d)} />
           )}
@@ -216,6 +215,7 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
           {lote.situacao !== 'preparado' && <Nota tom="ok">{lote.situacao === 'parcial' ? 'Emitido em parte: as exceções ficaram de fora até alguém resolver.' : 'Emitido: boletos, Pix e NFS-e saíram; a régua acompanha cada um.'}</Nota>}
           {decidido === 'recusar' && <Nota tom="alerta">Lote recusado: nada saiu. Peça ao integrante para preparar de novo depois de ajustar.</Nota>}
         </div>
+        <div data-pilha className="flex min-w-0 flex-col gap-4">
         <div className="flex min-w-0 flex-col gap-2 text-sm">
           <h3 className="text-muted-foreground text-xs">O que mudou desde o mês anterior</h3>
           {lote.mudancas.length ? (
@@ -247,6 +247,7 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
             </ListaRolavel>
           </div>
         )}
+        </div>
       </div>
     </Caixa>
   )

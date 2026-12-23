@@ -5,7 +5,7 @@ import { useAcao, useConfirmar } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoTexto, Segmentado } from '@/components/ui/formulario'
 import { repos } from '@/nucleo/repositorios'
-import { brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, PaginaFin, Pergunta } from './comum'
+import { brl, comSinal, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, PaginaFin, Pergunta } from './comum'
 import { ConectarConta } from './configuracao'
 import { projecaoCaixa, useFin, usePodeFin, useTitularEscritorio } from './dados'
 import { dataCurta, diasEntre, HOJE } from './dominio'
@@ -52,7 +52,7 @@ export function CaixaTela() {
       <CartoesDaAba fin={fin} aba="caixa" />
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
-        <Caixa>
+        <Caixa data-pilha>
           <Pergunta descricao="Com a origem de cada saldo.">Quanto temos?</Pergunta>
           <SaldosContas
             bancos={bancos}
@@ -112,9 +112,7 @@ export function CaixaTela() {
                     <span className="min-w-0 grow basis-40">
                       <span className="block">{c.nome}</span>
                       <span className="text-muted-foreground block text-xs">
-                        entradas {c.ajuste_entradas >= 0 ? '+' : ''}
-                        {c.ajuste_entradas} mil/mês · saídas {c.ajuste_saidas >= 0 ? '+' : ''}
-                        {c.ajuste_saidas} mil/mês · por {c.autor}
+                        entradas {comSinal(c.ajuste_entradas)} mil/mês · saídas {comSinal(c.ajuste_saidas)} mil/mês · por {c.autor}
                       </span>
                     </span>
                     <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(s * 1000)}</span>

@@ -200,7 +200,7 @@ function detectar(opcoes) {
     if (!corta(el)) {
       for (const f of el.children) {
         const sf = cs(f)
-        if (!fluxo(f) || decorativo(f) || sf.display === 'none' || sf.visibility === 'hidden' || parseFloat(sf.opacity) < 0.05) continue
+        if (!fluxo(f) || decorativo(f) || (el.tagName === 'DETAILS' && !el.open && f.tagName !== 'SUMMARY') || sf.display === 'none' || sf.visibility === 'hidden' || parseFloat(sf.opacity) < 0.05) continue
         const fb = tintaDe(f)
         if (!fb || fb.right - fb.left < 1) continue
         r = r ? { left: Math.min(r.left, fb.left), right: Math.max(r.right, fb.right), top: Math.min(r.top, fb.top), bottom: Math.max(r.bottom, fb.bottom) } : { ...fb }

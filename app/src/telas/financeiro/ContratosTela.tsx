@@ -142,7 +142,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                     {fin.semContrato.map((c) => (
                       <li key={c.id}>
                         <button type="button" disabled={!podeEditar} onClick={() => setEd({ clienteId: c.id })} className="bg-sunken/70 hover:bg-raised flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs disabled:cursor-default">
-                          {podeEditar && <PlusIcon className="size-3" />} {c.nome}
+                          {podeEditar && <PlusIcon className="size-3 shrink-0" />} {c.nome}
                         </button>
                       </li>
                     ))}

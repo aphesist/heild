@@ -351,7 +351,7 @@ async function frenteTelas(navegador) {
               await p.getByLabel('Contexto do BPO entre escritórios').selectOption(r.contratante)
             } catch (e) {
               // Contexto que não abre vira achado; as outras rotas seguem.
-              resultado.telas.achados.push({ rota: r.rota, grupo: r.grupo, variante, largura, print: '', regra: 'erro', detalhe: `contexto ${r.contratante || 'mãe'}: ${String(e).slice(0, 160)}` })
+              resultado.telas.achados.push({ rota: r.rota, grupo: r.grupo, variante, largura, print: '', regra: 'erro', detalhe: `contexto ${r.contratante || 'mãe'}: ${String(e).slice(0, 900)}` })
               continue
             }
             contexto = r.contratante

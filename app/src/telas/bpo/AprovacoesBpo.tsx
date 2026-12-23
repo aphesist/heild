@@ -295,7 +295,7 @@ function LinhaConferir({ e, c, mostrarEmpresa, marcado, onMarcar }: { e: Empresa
         {motivo && <span className="text-muted-foreground block text-xs">{motivo}</span>}
         {vencida && (
           <span className="text-destructive-text flex items-center gap-1 text-xs">
-            <WarningIcon className="size-3.5" weight="fill" /> venceu em {dataCurta(c.vencimento)} sem aprovação: alerta ao Gestor e ao sócio; nunca execução
+            <WarningIcon className="size-3.5 shrink-0" weight="fill" /> venceu em {dataCurta(c.vencimento)} sem aprovação: alerta ao Gestor e ao sócio; nunca execução
           </span>
         )}
         {excecoes.map((x) => (
@@ -305,7 +305,7 @@ function LinhaConferir({ e, c, mostrarEmpresa, marcado, onMarcar }: { e: Empresa
         ))}
         {c.alerta && !excecoes.length && (
           <span className="text-warning-text flex items-center gap-1 text-xs">
-            <WarningIcon className="text-warning size-3.5" weight="fill" /> {c.alerta}
+            <WarningIcon className="text-warning size-3.5 shrink-0" weight="fill" /> {c.alerta}
           </span>
         )}
       </span>

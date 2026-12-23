@@ -12,7 +12,7 @@ import type { BolaBpo, BpoItemFila, Subinquilino } from '@/nucleo/modelo/entidad
 import { useTabela } from '@/nucleo/react'
 import { ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
 import { temas } from '@/theme/temas'
-import { brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Propriedade, Regra, TituloBloco, ListaRolavel, plural } from './comum'
+import { brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Propriedade, Regra, TituloBloco, ListaRolavel, pct, plural } from './comum'
 import { agoraBpo, dataCurta, dataHora, diasAte, hojeBpo, quando, type ContratanteVista } from './dados'
 import { usePedirS08d, useTrabalhandoS08d } from './efeitos-s08d'
 import { BlocoAssinatura, margemPorDepto, qtdUnidade } from './GestaoBpo'
@@ -89,7 +89,7 @@ function SemContratantes() {
 }
 
 const slaTexto = (c: ContratanteVista) => (c.situacao === 'entrada' && !c.fila.length ? '—' : `${c.sla_mes}%`)
-const margemTexto = (c: ContratanteVista) => (c.honorario_mes > 0 ? `${c.margem}%` : '—')
+const margemTexto = (c: ContratanteVista) => (c.honorario_mes > 0 ? pct(c.margem) : '—')
 const rotuloSituacao: Record<Subinquilino['situacao'], string> = { ativo: 'ativo', entrada: 'em entrada', saida: 'em saída' }
 
 /** Contexto mãe: listas, SLA e capacidade, sem abrir conteúdo e sem IA (10, 4.1). */
@@ -951,7 +951,7 @@ function VolumeContratantes({ contratantes, todos }: { contratantes: Contratante
                   <li key={i.unidade} className="flex gap-2">
                     <span className="flex-1">{i.unidade}</span>
                     <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
-                    <span className="text-muted-foreground w-20 text-right text-xs tabular-nums">{i.preco ? brl(i.preco) : 'incluso'}</span>
+                    <span className="text-muted-foreground min-w-20 whitespace-nowrap text-right text-xs tabular-nums">{i.preco ? brl(i.preco) : 'incluso'}</span>
                   </li>
                 ))}
               </ul>
@@ -1029,7 +1029,7 @@ function RentabilidadeContratantes({ contratantes }: { contratantes: Contratante
                   <ul className="text-muted-foreground grid gap-x-4 gap-y-0.5 text-xs sm:grid-cols-3" aria-label={`Margem de ${c.nome} por departamento`}>
                     {margemPorDepto(c).map((d) => (
                       <li key={d.depto} className={cn(d.margem < 20 && 'text-destructive-text')}>
-                        {rotuloDepto[d.depto] ?? d.depto}: {d.margem}% · {d.horas} h · {brl(d.honorario)}
+                        {rotuloDepto[d.depto] ?? d.depto}: {pct(d.margem)} · {d.horas.toLocaleString('pt-BR')} h · {brl(d.honorario)}
                       </li>
                     ))}
                   </ul>
