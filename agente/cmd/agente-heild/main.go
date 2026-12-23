@@ -203,15 +203,19 @@ func fixarDoServidor(c *config.Config, hosts []string, canal string) {
 	}
 }
 
+// Os testes trocam, para conferir que o serviço é religado.
+var pausarServico = servico.Pausar
+
 // gravarConfig grava e fecha o que o serviço não pode mudar.
 func gravarConfig(dados string, c config.Config) error {
 	if err := config.Gravar(dados, c); err != nil {
 		return err
 	}
-	if err := sistema.HerdarDono(dados); err != nil {
+	// Primeiro o config.json: até ser fechado, o serviço não o lê.
+	if err := servico.ProtegerConfig(dados); err != nil {
 		return err
 	}
-	return servico.ProtegerConfig(dados)
+	return sistema.HerdarDono(dados)
 }
 
 func mostrarLimites(w io.Writer, c config.Config) {
@@ -240,6 +244,9 @@ func pastas(w io.Writer, dados string, l limitesLocais) error {
 		return err
 	}
 	if len(l.pastas)+len(l.gravacao)+len(l.hosts) > 0 || l.canal != "" {
+		if err := servico.ConferirPastaFechada(dados); err != nil {
+			return err
+		}
 		if c, err = declarar(dados, c, l); err != nil {
 			return err
 		}
@@ -278,12 +285,19 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 	if err != nil {
 		return err
 	}
+	// Ctrl+C passa a cancelar o pedido em vez de matar o processo, para o serviço ser religado.
+	ctx, soltar := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer soltar()
 	// Com o serviço parado ninguém da conta dele mexe na pasta enquanto ela é refeita.
-	religar, err := servico.Pausar()
+	religar, err := pausarServico()
 	if err != nil {
 		return err
 	}
-	defer religar()
+	defer func() {
+		if err := religar(); err != nil {
+			fmt.Fprintf(w, "ATENÇÃO: o serviço do agente ficou parado (%v). Inicie-o.\n", err)
+		}
+	}()
 	if err := servico.ProtegerDados(dados); err != nil {
 		return err
 	}
@@ -303,7 +317,7 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 			nome = "servidor"
 		}
 	}
-	v, err := cliente.Vincular(context.Background(), servidor, proxy, cliente.PedidoVinculo{
+	v, err := cliente.Vincular(ctx, servidor, proxy, cliente.PedidoVinculo{
 		Codigo: codigo, ChavePublica: chave.Publica(), Prova: chave.Assinar("heild-vinculo:" + normal + ":" + chave.Publica()),
 		NomeDispositivo: nome, Sistema: runtime.GOOS, Arquitetura: runtime.GOARCH, VersaoAgente: versao.Versao,
 	})
