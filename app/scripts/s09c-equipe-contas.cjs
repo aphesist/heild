@@ -152,6 +152,10 @@ const { entrar } = require('./lib/entrar.cjs')
 
   await p.goto(base)
   await espera(1500)
+  const naLista = async (nome) => (await p.getByRole('button', { name: nome }).innerText()).replace(/\s+/g, ' ')
+  const joaoNaLista = await naLista(/João Pereira/)
+  const marinaNaLista = await naLista(/Marina Teixeira/)
+  ok(joaoNaLista.endsWith('Gestor · Contábil, Fiscal') && marinaNaLista.endsWith('Gestor · BPO Financeiro'), `na lista da entrada o setor do Gestor aparece uma vez (${joaoNaLista} | ${marinaNaLista})`)
 
   /* ---------- 1. Criação manual, só com o e-mail ---------- */
   await entrarAdmin()
