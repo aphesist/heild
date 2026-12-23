@@ -34,7 +34,9 @@ export async function simulador() {
   const filas = new Map<string, Fila>()
   const eventos = new Map<string, { tipo: string; documento: string; justificativa: string | null }>()
   const cadastros = new Map<string, Record<string, unknown>>()
-  const xmls = { distDFeInt: new Set<string>(), retDistDFeInt: new Set<string>(), envEvento: new Set<string>(), retEnvEvento: new Set<string>() }
+  const xmls = { distDFeInt: new Set<string>(), retDistDFeInt: new Set<string>(), envEvento: new Set<string>(), retEnvEvento: new Set<string>(), distCTe: new Set<string>(), retDistCTe: new Set<string>(), consSitNFe: new Set<string>(), retConsSitNFe: new Set<string>() }
+  /** Os eventos de cada nota, como a SEFAZ da UF os devolve na consulta de protocolo. */
+  const daNota = new Map<string, string[]>()
   const estado = {
     agora: () => new Date(),
     /** Resposta que atravessa tudo (fora do ar, recusa), ou `null` para o serviço responder. */
@@ -42,6 +44,8 @@ export async function simulador() {
     recusa_evento: null as { cStat: string; xMotivo: string } | null,
     /** O evento entra e a resposta se perde. */
     derrubar_evento: false,
+    /** O evento está no Ambiente Nacional e ainda não chegou à SEFAZ da UF. */
+    uf_atrasada: false,
   }
   const fila = (servico: 'nfe' | 'cte' | 'nfse', documento: string) => {
     const k = `${servico}:${documento}`
@@ -59,7 +63,7 @@ export async function simulador() {
     const corpo = p.corpo.toString()
     const ns = servico === 'nfe' ? NFE : CTE
     const pedido = /<distDFeInt[\s\S]*<\/distDFeInt>/.exec(corpo)?.[0] ?? ''
-    if (servico === 'nfe') xmls.distDFeInt.add(pedido)
+    xmls[servico === 'nfe' ? 'distDFeInt' : 'distCTe'].add(pedido)
     const d = lerXml(pedido, 'pedido').distDFeInt
     const documento = (d.CNPJ ?? d.CPF) as string
     const ult = Number(d.distNSU?.ultNSU ?? 0)
@@ -67,10 +71,11 @@ export async function simulador() {
     const agora = estado.agora().getTime()
     const maximo = f.docs.at(-1)?.nsu ?? 0
     const responder = (cStat: string, xMotivo: string, ultNSU: number, lote = '') => {
-      const ret = `<retDistDFeInt xmlns="${ns}" versao="${servico === 'nfe' ? '1.01' : '1.00'}"><tpAmb>${d.tpAmb}</tpAmb><verAplic>1.7.6</verAplic><cStat>${cStat}</cStat><xMotivo>${xMotivo}</xMotivo><dhResp>${brasilia(estado.agora())}</dhResp><ultNSU>${nsu(ultNSU)}</ultNSU><maxNSU>${nsu(maximo)}</maxNSU>${lote}</retDistDFeInt>`
-      if (servico === 'nfe') xmls.retDistDFeInt.add(ret)
+      const ret = `<retDistDFeInt xmlns="${ns}" versao="${servico === 'nfe' ? '1.01' : '1.00'}"><tpAmb>${d.tpAmb}</tpAmb><verAplic>1.7.6</verAplic><cStat>${cStat}</cStat><xMotivo>${xMotivo}</xMotivo><dhResp>${servico === 'nfe' ? brasilia(estado.agora()) : brasilia(estado.agora()).slice(0, 19)}</dhResp><ultNSU>${nsu(ultNSU)}</ultNSU><maxNSU>${nsu(maximo)}</maxNSU>${lote}</retDistDFeInt>`
+      xmls[servico === 'nfe' ? 'retDistDFeInt' : 'retDistCTe'].add(ret)
       return soap(servico, ret)
     }
+    if (servico === 'cte' && !d.cUFAutor) return responder('215', 'Rejeicao: Falha no schema XML', 0)
     if (documento.slice(0, 8) !== titular(p)?.slice(0, 8)) return responder('593', 'Rejeicao: CNPJ-Base consultado difere do CNPJ-Base do Certificado Digital', 0)
     const indevido = () => {
       f.bloqueada_ate = agora + HORA
@@ -111,8 +116,21 @@ export async function simulador() {
     const k = inf['@Id'] as string
     if (eventos.has(k)) return responder('573', 'Rejeicao: Duplicidade de evento', false)
     eventos.set(k, { tipo: inf.tpEvento, documento: inf.CNPJ, justificativa: inf.detEvento.xJust ?? null })
+    const registro = responder('135', 'Evento registrado e vinculado a NF-e', true)
+    registrar(inf.chNFe, `<procEventoNFe xmlns="${NFE}" versao="1.00">${evento}${/<retEvento[\s\S]*<\/retEvento>/.exec(String(registro.corpo))![0]}</procEventoNFe>`)
     if (estado.derrubar_evento) return { derrubar: true }
-    return responder('135', 'Evento registrado e vinculado a NF-e', true)
+    return registro
+  }
+
+  const registrar = (chave: string, proc: string) => void daNota.set(chave, [...(daNota.get(chave) ?? []), proc])
+
+  function protocolo(p: PedidoRecebido): RespostaSimulada {
+    const pedido = /<consSitNFe[\s\S]*<\/consSitNFe>/.exec(p.corpo.toString())![0]
+    xmls.consSitNFe.add(pedido)
+    const { chNFe, tpAmb } = lerXml(pedido, 'pedido').consSitNFe
+    const ret = `<retConsSitNFe xmlns="${NFE}" versao="4.00"><tpAmb>${tpAmb}</tpAmb><verAplic>UF_1.0</verAplic><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo><cUF>${chNFe.slice(0, 2)}</cUF><dhRecbto>${brasilia(estado.agora())}</dhRecbto><chNFe>${chNFe}</chNFe>${estado.uf_atrasada ? '' : (daNota.get(chNFe) ?? []).join('')}</retConsSitNFe>`
+    xmls.retConsSitNFe.add(ret)
+    return { corpo: `<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeResultMsg xmlns="${NFE}/wsdl/NFeConsultaProtocolo4">${ret}</nfeResultMsg></soap:Body></soap:Envelope>` }
   }
 
   function adn(p: PedidoRecebido): RespostaSimulada {
@@ -135,7 +153,7 @@ export async function simulador() {
 
   const passar = (f: (p: PedidoRecebido) => RespostaSimulada) => (p: PedidoRecebido) => estado.antes(p) ?? f(p)
   const [nfeSrv, cteSrv, adnSrv, serproSrv] = await Promise.all([
-    servidorHttps([...conectores[0]!.hosts, ...conectores[0]!.hosts_teste!], passar((p) => (p.caminho.includes('RecepcaoEvento') ? recepcao(p) : distribuicao('nfe', p))), { mtls: true }),
+    servidorHttps([...conectores[0]!.hosts, ...conectores[0]!.hosts_teste!], passar((p) => (p.caminho.includes('RecepcaoEvento') ? recepcao(p) : /nfeconsulta/i.test(p.caminho) ? protocolo(p) : distribuicao('nfe', p))), { mtls: true }),
     servidorHttps([...conectores[1]!.hosts, ...conectores[1]!.hosts_teste!], passar((p) => distribuicao('cte', p)), { mtls: true }),
     servidorHttps([...conectores[2]!.hosts, ...conectores[2]!.hosts_teste!], passar(adn), { mtls: true }),
     servidorHttps(conectores[3]!.hosts, passar(serpro)),
@@ -143,7 +161,7 @@ export async function simulador() {
   const todos = [nfeSrv, cteSrv, adnSrv, serproSrv]
   let sequencia = 0
   return {
-    estado, eventos, cadastros, xmls, fila,
+    estado, eventos, cadastros, xmls, fila, registrar,
     /** Põe um documento na fila do CNPJ, com o próximo NSU (a numeração tem saltos, como a de verdade). */
     publicar(servico: 'nfe' | 'cte' | 'nfse', documento: string, tipo: string, xml: string) {
       const n = (sequencia += 1 + (sequencia % 3))
@@ -155,8 +173,9 @@ export async function simulador() {
       for (const s of todos) s.recebidos.length = 0
       filas.clear()
       eventos.clear()
+      daNota.clear()
       cadastros.clear()
-      Object.assign(estado, { antes: () => null, recusa_evento: null, derrubar_evento: false })
+      Object.assign(estado, { antes: () => null, recusa_evento: null, derrubar_evento: false, uf_atrasada: false })
     },
     rede: { ca: [AC_TESTE_PEM], resolver: (h: string) => todos.map((s) => s.resolver(h)).find((r) => r !== null) ?? null },
     fechar: () => Promise.all(todos.map((s) => s.fechar())),

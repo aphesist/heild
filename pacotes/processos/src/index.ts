@@ -122,7 +122,7 @@ export async function criarProcessos(o: OpcoesProcessos) {
   for (const p of atuais.values()) registro.registrar(operacaoDeProcesso(motor, sql, p, { aguardar_ms: o.aguardar_ms }))
   for (const f of ferramentasDoMotor(motor, sql, eventos)) registro.registrar(f)
   const base: BaseExtensao = { sql, boss, eventos, motor, registro, fornecedor: o.fornecedor, modelos: o.modelos ?? configDemonstracao, modo }
-  for (const x of o.extensoes ?? []) for (const f of x.ferramentas?.(base) ?? []) registro.registrar(f)
+  for (const x of o.extensoes ?? []) for (const f of x.ferramentas?.(base) ?? []) registro.registrar(f, x.nome)
   if (modo === 'worker') {
     await motor.publicarVersoes()
     for (const x of o.extensoes ?? []) await x.criarFilas?.(base)

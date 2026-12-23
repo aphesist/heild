@@ -183,7 +183,7 @@ export class Credenciais {
         argumentos_resumo: { credencial_id: l.id, tipo: l.tipo, destino: l.destino, cliente_id: l.cliente_id, motivo: e.motivo },
       })
       await avisar(tx, {
-        chave: `credencial-revogada:${l.id}`, prioridade: 'alta', categoria: 'conectores', cliente_id: l.cliente_id, setor_id: null,
+        chave: `credencial-revogada:${l.id}`, prioridade: 'alta', categoria: 'sistema', cliente_id: l.cliente_id, setor_id: null,
         titulo: `Credencial revogada: ${l.titular_nome ?? NOME_DO_TIPO[l.tipo as TipoCredencial]}`, corpo: 'As capturas que usavam esta credencial pararam. O histórico de uso foi mantido.',
       })
       return publica(n!)

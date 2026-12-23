@@ -47,6 +47,7 @@ export type Ambiente = Awaited<ReturnType<typeof montar>>
 export async function semearNotas(a: Ambiente): Promise<Semente & { admin: ContextoExec }> {
   const s = await semear(a.sql)
   await a.sql`insert into setor (escritorio_id, id, codigo, nome_padrao, nome_exibido, tem_equipe) values (${s.esc}, 'notas', 'notas', 'Notas', 'Notas', true)`
+  await a.sql`insert into versao_perfil (escritorio_id, cliente_id, vigente_de, regime, uf, motivo_versao, fonte) values (${s.esc}, ${s.cliente}, '2024-01-01', 'simples', 'SP', 'cadastro', 'manual')`
   // Como o app grava: com máscara.
   await a.sql`update cliente set documento = regexp_replace(documento, '^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$', '\\1.\\2.\\3/\\4-\\5') where escritorio_id = ${s.esc}`
   return { ...s, admin: await pessoa(a.sql, s.esc, 'u-admin', 'tela') }

@@ -1,5 +1,6 @@
 import type { PedidoPermitido } from '@heild/cofre/contrato'
 import { ErroConector, type ContextoConector, type ItemBruto, type PaginaCaptura } from '@heild/conectores'
+import { CODIGO_DA_UF } from '../uf.ts'
 import { descomprimir, foraDoFormato, lerXml, texto, type No } from '../xml.ts'
 
 /** O que a NF-e e o CT-e têm em comum no Ambiente Nacional: SOAP 1.2, distribuição por NSU e códigos de retorno. */
@@ -11,6 +12,8 @@ export interface ServicoDistribuicao {
   operacao: string
   dados: string
   versao: string
+  /** O leiaute exige a UF de quem pergunta (`cUFAutor`), pelo código do IBGE. */
+  uf_obrigatoria?: boolean
 }
 
 /** Uma hora é a espera que o manual manda depois de alcançar o fim da fila (137, ou ultNSU = maxNSU) e do 656. */
@@ -61,10 +64,17 @@ const eNsu = (v: unknown): v is string => typeof v === 'string' && /^\d{1,15}$/.
 /** O órgão aceita 20 consultas por hora de cada CNPJ (NT 2014.002). A folga é para a captura do dia. */
 export const LACUNAS_POR_HORA = 18
 
+function codigoDaUf(x: ContextoConector): string {
+  const codigo = x.cliente?.uf ? CODIGO_DA_UF[x.cliente.uf.trim().toUpperCase()] : undefined
+  if (!codigo) throw new ErroConector('ENTRADA_INVALIDA', 'O cadastro do cliente está sem a UF no perfil fiscal, e a SEFAZ exige a UF nesta consulta.')
+  return codigo
+}
+
 /** Pergunta à distribuição e devolve o retorno já lido, com o código. */
 async function perguntar(s: ServicoDistribuicao, documento: string, x: ContextoConector, pergunta: string): Promise<{ ret: No; cStat: string }> {
   const quem = documento.length === 11 ? `<CPF>${documento}</CPF>` : `<CNPJ>${documento}</CNPJ>`
-  const pedido = `<distDFeInt xmlns="${s.namespace}" versao="${s.versao}"><tpAmb>${x.ambiente === 'producao' ? 1 : 2}</tpAmb>${quem}${pergunta}</distDFeInt>`
+  const uf = s.uf_obrigatoria ? `<cUFAutor>${codigoDaUf(x)}</cUFAutor>` : ''
+  const pedido = `<distDFeInt xmlns="${s.namespace}" versao="${s.versao}"><tpAmb>${x.ambiente === 'producao' ? 1 : 2}</tpAmb>${uf}${quem}${pergunta}</distDFeInt>`
   const corpo = await chamarSoap(x, { url: s.url[x.ambiente], acao: `${s.wsdl}/${s.operacao}`, sigla: s.sigla, corpo: `<${s.operacao} xmlns="${s.wsdl}"><${s.dados}>${pedido}</${s.dados}></${s.operacao}>` })
   const ret = corpo[`${s.operacao}Response`]?.[`${s.operacao}Result`]?.retDistDFeInt as No | undefined
   const cStat = texto(ret?.cStat)

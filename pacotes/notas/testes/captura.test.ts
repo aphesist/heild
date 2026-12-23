@@ -287,6 +287,24 @@ describe('resumo, ciência e eventos', () => {
   })
 })
 
+describe('CT-e', () => {
+  it('manda a UF do perfil fiscal vigente; sem ela, diz o que falta em vez de perguntar', async () => {
+    m.publicar('cte', s.cnpj, 'procCTe_v4.00.xsd', procCTe({ remetente: FORNECEDOR, destinatario: s.cnpj, toma: '3', numero: 3, em: ha(2) }))
+    await a.sql`update versao_perfil set vigente_ate = '2025-12-31' where escritorio_id = ${s.esc}`
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    expect(m.pedidos('cte')).toHaveLength(0)
+    expect((await a.sql`select ultima_falha_texto from conexao_cursor where escritorio_id = ${s.esc} and capacidade = 'cte.distribuir'`)[0]!.ultima_falha_texto).toMatch(/sem a UF no perfil fiscal/)
+    await a.sql`insert into versao_perfil (escritorio_id, cliente_id, vigente_de, regime, uf, motivo_versao, fonte) values (${s.esc}, ${s.cliente}, '2026-01-01', 'simples', 'MG', 'mudou de sede', 'manual')`
+    const [parado] = await a.c.parados(s.admin, {})
+    expect(parado).toMatchObject({ tipo: 'captura', capacidade: 'cte.distribuir' })
+    await a.c.reprocessar(s.admin, { id: parado!.id })
+    await rodar(a, s.esc)
+    expect(m.pedidos('cte')[0]!.corpo.toString()).toContain('<cUFAutor>31</cUFAutor>')
+    expect(await notas(a, s.esc)).toHaveLength(1)
+  })
+})
+
 describe('autXML e NFS-e', () => {
   it('uma conexão do escritório serve todos os clientes: a saída vai para o emitente dela, a de quem não é cliente é ignorada', async () => {
     const escritorio = `${s.cnpj.slice(0, 8)}000271`.replace(/^../, '55')
@@ -383,12 +401,14 @@ describe('isolamento e segredo', () => {
 })
 
 it('tudo o que saiu e voltou da SEFAZ nesta rodada passa no XSD oficial', async () => {
-  for (const [xsd, l] of [['nfe/distDFeInt_v1.01.xsd', m.xmls.distDFeInt], ['nfe/retDistDFeInt_v1.01.xsd', m.xmls.retDistDFeInt], ['nfe/envConfRecebto_v1.00.xsd', m.xmls.envEvento], ['nfe/retEnvConfRecebto_v1.00.xsd', m.xmls.retEnvEvento]] as const) {
+  for (const [xsd, l] of [['nfe/distDFeInt_v1.01.xsd', m.xmls.distDFeInt], ['nfe/retDistDFeInt_v1.01.xsd', m.xmls.retDistDFeInt], ['nfe/envConfRecebto_v1.00.xsd', m.xmls.envEvento], ['nfe/retEnvConfRecebto_v1.00.xsd', m.xmls.retEnvEvento], ['nfe/envEvento_v1.00.xsd', m.xmls.envEvento], ['nfe/retEnvEvento_v1.00.xsd', m.xmls.retEnvEvento], ['cte/distDFeInt_v1.00.xsd', m.xmls.distCTe], ['cte/retDistDFeInt_v1.00.xsd', m.xmls.retDistCTe]] as const) {
     expect(l.size, xsd).toBeGreaterThan(0)
-    // A cópia destes XSD é anterior à NT 2026.004 e só aceita algarismo no CNPJ: o pedido do cliente
-    // alfanumérico fica de fora até ela ser trocada (BE-E4A.md, "O que falta").
-    const numericos = [...l].filter((x) => !/<CNPJ>[0-9]*[A-Z]/.test(x))
-    expect(numericos.length, xsd).toBeGreaterThan(0)
-    expect(await errosDoEsquema(xsd, numericos.slice(0, 25)), xsd).toEqual([])
+    const comLetra = [...l].filter((x) => /<CNPJ>[0-9]*[A-Z]/.test(x))
+    // A distribuição do CT-e ainda não tem esquema publicado que aceite letra no CNPJ (BE-E4A.md, "CNPJ
+    // alfanumérico"): o pedido do cliente alfanumérico fica de fora só nela.
+    const conferir = xsd.startsWith('cte/') ? [...l].filter((x) => !comLetra.includes(x)) : [...comLetra.slice(0, 5), ...[...l].filter((x) => !comLetra.includes(x)).slice(0, 25)]
+    expect(conferir.length, xsd).toBeGreaterThan(0)
+    if (xsd === 'nfe/distDFeInt_v1.01.xsd') expect(comLetra.length, xsd).toBeGreaterThan(0)
+    expect(await errosDoEsquema(xsd, conferir.slice(0, 30)), xsd).toEqual([])
   }
 })

@@ -8,6 +8,7 @@ import {
   ferramentasDoMotor,
   FornecedorDemonstracao,
   ligacaoDosProcedimentos,
+  RegistroFerramentas,
   type BaseExtensao,
   type ContextoExec,
   type DefinicaoFerramenta,
@@ -114,5 +115,8 @@ export function definicoesDoMotor(): DefinicaoFerramenta[] {
   // Sem banco (`sql: null`), a estrutura de conectores não é montada: saem só as definições.
   const semBanco = { ...base, sql: null } as unknown as BaseExtensao
   const extensoes = [extensaoIntegrantes(), extensaoConectores({ conectores: conectoresDeNotas() }), extensaoNotas({ conectores: () => vazio })]
-  return [...ferramentasDoMotor(vazio, vazio, vazio), ...extensoes.flatMap((x) => x.ferramentas?.(semBanco) ?? [])]
+  // O registro de verdade confere os nomes: dois pacotes com a mesma ferramenta param aqui e no CI.
+  const registro = new RegistroFerramentas(vazio, vazio)
+  const daVez = (l: DefinicaoFerramenta[], pacote?: string) => (l.forEach((f) => registro.registrar(f, pacote)), l)
+  return [...daVez(ferramentasDoMotor(vazio, vazio, vazio)), ...extensoes.flatMap((x) => daVez(x.ferramentas?.(semBanco) ?? [], x.nome))]
 }

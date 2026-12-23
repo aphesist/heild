@@ -36,7 +36,8 @@ export async function listarParados(d: Dependencias, ctx: ContextoExec, f: { con
 
 /**
  * "Tentar de novo": põe o item parado na fila, com as tentativas zeradas. O envio em dúvida só volta
- * com `confirmo_que_nao_saiu`, porque repetir pode duplicar o efeito lá fora.
+ * com `confirmo_que_nao_saiu`, porque repetir pode duplicar o efeito lá fora. Quando há como perguntar
+ * ao fornecedor, a pergunta vem antes de repetir, a não ser que a pessoa já tenha confirmado.
  */
 export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: string; confirmo_que_nao_saiu?: boolean; motivo?: string }) {
   exigirPessoa(ctx, 'rotina.reprocessar')
@@ -71,7 +72,7 @@ export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: s
       const { cap } = acharCapacidade(d, l.conector_id, l.capacidade)
       const semComoConferir = l.pode_ter_saido && !(cap.tipo === 'envio' && cap.consultar)
       if (semComoConferir && !e.confirmo_que_nao_saiu) throw new ErroRegra('EM_DUVIDA', 'Este envio pode já ter saído. Confira no fornecedor e confirme que não saiu antes de repetir.', 'confirmo_que_nao_saiu')
-      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, pode_ter_saido = ${l.pode_ter_saido && !semComoConferir}, motivo = ${e.motivo ?? null} where id = ${l.id}`
+      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, pode_ter_saido = ${l.pode_ter_saido && !e.confirmo_que_nao_saiu}, motivo = ${e.motivo ?? null} where id = ${l.id}`
       await d.enfileirar(tx, FILAS_CONECTORES.pedido, { escritorio_id: ctx.escritorio_id, execucao_id: l.id }, { singleton: l.id })
       conexao_id = l.conexao_id
       cliente_id = l.cliente_id

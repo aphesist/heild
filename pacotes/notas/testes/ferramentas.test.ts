@@ -3,7 +3,8 @@ import type { ContextoExec, Envelope } from '@heild/processos'
 import type { CadastroCnpj } from '../src/index.ts'
 import { ferramentasDeNotas } from '../src/ferramentas.ts'
 import { comA1, esperar, eventosDe, integrante, mesPassado, montar, noMes, notas, pessoa, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
-import { FORNECEDOR, nfse, procCTe, procNFe, resNFe } from './documentos.ts'
+import { FORNECEDOR, nfse, procCTe, procEventoNFe, procNFe, resNFe } from './documentos.ts'
+import { errosDoEsquema } from './esquema.ts'
 import { simulador, type Simulador } from './simulador.ts'
 
 let m: Simulador
@@ -186,6 +187,55 @@ describe('manifestação conclusiva', () => {
     expect((await y.ver()).erro).toMatchObject({ codigo: 'RECUSADO', mensagem: expect.stringContaining('fora do prazo') })
     expect((await notas(a, s.esc))[0]!.manifestacao).toBe('nenhuma')
     expect(m.eventos.size).toBe(0)
+  })
+
+  const aprovada = async (nota_id: string, evento = 'confirmada') => {
+    const x = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id, evento }))
+    await x.em('aguardando_cartao')
+    await a.motor.decidirCartao(s.admin, { cartao_id: (await x.ver()).cartao_id as string, decisao: 'aprovar' })
+    return x
+  }
+  const perguntas = () => m.pedidos('nfe').filter((p) => p.caminho === '/ws/nfeconsultaprotocolo4.asmx')
+  const envios = () => m.pedidos('nfe').filter((p) => p.caminho.includes('RecepcaoEvento'))
+
+  it('a resposta se perdeu: pergunta à SEFAZ da UF da nota, acha o evento e não envia de novo', async () => {
+    const n = await comNota()
+    m.estado.derrubar_evento = true
+    const x = await aprovada(n.id)
+    await x.em('concluida')
+    expect((await x.ver()).saida).toMatchObject({ manifestacao: 'confirmada', protocolo: expect.stringMatching(/^891/) })
+    expect([envios().length, perguntas().length, m.eventos.size]).toEqual([1, 1, 1])
+    expect(perguntas()[0]!.cabecalhos.host).toBe('nfe.fazenda.sp.gov.br')
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
+    expect(await errosDoEsquema('nfe/consSitNFe_v4.00.xsd', [...m.xmls.consSitNFe])).toEqual([])
+    expect(await errosDoEsquema('nfe/retConsSitNFe_v4.00.xsd', [...m.xmls.retConsSitNFe])).toEqual([])
+  })
+
+  it('a UF ainda não recebeu o evento: repete o mesmo evento, que volta como repetido', async () => {
+    const n = await comNota()
+    Object.assign(m.estado, { uf_atrasada: true, derrubar_evento: true })
+    const x = await aprovada(n.id)
+    await x.em('concluida')
+    expect([envios().length, perguntas().length, m.eventos.size]).toEqual([2, 1, 1])
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
+  })
+
+  it('alguém declarou outra coisa por fora: não passa por cima, e só sai se uma pessoa mandar', async () => {
+    const n = await comNota()
+    m.estado.antes = (p) => (p.caminho.includes('RecepcaoEvento') ? { derrubar: true } : null)
+    const porFora = procEventoNFe(compra(1, { valor: 70_000 })).replaceAll('110111', '210220').replaceAll(FORNECEDOR, (d, i, t: string) => (t.slice(i - 6, i) === '<CNPJ>' ? s.cnpj : d))
+    m.registrar(n.chave as string, porFora.replace(/^<\?xml[^>]*>/, ''))
+    const x = await aprovada(n.id)
+    await x.em('falhou')
+    expect((await x.ver()).erro).toMatchObject({ codigo: 'RECUSADO', mensagem: expect.stringContaining('outra manifestação') })
+    expect([envios().length, m.eventos.size]).toEqual([1, 0])
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('nenhuma')
+    m.estado.antes = () => null
+    const [parado] = (await dados(chamar('conector.ver', {}))).parados
+    expect(parado).toMatchObject({ tipo: 'envio', codigo: 'EM_DUVIDA' })
+    await dados(chamar('rotina.reprocessar', { id: parado.id, confirmo_que_nao_saiu: true, motivo: 'a certa é a confirmação' }))
+    await esperar(async () => m.eventos.size === 1)
+    await esperar(async () => (await notas(a, s.esc))[0]!.manifestacao === 'confirmada')
   })
 
   it('recusa antes do cartão: nota de outro cliente, sem justificativa, CT-e e termo que não autoriza', async () => {

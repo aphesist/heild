@@ -64,9 +64,9 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 | --- | --- |
 | Cofre | 42 |
 | Conectores | 65 |
-| Notas | 56 |
-| API (com 8 novos, de ponta a ponta) | 164, mais 2 que só rodam na nuvem |
-| Motor (B2), sem mudança | 38 |
+| Notas | 68 |
+| API (com 9 novos, 8 deles de ponta a ponta) | 165, mais 2 que só rodam na nuvem |
+| Motor (B2), com 1 novo | 39 |
 | Integrantes (B3), sem mudança | 78 |
 
 As quatro primeiras passaram em três rodadas seguidas, rodando juntas.
@@ -93,7 +93,7 @@ Os casos pedidos estão cobertos: cursor que retoma, 137 e 656, lote vazio, docu
 | 12 | A troca podia destruir o A1 bom | A cadeia da ICP-Brasil é conferida no depósito. O anterior fica guardado até o novo funcionar uma vez, e dá para voltar | `cofre/testes/seguranca.test.ts` |
 | 13 | Cofre mal configurado derrubava a API | A API sobe; só o que depende do cofre responde, dizendo o que corrigir | `e4a-ponta-a-ponta` |
 | 14 | KMS, webhook e manifestação | A chave recebida do KMS é zerada, a troca anual é ligada e o cofre não tem método de apagar chave. A chave do webhook não aparece no log e a mensagem assinada vale 5 minutos, uma vez | `cofre`, `conectores` e `e4a-ponta-a-ponta` |
-| 14 | A manifestação reenviava sozinha depois de queda | Não reenvia: fica em dúvida e se resolve quando o próprio evento volta pela distribuição. **Não consulta o protocolo**, como a revisão pediu: não achei a tabela oficial de endereços por estado | `notas/testes/captura.test.ts` |
+| 14 | A manifestação reenviava sozinha depois de queda | Antes de repetir, consulta o protocolo na SEFAZ da UF da nota. Achou o evento: não reenvia. Achou outra manifestação conclusiva: para e espera uma pessoa. Não achou: repete o mesmo evento, que o Ambiente Nacional recusa como duplicado (573) se já entrou. Também se resolve quando o evento volta pela distribuição | `notas/testes/ferramentas.test.ts`, `captura.test.ts` |
 | P | CNPJ minúsculo no autXML; resolvedor dos testes saía para a rede | Comparação em maiúsculas; host sem endereço no simulador falha | `notas/testes/captura.test.ts`, `cofre/testes/seguranca.test.ts` |
 
 Os testes novos acharam mais um vazamento, também corrigido: um pedido a endereço inexistente escrevia o endereço inteiro no log, com a chave do webhook ou uma senha posta ali por engano.
@@ -123,14 +123,36 @@ Cálculo, captura e motor não pedem `aceita_vencido`: dado degradado não entra
 
 A regra é a de `@heild/dominio` (#61), também na comparação do certificado com o cliente, no ritmo por raiz e no papel da nota. Testado com `12.ABC.345/01DE-35`: certificado, consulta, chave de acesso com letra, autXML, filial da mesma raiz e Consulta CNPJ.
 
-A NT 2026.004 adapta a NF-e ao formato novo e, segundo o resumo público dela, inclui a distribuição de DF-e. As cópias dos XSD que os testes usam são anteriores: a de notas e eventos aceita letra, a da distribuição, a do CT-e e a da NFS-e ainda não. Por isso o pedido com letra não é validado contra elas.
+O pedido e o documento com letra passam nos XSD oficiais vigentes, com duas exceções, que são esquemas ainda não publicados:
+
+| Falta o esquema com letra | Situação |
+| --- | --- |
+| Distribuição do CT-e (`distDFeInt` 1.00) | O pacote oficial, o único publicado, só aceita algarismo no `CNPJ`. Até sair outro, a SEFAZ deve recusar a consulta de CT-e de um cliente com letra. O CT-e em si já aceita |
+| NFS-e em produção | O leiaute 1.02, com letra, está publicado para a produção restrita. A cópia 1.01 só aceita algarismo |
 
 ## O que veio de fonte oficial
 
-| Serviço | Base |
-| --- | --- |
-| NF-e: distribuição (também `consNSU`), eventos, documentos | XSD oficiais; pedidos e respostas do simulador validados neles |
-| CT-e e NFS-e: documentos e eventos | XSD oficiais |
+Lido em 23/12/2026 nos portais da NF-e, do CT-e e da NFS-e: só arquivos e páginas públicas, nenhum serviço. O simulador valida nesses esquemas o que sai e o que volta.
+
+| Esquema | Pacote e versão | Publicação |
+| --- | --- | --- |
+| NF-e: documento e tipos dos eventos | PL_010i v1.03 (NT 2025.002 v1.60 e NT 2026.011) | 21/12/2026 |
+| NF-e: distribuição | PL_NFeDistDFe_104 (NT 2014.002 v1.40) | 03/07/2026 |
+| NF-e: envelope dos eventos e consulta de protocolo | PL_Evento e PL_010d, v1.01 (NT 2026.004 v1.01) | 08/06/2026 |
+| NF-e: manifestação do destinatário | Evento_ManifestaDest v1.01 | 30/05/2014 |
+| CT-e: documento e eventos | PL_CTe_400 (NT 2026.005 v1.00) | 11/11/2026 |
+| CT-e: distribuição | PL_CTeDistDFe_100 (NT 2015.002) | sem data no portal |
+| NFS-e | 1.02, da produção restrita; a 1.01 já estava aqui | 08/12/2026 |
+
+Duas cópias não são o arquivo como publicado. `leiauteConfRecebto_v1.00.xsd` perdeu a lista de órgãos, que os tipos básicos novos já trazem. `procNFe_v4.00.xsd` é a anterior, porque o pacote novo não o inclui.
+
+Os endereços da distribuição, dos eventos e da consulta de protocolo (12 autorizadores, produção e homologação) são os da "Relação de Serviços Web" de cada portal.
+
+**A leitura das fontes corrigiu três coisas:**
+
+- **CT-e:** o pedido exige a UF de quem consulta (`cUFAutor`), e o nosso não mandava; a SEFAZ recusaria todos. A UF vem do perfil fiscal vigente do cliente. Sem perfil, a captura de CT-e para e diz o que falta.
+- **Prazo da manifestação conclusiva:** são 90 dias, e não 180, desde o Ajuste SINIEF 14/2026 (NT 2020.001 v1.60). A ciência continua em 10.
+- **Limites:** 20 consultas por hora, espera de uma hora no 137 e bloqueio no 656 estão no texto da NT 2014.002 v1.40, como o conector já fazia.
 
 ## Sem fonte oficial, a confirmar no ensaio
 
@@ -138,17 +160,17 @@ Os três conectores abaixo ficam **desligados** até o id entrar em `HEILD_CONEC
 
 | Conector | O que falta confirmar | De onde veio |
 | --- | --- | --- |
-| `cte_distribuicao` | Envelope da distribuição | Não achei o XSD; segue o da NF-e, na versão 1.00 |
-| `adn_nfse` | API de distribuição do ADN | O manual oficial respondeu 401; formato de bibliotecas públicas |
+| `cte_distribuicao` | A primeira chamada real | Pedido e resposta já conferidos com o XSD e a NT 2015.002. Proposta: deixar desligado até o ensaio, porque o pedido estava errado até aqui; a coordenação decide |
+| `adn_nfse` | API de distribuição para contribuintes | O manual da API respondeu 401; formato de bibliotecas públicas. O manual para municípios (v2.1, 23/11/2026) confirma lote de 50, ordem por NSU e espera de uma hora |
 | `serpro_cnpj` | Formato da resposta e preços (65,91, 86,83 e 117,17 centavos) | De conhecimento; conferir no contrato |
 
-Também a conferir: os prazos da manifestação (10 e 180 dias, Ajuste SINIEF 07/05), escritos de conhecimento. O limite de 20 consultas por hora e o bloqueio de uma hora vieram de resumos públicos da NT 2014.002, não do texto dela.
+Também a conferir: se a SEFAZ da UF devolve a manifestação na consulta de protocolo feita com o certificado do destinatário, e em quanto tempo ela chega do Ambiente Nacional. Se não devolver, o envio em dúvida repete o mesmo evento, sem efeito duplo.
 
 ## Emissão de NFS-e: o que já existe para a trilha própria
 
 Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor nacional, assinada com o e-CNPJ) é outra trilha, e a BE-E7B depende dela.
 
-- **Já serve:** capacidade `envio` com chave natural (não emite duas vezes), dúvida depois de queda, cartão conferido pelo cofre, trilha, teto e ritmo; o e-CNPJ do escritório no cofre; os XSD 1.01.
+- **Já serve:** capacidade `envio` com chave natural (não emite duas vezes), dúvida depois de queda, cartão conferido pelo cofre, trilha, teto e ritmo; o e-CNPJ do escritório no cofre; os XSD 1.01 e 1.02.
 - **Falta:** o conector de emissão e uma operação própria no cofre, `assinar_dps`, que monte a DPS lá dentro como `assinar_evento_nfe` faz. Não há assinatura de XML livre, de propósito. Faltam também o cancelamento, a substituição e a numeração da DPS.
 
 ## Desvios do desenho, e por quê
@@ -168,6 +190,7 @@ Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor naci
 - `servidor/src/app.ts`: uma rota, `POST /v1/webhooks/{conector}/{chave}` (em `webhooks.ts`), e a chave dela fora do log. O 404 responde o mesmo corpo de antes.
 - `servidor/src/banco/pg.ts` (`comTls`) e `servidor/src/limites.ts` (dois limites).
 - `pacotes/processos/src/eventos.ts`: `visivel` e `despachar`, opcionais. O padrão não muda.
+- `pacotes/processos/src/ferramentas.ts` e `index.ts`: o erro de ferramenta repetida diz quais são os dois pacotes. `servidor/src/b2.ts` faz a mesma conferência nas definições da API.
 - `package.json`, `package-lock.json`, `servidor/package.json`, `servidor/tsconfig.json`, `servidor/vitest.config.ts`, `.gitignore`, `.github/workflows/backend.yml`.
 - `servidor/contratos/*`: gerado. 27 ferramentas novas, nenhuma das 89 anteriores mudou.
 
@@ -175,7 +198,7 @@ Este pacote só captura. A emissão da NFS-e do escritório (DPS no emissor naci
 
 - **E2 (documentos):** `conectoresDeNotas({ depositar })` entrega o XML original para guardar. Até lá, ele fica em `conexao_item` e `documento_id` fica nulo.
 - **Conectores novos:** definir com `definirConector` e somar à lista de `extensaoConectores` no worker, em `b2.ts` e em `servidor/src/cofre/servico.ts` (a lista de hosts do cofre sai dali).
-- **Dados abertos (#59):** `extensaoNotas({ fonte_aberta })` responde à consulta de CNPJ antes da fonte paga. **Os dois pacotes registram `cadastro.consultar_cnpj`.** Proposta: fica a daqui, que cai para a fonte paga com teto, e o `consultarBase` do #59 entra em `fonte_aberta`. Quem entrar por último no `backend` faz a troca.
+- **Dados abertos (#59):** `extensaoNotas({ fonte_aberta })` responde à consulta de CNPJ antes da fonte paga. `cadastro.consultar_cnpj` fica aqui, por decisão da coordenação, e o `consultarBase` do #59 entra em `fonte_aberta`. Se dois pacotes registrarem o mesmo nome, a API não sobe e o CI falha, dizendo quais são.
 - **Eventos para reagir:** `captura.documento.receber` (um por lote) e `nota.cancelar`.
 
 ## Ensaio real (o critério de pronto da F4)
@@ -201,10 +224,10 @@ Precisa de: um cliente de cada escritório do piloto que aceite, o A1 de cada um
 
 ## O que falta
 
-- O ensaio real, e com ele a confirmação do envelope do CT-e, do ADN e do SERPRO.
-- Consultar o protocolo da manifestação que ficou em dúvida. Falta a tabela oficial de endereços por estado; até lá, ela se resolve pela distribuição ou por uma pessoa.
+- O ensaio real, e com ele a confirmação do CT-e, do ADN e do SERPRO.
+- Retificar a manifestação. A NT 2020.001 aceita duas de cada tipo e vale a última; aqui, depois da primeira conclusiva, a ferramenta recusa a segunda.
 - A lacuna que passar dos 90 dias que a SEFAZ guarda é encerrada como perdida. `captura.saude` diz a data e a completude acusa os meses atingidos; falta uma importação de XML para completá-los.
-- Baixar o pacote de XSD da NT 2026.004 e os equivalentes do CT-e e da NFS-e, e tirar a exceção do CNPJ com letra do teste de XSD em `captura.test.ts`.
+- Trocar os XSD da distribuição do CT-e e da NFS-e de produção quando saírem com letra no CNPJ.
 - Baixar as autoridades da ICP-Brasil do repositório oficial para `HEILD_ICP_CADEIA`, e definir quem atualiza o arquivo. A revogação (LCR/OCSP) não é conferida no depósito; o órgão a confere no uso.
 - Declarar as 16 tabelas em `regras-leitura.ts` quando o `be-sync` entrar no `backend`.
 - Do catálogo de Notas, não entraram: emissão de NFS-e, registro de NFS-e municipal, pacote de guarda, conferência de entrada e envio ao sistema contábil.

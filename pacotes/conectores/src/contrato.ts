@@ -111,6 +111,8 @@ export interface Cliente {
   id: string
   nome: string
   documento: string
+  /** A UF do perfil fiscal vigente (`SP`); vazia quando o cadastro ainda não tem perfil. */
+  uf: string | null
 }
 
 /** O contexto de uma chamada. Sem banco: aqui só se fala com fora. */

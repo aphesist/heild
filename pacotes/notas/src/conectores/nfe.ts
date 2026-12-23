@@ -3,6 +3,7 @@ import { captura, definirConector, envio, ErroConector, type ContextoConector, t
 import { CHAVE_NFE, EVENTOS_NFE, NS_NFE as NS, type NomeEventoNfe } from '@heild/cofre'
 import { aplicarEvento, anunciarLote, processarDocumento, type DepositarOriginal } from '../gravar.ts'
 import { dataHora, foraDoFormato, texto, type No } from '../xml.ts'
+import { eventosNaSefaz, HOSTS_CONSULTA, PEDIDOS_CONSULTA } from './protocolo.ts'
 import { buscarNsu, chamarSoap, comCertificado, distribuir, LACUNAS_POR_HORA, pedidosDaDistribuicao, recusaDaSefaz, type ServicoDistribuicao } from './dfe.ts'
 
 const WSDL_EVENTO = `${NS}/wsdl/NFeRecepcaoEvento4`
@@ -14,14 +15,15 @@ const URL_EVENTO = { producao: 'https://www.nfe.fazenda.gov.br/NFeRecepcaoEvento
 
 const PEDIDOS_EVENTO = [comCertificado('POST', URL_EVENTO.producao), comCertificado('POST', URL_EVENTO.teste)]
 
-/** Prazos do Ajuste SINIEF 07/05, contados da autorização: ciência em 10 dias, conclusiva em 180. */
+/** Prazos da NT 2020.001 v1.60, contados da autorização. O da conclusiva era 180 até o Ajuste SINIEF 14/2026. */
 export const PRAZO_CIENCIA_DIAS = 10
-export const PRAZO_CONCLUSIVA_DIAS = 180
+export const PRAZO_CONCLUSIVA_DIAS = 90
 
 export const Chave = z.string().regex(CHAVE_NFE)
 export const Justificativa = z.string().trim().min(15).max(255)
 const Registro = z.object({ protocolo: z.string().nullable(), registrado_em: z.string().nullable(), repetido: z.boolean() })
 export const RegistroManifestacao = Registro
+const CONCLUSIVAS = new Set([EVENTOS_NFE.confirmada.tipo, EVENTOS_NFE.desconhecida.tipo, EVENTOS_NFE.nao_realizada.tipo])
 
 async function registrarEvento(x: ContextoConector, chave: string, nome: NomeEventoNfe, justificativa: string | null): Promise<z.input<typeof Registro>> {
   // O evento nasce e é assinado dentro do cofre, com o CNPJ que está no cadastro do cliente.
@@ -37,6 +39,20 @@ async function registrarEvento(x: ContextoConector, chave: string, nome: NomeEve
   // 135 e 136: registrado. 573: este mesmo evento já estava lá (o pedido anterior chegou).
   if (cStat !== '135' && cStat !== '136' && cStat !== '573') throw recusaDaSefaz(cStat, texto(inf.xMotivo), x)
   return { protocolo: texto(inf.nProt), registrado_em: dataHora(inf.dhRegEvento)?.toISOString() ?? null, repetido: cStat === '573' }
+}
+
+/**
+ * O envio incerto entrou? Quem responde é a SEFAZ que autorizou a nota. Não achar não prova que não
+ * entrou (o evento é registrado no Ambiente Nacional e chega à UF depois), mas repetir é seguro: sai o
+ * mesmo evento, com a mesma sequência, e o Ambiente Nacional devolve 573. O que não pode é passar por
+ * cima do que alguém declarou por fora nesse meio tempo: aí para e uma pessoa decide.
+ */
+async function conclusivaRegistrada(x: ContextoConector, chave: string, nome: 'confirmada' | 'desconhecida' | 'nao_realizada'): Promise<z.input<typeof Registro> | null> {
+  const conclusivas = (await eventosNaSefaz(x, chave)).filter((e) => e.documento === x.cliente?.documento && CONCLUSIVAS.has(e.tipo))
+  const nosso = conclusivas.find((e) => e.tipo === EVENTOS_NFE[nome].tipo && e.sequencia === 1)
+  if (nosso) return { protocolo: nosso.protocolo, registrado_em: nosso.registrado_em?.toISOString() ?? null, repetido: true }
+  if (conclusivas.length) throw new ErroConector('RECUSADO', 'A SEFAZ já tem outra manifestação conclusiva para esta nota. Confira qual vale antes de repetir.', { codigo_externo: conclusivas[0]!.tipo })
+  return null
 }
 
 /** Grava a manifestação que saiu, sem esperar o evento voltar pela distribuição. */
@@ -69,7 +85,7 @@ const documentoDoEscritorio = (x: ContextoConector) => {
 export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): DefinicaoConector =>
   definirConector({
     id: 'nfe_distribuicao', nome: 'NF-e (Ambiente Nacional)', familia: 'governo_federal', perfil: 'nacional', versao_adaptador: '1.0.0', versao_api_externa: 'NT 2014.002 (distDFeInt 1.01)', setor: 'notas',
-    hosts: ['www1.nfe.fazenda.gov.br', 'www.nfe.fazenda.gov.br'], hosts_teste: ['hom1.nfe.fazenda.gov.br'],
+    hosts: ['www1.nfe.fazenda.gov.br', 'www.nfe.fazenda.gov.br', ...HOSTS_CONSULTA.producao], hosts_teste: ['hom1.nfe.fazenda.gov.br', ...HOSTS_CONSULTA.teste],
     credenciais_aceitas: ['a1_cliente', 'ecnpj_escritorio'], modo_teste: 'producao_restrita', risco_mudanca: 'medio',
     capacidades: {
       'nfe.distribuir': captura({
@@ -99,14 +115,13 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
         aoConcluir: (r, f) => gravarManifestacao({ chave: r.entrada.chave, nome: 'ciencia', dados: r.dados, cliente_id: r.cliente_id }, f),
       }),
       'nfe.manifestar': envio({
-        nome: 'nfe.manifestar', nivel: 'A', descricao: 'Manifestação conclusiva do destinatário', servico: 'manifestacao_conclusiva', irreversivel: true, cartao: { ferramenta: 'notas.manifestar' }, credencial: ['a1_cliente'], pedidos: PEDIDOS_EVENTO, assina: { evento_nfe: ['confirmada', 'desconhecida', 'nao_realizada'] },
+        nome: 'nfe.manifestar', nivel: 'A', descricao: 'Manifestação conclusiva do destinatário', servico: 'manifestacao_conclusiva', irreversivel: true, cartao: { ferramenta: 'notas.manifestar' }, credencial: ['a1_cliente'], pedidos: [...PEDIDOS_EVENTO, ...PEDIDOS_CONSULTA], assina: { evento_nfe: ['confirmada', 'desconhecida', 'nao_realizada'] },
         entrada: z.object({ nota_id: z.string().min(1).max(80).optional(), chave: Chave, evento: z.enum(['confirmada', 'desconhecida', 'nao_realizada']), justificativa: Justificativa.nullable() }).strict(), saida: Registro, chave: (e) => `${e.chave}:${e.evento}`,
         executar: (e, x) => {
           if (e.evento === 'nao_realizada' && !e.justificativa) throw new ErroConector('ENTRADA_INVALIDA', 'Operação não realizada pede uma justificativa.')
           return registrarEvento(x, e.chave, e.evento, e.justificativa)
         },
-        // Sem `consultar`: não há como perguntar à SEFAZ por aqui se o evento entrou. O envio incerto para e
-        // espera uma pessoa, ou se resolve sozinho quando o próprio evento volta pela distribuição.
+        consultar: (_chave, e, x) => conclusivaRegistrada(x, e.chave, e.evento),
         aoConcluir: (r, f) => gravarManifestacao({ chave: r.entrada.chave, nome: r.entrada.evento, dados: r.dados, cliente_id: r.cliente_id }, f),
       }),
     },

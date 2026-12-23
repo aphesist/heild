@@ -120,10 +120,16 @@ export function contexto(d: Dependencias, o: { def: DefinicaoConector; cap: Capa
 
 export async function lerCliente(tx: Tx, cliente_id: string | null): Promise<Cliente | null> {
   if (!cliente_id) return null
-  const [c] = await tx`select id, nome, documento from cliente where id = ${cliente_id}`
+  const [c] = await tx`
+    select c.id, c.nome, c.documento, v.uf from cliente c
+    left join lateral (
+      select uf from versao_perfil where escritorio_id = c.escritorio_id and cliente_id = c.id and arquivado_em is null
+        and vigente_de <= (now() at time zone 'America/Sao_Paulo')::date and (vigente_ate is null or vigente_ate >= (now() at time zone 'America/Sao_Paulo')::date)
+      order by vigente_de desc limit 1
+    ) v on true where c.id = ${cliente_id}`
   if (!c) throw new ErroConector('ENTRADA_INVALIDA', 'Cliente não encontrado.')
   // O cadastro guarda com máscara; todo órgão quer só os caracteres.
-  return { id: c.id, nome: c.nome, documento: soDocumento(c.documento) }
+  return { id: c.id, nome: c.nome, documento: soDocumento(c.documento), uf: c.uf ?? null }
 }
 
 export async function escolherCredencial(d: Dependencias, tx: Tx, def: DefinicaoConector, cap: Capacidade, conexao: Linha, cliente_id: string | null): Promise<Escolhida | null> {
