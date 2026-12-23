@@ -52,7 +52,7 @@ import { assinar, useBloqueados, useCfgAtendimento } from './s05/config'
 import { DialogoAgendar, DialogoAutorizacao, DialogoLigarCliente, DialogoMover, exportarConversa, SimulacaoAtendimento } from './s05/acoes'
 import { CalendarPlusIcon, DownloadSimpleIcon, EnvelopeOpenIcon, FlaskIcon, ArrowsDownUpIcon, SealCheckIcon } from '@phosphor-icons/react'
 import { useDesvioCampo } from '@/lib/desvio-campo'
-import { RascunhoComLacunas, useConfirmar, lacunasEmBranco, numeroPorExtenso, type ParteRascunho, type QualquerValor } from '@/components/kit'
+import { RascunhoComLacunas, useConfirmar, usePode, lacunasEmBranco, numeroPorExtenso, type ParteRascunho, type QualquerValor } from '@/components/kit'
 import { sugestaoDoIntegrante, textoDaSugestao } from './s05/sugestao'
 import { numeroDaConversa, numeroNoAr, useNumeros } from './numero-unico/canais'
 import { comIdentificacao, lerConversa, precisaIdentificar, transferir } from './numero-unico/motor'
@@ -429,9 +429,10 @@ function Conversa({
   // E-mail de endereço não comprovado: nada de documento nem de cadastro até uma pessoa confirmar.
   const remetentePendente = semConfirmacao(c)
   const confirmar = useConfirmar()
+  const podeConfirmar = usePode('conversa.confirmar_remetente', { setor_id: c.setor, cliente_id: c.clienteId }) && !somenteLeitura
   const pedirConfirmacao = async () => {
     const nome = c.pessoa.nome
-    if (!(await confirmar({ titulo: `Foi mesmo ${nome} quem escreveu?`, descricao: `Antes de confirmar, fale com ${nome} por um telefone do cadastro, nunca pelo contato que veio no e-mail. Vale para as mensagens que já chegaram e fica registrado com o seu nome.`, acao: 'Confirmar remetente' }))) return
+    if (!(await confirmar({ titulo: `Foi mesmo ${nome} quem escreveu?`, descricao: `O e-mail veio de ${c.pessoa.contato}. Confira por outro meio: fale com ${nome} por um telefone do cadastro, nunca pelo que veio na mensagem. Vale só para as mensagens que já chegaram e fica registrado com o seu nome.`, acao: 'Conferi: este e-mail é do cliente' }))) return
     onAtualizar((x) => {
       const y = confirmarRemetente(x, eu, agoraCrm())
       return { ...y, itens: [...y.itens, marco(`${eu} confirmou o remetente`)] }
@@ -805,7 +806,7 @@ function Conversa({
           </div>
         )}
         <FaixaNumero c={c} numero={numero} onVerNumeros={verNumeros} />
-        {remetentePendente && <AvisoRemetente endereco={c.pessoa.contato} onConfirmar={somenteLeitura ? undefined : pedirConfirmacao} />}
+        {remetentePendente && <AvisoRemetente endereco={c.pessoa.contato} onConfirmar={podeConfirmar ? pedirConfirmacao : undefined} />}
       </header>
 
       {/* Histórico */}
@@ -1044,7 +1045,7 @@ function Conversa({
                     }
                   >
                     <RotuloMenu>{remetentePendente ? 'Documento só depois de confirmar o remetente' : `Documentos de ${c.cliente ?? 'quem escreve'}`}</RotuloMenu>
-                    {remetentePendente && (
+                    {remetentePendente && podeConfirmar && (
                       <ItemMenu icone={<SealCheckIcon />} onClick={() => void pedirConfirmacao()}>
                         Confirmar remetente
                       </ItemMenu>

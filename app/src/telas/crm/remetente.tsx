@@ -30,18 +30,18 @@ export const TRAVA_REMETENTE = 'depois de confirmar o remetente'
 /** O aviso no alto da conversa, com o que significa, o que fica travado e a saída. */
 export function AvisoRemetente({ endereco, onConfirmar, className }: { endereco: string; /** Ausente para quem não pode confirmar. */ onConfirmar?: () => void; className?: string }) {
   return (
-    <Aviso
-      tom="atencao"
-      className={className}
-      acao={
-        onConfirmar && (
-          <Button size="sm" variant="outline" className="rounded-full" onClick={onConfirmar}>
+    <Aviso tom="atencao" className={cn('[&>span]:basis-full', className)}>
+      <span className="flex flex-col items-start gap-x-4 gap-y-2 sm:flex-row">
+        <span className="min-w-0">
+          <strong className="font-medium">O endereço não foi confirmado;</strong> alguém pode estar se passando pelo cliente. Documento e cadastro ficam travados até a confirmação.
+          <span className="text-muted-foreground hidden text-xs break-words sm:block">{endereco}</span>
+        </span>
+        {onConfirmar && (
+          <Button size="sm" variant="outline" className="shrink-0 rounded-full sm:ml-auto" onClick={onConfirmar}>
             Confirmar remetente
           </Button>
-        )
-      }
-    >
-      <strong className="font-medium">Remetente não confirmado.</strong> O endereço <span className="break-words">{endereco}</span> não foi confirmado; alguém pode estar se passando pelo cliente. Enviar documento e mudar cadastro ficam travados até a confirmação.
+        )}
+      </span>
     </Aviso>
   )
 }

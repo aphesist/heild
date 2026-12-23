@@ -1533,10 +1533,10 @@ Formato de cada registro:
 
 - **Decisão:** quando o provedor não comprova o endereço, a conversa e a lista avisam por extenso. Até uma pessoa confirmar, a tela não oferece anexar documento, reenviar, ligar a cliente nem registrar autorização; o cartão de envio aparece sem o botão de aprovar, e a central de aprovações recusa. O integrante nunca manda sozinho. Confirmar pede para falar antes por um telefone do cadastro, vale para as mensagens que já chegaram e guarda quem e quando. A mensagem marcada nunca serve de prova de autorização, nem depois de confirmada, como no servidor.
 - **Por quê:** alguém pode estar se passando pelo cliente.
-- **Telas e ações:** Conversas, central de aprovações. Proposta à BE-E6: `conversa.confirmar_remetente`, que o servidor ainda não tem.
-- **Impacto no plano:** proposta ao 04.
-- **Arquivos compartilhados:** `dados/crm.ts` (campos opcionais), `ambiente/efeitos.tsx` (uma linha), `ambiente/lab-s05.tsx` (botões de demonstração).
-- **Situação:** pedido da coordenação; a operação nova é proposta.
+- **Telas e ações:** Conversas, central de aprovações. `conversa.confirmar_remetente`: só pessoa, com a permissão da conversa naquele setor.
+- **Impacto no plano:** a operação entra no 04.
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (uma linha), `dados/crm.ts` (campos opcionais), `ambiente/efeitos.tsx` (uma linha), `ambiente/lab-s05.tsx` (botões de demonstração).
+- **Situação:** aprovado pela coordenação. O botão ficou "Conferi: este e-mail é do cliente": o rótulo inteiro cortava o "Voltar" no diálogo comum; o "por outro meio" está no texto acima dele.
 
 #### 2026-12-23 · WF-CRM · Mensagem editada no celular
 
@@ -1554,4 +1554,4 @@ Formato de cada registro:
 - **Telas e ações:** CRM › Números, Configurações › Integrantes, Conversas.
 - **Impacto no plano:** a lista das dez vai ao 04 (A.11).
 - **Arquivos compartilhados:** nenhum.
-- **Situação:** lista fechada com a BE-E6; registro no plano com a coordenação.
+- **Situação:** lista aprovada pela coordenação, fechada com a BE-E6.

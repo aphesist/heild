@@ -278,6 +278,8 @@ export const ferramentas: Ferramenta[] = [
   f('fluxo.publicar', 'crm', 'executar', 'gestao_atendimento', { papel_minimo: 'gestor', gestao: true }),
   f('atendimento.conversa.triar_e_repassar', 'crm', 'executar', 'gestao_atendimento'),
   f('conversa.rotear', 'crm', 'executar', 'alvo'),
+  // Só pessoa: o integrante nunca diz que um e-mail é mesmo do cliente.
+  f('conversa.confirmar_remetente', 'crm', 'executar', 'alvo', { irreversivel: true }),
   f('conversa.rascunhar_resposta', 'crm', 'rascunhar', 'alvo'),
   f('mensagem.enviar_modelo', 'crm', 'executar', 'alvo', { exige_aprovacao: 'se_integrante' }),
 ]
