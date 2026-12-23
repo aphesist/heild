@@ -48,6 +48,10 @@ jobs:
             echo "::add-mask::$segredo"
             echo "$nome=$segredo" >> "$GITHUB_ENV"
           done
+          # A decisão dos cartões é assinada com um par Ed25519; a API só precisa da chave privada.
+          chave=$(openssl genpkey -algorithm ed25519 -outform DER | base64 -w0)
+          echo "::add-mask::$chave"
+          echo "HEILD_CARTAO_CHAVE_PRIVADA=$chave" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:

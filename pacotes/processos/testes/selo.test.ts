@@ -1,0 +1,83 @@
+import { generateKeyPairSync } from 'node:crypto'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { colunasDaDecisao, comEscritorio, naDecisaoDoCartao, seloConfere, type DecisaoDoCartao } from '../src/index.ts'
+import { documentoEcd, esperar, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
+
+/** O selo da decisão no motor: quem decide assina, e nada sai de um cartão que a API não decidiu. */
+const { publicKey: publica, privateKey: privada } = generateKeyPairSync('ed25519')
+let h: Awaited<ReturnType<typeof montar>>
+const admin = sqlAdmin()
+
+beforeAll(async () => {
+  // Como no meio de uma troca do par: a pública nova na frente, e a do cartão ainda na lista.
+  h = await montar({ selo: { privada, publicas: [generateKeyPairSync('ed25519').publicKey, publica] } })
+})
+afterAll(async () => {
+  await h.parar()
+  await admin.end()
+})
+
+const estado = (esc: string, id: string) => comEscritorio(admin, esc, async (tx) => (await tx`select * from execucao where id = ${id}`)[0]!)
+async function comCartao() {
+  const s = await semear(admin)
+  const ctx = await pessoa(admin, s.esc, 'u-ana')
+  const env = (await h.registro.chamar(ctx, 'contabil.ecd.conferir_e_transmitir', { cliente_id: 'c-1', exercicio: '2025', documento_id: await documentoEcd(admin, s) })) as { execucao_id: string }
+  const ex = await esperar(() => estado(s.esc, env.execucao_id), (e) => e.estado === 'aguardando_cartao')
+  const cartao_id = ex.cartao_id as string
+  const decisao = async () => (await comEscritorio(admin, s.esc, (tx) => tx`select ${colunasDaDecisao(tx)} from cartao_aprovacao c where c.id = ${cartao_id}`))[0] as unknown as DecisaoDoCartao & { selo: string | null }
+  return { s, ctx, execucao_id: env.execucao_id, cartao_id, decisao }
+}
+
+describe('selo da decisão', () => {
+  it('quem decide assina, e o que confere com uma das públicas da lista sai', async () => {
+    const x = await comCartao()
+    expect((await x.decisao()).selo).toBe(null)
+    expect((await h.registro.chamar(x.ctx, 'aprovacao.decidir', { cartao_id: x.cartao_id, decisao: 'aprovar' })).resultado).toBe('ok')
+    await esperar(() => estado(x.s.esc, x.execucao_id), (e) => e.estado === 'concluida')
+    const c = await x.decisao()
+    expect(seloConfere(c, c.selo, publica)).toBe(true)
+    // Em milissegundos no banco: o que se lê é o que foi assinado.
+    expect((await admin`select decidido_em = date_trunc('milliseconds', decidido_em) as ms from cartao_aprovacao where id = ${x.cartao_id}`)[0]!.ms).toBe(true)
+  })
+
+  it('a recusa também é assinada', async () => {
+    const x = await comCartao()
+    await h.registro.chamar(x.ctx, 'aprovacao.decidir', { cartao_id: x.cartao_id, decisao: 'recusar' })
+    const c = await x.decisao()
+    expect([c.status, seloConfere(c, c.selo, publica)]).toEqual(['recusado', true])
+  })
+
+  it('aprovado direto no banco, com tudo certo menos a assinatura, não sai', async () => {
+    const x = await comCartao()
+    const envios = h.sped.envios
+    await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'aprovado', decidido_por = 'u-ana', decidido_em = now() where id = ${x.cartao_id}`))
+    const [c] = await admin`select argumentos from cartao_aprovacao where id = ${x.cartao_id}`
+    await admin`update passo_execucao set estado = 'concluido', fim = now(), saida = ${admin.json({ cartao_id: x.cartao_id, decisao: 'aprovado', argumentos: c!.argumentos, decidido_por: 'u-ana' } as never)} where execucao_id = ${x.execucao_id} and ordem = 5 and estado = 'aguardando'`
+    await admin`update execucao set estado = 'executando', passo_atual = 6, tentativa_passo = 0, cartao_id = null where id = ${x.execucao_id}`
+    await h.boss.send('procedimento.passo', { escritorio_id: x.s.esc, execucao_id: x.execucao_id, ordem: 6, tentativa: 0 })
+    expect((await esperar(() => estado(x.s.esc, x.execucao_id), (e) => e.estado === 'falhou')).erro.codigo).toBe('CARTAO_SEM_SELO')
+    expect(h.sped.envios).toBe(envios)
+  })
+
+  it('o par trocado com um envio parado: pergunta ao órgão pela chave; se chegou, conclui; se não, para sem enviar', async () => {
+    for (const chegou of [true, false]) {
+      const x = await comCartao()
+      const [envios, consultas] = [h.sped.envios, h.sped.consultas]
+      // Estraga o selo no meio do envio, como a pública que saiu da lista.
+      const executar = h.sped.executar
+      h.sped.executar = async (...a) => {
+        h.sped.executar = executar
+        await admin.begin(async (tx) => {
+          await tx`set local session_replication_role = replica`
+          await tx`update cartao_aprovacao set selo_decisao = 'AAAA' where id = ${x.cartao_id}`
+        })
+        if (chegou) await executar.apply(h.sped, a)
+        throw new Error('Tempo esgotado.')
+      }
+      await h.registro.chamar(x.ctx, 'aprovacao.decidir', { cartao_id: x.cartao_id, decisao: 'aprovar' })
+      const fim = await esperar(() => estado(x.s.esc, x.execucao_id), (e) => ['concluida', 'falhou'].includes(e.estado))
+      expect(fim).toMatchObject(chegou ? { estado: 'concluida' } : { estado: 'falhou', erro: { codigo: 'CARTAO_SEM_SELO' } })
+      expect([h.sped.envios - envios, h.sped.consultas - consultas]).toEqual([chegou ? 1 : 0, 1])
+    }
+  })
+})

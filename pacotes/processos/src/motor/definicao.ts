@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Tx } from '../banco.ts'
 import { hashDe } from '../banco.ts'
 import type { ContextoExec, Origem } from '../contexto.ts'
+import type { PortaEventos } from '../eventos.ts'
 import type { Contrato } from '../operarios/contrato.ts'
 import { campoDeId, exigeCartaoSempre, metadadosDoCatalogo, type Ferramenta, type Nivel } from '../dominio.ts'
 import { validador } from '../validadores/registro.ts'
@@ -35,6 +36,8 @@ export interface Facilidades {
    * sombra). Para retomar trabalho mais tarde (ex.: a triagem que espera o expediente abrir).
    */
   enfileirar?: (fila: string, dados: object, opcoes?: { depois?: Date; singleton?: string }) => Promise<unknown>
+  /** Para a operação que grava o próprio evento de dentro do passo (`desistirDaExecucaoParada`). */
+  eventos?: PortaEventos
 }
 
 /** Cartão visual gerado pelo sistema (AGENTICO 8 e 13): o modelo nunca escreve tabela nem número. */
