@@ -32,7 +32,7 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 | `sobreposicao` (controle coberto) | botão, link ou campo coberto por outro que flutua (o botão Chat sobre o "enviar"), só onde rolar não resolve |
 | `sobreposicao` (pilha de avisos) | em repouso, a pilha passa da altura de um aviso e das bordas, tem mais de três vivos ou um recolhido recebe clique |
 | `texto-espremido` (partido no meio) | um número, uma palavra de até 18 letras ou um código cai em duas linhas ("119980" e "0 min"; "co", "ncl", "uir"; "FIS-" e "019"). Sequência de 25 caracteres ou mais sem espaço (chave de nota, linha digitável) quebra de propósito |
-| `corte-esconde-dado` | reticências (`truncate`, `line-clamp`) escondem data, competência, hora, valor ou percentual, ou caem logo depois de "até", "às" ou "desde". Nome, empresa e e-mail podem cortar. Prévia de mensagem, que abre inteira ao clicar, se marca com `data-corte-livre` |
+| `corte-esconde-dado` | reticências (`truncate`, `line-clamp`) escondem data, competência, hora, valor ou percentual, ou caem logo depois de "até", "às" ou "desde". Nome, empresa e e-mail podem cortar. Ficam de fora CNPJ e sequência com mais de 24 caracteres sem espaço. Exceção se marca com `data-corte-livre`, só onde o corte não perde dado: prévia de mensagem que abre inteira ao clicar e rótulo fixo (nome de etapa, "limpar", setor e cliente no calendário) |
 | `fora-do-card` | texto, botão, selo ou campo que passa da borda do card (ou da tela) |
 
 ### O que mudou no script com a onda 2 (WF-QA-A e WF-QA-B)

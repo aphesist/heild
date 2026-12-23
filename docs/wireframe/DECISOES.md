@@ -1573,3 +1573,12 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `telas/Plataforma.tsx` (uma condição), `telas/AssistenteTela.tsx`, `telas/TimeTela.tsx`.
 - **Situação:** decidida pela coordenação (23/12/2026).
+
+#### 2026-12-23 · WF-QA-A · Reticências não escondem data, hora, prazo nem valor
+
+- **Decisão:** nome de pessoa, de empresa e e-mail podem terminar em reticências; data, competência, hora, prazo, valor e percentual, nunca. A linha quebra e só o pedaço sem dado é cortado (`TextoLinha`). A exceção se marca com `data-corte-livre` e vale para prévia de mensagem, que abre inteira ao clicar, e para rótulo fixo.
+- **Por quê:** em 390 e 768 as listas escondiam justamente o prazo ("Metalúrgica Aurora Comércio… · 06/11"). O detector passou a acusar o caso (`corte-esconde-dado`).
+- **Telas e ações:** todas as listas.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/compostos/texto-linha.tsx` (novo), `kit/linha-colunas.tsx`, `kit/ordenavel.tsx`, `compostos/{calendario,painel-aba}.tsx`, `widgets/widget.tsx`, `scripts/lib/detector.cjs`.
+- **Situação:** regra aprovada pela coordenação; a exceção segue como proposta (23/12/2026).
