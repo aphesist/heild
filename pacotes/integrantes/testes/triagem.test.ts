@@ -258,6 +258,35 @@ describe('triagem como conversa (v3)', () => {
     expect(ultima.corpo).toBe('Vou passar sua mensagem para o pessoal do fiscal, que cuida disso. Daqui a pouco eles te respondem por aqui.')
   })
 
+  it('no cartão, a pessoa troca o setor de destino e o resumo, nunca a conversa', async () => {
+    const s = await semear(admin)
+    const id = await conversa(s.esc, ['Preciso da guia do imposto deste mês.'])
+    const doDp = await conversa(s.esc, ['Assunto de outra pessoa.'], { setor: 'dp', cliente: null })
+    const ex = await triar(s.esc, id)
+    expect(ex.estado).toBe('aguardando_cartao')
+    const [c] = await admin`select id, tipo, argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
+    expect(c).toMatchObject({ tipo: 'aprovacao', argumentos: { conversa_id: id, setor: 'fiscal' } })
+    const editar = async (mais: object) => h.motor.decidirCartao(await pessoa(admin, s.esc, 'u-ana'), { cartao_id: c!.id, decisao: 'editar', argumentos_editados: { ...c!.argumentos, ...mais } })
+    await expect(editar({ conversa_id: doDp, setor: 'contabil' })).rejects.toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: 'argumentos_editados.conversa_id' })
+    await editar({ setor: 'contabil', resumo: 'É do balanço.' })
+    await esperar(() => lerExecucao(admin, s.esc, ex.id), (e) => e.estado === 'concluida')
+    const [certa] = await admin`select setor_id, resumo from conversa where id = ${id}`
+    expect(certa).toEqual({ setor_id: 'contabil', resumo: 'É do balanço.' })
+    const [outra] = await admin`select setor_id, resumo from conversa where id = ${doDp}`
+    expect(outra).toEqual({ setor_id: 'dp', resumo: null })
+    // O cliente, o integrante e a trilha ouvem o setor aprovado, e não o que o integrante tinha escolhido.
+    const [aviso] = await falas(id)
+    expect(aviso!.corpo).toContain('Vou passar sua mensagem para o pessoal da contabilidade')
+    expect(aviso!.corpo).not.toMatch(/fiscal/i)
+    expect((await lerExecucao(admin, s.esc, ex.id)).saida).toMatchObject({ setor: 'contabil', integrante_id: 'i-contabil' })
+    const textos = (await admin`select texto from evento where execucao_id = ${ex.id} and nome in ('conversa.rotear', 'conversa.triagem_responder') and resultado = 'ok'`).map((e) => e.texto)
+    expect(textos).toHaveLength(2)
+    for (const t of textos) expect(t).toContain('ao setor contabil')
+    const acordado = await admin`select resumo from item_fila where execucao_id = ${ex.id}`
+    expect(acordado.length).toBeGreaterThan(0)
+    for (const a of acordado) expect(JSON.stringify(a.resumo)).not.toContain('fiscal')
+  })
+
   it('mensagem fora do tom (menu) não sai: escala uma vez e, sem conserto, vai ao cartão', async () => {
     const s = await semear(admin, { executa_sozinho: ['GES-TRIAR-REPASSAR'] })
     const id = await conversa(s.esc, ['Isso aqui é um teste de estilo.'])

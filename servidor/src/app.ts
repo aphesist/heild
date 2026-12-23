@@ -14,7 +14,7 @@ import {
   traduzirOperacao,
 } from '@heild/dominio'
 import { abrirSessao, emitirToken, verificarToken, type Sessao } from './auth/sessao.ts'
-import { config } from './config.ts'
+import { config, exigirSegredos } from './config.ts'
 import { noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
 import { semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
@@ -32,6 +32,7 @@ import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts
 import type { Processos } from '@heild/processos'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
+import { ligarMcpAberto, type OpcoesMcpAberto } from './mcp-aberto.ts'
 import { iniciarRelogioDoTimesheet, registrarRotasDoTimesheet } from './timesheet.ts'
 import { ferramentasDiretas } from '@heild/timesheet'
 import { ligarAgente, mostrarCodigo } from './agente.ts'
@@ -56,7 +57,9 @@ declare module 'fastify' {
 
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
-export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Processos | null; relogios?: boolean } = {}): FastifyInstance {
+export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Processos | null; relogios?: boolean; mcpAberto?: OpcoesMcpAberto; proxiesConfiaveis?: string[] } = {}): FastifyInstance {
+  exigirSegredos()
+  const proxies = opcoes.proxiesConfiaveis ?? config.proxiesConfiaveis
   const sql = opcoes.sql ?? sqlApi()
   const b2 = opcoes.processos ?? null
   const fluxo = new Fluxo(sql)
@@ -70,6 +73,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
   const app = Fastify({
     logger: opcoes.logs === false ? false : { level: config.logs, redact: ['req.headers.authorization', 'req.headers["idempotency-key"]'] },
     bodyLimit: 2 * 1024 * 1024,
+    // Sem proxy declarado, o endereço é o da conexão e o `X-Forwarded-For` não vale nada.
+    trustProxy: proxies.length ? proxies : false,
     requestTimeout: config.tempoPedidoMs,
     connectionTimeout: config.tempoPedidoMs,
     keepAliveTimeout: 72_000,
@@ -402,6 +407,9 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       return { ...r, ...(await sincronizar(tx, s)) }
     })
   })
+
+  // MCP aberto a assistentes de IA (E8): rotas próprias, desligado por escritório.
+  ligarMcpAberto(app, sql, leituras, opcoes.mcpAberto)
 
   return app
 }

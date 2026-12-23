@@ -5,6 +5,8 @@
 import {
   autorizar as autorizarCatalogo,
   autorizarPerfil,
+  campoDeId,
+  campoNaoEditavel,
   catalogo,
   type Ator,
   type Contexto,
@@ -16,7 +18,7 @@ import {
 } from '@heild/dominio'
 
 export type { Ator, Contexto, Decisao, Ferramenta, Modulo, Nivel, Perfil }
-export { autorizarPerfil }
+export { autorizarPerfil, campoDeId, campoNaoEditavel }
 
 const noCatalogo = new Set(catalogo.map((f) => f.nome))
 

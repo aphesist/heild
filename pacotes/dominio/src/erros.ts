@@ -36,6 +36,7 @@ export const CODIGOS = {
   NIVEL_INSUFICIENTE: 'A exceção por tela só libera ver ou preparar.',
   FORA_DO_APP_CLIENTE: 'Isso não está disponível no app do cliente.',
   EXIGE_APROVACAO: 'Uma pessoa precisa aprovar (cartão de aprovação).',
+  SEM_APROVADOR: 'A ação pede a aprovação de outra pessoa, e ninguém no escritório pode aprovar.',
   // Regras de negócio
   REGRA_DE_NEGOCIO: 'Uma regra de negócio recusou a operação.',
   EXCLUSAO_PROIBIDA: 'Isso não se apaga: arquive, cancele ou resolva (R7).',
@@ -47,6 +48,7 @@ export const CODIGOS = {
   SO_AUTOR_EDITA: 'Só quem escreveu pode editar a mensagem.',
   COMPETENCIA_FECHADA: 'A competência está fechada.',
   CAMPO_OBRIGATORIO: 'Falta um campo obrigatório.',
+  CAMPO_NAO_EDITAVEL: 'Quem aprova não muda esse campo: recuse e peça de novo.',
   // Concorrência, idempotência e limites
   CHAVE_REUSADA: 'A mesma Idempotency-Key já foi usada com outros argumentos.',
   VERSAO_DESATUALIZADA: 'O registro mudou desde que foi lido: recarregue e tente de novo.',
