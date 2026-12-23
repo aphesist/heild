@@ -33,12 +33,10 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 ```bash
 npm test                              # servidor (187 passam, 2 pulados)
 npm run test:b2                       # motor de procedimentos (38 passam)
-npm run test:b3                       # integrantes (77 passam; 1 falha por data, ver abaixo)
+npm run test:b3                       # integrantes (78 passam)
 npm run typecheck && npm run lint
 cd servidor && npx tsx --tsconfig tsconfig.json ../pacotes/timesheet/scripts/volume.ts 1    # e 10
 ```
-
-A falha da `test:b3` (`triagem.test.ts`, horário de atendimento) acontece igual no `backend` sem este branch; o conserto é o PR #60.
 
 Testes do Timesheet: `servidor/test/timesheet-derivacao.test.ts` (repetição, evento fora de ordem, virada de dia no fuso, competência fechada, reconstrução), `timesheet-api.test.ts` (papéis, contestação, vazamento entre escritórios e do custo-hora, fechamento, relatórios) e `timesheet-extensao.test.ts` (vínculo, pulso, lote, giro do token, desvincular, captura).
 
