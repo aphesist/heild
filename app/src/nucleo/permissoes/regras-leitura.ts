@@ -173,4 +173,10 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   entrega_obrigacao: 'motor: entregas das obrigações',
   // Integrantes (B3)
   pedido_assistente: 'lida por assistente.obter, só pelo dono do pedido',
+  // Agente do servidor do escritório (BE-E4B)
+  dispositivo_agente: 'agente: máquinas vinculadas, com a chave pública',
+  codigo_agente: 'agente: código de instalação (só o hash)',
+  agente_arquivo: 'agente: índice dos arquivos do servidor do escritório',
+  agente_comando: 'agente: fila de comandos',
+  agente_nonce: 'agente: números já usados',
 }

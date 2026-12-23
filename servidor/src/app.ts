@@ -32,6 +32,7 @@ import { contextoDaSessao, envelopeParaHttp, operacoesDeProcesso } from './b2.ts
 import type { Processos } from '@heild/processos'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
+import { ligarAgente, mostrarCodigo } from './agente.ts'
 
 /**
  * A API (AGENTICO 8). Uma porta de escrita só: `POST /v1/ferramentas/{nome}` (ferramentas
@@ -133,6 +134,9 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
   }
 
   /* ---------- Infraestrutura ---------- */
+
+  // O agente local do servidor do escritório: rotas próprias, com a credencial do dispositivo (BE-E4B).
+  void app.register(ligarAgente(sql))
 
   app.get('/v1/saude', async () => {
     await sql`select 1`
@@ -311,7 +315,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       const c = r.corpo as { dados: { execucao_id: string; estado: string }; evento_id: string | null }
       return responder(rep, { status: 202, repetida: r.repetida, corpo: { resultado: 'em_execucao', execucao_id: c.dados.execucao_id, estado: c.dados.estado, evento_id: c.evento_id } })
     }
-    return responder(rep, r)
+    // O código de instalação é derivado aqui, nunca guardado (BE-E4B).
+    return responder(rep, f.nome === 'agente.gerar_codigo' ? mostrarCodigo(s, r) : r)
   })
 
   app.get('/v1/openapi.json', async () => gerarOpenApi())
