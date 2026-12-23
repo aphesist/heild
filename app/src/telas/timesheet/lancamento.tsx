@@ -112,14 +112,13 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
       acao={precisaEscolher ? 'Escolha o que fazer' : 'Lançar'}
       acaoDesabilitada={!!erroTempo || !!erroQue || precisaEscolher}
       onAcao={salvar}
-      secundaria={
-        deOntem.length ? (
-          <Button type="button" variant="outline" className="rounded-full" onClick={() => executar(() => deOntem.map((s) => repos.sessoes.duplicarManual(s.id, dia, { sobreposicao: 'manter', cfg: ts.cfg })), { sucesso: `${deOntem.length} ${deOntem.length === 1 ? 'lançamento de' : 'lançamentos de'} ${rotuloDia(ontem)} repetidos em ${rotuloDia(dia)}` }) && onFechar()}>
-            <ClockCounterClockwiseIcon /> Repetir os de {rotuloDia(ontem)} ({deOntem.length})
-          </Button>
-        ) : undefined
-      }
     >
+      {/* Atalho para não preencher nada: fica antes dos campos, e o rodapé guarda só Cancelar e Lançar. */}
+      {deOntem.length > 0 && (
+        <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => executar(() => deOntem.map((s) => repos.sessoes.duplicarManual(s.id, dia, { sobreposicao: 'manter', cfg: ts.cfg })), { sucesso: `${deOntem.length} ${deOntem.length === 1 ? 'lançamento de' : 'lançamentos de'} ${rotuloDia(ontem)} repetidos em ${rotuloDia(dia)}` }) && onFechar()}>
+          <ClockCounterClockwiseIcon /> Repetir os de {rotuloDia(ontem)} ({deOntem.length})
+        </Button>
+      )}
       <Campo rotulo="Cliente" ajuda={clienteDoContexto(ts, inicial) ? 'Veio do contexto (tarefa aberta, tela de origem ou a última sessão).' : undefined}>
         {(id) => <CampoEscolha id={id} valor={cliente} onMudar={(v) => (setCliente(v), setTarefa(''), setFaturavel(!!v))} opcoes={[{ valor: '', rotulo: 'Interno (sem cliente)' }, ...clientes.map((c) => ({ valor: c.id, rotulo: c.nome }))]} />}
       </Campo>
