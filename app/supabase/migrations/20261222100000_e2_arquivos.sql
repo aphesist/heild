@@ -216,6 +216,8 @@ create table public.login_cliente (
   primary key (escritorio_id, id)
 );
 create unique index login_cliente_email on public.login_cliente (escritorio_id, email);
+-- O cadastro diz quem decide no app: um acesso vivo por pessoa.
+create unique index login_cliente_pessoa on public.login_cliente (escritorio_id, pessoa_id) where situacao <> 'revogado';
 
 -- Uma linha por empresa e serviço contratado; o que a pessoa vê é a soma das áreas.
 create table public.conta_cliente (

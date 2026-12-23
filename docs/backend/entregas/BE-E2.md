@@ -185,7 +185,9 @@ O código da aprovação ficou. Antes de ligá-la em produção:
 4. As exceções de fornecedor alterado e de fracionamento passam a ser calculadas no servidor. Hoje só a tela as conhece.
 5. No M2, liberar não pode levar de volta a "liberada" uma conta já paga (`app/src/nucleo/repositorios/bpo.ts`, `liberar`).
 6. O lote precisa nascer por uma ferramenta do executor, com o cartão. Hoje quem cria o cartão é o repositório da tela.
-7. Os achados 10 a 12, de gravidade baixa, estão no registro da coordenação (plano 10).
+7. O cartão e a alçada passam a guardar o `pessoa_id` de quem decide. Hoje a tela grava nomes, e fora da demonstração nome não decide: o lote montado por ela ficaria sem quem aprove.
+8. Ligar um e-mail ao cadastro de um sócio que ainda não tem acesso é da equipe. Antes de ligar o pagamento, isso precisa de uma confirmação que não dependa de quem convida.
+9. Os achados 10 a 12, de gravidade baixa, estão no registro da coordenação (plano 10).
 
 ## 2.4. Anexo de e-mail com remetente não confirmado (encaixe com a BE-E6)
 
@@ -274,7 +276,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 139 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 141 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 25 |
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 176 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
@@ -318,7 +320,8 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   - **O que o cliente recebe:** a lista fechada da E2 passou para `CAMPOS_DO_CLIENTE` (`leitura.ts`), para todas as tabelas, com login próprio ou na demonstração. `INTERNOS` saiu, e campo novo nasce oculto. Da tarefa vão o tipo do pedido e os itens que faltam; do documento, a área; do lote, quem aprovou, sem o id do login. `assinatura`, `bpo_fornecedor`, `bpo_rotina`, `bpo_transacao` e `bpo_documento` não vão mais: a tela do cliente não usa nenhuma. Um teste exige que toda tabela que vai ao cliente tenha a lista.
   - **O que ele grava:** `conferirCliente` da fundação, com a lista de tabelas da E2, a visibilidade do documento ligado e a devolução do que a tela não recebeu, para regravar a linha cortada não apagar nada.
   - **Cartão:** `cartao.ts` da fundação. A trava da E2 saiu. `arquivos.pagamentoLoteAprovar` e `arquivos.pagamentoLoteRecusar` entraram em `DECIDEM`.
-  - **Quem decide o lote:** o cartão nomeia a pessoa do cliente pelo cadastro (`pessoa_id`) ou pelo nome sem acento e sem caixa (`decisao.ts`). Com o nome exato, um acento a menos na ficha travava a aprovação.
+  - **Quem decide o lote:** só o cadastro da sessão (`pessoa_id`). O nome, sem acento e sem caixa, vale só na demonstração, e só porque a sessão dela traz `decide_por_nome` (`servidor/src/auth/sessao.ts`): sem a marca, a regra é fechada. Uma função só decide isso no cartão, na lista do lote, na alçada e na dupla aprovação (`ehEstaPessoa`, em `decisao.ts`).
+  - **Um acesso vivo por pessoa:** `conta_cliente.convidar` recusa ligar um segundo e-mail ao cadastro de quem já tem acesso, ou ao de alguém da equipe, e um índice único no banco garante. Sem isso, quem convida poderia pôr o próprio e-mail no lugar do sócio.
   - **Ordem das travas:** a do BPO tira das escritas a conta que já está em outro lote, então roda antes de o executor montar a lista do que vai gravar.
   - As treze tabelas da E2 estão em `TABELAS_DO_SERVIDOR`.
 - **Banco de teste.** O preparo com banco de nome sorteado é o padrão; a BE-SYNC adota em B2 e B3.
@@ -457,7 +460,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/src/auth/sessao.ts`, `contas.ts` | `login_id` no token e conta conferida a cada pedido; duas funções exportadas; marca do login criado pelo convite |
 | `servidor/src/config.ts` | `HEILD_PROXIES_CONFIAVEIS` |
 | `app/src/nucleo/permissoes/documentos.ts` (novo), `leitura.ts`, `index.ts` e `pacotes/dominio/src/leitura.ts` | **Exceção à regra de não mexer em `app/`**, por ordem da coordenação: quem lê documento de pessoal e a lista fechada do cliente |
-| `app/src/nucleo/permissoes/regras-leitura.ts`, `decisao.ts`, `perfil.ts` | As treze tabelas; cinco tabelas que o cliente deixa de receber; a pessoa do cliente nomeada pelo cadastro ou pelo nome sem acento |
+| `app/src/nucleo/permissoes/regras-leitura.ts`, `decisao.ts`, `perfil.ts` | As treze tabelas; cinco tabelas que o cliente deixa de receber; a pessoa do cliente nomeada pelo cadastro (pelo nome, só na demonstração) |
 | `servidor/src/executor/cartao.ts`, `cliente.ts` | Duas operações em `DECIDEM`; a lista do que o cliente grava e a devolução do que ele não recebeu |
 | `servidor/test/regras-leitura.test.ts`, `sigilo-leitura.test.ts` | A lista fechada do cliente e o holerite; campo que ia nulo agora não vai |
 | `pacotes/integrantes/src/assistente.ts` | O Assistente não abre documento que a pessoa não lê |

@@ -38,6 +38,8 @@ export interface AtorCliente {
   cliente_id?: string
   pessoa_id?: string
   login_id?: string
+  /** Só na demonstração: o cartão e a alçada também a acham pelo nome. */
+  decide_por_nome?: boolean
   /** Sem a lista (login de demonstração por empresa), vale como sócio. */
   areas?: Area[]
   papeis?: string[]

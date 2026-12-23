@@ -1,6 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { podeLerDocumento } from '@heild/dominio'
-import { lerDocumento, LeitorForaDoAr, LeitorOcupado, limpar, recalcular, retomarLeituras, type Base, type Leitor, type Lido } from '@heild/arquivos'
+import { comBanco, ehEstaPessoa, motivoParaNaoDecidir, podeLerDocumento } from '@heild/dominio'
+import { alcadaDe, lerDocumento, LeitorForaDoAr, LeitorOcupado, limpar, recalcular, retomarLeituras, type Base, type Leitor, type Lido } from '@heild/arquivos'
+import { abrirSessao } from '../src/auth/sessao.ts'
+import { sqlApi } from '../src/banco/pg.ts'
+import { config } from '../src/config.ts'
 import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, lerLote, montarMundo, type Mundo } from './e2-ajuda.ts'
 
@@ -315,6 +318,47 @@ describe('BPO: o cliente aprova o que viu', () => {
     expect((await aprovar(l.patricia!.token, await lerLote(m, l.patricia!.token, z.id))).corpo.dados).toMatchObject({ situacao: 'parcial', aprovadores_necessarios: 2 })
     expect((await aprovar(l.patricia!.token, await lerLote(m, l.patricia!.token, z.id))).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
     expect((await aprovar(l.rogerio!.token, await lerLote(m, l.rogerio!.token, z.id))).corpo.dados.situacao).toBe('aprovado')
+  })
+
+  it('fora da demonstração, só o cadastro da sessão decide: nem o nome igual, nem o papel, nem a alçada escrita com o nome', async () => {
+    const [lg] = await banco()`select l.id, l.pessoa_id, k.cliente_id from login_cliente l join conta_cliente k on k.escritorio_id = l.escritorio_id and k.login_id = l.id where l.escritorio_id = ${ESC} and l.id = ${l.rogerio!.login_id}`
+    const sessao = () => abrirSessao(sqlApi(), { sub: 'x', escritorio_id: ESC, tipo: 'cliente', cliente_id: String(lg!.cliente_id), login_id: String(lg!.id), sid: 's', aal: 'aal1' } as never)
+    const cartao = (...pode_aprovar: string[]) => ({ ferramenta: 'pagamento_lote.aprovar', argumentos: { cliente_id: lg!.cliente_id }, pode_aprovar })
+    const id = String(lg!.pessoa_id)
+    const decide = async (...lista: string[]) => motivoParaNaoDecidir((await sessao()).ctx, cartao(...lista)) === null
+    const alcada = async (pessoas: object) => {
+      const { ctx } = await sessao()
+      const b = { ler: () => [{ cliente_id: lg!.cliente_id, situacao: 'vigente', pessoas, extras: { reforcada: Object.fromEntries(Object.keys(pessoas).map((x) => [x, true])) } }], obter: () => undefined }
+      return comBanco(b as never, () => alcadaDe(ctx.ator as never))
+    }
+    expect([await decide('Rogério Almeida'), await decide('ROGERIO  almeida'), await decide(id), await decide('Outra Pessoa')]).toEqual([true, true, true, false])
+    expect(await alcada({ 'Rogério Almeida': 100 })).toEqual({ limite: 10_000, reforcada: true })
+    config.demonstracao = false
+    try {
+      expect([await decide('Rogério Almeida'), await decide('ROGERIO  almeida'), await decide('administrador'), await decide(id)]).toEqual([false, false, false, true])
+      expect(await alcada({ 'Rogério Almeida': 100 })).toEqual({ limite: 0, reforcada: false })
+      expect(await alcada({ [id]: 100 })).toEqual({ limite: 10_000, reforcada: true })
+    } finally {
+      config.demonstracao = true
+    }
+    // Papel na lista não é nome de ninguém, nem na demonstração.
+    expect(ehEstaPessoa({ nome: 'Administrador', decide_por_nome: true }, 'administrador')).toBe(false)
+  })
+
+  it('um acesso vivo por pessoa: a equipe não liga outro e-mail ao cadastro do sócio, nem convida gente da equipe', async () => {
+    const [lg] = await banco()`select pessoa_id from login_cliente where escritorio_id = ${ESC} and id = ${l.rogerio!.login_id}`
+    const convidar = (email: string, pessoa_id?: string) => ferramenta(m.app, adm, 'conta_cliente.convidar', { cliente_id: 'c8', nome: 'Rogério Almeida', email, papel: 'socio', servico: 'bpo_financeiro', ...(pessoa_id ? { pessoa_id } : {}) })
+    expect((await convidar('eu.mesmo@exemplo.test', String(lg!.pessoa_id))).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('já tem acesso') })
+    const [daEquipe] = await banco()`select pessoa_id from usuario where escritorio_id = ${ESC} and id = 'u7'`
+    expect((await convidar('eu.mesmo@exemplo.test', String(daEquipe!.pessoa_id))).corpo.codigo).toBe('NAO_ENCONTRADO')
+    await expect(banco()`insert into login_cliente (escritorio_id, id, pessoa_id, nome, email) values (${ESC}, 'lc-dobrado', ${lg!.pessoa_id}, 'X', 'dobrado@exemplo.test')`).rejects.toThrow(/login_cliente_pessoa/)
+    // Trocou de e-mail: revogado o anterior, o cadastro ganha outro acesso, e o antigo não volta por cima.
+    const velho = (await convidar('velho@exemplo.test')).corpo.dados.login_id as string
+    const [v] = await banco()`select pessoa_id from login_cliente where escritorio_id = ${ESC} and id = ${velho}`
+    expect((await ferramenta(m.app, adm, 'conta_cliente.revogar', { login_id: velho, motivo: 'Trocou de e-mail' })).status).toBe(200)
+    expect((await convidar('novo@exemplo.test', String(v!.pessoa_id))).status).toBe(200)
+    expect((await convidar('velho@exemplo.test')).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+    expect((await convidar('novo@exemplo.test', String(lg!.pessoa_id))).corpo).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('outra pessoa') })
   })
 
   it('quem foi chamado: pelo id da pessoa, ou pelo nome sem acento e caixa, se for um só', async () => {

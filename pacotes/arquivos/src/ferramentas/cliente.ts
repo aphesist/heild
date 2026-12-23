@@ -51,12 +51,16 @@ definirEscrita({
     const esc = bancoAtual().escritorioId ?? ''
     const base = { escritorio_id: esc, criado_em: quando, atualizado_em: quando }
     const antes = obter('login_cliente', idDoLogin(e.email))
-    if (e.pessoa_id && !obter('pessoa', e.pessoa_id)) throw naoEncontrei('essa pessoa')
+    // O cadastro diz quem decide no app: um acesso vivo por pessoa, e nunca o de alguém da equipe.
+    const pessoa = antes?.pessoa_id ?? e.pessoa_id
+    if (e.pessoa_id && ((obter('pessoa', e.pessoa_id)?.tipo ?? 'equipe') === 'equipe')) throw naoEncontrei('essa pessoa')
+    if (antes && e.pessoa_id && e.pessoa_id !== antes.pessoa_id) throw erro('REGRA_DE_NEGOCIO', 'Este e-mail já é o acesso de outra pessoa.')
+    if (pessoa && (bancoAtual().ler('login_cliente' as never) as unknown as Linha[]).some((x) => x.pessoa_id === pessoa && x.id !== antes?.id && x.situacao !== 'revogado')) throw erro('REGRA_DE_NEGOCIO', 'Essa pessoa já tem acesso ao app com outro e-mail: revogue o anterior antes.')
     const areas = [...new Set<Area>(e.areas ?? areasDoPapel(e.papel, e.servico))]
     const conta_id = idDaConta(antes?.id ?? idDoLogin(e.email), e.cliente_id, e.servico)
     const contaAntes = obter('conta_cliente', conta_id)
     return bancoAtual().transacao((tx) => {
-      let pessoa_id = antes?.pessoa_id ?? e.pessoa_id
+      let pessoa_id = pessoa
       if (!pessoa_id) {
         pessoa_id = novoIdPadrao('pe')
         gravar(tx, 'pessoa', { ...base, id: pessoa_id, nome: e.nome, tipo: 'cliente' })

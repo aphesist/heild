@@ -1,4 +1,4 @@
-import { bancoAtual, canonizar, IdEsquema as Id, repos, sha256Hex } from '@heild/dominio'
+import { bancoAtual, canonizar, ehEstaPessoa, IdEsquema as Id, repos, sha256Hex } from '@heild/dominio'
 import { z } from 'zod'
 import { agora, definirEscrita, erro, naoEncontrei, obter, type AtorCliente, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 
@@ -11,7 +11,7 @@ import { agora, definirEscrita, erro, naoEncontrei, obter, type AtorCliente, typ
 
 const Motivo = z.string().trim().min(3).max(500)
 /** `conjunto`: o hash do que a pessoa aprovou. A segunda aprovação tem de ser do mesmo conjunto. */
-type Aprovacao = { nome: string; quando: string; canal: string; login_id?: string; conjunto?: string }
+type Aprovacao = { nome: string; quando: string; canal: string; login_id?: string; pessoa_id?: string; conjunto?: string }
 
 /** Reais do banco em centavos. Valor com fração de centavo não se aprova: o que a tela mostra não seria o que se paga. */
 export function centavos(v: unknown): number {
@@ -21,34 +21,35 @@ export function centavos(v: unknown): number {
 }
 const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-const chaveDoNome = (n: unknown) => String(n ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
-
 /**
- * Esta pessoa está na lista? O escritório chama pelo id da pessoa ou, na tela de hoje, pelo nome. O
- * nome vale sem acento e sem caixa, e só se for de um login só: com dois acessos no mesmo nome, não dá
- * para saber quem foi chamado.
+ * Esta pessoa está na lista? Vale o cadastro dela (`pessoa_id` da sessão). Na demonstração, a tela de hoje
+ * chama pelo nome, que só vale se for de um login só: com dois acessos no mesmo nome, não dá para saber
+ * quem foi chamado.
  */
 function naLista(a: AtorCliente, lista: string[]): boolean {
-  const login = a.login_id ? obter('login_cliente', a.login_id) : undefined
-  if (login && lista.includes(login.pessoa_id)) return true
-  if (!lista.some((n) => chaveDoNome(n) === chaveDoNome(a.nome))) return false
-  if (!login) return true
-  const b = bancoAtual()
-  const contas = b.ler('conta_cliente' as never) as unknown as Linha[]
+  if (a.pessoa_id && lista.includes(a.pessoa_id)) return true
+  if (!lista.some((x) => ehEstaPessoa(a, x))) return false
+  if (!a.login_id) return true
+  const contas = bancoAtual().ler('conta_cliente' as never) as unknown as Linha[]
   const logins = new Set(contas.filter((x) => x.cliente_id === a.cliente_id && x.situacao === 'ativa').map((x) => x.login_id as string))
-  const xara = [...logins].some((id) => id !== a.login_id && chaveDoNome(obter('login_cliente', id)?.nome) === chaveDoNome(a.nome))
+  const xara = [...logins].some((id) => id !== a.login_id && ehEstaPessoa(a, obter('login_cliente', id)?.nome))
   if (xara) throw erro('NEGADO', 'Há dois acessos com o seu nome nesta empresa: peça ao escritório para corrigir um deles antes de decidir.')
   return true
 }
 
-/** Quanto a pessoa pode aprovar e se ela entra na reforçada: a alçada que o sócio aceitou; sem ela, a ficha do cliente. */
-function alcadaDe(a: AtorCliente): { limite: number; reforcada: boolean } {
-  const doNome = <T>(o: Record<string, T> | undefined | null) => Object.entries(o ?? {}).find(([n]) => chaveDoNome(n) === chaveDoNome(a.nome))?.[1]
+/**
+ * Quanto a pessoa pode aprovar e se ela entra na reforçada: a alçada que o sócio aceitou; sem ela, a ficha
+ * do cliente. As duas ainda guardam nomes: fora da demonstração, sem o `pessoa_id` nelas, a alçada é zero.
+ */
+export function alcadaDe(a: AtorCliente): { limite: number; reforcada: boolean } {
+  const dela = <T>(pares: [string | undefined, T][]) => (pares.find(([x]) => !!x && x === a.pessoa_id) ?? pares.find(([x]) => ehEstaPessoa(a, x)))?.[1]
   const vigente = (bancoAtual().ler('bpo_alcada') as unknown as Linha[]).find((x) => x.cliente_id === a.cliente_id && x.situacao === 'vigente')
-  const contatos: { nome: string; alcadaPagamento?: number; reforcada?: boolean }[] = (obter('cliente', a.cliente_id!) as Record<string, any> | undefined)?.extras?.ficha?.contatos ?? []
-  const ficha = contatos.find((x) => chaveDoNome(x.nome) === chaveDoNome(a.nome))
+  type Contato = { nome: string; pessoa_id?: string; alcadaPagamento?: number; reforcada?: boolean }
+  const contatos: Contato[] = (obter('cliente', a.cliente_id!) as Record<string, any> | undefined)?.extras?.ficha?.contatos ?? []
+  const ficha = dela(contatos.flatMap((x): [string | undefined, Contato][] => [[x.pessoa_id, x], [x.nome, x]]))
   const aceitas = Object.keys(vigente?.pessoas ?? {}).length ? (vigente!.pessoas as Record<string, number>) : null
-  return { limite: centavos((aceitas ? doNome(aceitas) : ficha?.alcadaPagamento) ?? 0), reforcada: Boolean(doNome(vigente?.extras?.reforcada as Record<string, boolean>) ?? ficha?.reforcada) }
+  const reforcadas = Object.entries((vigente?.extras?.reforcada ?? {}) as Record<string, boolean>)
+  return { limite: centavos((aceitas ? dela(Object.entries(aceitas)) : ficha?.alcadaPagamento) ?? 0), reforcada: Boolean(dela(reforcadas) ?? ficha?.reforcada) }
 }
 
 /** O lote da empresa do login, se ele está entre quem o escritório chamou para decidir. */
@@ -86,7 +87,7 @@ definirEscrita({
     const feitas = l.aprovacoes as Aprovacao[]
     if (l.situacao === 'expirado' || !(Date.parse(l.expira_em) > Date.now())) throw erro('REGRA_DE_NEGOCIO', 'O prazo deste lote venceu: nada é pago. O escritório monta um lote novo.')
     if (l.situacao !== 'aguardando' && l.situacao !== 'parcial') throw erro('REGRA_DE_NEGOCIO', 'Este lote já foi decidido.')
-    if (feitas.some((x) => (a.login_id && x.login_id === a.login_id) || chaveDoNome(x.nome) === chaveDoNome(a.nome))) throw erro('REGRA_DE_NEGOCIO', 'Você já aprovou este lote: falta a outra pessoa.')
+    if (feitas.some((x) => (a.login_id && x.login_id === a.login_id) || (a.pessoa_id && x.pessoa_id === a.pessoa_id) || ehEstaPessoa(a, x.nome))) throw erro('REGRA_DE_NEGOCIO', 'Você já aprovou este lote: falta a outra pessoa.')
 
     // 1. O que a chamada diz é o lote inteiro: nada fica sem decisão, nada entra de fora.
     const tiradas = new Set(feitas.length ? (l.removidos as string[]) : e.removidos)
@@ -116,7 +117,7 @@ definirEscrita({
 
     const necessarios = total > faixa2 || excecao ? 2 : 1
     const quando = agora()
-    const aprovacoes: Aprovacao[] = [...feitas, { nome: a.nome, quando, canal: 'app', ...(a.login_id ? { login_id: a.login_id } : {}), conjunto }]
+    const aprovacoes: Aprovacao[] = [...feitas, { nome: a.nome, quando, canal: 'app', ...(a.login_id ? { login_id: a.login_id } : {}), ...(a.pessoa_id ? { pessoa_id: a.pessoa_id } : {}), conjunto }]
     const completo = aprovacoes.length >= necessarios
     const situacao = completo ? 'aprovado' : 'parcial'
     repos.bpo.lotes.atualizar(
