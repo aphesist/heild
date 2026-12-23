@@ -17,14 +17,42 @@ export const ARMAZENAMENTO_CHEIO = 'O armazenamento deste navegador está cheio.
 /** O servidor respondeu várias vezes que não conseguiu, e a escrita saiu da fila. */
 export const desistiu = (oque?: string) => `o servidor tentou várias vezes e não conseguiu gravar ${oque ?? 'a sua última mudança'}. Confira e faça de novo.`
 
-export function recusaParaPessoa(json: Record<string, unknown> | undefined, oque?: string): string {
-  // Sem código, o texto não é do servidor da Heild: seria a página de erro do caminho até ele.
-  const mensagem = json?.codigo && typeof json.mensagem === 'string' ? json.mensagem.trim() : ''
-  if (json?.codigo === 'USE_FERRAMENTA_TIPADA') return 'Esta ação ainda não funciona por esta tela.'
-  if (DA_SESSAO.has(String(json?.codigo))) return sessaoCaiu(oque)
-  return !mensagem || SO_NO_CONSOLE.has(String(json?.codigo)) ? 'O servidor não aceitou esta ação.' : mensagem
+/** A sessão caiu com o pedido já mandado e sem resposta: dizer "não foi gravado" poderia ser falso, e refazer duplicaria. */
+const sessaoCaiuNoMeio = (oque?: string) => `a sua sessão caiu antes da resposta sobre ${oque ?? 'a sua última mudança'}. Saia, entre de novo e confira antes de refazer.`
+
+/** Uma recusa, do jeito que se diz à pessoa. `talvez`: o pedido já tinha sido mandado, e pode ter sido gravado. */
+export interface RecusaDita {
+  pessoa: string
+  oque?: string
+  talvez?: boolean
 }
-export function avisoDeRecusa(motivos: string[]): string {
-  const [primeiro, ...outros] = [...new Set(motivos)]
-  return `Não foi gravado: ${primeiro}${outros.length ? ` E mais ${outros.length === 1 ? 'um motivo' : `${outros.length} motivos`}.` : ''}`
+/** O servidor recusou a sessão antes de olhar o pedido. Se ele já tinha ido uma vez sem resposta, ninguém sabe se gravou. */
+export function semSessao(oque: string | undefined, semResposta: boolean): RecusaDita {
+  return semResposta ? { pessoa: sessaoCaiuNoMeio(oque), talvez: true } : { pessoa: sessaoCaiu(oque) }
+}
+export function recusaParaPessoa(json: Record<string, unknown> | undefined, oque?: string, semResposta = false): RecusaDita {
+  const codigo = String(json?.codigo ?? '')
+  // Sem código, o texto não é do servidor da Heild: seria a página de erro do caminho até ele.
+  const mensagem = codigo && typeof json?.mensagem === 'string' ? json.mensagem.trim() : ''
+  if (codigo === 'USE_FERRAMENTA_TIPADA') return { pessoa: 'Esta ação ainda não funciona por esta tela.' }
+  if (DA_SESSAO.has(codigo) || (codigo === 'CONTA_INATIVA' && semResposta)) return semSessao(oque, semResposta)
+  return { pessoa: !mensagem || SO_NO_CONSOLE.has(codigo) ? 'O servidor não aceitou esta ação.' : mensagem }
+}
+
+/** Um motivo e, se ele não diz, quais eram as escritas: a pessoa pode já ter feito outra, que gravou. */
+const comOQue = (pessoa: string, oques: string[]) => {
+  if (!oques.length) return pessoa
+  const [citadas, resto] = [oques.slice(0, 3), oques.length - 3]
+  const lista = resto > 0 ? `${citadas.join(', ')} e mais ${resto}` : [citadas.slice(0, -1).join(', '), citadas.at(-1)].filter(Boolean).join(' e ')
+  return `${/[.!?]$/.test(pessoa) ? pessoa : `${pessoa}.`} ${oques.length === 1 ? 'Era' : 'Eram'} ${lista}.`
+}
+const juntar = (recusas: RecusaDita[]) => {
+  const motivos = new Map<string, string[]>()
+  for (const { pessoa, oque } of recusas) motivos.set(pessoa, [...(motivos.get(pessoa) ?? []), ...(oque && !pessoa.includes(oque) ? [oque] : [])])
+  const [primeiro, ...outros] = [...motivos].map(([pessoa, oques]) => comOQue(pessoa, [...new Set(oques)]))
+  return `${primeiro}${outros.length ? ` E mais ${outros.length === 1 ? 'um motivo' : `${outros.length} motivos`}.` : ''}`
+}
+export function avisoDeRecusa(recusas: RecusaDita[]): string {
+  const [certas, incertas] = [recusas.filter((r) => !r.talvez), recusas.filter((r) => r.talvez)]
+  return [certas.length && `Não foi gravado: ${juntar(certas)}`, incertas.length && `Pode ter sido gravado ou não: ${juntar(incertas)}`].filter(Boolean).join(' ')
 }

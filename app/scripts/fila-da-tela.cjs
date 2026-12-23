@@ -29,6 +29,10 @@ const { randomUUID } = require('crypto')
     p.setDefaultTimeout(15000)
     await p.goto(base)
     await pronto(p)
+    await entrar(p, nome, destino)
+    return p
+  }
+  const entrar = async (p, nome, destino = GERAL) => {
     await p.getByRole('button', { name: nome }).first().click()
     await p.getByRole('button', { name: 'Entrar', exact: true }).click()
     const codigo = p.getByLabel('Código')
@@ -41,7 +45,11 @@ const { randomUUID } = require('crypto')
     await p.waitForTimeout(1500)
     const entendi = p.getByRole('button', { name: 'Entendi' })
     if (await entendi.count()) await entendi.first().click()
-    return p
+  }
+  const sair = async (p) => {
+    await p.getByRole('button', { name: 'Conta', exact: true }).click()
+    await p.getByRole('button', { name: 'Sair', exact: true }).click()
+    await p.waitForFunction(() => sessionStorage.getItem('heild:sessao') === null)
   }
   const pronto = (p) => p.waitForFunction(() => document.body && !document.body.innerText.includes('Abrindo o escritório'), null, { timeout: 45000 })
   const dizer = async (p, texto) => {
@@ -57,6 +65,8 @@ const { randomUUID } = require('crypto')
   /** A mensagem na conversa (o aviso também cita o texto dela). */
   const naConversa = (p, texto) => p.getByRole('list', { name: 'Mensagens' }).getByText(texto).filter({ visible: true }).count()
   const guardadas = (p) => p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('heild:fila-api:')).flatMap((k) => JSON.parse(localStorage[k])).map((x) => JSON.stringify(x.comando)))
+  /** Os avisos guardados que a pessoa ainda não leu. */
+  const recusas = (p) => p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('heild:fila-api:')).flatMap((k) => JSON.parse(localStorage[k])).flatMap((x) => (x.recusa ? [x.recusa.pessoa] : [])))
   const casos = process.env.CASOS?.split(',')
   const caso = (n) => !casos || casos.includes(String(n))
 
@@ -287,12 +297,15 @@ const { randomUUID } = require('crypto')
     }
   }
   const quantas = async (texto) => (await sql`select 1 from mensagem_interna where corpo = ${texto}`).length
-  /** Tudo o que a tela avisou desde que abriu, mesmo o que já sumiu. */
-  const anotarAvisos = (p) =>
-    p.evaluate(() => {
+  /** Tudo o que a tela avisou desde que abriu, mesmo o que já sumiu: vale desta página em diante, a recarregada desde o começo dela. */
+  const anotarAvisos = async (p) => {
+    const anotar = () => {
       window.avisos = []
-      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => /Não foi gravado/.test(n.textContent ?? '') && window.avisos.push(n.textContent.slice(0, 200))))).observe(document.body, { childList: true, subtree: true })
-    })
+      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => /Não foi gravado|Pode ter sido gravado/.test(n.textContent ?? '') && window.avisos.push(n.textContent.slice(0, 200))))).observe(document, { childList: true, subtree: true })
+    }
+    await p.addInitScript(anotar)
+    await p.evaluate(anotar)
+  }
   const recusado = (motivo) => ({ status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SEM_PERMISSAO', mensagem: motivo }) })
   const comChave = (rota, texto) => !!rota.request().headers()['idempotency-key'] && (rota.request().postData() ?? '').includes(texto)
 
@@ -320,16 +333,19 @@ const { randomUUID } = require('crypto')
           await anotarAvisos(p)
           await dizer(p, texto)
         } else {
+          await anotarAvisos(p)
           await dizer(p, texto)
           await p.waitForTimeout(700)
           await p.reload()
           await pronto(p)
-          await anotarAvisos(p)
+          ok((await ate(async () => (await naConversa(p, texto)) === 1, 5000)) && !(await gravou(texto)), 'recarregou: a mensagem que ainda está sendo gravada volta para a tela antes de o servidor terminar')
+          ok((await mostra(p, /ainda está terminando uma gravação anterior/, 8000)) && !(await gravou(texto)), 'e a pessoa lê que ela ainda está indo')
+          await p.screenshot({ path: `${out}/fila-recarregou-pendente.png` })
         }
         ok(await ate(() => gravou(texto), 20000), `${como}: a mensagem foi gravada`)
         ok(await ate(async () => (await guardadas(p)).length === 0, 40000), `${como}: e a fila esvaziou`)
       })
-      ok(respostas.some((x) => /^409/.test(x)), `${como}: a repetição chegou com a primeira ainda em andamento (${respostas.join(', ')})`)
+      ok(respostas.some((x) => x === '409 PEDIDO_EM_ANDAMENTO'), `${como}: a repetição chegou com a primeira ainda em andamento (${respostas.join(', ')})`)
       const avisos = await p.evaluate(() => window.avisos)
       ok(avisos.length === 0, `${como}: ninguém leu "não foi gravado" do que foi (${avisos.join(' | ') || 'nenhum aviso'})`)
       ok((await quantas(texto)) === 1 && (await naConversa(p, texto)) === 1, `${como}: uma vez só, no banco e na conversa`)
@@ -344,8 +360,10 @@ const { randomUUID } = require('crypto')
       const p = await abrir(/Ana Souza/)
       const [recusada, presa] = [`Recusada ${marca()}`, `Presa ${marca()}`]
       let solta = false
+      let idas = 0
       await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
         if (comChave(rota, recusada)) {
+          idas++
           await new Promise((r) => setTimeout(r, 1500))
           return rota.fulfill(recusado(motivo))
         }
@@ -361,10 +379,11 @@ const { randomUUID } = require('crypto')
         await p.screenshot({ path: `${out}/fila-recusa-e-presa.png` })
         solta = true
       } else {
-        await p.waitForTimeout(3000)
+        ok((await ate(async () => (await recusas(p)).length === 1)) && !(await mostra(p, /Não foi gravado/, 1000)), 'a recusa chegou e está guardada, e a pessoa ainda não leu')
         solta = true
         await p.reload()
-        ok(await mostra(p, new RegExp(`Não foi gravado: ${motivo}`), 30000), 'recarregou antes de ler: o aviso da primeira aparece depois')
+        ok(await mostra(p, new RegExp(`Não foi gravado: ${motivo}\\. Era a mensagem ${recusada}`), 30000), 'recarregou antes de ler: o aviso da primeira aparece depois, e diz qual era')
+        ok(idas === 1, `o aviso é o que estava guardado: a recusada não foi mandada de novo (${idas})`)
         ok((await naConversa(p, recusada)) === 0, 'e ela não está na conversa')
       }
       ok(await ate(() => gravou(presa), 40000), 'a segunda é gravada')
@@ -379,7 +398,8 @@ const { randomUUID } = require('crypto')
     const p = await abrir(/Ana Souza/)
     const texto = `Recusada ao abrir ${marca()}`
     let etapa = 'presa'
-    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (!comChave(rota, texto) ? rota.fallback() : etapa === 'presa' ? rota.abort() : rota.fulfill(recusado(motivo))))
+    let recusadas = 0
+    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (!comChave(rota, texto) ? rota.fallback() : etapa === 'presa' ? rota.abort() : (recusadas++, rota.fulfill(recusado(motivo)))))
     await p.route(/\/v1\/sincronizar/, (rota) => (etapa === 'recusa' ? rota.abort() : rota.fallback()))
     await dizer(p, texto)
     await p.waitForTimeout(800)
@@ -389,10 +409,11 @@ const { randomUUID } = require('crypto')
     etapa = 'recusa'
     await p.goto(GERAL)
     ok(await mostra(p, 'Não foi possível abrir os dados do escritório', 60000), 'o escritório não abriu')
-    ok((await guardadas(p)).length === 1, 'e a recusa continua guardada')
+    ok((await recusas(p)).length === 1 && recusadas === 1, `e a recusa continua guardada (${recusadas} ida)`)
     etapa = 'abre'
     await p.reload()
     ok(await mostra(p, new RegExp(`Não foi gravado: ${motivo}`), 30000), 'recarregou: a pessoa lê o que foi recusado')
+    ok(recusadas === 1, `sem mandar de novo (${recusadas})`)
     await p.screenshot({ path: `${out}/fila-recusa-ao-abrir.png` })
     ok(await ate(async () => (await guardadas(p)).length === 0), 'e, lida, ela sai do navegador')
     await p.context().close()
@@ -410,6 +431,146 @@ const { randomUUID } = require('crypto')
     ok(await ate(() => gravou(texto), 60000), 'e entra quando o servidor volta')
     const avisos = await p.evaluate(() => window.avisos)
     ok(avisos.length === 0 && !(await p.getByText(/Application not found/).count()), `sem "não foi gravado" e sem HTML na tela (${avisos.join(' | ') || 'nenhum aviso'})`)
+    await p.context().close()
+  }
+
+  /* ---------- 14. A recusada estava presa, e a pessoa já fez outra, que gravou ---------- */
+  if (caso(14)) {
+    const p = await abrir(/Ana Souza/)
+    const [primeira, segunda] = [`Ficou presa ${marca()}`, `Feita depois ${marca()}`]
+    let rede = false
+    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (!comChave(rota, primeira) ? rota.fallback() : rede ? rota.fulfill(recusado('Sua conta não tem esse setor.')) : rota.abort()))
+    await dizer(p, primeira)
+    await mostra(p, /O servidor não respondeu/)
+    rede = true
+    await dizer(p, segunda)
+    ok(await mostra(p, new RegExp(`Não foi gravado: Sua conta não tem esse setor\\. Era a mensagem ${primeira}`)), 'o aviso diz qual não entrou, e não é a última que ela fez')
+    ok((await gravou(segunda)) && (await ate(async () => (await naConversa(p, primeira)) === 0)) && (await naConversa(p, segunda)) === 1, 'a última gravou e continua na conversa')
+    await p.screenshot({ path: `${out}/fila-qual-era.png` })
+    await p.context().close()
+  }
+
+  /* ---------- 15. Outra pessoa entrou no mesmo navegador com o aviso a caminho ---------- */
+  if (caso(15)) {
+    const p = await abrir(/Ana Souza/)
+    const texto = `Da Ana ${marca()}`
+    let relendo = 0
+    let devagar = true
+    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (comChave(rota, texto) ? rota.fulfill(recusado('Este canal é só de leitura')) : rota.fallback()))
+    await p.route(/\/v1\/sincronizar\?classes=1,2$/, async (rota) => {
+      if (devagar && deQuem(rota.request()).includes('"u3"')) {
+        relendo++
+        await new Promise((r) => setTimeout(r, 6000))
+      }
+      await rota.fallback().catch(() => undefined)
+    })
+    await anotarAvisos(p)
+    await dizer(p, texto)
+    ok(await ate(() => relendo > 0), 'a recusa chegou, e a releitura está a caminho')
+    await sair(p)
+    // Sem recarregar: a página é a mesma, com o aviso já colhido.
+    await p.evaluate(() => (window.mesma = true))
+    await entrar(p, /Rafael/)
+    await p.waitForTimeout(9000)
+    const lidos = await p.evaluate(() => (window.mesma ? window.avisos : ['a página recarregou']))
+    ok(lidos.length === 0, `quem entrou não lê a recusa da outra (${lidos.join(' | ') || 'nenhum aviso'})`)
+    ok((await recusas(p)).length === 1, 'e ela continua guardada')
+    devagar = false
+    await sair(p)
+    await entrar(p, /Ana Souza/)
+    ok(await mostra(p, /Não foi gravado: Este canal é só de leitura/, 20000), 'a Ana volta e lê')
+    ok(await ate(async () => (await recusas(p)).length === 0), 'e, lida, ela sai do navegador')
+    await p.context().close()
+  }
+
+  /* ---------- 16. Duas abas da mesma pessoa, cada uma com a sua recusa ---------- */
+  if (caso(16)) {
+    const p = await abrir(/Ana Souza/)
+    const sessao = await p.evaluate(() => ({ ...sessionStorage }))
+    const q = await p.context().newPage()
+    q.setDefaultTimeout(15000)
+    await q.addInitScript((x) => Object.entries(x).forEach(([k, v]) => k.startsWith('heild:sessao') && sessionStorage.setItem(k, v)), sessao)
+    await q.goto(GERAL)
+    await pronto(q)
+    await q.waitForTimeout(1500)
+    const textos = [`Na primeira aba ${marca()}`, `Na segunda aba ${marca()}`]
+    for (const [i, aba] of [p, q].entries()) {
+      await aba.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (comChave(rota, textos[i]) ? rota.fulfill(recusado('Este canal é só de leitura')) : rota.fallback()))
+      await anotarAvisos(aba)
+    }
+    await Promise.all([dizer(p, textos[0]), dizer(q, textos[1])])
+    ok(await ate(async () => (await p.evaluate(() => window.avisos.length)) > 0 && (await q.evaluate(() => window.avisos.length)) > 0), 'as duas abas avisam')
+    await p.waitForTimeout(4000)
+    const lidos = [await p.evaluate(() => window.avisos), await q.evaluate(() => window.avisos)]
+    ok(lidos.every((x, i) => x.length > 0 && x.every((a) => a.includes(textos[i]))), `cada uma só o que foi feito nela (${lidos.map((x) => x.join(' | ')).join(' // ')})`)
+    ok(await ate(async () => (await guardadas(p)).length === 0), 'e nada sobra guardado')
+    await p.context().close()
+  }
+
+  /* ---------- 17. Gravou, a resposta se perdeu, e a conta foi desativada ---------- */
+  if (caso(17)) {
+    const p = await abrir(/Rafael/)
+    const texto = `Gravou sem resposta ${marca()}`
+    let caiu = false
+    let segunda = false
+    let soltar
+    // O servidor guarda o perfil por um instante: a repetição só vale depois que ele já sabe da desativação.
+    let sabe = false
+    p.on('response', (r) => r.status() === 403 && (sabe = true))
+    const solta = new Promise((r) => (soltar = r))
+    await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+      if (!comChave(rota, texto)) return rota.fallback()
+      if (caiu) {
+        segunda = true
+        await solta
+        return rota.fallback()
+      }
+      caiu = true
+      const q = rota.request()
+      await fetch(q.url(), { method: 'POST', headers: q.headers(), body: q.postData() })
+      await rota.abort()
+    })
+    try {
+      await dizer(p, texto)
+      ok(await ate(() => gravou(texto)), 'a mensagem foi gravada, e a resposta não voltou')
+      await ate(() => segunda, 30000)
+      await sql`update usuario set situacao = 'desativado' where escritorio_id = 'esc-andrade' and id = 'u7'`
+      await ate(() => sabe)
+      soltar()
+      ok(await ate(async () => (await recusas(p)).some((x) => x.includes(texto)), 30000), 'a conta foi desativada, e a repetição foi recusada')
+    } finally {
+      soltar()
+      await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u7'`
+    }
+    const guardada = (await recusas(p)).find((x) => x.includes(texto))
+    ok(/confira antes de refazer/.test(guardada ?? ''), `o aviso não afirma que não gravou (${guardada})`)
+    await p.reload()
+    await pronto(p)
+    await anotarAvisos(p)
+    if (await p.getByRole('button', { name: 'Entrar', exact: true }).count()) await entrar(p, /Rafael/)
+    ok(await mostra(p, /Pode ter sido gravado ou não: a sua sessão caiu antes da resposta sobre a mensagem/, 20000), 'a pessoa volta e lê que pode ter gravado')
+    await p.screenshot({ path: `${out}/fila-talvez.png` })
+    ok((await quantas(texto)) === 1 && (await ate(async () => (await naConversa(p, texto)) === 1)), 'e a mensagem está na conversa, uma vez')
+    await p.context().close()
+  }
+
+  /* ---------- 18. Restaurar a demonstração não deu certo ---------- */
+  if (caso(18)) {
+    const p = await abrir(/Fernanda/)
+    const texto = `Antes de restaurar ${marca()}`
+    let presa = true
+    await p.route(/\/v1\/(ferramentas|operacoes)/, (rota) => (presa && comChave(rota, texto) ? rota.abort() : rota.fallback()))
+    await p.route(/\/v1\/demonstracao\/restaurar/, (rota) => rota.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SERVICO_INDISPONIVEL', mensagem: 'O escritório está em uso. Tente de novo.' }) }))
+    await dizer(p, texto)
+    await mostra(p, /O servidor não respondeu/)
+    await p.getByRole('button', { name: /Demonstração/ }).first().click()
+    await p.getByRole('button', { name: /Resetar o ambiente/ }).click()
+    await p.getByRole('button', { name: 'Resetar agora' }).click()
+    ok(await mostra(p, /Não restaurou o escritório|Não foi possível abrir/, 30000), 'a restauração foi recusada')
+    ok((await guardadas(p)).some((x) => x.includes(texto)), 'e o que estava por mandar continua guardado')
+    presa = false
+    await p.reload()
+    ok(await ate(() => gravou(texto), 60000), 'e entra depois')
     await p.context().close()
   }
 
