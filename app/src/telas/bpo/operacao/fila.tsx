@@ -362,7 +362,7 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
         </TextoLinha>
         <span className={cn('block text-xs', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : 'text-muted-foreground')}>
           {sla.texto}
-          {parada && <span className="text-warning-text"> · bola parada há {textoHoras(parada)}</span>}
+          {!!parada && <span className="text-warning-text"> · bola parada há {textoHoras(parada)}</span>}
           {risco && <span className="text-muted-foreground"> · risco: {risco}</span>}
         </span>
       </button>
@@ -491,7 +491,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={f.bola === 'bpo' ? 'destaque' : 'outline'}>{f.situacao === 'resolvido' ? 'resolvido' : rotuloBola[f.bola]}</Badge>
               <span className="text-muted-foreground text-xs">desde {dataHora(bolaDesde(f, eventos))}</span>
-              {parada && <Badge variant="destaque">bola parada há {textoHoras(parada)}</Badge>}
+              {!!parada && <Badge variant="destaque">bola parada há {textoHoras(parada)}</Badge>}
             </div>
             <p className={cn('text-sm', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : undefined)}>{sla.texto}</p>
             <dl className="text-muted-foreground grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">

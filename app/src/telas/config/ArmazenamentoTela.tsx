@@ -132,7 +132,7 @@ export function ArmazenamentoTela() {
               )}
             />
           </div>
-          {plataforma?.usadoGb && plataforma.cotaGb && plataforma.usadoGb / plataforma.cotaGb > 0.8 && (
+          {!!plataforma?.usadoGb && !!plataforma.cotaGb && plataforma.usadoGb / plataforma.cotaGb > 0.8 && (
             <p className="text-muted-foreground text-xs">A 90% você recebe um aviso; a 100% a gravação segue por uma tolerância e depois para. Arquivos repetidos (mesmo conteúdo) contam uma vez.</p>
           )}
         </Caixa>

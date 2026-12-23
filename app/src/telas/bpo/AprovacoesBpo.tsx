@@ -752,7 +752,7 @@ function LancarConta({ aberta, onFechar, empresas }: { aberta: boolean; onFechar
       </Campo>
       <Campo rotulo="Chegou por">{(id) => <CampoEscolha id={id} valor={r.origem} onMudar={(v) => setR((x) => ({ ...x, origem: v }))} opcoes={['e-mail', 'WhatsApp', 'app', 'DDA', 'recorrente'].map((o) => ({ valor: o, rotulo: o }))} />}</Campo>
       {empresa?.erp.modo === 'E2' && <p className="text-muted-foreground text-xs">{empresa.erp.provedor} em modo arquivo: a conta entra no checklist “lançar no ERP”.</p>}
-      {empresa && limitesDa(empresa).dia && <p className="text-muted-foreground text-xs">Limite diário da alçada aceita: {brl(limitesDa(empresa).dia ?? 0)}.</p>}
+      {empresa && !!limitesDa(empresa).dia && <p className="text-muted-foreground text-xs">Limite diário da alçada aceita: {brl(limitesDa(empresa).dia ?? 0)}.</p>}
     </GavetaFormulario>
   )
 }

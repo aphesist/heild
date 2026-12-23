@@ -251,7 +251,7 @@ export function ResultadoTela() {
                   <CalculatorIcon /> {atual?.custo_hora ? 'Propor de novo' : 'Propor custo-hora'}
                 </Button>
               )}
-              {atual?.custo_hora && <Nota>Proposta registrada: {brl(atual.custo_hora)}. O Timesheet lê do fechamento de {rotuloCompetencia(COMPETENCIA_ATUAL)}.</Nota>}
+              {!!atual?.custo_hora && <Nota>Proposta registrada: {brl(atual.custo_hora)}. O Timesheet lê do fechamento de {rotuloCompetencia(COMPETENCIA_ATUAL)}.</Nota>}
             </Caixa>
             <Caixa>
               <Pergunta descricao="Só o Administrador. Cada um com memória de cálculo; o pagamento sai em contas a pagar, com aprovação.">Sócios, comissões e PLR</Pergunta>

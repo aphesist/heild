@@ -600,6 +600,14 @@ function detectar(opcoes) {
     if (m && (visivel(el) || el.tagName === 'OPTION')) add('dado-cru', `"${m[0].trim()}" em "${t.slice(0, 80)}"`, el)
   }
 
+  // "0" ou "NaN" solto entre blocos: sobra de uma condição com número (`{total && <div>…}`), nunca um dado de propósito.
+  for (const el of document.querySelectorAll('div, section, article, main, ul, ol')) {
+    const s = cs(el)
+    if (!el.children.length || (/flex/.test(s.display) && /row/.test(s.flexDirection)) || !visivel(el)) continue
+    const solto = [...el.childNodes].find((n) => n.nodeType === 3 && /^\s*(?:0|NaN)\s*$/.test(n.textContent))
+    if (solto && [...el.children].some((f) => !/inline/.test(cs(f).display) && f.getBoundingClientRect().height > 0)) add('dado-cru', `"${solto.textContent.trim()}" solto dentro de ${desc(el)}`, el)
+  }
+
   // Pilha de avisos em repouso: cobre a faixa de um aviso (mais a borda de até dois atrás), e só o da frente recebe clique.
   for (const pilha of document.querySelectorAll('[data-pilha-avisos=repouso]')) {
     const frente = pilha.querySelector('[data-aviso=inteiro]')?.getBoundingClientRect()
