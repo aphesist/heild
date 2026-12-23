@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { definirContrato, definirProcedimento, definirValidador, ErroRegra, type Estado, type Procedimento, type Tx } from '@heild/processos'
 import { resolverCom } from '../metas.ts'
 import { comQuemFala, NOME_DO_SETOR, type QuemFala } from '../identificacao.ts'
-import { dentroDoHorario, horarioDe, proximaAbertura, saudacao, textoDoHorario } from '../horario.ts'
+import { dentroDoHorario, horarioDe, mensagemForaDoHorario, preencherTexto, primeiroNome, proximaAbertura, saudacao, textoDoHorario } from '../horario.ts'
 import { DESCRICAO, DIAS_RESPOSTA_A_ENVIO, LIMIAR_ROTEIA, SETORES_DE_DESTINO, setoresPorPalavras, type SetorDestino } from './triagem.ts'
 
 /**
@@ -222,6 +222,9 @@ interface Lida {
   cliente_nome: string | null
   identificado_por: 'conversa' | 'historico' | null
   escritorio: string
+  /** Quem assina a mensagem automática e o texto próprio do escritório; faltam em execução começada antes de 23/12/2026. */
+  assina_automatica?: string
+  texto_fora?: string | null
   fora_do_horario: boolean
   retomar_em: string | null
   ja_avisou_fora: boolean
@@ -347,7 +350,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         executar: async (s, { tx }): Promise<Lida> => {
           const setor_entrada = (s.entrada.setor_entrada ?? 'gestao_atendimento') as SetorDestino
           const agora = s.entrada.agora ? new Date(s.entrada.agora) : new Date()
-          const [c] = await tx`select id, cliente_id, pessoa_id, setor_id, etiquetas from conversa where id = ${s.entrada.conversa_id}`
+          const [c] = await tx`select c.id, c.cliente_id, c.pessoa_id, c.setor_id, c.etiquetas, k.nome as numero, p.nome as contato from conversa c left join canal k on k.id = c.canal_id left join pessoa p on p.id = c.pessoa_id where c.id = ${s.entrada.conversa_id}`
           if (!c) throw new ErroRegra('CONVERSA_INEXISTENTE', 'Conversa não encontrada.', 'conversa_id')
           if (c.setor_id !== setor_entrada || (c.etiquetas as string[]).includes('triada')) throw new ErroRegra('JA_TRIADA', 'A conversa já foi repassada a um setor.')
           const msgs = await tx`
@@ -364,6 +367,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
           const horario = horarioDe(esc?.configuracao)
           // Horário desligado (padrão): atende a qualquer hora.
           const fora = horario !== null && !dentroDoHorario(agora, horario, fuso)
+          const textoProprio = mensagemForaDoHorario(esc?.configuracao)
           const avisos = fora ? await tx`select 1 from mensagem where conversa_id = ${c.id} and extras->>'tipo' = 'fora_do_horario' and (extras->>'retomar_em')::timestamptz > ${agora} limit 1` : []
 
           // Quem escreve: a conversa ligada ao cliente; senão, o histórico da mesma pessoa.
@@ -431,7 +435,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
             ult?.autor_tipo === 'integrante' && integ && ult.autor_id === integ.id
               ? { tipo: 'integrante', nome: nomeInteg }
               : ult?.autor_tipo === 'sistema'
-                ? { tipo: 'sistema', escritorio: String(esc?.nome_fantasia ?? '') }
+                ? { tipo: 'sistema', escritorio: String(c.numero ?? esc?.nome_fantasia ?? '') }
                 : null
           return {
             conversa_id: c.id,
@@ -440,6 +444,8 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
             cliente_nome: (cli?.nome as string | undefined) ?? null,
             identificado_por,
             escritorio: String(esc?.nome_fantasia ?? 'Escritório'),
+            assina_automatica: String(c.numero ?? esc?.nome_fantasia ?? 'Escritório'),
+            texto_fora: fora && textoProprio ? preencherTexto(textoProprio, { nome: primeiroNome(c.contato as string | null), escritorio: String(esc?.nome_fantasia ?? 'Escritório'), horario: textoDoHorario(horario!) }) : null,
             fora_do_horario: fora,
             retomar_em: fora ? proximaAbertura(agora, horario!, fuso).toISOString() : null,
             ja_avisou_fora: avisos.length > 0,
@@ -466,8 +472,8 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
           const l = lida(s)
           if (!enfileirar) throw new ErroRegra('SEM_FILA', 'O motor não ofereceu a fila para retomar a triagem.')
           if (!l.ja_avisou_fora) {
-            const texto = `Olá! Recebemos sua mensagem. Nosso horário de atendimento é ${l.horario_texto}. Assim que abrirmos, alguém responde por aqui.`
-            await falar(tx, s, { tipo: 'sistema', id: null }, comQuemFala({ tipo: 'sistema', escritorio: l.escritorio }, texto, l.anterior), { tipo: 'fora_do_horario', retomar_em: l.retomar_em })
+            const texto = l.texto_fora ?? `Olá! Recebemos sua mensagem. Nosso horário de atendimento é ${l.horario_texto}. Assim que abrirmos, alguém responde por aqui.`
+            await falar(tx, s, { tipo: 'sistema', id: null }, comQuemFala({ tipo: 'sistema', escritorio: l.assina_automatica ?? l.escritorio }, texto, l.anterior), { tipo: 'fora_do_horario', retomar_em: l.retomar_em })
           }
           await tx`update conversa set etiquetas = (select array_agg(distinct e) from unnest(etiquetas || array['fora_do_horario']) e) where id = ${l.conversa_id}`
           await enfileirar(FILA_RETOMAR_TRIAGEM, { escritorio_id: s.execucao.escritorio_id, conversa_id: l.conversa_id }, { depois: new Date(l.retomar_em!), singleton: `${l.conversa_id}:${l.retomar_em}` })

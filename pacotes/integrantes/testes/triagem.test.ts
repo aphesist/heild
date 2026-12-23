@@ -196,6 +196,18 @@ describe('triagem como conversa (v3)', () => {
     expect(await admin`select 1 from pgboss.job where name = ${FILA_RETOMAR_TRIAGEM} and data->>'conversa_id' = ${id}`).toHaveLength(0)
   })
 
+  it('horário ligado com texto próprio: vai o do escritório, preenchido e assinado pelo número, sem mudar as horas', async () => {
+    const s = await semear(admin, { executa_sozinho: ['GES-TRIAR-REPASSAR'] })
+    await admin`update escritorio set configuracao = ${admin.json({ horario_atendimento: { ligado: true, dias: [1, 2, 3, 4, 5], inicio: '09:00', fim: '17:00', mensagem: 'Olá, {nome}! Atendemos {horario}.' } })} where id = ${s.esc}`
+    const { sabado } = fimDeSemanaQueVem()
+    const id = await conversa(s.esc, ['Oi, preciso de uma ajuda com a empresa.'])
+    const [k] = await admin`insert into canal (escritorio_id, conector, nome, endereco, ref_externa, setores_atendidos, triagem) values (${s.esc}, 'whatsapp_web', 'Fale com a gente', '554133330000', ${`s-${s.esc}`}, '{gestao_atendimento}', 'integrante') returning id`
+    const [p] = await admin`insert into pessoa (escritorio_id, nome, tipo) values (${s.esc}, 'Marina Souza', 'cliente') returning id`
+    await admin`update conversa set canal_id = ${k!.id}, pessoa_id = ${p!.id} where id = ${id}`
+    await triar(s.esc, id, sabado)
+    expect((await falas(id))[0]!.corpo).toBe('*Fale com a gente*\nOlá, Marina! Atendemos de segunda a sexta, das 9h às 17h.')
+  })
+
   it('horário ligado: fora dele, resposta automática fixa, sem IA e uma vez só; a triagem fica na fila para a primeira hora', async () => {
     const s = await semear(admin, { executa_sozinho: ['GES-TRIAR-REPASSAR'] })
     // Ligado sem dias e horas: o padrão sugerido, de segunda a sexta, das 8h às 18h.
