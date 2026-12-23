@@ -1,5 +1,5 @@
 import { hashDe, type ContextoExec, type Tx } from '@heild/processos'
-import { DIAS_RESPOSTA_A_ENVIO, NOME_DO_SETOR } from '@heild/integrantes'
+import { DIAS_RESPOSTA_A_ENVIO, NOME_DO_SETOR, primeiroNome } from '@heild/integrantes'
 import { avisar, lerEscritorio, type Canal, type Escritorio } from './canal.ts'
 import { atendeSetor, falar, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { DefinicaoFluxo, fluxoDePartida } from './fluxo/definicao.ts'
@@ -71,7 +71,7 @@ export async function avisarForaDoHorario(d: DepsCrm, tx: Tx, c: Conversa, canal
   const [ja] = await tx`
     select 1 from mensagem where conversa_id = ${c.id} and direcao = 'saida' and ((extras->>'tipo' = 'fora_do_horario' and criado_em > now() - interval '12 hours') or (autor_tipo = 'usuario' and criado_em > now() - interval '1 hour')) limit 1`
   if (ja) return false
-  await falar(tx, c, canal, { tipo: 'sistema', escritorio: esc.nome }, { tipo: 'sistema', id: null }, foraDoHorario(esc.texto_horario), { tipo: 'fora_do_horario' })
+  await falar(tx, c, canal, { tipo: 'sistema', escritorio: canal.nome }, { tipo: 'sistema', id: null }, foraDoHorario(ambienteDe(d, esc, await nomeDoContato(tx, c))), { tipo: 'fora_do_horario' })
   return true
 }
 
@@ -105,13 +105,7 @@ export async function fluxoDoCanal(d: DepsCrm, tx: Tx, canal: Canal): Promise<Fl
   return { fluxo_id, versao, definicao }
 }
 
-export const ambienteDe = (d: DepsCrm, esc: Escritorio, nome: string | null): AmbienteFluxo => ({ nome, escritorio: esc.nome, horario: esc.texto_horario, dentroDoHorario: () => esc.aberto(d.agora()) })
-
-/** O primeiro nome, se for nome de gente (contato sem nome fica com o telefone e não é chamado por ele). */
-export const primeiroNome = (nome: string | null) => {
-  const n = nome?.trim().split(/\s+/)[0] ?? ''
-  return /^\p{L}{2,30}$/u.test(n) && n !== 'Contato' ? n : null
-}
+export const ambienteDe = (d: DepsCrm, esc: Escritorio, nome: string | null): AmbienteFluxo => ({ nome, escritorio: esc.nome, horario: esc.texto_horario, mensagem_fora: esc.mensagem_fora, dentroDoHorario: () => esc.aberto(d.agora()) })
 
 async function nomeDoContato(tx: Tx, c: Conversa) {
   const [p] = c.pessoa_id ? await tx`select nome from pessoa where id = ${c.pessoa_id}` : []
@@ -150,7 +144,7 @@ async function aplicarPasso(d: DepsCrm, tx: Tx, c: Conversa, canal: Canal, x: { 
   let atraso = 0
   for (const m of s.enviar) {
     atraso += m.atraso_s
-    await falar(tx, c, canal, { tipo: 'sistema', escritorio: esc.nome }, { tipo: 'sistema', id: null }, m.texto, { tipo: 'fluxo', execucao_fluxo_id: x.id, ...(atraso ? { sair_em: new Date(d.agora().getTime() + atraso * 1000).toISOString() } : {}) })
+    await falar(tx, c, canal, { tipo: 'sistema', escritorio: canal.nome }, { tipo: 'sistema', id: null }, m.texto, { tipo: 'fluxo', execucao_fluxo_id: x.id, ...(atraso ? { sair_em: new Date(d.agora().getTime() + atraso * 1000).toISOString() } : {}) })
   }
   for (const e of s.escolhas) await d.eventos.gravar(tx, ctx, { ...base, nome: 'fluxo.opcao_escolher', texto: `Cliente escolheu: ${e.rotulo}`, argumentos_resumo: { conversa_id: c.id, ...e } })
   if (entrada.tipo === 'lembrar') await d.eventos.gravar(tx, ctx, { ...base, nome: 'fluxo.lembrar', texto: 'Lembrete do fluxo enviado', argumentos_resumo: { conversa_id: c.id } })

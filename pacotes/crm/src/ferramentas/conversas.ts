@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { autorizarFerramenta, enfileirar, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { NOME_DO_SETOR } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
-import { avisar, ehEmail, lerCanal, lerEscritorio, type Canal } from '../canal.ts'
+import { avisar, ehEmail, lerCanal, type Canal } from '../canal.ts'
 import { alvoDa, atendeSetor, canalDaConversa, canalDoSetor, clienteDaPessoa, contatoDaIdentidade, criarConversa, falar, gravarMensagem, interromperFluxo, lerConversa, quemFala, responsavelDaCarteira, type Conversa } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
 import { impedimento } from '../saida.ts'
@@ -132,7 +132,7 @@ async function transferir(d: DepsCrm, tx: Tx, ctx: ContextoExec, c: Conversa, e:
   const avisa = Boolean(origem && (trocou || (e.avisar_cliente && c.responsavel_id)))
   if (avisa) {
     const texto = trocou ? `Seu assunto passou ao setor ${nome}; fale por ${ehEmail(destino!) ? destino!.endereco : `+${destino!.endereco}`}.` : `Seu assunto passou ao setor ${nome}; continue por aqui.`
-    await falar(tx, c, origem, { tipo: 'sistema', escritorio: (await lerEscritorio(tx)).nome }, { tipo: 'sistema', id: null }, texto, { tipo: 'aviso_transferencia', natureza: await naturezaDoEnvio(d, tx, origem!, c.identidade_id) })
+    await falar(tx, c, origem, { tipo: 'sistema', escritorio: origem!.nome }, { tipo: 'sistema', id: null }, texto, { tipo: 'aviso_transferencia', natureza: await naturezaDoEnvio(d, tx, origem!, c.identidade_id) })
   }
   await interromperFluxo(tx, c.id)
   await tx`update conversa set status = 'resolvida', resolvida_em = now(), motivo_resolucao = 'transferida', aguardando_ate = null where id = ${c.id}`

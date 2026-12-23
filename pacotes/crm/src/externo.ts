@@ -1,4 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
+import { BlockList, isIP } from 'node:net'
 import { z } from 'zod'
 
 /**
@@ -96,15 +98,42 @@ interface OpcoesHttp {
   /** Donos do segredo, na ordem: o do canal e, se o conector permitir, o da plataforma. */
   donos: string[]
   buscar?: Buscar
-  /** Só o `wa-gateway`, em rede fechada, fala http; os outros são https sempre. */
-  http_interno?: boolean
+  /**
+   * Exceção declarada ao HTTPS: os `host:porta` da rede privada com que este conector pode falar http
+   * (`HEILD_HOSTS_INTERNOS`). Só o `wa-gateway` usa. Fora da lista, em endereço público ou sem credencial
+   * no pedido, é recusado.
+   */
+  hosts_internos?: string[]
+  /** Os endereços IP de um nome. Sem isto, o DNS do sistema. */
+  resolver?: (nome: string) => Promise<string[]>
 }
+
+const privados = new BlockList()
+for (const [rede, bits] of [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['127.0.0.0', 8]] as const) privados.addSubnet(rede, bits, 'ipv4')
+privados.addSubnet('fc00::', 7, 'ipv6')
+privados.addAddress('::1', 'ipv6')
+export const ipPrivado = (ip: string) => {
+  const v = isIP(ip)
+  return v !== 0 && privados.check(ip, v === 6 ? 'ipv6' : 'ipv4')
+}
+export const hostsInternosDoAmbiente = (env: Record<string, string | undefined> = process.env) => (env.HEILD_HOSTS_INTERNOS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
 
 const TokenOAuth = z.looseObject({ access_token: z.string().min(1), expires_in: z.number().positive() })
 const tokens = new Map<string, { token: string; ate: number }>()
 
 /** O executor HTTP do ambiente: lista fechada de hosts, sem seguir redirecionamento, com tetos. */
 export function criarHttp(o: OpcoesHttp): ContextoCanal['http'] {
+  const resolver = o.resolver ?? (async (nome: string) => (await lookup(nome, { all: true })).map((x) => x.address))
+  /** http só na exceção declarada: host na lista, todos os endereços dele privados e a chave no pedido. */
+  const conferirInterno = async (url: URL, com_chave: boolean) => {
+    if (url.protocol !== 'http:' || !o.hosts_internos?.length) throw new ErroConector('RECUSADO', 'Só HTTPS.')
+    if (!o.hosts_internos.includes(url.host)) throw new ErroConector('RECUSADO', `Só HTTPS: ${url.host} não está em HEILD_HOSTS_INTERNOS.`)
+    if (!com_chave) throw new ErroConector('CREDENCIAL', 'Pedido à rede interna sem a chave da API.')
+    const nome = url.hostname.replace(/^\[|\]$/g, '')
+    const ips = isIP(nome) ? [nome] : await resolver(nome).catch(() => [])
+    if (!ips.length) throw new ErroConector('INDISPONIVEL', `${url.host} não respondeu (nome não encontrado).`)
+    if (!ips.every(ipPrivado)) throw new ErroConector('RECUSADO', `Só HTTPS: ${url.host} não é da rede privada.`)
+  }
   const buscar = o.buscar ?? ((u, i) => fetch(u, i))
   const segredo = async (campo: string) => {
     for (const d of o.donos) {
@@ -116,7 +145,7 @@ export function criarHttp(o: OpcoesHttp): ContextoCanal['http'] {
   const pedir = async (p: PedidoHttps, cabecalhos: Record<string, string>): Promise<RespostaHttps> => {
     const url = new URL(p.url)
     if (!o.hosts.includes(url.host)) throw new ErroConector('RECUSADO', `Host fora da lista do conector: ${url.host}.`)
-    if (url.protocol !== 'https:' && !(o.http_interno && url.protocol === 'http:')) throw new ErroConector('RECUSADO', 'Só HTTPS.')
+    if (url.protocol !== 'https:') await conferirInterno(url, Object.keys(cabecalhos).length > 0)
     let r: Response
     try {
       r = await buscar(p.url, { method: p.metodo, headers: { ...p.cabecalhos, ...cabecalhos }, body: p.corpo as BodyInit | undefined, redirect: 'manual', signal: AbortSignal.timeout(Math.min(p.tempo_ms ?? 30_000, 120_000)) })

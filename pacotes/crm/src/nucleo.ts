@@ -69,6 +69,9 @@ export interface DepsCrm {
   segredos: PortaSegredos
   armazem: Armazem
   buscar?: Buscar
+  /** Hosts da rede privada com que o WhatsApp não oficial fala http. Padrão: HEILD_HOSTS_INTERNOS. */
+  hosts_internos?: string[]
+  resolver?: (nome: string) => Promise<string[]>
   /** Áudio em texto. O fornecedor ainda não foi escolhido (API_INTERNA, API-02): sem ele, a ferramenta avisa. */
   transcrever?: (a: { bytes: Uint8Array; mime: string }) => Promise<string>
   agora: () => Date

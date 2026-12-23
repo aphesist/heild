@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { comEscritorio, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { HORARIO_PADRAO, horarioDe, HorarioAtendimento, SETORES_DE_DESTINO, textoDoHorario } from '@heild/integrantes'
+import { HORARIO_PADRAO, horarioDe, HorarioAtendimento, mensagemForaDoHorario, SETORES_DE_DESTINO, textoDoHorario } from '@heild/integrantes'
 import { CONECTORES } from '../adaptadores/contrato.ts'
 import { adaptadorDe, CLAUSULA_RISCO, conferirSaude, conforme, contextoDoCanal, ehEmail, enderecoEmUso, hashDaClausula, lerCanal, mudarSituacao, NUMERO_EM_USO, situacaoDoAceite, triagemDo, type Canal } from '../canal.ts'
 import { fluxoDoCanal } from '../atendimento.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, requisicaoAtual, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
-import { ehTelefone } from '../texto.ts'
+import { ehTelefone, problemaDeLink } from '../texto.ts'
 
 const Setor = z.enum(SETORES_DE_DESTINO)
 const EMAILS = ['gmail', 'graph', 'email_local']
@@ -55,6 +55,12 @@ async function conferirAtendimento(tx: Tx, c: { modo: string; setores_atendidos:
 const publico = (c: Canal) => ({
   id: c.id, nome: c.nome, conector: c.conector, endereco: c.endereco, modo: c.modo, setores_atendidos: c.setores_atendidos, setor_entrada_id: c.setor_entrada_id, triagem: c.triagem, quem_passa_pelo_menu: c.quem_passa_pelo_menu, fluxo_id: c.fluxo_id, principal: c.principal,
   situacao: c.situacao, situacao_desde: c.situacao_desde, situacao_motivo: c.situacao_motivo, restrito_ate: c.restrito_ate, restrito_codigo: c.restrito_codigo, aquecimento_ate: c.aquecimento_ate,
+})
+const MensagemFora = z.string().trim().min(3).max(600).superRefine((t, x) => {
+  const estranha = [...t.matchAll(/\{([^{}]*)\}/g)].find(([, v]) => !/^(nome|hor[aá]rio|escrit[oó]rio)$/i.test(v!))
+  if (estranha) x.addIssue({ code: 'custom', message: `A variável ${estranha[0]} não existe. Use {nome}, {horario} ou {escritorio}.` })
+  const link = problemaDeLink(t)
+  if (link) x.addIssue({ code: 'custom', message: link })
 })
 const administrador = (nivel: 'ler' | 'executar') => ({ nivel, setor: 'geral', papel_minimo: 'administrador' as const })
 const alvoDoCanal = async (tx: Tx, id: string) => ({ alvo: {}, s: await lerCanal(tx, id, true) })
@@ -136,14 +142,15 @@ export function ferramentasDeCanal(d: DepsCrm): FerramentaCrm[] {
     }),
     ferramentaCrm(d, {
       nome: 'atendimento.configurar_horario',
-      descricao: 'Liga ou desliga o horário de atendimento do escritório (desligado por padrão). Ligado, fora dele o cliente recebe a resposta automática fixa.',
+      descricao: 'Liga ou desliga o horário de atendimento do escritório (desligado por padrão). Ligado, fora dele o cliente recebe a resposta automática: o texto próprio do escritório, que aceita {nome}, {horario} e {escritorio}, ou o padrão.',
       meta: administrador('executar'),
-      entrada: z.object({ ligado: z.boolean(), dias: HorarioAtendimento.shape.dias.optional(), inicio: HorarioAtendimento.shape.inicio.optional(), fim: HorarioAtendimento.shape.fim.optional() }),
+      entrada: z.object({ ligado: z.boolean(), dias: HorarioAtendimento.shape.dias.optional(), inicio: HorarioAtendimento.shape.inicio.optional(), fim: HorarioAtendimento.shape.fim.optional(), mensagem: MensagemFora.nullable().optional() }),
       conferir: soPessoa('atendimento.configurar_horario'),
       executar: async ({ tx, e, evento }) => {
         const h = await gravarHorario(tx, e)
+        const [g] = await tx`select configuracao from escritorio where id = escritorio_atual()`
         await evento({ nome: 'atendimento.configurar_horario', texto: h ? `Horário de atendimento ligado: ${textoDoHorario(h)}` : 'Horário de atendimento desligado', argumentos_resumo: e })
-        return { ligado: h !== null, horario: h, texto: h ? textoDoHorario(h) : null }
+        return { ligado: h !== null, horario: h, texto: h ? textoDoHorario(h) : null, mensagem: mensagemForaDoHorario(g!.configuracao) }
       },
     }),
     ferramentaCrm(d, {
@@ -311,12 +318,14 @@ export function ferramentasDeCanal(d: DepsCrm): FerramentaCrm[] {
   ]
 }
 
-async function gravarHorario(tx: Tx, h: { ligado: boolean; dias?: number[]; inicio?: string; fim?: string }) {
+async function gravarHorario(tx: Tx, h: { ligado: boolean; dias?: number[]; inicio?: string; fim?: string; mensagem?: string | null }) {
   const [e] = await tx`select configuracao from escritorio where id = escritorio_atual() for update`
   const antes = ((e?.configuracao as { horario_atendimento?: Record<string, unknown> } | null)?.horario_atendimento ?? {}) as Partial<z.infer<typeof HorarioAtendimento>>
   const horas = HorarioAtendimento.safeParse({ dias: h.dias ?? antes.dias ?? HORARIO_PADRAO.dias, inicio: h.inicio ?? antes.inicio ?? HORARIO_PADRAO.inicio, fim: h.fim ?? antes.fim ?? HORARIO_PADRAO.fim })
   if (!horas.success) throw new ErroRegra('HORARIO_INVALIDO', horas.error.issues[0]!.message, 'inicio')
-  const novo = { ligado: h.ligado, ...horas.data }
+  // Sem `mensagem` no pedido, o texto guardado fica; nulo volta ao padrão. Desligar não apaga nada.
+  const mensagem = h.mensagem === undefined ? mensagemForaDoHorario(e?.configuracao) : h.mensagem
+  const novo = { ligado: h.ligado, ...horas.data, ...(mensagem ? { mensagem } : {}) }
   await tx`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${tx.json({ horario_atendimento: novo } as never)} where id = escritorio_atual()`
   return horarioDe({ horario_atendimento: novo })
 }

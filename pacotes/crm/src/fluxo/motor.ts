@@ -1,3 +1,4 @@
+import { preencherTexto } from '@heild/integrantes'
 import { cnpjCerto, normal } from '../texto.ts'
 import { MAX_AUTOMATICAS, PALAVRAS_PESSOA, PALAVRAS_VOLTAR, type Bloco, type DefinicaoFluxo } from './definicao.ts'
 
@@ -36,19 +37,17 @@ export interface AmbienteFluxo {
   /** Texto do horário ("de segunda a sexta, das 8h às 18h") ou null com o horário desligado. */
   horario: string | null
   dentroDoHorario: (setor: string) => boolean
+  /** O texto próprio do escritório para fora do horário; sem ele, vai o fixo. */
+  mensagem_fora?: string | null
 }
 
 export const LEMBRETE = 'Ainda está aí? Responda com o número da opção.'
 export const NAO_ENTENDI = 'Não entendi; responda com o número da opção.'
-/** A mensagem de fora do horário (modelo `fora_de_horario`, 4.5), fixa e sem IA. */
-export const foraDoHorario = (horario: string | null) => (horario ? `Nosso horário de atendimento é ${horario}. Sua mensagem já está com a equipe e respondemos assim que abrirmos.` : 'Agora estamos fora do horário de atendimento. Sua mensagem já está com a equipe e respondemos assim que abrirmos.')
+/** A mensagem de fora do horário (modelo `fora_de_horario`, 4.5), sem IA: o texto próprio do escritório ou o fixo. */
+export const foraDoHorario = (a: AmbienteFluxo) =>
+  a.mensagem_fora ? preencher(a.mensagem_fora, a) : (a.horario ? `Nosso horário de atendimento é ${a.horario}. Sua mensagem já está com a equipe e respondemos assim que abrirmos.` : 'Agora estamos fora do horário de atendimento. Sua mensagem já está com a equipe e respondemos assim que abrirmos.')
 
-function preencher(texto: string, a: AmbienteFluxo) {
-  return texto
-    .replace(/,?\s*\{nome\}/gi, (achado) => (a.nome ? achado.replace(/\{nome\}/i, () => a.nome!) : ''))
-    .replace(/\{escrit[oó]rio\}/gi, () => a.escritorio)
-    .replace(/\{hor[aá]rio\}/gi, () => a.horario ?? 'a qualquer hora')
-}
+const preencher = (texto: string, a: AmbienteFluxo) => preencherTexto(texto, a)
 
 const textoDoMenu = (b: Extract<Bloco, { tipo: 'menu' }>, a: AmbienteFluxo, raiz: boolean) => [preencher(b.texto, a), ...b.opcoes.map((o) => `${o.numero}. ${o.rotulo}`), ...(raiz ? [] : ['0. Voltar'])].join('\n')
 
@@ -99,7 +98,7 @@ export function passoDoFluxo(f: DefinicaoFluxo, anterior: EstadoFluxo | null, en
         case 'horario': {
           const dentro = a.dentroDoHorario(b.setor)
           if (!dentro && !e.avisou_fora) {
-            falar(foraDoHorario(a.horario))
+            falar(foraDoHorario(a))
             e.avisou_fora = true
           }
           id = dentro ? b.dentro : b.fora

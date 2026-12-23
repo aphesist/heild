@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { comEscritorio, ErroRegra, integranteDoSetor, type Tx } from '@heild/processos'
-import { dentroDoHorario, horarioDe, textoDoHorario, type HorarioAtendimento } from '@heild/integrantes'
+import { dentroDoHorario, horarioDe, mensagemForaDoHorario, textoDoHorario, type HorarioAtendimento } from '@heild/integrantes'
 import type { AdaptadorCanal, Conector, SituacaoSessao } from './adaptadores/contrato.ts'
-import { criarHttp, type ContextoCanal } from './externo.ts'
+import { criarHttp, hostsInternosDoAmbiente, type ContextoCanal } from './externo.ts'
 import { ctxSistema, type DepsCrm } from './nucleo.ts'
 import { chaveTelefone } from './texto.ts'
 
@@ -54,7 +54,7 @@ export function contextoDoCanal(d: DepsCrm, c: Canal): ContextoCanal {
     conexao_id: c.id,
     configuracao: a.configuracao(c),
     agora: d.agora,
-    http: criarHttp({ hosts: a.hosts(), segredos: d.segredos, donos: [`canal_${c.id}`, ...(a.segredo_da_plataforma ? [c.conector] : [])], buscar: d.buscar, http_interno: c.conector === 'whatsapp_web' }),
+    http: criarHttp({ hosts: a.hosts(), segredos: d.segredos, donos: [`canal_${c.id}`, ...(a.segredo_da_plataforma ? [c.conector] : [])], buscar: d.buscar, ...(c.conector === 'whatsapp_web' ? { hosts_internos: d.hosts_internos ?? hostsInternosDoAmbiente(), resolver: d.resolver } : {}) }),
   }
 }
 
@@ -70,13 +70,15 @@ export interface Escritorio {
   fuso: string
   horario: HorarioAtendimento | null
   texto_horario: string | null
+  /** O texto próprio para fora do horário, com as variáveis; null usa o fixo. */
+  mensagem_fora: string | null
   aberto: (agora: Date) => boolean
 }
 export async function lerEscritorio(tx: Tx): Promise<Escritorio> {
   const [e] = await tx`select coalesce(nullif(nome_fantasia, ''), razao_social) as nome, fuso_horario, configuracao from escritorio where id = escritorio_atual()`
   const horario = horarioDe(e!.configuracao)
   const fuso = String(e!.fuso_horario ?? 'America/Sao_Paulo')
-  return { nome: String(e!.nome), fuso, horario, texto_horario: horario ? textoDoHorario(horario) : null, aberto: (agora) => !horario || dentroDoHorario(agora, horario, fuso) }
+  return { nome: String(e!.nome), fuso, horario, texto_horario: horario ? textoDoHorario(horario) : null, mensagem_fora: mensagemForaDoHorario(e!.configuracao), aberto: (agora) => !horario || dentroDoHorario(agora, horario, fuso) }
 }
 
 /* ---------- Aceite de risco (WHATSAPP.md, 4.1) ---------- */

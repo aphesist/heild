@@ -25,7 +25,7 @@ export async function montar(o: { workers?: boolean; config?: Partial<ConfigCrm>
   const segredos: Record<string, string> = { ...SEGREDOS }
   const crm = extensaoCrm({
     adaptadores: [...adaptadoresPadrao().filter((a) => a.conector !== 'email_local'), adaptadorEmailLocal(path.join(raiz, 'email'))],
-    segredos: segredosDoAmbiente(segredos), armazem: armazemLocal(path.join(raiz, 'arquivos')), buscar: sim.buscar, transcrever: o.transcrever,
+    segredos: segredosDoAmbiente(segredos), armazem: armazemLocal(path.join(raiz, 'arquivos')), buscar: sim.buscar, hosts_internos: ['wa-gateway:3000'], resolver: async () => ['172.20.0.5'], transcrever: o.transcrever,
     agora: () => relogio.agora ?? new Date(), config: { ...RITMO_ZERO, ...o.config }, laco: { mensagens_ms: 50, tempos_ms: 300, canais_ms: 300 },
   })
   const fornecedor = fornecedorSimulado()

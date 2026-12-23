@@ -380,17 +380,12 @@ begin
       execute format('grant select, insert, update on public.%I to api_executor', t);
     end if;
   end loop;
-  -- As que a tela acompanha entram na cauda de mudanças (SSE e sincronização).
-  foreach t in array array['contato_cliente', 'canal', 'fluxo_atendimento', 'fluxo_versao', 'modelo_mensagem'] loop
-    execute format('alter table public.%I add column versao_linha bigint not null default nextval(''public.versao_linha'')', t);
-    execute format('create index %I on public.%I (escritorio_id, versao_linha)', t || '_versao_linha', t);
+  -- Nenhuma entra na cauda de mudanças (SSE e sincronização): a tela lê todas por ferramenta, com o corte
+  -- de setor e carteira. O que ela sincroniza (`conversa`, `mensagem`, `lead`) já tem o gatilho.
+  foreach t in array array['contato_cliente', 'canal', 'fluxo_atendimento', 'fluxo_versao', 'execucao_fluxo', 'modelo_mensagem'] loop
     execute format('create trigger tocar before update on public.%I for each row execute function public.tocar_atualizado_em()', t);
-    execute format('create trigger versao_linha before update on public.%I for each row execute function public.marcar_versao()', t);
-    execute format('create trigger mudanca_inserir after insert on public.%I referencing new table as novas for each statement execute function public.anotar_mudanca()', t);
-    execute format('create trigger mudanca_atualizar after update on public.%I referencing new table as novas for each statement execute function public.anotar_mudanca()', t);
   end loop;
 end $$;
-create trigger tocar before update on public.execucao_fluxo for each row execute function public.tocar_atualizado_em();
 
 -- 6. O que atravessa escritórios ----------------------------------------------------------
 -- O webhook chega sem sessão e o worker cuida de todos os escritórios: estas funções devolvem só

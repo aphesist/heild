@@ -34,12 +34,29 @@ describe('assinatura dos webhooks', () => {
 })
 
 describe('chamada para fora', () => {
-  const http = (hosts: string[], buscar: (u: string, i: RequestInit) => Promise<Response>, http_interno = false) => criarHttp({ hosts, segredos, donos: ['canal_a_1'], buscar, http_interno })
+  const http = (hosts: string[], buscar: (u: string, i: RequestInit) => Promise<Response>) => criarHttp({ hosts, segredos, donos: ['canal_a_1'], buscar })
   it('só vai aos hosts do conector, só por https, e não segue redirecionamento', async () => {
     const nada = async () => new Response('{}')
     await expect(http(['a.test'], nada)({ metodo: 'GET', url: 'https://b.test/x' })).rejects.toMatchObject({ codigo: 'RECUSADO' })
     await expect(http(['a.test'], nada)({ metodo: 'GET', url: 'http://a.test/x' })).rejects.toMatchObject({ codigo: 'RECUSADO' })
     await expect(http(['a.test'], async () => new Response(null, { status: 302, headers: { location: 'https://169.254.169.254/' } }))({ metodo: 'GET', url: 'https://a.test/x' })).rejects.toMatchObject({ codigo: 'RECUSADO' })
+  })
+  it('http só para host declarado, da rede privada e com a chave; o resto não sai', async () => {
+    let saidas = 0
+    const interno = (hosts_internos: string[], ip = '172.20.0.5') =>
+      criarHttp({ hosts: ['wa-gateway:3000', '8.8.8.8:3000', '10.0.0.7:3000'], segredos, donos: ['canal_a_1'], hosts_internos, resolver: async () => [ip], buscar: async () => { saidas++; return new Response('{}') } })
+    const pedido = (url = 'http://wa-gateway:3000/api') => ({ metodo: 'GET' as const, url, autenticacao: [{ forma: 'bearer' as const }] })
+    expect((await interno(['wa-gateway:3000'])(pedido())).status).toBe(200)
+    expect((await interno(['10.0.0.7:3000'])(pedido('http://10.0.0.7:3000/api'))).status).toBe(200)
+    expect(saidas).toBe(2)
+    await expect(interno([])(pedido())).rejects.toMatchObject({ codigo: 'RECUSADO' })
+    await expect(interno(['outro:3000'])(pedido())).rejects.toMatchObject({ codigo: 'RECUSADO' })
+    // Declarado por engano, mas público (pelo nome ou pelo IP): não sai. Nem o endereço de metadados da nuvem.
+    await expect(interno(['wa-gateway:3000'], '203.0.113.9')(pedido())).rejects.toMatchObject({ codigo: 'RECUSADO' })
+    await expect(interno(['wa-gateway:3000'], '169.254.169.254')(pedido())).rejects.toMatchObject({ codigo: 'RECUSADO' })
+    await expect(interno(['8.8.8.8:3000'])(pedido('http://8.8.8.8:3000/api'))).rejects.toMatchObject({ codigo: 'RECUSADO' })
+    await expect(interno(['wa-gateway:3000'])({ metodo: 'GET', url: 'http://wa-gateway:3000/api' })).rejects.toMatchObject({ codigo: 'CREDENCIAL' })
+    expect(saidas).toBe(2)
   })
   it('corta resposta maior que o teto e não põe o segredo no erro', async () => {
     const grande = http(['a.test'], async () => new Response('x'.repeat(100)))

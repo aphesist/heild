@@ -354,6 +354,34 @@ describe('fora do horário', () => {
   })
 })
 
+describe('texto próprio de fora do horário', () => {
+  it('sai com as variáveis preenchidas e assinado pelo número; fica guardado ao desligar; nulo volta ao padrão', async () => {
+    const c = await cenario()
+    await sql`update canal set nome = 'Atendimento Andrade' where escritorio_id = ${c.esc} and id = ${c.id}`
+    const configurar = (e: Record<string, unknown>) => chamar(m, c.esc, 'u-admin', 'atendimento.configurar_horario', { ligado: true, ...e })
+    expect(await configurar({ mensagem: 'Oi, {fulano}!' })).toMatchObject({ codigo: 'ENTRADA_INVALIDA' })
+    expect(await configurar({ mensagem: 'Veja http://bit.ly/x' })).toMatchObject({ codigo: 'ENTRADA_INVALIDA' })
+    const texto = 'Olá, {nome}! Nosso atendimento é {horario}.'
+    expect(await configurar({ dias: [2, 3], inicio: '09:00', fim: '12:00', mensagem: texto })).toMatchObject({ resultado: 'ok', dados: { mensagem: texto, texto: 'de terça a quarta, das 9h às 12h' } })
+    const chega = async () => {
+      const de = novoContato()
+      await contatoDoCliente(sql, c.esc, de)
+      await escreve(m, c.sessao, { de, texto: 'oi' })
+      const cv = (await conversasDe(sql, c.esc)).at(-1)
+      return (await mensagensDe(sql, c.esc, cv.id)).filter((x) => x.direcao === 'saida').map((x) => x.corpo)
+    }
+    try {
+      m.relogio.agora = new Date('2026-12-20T15:00:00Z') // domingo
+      expect(await chega()).toEqual(['*Atendimento Andrade*\nOlá, Marina! Nosso atendimento é de terça a quarta, das 9h às 12h.'])
+      expect(await configurar({ ligado: false })).toMatchObject({ dados: { ligado: false, mensagem: texto } })
+      // Religar sem dizer nada mantém o texto e as horas.
+      expect(await configurar({})).toMatchObject({ dados: { mensagem: texto, texto: 'de terça a quarta, das 9h às 12h' } })
+      expect(await configurar({ mensagem: null })).toMatchObject({ dados: { mensagem: null } })
+      expect((await chega())[0]).toMatch(/^\*Atendimento Andrade\*\nNosso horário de atendimento é de terça a quarta/)
+    } finally { m.relogio.agora = null }
+  })
+})
+
 describe('número oficial (Meta)', () => {
   async function oficial() {
     const s = await semear(sql)
