@@ -1,5 +1,5 @@
-import { motion } from 'motion/react'
-import { useId, type ReactNode } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Contador } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -22,16 +22,30 @@ interface Props {
 
 /**
  * Abas internas do módulo como controle segmentado, em cima e centralizado
- * (design do usuário). A pílula branca desliza até a aba ativa.
+ * (design do usuário). A pílula branca desliza até a aba ativa. Onde as abas
+ * rolam de lado (celular, tablet), a ativa fica sempre à vista, no centro.
  */
 export function AbasSegmentadas({ abas, ativa, onTrocar, rotulo = 'Abas', className }: Props) {
   const grupo = useId()
+  const area = useRef<HTMLElement | null>(null)
+  const primeira = useRef(true)
+  const semMovimento = useReducedMotion()
+  useEffect(() => {
+    const el = area.current
+    const aba = el?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')
+    if (!el || !aba) return
+    // Só a faixa rola (scrollIntoView moveria a página junto). Ao abrir, já nasce no lugar.
+    const centro = aba.offsetLeft - (el.clientWidth - aba.offsetWidth) / 2
+    el.scrollTo({ left: centro, behavior: primeira.current || semMovimento ? 'auto' : 'smooth' })
+    primeira.current = false
+  }, [ativa, abas.length, semMovimento])
   return (
     <AreaRolagem eixo="x"
+      ref={area}
       role="tablist"
       aria-label={rotulo}
       className={cn(
-        'bg-sunken inline-flex max-w-full items-center gap-0.5 rounded-full p-[3px] inset-shadow-trilho sem-barra',
+        'bg-sunken relative inline-flex max-w-full items-center gap-0.5 rounded-full p-[3px] inset-shadow-trilho sem-barra',
         className,
       )}
       onKeyDown={(e) => {
