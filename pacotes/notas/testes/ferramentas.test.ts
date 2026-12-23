@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { comEscritorio, desistirDaExecucaoParada, hashDe, PortaEventos, type ContextoExec, type Envelope } from '@heild/processos'
+import { comEscritorio, hashDe, type ContextoExec, type Envelope } from '@heild/processos'
 import type { CadastroCnpj } from '../src/index.ts'
 import { ferramentasDeNotas } from '../src/ferramentas.ts'
 import { avisarPrazos, conclusivaAte, prazoDaConclusiva } from '../src/prazo.ts'
@@ -655,14 +655,13 @@ describe('manifestação conclusiva', () => {
     expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
   }, 90_000)
 
-  it('não saiu e o prazo venceu: retomar para sem enviar, e dela se desiste', async () => {
+  it('não saiu e o prazo venceu: retomar para sem enviar, e a chave se solta sem precisar desistir', async () => {
     const { n, x } = await paradaSemSair()
     await a.sql`update nota set conclusiva_ate = now() - interval '1 day' where id = ${n.id}`
     await a.motor.retomar(s.admin, x.id)
     await esperar(async () => (await x.ver()).estado === 'falhou' && ((await x.ver()).erro as { codigo: string }).codigo === 'PRAZO_VENCIDO')
     expect(envios()).toHaveLength(0)
-    await comEscritorio(a.sql, s.esc, (tx) => desistirDaExecucaoParada(tx, new PortaEventos(a.boss), s.admin, { execucao_id: x.id, motivo: 'o prazo passou' }))
-    expect((await x.ver()).estado).toBe('cancelada')
+    expect((await a.sql`select estado from efeito_externo where escritorio_id = ${s.esc}`)[0]).toEqual({ estado: 'falhou' })
   }, 90_000)
 
   it('da que pode ter saído ninguém desiste', async () => {

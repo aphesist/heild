@@ -1,5 +1,5 @@
 import type { KeyObject } from 'node:crypto'
-import { comPapel, conectar, hashDe, naDecisaoDoCartao, PAPEL_ESCRITA, PAPEL_WORKER, PortaEventos, selarCartao, type ContextoExec, type Sql } from '@heild/processos'
+import { comPapel, conectar, hashDe, naDecisaoDoCartao, PAPEL_ESCRITA, PAPEL_WORKER, PortaEventos, selarCartao, type ContextoExec, type Motor, type Sql, type Tx } from '@heild/processos'
 import { pessoa, semear as semearEscritorio, type Semente } from '../../processos/testes/ambiente.ts'
 import { CHAMADORES, Cofre, Credenciais, GuardaMemoria, KmsLocal, type Autenticacao, type OpcoesCofre, type PoliticaCapacidade, type PedidoUso, type PoliticaConector, type TipoCredencial, type UsoCofre } from '../src/index.ts'
 import { AC_TESTE_PEM } from './a1.ts'
@@ -69,6 +69,12 @@ export async function cartao(sql: Sql, esc: string, o: { ferramenta: string; arg
     }
     return id
   }) as Promise<string>
+}
+
+/** O cartão dos testes é de uma execução de mentira (`teste`), que o motor não conhece; os de verdade, ele confere. */
+export const conferirAtoDosTestes = (motor: () => Motor) => async (tx: Tx, c: { cartao_id: string; revalidar: boolean }) => {
+  const [e] = await tx`select e.procedimento_id from cartao_aprovacao c join execucao e on e.escritorio_id = c.escritorio_id and e.id = c.execucao_id where c.id = ${c.cartao_id}`
+  if (e?.procedimento_id !== 'teste') await motor().conferirAto(tx, c)
 }
 
 /** Quem tomou o banco como dono e desligou os gatilhos: escreve no cartão o que quiser. */

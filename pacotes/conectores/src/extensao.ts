@@ -3,7 +3,7 @@ import { bossNaTransacao, type BaseExtensao, type Conector as ConectorDoMotor, t
 import { FILAS_CONECTORES, type Dependencias, type Enfileirar } from './base.ts'
 import type { AlvoCaptura } from './captura.ts'
 import type { DefinicaoConector } from './contrato.ts'
-import { Conectores } from './estrutura.ts'
+import { COMO_O_MOTOR_TRATA, Conectores } from './estrutura.ts'
 import { ferramentasDosConectores } from './ferramentas.ts'
 import { metasConectores } from './metas.ts'
 
@@ -72,7 +72,7 @@ export function extensaoConectores(o: OpcoesExtensaoConectores): ExtensaoConecto
     get conectores() {
       return estrutura()
     },
-    paraOMotor: Object.fromEntries(o.conectores.map((c) => [c.id, { executar: (...a) => estrutura().paraOMotor(c.id).executar(...a), consultar: (...a) => estrutura().paraOMotor(c.id).consultar!(...a) } satisfies ConectorDoMotor])),
+    paraOMotor: Object.fromEntries(o.conectores.map((c) => [c.id, { ...COMO_O_MOTOR_TRATA, executar: (...a) => estrutura().paraOMotor(c.id).executar(...a), consultar: (...a) => estrutura().paraOMotor(c.id).consultar!(...a) } satisfies ConectorDoMotor])),
     ferramentas: (b) => {
       // `definicoesDoMotor` da API monta só as definições, sem banco.
       if ((b.sql as unknown) !== null) montar(b)
