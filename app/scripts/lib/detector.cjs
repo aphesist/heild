@@ -229,6 +229,8 @@ function detectar(opcoes) {
     }
     const dados = escondido.match(DADO)
     if (dados) add('corte-esconde-dado', `"${dados.slice(0, 2).join('", "')}" some no corte: ${desc(el)}`, el)
+    // Quantidade no fim ("Carteira · 146"): cortada, vira outro número ("Carteira · 1…").
+    else if (/·\s*\d+\s*$/.test(el.textContent) && /\d\s*$/.test(escondido)) add('corte-esconde-dado', `o corte esconde a quantidade "${el.textContent.trim().split(' ').pop()}": ${desc(el)}`, el)
     else if (escondido && /(?:^|\s)(até|às|desde)\s*$/i.test(visto)) add('corte-esconde-dado', `o corte cai depois de "${visto.trim().split(' ').pop()}": ${desc(el)}`, el)
   }
 

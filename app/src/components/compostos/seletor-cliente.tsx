@@ -126,21 +126,26 @@ export function SeletorCliente({ clientes: doModulo, selecionado, onSelecionar, 
           aria-label={`Cliente: ${grupo ? grupo.nome : atual ? atual.nome : 'carteira'} (Ctrl+J)`}
           className={cn('hover:bg-raised/60 font-heading flex h-10 max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-full px-3 text-base font-light tracking-tight transition-colors sm:text-lg 2xl:text-xl', className)}
         >
-          <span className="truncate">
+          {/* O nome encurta; a quantidade fica sempre inteira. */}
+          <span className="flex min-w-0">
             {grupo ? (
               <>
-                <span className="sm:hidden">{grupo.nome.replace(/^Grupo /, '')}</span>
-                <span className="hidden sm:inline">
-                  {grupo.nome} · {grupo.visiveis.length === grupo.empresas.length ? `${grupo.empresas.length} empresas` : `${grupo.visiveis.length} de ${grupo.empresas.length}`}
+                <span className="truncate sm:hidden">{grupo.nome.replace(/^Grupo /, '')}</span>
+                <span className="hidden truncate sm:block">{grupo.nome}</span>
+                <span className="hidden shrink-0 whitespace-pre sm:block">
+                  {` · ${grupo.visiveis.length === grupo.empresas.length ? `${grupo.empresas.length} empresas` : `${grupo.visiveis.length} de ${grupo.empresas.length}`}`}
                 </span>
               </>
             ) : atual ? (
-              <>
+              <span className="truncate">
                 {atual.codigo}
                 <span className="hidden sm:inline"> - {atual.nome}</span>
-              </>
+              </span>
             ) : (
-              `${carteira ? 'Meus' : 'Carteira'} · ${clientes.length}`
+              <>
+                <span className="truncate">{carteira ? 'Meus' : 'Carteira'}</span>
+                <span className="shrink-0 whitespace-pre">{` · ${clientes.length}`}</span>
+              </>
             )}
           </span>
           <CaretDownIcon className="text-muted-foreground size-4 shrink-0" />
