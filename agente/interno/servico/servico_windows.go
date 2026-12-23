@@ -99,6 +99,24 @@ func pastaDoPrograma() string {
 	return filepath.Join(base, "Heild", "Agente")
 }
 
+// definirAcessos troca a lista de acesso inteira e corta a herança. Pela API, e não pelo
+// icacls: ele recusa o SID de um serviço que ainda não existe (erro 1332), e a pasta é fechada
+// antes de o serviço ser criado.
+func definirAcessos(caminho, sddl string) error {
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return err
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	if err := windows.SetNamedSecurityInfo(caminho, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+		return fmt.Errorf("fechar %s: %w", caminho, err)
+	}
+	return nil
+}
+
 // ProtegerDados fecha a pasta de dados antes de a chave ir para lá: dono Administradores e
 // acesso só deles, do Sistema e do serviço. As permissões que já houvesse saem, inclusive as de
 // quem tenha criado a pasta antes da instalação.
@@ -106,7 +124,9 @@ func ProtegerDados(dados string) error {
 	if err := conferirPastaDeDados(dados); err != nil {
 		return err
 	}
-	const admins, sistemaSID = "*S-1-5-32-544", "*S-1-5-18"
+	const admins = "*S-1-5-32-544"
+	// Controle total para Administradores (BA) e Sistema (SY), herdado por tudo dentro.
+	const restrita = "D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"
 	pastas := []string{dados}
 	// A pasta mãe `Heild` também: quem a controla pode trocar a de dados por outra.
 	if pai := filepath.Dir(dados); strings.EqualFold(filepath.Base(pai), "Heild") {
@@ -119,14 +139,16 @@ func ProtegerDados(dados string) error {
 		if info, err := os.Lstat(p); err != nil || !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return fmt.Errorf("%s é um atalho ou junção: apague e rode de novo", p)
 		}
-		acessos := []string{p, "/inheritance:r", "/grant:r", admins + ":(OI)(CI)F", sistemaSID + ":(OI)(CI)F"}
+		sddl := restrita
 		if p == dados {
-			acessos = append(acessos, "*"+sidDoServico(Nome)+":(OI)(CI)M")
+			// 0x1301bf = modificar (ler, gravar e apagar, sem mudar permissão nem dono).
+			sddl += "(A;OICI;0x1301bf;;;" + sidDoServico(Nome) + ")"
 		}
-		for _, args := range [][]string{{p, "/setowner", admins, "/L"}, {p, "/reset", "/L"}, acessos} {
-			if err := icacls(args...); err != nil {
-				return err
-			}
+		if err := icacls(p, "/setowner", admins, "/L"); err != nil {
+			return err
+		}
+		if err := definirAcessos(p, sddl); err != nil {
+			return err
 		}
 	}
 	entradas, err := os.ReadDir(dados)

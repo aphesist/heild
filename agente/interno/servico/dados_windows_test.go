@@ -37,5 +37,9 @@ func TestProtegerDadosTiraAcessoAntigo(t *testing.T) {
 		if strings.Contains(s, ";WD)") || !strings.HasPrefix(s, "O:BA") {
 			t.Errorf("%s: %s", p, s)
 		}
+		// O serviço (que ainda nem existe) entra na pasta de dados e no que há nela, não na mãe.
+		if strings.Contains(s, sidDoServico(Nome)) != (p != filepath.Dir(dados)) {
+			t.Errorf("acesso do serviço em %s: %s", p, s)
+		}
 	}
 }

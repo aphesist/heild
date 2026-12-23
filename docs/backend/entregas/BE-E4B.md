@@ -164,7 +164,7 @@ mostra o código gerado), `servidor/src/contratos.ts`, `servidor/contratos/*.jso
      padrão daqui é só `Heild/Recebidos`);
   5. ligar as URLs pré-assinadas do S3.
   Quem integrar por segundo resolve `package-lock.json`, `servidor/{package.json,src/app.ts,
-  src/contratos.ts}` e refaz os contratos com `npm run contratos`.
+  src/contratos.ts}` e refaz os contratos com `npm run contratos -w @heild/servidor`.
 - O wireframe deixa escolher pastas que o agente encontrou; não há rota de sugestão de pastas.
 - **Implantação atrás de balanceador:** os limites por IP usam `req.ip`; sem `trustProxy` no
   servidor, todos os escritórios dividem o mesmo limite.
