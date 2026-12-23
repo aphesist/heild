@@ -24,7 +24,7 @@ def ler(tmp_path, dados, tipo, extensao=""):
 def test_guia_em_pdf(tmp_path):
     c, r, texto = ler(tmp_path, ex.pdf(ex.GUIA), "application/pdf")
     assert c == 0 and r["origem_texto"] == "pdf" and r["tipo"] == "guia" and r["confianca"] >= 0.8
-    assert r["campos"] == {"cnpjs": ["12345678000195"], "cpfs": [], "competencia": "2026-10", "vencimento": "2026-11-20", "data_emissao": None, "valor_centavos": 123456, "codigo_barras": "858000000123345603282631320072026315123456789012", "numero": "07.20.26315.1234567-8"}
+    assert r["campos"] == {"cnpjs": ["12345678000195"], "cpfs": [], "competencia": "2026-10", "vencimento": "2026-11-20", "data_emissao": None, "valor_centavos": 123456, "valor_conferir": None, "codigo_barras": "858000000123345603282631320072026315123456789012", "numero": "07.20.26315.1234567-8"}
     assert "Padaria Exemplo" in texto
     assert (tmp_path / "miniatura.webp").read_bytes()[:4] == b"RIFF"
 
@@ -83,7 +83,7 @@ def test_csv_o_lado_pelo_comeco_da_palavra():
 
 def test_csv_sinal_escrito_no_valor_e_respeitado():
     for menos in ("-", "\u2212", "\u2013", "\ufe63", "\uff0d"):
-        assert _linhas(ler_csv(f"Data;Histórico;Valor\n02/10/2026;x;{menos}100,00\n03/10/2026;y;5,00\n")) == [(-10000, None), (500, None)], repr(menos)
+        assert _linhas(ler_csv(f"Data;Histórico;Valor\n02/10/2026;x;{menos}100,00\n03/10/2026;y;-5,00\n")) == [(-10000, None), (-500, None)], repr(menos)
     e = ler_csv("Data;Histórico;Valor;Tipo\n02/10/2026;a;-100,00;Crédito\n02/10/2026;b;+100,00;Débito\n02/10/2026;c;-100,00;Débito\n02/10/2026;d;100,00 D;C\n02/10/2026;e;30,00;Tarifa\n")
     # O valor diz uma coisa e a coluna diz outra: ninguém adivinha.
     assert _linhas(e) == [(-10000, "sinal_contraditorio"), (10000, "sinal_contraditorio"), (-10000, None), (-10000, "sinal_contraditorio"), (3000, "sem_sinal")]
@@ -105,12 +105,11 @@ def test_o_sinal_de_uma_linha_nao_vale_pelas_outras():
     assert _linhas(ler_texto("02/10/2026 a 10,00 D\n03/10/2026 b 1.500,00\n04/10/2026 c 2,00 C\n")) == [(-1000, None), (150000, "sem_sinal"), (200, None)]
     # Quem escreve o mais nas entradas tem de escrever em todas.
     assert _linhas(ler_csv("Data;Histórico;Valor\n02/10/2026;a;+10,00\n03/10/2026;b;5,00\n")) == [(1000, None), (500, "sem_sinal")]
-    # Só o negativo marcado: sem sinal é entrada, se a descrição não disser o contrário.
-    e = "02/10/2026;Tarifa;-3,00\n03/10/2026;PIX enviado Ana;200,00\n04/10/2026;PIX recebido Bia;50,00\n05/10/2026;Estorno de compra;7,00\n06/10/2026;Cliente X;9,00\n07/10/2026;PIX recebido Caio;-8,00\n"
-    esperado = [(-300, None), (20000, "sinal_contraditorio"), (5000, None), (700, None), (900, None), (-800, "sinal_contraditorio")]
+    # Só o negativo marcado: o que não tem sinal não está provado, diga a descrição o que disser.
+    e = "02/10/2026;Tarifa;-3,00\n03/10/2026;Aluguel;-4,00\n04/10/2026;PIX recebido Bia;50,00\n06/10/2026;Cliente X;9,00\n07/10/2026;PIX recebido Caio;-8,00\n"
+    esperado = [(-300, None), (-400, None), (5000, "sem_sinal"), (900, "sem_sinal"), (-800, "sinal_contraditorio")]
     assert _linhas(ler_csv("Data;Histórico;Valor\n" + e)) == esperado
     assert _linhas(ler_texto(e.replace(";", " "))) == esperado
-    assert _linhas(ler_csv("Data;Histórico;Valor;Tipo\n02/10/2026;a;-3,00;PIX\n03/10/2026;Ana;200,00;PIX enviado\n")) == [(-300, None), (20000, "sinal_contraditorio")]
     # Débito positivo e negativo na mesma coluna: um dos dois pode ser estorno.
     assert _linhas(ler_csv("Data;Histórico;Crédito;Débito\n02/10/2026;a;;150,00\n02/10/2026;b;;80,00\n03/10/2026;c;;-50,00\n03/10/2026;d;9,00;\n")) == [(-15000, "sinal_contraditorio"), (-8000, "sinal_contraditorio"), (-5000, "sinal_contraditorio"), (900, None)]
 
@@ -120,7 +119,9 @@ def test_ofx_o_tipo_contradiz_o_valor():
         return _linhas(ler_ofx(f"<OFX><STMTTRN><TRNTYPE>{tipo}<DTPOSTED>20261002<TRNAMT>{v}</STMTTRN></OFX>"))
 
     assert um("DEBIT", "100.00") == um("payment", "100.00") == [(10000, "sinal_contraditorio")] and um("CREDIT", "-1.00") == [(-100, "sinal_contraditorio")]
-    assert um("DEBIT", "-100.00") == [(-10000, None)] and um("CREDIT", "1.00") == um("OTHER", "1.00") == um("XFER", "1.00") == [(100, None)]
+    assert um("DEBIT", "-100.00") == [(-10000, None)] and um("CREDIT", "1.00") == um("OTHER", "+1.00") == [(100, None)] and um("OTHER", "-1.00") == [(-100, None)]
+    # Tipo que serve aos dois lados e valor sem sinal: nada prova.
+    assert um("OTHER", "1.00") == um("XFER", "1.00") == [(100, "sem_sinal")]
     assert um("DEBIT", "0.00") == [(0, None)]
 
 
@@ -150,7 +151,75 @@ def test_arquivo_sem_nenhum_sinal_vai_todo_para_conferencia():
     assert _linhas(ler_csv("Data;Histórico;Valor\n02/10/2026;a;10,00\n03/10/2026;b;20,00\n")) == [(1000, "sem_sinal"), (2000, "sem_sinal")]
     assert _linhas(ler_texto("02/10/2026 PIX 10,00\n03/10/2026 Tarifa 5,00\n")) == [(1000, "sem_sinal"), (500, "sem_sinal")]
     e = ler_texto("02/10/2026 PIX – Ana 10,00\n03/10/2026 Tarifa \u22125,00\n")
-    assert _linhas(e) == [(1000, None), (-500, None)] and e["lancamentos"][0]["descricao"] == "PIX – Ana"
+    assert _linhas(e) == [(1000, "sem_sinal"), (-500, None)] and e["lancamentos"][0]["descricao"] == "PIX – Ana"
+
+
+def _pdf(*linhas):
+    return _linhas(ler_texto("\n".join(linhas) + "\n"))
+
+
+def test_fatura_de_cartao_nao_vira_entrada():
+    """A compra vem positiva e o pagamento, negativo: nem o sinal escrito prova."""
+    corpo = "2026-10-02,Amazon,150.00\n2026-10-03,Mercado,20.00\n2026-10-05,{},-170.00\n"
+    assert _linhas(ler_csv("date,title,amount\n" + corpo.format("Pagamento"))) == [(15000, "sem_sinal"), (2000, "sem_sinal"), (-17000, "sem_sinal")]
+    # Sem o cabeçalho de fatura, quem entrega é a descrição: o negativo é minoria e diz "recebido".
+    assert _linhas(ler_csv("data,descrição,valor\n" + corpo.format("Pagamento recebido"))) == [(15000, "sem_sinal"), (2000, "sem_sinal"), (-17000, "sem_sinal")]
+
+
+def test_o_saldo_prova_o_lado():
+    # As colunas de crédito e débito se perdem no texto do PDF: a conta do saldo diz qual era.
+    assert _pdf("01/10/2026 SALDO ANTERIOR 1.500,00", "02/10/2026 PAGTO COBRANCA ENERGISA 150,00 1.350,00", "03/10/2026 CLIENTE X 50,00 1.400,00", "04/10/2026 TARIFA -10,00 1.390,00") == [(-15000, None), (5000, None), (-1000, None)]
+    # Do mais novo ao mais velho, também.
+    e = ler_texto("04/10/2026 TARIFA 10,00 1.390,00\n03/10/2026 CLIENTE X 50,00 1.400,00\n02/10/2026 PAGTO 150,00 1.350,00\n01/10/2026 SALDO ANTERIOR 1.500,00\n")
+    assert _linhas(e) == [(-1000, None), (5000, None), (-15000, None)] and e["saldo_final_centavos"] == 139000
+    # Sem o saldo de antes, a primeira linha não tem prova.
+    assert _pdf("02/10/2026 PAGTO 150,00 1.350,00", "03/10/2026 X 50,00 1.400,00") == [(15000, "sem_sinal"), (5000, None)]
+    # Um saldo por dia: um lançamento sem lado se descobre; dois, não.
+    assert _pdf("01/10/2026 SALDO DO DIA 100,00", "02/10/2026 a 10,00", "02/10/2026 b -5,00", "02/10/2026 SALDO DO DIA 85,00") == [(-1000, None), (-500, None)]
+    assert _pdf("01/10/2026 SALDO DO DIA 100,00", "02/10/2026 a 10,00", "02/10/2026 b 5,00", "02/10/2026 SALDO DO DIA 85,00") == [(1000, "sem_sinal"), (500, "sem_sinal")]
+    # O saldo existe e não fecha, nem com o sinal escrito: marca. O dia seguinte recomeça do saldo novo.
+    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "02/10/2026 a -10,00 95,00", "03/10/2026 b 7,00 95,50", "04/10/2026 c -5,50 90,00") == [(-1000, "saldo_nao_fecha"), (700, "sem_sinal"), (-550, None)]
+    # No mesmo dia e com valores iguais, as duas ordens fecham: não há prova.
+    assert _pdf("02/10/2026 a 50,00 100,00", "02/10/2026 b 50,00 150,00") == [(5000, "sem_sinal"), (5000, "sem_sinal")]
+    # Um dia só, sem saldo anterior: aqui a conta fecha, por acaso, na ordem errada (o certo é +30,00).
+    assert _linhas(ler_csv("Data;Histórico;Valor;Saldo\n01/10/2026;a;20,00;160,00\n01/10/2026;b;-10,00;\n01/10/2026;c;30,00;\n01/10/2026;Saldo em conta;;120,00\n")) == [(2000, "sem_sinal"), (-1000, None), (3000, "sem_sinal")]
+    # A conta fechada vale mais que a descrição e que os dois jeitos de escrever o débito.
+    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "02/10/2026 PIX RECEBIDO -10,00 90,00") == [(-1000, None)]
+    assert _linhas(ler_csv("Data;Histórico;Crédito;Débito;Saldo\n01/10/2026;Saldo anterior;;;100,00\n02/10/2026;a;;150,00;-50,00\n03/10/2026;b;;-50,00;0,00\n")) == [(-15000, None), (5000, None)]
+    # O saldo bloqueado não é o da conta.
+    assert _pdf("01/10/2026 SALDO ANTERIOR 100,00", "01/10/2026 SALDO BLOQUEADO 40,00", "02/10/2026 a 10,00 90,00") == [(-1000, None)]
+
+
+def test_linha_de_saldo_escrita_de_outro_jeito():
+    for nome in ("S A L D O", "SALDO", "Sdo anterior", "SDO. DO DIA", "(=) Saldo final", "SALDOANTERIOR", "Saldo em 02/10"):
+        e = ler_texto(f"02/10/2026 {nome} 850,00 C\n03/10/2026 a -1,00\n")
+        assert _linhas(e) == [(-100, None)] and e["saldo_final_centavos"] == 85000, nome
+        assert _linhas(ler_csv(f"Data;Histórico;Valor\n02/10/2026;{nome};850,00 C\n03/10/2026;a;-1,00\n")) == [(-100, None)], nome
+    assert _pdf("02/10/2026 SALDANHA PNEUS 8,00 D", "02/10/2026 SD CARD LOJA 9,00 D") == [(-800, None), (-900, None)]
+
+
+def test_o_que_a_descricao_diz_nunca_prova():
+    for nome in ("PAGTO COBRANCA", "DARF", "SISPAG", "TAR CESTA", "CHEQUE COMPENSADO", "PIX ENVIADO", "PIX RECEBIDO"):
+        assert _pdf(f"02/10/2026 {nome} 50,00", "03/10/2026 x -1,00")[0] == (5000, "sem_sinal"), nome
+        assert _linhas(ler_csv(f"Data;Histórico;Valor\n02/10/2026;{nome};50,00\n03/10/2026;x;-1,00\n03/10/2026;y;-1,00\n"))[0] == (5000, "sem_sinal"), nome
+
+
+def test_data_e_moeda_estrangeira_no_lugar_do_valor():
+    e = ler_csv("Data;Histórico;Valor\n02/10/2026;a;02.10.2026\n02/10/2026;b;02/10/2026\n02/10/2026;c;-1,00\n")
+    assert _linhas(e) == [(-100, None)] and e["descartadas"] == [{"motivo": "valor", "linhas": 2, "primeiras": [2, 3]}]
+    for v in ("-US$ 10,00", "US$ -10,00", "-10,00 USD", "-€ 10,00", "-$10.00", "EUR -10,00"):
+        assert _linhas(ler_csv(f"Data;Histórico;Valor\n02/10/2026;a;{v}\n")) == [(-1000, "outra_moeda")], v
+    assert _linhas(ler_csv("Data;Histórico;Moeda;Valor\n02/10/2026;a;USD;-10,00\n02/10/2026;b;BRL;-10,00\n02/10/2026;c;;-10,00\n")) == [(-1000, "outra_moeda"), (-1000, None), (-1000, None)]
+    assert _pdf("02/10/2026 COMPRA US$ 10,00", "02/10/2026 HOTEL USD 10,00 D", "02/10/2026 a R$ 10,00 D") == [(1000, "outra_moeda"), (-1000, "outra_moeda"), (-1000, None)]
+    um = "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261002<TRNAMT>-1.00{}</STMTTRN></OFX>"
+    assert _linhas(ler_ofx("<OFX><CURDEF>USD" + um.format(""))) == _linhas(ler_ofx("<OFX><CURDEF>BRL" + um.format("<CURRENCY><CURRATE>5.1<CURSYM>USD</CURRENCY>"))) == [(-100, "outra_moeda")]
+    assert _linhas(ler_ofx("<OFX><CURDEF>BRL" + um.format("<ORIGCURRENCY><CURRATE>5.1<CURSYM>USD</ORIGCURRENCY>"))) == [(-100, None)]
+
+
+def test_pdf_com_tres_valores_na_linha():
+    assert _pdf("02/10/2026 PAGTO 10,00 20,00 30,00") == [(2000, "mais_de_um_valor")]
+    # Mesmo com o saldo fechando: não se sabe de qual coluna veio.
+    assert _pdf("01/10/2026 SALDO ANTERIOR 50,00", "02/10/2026 PAGTO 10,00 20,00 30,00") == [(-2000, "mais_de_um_valor")]
 
 
 def test_linha_descartada_e_contada(tmp_path):
@@ -212,6 +281,39 @@ def test_imagem_bomba_nao_abre(tmp_path):
     b = io.BytesIO()
     Image.new("1", (20_000, 20_000)).save(b, "PNG")
     assert ler(tmp_path, b.getvalue(), "image/png")[0] == 2
+
+
+@pytest.mark.parametrize(("texto", "esperado"), [
+    ("Valor Total do Documento R$ 1.234,56", (123456, None)),
+    ("Valor total (R$): 132,00 Multa 0,00 Principal 132,00", (13200, None)),
+    ("Total a recolher 132,00. Valor pago 132,00", (13200, None)),
+    # O líquido vem depois dos descontos: os outros valores do papel são maiores.
+    ("Salário base 3.000,00 Líquido a receber 2.287,35", (228735, None)),
+    # O cabeçalho numa linha e os números na outra: o primeiro número é o do primeiro rótulo.
+    ("Valor do Principal Valor da Multa Valor dos Juros Valor Total 120,00 12,00 0,00 132,00", (12000, "mais_de_um_valor")),
+    ("Valor da multa 12,00. Valor do principal 120,00. Total 132,00", (13200, "mais_de_um_valor")),
+    # O número antes do rótulo.
+    ("120,00 Principal 12,00 Multa 132,00 Valor total 5,00 Outro", (500, "mais_de_um_valor")),
+    ("Total a pagar 130,00. Total a pagar após o vencimento 140,00", (13000, "mais_de_um_valor")),
+    ("Valor total Juros 12,00", (1200, "mais_de_um_valor")),
+    ("Valor total 12,00 Autenticação 132,00", (1200, "mais_de_um_valor")),
+    ("Valor total l32,00", (3200, "mais_de_um_valor")),
+    ("Valor total -5,00", (500, "mais_de_um_valor")),
+    ("Valor total US$ 132,00", (13200, "outra_moeda")),
+    ("Total 132,00", (13200, "rotulo_generico")),
+    ("Valor 132,00", (13200, "rotulo_generico")),
+    ("Alíquota do valor total 5,00%", (None, None)),
+    ("Total a pagar 1 234,56", (None, None)),
+])
+def test_valor_do_papel_so_sai_sem_marca_quando_provado(texto, esperado):
+    c, _, _ = extrair(texto)
+    assert (c["valor_centavos"], c["valor_conferir"]) == esperado
+
+
+def test_valor_em_duvida_vira_aviso(tmp_path):
+    guia = [*ex.GUIA, "Valor Total do Documento 999,99"]
+    _, r, _ = ler(tmp_path, ex.pdf(guia), "application/pdf")
+    assert r["campos"]["valor_conferir"] == "mais_de_um_valor" and any("qual é o valor" in a for a in r["avisos"])
 
 
 def test_digitos_e_valores():

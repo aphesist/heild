@@ -96,13 +96,39 @@ def _competencia(t: str):
     return None
 
 
+# Do rótulo que diz o total do papel ao que serve para qualquer coisa. Só os próprios provam o valor.
+_PROPRIOS = (r"valor total do documento", r"valor total da nota", r"valor l.quido(?: a receber)?", r"l.quido a receber", r"total a (?:pagar|recolher)", r"valor (?:do documento|a pagar|a recolher|total)", r"valor do servico")
+_GENERICOS = (r"total", r"valor")
+_OUTRO_ROTULO = re.compile(r"\b(?:valor(?:es)?|total|totais|principal|multas?|juros|encargos?|l.quido|bruto|descontos?|deduc(?:ao|oes)|acrescimos?|abatimentos?|saldo|base|aliquota|receita|taxas?|impostos?|tributos?|sem|menos)\b")
+_DE_FORA = re.compile(r"us\$|u\$s|\b(?:usd|eur|gbp|dolar(?:es)?|euros?)\b|[\u20ac\u00a3]")
+
+
 def _valor(t: str):
-    rotulos = (r"valor total do documento", r"valor total da nota", r"valor l.quido(?: a receber)?", r"l.quido a receber", r"total a (?:pagar|recolher)", r"valor (?:do documento|a pagar|a recolher|total)", r"valor do servico", r"valor")
-    for r in rotulos:
-        m = re.search(rf"\b{r}\b[^\d]{{0,60}}{VALOR}", t)
-        if m:
-            return centavos(m[1])
-    return None
+    """
+    O valor do papel, em centavos, e por que uma pessoa precisa conferir (None: ele está provado). Provado
+    é o que tem rótulo próprio, colado nele, sem outro valor na sequência, sem outro rótulo próprio que
+    diga diferente e sem valor maior no papel. O resto sai com o motivo: o leitor não adivinha.
+    """
+    achados = []
+    for rotulos, proprio in ((_PROPRIOS, True), (_GENERICOS, False)):
+        for r in rotulos:
+            for m in re.finditer(rf"\b{r}\b([^\d]{{0,60}}){VALOR}(?!\s*%)", t):
+                # Letra ou sinal colado no número é leitura ruim ou estorno, não o valor.
+                sujo = re.search(r"[a-z\-\u2212(]$", m[1]) and not re.search(r"r\$\s*$", m[1])
+                junto = re.match(rf"[\s|;/]*{VALOR}", t[m.end():])
+                duvida = "outra_moeda" if _DE_FORA.search(m[1]) else "mais_de_um_valor" if junto or sujo or _OUTRO_ROTULO.search(m[1]) else None
+                achados.append((centavos(m[2]), duvida, proprio, "quido" in r))
+    if not achados:
+        return None, None
+    valor, duvida, proprio, liquido = achados[0]
+    if duvida:
+        return valor, duvida
+    if any(v != valor for v, _, p, _ in achados if p or not proprio):
+        return valor, "mais_de_um_valor"
+    # O total nunca é menor que uma parte. O líquido é: ele vem depois dos descontos.
+    if not liquido and any(centavos(v) > valor for v in re.findall(VALOR, t)):
+        return valor, "mais_de_um_valor"
+    return valor, None if proprio else "rotulo_generico"
 
 
 # (tipo, peso, padrão). Vence quem soma mais; a confiança sobe com a soma.
@@ -139,7 +165,7 @@ def tipo_do_texto(t: str):
 
 
 def vazios():
-    return {"cnpjs": [], "cpfs": [], "competencia": None, "vencimento": None, "data_emissao": None, "valor_centavos": None, "codigo_barras": None, "numero": None}
+    return {"cnpjs": [], "cpfs": [], "competencia": None, "vencimento": None, "data_emissao": None, "valor_centavos": None, "valor_conferir": None, "codigo_barras": None, "numero": None}
 
 
 def extrair(texto: str):
@@ -150,7 +176,7 @@ def extrair(texto: str):
     c["competencia"] = _competencia(corrido)
     c["vencimento"] = _data_perto(corrido, r"pagar (?:este documento )?ate|data de vencimento|vencimento")
     c["data_emissao"] = _data_perto(corrido, r"data (?:e hora )?(?:da|de) emissao|emitid[oa] em|emissao")
-    c["valor_centavos"] = _valor(corrido)
+    c["valor_centavos"], c["valor_conferir"] = _valor(corrido)
     # Linha digitável: arrecadação (4 blocos de 11 + dígito) ou boleto (47 dígitos).
     m = _LINHA_DIGITAVEL.search(corrido)
     c["codigo_barras"] = re.sub(r"\D", "", m[0]) if m else None

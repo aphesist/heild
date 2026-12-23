@@ -143,14 +143,20 @@ def acabar_com(uid: int):
     while True:
         # 0: matou; 3: não havia ninguém. Outro código: o matador nem chegou a agir, e a lista sozinha não
         # basta, porque quem se recria sem parar escapa dela.
-        agiu = subprocess.run([sys.executable, "-I", "-S", "-c", MATADOR, str(uid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode
-        sobraram = _vivos(uid)
+        try:
+            agiu = subprocess.run([sys.executable, "-I", "-S", "-c", MATADOR, str(uid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False).returncode
+            sobraram = len(_vivos(uid))
+        except (OSError, MemoryError, subprocess.SubprocessError) as e:
+            # A máquina no limite (processos ou memória) não deixou nem criar o matador: também não agiu.
+            agiu, sobraram = type(e).__name__, None
         if agiu in (0, 3) and not sobraram:
             return
         if time.monotonic() > fim:
             # Não dá para garantir o próximo documento: este contêiner não serve mais.
-            print(json.dumps({"nivel": "erro", "tipo": "processo_sobrevivente", "sobraram": len(sobraram), "matador": agiu}), file=sys.stderr, flush=True)
-            os._exit(70)
+            try:
+                print(json.dumps({"nivel": "erro", "tipo": "processo_sobrevivente", "sobraram": sobraram, "matador": agiu}), file=sys.stderr, flush=True)
+            finally:
+                os._exit(70)
         time.sleep(0.02)
 
 
@@ -197,9 +203,10 @@ def rodar(comando: list, pasta: str, ambiente: dict, uid, isolamento: str) -> by
                 return
             saida.extend(parte)
 
-    colheita = threading.Thread(target=colher, daemon=True)
-    colheita.start()
+    colheita = threading.Thread(target=colher, name="colheita", daemon=True)
     try:
+        # Aqui dentro: sem memória para a colheita, a leitura já está rodando e tem de morrer do mesmo jeito.
+        colheita.start()
         p.wait(timeout=TEMPO)
         demorou = False
     except subprocess.TimeoutExpired:
@@ -210,7 +217,8 @@ def rodar(comando: list, pasta: str, ambiente: dict, uid, isolamento: str) -> by
         if isolamento != "espacos":
             acabar_com(uid)
         # Com todos mortos, ninguém segura a outra ponta: a colheita acaba.
-        colheita.join(10)
+        if colheita.ident is not None:
+            colheita.join(10)
         if not colheita.is_alive():
             p.stdout.close()
     if passou.is_set():

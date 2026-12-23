@@ -89,6 +89,8 @@ def test_cada_leitura_tem_um_usuario_so_dela(leitor):
     quem = "import json; print(json.dumps({'uid': os.getuid(), 'gid': os.getgid(), 'grupos': os.getgroups(), 'dono': os.stat(pasta).st_uid}))"
     vistos = [leitor(quem)["leitura"] for _ in range(3)]
     if leitor.modo == "espacos":
+        # Sem root não há outro usuário a dar: a leitura é "root" só no espaço dela, e a pasta é de quem roda o serviço.
+        assert all(v["uid"] == v["gid"] == v["dono"] == 0 for v in vistos)
         return
     assert len({v["uid"] for v in vistos}) == 3, "duas leituras com o mesmo usuário"
     assert all(servico.UIDS[0] <= v["uid"] < servico.UIDS[1] and v["uid"] == v["gid"] == v["dono"] and set(v["grupos"]) <= {v["uid"]} for v in vistos)
@@ -152,6 +154,62 @@ def test_a_leitura_nao_tem_como_matar_o_matador():
         p.kill()
         p.wait()
         p.stdout.close()
+
+
+def test_matador_que_nao_nasce_conta_como_nao_agiu(monkeypatch):
+    """Sem processo ou memória para o matador, tenta até o prazo; depois, encerra. Nunca segue como se tivesse limpado."""
+    class Encerrou(BaseException):
+        pass
+
+    def encerrar(codigo):
+        raise Encerrou(codigo)
+
+    original, faltam = subprocess.run, [2]
+
+    def sem_recurso(*a, **k):
+        if faltam[0]:
+            faltam[0] -= 1
+            raise BlockingIOError(11, "Resource temporarily unavailable")
+        return original([sys.executable, "-c", "raise SystemExit(3)"], check=False)
+
+    monkeypatch.setattr(servico.os, "_exit", encerrar)
+    monkeypatch.setattr(servico.subprocess, "run", sem_recurso)
+    servico.acabar_com(servico.UIDS[0] + 13)
+    assert faltam == [0]
+    relogio = iter(range(0, 1000, 4))
+    monkeypatch.setattr(servico.time, "monotonic", lambda: next(relogio))
+    for falha in (BlockingIOError(11, "x"), OSError(12, "Cannot allocate memory"), MemoryError(), subprocess.TimeoutExpired("x", 5)):
+        def falhar(*a, falha=falha, **k):
+            raise falha
+
+        monkeypatch.setattr(servico.subprocess, "run", falhar)
+        with pytest.raises(Encerrou) as e:
+            servico.acabar_com(servico.UIDS[0] + 13)
+        assert e.value.args == (70,)
+
+
+def test_sem_memoria_para_colher_a_leitura_morre(leitor, monkeypatch):
+    """A leitura já rodava quando a colheita não pôde começar: o pedido falha e nada fica para trás."""
+    marca = leitor.publica / "vivo"
+    original = threading.Thread.start
+
+    def sem_thread(t):
+        if t.name.startswith("colheita"):
+            fim = time.monotonic() + 10
+            while not marca.exists() and time.monotonic() < fim:
+                time.sleep(0.02)
+            raise RuntimeError("can't start new thread")
+        return original(t)
+
+    monkeypatch.setattr(threading.Thread, "start", sem_thread)
+    with pytest.raises(RuntimeError):
+        leitor(f"""
+fim = time.time() + 20
+while time.time() < fim:
+    open({str(marca)!r}, "w").write(str(time.time())); time.sleep(0.01)""")
+    antes = marca.read_text()
+    time.sleep(0.3)
+    assert antes and marca.read_text() == antes, "continuou vivo"
 
 
 def test_quem_nao_para_de_criar_filho_tambem_morre(leitor):

@@ -196,13 +196,15 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         tipo_doc, confianca = "extrato", 0.95
         meses = {x["data"][:7] for x in extrato["lancamentos"]}
         campos["competencia"] = campos["competencia"] or (meses.pop() if len(meses) == 1 else None)
-        campos["valor_centavos"] = None
+        campos["valor_centavos"] = campos["valor_conferir"] = None
         conferir = sum(1 for x in extrato["lancamentos"] if x["conferir"])
         fora = sum(x["linhas"] for x in extrato["descartadas"] if x["motivo"] != "saldo")
         if conferir:
             avisos.append(f"O arquivo não deixa claro o sinal ou o valor de {conferir} lançamentos: confira")
         if fora:
             avisos.append(f"{fora} linhas do extrato não foram entendidas")
+    if campos["valor_conferir"]:
+        avisos.append("O arquivo não deixa claro qual é o valor: confira")
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8", errors="replace") as f:
         f.write(texto[:TETO_TEXTO])
     return {"versao": 1, "origem_texto": origem, "paginas": paginas, "paginas_lidas": lidas, "tipo": tipo_doc, "confianca": confianca, "campos": campos, "extrato": extrato, "miniatura": mini, "avisos": avisos[:20]}
