@@ -115,7 +115,11 @@ export function AssinaturaTela() {
                   <ValorEditavel rotulo="CNPJ para a nota fiscal" valor={a.cobranca.cnpj} config={{ tipo: 'texto', validar: exigeCnpj }} className="tabular-nums" onMudar={(v) => mudarCobranca({ cnpj: v.trim() })} />
                 </Propriedade>
                 <Propriedade rotulo="E-mail financeiro">
-                  <ValorEditavel rotulo="E-mail que recebe as faturas" valor={a.cobranca.email} config={{ tipo: 'texto', validar: exigeEmail }} className="break-all" onMudar={(v) => mudarCobranca({ email: v.trim() })} />
+                  <ValorEditavel rotulo="E-mail que recebe as faturas" valor={a.cobranca.email} config={{ tipo: 'texto', validar: exigeEmail }} className="break-words" onMudar={(v) => mudarCobranca({ email: v.trim() })}>
+                    {/* Quebra no @, não no meio da palavra. */}
+                    {a.cobranca.email.split('@')[0]}@<wbr />
+                    {a.cobranca.email.split('@')[1]}
+                  </ValorEditavel>
                 </Propriedade>
                 <Propriedade rotulo="Forma">
                   <ValorEditavel rotulo="Forma de pagamento" valor={a.cobranca.forma} config={{ tipo: 'escolha', opcoes: formasPagamento, outra: false }} onMudar={(v) => mudarCobranca({ forma: v as Cobranca['forma'] })} />

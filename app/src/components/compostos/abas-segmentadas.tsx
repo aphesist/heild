@@ -1,5 +1,5 @@
 import { motion } from 'motion/react'
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Contador } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -26,8 +26,28 @@ interface Props {
  */
 export function AbasSegmentadas({ abas, ativa, onTrocar, rotulo = 'Abas', className }: Props) {
   const grupo = useId()
+  const faixa = useRef<HTMLElement>(null)
+  // A aba ativa nunca fica fora da faixa (em 1024 as últimas de Configurações não cabem): a faixa anda até ela.
+  useEffect(() => {
+    const el = faixa.current
+    if (!el) return
+    const mostrar = () => {
+      const aba = el.querySelector('[aria-selected="true"]')
+      if (!aba) return
+      const a = aba.getBoundingClientRect()
+      const f = el.getBoundingClientRect()
+      // 24px é a largura do esmaecido: a aba para antes dele.
+      if (a.right > f.right - 24) el.scrollLeft += a.right - f.right + 24
+      else if (a.left < f.left + 24) el.scrollLeft -= f.left + 24 - a.left
+    }
+    mostrar()
+    const observador = new ResizeObserver(mostrar)
+    observador.observe(el)
+    return () => observador.disconnect()
+  }, [ativa])
   return (
     <AreaRolagem eixo="x"
+      ref={faixa}
       role="tablist"
       aria-label={rotulo}
       className={cn(
