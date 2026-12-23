@@ -11,13 +11,14 @@ Vem **desligado por escritório**. Nada foi aplicado em nuvem.
 | Servidor MCP, OAuth, telas e gestão | `pacotes/mcp-aberto/src` |
 | Encaixe na API (sessão, leitura, evento) | `servidor/src/mcp-aberto.ts` |
 | Proposta (confere e cria o cartão) | `servidor/src/executor/proposta.ts` |
+| Trava do cartão de proposta | `servidor/src/executor/cartao-de-fora.ts` |
 | Tabelas `mcp_*` | `app/supabase/migrations/20261222160000_mcp_aberto.sql` |
 | Testes | `pacotes/mcp-aberto/testes` (`npm run test:mcp`) |
 
 ### Endereços
 
 - `POST /mcp/aberto`: o MCP (especificação de 28/07/2026, sem sessão; atende também clientes das de 2025).
-- `/.well-known/oauth-protected-resource[/mcp/aberto]`, `/.well-known/oauth-authorization-server` e `/.well-known/openid-configuration`.
+- `/.well-known/oauth-protected-resource[/mcp/aberto]` e `/.well-known/oauth-authorization-server`. Não há descoberta do OpenID: a Heild não é provedor de identidade.
 - `/oauth/autorizar`, `/oauth/token`, `/oauth/revogar`, `/oauth/registrar`.
 - `/v1/mcp-aberto...`: a gestão, com o login normal da Heild (tabela mais abaixo).
 
@@ -41,7 +42,20 @@ Vem **desligado por escritório**. Nada foi aplicado em nuvem.
 
 ### Revogação e propostas pendentes
 
-As pendentes continuam, e o cartão passa a dizer "(conexão revogada em DD/MM/AAAA)", com a data também em `extras.mcp_aberto.conexao_revogada_em`. Vale para qualquer revogação. Com `recusar_pendentes: true`, quem revoga (a pessoa ou o Administrador) recusa junto todas as daquela conexão, com um evento por cartão e um da recusa em conjunto. Funciona também em conexão já revogada. Proposta e revogação usam a mesma trava: depois de revogar, nenhuma proposta nasce.
+Na revogação comum, as pendentes continuam, e o cartão passa a dizer "(conexão revogada em DD/MM/AAAA)", com a data também em `extras.mcp_aberto.conexao_revogada_em`.
+
+Quando a Heild revoga **por sinal de vazamento** (código ou renovação reusados), as pendentes da conexão são recusadas junto, pelo sistema, com o motivo no cartão e um evento por cartão. A proposta pode não ter vindo do assistente da pessoa. Com `recusar_pendentes: true`, quem revoga (a pessoa ou o Administrador) recusa junto todas as daquela conexão, com um evento por cartão e um da recusa em conjunto. Funciona também em conexão já revogada. A pessoa pode revogar todas as suas de uma vez. Proposta e revogação usam a mesma trava: depois de revogar, nenhuma proposta nasce.
+
+**Trocar a senha não revoga a conexão**, nem encerrar as sessões no Supabase: o token do MCP é da Heild. A lista de conexões e a tela de consentimento dizem isso. A cada renovação (15 min) a Heild confere se o login que autorizou ainda é o daquela conta em `conta_auth`; se não for, a conexão cai. Desligar a pessoa corta na chamada seguinte.
+
+### Conectores liberados
+
+Aceitar o fornecedor não basta. O Administrador cadastra **cada conector**, com um nome, por um destes dois:
+
+- **Endereço de retorno**, inteiro e exato (com o sufixo). É o caminho normal.
+- **`client_id`**: a URL do documento do aplicativo, ou o código que saiu do registro dinâmico.
+
+Sem conector cadastrado ninguém autoriza: depois do login, a tela diz "Este conector não foi liberado pelo seu escritório", e nada é emitido. A tela não mostra o endereço recusado, para ninguém ser convencido a pedir a liberação dele. No consentimento, o título é o nome dado pelo Administrador e o retorno aparece inteiro; o nome que o aplicativo declara não aparece em tela nenhuma. Remover um conector revoga na hora as conexões dele. O teto é de 50 por escritório.
 
 ### Como um aplicativo prova de quem é
 
@@ -58,7 +72,9 @@ O nome declarado não vale nada. Há dois caminhos, e nos dois o código de auto
 | OpenAI | `https://chatgpt.com/connector_platform_oauth_redirect` e `https://chatgpt.com/connector/oauth/<id>` |
 | Microsoft | `https://global.consent.azure-apim.net/redirect/<sufixo>` |
 
-O que isso **não** prova: em qual conta do fornecedor o assistente está. O caso mais fraco é o da Microsoft, porque qualquer cliente do Power Platform recebe um retorno nesse endereço. A pessoa que autoriza precisa ter começado a ligação ela mesma. Com localhost, a prova é só de que o código fica na máquina de quem autorizou.
+**O que ainda não fica provado.** Na Microsoft o sufixo separa um conector do outro, e o cadastro resolve. No Claude, e no retorno único do ChatGPT, o endereço é o mesmo para todos os clientes: o cadastro prova o fornecedor, não a conta. Quem protege aí é o fornecedor, ao conferir o `state` de quem começou a ligação, e a própria pessoa, que só deve continuar se foi ela que começou (a tela diz isso). No ChatGPT, prefira cadastrar `https://chatgpt.com/connector/oauth/<id>`, se for esse o retorno mostrado. Com localhost, a prova é só de que o código fica na máquina de quem autorizou.
+
+**O comportamento real dos retornos não foi conferido** em nenhum dos três: a lista vem da documentação oficial. Se o sufixo da Microsoft mudar a cada conexão, o cadastro pelo retorno não serve, e o caminho é o `client_id`.
 
 ## Segurança
 
@@ -69,7 +85,9 @@ Cada linha tem teste, quase todas em `testes/seguranca.test.ts`.
 | Redirecionamento aberto | Retorno comparado letra por letra antes de qualquer redirecionamento; em localhost só a porta varia |
 | Troca de servidor ou aplicativo (mix-up) | `iss` em toda resposta de autorização, também no erro; código e renovação presos ao aplicativo |
 | Reuso de código | Uso único, 60 s; o segundo uso derruba a conexão; PKCE errado consome o código |
-| Reuso de renovação | Rotativa; o token velho de volta derruba a conexão |
+| Reuso de renovação | Rotativa. Por 60 s, e enquanto nenhum sucessor foi usado, o token velho dá outro par (duas trocas ao mesmo tempo, ou resposta perdida). O primeiro sucessor usado apaga os irmãos. Fora disso, o velho de volta derruba a conexão |
+| Phishing pelo retorno compartilhado | Conector cadastrado pelo Administrador, um a um; nome dele na tela |
+| Prévia adulterada | O que a pessoa lê sai do comando que vai rodar, e ninguém edita o cartão de proposta (nem a dona) |
 | Token de outro recurso | O do MCP não abre `/v1`, o login não abre o MCP, e o `resource` é conferido |
 | CSRF e roubo de clique | Pedido assinado (10 min) preso a cookie `HttpOnly; SameSite=Strict`, `Origin` conferido, CSP sem script e sem moldura |
 | SSRF na leitura do documento do aplicativo | Domínio da lista, só https/443, endereço público fixado na conexão, sem redirecionamento, 32 KB, 5 s |
@@ -78,8 +96,9 @@ Cada linha tem teste, quase todas em `testes/seguranca.test.ts`.
 | Vazamento entre escritórios e setores | RLS forçada, `autorizar` e o recorte da conexão; registro proibido e inexistente dão a mesma resposta |
 | Segredo em log, erro ou banco | Só hash no banco; log sem query, corpo ou token; erro interno com frase fixa |
 | Atalho para alçada | A decisão não libera a ferramenta: a regra é conferida de novo como se a pessoa pedisse |
-| Cartão forjado | Decidir confere a conexão no banco e o dono do cartão |
-| Consumo | 120 chamadas/min por conexão, 600 por escritório, 30 propostas pendentes por conexão, 10 logins/min por conta |
+| Cartão forjado | A marca `mcp_aberto` só nasce no caminho interno da proposta; decidir confere a conexão no banco e o dono do cartão |
+| Segundo fator | Quem tem fator verificado, de qualquer tipo, só autoriza em `aal2`. A tela aceita aplicativo autenticador; com outro tipo, recusa e explica |
+| Consumo | 3.000 chamadas/min por endereço, antes de conferir o token; 120 por conexão, 600 por escritório, 30 propostas pendentes por conexão, 10 logins/min por conta. Documento de aplicativo: uma busca por vez, falha guardada por 3 min, 10 endereços novos/min por IP e 120 no total. Registro dinâmico: sai após 30 dias sem uso, teto de 5.000 sem conexão |
 
 Prazos: acesso 15 min, conexão 90 dias sem esticar. A trilha `mcp_chamada` (quem, assistente, ferramenta, linhas, bytes, resultado) é só de inserção e gravada **antes** de responder: se falhar, o dado não sai. Autorizar, revogar, ligar, desligar, propor e decidir são eventos na cadeia. As leituras também entram em `evento_leitura`.
 
@@ -93,15 +112,28 @@ Prazos: acesso 15 min, conexão 90 dias sem esticar. A trilha `mcp_chamada` (que
 | `HEILD_MCP_URL_PUBLICA` | só a origem, ex. `https://api.exemplo.com.br` |
 | `HEILD_MCP_SEGREDO` | aleatório, 32 caracteres ou mais |
 | `HEILD_SUPABASE_PUBLISHABLE_KEY` | chave publicável do projeto (login na tela de consentimento) |
-| `HEILD_MCP_LIMITE_CONEXAO`, `HEILD_MCP_LIMITE_ESCRITORIO`, `HEILD_MCP_PROPOSTAS_PENDENTES` | opcionais (120, 600, 30) |
+| `HEILD_PROXIES_CONFIAVEIS` | os IPs ou redes do proxy, ou `nenhum` |
+| `HEILD_MCP_LIMITE_ENDERECO`, `HEILD_MCP_LIMITE_CONEXAO`, `HEILD_MCP_LIMITE_ESCRITORIO`, `HEILD_MCP_PROPOSTAS_PENDENTES`, `HEILD_MCP_REGISTROS_MAXIMO` | opcionais (3000, 120, 600, 30, 5000) |
 
-   Sem as duas primeiras, fora da demonstração, o MCP não sobe e o resto da API segue normal.
-3. **Atrás de proxy**, preencher `HEILD_PROXIES_CONFIAVEIS` com os IPs ou redes do proxy, por vírgula (ex.: `10.0.0.5, 10.1.0.0/16`). Vazio, que é o padrão, a API ignora o `X-Forwarded-For`, enxerga todo mundo com o endereço do proxy, e os limites por endereço (login 30/min, registro 60/min, autorização 60/min) ficam divididos entre todos. "Confiar em todos" (`true`, `*`, `/0`, número de saltos) derruba a subida: cada um escolheria o próprio endereço. Vale para a API inteira.
-4. O Administrador liga em Configurações, aceitando cada fornecedor.
+   Sem as duas primeiras ou sem a dos proxies, fora da demonstração, o MCP não sobe e o resto da API segue normal. Valor malformado (vazio, texto, zero, negativo) derruba a subida da API e a mensagem diz qual variável.
+3. **Atrás de proxy**, preencher `HEILD_PROXIES_CONFIAVEIS` com os IPs ou redes do proxy, por vírgula (ex.: `10.0.0.5, 10.1.0.0/16`). Sem proxy na frente, escrever `nenhum`. Vazio, que é o padrão, a API ignora o `X-Forwarded-For`, enxerga todo mundo com o endereço do proxy, e os limites por endereço (login 30/min, registro 60/min, autorização 60/min) ficam divididos entre todos. "Confiar em todos" (`true`, `*`, `/0`, número de saltos) derruba a subida: cada um escolheria o próprio endereço. Vale para a API inteira.
+4. **Limite de login do Supabase.** Os logins da tela de consentimento saem todos do IP da API, e o Supabase limita `/token` e a verificação do segundo fator **por IP**, sem ajuste nesses dois. Muita gente entrando junto recebe 429; a tela diz que a senha não foi recusada e pede para esperar. Para o limite contar por pessoa é preciso **as duas coisas**: ligar "IP address forwarding" (Authentication › Rate Limits) e a API mandar `Sb-Forwarded-For` com uma chave secreta `sb_secret_...`. Hoje a API usa a chave publicável, e só ligar a opção não muda nada. Não fiz essa troca porque põe uma chave secreta do projeto na API: é decisão do dono. Fonte: `supabase.com/docs/guides/auth/rate-limits`.
+5. O Administrador liga em Configurações, aceitando cada fornecedor, e cadastra os conectores.
+
+**Uma instância só, por enquanto.** Os limites de ritmo, a memória das falhas e a busca única por documento ficam na memória de cada processo. Com N instâncias, cada limite vale até N vezes e cada uma busca por si. Nada disso afeta código, token, revogação, proposta ou teto de registros, que são conferidos no banco. Antes de subir a segunda instância, levar `consumir` (`servidor/src/limites.ts`) para um lugar comum, como uma tabela no Postgres ou o limite do proxy.
 
 ## Roteiro por assistente
 
 Conferido na documentação oficial em 22/12/2026, **não testado com os assistentes de verdade** (falta o endereço público). A URL a colar é sempre `https://<api>/mcp/aberto`. Depois, a pessoa entra com a conta da Heild, escolhe os setores e autoriza.
+
+**Antes**, o Administrador cadastra o conector:
+
+| Assistente | O que cadastrar |
+|---|---|
+| Claude (web e desktop) | retorno `https://claude.ai/api/mcp/auth_callback` |
+| Claude Code | `client_id` `https://claude.ai/oauth/claude-code-client-metadata` |
+| ChatGPT | o retorno mostrado na criação: `https://chatgpt.com/connector_platform_oauth_redirect` ou `https://chatgpt.com/connector/oauth/<id>` |
+| Copilot Studio | o retorno mostrado no conector: `https://global.consent.azure-apim.net/redirect/<sufixo>` |
 
 **Claude** (o plano gratuito aceita um conector)
 - Team e Enterprise: Organization settings › Connectors › Add › Custom › Web, nome e URL; em OAuth, "Claude's OAuth client (CIMD)"; Add. Depois cada membro clica em Connect.
@@ -129,11 +161,15 @@ Nada foi mexido em `app/`. Em Configurações › Integrações:
 | Situação, endereço para copiar, quem aceitou, fornecedores | `GET /v1/mcp-aberto` |
 | Ligar (Administrador), com o aceite de cada fornecedor | `POST /v1/mcp-aberto/ligar` `{ fornecedores: ["anthropic"], aceite: true }` |
 | Desligar (Administrador); avisar que revoga todas as conexões | `POST /v1/mcp-aberto/desligar` `{}` |
-| Conexões: assistente, pessoa, setores, último uso, validade, situação | `GET /v1/mcp-aberto/conexoes?cursor&limite` |
+| Conectores liberados (Administrador) | `GET /v1/mcp-aberto/conectores` |
+| Cadastrar conector (Administrador): nome e **um** dos dois campos | `POST /v1/mcp-aberto/conectores/cadastrar` `{ nome, retorno }` ou `{ nome, client_id }` |
+| Remover conector (Administrador); avisar que revoga as conexões dele | `POST /v1/mcp-aberto/conectores/remover` `{ conector_id }`, devolve `revogadas` |
+| Conexões: assistente, pessoa, setores, último uso, validade, situação | `GET /v1/mcp-aberto/conexoes?cursor&limite`; mostrar os textos de `avisos` (trocar a senha não desliga) |
 | Revogar; oferecer "recusar também as propostas pendentes" | `POST /v1/mcp-aberto/conexoes/revogar` `{ conexao_id, recusar_pendentes: false }`, devolve `propostas_recusadas` |
+| Revogar todas as minhas | `POST /v1/mcp-aberto/conexoes/revogar-minhas` `{ recusar_pendentes: false }` |
 | O que este aplicativo fez | `GET /v1/mcp-aberto/chamadas?conexao_id&cursor&limite` |
 
-O Administrador vê todas as conexões; as demais pessoas, só as suas. No cartão, `extras.mcp_aberto` traz `aplicativo` e `fornecedor` (para o selo "pelo Claude") e `extras.argumentos_tela`, os campos propostos. Falta também rótulo em português para esses campos (hoje sai o nome técnico, como `campos.prioridade`).
+O Administrador vê todas as conexões; as demais pessoas, só as suas. No cartão, `extras.mcp_aberto` traz `aplicativo` e `fornecedor` (para o selo "pelo Claude") e `extras.argumentos_tela`, os campos do comando que vai rodar. Acima de 40, a última linha diz "e mais N campos" e a lista inteira está em `extras.argumentos_todos`: **a tela precisa mostrar essa lista antes de liberar o botão de aprovar**. Falta também rótulo em português para esses campos (hoje sai o nome técnico, como `campos.prioridade`).
 
 ## Decisões
 
@@ -142,33 +178,50 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 1. **Só quem autorizou decide a proposta**, nem o Administrador.
 2. **Fornecedores em lista fechada** (Anthropic, OpenAI, Microsoft). Outro entra por código, não por configuração.
 3. **Desligar revoga** todas as conexões: religar pede autorização nova de cada pessoa. Tirar um fornecedor revoga as dele.
-4. **Revogar não cancela** as propostas já pendentes: elas seguem na Heild até a pessoa decidir ou vencer (48 h).
+4. **Revogar não cancela** as propostas já pendentes: elas seguem na Heild até a pessoa decidir ou vencer (48 h). A exceção é a revogação por sinal de vazamento, que recusa todas.
 5. **Evento sem setor e sem cliente** (contas, permissões, conectores) não sai pelo MCP.
 6. A tela de consentimento usa a fonte da marca se estiver no aparelho e, se não, a do sistema: servir a fonte pediria arquivo e regra a mais.
 7. Sem `private_key_jwt` nem aplicativo pré-registrado: nenhum dos três exige.
 
 ## Arquivos compartilhados alterados
 
-- `servidor/src/executor/executor.ts`: `pedirAprovacao` ganha o parâmetro opcional `deFora`.
-- `servidor/src/executor/aprovacao.ts`: decidir reconhece a proposta de fora; `recusarPropostas`, e a gravação da decisão virou função própria (`gravarDecisao`), sem mudar o caminho dos integrantes.
+- `servidor/src/executor/executor.ts`: `pedirAprovacao` ganha o parâmetro opcional `deFora`, e `aplicar` chama `protegerCartaoDeFora` ao gravar em `cartao_aprovacao`. Só atinge cartão com `extras.mcp_aberto`; os demais seguem como antes.
+- `servidor/src/executor/aprovacao.ts`: decidir reconhece a proposta de fora; `recusarPropostas`, e a gravação da decisão virou função própria (`gravarDecisao`), sem mudar o caminho dos integrantes. O sistema só pode recusar (`recusarPorSeguranca`).
 - `servidor/src/executor/leitura.ts`: `ler` ganha o parâmetro opcional `recorte`.
 - `servidor/src/config.ts` (`HEILD_PROXIES_CONFIAVEIS`), `servidor/src/app.ts` (montagem e `trustProxy`) e `contratos.ts` (rotas de gestão no OpenAPI; `openapi.json` regenerado).
 - `servidor/{package.json,tsconfig.json,vitest.config.ts}`, `package.json`, `package-lock.json` e `.github/workflows/backend.yml` (suíte nova).
 
+## Revisão de segurança independente (22/12/2026)
+
+| # | Achado | O que foi feito | Teste |
+|---|---|---|---|
+| 1 | Phishing pelo retorno compartilhado | Conector cadastrado pelo Administrador, exigido no consentimento, na troca, na renovação e em cada chamada | `conectores` |
+| 2a | Limite por endereço sem saber do proxy | Fora da demonstração, o MCP só sobe com `HEILD_PROXIES_CONFIAVEIS` preenchida (lista ou `nenhum`) | `unidade`, `ponta-a-ponta`, `proxies` |
+| 2b | Token inventado chegava ao banco | Limite por endereço antes de conferir o token | `seguranca` |
+| 2c | Busca de documento repetida à vontade | Falha guardada, busca única por endereço e limite próprio. Aplicativo conhecido segue por um dia se o fornecedor cair | `seguranca` |
+| 2d | Login sai do IP da API | 429 com mensagem própria em todos os passos; o que configurar está em "Para ligar em produção" | `ponta-a-ponta` |
+| 3 | Renovação concorrente derrubava a conexão | Janela de 60 s até o primeiro sucessor usado | `renovacao` |
+| 4 | Vazamento deixava proposta de pé | Revogação por segurança recusa as pendentes, com motivo e evento | `renovacao` |
+| 5 | Login trocado e senha trocada | Vínculo conferido a cada renovação, aviso na gestão e na tela, "revogar todas as minhas" | `ponta-a-ponta`, `gestao` |
+| 6 | Fator que não é autenticador passava sem `aal2` | Qualquer fator verificado exige `aal2`; sem autenticador, recusa explicando | `ponta-a-ponta` |
+| 7 | Prévia vinha do assistente, cortada em 60, e editável | Sai do comando validado, sem corte silencioso, e o cartão não se edita | `ferramentas` |
+| 8 | Limpeza contava da criação | Conta do último uso | `oauth` |
+| 9 | Número malformado virava limite que não limita | Esquema na subida | `unidade` |
+| 10 | `aal2` presumido | O nível é o do login que autorizou | `ferramentas`, `ponta-a-ponta` |
+| 11 | Erro ao conferir permissão | `alcanca` devolve não | `ferramentas` |
+| 12 | Registros e tokens sem teto | Teto global de registros; renovação usada sai em 30 dias e token vencido, na próxima conexão | `seguranca`, `renovacao` |
+| 13 | OpenID e `redirect_uri` | Descoberta do OpenID removida; `redirect_uri` opcional na troca, igual se vier | `oauth`, `seguranca` |
+| 14 | Testes que podiam passar sem provar | Cartão forjado e editado pela API; RLS com linhas dos dois escritórios em todas as tabelas | `ferramentas`, `seguranca` |
+
+- **Achado 7, conferido:** `cartao.atualizar` pede `aprovacao.decidir`, que não tem papel mínimo, e aceita `extras` inteiro. Qualquer conta ativa da equipe podia trocar a prévia do cartão de outra. A trava vale para todos os caminhos de escrita, porque fica no ponto único de gravação.
+- **Achado 14, conferido:** o teste antigo de RLS mandava o escritório no lugar errado do token e recebia lista vazia: passava sem provar nada. A separação em si estava certa.
+- **Os oito processos de setor** rodam a operação para conferir a proposta. O teste compara todas as tabelas antes e depois: só mudam o cartão, o evento, a trilha e o aviso de sincronização, e nada sai pela rede.
+- Seis das travas foram desligadas uma a uma, e em todas os testes delas falharam.
+
 ## Testes
 
-Rodados em 22/12/2026, contra Postgres 16 local com RLS:
-
-| Suíte | Resultado |
-|---|---|
-| MCP aberto (`npm run test:mcp`) | 107 passaram, três rodadas seguidas iguais |
-| API (`npm test`) | 149 passaram, 2 pulados (os da nuvem) |
-| Motor (`npm run test:b2`) | 38 passaram |
-| Integrantes (`npm run test:b3`) | 77 passaram, **1 falha que já existia** |
-| Typecheck, lint, tipos do app e contratos | sem erro |
-
-A falha é `triagem.test.ts`, "horário ligado: fora dele...". O teste espera uma tarefa agendada para 23/11/2026, data que já passou, e a fila a executa na hora. Falha igual em `backend` sem este trabalho, e a coordenação já a corrigiu no PR #60, que entra antes deste.
+Três rodadas completas em andamento depois das correções da revisão; os números entram aqui ao final.
 
 O teste de ponta a ponta usa o cliente oficial (`@modelcontextprotocol/client`) por HTTP: descobre os metadados, autoriza com PKCE, entra com senha e segundo fator (Supabase falso, com o contrato do verdadeiro), consente, lista, lê, propõe e renova. No fim, confere que as tarefas não mudaram e que o cartão nasceu.
 
-**Não testado:** os assistentes de verdade, o Supabase Auth de verdade na tela de consentimento e a API atrás de proxy.
+**Não testado:** os assistentes de verdade (inclusive os retornos), o Supabase Auth de verdade na tela de consentimento e a API atrás de proxy.
