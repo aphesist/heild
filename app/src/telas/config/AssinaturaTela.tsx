@@ -11,6 +11,8 @@ import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { assinatura as inicial, modulosAssinatura, planos } from '@/dados/configuracoes'
 import { cn } from '@/lib/utils'
+import { formatarCnpj } from '@/nucleo/cnpj'
+import { erroDeCnpj } from './cnpj-campo'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Complementos, Pacotes, PlanosIa } from './assinatura-s09'
 import { quebravel } from './quebravel'
@@ -21,7 +23,6 @@ const formasPagamento = [
   { valor: 'pix', rotulo: 'Pix automático' },
   { valor: 'cartao', rotulo: 'Cartão' },
 ]
-const exigeCnpj = (v: string) => (v.replace(/\D/g, '').length === 14 ? null : 'CNPJ com 14 dígitos.')
 const exigeEmail = (v: string) => (/^\S+@\S+\.\S+$/.test(v.trim()) ? null : 'E-mail como financeiro@seudominio.com.br.')
 
 /**
@@ -113,7 +114,7 @@ export function AssinaturaTela() {
               <TituloBloco>Cobrança</TituloBloco>
               <dl className="divide-border/70 flex flex-col divide-y">
                 <Propriedade rotulo="CNPJ da nota">
-                  <ValorEditavel rotulo="CNPJ para a nota fiscal" valor={a.cobranca.cnpj} config={{ tipo: 'texto', validar: exigeCnpj }} className="tabular-nums" onMudar={(v) => mudarCobranca({ cnpj: v.trim() })} />
+                  <ValorEditavel rotulo="CNPJ para a nota fiscal" valor={a.cobranca.cnpj} config={{ tipo: 'texto', validar: (v) => erroDeCnpj(v, a.cobranca.cnpj) }} formatar={formatarCnpj} className="tabular-nums" onMudar={(v) => mudarCobranca({ cnpj: formatarCnpj(v) })} />
                 </Propriedade>
                 <Propriedade rotulo="E-mail financeiro">
                   <ValorEditavel rotulo="E-mail que recebe as faturas" valor={a.cobranca.email} config={{ tipo: 'texto', validar: exigeEmail }} className="break-words" onMudar={(v) => mudarCobranca({ email: v.trim() })}>

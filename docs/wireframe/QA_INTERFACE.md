@@ -203,7 +203,7 @@ Branch `wf-qa-c`. O que entrou da UI-3 no `wireframe` (X-1, X-2, A-2 a A-5, K-1,
 | Item | Situação | O que mudou |
 | --- | --- | --- |
 | A-1 | feito | Pastas: a árvore tem a altura do que lista (rola por dentro quando passa da tela) e a pasta que só tem subpastas mostra os "Últimos nas pastas de dentro", com o caminho de cada arquivo. Abaixo de `lg`, a árvore dá lugar ao seletor "Pasta de" |
-| A-6 | feito | No celular, Configurações é só leitura de verdade: valor sem sublinhado e sem toque, botão e interruptor apagados; o que é só consulta (filtros, "Ver todos", ver arquivos, baixar fatura, ver sessões, simular) e o modo claro/escuro das cores continuam. O teste é o `s09c` |
+| A-6 | feito | No celular, Configurações é só leitura de verdade: valor sem sublinhado e sem toque, botão e interruptor apagados; o que é só consulta (filtros, "Ver todos", ver arquivos, baixar fatura, ver sessões, simular) e o modo claro/escuro das cores continuam. O teste é o `s09d` |
 | Volume | feito | `?cenario=` abre o app real com 0 a 200 itens, nomes e valores extremos, conectores e armazenamento em cada estado. Toda lista longa do grupo tem teto e "Ver todos" |
 | Edição no lugar | feito | Ver [EDICAO_NO_LUGAR.md](EDICAO_NO_LUGAR.md) |
 
@@ -225,4 +225,4 @@ Sobre os números:
 
 - **Lab:** os 45 que sobram são vãos da central de aprovações do Início (trilha WF-QA-A, corrigidos na `wf-qa-a` em `510f628`, ainda fora do `wireframe`). Há mais casos porque entraram as fichas de hora, data com "limpar", cor livre e `Segmentado`.
 - **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script passou a medi-la. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia.
-- **Suíte:** `fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b` e `s09c` passam no modo local.
+- **Suíte:** `fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b` e `s09d` passam no modo local.

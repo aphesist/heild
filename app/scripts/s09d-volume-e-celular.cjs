@@ -1,10 +1,11 @@
 // Teste da onda 2 (WF-QA-C): Arquivos, Configurações e app do cliente com volume
-// (`?cenario=`) e as Configurações no celular (só leitura de verdade).
+// (`?cenario=`), Configurações no celular (só leitura de verdade), CNPJ com letras e a prova de data.
 // Uso: app servido em http://localhost:6100/ e
-//      node scripts/s09c-volume-e-celular.cjs <pasta-das-capturas>
+//      node scripts/s09d-volume-e-celular.cjs <pasta-das-capturas>
 const fs = require('fs')
 const { chromium } = require('playwright')
 const { entrar, entrarApp } = require('./lib/entrar.cjs')
+const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos-config-app.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'
@@ -32,7 +33,7 @@ const { entrar, entrarApp } = require('./lib/entrar.cjs')
   await entrar(p, volume)
   await p.goto(`${volume}#/arquivos/pastas`)
   await espera(p, 4500)
-  await p.screenshot({ path: `${out}/s09c-pastas.png` })
+  await p.screenshot({ path: `${out}/s09d-pastas.png` })
   ok((await p.getByRole('button', { name: /^Ver todos \(/ }).count()) > 0, 'Arquivos com 50 itens: lista com teto e "Ver todos"')
   ok((await sobra(p)) <= 0, 'Arquivos com nomes enormes: sem rolagem lateral')
   for (const rota of ['config/conectores', 'config/armazenamento', 'config/integrantes', 'config/assinatura']) {
@@ -43,7 +44,7 @@ const { entrar, entrarApp } = require('./lib/entrar.cjs')
   await entrarApp(p, volume)
   await p.goto(`${volume}#/app/documentos`)
   await espera(p, 2000)
-  await p.screenshot({ path: `${out}/s09c-app.png` })
+  await p.screenshot({ path: `${out}/s09d-app.png` })
   ok((await sobra(p)) <= 0, 'app do cliente com volume: sem rolagem lateral')
 
   // Clientes-piloto: a lista de Integrantes, editada no próprio valor, é a mesma de CRM › Números.
@@ -61,6 +62,36 @@ const { entrar, entrarApp } = require('./lib/entrar.cjs')
   await espera(d, 1800)
   ok((await d.locator('[data-lista-pilotos] button[aria-pressed="true"]').count()) === marcadas, 'clientes-piloto escolhidos em Integrantes aparecem marcados em CRM › Números')
 
+  // CNPJ alfanumérico: dígito errado é recusado; o certo grava pontuado.
+  await d.goto(`${base}#/config/escritorio`)
+  await espera(d, 1800)
+  const digitarCnpj = async (texto) => {
+    await d.getByRole('button', { name: /^CNPJ:/ }).click()
+    const campo = d.getByRole('textbox', { name: 'CNPJ' })
+    await campo.fill(texto)
+    await campo.press('Enter')
+    await espera(d, 600)
+  }
+  await digitarCnpj('12.ABC.345/01DE-36')
+  ok((await d.getByText('Os dígitos do CNPJ não conferem.').count()) > 0, 'CNPJ com letras e dígito errado é recusado')
+  await d.keyboard.press('Escape')
+  await d.reload()
+  await espera(d, 1800)
+  await digitarCnpj('12abc34501de35')
+  ok((await d.getByRole('button', { name: /^CNPJ: 12\.ABC\.345\/01DE-35/ }).count()) > 0, 'CNPJ alfanumérico é aceito e gravado pontuado')
+
+  // Prova de data: o que aparece não muda com o relógio da máquina.
+  const porRelogio = {}
+  for (const [nome, quando] of Object.entries(relogios)) porRelogio[nome] = await lerRotas(b, base, quando, { entrar, entrarApp })
+  for (const nome of ['adiantado', 'noite']) {
+    const mudou = Object.keys(porRelogio.demonstracao).filter((rota) => {
+      const x = diferencas(porRelogio.demonstracao[rota], porRelogio[nome][rota])
+      if (x.some.length || x.aparece.length) console.log('  ', rota, JSON.stringify(x).slice(0, 300))
+      return x.some.length || x.aparece.length
+    })
+    ok(mudou.length === 0, `relógio ${nome}: ${Object.keys(porRelogio.demonstracao).length} telas iguais às do dia da demonstração`)
+  }
+
   // Celular.
   const c = await nova({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   await entrar(c, base)
@@ -72,7 +103,7 @@ const { entrar, entrarApp } = require('./lib/entrar.cjs')
   const ativa = c.getByRole('tab', { selected: true }).filter({ hasText: 'Assinatura' })
   const caixa = (await ativa.count()) ? await ativa.first().boundingBox() : null
   ok(caixa && caixa.x >= 0 && caixa.x + caixa.width <= 390, 'celular: a aba ativa aparece inteira na faixa')
-  await c.screenshot({ path: `${out}/s09c-celular-assinatura.png` })
+  await c.screenshot({ path: `${out}/s09d-celular-assinatura.png` })
   const valor = c.locator('.valor-editavel').first()
   const estilo = await valor.evaluate((e) => ({ linha: getComputedStyle(e).textDecorationLine, toque: getComputedStyle(e).pointerEvents }))
   ok(estilo.linha === 'none' && estilo.toque === 'none', 'celular: o valor não parece nem é editável')
@@ -97,7 +128,7 @@ const { entrar, entrarApp } = require('./lib/entrar.cjs')
   ok(((await voltar.boundingBox())?.height ?? 99) < 32, 'celular: "Voltar" da faixa de simulação numa linha só')
   await c.goto(`${base}#/config/assinatura`)
   await espera(c, 1800)
-  await c.screenshot({ path: `${out}/s09c-celular-membro.png` })
+  await c.screenshot({ path: `${out}/s09d-celular-membro.png` })
   ok((await c.locator('[data-so-leitura]').count()) === 0, 'celular: sem acesso a Configurações, a tela em que se fica não é travada')
 
   console.log('erros', JSON.stringify([...new Set(erros)].slice(0, 5)))

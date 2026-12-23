@@ -2,12 +2,14 @@ import { ChatCircleDotsIcon, ClockIcon, MicrophoneIcon, PaperclipIcon, PaperPlan
 import { useEffect, useRef, useState } from 'react'
 import { fichas } from '@/ambiente/clientes'
 import { useConversaDe } from '@/ambiente/fluxos'
-import { useLoja } from '@/ambiente/loja'
+import { useLoja, usePersistente } from '@/ambiente/loja'
 import { EstadoVazio } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { P, tipoPeloNome } from '@/dados/arquivos'
 import type { ItemConversa, StatusConversa } from '@/dados/crm'
 import { fiscalDe } from '@/dados/painel'
+import { estaAberto, feriadosIniciais, horariosIniciais, useHorarioEscritorio } from '@/telas/crm/numero-unico/horario'
+import { dataDoMomento, useMomento } from '@/telas/crm/numero-unico/relogio'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { cn } from '@/lib/utils'
@@ -122,8 +124,12 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
   const fio = loja.conversas.find((c) => c.clienteId === ctx.clienteId && c.setor === setor && (c.pessoa.nome === ctx.contato.nome || ctx.ehSocio)) ?? loja.conversas.find((c) => c.clienteId === ctx.clienteId && c.setor === setor)
   const itens = (fio?.itens ?? []).filter((i): i is Msg => i.tipo === 'mensagem' && !i.apagada)
   const st = statusSimples(fio?.status)
-  const hora = new Date().getHours()
-  const foraDoHorario = hora < 8 || hora >= 18
+  // O mesmo expediente e o mesmo relógio do CRM: o dia da demonstração, nunca a hora da máquina.
+  const [horario] = useHorarioEscritorio()
+  const [porSetor] = usePersistente('crm.cfg.atend.horarios', horariosIniciais)
+  const [feriados] = usePersistente('crm.cfg.atend.feriados', feriadosIniciais)
+  const [momento] = useMomento()
+  const foraDoHorario = !estaAberto(horario, dataDoMomento(momento), setor, porSetor, feriados)
   useEffect(() => {
     fim.current?.scrollIntoView({ block: 'end' })
   }, [itens.length])

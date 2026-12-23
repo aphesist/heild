@@ -1,3 +1,4 @@
+import { HOJE_DEMO } from '@/dados/obrigacoes-setor'
 import { banco } from '@/nucleo/banco'
 import { ID_HORIZONTE } from '@/nucleo/semente'
 import type { SetorIntegrante } from '@/theme/tipos'
@@ -57,7 +58,8 @@ export interface UsoCredencial {
   resultado: 'ok' | 'erro'
 }
 
-const hoje = new Date()
+// Validades contam a partir do dia da demonstração, não do relógio da máquina (DECISOES).
+const hoje = new Date(`${HOJE_DEMO}T12:00:00`)
 const data = (dias: number) => {
   const d = new Date(hoje.getTime() + dias * 86_400_000)
   return d.toLocaleDateString('pt-BR')

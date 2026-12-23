@@ -1620,3 +1620,21 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `telas/crm/numero-unico/pilotos.ts` (trilha WF-CRM) ganhou `definir(ids)`; `alternar` passa a usá-lo.
 - **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Telas do grupo seguem o relógio da demonstração
+
+- **Decisão:** validades do cofre, auditoria mensal, ano da fila de atenção e, no app do cliente, "fora do horário", modo de silêncio e a antecedência da reunião comparam com o dia da demonstração, nunca com o relógio da máquina. "Fora do horário" na conversa do app passa a valer o mesmo expediente e o mesmo "Testar" do CRM (antes, 8h às 18h da máquina). Carimbo de registro novo continua com a hora real.
+- **Por quê:** a demonstração tem de mostrar a mesma coisa em qualquer dia e hora. `scripts/lib/prova-de-data-arquivos-config-app.cjs` compara 27 telas com o relógio adiantado.
+- **Telas e ações:** Arquivos, Configurações › Conectores, app do cliente (Conversa, Avisos, Agenda).
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum (o app só lê o relógio e o horário do CRM).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · CNPJ pela regra do núcleo, e código do agente com 1 hora
+
+- **Decisão:** os campos de CNPJ (Escritório, Assinatura, subinquilino, implantação) aceitam letras e conferem os dígitos de quem digita; o que já está gravado passa como está, porque a demonstração usa CNPJ fictício. O envio ao cliente compara com `mesmoCnpj`. O código de pareamento do agente local vale 1 hora, uma vez só. Os textos que mandavam ir a "Usuários" falam em "Equipe".
+- **Por quê:** CNPJ alfanumérico em vigor desde julho de 2026; o prazo é o de `docs/planos/apis/ARMAZENAMENTO.md`; a aba muda de nome na WF-EQUIPE.
+- **Telas e ações:** Configurações, implantação, enviar documento ao cliente.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.

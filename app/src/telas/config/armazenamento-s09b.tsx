@@ -235,7 +235,7 @@ export function ParearAgente({ onPareado }: { onPareado: (a: { dispositivo: stri
         </li>
         <li className="flex flex-wrap items-center gap-2">
           <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">2</span>
-          Na instalação, digite o código de pareamento (vale 15 minutos, uma vez só):
+          Na instalação, digite o código de pareamento (vale 1 hora, uma vez só):
           <code className="bg-raised shadow-contorno rounded-md px-3 py-1 font-mono text-base tracking-widest" aria-label="Código de pareamento">
             {codigo}
           </code>

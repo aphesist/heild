@@ -14,7 +14,9 @@ import { definirEstadoConector, useEstadoConector } from '@/dados/conectores'
 import { CHAVE_IMPLANTACAO, estadoImplantacaoInicial, modelosPapel, passosImplantacao, previaImportacao, type EstadoImplantacao, type IdPasso } from '@/dados/implantacao'
 import { CHAVE_RAIOX, estadoRaioXInicial, type EstadoRaioX } from '@/dados/raiox'
 import { cn } from '@/lib/utils'
+import { formatarCnpj } from '@/nucleo/cnpj'
 import { registrar, repos } from '@/nucleo/repositorios'
+import { erroDeCnpj } from '../config/cnpj-campo'
 import { esperarDemonstracao } from '../config/comum-s09'
 import { MolduraTelaCheia, useTelasCheias } from '../config/telas-cheias'
 import { useMarcaBranca } from '../config/marca-branca'
@@ -117,13 +119,14 @@ export function ImplantacaoTela({ onFechar }: { onFechar: () => void }) {
 function PassoDados({ onFeito }: { onFeito: () => void }) {
   const [esc, setEsc] = useEscritorioCfg()
   const [d, setD] = useState({ razao: esc.razaoSocial, cnpj: esc.cnpj, crc: esc.crc, fuso: esc.fuso })
-  const cnpjOk = d.cnpj.replace(/\D/g, '').length === 14
+  const erroCnpj = erroDeCnpj(d.cnpj, esc.cnpj)
+  const cnpjOk = !erroCnpj
   return (
     <>
       <p className="text-sm">O Assistente já preencheu o que achou no cartão CNPJ. Confira e confirme.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Campo rotulo="Razão social">{(id) => <CampoTexto id={id} valor={d.razao} onMudar={(v) => setD({ ...d, razao: v })} />}</Campo>
-        <Campo rotulo="CNPJ" erro={!cnpjOk ? 'CNPJ com 14 números.' : undefined}>
+        <Campo rotulo="CNPJ" erro={erroCnpj ?? undefined}>
           {(id) => <CampoTexto id={id} valor={d.cnpj} onMudar={(v) => setD({ ...d, cnpj: v })} mono />}
         </Campo>
         <Campo rotulo="CRC">{(id) => <CampoTexto id={id} valor={d.crc} onMudar={(v) => setD({ ...d, crc: v })} />}</Campo>
@@ -142,7 +145,7 @@ function PassoDados({ onFeito }: { onFeito: () => void }) {
         className="w-fit rounded-full"
         disabled={!cnpjOk || !d.razao.trim()}
         onClick={() => {
-          setEsc({ ...esc, razaoSocial: d.razao.trim(), cnpj: d.cnpj, crc: d.crc, fuso: d.fuso })
+          setEsc({ ...esc, razaoSocial: d.razao.trim(), cnpj: formatarCnpj(d.cnpj), crc: d.crc, fuso: d.fuso })
           onFeito()
         }}
       >

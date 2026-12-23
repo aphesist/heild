@@ -7,6 +7,7 @@ import { Caixa, TituloBloco } from '@/components/compostos/blocos'
 import { ListaComTeto, usePode } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { pastaDoCliente, type Documento } from '@/dados/arquivos'
+import { HOJE_DEMO } from '@/dados/obrigacoes-setor'
 import { registrar } from '@/nucleo/repositorios'
 import { Ficha } from '../config/comum-s09'
 
@@ -139,6 +140,6 @@ const meses = /^(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)/i
 export function avisarPastaForaDoPadrao(loja: ReturnType<typeof useLoja>, caminho: string[], quem: string) {
   const fora = caminho.find((p) => (meses.test(p) || /^\d{1,2}[.\-/]\d{2,4}$/.test(p)) && !/^\d{4}-\d{2}$/.test(p))
   if (!fora) return
-  const ano = caminho.find((p) => /^\d{4}$/.test(p)) ?? String(new Date().getFullYear())
+  const ano = caminho.find((p) => /^\d{4}$/.test(p)) ?? HOJE_DEMO.slice(0, 4)
   loja.toast(`${quem.split(' ')[0]}, a pasta “${fora}” está fora do padrão: o mês vai como ${ano}-MM (ex.: ${ano}-10). Eu entendo pelo dicionário, mas os próximos arquivos vão para a pasta padrão.`, undefined, undefined, { tipo: 'integrante', setor: 'fiscal', estado: 'precisa_de_voce' })
 }

@@ -37,7 +37,7 @@ Rodam com `URL_APP` (padrão `http://localhost:6300/`) e saem com código de err
 | `padrao-visual`, `vaos` | removidos | só prints, ou dependiam do Storybook; o detector mede os vãos |
 | `inspecionar_fontes.py` | mantido | utilitário de fonte, não é teste |
 
-Testes novos: `s09c-volume-e-celular.cjs` (15 verificações) e `lib/teste.cjs`.
+Testes novos: `s09d-volume-e-celular.cjs` (19 verificações), `lib/teste.cjs` e `lib/prova-de-data-arquivos-config-app.cjs`.
 
 ## Contagens do QA
 
@@ -55,7 +55,7 @@ Sobre os números:
 
 - **Lab:** os 45 que sobram são vãos da central de aprovações do Início (trilha WF-QA-A, corrigidos na `wf-qa-a` em `510f628`, ainda fora do `wireframe`). Há mais casos porque entraram as fichas de hora, data com "limpar", cor livre e `Segmentado`.
 - **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script passou a medi-la. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia.
-- **Suíte:** `fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b` e `s09c` passam no modo local.
+- **Suíte:** `fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b` e `s09d` passam no modo local.
 
 ## Arquivos compartilhados que mudaram
 
@@ -81,10 +81,18 @@ Sobre os números:
 | `wf-qa-b` | `scripts/qa-interface.cjs`, `scripts/ui-lab-qa.cjs` |
 | `wf-equipe-contas` | `lab/UiLab.tsx`, `cenario.ts`, `config/EscritorioTela.tsx` (a minha parte é o `DuasPilhas` nos três pares de cards), `DECISOES.md` |
 
+## Segunda rodada (pedidos da coordenação)
+
+- **Prova de data:** as telas do grupo seguem o relógio da demonstração; 27 telas iguais com a máquina em 15/06/2027, de manhã e à noite. A lista de rotas está em `app/scripts/lib/prova-de-data-arquivos-config-app.cjs` e a prova roda no `s09d`.
+- **CNPJ alfanumérico:** regra do núcleo em todos os campos do grupo (`telas/config/cnpj-campo.ts`).
+- **Agente local:** código de pareamento vale 1 hora.
+- **Texto:** "Usuários" virou "Equipe" onde o texto mandava ir até lá.
+- **Depois de #71 e #70:** juntar o `wireframe`, trocar `?cenario=` pelo mecanismo comum (`MODULOS` e `cen:<nome>`) e fechar os achados da régua nova.
+
 ## O que falta
 
-- **Kit (pedir a quem cuida dele):** o `ValorEditavel` devia comparar listas pelo conteúdo; hoje qualquer chamada com lista montada na hora repete o laço. Não mudei o componente sem combinar.
-- **Usuários no celular (WF-EQUIPE):** "Mostrar desativados" e "O que vê" são só consulta e estão travados, agora aparecendo apagados. Basta pôr `data-leitura-livre` nos dois.
+- **Kit (repassado à WF-QA-A):** o `ValorEditavel` devia comparar listas pelo conteúdo; hoje qualquer chamada com lista montada na hora repete o laço. Ele também ignora o valor que muda enquanto grava: quem normaliza o texto (CNPJ) precisa passar `formatar`.
+- **Equipe no celular (repassado à WF-EQUIPE):** "Mostrar desativados" e "O que vê" são só consulta e estão travados, agora aparecendo apagados. Basta pôr `data-leitura-livre` nos dois.
 - **Casca:** quando o acesso é negado, a tela fica onde estava mas o endereço continua apontando para a tela negada.
 - **Desempenho da casca:** com 200 itens, o app segue redesenhando avisos e integrantes a cada evento simulado. Não trava como antes, mas pesa.
 - **Pergunta ao dono:** "Travar estas regras" (time padrão) nunca era gravado. Recomendação: só recriar junto com as instruções pessoais sobre o integrante.
@@ -94,6 +102,6 @@ Sobre os números:
 ```bash
 cd app
 npm run build && npx vite preview --port 6100
-node scripts/s09c-volume-e-celular.cjs /tmp/s09c
+node scripts/s09d-volume-e-celular.cjs /tmp/s09d
 # Volume na mão: http://localhost:6100/?cenario=i50.tl.ve#/arquivos/pastas
 ```

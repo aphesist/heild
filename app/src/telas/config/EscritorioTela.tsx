@@ -10,7 +10,9 @@ import { Campo, CampoTexto, GavetaFormulario, Interruptor } from '@/components/u
 import { subinquilinos as subIniciais, type SetorCfg } from '@/dados/configuracoes'
 import { useEscritorioCfg, useSetoresCfg, type EscritorioCfg } from '@/ambiente/configuracoes'
 import { useContas } from '@/ambiente/loja'
+import { formatarCnpj, normalizarCnpj } from '@/nucleo/cnpj'
 import { cn } from '@/lib/utils'
+import { erroDeCnpj } from './cnpj-campo'
 import { CalendarioEscritorio, FaixaImplantacao, SetoresNaoAtendidos } from './escritorio-s09'
 import { DuasPilhas } from '@/components/kit/duas-pilhas'
 
@@ -19,7 +21,6 @@ const usePessoas = () => useContas().filter((u) => u.situacao === 'ativo').map((
 
 const fusos = ['America/Sao_Paulo', 'America/Manaus', 'America/Cuiaba', 'America/Recife', 'America/Noronha'].map((f) => ({ valor: f, rotulo: f.replace('America/', '').replace('_', ' ') }))
 const exigeTexto = (v: string) => (v.trim() ? null : 'Não pode ficar vazio.')
-const exigeCnpj = (v: string) => (v.replace(/\D/g, '').length === 14 ? null : 'CNPJ com 14 dígitos.')
 
 /** Cabeçalho comum das abas de Configurações. */
 export function CabecalhoConfig({ titulo, sub, acao }: { titulo: string; sub: string; acao?: React.ReactNode }) {
@@ -74,7 +75,7 @@ export function EscritorioTela() {
                   <ValorEditavel rotulo="Nome fantasia" valor={e.nomeFantasia} config={{ tipo: 'texto' }} onMudar={(v) => mudarE({ nomeFantasia: v.trim() })} />
                 </Propriedade>
                 <Propriedade rotulo="CNPJ">
-                  <ValorEditavel rotulo="CNPJ" valor={e.cnpj} config={{ tipo: 'texto', validar: exigeCnpj }} className="tabular-nums" onMudar={(v) => mudarE({ cnpj: v.trim() })} />
+                  <ValorEditavel rotulo="CNPJ" valor={e.cnpj} config={{ tipo: 'texto', validar: (v) => erroDeCnpj(v, e.cnpj) }} formatar={formatarCnpj} className="tabular-nums" onMudar={(v) => mudarE({ cnpj: formatarCnpj(v) })} />
                 </Propriedade>
                 <Propriedade rotulo="CRC">
                   <ValorEditavel rotulo="CRC" valor={e.crc} vazio="opcional" config={{ tipo: 'texto' }} onMudar={(v) => mudarE({ crc: v.trim() })} />
@@ -269,7 +270,7 @@ export function EscritorioTela() {
               vendo tudo dos seus setores.
             </span>
           </p>
-          <p className="text-muted-foreground text-sm">Monte as carteiras em Usuários e setores, em cada pessoa. Conversas de lead e de número desconhecido continuam visíveis para quem atende o setor.</p>
+          <p className="text-muted-foreground text-sm">Monte as carteiras em Equipe, em cada pessoa. Conversas de lead e de número desconhecido continuam visíveis para quem atende o setor.</p>
         </GavetaFormulario>
       )}
       {modal === 'sub' && (
@@ -290,7 +291,8 @@ function NovoSubinquilino({ onFechar, onCriar }: { onFechar: () => void; onCriar
   const [cnpj, setCnpj] = useState('')
   const [admin, setAdmin] = useState('')
   const [visivel, setVisivel] = useState(true)
-  const ok = nome.trim() && cnpj.replace(/\D/g, '').length === 14 && /@/.test(admin)
+  const erroCnpj = erroDeCnpj(cnpj)
+  const ok = nome.trim() && !erroCnpj && /@/.test(admin)
   return (
     <GavetaFormulario
       aberta
@@ -303,7 +305,7 @@ function NovoSubinquilino({ onFechar, onCriar }: { onFechar: () => void; onCriar
         onCriar({
           id: `b${Date.now()}`,
           nome,
-          cnpj,
+          cnpj: formatarCnpj(cnpj),
           visivelParaMae: visivel,
           situacao: 'ativo',
           clientes: 0,
@@ -311,7 +313,8 @@ function NovoSubinquilino({ onFechar, onCriar }: { onFechar: () => void; onCriar
       }
     >
       <Campo rotulo="Razão social">{(id) => <CampoTexto id={id} valor={nome} onMudar={setNome} />}</Campo>
-      <Campo rotulo="CNPJ">{(id) => <CampoTexto id={id} valor={cnpj} onMudar={setCnpj} />}</Campo>
+      {/* O aviso só aparece com o CNPJ inteiro: antes disso a pessoa ainda está digitando. */}
+      <Campo rotulo="CNPJ" erro={normalizarCnpj(cnpj) ? (erroCnpj ?? undefined) : undefined}>{(id) => <CampoTexto id={id} valor={cnpj} onMudar={setCnpj} />}</Campo>
       <Campo rotulo="E-mail do administrador do subinquilino">{(id) => <CampoTexto id={id} tipo="email" valor={admin} onMudar={setAdmin} />}</Campo>
       <Interruptor ligado={visivel} onMudar={setVisivel} rotulo="Visível para o escritório-mãe" detalhe="Desligado, você não vê clientes nem dados dele; só a assinatura." />
     </GavetaFormulario>

@@ -53,7 +53,7 @@ const nuncaLiberavel = ['Margem por cliente e do BPO', 'Custo-hora e salários',
 /**
  * Configurações › Permissões (S09-T05; 01, 3; 03, 9): a matriz usuário ×
  * aba × nível calculada agora pela mesma função que decide cada ação, para
- * conferir e explicar. Só leitura; mudar é em Usuários.
+ * conferir e explicar. Só leitura; mudar é em Equipe.
  */
 export function PermissoesTela() {
   const contas = useContas().filter((u) => u.situacao === 'ativo')
@@ -98,7 +98,7 @@ export function PermissoesTela() {
   return (
     <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
       <div className="pagina flex flex-col gap-4 pt-1">
-        <CabecalhoConfig titulo="Permissões" sub="Calculado agora, pela mesma regra que decide cada ação. Para mudar, edite a pessoa em Usuários." />
+        <CabecalhoConfig titulo="Permissões" sub="Calculado agora, pela mesma regra que decide cada ação. Para mudar, edite a pessoa em Equipe." />
         {/* A-3: o que nunca se libera vem antes da matriz, em faixa: é a regra que vale para todas as células. */}
         <Caixa>
           <TituloBloco descricao="Nem exceção por tela libera para quem não é Administrador (09, 10.6).">Nunca liberável</TituloBloco>

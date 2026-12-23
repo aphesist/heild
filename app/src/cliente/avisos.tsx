@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { EstadoVazio } from '@/components/kit'
 import { Button } from '@/components/ui/button'
+import { lerMomento } from '@/telas/crm/numero-unico/relogio'
 import { useTema } from '@/theme/ThemeProvider'
 import type { ItemConversa } from '@/dados/crm'
 import { cn } from '@/lib/utils'
@@ -61,7 +62,7 @@ export function useNaoLidos(ctx: Ctx) {
   return useCentral(ctx).filter((a) => !a.lido && !a.silenciado).length
 }
 
-const emSilencio = (de: string, ate: string, agora = new Date()) => {
+const emSilencio = (de: string, ate: string, agora = lerMomento()) => {
   const m = agora.getHours() * 60 + agora.getMinutes()
   const [a, b] = [de, ate].map((h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5)))
   return a > b ? m >= a || m < b : m >= a && m < b
