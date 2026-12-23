@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { carregarPerfil } from '../src/auth/sessao.ts'
 import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
 import { config } from '../src/config.ts'
-import { cancelarCartao } from '../src/executor/cartao.ts'
+import { cancelarCartao, naDecisaoDoCartao } from '../src/executor/cartao.ts'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -263,5 +263,15 @@ describe('aviso', () => {
     expect((await linhas(dono, [], [{ tabela: 'notificacao', id: SEGURANCA }])).corpo.codigo).toBe('NEGADO')
     expect((await linhas(dono, [], [{ tabela: 'notificacao', id: DELA }])).status).toBe(200)
     expect(await linhaDe('notificacao', DELA)).toBeUndefined()
+  })
+})
+
+describe('a marca da decisão', () => {
+  it('volta ao que era também quando a escrita falha', async () => {
+    const [marca] = await banco().begin(async (tx) => {
+      await naDecisaoDoCartao(tx as never, () => Promise.reject(new Error('caiu no meio'))).catch(() => {})
+      return tx`select coalesce(current_setting('heild.cartao', true), '') as agora`
+    })
+    expect(marca!.agora).toBe('')
   })
 })

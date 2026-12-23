@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { ferramentasTipadas, TABELAS_DO_SERVIDOR } from '@heild/dominio'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -32,6 +33,7 @@ describe('a pessoa do cliente', () => {
     for (const r of [
       await ferramenta(app, c1, 'tarefa.atualizar', { tarefa_id: 'tb1', campos: { titulo: 'Do c1' } }),
       await ferramenta(app, c1, 'tarefa.criar', { cliente_id: 'c2', setor_id: 'fiscal', atividade_id: 'FIS-001', titulo: 'No c2' }),
+      await op(c1, 'tarefas.mudarStatus', 'tb1', 'concluida'),
       await linhas(c1, [{ tabela: 'tarefa', linha: { id: 'tb1', titulo: 'Do c1' } }]),
     ]) {
       expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'NEGADO'])
@@ -40,7 +42,40 @@ describe('a pessoa do cliente', () => {
     expect(await linhaDe('tarefa', 'tb1')).toEqual(antes)
   })
 
-  it('não escreve na conversa de outro cliente nem liga a ela um registro seu', async () => {
+  it('não muda nem conclui o trabalho interno sobre a empresa dela, e só conclui o que esperam dela', async () => {
+    const interna = await linhaDe('tarefa', 't24') // Apurar ISS, do c1
+    expect(interna.cliente_id).toBe('c1')
+    for (const r of [
+      await ferramenta(app, c1, 'tarefa.atualizar', { tarefa_id: 't24', campos: { titulo: 'Trocado', prazo_legal: '2027-01-01' } }),
+      await ferramenta(app, c1, 'tarefa.concluir', { tarefa_id: 't24' }),
+      await op(c1, 'tarefas.mudarStatus', 't24', 'concluida'),
+      await linhas(c1, [{ tabela: 'tarefa', linha: { id: 't24', titulo: 'Trocado' } }]),
+      await ferramenta(app, c1, 'tarefa.concluir', { tarefa_id: 't10' }), // pedido dele, nas mãos do escritório
+    ])
+      expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'NEGADO'])
+    expect((await ferramenta(app, c1, 'tarefa.iniciar', { tarefa_id: 't24' })).corpo.codigo).toBe('FORA_DO_APP_CLIENTE')
+    expect(await linhaDe('tarefa', 't24')).toEqual(interna)
+    expect((await linhaDe('tarefa', 't10')).status).toBe('em_andamento')
+    const r = await ferramenta(app, c1, 'tarefa.concluir', { tarefa_id: 't17' }) // aguardando o cliente
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+  })
+
+  it('não liga uma tarefa à de outro cliente, não grava registro sem empresa, e `validar_apenas` já avisa', async () => {
+    const nova = { id: 'tk-teste-filha', cliente_id: 'c1', setor_id: 'fiscal', atividade_id: 'FIS-001', titulo: 'Filha', origem: 'pedido_cliente', status: 'a_fazer', tarefa_pai_id: 'tb1' }
+    const semEmpresa = { ...nova, id: 'tk-teste-orfa', cliente_id: null, tarefa_pai_id: null }
+    for (const linha of [nova, semEmpresa]) {
+      const r = await linhas(c1, [{ tabela: 'tarefa', linha }])
+      expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'NEGADO'])
+      expect(await linhaDe('tarefa', linha.id)).toBeUndefined()
+      const v = await operacao(app, c1, { tipo: 'linhas', gravar: [{ tabela: 'tarefa', linha }], remover: [] }, { validar_apenas: true })
+      expect(v.corpo).toMatchObject({ resultado: 'validado', erros: [{ codigo: 'NEGADO' }] })
+    }
+    await banco()`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, pode_aprovar, status, extras) values (${ESC}, 'ca-validar', 'tarefa.concluir', 'Validar', 'integrante', ${['u1']}, 'pendente', '{"setor":"dp"}')`
+    const cartao = await operacao(app, adm, { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha: { id: 'ca-validar', pode_aprovar: ['u1', 'u7'] } }], remover: [] }, { validar_apenas: true })
+    expect(cartao.corpo).toMatchObject({ resultado: 'validado', erros: [{ codigo: 'IMUTAVEL' }] })
+  })
+
+  it('não escreve, por operação, na conversa de outro cliente nem liga a ela um registro seu', async () => {
     const [dela] = await banco()`select id from conversa where escritorio_id = ${ESC} and cliente_id = 'c2' limit 1`
     const [minha] = await banco()`select id from conversa where escritorio_id = ${ESC} and cliente_id = 'c1' limit 1`
     const msg = (id: string, conversa_id: string) => op(c1, 'mensagens.criar', { id, conversa_id, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi' })
@@ -89,6 +124,28 @@ describe('o cartão na sincronização', () => {
     expect(lista).not.toContain('ca-ver-dp')
   })
 
+  it('o que aconteceu com o cartão só chega a quem lê o cartão', async () => {
+    const segredo = 'Demitir Fulano, rescisão R$ 16.762'
+    const cartao = (id: string, extras: object) =>
+      ferramenta(app, ana, 'cartao.criar', { id, ferramenta: 'dp.rescisao.calcular', argumentos: { valor: '16762' }, resumo_humano: segredo, pedido_por_tipo: 'integrante', pedido_por_id: 'i-dp', pode_aprovar: ['u3'], status: 'pendente', extras })
+    for (const [id, extras] of [['ca-ev-dp', { setor: 'dp', cliente_id: 'c1' }], ['ca-ev-solto', {}]] as const) {
+      const criado = await cartao(id, extras)
+      expect(criado.status, JSON.stringify(criado.corpo)).toBe(200)
+      const r = await ferramenta(app, ana, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' })
+      expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    }
+    const eventos = await banco()`select ferramenta, setor_id, cliente_id from evento where escritorio_id = ${ESC} and resultado_ref = 'ca-ev-dp'`
+    expect(eventos).toHaveLength(2)
+    for (const e of eventos) expect(e).toMatchObject({ ferramenta: 'dp.rescisao.calcular', setor_id: 'dp', cliente_id: 'c1' })
+    const ve = async (t: string) => {
+      const lista = await ferramenta(app, t, 'evento.listar', { limite: 100, visao: 'tela' })
+      expect(lista.status, JSON.stringify(lista.corpo)).toBe(200)
+      return (lista.corpo.dados.linhas as Record<string, unknown>[]).filter((e) => String(e.texto).includes(segredo)).map((e) => String(e.resultado_ref))
+    }
+    expect(await ve(rafael)).toEqual([])
+    for (const t of [ana, adm]) expect([...new Set(await ve(t))].sort()).toEqual(['ca-ev-dp', 'ca-ev-solto'])
+  })
+
   it('a resposta guardada da decisão nunca sai do servidor', async () => {
     const pedido = await operacao(app, adm, { tipo: 'operacao', operacao: 'mensagens.criar', argumentos: [{ conversa_id: 'cv2', direcao: 'saida', canal: 'whatsapp', autor_tipo: 'integrante', corpo: 'Resposta que não sai.' }] }, { integrante: 'i-atendimento' })
     expect(pedido.status, JSON.stringify(pedido.corpo)).toBe(202)
@@ -111,7 +168,16 @@ describe('a tabela interna do servidor', () => {
     const saude = async (t: string) => ferramenta(app, t, 'agente.saude', {})
     expect((await saude(adm)).corpo.dados.linhas.map((l: { id: string }) => l.id)).toContain('da-teste')
     for (const t of [rafael, c1]) expect((await saude(t)).status).toBe(403)
-    expect(await recebe(adm, 'dispositivo_agente')).toBeUndefined()
+    // Nenhuma das internas sai pela sincronização, pela porta genérica nem por outra ferramenta de leitura.
+    const r = await app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${adm}` } })
+    expect(Object.keys(r.json().tabelas).filter((t) => t in TABELAS_DO_SERVIDOR)).toEqual([])
+    for (const tabela of Object.keys(TABELAS_DO_SERVIDOR)) {
+      const w = await linhas(adm, [{ tabela, linha: { id: 'x-teste' } }])
+      expect(w.status, `${tabela}: ${JSON.stringify(w.corpo)}`).toBeGreaterThanOrEqual(400)
+      expect(w.status, tabela).toBeLessThan(500)
+    }
+    const leem = ferramentasTipadas.filter((f) => f.tipo === 'leitura' && (f as { tabela?: string }).tabela === 'dispositivo_agente').map((f) => f.nome)
+    expect(leem).toEqual(['agente.saude'])
   })
 })
 
@@ -127,6 +193,15 @@ describe('a conversa com os integrantes', () => {
     const r = await linhas(rafael, [{ tabela: 'mensagem_integrante', linha: { id: 'mi-teste-ana', corpo: 'Trocada', extras: { dono_id: 'u7' } } }])
     expect([r.status, r.corpo.codigo]).toEqual([422, 'NAO_ENCONTRADO'])
     expect(await linhaDe('mensagem_integrante', 'mi-teste-ana')).toMatchObject({ corpo: 'Particular', extras: { dono_id: 'u3' } })
+  })
+
+  it('a mensagem não muda de conversa: trocar a chave não abre a de ninguém', async () => {
+    const r = await linhas(rafael, [{ tabela: 'mensagem_integrante', linha: { id: 'mi-teste-ana', sessao_chave: 'time:i-geral' } }])
+    expect([r.status, r.corpo.codigo]).toEqual([422, 'NAO_ENCONTRADO'])
+    expect(JSON.stringify(r.corpo)).not.toContain('Particular')
+    const dona = await linhas(ana, [{ tabela: 'mensagem_integrante', linha: { id: 'mi-teste-ana', sessao_chave: 'time:i-geral' } }])
+    expect([dona.status, dona.corpo.codigo]).toEqual([422, 'IMUTAVEL'])
+    expect(await linhaDe('mensagem_integrante', 'mi-teste-ana')).toMatchObject({ corpo: 'Particular', sessao_chave: 'assistente:conversa-1' })
   })
 
   it('a cópia que a tela guarda da conversa também é só da pessoa', async () => {

@@ -179,4 +179,15 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   agente_arquivo: 'agente: índice dos arquivos do servidor do escritório',
   agente_comando: 'agente: fila de comandos',
   agente_nonce: 'agente: números já usados',
+  // Fora do esquema `public`, que é o único que o executor enxerga: declaradas com o esquema na frente
+  'heild_interno.migracao': 'controle das migrações aplicadas',
+  // Fontes públicas (BE-E8): dado aberto, sem escritório; lido pelas ferramentas de `@heild/conectores-abertos`
+  'fontes.cache': 'fontes: resposta guardada de consulta pública',
+  'fontes.cnpj_versao': 'fontes: versão da base do CNPJ em uso',
+  'fontes.cnpj_carga': 'fontes: carga da base do CNPJ',
+  'fontes.cnpj_empresa': 'fontes: base pública do CNPJ',
+  'fontes.cnpj_estabelecimento': 'fontes: base pública do CNPJ',
+  'fontes.cnpj_simples': 'fontes: base pública do CNPJ',
+  'fontes.cnpj_socio': 'fontes: base pública do CNPJ',
+  'fontes.cnpj_dicionario': 'fontes: base pública do CNPJ',
 }

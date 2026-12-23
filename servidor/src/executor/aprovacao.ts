@@ -92,6 +92,8 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   const a = c.argumentos as unknown as ArgumentosDoCartao
   if (hashDoComando(a.rotulo, a.comando) !== c.argumentos_hash) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O comando guardado no cartão não confere com o hash: não executo.' })
 
+  // Entre pessoas a ação guardada ainda não executa daqui: falta dizer em nome de quem (BE-SYNC.md, seção 6).
+  if (c.pedido_por_tipo !== 'integrante') throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: `Este cartão foi pedido ${c.pedido_por_tipo === 'usuario' ? 'por uma pessoa' : 'pelo sistema'}: a decisão daqui só executa o que um integrante pediu.` })
   // Quem pediu: o integrante, com o dono de agora (as permissões são conferidas de novo ao executar).
   const dono = c.usuario_dono_id ? await carregarPerfil(tx, String(c.usuario_dono_id)) : null
   const ctxIntegrante = c.pedido_por_tipo === 'integrante' && c.pedido_por_id && dono ? await contextoDoIntegrante(tx, String(c.pedido_por_id), dono) : null

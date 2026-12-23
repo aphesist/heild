@@ -120,6 +120,12 @@ describe('B1 ↔ B2 pela API', () => {
     expect(cartao!.pode_aprovar).toEqual(['u2'])
     expect(orgao.envios).toBe(0)
 
+    // O cartão diz de que setor é: quem não tem o Contábil não o lê, nem com o cliente à vista.
+    expect(cartao!.extras).toMatchObject({ setor: 'contabil', cliente_id: CLIENTE })
+    const le = async (t: string) => (await app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${t}` } })).json().tabelas.cartao_aprovacao.some((c: { id: string }) => c.id === cartao!.id)
+    expect(await le(joao)).toBe(true)
+    for (const u of ['u3', 'u7', 'u8']) expect(await le(await entrar(app, { escritorio_id: ESC, usuario_id: u })), u).toBe(false)
+
     // O integrante (agindo pelo João) não decide; só a pessoa.
     const pelo_integrante = await ferramenta(app, joao, 'aprovacao.decidir', { cartao_id: cartao!.id, decisao: 'aprovado' }, { integrante: 'i-contabil' })
     expect(pelo_integrante.status).toBe(403)

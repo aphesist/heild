@@ -1,6 +1,6 @@
 import { banco, bancoAtual } from '../banco'
 import { instalarCapturaApi } from '../banco/api'
-import type { Banco } from '../banco/banco'
+import type { Banco, Transacao } from '../banco/banco'
 import type { CartaoAprovacao, Id, MensagemInterna, NomeTabela, Notificacao, StatusTarefa, Tabelas, Tarefa } from '../modelo/entidades'
 import { ErroPermissao, ErroRegra } from '../permissoes/autorizar'
 import { alvoDoCartao, motivoParaNaoDecidir } from '../permissoes/decisao'
@@ -101,6 +101,10 @@ export class RepositorioMensagensInternas extends Repositorio<'mensagem_interna'
 /* ---------- Cartão de aprovação: decisão humana, sempre com autor e data ---------- */
 
 export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
+  /** O evento leva a ferramenta, o setor e o cliente do cartão: quem lê o que aconteceu com ele é quem lê o assunto. */
+  protected override evento(tx: Transacao, ctx: Contexto, acao: string, ferramenta: string, linha: CartaoAprovacao, texto: string, argumentos?: Record<string, unknown>) {
+    registrarEvento(tx, ctx, { nome: `cartao_aprovacao.${acao}`, ferramenta: linha.ferramenta || ferramenta, resultado_ref: linha.id, texto, argumentos_resumo: argumentos, ...alvoDoCartao(linha) })
+  }
   decidir(id: Id, status: 'aprovado' | 'recusado' | 'editado_e_aprovado', op: OpcoesEscrita & { comentario?: string; argumentos_editados?: Record<string, unknown>; criarSeFaltar?: Partial<CartaoAprovacao> } = {}): CartaoAprovacao {
     const ctx = op.ctx ?? contextoAtual()
     if (ctx.ator.tipo === 'integrante' || ctx.ator.tipo === 'sistema') throw new ErroRegra('Aprovar é decisão de uma pessoa: o integrante prepara, quem decide é você.')

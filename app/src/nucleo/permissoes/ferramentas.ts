@@ -51,7 +51,7 @@ export const ferramentas: Ferramenta[] = [
   f('tarefa.listar', 'painel', 'ler', 'alvo'),
   f('tarefa.criar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true }),
   f('tarefa.atualizar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true }),
-  f('tarefa.iniciar', 'painel', 'executar', 'alvo', { exposta_ao_cliente: true }),
+  f('tarefa.iniciar', 'painel', 'executar', 'alvo'),
   f('tarefa.aguardar_cliente', 'painel', 'executar', 'alvo'),
   f('tarefa.aguardar_terceiro', 'painel', 'executar', 'alvo'),
   f('tarefa.enviar_revisao', 'painel', 'executar', 'alvo'),

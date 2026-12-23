@@ -1,4 +1,4 @@
-import { alvoDaLinha, canonizar, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
+import { alvoDaLinha, canonizar, motivoParaNaoDecidir, podeLerLinha, REGRAS_DE_LEITURA, type CartaoADecidir, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
 import type { Tx } from '../banco/pg.ts'
 import type { BancoServidor } from './banco-servidor.ts'
 import { ErroApi } from './erro.ts'
@@ -7,7 +7,8 @@ import { ErroApi } from './erro.ts'
  * A pessoa do cliente só mexe no que é do cliente dela (BE-SYNC). A autorização confere o alvo que o
  * repositório declara; aqui o servidor confere cada linha que a operação ia gravar, como estava e como
  * fica, inclusive as que ela mexe por dentro, e o registro a que a linha se liga (a conversa da mensagem,
- * o lote da conta). Vale para qualquer porta e operação, antes de gravar a primeira linha.
+ * o lote da conta). O trabalho interno sobre a empresa dela, que ela não lê, ela também não muda. Vale para
+ * qualquer porta e operação, antes de gravar a primeira linha.
  */
 
 type Linha = Registro & Record<string, unknown>
@@ -17,6 +18,7 @@ const LIGACOES: Record<string, string | Partial<Record<string, string>>> = {
   conversa_id: 'conversa',
   conversa_anterior_id: 'conversa',
   tarefa_id: 'tarefa',
+  tarefa_pai_id: 'tarefa',
   documento_id: { registro_entrega: 'documento', bpo_entrega: 'documento' },
   cobranca_id: 'cobranca',
   contrato_id: 'contrato_honorarios',
@@ -25,6 +27,17 @@ const LIGACOES: Record<string, string | Partial<Record<string, string>>> = {
 }
 /** Linha que existe e não diz de quem é: só o estado de tela, que o app do cliente também guarda. */
 const SEM_CLIENTE = new Set<string>(['registro_tela'])
+
+/**
+ * O registro como estava é da vista dela? Na tabela que o app do cliente não recebe, a escrita é a que a
+ * operação dela faz por dentro (o cartão do lote), e o cartão só muda se a nomeia.
+ */
+function podeMexer(ctx: Contexto, tabela: NomeTabela, antes: Linha): boolean {
+  if (tabela === 'cartao_aprovacao') return motivoParaNaoDecidir(ctx, antes as CartaoADecidir) === null
+  return REGRAS_DE_LEITURA[tabela].cliente === 'nunca' || podeLerLinha({ ctx }, tabela, antes)
+}
+/** Ela conclui só o que o escritório espera dela. */
+const esperaPorEla = (t: Linha) => t.status === 'aguardando_cliente'
 
 export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, escritas: { tabela: NomeTabela; id: string; linha: Registro | null }[]): Promise<void> {
   if (ctx.ator.tipo !== 'pessoa_cliente') return
@@ -54,6 +67,9 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
         dele = true
       }
     }
-    if (antes && !dele && !SEM_CLIENTE.has(tabela)) recusar(tabela)
+    if (!dele && !SEM_CLIENTE.has(tabela)) recusar(tabela)
+    if (antes && !podeMexer(ctx, tabela, antes)) recusar(tabela)
+    if (tabela === 'tarefa' && linha && (linha as Linha).status === 'concluida' && antes?.status !== 'concluida' && !(antes && esperaPorEla(antes)))
+      throw new ErroApi('NEGADO', { campo: 'tarefa.status', mensagem: 'Só dá para concluir o que o escritório está esperando da sua empresa.' })
   }
 }

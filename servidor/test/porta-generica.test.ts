@@ -6,7 +6,7 @@ import { config } from '../src/config.ts'
 import { portaFechada } from '../src/executor/porta-generica.ts'
 import { operacoes } from '../src/executor/operacoes.ts'
 import { sincronizar } from '../src/executor/sincronizar.ts'
-import { api, banco, contarEventos, entrar, operacao } from './ajuda.ts'
+import { api, banco, contarEventos, entrar, operacao, tabelasDoBanco } from './ajuda.ts'
 
 /**
  * Tabela nova não nasce aberta, nem na leitura nem na escrita (BE-SYNC). Faltou uma? A leitura vai em
@@ -36,7 +36,7 @@ afterAll(async () => {
 
 describe('toda tabela tem leitura, escrita e classe declaradas', () => {
   it('as do banco: nas duas declarações da tela, ou só do servidor', async () => {
-    const tabelas = (await banco()`select relname from pg_class where relkind in ('r', 'p') and not relispartition and relnamespace = 'public'::regnamespace order by 1`).map((t) => String(t.relname))
+    const tabelas = await tabelasDoBanco()
     expect(tabelas.length).toBeGreaterThan(80)
     const falta = tabelas.filter((t) => !(t in TABELAS_DO_SERVIDOR) && !(t in REGRAS_DE_LEITURA && t in REGRAS_DE_ESCRITA && t in CLASSE_DESENHO))
     expect(falta, 'tabela sem leitura, escrita ou classe declarada').toEqual([])
