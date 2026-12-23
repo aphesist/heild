@@ -1,5 +1,5 @@
 import { Credenciais, REGUA_VENCIMENTO, type OpcoesRede, type UsoDoCofre } from '@heild/cofre'
-import { ErroRegra, papelDe, type ChavesDoSelo, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { ErroEnvioEmDuvida, ErroRegra, NAO_SAIU, papelDe, type ChavesDoSelo, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { comEscritorio, ensaiado, FILAS_CONECTORES, traduzirErro, type Dependencias, type Enfileirar } from './base.ts'
 import { chaveDe, executarCaptura, processarPendentes, receberWebhook, type AlvoCaptura } from './captura.ts'
 import { chamar, executarPedido, pedirPerguntas, perguntar } from './chamada.ts'
@@ -22,6 +22,8 @@ export interface OpcoesEstrutura {
   confirmados?: Iterable<string> | 'todos'
   /** Públicas, para conferir a decisão dos cartões. Sem elas, nenhum ato com cartão sai. */
   chaves_do_selo?: ChavesDoSelo | null
+  /** A conferência do motor para o ato que sai sem passar pelos passos dele (`Dependencias.conferir_ato`). */
+  conferir_ato: Dependencias['conferir_ato']
 }
 
 /** A estrutura comum dos conectores: tudo o que se faz com eles passa por aqui. */
@@ -34,7 +36,7 @@ export class Conectores {
       conectores.set(c.id, c)
     }
     const agora = o.agora ?? (() => new Date())
-    this.d = { sql: o.sql, eventos: o.eventos, cofre: o.cofre, conectores, enfileirar: o.enfileirar, confirmados: o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados ?? []), chaves_do_selo: o.chaves_do_selo ?? null, agora, rede: o.rede ?? {}, credenciais: new Credenciais({ sql: o.sql, eventos: o.eventos, agora }), registrar: o.registrar ?? (() => undefined) }
+    this.d = { sql: o.sql, eventos: o.eventos, cofre: o.cofre, conectores, enfileirar: o.enfileirar, confirmados: o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados ?? []), chaves_do_selo: o.chaves_do_selo ?? null, conferir_ato: o.conferir_ato, agora, rede: o.rede ?? {}, credenciais: new Credenciais({ sql: o.sql, eventos: o.eventos, agora }), registrar: o.registrar ?? (() => undefined) }
   }
 
   get credenciais() {
@@ -140,14 +142,19 @@ export class Conectores {
    * própria estrutura. Erro definitivo vira `ErroRegra` (o motor não repete); o resto, ele repete.
    */
   paraOMotor(conector: string): ConectorDoMotor {
-    const traduzir = (e: unknown): never => {
+    // O envio desta chave ainda pode ter chegado? É a linha dele que sabe, e não o código do erro.
+    const emDuvida = (escritorio_id: string, capacidade: string, chave: string) =>
+      comEscritorio(this.d.sql, escritorio_id, async (tx) => (await tx`select 1 from conexao_execucao where conector_id = ${conector} and capacidade = ${capacidade} and tipo = 'envio' and chave = ${chave} and situacao <> 'ok' and (pode_ter_saido or resolucao ->> 'saiu' = 'true') limit 1`).length > 0)
+    const traduzir = async (e: unknown, o: { escritorio_id: string; capacidade: string; chave: string }): Promise<never> => {
       const erro = traduzirErro(e)
       if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'LIMITE_EXTERNO') throw erro
-      throw new ErroRegra(erro.codigo, erro.message)
+      throw new ((await emDuvida(o.escritorio_id, o.capacidade, o.chave)) ? ErroEnvioEmDuvida : ErroRegra)(erro.codigo, erro.message)
     }
     // `envio.cartao_id`: o cartão do pedido cujo envio o órgão tem. Nulo, veio de fora; sem `envio`, não se sabe.
     const daResposta = (r: RespostaChamada<Record<string, unknown>>) => ({ ...r.dados, repetido: r.repetido, ...(r.envio ? { envio: r.envio } : {}) })
     return {
+      pergunta_antes: true,
+      onde_responder: 'A pergunta se repete todo dia. Se no portal do órgão ele também não está, responda em Configurações, Conectores, que não saiu: aí dá para pedir outro.',
       executar: async (metodo, argumentos, o) => {
         const { cliente_id, ...entrada } = argumentos as { cliente_id?: string } & Record<string, unknown>
         try {
@@ -158,7 +165,7 @@ export class Conectores {
           const r = await this.chamar<Record<string, unknown>>({ escritorio_id: o.escritorio_id, conector, capacidade: metodo, entrada, cliente_id: cliente_id ?? null, cartao_id, reserva, ao_sair: o.ao_sair })
           return daResposta(r)
         } catch (e) {
-          return traduzir(e)
+          return traduzir(e, { escritorio_id: o.escritorio_id, capacidade: metodo, chave: o.chave })
         }
       },
       // `executar` já pergunta antes de repetir. Esta só pergunta, e não pede cartão que valha: é a saída da
@@ -166,9 +173,11 @@ export class Conectores {
       consultar: async (metodo, chave, o) => {
         try {
           const r = await perguntar(this.d, { escritorio_id: o.escritorio_id, conector, capacidade: metodo, chave })
-          return r && daResposta(r)
+          if (r) return daResposta(r)
+          // "Não aparece" só é "não saiu" quando nada desta chave ficou em dúvida.
+          return (await emDuvida(o.escritorio_id, metodo, chave)) ? null : NAO_SAIU
         } catch (e) {
-          return traduzir(e)
+          return traduzir(e, { escritorio_id: o.escritorio_id, capacidade: metodo, chave })
         }
       },
     }

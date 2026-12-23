@@ -68,7 +68,7 @@ describe('desistir da execução parada', () => {
     const x = await parada()
     await admin`update efeito_externo set resultado = ${admin.json({ anterior })} where chave = ${x.chave}`
     await desistir(x.id)
-    expect((await admin`select resultado from efeito_externo where chave = ${x.chave}`)[0]!.resultado).toMatchObject({ codigo: 'DESISTIU', anterior })
+    expect((await admin`select resultado from efeito_externo where chave = ${x.chave}`)[0]!.resultado).toMatchObject({ codigo: 'DESISTIU', envios: [anterior, { execucao_id: x.id }], desistidos: [{ execucao_id: x.id }] })
     const y = await parada({ efeito: 'falhou' })
     await admin`update efeito_externo set resultado = ${admin.json({ codigo: 'X', anterior })} where chave = ${y.chave}`
     await expect(desistir(y.id)).rejects.toMatchObject({ codigo: 'NADA_RESERVADO' })

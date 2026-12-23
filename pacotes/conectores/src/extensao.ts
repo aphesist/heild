@@ -1,6 +1,6 @@
 import { cofreDoAmbiente, redeDoAmbiente, type OpcoesRede, type UsoDoCofre } from '@heild/cofre'
 import { bossNaTransacao, type BaseExtensao, type Conector as ConectorDoMotor, type ExtensaoProcessos, type ObservadorEvento, type Sql } from '@heild/processos'
-import { FILAS_CONECTORES, type Enfileirar } from './base.ts'
+import { FILAS_CONECTORES, type Dependencias, type Enfileirar } from './base.ts'
 import type { AlvoCaptura } from './captura.ts'
 import type { DefinicaoConector } from './contrato.ts'
 import { Conectores } from './estrutura.ts'
@@ -18,6 +18,8 @@ export interface OpcoesExtensaoConectores {
   registrar?: (d: Record<string, unknown>) => void
   /** Conectores já ensaiados contra o serviço real. Padrão: `HEILD_CONECTORES_CONFIRMADOS` (ids separados por vírgula). */
   confirmados?: Iterable<string> | 'todos'
+  /** Testes: envio com cartão de um procedimento que não existe no motor. */
+  conferir_ato?: Dependencias['conferir_ato']
   /** Testes: sem o relógio do pg-boss, quem agenda é o teste. */
   sem_agenda?: boolean
 }
@@ -55,7 +57,7 @@ export function extensaoConectores(o: OpcoesExtensaoConectores): ExtensaoConecto
     // `short`: um pedido igual já esperando na fila basta. O grupo divide os workers entre escritórios.
     const enfileirar: Enfileirar = (tx, fila, dados, x) =>
       b.boss.send(fila, dados, { db: bossNaTransacao(tx), group: { id: (dados as { escritorio_id: string }).escritorio_id }, ...(x?.singleton ? { singletonKey: x.singleton } : {}), ...(x?.depois ? { startAfter: x.depois } : {}) })
-    montada = new Conectores({ sql: o.sql ?? b.sql, eventos: b.eventos, conectores: o.conectores, cofre: o.cofre ?? cofreDoAmbiente(), rede: o.rede ?? redeOuPadrao(), agora: o.agora, registrar: o.registrar, confirmados: o.confirmados ?? confirmadosDoAmbiente(), chaves_do_selo: b.chaves_do_selo, enfileirar })
+    montada = new Conectores({ sql: o.sql ?? b.sql, eventos: b.eventos, conectores: o.conectores, cofre: o.cofre ?? cofreDoAmbiente(), rede: o.rede ?? redeOuPadrao(), agora: o.agora, registrar: o.registrar, confirmados: o.confirmados ?? confirmadosDoAmbiente(), chaves_do_selo: b.chaves_do_selo, conferir_ato: o.conferir_ato ?? ((tx, c) => b.motor.conferirAto(tx, c)), enfileirar })
   }
   const reagir = (evento: string, f: (c: Conectores, escritorio_id: string, credencial_id: string) => Promise<unknown>): ObservadorEvento => ({
     evento,

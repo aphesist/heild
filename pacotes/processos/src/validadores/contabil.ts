@@ -165,6 +165,20 @@ definirValidador({
 })
 
 definirValidador({
+  nome: 'registro_nao_mudou',
+  versao: 1,
+  descricao: 'O arquivo e o cliente continuam no banco como foram conferidos: mesmo dono, mesmo hash e mesmo CNPJ.',
+  dados: z.object({ entrada: z.object({ cliente_id: z.string() }), carregar: z.object({ documento_id: z.string(), hash: z.string(), cnpj_cliente: z.string() }) }),
+  conferir: async ({ entrada, carregar }, { tx }) => {
+    if (!tx) return { ok: false, codigo: 'SEM_BANCO', mensagem: 'Validador precisa do banco.' }
+    const [d] = await tx`select cliente_id, tipo, hash_sha256 from documento where id = ${carregar.documento_id} and arquivado_em is null`
+    if (!d || d.cliente_id !== entrada.cliente_id || d.tipo !== 'ecd' || d.hash_sha256 !== carregar.hash) return { ok: false, codigo: 'ARQUIVO_MUDOU', mensagem: 'O arquivo mudou depois da conferência.' }
+    const [c] = await tx`select documento from cliente where id = ${entrada.cliente_id}`
+    return c?.documento === carregar.cnpj_cliente ? ok : { ok: false, codigo: 'CLIENTE_MUDOU', mensagem: 'O CNPJ do cliente mudou depois da conferência.' }
+  },
+})
+
+definirValidador({
   nome: 'arquivo_aprovado_confere',
   versao: 1,
   descricao: 'O cartão aprova exatamente o arquivo conferido (mesmo documento e mesmo hash).',

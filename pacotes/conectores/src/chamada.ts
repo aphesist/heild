@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { cartaoAutoriza } from '@heild/cofre'
-import { hashDe, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
+import { ErroAindaSaindo, ErroForaDaVez, ErroRegra, hashDe, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { avisarDoQueConsta, avisarSemEnvio, pessoaDa, quemCuida } from './avisos.ts'
 import { acharCapacidade, comEscritorio, confirmarCredencial, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, exigirEnsaiado, facilidades, lerCliente, mais, traduzirErro, type Dependencias, type Escolhida, type Linha } from './base.ts'
 import { acharConexao } from './conexoes.ts'
@@ -40,8 +40,22 @@ export async function chamar<S = unknown>(d: Dependencias, p: PedidoChamada, ctx
  * Ciência e ato irreversível só com o cartão aprovado por uma pessoa, desta ferramenta e com esta
  * mesma entrada, conferido no banco (C7). O cofre confere de novo antes de usar o certificado.
  */
-const cartaoServe = async (d: Dependencias, tx: Tx, cap: Capacidade, p: PedidoChamada) =>
-  !cap.cartao || cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cap.cartao.ferramenta, cliente_id: p.cliente_id ?? null, entrada: p.entrada, chaves_do_selo: d.chaves_do_selo })
+const cartaoServe = async (d: Dependencias, tx: Tx, cap: Capacidade, p: PedidoChamada) => {
+  if (!cap.cartao) return true
+  if (!(await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cap.cartao.ferramenta, cliente_id: p.cliente_id ?? null, entrada: p.entrada, chaves_do_selo: d.chaves_do_selo }))) return false
+  // O que vem do motor já passou pela conferência dele, e passa de novo na porta de saída.
+  return p.ao_sair ? true : !(await recusaDoMotor(d, tx, p.cartao_id!, false))
+}
+
+/** Por que o motor não deixaria este ato sair agora, ou nulo. */
+const recusaDoMotor = (d: Dependencias, tx: Tx, cartao_id: string, revalidar: boolean) =>
+  d.conferir_ato(tx, { cartao_id, revalidar }).then(
+    () => null,
+    (e: unknown) => {
+      if (e instanceof ErroRegra) return e
+      throw e
+    },
+  )
 
 async function exigirCartao(d: Dependencias, tx: Tx, cap: Capacidade, p: PedidoChamada) {
   if (await cartaoServe(d, tx, cap, p)) return
@@ -59,6 +73,23 @@ async function exigirReserva(tx: Tx, p: PedidoChamada, chave: string) {
   if (p.reserva.chave !== chave) throw new ErroConector('ENTRADA_INVALIDA', 'A chave do passo não é a deste envio.')
   const [f] = await tx`select 1 from efeito_externo where chave = ${chave} and execucao_id = ${p.reserva.execucao_id} and estado = 'reservado' for update`
   if (!f) throw new ErroConector('ENTRADA_INVALIDA', 'Este envio não está mais reservado para esta execução: alguém desistiu dele ou pediu outro. Nada saiu.')
+}
+
+/**
+ * A última conferência, logo antes de mandar. O pedido do motor passa pela porta dele; o da fila
+ * (`rotina.reprocessar`), pela mesma conferência do cartão e do que o procedimento confere no banco.
+ */
+async function abrirPorta(d: Dependencias, cap: Envio, p: PedidoChamada) {
+  if (p.ao_sair) {
+    // O motor sabe o que a recusa dele quer dizer; aqui basta que nada saiu, e que a culpa não é do órgão.
+    await p.ao_sair().catch((e: unknown) => {
+      if (e instanceof ErroRegra || e instanceof ErroForaDaVez || e instanceof ErroAindaSaindo) throw new ErroConector('ENTRADA_INVALIDA', e instanceof ErroRegra ? e.message : 'Este envio não é mais desta tentativa. Nada saiu.')
+      throw e
+    })
+  } else if (cap.cartao && p.cartao_id) {
+    const recusa = await comEscritorio(d.sql, p.escritorio_id, (tx) => recusaDoMotor(d, tx, p.cartao_id!, true))
+    if (recusa) throw new ErroConector('DA_CIENCIA', recusa.message)
+  }
 }
 
 const motivoDe = (p: PedidoChamada) => p.acima_do_teto?.motivo ?? p.forcar?.motivo ?? null
@@ -484,7 +515,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
         })
       // O órgão não mostra, a pessoa disse que não saiu e nada impede: o que havia de incerto acabou.
       afastada ||= posse.negada
-      await p.ao_sair?.()
+      await abrirPorta(d, cap, p)
       executando = true
       bruto = await cap.executar(entrada as never, Object.assign({}, cc, { chave, anotarEnvio: anotar }))
     }

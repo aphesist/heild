@@ -1,6 +1,8 @@
 import { z } from 'zod'
+import { avisarPessoas, gestaoDoSetor, quemAindaAlcanca } from '../../avisos.ts'
 import type { Tx } from '../../banco.ts'
 import { ErroRegra } from '../../contexto.ts'
+import { metadadosDoCatalogo } from '../../dominio.ts'
 import { definirProcedimento } from '../../motor/definicao.ts'
 import { definirContrato } from '../../operarios/contrato.ts'
 import { Conta } from '../../validadores/contabil.ts'
@@ -83,13 +85,16 @@ function resumoTransmissao(s: { entrada: { exercicio: string }; saidas: Record<s
   return `Transmitir a ECD ${s.entrada.exercicio} de ${c.cliente_nome} (CNPJ ${c.cnpj_cliente}): ${c.contas.length} contas, débitos ${reais(c.total_debitos_centavos)} = créditos ${reais(c.total_creditos_centavos)}, arquivo ${String(c.hash).slice(0, 12)}. ${n ? `${n} ponto(s) de atenção.` : 'Sem pontos de atenção.'}`
 }
 
-/** O arquivo e a aprovação do envio que chegou ao órgão com esta chave: os do cartão com que ele saiu. */
+/**
+ * O arquivo e a aprovação do envio que chegou ao órgão com esta chave: os do cartão com que ele saiu. Sem a
+ * aprovação de uma pessoa gravada nele (cancelado depois, por exemplo), só o arquivo: a entrega não se registra sozinha.
+ */
 async function envioAprovado(tx: Tx, execucao_id: string, chave: string) {
   const [c] = await tx`
-    select c.id as cartao_id, c.decidido_por as aprovado_por, case when c.status = 'editado_e_aprovado' then c.argumentos_editados else c.argumentos end ->> 'hash_arquivo' as hash_arquivo
+    select c.id as cartao_id, c.decidido_por as aprovado_por, c.status in ('aprovado', 'editado_e_aprovado') and c.decidido_por is not null as aprovado, coalesce(c.argumentos_editados, c.argumentos) ->> 'hash_arquivo' as hash_arquivo
     from efeito_externo f join cartao_aprovacao c on c.escritorio_id = f.escritorio_id and c.id = f.cartao_id
-    where f.chave = ${chave} and f.execucao_id = ${execucao_id} and c.execucao_id = f.execucao_id and c.status in ('aprovado', 'editado_e_aprovado') and c.decidido_por is not null`
-  return c as { cartao_id: string; aprovado_por: string; hash_arquivo: string } | undefined
+    where f.chave = ${chave} and f.execucao_id = ${execucao_id} and c.execucao_id = f.execucao_id`
+  return c as { cartao_id: string; aprovado_por: string; aprovado: boolean; hash_arquivo: string } | undefined
 }
 
 /** Uma entrega por cliente e exercício: se já existe, devolve a que está lá. */
@@ -106,13 +111,26 @@ async function registrarEntrega(tx: Tx, e: { escritorio_id: string; cliente_id: 
 async function avisarQueChegou(tx: Tx, e: { escritorio_id: string; cliente_id: string; exercicio: string; recibo: string; execucao_id: string; aprovado_por: string }) {
   const [x] = await tx`select e.solicitante_id, e.estado, c.nome as cliente from execucao e join cliente c on c.escritorio_id = e.escritorio_id and c.id = e.cliente_id where e.id = ${e.execucao_id}`
   if (!x) return
-  const quem = [...new Set([x.solicitante_id as string | null, e.aprovado_por].filter((id) => id !== null))]
+  const alcanca = (ids: (string | null)[]) => quemAindaAlcanca(tx, ids, metadadosDoCatalogo('contabil.ecd_ecf.transmitir')!, { setor_id: 'contabil', cliente_id: e.cliente_id })
+  // Quem perdeu a conta ou o setor não recebe o nome do cliente; sem ninguém dos dois, quem gere o setor cuida.
+  const deles = await alcanca([x.solicitante_id as string | null, e.aprovado_por])
   const retomar = ['falhou', 'parcial'].includes(x.estado as string) ? ' O pedido ainda aparece parado: retome para ele terminar. Nada é enviado de novo.' : ''
-  await tx`
-    insert into notificacao (escritorio_id, id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, publicada_por_tipo, quando)
-    values (${e.escritorio_id}, ${`entrega:${e.execucao_id}`}, 'usuario', ${quem}, ${e.cliente_id}, 'contabil', 'sistema', 'alta', 'A ECD que você pediu ou aprovou chegou',
-      ${`A ECD ${e.exercicio} de ${x.cliente as string} chegou ao órgão, com o recibo ${e.recibo}, e a entrega está registrada.${retomar}`}, 'sistema', ${new Date().toISOString()})
-    on conflict (escritorio_id, id) do nothing`
+  await avisarPessoas(tx, {
+    escritorio_id: e.escritorio_id, id: `entrega:${e.execucao_id}`, para: deles.length ? deles : await alcanca(await gestaoDoSetor(tx, 'contabil')), cliente_id: e.cliente_id, setor: 'contabil',
+    titulo: deles.length ? 'A ECD que você pediu ou aprovou chegou' : 'Uma ECD aprovada antes chegou',
+    corpo: `A ECD ${e.exercicio} de ${x.cliente as string} chegou ao órgão, com o recibo ${e.recibo}, e a entrega está registrada.${retomar}`,
+  })
+}
+
+/** O envio está no órgão, e a aprovação com que ele saiu não vale mais no banco: ninguém é dono da entrega. */
+async function avisarQueFalta(tx: Tx, e: { escritorio_id: string; cliente_id: string; exercicio: string; recibo: string; execucao_id: string; pediu: string }) {
+  const linhas = await tx`select solicitante_id from execucao where id = any(${[e.execucao_id, e.pediu]})`
+  const [c] = await tx`select nome from cliente where id = ${e.cliente_id}`
+  const para = await quemAindaAlcanca(tx, [...linhas.map((l) => l.solicitante_id as string | null), ...(await gestaoDoSetor(tx, 'contabil'))], metadadosDoCatalogo('contabil.ecd_ecf.transmitir')!, { setor_id: 'contabil', cliente_id: e.cliente_id })
+  await avisarPessoas(tx, {
+    escritorio_id: e.escritorio_id, id: `falta-registrar:${e.execucao_id}`, para, cliente_id: e.cliente_id, setor: 'contabil', titulo: 'Uma ECD chegou, e a entrega não foi registrada',
+    corpo: `A ECD ${e.exercicio} de ${c?.nome as string} está no órgão, com o recibo ${e.recibo}, mas o cartão com que ela saiu não está mais aprovado. Confira no órgão qual arquivo está lá e anexe o recibo na obrigação.`,
+  })
 }
 
 const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento({
@@ -207,7 +225,7 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       ferramenta: 'contabil.ecd_ecf.transmitir',
       exigida: 'sempre',
       esquema: ArgumentosTransmissao,
-      revalidar: ['arquivo_aprovado_confere', 'competencias_fechadas', 'ainda_nao_entregue:ECD'],
+      revalidar: ['arquivo_aprovado_confere', 'registro_nao_mudou', 'competencias_fechadas', 'ainda_nao_entregue:ECD'],
       argumentos: (s) => ({ cliente_id: s.entrada.cliente_id, exercicio: s.entrada.exercicio, documento_id: s.saidas.carregar.documento_id, hash_arquivo: s.saidas.carregar.hash }),
       // Texto do cartão montado pelo sistema, com números do arquivo (nunca do modelo).
       resumo: (s) => resumoTransmissao(s) + (comRevisor ? linhaDaRevisao(s.saidas.revisar) : ''),
@@ -233,6 +251,7 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       metodo: 'transmitir_ecd',
       aprovacao: 'aprovar_transmissao',
       chave: (s) => `ECD:${s.entrada.cliente_id}:${s.entrada.exercicio}`,
+      marca: (a: { hash_arquivo: string }) => a.hash_arquivo,
       resultado: z.object({ recibo: z.string().regex(/^[A-Za-z0-9.-]{4,80}$/) }).strict(),
       sombra: () => ({ recibo: 'SOMBRA' }),
     },
@@ -240,19 +259,26 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       tipo: 'efeito',
       nome: 'registrar_entrega',
       ferramenta: 'obrigacao.anexar_recibo',
+      registra: 'transmitir',
       executar: async (s, { tx }) => {
-        const t = s.saidas.transmitir as { recibo: string; ja_feito: boolean; por_execucao: string }
+        const t = s.saidas.transmitir as { recibo: string; ja_feito: boolean; por_execucao: string | null }
         const ap = s.saidas.aprovar_transmissao as { cartao_id: string; decidido_por: string; argumentos: { hash_arquivo: string } }
         if (t.ja_feito) {
+          const onde = { ...s.entrada, escritorio_id: s.execucao.escritorio_id, recibo: t.recibo }
           // Nada deste pedido chegou ao órgão: o recibo é do outro, e o arquivo dele pode não ser este.
-          const envio = await envioAprovado(tx, t.por_execucao, `ECD:${s.entrada.cliente_id}:${s.entrada.exercicio}`)
-          const outro_arquivo = envio?.hash_arquivo !== ap.argumentos.hash_arquivo
+          const envio = t.por_execucao ? await envioAprovado(tx, t.por_execucao, `ECD:${s.entrada.cliente_id}:${s.entrada.exercicio}`) : undefined
+          const outro_arquivo = envio ? envio.hash_arquivo !== ap.argumentos.hash_arquivo : null
           // O órgão tem a escrituração: a entrega fica registrada já, em nome de quem a enviou, mesmo que aquele pedido tenha parado.
-          const registrou = envio && (await registrarEntrega(tx, { ...s.entrada, escritorio_id: s.execucao.escritorio_id, recibo: t.recibo, execucao_id: t.por_execucao, ...envio })).nova
-          if (registrou) await avisarQueChegou(tx, { ...s.entrada, escritorio_id: s.execucao.escritorio_id, recibo: t.recibo, execucao_id: t.por_execucao, aprovado_por: envio.aprovado_por })
+          const de = t.por_execucao && envio?.aprovado ? { ...onde, execucao_id: t.por_execucao, hash_arquivo: envio.hash_arquivo, cartao_id: envio.cartao_id, aprovado_por: envio.aprovado_por } : null
+          const registrou = de ? (await registrarEntrega(tx, de)).nova : false
+          if (de && registrou) await avisarQueChegou(tx, de)
+          // Sem a aprovação de quem enviou, uma pessoa resolve: a Heild não escolhe em nome de quem grava.
+          const [entrega] = de ? [] : await tx`select 1 from entrega_obrigacao where cliente_id = ${s.entrada.cliente_id} and obrigacao = 'ECD' and periodo = ${s.entrada.exercicio}`
+          const falta_registrar = !de && !entrega
+          if (falta_registrar && t.por_execucao) await avisarQueFalta(tx, { ...onde, execucao_id: t.por_execucao, pediu: s.execucao.id })
           return {
-            dados: { entrega_id: null, ja_entregue_por: t.por_execucao, outro_arquivo },
-            texto_evento: `ECD ${s.entrada.exercicio} já tinha sido transmitida (recibo ${t.recibo})${outro_arquivo ? ', com outro arquivo: o deste pedido não foi enviado' : ''}${registrou ? '. A entrega ficou registrada em nome do pedido que enviou' : ''}`,
+            dados: { entrega_id: null, ja_entregue_por: t.por_execucao, outro_arquivo, falta_registrar },
+            texto_evento: `ECD ${s.entrada.exercicio} já tinha sido transmitida (recibo ${t.recibo})${outro_arquivo ? ', com outro arquivo: o deste pedido não foi enviado' : ''}${registrou ? '. A entrega ficou registrada em nome do pedido que enviou' : falta_registrar ? '. A entrega não foi registrada: falta uma pessoa conferir de quem é o envio' : ''}`,
           }
         }
         // Outro pedido pode ter descoberto este envio antes, e a entrega já está registrada em nome deste.
@@ -269,9 +295,10 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       nome: 'concluir',
       saida: (s) => ({ recibo: s.saidas.transmitir.recibo, entrega_id: s.saidas.registrar_entrega.entrega_id, ja_entregue_por: s.saidas.registrar_entrega.ja_entregue_por }),
       acordar: (s) => ({
-        titulo: s.saidas.registrar_entrega.outro_arquivo ? 'ECD já estava transmitida, com outro arquivo' : s.saidas.registrar_entrega.ja_entregue_por ? 'ECD já estava transmitida' : 'ECD transmitida',
+        titulo: s.saidas.registrar_entrega.falta_registrar ? 'ECD já está no órgão, e falta conferir de quem é o envio' : s.saidas.registrar_entrega.outro_arquivo ? 'ECD já estava transmitida, com outro arquivo' : s.saidas.registrar_entrega.ja_entregue_por ? 'ECD já estava transmitida' : 'ECD transmitida',
         cartoes: [
           { tipo: 'aviso', titulo: 'Recibo', texto: s.saidas.transmitir.recibo },
+          ...(s.saidas.registrar_entrega.falta_registrar ? [{ tipo: 'aviso' as const, titulo: 'A entrega não foi registrada', texto: 'O órgão tem uma ECD deste exercício que não dá para atribuir a um pedido. Confira lá qual arquivo está e anexe o recibo na obrigação.' }] : []),
           ...(s.saidas.registrar_entrega.outro_arquivo ? [{ tipo: 'aviso' as const, titulo: 'Este arquivo não foi enviado', texto: 'O recibo é de outro pedido, com outro arquivo. Para trocar o que foi entregue, é preciso retificar.' }] : []),
         ],
         dados: { recibo: s.saidas.transmitir.recibo },

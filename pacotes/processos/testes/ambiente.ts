@@ -24,6 +24,8 @@ export class ConectorSpedSimulado implements Conector {
   falharDepoisDeEnviar = 0
   recusar: string | null = null
   atraso_ms = 0
+  /** O órgão mostra o recibo sem dizer qual arquivo é. */
+  semMarca = false
 
   async executar(_metodo: string, argumentos: Record<string, unknown>, o: { chave: string; escritorio_id: string }) {
     const chave = `${o.escritorio_id}|${o.chave}`
@@ -47,7 +49,7 @@ export class ConectorSpedSimulado implements Conector {
   async consultar(_metodo: string, chave: string, o: { escritorio_id: string }) {
     this.consultas++
     const r = this.recebidos.get(`${o.escritorio_id}|${chave}`)
-    return r ? { recibo: r.recibo } : null
+    return r ? { recibo: r.recibo, ...(this.semMarca ? {} : { marca: String(r.argumentos.hash_arquivo) }) } : null
   }
 }
 

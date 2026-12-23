@@ -176,13 +176,13 @@ export function ferramentasDoMotor(motor: Motor, sql: Sql, eventos: PortaEventos
     definirFerramenta({
       nome: 'execucao.retomar',
       versao: 1,
-      descricao_modelo: 'Retoma do último passo gravado uma execução que falhou ou parou por orçamento.',
-      entrada: z.object({ execucao_id: z.string() }).strict(),
+      descricao_modelo: 'Retoma do último passo gravado uma execução que falhou ou parou por orçamento. `confirmo_que_nao_saiu` só quando uma pessoa conferiu no órgão que o envio em dúvida não chegou.',
+      entrada: z.object({ execucao_id: z.string(), confirmo_que_nao_saiu: z.boolean().optional() }).strict(),
       meta: meta('execucao.retomar', 'executar'),
       exposta_mcp: true,
       recorte: 'geral',
       executar: async (e, ctx) => {
-        const r = await motor.retomar(ctx, e.execucao_id)
+        const r = await motor.retomar(ctx, e.execucao_id, e)
         return { resultado: 'em_execucao', execucao_id: e.execucao_id, estado: r.estado }
       },
     }),

@@ -35,6 +35,11 @@ export interface Dependencias {
   confirmados: ReadonlySet<string> | 'todos'
   /** Conferem o selo da decisão dos cartões. Nulas, nenhum ato com cartão sai. */
   chaves_do_selo: ChavesDoSelo | null
+  /**
+   * A conferência do motor, para o ato que sai daqui sem passar pelos passos dele (`rotina.reprocessar`): a
+   * aprovação e, com `revalidar`, o que o procedimento confere no banco. Lança `ErroRegra` se não vale mais.
+   */
+  conferir_ato: (tx: Tx, o: { cartao_id: string; revalidar: boolean }) => Promise<void>
   /** Diagnóstico sem conteúdo: conector, capacidade e o nome do erro. */
   registrar: (d: Record<string, unknown>) => void
 }

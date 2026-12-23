@@ -315,8 +315,8 @@ describe('CTB-ECD-TRANSMITIR', () => {
           expect(ef!.estado).toBe('confirmado')
         } else {
           expect(fim).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_ALTERADO' } })
-          // A chave fica livre para um pedido novo.
-          expect(ef!.estado).toBe('falhou')
+          // O órgão não mostra, o que não prova que não chegou: a chave não se solta sozinha.
+          expect(ef!.estado).toBe('reservado')
         }
       }
     } finally {
@@ -395,17 +395,17 @@ describe('CTB-ECD-TRANSMITIR', () => {
       expect(await contar(admin, 'entrega_obrigacao', { execucao_id: a.execucao_id })).toBe(1)
     })
 
-    it('a consulta respondeu cedo demais: o efeito fica `falhou`, e retomar acha o que chegou depois', async () => {
+    it('a consulta respondeu cedo demais: o efeito continua reservado, a frase não manda pedir outro, e retomar acha o que chegou depois', async () => {
       const s = await semear(admin)
       const a = await pedido(s)
       const envios = h.sped.envios
       await naVez({ enviar: [async (n) => { await reabrir(s.esc); return chegaESomeAResposta(n) }], consultar: [async () => null] }, async () => {
         const fim = await a.aprovar()
         expect(fim).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO' } })
-        // O cartão já foi decidido: não dá mais para recusar.
-        expect(fim.erro.mensagem).toMatch(/Peça de novo\.$/)
-        expect(fim.erro.mensagem).not.toContain('Recuse')
+        expect(fim.erro.mensagem).toMatch(/2025-07.*pode ter chegado ao órgão, mas o órgão não o mostra agora.*Não peça outro.*confirmo_que_nao_saiu/)
+        expect(fim.erro.mensagem).not.toMatch(/Recuse|pe[çc]a de novo/i)
       })
+      expect(await efeito(s.esc)).toMatchObject({ estado: 'reservado', execucao_id: a.execucao_id })
       expect(await a.retomar()).toMatchObject({ estado: 'concluida' })
       expect(h.sped.envios).toBe(envios + 1)
     })
@@ -490,12 +490,13 @@ describe('CTB-ECD-TRANSMITIR', () => {
     })
 
     it('a reserva só dispensa a conferência para o mesmo cartão e os mesmos argumentos', async () => {
-      for (const campo of ['cartao_id', 'argumentos_hash']) {
+      for (const campo of ['cartao_id', 'argumentos_hash'] as const) {
         const s = await semear(admin)
         const a = await pedido(s)
         const consultas = h.sped.consultas
         await naVez({ enviar: [async () => {
-          await admin`update efeito_externo set ${admin({ [campo]: 'outro' })} where escritorio_id = ${s.esc}`
+          const { resultado } = await efeito(s.esc)
+          await admin`update efeito_externo set resultado = ${admin.json({ ...resultado, envios: resultado.envios.map((x: object) => ({ ...x, [campo]: 'outro' })) })} where escritorio_id = ${s.esc}`
           await reabrir(s.esc)
           return naoChega()
         }] }, async () => void expect(await a.aprovar(), campo).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO' } }))
@@ -528,18 +529,31 @@ describe('CTB-ECD-TRANSMITIR', () => {
       const a = await chegouEFalhou(s)
       const b = await pedido(s, 'u-bruno')
       await naVez({ consultar: [consultaRecusada] }, async () => void expect(await b.aprovar()).toMatchObject({ estado: 'falhou' }))
-      expect(await efeito(s.esc)).toMatchObject({ estado: 'falhou', execucao_id: b.execucao_id, resultado: { anterior: { execucao_id: a.execucao_id } } })
+      expect(await efeito(s.esc)).toMatchObject({ estado: 'falhou', execucao_id: b.execucao_id, resultado: { envios: [{ execucao_id: a.execucao_id }] } })
       expect(await b.retomar()).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: a.execucao_id } })
     })
 
-    it('depois de uma desistência, o que se achar não é de quem desistiu; a origem mais antiga fica', async () => {
+    it('desistiu, e o órgão mostra o envio: não é do pedido novo nem de quem desistiu, ninguém ganha recibo, e quem aprovou fica sabendo', async () => {
       for (const guardada of [false, true]) {
         const s = await semear(admin)
         const a = await chegouEFalhou(s)
-        const anterior = { execucao_id: a.execucao_id, cartao_id: a.cartao_id, argumentos_hash: 'x' }
-        await admin`update efeito_externo set execucao_id = 'ex-desistiu', resultado = ${admin.json({ codigo: 'DESISTIU', ...(guardada ? { anterior } : {}) })} where escritorio_id = ${s.esc}`
+        const { resultado } = await efeito(s.esc)
+        const desistida = { execucao_id: a.execucao_id, cartao_id: a.cartao_id, argumentos_hash: 'x' }
+        await admin`update efeito_externo set resultado = ${admin.json({ codigo: 'DESISTIU', envios: guardada ? resultado.envios : [], desistidos: [desistida] })} where escritorio_id = ${s.esc}`
+        h.sped.semMarca = !guardada
         const b = await pedido(s, 'u-bruno')
-        expect(await b.aprovar()).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: guardada ? a.execucao_id : null } })
+        const envios = h.sped.envios
+        expect(await b.aprovar()).toMatchObject({ estado: 'concluida', saida: { entrega_id: null, ja_entregue_por: guardada ? a.execucao_id : null } })
+        h.sped.semMarca = false
+        expect(h.sped.envios).toBe(envios)
+        expect(await contar(admin, 'entrega_obrigacao', { escritorio_id: s.esc })).toBe(guardada ? 1 : 0)
+        const avisos = await admin`select destinatario_ids, corpo from notificacao where escritorio_id = ${s.esc} and id like 'sem-autor:%'`
+        if (guardada) expect(avisos).toHaveLength(0)
+        else {
+          expect(avisos).toHaveLength(1)
+          expect(avisos[0]!.destinatario_ids).toEqual(expect.arrayContaining(['u-ana', 'u-bruno', 'u-gestora', 'u-admin']))
+          expect(avisos[0]!.corpo).toMatch(/Padaria Exemplo Ltda.*REC-.*aprovado e depois desistido.*anexe o recibo/)
+        }
       }
     })
 
@@ -552,7 +566,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
       const esquema = passo.resultado
       passo.resultado = z.object({ recibo: z.string() })
       try {
-        await naVez({ consultar: [async () => null], enviar: [async () => ({ recibo: 'REC-DEPOIS', repetido: true })] }, async () => void expect(await b.aprovar()).toMatchObject({ estado: 'concluida', saida: { recibo: 'REC-DEPOIS', ja_entregue_por: a.execucao_id } }))
+        await naVez({ consultar: [async () => null], enviar: [async () => ({ recibo: 'REC-DEPOIS', repetido: true, marca: a.hash })] }, async () => void expect(await b.aprovar()).toMatchObject({ estado: 'concluida', saida: { recibo: 'REC-DEPOIS', ja_entregue_por: a.execucao_id } }))
       } finally {
         passo.resultado = esquema
       }
@@ -560,41 +574,45 @@ describe('CTB-ECD-TRANSMITIR', () => {
       expect(await efeito(s.esc)).toMatchObject({ estado: 'confirmado', execucao_id: a.execucao_id })
     })
 
-    describe('conector sem `consultar`: quem pergunta é o `executar` dele', () => {
-      /** Como a estrutura de conectores: pergunta antes de repetir, avisa quando vai sair e diz se achou o anterior. */
-      const semConsultar = async (o: { enviar?: ((normal: () => Promise<unknown>) => Promise<unknown>)[] }, fazer: () => Promise<void>) => {
-        const executar = h.sped.executar
-        const passos = [...(o.enviar ?? [])]
-        h.sped.executar = (async (metodo: string, args: Record<string, unknown>, op: { chave: string; escritorio_id: string; ao_sair?: () => Promise<void> }) =>
-          (passos.shift() ?? ((n) => n()))(async () => {
-            const antes = h.sped.recebidos.get(`${op.escritorio_id}|${op.chave}`)
-            if (antes) return { recibo: antes.recibo, repetido: true }
-            await op.ao_sair?.()
-            return executar.call(h.sped, metodo, args, op)
-          })) as unknown as typeof executar
-        Object.defineProperty(h.sped, 'consultar', { configurable: true, writable: true, value: undefined })
-        // O resultado do passo é estrito; o conector de verdade declara `repetido` no dele.
-        const passo = h.motor.procedimentos.get('CTB-ECD-TRANSMITIR@1')!.passos.find((p) => p.nome === 'transmitir') as { resultado: unknown }
-        const esquema = passo.resultado
-        passo.resultado = z.object({ recibo: z.string() })
-        try {
-          await fazer()
-        } finally {
-          h.sped.executar = executar
-          delete (h.sped as { consultar?: unknown }).consultar
-          passo.resultado = esquema
-        }
+    /** Como a estrutura de conectores: pergunta antes de repetir, avisa quando vai sair e diz se achou o anterior. */
+    const semConsultar = async (o: { enviar?: ((normal: () => Promise<unknown>) => Promise<unknown>)[]; calado?: boolean }, fazer: () => Promise<void>) => {
+      const executar = h.sped.executar
+      const passos = [...(o.enviar ?? [])]
+      h.sped.executar = (async (metodo: string, args: Record<string, unknown>, op: { chave: string; escritorio_id: string; ao_sair?: () => Promise<void> }) =>
+        (passos.shift() ?? ((n) => n()))(async () => {
+          const antes = h.sped.recebidos.get(`${op.escritorio_id}|${op.chave}`)
+          if (o.calado) return executar.call(h.sped, metodo, args, op)
+          if (antes) return { recibo: antes.recibo, repetido: true, marca: antes.argumentos.hash_arquivo }
+          await op.ao_sair?.()
+          return executar.call(h.sped, metodo, args, op)
+        })) as unknown as typeof executar
+      Object.defineProperty(h.sped, 'consultar', { configurable: true, writable: true, value: undefined })
+      if (!o.calado) (h.sped as { pergunta_antes?: true }).pergunta_antes = true
+      // O resultado do passo é estrito; o conector de verdade declara `repetido` no dele.
+      const passo = h.motor.procedimentos.get('CTB-ECD-TRANSMITIR@1')!.passos.find((p) => p.nome === 'transmitir') as { resultado: unknown }
+      const esquema = passo.resultado
+      passo.resultado = z.object({ recibo: z.string() })
+      try {
+        await fazer()
+      } finally {
+        h.sped.executar = executar
+        delete (h.sped as { consultar?: unknown }).consultar
+        delete (h.sped as { pergunta_antes?: true }).pergunta_antes
+        passo.resultado = esquema
       }
+    }
 
+    describe('conector sem `consultar`: quem pergunta é o `executar` dele', () => {
       it('a aprovação deixou de valer com o envio reservado: não sabe, não libera e não repete; quando volta a valer, retomar conclui', async () => {
         for (const chegou of [true, false]) {
           const s = await semear(admin)
           const a = await pedido(s)
           const envios = h.sped.envios
-          await semConsultar({ enviar: [async (n) => { await reabrir(s.esc); return chegou ? chegaESomeAResposta(n) : naoChega() }] }, async () => {
+          if (!chegou) h.sped.falharAntesDeEnviar = 1
+          await semConsultar({ enviar: [async (n) => { try { return await chegaESomeAResposta(n) } finally { await reabrir(s.esc) } }] }, async () => {
             const fim = await a.aprovar()
             expect(fim).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO', mensagem: expect.stringContaining('pode ter chegado ao órgão') } })
-            expect(fim.erro.mensagem).toMatch(/2025-07.*retome quando a conferência voltar a valer, ou desista/)
+            expect(fim.erro.mensagem).toMatch(/2025-07.*não há como perguntar daqui.*Não peça outro/)
             expect(fim.erro.mensagem).not.toMatch(/pe[çc]a de novo/i)
             expect(await efeito(s.esc)).toMatchObject({ estado: 'reservado', execucao_id: a.execucao_id })
             expect(await a.retomar()).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO', mensagem: expect.stringContaining('pode ter chegado ao órgão') } })
@@ -630,6 +648,276 @@ describe('CTB-ECD-TRANSMITIR', () => {
         expect(await efeito(s1.esc)).toMatchObject({ estado: 'confirmado', execucao_id: a1.execucao_id })
         await semConsultar({ enviar: [chegaESomeAResposta] }, async () => void expect(await b2.aprovar()).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } }))
         expect(await efeito(s2.esc)).toMatchObject({ estado: 'confirmado', execucao_id: b2.execucao_id })
+      })
+    })
+
+    describe('a leitura independente do envio', () => {
+      const avisosDe = (esc: string, prefixo: string) => admin`select destinatario_ids, corpo from notificacao where escritorio_id = ${esc} and id like ${prefixo + ':%'}`
+      const decidir = async (s: { esc: string }, a: { cartao_id: string }, quem = 'u-ana') => h.registro.chamar(await pessoa(admin, s.esc, quem), 'aprovacao.decidir', { cartao_id: a.cartao_id, decisao: 'aprovar' })
+      const confirmarQueNaoSaiu = async (s: { esc: string }, a: { execucao_id: string; parar: () => Promise<any> }) => {
+        expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'execucao.retomar', { execucao_id: a.execucao_id, confirmo_que_nao_saiu: true })).toMatchObject({ resultado: 'em_execucao' })
+        return a.parar()
+      }
+      /** O envio sai, a resposta se perde, e o que `depois` faz acontece antes da repetição. */
+      const perde = (depois: () => Promise<unknown>) => async (n: () => Promise<unknown>) => {
+        try {
+          return await chegaESomeAResposta(n)
+        } finally {
+          await depois()
+        }
+      }
+
+      it('com o envio de A guardado, o de B sai e é lido como recusa: o que o órgão mostra depois é de quem a marca diz, e sem marca de ninguém', async () => {
+        for (const caso of ['de A', 'de B', 'sem marca', 'de fora'] as const) {
+          const s = await semear(admin)
+          const a = await chegouEFalhou(s)
+          const b = await pedido(s, 'u-bruno')
+          await naVez({ consultar: [async () => null], enviar: [recusa] }, async () => {
+            expect(await b.aprovar(), caso).toMatchObject({ estado: 'falhou', erro: { codigo: 'RECUSADO_PELO_ORGAO' } })
+          })
+          // Os dois passaram pela porta, e os dois continuam na lista.
+          expect((await efeito(s.esc)).resultado.envios.map((x: { execucao_id: string }) => x.execucao_id), caso).toEqual([a.execucao_id, b.execucao_id])
+          const [noOrgao] = [...h.sped.recebidos.entries()].filter(([k]) => k.startsWith(`${s.esc}|`)).map(([, v]) => v)
+          if (caso === 'de B') noOrgao!.argumentos = { ...noOrgao!.argumentos, hash_arquivo: b.hash }
+          if (caso === 'de fora') noOrgao!.argumentos = { ...noOrgao!.argumentos, hash_arquivo: 'f'.repeat(64) }
+          h.sped.semMarca = caso === 'sem marca'
+          const envios = h.sped.envios
+          const fim = await b.retomar()
+          h.sped.semMarca = false
+          expect(h.sped.envios, caso).toBe(envios)
+          const entregas = await admin`select execucao_id, hash_arquivo, aprovado_por from entrega_obrigacao where escritorio_id = ${s.esc}`
+          if (caso === 'de A') {
+            expect(fim).toMatchObject({ estado: 'concluida', saida: { entrega_id: null, ja_entregue_por: a.execucao_id } })
+            expect(entregas.map((x) => ({ ...x }))).toEqual([{ execucao_id: a.execucao_id, hash_arquivo: a.hash, aprovado_por: 'u-ana' }])
+          } else if (caso === 'de B') {
+            expect(fim).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } })
+            expect(entregas.map((x) => ({ ...x }))).toEqual([{ execucao_id: b.execucao_id, hash_arquivo: b.hash, aprovado_por: 'u-bruno' }])
+          } else {
+            expect(fim, caso).toMatchObject({ estado: 'concluida', saida: { entrega_id: null, ja_entregue_por: null } })
+            expect(entregas, caso).toHaveLength(0)
+            const [aviso] = await avisosDe(s.esc, 'sem-autor')
+            expect(aviso!.destinatario_ids, caso).toEqual(expect.arrayContaining(['u-ana', 'u-bruno', 'u-gestora']))
+            expect(await efeito(s.esc), caso).toMatchObject({ estado: 'confirmado', resultado: { sem_autor: true, de_fora: caso === 'de fora' } })
+          }
+        }
+      })
+
+      it('quem aprovou perdeu a conta ou o setor antes da saída: nada sai, o efeito se solta, e pede nova aprovação', async () => {
+        for (const perder of ['conta', 'setor'] as const) {
+          const s = await semear(admin)
+          const a = await pedido(s)
+          const envios = h.sped.envios
+          await semConsultar({ enviar: [async (n) => {
+            if (perder === 'conta') await admin`update usuario set situacao = 'bloqueado' where escritorio_id = ${s.esc} and id = 'u-ana'`
+            else await admin`update vinculo_setor set arquivado_em = now() where escritorio_id = ${s.esc} and usuario_id = 'u-ana'`
+            return n()
+          }] }, async () => {
+            expect(await a.aprovar(), perder).toMatchObject({ estado: 'falhou', erro: { codigo: 'APROVADOR_SEM_PERMISSAO', mensagem: expect.stringMatching(/Peça de novo, para alguém que possa aprovar\.$/) } })
+          })
+          expect(h.sped.envios, perder).toBe(envios)
+          expect(await efeito(s.esc), perder).toMatchObject({ estado: 'falhou', resultado: { envios: [] } })
+          // A chave ficou livre: outra pessoa pede e envia.
+          expect(await (await pedido(s, 'u-bruno')).aprovar(), perder).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } })
+        }
+      })
+
+      it('quem pediu e aprovou perdeu a conta com o envio em dúvida: se chegou, o recibo se grava; se o órgão não mostra, fica preso e não se repete', async () => {
+        for (const chegou of [true, false]) {
+          const s = await semear(admin)
+          const a = await pedido(s)
+          if (!chegou) h.sped.falharAntesDeEnviar = 1
+          const envios = h.sped.envios
+          await naVez({ enviar: [perde(() => admin`update usuario set situacao = 'bloqueado' where escritorio_id = ${s.esc} and id = 'u-ana'`)] }, async () => {
+            const fim = await a.aprovar()
+            if (chegou) expect(fim).toMatchObject({ estado: 'concluida' })
+            else expect(fim).toMatchObject({ estado: 'falhou', erro: { codigo: 'APROVADOR_SEM_PERMISSAO', mensagem: expect.stringMatching(/pode ter chegado ao órgão.*Não peça outro/) } })
+          })
+          expect(h.sped.envios).toBe(envios + (chegou ? 1 : 0))
+          expect(await contar(admin, 'entrega_obrigacao', { execucao_id: a.execucao_id })).toBe(chegou ? 1 : 0)
+          expect((await efeito(s.esc)).estado).toBe(chegou ? 'confirmado' : 'reservado')
+        }
+      })
+
+      it('o que mudou entre a reserva e a saída barra na porta: competência, arquivo e CNPJ', async () => {
+        const mudancas: [string, (s: { esc: string }) => Promise<unknown>][] = [
+          ['competência', (s) => reabrir(s.esc)],
+          ['arquivo', (s) => admin`update documento set hash_sha256 = ${'e'.repeat(64)} where escritorio_id = ${s.esc}`],
+          ['CNPJ', (s) => admin`update cliente set documento = '11222333000181' where escritorio_id = ${s.esc}`],
+        ]
+        for (const [nome, mudar] of mudancas) {
+          const s = await semear(admin)
+          const a = await pedido(s)
+          const envios = h.sped.envios
+          await semConsultar({ enviar: [async (n) => { await mudar(s); return n() }] }, async () => {
+            expect(await a.aprovar(), nome).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO', mensagem: expect.stringMatching(/Peça de novo\.$/) } })
+          })
+          expect(h.sped.envios, nome).toBe(envios)
+          expect((await efeito(s.esc)).estado, nome).toBe('falhou')
+        }
+      })
+
+      it('arquivo ou CNPJ trocado com o cartão pendente: não se aprova', async () => {
+        for (const campo of ['arquivo', 'CNPJ'] as const) {
+          const s = await semear(admin)
+          const a = await pedido(s)
+          if (campo === 'arquivo') await admin`update documento set hash_sha256 = ${'e'.repeat(64)} where escritorio_id = ${s.esc}`
+          else await admin`update cliente set documento = '11222333000181' where escritorio_id = ${s.esc}`
+          expect(await decidir(s, a), campo).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_DESATUALIZADO' })
+          expect((await estado(s.esc, a.execucao_id)).estado, campo).toBe('aguardando_cartao')
+        }
+      })
+
+      it('em dúvida, e o órgão não mostra: só a pessoa que conferiu solta a chave, pela tela; o assistente externo e o integrante não', async () => {
+        const s = await semear(admin)
+        const a = await pedido(s)
+        h.sped.falharAntesDeEnviar = 1
+        await naVez({ enviar: [perde(() => reabrir(s.esc))] }, async () => void expect(await a.aprovar()).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO' } }))
+        // Outro pedido não nasce por cima deste: manda retomar o que parou.
+        await admin`update competencia_contabil set situacao = 'fechada' where escritorio_id = ${s.esc}`
+        const outro = await pedirEcd(s.esc, 'u-bruno', await documentoEcd(admin, s))
+        expect(await esperar(() => estado(s.esc, outro.execucao_id), (e) => FIM.includes(e.estado) || e.estado === 'aguardando_cartao')).toMatchObject({ estado: 'falhou', erro: { codigo: 'RETOMAR_ANTERIOR', mensagem: expect.stringContaining(a.execucao_id) } })
+        await reabrir(s.esc)
+        await expect(h.motor.retomar(await pessoa(admin, s.esc, 'u-ana', 'mcp'), a.execucao_id, { confirmo_que_nao_saiu: true })).rejects.toMatchObject({ codigo: 'SO_PESSOA' })
+        await expect(h.motor.retomar(await integrante(admin, s.esc, 'u-ana'), a.execucao_id, { confirmo_que_nao_saiu: true })).rejects.toThrow()
+        expect((await efeito(s.esc)).estado).toBe('reservado')
+        const envios = h.sped.envios
+        expect(await confirmarQueNaoSaiu(s, a)).toMatchObject({ estado: 'falhou', erro: { codigo: 'CARTAO_DESATUALIZADO', mensagem: expect.stringMatching(/Peça de novo\.$/) } })
+        expect(h.sped.envios).toBe(envios)
+        expect((await efeito(s.esc)).estado).toBe('falhou')
+        expect((await admin`select texto from evento where execucao_id = ${a.execucao_id} and nome = 'execucao.retomar'`).map((e) => e.texto)).toEqual([expect.stringContaining('afirmou que o envio anterior não chegou')])
+        await admin`update competencia_contabil set situacao = 'fechada' where escritorio_id = ${s.esc}`
+        expect(await (await pedido(s, 'u-bruno')).aprovar()).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } })
+      })
+
+      it('a pessoa disse que não chegou, e chegou: a Heild pergunta antes de acreditar', async () => {
+        const s = await semear(admin)
+        const a = await pedido(s)
+        await naVez({ enviar: [perde(() => reabrir(s.esc))], consultar: [async () => null] }, async () => void expect((await a.aprovar()).estado).toBe('falhou'))
+        const envios = h.sped.envios
+        expect(await confirmarQueNaoSaiu(s, a)).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } })
+        expect(h.sped.envios).toBe(envios)
+      })
+
+      it('conector que não pergunta de jeito nenhum: não repete, não solta e não manda pedir de novo, até a pessoa dizer que não chegou', async () => {
+        const s = await semear(admin)
+        const a = await pedido(s)
+        h.sped.falharAntesDeEnviar = 1
+        const chamadas = { n: 0 }
+        const conta = async (n: () => Promise<unknown>) => { chamadas.n++; return n() }
+        await semConsultar({ calado: true, enviar: [conta, conta, conta, conta] }, async () => {
+          for (const fim of [await a.aprovar(), await a.retomar()]) {
+            expect(fim).toMatchObject({ estado: 'falhou', erro: { codigo: 'ENVIO_EM_DUVIDA', mensagem: expect.stringMatching(/pode ter chegado ao órgão, e não há como perguntar daqui\. Não peça outro\..*ele sai de novo/) } })
+            expect(fim.erro.mensagem).not.toMatch(/pe[çc]a de novo/i)
+            expect((await efeito(s.esc)).estado).toBe('reservado')
+          }
+          expect(chamadas.n).toBe(1)
+          expect(await confirmarQueNaoSaiu(s, a)).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } })
+          expect(chamadas.n).toBe(2)
+        })
+        // A palavra valia para aquela tentativa, e não para as próximas.
+        expect((await estado(s.esc, a.execucao_id)).contexto?.nao_saiu).toBeUndefined()
+      })
+
+      it('resposta fora do esquema depois de sair deixa a dúvida, e não solta a chave', async () => {
+        const s = await semear(admin)
+        const a = await pedido(s)
+        await naVez({ enviar: [async (n) => { await n(); return { recibo: '<script>fora do esquema</script>' } }] }, async () => void expect(await a.aprovar()).toMatchObject({ estado: 'falhou', erro: { codigo: 'ESQUEMA_EXTERNO' } }))
+        expect((await efeito(s.esc)).estado).toBe('reservado')
+        expect(await a.retomar()).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } })
+      })
+
+      it('o mesmo job entregue de novo com o envio em voo: não manda outra vez antes do prazo do primeiro, e o resultado atrasado conclui', async () => {
+        const s = await semear(admin)
+        const a = await pedido(s)
+        const envios = h.sped.envios
+        let soltar!: () => void
+        const preso = new Promise<void>((r) => (soltar = r))
+        let saindo = 0
+        const executar = async (n: () => Promise<unknown>) => {
+          saindo++
+          await preso
+          return n()
+        }
+        await naVez({ enviar: [executar, executar, executar] }, async () => {
+          await decidir(s, a)
+          await esperar(async () => saindo, (n) => n === 1)
+          const ex = await estado(s.esc, a.execucao_id)
+          await h.motor.executarPasso({ escritorio_id: s.esc, execucao_id: a.execucao_id, ordem: ex.passo_atual, tentativa: ex.tentativa_passo })
+          await new Promise((r) => setTimeout(r, 1500))
+          expect(saindo).toBe(1)
+          // O job espera o prazo na fila, e não numa volta sem fim.
+          expect((await admin`select count(*)::int as n from pgboss.job where data ->> 'execucao_id' = ${a.execucao_id} and state in ('created', 'retry') and start_after > now() + interval '30 seconds'`)[0]!.n).toBe(1)
+          soltar()
+          expect(await a.parar()).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } })
+        })
+        expect(h.sped.envios).toBe(envios + 1)
+        expect(await contar(admin, 'entrega_obrigacao', { execucao_id: a.execucao_id })).toBe(1)
+      })
+
+      it('passado o teto do envio, o motor desiste de esperar e só repete depois de perguntar', async () => {
+        const s = await semear(admin)
+        const a = await pedido(s)
+        const envios = h.sped.envios
+        let sinal: AbortSignal | undefined
+        ;(h.sped as { teto_ms?: number }).teto_ms = 400
+        const executar = h.sped.executar
+        h.sped.executar = (async (metodo: string, args: Record<string, unknown>, o: { chave: string; escritorio_id: string; sinal?: AbortSignal }) => {
+          sinal ??= o.sinal
+          await executar.call(h.sped, metodo, args, o)
+          return new Promise(() => {})
+        }) as unknown as typeof executar
+        try {
+          expect(await a.aprovar()).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } })
+        } finally {
+          h.sped.executar = executar
+          delete (h.sped as { teto_ms?: number }).teto_ms
+        }
+        expect(sinal!.aborted).toBe(true)
+        expect(h.sped.envios).toBe(envios + 1)
+      })
+
+      it('o envio que chegou com um cartão que não está mais aprovado: a entrega não se grava, não se diz que é outro arquivo, e avisa', async () => {
+        const s = await semear(admin)
+        const a = await chegouEFalhou(s)
+        await admin.begin(async (tx) => {
+          await tx`set local session_replication_role = replica`
+          await tx`update cartao_aprovacao set status = 'cancelado' where id = ${a.cartao_id}`
+        })
+        const b = await pedido(s, 'u-bruno')
+        expect(await b.aprovar()).toMatchObject({ estado: 'concluida', saida: { entrega_id: null, ja_entregue_por: a.execucao_id } })
+        expect(await contar(admin, 'entrega_obrigacao', { escritorio_id: s.esc })).toBe(0)
+        expect((await avisosDe(s.esc, 'falta-registrar'))[0]).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-bruno', 'u-gestora']), corpo: expect.stringContaining('não está mais aprovado') })
+        const [passo] = await admin`select saida from passo_execucao where execucao_id = ${b.execucao_id} and nome = 'registrar_entrega' and estado = 'concluido'`
+        expect(passo!.saida).toMatchObject({ falta_registrar: true })
+      })
+
+      it('o aviso de que chegou não vai a conta desativada: sem ninguém do pedido, vai à gestão do setor', async () => {
+        const s = await semear(admin)
+        const a = await chegouEFalhou(s)
+        await admin`update usuario set situacao = 'desativado' where escritorio_id = ${s.esc} and id = 'u-ana'`
+        const b = await pedido(s, 'u-bruno')
+        expect(await b.aprovar()).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: a.execucao_id } })
+        const [aviso] = await avisosDe(s.esc, 'entrega')
+        expect(aviso!.destinatario_ids).toEqual(expect.arrayContaining(['u-gestora', 'u-admin']))
+        expect(aviso!.destinatario_ids).not.toContain('u-ana')
+      })
+
+      it('a conferência do ato para quem envia fora dos passos é a mesma: aprovação, quem aprovou e o que o passo confere no banco', async () => {
+        const s = await semear(admin)
+        const a = await pedido(s)
+        await naVez({ enviar: [recusa] }, async () => void (await a.aprovar()))
+        const conferir = (cartao_id: string, revalidar: boolean) => comEscritorio(admin, s.esc, (tx) => h.motor.conferirAto(tx, { cartao_id, revalidar }))
+        await conferir(a.cartao_id, true)
+        await expect(conferir('nao-existe', false)).rejects.toMatchObject({ codigo: 'SEM_APROVACAO' })
+        await reabrir(s.esc)
+        await conferir(a.cartao_id, false)
+        await expect(conferir(a.cartao_id, true)).rejects.toMatchObject({ codigo: 'CARTAO_DESATUALIZADO' })
+        const [linha] = await admin`select argumentos from cartao_aprovacao where id = ${a.cartao_id}`
+        await reescrever(a.cartao_id, { ...linha!.argumentos, exercicio: '1999' })
+        await expect(conferir(a.cartao_id, false)).rejects.toMatchObject({ codigo: expect.stringMatching(/ARGUMENTOS_INVALIDOS|SEM_APROVACAO/) })
+        await reescrever(a.cartao_id, linha!.argumentos)
+        await admin`update usuario set situacao = 'bloqueado' where escritorio_id = ${s.esc} and id = 'u-ana'`
+        await expect(conferir(a.cartao_id, false)).rejects.toMatchObject({ codigo: 'APROVADOR_SEM_PERMISSAO' })
       })
     })
 

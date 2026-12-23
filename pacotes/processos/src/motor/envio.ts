@@ -1,0 +1,88 @@
+import type { Tx } from '../banco.ts'
+import { ErroRegra } from '../contexto.ts'
+
+/**
+ * O envio que pode ter chegado ao órgão. O efeito externo (`efeito_externo`) guarda, em `resultado`, todos os
+ * que passaram pela porta de saída e ainda não têm resposta certa, e não só o último: o órgão pode mostrar
+ * qualquer um deles depois. De quem é o que ele mostra se decide aqui.
+ */
+
+/** De quem é um envio: o pedido, o cartão e os argumentos com que ele saiu. */
+export interface OrigemDoEnvio {
+  execucao_id: string
+  cartao_id: string | null
+  argumentos_hash: string
+}
+
+export interface ControleDoEnvio {
+  /** Passaram pela porta de saída e podem ter chegado, do mais antigo ao mais novo. */
+  envios: OrigemDoEnvio[]
+  /** Pedidos de que alguém desistiu antes de sair. Não são donos de nada: quem os aprovou é avisado se algo aparecer. */
+  desistidos: OrigemDoEnvio[]
+  /** Quem está com o envio na mão agora, e até quando ele ainda pode estar saindo. */
+  posse: { id: string; ate: string | null } | null
+}
+
+export const mesmoEnvio = (a: OrigemDoEnvio, b: OrigemDoEnvio) => a.execucao_id === b.execucao_id && a.cartao_id === b.cartao_id && a.argumentos_hash === b.argumentos_hash
+const origem = (o: OrigemDoEnvio): OrigemDoEnvio => ({ execucao_id: o.execucao_id, cartao_id: o.cartao_id, argumentos_hash: o.argumentos_hash })
+export const comEnvio = (lista: OrigemDoEnvio[], o: OrigemDoEnvio) => (lista.some((x) => mesmoEnvio(x, o)) ? lista : [...lista, origem(o)])
+export const semEnvio = (lista: OrigemDoEnvio[], o: OrigemDoEnvio) => lista.filter((x) => !mesmoEnvio(x, o))
+
+type LinhaEfeito = OrigemDoEnvio & { estado: string; resultado: Record<string, unknown> | null }
+
+/** O que o efeito guarda. A linha gravada antes desta lista existir não diz se saiu: conta como quem pode ter saído. */
+export function controleDe(ef: LinhaEfeito | null | undefined): ControleDoEnvio {
+  const r = (ef?.resultado ?? {}) as Partial<ControleDoEnvio> & { anterior?: OrigemDoEnvio; codigo?: string }
+  if (!ef) return { envios: [], desistidos: [], posse: null }
+  if (Array.isArray(r.envios)) return { envios: r.envios, desistidos: r.desistidos ?? [], posse: r.posse ?? null }
+  const antes = r.anterior ? [origem(r.anterior)] : []
+  return r.codigo === 'DESISTIU' ? { envios: antes, desistidos: [origem(ef)], posse: null } : { envios: comEnvio(antes, ef), desistidos: [], posse: null }
+}
+
+/** O que o conector devolve em `consultar` quando sabe que nada desta chave saiu. `null` não diz isso. */
+export const NAO_SAIU = { nao_saiu: true } as const
+export const naoSaiu = (r: Record<string, unknown> | null): boolean => r?.nao_saiu === true
+
+/**
+ * O conector parou, e o que saiu antes (ou agora) continua sem resposta certa. O efeito fica reservado: só o
+ * órgão, ou uma pessoa, diz que não chegou. Os outros `ErroRegra` do `executar` são a recusa do órgão.
+ */
+export class ErroEnvioEmDuvida extends ErroRegra {}
+
+/** Esta tentativa perdeu a vez: outra está com o envio, ou ele já se resolveu. Não é falha, e ela não faz mais nada. */
+export class ErroForaDaVez extends Error {}
+/** Outro envio desta chave ainda pode estar saindo: espera o prazo dele antes de mandar. */
+export class ErroAindaSaindo extends Error {
+  constructor(readonly ate: Date) {
+    super('O envio anterior ainda pode estar saindo.')
+  }
+}
+
+/** Os campos com que o conector fala com o motor; só ficam no resultado do passo que os declara no esquema. */
+const DO_MOTOR = new Set(['envio', 'marca', 'repetido'])
+export const semOsDoMotor = (r: Record<string, unknown>, declarados: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !DO_MOTOR.has(k) || Object.hasOwn(declarados, k)))
+
+/** `de_fora`: o órgão mostra um envio que não é de nenhum pedido da Heild. */
+export type DonoDoEnvio = { dono: OrigemDoEnvio } | { dono: null; de_fora: boolean }
+
+/**
+ * De quem é o que o órgão mostrou, na ordem do que prova mais: o cartão que o conector aponta (`envio`), a
+ * marca do conteúdo (`marca`, o hash do arquivo) comparada com o que cada cartão aprovou, e, sem nada disso,
+ * haver um candidato só. Na dúvida, ninguém: a entrega não se grava em nome de quem pode não ter enviado.
+ */
+export async function donoDoQueChegou(tx: Tx, o: { resposta: Record<string, unknown>; envios: OrigemDoEnvio[]; eu: OrigemDoEnvio; marca?: (argumentos: Record<string, unknown>) => string }): Promise<DonoDoEnvio> {
+  const envio = o.resposta.envio as { cartao_id?: string | null } | undefined
+  if (envio && typeof envio === 'object' && envio.cartao_id !== undefined) {
+    if (envio.cartao_id === null) return { dono: null, de_fora: true }
+    const conhecido = [...o.envios, o.eu].find((x) => x.cartao_id === envio.cartao_id)
+    if (conhecido) return { dono: conhecido }
+    const [c] = await tx`select execucao_id, id as cartao_id, argumentos_hash from cartao_aprovacao where id = ${envio.cartao_id} and execucao_id is not null`
+    return c ? { dono: origem(c as unknown as OrigemDoEnvio) } : { dono: null, de_fora: false }
+  }
+  if (typeof o.resposta.marca === 'string' && o.marca) {
+    const cartoes = await tx`select id, coalesce(argumentos_editados, argumentos) as argumentos from cartao_aprovacao where id = any(${o.envios.flatMap((x) => x.cartao_id ?? [])})`
+    const iguais = o.envios.filter((x) => cartoes.some((c) => c.id === x.cartao_id && o.marca!(c.argumentos as Record<string, unknown>) === o.resposta.marca))
+    return iguais.length === 1 ? { dono: iguais[0]! } : { dono: null, de_fora: iguais.length === 0 }
+  }
+  return o.envios.length === 1 ? { dono: o.envios[0]! } : { dono: null, de_fora: false }
+}

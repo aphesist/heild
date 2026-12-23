@@ -405,7 +405,7 @@ export interface PedidoChamada {
   cartao_id?: string | null
   /** Envio que o motor reservou: na posse, o conector confere que a reserva ainda é desta execução. */
   reserva?: { chave: string; execucao_id: string }
-  /** O motor quer saber o instante em que este envio começa a sair, depois de perguntado se o anterior chegou. */
+  /** A porta de saída do motor: chamada logo antes de mandar, depois de perguntado se o anterior chegou. Se ela recusa, nada sai. */
   ao_sair?: () => Promise<void>
 }
 
