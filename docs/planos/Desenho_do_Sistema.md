@@ -594,3 +594,10 @@ Regra fixada pela coordenação depois da terceira leitura independente do acess
 - **O que sai é o que foi aprovado.** Depois de editado, o efeito e a mensagem ao cliente usam o texto e os valores aprovados; o pedido original fica guardado à parte, na trilha.
 - **O valor editado passa pelas mesmas regras do pedido** (competência aberta, prazo, limite): editar não é caminho para o que o procedimento recusaria.
 
+## Adendo: Arquivos › Pastas, o que a pasta mostra e a árvore em tela estreita (23/12/2026)
+
+Desenho novo vindo da construção das telas, registrado pela coordenação; segue como proposta até a confirmação do Enzo. Completa a seção 1.4 (Documentos).
+
+- **Pasta que só tem subpastas** mostra, abaixo delas, "Últimos nas pastas de dentro": os documentos mais recentes de qualquer nível, com "Ver todos". O que se procura quase sempre é o documento que acabou de chegar, e ele fica a um clique.
+- **A árvore de pastas** tem a altura do que lista, limitada à da pasta aberta, e rola por dentro. Em tela estreita (abaixo de 1024 px), ela vira o seletor "Pasta de", para a lista de clientes não empurrar a pasta para fora da tela.
+

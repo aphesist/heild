@@ -699,3 +699,12 @@ Esclarecimento do Enzo de 15/11/2026, transmitido pela coordenação. As "catego
 ## Adendo: feedforward e lacunas no Consultor da empresa, como passo posterior (15/11/2026)
 
 Decisão do Enzo de 15/11/2026, transmitida pela coordenação. Os padrões de feedforward (o que a IA vai supor aparece antes, com sublinhados editáveis) e de lacunas (rascunho com espaços a preencher) entram no Consultor da empresa (seção 9) **num passo posterior**, depois do Painel e do chat da equipe; a pergunta do cliente mostra, antes do envio, a empresa, a competência e o assunto que o Consultor vai assumir. O resto do app segue como está, e a conversa pelo WhatsApp não muda (texto puro). Padrão no [Desenho do Sistema](../Desenho_do_Sistema.md), adendo do mesmo dia.
+
+## Adendo: "fora do horário" segue o expediente do CRM (23/12/2026)
+
+Achado da construção das telas, registrado pela coordenação; segue como proposta até a confirmação do Enzo. Revê o item 4 da lista de estados da conversa ("Fora do horário", que citava 04, 4.5).
+
+- **Uma fonte só.** O aviso de "fora do horário" na conversa do app do cliente vale o mesmo expediente que o escritório configura no CRM (04, A.12), e não um horário fixo do aplicativo.
+- **Consequência do padrão.** Como o horário de atendimento nasce desligado, o aviso não aparece até o escritório ligar o expediente; com ele desligado, a conversa do app se comporta como sempre aberta e os prazos de resposta correm em horas corridas.
+- **Que horas são.** Em produção vale a hora do servidor, no fuso do escritório; na demonstração, o momento fixo dela. Nunca o relógio do aparelho do cliente.
+
