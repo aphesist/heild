@@ -148,7 +148,7 @@ export function ListaAnexos({ m }: { m: MensagemInterna }) {
         <button key={a.nome} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex max-w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
           <PaperclipIcon className="text-muted-foreground size-3.5 shrink-0" />
           <span className="max-w-48 truncate font-medium">{a.nome}</span>
-          <span className="text-muted-foreground">{a.tamanho}</span>
+          <span className="text-muted-foreground shrink-0 whitespace-nowrap">{a.tamanho}</span>
         </button>
       ))}
     </div>
