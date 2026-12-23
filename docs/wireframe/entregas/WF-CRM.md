@@ -30,7 +30,8 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 - `ambiente/lab-s05.tsx`: botões de demonstração.
 - `dados/crm.ts`: campos opcionais e duas conversas novas no fim (Loja Bela Vista e Café Central).
 - `lab/UiLab.tsx`: registro das fichas.
-- `telas/config/integrantes-s09.tsx`: só o bloco de envio ao cliente e a lista de clientes-piloto.
+- `telas/config/integrantes-s09.tsx`: só o bloco de envio ao cliente e a lista de clientes-piloto (sai o interruptor).
+- `components/ui/formulario.tsx` e `lab/fichas.tsx`: `Segmentado` com opção impedida (commit próprio, `e2e6cba`).
 
 `telas/crm/config/Numero.tsx` ficou sem uso, porque o cartão novo o substitui, e foi apagado com o aceite da coordenação.
 
@@ -39,7 +40,7 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 | Verificação | Resultado |
 | --- | --- |
 | `npm run build` (regras de rolagem e raios) e typecheck | passam |
-| `s05b-crm-numero-unico.cjs` (novo, os seis itens; cinco blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado; cerca de 90 s) | 162 de 162 |
+| `s05b-crm-numero-unico.cjs` (novo, os seis itens; cinco blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado; cerca de 90 s) | 174 de 174 |
 | Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | No commit `73da1c6`, 935 verificações passam, nenhuma falha; `s09-arquivos-config` para no meio (abaixo) |
 | `ui-lab-qa.cjs`, fichas do CRM, cinco larguras | 2.055 casos, 0 achados |
 | `ui-lab-qa.cjs`, Conversas, Números e Configurações › Integrantes, cinco larguras e quatro variantes | 60 casos, 0 achados (igual à base) |
