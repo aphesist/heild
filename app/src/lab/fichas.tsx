@@ -32,6 +32,7 @@ import * as exemplo from '@/dados/exemplo'
 import { abasPainel } from '@/dados/painel'
 import type { Tarefa as TarefaTela, StatusTarefa } from '@/dados/tipos'
 import type { Tarefa as TarefaE } from '@/nucleo/modelo/entidades'
+import { ListaRolavel } from '@/telas/financeiro/comum'
 import { Linha, Tabela } from '@/telas/painel/Tabela'
 import { colunasTarefas, LinhaTarefa } from '@/telas/tarefas/ListaTarefas'
 import { cn } from '@/lib/utils'
@@ -642,7 +643,32 @@ function FichaRolagem({ p }: { p: ParamsLab }) {
   )
 }
 
+/** Lista com teto do Financeiro e do BPO: até o teto (8 linhas de 48px) nada esmaece; além dele, só a borda com mais conteúdo. */
+function FichaListaRolavel({ p }: { p: ParamsLab }) {
+  const n = Number(p.variante ?? 9)
+  return (
+    <Caixa>
+      <TituloBloco>Lista com {n === 1 ? '1 item' : `${n} itens`}</TituloBloco>
+      {n === 0 ? (
+        <EstadoVazio compacto icone={TrayIcon} titulo="Nada por aqui" descricao="Quando chegar algo, aparece nesta lista." />
+      ) : (
+        <ListaRolavel>
+          <ul>
+            {Array.from({ length: n }, (_, i) => (
+              <li key={i} className="flex h-12 items-center gap-3 text-sm">
+                <span className="min-w-0 flex-1 truncate">{textoDe(p.texto, i)}</span>
+                <span className="text-muted-foreground shrink-0 tabular-nums">{brl(120 + i * 37)}</span>
+              </li>
+            ))}
+          </ul>
+        </ListaRolavel>
+      )}
+    </Caixa>
+  )
+}
+
 export const fichasComponentes: FichaLab[] = [
+  { id: 'lista-rolavel', nome: 'Lista com teto', grupo: 'Listas e tabelas', descricao: 'ListaRolavel do Financeiro e do BPO: cresce até o teto e depois rola por dentro. A borda esmaece só do lado que tem mais conteúdo; no fim da lista, a rolagem passa para a página.', eixos: { estados: ['padrao'], texto: true, variantes: [{ valor: '9', rotulo: '9 itens (teto + 1)' }, { valor: '8', rotulo: '8 itens (teto exato)' }, { valor: '0', rotulo: '0 itens' }, { valor: '1', rotulo: '1 item' }, { valor: '200', rotulo: '200 itens' }] }, render: (p) => <FichaListaRolavel p={p} /> },
   { id: 'tarefas', nome: 'Lista de tarefas', grupo: 'Listas e tabelas', descricao: 'A linha de tarefa das telas (LinhaTarefa) na ListaColunas: selo e ação com o tamanho do conteúdo, texto truncado com título. Caso de teste da tag "aguard. cliente".', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'selecionado', 'hover', 'foco'], itens: true, texto: true, tamanhos: ['G', 'L', 'XL', 'livre'] }, render: (p) => <FichaTarefas p={p} /> },
   { id: 'lista-colunas', nome: 'Lista em colunas', grupo: 'Listas e tabelas', descricao: 'ListaColunas, LinhaColunas e Celula: uma grade para cabeçalho e linhas; no estreito, a situação desce para a linha de baixo.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'selecionado'], itens: true, texto: true, tamanhos: ['M', 'G', 'L', 'XL', 'livre'] }, render: (p) => <FichaListaColunas p={p} /> },
   { id: 'lista-virtual', nome: 'Lista completa na gaveta', grupo: 'Listas e tabelas', descricao: 'ListaVirtual: acima de 150 itens só a janela visível é desenhada, em uma coluna ou em grade.', eixos: { estados: ['padrao'], texto: true, variantes: [{ valor: '1', rotulo: 'uma coluna, 400 itens' }, { valor: '3', rotulo: 'três colunas, 400 itens' }, { valor: 'filhos', rotulo: 'três colunas, itens já montados' }] }, render: (p) => <FichaListaVirtual p={p} /> },

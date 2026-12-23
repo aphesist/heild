@@ -1,4 +1,6 @@
+import type { ContatoCliente } from '@/ambiente/clientes'
 import { mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
+import { AvisoRemetente, confirmarRemetente, contatoAOferecer, GavetaContato, OfertaContato, pedidoDeConfirmacao, pendenciaDe, porQueTravou, SeloRemetente, TRAVA_REMETENTE } from './remetente'
 import {
   ArrowBendUpRightIcon,
   ChatsCircleIcon,
@@ -51,7 +53,7 @@ import { assinar, useBloqueados, useCfgAtendimento } from './s05/config'
 import { DialogoAgendar, DialogoAutorizacao, DialogoLigarCliente, DialogoMover, exportarConversa, SimulacaoAtendimento } from './s05/acoes'
 import { CalendarPlusIcon, DownloadSimpleIcon, EnvelopeOpenIcon, FlaskIcon, ArrowsDownUpIcon, SealCheckIcon } from '@phosphor-icons/react'
 import { useDesvioCampo } from '@/lib/desvio-campo'
-import { RascunhoComLacunas, lacunasEmBranco, numeroPorExtenso, type ParteRascunho, type QualquerValor } from '@/components/kit'
+import { RascunhoComLacunas, useConfirmar, usePode, lacunasEmBranco, numeroPorExtenso, type ParteRascunho, type QualquerValor } from '@/components/kit'
 import { sugestaoDoIntegrante, textoDaSugestao } from './s05/sugestao'
 import { numeroDaConversa, numeroNoAr, useNumeros } from './numero-unico/canais'
 import { comIdentificacao, lerConversa, precisaIdentificar, transferir } from './numero-unico/motor'
@@ -150,7 +152,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
   // CNPJ inteiro, com ou sem pontuação e com letras: acha pelo cadastro do cliente.
   const doCnpj = normalizarCnpj(busca) ? new Set(loja.clientes.filter((x) => mesmoCnpj(x.documento, busca)).map((x) => x.id)) : null
   const lista = porVisao[visao]
-    .filter((c) => !termo || (!!c.clienteId && !!doCnpj?.has(c.clienteId)) || [c.cliente, c.pessoa.nome, c.previa, ...c.etiquetas, ...c.itens.map((i) => ('texto' in i ? i.texto : '') + ('audio' in i && i.audio ? i.audio.transcricao : ''))].join(' ').toLowerCase().includes(termo))
+    .filter((c) => !termo || (!!c.clienteId && !!doCnpj?.has(c.clienteId)) || [c.cliente, c.pessoa.nome, c.previa, ...c.etiquetas, ...c.itens.map((i) => ('texto' in i ? i.texto : '') + ' ' + ('editada_no_aparelho' in i && i.editada_no_aparelho ? i.editada_no_aparelho.texto : '') + ' ' + ('audio' in i && i.audio ? i.audio.transcricao : ''))].join(' ').toLowerCase().includes(termo))
     .sort(ordem)
 
   // No computador, abre a primeira da lista; no celular, começa na lista.
@@ -301,6 +303,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                       <span className={cn('min-w-0 truncate', !c.responsavel && !c.no_fluxo && c.status !== 'resolvida' && 'text-warning-text font-medium')}>{c.responsavel ?? (c.status === 'resolvida' ? '' : c.no_fluxo ? rotuloNoFluxo[c.no_fluxo] : 'sem responsável')}</span>
                       <span className="ml-auto shrink-0">{rotuloStatus[c.status]}</span>
                     </span>
+                    {pendenciaDe(c) && <SeloRemetente motivo={pendenciaDe(c)!.motivo} />}
                   </button>
                 </li>
               ))}
@@ -424,6 +427,37 @@ function Conversa({
   const identifica = canal === 'whatsapp' && precisaIdentificar(c, numeros)
   const anterior = conversas.find((x) => x.id === c.conversa_anterior_id)
   const [destinoTransf, setDestinoTransf] = useState<SetorIntegrante | null>(null)
+  // E-mail de quem não se sabe se fala pelo cliente: nada de documento nem de cadastro até uma pessoa confirmar.
+  const pendencia = pendenciaDe(c)
+  const remetentePendente = !!pendencia
+  const confirmar = useConfirmar()
+  const podeConfirmar = usePode('conversa.confirmar_remetente', { setor_id: c.setor, cliente_id: c.clienteId }) && !somenteLeitura
+  const pedirConfirmacao = async () => {
+    if (!pendencia || !(await confirmar(pedidoDeConfirmacao(pendencia, c.cliente)))) return
+    const outra = pendencia.motivo === 'nao_e_contato'
+    onAtualizar((x) => {
+      const y = confirmarRemetente(x, pendencia, eu, agoraCrm())
+      return { ...y, itens: [...y.itens, marco(outra ? `${eu} confirmou que ${pendencia.nome} fala pelo cliente` : `${eu} confirmou o remetente`)] }
+    })
+    registrar(outra ? `${eu} confirmou que ${pendencia.nome} (${pendencia.contato}) fala por ${c.cliente ?? 'este cliente'}` : `${eu} confirmou que ${pendencia.contato} é de ${pendencia.nome}`, 'conversa.confirmar_remetente', { cliente_id: c.clienteId, setor_id: c.setor })
+  }
+  const recusarSemConfirmar = () => lojaConv.toastErro(porQueTravou(pendencia))
+  // Confirmada, a pessoa pode virar contato do cliente: passo à parte, nunca automático.
+  const fichaDoCliente = lojaConv.fichaDe(c.clienteId)
+  const [adicionando, setAdicionando] = useState(false)
+  const podeContato = usePode('cliente.atualizar', { cliente_id: c.clienteId }) && !somenteLeitura
+  const novoContato = !pendencia && podeContato && fichaDoCliente ? contatoAOferecer(c, fichaDoCliente.contatos) : null
+  const adicionarContato = (contato: ContatoCliente) => {
+    if (!fichaDoCliente) return
+    lojaConv.salvarFicha({ ...fichaDoCliente, contatos: [...fichaDoCliente.contatos, contato] })
+    registrar(`${eu} adicionou ${contato.nome} (${contato.email}) aos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
+    setAdicionando(false)
+    lojaConv.toastDesfazer(`${contato.nome} agora é contato do cliente`, () => {
+      const atual = lojaConv.fichaDe(c.clienteId) ?? fichaDoCliente
+      lojaConv.salvarFicha({ ...atual, contatos: atual.contatos.filter((k) => k.email !== contato.email) })
+      registrar(`${eu} desfez: ${contato.nome} saiu dos contatos de ${c.cliente ?? 'cliente'}`, 'ficha.atualizar', { cliente_id: c.clienteId })
+    })
+  }
   const verNumeros = () => nav.irPara({ modulo: 'crm', aba: 'numeros' })
   const passarPara = (s: SetorIntegrante, op: { manter_numero: boolean; avisar: boolean; motivo: string }) => {
     const id = transferir(lojaConv, lerConversa(c.id) ?? c, s, { quem: eu, ...op })
@@ -473,6 +507,7 @@ function Conversa({
     if (comSugestao && faltamLacunas > 0) return
     const t0 = (comSugestao ? textoDaSugestao(sugestao.partes, sugestao.valores) : texto).trim()
     if (!t0 || foraDoAr) return
+    if (modo === 'responder' && anexo && remetentePendente) return recusarSemConfirmar()
     if (cnpjErrado) {
       lojaConv.toastErro('Envio bloqueado: o CNPJ do documento não é o da empresa desta conversa (D-34).')
       return
@@ -558,10 +593,10 @@ function Conversa({
                   }
                 >
                   <RotuloMenu>O integrante deduziu pelo número e pelo assunto</RotuloMenu>
-                  <ItemMenu icone={<CheckCircleIcon />} onClick={() => onAtualizar((x) => ({ ...x, clienteInferido: false, itens: [...x.itens, marco(`${eu} confirmou o cliente ${x.cliente}`)] }))}>
+                  <ItemMenu icone={<CheckCircleIcon />} desabilitado={remetentePendente} detalhe={remetentePendente ? TRAVA_REMETENTE : undefined} onClick={() => onAtualizar((x) => ({ ...x, clienteInferido: false, itens: [...x.itens, marco(`${eu} confirmou o cliente ${x.cliente}`)] }))}>
                     Confirmar {c.cliente}
                   </ItemMenu>
-                  <ItemMenu icone={<LinkSimpleIcon />} onClick={() => setDialogo('ligar')}>
+                  <ItemMenu icone={<LinkSimpleIcon />} desabilitado={remetentePendente} detalhe={remetentePendente ? TRAVA_REMETENTE : undefined} onClick={() => setDialogo('ligar')}>
                     É outra empresa…
                   </ItemMenu>
                 </Menu>
@@ -727,14 +762,14 @@ function Conversa({
               <ItemMenu icone={<CalendarPlusIcon />} detalhe="três horários livres; o cliente confirma por botão" onClick={() => setDialogo('agendar')}>
                 Agendar reunião
               </ItemMenu>
-              <ItemMenu icone={<LinkSimpleIcon />} detalhe="lead que já é cliente ou pessoa com várias empresas: cartão ao Gestor" onClick={() => setDialogo('ligar')}>
+              <ItemMenu icone={<LinkSimpleIcon />} desabilitado={remetentePendente} detalhe={remetentePendente ? TRAVA_REMETENTE : 'lead que já é cliente ou pessoa com várias empresas: cartão ao Gestor'} onClick={() => setDialogo('ligar')}>
                 Ligar a cliente
               </ItemMenu>
               <ItemMenu icone={<ArrowsDownUpIcon />} detalhe="para a conversa certa da mesma pessoa" onClick={() => setDialogo('mover')}>
                 Mover mensagem
               </ItemMenu>
               {!c.lead && (
-                <ItemMenu icone={<SealCheckIcon />} detalhe='"pode transmitir" vira prova na tarefa' onClick={() => setDialogo('autorizacao')}>
+                <ItemMenu icone={<SealCheckIcon />} desabilitado={remetentePendente} detalhe={remetentePendente ? TRAVA_REMETENTE : '"pode transmitir" vira prova na tarefa'} onClick={() => setDialogo('autorizacao')}>
                   Registrar autorização
                 </ItemMenu>
               )}
@@ -789,6 +824,9 @@ function Conversa({
           </div>
         )}
         <FaixaNumero c={c} numero={numero} onVerNumeros={verNumeros} />
+        {pendencia && <AvisoRemetente pendencia={pendencia} onConfirmar={podeConfirmar ? pedirConfirmacao : undefined} />}
+        {novoContato && <OfertaContato pessoa={novoContato} cliente={c.cliente ?? 'este cliente'} onAdicionar={() => setAdicionando(true)} onDispensar={() => onAtualizar((x) => ({ ...x, contatos_dispensados: [...(x.contatos_dispensados ?? []), novoContato.contato] }))} />}
+        {novoContato && adicionando && <GavetaContato pessoa={novoContato} cliente={c.cliente ?? 'Este cliente'} onFechar={() => setAdicionando(false)} onSalvar={adicionarContato} />}
       </header>
 
       {/* Histórico */}
@@ -808,7 +846,7 @@ function Conversa({
               key={'id' in i ? i.id : `d${k}`}
               item={i}
               onAbrirAnexo={(nome) => docsConv.abrir(nome, { clienteNome: c.cliente, setor: c.setor, origem: 'conversa', por: `${c.pessoa.nome} (${c.lead ? 'lead' : 'cliente'})` })}
-              onReenviar={(id) =>
+              onReenviar={remetentePendente ? undefined : (id) =>
                 onAtualizar((x) => {
                   const m = x.itens.find((i) => i.tipo === 'mensagem' && i.id === id) as Extract<ItemConversa, { tipo: 'mensagem' }> | undefined
                   const outro = m?.canal === 'email' ? 'WhatsApp' : 'e-mail'
@@ -817,6 +855,7 @@ function Conversa({
               }
               onDecidir={(id, acao) => {
                 let texto = ''
+                if (remetentePendente && (acao === 'Reenviar' || acao === 'Ligar à empresa')) return recusarSemConfirmar()
                 // "Parece ser do X. Transferir?" (A.10): aprovar transfere pelo mesmo número; recusar ensina a triagem.
                 const cartao = c.itens.find((i) => i.tipo === 'cartao' && i.id === id)
                 if (cartao?.tipo === 'cartao' && cartao.transferir_para) {
@@ -878,7 +917,8 @@ function Conversa({
               </div>
             </div>
           )}
-          <div ref={fim} />
+          {/* A folga de baixo entra na conta: a última mensagem não fica atrás do botão do chat. */}
+        <div ref={fim} className="scroll-mb-16" />
         </div>
       </AreaRolagem>
 
@@ -1025,14 +1065,19 @@ function Conversa({
                       </Button>
                     }
                   >
-                    <RotuloMenu>Documentos de {c.cliente ?? 'quem escreve'}</RotuloMenu>
-                    {docsDoCliente.map((d) => (
+                    <RotuloMenu>{remetentePendente ? 'Documento só depois de confirmar o remetente' : `Documentos de ${c.cliente ?? 'quem escreve'}`}</RotuloMenu>
+                    {remetentePendente && podeConfirmar && (
+                      <ItemMenu icone={<SealCheckIcon />} onClick={() => void pedirConfirmacao()}>
+                        Confirmar remetente
+                      </ItemMenu>
+                    )}
+                    {!remetentePendente && docsDoCliente.map((d) => (
                       <ItemMenu key={d.id} onClick={() => setAnexoDoc({ nome: d.nome_arquivo, clienteId: d.cliente_id })}>
                         {d.nome_arquivo}
                       </ItemMenu>
                     ))}
-                    <ItemMenu onClick={() => setAnexo(`Documento ${c.cliente ?? ''} ${hojeCrm().toLocaleDateString('pt-BR')}.pdf`.replace('  ', ' '))}>Enviar arquivo do computador</ItemMenu>
-                    {docOutraEmpresa && c.clienteId && (
+                    {!remetentePendente && <ItemMenu onClick={() => setAnexo(`Documento ${c.cliente ?? ''} ${hojeCrm().toLocaleDateString('pt-BR')}.pdf`.replace('  ', ' '))}>Enviar arquivo do computador</ItemMenu>}
+                    {docOutraEmpresa && c.clienteId && !remetentePendente && (
                       <ItemMenu detalhe="demonstra a conferência do CNPJ (D-34)" onClick={() => setAnexoDoc({ nome: docOutraEmpresa.nome_arquivo, clienteId: docOutraEmpresa.cliente_id })}>
                         {docOutraEmpresa.nome_arquivo} (de outra empresa)
                       </ItemMenu>

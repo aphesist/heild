@@ -1,5 +1,6 @@
 import { CaretLeftIcon, CaretRightIcon, CheckIcon, MagnifyingGlassIcon, MinusIcon, PlusIcon } from '@phosphor-icons/react'
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { HOJE_TS } from '@/dados/timesheet-tempo'
@@ -116,22 +117,47 @@ function SeletorMultipla({ config, valor, rotulo, aplicar }: PropsSeletor) {
   const [marcados, setMarcados] = useState<string[]>(Array.isArray(valor) ? (valor as string[]) : [])
   const [extras, setExtras] = useState<Opcao[]>(() => marcados.filter((m) => !c.opcoes.some((o) => o.valor === m)).map((m) => ({ valor: m, rotulo: m })))
   const todas = [...c.opcoes, ...extras]
+  // Lista longa (a carteira inteira, por exemplo): busca em cima, fichas rolando por dentro e "Pronto" sempre à vista.
+  const longa = todas.length > 7
+  const [busca, setBusca] = useState('')
+  const q = longa ? busca.trim().toLowerCase() : ''
+  const visiveis = q ? todas.filter((o) => `${o.rotulo} ${o.detalhe ?? ''}`.toLowerCase().includes(q)) : todas
   const alternar = (v: string) => setMarcados((xs) => (xs.includes(v) ? xs.filter((x) => x !== v) : [...xs, v]))
+  // No toque, o foco não vai para a busca: o teclado cobriria a lista. Começa no "Pronto".
+  const toque = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+  const pronto = (
+    <Button size="sm" className="shrink-0 rounded-full" autoFocus={longa && toque} onClick={() => aplicar(marcados, true)}>
+      Pronto{marcados.length ? ` (${marcados.length})` : ''}
+    </Button>
+  )
   return (
     <div className="flex flex-col gap-2">
-      <EstadoDasOpcoes estado={c}>
-        <div role="group" aria-label={rotulo} className="flex flex-wrap gap-1.5 p-0.5">
-          {todas.map((o) => {
-            const sim = marcados.includes(o.valor)
-            return (
-              <button key={o.valor} type="button" aria-pressed={sim} onClick={() => alternar(o.valor)} className={cn('flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm transition-colors pointer-coarse:h-11', sim ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised shadow-contorno')}>
-                {o.icone ? <o.icone className="size-4 shrink-0" aria-hidden /> : null}
-                <span className="min-w-0 truncate">{o.rotulo}</span>
-              </button>
-            )
-          })}
-          {!todas.length && <p className="text-muted-foreground px-1 py-1 text-sm">Nada para escolher ainda.</p>}
+      {/* Na lista longa, "Pronto" vem antes das fichas: à vista e a um Tab, com o teclado aberto ou não. */}
+      {longa && (
+        <div className="flex shrink-0 items-center gap-2">
+          <label className="bg-raised shadow-contorno flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 pointer-coarse:h-11">
+            <MagnifyingGlassIcon className="text-muted-foreground size-4 shrink-0" aria-hidden />
+            <input aria-label={`Buscar ${rotulo.toLowerCase()}`} value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+          </label>
+          {pronto}
         </div>
+      )}
+      <EstadoDasOpcoes estado={c}>
+        <AreaRolagem className={longa ? 'max-h-[min(12rem,25dvh)]' : undefined}>
+          <div role="group" aria-label={rotulo} className="flex flex-wrap gap-1.5 p-0.5">
+            {visiveis.map((o) => {
+              const sim = marcados.includes(o.valor)
+              return (
+                <button key={o.valor} type="button" aria-pressed={sim} onClick={() => alternar(o.valor)} className={cn('flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-left text-sm transition-colors pointer-coarse:min-h-11', sim ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised shadow-contorno')}>
+                  {o.icone ? <o.icone className="size-4 shrink-0" aria-hidden /> : null}
+                  {/* Quebra em vez de cortar: a ficha pode terminar num valor em reais. */}
+                  <span className="min-w-0 break-words">{o.rotulo}</span>
+                </button>
+              )
+            })}
+            {!visiveis.length && <p className="text-muted-foreground px-1 py-1 text-sm">{q ? `Nada com “${busca}”.` : 'Nada para escolher ainda.'}</p>}
+          </div>
+        </AreaRolagem>
       </EstadoDasOpcoes>
       {c.outra !== false && (
         <OutraCoisa
@@ -142,11 +168,7 @@ function SeletorMultipla({ config, valor, rotulo, aplicar }: PropsSeletor) {
           }}
         />
       )}
-      <div className="flex justify-end">
-        <Button size="sm" className="rounded-full" onClick={() => aplicar(marcados, true)}>
-          Pronto{marcados.length ? ` (${marcados.length})` : ''}
-        </Button>
-      </div>
+      {!longa && <div className="flex justify-end">{pronto}</div>}
     </div>
   )
 }

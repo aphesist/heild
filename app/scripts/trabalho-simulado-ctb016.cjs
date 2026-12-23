@@ -1,11 +1,9 @@
-const { chromium } = require('playwright');
-(async () => { const out = process.argv[2]; const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } }); p.setDefaultTimeout(8000); const errs = []; p.on('pageerror', e => errs.push(e.message));
-  const ok = (r, m) => console.log((r ? 'ok   ' : 'FALHA') + ' ' + m);
-  const shot = (n) => p.screenshot({ path: `${out}/s-${n}.png` });
+// Trabalho do Contábil que segue ao trocar de aba, passa ao Atendimento, ouve o cliente e conclui a tarefa.
+const { abrir } = require('./lib/teste.cjs')
+;(async () => {
+  const { p, ok, fim, shot } = await abrir('trabalho-simulado-ctb016')
   const mod = async (m) => { await p.getByRole('button', { name: m, exact: true }).first().click(); await p.waitForTimeout(400) };
   const aba = async (a) => { await p.getByRole('tab', { name: new RegExp('^' + a) }).click(); await p.waitForTimeout(400) };
-  await p.goto('http://localhost:6100/'); await p.waitForTimeout(800);
-  await p.getByRole('button', { name: /Fernanda Lima/ }).first().click(); await p.getByRole('button', { name: 'Entrar', exact: true }).click(); await p.waitForTimeout(400); await p.getByLabel('Código').fill('123456'); await p.getByRole('button', { name: 'Confirmar' }).click(); await p.waitForTimeout(1200);
   await aba('Time'); await p.locator('main').getByText('Contábil', { exact: true }).first().click(); await p.waitForTimeout(500);
   await p.getByRole('button', { name: /Pedir ao Contábil/ }).first().click(); await p.waitForTimeout(500); await shot('1-pensando');
   ok(await p.getByText(/está fazendo: Classificar 3/).count() > 0, 'progresso aparece (preparando)');
@@ -24,5 +22,5 @@ const { chromium } = require('playwright');
   await p.waitForTimeout(24000); await mod('Início'); await aba('Time'); await p.locator('main').getByText('Contábil', { exact: true }).first().click(); await p.waitForTimeout(500); await shot('7-fim');
   let fechou = false; for (let i = 0; i < 40 && !fechou; i++) { if (await p.getByText(/CTB-016 foi concluída/).count()) fechou = true; else await p.waitForTimeout(500) }
   ok(fechou, 'Contábil fechou a tarefa com a resposta da Rita');
-  console.log('erros', JSON.stringify(errs.slice(0, 5))); await b.close();
-})();
+  await fim()
+})()

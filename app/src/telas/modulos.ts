@@ -83,7 +83,7 @@ export const abasInternas: Record<IdModulo, AbaSegmentada[]> = {
   ],
   config: [
     { id: 'escritorio', rotulo: 'Escritório' },
-    { id: 'usuarios', rotulo: 'Usuários' },
+    { id: 'usuarios', rotulo: 'Equipe' },
     { id: 'armazenamento', rotulo: 'Armazenamento' },
     { id: 'tema', rotulo: 'Tema' },
     { id: 'integrantes', rotulo: 'Integrantes' },
@@ -97,6 +97,8 @@ export const abasInternas: Record<IdModulo, AbaSegmentada[]> = {
   interna: [
     { id: 'conversas', rotulo: 'Conversas' },
     { id: 'arquivos', rotulo: 'Arquivos' },
+    // WF-EQUIPE: diretório da equipe, visível a todos (01, adendo de 15/11).
+    { id: 'diretorio', rotulo: 'Diretório' },
   ],
 }
 
@@ -109,7 +111,7 @@ export const nomeCompleto: Record<string, string> = {
   consultoria: 'Consultoria e Reforma',
   contratos: 'Contratos e honorários',
   numeros: 'Configuração dos números',
-  usuarios: 'Usuários e setores',
+  usuarios: 'Equipe',
   fila: 'Fila e pedidos',
   entregas: 'Entregas e SLA',
   volume: 'Volume e faturamento',

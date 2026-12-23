@@ -16,7 +16,7 @@ import { agora, repos } from '@/nucleo/repositorios'
 import { baixaDe, fechamentoOperacao } from '@/nucleo/repositorios/s08b-operacao'
 import { useTema } from '@/theme/ThemeProvider'
 import { SeloTitular } from '../../financeiro/pecas'
-import { CabecalhoBpo, Caixa, PaginaBpo, SeloErp, TituloBloco, type PropsBpo } from '../comum'
+import { CabecalhoBpo, Caixa, PaginaBpo, SeloErp, TituloBloco, type PropsBpo, ListaRolavel, plural } from '../comum'
 import { agoraBpo, corAudit, dataHora, hojeBpo, rotuloCor, useBpo, type EmpresaVista } from '../dados'
 import { COMPETENCIA_FECHAMENTO, docAberto, rotuloCompetencia, useDocumentosBpo } from './dados'
 import { SecaoFechamento } from './fechamento'
@@ -157,7 +157,7 @@ function SecaoHoje({ e, onSecao, onEscolher }: { e: EmpresaVista; onSecao: (s: S
         {ativas.length === 0 ? (
           <EstadoVazio compacto icone={ListChecksIcon} titulo="Nenhuma rotina ativa" descricao="O Gestor configura as rotinas desta empresa em “Configurar rotinas”." />
         ) : (
-          <div className="grid items-start gap-4 md:grid-cols-3">
+          <div className="grid items-start gap-4 lg:grid-cols-3">
             {cadencias.map((c) => {
               const rs = ativas.filter((r) => r.cadencia === c)
               return (
@@ -212,7 +212,7 @@ function Calendario({ e }: { e: EmpresaVista }) {
           <span className="size-2.5 rounded-full" style={{ background: corBpo }} /> BPO financeiro
         </span>
       </div>
-      <div className="grid grid-cols-5 gap-1.5">
+      <div className="grid grid-cols-1 gap-1.5 md:grid-cols-5">
         {diasSemana.map((d, i) => {
           const itens = itensDe(d, i)
           return (
@@ -224,18 +224,20 @@ function Calendario({ e }: { e: EmpresaVista }) {
               onClick={() => setDia(dia === d.dia ? null : d.dia)}
               className={cn('bg-sunken/50 flex min-w-0 cursor-pointer flex-col gap-1 rounded-md p-1.5 text-left', d.dia === hoje && 'ring-foreground/20 ring-1', dia === d.dia && 'ring-foreground/50 ring-2')}
             >
-              <span className="text-muted-foreground px-0.5 text-xs">
+              <span className="text-muted-foreground flex items-baseline gap-2 px-0.5 text-xs">
                 {d.rotulo} {d.dia}
+                <span className="ml-auto md:hidden">{plural(itens.length, 'item', 'itens')}</span>
               </span>
               {itens.slice(0, 5).map((x) => (
                 <Tooltip key={x.id} conteudo={`${x.c} · ${x.t}`}>
-                  <span className="bg-surface flex min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 text-xs">
+                  {/* No celular, o dia mostra só a contagem; a lista abre no toque. */}
+                  <span className="bg-surface hidden min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 text-xs md:flex">
                     <span className="size-1.5 shrink-0 rounded-full" style={{ background: x.cor }} />
-                    <span className="truncate">{x.t.split(' ').slice(0, 3).join(' ')}</span>
+                    <span className="truncate">{x.t}</span>
                   </span>
                 </Tooltip>
               ))}
-              {itens.length > 5 && <span className="text-muted-foreground px-0.5 text-xs">+{itens.length - 5}</span>}
+              {itens.length > 5 && <span className="text-muted-foreground hidden px-0.5 text-xs md:block">+{itens.length - 5}</span>}
             </button>
           )
         })}
@@ -246,7 +248,7 @@ function Calendario({ e }: { e: EmpresaVista }) {
             <li key={x.id} className="flex items-center gap-2 py-1.5">
               <span className="size-2 shrink-0 rounded-full" style={{ background: x.cor }} />
               <span className="min-w-0 flex-1">{x.t}</span>
-              <span className="text-muted-foreground text-xs">
+              <span className="text-muted-foreground shrink-0 text-xs">
                 {x.pacote} · {x.c}
               </span>
             </li>
@@ -269,11 +271,11 @@ function LinhaCarteira({ e, onEscolher, onSecao }: { e: EmpresaVista; onEscolher
     { s: 'receber', n: f.receber, rotulo: 'a receber em atraso' },
   ]
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm lg:grid lg:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1.5fr)_auto]">
       <span className="flex min-w-0 flex-1 basis-52 items-center gap-2">
         <span className="size-2 shrink-0 rounded-full" style={{ background: corAudit[e.audit.cor] }} aria-hidden />
         <span className="min-w-0">
-          <span className="block truncate">{e.nome}</span>
+          <span className="block truncate" title={e.nome}>{e.nome}</span>
           <span className="text-muted-foreground block text-xs">
             {rotuloCor[e.audit.cor]} · {e.perfil.analista_nome} · {e.erp.provedor}
           </span>
@@ -326,11 +328,13 @@ function RotinasCarteira({ empresas, onEscolher, onSecao }: { empresas: EmpresaV
         ) : visiveis.length === 0 ? (
           <EstadoVazio compacto icone={ListChecksIcon} titulo="Tudo em dia" descricao="Nenhuma empresa com rotina do dia por fazer ou fora do verde." />
         ) : (
-          <ul className="divide-border/70 flex flex-col divide-y" aria-label="Rotinas da carteira">
-            {visiveis.map((e) => (
-              <LinhaCarteira key={e.clienteId} e={e} onEscolher={onEscolher} onSecao={onSecao} />
-            ))}
-          </ul>
+          <ListaRolavel principal>
+            <ul className="divide-border/70 flex flex-col divide-y" aria-label="Rotinas da carteira">
+              {visiveis.map((e) => (
+                <LinhaCarteira key={e.clienteId} e={e} onEscolher={onEscolher} onSecao={onSecao} />
+              ))}
+            </ul>
+          </ListaRolavel>
         )}
         {recolhidas > 0 && (
           <button type="button" className="text-muted-foreground flex w-fit cursor-pointer items-center gap-1.5 text-xs" onClick={() => setTodas(true)}>
@@ -341,21 +345,23 @@ function RotinasCarteira({ empresas, onEscolher, onSecao }: { empresas: EmpresaV
       {pendentesHoje.length > 0 && (
         <Caixa>
           <TituloBloco descricao="Marque daqui mesmo; fica registrado quem marcou e quando.">Rotinas do dia por fazer</TituloBloco>
-          <ul className="grid gap-x-4 gap-y-0.5 md:grid-cols-2">
-            {pendentesHoje.map(({ e, r }) => (
-              <li key={r.id}>
-                <label className="hover:bg-raised/50 flex cursor-pointer items-start gap-2.5 rounded-md px-1.5 py-1.5 text-sm">
-                  <input type="checkbox" checked={false} onChange={() => marcar(e, r, true)} className="accent-foreground mt-0.5 size-4 shrink-0" aria-label={`${r.nome} · ${e.nome}`} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block">{r.nome}</span>
-                    <span className="text-muted-foreground block text-xs">
-                      {e.nome} · {r.quando} · {r.codigo}
+          <ListaRolavel principal>
+            <ul className="grid gap-x-4 gap-y-0.5 md:grid-cols-2">
+              {pendentesHoje.map(({ e, r }) => (
+                <li key={r.id}>
+                  <label className="hover:bg-raised/50 flex cursor-pointer items-start gap-2.5 rounded-md px-1.5 py-1.5 text-sm">
+                    <input type="checkbox" checked={false} onChange={() => marcar(e, r, true)} className="accent-foreground mt-0.5 size-4 shrink-0" aria-label={`${r.nome} · ${e.nome}`} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block">{r.nome}</span>
+                      <span className="text-muted-foreground block text-xs">
+                        {e.nome} · {r.quando} · {r.codigo}
+                      </span>
                     </span>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </ListaRolavel>
         </Caixa>
       )}
     </PaginaBpo>

@@ -3,7 +3,8 @@ import { usePersistente } from '@/ambiente/loja'
 import { BotaoAlternar, BotaoIr } from '@/ambiente/interface'
 import { useState } from 'react'
 import { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
-import { ValorEditavel } from '@/components/kit'
+import { DuasPilhas } from '@/components/kit/duas-pilhas'
+import { EstadoVazio, ListaComTeto, ValorEditavel } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,6 +13,7 @@ import { Orb } from '@/components/ui/orb'
 import { criadosPorUsuarios, integrantesPadraoCfg, limitesUsuario as limitesIniciais, memoriaParaRevisar, modelosIntegrante as modelosIniciais, perguntasPromocao, sozinhoFiscal, type IntegrantePadraoCfg } from '@/dados/configuracoes'
 import { useAparencia } from '@/hooks/useAparencia'
 import { cn } from '@/lib/utils'
+import { plural } from '@/telas/financeiro/comum'
 import { CabecalhoConfig } from './EscritorioTela'
 import { LiberacaoAtendimento, TetoEscritorio } from './integrantes-s09'
 
@@ -64,12 +66,16 @@ export function IntegrantesTela() {
         {perguntas.some((p) => !p.decisao) && (
           <Caixa className="ring-warning/40 ring-1">
             <TituloBloco descricao="Quando um integrante acerta sempre numa atividade reversível, ele pergunta uma vez. Um sim vale para sempre no escritório; um não silencia por 90 dias.">Perguntas para você</TituloBloco>
-            {perguntas
-              .filter((p) => !p.decisao)
-              .map((p) => {
+            <ListaComTeto
+              teto={3}
+              itens={perguntas.filter((p) => !p.decisao)}
+              chave={(p) => p.id}
+              titulo="Perguntas para você"
+              vazio={null}
+              render={(p) => {
                 const t = aparencia({ setor: 'fiscal' })
                 return (
-                  <div key={p.id} className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3 py-2.5 first:pt-0">
                     <Orb cor={t.cor} corOlhos={t.corOlhos} estado="precisa_de_voce" tamanho={32} cutucavel={false} extras={false} />
                     <span className="min-w-0 grow basis-40 text-sm">
                       <span className="block">
@@ -85,7 +91,8 @@ export function IntegrantesTela() {
                     </Button>
                   </div>
                 )
-              })}
+              }}
+            />
           </Caixa>
         )}
 
@@ -131,74 +138,89 @@ export function IntegrantesTela() {
           </ul>
         </Caixa>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Caixa>
-            <TituloBloco descricao="Tetos por pessoa, somando os integrantes dela; o integrante para e avisa ao chegar. A pessoa vê só a porcentagem; tokens e custo, só Gestor e Administrador.">Limites</TituloBloco>
-            <dl className="divide-border/70 flex flex-col divide-y">
-              <Propriedade rotulo="Uso de IA por mês">
-                <ValorEditavel rotulo="Uso de IA por mês" valor={limites.tokensMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['2 mi por usuário', '4 mi por usuário', '8 mi por usuário', 'sem teto (dentro do plano)']), outra: false }} onMudar={(v) => mudarLimites({ tokensMes: v })} />
-              </Propriedade>
-              <Propriedade rotulo="Custo por mês">
-                <ValorEditavel rotulo="Custo por mês" valor={limites.custoMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['R$ 90 por usuário', 'R$ 180 por usuário', 'R$ 360 por usuário']), outra: false }} onMudar={(v) => mudarLimites({ custoMes: v })} />
-              </Propriedade>
-              <Propriedade rotulo="Integrantes próprios">
-                até <ValorEditavel rotulo="Integrantes próprios por pessoa" valor={limites.integrantesPorUsuario} config={{ tipo: 'numero', min: 0, max: 8 }} className="tabular-nums" onMudar={(v) => mudarLimites({ integrantesPorUsuario: v })} /> por pessoa
-              </Propriedade>
-              <Propriedade rotulo="Tarefas em paralelo">
-                <ValorEditavel rotulo="Tarefas em paralelo por integrante" valor={limites.concorrencia} config={{ tipo: 'numero', min: 1, max: 4 }} className="tabular-nums" onMudar={(v) => mudarLimites({ concorrencia: v })} /> por integrante
-              </Propriedade>
-              <Propriedade rotulo="Jobs fora do horário">
-                <ValorEditavel
-                  rotulo="Jobs fora do horário do escritório"
-                  valor={limites.jobsForaHorario}
-                  config={{
-                    tipo: 'escolha',
-                    outra: false,
-                    opcoes: [
-                      { valor: 'só com aprovação', rotulo: 'Só com aprovação' },
-                      { valor: 'liberado', rotulo: 'Liberado' },
-                      { valor: 'nunca', rotulo: 'Nunca' },
-                    ],
-                  }}
-                  formatar={(v) => v}
-                  onMudar={(v) => mudarLimites({ jobsForaHorario: v })}
-                />
-              </Propriedade>
-            </dl>
-          </Caixa>
-          <Caixa>
-            <TituloBloco
-              acao={
-                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setPublicando(true)}>
-                  <ShareNetworkIcon /> Publicar modelo
-                </Button>
-              }
-              descricao="Um integrante bem ajustado vira modelo para os outros. Não leva memória, clientes nem credenciais."
-            >
-              Modelos do escritório
-            </TituloBloco>
-            <ul className="flex flex-col gap-2 text-sm">
-              {modelos.map((m) => (
-                <li key={m.id} className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1">
-                    <span className="block">
-                      {m.nome} <span className="text-muted-foreground text-xs">v{m.versao}</span>
+        <DuasPilhas
+          esquerda={
+            <Caixa>
+              <TituloBloco descricao="Tetos por pessoa, somando os integrantes dela; o integrante para e avisa ao chegar. A pessoa vê só a porcentagem; tokens e custo, só Gestor e Administrador.">Limites</TituloBloco>
+              <dl className="divide-border/70 flex flex-col divide-y">
+                <Propriedade rotulo="Uso de IA por mês">
+                  <ValorEditavel rotulo="Uso de IA por mês" valor={limites.tokensMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['2 mi por usuário', '4 mi por usuário', '8 mi por usuário', 'sem teto (dentro do plano)']), outra: false }} onMudar={(v) => mudarLimites({ tokensMes: v })} />
+                </Propriedade>
+                <Propriedade rotulo="Custo por mês">
+                  <ValorEditavel rotulo="Custo por mês" valor={limites.custoMes} config={{ tipo: 'escolha', opcoes: opcoesDe(['R$ 90 por usuário', 'R$ 180 por usuário', 'R$ 360 por usuário']), outra: false }} onMudar={(v) => mudarLimites({ custoMes: v })} />
+                </Propriedade>
+                <Propriedade rotulo="Integrantes próprios">
+                  até <ValorEditavel rotulo="Integrantes próprios por pessoa" valor={limites.integrantesPorUsuario} config={{ tipo: 'numero', min: 0, max: 8 }} className="tabular-nums" onMudar={(v) => mudarLimites({ integrantesPorUsuario: v })} /> por pessoa
+                </Propriedade>
+                <Propriedade rotulo="Tarefas em paralelo">
+                  <ValorEditavel rotulo="Tarefas em paralelo por integrante" valor={limites.concorrencia} config={{ tipo: 'numero', min: 1, max: 4 }} className="tabular-nums" onMudar={(v) => mudarLimites({ concorrencia: v })} /> por integrante
+                </Propriedade>
+                <Propriedade rotulo="Jobs fora do horário">
+                  <ValorEditavel
+                    rotulo="Jobs fora do horário do escritório"
+                    valor={limites.jobsForaHorario}
+                    config={{
+                      tipo: 'escolha',
+                      outra: false,
+                      opcoes: [
+                        { valor: 'só com aprovação', rotulo: 'Só com aprovação' },
+                        { valor: 'liberado', rotulo: 'Liberado' },
+                        { valor: 'nunca', rotulo: 'Nunca' },
+                      ],
+                    }}
+                    formatar={(v) => v}
+                    onMudar={(v) => mudarLimites({ jobsForaHorario: v })}
+                  />
+                </Propriedade>
+              </dl>
+            </Caixa>
+          }
+          direita={
+            <Caixa>
+              <TituloBloco
+                acao={
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setPublicando(true)}>
+                    <ShareNetworkIcon /> Publicar modelo
+                  </Button>
+                }
+                descricao="Um integrante bem ajustado vira modelo para os outros. Não leva memória, clientes nem credenciais."
+              >
+                Modelos do escritório
+              </TituloBloco>
+              <ListaComTeto
+                teto={5}
+                itens={modelos}
+                chave={(m) => m.id}
+                titulo="Modelos do escritório"
+                vazio={<EstadoVazio titulo="Nenhum modelo publicado" descricao="Publique um integrante bem ajustado para os outros usarem." compacto />}
+                classeLista="flex flex-col gap-2 text-sm"
+                render={(m) => (
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block">
+                        {m.nome} <span className="text-muted-foreground text-xs">v{m.versao}</span>
+                      </span>
+                      <span className="text-muted-foreground block text-xs">
+                        {m.setores} · de {m.autor} · {m.instancias} {m.instancias === 1 ? 'pessoa usa' : 'pessoas usam'}
+                      </span>
                     </span>
-                    <span className="text-muted-foreground block text-xs">
-                      {m.setores} · de {m.autor} · {m.instancias} {m.instancias === 1 ? 'pessoa usa' : 'pessoas usam'}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Caixa>
-        </div>
+                  </div>
+                )}
+              />
+            </Caixa>
+          }
+        />
 
         <Caixa>
           <TituloBloco descricao="O que os integrantes aprenderam e vale para todos do setor. Já está valendo; você confirma ou apaga.">Memória do escritório para revisar</TituloBloco>
-          <ul className="divide-border/70 flex flex-col divide-y">
-            {memoria.map((m) => (
-              <li key={m.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5', m.decisao && 'text-muted-foreground grayscale')}>
+          <ListaComTeto
+            teto={6}
+            itens={memoria}
+            chave={(m) => m.id}
+            titulo="Memória do escritório para revisar"
+            vazio={<EstadoVazio titulo="Nada para revisar" descricao="O que os integrantes aprenderem para todos aparece aqui." compacto />}
+            render={(m) => (
+              <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5', m.decisao && 'text-muted-foreground grayscale')}>
                 <BrainIcon className="text-muted-foreground size-5 shrink-0" />
                 <span className="min-w-0 grow basis-40 text-sm">
                   <span className="block">{m.regra}</span>
@@ -223,9 +245,9 @@ export function IntegrantesTela() {
                     </Button>
                   </span>
                 )}
-              </li>
-            ))}
-          </ul>
+              </div>
+            )}
+          />
         </Caixa>
 
         <LiberacaoAtendimento />
@@ -242,9 +264,11 @@ export function IntegrantesTela() {
                     · de {c.dono} · {c.setores} · {c.situacao} · {c.custo}
                   </span>
                 </span>
-                <BotaoIr size="sm" variant="ghost" className="rounded-full" destino={{ modulo: 'timesheet', aba: 'equipe' }}>
-                  Ver sessões
-                </BotaoIr>
+                <span data-leitura-livre className="contents">
+                  <BotaoIr size="sm" variant="ghost" className="rounded-full" destino={{ modulo: 'timesheet', aba: 'equipe' }}>
+                    Ver sessões
+                  </BotaoIr>
+                </span>
                 <BotaoAlternar size="sm" variant="ghost" className="rounded-full" rotulos={['Pausar', 'Retomar']} textos={[`${c.nome} pausado: não roda jobs nem gatilhos; o chat continua respondendo.`, `${c.nome} retomado.`]} />
               </li>
             ))}
@@ -279,7 +303,9 @@ export function IntegrantesTela() {
 /** Lista "faz sozinho" (Fundações 3.3; 02, 3.3): vem cheia com o que o mapa marca; o Administrador só tira. */
 function FazSozinho({ p, onFechar }: { p: IntegrantePadraoCfg; onFechar: () => void }) {
   const aparencia = useAparencia()
-  const [lista, setLista] = usePersistente('cfg.int.lista', sozinhoFiscal)
+  const [salva, setSalva] = usePersistente('cfg.int.lista', sozinhoFiscal)
+  // Rascunho: "Cancelar" descarta de verdade; só "Salvar" grava.
+  const [lista, setLista] = useState(salva)
   const [busca, setBusca] = useState('')
   const t = aparencia({ setor: p.setor })
   const visiveis = lista.filter((a) => !busca || `${a.id} ${a.nome}`.toLowerCase().includes(busca.toLowerCase()))
@@ -289,9 +315,12 @@ function FazSozinho({ p, onFechar }: { p: IntegrantePadraoCfg; onFechar: () => v
       largura="lg"
       onFechar={onFechar}
       titulo={`${t.nome}: o que faz sozinho`}
-      descricao={`${p.sozinho} atividades vieram ligadas pelo mapa. As que transmitem, pagam ou assinam nunca entram aqui: nelas o integrante prepara e uma pessoa conclui.`}
+      descricao={`${plural(p.sozinho, 'atividade veio ligada', 'atividades vieram ligadas')} pelo mapa. As que transmitem, pagam ou assinam nunca entram aqui: nelas o integrante prepara e uma pessoa conclui.`}
       acao="Salvar"
-      onAcao={onFechar}
+      onAcao={() => {
+        setSalva(lista)
+        onFechar()
+      }}
     >
       <CampoTexto valor={busca} onMudar={setBusca} placeholder="Buscar atividade (FIS-010, DAS…)" />
       <ul className="divide-border/70 flex flex-col divide-y">
@@ -308,7 +337,14 @@ function FazSozinho({ p, onFechar }: { p: IntegrantePadraoCfg; onFechar: () => v
             <Interruptor ocultarRotulo rotulo={`${a.id} sozinho`} ligado={a.ligado} onMudar={(v) => setLista((xs) => xs.map((x) => (x.id === a.id ? { ...x, ligado: v } : x)))} />
           </li>
         ))}
-        <li className="text-muted-foreground py-2.5 text-xs">e mais {p.sozinho - lista.length} atividades ligadas…</li>
+        {visiveis.length === 0 && (busca || p.sozinho === 0) && <li className="text-muted-foreground py-6 text-center text-sm">{busca ? `Nenhuma atividade com “${busca}”.` : 'Nada ligado: tudo o que o integrante prepara vai no cartão para uma pessoa.'}</li>}
+        {!busca && p.sozinho > lista.length && (
+          <li className="text-muted-foreground py-2.5 text-xs">
+            {lista.length ? 'e mais ' : ''}
+            {plural(p.sozinho - lista.length, 'atividade ligada', 'atividades ligadas')}
+            {lista.length ? '…' : ' pelo mapa.'}
+          </li>
+        )}
       </ul>
     </GavetaFormulario>
   )

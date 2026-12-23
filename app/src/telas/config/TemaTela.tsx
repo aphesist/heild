@@ -3,20 +3,21 @@ import { usePersistente } from '@/ambiente/loja'
 import { BotaoFeito } from '@/ambiente/interface'
 import { useState, type CSSProperties } from 'react'
 import { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
-import { ValorEditavel } from '@/components/kit'
+import { ListaComTeto, ValorEditavel } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { Orb } from '@/components/ui/orb'
 import { versoesTema as versoesIniciais } from '@/dados/configuracoes'
-import { rotuloSetor } from '@/dados/crm'
+import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import { useTema } from '@/theme/ThemeProvider'
 import type { ModoCor, SetorIntegrante, Tema, TokensTema } from '@/theme/tipos'
-import { textoSobre, tokensDoModo, variaveisCss } from '@/theme/variaveis'
+import { atencaoPadrao, textoSobre, tokensDoModo, variaveisCss } from '@/theme/variaveis'
 import { CabecalhoConfig } from './EscritorioTela'
 import { EstadoComplemento, ModelosDocumento, NomeWhatsapp, SeletorTema } from './tema-s09'
 import { useMarcaBranca } from './marca-branca'
+import { quebravel } from './quebravel'
 
 /** Contraste WCAG entre duas cores hex. */
 function contraste(a: string, b: string) {
@@ -197,15 +198,17 @@ export function TemaTela() {
             <Caixa>
               <TituloBloco
                 acao={
-                  <Segmentado
-                    rotulo="Modo"
-                    valor={modo}
-                    onMudar={setModo}
-                    opcoes={[
-                      { valor: 'claro', rotulo: 'Claro' },
-                      { valor: 'escuro', rotulo: 'Escuro' },
-                    ]}
-                  />
+                  <div data-leitura-livre>
+                    <Segmentado
+                      rotulo="Modo"
+                      valor={modo}
+                      onMudar={setModo}
+                      opcoes={[
+                        { valor: 'claro', rotulo: 'Claro' },
+                        { valor: 'escuro', rotulo: 'Escuro' },
+                      ]}
+                    />
+                  </div>
                 }
                 descricao="As camadas (superfície, elevada, rebaixada) saem do fundo e do texto; dá para ajustar uma a uma depois."
               >
@@ -213,24 +216,16 @@ export function TemaTela() {
               </TituloBloco>
               <ul className="grid gap-2 sm:grid-cols-2 sm:[&>li:last-child:nth-child(odd)]:col-span-2">
                 {camposCor.map((c) => {
-                  const valor = (t[c.chave] as string) || '#999999'
+                  const valor = (t[c.chave] as string) || (c.chave === 'atencao' ? atencaoPadrao(modo === 'escuro') : '#999999')
                   return (
-                    <li key={c.chave}>
-                      <label className="bg-sunken/50 flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-2">
-                        <input
-                          type="color"
-                          value={valor.length === 7 ? valor : '#999999'}
-                          onChange={(e) => setToken(c.chave, e.target.value)}
-                          className="size-8 shrink-0 cursor-pointer rounded-md border-0 bg-transparent p-0"
-                          aria-label={c.rotulo}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm">{c.rotulo}</span>
-                          <span className="text-muted-foreground block truncate text-xs">
-                            {valor} · {c.ajuda}
-                          </span>
-                        </span>
-                      </label>
+                    <li key={c.chave} className="bg-sunken/50 flex min-w-0 flex-col gap-1 rounded-md px-2.5 py-2">
+                      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
+                        <span className="text-sm">{c.rotulo}</span>
+                        <ValorEditavel rotulo={`Cor ${c.rotulo}`} valor={valor} config={{ tipo: 'cor', opcoes: [], livre: true }} desfazer={false} onMudar={(v) => setToken(c.chave, v)} className="font-mono text-xs" />
+                      </span>
+                      <span className="text-muted-foreground truncate text-xs" title={c.ajuda}>
+                        {c.ajuda}
+                      </span>
                     </li>
                   )
                 })}
@@ -256,9 +251,11 @@ export function TemaTela() {
                         rotulo={k === 'painel' ? 'Domínio do painel da equipe' : 'Domínio do app do cliente'}
                         valor={dominios[k].host}
                         config={{ tipo: 'texto', validar: exigeHost }}
-                        className="min-w-0 font-mono text-xs break-all"
+                        className="min-w-0 font-mono text-xs break-words"
                         onMudar={(v) => setDominios((x) => ({ ...x, [k]: { host: v.trim().toLowerCase(), ok: false } }))}
-                      />
+                      >
+                        {quebravel(dominios[k].host)}
+                      </ValorEditavel>
                       {dominios[k].ok ? <Badge variant="sucesso">verificado</Badge> : <Badge variant="destaque">aguardando DNS</Badge>}
                     </span>
                     {!dominios[k].ok && (
@@ -287,9 +284,11 @@ export function TemaTela() {
                       rotulo="Endereço do remetente"
                       valor={remetente.email}
                       config={{ tipo: 'texto', validar: exigeEmail }}
-                      className="break-all"
+                      className="break-words"
                       onMudar={(v) => setRemetente((x) => ({ ...x, email: v.trim(), ok: v.trim().split('@')[1] === x.email.split('@')[1] && x.ok }))}
-                    />
+                    >
+                      {quebravel(remetente.email)}
+                    </ValorEditavel>
                   </span>
                   {remetente.ok ? (
                     <Badge variant="sucesso" className="mt-1">
@@ -313,9 +312,15 @@ export function TemaTela() {
             </Caixa>
             <Caixa>
               <TituloBloco descricao="Cada documento gerado guarda a versão do tema com que saiu.">Versões</TituloBloco>
-              <ul className="flex flex-col gap-2 text-sm">
-                {versoes.map((v, i) => (
-                  <li key={v.versao} className="flex items-start gap-3">
+              <ListaComTeto
+                teto={4}
+                itens={versoes}
+                chave={(v) => String(v.versao)}
+                titulo="Versões do tema"
+                vazio={null}
+                classeLista="flex flex-col gap-2 text-sm"
+                render={(v, i) => (
+                  <div className="flex items-start gap-3">
                     <ClockCounterClockwiseIcon className="text-muted-foreground mt-0.5 size-4" />
                     <span className="min-w-0 flex-1">
                       <span className="block">
@@ -325,32 +330,30 @@ export function TemaTela() {
                         {v.quando} · {v.por}
                       </span>
                     </span>
-                  </li>
-                ))}
-              </ul>
+                  </div>
+                )}
+              />
             </Caixa>
-            <NomeWhatsapp />
           </div>
 
           <div data-pilha className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-0">
             <Previa tema={r} modo={modo} />
             <Caixa>
               <TituloBloco descricao="Nome e cor do orb de cada setor (toque no orb para trocar a cor). Vale para quem não deu outro nome ao seu. O Assistente é sempre o contraste do tema.">Integrantes padrão</TituloBloco>
-              <ul className="largo:grid-cols-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
+              <ul className="largo:grid-cols-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2">
                 {setores.map((s) => {
                   const i = r.integrantes_padrao[s]!
                   return (
                     <li key={s} className="bg-sunken/50 flex items-center gap-2 rounded-md px-2.5 py-2">
-                      {/* O orb é a amostra da cor: clicar abre o seletor de cor do navegador, como nas Cores acima. */}
-                      <span className="relative shrink-0">
+                      {/* O orb é a amostra da cor: tocar abre o seletor, como nas Cores acima. */}
+                      <ValorEditavel rotulo={`Cor do orb de ${i.nome}`} valor={i.avatar.cor} config={{ tipo: 'cor', opcoes: [], livre: true }} desfazer={false} onMudar={(v) => setIntegrante(s, { cor: v })} className="shrink-0">
                         <Orb cor={(modo === 'escuro' && i.avatar.cor_escuro) || i.avatar.cor} corOlhos={i.avatar.cor_olhos} tamanho={26} cutucavel={false} extras={false} />
-                        <input type="color" aria-label={`Cor do orb de ${i.nome}`} title="Cor do orb" value={i.avatar.cor.length === 7 ? i.avatar.cor : '#999999'} onChange={(e) => setIntegrante(s, { cor: e.target.value })} className="absolute inset-0 size-full cursor-pointer opacity-0" />
-                      </span>
+                      </ValorEditavel>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">
-                          <ValorEditavel rotulo={`Nome do integrante do ${rotuloSetor[s] ?? s}`} valor={i.nome} config={{ tipo: 'texto', validar: exigeTexto }} onMudar={(v) => setIntegrante(s, { nome: v.trim() })} />
+                        <span className="block text-sm break-words">
+                          <ValorEditavel rotulo={`Nome do integrante do ${rotuloSetorCurto[s] ?? s}`} valor={i.nome} config={{ tipo: 'texto', validar: exigeTexto }} onMudar={(v) => setIntegrante(s, { nome: v.trim() })} />
                         </span>
-                        <span className="text-muted-foreground block truncate text-xs">{rotuloSetor[s] ?? (s === 'financeiro_escritorio' ? 'Financeiro' : s)}</span>
+                        <span className="text-muted-foreground block text-xs break-words">{s.startsWith('bpo_') && s !== 'bpo_financeiro' ? 'BPO' : (rotuloSetorCurto[s] ?? s)}</span>
                       </span>
                     </li>
                   )
@@ -393,8 +396,7 @@ export function TemaTela() {
                 )}
               </Campo>
             </Caixa>
-            <ModelosDocumento />
-            <Caixa className="flex-1">
+            <Caixa>
               <TituloBloco descricao="Textos com variáveis entre chaves: {nome}, {empresa}, {escritorio}, {competencia}, {link}, {crc}, {telefone}. Mudar um texto publica com a próxima versão do tema. Os do atendimento ficam em CRM › Números › Mensagens automáticas.">
                 Modelos de texto
               </TituloBloco>
@@ -413,6 +415,9 @@ export function TemaTela() {
             </Caixa>
           </div>
         </div>
+        {/* Largura cheia: a grade de modelos e a lista de números não desequilibram as pilhas. */}
+        <ModelosDocumento />
+        <NomeWhatsapp />
       </div>
 
       {modal === 'publicar' && (
@@ -434,7 +439,7 @@ export function TemaTela() {
         />
       )}
       {modal === 'logo' && (
-        <GavetaFormulario aberta onFechar={() => setModal(null)} titulo="Logotipo e ícones" descricao="Viram documentos do escritório. O ícone do app e o favicon saem do ícone." acao="Salvar" onAcao={() => setModal(null)}>
+        <GavetaFormulario aberta onFechar={() => setModal(null)} titulo="Logotipo e ícones" descricao="Viram documentos do escritório. O ícone do app e o favicon saem do ícone." acao="Concluir" onAcao={() => setModal(null)}>
           {['Logotipo (SVG ou PNG, fundo transparente)', 'Ícone quadrado (512 px)', 'Logotipo para o modo escuro (opcional)'].map((x) => (
             <div key={x} className="border-border flex items-center gap-3 rounded-lg border border-dashed px-3 py-4 text-sm">
               <ImageIcon className="text-muted-foreground size-6" />

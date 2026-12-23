@@ -89,7 +89,7 @@ export function ModuloBpo({ aba, clienteId, onEscolher }: { aba: string; cliente
                 <span className="text-muted-foreground ml-1 flex items-center gap-1.5 text-xs">
                   <BuildingsIcon className="size-4" /> Contexto
                 </span>
-                <span className="w-56">
+                <span className="w-full sm:w-72">
                   <CampoEscolha rotulo="Contexto do BPO entre escritórios" valor={contexto ?? ''} onMudar={(v) => trocarContexto(v || null)} opcoes={[{ valor: '', rotulo: 'Mãe (todos os contratantes)' }, ...contratantes.map((c) => ({ valor: c.id, rotulo: c.nome }))]} />
                 </span>
                 {contratante && (

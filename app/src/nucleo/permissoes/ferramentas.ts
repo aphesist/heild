@@ -101,6 +101,18 @@ export const ferramentas: Ferramenta[] = [
   f('conta.excecao.remover', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
   f('escritorio.configurar', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
   f('setor.configurar', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
+  // Contas da equipe (01, 2.4, 2.5 e adendo de 15/11): criação manual, primeiro acesso e verificação em duas etapas
+  f('conta.codigo_acesso.gerar', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
+  f('conta.codigo_acesso.revogar', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
+  f('conta.codigo_acesso.usar', 'plataforma', 'executar', 'geral'),
+  f('conta.convite.aceitar', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.ligar', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.trocar', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.desligar', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.gerar_codigos', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.usar_codigo', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.redefinir', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
+  f('conta.perfil.atualizar', 'plataforma', 'executar', 'geral'),
   // Notas (app do cliente e Painel › Notas)
   f('nfse.emitir', 'painel', 'executar', 'geral', { irreversivel: true, exposta_ao_cliente: true }),
   f('nfse.cancelar', 'painel', 'executar', 'geral', { irreversivel: true, exposta_ao_cliente: true }),
@@ -278,6 +290,13 @@ export const ferramentas: Ferramenta[] = [
   f('fluxo.publicar', 'crm', 'executar', 'gestao_atendimento', { papel_minimo: 'gestor', gestao: true }),
   f('atendimento.conversa.triar_e_repassar', 'crm', 'executar', 'gestao_atendimento'),
   f('conversa.rotear', 'crm', 'executar', 'alvo'),
+  // Só pessoa: o integrante nunca diz que um e-mail é mesmo do cliente.
+  f('conversa.confirmar_remetente', 'crm', 'executar', 'alvo', { irreversivel: true }),
+  // Base de perguntas frequentes (04, A.15): a equipe do setor escreve; quem gere o setor aprova.
+  f('base_perguntas.listar', 'crm', 'ler', 'gestao_atendimento'),
+  f('base_perguntas.salvar', 'crm', 'rascunhar', 'gestao_atendimento'),
+  f('base_perguntas.tirar', 'crm', 'rascunhar', 'gestao_atendimento'),
+  f('base_perguntas.aprovar', 'crm', 'executar', 'gestao_atendimento', { papel_minimo: 'gestor', gestao: true }),
   f('conversa.rascunhar_resposta', 'crm', 'rascunhar', 'alvo'),
   f('mensagem.enviar_modelo', 'crm', 'executar', 'alvo', { exige_aprovacao: 'se_integrante' }),
 ]

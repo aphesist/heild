@@ -16,6 +16,8 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 - **Widgets reais com cenários** (`--frente=widgets`): os 238 widgets do Início e do Painel (cada aba nas versões cliente e carteira), alimentados pelo banco de cenário do Lab (`nucleo/semente/cenario.ts`). Base obrigatória: cada quantidade (0, 1, 3, 15, 50, 200) em cada tamanho do widget, a 390, 1024 e 1440. Por cima, por pares: texto (curto, longo, sem espaço), valores extremos, datas (vencidas, hoje, futuras), opcionais ausentes, estado (padrão, carregando, erro, sem acesso), os dez temas e a densidade; 768 e 1920 entram por pares com quantidade, tamanho e estado. Com 50 e 200 itens, o conteúdo fica no padrão (volume mede quantidade; as variações de conteúdo passam por 0 a 15). Prints em `<pasta>/widgets/<aba.widget>/<versao>/<cenario[.estado]>__<tamanho>__<tema>__<largura>.png`.
 - **Prints** (fora do git, na pasta passada): `<pasta>/<componente>/<estado>__<itens>__<texto>__<tamanho>__<tema>__<largura>.png` (`na` quando o eixo não vale para a ficha; `-grande` no tema quando a densidade é 18px) e `<pasta>/telas/<rota>/<variante>__<largura>.png`. Relatório em `<pasta>/ui-lab-qa.json` (cada achado com o caso, o print e a caixa na tela) e `<pasta>/resumo.md`.
 
+**Página inteira.** Nas telas, cada caso é medido na altura da janela e de novo com a página aberta (até 9000px); o que só aparece abaixo da dobra vem com `dobra: true`.
+
 ## O que o detector acusa (`scripts/lib/detector.cjs`)
 
 | Regra | O que é |

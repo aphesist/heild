@@ -1,11 +1,9 @@
-const { chromium } = require('playwright');
-(async () => { const out = process.argv[2]; const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } }); p.setDefaultTimeout(8000); const errs = []; p.on('pageerror', e => errs.push(e.message));
-  const ok = (r, m) => console.log((r ? 'ok   ' : 'FALHA') + ' ' + m);
-  const shot = (n) => p.screenshot({ path: `${out}/s2-${n}.png` });
+// Trabalho simulado no Assistente e no DP, e o cliente que responde no CRM depois de aparecer digitando.
+const { abrir } = require('./lib/teste.cjs')
+;(async () => {
+  const { p, ok, fim, shot } = await abrir('trabalho-simulado-assistente-crm')
   const mod = async (m) => { await p.getByRole('button', { name: m, exact: true }).first().click(); await p.waitForTimeout(400) };
   const aba = async (a) => { await p.getByRole('tab', { name: new RegExp('^' + a) }).click(); await p.waitForTimeout(400) };
-  await p.goto('http://localhost:6100/'); await p.waitForTimeout(800);
-  await p.getByRole('button', { name: /Fernanda Lima/ }).first().click(); await p.getByRole('button', { name: 'Entrar', exact: true }).click(); await p.waitForTimeout(400); await p.getByLabel('Código').fill('123456'); await p.getByRole('button', { name: 'Confirmar' }).click(); await p.waitForTimeout(1200);
   // Assistente
   { const ab = p.getByRole('button', { name: 'Abrir sugestões' }); if (await ab.count()) { await ab.click(); await p.waitForTimeout(350) } } await p.getByRole('button', { name: /Feche outubro da Metalúrgica/ }).click(); await p.waitForTimeout(800); await shot('1-pensando');
   await p.waitForTimeout(6000); await shot('2-passando'); ok(await p.getByText(/Passando para|passou para/).count() > 0, 'Assistente: passagem animada');
@@ -20,5 +18,5 @@ const { chromium } = require('playwright');
   let dig = false; for (let i = 0; i < 24 && !dig; i++) { if (await p.getByText(/está digitando/).count()) dig = true; else await p.waitForTimeout(400) }
   await shot('5-digitando'); ok(dig, 'cliente digitando antes de responder');
   await p.waitForTimeout(4500); ok(await p.getByText('Deixa eu ver aqui e já te respondo.').count() > 0, 'cliente respondeu'); await shot('6-resposta');
-  console.log('erros', JSON.stringify(errs.slice(0, 5))); await b.close();
-})();
+  await fim()
+})()

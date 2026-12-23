@@ -1,3 +1,4 @@
+import { formatarCnpj } from '@/nucleo/cnpj'
 import { BankIcon, CheckCircleIcon, PlusIcon, ShieldWarningIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useSessao } from '@/ambiente/sessao'
@@ -8,7 +9,7 @@ import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@
 import type { BpoContaBancaria, BpoFornecedor } from '@/nucleo/modelo/entidades'
 import { repos } from '@/nucleo/repositorios'
 import { ErroServico, servicos } from '@/servicos'
-import { brl } from './comum'
+import { Falta, brl, ListaRolavel } from './comum'
 import { agoraBpo, dataCurta, dataHora, diasAte, hojeBpo, quando, type EmpresaVista } from './dados'
 
 const rotuloVia: Record<BpoContaBancaria['via'], string> = { open_finance: 'Open Finance', api_banco: 'API do banco', ofx: 'OFX', manual: 'lançado no ERP' }
@@ -128,29 +129,31 @@ export function FornecedoresEmpresa({ e }: { e: EmpresaVista }) {
       {lista.length === 0 ? (
         <p className="text-muted-foreground py-2 text-sm">{e.fornecedores.length ? 'Todos confirmados por segundo canal.' : 'Nenhum fornecedor ainda. Na implantação, o Contas a Pagar lista os recorrentes do ERP.'}</p>
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y" aria-label="Fornecedores da empresa">
-          {lista.map((f) => {
-            const ok = f.risco === 'recorrente' && !!f.dados_bancarios_confirmados_em
-            return (
-              <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
-                {ok ? <CheckCircleIcon weight="fill" className="text-success size-4 shrink-0" /> : <ShieldWarningIcon weight="fill" className="text-warning size-4 shrink-0" />}
-                <span className="min-w-0 flex-1 basis-48">
-                  <span className="block truncate">{f.nome}</span>
-                  <span className="text-muted-foreground block truncate text-xs">
-                    {f.banco ?? 'dados bancários não informados'}
-                    {ok && f.confirmado_por && ` · confirmado por ${f.confirmado_por} (${f.canal_confirmacao ?? 'segundo canal'}) em ${dataCurta(f.dados_bancarios_confirmados_em)}`}
+        <ListaRolavel>
+          <ul className="divide-border/70 flex flex-col divide-y" aria-label="Fornecedores da empresa">
+            {lista.map((f) => {
+              const ok = f.risco === 'recorrente' && !!f.dados_bancarios_confirmados_em
+              return (
+                <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+                  {ok ? <CheckCircleIcon weight="fill" className="text-success size-4 shrink-0" /> : <ShieldWarningIcon weight="fill" className="text-warning size-4 shrink-0" />}
+                  <span className="min-w-0 flex-1 basis-48">
+                    <span className="block truncate">{f.nome}</span>
+                    <span className="text-muted-foreground block truncate text-xs">
+                      {f.banco ?? 'dados bancários não informados'}
+                      {ok && f.confirmado_por && ` · confirmado por ${f.confirmado_por} (${f.canal_confirmacao ?? 'segundo canal'}) em ${dataCurta(f.dados_bancarios_confirmados_em)}`}
+                    </span>
                   </span>
-                </span>
-                <Badge variant={ok ? 'sucesso' : 'destaque'}>{ok ? rotuloRisco.recorrente : rotuloRisco[f.risco]}</Badge>
-                {!ok && podeConfirmar && (
-                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => setConfirmando(f)} aria-label={`Confirmar os dados bancários de ${f.nome}`}>
-                    Confirmar
-                  </Button>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+                  <Badge variant={ok ? 'sucesso' : 'destaque'}>{ok ? rotuloRisco.recorrente : rotuloRisco[f.risco]}</Badge>
+                  {!ok && podeConfirmar && (
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => setConfirmando(f)} aria-label={`Confirmar os dados bancários de ${f.nome}`}>
+                      Confirmar
+                    </Button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </ListaRolavel>
       )}
       {confirmando && <ConfirmarFornecedor f={confirmando} e={e} quem={usuario.nome} onFechar={() => setConfirmando(null)} executar={executar} />}
       <NovoFornecedor aberta={novo} e={e} onFechar={() => setNovo(false)} executar={executar} />
@@ -179,12 +182,13 @@ function ConfirmarFornecedor({ f, e, quem, onFechar, executar }: { f: BpoFornece
       }}
     >
       <Campo rotulo="Canal da confirmação">{(id) => <CampoEscolha id={id} valor={r.canal} onMudar={(v) => setR((s) => ({ ...s, canal: v }))} opcoes={canais.map((c) => ({ valor: c, rotulo: c }))} />}</Campo>
-      <Campo rotulo="Com quem falou no fornecedor" erro={erroContato}>
+      <Campo rotulo="Com quem falou no fornecedor" ajuda={erroContato}>
         {(id) => <CampoTexto id={id} valor={r.contato} onMudar={(v) => setR((s) => ({ ...s, contato: v }))} placeholder="Nome e cargo" />}
       </Campo>
-      <Campo rotulo="Banco, agência e conta conferidos" erro={erroBanco}>
+      <Campo rotulo="Banco, agência e conta conferidos" erro={r.banco.trim() ? erroBanco : undefined} ajuda={erroBanco}>
         {(id) => <CampoTexto id={id} mono valor={r.banco} onMudar={(v) => setR((s) => ({ ...s, banco: v }))} placeholder="Itaú 0001 / 12345-6" />}
       </Campo>
+      <Falta itens={[!!erroContato && 'com quem falou', !!erroBanco && 'os dados do banco']} />
     </GavetaFormulario>
   )
 }
@@ -201,17 +205,18 @@ function NovoFornecedor({ aberta, e, onFechar, executar }: { aberta: boolean; e:
       acao="Cadastrar"
       acaoDesabilitada={!!erroNome}
       onAcao={() => {
-        const ok = executar(() => repos.bpo.fornecedores.criar({ cliente_id: e.clienteId, nome: r.nome.trim(), documento: r.documento.trim() || undefined, risco: 'novo', banco: 'a confirmar por segundo canal' }, { texto: `Cadastrou o fornecedor ${r.nome.trim()} de ${e.nome}` }), { sucesso: `${r.nome.trim()} cadastrado: confirme os dados bancários` })
+        const ok = executar(() => repos.bpo.fornecedores.criar({ cliente_id: e.clienteId, nome: r.nome.trim(), documento: formatarCnpj(r.documento) || undefined, risco: 'novo', banco: 'a confirmar por segundo canal' }, { texto: `Cadastrou o fornecedor ${r.nome.trim()} de ${e.nome}` }), { sucesso: `${r.nome.trim()} cadastrado: confirme os dados bancários` })
         if (ok) {
           setR({ nome: '', documento: '' })
           onFechar()
         }
       }}
     >
-      <Campo rotulo="Nome do fornecedor" erro={erroNome}>
+      <Campo rotulo="Nome do fornecedor" erro={r.nome.trim() ? erroNome : undefined}>
         {(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => setR((s) => ({ ...s, nome: v }))} />}
       </Campo>
       <Campo rotulo="CNPJ ou CPF (opcional)">{(id) => <CampoTexto id={id} mono valor={r.documento} onMudar={(v) => setR((s) => ({ ...s, documento: v }))} />}</Campo>
+      <Falta itens={[!r.nome.trim() && 'o nome']} />
     </GavetaFormulario>
   )
 }

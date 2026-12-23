@@ -71,6 +71,20 @@ async function assentar(p) {
       ]),
     )
     .catch(() => {})
+  // Os avisos flutuantes entram por mola (não é transição de CSS): espera cada um parar, opaco e no lugar, por até 2 s.
+  await p
+    .evaluate(async () => {
+      const quadro = () => new Promise((r) => requestAnimationFrame(() => r()))
+      const foto = () => [...document.querySelectorAll('[aria-live] > div')].map((e) => `${getComputedStyle(e).opacity}|${JSON.stringify(e.getBoundingClientRect())}`).join()
+      const fim = performance.now() + 2000
+      for (let antes = '', iguais = 0; iguais < 4 && performance.now() < fim; ) {
+        await quadro()
+        const agora = foto()
+        iguais = agora === antes ? iguais + 1 : 0
+        antes = agora
+      }
+    })
+    .catch(() => {})
 }
 
 /* ---------- Amostragem por pares (determinística) ---------- */
@@ -178,7 +192,7 @@ function cobrirComBase(base, livres, semente = 11) {
 
 /* ---------- Comum ---------- */
 
-const resultado = { geradoEm: new Date().toISOString(), base, lab: { casos: 0, achados: [] }, telas: { casos: 0, achados: [] }, widgets: { casos: 0, achados: [], porCaso: [] }, errosDePagina: [], semFoto: [] }
+const resultado = { geradoEm: new Date().toISOString(), base, lab: { casos: 0, achados: [] }, telas: { casos: 0, achados: [] }, widgets: { casos: 0, achados: [], porCaso: [] }, errosDePagina: [], semPrint: [] }
 
 async function novoContexto(navegador, largura, extra = {}) {
   const v = todasLarguras[largura]
@@ -189,8 +203,26 @@ async function novoContexto(navegador, largura, extra = {}) {
   return { ctx, p }
 }
 
-/** Print: a tela; se o conteúdo é mais alto, a página toda (até 4000px). */
-async function fotografar(p, arquivo, largura) {
+/**
+ * Mede com a tela parada. Um aviso flutuante pode chegar entre a espera e a medida: se dois avisos aparecem
+ * sobrepostos, espera e mede de novo (até três vezes). Sobreposição de verdade continua lá e é acusada.
+ */
+async function medirParado(p, opcoes) {
+  const avisos = (a) => a.regra === 'sobreposicao' && a.detalhe.split(' × ').every((x) => x.startsWith('div.pointer-events-auto.w-full'))
+  let achados = await p.evaluate(detectar, opcoes)
+  for (let i = 0; i < 2 && achados.some(avisos); i++) {
+    await espera(p, 300)
+    await assentar(p)
+    achados = await p.evaluate(detectar, opcoes)
+  }
+  return achados
+}
+
+/**
+ * Print: a tela; se o conteúdo é mais alto, a página toda (até 4000px). Com `medir`, mede também com a página
+ * aberta (até 9000px): na altura da janela, o detector não vê o que está abaixo da dobra.
+ */
+async function fotografar(p, arquivo, largura, medir) {
   fs.mkdirSync(path.dirname(arquivo), { recursive: true })
   const alto = await p.evaluate(() => {
     let maior = 0
@@ -202,13 +234,21 @@ async function fotografar(p, arquivo, largura) {
   })
   const h = todasLarguras[largura].h
   if (alto > 40) {
-    await p.setViewportSize({ width: largura, height: Math.min(h + alto, 4000) })
-    await espera(p, 350)
+    if (medir) {
+      await p.setViewportSize({ width: largura, height: Math.min(h + alto, 9000) })
+      await espera(p, 500)
+      await assentar(p)
+      await medir()
+    }
+    if (!medir || h + alto > 4000) {
+      await p.setViewportSize({ width: largura, height: Math.min(h + alto, 4000) })
+      await espera(p, 350)
+    }
   }
-  // Máquina carregada: tenta de novo uma vez. Falhou de novo, fica registrado e o QA segue (não derruba os outros casos).
-  await p.screenshot({ path: arquivo }).catch(() => p.screenshot({ path: arquivo, timeout: 30000 })).catch((e) => {
-    resultado.semFoto.push(path.relative(pasta, arquivo))
-    console.log(`  SEM FOTO: ${path.relative(pasta, arquivo)} (${String(e).split('\n')[0]})`)
+  // Máquina carregada ou página grande demais: tenta de novo uma vez. Falhou de novo, fica registrado e a rodada segue.
+  await p.screenshot({ path: arquivo }).catch(() => p.screenshot({ path: arquivo, timeout: 45000 })).catch((e) => {
+    resultado.semPrint.push({ arquivo: path.relative(pasta, arquivo), erro: String(e).slice(0, 160) })
+    console.log(`  SEM PRINT: ${path.relative(pasta, arquivo)}`)
   })
   if (alto > 40) await p.setViewportSize({ width: largura, height: h })
 }
@@ -266,7 +306,7 @@ async function frenteLab(navegador) {
         let achados
         try {
           await assentar(p)
-          achados = await p.evaluate(detectar, { toque: !!todasLarguras[largura].toque })
+          achados = await medirParado(p, { toque: !!todasLarguras[largura].toque })
         } catch (e) {
           achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
         }
@@ -354,8 +394,14 @@ async function frenteTelas(navegador) {
           if (r.contratante !== undefined && r.contratante !== contexto) {
             // A frente e o contexto ficam lembrados: só troca quando muda.
             if (!(await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).count())) continue
-            await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).first().click()
-            await p.getByLabel('Contexto do BPO entre escritórios').selectOption(r.contratante)
+            try {
+              await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).first().click()
+              await p.getByLabel('Contexto do BPO entre escritórios').selectOption(r.contratante)
+            } catch (e) {
+              // Contexto que não abre vira achado; as outras rotas seguem.
+              resultado.telas.achados.push({ rota: r.rota, grupo: r.grupo, variante, largura, print: '', regra: 'erro', detalhe: `contexto ${r.contratante || 'mãe'}: ${String(e).slice(0, 900)}` })
+              continue
+            }
             contexto = r.contratante
             await espera(p, 1200)
           }
@@ -377,13 +423,20 @@ async function frenteTelas(navegador) {
           let achados
           try {
             await assentar(p)
-          achados = await p.evaluate(detectar, { toque: !!todasLarguras[largura].toque })
+            achados = await medirParado(p, { toque: !!todasLarguras[largura].toque })
           } catch (e) {
             achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]
           }
           const nomeRota = r.rota.replace(/^#\//, '').replace(/[?=&/]+/g, '_') + (r.contratante === undefined ? '' : `_contratantes_${r.contratante || 'mae'}`) + (r.passo ? `__${r.passo}` : '')
           const arquivo = path.join(pasta, 'telas', nomeRota, `${variante.replace(/:/g, '-')}__${largura}.png`)
-          await fotografar(p, arquivo, largura)
+          await fotografar(p, arquivo, largura, async () => {
+            const vistos = new Set(achados.map((a) => `${a.regra}|${a.detalhe}`))
+            try {
+              for (const a of await medirParado(p, { toque: !!todasLarguras[largura].toque })) if (!vistos.has(`${a.regra}|${a.detalhe}`)) achados.push({ ...a, dobra: true })
+            } catch (e) {
+              achados.push({ regra: 'erro', detalhe: `página aberta: ${String(e).slice(0, 180)}` })
+            }
+          })
           for (const a of achados) resultado.telas.achados.push({ rota: r.passo ? `${r.rota}#${r.passo}` : r.rota, grupo: r.grupo, variante, largura, print: path.relative(pasta, arquivo), ...a })
           if (erros.length) resultado.errosDePagina.push({ rota: r.passo ? `${r.rota}#${r.passo}` : r.rota, variante, largura, erros: [...new Set(erros)].slice(0, 5) })
           resultado.telas.casos++
@@ -399,7 +452,7 @@ async function frenteTelas(navegador) {
 
 /* ---------- Frente 3: os widgets reais com os cenários de dados ---------- */
 
-const PESO = { sobreposicao: 4, 'dado-cru': 4, 'colunas-desalinhadas': 4, 'fora-do-card': 4, 'rolagem-lateral': 3, 'texto-espremido': 3, 'rolagem-sem-esmaecido': 3, 'texto-cortado': 2, vao: 2, toque: 1, contraste: 1, erro: 5 }
+const PESO = { sobreposicao: 4, 'dado-cru': 4, 'colunas-desalinhadas': 4, 'fora-do-card': 4, 'corte-esconde-dado': 4, 'rolagem-lateral': 3, 'texto-espremido': 3, 'rolagem-sem-esmaecido': 3, 'texto-cortado': 2, vao: 2, toque: 1, contraste: 1, erro: 5 }
 
 async function frenteWidgets(navegador) {
   const { ctx, p } = await novoContexto(navegador, 1440)
@@ -463,7 +516,7 @@ async function frenteWidgets(navegador) {
     let achados
     try {
       await assentar(p)
-          achados = await p.evaluate(detectar, { toque: !!todasLarguras[largura].toque })
+          achados = await medirParado(p, { toque: !!todasLarguras[largura].toque })
     } catch (e) {
       if (caiu(e)) throw e
       achados = [{ regra: 'erro', detalhe: String(e).slice(0, 200) }]

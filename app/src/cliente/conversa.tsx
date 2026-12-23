@@ -2,16 +2,18 @@ import { ChatCircleDotsIcon, ClockIcon, MicrophoneIcon, PaperclipIcon, PaperPlan
 import { useEffect, useRef, useState } from 'react'
 import { fichas } from '@/ambiente/clientes'
 import { useConversaDe } from '@/ambiente/fluxos'
-import { useLoja } from '@/ambiente/loja'
+import { useLoja, usePersistente } from '@/ambiente/loja'
 import { EstadoVazio } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { P, tipoPeloNome } from '@/dados/arquivos'
 import type { ItemConversa, StatusConversa } from '@/dados/crm'
 import { fiscalDe } from '@/dados/painel'
+import { estaAberto, feriadosIniciais, horariosIniciais, useHorarioEscritorio } from '@/telas/crm/numero-unico/horario'
+import { dataDoMomento, useMomento } from '@/telas/crm/numero-unico/relogio'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { cn } from '@/lib/utils'
-import { ator, idDoUsuario, nomeSetor, oQueMandar, primeiroNome, useNomeEscritorio, type Ctx } from './contexto'
+import { ator, idDoUsuario, nomeSetor, oQueMandar, primeiroNome, quemFala, useNomeEscritorio, type Ctx } from './contexto'
 import { agoraTexto, textosDoApp, tiposPedido } from './dados'
 import { useEstadoConversa } from './estado'
 import { prepararResposta } from './motor'
@@ -78,7 +80,7 @@ export function Conversa({ ctx }: { ctx: Ctx }) {
           <button key={c.id} type="button" onClick={() => ctx.abrirConversa(c.setor)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-3 text-left">
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2 text-sm font-medium">{nomeSetor[c.setor] ?? c.setor}</span>
-              <span className="text-muted-foreground line-clamp-1 text-xs">{ultima ? `${ultima.de === 'cliente' ? 'Você: ' : ''}${ultima.texto ?? (ultima.audio ? 'Áudio' : 'Anexo')}` : c.previa}</span>
+              <span data-corte-livre className="text-muted-foreground line-clamp-1 text-xs">{ultima ? `${ultima.de === 'cliente' ? 'Você: ' : ''}${ultima.texto ?? (ultima.audio ? 'Áudio' : 'Anexo')}` : c.previa}</span>
             </span>
             <Selo tom={st.tom}>{st.rotulo}</Selo>
           </button>
@@ -122,8 +124,12 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
   const fio = loja.conversas.find((c) => c.clienteId === ctx.clienteId && c.setor === setor && (c.pessoa.nome === ctx.contato.nome || ctx.ehSocio)) ?? loja.conversas.find((c) => c.clienteId === ctx.clienteId && c.setor === setor)
   const itens = (fio?.itens ?? []).filter((i): i is Msg => i.tipo === 'mensagem' && !i.apagada)
   const st = statusSimples(fio?.status)
-  const hora = new Date().getHours()
-  const foraDoHorario = hora < 8 || hora >= 18
+  // O mesmo expediente e o mesmo relógio do CRM: o dia da demonstração, nunca a hora da máquina.
+  const [horario] = useHorarioEscritorio()
+  const [porSetor] = usePersistente('crm.cfg.atend.horarios', horariosIniciais)
+  const [feriados] = usePersistente('crm.cfg.atend.feriados', feriadosIniciais)
+  const [momento] = useMomento()
+  const foraDoHorario = !estaAberto(horario, dataDoMomento(momento), setor, porSetor, feriados)
   useEffect(() => {
     fim.current?.scrollIntoView({ block: 'end' })
   }, [itens.length])
@@ -193,7 +199,7 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
         {itens.length === 0 && <p className="text-muted-foreground text-sm">Escreva sua dúvida ou pedido. Quem cuida do seu {nomeSetor[setor]?.toLowerCase()} responde aqui. O que você mandar pelo WhatsApp também aparece aqui.</p>}
         {itens.map((m) => (
           <div key={m.id} className={cn('max-w-[85%] rounded-lg px-3.5 py-2.5 text-sm', m.de === 'cliente' ? 'bg-foreground text-background self-end' : 'bg-surface shadow-cartao self-start')}>
-            {m.de !== 'cliente' && <span className="text-muted-foreground block text-xs">{m.de === 'integrante' ? `${m.autor} (${textos.assinaAssistente(m.autor ?? '')})` : m.de === 'auto' ? 'Mensagem automática' : m.autor}</span>}
+            {m.de !== 'cliente' && <span className="text-muted-foreground block text-xs">{m.de === 'integrante' ? `${quemFala(m, setor)} (${textos.assinaAssistente(quemFala(m, setor))})` : m.de === 'auto' ? 'Mensagem automática' : quemFala(m, setor)}</span>}
             {m.audio ? (
               <span className="flex items-center gap-2">
                 <PlayIcon className="size-4" weight="fill" /> Áudio · {m.audio.duracao}

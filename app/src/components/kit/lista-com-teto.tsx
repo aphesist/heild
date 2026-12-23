@@ -1,4 +1,5 @@
 import { Children, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { classeSoLeitura, travarLeitura, useSoLeitura } from '@/components/compostos/edite-no-computador'
 import { useTamanhoWidget, useTituloWidget } from '@/components/widgets/widget'
 import type { TamanhoWidget } from '@/components/widgets/tipos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -42,6 +43,7 @@ export function ListaComTeto<T>({
   classeLista?: string
 }) {
   const tamanho = useTamanhoWidget()
+  const soLeitura = useSoLeitura()
   const limite = teto ?? TETO_ITENS[tamanho] ?? 8
   const [aberta, setAberta] = useState(false)
   if (!itens.length) return <>{vazio}</>
@@ -56,7 +58,7 @@ export function ListaComTeto<T>({
         ))}
       </ul>
       {itens.length > limite && (
-        <Button variant="ghost" size="sm" className="self-start rounded-full" onClick={() => setAberta(true)}>
+        <Button variant="ghost" size="sm" className="self-start rounded-full" data-leitura-livre onClick={() => setAberta(true)}>
           Ver todos ({itens.length.toLocaleString('pt-BR')})
         </Button>
       )}
@@ -69,7 +71,9 @@ export function ListaComTeto<T>({
               </SheetTitle>
               {descricao && <SheetDescription>{descricao}</SheetDescription>}
             </SheetHeader>
-            <ListaVirtual itens={itens} render={render} chave={chave} classeLista={classeLista} />
+            <div ref={soLeitura ? travarLeitura : undefined} className={cn('contents', soLeitura && classeSoLeitura)}>
+              <ListaVirtual itens={itens} render={render} chave={chave} classeLista={classeLista} />
+            </div>
           </SheetContent>
         </Sheet>
       )}
@@ -84,6 +88,7 @@ export function ListaComTeto<T>({
 export function TetoDeFilhos({ children, vazio, teto, classeLista = 'divide-border/70 flex flex-col divide-y', descricao }: { children: ReactNode; vazio: ReactNode; teto?: number; classeLista?: string; descricao?: string }) {
   const tamanho = useTamanhoWidget()
   const titulo = useTituloWidget()
+  const soLeitura = useSoLeitura()
   const [aberta, setAberta] = useState(false)
   const itens = Children.toArray(children)
   const limite = teto ?? TETO_ITENS[tamanho] ?? 8
@@ -94,7 +99,7 @@ export function TetoDeFilhos({ children, vazio, teto, classeLista = 'divide-bord
         {itens.slice(0, limite)}
       </ul>
       {itens.length > limite && (
-        <Button variant="ghost" size="sm" className="self-start rounded-full" onClick={() => setAberta(true)}>
+        <Button variant="ghost" size="sm" className="self-start rounded-full" data-leitura-livre onClick={() => setAberta(true)}>
           Ver todos ({itens.length.toLocaleString('pt-BR')})
         </Button>
       )}
@@ -107,7 +112,9 @@ export function TetoDeFilhos({ children, vazio, teto, classeLista = 'divide-bord
               </SheetTitle>
               {descricao && <SheetDescription>{descricao}</SheetDescription>}
             </SheetHeader>
-            <ListaVirtual itens={itens} render={(x) => x} chave={(_, i) => String(i)} classeLista={classeLista} filhosProntos />
+            <div ref={soLeitura ? travarLeitura : undefined} className={cn('contents', soLeitura && classeSoLeitura)}>
+              <ListaVirtual itens={itens} render={(x) => x} chave={(_, i) => String(i)} classeLista={classeLista} filhosProntos />
+            </div>
           </SheetContent>
         </Sheet>
       )}

@@ -2,7 +2,7 @@ import { CheckIcon, DownloadSimpleIcon, PlusIcon, WarningIcon } from '@phosphor-
 import { BotaoBaixar } from '@/ambiente/interface'
 import { useState } from 'react'
 import { BarraUso, Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
-import { ValorEditavel } from '@/components/kit'
+import { ListaComTeto, ValorEditavel } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,8 +11,12 @@ import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { assinatura as inicial, modulosAssinatura, planos } from '@/dados/configuracoes'
 import { cn } from '@/lib/utils'
+import { formatarCnpj } from '@/nucleo/cnpj'
+import { plural } from '@/telas/financeiro/comum'
+import { erroDeCnpj } from './cnpj-campo'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Complementos, Pacotes, PlanosIa } from './assinatura-s09'
+import { quebravel } from './quebravel'
 
 type Cobranca = typeof inicial.cobranca
 const formasPagamento = [
@@ -20,7 +24,6 @@ const formasPagamento = [
   { valor: 'pix', rotulo: 'Pix automático' },
   { valor: 'cartao', rotulo: 'Cartão' },
 ]
-const exigeCnpj = (v: string) => (v.replace(/\D/g, '').length === 14 ? null : 'CNPJ com 14 dígitos.')
 const exigeEmail = (v: string) => (/^\S+@\S+\.\S+$/.test(v.trim()) ? null : 'E-mail como financeiro@seudominio.com.br.')
 
 /**
@@ -51,7 +54,8 @@ export function AssinaturaTela() {
           }
         />
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div data-pilha className="flex min-w-0 flex-col gap-4">
           <Caixa>
             <TituloBloco descricao="Módulo fora do plano some do menu; as ferramentas dele respondem “módulo não contratado”.">Módulos</TituloBloco>
             <ul className="divide-border/70 flex flex-col divide-y">
@@ -95,7 +99,8 @@ export function AssinaturaTela() {
               />
             )}
           </Caixa>
-          <div className="flex flex-col gap-4">
+          </div>
+          <div data-pilha className="flex min-w-0 flex-col gap-4">
             <Caixa>
               <TituloBloco>Uso do plano</TituloBloco>
               <div className="flex flex-col gap-3">
@@ -110,10 +115,12 @@ export function AssinaturaTela() {
               <TituloBloco>Cobrança</TituloBloco>
               <dl className="divide-border/70 flex flex-col divide-y">
                 <Propriedade rotulo="CNPJ da nota">
-                  <ValorEditavel rotulo="CNPJ para a nota fiscal" valor={a.cobranca.cnpj} config={{ tipo: 'texto', validar: exigeCnpj }} className="tabular-nums" onMudar={(v) => mudarCobranca({ cnpj: v.trim() })} />
+                  <ValorEditavel rotulo="CNPJ para a nota fiscal" valor={a.cobranca.cnpj} config={{ tipo: 'texto', validar: (v) => erroDeCnpj(v, a.cobranca.cnpj) }} formatar={formatarCnpj} className="tabular-nums" onMudar={(v) => mudarCobranca({ cnpj: formatarCnpj(v) })} />
                 </Propriedade>
                 <Propriedade rotulo="E-mail financeiro">
-                  <ValorEditavel rotulo="E-mail que recebe as faturas" valor={a.cobranca.email} config={{ tipo: 'texto', validar: exigeEmail }} className="break-all" onMudar={(v) => mudarCobranca({ email: v.trim() })} />
+                  <ValorEditavel rotulo="E-mail que recebe as faturas" valor={a.cobranca.email} config={{ tipo: 'texto', validar: exigeEmail }} className="break-words" onMudar={(v) => mudarCobranca({ email: v.trim() })}>
+                    {quebravel(a.cobranca.email)}
+                  </ValorEditavel>
                 </Propriedade>
                 <Propriedade rotulo="Forma">
                   <ValorEditavel rotulo="Forma de pagamento" valor={a.cobranca.forma} config={{ tipo: 'escolha', opcoes: formasPagamento, outra: false }} onMudar={(v) => mudarCobranca({ forma: v as Cobranca['forma'] })} />
@@ -131,20 +138,28 @@ export function AssinaturaTela() {
 
         <Caixa>
           <TituloBloco>Faturas</TituloBloco>
-          <ul className="flex flex-col gap-1.5 text-sm">
-            {a.faturas.map((f) => (
-              <li key={f.mes} className="flex items-center gap-3">
+          <ListaComTeto
+            teto={6}
+            itens={a.faturas}
+            chave={(f, i) => `${f.mes}-${i}`}
+            titulo="Faturas"
+            vazio={<p className="text-muted-foreground text-sm">Nenhuma fatura ainda: a primeira chega no fim do mês.</p>}
+            classeLista="flex flex-col gap-1.5 text-sm"
+            render={(f) => (
+              <div className="flex items-center gap-3">
                 <span className="flex-1">
                   {f.mes} {f.obs && <span className="text-muted-foreground text-xs">· {f.obs}</span>}
                 </span>
                 <span className="tabular-nums">{f.valor}</span>
                 <Badge variant="sucesso">{f.status}</Badge>
-                <BotaoBaixar nome={`Fatura da plataforma · ${f.mes}.pdf`} size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Baixar fatura de ${f.mes}`}>
-                  <DownloadSimpleIcon />
-                </BotaoBaixar>
-              </li>
-            ))}
-          </ul>
+                <span data-leitura-livre className="contents">
+                  <BotaoBaixar nome={`Fatura da plataforma · ${f.mes}.pdf`} size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Baixar fatura de ${f.mes}`}>
+                    <DownloadSimpleIcon />
+                  </BotaoBaixar>
+                </span>
+              </div>
+            )}
+          />
           <div className="border-t pt-2">
             <span className="text-muted-foreground text-xs">Histórico do plano: {a.historico.map((h) => `${h.plano} desde ${h.de}`).join(' · ')}</span>
           </div>
@@ -239,14 +254,14 @@ function TrocarPlano({ atual, uso, onFechar, onTrocar }: { atual: string; uso: t
             </span>
             <span className="font-heading text-lg font-light">{x.preco}</span>
             <span className="text-muted-foreground text-xs">
-              {x.usuarios} usuários · {x.clientes} clientes · {x.gb} GB · {x.tokens} tokens/mês
+              {plural(x.usuarios, 'usuário', 'usuários')} · {plural(x.clientes, 'cliente', 'clientes')} · {x.gb} GB · {x.tokens} tokens/mês
             </span>
           </button>
         ))}
       </div>
       {estoura && (
         <p className="bg-destructive/8 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
-          <WarningIcon className="text-destructive mt-0.5 size-4 shrink-0" /> O escritório já usa mais do que esse plano permite ({uso.clientes} clientes, {uso.gb.toLocaleString('pt-BR')} GB). Reduza antes de trocar.
+          <WarningIcon className="text-destructive mt-0.5 size-4 shrink-0" /> O escritório já usa mais do que esse plano permite ({plural(uso.clientes, 'cliente', 'clientes')}, {uso.gb.toLocaleString('pt-BR')} GB). Reduza antes de trocar.
         </p>
       )}
     </GavetaFormulario>

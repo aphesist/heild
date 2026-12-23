@@ -13,7 +13,7 @@ import { useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import { documentosBpo, filaOperacao, notasDe } from '@/nucleo/repositorios/s08b-operacao'
 import { SeloTitular } from '../../financeiro/pecas'
-import { BotaoErp, brl, CabecalhoBpo, Caixa, PaginaBpo, TituloBloco, type PropsBpo } from '../comum'
+import { BotaoErp, brl, CabecalhoBpo, Caixa, PaginaBpo, TituloBloco, type PropsBpo, ListaRolavel, plural } from '../comum'
 import { dataCurta, dataHora, diasAte, hojeBpo, quando, useBpo, type EmpresaVista } from '../dados'
 import { usePedirBpo } from '../integrantes'
 import { rotuloBola, slaDe, useAcoesFila } from './comum-fila'
@@ -166,11 +166,11 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
               { valor: 'responsavel', rotulo: 'Por responsável' },
             ]}
           />
-          <span className="relative w-full sm:w-48">
+          <span className="relative min-w-40 flex-1">
             <MagnifyingGlassIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2" />
             <CampoTexto aria-label="Buscar na fila" valor={busca} onMudar={setBusca} placeholder="Buscar" className="pl-9" />
           </span>
-          <span className="flex flex-wrap items-center gap-3 sm:ml-auto">
+          <span className="flex w-full flex-wrap items-center gap-x-5 gap-y-2">
             <Interruptor ligado={minhas} onMudar={setMinhas} rotulo="Só as minhas" />
             {!empresa && <Interruptor ligado={excecao} onMudar={setExcecao} rotulo="Só fora do verde" />}
           </span>
@@ -191,11 +191,13 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
           />
         )}
         {visao === 'lista' ? (
-          <ul className="divide-border/70 flex flex-col divide-y" aria-label="Fila do BPO">
-            {filtrada.map(({ e, f }) => (
-              <ItemFila key={f.id} e={e} f={f} eventos={eventos} risco={ordem === 'risco' ? motivoRisco(e, f, eventos) : ''} mostrarEmpresa={!empresa} menu={acoes.menu(f, ['bpo', 'cliente', 'terceiro'])} onAbrir={() => setAberto(f.id)} onEscolher={onEscolher} />
-            ))}
-          </ul>
+          <ListaRolavel principal>
+            <ul className="divide-border/70 flex flex-col divide-y" aria-label="Fila do BPO">
+              {filtrada.map(({ e, f }) => (
+                <ItemFila key={f.id} e={e} f={f} eventos={eventos} risco={ordem === 'risco' ? motivoRisco(e, f, eventos) : ''} mostrarEmpresa={!empresa} menu={acoes.menu(f, ['bpo', 'cliente', 'terceiro'])} onAbrir={() => setAberto(f.id)} onEscolher={onEscolher} />
+              ))}
+            </ul>
+          </ListaRolavel>
         ) : (
           <Quadro
             colunas={acoes.equipe.map((u) => ({ id: u.nome, titulo: `${u.nome} (${filtrada.filter((x) => x.f.responsavel_nome === u.nome).length})` }))}
@@ -222,7 +224,7 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
         {visao === 'responsavel' && !podeReatribuir && <p className="text-muted-foreground text-xs">Só o Gestor do BPO reatribui (arrastando ou pelo menu).</p>}
         {recolhidos > 0 && (
           <button type="button" className="text-muted-foreground flex w-fit cursor-pointer items-center gap-1.5 text-xs" onClick={() => setExcecao(false)}>
-            <CaretDownIcon /> {recolhidos} item{recolhidos > 1 ? 's' : ''} de empresas em dia
+            <CaretDownIcon /> {plural(recolhidos, 'item', 'itens')} de empresas em dia
           </button>
         )}
         {permissoes.abas.bpo?.includes('volume') && <p className="text-muted-foreground text-xs">O integrante reordena por risco e avisa a bola parada; a resposta média do cliente entra no SLA do mês (Entregas).</p>}
@@ -235,11 +237,13 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
             <CaretDownIcon className={cn('shrink-0 transition-transform', verResolvidos && 'rotate-180')} />
           </button>
           {verResolvidos && (
-            <ul className="divide-border/70 flex flex-col divide-y" aria-label="Resolvidos">
-              {resolvidosHoje.map((f) => (
-                <LinhaResolvida key={f.id} f={f} e={lista.find((x) => x.clienteId === f.cliente_id)} mostrarEmpresa={!empresa} onAbrir={() => setAberto(f.id)} />
-              ))}
-            </ul>
+            <ListaRolavel>
+              <ul className="divide-border/70 flex flex-col divide-y" aria-label="Resolvidos">
+                {resolvidosHoje.map((f) => (
+                  <LinhaResolvida key={f.id} f={f} e={lista.find((x) => x.clienteId === f.cliente_id)} mostrarEmpresa={!empresa} onAbrir={() => setAberto(f.id)} />
+                ))}
+              </ul>
+            </ListaRolavel>
           )}
         </Caixa>
       )}
@@ -344,12 +348,12 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
   const notas = notasDe(f).length
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm" data-item={f.id}>
-      <button type="button" className="min-w-0 flex-1 basis-64 cursor-pointer text-left" onClick={onAbrir} aria-label={`Abrir ${f.texto}`}>
-        <span className="flex items-center gap-2">
-          <span className="min-w-0">{f.texto}</span>
+      <button type="button" className="min-w-0 basis-full cursor-pointer text-left lg:flex-1 lg:basis-64" onClick={onAbrir} aria-label={`Abrir ${f.texto}`}>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 wrap-break-word">{f.texto}</span>
           {f.tipo !== 'pedido' && <Badge variant="outline">{rotuloTipoItem[f.tipo]}</Badge>}
         </span>
-        <span className="text-muted-foreground block truncate text-xs">
+        <span className="text-muted-foreground line-clamp-2 block text-xs" title={f.detalhe ?? undefined}>
           {mostrarEmpresa && `${e.nome} · `}
           {f.codigo} · {rotuloCanal[f.canal]} · {f.responsavel_nome}
           {f.detalhe && ` · ${f.detalhe}`}
@@ -361,27 +365,34 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
           {risco && <span className="text-muted-foreground"> · risco: {risco}</span>}
         </span>
       </button>
-      <Badge variant={f.bola === 'bpo' ? 'destaque' : 'outline'}>{rotuloBola[f.bola]}</Badge>
-      <span className="text-muted-foreground w-12 text-right text-xs">{quando(f.prazo)}</span>
-      {trabalhando(f.id) ? (
-        <span className="text-muted-foreground text-xs" role="status">
-          o integrante está cuidando…
-        </span>
-      ) : f.faltando.length > 0 ? (
-        f.faltando.map((x) => (
-          <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
-            <CheckIcon /> Chegou {x}
-          </Button>
-        ))
-      ) : acao ? (
-        <SePode ferramenta={acao.ferramenta} alvo={{ cliente_id: e.clienteId }}>
-          <Button size="sm" variant="outline" className="rounded-full" onClick={() => void acao.fazer()}>
-            {acao.icone} {acao.rotulo}
-          </Button>
-        </SePode>
-      ) : null}
-      <BotaoAcoes rotulo={`Ações de ${f.texto}`} acoes={menu} />
-      <BotaoErp e={e} oque={f.texto} />
+      <span className="flex xl:w-28">
+        <Badge variant={f.bola === 'bpo' ? 'destaque' : 'outline'}>{rotuloBola[f.bola]}</Badge>
+      </span>
+      <span className="text-muted-foreground min-w-12 shrink-0 text-right text-xs whitespace-nowrap xl:w-14">{quando(f.prazo)}</span>
+      {/* A ação numa coluna de largura fixa: a bola e o prazo ficam alinhados entre as linhas. */}
+      <span className="flex flex-wrap items-center gap-2 empty:hidden xl:w-52 xl:justify-end xl:empty:flex">
+        {trabalhando(f.id) ? (
+          <span className="text-muted-foreground text-xs" role="status">
+            o integrante está cuidando…
+          </span>
+        ) : f.faltando.length > 0 ? (
+          f.faltando.map((x) => (
+            <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
+              <CheckIcon /> Chegou {x}
+            </Button>
+          ))
+        ) : acao ? (
+          <SePode ferramenta={acao.ferramenta} alvo={{ cliente_id: e.clienteId }}>
+            <Button size="sm" variant="outline" className="rounded-full" onClick={() => void acao.fazer()}>
+              {acao.icone} {acao.rotulo}
+            </Button>
+          </SePode>
+        ) : null}
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-2 xl:ml-0">
+        <BotaoAcoes rotulo={`Ações de ${f.texto}`} acoes={menu} />
+        <BotaoErp e={e} oque={f.texto} />
+      </span>
       {lancar && <GavetaLancarConta e={e} f={f} onFechar={() => setLancar(false)} />}
     </li>
   )
@@ -468,7 +479,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
       <SheetContent className="gap-0 sm:max-w-xl">
         <AreaRolagem className="flex flex-1 flex-col">
         <SheetHeader className="px-5 pt-5">
-          <SheetTitle className="text-xl font-light">{f.texto}</SheetTitle>
+          <SheetTitle className="pr-8 text-xl font-light">{f.texto}</SheetTitle>
           <SheetDescription>
             {e.nome} · {rotuloTipoItem[f.tipo]} · {f.codigo} · {f.canal === 'interno' ? 'pedido interno' : `chegou pelo ${rotuloCanal[f.canal]}`}
             {typeof f.extras?.pedido_por === 'string' && ` (${f.extras.pedido_por})`}
@@ -485,8 +496,8 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
             <dl className="text-muted-foreground grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
               <div>
                 <dt>Responsável</dt>
-                <dd className="text-foreground flex items-center gap-1">
-                  <UserIcon /> {f.responsavel_nome ?? 'ninguém'}
+                <dd className="text-foreground flex items-start gap-1">
+                  <UserIcon className="mt-0.5 shrink-0" /> {f.responsavel_nome ?? 'ninguém'}
                 </dd>
               </div>
               <div>

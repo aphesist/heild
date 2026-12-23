@@ -4,7 +4,7 @@ import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
-import { BotaoAcoes, EstadoErro, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
+import { BotaoAcoes, Deslizante, DuasPilhas, EstadoErro, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
@@ -13,11 +13,10 @@ import { useItemNaRota } from '@/nucleo/rotas'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
 import { linhasDoMes } from './cartoes'
-import { brl, CabecalhoFin, Caixa, CartoesDaAba, Nota, Numero, PaginaFin, Pergunta, SeloSituacao } from './comum'
-import { EditarPassoRegua, ListaRegua } from './configuracao'
+import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural, SeloSituacao } from './comum'
+import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
-import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias } from './dominio'
-import { DuasPilhas } from '@/components/kit/duas-pilhas'
+import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro } from './dominio'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 
@@ -84,12 +83,13 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
     })
   }
 
+  const pixAuto = fin.politica?.provedor.autorizacoes_pix ?? 0
   return (
     <PaginaFin fin={fin}>
       <CabecalhoFin
         titulo="Cobranças"
         exportar="faturas"
-        status={vencidas.length ? `${vencidas.length} fatura(s) fora do prazo; a régua segue sozinha até D+3 e me pede você a partir do D+10` : 'Tudo em dia; a régua roda sozinha'}
+        status={vencidas.length ? `${plural(vencidas.length, 'fatura', 'faturas')} fora do prazo; a régua segue sozinha até D+3 e me pede você a partir do D+10` : 'Tudo em dia; a régua roda sozinha'}
         sub={`${rotuloCompetencia(COMPETENCIA_ATUAL)} · uma cobrança por cliente, serviços em linhas, uma NFS-e por serviço · ${fin.politica?.provedor.nome ?? ''}`}
       >
         {podeLote && !lote && (
@@ -103,11 +103,11 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={brl(soma(doMes))} rotulo={`emitido em ${rotuloCompetencia(COMPETENCIA_ATUAL)}`} detalhe={`${doMes.length} cobranças de exemplo`} />
-          <Numero valor={brl(soma(doMes.filter((c) => c.situacao === 'paga')))} rotulo="recebido" detalhe={`${doMes.filter((c) => c.situacao === 'paga').length} pagas`} />
+          <Numero valor={brl(soma(doMes))} rotulo={`emitido em ${rotuloCompetencia(COMPETENCIA_ATUAL)}`} detalhe={plural(doMes.length, 'cobrança', 'cobranças')} />
+          <Numero valor={brl(soma(doMes.filter((c) => c.situacao === 'paga')))} rotulo="recebido" detalhe={plural(doMes.filter((c) => c.situacao === 'paga').length, 'paga', 'pagas')} />
           <Numero valor={brl(soma(doMes.filter((c) => fin.situacao(c) === 'a_vencer' || fin.situacao(c) === 'aguardando_confirmacao')))} rotulo="a vencer" />
-          <Numero valor={brl(soma(vencidas))} rotulo="vencido" detalhe={`${vencidas.length} fatura(s)`} />
-          <Numero valor={`${fin.politica?.provedor.autorizacoes_pix ?? 0}`} rotulo="autorizações de Pix Automático" detalhe={fin.politica?.provedor.nome} />
+          <Numero valor={brl(soma(vencidas))} rotulo="vencido" detalhe={plural(vencidas.length, 'fatura', 'faturas')} />
+          <Numero valor={`${pixAuto}`} rotulo={pixAuto === 1 ? 'autorização de Pix Automático' : 'autorizações de Pix Automático'} detalhe={pixAuto ? fin.politica?.provedor.nome : 'nenhum cliente autorizou ainda'} />
         </div>
       </Caixa>
 
@@ -115,7 +115,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
 
       <Caixa>
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="flex-1 text-sm font-medium">Faturas</h2>
+          <h2 className="grow basis-full text-sm font-medium sm:basis-0">Faturas</h2>
           <span className="relative">
             <MagnifyingGlassIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
             <input aria-label="Buscar fatura ou cliente" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Cliente ou número" className="bg-sunken/60 h-8 w-44 rounded-full pr-3 pl-8 text-sm outline-none" />
@@ -136,39 +136,41 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
         {!daComp.length ? (
           <EstadoVazio compacto icone={ReceiptIcon} titulo={`Nenhuma cobrança em ${rotuloCompetencia(comp)}`} descricao="Prepare o lote do mês: o integrante monta as cobranças a partir dos contratos e você aprova." />
         ) : (
-          <ul className="divide-border/70 flex flex-col divide-y">
-            {lista.map((c) => {
-              const s = fin.situacao(c)
-              const notas = fin.notas.filter((n) => n.cobranca_id === c.id && n.situacao !== 'substituida')
-              const servicosLinha = c.linhas.filter((l) => l.tipo === 'item').length
-              return (
-                <li key={c.id}>
-                  <button type="button" onClick={() => setAberta(c.id)} className="hover:bg-sunken/60 -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-md px-2 py-2.5 text-left text-sm md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(8rem,max-content)_minmax(10rem,max-content)]">
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{fin.nomeCliente(c.cliente_id)}</span>
-                      <span className="text-muted-foreground block text-xs">
-                        {c.numero} · {rotuloCompetencia(c.competencia)} · {rotuloMeio[c.meio]}
-                        {c.origem !== 'lote' && ` · ${c.origem}`}
+          <ListaRolavel principal>
+            <ul className="divide-border/70 flex flex-col divide-y">
+              {lista.map((c) => {
+                const s = fin.situacao(c)
+                const notas = fin.notas.filter((n) => n.cobranca_id === c.id && n.situacao !== 'substituida')
+                const servicosLinha = c.linhas.filter((l) => l.tipo === 'item').length
+                return (
+                  <li key={c.id}>
+                    <button type="button" onClick={() => setAberta(c.id)} className="hover:bg-sunken/60 -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-md px-2 py-2.5 text-left text-sm md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_9rem_10.5rem]">
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium" title={fin.nomeCliente(c.cliente_id)}>{fin.nomeCliente(c.cliente_id)}</span>
+                        <span className="text-muted-foreground block text-xs">
+                          {c.numero} · {rotuloCompetencia(c.competencia)} · {rotuloMeio[c.meio]}
+                          {c.origem !== 'lote' && ` · ${c.origem}`}
+                        </span>
                       </span>
-                    </span>
-                    <span className="text-muted-foreground col-span-2 row-start-2 text-xs md:col-span-1 md:col-start-2 md:row-start-1">
-                      {servicosLinha} serviço(s), {notas.filter((n) => n.situacao === 'emitida').length} NFS-e
-                      {notas.some((n) => n.situacao === 'rejeitada') && <span className="text-destructive-text"> · NFS-e rejeitada</span>}
-                      {c.regua_pausada_ate && ` · régua pausada até ${dataCurta(c.regua_pausada_ate)}`}
-                    </span>
-                    <span className="text-right md:col-start-3">
-                      <span className="block tabular-nums">{brl(c.valor, true)}</span>
-                      <span className="text-muted-foreground block text-xs">vence {dataCurta(c.vencimento)}</span>
-                    </span>
-                    <span className="hidden justify-end md:flex">
-                      <SeloSituacao s={s} />
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-            {!lista.length && <li className="text-muted-foreground py-3 text-sm">Nenhuma fatura com esse filtro.</li>}
-          </ul>
+                      <span className="text-muted-foreground row-start-2 text-xs md:col-start-2 md:row-start-1">
+                        {plural(servicosLinha, 'serviço', 'serviços')}, {notas.filter((n) => n.situacao === 'emitida').length} NFS-e
+                        {notas.some((n) => n.situacao === 'rejeitada') && <span className="text-destructive-text"> · NFS-e rejeitada</span>}
+                        {c.regua_pausada_ate && ` · régua pausada até ${dataCurta(c.regua_pausada_ate)}`}
+                      </span>
+                      <span className="text-right md:col-start-3">
+                        <span className="block whitespace-nowrap tabular-nums">{brl(c.valor, true)}</span>
+                        <span className="text-muted-foreground block text-xs">vence {dataCurta(c.vencimento)}</span>
+                      </span>
+                      <span className="col-start-2 row-start-2 flex justify-end md:col-start-4 md:row-start-1">
+                        <SeloSituacao s={s} />
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+              {!lista.length && <li className="text-muted-foreground py-3 text-sm">Nenhuma fatura com esse filtro.</li>}
+            </ul>
+          </ListaRolavel>
         )}
       </Caixa>
 
@@ -203,28 +205,9 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
   return (
     <Caixa>
       <Pergunta descricao={`${lote.quantidade} cobranças · ${brl(lote.total)} · ${lote.decimos} com 13º · ${lote.avulsos} extras${lote.agregado ? ` · ${lote.agregado.clientes} clientes da carteira entram só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-2 text-sm">
-          <h3 className="text-muted-foreground text-xs">O que mudou desde o mês anterior</h3>
-          <ul className="flex flex-col gap-1">
-            {lote.mudancas.map((m) => (
-              <li key={m}>· {m}</li>
-            ))}
-          </ul>
-          {lote.excecoes.length > 0 && (
-            <>
-              <h3 className="text-muted-foreground mt-1 text-xs">Fora do lote (exceções)</h3>
-              <ul className="flex flex-col gap-1">
-                {lote.excecoes.map((e) => (
-                  <li key={e.cliente_id} className="flex items-start gap-1.5">
-                    <WarningIcon className="text-warning mt-0.5 size-3.5 shrink-0" weight="fill" /> {fin.nomeCliente(e.cliente_id)}: {e.motivo}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
-        <div>
+      {/* A decisão vem primeiro; no computador, fica à direita da pilha do que mudou e das exceções. */}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div data-pilha className="min-w-0 lg:order-last">
           {lote.situacao === 'preparado' && lote.cartao_id && !decidido && (
             <CartaoAprovacao cartao={{ tipo: 'aprovacao', id: lote.cartao_id, resumo: `Gerar as cobranças de ${rotuloCompetencia(lote.competencia)} com NFS-e`, argumentos: [{ rotulo: 'Clientes', valor: String(lote.quantidade) }, { rotulo: 'Total', valor: brl(lote.total) }, { rotulo: 'Saem em', valor: `01/${lote.competencia.slice(5)} às 06:00` }], expiraEm: 'expira em 5 dias' }} onDecidir={(d) => efeitos(lote.cartao_id!, d)} />
           )}
@@ -232,6 +215,39 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
           {lote.situacao === 'preparado' && !lote.cartao_id && !cartaoS07 && <Nota>O integrante está terminando de montar o lote…</Nota>}
           {lote.situacao !== 'preparado' && <Nota tom="ok">{lote.situacao === 'parcial' ? 'Emitido em parte: as exceções ficaram de fora até alguém resolver.' : 'Emitido: boletos, Pix e NFS-e saíram; a régua acompanha cada um.'}</Nota>}
           {decidido === 'recusar' && <Nota tom="alerta">Lote recusado: nada saiu. Peça ao integrante para preparar de novo depois de ajustar.</Nota>}
+        </div>
+        <div data-pilha className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-2 text-sm">
+          <h3 className="text-muted-foreground text-xs">O que mudou desde o mês anterior</h3>
+          {lote.mudancas.length ? (
+            <ListaRolavel className="max-h-60">
+              <ul className="flex flex-col gap-1">
+                {lote.mudancas.map((m, i) => (
+                  <li key={i}>· {m}</li>
+                ))}
+              </ul>
+            </ListaRolavel>
+          ) : (
+            <p className="text-muted-foreground">Nada mudou: o lote repete o mês anterior.</p>
+          )}
+        </div>
+        {lote.excecoes.length > 0 && (
+          <div className="flex min-w-0 flex-col gap-2 text-sm">
+            <h3 className="text-muted-foreground text-xs">Fora do lote ({plural(lote.excecoes.length, 'exceção', 'exceções')})</h3>
+            <ListaRolavel className="max-h-60">
+              <ul className="flex flex-col gap-1">
+                {lote.excecoes.map((e) => (
+                  <li key={e.cliente_id} className="flex items-start gap-1.5">
+                    <WarningIcon className="text-warning mt-0.5 size-3.5 shrink-0" weight="fill" />
+                    <span className="min-w-0">
+                      {fin.nomeCliente(e.cliente_id)}: {e.motivo}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </ListaRolavel>
+          </div>
+        )}
         </div>
       </div>
     </Caixa>
@@ -345,12 +361,13 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
     <GavetaFormulario aberta largura="lg" onFechar={onFechar} titulo={`${c.numero} · ${fin.nomeCliente(c.cliente_id)}`} descricao={`${rotuloCompetencia(c.competencia)} · vence ${dataCurta(c.vencimento)} · ${rotuloMeio[c.meio]}`} acao="Fechar" onAcao={onFechar}>
       <div className="flex flex-wrap items-center gap-2">
         <SeloSituacao s={s} />
-        {atraso > 0 && aberto && <Badge variant="erro">{atraso} dias de atraso</Badge>}
+        {atraso > 0 && aberto && <Badge variant="erro">{plural(atraso, 'dia', 'dias')} de atraso</Badge>}
         {c.regua_pausada_ate && <Badge variant="destaque">régua pausada até {dataCurta(c.regua_pausada_ate)}</Badge>}
         {c.pausa_parcial_em && <Badge variant="destaque">pausa parcial no app</Badge>}
-        <span className="flex-1" />
-        <span className="font-heading text-2xl font-light tabular-nums">{brl(c.valor, true)}</span>
-        {pode && <BotaoAcoes rotulo="Ações da fatura" acoes={acoes} />}
+        <span className="ml-auto flex items-center gap-2">
+          <span className="font-heading text-2xl font-light whitespace-nowrap tabular-nums">{brl(c.valor, true)}</span>
+          {pode && <BotaoAcoes rotulo="Ações da fatura" acoes={acoes} />}
+        </span>
       </div>
       {c.regua_pausa_motivo && <Nota tom="alerta">Régua pausada: {c.regua_pausa_motivo}. O pago informado não baixa: só o extrato ou o webhook confirmam.</Nota>}
       {s === 'aguardando_confirmacao' && pode && <ConfirmarInformado fin={fin} c={c} />}
@@ -363,7 +380,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
                 {l.descricao}
                 <span className="text-muted-foreground text-xs">{l.codigo ? ` · LC 116 ${l.codigo}` : ' · sem nota (recibo e comprovante)'}</span>
               </span>
-              <span className="tabular-nums">{brl(l.valor, true)}</span>
+              <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(l.valor, true)}</span>
             </li>
           ))}
         </ul>
@@ -406,7 +423,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
             {parcelas.map((p) => (
               <li key={p.id} className="flex items-center gap-2">
                 <span className="w-20">{p.numero}ª · {dataCurta(p.vencimento)}</span>
-                <span className="flex-1 tabular-nums">{brl(p.valor, true)}</span>
+                <span className="flex-1 whitespace-nowrap tabular-nums">{brl(p.valor, true)}</span>
                 <Badge variant={p.situacao === 'paga' ? 'sucesso' : 'outline'}>{p.situacao}</Badge>
               </li>
             ))}
@@ -424,7 +441,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
         <ol className="flex flex-col gap-1 text-sm">
           {[...c.historico].reverse().map((h, i) => (
             <li key={i} className="flex gap-2">
-              <span className="text-muted-foreground w-12 shrink-0 text-xs tabular-nums">{h.quando.length > 10 ? dataCurta(h.quando.slice(0, 10)) : h.quando}</span>
+              <span className="text-muted-foreground w-12 shrink-0 text-xs tabular-nums">{h.quando.length > 10 ? dataCurta(noDiaDoRegistro(h.quando).slice(0, 10)) : h.quando}</span>
               <span className="min-w-0">{h.texto}</span>
             </li>
           ))}
@@ -535,13 +552,14 @@ function PagamentoFora({ c, onFechar, onSalvar }: { c: Cobranca; onFechar: () =>
     <GavetaFormulario aberta onFechar={onFechar} titulo="Registrar pagamento fora do provedor" descricao="Depósito, TED para outra conta ou dinheiro. Baixa manual exige o comprovante; a conciliação confere depois." acao="Dar baixa" acaoDesabilitada={numero(valor) <= 0 || !comprovante} onAcao={() => onSalvar(numero(valor), data, comprovante!)}>
       <Campo rotulo="Valor recebido (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Data">{(id) => <CampoEscolha id={id} valor={data} onMudar={setData} opcoes={[0, -1, -2, -3, -5].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
-      <Campo rotulo="Comprovante" erro={!comprovante ? 'Baixa manual precisa do comprovante.' : undefined}>
+      <Campo rotulo="Comprovante" ajuda="Baixa manual precisa do comprovante.">
         {() => (
           <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => setComprovante('comprovante-pagamento.pdf')}>
             <FileArrowUpIcon /> {comprovante ? `${comprovante} anexado` : 'Anexar'}
           </Button>
         )}
       </Campo>
+      <Falta itens={[numero(valor) <= 0 && 'o valor', !comprovante && 'o comprovante']} />
     </GavetaFormulario>
   )
 }
@@ -554,7 +572,8 @@ function Substituir({ c, onFechar, onPreparar }: { c: Cobranca; onFechar: () => 
     <GavetaFormulario aberta onFechar={onFechar} titulo={`Substituir a ${c.numero}`} descricao="Substituir é sempre cartão: a fatura atual e as notas saem como substituídas (com motivo) e a nova é emitida." acao="Preparar o cartão" acaoDesabilitada={!motivo.trim() || numero(valor) <= 0} onAcao={() => onPreparar(numero(valor), venc, motivo.trim())}>
       <Campo rotulo="Novo valor (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Novo vencimento">{(id) => <CampoEscolha id={id} valor={venc} onMudar={setVenc} opcoes={[3, 5, 7, 10, 15].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
-      <Campo rotulo="Motivo" erro={!motivo.trim() ? 'Substituir exige o motivo.' : undefined}>{(id) => <CampoTexto id={id} valor={motivo} onMudar={setMotivo} placeholder="Ex.: valor do extra estava errado" />}</Campo>
+      <Campo rotulo="Motivo" ajuda="Substituir exige o motivo.">{(id) => <CampoTexto id={id} valor={motivo} onMudar={setMotivo} placeholder="Ex.: valor do extra estava errado" />}</Campo>
+      <Falta itens={[numero(valor) <= 0 && 'o valor', !motivo.trim() && 'o motivo']} />
     </GavetaFormulario>
   )
 }
@@ -568,8 +587,8 @@ function Acordo({ c, max, onFechar, onPreparar }: { c: Cobranca; max: { parcelas
   const total = c.valor * (1 - desconto / 100)
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo={`Propor acordo · ${c.numero}`} descricao={`Política: até ${max.parcelas} parcelas e ${max.desconto}% de desconto. Fora disso, o cartão vai ao Administrador. Enquanto o acordo estiver em dia, a régua para.`} acao="Preparar o cartão" onAcao={() => onPreparar(parcelas, desconto, primeira, fora)}>
-      <Campo rotulo={`${parcelas} parcela(s)`}>{(id) => <input id={id} type="range" min={1} max={12} value={parcelas} onChange={(e) => setParcelas(Number(e.target.value))} className="accent-foreground w-full" />}</Campo>
-      <Campo rotulo={`Desconto: ${desconto}%`}>{(id) => <input id={id} type="range" min={0} max={30} value={desconto} onChange={(e) => setDesconto(Number(e.target.value))} className="accent-foreground w-full" />}</Campo>
+      <Deslizante rotulo="Parcelas" valor={parcelas} onMudar={setParcelas} min={1} max={12} formatar={(v) => `${v}×`} />
+      <Deslizante rotulo="Desconto" valor={desconto} onMudar={setDesconto} max={30} formatar={(v) => `${v}%`} />
       <Campo rotulo="Primeira parcela">{(id) => <CampoEscolha id={id} valor={primeira} onMudar={setPrimeira} opcoes={[3, 5, 10, 15].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
       <Nota tom={fora ? 'alerta' : 'neutro'}>
         {parcelas}× {brl(total / parcelas, true)} = {brl(total, true)}
@@ -589,27 +608,29 @@ function Devedores({ fin, pode, onAbrir }: { fin: Fin; pode: boolean; onAbrir: (
       {!lista.length ? (
         <EstadoVazio compacto icone={HandCoinsIcon} titulo="Ninguém devendo" descricao="As faturas vencidas aparecem aqui, com a régua de cada uma." />
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {lista.map((c) => {
-            const d = diasDeAtraso(c)
-            return (
-              <li key={c.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                <span className="min-w-0 grow basis-40">
-                  <span className="block truncate">{fin.nomeCliente(c.cliente_id)}</span>
-                  <span className="text-muted-foreground block text-xs">
-                    {rotuloCompetencia(c.competencia)} · {c.situacao === 'em_acordo' ? 'em acordo' : `${d} dias · régua em ${c.regua_etapa ?? rotuloDia(d)} · pausa parcial em ${Math.max(0, pausa - d)} dias`}
+        <ListaRolavel>
+          <ul className="divide-border/70 flex flex-col divide-y">
+            {lista.map((c) => {
+              const d = diasDeAtraso(c)
+              return (
+                <li key={c.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                  <span className="min-w-0 grow basis-40">
+                    <span className="block truncate" title={fin.nomeCliente(c.cliente_id)}>{fin.nomeCliente(c.cliente_id)}</span>
+                    <span className="text-muted-foreground block text-xs">
+                      {rotuloCompetencia(c.competencia)} · {c.situacao === 'em_acordo' ? 'em acordo' : `${plural(d, 'dia', 'dias')} · régua em ${c.regua_etapa ?? rotuloDia(d)} · pausa parcial em ${plural(Math.max(0, pausa - d), 'dia', 'dias')}`}
+                    </span>
                   </span>
-                </span>
-                <span className="tabular-nums">{brl(c.valor, true)}</span>
-                {pode && (
-                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onAbrir(c.id)}>
-                    Abrir
-                  </Button>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+                  <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(c.valor, true)}</span>
+                  {pode && (
+                    <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onAbrir(c.id)}>
+                      Abrir
+                    </Button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </ListaRolavel>
       )}
     </Caixa>
   )
@@ -640,34 +661,36 @@ function RecebimentosSoltos({ fin, pode }: { fin: Fin; pode: boolean }) {
       {!soltos.length ? (
         <EstadoVazio compacto icone={LinkIcon} titulo="Tudo vinculado" descricao="Crédito sem cobrança aparece aqui para você vincular." />
       ) : (
-        <ul className="flex flex-col gap-3">
-          {soltos.map((r) => {
-            const sugerida = r.sugestao_cobranca_id
-            const valorEscolhido = escolha[r.id] ?? sugerida ?? ''
-            return (
-              <li key={r.id} className="flex flex-col gap-2 text-sm">
-                <span className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-mono text-xs">{r.pagador}</span>
-                    <span className="text-muted-foreground block text-xs">
-                      {dataCurta(r.pago_em)} · {r.meio} · {r.pagador_documento ?? 'sem documento'}
-                      {sugerida ? ` · sugestão: ${fin.cobrancas.find((c) => c.id === sugerida)?.numero} (${fin.nomeCliente(fin.cobrancas.find((c) => c.id === sugerida)?.cliente_id)})` : ' · nenhuma cobrança com esse valor ou documento'}
+        <ListaRolavel>
+          <ul className="flex flex-col gap-3">
+            {soltos.map((r) => {
+              const sugerida = r.sugestao_cobranca_id
+              const valorEscolhido = escolha[r.id] ?? sugerida ?? ''
+              return (
+                <li key={r.id} className="flex flex-col gap-2 text-sm">
+                  <span className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-mono text-xs break-words">{r.pagador}</span>
+                      <span className="text-muted-foreground block text-xs">
+                        {dataCurta(r.pago_em)} · {r.meio} · {r.pagador_documento ?? 'sem documento'}
+                        {sugerida ? ` · sugestão: ${fin.cobrancas.find((c) => c.id === sugerida)?.numero} (${fin.nomeCliente(fin.cobrancas.find((c) => c.id === sugerida)?.cliente_id)})` : ' · nenhuma cobrança com esse valor ou documento'}
+                      </span>
                     </span>
+                    <span className="shrink-0 self-start whitespace-nowrap tabular-nums">{brl(r.valor, true)}</span>
                   </span>
-                  <span className="tabular-nums">{brl(r.valor, true)}</span>
-                </span>
-                {pode && (
-                  <span className="flex flex-wrap gap-2">
-                    <CampoEscolha rotulo={`Cobrança para ${r.pagador}`} valor={valorEscolhido} onMudar={(v) => setEscolha({ ...escolha, [r.id]: v })} opcoes={[{ valor: '', rotulo: 'escolha a cobrança' }, ...abertas.map((c) => ({ valor: c.id, rotulo: `${c.numero} · ${fin.nomeCliente(c.cliente_id)} · ${brl(c.valor, true)}` }))]} />
-                    <Button size="sm" variant="outline" className="rounded-full" disabled={!valorEscolhido} onClick={() => vincular(r.id, valorEscolhido)}>
-                      <LinkIcon /> Vincular
-                    </Button>
-                  </span>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+                  {pode && (
+                    <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                      <CampoEscolha rotulo={`Cobrança para ${r.pagador}`} valor={valorEscolhido} onMudar={(v) => setEscolha({ ...escolha, [r.id]: v })} opcoes={[{ valor: '', rotulo: 'escolha a cobrança' }, ...abertas.map((c) => ({ valor: c.id, rotulo: `${c.numero} · ${fin.nomeCliente(c.cliente_id)} · ${brl(c.valor, true)}` }))]} />
+                      <Button size="sm" variant="outline" className="rounded-full" disabled={!valorEscolhido} onClick={() => vincular(r.id, valorEscolhido)}>
+                        <LinkIcon /> Vincular
+                      </Button>
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </ListaRolavel>
       )}
     </Caixa>
   )
@@ -677,7 +700,7 @@ function RecebimentosSoltos({ fin, pode }: { fin: Fin; pode: boolean }) {
 function Regua({ fin }: { fin: Fin }) {
   const executar = useAcao()
   const admin = useSessao().usuario.papel === 'administrador'
-  const [ed, setEd] = useState<PassoRegua | 'novo' | null>(null)
+  const [novo, setNovo] = useState(false)
   if (!fin.politica) return null
   const politica = fin.politica
   const salvar = (regua: PassoRegua[], texto: string) => executar(() => repos.politicasFinanceiras.atualizar(politica.id, { regua }, { texto }), { sucesso: 'Régua salva (versão nova da política).' })
@@ -687,7 +710,7 @@ function Regua({ fin }: { fin: Fin }) {
         descricao="Do D-5 à pausa parcial (D+45). Os três primeiros passos rodam sozinhos; D+10 em diante pedem cartão. Nunca se retém documento."
         acao={
           admin && (
-            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setEd('novo')}>
+            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setNovo(true)}>
               Novo passo
             </Button>
           )
@@ -695,15 +718,13 @@ function Regua({ fin }: { fin: Fin }) {
       >
         Régua de honorários
       </Pergunta>
-      <ListaRegua politica={politica} editavel={admin} onEditar={(p) => setEd(p ?? 'novo')} />
-      {ed && (
-        <EditarPassoRegua
-          p={ed === 'novo' ? undefined : ed}
-          onFechar={() => setEd(null)}
+      <ListaRegua politica={politica} editavel={admin} />
+      {novo && (
+        <NovoPassoRegua
+          onFechar={() => setNovo(false)}
           onSalvar={(p) => {
-            if (salvar(politica.regua.some((x) => x.id === p.id) ? politica.regua.map((x) => (x.id === p.id ? p : x)) : [...politica.regua, p], `Régua: passo ${rotuloDia(p.dias)} ${politica.regua.some((x) => x.id === p.id) ? 'editado' : 'criado'}`)) setEd(null)
+            if (salvar([...politica.regua, p], `Régua: passo ${rotuloDia(p.dias)} criado`)) setNovo(false)
           }}
-          onExcluir={ed === 'novo' ? undefined : () => salvar(politica.regua.filter((x) => x.id !== ed.id), `Régua: passo ${rotuloDia(ed.dias)} retirado`) && setEd(null)}
         />
       )}
     </Caixa>
@@ -715,10 +736,10 @@ function NotasEscritorio({ fin, pode }: { fin: Fin; pode: boolean }) {
   const confirmar = useConfirmar()
   const integrante = useIntegranteFin()
   const [filtro, setFiltro] = useState<'todas' | 'emitida' | 'rejeitada' | 'cancelada' | 'substituida'>('todas')
-  const lista = fin.notas.filter((n) => filtro === 'todas' || n.situacao === filtro).slice(0, 12)
+  const lista = fin.notas.filter((n) => filtro === 'todas' || n.situacao === filtro)
   return (
     <Caixa>
-      <Pergunta descricao={`Emissor Nacional, série ${fin.politica?.nfse.serie} · ${fin.politica?.nfse.nfse_por_servico ? 'uma NFS-e por serviço' : 'vários itens por nota'} (${fin.politica?.nfse.regra})`}>Notas do escritório</Pergunta>
+      <Pergunta descricao={`Emissor Nacional, série ${fin.politica?.nfse.serie} · ${fin.politica?.nfse.nfse_por_servico ? 'uma NFS-e por serviço' : 'vários itens por nota'} · ${fin.politica?.nfse.regra}`}>Notas do escritório</Pergunta>
       <Segmentado
         rotulo="Estado da nota"
         valor={filtro}
@@ -731,39 +752,41 @@ function NotasEscritorio({ fin, pode }: { fin: Fin; pode: boolean }) {
           { valor: 'substituida', rotulo: 'Substituídas' },
         ]}
       />
-      <ul className="divide-border/70 flex flex-col divide-y">
-        {lista.map((n) => (
-          <li key={n.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-            <span className="min-w-0 grow basis-40">
-              <span className="block truncate">
-                {n.numero} · {fin.nomeCliente(n.cliente_id)}
+      <ListaRolavel>
+        <ul className="divide-border/70 flex flex-col divide-y">
+          {lista.map((n) => (
+            <li key={n.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+              <span className="min-w-0 grow basis-40">
+                <span className="block truncate" title={`${n.numero} · ${fin.nomeCliente(n.cliente_id)}`}>
+                  {n.numero} · {fin.nomeCliente(n.cliente_id)}
+                </span>
+                <span className="text-muted-foreground block text-xs">
+                  {rotuloCompetencia(n.competencia)} · {n.servico} · {n.codigo}
+                  {n.motivo ? ` · ${n.motivo}` : ''}
+                </span>
               </span>
-              <span className="text-muted-foreground block text-xs">
-                {rotuloCompetencia(n.competencia)} · {n.servico} · {n.codigo}
-                {n.motivo ? ` · ${n.motivo}` : ''}
-              </span>
-            </span>
-            <span className="tabular-nums">{brl(n.valor, true)}</span>
-            <Badge variant={n.situacao === 'emitida' ? 'sucesso' : n.situacao === 'rejeitada' ? 'erro' : 'secondary'}>{n.situacao}</Badge>
-            {pode && n.situacao === 'emitida' && (
-              <BotaoAcoes
-                rotulo={`Ações da NFS-e ${n.numero}`}
-                acoes={[
-                  {
-                    rotulo: 'Cancelar a nota',
-                    perigo: true,
-                    onSelecionar: async () => {
-                      const motivo = await confirmar({ titulo: `Cancelar a NFS-e ${n.numero}?`, descricao: 'Sempre cartão (nunca promovido). A linha do serviço sai da cobrança na mesma hora.', acao: 'Preparar o cartão', perigo: true, exigirMotivo: true })
-                      if (typeof motivo === 'string') integrante.pedirCartao({ id: `cancelar-nota-${n.id}`, acao: { tipo: 'cancelar_nota', nota_id: n.id, motivo }, resumo: `Cancelar a NFS-e ${n.numero} · ${fin.nomeCliente(n.cliente_id)}`, argumentos: [{ rotulo: 'Serviço', valor: n.servico }, { rotulo: 'Valor', valor: brl(n.valor, true) }, { rotulo: 'Motivo', valor: motivo }], texto: `Preparei o cancelamento da NFS-e ${n.numero}; a cobrança é ajustada junto.`, aba: 'cobranca', alcada: 'gestor', ferramenta: 'nfse.escritorio.cancelar', cliente_id: n.cliente_id })
+              <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(n.valor, true)}</span>
+              <Badge variant={n.situacao === 'emitida' ? 'sucesso' : n.situacao === 'rejeitada' ? 'erro' : 'secondary'}>{n.situacao}</Badge>
+              {pode && n.situacao === 'emitida' && (
+                <BotaoAcoes
+                  rotulo={`Ações da NFS-e ${n.numero}`}
+                  acoes={[
+                    {
+                      rotulo: 'Cancelar a nota',
+                      perigo: true,
+                      onSelecionar: async () => {
+                        const motivo = await confirmar({ titulo: `Cancelar a NFS-e ${n.numero}?`, descricao: 'Sempre cartão (nunca promovido). A linha do serviço sai da cobrança na mesma hora.', acao: 'Preparar o cartão', perigo: true, exigirMotivo: true })
+                        if (typeof motivo === 'string') integrante.pedirCartao({ id: `cancelar-nota-${n.id}`, acao: { tipo: 'cancelar_nota', nota_id: n.id, motivo }, resumo: `Cancelar a NFS-e ${n.numero} · ${fin.nomeCliente(n.cliente_id)}`, argumentos: [{ rotulo: 'Serviço', valor: n.servico }, { rotulo: 'Valor', valor: brl(n.valor, true) }, { rotulo: 'Motivo', valor: motivo }], texto: `Preparei o cancelamento da NFS-e ${n.numero}; a cobrança é ajustada junto.`, aba: 'cobranca', alcada: 'gestor', ferramenta: 'nfse.escritorio.cancelar', cliente_id: n.cliente_id })
+                      },
                     },
-                  },
-                ]}
-              />
-            )}
-          </li>
-        ))}
-        {!lista.length && <li className="text-muted-foreground py-2 text-sm">Nenhuma nota neste estado.</li>}
-      </ul>
+                  ]}
+                />
+              )}
+            </li>
+          ))}
+          {!lista.length && <li className="text-muted-foreground py-2 text-sm">Nenhuma nota neste estado.</li>}
+        </ul>
+      </ListaRolavel>
     </Caixa>
   )
 }
@@ -797,12 +820,12 @@ function Provedor({ fin }: { fin: Fin }) {
         <Numero valor={p.pix} rotulo="por Pix" />
         <Numero valor={p.pix_automatico} rotulo="por Pix Automático" />
         <Numero valor={p.credito} rotulo="crédito na conta" />
-        <Numero valor={p.autorizacoes_pix} rotulo="autorizações de Pix Automático" />
+        <Numero valor={p.autorizacoes_pix} rotulo={p.autorizacoes_pix === 1 ? 'autorização de Pix Automático' : 'autorizações de Pix Automático'} detalhe={p.autorizacoes_pix ? undefined : 'nenhum cliente autorizou ainda'} />
       </div>
       {pode && semPixAuto.length > 0 && (
         <span className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" className="rounded-full" disabled={estado.s === 'indo'} onClick={convidar}>
-            <ArrowClockwiseIcon /> {estado.s === 'indo' ? 'Enviando convites…' : `Convidar ${semPixAuto.length} clientes de boleto para o Pix Automático`}
+            <ArrowClockwiseIcon /> {estado.s === 'indo' ? 'Enviando convites…' : `Convidar ${plural(semPixAuto.length, 'cliente', 'clientes')} de boleto para o Pix Automático`}
           </Button>
           {estado.s === 'ok' && (
             <>

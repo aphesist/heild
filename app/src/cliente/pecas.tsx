@@ -12,6 +12,9 @@ import { AreaRolagem } from '@/components/ui/area-rolagem'
  * dentro do aparelho (posição absoluta), não no corpo da página.
  */
 
+/** "1 dia", "3 dias". */
+export const emDias = (n: number) => `${n} ${n === 1 ? 'dia' : 'dias'}`
+
 export function Bloco({ titulo, acao, children, className, id }: { titulo: ReactNode; acao?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
     <section id={id} className={cn('bg-surface shadow-cartao rounded-cartao flex flex-col gap-3 p-4', className)}>

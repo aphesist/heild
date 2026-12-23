@@ -1,15 +1,16 @@
 // Marca branca na barra lateral (Condesp e Requinte): barra aberta e fechada e a
 // animação da troca entre a logo completa e o logotipo.
-// Uso, com o app rodando (npm run app):
-//   node scripts/temas-logo.cjs <pasta> [url, padrão http://localhost:5173/]
+// Uso, com o app rodando (npm run build && npm run preview):
+//   node scripts/temas-logo.cjs <pasta> [url, padrão URL_APP ou http://localhost:6300/]
 // Para cada tema, claro e escuro: capturas em 1440x900 (escala 2) da barra aberta e
 // fechada, um vídeo (recordVideo) de fechar e abrir, e uma sequência de quadros do
 // canto da marca durante a animação. Por fim, confere que com prefers-reduced-motion
 // a troca é imediata. Detalhes em src/theme/TEMAS-ESCRITORIOS.md.
 const { chromium } = require('playwright')
 const fs = require('fs')
-const out = process.argv[2]
-const url = process.argv[3] || 'http://localhost:5173/'
+const out = process.argv[2] || require('path').join(require('os').tmpdir(), 'heild-temas')
+require('fs').mkdirSync(out, { recursive: true })
+const url = process.argv[3] || process.env.URL_APP || 'http://localhost:6300/'
 const temas = ['condesp', 'requinte']
 const canto = { x: 0, y: 0, width: 280, height: 96 }
 
@@ -92,6 +93,7 @@ async function quadros(p, prefixo) {
     [...document.querySelectorAll('.marca-branca *')].map((el) => getComputedStyle(el).transitionDuration).filter((d) => d.split(',').some((x) => parseFloat(x) > 0)),
   )
   console.log(durs.length ? `FALHA: transição com movimento reduzido: ${durs}` : 'ok: com prefers-reduced-motion a marca troca sem transição')
+  process.exitCode = durs.length ? 1 : 0
   await ctx.close()
   await b.close()
 })()

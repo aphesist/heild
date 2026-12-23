@@ -24,7 +24,7 @@ export function tempoRelativo(iso: string | null | undefined) {
   if (s < 90) return 'agora'
   if (s < 3600) return `há ${Math.round(s / 60)} min`
   if (s < 86400) return `há ${Math.round(s / 3600)} h`
-  return `há ${Math.round(s / 86400)} dia(s)`
+  return `há ${plural(Math.round(s / 86400), 'dia', 'dias')}`
 }
 
 /** Mostra "carregando" por um instante na primeira abertura (a tela real busca no backend). */
@@ -42,7 +42,7 @@ export const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency
 /** Botão-ficha para filtros (família, situação). */
 export function Ficha({ ativo, onClick, children }: { ativo: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" aria-pressed={ativo} onClick={onClick} className={cn('cursor-pointer rounded-full border px-3 py-1 text-xs transition-colors', ativo ? 'border-foreground/30 bg-raised font-medium' : 'text-muted-foreground hover:text-foreground')}>
+    <button type="button" data-leitura-livre aria-pressed={ativo} onClick={onClick} className={cn('cursor-pointer rounded-full border px-3 py-1 text-xs transition-colors', ativo ? 'border-foreground/30 bg-raised font-medium' : 'text-muted-foreground hover:text-foreground')}>
       {children}
     </button>
   )
@@ -50,3 +50,4 @@ export function Ficha({ ativo, onClick, children }: { ativo: boolean; onClick: (
 
 /** Espera de demonstração (respeita a escala de latência dos testes). */
 export { esperar as esperarDemonstracao } from '@/servicos/simular'
+import { plural } from '@/telas/financeiro/comum'

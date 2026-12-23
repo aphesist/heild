@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { pastaDoCliente, rotuloTipoDoc, type Documento, type VersaoDocumento } from '@/dados/arquivos'
+import { mesmoCnpj } from '@/nucleo/cnpj'
 import { registrar } from '@/nucleo/repositorios'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
@@ -317,7 +318,8 @@ export function GavetaEnviarCliente({ d, onFechar, onEscrever }: { d: Documento;
   const contatos = ficha?.contatos ?? []
   const [para, setPara] = useState(contatos[0]?.nome ?? '')
   const cnpjDoc = d.dados?.cnpj ?? cliente?.documento ?? ''
-  const confere = !!cliente && cnpjDoc.replace(/\D/g, '') === cliente.documento.replace(/\D/g, '')
+  // Cliente pessoa física tem CPF no lugar do CNPJ: aí vale o texto igual.
+  const confere = !!cliente && (mesmoCnpj(cnpjDoc, cliente.documento) || cnpjDoc === cliente.documento)
   const setor = setorDoDocumento(d)
   return (
     <GavetaFormulario

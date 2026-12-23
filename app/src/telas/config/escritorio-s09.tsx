@@ -2,7 +2,7 @@ import { CalendarBlankIcon, PlusIcon, RocketLaunchIcon, TrashIcon } from '@phosp
 import { useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { Caixa, TituloBloco } from '@/components/compostos/blocos'
-import { EstadoVazio, useConfirmar } from '@/components/kit'
+import { EstadoVazio, ListaComTeto, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
@@ -72,12 +72,14 @@ export function CalendarioEscritorio() {
       >
         Calendário do escritório
       </TituloBloco>
-      {feriados.length === 0 ? (
-        <EstadoVazio icone={CalendarBlankIcon} titulo="Sem feriados cadastrados" compacto />
-      ) : (
-        <ul className="divide-border/70 flex flex-col divide-y">
-          {feriados.map((f) => (
-            <li key={f.id} className="flex items-center gap-3 py-2 text-sm">
+      <ListaComTeto
+        teto={6}
+        itens={feriados}
+        chave={(f) => f.id}
+        titulo="Calendário do escritório"
+        vazio={<EstadoVazio icone={CalendarBlankIcon} titulo="Sem feriados cadastrados" compacto />}
+        render={(f) => (
+            <div className="flex items-center gap-3 py-2 text-sm">
               <span className="w-24 shrink-0 tabular-nums">{f.data}</span>
               <span className="min-w-0 flex-1">{f.nome}</span>
               <Badge variant="outline">{f.abrangencia === 'escritorio' ? 'do escritório' : f.abrangencia}</Badge>
@@ -94,10 +96,9 @@ export function CalendarioEscritorio() {
               >
                 <TrashIcon />
               </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+            </div>
+        )}
+      />
       <div className="border-t pt-3">
         <Interruptor ligado={plantao.ligado} onMudar={(v) => setPlantao({ ...plantao, ligado: v })} rotulo="Plantão" detalhe={`${plantao.quem} · ${plantao.horario}. No plantão, conversas novas vão para quem está de plantão.`} />
       </div>

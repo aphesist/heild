@@ -145,10 +145,11 @@ function Farol() {
       {linhas.length === 0 && <p className="text-muted-foreground text-sm">Nenhuma entrega recente.</p>}
       {linhas.map(({ d, tom, rotulo }) => {
         const r = reenvios[d.id]
+        // O nome não se espreme: atrasado, o selo e o reenvio vão na linha de baixo.
         return (
-          <div key={d.id} className="flex items-center gap-2 text-sm">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate">{d.nome}</span>
+          <div key={d.id} className="flex flex-wrap items-center gap-2 text-sm">
+            <span className={tom === 'erro' ? 'min-w-0 basis-full' : 'min-w-0 flex-1 basis-40'}>
+              <span className="block break-words">{d.nome}</span>
               <span className="text-muted-foreground block text-xs">
                 enviado {d.quando.slice(0, 5)}
                 {r ? ` · reenvio ${r.situacao === 'preparado' ? 'preparado, aguarda aprovação' : r.situacao === 'enviado' ? `enviado por ${r.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'}` : 'recusado'}` : ''}

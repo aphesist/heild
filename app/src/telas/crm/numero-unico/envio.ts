@@ -1,6 +1,7 @@
 import { usePersistente } from '@/ambiente/loja'
 import type { ArgumentoCartao } from '@/dados/tipos'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { lerPerguntas, perguntaAprovada } from './perguntas'
 
 /**
  * Envio ao cliente por categoria (04, A.11; 02, adendo "Envio ao cliente"):
@@ -23,6 +24,8 @@ export interface CategoriaEnvio {
   /** A mensagem padronizada, com variáveis. */
   modelo: string
   anexo?: string
+  /** Quando o que se manda é outro documento, não uma guia. */
+  comDocumento?: { modelo: string; anexo: string }
 }
 
 export const categoriasEnvio: CategoriaEnvio[] = [
@@ -31,10 +34,11 @@ export const categoriasEnvio: CategoriaEnvio[] = [
   { id: 'prazo_chegando', grupo: 'aviso', nome: 'Prazo chegando', quando: 'faltam 2 dias para vencer', setor: 'fiscal', modelo: 'Oi, {nome}! Passando para lembrar: {guia} de {competencia} vence em {vencimento}.' },
   { id: 'tarefa_concluida', grupo: 'aviso', nome: 'Serviço concluído', quando: 'termina uma tarefa que o cliente acompanha', setor: 'societario', modelo: 'Oi, {nome}! {servico}: concluído. Os documentos estão no app.' },
   { id: 'admissao_feita', grupo: 'aviso', nome: 'Admissão feita', quando: 'o registro no eSocial é aceito', setor: 'dp', modelo: 'Oi, {nome}! A admissão de {funcionario} está feita, com início em {vencimento}.' },
-  { id: 'resposta_guia', grupo: 'resposta', nome: 'Guia já emitida', quando: '“Pode mandar o DAS de novo?”', setor: 'fiscal', modelo: 'Oi, {nome}! Segue de novo a guia de {guia} de {competencia}, que vence em {vencimento}.', anexo: '{guia} {competencia}.pdf' },
+  { id: 'resposta_guia', grupo: 'resposta', nome: 'Guia ou documento já emitido', quando: '“Pode mandar o DAS de novo?”', setor: 'fiscal', modelo: 'Oi, {nome}! Segue de novo a guia de {guia} de {competencia}, que vence em {vencimento}.', anexo: '{guia} {competencia}.pdf', comDocumento: { modelo: 'Oi, {nome}! Segue de novo: {documento}.', anexo: '{documento}.pdf' } },
   { id: 'resposta_prazo', grupo: 'resposta', nome: 'Data de vencimento', quando: '“Até quando pago o ISS?”', setor: 'fiscal', modelo: 'Oi, {nome}! {guia} de {competencia} vence em {vencimento}.' },
   { id: 'resposta_documento', grupo: 'resposta', nome: 'Documento recebido', quando: '“Chegou o extrato que mandei?”', setor: 'contabil', modelo: 'Oi, {nome}! Chegou sim: {documento}. Já está com o setor.' },
   { id: 'resposta_andamento', grupo: 'resposta', nome: 'Andamento de um serviço', quando: '“Como está a alteração contratual?”', setor: 'societario', modelo: 'Oi, {nome}! {servico} está em andamento. Aviso por aqui quando terminar.' },
+  { id: 'resposta_factual', grupo: 'resposta', nome: 'Pergunta frequente', quando: '“Como envio os documentos do mês?”', setor: 'gestao_atendimento', modelo: '{resposta}' },
 ]
 
 export type ConfigEnvio = Record<string, ModoEnvio>
@@ -60,35 +64,48 @@ export interface ArgumentosEnvio {
   documento?: string
   servico?: string
   funcionario?: string
+  /** Qual das perguntas frequentes; a resposta é o texto aprovado dela. */
+  pergunta?: string
   canal: 'whatsapp' | 'email' | 'app'
 }
 
 const ddmm = (iso?: string) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : (iso ?? ''))
 const brl = (v?: number) => (v === undefined ? '' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' '))
 
+/** Só o texto aprovado sai: a pergunta que voltou a rascunho não tem resposta. */
+const respostaPronta = (id?: string) => perguntaAprovada(id)?.resposta ?? ''
+
 const trocar = (t: string, a: Partial<ArgumentosEnvio>) =>
-  t.replace(/\{(\w+)\}/g, (_m, k: string) => (k === 'valor' ? brl(a.valor) : k === 'vencimento' ? ddmm(a.vencimento) : String((a as Record<string, unknown>)[k] ?? '')))
+  t.replace(/\{(\w+)\}/g, (_m, k: string) => (k === 'valor' ? brl(a.valor) : k === 'vencimento' ? ddmm(a.vencimento) : k === 'resposta' ? respostaPronta(a.pergunta) : String((a as Record<string, unknown>)[k] ?? '')))
+
+/** O modelo que vale: de guia ou de outro documento, conforme o que está no envio. */
+const modeloDe = (a: ArgumentosEnvio) => {
+  const c = categoriasEnvio.find((x) => x.id === a.categoria)
+  return c?.comDocumento && !a.guia ? c.comDocumento : c
+}
 
 /** O texto puro que sai para o cliente, com os argumentos do cartão. */
 export function textoDoEnvio(a: ArgumentosEnvio): string {
-  const c = categoriasEnvio.find((x) => x.id === a.categoria)
-  return c ? trocar(c.modelo, a) : ''
+  const m = modeloDe(a)
+  return m ? trocar(m.modelo, a) : ''
 }
 export function anexoDoEnvio(a: ArgumentosEnvio): string | undefined {
-  const c = categoriasEnvio.find((x) => x.id === a.categoria)
-  return c?.anexo ? trocar(c.anexo, a).replace(/\//g, '-') : undefined
+  const m = modeloDe(a)
+  return m?.anexo ? trocar(m.anexo, a).replace(/\//g, '-') : undefined
 }
 
 /** Valores de exemplo, para mostrar como a mensagem sai. */
-export const exemploEnvio: Omit<ArgumentosEnvio, 'categoria'> = { tipo: 'enviar_modelo', conversa_id: '', cliente_id: 'c2', nome: 'João', guia: 'DAS', competencia: '10/2026', valor: 1284.1, vencimento: '2026-11-20', documento: 'o extrato do banco', servico: 'Alteração contratual', funcionario: 'Carla Dias', canal: 'whatsapp' }
+export const exemploEnvio: Omit<ArgumentosEnvio, 'categoria'> = { tipo: 'enviar_modelo', conversa_id: '', cliente_id: 'c2', nome: 'João', pergunta: 'enviar_documentos', guia: 'DAS', competencia: '10/2026', valor: 1284.1, vencimento: '2026-11-20', documento: 'o extrato do banco', servico: 'Alteração contratual', funcionario: 'Carla Dias', canal: 'whatsapp' }
 
 /** As linhas do cartão: só o que a mensagem da categoria usa, cada valor editável no lugar. */
 export function argumentosDoEnvio(args: ArgumentosEnvio, para: string): ArgumentoCartao[] {
   const cat = categoriasEnvio.find((x) => x.id === args.categoria)
   if (!cat) return [{ rotulo: 'Para', valor: para }]
-  const usa = (k: string) => new RegExp(`\\{${k}\\}`).test(`${cat.modelo} ${cat.anexo ?? ''}`)
+  const m = modeloDe(args) ?? cat
+  const usa = (k: string) => new RegExp(`\\{${k}\\}`).test(`${m.modelo} ${m.anexo ?? ''}`)
   return [
     { rotulo: 'Para', valor: para },
+    ...(usa('resposta') ? [{ rotulo: 'Pergunta', valor: perguntaAprovada(args.pergunta)?.pergunta ?? '', campo: 'pergunta', bruto: args.pergunta, editavel: { tipo: 'escolha' as const, opcoes: lerPerguntas().filter((x) => x.aprovada).map((x) => ({ valor: x.id, rotulo: x.pergunta })) } }] : []),
     ...(usa('guia') ? [{ rotulo: 'Guia', valor: args.guia!, campo: 'guia', bruto: args.guia, editavel: { tipo: 'escolha' as const, opcoes: ['DAS', 'ISS', 'ICMS', 'PIS/COFINS', 'FGTS', 'INSS'].map((v) => ({ valor: v, rotulo: v })) } }] : []),
     ...(usa('competencia') ? [{ rotulo: 'Competência', valor: args.competencia!, campo: 'competencia', bruto: args.competencia, editavel: { tipo: 'competencia' as const } }] : []),
     ...(usa('valor') ? [{ rotulo: 'Valor', valor: brl(args.valor), campo: 'valor', bruto: args.valor, editavel: { tipo: 'dinheiro' as const, min: 0.01 } }] : []),

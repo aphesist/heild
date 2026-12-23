@@ -4,9 +4,10 @@ import { useDocumentos } from '@/ambiente/documentos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Caixa, TituloBloco } from '@/components/compostos/blocos'
-import { usePode } from '@/components/kit'
+import { ListaComTeto, usePode } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { pastaDoCliente, type Documento } from '@/dados/arquivos'
+import { HOJE_DEMO } from '@/dados/obrigacoes-setor'
 import { registrar } from '@/nucleo/repositorios'
 import { Ficha } from '../config/comum-s09'
 
@@ -45,6 +46,8 @@ export function FilaAtencao({ onIrPasta }: { onIrPasta: (d: Documento) => void }
   ]
   const comItens = filas.filter((f) => listas[f.id].length > 0)
   const [fila, setFila] = useState<Fila>(comItens[0]?.id ?? 'origem')
+  // Ir para a pasta fecha a gaveta do "Ver todos" (a lista renasce): senão a pasta abre escondida atrás dela.
+  const [idas, setIdas] = useState(0)
   if (!comItens.length) return null
   const atual = comItens.some((f) => f.id === fila) ? fila : comItens[0].id
 
@@ -72,16 +75,22 @@ export function FilaAtencao({ onIrPasta }: { onIrPasta: (d: Documento) => void }
           </Ficha>
         ))}
       </div>
-      <ul className="divide-border/70 flex flex-col divide-y">
-        {listas[atual].map((d) => {
+      <ListaComTeto
+        key={`${atual}:${idas}`}
+        teto={5}
+        itens={listas[atual]}
+        chave={(d) => d.id}
+        titulo={filas.find((f) => f.id === atual)!.rotulo}
+        vazio={null}
+        render={(d) => {
           const grupo = atual === 'repetidos' ? loja.documentos.filter((x) => x.hash === d.hash) : []
           return (
-            <li key={d.id} data-fila={atual} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 text-sm">
+            <div data-fila={atual} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 text-sm">
               <span className="min-w-0 flex-1 basis-60">
-                <button type="button" className="block cursor-pointer truncate text-left hover:underline" onClick={() => docs.abrirDoc(d)}>
+                <button type="button" className="block w-full cursor-pointer text-left break-words hover:underline" onClick={() => docs.abrirDoc(d)}>
                   {d.nome}
                 </button>
-                <span className="text-muted-foreground block truncate text-xs">
+                <span className="text-muted-foreground block text-xs break-words">
                   {atual === 'origem' && `${pastaDoCliente(d.clienteId).split(' - ').pop()} · ${d.pasta.join('/')} · posto direto na nuvem em ${d.quando}`}
                   {atual === 'conflito' && `cópia de “${d.s09?.conflito?.original}” · ${d.s09?.conflito?.quando}`}
                   {atual === 'sem_bytes' && `indisponível desde ${d.s09?.indisponivelDesde} · ${pastaDoCliente(d.clienteId).split(' - ').pop()}`}
@@ -111,15 +120,18 @@ export function FilaAtencao({ onIrPasta }: { onIrPasta: (d: Documento) => void }
                   </>
                 )}
                 {(atual === 'sem_bytes' || atual === 'repetidos') && (
-                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onIrPasta(d)}>
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => {
+                    setIdas((n) => n + 1)
+                    onIrPasta(d)
+                  }}>
                     Ver na pasta
                   </Button>
                 )}
               </span>
-            </li>
+            </div>
           )
-        })}
-      </ul>
+        }}
+      />
     </Caixa>
   )
 }
@@ -133,6 +145,6 @@ const meses = /^(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)/i
 export function avisarPastaForaDoPadrao(loja: ReturnType<typeof useLoja>, caminho: string[], quem: string) {
   const fora = caminho.find((p) => (meses.test(p) || /^\d{1,2}[.\-/]\d{2,4}$/.test(p)) && !/^\d{4}-\d{2}$/.test(p))
   if (!fora) return
-  const ano = caminho.find((p) => /^\d{4}$/.test(p)) ?? String(new Date().getFullYear())
+  const ano = caminho.find((p) => /^\d{4}$/.test(p)) ?? HOJE_DEMO.slice(0, 4)
   loja.toast(`${quem.split(' ')[0]}, a pasta “${fora}” está fora do padrão: o mês vai como ${ano}-MM (ex.: ${ano}-10). Eu entendo pelo dicionário, mas os próximos arquivos vão para a pasta padrão.`, undefined, undefined, { tipo: 'integrante', setor: 'fiscal', estado: 'precisa_de_voce' })
 }

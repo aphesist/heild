@@ -3,6 +3,7 @@ import { rotuloSetor, type ConversaCrm, type ItemConversa } from '@/dados/crm'
 import { argumentosParaGuardar } from '@/ambiente/cartoes-aprovacao'
 import { banco } from '@/nucleo/banco'
 import { mesmoCnpj } from '@/nucleo/cnpj'
+import { semConfirmacao } from '../remetente'
 import { conversaParaTela } from '@/nucleo/mapeadores'
 import { contextoSistema } from '@/nucleo/permissoes'
 import { comoAtor, registrar, repos } from '@/nucleo/repositorios'
@@ -13,8 +14,9 @@ import { chamar } from '../s05/sugestao'
 import { CHAVE_NUMEROS, numeroDaConversa, numeroNoAr, numeroProprioDe, numerosIniciais, triagemEfetiva, type CanalNumero } from './canais'
 import { argumentosDoEnvio, anexoDoEnvio, categoriasEnvio, CHAVE_ENVIO, envioInicial, modoDe, textoDoEnvio, type ArgumentosEnvio, type ConfigEnvio } from './envio'
 import { fluxoGuardadoInicial, iniciarFluxo, passarTempo, publicada, responderFluxo, type CtxFluxo, type ExecucaoFluxo, type FluxoGuardado, type PassoFluxo } from './fluxo'
-import { estaAberto, feriadosIniciais, horarioInicial, horariosIniciais, janelaDoSetor, quandoAbre, textoForaDoHorario, type HorarioEscritorio } from './horario'
-import { identificar, nomeDeQuemFala, pareceDeOutroSetor, proximoPasso, reconhecer, type CtxTriagem, type QuemFala } from './triagem'
+import { estaAberto, feriadosIniciais, horarioInicial, horariosIniciais, janelaDoSetor, quandoAbre, saidaDoAviso, textoForaDoHorario, type HorarioEscritorio } from './horario'
+import { identificar, NOME_TRIAGEM, nomeDeQuemFala, pareceDeOutroSetor, proximoPasso, reconhecer, type CtxTriagem, type QuemFala } from './triagem'
+import { acharPergunta, lerPerguntas } from './perguntas'
 import { agoraCrm, hojeCrm, horaDoCrm, lerMomento } from './relogio'
 
 /**
@@ -27,7 +29,7 @@ import { agoraCrm, hojeCrm, horaDoCrm, lerMomento } from './relogio'
 type Loja = ReturnType<typeof useLoja>
 type Mensagem = Extract<ItemConversa, { tipo: 'mensagem' }>
 
-export const NOME_TRIAGEM = 'Integrante de Atendimento'
+export { NOME_TRIAGEM }
 export const CHAVE_FLUXOS = 'crm.fluxos'
 /** Tempo de "digitando" do integrante e do chatbot (demonstração). */
 const PENSA = 1300
@@ -386,8 +388,23 @@ function lerDepois(loja: Loja, c: ConversaCrm, canal: CanalNumero) {
     return
   }
   const pergunta = falas.at(-1) ?? ''
-  const categoria = /(manda|envia|reenvia|segunda via|2[ªa] via).{0,40}(guia|\bdas\b|\biss\b|fgts|darf)|(guia|\bdas\b).{0,20}de novo/i.test(pergunta) ? 'resposta_guia' : /(até )?quando (vence|pago)|vence (que|em que) dia/i.test(pergunta) ? 'resposta_prazo' : /(chegou|recebe(ram|u)).{0,40}(extrato|documento|nota|mandei)/i.test(pergunta) ? 'resposta_documento' : null
-  if (categoria && c.clienteId) window.setTimeout(() => prepararEnvio(loja, { categoria, clienteId: c.clienteId!, conversaId: c.id }), PENSA)
+  if (!c.clienteId) return
+  const pedido = pedidoPronto(pergunta)
+  if (pedido) window.setTimeout(() => prepararEnvio(loja, { ...pedido, clienteId: c.clienteId!, conversaId: c.id }), PENSA)
+}
+
+/**
+ * A pergunta que já tem resposta no sistema. O que depende de dado do cliente vem
+ * antes: "quando vence o DAS?" é data de vencimento, nunca pergunta frequente.
+ */
+export function pedidoPronto(pergunta: string): Pick<PedidoEnvio, 'categoria' | 'dados'> | null {
+  if (/(manda|envia|reenvia|segunda via|2[ªa] via).{0,40}(guia|\bdas\b|\biss\b|fgts|darf)|(guia|\bdas\b).{0,20}de novo/i.test(pergunta)) return { categoria: 'resposta_guia' }
+  const documento = /(manda|envia|reenvia|segunda via|2[ªa] via).{0,40}(contrato social|cart[ãa]o (do )?cnpj|balan[çc]o|alvar[áa])/i.exec(pergunta)?.[2]
+  if (documento) return { categoria: 'resposta_guia', dados: { guia: undefined, competencia: undefined, vencimento: undefined, documento: documento.charAt(0).toUpperCase() + documento.slice(1).toLowerCase().replace('cnpj', 'CNPJ') } }
+  if (/(até )?quando (vence|pago)|vence (que|em que) dia/i.test(pergunta)) return { categoria: 'resposta_prazo' }
+  if (/(chegou|recebe(ram|u)).{0,40}(extrato|documento|nota|mandei)/i.test(pergunta)) return { categoria: 'resposta_documento' }
+  const frequente = acharPergunta(pergunta, lerPerguntas())
+  return frequente ? { categoria: 'resposta_factual', dados: { pergunta: frequente.id } } : null
 }
 
 /* ---------- Transferir de setor sem trocar de número (A.6) ---------- */
@@ -484,10 +501,12 @@ export interface PedidoEnvio {
   clienteId: string
   conversaId?: string
   dados?: Partial<ArgumentosEnvio>
+  /** Quando o evento acontece; sem isto, agora (o momento da demonstração). */
+  quando?: Date
 }
 
 /** Um evento pede para falar com o cliente: cartão, envio direto ou nada, conforme a categoria. Devolve o que fez. */
-export function prepararEnvio(loja: Loja, p: PedidoEnvio): { modo: 'cartao' | 'automatico' | 'desligado'; conversa?: string; cartao?: string } {
+export function prepararEnvio(loja: Loja, p: PedidoEnvio): { modo: 'cartao' | 'automatico' | 'desligado'; conversa?: string; cartao?: string; sair_em?: string } {
   const cat = categoriasEnvio.find((c) => c.id === p.categoria)
   if (!cat) throw new Error(`Categoria de envio desconhecida: ${p.categoria}`)
   const cfg = guardado<ConfigEnvio>(CHAVE_ENVIO, envioInicial)
@@ -501,6 +520,8 @@ export function prepararEnvio(loja: Loja, p: PedidoEnvio): { modo: 'cartao' | 'a
   if (modo === 'automatico' && !lerCfg().pilotos.includes(p.clienteId)) modo = 'cartao'
 
   const conversa = (p.conversaId && lerConversa(p.conversaId)) || conversaDoSetor(loja, p.clienteId, cat.setor)
+  // Remetente que ninguém confirmou: nada sai sozinho; fica o cartão, travado até a confirmação.
+  if (semConfirmacao(conversa)) modo = 'cartao'
   const venc = hojeCrm()
   venc.setDate(venc.getDate() + 5)
   const mes = new Date(venc.getFullYear(), venc.getMonth() - 1, 1)
@@ -522,8 +543,12 @@ export function prepararEnvio(loja: Loja, p: PedidoEnvio): { modo: 'cartao' | 'a
   }
   const setor = conversa.setor
   if (modo === 'automatico') {
-    enviarAoCliente(loja, args, setor)
-    return { modo, conversa: conversa.id }
+    // O que ninguém escreveu nem aprovou não acorda o cliente. Resposta sai a qualquer hora: ele acabou de escrever.
+    const quando = p.quando ?? lerMomento()
+    const sair_em = (cat.grupo === 'aviso' && saidaDoAviso(quando)?.toISOString()) || undefined
+    if (sair_em) porNaFila(loja, args, setor, quando, sair_em)
+    else enviarAoCliente(loja, args, setor)
+    return { modo, conversa: conversa.id, sair_em }
   }
 
   const id = novo(`s05b-${cat.id.replace(/_/g, '-')}-`)
@@ -588,6 +613,55 @@ export function enviarAoCliente(loja: Loja, a: ArgumentosEnvio, setor: SetorInte
     itens: [...c.itens, { tipo: 'mensagem', id: novo('en'), de: 'integrante', autor: nome, setor, hora: horaAgora(), canal: a.canal, texto: comIdentificacao(c, texto, { tipo: 'integrante', nome }), entrega: 'enviada', modelo: a.categoria, ...(anexo ? { anexos: [{ nome: anexo, tipo: 'guia' }] } : {}) }],
   })
   registrar(aprovadoPor ? `${aprovadoPor} aprovou e o integrante ${nome} enviou a ${c.pessoa.nome}: ${cat?.nome.toLowerCase()}` : `Integrante ${nome} enviou a ${c.pessoa.nome}, no automático: ${cat?.nome.toLowerCase()}`, 'mensagem.enviar_modelo', { cliente_id: a.cliente_id, setor_id: setor })
+  return true
+}
+
+const hhmm = (d: Date) => d.toTimeString().slice(0, 5)
+
+/** Aviso automático fora das 8h às 20h: aparece na conversa já, com a hora em que sai. */
+function porNaFila(loja: Loja, a: ArgumentosEnvio, setor: SetorIntegrante, quando: Date, sair_em: string) {
+  const c = lerConversa(a.conversa_id)
+  if (!c) throw new Error('A conversa deste envio não existe mais.')
+  const nome = nomeSetor(setor)
+  const texto = textoDoEnvio(a)
+  const anexo = anexoDoEnvio(a)
+  loja.salvarConversa({ ...c, previa: texto, itens: [...c.itens, { tipo: 'mensagem', id: novo('en'), de: 'integrante', autor: nome, setor, hora: hhmm(quando), canal: a.canal, texto: comIdentificacao(c, texto, { tipo: 'integrante', nome }), na_fila: { sair_em }, modelo: a.categoria, ...(anexo ? { anexos: [{ nome: anexo, tipo: 'guia' }] } : {}) }] })
+  registrar(`Integrante ${nome} deixou na fila um aviso a ${c.pessoa.nome}: fora das 8h às 20h`, 'mensagem.enviar_modelo', { cliente_id: a.cliente_id, setor_id: setor })
+}
+
+/** O próximo aviso da fila, para o relógio da demonstração saber até onde ir. */
+export const proximaSaida = () =>
+  todas()
+    .flatMap((c) => c.itens.flatMap((i) => (i.tipo === 'mensagem' && i.na_fila ? [i.na_fila.sair_em] : [])))
+    .sort()[0]
+
+/** O relógio andou: sai o que já podia sair. Devolve as conversas em que algo saiu. */
+export function soltarFila(loja: Loja, agora: Date): string[] {
+  const numeros = lerNumeros()
+  const pronto = (i: ItemConversa): i is Mensagem => i.tipo === 'mensagem' && !!i.na_fila && new Date(i.na_fila.sair_em) <= agora
+  return todas().flatMap((c) => {
+    if (!c.itens.some(pronto)) return []
+    const saiu = (m: Mensagem): Mensagem => {
+      const numero = numeroDaConversa({ ...c, canal: m.canal }, numeros)
+      return { ...m, hora: hhmm(new Date(m.na_fila!.sair_em)), na_fila: undefined, entrega: numero && !numeroNoAr(numero) ? 'falhou' : 'enviada' }
+    }
+    loja.salvarConversa({ ...c, itens: c.itens.map((i) => (pronto(i) ? saiu(i) : i)) })
+    registrar(`Saiu da fila o aviso a ${c.pessoa.nome}`, 'mensagem.enviar_modelo', { cliente_id: c.clienteId, setor_id: c.setor })
+    return [c.id]
+  })
+}
+
+/** Aprovar um envio a quem ainda não foi confirmado, ou com resposta que voltou a rascunho, não passa, de onde quer que se aprove. Devolve se travou. */
+export function envioTravado(loja: Loja, cartao: string, decisao: string): boolean {
+  if (!cartao.startsWith('s05b-') || decisao === 'recusar') return false
+  const a = repos.cartoes.obter(cartao)?.argumentos as unknown as ArgumentosEnvio | undefined
+  if (a?.categoria === 'resposta_factual' && !textoDoEnvio(a)) {
+    loja.toastErro('Não saiu: a resposta voltou a rascunho. Aprove na base de perguntas ou recuse o envio.')
+    return true
+  }
+  const c = a && lerConversa(a.conversa_id)
+  if (!c || !semConfirmacao(c)) return false
+  loja.toastErro('Não saiu: confirme o remetente na conversa antes de aprovar.')
   return true
 }
 

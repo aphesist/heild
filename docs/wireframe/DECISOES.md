@@ -1439,6 +1439,37 @@ Formato de cada registro:
 - **Arquivos compartilhados:** `theme/temas.ts` (areia-700 no claro da fábrica), `theme/variaveis.ts` (`comContraste` também sobre o `texto_suave` definido pelo tema).
 - **Situação:** (1) aprovada; (2) decidida pelo coordenador.
 
+### WF-QA-B (Financeiro e BPO)
+
+#### 2026-12-22 · WF-QA-B · "Fora do paralelo" devolve a empresa à implantação
+
+- **Decisão:** na ficha da empresa do BPO, "Paralelo até" pode ser limpo ("Fora do paralelo"). Se a empresa estava em paralelo, a situação volta para "em implantação". Ela não vai direto para ativa.
+- **Por quê:** ativar o serviço é um passo próprio do Gestor, com evento e prova (S08-A10, passo 8). Limpar uma data não pode ativar sozinho.
+- **Telas e ações:** BPO › Carteira › ficha da empresa.
+- **Impacto no plano:** nenhum.
+- **Situação:** decidida pela coordenação.
+
+#### 2026-12-22 · WF-QA-B · Listas longas com teto e "Mostrar mais"; cartões em pilhas
+
+- **Decisão:** no Financeiro e no BPO, lista dentro de card rola por dentro a partir de um teto (`ListaRolavel`) e lista de cards cresce por etapas (`MostrarMais`). Cards de alturas diferentes ficam em pilhas (`DuasPilhas` ou `Colunas`), com a ordem de leitura por linha. Nenhum card estica para igualar o vizinho. Quando há mais do que cabe, a última linha aparece cortada e esmaecida e um rodapé diz quantos são ("8 de 200"). A borda da lista esmaece só do lado que tem mais conteúdo, e no fim dela a rolagem passa para a página (ficha "Lista com teto" no Lab).
+- **Por quê:** com 200 itens a página passava de dezenas de telas, e a grade deixava vão sob o card mais curto.
+- **Telas e ações:** todas as abas do Financeiro e do BPO.
+- **Impacto no plano:** nenhum (só desenho).
+- **Situação:** decidida pela coordenação.
+
+#### 2026-12-22 · WF-QA-B · Formulário recém-aberto não acusa erro
+
+- **Decisão:** em "Novo contrato" e "Pôr empresa no BPO", o erro do campo aparece depois que a pessoa mexe nele. Até lá, o botão principal fica desligado, e uma linha acima dele diz o que falta (`Falta`, em `financeiro/comum.tsx`).
+- **Por quê:** a gaveta abria com "Informe a razão social" em vermelho antes de qualquer ação.
+- **Situação:** decidida pela coordenação.
+
+#### 2026-12-22 · WF-QA-B · A situação da conversa muda como sistema quando o contato responde
+
+- **Decisão:** quando o contato responde no WhatsApp, a mudança de situação da conversa é registrada com o ator `sistema`, e não `pessoa_cliente`.
+- **Por quê:** a ação não existe para o cliente, então a demonstração mostrava "Isso não está disponível no app do cliente." a quem estava no escritório.
+- **Arquivos compartilhados:** `ambiente/loja.tsx`.
+- **Situação:** decidida pela coordenação.
+
 #### 2026-12-22 · WF-CRM · Números: compartilhado e de setor na mesma lista, com aceite obrigatório
 
 - **Decisão:** cada número é um cartão com o uso (compartilhado ou de um setor), quem faz a triagem, a saúde da conexão e o aceite do risco, tudo mudado no próprio valor. Conectar por QR passa por três passos: uso, aceite do risco e QR; sem o aceite, o QR não aparece. O aceite guarda quem, quando, a versão e o texto inteiro, só o Administrador dá, e religar um número com aceite válido não pergunta de novo. A API oficial da Meta não pede aceite. Número caído ou desligado bloqueia o envio pelo WhatsApp na conversa, e o envio aprovado que não sai fica na conversa como "não saiu".
@@ -1582,3 +1613,219 @@ Formato de cada registro:
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `components/compostos/texto-linha.tsx` (novo), `kit/linha-colunas.tsx`, `kit/ordenavel.tsx`, `compostos/{calendario,painel-aba}.tsx`, `widgets/widget.tsx`, `scripts/lib/detector.cjs`.
 - **Situação:** regra aprovada pela coordenação; a exceção segue como proposta (23/12/2026).
+#### 2026-12-23 · WF-CRM · E-mail sem remetente confirmado
+
+- **Decisão:** quando o provedor não comprova o endereço, a conversa e a lista avisam por extenso. Até uma pessoa confirmar, a tela não oferece anexar documento, reenviar, ligar a cliente nem registrar autorização; o cartão de envio aparece sem o botão de aprovar, e a central de aprovações recusa. O integrante nunca manda sozinho. Confirmar pede para falar antes por um telefone do cadastro, vale para as mensagens que já chegaram e guarda quem e quando. A mensagem marcada nunca serve de prova de autorização, nem depois de confirmada, como no servidor.
+- **Por quê:** alguém pode estar se passando pelo cliente.
+- **Telas e ações:** Conversas, central de aprovações. `conversa.confirmar_remetente`: só pessoa, com a permissão da conversa naquele setor.
+- **Impacto no plano:** a operação entra no 04.
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (uma linha), `dados/crm.ts` (campos opcionais), `ambiente/efeitos.tsx` (uma linha), `ambiente/lab-s05.tsx` (botões de demonstração).
+- **Situação:** aprovado pela coordenação. O botão ficou "Conferi: este e-mail é do cliente": o rótulo inteiro cortava o "Voltar" no diálogo comum; o "por outro meio" está no texto acima dele.
+
+#### 2026-12-23 · WF-CRM · Mensagem editada no celular
+
+- **Decisão:** o balão mostra o que o cliente vê agora, diz que foi editada e a que horas; um toque mostra o original. A mensagem editada pelo cliente passa a funcionar do mesmo jeito. A busca acha pelos dois textos, e a exportação traz os dois.
+- **Por quê:** nenhuma mensagem se apaga (regra do dono).
+- **Telas e ações:** Conversas.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum além dos acima.
+- **Situação:** pedido da coordenação.
+
+#### 2026-12-23 · WF-CRM · Pergunta frequente é a décima categoria de envio
+
+- **Decisão:** entra `resposta_factual`, com o nome "Pergunta frequente", nascendo no cartão. A resposta é o texto fixo e aprovado da base, sem dado do cliente; no cartão se troca a pergunta, não o texto. Se a resposta depende de dado do cliente, vale uma das outras quatro: "quando vence o DAS?" é `resposta_prazo`. `resposta_guia` passa a se chamar "Guia ou documento já emitido" e cobre o reenvio de documento visível (04, P2). "Qual o horário?" fica fora da lista: a triagem responde com o horário configurado, e um texto fixo poderia contradizê-lo.
+- **Por quê:** o servidor já envia nessa categoria; sem ela na tela, o escritório não a controla.
+- **Telas e ações:** CRM › Números, Configurações › Integrantes, Conversas.
+- **Impacto no plano:** a lista das dez vai ao 04 (A.11).
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** lista aprovada pela coordenação, fechada com a BE-E6.
+
+### WF-QA-C · QA de Arquivos, Configurações, implantação e app do cliente (onda 2)
+
+#### 2026-12-23 · WF-QA-C · Pasta aberta mostra os últimos arquivos (A-1)
+
+- **Decisão:** a pasta que só tem subpastas mostra, abaixo delas, "Últimos nas pastas de dentro" (os mais recentes em qualquer nível, até 6, com "Ver todos (N)"). A árvore tem a altura do que lista, limitada à da pasta aberta (mínimo 20rem) e à da tela, rola por dentro e acompanha a rolagem da pasta longa. Abaixo de `lg`, a árvore vira o seletor "Pasta de".
+- **Por quê:** entre encurtar a árvore e mostrar os arquivos, o segundo serve melhor a quem usa: o que se procura quase sempre é o documento que acabou de chegar, e ele fica a um clique; encurtar a árvore só tirava clientes da vista. No celular, a lista de clientes empurrava a pasta para fora da tela.
+- **Telas e ações:** S09 Arquivos › Pastas.
+- **Impacto no plano:** a coordenação leva a regra a `docs/planos` (branch `main`), como proposta.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Listas com teto também em Arquivos e Configurações
+
+- **Decisão:** toda lista que cresce com o uso nestas telas mostra um teto e "Ver todos (N)": arquivos (40), fila de atenção (5), pastas sem cliente (6), manutenção (5), perguntas, modelos e memória dos integrantes (3, 5 e 6), feriados (6), subinquilinos (5), versões do tema (4), faturas (6), cofre, rotinas, custo por cliente, cobertura e auditoria (8).
+- **Por quê:** com 200 itens, o Armazenamento chegava a 44 mil elementos e os Integrantes levavam 15 s para abrir; com teto, todas as telas do grupo ficam abaixo de 1.800 elementos.
+- **Telas e ações:** S09 e S09b.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum (usa `ListaComTeto` do kit).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Cenários de volume pelo mecanismo comum, com estado de tela
+
+- **Decisão:** Arquivos, Configurações e app do cliente entram em `MODULOS` e abrem como os demais, no escritório `esc-cenario:<nome>` (`cen:<nome>` no QA). O `?cenario=` saiu. Como o banco não cobre o estado que vive em `usePersistente`, o módulo diz também o ponto de partida dessas chaves (`comCenarioTela`, pelo id do escritório). Eixos próprios entram no nome: `arm-…` (armazenamento) e `con-…` (conectores).
+- **Por quê:** um mecanismo só para as três trilhas; sem o gancho, as listas dessas telas ficariam com o tamanho da demonstração em qualquer cenário.
+- **Telas e ações:** S09 e S10.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `nucleo/semente/cenario.ts` (três linhas em `MODULOS`, o gancho e os eixos `extra`), `ambiente/loja.tsx` (uma linha em `usePersistente`).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · O que sobrava de edição em gaveta nestas telas
+
+- **Decisão:** destino de cada tipo de arquivo, pastas do agente local, teto de custo (Integrantes e Conectores), clientes-piloto, horários do escritório e cor do integrante padrão passam a ser editados no próprio valor. Ficam em gaveta, de propósito: "o que faz sozinho" (lista com busca e explicação por atividade, muda a autonomia em lote e por isso tem "Salvar" e "Cancelar" de verdade) e "Mover ou renomear" um arquivo (ação com conferência, não edição de um valor). "Travar estas regras" não voltou.
+- **Por quê:** regra da edição no lugar; nas duas exceções, a confirmação protege quem usa.
+- **Telas e ações:** S09 (Armazenamento, Conectores, Integrantes, Escritório, Tema, Arquivos).
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Pergunta ao dono: "Travar estas regras" do time padrão
+
+- **Decisão:** pendente. O interruptor nunca era gravado e saiu na fase 6. **Recomendação:** não recriar agora; quando existir a tela de instruções pessoais sobre o integrante, o campo entra junto (é ela que a trava bloquearia).
+- **Por quê:** um interruptor que não trava nada promete o que o sistema não faz.
+- **Telas e ações:** S09 Integrantes.
+- **Impacto no plano:** 02, 3.3, se a trava for para existir.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Três correções em componentes compartilhados
+
+- **Decisão:** (1) `AbasSegmentadas` rola a faixa até a aba ativa; (2) `SoLeituraNoCelular` mantém a mesma árvore do React com e sem a trava; (3) `theme/variaveis.ts` publica `atencaoPadrao`, a cor de atenção de quem não define a própria.
+- **Por quê:** em 1024, "Conectores" e "Permissões" ficavam ativas fora de vista; no celular, ir de Arquivos para Configurações pelo endereço voltava para Arquivos (a tela remontava e regravava a própria rota); o Tema mostrava a atenção de fábrica como `#999999` quando o sistema usa âmbar.
+- **Telas e ações:** toda tela com abas; Configurações no celular; Tema.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/compostos/{abas-segmentadas,edite-no-computador}.tsx`, `theme/variaveis.ts`.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Clientes-piloto em Integrantes: a lista da WF-CRM, editada no próprio valor
+
+- **Decisão:** o card de Configurações › Integrantes lê e grava a mesma lista de CRM › Números (`usePilotos`), com a regra da WF-CRM intacta (lista vazia devolve as categorias ao cartão). A gaveta "Escolher", com um "Salvar" que não salvava nada, deu lugar ao próprio valor.
+- **Por quê:** o item 3 desta entrega pede edição no lugar, e o seletor do kit aplica a lista inteira de uma vez.
+- **Telas e ações:** Configurações › Integrantes.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `telas/crm/numero-unico/pilotos.ts` (trilha WF-CRM) ganhou `definir(ids)`, que devolve as categorias que voltaram ao cartão, e `restaurar(ids, categorias)`, para o "Desfazer" devolver as duas coisas; `alternar` usa `definir`.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Telas do grupo seguem o relógio da demonstração
+
+- **Decisão:** validades do cofre, auditoria mensal, ano da fila de atenção e, no app do cliente, "fora do horário", modo de silêncio e a antecedência da reunião comparam com o dia da demonstração, nunca com o relógio da máquina. "Fora do horário" na conversa do app passa a valer o mesmo expediente e o mesmo "Testar" do CRM (antes, 8h às 18h da máquina). Carimbo de registro novo continua com a hora real.
+- **Por quê:** a demonstração tem de mostrar a mesma coisa em qualquer dia e hora. `scripts/lib/prova-de-data-arquivos-config-app.cjs` compara 27 telas com o relógio adiantado.
+- **Telas e ações:** Arquivos, Configurações › Conectores, app do cliente (Conversa, Avisos, Agenda).
+- **Impacto no plano:** o "fora do horário" do app seguir o expediente do CRM (desligado por padrão, então o aviso deixa de aparecer) vai pela coordenação a `docs/planos` (branch `main`), como proposta.
+- **Arquivos compartilhados:** nenhum (o app só lê o relógio e o horário do CRM).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · CNPJ pela regra do núcleo, e código do agente com 1 hora
+
+- **Decisão:** os campos de CNPJ (Escritório, Assinatura, subinquilino, implantação) aceitam letras e conferem os dígitos de quem digita; o que já está gravado passa como está, porque a demonstração usa CNPJ fictício. O envio ao cliente compara com `mesmoCnpj`. O código de pareamento do agente local vale 1 hora, uma vez só. Os textos que mandavam ir a "Usuários" falam em "Equipe".
+- **Por quê:** CNPJ alfanumérico em vigor desde julho de 2026; o prazo é o de `docs/planos/apis/ARMAZENAMENTO.md`; a aba muda de nome na WF-EQUIPE.
+- **Telas e ações:** Configurações, implantação, enviar documento ao cliente.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-22 · WF-EQUIPE · Conta criada só com o e-mail, com código de acesso
+
+- **Decisão:** em Configurações › Equipe (antes "Usuários") há duas formas de criar a conta: "Convidar" (e-mail, como antes) e "Criar com código" (só o e-mail é obrigatório; papel e setores já vêm preenchidos e podem mudar). O código tem 12 letras e números em três grupos (`XXXX-XXXX-XXXX`, sem 0, O, 1 e I), vale 48 horas, uma vez, e aparece só no momento em que é gerado: a janela não fecha por clique fora, e depois o cartão mostra estado e validade, nunca o código. A validade é uma data ("Vale até 20/11/2026 às 15h"), sem contagem regressiva; fechar a janela do código por Esc ou pelo X pede confirmação. Só o resumo (SHA-256) fica guardado. Estados da conta: aguardando primeiro acesso, código vencido, muitas tentativas, sem código válido e ativa. "Gerar outro" invalida o anterior; "Revogar código" mantém a conta aguardando, sem código; "Cancelar" desativa a conta pendente. Os dois têm desfazer. Reativar uma conta cancelada devolve à espera do primeiro acesso, nunca direto a "ativa". O link de convite só vale para conta com convite por e-mail vigente. No primeiro acesso, cinco erros travam a conta por 15 minutos (um código novo destrava). Recusas, com os códigos da API: `CODIGO_INVALIDO` (errado, trocado por um mais novo ou revogado: a resposta não distingue, exista a conta ou não), `CODIGO_VENCIDO` e `CODIGO_JA_USADO` (só quando o código confere) e, no excesso de tentativas, `LIMITE_TAXA`.
+- **Validades:** convite (7 dias), código (48 horas) e toda data mostrada ou guardada da conta usam o relógio da demonstração (18/11/2026, com a hora do relógio). A semente traz um código vencido (julia.ramos@, `VENC-2345-6789`), um já usado (lucas@, `USAD-2345-6789`) e um convite vencido (tiago.moraes@), para os estados existirem sem depender do calendário.
+- **Regras no núcleo:** ativar só pelo primeiro acesso ou pelo convite vigente; segunda etapa exigida onde a política obriga; o último Administrador ativo não pode ser rebaixado, bloqueado nem desativado; desativar repassa tarefas, conversas e o lugar de responsável padrão numa gravação só, só a quem atende o setor (o que não tem destino fica sem responsável, e a conversa volta como nova). Na entrada, sem sessão, a verificação só se liga numa conta ativa que ainda não a tem; trocar é em Minha conta.
+- **Por quê:** adendo de 15/11/2026 do 01 (contas da equipe). O número de tentativas e o bloqueio não estão no plano.
+- **Telas e ações:** Configurações › Equipe, entrada (link "Primeiro acesso com código"); `conta.codigo_acesso.gerar`, `.usar`, `.revogar`, `conta.convite.aceitar`.
+- **Impacto no plano:** o backend (B5) usa `conta.codigo.gerar/revogar` e um erro único `CODIGO_INVALIDO`; passa a usar os nomes do plano e os três códigos (alinhamento com a coordenação).
+- **Dados:** sem migração. O código é uma linha de `convite` com `extras.forma = 'codigo'`; os dados da conta ficam em `usuario.extras`.
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (11 ferramentas `conta.*`), `ambiente/conta.tsx`, `ambiente/suporte.tsx`, `dados/busca-s01.ts`, `telas/modulos.ts`; novo `nucleo/repositorios/equipe.ts`.
+- **Situação:** aprovada pela coordenação (nomes de evento e códigos de recusa); cinco tentativas e 15 minutos de bloqueio, proposta aceita.
+
+#### 2026-12-22 · WF-EQUIPE · Verificação em duas etapas
+
+- **Decisão:** obrigatória para Administrador e Gestor (e para todos, se o escritório exigir). Aplicativo autenticador com QR e chave simulados e oito códigos de recuperação, cada um de uso único, mostrados uma vez. Na demonstração vale qualquer sequência de seis números, menos 000000. Quem precisa e não tem configura antes de entrar. Em Minha conta: ligar, trocar o aplicativo, gerar códigos novos e desligar (só quando o papel não obriga). O Administrador só redefine a de outra pessoa, na ficha, com desfazer; nunca vê chave nem códigos. Cinco erros na entrada travam por 15 minutos.
+- **Por quê:** decisão do dono de 15/11/2026. Substitui o interruptor de demonstração que havia em Minha conta.
+- **Telas e ações:** entrada, primeiro acesso, aceite do convite, Minha conta, ficha da pessoa; `conta.segundo_fator.ligar`, `.trocar`, `.desligar`, `.gerar_codigos`, `.usar_codigo`, `.redefinir`.
+- **Impacto no plano:** nenhum: o adendo de 23/12 do 01 (2.5 e P12) já diz Administrador e Gestor. O rótulo em Configurações › Escritório também.
+- **Arquivos compartilhados:** `ambiente/conta.tsx`, `telas/config/EscritorioTela.tsx` (só o texto do segundo fator).
+- **Situação:** aprovada.
+
+#### 2026-12-23 · WF-EQUIPE · A espera por tentativas demais usa o relógio de verdade
+
+- **Decisão:** os 15 minutos de bloqueio (código de acesso e segunda etapa) contam no relógio da máquina, não no da demonstração. A espera fica gravada (na conta, no código ou, para e-mail sem conta, no banco), então recarregar a página não a zera, e a tela libera sozinha no fim.
+- **Por quê:** é um contador de minutos, criado e consumido na mesma sessão. No relógio da demonstração (dia fixo), um bloqueio às 23h50 prenderia a conta por quase 24 horas.
+- **Situação:** decidida pela coordenação (revisão do PR #70).
+
+#### 2026-12-23 · WF-EQUIPE · Recuperação do único Administrador
+
+- **Decisão (proposta):** quando o único Administrador ativo perde o aplicativo autenticador e os códigos de recuperação, a tela manda falar com o suporte da Heild, que confere a identidade. Com outro Administrador ativo, é ele quem redefine.
+- **Por quê:** não há no escritório quem redefina; mandar pedir a outro Administrador apontava para ninguém.
+- **Telas e ações:** segunda etapa da entrada (bloqueio e código de recuperação).
+- **Impacto no plano:** o backend precisa do procedimento de suporte (conferência de identidade e redefinição).
+- **Situação:** proposta da coordenação, a confirmar com o dono.
+
+#### 2026-12-22 · WF-EQUIPE · Diretório da equipe
+
+- **Decisão:** aba "Diretório" em Comunicação interna (todos os papéis), com atalho no rodapé do Chat › Equipe e na busca. Cartão com foto, nome, cargo, papel, setores, e-mail e telefone de trabalho (copiar) e "Mensagem"; busca sem acento e filtro por setor (o Administrador aparece em todos); acima de 60, "Mostrar mais". Só contas ativas. A lista é montada campo a campo, então custo-hora, salário, horas, avaliações, exceções e carteira não têm como sair. Cada pessoa cuida da própria foto e telefone em Minha conta; o Administrador edita cargo e telefone na ficha.
+- **Por quê:** adendo de 15/11/2026 do 01 (lista da equipe visível a todos, como o diretório do Teams). O plano não fixa o lugar; a comunicação interna é onde todos já procuram colegas.
+- **Telas e ações:** `#/interna/diretorio`, Chat › Equipe, Minha conta; `conta.perfil.atualizar`.
+- **Impacto no plano:** 01, 4.1 pode registrar o lugar.
+- **Arquivos compartilhados:** `telas/modulos.ts`, `telas/Plataforma.tsx`, `telas/interna/AbaEquipe.tsx` (trilha WF-QA-A: um botão no rodapé), `scripts/lib/rotas-qa.cjs`; novos `telas/equipe/*`.
+- **Situação:** aprovada pela coordenação (lugar do diretório).
+
+#### 2026-12-23 · WF-CRM · Base de perguntas frequentes (proposta da coordenação, para o dono ver)
+
+- **Decisão:** na linha "Pergunta frequente", "Base de perguntas (N)" abre a lista de perguntas e respostas do escritório. Cria-se numa gaveta e corrige-se no lugar. Toda pergunta nasce em rascunho; só Gestor ou Administrador aprova, e a tela guarda quem e quando. Mudar a pergunta ou a resposta volta a rascunho. O cliente recebe o texto aprovado, sem alteração. Um aviso fixo diz que ali não entra data, valor nem situação de cliente; pergunta que pede isso não pode ser aprovada. "Automático" só habilita com ao menos uma pergunta aprovada e volta ao cartão quando a última sai. Um cartão à espera cuja resposta voltou a rascunho não pode ser aprovado.
+- **Por quê:** o plano (04, A.15) diz que o texto é fixo, escrito e aprovado pelo escritório, e não havia onde escrever nem aprovar. Sem a tela, a categoria não funciona.
+- **Telas e ações:** CRM › Números › Respostas do integrante e Configurações › Integrantes. `base_perguntas.listar`, `.salvar`, `.tirar` e `.aprovar`, no setor Gestão e Atendimento, com os nomes do servidor. `memoria.propor` não serve: no motor, propõe a memória inteira de um setor.
+- **Além do pedido:** "Tirar da base", com Desfazer (todo aviso da base diz de qual pergunta fala; retiradas seguidas viram um aviso só, que desfaz todas), e "Começar com 3 exemplos" na base vazia, que entram em rascunho.
+- **Impacto no plano:** a tela entra no 04 (A.15).
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (quatro linhas).
+- **Situação:** proposta da coordenação; espera o dono. Decidido pela coordenação: o servidor segue a tela. Sem pergunta aprovada pelo escritório, uma pessoa responde; os exemplos da Heild só existem como rascunho que o escritório adota.
+
+#### 2026-12-23 · WF-CRM · Quem escreveu não é contato do cliente
+
+- **Decisão:** quando o e-mail é verdadeiro, mas de alguém que não é contato do cliente, o aviso é outro: "Este endereço não é de um contato do cliente; confira quem é antes de mandar documento ou mudar cadastro." As travas são as mesmas do remetente não confirmado. A pessoa confirma com "Conferi: esta pessoa fala pelo cliente". Depois, a conversa oferece adicionar como contato do cliente: passo à parte, opcional, e o contato entra sem receber nada até alguém escolher os assuntos na ficha. Cada confirmação vale para um remetente e um motivo.
+- **Por quê:** o servidor distingue os dois casos (`remetente_motivo`), e falar em alguém "se passando pelo cliente" seria errado aqui.
+- **Telas e ações:** Conversas. `conversa.confirmar_remetente` e, para o contato, `cliente.atualizar`.
+- **Impacto no plano:** nenhum além do já registrado.
+- **Arquivos compartilhados:** `dados/crm.ts` (campos opcionais), `ambiente/lab-s05.tsx` (demonstração).
+- **Situação:** texto aprovado pela coordenação.
+
+#### 2026-12-23 · WF-CRM · Aviso automático só entre 8h e 20h
+
+- **Decisão:** o aviso que sai sozinho fora desse período fica na conversa como "na fila: sai às 8h", com o dia quando não é hoje, pelo relógio da demonstração. Resposta a quem perguntou e envio aprovado por uma pessoa saem a qualquer hora.
+- **Por quê:** é a regra do servidor, e a tela mostrava a mensagem como enviada.
+- **Telas e ações:** Conversas; em Números › Horário, mudar o dia ou a hora de "Testar" solta a fila.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `dados/crm.ts` (campo opcional), `ambiente/lab-s05.tsx` (demonstração).
+- **Quem escreveu na última hora:** a mensagem sai na hora, mesmo fora do período, porque é resposta, e não aviso iniciado pelo sistema. Não precisa de estado próprio na tela.
+- **Situação:** pedido da coordenação, que também decidiu o caso de quem escreveu na última hora.
+
+#### 2026-12-23 · WF-CRM · Defeito do componente comum: a pilha de avisos cobre as ações da direita
+
+- **O que acontece:** no computador, até três avisos empilham no canto de baixo e, com "Desfazer" ou "Ver", ficam 8 segundos. Com três, a pilha cobre os botões da direita das listas, como a lixeira da base de perguntas. O `s05b` encontrou o caso.
+- **Quem corrige:** WF-QA-A, dona do componente (`ambiente/interface.tsx`), com a pilha recolhida. Esta trilha não mexeu nele.
+- **Enquanto isso:** a base de perguntas troca o aviso em vez de empilhar, e o roteiro aciona esses botões pelo teclado, sem depender de os avisos saírem.
+- **Situação:** encaminhado pela coordenação.
+
+#### 2026-12-23 · WF-QA-C · Teto dos conectores pergunta antes de pausar
+
+- **Decisão:** teto igual ou menor que o gasto do mês abre a confirmação "Salvar e pausar"; recusar mantém o teto gravado. Só os conectores pagos ativos pausam, e ao subir o teto só voltam os que o próprio teto pausou. A troca tem "Desfazer".
+- **Por quê:** um valor digitado errado pausava tudo na hora, e subir o teto religava até o que estava desconectado ou com erro de credencial.
+- **Telas e ações:** Configurações › Conectores › Custo e teto.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** nenhum.
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Trava do celular para teclado, e "Pastas sem cliente" em uma coluna na gaveta
+
+- **Decisão:** na trava "Edite no computador", o que não é `data-leitura-livre` fica `disabled` e `aria-disabled`. O "Ver todos" de "Pastas sem cliente" é de uma coluna.
+- **Por quê:** a trava era só visual e de toque (teclado e leitor de tela acionavam); a janela virtual supõe uma coluna, e em grade sobrava meia gaveta em branco ao rolar. A correção na lista virtual do kit é da WF-QA-A; depois da junção, a grade pode voltar.
+- **Telas e ações:** Configurações no celular; toda lista longa em grade.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/compostos/edite-no-computador.tsx` (`travarLeitura`) e `components/kit/lista-com-teto.tsx` (as gavetas aplicam a trava).
+- **Situação:** proposta.
+
+#### 2026-12-23 · WF-QA-C · Escolha múltipla longa ganha busca e "Pronto" à vista
+
+- **Decisão:** no seletor de vários itens do valor editável, a ficha quebra a linha em vez de cortar. Acima de 7 opções aparece a busca (a mesma regra da escolha única), o "Pronto" vem ao lado dela, antes das fichas, e as fichas rolam por dentro; no toque, o foco começa no "Pronto", para o teclado não abrir sozinho.
+- **Por quê:** nos clientes-piloto com 200 clientes eram 200 fichas sem busca e o "Pronto" depois de 7.600px de rolagem.
+- **Telas e ações:** todo valor editável de escolha múltipla com mais de 7 opções.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `components/kit/valor-editavel/seletores.tsx` (só `SeletorMultipla`; a WF-QA-A mexe em outra parte do arquivo).
+- **Situação:** proposta.

@@ -210,7 +210,8 @@ function medir(toque) {
     filhos.forEach((k, i) => {
       const kb = rs[i]
       const abaixo = rs.some((o, j) => j !== i && o.top >= kb.bottom - 2 && o.left < kb.right - 4 && o.right > kb.left + 4)
-      if (abaixo) return
+      // Colunas empilhadas (data-pilha) e lateral presa ao topo: o fim da mais curta é o desenho do padrão.
+      if (abaixo || k.hasAttribute('data-pilha') || getComputedStyle(k).position === 'sticky') return
       const vizinhos = rs.filter((o, j) => j !== i && o.top < kb.bottom && o.bottom > kb.top)
       const fundoLinha = Math.max(kb.bottom, ...vizinhos.map((o) => o.bottom))
       const vao = Math.min(fundoLinha, gb.bottom) - kb.bottom

@@ -20,6 +20,15 @@ export const rotuloCompetencia = (c: string) => (c && c.length >= 7 ? `${meses[N
 export const dataCurta = (d?: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '—')
 export const dataLonga = (d?: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—')
 export const somarDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
+const formatoDiaHora = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' })
+/**
+ * O registro novo guarda a hora real da máquina; na tela, ele aconteceu "hoje" (o dia da demonstração, 18/11/2026),
+ * na hora do relógio. O que a semente datou até hoje fica como está.
+ */
+export function noDiaDoRegistro(iso: string) {
+  const [dia, hora] = formatoDiaHora.format(new Date(iso)).split(' ')
+  return `${dia > HOJE ? HOJE : dia}T${hora}:00-03:00`
+}
 export const diasEntre = (de: string, ate: string) => Math.round((Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${de}T12:00:00Z`)) / 864e5)
 export const proximaCompetencia = (c: string) => {
   const [a, m] = c.split('-').map(Number)
