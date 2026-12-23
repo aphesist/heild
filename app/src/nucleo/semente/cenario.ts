@@ -1,6 +1,7 @@
 import fonteEntidades from '../modelo/entidades.ts?raw'
 import type { Fotografia, NomeTabela } from '../modelo/entidades'
 import { cenarioBpo } from './cenarios/bpo'
+import { cenarioCrm } from './cenarios/crm'
 import { cenarioEquipe } from './cenarios/equipe'
 import { cenarioFinanceiro } from './cenarios/financeiro'
 
@@ -250,6 +251,7 @@ type CenarioDeModulo = (foto: Fotografia, base: Fotografia, c: Cenario, escritor
 const MODULOS: CenarioDeModulo[] = [
   cenarioFinanceiro,
   cenarioBpo,
+  cenarioCrm,
   cenarioEquipe, // por último: ajusta a equipe depois de quem usa quem já está nela
 ]
 

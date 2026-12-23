@@ -64,6 +64,14 @@ export type ItemConversa =
       devolvido?: string
       /** S05: movida para a conversa certa da mesma pessoa (S05-A16); fica aqui o registro. */
       movidaPara?: string
+      /** E-mail cujo provedor não comprovou o endereço: alguém pode estar se passando pelo cliente. */
+      remetente_nao_confirmado?: boolean
+      /** Uma pessoa confirmou depois, por um contato do cadastro. */
+      remetente_confirmado?: { por: string; em: string }
+      /** Saída que a equipe editou no próprio aparelho: `texto` segue o original; aqui fica o que o cliente vê agora. */
+      editada_no_aparelho?: { texto: string; em: string }
+      /** Mensagem do chatbot sem IA (o fluxo de atendimento do número). */
+      fluxo?: boolean
     }
   | { tipo: 'nota'; id: string; autor: string; hora: string; texto: string }
   | { tipo: 'marco'; id: string; hora: string; texto: string }
@@ -76,6 +84,10 @@ export type ItemConversa =
       detalhe: string
       acoes: [string, string]
       decidido?: string
+      /** Cartão de `cartao_aprovacao`: aparece com os argumentos corrigíveis no lugar (envio ao cliente, A.11). */
+      aprovacao?: string
+      /** Cartão "Parece ser do X. Transferir?" (A.10): o setor sugerido. */
+      transferir_para?: SetorIntegrante
     }
 
 export interface ConversaCrm {
@@ -104,6 +116,23 @@ export interface ConversaCrm {
   tarefaAguardada?: string
   /** Transferida a outro setor: a origem fica só leitura (04, 4.3). */
   transferidaPara?: string
+  /** Número do escritório por onde a conversa corre (`crm.numeros`; 04, adendo A.3). */
+  canal_id?: string
+  /** Quem levou a conversa ao setor, por quê, e a opção que o cliente escolheu no chatbot (A.7). */
+  origem_roteamento?: 'menu' | 'integrante' | 'regra' | 'pessoa'
+  motivo_roteamento?: string
+  roteada_em?: string
+  escolha_cliente?: string
+  /** O integrante percebeu que o assunto parece de outro setor (cartão "Parece ser do X"). */
+  sugestao_integrante?: { setor: SetorIntegrante; assunto: string; confianca: number }
+  /** Conversa que veio antes, no setor que transferiu: o histórico aparece junto. */
+  conversa_anterior_id?: string
+  /** Para onde foi, na origem: a conversa do destino. */
+  transferida_conversa_id?: string
+  /** Antes de chegar ao setor: em triagem, no menu do chatbot ou à espera de abrir o expediente. */
+  no_fluxo?: 'triagem' | 'menu' | 'aguardando_abertura' | null
+  /** Execução do chatbot sem IA (A.7, `execucao_fluxo`), guardada na conversa. */
+  execucao_fluxo?: Record<string, unknown>
   itens: ItemConversa[]
 }
 
@@ -386,6 +415,55 @@ export const conversasCrm: ConversaCrm[] = [
       },
       { tipo: 'mensagem', id: 'm2', de: 'cliente', autor: 'João', hora: '10:01', canal: 'whatsapp', texto: 'Teve sim, duas canceladas. Mando as notas de outubro até amanhã.' },
       { tipo: 'marco', id: 'x1', hora: '10:02', texto: 'Aguardando cliente · tarefa FIS-009 da Padaria segue parada' },
+    ],
+  },
+  // Número único (04, adendo): uma conversa que a triagem já repassou e outra que ainda está com o integrante de Atendimento.
+  {
+    id: 'cv10',
+    clienteId: 'c3',
+    cliente: 'Loja Bela Vista Eireli',
+    pessoa: { nome: 'Camila Rocha', papel: 'gerente', contato: '+55 11 96220-8841' },
+    setor: 'contabil',
+    status: 'nova',
+    responsavel: 'João Pereira',
+    canal: 'whatsapp',
+    canal_id: 'num-principal',
+    prazoMin: 55,
+    etiquetas: [],
+    previa: 'Camila: É o extrato do banco de outubro, já posso mandar?',
+    resumo: 'Assunto: documentos do mês. Camila quer mandar o extrato do banco de outubro.',
+    janelaAberta: true,
+    origem_roteamento: 'integrante',
+    motivo_roteamento: 'falou de documentos do mês',
+    roteada_em: '2026-11-18T14:07:00.000Z',
+    itens: [
+      { tipo: 'dia', texto: 'Hoje · WhatsApp' },
+      { tipo: 'mensagem', id: 'm1', de: 'cliente', autor: 'Camila', hora: '11:05', canal: 'whatsapp', texto: 'Oi, tudo bem? Queria mandar um documento' },
+      { tipo: 'mensagem', id: 'm2', de: 'integrante', autor: 'Integrante de Atendimento', setor: 'gestao_atendimento', hora: '11:05', canal: 'whatsapp', texto: '*Integrante de Atendimento (IA):*\nOi, Camila! Que documento é? Me conta do que se trata que eu chamo a pessoa certa.', entrega: 'lida' },
+      { tipo: 'mensagem', id: 'm3', de: 'cliente', autor: 'Camila', hora: '11:06', canal: 'whatsapp', texto: 'É o extrato do banco de outubro, já posso mandar?' },
+      { tipo: 'mensagem', id: 'm4', de: 'integrante', autor: 'Integrante de Atendimento', setor: 'gestao_atendimento', hora: '11:07', canal: 'whatsapp', texto: 'Vou passar para o Contábil, que cuida disso. O seu recado já vai junto, não precisa repetir.', entrega: 'lida' },
+      { tipo: 'marco', id: 'x1', hora: '11:07', texto: 'Integrante de Atendimento repassou para Contábil, com João Pereira · falou de documentos do mês' },
+      { tipo: 'nota', id: 'n1', autor: 'Integrante de Atendimento', hora: '11:07', texto: 'Quem: Camila, Loja Bela Vista Eireli.\nAssunto: documentos do mês.\nNas palavras do cliente: “É o extrato do banco de outubro, já posso mandar?”' },
+    ],
+  },
+  {
+    id: 'cv11',
+    clienteId: 'c7',
+    cliente: 'Café Central ME',
+    pessoa: { nome: 'Bruno Leal', papel: 'gerente', contato: '+55 11 96330-1207' },
+    setor: 'gestao_atendimento',
+    status: 'nova',
+    canal: 'whatsapp',
+    canal_id: 'num-principal',
+    prazoMin: 58,
+    etiquetas: [],
+    previa: 'Oi, Bruno! Me conta: do que você precisa?',
+    janelaAberta: true,
+    no_fluxo: 'triagem',
+    itens: [
+      { tipo: 'dia', texto: 'Hoje · WhatsApp' },
+      { tipo: 'mensagem', id: 'm1', de: 'cliente', autor: 'Bruno', hora: '11:12', canal: 'whatsapp', texto: 'Bom dia' },
+      { tipo: 'mensagem', id: 'm2', de: 'integrante', autor: 'Integrante de Atendimento', setor: 'gestao_atendimento', hora: '11:12', canal: 'whatsapp', texto: '*Integrante de Atendimento (IA):*\nOi, Bruno! Me conta: do que você precisa?', entrega: 'entregue' },
     ],
   },
 ]

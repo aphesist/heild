@@ -9,6 +9,7 @@ import { irParaPagina, useHash } from '@/nucleo/rotas'
 import { temas } from '@/theme/temas'
 import { fichasComponentes, type FichaLab } from './fichas'
 import { densidades, estados, hashDe, larguras, lerParams, quantidades, rotuloDensidade, rotuloEstado, rotuloQuantidade, rotuloTexto, textos, type ParamsLab } from './parametros'
+import { fichasCrm } from './fichas-crm'
 import { fichasRegras } from './regras'
 import { fichasEdicao } from './fichas-edicao'
 import { fichasEquipe } from './fichas-equipe'
@@ -16,7 +17,7 @@ import { useListaWidgets } from './widgets'
 import { lerCenario, nomeCenario, QUANTIDADES, type Cenario } from '@/nucleo/semente/cenario'
 
 /** Todas as fichas do Lab: componentes e regras. */
-export const fichas: FichaLab[] = [...fichasComponentes, ...fichasEdicao, ...fichasEquipe, ...fichasRegras]
+export const fichas: FichaLab[] = [...fichasComponentes, ...fichasEdicao, ...fichasCrm, ...fichasEquipe, ...fichasRegras]
 
 /** O QA (scripts/ui-lab-qa.cjs) lê daqui a matriz de cada ficha: nada duplicado no script. */
 declare global {

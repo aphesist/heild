@@ -1,4 +1,5 @@
-import { CheckIcon, ChecksIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, GearSixIcon, MicrophoneIcon, NotePencilIcon, WarningCircleIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
+import { CheckIcon, ChecksIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, FlowArrowIcon, GearSixIcon, MicrophoneIcon, NotePencilIcon, PencilSimpleIcon, UserIcon, WarningCircleIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
+import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
@@ -7,6 +8,8 @@ import type { CanalCrm, Entrega, ItemConversa } from '@/dados/crm'
 import { rotuloCanal } from '@/dados/crm'
 import { useAparencia } from '@/hooks/useAparencia'
 import { cn } from '@/lib/utils'
+import { CartaoEnvio } from './numero-unico/CartaoEnvio'
+import { MarcaRemetente } from './remetente'
 
 export function IconeCanal({ canal, className }: { canal: CanalCrm; className?: string }) {
   const c = cn('size-3.5 shrink-0', className)
@@ -60,15 +63,18 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
   if (item.tipo === 'nota')
     return (
       <div className="bg-warning/10 mx-auto flex w-full max-w-[90%] gap-2.5 rounded-md px-3 py-2 text-sm">
-        <NotePencilIcon weight="duotone" className="text-warning mt-0.5 size-4 shrink-0" />
+        <NotePencilIcon className="text-warning mt-0.5 size-4 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="text-muted-foreground text-xs">
             nota interna · {item.autor} · {item.hora} · nunca sai para o cliente
           </div>
-          <p>{item.texto}</p>
+          <p className="break-words whitespace-pre-wrap">{item.texto}</p>
         </div>
       </div>
     )
+
+  // Envio ao cliente (A.11): o cartão de verdade, com os valores corrigíveis e a prévia do que sai.
+  if (item.tipo === 'cartao' && item.aprovacao) return <CartaoEnvio id={item.aprovacao} />
 
   if (item.tipo === 'cartao') {
     const t = aparencia({ setor: item.setor })
@@ -77,7 +83,7 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
         <div className="flex items-center gap-2">
           <Orb cor={t.cor} corOlhos={t.corOlhos} estado="precisa_de_voce" tamanho={22} cutucavel={false} extras={false} />
           <span className="text-sm font-medium">{t.nome} propõe</span>
-          <span className="text-muted-foreground ml-auto text-[11px]">cartão · {item.hora}</span>
+          <span className="text-muted-foreground ml-auto text-xs">cartão · {item.hora}</span>
         </div>
         <div>
           <div className="text-sm font-medium">{item.titulo}</div>
@@ -116,8 +122,11 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
     <div className={cn('flex flex-col gap-1', doCliente ? 'items-start' : 'items-end')}>
       <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
         {t && <Orb cor={t.cor} corOlhos={t.corOlhos} tamanho={16} cutucavel={false} extras={false} />}
-        {item.de === 'auto' && <GearSixIcon className="size-3.5" />}
-        <span>{item.de === 'auto' ? `mensagem automática · modelo ${item.modelo}` : item.de === 'integrante' ? `${t?.nome ?? item.autor} (integrante)` : (item.autor ?? 'cliente')}</span>
+        {item.de === 'auto' && (item.fluxo ? <FlowArrowIcon className="size-3.5 shrink-0" aria-hidden /> : <GearSixIcon className="size-3.5 shrink-0" aria-hidden />)}
+        {item.de === 'atendente' && <UserIcon className="size-3.5 shrink-0" aria-hidden />}
+        <span className="min-w-0 break-words" data-quem-fala={item.de === 'auto' && item.fluxo ? 'chatbot' : item.de}>
+          {quemFala(item, t?.nome)}
+        </span>
         <span>·</span>
         <IconeCanal canal={item.canal} />
         <span>{item.hora}</span>
@@ -153,13 +162,11 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
             <EnvelopeSimpleIcon className="size-3" /> {item.daCaixa === 'enviado' ? 'enviado pela caixa do setor, fora do sistema · registrado pelo integrante' : 'lido da caixa do setor pelo integrante'}
           </div>
         )}
-        {item.texto && <p className={cn('whitespace-pre-wrap', item.apagada && 'line-through text-muted-foreground grayscale')}>{negritoWhatsApp(item.texto)}</p>}
+        <MarcaRemetente m={item} />
+        {item.texto && <p className={cn('break-words whitespace-pre-wrap', item.apagada && 'line-through text-muted-foreground grayscale')}>{negritoWhatsApp(textoAtual(item))}</p>}
         {item.apagada && <p className="text-muted-foreground text-xs">apagada pelo cliente no WhatsApp · o texto original fica guardado</p>}
-        {item.editadaDe && (
-          <p className="text-muted-foreground border-foreground/10 border-t pt-1.5 text-xs">
-            editada pelo cliente · antes: <span className="line-through">{item.editadaDe}</span>
-          </p>
-        )}
+        {item.editadaDe && <Editada rotulo="editada pelo cliente" original={item.editadaDe} />}
+        {item.editada_no_aparelho && <Editada rotulo={`editada no celular às ${horaDe(item.editada_no_aparelho.em)}`} original={item.texto ?? ''} />}
         {item.botoes && (
           <div className="flex flex-wrap gap-1.5">
             {item.botoes.map((b) => (
@@ -172,7 +179,7 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
         )}
         {item.anexos?.map((a) => (
           <button key={a.nome} type="button" onClick={() => onAbrirAnexo?.(a.nome)} className="bg-raised/70 hover:bg-raised flex w-fit cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs">
-            <FileTextIcon weight="duotone" className="size-4" /> <span className="underline-offset-2 hover:underline">{a.nome}</span>
+            <FileTextIcon className="size-4" /> <span className="underline-offset-2 hover:underline">{a.nome}</span>
             <span className="text-muted-foreground">· {a.tipo}</span>
           </button>
         ))}
@@ -196,6 +203,35 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
     </div>
   )
 }
+
+/** O que o cliente vê agora: editada no aparelho, vale o texto novo; o original fica guardado. */
+export const textoAtual = (m: Extract<ItemConversa, { tipo: 'mensagem' }>) => m.editada_no_aparelho?.texto ?? m.texto ?? ''
+const horaDe = (iso: string) => new Date(iso).toTimeString().slice(0, 5)
+
+/** Mensagem editada, pelo cliente ou por nós no celular: o original aparece num toque. Nada se apaga. */
+function Editada({ rotulo, original }: { rotulo: string; original: string }) {
+  const [aberta, setAberta] = useState(false)
+  return (
+    <div className="border-foreground/10 text-muted-foreground flex flex-col gap-1 border-t pt-1.5 text-xs">
+      <button type="button" aria-expanded={aberta} onClick={() => setAberta((v) => !v)} className="hover:text-foreground flex min-h-6 w-fit cursor-pointer flex-wrap items-center gap-x-1.5 text-left pointer-coarse:min-h-10">
+        <PencilSimpleIcon className="size-3.5 shrink-0" aria-hidden /> {rotulo} <span className="text-foreground underline underline-offset-2">{aberta ? 'esconder o original' : 'ver o original'}</span>
+      </button>
+      {aberta && (
+        <p data-original className="break-words whitespace-pre-wrap">
+          <span className="font-medium">Original:</span> {negritoWhatsApp(original)}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** Quem fala com o cliente, sempre por extenso: a pessoa pelo nome, o integrante, ou a resposta automática (sem IA). */
+function quemFala(m: Extract<ItemConversa, { tipo: 'mensagem' }>, tema?: string): string {
+  if (m.de === 'auto') return m.fluxo ? 'chatbot, sem IA' : `resposta automática, sem IA · ${nomesAutomaticas[m.modelo ?? ''] ?? m.modelo ?? 'aviso'}`
+  if (m.de === 'integrante') return m.autor?.startsWith('Integrante') ? `${m.autor} (IA)` : `${tema ?? m.autor} (integrante)`
+  return m.autor ?? 'cliente'
+}
+const nomesAutomaticas: Record<string, string> = { transferencia: 'transferência', fora_de_horario: 'fora do horário', pesquisa_satisfacao: 'pesquisa de satisfação', ja_vamos_atender: 'espera', boas_vindas_lead: 'boas-vindas', template: 'modelo aprovado' }
 
 /** Farol de entrega do documento (D-17): verde abriu, amarelo no prazo (3 dias úteis), vermelho passou sem abrir. */
 function Farol({ item, onReenviar }: { item: Extract<ItemConversa, { tipo: 'mensagem' }>; onReenviar?: (id: string) => void }) {
