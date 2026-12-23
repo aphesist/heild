@@ -316,7 +316,7 @@ Testes em `servidor/test/timesheet-travas.test.ts`: cada um faz o que a derivaç
 
 ### Uma ordem de travas só (`sessao_trabalho`, `item_confirmacao`, `derivacao_pendente`)
 
-A ordem: **pessoa** (mais de uma, na ordem do banco) → **linhas** dela → **mês** (o gatilho pega compartilhada; só o fechamento pega exclusiva) → **cadeia** do escritório → **marca do dia**, no commit. A derivação pega a marca antes das linhas; isso só é seguro porque quem trava linha de uma pessoa o faz com a trava dela e só pede a marca no commit.
+A ordem: **trava de fechar** (só o fechamento e a reconstrução) → **pessoa** (mais de uma, na ordem do banco) → **linhas** dela → **mês** (o gatilho pega compartilhada; só o fechamento pega exclusiva) → **cadeia** do escritório → **marca do dia**, no commit. A derivação pega a marca antes das linhas; isso só é seguro porque quem trava linha de uma pessoa o faz com a trava dela e só pede a marca no commit.
 
 | Caminho | Ordem que segue |
 | --- | --- |
@@ -328,9 +328,9 @@ A ordem: **pessoa** (mais de uma, na ordem do banco) → **linhas** dela → **m
 | `timesheet.atribuir_artefato` | quem recebe e dono atual → item |
 | `timesheet.nao_era_esta` | quem pede e dono da sessão → sessões → itens |
 | `timesheet.lancar`, `lancamento.editar`, `lancamento.duplicar` | a própria pessoa → sessões → cadeia → marca |
-| `timesheet.fechar_mes` | pessoas com marca no mês e donas de cronômetro esquecido → marcas e derivação → mês (exclusiva) → encerra os esquecidos → cadeia |
-| `timesheet.reconstruir` de uma pessoa | pessoa → itens a vencer → derivação → cadeia → marca |
-| `timesheet.reconstruir` do escritório | donos dos itens a vencer → itens → cadeia → marcas, por pessoa e dia |
+| `timesheet.fechar_mes` | trava de fechar → pessoas com marca no mês e donas de cronômetro esquecido → marcas → linhas (derivação) → mês (exclusiva) → encerra os esquecidos → cadeia |
+| `timesheet.reconstruir` de uma pessoa | trava de fechar → pessoa → itens a vencer → derivação → cadeia → marca |
+| `timesheet.reconstruir` do escritório | trava de fechar → todas as pessoas que vai marcar e as donas dos itens a vencer → itens → cadeia → marcas, por pessoa e dia |
 | Sinal de presença e pulsos da extensão | pessoa → marcas, em ordem de dia |
 | Genéricas `sessoes.*`, `itensConfirmacao.*` e gravação por linhas (só demonstração) | a própria pessoa e os donos citados → linhas → cadeia → marca |
 | Gatilhos de `evento` e `execucao` (qualquer ação) | cadeia → marca, no commit |
@@ -341,8 +341,19 @@ A ordem: **pessoa** (mais de uma, na ordem do banco) → **linhas** dela → **m
 | Lote do `s06` contra o relógio (rodada da BE-SYNC): no `backend` a tela manda `itensConfirmacao.confirmarLote` pela operação genérica, que travava o item sem a pessoa | A trava da genérica (seção acima). O caso "o relógio começa primeiro" dessa operação falha sem ela |
 | Gravar no próprio tempo contra qualquer outra ação da mesma pessoa: um lado marcava o dia e pedia a cadeia, o outro o contrário | Migração `20261223130001_e7a_travas_marca_no_fim.sql`: os três gatilhos `timesheet_pendente` viram gatilhos de restrição adiados |
 | Reconstrução do escritório, mesmo ciclo (grava a marca direto) | Trava a cadeia antes das marcas |
+| Fechamento contra reconstrução: um apagava a marca e pedia a cadeia no fim, a outra trancava a cadeia e esperava a marca | A reconstrução pega a trava do fechamento antes de tudo |
+| Relógio que refaz a véspera (marca no commit) contra reconstrução do escritório | A reconstrução trava as pessoas que vai marcar, antes da cadeia, e só marca quem travou |
 | Limpeza vencia itens sem a pessoa; fechamento encerrava cronômetro de conta desativada sem a pessoa | As duas travam antes; o fechamento também deixa de encerrar quando vai responder que ainda calcula |
 | Sinal de presença e pulsos marcavam sem a pessoa | Travam. Custo: o sinal espera enquanto o relógio deriva aquela pessoa |
+
+Custo: enquanto a reconstrução do escritório roda (um pedido), quem grava tempo ou manda sinal das pessoas do período espera por ela; uma reconstrução de uma pessoa espera o fechamento ou a reconstrução em andamento.
+
+**Limites conhecidos, sem mudança agora:**
+
+- O `statement_timeout` não corta gatilho adiado: um commit com 27 mil marcas da mesma pessoa e dia levou 12 s (medida da leitura independente). Nenhum caminho de hoje chega perto; uma importação futura grava em lotes.
+- Dois impasses que já existiam continuam (o banco recusa um dos lados, "tente de novo"): ação comum que trava a linha de `escritorio` contra o relógio da mesma pessoa; e o de três no dia 1º (fechamento, relógio e ação da pessoa).
+
+**Teste de outra trilha tocado:** `pacotes/cofre/testes/seguranca.test.ts` (BE-E4A), o caso "com o Timesheet". Ele provava que o mês fechado vale para `api_executor` e `worker_executor` inserindo `custo_hora` no mês fechado, que hoje passa por decisão. Passa a provar com `update` e `delete` de `custo_hora` e com inserção, mudança e exclusão em `sessao_trabalho`, e registra que a definição nova entra.
 
 **As genéricas e onde cada uma trava.** Nenhuma operação `sessoes.*` ou `itensConfirmacao.*` tinha preparação própria no `backend`; todas recebem a mesma (`travarDonos`, em `servidor/src/timesheet.ts`), chamada pelo executor dentro da transação e **antes de carregar qualquer linha**. Ela trava a própria pessoa e os donos das sessões e dos itens citados nos argumentos; `sessoes.reconstruir` trava todas. São elas:
 

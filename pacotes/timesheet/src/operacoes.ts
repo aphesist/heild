@@ -17,7 +17,7 @@ import {
   type SessaoTrabalho,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
-import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarPessoa, travarPessoas, type Escritorio_, type Tx } from './base.ts'
+import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, podeVerCliente, podeVerTarefa, primeiroDiaDerivavel, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, SETOR_PADRAO, TETO_MEDIDO_HORAS, travarFechamento, travarPessoa, travarPessoas, type Escritorio_, type Tx } from './base.ts'
 import { subtrair } from './derivacao.ts'
 import { derivarIntegrante, derivarPessoa } from './derivar.ts'
 import { competenciaIso, diaLocal, fimDaCompetencia, horaLocal, inicioDaCompetencia, instante, somarDias } from './tempo.ts'
@@ -1395,29 +1395,41 @@ export async function calcularFechamento(tx: Tx, competencia: string, e: Escrito
  * escritório inteiro (que não cabe no tempo de um pedido), marca os dias e o relógio deriva.
  */
 export async function reconstruir(tx: Tx, de: string, ate: string, usuarioId: string | null, agora = Date.now()): Promise<Record<string, number>> {
+  // Antes de tudo: o fechamento apaga marcas e só pede a cadeia no fim.
+  await travarFechamento(tx)
   const e = await escritorioDoTimesheet(tx)
   const fechadas = e.fechadas
   const aVencer = tx`situacao in ('pendente', 'marcado') and dia >= ${de} and dia <= ${ate} and expira_em < ${new Date(agora).toISOString()} and to_char(dia, 'YYYY-MM') <> all (${[...fechadas]})`
-  // As pessoas travadas antes das linhas delas, na mesma ordem de quem escreve.
-  const donos = usuarioId ? [{ usuario_id: usuarioId }] : await tx`select distinct usuario_id from item_confirmacao where ${aVencer} and usuario_id is not null order by usuario_id`
-  for (const d of donos) await travarPessoa(tx, String(d.usuario_id))
+  const desde = new Date(instante(de, '00:00', e.fuso)).toISOString()
+  const antes = new Date(instante(somarDias(ate, 1), '00:00', e.fuso)).toISOString()
+  // O escritório inteiro: os dias com evento, sinal ou execução no período.
+  const doPeriodo = tx`(
+      select ator_id as quem, (criado_em at time zone ${e.fuso})::date as dia from evento where ator_tipo = 'pessoa' and resultado = 'ok' and ator_id is not null and criado_em >= ${desde} and criado_em < ${antes}
+      union select usuario_id, (em at time zone ${e.fuso})::date from atividade_pulso where em >= ${desde} and em < ${antes}
+      union select 'integrante:' || integrante_id, (concluida_em at time zone ${e.fuso})::date from execucao where integrante_id is not null and concluida_em >= ${desde} and concluida_em < ${antes}
+    ) x`
+  // As pessoas travadas antes das linhas, da cadeia e das marcas delas, na mesma ordem de quem
+  // escreve: o relógio de uma pessoa refaz a véspera e a marca no commit.
+  const donos = usuarioId
+    ? [{ usuario_id: usuarioId }]
+    : await tx`
+        select usuario_id from item_confirmacao where ${aVencer} and usuario_id is not null
+        union select quem from ${doPeriodo} where quem not like 'integrante:%'`
+  const travadas = donos.map((d) => String(d.usuario_id))
+  await travarPessoas(tx, travadas)
   const vencidos = await tx`update item_confirmacao set situacao = 'expirado' where ${aVencer} ${usuarioId ? tx`and usuario_id = ${usuarioId}` : tx``} returning id`
   if (usuarioId) {
     // A véspera junto: o que atravessa a meia-noite muda o fim dela.
     const r = await derivarPessoa(tx, usuarioId, somarDias(de, -1), ate, agora, e)
     return { ...r, expirados: r.expirados + vencidos.length, pessoas: 1 }
   }
-  const desde = new Date(instante(de, '00:00', e.fuso)).toISOString()
-  const antes = new Date(instante(somarDias(ate, 1), '00:00', e.fuso)).toISOString()
   // A cadeia antes das marcas: quem grava um evento trava a cadeia e só depois marca o dia.
   await tx`select 1 from cadeia_evento where escritorio_id = ${e.id} for update`
+  // Só quem foi travado (e os integrantes): o que chegar de outra pessoa agora marca o próprio dia.
   const marcados = await tx`
     insert into derivacao_pendente (escritorio_id, usuario_id, dia)
-    select ${e.id}, quem, dia from (
-      select ator_id as quem, (criado_em at time zone ${e.fuso})::date as dia from evento where ator_tipo = 'pessoa' and resultado = 'ok' and ator_id is not null and criado_em >= ${desde} and criado_em < ${antes}
-      union select usuario_id, (em at time zone ${e.fuso})::date from atividade_pulso where em >= ${desde} and em < ${antes}
-      union select 'integrante:' || integrante_id, (concluida_em at time zone ${e.fuso})::date from execucao where integrante_id is not null and concluida_em >= ${desde} and concluida_em < ${antes}
-    ) x
+    select ${e.id}, quem, dia from ${doPeriodo}
+    where quem = any(${travadas}) or quem like 'integrante:%'
     order by quem, dia
     on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now()
     returning usuario_id`
@@ -1438,8 +1450,7 @@ const operacoesDeGestao: OperacaoTimesheet[] = [
       const a = arg<{ competencia: string }>(p)
       const e = await escritorioDoTimesheet(p.tx)
       const competencia = competenciaIso(a.competencia)
-      // Um fechamento por vez no escritório.
-      await p.tx`select pg_advisory_xact_lock(hashtextextended(${`timesheet:fechar:${e.id}`}, 0))`
+      await travarFechamento(p.tx)
       const fechadas = await competenciasFechadas(p.tx)
       // O que ainda não foi derivado do mês entra antes da fotografia. Fila grande (depois de
       // uma reconstrução) não cabe no tempo do pedido: o relógio termina e a pessoa fecha depois.

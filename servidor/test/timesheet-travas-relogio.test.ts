@@ -67,9 +67,9 @@ async function segurar(travar: (tx: Tx) => PromiseLike<unknown>) {
 }
 
 /** A fila fica só com a pessoa do caso: o relógio atende uma de cada vez, e entrar já marca o dia. */
-async function marcar(usuarioId: string) {
+async function marcar(usuarioId: string, dia = DIA) {
   await banco()`delete from derivacao_pendente where escritorio_id = ${ESC}`
-  await banco()`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, ${usuarioId}, ${DIA})`
+  await banco()`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, ${usuarioId}, ${dia})`
 }
 const comoSistema = <T>(fazer: (tx: Tx) => Promise<T>) => noEscritorio(sqlApi(), { sub: 'sistema:timesheet', escritorio_id: ESC }, fazer)
 const relogio = () => derivarPendentes((_esc, fazer) => comoSistema(fazer), ESC)
@@ -238,5 +238,91 @@ describe('quem mexe em linhas de várias pessoas também trava a pessoa antes', 
     const r = await comAPessoaEscrevendo('u7', (tx) => tx`select 1`, (tx) => tx`select 1`, () => ferramenta(app, rafael, 'atividade.pulso', { tela: 'painel/tarefas' }, { chave: null }))
     expect(r.espera).toContain('pessoa')
     ok(r.resultado)
+  })
+})
+
+/** Os dois que travam várias pessoas, marcas e a cadeia: sem 40P01 nas duas ordens. */
+describe('a reconstrução do escritório contra quem também trava várias pessoas', () => {
+  const mes = diaDe(Date.parse(`${diaDe(Date.now()).slice(0, 7)}-01T12:00:00-03:00`) - 86_400_000).slice(0, 7)
+  const DIA_DO_MES = `${mes}-15`
+  const VESPERA = diaDe(Date.now() - 4 * 86_400_000)
+  const em = (dia: string, hora: string) => `${dia}T${hora}:00-03:00`
+  const reabrir = () => banco()`delete from fechamento_timesheet where escritorio_id = ${ESC}`
+  const reconstruir = (de: string, ate: string) => ferramenta(app, adm, 'timesheet.reconstruir', { de, ate })
+  const fechar = () => ferramenta(app, adm, 'timesheet.fechar_mes', { competencia: mes, sem_estimadas: true })
+  const segurarCadeia = () => segurar((tx) => tx`select 1 from cadeia_evento where escritorio_id = ${ESC} for update`)
+
+  describe('o fechamento do mês', () => {
+    beforeAll(async () => {
+      await sinais(ESC, 'u3', em(DIA_DO_MES, '09:00'), em(DIA_DO_MES, '09:20'), { naHora: true, tela: 'painel/tarefas' })
+    })
+
+    it('o fechamento começa primeiro', async () => {
+      await reabrir()
+      await marcar('u3', DIA_DO_MES)
+      // O fechamento para na trava da competência, já sem as marcas do mês.
+      const soltar = await segurar((tx) => tx`select pg_advisory_xact_lock(hashtextextended(${`timesheet:competencia:${ESC}:${mes}`}, 0))`)
+      const fechamento = fechar()
+      await esperando(1)
+      const reconstrucao = reconstruir(DIA_DO_MES, DIA_DO_MES)
+      await esperando(2)
+      await soltar()
+      ok(await fechamento)
+      ok(await reconstrucao)
+    })
+
+    it('a reconstrução começa primeiro', async () => {
+      await reabrir()
+      await marcar('u3', DIA_DO_MES)
+      const soltar = await segurarCadeia()
+      const reconstrucao = reconstruir(DIA_DO_MES, DIA_DO_MES)
+      await esperando(1)
+      const fechamento = fechar()
+      await esperando(2)
+      await soltar()
+      ok(await reconstrucao)
+      ok(await fechamento)
+    })
+  })
+
+  describe('o relógio que refaz a véspera', () => {
+    beforeAll(async () => {
+      await sinais(ESC, 'u7', em(VESPERA, '09:00'), em(VESPERA, '09:20'), { naHora: true, tela: 'painel/tarefas' })
+      await sinais(ESC, 'u7', h('09:00'), h('09:20'), { naHora: true, tela: 'painel/tarefas' })
+    })
+
+    /** Sessão derivada sem sinal que a sustente: o relógio a substitui, e isso marca a véspera no commit. */
+    async function sobra(id: string, hora: string) {
+      await reabrir()
+      await banco()`insert into sessao_trabalho ${banco()({ escritorio_id: ESC, id, ator_tipo: 'pessoa', ator_id: 'u7', usuario_dono_id: 'u7', setor_id: 'fiscal', rotulo: 'Sobra', origem: 'plataforma', derivacao: 'eventos', inicio: em(VESPERA, `${hora}:00`), fim: em(VESPERA, `${hora}:10`), confianca: 'automatica', pacote: 'contabil' } as never)}`
+      await marcar('u7')
+    }
+    const substituida = async (id: string) => (await banco()`select substituida_por from sessao_trabalho where escritorio_id = ${ESC} and id = ${id}`)[0].substituida_por
+
+    it('o relógio começa primeiro', async () => {
+      await sobra('ss-sobra-1', '15')
+      const soltar = await segurar((tx) => tx`select id from sessao_trabalho where escritorio_id = ${ESC} and id = 'ss-sobra-1' for update`)
+      const derivacao = relogio()
+      await esperando(1)
+      const reconstrucao = reconstruir(VESPERA, DIA)
+      await esperando(2)
+      await soltar()
+      await derivacao
+      ok(await reconstrucao)
+      expect(await substituida('ss-sobra-1')).toBe('recalculada')
+    })
+
+    it('a reconstrução começa primeiro', async () => {
+      await sobra('ss-sobra-2', '17')
+      const soltar = await segurarCadeia()
+      const reconstrucao = reconstruir(VESPERA, DIA)
+      await esperando(1)
+      const derivacao = relogio()
+      await esperando(2)
+      await soltar()
+      ok(await reconstrucao)
+      await derivacao
+      expect(await substituida('ss-sobra-2')).toBe('recalculada')
+    })
   })
 })

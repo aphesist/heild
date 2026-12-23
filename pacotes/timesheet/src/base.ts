@@ -44,6 +44,9 @@ export async function travarPessoas(tx: Tx, ids: (string | null | undefined)[]) 
   if (!lista.length) return
   for (const d of await tx`select id from unnest(${lista}::text[]) as x(id) group by id order by id`) await travarPessoa(tx, String(d.id))
 }
+/** Um fechamento ou uma reconstrução por vez no escritório. Vem antes das pessoas: os dois travam várias. */
+export const travarFechamento = (tx: Tx) => tx`select pg_advisory_xact_lock(hashtextextended('timesheet:fechar:' || public.escritorio_atual(), 0))`
+
 /** A idade máxima do pulso que o servidor aceita (a fila da extensão sem conexão). */
 export const PULSO_MAIS_ANTIGO_MS = 24 * 3600_000
 
