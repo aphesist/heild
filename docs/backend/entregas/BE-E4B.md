@@ -169,7 +169,11 @@ mostra o código gerado), `servidor/src/contratos.ts`, `servidor/contratos/*.jso
      **todas** as raízes ativas da conexão (pasta pausada ou removida sai do índice). Sem o
      gancho, o agente não recebe pasta nenhuma: `agente.saude` mostra `estado: "vinculado, sem
      pastas repassadas"` e o agente avisa no log. `testes/gancho.test.ts` fica pulado enquanto
-     ninguém fora do pacote chama `repassarPastas`, e passa a cobrar o repasse quando chamar;
+     ninguém fora do pacote chama `repassarPastas`, e passa a cobrar o repasse quando chamar (num
+     ensaio com os dois branches juntos ele passou com um gancho certo e falhou com um que
+     repassava só as pastas do pedido). Atenção, visto no ensaio: listar `raiz_armazenamento`
+     dentro da ferramenta (`tx.ler`) dá erro 500, porque o executor ordena por `ordem` e a
+     tabela não tem essa coluna; a BE-E2 precisa criá-la ou ler de outro jeito;
   2. chamar `ligarConectorDoAgente` na API e no processo de trabalho;
   3. ligar as URLs pré-assinadas do S3.
   Hoje é uma conexão por tipo por escritório: dois servidores no mesmo escritório pediriam

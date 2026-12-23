@@ -4,6 +4,7 @@ import { generateKeyPairSync, sign } from 'node:crypto'
 import { afterAll, describe, expect, it } from 'vitest'
 import { api, entrar, ferramenta } from '../../../servidor/test/ajuda.ts'
 import { fecharConexoes } from '../../../servidor/src/banco/pg.ts'
+import { ligarFila } from '../../../servidor/src/executor/jobs.ts'
 
 // O gancho de `armazenamento.configurar` (BE-E2) é quem leva as pastas ao agente. Enquanto
 // ninguém fora deste pacote chama `repassarPastas`, este teste fica pulado; no dia em que o
@@ -25,7 +26,10 @@ const ESC = 'esc-andrade'
 
 describe.skipIf(!temGancho)(`gancho de armazenamento.configurar${temGancho ? '' : ` [pulado: ${MOTIVO}]`}`, () => {
   const app = api()
+  // Configurar pede a varredura da pasta; aqui a fila só engole, o assunto é o repasse.
+  ligarFila({ enfileirar: async () => {}, aoGravarEvento: async () => {} })
   afterAll(async () => {
+    ligarFila(null)
     await app.close()
     await fecharConexoes()
   })
@@ -46,8 +50,8 @@ describe.skipIf(!temGancho)(`gancho de armazenamento.configurar${temGancho ? '' 
       return r.corpo.dados.raizes as string[]
     }
     const noDispositivo = async () => {
-      const r = await ferramenta(app, admin, 'agente.saude', { dispositivo_id: dispositivo })
-      const d = r.corpo.dados.itens[0] as { raizes: { id: string; caminho: string; pastas_de_gravacao: string[] }[]; estado: string }
+      const r = await ferramenta(app, admin, 'agente.saude', { dispositivo_id: dispositivo }, { chave: null })
+      const d = r.corpo.dados.linhas[0] as { raizes: { id: string; caminho: string; pastas_de_gravacao: string[] }[]; estado: string }
       return { estado: d.estado, raizes: [...d.raizes].sort((x, y) => x.caminho.localeCompare(y.caminho)) }
     }
     const gravaveis = ['Heild/Recebidos', 'Heild/Entregáveis']
