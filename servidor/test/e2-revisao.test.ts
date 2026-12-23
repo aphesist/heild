@@ -128,7 +128,7 @@ describe('quem não atende o cliente', () => {
   })
 
   it('Gestor de carteira limitada não corta o login inteiro', async () => {
-    const x = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Caio Fictício', email: 'caio@exemplo.test', papel: 'financeiro' })
+    const x = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Caio Fictício', email: 'caio.rev@exemplo.test', papel: 'financeiro' })
     const r = await ferramenta(m.app, gestora, 'conta_cliente.revogar', { login_id: x.login_id, motivo: 'Saiu da empresa' })
     expect(r.status, JSON.stringify(r.corpo)).toBe(403)
     expect((await banco()`select situacao from login_cliente where escritorio_id = ${ESC} and id = ${x.login_id}`)[0]!.situacao).toBe('ativo')
@@ -153,7 +153,7 @@ describe('o que torna visível ao cliente é a pessoa', () => {
 
 describe('envio', () => {
   it('o mesmo envio duas vezes na chamada não vira dois documentos', async () => {
-    const socia = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Dora Fictícia', email: 'dora@exemplo.test', papel: 'socio' })
+    const socia = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Dora Fictícia', email: 'dora.rev@exemplo.test', papel: 'socio' })
     const e = await enviar(m, socia.token, 'nota.xml')
     const antes = (await banco()`select count(*)::int as n from documento where escritorio_id = ${ESC}`)[0]!.n
     const r = await ferramenta(m.app, socia.token, 'conversa.responder', { corpo: 'Seguem', envios: [{ envio_id: e.envio_id }, { envio_id: e.envio_id }] })
@@ -184,10 +184,10 @@ describe('app do cliente: área, BPO e portas', () => {
   const lote = async () => (await banco()`select situacao, aprovacoes from bpo_lote where escritorio_id = ${ESC} and id = 'lt3'`)[0]!
   beforeAll(async () => {
     const c = (nome: string, email: string, mais: object = {}) => convidarEAceitar(m, adm, { cliente_id: 'c8', nome, email, papel: 'socio', servico: 'bpo_financeiro', ...mais })
-    l.rogerio = await c('Rogério Almeida', 'rogerio@exemplo.test')
-    l.patricia = await c('Patrícia Almeida', 'patricia@exemplo.test')
-    l.outra = await c('Olga Fictícia', 'olga@exemplo.test')
-    l.rh = await convidarEAceitar(m, adm, { cliente_id: 'c8', nome: 'Rute Fictícia', email: 'rute@exemplo.test', papel: 'rh', areas: ['folha'] })
+    l.rogerio = await c('Rogério Almeida', 'rogerio.rev@exemplo.test')
+    l.patricia = await c('Patrícia Almeida', 'patricia.rev@exemplo.test')
+    l.outra = await c('Olga Fictícia', 'olga.rev@exemplo.test')
+    l.rh = await convidarEAceitar(m, adm, { cliente_id: 'c8', nome: 'Rute Fictícia', email: 'rute.rev@exemplo.test', papel: 'rh', areas: ['folha'] })
   })
 
   it('a aprovação de duas pessoas pede dois logins, e o nome sai da sessão', async () => {
@@ -215,7 +215,7 @@ describe('app do cliente: área, BPO e portas', () => {
   it('o aceite das alçadas é do sócio', async () => {
     const sql = banco()
     await sql`insert into bpo_alcada ${sql({ escritorio_id: ESC, id: 'ba-rev', criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString(), cliente_id: 'c8', situacao: 'proposta', faixa1: 100, faixa2: 200, janela: 'manhã', pessoas: sql.json({}), proposta_por_id: 'u8', proposta_por_nome: 'Gestor' } as never)}`
-    const fin = await convidarEAceitar(m, adm, { cliente_id: 'c8', nome: 'Fina Fictícia', email: 'fina@exemplo.test', papel: 'financeiro', servico: 'bpo_financeiro', areas: ['bpo'] })
+    const fin = await convidarEAceitar(m, adm, { cliente_id: 'c8', nome: 'Fina Fictícia', email: 'fina.rev@exemplo.test', papel: 'financeiro', servico: 'bpo_financeiro', areas: ['bpo'] })
     expect((await ferramenta(m.app, fin.token, 'alcada.aceitar', { alcada_id: 'ba-rev', decisao: 'aceitar' })).corpo.codigo).toBe('NEGADO')
     expect((await ferramenta(m.app, l.outra!.token, 'alcada.aceitar', { alcada_id: 'ba-rev', decisao: 'aceitar' })).corpo.dados).toEqual({ alcada_id: 'ba-rev', situacao: 'vigente' })
     expect((await sql`select aceito_por from bpo_alcada where escritorio_id = ${ESC} and id = 'ba-rev'`)[0]!.aceito_por).toBe('Olga Fictícia')
@@ -268,7 +268,7 @@ describe('app do cliente: área, BPO e portas', () => {
 
 describe('link compartilhado confere de novo quem compartilhou', () => {
   it('perdeu a área: o documento sai do link; holerite nunca entra', async () => {
-    const x = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Téo Fictício', email: 'teo@exemplo.test', papel: 'socio' })
+    const x = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Téo Fictício', email: 'teo.rev@exemplo.test', papel: 'socio' })
     const g = await subir(adm, 'das-10-2026.pdf', { tipo: 'guia', nome_arquivo: 'guia do link.pdf' })
     const f = await subir(adm, 'das-10-2026.pdf', { tipo: 'folha', nome_arquivo: 'guia da folha.pdf' })
     expect(f.visivel_ao_cliente).toBe(true)

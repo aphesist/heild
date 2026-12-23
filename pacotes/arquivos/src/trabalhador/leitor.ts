@@ -136,17 +136,22 @@ const ISOLAMENTOS: Isolamento[] = [
   { nome: 'rede', uid: null, prefixo: ['unshare', '--user', '--map-root-user', '--net', '--pid', '--fork', '--mount-proc', '--kill-child', '--'] },
   { nome: 'rede', uid: null, prefixo: ['bwrap', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--bind', tmpdir(), tmpdir(), '--unshare-all', '--die-with-parent', '--'] },
 ]
-let escolhido: Promise<Isolamento> | undefined
-/** O isolamento mais forte que esta máquina aceita, experimentado uma vez. */
-export const isolamentoDaMaquina = () => (escolhido ??= (async () => {
+const escolhidos = new Map<string, Promise<Isolamento>>()
+/** O isolamento mais forte que esta máquina aceita e em que o programa se deixa ler, experimentado uma vez. */
+export function isolamentoDaMaquina(programa: string): Promise<Isolamento> {
+  if (!escolhidos.has(programa)) escolhidos.set(programa, experimentar(programa))
+  return escolhidos.get(programa)!
+}
+async function experimentar(programa: string): Promise<Isolamento> {
   for (const i of ISOLAMENTOS) {
     if (i.uid !== null && process.getuid?.() !== 0) continue
-    const [cmd, ...args] = [...i.prefixo, 'true']
+    // Com outro usuário, a pasta do projeto pode estar fechada para ele: aí vale o isolamento seguinte.
+    const [cmd, ...args] = [...i.prefixo, 'test', '-r', programa]
     if (await new Promise<boolean>((ok) => spawn(cmd!, args, { stdio: 'ignore', env: { PATH: process.env.PATH } }).once('error', () => ok(false)).once('close', (c) => ok(c === 0)))) return i
   }
   console.warn('[heild] este sistema não isola o leitor de documentos: use só com arquivos seus (em produção, HEILD_LEITOR_URL).')
-  return { nome: 'nenhum', prefixo: [], uid: null } as Isolamento
-})())
+  return { nome: 'nenhum', prefixo: [], uid: null }
+}
 
 export function leitorPython(o: { python: string; programa: string; tempo_ms?: number }): Leitor {
   return {
@@ -156,7 +161,7 @@ export function leitorPython(o: { python: string; programa: string; tempo_ms?: n
       if (!conteudo) throw new Error('A cópia do arquivo sumiu antes da leitura.')
       const pasta = await mkdtemp(path.join(tmpdir(), 'heild-leitor-'))
       try {
-        const i = await isolamentoDaMaquina()
+        const i = await isolamentoDaMaquina(o.programa)
         const entrada = path.join(pasta, 'entrada')
         await writeFile(entrada, conteudo, { mode: 0o600 })
         await chmod(pasta, 0o700)

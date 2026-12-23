@@ -1,12 +1,12 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { chmod, cp, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { recursosDoAmbiente } from '../src/ambiente.ts'
 import { iniciarObjetosLocais, type ObjetosLocais } from '../src/objetos/local.ts'
-import { isolamentoDaMaquina, leitorPython, leitorRemoto, LeituraFalhou, rodarIsolado, type PedidoLeitura } from '../src/trabalhador/leitor.ts'
+import { type Isolamento, isolamentoDaMaquina, leitorPython, leitorRemoto, LeituraFalhou, rodarIsolado, type PedidoLeitura } from '../src/trabalhador/leitor.ts'
 
 /** O leitor abre arquivo de fora: aqui se prova que, tomado, ele não alcança segredo nem rede. */
 const raiz = path.resolve(import.meta.dirname, '../../..')
@@ -45,8 +45,22 @@ afterAll(async () => {
 })
 
 describe('processo filho isolado (desenvolvimento)', () => {
-  it('não vê o ambiente do pai, os outros processos nem a rede, e não é o mesmo usuário', async () => {
-    const i = await isolamentoDaMaquina()
+  it('não vê o ambiente do pai, os outros processos nem a rede; como root, é outro usuário', async () => {
+    const i = await isolamentoDaMaquina(programa)
+    await provar(i)
+  })
+
+  it('com o projeto numa pasta fechada, troca de isolamento e continua lendo', async () => {
+    const fechada = path.join(base, 'fechada')
+    await cp(path.join(raiz, 'trabalhadores/documentos'), path.join(fechada, 'documentos'), { recursive: true })
+    await chmod(fechada, 0o700)
+    const copia = path.join(fechada, 'documentos/leitor.py')
+    await provar(await isolamentoDaMaquina(copia))
+    const l = await leitorPython({ python: 'python3', programa: copia }).ler(pedido(await exemplo('das-10-2026.pdf'), 'application/pdf', 'das.pdf'))
+    expect(l!.leitura.tipo).toBe('guia')
+  })
+
+  async function provar(i: Isolamento) {
     expect(i.nome).not.toBe('nenhum')
     process.env.HEILD_TESTE_SEGREDO = 'segredo-que-nao-pode-vazar'
     // Um servidor nesta máquina, como o Postgres e a API: o filho não pode falar com ele.
@@ -74,12 +88,12 @@ print(json.dumps(r))`
       expect(r.pai).toBeNull()
       expect(r.processos.length).toBeLessThanOrEqual(2)
       expect([r.rede, r.fora]).not.toContain('ligou')
-      if (process.getuid?.() === 0) expect(r.uid).not.toBe(0)
+      if (i.nome === 'usuario_e_rede') expect(r.uid).not.toBe(0)
     } finally {
       delete process.env.HEILD_TESTE_SEGREDO
       await new Promise((ok) => s.close(ok))
     }
-  })
+  }
 
   it('lê normalmente dentro do isolamento', async () => {
     const r = await leitorPython({ python: 'python3', programa }).ler(pedido(await exemplo('das-10-2026.pdf'), 'application/pdf', 'das-10-2026.pdf'))

@@ -1,6 +1,55 @@
 {
-  "catalogo_hash": "4bf4437376529d07",
+  "catalogo_hash": "f932729b279d68ca",
   "ferramentas": [
+    {
+      "name": "alcada_aceitar",
+      "nome": "alcada.aceitar",
+      "description": "O sócio aceita ou recusa, no app, a proposta de alçadas do BPO. Aceita, vale a partir do próximo lote.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "alcada_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "decisao": {
+            "type": "string",
+            "enum": [
+              "aceitar",
+              "recusar"
+            ]
+          }
+        },
+        "required": [
+          "alcada_id",
+          "decisao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "bpo_financeiro",
+      "x-heild-modulo": "bpo",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "FORA_DO_APP_CLIENTE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
     {
       "name": "aprovacao_decidir",
       "nome": "aprovacao.decidir",
@@ -2850,7 +2899,7 @@
     {
       "name": "documento_compartilhar",
       "nome": "documento.compartilhar",
-      "description": "Cria um link com validade (7 dias; no máximo 30) para alguém de fora baixar os documentos. Holerite nunca. Cada acesso fica registrado e o link pode ser revogado.",
+      "description": "Cria um link com validade (7 dias; no máximo 30) para alguém de fora baixar os documentos. Holerite nunca; documento de pessoal, só por quem tem a área de folha. Cada acesso fica registrado e o link pode ser revogado.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3683,7 +3732,8 @@
       "x-heild-erros": [
         "NAO_ENCONTRADO",
         "ID_EM_USO",
-        "REGRA_DE_NEGOCIO"
+        "REGRA_DE_NEGOCIO",
+        "FORA_DO_APP_CLIENTE"
       ],
       "x-heild-origem": "catalogo"
     },
@@ -4726,7 +4776,8 @@
       "x-heild-exposta-mcp": false,
       "x-heild-erros": [
         "NAO_ENCONTRADO",
-        "REGRA_DE_NEGOCIO"
+        "REGRA_DE_NEGOCIO",
+        "FORA_DO_APP_CLIENTE"
       ],
       "x-heild-origem": "catalogo"
     },
@@ -5941,6 +5992,146 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "pagamento_lote_aprovar",
+      "nome": "pagamento_lote.aprovar",
+      "description": "A pessoa do cliente aprova o lote de pagamentos pelo app, inteiro ou tirando contas. Acima da segunda faixa, são duas pessoas: o mesmo login não aprova duas vezes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lote_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "removidos": {
+            "default": [],
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+            }
+          }
+        },
+        "required": [
+          "lote_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "bpo_financeiro",
+      "x-heild-modulo": "bpo",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "FORA_DO_APP_CLIENTE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "pagamento_lote_recusar",
+      "nome": "pagamento_lote.recusar",
+      "description": "A pessoa do cliente recusa o lote de pagamentos, com o motivo. As contas voltam para o escritório.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lote_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "lote_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "FORA_DO_APP_CLIENTE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "pagamento_liberar",
+      "nome": "pagamento.liberar",
+      "description": "A pessoa do cliente avisa que liberou no banco o lote já aprovado. A conciliação confirma cada baixa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lote_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "lote_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "bpo_financeiro",
+      "x-heild-modulo": "bpo",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "FORA_DO_APP_CLIENTE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "participacao_atualizar",
       "nome": "participacao.atualizar",
       "description": "Muda campos editáveis (saiu_em, extras). O resto muda só pela ferramenta da transição.",
@@ -6366,7 +6557,8 @@
       "x-heild-erros": [
         "NAO_ENCONTRADO",
         "TAREFA_FINAL",
-        "REGRA_DE_NEGOCIO"
+        "REGRA_DE_NEGOCIO",
+        "FORA_DO_APP_CLIENTE"
       ],
       "x-heild-origem": "catalogo"
     },
@@ -7111,7 +7303,7 @@
     {
       "name": "raiox_obter",
       "nome": "raiox.obter",
-      "description": "O resultado do raio-X: quantos arquivos foram achados e as pastas do primeiro nível sem cliente reconhecido, só com o nome.",
+      "description": "O resultado do raio-X: quantos arquivos foram achados, as pastas do primeiro nível sem cliente reconhecido e as ligadas a um cliente só pelo nome ou CNPJ (`a_confirmar`: o cliente não vê nada delas até raiox.decidir).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

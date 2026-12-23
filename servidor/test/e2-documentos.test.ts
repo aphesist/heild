@@ -256,7 +256,7 @@ describe('visibilidade e app do cliente', () => {
     expect(r.status).toBe(200)
     const z = Buffer.from(await (await fetch(r.corpo.dados.url)).arrayBuffer())
     expect(z.subarray(0, 2).toString()).toBe('PK')
-    expect(z.toString('latin1')).toContain('das-10-2026.pdf')
+    expect(z.includes('das-10-2026.pdf')).toBe(true)
   })
 
   it('link compartilhado: abre sem conta, conta o acesso e morre ao revogar; holerite nunca', async () => {

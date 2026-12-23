@@ -15,7 +15,7 @@ Fase F2 da `ARQUITETURA.md` e o "índice sem cópia" do `ARMAZENAMENTO.md` (seç
 | Captura de downloads da extensão | `documento.preparar_envio` e `documento.registrar` aceitam o token de dispositivo, com o recorte da pessoa dona dele | `servidor/src/dispositivo.ts` |
 | Recorte de acesso | O que a pessoa do cliente lê e grava, por empresa, área e visibilidade, em todas as portas | `servidor/src/executor/recorte.ts` |
 
-São @@N@@ ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
+São 53 ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
 
 ## 2. Falhas que já existiam e foram fechadas
 
@@ -43,7 +43,7 @@ Revisão independente do PR #68. Cada linha tem teste; a maior parte está em `s
 
 | # | Achado | O que foi feito |
 | --- | --- | --- |
-| 1 | O leitor Python roda como o worker, na mesma rede | Em produção é um serviço à parte, sem segredo e sem rota ao banco: recebe uma URL pré-assinada de leitura e devolve JSON. Sem `HEILD_LEITOR_URL` a produção não sobe. Em desenvolvimento, filho com outro usuário e sem rede; o teste prova que ele não lê o ambiente do pai. Seção 8 |
+| 1 | O leitor Python roda como o worker, na mesma rede | Em produção é um serviço à parte, sem segredo e sem rota ao banco: recebe uma URL pré-assinada de leitura e devolve JSON. Sem `HEILD_LEITOR_URL`, a produção sobe com os documentos desligados e diz o motivo. Em desenvolvimento, filho sem rede e com o próprio `/proc` (como root, também com outro usuário); o teste prova que ele não lê o ambiente do pai. Seção 8 |
 | 2 | A leitura do conteúdo publicava documento interno | A pasta dita ao registrar fica. A leitura nunca torna visível: guarda a pasta como sugestão (`pasta_sugerida`) e uma pessoa confirma. Na varredura, nada aparece ao cliente antes de alguém confirmar de quem é a pasta (`raiox.obter` traz `a_confirmar`; `raiox.decidir` confirma) |
 | 3 | Área do login não valia nas escritas; dupla aprovação do BPO se burlava | Cada ferramenta do cliente declara a área. Quatro ferramentas novas de BPO: `pagamento_lote.aprovar`, `.recusar`, `pagamento.liberar` e `alcada.aceitar`. O nome e o login saem da sessão, o mesmo login não conta duas vezes e só aprova quem o cartão chama. A alçada é só do sócio |
 | 4 | A porta genérica aceitava tabela sem `cliente_id` | O login do cliente não grava nada por `/v1/operacoes`: só pelas ferramentas dele. A entrada de demonstração, sem login, grava só numa lista fechada de tabelas e não decide cartão |
@@ -54,7 +54,7 @@ Revisão independente do PR #68. Cada linha tem teste; a maior parte está em `s
 | 9 | Dinheiro errado no extrato | Coluna D/C dá o sinal; no OFX o ponto é sempre decimal; NF-e com `Decimal` |
 | 10 | Token de cliente sem `login_id` não entra em produção | **Fica assim.** Não há conta de cliente em produção hoje. Se houver alguma quando ligar, ela precisa ser convidada de novo |
 | 11 | O aceite do convite não era atômico | O convite é gasto primeiro e volta a valer se o Supabase falhar. Login criado no meio é retomado por uma marca. Teste com quatro senhas ao mesmo tempo confere qual ficou |
-| 12 | Link do e-mail para `localhost` | Em produção, sem `HEILD_URL_APP` com https a partida falha |
+| 12 | Link do e-mail para `localhost` | Em produção, sem `HEILD_URL_APP` com https os documentos e os e-mails não ligam |
 | 13 | Envio aberto por outra pessoa | Só registra quem pediu a URL |
 | 13 | Hash dito pelo conector valendo como prova | O hash do documento sai dos bytes; o do conector fica à parte (`sha256_origem`). Ciência e entrega são recusadas até haver hash conferido |
 | 13 | Gestor de carteira limitada revogava o login inteiro | Com a carteira ligada, só o Administrador revoga sem dizer o cliente |
@@ -91,9 +91,11 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 51 |
-| Assinatura, objetos locais, CORS e CNPJ nas pastas | `npm run test:e2` | 13 |
-| Leitor em Python | `npm run test:leitor` (também dentro do `test:e2`) | 15 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 82 |
+| Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 21 |
+| Leitor em Python | `npm run test:leitor` (também dentro do `test:e2`) | 18 |
+
+Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubuntu 24 o barra por padrão: libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (o CI já faz) ou instale o `bwrap`. Sem nenhum dos dois, o leitor funciona e avisa que não está isolado.
 
 `HEILD_TESTE_BANCO=heild_teste_<nome>` roda partes da suíte do servidor ao mesmo tempo, cada uma no seu banco.
 
@@ -135,12 +137,12 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   Sem essa linha, o token de dispositivo é recusado. A junção dos dois branches foi testada com o token de verdade; quem ligar a porta transforma esse teste em teste do repositório. A captura só vale com o escritório ligado e o termo aceito, exige cliente, SHA-256 e portal ativo, e só o dispositivo que pediu a URL registra o envio.
 - **EXT.** Formato: `documento.preparar_envio {cliente_id, nome_arquivo, tipo_conteudo, tamanho_bytes, sha256}` e `documento.registrar {envio_id, origem_portal, nome_arquivo?, competencia?, tipo?}`.
 - **BE-E4B (agente local).** O conector recebe `credencial_ref`, que no `agente_local` guarda o id do dispositivo. Decidido com a coordenação: `raiz_armazenamento` é a fonte das pastas, com o mesmo id de raiz no agente, e `armazenamento.raizes_definir` deixa de existir. Falta o repasse ao dispositivo: um gancho em `armazenamento.configurar` que entrega, na mesma transação, o dispositivo e todas as raízes ativas da conexão (assim o agente também para de indexar a pasta pausada). A E2 faz esse gancho depois que os PRs #62 e #68 entrarem.
-- **BE-SYNC (quem lê o quê).** As duas correções se somam: a regra por tabela da BE-SYNC decide se a linha é de quem pede; `recorte.ts` tira, por cima dela, o que é da área, da visibilidade ou interno. A junção com o `be-sync` (`6535bb4`) foi testada com as suítes das duas trilhas, todas verdes. Quem entrar por último faz:
+- **BE-SYNC (quem lê o quê).** As duas correções se somam: a regra por tabela da BE-SYNC decide se a linha é de quem pede; `recorte.ts` tira, por cima dela, o que é da área, da visibilidade ou interno. A junção com o `be-sync` (`4e44976`) foi testada com as suítes das duas trilhas, todas verdes. Quem entrar por último faz:
   1. `sincronizar.ts`: fica `podeLer(escopo, t, l)` com `projetar(escopo, t, l)`; `podeLerLinha` continua importado, para o conjunto de conversas.
   2. `executor.ts`: sai a `comoAContaVe` de lá e fica a de `recorte.ts`.
-  3. `recorte.ts`: `projetarParaCliente(t, l)` vira `projetarLinha(e, t, l)`, também para quem não é cliente (é o que esconde o honorário do BPO), e `comoAContaVe` passa as linhas da equipe por `projetar`.
+  3. `recorte.ts`: `projetarParaCliente(t, l)` vira `projetarLinha(e, t, l)`, também para quem não é cliente (é o que esconde o honorário do BPO), e `comoAContaVe` passa as linhas da equipe por `projetar`. Em `tarefaParaCliente` saem os valores neutros (`NEUTROS_DA_TAREFA`): a tela da BE-SYNC já aceita a tarefa sem esses campos.
   4. `app.ts`: ficam os dois blocos de `USE_FERRAMENTA_TIPADA`. `package.json`: a união das listas do lint. Contratos: `npm run contratos`.
-  5. `leitura.ts`: em `podeLerLinha`, a linha de `documento` passa também por `podeLerDocumento` (uma linha), e o teste de sigilo da BE-SYNC ganha o caso do holerite.
+  5. `leitura.ts`: em `podeLerLinha`, a linha de `documento` passa também por `podeLerDocumento` (a junção do git já traz a linha), e o teste de sigilo da BE-SYNC ganha o caso do holerite.
   6. Campos do cliente: ficam dois arquivos com o mesmo papel, `CAMPOS_DO_CLIENTE` (BE-SYNC) e `CAMPOS_DO_LOGIN` (E2). Vale o mais fechado dos dois, que é o da E2; proponho que ele passe para `leitura.ts` e o outro saia.
   7. `TABELAS_DO_SERVIDOR` ganha as treze tabelas da E2, todas sem gatilho em `mudanca`: `conexao_armazenamento`, `raiz_armazenamento`, `pasta_cliente`, `documento_arquivo`, `envio_arquivo`, `pasta_visivel`, `login_cliente`, `conta_cliente`, `convite_cliente`, `pendencia_resposta`, `link_compartilhado`, `pacote_documentos` e `email_enviado`.
 

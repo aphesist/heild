@@ -10,7 +10,7 @@ import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
 import { sqlApi } from '../src/banco/pg.ts'
 import { desligarProcessos, ligarProcessos } from '../src/b2.ts'
-import { entrar, ferramenta } from './ajuda.ts'
+import { banco, entrar, ferramenta } from './ajuda.ts'
 
 /** A E2 inteira numa máquina: objetos locais, pasta do escritório, caixa de saída, worker com o leitor Python e a API. */
 export interface Mundo {
@@ -28,6 +28,10 @@ export interface Mundo {
 
 const raiz = path.resolve(import.meta.dirname, '../..')
 export async function montarMundo(): Promise<Mundo> {
+  // Todos os arquivos usam o mesmo banco: a pasta raiz e os objetos do anterior já saíram do disco.
+  await banco()`update raiz_armazenamento set situacao = 'pausada'`
+  await banco()`update documento_arquivo set gravacao = 'nao_pedida' where gravacao in ('pendente', 'falhou')`
+  await banco()`update documento set arquivado_em = now() where arquivado_em is null and id in (select id from documento_arquivo)`
   const base = await mkdtemp(path.join(tmpdir(), 'heild-e2-'))
   const pasta = path.join(base, 'escritorios')
   const exemplos = path.join(base, 'exemplos')

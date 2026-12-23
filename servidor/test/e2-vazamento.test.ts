@@ -266,7 +266,9 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
     expect(JSON.stringify(f)).not.toContain(SEGREDO)
     const por = new Map(f.tabelas.tarefa!.map((t) => [t.id, t]))
     expect([por.has(interna), por.has(orgao)]).toEqual([false, false])
-    expect(por.get(pend)).toMatchObject({ titulo: 'Extrato do mês', atividade_id: 'CTB-002', status: 'aguardando_cliente', aguardando_detalhe: { itens: ['Extrato', 'Contrato'] }, checklist: [], extras: {} })
+    expect(por.get(pend)).toMatchObject({ titulo: 'Extrato do mês', atividade_id: 'CTB-002', status: 'aguardando_cliente', aguardando_detalhe: { itens: ['Extrato', 'Contrato'] } })
+    // O que é interno vai vazio (ou nem vai).
+    expect([por.get(pend)!.checklist ?? [], por.get(pend)!.extras ?? {}]).toEqual([[], {}])
     for (const k of ['descricao', 'responsavel_id', 'origem_ref', 'concluida_por_id']) expect(por.get(pend), k).not.toHaveProperty(k)
     expect(por.get(pedido)!.extras).toEqual({ pedido: { tipo: 'outro', campos: { detalhe: 'meu texto' }, por: 'Vera' } })
     // A equipe continua recebendo a linha inteira.

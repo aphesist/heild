@@ -10,14 +10,14 @@ import type { Contexto, Perfil } from './perfil'
  * vínculo com o setor dono ou um dos papéis. Decisão da coordenação de 22/12/2026, a confirmar
  * pelo dono: folha e holerite têm salário e dado pessoal de empregado.
  */
-export interface QuemLe {
+export interface LeitoresDoTipo {
   setor: SetorIntegrante
   papeis: readonly Papel[]
 }
-const PESSOAL: QuemLe = { setor: 'dp', papeis: ['gestor', 'administrador'] }
-export const QUEM_LE_DOCUMENTO: Readonly<Record<string, QuemLe>> = { holerite: PESSOAL, folha: PESSOAL }
+const PESSOAL: LeitoresDoTipo = { setor: 'dp', papeis: ['gestor', 'administrador'] }
+export const QUEM_LE_DOCUMENTO: Readonly<Record<string, LeitoresDoTipo>> = { holerite: PESSOAL, folha: PESSOAL }
 /** Documento de outro tipo que mora na área de folha do app do cliente segue a mesma regra. */
-export const QUEM_LE_AREA: Readonly<Record<string, QuemLe>> = { folha: PESSOAL }
+export const QUEM_LE_AREA: Readonly<Record<string, LeitoresDoTipo>> = { folha: PESSOAL }
 
 /** O que a regra olha no documento. O tipo sugerido conta: na dúvida, vale o mais fechado. */
 export interface DocumentoParaLer {
@@ -25,7 +25,7 @@ export interface DocumentoParaLer {
   extras?: unknown
 }
 
-export function regraDoDocumento(d: DocumentoParaLer): QuemLe | null {
+export function regraDoDocumento(d: DocumentoParaLer): LeitoresDoTipo | null {
   const x = (d.extras ?? {}) as { area?: unknown; tipo_sugerido?: unknown }
   return QUEM_LE_DOCUMENTO[String(d.tipo)] ?? QUEM_LE_DOCUMENTO[String(x.tipo_sugerido)] ?? QUEM_LE_AREA[String(x.area)] ?? null
 }
@@ -40,7 +40,7 @@ export const setorDoDocumento = (d: DocumentoParaLer): SetorIntegrante | null =>
 export const nomeNaTrilha = (d: DocumentoParaLer & { nome_arquivo?: unknown }): string =>
   !d.tipo || d.tipo === 'outro' ? 'um documento ainda sem tipo' : String(d.nome_arquivo)
 
-export function perfilLe(p: Perfil, r: QuemLe | null): boolean {
+export function perfilLe(p: Perfil, r: LeitoresDoTipo | null): boolean {
   if (!r || p.papel === 'administrador') return true
   // A exceção da conta vence o papel e o vínculo, como em `autorizarPerfil`.
   const x = p.excecoes.find((e) => e.tela === `aba.${r.setor}`)
