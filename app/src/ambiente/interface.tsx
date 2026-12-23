@@ -40,7 +40,7 @@ export function Toasts() {
   }
   return (
     // Acima do campo de escrever da tela (--desvio-campo) e, no celular, do menu inferior; no celular, só o aviso mais novo.
-    <div className="pointer-events-none fixed right-4 bottom-[calc(var(--desvio-campo,0px)+1rem)] left-4 z-[60] flex flex-col items-end gap-2 max-md:bottom-[calc(var(--desvio-campo,0px)+5rem)] sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
+    <div className="pointer-events-none fixed right-4 bottom-[calc(var(--desvio-campo,0px)+1rem)] left-4 z-(--camada-aviso) flex flex-col items-end gap-2 max-md:bottom-[calc(var(--desvio-campo,0px)+5rem)] sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
       <AnimatePresence initial={false}>
         {(celular ? loja.estado.toasts.slice(-1) : loja.estado.toasts).map((t) => (
           <motion.div

@@ -9,7 +9,7 @@ export function TooltipContent({ className, sideOffset = 6, ...props }: Componen
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
         sideOffset={sideOffset}
-        className={cn('bg-foreground text-background z-50 rounded-md px-2.5 py-1.5 text-xs', className)}
+        className={cn('bg-foreground text-background z-(--camada-flutuante) rounded-md px-2.5 py-1.5 text-xs', className)}
         {...props}
       />
     </TooltipPrimitive.Portal>

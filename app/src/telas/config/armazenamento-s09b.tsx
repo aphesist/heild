@@ -63,8 +63,8 @@ export function JanelaAutorizacao({ tipo, workspace, liberadoPeloAdmin, onFechar
   return (
     <DialogPrimitive.Root open onOpenChange={(v) => !v && onFechar()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-black/40" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="bg-raised text-foreground shadow-cartao fixed top-1/2 left-1/2 z-[70] flex w-[min(92vw,26rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl p-5 outline-none">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-(--camada-confirmacao) bg-black/40" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="bg-raised text-foreground shadow-cartao fixed top-1/2 left-1/2 z-(--camada-confirmacao) flex w-[min(92vw,26rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl p-5 outline-none">
           <div className="text-muted-foreground flex items-center gap-2 text-xs">
             <LockKeyIcon className="size-3.5" /> janela de {p.empresa} (simulada)
             <DialogPrimitive.Close asChild>

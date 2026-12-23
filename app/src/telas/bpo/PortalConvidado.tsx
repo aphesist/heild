@@ -69,7 +69,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Portal do convidado de ${c.nome}`} className="bg-background text-foreground fixed inset-0 z-50 flex flex-col overflow-hidden" style={estilo}>
+    <div role="dialog" aria-modal="true" aria-label={`Portal do convidado de ${c.nome}`} className="bg-background text-foreground fixed inset-0 z-(--camada-gaveta) flex flex-col overflow-hidden" style={estilo}>
       <header className="border-border/70 flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 sm:px-6">
         <span className="bg-primary text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-md text-sm font-medium" aria-hidden>
           {siglaDe(c.nome)}

@@ -88,8 +88,8 @@ export function DialogoVersoes({ d, onFechar }: { d: Documento; onFechar: () => 
   return (
     <DialogPrimitive.Root open onOpenChange={(v) => !v && onFechar()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[65] bg-black/45" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-[65] flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-6">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-(--camada-acao-documento) bg-black/45" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-(--camada-acao-documento) flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-6">
           <header className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2.5">
             <DialogPrimitive.Title className="min-w-0 grow basis-40 truncate text-sm font-medium sm:text-base">Versões · {d.nome}</DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
@@ -238,8 +238,8 @@ export function DialogoComprovante({ d, onFechar }: { d: Documento; onFechar: ()
   return (
     <DialogPrimitive.Root open onOpenChange={(v) => !v && onFechar()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[65] bg-black/45" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-[65] flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-x-[12vw] sm:inset-y-6">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-(--camada-acao-documento) bg-black/45" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-(--camada-acao-documento) flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-x-[12vw] sm:inset-y-6">
           <header className="flex shrink-0 items-center gap-2 border-b px-4 py-2.5">
             <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-sm font-medium">Comprovante de entrega</DialogPrimitive.Title>
             <Button

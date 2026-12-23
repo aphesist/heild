@@ -129,6 +129,21 @@
   --largura-pagina: 72rem;
   /* Alvo de toque mínimo (PADRAO_DE_INTERFACE.md, 8). */
   --alvo-toque: 2.75rem;
+  /*
+   * Pilha de camadas, de baixo para cima (a única lista; use z-(--camada-*) no que cobre a página inteira):
+   * tela cheia < gaveta e diálogo < espera < documento aberto < ação sobre o documento < confirmação por cima de tudo
+   * < aviso (o "Desfazer" fica ao alcance com qualquer gaveta aberta) < faixa "ver como" < seletor, menu e dica,
+   * que são de quem os abriu e nunca ficam debaixo de um aviso.
+   */
+  --camada-tela-cheia: 45;
+  --camada-gaveta: 50;
+  --camada-espera: 55;
+  --camada-documento: 60;
+  --camada-acao-documento: 65;
+  --camada-confirmacao: 70;
+  --camada-aviso: 75;
+  --camada-faixa: 78;
+  --camada-flutuante: 80;
 }
 @media (min-width: 1800px) {
   :root {

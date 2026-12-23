@@ -12,7 +12,7 @@ export function PopoverContent({ className, align = 'start', sideOffset = 6, ...
       <PopoverPrimitive.Content
         align={align}
         sideOffset={sideOffset}
-        className={cn('bg-popover text-popover-foreground z-50 w-72 rounded-lg border p-2 shadow-md outline-none', className)}
+        className={cn('bg-popover text-popover-foreground z-(--camada-flutuante) w-72 rounded-lg border p-2 shadow-md outline-none', className)}
         {...props}
       />
     </PopoverPrimitive.Portal>

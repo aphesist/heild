@@ -182,8 +182,8 @@ export function VisualizadorDocumento({ d, onFechar, acoes }: { d: Documento; on
   return (
     <DialogPrimitive.Root open onOpenChange={(v) => !v && onFechar()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/45" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-[60] flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-6 lg:inset-x-[6vw]">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-(--camada-documento) bg-black/45" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-(--camada-documento) flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-6 lg:inset-x-[6vw]">
           <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2 sm:px-4">
             <SiglaMarca />
             <span className="hidden text-sm font-medium sm:block">{tema.nome_produto}</span>

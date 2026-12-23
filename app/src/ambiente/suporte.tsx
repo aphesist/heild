@@ -364,7 +364,7 @@ export function SuporteProvider({ children }: { children: ReactNode }) {
     <>
       {children}
       {pedidoTela === 'ativo' && (
-        <div role="status" className="bg-foreground text-background fixed top-3 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-3 rounded-full py-1.5 pr-1.5 pl-4 text-sm shadow-lg">
+        <div role="status" className="bg-foreground text-background fixed top-3 left-1/2 z-(--camada-faixa) flex -translate-x-1/2 items-center gap-3 rounded-full py-1.5 pr-1.5 pl-4 text-sm shadow-lg">
           <span className="bg-destructive size-2 animate-pulse rounded-full" />
           <MonitorIcon className="size-4" /> Mariana (suporte da plataforma) está vendo a sua tela · até {telaAte}
           <Button size="sm" variant="secondary" className="rounded-full" onClick={encerrarTela}>
