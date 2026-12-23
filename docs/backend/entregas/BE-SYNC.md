@@ -279,13 +279,15 @@ Quem pediu não decide: isso já vale para esse cartão.
 
 | Migração | HEILD-BACKEND | HEILD-PROD | Por quê |
 | --- | --- | --- | --- |
-| `20261115180000_s06b_lancamento_manual` | falta aplicar | é do `wireframe`: conferir com ele | veio com o merge |
-| `20261222090000_sync_cartao` | falta aplicar | **nunca** | no PROD a demonstração grava cartão já decidido direto no banco |
-| `20261222090001_sync_em_restauracao` | falta aplicar | não | só acrescenta a função que as migrações das trilhas usam |
-| `20261223090000_sync_restauracao` | falta aplicar | **nunca** | no PROD a tela restaura a demonstração como `authenticated`, e ela tira isso |
+| `20261115180000_s06b_lancamento_manual` | aplicada | é do `wireframe`: conferir com ele | veio com o merge |
+| `20261222090000_sync_cartao` | aplicada | **nunca** | no PROD a demonstração grava cartão já decidido direto no banco |
+| `20261222090001_sync_em_restauracao` | aplicada | não | só acrescenta a função que as migrações das trilhas usam |
+| `20261223090000_sync_restauracao` | aplicada | **nunca** | no PROD a tela restaura a demonstração como `authenticated`, e ela tira isso |
 | `20261223120000_sync_restaurar_sem_impasse` | falta aplicar | **nunca** | refaz a restauração da `20261223090000` |
 | `20261223130000_sync_cartao_e_fila` | falta aplicar | **nunca** | refaz o gatilho da `20261222090000` e o alvo da fila da `20261223090000` |
-| `20261222120000_e4b_agente`, `20261222170000_abertos_fontes` | faltam aplicar | não | são do agente local e das fontes públicas, que só o servidor usa |
+| `20261222120000_e4b_agente`, `20261222170000_abertos_fontes` | aplicadas | não | são do agente local e das fontes públicas, que só o servidor usa |
+
+As aplicadas entraram pela coordenação, com a autorização do dono, a partir do `backend` em d7025fc4.
 
 Nada se aplica na nuvem sem a autorização do dono. A `20261222090000` foi editada no lugar durante este PR: ela nunca entrou no `backend`, e só bancos locais descartáveis, recriados a cada rodada, tiveram a versão antiga. Depois do merge, mudança nela é migração nova.
 
@@ -489,13 +491,44 @@ O CNPJ ou CPF do cliente decide se a guia capturada aparece sozinha ao cliente. 
 
 O passo `externo` ganhou `esperar_ate`, opcional: até quando insistir. Com ele, o erro de código `INDISPONIVEL` (nada saiu) devolve o passo em 5, 15 e 60 minutos, depois de hora em hora, e a última volta é 5 minutos antes do prazo. A execução espera em `aguardando_externo`, sem ocupar vaga, e guarda em `erro` quando volta (`volta_em`). Passado o prazo, repete pela fila como hoje e falha, com aviso. Procedimento que não informa o prazo não muda. **A BE-E4A precisa informar o prazo do ato em `esperar_ate`.**
 
+### Restauração com o banco longe (achado da fumaça na nuvem)
+
+A restauração fazia uma ida ao banco por tabela e passava do tempo do pedido. Agora a semente vai numa ida só, e a leitura inteira manda as tabelas em fila. Medido com 150 ms de ida e volta:
+
+| Operação | Antes | Depois |
+| --- | --- | --- |
+| Restaurar, primeira vez na conexão | 61,5 s, 399 idas | 5,6 s, 34 idas |
+| Restaurar, conexão já usada | 36,1 s | 2,5 s |
+| Leitura inteira | 13,2 s | 1,7 s |
+
+**Leituras durante a restauração.** O registro de leituras (`evento_leitura`) pode perder linhas enquanto a demonstração se restaura, porque o escritório some por um instante. O log mostra `evento_leitura_escritorio_id_fkey`. Só acontece na demonstração, onde o registro é apagado de qualquer jeito. Fora dela ninguém restaura.
+
+### Pedido cortado com a gravação andando
+
+O servidor corta a conexão em `HEILD_TEMPO_PEDIDO_MS` (15 s), mas a transação seguia: a pessoa lia um erro e o dado mudava depois. Agora a transação desiste antes do corte. Volta tudo, e a resposta é 503 com "nada foi gravado: tente de novo". A mesma chave de idempotência serve para repetir.
+
+- **Limite:** o tempo do pedido, menos o teto de uma consulta (5 s) e 1 s de folga. Com os padrões, 9 s.
+- **Cobre** tudo o que passa por `noEscritorio`: ferramentas, operações, decisão de cartão, sincronização, restauração e Timesheet.
+- **Não cobre** o que abre transação por fora: criação de conta (`auth/contas.ts`), três transações curtas em `timesheet.ts` e o que usa `comEscritorio` nos pacotes. Esses ficam só com o teto por consulta. O fluxo de avisos (SSE) não tem corte.
+
+As duas operações longas do Timesheet, medidas com 60 dias cheios de uma pessoa:
+
+- **Reconstruir uma pessoa em 62 dias:** 1,7 s. A do escritório inteiro só marca os dias, e o relógio deriva.
+- **Fechar o mês:** cerca de 0,1 s por dia pendente. O pedido aceita até 200 dias, o que daria perto de 19 s, acima do corte. Agora responde 503 sem gravar, e dá certo depois que o relógio esvazia a fila. **Proposta para a BE-E7A:** baixar `FILA_NO_PEDIDO` para 60.
+
+### O que chega durante uma leitura inteira (achado no `s05`)
+
+A leitura inteira trocava a tela pela foto de quando foi pedida. Um grupo criado nesse meio sumia por um instante, e a conversa aberta fechava. Agora fica na tela o que ainda está na fila e o que o servidor confirmou depois da foto. Avisos que chegam durante a releitura também não pedem outra.
+
+No mesmo teste apareceu outro defeito. Quando a leitura cruzava com a desativação da conta, a pessoa saía sem ler o motivo, e as leituras seguintes eram recusadas até recarregar a página. Corrigido em `api.ts`. Os dois casos estão em `identidade-da-sessao.cjs`.
+
 ### Marca de demonstração na nuvem
 
 `aplicar-projeto --aplicar` sem `--demonstracao` agora desfaz a marca. **O HEILD-BACKEND precisa da opção em toda aplicação,** senão deixa de restaurar e de semear.
 
 ### Migrações desta leva
 
-`20261223120000` e `20261223130000`. Nenhuma foi aplicada na nuvem, e nenhuma vai ao HEILD-PROD (tabela da seção 6).
+`20261223120000_sync` e `20261223130000_sync`. Nenhuma foi aplicada na nuvem, e nenhuma vai ao HEILD-PROD (tabela da seção 6).
 
 ## 8. Desvios e propostas (para a coordenação)
 
@@ -510,6 +543,7 @@ O passo `externo` ganhou `esperar_ate`, opcional: até quando insistir. Com ele,
 8. **Simulação na demonstração com a porta aberta** continua gravando. Sem ela, 14 checagens dos roteiros do BPO e do app do cliente se perdem. Nada sai sem ação da pessoa.
 9. **Recusar sem alçada** só quando ninguém da lista a tem. A regra larga deixaria um Gestor rebaixado derrubar o cartão que o Administrador ainda pode aprovar.
 10. **Espera longa só com prazo informado.** Um padrão de horas escolhido por mim mudaria procedimentos que já existem.
+11. **Prazo do pedido.** A operação que passa do limite é desfeita, em vez de seguir em segundo plano. Quem precisar de mais tempo marca o trabalho e deixa ao relógio, como a reconstrução do escritório inteiro.
 
 ### Resultado dos testes
 
@@ -570,6 +604,8 @@ Por script, modo `api` (local igual, menos onde indicado): fumaça 26, s01 38, s
   - `servidor/src/executor/sincronizar.ts`, `app.ts`, `fluxo.ts` e `auth/cache-perfil.ts`: `acesso`, `simulacao` e a virada do dia.
   - `servidor/src/executor/executor.ts` e `aprovacao.ts`: o último Administrador, a conversa que não é texto e quem recusa.
   - `servidor/src/banco/aplicar-projeto.ts`: a marca de demonstração.
+  - `servidor/src/banco/semear.ts` e `executor/sincronizar.ts`: a semente numa ida só e as tabelas em fila.
+  - `servidor/src/banco/pg.ts`, `app.ts`, `executor/executor.ts` e `servidor/test/prazo-do-pedido.test.ts` (novo): a transação que desiste antes do corte do pedido.
   - `servidor/src/executor/linhas.ts` e `servidor/test/cadastro-do-integrante.test.ts` (novo): o CNPJ mudado por integrante.
   - `pacotes/processos` (da B2): `motor/motor.ts` (prazo do vínculo e a espera do órgão), `motor/definicao.ts` (`esperar_ate`), e casos em `testes/ecd.test.ts`, `competencia.test.ts` e `ambiente.ts`.
   - `pacotes/dominio/src/index.ts`: exporta a frase do último Administrador.
