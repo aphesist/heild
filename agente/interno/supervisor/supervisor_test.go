@@ -131,19 +131,35 @@ func TestAgenteTravadoEEncerradoERevertido(t *testing.T) {
 	}
 }
 
-// Cair a cada seis minutos não zera a conta.
+// Cair de tempos em tempos não zera a conta: cada leitura do relógio anda seis minutos, e a
+// versão fica de pé mais de cinco entre uma queda e outra.
 func TestQuedaEspacadaTambemReverte(t *testing.T) {
-	var quedas []time.Time
-	agora := time.Now()
-	for range quedasParaReverter {
-		agora = agora.Add(6 * time.Minute)
-		quedas = contarQueda(quedas, agora)
+	publica, privada, _ := ed25519.GenerateKey(rand.Reader)
+	antes := versao.ChaveAtualizacao
+	versao.ChaveAtualizacao = base64.RawURLEncoding.EncodeToString(publica)
+	defer func() { versao.ChaveAtualizacao = antes }()
+	dados := t.TempDir()
+	proprio := filepath.Join(dados, "instalado")
+	if err := os.WriteFile(proprio, []byte(deP), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if len(quedas) < quedasParaReverter {
-		t.Fatal(len(quedas))
+	publicar(t, dados, "9.0.0", "#!/bin/sh\nexit 3\n", privada)
+	if err := atualizacao.Marcar(dados, "pendente", ""); err != nil {
+		t.Fatal(err)
 	}
-	if q := contarQueda(quedas, agora.Add(2*janelaDeQuedas)); len(q) != 1 {
-		t.Fatal("queda antiga continuou contando", len(q))
+	if err := atualizacao.Marcar(dados, "atual", "9.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	relogio := time.Now()
+	s := &Supervisor{Dados: dados, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Proprio: proprio, Espera: time.Millisecond,
+		Relogio: func() time.Time { relogio = relogio.Add(6 * time.Minute); return relogio }}
+	ctx, parar := context.WithTimeout(context.Background(), 2*time.Second)
+	defer parar()
+	if err := s.Rodar(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if atualizacao.Ler(dados, "atual") != "" || atualizacao.Aceitavel(dados, "9.0.0", time.Now()) {
+		t.Fatal("a versão que cai de tempos em tempos continuou", atualizacao.Ler(dados, "atual"))
 	}
 }
 

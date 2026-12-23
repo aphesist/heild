@@ -27,7 +27,9 @@ const ajuda = `heild-assinar, publicação assinada do agente
 
   chave --saida ARQUIVO
       cria o par de chaves (uma vez, pelo dono); imprime a chave pública, que vai no build
-  manifesto --chave ARQUIVO --versao 1.2.3 --canal estavel|piloto --pasta SAIDA plataforma=programa...
+  rotacao --chave ANTIGA --nova PUBLICA --saida ELO.json
+      declara, com a chave antiga, a chave pública seguinte (depois: manifesto --cadeia)
+  manifesto --chave ARQUIVO [--cadeia ELO.json,...] --versao 1.2.3 --canal estavel|piloto --pasta SAIDA plataforma=programa...
       copia os programas, escreve manifesto.json e assina (plataforma: linux-amd64, windows-arm64...)
 `
 
@@ -51,14 +53,22 @@ func executar(args []string, w io.Writer) error {
 	versao := fs.String("versao", "", "versão publicada")
 	canal := fs.String("canal", "piloto", "estavel ou piloto")
 	pasta := fs.String("pasta", "", "pasta de publicação do canal")
+	nova := fs.String("nova", "", "chave pública seguinte")
+	cadeia := fs.String("cadeia", "", "declarações de troca de chave, da mais antiga para a mais nova")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
 	switch args[0] {
 	case "chave":
 		return novaChave(w, *saida)
+	case "rotacao":
+		return rotacao(w, *chave, *nova, *saida)
 	case "manifesto":
-		return manifesto(w, *chave, *versao, *canal, *pasta, fs.Args())
+		var elos []string
+		if *cadeia != "" {
+			elos = strings.Split(*cadeia, ",")
+		}
+		return manifesto(w, *chave, *versao, *canal, *pasta, fs.Args(), elos...)
 	}
 	return fmt.Errorf("comando desconhecido: %s", args[0])
 }
@@ -98,22 +108,64 @@ func versoesDoPrograma(b []byte) []string {
 	return slices.Compact(v)
 }
 
-func manifesto(w io.Writer, arquivoChave, versao, canal, pasta string, programas []string) error {
-	if arquivoChave == "" || versao == "" || pasta == "" || len(programas) == 0 || (canal != "estavel" && canal != "piloto") {
-		return errors.New("informe --chave, --versao, --canal, --pasta e ao menos um plataforma=programa")
-	}
-	bruto, err := os.ReadFile(arquivoChave)
+func lerChave(arquivo string) (ed25519.PrivateKey, error) {
+	bruto, err := os.ReadFile(arquivo)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	semente, err := b64.DecodeString(strings.TrimSpace(string(bruto)))
 	if err != nil || len(semente) != ed25519.SeedSize {
-		return errors.New("arquivo de chave inválido")
+		return nil, errors.New("arquivo de chave inválido")
+	}
+	return ed25519.NewKeyFromSeed(semente), nil
+}
+
+func rotacao(w io.Writer, arquivoChave, nova, saida string) error {
+	if arquivoChave == "" || saida == "" {
+		return errors.New("informe --chave (a antiga), --nova (a pública seguinte) e --saida")
+	}
+	if b, err := b64.DecodeString(nova); err != nil || len(b) != ed25519.PublicKeySize {
+		return errors.New("--nova não é uma chave pública do heild-assinar")
+	}
+	privada, err := lerChave(arquivoChave)
+	if err != nil {
+		return err
+	}
+	b, err := json.Marshal(atualizacao.Elo{Chave: nova, Assinatura: b64.EncodeToString(ed25519.Sign(privada, atualizacao.TextoDoElo(nova)))})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(saida, b, 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "Declaração gravada em %s: publique com --cadeia, assinando com a chave nova\n", saida)
+	return nil
+}
+
+func manifesto(w io.Writer, arquivoChave, versao, canal, pasta string, programas []string, cadeia ...string) error {
+	if arquivoChave == "" || versao == "" || pasta == "" || len(programas) == 0 || (canal != "estavel" && canal != "piloto") {
+		return errors.New("informe --chave, --versao, --canal, --pasta e ao menos um plataforma=programa")
+	}
+	privada, err := lerChave(arquivoChave)
+	if err != nil {
+		return err
+	}
+	var elos []atualizacao.Elo
+	for _, arquivo := range cadeia {
+		b, err := os.ReadFile(arquivo)
+		if err != nil {
+			return err
+		}
+		var e atualizacao.Elo
+		if err := json.Unmarshal(b, &e); err != nil {
+			return fmt.Errorf("%s não é uma declaração de chave: %w", arquivo, err)
+		}
+		elos = append(elos, e)
 	}
 	if err := os.MkdirAll(pasta, 0o755); err != nil {
 		return err
 	}
-	m := atualizacao.Manifesto{Versao: versao, Canal: canal, PublicadoEm: time.Now().UTC().Format(time.RFC3339), Binarios: map[string]atualizacao.Binario{}}
+	m := atualizacao.Manifesto{Cadeia: elos, Versao: versao, Canal: canal, PublicadoEm: time.Now().UTC().Format(time.RFC3339), Binarios: map[string]atualizacao.Binario{}}
 	for _, p := range programas {
 		plataforma, caminho, ok := strings.Cut(p, "=")
 		if !ok {
@@ -142,9 +194,14 @@ func manifesto(w io.Writer, arquivoChave, versao, canal, pasta string, programas
 	if err != nil {
 		return err
 	}
-	assinatura := b64.EncodeToString(ed25519.Sign(ed25519.NewKeyFromSeed(semente), corpo))
-	if _, err := atualizacao.Verificar(corpo, assinatura, b64.EncodeToString(ed25519.NewKeyFromSeed(semente).Public().(ed25519.PublicKey))); err != nil {
+	assinatura := b64.EncodeToString(ed25519.Sign(privada, corpo))
+	// Confere como um agente antigo conferiria: partindo da primeira chave da cadeia.
+	raiz := b64.EncodeToString(privada.Public().(ed25519.PublicKey))
+	if _, err := atualizacao.Verificar(corpo, assinatura, raiz); err != nil {
 		return err
+	}
+	if len(elos) > 0 && elos[len(elos)-1].Chave != raiz {
+		return errors.New("a última declaração de --cadeia não é da chave que está assinando")
 	}
 	if err := os.WriteFile(filepath.Join(pasta, "manifesto.json"), corpo, 0o644); err != nil {
 		return err
