@@ -136,7 +136,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
           const pend = estado.pendentes[`parecer:${x.id}`]
           return (
             <li key={x.id} className="flex flex-col gap-1.5 py-2 first:pt-0">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                 <span className="min-w-0 grow basis-40">
                   <span className="block text-sm">{x.pergunta}</span>
                   <span className="text-muted-foreground block text-xs">
@@ -144,8 +144,10 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
                     {x.risco ? ' · risco: segunda opinião' : ''}
                   </span>
                 </span>
-                <Rotulo tom={x.escopo === 'fora' ? 'atencao' : 'neutro'}>{x.escopo === 'fora' ? (x.avulso ? 'fora · avulso a propor' : 'fora do escopo') : 'no escopo'}</Rotulo>
-                <Rotulo tom={statusTom[x.status]}>{gerando === x.id ? 'rascunhando…' : x.status}</Rotulo>
+                <span className="flex max-w-full basis-full flex-wrap gap-1.5 sm:basis-auto">
+                  <Rotulo tom={x.escopo === 'fora' ? 'atencao' : 'neutro'}>{x.escopo === 'fora' ? (x.avulso ? 'fora · avulso a propor' : 'fora do escopo') : 'no escopo'}</Rotulo>
+                  <Rotulo tom={statusTom[x.status]}>{gerando === x.id ? 'rascunhando…' : x.status}</Rotulo>
+                </span>
               </div>
               {abst[x.id] && (
                 <p className="bg-sunken flex items-start gap-2 rounded-sm px-3 py-2 text-xs">
