@@ -5,7 +5,7 @@ import { colunasDe } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import type { Resultado } from './executor.ts'
 import { traduzir } from './executor.ts'
-import { escopoDaSessao } from './sincronizar.ts'
+import { escopoDaSessao, semCustoDaMaquina } from './sincronizar.ts'
 
 /**
  * Leitura das ferramentas tipadas: lista com cursor (nunca offset), filtrada linha a
@@ -53,7 +53,10 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       const escopo = await escopoDaSessao(tx, sessao)
       const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && podeLerLinha(escopo, f.tabela, l)
       const visao = entrada.visao === 'tela' ? 'tela' : 'compacta'
-      const mostrar = (l: Registro & Record<string, unknown>) => (visao === 'tela' ? l : f.compacta(l))
+      const mostrar = (l: Registro & Record<string, unknown>) => {
+        const v = escopo.custoSoAdmin && f.tabela === 'sessao_trabalho' ? semCustoDaMaquina({ ...l }) : l
+        return visao === 'tela' ? v : f.compacta(v as typeof l)
+      }
 
       if (f.unica) {
         const id = f.unica(entrada as never)

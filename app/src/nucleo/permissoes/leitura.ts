@@ -88,7 +88,7 @@ const CADASTRO_DA_EQUIPE = new Set<NomeTabela>(['usuario', 'vinculo_setor', 'exc
 const CUSTO_DO_ESCRITORIO = new Set<NomeTabela>(['custo_hora', 'fechamento_timesheet'])
 const TIMESHEET_DA_PESSOA = new Set<NomeTabela>(['sessao_trabalho', 'item_confirmacao', 'pulso_portal', 'ausencia'])
 /** Os eventos sobre o tempo de alguém (os do mês e da configuração são do escritório). */
-const EVENTO_DA_PESSOA = /^(ausencia\.|extensao\.(vincular|revogar|captura)|timesheet\.(confirmar|confirmar_lote|contestar|decidir_contestacao|lancar|lancamento\.|cronometro\.|revisar_anomalia|atribuir_artefato|registrar|descartar|marcar))/
+const EVENTO_DA_PESSOA = /^(ausencia\.|extensao\.(?!portal)|timesheet\.(confirmar|confirmar_lote|contestar|decidir_contestacao|lancar|lancamento\.|cronometro\.|revisar_anomalia|atribuir_artefato|registrar|descartar|marcar))/
 const gereOuAdministra = (p: Perfil) => p.papel === 'administrador' || p.papel === 'gestor'
 
 /**

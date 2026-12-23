@@ -83,7 +83,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
         sessao_id: Id,
         aceita: z.boolean(),
         motivo_recusa: Texto(500).optional(),
-        ajuste: z.object({ cliente_id: Id.nullable().optional(), atividade_id: Atividade.nullable().optional(), inicio: Instante.optional(), fim: Instante.optional() }).strict().optional(),
+        ajuste: z.object({ cliente_id: Id.nullable().optional(), atividade_id: Atividade.nullable().optional(), inicio: Instante.optional(), fim: Instante.optional() }).strict().refine((a) => Object.values(a).some((v) => v !== undefined), 'Diga o que muda.').optional(),
       })
       .strict(),
   ),

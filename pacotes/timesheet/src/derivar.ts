@@ -200,6 +200,7 @@ export async function derivarPessoa(tx: Tx, usuarioId: string, de: string, ate: 
   }
 
   const r = await reconciliar(tx, e, usuarioId, de, ate, derivado.trechos.filter((t) => noPeriodo(t.inicio)), noPeriodo, agora)
+  await marcarDiasLongos(tx, e, usuarioId, dias.filter(aberto), teto * 3600)
   const itens = await itensDeConfirmacao(tx, e, usuarioId, dias.filter(aberto), derivado, noPeriodo, agora)
   await agregarPortais(tx, e, usuarioId, dias.filter(aberto))
   return { ...r, relidas: pontos.length, ...itens }
@@ -275,6 +276,23 @@ async function reconciliar(tx: Tx, e: Escritorio_, usuarioId: string, de: string
     r.substituidas = sobras.length
   }
   return r
+}
+
+/**
+ * O teto é do dia inteiro: o medido que chega depois de um lançamento soma com ele. Passando, a
+ * última sessão medida fica marcada para outra pessoa conferir (uma vez por dia).
+ */
+async function marcarDiasLongos(tx: Tx, e: Escritorio_, usuarioId: string, dias: string[], tetoSeg: number) {
+  for (const dia of dias) {
+    const de = new Date(instante(dia, '00:00', e.fuso)).toISOString()
+    const ate = new Date(instante(somarDias(dia, 1), '00:00', e.fuso)).toISOString()
+    const doDia = tx`usuario_dono_id = ${usuarioId} and ator_tipo = 'pessoa' and substituida_por is null and confianca <> 'estimada' and inicio >= ${de} and inicio < ${ate}`
+    await tx`
+      update sessao_trabalho set anomalia = ${tx.json({ tipo: 'dia_longo', texto: 'o dia passa do teto de horas: outra pessoa confere' })}
+      where id = (select id from sessao_trabalho where ${doDia} and derivacao = 'eventos' and confianca = 'automatica' and anomalia is null order by inicio desc limit 1)
+        and (select coalesce(sum(extract(epoch from fim - inicio)), 0) from sessao_trabalho where ${doDia}) > ${tetoSeg}
+        and not exists (select 1 from sessao_trabalho where ${doDia} and anomalia ->> 'tipo' = 'dia_longo')`
+  }
 }
 
 interface ItemNovo {
@@ -484,8 +502,13 @@ export async function derivarIntegrante(tx: Tx, integranteId: string, de: string
 export async function derivarPendentes(comEscritorio: ComEscritorio, escritorioId: string, agora?: number, limite = 500): Promise<ResultadoDerivacao> {
   let total = vazio()
   const quem = await comEscritorio(escritorioId, (tx) => tx`select usuario_id from derivacao_pendente group by usuario_id order by min(marcado_em) limit ${limite}`)
+  // Cada pessoa na sua transação: a que falha deixa a marca e não segura as outras.
+  let falha: unknown = null
   for (const { usuario_id } of quem) {
     const r = await comEscritorio(escritorioId, async (tx) => {
+      // A trava da pessoa antes de tirar as marcas, na mesma ordem de quem escreve (que trava a
+      // pessoa e só depois marca o dia): na ordem oposta, os dois esperariam um pelo outro.
+      if (!String(usuario_id).startsWith('integrante:')) await travarPessoa(tx, String(usuario_id))
       const marcas = await tx`
         delete from derivacao_pendente where (usuario_id, dia) in (
           select usuario_id, dia from derivacao_pendente where usuario_id = ${usuario_id} for update skip locked)
@@ -500,8 +523,12 @@ export async function derivarPendentes(comEscritorio: ComEscritorio, escritorioI
       let r = vazio()
       for (const dia of comAVespera(dias)) r = somarResultados(r, await derivarPessoa(tx, u, dia, dia, quando))
       return r
+    }).catch((erro: unknown) => {
+      falha ??= erro
+      return vazio()
     })
     total = somarResultados(total, r)
   }
+  if (falha) throw falha
   return total
 }

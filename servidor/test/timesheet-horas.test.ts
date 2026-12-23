@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, chave, entrar, ferramenta } from './ajuda.ts'
+import { derivarPendentes } from '@heild/timesheet'
+import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
 import { derivar, sinais } from './timesheet-ajuda.ts'
 
 /**
@@ -14,12 +16,14 @@ let adm: string // u1
 let gestorContabil: string // u2
 let marina: string // u8, BPO: os casos daqui são dela (nenhum outro arquivo grava tempo dela)
 let ana: string // u3
+let rafael: string // u7
 
 beforeAll(async () => {
   adm = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
   gestorContabil = await entrar(app, { escritorio_id: ESC, usuario_id: 'u2' })
   marina = await entrar(app, { escritorio_id: ESC, usuario_id: 'u8' })
   ana = await entrar(app, { escritorio_id: ESC, usuario_id: 'u3' })
+  rafael = await entrar(app, { escritorio_id: ESC, usuario_id: 'u7' })
 })
 afterAll(() => app.close())
 
@@ -148,10 +152,17 @@ describe('a derivação não passa por cima do que já vale', () => {
     expect(r).toMatchObject({ novas: 0, ajustadas: 0, substituidas: 0 })
     expect(await vivas(11)).toEqual(antes)
 
-    // E mexer numa sessão antiga não agenda o dia dela.
+    // E mexer numa sessão antiga, pelo papel da API (o do gatilho), não agenda o dia dela; numa recente, agenda.
     await sessao('ss-h-antiga', { confianca: 'automatica', derivacao: 'eventos', inicio: h(100, '01:00'), fim: h(100, '02:00') })
-    await banco()`update sessao_trabalho set rotulo = 'mexida' where escritorio_id = ${ESC} and id = 'ss-h-antiga'`
-    expect(await banco()`select 1 from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u8' and dia = ${dia(100)}`).toHaveLength(0)
+    await sessao('ss-h-recente', { confianca: 'automatica', derivacao: 'eventos', inicio: h(20, '01:00'), fim: h(20, '02:00') })
+    await banco()`delete from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u8'`
+    await noEscritorio(sqlApi(), { sub: 'u8', escritorio_id: ESC }, async (tx) => {
+      // O mês da antiga está fechado na semente: aqui só interessa o gatilho da fila.
+      await tx`select set_config('heild.restaurando', 'sim', true)`
+      await tx`update sessao_trabalho set substituida_por = 'descartada' where id in ('ss-h-antiga', 'ss-h-recente')`
+    })
+    const marcados = await banco()`select to_char(dia, 'YYYY-MM-DD') as dia from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u8' order by 1`
+    expect(marcados.map((m) => m.dia)).toEqual([dia(20)])
   })
 
   it('depois de um identificador alheio, a página sem identificador do mesmo portal continua alheia', async () => {
@@ -267,6 +278,27 @@ describe('cada um recebe só o que pode', () => {
     const doColega = await ferramenta(app, ana, 'evento.listar', q)
     ok(doColega)
     expect((doColega.corpo.dados.linhas as { ator_id: string }[]).filter((e) => e.ator_id !== 'u3')).toEqual([])
+
+    // Nem a ciência, a revogação ou uma pausa recusada.
+    const bruno = await entrar(app, { escritorio_id: ESC, usuario_id: 'u4' })
+    // Sem vínculo, a pausa é recusada (e a recusa vira evento).
+    await banco()`update vinculo_extensao set usuario_id = 'ninguem' where escritorio_id = ${ESC} and usuario_id = 'u4'`
+    try {
+      expect((await ferramenta(app, bruno, 'extensao.pausar', { ate: '30min' })).status).toBe(422)
+    } finally {
+      await banco()`update vinculo_extensao set usuario_id = 'u4' where escritorio_id = ${ESC} and usuario_id = 'ninguem'`
+    }
+    await ferramenta(app, marina, 'extensao.captura.consentir', { termo_versao: '1', aceita: false })
+    ok(await ferramenta(app, marina, 'extensao.revogar', {}))
+    for (const nome of ['extensao.pausar', 'extensao.captura.consentir', 'extensao.revogar']) {
+      const outra = { ...q, ferramenta: nome }
+      const todos = await ferramenta(app, adm, 'evento.listar', outra)
+      ok(todos)
+      expect((todos.corpo.dados.linhas as { ator_id: string }[]).some((e) => e.ator_id === 'u4' || e.ator_id === 'u8'), nome).toBe(true)
+      const vistos = await ferramenta(app, ana, 'evento.listar', outra)
+      ok(vistos)
+      expect((vistos.corpo.dados.linhas as { ator_id: string }[]).filter((e) => e.ator_id !== 'u3'), nome).toEqual([])
+    }
   })
 
   it('o contexto que vai à extensão não leva CPF', async () => {
@@ -290,11 +322,188 @@ describe('cada um recebe só o que pode', () => {
 
   it('endereço de banco, e-mail, mensageiro ou curinga solto não vira portal', async () => {
     const [portal] = await banco()`select id from portal_extensao where escritorio_id = ${ESC} limit 1`
-    for (const dominio of ['*.com.br', 'com.br', 'mail.google.com', 'web.whatsapp.com', 'https://exemplo.com.br/entrar']) {
+    const bancosEArquivos = ['www.caixa.gov.br', 'itaubba.com.br', 'sicoob.coop.br', 'banco.b.br', 'box.com', 'wetransfer.com', 'mail.zoho.com', 'xn--ita-yla.com.br', 'itau.com.br']
+    for (const dominio of ['*.com.br', 'com.br', 'mail.google.com', 'web.whatsapp.com', 'https://exemplo.com.br/entrar', ...bancosEArquivos]) {
       const pedido = await ferramenta(app, marina, 'extensao.portal.pedir', { portal: 'Portal de teste', dominio, motivo: 'teste' })
       expect(pedido.status, `${dominio}: ${JSON.stringify(pedido.corpo)}`).toBe(400)
       expect((await ferramenta(app, adm, 'extensao.portal.configurar', { portal_id: portal.id, dominio })).status, dominio).toBe(400)
     }
     ok(await ferramenta(app, marina, 'extensao.portal.pedir', { portal: 'Portal de teste', dominio: 'portal.prefeituradeteste.sp.gov.br', motivo: 'teste' }))
+  })
+})
+
+/** Contesta, e o Administrador recusa: daí em diante só o Gestor muda. */
+async function recusada(id: string, atras: number, motivo: 'tempo' | 'nao_era_trabalho', correcao_dados?: Record<string, string>) {
+  await medida(id, h(atras, '01:00'), h(atras, '03:00'))
+  ok(await ferramenta(app, marina, 'timesheet.contestar', { sessao_id: id, motivo, correcao: 'não foi assim', ...(correcao_dados ? { correcao_dados } : {}) }))
+  ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: id, aceita: false, motivo_recusa: 'os sinais mostram' }))
+}
+const decidida = async (atras: number) =>
+  (await banco()`select id, cliente_id, confianca from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and substituida_por is null and inicio >= ${h(atras, '00:00')} and inicio < ${h(atras, '07:00')}`) as unknown as { id: string; cliente_id: string; confianca: string }[]
+
+describe('o ajuste do Gestor depois da recusa', () => {
+  it('parte da sessão como está: o pedido recusado não volta junto', async () => {
+    await recusada('ss-h-ajuste', 21, 'tempo', { inicio: h(21, '00:00'), fim: h(21, '05:00') })
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-ajuste', aceita: true, ajuste: { cliente_id: 'c5' } }))
+    expect((await vivas(21)).map((s) => [s.inicio, s.minutos])).toEqual([[iso(h(21, '01:00')), 120]])
+    const [nova] = await decidida(21)
+    expect(nova.cliente_id).toBe('c5')
+
+    // O que nasceu do ajuste segue só do Gestor.
+    const partes = [parte(h(21, '01:00'), h(21, '05:00'))]
+    await recusa(marina, 'timesheet.confirmar', { sessao_id: nova.id, partes }, 'só o Gestor')
+    await recusa(marina, 'timesheet.lancar', { cliente_id: 'c3', inicio: h(21, '01:00'), fim: h(21, '04:00'), sobreposicao: 'substituir' }, 'só o Gestor')
+    await recusa(marina, 'timesheet.contestar', { sessao_id: nova.id, motivo: 'tempo', correcao: 'de novo' }, 'só o Gestor')
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: nova.id, aceita: true, ajuste: { fim: h(21, '02:00') } }))
+    expect(await contando(21)).toBe(60)
+  })
+
+  it('com "não era trabalho" recusado, ajustar o cliente não apaga as horas', async () => {
+    await recusada('ss-h-era-trabalho', 22, 'nao_era_trabalho')
+    expect((await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-era-trabalho', aceita: true, ajuste: {} })).status).toBe(400)
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-era-trabalho', aceita: true, ajuste: { cliente_id: 'c5' } }))
+    expect(await contando(22)).toBe(120)
+  })
+
+  it('o item de uma sessão recusada não a troca', async () => {
+    await recusada('ss-h-com-item', 23, 'tempo')
+    await banco()`insert into item_confirmacao (escritorio_id, id, usuario_id, setor_id, dia, inicio, fim, tipo, texto, pista, situacao, expira_em, sugestao, sessao_ref_id)
+      values (${ESC}, 'ic-h-recusada', 'u8', 'fiscal', ${dia(23)}, ${h(23, '01:00')}, ${h(23, '03:00')}, 'sessao_longa', 'teste', 'teste', 'pendente', now() + interval '7 days', ${banco().json({ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'x', minutos: 360 })}, 'ss-h-com-item')`
+    await recusa(marina, 'timesheet.confirmar', { item_id: 'ic-h-recusada' }, 'só o Gestor')
+    expect(await contando(23)).toBe(120)
+  })
+
+  it('o descarte contestado e recusado ainda pode ser revisto', async () => {
+    await sessao('ss-h-descarte', { confianca: 'automatica', derivacao: 'eventos', setor_id: 'contabil', anomalia: banco().json({ tipo: 'sessao_longa', texto: 'longa' }), inicio: h(24, '01:00'), fim: h(24, '02:00') })
+    ok(await ferramenta(app, gestorContabil, 'timesheet.revisar_anomalia', { sessao_id: 'ss-h-descarte', revisao: 'descartada', motivo: 'ficou aberta' }))
+    ok(await ferramenta(app, marina, 'timesheet.contestar', { sessao_id: 'ss-h-descarte', motivo: 'tempo', correcao: 'trabalhei' }))
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-descarte', aceita: false, motivo_recusa: 'não' }))
+    ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-descarte', aceita: true }))
+    expect(await contando(24)).toBe(60)
+    expect((await linha('ss-h-descarte')).substituida_por).toBeNull()
+  })
+})
+
+describe('o que o "manter" cortou volta quando quem cortou sai', () => {
+  /** Medida 1h–4h e, por cima, um lançamento 2h–5h com "manter": 4 h no relógio. */
+  const cortada = async (atras: number) => {
+    await medida(`ss-h-corte-${atras}`, h(atras, '01:00'), h(atras, '04:00'))
+    const r = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c5', inicio: h(atras, '02:00'), fim: h(atras, '05:00'), sobreposicao: 'manter' })
+    ok(r)
+    expect(await contando(atras)).toBe(240)
+    return r.corpo.linhas.sessao_trabalho.find((s: { origem: string }) => s.origem === 'manual').id as string
+  }
+
+  it('movido para outro dia: o dia antigo fica com as 3 h e os dois são revistos', async () => {
+    const id = await cortada(25)
+    await banco()`delete from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u8'`
+    ok(await ferramenta(app, marina, 'timesheet.lancamento.editar', { sessao_id: id, inicio: h(27, '02:00'), fim: h(27, '05:00') }))
+    expect([await contando(25), await contando(27)]).toEqual([180, 180])
+    const marcados = await banco()`select to_char(dia, 'YYYY-MM-DD') as dia from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u8' order by 1`
+    expect(marcados.map((m) => m.dia)).toEqual([dia(27), dia(25)])
+  })
+
+  it('descartado: volta na hora, sem derivar; o trecho que a pessoa descarta depois não volta', async () => {
+    const id = await cortada(28)
+    ok(await ferramenta(app, marina, 'timesheet.descartar', { sessao_id: id }))
+    expect((await vivas(28)).reduce((t, s) => t + s.minutos, 0)).toBe(180)
+    const [primeiro] = (await banco()`select id, inicio, fim from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and substituida_por is null and inicio = ${h(28, '02:00')}`) as unknown as { id: string }[]
+    ok(await ferramenta(app, marina, 'timesheet.descartar', { sessao_id: primeiro.id }))
+    expect(await contando(28)).toBe(60)
+  })
+
+  it('trocado por outro e o outro descartado: o trecho volta do mesmo jeito', async () => {
+    await cortada(29)
+    const r = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c3', inicio: h(29, '02:00'), fim: h(29, '05:00'), sobreposicao: 'substituir' })
+    ok(r)
+    expect(await contando(29)).toBe(240)
+    ok(await ferramenta(app, marina, 'timesheet.descartar', { sessao_id: r.corpo.linhas.sessao_trabalho.find((s: { origem: string; substituida_por: string | null }) => s.origem === 'manual' && !s.substituida_por).id }))
+    expect(await contando(29)).toBe(180)
+  })
+})
+
+describe('cronômetro, teto e travas', () => {
+  it('parar desconta o trecho em disputa e não mexe nele', async () => {
+    const c = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c3', cronometro: true })
+    ok(c)
+    const id = c.corpo.linhas.sessao_trabalho[0].id as string
+    const ha = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+    await banco()`update sessao_trabalho set inicio = ${ha(120)}, fim = ${ha(120)} where escritorio_id = ${ESC} and id = ${id}`
+    for (const [nome, status, de, ate] of [['ss-h-pendente', 'pendente', 90, 70], ['ss-h-negada', 'recusada', 50, 40]] as const)
+      await sessao(nome, { confianca: status === 'pendente' ? 'contestada' : 'automatica', derivacao: 'eventos', contestacao: banco().json({ status, motivo: 'tempo', correcao: 'x' }), inicio: ha(de), fim: ha(ate) })
+    ok(await ferramenta(app, marina, 'timesheet.cronometro.parar', { sessao_id: id }))
+    const pedacos = await banco()`select inicio, fim from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and origem = 'manual' and substituida_por is null and inicio >= ${ha(121)} order by inicio`
+    const total = pedacos.reduce((t, s) => t + (Date.parse(s.fim as string) - Date.parse(s.inicio as string)) / 60_000, 0)
+    expect([pedacos.length, Math.round(total)]).toEqual([3, 90])
+    for (const nome of ['ss-h-pendente', 'ss-h-negada']) expect((await linha(nome)).substituida_por).toBeNull()
+  })
+
+  it('o teto vale para o dia somado, e a anomalia revista volta quando o lançamento estica', async () => {
+    ok(await ferramenta(app, adm, 'timesheet.configurar', { teto_medido_horas: 4 }))
+    try {
+      // Lançado mais medido: cada um abaixo do teto, o dia acima.
+      ok(await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c5', inicio: h(30, '00:00'), fim: h(30, '03:00') }))
+      await sinais(ESC, 'u8', h(30, '03:10'), h(30, '05:00'), { tarefa_id: 't3', cliente_id: 'c3', naHora: true })
+      await derivar(ESC, 'u8', dia(30), dia(30))
+      const [marcada] = await banco()`select anomalia from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u8' and derivacao = 'eventos' and substituida_por is null and inicio = ${h(30, '03:10')}`
+      expect(marcada.anomalia).toMatchObject({ tipo: 'dia_longo' })
+
+      const r = await ferramenta(app, marina, 'timesheet.lancar', { cliente_id: 'c5', setor_id: 'fiscal', atividade_id: 'FIS-010', inicio: h(31, '00:00'), fim: h(31, '05:00') })
+      ok(r)
+      const id = r.corpo.linhas.sessao_trabalho[0].id as string
+      ok(await ferramenta(app, adm, 'timesheet.revisar_anomalia', { sessao_id: id, revisao: 'mantida' }))
+      ok(await ferramenta(app, marina, 'timesheet.lancamento.editar', { sessao_id: id, descricao: 'só o texto' }))
+      expect(((await linha(id)).anomalia as { revisada_em?: string }).revisada_em).toBeTruthy()
+      ok(await ferramenta(app, marina, 'timesheet.lancamento.editar', { sessao_id: id, fim: h(31, '05:30') }))
+      expect((await linha(id)).anomalia).toMatchObject({ tipo: 'dia_longo' })
+      expect(((await linha(id)).anomalia as { revisada_em?: string }).revisada_em).toBeUndefined()
+    } finally {
+      ok(await ferramenta(app, adm, 'timesheet.configurar', { teto_medido_horas: 14 }))
+    }
+  })
+
+  it('a derivação trava a pessoa antes de tirar as marcas: quem escreve não entra em impasse', async () => {
+    await banco()`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, 'u8', ${dia(32)}) on conflict do nothing`
+    const comEscritorio = <T>(escritorio: string, fn: (tx: never) => Promise<T>) => noEscritorio(sqlApi(), { sub: 'u8', escritorio_id: escritorio }, fn as never) as Promise<T>
+    let derivando: Promise<unknown> = Promise.resolve()
+    // Como uma escrita da pessoa: trava dela primeiro, marca do dia depois.
+    await noEscritorio(sqlApi(), { sub: 'u8', escritorio_id: ESC }, async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended('timesheet:' || public.escritorio_atual() || ':' || ${'u8'}, 0))`
+      derivando = derivarPendentes(comEscritorio as never, ESC)
+      derivando.catch(() => {})
+      for (let i = 0; i < 100; i++) {
+        const [e] = await banco()`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`
+        if (e.n > 0) break
+        await new Promise((r) => setTimeout(r, 20))
+      }
+      await tx`insert into derivacao_pendente (escritorio_id, usuario_id, dia) values (${ESC}, 'u8', ${dia(32)}) on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now()`
+    })
+    await derivando
+    expect(await banco()`select 1 from derivacao_pendente where escritorio_id = ${ESC} and usuario_id = 'u8' and dia = ${dia(32)}`).toHaveLength(0)
+  })
+
+  it('o relatório de integrantes abre para o Gestor e o Colaborador', async () => {
+    const q = { de: dia(30), ate: dia(1) }
+    for (const token of [gestorContabil, rafael, adm]) ok(await ferramenta(app, token, 'timesheet.relatorio.integrantes', q))
+  })
+
+  it('com o custo restrito, o custo da máquina também não sai para o Gestor', async () => {
+    await sessao('ss-h-maquina', { ator_tipo: 'integrante', ator_id: 'ig-fiscal', usuario_dono_id: 'u2', setor_id: 'contabil', confianca: 'automatica', custo: banco().json({ centavos: 4321, maquina_seg: 60, passos: 1, poupadas_min: 5 }), inicio: h(1, '01:00'), fim: h(1, '01:01') })
+    const sincronizadas = async (token: string) => (await app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${token}` } })).json().tabelas.sessao_trabalho as { id: string; custo?: { centavos?: number } }[]
+    const centavos = async (token: string) => {
+      const lista = await ferramenta(app, token, 'timesheet.listar_sessoes', { visao: 'tela', de: h(1, '00:00'), ate: h(1, '07:00') })
+      ok(lista)
+      return [(await sincronizadas(token)).find((s) => s.id === 'ss-h-maquina')!.custo, (lista.corpo.dados.linhas as { id: string; custo?: { centavos?: number } }[]).find((s) => s.id === 'ss-h-maquina')!.custo].map((c) => c?.centavos)
+    }
+    ok(await ferramenta(app, adm, 'timesheet.configurar', { custo_hora_so_administrador: true }))
+    try {
+      expect(await centavos(gestorContabil)).toEqual([undefined, undefined])
+      expect(await centavos(adm)).toEqual([4321, 4321])
+      const rel = await ferramenta(app, gestorContabil, 'timesheet.relatorio.integrantes', { de: dia(2), ate: dia(0) })
+      ok(rel)
+      expect((rel.corpo.dados.linhas as Record<string, unknown>[]).filter((l) => 'centavos' in l)).toEqual([])
+    } finally {
+      ok(await ferramenta(app, adm, 'timesheet.configurar', { custo_hora_so_administrador: false }))
+    }
   })
 })

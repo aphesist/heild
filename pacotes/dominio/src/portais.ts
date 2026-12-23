@@ -25,6 +25,9 @@ const BLOQUEADOS = [
   'google.com', 'gmail.com', 'outlook.com', 'live.com', 'office.com', 'office365.com', 'microsoft.com', 'microsoftonline.com', 'sharepoint.com', 'yahoo.com',
   'yahoo.com.br', 'uol.com.br', 'bol.com.br', 'terra.com.br', 'icloud.com', 'dropbox.com', 'amazonaws.com',
   'whatsapp.com', 'whatsapp.net', 'telegram.org', 'facebook.com', 'messenger.com', 'instagram.com', 'linkedin.com', 'slack.com', 'discord.com',
+  'caixa.gov.br', 'itaubba.com.br', 'zoho.com', 'zohomail.com', 'box.com', 'wetransfer.com',
+  // Todo `.b.br` é banco, e `.coop.br` é cooperativa (de crédito, na prática de quem usa a extensão).
+  'b.br', 'coop.br',
 ]
 
 const FORMATO = /^(\*\.)?([a-z0-9-]+\.)+(br|com|net|org)$/
@@ -34,6 +37,8 @@ const casa = (host: string, dominio: string) => (dominio.startsWith('*.') ? host
 export function dominioDePortalAceito(d: string): boolean {
   if (d.length > 253 || !FORMATO.test(d)) return false
   const host = d.replace(/^\*\./, '')
+  // Nome com acento ou letra de outro alfabeto imita endereço conhecido: fica de fora.
+  if (host.split('.').some((r) => r.startsWith('xn--'))) return false
   if (getDomain(host, { allowPrivateDomains: true }) === null) return false
   if (BLOQUEADOS.some((b) => host === b || host.endsWith(`.${b}`))) return false
   if (!d.startsWith('*.')) return true

@@ -250,7 +250,8 @@ create or replace function public.marcar_dia_da_sessao() returns trigger
 language plpgsql as $$
 declare
   fuso text;
-  dia_da_sessao date;
+  um_dia date;
+  momentos timestamptz[];
 begin
   if current_user <> 'api_executor' or new.ator_tipo <> 'pessoa' or new.usuario_dono_id is null then return null; end if;
   if tg_op = 'INSERT' then
@@ -260,12 +261,16 @@ begin
     return null;
   end if;
   select coalesce((select e.fuso_horario from public.escritorio e where e.id = new.escritorio_id), 'America/Sao_Paulo') into fuso;
-  dia_da_sessao := (new.inicio at time zone fuso)::date;
-  -- Dia cujos sinais já foram apagados (90 dias) não se deriva de novo: a medida gravada fica.
-  if dia_da_sessao <= (now() at time zone fuso)::date - 90 then return null; end if;
-  insert into public.derivacao_pendente (escritorio_id, usuario_id, dia)
-  values (new.escritorio_id, new.usuario_dono_id, dia_da_sessao)
-  on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now();
+  -- Quem mudou de dia deixa dois para rever: o de onde saiu e o de onde chegou.
+  momentos := array[new.inicio];
+  if tg_op = 'UPDATE' then momentos := momentos || old.inicio; end if;
+  for um_dia in select distinct (m at time zone fuso)::date from unnest(momentos) as m order by 1 loop
+    -- Dia cujos sinais já foram apagados (90 dias) não se deriva de novo: a medida gravada fica.
+    continue when um_dia <= (now() at time zone fuso)::date - 90;
+    insert into public.derivacao_pendente (escritorio_id, usuario_id, dia)
+    values (new.escritorio_id, new.usuario_dono_id, um_dia)
+    on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now();
+  end loop;
   return null;
 end $$;
 create trigger timesheet_pendente after insert or update on public.sessao_trabalho for each row execute function public.marcar_dia_da_sessao();

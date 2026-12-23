@@ -30,6 +30,7 @@ import { colunasDe, prepararLinha } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
 import { aplicarLinhas } from './linhas.ts'
+import { escopoDaSessao, semCustoDaMaquina } from './sincronizar.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { limparArgumentos, operacoes } from './operacoes.ts'
 import { guardarTimesheet, sanearEventos } from '../timesheet.ts'
@@ -105,6 +106,9 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
         return { status: 200, corpo }
       }
       const aplicado = await aplicar(tx, bs, p)
+      // As linhas que voltam a quem escreveu seguem a restrição do custo, como a sincronização.
+      const comCusto = aplicado.linhas.sessao_trabalho?.filter((l) => l.custo)
+      if (comCusto?.length && (await escopoDaSessao(tx, p.sessao)).custoSoAdmin) comCusto.forEach(semCustoDaMaquina)
       const corpo: RespostaOk = {
         resultado: 'ok',
         dados: resumirRetorno(retorno),
@@ -408,6 +412,8 @@ export function traduzir(e: unknown): ErroApi {
     if (pg.code === '23502') return new ErroApi('CAMPO_OBRIGATORIO', { campo: onde, mensagem: `Falta o campo ${pg.column_name}.` })
     if (pg.code === '23514' || pg.code === '23503') return new ErroApi('RESTRICAO_DO_BANCO', { campo: onde, mensagem: `O banco recusou o valor (${pg.constraint_name}).` })
     if (pg.code === '22P02' || pg.code === '22007' || pg.code === '22008' || pg.code === '22023' || pg.code === '42804') return new ErroApi('ENTRADA_INVALIDA', { campo: onde, mensagem: `Valor em formato errado: ${pg.message}` })
+    // Impasse ou trava que não veio a tempo: nada foi gravado, é só tentar de novo.
+    if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('VERSAO_DESATUALIZADA', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
     // Restrição do Timesheet (migração e7a): as horas que contam de uma pessoa não se sobrepõem.
     if (pg.code === '23P01' && pg.constraint_name === 'e7a_horas_sem_sobreposicao') return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este horário já tem hora confirmada: substitua ou ajuste.' })
     // Gatilho do Timesheet (migração e7a): competência fechada não muda.

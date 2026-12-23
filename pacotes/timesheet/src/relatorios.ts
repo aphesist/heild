@@ -377,7 +377,8 @@ export async function relatorioIntegrantes(tx: Tx, ctx: Contexto, q: { de: strin
   const limite = Math.min(q.limite ?? 20, 100)
   const depois = decodificar(q.cursor)?.[0] ?? ''
   // Sem gestão, a pessoa vê o que foi feito em nome dela.
-  const recorte = a.todos ? tx`` : a.setores.length ? tx`and (setor_id in ${tx(a.setores)} or usuario_dono_id = ${p.usuario_id})` : tx`and usuario_dono_id = ${p.usuario_id}`
+  // Com o prefixo: `integrante` tem colunas de mesmo nome.
+  const recorte = a.todos ? tx`` : a.setores.length ? tx`and (s.setor_id in ${tx(a.setores)} or s.usuario_dono_id = ${p.usuario_id})` : tx`and s.usuario_dono_id = ${p.usuario_id}`
   const r = await tx`
     select s.ator_id, coalesce(max(i.nome_exibido), max(i.setor)) as nome, count(*)::int as sessoes, count(distinct s.cliente_id)::int as clientes,
       coalesce(sum((s.custo->>'maquina_seg')::numeric), 0) as maquina_seg, coalesce(sum((s.custo->>'centavos')::numeric), 0) as centavos,
@@ -386,7 +387,8 @@ export async function relatorioIntegrantes(tx: Tx, ctx: Contexto, q: { de: strin
     left join integrante i on i.id = s.ator_id
     where s.ator_tipo = 'integrante' and s.substituida_por is null and s.inicio >= ${desde} and s.inicio < ${antes} and s.ator_id > ${depois} ${recorte}
     group by s.ator_id order by s.ator_id limit ${limite + 1}`
-  const comCusto = p.papel !== 'colaborador'
+  // O custo da máquina também é custo: segue a mesma regra do custo-hora.
+  const comCusto = veCustoHora(p.papel, (e.cfg as { custo_hora_so_administrador?: boolean }).custo_hora_so_administrador)
   const linhas = r.slice(0, limite).map((x) => ({
     integrante_id: String(x.ator_id),
     nome: String(x.nome ?? x.ator_id),

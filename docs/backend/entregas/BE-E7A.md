@@ -36,7 +36,7 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 ## Como testar
 
 ```bash
-npm test                              # servidor (255 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
+npm test                              # servidor (267 passam, 2 pulados; três rodadas seguidas, com o backend do #62)
 npm run test:b2                       # motor de procedimentos (38 passam)
 npm run test:b3                       # integrantes (78 passam)
 npm run typecheck && npm run lint
@@ -60,7 +60,7 @@ A extensão rodou os testes de ponta a ponta dela contra o commit `8adfdaf` (gir
 | Sincronização completa, Colaborador | 152 ms | 444 ms |
 | Sincronização completa, Administrador | 908 ms | **8,4 s** |
 
-Medido em 23/12 depois da terceira revisão, já com a restrição de exclusão. Os tempos variam de uma rodada a outra nesta máquina: a rodada anterior a 10× deu 7,4 s na sincronização do Administrador, com os mesmos planos de consulta, e antes da segunda revisão o commit `99afaaf` tinha dado 7,6 s. A tabela compara ordens de grandeza, não garante tempo.
+Medido em 23/12 depois da terceira revisão, já com a restrição de exclusão. Os tempos variam de uma rodada a outra nesta máquina: a rodada anterior a 10× deu 7,4 s na sincronização do Administrador, com os mesmos planos de consulta, e antes da segunda revisão o commit `99afaaf` tinha dado 7,6 s. A tabela compara ordens de grandeza, não garante tempo. Depois da quarta revisão só a de 1× foi refeita (sincronização do Administrador em 427 ms e do Colaborador em 72 ms, com os mesmos índices).
 
 As consultas de sessão, evento e sinal usam índice. A exceção é a janela da sincronização de quem vê a equipe: 62 dias são perto de um quinto da tabela e o Postgres prefere varrer (1,4 s na consulta a 10×). Ela está limitada, mas pesa: para o Gestor e o Administrador de um escritório grande, o caminho é o adaptador `api` ler o tempo da equipe pelos relatórios e por `timesheet.listar_sessoes`, e as sessões antigas virarem classe 3 (sob demanda, fora da sincronização).
 
@@ -158,11 +158,37 @@ Para a pessoa escolher o destino de um arquivo quando a tarefa aberta não basta
 | 11 | Domínio de portal validado no servidor (`pacotes/dominio/src/portais.ts`, mesma regra da extensão): sufixo público, sem banco, e-mail, mensageiro nem nuvem, curinga só nos portais do plano. O servidor não alarga o que o Administrador escreveu | `pedir` e `configurar` |
 | Baixas | Sessão que cruza a meia-noite (deriva com a véspera); descarte aceito confere cruzamento e quem descartou não decide; `contexto_atual` não devolve CPF; aba Gestão não dá setor; o integrante lê pelo recorte do dono; o colega recebe a ausência só como `ausente`; busca de clientes com teto diário no banco | um teste por caso, menos o do integrante |
 
+## Quarta revisão do PR #66: achado → o que foi feito
+
+Todos os testes novos estão em `servidor/test/timesheet-horas.test.ts` e caem sem a correção.
+
+| # | O que foi feito | Teste |
+| --- | --- | --- |
+| A1 e A2 | Com `ajuste`, o Gestor parte da sessão como está: o pedido recusado e o motivo dele não voltam, e a sessão nunca é descartada. Sem `ajuste`, vale o pedido original. `ajuste` vazio é recusado | pedido de 0h–5h recusado e ajuste só do cliente; "não era trabalho" |
+| A3 | Colunas com prefixo em `timesheet.relatorio.integrantes` | Gestor, Colaborador e Administrador |
+| M1 e M2 | O que o "manter" cortou volta quando quem cortou é descartado, encurtado, movido ou trocado, sem depender da derivação; o gatilho marca o dia antigo e o novo | mover, descartar, trocar e descartar |
+| M3 | O que nasce de uma decisão depois da recusa leva a marca "só o Gestor muda" (`contestacao.so_gestor`) | confirmar, lançar por cima e contestar |
+| M5 | A derivação (no relógio e no fechamento) trava a pessoa antes de tirar as marcas; falha numa pessoa não segura as outras; impasse e trava que não veio respondem `VERSAO_DESATUALIZADA` ("tente de novo") | a escrita e a derivação ao mesmo tempo |
+| M6 | Parar o cronômetro desconta o trecho em disputa e não mexe nele | contestada e recusada no meio |
+| B1 | O item de sessão recusada não a troca | item |
+| B2 e B3 | Anomalia revista volta quando o horário estica; o teto é do dia inteiro (lançado mais medido) | os dois casos |
+| B4 | O descarte contestado e recusado pode ser revisto por `decidir_contestacao` | recusar e depois aceitar |
+| B5 | Todo evento `extensao.*` (menos o de portal) é dado da pessoa | pausa recusada, ciência e revogação |
+| B6 | Portal recusa `*.b.br`, `*.coop.br`, `caixa.gov.br`, `itaubba.com.br`, `zoho.com`, `box.com`, `wetransfer.com` e nomes `xn--`. **Isso inclui a Conectividade Social (FGTS), que é da Caixa:** se o dono quiser essa página na extensão, precisa de exceção | cada um |
+| B7 | Com o custo restrito, `custo.centavos` das sessões de integrante não sai na sincronização, nas leituras, na resposta da escrita nem no relatório | Gestor e Administrador |
+| Testes fracos | A fila antiga é testada pelo papel da API; o teste de domínio inclui bancos; o `ajuste` é testado com pedido anterior; o colega não vê revogação nem captura | — |
+
+**Mês fechado fica fechado** nesta entrega (decisão da coordenação): não há reabertura. Ver "O que falta".
+
+**Fora da restrição de sobreposição:** a sessão `automatica` sem `derivacao` (hoje só a semente e a demonstração gravam assim) conta no custo e pode se sobrepor. **Qualquer importação futura de horas tem de entrar na restrição.**
+
 ## O que o adaptador `api` da tela precisa chamar
 
 **Fora da demonstração, `/v1/operacoes` recusa `sessoes.*`, `itensConfirmacao.*`, `ausencias.*`, `vinculosExtensao.*` e `pulsos.*`:** toda escrita da tabela abaixo precisa estar trocada antes de a tela entrar no modo `api`.
 
 Ligar a tela à API é da BE-SYNC; o encaixe do Timesheet entra nesse momento. Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega chega inteira só a quem gere o setor; aos demais, como `ausente`.
+
+Da quarta revisão: `timesheet.cronometro.parar` pode devolver o cronômetro dividido em mais de uma linha (o trecho em disputa sai); descartar ou mover um lançamento pode fazer reaparecer a captura que ele cobria; `decidir_contestacao` também revê descarte recusado.
 
 Da terceira revisão:
 
@@ -234,6 +260,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 
 ## O que falta
 
+- **Reabrir mês fechado:** não existe ferramenta nem evento. Pede desenho: o que acontece com a fotografia e com o que já foi cobrado.
 - **`contrato_honorarios`** é lido pela equipe toda: é da trilha do Financeiro e da BE-SYNC (a coordenação anotou).
 
 - **Tela:** adaptador `api` (tabela acima) e a página `extensao/vincular`.
@@ -244,11 +271,13 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 - **Sistema contábil:** `core.conectar` só registra a configuração; a leitura de tarefas é do conector (BE-E4A).
 - **Nuvem:** aplicar a migração e definir `HEILD_SEGREDO_EXTENSAO` no HEILD-BACKEND. A restrição de não sobreposição **faz a migração falhar** se o banco já tiver hora em dobro: antes, conferir que esta consulta volta vazia e, se não, acertar as linhas com o dono.
 
+  A versão de **antes** da migração (a coluna `derivacao` nasce nela):
+
   ```sql
   select a.escritorio_id, a.usuario_dono_id, a.id, b.id from sessao_trabalho a
   join sessao_trabalho b on b.escritorio_id = a.escritorio_id and b.usuario_dono_id = a.usuario_dono_id and b.id > a.id
     and tstzrange(a.inicio, a.fim) && tstzrange(b.inicio, b.fim)
   where a.ator_tipo = 'pessoa' and b.ator_tipo = 'pessoa' and a.substituida_por is null and b.substituida_por is null
-    and (a.confianca in ('confirmada','contestada') or (a.confianca = 'automatica' and (a.derivacao = 'eventos' or a.contestacao is not null)))
-    and (b.confianca in ('confirmada','contestada') or (b.confianca = 'automatica' and (b.derivacao = 'eventos' or b.contestacao is not null)));
+    and (a.confianca in ('confirmada','contestada') or (a.confianca = 'automatica' and a.contestacao is not null))
+    and (b.confianca in ('confirmada','contestada') or (b.confianca = 'automatica' and b.contestacao is not null));
   ```

@@ -40,6 +40,12 @@ function janelaDoTimesheet(tx: Tx, t: NomeTabela, ctx: Sessao['ctx']) {
   return tx``
 }
 
+/** Com o custo restrito ao Administrador, o custo da máquina nas sessões de integrante também não sai. */
+export function semCustoDaMaquina(l: Record<string, unknown>) {
+  if (l.custo) l.custo = { ...(l.custo as Record<string, unknown>), centavos: undefined }
+  return l
+}
+
 /** A ausência de um colega: quem e quando, sem o motivo (05, 8.2). */
 const soAusente = (l: Record<string, unknown>) => ({ id: l.id, escritorio_id: l.escritorio_id, criado_em: l.criado_em, atualizado_em: l.atualizado_em, versao_linha: l.versao_linha, usuario_id: l.usuario_id, inicio: l.inicio, fim: l.fim, tipo: 'ausente' })
 
@@ -97,6 +103,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
+      if (escopo.custoSoAdmin && t === 'sessao_trabalho') semCustoDaMaquina(l)
       // O fechamento leva o custo-hora, o honorário e o variável por cliente, de onde o custo se
       // calcula: com a restrição ligada, quem não vê custo recebe só as horas.
       if (escopo.custoSoAdmin && t === 'fechamento_timesheet') {
