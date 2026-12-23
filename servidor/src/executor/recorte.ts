@@ -23,6 +23,8 @@ export function podeLer(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean {
   if (!a) return true
   if (INTERNAS_DO_ESCRITORIO.has(t)) return false
   if (t === 'documento') return clienteVeDocumento(a, l)
+  // `usuario` e `todos` são a equipe; o aviso do cliente é o da pessoa dele.
+  if (t === 'notificacao' && l.destinatario_tipo !== 'pessoa') return false
   if (t === 'tarefa' && !ehPedido(l) && !ehPendencia(l)) return false
   if (!a.areas) return true
   if (t === 'conversa' && !temArea(a, 'chat')) return false
@@ -60,10 +62,27 @@ function tarefaParaCliente(l: Linha): Linha {
   return r as Linha
 }
 
+/** O caminho, dentro da linha, do que o escritório escreveu para si: a observação da ficha e o resumo da conversa. */
+const ANOTACOES: Partial<Record<NomeTabela, string[][]>> = { cliente: [['extras', 'ficha', 'observacao']], conversa: [['resumo'], ['extras', 'tela', 'resumo']] }
+type Solto = Record<string, unknown>
+
+/** Cópia da linha com `valor` no caminho (`undefined` tira o campo). Sem o objeto de cima, nada muda. */
+function comCampo(l: Solto, [k, ...resto]: string[], valor: unknown): Solto {
+  if (!resto.length) {
+    const { [k!]: _fora, ...r } = l
+    void _fora
+    return valor === undefined ? r : { ...r, [k!]: valor }
+  }
+  const dentro = l[k!]
+  return dentro && typeof dentro === 'object' ? { ...l, [k!]: comCampo(dentro as Solto, resto, valor) } : l
+}
+const campo = (l: Solto, caminho: string[]) => caminho.reduce<unknown>((v, k) => (v as Solto | null | undefined)?.[k], l)
+
 /** A linha como a conta pode ver. Vale igual no `sincronizar`, na leitura e na resposta das escritas. */
 export function projetar(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha {
   if (e.ctx.ator.tipo !== 'pessoa_cliente') return l
-  return t === 'tarefa' ? tarefaParaCliente(l) : projetarParaCliente(t, l)
+  if (t === 'tarefa') return tarefaParaCliente(l)
+  return (ANOTACOES[t] ?? []).reduce<Solto>((r, c) => comCampo(r, c, undefined), projetarParaCliente(t, l)) as Linha
 }
 
 /** As linhas da resposta de uma escrita, como a conta as leria: para o cliente, sem o que ele não recebe no `sincronizar`. */
@@ -109,12 +128,16 @@ function conferirIndice(antes: Linha | undefined, linha: Linha | null) {
 }
 
 /** O navegador regrava a linha que recebeu, já cortada: o que o cliente não vê fica como estava. */
-function devolverOculto(antes: Linha, linha: Linha) {
-  const visto = tarefaParaCliente(antes) as Record<string, unknown>
-  for (const k of Object.keys(antes)) {
-    const cortado = canonizar(visto[k] ?? null) !== canonizar(antes[k] ?? null)
-    if (cortado && canonizar(linha[k] ?? null) === canonizar(visto[k] ?? null)) (linha as Record<string, unknown>)[k] = antes[k]
+function devolverOculto(t: NomeTabela, antes: Linha, linha: Linha) {
+  const l = linha as Solto
+  if (t === 'tarefa') {
+    const visto = tarefaParaCliente(antes) as Solto
+    for (const k of Object.keys(antes)) {
+      const cortado = canonizar(visto[k] ?? null) !== canonizar(antes[k] ?? null)
+      if (cortado && canonizar(l[k] ?? null) === canonizar(visto[k] ?? null)) l[k] = antes[k]
+    }
   }
+  for (const c of ANOTACOES[t] ?? []) if (campo(l, c) === undefined && campo(antes, c) !== undefined) Object.assign(l, comCampo(l, c, campo(antes, c)))
 }
 
 async function conferirCliente(tx: Tx, bs: BancoServidor, a: AtorCliente, tabela: string, antes: Linha | undefined, linha: Linha | null, daE2: boolean) {
@@ -127,7 +150,7 @@ async function conferirCliente(tx: Tx, bs: BancoServidor, a: AtorCliente, tabela
   if (daE2 || tabela === 'evento') return
   if (a.login_id && SO_PELA_FERRAMENTA.has(tabela)) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: tabela, mensagem: 'No app do cliente, use pedido.abrir, pendencia.enviar, conversa.responder ou documento.registrar.' })
   if ((tabela === 'tarefa' || tabela === 'conversa' || tabela === 'documento') && linha && linha.cliente_id !== a.cliente_id) throw fora()
-  if (tabela === 'tarefa' && antes && linha) devolverOculto(antes, linha)
+  if (antes && linha) devolverOculto(tabela as NomeTabela, antes, linha)
   if (tabela === 'documento' && !antes && linha && (linha.origem !== 'upload_cliente_app' || linha.visivel_ao_cliente === false)) throw fora()
   // Sem cliente na linha: o dono é o do pai.
   const pai = tabela === 'mensagem' ? (['conversa', linha?.conversa_id] as const) : tabela === 'registro_entrega' ? (['documento', linha?.documento_id] as const) : null

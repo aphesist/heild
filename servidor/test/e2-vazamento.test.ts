@@ -302,6 +302,32 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
     expect(t!.extras.nota).toBe(`${SEGREDO} extra`)
   })
 
+  it('a observação da ficha, o resumo da conversa e o aviso da equipe também ficam de fora', async () => {
+    const sql = banco()
+    const [c] = await sql`select extras from cliente where escritorio_id = ${ESC} and id = 'c2'`
+    await sql`update cliente set extras = jsonb_set(extras, '{ficha,observacao}', ${sql.json(`${SEGREDO} observação`)}) where escritorio_id = ${ESC} and id = 'c2'`
+    await sql`update conversa set resumo = ${`${SEGREDO} resumo`}, extras = jsonb_set(extras, '{tela}', ${sql.json({ resumo: `${SEGREDO} resumo`, previa: 'Oi' })}) where escritorio_id = ${ESC} and id = ${alvo.conversa}`
+    const aviso = (id: string, tipo: string, titulo: string) =>
+      sql`insert into notificacao ${sql({ escritorio_id: ESC, id, criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString(), destinatario_tipo: tipo, destinatario_ids: [], cliente_id: 'c2', categoria: 'cliente', prioridade: 'normal', titulo, publicada_por_tipo: 'sistema', lida_por: [], quando: 'agora' } as never)}`
+    await aviso('nt-sig-equipe', 'usuario', `${SEGREDO} aviso`)
+    await aviso('nt-sig-todos', 'todos', `${SEGREDO} aviso`)
+    await aviso('nt-sig-cliente', 'pessoa', 'Sua guia chegou')
+    try {
+      const f = await sinc(login.c2!.token)
+      expect(JSON.stringify(f)).not.toContain(SEGREDO)
+      expect(f.tabelas.notificacao!.map((n) => n.id)).toEqual(['nt-sig-cliente'])
+      expect(f.tabelas.cliente![0]!.extras.ficha.contatos.length).toBeGreaterThan(0)
+      expect(f.tabelas.conversa!.find((v) => v.id === alvo.conversa)!.extras.tela).toEqual({ previa: 'Oi' })
+      const r = await ferramenta(m.app, login.c2!.token, 'conversa.responder', { corpo: 'Tudo certo?', conversa_id: alvo.conversa })
+      expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+      expect(JSON.stringify(r.corpo)).not.toContain(SEGREDO)
+      const [v] = await sql`select resumo, extras from conversa where escritorio_id = ${ESC} and id = ${alvo.conversa}`
+      expect([v!.resumo, v!.extras.tela.resumo]).toEqual([`${SEGREDO} resumo`, `${SEGREDO} resumo`])
+    } finally {
+      await sql`update cliente set extras = ${sql.json(c!.extras)} where escritorio_id = ${ESC} and id = 'c2'`
+    }
+  })
+
   it('a tarefa que deixa de esperar o cliente sai do aparelho dele', async () => {
     const { versao } = await sinc(login.c2!.token)
     await banco()`update tarefa set status = 'em_andamento', aguardando_detalhe = null where escritorio_id = ${ESC} and id = ${pend}`
