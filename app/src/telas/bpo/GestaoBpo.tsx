@@ -17,7 +17,7 @@ import { useTabela } from '@/nucleo/react'
 import { agora, ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
 import { COMPETENCIA_BPO } from '@/nucleo/semente/s08'
 import { ChartLineIcon } from '@phosphor-icons/react'
-import { brl, CabecalhoBpo, Caixa, Colunas, Numero, PaginaBpo, TituloBloco, type PropsBpo, ListaRolavel, pct, plural, MostrarMais } from './comum'
+import { Falta, brl, CabecalhoBpo, Caixa, Colunas, Numero, PaginaBpo, TituloBloco, type PropsBpo, ListaRolavel, pct, plural, MostrarMais } from './comum'
 import { agoraBpo, contaAberta, dataHora, diasAte, hojeBpo, quando, useBpo, useContratantes, type ContratanteVista, type EmpresaVista } from './dados'
 import { CHAVE_REDISTRIBUICAO, usePedirS08d, useTrabalhandoS08d, type PropostaRedistribuicao } from './efeitos-s08d'
 import { usePedirBpo } from './integrantes'
@@ -550,6 +550,7 @@ export function GavetaContestacao({ titulo, v, onFechar, aoRegistrar }: { titulo
         {(id) => <CampoTexto id={id} tipo="number" min={1} valor={r.quantidade} onMudar={(x) => setR((y) => ({ ...y, quantidade: x }))} />}
       </Campo>
       <Campo rotulo="Motivo">{(id) => <CampoTexto id={id} valor={r.motivo} onMudar={(x) => setR((y) => ({ ...y, motivo: x }))} placeholder="Ex.: dez lançamentos duplicados no ERP" />}</Campo>
+      <Falta itens={[!!erroQ && 'a quantidade', !r.motivo.trim() && 'o motivo']} />
     </GavetaFormulario>
   )
 }

@@ -1,10 +1,12 @@
 // WF-QA-B · Financeiro e BPO em todos os estados: o que a passada de interface prometeu, conferido sobre
-// o banco. Nove contextos em paralelo, cada um com o seu banco (cerca de um minuto):
+// o banco. Doze contextos em paralelo, cada um com o seu banco (cerca de um minuto):
 //   vazio     escritório de cenário sem itens: toda aba explica o vazio, sem "NaN", "undefined" nem data inválida;
 //   novo      escritório sem contrato: o Fluxo de caixa explica a projeção vazia;
 //   volume    200 itens: a página tem teto (listas rolam por dentro), "Mostrar mais" anda de 12 em 12;
 //   parado    50 itens e ninguém mexendo: cada trabalho simulado termina uma vez, sem gravar para sempre;
 //   cnpj      numérico e alfanumérico, conferido pelos dígitos e casado com o cadastro em qualquer pontuação;
+//   lista     lista com teto (ficha do Lab com 0, 1, 8, 9 e 200 itens; claro, escuro e toque): esmaece só do lado com
+//             mais conteúdo, e no fim a rolagem do dedo passa para a página;
 //   edição    contrato entre escritórios, alçadas e paralelo editados no lugar, gravados e recusados com motivo;
 //             nenhum botão "Editar" nas abas do Financeiro e do BPO;
 //   toque     no celular, lista que cabe inteira não rola à toa; e a resposta do contato no WhatsApp não vira erro.
@@ -184,6 +186,10 @@ async function formularios(p) {
     const alvo = gaveta.getByLabel(campo)
     await alvo.waitFor()
     ok((await gaveta.getByText(erro).count()) === 0, `formulário "${abrir}": abre sem acusar erro`)
+    const aviso = gaveta.getByText(/^(Falta .+\.|Obrigatóri[oa] para .+\.)$/).first()
+    const rodape = await gaveta.locator('footer').last().boundingBox()
+    const onde = await aviso.boundingBox().catch(() => null)
+    ok(onde && rodape && onde.y + onde.height <= rodape.y && (await gaveta.locator('button[type=submit]').isDisabled()), `formulário "${abrir}": com o botão apagado, o que falta está à vista`, JSON.stringify({ onde, rodape }))
     const caixa = await alvo.boundingBox()
     ok(caixa && caixa.width > 250, `formulário "${abrir}": no celular o campo cabe o texto`, `${caixa?.width}px`)
     await alvo.fill('x')
@@ -191,6 +197,63 @@ async function formularios(p) {
     ok(await ate(async () => (await gaveta.getByText(erro).count()) > 0), `formulário "${abrir}": o erro aparece depois de mexer`)
     await p.keyboard.press('Escape')
   }
+}
+
+/** A lista com teto no Lab: o esmaecido (a máscara que o navegador aplica) existe só do lado que tem mais conteúdo. */
+const lista = (modo) => async (p) => {
+  const medir = () =>
+    p.locator('[data-area-rolagem=y]:has(li)').last().evaluate((el) => {
+      const e = getComputedStyle(el)
+      const n = (v) => parseFloat(e.getPropertyValue(v)) || 0
+      return { rola: el.scrollHeight - el.clientHeight, topo: Math.max(n('--esmaecer'), n('--esmaecer-js-topo')), fim: Math.max(n('--esmaecer-fim'), n('--esmaecer-js-fim')), mascara: e.maskImage !== 'none' }
+    })
+  const rolar = (y) => p.locator('[data-area-rolagem=y]:has(li)').last().evaluate((el, y) => el.scrollTo(0, y < 0 ? el.scrollHeight : y), y)
+  for (const n of [0, 1, 8, 9, 200]) {
+    await ir(p, `#/lab/ui/lista-rolavel?variante=${n}${modo === 'escuro' ? '&modo=escuro' : ''}&isolado=1`, 700)
+    if (n === 0) {
+      ok((await p.getByText('Nada por aqui').count()) === 1, `lista ${modo}: sem itens, explica o vazio`)
+      continue
+    }
+    const m = await medir()
+    const cabe = n <= 8
+    ok(cabe ? m.rola === 0 && !m.topo && !m.fim : m.rola > 0 && !m.topo && m.fim > 0 && m.mascara, `lista ${modo}: ${n} item(ns), ${cabe ? 'cabe e não esmaece' : 'no topo só o fim esmaece'}`, JSON.stringify(m))
+    if (cabe) continue
+    await rolar(n === 9 ? 24 : 2000)
+    await espera(p, 200)
+    const meio = await medir()
+    ok(meio.topo > 0 && meio.fim > 0, `lista ${modo}: ${n} itens, no meio as duas bordas esmaecem`, JSON.stringify(meio))
+    await rolar(-1)
+    await espera(p, 200)
+    const fim = await medir()
+    ok(fim.topo > 0 && fim.fim < 1, `lista ${modo}: ${n} itens, no fim só o topo esmaece`, JSON.stringify(fim))
+  }
+}
+
+/** No celular, com a lista já no fim, o dedo sobre ela rola a página. */
+async function encadeia(p) {
+  await ir(p, '#/financeiro/cobranca', 2500)
+  const achou = await p.evaluate(() => {
+    const el = [...document.querySelectorAll('[data-area-rolagem=y] [data-area-rolagem=y]')].find((x) => x.scrollHeight - x.clientHeight > 20 && x.clientHeight > 150)
+    const fora = el?.parentElement.closest('[data-area-rolagem=y]')
+    if (!el || !fora) return null
+    fora.scrollTop += el.getBoundingClientRect().top - 200
+    el.scrollTop = el.scrollHeight
+    window.__fora = fora
+    const r = el.getBoundingClientRect()
+    return { x: r.left + r.width / 2, y: Math.min(r.bottom, innerHeight - 120) - 40, antes: fora.scrollTop, resta: fora.scrollHeight - fora.clientHeight - fora.scrollTop }
+  })
+  if (!achou) return ok(false, 'lista no celular: há uma lista com rolagem própria em Cobranças')
+  const cdp = await p.context().newCDPSession(p)
+  const toque = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: achou.x, y }] })
+  await toque('touchStart', achou.y)
+  for (let i = 1; i <= 20; i++) {
+    await toque('touchMove', achou.y - i * 12)
+    await p.waitForTimeout(16)
+  }
+  await toque('touchEnd')
+  await p.waitForTimeout(400)
+  const andou = (await p.evaluate(() => window.__fora.scrollTop)) - achou.antes
+  ok(achou.resta > 50 && andou > 40, 'lista no celular: no fim da lista, o dedo rola a página', `andou ${andou}, restava ${achou.resta}`)
 }
 
 /** CNPJ alfanumérico (em vigor desde julho de 2026): aceito com ou sem pontuação, conferido pelos dígitos e guardado formatado. */
@@ -210,7 +273,7 @@ async function cnpj(p) {
   await p.reload() // O app abre a ficha da empresa criada; volta à carteira.
   await ir(p, '#/bpo/carteira?cliente=todos')
   await p.getByRole('button', { name: 'Pôr empresa no BPO' }).first().click()
-  await p.getByRole('dialog').getByLabel('CNPJ').fill('12.ABC.345/01DE-35')
+  await p.getByRole('dialog').getByLabel('CNPJ').fill('12abc34501de35')
   ok(await ate(async () => (await p.getByRole('dialog').getByText(/Já cadastrado: .*Alfanumérica/).count()) > 0), 'cnpj: digitado sem pontuação e em minúsculas, é o mesmo cadastro')
   await p.keyboard.press('Escape')
   await ir(p, '#/bpo/visao')
@@ -242,6 +305,9 @@ async function resposta(p) {
     contexto(b, 'parado', { cenario: 'i15.ts.oa' }, parado),
     contexto(b, 'edicao', {}, edicao),
     contexto(b, 'cnpj', {}, cnpj),
+    contexto(b, 'lista', {}, lista('claro')),
+    contexto(b, 'lista', { viewport: { width: 390, height: 844 }, toque: true }, lista('escuro')),
+    contexto(b, 'encadeia', { viewport: { width: 390, height: 844 }, toque: true, cenario: 'i200' }, encadeia),
     contexto(b, 'celular', { viewport: { width: 390, height: 844 }, toque: true }, async (p) => {
       await celular(p)
       await formularios(p)

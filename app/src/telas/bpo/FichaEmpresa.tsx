@@ -15,7 +15,7 @@ import { useTabela } from '@/nucleo/react'
 import { agora, eventoBpo, repos } from '@/nucleo/repositorios'
 import { ErroServico, servicos } from '@/servicos'
 import { BancosEmpresa, FornecedoresEmpresa } from './BancosFornecedores'
-import { BotaoErp, brl, plural, Propriedade, SeloAudit, SeloErp, TituloBloco } from './comum'
+import { Falta, BotaoErp, brl, plural, Propriedade, SeloAudit, SeloErp, TituloBloco } from './comum'
 import { cnpjValido, formatarCnpj, mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
 import { noDiaDoRegistro } from '../financeiro/dominio'
 import { agoraBpo, contaAberta, dataCurta, dataHora, hojeBpo, quando, rotuloModoErp, rotuloModoPagamento, rotuloSituacaoPerfil, useEmpresaBpo, type EmpresaVista } from './dados'
@@ -606,10 +606,10 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
       </Campo>
       {novo && (
         <>
-          <Campo rotulo="Razão social" erro={mexeu.nome ? erroNome : undefined}>
+          <Campo rotulo="Razão social" ajuda={erroNome && 'Obrigatória para começar.'} erro={mexeu.nome ? erroNome : undefined}>
             {(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => (setMexeu((m) => ({ ...m, nome: true })), setR((x) => ({ ...x, nome: v })))} />}
           </Campo>
-          <Campo rotulo="CNPJ" erro={mexeu.documento ? erroDoc : undefined}>
+          <Campo rotulo="CNPJ" ajuda={erroDoc && 'Obrigatório para começar.'} erro={mexeu.documento ? erroDoc : undefined}>
             {(id) => <CampoTexto id={id} mono valor={r.documento} onMudar={(v) => (setMexeu((m) => ({ ...m, documento: true })), setR((x) => ({ ...x, documento: v })))} />}
           </Campo>
         </>
@@ -639,6 +639,7 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
       <Badge variant="outline" className="w-fit">
         <BankIcon /> Bancos e ERP conectam na ficha, durante a implantação
       </Badge>
+      <Falta itens={[!!erroNome && 'a razão social', !!erroDoc && (r.documento.trim() ? 'corrigir o CNPJ' : 'o CNPJ'), !analista && 'o analista']} />
     </GavetaFormulario>
   )
 }

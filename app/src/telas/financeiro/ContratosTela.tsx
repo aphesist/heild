@@ -14,7 +14,7 @@ import { useItemNaRota } from '@/nucleo/rotas'
 import { repos } from '@/nucleo/repositorios'
 import { carteiraAgregada } from '@/nucleo/semente/s07'
 import { servicos as apis } from '@/servicos'
-import { BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, ModaisConfig, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
+import { Falta, BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, ModaisConfig, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { useFin, useIntegranteFin, usePodeFin, type ContratoTela, type Fin } from './dados'
 import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, proximaCompetencia, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloMeio, servicos, somarDias, noDiaDoRegistro } from './dominio'
 
@@ -594,7 +594,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
       ) : (
         <>
           {!contrato && (
-            <Campo rotulo="Cliente" erro={!cliente ? 'Escolha o cliente.' : undefined}>
+            <Campo rotulo="Cliente" ajuda={!cliente ? 'Só aparece quem ainda não tem contrato.' : undefined}>
               {(id) => <CampoEscolha id={id} valor={cliente} onMudar={setCliente} opcoes={fin.semContrato.map((x) => ({ valor: x.id, rotulo: x.nome }))} />}
             </Campo>
           )}
@@ -619,7 +619,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
                 Total: <strong className="font-medium tabular-nums">{brl(total)}</strong>/mês
               </span>
             </span>
-            {erros && mexeu && <p className="text-destructive-text text-xs">{erros}</p>}
+            {erros && mexeu ? <p className="text-destructive-text text-xs">{erros}</p> : <Falta itens={[!cliente && 'escolher o cliente', !itens.length && 'ao menos um serviço', itens.some((i) => !i.descricao.trim()) && 'a descrição de cada serviço', itens.some((i) => numero(i.valor) <= 0) && 'o valor de cada serviço']} />}
           </section>
           <div className="grid grid-cols-2 gap-3">
             <Campo rotulo="Vencimento">{(id) => <CampoEscolha id={id} valor={dia} onMudar={setDia} opcoes={[5, 10, 15, 20, 25].map((x) => ({ valor: String(x), rotulo: `dia ${x}` }))} />}</Campo>
@@ -925,7 +925,7 @@ function NovoExtra({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
       <Campo rotulo="Descrição">{(id) => <CampoTexto id={id} valor={descricao} onMudar={setDescricao} placeholder={tipo === 'despesa' ? 'Taxa da Junta, cartório, certidão…' : 'Alteração contratual, IRPF de sócio…'} />}</Campo>
       <Campo rotulo="Valor (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} placeholder="0,00" />}</Campo>
       {tipo === 'despesa' && (
-        <Campo rotulo="Comprovante" erro={erroComprovante ? 'Reembolso precisa do comprovante.' : undefined}>
+        <Campo rotulo="Comprovante" ajuda="Reembolso precisa do comprovante.">
           {() => (
             <span className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="outline" className="w-fit rounded-full" disabled={lendo} onClick={anexar}>
@@ -937,6 +937,7 @@ function NovoExtra({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
         </Campo>
       )}
       {tipo === 'avulso' && <Interruptor ligado={aceite} onMudar={setAceite} rotulo="O cliente já aceitou" detalhe="Por mensagem ou no app (fica guardado como prova). Sem aceite, o integrante manda a proposta antes de faturar." />}
+      <Falta itens={[!cliente && 'escolher o cliente', !descricao.trim() && 'a descrição', !(v > 0) && 'o valor', erroComprovante && 'o comprovante']} />
     </GavetaFormulario>
   )
 }

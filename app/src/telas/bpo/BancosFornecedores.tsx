@@ -9,7 +9,7 @@ import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@
 import type { BpoContaBancaria, BpoFornecedor } from '@/nucleo/modelo/entidades'
 import { repos } from '@/nucleo/repositorios'
 import { ErroServico, servicos } from '@/servicos'
-import { brl, ListaRolavel } from './comum'
+import { Falta, brl, ListaRolavel } from './comum'
 import { agoraBpo, dataCurta, dataHora, diasAte, hojeBpo, quando, type EmpresaVista } from './dados'
 
 const rotuloVia: Record<BpoContaBancaria['via'], string> = { open_finance: 'Open Finance', api_banco: 'API do banco', ofx: 'OFX', manual: 'lançado no ERP' }
@@ -182,12 +182,13 @@ function ConfirmarFornecedor({ f, e, quem, onFechar, executar }: { f: BpoFornece
       }}
     >
       <Campo rotulo="Canal da confirmação">{(id) => <CampoEscolha id={id} valor={r.canal} onMudar={(v) => setR((s) => ({ ...s, canal: v }))} opcoes={canais.map((c) => ({ valor: c, rotulo: c }))} />}</Campo>
-      <Campo rotulo="Com quem falou no fornecedor" erro={erroContato}>
+      <Campo rotulo="Com quem falou no fornecedor" ajuda={erroContato}>
         {(id) => <CampoTexto id={id} valor={r.contato} onMudar={(v) => setR((s) => ({ ...s, contato: v }))} placeholder="Nome e cargo" />}
       </Campo>
-      <Campo rotulo="Banco, agência e conta conferidos" erro={erroBanco}>
+      <Campo rotulo="Banco, agência e conta conferidos" erro={r.banco.trim() ? erroBanco : undefined} ajuda={erroBanco}>
         {(id) => <CampoTexto id={id} mono valor={r.banco} onMudar={(v) => setR((s) => ({ ...s, banco: v }))} placeholder="Itaú 0001 / 12345-6" />}
       </Campo>
+      <Falta itens={[!!erroContato && 'com quem falou', !!erroBanco && 'os dados do banco']} />
     </GavetaFormulario>
   )
 }
@@ -211,10 +212,11 @@ function NovoFornecedor({ aberta, e, onFechar, executar }: { aberta: boolean; e:
         }
       }}
     >
-      <Campo rotulo="Nome do fornecedor" erro={erroNome}>
+      <Campo rotulo="Nome do fornecedor" erro={r.nome.trim() ? erroNome : undefined}>
         {(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => setR((s) => ({ ...s, nome: v }))} />}
       </Campo>
       <Campo rotulo="CNPJ ou CPF (opcional)">{(id) => <CampoTexto id={id} mono valor={r.documento} onMudar={(v) => setR((s) => ({ ...s, documento: v }))} />}</Campo>
+      <Falta itens={[!r.nome.trim() && 'o nome']} />
     </GavetaFormulario>
   )
 }

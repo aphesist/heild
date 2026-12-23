@@ -40,7 +40,22 @@ export const plural = (n: number, um: string, varios: string) => `${n.toLocaleSt
  */
 export function ListaRolavel({ children, principal, className }: { children: ReactNode; /** A lista da tela (teto maior). */ principal?: boolean; className?: string }) {
   // No toque, a área de 44px do último botão passa do fim da lista: sem esta folga ela rolaria alguns pixels à toa, com o esmaecido aceso.
-  return <AreaRolagem className={cn('-mx-2 px-2 pointer-coarse:-mb-3.5 pointer-coarse:pb-3.5', principal ? 'max-h-[72vh] sm:max-h-[60vh]' : 'max-h-96', className)}>{children}</AreaRolagem>
+  return <AreaRolagem className={cn('-mx-2 px-2 pointer-coarse:-mb-3.5 pointer-coarse:pb-3.5', principal ? 'max-h-[72vh] sm:max-h-[60vh] pointer-coarse:max-h-[calc(72vh+0.875rem)] sm:pointer-coarse:max-h-[calc(60vh+0.875rem)]' : 'max-h-96 pointer-coarse:max-h-[calc(24rem+0.875rem)]', className)}>{children}</AreaRolagem>
+}
+
+/**
+ * O que falta para o botão da gaveta acender: fica no fim do formulário, logo
+ * acima do botão. Em formulário longo o fim fica abaixo da dobra: aí o campo
+ * obrigatório também diz que é obrigatório. É ajuda, não acusação (o formulário recém-aberto não mostra erro).
+ * Passe só o que falta: `!nome && 'o nome'`.
+ */
+export function Falta({ itens }: { itens: (string | false | null | undefined)[] }) {
+  const falta = itens.filter((x): x is string => !!x)
+  return (
+    <p role="status" className="text-muted-foreground text-xs empty:hidden">
+      {falta.length > 0 && `Falta ${new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(falta)}.`}
+    </p>
+  )
 }
 
 /** O número grande do topo. Valor na casa dos milhões ou bilhões diminui o corpo em vez de quebrar no meio. */

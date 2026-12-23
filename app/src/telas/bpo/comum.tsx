@@ -19,7 +19,7 @@ import { corAudit, criteriosAudit, dataHora, rotuloCor, rotuloSituacaoErp, type 
 
 export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 export { brl } from './dados'
-export { ListaRolavel, Numero, pct, plural } from '../financeiro/comum'
+export { Falta, ListaRolavel, Numero, pct, plural } from '../financeiro/comum'
 
 /**
  * Moldura de toda aba do BPO, a mesma do Painel: rolagem com as mesmas margens

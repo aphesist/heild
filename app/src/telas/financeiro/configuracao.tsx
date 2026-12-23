@@ -12,6 +12,7 @@ import { banco as bancoDeDados } from '@/nucleo/banco'
 import type { PassoRegua, PoliticaFinanceira } from '@/nucleo/modelo/financeiro'
 import { repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
+import { Falta } from './comum'
 import { useFin } from './dados'
 import { dataCurta, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, rotuloSituacao, servicos as tabServicos } from './dominio'
 
@@ -262,6 +263,7 @@ export function NovoPassoRegua({ onFechar, onSalvar }: Fechar & { onSalvar: (p: 
         {(id) => <CampoArea id={id} valor={d.texto} onMudar={(v) => setD({ ...d, texto: v })} />}
       </Campo>
       <Interruptor ligado={d.ativo} onMudar={(v) => setD({ ...d, ativo: v })} rotulo="Passo ativo" />
+      <Falta itens={[!d.texto.trim() && 'a mensagem']} />
     </GavetaFormulario>
   )
 }

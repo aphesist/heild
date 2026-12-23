@@ -8,7 +8,7 @@ import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/
 import type { Lancamento } from '@/nucleo/modelo/financeiro'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
-import { brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
+import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { ConectarConta } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin, useTitularEscritorio } from './dados'
 import { dataCurta, diasEntre, HOJE } from './dominio'
@@ -378,10 +378,11 @@ function Ajuste({ fin, l, onFechar }: { fin: Fin; l: Lancamento; onFechar: () =>
     >
       <Campo rotulo="Valor do ajuste (R$, com sinal)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Categoria">{(id) => <CampoEscolha id={id} valor={categoria} onMudar={setCategoria} opcoes={fin.categorias.filter((c) => c.ativa).map((c) => ({ valor: c.nome, rotulo: c.nome }))} />}</Campo>
-      <Campo rotulo="Motivo" erro={!motivo.trim() ? 'Ajuste exige o motivo.' : undefined}>{(id) => <CampoTexto id={id} valor={motivo} onMudar={setMotivo} placeholder="Ex.: juros recebidos a mais na baixa" />}</Campo>
+      <Campo rotulo="Motivo" ajuda="Ajuste exige o motivo.">{(id) => <CampoTexto id={id} valor={motivo} onMudar={setMotivo} placeholder="Ex.: juros recebidos a mais na baixa" />}</Campo>
       <p className="text-muted-foreground flex items-center gap-1 text-xs">
         <PencilSimpleIcon className="size-3" /> O mês fechado não aceita ajuste retroativo: reabra com motivo.
       </p>
+      <Falta itens={[!motivo.trim() && 'o motivo']} />
     </GavetaFormulario>
   )
 }

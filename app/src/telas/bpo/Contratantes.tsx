@@ -12,7 +12,7 @@ import type { BolaBpo, BpoItemFila, Subinquilino } from '@/nucleo/modelo/entidad
 import { useTabela } from '@/nucleo/react'
 import { ehGestorBpo, eventoBpo, repos } from '@/nucleo/repositorios'
 import { temas } from '@/theme/temas'
-import { brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Propriedade, Regra, TituloBloco, ListaRolavel, pct, plural } from './comum'
+import { Falta, brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Propriedade, Regra, TituloBloco, ListaRolavel, pct, plural } from './comum'
 import { cnpjValido, formatarCnpj, mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
 import { noDiaDoRegistro } from '../financeiro/dominio'
 import { agoraBpo, dataCurta, dataHora, diasAte, hojeBpo, quando, type ContratanteVista } from './dados'
@@ -205,8 +205,8 @@ function NovoContratante({ onFechar, onCriou }: { onFechar: () => void; onCriou?
         }
       }}
     >
-      <Campo rotulo="Nome do escritório contratante">{(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => setR((x) => ({ ...x, nome: v }))} placeholder="Ex.: Escritório Gama Contabilidade" />}</Campo>
-      <Campo rotulo="CNPJ" erro={r.cnpj && !cnpjOk ? normalizarCnpj(r.cnpj) ? 'Os dígitos verificadores não conferem.' : 'CNPJ incompleto: são 14 letras e números.' : undefined}>
+      <Campo rotulo="Nome do escritório contratante" ajuda={!r.nome.trim() && 'Obrigatório para criar.'}>{(id) => <CampoTexto id={id} valor={r.nome} onMudar={(v) => setR((x) => ({ ...x, nome: v }))} placeholder="Ex.: Escritório Gama Contabilidade" />}</Campo>
+      <Campo rotulo="CNPJ" ajuda={!r.cnpj && 'Obrigatório para criar.'} erro={r.cnpj && !cnpjOk ? normalizarCnpj(r.cnpj) ? 'Os dígitos verificadores não conferem.' : 'CNPJ incompleto: são 14 letras e números.' : undefined}>
         {(id) => <CampoTexto id={id} mono valor={r.cnpj} onMudar={(v) => setR((x) => ({ ...x, cnpj: v }))} placeholder="00.000.000/0000-00" />}
       </Campo>
       <Campo rotulo="Departamentos contratados" ajuda="A mãe só vê estes (BPO-002).">
@@ -231,6 +231,7 @@ function NovoContratante({ onFechar, onCriou }: { onFechar: () => void; onCriou?
       </div>
       <Campo rotulo="Tema do contratante (portal e app)">{(id) => <CampoEscolha id={id} valor={r.tema} onMudar={(v) => setR((x) => ({ ...x, tema: v }))} opcoes={temas.map((t) => ({ valor: t.id, rotulo: t.nome_produto }))} />}</Campo>
       <Campo rotulo="Modo de contato com o cliente final">{(id) => <CampoEscolha id={id} valor={r.contato} onMudar={(v) => setR((x) => ({ ...x, contato: v }))} opcoes={(Object.keys(rotuloModoContato) as Subinquilino['modo_contato'][]).map((k) => ({ valor: k, rotulo: rotuloModoContato[k] }))} />}</Campo>
+      <Falta itens={[!r.nome.trim() && 'o nome', !r.cnpj.trim() ? 'o CNPJ' : !cnpjOk && 'corrigir o CNPJ', r.escopo.length === 0 && 'ao menos um departamento', !(Number(r.sla) > 0) && 'o SLA']} />
     </GavetaFormulario>
   )
 }
@@ -508,6 +509,7 @@ function ImportarEmpresas({ c, onFechar }: { c: ContratanteVista; onFechar: () =
         {(id) => <CampoArea id={id} valor={texto} onMudar={setTexto} linhas={6} placeholder={'Padaria Aurora; 12.345.678/0001-95; Simples Nacional\nOficina Leste; 98.765.432/0001-98; Lucro Presumido'} />}
       </Campo>
       <Campo rotulo="Departamentos destas empresas">{() => <Fichas rotulo="Departamentos destas empresas" valores={deptos} onMudar={setDeptos} opcoes={c.escopo_mae.map((d) => ({ valor: d, rotulo: rotuloDepto[d] ?? d }))} />}</Campo>
+      <Falta itens={[novas.length === 0 && 'ao menos uma empresa nova com CNPJ válido', deptos.length === 0 && 'ao menos um departamento']} />
     </GavetaFormulario>
   )
 }
@@ -612,6 +614,7 @@ function GavetaRevisao({ c, f, onFechar }: { c: ContratanteVista; f: BpoItemFila
       <Campo rotulo="Resumo do que mudou" ajuda="O RT lê isto antes de aprovar. Vai ligado à entrega por hash.">
         {(id) => <CampoArea id={id} valor={resumo} onMudar={setResumo} linhas={4} placeholder="Ex.: receita de outubro R$ 84 mil (setembro R$ 79 mil); anexo III; sem retenção" />}
       </Campo>
+      <Falta itens={[!resumo.trim() && 'o resumo']} />
     </GavetaFormulario>
   )
 }
@@ -729,6 +732,7 @@ export function PedidoContratante({ c, onFechar, canal, comoConvidado }: { c: Co
           <input type="checkbox" className="accent-foreground size-4" checked={r.revisao} onChange={(ev) => setR((x) => ({ ...x, revisao: ev.target.checked }))} /> Transmite ou demonstra: precisa da revisão do responsável técnico
         </label>
       )}
+      <Falta itens={[!r.empresa && 'escolher a empresa', !r.texto.trim() && 'o pedido', !r.prazo && 'o prazo']} />
     </GavetaFormulario>
   )
 }
@@ -1126,6 +1130,7 @@ function EncerrarContratante({ c, onFechar }: { c: ContratanteVista; onFechar: (
       }}
     >
       <Campo rotulo="Motivo">{(id) => <CampoArea id={id} valor={motivo} onMudar={setMotivo} linhas={3} placeholder="Ex.: o contratante internalizou o DP" />}</Campo>
+      <Falta itens={[!motivo.trim() && 'o motivo']} />
     </GavetaFormulario>
   )
 }
@@ -1387,6 +1392,7 @@ function ConvidarPessoa({ c, onFechar, onConvidou }: { c: ContratanteVista; onFe
           />
         )}
       </Campo>
+      <Falta itens={[!r.nome.trim() && 'o nome', !r.email.trim() ? 'o e-mail' : (repetido || !/^\S+@\S+\.\S+$/.test(r.email)) && 'corrigir o e-mail']} />
     </GavetaFormulario>
   )
 }

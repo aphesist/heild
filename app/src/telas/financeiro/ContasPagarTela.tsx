@@ -9,7 +9,7 @@ import type { ContaPagarFin } from '@/nucleo/modelo/financeiro'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
-import { brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, PaginaFin, Pergunta, plural } from './comum'
+import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, PaginaFin, Pergunta, plural } from './comum'
 import { DegrausAlcada } from './configuracao'
 import { useFin, useIntegranteFin, useLimiteAprovacao, usePodeFin, type Fin } from './dados'
 import { dataCurta, diasEntre, HOJE, somarDias } from './dominio'
@@ -370,6 +370,7 @@ function CapturarConta({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
       <Campo rotulo="Categoria" ajuda="O integrante propõe pela regra do fornecedor; você ajusta.">{(id) => <CampoEscolha id={id} valor={categoria} onMudar={setCategoria} opcoes={fin.categorias.filter((c) => c.ativa && c.natureza !== 'receita').map((c) => ({ valor: c.nome, rotulo: c.nome }))} />}</Campo>
       {duplicada && <Nota tom="alerta">Parece duplicada: {duplicada.fornecedor}, {brl(duplicada.valor, true)}, vence {dataCurta(duplicada.vencimento)}.</Nota>}
       {novo && !duplicada && <Nota tom="alerta">Fornecedor novo: vai com alerta para conferir o CNPJ antes de aprovar.</Nota>}
+      <Falta itens={[!fornecedor.trim() && 'o fornecedor', numero(valor) <= 0 && 'o valor']} />
     </GavetaFormulario>
   )
 }

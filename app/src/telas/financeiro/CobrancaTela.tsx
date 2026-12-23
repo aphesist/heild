@@ -13,7 +13,7 @@ import { useItemNaRota } from '@/nucleo/rotas'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
 import { linhasDoMes } from './cartoes'
-import { brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural, SeloSituacao } from './comum'
+import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural, SeloSituacao } from './comum'
 import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro } from './dominio'
@@ -551,13 +551,14 @@ function PagamentoFora({ c, onFechar, onSalvar }: { c: Cobranca; onFechar: () =>
     <GavetaFormulario aberta onFechar={onFechar} titulo="Registrar pagamento fora do provedor" descricao="Depósito, TED para outra conta ou dinheiro. Baixa manual exige o comprovante; a conciliação confere depois." acao="Dar baixa" acaoDesabilitada={numero(valor) <= 0 || !comprovante} onAcao={() => onSalvar(numero(valor), data, comprovante!)}>
       <Campo rotulo="Valor recebido (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Data">{(id) => <CampoEscolha id={id} valor={data} onMudar={setData} opcoes={[0, -1, -2, -3, -5].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
-      <Campo rotulo="Comprovante" erro={!comprovante ? 'Baixa manual precisa do comprovante.' : undefined}>
+      <Campo rotulo="Comprovante" ajuda="Baixa manual precisa do comprovante.">
         {() => (
           <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => setComprovante('comprovante-pagamento.pdf')}>
             <FileArrowUpIcon /> {comprovante ? `${comprovante} anexado` : 'Anexar'}
           </Button>
         )}
       </Campo>
+      <Falta itens={[numero(valor) <= 0 && 'o valor', !comprovante && 'o comprovante']} />
     </GavetaFormulario>
   )
 }
@@ -570,7 +571,8 @@ function Substituir({ c, onFechar, onPreparar }: { c: Cobranca; onFechar: () => 
     <GavetaFormulario aberta onFechar={onFechar} titulo={`Substituir a ${c.numero}`} descricao="Substituir é sempre cartão: a fatura atual e as notas saem como substituídas (com motivo) e a nova é emitida." acao="Preparar o cartão" acaoDesabilitada={!motivo.trim() || numero(valor) <= 0} onAcao={() => onPreparar(numero(valor), venc, motivo.trim())}>
       <Campo rotulo="Novo valor (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Novo vencimento">{(id) => <CampoEscolha id={id} valor={venc} onMudar={setVenc} opcoes={[3, 5, 7, 10, 15].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
-      <Campo rotulo="Motivo" erro={!motivo.trim() ? 'Substituir exige o motivo.' : undefined}>{(id) => <CampoTexto id={id} valor={motivo} onMudar={setMotivo} placeholder="Ex.: valor do extra estava errado" />}</Campo>
+      <Campo rotulo="Motivo" ajuda="Substituir exige o motivo.">{(id) => <CampoTexto id={id} valor={motivo} onMudar={setMotivo} placeholder="Ex.: valor do extra estava errado" />}</Campo>
+      <Falta itens={[numero(valor) <= 0 && 'o valor', !motivo.trim() && 'o motivo']} />
     </GavetaFormulario>
   )
 }
