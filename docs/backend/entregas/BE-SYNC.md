@@ -1,6 +1,6 @@
 # BE-SYNC: o wireframe no backend e a tela ligada à API
 
-Branch `be-sync`, criado de `origin/backend` (78497a4). Trouxe o `wireframe` em 4597eaf. Nada em nuvem: tudo foi feito e testado contra o Postgres local.
+Branch `be-sync`, criado de `origin/backend` (78497a4) e atualizado até d33be03 (#60 e #61). Trouxe o `wireframe` em 4597eaf. Nada em nuvem: tudo foi feito e testado contra o Postgres local.
 
 ## 1. O merge
 
@@ -69,7 +69,36 @@ O detalhe por módulo (serviços, roteiros, operações sem ferramenta tipada) s
 
 `conferir:escrita` lê o código sem rodar: patch montado em variável não aparece para ele, e quem pega é a suíte no modo `api`.
 
-## 5. Desvios e propostas (para a coordenação)
+## 5. Sigilo na leitura
+
+Achado da BE-E7B, confirmado e maior que o relatado. `podeLerLinha` (`app/src/nucleo/permissoes/leitura.ts`) entregava contrato e cobrança por `cliente.listar`, item de contrato por `tarefa.listar`, e contas a pagar, extrato, parcelas, recebimentos, contas bancárias e fechamento sem regra nenhuma: toda a equipe recebia. O teste de vazamento (`servidor/test/sigilo-leitura.test.ts`, 11 casos) falhava antes da correção.
+
+| O que | Quem recebe agora | Plano |
+| --- | --- | --- |
+| Contratos, itens, aditivos, avulsos, despesas | Administrador, Gestor com o Financeiro, exceção `aba.financeiro.contratos` (ou `.honorarios`, o nome antigo) | 09, R8 e 10.6 |
+| Lote, cobrança, parcela, recebimento, nota do escritório | idem, exceção `.cobrancas` | 09, 10.6 |
+| Contas a pagar | idem, exceção `.contas_pagar` | 09, 10.6 |
+| Contas bancárias, extrato, regras | idem, exceção `.conciliacao` | 09, 10.6 |
+| Fechamento financeiro | Administrador e Gestor com o Financeiro; nunca por exceção | 09, P5 |
+| Categorias, centros de custo, política | quem lê qualquer aba | apoio das telas |
+| Conta e extrato com titular empresa | setor do BPO | 10, F1 |
+| Cartão, evento e conversa do time do integrante do Financeiro | quem lê a aba da ferramenta (e quem foi nomeado para decidir o cartão) | levavam o valor no texto |
+| Honorário do BPO, extra do volume, crédito de SLA | quem gere o BPO; para o Membro o campo vem nulo | 09, R8 |
+| Margem do contratante | só o Administrador | 10, 5.4 |
+| Portal, extensão e ausência | a própria pessoa, Gestor e Administrador | 05, 8.1 |
+| Tempo e fechamento do Timesheet | nunca a pessoa do cliente (o fechamento leva o custo-hora) | 05, 8.4 |
+
+A leitura do Financeiro passou a ter uma ferramenta por aba (`financeiro.ler_contratos`, `_cobrancas`, `_contas_pagar`, `_conciliacao`, `_resultado`), e `financeiro.ler` passou a pedir gestão do setor.
+
+O que fica:
+
+- **Modo local.** A regra não é chamada no navegador: a demonstração inteira mora nele, para qualquer conta, e a tela esconde pelo perfil. Não mudei.
+- **Antes do login no modo `api`.** Só na demonstração, a tela lê como Administrador para montar a lista de contas; até um segundo depois de a conta entrar, a leitura dela substitui tudo. Com login de verdade isso não pode existir.
+- **Avisos.** O texto de um aviso ao setor segue a regra do setor do aviso.
+- **Custo-hora e fechamento do Timesheet** seguem com qualquer Gestor (decisão de 15/11/2026). O 05 (8.1) fala em Gestor com Gestão ou Financeiro: a confirmar com o dono.
+- **BPO, Rentabilidade pelo recebido.** O Gestor do BPO com Gestão e sem Financeiro não recebe cobrança, então essa visão mostra zero para ele no modo `api`. Proposta: a leitura vir pronta do servidor.
+
+## 6. Desvios e propostas (para a coordenação)
 
 1. **`usar_modelo: false` na prévia.** A prévia das suposições roda a cada pausa de digitação e a API sobe com o fornecedor de demonstração, que não tem resposta para ela: a tela pede só as regras. O pedido em si não manda o campo. Proposta: a API decide pelo ambiente e a tela deixa de mandar.
 2. **Cartão corrigível.** `cartao.atualizar` passou a aceitar `argumentos`, `comentario` e `extras` (a fase 6 do `wireframe` corrige no próprio cartão). A regra do repositório segura o resto: cartão do executor, do motor, de memória ou já decidido não muda por ali.
@@ -81,6 +110,8 @@ O detalhe por módulo (serviços, roteiros, operações sem ferramenta tipada) s
 ### Fora de `app/`
 
 - `servidor/contratos/*`: regenerados pelo script.
-- `servidor/test/aprovacao-executor.test.ts`: um teste a mais, da regra do item 2.
+- `servidor/test/aprovacao-executor.test.ts`: um teste a mais, da regra do desvio 2.
+- `servidor/src/executor/sincronizar.ts` e `executor.ts`: a linha sai sem o campo que a conta não pode ver.
+- `servidor/test/sigilo-leitura.test.ts`: o teste de vazamento.
 - `package.json` da raiz: os arquivos novos no `lint`.
 
