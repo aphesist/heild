@@ -365,6 +365,8 @@ const { entrar } = require('./lib/entrar.cjs')
   }
   await minhaConta()
   ok(await existe('[data-verificacao-estado="ligada"]'), 'Minha conta mostra a verificação ligada')
+  const textoConta = (await dlg().innerText()).replace(/\s+/g, ' ')
+  ok(textoConta.includes('Gestor · Fiscal') && !textoConta.includes('Fiscal · Fiscal'), 'Minha conta mostra o setor do Gestor uma vez')
   ok((await dlg().getByRole('button', { name: 'Desligar' }).count()) === 0, 'Gestor não desliga a verificação')
   await dlg().getByRole('button', { name: 'Novos códigos' }).click()
   await confirmar('Gerar novos')

@@ -116,7 +116,8 @@ export function MinhaConta({ onFechar, onAlternarModo }: { onFechar: () => void;
         <span className="text-sm font-medium">Papel e setores</span>
         <span className="bg-sunken/60 flex items-center gap-2 rounded-md px-3 py-2.5 text-sm">
           <LockSimpleIcon className="text-muted-foreground size-4 shrink-0" />
-          {papelExibido(usuario)} · {permissoes.resumo}
+          {/* O rótulo do Gestor já traz o setor que ele gere: o resumo diz todos, uma vez. */}
+          {usuario.papel === 'gestor' ? 'Gestor' : papelExibido(usuario)} · {permissoes.resumo}
         </span>
         <span className="text-muted-foreground text-xs">E-mail, papel e setores são editados pelo Administrador (Configurações › Equipe).</span>
       </section>
