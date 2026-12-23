@@ -22,7 +22,7 @@
 
 **Contra o servidor da BE-E7A** (`be-e7a-timesheet` em 8adfdaf, em demonstração, com Postgres local): 8 cenários em `testes/e2e/real.e2e.ts`, todos passando: vínculo, lista de portais com o hash conferido, pulso aceito, lote aceito, renovação com giro do token, captura ligada pelo Administrador e com ciência chegando na configuração, pausa e volta, `timesheet.contexto_atual`, desvincular e revogação pela plataforma. Para repetir, subir aquele servidor (`npm run preparar && npm start`, Node 24) e rodar `HEILD_API_REAL=http://127.0.0.1:8787 npm run test:e2e`.
 
-**Só contra o simulado:** resposta de renovação perdida com o service worker encerrado, reapresentação de token morto e o envio de arquivos (o servidor ainda recusa o token do dispositivo em `documento.*`).
+**Só contra o simulado:** resposta de renovação perdida com o service worker encerrado, reapresentação de token morto e o envio de arquivos (esquemas da BE-E2 em 621db90; o token do dispositivo só vale neles quando a BE-E7A ligar a porta).
 
 **Não testado:**
 
@@ -35,8 +35,8 @@
 
 | # | Falta | Hoje, na extensão | Trilha |
 | --- | --- | --- | --- |
-| 1 | `documento.preparar_envio` e `documento.registrar` aceitarem o token do dispositivo (`sessaoDaExtensao`); o escopo da BE-E7A já os lista | O aviso aparece e o envio falha com erro na tela | BE-E2 |
-| 2 | CORS do PUT de upload para `chrome-extension://<id>` do Chrome e do Edge, por configuração | O domínio do armazenamento **não** está nas permissões | BE-E2 |
+| 1 | Ligar o token do dispositivo à porta de `documento.*` (`ligarDispositivos`, em `be-e2-arquivos`) | O aviso aparece e o envio falha com erro na tela | BE-E7A |
+| 2 | Pôr os ids publicados do Chrome e do Edge em `HEILD_ORIGENS_EXTENSAO` (CORS do PUT, já pronto na BE-E2) | O domínio do armazenamento **não** está nas permissões | Implantação |
 | 3 | Seletores e rótulos de identificação na lista (o publicado manda só `leitura`, em texto) | Usa os rótulos embutidos de mesmo domínio | BE-E7A |
 
 O lote fica em 60 pulsos por chamada, o máximo do servidor (a coordenação tinha pedido 120). O servidor responde o resultado por item; como todo item recusado é definitivo, a extensão tira o lote inteiro da fila.
@@ -90,7 +90,7 @@ O formato das chamadas segue o servidor da BE-E7A, como manda o adendo do EXTENS
 3. `npm ci && npm run typecheck && npm test && npm run test:e2e && npm run empacotar`.
 4. **Chrome:** Novo item › enviar `heild-extensao-1.0.0-chrome.zip` › ficha (abaixo) › Privacidade (finalidade única, justificativas, dados coletados) › Distribuição: **Não listada** › enviar para revisão.
 5. **Edge:** Partner Center › Extensões › Nova › enviar o `.zip` do Edge › visibilidade **Oculta** › notas para certificação (como testar, com uma conta de demonstração) › publicar.
-6. Anotar o **id** de cada loja: a plataforma recebe o id na URL de vínculo, mas a política de instalação pelo escritório (`ExtensionInstallForcelist`) precisa dele.
+6. Anotar o **id** de cada loja: vai em `HEILD_ORIGENS_EXTENSAO` (CORS do upload) e a plataforma recebe o id na URL de vínculo, mas a política de instalação pelo escritório (`ExtensionInstallForcelist`) precisa dele.
 7. **Versão nova:** subir `version` no `package.json`, empacotar, enviar. Permissão nova entra como opcional, para não desligar a extensão de ninguém. Versão mínima aceita: `HEILD_EXTENSAO_MINIMA` no servidor.
 
 ## Ficha da loja

@@ -96,9 +96,9 @@ export async function contexto(id: number) {
   }
 }
 
-export async function preparar(entrada: unknown, id: number, sha: string) {
+export async function preparar(entrada: unknown) {
   if (!(await ligados())) throw new Error('A captura de downloads está desligada.')
-  return SaidaPrepararEnvio.parse(await chamar('documento.preparar_envio', EntradaPrepararEnvio.parse(entrada), `envio:${id}:${sha.slice(0, 32)}`))
+  return SaidaPrepararEnvio.parse(await chamar('documento.preparar_envio', EntradaPrepararEnvio.parse(entrada)))
 }
 
 export async function registrar(entrada: unknown, id: number) {

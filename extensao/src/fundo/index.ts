@@ -102,7 +102,7 @@ type Pedido =
   | { tipo: 'permissoes_mudaram' }
   | { tipo: 'pendentes' }
   | { tipo: 'contexto'; id: number }
-  | { tipo: 'preparar'; id: number; sha: string; entrada: unknown }
+  | { tipo: 'preparar'; entrada: unknown }
   | { tipo: 'registrar'; id: number; entrada: unknown }
   | { tipo: 'dispensar'; id: number }
 
@@ -130,7 +130,7 @@ async function daExtensao(m: Pedido): Promise<unknown> {
     case 'contexto':
       return downloads.contexto(m.id)
     case 'preparar':
-      return downloads.preparar(m.entrada, m.id, m.sha)
+      return downloads.preparar(m.entrada)
     case 'registrar':
       return downloads.registrar(m.entrada, m.id)
     case 'dispensar':

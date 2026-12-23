@@ -125,29 +125,34 @@ export const SaidaContexto = z.object({
   cliente: z.object({ id: Id, nome: z.string(), documento: z.string().nullable() }).nullable(),
 })
 
-/* PENDENTE (BE-E2): as duas ferramentas de documento ainda recusam o token do dispositivo. */
+/*
+ * A captura de downloads (BE-E2, `be-e2-arquivos` em 621db90). Sem `versao_extensao` no corpo:
+ * os esquemas do servidor recusam campo a mais. O token só vale nelas quando o Timesheet se
+ * ligar à porta de dispositivos (PENDENTE na BE-E7A).
+ */
 export const EntradaPrepararEnvio = z
   .object({
     cliente_id: Id,
-    nome_arquivo: z.string().min(1).max(255),
-    mime: z.string().min(1).max(120),
-    tamanho: z.number().int().positive(),
+    nome_arquivo: z.string().min(1).max(200),
+    tipo_conteudo: z.string().min(1).max(120),
+    tamanho_bytes: z.number().int().positive(),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
   })
   .strict()
 export const SaidaPrepararEnvio = z.object({
   envio_id: Id,
+  metodo: z.literal('PUT'),
   url: z.url(),
   cabecalhos: z.record(z.string(), z.string()),
   expira_em: Instante,
 })
 
+/** O cliente já está no envio: não se manda de novo. */
 export const EntradaRegistrar = z
   .object({
     envio_id: Id,
-    cliente_id: Id,
-    nome_arquivo: z.string().min(1).max(255),
     origem_portal: z.string().min(1).max(80),
+    nome_arquivo: z.string().min(1).max(200),
     competencia: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
   })
   .strict()

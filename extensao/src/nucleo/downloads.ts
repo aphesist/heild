@@ -53,4 +53,5 @@ export function copiaConfere(o: { tamanhoBaixado: number; tamanho: number; tipo:
   return o.tamanhoBaixado <= 0 || o.tamanhoBaixado === o.tamanho
 }
 
-export const TAMANHO_MAXIMO = 25 * 1024 * 1024
+/** O teto do servidor. */
+export const TAMANHO_MAXIMO = 50 * 1024 * 1024

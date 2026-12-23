@@ -160,7 +160,7 @@ export async function subirServidor(apiReal?: string) {
     const esquema = esquemas[nome]
     if (!esquema) return recusar(404, 'FERRAMENTA_DESCONHECIDA', 'ferramenta fora do escopo da extensão')
     if (!valida(esquema)) return falha(400, 'ENTRADA_INVALIDA')
-    if (!['extensao.configuracao', 'timesheet.contexto_atual'].includes(nome)) {
+    if (!['extensao.configuracao', 'timesheet.contexto_atual', 'documento.preparar_envio'].includes(nome)) {
       if (!chave || !/^[A-Za-z0-9_.:-]{8,200}$/.test(chave)) return recusar(400, 'FALTA_CHAVE_IDEMPOTENCIA')
       const anteriorCorpo = estado.chaves.get(`${nome} ${chave}`)
       if (anteriorCorpo && anteriorCorpo !== bruto) return recusar(409, 'CHAVE_REUSADA')
@@ -184,16 +184,17 @@ export async function subirServidor(apiReal?: string) {
       case 'documento.preparar_envio': {
         const id = `env${envios.size + 1}`
         envios.set(id, entrada as z.infer<typeof c.EntradaPrepararEnvio>)
-        return ok({ envio_id: id, url: `https://upload.heild.test/${id}`, cabecalhos: { 'Content-Type': String(entrada.mime) }, expira_em: em(300_000) })
+        return ok({ envio_id: id, metodo: 'PUT', url: `https://upload.heild.test/${id}`, cabecalhos: { 'content-type': String(entrada.tipo_conteudo), 'content-length': String(entrada.tamanho_bytes) }, expira_em: em(300_000) })
       }
       default: {
         const enviado = estado.enviados.get(String(entrada.envio_id))
         const pedido = envios.get(String(entrada.envio_id))
         if (!enviado || !pedido) return recusar(422, 'FALTA_DOCUMENTO', 'registrar sem o upload')
-        if (createHash('sha256').update(enviado).digest('hex') !== pedido.sha256 || enviado.length !== pedido.tamanho)
+        if (createHash('sha256').update(enviado).digest('hex') !== pedido.sha256 || enviado.length !== pedido.tamanho_bytes)
           return recusar(422, 'VALIDADOR_FALHOU', 'tamanho ou SHA-256 não conferem')
-        estado.registrados.push(entrada)
-        return ok({ documento_id: 'doc1' })
+        if (!estado.portais.some((p) => p.id === entrada.origem_portal)) return recusar(400, 'ENTRADA_INVALIDA', 'portal fora da lista')
+        estado.registrados.push({ ...entrada, cliente_id: pedido.cliente_id })
+        return ok({ documento_id: 'doc1', estado: 'aguardando_conferencia', tipo: 'guia' })
       }
     }
   }
@@ -240,7 +241,11 @@ export async function subirServidor(apiReal?: string) {
         }
         if (host === 'upload.heild.test') {
           res.writeHead(200, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'PUT', 'access-control-allow-headers': 'content-type' })
-          if (req.method === 'PUT') estado.enviados.set(url.pathname.slice(1), corpo)
+          if (req.method === 'PUT') {
+            // Como o armazenamento de verdade: a mesma URL não grava duas vezes.
+            if (estado.enviados.has(url.pathname.slice(1))) res.statusCode = 412
+            else estado.enviados.set(url.pathname.slice(1), corpo)
+          }
           return res.end()
         }
         if (host === 'app.heild.test') {

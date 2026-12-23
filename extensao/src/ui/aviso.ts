@@ -35,17 +35,16 @@ async function buscarDeNovo(c: Ctx): Promise<Arquivo | null> {
 
 async function enviar(c: Ctx, a: Arquivo) {
   const sha = await sha256Hex(a.dados)
-  const nome = a.nome.slice(-255)
+  const nome = a.nome.slice(-200)
   const envio = await pedir<{ envio_id: string; url: string; cabecalhos: Record<string, string> }>({
     tipo: 'preparar',
-    id: c.id,
-    sha,
-    entrada: { cliente_id: c.cliente!.id, nome_arquivo: nome, mime: a.mime, tamanho: a.dados.length, sha256: sha },
+    entrada: { cliente_id: c.cliente!.id, nome_arquivo: nome, tipo_conteudo: a.mime, tamanho_bytes: a.dados.length, sha256: sha },
   })
   const r = await fetch(envio.url, { method: 'PUT', headers: envio.cabecalhos, body: a.dados as BodyInit, signal: AbortSignal.timeout(60_000) })
-  if (!r.ok) throw new Error('O envio do arquivo falhou. Tente de novo.')
+  // 412: o arquivo já subiu por esta URL; segue para o registro.
+  if (!r.ok && r.status !== 412) throw new Error('O envio do arquivo falhou. Tente de novo.')
   const competencia = competenciaDoNome(nome)
-  await pedir({ tipo: 'registrar', id: c.id, entrada: { envio_id: envio.envio_id, cliente_id: c.cliente!.id, nome_arquivo: nome, origem_portal: c.portal, ...(competencia ? { competencia } : {}) } })
+  await pedir({ tipo: 'registrar', id: c.id, entrada: { envio_id: envio.envio_id, nome_arquivo: nome, origem_portal: c.portal, ...(competencia ? { competencia } : {}) } })
 }
 
 export function areaDeSoltar(aoReceber: (a: Arquivo) => void): HTMLElement {
