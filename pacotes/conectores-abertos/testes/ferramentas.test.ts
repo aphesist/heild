@@ -9,7 +9,9 @@ import { ambiente, caiu, ferramentas, gravada, json, rotasGravadas, type Rota } 
 describe('definições', () => {
   it('são todas de leitura, estritas e sem acesso pelo app do cliente', () => {
     const { defs } = ferramentas()
-    expect(defs.length).toBe(14)
+    expect(defs.length).toBe(13)
+    // A consulta de CNPJ é ferramenta da BE-E4A; aqui fica só a porta (nome repetido derruba o servidor).
+    expect(defs.map((d) => d.nome)).not.toContain('cadastro.consultar_cnpj')
     for (const d of defs) {
       expect(d.meta).toMatchObject({ nivel: 'ler', setor: 'geral' })
       expect(d.meta.exposta_ao_cliente).toBeUndefined()
@@ -189,36 +191,6 @@ describe('cache velho não entra em conta', () => {
 })
 
 describe('cadastro, tabelas, reforma e legislação', () => {
-  it('CNPJ sem base local vem da reserva, marcado; o nível decide o que volta', async () => {
-    const { chamar } = ferramentas()
-    const basico = await chamar('cadastro.consultar_cnpj', { cnpj: '00.000.000/0001-91' })
-    expect(basico).toMatchObject({ origem: 'brasilapi', cadastro: { cnpj: '00000000000191', matriz: true } })
-    expect(basico.cadastro.socios).toBeUndefined()
-    const completo = await chamar('cadastro.consultar_cnpj', { cnpj: '00000000000191', nivel: 'empresa' })
-    expect(completo.cadastro.socios).toHaveLength(2)
-    expect(completo.cadastro.cnaes_secundarios).toEqual([{ codigo: '6499999', descricao: expect.any(String) }])
-  })
-
-  it('CNPJ alfanumérico mantém as letras até a fonte', async () => {
-    const resposta = gravada('brasilapi-cnpj-00000000000191.json').replace('00000000000191', '12ABC34501DE35')
-    const t = ferramentas([[/api\/cnpj\/v1\/12ABC34501DE35$/, json(resposta)], ...rotasGravadas()])
-    const r = await t.chamar('cadastro.consultar_cnpj', { cnpj: '12.abc.345/01de-35' })
-    expect(r.cadastro.cnpj).toBe('12ABC34501DE35')
-    expect(t.chamadas.map((c) => c.url)).toEqual(['https://brasilapi.com.br/api/cnpj/v1/12ABC34501DE35'])
-  })
-
-  it('CNPJ com dígito errado não sai da casa', async () => {
-    const t = ferramentas()
-    await expect(t.chamar('cadastro.consultar_cnpj', { cnpj: '00000000000192' })).rejects.toMatchObject({ codigo: 'ENTRADA_INVALIDA' })
-    expect(t.chamadas).toHaveLength(0)
-  })
-
-  it('sem reserva e sem base, diz que a base não foi carregada', async () => {
-    const t = ferramentas(rotasGravadas(), { reservaCnpj: false })
-    await expect(t.chamar('cadastro.consultar_cnpj', { cnpj: '00000000000191' })).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
-    expect(t.chamadas).toHaveLength(0)
-  })
-
   it('CEP cai para o ViaCEP quando a BrasilAPI falha', async () => {
     const t = ferramentas([
       [/brasilapi.*cep/, caiu() as never],

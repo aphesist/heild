@@ -1,13 +1,9 @@
 import { z } from 'zod'
-import { cnpjValido, normalizarCnpj } from '@heild/dominio'
 import { definirFerramenta, ErroHeild, type DefinicaoFerramenta, type Ferramenta } from '@heild/processos'
-import type { Sql } from 'postgres'
 import { Calendario, procedenciaDoCalendario } from './calculo/calendario.ts'
 import { exigirAtual, juntar, marcar } from './calculo/procedencia.ts'
 import { fatorDiario, jurosDeMora, mensais } from './calculo/selic.ts'
-import { consultarBase, estabelecimentosDaRaiz } from './cnpj/consulta.ts'
 import { fimDoMes, ptax, serie, SERIES, type Indice } from './fontes/bcb.ts'
-import { cnpjNaReserva } from './fontes/brasilapi-cnpj.ts'
 import { cru, regimeGeral, versao } from './fontes/calculadora-rfb.ts'
 import { cep } from './fontes/cep.ts'
 import { feriados } from './fontes/feriados.ts'
@@ -25,10 +21,6 @@ const NOTA_DO_ARREDONDAMENTO = 'Cada parcela arredondada ao centavo mais próxim
 
 export interface OpcoesFerramentas {
   fontes: () => Fontes
-  /** Banco com a base local do CNPJ; sem ele, a consulta usa só a reserva. */
-  sql: () => Sql | null
-  /** Consulta de CNPJ na BrasilAPI quando a base local não responde (catálogo: reserva). */
-  reservaCnpj: boolean
   calculadoraBase: string
   /** Teto da ferramenta inteira: abaixo do teto do pedido HTTP (15 s). */
   tempoMs: number
@@ -89,45 +81,6 @@ export function ferramentasAbertas(o: OpcoesFerramentas): DefinicaoFerramenta[] 
   const doCalendario = () => procedenciaDoCalendario(f().bcb_sgs.agora())
 
   return [
-    ferramenta(
-      'cadastro.consultar_cnpj',
-      'Cadastro público de um CNPJ (dados abertos da Receita; BrasilAPI de reserva). Dado "da Receita, a conferir". Com `raiz`, lista matriz e filiais.',
-      z
-        .object({
-          cnpj: z.string().max(20).optional(),
-          raiz: z.string().regex(/^[0-9A-Z]{8}$/).optional(),
-          depois_de: z.string().regex(/^[0-9A-Z]{4}$/).optional(),
-          nivel: z.enum(['basica', 'qsa', 'empresa']).default('basica'),
-        })
-        .strict()
-        .refine((x) => Boolean(x.cnpj) !== Boolean(x.raiz), 'Informe o CNPJ ou a raiz (um dos dois).'),
-      async (e) => {
-        const sql = o.sql()
-        if (e.raiz) {
-          if (!sql) throw new ErroFonte('INDISPONIVEL', 'A base local do CNPJ não está ligada.', 'dados_abertos_cnpj')
-          const l = await estabelecimentosDaRaiz(sql, e.raiz, e.depois_de ?? '', 20)
-          return { raiz: e.raiz, estabelecimentos: l.slice(0, 20), proximo: l.length > 20 ? l[19]!.ordem : null }
-        }
-        const cnpj = normalizarCnpj(e.cnpj)
-        if (!cnpj || !cnpjValido(cnpj)) throw new ErroFonte('ENTRADA_INVALIDA', 'CNPJ inválido: confira os dígitos.', 'dados_abertos_cnpj')
-        const local = sql ? await consultarBase(sql, cnpj, e.nivel) : { versao: null, cadastro: null }
-        const externo = ['razao_social', 'nome_fantasia', 'endereco', 'email', 'telefone', 'socios']
-        if (local.cadastro) return { origem: 'dados_abertos', referencia: local.versao!.mes, cadastro: local.cadastro, origem_externa: externo, degradado: null }
-        // A base completa do mês é a resposta; amostra ou base vazia não sabem o que falta.
-        const semBase = !local.versao || local.versao.amostra
-        const naoAchei = () =>
-          new ErroFonte('NAO_ENCONTRADO', semBase ? 'CNPJ não encontrado.' : `CNPJ não está nos dados abertos de ${local.versao!.mes} (empresa nova entra no arquivo do mês seguinte).`, 'dados_abertos_cnpj')
-        if (!o.reservaCnpj) throw semBase ? new ErroFonte('INDISPONIVEL', 'A base do CNPJ ainda não foi carregada e a reserva está desligada.', 'dados_abertos_cnpj') : naoAchei()
-        try {
-          const r = await cnpjNaReserva(f().brasilapi_cnpj, cnpj, e.nivel)
-          return { origem: 'brasilapi', referencia: r.procedencia.obtido_em.slice(0, 10), cadastro: r.valor, origem_externa: externo, degradado: r.procedencia.degradado }
-        } catch (erro) {
-          if (erro instanceof ErroFonte && erro.codigo === 'NAO_ENCONTRADO') throw naoAchei()
-          throw erro
-        }
-      },
-    ),
-
     ferramenta('cadastro.consultar_cep', 'Endereço e código IBGE do município de um CEP.', z.object({ cep: z.string().regex(/^\d{5}-?\d{3}$/) }).strict(), async (e) => {
       const r = await cep(f().brasilapi_cep, f().viacep, e.cep.replace('-', ''))
       return { ...r.valor, origem_externa: ['logradouro', 'bairro', 'municipio'], fontes: [r.procedencia] }

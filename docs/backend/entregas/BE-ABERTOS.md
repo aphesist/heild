@@ -5,8 +5,8 @@ Branch `be-conectores-abertos` (de `backend`). Pasta `pacotes/conectores-abertos
 ## Feito
 
 - Um conector por fonte, com esquema na resposta, cache com validade por dado, retentativa com recuo, intervalo mínimo entre chamadas, teto de tempo, teto de bytes, lista fechada de hosts, disjuntor e, com a fonte fora, o dado vencido servido com a data e o motivo.
-- 14 ferramentas de leitura no registro (mesma rota `/v1/ferramentas/{nome}`, MCP e `autorizar`; o app do cliente não acessa).
-- Carregador dos dados abertos do CNPJ, retomável, com troca atômica da base, e a consulta por CNPJ e por raiz.
+- 13 ferramentas de leitura no registro (mesma rota `/v1/ferramentas/{nome}`, MCP e `autorizar`; o app do cliente não acessa).
+- Carregador dos dados abertos do CNPJ, retomável, com troca atômica da base, e a consulta por CNPJ e por raiz, exposta como porta para a BE-E4A.
 
 ### Fontes
 
@@ -27,7 +27,7 @@ Teto de tempo: 6 s por tentativa e 12 s no total (menores onde indicado); 3 tent
 
 ### Ferramentas
 
-`cadastro.consultar_cnpj`, `cadastro.consultar_cep`, `cadastro.buscar_municipio`, `cadastro.consultar_cnae`, `fiscal.consultar_ncm`, `calendario.feriados`, `bcb.serie`, `calculo.dias_uteis`, `calculo.cambio`, `calculo.correcao_selic`, `calculo.multa_juros`, `calculo.indice_acumulado`, `reforma.simular`, `legislacao.norma_federal`.
+`cadastro.consultar_cep`, `cadastro.buscar_municipio`, `cadastro.consultar_cnae`, `fiscal.consultar_ncm`, `calendario.feriados`, `bcb.serie`, `calculo.dias_uteis`, `calculo.cambio`, `calculo.correcao_selic`, `calculo.multa_juros`, `calculo.indice_acumulado`, `reforma.simular`, `legislacao.norma_federal`.
 
 Os cálculos usam decimal exato (`BigInt`), valores em centavos, e devolvem a memória do cálculo, as fontes com a data e uma marca `k-…` que se repete para o mesmo cálculo. Índice que ainda não saiu vira `DADO_NAO_PUBLICADO`, nunca estimativa.
 
@@ -41,7 +41,7 @@ Roteiro ao vivo de 22/12/2026, cada ferramenta com o cache vazio (uma medida; do
 
 | Ferramenta | Tempo |
 |---|---|
-| `cadastro.consultar_cnpj` (reserva) | 90 ms (pela base local: mediana 0,8 ms) |
+| porta do CNPJ pela reserva (medida como ferramenta antes de sair) | 90 ms (pela base local: mediana 0,8 ms) |
 | `calculo.dias_uteis` | 66 ms |
 | `calculo.indice_acumulado` | 214 ms |
 | `calculo.multa_juros` | 272 ms |
@@ -117,7 +117,7 @@ npm test -w @heild/servidor -- abertos                # pela API, com login app_
 npm run ao-vivo -w @heild/conectores-abertos          # cada fonte de verdade, uma vez (fora do CI)
 ```
 
-Em 22/12/2026 o roteiro ao vivo passou nas 15 conferências (as 14 ferramentas e a listagem da Receita). O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo.
+Em 22/12/2026 o roteiro ao vivo passou nas 15 conferências (as ferramentas, o CNPJ pela reserva e a listagem da Receita). O ViaCEP, que é a reserva do CEP, não respondeu a partir do contêiner (conexão reiniciada) e não foi conferido ao vivo.
 
 Resultado das três rodadas depois das correções da revisão: a registrar.
 
@@ -149,7 +149,7 @@ Os primeiros 25 MB de `Simples`, `Empresas1`, `Estabelecimentos1` e `Socios1`, m
 - Há chamada externa síncrona dentro do pedido (PADROES pede para evitar): com cache, é exceção; sem cache, o teto é 13 s e não há transação aberta.
 - Esquema novo `fontes`, sem RLS: é dado público, sem recorte de escritório. Só `api_executor` acessa (lê a base do CNPJ; lê e grava o cache).
 - Ferramentas além do catálogo (município, CNAE, NCM, CEP, feriados), pedidas pelo dono.
-- A reserva pela BrasilAPI manda o CNPJ consultado a um serviço comunitário. O catálogo a prevê; a variável acima desliga.
+- A reserva pela BrasilAPI (porta do CNPJ) manda o CNPJ consultado a um serviço comunitário. O catálogo a prevê; a variável acima desliga.
 - Arquivos compartilhados com acréscimo: `.github/workflows/backend.yml`, `package.json`, `package-lock.json`, `pacotes/integrantes` (`package.json`, `tsconfig.json`, `scripts/worker.ts`), `servidor` (`package.json`, `tsconfig.json`, `vitest.config.ts`, `src/b2.ts`), `servidor/contratos/*` (gerados pelo script, só com ferramentas novas) e `servidor/test/abertos-ferramentas.test.ts`.
 
 ## Encaixe na estrutura de conectores (BE-E4A)
@@ -161,9 +161,16 @@ A BE-E4A publicou o contrato (`pacotes/conectores/src/contrato.ts`) e, no PR #65
 - o contrato pede `escritorio_id` e `conexao_id`; fonte pública não tem conexão. Proposta: o motor aceitar conector sem credencial sem exigir conexão por escritório;
 - o contrato não serve dado vencido quando a fonte cai. Proposta: manter esse comportamento no motor, porque foi pedido nesta entrega.
 
-### Consulta de CNPJ (divisão proposta pela BE-E4A, a confirmar pela coordenação)
+### Consulta de CNPJ: só a porta (decisão da coordenação)
 
-A gratuita (base local e BrasilAPI) é desta trilha; o SERPRO pago é da BE-E4A, que passaria a ser dona de `cadastro.consultar_cnpj`, tentando a gratuita antes (conector `cnpj_aberto`, capacidade `cnpj.consultar`). Até lá a ferramenta continua aqui; as duas não podem registrar o mesmo nome. O contrato de conector não dá banco à capacidade, então a base local deve ser chamada direto por `consultarBase`, e só a reserva pela BrasilAPI vira conector.
+`cadastro.consultar_cnpj` é ferramenta da BE-E4A (PR #65); nome repetido impede o servidor de subir, por isso este pacote não a registra (há teste). Ele expõe `portaCnpjAberto({ sql })`:
+
+- `consultar(cnpj, nivel)`: base local e, atrás dela, a BrasilAPI, com `origem`, `referencia` e `cadastro`; `null` se nenhuma tem;
+- `fonteAberta({ cnpj })`: o mesmo no formato `CadastroCnpj` da BE-E4A, com `fonte` dizendo quem respondeu e a data.
+
+Para ligar, quando os dois estiverem no `backend`: `extensaoNotas({ fonte_aberta: portaCnpjAberto({ sql }).fonteAberta })` em `servidor/src/b2.ts` e `pacotes/notas/scripts/worker.ts`. A fonte gratuita não traz o código do município (`municipio_codigo: null`). Se o #59 entrar antes do #65, fica sem a ferramenta até lá.
+
+A BE-E4A estendeu o contrato de conector no #65 (`escopo: 'global'`, `NAO_ENCONTRADO`, `DADO_NAO_PUBLICADO`, `dado_vencido`); o encaixe das outras fontes fica para depois que ele entrar.
 
 ## O que ficou de fora e por quê
 

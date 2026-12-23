@@ -58,7 +58,7 @@ export function ferramentas(rotas: Rota[] = rotasGravadas(), o: Partial<OpcoesFe
   const a = ambiente(rotas)
   const cache = new CacheMemoria()
   const fontes = criarFontes(cache, a.amb)
-  const defs = ferramentasAbertas({ fontes: () => fontes, sql: () => null, reservaCnpj: true, calculadoraBase: 'https://piloto-cbs.tributos.gov.br/servico/calculadora-consumo/api', tempoMs: 5_000, ...o })
+  const defs = ferramentasAbertas({ fontes: () => fontes, calculadoraBase: 'https://piloto-cbs.tributos.gov.br/servico/calculadora-consumo/api', tempoMs: 5_000, ...o })
   const chamar = async (nome: string, entrada: unknown): Promise<any> => {
     const d = defs.find((x) => x.nome === nome)!
     const r = await d.executar(d.entrada.parse(entrada) as never, undefined as never)

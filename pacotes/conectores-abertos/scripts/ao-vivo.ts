@@ -3,13 +3,14 @@
  * Só dados públicos de exemplo: nenhum dado do projeto, de escritório ou de pessoa.
  */
 import { listarMes } from '../src/cnpj/baixar.ts'
+import { portaCnpjAberto } from '../src/cnpj/porta.ts'
 import { ferramentasAbertas } from '../src/ferramentas.ts'
 import { criarFontes } from '../src/fontes/todas.ts'
 import { CacheMemoria } from '../src/nucleo/cache.ts'
 import { ambientePadrao } from '../src/nucleo/http.ts'
 
 /** Cache vazio a cada conferência: o tempo medido é o do pior caso comum. */
-const definicoes = (fontes = criarFontes(new CacheMemoria(), ambientePadrao)) => ferramentasAbertas({ fontes: () => fontes, sql: () => null, reservaCnpj: true, calculadoraBase: 'https://piloto-cbs.tributos.gov.br/servico/calculadora-consumo/api', tempoMs: 30_000 })
+const definicoes = (fontes = criarFontes(new CacheMemoria(), ambientePadrao)) => ferramentasAbertas({ fontes: () => fontes, calculadoraBase: 'https://piloto-cbs.tributos.gov.br/servico/calculadora-consumo/api', tempoMs: 30_000 })
 
 const hoje = new Date()
 const dia = (atras: number) => new Date(hoje.getTime() - atras * 86_400_000).toISOString().slice(0, 10)
@@ -27,7 +28,6 @@ const CONFERENCIAS: [string, Record<string, unknown>][] = [
   ['cadastro.consultar_cnae', { codigo: '6920601' }],
   ['fiscal.consultar_ncm', { codigo: '48202000' }],
   ['cadastro.consultar_cep', { cep: '01001000' }],
-  ['cadastro.consultar_cnpj', { cnpj: '00000000000191' }],
   ['reforma.simular', { data_hora_fato_gerador: `${dia(1)}T10:00:00-03:00`, codigo_municipio: '4314902', uf: 'RS', itens: [{ numero: 1, ncm: '48202000', cst: '000', cclasstrib: '000001', base_calculo_centavos: 100_000 }] }],
   ['legislacao.norma_federal', { tipo: 'LCP', numero: 123, ano: 2006 }],
 ]
@@ -51,6 +51,7 @@ for (const [nome, entrada] of CONFERENCIAS) {
     return JSON.stringify(r.dados).slice(0, 160)
   })
 }
+await conferir('porta do CNPJ (reserva)', async () => JSON.stringify(await portaCnpjAberto({ sql: null }).fonteAberta({ cnpj: '00000000000191' })).slice(0, 160))
 await conferir('dados abertos do CNPJ (listagem)', async () => `${(await listarMes(mes(0))).length} arquivos em ${mes(0)}`)
 console.log(falhas ? `${falhas} conferência(s) com falha.` : 'Todas as fontes responderam.')
 process.exitCode = falhas ? 1 : 0

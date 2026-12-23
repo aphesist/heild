@@ -44,7 +44,7 @@ beforeAll(async () => {
     sql: sqlApi() as never,
     modo: 'api',
     fornecedor: new FornecedorDemonstracao(),
-    extensoes: [extensaoConectoresAbertos({ ambiente: { fetch: falso, agora: () => new Date('2026-12-22T15:00:00Z'), dormir: async () => {} }, reservaCnpj: false })],
+    extensoes: [extensaoConectoresAbertos({ ambiente: { fetch: falso, agora: () => new Date('2026-12-22T15:00:00Z'), dormir: async () => {} } })],
   })
   app = criarApp({ logs: false, relogios: false, processos })
   token = await entrar(app, { escritorio_id: 'esc-andrade', usuario_id: 'u7' })
@@ -65,7 +65,7 @@ describe('fontes públicas pela API', () => {
     expect(r.status).toBe(200)
     expect(r.corpo.dados.total_centavos).toBe(118_570)
     const [n] = await sqlAdmin()`select count(*)::int as n from fontes.cache`
-    expect(n!.n).toBeGreaterThanOrEqual(2)
+    expect(n!.n).toBeGreaterThanOrEqual(1)
 
     fora = true
     const de_novo = await chamar('calculo.multa_juros', entrada)
@@ -86,11 +86,6 @@ describe('fontes públicas pela API', () => {
     const r = await chamar('calculo.cambio', { moeda: 'USD', intruso: 1 })
     expect(r.status).toBe(400)
     expect(chamadas).toHaveLength(antes)
-  })
-
-  it('sem base carregada, o CNPJ responde que está indisponível', async () => {
-    const r = await chamar('cadastro.consultar_cnpj', { cnpj: '00000000000191' })
-    expect(r.corpo.codigo).toBe('INDISPONIVEL')
   })
 
   it('sem sessão e pelo app do cliente não entra', async () => {

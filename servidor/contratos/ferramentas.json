@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "ecc5d32e00ff7719",
+  "catalogo_hash": "f0f87766e06ae670",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -760,55 +760,6 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50
-          }
-        },
-        "additionalProperties": false
-      },
-      "annotations": {
-        "readOnlyHint": true,
-        "idempotentHint": true,
-        "destructiveHint": false,
-        "openWorldHint": false
-      },
-      "x-heild-nivel": "ler",
-      "x-heild-setor": "geral",
-      "x-heild-modulo": "plataforma",
-      "x-heild-aprovacao": "nunca",
-      "x-heild-idempotencia": "natural",
-      "x-heild-versao": 1,
-      "x-heild-exposta-mcp": true,
-      "x-heild-erros": [],
-      "x-heild-origem": "motor",
-      "x-heild-recorte": "geral"
-    },
-    {
-      "name": "cadastro_consultar_cnpj",
-      "nome": "cadastro.consultar_cnpj",
-      "description": "Cadastro público de um CNPJ (dados abertos da Receita; BrasilAPI de reserva). Dado \"da Receita, a conferir\". Com `raiz`, lista matriz e filiais.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "cnpj": {
-            "type": "string",
-            "maxLength": 20
-          },
-          "raiz": {
-            "type": "string",
-            "pattern": "^[0-9A-Z]{8}$"
-          },
-          "depois_de": {
-            "type": "string",
-            "pattern": "^[0-9A-Z]{4}$"
-          },
-          "nivel": {
-            "default": "basica",
-            "type": "string",
-            "enum": [
-              "basica",
-              "qsa",
-              "empresa"
-            ]
           }
         },
         "additionalProperties": false
