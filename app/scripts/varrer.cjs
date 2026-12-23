@@ -115,7 +115,11 @@ const noCliente = (rota) => (!comCliente || /^#\/(crm|financeiro|config)/.test(r
           .evaluate((el) => {
             const r = el.getBoundingClientRect()
             const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-            return !x || el === x || el.contains(x) ? '' : ` (por cima: ${x.closest('[data-sonner-toast],[role=status],[role=alert],[role=dialog],aside,nav,header')?.tagName.toLowerCase() ?? x.tagName.toLowerCase()} "${(x.closest('button,[role]')?.textContent || x.textContent || '').trim().slice(0, 40)}")`
+            if (!x || el === x || el.contains(x)) return ''
+            const texto = (x.closest('button,[role]')?.textContent || x.textContent || '').trim().slice(0, 40)
+            const onde = x.closest('[data-sonner-toast],[role=status],[role=alert],[role=dialog],aside,nav,header') ?? x
+            // Sem texto (véu de painel, fundo de diálogo), quem identifica é a classe.
+            return ` (por cima: ${onde.tagName.toLowerCase()} "${texto || String(x.getAttribute('class') ?? '').slice(0, 80)}")`
           })
           .catch(() => '')
         // Pode ser sobra de um clique anterior (painel ou aviso por cima): tenta com a página recarregada.
