@@ -1,4 +1,4 @@
-import type { Job } from 'pg-boss'
+import type { Job, PgBoss } from 'pg-boss'
 import type { BaseExtensao } from '@heild/processos'
 import type { Base } from '../ambiente.ts'
 import { LIMITES_CONECTOR } from '../armazenamento/contrato.ts'
@@ -41,7 +41,8 @@ export async function relogio(b: Base, agora = new Date()) {
   return raizes.length
 }
 
-export async function criarFilas(b: BaseExtensao) {
+/** Registra as filas da E2 num pg-boss já aberto, sem criar processo. Pode rodar de novo: a fila que existe só é ajustada. */
+export async function registrarFilasDeArquivos(boss: Pick<PgBoss, 'getQueue' | 'createQueue' | 'updateQueue'>) {
   const retry = { retryDelay: 5, retryBackoff: true, notify: true }
   // `short` com chave: no máximo um pedido em espera por documento (ou raiz); outro pode entrar quando ele começa.
   const filas: [string, Record<string, unknown>][] = [
@@ -56,10 +57,12 @@ export async function criarFilas(b: BaseExtensao) {
     [F.email, { expireInSeconds: 120, retryLimit: 6, ...retry }],
   ]
   for (const [nome, opcoes] of filas) {
-    if (await b.boss.getQueue(nome)) await b.boss.updateQueue(nome, opcoes)
-    else await b.boss.createQueue(nome, { ...opcoes, ...(nome === F.email || nome === F.pacote || nome === F.recalcular ? {} : { policy: 'short' }) } as never)
+    if (await boss.getQueue(nome)) await boss.updateQueue(nome, opcoes)
+    else await boss.createQueue(nome, { ...opcoes, ...(nome === F.email || nome === F.pacote || nome === F.recalcular ? {} : { policy: 'short' }) } as never)
   }
 }
+
+export const criarFilas = (b: BaseExtensao) => registrarFilasDeArquivos(b.boss)
 
 export async function iniciarWorkers(b: Base, intervalo?: number, o: { relogio?: boolean } = {}) {
   const ouvir = async <T extends object>(fila: string, fn: (j: T) => Promise<unknown>, simultaneos = 2) => {

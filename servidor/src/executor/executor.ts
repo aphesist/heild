@@ -32,7 +32,7 @@ import { aplicarLinhas } from './linhas.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { TABELAS_INTERNAS } from '@heild/arquivos'
 import { limparArgumentos, operacoes } from './operacoes.ts'
-import { conferirRecorte } from './recorte.ts'
+import { comoAContaVe, conferirRecorte } from './recorte.ts'
 
 /**
  * O executor (AGENTICO 11): a única porta de escrita. A tela (adaptador `api`), as
@@ -109,7 +109,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
       const corpo: RespostaOk = {
         resultado: 'ok',
         dados: resumirRetorno(retorno),
-        linhas: aplicado.linhas,
+        linhas: comoAContaVe(p, aplicado.linhas),
         removidas: aplicado.removidas,
         eventos: aplicado.eventos,
         evento_id: aplicado.eventos.at(-1) ?? null,
@@ -340,7 +340,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   // O evento do cartão registra que a ferramenta ficou aguardando aprovação.
   for (const esc2 of bs.escritas) if (esc2.tabela === 'evento' && esc2.linha) Object.assign(esc2.linha, { resultado: 'aguardando_aprovacao', ferramenta: e.ferramenta })
   const aplicado = await aplicar(tx, bs, p)
-  const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: aplicado.linhas, eventos: aplicado.eventos, evento_id: aplicado.eventos.at(-1) ?? null }
+  const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: comoAContaVe(p, aplicado.linhas), eventos: aplicado.eventos, evento_id: aplicado.eventos.at(-1) ?? null }
   if (p.chave) await tx`update idempotencia set status_http = 202, resposta = ${tx.json(corpo as never)} where escritorio_id = ${esc} and chave = ${p.chave}`
   return { status: 202, corpo }
 }

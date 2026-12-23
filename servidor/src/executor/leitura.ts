@@ -5,7 +5,7 @@ import { colunasDe } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import type { Resultado } from './executor.ts'
 import { traduzir } from './executor.ts'
-import { podeLer } from './recorte.ts'
+import { podeLer, projetar } from './recorte.ts'
 import { escopoDaSessao } from './sincronizar.ts'
 
 /**
@@ -54,7 +54,10 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       const escopo = await escopoDaSessao(tx, sessao)
       const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && podeLer(escopo, f.tabela, l)
       const visao = entrada.visao === 'tela' ? 'tela' : 'compacta'
-      const mostrar = (l: Registro & Record<string, unknown>) => (visao === 'tela' ? l : f.compacta(l))
+      const mostrar = (bruta: Registro & Record<string, unknown>) => {
+        const l = projetar(escopo, f.tabela, bruta)
+        return visao === 'tela' ? l : f.compacta(l)
+      }
 
       if (f.unica) {
         const id = f.unica(entrada as never)

@@ -1,4 +1,4 @@
-import { canonizar, podeLerLinha, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { canonizar, podeLerLinha, projetarParaCliente, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import { atorCliente, clienteVeDocumento, clienteVeSetor, nomesDasEscritas, temArea, type Area, type AtorCliente } from '@heild/arquivos'
 import type { Tx } from '../banco/pg.ts'
 import type { BancoServidor } from './banco-servidor.ts'
@@ -23,11 +23,59 @@ export function podeLer(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean {
   if (!a) return true
   if (INTERNAS_DO_ESCRITORIO.has(t)) return false
   if (t === 'documento') return clienteVeDocumento(a, l)
+  if (t === 'tarefa' && !ehPedido(l) && !ehPendencia(l)) return false
   if (!a.areas) return true
   if (t === 'conversa' && !temArea(a, 'chat')) return false
   const area = AREA_DA_TABELA[t] ?? (t.startsWith('bpo_') ? 'bpo' : null)
   if (area && !temArea(a, area)) return false
   return typeof l.setor_id === 'string' ? clienteVeSetor(a, l.setor_id) : true
+}
+
+/**
+ * A tarefa no app do cliente (06, 4.1 e 4.3): só a que é pedido dele ou espera algo dele, e só com
+ * os campos que essas duas telas usam. Descrição, checklist, responsável, risco, prioridade e
+ * `extras` são texto e controle internos do escritório.
+ */
+const ehPedido = (l: Linha) => l.origem === 'pedido_cliente'
+/** Itens com `orgao` são o protocolo de um órgão, não algo que o cliente deva enviar. */
+const itensDoCliente = (l: Linha) => {
+  const d = l.aguardando_detalhe as { itens?: string[]; orgao?: string } | null | undefined
+  return d?.itens?.length && !d.orgao ? d.itens : null
+}
+const ehPendencia = (l: Linha) => l.status === 'aguardando_cliente' || !!itensDoCliente(l)
+
+const DA_TAREFA = ['id', 'escritorio_id', 'criado_em', 'atualizado_em', 'arquivado_em', 'versao_linha', 'cliente_id', 'setor_id', 'atividade_id', 'titulo', 'competencia', 'origem', 'status', 'status_desde', 'prazo_legal', 'prazo_interno', 'conversa_id'] as const
+/** Campos que o modelo da tela exige: vão com valor neutro. */
+const NEUTROS_DA_TAREFA = { checklist: [], prioridade: 'normal', risco: false, quem_conclui: 'pessoa', extras: {} }
+
+function tarefaParaCliente(l: Linha): Linha {
+  const itens = itensDoCliente(l)
+  const r: Record<string, unknown> = { ...NEUTROS_DA_TAREFA, aguardando_detalhe: itens ? { itens } : null }
+  for (const k of DA_TAREFA) if (k in l) r[k] = l[k]
+  if (ehPedido(l)) {
+    r.cancelada_motivo = l.cancelada_motivo ?? null
+    const p = (l.extras as { pedido?: Record<string, unknown> } | null)?.pedido
+    if (p) r.extras = { pedido: { tipo: p.tipo, campos: p.campos, por: p.por } }
+  }
+  return r as Linha
+}
+
+/** A linha como a conta pode ver. Vale igual no `sincronizar`, na leitura e na resposta das escritas. */
+export function projetar(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha {
+  if (e.ctx.ator.tipo !== 'pessoa_cliente') return l
+  return t === 'tarefa' ? tarefaParaCliente(l) : projetarParaCliente(t, l)
+}
+
+/** As linhas da resposta de uma escrita, como a conta as leria: para o cliente, sem o que ele não recebe no `sincronizar`. */
+export function comoAContaVe(p: Pedido, linhas: Record<string, Record<string, unknown>[]>): Record<string, Record<string, unknown>[]> {
+  const e: EscopoLeitura = { ctx: p.sessao.ctx }
+  if (e.ctx.ator.tipo !== 'pessoa_cliente') return linhas
+  const r: Record<string, Record<string, unknown>[]> = {}
+  for (const [t, ls] of Object.entries(linhas)) {
+    const vistas = (ls as Linha[]).filter((l) => podeLer(e, t as NomeTabela, l)).map((l) => projetar(e, t as NomeTabela, l))
+    if (vistas.length) r[t] = vistas
+  }
+  return r
 }
 
 /** Com login próprio, estas só mudam pelas ferramentas da E2 (pedido, pendência, conversa e documento). */
@@ -60,6 +108,15 @@ function conferirIndice(antes: Linha | undefined, linha: Linha | null) {
   if (mudou) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: `documento.${mudou}`, mensagem: `documento.${mudou} não muda por esta porta: use documento.registrar, documento.mover ou documento.forcar_visibilidade.` })
 }
 
+/** O navegador regrava a linha que recebeu, já cortada: o que o cliente não vê fica como estava. */
+function devolverOculto(antes: Linha, linha: Linha) {
+  const visto = tarefaParaCliente(antes) as Record<string, unknown>
+  for (const k of Object.keys(antes)) {
+    const cortado = canonizar(visto[k] ?? null) !== canonizar(antes[k] ?? null)
+    if (cortado && canonizar(linha[k] ?? null) === canonizar(visto[k] ?? null)) (linha as Record<string, unknown>)[k] = antes[k]
+  }
+}
+
 async function conferirCliente(tx: Tx, bs: BancoServidor, a: AtorCliente, tabela: string, antes: Linha | undefined, linha: Linha | null, daE2: boolean) {
   const fora = () => new ErroApi('FORA_DO_APP_CLIENTE', { campo: `${tabela}.cliente_id`, mensagem: 'Isso não está disponível no app do cliente.' })
   for (const l of [antes, linha]) {
@@ -70,6 +127,7 @@ async function conferirCliente(tx: Tx, bs: BancoServidor, a: AtorCliente, tabela
   if (daE2 || tabela === 'evento') return
   if (a.login_id && SO_PELA_FERRAMENTA.has(tabela)) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: tabela, mensagem: 'No app do cliente, use pedido.abrir, pendencia.enviar, conversa.responder ou documento.registrar.' })
   if ((tabela === 'tarefa' || tabela === 'conversa' || tabela === 'documento') && linha && linha.cliente_id !== a.cliente_id) throw fora()
+  if (tabela === 'tarefa' && antes && linha) devolverOculto(antes, linha)
   if (tabela === 'documento' && !antes && linha && (linha.origem !== 'upload_cliente_app' || linha.visivel_ao_cliente === false)) throw fora()
   // Sem cliente na linha: o dono é o do pai.
   const pai = tabela === 'mensagem' ? (['conversa', linha?.conversa_id] as const) : tabela === 'registro_entrega' ? (['documento', linha?.documento_id] as const) : null

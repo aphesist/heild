@@ -441,7 +441,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       if (!cliente_id) throw new ErroHeild('CAMPO_OBRIGATORIO', 'Diga de qual cliente.', 'cliente_id')
       if (!a) exigir(ctx, 'pendencia.listar', { cliente_id })
       const { tarefas, respostas } = await em(ctx, async (tx) => {
-        const ts = await tx`select id, titulo, setor_id, status, prazo_interno, prazo_legal, competencia, aguardando_detalhe from tarefa where cliente_id = ${cliente_id} and arquivado_em is null and aguardando_detalhe is not null and status not in ('concluida', 'cancelada') ${e.abertas ? tx`and status = 'aguardando_cliente'` : tx``} order by coalesce(prazo_interno, prazo_legal) nulls last, id limit 200`
+        const ts = await tx`select id, titulo, setor_id, status, prazo_interno, prazo_legal, competencia, aguardando_detalhe from tarefa where cliente_id = ${cliente_id} and arquivado_em is null and aguardando_detalhe is not null and aguardando_detalhe->>'orgao' is null and status not in ('concluida', 'cancelada') ${e.abertas ? tx`and status = 'aguardando_cliente'` : tx``} order by coalesce(prazo_interno, prazo_legal) nulls last, id limit 200`
         return { tarefas: ts, respostas: ts.length ? await tx`select * from pendencia_resposta where tarefa_id = any(${ts.map((t) => String(t.id))})` : [] }
       })
       const por = new Map(respostas.map((r) => [String(r.id), r]))

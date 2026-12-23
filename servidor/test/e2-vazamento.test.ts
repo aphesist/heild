@@ -241,3 +241,72 @@ describe('revogação com o app aberto', () => {
     expect((await get(x.token, '/v1/sincronizar')).statusCode).toBe(403)
   })
 })
+
+describe('o texto interno da tarefa não chega ao cliente', () => {
+  const SEGREDO = 'SEGREDO-INTERNO'
+  const ESC = 'esc-andrade'
+  const [pend, interna, orgao, pedido] = ['tk-sig-pend', 'tk-sig-interna', 'tk-sig-orgao', 'tk-sig-pedido']
+  const sinc = async (t: string, q = '') => (await get(t, `/v1/sincronizar${q}`)).json() as { tabelas: Record<string, Record<string, any>[]>; removidas: { tabela: string; id: string }[]; versao: number }
+  beforeAll(async () => {
+    const sql = banco()
+    const criar = (id: string, x: Record<string, unknown>) =>
+      sql`insert into tarefa ${sql({
+        escritorio_id: ESC, id, criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString(), cliente_id: 'c2', setor_id: 'contabil', atividade_id: 'CTB-002', titulo: 'Extrato do mês', descricao: `${SEGREDO} descrição`,
+        origem: 'pessoa', origem_ref: `${SEGREDO}-ref`, responsavel_tipo: 'usuario', responsavel_id: 'u7', quem_conclui: 'pessoa', status: 'a_fazer', status_desde: new Date().toISOString(), prioridade: 'urgente', risco: true,
+        checklist: sql.json([{ item: `${SEGREDO} item`, feito: false }]), extras: sql.json({ nota: `${SEGREDO} extra`, pedido: { tipo: 'outro', campos: { detalhe: 'meu texto' }, por: 'Vera', login_id: `${SEGREDO}-login` } }), ...x,
+      } as never)}`
+    await criar(pend, { status: 'aguardando_cliente', aguardando_detalhe: sql.json({ itens: ['Extrato', 'Contrato'] }) })
+    await criar(interna, { titulo: `${SEGREDO} título` })
+    await criar(orgao, { titulo: `${SEGREDO} órgão`, status: 'aguardando_terceiro', aguardando_detalhe: sql.json({ orgao: 'SEFAZ', itens: [`${SEGREDO} protocolo`] }) })
+    await criar(pedido, { origem: 'pedido_cliente', titulo: 'Outro pedido' })
+  })
+
+  it('no sincronizar, só pendência e pedido, com os campos da tela', async () => {
+    const f = await sinc(login.c2!.token)
+    expect(JSON.stringify(f)).not.toContain(SEGREDO)
+    const por = new Map(f.tabelas.tarefa!.map((t) => [t.id, t]))
+    expect([por.has(interna), por.has(orgao)]).toEqual([false, false])
+    expect(por.get(pend)).toMatchObject({ titulo: 'Extrato do mês', atividade_id: 'CTB-002', status: 'aguardando_cliente', aguardando_detalhe: { itens: ['Extrato', 'Contrato'] }, checklist: [], extras: {} })
+    for (const k of ['descricao', 'responsavel_id', 'origem_ref', 'concluida_por_id']) expect(por.get(pend), k).not.toHaveProperty(k)
+    expect(por.get(pedido)!.extras).toEqual({ pedido: { tipo: 'outro', campos: { detalhe: 'meu texto' }, por: 'Vera' } })
+    // A equipe continua recebendo a linha inteira.
+    expect((await sinc(andrade)).tabelas.tarefa!.find((t) => t.id === pend)).toMatchObject({ descricao: `${SEGREDO} descrição`, risco: true })
+  })
+
+  it('o protocolo de um órgão não vira pendência do cliente', async () => {
+    const r = await ferramenta(m.app, login.c2!.token, 'pendencia.listar', { abertas: false }, { chave: null })
+    expect(r.corpo.dados.itens.map((i: { tarefa_id: string }) => i.tarefa_id)).toContain(pend)
+    expect(JSON.stringify(r.corpo)).not.toContain(SEGREDO)
+  })
+
+  it('a resposta de uma escrita também vem cortada, inclusive a repetida', async () => {
+    const chave = 'sigilo-da-tarefa-1'
+    for (let i = 0; i < 2; i++) {
+      const r = await ferramenta(m.app, login.c2!.token, 'pendencia.nao_tenho', { tarefa_id: pend, item: 'Extrato', justificativa: 'Ainda não recebi do banco' }, { chave })
+      expect(r.status).toBe(200)
+      expect(JSON.stringify(r.corpo)).not.toContain(SEGREDO)
+    }
+    const p = await ferramenta(m.app, login.c2!.token, 'pedido.cancelar', { pedido_id: pedido, motivo: 'Não preciso mais' })
+    expect(p.corpo.linhas.tarefa[0]).toMatchObject({ id: pedido, status: 'cancelada', cancelada_motivo: 'Não preciso mais' })
+    expect(JSON.stringify(p.corpo)).not.toContain(SEGREDO)
+  })
+
+  it('regravar a linha cortada não apaga o que o cliente não vê', async () => {
+    const c2 = await entrar(m.app, { escritorio_id: ESC, cliente_id: 'c2' })
+    const vista = (await sinc(c2)).tabelas.tarefa!.find((t) => t.id === pend)!
+    const r = await operacao(m.app, c2, { tipo: 'linhas', gravar: [{ tabela: 'tarefa', linha: { ...vista, titulo: 'Extrato do mês (novo)' } }], remover: [] })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    const [t] = await banco()`select titulo, descricao, prioridade, risco, checklist, extras, responsavel_id from tarefa where escritorio_id = ${ESC} and id = ${pend}`
+    expect(t).toMatchObject({ titulo: 'Extrato do mês (novo)', descricao: `${SEGREDO} descrição`, prioridade: 'urgente', risco: true, responsavel_id: 'u7' })
+    expect(t!.checklist).toHaveLength(1)
+    expect(t!.extras.nota).toBe(`${SEGREDO} extra`)
+  })
+
+  it('a tarefa que deixa de esperar o cliente sai do aparelho dele', async () => {
+    const { versao } = await sinc(login.c2!.token)
+    await banco()`update tarefa set status = 'em_andamento', aguardando_detalhe = null where escritorio_id = ${ESC} and id = ${pend}`
+    const d = await sinc(login.c2!.token, `?desde=${versao}`)
+    expect(d.removidas).toContainEqual({ tabela: 'tarefa', id: pend })
+    expect(JSON.stringify(d.tabelas)).not.toContain(pend)
+  })
+})
