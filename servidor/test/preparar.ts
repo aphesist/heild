@@ -3,7 +3,9 @@ import path from 'node:path'
 import postgres from 'postgres'
 
 /**
- * Recria o banco de teste do zero: Postgres local no ar, banco limpo, migrações e semente.
+ * Monta o banco de teste da rodada: Postgres local no ar, banco novo, migrações e semente. O nome é
+ * sorteado (vitest.config.ts), e só se apaga o que esta rodada criou: o servidor pode já estar no ar,
+ * com o trabalho de outra pessoa ou de outra rodada.
  *
  * Modo remoto (critério da E1: vazamento contra o Supabase de São Paulo): com
  * HEILD_TESTE_URL_ADMIN apontando para um projeto de HOMOLOGAÇÃO (ou um branch dele), aplica
@@ -18,18 +20,30 @@ export default async function preparar() {
   execFileSync(path.join(raiz, 'scripts/pg-local.sh'), ['iniciar'], { stdio: 'inherit' })
   const porta = process.env.HEILD_PG_PORTA ?? '54329'
   const adm = postgres(`postgres://postgres@127.0.0.1:${porta}/postgres`, { onnotice: () => {} })
-  // HEILD_TESTE_BANCO deixa rodar partes da suíte ao mesmo tempo, cada uma no seu banco.
-  const banco = process.env.HEILD_TESTE_BANCO ?? 'heild_teste'
-  if (!/^heild_teste(_[a-z0-9]+)?$/.test(banco)) throw new Error('HEILD_TESTE_BANCO tem de ser heild_teste ou heild_teste_<nome>.')
-  await adm.unsafe(`drop database if exists ${banco} with (force)`)
-  await adm.end()
-  // Os de cada arquivo (banco-por-arquivo.ts): os que uma rodada interrompida deixou, e os desta no fim.
+  const banco = process.env.HEILD_TESTE_BANCO ?? ''
+  if (!/^heild_teste_[a-z0-9]+$/.test(banco)) throw new Error('HEILD_TESTE_BANCO tem de ser heild_teste_<nome>.')
+  try {
+    // Sem apagar antes: se o nome existe, o banco é de outro, e a rodada para aqui.
+    await adm.unsafe(`create database ${banco}`)
+  } finally {
+    await adm.end()
+  }
+  // Daqui em diante ele é desta rodada, com os de cada arquivo (banco-por-arquivo.ts), que levam o nome dele.
   const limpar = async () => {
     const sql = postgres(`postgres://postgres@127.0.0.1:${porta}/postgres`, { onnotice: () => {}, max: 1 })
-    for (const { datname } of await sql`select datname from pg_database where starts_with(datname, ${`${banco}__`})`) await sql.unsafe(`drop database if exists "${datname}" with (force)`)
+    for (const { datname } of await sql`select datname from pg_database where datname = ${banco} or starts_with(datname, ${`${banco}__`})`) await sql.unsafe(`drop database if exists "${datname}" with (force)`)
     await sql.end()
   }
-  await limpar()
+  try {
+    await montar(porta, banco)
+  } catch (e) {
+    await limpar()
+    throw e
+  }
+  return limpar
+}
+
+async function montar(porta: string, banco: string) {
   process.env.HEILD_PG_BANCO = banco
   const { migrar } = await import('../src/banco/migrar.ts')
   await migrar(`postgres://postgres@127.0.0.1:${porta}/${banco}`, { silencioso: true })
@@ -43,7 +57,6 @@ export default async function preparar() {
     console.log = log
     await fecharConexoes()
   }
-  return limpar
 }
 
 async function prepararRemoto(url: string) {

@@ -64,3 +64,12 @@ jobs:
         run: npm run test:b3
       - name: Testes dos documentos e arquivos (E2)
         run: npm run test:e2
+      # Em produção o leitor roda como root, sem espaços do Linux: um usuário descartável por leitura.
+      # Este passo constrói a imagem de verdade e testa dentro dela, com as capacidades do nuvem.yaml.
+      - name: Leitor de documentos na imagem de produção
+        run: bash trabalhadores/documentos/testes/conteiner.sh
+      - name: Modelo da nuvem do leitor (cfn-lint)
+        run: |
+          python -m venv "$RUNNER_TEMP/cfn"
+          "$RUNNER_TEMP/cfn/bin/pip" install -q cfn-lint==1.64.0
+          "$RUNNER_TEMP/cfn/bin/cfn-lint" trabalhadores/documentos/nuvem.yaml

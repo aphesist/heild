@@ -107,7 +107,10 @@ Resources:
           FromPort: 8791
           ToPort: 8791
           SourceSecurityGroupId: !Ref GrupoDoWorker
-      # Declarar a saida tira a regra padrao, que deixa sair para qualquer lugar.
+      # Declarar a saida tira a regra padrao, que deixa sair para qualquer lugar. O grupo NAO filtra o DNS
+      # da VPC: um leitor tomado ainda consegue mandar dado em nome consultado. Antes de ligar, por um
+      # DNS Firewall (Route 53 Resolver) na VPC, que so resolva o S3, o ECR e os logs e bloqueie o resto.
+      # Ele vale para a VPC inteira, entao a regra nao fica aqui (BE-E2.md, "O leitor em producao").
       SecurityGroupEgress:
         - Description: S3, pelo endpoint
           IpProtocol: tcp

@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { defineConfig } from 'vitest/config'
 
 // Os testes rodam contra um Postgres real com RLS (o local de scripts/pg-local.sh), num
-// banco à parte (heild_teste), recriado do zero a cada rodada pelo globalSetup.
+// banco só da rodada, com nome sorteado, que o globalSetup cria e apaga no fim. Duas rodadas ao mesmo
+// tempo não se encontram, e nenhuma apaga banco que não criou. O nome vai pelo ambiente ao preparo.
+process.env.HEILD_TESTE_BANCO ??= `heild_teste_${randomUUID().slice(0, 8)}`
 export default defineConfig({
   resolve: {
     alias: {
@@ -16,7 +19,7 @@ export default defineConfig({
     },
   },
   test: {
-    env: { HEILD_PG_BANCO: process.env.HEILD_TESTE_BANCO ?? 'heild_teste', HEILD_DEMONSTRACAO: '1', HEILD_LOGS: 'silent', HEILD_CACHE_PERFIL_MS: '0' },
+    env: { HEILD_PG_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_TESTE_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_DEMONSTRACAO: '1', HEILD_LOGS: 'silent', HEILD_CACHE_PERFIL_MS: '0' },
     globalSetup: ['./test/preparar.ts'],
     // Um banco por arquivo, copiado do que o preparo deixou pronto: nada passa de um para o outro.
     setupFiles: ['./test/banco-por-arquivo.ts'],
