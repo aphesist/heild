@@ -1,5 +1,6 @@
 import { escolher, ficticio, simular } from './simular'
 import type { Resultado } from './tipos'
+import { cnpjValido, formatarCnpj } from '@/nucleo/cnpj'
 
 /**
  * Cadastros (S02): consulta de CNPJ (API-12: SERPRO, dados abertos, BrasilAPI),
@@ -55,20 +56,8 @@ const cnaes = [
 
 export const soDigitos = (s: string) => s.replace(/\D/g, '')
 
-/** Confere os dígitos verificadores do CNPJ (o formulário avisa antes de consultar). */
-export function cnpjValido(cnpj: string) {
-  const d = soDigitos(cnpj)
-  if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false
-  const calc = (n: number) => {
-    const pesos = n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
-    const soma = pesos.reduce((s, p, i) => s + p * Number(d[i]), 0)
-    const r = soma % 11
-    return r < 2 ? 0 : 11 - r
-  }
-  return calc(12) === Number(d[12]) && calc(13) === Number(d[13])
-}
-
-export const formatarCnpj = (s: string) => soDigitos(s).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2}).*/, '$1.$2.$3/$4-$5')
+/** CNPJ numérico e alfanumérico: a regra mora no núcleo (`nucleo/cnpj.ts`), uma só para a tela e o servidor. */
+export { cnpjValido, formatarCnpj }
 
 export const cadastrosDemonstracao: ServicoCadastros = {
   consultarCnpj(cnpj) {

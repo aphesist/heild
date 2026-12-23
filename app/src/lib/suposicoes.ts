@@ -6,6 +6,8 @@
  * abrir o seletor dali. O serviço simulado de IA pode completar depois
  * (origem `ia`); a regra vem primeiro e nunca espera rede.
  */
+import { localizarCnpjs, mesmoCnpj } from '@/nucleo/cnpj'
+
 export type CampoSuposicao = 'cliente' | 'competencia' | 'setor' | 'valor' | 'prazo'
 
 export interface Suposicao {
@@ -40,11 +42,11 @@ export function suporDoTexto(texto: string, ctx: ContextoSuposicoes): Suposicao[
   const t = semAcento(texto)
 
   // Cliente: CNPJ (com ou sem máscara), nome inteiro, ou a primeira palavra marcante do nome ("Padaria").
-  const digitos = texto.replace(/\D/g, '')
-  const porCnpj = ctx.clientes.find((c) => c.cnpj && c.cnpj.replace(/\D/g, '').length === 14 && digitos.includes(c.cnpj.replace(/\D/g, '')))
-  if (porCnpj) {
-    const m = texto.match(/\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/)
-    saida.push({ campo: 'cliente', valor: porCnpj.id, trecho: m?.index !== undefined ? { ini: m.index, fim: m.index + m[0].length } : undefined, origem: 'regra' })
+  const noTexto = localizarCnpjs(texto)
+    .map((x) => ({ x, cliente: ctx.clientes.find((c) => mesmoCnpj(c.cnpj, x.cnpj)) }))
+    .find((y) => y.cliente)
+  if (noTexto) {
+    saida.push({ campo: 'cliente', valor: noTexto.cliente!.id, trecho: { ini: noTexto.x.ini, fim: noTexto.x.fim }, origem: 'regra' })
   } else {
     const candidatos = ctx.clientes
       .map((c) => {
