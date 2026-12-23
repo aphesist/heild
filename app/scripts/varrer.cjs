@@ -64,7 +64,16 @@ const noCliente = (rota) => (!comCliente || /^#\/(crm|financeiro|config)/.test(r
       await p.waitForTimeout(900)
     }
     await ir()
+    // Recarregar volta também o que os cliques gravaram (seção escolhida, item confirmado):
+    // sem isso, o botão seguinte "some" por causa do anterior.
+    const inicial = await p.evaluate(() => [Object.entries(localStorage), Object.entries(sessionStorage)])
     const recarregar = async () => {
+      await p.evaluate((guardado) => {
+        for (const [i, onde] of [localStorage, sessionStorage].entries()) {
+          onde.clear()
+          for (const [k, v] of guardado[i]) onde.setItem(k, v)
+        }
+      }, inicial)
       await p.reload()
       await ir()
     }
