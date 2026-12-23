@@ -210,7 +210,8 @@ function medir(toque) {
     filhos.forEach((k, i) => {
       const kb = rs[i]
       const abaixo = rs.some((o, j) => j !== i && o.top >= kb.bottom - 2 && o.left < kb.right - 4 && o.right > kb.left + 4)
-      if (abaixo) return
+      // Coluna em pilha (DuasPilhas): cada uma termina onde o conteúdo acaba, sem card esticado (como no detector do ui-lab-qa).
+      if (abaixo || k.hasAttribute('data-pilha')) return
       const vizinhos = rs.filter((o, j) => j !== i && o.top < kb.bottom && o.bottom > kb.top)
       const fundoLinha = Math.max(kb.bottom, ...vizinhos.map((o) => o.bottom))
       const vao = Math.min(fundoLinha, gb.bottom) - kb.bottom
