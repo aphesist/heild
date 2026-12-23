@@ -22,6 +22,7 @@ const { semearTodos } = await import('../../../servidor/src/banco/semear.ts')
 const { conectar, fecharConexoes, noEscritorio, sqlApi } = await import('../../../servidor/src/banco/pg.ts')
 const { abrirSessao } = await import('../../../servidor/src/auth/sessao.ts')
 const { ler } = await import('../../../servidor/src/executor/leitura.ts')
+const { sincronizar } = await import('../../../servidor/src/executor/sincronizar.ts')
 await import('../../../servidor/src/timesheet.ts')
 const { ferramentaTipada } = await import('@heild/dominio')
 const T = await import('../src/index.ts')
@@ -154,7 +155,9 @@ await medir('derivar 1 pessoa, 1 dia (desfeito)', () =>
     if ((e as Error).message !== 'desfazer') throw e
   }),
 )
-await medir('contexto atual', () => noEsc((tx) => T.contextoAtualDaPessoa(tx, 'v-3', AGORA)))
+await medir('contexto atual', () => noEsc((tx) => T.contextoAtualDaPessoa(tx, membroS.ctx, 'v-3', AGORA)))
+await medir('sincronização completa, Administrador', () => noEsc((tx) => sincronizar(tx, adminS)))
+await medir('sincronização completa, Colaborador', () => noEsc((tx) => sincronizar(tx, membroS)))
 
 for (const r of resultados) log(`${r.caso}: ${r.ms} ms (${r.consultas} consultas)\n    pior: ${r.pior}`)
 await sql.end()

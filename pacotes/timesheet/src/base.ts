@@ -1,4 +1,4 @@
-import { configTimesheet, type ConfigTimesheet, type Escritorio } from '@heild/dominio'
+import { autorizar, configTimesheet, type ConfigTimesheet, type Contexto, type Escritorio } from '@heild/dominio'
 import type postgres from 'postgres'
 import { diaLocal, horaLocal } from './tempo.ts'
 
@@ -25,6 +25,14 @@ export async function escritorioDoTimesheet(tx: Tx): Promise<Escritorio_> {
     cfg: configTimesheet(e as unknown as Escritorio),
   }
 }
+
+/** O pulso cru some depois disto (05, 10.5): reconstruir antes daria outro resultado, só estimado. */
+export const RETENCAO_PULSO_DIAS = 90
+
+/** O recorte de quem pede: a mesma regra com que a pessoa lê o cliente e a tarefa. */
+export const podeVerCliente = (ctx: Contexto, clienteId: string) => autorizar(ctx, 'cliente.listar', { cliente_id: clienteId }, 'ler').permitido
+export const podeVerTarefa = (ctx: Contexto, t: { setor_id?: unknown; cliente_id?: unknown }) =>
+  autorizar(ctx, 'tarefa.listar', { setor_id: (t.setor_id as string | null) ?? null, cliente_id: (t.cliente_id as string | null) ?? undefined }, 'ler').permitido
 
 export async function competenciasFechadas(tx: Tx): Promise<Set<string>> {
   const r = await tx`select distinct competencia from fechamento_timesheet`

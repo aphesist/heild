@@ -68,7 +68,8 @@ const EntradaPulso = z
     cnpj_detectado: Pulso.shape.cnpj_detectado,
     inscricao_detectada: Pulso.shape.inscricao_detectada,
     metodo_deteccao: Pulso.shape.metodo_deteccao.optional(),
-    pulsos: z.array(Pulso).min(1).max(60).optional(),
+    // O item fora do esquema é recusado sozinho, na própria resposta.
+    pulsos: z.array(z.union([Pulso, z.unknown()])).min(1).max(60).optional(),
   })
   .strict()
   .refine((e) => !!e.pulsos !== !!(e.em && e.portal && e.metodo_deteccao), { message: 'Mande um pulso (em, portal, metodo_deteccao) ou a lista `pulsos`.' })
@@ -124,7 +125,7 @@ export const ferramentasDiretas: FerramentaDireta[] = [
     entrada: z.object({ tela: z.string().regex(/^[a-z0-9-]+(\/[a-z0-9-]+)?$/, 'Tela no formato módulo/aba.').max(80), cliente_id: Id.optional(), tarefa_id: Id.optional(), conversa_id: Id.optional() }).strict(),
     executar: async (tx, s, e) => {
       exigir(s, 'timesheet.registrar')
-      return receberSinal(tx, pessoa(s), e)
+      return receberSinal(tx, s.ctx, pessoa(s), e)
     },
   }),
   d({
@@ -139,8 +140,9 @@ export const ferramentasDiretas: FerramentaDireta[] = [
       if (!s.dispositivo) throw new ErroPermissao('extensao.pulso', 'O pulso só vale com o token do dispositivo vinculado.')
       // O dono do pulso é o do token; um usuario_id diferente no corpo é recusado.
       if (e.usuario_id && e.usuario_id !== s.dispositivo.usuario_id) throw new ErroPermissao('extensao.pulso', 'O pulso é de outra pessoa.')
-      const pulsos = (e.pulsos ?? [{ em: e.em!, portal: e.portal!, cnpj_detectado: e.cnpj_detectado, inscricao_detectada: e.inscricao_detectada, metodo_deteccao: e.metodo_deteccao! }]) as PulsoExtensao[]
-      return receberPulsos(tx, s.dispositivo, pulsos)
+      const brutos: unknown[] = e.pulsos ?? [{ em: e.em!, portal: e.portal!, cnpj_detectado: e.cnpj_detectado, inscricao_detectada: e.inscricao_detectada, metodo_deteccao: e.metodo_deteccao! }]
+      const pulsos = brutos.map((x): PulsoExtensao | null => Pulso.safeParse(x).data ?? null)
+      return receberPulsos(tx, s.dispositivo, s.ctx, pulsos)
     },
   }),
   d({
@@ -163,7 +165,7 @@ export const ferramentasDiretas: FerramentaDireta[] = [
     entrada: z.object({ versao_extensao: z.string().max(20).optional() }).strict(),
     executar: async (tx, s) => {
       exigir(s, 'timesheet.listar_sessoes', 'ler')
-      return contextoAtualDaPessoa(tx, pessoa(s))
+      return contextoAtualDaPessoa(tx, s.ctx, pessoa(s))
     },
   }),
   d({

@@ -16,9 +16,11 @@ import {
   lerAcesso,
   limparTimesheet,
   novoSegredo,
+  configuracaoDaExtensao,
   operacoesDoTimesheet,
   renovarDispositivo,
   TABELAS_DO_TIMESHEET,
+  TERMO_EXTENSAO,
   VALIDADE_CODIGO_MS,
   VALIDADE_RENOVACAO_MS,
   versaoAbaixo,
@@ -53,6 +55,14 @@ const substituir = operacoes.get('sessoes.substituir')
 if (substituir) substituir.interna = true
 
 /**
+ * Sessões e itens de confirmação: fora da demonstração, só as ferramentas tipadas escrevem. A
+ * escrita genérica aceitaria qualquer campo da própria linha (hora declarada como medida, linha
+ * de integrante com custo, contestação já decidida).
+ */
+const SO_TIPADAS = new Set(['sessao_trabalho', 'item_confirmacao'])
+for (const [nome, op] of operacoes) if (nome.startsWith('sessoes.') || nome.startsWith('itensConfirmacao.')) op.soNaDemonstracao = true
+
+/**
  * `/v1/operacoes` e a gravação por linhas escrevem nas tabelas do Timesheet só dentro destas
  * travas: tempo e itens são da própria pessoa (ou do Gestor do setor, ou do Administrador),
  * custo, fechamento e configuração seguem o papel do catálogo.
@@ -67,6 +77,7 @@ export function guardarTimesheet(bs: BancoServidor, ctx: Contexto): void {
   }
   for (const e of bs.escritas) {
     if (!TABELAS_DO_TIMESHEET.has(e.tabela)) continue
+    if (!config.demonstracao && SO_TIPADAS.has(e.tabela)) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: e.tabela, mensagem: 'Sessões e confirmações se escrevem pelas ferramentas timesheet.*.' })
     const antes = bs.antes(e.tabela, e.id) as unknown as Record<string, unknown> | undefined
     const linhas = [antes, e.linha as unknown as Record<string, unknown> | null].filter((l): l is Record<string, unknown> => !!l)
     if (e.tabela === 'sessao_trabalho' || e.tabela === 'item_confirmacao' || e.tabela === 'vinculo_extensao' || e.tabela === 'pulso_portal') {
@@ -169,7 +180,23 @@ export async function sessaoDaExtensao(sql: Sql, req: FastifyRequest, nome: stri
     if (!linha) throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'O dispositivo foi revogado: vincule a extensão de novo.' })
     // O segundo fator foi passado por quem gerou o código de vínculo.
     const s = await abrirSessao(sql, { sub: d.usuario_id, escritorio_id: d.escritorio_id, tipo: 'equipe', sid: `disp:${d.dispositivo_id}`, aal: 'aal2' })
-    return { s, dispositivo: d }
+    if (nome.startsWith('documento.')) await exigirCaptura(sql, d)
+    // O que nasce do dispositivo é marcado como da extensão (EXTENSAO.md, 4).
+    return { s: { ...s, ctx: { ...s.ctx, origem: 'extensao' } }, dispositivo: d }
+}
+
+/**
+ * A captura de downloads só entra com as três coisas ao mesmo tempo: ligada no escritório,
+ * ciência da própria pessoa na versão vigente e extensão sem pausa.
+ */
+async function exigirCaptura(sql: Sql, d: Dispositivo) {
+  const [captura, pausada] = await noEscritorio(sql, { sub: d.usuario_id, escritorio_id: d.escritorio_id }, async (tx) => {
+    const c = (await configuracaoDaExtensao(tx as never, d.usuario_id)).captura_downloads
+    const [v] = await tx`select 1 from vinculo_extensao where usuario_id = ${d.usuario_id} and pausada_ate::timestamptz > now()`
+    return [c, !!v] as const
+  })
+  const falta = !captura.ligada ? 'A captura de downloads está desligada no escritório.' : !captura.ciencia_aceita_em ? 'Falta a sua ciência da captura de downloads.' : pausada ? 'A extensão está pausada.' : null
+  if (falta) throw new ErroApi('NEGADO', { mensagem: falta })
 }
 
 /** O token já girado que reaparece: o evento é do sistema, na mesma transação da revogação. */
@@ -177,7 +204,7 @@ async function eventoDeReuso(tx: Tx, d: Dispositivo, pessoaNome: string) {
   const bs = new BancoServidor(d.escritorio_id)
   comBanco(bs, () =>
     bs.transacao((t) =>
-      registrarEvento(t, { ator: { tipo: 'sistema' }, origem: 'api_externa' } as Contexto, { nome: 'extensao.revogar', ferramenta: 'extensao.revogar', texto: `A extensão de ${pessoaNome} foi desligada: um token de renovação já usado foi apresentado de novo`, resultado_ref: d.dispositivo_id, visivel_na_linha_do_tempo: false }),
+      registrarEvento(t, { ator: { tipo: 'sistema' }, origem: 'extensao' } as Contexto, { nome: 'extensao.revogar', ferramenta: 'extensao.revogar', texto: `A extensão de ${pessoaNome} foi desligada: um token de renovação já usado foi apresentado de novo`, resultado_ref: d.dispositivo_id, visivel_na_linha_do_tempo: false }),
     ),
   )
   const eventos = bs.escritas.filter((x) => x.tabela === 'evento' && x.linha).map((x) => x.linha!) as Registro[]
@@ -310,6 +337,7 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
     const codigo = novoSegredo()
     const expira = new Date(Date.now() + VALIDADE_CODIGO_MS).toISOString()
     const { termo_versao, navegador } = b.data
+    if (termo_versao !== TERMO_EXTENSAO) throw new ErroApi('REGRA_DE_NEGOCIO', { campo: 'termo_versao', mensagem: 'O termo mudou: abra a página de novo e leia a versão atual.' })
     await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => tx`
       insert into extensao_codigo (escritorio_id, codigo_hash, usuario_id, navegador, termo_versao, expira_em)
       values (${s.claims.escritorio_id}, ${hashDoSegredo(codigo)}, ${usuarioId}, ${navegador}, ${termo_versao}, ${expira})`)
@@ -342,6 +370,7 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
       if (x.situacao === 'reuso') await eventoDeReuso(tx, x.dispositivo, x.nome_da_pessoa)
       return x
     })
+    if (r.situacao === 'em_andamento') throw new ErroApi('RENOVACAO_EM_ANDAMENTO')
     if (r.situacao !== 'ok') throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'O dispositivo foi revogado ou venceu: vincule a extensão de novo.' })
     const acesso = await assinarAcesso(r.dispositivo, segredo)
     return { resultado: 'ok', dados: { dispositivo_id: r.dispositivo.dispositivo_id, token: acesso.token, expira_em: acesso.expira_em, renovacao: r.renovacao, renovacao_expira_em: r.renovacao_expira_em } }
@@ -366,7 +395,7 @@ const porSistema = async (sql: Sql, consulta: 'pendentes' | 'todos'): Promise<st
 }
 
 /** Um passo: deriva o que os eventos e os sinais marcaram, escritório por escritório. */
-export async function passoDoTimesheet(sql: Sql, agora = Date.now()) {
+export async function passoDoTimesheet(sql: Sql, agora?: number) {
   const comEscritorio = comEscritorioDe(sql)
   const resultados: Record<string, unknown> = {}
   for (const esc of await porSistema(sql, 'pendentes')) {

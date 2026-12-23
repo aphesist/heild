@@ -20,17 +20,44 @@ export interface Fotografia {
   classes: Classe[]
 }
 
+/**
+ * As tabelas do Timesheet crescem sem parar: só a janela recente sobe (o histórico sai pelos
+ * relatórios e pela leitura paginada). A janela conta do registro mais novo, nunca além de hoje:
+ * assim a demonstração, com datas fixas, não esvazia com o passar do tempo.
+ */
+function janelaDoTimesheet(tx: Tx, t: NomeTabela, ctx: Sessao['ctx']) {
+  // O Colaborador só lê o próprio: nem se busca o dos outros (a regra continua em `podeLerLinha`).
+  const eu = ctx.ator.tipo === 'pessoa' && ctx.ator.perfil.papel === 'colaborador' ? ctx.ator.perfil.usuario_id : null
+  if (eu && t === 'sessao_trabalho') return tx`and usuario_dono_id = ${eu} and inicio >= (select least(now(), coalesce(max(inicio), now())) from sessao_trabalho) - interval '62 days'`
+  if (eu && t === 'item_confirmacao') return tx`and usuario_id = ${eu} and (situacao in ('pendente', 'marcado') or dia >= (select least(current_date, coalesce(max(dia), current_date)) from item_confirmacao) - 30)`
+  if (eu && t === 'pulso_portal') return tx`and usuario_id = ${eu} and dia >= (select least(current_date, coalesce(max(dia), current_date)) from pulso_portal) - 7`
+  if (eu && t === 'ausencia') return tx`and usuario_id = ${eu} and fim >= (select least(current_date, coalesce(max(inicio), current_date)) from ausencia) - 90`
+  if (t === 'sessao_trabalho') return tx`and inicio >= (select least(now(), coalesce(max(inicio), now())) from sessao_trabalho) - interval '62 days'`
+  if (t === 'item_confirmacao') return tx`and (situacao in ('pendente', 'marcado') or dia >= (select least(current_date, coalesce(max(dia), current_date)) from item_confirmacao) - 30)`
+  if (t === 'pulso_portal') return tx`and dia >= (select least(current_date, coalesce(max(dia), current_date)) from pulso_portal) - 7`
+  if (t === 'ausencia') return tx`and fim >= (select least(current_date, coalesce(max(inicio), current_date)) from ausencia) - 90`
+  return tx``
+}
+
 /** O escopo de leitura da sessão: o contexto e as conversas internas de que a pessoa participa. */
 export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<EscopoLeitura> {
   const a = sessao.ctx.ator
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : null
   if (!perfil) return { ctx: sessao.ctx }
-  const [part, canais, escritorio] = await Promise.all([
+  const geridos = perfil.papel === 'gestor' ? perfil.vinculos.filter((v) => v.modo === 'gestao').map((v) => String(v.setor)) : []
+  const [part, canais, escritorio, equipe] = await Promise.all([
     tx`select conversa_interna_id from participacao where usuario_id = ${perfil.usuario_id} and saiu_em is null`,
     tx`select id from conversa_interna where tipo in ('canal_geral', 'canal_setor')`,
     tx`select configuracao -> 'timesheet' ->> 'custo_hora_so_administrador' as custo_so_admin from escritorio`,
+    geridos.length ? tx`select distinct usuario_id from vinculo_setor where vigente_ate is null and setor_id in ${tx(geridos)}` : [],
   ])
-  return { ctx: sessao.ctx, participacoes: new Set(part.map((p) => String(p.conversa_interna_id))), canais: new Set(canais.map((c) => String(c.id))), custoSoAdmin: escritorio[0]?.custo_so_admin === 'true' && perfil.papel !== 'administrador' }
+  return {
+    ctx: sessao.ctx,
+    participacoes: new Set(part.map((p) => String(p.conversa_interna_id))),
+    canais: new Set(canais.map((c) => String(c.id))),
+    custoSoAdmin: escritorio[0]?.custo_so_admin === 'true' && perfil.papel !== 'administrador',
+    equipeGerida: new Set(equipe.map((v) => String(v.usuario_id))),
+  }
 }
 
 export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desde?: number; classes?: Classe[] } = {}): Promise<Fotografia> {
@@ -52,10 +79,11 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
         : limite && t === 'cartao_aprovacao'
           ? tx`and (status = 'pendente' or coalesce(decidido_em, atualizado_em) >= ${limite})`
           : tx``
+    const recente = janelaDoTimesheet(tx, t, sessao.ctx)
     const linhas =
       o.desde != null
-        ? await tx`select * from ${tx(t)} where versao_linha > ${o.desde} ${janela} order by ordem nulls last, criado_em, id`
-        : await tx`select * from ${tx(t)} where true ${janela} order by ordem nulls last, criado_em, id`
+        ? await tx`select * from ${tx(t)} where versao_linha > ${o.desde} ${janela} ${recente} order by ordem nulls last, criado_em, id`
+        : await tx`select * from ${tx(t)} where true ${janela} ${recente} order by ordem nulls last, criado_em, id`
     const visiveis: Record<string, unknown>[] = []
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>

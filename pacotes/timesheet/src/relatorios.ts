@@ -1,4 +1,4 @@
-import { autorizar, ErroPermissao, ErroRegra, type Contexto, type Perfil } from '@heild/dominio'
+import { autorizar, ErroPermissao, ErroRegra, veCustoHora, type Contexto, type Perfil } from '@heild/dominio'
 import { buracos } from './derivar.ts'
 import { competenciasFechadas, escritorioDoTimesheet, type Escritorio_, type Tx } from './base.ts'
 import { calcularFechamento, contaComoReal } from './operacoes.ts'
@@ -9,7 +9,9 @@ import { competenciaIso, diaLocal, diasEntre, fimDaCompetencia, inicioDaCompeten
  * período e de linhas, um número fixo de consultas por página (sem N+1).
  *
  * Quem vê: cada um, o próprio; o Gestor, os setores que gere; a Rentabilidade, o Administrador e
- * o Gestor que gere Gestão ou Financeiro. O valor do custo-hora só sai para o Administrador.
+ * o Gestor que gere Gestão ou Financeiro. Quem não vê o custo-hora (`veCustoHora`: com a
+ * restrição ligada, o Gestor) recebe só a faixa da margem: custo ou margem em reais, divididos
+ * pelas horas, entregariam o valor.
  */
 
 export const PERIODO_MAXIMO_DIAS = 62
@@ -186,9 +188,15 @@ export interface LinhaRentabilidade {
   custo: number
   margem: number | null
   margem_pct: number | null
+  /** Para quem não vê o custo-hora, no lugar de custo, margem e percentual. */
+  faixa_margem?: FaixaMargem | null
   deficitario: boolean
   por_setor?: { setor_id: string; horas: number }[]
 }
+
+export type FaixaMargem = 'negativa' | 'ate_20' | 'de_20_a_40' | 'acima_de_40'
+
+const faixaDe = (pct: number | null): FaixaMargem | null => (pct === null ? null : pct < 0 ? 'negativa' : pct < 20 ? 'ate_20' : pct < 40 ? 'de_20_a_40' : 'acima_de_40')
 
 interface Base {
   cliente_id: string
@@ -318,15 +326,17 @@ export async function relatorioRentabilidade(
   const ultimo = linhas.at(-1)
   const honorario = somaHonorario(todas.map((l) => l.honorario))
   const custo = dois(todas.reduce((t, l) => t + l.custo, 0))
+  const vejo = veCustoHora(p.papel, (e.cfg as { custo_hora_so_administrador?: boolean }).custo_hora_so_administrador)
+  const semCusto = (l: LinhaRentabilidade) => (vejo ? l : { ...l, custo: null, margem: null, margem_pct: null, faixa_margem: faixaDe(l.margem_pct) })
   return {
     competencia,
     fechada,
     /** Fração do mês corrente já decorrida (dias úteis), aplicada ao honorário. */
     fator_honorario: dois(fator),
-    ...(p.papel === 'administrador' ? { custo_hora: custoHora } : { nota: 'custo-hora definido pelo Administrador' }),
+    ...(vejo ? { custo_hora: custoHora } : { nota: 'custo-hora definido pelo Administrador' }),
     sem_custo_hora: custoHora === null,
-    totais: { horas: dois(todas.reduce((t, l) => t + l.horas, 0)), honorario, custo, margem: honorario === null || custoHora === null ? null : dois(honorario - custo), deficitarios: todas.filter((l) => l.deficitario).length, linhas: todas.length },
-    linhas,
+    totais: { horas: dois(todas.reduce((t, l) => t + l.horas, 0)), honorario, custo: vejo ? custo : null, margem: !vejo || honorario === null || custoHora === null ? null : dois(honorario - custo), deficitarios: todas.filter((l) => l.deficitario).length, linhas: todas.length },
+    linhas: linhas.map(semCusto),
     cursor: ultimo && inicio + limite < todas.length ? codificar([ultimo.nome, ultimo.id]) : null,
   }
 }

@@ -38,7 +38,7 @@ export async function sinais(escritorio: string, usuarioId: string, de: string, 
   await banco()`insert into atividade_pulso ${banco()(linhas as never[])} on conflict do nothing`
 }
 
-export const derivar = (escritorio: string, usuarioId: string, de: string, ate: string, agora = Date.parse('2026-12-20T12:00:00Z')) =>
+export const derivar = (escritorio: string, usuarioId: string, de: string, ate: string, agora = Date.now()) =>
   noEscritorio(sqlApi(), { sub: usuarioId, escritorio_id: escritorio }, (tx) => derivarPessoa(tx, usuarioId, de, ate, agora))
 
 /** As sessões vivas de uma pessoa num intervalo, como o banco as guarda. */

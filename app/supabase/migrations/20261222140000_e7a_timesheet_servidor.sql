@@ -26,9 +26,19 @@ create index if not exists sessao_trabalho_recentes on public.sessao_trabalho (e
 alter table public.item_confirmacao add column if not exists chave_derivacao text;
 create unique index if not exists item_confirmacao_chave on public.item_confirmacao (escritorio_id, usuario_id, chave_derivacao) where chave_derivacao is not null;
 create index if not exists item_confirmacao_recentes on public.item_confirmacao (escritorio_id, criado_em desc, id desc);
+-- A janela da sincronização: os abertos e os dos últimos dias.
+create index if not exists item_confirmacao_por_dia on public.item_confirmacao (escritorio_id, dia);
+create index if not exists item_confirmacao_abertos on public.item_confirmacao (escritorio_id) where situacao in ('pendente','marcado');
 
 -- A derivação lê os eventos de uma pessoa numa janela de dias.
 create index if not exists evento_por_ator_tempo on public.evento (escritorio_id, ator_id, criado_em);
+-- ... e procura o encerramento da tarefa que vinha aberta.
+create index if not exists evento_por_resultado on public.evento (escritorio_id, resultado_ref, criado_em) where resultado_ref is not null;
+
+-- O evento que nasce de um dispositivo tem origem própria (EXTENSAO.md, 4).
+alter table public.evento drop constraint if exists evento_origem_check;
+alter table public.evento add constraint evento_origem_check
+  check (origem in ('tela','chat','job','evento','core','api_externa','migracao','extensao'));
 
 -- 2. Sinais de presença (plataforma e extensão) -------------------------------------------
 -- Fora da cadeia de eventos: a cadeia é imutável e o pulso cru some em 90 dias (05, retenção).
@@ -93,11 +103,25 @@ create table public.extensao_dispositivo (
   refresh_hash text not null unique,
   refresh_anterior_hash text unique,
   refresh_expira timestamptz not null,
+  -- Quando girou pela última vez: o mesmo anterior logo em seguida é renovação em paralelo.
+  girado_em timestamptz,
   revogado_em timestamptz,
   revogado_por text,
   primary key (escritorio_id, id)
 );
 create index extensao_dispositivo_por_pessoa on public.extensao_dispositivo (escritorio_id, usuario_id);
+
+-- Conta que deixa de estar ativa leva os dispositivos junto: reativar não ressuscita o vínculo.
+create or replace function public.revogar_dispositivos_da_conta() returns trigger
+language plpgsql as $$
+begin
+  if old.situacao = 'ativo' and new.situacao is distinct from 'ativo' then
+    update public.extensao_dispositivo set revogado_em = now(), revogado_por = 'conta_inativa'
+    where escritorio_id = new.escritorio_id and usuario_id = new.id and revogado_em is null;
+  end if;
+  return null;
+end $$;
+create trigger revogar_dispositivos after update of situacao on public.usuario for each row execute function public.revogar_dispositivos_da_conta();
 
 -- Os tokens que já morreram: um deles apresentado de novo revoga o dispositivo.
 create table public.extensao_token_morto (
@@ -174,7 +198,7 @@ declare
   quando timestamptz;
 begin
   if tg_table_name = 'evento' then
-    if new.ator_tipo <> 'pessoa' or new.ator_id is null or new.resultado <> 'ok' or new.origem not in ('tela','chat','api_externa')
+    if new.ator_tipo <> 'pessoa' or new.ator_id is null or new.resultado <> 'ok' or new.origem not in ('tela','chat','api_externa','extensao')
        or new.ferramenta like 'timesheet.%' or new.ferramenta like 'extensao.%' then
       return null;
     end if;
@@ -210,13 +234,23 @@ begin
     meses := array[to_char(new.inicio at time zone fuso, 'YYYY-MM')];
     if tg_op = 'UPDATE' then meses := meses || to_char(old.inicio at time zone fuso, 'YYYY-MM'); end if;
   elsif tg_table_name = 'item_confirmacao' then
-    -- Vencer um item antigo não muda hora nenhuma.
-    if tg_op = 'UPDATE' and new.situacao = 'expirado' then return new; end if;
     meses := array[left(new.dia::text, 7)];
+    if tg_op = 'UPDATE' then
+      -- Só vencer um item antigo não muda hora nenhuma; qualquer outra mudança junto, muda.
+      if new.situacao = 'expirado' and old.situacao in ('pendente','marcado')
+         and to_jsonb(new) - '{situacao,atualizado_em,versao_linha}'::text[] = to_jsonb(old) - '{situacao,atualizado_em,versao_linha}'::text[] then
+        return new;
+      end if;
+      meses := meses || left(old.dia::text, 7);
+    end if;
   else
     meses := array[new.competencia];
     if tg_op = 'UPDATE' then meses := meses || old.competencia; end if;
   end if;
+  -- Quem escreve e quem fecha o mês se esperam (o fechamento pega a mesma trava, exclusiva).
+  for i in 1 .. array_length(meses, 1) loop
+    perform pg_advisory_xact_lock_shared(hashtextextended('timesheet:competencia:' || new.escritorio_id || ':' || meses[i], 0));
+  end loop;
   if exists (select 1 from public.fechamento_timesheet f where f.escritorio_id = new.escritorio_id and f.competencia = any (meses)) then
     raise exception using errcode = 'HE001', message = format('A competência %s está fechada: o que foi fechado não muda.', meses[1]);
   end if;

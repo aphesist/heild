@@ -7,8 +7,9 @@
 - **Derivação** (`pacotes/timesheet/src/derivacao.ts` e `derivar.ts`): eventos de pessoa, sinais de presença e execuções de integrante viram sessões. É incremental (o gatilho do banco marca pessoa e dia; um relógio deriva), repetível (mesma entrada, mesmo resultado), divide na meia-noite do escritório e nunca mexe no que a pessoa já decidiu nem em competência fechada.
 - **Ferramentas tipadas:** confirmar, confirmar em lote, marcar, descartar, contestar, decidir contestação, atribuir artefato, revisar anomalia, lançar (ou iniciar o cronômetro), editar, duplicar, parar o cronômetro, ausência, custo-hora, fechar o mês, reconstruir, calibrar durações, configurar, equivalência e conexão do sistema contábil, portais, pausa, dispositivos e ciência da captura. Leituras: `timesheet.listar_sessoes` e `timesheet.listar_itens`.
 - **Período fechado:** gatilho no banco (vale para qualquer caminho de escrita da API) e erro `COMPETENCIA_FECHADA`.
-- **Custo-hora:** só o Administrador define; o valor não vai ao texto nem aos argumentos do evento; a rentabilidade é do Administrador ou do Gestor de Gestão ou Financeiro, e o valor por hora só sai para o Administrador. Na sincronização vale a regra atual (Gestor e Administrador); `timesheet.configurar` com `custo_hora_so_administrador: true` restringe ao Administrador (desligado por padrão; o Gestor deixa de receber `custo_hora` e a coluna `custo_hora` do fechamento; o que o navegador já tinha só sai numa sincronização completa).
-- **Estimada não é hora real:** a sessão de um dia sem sinal nenhum fica marcada como `estimada` (`derivacao = 'eventos'` e `confianca = 'estimada'`) e fora de custo, rentabilidade e fechamento até a pessoa confirmar. Quem mais ler sessão para custo ou cobrança aplica o mesmo filtro (`contaComoReal`).
+- **Custo-hora:** só o Administrador define; o valor não vai ao texto nem aos argumentos do evento. Uma função só (`veCustoHora`) decide quem vê, na sincronização e nos relatórios: Gestor e Administrador; com `custo_hora_so_administrador: true` em `timesheet.configurar` (desligado por padrão), só o Administrador, e o Gestor que vê a rentabilidade recebe apenas a faixa da margem (nada de custo nem margem em reais, que divididos pelas horas entregariam o valor).
+- **Estimada não é hora real:** a sessão que só os eventos sustentam fica `estimada` (`derivacao = 'eventos'` e `confianca = 'estimada'`) e fora de custo, rentabilidade e fechamento até a pessoa confirmar. Quem mais ler sessão para custo ou cobrança aplica o mesmo filtro (`contaComoReal`). `timesheet.fechar_mes` diz quantas estão pendentes e só fecha com `sem_estimadas: true`.
+- **Quem lê:** o app do cliente não recebe nada do Timesheet; o estado da extensão é só da pessoa; ausência, sessão, item e portal são da pessoa, do Administrador e do Gestor do setor dela. A sincronização leva só a janela recente (sessões: 62 dias; itens: abertos e 30 dias; portais: 7 dias; ausências: 90 dias), contada do registro mais novo; o histórico sai pelos relatórios e por `timesheet.listar_sessoes`.
 - **Extensão:** vínculo por código de 60 s depois da ciência; token de dispositivo de 15 min; token de renovação que gira a cada uso (guardado só como hash), com revogação no reuso; desvincular; pulso fechado (sem campo para URL, título ou conteúdo), com descarte do que o plano manda descartar, um por minuto por dispositivo (restrição única no banco) e resultado por item no lote; CNPJ pela regra única do domínio e inscrição estadual pelo cadastro; versão mínima; configuração com a captura de downloads desligada por padrão.
 - **Relatórios:** cobertura, rentabilidade (por cliente ou setor), integrantes e exportação, paginados, com teto e sem N+1.
 
@@ -32,7 +33,7 @@ npm run contratos -w @heild/servidor # contratos a partir do código
 ## Como testar
 
 ```bash
-npm test                              # servidor (189 passam, 2 pulados)
+npm test                              # servidor (209 passam, 2 pulados; três rodadas seguidas)
 npm run test:b2                       # motor de procedimentos (38 passam)
 npm run test:b3                       # integrantes (78 passam)
 npm run typecheck && npm run lint
@@ -47,18 +48,53 @@ A extensão rodou os testes de ponta a ponta dela contra o commit `8adfdaf` (gir
 
 | Consulta | Piloto: 20 pessoas, 68 mil sessões | 10×: 200 pessoas, 677 mil sessões |
 | --- | --- | --- |
-| Cobertura, 31 dias | 89 ms | 67 ms |
-| Rentabilidade por cliente, mês | 15 ms | 63 ms |
-| Fechamento do mês (cálculo) | 8 ms | 70 ms |
-| Listar sessões de 1 semana (Administrador) | 35 ms | 187 ms |
-| Exportar 500 linhas | 8 ms | 7 ms |
-| Derivar 1 pessoa, 1 dia | 28 ms | 19 ms |
+| Cobertura, 31 dias | 91 ms | 89 ms |
+| Rentabilidade por cliente, mês | 18 ms | 90 ms |
+| Fechamento do mês (cálculo) | 9 ms | 86 ms |
+| Listar sessões de 1 semana (Administrador) | 27 ms | 217 ms |
+| Exportar 500 linhas | 7 ms | 11 ms |
+| Derivar 1 pessoa, 1 dia | 32 ms | 30 ms |
+| Sincronização completa, Colaborador | 84 ms | 188 ms |
+| Sincronização completa, Administrador | 384 ms | **3,3 s** |
 
-As consultas de sessão, evento e sinal usam índice nos dois volumes. A medição é anterior às mudanças da extensão e ao filtro das estimadas, que não mudam o índice usado.
+As consultas de sessão, evento e sinal usam índice. A exceção é a janela da sincronização de quem vê a equipe: 62 dias são perto de um quinto da tabela e o Postgres prefere varrer (961 ms na consulta a 10×). Ela está limitada, mas pesa: para o Gestor e o Administrador de um escritório grande, o caminho é o adaptador `api` ler o tempo da equipe pelos relatórios e por `timesheet.listar_sessoes`, e as tabelas virarem classe 3 (fora da sincronização).
+
+## Revisão do PR #66: achado → o que foi feito
+
+Os testes estão em `servidor/test/timesheet-{api,derivacao,extensao}.test.ts`.
+
+| # | Achado | O que foi feito | Teste |
+| --- | --- | --- | --- |
+| 1 | App do cliente recebia custo, margem e o tempo da equipe | As seis tabelas do módulo e `custo_hora` entram em `SO_EQUIPE` | sessão de cliente sincroniza e não recebe nenhuma |
+| 2 | A escrita genérica aceitava qualquer campo da própria linha | Fora da demonstração, `sessoes.*`, `itensConfirmacao.*` e `linhas` nas duas tabelas respondem `USE_FERRAMENTA_TIPADA` | campos forjados (ator, origem, confiança, custo, derivação, contestação) recusados |
+| 2 | (achado no caminho) `timesheet.descartar` deixava o Gestor descartar sessão alheia | Só a própria pessoa | 403 |
+| 3 | `sessao_trabalho`, itens e portais subiam inteiros | Janela na própria consulta da sincronização; o Colaborador busca só o próprio. **Fica em aberto:** `sessoes.criar` genérico (só na demonstração) ainda carrega a tabela | sessão antiga não sobe |
+| 4 | Pausa e ausência visíveis à equipe | `vinculo_extensao` só a pessoa; ausência: pessoa, Administrador e Gestor do setor dela; só a pausa atual é guardada | recorte por papel |
+| 5 | CNPJ, sinal e contexto revelavam cliente fora da carteira | Pulso só resolve no recorte da pessoa; `atividade.pulso` confere cliente, tarefa e conversa (mesma resposta para inexistente); `contexto_atual` e o lançamento filtram | carteira ligada |
+| 6 | Custo-hora deduzido pela rentabilidade | `veCustoHora` em todos; sem ela, só a faixa da margem | Gestor com a restrição |
+| 7 | Um sinal mudava o dia inteiro e apagava horas | A decisão é por trecho: os eventos dão o piso estimado (fora do almoço), o sinal marca o medido; nenhum pulso apaga hora. Estimada fora do custo; o fechamento conta as pendentes | pulso isolado, pulso atrasado e fechamento |
+| 8 | Duas renovações em paralelo se atropelavam | Até 5 s depois do giro, o anterior recebe 409 `RENOVACAO_EM_ANDAMENTO` (combinado com a EXT) | corrida: 200 e 409, o sucessor continua vivo |
+| 9 | Um item inválido derrubava o lote | Item recusado sozinho (`codigo: 'invalido'`) | lote misto |
+| 10 | Cronômetro em mês fechado ficava aberto para sempre | O fechamento recusa com cronômetro aberto; o de conta desativada é encerrado sem contar | fechamento |
+| 11 | Corrida entre fechamento e escrita | Trava consultiva por escritório e competência: compartilhada no gatilho, exclusiva no fechamento | o fechamento espera quem grava |
+| 12 | Lançamento em dobro e no futuro | Sobre lançamento manual só `substituir`, na criação e na edição; futuro recusado | lançamento |
+| 13 | Relógio com `agora` congelado | Lido por pessoa | passo demorado |
+| 14 | `reconstruir` além da retenção | Recusado antes de 90 dias | reconstrução antiga |
+| 15 | Gatilho de item só olhava `new.dia`; vencer liberava o resto | Olha `old` e `new`; passa só a mudança de situação para vencido | mês fechado |
+| 16 | Limites por IP e dispositivos sem teto | 5 dispositivos por pessoa (sai o usado há mais tempo). O IP usa `req.ip`: passa a respeitar `HEILD_PROXIES_CONFIAVEIS` quando a BE-MCP entrar (ela liga o `trustProxy`); não criei variável própria | teto |
+| 17 | Conta desativada mantinha o dispositivo; termo livre; origem `tela` | Gatilho revoga na desativação; o termo do vínculo precisa ser o vigente (`2026-11-07`); `evento.origem` ganhou `extensao` (BE-E2 avisada) | desativar e reativar; termo errado; origem |
+| 18 | `tarefaAberta` sem índice | Índice em `evento (escritorio_id, resultado_ref, criado_em)` | índice existe |
+| Captura | `documento.*` não conferia escritório, ciência e pausa | `sessaoDaExtensao` recusa o token sem as três | os três casos |
+
+As datas dos testes de derivação passaram a ser relativas.
 
 ## O que o adaptador `api` da tela precisa chamar
 
-Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de permissões e a condição do custo-hora em `leitura.ts`. Todas as chamadas são `POST /v1/ferramentas/{nome}`; os esquemas estão em `GET /v1/ferramentas` e `servidor/contratos/`.
+**Fora da demonstração, `/v1/operacoes` recusa `sessoes.*` e `itensConfirmacao.*`:** toda escrita da tabela abaixo precisa estar trocada antes de a tela entrar no modo `api`.
+
+Mudanças que a tela precisa tratar: `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega só chega a quem gere o setor (agenda e distribuição de trabalho precisam disso em conta).
+
+Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de permissões, as regras de leitura em `leitura.ts` e o valor `extensao` no tipo de origem. Todas as chamadas são `POST /v1/ferramentas/{nome}`; os esquemas estão em `GET /v1/ferramentas` e `servidor/contratos/`.
 
 | Na tela (repositório ou serviço) | Chamar |
 | --- | --- |
@@ -86,9 +122,11 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | Arquivo | Acréscimo |
 | --- | --- |
 | `app/src/nucleo/permissoes/ferramentas.ts` | `timesheet.lancar` no catálogo |
-| `app/src/nucleo/permissoes/leitura.ts` e `servidor/src/executor/sincronizar.ts` | restrição do custo-hora atrás de configuração |
+| `app/src/nucleo/permissoes/leitura.ts` e `servidor/src/executor/sincronizar.ts` | quem lê cada tabela do módulo, `veCustoHora` e a janela da sincronização |
+| `app/src/nucleo/permissoes/perfil.ts` e `modelo/entidades.ts` | origem `extensao` |
+| `pacotes/dominio/src/erros.ts` | código `RENOVACAO_EM_ANDAMENTO` (409) |
 | `pacotes/dominio/src/index.ts` e `ferramentas.ts` | exporta `configTimesheet`; `registrarFerramentaTipada` aceita leitura |
-| `servidor/src/executor/operacoes.ts` e `executor.ts` | operação `interna` e `preparar`; travas do Timesheet na escrita genérica; `HE001` → `COMPETENCIA_FECHADA`; evento do custo-hora sem o valor |
+| `servidor/src/executor/operacoes.ts` e `executor.ts` | operação `interna`, `soNaDemonstracao` e `preparar`; travas do Timesheet na escrita genérica; `HE001` → `COMPETENCIA_FECHADA`; evento do custo-hora sem o valor |
 | `servidor/src/app.ts` e `contratos.ts` | rotas, relógio e ferramentas diretas; operações internas fora da lista e dos contratos |
 | `servidor/tsconfig.json`, `vitest.config.ts`, `package.json`, `package-lock.json` | o pacote novo |
 | `servidor/contratos/*.json` | regenerados |
@@ -99,21 +137,21 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | --- | --- | --- |
 | 1 | O sinal de presença mora em `atividade_pulso`, fora da cadeia de eventos | Retenção de 90 dias: a cadeia não apaga |
 | 2 | A derivação roda num relógio do processo da API, não num trabalhador do pg-boss | Menos peça; é repetível e trava por linha. Trocar quando houver mais de uma instância pesada |
-| 3 | Dia **com** sinal: o tempo para pela inatividade configurada. Dia **sem** sinal nenhum: iniciar até concluir vira sessão `estimada` (teto de 6 h), fora de custo até a confirmação | Aceito pela coordenação: enquanto a tela não manda pulso, o módulo ainda serve. A tela calcula o mês aberto no navegador e ainda soma as estimadas: no modo `api`, usar `timesheet.relatorio.rentabilidade` |
+| 3 | Onde há sinal, o tempo é medido e para pela inatividade configurada. Onde só há eventos, iniciar até concluir vira sessão `estimada` (teto de 6 h, fora do almoço; sobra menor que 10 min ao lado do medido é pausa), fora de custo até a confirmação | Aceito pela coordenação e revisto no achado 7. **Proposta:** não estimar no almoço. A tela calcula o mês aberto no navegador e ainda soma as estimadas: no modo `api`, usar `timesheet.relatorio.rentabilidade` |
 | 4 | Pausar a extensão não grava evento nem guarda histórico: fica só a pausa atual | Aceito pela coordenação: pausa é direito, não dado de desempenho |
-| 5 | A escrita genérica (`/v1/operacoes`) nas tabelas do Timesheet continua aberta, com trava por dono, setor e papel; `sessoes.substituir` fechada | As telas atuais usam. `substituir` aceitava o ator e a linha por argumento (dava para forjar). **Fecha de vez na entrega do adaptador `api` da tela**, quando ela passar a chamar só as ferramentas tipadas. A trava de período fechado é do banco e vale por este caminho também |
-| 6 | O Gestor do setor ainda consegue, pela escrita genérica, alterar sessão de alguém do setor que gere | A tela atual decide contestação e revisa anomalia por esse caminho. Quando a tela usar só as ferramentas tipadas, fechar |
+| 5 | A escrita genérica de sessão e item continua valendo **só na demonstração** | As telas atuais usam. `substituir` é sempre fechada |
+| 6 | As outras tabelas do módulo seguem na escrita genérica, com trava por setor e papel | A trava de período fechado é do banco e vale por este caminho também |
 | 7 | **A confirmar com o dono** (a coordenação leva): o Gestor lê `custo_hora` pela sincronização; o plano propõe só o Administrador (adendo de 15/11 do subplano 05) | A restrição está pronta atrás da configuração. Recomendo ligar |
-| 8 | `vinculo_extensao`, `pulso_portal` e `ausencia` seguem legíveis pela equipe neste branch | A BE-SYNC já os restringe à pessoa, ao Gestor e ao Administrador; vale o recorte dela quando entrar |
+| 8 | Ausência: a pessoa, o Administrador e o Gestor do setor dela | **Proposta** para "quem o plano autoriza": confirmar se a equipe deve ver férias de colega (sem tipo nem observação seria uma projeção própria) |
 | 9 | A renovação sucessiva estende o prazo de 30 dias | É o que dá sentido ao giro: aparelho em uso não pede vínculo novo |
 | 10 | Reconstruir o escritório inteiro agenda; fechar o mês recusa com mais de 200 dias na fila | Não cabem no tempo de um pedido |
 
 ## O que falta
 
 - **Tela:** adaptador `api` (tabela acima) e a página `extensao/vincular`.
-- **Ligar a captura de downloads à BE-E2** (`be-e2-arquivos`, commit `621db90`): quem entrar por último no `backend` acrescenta, no começo de `registrarRotasDoTimesheet`, `ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })`. O lado dela exige captura ligada e ciência aceita; o daqui já aceita o token nesses dois nomes e confere a versão mínima. Sem essa linha, a captura não sobe arquivo.
+- **Ligar a captura de downloads à BE-E2** (`be-e2-arquivos`, commit `621db90`): quem entrar por último no `backend` acrescenta, no começo de `registrarRotasDoTimesheet`, `ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })`. O daqui já aceita o token nesses dois nomes e confere versão mínima, captura ligada, ciência vigente e pausa. Sem essa linha, a captura não sobe arquivo.
 - **Seletores e rótulos de identificação nos portais:** a lista vai sem eles; a extensão identifica o cliente por URL e título (e pelos rótulos que ela embute). Preenchem-se no piloto, olhando os portais de verdade, e então a lista passa a mandá-los.
 - **Inscrição estadual:** o pulso resolve por `cliente.extras.inscricoes_estaduais`, uma lista `[{ uf, numero }]` (o perfil do cliente não tem onde guardar registro fiscal), comparando só letras e algarismos. Nenhuma tela ou ferramenta grava o campo ainda: o cadastro do cliente precisa passar a gravá-lo.
-- **Quando a BE-SYNC entrar no `backend`** (`regras-leitura.ts`), quem entrar por último declara em `TABELAS_DO_SERVIDOR` as tabelas lidas só pelo servidor, senão `regras-leitura.test.ts` falha: `atividade_pulso` (derivação e relatórios), `derivacao_pendente` (relógio), `extensao_codigo` e `extensao_token_morto` (vínculo e renovação), `extensao_dispositivo` (`extensao.dispositivos`), `extensao_ciencia` (`extensao.configuracao`). Nenhuma tem o gatilho de `mudanca`. `timesheet.lancar` já está no catálogo dela: fica uma só.
+- **Quando a BE-SYNC entrar no `backend`** (`regras-leitura.ts`), quem entrar por último mantém os recortes acima (`vinculo_extensao` só a pessoa; ausência e portal pelo setor da pessoa; `veCustoHora`) e declara em `TABELAS_DO_SERVIDOR` as tabelas lidas só pelo servidor, senão `regras-leitura.test.ts` falha: `atividade_pulso` (derivação e relatórios), `derivacao_pendente` (relógio), `extensao_codigo` e `extensao_token_morto` (vínculo e renovação), `extensao_dispositivo` (`extensao.dispositivos`), `extensao_ciencia` (`extensao.configuracao`). Nenhuma tem o gatilho de `mudanca`. `timesheet.lancar` já está no catálogo dela: fica uma só.
 - **Sistema contábil:** `core.conectar` só registra a configuração; a leitura de tarefas é do conector (BE-E4A).
 - **Nuvem:** aplicar a migração e definir `HEILD_SEGREDO_EXTENSAO` no HEILD-BACKEND.

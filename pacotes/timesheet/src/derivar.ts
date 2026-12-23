@@ -107,7 +107,7 @@ export async function pontosDaPessoa(tx: Tx, usuarioId: string, desde: string, a
   const eventos = (await tx`
     select id, seq, criado_em, ferramenta, cliente_id, setor_id, resultado_ref from evento
     where ator_tipo = 'pessoa' and ator_id = ${usuarioId} and criado_em >= ${desde} and criado_em < ${ate}
-      and resultado = 'ok' and origem in ('tela', 'chat', 'api_externa')
+      and resultado = 'ok' and origem in ('tela', 'chat', 'api_externa', 'extensao')
       and ferramenta not like 'timesheet.%' and ferramenta not like 'extensao.%'
     order by criado_em, seq`) as unknown as Evento[]
   const pulsos = (await tx`
@@ -181,7 +181,7 @@ export async function derivarPessoa(tx: Tx, usuarioId: string, de: string, ate: 
   const desde = new Date(instante(somarDias(de, -1), '00:00', e.fuso)).toISOString()
   const limite = new Date(Math.min(instante(somarDias(ate, 2), '00:00', e.fuso), agora + 1)).toISOString()
   const pontos = await pontosDaPessoa(tx, usuarioId, desde, limite)
-  const derivado = derivarTrechos(pontos, { fuso: e.fuso, inatividadeMs: e.inatividadeMs }, await tarefaAberta(tx, usuarioId, desde))
+  const derivado = derivarTrechos(pontos, { fuso: e.fuso, inatividadeMs: e.inatividadeMs, almoco: { inicio: e.cfg.intervalo_inicio, fim: e.cfg.intervalo_fim } }, await tarefaAberta(tx, usuarioId, desde))
   const noPeriodo = (ms: number) => {
     const d = diaLocal(ms, e.fuso)
     return d >= de && d <= ate && aberto(d)
@@ -446,7 +446,7 @@ export async function derivarIntegrante(tx: Tx, integranteId: string, de: string
  * A fila: cada evento de trabalho e cada lote de pulsos marca (pessoa, dia). O job consome por
  * pessoa, numa transação só: se a derivação falhar, a marca fica.
  */
-export async function derivarPendentes(comEscritorio: ComEscritorio, escritorioId: string, agora = Date.now(), limite = 500): Promise<ResultadoDerivacao> {
+export async function derivarPendentes(comEscritorio: ComEscritorio, escritorioId: string, agora?: number, limite = 500): Promise<ResultadoDerivacao> {
   let total = vazio()
   const quem = await comEscritorio(escritorioId, (tx) => tx`select usuario_id from derivacao_pendente group by usuario_id order by min(marcado_em) limit ${limite}`)
   for (const { usuario_id } of quem) {
@@ -461,7 +461,8 @@ export async function derivarPendentes(comEscritorio: ComEscritorio, escritorioI
       // Um dia antes: um sinal logo depois da meia-noite muda o fim da véspera.
       const de = somarDias(dias[0], -1)
       const ate = dias.at(-1)!
-      return u.startsWith('integrante:') ? derivarIntegrante(tx, u.slice('integrante:'.length), de, ate) : derivarPessoa(tx, u, de, ate, agora)
+      // O relógio é o do momento em que as marcas saem: um passo demorado não deriva com hora velha.
+      return u.startsWith('integrante:') ? derivarIntegrante(tx, u.slice('integrante:'.length), de, ate) : derivarPessoa(tx, u, de, ate, agora ?? Date.now())
     })
     total = somarResultados(total, r)
   }

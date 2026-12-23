@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { derivarPendentes } from '@heild/timesheet'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
 import { passoDoTimesheet } from '../src/timesheet.ts'
-import { sqlApi } from '../src/banco/pg.ts'
+import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
 import { derivar, eventoDePessoa, sessoesDe, sinais } from './timesheet-ajuda.ts'
 
 /**
@@ -14,84 +15,114 @@ const ESC = 'esc-andrade'
 const app = api()
 let adm: string
 let rafael: string
+let bruna: string // u9: o tempo dos casos de derivação (nenhum outro arquivo grava nestas datas)
 
 beforeAll(async () => {
   adm = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
   rafael = await entrar(app, { escritorio_id: ESC, usuario_id: 'u7' })
+  bruna = await entrar(app, { escritorio_id: ESC, usuario_id: 'u9' })
 })
 afterAll(() => app.close())
 
-// 08/12/2026, terça; o escritório é de São Paulo (-03:00).
-const h = (dia: string, hora: string) => `2026-12-${dia}T${hora}:00-03:00`
+// Datas relativas (nunca fixas: itens vencem e o relógio é o de verdade). O escritório é de
+// São Paulo (-03:00); os nomes são os dias de duas semanas atrás.
+const hoje = new Date()
+const segunda = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate() - ((hoje.getUTCDay() + 6) % 7) - 14))
+const mais = (n: number) => new Date(segunda.getTime() + n * 86_400_000).toISOString().slice(0, 10)
+const DIA = { anterior: mais(-4), depois: mais(-3), seg: mais(0), ter: mais(1), qua: mais(2), qui: mais(3), sex: mais(4), sab: mais(5) }
+const h = (dia: keyof typeof DIA, hora: string) => `${DIA[dia]}T${hora}:00-03:00`
 const iso = (s: string) => new Date(s).toISOString()
 
 describe('derivação', () => {
   it('uma tarefa iniciada e concluída, com sinais, vira uma sessão medida; repetir não muda nada', async () => {
-    await eventoDePessoa(ESC, 'u7', 'tarefa.iniciar', h('08', '09:00'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
-    await sinais(ESC, 'u7', h('08', '09:01'), h('08', '09:29'), { tarefa_id: 't3', cliente_id: 'c3' })
-    await eventoDePessoa(ESC, 'u7', 'tarefa.concluir', h('08', '09:30'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
-    const primeira = await derivar(ESC, 'u7', '2026-12-08', '2026-12-08')
+    await eventoDePessoa(ESC, 'u9', 'tarefa.iniciar', h('ter', '09:00'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    await sinais(ESC, 'u9', h('ter', '09:01'), h('ter', '09:29'), { tarefa_id: 't3', cliente_id: 'c3' })
+    await eventoDePessoa(ESC, 'u9', 'tarefa.concluir', h('ter', '09:30'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    const primeira = await derivar(ESC, 'u9', DIA.ter, DIA.ter)
     expect(primeira.novas).toBe(1)
-    const antes = await sessoesDe(ESC, 'u7', h('08', '00:00'), h('09', '00:00'))
-    expect(antes).toEqual([expect.objectContaining({ tarefa_id: 't3', cliente_id: 'c3', atividade_id: 'FIS-010', origem: 'plataforma', confianca: 'automatica', inicio: iso(h('08', '09:00')), fim: iso(h('08', '09:30')), fora_da_jornada: false })])
+    const antes = await sessoesDe(ESC, 'u9', h('ter', '00:00'), h('qua', '00:00'))
+    expect(antes).toEqual([expect.objectContaining({ tarefa_id: 't3', cliente_id: 'c3', atividade_id: 'FIS-010', origem: 'plataforma', confianca: 'automatica', inicio: iso(h('ter', '09:00')), fim: iso(h('ter', '09:30')), fora_da_jornada: false })])
 
-    const segunda = await derivar(ESC, 'u7', '2026-12-08', '2026-12-08')
+    const segunda = await derivar(ESC, 'u9', DIA.ter, DIA.ter)
     expect(segunda).toMatchObject({ novas: 0, ajustadas: 0, substituidas: 0 })
-    expect(await sessoesDe(ESC, 'u7', h('08', '00:00'), h('09', '00:00'))).toEqual(antes)
+    expect(await sessoesDe(ESC, 'u9', h('ter', '00:00'), h('qua', '00:00'))).toEqual(antes)
   })
 
   it('evento que chega fora de ordem entra no lugar, sem mexer no que já estava', async () => {
-    const [antes] = await sessoesDe(ESC, 'u7', h('08', '00:00'), h('09', '00:00'))
+    const [antes] = await sessoesDe(ESC, 'u9', h('ter', '00:00'), h('qua', '00:00'))
     // Chega depois (buffer, rede): os eventos fora de ordem e os sinais do mesmo período.
-    await sinais(ESC, 'u7', h('08', '14:01'), h('08', '14:39'), { tarefa_id: 't5', cliente_id: 'c5' })
-    await eventoDePessoa(ESC, 'u7', 'tarefa.concluir', h('08', '14:40'), { resultado_ref: 't5', cliente_id: 'c5', setor_id: 'fiscal' })
-    await eventoDePessoa(ESC, 'u7', 'tarefa.iniciar', h('08', '14:00'), { resultado_ref: 't5', cliente_id: 'c5', setor_id: 'fiscal' })
-    await derivar(ESC, 'u7', '2026-12-08', '2026-12-08')
-    const depois = await sessoesDe(ESC, 'u7', h('08', '00:00'), h('09', '00:00'))
+    await sinais(ESC, 'u9', h('ter', '14:01'), h('ter', '14:39'), { tarefa_id: 't5', cliente_id: 'c5' })
+    await eventoDePessoa(ESC, 'u9', 'tarefa.concluir', h('ter', '14:40'), { resultado_ref: 't5', cliente_id: 'c5', setor_id: 'fiscal' })
+    await eventoDePessoa(ESC, 'u9', 'tarefa.iniciar', h('ter', '14:00'), { resultado_ref: 't5', cliente_id: 'c5', setor_id: 'fiscal' })
+    await derivar(ESC, 'u9', DIA.ter, DIA.ter)
+    const depois = await sessoesDe(ESC, 'u9', h('ter', '00:00'), h('qua', '00:00'))
     expect(depois.map((s) => s.tarefa_id)).toEqual(['t3', 't5'])
     expect(depois[0]).toEqual(antes)
-    expect(depois[1]).toMatchObject({ cliente_id: 'c5', inicio: iso(h('08', '14:00')), fim: iso(h('08', '14:40')), confianca: 'automatica' })
+    expect(depois[1]).toMatchObject({ cliente_id: 'c5', inicio: iso(h('ter', '14:00')), fim: iso(h('ter', '14:40')), confianca: 'automatica' })
   })
 
   it('sem sinal nenhum no dia, o intervalo entre iniciar e concluir é estimado, para a pessoa confirmar', async () => {
-    await eventoDePessoa(ESC, 'u7', 'tarefa.iniciar', h('11', '10:00'), { resultado_ref: 't5', cliente_id: 'c5', setor_id: 'fiscal' })
-    await eventoDePessoa(ESC, 'u7', 'tarefa.concluir', h('11', '10:45'), { resultado_ref: 't5', cliente_id: 'c5', setor_id: 'fiscal' })
-    await derivar(ESC, 'u7', '2026-12-11', '2026-12-11')
-    expect(await sessoesDe(ESC, 'u7', h('11', '00:00'), h('12', '00:00'))).toEqual([expect.objectContaining({ confianca: 'estimada', inicio: iso(h('11', '10:00')), fim: iso(h('11', '10:45')) })])
+    await eventoDePessoa(ESC, 'u9', 'tarefa.iniciar', h('sex', '10:00'), { resultado_ref: 't5', cliente_id: 'c5', setor_id: 'fiscal' })
+    await eventoDePessoa(ESC, 'u9', 'tarefa.concluir', h('sex', '10:45'), { resultado_ref: 't5', cliente_id: 'c5', setor_id: 'fiscal' })
+    await derivar(ESC, 'u9', DIA.sex, DIA.sex)
+    expect(await sessoesDe(ESC, 'u9', h('sex', '00:00'), h('sab', '00:00'))).toEqual([expect.objectContaining({ confianca: 'estimada', inicio: iso(h('sex', '10:00')), fim: iso(h('sex', '10:45')) })])
+  })
+
+  it('um pulso isolado de outro portal, horas depois, não apaga a manhã estimada', async () => {
+    await eventoDePessoa(ESC, 'u4', 'tarefa.iniciar', h('seg', '09:00'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    await eventoDePessoa(ESC, 'u4', 'tarefa.concluir', h('seg', '11:00'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    const manha = [expect.objectContaining({ confianca: 'estimada', inicio: iso(h('seg', '09:00')), fim: iso(h('seg', '11:00')) })]
+    await derivar(ESC, 'u4', DIA.seg, DIA.seg)
+    expect(await sessoesDe(ESC, 'u4', h('seg', '00:00'), h('ter', '00:00'))).toEqual(manha)
+    await sinais(ESC, 'u4', h('seg', '15:00'), h('seg', '15:00'), { cliente_id: 'c5', fonte: 'extensao', portal: 'eCAC', tela: null })
+    await derivar(ESC, 'u4', DIA.seg, DIA.seg)
+    expect(await sessoesDe(ESC, 'u4', h('seg', '00:00'), h('ter', '00:00'))).toEqual(manha)
+  })
+
+  it('o pulso atrasado mede o trecho que cobre e não apaga o resto: a decisão é por trecho', async () => {
+    await sinais(ESC, 'u4', h('seg', '09:30'), h('seg', '10:00'), { tarefa_id: 't3', cliente_id: 'c3' })
+    await derivar(ESC, 'u4', DIA.seg, DIA.seg)
+    const s = await sessoesDe(ESC, 'u4', h('seg', '00:00'), h('ter', '00:00'))
+    expect(s.map((x) => [x.confianca, x.inicio, x.fim])).toEqual([
+      ['estimada', iso(h('seg', '09:00')), iso(h('seg', '09:30'))],
+      ['automatica', iso(h('seg', '09:30')), iso(h('seg', '10:00'))],
+      ['estimada', iso(h('seg', '10:00')), iso(h('seg', '11:00'))],
+    ])
+    expect(await derivar(ESC, 'u4', DIA.seg, DIA.seg)).toMatchObject({ novas: 0, ajustadas: 0, substituidas: 0 })
   })
 
   it('a meia-noite do escritório (não a do UTC) divide a sessão em dois dias', async () => {
-    await eventoDePessoa(ESC, 'u7', 'tarefa.iniciar', h('09', '23:50'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
-    await sinais(ESC, 'u7', h('09', '23:51'), h('10', '00:09'), { tarefa_id: 't3', cliente_id: 'c3' })
-    await eventoDePessoa(ESC, 'u7', 'tarefa.concluir', h('10', '00:10'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
-    await derivar(ESC, 'u7', '2026-12-09', '2026-12-10')
-    const s = await sessoesDe(ESC, 'u7', h('09', '00:00'), h('11', '00:00'))
+    await eventoDePessoa(ESC, 'u9', 'tarefa.iniciar', h('qua', '23:50'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    await sinais(ESC, 'u9', h('qua', '23:51'), h('qui', '00:09'), { tarefa_id: 't3', cliente_id: 'c3' })
+    await eventoDePessoa(ESC, 'u9', 'tarefa.concluir', h('qui', '00:10'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    await derivar(ESC, 'u9', DIA.qua, DIA.qui)
+    const s = await sessoesDe(ESC, 'u9', h('qua', '00:00'), h('sex', '00:00'))
     expect(s.map((x) => [x.inicio, x.fim, x.fora_da_jornada])).toEqual([
-      [iso(h('09', '23:50')), iso(h('10', '00:00')), true],
-      [iso(h('10', '00:00')), iso(h('10', '00:10')), true],
+      [iso(h('qua', '23:50')), iso(h('qui', '00:00')), true],
+      [iso(h('qui', '00:00')), iso(h('qui', '00:10')), true],
     ])
-    expect((await derivar(ESC, 'u7', '2026-12-09', '2026-12-10')).novas).toBe(0)
+    expect((await derivar(ESC, 'u9', DIA.qua, DIA.qui)).novas).toBe(0)
   })
 
   it('o que a pessoa decidiu não volta: confirmada e descartada ficam como estão', async () => {
-    const [primeira, segunda] = await sessoesDe(ESC, 'u7', h('08', '00:00'), h('09', '00:00'))
-    const c = await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: segunda.id })
+    const [primeira, segunda] = await sessoesDe(ESC, 'u9', h('ter', '00:00'), h('qua', '00:00'))
+    const c = await ferramenta(app, bruna, 'timesheet.confirmar', { sessao_id: segunda.id })
     expect(c.status, JSON.stringify(c.corpo)).toBe(200)
-    const d = await ferramenta(app, rafael, 'timesheet.descartar', { sessao_id: primeira.id })
+    const d = await ferramenta(app, bruna, 'timesheet.descartar', { sessao_id: primeira.id })
     expect(d.status, JSON.stringify(d.corpo)).toBe(200)
-    const r = await derivar(ESC, 'u7', '2026-12-08', '2026-12-08')
+    const r = await derivar(ESC, 'u9', DIA.ter, DIA.ter)
     expect(r).toMatchObject({ novas: 0, ajustadas: 0, substituidas: 0 })
-    const vivas = await sessoesDe(ESC, 'u7', h('08', '00:00'), h('09', '00:00'))
+    const vivas = await sessoesDe(ESC, 'u9', h('ter', '00:00'), h('qua', '00:00'))
     expect(vivas.map((s) => [s.origem, s.confianca])).toEqual([['confirmacao', 'confirmada']])
   })
 
   it('competência fechada: nada se deriva nem se grava nela', async () => {
-    await eventoDePessoa(ESC, 'u7', 'tarefa.iniciar', '2026-10-06T09:00:00-03:00', { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
-    await eventoDePessoa(ESC, 'u7', 'tarefa.concluir', '2026-10-06T10:00:00-03:00', { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
-    const antes = await sessoesDe(ESC, 'u7', '2026-10-06T00:00:00-03:00', '2026-10-07T00:00:00-03:00')
-    expect((await derivar(ESC, 'u7', '2026-10-06', '2026-10-06')).novas).toBe(0)
-    expect(await sessoesDe(ESC, 'u7', '2026-10-06T00:00:00-03:00', '2026-10-07T00:00:00-03:00')).toEqual(antes)
-    const lancamento = await ferramenta(app, rafael, 'timesheet.lancar', { cliente_id: 'c3', inicio: '2026-10-06T14:00:00-03:00', fim: '2026-10-06T15:00:00-03:00' })
+    await eventoDePessoa(ESC, 'u9', 'tarefa.iniciar', '2026-10-06T09:00:00-03:00', { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    await eventoDePessoa(ESC, 'u9', 'tarefa.concluir', '2026-10-06T10:00:00-03:00', { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    const antes = await sessoesDe(ESC, 'u9', '2026-10-06T00:00:00-03:00', '2026-10-07T00:00:00-03:00')
+    expect((await derivar(ESC, 'u9', '2026-10-06', '2026-10-06')).novas).toBe(0)
+    expect(await sessoesDe(ESC, 'u9', '2026-10-06T00:00:00-03:00', '2026-10-07T00:00:00-03:00')).toEqual(antes)
+    const lancamento = await ferramenta(app, bruna, 'timesheet.lancar', { cliente_id: 'c3', inicio: '2026-10-06T14:00:00-03:00', fim: '2026-10-06T15:00:00-03:00' })
     expect(lancamento.status).toBe(422)
     expect(lancamento.corpo.codigo).toBe('COMPETENCIA_FECHADA')
     const custo = await ferramenta(app, adm, 'custo_hora.definir', { competencia: '2026-10', modo: 'direto', valor: 200 })
@@ -113,14 +144,41 @@ describe('derivação', () => {
   })
 
   it('reconstruir o escritório agenda os dias com rastro e o relógio deriva', async () => {
-    await eventoDePessoa(ESC, 'u3', 'tarefa.iniciar', h('03', '09:00'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
-    await eventoDePessoa(ESC, 'u3', 'tarefa.concluir', h('03', '09:20'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    await eventoDePessoa(ESC, 'u3', 'tarefa.iniciar', h('anterior', '09:00'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    await eventoDePessoa(ESC, 'u3', 'tarefa.concluir', h('anterior', '09:20'), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
     await banco()`delete from derivacao_pendente where escritorio_id = ${ESC}`
-    const r = await ferramenta(app, adm, 'timesheet.reconstruir', { de: '2026-12-03', ate: '2026-12-03' })
+    const r = await ferramenta(app, adm, 'timesheet.reconstruir', { de: DIA.anterior, ate: DIA.anterior })
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
-    expect(await sessoesDe(ESC, 'u3', h('03', '00:00'), h('04', '00:00'))).toEqual([])
+    expect(await sessoesDe(ESC, 'u3', h('anterior', '00:00'), h('depois', '00:00'))).toEqual([])
     await passoDoTimesheet(sqlApi())
-    expect(await sessoesDe(ESC, 'u3', h('03', '00:00'), h('04', '00:00'))).toEqual([expect.objectContaining({ inicio: iso(h('03', '09:00')), fim: iso(h('03', '09:20')), confianca: 'estimada' })])
+    expect(await sessoesDe(ESC, 'u3', h('anterior', '00:00'), h('depois', '00:00'))).toEqual([expect.objectContaining({ inicio: iso(h('anterior', '09:00')), fim: iso(h('anterior', '09:20')), confianca: 'estimada' })])
+  })
+
+  it('o relógio de um passo demorado é o do momento de cada pessoa, não o do começo', async () => {
+    await banco()`delete from derivacao_pendente where escritorio_id = ${ESC}`
+    // Um trabalho que acontece enquanto o passo já está rodando (cinco minutos à frente do começo).
+    const em = (min: number) => new Date(Date.now() + min * 60_000).toISOString()
+    await eventoDePessoa(ESC, 'u9', 'tarefa.iniciar', em(2), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    await eventoDePessoa(ESC, 'u9', 'tarefa.concluir', em(8), { resultado_ref: 't3', cliente_id: 'c3', setor_id: 'fiscal' })
+    const real = Date.now.bind(Date)
+    let adiante = 0
+    const relogio = vi.spyOn(Date, 'now').mockImplementation(() => real() + adiante)
+    try {
+      await derivarPendentes(async (esc, fazer) => {
+        const r = await noEscritorio(sqlApi(), { sub: 'sistema:timesheet', escritorio_id: esc }, fazer)
+        adiante = 10 * 60_000
+        return r
+      }, ESC)
+    } finally {
+      relogio.mockRestore()
+    }
+    const [{ n }] = await banco()`select count(*)::int as n from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = 'u9' and inicio >= ${em(0)} and substituida_por is null`
+    expect(n).toBeGreaterThan(0)
+  })
+
+  it('o encerramento da tarefa aberta se acha por índice', async () => {
+    const [i] = await banco()`select indexdef from pg_indexes where schemaname = 'public' and indexname = 'evento_por_resultado'`
+    expect(i.indexdef).toContain('(escritorio_id, resultado_ref, criado_em)')
   })
 
   it('a cadeia de eventos continua íntegra depois de tudo', async () => {

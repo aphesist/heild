@@ -23,6 +23,7 @@ import {
 } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { config } from '../config.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
@@ -159,7 +160,7 @@ async function prepararOperacao(tx: Tx, bs: BancoServidor, p: Pedido) {
   if (p.comando.tipo !== 'operacao') return
   const op = operacoes.get(p.comando.operacao)
   if (!op) return
-  if (op.interna && !p.confiavel) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: `${p.comando.operacao} não é aceita por /v1/operacoes: chame a ferramenta tipada.` })
+  if ((op.interna || (op.soNaDemonstracao && !config.demonstracao)) && !p.confiavel) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: `${p.comando.operacao} não é aceita por /v1/operacoes: chame a ferramenta tipada.` })
   if (!op.preparar) return
   const ator = p.sessao.ctx.ator
   await op.preparar({ tx, bs, argumentos: p.comando.argumentos, usuarioId: ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, ctx: p.sessao.ctx, validarApenas: p.validarApenas })

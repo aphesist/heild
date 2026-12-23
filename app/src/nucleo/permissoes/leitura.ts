@@ -80,13 +80,20 @@ const CADASTRO_DA_EQUIPE = new Set<NomeTabela>(['usuario', 'vinculo_setor', 'exc
  * desempenho de cada pessoa fica com Gestor e Administrador:
  *  - o custo do escritório (custo-hora) e o fechamento do timesheet por cliente (que leva o
  *    custo-hora e o honorário): só Gestor e Administrador;
- *  - o timesheet de cada pessoa (sessões e confirmações): a própria pessoa, o Administrador e o
- *    Gestor que gere o setor da linha.
+ *  - o timesheet de cada pessoa (sessões, confirmações, pulsos e ausências): a própria pessoa,
+ *    o Administrador e o Gestor que gere o setor da linha (ou o da pessoa); o estado da
+ *    extensão, só a pessoa.
  * Salário e avaliações ainda não têm tabela: quando tiverem, entram aqui.
  */
 const CUSTO_DO_ESCRITORIO = new Set<NomeTabela>(['custo_hora', 'fechamento_timesheet'])
-const TIMESHEET_DA_PESSOA = new Set<NomeTabela>(['sessao_trabalho', 'item_confirmacao'])
+const TIMESHEET_DA_PESSOA = new Set<NomeTabela>(['sessao_trabalho', 'item_confirmacao', 'pulso_portal', 'ausencia'])
 const gereOuAdministra = (p: Perfil) => p.papel === 'administrador' || p.papel === 'gestor'
+
+/**
+ * Quem vê o custo-hora do escritório, na sincronização e nos relatórios: Administrador e Gestor;
+ * com a restrição ligada na configuração do Timesheet, só o Administrador.
+ */
+export const veCustoHora = (papel: string | undefined, soAdministrador: boolean | undefined) => papel === 'administrador' || (papel === 'gestor' && !soAdministrador)
 
 /** O alvo de autorização de uma linha: setor e cliente, quando a linha tem. */
 export function alvoDaLinha(t: NomeTabela, l: Linha): Alvo {
@@ -109,7 +116,9 @@ export function ferramentaDeLeitura(t: NomeTabela, alvo: Alvo): string | null {
 }
 
 /** Tabelas que a pessoa do cliente nunca recebe (configuração e trilha internas da equipe). */
-const SO_EQUIPE = new Set<NomeTabela>(['vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite', 'registro_tela', 'conversa_interna', 'participacao', 'mensagem_interna', 'item_fila', 'mensagem_integrante', 'evento', 'cartao_aprovacao', 'custo_hora'])
+const SO_EQUIPE = new Set<NomeTabela>(['vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite', 'registro_tela', 'conversa_interna', 'participacao', 'mensagem_interna', 'item_fila', 'mensagem_integrante', 'evento', 'cartao_aprovacao', 'custo_hora',
+  // O tempo, o custo e a rotina da equipe nunca saem para o cliente, mesmo na linha do cliente dele.
+  'sessao_trabalho', 'item_confirmacao', 'pulso_portal', 'fechamento_timesheet', 'vinculo_extensao', 'ausencia'])
 /** Tabelas sem cliente que o app do cliente precisa para montar a tela. */
 const GERAIS_DO_CLIENTE = new Set<NomeTabela>(['escritorio', 'assinatura', 'setor', 'integrante', 'usuario'])
 
@@ -119,6 +128,8 @@ function daPessoa(t: NomeTabela, l: Linha, usuarioId: string, participacoes: Rea
     const ids = Array.isArray(l.destinatario_ids) ? (l.destinatario_ids as string[]) : []
     return l.destinatario_tipo !== 'usuario' || ids.includes(usuarioId)
   }
+  // O estado da extensão e a pausa são só da pessoa: pausar é direito, não é dado de gestão.
+  if (t === 'vinculo_extensao') return l.usuario_id === usuarioId
   if (t === 'participacao') return l.usuario_id === usuarioId || participacoes.has(String(l.conversa_interna_id))
   if (t === 'conversa_interna') return l.tipo === 'canal_geral' || l.tipo === 'canal_setor' || participacoes.has(l.id)
   if (t === 'mensagem_interna') return participacoes.has(String(l.conversa_interna_id)) || null
@@ -133,6 +144,8 @@ export interface EscopoLeitura {
   canais?: ReadonlySet<string>
   /** Ligado pelo escritório: o custo-hora só o Administrador lê (desligado: Gestor e Administrador). */
   custoSoAdmin?: boolean
+  /** Do Gestor: quem está num setor que ele gere (para a linha que é da pessoa e não tem setor). */
+  equipeGerida?: ReadonlySet<string>
 }
 
 /**
@@ -156,12 +169,15 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
   }
   if (CADASTRO_DA_EQUIPE.has(t)) return true
   if (CUSTO_DO_ESCRITORIO.has(t) && !(perfil && gereOuAdministra(perfil))) return false
-  if (t === 'custo_hora' && e.custoSoAdmin && perfil?.papel !== 'administrador') return false
+  if (t === 'custo_hora' && !veCustoHora(perfil?.papel, e.custoSoAdmin)) return false
   if (TIMESHEET_DA_PESSOA.has(t)) {
     if (!perfil) return false
     if ((l.usuario_dono_id ?? l.usuario_id) === perfil.usuario_id || perfil.papel === 'administrador') return true
     const setor = typeof l.setor_id === 'string' ? l.setor_id : null
-    return perfil.papel === 'gestor' && perfil.vinculos.some((v) => v.modo === 'gestao' && (!setor || v.setor === setor))
+    if (perfil.papel !== 'gestor') return false
+    // Linha sem setor (pulso, ausência): vale o setor da pessoa.
+    if (!setor && e.equipeGerida) return e.equipeGerida.has(String(l.usuario_dono_id ?? l.usuario_id))
+    return perfil.vinculos.some((v) => v.modo === 'gestao' && (!setor || v.setor === setor))
   }
   // O que é da própria pessoa (a sessão de trabalho dela, o que um integrante fez em nome dela) ela sempre vê.
   if (perfil && (l.usuario_id === perfil.usuario_id || l.usuario_dono_id === perfil.usuario_id)) return true

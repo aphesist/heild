@@ -8,9 +8,11 @@ import { diaLocal, instante, somarDias } from './tempo.ts'
  * - `tarefa.iniciar` abre a tarefa; concluir, enviar para revisão, aguardar e cancelar fecham;
  *   abrir outra tarefa fecha a anterior.
  * - Vale o mais específico: tarefa, depois cliente. Atividade de outro cliente corta a sessão.
- * - Com sinal de presença no dia, um intervalo maior que a inatividade encerra a sessão no
- *   último sinal (modo de espera). Sem sinal nenhum no dia (tela sem presença), a sessão vai
- *   de evento a evento, até 6 h, e sai como estimada (proposta da BE-E7A).
+ * - Duas varreduras, e a decisão é por trecho, não pelo dia. Medido (automático): onde há sinal
+ *   de presença, com a folga de inatividade (o intervalo maior encerra no último sinal).
+ *   Estimado: o que os eventos dão sozinhos, de um ao outro, até 6 h, fora do almoço e fora do
+ *   que foi medido (proposta da BE-E7A). O sinal só acrescenta precisão: um pulso isolado, de
+ *   outro portal ou atrasado nunca apaga hora estimada.
  * - A extensão estende a sessão aberta, nunca cria: trabalho em portal sem tarefa aberta vira
  *   trecho de portal, candidato a confirmação.
  * - Virada de dia parte a sessão em duas; menos de 60 s é descartado.
@@ -39,7 +41,7 @@ export interface Ponto extends Contexto {
 export interface Trecho extends Contexto {
   inicio: number
   fim: number
-  /** Havia sinal de presença no dia: a duração foi medida (automática), não estimada. */
+  /** O trecho tem sinal de presença: a duração foi medida (automática), não estimada. */
   medido: boolean
   evidencias: string[]
 }
@@ -61,10 +63,14 @@ export interface Derivado {
 export interface Regras {
   fuso: string
   inatividadeMs: number
+  /** O almoço do escritório ('HH:mm'): não se estima hora nele. */
+  almoco?: { inicio: string; fim: string }
 }
 
 export const SEM_SINAL_MS = 6 * 3600_000
 export const MINIMO_MS = 60_000
+/** Sobra estimada menor que isto, depois de tirar o medido, é pausa (05, 5.3: intervalo mínimo). */
+export const SOBRA_MINIMA_MS = 10 * 60_000
 /** Cinco minutos sem pulso fecham o trecho de portal (05, 3.4). */
 export const PORTAL_PAUSA_MS = 5 * 60_000
 /** Abaixo disto o trecho de portal não vira item: a lista do dia é curta (proposta). */
@@ -75,9 +81,10 @@ const chaveDe = (c: Contexto) => c.tarefa_id ?? (c.conversa_id ? `v:${c.conversa
 
 const contexto = (p: Contexto): Contexto => ({ cliente_id: p.cliente_id, tarefa_id: p.tarefa_id, conversa_id: p.conversa_id, setor_id: p.setor_id, atividade_id: p.atividade_id, rotulo: p.rotulo })
 
-export function derivarTrechos(pontos: Ponto[], regras: Regras, tarefaInicial: Contexto | null = null): Derivado {
-  const ordenados = [...pontos].sort((a, b) => a.t - b.t || a.ordem - b.ordem || a.evidencia.localeCompare(b.evidencia))
-  const comSinal = new Set(ordenados.filter((p) => p.tipo === 'sinal' || p.tipo === 'extensao').map((p) => diaLocal(p.t, regras.fuso)))
+const eSinal = (p: Ponto) => p.tipo === 'sinal' || p.tipo === 'extensao'
+
+/** Uma passada em ordem de tempo: o intervalo maior que `teto` encerra a sessão no último ponto. */
+function varrer(ordenados: Ponto[], teto: number, tarefaInicial: Contexto | null): Derivado {
   const brutos: Trecho[] = []
   const longas: Trecho[] = []
   const portais: TrechoPortal[] = []
@@ -99,10 +106,9 @@ export function derivarTrechos(pontos: Ponto[], regras: Regras, tarefaInicial: C
   }
 
   for (const p of ordenados) {
-    const medido = comSinal.has(diaLocal(p.t, regras.fuso))
-    const teto = medido ? regras.inatividadeMs : SEM_SINAL_MS
+    const medido = eSinal(p)
     if (seg && p.t - seg.fim > teto) {
-      if (!medido && p.tipo === 'fim' && seg.tarefa_id === p.tarefa_id) longas.push({ ...contexto(seg), inicio: seg.inicio, fim: p.t, medido: false, evidencias: [...seg.evidencias, p.evidencia] })
+      if (p.tipo === 'fim' && seg.tarefa_id === p.tarefa_id) longas.push({ ...contexto(seg), inicio: seg.inicio, fim: p.t, medido: false, evidencias: [...seg.evidencias, p.evidencia] })
       fechar()
     }
 
@@ -157,10 +163,37 @@ export function derivarTrechos(pontos: Ponto[], regras: Regras, tarefaInicial: C
   }
   fechar()
 
+  return { trechos: brutos, portais: portais.filter((p) => p.fim - p.inicio >= PORTAL_MINIMO_MS), longas }
+}
+
+/** O almoço de cada dia que o intervalo toca. */
+function almocos(t: { inicio: number; fim: number }, regras: Regras): { inicio: number; fim: number }[] {
+  const a = regras.almoco
+  if (!a) return []
+  const dias = [...new Set([diaLocal(t.inicio, regras.fuso), diaLocal(t.fim, regras.fuso)])]
+  return dias.map((d) => ({ inicio: instante(d, a.inicio, regras.fuso), fim: instante(d, a.fim, regras.fuso) }))
+}
+
+export function derivarTrechos(pontos: Ponto[], regras: Regras, tarefaInicial: Contexto | null = null): Derivado {
+  const ordenados = [...pontos].sort((a, b) => a.t - b.t || a.ordem - b.ordem || a.evidencia.localeCompare(b.evidencia))
+  const comSinais = varrer(ordenados, regras.inatividadeMs, tarefaInicial)
+  const medidos = comSinais.trechos.filter((t) => t.medido && t.fim - t.inicio >= MINIMO_MS)
+  const soEventos = varrer(ordenados.filter((p) => !eSinal(p)), SEM_SINAL_MS, tarefaInicial)
+
+  const estimados = soEventos.trechos.flatMap((t) => {
+    // Portal de outro cliente, visto pelo pulso, também não é tempo deste trecho.
+    const outros = comSinais.portais.filter((p) => p.cliente_id && p.cliente_id !== t.cliente_id)
+    const sobras = subtrair({ ...t, medido: false }, [...medidos, ...outros, ...almocos(t, regras)])
+    const recortado = sobras.length !== 1 || sobras[0].inicio !== t.inicio || sobras[0].fim !== t.fim
+    return recortado ? sobras.filter((x) => x.fim - x.inicio >= SOBRA_MINIMA_MS) : sobras
+  })
+
+  const trechos = [...medidos, ...estimados].sort((a, b) => a.inicio - b.inicio || a.fim - b.fim)
   return {
-    trechos: brutos.flatMap((t) => partirNaVirada(t, regras.fuso)).filter((t) => t.fim - t.inicio >= MINIMO_MS),
-    portais: portais.filter((p) => p.fim - p.inicio >= PORTAL_MINIMO_MS),
-    longas,
+    trechos: trechos.flatMap((t) => partirNaVirada(t, regras.fuso)).filter((t) => t.fim - t.inicio >= MINIMO_MS),
+    portais: comSinais.portais,
+    // Se houve sinal na tarefa, a duração está medida: não se pergunta quanto foi.
+    longas: soEventos.longas.filter((l) => !medidos.some((m) => m.tarefa_id === l.tarefa_id && m.inicio < l.fim && m.fim > l.inicio)),
   }
 }
 

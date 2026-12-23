@@ -1,7 +1,7 @@
-import { autorizar, bancoAtual, contextoAtual, ErroPermissao, ErroRegra, nomeDoAtor, normalizarCnpj, registrarEvento, repos, type Registro } from '@heild/dominio'
+import { autorizar, bancoAtual, contextoAtual, ErroPermissao, ErroRegra, nomeDoAtor, normalizarCnpj, registrarEvento, repos, type Contexto, type Registro } from '@heild/dominio'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { jwtVerify, SignJWT } from 'jose'
-import { escritorioDoTimesheet, type Tx } from './base.ts'
+import { escritorioDoTimesheet, podeVerCliente, podeVerTarefa, RETENCAO_PULSO_DIAS, type Tx } from './base.ts'
 import type { OperacaoTimesheet, Preparo } from './operacoes.ts'
 import { diaLocal, somarDias } from './tempo.ts'
 
@@ -64,6 +64,15 @@ export function versaoAbaixo(a: string, b: string): boolean {
   return false
 }
 
+/** A versão vigente do termo do vínculo (a mesma que a tela mostra: telas/timesheet/configuracao). */
+export const TERMO_EXTENSAO = '2026-11-07'
+
+/** Dispositivos ligados por pessoa: ao passar disto, sai o usado há mais tempo. */
+export const MAXIMO_DE_DISPOSITIVOS = 5
+
+/** Logo depois de girar, o mesmo token anterior é outra renovação em paralelo, não resposta perdida. */
+export const JANELA_RENOVACAO_MS = 5_000
+
 /** A versão do termo da captura de downloads: mudou o texto, sobe o número e a ciência é pedida de novo. */
 export const TERMO_CAPTURA = '1'
 
@@ -72,12 +81,14 @@ export const TERMO_CAPTURA = '1'
 export type Renovacao =
   | { situacao: 'ok'; dispositivo: Dispositivo; renovacao: string; renovacao_expira_em: string }
   | { situacao: 'reuso'; dispositivo: Dispositivo; nome_da_pessoa: string }
+  | { situacao: 'em_andamento' }
   | { situacao: 'invalido' }
 
 /**
  * O token de renovação gira a cada uso. O anterior vale enquanto o sucessor nunca foi usado; no
  * primeiro uso do sucessor, ele morre. Há sempre um só sucessor vivo: renovar de novo com o
- * anterior troca o que não foi usado. Token morto que reaparece revoga o dispositivo.
+ * anterior troca o que não foi usado. Token morto que reaparece revoga o dispositivo. Nos 5 s
+ * seguintes a uma rotação o anterior não gira: duas renovações em paralelo não se atropelam.
  * Roda numa transação do escritório; a trava na linha do dispositivo ordena duas renovações.
  */
 export async function renovarDispositivo(tx: Tx, escritorioId: string, hash: string, versao: string, agora = Date.now()): Promise<Renovacao> {
@@ -88,7 +99,7 @@ export async function renovarDispositivo(tx: Tx, escritorioId: string, hash: str
     limit 1`
   if (!achado) return { situacao: 'invalido' }
   const [d] = await tx`
-    select d.id, d.usuario_id, d.refresh_hash, d.refresh_anterior_hash, d.refresh_expira, d.revogado_em, u.situacao, u.nome as pessoa
+    select d.id, d.usuario_id, d.refresh_hash, d.refresh_anterior_hash, d.refresh_expira, d.girado_em, d.revogado_em, u.situacao, u.nome as pessoa
     from extensao_dispositivo d join usuario u on u.id = d.usuario_id
     where d.id = ${String(achado.id)} for update of d`
   if (!d || d.revogado_em) return { situacao: 'invalido' }
@@ -99,13 +110,14 @@ export async function renovarDispositivo(tx: Tx, escritorioId: string, hash: str
     return { situacao: 'reuso', dispositivo, nome_da_pessoa: String(d.pessoa) }
   }
   if (Date.parse(String(d.refresh_expira)) <= agora || d.situacao !== 'ativo') return { situacao: 'invalido' }
+  if (!atual && d.girado_em && agora - Date.parse(String(d.girado_em)) < JANELA_RENOVACAO_MS) return { situacao: 'em_andamento' }
   const morre = (atual ? d.refresh_anterior_hash : d.refresh_hash) as string | null
   if (morre) await tx`insert into extensao_token_morto (escritorio_id, hash, dispositivo_id) values (${escritorioId}, ${morre}, ${dispositivo.dispositivo_id}) on conflict do nothing`
   const renovacao = novoSegredo()
   const expira = new Date(agora + VALIDADE_RENOVACAO_MS).toISOString()
   await tx`
     update extensao_dispositivo set refresh_hash = ${hashDoSegredo(renovacao)}, refresh_anterior_hash = ${hash},
-      refresh_expira = ${expira}, ultimo_uso = ${new Date(agora).toISOString()}, versao_extensao = ${versao}
+      refresh_expira = ${expira}, girado_em = ${new Date(agora).toISOString()}, ultimo_uso = ${new Date(agora).toISOString()}, versao_extensao = ${versao}
     where id = ${dispositivo.dispositivo_id}`
   return { situacao: 'ok', dispositivo, renovacao, renovacao_expira_em: expira }
 }
@@ -134,6 +146,11 @@ export const operacoesDaExtensao: OperacaoTimesheet[] = [
         returning navegador, termo_versao`
       p.bs.carregarTabela('vinculo_extensao', p.usuarioId ? ((await p.tx`select * from vinculo_extensao where usuario_id = ${p.usuarioId} for update`) as unknown as Registro[]) : [])
       if (!c) return
+      // Cabe mais um: o excedente é o usado há mais tempo.
+      await p.tx`
+        update extensao_dispositivo set revogado_em = now(), revogado_por = 'teto_de_dispositivos'
+        where id in (select id from extensao_dispositivo where usuario_id = ${p.usuarioId} and revogado_em is null and refresh_expira > now()
+          order by coalesce(ultimo_uso, criado_em) desc, id offset ${MAXIMO_DE_DISPOSITIVOS - 1})`
       await p.tx`
         insert into extensao_dispositivo (escritorio_id, id, usuario_id, nome, navegador, versao_extensao, refresh_hash, refresh_expira)
         select public.escritorio_atual(), ${a.dispositivo_id}, ${p.usuarioId}, ${a.nome ?? null}, ${c.navegador as string}, ${a.versao_extensao}, ${a.refresh_hash}, ${new Date(Date.now() + VALIDADE_RENOVACAO_MS).toISOString()}`
@@ -238,7 +255,7 @@ export interface PulsoExtensao {
   metodo_deteccao: 'url' | 'titulo' | 'identificacao' | 'nenhum'
 }
 
-export type Descarte = 'extensao_desligada' | 'pausada' | 'portal_fora_da_lista' | 'antigo' | 'futuro' | 'repetido'
+export type Descarte = 'invalido' | 'extensao_desligada' | 'pausada' | 'portal_fora_da_lista' | 'antigo' | 'futuro' | 'repetido'
 
 export interface ItemDoLote {
   indice: number
@@ -250,10 +267,11 @@ const soLetrasENumeros = (v: string) => v.replace(/[^0-9A-Za-z]/g, '').toUpperCa
 
 /**
  * Do identificador que o portal mostra ao cliente do escritório: CNPJ pela regra única do
- * domínio; inscrição estadual pelo cadastro (`cliente.extras`). Identificador de quem não é
- * cliente, ou que serve a dois clientes, não fica guardado.
+ * domínio; inscrição estadual pelo cadastro (`cliente.extras`). Só dentro do recorte da pessoa:
+ * identificador de cliente fora da carteira, de quem não é cliente, ou que serve a dois, não
+ * fica guardado (senão um CNPJ qualquer devolveria o nome do cliente).
  */
-async function clientesDosPulsos(tx: Tx, pulsos: PulsoExtensao[]): Promise<(p: PulsoExtensao) => string | null> {
+async function clientesDosPulsos(tx: Tx, pulsos: PulsoExtensao[], ctx: Contexto): Promise<(p: PulsoExtensao) => string | null> {
   const cnpjs = [...new Set(pulsos.map((p) => normalizarCnpj(p.cnpj_detectado)).filter((x): x is string => !!x))]
   const porCnpj = new Map<string, string>()
   if (cnpjs.length) {
@@ -271,15 +289,16 @@ async function clientesDosPulsos(tx: Tx, pulsos: PulsoExtensao[]): Promise<(p: P
       }
     }
   }
+  const meu = (id: string | null) => (id && podeVerCliente(ctx, id) ? id : null)
   return (p) => {
     const cnpj = normalizarCnpj(p.cnpj_detectado)
-    if (cnpj) return porCnpj.get(cnpj) ?? null
+    if (cnpj) return meu(porCnpj.get(cnpj) ?? null)
     const donos = porInscricao.get(soLetrasENumeros(p.inscricao_detectada ?? ''))
-    return donos?.size === 1 ? [...donos][0] : null
+    return donos?.size === 1 ? meu([...donos][0]) : null
   }
 }
 
-export async function receberPulsos(tx: Tx, d: Dispositivo, pulsos: PulsoExtensao[], agora = Date.now()) {
+export async function receberPulsos(tx: Tx, d: Dispositivo, ctx: Contexto, lote: (PulsoExtensao | null)[], agora = Date.now()) {
   const e = await escritorioDoTimesheet(tx)
   const descartados: Partial<Record<Descarte, number>> = {}
   const itens: ItemDoLote[] = []
@@ -292,13 +311,18 @@ export async function receberPulsos(tx: Tx, d: Dispositivo, pulsos: PulsoExtensa
   const [v] = await tx`select pausada_ate, pausas from vinculo_extensao where usuario_id = ${d.usuario_id}`
   const pausas = ((v?.pausas ?? []) as { de: string; ate?: string | null }[]).map((p) => ({ de: Date.parse(p.de), ate: p.ate ? Date.parse(p.ate) : Number.POSITIVE_INFINITY }))
 
-  const clienteDe = await clientesDosPulsos(tx, pulsos)
+  const clienteDe = await clientesDosPulsos(tx, lote.filter((p): p is PulsoExtensao => !!p), ctx)
 
   const linhas: Record<string, string | null>[] = []
   // Minuto → posição no lote: um pulso por minuto por dispositivo (e o banco garante).
   const minutos = new Map<string, number>()
   const dias = new Set<string>()
-  for (const [i, p] of pulsos.entries()) {
+  for (const [i, p] of lote.entries()) {
+    // Fora do esquema: só o item é recusado (o resto do lote não fica preso na fila).
+    if (!p) {
+      descartar(i, 'invalido')
+      continue
+    }
     const t = Date.parse(p.em)
     const portal = nomePortal.get(p.portal)
     if (!e.cfg.extensao) descartar(i, 'extensao_desligada')
@@ -348,8 +372,24 @@ export interface SinalDaPlataforma {
 }
 
 /** O sinal de presença da própria plataforma (`atividade.pulso`), nas telas em que o tempo conta. */
-export async function receberSinal(tx: Tx, usuarioId: string, s: SinalDaPlataforma, agora = Date.now()) {
+export async function receberSinal(tx: Tx, ctx: Contexto, usuarioId: string, s: SinalDaPlataforma, agora = Date.now()) {
   const e = await escritorioDoTimesheet(tx)
+  // Cliente, tarefa e conversa são os do recorte da pessoa; inexistente e proibido respondem igual.
+  const recusar = () => {
+    throw new ErroPermissao('timesheet.registrar', 'Cliente, tarefa ou conversa que você não acessa.')
+  }
+  if (s.cliente_id) {
+    const [c] = await tx`select id from cliente where id = ${s.cliente_id}`
+    if (!c || !podeVerCliente(ctx, s.cliente_id)) recusar()
+  }
+  if (s.tarefa_id) {
+    const [t] = await tx`select setor_id, cliente_id from tarefa where id = ${s.tarefa_id}`
+    if (!t || !podeVerTarefa(ctx, t)) recusar()
+  }
+  if (s.conversa_id) {
+    const [c] = await tx`select cliente_id from conversa where id = ${s.conversa_id}`
+    if (!c || (c.cliente_id && !podeVerCliente(ctx, String(c.cliente_id)))) recusar()
+  }
   const minuto = new Date(Math.floor(agora / 60_000) * 60_000).toISOString()
   // O último sinal do minuto vale: é o contexto mais recente.
   await tx`
@@ -361,21 +401,22 @@ export async function receberSinal(tx: Tx, usuarioId: string, s: SinalDaPlatafor
 }
 
 /** A tarefa e o cliente em que a pessoa está (a extensão usa para confirmar o portal; 05, 3.3). */
-export async function contextoAtualDaPessoa(tx: Tx, usuarioId: string, agora = Date.now()) {
+export async function contextoAtualDaPessoa(tx: Tx, ctx: Contexto, usuarioId: string, agora = Date.now()) {
   const e = await escritorioDoTimesheet(tx)
   const desde = new Date(agora - 12 * 3600_000).toISOString()
-  const [t] = await tx`
+  const [aberta] = await tx`
     select t.id, t.titulo, t.cliente_id, t.atividade_id, t.setor_id from evento ev
     join tarefa t on t.id = ev.resultado_ref
     where ev.ator_tipo = 'pessoa' and ev.ator_id = ${usuarioId} and ev.ferramenta = 'tarefa.iniciar' and ev.resultado = 'ok'
       and ev.criado_em >= ${desde} and t.status = 'em_andamento'
     order by ev.criado_em desc limit 1`
+  const t = aberta && podeVerTarefa(ctx, aberta) ? aberta : null
   let clienteId = (t?.cliente_id as string | null) ?? null
   if (!t) {
     const [s] = await tx`select cliente_id from atividade_pulso where usuario_id = ${usuarioId} and fonte = 'plataforma' and em >= ${new Date(agora - e.inatividadeMs).toISOString()} order by em desc limit 1`
     clienteId = (s?.cliente_id as string | null) ?? null
   }
-  const [c] = clienteId ? await tx`select id, nome, documento from cliente where id = ${clienteId}` : []
+  const [c] = clienteId && podeVerCliente(ctx, clienteId) ? await tx`select id, nome, documento from cliente where id = ${clienteId}` : []
   return {
     tarefa: t ? { id: String(t.id), titulo: String(t.titulo), atividade_id: (t.atividade_id as string | null) ?? null, setor_id: String(t.setor_id) } : null,
     cliente: c ? { id: String(c.id), nome: String(c.nome), documento: String(c.documento) } : null,
@@ -386,7 +427,7 @@ export async function contextoAtualDaPessoa(tx: Tx, usuarioId: string, agora = D
 
 /** Retenção (05, 10.5): o pulso cru some em 90 dias (o agregado por portal fica); item sem resposta vence em 7. */
 export async function limparTimesheet(tx: Tx, agora = Date.now()) {
-  const pulsos = await tx`delete from atividade_pulso where em < ${new Date(agora - 90 * 86_400_000).toISOString()} returning 1`
+  const pulsos = await tx`delete from atividade_pulso where em < ${new Date(agora - RETENCAO_PULSO_DIAS * 86_400_000).toISOString()} returning 1`
   const codigos = await tx`delete from extensao_codigo where expira_em < ${new Date(agora - 86_400_000).toISOString()} returning 1`
   await tx`delete from extensao_token_morto where morto_em < ${new Date(agora - 90 * 86_400_000).toISOString()}`
   const vencidos = await tx`

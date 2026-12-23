@@ -79,7 +79,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
     z.object({ ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir']).optional(), cronometro: z.boolean().optional() }).strict(),
     ['NAO_ENCONTRADO', 'COMPETENCIA_FECHADA', 'CAMPO_OBRIGATORIO'],
   ),
-  escrita('timesheet.lancamento.editar', 'editar_lancamento', 'Edita um lançamento manual próprio; a versão anterior fica guardada.', z.object({ sessao_id: Id, ...Lancamento, inicio: Instante.optional(), fim: Instante.optional() }).strict()),
+  escrita('timesheet.lancamento.editar', 'editar_lancamento', 'Edita um lançamento manual próprio; a versão anterior fica guardada.', z.object({ sessao_id: Id, ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita('timesheet.lancamento.duplicar', 'duplicar_lancamento', 'Repete um lançamento manual próprio em outro dia, nas mesmas horas.', z.object({ sessao_id: Id, dia: DataEsquema, sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita('timesheet.cronometro.parar', 'parar_cronometro', 'Para o próprio cronômetro (o fim é o do servidor).', z.object({ sessao_id: Id }).strict()),
   escrita(
@@ -107,7 +107,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
       .strict(),
     ['COMPETENCIA_FECHADA', 'CAMPO_OBRIGATORIO'],
   ),
-  escrita('timesheet.fechar_mes', 'fechar_mes', 'Fecha um mês que já terminou: fotografa horas, honorário, variáveis e custo-hora. Fechado não muda.', z.object({ competencia: CompetenciaEsquema }).strict(), ['COMPETENCIA_FECHADA']),
+  escrita('timesheet.fechar_mes', 'fechar_mes', 'Fecha um mês que já terminou: fotografa horas, honorário, variáveis e custo-hora. Fechado não muda. Havendo sessão estimada sem confirmação, só fecha com `sem_estimadas` (elas ficam fora).', z.object({ competencia: CompetenciaEsquema, sem_estimadas: z.boolean().optional() }).strict(), ['COMPETENCIA_FECHADA']),
   escrita('timesheet.reconstruir', 'reconstruir', 'Deriva de novo as sessões de um período (até 62 dias) a partir dos eventos e dos sinais. Com `usuario_id`, na hora; sem, o escritório inteiro fica agendado.', z.object({ de: DataEsquema, ate: DataEsquema, usuario_id: Id.optional() }).strict()),
   escrita('timesheet.calibrar', 'calibrar', 'Recalcula a mediana medida por atividade (20 sessões ou mais, últimos 180 dias).', z.object({}).strict()),
   escrita(

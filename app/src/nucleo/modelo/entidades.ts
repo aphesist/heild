@@ -341,7 +341,7 @@ export interface Evento extends Registro {
   resultado: 'ok' | 'negado' | 'erro' | 'aguardando_aprovacao' | 'aprovado' | 'recusado'
   /** Id do registro afetado. */
   resultado_ref?: Id | null
-  origem: 'tela' | 'chat' | 'job' | 'evento' | 'core' | 'api_externa' | 'migracao'
+  origem: 'tela' | 'chat' | 'job' | 'evento' | 'core' | 'api_externa' | 'migracao' | 'extensao'
   visivel_na_linha_do_tempo: boolean
   /** Frase pronta para a linha do tempo. */
   texto: string

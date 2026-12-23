@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "6014247a8c512a03",
+  "catalogo_hash": "24f8cc5c694f27ce",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -3552,56 +3552,61 @@
             "maxItems": 60,
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "em": {
-                  "type": "string",
-                  "format": "date-time",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-                },
-                "portal": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 80
-                },
-                "cnpj_detectado": {
-                  "anyOf": [
-                    {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "em": {
                       "type": "string",
-                      "maxLength": 20
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                     },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "inscricao_detectada": {
-                  "anyOf": [
-                    {
+                    "portal": {
                       "type": "string",
-                      "maxLength": 30
+                      "minLength": 1,
+                      "maxLength": 80
                     },
-                    {
-                      "type": "null"
+                    "cnpj_detectado": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "inscricao_detectada": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 30
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "metodo_deteccao": {
+                      "type": "string",
+                      "enum": [
+                        "url",
+                        "titulo",
+                        "identificacao",
+                        "nenhum"
+                      ]
                     }
-                  ]
+                  },
+                  "required": [
+                    "em",
+                    "portal",
+                    "metodo_deteccao"
+                  ],
+                  "additionalProperties": false
                 },
-                "metodo_deteccao": {
-                  "type": "string",
-                  "enum": [
-                    "url",
-                    "titulo",
-                    "identificacao",
-                    "nenhum"
-                  ]
-                }
-              },
-              "required": [
-                "em",
-                "portal",
-                "metodo_deteccao"
-              ],
-              "additionalProperties": false
+                {}
+              ]
             }
           }
         },
@@ -7501,7 +7506,7 @@
     {
       "name": "timesheet_fechar_mes",
       "nome": "timesheet.fechar_mes",
-      "description": "Fecha um mês que já terminou: fotografa horas, honorário, variáveis e custo-hora. Fechado não muda.",
+      "description": "Fecha um mês que já terminou: fotografa horas, honorário, variáveis e custo-hora. Fechado não muda. Havendo sessão estimada sem confirmação, só fecha com `sem_estimadas` (elas ficam fora).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7509,6 +7514,9 @@
           "competencia": {
             "type": "string",
             "pattern": "^(\\d{4}-(0[1-9]|1[0-2])|(0[1-9]|1[0-2])\\/\\d{4})$"
+          },
+          "sem_estimadas": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7676,6 +7684,13 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "sobreposicao": {
+            "type": "string",
+            "enum": [
+              "manter",
+              "substituir"
+            ]
           }
         },
         "required": [

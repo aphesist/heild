@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, chave, entrar, ferramenta } from './ajuda.ts'
+import { invalidarEscritorio } from '../src/auth/cache-perfil.ts'
+import { sqlApi } from '../src/banco/pg.ts'
+import { sessaoDaExtensao } from '../src/timesheet.ts'
 
 /**
  * A entrada da extensão (EXTENSAO.md; 05, 3): código de 60 s que vale uma vez, token de
@@ -26,7 +29,7 @@ const chamar = async (url: string, payload: unknown, token?: string, metodo: 'PO
 
 /** Gera o código com a sessão da pessoa e troca pelos tokens, como a extensão faz. */
 async function vincular(sessao: string) {
-  const c = await chamar('/v1/ferramentas/extensao.vincular', { termo_versao: '2026-12', navegador: 'chrome' }, sessao)
+  const c = await chamar('/v1/ferramentas/extensao.vincular', { termo_versao: '2026-11-07', navegador: 'chrome' }, sessao)
   expect(c.status, JSON.stringify(c.corpo)).toBe(200)
   const t = await chamar('/v1/ferramentas/extensao.vincular', { codigo: c.corpo.dados.codigo, versao_extensao: '1.0.0', nome: 'Notebook' })
   expect(t.status, JSON.stringify(t.corpo)).toBe(200)
@@ -120,6 +123,15 @@ describe('vínculo e pulso', () => {
     expect(outra.corpo.dados.itens).toEqual([{ indice: 0, resultado: 'repetido' }])
   })
 
+  it('um item inválido é recusado sozinho: o resto do lote entra e a fila da extensão anda', async () => {
+    const d = await vincular(rafael)
+    const em = new Date(Date.now() - 60_000).toISOString()
+    const r = await chamar('/v1/ferramentas/extensao.pulso', { versao_extensao: '1.0.0', pulsos: [{ em: 'ontem', portal: 'px-1', metodo_deteccao: 'url' }, { em, portal: 'px-1', metodo_deteccao: 'url', url: 'https://exemplo.gov.br/x' }, { em, portal: 'px-1', metodo_deteccao: 'nenhum' }, null] }, d.token)
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(r.corpo.dados).toMatchObject({ recebidos: 1, descartados: { invalido: 3 } })
+    expect(r.corpo.dados.itens).toEqual([{ indice: 0, resultado: 'recusado', codigo: 'invalido' }, { indice: 1, resultado: 'recusado', codigo: 'invalido' }, { indice: 2, resultado: 'aceito' }, { indice: 3, resultado: 'recusado', codigo: 'invalido' }])
+  })
+
   it('a versão vem no cabeçalho; desvincular é idempotente e grava um evento só', async () => {
     const d = await vincular(rafael)
     const comCabecalho = (versao: string, nome: string) => app.inject({ method: 'POST', url: `/v1/ferramentas/${nome}`, payload: {}, headers: { authorization: `Bearer ${d.token}`, 'x-heild-extensao-versao': versao, 'idempotency-key': chave('ext') } })
@@ -138,6 +150,100 @@ describe('vínculo e pulso', () => {
     expect((await ferramenta(app, rafael, 'extensao.revogar', {})).status).toBe(200)
     const contexto = async (t: string) => (await chamar('/v1/ferramentas/timesheet.contexto_atual', { versao_extensao: '1.0.0' }, t)).status
     expect([await contexto(a.token), await contexto(b.token), await contexto(outro.token)]).toEqual([401, 401, 200])
+  })
+
+  it('duas trocas do mesmo código ao mesmo tempo: só um dispositivo nasce', async () => {
+    const c = await chamar('/v1/ferramentas/extensao.vincular', { termo_versao: '2026-11-07', navegador: 'edge' }, ana)
+    const contar = async () => (await banco()`select count(*)::int as n from extensao_dispositivo where usuario_id = 'u3'`)[0].n as number
+    const antes = await contar()
+    const trocar = () => chamar('/v1/ferramentas/extensao.vincular', { codigo: c.corpo.dados.codigo, versao_extensao: '1.0.0' })
+    const r = await Promise.all([trocar(), trocar()])
+    expect(r.map((x) => x.status).sort()).toEqual([200, 401])
+    expect(await contar()).toBe(antes + 1)
+    // O termo do vínculo é o vigente, não um texto qualquer.
+    expect((await chamar('/v1/ferramentas/extensao.vincular', { termo_versao: 'qualquer', navegador: 'edge' }, ana)).status).toBe(422)
+  })
+
+  it('há teto de dispositivos por pessoa: vincular além dele desliga o usado há mais tempo', async () => {
+    await ferramenta(app, rafael, 'extensao.revogar', {})
+    const feitos = []
+    for (let i = 0; i < 6; i++) feitos.push(await vincular(rafael))
+    const vivos = await banco()`select id from extensao_dispositivo where escritorio_id = ${ESC} and usuario_id = 'u7' and revogado_em is null`
+    expect(vivos.map((v) => v.id).sort()).toEqual(feitos.slice(1).map((f) => f.dispositivo_id).sort())
+    const [primeiro] = await banco()`select revogado_por from extensao_dispositivo where id = ${feitos[0].dispositivo_id}`
+    expect(primeiro.revogado_por).toBe('teto_de_dispositivos')
+  })
+
+  it('desativar a conta desliga os dispositivos; reativar não os traz de volta', async () => {
+    const d = await vincular(ana)
+    await banco()`update usuario set situacao = 'desativado' where escritorio_id = ${ESC} and id = 'u3'`
+    await banco()`update usuario set situacao = 'ativo' where escritorio_id = ${ESC} and id = 'u3'`
+    invalidarEscritorio(ESC)
+    const [linha] = await banco()`select revogado_por from extensao_dispositivo where id = ${d.dispositivo_id}`
+    expect(linha.revogado_por).toBe('conta_inativa')
+    expect((await chamar('/v1/ferramentas/timesheet.contexto_atual', { versao_extensao: '1.0.0' }, d.token)).status).toBe(401)
+    expect((await chamar('/v1/extensao/token', { renovacao: d.renovacao, versao_extensao: '1.0.0' })).status).toBe(401)
+  })
+
+  it('cliente fora da carteira não se descobre por CNPJ, sinal nem contexto', async () => {
+    await banco()`update escritorio set carteira_ligada = true where id = ${ESC}`
+    await banco()`delete from carteira_cliente where escritorio_id = ${ESC} and usuario_id = 'u3'`
+    await banco()`insert into carteira_cliente (escritorio_id, usuario_id, cliente_id) values (${ESC}, 'u3', 'c2')`
+    invalidarEscritorio(ESC)
+    try {
+      const d = await vincular(ana)
+      // c1 está fora da carteira de Ana: o CNPJ dele chega no pulso e nada se resolve.
+      const r = await pulso(d.token)
+      expect(r.corpo.dados.recebidos, JSON.stringify(r.corpo)).toBe(1)
+      const [p] = await banco()`select cliente_id from atividade_pulso where dispositivo_id = ${d.dispositivo_id}`
+      expect(p.cliente_id).toBeNull()
+      const fora = await ferramenta(app, ana, 'atividade.pulso', { tela: 'crm', cliente_id: 'c1' })
+      expect(fora.status, JSON.stringify(fora.corpo)).toBe(403)
+      const inexistente = await ferramenta(app, ana, 'atividade.pulso', { tela: 'crm', cliente_id: 'c-nao-existe' })
+      expect(inexistente.corpo.mensagem).toBe(fora.corpo.mensagem)
+      expect((await ferramenta(app, ana, 'atividade.pulso', { tela: 'crm', cliente_id: 'c2' })).status).toBe(200)
+      // O sinal antigo (de quando tinha o cliente) não devolve o nome depois de sair da carteira.
+      await banco()`update atividade_pulso set cliente_id = 'c1' where escritorio_id = ${ESC} and usuario_id = 'u3' and fonte = 'plataforma'`
+      const contexto = await chamar('/v1/ferramentas/timesheet.contexto_atual', { versao_extensao: '1.0.0' }, d.token)
+      expect(contexto.corpo.dados.cliente, JSON.stringify(contexto.corpo)).toBeNull()
+    } finally {
+      await banco()`update escritorio set carteira_ligada = false where id = ${ESC}`
+      invalidarEscritorio(ESC)
+    }
+  })
+
+  it('o token do dispositivo só chega a documento.* com a captura ligada, a ciência dada e sem pausa', async () => {
+    const adm = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
+    const d = await vincular(rafael)
+    // Como a rota de outra trilha chama (BE-E2): pela função exportada.
+    const tentar = async () => {
+      const req = { headers: { authorization: `Bearer ${d.token}`, 'x-heild-extensao-versao': '1.0.0' } }
+      try {
+        const quem = await sessaoDaExtensao(sqlApi(), req as never, 'documento.registrar', async () => {
+          throw new Error('não é sessão de pessoa')
+        })
+        return quem.s.ctx.origem
+      } catch (e) {
+        return `${(e as { codigo?: string }).codigo}: ${(e as Error).message}`
+      }
+    }
+    await ferramenta(app, adm, 'timesheet.configurar', { captura_downloads: false })
+    expect(await tentar()).toContain('desligada no escritório')
+    await ferramenta(app, adm, 'timesheet.configurar', { captura_downloads: true })
+    await ferramenta(app, rafael, 'extensao.captura.consentir', { termo_versao: '1', aceita: false })
+    expect(await tentar()).toContain('ciência')
+    await ferramenta(app, rafael, 'extensao.captura.consentir', { termo_versao: '1', aceita: true })
+    await chamar('/v1/ferramentas/extensao.pausar', { versao_extensao: '1.0.0', ate: 'religar' }, d.token)
+    expect(await tentar()).toContain('pausada')
+    await chamar('/v1/ferramentas/extensao.pausar', { versao_extensao: '1.0.0', ate: 'retomar' }, d.token)
+    expect(await tentar()).toBe('extensao')
+    // E o que nasce do dispositivo sai com a origem da extensão.
+    await app.inject({ method: 'POST', url: '/v1/ferramentas/extensao.desvincular', payload: {}, headers: { authorization: `Bearer ${d.token}`, 'x-heild-extensao-versao': '1.0.0', 'idempotency-key': chave('ext') } })
+    const [ev] = await banco()`select origem from evento where ferramenta = 'extensao.revogar' and resultado_ref = ${d.dispositivo_id}`
+    expect(ev.origem).toBe('extensao')
+    // O próximo teste parte do padrão.
+    await ferramenta(app, adm, 'timesheet.configurar', { captura_downloads: false })
+    await ferramenta(app, rafael, 'extensao.captura.consentir', { termo_versao: '1', aceita: false })
   })
 
   it('a captura de downloads nasce desligada; o Administrador liga e cada pessoa dá a sua ciência', async () => {
@@ -162,6 +268,7 @@ describe('giro do token de renovação', () => {
   const renovar = (renovacao: string, url = '/v1/ferramentas/extensao.renovar') => chamar(url, { renovacao, versao_extensao: '1.0.0' })
   const hash = (t: string) => createHash('sha256').update(t).digest('hex')
   const linha = async (id: string) => (await banco()`select refresh_hash, refresh_anterior_hash, revogado_em, revogado_por from extensao_dispositivo where id = ${id}`)[0]
+  const passaramSegundos = (id: string) => banco()`update extensao_dispositivo set girado_em = girado_em - interval '10 seconds' where id = ${id}`
 
   it('uso normal gira; a resposta perdida se recupera com o anterior; reuso depois do sucessor usado revoga', async () => {
     const d = await vincular(rafael)
@@ -171,7 +278,13 @@ describe('giro do token de renovação', () => {
     expect(B).not.toBe(d.renovacao)
     expect((await linha(d.dispositivo_id)).refresh_hash).toBe(hash(B))
 
-    // A extensão não recebeu B: renova de novo com o anterior, e B é trocado.
+    // Logo em seguida, o mesmo anterior é renovação em paralelo: não gira nem derruba.
+    const paralela = await renovar(d.renovacao)
+    expect([paralela.status, paralela.corpo.codigo]).toEqual([409, 'RENOVACAO_EM_ANDAMENTO'])
+    expect((await linha(d.dispositivo_id)).refresh_hash).toBe(hash(B))
+
+    // A extensão não recebeu B: passados os segundos, renova com o anterior, e B é trocado.
+    await passaramSegundos(d.dispositivo_id)
     const dois = await renovar(d.renovacao)
     expect(dois.status).toBe(200)
     const C = dois.corpo.dados.renovacao as string
@@ -192,12 +305,14 @@ describe('giro do token de renovação', () => {
   it('duas renovações ao mesmo tempo com o mesmo token deixam um só sucessor vivo', async () => {
     const d = await vincular(rafael)
     const [a, b] = await Promise.all([renovar(d.renovacao), renovar(d.renovacao)])
-    expect([a.status, b.status]).toEqual([200, 200])
-    const novos = [a.corpo.dados.renovacao, b.corpo.dados.renovacao].map(hash)
+    expect([a.status, b.status].sort()).toEqual([200, 409])
+    const [venceu] = [a, b].filter((x) => x.status === 200)
     const atual = await linha(d.dispositivo_id)
-    expect(novos.filter((h) => h === atual.refresh_hash)).toHaveLength(1)
+    expect(atual.refresh_hash).toBe(hash(venceu.corpo.dados.renovacao))
     const mortos = await banco()`select hash from extensao_token_morto where dispositivo_id = ${d.dispositivo_id}`
-    expect(mortos.map((m) => m.hash)).toEqual(novos.filter((h) => h !== atual.refresh_hash))
+    expect(mortos).toHaveLength(0)
+    // O token de quem venceu continua valendo: a segunda chamada não matou o sucessor.
+    expect((await renovar(venceu.corpo.dados.renovacao)).status).toBe(200)
     // Só o hash é guardado.
     const [{ n }] = await banco()`select count(*)::int as n from extensao_dispositivo where refresh_hash = ${d.renovacao}`
     expect(n).toBe(0)
