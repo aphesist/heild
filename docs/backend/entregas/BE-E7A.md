@@ -538,7 +538,6 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 - **Reabrir mês fechado:** não existe ferramenta nem evento. Pede desenho: o que acontece com a fotografia e com o que já foi cobrado. **Resíduo ligado a isso (pendência do dono):** a sessão contestada que cruza a virada e fica fora do fechamento deixa o trecho dela no mês aberto sem como lançar (desvio 15).
 
 - **O "hoje" fixo das telas:** elas usam 18/11/2026 também fora da demonstração (em todos os módulos). No Timesheet, o cronômetro parado cai na data real e não aparece em "hoje". Pede uma decisão da fundação.
-- **Restaurar a demonstração enquanto o relógio deriva** ainda pode ser recusado com "tente de novo": a ordem dentro de `restaurar_demonstracao()` está com a BE-SYNC (leva 3).
 - **Aviso de recusa na tela:** ninguém assina `aoErro` do banco (casca do app).
 - **Ligar a captura de downloads à BE-E2** (`be-e2-arquivos`, commit `621db90`): quem entrar por último no `backend` acrescenta, no começo de `registrarRotasDoTimesheet`, `ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })`. O daqui já aceita o token nesses dois nomes e confere versão mínima, captura ligada, ciência vigente e pausa. Sem essa linha, a captura não sobe arquivo.
 - **Seletores e rótulos de identificação nos portais:** a lista vai sem eles; a extensão identifica o cliente por URL e título (e pelos rótulos que ela embute). Preenchem-se no piloto, olhando os portais de verdade, e então a lista passa a mandá-los.
