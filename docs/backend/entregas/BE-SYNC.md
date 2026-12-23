@@ -32,6 +32,8 @@ No modo local nada muda: continua simulado.
 - **Lacunas** (`compostos/resposta-heild.tsx`). `assistente.preencher_lacuna` com o valor no formato do contrato; a bolha acompanha o rascunho até o fim.
 - **Chats com o Assistente e os integrantes.** A mensagem guarda só o id do pedido; o texto, as suposições e as lacunas vêm de `heild.resposta@2` e aparecem como o integrante escreveu.
 - **Fila do adaptador** (`nucleo/banco/api.ts`). A resposta do servidor a um comando apagava da tela a edição seguinte que ainda estava na fila (aparecia na s06 e na s08d). As linhas tocadas por comando pendente agora esperam a fila. E uma leitura pedida antes, que chega depois da resposta da edição seguinte, já não traz a linha velha de volta (`versao_linha` nunca recua); era a causa de uma falha intermitente na s06.
+- **Limite de taxa.** O 429 contava como recusa e a escrita da pessoa se perdia. Agora ela fica na fila, espera a hora que o servidor informa e vai de novo com a mesma chave.
+- **O que vem de fora na demonstração** (recibo de entrega e resposta simulada do cliente no CRM) ia com o token de quem estivesse na tela naquele instante; se a pessoa trocava no meio, o servidor recusava. Agora não depende de quem está na tela.
 
 ## 3. O que a tela ainda simula no modo `api`
 
@@ -61,7 +63,7 @@ O detalhe por módulo (serviços, roteiros, operações sem ferramenta tipada) s
 4. `npm run conferir:escrita` em `app/`. Transação direta nova vira chamada de repositório; campo recusado vira a ferramenta da transição, ou entra em `ferramentas-entidade.ts` se for mesmo editável.
 5. Se `ferramentas-entidade.ts` mudou: `npm run contratos -w @heild/servidor` e versione os dois arquivos.
 6. Migração nova do `wireframe`: confira a data contra as que já estão na nuvem e registre.
-7. `npm run pg -- iniciar`, depois em `app/`: `npm run suite -- --modo=local` e `npm run suite -- --modo=api` (cada faixa tem banco, API e worker próprios). Um script só: `--so=s07 --repetir=3`.
+7. `npm run pg -- iniciar`, depois em `app/`: `npm run suite -- --modo=local` e `npm run suite -- --modo=api` (cada faixa tem banco, API e worker próprios). Um script só: `--so=s07 --repetir=3`. No modo `api` a suíte sobe o limite de taxa da equipe para 1200 por minuto (o padrão é 300), porque o robô é muito mais rápido que uma pessoa.
 8. `node scripts/qa-edicao.cjs`, `npm test`, `npm run test:b2`, `npm run test:b3`, `npm run contratos:conferir`.
 9. Atualize a seção 3 com o que passou a ser real.
 

@@ -83,7 +83,8 @@ async function prepararFaixa(i) {
   }
   const portaApi = 8800 + i
   const api = `http://127.0.0.1:${portaApi}`
-  const env = { HEILD_PG_BANCO: `heild_tela_${i}`, HEILD_API_PORTA: String(portaApi), HEILD_ORIGENS: `http://127.0.0.1:${porta}`, HEILD_LOGS: 'warn' }
+  // O robô faz num minuto o que uma pessoa faz em vinte: o limite de taxa sobe aqui (o 429 tem teste próprio na api-tela-ligada).
+  const env = { HEILD_PG_BANCO: `heild_tela_${i}`, HEILD_API_PORTA: String(portaApi), HEILD_ORIGENS: `http://127.0.0.1:${porta}`, HEILD_LOGS: 'warn', HEILD_LIMITE_EQUIPE: process.env.HEILD_LIMITE_EQUIPE ?? '1200' }
   tsx(['src/banco/migrar.ts'], env)
   // O worker dos integrantes é o dono do esquema da fila (IMPLEMENTACAO, B2): sobe antes da API.
   // O operário dele é simulado (api-tela-apoio.ts): nenhum teste chama modelo.

@@ -117,6 +117,13 @@ export function usePedidoRespondido(id: string): Leitura | undefined {
   useEffect(() => {
     let vivo = true
     let vez = 0
+    /** A pessoa acabou de decidir ou de preencher: o motor retoma em segundos, então por um minuto a releitura é curta. */
+    let agiuEm = 0
+    const agiu = () => {
+      vez = 0
+      agiuEm = Date.now()
+      void ler()
+    }
     let t: number | undefined
     let lendo = false
     /** Pediram a releitura no meio de uma leitura: o que está vindo pode ser de antes da mudança. */
@@ -142,8 +149,8 @@ export function usePedidoRespondido(id: string): Leitura | undefined {
       const tipo = l?.dados?.resposta.tipo
       if (l?.erro) return
       if (tipo && !EM_ANDAMENTO.has(tipo) && !ESPERA_PESSOA.has(tipo)) return
-      // 1 s, 1,5 s, 2,2 s... até 15 s; esperando uma pessoa, sempre 15 s (a decisão na tela relê na hora).
-      const espera = tipo && ESPERA_PESSOA.has(tipo) ? 15_000 : Math.min(15_000, 1000 * 1.5 ** vez++)
+      // 1 s, 1,5 s, 2,2 s... até 15 s; esperando uma pessoa que ainda não agiu, sempre 15 s.
+      const espera = tipo && ESPERA_PESSOA.has(tipo) && Date.now() - agiuEm > 60_000 ? 15_000 : Math.min(15_000, 1000 * 1.5 ** vez++)
       t = window.setTimeout(() => void ler(), espera)
     }
     if (leituras[id]?.dados) agendar()
@@ -161,16 +168,11 @@ export function usePedidoRespondido(id: string): Leitura | undefined {
       // O cartão pode ter chegado ao cache antes da resposta que o cita: vale o estado de agora, não a passagem.
       const decidiu = agora !== '' && !agora.endsWith(':pendente') && !agora.endsWith(':')
       antes = agora
-      if (decidiu) {
-        vez = 0
-        void ler()
-      }
+      if (decidiu) agiu()
     })
     // Quem acabou de preencher uma lacuna pede a releitura por aqui.
     const reler = (e: Event) => {
-      if ((e as CustomEvent<string>).detail !== id) return
-      vez = 0
-      void ler()
+      if ((e as CustomEvent<string>).detail === id) agiu()
     }
     window.addEventListener(EVENTO_RELER, reler)
     return () => {

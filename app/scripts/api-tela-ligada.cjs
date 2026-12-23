@@ -284,6 +284,27 @@ let pagina = null
   ok((await p.getByText('ativa', { exact: true }).count()) > 0, `uma leitura velha que chega atrasada não desfaz a edição (${presos} presas)`)
   await p.unrouteAll({ behavior: 'ignoreErrors' })
 
+  /* ---------- 8. Limite de taxa não perde a escrita ---------- */
+  const chaves = []
+  await p.route(/\/v1\/(ferramentas|operacoes)/, async (rota) => {
+    const q = rota.request()
+    if (!/vinculosExtensao|vinculo_extensao/.test(q.postData() ?? '')) return rota.fallback()
+    chaves.push(q.headers()['idempotency-key'])
+    if (chaves.length > 1) return rota.fallback()
+    const detalhes = { tentar_de_novo_em: new Date(Date.now() + 1500).toISOString() }
+    return rota.fulfill({ status: 429, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'LIMITE_TAXA', mensagem: 'Limite de chamadas atingido.', detalhes }) })
+  })
+  const pausadaNoBanco = async () => (await sql`select to_jsonb(v)::text as t from vinculo_extensao v where escritorio_id = ${ESC} and usuario_id = 'u1'`)[0]?.t ?? ''
+  const antesDaPausa = await pausadaNoBanco()
+  await p.getByRole('button', { name: 'Pausar' }).click()
+  await p.getByRole('dialog').getByRole('button', { name: 'Pausar' }).click()
+  await ate(async () => chaves.length, (n) => n > 1, 8000)
+  const depoisDaPausa = await ate(pausadaNoBanco, (t) => t !== antesDaPausa, 5000)
+  ok(chaves.length === 2 && chaves[0] === chaves[1], 'com o limite de taxa, a escrita espera e vai de novo com a mesma chave')
+  ok(depoisDaPausa !== antesDaPausa, 'a edição chegou ao servidor')
+  ok((await p.getByText(/pausada por 30 min/).count()) > 0, 'e continua na tela')
+  await p.unrouteAll({ behavior: 'ignoreErrors' })
+
   ok(erros.length === 0, `sem erros no console${erros.length ? `: ${erros.slice(0, 3).join(' | ')}` : ''}`)
   console.log(`\n${falhas} falha(s)`)
   await b.close()

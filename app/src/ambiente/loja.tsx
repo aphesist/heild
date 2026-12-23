@@ -715,8 +715,10 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
       const id = novoId('m')
       const comoCliente = (autor: string, f: () => void) => comoAtor({ ator: { tipo: 'pessoa_cliente', nome: autor }, origem: 'api_externa' }, f)
       despacharComo(ctxIntegrante(t.integrante, t.setor), { t: 'crmItem', conversa: crm.conversa, item: { tipo: 'mensagem', id, hora: hora(), de: 'integrante', setor: t.setor, canal: 'whatsapp', texto: crm.texto, entrega: 'enviada' } as ItemConversa })
-      depois(1400, () => despachar({ t: 'crmItemPatch', conversa: crm.conversa, id, patch: { entrega: 'entregue' } }))
-      depois(4200, () => despachar({ t: 'crmItemPatch', conversa: crm.conversa, id, patch: { entrega: 'lida' } }))
+      // O recibo e a resposta vêm de fora: não são de quem está na tela (que pode ter trocado nesse meio-tempo).
+      const contato = crm.resposta?.autor ?? 'Cliente'
+      depois(1400, () => comoCliente(contato, () => despachar({ t: 'crmItemPatch', conversa: crm.conversa, id, patch: { entrega: 'entregue' } })))
+      depois(4200, () => comoCliente(contato, () => despachar({ t: 'crmItemPatch', conversa: crm.conversa, id, patch: { entrega: 'lida' } })))
       const r = crm.resposta
       if (!r) return
       const começa = 4200 + r.depoisDeSeg * 1000

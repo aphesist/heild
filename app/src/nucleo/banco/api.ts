@@ -183,7 +183,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           ? { escritorio_id: escritorio, usuario_id: ator.dono_usuario_id }
           : ator.tipo === 'pessoa_cliente' && ator.cliente_id
             ? { escritorio_id: escritorio, cliente_id: ator.cliente_id }
-            : ultimaPessoa.get(escritorio)
+            : ator.tipo !== 'pessoa_cliente' && ultimaPessoa.get(escritorio)
               ? { escritorio_id: escritorio, usuario_id: ultimaPessoa.get(escritorio)! }
               : { escritorio_id: escritorio, papel: 'administrador' }
     const k = JSON.stringify(pedido)
@@ -247,6 +247,16 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     removidas: Object.entries((r.removidas ?? {}) as Record<string, string[]>).flatMap(([tabela, ids]) => ids.map((id) => ({ tabela: tabela as NomeTabela, id }))),
   })
 
+  /** Quanto esperar quando o servidor pede calma (429): até a hora que ele diz, no máximo um minuto. */
+  const esperaDoLimite = (json: Record<string, unknown> | undefined) => {
+    const em = Date.parse(String((json?.detalhes as { tentar_de_novo_em?: string } | undefined)?.tentar_de_novo_em ?? ''))
+    return Math.min(60_000, Math.max(1000, Number.isNaN(em) ? 5000 : em - Date.now()))
+  }
+  /** Espera sem segurar quem restaura a demonstração (a fila dela mudou de geração). */
+  const esperarNaFila = async (escritorio: Id, minha: number, ms: number) => {
+    for (const fim = Date.now() + ms; Date.now() < fim && (geracao.get(escritorio) ?? 0) === minha; ) await new Promise((ok) => setTimeout(ok, Math.min(250, ms)))
+  }
+
   /** Manda a fila do escritório, em ordem. O que o servidor confirmou sai; o recusado sai e é anotado. */
   const enviarFila = async (escritorio: Id) => {
     const minha = geracao.get(escritorio) ?? 0
@@ -266,6 +276,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         // Login recusado (conta inativa, escritório errado) não é rede: o comando é recusado
         // e sai da fila, senão travaria todos os seguintes.
         const status = (e as { status?: number }).status
+        if (status === 429) {
+          await esperarNaFila(escritorio, minha, esperaDoLimite(undefined))
+          continue
+        }
         if (status && status >= 400 && status < 500) {
           guardarFila(escritorio, lerFila(escritorio).filter((x) => x.chave !== item.chave))
           recusas.push(`${rotuloDe(item.comando)}: ${e instanceof Error ? e.message : String(e)}`)
@@ -273,6 +287,11 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         }
         // Rede: fica na fila (mesma chave) para a próxima tentativa.
         throw new ErroAdaptador('api', `Sem resposta da API: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      // Limite de taxa não é recusa: a escrita fica na fila e vai de novo, com a mesma chave.
+      if (r.status === 429) {
+        await esperarNaFila(escritorio, minha, esperaDoLimite(r.json))
+        continue
       }
       if (r.status >= 500) throw new ErroAdaptador('api', `A API falhou (${r.status}): ${String(r.json?.mensagem ?? '')}`)
       guardarFila(escritorio, lerFila(escritorio).filter((x) => x.chave !== item.chave))
@@ -355,6 +374,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         const desde = versoes.get(escritorio)
         if (desde === undefined || banco?.escritorioId !== escritorio) return
         const r = await chamar('GET', `/v1/sincronizar?classes=1,2&desde=${desde}`, undefined, await cabecalhosDe(escritorio, atorLeitor()))
+        if (r.status === 429) setTimeout(() => pedirDelta(escritorio), esperaDoLimite(r.json))
         if (r.status !== 200 || banco?.escritorioId !== escritorio) return
         versoes.set(escritorio, Math.max(desde, Number(r.json.versao ?? desde)))
         const tabelas = (r.json.tabelas ?? {}) as Record<string, Registro[]>
