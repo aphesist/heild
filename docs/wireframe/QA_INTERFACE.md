@@ -196,4 +196,35 @@ Parada a pedido do coordenador (a abordagem mudou para um UI Lab de componentes 
 
 **O que descobri e pode ir para o UI Lab:** o `Bloco` do app do cliente tinha padding e espaço diferentes da `Caixa` (p-3.5 e gap-2); o aviso do app ficava em cima do menu inferior; as faixas de chips do app não usavam o padrão de faixa que rola de lado; os diálogos das telas usavam 20, 24 e 28px para o mesmo papel. Esses quatro valem como componente (cartão do app, aviso, faixa de chips, diálogo) e não como correção por tela.
 
-@@SECAO8@@
+## 8. Sessão WF-QA-B (Financeiro e BPO): concluída
+
+Pastas `telas/financeiro` e `telas/bpo`. O que mudou em cada item da seção 3 está na própria linha ("Feito (WF-QA-B)"); as decisões, no `DECISOES.md`.
+
+**A régua mudou no meio do caminho.** O `ui-lab-qa.cjs` só via o que cabia na janela. Agora mede também com a página inteira aberta (achado com `dobra: true`), e o `texto-espremido` vale para qualquer arranjo. Por isso o "antes" foi medido de novo com a régua nova, no código de partida.
+
+| `ui-lab-qa.cjs`, rotas do Financeiro e do BPO, cinco larguras | Casos | Antes | Depois |
+| --- | --- | --- | --- |
+| Escritório completo, claro | 195 | 14 (9 reais e 5 falsos, de `<details>` fechado) | 0 |
+| Escritório completo, escuro | 195 | 15 (todos reais) | 0 |
+| Escritório pequeno (Horizonte) | 100 | 0 | 0 |
+| Membro | 100 | 0 | 0 |
+| Cenário 0 itens | 100 | não medido | 0 |
+| Cenário 1 item | 190 | não medido | 0 |
+| Cenário 3 itens | 190 | não medido | 0 |
+| Cenário 15 itens, texto longo, opcionais vazios | 190 | não medido | 0 |
+| Cenário 15 itens, texto sem espaço, valores extremos, escuro | 190 | não medido | 0 |
+| Cenário 50 itens | 190 | não medido | 0 |
+| Cenário 200 itens | 190 | não medido | 9 (avisos flutuantes medidos no meio da animação; a sobreposição dura até 0,65 s) |
+
+| `qa-interface.cjs`, mesmas rotas | 1440 | 1024 | 768 | 390 |
+| --- | --- | --- | --- | --- |
+| Antes | 9 vãos | 16 vãos | 43 toques e 4 vãos | 37 toques |
+| Depois | 0 | 0 | 0 | 0 |
+
+Parte da queda é da régua: o `qa-interface.cjs` passou a ler a área de toque de 44px do valor editável (já existia e ele não via) e a aceitar o fim desigual das colunas empilhadas (`data-pilha`), como o `ui-lab-qa.cjs` já fazia.
+
+`qa-edicao.cjs`: 258 casos, 0 falhas. Frente do Lab: 2.305 casos, 55 achados, os mesmos 55 do código de partida nas mesmas fichas, todos de componente compartilhado: Central de aprovações (45 vãos), `BarraUso` na ficha da Caixa (8 textos espremidos) e "Responsável:" na ficha das Tarefas (2). Não mexi neles.
+
+**Defeito de volume achado pelo QA.** Nos cenários, o trabalho em andamento perdia o próprio id (no clone ou no eixo de texto) e "terminava" a cada 400 ms, para sempre: a tela parada gastava um núcleo inteiro. Corrigido em `semente/cenario.ts`, com teste (`qa-financeiro-bpo.cjs --so=parado`). Só acontecia nos escritórios de cenário.
+
+**O que só o olho pegou.** No escritório sem contratos, o gráfico do Fluxo de caixa era um retângulo em branco com os meses. Nenhuma regra do detector acusa gráfico vazio.

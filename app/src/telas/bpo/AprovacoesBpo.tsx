@@ -237,7 +237,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
           <>
             <Colunas medio={2} largo={3}>
               {lotesVistos.slice(0, quantosLotes).map(({ e, l }) => (
-                <CartaoLote key={l.id} l={l} e={e} mostrarEmpresa={!empresa} largo={lotesVistos.length === 1} />
+                <CartaoLote key={l.id} l={l} e={e} mostrarEmpresa={!empresa} largo={lotesVistos.length === 1 && l.conta_ids.length > 2} />
               ))}
             </Colunas>
             <MostrarMais total={lotesVistos.length} visiveis={quantosLotes} onMais={setQuantosLotes} nome={['lote', 'lotes']} />
@@ -494,7 +494,7 @@ export function passosEscalonamento(e: EmpresaVista, l?: BpoLote) {
 }
 
 /** Acompanhar lote (S08-A25): aprovado, editado, recusado, expirado; no M1, "Já liberei no banco" pelo cliente. */
-function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVista; mostrarEmpresa: boolean; /** Sozinho na linha: as contas de um lado, o total e as ações do outro. */ largo?: boolean }) {
+function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVista; mostrarEmpresa: boolean; /** Sozinho na linha e com contas que enchem a coluna: as contas de um lado, o total e as ações do outro. */ largo?: boolean }) {
   const loja = useLoja()
   const executar = useAcao()
   const confirmar = useConfirmar()
