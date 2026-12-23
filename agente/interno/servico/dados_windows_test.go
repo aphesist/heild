@@ -80,3 +80,69 @@ func TestProtegerConfig(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// Pasta criada antes por outro usuário não é assumida: nem a `Heild`, nem a de dados.
+func TestProtegerDadosRecusaPastaDeOutroDono(t *testing.T) {
+	for _, qual := range []string{"a mãe", "a de dados"} {
+		t.Run(qual, func(t *testing.T) {
+			dados := filepath.Join(t.TempDir(), "Heild", "Agente")
+			if err := os.MkdirAll(dados, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			alheia := dados
+			if qual == "a mãe" {
+				alheia = filepath.Dir(dados)
+			}
+			// S-1-5-32-545 = Usuários.
+			if err := icacls(alheia, "/setowner", "*S-1-5-32-545"); err != nil {
+				t.Fatal(err)
+			}
+			if err := ProtegerDados(dados); err == nil {
+				t.Fatal("assumiu a pasta de outro dono")
+			}
+			sd, err := windows.GetNamedSecurityInfo(alheia, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(sd.String(), "O:BU") {
+				t.Fatal("mudou antes de recusar", sd.String())
+			}
+		})
+	}
+}
+
+// A pasta que não existia nasce fechada.
+func TestProtegerDadosCriaFechada(t *testing.T) {
+	dados := filepath.Join(t.TempDir(), "Heild", "Agente")
+	if err := ProtegerDados(dados); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Dir(dados), dados} {
+		sd, err := windows.GetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := sd.String(); !strings.HasPrefix(s, "O:BA") || !strings.Contains(s, "D:PAI") || strings.Contains(s, ";BU)") {
+			t.Error(p, s)
+		}
+	}
+}
+
+func TestDonoAceito(t *testing.T) {
+	sid := func(s string) *windows.SID {
+		v, err := windows.StringToSid(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for quem, aceito := range map[string]bool{
+		"S-1-5-32-544": true, "S-1-5-18": true, sidDoServico(Nome): true,
+		"S-1-5-32-545": false, "S-1-1-0": false, "S-1-5-11": false, "S-1-5-21-1-2-3-1001": false,
+		sidDoServico("OutroServico"): false,
+	} {
+		if donoAceito(sid(quem)) != aceito {
+			t.Error(quem, "esperado", aceito)
+		}
+	}
+}

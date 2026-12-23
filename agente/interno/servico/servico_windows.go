@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf16"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -102,28 +104,20 @@ func pastaDoPrograma() string {
 	return filepath.Join(base, "Heild", "Agente")
 }
 
-// definirAcessos troca a lista de acesso inteira e corta a herança. Pela API, e não pelo
-// icacls: ele recusa o SID de um serviço que ainda não existe (erro 1332), e a pasta é fechada
-// antes de o serviço ser criado.
-func definirAcessos(caminho, sddl string) error {
-	sd, err := windows.SecurityDescriptorFromString(sddl)
-	if err != nil {
-		return err
-	}
-	dacl, _, err := sd.DACL()
-	if err != nil {
-		return err
-	}
-	if err := windows.SetNamedSecurityInfo(caminho, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
-		return fmt.Errorf("fechar %s: %w", caminho, err)
-	}
-	return nil
-}
-
 func init() { sistema.SIDDoServico = sidDoServico(Nome) }
 
-// donoConfiavel: o que já está na pasta de dados tem de ter sido criado por um administrador,
-// pelo Sistema ou pelo próprio serviço.
+// donoAceito: só um administrador, o Sistema, o próprio serviço ou quem está instalando
+// (administrador elevado, onde o dono é a conta e não o grupo) pode ter criado o que já existe.
+func donoAceito(dono *windows.SID) bool {
+	if dono.IsWellKnown(windows.WinBuiltinAdministratorsSid) || dono.IsWellKnown(windows.WinLocalSystemSid) || dono.String() == sidDoServico(Nome) {
+		return true
+	}
+	eu := windows.GetCurrentProcessToken()
+	u, err := eu.GetTokenUser()
+	return err == nil && eu.IsElevated() && u.User.Sid.Equals(dono)
+}
+
+// donoConfiavel confere o dono do que já está na pasta de dados.
 func donoConfiavel(caminho string) error {
 	sd, err := windows.GetNamedSecurityInfo(caminho, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
 	if err != nil {
@@ -133,20 +127,75 @@ func donoConfiavel(caminho string) error {
 	if err != nil {
 		return err
 	}
-	if dono.IsWellKnown(windows.WinBuiltinAdministratorsSid) || dono.IsWellKnown(windows.WinLocalSystemSid) || dono.String() == sidDoServico(Nome) {
-		return nil
+	if !donoAceito(dono) {
+		return fmt.Errorf("%s foi criado por outro usuário: apague a pasta de dados e rode de novo", caminho)
 	}
-	// Quem está instalando (administrador elevado), onde o dono é a conta e não o grupo.
-	eu := windows.GetCurrentProcessToken()
-	if u, err := eu.GetTokenUser(); err == nil && eu.IsElevated() && u.User.Sid.Equals(dono) {
-		return nil
+	return nil
+}
+
+// garantirPasta deixa a pasta com dono Administradores e só a lista `dacl`. Se ela não existe,
+// já nasce fechada. Se existe, o dono é conferido antes de qualquer mudança: quem a criou pode
+// ter guardado um identificador aberto com direito de mudar a permissão depois. Tudo é feito
+// pelo mesmo identificador, sem compartilhar a exclusão, para o caminho não ser trocado no meio.
+func garantirPasta(caminho, dacl string) error {
+	sd, err := windows.SecurityDescriptorFromString("O:BA" + dacl)
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("%s foi criado por outro usuário: apague a pasta de dados e rode de novo", caminho)
+	dono, _, err := sd.Owner()
+	if err != nil {
+		return err
+	}
+	lista, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	nome, err := windows.UTF16PtrFromString(caminho)
+	if err != nil {
+		return err
+	}
+	atributos := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
+	criada := true
+	if err := windows.CreateDirectory(nome, &atributos); errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		criada = false
+	} else if err != nil {
+		return fmt.Errorf("criar %s: %w", caminho, err)
+	}
+	h, err := windows.CreateFile(nome, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER|windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return fmt.Errorf("abrir %s (se foi criada por outro usuário, apague-a e rode de novo): %w", caminho, err)
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return err
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		return fmt.Errorf("%s é um atalho, uma junção ou não é pasta: apague e rode de novo", caminho)
+	}
+	if !criada {
+		atual, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+		if err != nil {
+			return fmt.Errorf("ler o dono de %s: %w", caminho, err)
+		}
+		quem, _, err := atual.Owner()
+		if err != nil {
+			return err
+		}
+		if !donoAceito(quem) {
+			return fmt.Errorf("%s foi criada por outro usuário: apague-a e rode de novo", caminho)
+		}
+	}
+	if err := windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, dono, nil, lista, nil); err != nil {
+		return fmt.Errorf("fechar %s: %w", caminho, err)
+	}
+	return nil
 }
 
 // ProtegerDados fecha a pasta de dados antes de a chave ir para lá: dono Administradores e
-// acesso só deles, do Sistema e do serviço. As permissões que já houvesse saem, inclusive as de
-// quem tenha criado a pasta antes da instalação.
+// acesso só deles, do Sistema e do serviço. Pasta criada antes por outro usuário é recusada.
 func ProtegerDados(dados string) error {
 	if err := conferirPastaDeDados(dados); err != nil {
 		return err
@@ -159,22 +208,16 @@ func ProtegerDados(dados string) error {
 	if pai := filepath.Dir(dados); strings.EqualFold(filepath.Base(pai), "Heild") {
 		pastas = []string{pai, dados}
 	}
+	if err := os.MkdirAll(filepath.Dir(pastas[0]), 0o750); err != nil {
+		return err
+	}
 	for _, p := range pastas {
-		if err := os.MkdirAll(p, 0o750); err != nil {
-			return err
-		}
-		if info, err := os.Lstat(p); err != nil || !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
-			return fmt.Errorf("%s é um atalho ou junção: apague e rode de novo", p)
-		}
-		sddl := restrita
+		lista := restrita
 		if p == dados {
 			// 0x1301bf = modificar (ler, gravar e apagar, sem mudar permissão nem dono).
-			sddl += "(A;OICI;0x1301bf;;;" + sidDoServico(Nome) + ")"
+			lista += "(A;OICI;0x1301bf;;;" + sidDoServico(Nome) + ")"
 		}
-		if err := icacls(p, "/setowner", admins, "/L"); err != nil {
-			return err
-		}
-		if err := definirAcessos(p, sddl); err != nil {
+		if err := garantirPasta(p, lista); err != nil {
 			return err
 		}
 	}
@@ -191,7 +234,38 @@ func ProtegerDados(dados string) error {
 	if err := icacls(conteudo, "/setowner", admins, "/T", "/L"); err != nil {
 		return err
 	}
-	return icacls(conteudo, "/reset", "/T", "/L")
+	if err := icacls(conteudo, "/reset", "/T", "/L"); err != nil {
+		return err
+	}
+	// O reset abriu o config.json para o serviço gravar: fecha de novo já, mesmo que o que
+	// vier depois (o vínculo) falhe.
+	return ProtegerConfig(dados)
+}
+
+// reduzirPrivilegios: a conta virtual viria com os privilégios padrão de um serviço, entre eles
+// o de se passar por quem se conecta a ele. O agente só lê arquivo e faz conexão de saída.
+func reduzirPrivilegios(s *mgr.Service) error {
+	lista := utf16.Encode([]rune("SeChangeNotifyPrivilege\x00\x00"))
+	info := struct{ privilegios *uint16 }{&lista[0]}
+	if err := windows.ChangeServiceConfig2(s.Handle, windows.SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO, (*byte)(unsafe.Pointer(&info))); err != nil {
+		return fmt.Errorf("reduzir os privilégios do serviço: %w", err)
+	}
+	return nil
+}
+
+// religar devolve o serviço que havia quando a instalação falha, mesmo que ele ainda esteja
+// parando.
+func religar(s *mgr.Service) {
+	for fim := time.Now().Add(5 * time.Minute); time.Now().Before(fim); time.Sleep(time.Second) {
+		estado, err := s.Query()
+		if err != nil || estado.State == svc.Running || estado.State == svc.StartPending {
+			return
+		}
+		if estado.State == svc.Stopped {
+			_ = s.Start()
+			return
+		}
+	}
 }
 
 // parar pede a parada e espera o serviço chegar a parado.
@@ -261,15 +335,16 @@ func Instalar(dados string, saida io.Writer) (err error) {
 	existe := errAbrir == nil
 	if existe {
 		defer s.Close()
+		// Qualquer falha daqui para a frente religa o serviço que havia, inclusive a de ele
+		// demorar a parar.
+		defer func() {
+			if err != nil {
+				religar(s)
+			}
+		}()
 		if err := parar(s, time.Minute); err != nil {
 			return err
 		}
-		// Daqui para a frente qualquer falha religa o serviço que havia.
-		defer func() {
-			if err != nil {
-				_ = s.Start()
-			}
-		}()
 	}
 	if err := ProtegerDados(dados); err != nil {
 		return err
@@ -305,6 +380,9 @@ func Instalar(dados string, saida io.Writer) (err error) {
 		if err := s.UpdateConfig(atual); err != nil {
 			return fmt.Errorf("atualizar o serviço: %w", err)
 		}
+	}
+	if err := reduzirPrivilegios(s); err != nil {
+		return err
 	}
 	reiniciar := []mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 5 * time.Second}, {Type: mgr.ServiceRestart, Delay: 30 * time.Second}, {Type: mgr.ServiceRestart, Delay: time.Minute}}
 	if err := s.SetRecoveryActions(reiniciar, 86400); err != nil {
