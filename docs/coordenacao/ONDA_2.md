@@ -84,8 +84,8 @@ O que as trilhas descobriram e que não é de nenhuma delas. A coordenação faz
 
 | Data | De onde veio | O que fazer | Onde | Situação |
 | --- | --- | --- | --- | --- |
-| 22/12 | WF-EQUIPE | Eventos do código de primeiro acesso com os nomes do plano: `conta.codigo_acesso.gerar`, `.usar` e `.revogar` (o backend grava `conta.codigo.gerar` e `.revogar`) | `servidor/src/auth/contas.ts` | aberto |
-| 22/12 | WF-EQUIPE | Distinguir `CODIGO_VENCIDO` e `CODIGO_JA_USADO` só quando o código confere; código errado continua `CODIGO_INVALIDO`. Catálogo de erros e contratos regenerados | `servidor/src/auth/contas.ts`, `pacotes/dominio/src/erros.ts` | aberto |
+| 22/12 | WF-EQUIPE | Eventos do código de primeiro acesso com os nomes do plano: `conta.codigo_acesso.gerar`, `.usar` e `.revogar` (o backend grava `conta.codigo.gerar` e `.revogar`) | `servidor/src/auth/contas.ts` | PR #69 |
+| 22/12 | WF-EQUIPE | Distinguir `CODIGO_VENCIDO` e `CODIGO_JA_USADO` só quando o código confere; código errado continua `CODIGO_INVALIDO`. Catálogo de erros e contratos regenerados | `servidor/src/auth/contas.ts`, `pacotes/dominio/src/erros.ts` | PR #69 |
 | 22/12 | EXT | Página `extensao/vincular` na aplicação (lista de domínios, ciência, código de 60 s enviado à extensão) | `app/` (tela) | aberto, depois da EXT e da BE-E7A |
 | 22/12 | BE-E4A e BE-ABERTOS | `cadastro.consultar_cnpj` tenta a fonte gratuita antes da paga (SERPRO) quando as duas estiverem registradas | `pacotes/notas`, `pacotes/conectores-abertos` | aberto, na integração das duas |
 | 22/12 | Coordenação (linha de base da suíte: 16 de 17) | O convite de exemplo aparece vencido desde 23/11: a semente tem validade fixa e a tela compara com o relógio da máquina, contra a decisão do "hoje" da demonstração em 18/11/2026. Conserto pela WF-EQUIPE num commit próprio, levado ao `wireframe` antes das outras trilhas fecharem | `telas/login/AceitarConvite.tsx`, `telas/config/UsuariosTela.tsx`, `nucleo/semente/andrade.ts` | com a WF-EQUIPE |
