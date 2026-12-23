@@ -316,7 +316,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                 <button
                   type="button"
                   onClick={() => setAberto(c.id)}
-                  className="hover:bg-sunken/60 -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-[12px] px-2 py-2.5 text-left text-sm md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.5fr)_10rem_8rem]"
+                  className="hover:bg-sunken/60 -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-md px-2 py-2.5 text-left text-sm md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(10rem,max-content)_minmax(8rem,max-content)]"
                 >
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{c.cliente}</span>
@@ -401,7 +401,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
       {aba === 'itens' && (
         <ul className="divide-border/70 flex flex-col divide-y text-sm">
           {historicoItens.map((i) => (
-            <li key={i.id} className={cn('grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-2', i.vigente_ate && 'opacity-50')}>
+            <li key={i.id} className={cn('grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-2', i.vigente_ate && 'text-muted-foreground grayscale')}>
               <span className="min-w-0">
                 <span className="block">
                   {i.descricao} <span className="text-muted-foreground">· {servicos[i.servico].rotulo}</span>
@@ -424,10 +424,10 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
       {aba === 'aditivos' && (
         <ul className="flex flex-col gap-2 text-sm">
           {aditivos.map((a) => (
-            <li key={a.id} className="bg-sunken/50 rounded-[14px] px-3 py-2">
+            <li key={a.id} className="bg-sunken/50 rounded-lg px-3 py-2">
               <span className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">v{a.versao_para}</span>
-                <span className="min-w-0 flex-1">{a.resumo}</span>
+                <span className="min-w-0 grow basis-40">{a.resumo}</span>
                 <Badge variant={a.situacao === 'vigente' || a.situacao === 'aceito' ? 'sucesso' : 'destaque'}>{a.situacao.replace('_', ' ')}</Badge>
               </span>
               <span className="text-muted-foreground block text-xs">
@@ -448,7 +448,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
             return (
               <li key={x.id} className="flex flex-wrap items-center gap-2 py-2">
                 <span className="w-16 shrink-0">{rotuloCompetencia(x.competencia)}</span>
-                <span className="min-w-0 flex-1 text-xs">
+                <span className="min-w-0 grow basis-40 text-xs">
                   contrato {brl(c.total)} · cobrado {brl(base)} em itens{x.valor !== base ? ` + ${brl(x.valor - base, true)} de extras` : ''}
                 </span>
                 <Badge variant={confere ? 'sucesso' : 'destaque'}>{confere ? 'confere' : 'diferente (versão anterior?)'}</Badge>
@@ -558,7 +558,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
           {diff.length ? (
             <ul className="flex flex-col gap-1.5 text-sm">
               {diff.map((d) => (
-                <li key={d.campo} className="bg-sunken/50 grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-[12px] px-3 py-2">
+                <li key={d.campo} className="bg-sunken/50 grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-md px-3 py-2">
                   <span>{d.campo}</span>
                   <span className="tabular-nums">
                     <span className="text-muted-foreground line-through">{d.antes}</span> → <strong className="font-medium">{d.depois}</strong>
@@ -581,7 +581,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
           <section className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">Serviços (linhas da fatura)</h3>
             {itens.map((i, k) => (
-              <div key={i.key} className="bg-sunken/50 grid grid-cols-[1fr_auto] gap-2 rounded-[14px] p-3 sm:grid-cols-[minmax(0,1fr)_9rem_7rem_auto]">
+              <div key={i.key} className="bg-sunken/50 grid grid-cols-[1fr_auto] gap-2 rounded-lg p-3 sm:grid-cols-[minmax(0,1fr)_9rem_7rem_auto]">
                 <CampoTexto valor={i.descricao} onMudar={(v) => muda(i.key, { descricao: v })} placeholder="Descrição (ex.: Folha)" aria-label={`Descrição do item ${k + 1}`} />
                 <span className="sm:hidden" />
                 <CampoEscolha rotulo={`Serviço do item ${k + 1}`} valor={i.servico} onMudar={(v) => muda(i.key, { servico: v })} opcoes={(Object.keys(servicos) as ServicoContrato[]).map((x) => ({ valor: x, rotulo: servicos[x].rotulo }))} />
@@ -600,7 +600,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
                 Total: <strong className="font-medium tabular-nums">{brl(total)}</strong>/mês
               </span>
             </span>
-            {erros && <p className="text-destructive text-xs">{erros}</p>}
+            {erros && <p className="text-destructive-text text-xs">{erros}</p>}
           </section>
           <div className="grid grid-cols-2 gap-3">
             <Campo rotulo="Vencimento">{(id) => <CampoEscolha id={id} valor={dia} onMudar={setDia} opcoes={[5, 10, 15, 20, 25].map((x) => ({ valor: String(x), rotulo: `dia ${x}` }))} />}</Campo>
@@ -683,9 +683,9 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
       {comandasSemAvulso.length > 0 && (
         <ul className="flex flex-col gap-2">
           {comandasSemAvulso.map((t) => (
-            <li key={t.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-[14px] px-3 py-2 text-sm">
+            <li key={t.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
               <ClipboardTextIcon className="text-muted-foreground size-4 shrink-0" />
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 grow basis-40">
                 <span className="block">
                   Comanda de serviço extra: {t.titulo} <span className="text-muted-foreground">· {fin.nomeCliente(t.cliente_id)}</span>
                 </span>
@@ -723,7 +723,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
                 </span>
               </span>
               {a.fase ? <Badge variant="outline">fase {a.fase} · depois</Badge> : <Badge variant={a.situacao === 'proposto' ? 'destaque' : 'outline'}>{a.situacao === 'proposto' ? 'sem aceite' : a.situacao === 'a_faturar' ? 'a faturar' : a.situacao}</Badge>}
-              <span className="w-24 text-right tabular-nums">{brl(a.valor, true)}</span>
+              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(a.valor, true)}</span>
               {podeEditar && (
                 <BotaoAcoes
                   rotulo={`Ações de ${a.descricao}`}
@@ -773,7 +773,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
                 </span>
               </span>
               <Badge variant="outline">reembolso</Badge>
-              <span className="w-24 text-right tabular-nums">{brl(d.valor, true)}</span>
+              <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(d.valor, true)}</span>
               {podeEditar && (
                 <BotaoAcoes
                   rotulo={`Ações de ${d.descricao}`}
@@ -1025,13 +1025,13 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
           <Interruptor ligado={acima} onMudar={setAcima} rotulo="Propor acima do índice para quem dá prejuízo" detalhe="Usa a Rentabilidade do Timesheet (S06): horas medidas × custo-hora contra o honorário." />
           <ul className="flex flex-col gap-2">
             {alvo.map((x) => (
-              <li key={x.c.id} className="bg-sunken/50 flex flex-wrap items-center gap-3 rounded-[14px] px-3 py-2 text-sm">
-                <span className="min-w-0 flex-1">
+              <li key={x.c.id} className="bg-sunken/50 flex flex-wrap items-center gap-3 rounded-lg px-3 py-2 text-sm">
+                <span className="min-w-0 grow basis-40">
                   <span className="block font-medium">{x.c.cliente}</span>
                   <span className="text-muted-foreground block text-xs">margem {x.m === undefined ? 'sem medição' : `${x.m}%`} · hoje {brl(x.c.total)}</span>
                 </span>
                 <Badge variant={x.grupo === 'cheio' ? 'outline' : 'destaque'}>{x.grupo === 'cheio' ? 'índice cheio' : x.grupo === 'acima' ? 'acima do índice' : 'renegociar escopo'}</Badge>
-                <span className="w-20 text-right tabular-nums">{x.grupo === 'renegociar' ? 'conversa' : `${x.percentual.toLocaleString('pt-BR')}%`}</span>
+                <span className="min-w-20 shrink-0 whitespace-nowrap text-right tabular-nums">{x.grupo === 'renegociar' ? 'conversa' : `${x.percentual.toLocaleString('pt-BR')}%`}</span>
               </li>
             ))}
           </ul>

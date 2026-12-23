@@ -13,6 +13,7 @@ import { repos } from '@/nucleo/repositorios'
 import { brl, CabecalhoFin, Caixa, CartoesDaAba, Nota, Numero, PaginaFin, Pergunta } from './comum'
 import { projecaoCaixa, useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { COMPETENCIA_ATUAL, rotuloCompetencia } from './dominio'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 const sinal = (v: number) => (v < 0 ? `−${brl(-v)}` : brl(v))
 
@@ -86,7 +87,7 @@ export function ResultadoTela() {
       <CartoesDaAba fin={fin} aba="resultado" />
 
       <Caixa>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
           <Numero valor={brl(indicadores.mrr)} rotulo="receita recorrente" detalhe={`+${indicadores.mrrVar.toLocaleString('pt-BR')}% no mês`} />
           <Numero valor={indicadores.clientes} rotulo="clientes" detalhe={`${indicadores.entradas} entraram · ${indicadores.saidas} saiu`} />
           <Numero valor={brl(indicadores.ticket)} rotulo="ticket médio" />
@@ -99,7 +100,7 @@ export function ResultadoTela() {
         <Pergunta acao={<Interruptor ligado={ratear} onMudar={setRatear} rotulo="Ratear o Atendimento nos setores" />} descricao="O custo de pessoal vem das horas do Timesheet × custo-hora; operação, das contas a pagar classificadas.">
           Que setor dá resultado?
         </Pergunta>
-        <div className="-mx-1 overflow-x-auto px-1">
+        <AreaRolagem eixo="x" className="-mx-1 px-1">
           <table className="w-full text-sm sm:min-w-[640px]">
             <thead>
               <tr className="text-muted-foreground text-left text-xs">
@@ -121,7 +122,7 @@ export function ResultadoTela() {
                   <td className="py-2 text-right tabular-nums">{brl(l.pessoal)}</td>
                   <td className="hidden py-2 text-right tabular-nums sm:table-cell">{brl(l.operacao)}</td>
                   <td className="hidden py-2 text-right tabular-nums sm:table-cell">{brl(Math.round(l.rateio))}</td>
-                  <td className={cn('py-2 text-right tabular-nums', l.resultado < 0 && 'text-destructive')}>{sinal(Math.round(l.resultado))}</td>
+                  <td className={cn('py-2 text-right tabular-nums', l.resultado < 0 && 'text-destructive-text')}>{sinal(Math.round(l.resultado))}</td>
                   <td className="py-2 text-right tabular-nums">{Math.round((l.resultado / l.receita) * 100)}%</td>
                   <td className="hidden py-2 text-right tabular-nums sm:table-cell">{l.horas} h</td>
                 </tr>
@@ -138,10 +139,10 @@ export function ResultadoTela() {
               </tr>
             </tbody>
           </table>
-        </div>
+        </AreaRolagem>
       </Caixa>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
         <Fechamentos fin={fin} admin={admin} podeFechar={podeFechar} onFechar={fecharMes} atualAberto={atual?.situacao !== 'fechado'} />
         <Caixa>
           <Pergunta descricao={`Gastos do mês ÷ ${custoHora.horasProdutivas} horas produtivas; centros marcados "entra no custo-hora".`}>Custo-hora de {rotuloCompetencia(COMPETENCIA_ATUAL)}</Pergunta>
@@ -184,8 +185,8 @@ export function ResultadoTela() {
         </Caixa>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Caixa>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Caixa data-pilha>
           <Pergunta acao={<Badge variant="outline">fase 4 · desligado</Badge>} descricao="Montado e desligado na v1: ainda não há dados suficientes para ativar (09, 7.4).">
             Orçado × realizado
           </Pergunta>
@@ -199,14 +200,14 @@ export function ResultadoTela() {
                     <span>{o.nome}</span>
                     <span className="text-muted-foreground text-right tabular-nums">{brl(o.orcado)}</span>
                     <span className="text-right tabular-nums">{brl(o.realizado)}</span>
-                    <span className={cn('text-right text-xs tabular-nums', o.nome !== 'Receita' && pct > 0 && 'text-destructive')}>{pct > 0 ? '+' : ''}{pct.toLocaleString('pt-BR')}%</span>
+                    <span className={cn('text-right text-xs tabular-nums', o.nome !== 'Receita' && pct > 0 && 'text-destructive-text')}>{pct > 0 ? '+' : ''}{pct.toLocaleString('pt-BR')}%</span>
                   </li>
                 )
               })}
             </ul>
           )}
         </Caixa>
-        <Caixa>
+        <Caixa data-pilha>
           <Pergunta descricao="Só o Administrador. Cada um com memória de cálculo; o pagamento sai em contas a pagar, com aprovação.">Sócios, comissões e PLR</Pergunta>
           <ul className="flex flex-col gap-1.5 text-sm">
             {socios.map((s) => (
@@ -244,7 +245,7 @@ export function ResultadoTela() {
         </Caixa>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
         <Caixa>
           <Pergunta descricao="Consultas pagas, mensagens e certidões por cliente (GES-010). Repassar vira extra na próxima fatura, pela cláusula do contrato.">Absorver ou repassar os custos variáveis?</Pergunta>
           <ul className="divide-border/70 flex flex-col divide-y text-sm">
@@ -252,11 +253,11 @@ export function ResultadoTela() {
               const cli = fin.clientes.find((x) => x.nome === c.cliente)
               return (
                 <li key={c.cliente} className="flex flex-wrap items-center gap-2 py-2">
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 grow basis-40">
                     <span className="block">{c.cliente}</span>
                     <span className="text-muted-foreground block text-xs">{c.itens}</span>
                   </span>
-                  <span className="w-16 text-right tabular-nums">{brl(c.valor)}</span>
+                  <span className="min-w-16 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
                   {admin ? (
                     <Segmentado
                       rotulo={`Decisão para ${c.cliente}`}
@@ -290,7 +291,7 @@ export function ResultadoTela() {
                 return (
                   <li key={c.id} className="flex justify-between gap-2">
                     <span>{c.nome}</span>
-                    <span className={cn('tabular-nums', s < 0 && 'text-destructive')}>{sinal(s * 1000)}</span>
+                    <span className={cn('tabular-nums', s < 0 && 'text-destructive-text')}>{sinal(s * 1000)}</span>
                   </li>
                 )
               })}
@@ -317,7 +318,7 @@ function Fechamentos({ fin, admin, podeFechar, onFechar, atualAberto = true }: {
         {lista.map((f) => (
           <li key={f.id} className="flex flex-wrap items-center gap-2 py-2">
             {f.situacao === 'fechado' ? <LockSimpleIcon className="size-4" /> : <LockSimpleOpenIcon className="text-muted-foreground size-4" />}
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 grow basis-40">
               <span className="block">{rotuloCompetencia(f.competencia)}</span>
               <span className="text-muted-foreground block text-xs">
                 {f.situacao === 'fechado' ? `fechado por ${f.fechado_por}${f.custo_hora ? ` · custo-hora ${brl(f.custo_hora)}` : ''}` : f.situacao === 'reaberto' ? `reaberto: ${f.motivo_reabertura}` : 'aberto'}
@@ -383,7 +384,7 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
           />
         )}
       </Campo>
-      <ul className="bg-sunken/60 flex flex-col gap-1.5 rounded-[14px] p-3 text-sm">
+      <ul className="bg-sunken/60 flex flex-col gap-1.5 rounded-lg p-3 text-sm">
         <li className="text-muted-foreground flex justify-between gap-3 text-xs">
           <span>Memória: resultado {brl(resultado)} − reserva {reserva}%</span>
           <span className="tabular-nums">{brl(distribuivel)}</span>

@@ -60,11 +60,15 @@ export async function conferirEnvio(d: DepsCrm, tx: Tx, c: Conversa, canal: Cana
   return natureza
 }
 
+/** O que o anexo confere da conversa. A que ainda vai nascer não tem id: nenhum arquivo chegou por ela. */
+type DeQuemE = Pick<Conversa, 'id' | 'cliente_id' | 'cliente_inferido'>
+export const conversaPorNascer = (k: Pick<Conversa, 'cliente_id' | 'cliente_inferido'>): DeQuemE => ({ id: '', cliente_id: k.cliente_id, cliente_inferido: k.cliente_inferido })
+
 /**
  * Anexo é do cliente da conversa, e só quando se sabe qual é: guia da empresa A não vai na conversa da B.
  * O hash fica na mensagem: na hora de sair, o arquivo tem de ser o mesmo.
  */
-export async function conferirAnexos(tx: Tx, c: Conversa, ids: string[]) {
+export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
   if (!ids.length) return []
   const docs = await tx`select id, cliente_id, nome_arquivo, hash_sha256 from documento where id = any(${ids}) and arquivado_em is null`
   if (docs.length !== new Set(ids).size) throw new ErroRegra('DOCUMENTO_INEXISTENTE', 'Um dos anexos não foi encontrado.', 'documento_ids')
@@ -81,7 +85,7 @@ export async function conferirAnexos(tx: Tx, c: Conversa, ids: string[]) {
 }
 
 /** Para o cartão: quem aprova vê de quem é a conversa e qual arquivo vai. Anexo que não pode sair nem vira cartão. */
-export async function quemEOque(tx: Tx, c: Conversa, ids: string[]) {
+export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[]) {
   const [cl] = c.cliente_id ? await tx`select nome from cliente where id = ${c.cliente_id}` : []
   const nomes = (await conferirAnexos(tx, c, ids)).map((a) => `“${a.nome}”`)
   return { para: cl ? `${cl.nome}${c.cliente_inferido ? ' (cliente a confirmar)' : ''}` : 'contato sem cliente', anexos: nomes.length ? ` com ${nomes.length === 1 ? 'o anexo' : 'os anexos'} ${nomes.join(', ')}` : '' }
@@ -613,6 +617,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const q = await quemEOque(tx, c, e.documento_ids)
         return `Enviar a ${q.para}: “${cortar(e.texto, 200)}”${q.anexos}`
       },
+      pedido: 'enviar uma mensagem ao cliente',
       quem_aprova: (c) => ({ responsavel_id: c.responsavel_id, setor_id: c.setor_id }),
       executar: async ({ tx, ctx, e, s: c, aprovada_por, evento }) => {
         aberta(c)

@@ -9,7 +9,7 @@ import { ferramentaCrm, Id, setoresVisiveis, type Carregado, type DepsCrm, type 
 import { lerDoRegistro, pedePessoa, type DoRegistro } from '../registro.ts'
 import { conversaDoAviso } from '../saida-integrantes.ts'
 import { chaveTelefone, cortar, normal } from '../texto.ts'
-import { canalParaResponder, conferirAnexos, conferirEnvio, conferirTexto, mandar, quemEOque, Setor, Texto, umaConversa } from './conversas.ts'
+import { canalParaResponder, conferirAnexos, conferirEnvio, conferirTexto, mandar, conversaPorNascer, quemEOque, Setor, Texto, umaConversa } from './conversas.ts'
 
 const Variavel = z.string().regex(/^[a-z][a-z0-9_]{0,30}$/)
 /** O valor não pode virar o texto: uma linha curta, para a mensagem padronizada continuar padronizada. */
@@ -64,9 +64,10 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         return { alvo: { setor_id, cliente_id: k.cliente_id }, certo, dados: registro?.valores, s: { conversa: null, contato: k, setor_id, cliente_id: k.cliente_id, modelo, registro, redacao } }
       },
       resumo: async (e, s, tx) => {
-        const q = s.conversa ? await quemEOque(tx, s.conversa, e.documento_ids) : { para: 'contato', anexos: e.documento_ids.length ? ` com ${e.documento_ids.length} anexo(s)` : '' }
+        const q = await quemEOque(tx, s.conversa ?? conversaPorNascer(s.contato!), e.documento_ids)
         return `Enviar a ${q.para} o modelo “${s.modelo.nome}”: “${cortar(preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }), 200)}”${q.anexos}`
       },
+      pedido: 'enviar um modelo de mensagem ao cliente',
       congelar: (e, s) => ({ redacao: s.redacao, texto: preencher(s.modelo, s.redacao, { ...e.variaveis, ...s.registro?.valores }) }),
       quem_aprova: (s) => ({ responsavel_id: s.conversa?.responsavel_id ?? null, setor_id: s.setor_id }),
       dispensa_cartao: async (tx, e, s) => {
@@ -247,7 +248,11 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const k = await contatoDaIdentidade(tx, e.identidade_id)
         return { alvo: { setor_id: e.setor, cliente_id: k.cliente_id }, certo: k.cliente_id !== null && !k.cliente_inferido, s: k }
       },
-      resumo: (e) => `Enviar e-mail “${e.assunto}”: “${cortar(e.texto, 160)}”`,
+      resumo: async (e, k, tx) => {
+        const q = await quemEOque(tx, conversaPorNascer(k), e.documento_ids)
+        return `Enviar a ${q.para} o e-mail “${e.assunto}”: “${cortar(e.texto, 160)}”${q.anexos}`
+      },
+      pedido: 'enviar um e-mail novo',
       quem_aprova: () => ({ responsavel_id: null, setor_id: null }),
       executar: async ({ tx, ctx, e, s: k, aprovada_por, evento }) => {
         conferirTexto(e.texto)

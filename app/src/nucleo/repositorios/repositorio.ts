@@ -278,6 +278,9 @@ export function definirModoAprovacao(ligado: boolean, jaAprovadas: Iterable<stri
   aprovadas = new Set(jaAprovadas)
 }
 
+/** O pedido roda no servidor (executor)? */
+export const noServidor = () => exigirAprovacao
+
 /** Grava um evento na transação (R2: todo efeito gera evento, na mesma transação). */
 export function registrarEvento(tx: Transacao, ctx: Contexto, e: Partial<Evento> & Pick<Evento, 'nome' | 'ferramenta' | 'texto'>) {
   const quando = agora()

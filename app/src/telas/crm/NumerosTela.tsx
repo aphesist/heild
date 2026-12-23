@@ -48,10 +48,10 @@ export function NumerosTela() {
   const comNumero = canais.filter((c) => c.numero)
 
   return (
-    <AreaRolagem className="h-full px-3 pb-8 sm:px-5">
-      <div className="mx-auto flex max-w-6xl flex-col gap-5 pt-1 ultra:max-w-[1600px]">
+    <AreaRolagem className="h-full px-4 pb-8 sm:px-5 md:pb-24">
+      <div className="pagina flex flex-col gap-5 pt-1">
         <header className="flex flex-wrap items-end gap-2">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 grow basis-40">
             <h1 className="text-2xl font-light tracking-tight sm:text-3xl">Configuração dos números</h1>
             <p className="text-muted-foreground text-sm">Só o Administrador muda. Conexão oficial com o WhatsApp (coexistência): o número continua no app do celular.</p>
           </div>
@@ -62,7 +62,7 @@ export function NumerosTela() {
           )}
         </header>
 
-        <div className="bg-surface shadow-cartao flex flex-wrap items-center gap-x-6 gap-y-2 rounded-[20px] px-4 py-3 text-sm">
+        <div className="bg-surface shadow-cartao flex flex-wrap items-center gap-x-6 gap-y-2 rounded-cartao px-4 py-3 text-sm">
           <span className="flex items-center gap-2">
             <SealCheckIcon weight="fill" className="text-success size-5" /> Empresa verificada na Meta
           </span>
@@ -75,8 +75,8 @@ export function NumerosTela() {
           <span className="text-muted-foreground text-xs">próximo degrau: {empresaMeta.proximoLimite}</span>
         </div>
 
-        <section className="bg-surface shadow-cartao overflow-hidden rounded-[24px]">
-          <div className="overflow-x-auto">
+        <section className="bg-surface shadow-cartao overflow-hidden rounded-campo">
+          <AreaRolagem eixo="x" className="">
             <table className="w-full min-w-[760px] text-sm">
               <thead>
                 <tr className="text-muted-foreground border-b text-left text-xs">
@@ -138,18 +138,18 @@ export function NumerosTela() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </AreaRolagem>
         </section>
 
         <section className="flex flex-col gap-3">
-          <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3 sm:mx-0 sm:flex-wrap sm:px-0" role="tablist" aria-label="Cadastros do atendimento">
+          <AreaRolagem eixo="x" className="-mx-3 flex gap-1.5 px-3 sm:mx-0 sm:flex-wrap sm:px-0" role="tablist" aria-label="Cadastros do atendimento">
             {secoes.map(([id, r, ic]) => (
               <Button key={id} role="tab" aria-selected={secao === id} size="sm" variant={secao === id ? 'secondary' : 'ghost'} className="shrink-0 rounded-full" onClick={() => setSecao(id)}>
                 {ic} {r}
               </Button>
             ))}
-          </div>
-          <div className="bg-surface shadow-cartao rounded-[24px] p-4 sm:p-5">
+          </AreaRolagem>
+          <div className="bg-surface shadow-cartao rounded-campo p-4 sm:p-5">
             {secao === 'modelos' && <Modelos />}
             {secao === 'automaticas' && <MensagensAutomaticas />}
             {secao === 'horario' && <Horario />}
@@ -165,7 +165,7 @@ export function NumerosTela() {
           </div>
         </section>
 
-        <section className="border-warning/40 flex flex-col gap-2 rounded-[24px] border border-dashed p-4 text-sm">
+        <section className="border-warning/40 flex flex-col gap-2 rounded-campo border border-dashed p-4 text-sm">
           <h2 className="flex items-center gap-2 font-medium">
             <WarningIcon className="text-warning size-4" /> Modo experimental (não oficial)
           </h2>

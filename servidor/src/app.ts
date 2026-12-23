@@ -25,6 +25,7 @@ import { cartaoDoExecutor, decidirCartaoDoExecutor, type DecisaoExecutor } from 
 import { ativarNoPrimeiroAcesso, convidar, novoAcesso, primeiroAcesso, revogarCodigo } from './auth/contas.ts'
 import { ler } from './executor/leitura.ts'
 import { operacoes, tabelasComRepositorio } from './executor/operacoes.ts'
+import { conferirOperacao } from './executor/porta-generica.ts'
 import { gerarOpenApi, catalogoHash } from './contratos.ts'
 import { consumir, LIMITES } from './limites.ts'
 import { contextoDaSessao, crmDe, envelopeParaHttp, operacoesDeProcesso } from './b2.ts'
@@ -33,6 +34,7 @@ import { decidirNoCrm, recusarForaDoCrm, rotasDoCrm } from './crm.ts'
 import type { Processos } from '@heild/processos'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras, type Leitura } from './leituras.ts'
+import { ligarAgente, mostrarCodigo } from './agente.ts'
 
 /**
  * A API (AGENTICO 8). Uma porta de escrita só: `POST /v1/ferramentas/{nome}` (ferramentas
@@ -53,7 +55,11 @@ declare module 'fastify' {
 }
 
 /** A decisão como a tela a grava no cartão → como o motor a pede. */
-const decisaoDoMotor = (d: unknown) => ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(d)] ?? d
+function decisaoDoMotor(c: Record<string, unknown>) {
+  const editou = !!c.argumentos_editados && Object.keys(c.argumentos_editados).length > 0
+  if (c.decisao === 'aprovado' && editou) return 'editar'
+  return ({ aprovado: 'aprovar', recusado: 'recusar', editado_e_aprovado: 'editar' } as Record<string, string>)[String(c.decisao)] ?? c.decisao
+}
 
 const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
@@ -139,6 +145,9 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
 
   /* ---------- Infraestrutura ---------- */
 
+  // O agente local do servidor do escritório: rotas próprias, com a credencial do dispositivo (BE-E4B).
+  void app.register(ligarAgente(sql))
+
   app.get('/v1/saude', async () => {
     await sql`select 1`
     return { ok: true, demonstracao: config.demonstracao, operacoes: operacoes.size, ferramentas: ferramentasTipadas.length }
@@ -222,6 +231,17 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       })
     }
     await recusarForaDoCrm(sql, s, comando)
+    if (comando.tipo === 'operacao') conferirOperacao(comando.operacao, comando.argumentos)
+    // O cartão que guarda uma ação (do executor, de execução ou de memória) só se decide pela ferramenta:
+    // é ela que confere quem pode aprovar e executa o que foi guardado.
+    if (comando.tipo === 'operacao' && comando.operacao === 'cartoes.decidir') {
+      const id = String(comando.argumentos[0] ?? '')
+      const [c] = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => tx`select execucao_id, tipo, argumentos_hash from cartao_aprovacao where id = ${id}`)
+      if (c && (c.argumentos_hash || c.execucao_id || c.tipo === 'memoria')) {
+        const entrada = { cartao_id: id, decisao: comando.argumentos[1] }
+        throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: 'Este cartão guarda uma ação: decida por /v1/ferramentas/aprovacao.decidir.', acao_sugerida: { ferramenta: 'aprovacao.decidir', entrada } })
+      }
+    }
     const rotulo = comando.tipo === 'operacao' ? comando.operacao : 'linhas.gravar'
     const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!corpo.data.validar_apenas, rotulo, confiavel: false, entradaOriginal: comando })
     return responder(rep, r)
@@ -260,6 +280,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         return responder(rep, await decidirCartaoDoExecutor(sql, s, e.data as unknown as DecisaoExecutor, chaveDe(req)))
       }
     }
+    // O cartão de execução ou de memória só o motor decide, e o do CRM, a extensão dele: sem ele, aprovar gravaria a decisão e não faria nada.
+    if (cartao && (cartao.execucao_id || cartao.tipo === 'memoria' || cartaoDoCrm(cartao)) && !b2) throw new ErroApi('SERVICO_INDISPONIVEL', { campo: 'cartao_id', mensagem: 'Os processos automáticos estão fora do ar: este cartão não pode ser decidido agora. Ele continua esperando você.' })
     if (b2) {
       const ctxB2 = contextoDaSessao(s.claims.escritorio_id, s.ctx)
       if (nome === 'aprovacao.decidir') {
@@ -267,10 +289,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
         const c = cartao
         if (c && crm && cartaoDoCrm(c)) {
           const { heild_tela: _tela, ...resto } = corpo
-          return responder(rep, envelopeParaHttp(await decidirNoCrm(b2, crm, ctxB2, { ...resto, decisao: decisaoDoMotor(corpo.decisao) })))
+          return responder(rep, envelopeParaHttp(await decidirNoCrm(b2, crm, ctxB2, { ...resto, decisao: decisaoDoMotor(corpo) })))
         }
         if (c && (c.execucao_id || c.tipo === 'memoria')) {
-          return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, 'aprovacao.decidir', { ...corpo, decisao: decisaoDoMotor(corpo.decisao) })))
+          return responder(rep, envelopeParaHttp(await b2.registro.chamar(ctxB2, 'aprovacao.decidir', { ...corpo, decisao: decisaoDoMotor(corpo) })))
         }
       } else if (!ferramentaTipada(nome) && b2.registro.definicao(nome)) {
         // O CRM precisa do que é da porta: a chave de idempotência, o IP e o navegador do aceite, quem leu o quê.
@@ -310,7 +332,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
       const c = r.corpo as { dados: { execucao_id: string; estado: string }; evento_id: string | null }
       return responder(rep, { status: 202, repetida: r.repetida, corpo: { resultado: 'em_execucao', execucao_id: c.dados.execucao_id, estado: c.dados.estado, evento_id: c.evento_id } })
     }
-    return responder(rep, r)
+    // O código de instalação é derivado aqui, nunca guardado (BE-E4B).
+    return responder(rep, f.nome === 'agente.gerar_codigo' ? mostrarCodigo(s, r) : r)
   })
 
   rotasDoCrm(app, crm)

@@ -16,7 +16,10 @@
       "@heild/dominio": ["../pacotes/dominio/src/index.ts"],
       "@heild/processos": ["../pacotes/processos/src/index.ts"],
       "@heild/integrantes": ["../pacotes/integrantes/src/index.ts"],
-      "@heild/crm": ["../pacotes/crm/src/index.ts"]
+      "@heild/crm": ["../pacotes/crm/src/index.ts"],
+      "@heild/agente-servidor": ["../pacotes/agente-servidor/src/index.ts"],
+      "@heild/arquivos/contrato": ["../pacotes/arquivos/src/armazenamento/contrato.ts"],
+      "@heild/conectores-abertos": ["../pacotes/conectores-abertos/src/index.ts"]
     }
   },
   "include": ["src", "test", "scripts", "../pacotes/dominio/src", "../pacotes/processos/src"]

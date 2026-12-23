@@ -1,13 +1,14 @@
 import { banco, bancoAtual } from '../banco'
 import { instalarCapturaApi } from '../banco/api'
-import type { Banco } from '../banco/banco'
+import type { Banco, Transacao } from '../banco/banco'
 import type { CartaoAprovacao, Id, MensagemInterna, NomeTabela, Notificacao, StatusTarefa, Tabelas, Tarefa } from '../modelo/entidades'
-import { ErroRegra } from '../permissoes/autorizar'
-import { idDoAtor, nomeDoAtor } from '../permissoes/perfil'
+import { ErroPermissao, ErroRegra } from '../permissoes/autorizar'
+import { alvoDoCartao, motivoParaNaoDecidir } from '../permissoes/decisao'
+import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { criarReposBpo } from './bpo'
 import { contextoAtual } from './contexto'
 import { reposFinanceiro } from './financeiro'
-import { agora, definirGeradorId, novoId, novoIdPadrao, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
+import { agora, definirGeradorId, noServidor, novoId, novoIdPadrao, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
 import { registrarRepoSessoes, RepositorioItensConfirmacao, RepositorioSessoes } from './s06-timesheet'
 import { operacoesS08b } from './s08b-operacao'
 
@@ -100,17 +101,37 @@ export class RepositorioMensagensInternas extends Repositorio<'mensagem_interna'
 /* ---------- Cartão de aprovação: decisão humana, sempre com autor e data ---------- */
 
 export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
-  decidir(id: Id, status: 'aprovado' | 'recusado' | 'editado_e_aprovado', op: OpcoesEscrita & { comentario?: string; criarSeFaltar?: Partial<CartaoAprovacao> } = {}): CartaoAprovacao {
+  /** O evento leva a ferramenta, o setor e o cliente do cartão: quem lê o que aconteceu com ele é quem lê o assunto. */
+  protected override evento(tx: Transacao, ctx: Contexto, acao: string, ferramenta: string, linha: CartaoAprovacao, texto: string, argumentos?: Record<string, unknown>) {
+    registrarEvento(tx, ctx, { nome: `cartao_aprovacao.${acao}`, ferramenta: linha.ferramenta || ferramenta, resultado_ref: linha.id, texto, argumentos_resumo: argumentos, ...alvoDoCartao(linha) })
+  }
+  decidir(id: Id, status: 'aprovado' | 'recusado' | 'editado_e_aprovado', op: OpcoesEscrita & { comentario?: string; argumentos_editados?: Record<string, unknown>; criarSeFaltar?: Partial<CartaoAprovacao> } = {}): CartaoAprovacao {
     const ctx = op.ctx ?? contextoAtual()
     if (ctx.ator.tipo === 'integrante' || ctx.ator.tipo === 'sistema') throw new ErroRegra('Aprovar é decisão de uma pessoa: o integrante prepara, quem decide é você.')
+    // No servidor, toda decisão confere quem pode decidir. O cartão simulado que só existe na tela (sem setor) ela registra.
+    if (noServidor()) {
+      const c = this.obter(id) ?? op.criarSeFaltar
+      const alvo = c && alvoDoCartao(c)
+      const motivo = c && (this.obter(id) || alvo?.setor_id || alvo?.cliente_id) ? motivoParaNaoDecidir(ctx, c) : null
+      if (motivo) throw new ErroPermissao('aprovacao.decidir', motivo)
+    }
+    // A correção vai com a decisão e fica à parte: o que foi pedido continua como estava.
+    const editados = op.argumentos_editados && Object.keys(op.argumentos_editados).length ? op.argumentos_editados : null
+    if (editados && status !== 'editado_e_aprovado') throw new ErroRegra('A correção só vale com a decisão de editar e aprovar.', 'ENTRADA_INVALIDA')
+    const pedido = this.obter(id)?.argumentos
+    const estranho = editados && pedido && Object.keys(editados).find((k) => !(k in pedido))
+    if (estranho) throw new ErroRegra(`O pedido não tem o campo ${estranho}: só se corrige o que o cartão mostra.`, 'ENTRADA_INVALIDA')
     const quando = agora()
-    const decisao = { status, decidido_por: idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator), decidido_em: quando, comentario: op.comentario, extras: { ...(this.obter(id)?.extras ?? op.criarSeFaltar?.extras), decidido_por_nome: nomeDoAtor(ctx.ator) } }
+    const decisao = { status, decidido_por: idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator), decidido_em: quando, comentario: op.comentario, extras: { ...(this.obter(id)?.extras ?? op.criarSeFaltar?.extras), ...(editados ? { argumentos_editados: editados } : {}), decidido_por_nome: nomeDoAtor(ctx.ator) } }
     const texto = `${nomeDoAtor(ctx.ator)} ${status === 'recusado' ? 'recusou' : 'aprovou'} ${this.obter(id)?.resumo_humano ?? op.criarSeFaltar?.resumo_humano ?? 'o cartão'}`
     if (!this.obter(id)) {
+      // Só o cartão que a tela simula nasce na decisão, e ela diz qual é; id desconhecido não vira cartão.
+      if (!op.criarSeFaltar) throw new ErroRegra(`Não encontrei o cartão ${id}.`, 'NAO_ENCONTRADO')
       const base: Omit<CartaoAprovacao, 'escritorio_id' | 'criado_em' | 'atualizado_em'> = { id, ferramenta: 'aprovacao.decidir', argumentos: {}, resumo_humano: '', pedido_por_tipo: 'integrante', pode_aprovar: [], ...op.criarSeFaltar, ...decisao }
       return this.criar(base, { ...op, ferramenta: 'aprovacao.decidir', texto })
     }
     const atual = this.obter(id)!
+    if (atual.status !== 'pendente' && !atual.decidido_em && noServidor()) throw new ErroRegra(`Este cartão já está ${atual.status}: não se decide mais.`, 'JA_DECIDIDO')
     if (atual.status !== 'pendente' && atual.decidido_em) throw new ErroRegra(`Este cartão já foi decidido por ${String(atual.extras?.decidido_por_nome ?? atual.decidido_por)}.`)
     return this.atualizar(id, decisao, { ...op, ferramenta: 'aprovacao.decidir', texto })
   }
@@ -118,13 +139,22 @@ export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
 
 /* ---------- Notificação: publicar e marcar lida ---------- */
 
+/** No servidor, o aviso é lido só por quem está na sessão e só quando é dele. */
+function conferirLeitor(usuarioId: Id, avisos: (Notificacao | undefined)[]) {
+  if (!noServidor()) return
+  const eu = idDoAtor(contextoAtual().ator)
+  if (usuarioId !== eu || avisos.some((n) => n && n.destinatario_ids.length && !n.destinatario_ids.includes(eu))) throw new ErroPermissao('notificacao.ler', 'O aviso é de outra pessoa: só ela o marca como lido.')
+}
+
 export class RepositorioNotificacoes extends Repositorio<'notificacao'> {
   ler(id: Id, usuarioId: Id) {
     const n = this.obter(id)
+    conferirLeitor(usuarioId, [n])
     if (!n || n.lida_por.includes(usuarioId)) return
     this.atualizar(id, { lida_por: [...n.lida_por, usuarioId] }, { ferramenta: 'notificacao.ler', texto: '' })
   }
   lerTodas(usuarioId: Id, ids: Id[]) {
+    conferirLeitor(usuarioId, ids.map((id) => this.obter(id)))
     const alvo = ids.map((id) => this.obter(id)).filter((n): n is Notificacao => !!n && !n.lida_por.includes(usuarioId))
     if (!alvo.length) return
     bancoAtual().transacao((tx) => alvo.forEach((n) => tx.gravar('notificacao', { ...n, lida_por: [...n.lida_por, usuarioId], atualizado_em: agora() })))
@@ -143,10 +173,35 @@ export class RepositorioTela extends Repositorio<'registro_tela'> {
   }
 }
 
+/** As colunas que só o servidor preenche (executor e motor); no modo local, não existem. */
+type CartaoComAcaoGuardada = CartaoAprovacao & { argumentos_hash?: string | null; execucao_id?: Id | null; tipo?: string | null }
+
+/**
+ * O que não muda num cartão fora da decisão. O cartão do executor, de execução e de memória guarda a
+ * ação exata que alguém vai aprovar (com hash): a correção vai junto com a decisão
+ * (`argumentos_editados`), nunca antes. Cartão já decidido também não muda, e o comentário é de quem decidiu.
+ */
+function conferirMudancaDeCartao(antes: CartaoAprovacao, depois: CartaoAprovacao, ctx: Contexto): CartaoAprovacao {
+  const mudou = (a: unknown, b: unknown) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)
+  const c = antes as CartaoComAcaoGuardada
+  if (mudou(antes.argumentos, depois.argumentos) && (c.argumentos_hash || c.execucao_id || c.tipo === 'memoria')) throw new ErroRegra('Este cartão guarda a ação exata que foi pedida: a correção vai junto com a decisão.')
+  if (mudou(antes.argumentos, depois.argumentos) && antes.decidido_em && depois.status !== 'pendente') throw new ErroRegra('Este cartão já foi decidido: o que foi decidido não muda.')
+  // No servidor, corrigir ou comentar é de quem decide, de quem decidiu ou de quem pediu, seja quem for a sessão.
+  if (noServidor() && ctx.ator.tipo !== 'sistema') {
+    const eu = idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator)
+    const motivo = [antes.decidido_por, antes.usuario_dono_id, antes.pedido_por_id].includes(eu) ? null : motivoParaNaoDecidir(ctx, antes)
+    if (motivo) throw new ErroPermissao('aprovacao.decidir', motivo)
+  }
+  if (antes.decidido_por && mudou(antes.comentario, depois.comentario) && antes.decidido_por !== (idDoAtor(ctx.ator) ?? nomeDoAtor(ctx.ator))) throw new ErroRegra('O comentário é de quem decidiu o cartão.')
+  return depois
+}
+
 /* ---------- Regras por entidade ---------- */
 
 const regras = <K extends NomeTabela>(r: RegrasEntidade<K>) => r
 const porSetor = (r: { setor_id?: Id | null; cliente_id?: Id | null }) => ({ setor_id: r.setor_id ?? null, cliente_id: r.cliente_id ?? null })
+/** A mensagem é do setor e do cliente da conversa dela: sem isso, o cartão e o evento nasceriam sem dono. */
+const daConversa = (id: Id | undefined) => porSetor((id && b().obter('conversa', id)) || {})
 
 export const repos = {
   escritorios: new Repositorio(b, regras({ tabela: 'escritorio', prefixo: 'esc', artigo: 'o escritório', ferramentas: { criar: 'escritorio.configurar', atualizar: 'escritorio.configurar' }, exclusao: 'proibida', rotulo: (r) => r.nome_fantasia })),
@@ -165,11 +220,11 @@ export const repos = {
   tarefas: new RepositorioTarefas(b, regras({ tabela: 'tarefa', prefixo: 'tk', artigo: 'a tarefa', ferramentas: { criar: 'tarefa.criar', atualizar: 'tarefa.atualizar', arquivar: 'tarefa.arquivar', reordenar: 'tarefa.reordenar', mover: 'tarefa.atualizar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Tarefa não se apaga: cancele com motivo (Fundações 4.8).', rotulo: (r) => r.titulo, alvo: porSetor, validar: (r) => (!r.titulo.trim() ? 'A tarefa precisa de um título.' : !r.atividade_id ? 'A tarefa precisa da atividade do catálogo.' : null) })),
   leads: new Repositorio(b, regras({ tabela: 'lead', prefixo: 'ld', artigo: 'o lead', ferramentas: { criar: 'lead.criar', atualizar: 'lead.atualizar', mover: 'lead.mover', reordenar: 'lead.mover' }, exclusao: 'proibida', motivoExclusaoProibida: 'Lead não se apaga: marque como perdido, com motivo.', rotulo: (r) => r.empresa_nome ?? r.pessoa_id })),
   conversas: new Repositorio(b, regras({ tabela: 'conversa', prefixo: 'cv', artigo: 'a conversa', ferramentas: { criar: 'conversa.criar', atualizar: 'conversa.atualizar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Conversa não se apaga: resolva.', rotulo: (r) => String(r.extras?.pessoa_nome ?? r.id), alvo: porSetor })),
-  mensagens: new Repositorio(b, regras({ tabela: 'mensagem', prefixo: 'm', artigo: 'a mensagem', ferramentas: { criar: 'conversa.responder', atualizar: 'conversa.atualizar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Mensagem enviada não se apaga.', rotulo: (r) => (r.corpo ?? '').slice(0, 40), linhaDoTempo: false })),
+  mensagens: new Repositorio(b, regras({ tabela: 'mensagem', prefixo: 'm', artigo: 'a mensagem', ferramentas: { criar: 'conversa.responder', atualizar: 'conversa.atualizar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Mensagem enviada não se apaga.', rotulo: (r) => `na conversa ${r.conversa_id}`, alvo: (r) => daConversa(r.conversa_id), linhaDoTempo: false })),
   documentos: new Repositorio(b, regras({ tabela: 'documento', prefixo: 'doc', artigo: 'o documento', ferramentas: { criar: 'documento.registrar', atualizar: 'documento.atualizar', arquivar: 'documento.arquivar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Documento não se apaga: arquive (o registro de entrega fica).', rotulo: (r) => r.nome_arquivo, alvo: (r) => ({ cliente_id: r.cliente_id ?? null }) })),
   entregas: new Repositorio(b, regras({ tabela: 'registro_entrega', prefixo: 're', artigo: 'a entrega de', ferramentas: { criar: 'documento.registrar_entrega', atualizar: 'documento.registrar_entrega' }, exclusao: 'proibida', motivoExclusaoProibida: 'O registro de entrega só cresce (4.11).', rotulo: (r) => r.documento_id })),
   eventos: new Repositorio(b, regras({ tabela: 'evento', prefixo: 'ev', artigo: 'o evento', ferramentas: { criar: 'evento.listar', atualizar: 'evento.listar' }, exclusao: 'proibida', motivoExclusaoProibida: 'O registro de eventos é imutável (5.2).', rotulo: (r) => r.nome, semEvento: true, antesDeAtualizar: () => { throw new ErroRegra('O registro de eventos é imutável: correção é um evento novo (5.2).') } })),
-  cartoes: new RepositorioCartoes(b, regras({ tabela: 'cartao_aprovacao', prefixo: 'ca', artigo: 'o cartão', ferramentas: { criar: 'aprovacao.decidir', atualizar: 'aprovacao.decidir' }, exclusao: 'proibida', rotulo: (r) => r.resumo_humano || r.id })),
+  cartoes: new RepositorioCartoes(b, regras({ tabela: 'cartao_aprovacao', prefixo: 'ca', artigo: 'o cartão', ferramentas: { criar: 'aprovacao.decidir', atualizar: 'aprovacao.decidir' }, exclusao: 'proibida', rotulo: (r) => r.resumo_humano || r.id, antesDeAtualizar: conferirMudancaDeCartao })),
   notificacoes: new RepositorioNotificacoes(b, regras({ tabela: 'notificacao', prefixo: 'av', artigo: 'o aviso', ferramentas: { criar: 'notificacao.publicar', atualizar: 'notificacao.ler', excluir: 'notificacao.ler' }, exclusao: 'definitiva', rotulo: (r) => r.titulo, semEvento: true })),
   integrantes: new Repositorio(b, regras({ tabela: 'integrante', prefixo: 'i', artigo: 'o integrante', ferramentas: { criar: 'integrante.configurar', atualizar: 'integrante.configurar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Integrante não se apaga: desative (a memória e o histórico ficam).', rotulo: (r) => r.nome_exibido ?? r.setor })),
   mensagensIntegrante: new Repositorio(b, regras({ tabela: 'mensagem_integrante', prefixo: 'mi', artigo: 'a mensagem', ferramentas: { criar: 'integrante.enviar_mensagem', atualizar: 'integrante.enviar_mensagem' }, exclusao: 'proibida', rotulo: (r) => r.sessao_chave, semEvento: true })),

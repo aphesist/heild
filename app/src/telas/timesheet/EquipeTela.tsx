@@ -101,6 +101,16 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
   const { humanas, regs, agentes, semMin } = dados
   const minTotal = regs.reduce((t, s) => t + duracaoMin(s), 0)
   const minAuto = regs.filter((s) => s.confianca === 'automatica').reduce((t, s) => t + duracaoMin(s), 0)
+  // S06b: proporção entre lançamento manual e captura automática, por pessoa.
+  const minManual = regs.filter((s) => s.origem === 'manual').reduce((t, s) => t + duracaoMin(s), 0)
+  const manualPorPessoa = pessoas
+    .map((p) => {
+      const doP = regs.filter((s) => s.usuario_dono_id === p.id)
+      const tot = doP.reduce((t, s) => t + duracaoMin(s), 0)
+      const manual = doP.filter((s) => s.origem === 'manual').reduce((t, s) => t + duracaoMin(s), 0)
+      return { nome: p.nome, manual, pct: tot ? Math.round((manual / tot) * 100) : 0, tot }
+    })
+    .filter((p) => p.tot > 0)
   const diasP = diasUteis(de, ate)
   const capacidade = pessoas.map((p) => {
     const aus = diasAusente(ts.ausencias, p.id, de, ate)
@@ -161,12 +171,12 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
   const carga = cargaPrevista(ts, setores)
   const dispProx = pessoas.length * 10 * HORAS_DIA - pessoas.reduce((t, p) => t + diasAusente(ts.ausencias, p.id, somarDias(HOJE_TS, 1), somarDias(HOJE_TS, 14)) * HORAS_DIA, 0)
   const ausenciasVisiveis = ts.ausencias.filter((a) => !a.arquivado_em && pessoas.some((p) => p.id === a.usuario_id) && a.fim >= somarDias(HOJE_TS, -30))
-  const origens = ['tarefa aberta', 'conversa no CRM', 'tela do cliente', 'core', 'extensão', 'artefato', 'confirmação']
+  const origens = ['tarefa aberta', 'conversa no CRM', 'tela do cliente', 'core', 'extensão', 'artefato', 'confirmação', 'lançamento manual']
   const temBpo = ts.temBpo && setores.includes('bpo_financeiro')
 
   return (
-    <AreaRolagem className="h-full px-3 pb-10 sm:px-5">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 pt-1 ultra:max-w-[1600px]">
+    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+      <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoTs titulo="Equipe" sub={`${periodo === 'semana' ? 'Esta semana' : periodo === 'mes' ? rotuloCompetencia(competenciaDe(HOJE_TS)) : rotuloCompetencia(somarMeses(competenciaDe(HOJE_TS), -1))} · ${admin ? 'todos os setores' : 'os setores que você gere'}${clienteNome ? ` · só ${clienteNome}` : ''}`} papel={papel}>
           {chip}
         </CabecalhoTs>
@@ -226,8 +236,8 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
 
         {!regs.length && <EstadoVazio compacto titulo="Nenhuma hora neste filtro" descricao="Troque o período, o setor ou limpe os filtros." />}
 
-        <div className="grid gap-4 xl:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-4">
+        <div className="grid items-start gap-4 xl:grid-cols-2">
+          <div data-pilha className="flex min-w-0 flex-col gap-4">
             <Caixa>
               <Pergunta>Quanto cada pessoa registrou, e quanto foi automático?</Pergunta>
               <LinhasEmpilhadas dados={porPessoa} onClicar={(n) => setVendoPessoa(porPessoa.find((p) => p.rotulo === n)?.id ?? null)} />
@@ -235,27 +245,54 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
               <p className="text-muted-foreground text-xs">Clique no nome para abrir a pessoa. Horas não são produtividade: não existe ranking.</p>
             </Caixa>
             <Caixa>
-              <Pergunta>A captura está melhorando? (% das horas por semana)</Pergunta>
-              {semanas.length ? <ColunasEmpilhadas unidade="%" altura={120} dados={semanas} /> : <p className="text-muted-foreground text-sm">Sem semanas com dados.</p>}
-              <Legenda itens={['automatica', 'confirmada', 'estimada']} />
-            </Caixa>
-            <Caixa>
-              <Pergunta>Por que a cobertura não é maior?</Pergunta>
-              {diagnostico.length ? (
-                <ul className="flex flex-col gap-2 text-sm">
-                  {diagnostico.map((d) => (
-                    <li key={d.item} className="flex items-start gap-2">
-                      <WarningIcon weight={d.impacto === 'alto' ? 'fill' : 'regular'} className="text-warning mt-0.5 size-4 shrink-0" />
-                      <span className="min-w-0 flex-1">{d.item}</span>
-                      <span className="text-muted-foreground shrink-0 text-xs">{d.impacto}</span>
+              <Pergunta acao={<span className="text-muted-foreground text-xs">S06b</span>}>Quanto foi lançado à mão?</Pergunta>
+              {manualPorPessoa.length ? (
+                <ul className="flex flex-col gap-2 text-sm" data-testid="ts-manual-equipe">
+                  {manualPorPessoa.map((p) => (
+                    <li key={p.nome} className="grid grid-cols-[6rem_1fr_6rem] items-center gap-3 sm:grid-cols-[7.5rem_1fr_7rem]">
+                      <span className="truncate">{p.nome}</span>
+                      <span className="bg-sunken flex h-3 overflow-hidden rounded-full" title={`${p.pct}% manual`}>
+                        <span className="h-full" style={{ width: `${100 - p.pct}%`, background: 'color-mix(in oklab, var(--foreground) 70%, transparent)' }} />
+                        <span className="bg-warning h-full" style={{ width: `${p.pct}%` }} />
+                      </span>
+                      <span className="text-right text-xs tabular-nums">
+                        <span className={cn('font-medium', p.pct > 30 && 'text-warning-text')}>{p.pct}%</span> <span className="text-muted-foreground">· {fmtHoras(p.manual)}</span>
+                      </span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-muted-foreground text-sm">Nada a apontar neste filtro.</p>
+                <p className="text-muted-foreground text-sm">Ninguém lançou tempo à mão neste período.</p>
               )}
-              <p className="text-muted-foreground text-xs">É diagnóstico da captura, não falta das pessoas.</p>
+              <p className="text-muted-foreground text-xs">
+                Manual × automático das horas registradas: {minTotal ? Math.round((minManual / minTotal) * 100) : 0}% lançado à mão no período. Muito manual costuma ser captura fraca (extensão desligada, tarefa não aberta), não falta da pessoa.
+              </p>
             </Caixa>
+            {/* T-3: de lg a xl a coluna é a tela inteira; o gráfico de três semanas fica ao lado do diagnóstico. */}
+            <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-1">
+              <Caixa>
+                <Pergunta>A captura está melhorando? (% das horas por semana)</Pergunta>
+                {semanas.length ? <ColunasEmpilhadas unidade="%" altura={120} dados={semanas} /> : <p className="text-muted-foreground text-sm">Sem semanas com dados.</p>}
+                <Legenda itens={['automatica', 'confirmada', 'estimada']} />
+              </Caixa>
+              <Caixa>
+                <Pergunta>Por que a cobertura não é maior?</Pergunta>
+                {diagnostico.length ? (
+                  <ul className="flex flex-col gap-2 text-sm">
+                    {diagnostico.map((d) => (
+                      <li key={d.item} className="flex items-start gap-2">
+                        <WarningIcon weight={d.impacto === 'alto' ? 'fill' : 'regular'} className="text-warning mt-0.5 size-4 shrink-0" />
+                        <span className="min-w-0 flex-1">{d.item}</span>
+                        <span className="text-muted-foreground shrink-0 text-xs">{d.impacto}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-muted-foreground text-sm">Nada a apontar neste filtro.</p>
+                )}
+                <p className="text-muted-foreground text-xs">É diagnóstico da captura, não falta das pessoas.</p>
+              </Caixa>
+            </div>
             <Caixa>
               <Pergunta
                 acao={
@@ -319,7 +356,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
             </Caixa>
             <Caixa>
               <Pergunta>O que os integrantes fizeram, custaram e pouparam?</Pergunta>
-              <div className="-mx-1 overflow-x-auto px-1">
+              <AreaRolagem eixo="x" className="-mx-1 px-1">
                 <table className="w-full min-w-[560px] text-sm">
                   <thead>
                     <tr className="text-muted-foreground text-left text-xs">
@@ -354,11 +391,11 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   </tbody>
                 </table>
                 {!porIntegrante.length && <p className="text-muted-foreground py-3 text-sm">Nenhum trabalho de integrante neste filtro.</p>}
-              </div>
+              </AreaRolagem>
               <p className="text-muted-foreground text-xs">Série separada: nunca soma com as horas humanas. Aprovação = cartões aprovados sem edição.</p>
             </Caixa>
           </div>
-          <div className="flex min-w-0 flex-col gap-4">
+          <div data-pilha className="flex min-w-0 flex-col gap-4">
             <Caixa>
               <Pergunta
                 acao={
@@ -428,7 +465,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   const c = s.contestacao!
                   return (
                     <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5">
-                      <span className="min-w-0 flex-1">
+                      <span className="min-w-0 grow basis-40">
                         <span className="block truncate text-sm">
                           {ts.nomeUsuario(s.usuario_dono_id)} · {rotuloMotivoContestacao(c.motivo)} → {c.correcao}
                         </span>
@@ -454,7 +491,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
               <ul className="divide-border -mx-2 flex flex-col divide-y" data-testid="ts-anomalas">
                 {anomalas.map((s) => (
                   <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5">
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 grow basis-40">
                       <span className="block truncate text-sm">
                         {ts.nomeUsuario(s.usuario_dono_id)} · {s.anomalia!.texto}
                       </span>
@@ -491,7 +528,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                 {ts.conectores.map((c) => (
                   <li key={c.id} className="flex flex-wrap items-start gap-3 text-sm">
                     <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', c.status === 'conectado' ? 'bg-success' : c.status === 'importacao' ? 'bg-warning' : c.status === 'erro' ? 'bg-destructive' : 'bg-sunken ring-border ring-1')} />
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 grow basis-40">
                       <span className="block">
                         {c.core} <span className="text-muted-foreground">· {c.modo}</span>
                       </span>
@@ -540,7 +577,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
             <Caixa>
               <Pergunta>O padrão do catálogo está certo?</Pergunta>
               {ts.duracoes.length ? (
-                <div className="-mx-1 overflow-x-auto px-1">
+                <AreaRolagem eixo="x" className="-mx-1 px-1">
                   <table className="w-full min-w-[420px] text-sm">
                     <thead>
                       <tr className="text-muted-foreground text-left text-xs">
@@ -575,7 +612,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </AreaRolagem>
               ) : (
                 <p className="text-muted-foreground text-sm">A calibração aparece com 20 ou mais sessões medidas por atividade (05, 11.2).</p>
               )}

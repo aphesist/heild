@@ -5,13 +5,17 @@ import { duracaoEscrita, useEscritaTexto } from '@/lib/escrita'
 import { cn } from '@/lib/utils'
 import { useAparencia } from '@/hooks/useAparencia'
 import { CartaoChat, type AcoesCartao } from './cartoes-chat'
+import { ResumoSuposicoes } from '@/components/kit/valor-editavel'
+import { useLinhasSuposicao } from '@/hooks/useSuposicoes'
+import type { Suposicao } from '@/lib/suposicoes'
 import { OrbMensagem } from './orb-mensagem'
+import { RespostaDoServidor } from './resposta-heild'
 
 /**
  * Uma mensagem do chat no estilo dos assistentes de chat: a do usuário em bolha à
  * direita; a do integrante sem bolha, com o orb e os cartões abaixo.
  */
-export function BolhaChat({ mensagem, acoes, className }: { mensagem: Mensagem; acoes?: AcoesCartao; className?: string }) {
+export function BolhaChat({ mensagem, acoes, className, pedido }: { mensagem: Mensagem; acoes?: AcoesCartao; className?: string; /** O que a pessoa tinha escrito (a resposta do servidor pode perguntar de qual setor é). */ pedido?: string }) {
   const aparencia = useAparencia()
   const { autor } = mensagem
 
@@ -46,7 +50,7 @@ export function BolhaChat({ mensagem, acoes, className }: { mensagem: Mensagem; 
             <ArrowBendDownRightIcon className="size-3" /> veio do Geral
           </span>
         )}
-        <div className="bg-secondary text-secondary-foreground max-w-[80%] rounded-[18px] rounded-br-[6px] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">{mensagem.texto}</div>
+        <div className="bg-secondary text-secondary-foreground max-w-[80%] rounded-lg rounded-br-sm px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">{mensagem.texto}</div>
         {mensagem.anexos && mensagem.anexos.length > 0 && (
           <div className="flex flex-wrap justify-end gap-1.5">
             {mensagem.anexos.map((a) => (
@@ -62,11 +66,11 @@ export function BolhaChat({ mensagem, acoes, className }: { mensagem: Mensagem; 
   }
 
   const i = aparencia(autor)
-  return <BolhaIntegrante mensagem={mensagem} acoes={acoes} className={className} nome={i.nome} cor={i.cor} corOlhos={i.corOlhos} />
+  return <BolhaIntegrante mensagem={mensagem} pedido={pedido} acoes={acoes} className={className} nome={i.nome} cor={i.cor} corOlhos={i.corOlhos} />
 }
 
 /** Resposta do integrante: pensando, depois o texto sendo escrito (com cursor) e, no fim, os cartões. */
-function BolhaIntegrante({ mensagem, acoes, className, nome, cor, corOlhos }: { mensagem: Mensagem; acoes?: AcoesCartao; className?: string; nome: string; cor: string; corOlhos?: string }) {
+function BolhaIntegrante({ mensagem, pedido, acoes, className, nome, cor, corOlhos }: { mensagem: Mensagem; pedido?: string; acoes?: AcoesCartao; className?: string; nome: string; cor: string; corOlhos?: string }) {
   const { visivel, escrevendo } = useEscrita(mensagem)
   const i = { nome, cor, corOlhos }
   return (
@@ -89,12 +93,14 @@ function BolhaIntegrante({ mensagem, acoes, className, nome, cor, corOlhos }: { 
             </span>
           </p>
         )}
+        {!mensagem.pendente && !!mensagem.suposicoes?.length && <ResumoDaResposta suposicoes={mensagem.suposicoes} />}
         {mensagem.texto && (
           <p className="text-sm leading-relaxed whitespace-pre-wrap">
             {visivel}
             {escrevendo && <span aria-hidden className="bg-foreground/70 ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse" />}
           </p>
         )}
+        {!mensagem.pendente && mensagem.pedidoId && <RespostaDoServidor pedidoId={mensagem.pedidoId} pedido={pedido} acoes={acoes} />}
         {!escrevendo &&
           mensagem.cartoes?.map((c) => (
             <div key={c.id} className={recente(mensagem) ? 'surgir' : undefined}>
@@ -111,3 +117,9 @@ function useEscrita(m: Mensagem) {
 }
 /** A mensagem acabou de chegar? Só aí os cartões entram animados; aberta depois, já está no lugar. */
 const recente = (m: Mensagem) => m.escreverDesde === undefined || Date.now() - m.escreverDesde < duracaoEscrita(m.texto) + 1500
+
+/** O resumo do que o integrante supôs, no topo da resposta (o mesmo da faixa acima do campo). */
+function ResumoDaResposta({ suposicoes }: { suposicoes: Suposicao[] }) {
+  const linhas = useLinhasSuposicao(suposicoes)
+  return <ResumoSuposicoes linhas={linhas} />
+}

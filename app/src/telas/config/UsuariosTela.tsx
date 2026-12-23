@@ -60,8 +60,8 @@ export function UsuariosTela() {
   const visiveis = usuarios.filter((u) => mostrarInativos || u.situacao !== 'desativado')
 
   return (
-    <AreaRolagem className="h-full px-3 pb-10 sm:px-5">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 pt-1 ultra:max-w-[1600px]">
+    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+      <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Usuários e setores"
           sub={`${usuarios.filter((u) => u.situacao === 'ativo').length} ativos de 12 no plano · carteira de clientes ${escritorio.carteiraLigada ? 'ligada' : 'desligada'}`}
@@ -83,14 +83,14 @@ export function UsuariosTela() {
           </TituloBloco>
           <ul className="divide-border/70 flex flex-col divide-y">
             {visiveis.map((u) => (
-              <li key={u.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3', u.situacao === 'desativado' && 'opacity-60')}>
+              <li key={u.id} className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3', u.situacao === 'desativado' && 'text-muted-foreground grayscale')}>
                 <span className="bg-sunken flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-medium">
                   {u.nome
                     .split(' ')
                     .map((x) => x[0])
                     .join('')}
                 </span>
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 grow basis-40">
                   <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                     {u.nome}
                     <Badge variant={u.papel === 'administrador' ? 'default' : 'outline'}>{rotuloPapel[u.papel]}</Badge>
@@ -131,7 +131,7 @@ export function UsuariosTela() {
                 const dias = Math.max(0, Math.ceil((new Date(c.expira_em).getTime() - Date.now()) / 86_400_000))
                 return (
                   <li key={c.id} data-convite={c.destino} className="flex flex-wrap items-center gap-3 text-sm">
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 grow basis-40">
                       {c.destino}{' '}
                       <span className="text-muted-foreground">
                         · {c.papel_proposto ? rotuloPapel[c.papel_proposto] : 'Membro'} · {(c.setores_propostos ?? []).map((x) => nomeSetor(x as SetorIntegrante)).join(', ') || 'todos'} · {vencido ? 'vencido' : `expira em ${dias} dia(s)`}
@@ -414,7 +414,7 @@ function EditarUsuario({ u, onFechar, onSalvar }: { u: UsuarioCfg; onFechar: () 
           })
         }
       >
-        <p className="bg-warning/10 flex items-start gap-2 rounded-[14px] px-3 py-2.5 text-sm">
+        <p className="bg-warning/10 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
           <WarningIcon className="text-warning mt-0.5 size-4 shrink-0" />
           <span>Tem 7 tarefas abertas, 2 conversas em atendimento e é responsável padrão de 0 setores. Os integrantes dela pausam.</span>
         </p>
@@ -449,7 +449,7 @@ function EditarUsuario({ u, onFechar, onSalvar }: { u: UsuarioCfg; onFechar: () 
             >
               {d.situacao === 'bloqueado' ? 'Desbloquear' : 'Bloquear'}
             </Button>
-            <Button type="button" variant="ghost" className="text-destructive rounded-full" onClick={() => setDesativando(true)}>
+            <Button type="button" variant="ghost" className="text-destructive-text rounded-full" onClick={() => setDesativando(true)}>
               Desativar
             </Button>
           </span>
@@ -511,7 +511,7 @@ function EditarUsuario({ u, onFechar, onSalvar }: { u: UsuarioCfg; onFechar: () 
           {d.vinculos.some((v) => v.setor === 'gestao_atendimento') && !telasApoio.every((t) => d.excecoes.some((x) => x.tela === t)) && (
             <button
               type="button"
-              className="bg-sunken/60 hover:bg-sunken flex cursor-pointer items-start gap-2 rounded-[12px] px-3 py-2 text-left text-sm"
+              className="bg-sunken/60 hover:bg-sunken flex cursor-pointer items-start gap-2 rounded-md px-3 py-2 text-left text-sm"
               onClick={() => setD({ ...d, excecoes: [...d.excecoes.filter((x) => !telasApoio.includes(x.tela)), ...perfilApoio()] })}
             >
               <PlusIcon className="mt-0.5 size-4 shrink-0" />
@@ -523,7 +523,7 @@ function EditarUsuario({ u, onFechar, onSalvar }: { u: UsuarioCfg; onFechar: () 
           )}
           {d.excecoes.length ? (
             d.excecoes.map((x) => (
-              <div key={x.id} className="bg-sunken/60 flex items-start gap-2 rounded-[12px] px-3 py-2 text-sm">
+              <div key={x.id} className="bg-sunken/60 flex items-start gap-2 rounded-md px-3 py-2 text-sm">
                 <span className="min-w-0 flex-1">
                   <span className="block">
                     {x.efeito === 'liberar' ? `Libera até ${x.nivel}` : 'Bloqueia'}: {telasSistema.find((t) => t.id === x.tela)?.rotulo}

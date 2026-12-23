@@ -47,12 +47,12 @@ export function ImplantacaoTela({ onFechar }: { onFechar: () => void }) {
 
   return (
     <MolduraTelaCheia titulo="Implantação do escritório" sub={e.concluida_em ? `Concluída em ${new Date(e.concluida_em).toLocaleDateString('pt-BR')}` : `${prontos} de ${passosImplantacao.length} passos · o Assistente conduz`} onFechar={onFechar}>
-      <div className="mx-auto grid max-w-6xl gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <div className="pagina grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <Caixa className="h-fit">
           <ol className="flex flex-col gap-0.5" aria-label="Passos">
             {passosImplantacao.map((p, i) => (
               <li key={p.id}>
-                <button type="button" onClick={() => ir(i)} aria-current={i === e.atual ? 'step' : undefined} className={cn('hover:bg-sunken/60 flex w-full cursor-pointer items-start gap-2 rounded-[12px] px-2 py-1.5 text-left text-sm', i === e.atual && 'bg-sunken font-medium')}>
+                <button type="button" onClick={() => ir(i)} aria-current={i === e.atual ? 'step' : undefined} className={cn('hover:bg-sunken/60 flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm', i === e.atual && 'bg-sunken font-medium')}>
                   {feito(p.id) ? <CheckCircleIcon weight="fill" className="text-success mt-0.5 size-4 shrink-0" /> : e.pulados.includes(p.id) ? <SkipForwardIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" /> : <CircleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />}
                   <span className="min-w-0 flex-1">
                     {i + 1}. {p.titulo}
@@ -162,7 +162,7 @@ function PassoSetores({ onFeito }: { onFeito: () => void }) {
       <ul className="divide-border/70 flex flex-col divide-y">
         {comEquipe.map((s) => (
           <li key={s.codigo} className="flex flex-wrap items-center gap-3 py-2">
-            <span className={cn('min-w-0 flex-1 text-sm', !s.ativo && 'text-muted-foreground')}>{s.nomeExibido}</span>
+            <span className={cn('min-w-0 grow basis-40 text-sm', !s.ativo && 'text-muted-foreground')}>{s.nomeExibido}</span>
             <span className="w-48">
               <CampoEscolha rotulo={`Responsável por ${s.nomeExibido}`} valor={s.responsavel ?? usuario.nome} onMudar={(v) => setSetores((xs) => xs.map((x) => (x.codigo === s.codigo ? { ...x, responsavel: v } : x)))} opcoes={contas.map((c) => ({ valor: c.nome, rotulo: c.nome }))} />
             </span>
@@ -310,7 +310,7 @@ function PassoClientes({ e, setE }: { e: EstadoImplantacao; setE: (f: (x: Estado
                   onChange={(ev) => setE((x) => ({ ...x, importacao: x.importacao && { ...x.importacao, linhas: x.importacao.linhas.map((y) => (y.id === l.id ? { ...y, incluir: ev.target.checked } : y)) } }))}
                   className="accent-foreground size-4"
                 />
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 grow basis-40">
                   {l.codigo} · {l.nome}
                   <span className="text-muted-foreground block text-xs">
                     {l.documento} · {l.regime}
@@ -341,6 +341,7 @@ function PassoClientes({ e, setE }: { e: EstadoImplantacao; setE: (f: (x: Estado
 function PassoArmazenamento({ onFeito }: { onFeito: () => void }) {
   const drive = useEstadoConector('google_drive')
   const antigo = useEstadoConector('drive_antigo')
+  const local = useEstadoConector('servidor_local')
   const { abrir } = useTelasCheias()
   const [rx] = usePersistente<EstadoRaioX>(CHAVE_RAIOX, estadoRaioXInicial)
   const nav = useNavegacao()
@@ -364,17 +365,20 @@ function PassoArmazenamento({ onFeito }: { onFeito: () => void }) {
           )}
         </li>
         <li className="flex flex-wrap items-center gap-2">
-          {rx.rodado_em ? <CheckCircleIcon weight="fill" className="text-success size-4" /> : <CircleIcon className="size-4" />} Raio-X do Drive: {rx.rodado_em ? (rx.aplicado_em ? 'rodado e aplicado' : 'rodado, achados esperando decisão') : 'ainda não rodou'}
+          {local.funcionando ? <CheckCircleIcon weight="fill" className="text-success size-4" /> : <CircleIcon className="size-4" />} Servidor local (agente Heild): {local.rotulo} · também Dropbox, Box e OneDrive em Armazenamento
+        </li>
+        <li className="flex flex-wrap items-center gap-2">
+          {rx.rodado_em ? <CheckCircleIcon weight="fill" className="text-success size-4" /> : <CircleIcon className="size-4" />} Raio-X das pastas: {rx.rodado_em ? (rx.aplicado_em ? 'rodado e aplicado' : 'rodado, achados esperando decisão') : 'ainda não rodou'}
         </li>
       </ul>
       <div className="flex flex-wrap gap-2">
-        <Button className="rounded-full" disabled={!antigo.funcionando} onClick={() => abrir('raiox')}>
+        <Button className="rounded-full" disabled={!antigo.funcionando && !drive.funcionando && !local.funcionando} onClick={() => abrir('raiox')}>
           <MagnifyingGlassIcon /> Rodar o Raio-X
         </Button>
         <Button variant="ghost" className="rounded-full" onClick={() => nav.irPara({ modulo: 'config', aba: 'armazenamento' })}>
           Abrir Armazenamento
         </Button>
-        <Button variant="outline" className="rounded-full" disabled={!drive.funcionando} onClick={onFeito}>
+        <Button variant="outline" className="rounded-full" disabled={!drive.funcionando && !local.funcionando} onClick={onFeito}>
           <CheckIcon /> Armazenamento pronto
         </Button>
       </div>
@@ -479,7 +483,7 @@ function PassoCampanha({ e }: { e: EstadoImplantacao }) {
         ))}
       </ul>
       {e.campanha_em ? (
-        <p className="text-success flex items-center gap-1.5 text-sm">
+        <p className="text-success-text flex items-center gap-1.5 text-sm">
           <CheckCircleIcon weight="fill" className="size-4" /> Campanha enviada em {new Date(e.campanha_em).toLocaleDateString('pt-BR')}.
         </p>
       ) : (
@@ -505,9 +509,9 @@ function PassoMigracao({ e, setE, onFeito }: { e: EstadoImplantacao; setE: (f: (
       <p className="text-sm">Uma onda por ferramenta antiga, na ordem que fizer sentido. Cada onda roda em paralelo com a ferramenta antiga até a conferência bater (modo sombra).</p>
       <ol className="flex flex-col gap-2">
         {e.ondas.map((o, i) => (
-          <li key={o.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-[14px] px-3 py-2 text-sm">
+          <li key={o.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm">
             <span className="bg-raised flex size-6 items-center justify-center rounded-full text-xs">{i + 1}</span>
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 grow basis-40">
               <span className="block font-medium">{o.ferramenta}</span>
               <span className="text-muted-foreground block text-xs">
                 {o.o_que} · {o.quando}
@@ -528,7 +532,7 @@ function PassoMigracao({ e, setE, onFeito }: { e: EstadoImplantacao; setE: (f: (
         ))}
       </ol>
       {e.plano_aprovado_em ? (
-        <p className="text-success flex items-center gap-1.5 text-sm">
+        <p className="text-success-text flex items-center gap-1.5 text-sm">
           <CheckCircleIcon weight="fill" className="size-4" /> Plano aprovado em {new Date(e.plano_aprovado_em).toLocaleDateString('pt-BR')}.
         </p>
       ) : (

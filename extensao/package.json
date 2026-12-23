@@ -1,0 +1,31 @@
+{
+  "name": "heild-extensao",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Extensão de navegador da Heild (Chrome e Edge, Manifest V3): pulso de atividade nos portais e captura de downloads.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "marca": "node scripts/marca.mjs",
+    "construir": "node scripts/construir.mjs",
+    "empacotar": "node scripts/empacotar.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "vitest run -c vitest.e2e.config.ts"
+  },
+  "dependencies": {
+    "tldts": "^7.6.10",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "playwright": "^1.63.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
