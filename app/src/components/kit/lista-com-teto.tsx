@@ -148,8 +148,7 @@ export function ListaVirtual<T>({ itens, render, chave, classeLista, acima = 150
   return (
     <AreaRolagem ref={area} className="flex-1 p-4">
       {virtual && <div aria-hidden style={{ height: ini * janela.altura }} />}
-      {/* A conta da janela é de uma coluna: virtualizada, a lista em grade vira coluna (senão sobra branco ao rolar). */}
-      <ul className={cn(classeLista, virtual && 'flex flex-col')} aria-rowcount={itens.length}>
+      <ul className={classeLista} aria-rowcount={itens.length}>
         {itens.slice(ini, fim).map((it, k) =>
           filhosProntos ? (
             render(it, ini + k)

@@ -92,7 +92,7 @@ Sobre os números:
 | 2 e 12 | A lista de avisos mostra o texto inteiro (saiu o corte em 90 caracteres); nome de documento e destino do link quebram linha |
 | 3 | Aviso dos clientes-piloto com a lista nova; "Desfazer" devolve também as categorias |
 | 4 | Desmarcar todas as pastas do agente volta o valor e diz o motivo |
-| 5 | "Ver todos" em grade acima de 150 itens vira coluna |
+| 5 | O "Ver todos" de "Pastas sem cliente" é de uma coluna; a lista virtual do kit não muda (correção dela na WF-QA-A) |
 | 6 | Teto abaixo do gasto confirma antes, tem "Desfazer" e não religa o desconectado |
 | 7 e 8 | "Ver na pasta" fecha a gaveta; a busca conta o total e diz quantos mostra |
 | 9 a 11 | Leitura livre no que é consulta, trava para teclado, plurais, vazio em "Faz sozinho" |

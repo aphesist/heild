@@ -1759,13 +1759,13 @@ Formato de cada registro:
 - **Arquivos compartilhados:** nenhum.
 - **Situação:** proposta.
 
-#### 2026-12-23 · WF-QA-C · Trava do celular para teclado, e gaveta virtual em coluna
+#### 2026-12-23 · WF-QA-C · Trava do celular para teclado, e "Pastas sem cliente" em uma coluna na gaveta
 
-- **Decisão:** na trava "Edite no computador", o que não é `data-leitura-livre` fica `disabled` e `aria-disabled`. No "Ver todos" acima de 150 itens, a lista em grade vira uma coluna.
-- **Por quê:** a trava era só visual e de toque (teclado e leitor de tela acionavam); a janela virtual supõe uma coluna, e em grade sobrava meia gaveta em branco ao rolar.
+- **Decisão:** na trava "Edite no computador", o que não é `data-leitura-livre` fica `disabled` e `aria-disabled`. O "Ver todos" de "Pastas sem cliente" é de uma coluna.
+- **Por quê:** a trava era só visual e de toque (teclado e leitor de tela acionavam); a janela virtual supõe uma coluna, e em grade sobrava meia gaveta em branco ao rolar. A correção na lista virtual do kit é da WF-QA-A; depois da junção, a grade pode voltar.
 - **Telas e ações:** Configurações no celular; toda lista longa em grade.
 - **Impacto no plano:** nenhum.
-- **Arquivos compartilhados:** `components/compostos/edite-no-computador.tsx` (`travarLeitura`), `components/kit/lista-com-teto.tsx`.
+- **Arquivos compartilhados:** `components/compostos/edite-no-computador.tsx` (`travarLeitura`) e `components/kit/lista-com-teto.tsx` (as gavetas aplicam a trava).
 - **Situação:** proposta.
 
 #### 2026-12-23 · WF-QA-C · Escolha múltipla longa ganha busca e "Pronto" à vista
