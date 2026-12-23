@@ -5,6 +5,7 @@
  * Uso: npm run worker -w @heild/crm   (DATABASE_URL padrão: o banco `heild` da API local)
  * Variáveis: docs/backend/entregas/BE-E6.md.
  */
+import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
 import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
 import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { extensaoCrm, gesEmailTriar } from '../src/index.ts'
@@ -18,7 +19,7 @@ const p = await criarProcessos({
   fornecedor: real?.fornecedor ?? new FornecedorDemonstracao(),
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
   procedimentos: [...procedimentosDosIntegrantes, gesEmailTriar],
-  extensoes: [extensaoIntegrantes(), crm],
+  extensoes: [extensaoIntegrantes(), crm, extensaoConectoresAbertos()],
 })
 await p.iniciarWorkers()
 console.log(`Worker do CRM e dos integrantes no ar (${real ? 'modelo real' : 'operário de demonstração'}), banco ${new URL(url).pathname.slice(1)}.`)
