@@ -219,4 +219,4 @@ Parada a pedido do coordenador (a abordagem mudou para um UI Lab de componentes 
 - "Lançar" fora da tela no celular, empurrado por "Repetir os de ontem".
 - "Ver tudo" em widget que já mostrava tudo; escolhas com o desenho do navegador no meio das do sistema (14 trocadas); selo com o ícone colado na borda.
 
-**Ficou para a coordenação** (componente compartilhado): lista em [entregas/WF-QA-A.md](entregas/WF-QA-A.md).
+**Componentes compartilhados:** os pedidos à coordenação foram autorizados e estão feitos; a lista está em [entregas/WF-QA-A.md](entregas/WF-QA-A.md), seção 4.

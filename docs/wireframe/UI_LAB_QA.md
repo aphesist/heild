@@ -38,6 +38,8 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 - **Rotas de detalhe** (`lib/rotas-qa.cjs`): fichas, gavetas e subvisões entram com um passo depois do endereço (`#/timesheet/meu#lancar`). Passo que não existe na variante (a ficha de um item com zero itens) sai em `semPasso`; passo que quebra sai inteiro no relatório.
 - **`QA_NAVEGADORES=<n>`** muda quantos navegadores rodam juntos. Foto que não sai no tempo é tentada de novo e fica em `semFoto`, sem derrubar a rodada.
 - **`role="slider"`** (o canto do widget) não conta como alvo de toque pequeno: a área invisível tem 44px e a alternativa está no menu.
+- **`kit-comum.cjs`:** gaveta × endereço, pilha de camadas, aba ativa à vista e contador.
+- **`prova-de-data.cjs`:** as telas com o relógio do navegador em junho de 2027; nada pode mudar.
 - **`qa-grade.cjs`:** a manipulação direta dos widgets, gesto por gesto.
 
 ## O que as rodadas acharam e o que mudou na raiz

@@ -23,6 +23,25 @@ I-3 a I-6, P-1, P-4 a P-6, P-8 a P-10 e T-1 a T-4 fechados; o como de cada um es
 
 Seletor de hora, limpar na data e na competência, cor livre. Ficha no Lab e casos no `qa-edicao.cjs`.
 
+Depois da primeira entrega, a coordenação autorizou os dez pedidos de componente compartilhado e passou os achados da WF-QA-B. Um commit por item:
+
+| Peça | Como ficou |
+| --- | --- |
+| `Contador` | "99+" numa linha, preso ao canto do ícone, crescendo para fora, com folga para o vizinho |
+| Gaveta × endereço (`SincronizarRota`) | endereço sem tarefa, ficha nem trilha fecha a gaveta; Voltar reabre a ficha anterior |
+| `ListaColunas` | uma grade só, com `subgrid`: a coluna começa no mesmo x em todas as linhas. O que fica entre a lista e a linha (borda, linha que abre) usa `GrupoColunas` |
+| Camadas | a ordem num lugar só, nos tokens `--camada-*` (`index.css`): aviso acima de gaveta e diálogo, seletor acima do aviso |
+| `AbasSegmentadas` | a aba ativa fica à vista ao abrir e ao trocar; sem animação com movimento reduzido |
+| `Calendario` | segue o espaço que ele tem, não a janela: onde a semana não cabe, abre no dia; nenhuma palavra sai partida |
+| Cartão de aprovação no chat | o prazo desce para baixo do resumo em vez de sair do cartão |
+| `Interruptor` | desligado visível no claro e no escuro |
+| `ProgressoTrabalho` | título em até duas linhas |
+| 44px no toque | regra escrita no [PADRAO_DE_INTERFACE.md](../PADRAO_DE_INTERFACE.md), "Linha com ação tem 44px no toque" |
+| `SeletorData` | atalhos e mês saem do hoje da demonstração (18/11/2026) |
+| `CampoEscolha`, `BarraUso`, "Responsável:" | reticências, valor inteiro e rótulo sem espremer |
+
+Também saíram desta rodada: datas da semente comparadas com o hoje da demonstração (e não com o relógio da máquina), CNPJ com letras comparado inteiro na abertura de empresa, "Equipe" no lugar de "Usuários" e a equipe dos cenários crescendo pelo auxiliar comum da WF-EQUIPE.
+
 ### 5. Olho de designer
 
 Prints de cada rota do grupo nas cinco larguras, claro e escuro, mais o Horizonte e o Membro. O que saiu daí e nenhum script acusava:
@@ -36,7 +55,7 @@ Prints de cada rota do grupo nas cinco larguras, claro e escuro, mais o Horizont
 - no Meu tempo, sessões simultâneas se cobriam e a régua do dia ia além da meia-noite; agora dividem a altura e a régua para às 24h;
 - área de toque de um valor cobrindo o valor da linha de cima.
 
-Duas regras novas no detector para isso não voltar: **controle coberto** e **dado cru**.
+Três regras novas no detector para isso não voltar: **controle coberto**, **dado cru** e **colunas desalinhadas**.
 
 ## Contagem
 
@@ -66,6 +85,9 @@ Depois da suíte só mudou a linha de certidões do Fiscal (uma classe); o `s03`
 | Arquivo | Por quê |
 | --- | --- |
 | `components/kit/valor-editavel/*`, `lab/fichas-edicao.tsx` | item 4 (autorizado) |
+| `components/ui/*`, `components/compostos/*`, `components/kit/linha-colunas.tsx`, `ambiente/*`, `telas/Moldura.tsx`, `lab/fichas.tsx` | os itens da tabela da seção 4 (autorizados) |
+| `telas/arquivos/acoes-documento.tsx`, `telas/bpo/PortalConvidado.tsx`, `telas/config/{armazenamento-s09b,telas-cheias}.tsx` | só a classe da camada, pelo token |
+| `nucleo/semente/cenarios/equipe-base.ts` | cópia idêntica do arquivo da WF-EQUIPE |
 | `components/widgets/{grade,widget}.tsx`, `tipos.ts`, `index.css` | item 3, manipulação direta (autorizado); título inteiro e "Ver tudo" só quando precisa |
 | `telas/Plataforma.tsx`, `telas/AssistenteTela.tsx`, `telas/TimeTela.tsx` | uma condição e o registro da altura do campo, para o Chat não cobrir o "enviar" |
 | `ambiente/loja.tsx` | uma linha: status da conversa muda pelo sistema na resposta simulada |
@@ -75,26 +97,11 @@ Depois da suíte só mudou a linha de certidões do Fiscal (uma classe); o `s03`
 | `scripts/lib/{detector,rotas-qa}.cjs`, `ui-lab-qa.cjs`, `qa-edicao.cjs`, `qa-grade.cjs` (novo) | QA |
 | `scripts/s06-timesheet.cjs`, `s06b-lancamento-manual.cjs` | seguem a tela nova (o valor se edita no lugar); nenhuma verificação saiu |
 
-## O que falta (componente compartilhado, espera a coordenação)
+## O que falta
 
-Pedidos feitos durante a trilha, sem resposta até a entrega. Nenhum foi mexido.
-
-| # | Onde | Problema | Recomendação |
-| --- | --- | --- | --- |
-| 1 | `components/ui/badge.tsx` (`Contador`) | "99+" quebra em duas linhas no sino e nos cartões | `whitespace-nowrap` e largura pelo conteúdo |
-| 2 | `ambiente/fluxos.tsx` (`SincronizarRota`) | a gaveta fica aberta quando o endereço muda por fora | fechar quando o parâmetro some |
-| 3 | `components/kit/linha-colunas.tsx` | colunas calculadas por linha desalinham com texto longo | `subgrid` |
-| 4 | `components/ui/popover.tsx` | aviso (z-60) cobre o "Aplicar" do seletor (z-50) | seletor acima do aviso |
-| 5 | `compostos/abas-segmentadas.tsx` | a aba ativa pode ficar fora da vista no celular e no tablet | rolar até a ativa ao abrir |
-| 6 | `compostos/calendario.tsx` | semana em largura média parte palavras | vista de dia abaixo da largura mínima |
-| 7 | `compostos/cartoes-chat.tsx` | "expira em…" longo empurra o cartão para fora (é o único achado que resta no volume) | deixar quebrar |
-| 8 | `components/ui/formulario.tsx` (`Interruptor`) | desligado quase invisível no escuro | bolinha com contraste |
-| 9 | `compostos/progresso-trabalho.tsx` | "Fiscal está fazendo: Co…" esconde o nome da tarefa no celular | duas linhas |
-| 10 | `index.css` (alvo de 44 px no toque) | em botões de texto muito próximos, a área invisível de um cobre o vizinho; no grupo resolvi com respiro nas linhas | regra no PADRAO_DE_INTERFACE: linhas com ação têm 44 px no toque |
-
-Recomendação: autorizar 1, 4, 5, 7, 8 e 9 (uma linha cada), escrever a regra do 10 e deixar 2, 3 e 6 para depois.
-
-Também ficam para outra trilha: gavetas de Alçadas e NFS-e do escritório (Financeiro).
+- Trazer o `wireframe` uma vez, quando a coordenação avisar que os outros quatro PRs entraram, e repetir a conferência.
+- Dois achados do QA em telas de outras trilhas, a 768px, para reconferir nessa junção: em Comunicados (CRM), a área de toque de um valor cobre o botão "Documentos da competência"; em Cobranças (Financeiro), um vão de 122px no fim de uma coluna.
+- Gavetas de Alçadas e de NFS-e do escritório: são do Financeiro, avisadas à WF-QA-B.
 
 ## Como testar
 
@@ -106,4 +113,6 @@ node scripts/ui-lab-qa.cjs /tmp/qa --frente=telas --filtro='^#/(inicio|painel|ti
 node scripts/ui-lab-qa.cjs /tmp/qa-vol --frente=telas --filtro='^#/(inicio|painel|timesheet|interna|tarefas)' --larguras=390,1024,1440 --variantes=cen:i0,cen:i1,cen:i3,cen:i15.tl.ve.dv.oa,cen:i15.ts:escuro,cen:i50,cen:i200.tl.ve.dv.oa
 node scripts/qa-edicao.cjs
 node scripts/qa-grade.cjs
+node scripts/kit-comum.cjs
+node scripts/prova-de-data.cjs
 ```
