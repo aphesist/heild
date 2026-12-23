@@ -176,7 +176,7 @@ function cobrirComBase(base, livres, semente = 11) {
 
 /* ---------- Comum ---------- */
 
-const resultado = { geradoEm: new Date().toISOString(), base, lab: { casos: 0, achados: [] }, telas: { casos: 0, achados: [] }, widgets: { casos: 0, achados: [], porCaso: [] }, errosDePagina: [] }
+const resultado = { geradoEm: new Date().toISOString(), base, lab: { casos: 0, achados: [] }, telas: { casos: 0, achados: [] }, widgets: { casos: 0, achados: [], porCaso: [] }, errosDePagina: [], semFoto: [] }
 
 async function novoContexto(navegador, largura, extra = {}) {
   const v = todasLarguras[largura]
@@ -203,7 +203,11 @@ async function fotografar(p, arquivo, largura) {
     await p.setViewportSize({ width: largura, height: Math.min(h + alto, 4000) })
     await espera(p, 350)
   }
-  await p.screenshot({ path: arquivo, timeout: 60000 })
+  // Máquina carregada: tenta de novo uma vez. Falhou de novo, fica registrado e o QA segue (não derruba os outros casos).
+  await p.screenshot({ path: arquivo }).catch(() => p.screenshot({ path: arquivo, timeout: 30000 })).catch((e) => {
+    resultado.semFoto.push(path.relative(pasta, arquivo))
+    console.log(`  SEM FOTO: ${path.relative(pasta, arquivo)} (${String(e).split('\n')[0]})`)
+  })
   if (alto > 40) await p.setViewportSize({ width: largura, height: h })
 }
 
@@ -284,10 +288,10 @@ async function frenteTelas(navegador) {
   console.log(`Telas: ${lista.length} rotas × ${larguras.length} larguras × ${variantesTelas.length} variantes`)
   const tarefas = []
   for (const variante of variantesTelas) for (const largura of larguras) tarefas.push({ variante, largura })
-  // Até cinco navegadores em paralelo.
+  // Até cinco navegadores em paralelo (QA_NAVEGADORES muda; com mais de um processo, dividir).
   let i = 0
   await Promise.all(
-    Array.from({ length: Math.min(Number(process.env.QA_PARALELO) || 5, tarefas.length) }, async () => {
+    Array.from({ length: Math.min(Number(process.env.QA_NAVEGADORES) || 5, tarefas.length) }, async () => {
       while (i < tarefas.length) {
         const { variante, largura } = tarefas[i++]
         const { ctx, p } = await novoContexto(navegador, largura, variante === 'escuro' ? { colorScheme: 'dark' } : {})
@@ -326,8 +330,7 @@ async function frenteTelas(navegador) {
           }
           const nomeRota = r.rota.replace(/^#\//, '').replace(/[?=&/]+/g, '_')
           const arquivo = path.join(pasta, 'telas', nomeRota, `${variante}__${largura}.png`)
-          // Uma foto que falha (página muito alta, pouca memória) não derruba a rodada: fica registrada.
-          await fotografar(p, arquivo, largura).catch((e) => erros.push(`sem print: ${e.message.split('\n')[0]}`))
+          await fotografar(p, arquivo, largura)
           for (const a of achados) resultado.telas.achados.push({ rota: r.rota, grupo: r.grupo, variante, largura, print: path.relative(pasta, arquivo), ...a })
           if (erros.length) resultado.errosDePagina.push({ rota: r.rota, variante, largura, erros: [...new Set(erros)].slice(0, 5) })
           resultado.telas.casos++
