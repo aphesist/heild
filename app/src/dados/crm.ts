@@ -66,10 +66,16 @@ export type ItemConversa =
       movidaPara?: string
       /** E-mail cujo provedor não comprovou o endereço: alguém pode estar se passando pelo cliente. */
       remetente_nao_confirmado?: boolean
+      /** `sem_prova` (ou ausente): o endereço não foi comprovado. `nao_e_contato`: o endereço é verdadeiro, mas de alguém que não é contato do cliente. */
+      remetente_motivo?: 'sem_prova' | 'nao_e_contato'
+      /** Quem escreveu, quando não é a pessoa da conversa. */
+      remetente?: { nome: string; contato: string }
       /** Uma pessoa confirmou depois, por um contato do cadastro. */
       remetente_confirmado?: { por: string; em: string }
       /** Saída que a equipe editou no próprio aparelho: `texto` segue o original; aqui fica o que o cliente vê agora. */
       editada_no_aparelho?: { texto: string; em: string }
+      /** Aviso automático fora das 8h às 20h: espera para sair. Sem `entrega` enquanto está na fila. */
+      na_fila?: { sair_em: string }
       /** Mensagem do chatbot sem IA (o fluxo de atendimento do número). */
       fluxo?: boolean
     }
@@ -133,6 +139,8 @@ export interface ConversaCrm {
   no_fluxo?: 'triagem' | 'menu' | 'aguardando_abertura' | null
   /** Execução do chatbot sem IA (A.7, `execucao_fluxo`), guardada na conversa. */
   execucao_fluxo?: Record<string, unknown>
+  /** Endereços confirmados que a equipe preferiu não pôr nos contatos do cliente. */
+  contatos_dispensados?: string[]
   itens: ItemConversa[]
 }
 

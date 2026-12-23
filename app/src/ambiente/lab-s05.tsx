@@ -1,13 +1,13 @@
-import { ClockIcon, ChatsCircleIcon, ChatsTeardropIcon, DeviceMobileIcon, EnvelopeSimpleIcon, EyeSlashIcon, HourglassIcon, LinkBreakIcon, NewspaperIcon, PencilSimpleIcon, QuestionIcon, ReceiptIcon, TrafficSignalIcon, WarningIcon } from '@phosphor-icons/react'
+import { ClockIcon, ChatsCircleIcon, ChatsTeardropIcon, DeviceMobileIcon, EnvelopeSimpleIcon, EyeSlashIcon, HourglassIcon, LinkBreakIcon, MoonIcon, NewspaperIcon, PencilSimpleIcon, QuestionIcon, ReceiptIcon, SunHorizonIcon, TrafficSignalIcon, UserPlusIcon, WarningIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import type { ItemConversa } from '@/dados/crm'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { numeroNoAr, useNumeros } from '@/telas/crm/numero-unico/canais'
-import { passarTempoNoFluxo, retomarTriagem, prepararEnvio, proximoExpediente, receber } from '@/telas/crm/numero-unico/motor'
+import { passarTempoNoFluxo, retomarTriagem, prepararEnvio, proximaSaida, proximoExpediente, receber, soltarFila } from '@/telas/crm/numero-unico/motor'
 import { useAcoesInternas } from './interna'
 import { useLoja } from './loja'
 import { useSessaoBruta } from './sessao'
-import { agoraCrm, horaDoCrm, useMomento } from '@/telas/crm/numero-unico/relogio'
+import { agoraCrm, dataDoMomento, horaDoCrm, useMomento } from '@/telas/crm/numero-unico/relogio'
 
 const hora = horaDoCrm
 
@@ -21,7 +21,7 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
   const sessao = useSessaoBruta()
   const acoes = useAcoesInternas()
   const [numeros, setNumeros] = useNumeros()
-  const [, setMomento] = useMomento()
+  const [momento, setMomento] = useMomento()
   if (!sessao?.usuario) return null
   const eu = sessao.usuario
   const conversa = (id: string) => loja.conversas.find((c) => c.id === id) ?? loja.conversas.find((c) => !c.lead && !c.transferidaPara)
@@ -37,6 +37,13 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
   const chega = (m: Parameters<typeof receber>[1]) => {
     const id = receber(loja, m)
     loja.toast(`${m.nome ?? m.contato} escreveu no número do escritório.`, { modulo: 'crm', aba: 'conversas', conversa: id }, 'Ver')
+  }
+  const irPara = (d: Date) => setMomento({ dia: d.toLocaleDateString('sv-SE'), hora: d.toTimeString().slice(0, 5) })
+  /** A guia do c1 sai e o aviso segue o modo da categoria; à noite, no automático, fica na fila. */
+  const avisarGuia = (quando?: Date) => {
+    const r = prepararEnvio(loja, { categoria: 'guia_emitida', clienteId: 'c1', quando })
+    if (r.modo === 'desligado') return loja.toast('O aviso de guia emitida está desligado: nada foi ao cliente.')
+    loja.toast(r.modo === 'cartao' ? 'A guia saiu e o aviso espera aprovação.' : r.sair_em ? 'A guia saiu e o aviso ficou na fila até as 8h.' : 'A guia saiu e o aviso foi ao cliente.', { modulo: 'crm', aba: 'conversas', conversa: r.conversa }, 'Ver')
   }
   const compartilhado = numeros.find((n) => n.modo === 'compartilhado')
   const numeroUnico: [ReactNode, string, () => void][] = [
@@ -55,14 +62,24 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
       const esperando = loja.conversas.filter((x) => x.no_fluxo === 'aguardando_abertura')
       if (!esperando.length) throw new Error('Nenhuma conversa à espera de abrir. Ligue o horário de atendimento e mande uma mensagem fora dele.')
       const abre = proximoExpediente(esperando.at(-1)!.setor)
-      if (abre) setMomento({ dia: abre.toLocaleDateString('sv-SE'), hora: abre.toTimeString().slice(0, 5) })
+      if (abre) {
+        irPara(abre)
+        soltarFila(loja, abre)
+      }
       for (const c of esperando) retomarTriagem(loja, c.id)
       loja.toast('O escritório abriu: a triagem começou de onde o cliente parou.', { modulo: 'crm', aba: 'conversas', conversa: esperando.at(-1)!.id }, 'Ver')
     }],
-    [<ReceiptIcon key="n6" />, 'Guia emitida: avisar o cliente', () => {
-      const r = prepararEnvio(loja, { categoria: 'guia_emitida', clienteId: 'c1' })
-      if (r.modo === 'desligado') return loja.toast('O aviso de guia emitida está desligado: nada foi ao cliente.')
-      loja.toast(r.modo === 'cartao' ? 'A guia saiu e o aviso espera aprovação.' : 'A guia saiu e o aviso foi ao cliente.', { modulo: 'crm', aba: 'conversas', conversa: r.conversa }, 'Ver')
+    [<ReceiptIcon key="n6" />, 'Guia emitida: avisar o cliente', () => avisarGuia()],
+    [<MoonIcon key="n11" />, 'Guia emitida às 22h: avisar o cliente', () => {
+      const noite = dataDoMomento({ ...momento, hora: '22:00' })
+      irPara(noite)
+      avisarGuia(noite)
+    }],
+    [<SunHorizonIcon key="n12" />, 'Dão 8h: sai o que estava na fila', () => {
+      const em = proximaSaida()
+      if (!em) throw new Error('Nenhum aviso na fila. Ponha a guia emitida no automático e emita uma às 22h.')
+      irPara(new Date(em))
+      loja.toast('Deu 8h: o aviso saiu.', { modulo: 'crm', aba: 'conversas', conversa: soltarFila(loja, new Date(em))[0] }, 'Ver')
     }],
     [<EnvelopeSimpleIcon key="n9" />, 'E-mail chega sem o endereço confirmado', () => {
       const id = `cvr${Date.now()}`
@@ -70,6 +87,17 @@ export function LabS05({ onFeito }: { onFeito: () => void }) {
       loja.novaConversa({ id, clienteId: 'c1', cliente: loja.clientes.find((k) => k.id === 'c1')?.nome, pessoa: { nome: 'Marcos Andrade', papel: 'sócio', contato: 'marcos.andrade@metalurgica-andrade.example' }, setor: 'fiscal', status: 'nova', canal: 'email', prazoMin: 60, etiquetas: [], previa: texto, naoLidas: 1, janelaAberta: false, itens: [{ tipo: 'dia', texto: 'hoje · e-mail' }, { tipo: 'mensagem', id: `${id}-m`, de: 'cliente', autor: 'Marcos', hora: hora(), canal: 'email', assunto: 'Novo e-mail', texto, remetente_nao_confirmado: true }] })
       prepararEnvio(loja, { categoria: 'resposta_guia', clienteId: 'c1', conversaId: id })
       loja.toast('Chegou um e-mail de um endereço não confirmado.', { modulo: 'crm', aba: 'conversas', conversa: id }, 'Ver')
+    }],
+    [<UserPlusIcon key="n13" />, 'Outra pessoa responde o e-mail do cliente', () => {
+      const id = `cvo${Date.now()}`
+      const texto = 'Oi, assumi o financeiro este mês. Podem me mandar a guia do DAS?'
+      loja.novaConversa({ id, clienteId: 'c1', cliente: loja.clientes.find((k) => k.id === 'c1')?.nome, pessoa: { nome: 'Marcos Andrade', papel: 'sócio', contato: 'marcos@metalurgica-andrade.example' }, setor: 'fiscal', status: 'nova', canal: 'email', prazoMin: 60, etiquetas: [], previa: texto, naoLidas: 1, janelaAberta: true, itens: [
+        { tipo: 'dia', texto: 'hoje · e-mail' },
+        { tipo: 'mensagem', id: `${id}a`, de: 'cliente', autor: 'Marcos', hora: hora(), canal: 'email', assunto: 'Guias do mês', texto: 'Bom dia! A partir de agora a Paula acompanha as guias.' },
+        { tipo: 'mensagem', id: `${id}b`, de: 'cliente', autor: 'Paula Reis', hora: hora(), canal: 'email', assunto: 'Re: Guias do mês', texto, remetente_nao_confirmado: true, remetente_motivo: 'nao_e_contato', remetente: { nome: 'Paula Reis', contato: 'paula.reis@metalurgica-andrade.example' } },
+      ] })
+      prepararEnvio(loja, { categoria: 'resposta_guia', clienteId: 'c1', conversaId: id })
+      loja.toast('Outra pessoa respondeu o e-mail do cliente.', { modulo: 'crm', aba: 'conversas', conversa: id }, 'Ver')
     }],
     [<DeviceMobileIcon key="n10" />, 'A equipe edita uma mensagem no celular', () => {
       const c = [conversa('cv2'), ...loja.conversas].find((x) => x?.itens.some((i) => i.tipo === 'mensagem' && i.de === 'atendente' && i.canal === 'whatsapp' && i.texto && !i.editada_no_aparelho))

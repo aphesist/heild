@@ -85,6 +85,27 @@ export function quandoAbre(h: HorarioEscritorio, quando: Date, setor?: SetorInte
   return null
 }
 
+/* ---------- Aviso automático: só entre 8h e 20h, todo dia ---------- */
+
+const AVISOS = { inicio: 8, fim: 20 }
+
+/** Quando um aviso automático pode sair: null se pode já; senão, as próximas 8h. */
+export function saidaDoAviso(quando: Date): Date | null {
+  const h = quando.getHours()
+  if (h >= AVISOS.inicio && h < AVISOS.fim) return null
+  const d = new Date(quando)
+  if (h >= AVISOS.fim) d.setDate(d.getDate() + 1)
+  d.setHours(AVISOS.inicio, 0, 0, 0)
+  return d
+}
+
+/** "sai às 8h"; com o dia, se não for hoje: "sai em 19/11, às 8h". */
+export function textoDaSaida(sairEm: string, agora: Date): string {
+  const d = new Date(sairEm)
+  const hora = `às ${horaFalada(d.toTimeString().slice(0, 5))}`
+  return d.toDateString() === agora.toDateString() ? `sai ${hora}` : `sai em ${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}, ${hora}`
+}
+
 export const textoForaDoHorario = (h: HorarioEscritorio, nome: string, janela: Janela = h) => preencher(h.mensagem, { nome, horario: horarioPorExtenso(janela) })
 
 /** Troca as variáveis do texto ({nome}, {escritorio}, {horario}); sem nome, some a vírgula de antes. */

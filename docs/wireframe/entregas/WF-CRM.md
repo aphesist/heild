@@ -23,11 +23,20 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 - **Acabamento de CRM › Números:** no celular, o botão desce e o subtítulo usa a largura toda; as notas fecham o vão sob o cartão da esquerda; os treze cadastros ficam numa linha só, que rola.
 - **Título no escuro:** não mudou. A cor dele já é a mais clara (`texto`, contra `texto suave` do subtítulo); ele só apaga quando a página rola e passa pelo esmaecido do topo, igual no claro.
 
+## Terceiro PR (depois do #72)
+
+- **Base de perguntas frequentes** (proposta da coordenação, para o dono ver): em Números › Respostas do integrante, na linha "Pergunta frequente". Escrever, corrigir no lugar, aprovar; texto mudado volta a rascunho; "Automático" só com ao menos uma aprovada. Guardada em `registro_tela` (`crm.perguntas`).
+- **Quem escreveu não é contato do cliente** (`nao_e_contato`): aviso e confirmação próprios e, depois, a oferta separada e opcional de adicionar como contato.
+- **Aviso automático fora das 8h às 20h:** "na fila: sai às 8h", com o dia quando não é hoje.
+- **Fim da conversa:** a última mensagem não fica mais atrás do botão do chat.
+
+Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (duas linhas: `memoria.propor` e `memoria.aprovar`), `dados/crm.ts` (campos opcionais), `ambiente/lab-s05.tsx` (três botões de demonstração). O arquivo do horário (`AbaHorario.tsx`) solta a fila quando o relógio de "Testar" anda.
+
 ## Onde está o código
 
-- `app/src/telas/crm/numero-unico/`: regras puras (`canais`, `fluxo`, `triagem`, `horario`, `envio`, `clausula`), o motor que as liga à loja (`motor`) e as telas.
-- Dados: `registro_tela` (`crm.numeros`, `crm.fluxos`, `crm.horario`, `crm.envio.categorias`) e campos em `extras.tela` da conversa. Os cartões são linhas de `cartao_aprovacao` (`mensagem.enviar_modelo`), as mesmas da central de aprovações. Vale nos adaptadores local e Supabase.
-- UI Lab: grupo "CRM com número único", onze fichas (`app/src/lab/fichas-crm.tsx`). Cenário: `app/src/nucleo/semente/cenarios/crm.ts`.
+- `app/src/telas/crm/numero-unico/`: regras puras (`canais`, `fluxo`, `triagem`, `horario`, `envio`, `perguntas`, `clausula`), o motor que as liga à loja (`motor`) e as telas.
+- Dados: `registro_tela` (`crm.numeros`, `crm.fluxos`, `crm.horario`, `crm.envio.categorias`, `crm.perguntas`) e campos em `extras.tela` da conversa. Os cartões são linhas de `cartao_aprovacao` (`mensagem.enviar_modelo`), as mesmas da central de aprovações. Vale nos adaptadores local e Supabase.
+- UI Lab: grupo "CRM com número único", treze fichas (`app/src/lab/fichas-crm.tsx`). Cenário: `app/src/nucleo/semente/cenarios/crm.ts`.
 
 ## Arquivos compartilhados tocados
 
@@ -48,16 +57,18 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 | Verificação | Resultado |
 | --- | --- |
 | `npm run build` (regras de rolagem e raios) e typecheck | passam |
-| `s05b-crm-numero-unico.cjs` (novo, todos os itens; seis blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado; cerca de 2 min) | 216 de 216 |
-| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 18 de 18 testes, 1.027 verificações, nenhuma falha; depois dos últimos ajustes, `s05`, `s05b` e `s09` de novo, também sem falha |
-| `ui-lab-qa.cjs`, fichas do CRM, do `Segmentado` e das abas, cinco larguras | 3.105 casos, 0 achados |
+| `s05b-crm-numero-unico.cjs` (todos os itens; nove blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado) | 282 de 282 |
+| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 18 de 18 testes, 1.093 verificações, nenhuma falha |
+| `ui-lab-qa.cjs`, fichas do CRM, do `Segmentado` e das abas, cinco larguras | 3.670 casos, 0 achados |
 | `ui-lab-qa.cjs`, as quatro telas do CRM e Configurações › Integrantes, em 390, 1024 e 1440, quatro variantes | 60 casos, 0 achados |
-| Mesmo detector em todas as abas de Números e nas gavetas, claro e escuro | 228 telas, em seis larguras, 0 achados |
+| Mesmo detector em todas as abas de Números e nas gavetas, claro e escuro (rodada do segundo PR) | 228 telas, em seis larguras, 0 achados |
 | `ui-lab-qa.cjs --variantes=cen:…`, as quatro telas do CRM com 0, 1, 15, 50 e 200 itens e textos e valores extremos, em 390 e 1440 | 40 casos, 0 achados |
 | `qa-edicao.cjs` em 390, 768, 1024 e 1440 | passa |
 
 ## O que falta
 
-- `conversa.confirmar_remetente` foi aprovada e ainda não existe no servidor (BE-E6). Até lá, a trava do remetente vale só na tela.
+- `conversa.confirmar_remetente` existe no branch `be-e6-crm`, ainda fora do `backend`. A ligação das telas ao servidor (adaptador `api`) fica para depois: até lá, a trava do remetente, a base de perguntas e a fila valem só na tela.
+- Base de perguntas vazia: o servidor responde com exemplos da Heild no cartão; a tela manda a uma pessoa. Falta escolher um dos dois.
+- O servidor deixa sair fora das 8h às 20h o aviso a quem escreveu na última hora; a tela não representa essa exceção.
 - O serviço de WhatsApp, o QR e a leitura da saúde do número são simulados; o texto do aceite é o do plano e precisa da revisão jurídica prevista.
 - O modo Supabase não foi exercitado nesta sessão (sem `.env.local`, por regra da onda); usa o mesmo caminho de gravação das outras telas.

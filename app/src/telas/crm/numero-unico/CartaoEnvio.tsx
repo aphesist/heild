@@ -10,6 +10,7 @@ import { useTabela } from '@/nucleo/react'
 import { cn } from '@/lib/utils'
 import { semConfirmacao } from '../remetente'
 import { anexoDoEnvio, textoDoEnvio, type ArgumentosEnvio } from './envio'
+import { usePerguntas } from './usePerguntas'
 
 /** A mensagem como o cliente recebe, com o que está no cartão agora. */
 export function PreviaEnvio({ args, className }: { args: ArgumentosEnvio; className?: string }) {
@@ -30,20 +31,20 @@ export function PreviaEnvio({ args, className }: { args: ArgumentosEnvio; classN
 }
 
 /** O cartão de um envio (A.11): os valores mudam no lugar, a prévia acompanha e aprovar manda. Peça pura. */
-export function CartaoEnvioVista({ linha, nomeCliente, podeDecidir, travado, onDecidir, className }: { linha: LinhaCartao; /** O remetente da conversa ainda não foi confirmado: mostra o envio, sem oferecer aprovar. */ travado?: boolean; nomeCliente: (id: string) => string | undefined; podeDecidir: boolean; onDecidir: (d: 'aprovar' | 'recusar' | 'editar_e_aprovar', comentario?: string) => void; className?: string }) {
+export function CartaoEnvioVista({ linha, nomeCliente, podeDecidir, travado, onDecidir, className }: { linha: LinhaCartao; /** O que falta antes de aprovar ("confirmar o remetente"): mostra o envio, sem oferecer a aprovação. */ travado?: string; nomeCliente: (id: string) => string | undefined; podeDecidir: boolean; onDecidir: (d: 'aprovar' | 'recusar' | 'editar_e_aprovar', comentario?: string) => void; className?: string }) {
   const args = linha.argumentos as unknown as ArgumentosEnvio
   const exibidos = argumentosDaLinha(linha, nomeCliente)
   const pendente = linha.status === 'pendente'
   return (
     <div data-cartao-envio={linha.id} className={cn('mx-auto flex w-full max-w-xl min-w-0 flex-col gap-2', className)}>
-      {pendente && <PreviaEnvio args={args} className="px-1" />}
+      {pendente && !!textoDoEnvio(args) && <PreviaEnvio args={args} className="px-1" />}
       {pendente && podeDecidir && !travado ? (
         <CartaoAprovacao cartao={{ tipo: 'aprovacao', id: linha.id, resumo: linha.resumo_humano, argumentos: exibidos, expiraEm: expiraDaLinha(linha) }} onDecidir={onDecidir} className="bg-raised" />
       ) : (
         <div className="bg-raised shadow-cartao flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg p-3 text-sm">
           <span className="min-w-0 grow basis-40 font-medium break-words">{linha.resumo_humano}</span>
           {pendente ? (
-            <Badge variant="destaque">{travado ? 'espera confirmar o remetente' : 'espera quem cuida da conversa'}</Badge>
+            <Badge variant="destaque">{travado ? `espera ${travado}` : 'espera quem cuida da conversa'}</Badge>
           ) : linha.status === 'recusado' ? (
             <Badge variant="outline">
               <XIcon /> recusado: nada foi enviado
@@ -67,12 +68,15 @@ export function CartaoEnvio({ id }: { id: string }) {
   const { usuario, permissoes } = useSessao()
   const loja = useLoja()
   const efeitos = useEfeitosCartao()
+  const { aprovadas } = usePerguntas()
   if (!linha) return null
-  const conversa = loja.conversas.find((c) => c.id === (linha.argumentos as { conversa_id?: string }).conversa_id)
+  const args = linha.argumentos as unknown as ArgumentosEnvio
+  const conversa = loja.conversas.find((c) => c.id === args.conversa_id)
+  const semResposta = args.categoria === 'resposta_factual' && !aprovadas.some((p) => p.id === args.pergunta)
   return (
     <CartaoEnvioVista
       linha={linha}
-      travado={!!conversa && semConfirmacao(conversa)}
+      travado={conversa && semConfirmacao(conversa) ? 'confirmar o remetente' : semResposta ? 'aprovar a resposta na base de perguntas' : undefined}
       nomeCliente={(k) => loja.clientes.find((c) => c.id === k)?.nome}
       podeDecidir={podeAprovarCartao({ pode_aprovar: linha.pode_aprovar, setor: setorDaLinha(linha) }, usuario, permissoes.gere)}
       onDecidir={(d, comentario) => {

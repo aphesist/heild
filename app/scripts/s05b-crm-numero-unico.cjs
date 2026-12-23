@@ -17,7 +17,7 @@ const base = process.env.URL_APP || 'http://localhost:6100/'
  * resultado, porque a tela segue o dia da demonstração.
  */
 const relogios = { madrugada: '2027-06-15T03:00:00-03:00', sabado: '2027-06-19T12:00:00-03:00' }
-const comRelogio = [...['numeros', 'triagem', 'chatbot', 'horario', 'envio', 'remetente'].map((n) => `${n}@madrugada`), 'triagem@sabado', 'horario@sabado']
+const comRelogio = [...['numeros', 'triagem', 'chatbot', 'horario', 'envio', 'remetente', 'perguntas', 'naoContato', 'fila'].map((n) => `${n}@madrugada`), 'triagem@sabado', 'horario@sabado']
 const so = (process.argv.find((a) => a.startsWith('--so=')) || '').slice(5).split(',').filter(Boolean)
 let falhas = 0
 
@@ -96,6 +96,10 @@ const blocos = {
     await p.goto(base + '#/crm/numeros')
     await espera(1200)
     ok((await visivel(p.getByText(/Só o Administrador muda/).first())) && (await p.locator('[data-numero] [data-valor-editavel]').count()) === 0, 'quem não é Administrador lê os números, sem mudar')
+    await p.getByRole('button', { name: /Base de perguntas/ }).click()
+    await espera(300)
+    const base3 = p.locator('[data-base-perguntas]')
+    ok((await base3.locator('[data-pergunta]').count()) === 3 && (await base3.getByRole('button', { name: /^(Aprovar|Nova pergunta|Tirar)/ }).count()) === 0 && (await base3.locator('[data-valor-editavel]').count()) === 0, 'de outro setor, lê a base de perguntas: não escreve nem aprova')
   },
 
   async triagem({ p, ok, espera, shot, visivel, demo }) {
@@ -381,6 +385,143 @@ const blocos = {
     ok((await linha.getAttribute('data-modo')) === 'cartao', 'sem a lista, tocar em Automático não muda nada')
     await escolher(primeiro)
     ok((await auto.getAttribute('aria-disabled')) !== 'true' && (await linha.getAttribute('data-modo')) === 'cartao', 'escolher um cliente libera o automático, sem religar nada sozinho')
+  },
+
+  // A base de perguntas frequentes: escrever, aprovar, voltar a rascunho e o automático que depende dela.
+  async perguntas({ p, ok, espera, shot, visivel, demo }) {
+    const abrir = async () => {
+      await p.goto(base + '#/crm/numeros')
+      await espera(900)
+      if (!(await p.locator('[data-base-perguntas]').count())) await p.getByRole('button', { name: /Base de perguntas/ }).click()
+      await espera(300)
+    }
+    const linha = p.locator('[data-categoria-envio="resposta_factual"]')
+    const automatico = linha.getByRole('radio', { name: 'Automático' })
+    const itens = p.locator('[data-pergunta]')
+    const gaveta = p.getByRole('dialog')
+    await abrir()
+    ok(/Base de perguntas \(3\)/.test(await linha.innerText()) && (await itens.count()) === 3, 'a linha “Pergunta frequente” abre a base, com a quantidade')
+    ok(/por Fernanda Lima, 03\/11/.test(await itens.first().innerText()) && (await p.locator('[data-situacao="rascunho"]').count()) === 1, 'cada pergunta diz se é rascunho ou aprovada, por quem e quando')
+    ok(/não entra data, valor nem situação de cliente/.test(await linha.innerText()), 'o aviso fixo diz o que não entra na base')
+    await shot('62-perguntas')
+
+    await linha.getByRole('button', { name: 'Nova pergunta' }).click()
+    await gaveta.getByLabel('Pergunta').fill('Quando vence a minha guia?')
+    await gaveta.getByLabel('Resposta').fill('Dia 20.')
+    ok((await gaveta.getByRole('button', { name: 'Salvar rascunho' }).isDisabled()) && /isso sai das outras respostas/.test(await gaveta.innerText()), 'pergunta que pede data do cliente não entra')
+    await gaveta.getByLabel('Pergunta').fill('como envio os documentos do mês')
+    ok(/já está na base/.test(await gaveta.innerText()), 'pergunta repetida é avisada')
+    await gaveta.getByLabel('Pergunta').fill('Vocês têm estacionamento?')
+    await gaveta.getByLabel('Resposta').fill('Temos, no subsolo do prédio.')
+    await gaveta.getByRole('button', { name: 'Salvar rascunho' }).click()
+    await espera(500)
+    const nova = itens.filter({ hasText: 'estacionamento' })
+    ok((await nova.getAttribute('data-situacao')) === 'rascunho', 'pergunta criada na gaveta entra como rascunho')
+    await nova.getByRole('button', { name: 'Aprovar' }).click()
+    await espera(400)
+    ok((await nova.getAttribute('data-situacao')) === 'aprovada' && /por Fernanda Lima, 18\/11/.test(await nova.innerText()), 'aprovar guarda quem aprovou e quando')
+    await nova.getByRole('button', { name: /^Resposta/ }).click()
+    await p.keyboard.press('ControlOrMeta+A')
+    await p.keyboard.type('Temos vaga na rua ao lado.')
+    await p.keyboard.press('ControlOrMeta+Enter')
+    await espera(500)
+    ok((await nova.getAttribute('data-situacao')) === 'rascunho' && /rua ao lado/.test(await nova.innerText()), 'mudar a resposta no lugar volta a pergunta a rascunho')
+    await p.reload()
+    await espera(1200)
+    await abrir()
+    ok((await itens.count()) === 4 && (await nova.getAttribute('data-situacao')) === 'rascunho', 'depois de recarregar, a base continua como ficou')
+
+    // Um envio à espera cuja resposta voltou a rascunho não pode ser aprovado.
+    await demo('Cliente faz uma pergunta frequente')
+    await espera(2200)
+    const cartao = p.locator('[data-cartao-envio]').last()
+    ok((await cartao.getByRole('button', { name: /^Aprovar/ }).count()) === 1, 'pergunta aprovada: o cartão espera a pessoa')
+    const conversa = await p.evaluate(() => location.hash)
+    await abrir()
+    await itens.filter({ hasText: 'documentos do mês' }).getByRole('button', { name: /^Tirar da base/ }).click()
+    await espera(400)
+    await p.goto(base + conversa)
+    await espera(900)
+    ok((await cartao.getByRole('button', { name: /^Aprovar/ }).count()) === 0 && /espera aprovar a resposta na base/.test(await cartao.innerText()), 'a resposta saiu da base: o cartão explica e não oferece aprovar')
+
+    // Automático só com pergunta aprovada; sem nenhuma, volta ao cartão.
+    await abrir()
+    await automatico.click()
+    await espera(400)
+    ok((await linha.getAttribute('data-modo')) === 'automatico', 'com pergunta aprovada, o automático liga')
+    while (await itens.count()) {
+      await itens.first().getByRole('button', { name: /^Tirar da base/ }).click()
+      await espera(250)
+    }
+    ok((await linha.getAttribute('data-modo')) === 'cartao' && (await automatico.isDisabled()), 'sem nenhuma aprovada, volta ao cartão e o automático fica impedido')
+    ok(/Sem pergunta aprovada, uma pessoa responde/.test(await linha.innerText()) && (await visivel(linha.getByRole('button', { name: 'Escrever a primeira' }))), 'a base vazia diz o que é e dá o primeiro passo')
+    await shot('63-perguntas-vazia')
+    await linha.getByRole('button', { name: /3 exemplos/ }).click()
+    await espera(400)
+    ok((await itens.count()) === 3 && (await p.locator('[data-situacao="aprovada"]').count()) === 0 && (await automatico.isDisabled()), 'os exemplos entram em rascunho: nada sai sem aprovação')
+  },
+
+  // O endereço é verdadeiro, mas de alguém que não é contato do cliente.
+  async naoContato({ p, ok, espera, shot, visivel, demo }) {
+    const conversa = p.getByRole('region', { name: 'Conversa', exact: true })
+    const contatos = () => p.evaluate(() => document.body.innerText.includes('Paula Reis'))
+    await demo('Outra pessoa responde o e-mail do cliente')
+    ok(/Este endereço não é de um contato do cliente; confira quem é antes/.test(await conversa.innerText()) && /paula\.reis@/.test(await conversa.innerText()), 'a conversa diz que quem escreveu não é contato, e quem é')
+    ok(await visivel(p.getByRole('region', { name: 'Lista de conversas' }).getByText('não é contato do cliente')), 'a lista diz “não é contato do cliente”')
+    const envio = conversa.locator('[data-cartao-envio]').last()
+    ok((await envio.getByRole('button', { name: /^Aprovar/ }).count()) === 0, 'a guia pedida não pode ser aprovada antes')
+    await shot('64-nao-e-contato')
+    await conversa.getByRole('button', { name: 'Confirmar remetente' }).click()
+    await espera(300)
+    await p.getByRole('button', { name: 'Conferi: esta pessoa fala pelo cliente' }).click()
+    await espera(500)
+    const texto = await conversa.innerText()
+    ok(/fala pelo cliente: confirmado por Fernanda Lima, 18\/11/.test(texto) && (await envio.getByRole('button', { name: /^Aprovar/ }).count()) === 1, 'confirmado: a mensagem guarda quem e quando, e o envio volta')
+    const adicionar = conversa.getByRole('button', { name: 'Adicionar como contato' })
+    ok((await visivel(adicionar)) && /não está nos contatos/.test(texto), 'virar contato é um passo à parte: nada foi adicionado sozinho')
+    await conversa.getByRole('button', { name: 'Agora não' }).click()
+    await espera(300)
+    ok((await adicionar.count()) === 0, '“Agora não” tira a oferta')
+
+    await espera(1100)
+    await demo('Outra pessoa responde o e-mail do cliente')
+    await conversa.getByRole('button', { name: 'Confirmar remetente' }).click()
+    await espera(300)
+    await p.getByRole('button', { name: 'Conferi: esta pessoa fala pelo cliente' }).click()
+    await espera(400)
+    await adicionar.click()
+    await espera(300)
+    ok(/Entra sem receber guia nem aviso/.test(await p.getByRole('dialog').innerText()), 'a gaveta diz que o contato novo não recebe nada até alguém escolher')
+    await p.getByRole('dialog').getByRole('button', { name: 'Adicionar contato' }).click()
+    await espera(500)
+    ok((await adicionar.count()) === 0, 'adicionado, a oferta sai')
+    await p.goto(base + '#/painel/cliente/c1')
+    await espera(1200)
+    if (!(await contatos())) await p.getByRole('tab', { name: /Contatos|Cadastro/ }).first().click().catch(() => {})
+    await espera(400)
+    ok(await contatos(), 'a pessoa aparece nos contatos da ficha do cliente')
+  },
+
+  // Aviso automático só sai entre 8h e 20h.
+  async fila({ p, ok, espera, shot, demo }) {
+    const historico = p.getByRole('region', { name: 'Conversa', exact: true })
+    await p.goto(base + '#/crm/numeros')
+    await espera(900)
+    await p.locator('[data-categoria-envio="guia_emitida"]').getByRole('radio', { name: 'Automático' }).click()
+    await espera(300)
+    await demo('Guia emitida: avisar o cliente')
+    ok((await p.locator('[data-na-fila]').count()) === 0 && /guia de DAS de 10\/2026 está pronta/.test(await historico.innerText()), 'às 10h o aviso sai na hora')
+    await demo('Guia emitida às 22h: avisar o cliente')
+    await espera(300)
+    const naFila = p.locator('[data-na-fila]')
+    ok((await naFila.count()) === 1 && /sai em 19\/11, às 8h/.test(await naFila.innerText()), 'às 22h fica na fila e diz o dia e a hora em que sai')
+    await shot('65-na-fila')
+    await p.reload()
+    await espera(1300)
+    ok((await naFila.count()) === 1, 'depois de recarregar, continua na fila')
+    await demo('Dão 8h: sai o que estava na fila')
+    ok((await naFila.count()) === 0, 'às 8h o aviso sai')
+    ok(/08:00/.test(await historico.innerText()) && !/22:00/.test(await historico.innerText()), 'a mensagem fica com a hora em que saiu')
   },
 
   // Pergunta frequente, e-mail sem remetente confirmado e mensagem editada no aparelho.

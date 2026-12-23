@@ -1555,3 +1555,31 @@ Formato de cada registro:
 - **Impacto no plano:** a lista das dez vai ao 04 (A.11).
 - **Arquivos compartilhados:** nenhum.
 - **Situação:** lista aprovada pela coordenação, fechada com a BE-E6.
+
+#### 2026-12-23 · WF-CRM · Base de perguntas frequentes (proposta da coordenação, para o dono ver)
+
+- **Decisão:** na linha "Pergunta frequente", "Base de perguntas (N)" abre a lista de perguntas e respostas do escritório. Cria-se numa gaveta e corrige-se no lugar. Toda pergunta nasce em rascunho; só Gestor ou Administrador aprova, e a tela guarda quem e quando. Mudar a pergunta ou a resposta volta a rascunho. O cliente recebe o texto aprovado, sem alteração. Um aviso fixo diz que ali não entra data, valor nem situação de cliente; pergunta que pede isso não pode ser aprovada. "Automático" só habilita com ao menos uma pergunta aprovada e volta ao cartão quando a última sai. Um cartão à espera cuja resposta voltou a rascunho não pode ser aprovado.
+- **Por quê:** o plano (04, A.15) diz que o texto é fixo, escrito e aprovado pelo escritório, e não havia onde escrever nem aprovar. Sem a tela, a categoria não funciona.
+- **Telas e ações:** CRM › Números › Respostas do integrante e Configurações › Integrantes. `memoria.propor` (escrever) e `memoria.aprovar` (aprovar), no setor Gestão e Atendimento.
+- **Além do pedido:** "Tirar da base", com Desfazer, e "Começar com 3 exemplos" na base vazia, que entram em rascunho.
+- **Impacto no plano:** a tela entra no 04 (A.15).
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (duas linhas).
+- **Situação:** proposta da coordenação; espera o dono. Diferença a acertar no servidor: com a base vazia, a BE-E6 responde com exemplos da Heild no cartão; aqui, uma pessoa responde.
+
+#### 2026-12-23 · WF-CRM · Quem escreveu não é contato do cliente
+
+- **Decisão:** quando o e-mail é verdadeiro, mas de alguém que não é contato do cliente, o aviso é outro: "Este endereço não é de um contato do cliente; confira quem é antes de mandar documento ou mudar cadastro." As travas são as mesmas do remetente não confirmado. A pessoa confirma com "Conferi: esta pessoa fala pelo cliente". Depois, a conversa oferece adicionar como contato do cliente: passo à parte, opcional, e o contato entra sem receber nada até alguém escolher os assuntos na ficha. Cada confirmação vale para um remetente e um motivo.
+- **Por quê:** o servidor distingue os dois casos (`remetente_motivo`), e falar em alguém "se passando pelo cliente" seria errado aqui.
+- **Telas e ações:** Conversas. `conversa.confirmar_remetente` e, para o contato, `cliente.atualizar`.
+- **Impacto no plano:** nenhum além do já registrado.
+- **Arquivos compartilhados:** `dados/crm.ts` (campos opcionais), `ambiente/lab-s05.tsx` (demonstração).
+- **Situação:** texto aprovado pela coordenação.
+
+#### 2026-12-23 · WF-CRM · Aviso automático só entre 8h e 20h
+
+- **Decisão:** o aviso que sai sozinho fora desse período fica na conversa como "na fila: sai às 8h", com o dia quando não é hoje, pelo relógio da demonstração. Resposta a quem perguntou e envio aprovado por uma pessoa saem a qualquer hora.
+- **Por quê:** é a regra do servidor, e a tela mostrava a mensagem como enviada.
+- **Telas e ações:** Conversas; em Números › Horário, mudar o dia ou a hora de "Testar" solta a fila.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `dados/crm.ts` (campo opcional), `ambiente/lab-s05.tsx` (demonstração).
+- **Situação:** pedido da coordenação. O servidor também deixa sair fora do período o aviso a quem escreveu na última hora; a tela ainda não representa essa exceção.
