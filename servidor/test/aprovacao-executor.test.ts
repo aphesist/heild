@@ -43,6 +43,8 @@ describe('aprovar executa o comando guardado', () => {
     const c = await cartao(id)
     expect(c.argumentos_hash).toMatch(/^[0-9a-f]{64}$/)
     expect(c.argumentos).toMatchObject({ rotulo: 'mensagens.criar', comando: { tipo: 'operacao', operacao: 'mensagens.criar' } })
+    // É o que a tela oferece para corrigir: só o que o catálogo declara.
+    expect(c.extras.edicao).toEqual({ editaveis: ['corpo'] })
   })
 
   it('aprovar manda a mensagem como o integrante, uma vez só; o segundo clique recebe a mesma resposta', async () => {

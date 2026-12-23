@@ -21,7 +21,7 @@ As sete revisões de segurança independentes do PR #65 estão respondidas achad
 | Prazo da manifestação | Data-limite e dias restantes em cada NF-e, lista por quem vence primeiro, pendência a 30 dias e urgência a 10 | `src/prazo.ts` |
 | Ferramentas | 31 novas na API: `conector.*`, `credencial.*`, `nota.*`, `notas.*`, `captura.saude`, `perfil_captura.obter`, `cadastro.consultar_cnpj`, `consumo.por_cliente`, `rotina.reprocessar` | `servidor/contratos` |
 
-Migração: `20261222180000_e4a_cofre_conectores_notas.sql` (16 tabelas, RLS forçada, um papel de escrita para cada processo: API, worker, cofre de uso e cofre de depósito). **Ela foi reescrita neste PR:** quem aplicou uma versão anterior num banco de teste precisa recriar o banco (`npm run preparar -w @heild/servidor`), porque a migração já marcada como aplicada não roda de novo.
+Migração: `20261223120000_e4a_cofre_conectores_notas.sql` (16 tabelas, RLS forçada, um papel de escrita para cada processo: API, worker, cofre de uso e cofre de depósito). **Ela foi reescrita neste PR:** quem aplicou uma versão anterior num banco de teste precisa recriar o banco (`npm run preparar -w @heild/servidor`), porque a migração já marcada como aplicada não roda de novo.
 
 ## Como rodar
 
@@ -297,7 +297,7 @@ O `backend` em `b4ad4c5` (com o #58) entrou num commit de merge só dele, `1c03d
 | `desistirDaExecucaoParada` | Operação do motor, em `pacotes/processos/src/desistir.ts` (abaixo) |
 | Extensões | `extensaoConectoresAbertos` no worker e na publicação. `fonte_aberta` ligada no worker e na API: a consulta de CNPJ passa pela base aberta do #59 antes da fonte paga |
 | `regras-leitura.ts` | As 16 tabelas em `TABELAS_DO_SERVIDOR`: só saem por ferramenta |
-| Migração | `20261222180000`, depois das que já entraram. Dois ajustes no Timesheet (E7A), abaixo |
+| Migração | `20261223120000`, depois das que já entraram. Dois ajustes no Timesheet (E7A), abaixo |
 | Testes | Cartão aprovado só pela marca de decisão. Cofre, conectores e notas num banco de nome sorteado, criado e apagado pela rodada (`pacotes/processos/scripts/banco-de-teste.ts`) |
 
 **Avisos e cartões.** O aviso ao cliente já saía com `destinatario_tipo: 'pessoa'` e o `cliente_id`. Estes pacotes não criam cartão: todo cartão deles nasce no motor, com setor e cliente.

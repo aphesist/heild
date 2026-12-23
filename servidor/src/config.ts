@@ -19,8 +19,8 @@ const hostDaqui = (h: string) => h.split(',').every((x) => DESTA_MAQUINA.include
 const bancoFora = (e: Ambiente) => [e.HEILD_PG_URL_API, e.HEILD_PG_URL_ADMIN].some((u) => u !== undefined && !hostDaqui((u ? (URL.parse(u)?.hostname ?? '?') : '') || e.PGHOST || 'localhost'))
 /** A API atende fora desta máquina? Escuta vazia é a rede inteira. */
 const abertaARede = (e: Ambiente) => e.HEILD_API_HOST !== undefined && !DESTA_MAQUINA.includes(e.HEILD_API_HOST)
-/** Fora do ambiente local: API aberta à rede, banco em outra máquina, projeto Supabase ou `NODE_ENV=production`. */
-const foraDoLocal = (e: Ambiente) => abertaARede(e) || bancoFora(e) || !!e.HEILD_SUPABASE_URL || !!e.HEILD_SUPABASE_JWKS_URL || e.NODE_ENV === 'production'
+/** Fora do ambiente local: API aberta à rede, banco em outra máquina, projeto Supabase ou `NODE_ENV` de produção (`production`, `prod`). */
+const foraDoLocal = (e: Ambiente) => abertaARede(e) || bancoFora(e) || !!e.HEILD_SUPABASE_URL || !!e.HEILD_SUPABASE_JWKS_URL || /^prod/i.test(e.NODE_ENV ?? '')
 
 const SEM_PROXY = 'nenhum'
 

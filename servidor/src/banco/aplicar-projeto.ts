@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import postgres from 'postgres'
 import { senhasDosLogins, sqlDoLogin, type Processo } from './logins.ts'
-import { opcoesConexao } from './conexao.ts'
+import { opcoesConexao, TROCAR_MARCA } from './conexao.ts'
 
 /**
  * Aplica o esquema no projeto Supabase NOVO do backend (sa-east-1; P4 do backend). NÃO é
@@ -18,6 +18,8 @@ import { opcoesConexao } from './conexao.ts'
  *  - recusa banco que já tem o esquema do app sem o registro desta ferramenta
  *    (`heild_interno.migracao`): é a marca de um projeto migrado de outro jeito, como o do wireframe;
  *  - sem `--aplicar`, só lista as migrações que faltam;
+ *  - `--demonstracao`, junto com `--aplicar`, marca o banco como de demonstração: só assim ele se
+ *    restaura e se semeia. Banco com dado de verdade nunca leva essa opção;
  *  - não aplica `servidor/sql/00_supabase_local.sql` (papéis e esquema `auth` já existem no Supabase).
  *
  * Sem acesso ao Postgres (o container só sai por HTTPS), `--http` aplica pela API de gestão do
@@ -63,11 +65,14 @@ export function consultaHttp(ref: string): Consulta {
   return c
 }
 
+/** O banco passa a aceitar `restaurar_demonstracao()`. Só o dono grava esta linha, e sem ela a função recusa. */
+const MARCAR_DEMONSTRACAO = 'insert into heild_interno.ambiente (demonstracao) values (true) on conflict (unico) do update set demonstracao = true'
+
 /** Texto como literal SQL (só para valores nossos: nomes de migração, a senha gerada). */
 const literal = (v: string) => `'${v.replace(/'/g, "''")}'`
 
 /** Pela API de gestão: as mesmas travas e os mesmos passos de `aplicarProjeto`, sem conexão Postgres. */
-export async function aplicarProjetoHttp(o: { ref: string; confirmar: string | undefined; senhaApi: string | undefined; aplicar: boolean; dizer?: (m: string) => void; consulta?: Consulta }) {
+export async function aplicarProjetoHttp(o: { ref: string; confirmar: string | undefined; senhaApi: string | undefined; aplicar: boolean; demonstracao?: boolean; dizer?: (m: string) => void; consulta?: Consulta }) {
   const dizer = o.dizer ?? console.log
   if (o.confirmar !== o.ref) throw new Error(`HEILD_CONFIRMAR_PROJETO precisa ser ${o.ref}. Confira que é o projeto NOVO do backend, em sa-east-1.`)
   if (o.aplicar && (!o.senhaApi || o.senhaApi.length < 24)) throw new Error('HEILD_PG_SENHA_API: a senha do login app_api, com 24 caracteres ou mais.')
@@ -97,12 +102,14 @@ export async function aplicarProjetoHttp(o: { ref: string; confirmar: string | u
     await q(`begin;\n${texto}\n;insert into heild_interno.migracao (nome) values (${literal(a)});\ncommit;`)
     dizer(`  aplicada ${a}`)
   }
+  await q(TROCAR_MARCA)
   for (const [processo, senha] of Object.entries({ api: o.senhaApi!, ...outras })) await q(sqlDoLogin(processo as Processo, senha, { trocar_senha: true }))
+  if (o.demonstracao) await q(MARCAR_DEMONSTRACAO)
   dizer('Pronto. Falta: gancho de token (heild_interno.gancho_token) e Data API desligada.')
   return { ref: o.ref, faltam }
 }
 
-export async function aplicarProjeto(o: { url: string; confirmar: string | undefined; senhaApi: string | undefined; aplicar: boolean; dizer?: (m: string) => void }) {
+export async function aplicarProjeto(o: { url: string; confirmar: string | undefined; senhaApi: string | undefined; aplicar: boolean; demonstracao?: boolean; dizer?: (m: string) => void }) {
   const dizer = o.dizer ?? console.log
   const ref = refDoProjeto(o.url)
   if (!ref) throw new Error('A URL não é de um projeto Supabase (db.<ref>.supabase.co ou postgres.<ref> no pooler).')
@@ -130,8 +137,10 @@ export async function aplicarProjeto(o: { url: string; confirmar: string | undef
         await tx`insert into heild_interno.migracao (nome) values (${a})`
       })
     }
+    await sql.unsafe(TROCAR_MARCA)
     // Os logins: sem BYPASSRLS, sem privilégio em tabela; cada um só assume o papel dele.
     for (const [processo, senha] of Object.entries({ api: o.senhaApi!, ...outras })) await sql.unsafe(sqlDoLogin(processo as Processo, senha, { trocar_senha: true }))
+    if (o.demonstracao) await sql.unsafe(MARCAR_DEMONSTRACAO)
     dizer('Pronto. Falta no painel: gancho de token (heild_interno.gancho_token) e Data API desligada.')
     return { ref, faltam }
   } finally {
@@ -141,7 +150,7 @@ export async function aplicarProjeto(o: { url: string; confirmar: string | undef
 
 if (import.meta.url === `file://${process.argv[1]}` && process.argv.includes('--http')) {
   const ref = process.env.HEILD_CONFIRMAR_PROJETO ?? ''
-  aplicarProjetoHttp({ ref, confirmar: ref, senhaApi: process.env.HEILD_PG_SENHA_API, aplicar: process.argv.includes('--aplicar') }).catch((e) => {
+  aplicarProjetoHttp({ ref, confirmar: ref, senhaApi: process.env.HEILD_PG_SENHA_API, aplicar: process.argv.includes('--aplicar'), demonstracao: process.argv.includes('--demonstracao') }).catch((e) => {
     console.error(e instanceof Error ? e.message : e)
     process.exit(1)
   })
@@ -151,7 +160,7 @@ if (import.meta.url === `file://${process.argv[1]}` && process.argv.includes('--
     console.error('Defina HEILD_PG_URL_ADMIN com a conexão do projeto novo (painel › Connect).')
     process.exit(1)
   }
-  aplicarProjeto({ url, confirmar: process.env.HEILD_CONFIRMAR_PROJETO, senhaApi: process.env.HEILD_PG_SENHA_API, aplicar: process.argv.includes('--aplicar') }).catch((e) => {
+  aplicarProjeto({ url, confirmar: process.env.HEILD_CONFIRMAR_PROJETO, senhaApi: process.env.HEILD_PG_SENHA_API, aplicar: process.argv.includes('--aplicar'), demonstracao: process.argv.includes('--demonstracao') }).catch((e) => {
     console.error(e instanceof Error ? e.message : e)
     process.exit(1)
   })

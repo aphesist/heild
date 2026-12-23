@@ -1,10 +1,10 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { usuariosCfg, type UsuarioCfg } from '@/dados/configuracoes'
 import { banco } from '@/nucleo/banco'
 import type { Papel } from '@/nucleo/modelo/entidades'
 import { permissoesDoPerfil, rotuloSetorCurto, type Contexto, type Perfil, type Permissoes } from '@/nucleo/permissoes'
 import { perfilDeConta } from '@/nucleo/mapeadores'
-import { definirContexto } from '@/nucleo/repositorios'
+import { contextoAtual, definirContexto } from '@/nucleo/repositorios'
 import { useTabela } from '@/nucleo/react'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useContas } from './loja'
@@ -134,10 +134,17 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
       definirVerComo: setVerComo,
     }
   }, [id, contas, escritorio, assinatura, verComo])
-  // Os repositórios conferem a permissão de quem está na tela.
-  const ctx: Contexto | null = contextoExterno ?? (valor.perfil ? { ator: { tipo: 'pessoa', perfil: valor.perfil }, origem: 'tela' } : null)
+  // Os repositórios conferem a permissão de quem está na tela: vale já nesta renderização, para os filhos.
+  const ctx = useMemo<Contexto | null>(() => contextoExterno ?? (valor.perfil ? { ator: { tipo: 'pessoa', perfil: valor.perfil }, origem: 'tela' } : null), [contextoExterno, valor.perfil])
   definirContexto(ctx)
-  useEffect(() => () => definirContexto(null), [])
+  // E de novo ao montar: o React pode desmontar e montar o efeito sem renderizar (StrictMode), e a limpeza
+  // deixaria a tela agindo como sistema. A limpeza só tira o que é deste provedor, não o do que o substituiu.
+  useLayoutEffect(() => {
+    definirContexto(ctx)
+    return () => {
+      if (ctx && contextoAtual() === ctx) definirContexto(null)
+    }
+  }, [ctx])
   return (
     <Ctx.Provider value={valor}>
       {children}

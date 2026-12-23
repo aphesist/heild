@@ -1,6 +1,7 @@
 import {
   autorizar,
   canonizar,
+  catalogo,
   codigoDaNegacao,
   codigoDaRegra,
   comBanco,
@@ -13,6 +14,7 @@ import {
   ErroPermissao,
   ErroRegra,
   ferramentaDoCatalogo,
+  ferramentaTipada,
   nomeDoAtor,
   podeLerLinha,
   novoIdPadrao,
@@ -125,8 +127,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
         dados: resumirRetorno(retorno),
         linhas: comoAContaVe(p, aplicado.linhas),
         removidas: aplicado.removidas,
-        eventos: aplicado.eventos,
-        evento_id: aplicado.eventos.at(-1) ?? null,
+        ...eventosQueLe(p, aplicado),
         versao: aplicado.versao,
         cartoes: [],
       }
@@ -262,6 +263,13 @@ export const comoAContaVe = (p: Pick<Pedido, 'sessao'>, linhas: Aplicado['linhas
   )
 }
 
+/** O id do evento só volta a quem pode ler o evento: à pessoa do cliente, a trilha não vai. */
+export function eventosQueLe(p: Pick<Pedido, 'sessao'>, a: Aplicado): { eventos: string[]; evento_id: string | null } {
+  const lidos = new Set(((a.linhas.evento ?? []) as (Registro & Record<string, unknown>)[]).filter((l) => podeLerLinha({ ctx: p.sessao.ctx }, 'evento', l)).map((l) => l.id))
+  const eventos = a.eventos.filter((id) => lidos.has(id))
+  return { eventos, evento_id: eventos.at(-1) ?? null }
+}
+
 /**
  * O histórico segue a conversa transferida (`conversa_anterior_id`): só liga a anterior quem já a lê.
  * Sem isto, criar uma conversa no próprio setor abriria a de outro.
@@ -275,22 +283,78 @@ async function conferirConversaAnterior(tx: Tx, bs: BancoServidor, p: Pedido) {
   }
 }
 
-type MensagemDoIntegrante = Registro & { sessao_chave?: string; extras?: Record<string, unknown> | null }
+type MensagemDoIntegrante = Registro & { sessao_chave?: string; autor_tipo?: string; extras?: Record<string, unknown> | null }
 /**
  * A mensagem fica na conversa em que nasceu. A conversa com o Assistente é de quem a escreve: o dono vem da
  * sessão e não muda, e só ele a lê e a altera. (Fora da demonstração, nenhuma porta escreve nesta tabela.)
  */
-function conferirMensagem(antes: Registro | undefined, linha: Registro, ctx: Contexto) {
+async function conferirMensagem(tx: Tx, antes: Registro | undefined, linha: Registro, ctx: Contexto) {
   const l = linha as MensagemDoIntegrante
   const era = antes as MensagemDoIntegrante | undefined
   if (era) {
-    if (era.sessao_chave?.startsWith('assistente:') && !podeLerLinha({ ctx }, 'mensagem_integrante', era as never)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'mensagem_integrante', mensagem: `Não encontrei a mensagem ${linha.id}.` })
+    const integrantes = new Map((await tx`select id, setor from integrante`).map((i) => [String(i.id), String(i.setor)]))
+    // Na demonstração, o motor simulado termina de escrever a fala do integrante na sessão de quem estiver na tela.
+    const doMotorSimulado = config.demonstracao && era.sessao_chave?.startsWith('time:') && era.autor_tipo === 'integrante'
+    if (!doMotorSimulado && !podeLerLinha({ ctx, integrantes }, 'mensagem_integrante', era as never)) throw new ErroApi('NAO_ENCONTRADO', { campo: 'mensagem_integrante', mensagem: `Não encontrei a mensagem ${linha.id}.` })
     if (era.sessao_chave !== l.sessao_chave) throw new ErroApi('IMUTAVEL', { campo: 'mensagem_integrante.sessao_chave', mensagem: 'A mensagem não muda de conversa.' })
   }
   if (!l.sessao_chave?.startsWith('assistente:')) return
   const dono = era?.extras?.dono_id
   const quem = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
   l.extras = { ...l.extras, dono_id: dono ?? quem }
+}
+
+/** Quem não vê o honorário copia a versão do perfil sem ele: a nova fica com o da anterior, em vez de perdê-lo. */
+async function manterHonorario(tx: Tx, linha: Registro, ctx: Contexto) {
+  const v = linha as Registro & { cliente_id: string; honorario?: unknown }
+  if (v.honorario != null) return
+  const [era] = await tx`select * from versao_perfil where cliente_id = ${v.cliente_id} and id <> ${v.id} and honorario is not null order by vigente_de desc, criado_em desc limit 1`
+  if (!era) return
+  const l = paraJson(era) as Registro & Record<string, unknown>
+  if (projetarLinha({ ctx }, 'versao_perfil', l).honorario == null) v.honorario = l.honorario
+}
+
+type ConversaInterna = Registro & { tipo?: string; criada_por?: string | null }
+const quemE = (ctx: Contexto) => (ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null)
+
+/** Quem criou a conversa interna é quem está na sessão, e não muda: é o que deixa chamar os primeiros participantes. */
+function conferirConversaInterna(antes: Registro | undefined, linha: Registro, ctx: Contexto) {
+  if (ctx.ator.tipo === 'sistema') return
+  const [era, l] = [antes as ConversaInterna | undefined, linha as ConversaInterna]
+  if (era ? (era.criada_por ?? null) !== (l.criada_por ?? null) || era.tipo !== l.tipo : !!l.criada_por && l.criada_por !== quemE(ctx)) throw new ErroApi('IMUTAVEL', { campo: 'conversa_interna.criada_por', mensagem: 'Quem criou a conversa e o tipo dela não mudam.' })
+}
+
+/**
+ * Quem põe alguém numa conversa interna privada é quem a criou ou já está nela, e a pessoal é só dos dois.
+ * O canal é de todos: entrar nele não abre nada. Sair, cada um sai; quem está na conversa tira outro.
+ */
+async function conferirParticipacao(tx: Tx, bs: BancoServidor, antes: Registro | undefined, linha: Registro, ctx: Contexto) {
+  if (ctx.ator.tipo === 'sistema') return
+  type P = Registro & { conversa_interna_id: string; usuario_id: string; saiu_em?: string | null }
+  const [era, p] = [antes as P | undefined, linha as P]
+  const recusar = (mensagem: string): never => {
+    throw new ErroApi('NEGADO', { campo: 'participacao', mensagem })
+  }
+  if (era && (era.conversa_interna_id !== p.conversa_interna_id || era.usuario_id !== p.usuario_id)) throw new ErroApi('IMUTAVEL', { campo: 'participacao', mensagem: 'A participação não muda de conversa nem de pessoa.' })
+  const nova = bs.escritas.find((e) => e.tabela === 'conversa_interna' && e.id === p.conversa_interna_id && !bs.antes('conversa_interna', e.id))?.linha as ConversaInterna | undefined
+  const [c] = nova ? [nova] : ((await tx`select id, tipo, criada_por from conversa_interna where id = ${p.conversa_interna_id}`) as unknown as ConversaInterna[])
+  if (!c) return recusar('Essa conversa não existe.')
+  if (c.tipo === 'canal_geral' || c.tipo === 'canal_setor') return
+  const eu = quemE(ctx)
+  const outras = (await tx`select id, usuario_id, saiu_em from participacao where conversa_interna_id = ${c.id}`) as unknown as P[]
+  const naConversa = outras.some((o) => o.usuario_id === eu && !o.saiu_em)
+  if (era && p.saiu_em && p.usuario_id === eu) return
+  // Na pessoal, quem saiu pode voltar: ela continua sendo dos mesmos dois.
+  if (c.tipo === 'pessoal' && era && p.usuario_id === eu) return
+  if (!eu || (c.criada_por !== eu && !naConversa)) recusar('Só quem participa da conversa chama outra pessoa para ela.')
+  if (c.tipo === 'pessoal' && new Set([...outras.map((o) => o.usuario_id), ...bs.escritas.filter((e) => e.tabela === 'participacao' && (e.linha as P | null)?.conversa_interna_id === c.id).map((e) => (e.linha as P).usuario_id)]).size > 2) recusar('A conversa pessoal é só das duas pessoas: para chamar mais gente, crie um grupo.')
+}
+
+/** O estado de tela é do escritório, menos a cópia da conversa com o Assistente (só do dono). O app do cliente só mexe no que é dele (`s10:`). */
+function conferirTela(linha: Registro, ctx: Contexto) {
+  if (ctx.ator.tipo === 'sistema') return
+  const pode = ctx.ator.tipo === 'pessoa_cliente' ? linha.id.startsWith('s10:') : podeLerLinha({ ctx }, 'registro_tela', linha as never)
+  if (!pode) throw new ErroApi('NEGADO', { campo: 'registro_tela', mensagem: 'Este estado de tela não é seu.' })
 }
 
 type Escrita = { tabela: NomeTabela; id: string; linha: Registro | null }
@@ -320,7 +384,11 @@ async function conferirEscritas(tx: Tx, bs: BancoServidor, p: Pedido, finais: Es
       if (linha) protegerCartao(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>, { ctx, decide: decisaoDe(p), interno: cartaoInterno, daAcao: p.aprovacaoId ?? null })
       else if (antes) throw new ErroApi('IMUTAVEL', { campo: `cartao_aprovacao.${id}`, mensagem: 'O cartão de aprovação não se apaga.' })
     }
-    if (tabela === 'mensagem_integrante' && linha) conferirMensagem(antes, linha, ctx)
+    if (tabela === 'mensagem_integrante' && linha) await conferirMensagem(tx, antes, linha, ctx)
+    if (tabela === 'versao_perfil' && linha && !antes) await manterHonorario(tx, linha, ctx)
+    if (tabela === 'participacao' && linha) await conferirParticipacao(tx, bs, antes, linha, ctx)
+    if (tabela === 'conversa_interna' && linha) conferirConversaInterna(antes, linha, ctx)
+    if (tabela === 'registro_tela') conferirTela(antes ?? linha!, ctx)
   }
 }
 
@@ -353,7 +421,8 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
       if (!antes) continue
       const apagadas = await tx`delete from ${tx(tabela)} where escritorio_id = ${esc} and id = ${id} and versao_linha = ${(antes as unknown as { versao_linha: number }).versao_linha} returning id`
       if (!apagadas.length) throw new ErroApi('VERSAO_DESATUALIZADA', { campo: `${tabela}.${id}`, detalhes: { tabela, id } })
-      await tx`insert into remocao (escritorio_id, tabela, id) values (${esc}, ${tabela}, ${id})`
+      const [saida] = await tx`insert into remocao (escritorio_id, tabela, id, cliente_id) values (${esc}, ${tabela}, ${id}, ${(antes as { cliente_id?: string | null }).cliente_id ?? null}) returning versao_linha`
+      r.versao = Math.max(r.versao ?? 0, Number(saida!.versao_linha))
       ;(r.removidas[tabela] ??= []).push(id)
       continue
     }
@@ -403,6 +472,10 @@ function versoesLidas(bs: BancoServidor, registro?: { tabela: string; id?: strin
   }
   return r
 }
+
+/** O que quem aprova pode corrigir: o que a ferramenta tipada pedida declara no catálogo ou, sem ela, a do cartão. */
+export const editaveisDoPedido = (rotulo: string, entrada: unknown, ferramenta: string): string[] =>
+  catalogo.find((x) => x.nome === (entrada && ferramentaTipada(rotulo) ? rotulo : ferramenta))?.editaveis ?? []
 
 /** Proposta que não veio de um integrante (MCP aberto): o que muda no cartão. */
 export interface CartaoDeFora {
@@ -473,7 +546,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
               ...(alcada ? { alcada } : {}),
               ...(e instanceof ErroAlcada ? { executa_como: 'decisor' } : {}),
             },
-            resumo_humano: resumo, pedido_por_tipo: ator.tipo === 'pessoa' ? 'usuario' : ator.tipo === 'sistema' ? 'sistema' : 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, ...(deFora ? { extras: deFora.extras } : {}), usuario_dono_id: dono, pode_aprovar, status: 'pendente', expira_em: expira },
+            resumo_humano: resumo, pedido_por_tipo: ator.tipo === 'pessoa' ? 'usuario' : ator.tipo === 'sistema' ? 'sistema' : 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, extras: { ...deFora?.extras, edicao: { editaveis: editaveisDoPedido(p.rotulo, p.confiavel ? p.entradaOriginal : null, e.ferramenta) } }, usuario_dono_id: dono, pode_aprovar, status: 'pendente', expira_em: expira },
           { ctx: p.sessao.ctx, semAutorizar: true, texto: deFora ? resumo : `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
         ),
       )
@@ -488,7 +561,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   // O evento do cartão registra que a ferramenta ficou aguardando aprovação.
   for (const esc2 of bs.escritas) if (esc2.tabela === 'evento' && esc2.linha) Object.assign(esc2.linha, { resultado: 'aguardando_aprovacao', ferramenta: e.ferramenta })
   const aplicado = await aplicar(tx, bs, p, true)
-  const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: comoAContaVe(p, aplicado.linhas), eventos: aplicado.eventos, evento_id: aplicado.eventos.at(-1) ?? null }
+  const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: comoAContaVe(p, aplicado.linhas), ...eventosQueLe(p, aplicado) }
   if (p.chave) await tx`update idempotencia set status_http = 202, resposta = ${tx.json(corpo as never)} where escritorio_id = ${esc} and chave = ${p.chave}`
   return { status: 202, corpo }
 }

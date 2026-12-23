@@ -199,6 +199,43 @@ describe('cartão de aprovação', () => {
     // O comando e o hash trocados juntos: tudo confere, e mesmo assim não é o que foi pedido.
     await expect(mudar(COM_ACAO, { argumentos: { valor: 999 }, argumentos_hash: 'hash-novo-certo' })).rejects.toThrow(/guarda uma ação/)
     for (const m of [{ resumo_humano: 'Outra coisa' }, { opcoes: [1] }, { expira_em: '2027-01-01T00:00:00Z' }, { pode_aprovar: ['u7'] }, { arquivado_em: '2026-12-01T00:00:00Z' }]) await expect(mudar(COM_ACAO, m), JSON.stringify(m)).rejects.toThrow(/guarda uma ação/)
+    // A prévia é o que a pessoa lê, e não está na assinatura: também não muda enquanto pendente, nem com a marca.
+    for (const marca of ['', 'decisao'])
+      await expect(
+        banco().begin(async (tx) => {
+          await tx`select set_config('heild.cartao', ${marca}, true)`
+          await tx`update cartao_aprovacao set extras = '{"previa":"outra"}' where escritorio_id = ${ESC} and id = ${COM_ACAO}`
+        }),
+        `extras com a marca "${marca}"`,
+      ).rejects.toThrow(/prévia/)
+    // Só o aviso de conexão revogada entra na prévia, e sem levar mais nada junto.
+    const previa = { argumentos_tela: [{ rotulo: 'Cliente', valor: 'Padaria' }], mcp_aberto: { conexao_id: 'cx' } }
+    const aviso = { rotulo: 'Atenção', valor: 'Conexão revogada em 23/12/2026; peça de novo ao assistente depois de reconectar. Só dá para recusar.' }
+    const revogada = { conexao_id: 'cx', conexao_revogada_em: '2026-12-23T12:00:00.123456+00:00' }
+    const com = (linha: object, em: unknown = revogada.conexao_revogada_em) => ({ argumentos_tela: [linha, ...previa.argumentos_tela], mcp_aberto: { conexao_id: 'cx', conexao_revogada_em: em } })
+    const comPrevia = async (nova: object) =>
+      banco().begin(async (tx) => {
+        await tx`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras) values (${ESC}, 'ca-teste-previa', 'cliente.criar', '{}', 'h', 'x', 'usuario', 'u1', ${['u1']}, 'pendente', ${tx.json(previa)})`
+        await tx`update cartao_aprovacao set extras = ${tx.json(nova as never)} where escritorio_id = ${ESC} and id = 'ca-teste-previa'`
+        throw new Error('passou')
+      })
+    await expect(comPrevia({ argumentos_tela: [aviso, ...previa.argumentos_tela], mcp_aberto: revogada })).rejects.toThrow('passou')
+    for (const nova of [
+      { argumentos_tela: [aviso, { rotulo: 'Cliente', valor: 'Outro' }], mcp_aberto: revogada },
+      { argumentos_tela: [aviso], mcp_aberto: revogada },
+      { argumentos_tela: [{ rotulo: 'Cliente', valor: 'Outro' }, ...previa.argumentos_tela], mcp_aberto: revogada },
+      { argumentos_tela: [aviso, ...previa.argumentos_tela], mcp_aberto: { ...revogada, conexao_id: 'outra' } },
+      { argumentos_tela: [aviso, ...previa.argumentos_tela], mcp_aberto: previa.mcp_aberto },
+      com({ ...aviso, valor: 'Conexão revogada em 23/12/2026 e já religada: pode aprovar com segurança.' }),
+      com({ ...aviso, valor: `${aviso.valor} Ou aprove.` }),
+      com({ ...aviso, valor: aviso.valor.replace('23/12', '22/12') }),
+      com({ ...aviso, campo: 'valor', editavel: true }),
+      com(aviso, { em: 'x' }),
+      com(aviso, null),
+      { ...com(aviso), outra: 1 },
+    ])
+      await expect(comPrevia(nova), JSON.stringify(nova)).rejects.toThrow(/prévia/)
+    await expect(comPrevia(com(aviso, 'ontem'))).rejects.not.toThrow('passou')
     // Nem marcada como decisão o pedido muda enquanto está pendente.
     await expect(
       banco().begin(async (tx) => {

@@ -3,7 +3,7 @@ import path from 'node:path'
 import postgres from 'postgres'
 import { config } from '../config.ts'
 import { sqlDoLogin } from './logins.ts'
-import { opcoesConexao } from './conexao.ts'
+import { opcoesConexao, TROCAR_MARCA } from './conexao.ts'
 
 /**
  * Aplica o esquema no Postgres local: primeiro o que o Supabase já traz (papéis e
@@ -53,11 +53,15 @@ export async function migrar(urlAdmin = config.pgAdmin, opcoes: { silencioso?: b
       aplicadas.push(arquivo)
       dizer(`aplicada ${arquivo}`)
     }
+    // Migração de módulo pode trazer a marca crua da restauração (20261223090000_sync_restauracao.sql).
+    await sql.unsafe(TROCAR_MARCA)
     // Um login para cada processo; cada um só assume o papel dele (e só o papel grava).
     for (const [processo, url] of [['api', config.pgApi], ['worker', config.pgWorker], ['cofre', config.pgCofre], ['deposito', config.pgDeposito]] as const) {
       const u = new URL(url)
       await sql.unsafe(sqlDoLogin(processo, decodeURIComponent(u.password), { usuario: decodeURIComponent(u.username), trocar_senha: false }))
     }
+    // Só o banco marcado como demonstração se restaura (20261223090000_sync_restauracao.sql).
+    await sql`insert into heild_interno.ambiente (demonstracao) values (${config.demonstracao}) on conflict (unico) do update set demonstracao = excluded.demonstracao`
     if (!aplicadas.length) dizer('Esquema em dia.')
   } finally {
     await sql.end()
