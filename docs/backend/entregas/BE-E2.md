@@ -302,7 +302,6 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
 | O tipo deduzido do nome cede ao lido no conteúdo, menos holerite e folha | O acesso a esses dois é mais restrito; a leitura nunca o afrouxa |
 | A migração fica em `app/supabase/migrations` e a regra de folha em `app/src/nucleo/permissoes` | A primeira é a pasta que `migrar.ts` lê. A segunda foi pedida pela coordenação, para a regra ser uma só. O resto do que mudou em `app/` está na seção 10 |
 | E-mail entregue ao menos uma vez | Se o worker cair entre o envio e a anotação, o mesmo convite pode chegar duas vezes, com o mesmo link |
-| O evento da extensão sai com origem `api_externa`, e `extensao` vai no resumo com o `dispositivo_id` | `evento.origem` tem lista fechada no banco (Fundações), sem `extensao` |
 
 **Árvore de gravação (aceita pela coordenação como padrão):** `Heild/Recebidos/<CNPJ - Nome>/<AAAA-MM>/` e `Heild/Entregáveis/…`. Cada escritório pode trocar os dois nomes por raiz, em `armazenamento.configurar` (`pasta_recebidos`, `pasta_entregas`).
 
@@ -312,16 +311,10 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
 
 ## 6. Encaixe com as outras trilhas
 
-- **BE-E7A (token da extensão).** A porta está em `servidor/src/dispositivo.ts` e só atende `documento.preparar_envio` e `documento.registrar`. Quem entrar por último no `backend` liga, no começo de `registrarRotasDoTimesheet`:
-
-  ```ts
-  ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx, d.usuario_id)).captura_downloads })
-  ```
-
-  Sem essa linha, o token de dispositivo é recusado. A junção dos dois branches foi testada com o token de verdade; quem ligar a porta transforma esse teste em teste do repositório. A captura só vale com o escritório ligado e o termo aceito, exige cliente, SHA-256 e portal ativo, e só o dispositivo que pediu a URL registra o envio.
+- **BE-E7A (token da extensão).** Ligado: `registrarRotasDoTimesheet` chama `ligarDispositivos`, e o token de dispositivo vale em `documento.preparar_envio` e `documento.registrar`, e só nelas (`servidor/src/dispositivo.ts`). A captura exige o escritório ligado, o termo aceito, a extensão sem pausa e na versão mínima (cabeçalho `X-Heild-Extensao-Versao`), cliente, SHA-256 e portal ativo. Só o dispositivo que pediu a URL registra o envio. O teste usa o token de verdade (`servidor/test/e2-extensao.test.ts`). Em produção, precisa de `HEILD_SEGREDO_EXTENSAO` (BE-E7A.md).
 - **EXT.** Formato: `documento.preparar_envio {cliente_id, nome_arquivo, tipo_conteudo, tamanho_bytes, sha256}` e `documento.registrar {envio_id, origem_portal, nome_arquivo?, competencia?, tipo?}`.
 - **BE-E4B (agente local).** O conector recebe `credencial_ref`, que no `agente_local` guarda o id do dispositivo. Decidido com a coordenação: `raiz_armazenamento` é a fonte das pastas, com o mesmo id de raiz no agente, e `armazenamento.raizes_definir` deixa de existir. O repasse ao dispositivo está ligado (`servidor/src/agente.ts`): `armazenamento.configurar` entrega, na mesma transação, todas as raízes ativas da conexão, e o agente para de indexar a pasta pausada.
-- **BE-SYNC (fundação).** Junção feita neste PR, sobre o `backend` `6898ab3`. Ficou um mecanismo de cada:
+- **BE-SYNC (fundação).** Junção feita neste PR, sobre o `backend` `6898ab3` (e depois sobre o `11899cf`, com o Timesheet). Ficou um mecanismo de cada:
   - **O que o cliente recebe:** a lista fechada da E2 passou para `CAMPOS_DO_CLIENTE` (`leitura.ts`), para todas as tabelas, com login próprio ou na demonstração. `INTERNOS` saiu, e campo novo nasce oculto. Da tarefa vão o tipo do pedido e os itens que faltam; do documento, a área; do lote, quem aprovou, sem o id do login. `assinatura`, `bpo_fornecedor`, `bpo_rotina`, `bpo_transacao` e `bpo_documento` não vão mais: a tela do cliente não usa nenhuma. Um teste exige que toda tabela que vai ao cliente tenha a lista.
   - **O que ele grava:** `conferirCliente` da fundação, com a lista de tabelas da E2, a visibilidade do documento ligado e a devolução do que a tela não recebeu, para regravar a linha cortada não apagar nada.
   - **Cartão:** `cartao.ts` da fundação. A trava da E2 saiu. `arquivos.pagamentoLoteAprovar` e `arquivos.pagamentoLoteRecusar` entraram em `DECIDEM`.
@@ -471,6 +464,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
 | `servidor/src/executor/aprovacao.ts` | O comando do cartão aprovado passa pela mesma porta e pelas mesmas travas de um pedido direto |
 | `servidor/test/preparar.ts`, `banco-por-arquivo.ts` (novo), `vitest.config.ts`, `tsconfig.json`, `package.json` | Um banco por rodada, com nome sorteado, e um por arquivo de teste; o pacote novo |
+| `servidor/src/timesheet.ts` | Uma linha: liga o token da extensão à captura de downloads |
 | `servidor/src/agente.ts` | Liga `armazenamento.configurar` ao repasse de pastas do agente |
 | `servidor/contratos/*` | Gerados por `npm run contratos` |
 | `package.json`, `package-lock.json`, `.gitignore`, `.github/workflows/backend.yml` | Scripts, dependência entre pacotes, pasta `.heild/`, Tesseract e Python no CI; a imagem do leitor construída e testada, e o `cfn-lint` |

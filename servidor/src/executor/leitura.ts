@@ -75,7 +75,7 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       }
 
       const cols = (await colunasDe(tx)).get(f.tabela)!
-      const filtros = f.filtros(entrada as never)
+      const filtros = f.filtros(entrada as never, ctx)
       for (const x of filtros) if (!cols.has(x.coluna)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Filtro em coluna inexistente: ${x.coluna}` })
       const ordem = f.ordem === 'seq' ? 'seq' : 'criado_em'
       const { cursor: cursorTexto, limite: limiteBruto, visao: _v, ...semPagina } = entrada

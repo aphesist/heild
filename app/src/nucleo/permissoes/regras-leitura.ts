@@ -193,6 +193,14 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   link_compartilhado: 'arquivos: link de fora (só o hash)',
   pacote_documentos: 'arquivos: pacote para baixar',
   email_enviado: 'e-mail: controle de envio',
+  // Timesheet (BE-E7A)
+  atividade_pulso: 'timesheet: sinais crus de presença; só a derivação lê',
+  derivacao_pendente: 'timesheet: fila da derivação',
+  extensao_codigo: 'extensão: código de vínculo (só o hash)',
+  extensao_dispositivo: 'extensão: navegadores vinculados (só o hash do token); lidos por extensao.* da própria pessoa',
+  extensao_token_morto: 'extensão: tokens trocados (só o hash)',
+  extensao_ciencia: 'extensão: ciência da captura de downloads',
+  extensao_busca: 'extensão: contagem das buscas de cliente (limite de uso)',
   // Fora do esquema `public`, que é o único que o executor enxerga: declaradas com o esquema na frente
   'heild_interno.migracao': 'controle das migrações aplicadas',
   // Fontes públicas (BE-E8): dado aberto, sem escritório; lido pelas ferramentas de `@heild/conectores-abertos`

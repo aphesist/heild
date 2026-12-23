@@ -33,6 +33,5 @@ export async function sessaoDaFerramenta(sql: Sql, req: FastifyRequest, nome: st
   if (s.ctx.ator.tipo !== 'pessoa' || s.claims.sub !== dispositivo.usuario_id || s.claims.escritorio_id !== dispositivo.escritorio_id) throw new ErroApi('SESSAO_INVALIDA')
   const c = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => porta!.captura(tx, dispositivo))
   if (!c.ligada || !c.ciencia_aceita_em) throw new ErroApi('NEGADO', { mensagem: c.ligada ? 'Aceite o termo da captura de downloads antes de guardar arquivos pela extensão.' : 'A captura de downloads está desligada no escritório.' })
-  // O banco não tem `extensao` entre as origens do evento: vai como API externa, com a extensão e o dispositivo no resumo.
-  return { ...s, ctx: { ...s.ctx, origem: 'api_externa', dispositivo_id: dispositivo.dispositivo_id } as Sessao['ctx'] }
+  return { ...s, ctx: { ...s.ctx, origem: 'extensao', dispositivo_id: dispositivo.dispositivo_id } as Sessao['ctx'] }
 }
