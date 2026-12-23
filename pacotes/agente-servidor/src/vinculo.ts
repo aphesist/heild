@@ -25,9 +25,10 @@ export async function vincular(portas: Portas, segredo: string, p: z.output<type
     // A condição no update é o que torna o código de uso único mesmo com dois pedidos juntos.
     const [usado] = await tx`update codigo_agente set usado_em = now(), atualizado_em = now() where id = ${c.id} and usado_em is null and revogado_em is null and expira_em > now() returning extras`
     if (!usado) throw invalido()
-    const nome = (usado.extras as { nome?: string } | null)?.nome ?? p.nome_dispositivo
-    const [d] = await tx`insert into dispositivo_agente (escritorio_id, nome, sistema, arquitetura, versao_agente, chave_publica, pareado_por)
-      values (${escritorio_id}, ${nome}, ${p.sistema}, ${p.arquitetura}, ${p.versao_agente}, ${p.chave_publica}, ${String(c.criado_por)}) returning id`
+    const extras = usado.extras as { nome?: string; canal_atualizacao?: string } | null
+    const nome = extras?.nome ?? p.nome_dispositivo
+    const [d] = await tx`insert into dispositivo_agente (escritorio_id, nome, sistema, arquitetura, versao_agente, chave_publica, pareado_por, canal_atualizacao)
+      values (${escritorio_id}, ${nome}, ${p.sistema}, ${p.arquitetura}, ${p.versao_agente}, ${p.chave_publica}, ${String(c.criado_por)}, ${extras?.canal_atualizacao ?? 'estavel'}) returning id`
     await tx`update codigo_agente set dispositivo_id = ${d.id} where id = ${c.id}`
     await portas.evento(tx, escritorio_id, { nome: 'agente.vinculado', texto: `O agente do servidor "${nome}" (${p.sistema === 'windows' ? 'Windows' : 'Linux'}) foi vinculado ao escritório`, ref: String(d.id) })
     return { dispositivo_id: String(d.id), escritorio_id, nome, protocolo: VERSAO_PROTOCOLO, hora: new Date().toISOString() }

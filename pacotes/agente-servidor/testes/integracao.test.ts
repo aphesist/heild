@@ -14,6 +14,7 @@ import { portasDoAgente } from '../../../servidor/src/agente.ts'
 import { fecharConexoes, sqlApi } from '../../../servidor/src/banco/pg.ts'
 import { enfileirarComando, aguardarResultado } from '../src/comandos.ts'
 import { Agente, compilar, criarArquivo, dormir, esperarAte, Objetos, Rede, sha256 } from './apoio/ambiente.ts'
+import { pastas, REPASSE } from './apoio/repasse.ts'
 
 const ESC = 'esc-andrade'
 const QUANTOS = Number(process.env.HEILD_E4B_ARQUIVOS ?? 5000)
@@ -96,6 +97,8 @@ async function obter(rel: string, destino = `obter-${randomBytes(6).toString('he
   const ms = Date.now() - inicio
   return { r, ms, bytes: objetos.dados.get(`/${destino}`)! }
 }
+/** O que o gancho de `armazenamento.configurar` fará. */
+const compartilhar = (caminhos: string[], gravaveis?: string[]) => ferramenta(app, admin, REPASSE, { dispositivo_id: dispositivo, raizes: pastas(caminhos, gravaveis) })
 const erro = async (p: Promise<unknown>) => {
   const e = await p.then(
     () => null,
@@ -155,14 +158,20 @@ describe('agente local de ponta a ponta', () => {
     expect(Number(guardado.n)).toBe(0)
     expect(gerado.corpo.linhas.codigo_agente).toBeUndefined()
 
-    const v = await agente.vincular(rede.url, codigo)
+    // Sem declarar na própria máquina o que pode ser compartilhado, não há vínculo (e o código
+    // continua valendo).
+    const semPastas = await agente.vincular(rede.url, codigo)
+    expect(semPastas.status).not.toBe(0)
+    expect(semPastas.saida).toContain('--pasta-permitida')
+
+    const v = await agente.vincular(rede.url, codigo, [raiz])
     expect(v.saida).toContain('Vinculado como "Servidor da sala"')
     const [d] = await banco()`select id, nome, sistema, chave_publica from dispositivo_agente where escritorio_id = ${ESC}`
     dispositivo = d.id
     expect(d.sistema).toBe('linux')
     // A privada ficou na máquina, só para o dono do arquivo.
     const outro = new Agente(agente.programa, path.join(base, 'outra-maquina'), agente.log)
-    const reuso = await outro.vincular(rede.url, codigo)
+    const reuso = await outro.vincular(rede.url, codigo, [raiz])
     expect(reuso.status).not.toBe(0)
     expect(reuso.saida).toContain('CODIGO_INVALIDO')
   })
@@ -172,7 +181,7 @@ describe('agente local de ponta a ponta', () => {
     agente.iniciar()
     await online()
     const inicio = Date.now()
-    const r = await ferramenta(app, admin, 'armazenamento.raizes_definir', { dispositivo_id: dispositivo, raizes: [{ caminho: raiz }] })
+    const r = await compartilhar([raiz])
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
     raizId = (await saude()).raizes[0].id
 
@@ -206,7 +215,10 @@ describe('agente local de ponta a ponta', () => {
 
   it('o conector lista o índice inteiro em páginas', async () => {
     const conexao = await conexaoDoDispositivo(portasDoAgente(sqlApi()), ESC, dispositivo)
-    expect(conexao!.raizes).toEqual([{ id: raizId, localizacao: raiz, gravaveis: ['Heild/Recebidos'] }])
+    expect(conexao!.raizes).toEqual([{ id: raizId, localizacao: raiz, gravaveis: ['Heild/Recebidos', 'Heild/Entregáveis'] }])
+    // O agente é o de `credencial_ref`; o id da conexão é de quem a criou.
+    expect((await abrirConector({ ...conexao!, conexao_id: 'cn-qualquer' }).saude(sinal())).disponivel).toBe(true)
+    expect(() => abrirConector({ ...conexao!, credencial_ref: null })).toThrow(ErroConector)
     conector = abrirConector(conexao!)
     expect((await conector.saude(sinal())).disponivel).toBe(true)
     const itens: ItemOrigem[] = []
@@ -311,19 +323,22 @@ describe('agente local de ponta a ponta', () => {
   })
 
   it('nada fora das pastas autorizadas', async () => {
-    for (const caminho of ['/', `${raiz}/../fora-do-compartilhamento`, 'relativa/pasta']) {
-      const r = await ferramenta(app, admin, 'armazenamento.raizes_definir', { dispositivo_id: dispositivo, raizes: [{ caminho }] })
-      expect(r.status, caminho).toBe(400)
-    }
-    const g = await ferramenta(app, admin, 'armazenamento.raizes_definir', { dispositivo_id: dispositivo, raizes: [{ caminho: raiz, pastas_de_gravacao: ['../fora'] }] })
-    expect(g.status).toBe(400)
+    for (const caminho of ['/', `${raiz}/../fora-do-compartilhamento`, 'relativa/pasta']) expect((await compartilhar([caminho])).status, caminho).toBe(400)
+    expect((await compartilhar([raiz], ['../fora'])).status).toBe(400)
 
-    // Uma pasta do sistema que passe pela tela é recusada pelo próprio agente.
+    // O que o servidor mandar não amplia a lista da máquina: pasta do sistema e pasta que não
+    // foi declarada aqui são recusadas pelo próprio agente.
     const antes = await vivos()
-    expect((await ferramenta(app, admin, 'armazenamento.raizes_definir', { dispositivo_id: dispositivo, raizes: [{ caminho: raiz }, { caminho: '/etc' }] })).status).toBe(200)
-    const recusada = await esperarAte(async () => (await saude()).saude?.pastas.find((p: { ok: boolean }) => !p.ok), 30_000, 'recusa de /etc na saúde')
-    expect(recusada.motivo).toContain('pasta do sistema')
-    await ferramenta(app, admin, 'armazenamento.raizes_definir', { dispositivo_id: dispositivo, raizes: [{ caminho: raiz }] })
+    expect((await compartilhar([raiz, '/etc', fora])).status).toBe(200)
+    const recusadas = await esperarAte(async () => {
+      const x = (await saude()).saude?.pastas.filter((p: { ok: boolean }) => !p.ok)
+      return x?.length === 2 && x
+    }, 30_000, 'recusas na saúde')
+    expect(recusadas.map((p: { motivo: string }) => p.motivo).join(' | ')).toMatch(/pasta do sistema/)
+    expect(recusadas.map((p: { motivo: string }) => p.motivo).join(' | ')).toMatch(/permitidas/)
+    const [vazado] = await banco()`select count(*)::int as n from agente_arquivo where dispositivo_id = ${dispositivo} and caminho = 'segredo.txt'`
+    expect(vazado.n).toBe(0)
+    await compartilhar([raiz])
     expect((await saude()).raizes[0].id).toBe(raizId)
     expect(await vivos()).toBe(antes)
 
@@ -350,6 +365,7 @@ describe('agente local de ponta a ponta', () => {
       return conector.gravar({ raiz_id: raizId, caminho, origem: objetos.assinada('GET', chave), tamanho: Buffer.byteLength(texto), sha256: soma, tipo_conteudo: 'application/pdf' }, sinal())
     }
     const destino = 'Heild/Recebidos/Clínica Vitória/guia DAS março.pdf'
+    expect((await gravar('Heild/Entregáveis/relatório.pdf', 'entrega')).situacao).toBe('criado')
     const primeiro = await gravar(destino, 'guia 1')
     expect(primeiro).toMatchObject({ situacao: 'criado', item: { caminho: destino, tamanho: 6 } })
     expect(await gravar(destino, 'guia 1')).toMatchObject({ situacao: 'ja_existia', item: { id_externo: primeiro.item.id_externo } })
@@ -376,9 +392,9 @@ describe('agente local de ponta a ponta', () => {
     expect(c.corpo.dados).toMatchObject({ ok: true, fora_da_cadeia: 0 })
     // Uma linha por arquivo que de fato nasceu no disco, com o nome que ficou.
     const trilha = (await banco()`select texto from evento where escritorio_id = ${ESC} and nome = 'agente.arquivo.gravado' order by seq`).map((e) => e.texto as string)
-    expect(trilha).toHaveLength(3)
-    expect(trilha[1]).toBe('O agente gravou "guia DAS março (2).pdf" em "Heild/Recebidos/Clínica Vitória" no servidor do escritório')
-    expect(trilha[2]).toContain('"tardio.pdf"')
+    expect(trilha).toHaveLength(4)
+    expect(trilha[2]).toBe('O agente gravou "guia DAS março (2).pdf" em "Heild/Recebidos/Clínica Vitória" no servidor do escritório')
+    expect(trilha[3]).toContain('"tardio.pdf"')
   })
 
   it('atualiza só o que foi assinado, e volta atrás se a versão nova não sobe', async () => {

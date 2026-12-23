@@ -88,7 +88,8 @@ type Raiz struct {
 type Politica struct {
 	// PastaDeDados do agente (chave privada e índice): nunca, nem contendo nem contida.
 	PastaDeDados string
-	// Permitidas, quando preenchida, limita às pastas dentro dela.
+	// Permitidas são as pastas declaradas nesta máquina, já com o caminho real (`Declarar`).
+	// Só o que estiver dentro delas é aceito; vazia, nada é. O servidor não mexe nesta lista.
 	Permitidas []string
 }
 
@@ -127,10 +128,41 @@ func real(p string) string {
 	return p
 }
 
+func recusa(m string) (string, error) { return "", fmt.Errorf("%w: %s", ErrRecusada, m) }
+
+// Declarar confere uma pasta que o dono da máquina quer permitir e devolve o caminho real dela,
+// que é o que se guarda: trocar depois um trecho por um link não leva a permissão junto.
+func Declarar(caminho, pastaDeDados string) (string, error) {
+	resolvido, err := (Politica{PastaDeDados: pastaDeDados}).conferirLugar(caminho)
+	if err != nil {
+		return "", err
+	}
+	if info, err := os.Stat(resolvido); err != nil || !info.IsDir() {
+		return recusa("a pasta não existe neste computador")
+	}
+	return resolvido, nil
+}
+
 // Conferir recusa a pasta que não pode ser compartilhada. O caminho é resolvido antes: um link
-// que aponta para /etc não passa.
+// que aponta para /etc ou para fora das permitidas não passa.
 func (pol Politica) Conferir(caminho string) (string, error) {
-	recusa := func(m string) (string, error) { return "", fmt.Errorf("%w: %s", ErrRecusada, m) }
+	resolvido, err := pol.conferirLugar(caminho)
+	if err != nil {
+		return "", err
+	}
+	if len(pol.Permitidas) == 0 {
+		return recusa("nenhuma pasta foi declarada como permitida neste computador")
+	}
+	for _, p := range pol.Permitidas {
+		if dentro(resolvido, p) {
+			return resolvido, nil
+		}
+	}
+	return recusa("não está entre as pastas permitidas neste computador")
+}
+
+// conferirLugar aplica o que vale para qualquer pasta, declarada ou não.
+func (pol Politica) conferirLugar(caminho string) (string, error) {
 	if !filepath.IsAbs(caminho) {
 		return recusa("o caminho não é completo")
 	}
@@ -151,15 +183,6 @@ func (pol Politica) Conferir(caminho string) (string, error) {
 	}
 	if pol.PastaDeDados != "" && (dentro(resolvido, real(pol.PastaDeDados)) || dentro(real(pol.PastaDeDados), resolvido)) {
 		return recusa("contém os dados do próprio agente")
-	}
-	if len(pol.Permitidas) > 0 {
-		ok := false
-		for _, p := range pol.Permitidas {
-			ok = ok || dentro(resolvido, real(p))
-		}
-		if !ok {
-			return recusa("não está entre as pastas permitidas na configuração deste computador")
-		}
 	}
 	return resolvido, nil
 }

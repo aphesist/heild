@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "5155b3fab24429f9",
+  "catalogo_hash": "319729f349fef0a5",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -13,6 +13,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 80
+          },
+          "canal_atualizacao": {
+            "type": "string",
+            "enum": [
+              "estavel",
+              "piloto"
+            ]
           }
         },
         "additionalProperties": false
@@ -253,79 +260,6 @@
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [
         "CURSOR_INVALIDO"
-      ],
-      "x-heild-origem": "catalogo"
-    },
-    {
-      "name": "armazenamento_raizes_definir",
-      "nome": "armazenamento.raizes_definir",
-      "description": "Define as pastas do servidor do escritório que a Heild indexa e onde pode gravar.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "dispositivo_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 120,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
-          },
-          "raizes": {
-            "maxItems": 20,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "caminho": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 1000
-                },
-                "pastas_de_gravacao": {
-                  "maxItems": 5,
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
-                  }
-                }
-              },
-              "required": [
-                "caminho"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "canal_atualizacao": {
-            "type": "string",
-            "enum": [
-              "estavel",
-              "piloto"
-            ]
-          }
-        },
-        "required": [
-          "dispositivo_id",
-          "raizes"
-        ],
-        "additionalProperties": false
-      },
-      "annotations": {
-        "readOnlyHint": false,
-        "idempotentHint": true,
-        "destructiveHint": false,
-        "openWorldHint": false
-      },
-      "x-heild-nivel": "executar",
-      "x-heild-setor": "geral",
-      "x-heild-modulo": "plataforma",
-      "x-heild-aprovacao": "nunca",
-      "x-heild-idempotencia": "por_chave",
-      "x-heild-versao": 1,
-      "x-heild-exposta-mcp": false,
-      "x-heild-erros": [
-        "NAO_ENCONTRADO"
       ],
       "x-heild-origem": "catalogo"
     },

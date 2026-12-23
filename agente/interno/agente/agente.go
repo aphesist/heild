@@ -130,15 +130,20 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 	var cfg config.Config
 	for avisou := false; ; {
 		c, err := config.Ler(op.Dados)
-		if err == nil {
+		if err == nil && len(c.PastasPermitidas) > 0 {
 			cfg = c
 			break
 		}
-		if !errors.Is(err, config.ErrSemVinculo) {
+		if err != nil && !errors.Is(err, config.ErrSemVinculo) {
 			return err
 		}
+		// Espera em vez de sair: sair faria o serviço reiniciar sem parar.
 		if !avisou {
-			op.Log.Info("aguardando o vínculo (agente-heild vincular)")
+			if err != nil {
+				op.Log.Info("aguardando o vínculo (agente-heild vincular)")
+			} else {
+				op.Log.Error("o agente não sobe sem as pastas permitidas: preencha pastas_permitidas no config.json ou vincule de novo com --pasta-permitida")
+			}
 			avisou = true
 		}
 		if !esperar(ctx, 3*time.Second) {

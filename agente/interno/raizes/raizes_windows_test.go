@@ -29,7 +29,11 @@ func TestJuncaoNaoSaiDaPasta(t *testing.T) {
 		t.Fatal(err)
 	}
 	juncao(t, filepath.Join(pasta, "atalho"), fora)
-	r, err := Abrir("r1", pasta, Politica{})
+	declarada, err := Declarar(pasta, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Abrir("r1", pasta, Politica{Permitidas: []string{declarada}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,13 +53,17 @@ func TestJuncaoNaoSaiDaPasta(t *testing.T) {
 	}
 	juncao(t, filepath.Join(permitida, "escapa"), fora)
 	juncao(t, filepath.Join(permitida, "sistema"), os.Getenv("ProgramData"))
-	pol := Politica{Permitidas: []string{permitida}}
+	real, err := Declarar(permitida, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pol := Politica{Permitidas: []string{real}}
 	for _, p := range []string{filepath.Join(permitida, "escapa"), filepath.Join(permitida, "sistema")} {
 		if _, err := pol.Conferir(p); !errors.Is(err, ErrRecusada) {
 			t.Errorf("%s devia ser recusada: %v", p, err)
 		}
 	}
-	if _, err := (Politica{}).Conferir(filepath.Join(permitida, "sistema")); !errors.Is(err, ErrRecusada) {
+	if _, err := Declarar(filepath.Join(permitida, "sistema"), ""); !errors.Is(err, ErrRecusada) {
 		t.Errorf("junção para pasta do sistema: %v", err)
 	}
 }

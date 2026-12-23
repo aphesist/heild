@@ -31,7 +31,11 @@ func novoBanco(t *testing.T) *banco {
 	t.Helper()
 	b := &banco{t: t, pasta: t.TempDir(), dados: t.TempDir()}
 	b.abrir()
-	r, err := raizes.Abrir("r1", b.pasta, raizes.Politica{PastaDeDados: b.dados})
+	declarada, err := raizes.Declarar(b.pasta, b.dados)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := raizes.Abrir("r1", b.pasta, raizes.Politica{PastaDeDados: b.dados, Permitidas: []string{declarada}})
 	if err != nil {
 		t.Fatal(err)
 	}

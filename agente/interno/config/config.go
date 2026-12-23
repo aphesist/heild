@@ -19,8 +19,8 @@ type Config struct {
 	Nome          string `json:"nome"`
 	// Proxy HTTP(S) explícito; vazio usa o do sistema.
 	Proxy string `json:"proxy,omitempty"`
-	// PastasPermitidas é um limite LOCAL: preenchido, só o que estiver dentro delas é aceito,
-	// mesmo que a tela peça outra pasta.
+	// PastasPermitidas é o limite LOCAL e obrigatório, com os caminhos reais: só o que estiver
+	// dentro delas é aceito, mesmo que a tela peça outra pasta. Sem a lista o agente não sobe.
 	PastasPermitidas []string `json:"pastas_permitidas,omitempty"`
 	// Limites em MiB por segundo (0 = o padrão).
 	DiscoMiBs float64 `json:"disco_mib_s,omitempty"`

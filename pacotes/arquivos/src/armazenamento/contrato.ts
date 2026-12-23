@@ -92,7 +92,10 @@ export const PaginaItensEsquema = z.object({
   itens: z.array(ItemOrigemEsquema).max(LIMITES_CONECTOR.itens_por_pagina),
   /** Nulo na última página. */
   proximo: z.string().max(4000).nullable(),
-  /** Só na última página: de onde `mudancas` continua. Vale para o estado do INÍCIO da listagem. */
+  /**
+   * Só na última página: de onde `mudancas` continua. Vale para o estado do INÍCIO da listagem.
+   * Nulo na última página: a origem não avisa mudança, e cada varredura é uma listagem inteira.
+   */
   cursor_mudancas: z.string().max(4000).nullable(),
 })
 export type PaginaItens = z.infer<typeof PaginaItensEsquema>
@@ -223,11 +226,13 @@ export interface RaizConexao {
   gravaveis: string[]
 }
 
-/** A conexão de um escritório com a origem. Credencial não vem aqui: o conector a pega no cofre. */
+/** A conexão de um escritório com a origem. O segredo não vem aqui: só a referência, e o conector o pega no cofre. */
 export interface ConexaoArmazenamento {
   escritorio_id: string
   conexao_id: string
   tipo: TipoConector
+  /** A referência guardada na conexão: a credencial no cofre ou, no `agente_local`, o id do dispositivo. */
+  credencial_ref?: string | null
   raizes: RaizConexao[]
 }
 

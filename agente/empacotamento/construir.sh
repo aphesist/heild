@@ -71,7 +71,7 @@ CONTROLE
 #!/bin/sh
 set -e
 /usr/lib/heild-agente/agente-heild instalar
-echo "Falta vincular: sudo /usr/local/lib/heild-agente/agente-heild vincular --servidor URL --codigo CÓDIGO"
+echo "Falta vincular: sudo /usr/local/lib/heild-agente/agente-heild vincular --servidor URL --codigo CÓDIGO --pasta-permitida PASTA"
 POS
       cat > "$raiz/DEBIAN/prerm" <<'PRE'
 #!/bin/sh

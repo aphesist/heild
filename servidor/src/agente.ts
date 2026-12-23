@@ -12,7 +12,7 @@ import { operacoes } from './executor/operacoes.ts'
 import { consumir } from './limites.ts'
 
 /**
- * O agente local dentro da API (docs/backend/entregas/BE-E4B.md). Na carga do módulo, as quatro
+ * O agente local dentro da API (docs/backend/entregas/BE-E4B.md). Na carga do módulo, as três
  * ferramentas entram no catálogo tipado e as operações no executor; `ligarAgente` liga as rotas
  * do agente e o conector `agente_local`.
  */

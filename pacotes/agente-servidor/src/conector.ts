@@ -23,8 +23,8 @@ import type { Portas, Tx } from './portas.ts'
 import type { Raiz, ResultadoComando } from './protocolo.ts'
 
 /**
- * O agente local como conector de armazenamento (contrato da BE-E2). `conexao_id` é o id do
- * dispositivo. `listar` e `mudancas` leem o índice que o agente mandou (não acordam o servidor
+ * O agente local como conector de armazenamento (contrato da BE-E2). O dispositivo é o que
+ * está em `credencial_ref`; o `conexao_id` é da conexão e não interessa aqui. `listar` e `mudancas` leem o índice que o agente mandou (não acordam o servidor
  * do escritório); `obter` e `gravar` viram comando no canal, e os bytes vão direto do agente
  * para a URL pré-assinada, sem passar pela API.
  */
@@ -89,27 +89,32 @@ export const raizesDaConexao = (raizes: Raiz[]): RaizConexao[] => raizes.map((r)
 
 export async function conexaoDoDispositivo(portas: Portas, escritorioId: string, dispositivoId: string): Promise<ConexaoArmazenamento | null> {
   const [d] = await portas.noEscritorio({ sub: 'sistema', escritorio_id: escritorioId }, (tx) => tx`select raizes from dispositivo_agente where id = ${dispositivoId} and revogado_em is null`)
-  return d ? { escritorio_id: escritorioId, conexao_id: dispositivoId, tipo: 'agente_local', raizes: raizesDaConexao(d.raizes as Raiz[]) } : null
+  return d ? { escritorio_id: escritorioId, conexao_id: dispositivoId, credencial_ref: dispositivoId, tipo: 'agente_local', raizes: raizesDaConexao(d.raizes as Raiz[]) } : null
 }
 
 export class ConectorAgenteLocal implements ConectorArmazenamento {
   readonly tipo = 'agente_local' as const
 
+  private readonly dispositivoId: string
+
   constructor(
     private readonly portas: Portas,
     readonly conexao: ConexaoArmazenamento,
-  ) {}
+  ) {
+    if (!conexao.credencial_ref) throw new ErroConector('CREDENCIAL_RECUSADA', 'Essa conexão não diz qual é o servidor do escritório: vincule o agente e escolha-o.')
+    this.dispositivoId = conexao.credencial_ref
+  }
 
   private banco<T>(fazer: (tx: Tx) => Promise<T>) {
     return this.portas.noEscritorio({ sub: 'sistema', escritorio_id: this.conexao.escritorio_id }, fazer)
   }
 
   private get alvo() {
-    return { escritorio_id: this.conexao.escritorio_id, dispositivo_id: this.conexao.conexao_id }
+    return { escritorio_id: this.conexao.escritorio_id, dispositivo_id: this.dispositivoId }
   }
 
   private async dispositivo(tx: Tx) {
-    const [d] = await tx`select raizes, revogado_em, ultimo_contato_em from dispositivo_agente where id = ${this.conexao.conexao_id}`
+    const [d] = await tx`select raizes, revogado_em, ultimo_contato_em from dispositivo_agente where id = ${this.dispositivoId}`
     if (!d) throw new ErroConector('CREDENCIAL_RECUSADA', 'O servidor do escritório não está vinculado.')
     return d as unknown as { raizes: Raiz[]; revogado_em: string | null; ultimo_contato_em: string | null }
   }
@@ -133,11 +138,11 @@ export class ConectorAgenteLocal implements ConectorArmazenamento {
       let cursor = p.cursor ? lerCursorDeLista(p.cursor) : null
       if (!cursor) {
         // De onde `mudancas` continua: o estado do INÍCIO da listagem.
-        const [m] = await tx`select coalesce(max(versao), 0) as v from agente_arquivo where dispositivo_id = ${this.conexao.conexao_id}`
+        const [m] = await tx`select coalesce(max(versao), 0) as v from agente_arquivo where dispositivo_id = ${this.dispositivoId}`
         cursor = { a: '', m: Number(m.v) }
       }
       // Ordem pelo id, que não muda quando o arquivo é movido: nada é pulado no meio.
-      const linhas = await tx`select * from agente_arquivo where dispositivo_id = ${this.conexao.conexao_id} and raiz_id = ${p.raiz_id} and removido_em is null and id > ${cursor.a}
+      const linhas = await tx`select * from agente_arquivo where dispositivo_id = ${this.dispositivoId} and raiz_id = ${p.raiz_id} and removido_em is null and id > ${cursor.a}
         order by id limit ${p.limite + 1}`
       const pagina = linhas.slice(0, p.limite)
       const mais = linhas.length > p.limite
@@ -153,7 +158,7 @@ export class ConectorAgenteLocal implements ConectorArmazenamento {
     const desde = p.cursor === null ? 0 : /^\d{1,15}$/.test(p.cursor) ? Number(p.cursor) : -1
     if (desde < 0) throw new ErroConector('CURSOR_VENCIDO', 'O cursor das mudanças não vale: recomece pela listagem.')
     const linhas = await this.banco(
-      (tx) => tx`select * from agente_arquivo where dispositivo_id = ${this.conexao.conexao_id} and raiz_id = ${p.raiz_id} and versao > ${desde} order by versao limit ${p.limite + 1}`,
+      (tx) => tx`select * from agente_arquivo where dispositivo_id = ${this.dispositivoId} and raiz_id = ${p.raiz_id} and versao > ${desde} order by versao limit ${p.limite + 1}`,
     )
     const pagina = linhas.slice(0, p.limite)
     return {
@@ -178,7 +183,7 @@ export class ConectorAgenteLocal implements ConectorArmazenamento {
   async obter(p: PedidoObter, c: ChamadaConector): Promise<RespostaObter> {
     const linha = await this.banco(async (tx) => {
       await this.raiz(tx, p.raiz_id)
-      const [l] = await tx`select chave, tamanho_bytes from agente_arquivo where id = ${p.id_externo} and dispositivo_id = ${this.conexao.conexao_id} and raiz_id = ${p.raiz_id} and removido_em is null`
+      const [l] = await tx`select chave, tamanho_bytes from agente_arquivo where id = ${p.id_externo} and dispositivo_id = ${this.dispositivoId} and raiz_id = ${p.raiz_id} and removido_em is null`
       return l
     })
     if (!linha) throw new ErroConector('ARQUIVO_NAO_ENCONTRADO', 'O arquivo não está mais nessa pasta.')
@@ -197,8 +202,8 @@ export class ConectorAgenteLocal implements ConectorArmazenamento {
     // O arquivo entra no índice já (o `id_externo` é desta linha); a varredura do agente confirma depois.
     const linha = await this.banco(async (tx) => {
       await travarIndice(tx, this.conexao.escritorio_id)
-      await gravarArquivos(tx, this.conexao.escritorio_id, this.conexao.conexao_id, p.raiz_id, [{ chave: d.chave!, caminho: d.chave!, tamanho: p.tamanho, modificado_em: d.modificado_em!, sha256: p.sha256 }], null)
-      const [l] = await tx`select * from agente_arquivo where dispositivo_id = ${this.conexao.conexao_id} and raiz_id = ${p.raiz_id} and md5(chave) = md5(${d.chave!}) and chave = ${d.chave!}`
+      await gravarArquivos(tx, this.conexao.escritorio_id, this.dispositivoId, p.raiz_id, [{ chave: d.chave!, caminho: d.chave!, tamanho: p.tamanho, modificado_em: d.modificado_em!, sha256: p.sha256 }], null)
+      const [l] = await tx`select * from agente_arquivo where dispositivo_id = ${this.dispositivoId} and raiz_id = ${p.raiz_id} and md5(chave) = md5(${d.chave!}) and chave = ${d.chave!}`
       return l
     })
     return { item: item(linha), situacao: d.situacao }

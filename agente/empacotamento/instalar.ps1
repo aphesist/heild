@@ -1,9 +1,9 @@
 # Instala e vincula o agente no Windows. PowerShell como Administrador, na pasta do pacote:
-#   .\instalar.ps1 -Servidor https://api.exemplo.com.br -Codigo XXXX-XXXX
+#   .\instalar.ps1 -Servidor https://api.exemplo.com.br -Codigo XXXX-XXXX -PastaPermitida D:\Contabilidade
 param(
   [Parameter(Mandatory = $true)][string]$Servidor,
   [Parameter(Mandatory = $true)][string]$Codigo,
-  [string[]]$PastaPermitida = @()
+  [Parameter(Mandatory = $true)][string[]]$PastaPermitida
 )
 $ErrorActionPreference = "Stop"
 $eu = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()

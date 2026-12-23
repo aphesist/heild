@@ -21,6 +21,20 @@ func escrever(t *testing.T, caminho, texto string) {
 	}
 }
 
+// so é a política de uma máquina que declarou estas pastas.
+func so(t *testing.T, pastas ...string) Politica {
+	t.Helper()
+	var p Politica
+	for _, d := range pastas {
+		real, err := Declarar(d, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Permitidas = append(p.Permitidas, real)
+	}
+	return p
+}
+
 func TestNaoSaiDaPasta(t *testing.T) {
 	base := t.TempDir()
 	pasta, fora := filepath.Join(base, "contab"), filepath.Join(base, "fora")
@@ -34,7 +48,7 @@ func TestNaoSaiDaPasta(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r, err := Abrir("r1", pasta, Politica{})
+	r, err := Abrir("r1", pasta, so(t, pasta))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,20 +90,38 @@ func TestPoliticaRecusaPastas(t *testing.T) {
 		t.Fatal(err)
 	}
 	pol := Politica{PastaDeDados: dados}
-	for _, p := range []string{"/", "/etc", "/etc/ssl", "/var", "/var/lib/x", "relativa", dados, base, atalho} {
+	// Sem pasta declarada na máquina, nada é aceito.
+	if _, err := pol.Conferir(permitida); !errors.Is(err, ErrRecusada) {
+		t.Errorf("sem lista: %v", err)
+	}
+	for _, p := range []string{"/", "/etc", "/etc/ssl", "/var", "/var/lib/x", "relativa", dados, base, atalho, filepath.Join(base, "nao-existe")} {
+		if _, err := Declarar(p, dados); !errors.Is(err, ErrRecusada) {
+			t.Errorf("declarar %s devia ser recusado: %v", p, err)
+		}
+	}
+	real, err := Declarar(permitida, dados)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Mesmo declaradas, as pastas do sistema e a do agente continuam fora.
+	pol.Permitidas = []string{real, "/etc", dados}
+	for _, p := range []string{"/etc", dados, filepath.Join(base, "outra"), base} {
 		if _, err := pol.Conferir(p); !errors.Is(err, ErrRecusada) {
 			t.Errorf("%s devia ser recusada: %v", p, err)
 		}
 	}
-	if _, err := pol.Conferir(permitida); err != nil {
-		t.Error(err)
-	}
-	pol.Permitidas = []string{permitida}
 	if _, err := pol.Conferir(filepath.Join(permitida, "clientes")); err != nil {
 		t.Error(err)
 	}
-	if _, err := pol.Conferir(filepath.Join(base, "outra")); !errors.Is(err, ErrRecusada) {
-		t.Errorf("fora das permitidas: %v", err)
+	// Trocar a pasta declarada por um link não leva a permissão junto.
+	if err := os.Rename(permitida, permitida+"-antes"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "outra"), permitida); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pol.Conferir(permitida); !errors.Is(err, ErrRecusada) {
+		t.Errorf("link no lugar da permitida: %v", err)
 	}
 }
 

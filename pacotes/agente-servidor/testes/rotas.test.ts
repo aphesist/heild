@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, entrar, ferramenta } from '../../../servidor/test/ajuda.ts'
 import { fecharConexoes } from '../../../servidor/src/banco/pg.ts'
+import { pastas, REPASSE } from './apoio/repasse.ts'
 
 // As rotas do agente sem o programa: o que alguém sem a chave, de outro escritório ou já
 // revogado consegue fazer. Tem de ser nada.
@@ -51,7 +52,7 @@ beforeAll(async () => {
   vizinho = await entrar(app, { escritorio_id: 'esc-horizonte', papel: 'administrador' })
   a = (await vincular('Máquina A')).maquina
   b = (await vincular('Máquina B')).maquina
-  const r = await ferramenta(app, admin, 'armazenamento.raizes_definir', { dispositivo_id: a.id, raizes: [{ caminho: '/srv/contabilidade' }] })
+  const r = await ferramenta(app, admin, REPASSE, { dispositivo_id: a.id, raizes: pastas(['/srv/contabilidade']) })
   expect(r.status, JSON.stringify(r.corpo)).toBe(200)
   const [d] = await banco()`select raizes from dispositivo_agente where id = ${a.id}`
   raiz = (d.raizes as { id: string }[])[0].id
@@ -117,12 +118,21 @@ describe('rotas do agente', () => {
     expect(s.corpo.dados.linhas).toEqual([])
     for (const [nome, entrada] of [
       ['agente.revogar', { dispositivo_id: a.id }],
-      ['armazenamento.raizes_definir', { dispositivo_id: a.id, raizes: [{ caminho: '/srv/outra' }] }],
+      [REPASSE, { dispositivo_id: a.id, raizes: pastas(['/srv/outra']) }],
     ] as const) {
       const r = await ferramenta(app, vizinho, nome, entrada)
       expect([r.status, r.corpo.codigo], nome).toEqual([422, 'NAO_ENCONTRADO'])
     }
     expect((await chamar(token(a), '/v1/agentes/comandos?espera=0')).status).toBe(200)
+  })
+
+  it('só o Administrador mexe nas pastas, e o canal de atualização vem do código', async () => {
+    const colaborador = await entrar(app, { escritorio_id: ESC, papel: 'colaborador' })
+    expect((await ferramenta(app, colaborador, REPASSE, { dispositivo_id: a.id, raizes: [] })).status).toBe(403)
+    const piloto = await ferramenta(app, admin, 'agente.gerar_codigo', { nome: 'Máquina piloto', canal_atualizacao: 'piloto' })
+    const v = await vincular('Máquina piloto', { codigo: piloto.corpo.dados.codigo as string })
+    const [d] = await banco()`select canal_atualizacao from dispositivo_agente where id = ${v.maquina.id}`
+    expect(d.canal_atualizacao).toBe('piloto')
   })
 
   it('revogado, nenhuma rota aceita mais', async () => {

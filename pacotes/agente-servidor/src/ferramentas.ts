@@ -13,6 +13,7 @@ import {
   type FerramentaTipada,
   type NomeTabela,
   type Registro,
+  type Transacao,
 } from '@heild/dominio'
 import { codigoDe, hashDoCodigo, VALIDADE_CODIGO_MS } from './codigo.ts'
 import { ONLINE_ATE_MS } from './comandos.ts'
@@ -25,7 +26,6 @@ import type { Raiz } from './protocolo.ts'
  */
 
 const PERMISSAO = 'armazenamento.configurar'
-const PASTA_PADRAO = 'Heild/Recebidos'
 const DISPOSITIVO = 'dispositivo_agente' as NomeTabela
 const CODIGO = 'codigo_agente' as NomeTabela
 
@@ -33,17 +33,18 @@ type Linha = Registro & Record<string, unknown>
 
 const Motivo = z.string().trim().min(3, 'Escreva o motivo (vai para o evento).').max(500)
 
-const EntradaCodigo = z.object({ nome: z.string().trim().min(1).max(80).optional() }).strict()
+const EntradaCodigo = z.object({ nome: z.string().trim().min(1).max(80).optional(), canal_atualizacao: z.enum(['estavel', 'piloto']).optional() }).strict()
 const EntradaRevogar = z.object({ dispositivo_id: IdEsquema, motivo: Motivo.optional() }).strict()
-const EntradaRaizes = z
+/** As pastas como a conexão de armazenamento as descreve (`RaizConexao` do contrato). */
+const Repasse = z
   .object({
     dispositivo_id: IdEsquema,
     raizes: z
-      .array(z.object({ caminho: z.string().min(1).max(1000), pastas_de_gravacao: z.array(z.string().min(1).max(300)).max(5).optional() }).strict())
+      .array(z.object({ id: z.string().min(1).max(60), localizacao: z.string().min(1).max(1000), gravaveis: z.array(z.string().min(1).max(300)).max(5) }).strict())
       .max(20),
-    canal_atualizacao: z.enum(['estavel', 'piloto']).optional(),
   })
   .strict()
+export type PastasDoRepasse = z.input<typeof Repasse>
 const EntradaSaude = z.object({ dispositivo_id: IdEsquema.optional(), visao: Visao, limite: z.number().int().min(1).max(100).optional(), cursor: z.string().max(400).optional() }).strict()
 
 /** A entrada chega também por `/v1/operacoes`: cada método confere a sua. */
@@ -112,20 +113,38 @@ function normalizarGravacao(pasta: string): string {
   return partes.join('/')
 }
 
-export function montarRaizes(pedidas: z.output<typeof EntradaRaizes>['raizes'], anteriores: Raiz[], sistema: string, novoId = () => `rz_${randomUUID()}`): Raiz[] {
+export function montarRaizes(pedidas: z.output<typeof Repasse>['raizes'], sistema: string): Raiz[] {
   const comparar = (c: string) => (sistema === 'windows' ? c.toLowerCase() : c)
   const sep = sistema === 'windows' ? '\\' : '/'
-  const raizes = pedidas.map((p) => {
-    const caminho = normalizarRaiz(p.caminho, sistema)
-    const antes = anteriores.find((a) => comparar(a.caminho) === comparar(caminho))
-    return { id: antes?.id ?? novoId(), caminho, pastas_de_gravacao: [...new Set((p.pastas_de_gravacao ?? antes?.pastas_de_gravacao ?? [PASTA_PADRAO]).map(normalizarGravacao))] }
-  })
+  const raizes = pedidas.map((p) => ({ id: p.id, caminho: normalizarRaiz(p.localizacao, sistema), pastas_de_gravacao: [...new Set(p.gravaveis.map(normalizarGravacao))] }))
   for (const [i, a] of raizes.entries())
     for (const [j, b] of raizes.entries()) {
-      if (i !== j && (comparar(b.caminho) === comparar(a.caminho) || comparar(b.caminho).startsWith(comparar(a.caminho) + sep)))
+      if (i !== j && (a.id === b.id || comparar(b.caminho) === comparar(a.caminho) || comparar(b.caminho).startsWith(comparar(a.caminho) + sep)))
         recusar(b.caminho, `está repetida ou dentro de ${a.caminho}`)
     }
   return raizes
+}
+
+/**
+ * Entrega ao agente TODAS as pastas ativas da conexão `agente_local` (a fonte é a
+ * `raiz_armazenamento`, com o mesmo id de raiz dos dois lados). É para o gancho de
+ * `armazenamento.configurar` chamar, dentro da transação dela: o que não vier sai do índice.
+ * Só o Administrador, como a própria configuração.
+ */
+export function repassarPastas(tx: Transacao, pedido: PastasDoRepasse) {
+  const e = conferir(Repasse, pedido)
+  const quem = exigirPessoaQueConfigura()
+  const d = dispositivoAtivo(e.dispositivo_id)
+  const raizes = montarRaizes(e.raizes, String(d.sistema))
+  if (JSON.stringify(raizes) === JSON.stringify(d.raizes)) return
+  tx.gravar(DISPOSITIVO, { ...d, raizes, raizes_versao: Number(d.raizes_versao) + 1 } as never)
+  registrarEvento(tx, quem.ctx, {
+    nome: 'agente.pastas_repassadas',
+    ferramenta: 'armazenamento.configurar',
+    texto: `${quem.nome} deixou ${raizes.length === 1 ? '1 pasta compartilhada' : `${raizes.length} pastas compartilhadas`} no servidor "${d.nome}"`,
+    argumentos_resumo: { pastas: raizes.map((r) => r.caminho) },
+    resultado_ref: d.id,
+  })
 }
 
 /* ---------- Operações ---------- */
@@ -151,7 +170,7 @@ export function operacoesDoAgente(segredo: () => string) {
           codigo_hash: hashDoCodigo(segredo(), codigoDe(segredo(), bancoAtual().escritorioId!, id)),
           expira_em,
           criado_por: quem.usuarioId,
-          extras: e.nome ? { nome: e.nome } : null,
+          extras: { ...(e.nome ? { nome: e.nome } : {}), ...(e.canal_atualizacao ? { canal_atualizacao: e.canal_atualizacao } : {}) },
         } as never)
         registrarEvento(tx, quem.ctx, { nome: 'agente.codigo_gerado', ferramenta: 'agente.gerar_codigo', texto: `${quem.nome} gerou um código para vincular o servidor do escritório` })
         return { id }
@@ -168,25 +187,6 @@ export function operacoesDoAgente(segredo: () => string) {
           nome: 'agente.revogado',
           ferramenta: 'agente.revogar',
           texto: `${quem.nome} revogou o agente do servidor "${d.nome}"${e.motivo ? `: ${e.motivo}` : ''}`,
-          resultado_ref: d.id,
-        })
-        return { id: d.id }
-      })
-    },
-
-    definirRaizes(argumentos: unknown) {
-      const e = conferir(EntradaRaizes, argumentos)
-      const quem = exigirPessoaQueConfigura()
-      const d = dispositivoAtivo(e.dispositivo_id)
-      const antes = (d.raizes ?? []) as Raiz[]
-      const raizes = montarRaizes(e.raizes, antes, String(d.sistema))
-      return bancoAtual().transacao((tx) => {
-        tx.gravar(DISPOSITIVO, { ...d, raizes, raizes_versao: Number(d.raizes_versao) + 1, canal_atualizacao: e.canal_atualizacao ?? d.canal_atualizacao } as never)
-        registrarEvento(tx, quem.ctx, {
-          nome: 'armazenamento.raizes_definidas',
-          ferramenta: 'armazenamento.raizes_definir',
-          texto: `${quem.nome} definiu ${raizes.length === 1 ? '1 pasta compartilhada' : `${raizes.length} pastas compartilhadas`} no servidor "${d.nome}"`,
-          argumentos_resumo: { pastas: raizes.map((r) => r.caminho) },
           resultado_ref: d.id,
         })
         return { id: d.id }
@@ -217,7 +217,6 @@ export const estaOnline = (d: Record<string, unknown>, agora = Date.now()) => !d
 export const ferramentasDoAgente: FerramentaTipada[] = [
   escrita('agente.gerar_codigo', 'gerarCodigo', 'Gera o código de uso único (1 hora) para instalar o agente no servidor do escritório.', EntradaCodigo, []),
   escrita('agente.revogar', 'revogar', 'Revoga o agente do servidor do escritório: o canal cai na hora e ele não entra mais.', EntradaRevogar, ['NAO_ENCONTRADO']),
-  escrita('armazenamento.raizes_definir', 'definirRaizes', 'Define as pastas do servidor do escritório que a Heild indexa e onde pode gravar.', EntradaRaizes, ['NAO_ENCONTRADO']),
   {
     tipo: 'leitura',
     nome: 'agente.saude',

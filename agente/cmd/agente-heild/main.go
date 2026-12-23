@@ -19,6 +19,7 @@ import (
 	"github.com/aphesist/heild/agente/interno/config"
 	"github.com/aphesist/heild/agente/interno/identidade"
 	"github.com/aphesist/heild/agente/interno/protocolo"
+	"github.com/aphesist/heild/agente/interno/raizes"
 	"github.com/aphesist/heild/agente/interno/registro"
 	"github.com/aphesist/heild/agente/interno/servico"
 	"github.com/aphesist/heild/agente/interno/sistema"
@@ -29,7 +30,9 @@ import (
 const ajuda = `agente-heild, o agente local da Heild
 
   instalar                               instala e inicia o serviço (administrador)
-  vincular --servidor URL --codigo COD   vincula este servidor ao escritório
+  vincular --servidor URL --codigo COD --pasta-permitida PASTA
+                                         vincula este servidor ao escritório; só as pastas
+                                         permitidas (pode repetir) podem ser compartilhadas
   status                                 mostra o vínculo
   desinstalar [--apagar-dados]           remove o serviço
   versao
@@ -76,7 +79,7 @@ func executar(args []string, w io.Writer) error {
 	apagar := fs.Bool("apagar-dados", false, "apagar chave e índice ao desinstalar")
 	sobSupervisor := fs.Bool("sob-supervisor", false, "uso interno")
 	var permitidas lista
-	fs.Var(&permitidas, "pasta-permitida", "limite local: só aceita pastas dentro desta (pode repetir)")
+	fs.Var(&permitidas, "pasta-permitida", "pasta deste computador que pode ser compartilhada (obrigatória; pode repetir)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -125,6 +128,21 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, permitid
 	if _, err := cliente.Endereco(servidor); err != nil {
 		return err
 	}
+	// A lista é conferida antes de gastar o código. Sem --pasta-permitida, vale a que já havia.
+	declaradas := anterior.PastasPermitidas
+	if len(permitidas) > 0 {
+		declaradas = nil
+		for _, p := range permitidas {
+			real, err := raizes.Declarar(p, dados)
+			if err != nil {
+				return fmt.Errorf("%s: %w", p, err)
+			}
+			declaradas = append(declaradas, real)
+		}
+	}
+	if len(declaradas) == 0 {
+		return errors.New("informe --pasta-permitida com a pasta deste computador que pode ser compartilhada (pode repetir); sem ela o agente não sobe")
+	}
 	if err := servico.ProtegerDados(dados); err != nil {
 		return err
 	}
@@ -153,9 +171,7 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, permitid
 	}
 	c := anterior
 	c.Servidor, c.EscritorioID, c.DispositivoID, c.Nome, c.Proxy = servidor, v.EscritorioID, v.DispositivoID, v.Nome, proxy
-	if len(permitidas) > 0 {
-		c.PastasPermitidas = permitidas
-	}
+	c.PastasPermitidas = declaradas
 	// Só agora, com o vínculo aceito, a chave e a configuração trocam. O serviço percebe sozinho.
 	if err := chave.Salvar(dados); err != nil {
 		return err
@@ -167,9 +183,7 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, permitid
 		return err
 	}
 	fmt.Fprintf(w, "Vinculado como %q. Agora escolha as pastas na tela de Armazenamento.\n", v.Nome)
-	if len(c.PastasPermitidas) == 0 {
-		fmt.Fprintln(w, "Recomendado: limite neste computador o que pode ser compartilhado (vincular de novo com --substituir --pasta-permitida).")
-	}
+	fmt.Fprintf(w, "Este computador só permite compartilhar: %s\n", strings.Join(declaradas, ", "))
 	return nil
 }
 

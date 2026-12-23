@@ -20,13 +20,13 @@ Linux.**
 | Índice | Varredura a cada 15 min (fonte da verdade), observação de pastas como dica, SHA-256, movido ou renomeado mantém o id, fila persistente que sobrevive a queda |
 | Busca e gravação | Sob demanda, por URL pré-assinada; gravação só em pasta de gravação, sem sobrescrever (sufixo ` (2)`) |
 | Limites | Disco 40 MiB/s, envio 10 MiB/s (configuráveis), prioridade baixa, 100 MB por transferência |
-| Nada fora das pastas | `os.Root`, recusa de link e junção em qualquer trecho, pastas do sistema e a do próprio agente recusadas, limite local opcional (`--pasta-permitida`) |
+| Nada fora das pastas | `os.Root`, recusa de link e junção em qualquer trecho, pastas do sistema e a do próprio agente recusadas, lista de pastas **obrigatória, declarada na própria máquina** (`--pasta-permitida`): o servidor nunca a amplia |
 | Atualização | Manifesto assinado (Ed25519) com a chave pública gravada no build; canais estável e piloto, etapas por percentual, sem voltar versão; um supervisor troca, espera conectar em 5 min e volta atrás |
 
 ### Lado do servidor (`pacotes/agente-servidor`)
 
 Rotas `/v1/agentes/{vinculo,canal,comandos,indice,saude,atualizacao}`, ferramentas
-`agente.gerar_codigo`, `agente.revogar`, `agente.saude` e `armazenamento.raizes_definir`,
+`agente.gerar_codigo`, `agente.revogar` e `agente.saude`, a função `repassarPastas`,
 migração `20261222120000_e4b_agente.sql` (RLS forçado) e o conector `agente_local`, que
 implementa o contrato de armazenamento da BE-E2 (`@heild/arquivos/contrato`).
 
@@ -67,10 +67,16 @@ Etapas: `etapas.json` na pasta do canal (`{"percentual": 10}`).
    - **Linux**: `sudo ./instalar.sh https://api... XXXX-XXXX --pasta-permitida /srv/contabilidade`
 3. Dar **leitura** à conta do serviço nas pastas, e gravação só em `Heild/Recebidos`
    (o `instalar` mostra o comando de `icacls` ou `setfacl`).
-4. Na tela, definir as pastas (`armazenamento.raizes_definir`).
+4. Na tela de Armazenamento, configurar as pastas. Chegam ao agente por `repassarPastas`
+   (depende do gancho da BE-E2; ver "O que falta").
 
-Use sempre `--pasta-permitida`: sem ela, quem controlar o servidor da Heild pode apontar o
-agente para qualquer pasta que a conta do serviço consiga ler (fora as do sistema).
+`--pasta-permitida` é obrigatório (pode repetir). Fica gravado o caminho real no
+`config.json`; só o que estiver dentro é lido ou gravado, mesmo que o servidor peça outra
+coisa, e sem a lista o agente não sobe. Para mudar: editar `pastas_permitidas` e reiniciar o
+serviço, ou `vincular --substituir` com código novo.
+
+**Pergunta para o dono: qual é o sistema do servidor do escritório?** (Windows Server, Linux ou
+um NAS, e qual.) Se for NAS, a imagem de contêiner precisa vir antes do piloto.
 
 Se os arquivos estiverem **noutra máquina** (`\\servidor\pasta`), a conta virtual do Windows
 só alcança a rede como a conta do computador (e não alcança nada em grupo de trabalho): instale
@@ -122,15 +128,17 @@ grandes de verdade e disco do escritório são mais lentos que os do teste).
 
 ## Desvios do desenho e decisões (propostas)
 
-- **Contrato da BE-E2:** este branch traz o commit `615c162` de `be-e2-arquivos` (o contrato).
-  Integrar a BE-E2 antes, ou junto.
-- `armazenamento.raizes_definir` está registrada aqui; a BE-E2 não deve registrar o mesmo nome.
+- **Contrato da BE-E2:** este branch traz o `contrato.ts` de `be-e2-arquivos` (commit `615c162`,
+  atualizado com o `credencial_ref` de `d0cbfee`). Integrar a
+  BE-E2 antes, ou junto.
 - O canal só leva mensagens do servidor ao agente; resultados, índice e saúde vão por HTTPS.
 - O agente não envia arquivo por conta própria: a API pede quando vai processar. O filtro de
   tipos processáveis (3.2) fica no servidor.
-- Código de instalação vale **1 h** (o desenho); o wireframe mostra 15 min.
+- Código de instalação vale **1 h**, um uso (confirmado pela coordenação); o wireframe mostra
+  15 min e a trilha dele vai ajustar.
 - `registrarFerramentaTipada` passou a aceitar também ferramenta de leitura.
-- O agente recusa pastas do sistema e permite um limite local, além do que a tela mandar.
+- O agente recusa pastas do sistema e exige a lista local de pastas (decisão da coordenação).
+- O canal de atualização (estável ou piloto) se escolhe ao gerar o código.
 - Se a maior parte dos arquivos sumir junto com o disco em que estava, ou a pasta ficar vazia,
   nada é dado como removido (disco ou compartilhamento desmontado). Uma pasta esvaziada de
   propósito continua no índice até voltar a ter arquivo.
@@ -152,23 +160,24 @@ mostra o código gerado), `servidor/src/contratos.ts`, `servidor/contratos/*.jso
   de rede num Windows Server do tipo do escritório (no CI o serviço sobe sem vínculo). Arquivos
   "sob demanda" de nuvem (OneDrive) podem ser ignorados pela varredura.
 - MSI assinado, pacote `.rpm` e imagem de contêiner para NAS (há `.deb` e roteiros).
-- **Encaixe com a BE-E2** (o branch dela já tem `conexao_armazenamento` e
-  `raiz_armazenamento`):
-  1. chamar `ligarConectorDoAgente` na API e no processo de trabalho;
-  2. a BE-E2 abre o conector com ids próprios de conexão e de raiz (`cn…`, `rz…`), e o do
-     agente espera o id do dispositivo e o id de raiz dele: falta essa tradução;
-  3. as pastas hoje têm dois lugares (`armazenamento.configurar` e
-     `armazenamento.raizes_definir`). **Proposta:** `raiz_armazenamento` é a fonte e, para
-     `agente_local`, `armazenamento.configurar` repassa as pastas ao dispositivo, com o mesmo id
-     de raiz dos dois lados; `raizes_definir` deixa de existir;
-  4. a BE-E2 grava também em `Heild/Entregáveis`, que precisa entrar nas pastas de gravação (o
-     padrão daqui é só `Heild/Recebidos`);
-  5. ligar as URLs pré-assinadas do S3.
-  Quem integrar por segundo resolve `package-lock.json`, `servidor/{package.json,src/app.ts,
-  src/contratos.ts}` e refaz os contratos com `npm run contratos -w @heild/servidor`.
+- **Encaixe com a BE-E2** (acertado com a coordenação e com ela: `raiz_armazenamento` é a fonte
+  das pastas, com o mesmo id de raiz no agente; `armazenamento.raizes_definir` saiu). Feito
+  aqui: o conector acha o agente por `credencial_ref` (o id do dispositivo) e grava só nos
+  `gravaveis` recebidos. Falta, depois dos dois PRs:
+  1. a BE-E2 criar o gancho em `armazenamento.configurar` que chame, na mesma transação,
+     `repassarPastas(tx, { dispositivo_id, raizes: [{ id, localizacao, gravaveis }] })` com
+     **todas** as raízes ativas da conexão (pasta pausada ou removida sai do índice). Sem o
+     gancho, o agente não recebe pasta nenhuma;
+  2. chamar `ligarConectorDoAgente` na API e no processo de trabalho;
+  3. ligar as URLs pré-assinadas do S3.
+  Hoje é uma conexão por tipo por escritório: dois servidores no mesmo escritório pediriam
+  mudança. Quem integrar por segundo resolve `package-lock.json`,
+  `servidor/{package.json,src/app.ts,src/contratos.ts}` e refaz os contratos com
+  `npm run contratos -w @heild/servidor`.
 - O wireframe deixa escolher pastas que o agente encontrou; não há rota de sugestão de pastas.
-- **Implantação atrás de balanceador:** os limites por IP usam `req.ip`; sem `trustProxy` no
-  servidor, todos os escritórios dividem o mesmo limite.
+- **Implantação atrás de balanceador:** os limites por IP usam `req.ip`. A API confia nos
+  proxies de `HEILD_PROXIES_CONFIAVEIS` (entra com a BE-MCP, PR #58); sem ela, atrás de um
+  balanceador todos os escritórios dividem o mesmo limite. Nada a mudar aqui.
 - Várias instâncias da API: o aviso de comando novo é em memória; entre instâncias o canal pega
   o comando no próximo ciclo (250 ms) e a espera longa, em 500 ms.
 - Atalho físico (hard link) dentro da pasta para um arquivo de fora, no mesmo disco, é lido como

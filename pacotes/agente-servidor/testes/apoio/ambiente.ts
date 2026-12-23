@@ -45,9 +45,9 @@ export class Agente {
   }
 
   /** O vínculo roda em outro processo: não pode travar o laço da API que o atende. */
-  vincular(servidor: string, codigo: string): Promise<{ status: number; saida: string }> {
+  vincular(servidor: string, codigo: string, permitidas: string[] = []): Promise<{ status: number; saida: string }> {
     return new Promise((ok) => {
-      const p = spawn(this.programa, ['vincular', '--dados', this.dados, '--servidor', servidor, '--codigo', codigo])
+      const p = spawn(this.programa, ['vincular', '--dados', this.dados, '--servidor', servidor, '--codigo', codigo, ...permitidas.flatMap((x) => ['--pasta-permitida', x])])
       let saida = ''
       p.stdout.on('data', (b) => (saida += b))
       p.stderr.on('data', (b) => (saida += b))
