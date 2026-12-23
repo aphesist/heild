@@ -64,9 +64,10 @@ const embutidosDe = (dominios: string[]) =>
  * b.gov.br e outros"): só entra o que passa por `aceito`, somado aos domínios embutidos do mesmo
  * portal. Os rótulos de identificação vêm dos embutidos, porque o servidor ainda não os manda.
  */
-export function portaisDoServidor(lista: { id: string; portal: string; dominio: string }[]): Portal[] {
+export function portaisDoServidor(lista: { id: string; portal: string; dominio: string; dominios?: string[] | undefined }[]): Portal[] {
   return lista.flatMap((x) => {
-    const escritos = pedacos(x.dominio).filter(aceito)
+    // O servidor novo manda os endereços um a um; o antigo, só o texto.
+    const escritos = [...new Set([...pedacos(x.dominio), ...(x.dominios ?? [])])].filter(aceito)
     if (!escritos.length) return []
     const base = embutidosDe(escritos)
     const dominios = [...new Set([...escritos, ...base.flatMap((b) => b.dominios)])]

@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { usuariosCfg, type UsuarioCfg } from '@/dados/configuracoes'
+import { banco } from '@/nucleo/banco'
+import type { AdaptadorApi } from '@/nucleo/banco/api'
 import type { Papel } from '@/nucleo/modelo/entidades'
 import { permissoesDoPerfil, rotuloSetorCurto, type Contexto, type Perfil, type Permissoes } from '@/nucleo/permissoes'
 import { perfilDeConta } from '@/nucleo/mapeadores'
@@ -60,6 +62,13 @@ interface Sessao {
   definirVerComo: (v: VerComo | null) => void
 }
 
+/** Só ligado à API. Sem resposta em 3 s, a saída não espera. */
+async function revogarExtensao(usuarioId: string | null) {
+  const api = banco.adaptador as Partial<AdaptadorApi>
+  if (api.nome !== 'api' || !usuarioId) return
+  await api.chamarFerramenta?.('extensao.revogar', {}, { escreve: true, usuarioId, sinal: AbortSignal.timeout(3_000) }).catch(() => {})
+}
+
 const Ctx = createContext<Sessao | null>(null)
 const CHAVE = 'heild:sessao'
 
@@ -105,9 +114,12 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
         setId(novo)
       },
       sair: () => {
-        setVerComo(null)
-        lembrar(null)
-        setId(null)
+        // O "Sair" também revoga a extensão da pessoa (EXTENSAO.md, 3.2), antes de trocar de conta.
+        void revogarExtensao(id).finally(() => {
+          setVerComo(null)
+          lembrar(null)
+          setId(null)
+        })
       },
       verComo,
       definirVerComo: setVerComo,

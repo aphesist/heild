@@ -95,6 +95,15 @@ describe('domínios da lista', () => {
     expect(portaisDoServidor(lista)[0]!.dominios).toEqual(['portal.fazenda.sp.gov.br', '*.fazenda.sp.gov.br'])
     expect(dominiosIgnorados(lista)).toEqual(['Sefaz SP: outros'])
   })
+  it('o bloqueio acompanha o do servidor', () => {
+    for (const d of ['xn--ita-gla.com.br', 'sicoobcredisul.com.br', 'www.cresol.com.br', 'banco.b.br', 'www.caixa.gov.br', 'onedrive.com'])
+      expect(portaisDoServidor([{ id: 'px-9', portal: 'Novo', dominio: d }]), d).toEqual([])
+    expect(portaisDoServidor([{ id: 'px-9', portal: 'FGTS', dominio: 'conectividadesocial.caixa.gov.br' }])).toHaveLength(1)
+  })
+  it('a lista estruturada do servidor vale, pelo mesmo crivo', () => {
+    const [p] = portaisDoServidor([{ id: 'px-6', portal: 'Sefaz SC', dominio: 'conforme a unidade', dominios: ['*.sef.sc.gov.br', '*.com.br'] }])
+    expect(p!.dominios).toEqual(['*.sef.sc.gov.br'])
+  })
   it('o host escrito por extenso ganha do curinga de outro portal', () => {
     const portais = portaisDoServidor([{ id: 'px-1', portal: 'Sefaz SP', dominio: 'portal.fazenda.sp.gov.br' }, { id: 'px-2', portal: 'NF-e SP', dominio: 'nfe.fazenda.sp.gov.br' }])
     expect(portalDaUrl('https://nfe.fazenda.sp.gov.br/x', portais)?.id).toBe('px-2')

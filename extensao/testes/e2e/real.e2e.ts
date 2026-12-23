@@ -31,7 +31,7 @@ describe.skipIf(!API)('extensão contra o servidor do Timesheet', () => {
   const vincular = async () => {
     await popup.bringToFront()
     await pedir({ tipo: 'vincular_abrir' })
-    const p = await ateQue(() => a.contexto.pages().find((x) => x.url().startsWith('https://app.heild.test/extensao')), 'página de vínculo')
+    const p = await ateQue(() => a.contexto.pages().find((x) => x.url().startsWith('https://app.heild.test/#/extensao')), 'página de vínculo')
     await p.click('#aceitar')
     await ateQue(async () => (await p.textContent('output'))?.includes('"ok":'), 'resposta do vínculo')
     expect(await p.textContent('output')).toContain('"ok":true')

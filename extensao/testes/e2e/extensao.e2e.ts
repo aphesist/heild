@@ -73,7 +73,7 @@ describe('extensão', () => {
 
   it('a página sozinha não vincula: é preciso clicar em Vincular', async () => {
     const vinculo = await a.contexto.newPage()
-    await vinculo.goto(`https://app.heild.test/extensao/vincular?extensao=${a.id}`)
+    await vinculo.goto(`https://app.heild.test/#/extensao/vincular?extensao=${a.id}`)
     await vinculo.click('#aceitar')
     await ateQue(async () => (await vinculo.textContent('output'))?.includes('"ok":false'), 'recusa do vínculo')
     await vinculo.close()
@@ -378,6 +378,27 @@ describe('extensão', () => {
     await esquecerPistas()
   })
 
+  it('duas abas do mesmo portal: a aba não confirma, e a pessoa escolhe o cliente na busca', async () => {
+    const segunda = await a.contexto.newPage()
+    await segunda.goto(PORTAL)
+    await segunda.waitForTimeout(500)
+    await esquecerPistas()
+    await baixar('#blob')
+    const [pagina] = await Promise.all([a.contexto.waitForEvent('page'), popup.click('button:has-text("Arrastar o arquivo")')])
+    await pagina.waitForSelector('input[type="file"]', { state: 'attached' })
+    await pagina.setInputFiles('input[type="file"]', semTexto)
+    await pagina.waitForSelector('[data-divergencia="sem_confirmacao"]')
+    await pagina.fill('[data-busca]', 'maria')
+    await pagina.click('button:has-text("Buscar")')
+    await pagina.click('button:has-text("Maria da Silva")')
+    await pagina.click('button:has-text("Guardar")')
+    await pagina.waitForSelector('.sucesso')
+    expect(a.servidor.estado.chamadas.findLast((x) => x.nome === 'documento.preparar_envio')!.entrada.cliente_id).toBe('c2')
+    await pagina.close()
+    await segunda.close()
+    await abrirPopup()
+  })
+
   it('download fora da lista não é visto', async () => {
     const fora = await a.contexto.newPage()
     await fora.goto('https://app.heild.test/qualquer')
@@ -426,7 +447,7 @@ describe('extensão', () => {
 
   const vincular = async () => {
     await pedir({ tipo: 'vincular_abrir' })
-    const vinculo = await ateQue(() => a.contexto.pages().find((p) => p.url().startsWith('https://app.heild.test/extensao')), 'página de vínculo')
+    const vinculo = await ateQue(() => a.contexto.pages().find((p) => p.url().startsWith('https://app.heild.test/#/extensao')), 'página de vínculo')
     await vinculo.click('#aceitar')
     await ateQue(async () => (await vinculo.textContent('output'))?.includes('"ok":true'), 'resposta do vínculo')
     await vinculo.close()
