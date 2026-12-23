@@ -30,6 +30,10 @@ func HerdarDono(pasta string) error {
 		if err != nil {
 			return err
 		}
+		// O config.json é do root: nunca passa, nem por um instante, para a conta do serviço.
+		if p == "config.json" {
+			return nil
+		}
 		return raiz.Lchown(p, int(s.Uid), int(s.Gid))
 	})
 }

@@ -55,6 +55,14 @@ type agente struct {
 	politica raizes.Politica
 	envio    *limites.Banda
 
+	// pastas ordena quem abre e fecha pastas. A trava `mu` nunca espera por disco: o batimento
+	// passa por ela, e um servidor de arquivos desligado pareceria o agente travado.
+	pastas sync.Mutex
+	// presas são as pastas com uma chamada de disco que ainda não voltou (protegido por `mu`).
+	presas         map[string]bool
+	abrir          func(id, caminho string, pol raizes.Politica) (*raizes.Raiz, error)
+	prazoParaAbrir time.Duration
+
 	mu        sync.Mutex
 	servidor  doServidor
 	abertas   map[string]*raizes.Raiz
@@ -103,6 +111,9 @@ func esperar(ctx context.Context, d time.Duration) bool {
 
 var errVinculoMudou = errors.New("o vínculo mudou")
 
+// configProtegida: os testes trocam, para conferir que um config.json solto não é usado.
+var configProtegida = sistema.ConfigProtegida
+
 const batidaCada = 20 * time.Second
 
 func (o Opcoes) bater() {
@@ -149,7 +160,7 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 		op.bater()
 		c, err := config.Ler(op.Dados)
 		if err == nil {
-			if errP := sistema.ConfigProtegida(config.Arquivo(op.Dados)); errP != nil {
+			if errP := configProtegida(config.Arquivo(op.Dados)); errP != nil {
 				err = errP
 			}
 		}
@@ -233,7 +244,7 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 		for {
 			a.mu.Lock()
 			a.mu.Unlock() //nolint:staticcheck // só confere que a trava anda
-			if _, _, _, err := a.indice.Totais(); err == nil {
+			if a.indice.Vivo() == nil {
 				op.bater()
 			}
 			select {
@@ -320,26 +331,86 @@ func (a *agente) versaoDasRaizes() int {
 	return a.servidor.RaizesVersao
 }
 
+var errSemResposta = errors.New("a pasta não respondeu: o servidor de arquivos está ligado?")
+
+const prazoParaAbrirPadrao = 30 * time.Second
+
+// noPrazo faz a chamada de disco da pasta `id` e desiste de esperar depois do prazo. O que
+// voltar atrasado é fechado; enquanto não volta, não se faz outra para a mesma pasta.
+func (a *agente) noPrazo(id string, f func() (*raizes.Raiz, error)) (*raizes.Raiz, error) {
+	a.mu.Lock()
+	if a.presas[id] {
+		a.mu.Unlock()
+		return nil, errSemResposta
+	}
+	if a.presas == nil {
+		a.presas = map[string]bool{}
+	}
+	a.presas[id] = true
+	a.mu.Unlock()
+	type resultado struct {
+		raiz *raizes.Raiz
+		err  error
+	}
+	feito, desistiu := make(chan resultado), make(chan struct{})
+	go func() {
+		r, err := f()
+		a.mu.Lock()
+		delete(a.presas, id)
+		a.mu.Unlock()
+		select {
+		case feito <- resultado{r, err}:
+		case <-desistiu:
+			if r != nil {
+				_ = r.Fechar()
+			}
+		}
+	}()
+	prazo := a.prazoParaAbrir
+	if prazo <= 0 {
+		prazo = prazoParaAbrirPadrao
+	}
+	select {
+	case x := <-feito:
+		return x.raiz, x.err
+	case <-time.After(prazo):
+		close(desistiu)
+		return nil, errSemResposta
+	}
+}
+
+func (a *agente) abridor(r protocolo.Raiz) func() (*raizes.Raiz, error) {
+	abrir := a.abrir
+	if abrir == nil {
+		abrir = raizes.Abrir
+	}
+	return func() (*raizes.Raiz, error) { return abrir(r.ID, r.Caminho, a.politica) }
+}
+
 // aplicar abre as pastas novas, fecha as que saíram e esquece o índice delas.
 func (a *agente) aplicar(s doServidor) {
+	a.pastas.Lock()
+	defer a.pastas.Unlock()
 	a.mu.Lock()
 	if a.cancelarVarredura != nil {
 		a.cancelarVarredura()
 	}
-	antigas := a.abertas
-	a.abertas, a.problemas = map[string]*raizes.Raiz{}, map[string]string{}
+	a.mu.Unlock()
+	abertas, problemas := map[string]*raizes.Raiz{}, map[string]string{}
 	manter := map[string]bool{}
 	for _, r := range s.Raizes {
 		manter[r.ID] = true
-		aberta, err := raizes.Abrir(r.ID, r.Caminho, a.politica)
+		aberta, err := a.noPrazo(r.ID, a.abridor(r))
 		if err != nil {
-			a.problemas[r.ID] = err.Error()
+			problemas[r.ID] = err.Error()
 			a.log.Warn("pasta não aberta", "caminho", r.Caminho, "erro", semNome(err))
 			continue
 		}
-		a.abertas[r.ID] = aberta
+		abertas[r.ID] = aberta
 	}
-	a.servidor = s
+	a.mu.Lock()
+	antigas := a.abertas
+	a.abertas, a.problemas, a.servidor = abertas, problemas, s
 	a.mu.Unlock()
 	if len(s.Raizes) == 0 {
 		a.log.Warn("vinculado, sem pastas repassadas: nada é lido até o escritório configurar as pastas na Heild")
@@ -397,25 +468,41 @@ func (a *agente) emOrdem() []*raizes.Raiz {
 // reabrirPastas tenta de novo as que não abriram (compartilhamento que demorou a montar) e
 // reabre as que mudaram de lugar no disco.
 func (a *agente) reabrirPastas() {
+	a.pastas.Lock()
+	defer a.pastas.Unlock()
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	raizesDoServidor := a.servidor.Raizes
+	a.mu.Unlock()
 	mudou := false
-	for _, r := range a.servidor.Raizes {
-		if aberta, ok := a.abertas[r.ID]; ok {
-			if aberta.Atual() {
-				continue
+	for _, r := range raizesDoServidor {
+		a.mu.Lock()
+		antiga := a.abertas[r.ID]
+		a.mu.Unlock()
+		abrir := a.abridor(r)
+		// nil sem erro: a que está aberta continua valendo.
+		nova, err := a.noPrazo(r.ID, func() (*raizes.Raiz, error) {
+			if antiga != nil && antiga.Atual() {
+				return nil, nil
 			}
-			_ = aberta.Fechar()
-			delete(a.abertas, r.ID)
-		}
-		aberta, err := raizes.Abrir(r.ID, r.Caminho, a.politica)
-		if err != nil {
-			a.problemas[r.ID] = err.Error()
+			return abrir()
+		})
+		if err == nil && nova == nil {
 			continue
 		}
-		a.abertas[r.ID] = aberta
-		delete(a.problemas, r.ID)
-		mudou = true
+		a.mu.Lock()
+		delete(a.abertas, r.ID)
+		if err != nil {
+			a.problemas[r.ID] = err.Error()
+		} else {
+			a.abertas[r.ID] = nova
+			delete(a.problemas, r.ID)
+			mudou = true
+		}
+		a.mu.Unlock()
+		if antiga != nil {
+			// Fechar uma pasta de um servidor que sumiu também pode demorar.
+			go func() { _ = antiga.Fechar() }()
+		}
 	}
 	if mudou {
 		sinalizar(a.pastasMudaram)
