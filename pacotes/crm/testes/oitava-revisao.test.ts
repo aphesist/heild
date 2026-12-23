@@ -189,6 +189,11 @@ describe('B4. a retificadora que chega solta', () => {
 describe('B5. a falha depois de aprovar chega a quem aprovou, e a guia volta a poder ser conferida', () => {
   it('a guia muda entre a aprovação e o efeito', async () => {
     const g = await guiaNoCartao()
+    // Outra pessoa também podia decidir, e não decidiu.
+    await sql.begin(async (t) => {
+      await t`set local session_replication_role = replica`
+      await t`update cartao_aprovacao set pode_aprovar = array['u-fiscal', 'u-bruno'] where id = ${g.ex.cartao_id}`
+    })
     // O gatilho muda a guia na própria transação da decisão, depois da conferência de quem aprova: sem depender do relógio.
     const nome = `muda_${g.guia.replace(/\W/g, '_')}`
     await sql.unsafe(`create function public.${nome}() returns trigger language plpgsql security definer set search_path = public as $$ begin update documento set metadados = metadados || '${JSON.stringify(REFEITA)}'::jsonb where id = '${g.guia}'; return null; end $$;
