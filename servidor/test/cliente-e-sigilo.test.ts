@@ -92,7 +92,6 @@ describe('a pessoa do cliente', () => {
     const [minha] = await banco()`select id from conversa where escritorio_id = ${ESC} and cliente_id = 'c1' limit 1`
     const msg = (id: string, conversa_id: string) => op(c1, 'mensagens.criar', { id, conversa_id, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi' })
     const r = await msg('m-teste-alheia', dela.id)
-    // A mensagem tem o alvo da conversa: a autorização recusa antes da conferência da ligação.
     expect([r.status, r.corpo.codigo]).toEqual([403, 'NEGADO'])
     const t = await ferramenta(app, c1, 'tarefa.criar', { id: 'tk-teste-ligada', cliente_id: 'c1', setor_id: 'fiscal', atividade_id: 'FIS-001', titulo: 'Pedido', conversa_id: dela.id })
     expect([t.corpo.codigo, t.corpo.campo], JSON.stringify(t.corpo)).toEqual(['NEGADO', 'tarefa.conversa_id'])
@@ -102,6 +101,7 @@ describe('a pessoa do cliente', () => {
     const ok = await msg('m-teste-minha', minha.id)
     expect(ok.status, JSON.stringify(ok.corpo)).toBe(200)
     expect(ok.corpo.linhas).toEqual({})
+    expect([ok.corpo.eventos, ok.corpo.evento_id]).toEqual([[], null])
     expect(await linhaDe('mensagem', 'm-teste-minha')).toBeDefined()
   })
 
@@ -186,16 +186,29 @@ describe('a tabela interna do servidor', () => {
     expect(Object.keys(r.json().tabelas).filter((t) => t in TABELAS_DO_SERVIDOR)).toEqual([])
     for (const tabela of Object.keys(TABELAS_DO_SERVIDOR)) {
       const w = await linhas(adm, [{ tabela, linha: { id: 'x-teste' } }])
-      expect(w.status, `${tabela}: ${JSON.stringify(w.corpo)}`).toBeGreaterThanOrEqual(400)
-      expect(w.status, tabela).toBeLessThan(500)
+      expect([w.status, w.corpo.codigo], `${tabela}: ${JSON.stringify(w.corpo)}`).toEqual(tabela.includes('.') ? [400, 'ENTRADA_INVALIDA'] : [422, 'TABELA_SEM_REGRA'])
     }
-    const leem = ferramentasTipadas.filter((f) => f.tipo === 'leitura' && (f as { tabela?: string }).tabela === 'dispositivo_agente').map((f) => f.nome)
+    // Quem lê cada interna é a ferramenta dela. Uma nova entra aqui de propósito, com a visão compacta dela.
+    const leem = ferramentasTipadas.filter((f) => f.tipo === 'leitura' && String((f as { tabela?: string }).tabela) in TABELAS_DO_SERVIDOR).map((f) => f.nome)
     expect(leem).toEqual(['agente.saude'])
+    // Pela tela inteira também só sai o que a visão compacta declara: a linha do servidor não tem recorte por campo.
+    const inteira = await ferramenta(app, adm, 'agente.saude', { visao: 'tela' })
+    expect(JSON.stringify(inteira.corpo)).not.toContain('x'.repeat(44))
   })
 })
 
 describe('a conversa com os integrantes', () => {
   const mensagem = (id: string, sessao_chave: string, extras: object = {}) => ({ tabela: 'mensagem_integrante', linha: { id, sessao_chave, autor_tipo: 'usuario', autor_id: 'Ana', corpo: 'Particular', extras } })
+  it('com o time de outro setor, ninguém altera a fala de uma pessoa; a do integrante, só o motor simulado termina', async () => {
+    expect((await linhas(ana, [mensagem('mi-time-pessoa', 'time:i-dp')])).status).toBe(200)
+    const fala = { tabela: 'mensagem_integrante', linha: { id: 'mi-time-fala', sessao_chave: 'time:i-dp', autor_tipo: 'integrante', autor_id: 'dp', corpo: '', extras: {} } }
+    expect((await linhas(ana, [fala])).status).toBe(200)
+    const trocar = (id: string) => linhas(rafael, [{ tabela: 'mensagem_integrante', linha: { id, corpo: 'Trocado' } }])
+    expect((await trocar('mi-time-pessoa')).corpo.codigo).toBe('NAO_ENCONTRADO')
+    expect((await linhaDe('mensagem_integrante', 'mi-time-pessoa')).corpo).toBe('Particular')
+    expect((await trocar('mi-time-fala')).status).toBe(200)
+  })
+
   it('com o Assistente, só quem escreveu lê, e ninguém escreve em nome de outra pessoa', async () => {
     expect((await linhas(ana, [mensagem('mi-teste-ana', 'assistente:conversa-1')])).status).toBe(200)
     expect((await linhas(rafael, [mensagem('mi-teste-rafael', 'assistente:conversa-1', { dono_id: 'u3' })])).status).toBe(200)

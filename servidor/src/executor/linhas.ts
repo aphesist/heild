@@ -1,5 +1,6 @@
 import { autorizar, camposEditaveis, canonizar, ENTIDADES_F1, recusaDaLinha, REGRAS_DE_ESCRITA, ErroPermissao, ErroRegra, idDoAtor, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
 import { PrecisaCarregar, type BancoServidor } from './banco-servidor.ts'
+import { conferirObrigatorias } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { repositorioDaTabela } from './operacoes.ts'
 import { portaFechada, recusar } from './porta-generica.ts'
@@ -62,9 +63,17 @@ export function aplicarLinhas(bs: BancoServidor, ctx: Contexto, c: ComandoLinhas
         if (fora.length) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: `${g.tabela}.${fora[0]}`, mensagem: `${g.tabela}.${fora.join(', ')} não muda por linha: use a ferramenta da transição.` })
       }
       const ferramenta = antes ? r.ferramentas.atualizar : r.ferramentas.criar
-      autorizarCom(ferramenta, linha, r.alvo?.(linha as never) ?? {})
+      // A mensagem do CRM só entra por linha na demonstração, pelo motor simulado, que atende todo setor na sessão de quem estiver na tela.
+      autorizarCom(ferramenta, linha, g.tabela === 'mensagem' ? {} : (r.alvo?.(linha as never) ?? {}))
       if (antes && r.antesDeAtualizar) linha = r.antesDeAtualizar(antes as never, linha as never, ctx) as Registro
-      const erro = r.validar?.(linha as never)
+      let erro: string | null | undefined
+      try {
+        erro = r.validar?.(linha as never)
+      } catch (e) {
+        // A regra contava com um campo que não veio: diz qual. O resto o banco recusa, depois das permissões.
+        if (e instanceof TypeError) conferirObrigatorias(g.tabela, linha as unknown as Record<string, unknown>)
+        throw e
+      }
       if (erro) throw new ErroRegra(erro)
       tx.gravar(g.tabela as NomeTabela, linha as never)
       if (!eventosDaTela.length && !r.semEvento) {

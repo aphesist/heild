@@ -412,6 +412,9 @@ export interface ItemFila extends Registro {
   enfileirado_em: DataHora
   iniciado_em?: DataHora | null
   concluido_em?: DataHora | null
+  /** De que setor e cliente é o trabalho (o banco preenche). Sem setor, é de quem atende o escritório inteiro. */
+  setor_id?: Id | null
+  cliente_id?: Id | null
 }
 
 /* ---------- Comunicação interna (subplano 11) ---------- */

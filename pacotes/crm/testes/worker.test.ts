@@ -5,7 +5,7 @@ import { PgBoss } from 'pg-boss'
 import postgres from 'postgres'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { semear } from '../../integrantes/testes/ambiente.ts'
-import { prepararBanco, urlDeTeste } from '../../processos/scripts/banco-teste.ts'
+import { prepararBanco, urlDeTeste } from './banco-teste.ts'
 
 /**
  * O worker de verdade (`npm run worker -w @heild/crm`), num banco só dele. Ele roda no lugar do da B3:

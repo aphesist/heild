@@ -292,17 +292,10 @@ create index mensagem_da_conversa on public.mensagem (escritorio_id, conversa_id
 create unique index mensagem_externa on public.mensagem (escritorio_id, canal_id, id_externo) where id_externo is not null;
 create index lead_lista on public.lead (escritorio_id, etapa, criado_em desc, id desc) where arquivado_em is null;
 
--- A restauração da demonstração apaga o escritório inteiro, em cascata, com a marca `heild.restaurando`.
--- Qualquer SQL liga a marca; por isso ela só vale para quem não é papel de sessão (a função de restaurar
--- roda como o dono dela). Trocar por `heild.em_restauracao()` quando a BE-SYNC a criar para todos.
-create or replace function heild_interno.crm_restaurando() returns boolean
-language sql stable set search_path = '' as $$
-  select current_setting('heild.restaurando', true) is not distinct from 'sim' and current_user not in ('api_executor', 'authenticated', 'anon')
-$$;
-grant execute on function heild_interno.crm_restaurando() to public;
-create trigger nunca_apagar before delete on public.mensagem for each row when (not heild_interno.crm_restaurando())
+-- A restauração da demonstração apaga o escritório inteiro, em cascata. Só ela passa por estes gatilhos.
+create trigger nunca_apagar before delete on public.mensagem for each row when (not heild.em_restauracao())
   execute function public.recusar_operacao('mensagem do CRM nunca se apaga (decisão do dono)');
-create trigger nunca_apagar before delete on public.conversa for each row when (not heild_interno.crm_restaurando())
+create trigger nunca_apagar before delete on public.conversa for each row when (not heild.em_restauracao())
   execute function public.recusar_operacao('conversa do CRM nunca se apaga (04, 4.4)');
 
 -- O que foi dito não se reescreve: corpo, direção, autor e data ficam como nasceram. A edição feita no
@@ -464,7 +457,7 @@ begin
     execute format('revoke all on public.%I from anon, authenticated', t);
     if t in ('aceite_risco_whatsapp', 'mensagem_versao') then
       execute format('grant select, insert on public.%I to api_executor', t);
-      execute format('create trigger so_insercao before update or delete on public.%I for each row when (not heild_interno.crm_restaurando()) execute function public.recusar_operacao(%L)', t, 'registro que só se insere: aceite de risco e versão de mensagem não se desfazem');
+      execute format('create trigger so_insercao before update or delete on public.%I for each row when (not heild.em_restauracao()) execute function public.recusar_operacao(%L)', t, 'registro que só se insere: aceite de risco e versão de mensagem não se desfazem');
     else
       execute format('create policy %I on public.%I for update using (escritorio_id = public.escritorio_atual()) with check (escritorio_id = public.escritorio_atual())', t || '_atualizar', t);
       execute format('grant select, insert, update on public.%I to api_executor', t);

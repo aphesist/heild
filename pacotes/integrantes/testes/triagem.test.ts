@@ -7,6 +7,7 @@ import { classificarConversa } from '../src/avaliacao/conversas.ts'
 import { gabaritoConversas } from '../src/avaliacao/gabarito-conversas.ts'
 import { definirSaidaAoCliente } from '../src/saida-cliente.ts'
 import { FILA_RETOMAR_TRIAGEM, problemasDeEscopo, problemasDeEstilo } from '../src/setores/triagem-conversa.ts'
+import { SETORES_DE_DESTINO } from '../src/setores/triagem.ts'
 
 /**
  * GES-TRIAR-REPASSAR v3: a triagem do número compartilhado como conversa (decisão do Enzo de
@@ -285,8 +286,10 @@ describe('triagem como conversa (v3)', () => {
     const doDp = await conversa(s.esc, ['Assunto de outra pessoa.'], { setor: 'dp', cliente: null })
     const ex = await triar(s.esc, id)
     expect(ex.estado).toBe('aguardando_cartao')
-    const [c] = await admin`select id, tipo, argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
+    const [c] = await admin`select id, tipo, argumentos, extras from cartao_aprovacao where id = ${ex.cartao_id}`
     expect(c).toMatchObject({ tipo: 'aprovacao', argumentos: { conversa_id: id, setor: 'fiscal' } })
+    // O cartão diz à tela o que se corrige, e as opções do que é escolha.
+    expect(c!.extras.edicao).toEqual({ editaveis: ['setor', 'resumo'], opcoes: { setor: [...SETORES_DE_DESTINO] } })
     const editar = async (mais: object) => h.motor.decidirCartao(await pessoa(admin, s.esc, 'u-ana'), { cartao_id: c!.id, decisao: 'editar', argumentos_editados: { ...c!.argumentos, ...mais } })
     await expect(editar({ conversa_id: doDp, setor: 'contabil' })).rejects.toMatchObject({ codigo: 'CAMPO_NAO_EDITAVEL', campo: 'argumentos_editados.conversa_id' })
     await editar({ setor: 'contabil', resumo: 'É do balanço.' })

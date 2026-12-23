@@ -325,18 +325,18 @@ export function perfilDeConta(u: UsuarioCfg, extra: Pick<Perfil, 'carteira_ligad
   }
 }
 
-export function contaParaTela(u: Usuario, vinculos: VinculoSetor[], excecoes: ExcecaoTela[], carteira: { usuario_id: Id; cliente_id: Id }[]): UsuarioCfg {
+export function contaParaTela(u: Usuario, vinculos: VinculoSetor[], excecoes: ExcecaoTela[], carteira: { usuario_id: Id; cliente_id: Id; arquivado_em?: string | null }[]): UsuarioCfg {
   return {
     id: u.id,
     nome: u.nome,
     email: u.email_login,
     papel: u.papel,
     situacao: u.situacao,
-    vinculos: vinculos.filter((v) => v.usuario_id === u.id && !v.vigente_ate).map((v) => ({ setor: v.setor_id as SetorIntegrante, modo: v.modo })),
+    vinculos: vinculos.filter((v) => v.usuario_id === u.id && !v.vigente_ate && !v.arquivado_em).map((v) => ({ setor: v.setor_id as SetorIntegrante, modo: v.modo })),
     excecoes: excecoes
-      .filter((x) => x.usuario_id === u.id)
+      .filter((x) => x.usuario_id === u.id && !x.arquivado_em)
       .map((x) => ({ id: x.id, tela: x.tela_ou_ferramenta, efeito: x.efeito, ...(x.nivel_max ? { nivel: x.nivel_max } : {}), motivo: x.motivo, ...(x.vigente_ate ? { ate: diaMesDeData(x.vigente_ate) } : {}) })),
-    carteira: carteira.filter((c) => c.usuario_id === u.id).map((c) => c.cliente_id),
+    carteira: carteira.filter((c) => c.usuario_id === u.id && !c.arquivado_em).map((c) => c.cliente_id),
     segundoFator: u.segundo_fator,
     ultimoAcesso: u.ultimo_acesso ?? '',
     ...(u.cargo ? { cargo: u.cargo } : {}),

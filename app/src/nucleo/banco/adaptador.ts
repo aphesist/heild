@@ -43,8 +43,11 @@ export interface Adaptador {
 
 export class ErroAdaptador extends Error {
   readonly adaptador: NomeAdaptador
-  constructor(adaptador: NomeAdaptador, mensagem: string) {
+  /** A mesma falha em palavras de quem usa a tela. A `message` é a do console. */
+  readonly paraPessoa?: string
+  constructor(adaptador: NomeAdaptador, mensagem: string, paraPessoa?: string) {
     super(mensagem)
     this.adaptador = adaptador
+    this.paraPessoa = paraPessoa
   }
 }

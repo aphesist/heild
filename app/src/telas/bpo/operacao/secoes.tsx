@@ -76,7 +76,7 @@ export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir 
                   </Button>
                 </SePode>
               )}
-              <SePode ferramenta="conta_pagar.capturar" alvo={{ cliente_id: e.clienteId }}>
+              <SePode ferramenta="bpo.conta.capturar" alvo={{ cliente_id: e.clienteId }}>
                 <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setNova(true)}>
                   <PlusIcon /> Conta
                 </Button>
@@ -135,7 +135,7 @@ export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir 
                     </Button>
                   )}
                   {['capturada', 'conferida', 'em_lote', 'recusada'].includes(c.etapa) && (
-                    <SePode ferramenta="conta_pagar.cancelar" alvo={{ cliente_id: e.clienteId }}>
+                    <SePode ferramenta="bpo.conta.cancelar" alvo={{ cliente_id: e.clienteId }}>
                       <BotaoAcoes rotulo={`Ações de ${c.contraparte}`} acoes={[{ rotulo: 'Cancelar, com motivo', icone: <ProhibitIcon />, perigo: true, onSelecionar: () => void cancelar(c) }]} />
                     </SePode>
                   )}
@@ -421,7 +421,7 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
                     <Badge variant={b === 'manual_pendente' ? 'destaque' : 'outline'}>{b === 'erp' ? `baixa no ${e.erp.provedor}` : b === 'manual_pendente' ? 'lançar no ERP' : b === 'manual_feita' ? 'lançada à mão' : 'conciliada'}</Badge>
                     <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(t.valor, true)}</span>
                     {b !== 'manual_feita' && (
-                      <SePode ferramenta="conciliacao.confirmar" alvo={{ cliente_id: e.clienteId }}>
+                      <SePode ferramenta="bpo.conciliacao.confirmar" alvo={{ cliente_id: e.clienteId }}>
                         <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Desfazer a conciliação de ${t.descricao}`} title="Desfazer" onClick={() => executar(() => conciliacaoOperacao.desfazer(t.id), { sucesso: 'Conciliação desfeita: voltou para conferir' })}>
                           <ArrowCounterClockwiseIcon />
                         </Button>

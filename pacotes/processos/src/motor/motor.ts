@@ -20,7 +20,7 @@ import {
   type ContextoExec,
   type Origem,
 } from '../contexto.ts'
-import { autorizarFerramenta, autorizarPerfil, campoNaoEditavel, exigeCartaoSempre, metadadosDoCatalogo, type Ferramenta } from '../dominio.ts'
+import { autorizarFerramenta, autorizarPerfil, campoNaoEditavel, exigeCartaoSempre, metadadosDoCatalogo, type EdicaoDoCartao, type Ferramenta } from '../dominio.ts'
 import type { PortaEventos } from '../eventos.ts'
 import { FILAS, enfileirar } from '../fila.ts'
 import { estimar, centavosDe, modeloPara, type ConfigModelos, type FornecedorModelo } from '../operarios/fornecedor.ts'
@@ -158,6 +158,14 @@ const pessoasDoSetor = (tx: Tx, setor: string) => tx`
   join vinculo_setor v on v.escritorio_id = u.escritorio_id and v.usuario_id = u.id and v.arquivado_em is null
   join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
   where s.codigo = ${setor} and u.situacao = 'ativo' and u.arquivado_em is null order by u.nome`
+
+/** O que a tela oferece para corrigir: os campos declarados no passo, com as opções do esquema dele. */
+function edicaoDoPasso(passo: Extract<Passo, { tipo: 'aprovacao' }>): EdicaoDoCartao {
+  const editaveis = passo.editaveis ?? []
+  const forma = passo.esquema instanceof z.ZodObject ? (passo.esquema.shape as Record<string, unknown>) : {}
+  const opcoes = Object.fromEntries(editaveis.flatMap((k) => (forma[k] instanceof z.ZodEnum ? [[k, forma[k].options.map(String)]] : [])))
+  return { editaveis, ...(Object.keys(opcoes).length ? { opcoes } : {}) }
+}
 
 /** O hash dos argumentos do cartão, calculado de novo do que a execução gravou nos passos dela. */
 function preparado(passo: Extract<Passo, { tipo: 'aprovacao' }>, s: Estado): string | null {
@@ -672,7 +680,7 @@ export class Motor {
         status, expira_em, execucao_id, argumentos_hash, tipo, opcoes, extras)
       values (${ex.escritorio_id}, ${passo.ferramenta}, ${tx.json(parsed.data as never)}, ${resumo},
         ${ex.ator_tipo === 'pessoa' ? 'usuario' : ex.ator_tipo}, ${ex.ator_id}, ${ex.responsavel_id}, ${pode}, 'pendente', ${expira}, ${ex.id},
-        ${hashDe(parsed.data)}, 'aprovacao', null, ${tx.json({ ...deQuem(ex), passo: passo.nome, ordem: job.ordem, cartoes: passo.cartoes?.(s) ?? [] } as never)})
+        ${hashDe(parsed.data)}, 'aprovacao', null, ${tx.json({ ...deQuem(ex), passo: passo.nome, ordem: job.ordem, cartoes: passo.cartoes?.(s) ?? [], edicao: edicaoDoPasso(passo) } as never)})
       returning id`
     await tx`insert into passo_execucao (escritorio_id, execucao_id, ordem, nome, tipo, tentativa, estado, saida)
              values (${ex.escritorio_id}, ${ex.id}, ${job.ordem}, ${passo.nome}, 'aprovacao', ${job.tentativa}, 'aguardando', ${tx.json({ cartao_id: c!.id } as never)})`

@@ -301,9 +301,9 @@ function useExecutar(e: EmpresaVista, f: BpoItemFila, onEscolher: (id: string | 
   const [, setSecao] = usePersistente<string>(CHAVE_SECAO_ROTINAS, 'hoje')
   if (f.situacao !== 'aberto' || f.faltando.length) return null
   if (f.tipo === 'pagamento') return { rotulo: 'Ver em Aprovações', ferramenta: 'bpo.ler', icone: <ArrowRightIcon />, fazer: () => onEscolher(e.clienteId, 'aprovacoes') }
-  if (ehPague(f) && f.valor) return { rotulo: 'Lançar a conta', ferramenta: 'conta_pagar.capturar', icone: <PlusIcon />, fazer: onLancar }
+  if (ehPague(f) && f.valor) return { rotulo: 'Lançar a conta', ferramenta: 'bpo.conta.capturar', icone: <PlusIcon />, fazer: onLancar }
   if (f.codigo === 'FIN-004' && e.erp.modo === 'E2' && /lan[çc]ar|baixa/i.test(f.texto)) return { rotulo: `Lançar no ${e.erp.provedor}`, ferramenta: 'erp.baixar', icone: <ArrowRightIcon />, fazer: () => (setSecao('lancamentos'), onEscolher(e.clienteId, 'rotinas')) }
-  if (f.codigo === 'FIN-004' && /saldo|conferir|diferen/i.test(f.texto)) return { rotulo: 'Abrir a conciliação', ferramenta: 'conciliacao.confirmar', icone: <ArrowRightIcon />, fazer: () => (setSecao('conciliacao'), onEscolher(e.clienteId, 'rotinas')) }
+  if (f.codigo === 'FIN-004' && /saldo|conferir|diferen/i.test(f.texto)) return { rotulo: 'Abrir a conciliação', ferramenta: 'bpo.conciliacao.confirmar', icone: <ArrowRightIcon />, fazer: () => (setSecao('conciliacao'), onEscolher(e.clienteId, 'rotinas')) }
   if (ehErp(f) && f.bola === 'bpo') return { rotulo: 'Abrir a ficha do ERP', ferramenta: 'bpo.ler', icone: <ArrowRightIcon />, fazer: () => onEscolher(e.clienteId, 'carteira') }
   if (ehReceber(f) && f.bola === 'bpo' && !notasDe(f).some((n) => /preparei/i.test(n.texto)))
     return {
