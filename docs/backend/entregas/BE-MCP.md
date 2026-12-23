@@ -341,21 +341,24 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 
 É uma implementação só com a do #65: por baixo ficam o selo, `pode_aprovar`, o esquema conferido de novo e o `execucao_id` passado ao conector, que são de lá.
 
-- **ECD:** confere de novo o arquivo, as doze competências e se já foi entregue. Competência reaberta ou entrega feita por outro pedido na espera para a transmissão.
-- **Envio que pode ter chegado:** vale para o efeito `reservado` e também para o `falhou`, porque a consulta pode ter caído ou respondido cedo demais. Se o cartão não vale mais (validador, selo, esquema ou quem podia aprovar), a retomada só consulta o órgão pela chave. Se chegou, registra e conclui; se não chegou, para com o motivo, sem reenviar, e a chave fica livre para um pedido novo.
-- **Quando não há resposta, nada se libera.** `consultar` que lança erro mantém o efeito `reservado`; só `null` quer dizer "perguntei e não chegou". Conector sem `consultar` (os da estrutura do #65) não sabe responder: a execução para com o código do motivo, o efeito fica como estava, e a frase manda retomar quando a conferência voltar a valer ou desistir, se não saiu.
-- **O recibo é de quem enviou.** Quem toma a chave de um envio que falhou guarda de quem ele era (`resultado.anterior`) até enviar o seu. Se a consulta acha o envio anterior, o efeito é confirmado no nome dele, e o pedido novo termina com `ja_feito`, sem gravar o próprio arquivo nem quem o aprovou. A pessoa lê que a ECD já estava transmitida e, se for o caso, com outro arquivo: trocar é retificação, outro ato.
-- **A entrega fica registrada na hora**, na mesma transação, com a execução, o cartão, o aprovador e o arquivo de quem enviou. Quem pediu e quem aprovou aquele envio são avisados, e um terceiro pedido já para na entrada. Retomar o pedido que enviou aceita a entrega que está lá.
-- **Conector sem `consultar`:** pergunta dentro do `executar`. Ele chama `ao_sair` logo antes de mandar e devolve `repetido: true` quando acha um envio anterior; é assim que o motor sabe de quem é o recibo.
-- **Desistência:** desistir mantém a origem guardada do envio anterior. O que se achar depois não é atribuído a quem desistiu, porque só se desiste do que não saiu.
+- **ECD:** confere de novo o arquivo (dono, tipo e hash, relidos no banco), o CNPJ do cliente, as doze competências e se já foi entregue. O que mudou na espera para a transmissão.
+- **A porta de saída (`ao_sair`).** Logo antes de mandar, numa transação só, o motor confere de novo: a execução ainda está neste passo e nesta tentativa, a reserva é desta tentativa (`resultado.posse`), o cartão vale, **quem aprovou ainda pode aprovar** (conta, setor e cliente de agora; senão, `APROVADOR_SEM_PERMISSAO`) e o que `revalidar` confere. Só então o envio é anotado e sai. Quem perdeu a vez não manda e não derruba quem a tem.
+- **Todos os envios incertos ficam guardados** (`resultado.envios`), e não só o último. De quem é o que o órgão mostra se decide pelo cartão que o conector aponta (`envio.cartao_id`), depois pela `marca` (na ECD, o hash do arquivo) e, sem nada disso, por haver um candidato só. **Na dúvida, ninguém leva o recibo:** nada sai de novo, a entrega não se grava, e são avisados quem pediu, quem aprovou (também o que foi desistido) e a gestão do setor.
+- **A chave só se solta com certeza.** `consultar` devolve o envio, `NAO_SAIU` (nada desta chave ficou em dúvida) ou `null` ("não mostra agora", que não prova nada e mantém `reservado`). Resposta fora do esquema e `EM_DUVIDA` também mantêm. A recusa do órgão, depois da porta, solta. Se nada tinha saído e o cartão não vale mais, solta na hora, sem precisar desistir.
+- **Quem diz que não chegou é uma pessoa.** `execucao.retomar` aceita `confirmo_que_nao_saiu`: só pessoa, pela Heild (nem integrante nem assistente externo), com evento, para aquela tentativa. A Heild pergunta outra vez antes de acreditar. Nos conectores da estrutura, a resposta é em Configurações, Conectores, e a frase diz isso.
+- **Conector que não sabe perguntar** (sem `consultar` nem `pergunta_antes`): o que pode ter saído nunca se repete sozinho, nunca se solta e nunca manda "peça de novo".
+- **Envio em voo.** O motor dá 2 minutos a cada envio (`teto_ms`). O mesmo job entregue de novo espera esse prazo na fila; passado ele, pergunta antes de repetir. Quem declara `pergunta_antes` cuida do próprio prazo.
+- **A entrega fica registrada na hora**, na mesma transação, com a execução, o cartão, o aprovador e o arquivo de quem enviou, desde que o cartão dele ainda esteja aprovado; senão, uma pessoa confere e anexa o recibo. O aviso só vai a quem tem a conta ativa e alcança o cliente; sem ninguém, vai à gestão do setor.
+- **O recibo não depende do direito atual de quem pediu** (`registra`, no passo): o ato já está no órgão.
+- **Pedido novo por cima de um que parou com o envio:** `RETOMAR_ANTERIOR`, no pedido, na decisão e no ato.
+- **Fora dos passos** (`rotina.reprocessar`): a estrutura de conectores chama a mesma conferência (`Motor.conferirAto`), ao tomar a vez e logo antes de mandar.
 - **Falha atrasada** só mexe na reserva da própria execução e na tentativa em andamento.
 - **`propor` e `pedirDeNovo`** conferem com `validarApenas`: a operação não grava nada ao se preparar.
 
 **Para depois**, antes de um conector de verdade:
 
-- O conector precisa de limite de tempo próprio, menor que o do job. Hoje a repetição pode desistir com o primeiro envio ainda em voo; retomar a execução recupera.
-- **Condição do conector de verdade da ECD:** a consulta devolve o hash do arquivo entregue. Sem ele, se o envio anterior chega só depois de o pedido novo ter enviado o dele sem resposta, o recibo não diz de qual dos dois é.
-- Conector sem `consultar`, com o cartão que não vale mais e o envio que pode ter saído, só se resolve pela pergunta ao órgão, que é da BE-E4A.
+- **O cofre não confere se quem aprovou ainda pode.** O papel dele no banco (`cofre_executor`) só lê o id das contas. O motor e a estrutura conferem antes de chegar lá; fica descoberto quem falar direto com o cofre, com o token do worker e um cartão de aprovador que perdeu o acesso. Abrir a leitura é decisão da BE-E4A.
+- **Condição do conector de verdade da ECD:** a consulta devolve o hash do arquivo entregue. Sem ele, com mais de um envio incerto, a entrega não se grava sozinha.
 - A tarefa ligada ao pedido que enviou só é concluída quando ele é retomado; o aviso diz isso.
 - "Já saiu" conta também o ato que outra execução fez (`ja_feito`) e não tem prazo. Nenhum procedimento de hoje tem dois atos no mesmo cartão.
 - A conferência não trava a competência entre a leitura do validador e a gravação: sobra uma janela de milissegundos.

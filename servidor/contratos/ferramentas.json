@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "f15e49eb22177a77",
+  "catalogo_hash": "48a1e7d1960088bf",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4885,13 +4885,16 @@
     {
       "name": "execucao_retomar",
       "nome": "execucao.retomar",
-      "description": "Retoma do último passo gravado uma execução que falhou ou parou por orçamento.",
+      "description": "Retoma do último passo gravado uma execução que falhou ou parou por orçamento. `confirmo_que_nao_saiu` só quando uma pessoa conferiu no órgão que o envio em dúvida não chegou.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "execucao_id": {
             "type": "string"
+          },
+          "confirmo_que_nao_saiu": {
+            "type": "boolean"
           }
         },
         "required": [
