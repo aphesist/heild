@@ -87,7 +87,7 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
 
   Sem essa linha, o token de dispositivo é recusado. A junção dos dois branches foi testada com o token de verdade. A captura só vale com o escritório ligado e o termo aceito, exige cliente, SHA-256 e portal ativo, e só o dispositivo que pediu a URL registra o envio.
 - **EXT.** Formato: `documento.preparar_envio {cliente_id, nome_arquivo, tipo_conteudo, tamanho_bytes, sha256}` e `documento.registrar {envio_id, origem_portal, nome_arquivo?, competencia?, tipo?}`.
-- **BE-E4B (agente local).** O conector recebe `credencial_ref`, que no `agente_local` guarda o id do dispositivo. **Proposta a confirmar:** `raiz_armazenamento` é a fonte das pastas, com o mesmo id de raiz no agente, e `armazenamento.raizes_definir` deixa de existir. Falta o repasse das pastas ao dispositivo.
+- **BE-E4B (agente local).** O conector recebe `credencial_ref`, que no `agente_local` guarda o id do dispositivo. **Proposta a confirmar:** `raiz_armazenamento` é a fonte das pastas, com o mesmo id de raiz no agente, e `armazenamento.raizes_definir` deixa de existir. Falta o repasse ao dispositivo: um gancho em `armazenamento.configurar` que entrega, na mesma transação, o dispositivo e todas as raízes ativas da conexão (assim o agente também para de indexar a pasta pausada). A BE-E4B concorda; faz sentido entrar depois dos dois PRs.
 
 ## 7. O que a tela precisa chamar (para a trilha BE-SYNC)
 
