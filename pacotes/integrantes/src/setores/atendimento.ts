@@ -7,6 +7,8 @@ import { resolverCom } from '../metas.ts'
  * Gestão e Atendimento. GES-FAQ-RESPONDER: a mensagem do cliente é ligada a uma pergunta
  * frequente da base do setor; a resposta que sai é o TEXTO APROVADO da base, nunca um texto do
  * modelo. Enviar ao cliente é irreversível: cartão sempre. Sem resposta na base, uma pessoa responde.
+ * Só responde o que é igual para todo cliente. O que tem data, valor ou situação de um cliente nunca
+ * sai de texto pronto: vem do dado dele (outra categoria de envio) ou de uma pessoa (`pedeDadoDoCliente`).
  * A base é memória do setor (muda só por proposta aprovada, decisão 6); sem ela, vale a padrão.
  */
 
@@ -19,13 +21,27 @@ export interface PerguntaFrequente {
 
 export const BASE_PADRAO: PerguntaFrequente[] = [
   { id: 'segunda_via_boleto', pergunta: 'Como pego a segunda via do boleto de honorários?', palavras: ['boleto', 'segunda via', 'honorário', 'honorarios', 'mensalidade'], resposta: 'A segunda via do boleto de honorários fica no app, em Financeiro › Boletos. Se preferir, respondemos com o PDF por aqui.' },
-  { id: 'prazo_guias', pergunta: 'Quando recebo as guias do mês?', palavras: ['guia', 'guias', 'imposto', 'quando', 'recebo', 'das'], resposta: 'As guias do mês são enviadas até o dia 10, pelo app e por aqui. Avisamos se alguma depender de documento seu.' },
   { id: 'enviar_documentos', pergunta: 'Como envio os documentos do mês?', palavras: ['enviar', 'mandar', 'documentos', 'notas', 'extrato'], resposta: 'Os documentos do mês podem ser enviados pelo app, em Arquivos › Enviar, ou respondendo esta conversa com os arquivos.' },
   { id: 'certidao_negativa', pergunta: 'Como consigo uma certidão negativa?', palavras: ['certidão', 'certidao', 'negativa', 'cnd'], resposta: 'Pedimos a certidão negativa para você. Ela fica no app, em Arquivos › Certidões, assim que for emitida.' },
   { id: 'horario_atendimento', pergunta: 'Qual o horário de atendimento?', palavras: ['horário', 'horario', 'atendimento', 'funciona', 'aberto'], resposta: 'Atendemos de segunda a sexta, das 8h às 18h. Mensagens fora do horário são respondidas no dia útil seguinte.' },
 ]
 
 const normalizar = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+
+const DADO_DO_CLIENTE = [
+  /\bvenc(e|em|eu|eram|er|ido|ida|idos|idas|imento|imentos)\b/,
+  /\b(valor|valores)\b|\bquanto\b(?! tempo)|\bprazo (para|pra|de) pag|\b(tenho que|preciso|devo) pagar\b/,
+  /\b(guias?|impostos?|tributos?|darfs?|gps|dae|gare|gnre|fgts|inss|icms|iss|ipi|irpj|irpf|csll|pis|cofins)\b/,
+  /\b(o|do|no|meu|seu|nosso|um) das\b|\bdas\b(?=\W*$|\W+(do|deste|desse) mes\b)/,
+  /\bparcel|\bpenden|\bdebitos?\b|\bdividas?\b|\bmultas?\b|\bdevendo\b|\batrasad|\bobrigac|\bdeclarac/,
+  /\b(situacao|status|andamento)\b|\bem dia\b|\bja (saiu|sairam|foi|foram|chegou|chegaram|ficou|ficaram|esta|estao|enviaram|mandaram)\b/,
+]
+/** A mensagem pergunta data, valor ou situação de um cliente? Em código, para não depender da escolha do modelo. */
+export function pedeDadoDoCliente(texto: string) {
+  // "Certidão negativa de débitos" é o nome do documento, não uma dívida.
+  const t = normalizar(texto).replace(/\bnegativas? de debitos?\b/g, 'negativa')
+  return DADO_DO_CLIENTE.some((r) => r.test(t))
+}
 
 /** As candidatas por sobreposição de palavras (código), as quatro melhores, mais "nenhuma". */
 export function candidatasFaq(texto: string, base: PerguntaFrequente[]) {
@@ -53,7 +69,8 @@ export const contratoFaq = definirContrato({
 
 const baseDe = (memoria: Readonly<Record<string, unknown>>) => {
   const m = z.array(z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string().max(1500) }).strict()).safeParse(memoria.faq)
-  return m.success && m.data.length ? m.data : BASE_PADRAO
+  // Pergunta da base que pede dado do cliente não vale, mesmo aprovada antes desta regra.
+  return (m.success && m.data.length ? m.data : BASE_PADRAO).filter((f) => !pedeDadoDoCliente(f.pergunta))
 }
 
 const opcoesFaq = {
@@ -70,6 +87,8 @@ const opcoesFaq = {
   memoria: ['faq'],
   ler: (d, memoria) => {
     const base = baseDe(memoria)
+    if (pedeDadoDoCliente(d.texto))
+      return { tipo: d.tipo, candidatas: { faq_id: ['nenhuma'] }, regra: { escolha: { faq_id: 'nenhuma' }, motivo: 'Pede data, valor ou situação do cliente.' }, trecho: d.texto, contexto: { base, pede_dado_do_cliente: true } }
     const ids = candidatasFaq(d.texto, base)
     return { tipo: d.tipo, candidatas: { faq_id: [...ids, 'nenhuma'] }, regra: null, trecho: d.texto, contexto: { base } }
   },

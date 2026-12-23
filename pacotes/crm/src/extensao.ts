@@ -42,8 +42,11 @@ export interface ExtensaoCrm extends ExtensaoProcessos {
   parar: () => Promise<void>
 }
 
-/** Desenvolvimento é sempre declarado: sem nenhuma das duas variáveis, vale como produção. */
-const emDesenvolvimento = (env: NodeJS.ProcessEnv) => env.HEILD_DEMONSTRACAO === '1' || env.NODE_ENV === 'development' || env.NODE_ENV === 'test'
+/**
+ * Desenvolvimento é sempre declarado, com o valor escrito no ambiente: não segue o padrão que a API dá
+ * a `HEILD_DEMONSTRACAO` quando ela falta. Com `NODE_ENV=production`, nunca.
+ */
+const emDesenvolvimento = (env: NodeJS.ProcessEnv) => env.NODE_ENV !== 'production' && (env.HEILD_DEMONSTRACAO === '1' || env.NODE_ENV === 'development')
 /**
  * Os conectores que existem neste ambiente. Dois não ligam fora de desenvolvimento:
  *  - `whatsapp_web`: fala HTTP na rede interna e lê a chave do ambiente. Espera a exceção no contrato

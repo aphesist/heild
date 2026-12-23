@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { formatarCnpj } from '@heild/dominio'
 import { comEscritorio, contextoDeIntegrante, definirContrato, definirProcedimento, definirValidador, ErroHeild, ErroRegra, integranteDoSetor, type Estado, type Ferramenta, type Procedimento } from '@heild/processos'
 import { NOME_DO_SETOR, resolverCom, SETORES_DE_DESTINO, setoresPorPalavras } from '@heild/integrantes'
-import { responsavelDaCarteira } from './conversa.ts'
+import { responsavelDaCarteira, semProva } from './conversa.ts'
 import type { DepsCrm } from './nucleo.ts'
 import { cortar } from './texto.ts'
 
@@ -112,8 +112,8 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
             from mensagem m join conversa c on c.id = m.conversa_id left join canal k on k.id = m.canal_id where m.id = ${s.entrada.mensagem_id}`
           if (!m) throw new ErroRegra('EMAIL_INEXISTENTE', 'E-mail não encontrado.', 'mensagem_id')
           if (m.canal !== 'email' || m.direcao !== 'entrada') throw new ErroRegra('NAO_E_EMAIL_DE_ENTRADA', 'Só se tria e-mail que chegou.', 'mensagem_id')
-          const extras = (m.extras ?? {}) as { assunto?: string; midias?: { nome: string | null }[]; triagem_email?: unknown; remetente_nao_confirmado?: boolean }
-          const sem_prova = extras.remetente_nao_confirmado === true
+          const extras = (m.extras ?? {}) as { assunto?: string; midias?: { nome: string | null }[]; triagem_email?: unknown }
+          const sem_prova = semProva(extras)
           if (extras.triagem_email) throw new ErroRegra('JA_TRIADO', 'Este e-mail já foi triado.')
           // Sem prova do remetente, nada entra calado na tarefa do cliente: nasce outra, com o aviso.
           const [t] = m.tarefa_id && !sem_prova ? await tx`select id from tarefa where id = ${m.tarefa_id} and status not in ('concluida', 'cancelada') and arquivado_em is null` : []

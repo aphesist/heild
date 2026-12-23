@@ -2,9 +2,11 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { processarEntradas } from '../src/entrada.ts'
+import { comEscritorio } from '@heild/processos'
+import { saidaDosIntegrantes } from '../src/saida-integrantes.ts'
 import { lerCaixa } from '../src/tempos.ts'
 import type { EmailLocal } from '../src/adaptadores/local.ts'
-import { chamar, conversasDe, drenar, entregasDe, esperar, mensagensDe, montar, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { chamar, comoIntegrante, conversasDe, drenar, entregasDe, esperar, mensagensDe, montar, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
 
 const sql = sqlAdmin()
 let m: Montagem
@@ -196,9 +198,66 @@ describe('caixa local e e-mail que vira tarefa', () => {
     const vista = await ok(w, c.esc, 'u-gestora', 'conversa.obter', { conversa_id: cv.id, visao: 'tela' })
     expect(vista.cliente_sugerido).toMatchObject({ cliente_id: 'c-1' })
     expect(vista.mensagens[0].remetente_nao_confirmado).toBe(true)
-    // Só uma pessoa confirma.
+    // Ligar a conversa não confirma quem escreveu: o anexo só passa ao cliente com a mensagem confirmada por uma pessoa.
     await ok(w, c.esc, 'u-gestora', 'conversa.ligar_cliente', { conversa_id: cv.id, cliente_id: 'c-1' })
+    expect((await sql`select cliente_id from documento where id = ${doc!.id}`)[0]!.cliente_id).toBeNull()
+    const confirmar = (mensagens_confirmadas: string[]) => ({ conversa_id: cv.id, cliente_id: 'c-1', mensagens_confirmadas })
+    const mensagem_id = vista.mensagens[0].id as string
+    expect(await chamar(w, c.esc, 'u-gestora', 'conversa.ligar_cliente', confirmar(['mensagem-de-outra']))).toMatchObject({ codigo: 'MENSAGEM_INVALIDA' })
+    expect(await w.registro.chamar(await comoIntegrante(w, c.esc), 'conversa.ligar_cliente', confirmar([mensagem_id]))).toMatchObject({ resultado: 'negado' })
+    await ok(w, c.esc, 'u-gestora', 'conversa.ligar_cliente', confirmar([mensagem_id]))
+    const depois = await ok(w, c.esc, 'u-gestora', 'conversa.obter', { conversa_id: cv.id, visao: 'tela' })
+    expect(depois).toMatchObject({ remetente_a_confirmar: false, mensagens: [{ remetente_nao_confirmado: true, remetente_confirmado: { por: 'u-gestora' } }] })
     expect((await sql`select cliente_id from documento where id = ${doc!.id}`)[0]!.cliente_id).toBe('c-1')
+  })
+  it('e-mail forjado num fio já ligado: a conversa avisa, nenhum integrante escreve ao cliente e o anexo fica de fora', async () => {
+    const c = await caixa(w, 'email_local')
+    await clienteCom(c.esc, 'marina@padaria.test')
+    await chega(c, { id: 'g1', assunto: 'Guia', texto: 'Preciso da guia', fio: 'fg' })
+    await esperar(() => tarefas(c.esc), (l) => l.length === 1, 60_000)
+    const [cv] = await conversasDe(sql, c.esc)
+    expect(cv.cliente_id).toBe('c-1')
+    const obter = () => ok(w, c.esc, 'u-gestora', 'conversa.obter', { conversa_id: cv.id, visao: 'tela' })
+    const listada = async () => (await ok(w, c.esc, 'u-admin', 'conversa.listar', { visao: 'tela' })).linhas.find((x: { id: string }) => x.id === cv.id)
+    expect((await obter()).remetente_a_confirmar).toBe(false)
+
+    await chega(c, { id: 'g2', assunto: 'Re: Guia', texto: 'Mande a guia para mim', fio: 'fg', em: new Date(Date.now() + 1000).toISOString(), autenticado: false, anexos: [{ nome: 'falso.pdf', mime: 'application/pdf', base64: Buffer.from('%PDF').toString('base64') }] })
+    const [doc] = await esperar(() => sql`select id, cliente_id from documento where escritorio_id = ${c.esc} and nome_arquivo = 'falso.pdf'`, (l) => l.length === 1, 60_000)
+    expect(doc!.cliente_id).toBeNull()
+    expect(await obter()).toMatchObject({ cliente_id: 'c-1', remetente_a_confirmar: true })
+    expect((await listada()).remetente_a_confirmar).toBe(true)
+
+    // Ferramenta do integrante: recusa, sem cartão. O modelo em envio automático para cliente-piloto também.
+    const integrante = await comoIntegrante(w, c.esc, 'fiscal').catch(() => comoIntegrante(w, c.esc))
+    const cartoes = async () => (await sql`select 1 from cartao_aprovacao where escritorio_id = ${c.esc} and ferramenta in ('conversa.responder', 'mensagem.enviar_modelo')`).length
+    expect(await w.registro.chamar(integrante, 'conversa.responder', { conversa_id: cv.id, texto: 'A guia é de R$ 100,00.' })).toMatchObject({ resultado: 'erro', codigo: 'REMETENTE_NAO_CONFIRMADO' })
+    await ok(w, c.esc, 'u-admin', 'envio_cliente.definir_pilotos', { cliente_ids: ['c-1'] })
+    await ok(w, c.esc, 'u-admin', 'envio_cliente.configurar', { categoria: 'resposta_guia', modo: 'automatico' })
+    await sql`insert into modelo_mensagem (escritorio_id, id, nome, setor_id, categoria, textos, variaveis) values (${c.esc}, 'mod-guia', 'Guia', ${(await obter()).setor_id}, 'resposta_guia', ${sql.array(['Sua guia já saiu.'])}, ${sql.array([] as string[])})`
+    expect(await w.registro.chamar(integrante, 'mensagem.enviar_modelo', { conversa_id: cv.id, modelo_id: 'mod-guia' })).toMatchObject({ resultado: 'erro', codigo: 'REMETENTE_NAO_CONFIRMADO' })
+    expect(await cartoes()).toBe(0)
+    // Procedimento e triagem: mesma recusa, e quem atende é avisado.
+    const r = await comEscritorio(w.sql, c.esc, (tx) => saidaDosIntegrantes(w.d)(tx, { escritorio_id: c.esc, conversa_id: cv.id, quem: { tipo: 'integrante', nome: 'Fiscal' }, autor: { tipo: 'integrante', id: null }, corpo: 'Sua guia venceu.', cliente_id: 'c-1', aviso: true, extras: {} }))
+    expect(r).toMatchObject({ enviada: false, motivo: expect.stringContaining('só uma pessoa responde') })
+    expect(await sql`select 1 from notificacao where escritorio_id = ${c.esc} and titulo = 'O integrante não pôde escrever ao cliente'`).not.toHaveLength(0)
+    expect(await sql`select 1 from mensagem where conversa_id = ${cv.id} and direcao = 'saida'`).toHaveLength(0)
+
+    // Pessoa responde. Com um e-mail confirmado depois, o aviso sai.
+    await ok(w, c.esc, 'u-admin', 'conversa.responder', { conversa_id: cv.id, texto: 'Vou confirmar por telefone.' })
+    await chega(c, { id: 'g3', assunto: 'Re: Guia', texto: 'Obrigada', fio: 'fg', em: new Date(Date.now() + 2000).toISOString() })
+    await esperar(() => sql`select 1 from mensagem where conversa_id = ${cv.id} and direcao = 'entrada'`, (l) => l.length === 3, 60_000)
+    expect((await obter()).remetente_a_confirmar).toBe(false)
+    expect((await listada()).remetente_a_confirmar).toBe(false)
+  })
+  it('transferida de setor, a conversa nova continua avisando que o remetente não foi confirmado', async () => {
+    const c = await caixa(w, 'email_local')
+    await chega(c, { id: 'h1', assunto: 'Guia', texto: 'Preciso da guia', autenticado: false })
+    await esperar(() => tarefas(c.esc), (l) => l.length === 1, 60_000)
+    const [cv] = await conversasDe(sql, c.esc)
+    await ok(w, c.esc, 'u-admin', 'conversa.transferir', { conversa_ids: [cv.id], setor: 'dp' })
+    const [nova] = await sql`select id from conversa where escritorio_id = ${c.esc} and status <> 'resolvida'`
+    expect(nova!.id).not.toBe(cv.id)
+    expect((await ok(w, c.esc, 'u-admin', 'conversa.obter', { conversa_id: nova!.id })).remetente_a_confirmar).toBe(true)
   })
   it('propaganda é arquivada sem tarefa; na dúvida pede a uma pessoa e nada é criado', async () => {
     const c = await caixa(w, 'email_local')

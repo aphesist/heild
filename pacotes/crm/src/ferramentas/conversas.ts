@@ -3,7 +3,7 @@ import { autorizarFerramenta, enfileirar, ErroPermissao, ErroRegra, idDoAtor, me
 import { NOME_DO_SETOR } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
 import { avisar, ehEmail, lerCanal, type Canal } from '../canal.ts'
-import { alvoDa, atendeSetor, canalDaConversa, canalDoSetor, clienteDaPessoa, contatoDaIdentidade, criarConversa, falar, gravarMensagem, interromperFluxo, lerConversa, quemFala, responsavelDaCarteira, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
+import { alvoDa, atendeSetor, canalDaConversa, canalDoSetor, clienteDaPessoa, contatoDaIdentidade, criarConversa, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, quemFala, remetenteAConfirmar, responsavelDaCarteira, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
 import { impedimento } from '../saida.ts'
 import { FILA_LEMBRETE } from '../tempos.ts'
@@ -172,7 +172,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const busca = e.busca ? `%${e.busca.replace(/[\\%_]/g, '\\$&')}%` : null
         const l = await tx`
           select c.id, c.setor_id, c.status, c.cliente_id, cl.nome as cliente, c.cliente_inferido, c.lead_id, c.pessoa_id, p.nome as contato, c.responsavel_id, u.nome as responsavel, c.canal_id, c.canal_resposta_atual as canal, c.assunto, c.etiquetas, c.resumo, c.no_fluxo, c.tarefa_id,
-            c.origem_roteamento, c.escolha_cliente, c.sugestao_integrante, c.aguardando_ate, c.motivo_resolucao, c.ultima_mensagem_em, c.criado_em, ${instante(tx, 'c.ultima_mensagem_em')} as marca ${e.visao === 'tela' ? tx`, um.direcao as ultima_direcao, um.autor_tipo as ultima_autor, left(um.corpo, 140) as ultima_previa, um.status_entrega as ultima_entrega` : tx``}
+            c.origem_roteamento, c.escolha_cliente, c.sugestao_integrante, c.aguardando_ate, c.motivo_resolucao, c.ultima_mensagem_em, c.criado_em, ${instante(tx, 'c.ultima_mensagem_em')} as marca ${e.visao === 'tela' ? tx`, um.direcao as ultima_direcao, um.autor_tipo as ultima_autor, left(um.corpo, 140) as ultima_previa, um.status_entrega as ultima_entrega, case when c.canal_resposta_atual = 'email' then ${remetenteAConfirmar(tx, tx`c.id`)} else false end as remetente_a_confirmar` : tx``}
           from conversa c left join pessoa p on p.escritorio_id = c.escritorio_id and p.id = c.pessoa_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.responsavel_id
             ${e.visao === 'tela' ? tx`left join lateral (select direcao, autor_tipo, corpo, status_entrega from mensagem m where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id and m.direcao <> 'nota_interna' order by m.criado_em desc, m.id desc limit 1) um on true` : tx``}
           where c.arquivado_em is null and c.no_fluxo = ${e.no_fluxo} and ${visivel(tx, v)}
@@ -214,7 +214,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       executar: async ({ tx, ctx, e, s: c }) => {
         const cadeia = await cadeiaDe(tx, c.id)
         const [ficha] = await tx`
-          select p.nome as contato, p.tipo as contato_tipo, i.valor as endereco, i.opt_in_em, i.opt_out_em, i.bloqueada_em, cl.nome as cliente, u.nome as responsavel, k.nome as canal_nome, k.modo as canal_modo, l.etapa as lead_etapa,
+          select p.nome as contato, p.tipo as contato_tipo, i.valor as endereco, i.opt_in_em, i.opt_out_em, i.bloqueada_em, cl.nome as cliente, u.nome as responsavel, k.nome as canal_nome, k.modo as canal_modo, l.etapa as lead_etapa, ${remetenteAConfirmar(tx, tx`c.id`)} as remetente_a_confirmar,
             (select n.id from conversa n where n.escritorio_id = c.escritorio_id and n.conversa_anterior_id = c.id order by n.criado_em desc limit 1) as conversa_seguinte_id
           from conversa c left join pessoa p on p.escritorio_id = c.escritorio_id and p.id = c.pessoa_id left join identidade i on i.escritorio_id = c.escritorio_id and i.id = c.identidade_id left join cliente cl on cl.escritorio_id = c.escritorio_id and cl.id = c.cliente_id
             left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.responsavel_id left join canal k on k.escritorio_id = c.escritorio_id and k.id = c.canal_id left join lead l on l.escritorio_id = c.escritorio_id and l.id = c.lead_id where c.id = ${c.id}`
@@ -427,9 +427,9 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
     }),
     ferramentaCrm(d, {
       nome: 'conversa.ligar_cliente',
-      descricao: 'Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele.',
+      descricao: 'Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele. O anexo de e-mail com remetente não confirmado só passa ao cliente com a mensagem em mensagens_confirmadas.',
       meta: { nivel: 'executar' },
-      entrada: z.object({ conversa_id: Id, cliente_id: Id }),
+      entrada: z.object({ conversa_id: Id, cliente_id: Id, mensagens_confirmadas: z.array(Id).max(20).default([]).describe('E-mails com remetente não confirmado que a pessoa conferiu por outro canal.') }),
       carregar: umaConversa,
       executar: async ({ tx, ctx, e, s: c, evento }) => {
         // O cliente de destino também precisa ser visível para quem liga (carteira).
@@ -440,13 +440,22 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         if (ctx.ator.tipo === 'integrante' && !(await clienteDaPessoa(tx, c.pessoa_id ?? '')).quantos) throw new ErroPermissao('conversa.ligar_cliente', 'Contato sem cadastro só é ligado a cliente por uma pessoa.')
         const [falso] = ctx.ator.tipo === 'integrante' ? await tx`select 1 from mensagem where conversa_id = ${c.id} and extras ? 'remetente_nao_confirmado' limit 1` : []
         if (falso) throw new ErroPermissao('conversa.ligar_cliente', 'O remetente deste e-mail não foi confirmado: só uma pessoa liga a conversa ao cliente.')
+        // Confirmar é mensagem por mensagem: o e-mail que chegou enquanto a pessoa olhava não vai junto.
+        const confirmadas = [...new Set(e.mensagens_confirmadas)]
+        if (confirmadas.length) {
+          const por = pessoaDe(ctx, 'conversa.ligar_cliente')
+          const l = await tx`
+            update mensagem set extras = extras || ${tx.json({ remetente_confirmado: { por: por.usuario_id, nome: por.nome, em: d.agora() } } as never)}
+            where id = any(${confirmadas}) and conversa_id = any(${await cadeiaDe(tx, c.id)}) and direcao = 'entrada' and extras ? 'remetente_nao_confirmado' returning id`
+          if (l.length !== confirmadas.length) throw new ErroRegra('MENSAGEM_INVALIDA', 'Só se confirma e-mail desta conversa com o remetente por confirmar.', 'mensagens_confirmadas')
+        }
         await tx`update conversa set cliente_id = ${e.cliente_id}, cliente_inferido = false, lead_id = null, extras = extras - 'cliente_sugerido' where id = ${c.id}`
         if (c.pessoa_id) {
           await tx`insert into contato_cliente (escritorio_id, pessoa_id, cliente_id) values (${c.escritorio_id}, ${c.pessoa_id}, ${e.cliente_id}) on conflict (escritorio_id, pessoa_id, cliente_id) do update set arquivado_em = null`
           await tx`update pessoa set tipo = 'cliente' where id = ${c.pessoa_id} and tipo in ('terceiro', 'lead')`
         }
-        await tx`update documento set cliente_id = ${e.cliente_id} where cliente_id is null and mensagem_id in (select id from mensagem where conversa_id = ${c.id})`
-        await evento({ ...daConversa(c, 'ligar_cliente', `Conversa ligada ao cliente ${cl.nome}`, { de: c.cliente_id, para: e.cliente_id }), cliente_id: e.cliente_id })
+        await tx`update documento set cliente_id = ${e.cliente_id} where cliente_id is null and mensagem_id in (select id from mensagem where (conversa_id = ${c.id} or id = any(${confirmadas})) and not (extras ? 'remetente_nao_confirmado' and not extras ? 'remetente_confirmado'))`
+        await evento({ ...daConversa(c, 'ligar_cliente', `Conversa ligada ao cliente ${cl.nome}`, { de: c.cliente_id, para: e.cliente_id, ...(confirmadas.length ? { mensagens_confirmadas: confirmadas } : {}) }), cliente_id: e.cliente_id })
         return { conversa_id: c.id, cliente_id: e.cliente_id }
       },
     }),
@@ -472,7 +481,11 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       nome: 'conversa.responder',
       descricao: 'Envia uma mensagem ao cliente pela conversa, identificada com quem fala. Do integrante, vira cartão para uma pessoa aprovar.',
       entrada: z.object({ conversa_id: Id, texto: Texto, documento_ids: z.array(Id).max(5).default([]), responde_a: Id.optional() }),
-      carregar: umaConversa,
+      carregar: async (tx, e, ctx) => {
+        const r = await umaConversa(tx, e)
+        if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, r.s.id)
+        return r
+      },
       resumo: (e) => `Enviar ao cliente: “${cortar(e.texto, 200)}”${e.documento_ids.length ? ` com ${e.documento_ids.length} anexo(s)` : ''}`,
       quem_aprova: (c) => ({ responsavel_id: c.responsavel_id, setor_id: c.setor_id }),
       executar: async ({ tx, ctx, e, s: c, aprovada_por, evento }) => {
@@ -558,7 +571,7 @@ async function lerMensagens(tx: Tx, conversas: string[], e: { visao: 'compacta' 
   const cur = lerCursor(e.cursor)
   const l = await tx`
     select m.id, m.conversa_id, m.criado_em, ${instante(tx, 'm.criado_em')} as marca, m.direcao, m.canal, m.autor_tipo, m.autor_id, m.extras->>'quem_fala' as quem_fala, m.extras->>'tipo' as tipo, ${e.visao === 'tela' ? tx`m.corpo` : tx`left(m.corpo, 500) as corpo`}, left(m.transcricao, ${e.visao === 'tela' ? 20000 : 500}) as transcricao,
-      m.status_entrega, m.origem_externa, m.editada_em, m.apagada_no_canal_em ${e.visao === 'tela' ? tx`, m.extras->'midias' as midias, m.extras->'anexos' as anexos, (select jsonb_agg(jsonb_build_object('corpo', v.corpo, 'ate', v.valeu_ate) order by v.id) from mensagem_versao v where v.escritorio_id = m.escritorio_id and v.mensagem_id = m.id) as versoes, m.extras->'editada_no_aparelho' as editada_no_aparelho, m.extras->>'assunto' as assunto, coalesce((m.extras->>'remetente_nao_confirmado')::boolean, false) as remetente_nao_confirmado, (select r.id from mensagem r where r.escritorio_id = m.escritorio_id and r.canal_id = m.canal_id and r.id_externo = m.extras->>'responde_a') as responde_a, m.extras->'aprovada_por' as aprovada_por, en.estado as entrega, en.sair_em, en.erro_codigo, en.erro_mensagem` : tx``}
+      m.status_entrega, m.origem_externa, m.editada_em, m.apagada_no_canal_em ${e.visao === 'tela' ? tx`, m.extras->'midias' as midias, m.extras->'anexos' as anexos, (select jsonb_agg(jsonb_build_object('corpo', v.corpo, 'ate', v.valeu_ate) order by v.id) from mensagem_versao v where v.escritorio_id = m.escritorio_id and v.mensagem_id = m.id) as versoes, m.extras->'editada_no_aparelho' as editada_no_aparelho, m.extras->>'assunto' as assunto, coalesce((m.extras->>'remetente_nao_confirmado')::boolean, false) as remetente_nao_confirmado, m.extras->'remetente_confirmado' as remetente_confirmado, (select r.id from mensagem r where r.escritorio_id = m.escritorio_id and r.canal_id = m.canal_id and r.id_externo = m.extras->>'responde_a') as responde_a, m.extras->'aprovada_por' as aprovada_por, en.estado as entrega, en.sair_em, en.erro_codigo, en.erro_mensagem` : tx``}
     from mensagem m ${e.visao === 'tela' ? tx`left join entrega_mensagem en on en.escritorio_id = m.escritorio_id and en.mensagem_id = m.id` : tx``}
     where m.conversa_id = any(${conversas}) ${cur ? tx`and (m.criado_em, m.id) < (${cur.em}::text::timestamptz, ${cur.id})` : tx``}
     order by m.criado_em desc, m.id desc limit ${limite + 1}`

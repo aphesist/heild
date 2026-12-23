@@ -177,7 +177,7 @@ describe('5. número de outro escritório ou sem prova', () => {
 describe('6. o que não liga fora de desenvolvimento', () => {
   it('WAHA e caixa de e-mail local só com o ambiente declarado; fora dele o cadastro é recusado e o webhook não existe', async () => {
     const nomes = (env: NodeJS.ProcessEnv) => adaptadoresPadrao(env).map((a) => a.conector)
-    for (const env of [{}, { NODE_ENV: 'production' }, { NODE_ENV: 'production', HEILD_DEMONSTRACAO: '0' }]) expect(nomes(env)).toEqual(['whatsapp_cloud', 'gmail', 'graph'])
+    for (const env of [{}, { NODE_ENV: 'production' }, { NODE_ENV: 'production', HEILD_DEMONSTRACAO: '0' }, { NODE_ENV: 'production', HEILD_DEMONSTRACAO: '1' }, { NODE_ENV: 'test' }, { HEILD_DEMONSTRACAO: '' }]) expect(nomes(env)).toEqual(['whatsapp_cloud', 'gmail', 'graph'])
     for (const env of [{ HEILD_DEMONSTRACAO: '1' }, { NODE_ENV: 'development' }]) expect(nomes(env)).toEqual(expect.arrayContaining(['whatsapp_web', 'email_local']))
     const s = await semear(sql)
     const todos = new Map(m.d.adaptadores)

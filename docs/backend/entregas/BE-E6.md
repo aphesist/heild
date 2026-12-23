@@ -60,7 +60,7 @@ Os quatro laços leem tabelas, não filas: precisam rodar junto. Mais de um work
 | `HEILD_SEGREDO_WHATSAPP_CLOUD_APP_SECRET`, `_VERIFY_TOKEN` | API | Assinatura e desafio da Meta |
 | `HEILD_SEGREDO_CANAL_<ID>_TOKEN`, `_REFRESH_TOKEN` | API, worker | Token do número oficial; autorização da caixa de e-mail |
 | `HEILD_SEGREDO_GMAIL_CLIENT_ID`, `_CLIENT_SECRET` (e `GRAPH_`) | API, worker | Aplicativo OAuth |
-| `HEILD_DEMONSTRACAO=1` ou `NODE_ENV=development` | API, worker | Declara desenvolvimento. Sem uma das duas, o WAHA (`whatsapp_web`) e a caixa de e-mail em pasta (`email_local`) não existem: o cadastro é recusado e o webhook responde 404 |
+| `HEILD_DEMONSTRACAO=1` ou `NODE_ENV=development` | API, worker | Declara desenvolvimento. Vale só o valor escrito, nunca o padrão da API; com `NODE_ENV=production` não vale em nenhum caso. Sem uma das duas, o WAHA (`whatsapp_web`) e a caixa de e-mail em pasta (`email_local`) não existem: o cadastro é recusado e o webhook responde 404 |
 | `HEILD_CRM_ARQUIVOS_DIR`, `HEILD_EMAIL_LOCAL_DIR` | API, worker | Pastas da mídia e da caixa local. A da mídia precisa ser a mesma nos dois |
 
 **HTTP na rede interna** é uma exceção declarada, só do WAHA. O pedido sai apenas se o host está na lista, se todos os endereços dele são privados e se leva a chave da API. Qualquer outro caso é recusado, mesmo que o host público esteja na lista por engano. Todo o resto só fala HTTPS.
@@ -103,6 +103,7 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Assumir, repassar a alguém, transferir de setor | `conversa.assumir`, `conversa.repassar`, `conversa.transferir` |
 | Aguardando, resolver, etiquetas, lembrete | `conversa.marcar_aguardando`, `conversa.resolver`, `conversa.etiquetar`, `conversa.agendar_lembrete` |
 | Confirmar o cliente sugerido pelo CNPJ | `cliente_sugerido` de `conversa.obter` → `conversa.ligar_cliente` |
+| Confirmar quem escreveu um e-mail marcado | `conversa.ligar_cliente` com o cliente e `mensagens_confirmadas` (os ids conferidos por outro canal). Só pessoa. O anexo passa ao cliente e a mensagem ganha `remetente_confirmado` (quem e quando) |
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar`, `whatsapp_cloud.janela` |
@@ -128,10 +129,31 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Limite de 3 mensagens seguidas | Não conta o aviso de fora do horário | Conta | Nada: a API devolve o problema em `problemas` |
 | Clientes-piloto | O automático vale só para eles | Igual: `envio_cliente.pilotos` e `envio_cliente.definir_pilotos` (`cliente_ids`). Sem lista, ligar o automático é recusado (`SEM_CLIENTES_PILOTO`). A triagem vale para todos | A tela troca `cfg.pilotos` pelas duas ferramentas |
 | Operação de triagem | `atendimento.triar_numero_compartilhado` (A.7) | `atendimento.conversa.triar_e_repassar` (B3), nome decidido pela coordenação | A tela troca no catálogo |
-| E-mail sem remetente confirmado | Não mostra | `remetente_nao_confirmado` em cada mensagem, e o cliente provável em `cliente_sugerido` | A tela precisa mostrar o aviso |
+| E-mail sem remetente confirmado | Não mostra | `remetente_a_confirmar` na conversa (`conversa.obter` e `conversa.listar` na visão `tela`), enquanto a última recebida estiver sem prova; `remetente_nao_confirmado` e `remetente_confirmado` em cada mensagem; o cliente provável em `cliente_sugerido` | A tela precisa mostrar o aviso e a confirmação |
 | Saída editada no aparelho | Não mostra | `editada_no_aparelho` na mensagem; o texto original fica | A tela pode mostrar |
 
 O texto da cláusula é igual nos dois lados, letra por letra; há teste do hash.
+
+### Categorias de envio ao cliente
+
+Os mesmos ids nos dois lados. Todas nascem em `cartao`.
+
+| Id | Nome | O que cobre |
+| --- | --- | --- |
+| `guia_emitida` | Guia emitida | Aviso de que a guia do mês saiu, com tributo, valor e vencimento |
+| `documento_faltando` | Documento faltando | Cobrança do que o cliente ainda não mandou |
+| `prazo_chegando` | Prazo chegando | Lembrete antes do vencimento |
+| `tarefa_concluida` | Serviço concluído (tarefa visível ao cliente) | Aviso de que uma tarefa visível terminou |
+| `admissao_feita` | Admissão feita | Aviso de que a admissão foi registrada |
+| `resposta_guia` | Guia ou documento já emitido | Reenvio do que o cliente já pode ver |
+| `resposta_prazo` | Data de vencimento | "Quando vence?", com o dado dele |
+| `resposta_documento` | Documento recebido | "Chegou o extrato que mandei?" |
+| `resposta_andamento` | Andamento de um serviço | "Como está a minha alteração?" |
+| `resposta_factual` | Pergunta frequente | Texto fixo do escritório, igual para todo cliente |
+
+**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente. O modelo nem é chamado, e uma pessoa responde. A pergunta `prazo_guias` saiu da base padrão, e uma igual na base do escritório é ignorada. As quatro primeiras `resposta_*` ainda não têm procedimento que as use: valem para modelo de mensagem com a categoria.
+
+A regra é larga de propósito: "o boleto dos honorários venceu, gera outro?" também vai a uma pessoa. No gabarito, sete casos passaram a esperar uma pessoa. A medição com modelo de verdade (55 de 60) é de antes disso e precisa ser refeita.
 
 ## Revisão independente: achado → o que foi feito
 
@@ -144,10 +166,11 @@ Testes em `pacotes/crm/testes/revisao.test.ts`, salvo onde a linha diz outro lug
 | 3. B3 grava direto | Triagem e procedimentos falam por uma porta que o CRM assume: texto, link, opt-out, aquecimento, restrição, teto e cliente certo. Recusada, nada sai e a equipe é avisada. Sem natureza declarada, vale `iniciada`. |
 | 4. Teto diário em laço | Espera a abertura do dia seguinte. Nenhum adiamento volta antes de 30 segundos. Teste com o relógio numa terça às 10h. |
 | 5. Número de outro escritório | O canal desliga, a sessão é apagada no gateway (com nova tentativa se falhar) e o que chega por ela é ignorado. Sem número legível, o canal e as mensagens esperam a prova. |
-| 6. `email_local` em produção | Só em desenvolvimento declarado ou em teste. `canal.criar` recusa conector não disponível. |
+| 6. `email_local` em produção | Só em desenvolvimento declarado por escrito, e nunca com `NODE_ENV=production`. `canal.criar` recusa conector não disponível. |
 | 7. Cartão troca o alvo | Só `texto` e `variaveis` mudam. Na aprovação, categoria desligada recusa. |
 | 8. Clientes-piloto | Lista na B3 (`pacotes/integrantes/testes/envio.test.ts`). |
 | 9. Remetente de e-mail forjado | Lê o `Authentication-Results` do próprio provedor. Sem `dmarc=pass` do domínio do remetente: sem cliente, sem documento do cliente, tarefa com aviso, não serve de prova de autorização, e só uma pessoa liga ao cliente (`email.test.ts`). |
+| 9. E-mail forjado em fio já ligado ao cliente | A conversa continua ligada, com `remetente_a_confirmar`. Enquanto a última recebida estiver sem prova, nenhum integrante escreve ao cliente: nem automático, nem com cartão, nem por procedimento; quem atende é avisado. O anexo fica sem cliente até uma pessoa confirmar aquela mensagem; ligar a conversa não basta (`email.test.ts`). |
 | 10. Oficial com número diferente | Recusa ligar e diz de qual número é (`entrada.test.ts`). |
 | 10. Fora do horário a cada 12 h | Uma por período fechado e por contato, até a próxima abertura (`entrada.test.ts`). |
 | 10. `conversa.criar` em canal de outro setor | Recusado, salvo o número principal. |
@@ -157,7 +180,7 @@ Testes em `pacotes/crm/testes/revisao.test.ts`, salvo onde a linha diz outro lug
 | 10. Tipo de mídia sem lista | Lista de formatos aceitos; página, SVG e programa ficam de fora. |
 | 10. `Depois` desiste em 5 | 12 tentativas, uns doze minutos. |
 | 10. Imagem por tag | As duas imagens do compose fixadas por digest. |
-| P1. HMAC no webhook da sessão | Tratado como confirmado pelo esquema da API, sem prova em gateway de verdade: o webhook passou a ser global. O passo 2.3 do roteiro confere. |
+| P1. HMAC no webhook da sessão | **Não provado em gateway de verdade.** Tratado como confirmado pelo esquema da API: o webhook passou a ser global. O passo 2.3 do roteiro confere. |
 | P2. `id` próprio no `sendText` | Não se confirma: a versão fixada declara o campo `id` ("Pre-generated message id") e o motor o repassa. Arquivo não tem esse campo; por isso, em dúvida, ele nunca é reenviado. |
 | P4. Triagem dupla | A retomada usa a mesma entrada da mensagem nova e só fala se a última fala é do cliente; no envio, a conversa é travada. |
 | P5. Item malformado derruba o lote | Entra bruto e falha no processamento, com alerta (WAHA e Meta). |
@@ -214,6 +237,7 @@ Segui com estas decisões para não parar:
   - `src/envio.ts`: quatro categorias novas e a lista de clientes-piloto, cada uma em commit próprio. `src/metas.ts` e `src/extensao.ts`: as duas ferramentas dos pilotos e a retomada da triagem.
   - `src/saida-cliente.ts` (novo): a porta por onde os procedimentos falam com o cliente. `src/escolha.ts`, `src/setores/triagem.ts` e `src/setores/triagem-conversa.ts` passam por ela.
   - `src/horario.ts`, `src/identificacao.ts` e `src/setores/triagem-conversa.ts`: texto próprio de fora do horário e assinatura com o nome do número.
+  - `src/setores/atendimento.ts`, `src/validadores.ts` e `src/avaliacao/`: a trava da pergunta frequente e o gabarito dela.
   - `testes/envio.test.ts`, `testes/triagem.test.ts`, `testes/preparar.ts` e `vitest.config.ts`.
 - `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos; `scripts/banco-teste.ts` (novo), `testes/preparar.ts` e `vitest.config.ts`, o banco por rodada.
 - `servidor/contratos/*`: gerados pelo script.

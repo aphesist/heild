@@ -96,6 +96,30 @@ export function quemFala(ctx: ContextoExec, setor: string): { quem: QuemFala; au
   throw new ErroRegra('ATOR_INVALIDO', 'Só pessoa da equipe ou integrante responde pelo CRM.')
 }
 
+/* ---------- Remetente que o provedor não confirmou ---------- */
+
+/** A mensagem está marcada e nenhuma pessoa confirmou quem escreveu. */
+export const semProva = (extras: unknown) => {
+  const x = (extras ?? {}) as { remetente_nao_confirmado?: boolean; remetente_confirmado?: unknown }
+  return x.remetente_nao_confirmado === true && !x.remetente_confirmado
+}
+
+/**
+ * A última mensagem recebida (também a da conversa de onde esta veio por transferência) está sem
+ * prova do remetente? `conversa` é a coluna com o id. Só e-mail tem essa marca.
+ */
+export const remetenteAConfirmar = (tx: Tx, conversa: ReturnType<Tx>) => tx`coalesce((
+  with recursive cadeia as (
+    select v.id, v.conversa_anterior_id, 0 as n from conversa v where v.id = ${conversa}
+    union all select a.id, a.conversa_anterior_id, k.n + 1 from cadeia k join conversa a on a.id = k.conversa_anterior_id and a.escritorio_id = escritorio_atual() and a.motivo_resolucao = 'transferida' where k.n < 20
+  ) select u.extras ? 'remetente_nao_confirmado' and not u.extras ? 'remetente_confirmado' from mensagem u join cadeia k on k.id = u.conversa_id where u.direcao = 'entrada' order by u.criado_em desc, u.id desc limit 1), false)`
+
+/** Com o remetente por confirmar, nenhum integrante escreve ao cliente, nem com cartão: quem responde é uma pessoa. */
+export async function exigirRemetente(tx: Tx, conversa_id: string) {
+  const [r] = await tx`select ${remetenteAConfirmar(tx, tx`${conversa_id}`)} as duvida`
+  if (r!.duvida) throw new ErroRegra('REMETENTE_NAO_CONFIRMADO', 'O provedor não confirmou quem mandou o último e-mail desta conversa: só uma pessoa responde.', 'conversa_id')
+}
+
 /* ---------- Conversa ---------- */
 
 export interface NovaConversa {

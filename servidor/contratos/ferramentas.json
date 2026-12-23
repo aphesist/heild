@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "ecae1b777a29b32e",
+  "catalogo_hash": "87bf493e3bab796e",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -2559,7 +2559,7 @@
     {
       "name": "conversa_ligar_cliente",
       "nome": "conversa.ligar_cliente",
-      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele.",
+      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele. O anexo de e-mail com remetente não confirmado só passa ao cliente com a mensagem em mensagens_confirmadas.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2573,6 +2573,17 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 80
+          },
+          "mensagens_confirmadas": {
+            "default": [],
+            "description": "E-mails com remetente não confirmado que a pessoa conferiu por outro canal.",
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
           },
           "validar_apenas": {
             "type": "boolean"

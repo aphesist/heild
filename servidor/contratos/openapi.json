@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "ecae1b777a29b32e",
+    "version": "87bf493e3bab796e",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -31389,7 +31389,7 @@
     "/v1/ferramentas/conversa.ligar_cliente": {
       "post": {
         "operationId": "conversa_ligar_cliente",
-        "summary": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele.",
+        "summary": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele. O anexo de e-mail com remetente não confirmado só passa ao cliente com a mensagem em mensagens_confirmadas.",
         "tags": [
           "crm"
         ],
@@ -31411,6 +31411,17 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 80
+                  },
+                  "mensagens_confirmadas": {
+                    "default": [],
+                    "description": "E-mails com remetente não confirmado que a pessoa conferiu por outro canal.",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
                   },
                   "validar_apenas": {
                     "type": "boolean"

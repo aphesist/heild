@@ -20,13 +20,14 @@ export type ModoEnvio = z.infer<typeof ModoEnvio>
 /** As categorias que os planos já têm (04, 8.1 e 8.2), com quem as usa hoje. */
 export const CATEGORIAS_DE_ENVIO = {
   guia_emitida: { nome: 'Guia emitida', usada_por: ['FIS-GUIA-CONFERIR'] },
-  resposta_factual: { nome: 'Resposta factual a pergunta frequente (GES-025)', usada_por: ['GES-FAQ-RESPONDER'] },
+  resposta_factual: { nome: 'Pergunta frequente', usada_por: ['GES-FAQ-RESPONDER'] },
   documento_faltando: { nome: 'Documento faltando', usada_por: [] as string[] },
   prazo_chegando: { nome: 'Prazo chegando', usada_por: [] as string[] },
   tarefa_concluida: { nome: 'Serviço concluído (tarefa visível ao cliente)', usada_por: [] as string[] },
   admissao_feita: { nome: 'Admissão feita', usada_por: [] as string[] },
-  // As respostas que a tela separa (CRM com número único); `resposta_factual` segue com as perguntas frequentes.
-  resposta_guia: { nome: 'Guia já emitida', usada_por: [] as string[] },
+  // As respostas que a tela separa (CRM com número único); todas dependem de dado do cliente. A pergunta
+  // frequente (`resposta_factual`) é só o texto fixo do escritório, igual para todos (`pedeDadoDoCliente`).
+  resposta_guia: { nome: 'Guia ou documento já emitido', usada_por: [] as string[] },
   resposta_prazo: { nome: 'Data de vencimento', usada_por: [] as string[] },
   resposta_documento: { nome: 'Documento recebido', usada_por: [] as string[] },
   resposta_andamento: { nome: 'Andamento de um serviço', usada_por: [] as string[] },

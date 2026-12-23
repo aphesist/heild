@@ -3,7 +3,7 @@ import { normalizarCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modoDeEnvioPara } from '@heild/integrantes'
 import { ehEmail, type Canal } from '../canal.ts'
-import { alvoDa, canalDoSetor, contatoDaIdentidade, criarConversa, documentoLimpo, lerConversa, liberarMudanca, quemFala, responsavelDaCarteira, type Contato, type Conversa } from '../conversa.ts'
+import { alvoDa, canalDoSetor, contatoDaIdentidade, criarConversa, documentoLimpo, exigirRemetente, lerConversa, liberarMudanca, quemFala, responsavelDaCarteira, type Contato, type Conversa } from '../conversa.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, setoresVisiveis, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
 import { conversaDoAviso } from '../saida-integrantes.ts'
@@ -34,12 +34,13 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       meta: { nivel: 'executar', irreversivel: true, exige_aprovacao: 'se_integrante' },
       entrada: z
         .object({ conversa_id: Id.optional(), identidade_id: Id.optional(), setor: Setor.optional(), modelo_id: Id, variaveis: z.record(Variavel, Valor).default({}), documento_ids: z.array(Id).max(5).default([]), quando: z.iso.datetime({ offset: true }).optional(), em_lote: z.boolean().default(false) }),
-      carregar: async (tx, e): Promise<{ alvo: { setor_id: string; cliente_id: string | null }; s: Destino & { modelo: Modelo } }> => {
+      carregar: async (tx, e, ctx): Promise<{ alvo: { setor_id: string; cliente_id: string | null }; s: Destino & { modelo: Modelo } }> => {
         const [m] = await tx`select id, nome, setor_id, textos, variaveis, nome_externo, categoria, idioma from modelo_mensagem where id = ${e.modelo_id} and arquivado_em is null`
         if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Modelo de mensagem não encontrado.', 'modelo_id')
         const modelo = m as unknown as Modelo
         if (e.conversa_id) {
           const c = await lerConversa(tx, e.conversa_id)
+          if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, c.id)
           return { alvo: alvoDa(c), s: { conversa: c, contato: null, setor_id: c.setor_id, cliente_id: c.cliente_id, modelo } }
         }
         if (!e.identidade_id) throw new ErroRegra('FALTA_CAMPO', 'Diga a conversa ou o contato.', 'conversa_id')
@@ -68,6 +69,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
           const r = await conversaDoAviso(tx, { contato: k, setor_id: s.setor_id, assunto: s.modelo.nome })
           c = r.conversa
           canal = r.canal
+          if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, c.id)
         }
         const natureza = await conferirEnvio(d, tx, c, canal, { tem_modelo: Boolean(s.modelo.nome_externo) })
         if (e.em_lote) {

@@ -1,7 +1,7 @@
 import { ErroRegra, type Tx } from '@heild/processos'
 import { semPrefixo, type SaidaAoCliente } from '@heild/integrantes'
 import { avisar, gestores, type Canal } from './canal.ts'
-import { canalDoSetor, contatoDaIdentidade, criarConversa, falar, lerConversa, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
+import { canalDoSetor, contatoDaIdentidade, criarConversa, exigirRemetente, falar, lerConversa, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { canalParaResponder, conferirEnvio, conferirTexto } from './ferramentas/conversas.ts'
 import type { DepsCrm } from './nucleo.ts'
 
@@ -34,7 +34,7 @@ async function ondeFalar(tx: Tx, id: string, aviso: boolean): Promise<{ conversa
 
 /**
  * O que a triagem e os procedimentos mandam ao cliente passa pelas mesmas regras de quem escreve à
- * mão: texto, descadastro, aquecimento, restrição, teto e situação da conversa. Recusado, nada sai, e
+ * mão: remetente confirmado, texto, descadastro, aquecimento, restrição, teto e situação da conversa. Recusado, nada sai, e
  * quem atende fica sabendo.
  */
 export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f) => {
@@ -42,6 +42,7 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
     const mensagem_id = await tx.savepoint(async (sp) => {
       const t = sp as unknown as Tx
       const { conversa: c, canal } = await ondeFalar(t, f.conversa_id, Boolean(f.aviso))
+      await exigirRemetente(t, c.id)
       if (f.cliente_id && (c.cliente_id !== f.cliente_id || c.cliente_inferido)) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'A conversa não está ligada, com certeza, ao cliente deste aviso.')
       const texto = semPrefixo(f.quem, f.corpo)
       conferirTexto(texto)

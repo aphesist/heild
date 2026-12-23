@@ -3,7 +3,7 @@ import { comEscritorio, contextoDeIntegrante, ErroHeild, enfileirar, integranteD
 import { CONECTORES, type MidiaExterna } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarResponsavel, responsavelValido } from './atendimento.ts'
 import { adaptadorDe, avisar, conferirSaude, contextoDoCanal, encerrarSessao, lerCanal, mudarSituacao, triagemDo } from './canal.ts'
-import { lerConversa } from './conversa.ts'
+import { lerConversa, semProva } from './conversa.ts'
 import { FILA_TRIAR, guardarItens } from './entrada.ts'
 import { ErroConector } from './externo.ts'
 import { ctxSistema, semEscritorio, type DepsCrm } from './nucleo.ts'
@@ -150,7 +150,7 @@ export async function baixarMidia(d: DepsCrm, j: { escritorio_id: string; mensag
   if (!p) return
   const { m, midia, canal } = p
   // Só vira documento do cliente quando se sabe de qual é e que foi ele quem mandou.
-  const cliente_id = m.cliente_inferido || (m.extras as { remetente_nao_confirmado?: boolean } | null)?.remetente_nao_confirmado ? null : (m.cliente_id as string | null)
+  const cliente_id = m.cliente_inferido || semProva(m.extras) ? null : (m.cliente_id as string | null)
   const marcar = (tx: Parameters<Parameters<typeof comEscritorio>[2]>[0], v: Record<string, unknown>) =>
     tx`update mensagem set extras = jsonb_set(extras, ${['midias', String(j.indice)]}, (extras #> ${['midias', String(j.indice)]}) || ${tx.json(v as never)}) where id = ${j.mensagem_id}`
   try {
