@@ -59,7 +59,7 @@ export function ConfigBpoTela({ empresa, onEscolher }: PropsBpo) {
                     {e.nome}
                     <span className="text-muted-foreground block truncate text-xs">
                       {e.perfil.modo_pagamento}
-                      {e.perfil.modo_pagamento === 'M2' && e.perfil.teto_m2 ? ` até ${brl(e.perfil.teto_m2)}` : ''} · faixas {brl(e.faixa1)} e {brl(e.faixa2)} · {e.alcada ? `aceitas por ${e.alcada.aceito_por}` : 'sem alçada aceita'}
+                      {e.perfil.modo_pagamento === 'M2' && e.perfil.teto_m2 ? ` até ${brl(e.perfil.teto_m2)}` : ''} · faixas {brl(e.faixa1)} e {brl(e.faixa2)} · {e.alcada ? (e.alcada.aceito_por ? `aceitas por ${e.alcada.aceito_por}` : 'aceitas') : 'sem alçada aceita'}
                     </span>
                   </button>
                   {e.proposta && <Badge variant="destaque">proposta aguardando o sócio</Badge>}
@@ -217,7 +217,7 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
         </Caixa>
         <Caixa>
           <TituloBloco
-            descricao={e.alcada ? `Aceitas por ${e.alcada.aceito_por} em ${dataCurta(e.alcada.aceito_em?.slice(0, 10))}${e.alcada.vigencia_ate ? ` · revisão até ${dataCurta(e.alcada.vigencia_ate)}/${e.alcada.vigencia_ate.slice(0, 4)}` : ''}` : 'Sem alçada aceita: valem as faixas de exemplo do plano até o aceite.'}
+            descricao={e.alcada ? `Aceitas${e.alcada.aceito_por ? ` por ${e.alcada.aceito_por}` : ''}${e.alcada.aceito_em ? ` em ${dataCurta(e.alcada.aceito_em.slice(0, 10))}` : ''}${e.alcada.vigencia_ate ? ` · revisão até ${dataCurta(e.alcada.vigencia_ate)}/${e.alcada.vigencia_ate.slice(0, 4)}` : ''}` : 'Sem alçada aceita: valem as faixas de exemplo do plano até o aceite.'}
             acao={
               podeAlcada && (
                 <Button size="sm" variant="outline" className="rounded-full" onClick={() => setGaveta('alcadas')}>

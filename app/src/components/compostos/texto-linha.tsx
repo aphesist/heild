@@ -23,7 +23,7 @@ export function TextoLinha({ children, className, title }: { children: ReactNode
   }
   const soTexto = Children.toArray(children).every((f) => typeof f === 'string' || typeof f === 'number')
   return (
-    <span className={cn('block min-w-0 text-pretty', className)} title={dica}>
+    <span className={cn('block min-w-0 whitespace-normal text-pretty', className)} title={dica}>
       {soTexto
         ? texto.split(' · ').map((p, i, todos) => (
             <span key={i}>
