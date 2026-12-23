@@ -97,7 +97,14 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - `servidor/src/app.ts`: rota do webhook (corpo cru, endereço fora do log), e recusa das operações internas e das genéricas do Financeiro.
 - `servidor/src/b2.ts`: registro das ferramentas, das operações e da extensão.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: leitura filtrada por coluna (`lerPor`, teto de 2.000 linhas) e o cartão em uso (`decisao`).
-- `servidor/src/executor/executor.ts` e `aprovacao.ts`: cartão por alçada. A operação diz quem pode aprovar, e o comando roda com o perfil de quem aprovou.
+- **Alçada entre pessoas, regra comum** (commit próprio): `pacotes/dominio/src/alcada.ts` (`podeAprovar`, `ErroAlcada`), `pacotes/dominio/src/erros.ts` (`SEM_APROVADOR`), `servidor/src/auth/sessao.ts` (`carregarPerfis`), `servidor/src/executor/executor.ts` (`quemDecide`, em `pedirAprovacao`) e `aprovacao.ts`. Vale para qualquer módulo:
+  - Quem pode aprovar: quem o `autorizar` deixa usar a ferramenta naquele registro **e** é Administrador ou gere o setor. A operação pode exigir mais (`papel_minimo: 'administrador'` acima de um valor) e tirar pessoas (`fora`).
+  - Pedido de uma pessoa, sem alçada declarada: Gestor do setor ou Administrador (Fundações, `pode_aprovar`), nunca quem pediu. Aprovado, roda como quem pediu.
+  - Com `ErroAlcada`, roda com o perfil de quem aprovou. É o caso do Financeiro.
+  - Ninguém pode aprovar: 422 `SEM_APROVADOR`, com o que fazer, e nenhum cartão.
+  - Na decisão, papel, setor e exceções são lidos do banco e conferidos de novo, também quando a pessoa edita o pedido antes de aprovar.
+  - Pedido de integrante com dono não muda: o dono decide. O `autorizar` continua sem pedir outra pessoa por conta própria quando quem age é uma pessoa: cada módulo declara com `ErroAlcada`.
+- `app/src/nucleo/cnpj.ts` e `servidor/test/cnpj.test.ts`: vieram do PR 61, por cherry-pick (d2f621c).
 - `servidor/src/executor/operacoes.ts` e `contratos.ts`: campo `interna`.
 - `servidor/src/config.ts` e `limites.ts`: `HEILD_FINANCEIRO_ESTRITO`, `HEILD_LIMITE_WEBHOOK`.
 - `pacotes/processos/src/dominio.ts`: **correção**. Com nome repetido no catálogo, `metadadosDoCatalogo` pegava o primeiro, do BPO, e a tela usa o último. O Gestor do Financeiro era recusado em `conciliacao.confirmar`.
@@ -106,7 +113,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 
 ## 6. Decisões propostas (a coordenação confirma)
 
-1. Quem pede pode decidir o próprio cartão se tiver alçada, salvo em contas a pagar, onde o plano pede segregação.
+1. No Financeiro, quem pede pode decidir o próprio cartão se tiver alçada (`fora` vazio), salvo em contas a pagar, onde o plano pede segregação. Para exigir outra pessoa em tudo, basta pôr quem pediu em `fora`.
 2. Escritório com um aprovador só: ele aprova o que lançou, e a exceção fica no evento. Acima do segundo limite não há exceção: faltam duas pessoas.
 3. `custo_hora.propor` virou leitura (`custo_hora.apurar`); definir o valor é do Timesheet. `remuneracao.apurar` ficou de fora.
 4. Recebimento de um mês já fechado conta no caixa do primeiro mês aberto.
@@ -122,7 +129,8 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - **Achado fora desta trilha:** `podeLerLinha` (em `app/`) autoriza contrato de honorários e cobrança por `cliente.listar`. Um Colaborador com carteira pode receber valores de honorários na sincronização, contra o subplano 09. Não foi corrigido aqui.
 - Cartão da régua recusado deixa o passo como `cartao` até o passo seguinte cancelá-lo. Nada é enviado.
 - Devolução parcial, contestação e cobrança apagada no painel do Asaas avisam uma pessoa; nada muda sozinho.
-- CNPJ alfanumérico é aceito daqui para fora; se Asaas, Efí e Inter o aceitam é item do ensaio. Quando a regra única do domínio entrar (PR 61), trocar `limparDocumento` e `DOCUMENTO` por ela.
+- CNPJ alfanumérico usa a regra única do domínio no pagador, no tomador da NFS-e e na conciliação, e vai como texto. Se Asaas, Efí e Inter o aceitam é item do ensaio. Os dígitos verificadores não são exigidos: a semente tem CNPJ fictício, e quem recusa é o provedor.
+- O cartão da régua nasce no worker, em SQL, com a mesma alçada gravada; a conferência na decisão é a comum.
 - O extrato entra por arquivo OFX. Open Finance fica para a trilha dos conectores.
 - O orçado e realizado só responde com 6 meses fechados e um orçamento aprovado.
 
@@ -132,11 +140,13 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 
 | Suíte | Resultado |
 |---|---|
-| `npm run test:e7b`: regras, provedores, workers reais, RLS e índices | 34 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 38 testes do Financeiro de ponta a ponta | 184 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:e7b`: regras, provedores, workers reais, RLS e índices | 35 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 38 testes do Financeiro de ponta a ponta e 9 da alçada comum | 201 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 38 passam |
 | `npm run test:b3` | 78 passam |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois aprovadores; lote repetido; mês fechado; vazamento entre escritórios. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
+
+Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
 Não testado: provedores reais, a junção em execução com a BE-E4A e a BE-E7A, e o mTLS na borda.
