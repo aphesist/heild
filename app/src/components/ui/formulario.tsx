@@ -152,7 +152,7 @@ export function CampoEscolha<T extends string>({
 /** Escolha única em pílulas (poucas opções). */
 export function Segmentado<T extends string>({ valor, onMudar, opcoes, rotulo }: { valor: T; onMudar: (v: T) => void; opcoes: { valor: T; rotulo: string; /** Por que esta opção não pode ser escolhida agora: ela fica apagada e diz o motivo. */ impedida?: string }[]; rotulo: string }) {
   return (
-    <div role="radiogroup" aria-label={rotulo} className="bg-sunken flex w-fit flex-wrap rounded-full p-0.5 text-xs">
+    <div role="radiogroup" aria-label={rotulo} className="bg-sunken flex w-fit flex-wrap rounded-lg p-0.5 text-xs">
       {opcoes.map((o) => (
         <button
           key={o.valor}

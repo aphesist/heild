@@ -816,7 +816,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
         </ListaRolavel>
       )}
       {selecao.quantos > 0 && (
-        <div className="bg-foreground text-background sticky bottom-3 z-30 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-full p-1 pl-4 text-sm">
+        <div className="bg-foreground text-background sticky bottom-3 z-30 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-2xl p-1 pl-4 text-sm">
           <span className="font-medium">{plural(selecao.quantos, 'item', 'itens')}</span>
           <Button
             size="sm"

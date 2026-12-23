@@ -103,7 +103,7 @@ function Prazo({ c, compacto }: { c: ConversaCrm; compacto?: boolean }) {
     if (c.prazoMin <= 15) classe = 'bg-warning/15 text-foreground'
   }
   return (
-    <span title={texto} className={cn('inline-flex max-w-2/3 shrink-0 items-center gap-1 rounded-2xl px-2 py-0.5 text-xs font-medium tabular-nums [&>svg]:shrink-0', classe)}>
+    <span title={texto} className={cn('inline-flex max-w-2/3 shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium tabular-nums [&>svg]:shrink-0', classe)}>
       {icone}
       <span className="min-w-0 text-pretty">{texto}</span>
     </span>
