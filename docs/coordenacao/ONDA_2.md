@@ -110,3 +110,8 @@ O que as trilhas descobriram e que não é de nenhuma delas. A coordenação faz
 | 23/12 | BE-E6 | Horário de atendimento por setor e feriados no servidor (a tela já tem); `lead.fechar_contrato` abrir a trilha de entrada e mandar o convite | `pacotes/crm`, `pacotes/integrantes` | aberto, onda seguinte |
 | 23/12 | BE-E4B | Código de instalação do agente vale 1 hora (desenho); a tela dizia 15 minutos | `app/src/telas/config` (Armazenamento) | pedido à WF-QA-C |
 
+
+| 23/12 | Coordenação | O `wireframe` recebeu o conserto do convite pelo relógio da demonstração e a regra única do CNPJ (f5e8b45), com a suíte em 17 de 17 | `app/src` | feito |
+| 23/12 | Coordenação | **Os dois projetos do Supabase estão pausados** (endereços sem DNS): a demonstração publicada não abre e o `backend-nuvem` falha. Só o dono restaura, no painel. O token de gestão guardado no ambiente também deixou de valer | Supabase (HEILD-PROD e HEILD-BACKEND) | com o dono (`docs/planos/PENDENCIAS_DO_DONO.md`, seção 0) |
+| 23/12 | Revisões independentes (#66, #67, #68, #62) | Defeito de raiz comum a quatro PRs: tabela nova nascia aberta na sincronização e na porta genérica de escrita. Padrão fechado, com declaração obrigatória por tabela e teste; entra primeiro no `backend`, pelo PR da BE-SYNC | `app/src/nucleo/permissoes/leitura.ts`, `app/src/nucleo/banco/traducao.ts`, `servidor/src/executor` | com a BE-SYNC |
+

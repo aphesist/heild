@@ -4,6 +4,18 @@
 
 A origem de cada item está no plano de APIs ([apis/ORDEM_DE_IMPLEMENTACAO.md](apis/ORDEM_DE_IMPLEMENTACAO.md), seções 1, 2.2 e 2.3, e [apis/PERGUNTAS.md](apis/PERGUNTAS.md)).
 
+## 0. Urgente: os dois projetos do Supabase estão pausados (23/12/2026)
+
+Achado em 23/12/2026: os endereços dos dois projetos deixaram de existir na internet (`jccwtyeqookthkonbbxn.supabase.co`, o HEILD-PROD do wireframe, e `zfjivmgujytrqaiagvpm.supabase.co`, o HEILD-BACKEND). É o que acontece quando o plano gratuito pausa um projeto sem uso por cerca de uma semana; os dois ficaram parados desde 15/11.
+
+- **Efeito:** a demonstração publicada (`heild-six.vercel.app`) não abre ("Não foi possível abrir os dados do escritório"), e a conferência do backend na nuvem (`backend-nuvem`) falha a cada integração.
+- **O que fazer:** no painel do Supabase, organização HEILD, abrir cada projeto e clicar em restaurar. Leva alguns minutos por projeto. Um projeto pausado por mais de 90 dias deixa de poder ser restaurado (só dá para baixar os dados): o prazo dos dois vence por volta do fim de fevereiro de 2027.
+- **Para não voltar a acontecer:** ou o plano pago, ou uma tarefa diária que faça uma consulta mínima em cada projeto (a coordenação prepara quando os projetos voltarem).
+- **Token de gestão:** o token da API de gestão do Supabase guardado no ambiente das sessões deixou de valer (resposta 401). Sem ele, as sessões não conseguem conferir nem aplicar nada nos projetos; renovar em Configurações do ambiente quando for preciso.
+
+- [ ] HEILD-PROD restaurado
+- [ ] HEILD-BACKEND restaurado
+
 ## 1. Lista do dia 1 do piloto (caminho crítico)
 
 Os prazos de terceiros não aceleram com IA. Pedir cedo evita travar o piloto em bloco (2 escritórios, 5 clientes cada, todos os setores).
