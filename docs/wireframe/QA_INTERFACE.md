@@ -180,12 +180,12 @@ Parada a pedido do coordenador (a abordagem mudou para um UI Lab de componentes 
 | --- | --- | --- |
 | X-1 | feito nas telas do grupo | 139 raios soltos viraram tokens em `telas/config`, `telas/arquivos`, `ArquivosTela` e `cliente/`: bloco no cartão `rounded-lg`, item `rounded-md`, miniatura `rounded-sm`, cartão `rounded-cartao`, diálogo e folha `rounded-xl`. Ficaram dois, de propósito: a moldura do aparelho em `MolduraCliente.tsx` (`rounded-[48px]` e `[40px]`), que desenha o celular e não é forma da marca |
 | X-2 | feito | 10 duotone tirados; o sino do app do cliente fica regular no inativo e preenchido no ativo (proposta 5) |
-| A-1 | parcial | Pastas: grade `lg:items-start`, a árvore rola por dentro e fica presa ao topo (`lg:sticky`), a pasta aberta tem altura natural (saiu o `min-h-[24rem]`). O QA ainda acusa 313px sob a pasta aberta, ao lado da árvore alta (18 linhas): falta decidir se a árvore fica mais curta ou se a pasta mostra os arquivos dela |
+| A-1 | parcial (fechado na onda 2, seção 8) | Pastas: grade `lg:items-start`, a árvore rola por dentro e fica presa ao topo (`lg:sticky`), a pasta aberta tem altura natural (saiu o `min-h-[24rem]`). O QA ainda acusa 313px sob a pasta aberta, ao lado da árvore alta (18 linhas): falta decidir se a árvore fica mais curta ou se a pasta mostra os arquivos dela |
 | A-2 | feito | Armazenamento: Raio-X virou faixa compacta (estado à esquerda, Dicionário e Rodar à direita) e a Manutenção vem embaixo com a altura da lista. Funciona com Drive, OneDrive, Dropbox, Box e servidor local (o texto e o selo vêm do conector) |
 | A-3 | feito | Permissões: "Nunca liberável" em faixa de selos antes da matriz; a nota do "Simular" foi para dentro da matriz; Regras por papel em largura inteira (papel à esquerda, o que vê à direita) |
 | A-4 | feito | Tema: nome e e-mail do remetente em linhas próprias, o e-mail com `break-all`; integrantes padrão em 2 colunas de `lg` até `largo` |
 | A-5 | feito | Integrantes: Clientes-piloto e Modo simulação lado a lado (mesma altura); Liberação no atendimento embaixo, em largura inteira |
-| A-6 | não conferido | — |
+| A-6 | não conferido (conferido na onda 2, seção 8) | — |
 | K-1 | feito | Atalhos e chips do app (`inicio.tsx`, `pecas.tsx`, `servicos.tsx`) com `esmaecer-lados`, sem barra e com encaixe (`snap-x`, `snap-start`) |
 | K-2 | feito | A rolagem e o aviso numa camada acima do menu inferior (o aviso deixou de cobrir o menu) e 32px de respiro no fim da lista; ritmo de 16px entre cards (`gap-4`) e `p-4` / `gap-3` no `Bloco` do app |
 | X-3 | junto com A-1 a A-5 | — |
@@ -195,3 +195,34 @@ Parada a pedido do coordenador (a abordagem mudou para um UI Lab de componentes 
 **Não rodado ainda:** `npm run build` e a suíte (s09, s09b, s10 e as outras). O typecheck (`tsc -b`) está limpo. Nada foi registrado no DECISOES.md.
 
 **O que descobri e pode ir para o UI Lab:** o `Bloco` do app do cliente tinha padding e espaço diferentes da `Caixa` (p-3.5 e gap-2); o aviso do app ficava em cima do menu inferior; as faixas de chips do app não usavam o padrão de faixa que rola de lado; os diálogos das telas usavam 20, 24 e 28px para o mesmo papel. Esses quatro valem como componente (cartão do app, aviso, faixa de chips, diálogo) e não como correção por tela.
+
+## 8. WF-QA-C (onda 2): Arquivos, Configurações, implantação e app do cliente
+
+Branch `wf-qa-c`. O que entrou da UI-3 no `wireframe` (X-1, X-2, A-2 a A-5, K-1, K-2) foi conferido nas telas. O que faltava:
+
+| Item | Situação | O que mudou |
+| --- | --- | --- |
+| A-1 | feito | Pastas: a árvore tem a altura do que lista (rola por dentro quando passa da tela) e a pasta que só tem subpastas mostra os "Últimos nas pastas de dentro", com o caminho de cada arquivo. Abaixo de `lg`, a árvore dá lugar ao seletor "Pasta de" |
+| A-6 | feito | No celular, Configurações é só leitura de verdade: valor sem sublinhado e sem toque, interruptor apagado; filtros, "Ver todos" e o modo claro/escuro das cores continuam. O teste é o `s09c` |
+| Volume | feito | `?cenario=` abre o app real com 0 a 200 itens, nomes e valores extremos, conectores e armazenamento em cada estado. Toda lista longa do grupo tem teto e "Ver todos" |
+| Edição no lugar | feito | Ver [EDICAO_NO_LUGAR.md](EDICAO_NO_LUGAR.md) |
+
+Defeitos achados no caminho e corrigidos: no celular, sair de Arquivos para Configurações pelo endereço voltava para Recentes; a aba ativa ficava fora da faixa de abas; "Resposta de undefined" em aviso automático do app; cor de atenção do tema diferente da usada de fato; nomes de documento espremidos no farol de abertura; "1 dias"; integrante do BPO sem o nome do setor; pagamento em lote do app renderizando sem parar; tela travada com o banco cheio.
+
+### Contagens (antes → depois)
+
+| Medição | Antes (`wireframe` de partida) | Depois |
+| --- | --- | --- |
+| `ui-lab-qa`, telas do grupo (280 casos: 5 larguras; demo, horizonte, membro, escuro) | 0 achados | 0 achados, 0 erros de JavaScript |
+| `ui-lab-qa`, Lab | 2.124 casos, 51 achados | 2.855 casos, 45 achados |
+| `qa-interface`, 18 rotas (1440 / 1024 / 768 / 390) | 2 / 2 / 107 / 0 | 0 / 0 / 0 / 0 |
+| `qa-edicao` | — | 258 casos, 0 com falha |
+| Cenário vazio (`i0`) e cheio (`i200`) | — | 0 achados |
+| Cenário de 3 itens (`i3.ts`) | 24 achados | 0 nas três telas que acusavam |
+| Cenário de 50 itens (`i50.tl.ve`) | 6 achados | 0 |
+
+Sobre os números:
+
+- **Lab:** os 45 que sobram são vãos da central de aprovações do Início (trilha WF-QA-A, corrigidos na `wf-qa-a` em `510f628`, ainda fora do `wireframe`). Há mais casos porque entraram as fichas de hora, data com "limpar", cor livre e `Segmentado`.
+- **`qa-interface`:** os 107 de `toque` eram falso positivo (a área de toque é um pseudo-elemento), e o script passou a medi-la. Os `buraco` que restavam eram o desnível entre colunas do `DuasPilhas`, que o script passou a aceitar, como o `ui-lab-qa` já fazia.
+- **Suíte:** `fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b` e `s09c` passam no modo local.
