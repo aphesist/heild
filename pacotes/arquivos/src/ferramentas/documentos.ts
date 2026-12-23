@@ -1,7 +1,7 @@
 import { bancoAtual, CompetenciaEsquema, idDoAtor, IdEsquema as Id, novoIdPadrao, pedirJob, type Transacao } from '@heild/dominio'
 import { z } from 'zod'
 import { FILAS_ARQUIVOS } from '../filas.ts'
-import { agora, definirEscrita, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
+import { agora, definirEscrita, dispositivoDe, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 import {
   AreaEsquema, competenciaDaTela, competenciaIso, idDaMarca, nomeSeguro, normalizarPasta, PASTA_RECEBIDOS, PastaEsquema, pastaDoTipo, resumo, TipoDocumentoEsquema, tipoPeloNome,
   visibilidade, type TipoDocumento,
@@ -28,9 +28,10 @@ const EnvioEsquema = z
 export type Envio = z.output<typeof EnvioEsquema>
 
 /** Do envio (bytes já no armazenamento de objetos) ao Documento. Serve a todas as portas de entrada. */
-export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pasta?: string; tarefa_id?: string; mensagem_id?: string; versao_de?: string }): Linha {
+export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pasta?: string; tarefa_id?: string; mensagem_id?: string; versao_de?: string; origem_portal?: string }): Linha {
   const envio = obter('envio_arquivo', e.envio_id)
   if (!envio || (c.cliente && envio.cliente_id !== c.cliente.cliente_id) || (envio.pedido_por !== c.quem && c.cliente)) throw naoEncontrei('esse envio')
+  if ((envio.dispositivo_id ?? null) !== dispositivoDe(c.ctx)) throw naoEncontrei('esse envio')
   if (envio.documento_id) throw erro('ID_EM_USO', 'Esse envio já virou documento.')
   if (new Date(envio.expira_em).getTime() + HORA < Date.now()) throw erro('REGRA_DE_NEGOCIO', 'O envio venceu. Envie o arquivo de novo.')
   c.autorizar({ cliente_id: envio.cliente_id ?? null })
@@ -44,7 +45,7 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
   const quando = agora()
   const nome = nomeSeguro(e.nome_arquivo ?? envio.nome_arquivo)
   const tipo = e.tipo ?? (anterior?.tipo as TipoDocumento | undefined) ?? tipoPeloNome(nome)
-  const origem = c.cliente ? 'upload_cliente_app' : e.mensagem_id ? 'conversa' : c.ctx.ator.tipo === 'pessoa' ? 'upload_equipe' : 'gerado_plataforma'
+  const origem = c.cliente ? 'upload_cliente_app' : envio.dispositivo_id ? 'captura_governo' : e.mensagem_id ? 'conversa' : c.ctx.ator.tipo === 'pessoa' ? 'upload_equipe' : 'gerado_plataforma'
   const pasta = normalizarPasta(c.cliente ? PASTA_RECEBIDOS : (e.pasta ?? pastaDoTipo(tipo)))
   const v = visibilidadeAtual({ cliente_id: envio.cliente_id ?? null, tipo, origem, pasta, forcada: null })
   const id = novoIdPadrao('doc')
@@ -58,7 +59,7 @@ export function registrarEnvio(tx: Transacao, c: ChamadaEscrita, e: Envio & { pa
     backend_id: 'arq:processamento', caminho: pasta ? `${pasta}/${nome}` : nome,
     visivel_ao_cliente: c.cliente ? true : false,
     versao: anterior ? Number(anterior.versao) + 1 : 1, versao_de: anterior?.id ?? null, tarefa_id: e.tarefa_id ?? null, mensagem_id: e.mensagem_id ?? null,
-    extras: { area: v.area, pasta, ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}) },
+    extras: { area: v.area, pasta, ...(e.tipo || anterior ? {} : { tipo_deduzido: true }), ...(c.cliente?.login_id ? { enviado_por_login: c.cliente.login_id } : {}), ...(c.cliente ? { enviado_por_nome: c.cliente.nome } : {}), ...(e.origem_portal ? { portal: e.origem_portal } : {}) },
   } as unknown as Linha
   gravar(tx, 'documento', doc)
   gravar(tx, 'documento_arquivo', {
@@ -97,13 +98,17 @@ function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: s
 definirEscrita({
   nome: 'documento.registrar',
   descricao: 'Registra no índice o arquivo que subiu pela URL de documento.preparar_envio. O worker confere tamanho, tipo e SHA-256, lê o conteúdo e grava o original no armazenamento do escritório.',
-  entrada: EnvioEsquema.extend({ pasta: PastaEsquema.optional(), tarefa_id: Id.optional(), mensagem_id: Id.optional(), versao_de: Id.optional() }),
+  entrada: EnvioEsquema.extend({ pasta: PastaEsquema.optional(), tarefa_id: Id.optional(), mensagem_id: Id.optional(), versao_de: Id.optional(), origem_portal: Id.optional().describe('Só da extensão de navegador: o id do portal de onde o arquivo foi baixado.') }),
   erros: ['NAO_ENCONTRADO', 'ID_EM_USO', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
     if (c.cliente && (e.pasta || e.mensagem_id || e.versao_de)) throw erro('ENTRADA_INVALIDA', 'Pasta, mensagem e versão são do escritório.')
+    if (dispositivoDe(c.ctx)) {
+      if (e.pasta || e.tarefa_id || e.mensagem_id || e.versao_de) throw erro('ENTRADA_INVALIDA', 'A extensão só registra o arquivo; pasta, tarefa, mensagem e versão são da plataforma.')
+      if (!e.origem_portal || obter('portal_extensao', e.origem_portal)?.situacao !== 'ativo') throw erro('ENTRADA_INVALIDA', 'Mande em origem_portal um portal ativo da lista do escritório.')
+    } else if (e.origem_portal) throw erro('ENTRADA_INVALIDA', 'origem_portal é só da extensão de navegador.')
     return bancoAtual().transacao((tx) => {
       const d = registrarEnvio(tx, c, e)
-      c.evento(tx, { texto: `registrou o documento ${d.nome_arquivo}`, ref: d.id, cliente_id: d.cliente_id, resumo: { tipo: d.tipo, tamanho_bytes: d.tamanho_bytes, origem: d.origem } })
+      c.evento(tx, { texto: `registrou o documento ${d.nome_arquivo}`, ref: d.id, cliente_id: d.cliente_id, resumo: { tipo: d.tipo, tamanho_bytes: d.tamanho_bytes, origem: d.origem, ...(e.origem_portal ? { portal: e.origem_portal } : {}) } })
       return { documento_id: d.id, estado: 'aguardando_conferencia', tipo: d.tipo }
     })
   },

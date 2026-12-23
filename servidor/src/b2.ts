@@ -83,6 +83,8 @@ export async function desligarProcessos(p: Processos | null) {
 export const contextoDaSessao = (escritorio_id: string, ctx: { ator: ContextoExec['ator']; origem: string }): ContextoExec => ({
   escritorio_id,
   ator: ctx.ator,
+  // E2: o dispositivo da extensão, para o envio saber de quem é.
+  ...('dispositivo_id' in ctx ? { dispositivo_id: ctx.dispositivo_id } : {}),
   origem: ctx.origem === 'chat' || ctx.origem === 'job' || ctx.origem === 'evento' ? ctx.origem : ctx.origem === 'tela' ? 'tela' : 'mcp',
 })
 

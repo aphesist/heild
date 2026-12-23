@@ -47,6 +47,9 @@ export const quemFez = (ctx: Contexto): string => {
   return ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ctx.ator.tipo === 'integrante' ? ctx.ator.id : 'sistema'
 }
 
+/** O dispositivo da extensão de navegador que fez a chamada, em nome da pessoa dona dele. */
+export const dispositivoDe = (ctx: object): string | null => (ctx as { dispositivo_id?: string }).dispositivo_id ?? null
+
 /** O recorte do cliente sobre um documento: só o visível, na área dele, ou o que ele mesmo enviou. */
 export function clienteVeDocumento(a: AtorCliente, d: Record<string, any>): boolean {
   if (!a.cliente_id || d.cliente_id !== a.cliente_id || d.arquivado_em) return false
@@ -148,7 +151,7 @@ export function definirEscrita<E extends z.ZodObject>(d: {
             registrarEvento(tx, ctx, {
               nome: e.nome ?? d.nome, ferramenta: d.nome, nivel: m.nivel, texto: `${nomeDoAtor(ctx.ator)} ${e.texto}`, resultado_ref: e.ref,
               cliente_id: e.cliente_id ?? null, setor_id: e.setor_id ?? null, visivel_na_linha_do_tempo: !e.interno,
-              argumentos_resumo: { ...e.resumo, ...(cliente?.login_id ? { login_id: cliente.login_id } : {}) },
+              argumentos_resumo: { ...e.resumo, ...(cliente?.login_id ? { login_id: cliente.login_id } : {}), ...(dispositivoDe(ctx) ? { origem: 'extensao', dispositivo_id: dispositivoDe(ctx) } : {}) },
             })
           },
         }

@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "940dc9f0f3233b52",
+  "catalogo_hash": "4bf4437376529d07",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -3649,6 +3649,13 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
           },
           "versao_de": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "origem_portal": {
+            "description": "Só da extensão de navegador: o id do portal de onde o arquivo foi baixado.",
             "type": "string",
             "minLength": 1,
             "maxLength": 120,

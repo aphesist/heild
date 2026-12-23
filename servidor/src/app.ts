@@ -32,6 +32,7 @@ import { completarResposta, rotasDeArquivos } from './arquivos.ts'
 import type { Processos } from '@heild/processos'
 import { Fluxo } from './fluxo.ts'
 import { RegistroLeituras } from './leituras.ts'
+import { sessaoDaFerramenta } from './dispositivo.ts'
 
 /**
  * A API (AGENTICO 8). Uma porta de escrita só: `POST /v1/ferramentas/{nome}` (ferramentas
@@ -240,7 +241,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean; processos?: Proces
 
   app.post('/v1/ferramentas/:nome', async (req, rep) => {
     const { nome } = req.params as { nome: string }
-    const s = await sessao(req)
+    const s = await sessaoDaFerramenta(sql, req, nome, sessao)
     if (nome === 'auditoria.verificar_cadeia') return responder(rep, await verificar(sql, s))
     // O cartão de quem? Do executor (integrante pediu algo que exige aprovação): aprovar executa o
     // comando guardado. De execução ou de memória do setor: quem decide é o motor da B2.

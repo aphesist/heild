@@ -145,6 +145,8 @@ create table public.envio_arquivo (
   chave text not null,
   origem text not null,
   pedido_por text not null,
+  -- Só da captura de downloads: quem registra é o mesmo dispositivo que pediu a URL.
+  dispositivo_id text,
   expira_em timestamptz not null,
   documento_id text,
   primary key (escritorio_id, id)
