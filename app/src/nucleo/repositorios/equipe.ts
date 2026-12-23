@@ -521,7 +521,8 @@ export async function usarCodigoRecuperacao(usuarioId: Id, codigo: string): Prom
   const hash = await resumo(codigo)
   let ok = false
   banco.transacao((tx) => {
-    const u = contaDe(tx, usuarioId)
+    const u = tx.obter('usuario', usuarioId)
+    if (!u) return
     const v = extrasDaConta(u).verificacao
     if (esperaDaSegundaEtapa(u) || !v?.codigos.includes(hash)) return
     ok = true
@@ -566,7 +567,9 @@ export function esperaDaSegundaEtapa(u: Usuario | undefined, quando = Date.now()
 export function errouSegundaEtapa(usuarioId: Id): { liberaEm: string } | { restantes: number } {
   let resultado: { liberaEm: string } | { restantes: number } = { restantes: MAX_TENTATIVAS }
   banco.transacao((tx) => {
-    const u = contaDe(tx, usuarioId)
+    // Sem a conta no banco (ficha do UI Lab) não há o que gravar.
+    const u = tx.obter('usuario', usuarioId)
+    if (!u) return
     const espera = esperaDaSegundaEtapa(u)
     if (espera) return void (resultado = { liberaEm: espera })
     const antes = extrasDaConta(u).segunda_etapa
@@ -580,8 +583,8 @@ export function errouSegundaEtapa(usuarioId: Id): { liberaEm: string } | { resta
 
 export function acertouSegundaEtapa(usuarioId: Id): void {
   banco.transacao((tx) => {
-    const u = contaDe(tx, usuarioId)
-    if (extrasDaConta(u).segunda_etapa) gravarConta(tx, u, {}, { segunda_etapa: null })
+    const u = tx.obter('usuario', usuarioId)
+    if (u && extrasDaConta(u).segunda_etapa) gravarConta(tx, u, {}, { segunda_etapa: null })
   })
 }
 

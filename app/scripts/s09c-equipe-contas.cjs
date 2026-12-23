@@ -433,6 +433,21 @@ const { entrar } = require('./lib/entrar.cjs')
   ok((await codigoNaTela()) !== codigoP, 'e o Administrador gera um código novo')
   await fecharCodigo()
 
+  // O mesmo com o convite por e-mail: cancelado e reativado, segue sem ter entrado.
+  const EXCONVIDADO = 'ex.convidado@contabilandrade.com.br'
+  await p.getByRole('button', { name: 'Convidar' }).first().click()
+  await dlg().getByLabel('Nome').fill('Ex Convidado')
+  await dlg().getByLabel('E-mail').fill(EXCONVIDADO)
+  await dlg().getByRole('radiogroup', { name: 'Vínculo com DP' }).getByRole('radio', { name: 'Execução' }).click()
+  await dlg().getByRole('button', { name: 'Enviar convite' }).click()
+  await espera(500)
+  await p.locator(`[data-convite="${EXCONVIDADO}"]`).getByRole('button', { name: 'Cancelar' }).click()
+  await confirmar('Cancelar convite')
+  ok((await contaDe(EXCONVIDADO)).extras?.sem_primeiro_acesso === true, 'convite cancelado anota que a pessoa nunca entrou')
+  await p.locator(`[data-pessoa="${EXCONVIDADO}"]`).getByRole('button', { name: 'Reativar' }).click()
+  await espera(500)
+  ok((await contaDe(EXCONVIDADO)).situacao === 'convidado' && (await p.locator(`[data-codigo="${EXCONVIDADO}"]`).getAttribute('data-estado')) === 'sem_codigo', 'e reativar não a deixa ativa')
+
   const admin = (await contaDe('fernanda@contabilandrade.com.br')).id
   const rebaixar = await nucleo(`repos.usuarios.atualizar(dados, { papel: 'colaborador' })`, admin)
   const bloquear = await nucleo(`repos.usuarios.atualizar(dados, { situacao: 'bloqueado' })`, admin)
