@@ -123,23 +123,29 @@ Antes de qualquer provedor:
 
 ### Efí
 
-1. Cadastrar a aplicação com escopos de Cobranças e Pix e gerar o certificado. Cofre: `client_id`, `client_secret` e certificado.
+1. Cadastrar a aplicação com escopos de Cobranças e Pix e gerar o certificado. Cofre: `client_id` e `client_secret`. **O certificado que a Efí emite para a API Pix ainda não tem onde ficar:** o cofre da BE-E4A só apresenta certificado ICP-Brasil (A1). Até isso existir, o Pix da Efí não sai; o boleto não precisa dele.
 2. Conexão como no Asaas, com `configuracao.chave_pix` (e `configuracao.url_notificacao`, a URL pública do webhook, para boletos), em `teste`.
 3. A Efí não assina o aviso. A prova é o mTLS, que se termina na borda, e o endereço secreto. Sem o mTLS na borda, não ligar em produção.
 4. **Conferir na homologação o que não está confirmado:** caminho e valores da consulta do aviso de boleto (`GET /v1/notification/:token`), valores de `charge_type`, tipo de conteúdo do aviso, formato de erro da API Cobranças e o CNPJ do devedor no Pix com vencimento.
-5. Emitir um Pix e um boleto, pagar, reenviar e estornar, como no Asaas. Se tudo bater, trocar `conferido` para `true` em `src/provedores/efi.ts`; até lá o sistema recusa ativar em produção.
+5. Emitir um Pix e um boleto, pagar, reenviar e estornar, como no Asaas. Se tudo bater, trocar `a_confirmar` para `null` em `src/provedores/efi.ts`. Até lá o sistema recusa ativar em produção, e o cofre só usa a credencial se `HEILD_CONECTORES_CONFIRMADOS` listar `cobranca_efi` (no worker e no cofre), o que também vale para o ensaio.
 
 ### Banco do escritório (Inter)
 
-A documentação do Inter não pôde ser lida (a página é montada no navegador). O adaptador foi escrito com o que se conhece da API, **sem nada confirmado**, e está travado para produção. Antes do ensaio: comparar hosts, caminhos, campos, situações e o limite de `seuNumero` com a documentação do convênio; depois, seguir os passos do Asaas no ambiente de testes e trocar `conferido`.
+A documentação do Inter não pôde ser lida (a página é montada no navegador). O adaptador foi escrito com o que se conhece da API, **sem nada confirmado**, e está travado para produção. Antes do ensaio: comparar hosts, caminhos, campos, situações e o limite de `seuNumero` com a documentação do convênio; depois, seguir os passos do Asaas no ambiente de testes e trocar `a_confirmar`. O Inter também exige o certificado que ele emite (mTLS), que o cofre ainda não guarda: sem isso nenhum pedido passa lá.
 
 ## 4. Como ligar as outras trilhas
 
-**Conectores e cofre (BE-E4A).** O contrato já está em uso (`definirConector`). A execução existe no branch `be-e4a-cofre-notas`, mas ainda não em `backend`. Ao entrar: trocar `conectores` e `notas` em `extensaoFinanceiro({ conectores: portaDaEstrutura((p) => conectores.chamar(p)), notas, cartoes })`, em `pacotes/integrantes/scripts/worker.ts` e registrar `provedores.*.conector` na lista de conectores dela. O código `EM_DUVIDA` de lá já é tratado como "uma pessoa confere". O `conexao_ref` daqui é o `conexao_id` de lá. Falta testar as duas juntas.
+**Conectores e cofre (BE-E4A, no `backend` desde o #65).** Os três adaptadores já seguem o contrato que entrou: cada capacidade declara os pedidos que levam a credencial (`pedidos`: método, endereço, parâmetros e autenticação), e o cofre recusa qualquer outro. Falta ligar, e fica como **proposta à coordenação**, porque mexe na lista de conectores que é da BE-E4A:
 
-**NFS-e (BE-E4A).** `pacotes/notas` (no branch `be-e4a-cofre-notas`, lido em 22/12/2026) captura e manifesta notas dos clientes; **não emite**. O Financeiro pede por `PortaNotas` (`emitir`, `consultar`, `cancelar`), com uma chave fixa por nota. Falta quem implemente. Sem a porta, a nota fica `pendente`, à vista. A alíquota e o código de tributação municipal não estão no pedido: precisam vir da configuração da emissão.
+1. Pôr `Object.values(provedores).map((p) => p.conector)` ao lado de `conectoresDeNotas()` nos quatro lugares que têm de ter a mesma lista: `servidor/src/b2.ts`, `servidor/src/cofre/servico.ts`, `pacotes/notas/scripts/worker.ts` e `publicar.ts`.
+2. Em `financeiroDoWorker` (`servidor/src/cartoes-do-sistema.ts`), trocar `conectores: null` por `portaDaEstrutura((p) => conectores.chamar(p))`. O `conexao_ref` daqui é o `conexao_id` de lá.
+3. Guardar no cofre o certificado que o banco emite, para o Pix da Efí e o Inter. O Asaas não depende disso.
 
-**Timesheet (BE-E7A).** Só leitura: `fechamento_timesheet` (horas do mês) e `custo_hora` (valor em uso). Os dois branches trazem o mesmo campo `interna` em `operacoes.ts` e `contratos.ts`; ao juntar, `servidor/package.json`, `executor.ts` e os contratos dão conflito: aceitar os dois lados e regenerar com `npm run contratos`. Com a BE-E4A a junção não dá conflito.
+Até lá a emissão fica `pendente`, à vista. `EM_DUVIDA` chama uma pessoa, e `AGUARDANDO_ENSAIO` espera, sem perder a cobrança. Não testado: a emissão passando pelo cofre de verdade.
+
+**NFS-e (BE-E4A).** `pacotes/notas` captura e manifesta notas dos clientes; **não emite**. O Financeiro pede por `PortaNotas` (`emitir`, `consultar`, `cancelar`), com uma chave fixa por nota. Falta quem implemente. Sem a porta, a nota fica `pendente`, à vista. A alíquota e o código de tributação municipal não estão no pedido: precisam vir da configuração da emissão.
+
+**Timesheet (BE-E7A).** Só leitura: `fechamento_timesheet` (horas do mês) e `custo_hora` (valor em uso). Os dois branches trazem o mesmo campo `interna` em `operacoes.ts` e `contratos.ts`; ao juntar, `servidor/package.json`, `executor.ts` e os contratos dão conflito: aceitar os dois lados e regenerar com `npm run contratos`.
 
 ## 5. Acréscimos em arquivos compartilhados
 
@@ -158,7 +164,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - `servidor/src/executor/operacoes.ts` e `contratos.ts`: campo `interna`.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: os ids das primeiras linhas de um filtro, sem travar (`achar`), e colunas vazias no filtro (`nulas`). É o que lista as outras baixas e cobranças do mesmo valor.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: contagem no banco sem carregar nem travar linhas (`contar`) e o campo `congelado` no cartão (o dia em que a conta do acordo foi feita, para aprovar o total que a pessoa viu).
-- `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. **O worker precisa do mesmo `HEILD_SEGREDO_CARTAO` da API**: a régua assina ali o cartão que a API confere. Fora do ambiente local, ele não sobe sem um segredo próprio (`exigirSegredos`).
+- `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. **O worker precisa do mesmo `HEILD_SEGREDO_CARTAO` da API**: a régua assina ali o cartão que a API confere. Fora do ambiente local, ele não sobe sem um segredo próprio (`exigirSegredoDoCartao`).
 - `servidor/src/app.ts` e `limites.ts` (`esgotou`): o limite do webhook é por endereço. O teto por IP (`HEILD_LIMITE_WEBHOOK_ERRADO`, 120 por minuto) conta só endereço desconhecido ou segredo errado. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS` (seção 3).
 - `servidor/src/executor/relogio.ts` (novo), usado em `executor.ts`, `aprovacao.ts`, `cancelar-cartao.ts` e `cartoes-do-sistema.ts`: o prazo do cartão usa um relógio que o teste injeta. Em produção é o relógio de verdade.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: `espiar`, as linhas de uma lista de ids, numa volta só, só para mostrar, sem travar.
@@ -166,6 +172,9 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - `pacotes/dominio/src/ferramentas.ts` e `aprovacao.ts`: a ferramenta tipada também declara `editaveis`. `cobranca.enviar_lembrete` não está no catálogo com o próprio nome, e era lá que se procurava.
 - `app/scripts/s07-financeiro.cjs`: o roteiro espera a busca simulada do DDA terminar antes de seguir (aval da coordenação).
 - `servidor/src/config.ts`: `foraDoLocal` exportada, para o worker.
+- `pacotes/notas/scripts/worker.ts` e `publicar.ts`: o worker completo e o passo de publicação ganham o Financeiro. `servidor/src/cartoes-do-sistema.ts`: `financeiroDoWorker`, usado pelos dois workers. `pacotes/cofre/src/index.ts`: exporta `acharPedido`, a regra com que a execução local dos testes confere os pedidos.
+- `servidor/test/e4a-ponta-a-ponta.test.ts`: a lista das tabelas do cofre sai pelo começo do nome (`cone…`), e `conexao_cobranca` é daqui: entra na exceção que já existia para `conector_core`.
+- `servidor/src/config.ts`: `exigirSegredoDoCartao`, separado de `exigirSegredos`. A chave privada do selo é só da API, e o worker não pode exigi-la.
 - `servidor/src/limites.ts`: `HEILD_LIMITE_WEBHOOK`.
 - `app/src/nucleo/permissoes/regras-leitura.ts`: as nove tabelas. `decisao.ts`: a exceção da alçada em "quem pediu não decide" (seção 15).
 - `servidor/src/executor/cartao.ts`: o prazo usa o relógio de `relogio.ts`.
@@ -261,23 +270,24 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 
 | Suíte | Resultado |
 |---|---|
-| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 67 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 208 testes do Financeiro de ponta a ponta e o teste por modelo (104 roteiros, seção 13) | 689 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
-| `npm run test:b2` | 43 passam, 3 rodadas seguidas |
+| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 78 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 225 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 725 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:b2` | 55 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 79 passam, 3 rodadas seguidas |
+| `npm run test:e4a`: cofre, conectores e notas | 82, 89 e 116 passam, 3 rodadas seguidas |
 | `npm run test:mcp` | 170 passam, 3 rodadas seguidas |
 | Tela, modo `local` | 17 de 17 roteiros, 812 checagens |
 | Tela, modo `api` | 17 de 19 roteiros, 883 checagens. O `s07` (Financeiro) passa inteiro, 72. Falham só o `s06` (4) e o `s06b` (2), do Timesheet, conhecidos e tratados no #83 |
 | Agente no servidor e fontes abertas | 22 (1 pulado) e 80 passam, 3 rodadas seguidas |
-| Teste por modelo, fora do CI | 5.800 roteiros sem falha no código da entrega: sementes 55, 58 e 60 a 69 (400 cada, antes da junção com o d7025fc) e 70 a 73 (250 cada, depois). As sementes 11 a 27 acharam os casos raros da seção 14; a 46, a 50, a 53, a 55 e a 58, os da seção 16 |
+| Teste por modelo, fora do CI | Sobre o código desta entrega, com o 1e1bd11: 1.000 roteiros inteiros (sementes 105 a 108, 250 cada) e 1.600 da marca em dinheiro (101 a 104, 400 cada), sem falha. Antes da junção: 80 a 98, sem falha no código final; a 83 e a 88 acharam casos que hoje são roteiros fixos. As sementes de 11 a 73 e o que acharam estão nas seções 14 e 16 |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois Administradores; lote repetido; mês fechado; vazamento entre escritórios; encerrar a cobrança com a chamada de emissão no ar; edição pelo aprovador; troca de credencial; baixa manual antes do aviso. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
-As três rodadas foram refeitas com o `backend` d7025fc (#84) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
+As três rodadas foram refeitas com o `backend` 1e1bd11 (#65) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
 
-Não testado: provedores reais, a junção em execução com a BE-E4A e a BE-E7A, e o mTLS na borda.
+Não testado: provedores reais, a emissão pelo cofre e pela execução dos conectores (seção 4), a junção com a BE-E7A e o mTLS na borda.
 
 ## 9. O que mudou com os pedidos da coordenação
 
@@ -456,7 +466,7 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 
 **Eventos equivalentes nos outros provedores.** Na Efí, `settled` é a confirmação manual, é final e não se desfaz, e não traz valor: o adaptador só baixa com `paid`, então não há o que tratar. No Inter, a documentação pública não foi encontrada: continua sem conferir e travado para produção.
 
-## 15. Encaixe na fundação (`backend` 6898ab3, b4ad4c5 e d7025fc)
+## 15. Encaixe na fundação (`backend` 6898ab3, b4ad4c5, d7025fc e 1e1bd11)
 
 | Regra da fundação | Como ficou aqui |
 |---|---|
@@ -468,7 +478,7 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 | Cartão com ação pedido por pessoa | É a implementação da fundação (#58): quem pediu e a alçada gravados e assinados, execução com o perfil de agora, recusar sem exigir quem execute. Do Financeiro ficam `fora`, `papel_minimo` e a execução com o perfil de quem aprovou |
 | Quem pediu não decide | Continua sendo a regra. A exceção é explícita: a alçada gravada e assinada diz `quem_pede_decide: true`, e quem pediu ainda precisa estar na lista e não estar em `fora` |
 | Edição fechada por padrão | Só `cobranca.enviar_lembrete` declara `editaveis`: o texto |
-| Segredo dos cartões | O worker chama `exigirSegredos()` na partida |
+| Segredo dos cartões | O worker chama `exigirSegredoDoCartao()` na partida, depois de conferir a chave pública do selo |
 | Pedido pelo integrante | Segue a mesma alçada: o dono conta como quem pediu e como quem lançou, e só decide onde a alçada diz `quem_pede_decide`. A conta a pagar lançada pelo integrante ficava sem autor, e o dono podia aprová-la sozinho; corrigido |
 | Aviso | Todos os do Financeiro são para a equipe (`usuario`, com a lista de quem gere). Ao cliente vai mensagem na conversa, nunca aviso |
 | Partida | O worker faz a mesma exigência da API: com o banco em outra máquina, `HEILD_DEMONSTRACAO` tem de estar escrita. Antes ele assumia demonstração calado, e a conexão de teste e o CNPJ fictício passariam |
@@ -495,6 +505,15 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 - `aprovacao.ts` ficou o da BE-SYNC. `editaveisDoPedido` (`executor.ts`) passou a olhar também os `editaveis` da ferramenta tipada: sem isso, o texto do lembrete deixava de se editar.
 - A recusa de mês fechado agora chega à pessoa. O texto do banco passou a dizer o que fazer: "A competência 2026-10 está fechada. Lance no mês aberto, ou reabra este com motivo."
 - Os nomes repetidos do catálogo ficaram na versão do `backend`. Nenhuma tabela do Financeiro que é nova vai ao app do cliente.
+
+**Com o cofre, os conectores e o selo da decisão (1e1bd11, #65), o que mudou à mão:**
+
+- **O selo cobre a exceção.** Ele assina o pedido inteiro do cartão, e `quem_pede_decide` e `fora` estão dentro dele (`argumentos.alcada`). Mudar um dos dois depois da decisão desfaz o selo. `pode_aprovar` fica fora do selo, mas quem decide foi conferido pela API antes de assinar. Teste: "o selo da decisão cobre a exceção". Nenhum passo da fila do Financeiro age por causa de um cartão aprovado: o ato roda na API, na transação da decisão.
+- **O worker completo não tinha o Financeiro.** `publicar` e o worker de `pacotes/notas` não criavam nem consumiam as filas daqui: com só eles no ar, emitir cobrança dava erro na API. Agora têm.
+- **O worker entra com o login dele** (`app_worker`). Os testes de ponta a ponta e o teste por modelo rodam os passos da fila com esse login. Isso achou um defeito: na conexão do worker, a ronda das baixas ditas do provedor sem aviso parava com erro de data. Corrigido, e o mesmo cuidado foi para o cursor das listas.
+- **Provedores.** `conferido` saiu: vale o `a_confirmar` do contrato. Os testes conferem cada pedido pela mesma regra do cofre.
+- Todo worker local, o dos testes também, pede `HEILD_WORKER_LOCAL=1`.
+- As duas portas de webhook convivem: a daqui é `/v1/webhooks/cobranca/:endereco`, e a dos conectores, `/v1/webhooks/:conector/:chave`.
 
 ## 16. Sexta leitura: item → o que foi feito
 
@@ -537,4 +556,5 @@ Cada linha tem regressão em `financeiro.test.ts` ("7ª leitura", ou no teste da
 
 - Quem pode lançar conta consegue criar a pendência de mês fechado dizendo origem `dda` ou `email`. O efeito é só travar o fechamento até uma pessoa classificar ou descartar a conta.
 - A porta do Asaas aceita o conteúdo do aviso com o segredo certo, sem consultar o provedor de volta. Quem tiver o segredo consegue forjar pagamento; por isso ele é guardado só como hash, e se troca em `conexao_cobranca.configurar`.
+- No item 2, a coordenação pediu nenhuma escrita. Ficou uma: saem a ligação com o provedor e a origem que a marca tinha dito, pelo motivo da tabela. Nada do que conta no dinheiro muda.
 - No item 3, se o crédito falso já voltou ao cliente, desfazer a conciliação não pergunta: o dinheiro saiu, e o acerto é com o cliente.
