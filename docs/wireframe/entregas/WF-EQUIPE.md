@@ -29,7 +29,7 @@ Com `i200`, o Painel › Contábil e o Painel › Consultoria deixavam de respon
 
 - `nucleo/permissoes/ferramentas.ts`: 11 ferramentas `conta.*`.
 - `nucleo/semente/cenario.ts`: uma linha que expõe os cenários da equipe.
-- `ambiente/conta.tsx`: verificação em duas etapas, foto e telefone de trabalho (saiu o interruptor de demonstração).
+- `ambiente/conta.tsx`: verificação em duas etapas, foto e telefone de trabalho (saiu o interruptor de demonstração); o setor do Gestor aparece uma vez (autorizado pela coordenação).
 - `ambiente/suporte.tsx`, `dados/busca-s01.ts`, `telas/modulos.ts`: "Usuários" → "Equipe" e a entrada do diretório.
 - `telas/Plataforma.tsx`: a tela do diretório.
 - `lab/UiLab.tsx` e `lab/fichas-equipe.tsx` (novo).
@@ -78,6 +78,7 @@ Segunda leitura (sobre o 724ad25):
 
 ## Falta (em pastas de outras trilhas)
 
+- O menu de conta da barra lateral mostra o setor do Gestor duas vezes ("Gestor · Contábil · Contábil, Fiscal"): `telas/Plataforma.tsx` passa o papel e o resumo para `components/compostos/barra-lateral.tsx`.
 - Texto "Usuários" ainda em `telas/inicio/roteador.ts` (WF-QA-A), `telas/config/EscritorioTela.tsx` e `PermissoesTela.tsx` (WF-QA-C), `telas/bpo/ConfigBpo.tsx` (WF-QA-B) e `telas/configuracoes.stories.tsx`.
 - No celular, Configurações continua só leitura (regra anterior): criar conta é no computador ou no tablet.
 
