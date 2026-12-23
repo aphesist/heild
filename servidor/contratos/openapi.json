@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "ea01f234c45d6139",
+    "version": "569dd1313ad7c19f",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -10661,7 +10661,7 @@
         "x-heild-modulo": "plataforma",
         "x-heild-aprovacao": "nunca",
         "x-heild-idempotencia": "por_chave",
-        "x-heild-versao": 3,
+        "x-heild-versao": 4,
         "x-heild-exposta-mcp": true,
         "x-heild-erros": [],
         "x-heild-origem": "catalogo"

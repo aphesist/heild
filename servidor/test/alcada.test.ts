@@ -213,7 +213,8 @@ describe('decidir', () => {
 
   it('a regra pede outra pessoa: o dono não decide o que pediu pelo próprio integrante', async () => {
     const mandar = async (corpo: string) => {
-      const [cv] = await banco()`select id from conversa where escritorio_id = ${E} order by id limit 1`
+      // A mensagem é do setor da conversa: a alçada procura quem o gere, e no Contábil há outra pessoa.
+      const [cv] = await banco()`select id from conversa where escritorio_id = ${E} and setor_id = 'contabil' order by id limit 1`
       const r = await operacao(app, token.u1!, { tipo: 'operacao', operacao: 'mensagens.criar', argumentos: [{ conversa_id: cv!.id, direcao: 'saida', canal: 'whatsapp', autor_tipo: 'integrante', corpo, origem_externa: false }] }, { integrante: 'i-atendimento' })
       return r
     }
