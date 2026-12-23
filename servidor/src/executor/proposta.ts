@@ -21,15 +21,15 @@ export const sessaoDaProposta = (perfil: Perfil): Contexto => ({ ator: { tipo: '
 
 /**
  * O cartão nasceu de uma conexão do MCP? Confere a conexão no banco (só a API grava lá): um cartão
- * criado à mão com a mesma marca não passa por proposta. Conexão revogada depois não invalida a
- * proposta: quem decide é a pessoa, na Heild.
+ * criado à mão com a mesma marca não passa por proposta. Conexão
+ * revogada ou vencida devolve `viva: false`: a proposta não se aprova mais, só se recusa.
  */
-export async function propostaDeFora(tx: Tx, c: Registro & Record<string, unknown>): Promise<(CartaoDeFora & { sid: string }) | null> {
+export async function propostaDeFora(tx: Tx, c: Registro & Record<string, unknown>): Promise<(CartaoDeFora & { sid: string; viva: boolean }) | null> {
   const marca = (c.extras as { mcp_aberto?: { conexao_id?: unknown } } | null)?.mcp_aberto
   if (c.pedido_por_tipo !== 'usuario' || typeof marca?.conexao_id !== 'string') return null
-  const [x] = await tx`select usuario_id from mcp_conexao where id = ${marca.conexao_id}`
+  const [x] = await tx`select usuario_id, revogado_em is null and expira_em > now() as viva from mcp_conexao where id = ${marca.conexao_id}`
   if (!x || x.usuario_id !== c.usuario_dono_id) return null
-  return { usuario_id: String(x.usuario_id), resumo_humano: String(c.resumo_humano), extras: c.extras as Record<string, unknown>, sid: `mcp:${marca.conexao_id}` }
+  return { usuario_id: String(x.usuario_id), resumo_humano: String(c.resumo_humano), extras: c.extras as Record<string, unknown>, sid: `mcp:${marca.conexao_id}`, viva: x.viva === true }
 }
 
 export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: PedidoDeProposta): Promise<Resultado> {

@@ -110,6 +110,8 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   const deFora = await propostaDeFora(tx, c)
   if (!deFora && (c.extras as { mcp_aberto?: unknown } | null)?.mcp_aberto) throw new ErroApi('NEGADO', { mensagem: 'Este cartão diz ser de um assistente, mas não confere com a conexão: não executo.' })
   if (deFora && deFora.usuario_id !== eu) throw new ErroApi('NEGADO', { mensagem: 'Esta proposta só pode ser decidida por quem ligou o assistente.' })
+  // Revogar costuma ser reação a uma suspeita: o que a conexão deixou não se aprova por engano.
+  if (deFora && !deFora.viva && aprovar) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'A conexão do assistente que fez esta proposta foi revogada ou venceu: só dá para recusar. Peça de novo ao assistente depois de reconectar.' })
   const ctxIntegrante = c.pedido_por_tipo === 'integrante' && c.pedido_por_id && dono ? await contextoDoIntegrante(tx, String(c.pedido_por_id), dono) : null
   const porAlcada = a.executa_como === 'decisor'
   // Cartão entre pessoas sempre nasce com a alçada: sem ela, não foi o executor que criou.

@@ -14,7 +14,7 @@ const propor = async (acesso: string, titulo: string): Promise<string> => {
   return r.corpo.cartao_id
 }
 const cartaoDe = async (id: string) => (await banco()`select * from cartao_aprovacao where id = ${id} and escritorio_id = 'esc-andrade'`)[0]
-const decidir = async (u: string, cartao_id: string) => chamarApi(app, await sessao(app, u), 'POST', '/v1/ferramentas/aprovacao.decidir', { cartao_id, decisao: 'aprovado' })
+const decidir = async (u: string, cartao_id: string, mais: Record<string, unknown> = {}) => chamarApi(app, await sessao(app, u), 'POST', '/v1/ferramentas/aprovacao.decidir', { cartao_id, decisao: 'aprovado', ...mais })
 
 describe('a chave do escritório', () => {
   it('nasce desligada: ninguém autoriza, nem o Administrador', async () => {
@@ -94,7 +94,7 @@ describe('conexões', () => {
     expect(JSON.stringify(linha)).not.toMatch(/hash|hmcp_|auth_id/)
   })
 
-  it('revogar deixa as propostas pendentes de pé, com o aviso no cartão, e quem autorizou ainda decide', async () => {
+  it('revogar deixa as propostas pendentes visíveis, com o aviso no cartão, e quem autorizou só pode recusar', async () => {
     const c = await conectar(app, { usuario: 'u3' })
     const id = await propor(c.acesso, 'Depois de revogada')
     const r = await como('u1', 'POST', '/conexoes/revogar', { conexao_id: c.id })
@@ -102,14 +102,38 @@ describe('conexões', () => {
     const cartao = await cartaoDe(id)
     const hoje = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date())
     expect(cartao.status).toBe('pendente')
-    expect(cartao.resumo_humano).toContain(`(conexão revogada em ${hoje})`)
+    expect(cartao.resumo_humano).toContain(`(conexão revogada em ${hoje}; peça de novo ao assistente depois de reconectar)`)
     expect(Date.parse(cartao.extras.mcp_aberto.conexao_revogada_em)).toBeGreaterThan(Date.now() - 60_000)
     // Revogar de novo não repete o aviso.
     await como('u1', 'POST', '/conexoes/revogar', { conexao_id: c.id })
     expect((await cartaoDe(id)).resumo_humano).toBe(cartao.resumo_humano)
     expect(await banco()`select 1 from evento where nome = 'mcp.conexao.revogar' and resultado_ref = ${c.id}`).toHaveLength(1)
     expect((await decidir('u1', id)).status).toBe(403)
-    expect((await decidir('u3', id)).status).toBe(200)
+    const aprovada = await decidir('u3', id)
+    expect([aprovada.status, aprovada.corpo.codigo]).toEqual([422, 'REGRA_DE_NEGOCIO'])
+    expect(aprovada.corpo.mensagem).toContain('revogada ou venceu')
+    expect((await cartaoDe(id)).status).toBe('pendente')
+    expect((await decidir('u3', id, { decisao: 'recusado' })).status).toBe(200)
+  })
+
+  it('só a proposta de conexão viva se aprova, e só por quem autorizou: nem outra pessoa do mesmo papel, nem a Administradora', async () => {
+    const titulos = { viva: 'De conexão viva', vencida: 'De conexão vencida', revogada: 'De conexão revogada' }
+    const comTitulo = async (titulo: string) => (await banco()`select 1 from tarefa where escritorio_id = 'esc-andrade' and titulo = ${titulo}`).length
+    const editar = { decisao: 'editado_e_aprovado', argumentos_editados: { campos: { titulo: 'Editado sem conexão' } } }
+    for (const [caso, titulo] of Object.entries(titulos)) {
+      const c = await conectar(app, { usuario: 'u3' })
+      const id = await propor(c.acesso, titulo)
+      if (caso === 'vencida') await banco()`update mcp_conexao set expira_em = now() - interval '1 second' where id = ${c.id}`
+      if (caso === 'revogada') await como('u3', 'POST', '/conexoes/revogar', { conexao_id: c.id })
+      for (const outra of ['u4', 'u1']) expect((await decidir(outra, id)).status, `${caso} ${outra}`).toBe(403)
+      if (caso !== 'viva') {
+        for (const mais of [{}, editar]) expect((await decidir('u3', id, mais)).corpo, caso).toMatchObject({ codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('só dá para recusar') })
+        expect((await cartaoDe(id)).status).toBe('pendente')
+        expect((await decidir('u3', id, { decisao: 'recusado' })).status).toBe(200)
+      } else expect((await decidir('u3', id)).status).toBe(200)
+      expect(await comTitulo(titulo), caso).toBe(caso === 'viva' ? 1 : 0)
+    }
+    expect(await comTitulo('Editado sem conexão')).toBe(0)
   })
 
   it('revogar recusando as pendentes: uma decisão e um evento por cartão, só as desta conexão', async () => {

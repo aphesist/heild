@@ -234,9 +234,9 @@ export async function derrubar(p: Portas, tx: Tx, o: { escritorio_id: string; co
   else if (!seguranca?.vazamento) return false
   // Vazamento: o que estava pendente pode não ter vindo do assistente da pessoa, e é recusado junto.
   const recusadas = seguranca?.vazamento ? await p.recusarPorSeguranca(tx, o.escritorio_id, o.conexao_id, `Recusada por segurança: ${seguranca.texto}.`) : 0
-  // Nos outros casos as propostas pendentes seguem de pé, e o cartão avisa quem vai decidir. Também o que
+  // Nos outros casos as propostas pendentes seguem visíveis, com o aviso, e só dá para recusar. Também o que
   // não deu para recusar (a recusa de cada um tem o próprio ponto de retorno, e a revogação vale igual).
-  const sobraram = (await tx`update cartao_aprovacao set resumo_humano = case when extras -> 'mcp_aberto' ? 'conexao_revogada_em' then resumo_humano else resumo_humano || to_char(now() at time zone 'America/Sao_Paulo', '" (conexão revogada em "DD/MM/YYYY")"') end,
+  const sobraram = (await tx`update cartao_aprovacao set resumo_humano = case when extras -> 'mcp_aberto' ? 'conexao_revogada_em' then resumo_humano else resumo_humano || to_char(now() at time zone 'America/Sao_Paulo', '" (conexão revogada em "DD/MM/YYYY"; peça de novo ao assistente depois de reconectar)"') end,
       extras = jsonb_set(extras, '{mcp_aberto,conexao_revogada_em}', coalesce(extras -> 'mcp_aberto' -> 'conexao_revogada_em', to_jsonb(now())))
     where escritorio_id = ${o.escritorio_id} and status = 'pendente' and pedido_por_tipo = 'usuario' and extras ? 'mcp_aberto' and extras -> 'mcp_aberto' ->> 'conexao_id' = ${o.conexao_id} returning id`).length
   if (seguranca) {

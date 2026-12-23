@@ -42,7 +42,9 @@ Vem **desligado por escritório**. Nada foi aplicado em nuvem.
 
 ### Revogação e propostas pendentes
 
-Na revogação comum, as pendentes continuam, e o cartão passa a dizer "(conexão revogada em DD/MM/AAAA)", com a data também em `extras.mcp_aberto.conexao_revogada_em`.
+Com a conexão **revogada ou vencida**, aprovar é recusado, com ou sem edição: a pessoa só pode recusar, ou deixar o cartão expirar (48 h). Revogar costuma ser reação a uma suspeita, e a proposta de uma conexão suspeita não deve ser aprovada por engano; o custo é refazer o pedido. **Isto revê o item 3 da primeira leitura**, que deixava aprovar com o aviso (decisão da coordenação, 23/12/2026). No vencimento, o cartão não muda sozinho: o motivo aparece ao tentar aprovar.
+
+Na revogação comum, o cartão continua visível e passa a dizer "(conexão revogada em DD/MM/AAAA; peça de novo ao assistente depois de reconectar)", com a data também em `extras.mcp_aberto.conexao_revogada_em`.
 
 Quando a Heild revoga **por sinal de vazamento** (código ou renovação reusados), as pendentes da conexão são recusadas junto, pelo sistema, com o motivo no cartão e um evento por cartão. A proposta pode não ter vindo do assistente da pessoa. Vale também quando o sinal chega com a conexão já revogada. Cada recusa é isolada: se uma falhar, a revogação e as outras valem, e o evento diz quantas ficaram. Com `recusar_pendentes: true`, quem revoga (a pessoa ou o Administrador) recusa junto todas as daquela conexão, com um evento por cartão e um da recusa em conjunto. Funciona também em conexão já revogada. A pessoa pode revogar todas as suas de uma vez. Proposta e revogação usam a mesma trava: depois de revogar, nenhuma proposta nasce.
 
@@ -182,7 +184,7 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 1. **Só quem autorizou decide a proposta**, nem o Administrador.
 2. **Fornecedores em lista fechada** (Anthropic, OpenAI, Microsoft). Outro entra por código, não por configuração.
 3. **Desligar revoga** todas as conexões: religar pede autorização nova de cada pessoa. Tirar um fornecedor revoga as dele.
-4. **Revogar não cancela** as propostas já pendentes: elas seguem na Heild até a pessoa decidir ou vencer (48 h). A exceção é a revogação por sinal de vazamento, que recusa todas.
+4. **Revogar não cancela** as propostas já pendentes: elas seguem visíveis até a pessoa recusar ou vencer (48 h), mas não se aprovam mais. A exceção é a revogação por sinal de vazamento, que recusa todas.
 5. **Evento sem setor e sem cliente** (contas, permissões, conectores) não sai pelo MCP.
 6. A tela de consentimento usa a fonte da marca se estiver no aparelho e, se não, a do sistema: servir a fonte pediria arquivo e regra a mais.
 7. Sem `private_key_jwt` nem aplicativo pré-registrado: nenhum dos três exige.
@@ -275,7 +277,7 @@ Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, com o `backend` e
 
 | Suíte | Resultado |
 |---|---|
-| MCP aberto (`npm run test:mcp`) | 165 passaram |
+| MCP aberto (`npm run test:mcp`) | 166 passaram |
 | API (`npm test`) | 178 passaram, 2 pulados (os da nuvem) |
 | Motor (`npm run test:b2`) | 38 passaram |
 | Integrantes (`npm run test:b3`) | 78 passaram |
