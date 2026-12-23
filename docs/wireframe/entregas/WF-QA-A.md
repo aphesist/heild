@@ -32,8 +32,8 @@ Depois da primeira entrega, a coordenação autorizou os dez pedidos de componen
 | `ListaColunas` | uma grade só, com `subgrid`: a coluna começa no mesmo x em todas as linhas. O que fica entre a lista e a linha (borda, linha que abre) usa `GrupoColunas` |
 | Camadas | a ordem num lugar só, nos tokens `--camada-*` (`index.css`): aviso acima de gaveta e diálogo, seletor acima do aviso |
 | Avisos | em repouso a pilha ocupa a altura de um aviso, com até dois recolhidos atrás (só a borda, sem clique); abre com o mouse ou o foco e fecha ao sair; o que sai larga o lugar na hora |
-| Rolagem | o corte de uma lista recua até cair num texto, que some no esmaecido (`recuarCorte`, em `lib/esmaecer-rolagem.ts`); vale para toda `AreaRolagem` |
-| `ValorEditavel` | compara o valor pelo conteúdo: a lista montada na hora não repete mais o laço |
+| Rolagem | o corte de uma lista recua até cair num texto, que some no esmaecido (`recuarCorte`, em `lib/esmaecer-rolagem.ts`); vale para toda `AreaRolagem`; quem mede altura (grade, "Ver tudo") mede com `semRecuo` |
+| `ValorEditavel` | compara o valor pelo conteúdo: a lista montada na hora não repete mais o laço; depois de gravar, o campo e o aviso mostram o que ficou gravado, não o digitado |
 | Acesso negado | a pessoa fica onde pode, o endereço volta a dizer onde ela está e o Voltar não cai de novo no negado (`nucleo/rotas.ts`, `telas/Plataforma.tsx`) |
 | `AbasSegmentadas` | a aba ativa fica à vista ao abrir e ao trocar; sem animação com movimento reduzido |
 | `Calendario` | segue o espaço que ele tem, não a janela: onde a semana não cabe, abre no dia; nenhuma palavra sai partida |

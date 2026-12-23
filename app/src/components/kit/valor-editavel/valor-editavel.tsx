@@ -60,6 +60,10 @@ export function ValorEditavel<V extends QualquerValor>({
   const [mostrado, setMostrado] = useState<V | null | undefined>(valor)
   const [erro, setErro] = useState<string | null>(null)
   const pendente = useRef(false)
+  const gravacao = useRef(0)
+  // O valor de quem chama, sempre o mais recente: é o que o campo mostra depois de gravar.
+  const deFora = useRef(valor)
+  deFora.current = valor
   const botao = useRef<HTMLButtonElement>(null)
   // O Desfazer chega depois de outras mudanças: usa sempre o onMudar mais recente (quem fecha sobre o estado não desfaz os outros campos).
   const ultimoOnMudar = useRef(onMudar)
@@ -81,10 +85,17 @@ export function ValorEditavel<V extends QualquerValor>({
     setMostrado(novo as V)
     setErro(null)
     pendente.current = true
+    const esta = ++gravacao.current
     try {
       await onMudar(novo as V)
-      if (desfazer && antes !== null && antes !== undefined) {
-        const textoNovo = formatar ? formatar(novo as V) : textoDoValor(config, novo)
+      // Dá a vez ao React: quem chama pode ter guardado outra coisa (o telefone formatado, o nome sem espaço sobrando).
+      await new Promise((r) => setTimeout(r, 0))
+      if (esta !== gravacao.current) return
+      const gravado = deFora.current
+      setMostrado(gravado)
+      if (desfazer && antes !== null && antes !== undefined && JSON.stringify(gravado) !== JSON.stringify(antes)) {
+        const vazioAgora = gravado === null || gravado === undefined
+        const textoNovo = vazioAgora ? '' : formatar ? formatar(gravado) : textoDoValor(config, gravado)
         // Valor limpo ("Sem prazo"): o aviso diz o que ficou no lugar.
         loja.toastDesfazer(`${rotulo}: ${textoNovo || vazio}`, () => {
           setMostrado(antes)
@@ -92,10 +103,11 @@ export function ValorEditavel<V extends QualquerValor>({
         })
       }
     } catch (e) {
+      if (esta !== gravacao.current) return
       setMostrado(antes)
       setErro(e instanceof Error ? e.message : String(e))
     } finally {
-      pendente.current = false
+      if (esta === gravacao.current) pendente.current = false
     }
   }
 

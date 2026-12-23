@@ -40,6 +40,7 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 - **`QA_NAVEGADORES=<n>`** muda quantos navegadores rodam juntos. Foto que não sai no tempo é tentada de novo e fica em `semFoto`, sem derrubar a rodada.
 - **`role="slider"`** (o canto do widget) não conta como alvo de toque pequeno: a área invisível tem 44px e a alternativa está no menu.
 - **`kit-comum.cjs`:** gaveta × endereço, pilha de camadas, aba ativa à vista, contador, pilha de avisos (1, 3 e 5) e endereço depois do acesso negado.
+- **Tela que quebra:** se o Lab não desenha o caso pedido, o `ui-lab-qa.cjs` registra um achado `erro` e recarrega a página; antes, os casos seguintes saíam em branco e contavam como certos.
 - **`prova-de-data.cjs`:** as telas com o relógio do navegador em junho de 2027; nada pode mudar.
 - **`qa-grade.cjs`:** a manipulação direta dos widgets, gesto por gesto.
 

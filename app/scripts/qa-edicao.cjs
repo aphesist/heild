@@ -55,6 +55,30 @@ async function comportamento(p, largura, registrar) {
   }
   const caixa = () => p.locator('[data-radix-popper-content-wrapper], [role=dialog]').last()
   const enter = () => p.keyboard.press('Enter')
+  // Quem grava arruma o digitado: o campo mostra o que ficou gravado (o mesmo de antes também conta).
+  for (const variante of ['', 'demora'])
+    for (const [nome, campo, digitado, esperado] of [
+      ['mascara', 1, '11912345678', '(11) 91234-5678'],
+      ['volta-igual', 1, '11 98765 4321', '(11) 98765-4321'],
+      ['espacos', 0, '  Padaria   do Centro ', 'Padaria do Centro'],
+    ]) {
+      const caso = `gravado-${nome}${variante ? '-demora' : ''}`
+      try {
+        await ir('escolha')
+        const hash = `#/lab/ui/valor-gravado?${new URLSearchParams({ isolado: '1', variante })}`
+        await p.goto(base + hash)
+        await p.waitForFunction((h) => window.__labDesenhado === h, hash, { timeout: 30000 })
+        const g = p.locator('button.valor-editavel').nth(campo)
+        await g.click()
+        await p.waitForTimeout(350)
+        await caixa().getByRole('textbox').fill(digitado)
+        await enter()
+        await p.waitForTimeout(variante ? 700 : 0)
+        await conferir(caso, g, esperado)
+      } catch (e) {
+        registrar(caso, e.message.split('\n')[0])
+      }
+    }
   await caso('hora-escrita-8h45', 'hora', async () => (await caixa().getByRole('textbox').fill('8h45'), await enter()), '08:45')
   await caso('hora-escrita-1730', 'hora', async () => (await caixa().getByRole('textbox').fill('1730'), await enter()), '17:30')
   await caso('hora-invalida-nao-grava', 'hora', async () => {

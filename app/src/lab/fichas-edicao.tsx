@@ -140,6 +140,34 @@ function FichaHora({ p }: { p: ParamsLab }) {
   return <FichaSeletor rotulo="Começa às" inicial={p.estado === 'vazio' ? '' : p.estado === 'erro' ? '25:70' : v.valor} config={v.config} frase={p.texto === 'curto' ? 'Atendimento a partir das' : textoDe(p.texto, 0)} vazio="definir a hora" desabilitado={p.estado === 'desabilitado'} />
 }
 
+/** Quem grava arruma o que a pessoa digitou (espaços, máscara): o campo e o aviso mostram o que ficou gravado, na hora ou depois da espera. */
+function FichaValorGravado({ p }: { p: ParamsLab }) {
+  const espera = p.variante === 'demora' ? 600 : 0
+  const [nome, setNome] = useState<string | null>(p.estado === 'vazio' ? null : textoDe(p.texto, 0))
+  const [telefone, setTelefone] = useState<string | null>(p.estado === 'vazio' ? null : '(11) 98765-4321')
+  const gravar = async (guardar: () => void) => {
+    if (espera) await new Promise((r) => setTimeout(r, espera))
+    guardar()
+  }
+  const comMascara = (v: string) => v.replace(/\D/g, '').replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3')
+  return (
+    <div data-vitrine>
+      <Caixa>
+        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">Nome</dt>
+          <dd className="min-w-0">
+            <ValorEditavel rotulo="Nome" valor={nome} config={{ tipo: 'texto' }} desabilitado={p.estado === 'desabilitado'} onMudar={(v) => gravar(() => setNome(v.trim().replace(/\s+/g, ' ')))} />
+          </dd>
+          <dt className="text-muted-foreground">Telefone</dt>
+          <dd className="min-w-0">
+            <ValorEditavel rotulo="Telefone" valor={telefone} config={{ tipo: 'texto' }} desabilitado={p.estado === 'desabilitado'} onMudar={(v) => gravar(() => setTelefone(comMascara(v)))} />
+          </dd>
+        </dl>
+      </Caixa>
+      <Toasts />
+    </div>
+  )
+}
 function FichaDataLimpar({ p }: { p: ParamsLab }) {
   const competencia = p.variante === 'competencia'
   const limpar = p.texto === 'curto' ? (competencia ? 'Sem competência' : 'Fora do paralelo') : textoDe(p.texto, 1)
@@ -304,6 +332,14 @@ export const fichasEdicao: FichaLab[] = [
     descricao: 'O valor no lugar, com sublinhado pontilhado, abre o seletor do tipo: escolha, chips, intervalo, número, dinheiro, data, competência, cliente, cor, texto e plano de dois eixos. No celular, folha inferior. Otimista, com desfazer e com a falha voltando ao anterior.',
     eixos: { estados: ['padrao', 'selecionado', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true, variantes: tipos.map((t) => ({ valor: t, rotulo: rotuloTipo[t] })) },
     render: (p) => <FichaValorEditavel key={p.variante} p={p} />,
+  },
+  {
+    id: 'valor-gravado',
+    nome: 'Valor que volta da gravação',
+    grupo: 'Edição no lugar',
+    descricao: 'Quem grava pode arrumar o que a pessoa digitou: tira espaços do nome, põe a máscara no telefone. Depois de gravar, o campo e o aviso mostram o que ficou gravado, mesmo quando a gravação demora ou o valor volta igual ao de antes.',
+    eixos: { estados: ['padrao', 'vazio', 'desabilitado'], texto: true, variantes: [{ valor: '', rotulo: 'Na hora' }, { valor: 'demora', rotulo: 'Gravação que demora' }] },
+    render: (p) => <FichaValorGravado key={`${p.variante}-${p.estado}`} p={p} />,
   },
   {
     id: 'seletor-hora',
