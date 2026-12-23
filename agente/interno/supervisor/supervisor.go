@@ -37,6 +37,8 @@ type Supervisor struct {
 	Espera time.Duration
 	// PrazoBatida: sem batimento por tanto tempo, o agente travou e é encerrado (3 min).
 	PrazoBatida time.Duration
+	// Relogio: os testes trocam, para espaçar as quedas.
+	Relogio func() time.Time
 }
 
 // Uma versão atualizada que cai (ou trava) tantas vezes dentro da janela, mesmo depois de ter
@@ -209,6 +211,10 @@ func (s *Supervisor) Rodar(ctx context.Context) error {
 		s.Espera = time.Second
 	}
 	espera := s.Espera
+	agora := s.Relogio
+	if agora == nil {
+		agora = time.Now
+	}
 	var quedas []time.Time
 	for ctx.Err() == nil {
 		var f *filho
@@ -233,7 +239,7 @@ func (s *Supervisor) Rodar(ctx context.Context) error {
 				continue
 			}
 		}
-		inicio := time.Now()
+		inicio := agora()
 		select {
 		case <-ctx.Done():
 			f.encerrar()
@@ -243,7 +249,7 @@ func (s *Supervisor) Rodar(ctx context.Context) error {
 			if errors.As(err, &saida) && saida.ExitCode() == SaidaAtualizar {
 				continue
 			}
-			if time.Since(inicio) > 5*time.Minute {
+			if agora().Sub(inicio) > 5*time.Minute {
 				espera = s.Espera
 			}
 			motivo := errText(err)
@@ -252,7 +258,7 @@ func (s *Supervisor) Rodar(ctx context.Context) error {
 				motivo = "o agente parou de responder"
 			default:
 			}
-			quedas = contarQueda(quedas, time.Now())
+			quedas = contarQueda(quedas, agora())
 			if v := atualizacao.Ler(s.Dados, "atual"); v != "" && len(quedas) >= quedasParaReverter {
 				s.reverter(v, "a versão caiu várias vezes seguidas", true)
 				_ = atualizacao.Marcar(s.Dados, "atual", atualizacao.Ler(s.Dados, "anterior"))

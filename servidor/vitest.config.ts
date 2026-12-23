@@ -12,6 +12,7 @@ export default defineConfig({
       '@heild/mcp-aberto': path.resolve(import.meta.dirname, '../pacotes/mcp-aberto/src/index.ts'),
       '@heild/agente-servidor': path.resolve(import.meta.dirname, '../pacotes/agente-servidor/src/index.ts'),
       '@heild/arquivos/contrato': path.resolve(import.meta.dirname, '../pacotes/arquivos/src/armazenamento/contrato.ts'),
+      '@heild/conectores-abertos': path.resolve(import.meta.dirname, '../pacotes/conectores-abertos/src/index.ts'),
       '@': path.resolve(import.meta.dirname, '../app/src'),
     },
   },
