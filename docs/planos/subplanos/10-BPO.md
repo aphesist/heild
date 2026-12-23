@@ -1001,3 +1001,20 @@ Fontes: branches `wf-s08a-bpo-visao`, `wf-s08b-bpo-operacao`, `wf-s08c-bpo-aprov
 - **Contratante (4.6).** Entra em sete passos (contrato, acordo LGPD e suboperadores, empresas importadas em bloco, credenciais, pendências, responsável técnico convidado, um mês em paralelo) e só ativa com todos; sai em seis passos e nunca se apaga.
 - **Revisão do responsável técnico (4.4).** Estado próprio (preparando, com o RT, ajuste pedido, aprovada), com resumo e hash da entrega; na transferência parcial, transmitir só libera com a revisão aprovada.
 - **Operação (S08b).** Documentos que chegam viram entidade própria (`bpo_documento`, nova); a fila ordena por risco e marca a bola parada; o Membro abre a fila em "só as minhas"; o fechamento do mês fica nas Rotinas, com o rascunho do Gerencial.
+
+---
+
+## Adendo: o que a aprovação do cliente tem de cobrir (23/12/2026)
+
+Requisitos da entrega do BPO no servidor, saídos da revisão independente das ferramentas de aprovação do app do cliente. Até essa entrega, a aprovação de pagamento fica desligada fora da demonstração.
+
+- **O cliente aprova vendo o destino do dinheiro.** Ao enviar o lote, cada conta ganha uma **cópia congelada do destino**: fornecedor, documento (CNPJ ou CPF) e dados bancários ou chave Pix. O app do cliente mostra esse destino; ele entra no que a pessoa aprova (junto com o total em centavos e a versão de cada conta) e na trava da conta; e o pagamento só sai por essa cópia. Trocar o cadastro do fornecedor vale para o próximo lote, nunca para um lote já enviado.
+- **A conta bate com o fornecedor.** Conta cuja contraparte não é a do fornecedor ligado a ela não entra em lote.
+- **A alçada é aceita com tudo à vista.** O sócio vê o modo de pagamento (M1, o cliente libera no próprio banco; M2, agendado por API), o teto e quem está na aprovação reforçada, e o aceite leva o resumo exato do que foi visto. Modo e teto só mudam pelo aceite do sócio; o modo do lote sai do perfil aceito, nunca de quem monta o lote.
+- **Sem alçada aceita pelo cliente, não há lote acima da segunda faixa.** A ficha editada pelo escritório não substitui o aceite. Conta nova do cliente com acesso ao BPO avisa os sócios.
+- **Exceção e fracionamento são calculados no servidor.** Fornecedor novo ou com dados alterados e ainda não confirmados, e a soma por fornecedor e por dia, sobem de faixa ao montar o lote, não só na tela.
+- **Estados do pagamento.** Conta paga não volta a "liberada"; liberar só muda conta aprovada; refazer não vale com o lote no cliente; a conferência interna não se escreve à mão (quem digitou não confere) e fica registrada por quem a fez.
+- **Avisos.** Quando a segunda pessoa recusa o corte ou o lote, a primeira é avisada; lote vencido expira sozinho e não se aprova.
+- **Dinheiro em centavos inteiros** em todo o modelo do BPO, como já é no extrato.
+- **Como nasce o cartão do lote.** Pela ferramenta do BPO que envia o lote para aprovação através do executor (nenhuma gravação direta em cartão), e o substituto entra na lista de quem decide por ferramenta própria.
+
