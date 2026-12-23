@@ -17,6 +17,8 @@ export interface Contagem {
   em: { coluna: string; valores: string[] }
   /** `de` entra, `ate` não. */
   entre?: { coluna: string; de: string; ate: string }
+  /** Colunas que têm de estar vazias. */
+  nulas?: string[]
 }
 
 export class PrecisaCarregar extends Error {
@@ -27,6 +29,8 @@ export class PrecisaCarregar extends Error {
     readonly filtro?: { coluna: string; valor: string },
     /** Só o número de linhas (E7-B): contar não carrega nem trava ninguém. */
     readonly contagem?: Contagem,
+    /** Com a contagem: os ids das primeiras linhas, em vez do número (E7-B). */
+    readonly limite?: number,
   ) {
     super(`precisa carregar ${tabela}${id ? `/${id}` : ''}${filtro ? `[${filtro.coluna}]` : ''}`)
   }
@@ -115,6 +119,17 @@ export class BancoServidor extends Banco {
     const n = this.contagens.get(`${tabela}|${JSON.stringify(c)}`)
     if (n === undefined) throw new PrecisaCarregar(tabela, undefined, undefined, c)
     return n
+  }
+
+  private readonly achados = new Map<string, Id[]>()
+  carregarAchados(tabela: NomeTabela, c: Contagem, limite: number, ids: Id[]) {
+    this.achados.set(`${tabela}|${limite}|${JSON.stringify(c)}`, ids)
+  }
+  /** Os ids das primeiras linhas gravadas que atendem ao filtro (E7-B: o que mais tem o valor de um crédito). Não trava; não vê o que a própria operação escreveu. */
+  achar(tabela: NomeTabela, c: Contagem, limite: number): Id[] {
+    const ids = this.achados.get(`${tabela}|${limite}|${JSON.stringify(c)}`)
+    if (!ids) throw new PrecisaCarregar(tabela, undefined, undefined, c, limite)
+    return ids
   }
 
   /** A linha como estava antes da operação (para saber se é inserção ou atualização). */

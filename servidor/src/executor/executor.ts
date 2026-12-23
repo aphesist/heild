@@ -214,11 +214,17 @@ async function carregar(tx: Tx, bs: BancoServidor, e: PrecisaCarregar) {
       : await tx`select * from ${tx(e.tabela)} where id = ${e.id} for update`
     bs.carregarLinha(e.tabela, e.id, linha ? (paraJson(linha) as unknown as Registro) : undefined)
   } else if (e.contagem) {
-    const { igual, em, entre } = e.contagem
-    for (const c of [...Object.keys(igual), em.coluna, ...(entre ? [entre.coluna] : [])]) if (!colunas.get(e.tabela)!.has(c)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Contagem em coluna inexistente: ${c}` })
+    const { igual, em, entre, nulas = [] } = e.contagem
+    for (const c of [...Object.keys(igual), em.coluna, ...(entre ? [entre.coluna] : []), ...nulas]) if (!colunas.get(e.tabela)!.has(c)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Contagem em coluna inexistente: ${c}` })
     let onde = tx`${tx(em.coluna)} = any(${em.valores})`
     if (entre) onde = tx`${onde} and ${tx(entre.coluna)} >= ${entre.de} and ${tx(entre.coluna)} < ${entre.ate}`
     for (const [c, v] of Object.entries(igual)) onde = tx`${onde} and ${tx(c)} = ${v}`
+    for (const c of nulas) onde = tx`${onde} and ${tx(c)} is null`
+    if (e.limite !== undefined) {
+      // Filtra antes de ordenar: com `order by id limit`, um valor raro faz o banco varrer o escritório pela chave.
+      bs.carregarAchados(e.tabela, e.contagem, e.limite, (await tx`with a as materialized (select id from ${tx(e.tabela)} where ${onde}) select id from a order by id limit ${e.limite}`).map((l) => String(l.id)))
+      return
+    }
     const [n] = await tx`select count(*)::int as n from ${tx(e.tabela)} where ${onde}`
     bs.carregarContagem(e.tabela, e.contagem, n!.n)
   } else if (e.filtro) {
