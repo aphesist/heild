@@ -62,7 +62,7 @@ Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (quatro linhas: `bas
 | --- | --- |
 | `npm run build` (regras de rolagem e raios) e typecheck | passam |
 | `s05b-crm-numero-unico.cjs` (todos os itens; nove blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado) | 288 de 288, três vezes seguidas; passa também com o processador 8 vezes mais lento e com avisos que nunca somem |
-| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 18 de 18 testes, 1.099 verificações, nenhuma falha |
+| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 18 de 18 testes, 1.100 verificações, nenhuma falha, com o `wireframe` (#71) já juntado |
 | `ui-lab-qa.cjs`, fichas do CRM, do `Segmentado` e das abas, cinco larguras | 3.670 casos, 0 achados |
 | `ui-lab-qa.cjs`, as quatro telas do CRM e Configurações › Integrantes, em 390, 1024 e 1440, quatro variantes | 60 casos, 0 achados |
 | Mesmo detector em todas as abas de Números e nas gavetas, claro e escuro (rodada do segundo PR) | 228 telas, em seis larguras, 0 achados |
