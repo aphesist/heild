@@ -2,7 +2,7 @@
 import { CABECALHO_VERSAO, RespostaErro, RespostaOk, SaidaRenovar } from '../contrato.ts'
 import { ORIGEM_API } from '../ambiente.ts'
 import { apagarChave, cifrar, decifrar } from './cofre.ts'
-import { emSerie, gravar, ler } from './armazem.ts'
+import { devolverDownloads, emSerie, gravar, ler } from './armazem.ts'
 
 /** Só na memória do service worker (EXTENSAO, 3.2): se ele for encerrado, renova. */
 let acesso: { token: string; expira: number } | null = null
@@ -78,6 +78,7 @@ export async function revogar() {
   await apagarChave()
   await gravar({ revogada: true, renovacao: null, fila: [], recuo: null, pausa: null, semConexao: false })
   await chrome.storage.session.clear()
+  await devolverDownloads()
 }
 
 export function esquecerAcesso() {

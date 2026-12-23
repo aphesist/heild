@@ -63,35 +63,38 @@ export interface SituacaoDoDestino {
   noDownload: ClienteDoArquivo | null
   /** O cliente da tarefa agora. */
   agora: ClienteDoArquivo | null
-  /** O CNPJ que a aba do portal mostrava no download. */
+  /** O CNPJ que a aba do download mostrava naquele momento: o único do portal que confirma. */
   cnpjPortal: string | null
-  /** Mais de uma empresa vista neste portal antes do download. */
-  variasEmpresas: boolean
+  /** CNPJs vistos antes neste portal, em qualquer aba: só servem para bloquear. */
+  cnpjsAntes: string[]
+  /** Sem o tamanho do download não se sabe se é o mesmo arquivo: só o CNPJ lido nele confirma. */
+  exigirArquivo?: boolean
 }
 
-export type Bloqueio = 'sem_cliente' | 'cliente_mudou' | 'arquivo_diverge' | 'portal_diverge' | 'varias_empresas' | 'sem_confirmacao'
+export type Bloqueio = 'sem_cliente' | 'cliente_mudou' | 'sem_cnpj' | 'arquivo_diverge' | 'portal_diverge' | 'varias_empresas' | 'sem_confirmacao'
 
 export type Destino = { bloqueio: Bloqueio } | { cliente: ClienteDoArquivo; conferido: boolean }
 
 /**
  * Para onde sugerir guardar. Só sugere com confirmação: o CNPJ do cliente como único no arquivo,
- * ou o portal mostrando esse CNPJ. Na dúvida não sugere: arquivo no cliente errado é o erro que
- * não pode acontecer. Sem o arquivo (`cnpjsDoArquivo` omitido), só o que já dá para saber antes.
+ * ou a aba do download mostrando esse CNPJ. Na dúvida não sugere: arquivo no cliente errado é o
+ * erro que não pode acontecer. Sem o arquivo (`cnpjsDoArquivo` omitido), só o que já dá para saber antes.
  */
 export function conferirDestino(s: SituacaoDoDestino, cnpjsDoArquivo?: string[]): Destino {
   if (!s.noDownload || !s.agora) return { bloqueio: 'sem_cliente' }
   if (s.noDownload.id !== s.agora.id) return { bloqueio: 'cliente_mudou' }
   const cliente = s.agora
+  // Pessoa física: não há o que conferir, então nem se busca o arquivo.
+  if (!cliente.cnpj) return { bloqueio: 'sem_cnpj' }
   if (!cnpjsDoArquivo) return { cliente, conferido: false }
-  const tem = !!cliente.cnpj && cnpjsDoArquivo.includes(cliente.cnpj)
+  const tem = cnpjsDoArquivo.includes(cliente.cnpj)
   if (cnpjsDoArquivo.length && !tem) return { bloqueio: 'arquivo_diverge' }
   // Com mais de um CNPJ (nota, relação de empresas) o arquivo não diz de quem é.
-  const conferido = tem && cnpjsDoArquivo.length === 1
-  if (conferido) return { cliente, conferido }
-  if (s.cnpjPortal && s.cnpjPortal !== cliente.cnpj) return { bloqueio: 'portal_diverge' }
-  if (s.variasEmpresas) return { bloqueio: 'varias_empresas' }
-  if (!cliente.cnpj || s.cnpjPortal !== cliente.cnpj) return { bloqueio: 'sem_confirmacao' }
-  return { cliente, conferido }
+  if (tem && cnpjsDoArquivo.length === 1) return { cliente, conferido: true }
+  const vistos = new Set([...s.cnpjsAntes, ...(s.cnpjPortal ? [s.cnpjPortal] : [])])
+  if ([...vistos].some((c) => c !== cliente.cnpj)) return { bloqueio: vistos.size > 1 ? 'varias_empresas' : 'portal_diverge' }
+  if (s.exigirArquivo || s.cnpjPortal !== cliente.cnpj) return { bloqueio: 'sem_confirmacao' }
+  return { cliente, conferido: false }
 }
 
 /** A URL de envio só vale em `https` num dos hosts exatos do armazenamento. */

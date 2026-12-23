@@ -94,15 +94,28 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
   const falhou = (e: unknown, de_novo: () => unknown) =>
     mostrar(h('p', { class: 'erro' }, e instanceof Error ? e.message : 'Algo deu errado.'), h('div', { class: 'linha' }, botao('Tentar de novo', de_novo, true), dispensar()))
 
+  const lista = (cnpjs: string[]) => cnpjs.map((x) => formatarCnpj(x)).join(', ')
+  /** Só o que se sabe: sem resposta não é o mesmo que sem tarefa. */
+  const porqueSemCliente = (c: Ctx) => {
+    const noDownload = !c.cliente
+    const motivo = (noDownload ? c.semCliente : c.semClienteAgora) ?? 'sem_resposta'
+    const texto = {
+      sem_resposta: noDownload ? 'Não consegui saber a tarefa no momento do download.' : 'Não consegui saber a tarefa agora.',
+      sem_tarefa: noDownload ? 'Não havia tarefa aberta no download.' : 'Não há tarefa aberta agora.',
+      tarefa_sem_cliente: noDownload ? 'A tarefa do download não tinha cliente.' : 'A tarefa de agora não tem cliente.',
+    }
+    return texto[motivo]
+  }
   const noArquivo = (cnpjs: string[]) =>
-    cnpjs.length > 1 ? ` (o arquivo tem mais de um CNPJ: ${cnpjs.map((x) => formatarCnpj(x)).join(', ')})` : ''
+    cnpjs.length > 1 ? ` (o arquivo tem mais de um CNPJ: ${lista(cnpjs)})` : ''
   const bloqueado = (b: Bloqueio, c: Ctx, cnpjs: string[] = []) => {
     const nome = c.agora?.nome ?? 'este cliente'
     const texto: Record<Bloqueio, string> = {
-      sem_cliente: 'Não sei de qual cliente é este arquivo: não havia tarefa aberta no download ou não há agora.',
+      sem_cliente: porqueSemCliente(c),
+      sem_cnpj: `${nome} não tem CNPJ no cadastro: não há como conferir de quem é o arquivo.`,
       cliente_mudou: `Quando você baixou este arquivo, a tarefa era de ${c.cliente?.nome}; agora é de ${c.agora?.nome}. Não vou sugerir destino.`,
-      arquivo_diverge: `Atenção: o CNPJ no arquivo (${formatarCnpj(cnpjs[0])}) não é o de ${nome}. Não vou sugerir destino.`,
-      portal_diverge: `Atenção: o portal mostrava o CNPJ ${formatarCnpj(c.cnpjPortal)}, que não é o de ${nome}${noArquivo(cnpjs)}. Não vou sugerir destino.`,
+      arquivo_diverge: `Atenção: ${cnpjs.length > 1 ? `os CNPJs no arquivo (${lista(cnpjs)}) não são` : `o CNPJ no arquivo (${lista(cnpjs)}) não é`} o de ${nome}. Não vou sugerir destino.`,
+      portal_diverge: `Atenção: o portal mostrou o CNPJ ${formatarCnpj([c.cnpjPortal, ...c.cnpjsAntes].find((x) => x && x !== c.agora?.cnpj))}, que não é o de ${nome}${noArquivo(cnpjs)}. Não vou sugerir destino.`,
       varias_empresas: `Você abriu mais de uma empresa neste portal antes deste download${noArquivo(cnpjs)}. Não vou sugerir destino.`,
       sem_confirmacao: `Nem o arquivo nem o portal confirmam de qual cliente ele é${noArquivo(cnpjs)}. Não vou sugerir destino.`,
     }
@@ -111,7 +124,7 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
       h('div', { class: 'linha' }, dispensar()),
     )
   }
-  const situacao = (c: Ctx) => ({ noDownload: c.cliente, agora: c.agora, cnpjPortal: c.cnpjPortal, variasEmpresas: c.variasEmpresas })
+  const situacao = (c: Ctx) => ({ noDownload: c.cliente, agora: c.agora, cnpjPortal: c.cnpjPortal, cnpjsAntes: c.cnpjsAntes, exigirArquivo: !(c.tamanho > 0) })
 
   const subido: { envio_id?: string } = {}
   const decidir = async (c: Ctx, a: Arquivo) => {
@@ -136,7 +149,7 @@ export function aviso(p: Pendente, depois: () => Promise<void>, arrastando = fal
       pergunta,
       h('p', { class: conferido ? 'suave rotulo' : 'atencao rotulo' },
         conferido ? `CNPJ lido no arquivo: ${formatarCnpj(cliente.cnpj)}`
-          : `O portal mostrava o CNPJ deste cliente. ${cnpjs.length ? `O arquivo tem mais de um: ${cnpjs.map((x) => formatarCnpj(x)).join(', ')}.` : 'Não consegui ler o CNPJ no arquivo.'} Confira antes de guardar.`),
+          : `O portal mostrava o CNPJ deste cliente no download. ${cnpjs.length ? `O arquivo tem mais de um: ${lista(cnpjs)}.` : 'Não consegui ler o CNPJ no arquivo.'} Confira antes de guardar.`),
       h('label', { class: 'rotulo' }, 'Competência (deixe vazio se não souber) ', competencia),
       h('div', { class: 'linha' }, guardar, dispensar()),
     )

@@ -1,4 +1,5 @@
 /** O pacote de produção, que os testes de ponta a ponta (alvo `teste`) não olham. */
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,11 +8,17 @@ import { describe, expect, it } from 'vitest'
 import { construir, hostsDeArmazenamento } from '../../scripts/construir.mjs'
 
 describe('pacote de produção', () => {
+  it('empacotar se recusa sem o host do bucket', () => {
+    const script = new URL('../../scripts/empacotar.mjs', import.meta.url).pathname
+    const r = spawnSync(process.execPath, [script], { env: { ...process.env, HEILD_HOSTS_ARMAZENAMENTO: '' }, encoding: 'utf8' })
+    expect(r.status).not.toBe(0)
+    expect(r.stderr).toContain('HEILD_HOSTS_ARMAZENAMENTO')
+  })
   it('o armazenamento é host exato de bucket', () => {
     const ler = hostsDeArmazenamento as (t?: string) => string[]
     expect(ler('balde.s3.sa-east-1.amazonaws.com')).toEqual(['balde.s3.sa-east-1.amazonaws.com'])
     expect(ler(undefined)).toEqual([])
-    for (const ruim of ['.com', '.s3.sa-east-1.amazonaws.com', 'com', 's3.sa-east-1.amazonaws.com', '*.exemplo.com.br']) expect(() => ler(ruim), ruim).toThrow()
+    for (const ruim of ['.com', '.s3.sa-east-1.amazonaws.com', 'com', 's3.sa-east-1.amazonaws.com', 'sa-east-1.amazonaws.com', 'storage.googleapis.com', '*.exemplo.com.br']) expect(() => ler(ruim), ruim).toThrow()
   })
   it('permissões mínimas, nada de teste, sem a fonte da marca e com as licenças', async () => {
     const pasta = mkdtempSync(join(tmpdir(), 'heild-prod-'))

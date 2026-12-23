@@ -10,9 +10,9 @@ import { PORTAIS_PADRAO } from '../nucleo/portais.ts'
 import type { Identificacao } from '../nucleo/deteccao.ts'
 import { apagarChave } from './cofre.ts'
 import { chamar, chamarAberta, desligarDispositivo, esquecerAcesso, FalhaApi, guardarTokens, renovar, SERIE_DO_VINCULO } from './api.ts'
-import { emSerie, gravar, ler, lerTudo, trancarArmazem } from './armazem.ts'
+import { devolverDownloads, emSerie, gravar, ler, lerTudo, trancarArmazem } from './armazem.ts'
 import { reconhecidoNaAba, registrarEntrada, situacaoDaAba, tique } from './captura.ts'
-import { atualizarConfiguracao, devolverDownloads, dominiosExtras, portaisDe, registrarPortaisExtras } from './configuracao.ts'
+import { atualizarConfiguracao, dominiosExtras, portaisDe, registrarPortaisExtras } from './configuracao.ts'
 import { colocarNaFila, escoar } from './envio.ts'
 import * as downloads from './downloads.ts'
 
@@ -239,6 +239,9 @@ chrome.tabs.onUpdated.addListener((_id, mudanca) => {
 chrome.permissions.onAdded.addListener(() => {
   downloads.escutarDownloads()
   void registrarPortaisExtras()
+})
+chrome.permissions.onRemoved.addListener((p) => {
+  if (p.permissions?.includes('downloads')) downloads.pararDeEscutar()
 })
 downloads.aoMudarPendentes(atualizarIcone)
 downloads.escutarDownloads()

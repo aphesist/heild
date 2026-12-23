@@ -37,7 +37,9 @@ export function portalDaUrl(url: string | undefined, portais: Portal[]): Portal 
     return null
   }
   if (u.protocol !== 'https:') return null
-  return portais.find((x) => x.ligado && x.dominios.some((d) => casaDominio(u.hostname, d))) ?? null
+  const ligados = portais.filter((x) => x.ligado)
+  // O host escrito por extenso ganha do curinga de outro portal.
+  return ligados.find((x) => x.dominios.includes(u.hostname)) ?? ligados.find((x) => x.dominios.some((d) => casaDominio(u.hostname, d))) ?? null
 }
 
 export const padraoDeHost = (dominio: string) => `https://${dominio}/*`

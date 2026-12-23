@@ -16,7 +16,7 @@ function atendimento(reconhecido: string | null): HTMLElement {
     ({ emTarefa, cliente: c }) => {
       const quem = c ? `${c.nome}${c.cnpj ? ` (${formatarCnpj(c.cnpj)})` : ''}` : ''
       // Sem tarefa aberta, o que o servidor manda é o último cliente visto: não é tarefa.
-      tarefa.textContent = !c ? 'Nenhuma tarefa em andamento.' : emTarefa ? `Tarefa em andamento: ${quem}` : `Sem tarefa em andamento. Último cliente visto na Heild: ${quem}`
+      tarefa.textContent = !c ? (emTarefa ? 'A tarefa em andamento não tem cliente.' : 'Nenhuma tarefa em andamento.') : emTarefa ? `Tarefa em andamento: ${quem}` : `Sem tarefa em andamento. Último cliente visto na Heild: ${quem}`
       if (emTarefa && c && reconhecido && c.cnpj !== reconhecido) caixa.append(h('p', { class: 'atencao rotulo' }, 'O portal é de outra empresa que não a da tarefa.'))
     },
     () => (tarefa.textContent = 'Cliente: sem resposta da Heild.'),

@@ -2,7 +2,7 @@
 import { ConfiguracaoDoServidor, hashDaConfiguracao, type Configuracao, type Portal } from '../contrato.ts'
 import { dominiosForaDoManifesto, dominiosIgnorados, padraoDeHost, portaisDoServidor } from '../nucleo/portais.ts'
 import { chamar, FalhaApi } from './api.ts'
-import { gravar, ler } from './armazem.ts'
+import { devolverDownloads, gravar, ler } from './armazem.ts'
 
 export async function atualizarConfiguracao() {
   const { vinculo, revogada, geracao } = await ler('vinculo', 'revogada', 'geracao')
@@ -26,9 +26,6 @@ export async function atualizarConfiguracao() {
   await registrarPortaisExtras()
   if (!captura_downloads?.ligada) await devolverDownloads()
 }
-
-/** Captura desligada ou desvínculo: a permissão de ver downloads volta para o navegador. */
-export const devolverDownloads = () => Promise.resolve(chrome.permissions.remove({ permissions: ['downloads'] })).catch(() => {})
 
 /** Antes da primeira lista do servidor não há portal: nada é capturado. */
 export const portaisDe = (c: Configuracao | null): Portal[] => c?.portais ?? []

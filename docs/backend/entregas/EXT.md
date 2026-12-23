@@ -13,7 +13,8 @@
 - **Renovação do token:** o novo é gravado antes de qualquer uso; se o service worker morrer no meio, a próxima renovação usa o que está gravado. As renovações são em série; no 409 `RENOVACAO_EM_ANDAMENTO` espera 5,5 s, relê o gravado e tenta de novo, sem tirar nada da fila.
 - **Desvincular** revoga o próprio dispositivo no servidor e apaga chave, token e fila mesmo que a chamada falhe.
 - **Downloads:** só de portal da lista; no clique em "Conferir" a extensão busca o arquivo mais uma vez, lê o CNPJ no navegador, mostra o destino e a competência (editável, vazia quando não se sabe) e só envia no clique em "Guardar". `blob:`, `data:` e o que não se repete vão para a página de arrastar. O cliente é o da hora do download.
-- **Só sugere destino com confirmação:** o CNPJ do cliente como único no arquivo, ou o portal mostrando esse CNPJ no download. Nunca sugere quando: não havia tarefa aberta (o último cliente visto não vale); a tarefa mudou depois do download; o arquivo tem CNPJ que não é o do cliente; e, sem confirmação do arquivo, o portal mostrava outra empresa ou mais de uma. Nesses casos manda guardar pelo Arquivos. Na página de arrastar só entra arquivo do mesmo tamanho do baixado.
+- **Só sugere destino com confirmação:** o CNPJ do cliente como único no arquivo, ou a aba do download mostrando esse CNPJ naquele momento (consultada com prazo de 1,5 s). O que foi visto antes no portal, em qualquer aba, só bloqueia (outra empresa ou mais de uma). Nunca sugere quando não se sabe a tarefa do download, não havia tarefa ou ela não tinha cliente; quando a tarefa mudou; quando o cliente não tem CNPJ; quando o arquivo tem CNPJ que não é o dele. Nesses casos manda guardar pelo Arquivos. Na página de arrastar só entra arquivo do mesmo tamanho; sem tamanho conhecido, só o CNPJ lido no arquivo confirma.
+- **Limite:** o navegador não diz de qual aba veio o download; vale a aba ativa do mesmo portal. Um download disparado por uma aba ao fundo, de empresa que nunca apareceu no portal, seria confirmado pela aba da frente.
 - **Consequência:** cliente pessoa física (sem CNPJ) nunca é confirmado, e portal sem rótulo com PDF ilegível também não. Falta uma busca de clientes para o token da extensão, para a pessoa escolher (ver "O que falta no servidor").
 - **Popup:** mostra o CNPJ reconhecido na aba e o cliente da tarefa em andamento, e avisa quando a Heild descarta sinais. A hora do pulso é acertada pelo cabeçalho `Date` da API.
 - **Interface** em português com tokens e `<heild-logo>` do design system e a pilha de fontes do sistema (ver "Fonte da marca"). Estados: desvinculada, aguardando ciência, capturando, pausada, sem conexão, credencial revogada, desligada pelo escritório e versão desatualizada.
@@ -21,7 +22,7 @@
 
 ## Testes
 
-`npm run typecheck`, `npm test` (60 de unidade, incluídos o pacote de produção e a comparação com o CNPJ do domínio) e `npm run test:e2e` (25 ponta a ponta contra o servidor simulado, com a extensão desempacotada no Chromium e os domínios reais dos portais resolvidos para um servidor local).
+`npm run typecheck`, `npm test` (78 de unidade, incluídos o pacote de produção e a comparação com o CNPJ do domínio; parte deles abre um Chromium sem janela, para a leitura da página e a tela do aviso) e `npm run test:e2e` (25 ponta a ponta contra o servidor simulado, com a extensão desempacotada no Chromium e os domínios reais dos portais resolvidos para um servidor local).
 
 **Contra o servidor da BE-E7A** (`be-e7a-timesheet` em 99afaaf, em demonstração, com Postgres local): 8 cenários em `testes/e2e/real.e2e.ts`, todos passando: vínculo, lista de portais com o hash conferido, pulso aceito, lote aceito, renovação com giro do token, captura ligada pelo Administrador e com ciência chegando na configuração, pausa e volta, `timesheet.contexto_atual`, desvincular e revogação pela plataforma. Os do simulado também passam no Chrome 140, a versão mínima (`HEILD_CHROME=<executável>`). Para repetir, subir aquele servidor (`npm run preparar && npm start`, Node 24) e rodar `HEILD_API_REAL=http://127.0.0.1:8787 npm run test:e2e`.
 
@@ -93,7 +94,7 @@ O formato das chamadas segue o servidor da BE-E7A, como manda o adendo do EXTENS
 
 ## CI
 
-`.github/workflows/extensao.yml` (arquivo fora de `extensao/`, pedido pela coordenação): tipos, unidade e build de produção quando `extensao/` ou o CNPJ do domínio mudam. Os de ponta a ponta continuam locais.
+`.github/workflows/extensao.yml` (arquivo fora de `extensao/`, pedido pela coordenação): tipos, unidade (com Chromium), build de produção e `empacotar` (com um bucket de exemplo, e a prova de que falha sem a variável) quando `extensao/` ou o CNPJ do domínio mudam. Os de ponta a ponta continuam locais.
 
 ## Fonte da marca
 

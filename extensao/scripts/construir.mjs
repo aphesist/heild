@@ -11,7 +11,7 @@ const caminho = (c) => new URL(c, raiz).pathname
 export function hostsDeArmazenamento(texto = '') {
   const hosts = texto.split(',').map((s) => s.trim()).filter(Boolean)
   for (const h of hosts)
-    if (!/^([a-z0-9-]+\.){2,}[a-z]{2,}$/.test(h) || /^s3[.-]/.test(h)) throw new Error(`HEILD_HOSTS_ARMAZENAMENTO pede o host exato do bucket, não "${h}"`)
+    if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\.s3[.-][a-z0-9-]+\.amazonaws\.com$/.test(h)) throw new Error(`HEILD_HOSTS_ARMAZENAMENTO pede o host do bucket (balde.s3.sa-east-1.amazonaws.com), não "${h}"`)
   return hosts
 }
 

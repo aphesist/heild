@@ -5,12 +5,12 @@ import { Dominio } from '../../src/contrato.ts'
 import { acharCnpjs, cnpjValido, formatarCnpj, normalizarCnpj } from '../../src/nucleo/cnpj.ts'
 import { cpfValido, daUrl, doTitulo, identificar } from '../../src/nucleo/deteccao.ts'
 import { competenciaDoNome, conferirDestino, hostDeArmazenamento, type SituacaoDoDestino } from '../../src/nucleo/downloads.ts'
-import { dominiosForaDoManifesto, dominiosIgnorados, portaisDoServidor, PORTAIS_PADRAO } from '../../src/nucleo/portais.ts'
+import { dominiosForaDoManifesto, dominiosIgnorados, portaisDoServidor, portalDaUrl, PORTAIS_PADRAO } from '../../src/nucleo/portais.ts'
 
 const A = { id: 'a', nome: 'Empresa A', cnpj: '11222333000181' }
 const B = { id: 'b', nome: 'Empresa B', cnpj: '45723174000110' }
 const PF = { id: 'p', nome: 'Pessoa', cnpj: null }
-const s: SituacaoDoDestino = { noDownload: A, agora: A, cnpjPortal: A.cnpj, variasEmpresas: false }
+const s: SituacaoDoDestino = { noDownload: A, agora: A, cnpjPortal: A.cnpj, cnpjsAntes: [] }
 const bloqueio = (o: Partial<SituacaoDoDestino>, cnpjs?: string[]) => {
   const d = conferirDestino({ ...s, ...o }, cnpjs)
   return 'bloqueio' in d ? d.bloqueio : null
@@ -25,18 +25,27 @@ describe('destino do arquivo', () => {
   })
   it('portal com outra empresa só passa se o arquivo confirmar o cliente', () => {
     expect(bloqueio({ cnpjPortal: B.cnpj }, [])).toBe('portal_diverge')
-    expect(bloqueio({ variasEmpresas: true }, [])).toBe('varias_empresas')
-    expect(conferirDestino({ ...s, cnpjPortal: B.cnpj, variasEmpresas: true }, [A.cnpj])).toEqual({ cliente: A, conferido: true })
+    expect(bloqueio({ cnpjPortal: null, cnpjsAntes: [B.cnpj] }, [])).toBe('portal_diverge')
+    expect(bloqueio({ cnpjsAntes: [B.cnpj] }, [])).toBe('varias_empresas')
+    expect(conferirDestino({ ...s, cnpjPortal: B.cnpj, cnpjsAntes: [A.cnpj] }, [A.cnpj])).toEqual({ cliente: A, conferido: true })
   })
-  it('CNPJ no arquivo que o cliente não tem é divergência, inclusive em pessoa física', () => {
+  it('a pista guardada nunca confirma: só o que a aba mostra no download', () => {
+    expect(bloqueio({ cnpjPortal: null, cnpjsAntes: [A.cnpj] }, [])).toBe('sem_confirmacao')
+    expect(conferirDestino({ ...s, cnpjsAntes: [A.cnpj] }, [])).toEqual({ cliente: A, conferido: false })
+  })
+  it('CNPJ no arquivo que o cliente não tem é divergência', () => {
     expect(bloqueio({}, [B.cnpj])).toBe('arquivo_diverge')
-    expect(bloqueio({ noDownload: PF, agora: PF, cnpjPortal: null }, [B.cnpj])).toBe('arquivo_diverge')
-    expect(bloqueio({ noDownload: PF, agora: PF, cnpjPortal: B.cnpj }, [])).toBe('portal_diverge')
+  })
+  it('pessoa física: nem se busca o arquivo', () => {
+    expect(bloqueio({ noDownload: PF, agora: PF })).toBe('sem_cnpj')
+    expect(bloqueio({ noDownload: PF, agora: PF }, [B.cnpj])).toBe('sem_cnpj')
   })
   it('sem confirmação do arquivo nem do portal, não sugere', () => {
     expect(bloqueio({ cnpjPortal: null }, [])).toBe('sem_confirmacao')
-    expect(bloqueio({ noDownload: PF, agora: PF, cnpjPortal: null }, [])).toBe('sem_confirmacao')
     expect(conferirDestino(s, [])).toEqual({ cliente: A, conferido: false })
+    // Tamanho desconhecido: o portal sozinho não basta.
+    expect(bloqueio({ exigirArquivo: true }, [])).toBe('sem_confirmacao')
+    expect(bloqueio({ exigirArquivo: true }, [A.cnpj])).toBeNull()
   })
   it('arquivo com dois CNPJ não confirma nem anula o portal', () => {
     expect(bloqueio({ cnpjPortal: B.cnpj }, [B.cnpj, A.cnpj])).toBe('portal_diverge')
@@ -85,6 +94,11 @@ describe('domínios da lista', () => {
     const lista = [{ portal: 'Sefaz SP', id: 'px-5', dominio: 'portal.fazenda.sp.gov.br e outros' }]
     expect(portaisDoServidor(lista)[0]!.dominios).toEqual(['portal.fazenda.sp.gov.br', '*.fazenda.sp.gov.br'])
     expect(dominiosIgnorados(lista)).toEqual(['Sefaz SP: outros'])
+  })
+  it('o host escrito por extenso ganha do curinga de outro portal', () => {
+    const portais = portaisDoServidor([{ id: 'px-1', portal: 'Sefaz SP', dominio: 'portal.fazenda.sp.gov.br' }, { id: 'px-2', portal: 'NF-e SP', dominio: 'nfe.fazenda.sp.gov.br' }])
+    expect(portalDaUrl('https://nfe.fazenda.sp.gov.br/x', portais)?.id).toBe('px-2')
+    expect(portalDaUrl('https://portal.fazenda.sp.gov.br/x', portais)?.id).toBe('px-1')
   })
   it('o arquivo só sobe para https no host exato do armazenamento', () => {
     const hosts = ['balde.s3.sa-east-1.amazonaws.com']

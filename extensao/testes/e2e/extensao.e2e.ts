@@ -351,7 +351,7 @@ describe('extensão', () => {
   it('sem tarefa aberta, o último cliente visto não é destino nem é chamado de tarefa', async () => {
     a.servidor.estado.tarefa = null
     await baixar('#darf')
-    await popup.waitForSelector('[data-download] [data-divergencia="sem_confirmacao"], [data-download] button')
+    await popup.waitForSelector('[data-download] button')
     expect(await popup.locator('button:has-text("Guardar"), button:has-text("Conferir")').count()).toBe(0)
     await ateQue(async () => (await popup.textContent('[data-atendimento]'))?.includes('Último cliente visto'), 'texto do atendimento')
     expect(await popup.textContent('[data-atendimento]')).not.toContain('Tarefa em andamento')

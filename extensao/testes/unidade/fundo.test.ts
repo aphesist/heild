@@ -62,9 +62,11 @@ describe('renovação', () => {
   })
   it('SESSAO_INVALIDA da API apaga', async () => {
     const api = await vinculada()
+    const remover = vi.spyOn(chrome.permissions, 'remove')
     responder(401, erro('SESSAO_INVALIDA'))
     await api.renovar().catch(() => {})
     expect([local.dados.get('revogada'), local.dados.get('renovacao'), local.dados.get('fila')]).toEqual([true, null, []])
+    expect(remover).toHaveBeenCalledWith({ permissions: ['downloads'] })
   })
   it('resposta de um vínculo que já mudou não é gravada', async () => {
     const api = await vinculada()

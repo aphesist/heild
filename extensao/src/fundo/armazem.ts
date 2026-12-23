@@ -38,6 +38,8 @@ export interface Deteccao {
   aba?: number
 }
 
+export type SemCliente = 'sem_resposta' | 'sem_tarefa' | 'tarefa_sem_cliente'
+
 export interface Pendente {
   id: number
   portal: string
@@ -49,7 +51,9 @@ export interface Pendente {
   /** O que valia na hora do download: é o que decide o destino, não a hora do clique. */
   cliente: ClienteDoArquivo | null
   cnpjPortal: string | null
-  variasEmpresas: boolean
+  cnpjsAntes: string[]
+  /** Por que não há cliente. */
+  semCliente?: SemCliente
   /** O arquivo já foi buscado de novo uma vez: não se repete o pedido ao portal. */
   buscado?: boolean
 }
@@ -108,6 +112,9 @@ export async function trancarArmazem() {
     }
   }
 }
+
+/** Captura desligada, desvínculo ou revogação: a permissão de ver downloads volta para o navegador. */
+export const devolverDownloads = () => Promise.resolve(chrome.permissions?.remove({ permissions: ['downloads'] })).catch(() => {})
 
 /** Uma alteração de estado por vez: leitura e gravação não se atropelam. */
 const travas = new Map<string, Promise<unknown>>()

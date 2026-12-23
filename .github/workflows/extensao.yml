@@ -34,4 +34,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
-      - run: npm run construir
+      # O pacote da loja só sai com o host do bucket.
+      - run: '! npm run empacotar'
+      - run: npm run empacotar
+        env:
+          HEILD_HOSTS_ARMAZENAMENTO: balde-de-exemplo.s3.sa-east-1.amazonaws.com

@@ -3,7 +3,7 @@ import { build } from 'esbuild'
 import { chromium, type Browser } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-describe('leitura da página', () => {
+describe('leitura da página (abre um Chromium sem janela)', () => {
   let navegador: Browser
   let codigo: string
   beforeAll(async () => {
