@@ -255,6 +255,16 @@ A trava na gravação é a da BE-SYNC (`servidor/src/executor/cartao.ts` e um ga
 
 Na demonstração, quem decide ainda pode arquivar, reordenar e comentar o próprio cartão, pela regra da BE-SYNC. Nada disso muda o que roda. Fora dela, só o comentário.
 
+### Interface para o selo da decisão (BE-E4A, #65)
+
+Neste PR o cartão tem só a assinatura do pedido (HMAC), que o executor cria e confere. O selo da decisão, em Ed25519, entra no #65: coluna, funções e chamadas. O servidor assina com a chave privada; worker e cofre só conferem, com a pública. O que o #65 encontra aqui:
+
+- **Onde chamar.** Executor: `gravarDecisao`, em `servidor/src/executor/aprovacao.ts`. Motor: a função interna `decidir` de `Motor.decidirCartao`, por onde passam todos os tipos de cartão. `gravarRecusa` nunca aprova e não precisa de selo.
+- **`argumentos_hash` tem dois sentidos.** No cartão do executor é o HMAC do pedido, e não se compara com o hash dos argumentos. No do motor (com `execucao_id`) é `hashDe(argumentos)`.
+- **O que cobrir além do pedido.** O `tipo` do cartão e, em `editado_e_aprovado`, o hash do que vai de fato executar.
+- **`decidido_em`.** O motor grava `now()` do Postgres, em microssegundos. O selo precisa do horário gerado no servidor, em milissegundos, gravado igual.
+- **Partida.** `exigirSegredos()`, em `servidor/src/config.ts`, já derruba a subida sem segredo fora da demonstração: a chave privada entra ali.
+
 Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o hash antigo: é preciso pedir de novo. Eles duram 48 h.
 
 **Prova dos testes.** Cada defesa desta tabela, a do cartão falso e a da prévia foram retiradas uma a uma, com o arquivo de teste verde antes: em todas, o teste dela falhou. O mesmo com a assinatura (inteira, e campo a campo: id, dono, quem decide, validade e comando), a conferência de quem decide e o segredo na partida. Os três testes que a revisão apontou foram refeitos: o do cartão forjado exige o código e o motivo certos; o da edição cobre as três portas de escrita e todos os campos; o da prévia compara com uma lista escrita à mão.
