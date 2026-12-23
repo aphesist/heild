@@ -21,6 +21,7 @@ import {
   renovarDispositivo,
   TABELAS_DO_TIMESHEET,
   TERMO_EXTENSAO,
+  travarPessoa,
   VALIDADE_CODIGO_MS,
   VALIDADE_RENOVACAO_MS,
   versaoAbaixo,
@@ -62,6 +63,37 @@ if (substituir) substituir.interna = true
  */
 const SO_TIPADAS = new Set(['sessao_trabalho', 'item_confirmacao', 'ausencia', 'vinculo_extensao', 'pulso_portal'])
 for (const [nome, op] of operacoes) if (/^(sessoes|itensConfirmacao|ausencias|vinculosExtensao|pulsos)\./.test(nome)) op.soNaDemonstracao = true
+
+/**
+ * A derivação pega a pessoa, a marca do dia e só então as linhas. A operação genérica e a
+ * gravação por linhas carregavam a linha primeiro, e as duas se esperavam (409). Aqui entra a
+ * mesma ordem: a própria pessoa e os donos do que o comando cita, travados antes de carregar.
+ */
+async function travarDonos(tx: Tx, citado: unknown, usuarioId: string | null, todos = false) {
+  const textos = new Set<string>()
+  const colher = (v: unknown, fundo: number) => {
+    if (typeof v === 'string') textos.add(v)
+    else if (v && typeof v === 'object' && fundo < 5) for (const x of Object.values(v)) colher(x, fundo + 1)
+  }
+  colher(citado, 0)
+  const ids = [...textos]
+  const donos = await tx`
+    select id as dono from usuario where ${todos} or id = any(${ids}) or id = ${usuarioId}
+    union select usuario_dono_id from sessao_trabalho where id = any(${ids}) and usuario_dono_id is not null
+    union select usuario_id from item_confirmacao where id = any(${ids}) and usuario_id is not null
+    order by dono`
+  for (const d of donos) await travarPessoa(tx, String(d.dono))
+}
+for (const [nome, op] of operacoes) {
+  // A reconstrução do repositório reescreve o período de todo mundo.
+  if (/^(sessoes|itensConfirmacao)\./.test(nome)) op.preparar ??= (p) => travarDonos(p.tx, p.argumentos, p.usuarioId, nome === 'sessoes.reconstruir')
+}
+
+/** A mesma ordem para a gravação por linhas que toca tempo ou item. */
+export async function prepararLinhasDoTimesheet(tx: Tx, c: Extract<ComandoValidado, { tipo: 'linhas' }>, usuarioId: string | null) {
+  const doTempo = [...c.gravar, ...c.remover].filter((x) => x.tabela === 'sessao_trabalho' || x.tabela === 'item_confirmacao')
+  if (doTempo.length) await travarDonos(tx, doTempo, usuarioId)
+}
 
 /**
  * `/v1/operacoes` e a gravação por linhas escrevem nas tabelas do Timesheet só dentro destas
@@ -124,7 +156,9 @@ export function sanearEventos(eventos: Registro[], ctx: Contexto): void {
     if (e.resultado === 'negado' || e.resultado === 'erro' || e.nome === 'sessao_trabalho.ajustar') continue
     const frase = FRASES.find(([r]) => r.test(String(e.ferramenta)))?.[1]
     if (!frase) continue
-    e.texto = `${nomeDoAtor(ctx.ator)} ${frase}`
+    // Do custo-hora, a equipe sabe quem definiu e desde que mês vale, nunca o valor.
+    const vigencia = e.ferramenta === 'custo_hora.definir' ? /\b20\d{2}-(0[1-9]|1[0-2])\b/.exec(String(e.texto))?.[0] : undefined
+    e.texto = `${nomeDoAtor(ctx.ator)} ${frase}${vigencia ? `, com vigência desde ${vigencia}` : ''}`
     e.argumentos_resumo = null
   }
 }

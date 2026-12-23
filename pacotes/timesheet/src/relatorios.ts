@@ -105,12 +105,12 @@ export async function relatorioCobertura(tx: Tx, ctx: Contexto, q: { de: string;
 
   const escopo = a.todos
     ? porSetor
-      ? tx`and exists (select 1 from vinculo_setor v where v.usuario_id = u.id and v.vigente_ate is null and v.setor_id in ${tx(porSetor)})`
+      ? tx`and exists (select 1 from vinculo_setor v where v.usuario_id = u.id and v.vigente_ate is null and v.arquivado_em is null and v.setor_id in ${tx(porSetor)})`
       : tx``
     : a.setores.length
       ? porSetor
-        ? tx`and exists (select 1 from vinculo_setor v where v.usuario_id = u.id and v.vigente_ate is null and v.setor_id in ${tx(porSetor)})`
-        : tx`and (u.id = ${p.usuario_id} or exists (select 1 from vinculo_setor v where v.usuario_id = u.id and v.vigente_ate is null and v.setor_id in ${tx(a.setores)}))`
+        ? tx`and exists (select 1 from vinculo_setor v where v.usuario_id = u.id and v.vigente_ate is null and v.arquivado_em is null and v.setor_id in ${tx(porSetor)})`
+        : tx`and (u.id = ${p.usuario_id} or exists (select 1 from vinculo_setor v where v.usuario_id = u.id and v.vigente_ate is null and v.arquivado_em is null and v.setor_id in ${tx(a.setores)}))`
       : tx`and u.id = ${p.usuario_id}`
   const pessoas = await tx`
     select u.id, u.nome from usuario u

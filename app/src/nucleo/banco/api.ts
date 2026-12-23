@@ -4,8 +4,10 @@ import { classeDaTabela } from '../permissoes/leitura'
 import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MarcaEscrita } from './banco'
 import { fotografiaVazia } from './navegador'
+import { ErroRegra } from '../permissoes/autorizar'
 import { avisoDeRecusa, recusaParaPessoa, SEM_RESPOSTA, SESSAO_CAIU } from './recusa'
 import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
+import { operacaoDoModulo } from './traducao/modulos'
 
 /**
  * Adaptador da API do backend real (branch `backend`; servidor/). Liga com
@@ -65,6 +67,12 @@ interface ItemFila {
   ator: AtorComando
   /** As linhas que o comando mudou na tela (`tabela id`): enquanto ele espera, a versão do servidor não passa por cima. */
   toca?: string[]
+  /** Linhas que a tela criou e que o servidor pode gravar com outro id (ou não gravar). */
+  criou?: { tabela: NomeTabela; id: Id }[]
+  silenciosa?: boolean
+  reler?: boolean
+  /** Instante a partir do qual não se envia mais (sinal de presença). */
+  vence?: number
 }
 
 const chaveLinha = (tabela: string, id: string) => `${tabela} ${id}`
@@ -134,7 +142,7 @@ const rotuloDe = (c: Comando) => (c.tipo === 'ferramenta' ? c.ferramenta : c.tip
 /** O que o adaptador expõe além do Adaptador (para a captura instalada pelos repositórios e para o useConsulta). */
 export interface AdaptadorApi extends Adaptador {
   nome: 'api'
-  enfileirar(escritorio: Id, comando: Comando, ator: AtorComando, toca?: string[]): void
+  enfileirar(escritorio: Id, comando: Comando, ator: AtorComando, toca?: string[], mais?: Pick<ItemFila, 'criou' | 'silenciosa' | 'reler' | 'vence'>): void
   /**
    * Chama uma ferramenta e espera a resposta, como a pessoa da tela: para o que não é otimista
    * (decidir um cartão do servidor, falar com o Assistente). Recusa não é exceção: volta em
@@ -155,7 +163,7 @@ export interface AdaptadorApi extends Adaptador {
 }
 
 /** Ferramenta de lista de cada tabela da classe 3 (a que o useConsulta e o aquecimento usam). */
-export const LISTA_DA_TABELA: Partial<Record<NomeTabela, string>> = { evento: 'evento.listar', mensagem_interna: 'mensagem_interna.listar' }
+export const LISTA_DA_TABELA: Partial<Record<NomeTabela, string>> = { evento: 'evento.listar', mensagem_interna: 'mensagem_interna.listar', pulso_portal: 'timesheet.listar_pulsos' }
 /** Quanto da classe 3 já vem ao abrir: a página mais recente, por tabela (o resto, por consulta). */
 const AQUECER_PAGINAS = 5
 
@@ -166,6 +174,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const ultimaPessoa = new Map<Id, string>()
   let corrente: Promise<void> = Promise.resolve()
   const recusas: { tecnica: string; pessoa: string }[] = []
+  /** Escritórios a reler depois da fila (a resposta não bastou). */
+  const aReler = new Set<Id>()
   const geracao = new Map<Id, number>()
   let banco: Banco | null = null
   /** Última versão sincronizada de cada escritório (para o delta). */
@@ -309,6 +319,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     for (const fim = Date.now() + ms; Date.now() < fim && (geracao.get(escritorio) ?? 0) === minha; ) await new Promise((ok) => setTimeout(ok, Math.min(250, ms)))
   }
 
+  /** Criadas pela tela que o servidor não devolveu (nem gravou antes): o cache não fica com elas. */
+  const fantasmas = (escritorio: Id, item: ItemFila, linhas: { tabela: NomeTabela; linha: Registro }[]) => {
+    if (!item.criou?.length || banco?.escritorioId !== escritorio) return []
+    const vieram = new Set(linhas.map((l) => chaveLinha(l.tabela, l.linha.id)))
+    return item.criou.filter((c) => !vieram.has(chaveLinha(c.tabela, c.id)) && !versaoDa((banco!.obter(c.tabela, c.id) as Registro | undefined) ?? ({} as Registro))).map((c) => ({ ...c, versao: 0 }))
+  }
+
   /** Manda a fila do escritório, em ordem. O que o servidor confirmou sai; o recusado sai e é anotado. */
   const enviarFila = async (escritorio: Id) => {
     const minha = geracao.get(escritorio) ?? 0
@@ -316,6 +333,11 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       const fila = lerFila(escritorio)
       const item = fila[0]
       if (!item || (geracao.get(escritorio) ?? 0) !== minha) return
+      // Sinal de presença vencido chegaria com a hora da chegada, não a do trabalho: sai sem ir.
+      if (item.vence && Date.now() > item.vence) {
+        guardarFila(escritorio, fila.slice(1))
+        continue
+      }
       let r: { status: number; json: Record<string, unknown> }
       const c = item.comando
       try {
@@ -349,9 +371,20 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       guardarFila(escritorio, lerFila(escritorio).filter((x) => x.chave !== item.chave))
       if (r.status === 200 || r.status === 202) {
         const { linhas, removidas } = linhasDaResposta(r.json)
-        if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, removidas)
+        if ((geracao.get(escritorio) ?? 0) === minha) aplicar(escritorio, linhas, [...removidas, ...fantasmas(escritorio, item, linhas)])
+        // Lote: o que o servidor pulou a tela já mostrava como feito. O que só se encerrou (o tempo já
+        // estava resolvido) não é erro.
+        const pulados = (r.json.dados as { recusados?: { motivo?: string; encerrado?: boolean }[] } | undefined)?.recusados?.filter((x) => !x.encerrado)
+        if (pulados?.length) {
+          const motivos = [...new Set(pulados.map((x) => String(x.motivo ?? '')))].join(' · ')
+          recusas.push({ tecnica: `${rotuloDe(item.comando)}: ${pulados.length} não entraram · ${motivos}`, pessoa: `${pulados.length === 1 ? '1 item do lote' : `${pulados.length} itens do lote`} · ${motivos}` })
+        }
+        if (item.reler) aReler.add(escritorio)
       } else {
-        recusas.push({ tecnica: `${rotuloDe(item.comando)}: ${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`, pessoa: recusaParaPessoa(r.json) })
+        const tecnica = `${rotuloDe(item.comando)}: ${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`
+        // O sinal automático não vira aviso na tela, mas não some: fica no console.
+        if (item.silenciosa) console.warn('[heild] o servidor recusou um sinal automático:', tecnica)
+        else recusas.push({ tecnica, pessoa: recusaParaPessoa(r.json) })
       }
     }
   }
@@ -379,8 +412,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     for (const [tabela, ferramenta] of Object.entries(LISTA_DA_TABELA) as [NomeTabela, string][]) {
       const linhas: Registro[] = []
       let cursor: string | null = null
+      // Os pulsos são da equipe (o app do cliente nem pede), e "Meu tempo" mostra os de quem está na tela.
+      const quem = atorLeitor()
+      if (tabela === 'pulso_portal' && quem.tipo === 'pessoa_cliente') continue
+      const recorte = tabela === 'pulso_portal' && quem.tipo === 'pessoa' ? { usuario_id: quem.usuario_id } : {}
       for (let i = 0; i < AQUECER_PAGINAS; i++) {
-        const entrada: Record<string, unknown> = { visao: 'tela', limite: 100, ...(tabela === 'evento' ? { so_linha_do_tempo: false } : {}), ...(cursor ? { cursor } : {}) }
+        const entrada: Record<string, unknown> = { visao: 'tela', limite: 100, ...recorte, ...(tabela === 'evento' ? { so_linha_do_tempo: false } : {}), ...(cursor ? { cursor } : {}) }
         const p = await pagina(escritorio, ferramenta, entrada).catch((e) => {
           console.warn(`[heild] não aqueci ${tabela}:`, e instanceof Error ? e.message : e)
           return null
@@ -420,7 +457,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     const quentes = await aquecer(escritorio)
     for (const t of Object.keys(LISTA_DA_TABELA) as NomeTabela[]) {
       const antes = !limpo && banco?.escritorioId === escritorio ? (banco.ler(t) as Registro[]) : []
-      const porId = new Map(antes.map((l) => [l.id, l]))
+      // Na demonstração, a fotografia também traz tabelas desta lista (pulso_portal): elas ficam.
+      const porId = new Map([...antes, ...(tabelas[t] ?? [])].map((l) => [l.id, l]))
       for (const l of quentes[t] ?? []) porId.set(l.id, l)
       tabelas[t] = [...porId.values()].sort((a, b) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id))
     }
@@ -548,6 +586,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     async persistir(escritorioId) {
       // As escritas já foram como comandos (enfileirar); aqui só esperamos a fila sair.
       await emSerie(() => enviarFila(escritorioId))
+      if (aReler.delete(escritorioId) && !recusas.length) {
+        const foto = await sincronizar(escritorioId).catch(() => null)
+        if (foto && banco?.escritorioId === escritorioId) banco.recarregarDe(foto)
+      }
       if (recusas.length) {
         const lista = recusas.splice(0)
         // A verdade é a do servidor: relê o escritório e desfaz o otimista recusado.
@@ -579,7 +621,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       guardarFila(escritorioId, [])
     },
 
-    enfileirar(escritorio, comando, ator, toca) {
+    enfileirar(escritorio, comando, ator, toca, mais) {
       // Integrante que não existe no escritório aberto (o motor da demonstração do escritório
       // anterior, depois da troca): a ação não vale aqui; o servidor recusaria (NAO_ENCONTRADO).
       if (ator.tipo === 'integrante' && banco?.escritorioId === escritorio && !banco.obter('integrante', ator.integrante_id)) {
@@ -587,7 +629,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         return
       }
       if (ator.tipo === 'pessoa') ultimaPessoa.set(escritorio, ator.usuario_id)
-      guardarFila(escritorio, [...lerFila(escritorio), { escritorio, chave: novaChave(), comando, ator, ...(toca?.length ? { toca } : {}) }])
+      guardarFila(escritorio, [...lerFila(escritorio), { escritorio, chave: novaChave(), comando, ator, ...(toca?.length ? { toca } : {}), ...mais }])
     },
 
     async chamarFerramenta<T>(ferramenta: string, entrada: Record<string, unknown>, opcoes: OpcoesChamada = {}): Promise<RespostaFerramenta<T>> {
@@ -724,7 +766,12 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
         let traducoes: Traducao[] | null = null
         try {
           traducoes = traduzirOperacao(operacao, serializar(args), (t, id) => d.banco.obter(t, id) as Registro | undefined)
-        } catch {
+        } catch (e) {
+          // Recusa da própria tradução (ação que não tem como ir ao servidor): nada muda e a pessoa lê o porquê.
+          if (e instanceof ErroRegra) {
+            profundidade--
+            throw e
+          }
           traducoes = null
         }
         capturando = atual
@@ -739,8 +786,19 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
           const comCtx = args.find((a) => a && typeof a === 'object' && !Array.isArray(a) && 'ctx' in a && (a as { ctx?: Contexto }).ctx) as { ctx: Contexto } | undefined
           const ator = atorDe(comCtx?.ctx ?? d.contextoAtual())
           // F1: a chamada vira a ferramenta tipada (os ids gerados vão com a primeira); fora da F1, operação.
-          if (traducoes) traducoes.forEach((t, i) => adaptador.enfileirar(esc, { tipo: 'ferramenta', ferramenta: t.ferramenta, entrada: t.entrada, ids: i === 0 ? ids : [], ...(t.texto !== undefined ? { texto: t.texto } : {}) }, ator, tocadas(atual.marcas)))
-          else adaptador.enfileirar(esc, { tipo: 'operacao', operacao, argumentos: serializar(args), ids }, ator, tocadas(atual.marcas))
+          const criadas = atual.marcas.filter((m) => m.linha && ids.some((x) => x.id === m.linha!.id)).map((m) => ({ tabela: m.tabela, id: m.linha!.id }))
+          if (traducoes) {
+            traducoes.forEach((t, i) =>
+              adaptador.enfileirar(esc, { tipo: 'ferramenta', ferramenta: t.ferramenta, entrada: t.entrada, ids: i === 0 ? ids : [], ...(t.texto !== undefined ? { texto: t.texto } : {}) }, ator, tocadas(atual.marcas), {
+                // Em várias chamadas, o que foi criado se confere na última.
+                ...(t.provisorias && i === traducoes!.length - 1 && criadas.length ? { criou: criadas } : {}),
+                ...(t.silenciosa ? { silenciosa: true } : {}),
+                ...(t.reler ? { reler: true } : {}),
+                ...(t.vale_ms ? { vence: Date.now() + t.vale_ms } : {}),
+              }),
+            )
+            if (!traducoes.length && operacaoDoModulo(operacao)?.semLinha) d.banco.aplicarDoServidor([], criadas.map((c) => ({ ...c, versao: 0 })))
+          } else adaptador.enfileirar(esc, { tipo: 'operacao', operacao, argumentos: serializar(args), ids }, ator, tocadas(atual.marcas))
         }
         try {
           const r = original.apply(repo, args)

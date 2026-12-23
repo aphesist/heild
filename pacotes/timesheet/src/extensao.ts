@@ -1,7 +1,7 @@
 import { autorizar, bancoAtual, contextoAtual, ErroPermissao, ErroRegra, nomeDoAtor, normalizarCnpj, registrarEvento, repos, DOMINIO_DA_NFSE, DOMINIOS_DAS_SEFAZ, dominioDePortalAceito, pedacosDoDominio, type Contexto, type Registro } from '@heild/dominio'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { jwtVerify, SignJWT } from 'jose'
-import { escritorioDoTimesheet, podeVerCliente, podeVerTarefa, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, type Tx } from './base.ts'
+import { escritorioDoTimesheet, podeVerCliente, podeVerTarefa, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, travarPessoa, travarPessoas, type Tx } from './base.ts'
 import type { OperacaoTimesheet, Preparo } from './operacoes.ts'
 import { diaLocal, somarDias } from './tempo.ts'
 
@@ -138,13 +138,15 @@ export const operacoesDaExtensao: OperacaoTimesheet[] = [
     nome: 'vincular_dispositivo',
     preparar: async (p: Preparo) => {
       const a = p.argumentos[0] as Vinculo
-      // O código vale uma vez: a trava da linha decide quem o trocou.
-      const [c] = await p.tx`
-        update extensao_codigo set usado_em = now()
-        where codigo_hash = ${a.codigo_hash} and usuario_id = ${p.usuarioId} and usado_em is null and expira_em > now()
-        returning navegador, termo_versao`
+      // O código vale uma vez: a trava da linha decide quem o trocou. A conferência só olha.
+      const vale = p.tx`codigo_hash = ${a.codigo_hash} and usuario_id = ${p.usuarioId} and usado_em is null and expira_em > now()`
+      const [c] = p.validarApenas
+        ? await p.tx`select navegador, termo_versao from extensao_codigo where ${vale}`
+        : await p.tx`update extensao_codigo set usado_em = now() where ${vale} returning navegador, termo_versao`
       p.bs.carregarTabela('vinculo_extensao', p.usuarioId ? ((await p.tx`select * from vinculo_extensao where usuario_id = ${p.usuarioId} for update`) as unknown as Registro[]) : [])
       if (!c) return
+      preparado.set(a, { navegador: c.navegador as 'chrome' | 'edge', termo_versao: String(c.termo_versao) })
+      if (p.validarApenas) return
       // Cabe mais um: o excedente é o usado há mais tempo.
       await p.tx`
         update extensao_dispositivo set revogado_em = now(), revogado_por = 'teto_de_dispositivos'
@@ -153,7 +155,6 @@ export const operacoesDaExtensao: OperacaoTimesheet[] = [
       await p.tx`
         insert into extensao_dispositivo (escritorio_id, id, usuario_id, nome, navegador, versao_extensao, refresh_hash, refresh_expira)
         select public.escritorio_atual(), ${a.dispositivo_id}, ${p.usuarioId}, ${a.nome ?? null}, ${c.navegador as string}, ${a.versao_extensao}, ${a.refresh_hash}, ${new Date(Date.now() + VALIDADE_RENOVACAO_MS).toISOString()}`
-      preparado.set(a, { navegador: c.navegador as 'chrome' | 'edge', termo_versao: String(c.termo_versao) })
     },
     executar: (a: Vinculo) => {
       const c = preparado.get(a)
@@ -201,6 +202,31 @@ const preparadoRevogar = new WeakMap<object, { pode: boolean; ids: string[] }>()
 /* ---------- ciência da captura de downloads ---------- */
 
 export const operacoesDaCiencia: OperacaoTimesheet[] = [
+  {
+    // A ciência do Timesheet dada na tela, sem vincular aparelho (o vínculo, com o código, grava a sua).
+    nome: 'aceitar_termo',
+    preparar: async (p: Preparo) => {
+      p.bs.carregarTabela('vinculo_extensao', p.usuarioId ? ((await p.tx`select * from vinculo_extensao where usuario_id = ${p.usuarioId} for update`) as unknown as Registro[]) : [])
+    },
+    executar: (a: { termo_versao: string }) => {
+      const ctx = contextoAtual()
+      const d = autorizar(ctx, 'extensao.vincular')
+      if (!d.permitido) throw new ErroPermissao('extensao.vincular', d.motivo)
+      if (ctx.ator.tipo !== 'pessoa') throw new ErroPermissao('extensao.vincular', 'A ciência é da própria pessoa.')
+      if (a.termo_versao !== TERMO_EXTENSAO) throw new ErroRegra('O termo mudou: abra a página de novo e leia a versão atual.')
+      const u = ctx.ator.perfil.usuario_id
+      const v = repos.vinculosExtensao.listar((x) => x.usuario_id === u)[0]
+      // Aceitar de novo a mesma versão não muda a data: vale a do primeiro aceite, e o evento registra a repetição.
+      const antes = v?.termo_versao === a.termo_versao ? v.termo_aceito_em : null
+      const dados = { termo_versao: a.termo_versao, termo_aceito_em: antes ?? new Date().toISOString() }
+      // No catálogo de permissões a ciência é parte do vincular (a mesma regra: só a própria pessoa).
+      const op = { ferramenta: 'extensao.vincular', texto: `${nomeDoAtor(ctx.ator)} ${antes ? 'repetiu o aceite do' : 'aceitou o'} termo de ciência do Timesheet` }
+      // O mesmo id que a tela usa na linha provisória.
+      if (v) repos.vinculosExtensao.atualizar(v.id, dados, op)
+      else repos.vinculosExtensao.criar({ id: `ve-${u}`, usuario_id: u, ...dados, pausas: [] }, op)
+      return { termo_versao: a.termo_versao }
+    },
+  },
   {
     nome: 'consentir_captura',
     preparar: async (p: Preparo) => {
@@ -388,8 +414,10 @@ export async function receberPulsos(tx: Tx, d: Dispositivo, ctx: Contexto, lote:
 
 export async function marcarPendente(tx: Tx, escritorioId: string, usuarioId: string, dias: string[]) {
   if (!dias.length) return
+  // A pessoa antes da marca dela, como todo o resto; os dias em ordem.
+  await travarPessoa(tx, usuarioId)
   await tx`
-    insert into derivacao_pendente ${tx(dias.map((dia) => ({ escritorio_id: escritorioId, usuario_id: usuarioId, dia })))}
+    insert into derivacao_pendente ${tx([...dias].sort().map((dia) => ({ escritorio_id: escritorioId, usuario_id: usuarioId, dia })))}
     on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now()`
 }
 
@@ -461,9 +489,11 @@ export async function limparTimesheet(tx: Tx, agora = Date.now()) {
   const codigos = await tx`delete from extensao_codigo where expira_em < ${new Date(agora - 86_400_000).toISOString()} returning 1`
   await tx`delete from extensao_token_morto where morto_em < ${new Date(agora - 90 * 86_400_000).toISOString()}`
   await tx`delete from extensao_busca where dia < ${new Date(agora - 2 * 86_400_000).toISOString().slice(0, 10)}`
-  const vencidos = await tx`
-    update item_confirmacao set situacao = 'expirado'
-    where situacao in ('pendente', 'marcado') and expira_em < ${new Date(agora).toISOString()} returning 1`
+  // Os donos travados antes dos itens deles, como quem escreve.
+  const aVencer = tx`situacao in ('pendente', 'marcado') and expira_em < ${new Date(agora).toISOString()}`
+  const donos = await tx`select usuario_id from item_confirmacao where ${aVencer} and usuario_id is not null`
+  await travarPessoas(tx, donos.map((d) => String(d.usuario_id)))
+  const vencidos = await tx`update item_confirmacao set situacao = 'expirado' where ${aVencer} returning 1`
   return { pulsos: pulsos.length, codigos: codigos.length, expirados: vencidos.length }
 }
 

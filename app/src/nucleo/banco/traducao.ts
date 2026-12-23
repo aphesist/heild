@@ -25,6 +25,14 @@ export interface Traducao {
   entrada: Record<string, unknown>
   /** Frase do evento que a tela escolheu (vai no envelope, não na entrada). */
   texto?: string
+  /** O que a tela criou e o servidor não devolveu sai do cache (os ids dele podem ser outros). */
+  provisorias?: boolean
+  /** Sinal automático: a recusa não vira aviso na tela (vai ao console). */
+  silenciosa?: boolean
+  /** A resposta não basta para a tela ficar igual ao servidor: relê o escritório. */
+  reler?: boolean
+  /** Sinal de "agora" (presença): quanto tempo vale na fila; depois disso não é enviado. */
+  vale_ms?: number
 }
 
 /** O corpo que o adaptador `api` manda para a ferramenta: a entrada e o envelope da tela. A bancada dos módulos usa o mesmo. */
