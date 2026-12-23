@@ -6,6 +6,7 @@ import { cenarioBpo } from './cenarios/bpo'
 import type { Ajuda, ModuloDeCenario } from './cenarios/comum'
 import { cenarioConfig } from './cenarios/config'
 import { cenarioCrm } from './cenarios/crm'
+import { cenarioEquipe } from './cenarios/equipe'
 import { cenarioFinanceiro } from './cenarios/financeiro'
 
 /**
@@ -37,11 +38,9 @@ export interface Cenario {
   extra?: Record<string, string>
 }
 
-/** Um arquivo por módulo em cenarios/, registrado aqui. */
-const MODULOS_TELA: ModuloDeCenario[] = [cenarioArquivos, cenarioConfig, cenarioAppCliente]
-
 export const QUANTIDADES = [0, 1, 3, 15, 50, 200] as const
 export const PREFIXO_CENARIO = 'esc-cenario:'
+export * from './cenarios/equipe'
 const HOJE = '2026-11-18'
 
 /* ---------- Identidade do cenário (vai no endereço e no id do escritório) ---------- */
@@ -133,8 +132,9 @@ export function comCenarioLista<T>(chave: string, gerar: () => T[]): T[] {
   return valor
 }
 
-/* ---------- O estado de tela (usePersistente) ---------- */
+/* ---------- Módulos de tela: o banco e o estado de partida ---------- */
 
+/** O que `semente/cenarios/comum.ts` entrega a um módulo. */
 const ajuda = (c: Cenario): Ajuda => ({
   redimensionar,
   transformar: (v) => transformar(v, c, ''),
@@ -142,15 +142,24 @@ const ajuda = (c: Cenario): Ajuda => ({
   texto: (s) => (c.texto ? novoTexto(s, c, 0) : s),
 })
 
+/** Módulos que, além do banco, escolhem o ponto de partida do estado de tela (`usePersistente`). */
+const COM_ESTADO_DE_TELA: ModuloDeCenario[] = [cenarioArquivos, cenarioConfig, cenarioAppCliente]
+
+const noBanco =
+  (m: ModuloDeCenario): CenarioDeModulo =>
+  (foto, _base, c, escritorioId) =>
+    m.foto?.(foto, c, escritorioId, ajuda(c))
+
 /**
- * O ponto de partida de uma chave de `usePersistente` com o cenário ativo: o
- * módulo dono da chave (cenarios/) decide; sem cenário ou sem dono, fica como
- * está. O que já está gravado no banco passa pela transformação da fotografia.
+ * O ponto de partida de uma chave de `usePersistente` num escritório de cenário
+ * (`esc-cenario:…`): o módulo dono da chave decide; sem dono, fica como está. O
+ * que já está gravado no banco passa pela transformação da fotografia.
  */
-export function comCenarioTela<T>(chave: string, inicial: T): T {
-  if (!ativo) return inicial
-  for (const m of MODULOS_TELA) {
-    const v = m.tela?.(chave, inicial, ativo, ajuda(ativo))
+export function comCenarioTela<T>(escritorioId: string | null, chave: string, inicial: T): T {
+  const c = escritorioId?.startsWith(PREFIXO_CENARIO) ? lerCenario(escritorioId.slice(PREFIXO_CENARIO.length)) : null
+  if (!c) return inicial
+  for (const m of COM_ESTADO_DE_TELA) {
+    const v = m.tela?.(chave, inicial, c, ajuda(c))
     if (v !== undefined) return v as T
   }
   return inicial
@@ -285,6 +294,10 @@ const MODULOS: CenarioDeModulo[] = [
   cenarioFinanceiro,
   cenarioBpo,
   cenarioCrm,
+  noBanco(cenarioArquivos),
+  noBanco(cenarioConfig),
+  noBanco(cenarioAppCliente),
+  cenarioEquipe, // por último: ajusta a equipe depois de quem usa quem já está nela
 ]
 
 /** Tabelas que são a estrutura do escritório: não mudam de tamanho (as listas, sim). */
@@ -322,11 +335,13 @@ export function fotografiaDoCenario(base: Fotografia, c: Cenario, escritorioId: 
       for (const [campo, valores] of dom.valores) if (MISTURA.test(campo) && campo in r && c.itens !== undefined && c.itens > 1 && !ESTRUTURA.has(tabela) && tabela !== 'cliente') r[campo] = valores[i % valores.length]
       if (c.opcionais === 'ausentes') for (const campo of dom.opcionais) if (campo !== 'extras' && campo !== 'arquivado_em' && campo !== 'ordem') delete r[campo]
       r = tabela === 'registro_tela' ? { ...r, valor: transformar(r.valor, c, 'valor') } : transformar(r, c, '', i, 2)
+      // O trabalho em andamento guarda o próprio id dentro da linha. Se o clone ou o eixo de texto os separa, ele "termina" para sempre (a cada 400 ms).
+      const extras = r.extras as { trabalho?: { uid?: string } } | null | undefined
+      if (tabela === 'item_fila' && extras?.trabalho?.uid) r.extras = { ...extras, trabalho: { ...extras.trabalho, uid: r.id } }
       return r
     })
     ;(foto as Record<string, unknown>)[tabela] = novas
   }
   for (const montar of MODULOS) montar(foto, base, c, escritorioId)
-  for (const m of MODULOS_TELA) m.foto?.(foto, c, escritorioId, ajuda(c))
   return foto
 }

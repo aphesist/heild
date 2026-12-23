@@ -102,11 +102,11 @@ export function EscritorioTela() {
                       tipo: 'escolha',
                       outra: false,
                       opcoes: [
-                        { valor: 'administradores', rotulo: 'obrigatório para administradores', detalhe: 'Para administradores é sempre obrigatório.' },
-                        { valor: 'todos', rotulo: 'obrigatório para todos' },
+                        { valor: 'administradores', rotulo: 'obrigatória para Administrador e Gestor', detalhe: 'Para Administrador e Gestor é sempre obrigatória.' },
+                        { valor: 'todos', rotulo: 'obrigatória para todos' },
                       ],
                     }}
-                    formatar={(v) => (v === 'administradores' ? 'obrigatório para administradores' : v === 'todos' ? 'obrigatório para todos' : 'opcional')}
+                    formatar={(v) => (v === 'administradores' ? 'obrigatória para Administrador e Gestor' : v === 'todos' ? 'obrigatória para todos' : 'opcional')}
                     onMudar={(v) => mudarE({ segundoFator: v as EscritorioCfg['segundoFator'] })}
                   />
                 </Propriedade>

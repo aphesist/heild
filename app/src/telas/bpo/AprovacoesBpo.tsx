@@ -14,9 +14,10 @@ import type { BpoConta, BpoLote } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import { eventoBpo, repos } from '@/nucleo/repositorios'
 import { irParaPagina } from '@/nucleo/rotas'
+import { noDiaDoRegistro } from '../financeiro/dominio'
 import { SeloTitular } from '../financeiro/pecas'
-import { BotaoErp, brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, Regra, TituloBloco, type PropsBpo } from './comum'
-import { aprovadoresPara, dataCurta, dataHora, diasAte, hora, hojeBpo, quando, rotuloModoPagamento, useBpo, type EmpresaVista } from './dados'
+import { BotaoErp, brl, CabecalhoBpo, Caixa, Colunas, Numero, PaginaBpo, Regra, TituloBloco, type PropsBpo, ListaRolavel, MostrarMais } from './comum'
+import { aprovadoresPara, dataCurta, dataHora, diasAte, hora, hojeBpo, quando, rotuloModoPagamento, useBpo, useConfigBpo, type EmpresaVista } from './dados'
 import { useAcoesErp } from './FichaEmpresa'
 import { usePedirBpo } from './integrantes'
 import { acaoLigada, avancarEscalonamento, confirmarDadosBancarios, escalonamentoDo, excecoesDa, impressao, limitesDa, loteForaDoSla, modoDoLote, motivoLimiteConferir, motivoLimiteLote, motivoNaoEntraNoLote, nomesPassos, regrasSlaDe, trilhaDoLote } from './regras-s08c'
@@ -37,7 +38,7 @@ type FiltroLotes = 'abertos' | 'decididos' | 'todos'
 function useMotivoConferir() {
   const ctx = useCtxPessoa()
   const { usuario } = useSessao()
-  const { config } = useBpo()
+  const config = useConfigBpo()
   return (c: BpoConta) => repos.bpo.contas.motivoNaoConfere(c, ctx) ?? motivoLimiteConferir(config, usuario.id, c)
 }
 
@@ -65,6 +66,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
   const selecao = useSelecao(ids)
   const prontas = lista.filter((e) => e.contas.some((c) => c.etapa === 'conferida' || c.etapa === 'em_lote'))
   const lotes = lista.flatMap((e) => e.lotes.map((l) => ({ e, l })))
+  const [quantosLotes, setQuantosLotes] = useState(6)
   const abertos = lotes.filter(({ l }) => l.situacao === 'aguardando' || l.situacao === 'parcial')
   // Em andamento: o que pede algo (aprovar, liberar no banco, conferir a baixa, refazer) e o que acabou de ser pago. Expirados: nunca pagaram.
   const encerrado = ({ l }: { l: BpoLote }) => l.situacao === 'expirado'
@@ -145,7 +147,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
       </Regra>
 
       <Caixa>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div className="grid grid-cols-2 items-start gap-4 lg:grid-cols-4">
           <Numero valor={capturadas.length} rotulo="para conferir" detalhe={`${capturadas.filter(({ c }) => !motivoDe(c)).length} você pode conferir`} />
           <Numero valor={lista.reduce((s, e) => s + e.contas.filter((c) => c.etapa === 'conferida' || c.etapa === 'em_lote').length, 0)} rotulo="conferidas, esperando lote" />
           <Numero valor={brl(comCliente)} rotulo={`com o cliente em ${abertos.length} lote${abertos.length === 1 ? '' : 's'}`} />
@@ -158,6 +160,8 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
           descricao="Até a faixa 1, uma conferência; acima, analista e gestor. Exceções (fornecedor novo, dados alterados, valor fora do padrão, fracionamento) sobem de faixa. O botão fica desligado, com o motivo, para quem não pode."
           acao={
             capturadas.length > 0 && (
+              // Abaixo de 1280px o filtro vai para a linha de baixo: ao lado, espremia a descrição em sete linhas.
+              <div className="min-w-0 basis-full xl:basis-auto">
               <Segmentado
                 rotulo="Filtrar contas para conferir"
                 valor={filtro}
@@ -169,6 +173,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
                   { valor: 'vencendo', rotulo: 'Vencem em 2 dias' },
                 ]}
               />
+              </div>
             )
           }
         >
@@ -184,11 +189,13 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
               <CaixaSelecao marcado={selecao.todos} parcial={selecao.algum} onMudar={() => selecao.alternarTodos()} rotulo="Selecionar todas as contas para conferir" />
               Selecionar todas
             </div>
-            <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contas para conferir">
-              {filtradas.map(({ e, c }) => (
-                <LinhaConferir key={c.id} e={e} c={c} mostrarEmpresa={!empresa} marcado={selecao.marcado(c.id)} onMarcar={(intervalo) => selecao.alternar(c.id, intervalo)} />
-              ))}
-            </ul>
+            <ListaRolavel principal>
+              <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contas para conferir">
+                {filtradas.map(({ e, c }) => (
+                  <LinhaConferir key={c.id} e={e} c={c} mostrarEmpresa={!empresa} marcado={selecao.marcado(c.id)} onMarcar={(intervalo) => selecao.alternar(c.id, intervalo)} />
+                ))}
+              </ul>
+            </ListaRolavel>
             <BarraLote selecao={selecao} nome={['conta', 'contas']} acoes={[{ rotulo: 'Conferir selecionadas', icone: <CheckIcon />, onExecutar: conferirSelecionadas }]} />
           </>
         )}
@@ -196,12 +203,22 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
 
       <Caixa>
         <TituloBloco descricao="Conta conferida entra no lote da janela da empresa; a conferida depois da janela vai para o próximo. O Gestor monta e manda ao cliente.">Próximo lote</TituloBloco>
-        {prontas.length === 0 ? <p className="text-muted-foreground py-2 text-sm">Nenhuma conta conferida esperando lote.</p> : prontas.map((e) => <ProximoLote key={e.clienteId} e={e} mostrarEmpresa={!empresa} />)}
+        {prontas.length === 0 ? (
+          <p className="text-muted-foreground py-2 text-sm">Nenhuma conta conferida esperando lote.</p>
+        ) : (
+          <ListaRolavel principal>
+            <div className="flex flex-col gap-3">
+              {prontas.map((e) => (
+                <ProximoLote key={e.clienteId} e={e} mostrarEmpresa={!empresa} />
+              ))}
+            </div>
+          </ListaRolavel>
+        )}
       </Caixa>
 
       <section className="flex flex-col gap-3" aria-label="Lotes com o cliente">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="flex-1 text-sm font-medium">Lotes com {empresa ? 'o cliente' : 'os clientes'}</h2>
+          <h2 className="grow basis-full text-sm font-medium sm:basis-0">Lotes com {empresa ? 'o cliente' : 'os clientes'}</h2>
           <Segmentado
             rotulo="Filtrar lotes"
             valor={filtroLotes}
@@ -218,11 +235,14 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
             <EstadoVazio compacto icone={StackIcon} titulo={filtroLotes === 'abertos' ? 'Nenhum lote em andamento' : 'Nenhum lote aqui'} descricao="Quando o Gestor manda um lote, ele vira cartão no app do cliente e aparece aqui, com o escalonamento e a trilha." />
           </Caixa>
         ) : (
-          <div className={lotesVistos.length >= 3 ? 'grid gap-4 lg:grid-cols-2 xl:grid-cols-3' : lotesVistos.length === 2 ? 'grid gap-4 lg:grid-cols-2' : 'grid gap-4'}>
-            {lotesVistos.map(({ e, l }) => (
-              <CartaoLote key={l.id} l={l} e={e} mostrarEmpresa={!empresa} />
-            ))}
-          </div>
+          <>
+            <Colunas medio={2} largo={3}>
+              {lotesVistos.slice(0, quantosLotes).map(({ e, l }) => (
+                <CartaoLote key={l.id} l={l} e={e} mostrarEmpresa={!empresa} largo={lotesVistos.length === 1 && l.conta_ids.length > 2} />
+              ))}
+            </Colunas>
+            <MostrarMais total={lotesVistos.length} visiveis={quantosLotes} onMais={setQuantosLotes} nome={['lote', 'lotes']} />
+          </>
         )}
       </section>
       <LancarConta aberta={lancar} onFechar={() => setLancar(false)} empresas={lista} />
@@ -233,7 +253,7 @@ export function AprovacoesBpoTela({ empresa }: PropsBpo) {
 /** Capturar do ERP: o integrante Contas a Pagar lê o espelho e deixa as contas novas em "para conferir". */
 function CapturarDoErp({ e }: { e: EmpresaVista }) {
   const acoes = useAcoesErp(e)
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const ligado = acaoLigada(config, 'i-bpo', 'capturar_erp')
   const motivo = !ligado ? 'O Administrador desligou a captura sozinha do Contas a Pagar (Configuração › Integrantes)' : e.erp.efetiva === 'credencial_vencida' ? `Credencial do ${e.erp.provedor} vencida` : undefined
   return (
@@ -265,18 +285,18 @@ function LinhaConferir({ e, c, mostrarEmpresa, marcado, onMarcar }: { e: Empresa
     <li className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
       <CaixaSelecao marcado={marcado} onMudar={onMarcar} rotulo={`Selecionar ${c.contraparte}`} />
       <span className="min-w-0 flex-1 basis-64">
-        <span className="block truncate">
+        <span className="block truncate" title={mostrarEmpresa ? `${c.contraparte} · ${e.nome}` : c.contraparte}>
           {c.contraparte}
           {mostrarEmpresa && <span className="text-muted-foreground"> · {e.nome}</span>}
         </span>
-        <span className="text-muted-foreground block truncate text-xs">
+        <span className="text-muted-foreground block text-xs">
           vence {quando(c.vencimento)} · via {c.origem} · digitou {c.digitado_por_nome}
           {c.conferencias.length > 0 && ` · conferiu ${c.conferencias.map((x) => x.nome).join(' e ')}`} · {c.conferencias.length} de {precisa} conferência{precisa > 1 ? 's' : ''}
         </span>
         {motivo && <span className="text-muted-foreground block text-xs">{motivo}</span>}
         {vencida && (
           <span className="text-destructive-text flex items-center gap-1 text-xs">
-            <WarningIcon className="size-3.5" weight="fill" /> venceu em {dataCurta(c.vencimento)} sem aprovação: alerta ao Gestor e ao sócio; nunca execução
+            <WarningIcon className="size-3.5 shrink-0" weight="fill" /> venceu em {dataCurta(c.vencimento)} sem aprovação: alerta ao Gestor e ao sócio; nunca execução
           </span>
         )}
         {excecoes.map((x) => (
@@ -286,49 +306,52 @@ function LinhaConferir({ e, c, mostrarEmpresa, marcado, onMarcar }: { e: Empresa
         ))}
         {c.alerta && !excecoes.length && (
           <span className="text-warning-text flex items-center gap-1 text-xs">
-            <WarningIcon className="text-warning size-3.5" weight="fill" /> {c.alerta}
+            <WarningIcon className="text-warning size-3.5 shrink-0" weight="fill" /> {c.alerta}
           </span>
         )}
       </span>
-      <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor, true)}</span>
-      <Tooltip conteudo={motivo ?? 'Confere fornecedor, valor, vencimento e dados bancários contra o documento.'}>
-        <span>
-          <Button size="sm" className="rounded-full" disabled={!!motivo} aria-label={`Conferir ${c.contraparte}`} onClick={() => executar(() => repos.bpo.contas.conferir(c.id), { sucesso: `${c.contraparte} conferida por ${usuario.nome}` })}>
-            <CheckIcon /> Conferir
-          </Button>
-        </span>
-      </Tooltip>
       {sozinho && podeGestor && (
         <Button size="sm" variant="ghost" className="rounded-full" onClick={() => executar(() => repos.bpo.contas.clienteConfere(c.id), { sucesso: `${c.contraparte} vai ao cliente conferir na aprovação` })}>
           Cliente confere
         </Button>
       )}
-      <BotaoAcoes
-        rotulo={`Mais ações de ${c.contraparte}`}
-        acoes={[
-          ...(fornecedor && fornecedor.risco !== 'recorrente' && !fornecedor.dados_bancarios_confirmados_em
-            ? [
-                {
-                  rotulo: 'Confirmar dados bancários por segundo canal',
-                  icone: <ShieldCheckIcon />,
-                  motivo: podeConfirmarFornecedor ? undefined : 'Sua conta não altera dados bancários de fornecedor.',
-                  onSelecionar: () => void confirmarFornecedor(fornecedor.id, fornecedor.nome),
-                },
-              ]
-            : []),
-          {
-            rotulo: 'Cancelar a conta',
-            icone: <XIcon />,
-            perigo: true,
-            separar: true,
-            onSelecionar: async () => {
-              const m = await confirmar({ titulo: `Cancelar ${c.contraparte}?`, descricao: 'A conta fica no histórico como cancelada (nada se apaga).', acao: 'Cancelar a conta', perigo: true, exigirMotivo: true })
-              if (typeof m === 'string') executar(() => repos.bpo.contas.cancelar(c.id, m), { sucesso: 'Conta cancelada' })
+      {/* Valor e ações não se separam: no celular descem juntos, à direita. */}
+      <span className="ml-auto flex shrink-0 items-center gap-2">
+        <span className="min-w-28 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor, true)}</span>
+        <Tooltip conteudo={motivo ?? 'Confere fornecedor, valor, vencimento e dados bancários contra o documento.'}>
+          <span>
+            <Button size="sm" className="rounded-full" disabled={!!motivo} aria-label={`Conferir ${c.contraparte}`} onClick={() => executar(() => repos.bpo.contas.conferir(c.id), { sucesso: `${c.contraparte} conferida por ${usuario.nome}` })}>
+              <CheckIcon /> Conferir
+            </Button>
+          </span>
+        </Tooltip>
+        <BotaoAcoes
+          rotulo={`Mais ações de ${c.contraparte}`}
+          acoes={[
+            ...(fornecedor && fornecedor.risco !== 'recorrente' && !fornecedor.dados_bancarios_confirmados_em
+              ? [
+                  {
+                    rotulo: 'Confirmar dados bancários por segundo canal',
+                    icone: <ShieldCheckIcon />,
+                    motivo: podeConfirmarFornecedor ? undefined : 'Sua conta não altera dados bancários de fornecedor.',
+                    onSelecionar: () => void confirmarFornecedor(fornecedor.id, fornecedor.nome),
+                  },
+                ]
+              : []),
+            {
+              rotulo: 'Cancelar a conta',
+              icone: <XIcon />,
+              perigo: true,
+              separar: true,
+              onSelecionar: async () => {
+                const m = await confirmar({ titulo: `Cancelar ${c.contraparte}?`, descricao: 'A conta fica no histórico como cancelada (nada se apaga).', acao: 'Cancelar a conta', perigo: true, exigirMotivo: true })
+                if (typeof m === 'string') executar(() => repos.bpo.contas.cancelar(c.id, m), { sucesso: 'Conta cancelada' })
+              },
             },
-          },
-        ]}
-      />
-      <BotaoErp e={e} oque={`a conta ${c.contraparte}`} />
+          ]}
+        />
+        <BotaoErp e={e} oque={`a conta ${c.contraparte}`} />
+      </span>
     </li>
   )
 
@@ -344,7 +367,7 @@ function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: b
   const confirmar = useConfirmar()
   const loja = useLoja()
   const { usuario } = useSessao()
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const podeConfirmarFornecedor = usePode('fornecedor.alterar_dados_bancarios', { cliente_id: e.clienteId })
   const conferidas = e.contas.filter((c) => c.etapa === 'conferida')
   const noLote = e.contas.filter((c) => c.etapa === 'em_lote')
@@ -384,37 +407,39 @@ function ProximoLote({ e, mostrarEmpresa }: { e: EmpresaVista; mostrarEmpresa: b
           return (
             <li key={c.id} className="flex flex-wrap items-center gap-2 text-sm">
               <span className="min-w-0 flex-1 basis-56">
-                <span className="block truncate">{c.contraparte}</span>
-                <span className="text-muted-foreground block truncate text-xs">
+                <span className="block truncate" title={c.contraparte}>{c.contraparte}</span>
+                <span className="text-muted-foreground block text-xs">
                   vence {quando(c.vencimento)} · conferiu {c.conferencias.map((x) => x.nome).join(' e ')}
                   {c.alerta && ` · ${c.alerta}`}
                 </span>
                 {bloqueio && <span className="text-warning-text block text-xs">{bloqueio}</span>}
               </span>
               <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(c.valor)}</span>
-              {c.etapa === 'em_lote' ? (
-                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => executar(() => repos.bpo.contas.tirarDoLote(c.id))}>
-                  Tirar do lote
-                </Button>
-              ) : bloqueio && f ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="rounded-full"
-                  disabled={!podeConfirmarFornecedor}
-                  title={podeConfirmarFornecedor ? undefined : 'Sua conta não altera dados bancários de fornecedor.'}
-                  onClick={async () => {
-                    const canal = await confirmar({ titulo: `Confirmar os dados bancários de ${f.nome}?`, descricao: 'Ligue para o telefone do cadastro (não o do boleto) ou peça a confirmação ao cliente.', acao: 'Confirmar', exigirMotivo: true, rotuloMotivo: 'Canal da confirmação' })
-                    if (typeof canal === 'string') executar(() => confirmarDadosBancarios(e, f.id, canal, usuario.nome), { sucesso: 'Dados bancários confirmados' })
-                  }}
-                >
-                  <ShieldCheckIcon /> Confirmar dados
-                </Button>
-              ) : (
-                <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.contas.porNoProximoLote(c.id), { sucesso: `${c.contraparte} entra no próximo lote (janela ${e.perfil.janela.abertura})` })}>
-                  Pôr no próximo lote
-                </Button>
-              )}
+              <span className="flex sm:w-44 sm:justify-end">
+                {c.etapa === 'em_lote' ? (
+                  <Button size="sm" variant="ghost" className="rounded-full" onClick={() => executar(() => repos.bpo.contas.tirarDoLote(c.id))}>
+                    Tirar do lote
+                  </Button>
+                ) : bloqueio && f ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-full"
+                    disabled={!podeConfirmarFornecedor}
+                    title={podeConfirmarFornecedor ? undefined : 'Sua conta não altera dados bancários de fornecedor.'}
+                    onClick={async () => {
+                      const canal = await confirmar({ titulo: `Confirmar os dados bancários de ${f.nome}?`, descricao: 'Ligue para o telefone do cadastro (não o do boleto) ou peça a confirmação ao cliente.', acao: 'Confirmar', exigirMotivo: true, rotuloMotivo: 'Canal da confirmação' })
+                      if (typeof canal === 'string') executar(() => confirmarDadosBancarios(e, f.id, canal, usuario.nome), { sucesso: 'Dados bancários confirmados' })
+                    }}
+                  >
+                    <ShieldCheckIcon /> Confirmar dados
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.contas.porNoProximoLote(c.id), { sucesso: `${c.contraparte} entra no próximo lote (janela ${e.perfil.janela.abertura})` })}>
+                    Pôr no próximo lote
+                  </Button>
+                )}
+              </span>
             </li>
           )
         })}
@@ -470,13 +495,13 @@ export function passosEscalonamento(e: EmpresaVista, l?: BpoLote) {
 }
 
 /** Acompanhar lote (S08-A25): aprovado, editado, recusado, expirado; no M1, "Já liberei no banco" pelo cliente. */
-function CartaoLote({ l, e, mostrarEmpresa }: { l: BpoLote; e: EmpresaVista; mostrarEmpresa: boolean }) {
+function CartaoLote({ l, e, mostrarEmpresa, largo }: { l: BpoLote; e: EmpresaVista; mostrarEmpresa: boolean; /** Sozinho na linha e com contas que enchem a coluna: as contas de um lado, o total e as ações do outro. */ largo?: boolean }) {
   const loja = useLoja()
   const executar = useAcao()
   const confirmar = useConfirmar()
   const pedir = usePedirBpo()
   const { usuario } = useSessao()
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const [trilha, setTrilha] = useState(false)
   const podeEscalar = usePode('pagamento_lote.pedir_aprovacao', { cliente_id: e.clienteId })
   const itens = l.conta_ids.map((id) => e.contas.find((c) => c.id === id)).filter((c): c is BpoConta => !!c)
@@ -503,7 +528,7 @@ function CartaoLote({ l, e, mostrarEmpresa }: { l: BpoLote; e: EmpresaVista; mos
   }
   return (
     <Caixa className={cn(l.situacao === 'expirado' && 'opacity-90')}>
-      <TituloBloco descricao={`${mostrarEmpresa ? `${e.nome} · ` : ''}${aberto ? `expira ${quando(l.expira_em.slice(0, 10))} ${hora(l.expira_em)}` : `enviado ${dataHora(l.criado_em)}`}`}>{l.titulo}</TituloBloco>
+      <TituloBloco descricao={`${mostrarEmpresa ? `${e.nome} · ` : ''}${aberto ? `expira ${quando(l.expira_em.slice(0, 10))} ${hora(l.expira_em)}` : `enviado ${dataHora(noDiaDoRegistro(l.criado_em))}`}`}>{l.titulo}</TituloBloco>
       <div className="flex flex-wrap gap-1.5">
         <Badge className="w-fit" variant={l.situacao === 'recusado' || l.situacao === 'expirado' ? 'erro' : l.situacao === 'aprovado' || l.situacao === 'liberado' ? 'sucesso' : 'destaque'}>
           {rotulo}
@@ -519,113 +544,119 @@ function CartaoLote({ l, e, mostrarEmpresa }: { l: BpoLote; e: EmpresaVista; mos
           </Badge>
         )}
       </div>
-      <ul className="flex flex-col gap-1.5 text-sm">
-        {itens.map((i) => (
-          <li key={i.id} className={l.removidos.includes(i.id) ? 'text-muted-foreground flex gap-2 line-through' : 'flex gap-2'}>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate">{i.contraparte}</span>
-              <span className="text-muted-foreground block text-xs">
-                vence {quando(i.vencimento)} · {i.etapa === 'paga' ? 'paga (baixa no extrato)' : e.fornecedores.find((f) => f.nome === i.contraparte)?.risco === 'recorrente' ? 'OK (recorrente)' : 'conferida'}
-              </span>
-              {i.alerta && (
-                <span className="text-warning-text flex items-start gap-1 text-xs">
-                  <WarningIcon className="text-warning mt-0.5 size-3.5 shrink-0" weight="fill" /> {i.alerta}
+      <div className={cn(largo ? 'grid items-start gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : 'flex flex-col gap-3')}>
+        <ListaRolavel className="max-h-72">
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {itens.map((i) => (
+              <li key={i.id} className={l.removidos.includes(i.id) ? 'text-muted-foreground flex gap-2 line-through' : 'flex gap-2'}>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate" title={i.contraparte}>{i.contraparte}</span>
+                  <span className="text-muted-foreground block text-xs">
+                    vence {quando(i.vencimento)} · {i.etapa === 'paga' ? 'paga (baixa no extrato)' : e.fornecedores.find((f) => f.nome === i.contraparte)?.risco === 'recorrente' ? 'OK (recorrente)' : 'conferida'}
+                  </span>
+                  {i.alerta && (
+                    <span className="text-warning-text flex items-start gap-1 text-xs">
+                      <WarningIcon className="text-warning mt-0.5 size-3.5 shrink-0" weight="fill" /> {i.alerta}
+                    </span>
+                  )}
                 </span>
-              )}
+                <span className="shrink-0 whitespace-nowrap tabular-nums">{brl(i.valor)}</span>
+              </li>
+            ))}
+          </ul>
+        </ListaRolavel>
+        <div className={cn('flex min-w-0 flex-col gap-3', largo && 'lg:border-border/70 lg:border-l lg:pl-8')}>
+          <div className={cn('border-border/70 flex flex-col gap-1 border-t pt-3 text-sm', largo && 'lg:border-t-0 lg:pt-0')}>
+            <span>
+              Total <span className="tabular-nums">{brl(l.total)}</span>
             </span>
-            <span className="tabular-nums">{brl(i.valor)}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="border-border/70 flex flex-col gap-1 border-t pt-3 text-sm">
-        <span>
-          Total <span className="tabular-nums">{brl(l.total)}</span>
-        </span>
-        <span className="text-muted-foreground text-xs">
-          saldo {brl(l.saldo)} · depois {brl(l.saldo - l.total)} · {l.aprovadores_necessarios > 1 ? 'aprovação reforçada (2 pessoas)' : '1 aprovador'} · {l.modo_pagamento === 'M2' ? 'M2 (API)' : 'M1 (o cliente libera)'}
-        </span>
-        <span className="text-muted-foreground text-xs">
-          preparou {l.preparado_por} · conferiu {l.conferido_por}
-        </span>
-        {aberto && <span className="text-muted-foreground text-xs">{l.total <= teto ? `pode ser aprovado pelo WhatsApp com código de uso único (até ${brl(teto)})` : `acima de ${brl(teto)}: só no app, com segundo fator`}</span>}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {aberto && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="rounded-full"
-            onClick={() => {
-              eventoBpo(banco, `${usuario.nome} lembrou ${podem.map((p) => p.nome).join(' e ')} do lote “${l.titulo}”`, e.clienteId, 'pagamento_lote.pedir_aprovacao')
-              loja.toast(`Lembrete enviado a ${podem.map((p) => p.nome).join(' e ') || 'o aprovador'} pelo app e WhatsApp`)
-            }}
-          >
-            <BellRingingIcon /> Lembrar
-          </Button>
-        )}
-        {aberto && (
-          <Button size="sm" variant="ghost" className="rounded-full" onClick={() => irParaPagina('app')} title="Abre o app do cliente (escolha a pessoa no painel Demonstração)">
-            <DeviceMobileIcon /> Ver no app
-          </Button>
-        )}
-        {l.situacao === 'recusado' && (
-          <SePode ferramenta="pagamento_lote.montar">
-            <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.lotes.refazer(l.id), { sucesso: 'As contas voltaram ao próximo lote, com o motivo do cliente' })}>
-              <HandPalmIcon /> Refazer
-            </Button>
-          </SePode>
-        )}
-        {l.situacao === 'liberado' && pagas < itens.length && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="rounded-full"
-            onClick={() =>
-              pedir({
-                integrante: 'i-bpo-conciliacao',
-                titulo: `Conferir a baixa do lote no extrato de ${e.nome}`,
-                cliente: e.nome,
-                inicio: 'Vou ler o extrato do dia e casar cada pagamento liberado com a conta do lote.',
-                etapas: ['Lendo o extrato (Open Finance)', 'Casando os pagamentos com as contas do lote', `Dando a baixa no ${e.erp.provedor}`],
-                fim: { texto: `Baixas do lote “${l.titulo}” confirmadas no extrato e lançadas no ${e.erp.provedor}.`, aviso: `Conciliação confirmou as baixas de ${e.nome}` },
-                efeito: { tipo: 'conciliar', clienteId: e.clienteId },
-              })
-            }
-          >
-            <CheckIcon /> Conferir a baixa no extrato
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setTrilha(true)}>
-          <ListChecksIcon /> Trilha
-        </Button>
-      </div>
-      {(aberto || l.situacao === 'expirado') && (
-        <details className="text-xs" open={l.situacao === 'expirado' || feitos.length > 0}>
-          <summary className="text-muted-foreground cursor-pointer select-none">{l.situacao === 'expirado' ? 'O escalonamento chegou ao fim: só alerta' : 'Se ninguém responder (escalonamento)'}</summary>
-          <ol className="mt-2 flex flex-col gap-1.5 border-l pl-3" aria-label="Escalonamento do lote">
-            {passos.map((p, i) => {
-              const feito = i === 0 || i <= feitos.length || l.situacao === 'expirado'
-              const atual = aberto && i === feitos.length + 1
-              return (
-                <li key={i} className={cn(feito && 'text-muted-foreground', atual && 'text-foreground font-medium')}>
-                  <span className="font-medium">{p.quando}</span> · {p.texto}
-                  {feito && ' (feito)'}
-                  {atual && ' (próximo)'}
-                  {feitos[i - 1] && <span className="text-muted-foreground block">{feitos[i - 1].texto}</span>}
-                </li>
-              )
-            })}
-          </ol>
-          {aberto && podeEscalar && (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="outline" className="rounded-full" onClick={() => void avancar()}>
-                <ClockCountdownIcon /> Avançar o relógio: {nomesPassos[feitos.length + 1]}
+            <span className="text-muted-foreground text-xs">
+              saldo {brl(l.saldo)} · depois {brl(l.saldo - l.total)} · {l.aprovadores_necessarios > 1 ? 'aprovação reforçada (2 pessoas)' : '1 aprovador'} · {l.modo_pagamento === 'M2' ? 'M2 (API)' : 'M1 (o cliente libera)'}
+            </span>
+            <span className="text-muted-foreground text-xs">
+              preparou {l.preparado_por} · conferiu {l.conferido_por}
+            </span>
+            {aberto && <span className="text-muted-foreground text-xs">{l.total <= teto ? `pode ser aprovado pelo WhatsApp com código de uso único (até ${brl(teto)})` : `acima de ${brl(teto)}: só no app, com segundo fator`}</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {aberto && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="rounded-full"
+                onClick={() => {
+                  eventoBpo(banco, `${usuario.nome} lembrou ${podem.map((p) => p.nome).join(' e ')} do lote “${l.titulo}”`, e.clienteId, 'pagamento_lote.pedir_aprovacao')
+                  loja.toast(`Lembrete enviado a ${podem.map((p) => p.nome).join(' e ') || 'o aprovador'} pelo app e WhatsApp`)
+                }}
+              >
+                <BellRingingIcon /> Lembrar
               </Button>
-              <SeloDemonstracao fonte="relógio da demonstração" />
-            </div>
+            )}
+            {aberto && (
+              <Button size="sm" variant="ghost" className="rounded-full" onClick={() => irParaPagina('app')} title="Abre o app do cliente (escolha a pessoa no painel Demonstração)">
+                <DeviceMobileIcon /> Ver no app
+              </Button>
+            )}
+            {l.situacao === 'recusado' && (
+              <SePode ferramenta="pagamento_lote.montar">
+                <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.lotes.refazer(l.id), { sucesso: 'As contas voltaram ao próximo lote, com o motivo do cliente' })}>
+                  <HandPalmIcon /> Refazer
+                </Button>
+              </SePode>
+            )}
+            {l.situacao === 'liberado' && pagas < itens.length && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="rounded-full"
+                onClick={() =>
+                  pedir({
+                    integrante: 'i-bpo-conciliacao',
+                    titulo: `Conferir a baixa do lote no extrato de ${e.nome}`,
+                    cliente: e.nome,
+                    inicio: 'Vou ler o extrato do dia e casar cada pagamento liberado com a conta do lote.',
+                    etapas: ['Lendo o extrato (Open Finance)', 'Casando os pagamentos com as contas do lote', `Dando a baixa no ${e.erp.provedor}`],
+                    fim: { texto: `Baixas do lote “${l.titulo}” confirmadas no extrato e lançadas no ${e.erp.provedor}.`, aviso: `Conciliação confirmou as baixas de ${e.nome}` },
+                    efeito: { tipo: 'conciliar', clienteId: e.clienteId },
+                  })
+                }
+              >
+                <CheckIcon /> Conferir a baixa no extrato
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setTrilha(true)}>
+              <ListChecksIcon /> Trilha
+            </Button>
+          </div>
+          {(aberto || l.situacao === 'expirado') && (
+            <details className="text-xs" open={l.situacao === 'expirado' || feitos.length > 0}>
+              <summary className="text-muted-foreground cursor-pointer select-none">{l.situacao === 'expirado' ? 'O escalonamento chegou ao fim: só alerta' : 'Se ninguém responder (escalonamento)'}</summary>
+              <ol className="mt-2 flex flex-col gap-1.5 border-l pl-3" aria-label="Escalonamento do lote">
+                {passos.map((p, i) => {
+                  const feito = i === 0 || i <= feitos.length || l.situacao === 'expirado'
+                  const atual = aberto && i === feitos.length + 1
+                  return (
+                    <li key={i} className={cn(feito && 'text-muted-foreground', atual && 'text-foreground font-medium')}>
+                      <span className="font-medium">{p.quando}</span> · {p.texto}
+                      {feito && ' (feito)'}
+                      {atual && ' (próximo)'}
+                      {feitos[i - 1] && <span className="text-muted-foreground block">{feitos[i - 1].texto}</span>}
+                    </li>
+                  )
+                })}
+              </ol>
+              {aberto && podeEscalar && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => void avancar()}>
+                    <ClockCountdownIcon /> Avançar o relógio: {nomesPassos[feitos.length + 1]}
+                  </Button>
+                  <SeloDemonstracao fonte="relógio da demonstração" />
+                </div>
+              )}
+            </details>
           )}
-        </details>
-      )}
+        </div>
+      </div>
       {(l.aprovacoes.length > 0 || l.motivo || excecao.length > 0) && (
         <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs" aria-label="Decisões do cliente">
           {excecao.map((x) => (
@@ -670,7 +701,7 @@ function TrilhaLote({ l, e, onFechar }: { l: BpoLote; e: EmpresaVista; onFechar:
                 <li key={ev.id} className="flex flex-col">
                   <span>{ev.texto}</span>
                   <span className="text-muted-foreground text-xs">
-                    {ev.ator_nome ?? 'sistema'} · {dataHora(ev.criado_em)} · {ev.ferramenta} · #{h}
+                    {ev.ator_nome ?? 'sistema'} · {dataHora(noDiaDoRegistro(ev.criado_em))} · {ev.ferramenta} · #{h}
                   </span>
                 </li>
               )

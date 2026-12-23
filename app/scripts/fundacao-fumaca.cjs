@@ -45,12 +45,12 @@ const { chromium } = require('playwright')
   ok((await hash()).startsWith('#/inicio'), `o endereço acompanha a tela (${await hash()})`)
 
   // 2. Navegar pelos módulos e abas
-  for (const [m, a] of [['Painel', 'Fiscal'], ['CRM', 'Leads'], ['Arquivos'], ['Timesheet', 'Equipe'], ['Financeiro', 'Cobranças'], ['BPO', 'Fila'], ['Configurações', 'Usuários']]) {
+  for (const [m, a] of [['Painel', 'Fiscal'], ['CRM', 'Leads'], ['Arquivos'], ['Timesheet', 'Equipe'], ['Financeiro', 'Cobranças'], ['BPO', 'Fila'], ['Configurações', 'Equipe']]) {
     await lateral(m)
     if (a) await aba(a)
     await shot(`modulo-${m}`)
   }
-  ok((await hash()) === '#/config/usuarios', `rota de Configurações › Usuários (${await hash()})`)
+  ok((await hash()) === '#/config/usuarios', `rota de Configurações › Equipe (${await hash()})`)
   await p.goBack()
   await espera(500)
   ok((await hash()).startsWith('#/config/'), 'o Voltar do navegador volta para a aba anterior')

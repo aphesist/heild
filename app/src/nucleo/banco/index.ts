@@ -7,21 +7,13 @@ export * from './adaptador'
 export { Banco, type EstadoBanco, type Transacao } from './banco'
 export { fotografiaVazia } from './navegador'
 
-/** Verdadeiro quando a página abriu no UI Lab (banco em memória, longe dos dados do navegador). */
-export const bancoDoLab = typeof window !== 'undefined' && /^#\/lab(\/|$|\?)/.test(window.location.hash)
-
-/** O cenário pedido no endereço, antes do `#` (`?cenario=i50.tl`): as telas reais sobre o banco do cenário. */
-export function cenarioDoEndereco(): string {
-  return typeof window === 'undefined' ? '' : (new URLSearchParams(window.location.search).get('cenario') ?? '')
-}
-
 /**
  * Qual adaptador usar, pela variável de ambiente `VITE_HEILD_BANCO`
  * (`local` padrão, `indexeddb`, `supabase`, `memoria`). Ver app/.env.exemplo.
  */
 export function adaptadorConfigurado(): Adaptador {
-  // O UI Lab (#/lab) e os cenários (?cenario=) nunca tocam nos dados do navegador: abrem em memória.
-  if (bancoDoLab || cenarioDoEndereco()) return adaptadorMemoria(6)
+  // O UI Lab (#/lab) nunca toca nos dados do navegador: abre os escritórios (e os cenários) em memória.
+  if (typeof window !== 'undefined' && /^#\/lab(\/|$|\?)/.test(window.location.hash)) return adaptadorMemoria(6)
   const env = import.meta.env ?? {}
   const nome = (env.VITE_HEILD_BANCO as NomeAdaptador | undefined) ?? (typeof window === 'undefined' ? 'memoria' : 'local')
   if (nome === 'supabase') {
@@ -45,6 +37,9 @@ export function adaptadorConfigurado(): Adaptador {
   if (nome === 'memoria') return adaptadorMemoria()
   return adaptadorLocal()
 }
+
+/** Verdadeiro quando a página abriu no UI Lab (banco em memória, longe dos dados do navegador). */
+export const bancoDoLab = typeof window !== 'undefined' && /^#\/lab(\/|$|\?)/.test(window.location.hash)
 
 /** O banco do app (um só por página). */
 export const banco = new Banco(adaptadorConfigurado())

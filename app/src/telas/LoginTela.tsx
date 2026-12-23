@@ -1,10 +1,15 @@
-import { ArrowLeftIcon, BuildingsIcon, EnvelopeOpenIcon, EyeIcon, EyeSlashIcon, LockKeyIcon, ShieldCheckIcon } from '@phosphor-icons/react'
+import { ArrowLeftIcon, BuildingsIcon, EnvelopeOpenIcon, EyeIcon, EyeSlashIcon, KeyIcon, LockKeyIcon, ShieldCheckIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { salvarContas, usePersistente } from '@/ambiente/loja'
+import { usePersistente } from '@/ambiente/loja'
 import { subinquilinos as subIniciais, type UsuarioCfg } from '@/dados/configuracoes'
 import { useTabela } from '@/nucleo/react'
-import { repos } from '@/nucleo/repositorios'
+import { banco } from '@/nucleo/banco'
+import { aceitarConvite, codigoVigente, conviteDeEmailPendente, exigeSegundoFator, extrasDaConta, salvarVerificacao } from '@/nucleo/repositorios/equipe'
 import { AceitarConvite } from './login/AceitarConvite'
+import { motivoSeguranca } from './login/passos'
+import { PrimeiroAcesso } from './login/PrimeiroAcesso'
+import { SegundaEtapa } from './login/SegundaEtapa'
+import { ConfigurarVerificacao } from './login/VerificacaoDuasEtapas'
 import { Marca } from '@/components/compostos/marca'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -14,31 +19,42 @@ import { cn } from '@/lib/utils'
 import { papelExibido, permissoesDe, useSessao } from '@/ambiente/sessao'
 
 /**
- * Entrada do painel da equipe (Fundações 2.1): e-mail e senha, segundo fator
- * para quem tem (obrigatório para administradores neste escritório), conta
- * desativada ou convite pendente barrados com o motivo. O tema carrega pelo
- * endereço, antes do login (Fundações 10).
+ * Entrada do painel da equipe (Fundações 2.1): e-mail e senha, verificação em
+ * duas etapas para quem tem (obrigatória para Administrador e Gestor, que a
+ * configuram aqui se ainda não configuraram), primeiro acesso com o código de
+ * 48 horas, conta desativada ou pendente barrada com o motivo. O tema carrega
+ * pelo endereço, antes do login (Fundações 10).
  */
 export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
-  const [email, setEmail] = useState('')
+  const usuariosCfg = useSessao().contas
+  // S09: convite aberto pelo link (#/...?convite=email). Só o convite por e-mail sem resposta abre o
+  // aceite; o resto cai no primeiro acesso com o e-mail preenchido, exista a conta ou não.
+  const [link] = useState(() => {
+    const m = window.location.hash.match(/[?&]convite=([^&]+)/)
+    if (!m) return null
+    const endereco = decodeURIComponent(m[1])
+    const conta = usuariosCfg.find((u) => u.email === endereco && u.situacao === 'convidado')
+    return { endereco, convidada: conta && conviteDeEmailPendente(banco.ler('convite'), conta.email) ? conta : null }
+  })
+  const [email, setEmail] = useState(() => (link && !link.convidada ? link.endereco : ''))
   const [senha, setSenha] = useState('')
   const [ver, setVer] = useState(false)
-  const [passo, setPasso] = useState<'senha' | 'codigo' | 'esqueci' | 'enviado' | 'nova_senha' | 'contexto'>('senha')
-  const [codigo, setCodigo] = useState('')
+  const [passo, setPasso] = useState<'senha' | 'codigo' | 'configurar' | 'primeiro' | 'esqueci' | 'enviado' | 'nova_senha' | 'contexto'>(() => (link && !link.convidada ? 'primeiro' : 'senha'))
   const [erro, setErro] = useState<string | null>(null)
-  const usuariosCfg = useSessao().contas
-  const escritorio = { razaoSocial: useEscritorio()?.razao_social ?? '' }
+  const entidade = useEscritorio()
+  const escritorio = { razaoSocial: entidade?.razao_social ?? '' }
+  const politica = entidade?.configuracao.segundo_fator
   // O endereço do painel sai do domínio do escritório (marca branca, Fundações 10).
   const dominio = usuariosCfg[0]?.email.split('@')[1] ?? 'escritorio.com.br'
-  const titulo = { senha: 'Entrar', codigo: 'Segundo fator', esqueci: 'Trocar a senha', enviado: 'Confira o e-mail', nova_senha: 'Nova senha', contexto: 'Onde você vai trabalhar' }
-  // S09: convite aberto pelo link (#/...?convite=email) ou pela lista da demonstração; contexto quando a pessoa tem mais de um (modo BPO).
-  const [convite, setConvite] = useState<UsuarioCfg | null>(() => {
-    const m = window.location.hash.match(/[?&]convite=([^&]+)/)
-    return m ? (usuariosCfg.find((u) => u.email === decodeURIComponent(m[1]) && u.situacao === 'convidado') ?? null) : null
-  })
+  const titulo = { senha: 'Entrar', codigo: 'Verificação', configurar: 'Proteja a conta', primeiro: 'Primeiro acesso', esqueci: 'Trocar a senha', enviado: 'Confira o e-mail', nova_senha: 'Nova senha', contexto: 'Onde você vai trabalhar' }
+  // Convite aberto pelo link ou pela lista da demonstração; contexto quando a pessoa tem mais de um (modo BPO).
+  const [convite, setConvite] = useState<UsuarioCfg | null>(() => link?.convidada ?? null)
   const convites = useTabela('convite')
+  const linhas = useTabela('usuario')
+  /** Entra por código (criada com código, ou sem convite por e-mail pendente). */
+  const porCodigo = (u: UsuarioCfg) => extrasDaConta(linhas.find((l) => l.id === u.id)).forma_criacao === 'codigo' || !!codigoVigente(convites, u.email) || !conviteDeEmailPendente(convites, u.email)
   const [subs] = usePersistente('cfg.esc.subs', subIniciais)
-  const modoBpo = useEscritorio()?.modo_bpo ?? false
+  const modoBpo = entidade?.modo_bpo ?? false
   const [codigoEmail, setCodigoEmail] = useState('')
   const [novaSenha, setNovaSenha] = useState('')
   const [senhaTrocada, setSenhaTrocada] = useState(false)
@@ -49,13 +65,23 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
 
   const entrar = () => {
     setErro(null)
-    if (!conta) return setErro('E-mail ou senha não conferem.')
+    // Uma resposta só para e-mail sem conta, conta que ainda não entrou e senha errada: a situação
+    // da conta só aparece para quem acerta a senha.
+    // Conta cancelada antes do primeiro acesso responde como as outras que nunca entraram.
+    const nuncaEntrou = !!conta && (conta.situacao === 'convidado' || !!extrasDaConta(linhas.find((l) => l.id === conta.id)).sem_primeiro_acesso)
+    if (!conta || nuncaEntrou || senha.length < 4) return setErro('E-mail ou senha não conferem. No primeiro acesso, use o código ou o link do convite.')
     if (conta.situacao === 'desativado') return setErro('Esta conta foi desativada pelo Administrador do escritório.')
-    if (conta.situacao === 'convidado') return setErro('Convite ainda não aceito: abra o link que chegou no seu e-mail para criar a senha.')
     if (conta.situacao === 'bloqueado') return setErro('Acesso bloqueado temporariamente. Fale com o Administrador.')
-    if (senha.length < 4) return setErro('E-mail ou senha não conferem.')
     if (conta.segundoFator) return setPasso('codigo')
+    if (exigeSegundoFator(conta.papel, politica)) return setPasso('configurar')
     concluirEntrada(conta)
+  }
+
+  const abrirPrimeiroAcesso = (endereco: string) => {
+    setEmail(endereco)
+    setSenha('')
+    setErro(null)
+    setPasso('primeiro')
   }
 
   const preencher = (id: string) => {
@@ -82,15 +108,20 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
           {convite && (
             <AceitarConvite
               conta={convite}
-              convite={convites.find((c) => c.destino === convite.email && !c.aceito_em)}
+              convite={conviteDeEmailPendente(convites, convite.email)}
               escritorio={escritorio.razaoSocial}
+              politica={politica}
               onVoltar={() => setConvite(null)}
-              onAceito={(u) => {
-                salvarContas(usuariosCfg.map((x) => (x.id === u.id ? u : x)))
-                const cv = convites.find((c) => c.destino === u.email && !c.aceito_em)
-                if (cv) repos.convites.atualizar(cv.id, { aceito_em: new Date().toISOString() }, { texto: `${u.nome} aceitou o convite` })
-                setConvite(null)
-                onEntrar(u.id)
+              onAceito={async (u, codigos) => {
+                try {
+                  await aceitarConvite(u.id, { nome: u.nome, codigosRecuperacao: codigos })
+                  setConvite(null)
+                  onEntrar(u.id)
+                } catch (e) {
+                  setConvite(null)
+                  setPasso('senha')
+                  setErro(e instanceof Error ? e.message : String(e))
+                }
               }}
             />
           )}
@@ -117,32 +148,55 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
               <Button type="submit" className="rounded-full" disabled={!email || !senha}>
                 Entrar
               </Button>
-              <button type="button" className="text-muted-foreground cursor-pointer self-center text-sm underline-offset-2 hover:underline" onClick={() => setPasso('esqueci')}>
-                Esqueci a senha
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+                <button type="button" className="text-muted-foreground cursor-pointer py-1 text-sm underline-offset-2 hover:underline" onClick={() => setPasso('esqueci')}>
+                  Esqueci a senha
+                </button>
+                <button type="button" className="text-muted-foreground cursor-pointer py-1 text-sm underline-offset-2 hover:underline" onClick={() => abrirPrimeiroAcesso(email)}>
+                  Primeiro acesso com código
+                </button>
+              </div>
             </form>
           )}
 
           {!convite && passo === 'codigo' && conta && (
-            <form
-              className="flex flex-col gap-4"
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (/^\d{6}$/.test(codigo)) concluirEntrada(conta)
-                else setErro('Digite os 6 números do app autenticador.')
+            <SegundaEtapa
+              key={conta.id}
+              usuarioId={conta.id}
+              motivo={exigeSegundoFator(conta.papel, politica) ? motivoSeguranca(conta.papel, true) : 'Você ligou a verificação em duas etapas na sua conta.'}
+              onConfirmado={() => concluirEntrada(conta)}
+              onVoltar={() => setPasso('senha')}
+            />
+          )}
+
+          {!convite && passo === 'configurar' && conta && (
+            <ConfigurarVerificacao
+              conta={conta.email}
+              escritorio={escritorio.razaoSocial}
+              motivo={`${motivoSeguranca(conta.papel, true)} Configure o aplicativo autenticador para entrar.`}
+              rotuloFinal="Ligar e entrar"
+              onVoltar={() => setPasso('senha')}
+              onPronto={async (codigos) => {
+                await salvarVerificacao(conta.id, codigos, { naEntrada: true })
+                concluirEntrada(conta)
               }}
-            >
-              <p className="text-muted-foreground text-sm">{conta.papel === 'administrador' ? 'Obrigatório para administradores neste escritório.' : 'Você ligou o segundo fator na sua conta.'} Digite o código do app autenticador.</p>
-              <Campo rotulo="Código" erro={erro ?? undefined} ajuda="Na demonstração, qualquer sequência de 6 números entra.">
-                {(id) => <CampoTexto id={id} valor={codigo} onMudar={(v) => setCodigo(v.replace(/\D/g, '').slice(0, 6))} mono placeholder="000000" />}
-              </Campo>
-              <Button type="submit" className="rounded-full">
-                Confirmar
-              </Button>
-              <button type="button" className="text-muted-foreground flex cursor-pointer items-center gap-1 self-center text-sm" onClick={() => setPasso('senha')}>
-                <ArrowLeftIcon className="size-3.5" /> Voltar
-              </button>
-            </form>
+            />
+          )}
+
+          {!convite && passo === 'primeiro' && (
+            <PrimeiroAcesso
+              emailInicial={email}
+              escritorio={escritorio.razaoSocial}
+              politica={politica}
+              contas={usuariosCfg}
+              onVoltar={() => setPasso('senha')}
+              onEntrar={(id) => {
+                const u = usuariosCfg.find((x) => x.id === id)
+                if (!u) return onEntrar(id)
+                setEmail(u.email)
+                concluirEntrada(u)
+              }}
+            />
           )}
 
           {!convite && passo === 'esqueci' && (
@@ -253,7 +307,13 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
                 <li key={u.id} className={cn(i === 0 && usuariosCfg.length % 2 === 1 && 'sm:col-span-2')}>
                   <button
                     type="button"
-                    onClick={() => (u.situacao === 'convidado' ? setConvite(u) : preencher(u.id))}
+                    onClick={() => {
+                      if (u.situacao !== 'convidado') return preencher(u.id)
+                      const porEmail = !porCodigo(u)
+                      setConvite(porEmail ? u : null)
+                      if (!porEmail) abrirPrimeiroAcesso(u.email)
+                      window.scrollTo({ top: 0 })
+                    }}
                     aria-pressed={conta?.id === u.id}
                     className={cn(
                       'bg-surface hover:bg-raised shadow-contorno flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors',
@@ -263,13 +323,15 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
                   >
                     <Avatar nome={u.nome} />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm">{u.nome}</span>
+                      <span className="block truncate text-sm" title={u.nome}>
+                        {u.nome}
+                      </span>
                       <span className="text-muted-foreground block truncate text-xs">
-                        {u.situacao === 'ativo' ? `${papelExibido(u)} · ${p!.resumo}` : u.situacao === 'convidado' ? 'convite pendente: toque para abrir o link do convite' : 'conta desativada (não entra)'}
+                        {u.situacao === 'ativo' ? `${u.papel === 'gestor' ? 'Gestor' : papelExibido(u)} · ${p!.resumo}` : u.situacao === 'convidado' ? (porCodigo(u) ? 'primeiro acesso por código' : 'convite pendente: toque para abrir') : u.situacao === 'bloqueado' ? 'conta bloqueada (não entra)' : 'conta desativada (não entra)'}
                       </span>
                     </span>
-                    {u.situacao === 'convidado' && <EnvelopeOpenIcon className="text-muted-foreground size-4 shrink-0" aria-label="convite" />}
-                    {u.segundoFator && <ShieldCheckIcon className="text-muted-foreground size-4 shrink-0" aria-label="segundo fator" />}
+                    {u.situacao === 'convidado' && (porCodigo(u) ? <KeyIcon className="text-muted-foreground size-4 shrink-0" aria-hidden /> : <EnvelopeOpenIcon className="text-muted-foreground size-4 shrink-0" aria-label="convite" />)}
+                    {u.segundoFator && <ShieldCheckIcon className="text-muted-foreground size-4 shrink-0" aria-label="verificação em duas etapas" />}
                   </button>
                 </li>
               )

@@ -9,14 +9,17 @@ import { Orb } from '@/components/ui/orb'
 import { integrantes } from '@/dados/exemplo'
 import { integranteAoVivo } from '@/ambiente/integrante-vivo'
 import { useAparencia } from '@/hooks/useAparencia'
+import { useMedia } from '@/hooks/useMedia'
 import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import { eventoBpo } from '@/nucleo/repositorios'
 import { ErroServico, servicos } from '@/servicos'
+import { plural } from '../financeiro/comum'
 import { corAudit, criteriosAudit, dataHora, rotuloCor, rotuloSituacaoErp, type EmpresaVista } from './dados'
 
-export { Caixa, Numero, Propriedade, TituloBloco } from '@/components/compostos/blocos'
+export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 export { brl } from './dados'
+export { Falta, ListaRolavel, Numero, pct, plural } from '../financeiro/comum'
 
 /**
  * Moldura de toda aba do BPO, a mesma do Painel: rolagem com as mesmas margens
@@ -28,6 +31,25 @@ export function PaginaBpo({ children }: { children: ReactNode }) {
     <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
       <div className="pagina flex flex-col gap-4 pt-1">{children}</div>
     </AreaRolagem>
+  )
+}
+
+/**
+ * Cartões de alturas diferentes em colunas empilhadas: o próximo sobe para baixo do
+ * anterior, sem o vão que a grade deixa sob o mais curto. A ordem de leitura é por linha.
+ */
+export function Colunas({ children, medio = 1, largo = 2 }: { children: ReactNode[]; /** Colunas a partir de 1024px. */ medio?: number; /** Colunas a partir de 1280px. */ largo?: number }) {
+  const lg = useMedia('(min-width: 1024px)')
+  const xl = useMedia('(min-width: 1280px)')
+  const n = Math.max(1, Math.min(children.length, xl ? largo : lg ? medio : 1))
+  return (
+    <div className="grid items-start gap-4" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+      {Array.from({ length: n }, (_, col) => (
+        <div key={col} data-pilha className="flex min-w-0 flex-col gap-4">
+          {children.filter((_, i) => i % n === col)}
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -50,7 +72,7 @@ export function CabecalhoBpo({ titulo, sub, status, integrante = 'i-bpo', childr
     <header className="grid grid-cols-1 gap-x-4 gap-y-3 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_auto_1fr] lg:gap-y-0">
       <h1 className="text-2xl font-light tracking-tight sm:text-3xl lg:col-start-1 lg:row-start-1">{titulo}</h1>
       {bpo && t && (
-        <div className="bg-surface shadow-cartao flex min-h-19 w-full items-center gap-3 rounded-cartao p-3 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:self-start">
+        <div data-pilha className="bg-surface shadow-cartao flex min-h-19 w-full items-center gap-3 rounded-cartao p-3 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:self-start">
           <Orb cor={t.cor} corOlhos={t.corOlhos} estado={bpo.estado} tamanho={40} animado modo="wander" cutucavel={false} />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{t.nome}</div>
@@ -191,4 +213,20 @@ export function Regra({ icone, children }: { icone?: ReactNode; children: ReactN
 export interface PropsBpo {
   empresa?: EmpresaVista
   onEscolher: (clienteId: string | null, aba?: string) => void
+}
+
+/** Grade de cards que pode crescer muito: mostra um tanto e abre de doze em doze (cada card é grande; a página não vira um rolo). */
+export function MostrarMais({ total, visiveis, onMais, nome }: { total: number; visiveis: number; onMais: (n: number) => void; nome: [string, string] }) {
+  if (total <= visiveis) return null
+  const proximos = Math.min(12, total - visiveis)
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button size="sm" variant="outline" className="rounded-full" onClick={() => onMais(visiveis + proximos)}>
+        Mostrar mais {proximos}
+      </Button>
+      <span className="text-muted-foreground text-xs tabular-nums">
+        {visiveis} de {plural(total, nome[0], nome[1])}
+      </span>
+    </div>
+  )
 }

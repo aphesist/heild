@@ -64,6 +64,7 @@ import { TimeTela } from './TimeTela'
 import { useHistorico } from './useHistorico'
 import { VisaoGeralTela } from './VisaoGeralTela'
 import { ConversasInternasTela } from './interna/ConversasInternasTela'
+import { DiretorioTela } from './equipe/DiretorioTela'
 
 /** Ícones dos módulos (Phosphor): duotone inativo, preenchido ativo. */
 const icones: Record<IdModulo, Icon> = {
@@ -401,7 +402,7 @@ function PlataformaInterna(props: Props) {
           {modulo === 'arquivos' && <ArquivosTela key={`${aba}-${nonce}-${clienteId ?? ''}`} aba={aba === 'recentes' ? 'recentes' : 'pastas'} inicial={pastaAberta ?? (clienteId ? { clienteId, caminho: [] } : undefined)} onConfigurar={() => irPara('config', 'armazenamento')} />}
           {modulo === 'clientes' && <ClientesTela key={aba} aba={aba} clientes={clientesDoModulo} />}
           {modulo === 'bpo' && <ModuloBpo aba={aba} clienteId={clientesDoModulo.some((c) => c.id === clienteId) ? clienteId : null} onEscolher={escolherNoBpo} />}
-          {modulo === 'interna' && <ConversasInternasTela key={`${aba}-${nonce}`} aba={aba} conversaInicial={conversaInterna} />}
+          {modulo === 'interna' && (aba === 'diretorio' ? <DiretorioTela /> : <ConversasInternasTela key={`${aba}-${nonce}`} aba={aba} conversaInicial={conversaInterna} />)}
           {modulo !== 'painel' && modulo !== 'interna' && <GavetaChat nomeUsuario={usuario.nome} conversaGeral={[]} integrantes={integrantes} onAbrirIntegrante={abrirIntegrante} contexto={contexto} acima={modulo === 'crm' && aba === 'conversas'} />}
           {modulo !== 'inicio' && modulo !== 'painel' && modulo !== 'crm' && modulo !== 'timesheet' && modulo !== 'config' && modulo !== 'financeiro' && modulo !== 'arquivos' && modulo !== 'bpo' && modulo !== 'clientes' && modulo !== 'interna' && (
             <ModuloTela key={`${modulo}-${aba}`} titulo={rotuloModulo} aba={rotuloAba} cliente={cliente?.nome} chat={{ nomeUsuario: usuario.nome, conversaGeral: [], integrantes, onAbrirIntegrante: abrirIntegrante }} />

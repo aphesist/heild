@@ -1,5 +1,5 @@
 // Teste da onda 2 (WF-QA-C): Arquivos, Configurações e app do cliente com volume
-// (`?cenario=`), Configurações no celular (só leitura de verdade), CNPJ com letras e a prova de data.
+// (escritórios `esc-cenario:…`, os mesmos do `cen:<nome>` do QA), Configurações no celular (só leitura de verdade), CNPJ com letras e a prova de data.
 // Uso: app servido em http://localhost:6100/ e
 //      node scripts/s09d-volume-e-celular.cjs <pasta-das-capturas>
 const fs = require('fs')
@@ -11,7 +11,6 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
   const out = process.argv[2] || '.'
   fs.mkdirSync(out, { recursive: true })
   const base = process.env.URL_APP || 'http://localhost:6100/'
-  const volume = `${base}?cenario=i50.tl.ve`
   const b = await chromium.launch()
   const erros = []
   let falhas = 0
@@ -26,26 +25,46 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
     return p
   }
   const espera = (p, ms = 900) => p.waitForTimeout(ms)
+  // Entra num escritório de cenário. O banco dele não vai para o navegador: não cabe.
+  const noCenario = async (nome) => {
+    const p = await nova({ viewport: { width: 1440, height: 900 } })
+    await p.addInitScript(() => {
+      const guardar = Storage.prototype.setItem
+      Storage.prototype.setItem = function (k, v) {
+        if (!String(k).startsWith('heild:banco:esc-cenario:')) guardar.call(this, k, v)
+      }
+    })
+    await entrar(p, base, { escritorio: `esc-cenario:${nome}`, pessoa: /Fernanda ?Lima/ })
+    return p
+  }
   const sobra = (p) => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
   // Volume, no computador.
-  const p = await nova({ viewport: { width: 1440, height: 900 } })
-  await entrar(p, volume)
-  await p.goto(`${volume}#/arquivos/pastas`)
+  const p = await noCenario('i50.tl.ve')
+  await p.goto(`${base}#/arquivos/pastas`)
   await espera(p, 4500)
   await p.screenshot({ path: `${out}/s09d-pastas.png` })
   ok((await p.getByRole('button', { name: /^Ver todos \(/ }).count()) > 0, 'Arquivos com 50 itens: lista com teto e "Ver todos"')
   ok((await sobra(p)) <= 0, 'Arquivos com nomes enormes: sem rolagem lateral')
   for (const rota of ['config/conectores', 'config/armazenamento', 'config/integrantes', 'config/assinatura']) {
-    await p.goto(`${volume}#/${rota}`)
+    await p.goto(`${base}#/${rota}`)
     await espera(p, 2000)
     ok((await sobra(p)) <= 0, `${rota} com volume: sem rolagem lateral`)
   }
-  await entrarApp(p, volume)
-  await p.goto(`${volume}#/app/documentos`)
+  await entrarApp(p, base)
+  await p.goto(`${base}#/app/documentos`)
   await espera(p, 2000)
   await p.screenshot({ path: `${out}/s09d-app.png` })
   ok((await sobra(p)) <= 0, 'app do cliente com volume: sem rolagem lateral')
+
+  // Eixos próprios dos módulos: um provedor só e todos os conectores num estado.
+  const x = await noCenario('i3.arm-dropbox.con-captcha')
+  await x.goto(`${base}#/config/armazenamento`)
+  await espera(x, 2000)
+  ok((await x.getByText('Dropbox').count()) > 0 && (await x.getByText('OneDrive / SharePoint').count()) === 0, 'cenário arm-dropbox: só o Dropbox conectado')
+  await x.goto(`${base}#/config/conectores`)
+  await espera(x, 2000)
+  ok((await x.getByText(/captcha/i).count()) > 0, 'cenário con-captcha: os conectores pedem captcha')
 
   // Clientes-piloto: a lista de Integrantes, editada no próprio valor, é a mesma de CRM › Números.
   const d = await nova({ viewport: { width: 1440, height: 900 } })

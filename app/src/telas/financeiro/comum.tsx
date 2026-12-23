@@ -1,9 +1,10 @@
 import { ArrowsClockwiseIcon, BankIcon, DownloadSimpleIcon, GavelIcon, GearSixIcon, ListBulletsIcon, ReceiptIcon, ScalesIcon, TableIcon, UploadSimpleIcon } from '@phosphor-icons/react'
-import { useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Carregando } from '@/components/kit'
+import { Numero as NumeroBase } from '@/components/compostos/blocos'
 import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -17,12 +18,129 @@ import { Alcadas, ConectarConta, ConectarProvedor, ConfigNfse, ExportarFin, Impo
 import { INTEGRANTE_FIN, useFin, useRelogio, type Fin } from './dados'
 import { rotuloSituacao, type SituacaoTela } from './dominio'
 
-export { Caixa, Numero, Propriedade, TituloBloco } from '@/components/compostos/blocos'
+export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 
 /** Real sem centavos (totais) ou com centavos (faturas). */
-export const brl = (v: number, centavos = false) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: centavos ? 2 : 0, maximumFractionDigits: centavos ? 2 : 0 }).replace('-', '−')
+const formatoReal = [0, 2].map((casas) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas }))
+export const brl = (v: number, centavos = false) => formatoReal[centavos ? 1 : 0].format(v).replace('-', '−')
+/** Margem em %, com o limite que ainda diz alguma coisa: "−3.703.629.900%" não cabe nem informa. */
+export const pct = (v: number) => (Math.abs(v) > 999 ? `${v < 0 ? 'abaixo de −' : 'acima de '}999%` : `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }).replace('-', '−')}%`)
+/** Com sinal, para ajustes: +1.200 ou −1.200. */
+export const comSinal = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toLocaleString('pt-BR')}`
 /** Milhares compactos para eixos: R$ 198 mil. */
 export const mil = (v: number) => `R$ ${Math.round(v / 1000).toLocaleString('pt-BR')} mil`
+
+/** "1 fatura", "3 faturas": a contagem no texto concorda com o número. */
+export const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`
+
+/** As linhas da lista: os filhos do primeiro elemento (`ul`, `ol` ou a pilha de cartões). */
+const linhasDe = (el: HTMLElement) => [...(el.firstElementChild?.children ?? [])] as HTMLElement[]
+
+/** As linhas de texto que se veem dentro de um item (o texto só para leitor de tela não conta). */
+function textosDe(item: HTMLElement) {
+  const caixas: DOMRect[] = []
+  const nos = document.createTreeWalker(item, NodeFilter.SHOW_TEXT)
+  const faixa = document.createRange()
+  while (nos.nextNode()) {
+    if (!nos.currentNode.textContent?.trim()) continue
+    faixa.selectNodeContents(nos.currentNode)
+    for (const r of faixa.getClientRects()) if (r.width > 2 && r.height > 6) caixas.push(r)
+  }
+  return caixas
+}
+
+/**
+ * Lista que pode crescer muito: até o teto, a altura do que carrega; além dele,
+ * rola dentro do card, com o esmaecido (nunca empurra a página nem corta seco).
+ * O teto recua até o último texto que cabe: ele aparece sumindo no esmaecido e
+ * mostra que há mais, mesmo quando o teto cairia no fim exato de uma linha. O
+ * rodapé diz até qual item a pessoa vê e quantos são ("8 de 200").
+ * O recuo de 8px deixa o realce das linhas (`-mx-2`) aparecer inteiro; `rente`
+ * é para a lista que já vai de borda a borda do card.
+ */
+export function ListaRolavel({ children, principal, rente, className }: { children: ReactNode; /** A lista da tela (teto maior). */ principal?: boolean; rente?: boolean; className?: string }) {
+  const area = useRef<HTMLElement | null>(null)
+  const [conta, setConta] = useState<{ ate: number; total: number } | null>(null)
+  const contar = useCallback(() => {
+    const el = area.current
+    if (!el) return
+    const linhas = linhasDe(el)
+    const rola = el.scrollHeight > el.clientHeight + 1 && linhas.length > 1
+    const fim = el.getBoundingClientRect().bottom - 4
+    const ate = rola ? linhas.filter((l) => l.getBoundingClientRect().top < fim).length : 0
+    setConta((c) => (!rola ? null : c?.ate === ate && c.total === linhas.length ? c : { ate, total: linhas.length }))
+  }, [])
+  const ajustar = useCallback(() => {
+    const el = area.current
+    if (!el) return
+    const rolado = el.scrollTop
+    el.style.maxHeight = ''
+    const teto = parseFloat(getComputedStyle(el).maxHeight)
+    if (el.scrollHeight > teto + 1) {
+      const topo = el.getBoundingClientRect().top - el.scrollTop
+      // Com menos de 60px escondidos o esmaecido encolhe e cai no respiro: o corte fica antes disso.
+      const limite = Math.min(teto, el.scrollHeight - 60)
+      const linhas = linhasDe(el)
+      let altura = 0
+      for (let i = linhas.length - 1; i >= 0 && !altura; i--) {
+        if (linhas[i].getBoundingClientRect().top - topo > limite) continue
+        for (const r of textosDe(linhas[i])) {
+          const y = r.top + r.height * 0.9 - topo
+          if (y <= limite && y > altura) altura = y
+        }
+      }
+      if (altura) el.style.maxHeight = `${altura}px`
+    }
+    if (el.scrollTop !== rolado) el.scrollTop = rolado
+    contar()
+  }, [contar])
+  useLayoutEffect(() => {
+    ajustar()
+    const lista = area.current?.firstElementChild
+    if (!lista || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(ajustar)
+    ro.observe(lista)
+    window.addEventListener('resize', ajustar)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', ajustar)
+    }
+  }, [ajustar, children])
+  return (
+    <>
+      {/* No toque, a área de 44px do último botão passa do fim da lista: sem a folga de 14px ela rolaria à toa, com o esmaecido aceso. */}
+      <AreaRolagem ref={area} onScroll={contar} className={cn(!rente && '-mx-2 px-2', 'pointer-coarse:-mb-3.5 pointer-coarse:pb-3.5', principal ? 'max-h-[72vh] sm:max-h-[60vh] pointer-coarse:max-h-[calc(72vh+0.875rem)] sm:pointer-coarse:max-h-[calc(60vh+0.875rem)]' : 'max-h-96 pointer-coarse:max-h-[calc(24rem+0.875rem)]', className)}>
+        {children}
+      </AreaRolagem>
+      {conta && (
+        <p data-conta-lista="" className={cn('text-muted-foreground pt-1 text-xs tabular-nums pointer-coarse:pt-4.5', rente && 'px-4 pb-3 sm:px-5')}>
+          {conta.ate.toLocaleString('pt-BR')} de {conta.total.toLocaleString('pt-BR')}
+        </p>
+      )}
+    </>
+  )
+}
+
+/**
+ * O que falta para o botão da gaveta acender: fica no fim do formulário, logo
+ * acima do botão. Em formulário longo o fim fica abaixo da dobra: aí o campo
+ * obrigatório também diz que é obrigatório. É ajuda, não acusação (o formulário recém-aberto não mostra erro).
+ * Passe só o que falta: `!nome && 'o nome'`.
+ */
+export function Falta({ itens }: { itens: (string | false | null | undefined)[] }) {
+  const falta = itens.filter((x): x is string => !!x)
+  return (
+    <p role="status" className="text-muted-foreground text-xs empty:hidden">
+      {falta.length > 0 && `Falta ${new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(falta)}.`}
+    </p>
+  )
+}
+
+/** O número grande do topo. Valor na casa dos milhões ou bilhões diminui o corpo em vez de quebrar no meio. */
+export function Numero({ valor, ...resto }: ComponentProps<typeof NumeroBase>) {
+  const n = typeof valor === 'string' ? valor.length : 0
+  return <NumeroBase valor={n > 12 ? <span className={cn('whitespace-nowrap', n > 14 ? 'text-lg xl:text-xl' : 'text-xl xl:text-2xl')}>{valor}</span> : valor} {...resto} />
+}
 
 /** Moldura das abas: rolagem, largura e o estado "carregando" enquanto o banco do Financeiro chega. */
 export function PaginaFin({ fin, children }: { fin: Fin; children: ReactNode }) {
@@ -149,10 +267,12 @@ export function CartoesDaAba({ fin, aba, todas }: { fin: Fin; aba?: string; toda
   useRelogio(2500)
   const efeitos = useEfeitosCartao()
   const lista = fin.pendentes.filter((c) => todas || c.extras?.aba === aba)
+  const [todos, setTodos] = useState(false)
   if (!lista.length) return null
+  const TETO = 4
   return (
-    <section aria-label="Cartões do integrante Financeiro" className="grid gap-3 md:grid-cols-2">
-      {lista.map((c) => (
+    <section aria-label="Cartões do integrante Financeiro" className={cn('grid items-start gap-3', lista.length > 1 && 'md:grid-cols-2')}>
+      {(todos ? lista : lista.slice(0, TETO)).map((c) => (
         <div key={c.id} className="flex flex-col gap-1">
           <CartaoAprovacao
             cartao={{ tipo: 'aprovacao', id: c.id, resumo: c.resumo_humano, argumentos: (c.extras?.argumentos_tela as { rotulo: string; valor: string }[]) ?? [], expiraEm: c.expira_em ? `expira em ${Math.max(1, Math.round((Date.parse(c.expira_em) - Date.parse('2026-11-18T12:00:00Z')) / 864e5))} dias` : undefined }}
@@ -161,6 +281,11 @@ export function CartoesDaAba({ fin, aba, todas }: { fin: Fin; aba?: string; toda
           <span className="text-muted-foreground px-2 text-xs">quem decide: {c.extras?.alcada === 'administrador' ? 'Administrador' : 'Gestor do Financeiro (na alçada) ou Administrador'}</span>
         </div>
       ))}
+      {lista.length > TETO && (
+        <Button variant="ghost" size="sm" className="w-fit rounded-full md:col-span-full" onClick={() => setTodos(!todos)}>
+          {todos ? 'Mostrar menos' : `Ver todos (${lista.length})`}
+        </Button>
+      )}
     </section>
   )
 }
@@ -213,7 +338,7 @@ export function BarrasReais({ dados }: { dados: { nome: string; h: number }[] })
     <ul className="flex flex-col gap-2">
       {dados.map((d) => (
         <li key={d.nome} className="grid grid-cols-[minmax(0,8rem)_1fr_minmax(7.5rem,max-content)] items-center gap-3 text-sm">
-          <span className="truncate">{d.nome}</span>
+          <span className="truncate" title={d.nome}>{d.nome}</span>
           <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: 'color-mix(in oklab, var(--foreground) 55%, transparent)' }} title={`${d.nome}: ${brl(d.h)}`} />
           <span className="text-right tabular-nums">
             {brl(d.h)} <span className="text-muted-foreground text-xs">{Math.round((d.h / total) * 100)}%</span>

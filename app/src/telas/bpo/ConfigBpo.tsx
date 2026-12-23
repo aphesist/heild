@@ -1,7 +1,7 @@
 import { ArrowCounterClockwiseIcon, BankIcon, LockSimpleIcon, PaperPlaneTiltIcon, PlugsConnectedIcon, ShieldCheckIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useSessao } from '@/ambiente/sessao'
-import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
+import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas, Deslizante } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
@@ -15,8 +15,8 @@ import { useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import { pesosPadrao } from '@/nucleo/semente/s08'
 import { SeloTitular } from '../financeiro/pecas'
-import { brl, CabecalhoBpo, Caixa, PaginaBpo, Propriedade, SeloAudit, SeloErp, TituloBloco, type PropsBpo } from './comum'
-import { criteriosAudit, dataCurta, dataHora, quando, rotuloModoPagamento, useBpo, type EmpresaVista } from './dados'
+import { brl, CabecalhoBpo, Caixa, PaginaBpo, Propriedade, SeloAudit, SeloErp, TituloBloco, type PropsBpo, ListaRolavel } from './comum'
+import { criteriosAudit, dataCurta, dataHora, quando, rotuloModoPagamento, useBpo, useConfigBpo, type EmpresaVista } from './dados'
 import { passosEscalonamento } from './AprovacoesBpo'
 import { BlocoErp, ConectarGaveta } from './FichaEmpresa'
 import { integrantesBpo, limitesDa, parametrosS08c, regrasSlaDe, salvarParametrosS08c, slaPadrao, type RegrasSla } from './regras-s08c'
@@ -51,22 +51,24 @@ export function ConfigBpoTela({ empresa, onEscolher }: PropsBpo) {
           {empresas.length === 0 ? (
             <EstadoVazio compacto icone={PlugsConnectedIcon} titulo="Nenhuma empresa no BPO" descricao="Ponha uma empresa no BPO pela Carteira: a configuração dela aparece aqui." />
           ) : (
-            <ul className="divide-border/70 flex flex-col divide-y" aria-label="Empresas para configurar">
-              {empresas.map((e) => (
-                <li key={e.clienteId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
-                  <SeloAudit e={e} compacto />
-                  <button type="button" onClick={() => onEscolher(e.clienteId, 'configuracao')} className="min-w-0 flex-1 basis-48 cursor-pointer truncate text-left hover:underline">
-                    {e.nome}
-                    <span className="text-muted-foreground block truncate text-xs">
-                      {e.perfil.modo_pagamento}
-                      {e.perfil.modo_pagamento === 'M2' && e.perfil.teto_m2 ? ` até ${brl(e.perfil.teto_m2)}` : ''} · faixas {brl(e.faixa1)} e {brl(e.faixa2)} · {e.alcada ? `aceitas por ${e.alcada.aceito_por}` : 'sem alçada aceita'}
-                    </span>
-                  </button>
-                  {e.proposta && <Badge variant="destaque">proposta aguardando o sócio</Badge>}
-                  <SeloErp e={e} />
-                </li>
-              ))}
-            </ul>
+            <ListaRolavel principal>
+              <ul className="divide-border/70 flex flex-col divide-y" aria-label="Empresas para configurar">
+                {empresas.map((e) => (
+                  <li key={e.clienteId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
+                    <SeloAudit e={e} compacto />
+                    <button type="button" onClick={() => onEscolher(e.clienteId, 'configuracao')} className="min-w-0 flex-1 basis-48 cursor-pointer truncate text-left hover:underline" title={e.nome}>
+                      {e.nome}
+                      <span className="text-muted-foreground block truncate text-xs">
+                        {e.perfil.modo_pagamento}
+                        {e.perfil.modo_pagamento === 'M2' && e.perfil.teto_m2 ? ` até ${brl(e.perfil.teto_m2)}` : ''} · faixas {brl(e.faixa1)} e {brl(e.faixa2)} · {e.alcada ? `aceitas por ${e.alcada.aceito_por}` : 'sem alçada aceita'}
+                      </span>
+                    </button>
+                    {e.proposta && <Badge variant="destaque">proposta aguardando o sócio</Badge>}
+                    <SeloErp e={e} />
+                  </li>
+                ))}
+              </ul>
+            </ListaRolavel>
           )}
         </Caixa>
         <ParametrosEscritorio />
@@ -109,231 +111,239 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
       <CabecalhoBpo titulo="Configuração" sub={`${e.nome} · vale só para esta empresa`}>
         <SeloTitular titular={{ tipo: 'empresa', clienteId: e.clienteId, nome: e.nome }} />
       </CabecalhoBpo>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Caixa>
-          <TituloBloco
-            descricao="A plataforma lê e escreve no ERP que a empresa já usa; o que não tem API entra por arquivo. A credencial fica no cofre do escritório, com o escopo mínimo."
-            acao={
-              edita && (
-                <SePode ferramenta="erp.conectar" alvo={{ cliente_id: e.clienteId }}>
-                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => setGaveta('erp')}>
-                    <PlugsConnectedIcon /> Trocar
-                  </Button>
-                </SePode>
-              )
-            }
-          >
-            ERP e modo
-          </TituloBloco>
-          <BlocoErp e={e} />
-        </Caixa>
-        <Caixa>
-          <TituloBloco
-            descricao="Só leitura (Open Finance ou API do banco); consentimento que vence em 30 dias vira tarefa. Senha de internet banking nunca é guardada."
-            acao={
-              <SePode ferramenta="banco.conectar" alvo={{ cliente_id: e.clienteId }}>
-                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setGaveta('banco')}>
-                  <BankIcon /> Conectar banco
-                </Button>
-              </SePode>
-            }
-          >
-            Bancos por Open Finance
-          </TituloBloco>
-          <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contas bancárias">
-            {e.bancos.length === 0 && <li className="text-muted-foreground py-2 text-sm">Nenhum banco conectado.</li>}
-            {e.bancos.map((b) => {
-              const vencendo = b.consentimento_ate && Number(b.consentimento_ate.slice(0, 10).replace(/-/g, '')) <= 20261218
-              return (
-                <li key={b.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                  <PlugsConnectedIcon className="text-muted-foreground size-4" />
-                  <span className="min-w-0 flex-1 basis-48">
-                    <span className="block truncate">{b.nome}</span>
-                    <span className="text-muted-foreground block text-xs">
-                      {b.via === 'open_finance' ? 'Open Finance' : b.via === 'api_banco' ? 'API do banco' : 'lançado no ERP'} · saldo lido {dataHora(b.saldo_em)}
-                      {b.consentimento_ate && ` · consentimento até ${dataCurta(b.consentimento_ate)}/${b.consentimento_ate.slice(0, 4)}`}
-                    </span>
-                  </span>
-                  {vencendo && (
-                    <SePode ferramenta="banco.conectar" alvo={{ cliente_id: e.clienteId }}>
-                      <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.bancos.atualizar(b.id, { consentimento_ate: '2027-11-18' }, { texto: `Pediu ao cliente a renovação do consentimento do ${b.nome}; renovado no app` }), { sucesso: 'Consentimento renovado pelo cliente no app (demonstração)' })}>
-                        Renovar consentimento
+      <DuasPilhas
+        esquerda={
+          <>
+            <Caixa>
+              <TituloBloco
+                descricao="A plataforma lê e escreve no ERP que a empresa já usa; o que não tem API entra por arquivo. A credencial fica no cofre do escritório, com o escopo mínimo."
+                acao={
+                  edita && (
+                    <SePode ferramenta="erp.conectar" alvo={{ cliente_id: e.clienteId }}>
+                      <Button size="sm" variant="outline" className="rounded-full" onClick={() => setGaveta('erp')}>
+                        <PlugsConnectedIcon /> Trocar
                       </Button>
                     </SePode>
-                  )}
-                  {admin && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="rounded-full"
-                      onClick={async () => {
-                        const m = await confirmar({ titulo: `Revogar o acesso ao ${b.nome}?`, descricao: 'A plataforma deixa de ler o extrato e o saldo desta conta. Fica no histórico; para voltar, o cliente dá um consentimento novo.', acao: 'Revogar', perigo: true, exigirMotivo: true })
-                        if (typeof m === 'string') executar(() => repos.bpo.bancos.arquivar(b.id, { motivo: m, texto: `Revogou o acesso ao ${b.nome}: ${m}` }), { sucesso: `Acesso ao ${b.nome} revogado` })
-                      }}
+                  )
+                }
+              >
+                ERP e modo
+              </TituloBloco>
+              <BlocoErp e={e} />
+            </Caixa>
+            <Caixa>
+              <TituloBloco descricao="Em todos os modos o cliente aprova antes; a diferença é quem aperta o botão no banco. Trocar vai ao aceite do sócio.">Modo de pagamento</TituloBloco>
+              <div role="radiogroup" aria-label="Modo de pagamento" className="flex flex-col gap-1.5">
+                {(['M1', 'M2', 'M3'] as const).map((m) => {
+                  const atual = e.perfil.modo_pagamento === m
+                  const proposto = e.proposta?.extras?.modo_pagamento === m
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      role="radio"
+                      aria-checked={atual}
+                      disabled={!podeAlcada || m === 'M3' || atual}
+                      onClick={() => (m === 'M2' ? setModo({ m, teto: String(e.perfil.teto_m2 ?? 10_000) }) : void proporModo(m))}
+                      className={cn('flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 text-left text-sm disabled:cursor-default', m === 'M3' && 'text-muted-foreground grayscale', atual ? 'bg-raised shadow-contorno' : 'hover:bg-sunken/60')}
                     >
-                      Revogar
+                      <span className={cn('mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border', atual && 'border-foreground')}>{atual && <span className="bg-foreground size-2 rounded-full" />}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          {rotuloModoPagamento[m]}
+                          {m === 'M2' && atual && e.perfil.teto_m2 ? ` · teto ${brl(e.perfil.teto_m2)}` : ''}
+                          {m === 'M3' && (
+                            <Badge variant="outline">
+                              <LockSimpleIcon /> fora da v1
+                            </Badge>
+                          )}
+                        </span>
+                        <span className="text-muted-foreground block text-xs">{explicaModo[m]}</span>
+                        {proposto && <Badge variant="destaque" className="mt-1">proposto, aguardando o aceite do sócio</Badge>}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              {!podeAlcada && <p className="text-muted-foreground text-xs">Só o Gestor do BPO ou o Administrador propõe outro modo.</p>}
+            </Caixa>
+            <Caixa>
+              <TituloBloco descricao="O relógio pausa quando a bola está com o cliente (cartão sem resposta, documento faltando) e volta na resposta.">SLA da empresa</TituloBloco>
+              <dl className="divide-border/70 divide-y">
+                <Propriedade rotulo="Meta do mês">
+                  <ValorEditavel rotulo="Meta de SLA do mês" valor={e.perfil.sla.meta} config={{ tipo: 'numero', min: 1, max: 100, unidade: '%' }} formatar={(n) => `${n}%`} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ meta: n }, `meta ${n}% no prazo`)} /> no prazo · agora {e.perfil.sla.mes}%
+                </Propriedade>
+                <Propriedade rotulo="Captura">
+                  conta capturada em até <ValorEditavel rotulo="Conta capturada em até" valor={sla.captura_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ captura_h: n }, `conta capturada em até ${n} h`)} />
+                </Propriedade>
+                <Propriedade rotulo="Lote">
+                  enviado até <ValorEditavel rotulo="Lote enviado antes do vencimento" valor={sla.lote_antes_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ lote_antes_h: n }, `lote enviado até ${n} h antes do vencimento`)} /> antes do vencimento
+                </Propriedade>
+                <Propriedade rotulo="Conciliação">
+                  até o dia <ValorEditavel rotulo="Conciliação até o dia útil" valor={sla.conciliacao_dia} config={{ tipo: 'numero', min: 1 }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ conciliacao_dia: n }, `conciliação até o dia ${n} útil`)} /> útil do mês seguinte
+                </Propriedade>
+                <Propriedade rotulo="Relatório">
+                  até o dia <ValorEditavel rotulo="Relatório até o dia" valor={sla.relatorio_dia} config={{ tipo: 'numero', min: 1 }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ relatorio_dia: n }, `relatório até o dia ${n}`)} /> do mês seguinte
+                </Propriedade>
+              </dl>
+            </Caixa>
+          </>
+        }
+        direita={
+          <>
+            <Caixa>
+              <TituloBloco
+                descricao="Só leitura (Open Finance ou API do banco); consentimento que vence em 30 dias vira tarefa. Senha de internet banking nunca é guardada."
+                acao={
+                  <SePode ferramenta="banco.conectar" alvo={{ cliente_id: e.clienteId }}>
+                    <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setGaveta('banco')}>
+                      <BankIcon /> Conectar banco
                     </Button>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </Caixa>
-        <Caixa>
-          <TituloBloco descricao="Em todos os modos o cliente aprova antes; a diferença é quem aperta o botão no banco. Trocar vai ao aceite do sócio.">Modo de pagamento</TituloBloco>
-          <div role="radiogroup" aria-label="Modo de pagamento" className="flex flex-col gap-1.5">
-            {(['M1', 'M2', 'M3'] as const).map((m) => {
-              const atual = e.perfil.modo_pagamento === m
-              const proposto = e.proposta?.extras?.modo_pagamento === m
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={atual}
-                  disabled={!podeAlcada || m === 'M3' || atual}
-                  onClick={() => (m === 'M2' ? setModo({ m, teto: String(e.perfil.teto_m2 ?? 10_000) }) : void proporModo(m))}
-                  className={cn('flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 text-left text-sm disabled:cursor-default', m === 'M3' && 'text-muted-foreground grayscale', atual ? 'bg-raised shadow-contorno' : 'hover:bg-sunken/60')}
-                >
-                  <span className={cn('mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border', atual && 'border-foreground')}>{atual && <span className="bg-foreground size-2 rounded-full" />}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      {rotuloModoPagamento[m]}
-                      {m === 'M2' && atual && e.perfil.teto_m2 ? ` · teto ${brl(e.perfil.teto_m2)}` : ''}
-                      {m === 'M3' && (
-                        <Badge variant="outline">
-                          <LockSimpleIcon /> fora da v1
-                        </Badge>
+                  </SePode>
+                }
+              >
+                Bancos por Open Finance
+              </TituloBloco>
+              <ul className="divide-border/70 flex flex-col divide-y" aria-label="Contas bancárias">
+                {e.bancos.length === 0 && <li className="text-muted-foreground py-2 text-sm">Nenhum banco conectado.</li>}
+                {e.bancos.map((b) => {
+                  const vencendo = b.consentimento_ate && Number(b.consentimento_ate.slice(0, 10).replace(/-/g, '')) <= 20261218
+                  return (
+                    <li key={b.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                      <PlugsConnectedIcon className="text-muted-foreground size-4" />
+                      <span className="min-w-0 flex-1 basis-48">
+                        <span className="block truncate">{b.nome}</span>
+                        <span className="text-muted-foreground block text-xs">
+                          {b.via === 'open_finance' ? 'Open Finance' : b.via === 'api_banco' ? 'API do banco' : 'lançado no ERP'} · saldo lido {dataHora(b.saldo_em)}
+                          {b.consentimento_ate && ` · consentimento até ${dataCurta(b.consentimento_ate)}/${b.consentimento_ate.slice(0, 4)}`}
+                        </span>
+                      </span>
+                      {vencendo && (
+                        <SePode ferramenta="banco.conectar" alvo={{ cliente_id: e.clienteId }}>
+                          <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.bancos.atualizar(b.id, { consentimento_ate: '2027-11-18' }, { texto: `Pediu ao cliente a renovação do consentimento do ${b.nome}; renovado no app` }), { sucesso: 'Consentimento renovado pelo cliente no app (demonstração)' })}>
+                            Renovar consentimento
+                          </Button>
+                        </SePode>
                       )}
+                      {admin && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="rounded-full"
+                          onClick={async () => {
+                            const m = await confirmar({ titulo: `Revogar o acesso ao ${b.nome}?`, descricao: 'A plataforma deixa de ler o extrato e o saldo desta conta. Fica no histórico; para voltar, o cliente dá um consentimento novo.', acao: 'Revogar', perigo: true, exigirMotivo: true })
+                            if (typeof m === 'string') executar(() => repos.bpo.bancos.arquivar(b.id, { motivo: m, texto: `Revogou o acesso ao ${b.nome}: ${m}` }), { sucesso: `Acesso ao ${b.nome} revogado` })
+                          }}
+                        >
+                          Revogar
+                        </Button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </Caixa>
+            <Caixa>
+              <TituloBloco
+                descricao={e.alcada ? `Aceitas por ${e.alcada.aceito_por} em ${dataCurta(e.alcada.aceito_em?.slice(0, 10))}${e.alcada.vigencia_ate ? ` · revisão até ${dataCurta(e.alcada.vigencia_ate)}/${e.alcada.vigencia_ate.slice(0, 4)}` : ''}` : 'Sem alçada aceita: valem as faixas de exemplo do plano até o aceite.'}
+                acao={
+                  podeAlcada && (
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => setGaveta('alcadas')}>
+                      <PaperPlaneTiltIcon /> Propor
+                    </Button>
+                  )
+                }
+              >
+                Alçadas e aprovadores
+              </TituloBloco>
+              <dl className="divide-border/70 divide-y">
+                <Propriedade rotulo="Faixa 1">{`até ${brl(e.faixa1)}: 1 aprovador; 1 conferência`}</Propriedade>
+                <Propriedade rotulo="Faixa 2">{`até ${brl(e.faixa2)}: 1 aprovador com alçada para o total; analista e gestor conferem`}</Propriedade>
+                <Propriedade rotulo="Acima">{`de ${brl(e.faixa2)}, ou com exceção: aprovação reforçada (2 pessoas)`}</Propriedade>
+                <Propriedade rotulo="Limites">{`${limites.dia ? `${brl(limites.dia)} por dia` : 'sem limite diário'} · ${limites.mes ? `${brl(limites.mes)} por mês` : 'sem limite mensal'}`}</Propriedade>
+                <Propriedade rotulo="Janela">{e.alcada?.janela ?? e.perfil.janela.dias}</Propriedade>
+              </dl>
+              <ul className="flex flex-col gap-1.5" aria-label="Aprovadores da ficha">
+                {(e.ficha?.contatos ?? []).length === 0 && <li className="text-muted-foreground text-sm">Nenhum contato na ficha: convide o sócio e o financeiro no app.</li>}
+                {(e.ficha?.contatos ?? []).map((c) => (
+                  <li key={c.nome} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
+                    <span className="min-w-0 flex-1 basis-40">
+                      {c.nome}
+                      <span className="text-muted-foreground block text-xs">
+                        {c.papel}
+                        {c.app ? ' · usa o app' : ' · sem o app'}
+                      </span>
                     </span>
-                    <span className="text-muted-foreground block text-xs">{explicaModo[m]}</span>
-                    {proposto && <Badge variant="destaque" className="mt-1">proposto, aguardando o aceite do sócio</Badge>}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-          {!podeAlcada && <p className="text-muted-foreground text-xs">Só o Gestor do BPO ou o Administrador propõe outro modo.</p>}
-        </Caixa>
-        <Caixa>
-          <TituloBloco
-            descricao={e.alcada ? `Aceitas por ${e.alcada.aceito_por} em ${dataCurta(e.alcada.aceito_em?.slice(0, 10))}${e.alcada.vigencia_ate ? ` · revisão até ${dataCurta(e.alcada.vigencia_ate)}/${e.alcada.vigencia_ate.slice(0, 4)}` : ''}` : 'Sem alçada aceita: valem as faixas de exemplo do plano até o aceite.'}
-            acao={
-              podeAlcada && (
-                <Button size="sm" variant="outline" className="rounded-full" onClick={() => setGaveta('alcadas')}>
-                  <PaperPlaneTiltIcon /> Propor
-                </Button>
-              )
-            }
-          >
-            Alçadas e aprovadores
-          </TituloBloco>
-          <dl className="divide-border/70 divide-y">
-            <Propriedade rotulo="Faixa 1">{`até ${brl(e.faixa1)}: 1 aprovador; 1 conferência`}</Propriedade>
-            <Propriedade rotulo="Faixa 2">{`até ${brl(e.faixa2)}: 1 aprovador com alçada para o total; analista e gestor conferem`}</Propriedade>
-            <Propriedade rotulo="Acima">{`de ${brl(e.faixa2)}, ou com exceção: aprovação reforçada (2 pessoas)`}</Propriedade>
-            <Propriedade rotulo="Limites">{`${limites.dia ? `${brl(limites.dia)} por dia` : 'sem limite diário'} · ${limites.mes ? `${brl(limites.mes)} por mês` : 'sem limite mensal'}`}</Propriedade>
-            <Propriedade rotulo="Janela">{e.alcada?.janela ?? e.perfil.janela.dias}</Propriedade>
-          </dl>
-          <ul className="flex flex-col gap-1.5" aria-label="Aprovadores da ficha">
-            {(e.ficha?.contatos ?? []).length === 0 && <li className="text-muted-foreground text-sm">Nenhum contato na ficha: convide o sócio e o financeiro no app.</li>}
-            {(e.ficha?.contatos ?? []).map((c) => (
-              <li key={c.nome} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
-                <span className="min-w-0 flex-1 basis-40">
-                  {c.nome}
-                  <span className="text-muted-foreground block text-xs">
-                    {c.papel}
-                    {c.app ? ' · usa o app' : ' · sem o app'}
-                  </span>
-                </span>
-                <span className="text-xs">{c.alcadaPagamento ? `aprova até ${brl(Math.min(c.alcadaPagamento, e.faixa2))}` : 'não aprova'}</span>
-                {(c.alcadaPagamento ?? 0) > e.faixa2 && <span className="text-muted-foreground text-xs">(a ficha diz {brl(c.alcadaPagamento ?? 0)}; vale a menor)</span>}
-                {c.reforcada && <Badge variant="outline">reforçada</Badge>}
-              </li>
-            ))}
-          </ul>
-          <p className="text-muted-foreground text-xs">A alçada da pessoa fica no contato da ficha e quem edita é o sócio aprovador. Toda mudança vai ao aceite no app. Quem altera as alçadas de uma empresa não confere nem aprova pagamento nela.</p>
-          {e.proposta && (
-            <div className="bg-sunken/60 flex flex-col gap-1 rounded-lg px-3 py-2.5 text-sm">
-              <span className="font-medium">Proposta aguardando o aceite do sócio no app</span>
-              <span className="text-muted-foreground text-xs">
-                faixa 1 até {brl(e.proposta.faixa1)} · faixa 2 até {brl(e.proposta.faixa2)} · {e.proposta.janela}
-                {e.proposta.extras?.modo_pagamento ? ` · modo ${String(e.proposta.extras.modo_pagamento)}` : ''}
-                {e.proposta.extras?.limite_dia ? ` · ${brl(Number(e.proposta.extras.limite_dia))} por dia` : ''} · proposta por {e.proposta.proposta_por_nome}
-              </span>
-              {podeAlcada && (
-                <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => executar(() => repos.bpo.alcadas.retirar(e.proposta!.id), { sucesso: 'Proposta de alçadas retirada' })}>
-                  Retirar a proposta
-                </Button>
-              )}
-            </div>
-          )}
-          {historico.length > 1 && (
-            <details className="text-xs">
-              <summary className="text-muted-foreground cursor-pointer select-none">Versões das alçadas ({historico.length})</summary>
-              <ol className="mt-2 flex flex-col gap-1 border-l pl-3" aria-label="Versões das alçadas">
-                {historico.map((a) => (
-                  <li key={a.id}>
-                    <span className="font-medium">{rotuloSituacaoAlcada[a.situacao]}</span> · faixas {brl(a.faixa1)} e {brl(a.faixa2)} · proposta por {a.proposta_por_nome} {dataHora(a.criado_em)}
-                    {a.aceito_por && ` · ${a.situacao === 'recusada' ? 'recusada' : 'aceita'} por ${a.aceito_por}`}
+                    <span className="text-xs">{c.alcadaPagamento ? `aprova até ${brl(Math.min(c.alcadaPagamento, e.faixa2))}` : 'não aprova'}</span>
+                    {(c.alcadaPagamento ?? 0) > e.faixa2 && <span className="text-muted-foreground text-xs">(a ficha diz {brl(c.alcadaPagamento ?? 0)}; vale a menor)</span>}
+                    {c.reforcada && <Badge variant="outline">reforçada</Badge>}
                   </li>
                 ))}
-              </ol>
-            </details>
-          )}
-        </Caixa>
-        <Caixa>
-          <TituloBloco descricao="Segregação de funções (10, 3.8): o sistema confere a etapa de cada pessoa e desliga o botão com o motivo.">Regras de conferência</TituloBloco>
-          <ul className="flex flex-col gap-1.5 text-sm">
-            <li className="flex gap-2">
-              <ShieldCheckIcon className="mt-0.5 size-4 shrink-0" /> Quem digitou não confere, também em operação pequena.
-            </li>
-            <li className="flex gap-2">
-              <ShieldCheckIcon className="mt-0.5 size-4 shrink-0" /> Até {brl(e.faixa1)}: uma conferência. Acima: analista e Gestor do BPO.
-            </li>
-            <li className="flex gap-2">
-              <ShieldCheckIcon className="mt-0.5 size-4 shrink-0" /> Fornecedor novo ou com dados alterados só entra em lote com os dados confirmados por segundo canal.
-            </li>
-            <li className="flex gap-2">
-              <ShieldCheckIcon className="mt-0.5 size-4 shrink-0" /> {e.perfil.analista_nome === e.perfil.responsavel_nome ? `BPO de uma pessoa (${e.perfil.analista_nome}): a conferência pode passar ao cliente, na aprovação ("Cliente confere").` : `Analista ${e.perfil.analista_nome}, responsável ${e.perfil.responsavel_nome}: a segunda conferência é do Gestor.`}
-            </li>
-          </ul>
-          <div>
-            <span className="text-muted-foreground text-xs">Sobem de faixa (regras fixas do sistema):</span>
-            <div className="mt-1 flex flex-wrap gap-1.5">
-              {sobemDeFaixa.map((s) => (
-                <Badge key={s} variant="secondary">
-                  {s}
-                </Badge>
-              ))}
-            </div>
-          </div>
-        </Caixa>
-        <Caixa>
-          <TituloBloco descricao="O relógio pausa quando a bola está com o cliente (cartão sem resposta, documento faltando) e volta na resposta.">SLA da empresa</TituloBloco>
-          <dl className="divide-border/70 divide-y">
-            <Propriedade rotulo="Meta do mês">
-              <ValorEditavel rotulo="Meta de SLA do mês" valor={e.perfil.sla.meta} config={{ tipo: 'numero', min: 1, max: 100, unidade: '%' }} formatar={(n) => `${n}%`} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ meta: n }, `meta ${n}% no prazo`)} /> no prazo · agora {e.perfil.sla.mes}%
-            </Propriedade>
-            <Propriedade rotulo="Captura">
-              conta capturada em até <ValorEditavel rotulo="Conta capturada em até" valor={sla.captura_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ captura_h: n }, `conta capturada em até ${n} h`)} />
-            </Propriedade>
-            <Propriedade rotulo="Lote">
-              enviado até <ValorEditavel rotulo="Lote enviado antes do vencimento" valor={sla.lote_antes_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ lote_antes_h: n }, `lote enviado até ${n} h antes do vencimento`)} /> antes do vencimento
-            </Propriedade>
-            <Propriedade rotulo="Conciliação">
-              até o dia <ValorEditavel rotulo="Conciliação até o dia útil" valor={sla.conciliacao_dia} config={{ tipo: 'numero', min: 1 }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ conciliacao_dia: n }, `conciliação até o dia ${n} útil`)} /> útil do mês seguinte
-            </Propriedade>
-            <Propriedade rotulo="Relatório">
-              até o dia <ValorEditavel rotulo="Relatório até o dia" valor={sla.relatorio_dia} config={{ tipo: 'numero', min: 1 }} desabilitado={!edita} className="tabular-nums" onMudar={(n) => gravarSla({ relatorio_dia: n }, `relatório até o dia ${n}`)} /> do mês seguinte
-            </Propriedade>
-          </dl>
-        </Caixa>
-        <Caixa className="lg:col-span-2">
-          <TituloBloco descricao="O que acontece com o lote sem resposta. Pagar nunca é automático: no fim da cadeia só há alerta. O sócio e o Gestor do BPO sempre recebem o alerta da véspera e o do vencido.">Janela e escalonamento do lote</TituloBloco>
-          <PassosEscalonamento e={e} edita={edita} />
-        </Caixa>
-      </div>
+              </ul>
+              <p className="text-muted-foreground text-xs">A alçada da pessoa fica no contato da ficha e quem edita é o sócio aprovador. Toda mudança vai ao aceite no app. Quem altera as alçadas de uma empresa não confere nem aprova pagamento nela.</p>
+              {e.proposta && (
+                <div className="bg-sunken/60 flex flex-col gap-1 rounded-lg px-3 py-2.5 text-sm">
+                  <span className="font-medium">Proposta aguardando o aceite do sócio no app</span>
+                  <span className="text-muted-foreground text-xs">
+                    faixa 1 até {brl(e.proposta.faixa1)} · faixa 2 até {brl(e.proposta.faixa2)} · {e.proposta.janela}
+                    {e.proposta.extras?.modo_pagamento ? ` · modo ${String(e.proposta.extras.modo_pagamento)}` : ''}
+                    {e.proposta.extras?.limite_dia ? ` · ${brl(Number(e.proposta.extras.limite_dia))} por dia` : ''} · proposta por {e.proposta.proposta_por_nome}
+                  </span>
+                  {podeAlcada && (
+                    <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => executar(() => repos.bpo.alcadas.retirar(e.proposta!.id), { sucesso: 'Proposta de alçadas retirada' })}>
+                      Retirar a proposta
+                    </Button>
+                  )}
+                </div>
+              )}
+              {historico.length > 1 && (
+                <details className="text-xs">
+                  <summary className="text-muted-foreground cursor-pointer select-none">Versões das alçadas ({historico.length})</summary>
+                  <ol className="mt-2 flex flex-col gap-1 border-l pl-3" aria-label="Versões das alçadas">
+                    {historico.map((a) => (
+                      <li key={a.id}>
+                        <span className="font-medium">{rotuloSituacaoAlcada[a.situacao]}</span> · faixas {brl(a.faixa1)} e {brl(a.faixa2)} · proposta por {a.proposta_por_nome} {dataHora(a.criado_em)}
+                        {a.aceito_por && ` · ${a.situacao === 'recusada' ? 'recusada' : 'aceita'} por ${a.aceito_por}`}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              )}
+            </Caixa>
+            <Caixa>
+              <TituloBloco descricao="Segregação de funções (10, 3.8): o sistema confere a etapa de cada pessoa e desliga o botão com o motivo.">Regras de conferência</TituloBloco>
+              <ul className="flex flex-col gap-1.5 text-sm">
+                <li className="flex gap-2">
+                  <ShieldCheckIcon className="mt-0.5 size-4 shrink-0" /> Quem digitou não confere, também em operação pequena.
+                </li>
+                <li className="flex gap-2">
+                  <ShieldCheckIcon className="mt-0.5 size-4 shrink-0" /> Até {brl(e.faixa1)}: uma conferência. Acima: analista e Gestor do BPO.
+                </li>
+                <li className="flex gap-2">
+                  <ShieldCheckIcon className="mt-0.5 size-4 shrink-0" /> Fornecedor novo ou com dados alterados só entra em lote com os dados confirmados por segundo canal.
+                </li>
+                <li className="flex gap-2">
+                  <ShieldCheckIcon className="mt-0.5 size-4 shrink-0" /> {e.perfil.analista_nome === e.perfil.responsavel_nome ? `BPO de uma pessoa (${e.perfil.analista_nome}): a conferência pode passar ao cliente, na aprovação ("Cliente confere").` : `Analista ${e.perfil.analista_nome}, responsável ${e.perfil.responsavel_nome}: a segunda conferência é do Gestor.`}
+                </li>
+              </ul>
+              <div>
+                <span className="text-muted-foreground text-xs">Sobem de faixa (regras fixas do sistema):</span>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {sobemDeFaixa.map((s) => (
+                    <Badge key={s} variant="secondary">
+                      {s}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            </Caixa>
+          </>
+        }
+      />
+      <Caixa>
+        <TituloBloco descricao="O que acontece com o lote sem resposta. Pagar nunca é automático: no fim da cadeia só há alerta. O sócio e o Gestor do BPO sempre recebem o alerta da véspera e o do vencido.">Janela e escalonamento do lote</TituloBloco>
+        <PassosEscalonamento e={e} edita={edita} />
+      </Caixa>
       <ParametrosEscritorio />
 
       {gaveta === 'erp' && <ConectarGaveta tipo="erp" perfil={e.perfil} nome={e.nome} onFechar={() => setGaveta(null)} />}
@@ -444,7 +454,7 @@ function PassosEscalonamento({ e, edita }: { e: EmpresaVista; edita: boolean }) 
     <ValorEditavel rotulo="Aprovador designado" valor={esc.aprovador} vazio="o aprovador da ficha" config={{ tipo: 'escolha', opcoes: contatos.map(pessoa), outra: false }} desabilitado={!edita} onMudar={(v) => gravar({ aprovador: v, substituto: esc.substituto === v ? null : esc.substituto }, `aprovador ${v}`)} />
   )
   return (
-    <ol className="grid gap-2 sm:grid-cols-5" aria-label="Passos do escalonamento">
+    <ol className="grid gap-2 xl:grid-cols-5" aria-label="Passos do escalonamento">
       <li className="bg-sunken/50 flex flex-col gap-1 rounded-lg p-3 text-sm">
         <span className="text-muted-foreground text-xs">
           1.{' '}
@@ -530,11 +540,16 @@ function ParametrosEscritorio() {
   return (
     <>
       <PesosAudit />
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <EquipeBpo />
-        <AprovacaoWhatsapp />
-      </div>
-      <IntegrantesPorFuncao />
+      <DuasPilhas
+        lateral
+        esquerda={<IntegrantesPorFuncao />}
+        direita={
+          <>
+            <EquipeBpo />
+            <AprovacaoWhatsapp />
+          </>
+        }
+      />
     </>
   )
 }
@@ -575,14 +590,10 @@ function PesosAudit() {
           <ValorEditavel rotulo="Limiar de agir hoje" valor={vermelho} config={{ tipo: 'numero', min: amarelo + 1, max: 60, unidade: 'pontos' }} desabilitado={!pode || !config} className="tabular-nums" onMudar={(n) => gravar({ limiar_vermelho: n }, 'Ajustou o limiar de agir hoje da auditoria')} />
         </span>
       </div>
-      <ul className="grid gap-x-6 gap-y-2 md:grid-cols-2" aria-label="Pesos da auditoria">
+      <ul className="grid items-end gap-x-8 gap-y-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Pesos da auditoria">
         {Object.entries(criteriosAudit).map(([k, c]) => (
-          <li key={k} className="flex items-center gap-3 text-sm">
-            <label htmlFor={`peso-${k}`} className="min-w-0 flex-1">
-              {c.rotulo}
-            </label>
-            <input id={`peso-${k}`} type="range" min={0} max={10} step={1} value={pesos[k] ?? 0} disabled={!pode} onChange={(ev) => salvar({ pesos: { ...pesos, [k]: Number(ev.target.value) } })} className="accent-foreground w-24 sm:w-28" />
-            <span className="min-w-6 shrink-0 whitespace-nowrap text-right tabular-nums">{pesos[k] ?? 0}</span>
+          <li key={k} className="min-w-0">
+            <Deslizante rotulo={c.rotulo} valor={pesos[k] ?? 0} min={0} max={10} desabilitado={!pode} onMudar={(n) => salvar({ pesos: { ...pesos, [k]: n } })} />
           </li>
         ))}
       </ul>
@@ -595,7 +606,7 @@ function PesosAudit() {
 /** Equipe do BPO (10, 3.8 e 3.9): quem gere e quem executa, e até quanto cada pessoa confere (`pode_conferir_ate`). */
 function EquipeBpo() {
   const { contas } = useSessao()
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const pode = usePode('bpo.audit_pesos')
   const params = parametrosS08c(config)
   const equipe = contas.filter((u) => u.situacao !== 'desativado' && (u.papel === 'administrador' || u.vinculos.some((v) => v.setor === 'bpo_financeiro')))
@@ -605,42 +616,44 @@ function EquipeBpo() {
       {equipe.length === 0 ? (
         <p className="text-muted-foreground text-sm">Ninguém no setor BPO financeiro. Vincule pessoas em Configurações › Usuários.</p>
       ) : (
-        <ul className="divide-border/70 flex flex-col divide-y" aria-label="Equipe do BPO">
-          {equipe.map((u) => {
-            const v = u.vinculos.find((x) => x.setor === 'bpo_financeiro')
-            const papel = u.papel === 'administrador' ? 'Administrador' : v?.modo === 'gestao' ? 'Gestor do BPO' : 'Membro'
-            const lim = params.conferir_ate[u.id]
-            return (
-              <li key={u.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                <span className="min-w-0 flex-1 basis-40">
-                  {u.nome}
-                  <span className="text-muted-foreground block text-xs">
-                    {papel} · {papel === 'Membro' ? 'digita e confere com outra pessoa' : 'confere, monta e manda o lote'}
+        <ListaRolavel>
+          <ul className="divide-border/70 flex flex-col divide-y" aria-label="Equipe do BPO">
+            {equipe.map((u) => {
+              const v = u.vinculos.find((x) => x.setor === 'bpo_financeiro')
+              const papel = u.papel === 'administrador' ? 'Administrador' : v?.modo === 'gestao' ? 'Gestor do BPO' : 'Membro'
+              const lim = params.conferir_ate[u.id]
+              return (
+                <li key={u.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                  <span className="min-w-0 flex-1 basis-40">
+                    {u.nome}
+                    <span className="text-muted-foreground block text-xs">
+                      {papel} · {papel === 'Membro' ? 'digita e confere com outra pessoa' : 'confere, monta e manda o lote'}
+                    </span>
                   </span>
-                </span>
-                <span className="text-muted-foreground text-xs">confere até</span>
-                {pode && config ? (
-                  <ValorEditavel
-                    rotulo={`Alçada de conferência de ${u.nome}`}
-                    valor={lim || ''}
-                    vazio="sem limite"
-                    config={{ tipo: 'dinheiro', min: 1, limpar: 'Sem limite' }}
-                    className="tabular-nums"
-                    onMudar={(t) => {
-                      const n = Number(t)
-                      const conferir_ate = { ...params.conferir_ate }
-                      if (t !== '' && n > 0) conferir_ate[u.id] = n
-                      else delete conferir_ate[u.id]
-                      return salvarParametrosS08c(config, { conferir_ate }, `Alçada de conferência de ${u.nome}: ${t !== '' ? brl(n) : 'sem limite próprio'}`)
-                    }}
-                  />
-                ) : (
-                  <span className="tabular-nums">{lim ? brl(lim) : 'sem limite'}</span>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+                  <span className="text-muted-foreground text-xs">confere até</span>
+                  {pode && config ? (
+                    <ValorEditavel
+                      rotulo={`Alçada de conferência de ${u.nome}`}
+                      valor={lim || ''}
+                      vazio="sem limite"
+                      config={{ tipo: 'dinheiro', min: 1, limpar: 'Sem limite' }}
+                      className="tabular-nums"
+                      onMudar={(t) => {
+                        const n = Number(t)
+                        const conferir_ate = { ...params.conferir_ate }
+                        if (t !== '' && n > 0) conferir_ate[u.id] = n
+                        else delete conferir_ate[u.id]
+                        return salvarParametrosS08c(config, { conferir_ate }, `Alçada de conferência de ${u.nome}: ${t !== '' ? brl(n) : 'sem limite próprio'}`)
+                      }}
+                    />
+                  ) : (
+                    <span className="tabular-nums">{lim ? brl(lim) : 'sem limite'}</span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </ListaRolavel>
       )}
     </Caixa>
   )
@@ -648,7 +661,7 @@ function EquipeBpo() {
 
 /** Aprovação pelo WhatsApp (04, ad. 19): só abaixo de um teto baixo, com código de uso único. */
 function AprovacaoWhatsapp() {
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const pode = usePode('bpo.audit_pesos')
   const teto = config?.teto_whatsapp ?? 3_000
   return (
@@ -670,7 +683,7 @@ function AprovacaoWhatsapp() {
 /** Integrantes do BPO por função (10, adendo de 8/11; 6.3; 01, 3.3): a lista "faz sozinho" vem cheia e o Administrador só tira. */
 function IntegrantesPorFuncao() {
   const { usuario } = useSessao()
-  const { config } = useBpo()
+  const config = useConfigBpo()
   const executar = useAcao()
   const aparencia = useAparencia()
   const admin = usuario.papel === 'administrador'
@@ -681,49 +694,51 @@ function IntegrantesPorFuncao() {
     const desligadas = { ...params.desligadas, [integrante]: ligar ? atuais.filter((x) => x !== acao) : [...atuais, acao] }
     executar(() => salvarParametrosS08c(config, { desligadas }, `${ligar ? 'Devolveu' : 'Tirou'} “${texto}” ${ligar ? 'à' : 'da'} lista do que o integrante faz sozinho`), { sucesso: ligar ? 'Volta a fazer sozinho' : 'Agora prepara e uma pessoa conclui' })
   }
+  const ficha = (ib: (typeof integrantesBpo)[number]) => {
+      const base = integrantesBase.find((i) => i.id === ib.id)
+      const t = base ? aparencia(base) : undefined
+      return (
+        <section key={ib.id} className="bg-sunken/40 flex flex-col gap-2 rounded-lg p-3" aria-label={`Integrante ${ib.nome}`}>
+          <header className="flex items-center gap-2">
+            {t && <Orb cor={t.cor} corOlhos={t.corOlhos} estado="disponivel" tamanho={28} cutucavel={false} />}
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">{t?.nome ?? ib.nome}</span>
+              <span className="text-muted-foreground block text-xs">{ib.funcao}</span>
+            </span>
+          </header>
+          <ul className="flex flex-col gap-1 text-sm">
+            {ib.acoes.map((a) => {
+              const desligada = params.desligadas[ib.id]?.includes(a.id)
+              return (
+                <li key={a.id} className="flex items-start gap-2">
+                  {a.classe === 'nunca' ? (
+                    <LockSimpleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-label="nunca" />
+                  ) : a.classe === 'S' ? (
+                    <input type="checkbox" className="accent-foreground mt-0.5 size-4 shrink-0" checked={!desligada} disabled={!admin || !config} aria-label={`${ib.nome} faz sozinho: ${a.texto}`} onChange={(ev) => alternar(ib.id, a.id, a.texto, ev.target.checked)} />
+                  ) : (
+                    <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center" aria-hidden>
+                      <span className="bg-muted-foreground/40 size-2 rounded-full" />
+                    </span>
+                  )}
+                  <span className={cn('min-w-0 flex-1', a.classe === 'nunca' && 'text-muted-foreground')}>
+                    {a.texto}
+                    <span className="text-muted-foreground block text-xs">
+                      {a.classe === 'nunca' ? 'nunca: só uma pessoa' : a.classe === 'P' ? 'prepara; uma pessoa conclui' : desligada ? 'tirado da lista: prepara e uma pessoa conclui' : 'faz sozinho'}
+                      {a.codigo && ` · ${a.codigo}`}
+                    </span>
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )
+  }
   return (
     <Caixa>
       <TituloBloco descricao="Cada integrante faz sozinho o que é reversível, prepara o resto num cartão e nunca faz o que é de pessoa. Pagar e transferir nunca são promovíveis.">Integrantes por função</TituloBloco>
-      <div className="grid gap-3 md:grid-cols-2">
-        {integrantesBpo.map((ib) => {
-          const base = integrantesBase.find((i) => i.id === ib.id)
-          const t = base ? aparencia(base) : undefined
-          return (
-            <section key={ib.id} className="bg-sunken/40 flex flex-col gap-2 rounded-lg p-3" aria-label={`Integrante ${ib.nome}`}>
-              <header className="flex items-center gap-2">
-                {t && <Orb cor={t.cor} corOlhos={t.corOlhos} estado="disponivel" tamanho={28} cutucavel={false} />}
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{t?.nome ?? ib.nome}</span>
-                  <span className="text-muted-foreground block text-xs">{ib.funcao}</span>
-                </span>
-              </header>
-              <ul className="flex flex-col gap-1 text-sm">
-                {ib.acoes.map((a) => {
-                  const desligada = params.desligadas[ib.id]?.includes(a.id)
-                  return (
-                    <li key={a.id} className="flex items-start gap-2">
-                      {a.classe === 'nunca' ? (
-                        <LockSimpleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-label="nunca" />
-                      ) : a.classe === 'S' ? (
-                        <input type="checkbox" className="accent-foreground mt-0.5 size-4 shrink-0" checked={!desligada} disabled={!admin || !config} aria-label={`${ib.nome} faz sozinho: ${a.texto}`} onChange={(ev) => alternar(ib.id, a.id, a.texto, ev.target.checked)} />
-                      ) : (
-                        <span className="bg-muted-foreground/40 mt-1.5 size-2 shrink-0 rounded-full" />
-                      )}
-                      <span className={cn('min-w-0 flex-1', a.classe === 'nunca' && 'text-muted-foreground')}>
-                        {a.texto}
-                        <span className="text-muted-foreground block text-xs">
-                          {a.classe === 'nunca' ? 'nunca: só uma pessoa' : a.classe === 'P' ? 'prepara; uma pessoa conclui' : desligada ? 'tirado da lista: prepara e uma pessoa conclui' : 'faz sozinho'}
-                          {a.codigo && ` · ${a.codigo}`}
-                        </span>
-                      </span>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          )
-        })}
-      </div>
+      {/* O integrante com mais funções numa pilha, os outros na vizinha: nenhum estica para acompanhar. */}
+      <DuasPilhas className="gap-3 lg:grid-cols-1 xl:grid-cols-2" esquerda={ficha(integrantesBpo[0])} direita={<>{integrantesBpo.slice(1).map(ficha)}</>} />
       {!admin && <p className="text-muted-foreground text-xs">Só o Administrador tira itens da lista do que os integrantes fazem sozinhos.</p>}
     </Caixa>
   )

@@ -2,7 +2,7 @@ import { ArrowRightIcon, ArrowsClockwiseIcon, BriefcaseIcon, CaretDownIcon, Chec
 import { useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { BotaoAcoes, EstadoVazio, Quadro, SePode, useAcao, usePode, type AcaoMenu } from '@/components/kit'
+import { BotaoAcoes, DuasPilhas, EstadoVazio, Quadro, SePode, useAcao, usePode, type AcaoMenu } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CampoEscolha, Segmentado } from '@/components/ui/formulario'
@@ -10,7 +10,7 @@ import { custoHora as custoEscritorio, custoHoraPacoteBpo } from '@/dados/timesh
 import { cn } from '@/lib/utils'
 import type { BpoPerfil } from '@/nucleo/modelo/entidades'
 import { FluxoMensal, SaldosContas, SeloTitular } from '../financeiro/pecas'
-import { BotaoErp, brl, CabecalhoBpo, Caixa, Numero, PaginaBpo, SeloAudit, SeloErp, TituloBloco, type PropsBpo } from './comum'
+import { BotaoErp, brl, CabecalhoBpo, Caixa, ListaRolavel, Numero, PaginaBpo, SeloAudit, SeloErp, TituloBloco, type PropsBpo } from './comum'
 import { agoraBpo, contaAberta, corAudit, dataHora, diasAte, hora, ordemCor, quando, rotuloCor, rotuloModoPagamento, rotuloSituacaoPerfil, useBpo, type CorAudit, type EmpresaVista } from './dados'
 import { BarraCaixa, FichaEmpresa, NovaEmpresaBpo, useEquipeBpo } from './FichaEmpresa'
 import { explicarAudit, usePedirS08a, useTrabalhandoS08a } from './integrantes-s08a'
@@ -217,7 +217,7 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
       </CabecalhoBpo>
 
       <Caixa>
-        <div className={cn('grid grid-cols-2 gap-4', veMargem && !empresa ? 'md:grid-cols-5' : 'md:grid-cols-4')}>
+        <div className={cn('grid grid-cols-2 gap-4', veMargem && !empresa ? 'sm:grid-cols-3 lg:grid-cols-5' : 'lg:grid-cols-4')}>
           <Numero valor={decisoes.length} rotulo="precisam de decisão" detalhe={`${decisoes.filter((d) => d.cor === 'vermelho').length} para hoje`} />
           <Numero valor={aguardando.length} rotulo="lotes com o cliente" detalhe={brl(aguardando.reduce((s, l) => s + l.total, 0))} />
           <Numero valor={`${sla}%`} rotulo="SLA do mês" detalhe={risco.length ? `${risco.length} na fila em risco` : 'no prazo combinado'} />
@@ -226,210 +226,230 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
         </div>
       </Caixa>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        {/* Duas pilhas (como a DuasPilhas): cada coluna tem a altura do que carrega, alinhadas pelo topo. */}
-        <div data-pilha className="flex min-w-0 flex-col gap-4">
-        <Caixa>
-          <TituloBloco descricao="Só o que pede uma pessoa; captura, conciliação e lembretes o integrante faz sozinho.">Precisa de decisão</TituloBloco>
-          {decisoes.length === 0 && (
-            <p className="text-muted-foreground flex items-center gap-2 py-2 text-sm">
-              <CheckCircleIcon className="text-success size-5" weight="fill" /> Nada pendente. As rotinas seguem.
-            </p>
-          )}
-          <ul className="flex flex-col gap-2" aria-label="Precisa de decisão">
-            {visiveis.map((d) => (
-              <li key={d.id} className="bg-sunken/50 flex items-center gap-3 rounded-lg p-3 text-sm">
-                <span className="size-2.5 shrink-0 rounded-full" style={{ background: corAudit[d.cor] }} aria-hidden />
-                <span className="min-w-0 flex-1">
-                  <span className="block">
-                    <span className="sr-only">{d.cor === 'vermelho' ? 'Agir hoje: ' : 'Atenção: '}</span>
-                    {d.texto}
-                  </span>
-                  <span className="text-muted-foreground block truncate text-xs">{d.detalhe}</span>
-                </span>
-                <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => onEscolher(d.empresa, d.aba)}>
-                  {d.rotulo} <ArrowRightIcon />
-                </Button>
-              </li>
-            ))}
-          </ul>
-          {visiveis.length < decisoes.length && (
-            <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setTodas(true)}>
-              Mostrar todas ({decisoes.length})
-            </Button>
-          )}
-          {todas && !empresa && decisoes.length > 6 && (
-            <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setTodas(false)}>
-              Mostrar só as seis primeiras
-            </Button>
-          )}
-        </Caixa>
-        </div>
-        <div data-pilha className="flex min-w-0 flex-col gap-4">
-          {empresa ? (
+      <DuasPilhas
+        lateral
+        className="xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"
+        esquerda={
+          <>
             <Caixa>
-              <TituloBloco descricao="Por que a empresa está nesta cor (critérios e pesos).">Auditoria contínua</TituloBloco>
-              <div className="flex flex-wrap items-center gap-2">
-                <SeloAudit e={empresa} onIr={(a) => onEscolher(empresa.clienteId, a)} />
-                {empresa.perfil.situacao === 'paralelo' && <Badge variant="destaque">em paralelo até {quando(empresa.perfil.paralelo_ate)}</Badge>}
-              </div>
-              <ul className="flex flex-col gap-1.5 text-sm">
-                {empresa.audit.motivos.length === 0 && <li className="text-muted-foreground">Nenhum critério pesou.</li>}
-                {empresa.audit.motivos.map((m, i) => (
-                  <li key={i} className="flex gap-2">
-                    <span className="bg-muted-foreground mt-2 size-1 shrink-0 rounded-full" />
-                    <span className="flex-1">{m.texto}</span>
-                    <span className="text-muted-foreground text-xs tabular-nums">peso {m.peso}</span>
-                  </li>
-                ))}
-              </ul>
-            </Caixa>
-          ) : (
-            <Caixa>
-              <TituloBloco descricao="Quem pede atenção primeiro; a empresa em dia fica recolhida.">Carteira por exceção</TituloBloco>
-              <ul className="divide-border/70 flex flex-col divide-y">
-                {[...lista]
-                  .filter((e) => verdes || e.audit.cor !== 'verde')
-                  .sort((a, b) => ordemCor.indexOf(a.audit.cor) - ordemCor.indexOf(b.audit.cor) || b.audit.pontos - a.audit.pontos)
-                  .map((e) => (
-                    <li key={e.clienteId} className="flex items-center gap-3 py-2 text-sm">
-                      <SeloAudit e={e} compacto onIr={(a) => onEscolher(e.clienteId, a)} />
-                      <button type="button" onClick={() => onEscolher(e.clienteId)} className="min-w-0 flex-1 cursor-pointer text-left">
-                        <span className="block truncate">{e.nome}</span>
-                        <span className="text-muted-foreground block truncate text-xs">{e.audit.motivos[0]?.texto ?? 'em dia'}</span>
-                      </button>
-                      <span className="text-muted-foreground hidden text-xs sm:inline">{e.erp.provedor}</span>
+              <TituloBloco descricao="Só o que pede uma pessoa; captura, conciliação e lembretes o integrante faz sozinho.">Precisa de decisão</TituloBloco>
+              {decisoes.length === 0 && (
+                <p className="text-muted-foreground flex items-center gap-2 py-2 text-sm">
+                  <CheckCircleIcon className="text-success size-5" weight="fill" /> Nada pendente. As rotinas seguem.
+                </p>
+              )}
+              <ListaRolavel principal>
+                <ul className="flex flex-col gap-2" aria-label="Precisa de decisão">
+                  {visiveis.map((d) => (
+                    <li key={d.id} className="bg-sunken/50 flex items-center gap-3 rounded-lg p-3 text-sm">
+                      <span className="size-2.5 shrink-0 rounded-full" style={{ background: corAudit[d.cor] }} aria-hidden />
+                      <span className="min-w-0 flex-1">
+                        <span className="block">
+                          <span className="sr-only">{d.cor === 'vermelho' ? 'Agir hoje: ' : 'Atenção: '}</span>
+                          {d.texto}
+                        </span>
+                        <span className="text-muted-foreground block truncate text-xs" title={d.detalhe}>{d.detalhe}</span>
+                      </span>
+                      <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => onEscolher(d.empresa, d.aba)}>
+                        {d.rotulo} <ArrowRightIcon />
+                      </Button>
                     </li>
                   ))}
-              </ul>
-              {lista.some((e) => e.audit.cor === 'verde') && (
-                <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setVerdes((v) => !v)}>
-                  <CaretDownIcon className={cn('transition-transform', verdes && 'rotate-180')} />
-                  {verdes ? 'Recolher as em dia' : `${lista.filter((e) => e.audit.cor === 'verde').length} empresa${lista.filter((e) => e.audit.cor === 'verde').length > 1 ? 's' : ''} em dia`}
+                </ul>
+              </ListaRolavel>
+              {visiveis.length < decisoes.length && (
+                <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setTodas(true)}>
+                  Mostrar todas ({decisoes.length})
+                </Button>
+              )}
+              {todas && !empresa && decisoes.length > 6 && (
+                <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setTodas(false)}>
+                  Mostrar só as seis primeiras
                 </Button>
               )}
             </Caixa>
-          )}
-          <Caixa>
-            <TituloBloco descricao="O que mudou hoje e pede um olhar.">Exceções do dia</TituloBloco>
-            {excecoes.length === 0 ? (
-              <p className="text-muted-foreground text-sm">Nenhuma exceção hoje.</p>
-            ) : (
-              <ul className="flex flex-col gap-1.5 text-sm" aria-label="Exceções do dia">
-                {excecoes.map(({ e, m }, i) => (
-                  <li key={i} className="flex items-start gap-2">
-                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full" style={{ background: corAudit[e.audit.cor] }} aria-hidden />
-                    <button type="button" className="min-w-0 flex-1 cursor-pointer text-left hover:underline" onClick={() => onEscolher(e.clienteId, m.aba)}>
-                      {m.texto}
-                      {!empresa && <span className="text-muted-foreground"> · {e.nome}</span>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Caixa>
-        </div>
-      </div>
-
-      {!empresa && (
-        <div className={cn('grid gap-4', gestor ? 'lg:grid-cols-3' : 'lg:grid-cols-2')}>
-          <Caixa>
-            <TituloBloco descricao="Bola conosco e prazo hoje ou amanhã (o SLA conta).">Fila em risco</TituloBloco>
-            {risco.length === 0 ? (
-              <p className="text-muted-foreground text-sm">Nada perto de estourar.</p>
-            ) : (
-              <ul className="flex flex-col gap-1.5 text-sm" aria-label="Fila em risco">
-                {risco.slice(0, 5).map(({ e, f }) => (
-                  <li key={f.id} className="flex items-start gap-2">
-                    <span className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', diasAte(f.prazo) < 0 ? 'bg-destructive' : 'bg-warning')} aria-hidden />
-                    <button type="button" className="min-w-0 flex-1 cursor-pointer text-left hover:underline" onClick={() => onEscolher(e.clienteId, 'fila')}>
-                      {f.texto}
-                      <span className="text-muted-foreground block text-xs">
-                        {e.nome} · {diasAte(f.prazo) < 0 ? `venceu ${quando(f.prazo)}` : `prazo ${quando(f.prazo)}`} · {f.responsavel_nome ?? 'sem responsável'}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Caixa>
-          <Caixa>
-            <TituloBloco descricao="Saldo lido dos bancos contra o mínimo combinado.">Caixa das empresas</TituloBloco>
-            <ul className="flex flex-col gap-2.5 text-sm" aria-label="Caixa das empresas">
-              {[...lista]
-                .filter((e) => e.bancos.length)
-                .sort((a, b) => a.caixa / Math.max(a.perfil.caixa_minimo, 1) - b.caixa / Math.max(b.perfil.caixa_minimo, 1))
-                .map((e) => (
-                  <li key={e.clienteId}>
-                    <button type="button" className="flex w-full cursor-pointer flex-col gap-1 text-left" onClick={() => onEscolher(e.clienteId, 'visao')}>
-                      <span className="flex items-baseline gap-2">
-                        <span className="min-w-0 flex-1 truncate">{e.nome}</span>
-                        <span className={cn('text-xs tabular-nums', e.caixa < e.perfil.caixa_minimo ? 'text-destructive-text' : 'text-muted-foreground')}>
-                          {brl(e.caixa)} <span className="text-muted-foreground">/ {brl(e.perfil.caixa_minimo)}</span>
-                        </span>
-                      </span>
-                      <BarraCaixa caixa={e.caixa} minimo={e.perfil.caixa_minimo} compacta />
-                    </button>
-                  </li>
-                ))}
-            </ul>
-          </Caixa>
-          {gestor && (
-            <Caixa>
-              <TituloBloco descricao="Quem está acumulando vermelho; clique para ver a carteira da pessoa.">Por analista</TituloBloco>
-              <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label="Carteira por analista">
-                {porAnalista.map((a) => (
-                  <li key={a.nome}>
-                    <button
-                      type="button"
-                      className="hover:bg-raised/50 flex w-full cursor-pointer items-center gap-3 rounded-md px-1 py-2 text-left"
-                      onClick={() => {
-                        setFiltroCarteira({ ...filtrosPadrao, analista: a.nome })
-                        onEscolher(null, 'carteira')
-                      }}
-                      aria-label={`Ver a carteira de ${a.nome}`}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate">{a.nome}</span>
-                        <span className="text-muted-foreground block text-xs">{a.conferir ? `${a.conferir} conta${a.conferir > 1 ? 's' : ''} para outra pessoa conferir` : 'nada para conferir'}</span>
-                      </span>
-                      <span className="flex items-center gap-2 text-xs tabular-nums">
-                        {(['vermelho', 'amarelo', 'verde'] as const).map((c) => (
-                          <span key={c} className="flex items-center gap-1" title={`${a.cores[c]} ${rotuloCor[c]}`}>
-                            <span className="size-2 rounded-full" style={{ background: corAudit[c] }} aria-hidden />
-                            {a.cores[c]}
-                            <span className="sr-only">{rotuloCor[c]}</span>
+            {!empresa && (
+              <Caixa>
+                <TituloBloco descricao="Bola conosco e prazo hoje ou amanhã (o SLA conta).">Fila em risco</TituloBloco>
+                {risco.length === 0 ? (
+                  <p className="text-muted-foreground text-sm">Nada perto de estourar.</p>
+                ) : (
+                  <>
+                  <ul className="flex flex-col gap-1.5 text-sm" aria-label="Fila em risco">
+                    {risco.slice(0, 5).map(({ e, f }) => (
+                      <li key={f.id} className="flex items-start gap-2">
+                        <span className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', diasAte(f.prazo) < 0 ? 'bg-destructive' : 'bg-warning')} aria-hidden />
+                        <button type="button" className="min-w-0 flex-1 cursor-pointer text-left hover:underline" onClick={() => onEscolher(e.clienteId, 'fila')}>
+                          {f.texto}
+                          <span className="text-muted-foreground block text-xs">
+                            {e.nome} · {diasAte(f.prazo) < 0 ? `venceu ${quando(f.prazo)}` : `prazo ${quando(f.prazo)}`} · {f.responsavel_nome ?? 'sem responsável'}
                           </span>
-                        ))}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Caixa>
-          )}
-        </div>
-      )}
-
-      {empresa && (
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-          <Caixa>
-            <TituloBloco descricao="Em mil reais; dois meses de histórico e quatro projetados (Gerencial).">Fluxo de caixa</TituloBloco>
-            <FluxoMensal d={{ meses: ['set', 'out', 'nov', 'dez', 'jan', 'fev'], entradas: empresa.perfil.fluxo.entradas, saidas: empresa.perfil.fluxo.saidas, inicio: 2, marcos: [{ mes: 3, texto: '13º e férias' }] }} />
-          </Caixa>
-          <Caixa>
-            <TituloBloco descricao={`Saldos lidos do banco; mínimo combinado ${brl(empresa.perfil.caixa_minimo)}.`}>Caixa da empresa</TituloBloco>
-            {empresa.bancos.length ? (
-              <>
-                <BarraCaixa caixa={empresa.caixa} minimo={empresa.perfil.caixa_minimo} />
-                <SaldosContas bancos={empresa.bancos.map((b) => ({ id: b.id, nome: b.nome, saldo: b.saldo, atualizado: dataHora(b.saldo_em), via: b.via === 'open_finance' ? 'Open Finance' : b.via === 'api_banco' ? 'API do banco' : b.via === 'ofx' ? 'OFX' : 'lançado no ERP' }))} aPagar30={empresa.contas.filter(contaAberta).reduce((s, c) => s + c.valor, 0)} />
-              </>
-            ) : (
-              <EstadoVazio compacto icone={BriefcaseIcon} titulo="Nenhum banco conectado" descricao="Conecte por Open Finance na ficha BPO (passo 4 da implantação)." acao={<Button size="sm" variant="outline" className="rounded-full" onClick={() => setFicha(empresa.clienteId)}>Abrir a ficha</Button>} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {risco.length > 5 && (
+                    <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => onEscolher(null, 'fila')}>
+                      Ver os {risco.length} na fila <ArrowRightIcon />
+                    </Button>
+                  )}
+                  </>
+                )}
+              </Caixa>
             )}
-          </Caixa>
-        </div>
-      )}
+            {!empresa && gestor && (
+              <Caixa>
+                <TituloBloco descricao="Quem está acumulando vermelho; clique para ver a carteira da pessoa.">Por analista</TituloBloco>
+                <ListaRolavel>
+                  <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label="Carteira por analista">
+                    {porAnalista.map((a) => (
+                      <li key={a.nome}>
+                        <button
+                          type="button"
+                          className="hover:bg-raised/50 flex w-full cursor-pointer items-center gap-3 rounded-md px-1 py-2 text-left"
+                          onClick={() => {
+                            setFiltroCarteira({ ...filtrosPadrao, analista: a.nome })
+                            onEscolher(null, 'carteira')
+                          }}
+                          aria-label={`Ver a carteira de ${a.nome}`}
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate">{a.nome}</span>
+                            <span className="text-muted-foreground block text-xs">{a.conferir ? `${a.conferir} conta${a.conferir > 1 ? 's' : ''} para outra pessoa conferir` : 'nada para conferir'}</span>
+                          </span>
+                          <span className="flex items-center gap-2 text-xs tabular-nums">
+                            {(['vermelho', 'amarelo', 'verde'] as const).map((c) => (
+                              <span key={c} className="flex items-center gap-1" title={`${a.cores[c]} ${rotuloCor[c]}`}>
+                                <span className="size-2 rounded-full" style={{ background: corAudit[c] }} aria-hidden />
+                                {a.cores[c]}
+                                <span className="sr-only">{rotuloCor[c]}</span>
+                              </span>
+                            ))}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </ListaRolavel>
+              </Caixa>
+            )}
+            {empresa && (
+              <Caixa>
+                <TituloBloco descricao="Em mil reais; dois meses de histórico e quatro projetados (Gerencial).">Fluxo de caixa</TituloBloco>
+                <FluxoMensal d={{ meses: ['set', 'out', 'nov', 'dez', 'jan', 'fev'], entradas: empresa.perfil.fluxo.entradas, saidas: empresa.perfil.fluxo.saidas, inicio: 2, marcos: [{ mes: 3, texto: '13º e férias' }] }} />
+              </Caixa>
+            )}
+          </>
+        }
+        direita={
+          <>
+            {empresa ? (
+              <Caixa>
+                <TituloBloco descricao="Por que a empresa está nesta cor (critérios e pesos).">Auditoria contínua</TituloBloco>
+                <div className="flex flex-wrap items-center gap-2">
+                  <SeloAudit e={empresa} onIr={(a) => onEscolher(empresa.clienteId, a)} />
+                  {empresa.perfil.situacao === 'paralelo' && <Badge variant="destaque">em paralelo até {quando(empresa.perfil.paralelo_ate)}</Badge>}
+                </div>
+                <ul className="flex flex-col gap-1.5 text-sm">
+                  {empresa.audit.motivos.length === 0 && <li className="text-muted-foreground">Nenhum critério pesou.</li>}
+                  {empresa.audit.motivos.map((m, i) => (
+                    <li key={i} className="flex gap-2">
+                      <span className="bg-muted-foreground mt-2 size-1 shrink-0 rounded-full" />
+                      <span className="min-w-0 flex-1 wrap-break-word">{m.texto}</span>
+                      <span className="text-muted-foreground shrink-0 text-xs tabular-nums">peso {m.peso}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Caixa>
+            ) : (
+              <Caixa>
+                <TituloBloco descricao="Quem pede atenção primeiro; a empresa em dia fica recolhida.">Carteira por exceção</TituloBloco>
+                <ListaRolavel>
+                  <ul className="divide-border/70 flex flex-col divide-y">
+                    {[...lista]
+                      .filter((e) => verdes || e.audit.cor !== 'verde')
+                      .sort((a, b) => ordemCor.indexOf(a.audit.cor) - ordemCor.indexOf(b.audit.cor) || b.audit.pontos - a.audit.pontos)
+                      .map((e) => (
+                        <li key={e.clienteId} className="flex items-center gap-3 py-2 text-sm">
+                          <SeloAudit e={e} compacto onIr={(a) => onEscolher(e.clienteId, a)} />
+                          <button type="button" onClick={() => onEscolher(e.clienteId)} className="min-w-0 flex-1 cursor-pointer text-left">
+                            <span className="block truncate" title={e.nome}>{e.nome}</span>
+                            <span className="text-muted-foreground block truncate text-xs" title={e.audit.motivos[0]?.texto}>{e.audit.motivos[0]?.texto ?? 'em dia'}</span>
+                          </button>
+                          <span className="text-muted-foreground hidden text-xs sm:inline">{e.erp.provedor}</span>
+                        </li>
+                      ))}
+                  </ul>
+                </ListaRolavel>
+                {lista.some((e) => e.audit.cor === 'verde') && (
+                  <Button size="sm" variant="ghost" className="w-fit rounded-full" onClick={() => setVerdes((v) => !v)}>
+                    <CaretDownIcon className={cn('transition-transform', verdes && 'rotate-180')} />
+                    {verdes ? 'Recolher as em dia' : `${lista.filter((e) => e.audit.cor === 'verde').length} empresa${lista.filter((e) => e.audit.cor === 'verde').length > 1 ? 's' : ''} em dia`}
+                  </Button>
+                )}
+              </Caixa>
+            )}
+            <Caixa>
+              <TituloBloco descricao="O que mudou hoje e pede um olhar.">Exceções do dia</TituloBloco>
+              {excecoes.length === 0 ? (
+                <p className="text-muted-foreground text-sm">Nenhuma exceção hoje.</p>
+              ) : (
+                <ListaRolavel>
+                  <ul className="flex flex-col gap-1.5 text-sm" aria-label="Exceções do dia">
+                    {excecoes.map(({ e, m }, i) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <span className="mt-1.5 size-1.5 shrink-0 rounded-full" style={{ background: corAudit[e.audit.cor] }} aria-hidden />
+                        <button type="button" className="min-w-0 flex-1 cursor-pointer text-left hover:underline" onClick={() => onEscolher(e.clienteId, m.aba)}>
+                          {m.texto}
+                          {!empresa && <span className="text-muted-foreground"> · {e.nome}</span>}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </ListaRolavel>
+              )}
+            </Caixa>
+            {!empresa && (
+              <Caixa>
+                <TituloBloco descricao="Saldo lido dos bancos contra o mínimo combinado.">Caixa das empresas</TituloBloco>
+                <ListaRolavel>
+                  <ul className="flex flex-col gap-2.5 text-sm" aria-label="Caixa das empresas">
+                    {[...lista]
+                      .filter((e) => e.bancos.length)
+                      .sort((a, b) => a.caixa / Math.max(a.perfil.caixa_minimo, 1) - b.caixa / Math.max(b.perfil.caixa_minimo, 1))
+                      .map((e) => (
+                        <li key={e.clienteId}>
+                          <button type="button" className="flex w-full cursor-pointer flex-col gap-1 text-left" onClick={() => onEscolher(e.clienteId, 'visao')}>
+                            <span className="flex items-baseline gap-2">
+                              <span className="min-w-0 flex-1 truncate" title={e.nome}>{e.nome}</span>
+                              <span className={cn('shrink-0 text-xs whitespace-nowrap tabular-nums', e.caixa < e.perfil.caixa_minimo ? 'text-destructive-text' : 'text-muted-foreground')}>
+                                {brl(e.caixa)} <span className="text-muted-foreground">/ {brl(e.perfil.caixa_minimo)}</span>
+                              </span>
+                            </span>
+                            <BarraCaixa caixa={e.caixa} minimo={e.perfil.caixa_minimo} compacta />
+                          </button>
+                        </li>
+                      ))}
+                  </ul>
+                </ListaRolavel>
+              </Caixa>
+            )}
+            {empresa && (
+              <Caixa>
+                <TituloBloco descricao={`Saldos lidos do banco; mínimo combinado ${brl(empresa.perfil.caixa_minimo)}.`}>Caixa da empresa</TituloBloco>
+                {empresa.bancos.length ? (
+                  <>
+                    <BarraCaixa caixa={empresa.caixa} minimo={empresa.perfil.caixa_minimo} />
+                    <SaldosContas bancos={empresa.bancos.map((b) => ({ id: b.id, nome: b.nome, saldo: b.saldo, atualizado: dataHora(b.saldo_em), via: b.via === 'open_finance' ? 'Open Finance' : b.via === 'api_banco' ? 'API do banco' : b.via === 'ofx' ? 'OFX' : 'lançado no ERP' }))} aPagar30={empresa.contas.filter(contaAberta).reduce((s, c) => s + c.valor, 0)} />
+                  </>
+                ) : (
+                  <EstadoVazio compacto icone={BriefcaseIcon} titulo="Nenhum banco conectado" descricao="Conecte por Open Finance na ficha BPO (passo 4 da implantação)." acao={<Button size="sm" variant="outline" className="rounded-full" onClick={() => setFicha(empresa.clienteId)}>Abrir a ficha</Button>} />
+                )}
+              </Caixa>
+            )}
+          </>
+        }
+      />
       <NovaEmpresaBpo aberta={nova} onFechar={() => setNova(false)} onCriada={(id) => setFicha(id)} />
       {ficha && <FichaEmpresa clienteId={ficha} onFechar={() => setFicha(null)} onIr={onEscolher} />}
     </PaginaBpo>
@@ -622,56 +642,62 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
             </>
           ) : (
             <Caixa className="gap-0 p-0 sm:p-0">
-              <ul className="divide-border/70 flex flex-col divide-y" aria-label="Empresas do BPO">
-                {lista.map((e) => {
-                  const acoes: AcaoMenu[] = [
-                    { rotulo: 'Ver a ficha BPO', onSelecionar: () => setFicha({ id: e.clienteId }) },
-                    ...(e.perfil.situacao === 'onboarding' || e.perfil.situacao === 'paralelo' ? [{ rotulo: 'Continuar a implantação', onSelecionar: () => setFicha({ id: e.clienteId, secao: 'ciclo' }) }] : []),
-                    { rotulo: 'Fornecedores', onSelecionar: () => setFicha({ id: e.clienteId, secao: 'fornecedores' }) },
-                    { rotulo: 'Visão da empresa', onSelecionar: () => onEscolher(e.clienteId, 'visao'), separar: true },
-                    { rotulo: 'Fila e pedidos', onSelecionar: () => onEscolher(e.clienteId, 'fila') },
-                    { rotulo: 'Aprovações', onSelecionar: () => onEscolher(e.clienteId, 'aprovacoes') },
-                    ...(permissoes.abas.bpo?.includes('configuracao') ? [{ rotulo: 'Configuração da empresa', onSelecionar: () => onEscolher(e.clienteId, 'configuracao') }] : []),
-                  ]
-                  return (
-                    <li key={e.clienteId} className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5', empresa?.clienteId === e.clienteId && 'bg-raised/50')}>
-                      <button type="button" onClick={() => setFicha({ id: e.clienteId })} className="min-w-0 flex-1 basis-64 cursor-pointer text-left" aria-label={`Ver a ficha BPO de ${e.nome}`}>
-                        <span className="flex items-center gap-2">
-                          <span className="size-2.5 shrink-0 rounded-full" style={{ background: corAudit[e.audit.cor] }} aria-hidden />
-                          <span className="truncate text-sm font-medium">{e.nome}</span>
-                          {e.contabil && (
-                            <Badge variant="outline" className="hidden sm:inline-flex">
-                              também contábil
-                            </Badge>
-                          )}
-                          {e.perfil.situacao !== 'ativo' && <Badge variant="destaque">{rotuloSituacaoPerfil[e.perfil.situacao]}</Badge>}
+              <ListaRolavel principal rente className="max-h-[70vh]">
+                <ul className="divide-border/70 flex flex-col divide-y" aria-label="Empresas do BPO">
+                  {lista.map((e) => {
+                    const acoes: AcaoMenu[] = [
+                      { rotulo: 'Ver a ficha BPO', onSelecionar: () => setFicha({ id: e.clienteId }) },
+                      ...(e.perfil.situacao === 'onboarding' || e.perfil.situacao === 'paralelo' ? [{ rotulo: 'Continuar a implantação', onSelecionar: () => setFicha({ id: e.clienteId, secao: 'ciclo' }) }] : []),
+                      { rotulo: 'Fornecedores', onSelecionar: () => setFicha({ id: e.clienteId, secao: 'fornecedores' }) },
+                      { rotulo: 'Visão da empresa', onSelecionar: () => onEscolher(e.clienteId, 'visao'), separar: true },
+                      { rotulo: 'Fila e pedidos', onSelecionar: () => onEscolher(e.clienteId, 'fila') },
+                      { rotulo: 'Aprovações', onSelecionar: () => onEscolher(e.clienteId, 'aprovacoes') },
+                      ...(permissoes.abas.bpo?.includes('configuracao') ? [{ rotulo: 'Configuração da empresa', onSelecionar: () => onEscolher(e.clienteId, 'configuracao') }] : []),
+                    ]
+                    return (
+                      <li key={e.clienteId} className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5 min-[1400px]:grid min-[1400px]:grid-cols-[minmax(0,1fr)_19rem_9.5rem_9.5rem_auto]', empresa?.clienteId === e.clienteId && 'bg-raised/50')}>
+                        <button type="button" onClick={() => setFicha({ id: e.clienteId })} className="min-w-0 flex-1 basis-64 cursor-pointer text-left" aria-label={`Ver a ficha BPO de ${e.nome}`}>
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="flex max-w-full min-w-0 items-center gap-2">
+                              <span className="size-2.5 shrink-0 rounded-full" style={{ background: corAudit[e.audit.cor] }} aria-hidden />
+                              <span className="truncate text-sm font-medium" title={e.nome}>{e.nome}</span>
+                            </span>
+                            {e.contabil && (
+                              <Badge variant="outline" className="hidden sm:inline-flex">
+                                também contábil
+                              </Badge>
+                            )}
+                            {e.perfil.situacao !== 'ativo' && <Badge variant="destaque">{rotuloSituacaoPerfil[e.perfil.situacao]}</Badge>}
+                          </span>
+                          <span className="text-muted-foreground mt-0.5 block truncate text-xs">
+                            {rotuloCor[e.audit.cor]} · {e.perfil.responsavel_nome === e.perfil.analista_nome ? e.perfil.responsavel_nome : `${e.perfil.analista_nome} faz · ${e.perfil.responsavel_nome} confere`} · {e.audit.motivos[0]?.texto ?? 'tudo em dia'}
+                          </span>
+                        </button>
+                        <span className="flex max-w-full min-w-0">
+                          <SeloErp e={e} />
                         </span>
-                        <span className="text-muted-foreground mt-0.5 block truncate text-xs">
-                          {rotuloCor[e.audit.cor]} · {e.perfil.responsavel_nome === e.perfil.analista_nome ? e.perfil.responsavel_nome : `${e.perfil.analista_nome} faz · ${e.perfil.responsavel_nome} confere`} · {e.audit.motivos[0]?.texto ?? 'tudo em dia'}
+                        <span className="min-w-32 shrink-0 whitespace-nowrap text-sm sm:text-right tabular-nums">
+                          {e.bancos.length ? <span className={e.caixa < e.perfil.caixa_minimo ? 'text-destructive-text' : undefined}>{brl(e.caixa)}</span> : <span className="text-muted-foreground text-xs">sem banco</span>}
+                          <span className="text-muted-foreground block text-xs">mínimo {brl(e.perfil.caixa_minimo)}</span>
                         </span>
-                      </button>
-                      <SeloErp e={e} />
-                      <span className="min-w-32 shrink-0 whitespace-nowrap text-right text-sm tabular-nums">
-                        {e.bancos.length ? <span className={e.caixa < e.perfil.caixa_minimo ? 'text-destructive-text' : undefined}>{brl(e.caixa)}</span> : <span className="text-muted-foreground text-xs">sem banco</span>}
-                        <span className="text-muted-foreground block text-xs">mínimo {brl(e.perfil.caixa_minimo)}</span>
-                      </span>
-                      <span className="text-muted-foreground w-36 text-xs">
-                        {e.lotesAbertos.length === 0 ? 'nenhum lote' : `${e.lotesAbertos.length} lote${e.lotesAbertos.length === 1 ? '' : 's'}`} com o cliente
-                        <span className="block">
-                          {e.fila.length} na fila · SLA {e.perfil.sla.mes}%
+                        <span className="text-muted-foreground min-w-36 text-xs">
+                          {e.lotesAbertos.length === 0 ? 'nenhum lote' : `${e.lotesAbertos.length} lote${e.lotesAbertos.length === 1 ? '' : 's'}`} com o cliente
+                          <span className="block">
+                            {e.fila.length} na fila · SLA {e.perfil.sla.mes}%
+                          </span>
                         </span>
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onEscolher(e.clienteId, 'visao')}>
-                          Abrir
-                        </Button>
-                        <BotaoErp e={e} oque={`a empresa ${e.nome}`} />
-                        <BotaoAcoes acoes={acoes} rotulo={`Mais ações de ${e.nome}`} />
-                      </span>
-                    </li>
-                  )
-                })}
-              </ul>
+                        <span className="flex items-center justify-end gap-1">
+                          <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onEscolher(e.clienteId, 'visao')}>
+                            Abrir
+                          </Button>
+                          <BotaoErp e={e} oque={`a empresa ${e.nome}`} />
+                          <BotaoAcoes acoes={acoes} rotulo={`Mais ações de ${e.nome}`} />
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </ListaRolavel>
             </Caixa>
           )}
         </>

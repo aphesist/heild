@@ -92,6 +92,9 @@ export function cenarioFinanceiro(foto: Fotografia, base: Fotografia, c: Cenario
       if (situacao === 'em_acordo') for (const p of [1, 2, 3]) add('parcela', { id: `cn-pc-${cb}-${p}`, cobranca_id: cb, numero: p, vencimento: maisDias(p * 30 - 40), valor: +(fatura.valor / 3).toFixed(2), situacao: p === 1 ? 'paga' : 'aberta' })
     }
   })
+  // As autorizações de Pix Automático saem dos contratos do cenário (0 itens, 0 autorizações), não do número da demonstração.
+  const autorizacoes_pix = foto.contrato_honorarios.filter((x) => x.meio_pagamento === 'pix_automatico').length
+  foto.politica_financeira = foto.politica_financeira.map((x) => ({ ...x, provedor: { ...x.provedor, autorizacoes_pix } }))
   if (n) {
     const ativos = foto.contrato_honorarios.filter((x) => x.situacao === 'ativo')
     const total = ativos.reduce((s, x) => s + foto.item_contrato.filter((i) => i.contrato_id === x.id).reduce((t, i) => t + i.valor, 0), 0)
