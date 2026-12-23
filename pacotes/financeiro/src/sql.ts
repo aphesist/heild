@@ -18,7 +18,7 @@ export async function aprovadoresSql(tx: Tx): Promise<Aprovador[]> {
   return (await tx`
     select u.id, u.papel from usuario u where u.arquivado_em is null and u.situacao = 'ativo' and (u.papel = 'administrador' or (u.papel = 'gestor' and exists (
       select 1 from vinculo_setor v join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
-      where v.usuario_id = u.id and s.codigo = ${SETOR} and v.modo = 'gestao' and v.arquivado_em is null and (v.vigente_ate is null or v.vigente_ate >= current_date))))
+      where v.usuario_id = u.id and s.codigo = ${SETOR} and v.modo = 'gestao' and v.arquivado_em is null and v.vigente_ate is null)))
     order by u.id`) as unknown as Aprovador[]
 }
 /** Aviso no sino de quem cuida do Financeiro. `id` fixo: o mesmo problema não avisa duas vezes. */

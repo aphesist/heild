@@ -74,15 +74,15 @@ describe('alçada e segregação', () => {
   const base = { limite_gestor: 500_000, limite_dois: 1_000_000, segregacao: true, criado_por: null, primeiro: null, aprovadores: [adm, ges] }
   it('gestor até a alçada; acima, o Administrador', () => {
     expect(alcadaDaConta({ ...base, valor: 500_000, quem: 'ges' }).pode).toBe(true)
-    expect(alcadaDaConta({ ...base, valor: 500_001, quem: 'ges' })).toMatchObject({ pode: false, quem: ['adm'] })
+    expect(alcadaDaConta({ ...base, valor: 500_001, quem: 'ges' })).toMatchObject({ pode: false, quem: ['adm'], alcada: { papel_minimo: 'administrador', fora: [] } })
   })
   it('quem lançou não aprova; sozinho no escritório, passa com exceção registrada', () => {
-    expect(alcadaDaConta({ ...base, valor: 1000, quem: 'ges', criado_por: 'ges' })).toMatchObject({ pode: false, quem: ['adm'] })
+    expect(alcadaDaConta({ ...base, valor: 1000, quem: 'ges', criado_por: 'ges' })).toMatchObject({ pode: false, quem: ['adm'], alcada: { papel_minimo: 'gestor', fora: ['ges'] } })
     expect(alcadaDaConta({ ...base, valor: 1000, quem: 'adm', criado_por: 'adm', aprovadores: [adm] })).toMatchObject({ pode: true, excecao: expect.any(String) })
   })
   it('acima do segundo limite são duas pessoas diferentes, uma delas Administrador', () => {
     expect(alcadaDaConta({ ...base, valor: 1_000_001, quem: 'ges' })).toMatchObject({ pode: true, segundo: false })
-    expect(alcadaDaConta({ ...base, valor: 1_000_001, quem: 'ges', primeiro: 'ges' })).toMatchObject({ pode: false, quem: ['adm'] })
+    expect(alcadaDaConta({ ...base, valor: 1_000_001, quem: 'ges', primeiro: 'ges' })).toMatchObject({ pode: false, quem: ['adm'], alcada: { papel_minimo: 'administrador', fora: ['ges'] } })
     expect(alcadaDaConta({ ...base, valor: 1_000_001, quem: 'adm', primeiro: 'ges' })).toMatchObject({ pode: true, segundo: true })
     expect(alcadaDaConta({ ...base, valor: 1_000_001, quem: 'adm', primeiro: 'adm', aprovadores: [adm] })).toMatchObject({ pode: false, quem: [] })
   })

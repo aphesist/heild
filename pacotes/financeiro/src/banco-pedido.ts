@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { autorizar, bancoAtual, contextoAtual, ErroAprovacao, ErroPermissao, ErroRegra, idDoAtor, nomeDoAtor, pedirJob, registrarEvento, type Alvo } from '@heild/dominio'
-import { agora, hoje } from './dinheiro.ts'
+import { autorizar, bancoAtual, contextoAtual, ErroAlcada, ErroPermissao, ErroRegra, ferramentaDoCatalogo, idDoAtor, nomeDoAtor, pedirJob, podeAprovar, registrarEvento, type Alcada } from '@heild/dominio'
+import { agora } from './dinheiro.ts'
 import { SETOR, type Aprovador } from './regras.ts'
 
 /** O banco de um pedido (executor da B1), visto daqui: síncrono, sem efeito até o fim. */
@@ -35,44 +35,32 @@ export function autorizado(ferramenta: string, cliente_id: string | null = null)
   return { aprovacao: d.aprovacao === true, motivo: d.aprovacao ? d.motivo : '' }
 }
 
-/** Cartão por alçada: diz quem decide e o que a pessoa lê. O executor grava; quem aprova é quem executa. */
-export class ErroAlcada extends ErroAprovacao {
-  readonly pode_aprovar: string[]
-  readonly resumo: string
-  constructor(ferramenta: string, motivo: string, alvo: Alvo, o: { pode_aprovar: string[]; resumo: string; registro?: { tabela: string; id?: string } }) {
-    super(ferramenta, motivo, alvo, o.registro)
-    this.pode_aprovar = o.pode_aprovar
-    this.resumo = o.resumo
-  }
-}
-
 /** Quem tem alçada no Financeiro: Administradores e Gestores que gerem o setor, ativos. */
 export function aprovadoresDe(b: { usuarios: Reg[]; vinculos: Reg[]; setores: Reg[] }): Aprovador[] {
   const ids = new Set([SETOR, ...b.setores.filter((s) => s.codigo === SETOR).map((s) => s.id)])
-  const d = hoje()
-  const gere = new Set(b.vinculos.filter((v) => !v.arquivado_em && ids.has(v.setor_id) && v.modo === 'gestao' && (!v.vigente_ate || String(v.vigente_ate) >= d)).map((v) => v.usuario_id))
+  const gere = new Set(b.vinculos.filter((v) => !v.arquivado_em && ids.has(v.setor_id) && v.modo === 'gestao' && !v.vigente_ate).map((v) => v.usuario_id))
   return b.usuarios
     .filter((u) => !u.arquivado_em && u.situacao === 'ativo' && (u.papel === 'administrador' || (u.papel === 'gestor' && gere.has(u.id))))
     .map((u) => ({ id: u.id, papel: u.papel }))
 }
-export const aprovadores = (papel: 'financeiro' | 'administrador' = 'financeiro') =>
-  aprovadoresDe({ usuarios: banco().ler('usuario'), vinculos: banco().ler('vinculo_setor'), setores: banco().ler('setor') }).filter((a) => papel === 'financeiro' || a.papel === 'administrador')
+export const aprovadores = () => aprovadoresDe({ usuarios: banco().ler('usuario'), vinculos: banco().ler('vinculo_setor'), setores: banco().ler('setor') })
 
 /**
  * Dinheiro que sai, documento fiscal e o que não volta atrás: sempre por cartão, para qualquer
- * ator. Sem decisão, para aqui e vira cartão; com decisão, confere de novo a alçada de quem aprovou.
+ * ator. Sem decisão, para aqui e o executor acha quem decide (regra comum de alçada); com decisão,
+ * a alçada que vale agora é conferida em quem aprovou.
  */
 export function exigirCartao(o: { ferramenta: string; papel: 'financeiro' | 'administrador'; resumo: string; cliente_id?: string | null; registro?: { tabela: string; id?: string } }): string {
   autorizado(o.ferramenta, o.cliente_id ?? null)
-  const quem = aprovadores(o.papel).map((a) => a.id)
+  const alvo = { setor_id: SETOR, cliente_id: o.cliente_id ?? null }
+  const alcada: Alcada = { papel_minimo: o.papel === 'administrador' ? 'administrador' : 'gestor', fora: [] }
   const dec = banco().decisao
   const a = contextoAtual().ator
   if (dec?.ferramentas.has(o.ferramenta) && a.tipo === 'pessoa') {
-    if (!quem.includes(a.perfil.usuario_id)) throw new ErroPermissao(o.ferramenta, 'Sua alçada mudou: este cartão é de outra pessoa.')
+    if (!podeAprovar(a.perfil, ferramentaDoCatalogo(o.ferramenta), alvo, alcada)) throw new ErroPermissao(o.ferramenta, 'Sua alçada mudou: este cartão é de outra pessoa.')
     return dec.cartao_id
   }
-  if (!quem.length) recusar('Não há ninguém ativo com alçada para aprovar isto.')
-  throw new ErroAlcada(o.ferramenta, 'Uma pessoa com alçada precisa aprovar.', { setor_id: SETOR, cliente_id: o.cliente_id ?? null }, { pode_aprovar: quem, resumo: o.resumo, registro: o.registro })
+  throw new ErroAlcada(o.ferramenta, 'Uma pessoa com alçada precisa aprovar.', alvo, { alcada, resumo: o.resumo, registro: o.registro })
 }
 
 export const quem = () => nomeDoAtor(contextoAtual().ator)

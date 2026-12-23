@@ -1,5 +1,5 @@
-import { ErroAprovacao, ferramentaTipada, nomeDoAtor, type ComandoValidado, type Registro } from '@heild/dominio'
-import { carregarPerfil, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
+import { ErroAprovacao, ferramentaDoCatalogo, ferramentaTipada, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { carregarPerfil, carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor } from './banco-servidor.ts'
@@ -12,7 +12,8 @@ import { aplicar, hashDoComando, pedirAprovacao, resumirRetorno, rodar, traduzir
  * O cartão nasce quando um integrante pede algo que exige aprovação: ele guarda o comando exato,
  * o hash dele, a entrada da ferramenta tipada e as versões das linhas que o pedido leu. Decidir:
  *
- *  - só uma pessoa, e só quem está em `pode_aprovar`;
+ *  - só uma pessoa, e só quem está em `pode_aprovar`; no cartão por alçada, papel, setor e exceções
+ *    são conferidos de novo, lidos do banco na hora;
  *  - recusar grava a decisão e o evento, sem executar nada;
  *  - aprovar confere o hash e executa EXATAMENTE o comando guardado, com o integrante como ator
  *    (nunca passa do que o dono pode, R4), uma vez só: a linha do cartão fica travada na
@@ -40,6 +41,9 @@ interface ArgumentosDoCartao {
   entrada?: Record<string, unknown>
   texto?: string
   versoes?: Record<string, Record<string, number>>
+  alvo?: Alvo
+  /** Quem pode aprovar (cartão entre pessoas): conferido de novo na decisão. */
+  alcada?: Alcada
   /** Cartão por alçada (E7-B): quem aprova é quem responde pelo ato; o comando roda com o perfil dele. */
   executa_como?: 'decisor'
 }
@@ -90,21 +94,23 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   const a = c.argumentos as unknown as ArgumentosDoCartao
   if (hashDoComando(a.rotulo, a.comando) !== c.argumentos_hash) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O comando guardado no cartão não confere com o hash: não executo.' })
 
+  // O papel, o setor ou a exceção de quem decide pode ter mudado desde o cartão.
+  if (a.alcada) await exigirAlcada(tx, eu, String(c.ferramenta), a.alvo ?? {}, a.alcada)
+
   // Quem pediu: o integrante, com o dono de agora (as permissões são conferidas de novo ao executar).
   const dono = c.usuario_dono_id ? await carregarPerfil(tx, String(c.usuario_dono_id)) : null
   const ctxIntegrante = c.pedido_por_tipo === 'integrante' && c.pedido_por_id && dono ? await contextoDoIntegrante(tx, String(c.pedido_por_id), dono) : null
   const porAlcada = a.executa_como === 'decisor'
-  // Quem pede de novo, se o registro mudou: a pessoa ou o integrante do cartão original.
-  const pessoaQuePediu = porAlcada && c.pedido_por_tipo === 'usuario' && c.pedido_por_id ? await carregarPerfil(tx, String(c.pedido_por_id)) : null
-  if (!porAlcada && (!ctxIntegrante || !dono)) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O integrante que pediu (ou o dono dele) não está mais ativo: o cartão não executa.' })
+  const pessoaQuePediu = c.pedido_por_tipo === 'usuario' && c.pedido_por_id ? await carregarPerfil(tx, String(c.pedido_por_id)) : null
+  /** A pessoa ou o integrante do pedido original: é quem age, e quem pede de novo se o registro mudou. */
+  const quemPediu: Sessao | null = pessoaQuePediu
+    ? { claims: s.claims, perfil: pessoaQuePediu, ctx: { ...s.ctx, ator: { tipo: 'pessoa', perfil: pessoaQuePediu } } }
+    : ctxIntegrante && dono
+      ? { claims: s.claims, perfil: dono, ctx: ctxIntegrante }
+      : null
+  if (!porAlcada && !quemPediu) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Quem pediu (ou o dono do integrante que pediu) não está mais ativo: o cartão não executa.' })
   const pedidoDoIntegrante = (comando: ComandoValidado, aprovadas: string[]): Pedido => ({
-    sessao: !porAlcada
-      ? { claims: s.claims, perfil: dono!, ctx: ctxIntegrante! }
-      : !aprovadas.length && pessoaQuePediu
-        ? { claims: s.claims, perfil: pessoaQuePediu, ctx: { ...s.ctx, ator: { tipo: 'pessoa', perfil: pessoaQuePediu } } }
-        : !aprovadas.length && ctxIntegrante && dono
-          ? { claims: s.claims, perfil: dono, ctx: ctxIntegrante }
-          : s,
+    sessao: porAlcada && aprovadas.length ? s : (quemPediu ?? s),
     comando,
     chave: null,
     validarApenas: false,
@@ -155,6 +161,12 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     } else if (a.comando.tipo === 'operacao') {
       comando = { ...a.comando, argumentos: [{ ...original, ...editados }, ...a.comando.argumentos.slice(1)] }
     }
+  }
+  // Editar pode levar o registro para outro setor ou cliente: a alçada vale para o alvo novo.
+  if (aprovar && diferenca && a.alcada && !porAlcada) {
+    const e = await rodar(tx, new BancoServidor(s.claims.escritorio_id), pedidoDoIntegrante(comando, [])).then(() => null, (x: unknown) => x)
+    if (e instanceof ErroAprovacao) await exigirAlcada(tx, eu, e.ferramenta, e.alvo, a.alcada)
+    else if (e) throw e
   }
   const statusFinal = !aprovar ? 'recusado' : diferenca ? 'editado_e_aprovado' : 'aprovado'
 
@@ -210,6 +222,12 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   return { status: 200, corpo }
 }
 
+async function exigirAlcada(tx: Tx, usuario_id: string, ferramenta: string, alvo: Alvo, alcada: Alcada) {
+  const [perfil] = await carregarPerfis(tx, { usuario_id, cliente_id: alvo.cliente_id })
+  if (!perfil || !podeAprovar(perfil, ferramentaDoCatalogo(ferramenta), alvo, alcada))
+    throw new ErroApi('NEGADO', { ferramenta, mensagem: 'A sua alçada não alcança este cartão: o seu papel, setor ou acesso mudou desde o pedido, ou a aprovação é de outra pessoa.' })
+}
+
 const objetoSimples = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** Linhas lidas pelo pedido que mudaram (ou sumiram) desde o cartão: "tabela id". */
@@ -231,8 +249,12 @@ async function pedirDeNovo(tx: Tx, p: Pedido): Promise<Resultado> {
   try {
     await rodar(tx, bs, p)
   } catch (e) {
-    if (e instanceof ErroAprovacao) return pedirAprovacao(tx, p, e, bs)
-    return erroComCommit(traduzir(e))
+    if (!(e instanceof ErroAprovacao)) return erroComCommit(traduzir(e))
+    // Ninguém mais pode aprovar: o cartão antigo fica cancelado e a recusa diz o que fazer.
+    return pedirAprovacao(tx, p, e, bs).catch((x: unknown) => {
+      if (x instanceof ErroApi && x.codigo === 'SEM_APROVADOR') return erroComCommit(x)
+      throw x
+    })
   }
   // Não pediu aprovação desta vez (a regra mudou): não executa sem a pessoa ver de novo.
   return erroComCommit(new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'O registro mudou e o pedido não precisa mais de aprovação: peça de novo ao integrante.' }))

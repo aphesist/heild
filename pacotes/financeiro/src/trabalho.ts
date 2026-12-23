@@ -488,7 +488,7 @@ async function pedirCartao(tx: Tx, esc: string, o: { ferramenta: string; nome: s
   const id = novoId('ca')
   await tx`
     insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pode_aprovar, status, expira_em)
-    values (${esc}, ${id}, ${o.ferramenta}, ${tx.json({ rotulo: o.nome, comando, alvo: { setor_id: SETOR, cliente_id: o.cliente_id }, confiavel: true, entrada: o.entrada, versoes: {}, executa_como: 'decisor' } as never)}, ${hashDoComando(o.nome, comando)}, ${o.resumo}, 'sistema', ${o.pode_aprovar}, 'pendente', now() + interval '5 days')`
+    values (${esc}, ${id}, ${o.ferramenta}, ${tx.json({ rotulo: o.nome, comando, alvo: { setor_id: SETOR, cliente_id: o.cliente_id }, confiavel: true, entrada: o.entrada, versoes: {}, alcada: { papel_minimo: 'gestor', fora: [] }, executa_como: 'decisor' } as never)}, ${hashDoComando(o.nome, comando)}, ${o.resumo}, 'sistema', ${o.pode_aprovar}, 'pendente', now() + interval '5 days')`
   return id
 }
 

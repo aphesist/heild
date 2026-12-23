@@ -28,6 +28,7 @@ export { repos, operacoesS08b, comoAtor, definirGeradorId, definirModoAprovacao,
 export { escritoriosDeExemplo, escritorioDeExemplo } from '@/nucleo/semente'
 
 // 2. Novo do backend
+export * from './alcada'
 export * from './canonico'
 export * from './cadeia'
 export * from './contrato'

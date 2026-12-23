@@ -1,5 +1,6 @@
+import { ErroAlcada } from '@heild/dominio'
 import { deReais, dia, emReais, hoje, paraReais, agora } from '../dinheiro.ts'
-import { aprovadores, autorizado, banco, ErroAlcada, exigirCartao, exigirLinha, exigirMesAberto, gravar, novoId, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
+import { aprovadores, autorizado, banco, exigirCartao, exigirLinha, exigirMesAberto, gravar, novoId, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
 import { alcadaDaConta, hashDeDuplicidade, normalizar, SETOR } from '../regras.ts'
 import { baixa, pessoaOuDecisao } from './cobranca.ts'
@@ -73,7 +74,7 @@ export const pagarContas = {
     const a = alcadaDaConta({ valor, limite_gestor: deReais(pol.limite_gestor), limite_dois: deReais(pol.limite_dois_aprovadores), segregacao: pol.segregacao_contas_pagar !== false, criado_por: c.criado_por_id ?? null, primeiro: c.primeiro_aprovador_id ?? null, quem: aprovacao ? null : eu, aprovadores: aprovadores() })
     if (!a.pode) {
       if (!a.quem.length) recusar(a.motivo)
-      throw new ErroAlcada('conta_pagar.aprovar', a.motivo, { setor_id: SETOR }, { pode_aprovar: a.quem, registro: { tabela: 'conta_pagar', id: c.id }, resumo: `Pagar ${c.fornecedor}: ${emReais(valor)}, vence ${dia(c.vencimento)}, ${c.categoria}${c.primeiro_aprovador_id ? ' (segunda aprovação)' : ''}${c.alerta ? `. Atenção: ${c.alerta}` : ''}` })
+      throw new ErroAlcada('conta_pagar.aprovar', a.motivo, { setor_id: SETOR }, { alcada: a.alcada, registro: { tabela: 'conta_pagar', id: c.id }, resumo: `Pagar ${c.fornecedor}: ${emReais(valor)}, vence ${dia(c.vencimento)}, ${c.categoria}${c.primeiro_aprovador_id ? ' (segunda aprovação)' : ''}${c.alerta ? `. Atenção: ${c.alerta}` : ''}` })
     }
     if (a.segundo === false) {
       gravar([['conta_pagar', { ...c, situacao: 'aguardando_aprovacao', primeiro_aprovador_id: eu }]], { nome: 'conta_pagar.primeira_aprovacao', ferramenta: 'conta_pagar.aprovar', ref: c.id, texto: `${quem()} deu a primeira aprovação para ${c.fornecedor} (${emReais(valor)}): falta a segunda, de outra pessoa` })

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { normalizarCnpj } from '@heild/dominio'
+import { normalizarCnpj, type Alcada } from '@heild/dominio'
 import { dataCurta, deReais, diasEntre, emReais, percentual, somar, type Centavos } from './dinheiro.ts'
 
 /**
@@ -225,7 +225,7 @@ export interface Aprovador {
   id: string
   papel: 'administrador' | 'gestor'
 }
-export type SituacaoAlcada = { pode: true; segundo?: boolean; excecao?: string } | { pode: false; quem: string[]; motivo: string }
+export type SituacaoAlcada = { pode: true; segundo?: boolean; excecao?: string } | { pode: false; quem: string[]; motivo: string; alcada: Alcada }
 
 /**
  * Contas a pagar (09, 6.1): Gestor até a alçada dele; acima, o Administrador; acima do segundo
@@ -246,7 +246,9 @@ export function alcadaDaConta(o: { valor: Centavos; limite_gestor: Centavos; lim
     : o.quem && o.quem === o.primeiro ? 'Você já deu a primeira aprovação: a segunda é de outra pessoa.'
     : o.quem && o.segregacao && o.quem === o.criado_por ? 'Quem lança a conta não aprova: a decisão vai para outra pessoa.'
     : 'O valor está acima da sua alçada: a decisão vai para quem pode aprovar.'
-  return { pode: false, quem: aptos.map((a) => a.id), motivo }
+  const soAdm = dois ? !!o.primeiro && !adms.some((a) => a.id === o.primeiro) : o.valor > o.limite_gestor
+  const fora = [dois ? o.primeiro : null, o.segregacao && !excecao ? o.criado_por : null].filter((x): x is string => !!x)
+  return { pode: false, quem: aptos.map((a) => a.id), motivo, alcada: { papel_minimo: soAdm ? 'administrador' : 'gestor', fora } }
 }
 
 /* ---------- Conciliação ---------- */
