@@ -1,0 +1,1 @@
+{"detail":"Dados do Imposto Seletivo devem ser informados para NCM 24021000 e data 2026-12-10","instance":"/servico/calculadora-consumo/api/calculadora/regime-geral","status":422,"title":"Dados do Imposto Seletivo não informados","type":"https://piloto-cbs.tributos.gov.br/errors/dados-imposto-seletivo-nao-informados","timestamp":"2026-12-22T23:04:27.796121566Z"}

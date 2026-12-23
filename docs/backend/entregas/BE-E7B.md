@@ -212,7 +212,7 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 | Suíte | Resultado |
 |---|---|
 | `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 53 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 98 testes do Financeiro de ponta a ponta e 9 da alçada comum | 263 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm test`: servidor, com 98 testes do Financeiro de ponta a ponta e 9 da alçada comum | 267 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 38 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 78 passam, 3 rodadas seguidas |
 
@@ -220,7 +220,7 @@ Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a m
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
-Com o `backend` de 23/12 (agente local, #62, e extensão, #57) trazido por merge, as três rodadas foram refeitas.
+Com o `backend` de 23/12 (#57, #59 e #62) trazido por merge, as três rodadas foram refeitas.
 
 Não testado: provedores reais, a junção em execução com a BE-E4A e a BE-E7A, e o mTLS na borda.
 

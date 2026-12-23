@@ -26,6 +26,9 @@
       "@heild/dominio": [
         "../dominio/src/index.ts"
       ],
+      "@heild/conectores-abertos": [
+        "../conectores-abertos/src/index.ts"
+      ],
       "@heild/processos": [
         "../processos/src/index.ts"
       ],

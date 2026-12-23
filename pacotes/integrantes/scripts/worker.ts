@@ -6,6 +6,7 @@
  * Uso: npm run worker -w @heild/integrantes   (DATABASE_URL padrão: o banco `heild` da API local)
  * Com o modelo real: HEILD_IA_FORNECEDOR=anthropic HEILD_DOLAR_REAIS=... ANTHROPIC_API_KEY=... npm run worker -w @heild/integrantes
  */
+import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
 import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
 import { extensaoFinanceiro } from '@heild/financeiro'
 // O cartão de aprovação só nasce pelo executor, que é do servidor.
@@ -23,7 +24,7 @@ const p = await criarProcessos({
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
   procedimentos: procedimentosDosIntegrantes,
   // E7-B: as portas (conectores e notas) entram aqui quando a E4-A ligar a execução.
-  extensoes: [extensaoIntegrantes(), extensaoFinanceiro({ conectores: null, notas: null, cartoes: cartoesDoSistema('Financeiro') })],
+  extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), extensaoFinanceiro({ conectores: null, notas: null, cartoes: cartoesDoSistema('Financeiro') })],
 })
 encaixarFila(p)
 await p.iniciarWorkers()

@@ -12,6 +12,7 @@ import {
   type DefinicaoFerramenta,
   type Processos,
 } from '@heild/processos'
+import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { extensaoFinanceiro, ferramentasDoFinanceiro, operacoesDoFinanceiro } from '@heild/financeiro'
 import type { Sql, Tx } from './banco/pg.ts'
@@ -59,7 +60,7 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     fornecedor: new FornecedorDemonstracao(),
     procedimentos: procedimentosDosIntegrantes,
     // B3: assistente.pedir, assistente.obter, integrante.listar e integrante.aprender na mesma rota.
-    extensoes: [extensaoIntegrantes(), extensaoFinanceiro()],
+    extensoes: [extensaoIntegrantes(), extensaoFinanceiro(), extensaoConectoresAbertos()],
   })
   encaixarFila(p)
   return p
@@ -103,5 +104,6 @@ export { envelopeParaHttp }
 export function definicoesDoMotor(): DefinicaoFerramenta[] {
   const vazio = null as never
   const base = { sql: vazio, boss: vazio, eventos: vazio, motor: vazio, registro: vazio, fornecedor: new FornecedorDemonstracao(), modelos: configDemonstracao, modo: 'api' } as unknown as BaseExtensao
-  return [...ferramentasDoMotor(vazio, vazio, vazio), ...[extensaoIntegrantes(), extensaoFinanceiro()].flatMap((x) => x.ferramentas?.(base) ?? [])]
+  const extensoes = [extensaoIntegrantes(), extensaoFinanceiro(), extensaoConectoresAbertos()]
+  return [...ferramentasDoMotor(vazio, vazio, vazio), ...extensoes.flatMap((x) => x.ferramentas?.(base) ?? [])]
 }

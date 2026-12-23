@@ -20,7 +20,8 @@
       "@heild/conectores": ["../pacotes/conectores/src/index.ts"],
       "@heild/cofre": ["../pacotes/cofre/src/index.ts"],
       "@heild/agente-servidor": ["../pacotes/agente-servidor/src/index.ts"],
-      "@heild/arquivos/contrato": ["../pacotes/arquivos/src/armazenamento/contrato.ts"]
+      "@heild/arquivos/contrato": ["../pacotes/arquivos/src/armazenamento/contrato.ts"],
+      "@heild/conectores-abertos": ["../pacotes/conectores-abertos/src/index.ts"]
     }
   },
   "include": ["src", "test", "scripts", "../pacotes/dominio/src", "../pacotes/processos/src"]
