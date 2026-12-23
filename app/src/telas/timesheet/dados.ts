@@ -112,7 +112,7 @@ export interface LinhaRent {
   honorario?: number | null
   variaveis: number
   custo: number
-  /** O custo-hora que entrou em `custo`; ausente quando a fotografia do mês tem um por pacote. */
+  /** O custo-hora que entrou em `custo`; ausente quando há um por pacote e a linha junta os dois. */
   custoHora?: number
   margem?: number
   pct?: number
@@ -281,7 +281,7 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
       honorario,
       variaveis,
       custo,
-      custoHora,
+      custoHora: custoBpo === custoHora || !minBpo ? custoHora : minBpo === min ? custoBpo : undefined,
       margem,
       pct: honorario ? ((margem ?? 0) / honorario) * 100 : undefined,
       porSetor: agrupar(doCli, (s) => nomeSetor(s.setor_id), duracaoMin).map((x) => ({ nome: x.nome, h: Math.round((x.v / 60) * 10) / 10 })),
