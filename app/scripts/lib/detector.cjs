@@ -273,6 +273,8 @@ function detectar(opcoes) {
     for (const el of document.body.querySelectorAll(sel)) {
       if (decorativo(el) || el.disabled || !visivel(el)) continue
       if (el.parentElement && el.parentElement.closest(sel)) continue
+      // Bloco de gráfico que repete uma linha da lista ao lado (a linha tem o alvo inteiro; WCAG 2.5.8, equivalente).
+      if (el.hasAttribute('data-espelho')) continue
       if (el.tagName === 'A' && el.parentElement && [...el.parentElement.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
       const b = el.getBoundingClientRect()
       let w = b.width
@@ -504,6 +506,8 @@ function detectar(opcoes) {
   for (const el of document.querySelectorAll(controle)) {
     if (!visivel(el) || el.disabled) continue
     const b = el.getBoundingClientRect()
+    // Espelho de uma linha da lista fino demais para separar (200 sessões num dia): abre pela linha.
+    if (el.hasAttribute('data-espelho') && b.width < 4) continue
     const x = (b.left + b.right) / 2
     const y = (b.top + b.bottom) / 2
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue

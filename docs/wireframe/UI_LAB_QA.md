@@ -52,6 +52,7 @@ Cada rodada parte do build do momento; o que ela acha vira correção num compon
 ## Exceções aceitas
 
 - **Controles desabilitados** (e o rótulo que os envolve): fora do contraste, como no WCAG 1.4.3.
+- **Bloco de gráfico com `data-espelho`** (linha do dia do Meu tempo): pode ser menor que 44 px no toque porque a mesma sessão abre pela linha da lista, com alvo inteiro. Só vale quando a linha equivalente está na mesma tela.
 - **Colunas em pilha** (`DuasPilhas`, `data-pilha`) e **coluna lateral sticky**: o fim da pilha mais curta é o desenho do padrão, não vão.
 - **Barra sticky** que flutua sobre o conteúdo ao rolar (Confirmações): não é sobreposição.
 - **Moldura do aparelho** no app do cliente: raio fixo (desenha o hardware).
