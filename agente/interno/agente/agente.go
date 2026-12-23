@@ -227,7 +227,6 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 	a.varredor = &indice.Varredor{Indice: ix, Disco: limites.NovaBanda(disco), NovoID: novoID, AoEnfileirar: func() { sinalizar(a.temEnvio) },
 		Assentar: assentar, MaximoHash: indice.MaximoHashPadrao, PrazoArquivo: indice.PrazoArquivoPadrao, PrazoHash: indice.PrazoHashPadrao}
 	defer a.fecharRaizes()
-	a.carregarDoServidor()
 
 	trabalho, revogar := context.WithCancelCause(ctx)
 	defer revogar(nil)
@@ -254,6 +253,9 @@ func umVinculo(ctx context.Context, op Opcoes) error {
 			}
 		}
 	})
+	// Só depois do batimento: abrir pastas num servidor de arquivos desligado demora, e sem
+	// batida o supervisor tomaria a demora por travamento.
+	a.carregarDoServidor()
 	for _, f := range []func(context.Context){a.ligarCanal, a.varrer, a.enviar, a.saude, a.observar, a.atualizar} {
 		wg.Go(func() { f(trabalho) })
 	}
@@ -333,7 +335,11 @@ func (a *agente) versaoDasRaizes() int {
 
 var errSemResposta = errors.New("a pasta não respondeu: o servidor de arquivos está ligado?")
 
-const prazoParaAbrirPadrao = 30 * time.Second
+var (
+	// Os testes trocam os dois, para ensaiar um servidor de arquivos desligado.
+	prazoParaAbrirPadrao = 30 * time.Second
+	abrirRaiz            = raizes.Abrir
+)
 
 // noPrazo faz a chamada de disco da pasta `id` e desiste de esperar depois do prazo. O que
 // voltar atrasado é fechado; enquanto não volta, não se faz outra para a mesma pasta.
@@ -382,7 +388,7 @@ func (a *agente) noPrazo(id string, f func() (*raizes.Raiz, error)) (*raizes.Rai
 func (a *agente) abridor(r protocolo.Raiz) func() (*raizes.Raiz, error) {
 	abrir := a.abrir
 	if abrir == nil {
-		abrir = raizes.Abrir
+		abrir = abrirRaiz
 	}
 	return func() (*raizes.Raiz, error) { return abrir(r.ID, r.Caminho, a.politica) }
 }
@@ -396,17 +402,27 @@ func (a *agente) aplicar(s doServidor) {
 		a.cancelarVarredura()
 	}
 	a.mu.Unlock()
+	// Todas ao mesmo tempo: com o servidor de arquivos desligado a espera é a de um prazo, e
+	// não a soma deles (o supervisor espera a versão nova conectar).
+	tentadas := make([]struct {
+		raiz *raizes.Raiz
+		err  error
+	}, len(s.Raizes))
+	var espera sync.WaitGroup
+	for i, r := range s.Raizes {
+		espera.Go(func() { tentadas[i].raiz, tentadas[i].err = a.noPrazo(r.ID, a.abridor(r)) })
+	}
+	espera.Wait()
 	abertas, problemas := map[string]*raizes.Raiz{}, map[string]string{}
 	manter := map[string]bool{}
-	for _, r := range s.Raizes {
+	for i, r := range s.Raizes {
 		manter[r.ID] = true
-		aberta, err := a.noPrazo(r.ID, a.abridor(r))
-		if err != nil {
+		if err := tentadas[i].err; err != nil {
 			problemas[r.ID] = err.Error()
 			a.log.Warn("pasta não aberta", "caminho", r.Caminho, "erro", semNome(err))
 			continue
 		}
-		abertas[r.ID] = aberta
+		abertas[r.ID] = tentadas[i].raiz
 	}
 	a.mu.Lock()
 	antigas := a.abertas

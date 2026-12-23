@@ -46,10 +46,20 @@ jobs:
       - name: Instala o serviço de verdade (systemd), confere e remove
         working-directory: agente
         run: |
+          # O que o `vincular` deixa antes da instalação passa para a conta do serviço.
+          sudo mkdir -p /var/lib/heild-agente
+          sudo touch /var/lib/heild-agente/chave
           sudo dist/linux-amd64/agente-heild instalar
           sleep 8
           systemctl is-active heild-agente || { sudo journalctl -u heild-agente --no-pager | tail -40; exit 1; }
-          test "$(sudo stat -c %U /var/lib/heild-agente)" = heild-agente
+          test "$(sudo stat -c '%U %G %a' /var/lib/heild-agente)" = "root heild-agente 1770"
+          test "$(sudo stat -c %U /var/lib/heild-agente/chave)" = heild-agente
+          test "$(sudo stat -c %U /var/lib/heild-agente/logs)" = heild-agente
+          # O config.json do root não é apagado nem trocado pela conta do serviço, que grava o resto.
+          sudo sh -c 'echo "{}" > /var/lib/heild-agente/config.json'
+          sudo -u heild-agente touch /var/lib/heild-agente/indice-ci.db
+          if sudo -u heild-agente rm -f /var/lib/heild-agente/config.json; then echo "a conta do serviço apagou o config.json"; exit 1; fi
+          if sudo -u heild-agente mv -f /var/lib/heild-agente/indice-ci.db /var/lib/heild-agente/config.json; then echo "a conta do serviço trocou o config.json"; exit 1; fi
           sudo dist/linux-amd64/agente-heild desinstalar --apagar-dados
       - name: Integração do programa com a API (Postgres real)
         run: |
@@ -87,6 +97,10 @@ jobs:
           $privilegios
           $todos = [regex]::Matches($privilegios, "Se\w+Privilege") | ForEach-Object { $_.Value }
           if (($todos -join ",") -ne "SeChangeNotifyPrivilege") { throw "privilégios do serviço: $($todos -join ',')" }
+          # E o token do processo que está rodando, que o próprio serviço registra ao subir.
+          $registro = Get-Content "$env:ProgramData\Heild\Agente\logs\*.log" | Select-String '"privilegios"' | Select-Object -Last 1
+          "$registro"
+          if ("$registro" -notmatch '"privilegios":"SeChangeNotifyPrivilege"') { throw "o token do serviço tem outros privilégios: $registro" }
           # Reinstalação por cima: o serviço é atualizado, não apagado, e volta a rodar.
           ./agente-heild.exe instalar
           if ($LASTEXITCODE -ne 0) { throw "reinstalar falhou" }

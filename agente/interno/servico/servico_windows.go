@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
+	"github.com/aphesist/heild/agente/interno/config"
 	"github.com/aphesist/heild/agente/interno/sistema"
 )
 
@@ -70,11 +71,44 @@ func Executar(log *slog.Logger, trabalho func(context.Context) error) error {
 		return err
 	}
 	if noServico {
+		// Com o que o processo de fato ficou, e não só com o que foi pedido na instalação.
+		if p, err := privilegios(); err != nil {
+			log.Warn("ler os privilégios do serviço", "erro", err.Error())
+		} else {
+			log.Info("serviço iniciado", "privilegios", p)
+		}
 		return svc.Run(Nome, tratador{log, trabalho})
 	}
 	ctx, parar := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer parar()
 	return trabalho(ctx)
+}
+
+var procNomeDoPrivilegio = windows.NewLazySystemDLL("advapi32.dll").NewProc("LookupPrivilegeNameW")
+
+// privilegios são os nomes dos privilégios no token deste processo.
+func privilegios() (string, error) {
+	token := windows.GetCurrentProcessToken()
+	var n uint32
+	_ = windows.GetTokenInformation(token, windows.TokenPrivileges, nil, 0, &n)
+	if n == 0 {
+		return "", errors.New("o token não informou os privilégios")
+	}
+	b := make([]byte, n)
+	if err := windows.GetTokenInformation(token, windows.TokenPrivileges, &b[0], n, &n); err != nil {
+		return "", err
+	}
+	var nomes []string
+	for _, p := range (*windows.Tokenprivileges)(unsafe.Pointer(&b[0])).AllPrivileges() {
+		var nome [128]uint16
+		tamanho := uint32(len(nome))
+		luid := p.Luid
+		if r, _, err := procNomeDoPrivilegio.Call(0, uintptr(unsafe.Pointer(&luid)), uintptr(unsafe.Pointer(&nome[0])), uintptr(unsafe.Pointer(&tamanho))); r == 0 {
+			return "", err
+		}
+		nomes = append(nomes, windows.UTF16ToString(nome[:tamanho]))
+	}
+	return strings.Join(nomes, ","), nil
 }
 
 func copiar(de, para string) error {
@@ -117,8 +151,12 @@ func donoAceito(dono *windows.SID) bool {
 	return err == nil && eu.IsElevated() && u.User.Sid.Equals(dono)
 }
 
-// donoConfiavel confere o dono do que já está na pasta de dados.
+// donoConfiavel confere o que já está na pasta de dados: o dono e, num arquivo, se ele não tem
+// outro nome (mudar a permissão por um link físico mudaria a do outro).
 func donoConfiavel(caminho string) error {
+	if err := umNomeSo(caminho); err != nil {
+		return err
+	}
 	sd, err := windows.GetNamedSecurityInfo(caminho, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
 	if err != nil {
 		return fmt.Errorf("ler o dono de %s: %w", caminho, err)
@@ -133,10 +171,31 @@ func donoConfiavel(caminho string) error {
 	return nil
 }
 
+func umNomeSo(caminho string) error {
+	nome, err := windows.UTF16PtrFromString(caminho)
+	if err != nil {
+		return err
+	}
+	h, err := windows.CreateFile(nome, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return fmt.Errorf("abrir %s: %w", caminho, err)
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return err
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 && info.NumberOfLinks > 1 {
+		return fmt.Errorf("%s tem mais de um nome (link físico): apague a pasta de dados e rode de novo", caminho)
+	}
+	return nil
+}
+
 // garantirPasta deixa a pasta com dono Administradores e só a lista `dacl`. Se ela não existe,
-// já nasce fechada. Se existe, o dono é conferido antes de qualquer mudança: quem a criou pode
-// ter guardado um identificador aberto com direito de mudar a permissão depois. Tudo é feito
-// pelo mesmo identificador, sem compartilhar a exclusão, para o caminho não ser trocado no meio.
+// já nasce fechada. Se existe, o dono e a lista são conferidos antes de qualquer mudança: quem
+// pôde escrever nela pode ter guardado um identificador aberto. Tudo é feito pelo mesmo
+// identificador, sem compartilhar a exclusão, para o caminho não ser trocado no meio.
 func garantirPasta(caminho, dacl string) error {
 	sd, err := windows.SecurityDescriptorFromString("O:BA" + dacl)
 	if err != nil {
@@ -161,7 +220,8 @@ func garantirPasta(caminho, dacl string) error {
 	} else if err != nil {
 		return fmt.Errorf("criar %s: %w", caminho, err)
 	}
-	h, err := windows.CreateFile(nome, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER|windows.FILE_READ_ATTRIBUTES,
+	// Com FILE_LIST_DIRECTORY o compartilhamento passa a valer: ninguém a renomeia ou apaga.
+	h, err := windows.CreateFile(nome, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER|windows.FILE_READ_ATTRIBUTES|windows.FILE_LIST_DIRECTORY,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
 		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
@@ -175,17 +235,24 @@ func garantirPasta(caminho, dacl string) error {
 	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
 		return fmt.Errorf("%s é um atalho, uma junção ou não é pasta: apague e rode de novo", caminho)
 	}
+	atual, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("ler o dono de %s: %w", caminho, err)
+	}
+	quem, _, err := atual.Owner()
+	if err != nil {
+		return err
+	}
+	if !donoAceito(quem) {
+		return fmt.Errorf("%s foi criada por outro usuário: apague-a e rode de novo", caminho)
+	}
 	if !criada {
-		atual, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
-		if err != nil {
-			return fmt.Errorf("ler o dono de %s: %w", caminho, err)
-		}
-		quem, _, err := atual.Owner()
+		fechada, err := sistema.SoConfiaveisEscrevem(atual, sistema.DireitosDeEscrita, donoAceito)
 		if err != nil {
 			return err
 		}
-		if !donoAceito(quem) {
-			return fmt.Errorf("%s foi criada por outro usuário: apague-a e rode de novo", caminho)
+		if !fechada {
+			return fmt.Errorf("outros usuários podem escrever em %s: apague-a e rode de novo", caminho)
 		}
 	}
 	if err := windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, dono, nil, lista, nil); err != nil {
@@ -225,21 +292,61 @@ func ProtegerDados(dados string) error {
 	if err := conferirConteudo(dados, donoConfiavel); err != nil {
 		return err
 	}
+	// O config.json que o serviço possa ter escrito não recebe o aval de ser protegido.
+	if _, err := sistema.LerDoAdministrador(config.Arquivo(dados)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := ProtegerConfig(dados); err != nil {
+		return err
+	}
 	entradas, err := os.ReadDir(dados)
-	if err != nil || len(entradas) == 0 {
+	if err != nil {
 		return err
 	}
-	// O conteúdo passa a só herdar da pasta.
-	conteudo := filepath.Join(dados, "*")
-	if err := icacls(conteudo, "/setowner", admins, "/T", "/L"); err != nil {
-		return err
+	// O resto passa a só herdar da pasta. O config.json fica como está.
+	for _, nome := range paraReabrir(entradas) {
+		item := filepath.Join(dados, nome)
+		if err := icacls(item, "/setowner", admins, "/T", "/L"); err != nil {
+			return err
+		}
+		if err := icacls(item, "/reset", "/T", "/L"); err != nil {
+			return err
+		}
 	}
-	if err := icacls(conteudo, "/reset", "/T", "/L"); err != nil {
-		return err
+	return nil
+}
+
+// Pausar para o serviço, se estiver rodando, e devolve como religá-lo.
+func Pausar() (func(), error) {
+	nada := func() {}
+	m, err := mgr.Connect()
+	if err != nil {
+		// Sem elevação não há serviço a parar; gravar o vínculo dirá o que falta.
+		return nada, nil
 	}
-	// O reset abriu o config.json para o serviço gravar: fecha de novo já, mesmo que o que
-	// vier depois (o vínculo) falhe.
-	return ProtegerConfig(dados)
+	s, err := m.OpenService(Nome)
+	if err != nil {
+		_ = m.Disconnect()
+		return nada, nil
+	}
+	fechar := func() {
+		_ = s.Close()
+		_ = m.Disconnect()
+	}
+	estado, err := s.Query()
+	if err != nil || estado.State == svc.Stopped {
+		fechar()
+		return nada, err
+	}
+	if err := parar(s, time.Minute); err != nil {
+		religar(s)
+		fechar()
+		return nada, err
+	}
+	return func() {
+		religar(s)
+		fechar()
+	}, nil
 }
 
 // reduzirPrivilegios: a conta virtual viria com os privilégios padrão de um serviço, entre eles

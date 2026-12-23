@@ -18,7 +18,9 @@ func TestMarcarDaInternet(t *testing.T) {
 	if err := root.WriteFile("temporario", []byte("conteúdo"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	MarcarDaInternet(root, "temporario")
+	if err := MarcarDaInternet(root, "temporario"); err != nil {
+		t.Fatal(err)
+	}
 	if err := root.Link("temporario", "planilha.xls"); err != nil {
 		t.Fatal(err)
 	}

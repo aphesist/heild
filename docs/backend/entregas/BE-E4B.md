@@ -6,8 +6,13 @@ Heild guarda índice, texto e miniaturas. Desenho: `docs/planos/apis/ARMAZENAMEN
 ## Ainda não instalar em escritório nenhum
 
 A segunda revisão de segurança liberou integrar no `backend`, mas **não instalar**. Os itens
-dela [anteriores à primeira instalação](#antes-da-primeira-instalação-segunda-revisão) estão
-corrigidos, ainda sem nova revisão, e falta este ensaio num Windows de verdade.
+dela [anteriores à primeira instalação](#antes-da-primeira-instalação-segunda-revisão) e os da
+[terceira revisão](#terceira-revisão) foram tratados; a última rodada ainda não foi revista.
+Falta, antes de instalar:
+
+- **Gerar a chave de publicação** (`heild-assinar chave`) e compilar com ela o programa que vai
+  ser instalado. Ela vai dentro do programa: o que for instalado sem chave não se atualiza.
+- Este ensaio num Windows de verdade.
 
 O CI roda os testes de unidade e instala, reinstala e remove o serviço num Windows Server 2025,
 **sem vínculo**. Antes do piloto, num Windows do tipo do escritório:
@@ -21,9 +26,14 @@ O CI roda os testes de unidade e instala, reinstala e remove o serviço num Wind
 3. **Parar e reinstalar** o serviço com um envio grande em andamento.
 4. **Proxy** do escritório (o do sistema, o com autenticação, o que corta WebSocket).
 5. **Caminhos de rede** (`\\servidor\pasta`, o UNC para a própria máquina, unidade mapeada).
-6. **Privilégios efetivos** do serviço (`whoami /priv` na conta dele).
-7. **NAS desligado** com o serviço rodando.
+6. **Privilégios efetivos** do serviço (o registro dele diz quais são ao subir).
+7. **NAS desligado** com o serviço rodando, e no arranque com várias pastas.
 8. **Uma atualização completa**, do `heild-assinar` à versão nova conectada.
+9. **Plantados pela conta do serviço:** link físico em `versoes`; junção criada entre a
+   conferência e o `icacls`, com o serviço vivo.
+10. `ProgramData` e `SystemRoot` vêm do ambiente: conferir o que acontece com eles trocados.
+11. **PowerShell 5.1** com `-PastaPermitida "D:\Meus Arquivos\"` (a barra no fim pode embaralhar
+    os argumentos).
 
 Nada foi aplicado em nuvem. Em Windows, o programa só rodou no CI (`.github/workflows/agente.yml`,
 Windows Server 2025): testes de unidade, inclusive junção, DPAPI e permissões da pasta de dados,
@@ -75,9 +85,12 @@ Saem em `agente/dist`: binários estáticos de Windows e Linux (amd64 e arm64), 
 
 ```bash
 go run ./cmd/heild-assinar chave --saida /fora/do/repositorio/chave   # uma vez, pelo dono
-go run ./cmd/heild-assinar manifesto --chave /fora/.../chave --versao 1.0.1 --canal piloto \
-  --pasta $HEILD_AGENTE_ATUALIZACOES/piloto linux-amd64=... windows-amd64=...
+go run ./cmd/heild-assinar manifesto --chave /fora/.../chave --confia <pública do 1º build> \
+  --versao 1.0.1 --canal piloto --pasta $HEILD_AGENTE_ATUALIZACOES/piloto \
+  linux-amd64=... windows-amd64=...
 ```
+
+`--confia` é obrigatória: se não houver caminho dela até a chave que assina, nada é publicado.
 
 Compile com o `construir.sh` e o mesmo número: o `heild-assinar` lê a versão gravada no
 programa e recusa publicar um binário que se diga de outra (o agente o aplicaria sem sair da
@@ -112,7 +125,12 @@ agente-heild pastas --host-arquivo balde.s3.sa-east-1.amazonaws.com
 
 O `config.json` é do root (Linux) ou de Administradores (Windows) e o serviço só o lê; se o
 dono for outro, ou se mais alguém puder gravar nele, o serviço não sobe. Quem editar na mão
-precisa manter o dono e a permissão.
+precisa manter o dono e a permissão. `instalar`, `pastas` e `vincular` também não leem um
+`config.json` que não seja do administrador: apague-o e vincule de novo.
+
+No Linux, instalado, `/var/lib/heild-agente` é `root:heild-agente` com o bit *sticky* (1770): o
+serviço cria e troca o que é dele e não apaga nem substitui o `config.json`. No Windows,
+`vincular` para o serviço enquanto refaz a pasta de dados e o religa no fim.
 
 Só se gravam documentos, dados fiscais e imagens (PDF, XML, TXT, CSV, JSON, RTF, DOC/X, ODT,
 XLS/X, ODS, imagens, OFX, OFC, QIF, REC, DEC, DBK, P7S, ZIP). Outro tipo é recusado; a lista
@@ -128,8 +146,9 @@ um NAS, e qual.) Se for NAS, a imagem de contêiner precisa vir antes do piloto.
 
 Se os arquivos estiverem **noutra máquina** (`\\servidor\pasta`), a conta virtual do Windows
 só alcança a rede como a conta do computador (e não alcança nada em grupo de trabalho): instale
-no servidor que guarda os arquivos ou troque a conta do serviço por uma com leitura no
-compartilhamento. Unidade mapeada (`Z:`) não existe para serviço.
+no servidor que guarda os arquivos. **Não troque a conta do serviço:** a pasta de dados só
+libera `NT SERVICE\HeildAgente`, e com outra conta o programa não confere o `config.json`.
+Unidade mapeada (`Z:`) não existe para serviço.
 
 ## Variáveis da API
 
@@ -210,14 +229,18 @@ nova, e a declaração passa a ir dentro de todo manifesto:
 ```bash
 go run ./cmd/heild-assinar chave --saida /fora/do/repositorio/chave-nova
 go run ./cmd/heild-assinar rotacao --chave /fora/.../chave-antiga --nova <pública nova> --saida elo.json
-go run ./cmd/heild-assinar manifesto --chave /fora/.../chave-nova --cadeia elo.json ...
+go run ./cmd/heild-assinar manifesto --chave /fora/.../chave-nova \
+  --confia <pública do 1º build> --cadeia elo.json ...
 ```
 
 Compile as versões seguintes com a chave nova em `HEILD_CHAVE_ATUALIZACAO`. Quem ficou
 desligado chega lá pela cadeia (guarde os `elo.json`: numa segunda troca vão os dois, na
-ordem, até 8). Depois de atualizado, o agente recusa o que a chave antiga assinar. Isso **não**
-cobre chave vazada: quem a tem declara a sua, e o programa instalado continua confiando nela;
-nesse caso, reinstalar. Perdida a privada sem declarar a sucessora, também. Guardar fora de
+ordem, até 8). `--confia` continua sendo a primeira chave, e o `heild-assinar` recusa cadeia a
+que falte um elo, fora de ordem ou assinada por outra chave.
+
+**A troca não revoga a antiga.** O programa instalado, que é quem confere antes de executar,
+aceita o que ela assinar para sempre; só o agente já atualizado, ao baixar, passa a recusar.
+Chave vazada ou perdida sem sucessora declarada se resolve **reinstalando**. Guardar fora de
 máquina ligada à internet, com cópia.
 
 ### Tabelas: todas só do servidor
@@ -290,19 +313,19 @@ para integrar:
 
 | Item | O que foi feito | Teste |
 | --- | --- | --- |
-| A1 (alta) pasta criada antes | `Heild` e `Agente` nascem já fechadas; se existem, são abertas sem seguir junção, o dono é conferido antes de qualquer mudança e a lista é aplicada pelo identificador aberto | `dados_windows_test.go` (CI Windows) |
-| M1 privilégios do serviço | Só `SeChangeNotifyPrivilege` | passo do CI no Windows (`sc qprivs`) |
-| M2 rotação de chave | Cadeia de declarações assinadas, conferida a partir da chave do programa | `TestRotacaoDeChave` |
+| A1 (alta) pasta criada antes | `Heild` e `Agente` nascem já fechadas; se existem, são abertas sem seguir junção, o dono **e a lista de acesso** são conferidos antes de qualquer mudança e a nova é aplicada pelo identificador aberto | `dados_windows_test.go` (CI Windows) |
+| M1 privilégios do serviço | Só `SeChangeNotifyPrivilege` | passos do CI no Windows (`sc qprivs` e o token do serviço rodando) |
+| M2 rotação de chave | Cadeia de declarações assinadas, conferida a partir da chave do programa | `TestRotacaoDeChave`, `TestCadeiaQuebradaNaoEPublicada`, `TestAtualizaPelaChaveAntigaEPelaDeclarada` |
 | M3, T1 | Já no PR anterior | |
-| M4 NAS fora do ar | Pastas abertas fora da trava do batimento, com prazo de 30 s; uma chamada presa por pasta | `TestPastaQueNaoRespondeNaoTrava` |
+| M4 NAS fora do ar | Pastas abertas fora da trava do batimento, todas juntas, com um prazo de 30 s; o batimento começa antes; uma chamada presa por pasta | `TestPastaQueNaoRespondeNaoTrava`, `TestPastasDesligadasEsperamJuntas`, `TestBatimentoAntesDasPastas` |
 | M5 erro de leitura | O mesmo recuo do arquivo instável | `TestErroDeLeituraEspacaAsTentativas` |
-| M6 escrita no `config.json` | O reset refecha o arquivo; no Linux ele nunca passa para o serviço; no Windows a lista de acesso é conferida | `TestDescritorDoConfig` (CI Windows) |
-| B1 documento com macro | Marca da Web no que o agente grava (o Office abre protegido) | `TestMarcarDaInternet` (CI Windows) |
+| M6 escrita no `config.json` | Ver a [terceira revisão](#terceira-revisão), itens 1 e 2 | |
+| B1 documento com macro | Marca da Web no que o agente grava (o Office abre protegido); onde o disco não a guarda, `.doc`, `.xls` e `.rtf` não são gravados | `TestGravarMarcaAOrigem`, `TestMarcarDaInternet` (CI Windows) |
 | B2 leitura sem trilha | Evento `agente.arquivo.lido`, sem o endereço temporário | `integracao.test.ts` |
 | B3 hosts do administrador | Ficam num vínculo novo com o mesmo servidor, como o canal | `TestVinculoNovoNaoTrocaOsHostsDoAdministrador` |
 | B4 `-Substituir` | No `instalar.ps1`; o vínculo antigo é avisado, e se revoga na tela | |
 | B5 parada demorada | O religamento é registrado antes da parada e espera o serviço parar | |
-| B6 volume em XFS | UUID do sistema de arquivos | `TestGeometriaXFS`, só o número do ioctl: **não rodou num XFS de verdade** |
+| B6 volume em XFS | UUID do sistema de arquivos | `TestGeometriaXFS` e `TestVolumeDoXFSEOUUID`: **não rodou num XFS de verdade** |
 | B7 assinatura inválida | `instalar.ps1` recusa; sem assinatura, avisa | |
 | B8 índice grande | O batimento não percorre o índice. **Continua** o mapa em memória na varredura (267 MiB com 1 milhão de arquivos) | |
 | T2 | | `TestConfigSoltoNaoEUsado` |
@@ -310,13 +333,34 @@ para integrar:
 | T4 | | `TestDonoAceito` (CI Windows) |
 | CI no Windows | Os testes do supervisor passam a rodar lá. **Continuam só no Linux** `raizes_test.go` e o ponta a ponta | |
 
+## Terceira revisão
+
+Sobre `1fac762`. M4 e M6 tinham fechado **em parte**.
+
+| Achado | O que foi feito | Teste |
+| --- | --- | --- |
+| 1. M6 no Linux: o root dava o aval ao `config.json` escrito pelo serviço | A pasta de dados é do root, com *sticky*; como root, só se lê `config.json` do root, conferido no arquivo aberto | `TestLerSoDoAdministrador`, `TestPastaFechadaProtegeOConfig`, `TestComandosNaoPartemDoConfigDeOutro`, `TestHerdarDonoDeixaOConfig`, passo do CI no Linux |
+| 2. M6 no Windows: janela ao gravar e no reset | O temporário nasce com a lista final, sem compartilhar; o `config.json` fica fora do `/setowner` e do `/reset`; o que outro pode gravar é recusado; `vincular` para o serviço | `TestTemporarioDoConfigNasceFechado`, `TestProtegerDadosRecusaConfigAberto` (CI Windows), `TestParaReabrir` |
+| 3. M4 no arranque | Batimento antes de abrir as pastas, abertas em paralelo | ver M4 |
+| 4. A1: pasta de dono confiável e lista frouxa | Recusada, sem mudar nada | `TestProtegerDadosRecusaPastaAberta` (CI Windows) |
+| 5. M2: cadeia quebrada publicada sem aviso | `--confia` obrigatória, cada elo conferido; o documento diz que a troca não revoga | ver M2 |
+| 7. B1 falhava aberto e em silêncio | Ver B1; o aviso vai na saúde do agente | ver B1 |
+| 9. `garantirPasta` | Abre com `FILE_LIST_DIRECTORY` e confere o dono também na pasta recém-criada | `dados_windows_test.go` (CI Windows) |
+| link físico na pasta de dados | A instalação recusa arquivo com mais de um nome | `TestProtegerDadosRecusaLinkFisico` (CI Windows) |
+
+**Não feitos, baixos:**
+
+- 6 (B7): `instalar.ps1` ainda só avisa quando o programa não tem assinatura e não confere quem
+  assinou. Muda quando houver certificado: recusar `NotSigned` e comparar o signatário.
+- 8: conta do serviço diferente da virtual não é suportada (ver "Instalar no escritório").
+
 O que continua aberto, além do ensaio:
 
-- No Windows, o `config.json` novo herda por um instante a escrita da pasta, antes de ser
-  fechado; um serviço já comprometido poderia guardar um identificador nesse intervalo. Fechar
-  de vez pede a configuração numa pasta em que o serviço só leia.
+- B8: o mapa em memória na varredura.
+- `raizes_test.go` e o ponta a ponta só rodam no Linux.
 - A versão nova roda de uma pasta que a conta do serviço grava (P1).
-- A marca da Web só existe onde o disco tem fluxo alternativo (NTFS).
+- `sudo agente-heild rodar` numa instalação deixa arquivos do root na pasta de dados, que o
+  serviço não substitui; `sudo agente-heild instalar` os devolve.
 
 ## O que falta
 

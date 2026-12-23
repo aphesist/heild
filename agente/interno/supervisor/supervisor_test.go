@@ -117,14 +117,14 @@ func programaCom(t *testing.T, papel, resto string) []byte {
 	return append(append(slices.Clone(b), make([]byte, 600)...), fim...)
 }
 
-func publicar(t *testing.T, dados, v string, programa []byte, privada ed25519.PrivateKey) {
+func publicar(t *testing.T, dados, v string, programa []byte, privada ed25519.PrivateKey, cadeia ...atualizacao.Elo) {
 	t.Helper()
 	dir := filepath.Join(atualizacao.Pasta(dados), v)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	soma := sha256.Sum256(programa)
-	m, _ := json.Marshal(atualizacao.Manifesto{Versao: v, Canal: "estavel", Binarios: map[string]atualizacao.Binario{atualizacao.Plataforma(): {Arquivo: "agente-heild", Tamanho: int64(len(programa)), SHA256: hex.EncodeToString(soma[:])}}})
+	m, _ := json.Marshal(atualizacao.Manifesto{Cadeia: cadeia, Versao: v, Canal: "estavel", Binarios: map[string]atualizacao.Binario{atualizacao.Plataforma(): {Arquivo: "agente-heild", Tamanho: int64(len(programa)), SHA256: hex.EncodeToString(soma[:])}}})
 	for nome, b := range map[string][]byte{atualizacao.Programa(): programa, "manifesto.json": m, "manifesto.sig": []byte(base64.RawURLEncoding.EncodeToString(ed25519.Sign(privada, m)))} {
 		if err := os.WriteFile(filepath.Join(dir, nome), b, 0o755); err != nil {
 			t.Fatal(err)
@@ -281,5 +281,31 @@ func TestPendenteIgualAAplicadaEIgnorada(t *testing.T) {
 	// Rodou uma vez, como versão aplicada (sem o marcador de saúde de quem está sendo tentado).
 	if string(b) != "x\n" || atualizacao.Ler(dados, "pendente") != "" || atualizacao.Estado(dados) != nil {
 		t.Fatalf("%q pendente=%q", b, atualizacao.Ler(dados, "pendente"))
+	}
+}
+
+// Instalado com a chave antiga: aplica a versão assinada por ela e depois a assinada pela nova,
+// declarada na cadeia.
+func TestAtualizaPelaChaveAntigaEPelaDeclarada(t *testing.T) {
+	antiga := comChave(t)
+	publica, nova, _ := ed25519.GenerateKey(rand.Reader)
+	declarada := base64.RawURLEncoding.EncodeToString(publica)
+	elo := atualizacao.Elo{Chave: declarada, Assinatura: base64.RawURLEncoding.EncodeToString(ed25519.Sign(antiga, atualizacao.TextoDoElo(declarada)))}
+	dados := t.TempDir()
+	proprio := instalado(t, dados)
+	for _, c := range []struct {
+		versao  string
+		privada ed25519.PrivateKey
+		cadeia  []atualizacao.Elo
+	}{{"9.0.0", antiga, nil}, {"9.1.0", nova, []atualizacao.Elo{elo}}} {
+		publicar(t, dados, c.versao, programaCom(t, "conecta", ""), c.privada, c.cadeia...)
+		s := &Supervisor{Dados: dados, Proprio: proprio, PrazoSaude: 30 * time.Second, Espera: 10 * time.Millisecond}
+		ate(t, s, func() bool {
+			e := atualizacao.Estado(dados)
+			return e != nil && e.Versao == c.versao && e.Estado == "aplicada"
+		})
+		if v := atualizacao.Ler(dados, "atual"); v != c.versao {
+			t.Fatal("atual:", v)
+		}
 	}
 }

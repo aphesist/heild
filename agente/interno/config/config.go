@@ -11,6 +11,7 @@ import (
 	"runtime"
 
 	"github.com/aphesist/heild/agente/interno/raizes"
+	"github.com/aphesist/heild/agente/interno/sistema"
 )
 
 // Config é escrita no vínculo; o resto o dono da máquina pode ajustar (limites e pastas permitidas).
@@ -81,7 +82,7 @@ var ErrSemVinculo = errors.New("este servidor ainda não foi vinculado: rode `ag
 
 func Ler(dados string) (Config, error) {
 	var c Config
-	b, err := os.ReadFile(arquivo(dados))
+	b, err := sistema.LerDoAdministrador(arquivo(dados))
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, ErrSemVinculo
 	}
@@ -102,12 +103,16 @@ func Gravar(dados string, c Config) error {
 	if err != nil {
 		return err
 	}
-	return GravarAtomico(arquivo(dados), b, 0o600)
+	return gravar(arquivo(dados), b, 0o600, sistema.CriarTemporarioDoAdministrador)
 }
 
 // GravarAtomico grava num temporário e renomeia: queda no meio não deixa arquivo pela metade.
 func GravarAtomico(caminho string, b []byte, modo fs.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(caminho), ".tmp-*")
+	return gravar(caminho, b, modo, func(pasta string) (*os.File, error) { return os.CreateTemp(pasta, ".tmp-*") })
+}
+
+func gravar(caminho string, b []byte, modo fs.FileMode, criar func(string) (*os.File, error)) error {
+	f, err := criar(filepath.Dir(caminho))
 	if err != nil {
 		return err
 	}

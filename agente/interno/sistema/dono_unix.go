@@ -8,10 +8,11 @@ import (
 	"syscall"
 )
 
-// HerdarDono passa o que está na pasta para o dono dela: `vincular` e `instalar` rodam como
-// root e o serviço, como a conta própria, precisa ler a chave e a configuração. Tudo por
-// dentro da pasta (os.Root): como ela é da conta do serviço, um link posto ali não faz o root
-// trocar o dono de um arquivo de fora.
+// HerdarDono passa o que está na pasta para a conta que a usa: `vincular` e `instalar` rodam
+// como root e o serviço precisa ler a chave. Numa instalação a pasta é do root, e o conteúdo
+// vai para a conta do serviço; numa pasta de outra pessoa (desenvolvimento), para o dono dela.
+// Tudo por dentro da pasta (os.Root): um link posto ali não faz o root trocar o dono de um
+// arquivo de fora.
 func HerdarDono(pasta string) error {
 	info, err := os.Stat(pasta)
 	if err != nil {
@@ -21,6 +22,17 @@ func HerdarDono(pasta string) error {
 	if !ok || os.Geteuid() != 0 {
 		return nil
 	}
+	uid, gid := int(s.Uid), int(s.Gid)
+	if uid == 0 {
+		var existe bool
+		if uid, gid, existe = ContaNoSistema(); !existe {
+			return nil
+		}
+	}
+	return herdar(pasta, uid, gid, (*os.Root).Lchown)
+}
+
+func herdar(pasta string, uid, gid int, trocar func(*os.Root, string, int, int) error) error {
 	raiz, err := os.OpenRoot(pasta)
 	if err != nil {
 		return err
@@ -30,10 +42,11 @@ func HerdarDono(pasta string) error {
 		if err != nil {
 			return err
 		}
-		// O config.json é do root: nunca passa, nem por um instante, para a conta do serviço.
-		if p == "config.json" {
+		// A própria pasta não muda de dono, e o config.json é do root: nunca passa, nem por um
+		// instante, para a conta do serviço.
+		if p == "." || p == "config.json" {
 			return nil
 		}
-		return raiz.Lchown(p, int(s.Uid), int(s.Gid))
+		return trocar(raiz, p, uid, gid)
 	})
 }

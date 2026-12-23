@@ -69,6 +69,19 @@ func conferirConteudo(dados string, dono func(string) error) error {
 	})
 }
 
+// paraReabrir são os itens da pasta de dados cuja permissão volta a ser a herdada. Ficam de
+// fora o config.json, que passaria a aceitar gravação do serviço, e os temporários dele.
+func paraReabrir(entradas []fs.DirEntry) []string {
+	var nomes []string
+	for _, e := range entradas {
+		if strings.EqualFold(e.Name(), "config.json") || strings.HasPrefix(e.Name(), ".tmp-") {
+			continue
+		}
+		nomes = append(nomes, e.Name())
+	}
+	return nomes
+}
+
 // ProtegerConfig fecha o config.json: só o administrador muda o que pode ser compartilhado.
 func ProtegerConfig(dados string) error {
 	return sistema.ProtegerConfig(config.Arquivo(dados))

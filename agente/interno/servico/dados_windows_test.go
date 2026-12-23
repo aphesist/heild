@@ -1,6 +1,7 @@
 package servico
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,21 +9,42 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/aphesist/heild/agente/interno/sistema"
 )
 
-// Quem cria a pasta antes da instalação não fica com acesso a ela.
-func TestProtegerDadosTiraAcessoAntigo(t *testing.T) {
-	dados := filepath.Join(t.TempDir(), "Heild", "Agente")
+// pastaComConfig cria a pasta de dados com um config.json fechado, como o `vincular` deixa.
+func pastaComConfig(t *testing.T) (dados, arquivo string) {
+	t.Helper()
+	dados = filepath.Join(t.TempDir(), "Heild", "Agente")
 	if err := os.MkdirAll(dados, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	arquivo := filepath.Join(dados, "config.json")
+	arquivo = filepath.Join(dados, "config.json")
 	if err := os.WriteFile(arquivo, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := ProtegerConfig(dados); err != nil {
+		t.Fatal(err)
+	}
+	return dados, arquivo
+}
+
+func sddl(t *testing.T, caminho string) string {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(caminho, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sd.String()
+}
+
+// O acesso de leitura que havia antes da instalação sai.
+func TestProtegerDadosTiraAcessoAntigo(t *testing.T) {
+	dados, arquivo := pastaComConfig(t)
 	// S-1-1-0 = Todos.
 	for _, p := range []string{dados, arquivo, filepath.Dir(dados)} {
-		if err := icacls(p, "/grant", "*S-1-1-0:F"); err != nil {
+		if err := icacls(p, "/grant", "*S-1-1-0:R"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -30,11 +52,7 @@ func TestProtegerDadosTiraAcessoAntigo(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{filepath.Dir(dados), dados, arquivo} {
-		sd, err := windows.GetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s := sd.String()
+		s := sddl(t, p)
 		if strings.Contains(s, ";WD)") || !strings.HasPrefix(s, "O:BA") {
 			t.Errorf("%s: %s", p, s)
 		}
@@ -42,6 +60,83 @@ func TestProtegerDadosTiraAcessoAntigo(t *testing.T) {
 		if strings.Contains(s, sidDoServico(Nome)) != (p != filepath.Dir(dados)) {
 			t.Errorf("acesso do serviço em %s: %s", p, s)
 		}
+	}
+}
+
+// Pasta em que outro pode escrever, apagar ou mudar a permissão não é assumida.
+func TestProtegerDadosRecusaPastaAberta(t *testing.T) {
+	for _, direito := range []string{"F", "W", "(WDAC)", "(WO)", "(D)", "(DC)"} {
+		for _, qual := range []string{"a mãe", "a de dados"} {
+			t.Run(qual+" "+direito, func(t *testing.T) {
+				dados := filepath.Join(t.TempDir(), "Heild", "Agente")
+				if err := os.MkdirAll(dados, 0o750); err != nil {
+					t.Fatal(err)
+				}
+				aberta := dados
+				if qual == "a mãe" {
+					aberta = filepath.Dir(dados)
+				}
+				if err := icacls(aberta, "/grant", "*S-1-1-0:"+direito); err != nil {
+					t.Fatal(err)
+				}
+				antes := sddl(t, aberta)
+				if err := ProtegerDados(dados); err == nil {
+					t.Fatal("assumiu a pasta aberta:", antes)
+				}
+				// Fechar a mãe propaga a herança para a de dados: o que não pode sair é a entrada posta.
+				if depois := sddl(t, aberta); !strings.Contains(depois, ";;;WD)") {
+					t.Fatal("fechou em vez de recusar", antes, depois)
+				}
+			})
+		}
+	}
+}
+
+// O config.json em que outro pode gravar não recebe o aval de ser protegido.
+func TestProtegerDadosRecusaConfigAberto(t *testing.T) {
+	dados, arquivo := pastaComConfig(t)
+	if err := icacls(arquivo, "/grant", "*S-1-1-0:W"); err != nil {
+		t.Fatal(err)
+	}
+	antes := sddl(t, arquivo)
+	if err := ProtegerDados(dados); !errors.Is(err, sistema.ErrConfigDeOutro) {
+		t.Fatal("aceitou o config.json aberto:", err)
+	}
+	if depois := sddl(t, arquivo); depois != antes {
+		t.Fatal("mudou antes de recusar", antes, depois)
+	}
+}
+
+// A pasta mãe que é uma junção é recusada, e nada é criado do outro lado.
+func TestProtegerDadosRecusaMaeQueEJuncao(t *testing.T) {
+	base := t.TempDir()
+	fora := filepath.Join(base, "fora")
+	if err := os.MkdirAll(fora, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	mae := filepath.Join(base, "Heild")
+	if saida, err := exec.Command("cmd", "/c", "mklink", "/J", mae, fora).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v: %s", err, saida)
+	}
+	if err := ProtegerDados(filepath.Join(mae, "Agente")); err == nil {
+		t.Fatal("aceitou a mãe que é uma junção")
+	}
+	if entradas, err := os.ReadDir(fora); err != nil || len(entradas) != 0 {
+		t.Fatal("criou do outro lado", entradas, err)
+	}
+}
+
+// Um link físico faria a mudança de permissão alcançar o config.json por outro nome.
+func TestProtegerDadosRecusaLinkFisico(t *testing.T) {
+	dados, arquivo := pastaComConfig(t)
+	if err := os.Mkdir(filepath.Join(dados, "versoes"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(arquivo, filepath.Join(dados, "versoes", "x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ProtegerDados(dados); err == nil {
+		t.Fatal("aceitou um link físico")
 	}
 }
 
@@ -144,5 +239,14 @@ func TestDonoAceito(t *testing.T) {
 		if donoAceito(sid(quem)) != aceito {
 			t.Error(quem, "esperado", aceito)
 		}
+	}
+	// Quem está instalando vale quando elevado (num administrador, o dono é a conta).
+	token := windows.GetCurrentProcessToken()
+	eu, err := token.GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if donoAceito(eu.User.Sid) != token.IsElevated() {
+		t.Error("quem está instalando, elevado:", token.IsElevated())
 	}
 }

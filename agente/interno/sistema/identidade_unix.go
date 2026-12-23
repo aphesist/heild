@@ -30,14 +30,8 @@ func IdentidadeDaPasta(caminho string) (string, error) {
 	}
 	// O id do sistema de arquivos vem do disco; o número do dispositivo (st_dev) muda entre
 	// reinícios em vários casos, por isso não entra.
-	volume := fmt.Sprintf("%x.%x", uint32(fs.Fsid.X__val[0]), uint32(fs.Fsid.X__val[1]))
-	// No XFS esse id vem do número do dispositivo, que muda quando os discos são renumerados:
-	// vale o UUID do sistema de arquivos.
-	if uint32(fs.Type) == magicoXFS {
-		if u, err := uuidXFS(caminho); err == nil {
-			volume = u
-		}
-	}
+	volume := volumeDe(uint32(fs.Type), fmt.Sprintf("%x.%x", uint32(fs.Fsid.X__val[0]), uint32(fs.Fsid.X__val[1])),
+		func() (string, error) { return uuidXFS(caminho) })
 	if deRede[int64(uint32(fs.Type))] || volume == "0.0" {
 		volume = origemDaMontagem(caminho)
 	}
@@ -52,6 +46,17 @@ const (
 	tamanhoGeometriaXFS = 112
 	inicioDoUUID        = 8*4 + 4*8
 )
+
+// volumeDe: no XFS o id do sistema de arquivos vem do número do dispositivo, que muda quando os
+// discos são renumerados; vale o UUID.
+func volumeDe(tipo uint32, fsid string, uuid func() (string, error)) string {
+	if tipo == magicoXFS {
+		if u, err := uuid(); err == nil {
+			return u
+		}
+	}
+	return fsid
+}
 
 func uuidXFS(caminho string) (string, error) {
 	f, err := os.Open(caminho)

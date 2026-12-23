@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/aphesist/heild/agente/interno/config"
 	"github.com/aphesist/heild/agente/interno/raizes"
+	"github.com/aphesist/heild/agente/interno/sistema"
 )
 
 func TestLimitesDeclarados(t *testing.T) {
@@ -94,5 +97,33 @@ func TestVinculoNovoNaoTrocaOsHostsDoAdministrador(t *testing.T) {
 	fixarDoServidor(&novo, []string{"balde.exemplo.com", "*.tudo"}, "piloto")
 	if strings.Join(novo.HostsDeArquivo, ",") != "balde.exemplo.com:443" || novo.CanalAtualizacao != "piloto" {
 		t.Fatal(novo.HostsDeArquivo, novo.CanalAtualizacao)
+	}
+}
+
+// O config.json que a conta do serviço escreveu não serve de partida para `pastas` nem para um
+// vínculo novo, que o gravariam de novo como do administrador.
+func TestComandosNaoPartemDoConfigDeOutro(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() != 0 {
+		t.Skip("precisa de root para trocar o dono")
+	}
+	pasta, dados := t.TempDir(), t.TempDir()
+	arquivo := filepath.Join(dados, "config.json")
+	falso := `{"servidor":"https://atacante.exemplo","dispositivo_id":"d","hosts_de_arquivo":["atacante.exemplo:443"]}`
+	if err := os.WriteFile(arquivo, []byte(falso), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(arquivo, 65534, 65534); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"pastas", "--dados", dados, "--pasta-permitida", pasta},
+		{"vincular", "--dados", dados, "--servidor", "http://127.0.0.1:9", "--codigo", "AAAA-BBBB", "--substituir", "--pasta-permitida", pasta},
+	} {
+		if err := executar(args, io.Discard); !errors.Is(err, sistema.ErrConfigDeOutro) {
+			t.Error(args[0], err)
+		}
+	}
+	if b, _ := os.ReadFile(arquivo); string(b) != falso {
+		t.Error("regravou o config.json", string(b))
 	}
 }

@@ -29,8 +29,10 @@ const ajuda = `heild-assinar, publicação assinada do agente
       cria o par de chaves (uma vez, pelo dono); imprime a chave pública, que vai no build
   rotacao --chave ANTIGA --nova PUBLICA --saida ELO.json
       declara, com a chave antiga, a chave pública seguinte (depois: manifesto --cadeia)
-  manifesto --chave ARQUIVO [--cadeia ELO.json,...] --versao 1.2.3 --canal estavel|piloto --pasta SAIDA plataforma=programa...
-      copia os programas, escreve manifesto.json e assina (plataforma: linux-amd64, windows-arm64...)
+  manifesto --chave ARQUIVO --confia PUBLICA [--cadeia ELO.json,...] --versao 1.2.3 --canal estavel|piloto --pasta SAIDA plataforma=programa...
+      copia os programas, escreve manifesto.json e assina (plataforma: linux-amd64, windows-arm64...).
+      --confia é a chave pública do primeiro programa instalado: sem caminho dela até --chave,
+      nada é publicado
 `
 
 var b64 = base64.RawURLEncoding
@@ -55,6 +57,7 @@ func executar(args []string, w io.Writer) error {
 	pasta := fs.String("pasta", "", "pasta de publicação do canal")
 	nova := fs.String("nova", "", "chave pública seguinte")
 	cadeia := fs.String("cadeia", "", "declarações de troca de chave, da mais antiga para a mais nova")
+	confia := fs.String("confia", "", "chave pública em que os agentes instalados confiam (a do primeiro build)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -68,7 +71,7 @@ func executar(args []string, w io.Writer) error {
 		if *cadeia != "" {
 			elos = strings.Split(*cadeia, ",")
 		}
-		return manifesto(w, *chave, *versao, *canal, *pasta, fs.Args(), elos...)
+		return manifesto(w, *chave, *confia, *versao, *canal, *pasta, fs.Args(), elos...)
 	}
 	return fmt.Errorf("comando desconhecido: %s", args[0])
 }
@@ -142,9 +145,31 @@ func rotacao(w io.Writer, arquivoChave, nova, saida string) error {
 	return nil
 }
 
-func manifesto(w io.Writer, arquivoChave, versao, canal, pasta string, programas []string, cadeia ...string) error {
-	if arquivoChave == "" || versao == "" || pasta == "" || len(programas) == 0 || (canal != "estavel" && canal != "piloto") {
-		return errors.New("informe --chave, --versao, --canal, --pasta e ao menos um plataforma=programa")
+// conferirCadeia segue da chave em que os agentes confiam, elo por elo, até a que assina: um
+// elo fora do lugar, faltando ou de outra pessoa deixaria parte dos agentes sem atualizar.
+func conferirCadeia(confia, assina string, elos []atualizacao.Elo) error {
+	atual, err := b64.DecodeString(confia)
+	if err != nil || len(atual) != ed25519.PublicKeySize {
+		return errors.New("--confia não é uma chave pública do heild-assinar")
+	}
+	chave := confia
+	for i, e := range elos {
+		sig, errS := b64.DecodeString(e.Assinatura)
+		publica, errP := b64.DecodeString(chave)
+		if errS != nil || errP != nil || !ed25519.Verify(publica, atualizacao.TextoDoElo(e.Chave), sig) {
+			return fmt.Errorf("a declaração %d de --cadeia não é assinada pela chave anterior a ela", i+1)
+		}
+		chave = e.Chave
+	}
+	if chave != assina {
+		return errors.New("--chave não é a chave a que --confia e --cadeia chegam")
+	}
+	return nil
+}
+
+func manifesto(w io.Writer, arquivoChave, confia, versao, canal, pasta string, programas []string, cadeia ...string) error {
+	if arquivoChave == "" || confia == "" || versao == "" || pasta == "" || len(programas) == 0 || (canal != "estavel" && canal != "piloto") {
+		return errors.New("informe --chave, --confia, --versao, --canal, --pasta e ao menos um plataforma=programa")
 	}
 	privada, err := lerChave(arquivoChave)
 	if err != nil {
@@ -161,6 +186,10 @@ func manifesto(w io.Writer, arquivoChave, versao, canal, pasta string, programas
 			return fmt.Errorf("%s não é uma declaração de chave: %w", arquivo, err)
 		}
 		elos = append(elos, e)
+	}
+	assina := b64.EncodeToString(privada.Public().(ed25519.PublicKey))
+	if err := conferirCadeia(confia, assina, elos); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(pasta, 0o755); err != nil {
 		return err
@@ -195,13 +224,16 @@ func manifesto(w io.Writer, arquivoChave, versao, canal, pasta string, programas
 		return err
 	}
 	assinatura := b64.EncodeToString(ed25519.Sign(privada, corpo))
-	// Confere como um agente antigo conferiria: partindo da primeira chave da cadeia.
-	raiz := b64.EncodeToString(privada.Public().(ed25519.PublicKey))
-	if _, err := atualizacao.Verificar(corpo, assinatura, raiz); err != nil {
-		return err
+	// Confere como o programa conferiria, tanto o instalado com a primeira chave quanto o já
+	// atualizado com cada uma das seguintes.
+	chaves := []string{confia}
+	for _, e := range elos {
+		chaves = append(chaves, e.Chave)
 	}
-	if len(elos) > 0 && elos[len(elos)-1].Chave != raiz {
-		return errors.New("a última declaração de --cadeia não é da chave que está assinando")
+	for _, k := range chaves {
+		if _, err := atualizacao.Verificar(corpo, assinatura, k); err != nil {
+			return fmt.Errorf("um agente com a chave %s recusaria este manifesto: %w", k, err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(pasta, "manifesto.json"), corpo, 0o644); err != nil {
 		return err

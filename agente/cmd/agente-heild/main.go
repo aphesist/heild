@@ -256,6 +256,10 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 		return errors.New("informe --servidor e --codigo")
 	}
 	anterior, err := config.Ler(dados)
+	// O que não é do administrador não serve de ponto de partida para os limites novos.
+	if errors.Is(err, sistema.ErrConfigDeOutro) {
+		return err
+	}
 	jaHavia := err == nil
 	if jaHavia && !substituir {
 		return fmt.Errorf("este computador já está vinculado (%s); use --substituir", anterior.Nome)
@@ -274,6 +278,12 @@ func vincular(w io.Writer, dados, servidor, codigo, nome, proxy string, l limite
 	if err != nil {
 		return err
 	}
+	// Com o serviço parado ninguém da conta dele mexe na pasta enquanto ela é refeita.
+	religar, err := servico.Pausar()
+	if err != nil {
+		return err
+	}
+	defer religar()
 	if err := servico.ProtegerDados(dados); err != nil {
 		return err
 	}

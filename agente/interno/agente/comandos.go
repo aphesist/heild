@@ -251,7 +251,17 @@ func (a *agente) gravar(ctx context.Context, d protocolo.DadosComando) protocolo
 		return f.Sync()
 	}()
 	if err == nil {
-		sistema.MarcarDaInternet(root, temporario)
+		if errM := marcarDaInternet(root, temporario); errM != nil {
+			if rodaMacro(partes[len(partes)-1]) {
+				err = errSemMarca
+			} else {
+				a.log.Warn("marcar a origem", "erro", semNome(errM))
+				a.anotarErro("o disco não guarda a marca de origem: os arquivos gravados abrem sem o modo protegido")
+			}
+		}
+	}
+	if errors.Is(err, errSemMarca) {
+		return falha(protocolo.PastaNaoGravavel, errSemMarca.Error())
 	}
 	if errors.Is(err, errNaoConfere) {
 		return falha(protocolo.HashNaoConfere, "o que chegou não bate com o que foi pedido: nada foi gravado")
@@ -268,6 +278,9 @@ func (a *agente) gravar(ctx context.Context, d protocolo.DadosComando) protocolo
 		return falha(protocolo.FalhaDownload, "o prazo do pedido acabou antes de gravar")
 	}
 	final, situacao, err := publicar(root, temporario, partes[len(partes)-1], d.SHA256, modo)
+	if errors.Is(err, errSemMarca) {
+		return falha(protocolo.PastaNaoGravavel, errSemMarca.Error())
+	}
 	if err != nil {
 		a.log.Warn("publicar", "erro", semNome(err))
 		return falha(protocolo.PastaNaoGravavel, "não foi possível gravar o arquivo")
@@ -294,6 +307,20 @@ func modoDosArquivos(pasta *os.Root) (fs.FileMode, error) {
 }
 
 var errNaoConfere = errors.New("conteúdo diferente do pedido")
+
+// Os testes trocam, para ensaiar um disco que não guarda a marca.
+var marcarDaInternet = sistema.MarcarDaInternet
+
+var errSemMarca = errors.New("o disco dessa pasta não guarda a marca de origem: arquivo .doc, .xls ou .rtf não é gravado nela")
+
+// rodaMacro: os formatos antigos do Office, que sem a marca abrem direto, com macro.
+func rodaMacro(nome string) bool {
+	switch strings.ToLower(filepath.Ext(nome)) {
+	case ".doc", ".xls", ".rtf":
+		return true
+	}
+	return false
+}
 
 func hashDe(root *os.Root, caminho string) (string, bool) {
 	info, err := root.Lstat(caminho)
@@ -366,10 +393,13 @@ func copiarExclusivo(root *os.Root, de, para string, modo fs.FileMode) error {
 	if errF := d.Close(); err == nil {
 		err = errF
 	}
+	// A cópia é um arquivo novo: a marca do temporário não veio junto.
+	if err == nil && marcarDaInternet(root, para) != nil && rodaMacro(para) {
+		err = errSemMarca
+	}
 	if err != nil {
 		_ = root.Remove(para)
 		return err
 	}
-	sistema.MarcarDaInternet(root, para)
 	return nil
 }

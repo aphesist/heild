@@ -410,17 +410,17 @@ describe('agente local de ponta a ponta', () => {
 
   it('atualiza só o que foi assinado, e volta atrás se a versão nova não sobe', async () => {
     const assinar = path.join(binarios, 'assinar')
-    const publicar = (versao: string, programa: string, chave = 'chave') =>
-      execFileSync(assinar, ['manifesto', '--chave', path.join(binarios, chave), '--versao', versao, '--canal', 'estavel', '--pasta', path.join(publicacao, 'estavel'), `linux-${arq}=${programa}`])
+    const publicar = (versao: string, programa: string, chave = 'chave', confia = chaveDePublicacao) =>
+      execFileSync(assinar, ['manifesto', '--chave', path.join(binarios, chave), '--confia', confia, '--versao', versao, '--canal', 'estavel', '--pasta', path.join(publicacao, 'estavel'), `linux-${arq}=${programa}`])
     const atualizacao = (estado: string) => esperarAte(async () => {
       const x = await saude()
       return x.saude?.atualizacao?.estado === estado && x
     }, 60_000, `atualização ${estado}`)
 
     // Assinada com outra chave: não entra.
-    execFileSync(assinar, ['chave', '--saida', path.join(binarios, 'chave-de-outro')])
+    const deOutro = execFileSync(assinar, ['chave', '--saida', path.join(binarios, 'chave-de-outro')], { encoding: 'utf8' }).trim().split(' ').at(-1)!
     compilar(path.join(binarios, 'v2'), './cmd/agente-heild', { versao: '0.2.0', chave: chaveDePublicacao })
-    publicar('0.2.0', path.join(binarios, 'v2'), 'chave-de-outro')
+    publicar('0.2.0', path.join(binarios, 'v2'), 'chave-de-outro', deOutro)
     expect((await atualizacao('recusada')).versao_agente).toBe('0.1.0')
 
     const inicio = Date.now()
