@@ -34,7 +34,7 @@ npm run dev                                  # API, em outro terminal
 
 **O worker.** Enquanto não existe o ponto único de registro das filas, roda o `worker` de `@heild/crm` no lugar do da B2 ou da B3: ele faz o trabalho dos dois e também a entrada e a saída dos canais. Com o worker antigo, o webhook grava e ninguém processa.
 
-Para o ponto único, `@heild/crm` exporta `criarFilasDoCrm(boss)` e `registrarFilasDoCrm(boss, deps, { intervalo_s, laco })`. A segunda registra tudo num worker que já existe e devolve `parar()`, a chamar antes de parar o pg-boss. As `deps` são `extensaoCrm().deps`, prontas depois do `criarProcessos`. Quem usa `extensaoCrm` em `extensoes` já tem as duas chamadas feitas por ela.
+Para o ponto único, `@heild/crm` exporta `criarFilasDoCrm(boss)` e `registrarFilasDoCrm(boss, deps, { intervalo_s, laco })`. A segunda registra tudo num worker que já existe e devolve `parar()`, a chamar antes de parar o pg-boss. As `deps` são as de `extensaoCrm({ assinatura }).deps`, prontas depois do `criarProcessos`. Quem usa `extensaoCrm` em `extensoes` já tem as duas chamadas feitas por ela.
 
 | Fila ou laço | O que faz |
 | --- | --- |
@@ -62,6 +62,7 @@ Os quatro laços leem tabelas, não filas: precisam rodar junto. Mais de um work
 | `HEILD_SEGREDO_CANAL_<ID>_TOKEN`, `_REFRESH_TOKEN` | API, worker | Token do número oficial; autorização da caixa de e-mail |
 | `HEILD_SEGREDO_GMAIL_CLIENT_ID`, `_CLIENT_SECRET` (e `GRAPH_`) | API, worker | Aplicativo OAuth |
 | `HEILD_SEGREDO_TOKEN` | API | Da fundação: fora da máquina local, a API não sobe sem um valor próprio, de 32 caracteres ou mais, nem sem `HEILD_DEMONSTRACAO` escrita (`BE-SYNC.md`) |
+| `HEILD_SEGREDO_CARTAO` | API, worker | Do #58: assina os cartões de aprovação. **A mesma nos dois processos**, com 32 caracteres ou mais. Fora da máquina local, nenhum dos dois sobe sem ela. O worker também conta como fora quando o banco está em outra máquina, e roda com o mesmo ambiente da API (`BE-MCP.md`) |
 | `HEILD_DEMONSTRACAO=1` ou `NODE_ENV=development` | API, worker | Declara desenvolvimento. Vale só o valor escrito, nunca o padrão da API; com `NODE_ENV=production` não vale em nenhum caso. Sem uma das duas, o WAHA (`whatsapp_web`) e a caixa de e-mail em pasta (`email_local`) não existem: o cadastro é recusado e o webhook responde 404 |
 | `HEILD_CRM_ARQUIVOS_DIR`, `HEILD_EMAIL_LOCAL_DIR` | API, worker | Pastas da mídia e da caixa local. A da mídia precisa ser a mesma nos dois |
 
@@ -118,7 +119,7 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar` (com `assunto`, nulo quando vai o da categoria), `whatsapp_cloud.janela`. Em `modelo_mensagem.salvar`, `assunto` é opcional: sem ele, o que havia é apagado |
-| Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre. No cartão de `mensagem.enviar_modelo`, o texto inteiro que vai ao cliente está em `argumentos.para.texto.texto`. Se o texto, o `nome_externo` ou o idioma do modelo mudou depois, aprovar é recusado (`MODELO_MUDOU`). No cartão da guia do Fiscal, o que mudou na guia também impede (`CARTAO_DESATUALIZADO`). Corrigir o texto pede `argumentos_editados`; com "recusar", a correção é erro. Sem o motor no ar, a resposta é `SERVICO_INDISPONIVEL` (503) e o cartão continua pendente |
+| Cartão da mensagem do integrante | `aprovacao.decidir`, a mesma rota de sempre. No cartão de `mensagem.enviar_modelo`, o texto inteiro que vai ao cliente está em `argumentos.para.texto.texto`. Se o texto, o `nome_externo` ou o idioma do modelo mudou depois, aprovar é recusado (`MODELO_MUDOU`). No cartão da guia do Fiscal, o que mudou na guia também impede (`CARTAO_DESATUALIZADO`). Corrigir pede `argumentos_editados`, só com `texto` e `variaveis`: outro campo que mude é `CAMPO_NAO_EDITAVEL` (422), com o nome em `campo`. Repetir o pedido inteiro vale, e editar sem mudar nada é aprovar. No cartão da pergunta frequente, o texto da resposta está em `argumentos.texto` e é o único que se corrige; no da guia, nada se corrige: errado o tributo ou a competência, recuse. Com "recusar", a correção é erro. Sem o motor no ar, a resposta é `SERVICO_INDISPONIVEL` (503) e o cartão continua pendente |
 | Números: lista, saúde, criar, mudar | `canal.listar`, `canal.saude`, `canal.criar`, `canal.configurar` |
 | Conectar | `whatsapp_web.clausula_risco` → `whatsapp_web.aceitar_risco` → `canal.conectar` → `canal.qr` a cada poucos segundos, até a situação ser `conectado` |
 | Pausar, desconectar | `canal.pausar`, `canal.desconectar` |
@@ -394,7 +395,7 @@ Testes em `pacotes/crm/testes/setima-revisao.test.ts`, com o motor, o cartão e 
 | 8. No automático, o Fiscal quase nunca fala | Declarado em "O que falta": falha para o lado seguro. |
 | Religar e a conta do cliente novo | Vale a leitura do `backend`: por `/v1/sincronizar`, ela recebe as conversas sem resumo, assunto, rascunho nem aviso da equipe (`servidor/test/crm.test.ts`). |
 
-**Edição do cartão:** a regra dos campos que quem aprova pode mudar (`editaveis`) entra na junção com o #58. Nos cartões daqui, só o texto da resposta e as variáveis livres; nunca a conversa, o cliente nem o anexo.
+**Edição do cartão:** a regra dos campos que quem aprova pode mudar (`editaveis`) entrou na junção com o #58, abaixo.
 
 ## Quinta leitura do delta: achado → o que foi feito
 
@@ -421,7 +422,7 @@ Testes em `pacotes/crm/testes/fundacao.test.ts` e no bloco "sigilo" de `servidor
 | Ponto | Como ficou |
 | --- | --- |
 | Decisão do cartão | Muda de estado dentro de `naDecisaoDoCartao`. Quem decide segue a regra única, `motivoParaNaoDecidir`. "Editar" sem correção, ou correção com outra decisão, é erro. |
-| De quem é o cartão | O setor e o cliente vão em `argumentos.alvo`, dentro do hash, e decidem quem lê o cartão. Vão também em `extras`, de onde a tela os lê. |
+| De quem é o cartão | O setor e o cliente vão em `argumentos.alvo`, dentro da assinatura, e decidem quem lê o cartão. Vão também em `extras`, de onde a tela os lê. |
 | Como o cartão nasce | Em SQL, no motor do CRM, como manda o caso 3 da seção 6 do `BE-SYNC.md`. O `pedirAprovacao` é do executor da API, que o CRM não usa. |
 | Trilha | O pedido e a decisão levam a ferramenta, o setor e o cliente, sem o texto da mensagem. |
 | Nome do arquivo | Aparece também no cartão de `email.enviar` e no do modelo a quem ainda não tem conversa. |
@@ -431,7 +432,7 @@ Testes em `pacotes/crm/testes/fundacao.test.ts` e no bloco "sigilo" de `servidor
 | Avisos | Os do CRM são só para a equipe, a pessoas nomeadas. Nenhum vai à conta do cliente. |
 | Restauração | Segue a `crm_restaurando()` até a leva 2. |
 | Worker | O do CRM carrega também os conectores abertos, como o da B3. `pacotes/crm/testes/worker.test.ts` sobe o processo de verdade e confere as três extensões, a lista exata de filas (motor, B3 e CRM) e que as da B3 e do CRM são consumidas. Os conectores abertos e o agente local não têm fila: os primeiros são conferidos pela extensão; o agente roda dentro da API. |
-| Partida fora do ambiente local | `servidor/test/partida.test.ts` sobe a API de verdade com `NODE_ENV=production`. Sem `HEILD_DEMONSTRACAO` ou sem `HEILD_SEGREDO_TOKEN`, ela não sobe e diz o que falta. Com as variáveis, sobe com o CRM; o WhatsApp não oficial responde 404, mesmo com `HEILD_DEMONSTRACAO=1`, e o oficial confere a assinatura. |
+| Partida fora do ambiente local | `servidor/test/partida.test.ts` sobe a API de verdade com `NODE_ENV=production`. Sem `HEILD_DEMONSTRACAO`, `HEILD_SEGREDO_TOKEN` ou `HEILD_SEGREDO_CARTAO`, ela não sobe e diz o que falta. Com as variáveis, sobe com o CRM; o WhatsApp não oficial responde 404, mesmo com `HEILD_DEMONSTRACAO=1`, e o oficial confere a assinatura. |
 | Testes | Banco com nome sorteado, que só a própria rodada apaga. Rodada interrompida à força deixa o banco dela. |
 
 ### O que o merge `c3aa99e` mudou à mão
@@ -448,6 +449,35 @@ Testes em `pacotes/crm/testes/fundacao.test.ts` e no bloco "sigilo" de `servidor
 | `app/src/nucleo/permissoes/regras-leitura.ts` | As 12 tabelas. |
 
 Mecânicos, com os dois lados mantidos: `pacotes/processos/src/memoria.ts` (a recusa da chave com ferramenta própria e a marca da decisão), `servidor/src/b2.ts` (as três extensões), `package.json`, `servidor/package.json`, `servidor/tsconfig.json` e `servidor/vitest.config.ts`. Gerados: `package-lock.json` e `servidor/contratos/*`.
+
+## Junção com o #58 (acesso de assistentes externos)
+
+O `backend` em `b4ad4c5` traz também o Timesheet (#66) e a extensão (#81). Testes em `pacotes/crm/testes/assinatura-e-edicao.test.ts`, salvo onde a linha diz outro lugar. Retirei cada ponto, um por vez, e conferi que o teste dele cai.
+
+| Ponto | Como ficou |
+| --- | --- |
+| Assinatura | O cartão do CRM nasce assinado por `assinarCartao`, a função do executor, que cobre o id, o prazo, o pedido, quem pediu e quem decide. A decisão confere. Cartão plantado no banco, copiado ou mudado não executa (`CARTAO_ALTERADO`) e fica no log (`CARTAO_SEM_ASSINATURA`). Recusar o tira da fila, e nada do que ele guarda é lido nem vai à trilha. |
+| Como o CRM recebe a função | Por `extensaoCrm({ assinatura })`, obrigatória: o pacote não lê a configuração da API. Quem liga é `servidor/src/b2.ts` e o worker do CRM. |
+| Cartões do CRM pendentes na subida | Deixam de valer, como os do executor: recusar e pedir de novo. |
+| Segredo no worker | `pacotes/crm/testes/worker.test.ts`: o processo de verdade não sobe sem `HEILD_SEGREDO_CARTAO` com `NODE_ENV=production` nem com o banco em outra máquina. |
+| Edição nos cartões do CRM | Só `texto` e `variaveis`, pela `campoNaoEditavel` do domínio. Dentro das variáveis, id, CNPJ, CPF e chave também não mudam. |
+| Edição nos cartões da fábrica (`escolha.ts`) | A fábrica declara só `texto`, e só no procedimento que tem texto ao cliente. A escolha (pergunta, tributo, competência, conta), o documento e os `extras` ficam fechados. |
+| `GES-FAQ-RESPONDER` v4 | O texto da resposta saiu de `extras.resposta`, que a tela não mostra, para `texto`. Versão nova porque a conta dos argumentos mudou; a v3 continua carregada para as execuções em andamento, sem edição. Testes em `envio.test.ts`, `setima-revisao.test.ts` e `oitava-revisao.test.ts`. |
+| `FIS-GUIA-CONFERIR` v3 | Trocar o tributo ou a competência no cartão, que valia, agora é recusado: eles dizem qual guia é. |
+| Triagem v3 | Vale o setor aprovado no aviso, na saída e no aviso ao integrante. A mensagem sai pela porta do CRM e só se ninguém pegou a conversa. |
+| Alçada na mensagem gravada pelo executor | A mensagem agora leva o setor da conversa. Quando uma regra pedir outra pessoa (hoje nenhuma pede), quem aprova é quem gere aquele setor, e não qualquer Gestor. Se não houver outra pessoa assim, a resposta é `SEM_APROVADOR`. `servidor/test/alcada.test.ts` usava uma conversa de setor sem Gestor; passou a usar uma do Contábil. |
+| Aviso de `Motor.falhar` | Continua, sobre a decisão nova. Vai só a quem aprovou, que leu o cartão, mesmo quando outras pessoas também podiam decidir (`oitava-revisao.test.ts`). |
+
+### O que o merge `76ef67c` mudou à mão
+
+`git show 76ef67c --remerge-diff` mostra só isto. A edição e a assinatura estão em commits próprios, depois dele (`c9e07fc` e `771d1d1`).
+
+| Arquivo | O que não é resolução mecânica |
+| --- | --- |
+| `pacotes/integrantes/src/setores/triagem-conversa.ts` | O aviso do repasse junta os dois lados: a conferência de que ninguém pegou a conversa e o motivo quando não sai (meus), o setor aprovado e o aviso fixo quando ele foi trocado (do #58). |
+| `pacotes/processos/src/motor/motor.ts` | `ainda_vale` roda depois da edição e antes de `decidir`, que passou a receber o que mudou. |
+
+Mecânicos, com os dois lados mantidos: `servidor/src/app.ts` (só as importações), `app/src/nucleo/permissoes/regras-leitura.ts`, `.github/workflows/backend.yml`, `package.json`, `servidor/package.json`, `servidor/tsconfig.json` e `servidor/vitest.config.ts`. `servidor/test/preparar.ts` é o do `backend`. Gerados: `servidor/contratos/*`; o `package-lock.json` juntou sozinho e o `npm install` não o mudou.
 
 ## Decisões da coordenação já aplicadas
 
@@ -479,6 +509,7 @@ Segui com estas decisões para não parar:
 15. **`conversa.confirmar_documento`** é nome novo. O cliente informado tem de ser o da conversa, o anterior ou outro por quem a pessoa fala.
 16. **Arquivo em conversa nova:** a regra de quem fala por vários clientes vale também aqui e no e-mail novo.
 17. **Registro escrito por integrante** não dispensa cartão.
+18. **Corrigir a escolha no cartão** (tributo e competência da guia, conta, tipo do evento) fica fechado, como a coordenação pediu. Hoje quem discorda recusa e começa de novo. Reabrir é declarar o campo na fábrica, com versão nova.
 
 ## O que falta
 
@@ -487,7 +518,7 @@ Segui com estas decisões para não parar:
 - **Cofre e conectores (BE-E4A):** os adaptadores já usam os mesmos nomes do contrato dela (`http`, `autenticacao`, `verificar`, `extrair`, códigos de erro). Para encaixar: trocar `segredosDoAmbiente` pelo cofre (a porta `PortaSegredos` tem um método só) e declarar cada adaptador com `definirConector`. A exceção do HTTP interno vem num PR próprio da BE-E4A, depois do #65: host de uma lista, em rede privada, com a chave do WAHA pelo cofre. Quando entrar, o WAHA passa por ela e sai a trava de `adaptadoresPadrao`. **É condição para o piloto.**
 - **Arquivos (BE-E2):** a mídia vai para uma pasta local pela porta `Armazem`. Com a API e o worker em máquinas separadas, essa pasta não serve.
 - **Dono do documento (BE-E2), num PR pequeno depois dos dois:** todo envio passa a recusar o documento que em `documento_arquivo` tem `dono_confirmado = false` ou `conferencia` preenchida; religar a conversa e `conversa.confirmar_documento` passam a usar as funções dela (`soltarDocumentosDaConversa` e a que põe o dono de volta) no lugar do `update` direto.
-- **Restauração (BE-SYNC, leva 2):** quando existir `heild.em_restauracao()`, ela toma o lugar da `crm_restaurando()` desta migração.
+- **Restauração (BE-SYNC, leva 2):** `heild.em_restauracao()` toma o lugar da `crm_restaurando()` desta migração. Se esta entrar antes, a leva 2 converte os gatilhos daqui, pela ordem dos nomes, e a troca vem na junção seguinte. Se entrar depois, **a troca é condição para entrar**: aplicada sobre a leva 2 como está, ela reabriria a marca antiga.
 - **Fechar contrato (encaixe):** `lead.fechar_contrato` cria o cliente e o perfil. Faltam o convite ao app (BE-E2) e a trilha de entrada (Painel), que devem reagir ao evento `lead.fechar_contrato`.
 
 **Não entregue**
@@ -506,7 +537,7 @@ Segui com estas decisões para não parar:
 
 - `servidor/src/app.ts`: cartão do CRM, dados do pedido (IP, navegador, chave) e registro das rotas. `servidor/src/b2.ts`: extensão e procedimento. Novo: `servidor/src/crm.ts`.
 - `app/src/nucleo/permissoes/regras-leitura.ts`: as 12 tabelas. `app/src/nucleo/repositorios/index.ts`: o setor e o cliente da mensagem, e o texto do evento dela. Os dois a pedido da coordenação.
-- `servidor/test/preparar.ts` e `servidor/vitest.config.ts`: o banco sorteado, com o texto da BE-E2 (#68), menos o banco por arquivo. Em conflito, vale o do #68. `servidor/test/cliente-e-sigilo.test.ts`: uma conferência, porque a recusa agora vem antes, na autorização.
+- `servidor/test/preparar.ts` e `servidor/vitest.config.ts`: o banco sorteado, com o texto da BE-E2 (#68). Vale o do `backend`, que já tem o banco por arquivo. `servidor/test/cliente-e-sigilo.test.ts`: uma conferência, porque a recusa agora vem antes, na autorização. `servidor/test/alcada.test.ts` (#58): a conversa do teste passa a ser do Contábil. `servidor/test/partida.test.ts`: o caso sem `HEILD_SEGREDO_CARTAO`.
 - `servidor/package.json`, `servidor/tsconfig.json`, `servidor/vitest.config.ts`, `package.json`, `package-lock.json`: o pacote novo.
 - `.github/workflows/backend.yml`: um passo de teste.
 - `pacotes/integrantes` (B3), a pedido da coordenação:
@@ -521,6 +552,7 @@ Segui com estas decisões para não parar:
   - `src/texto-com-dado.ts` (novo): o que conta como número ou data num texto.
   - `src/escolha.ts` e `src/setores/fiscal.ts`: a mensagem automática da guia leva o registro de onde saiu; sem código de receita ou sem liberação ao cliente, vai a cartão.
   - `src/base-perguntas.ts` (novo), `src/metas.ts`, `src/extensao.ts`: a base de perguntas e as quatro ferramentas dela. `src/integrantes.ts`: uma frase.
+  - `src/escolha.ts`, `src/setores/atendimento.ts` e `src/integrantes.ts`: o campo `texto`, `editaveis` e a v4 da pergunta frequente.
   - `testes/envio.test.ts`, `testes/setores.test.ts`, `testes/triagem.test.ts`, `testes/preparar.ts` e `vitest.config.ts`.
 - `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos e a base de perguntas do escritório; `src/motor/definicao.ts` e `motor.ts`: `cartao_se` e `ainda_vale` no passo de aprovação, opcionais, que só apertam; em `falhar`, o aviso a quem aprovou, que vale para todo procedimento; `src/memoria.ts`: a proposta genérica recusa a chave que tem ferramenta própria; `scripts/banco-teste.ts` (novo), `testes/preparar.ts` e `vitest.config.ts`, o banco por rodada.
 - `servidor/src/executor/executor.ts`: a recusa de gatilho (23001) vira regra de negócio.
