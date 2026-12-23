@@ -219,7 +219,8 @@ export function Interruptor({ ligado, onMudar, rotulo, detalhe, desabilitado, oc
         onClick={() => onMudar(!ligado)}
         className={cn('relative h-6 w-10 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-not-allowed', ligado ? 'bg-foreground' : 'bg-sunken shadow-contorno')}
       >
-        <span className={cn('bg-background shadow-pilula absolute top-0.5 size-5 rounded-full transition-all', ligado ? 'left-[18px]' : 'left-0.5')} />
+        {/* Desligado, a bolinha é do texto suave: aparece sobre o trilho no claro e no escuro (3:1, WCAG 1.4.11). */}
+        <span className={cn('shadow-pilula absolute top-0.5 size-5 rounded-full transition-all', ligado ? 'bg-background left-[18px]' : 'bg-muted-foreground left-0.5')} />
       </button>
     </label>
   )
