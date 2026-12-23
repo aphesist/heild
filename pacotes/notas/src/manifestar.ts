@@ -78,7 +78,7 @@ async function exigirEfeitoLivre(tx: Tx, chave: string, execucao_id: string, jus
   const antiga = r.justificativa as string | null
   throw new ErroRegra(
     'RETOMAR_ANTERIOR',
-    `Esta manifestação já foi aprovada e parou sem resposta do órgão. Retome aquela execução (${r.id as string}) em vez de pedir outro cartão: ela confere na SEFAZ e segue com a aprovação que já tem.${antiga && antiga !== justificativa ? ` Ela envia a justificativa que foi aprovada ("${antiga}"), e não a deste pedido.` : ''} Se não é mais isso que se quer, peça de novo com \`desistir_da_parada\`: nada dela saiu.`,
+    `Esta manifestação já foi aprovada e parou sem resposta do órgão. Retome aquela execução (${r.id as string}) em vez de pedir outro cartão: ela confere na SEFAZ e segue com a aprovação que já tem.${antiga && antiga !== justificativa ? ` Ela envia a justificativa que foi aprovada ("${antiga}"), e não a deste pedido.` : ''} Se não é mais isso que se quer, peça de novo com \`desistir_da_parada\`: nada dela saiu. Retomar ou desistir é de quem pediu aquela, ou da gestão do setor.`,
     'nota_id',
     { ferramenta: 'execucao.retomar', argumentos: { execucao_id: r.id as string } },
   )

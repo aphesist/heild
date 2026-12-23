@@ -82,9 +82,9 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 | --- | --- |
 | Cofre | 79 |
 | Conectores | 86 |
-| Notas | 108 |
+| Notas | 111 |
 | API, com a ponta a ponta da E4A (13) | 453, mais 2 que só rodam na nuvem |
-| Motor (B2), com os do selo e da desistência | 53 |
+| Motor (B2), com os do selo e da desistência | 54 |
 | Integrantes (B3), sem mudança | 79 |
 
 As seis passaram em três rodadas seguidas, com as quatro primeiras rodando ao mesmo tempo. Também passam as fontes abertas (80), o agente do servidor (22) e o MCP (170, três vezes; um teste dele sobe a API fora da demonstração e ganhou a chave do selo).
@@ -304,9 +304,11 @@ O `backend` em `b4ad4c5` (com o #58) entrou num commit de merge só dele, `1c03d
 
 **Timesheet.** O gatilho da E7A em `evento` marca o dia de quem agiu em `derivacao_pendente`. O cofre grava os próprios eventos e não tem direito nessa tabela: sem ajuste, nenhum depósito nem uso em nome de uma pessoa passaria. A função `marcar_timesheet_pendente` agora roda como o dono, e o cofre continua sem ler a fila nem o cadastro do escritório. As outras duas travas (mês fechado não muda; o dia mexido volta à derivação) só valiam para `api_executor`, e o worker agora entra com `worker_executor`: a migração as estende a ele, e para se o texto delas tiver mudado.
 
-**Desistir da execução parada.** `desistirDaExecucaoParada(tx, eventos, ctx, { execucao_id, motivo })` cancela a execução, solta o envio reservado, cancela o cartão que ainda esperava e deixa o evento `execucao.desistir` com setor, cliente e ferramenta. Só uma pessoa, só o que parou e só quando a marca do conector diz que nada saiu. Se pode ter saído, ou se a ferramenta não passa pela estrutura de conectores e por isso não deixa marca, recusa (`PODE_TER_SAIDO`), e o caminho é retomar.
+**Desistir da execução parada.** `desistirDaExecucaoParada(tx, eventos, ctx, { execucao_id, motivo })` cancela a execução, solta o envio reservado, cancela o cartão que ainda esperava e deixa o evento `execucao.desistir` com setor, cliente e ferramenta. Vale a regra de `execucao.retomar`: quem pediu ou responde por ela, ou a gestão do setor, e sempre uma pessoa. Só o que parou e só quando a marca do conector diz que nada saiu. Se pode ter saído, ou se a ferramenta não passa pela estrutura de conectores e por isso não deixa marca, recusa (`PODE_TER_SAIDO`), e o caminho é retomar.
 
 A corrida entre quem desiste e um worker ainda vivo está fechada nos dois lados. Quem desiste prende a linha do envio reservado antes de ler a marca. O conector prende a mesma linha, e confere que ela ainda é desta execução, na transação que grava a marca. Um dos dois chega primeiro, e o outro vê: ou o worker não manda, ou a desistência é recusada.
+
+**Retomar quando a regra mudou no meio.** Na manifestação, o que pode ter saído não esbarra no prazo: retomar pergunta à SEFAZ e conclui; se ela não tiver o evento, o mesmo é repetido, e o prazo quem julga é ela. O que não saiu para em `PRAZO_VENCIDO`, e dele se desiste. **No motor em geral falta uma saída:** ele confere o cartão antes de consultar o órgão. Com o envio reservado e a resposta perdida, se um validador de `revalidar` ou o selo deixar de valer, a execução para sem consultar, desistir é recusado (`PODE_TER_SAIDO`) e o pedido novo espera a reserva da antiga. Nenhum validador dos procedimentos de hoje provoca isso (o da ECD compara dados que não mudam); trocar o par de chaves do selo com um envio assim parado provoca. A solução é a da BE-MCP: com o envio reservado, consultar pela chave antes de parar.
 
 ## Contrato dos conectores: o que mudou a pedido das fontes abertas
 

@@ -8,7 +8,7 @@ import type { PortaEventos } from './eventos.ts'
  * Desiste de uma execução que parou com o envio reservado e sem ter saído, para outra poder ser pedida.
  * Sem isto a única saída dela é `execucao.retomar`, que envia exatamente o que foi aprovado.
  *
- * Só uma pessoa, e só quando a marca do envio diz que nada foi para fora. A marca é da estrutura de
+ * Só quem pode retomar (uma pessoa: a dona da execução ou a gestão do setor), e só quando a marca do envio diz que nada foi para fora. A marca é da estrutura de
  * conectores (`conexao_execucao.pode_ter_saido`), gravada antes de mandar, na transação que confere que o
  * efeito ainda é desta execução. Aqui se prende o efeito ANTES de ler a marca, e lá se prende o efeito
  * antes de gravá-la: um dos dois chega primeiro, e o outro vê o que ele fez. Então, ou a pessoa desiste e o
@@ -22,8 +22,10 @@ export async function desistirDaExecucaoParada(tx: Tx, eventos: Pick<PortaEvento
   if (ctx.ator.tipo !== 'pessoa') throw new ErroRegra('SO_PESSOA', 'Desistir do que já foi aprovado só uma pessoa faz.')
   const [ex] = await tx`select * from execucao where id = ${p.execucao_id} for update`
   if (!ex) throw new ErroRegra('EXECUCAO_INEXISTENTE', 'Execução não encontrada.')
-  const dec = autorizarFerramenta(ctx, { nome: 'execucao.desistir', modulo: 'painel', nivel: 'executar', setor: ex.setor } as Ferramenta, { setor_id: ex.setor, cliente_id: ex.cliente_id })
-  if (!dec.permitido) throw new ErroPermissao('execucao.desistir', dec.motivo)
+  // A mesma regra de `execucao.retomar`: quem pediu ou responde por ela, ou a gestão do setor.
+  const ehDono = [ex.solicitante_id, ex.responsavel_id].includes(ctx.ator.perfil.usuario_id)
+  const dec = autorizarFerramenta(ctx, { nome: 'execucao.desistir', modulo: 'painel', nivel: 'executar', setor: ex.setor, gestao: !ehDono } as Ferramenta, { setor_id: ex.setor, cliente_id: ex.cliente_id })
+  if (!dec.permitido || dec.aprovacao) throw new ErroPermissao('execucao.desistir', dec.permitido ? 'Desistir exige uma pessoa.' : dec.motivo)
   if (ex.estado !== 'falhou' && ex.estado !== 'parcial') throw new ErroRegra('EXECUCAO_NAO_PARADA', `Só se desiste do que parou, e esta execução está em ${ex.estado}.`)
   const efeitos = await tx`select chave, ferramenta from efeito_externo where execucao_id = ${ex.id} and estado = 'reservado' order by chave for update`
   if (!efeitos.length) throw new ErroRegra('NADA_RESERVADO', 'Esta execução não segura nenhum envio: não há de que desistir.')

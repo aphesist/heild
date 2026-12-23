@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { comEscritorio, hashDe, type ContextoExec, type Envelope } from '@heild/processos'
+import { comEscritorio, desistirDaExecucaoParada, hashDe, PortaEventos, type ContextoExec, type Envelope } from '@heild/processos'
 import type { CadastroCnpj } from '../src/index.ts'
 import { ferramentasDeNotas } from '../src/ferramentas.ts'
 import { avisarPrazos, conclusivaAte, prazoDaConclusiva } from '../src/prazo.ts'
@@ -623,6 +623,46 @@ describe('manifestação conclusiva', () => {
     await z.em('concluida')
     expect(envios()).toHaveLength(1)
     expect(envios()[0]!.corpo.toString()).toContain(TEXTO.novo)
+  }, 90_000)
+
+  it('colega do setor que não pediu a parada não desiste dela no pedido dele', async () => {
+    const { n, x } = await paradaSemSair()
+    await a.sql`insert into vinculo_setor (escritorio_id, usuario_id, setor_id, modo, vigente_de) values (${s.esc}, 'u-ana', 'notas', 'execucao', '2026-01-01')`
+    const y = await pedirDeNovo(n.id, { desistir_da_parada: true }, await pessoa(a.sql, s.esc, 'u-ana', 'tela'))
+    await y.em('falhou')
+    expect((await y.ver()).erro).toMatchObject({ codigo: 'NEGADO' })
+    expect((await x.ver()).estado).toBe('falhou')
+    expect((await a.sql`select estado from efeito_externo where escritorio_id = ${s.esc}`)[0]).toEqual({ estado: 'reservado' })
+  }, 90_000)
+
+  it('saiu, a resposta se perdeu e o prazo venceu: retomar pergunta à SEFAZ e conclui, sem enviar de novo', async () => {
+    const n = await comNota()
+    m.estado.derrubar_evento = true
+    m.estado.antes = (p) => (/nfeconsulta/i.test(p.caminho) && m.eventos.size ? { status: 503 } : null)
+    const x = await aprovada(n.id)
+    await esperar(async () => {
+      await a.sql`update pgboss.job set start_after = now() where state = 'retry' and data ->> 'escritorio_id' = ${s.esc}`
+      return (await x.ver()).estado === 'falhou'
+    }, 30_000)
+    expect(await linhaDoEnvio()).toMatchObject({ pode_ter_saido: true })
+    const antes = envios().length
+    m.estado.derrubar_evento = false
+    m.estado.antes = () => null
+    await a.sql`update nota set conclusiva_ate = now() - interval '1 day' where id = ${n.id}`
+    await a.motor.retomar(s.admin, x.id)
+    await x.em('concluida')
+    expect([envios().length, m.eventos.size]).toEqual([antes, 1])
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
+  }, 90_000)
+
+  it('não saiu e o prazo venceu: retomar para sem enviar, e dela se desiste', async () => {
+    const { n, x } = await paradaSemSair()
+    await a.sql`update nota set conclusiva_ate = now() - interval '1 day' where id = ${n.id}`
+    await a.motor.retomar(s.admin, x.id)
+    await esperar(async () => (await x.ver()).estado === 'falhou' && ((await x.ver()).erro as { codigo: string }).codigo === 'PRAZO_VENCIDO')
+    expect(envios()).toHaveLength(0)
+    await comEscritorio(a.sql, s.esc, (tx) => desistirDaExecucaoParada(tx, new PortaEventos(a.boss), s.admin, { execucao_id: x.id, motivo: 'o prazo passou' }))
+    expect((await x.ver()).estado).toBe('cancelada')
   }, 90_000)
 
   it('da que pode ter saído ninguém desiste', async () => {

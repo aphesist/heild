@@ -95,6 +95,19 @@ describe('desistir da execução parada', () => {
     expect(await como(x)).toEqual(INTACTA)
   })
 
+  it('a mesma regra de retomar: quem pediu, quem responde por ela ou a gestão; colega do setor não', async () => {
+    const [ana, bruno] = [await pessoa(admin, s.esc, 'u-ana', 'tela'), await pessoa(admin, s.esc, 'u-bruno', 'tela')]
+    for (const coluna of ['solicitante_id', 'responsavel_id']) {
+      const x = await parada()
+      await admin`update execucao set ${admin(coluna)} = 'u-ana' where id = ${x.id}`
+      await expect(desistir(x.id, bruno), coluna).rejects.toMatchObject({ codigo: 'NEGADO' })
+      await expect(h.motor.retomar(bruno, x.id), coluna).rejects.toMatchObject({ codigo: 'NEGADO' })
+      expect(await como(x), coluna).toEqual(INTACTA)
+      await desistir(x.id, ana)
+      expect((await como(x)).estado, coluna).toBe('cancelada')
+    }
+  })
+
   it('o worker que ainda está vivo gravou a marca no mesmo instante: quem desiste espera por ele, e vê', async () => {
     const x = await parada({ envio: { situacao: 'falhou', pode_ter_saido: false } })
     let soltar!: () => void
