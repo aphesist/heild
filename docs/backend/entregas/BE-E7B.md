@@ -161,7 +161,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. **O worker precisa do mesmo `HEILD_SEGREDO_CARTAO` da API**: a régua assina ali o cartão que a API confere. Fora do ambiente local, ele não sobe sem um segredo próprio (`exigirSegredos`).
 - `servidor/src/app.ts` e `limites.ts` (`esgotou`): o limite do webhook é por endereço. O teto por IP (`HEILD_LIMITE_WEBHOOK_ERRADO`, 120 por minuto) conta só endereço desconhecido ou segredo errado. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS` (seção 3).
 - `servidor/src/executor/relogio.ts` (novo), usado em `executor.ts`, `aprovacao.ts`, `cancelar-cartao.ts` e `cartoes-do-sistema.ts`: o prazo do cartão usa um relógio que o teste injeta. Em produção é o relógio de verdade.
-- `servidor/src/executor/banco-servidor.ts` e `executor.ts`: `espiar`, uma linha lida só para mostrar, sem travar.
+- `servidor/src/executor/banco-servidor.ts` e `executor.ts`: `espiar`, as linhas de uma lista de ids, numa volta só, só para mostrar, sem travar.
 - `pacotes/dominio/src/alcada.ts` (`quem_pede_decide` na alçada) e `executor.ts` (`quemDecide` não tira o dono do integrante quando a alçada o declara).
 - `pacotes/dominio/src/ferramentas.ts` e `aprovacao.ts`: a ferramenta tipada também declara `editaveis`. `cobranca.enviar_lembrete` não está no catálogo com o próprio nome, e era lá que se procurava.
 - `app/scripts/s07-financeiro.cjs`: o roteiro espera a busca simulada do DDA terminar antes de seguir (aval da coordenação).
@@ -515,3 +515,26 @@ Cada linha tem regressão no bloco "sexta leitura" de `financeiro.test.ts`; 22 d
 | Conta a pagar de mês já fechado | Antes, `conta_pagar.capturar` só recusava: a conta que o DDA ou o e-mail trazia não ficava em lugar nenhum, e ninguém era avisado. Agora a que uma busca ou um integrante traz entra como pendência no primeiro mês aberto, com o mês de origem em `competencia_fechada`, e a gestão recebe "Chegou conta de mês fechado". O mês fechado não muda. A busca seguinte a reconhece: nem outra conta, nem outro aviso. Só uma pessoa diz em que mês ela fica (`conta_pagar.classificar` com `competencia`: o mês aberto, ou o dela, depois de reaberto). Antes disso ela não se aprova, e o mês aberto não fecha. Quem lança à mão lê a recusa, com o mês aberto indicado |
 | Achado pelo modelo nesta rodada | Trocar a mesma resposta duas vezes falhava com 409: o aviso à gestão repetia o id. Cada ato gera um aviso novo |
 | Achado pelo modelo, sementes 50, 53, 55 e 58 | Desfazer a marca em dinheiro não desfazia tudo o que a resposta sobre ela tinha mudado. Agora voltam: a origem das baixas de que se disse "outro" (sem isso, o boleto pago depois contava duas vezes); o valor da baixa já devolvida, com o crédito que a resposta criou; o valor da baixa que tinha virado crédito; e o da baixa cuja sobra já tinha pago outra cobrança. Quando não dá para voltar (o mês fechou, ou o crédito que nasceu da marca já foi usado), nada muda e o aviso à gestão diz isso |
+
+## 17. Sétima leitura: item → o que foi feito
+
+Cada linha tem regressão em `financeiro.test.ts` ("7ª leitura", ou no teste da conta de mês fechado).
+
+| Item | O que foi feito |
+|---|---|
+| 1. Baixa de cobrança renegociada virava crédito solto | Desfeita a marca, a baixa só se solta se a cobrança dela ainda se refaz. Com o saldo em acordo, a cobrança substituída ou dada por perdida, ela fica onde está, e a gestão é avisada |
+| 2. "Não deu para voltar" mudava a conta | Valor, sobra, alocação, encargos e a resposta guardada ficam como estão. Saem só a ligação com o provedor e a origem que a marca tinha dito: sem isso, o boleto pago depois entraria como outro dinheiro, sem pergunta. A resposta sobre uma marca que não existe mais não se troca: trocá-la a traria de volta |
+| 3. Conciliação errada e desfeita deixava crédito falso | `conciliacao.desfazer` recusa se há crédito sem nome no líquido exato do boleto que fica solto, e diz o caminho: desfazer também a conciliação dele e conciliar de novo; ou, se é outro dinheiro, `mesmo_dinheiro: false` |
+| 4. "Desfeito" antes da marca, e marca repetida | Os avisos da marca guardam o `dateCreated` do Asaas, e vale o mais novo. No mesmo segundo ou sem hora, a marca não conta, a gestão recebe aviso de prioridade alta e a régua das cobranças abertas daquele cliente para por 90 dias (o máximo do sistema). Ela volta com o boleto pago ou quando uma pessoa a retoma |
+| 5. Conta do DDA descartada voltava a cada busca | Para uma busca ou um integrante, a cancelada já é conhecida: a recusa traz o motivo do descarte. À mão, uma pessoa pode lançar de novo |
+| 6. Contestada não segurava o fechamento | Segura |
+| 7. `fechamento.conferir` não mostrava essas contas | `contas_de_mes_fechado` (total) e `contas_a_decidir` (as primeiras 50) |
+| Modelo | Roteiro só da marca em dinheiro (`roteiroDaMarca`): entre responder e desfazer, sorteia acordo, perda, fechamento e reabertura, e uso ou devolução do crédito. Confere que cada recebimento se explica, que "não deu para voltar" deixa tudo idêntico e que, devolvido tudo, nada fica pago. Com o defeito 1 ou o 2 de volta no código, ele falha |
+| Achado aqui: erro 500 ao conciliar crédito sem nome | Com muitas cobranças ou baixas do mesmo valor, de clientes diferentes, montar a pergunta passava do teto de voltas do executor. O fechamento com 50 dúvidas também. As linhas agora são lidas em lote |
+| Achado pelo modelo novo: estornar o que já voltou inteiro | Se o provedor avisou menos do que a baixa e a sobra dela já tinha sido devolvida, o estorno falhava com o erro do banco. Agora a recusa diz quanto já voltou |
+
+**Para saber:**
+
+- Quem pode lançar conta consegue criar a pendência de mês fechado dizendo origem `dda` ou `email`. O efeito é só travar o fechamento até uma pessoa classificar ou descartar a conta.
+- A porta do Asaas aceita o conteúdo do aviso com o segredo certo, sem consultar o provedor de volta. Quem tiver o segredo consegue forjar pagamento; por isso ele é guardado só como hash, e se troca em `conexao_cobranca.configurar`.
+- No item 3, se o crédito falso já voltou ao cliente, desfazer a conciliação não pergunta: o dinheiro saiu, e o acerto é com o cliente.
