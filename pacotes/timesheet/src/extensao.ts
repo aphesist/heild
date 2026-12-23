@@ -1,4 +1,4 @@
-import { repos, contextoAtual, ErroRegra, autorizar, ErroPermissao, type Registro } from '@heild/dominio'
+import { autorizar, bancoAtual, contextoAtual, ErroPermissao, ErroRegra, nomeDoAtor, normalizarCnpj, registrarEvento, repos, type Registro } from '@heild/dominio'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { jwtVerify, SignJWT } from 'jose'
 import { escritorioDoTimesheet, type Tx } from './base.ts'
@@ -19,6 +19,7 @@ export const PULSO_MAIS_ANTIGO_MS = 24 * 3600_000
 const PULSO_MAIS_NOVO_MS = 2 * 60_000
 
 const EMISSOR = 'heild-extensao'
+const agoraIso = () => new Date().toISOString()
 
 export const hashDoSegredo = (s: string) => createHash('sha256').update(s).digest('hex')
 export const novoSegredo = () => randomBytes(32).toString('base64url')
@@ -61,6 +62,52 @@ export function versaoAbaixo(a: string, b: string): boolean {
   const [x, y] = [n(a), n(b)]
   for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0)
   return false
+}
+
+/** A versão do termo da captura de downloads: mudou o texto, sobe o número e a ciência é pedida de novo. */
+export const TERMO_CAPTURA = '1'
+
+/* ---------- renovação do token ---------- */
+
+export type Renovacao =
+  | { situacao: 'ok'; dispositivo: Dispositivo; renovacao: string; renovacao_expira_em: string }
+  | { situacao: 'reuso'; dispositivo: Dispositivo; nome_da_pessoa: string }
+  | { situacao: 'invalido' }
+
+/**
+ * O token de renovação gira a cada uso. O anterior vale enquanto o sucessor nunca foi usado; no
+ * primeiro uso do sucessor, ele morre. Há sempre um só sucessor vivo: renovar de novo com o
+ * anterior troca o que não foi usado. Token morto que reaparece revoga o dispositivo.
+ * Roda numa transação do escritório; a trava na linha do dispositivo ordena duas renovações.
+ */
+export async function renovarDispositivo(tx: Tx, escritorioId: string, hash: string, versao: string, agora = Date.now()): Promise<Renovacao> {
+  const [achado] = await tx`
+    select id from extensao_dispositivo where refresh_hash = ${hash} or refresh_anterior_hash = ${hash}
+    union all
+    select dispositivo_id from extensao_token_morto where hash = ${hash}
+    limit 1`
+  if (!achado) return { situacao: 'invalido' }
+  const [d] = await tx`
+    select d.id, d.usuario_id, d.refresh_hash, d.refresh_anterior_hash, d.refresh_expira, d.revogado_em, u.situacao, u.nome as pessoa
+    from extensao_dispositivo d join usuario u on u.id = d.usuario_id
+    where d.id = ${String(achado.id)} for update of d`
+  if (!d || d.revogado_em) return { situacao: 'invalido' }
+  const dispositivo: Dispositivo = { dispositivo_id: String(d.id), usuario_id: String(d.usuario_id), escritorio_id: escritorioId }
+  const atual = d.refresh_hash === hash
+  if (!atual && d.refresh_anterior_hash !== hash) {
+    await tx`update extensao_dispositivo set revogado_em = ${new Date(agora).toISOString()}, revogado_por = 'reuso_de_token' where id = ${dispositivo.dispositivo_id}`
+    return { situacao: 'reuso', dispositivo, nome_da_pessoa: String(d.pessoa) }
+  }
+  if (Date.parse(String(d.refresh_expira)) <= agora || d.situacao !== 'ativo') return { situacao: 'invalido' }
+  const morre = (atual ? d.refresh_anterior_hash : d.refresh_hash) as string | null
+  if (morre) await tx`insert into extensao_token_morto (escritorio_id, hash, dispositivo_id) values (${escritorioId}, ${morre}, ${dispositivo.dispositivo_id}) on conflict do nothing`
+  const renovacao = novoSegredo()
+  const expira = new Date(agora + VALIDADE_RENOVACAO_MS).toISOString()
+  await tx`
+    update extensao_dispositivo set refresh_hash = ${hashDoSegredo(renovacao)}, refresh_anterior_hash = ${hash},
+      refresh_expira = ${expira}, ultimo_uso = ${new Date(agora).toISOString()}, versao_extensao = ${versao}
+    where id = ${dispositivo.dispositivo_id}`
+  return { situacao: 'ok', dispositivo, renovacao, renovacao_expira_em: expira }
 }
 
 /* ---------- vínculo e revogação (operações do executor) ---------- */
@@ -108,23 +155,59 @@ export const operacoesDaExtensao: OperacaoTimesheet[] = [
   {
     nome: 'revogar_dispositivo',
     preparar: async (p: Preparo) => {
-      const a = p.argumentos[0] as { dispositivo_id: string }
-      const [d] = await p.tx`select usuario_id from extensao_dispositivo where id = ${a.dispositivo_id} for update`
+      const a = p.argumentos[0] as { dispositivo_id?: string }
       const perfil = p.ctx.ator.tipo === 'pessoa' ? p.ctx.ator.perfil : null
-      const pode = !!d && !!perfil && (String(d.usuario_id) === perfil.usuario_id || perfil.papel === 'administrador')
-      if (pode && !p.validarApenas) await p.tx`update extensao_dispositivo set revogado_em = coalesce(revogado_em, now()), revogado_por = ${perfil!.usuario_id} where id = ${a.dispositivo_id}`
-      preparadoRevogar.set(a, pode)
+      // Sem id: todos os dispositivos da própria pessoa (o "sair" da plataforma).
+      const linhas = a.dispositivo_id
+        ? await p.tx`select id, usuario_id, revogado_em from extensao_dispositivo where id = ${a.dispositivo_id} for update`
+        : await p.tx`select id, usuario_id, revogado_em from extensao_dispositivo where usuario_id = ${perfil?.usuario_id ?? ''} and revogado_em is null for update`
+      const pode = !!perfil && (!a.dispositivo_id || (!!linhas[0] && (String(linhas[0].usuario_id) === perfil.usuario_id || perfil.papel === 'administrador')))
+      const ids = pode ? linhas.filter((l) => !l.revogado_em).map((l) => String(l.id)) : []
+      if (ids.length && !p.validarApenas) await p.tx`update extensao_dispositivo set revogado_em = ${agoraIso()}, revogado_por = ${perfil!.usuario_id} where id in ${p.tx(ids)}`
+      preparadoRevogar.set(a, { pode, ids })
     },
-    executar: (a: { dispositivo_id: string }) => {
+    executar: (a: { dispositivo_id?: string }) => {
       const ctx = contextoAtual()
       const d = autorizar(ctx, 'extensao.vincular')
       if (!d.permitido) throw new ErroPermissao('extensao.vincular', d.motivo)
-      if (!preparadoRevogar.get(a)) throw new ErroRegra(`Não encontrei o dispositivo ${a.dispositivo_id}.`)
-      return { id: a.dispositivo_id }
+      const x = preparadoRevogar.get(a)
+      if (!x?.pode) throw new ErroRegra(`Não encontrei o dispositivo ${a.dispositivo_id}.`)
+      if (x.ids.length)
+        bancoAtual().transacao((tx) =>
+          registrarEvento(tx, ctx, { nome: 'extensao.revogar', ferramenta: 'extensao.revogar', texto: `${nomeDoAtor(ctx.ator)} desligou ${x.ids.length === 1 ? 'um dispositivo' : `${x.ids.length} dispositivos`} da extensão`, resultado_ref: x.ids[0], visivel_na_linha_do_tempo: false }),
+        )
+      return { ids: x.ids }
     },
   },
 ]
-const preparadoRevogar = new WeakMap<object, boolean>()
+const preparadoRevogar = new WeakMap<object, { pode: boolean; ids: string[] }>()
+
+/* ---------- ciência da captura de downloads ---------- */
+
+export const operacoesDaCiencia: OperacaoTimesheet[] = [
+  {
+    nome: 'consentir_captura',
+    preparar: async (p: Preparo) => {
+      const a = p.argumentos[0] as { termo_versao: string; aceita: boolean }
+      const eu = p.ctx.ator.tipo === 'pessoa' ? p.ctx.ator.perfil.usuario_id : null
+      if (!eu || p.validarApenas || a.termo_versao !== TERMO_CAPTURA) return
+      const e = await escritorioDoTimesheet(p.tx)
+      await p.tx`update extensao_ciencia set retirado_em = ${agoraIso()} where usuario_id = ${eu} and retirado_em is null`
+      if (a.aceita) await p.tx`insert into extensao_ciencia (escritorio_id, usuario_id, termo_versao, aceito_em) values (${e.id}, ${eu}, ${a.termo_versao}, ${agoraIso()})`
+    },
+    executar: (a: { termo_versao: string; aceita: boolean }) => {
+      const ctx = contextoAtual()
+      const d = autorizar(ctx, 'extensao.vincular')
+      if (!d.permitido) throw new ErroPermissao('extensao.vincular', d.motivo)
+      if (ctx.ator.tipo !== 'pessoa') throw new ErroPermissao('extensao.vincular', 'A ciência é da própria pessoa.')
+      if (a.termo_versao !== TERMO_CAPTURA) throw new ErroRegra('O termo mudou: abra a página de novo e leia a versão atual.')
+      bancoAtual().transacao((tx) =>
+        registrarEvento(tx, ctx, { nome: 'extensao.captura.consentir', ferramenta: 'extensao.captura.consentir', texto: `${nomeDoAtor(ctx.ator)} ${a.aceita ? 'aceitou' : 'retirou'} a ciência da captura de downloads`, visivel_na_linha_do_tempo: false }),
+      )
+      return { aceita: a.aceita, termo_versao: a.termo_versao }
+    },
+  },
+]
 
 /* ---------- configuração, contexto e pulsos ---------- */
 
@@ -136,11 +219,14 @@ export interface PortalConfigurado {
 }
 
 /** A lista de portais como dado versionado (MV3: nunca código). */
-export async function configuracaoDaExtensao(tx: Tx) {
+export async function configuracaoDaExtensao(tx: Tx, usuarioId: string) {
   const e = await escritorioDoTimesheet(tx)
   const portais = (await tx`select id, portal, dominio, leitura, versao from portal_extensao where situacao = 'ativo' order by id`) as unknown as (PortalConfigurado & { versao: number })[]
   const lista = portais.map((p) => ({ id: p.id, portal: p.portal, dominio: p.dominio, leitura: p.leitura }))
-  const corpo = { ligada: e.cfg.extensao, pulso_segundos: 60, entrada_recente_segundos: 60, inatividade_min: e.inatividadeMs / 60_000, portais: lista }
+  const [ciencia] = await tx`select aceito_em from extensao_ciencia where usuario_id = ${usuarioId} and termo_versao = ${TERMO_CAPTURA} and retirado_em is null order by aceito_em desc limit 1`
+  // Desligada por padrão: o Administrador liga no escritório e cada pessoa dá a própria ciência.
+  const captura_downloads = { ligada: e.cfg.extensao && (e.cfg as { captura_downloads?: boolean }).captura_downloads === true, termo_versao: TERMO_CAPTURA, ciencia_aceita_em: (ciencia?.aceito_em as string | undefined) ?? null }
+  const corpo = { ligada: e.cfg.extensao, pulso_segundos: 60, entrada_recente_segundos: 60, inatividade_min: e.inatividadeMs / 60_000, portais: lista, captura_downloads }
   return { ...corpo, versao: portais.reduce((s, p) => s + Number(p.versao), 0), hash: hashDoSegredo(JSON.stringify(corpo)).slice(0, 16) }
 }
 
@@ -148,56 +234,103 @@ export interface PulsoExtensao {
   em: string
   portal: string
   cnpj_detectado?: string | null
+  inscricao_detectada?: string | null
   metodo_deteccao: 'url' | 'titulo' | 'identificacao' | 'nenhum'
 }
 
 export type Descarte = 'extensao_desligada' | 'pausada' | 'portal_fora_da_lista' | 'antigo' | 'futuro' | 'repetido'
 
+export interface ItemDoLote {
+  indice: number
+  resultado: 'aceito' | 'repetido' | 'recusado'
+  codigo?: Descarte
+}
+
+const soLetrasENumeros = (v: string) => v.replace(/[^0-9A-Za-z]/g, '').toUpperCase()
+
+/**
+ * Do identificador que o portal mostra ao cliente do escritório: CNPJ pela regra única do
+ * domínio; inscrição estadual pelo cadastro (`cliente.extras`). Identificador de quem não é
+ * cliente, ou que serve a dois clientes, não fica guardado.
+ */
+async function clientesDosPulsos(tx: Tx, pulsos: PulsoExtensao[]): Promise<(p: PulsoExtensao) => string | null> {
+  const cnpjs = [...new Set(pulsos.map((p) => normalizarCnpj(p.cnpj_detectado)).filter((x): x is string => !!x))]
+  const porCnpj = new Map<string, string>()
+  if (cnpjs.length) {
+    const achados = await tx`select id, upper(regexp_replace(documento, '[^0-9A-Za-z]', '', 'g')) as doc from cliente where upper(regexp_replace(documento, '[^0-9A-Za-z]', '', 'g')) in ${tx(cnpjs)} and fundido_em is null`
+    for (const c of achados) porCnpj.set(String(c.doc), String(c.id))
+  }
+  const porInscricao = new Map<string, Set<string>>()
+  if (pulsos.some((p) => p.inscricao_detectada)) {
+    const comInscricao = await tx`select id, extras from cliente where (extras ? 'inscricao_estadual' or extras ? 'inscricoes_estaduais') and fundido_em is null`
+    for (const c of comInscricao) {
+      const x = c.extras as { inscricao_estadual?: unknown; inscricoes_estaduais?: unknown }
+      for (const v of [x.inscricao_estadual, ...(Array.isArray(x.inscricoes_estaduais) ? x.inscricoes_estaduais : [])]) {
+        const ie = typeof v === 'string' ? soLetrasENumeros(v) : ''
+        if (ie) porInscricao.set(ie, (porInscricao.get(ie) ?? new Set()).add(String(c.id)))
+      }
+    }
+  }
+  return (p) => {
+    const cnpj = normalizarCnpj(p.cnpj_detectado)
+    if (cnpj) return porCnpj.get(cnpj) ?? null
+    const donos = porInscricao.get(soLetrasENumeros(p.inscricao_detectada ?? ''))
+    return donos?.size === 1 ? [...donos][0] : null
+  }
+}
+
 export async function receberPulsos(tx: Tx, d: Dispositivo, pulsos: PulsoExtensao[], agora = Date.now()) {
   const e = await escritorioDoTimesheet(tx)
   const descartados: Partial<Record<Descarte, number>> = {}
-  const descartar = (m: Descarte) => (descartados[m] = (descartados[m] ?? 0) + 1)
+  const itens: ItemDoLote[] = []
+  const descartar = (indice: number, m: Descarte) => {
+    descartados[m] = (descartados[m] ?? 0) + 1
+    itens.push(m === 'repetido' ? { indice, resultado: 'repetido' } : { indice, resultado: 'recusado', codigo: m })
+  }
   const portais = await tx`select id, portal from portal_extensao where situacao = 'ativo'`
   const nomePortal = new Map(portais.flatMap((p) => [[String(p.id), String(p.portal)], [String(p.portal), String(p.portal)]]))
   const [v] = await tx`select pausada_ate, pausas from vinculo_extensao where usuario_id = ${d.usuario_id}`
   const pausas = ((v?.pausas ?? []) as { de: string; ate?: string | null }[]).map((p) => ({ de: Date.parse(p.de), ate: p.ate ? Date.parse(p.ate) : Number.POSITIVE_INFINITY }))
 
-  // O CNPJ só serve para achar o cliente do escritório; o que não é de cliente não fica guardado.
-  const digitos = [...new Set(pulsos.map((p) => (p.cnpj_detectado ?? '').replace(/\D/g, '')).filter((x) => x.length === 14))]
-  const clientes = digitos.length ? await tx`select id, regexp_replace(documento, '[^0-9]', '', 'g') as doc from cliente where regexp_replace(documento, '[^0-9]', '', 'g') in ${tx(digitos)} and fundido_em is null` : []
-  const porDoc = new Map(clientes.map((c) => [String(c.doc), String(c.id)]))
+  const clienteDe = await clientesDosPulsos(tx, pulsos)
 
   const linhas: Record<string, string | null>[] = []
-  const minutos = new Set<string>()
+  // Minuto → posição no lote: um pulso por minuto por dispositivo (e o banco garante).
+  const minutos = new Map<string, number>()
   const dias = new Set<string>()
-  for (const p of pulsos) {
+  for (const [i, p] of pulsos.entries()) {
     const t = Date.parse(p.em)
     const portal = nomePortal.get(p.portal)
-    if (!e.cfg.extensao) descartar('extensao_desligada')
-    else if (t < agora - PULSO_MAIS_ANTIGO_MS) descartar('antigo')
-    else if (t > agora + PULSO_MAIS_NOVO_MS) descartar('futuro')
-    else if (!portal) descartar('portal_fora_da_lista')
-    else if (pausas.some((x) => t >= x.de && t < x.ate)) descartar('pausada')
+    if (!e.cfg.extensao) descartar(i, 'extensao_desligada')
+    else if (t < agora - PULSO_MAIS_ANTIGO_MS) descartar(i, 'antigo')
+    else if (t > agora + PULSO_MAIS_NOVO_MS) descartar(i, 'futuro')
+    else if (!portal) descartar(i, 'portal_fora_da_lista')
+    else if (pausas.some((x) => t >= x.de && t < x.ate)) descartar(i, 'pausada')
     else {
       const minuto = new Date(Math.floor(t / 60_000) * 60_000).toISOString()
       if (minutos.has(minuto)) {
-        descartar('repetido')
+        descartar(i, 'repetido')
         continue
       }
-      minutos.add(minuto)
-      linhas.push({ escritorio_id: e.id, usuario_id: d.usuario_id, dispositivo_id: d.dispositivo_id, minuto, em: new Date(t).toISOString(), fonte: 'extensao', portal, cliente_id: porDoc.get((p.cnpj_detectado ?? '').replace(/\D/g, '')) ?? null, metodo: p.metodo_deteccao })
+      minutos.set(minuto, i)
+      linhas.push({ escritorio_id: e.id, usuario_id: d.usuario_id, dispositivo_id: d.dispositivo_id, minuto, em: new Date(t).toISOString(), fonte: 'extensao', portal, cliente_id: clienteDe(p), metodo: p.metodo_deteccao })
     }
   }
   let recebidos = 0
   if (linhas.length) {
-    const novas = await tx`insert into atividade_pulso ${tx(linhas)} on conflict do nothing returning em`
+    const novas = await tx`insert into atividade_pulso ${tx(linhas)} on conflict do nothing returning minuto, em`
     recebidos = novas.length
-    if (linhas.length > novas.length) descartados.repetido = (descartados.repetido ?? 0) + linhas.length - novas.length
+    const gravados = new Set(novas.map((n) => new Date(String(n.minuto)).toISOString()))
+    for (const [minuto, i] of minutos) {
+      if (gravados.has(minuto)) itens.push({ indice: i, resultado: 'aceito' })
+      else descartar(i, 'repetido')
+    }
     for (const n of novas) dias.add(diaLocal(Date.parse(String(n.em)), e.fuso))
   }
+  itens.sort((x, y) => x.indice - y.indice)
   await marcarPendente(tx, e.id, d.usuario_id, [...dias])
   await tx`update extensao_dispositivo set ultimo_uso = now() where id = ${d.dispositivo_id}`
-  return { recebidos, descartados, pausada_ate: (v?.pausada_ate as string | null) ?? null }
+  return { recebidos, descartados, itens, pausada_ate: (v?.pausada_ate as string | null) ?? null }
 }
 
 export async function marcarPendente(tx: Tx, escritorioId: string, usuarioId: string, dias: string[]) {
@@ -255,6 +388,7 @@ export async function contextoAtualDaPessoa(tx: Tx, usuarioId: string, agora = D
 export async function limparTimesheet(tx: Tx, agora = Date.now()) {
   const pulsos = await tx`delete from atividade_pulso where em < ${new Date(agora - 90 * 86_400_000).toISOString()} returning 1`
   const codigos = await tx`delete from extensao_codigo where expira_em < ${new Date(agora - 86_400_000).toISOString()} returning 1`
+  await tx`delete from extensao_token_morto where morto_em < ${new Date(agora - 90 * 86_400_000).toISOString()}`
   const vencidos = await tx`
     update item_confirmacao set situacao = 'expirado'
     where situacao in ('pendente', 'marcado') and expira_em < ${new Date(agora).toISOString()} returning 1`

@@ -7,7 +7,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { decodeProtectedHeader } from 'jose'
 import { z } from 'zod'
-import { autorizar, codigoDaNegacao, ErroPermissao, ferramentaTipada, nomeDoAtor, type ComandoValidado, type Contexto, type Registro } from '@heild/dominio'
+import { autorizar, codigoDaNegacao, comBanco, ErroPermissao, ferramentaTipada, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type Registro } from '@heild/dominio'
 import {
   assinarAcesso,
   derivarPendentes,
@@ -17,6 +17,7 @@ import {
   limparTimesheet,
   novoSegredo,
   operacoesDoTimesheet,
+  renovarDispositivo,
   TABELAS_DO_TIMESHEET,
   VALIDADE_CODIGO_MS,
   VALIDADE_RENOVACAO_MS,
@@ -27,8 +28,9 @@ import {
 } from '@heild/timesheet'
 import { abrirSessao, type Sessao } from './auth/sessao.ts'
 import { config } from './config.ts'
-import { noEscritorio, type Sql } from './banco/pg.ts'
-import type { BancoServidor } from './executor/banco-servidor.ts'
+import { noEscritorio, type Sql, type Tx } from './banco/pg.ts'
+import { BancoServidor } from './executor/banco-servidor.ts'
+import { gravarEventos } from './executor/cadeia.ts'
 import { ErroApi, erroDeEntrada } from './executor/erro.ts'
 import { executar, traduzir } from './executor/executor.ts'
 import { operacoes } from './executor/operacoes.ts'
@@ -112,8 +114,11 @@ function exigirVersao(v: unknown) {
   if (versaoAbaixo(v, versaoMinima())) throw new ErroApi('VERSAO_DESATUALIZADA', { campo: 'versao_extensao', mensagem: `Atualize a extensão: a versão mínima é ${versaoMinima()}.` })
 }
 
-/** O que o token de dispositivo pode chamar (EXTENSAO.md): nada além disto. */
-const DA_EXTENSAO = new Set(['extensao.pulso', 'extensao.configuracao', 'extensao.pausar', 'extensao.revogar', 'timesheet.contexto_atual'])
+/**
+ * O que o token de dispositivo pode chamar (EXTENSAO.md, 3.2): nada além disto. As duas de
+ * `documento.*` são da captura de downloads; a rota delas (BE-E2) chama `sessaoDaExtensao`.
+ */
+const DA_EXTENSAO = new Set(['extensao.pulso', 'extensao.configuracao', 'extensao.pausar', 'extensao.revogar', 'extensao.desvincular', 'timesheet.contexto_atual', 'documento.preparar_envio', 'documento.registrar'])
 /** Pulso: 2 chamadas por minuto por dispositivo (o que ficou no buffer vai numa só). */
 const LIMITE_PULSO = { porMinuto: Number(process.env.HEILD_LIMITE_PULSO ?? 2) }
 
@@ -134,8 +139,14 @@ const Vincular = z.union([
   z.object({ termo_versao: z.string().trim().min(1).max(40), navegador: z.enum(['chrome', 'edge']), validar_apenas: z.boolean().optional() }).strict(),
 ])
 
-export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, chaveDe, leituras }: Ligacoes) {
-  const quemChama = async (req: FastifyRequest, nome: string): Promise<Quem> => {
+/** A versão vem no cabeçalho `X-Heild-Extensao-Versao` (ou, como antes, no corpo). */
+const versaoDe = (req: FastifyRequest, corpo: Record<string, unknown>) => (req.headers['x-heild-extensao-versao'] as string | undefined) ?? corpo.versao_extensao
+
+/**
+ * A sessão de quem chama, pela sessão de pessoa ou pelo token de dispositivo (que só vale para
+ * os nomes de `DA_EXTENSAO`). Exportada para as rotas de outras trilhas que a extensão usa.
+ */
+export async function sessaoDaExtensao(sql: Sql, req: FastifyRequest, nome: string, sessao: Ligacoes['sessao']): Promise<Quem> {
     const bruto = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : ''
     let tipo: string | undefined
     try {
@@ -149,14 +160,30 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
     if (!DA_EXTENSAO.has(nome)) throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'O token da extensão não vale para esta ferramenta.' })
     const espera = consumir(`dsp:${d.dispositivo_id}`, { porMinuto: 30 }) ?? (nome === 'extensao.pulso' ? consumir(`pulso:${d.dispositivo_id}`, LIMITE_PULSO) : null)
     if (espera) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: espera } })
-    // Revogado vale na hora, mesmo com o token de acesso ainda no prazo.
+    // Revogado vale na chamada seguinte, mesmo com o token de acesso no prazo. Desvincular é a
+    // exceção: repetir depois de revogado responde ok.
     const [linha] = await noEscritorio(sql, { sub: d.usuario_id, escritorio_id: d.escritorio_id }, (tx) => tx`
-      select 1 from extensao_dispositivo where id = ${d.dispositivo_id} and usuario_id = ${d.usuario_id} and revogado_em is null and refresh_expira > now()`)
+      select 1 from extensao_dispositivo where id = ${d.dispositivo_id} and usuario_id = ${d.usuario_id} and (${nome === 'extensao.desvincular'} or (revogado_em is null and refresh_expira > now()))`)
     if (!linha) throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'O dispositivo foi revogado: vincule a extensão de novo.' })
     // O segundo fator foi passado por quem gerou o código de vínculo.
     const s = await abrirSessao(sql, { sub: d.usuario_id, escritorio_id: d.escritorio_id, tipo: 'equipe', sid: `disp:${d.dispositivo_id}`, aal: 'aal2' })
     return { s, dispositivo: d }
-  }
+}
+
+/** O token já girado que reaparece: o evento é do sistema, na mesma transação da revogação. */
+async function eventoDeReuso(tx: Tx, d: Dispositivo, pessoaNome: string) {
+  const bs = new BancoServidor(d.escritorio_id)
+  comBanco(bs, () =>
+    bs.transacao((t) =>
+      registrarEvento(t, { ator: { tipo: 'sistema' }, origem: 'api_externa' } as Contexto, { nome: 'extensao.revogar', ferramenta: 'extensao.revogar', texto: `A extensão de ${pessoaNome} foi desligada: um token de renovação já usado foi apresentado de novo`, resultado_ref: d.dispositivo_id, visivel_na_linha_do_tempo: false }),
+    ),
+  )
+  const eventos = bs.escritas.filter((x) => x.tabela === 'evento' && x.linha).map((x) => x.linha!) as Registro[]
+  await gravarEventos(tx, d.escritorio_id, eventos, { sessao_auth_id: `disp:${d.dispositivo_id}`, idempotencia_chave: null })
+}
+
+export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, chaveDe, leituras }: Ligacoes) {
+  const quemChama = (req: FastifyRequest, nome: string) => sessaoDaExtensao(sql, req, nome, sessao)
 
   const corpoDe = (req: FastifyRequest): Record<string, unknown> => {
     const b = req.body ?? {}
@@ -171,7 +198,11 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
     const { s, dispositivo } = await quemChama(req, f.nome)
     exigirEquipe(s, f.nome)
     const { validar_apenas: validar, ...resto } = bruto
-    if (dispositivo) exigirVersao(resto.versao_extensao)
+    if (dispositivo) {
+      const versao = versaoDe(req, resto)
+      exigirVersao(versao)
+      resto.versao_extensao = versao
+    }
     const entrada = f.entrada.safeParse(resto)
     if (!entrada.success) throw erroDeEntrada(entrada.error.issues)
     if (validar === true && f.tipo === 'escrita') return rep.send({ resultado: 'validado', erros: [], previa: {} })
@@ -192,7 +223,7 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
   }
 
   for (const f of ferramentasDiretas) {
-    if (f.nome === 'extensao.vincular') continue
+    if (f.nome === 'extensao.vincular' || f.nome === 'extensao.renovar' || f.nome === 'extensao.desvincular') continue
     app.post(`/v1/ferramentas/${f.nome}`, (req, rep) => direta(req, rep, f, corpoDe(req)))
   }
   app.get('/v1/ferramentas/extensao.configuracao', (req, rep) => direta(req, rep, ferramentasDiretas.find((f) => f.nome === 'extensao.configuracao')!, req.query as Record<string, unknown>))
@@ -202,8 +233,9 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
     app.post(`/v1/ferramentas/${nome}`, async (req, rep) => {
       const { s, dispositivo } = await quemChama(req, nome)
       exigirEquipe(s, nome)
-      const { validar_apenas: validarApenas, heild_tela: _tela, versao_extensao, ...bruto } = corpoDe(req)
-      if (dispositivo) exigirVersao(versao_extensao)
+      const corpo = corpoDe(req)
+      const { validar_apenas: validarApenas, heild_tela: _tela, versao_extensao: _versao, ...bruto } = corpo
+      if (dispositivo) exigirVersao(versaoDe(req, corpo))
       const f = ferramentaTipada(nome)
       if (!f || f.tipo !== 'escrita') throw new ErroApi('FERRAMENTA_DESCONHECIDA')
       const entrada = f.entrada.safeParse(bruto)
@@ -217,12 +249,24 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
     })
   }
 
+  // O "sair" da extensão: revoga o próprio dispositivo; repetir não muda nada nem grava outro evento.
+  app.post('/v1/ferramentas/extensao.desvincular', async (req, rep) => {
+    const { s, dispositivo } = await quemChama(req, 'extensao.desvincular')
+    if (!dispositivo) throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'Só a extensão se desvincula por aqui; pela plataforma, revogue o dispositivo.' })
+    exigirVersao(versaoDe(req, corpoDe(req)))
+    const comando: ComandoValidado = { tipo: 'operacao', operacao: 'ts.revogar_dispositivo', argumentos: [{ dispositivo_id: dispositivo.dispositivo_id }], ids: [] }
+    const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: false, rotulo: 'extensao.desvincular', confiavel: true, entradaOriginal: { dispositivo_id: dispositivo.dispositivo_id } })
+    if (r.status !== 200) return rep.code(r.status).send(r.corpo)
+    return rep.send({ resultado: 'ok', dados: { dispositivo_id: dispositivo.dispositivo_id } })
+  })
+
   /**
    * O vínculo (EXTENSAO.md): com a sessão da pessoa, gera o código de 60 s; sem sessão, a
    * extensão troca o código pelos tokens do dispositivo.
    */
   app.post('/v1/ferramentas/extensao.vincular', async (req, rep) => {
-    const b = Vincular.safeParse(corpoDe(req))
+    const corpo = corpoDe(req)
+    const b = Vincular.safeParse('codigo' in corpo ? { ...corpo, versao_extensao: versaoDe(req, corpo) } : corpo)
     if (!b.success) throw erroDeEntrada(b.error.issues)
     if ('codigo' in b.data) {
       const espera = consumir(`vincular:${req.ip}`, LIMITES.login)
@@ -270,14 +314,19 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
     return rep.send({ resultado: 'ok', dados: { codigo, expira_em: expira } })
   })
 
-  /** Renova o token de acesso do dispositivo (o de renovação não gira; vale 30 dias ou até revogar). */
-  app.post('/v1/extensao/token', async (req) => {
+  /**
+   * A renovação (EXTENSAO.md, 3.2 e adendo): devolve token de acesso e token de renovação novos.
+   * `/v1/extensao/token` é o caminho antigo da mesma coisa.
+   */
+  const renovar = async (req: FastifyRequest) => {
     const espera = consumir(`renovar:${req.ip}`, LIMITES.login)
     if (espera) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: espera } })
-    const b = z.object({ renovacao: z.string().min(20).max(100), versao_extensao: z.string().max(20) }).strict().safeParse(corpoDe(req))
+    const corpo = corpoDe(req)
+    const b = z.object({ renovacao: z.string().min(20).max(100), versao_extensao: z.string().max(20).optional() }).strict().safeParse(corpo)
     if (!b.success) throw erroDeEntrada(b.error.issues)
     const segredo = exigirSegredo()
-    exigirVersao(b.data.versao_extensao)
+    const versao = versaoDe(req, corpo)
+    exigirVersao(versao)
     const h = hashDoSegredo(b.data.renovacao)
     const [c] = await sql.begin(async (tx) => {
       await tx`select set_config('role', 'api_executor', true)`
@@ -285,15 +334,18 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
     })
     if (!c) throw new ErroApi('SESSAO_INVALIDA')
     const escritorioId = String(c.escritorio_id)
-    const [d] = await noEscritorio(sql, { sub: 'extensao', escritorio_id: escritorioId }, (tx) => tx`
-      update extensao_dispositivo d set ultimo_uso = now(), versao_extensao = ${b.data.versao_extensao}
-      from usuario u
-      where d.refresh_hash = ${h} and d.revogado_em is null and d.refresh_expira > now() and u.id = d.usuario_id and u.situacao = 'ativo'
-      returning d.id, d.usuario_id`)
-    if (!d) throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'O dispositivo foi revogado ou venceu: vincule a extensão de novo.' })
-    const acesso = await assinarAcesso({ dispositivo_id: String(d.id), usuario_id: String(d.usuario_id), escritorio_id: escritorioId }, segredo)
-    return { resultado: 'ok', dados: { token: acesso.token, expira_em: acesso.expira_em } }
-  })
+    // A revogação por reuso precisa ser gravada: o erro sai depois da transação.
+    const r = await noEscritorio(sql, { sub: 'extensao', escritorio_id: escritorioId }, async (tx) => {
+      const x = await renovarDispositivo(tx as never, escritorioId, h, String(versao))
+      if (x.situacao === 'reuso') await eventoDeReuso(tx, x.dispositivo, x.nome_da_pessoa)
+      return x
+    })
+    if (r.situacao !== 'ok') throw new ErroApi('SESSAO_INVALIDA', { mensagem: 'O dispositivo foi revogado ou venceu: vincule a extensão de novo.' })
+    const acesso = await assinarAcesso(r.dispositivo, segredo)
+    return { resultado: 'ok', dados: { dispositivo_id: r.dispositivo.dispositivo_id, token: acesso.token, expira_em: acesso.expira_em, renovacao: r.renovacao, renovacao_expira_em: r.renovacao_expira_em } }
+  }
+  app.post('/v1/ferramentas/extensao.renovar', renovar)
+  app.post('/v1/extensao/token', renovar)
 }
 
 /* ---------- relógio da derivação ---------- */

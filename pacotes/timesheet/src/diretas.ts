@@ -49,6 +49,7 @@ const Pulso = z
     em: Instante,
     portal: z.string().trim().min(1).max(80),
     cnpj_detectado: z.string().trim().max(20).nullable().optional(),
+    inscricao_detectada: z.string().trim().max(30).nullable().optional(),
     metodo_deteccao: z.enum(['url', 'titulo', 'identificacao', 'nenhum']),
   })
   .strict()
@@ -59,12 +60,13 @@ const Pulso = z
  */
 const EntradaPulso = z
   .object({
-    versao_extensao: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
+    versao_extensao: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
     usuario_id: Id.optional(),
     sessao_auth_id: z.string().max(200).optional(),
     em: Instante.optional(),
     portal: Pulso.shape.portal.optional(),
     cnpj_detectado: Pulso.shape.cnpj_detectado,
+    inscricao_detectada: Pulso.shape.inscricao_detectada,
     metodo_deteccao: Pulso.shape.metodo_deteccao.optional(),
     pulsos: z.array(Pulso).min(1).max(60).optional(),
   })
@@ -91,6 +93,29 @@ export const ferramentasDiretas: FerramentaDireta[] = [
     },
   }),
   d({
+    nome: 'extensao.renovar',
+    tipo: 'escrita',
+    descricao_modelo: 'Troca o token de renovação por um token de acesso novo e um token de renovação novo (sem sessão).',
+    autorizar_com: 'extensao.pulso',
+    exposta_mcp: false,
+    entrada: z.object({ renovacao: z.string().min(20).max(100), versao_extensao: z.string().max(20).optional() }).strict(),
+    // Como o vínculo: rota própria (servidor/src/timesheet.ts).
+    executar: async () => {
+      throw new ErroRegra('Use a rota da renovação.')
+    },
+  }),
+  d({
+    nome: 'extensao.desvincular',
+    tipo: 'escrita',
+    descricao_modelo: 'A extensão desliga o próprio dispositivo (só com o token do dispositivo; repetir não muda nada).',
+    autorizar_com: 'extensao.pulso',
+    exposta_mcp: false,
+    entrada: z.object({ versao_extensao: z.string().max(20).optional() }).strict(),
+    executar: async () => {
+      throw new ErroRegra('Use a rota de desvincular.')
+    },
+  }),
+  d({
     nome: 'atividade.pulso',
     tipo: 'escrita',
     descricao_modelo: 'Sinal de presença das telas em que o tempo conta (a plataforma manda no máximo um por minuto, com ação nos últimos 60 s).',
@@ -114,7 +139,7 @@ export const ferramentasDiretas: FerramentaDireta[] = [
       if (!s.dispositivo) throw new ErroPermissao('extensao.pulso', 'O pulso só vale com o token do dispositivo vinculado.')
       // O dono do pulso é o do token; um usuario_id diferente no corpo é recusado.
       if (e.usuario_id && e.usuario_id !== s.dispositivo.usuario_id) throw new ErroPermissao('extensao.pulso', 'O pulso é de outra pessoa.')
-      const pulsos = (e.pulsos ?? [{ em: e.em!, portal: e.portal!, cnpj_detectado: e.cnpj_detectado, metodo_deteccao: e.metodo_deteccao! }]) as PulsoExtensao[]
+      const pulsos = (e.pulsos ?? [{ em: e.em!, portal: e.portal!, cnpj_detectado: e.cnpj_detectado, inscricao_detectada: e.inscricao_detectada, metodo_deteccao: e.metodo_deteccao! }]) as PulsoExtensao[]
       return receberPulsos(tx, s.dispositivo, pulsos)
     },
   }),
@@ -127,7 +152,7 @@ export const ferramentasDiretas: FerramentaDireta[] = [
     entrada: z.object({ versao_extensao: z.string().max(20).optional() }).strict(),
     executar: async (tx, s) => {
       exigir(s, 'extensao.pulso')
-      return configuracaoDaExtensao(tx)
+      return configuracaoDaExtensao(tx, pessoa(s))
     },
   }),
   d({

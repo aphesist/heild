@@ -125,6 +125,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
         itens_dia: z.number().int().min(1).max(20).optional(),
         sessoes_automaticas: z.boolean().optional(),
         extensao: z.boolean().optional(),
+        captura_downloads: z.boolean().optional(),
         duracoes: z.array(z.object({ atividade_id: Atividade, adotada_min: z.number().int().min(1).max(10_000).nullable() }).strict()).max(200).optional(),
       })
       .strict(),
@@ -152,7 +153,8 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
   ),
   escrita('extensao.portal.configurar', 'configurar_portal', 'Liga, desliga ou ajusta um portal da lista (só Administrador).', z.object({ portal_id: Id, situacao: z.enum(['ativo', 'desligado']).optional(), dominio: Texto(400).optional(), leitura: Texto(200).optional(), atividade_sugerida: z.string().trim().max(200).optional() }).strict()),
   escrita('extensao.pausar', 'pausar', 'Pausa ou retoma a extensão da própria pessoa.', z.object({ ate: z.enum(['30min', 'fim_do_dia', 'religar', 'retomar']) }).strict(), []),
-  escrita('extensao.revogar', 'revogar_dispositivo', 'Revoga um dispositivo da extensão (o próprio; o Administrador revoga o de qualquer um).', z.object({ dispositivo_id: Id }).strict(), ['NAO_ENCONTRADO']),
+  escrita('extensao.revogar', 'revogar_dispositivo', 'Revoga um dispositivo da extensão (o próprio; o Administrador revoga o de qualquer um). Sem `dispositivo_id`, todos os da própria pessoa (o "sair").', z.object({ dispositivo_id: Id.optional() }).strict(), ['NAO_ENCONTRADO']),
+  escrita('extensao.captura.consentir', 'consentir_captura', 'Aceita ou retira a própria ciência da captura de downloads, na versão do termo que a tela mostrou.', z.object({ termo_versao: Texto(40), aceita: z.boolean() }).strict(), []),
 ]
 
 /* ---------- leituras ---------- */

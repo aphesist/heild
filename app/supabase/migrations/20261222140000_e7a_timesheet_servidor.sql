@@ -88,7 +88,10 @@ create table public.extensao_dispositivo (
   versao_extensao text,
   criado_em timestamptz not null default now(),
   ultimo_uso timestamptz,
+  -- O token de renovação gira a cada uso. `refresh_hash` é o último emitido; o anterior continua
+  -- valendo enquanto esse sucessor nunca for usado (resposta que se perde não derruba o vínculo).
   refresh_hash text not null unique,
+  refresh_anterior_hash text unique,
   refresh_expira timestamptz not null,
   revogado_em timestamptz,
   revogado_por text,
@@ -96,10 +99,32 @@ create table public.extensao_dispositivo (
 );
 create index extensao_dispositivo_por_pessoa on public.extensao_dispositivo (escritorio_id, usuario_id);
 
+-- Os tokens que já morreram: um deles apresentado de novo revoga o dispositivo.
+create table public.extensao_token_morto (
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  hash text not null unique,
+  dispositivo_id text not null,
+  morto_em timestamptz not null default now(),
+  primary key (escritorio_id, hash)
+);
+
+-- A ciência individual da captura de downloads (EXTENSAO 3.7): uma linha por aceite, com a
+-- versão do termo; retirar marca a linha, nunca apaga.
+create table public.extensao_ciencia (
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  id text not null default gen_random_uuid()::text,
+  usuario_id text not null,
+  termo_versao text not null,
+  aceito_em timestamptz not null default now(),
+  retirado_em timestamptz,
+  primary key (escritorio_id, id)
+);
+create index extensao_ciencia_por_pessoa on public.extensao_ciencia (escritorio_id, usuario_id);
+
 do $$
 declare t text;
 begin
-  foreach t in array array['atividade_pulso','derivacao_pendente','extensao_codigo','extensao_dispositivo'] loop
+  foreach t in array array['atividade_pulso','derivacao_pendente','extensao_codigo','extensao_dispositivo','extensao_token_morto','extensao_ciencia'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
     execute format('create policy %I on public.%I for select using (escritorio_id = public.escritorio_atual())', t || '_ler', t);
@@ -119,7 +144,9 @@ returns table (escritorio_id text) language sql security definer set search_path
 $$;
 create or replace function heild_interno.extensao_refresh_por_hash(h text)
 returns table (escritorio_id text) language sql security definer set search_path = '' as $$
-  select d.escritorio_id from public.extensao_dispositivo d where d.refresh_hash = h
+  select d.escritorio_id from public.extensao_dispositivo d where d.refresh_hash = h or d.refresh_anterior_hash = h
+  union
+  select m.escritorio_id from public.extensao_token_morto m where m.hash = h
 $$;
 create or replace function heild_interno.timesheet_pendentes(limite integer)
 returns table (escritorio_id text) language sql security definer set search_path = '' as $$

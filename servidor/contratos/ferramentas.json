@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "f5282392d38e5005",
+  "catalogo_hash": "4a61a54246621803",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -3196,6 +3196,45 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "extensao_captura_consentir",
+      "nome": "extensao.captura.consentir",
+      "description": "Aceita ou retira a própria ciência da captura de downloads, na versão do termo que a tela mostrou.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "termo_versao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "aceita": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "termo_versao",
+          "aceita"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "extensao_configuracao",
       "nome": "extensao.configuracao",
       "description": "A lista versionada de portais e os ajustes que a extensão usa.",
@@ -3217,6 +3256,37 @@
         "openWorldHint": false
       },
       "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "extensao_desvincular",
+      "nome": "extensao.desvincular",
+      "description": "A extensão desliga o próprio dispositivo (só com o token do dispositivo; repetir não muda nada).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "versao_extensao": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
       "x-heild-setor": "geral",
       "x-heild-modulo": "timesheet",
       "x-heild-aprovacao": "nunca",
@@ -3457,6 +3527,17 @@
               }
             ]
           },
+          "inscricao_detectada": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "metodo_deteccao": {
             "type": "string",
             "enum": [
@@ -3494,6 +3575,17 @@
                     }
                   ]
                 },
+                "inscricao_detectada": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 30
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "metodo_deteccao": {
                   "type": "string",
                   "enum": [
@@ -3513,8 +3605,44 @@
             }
           }
         },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "timesheet",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "extensao_renovar",
+      "nome": "extensao.renovar",
+      "description": "Troca o token de renovação por um token de acesso novo e um token de renovação novo (sem sessão).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "renovacao": {
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 100
+          },
+          "versao_extensao": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
         "required": [
-          "versao_extensao"
+          "renovacao"
         ],
         "additionalProperties": false
       },
@@ -3537,7 +3665,7 @@
     {
       "name": "extensao_revogar",
       "nome": "extensao.revogar",
-      "description": "Revoga um dispositivo da extensão (o próprio; o Administrador revoga o de qualquer um).",
+      "description": "Revoga um dispositivo da extensão (o próprio; o Administrador revoga o de qualquer um). Sem `dispositivo_id`, todos os da própria pessoa (o \"sair\").",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3549,9 +3677,6 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
           }
         },
-        "required": [
-          "dispositivo_id"
-        ],
         "additionalProperties": false
       },
       "annotations": {
@@ -6754,6 +6879,9 @@
             "type": "boolean"
           },
           "extensao": {
+            "type": "boolean"
+          },
+          "captura_downloads": {
             "type": "boolean"
           },
           "duracoes": {
