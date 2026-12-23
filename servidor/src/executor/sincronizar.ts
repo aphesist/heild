@@ -1,4 +1,4 @@
-import { classeDaTabela, JANELA_DIAS, nomesTabelas, podeLerLinha, projetarParaCliente, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { classeDaTabela, JANELA_DIAS, nomesTabelas, podeLerLinha, projetarParaCliente, SO_EQUIPE, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { paraJson, type Tx } from '../banco/pg.ts'
 import { colunasDe } from './colunas.ts'
@@ -27,7 +27,7 @@ export interface Fotografia {
  */
 function janelaDoTimesheet(tx: Tx, t: NomeTabela, ctx: Sessao['ctx']) {
   // O Colaborador só lê o próprio: nem se busca o dos outros (a regra continua em `podeLerLinha`).
-  const eu = ctx.ator.tipo === 'pessoa' && ctx.ator.perfil.papel === 'colaborador' ? ctx.ator.perfil.usuario_id : null
+  const eu = ctx.ator.tipo === 'pessoa' && ctx.ator.perfil.papel !== 'administrador' && ctx.ator.perfil.papel !== 'gestor' ? ctx.ator.perfil.usuario_id : null
   if (eu && t === 'sessao_trabalho') return tx`and usuario_dono_id = ${eu} and inicio >= (select least(now(), coalesce(max(inicio), now())) from sessao_trabalho) - interval '62 days'`
   if (eu && t === 'item_confirmacao') return tx`and usuario_id = ${eu} and (situacao in ('pendente', 'marcado') or dia >= (select least(current_date, coalesce(max(dia), current_date)) from item_confirmacao) - 30)`
   if (eu && t === 'pulso_portal') return tx`and usuario_id = ${eu} and dia >= (select least(current_date, coalesce(max(dia), current_date)) from pulso_portal) - 7`
@@ -79,6 +79,11 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
         : limite && t === 'cartao_aprovacao'
           ? tx`and (status = 'pendente' or coalesce(decidido_em, atualizado_em) >= ${limite})`
           : tx``
+    // A pessoa do cliente nunca recebe tabela da equipe: nem se busca, nem se citam os ids dela.
+    if (cliente && SO_EQUIPE.has(t)) {
+      tabelas[t] = []
+      continue
+    }
     const recente = janelaDoTimesheet(tx, t, sessao.ctx)
     const linhas =
       o.desde != null
@@ -99,6 +104,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     const apagadas = (await tx`select tabela, id, versao_linha from remocao where versao_linha > ${o.desde}`) as unknown as { tabela: string; id: string; versao_linha: number }[]
     for (const r of apagadas) {
       versao = Math.max(versao, Number(r.versao_linha))
+      if (cliente && SO_EQUIPE.has(r.tabela as NomeTabela)) continue
       removidas.push({ tabela: r.tabela, id: r.id })
     }
   }

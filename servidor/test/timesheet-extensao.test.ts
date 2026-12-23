@@ -85,18 +85,22 @@ describe('vínculo e pulso', () => {
 
     const pausa = await chamar('/v1/ferramentas/extensao.pausar', { versao_extensao: '1.0.0', ate: '30min' }, d.token)
     expect(pausa.status, JSON.stringify(pausa.corpo)).toBe(200)
-    const pausado = await chamar('/v1/ferramentas/extensao.pulso', { versao_extensao: '1.0.0', em: new Date().toISOString(), portal: 'px-1', metodo_deteccao: 'nenhum' }, d.token)
+    const durante = new Date().toISOString()
+    const pausado = await chamar('/v1/ferramentas/extensao.pulso', { versao_extensao: '1.0.0', em: durante, portal: 'px-1', metodo_deteccao: 'nenhum' }, d.token)
     expect(pausado.corpo.dados).toMatchObject({ recebidos: 0, descartados: { pausada: 1 } })
     // Pausar é direito da pessoa: não vai para a linha do tempo que a equipe lê.
     const [{ n }] = await banco()`select count(*)::int as n from evento where escritorio_id = ${ESC} and ferramenta = 'extensao.pausar' and resultado = 'ok'`
     expect(n).toBe(0)
 
-    // Só o estado atual: pausar de novo e retomar não deixam histórico.
-    const pausas = async () => (await banco()`select pausas from vinculo_extensao where escritorio_id = ${ESC} and usuario_id = 'u7'`)[0].pausas
+    // Retomar fecha a pausa, e o pulso guardado na fila durante ela continua recusado.
+    const pausas = async () => (await banco()`select pausas from vinculo_extensao where escritorio_id = ${ESC} and usuario_id = 'u7'`)[0].pausas as { ate: string | null }[]
     await chamar('/v1/ferramentas/extensao.pausar', { versao_extensao: '1.0.0', ate: 'religar' }, d.token)
-    expect(await pausas()).toHaveLength(1)
     await chamar('/v1/ferramentas/extensao.pausar', { versao_extensao: '1.0.0', ate: 'retomar' }, d.token)
-    expect(await pausas()).toEqual([])
+    expect((await pausas()).every((p) => p.ate && Date.parse(p.ate) <= Date.now())).toBe(true)
+    // Outro dispositivo, para não bater no limite de chamadas deste.
+    const outro = await vincular(rafael)
+    const atrasado = await chamar('/v1/ferramentas/extensao.pulso', { versao_extensao: '1.0.0', em: durante, portal: 'px-1', metodo_deteccao: 'nenhum' }, outro.token)
+    expect(atrasado.corpo.dados).toMatchObject({ recebidos: 0, descartados: { pausada: 1 } })
 
     const renovado = await chamar('/v1/extensao/token', { renovacao: d.renovacao, versao_extensao: '1.0.0' })
     expect(renovado.status, JSON.stringify(renovado.corpo)).toBe(200)
@@ -121,6 +125,30 @@ describe('vínculo e pulso', () => {
     // Reenviar o mesmo lote (outra chave de idempotência) não duplica: a trava é do banco.
     const outra = await chamar('/v1/ferramentas/extensao.pulso', { versao_extensao: '1.0.0', pulsos: [{ em: antes, portal: 'px-1', metodo_deteccao: 'nenhum' }] }, d.token)
     expect(outra.corpo.dados.itens).toEqual([{ indice: 0, resultado: 'repetido' }])
+  })
+
+  it('CPF não entra como inscrição; identificador de fora fica só como marca; os domínios vão um a um', async () => {
+    const d = await vincular(rafael)
+    const em = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+    const r = await chamar('/v1/ferramentas/extensao.pulso', { versao_extensao: '1.0.0', pulsos: [{ em: em(3), portal: 'px-1', inscricao_detectada: '52998224725', metodo_deteccao: 'url' }, { em: em(2), portal: 'px-1', cnpj_detectado: '11.222.333/0001-81', metodo_deteccao: 'url' }] }, d.token)
+    expect(r.corpo.dados.itens, JSON.stringify(r.corpo)).toEqual([{ indice: 0, resultado: 'recusado', codigo: 'invalido' }, { indice: 1, resultado: 'aceito' }])
+    const linhas = await banco()`select * from atividade_pulso where dispositivo_id = ${d.dispositivo_id}`
+    expect(linhas.map((l) => [l.cliente_id, l.cliente_nao_resolvido])).toEqual([[null, true]])
+    expect(JSON.stringify(linhas)).not.toMatch(/11222333|52998224725/)
+
+    const cfg = await chamar('/v1/ferramentas/extensao.configuracao?versao_extensao=1.0.0', null, d.token, 'GET')
+    const sefaz = (cfg.corpo.dados.portais as { portal: string; dominios: string[] }[]).find((p) => p.portal.startsWith('SEFAZ'))!
+    expect(sefaz.dominios).toEqual(expect.arrayContaining(['portal.fazenda.sp.gov.br', '*.fazenda.mg.gov.br', '*.fazenda.pr.gov.br', '*.sef.sc.gov.br', '*.sefaz.rs.gov.br']))
+    expect(sefaz.dominios.join(' ')).not.toContain('outros')
+  })
+
+  it('a renovação é limitada por token, não pelo endereço que várias extensões dividem', async () => {
+    const tentar = (renovacao: string) => chamar('/v1/extensao/token', { renovacao, versao_extensao: '1.0.0' })
+    const um = 'token-que-nao-existe-numero-um'
+    let ultimo = 0
+    for (let i = 0; i < 31; i++) ultimo = (await tentar(um)).status
+    expect(ultimo).toBe(429)
+    expect((await tentar('token-que-nao-existe-numero-dois')).status).toBe(401)
   })
 
   it('um item inválido é recusado sozinho: o resto do lote entra e a fila da extensão anda', async () => {

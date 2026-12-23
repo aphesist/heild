@@ -58,6 +58,8 @@ create table public.atividade_pulso (
   conversa_id text,
   metodo text check (metodo in ('url','titulo','identificacao','nenhum')),
   recebido_em timestamptz not null default now(),
+  -- O portal mostrou um identificador que não é de cliente do recorte: só a marca, nunca o número.
+  cliente_nao_resolvido boolean not null default false,
   -- Um pulso por minuto por dispositivo: reenviar o buffer não duplica.
   primary key (escritorio_id, usuario_id, dispositivo_id, minuto)
 );
@@ -218,6 +220,25 @@ end $$;
 create trigger timesheet_pendente after insert on public.evento for each row execute function public.marcar_timesheet_pendente();
 create trigger timesheet_pendente after insert or update of concluida_em on public.execucao for each row execute function public.marcar_timesheet_pendente();
 
+-- A escrita de uma pessoa no próprio tempo (lançar, confirmar, descartar, contestar) também deixa o
+-- dia pendente: a derivação desconta o que passou a valer. O que a própria derivação grava não conta.
+create or replace function public.marcar_dia_da_sessao() returns trigger
+language plpgsql as $$
+begin
+  if current_user <> 'api_executor' or new.ator_tipo <> 'pessoa' or new.usuario_dono_id is null then return null; end if;
+  if tg_op = 'INSERT' then
+    if new.origem not in ('manual','confirmacao') then return null; end if;
+  elsif new.substituida_por is not distinct from old.substituida_por and new.confianca is not distinct from old.confianca
+    and (new.origem <> 'manual' or (new.inicio = old.inicio and new.fim = old.fim)) then
+    return null;
+  end if;
+  insert into public.derivacao_pendente (escritorio_id, usuario_id, dia)
+  values (new.escritorio_id, new.usuario_dono_id, (new.inicio at time zone coalesce((select e.fuso_horario from public.escritorio e where e.id = new.escritorio_id), 'America/Sao_Paulo'))::date)
+  on conflict (escritorio_id, usuario_id, dia) do update set marcado_em = now();
+  return null;
+end $$;
+create trigger timesheet_pendente after insert or update on public.sessao_trabalho for each row execute function public.marcar_dia_da_sessao();
+
 -- 6. Período fechado não muda --------------------------------------------------------------
 -- Vale para qualquer caminho de escrita da API (ferramenta, operação genérica, derivação).
 -- A semente e a restauração da demonstração rodam como dono do banco e passam.
@@ -227,14 +248,19 @@ language plpgsql as $$
 declare
   fuso text;
   meses text[];
+  linha record;
 begin
-  if current_user <> 'api_executor' or current_setting('heild.restaurando', true) = 'sim' then return new; end if;
-  select coalesce(e.fuso_horario, 'America/Sao_Paulo') into fuso from public.escritorio e where e.id = new.escritorio_id;
+  if current_user <> 'api_executor' or current_setting('heild.restaurando', true) = 'sim' then
+    if tg_op = 'DELETE' then return old; end if;
+    return new;
+  end if;
+  if tg_op = 'DELETE' then linha := old; else linha := new; end if;
+  select coalesce(e.fuso_horario, 'America/Sao_Paulo') into fuso from public.escritorio e where e.id = linha.escritorio_id;
   if tg_table_name = 'sessao_trabalho' then
-    meses := array[to_char(new.inicio at time zone fuso, 'YYYY-MM')];
+    meses := array[to_char(linha.inicio at time zone fuso, 'YYYY-MM')];
     if tg_op = 'UPDATE' then meses := meses || to_char(old.inicio at time zone fuso, 'YYYY-MM'); end if;
   elsif tg_table_name = 'item_confirmacao' then
-    meses := array[left(new.dia::text, 7)];
+    meses := array[left(linha.dia::text, 7)];
     if tg_op = 'UPDATE' then
       -- Só vencer um item antigo não muda hora nenhuma; qualquer outra mudança junto, muda.
       if new.situacao = 'expirado' and old.situacao in ('pendente','marcado')
@@ -244,19 +270,19 @@ begin
       meses := meses || left(old.dia::text, 7);
     end if;
   else
-    meses := array[new.competencia];
+    meses := array[linha.competencia];
     if tg_op = 'UPDATE' then meses := meses || old.competencia; end if;
   end if;
   -- Quem escreve e quem fecha o mês se esperam (o fechamento pega a mesma trava, exclusiva).
   for i in 1 .. array_length(meses, 1) loop
-    perform pg_advisory_xact_lock_shared(hashtextextended('timesheet:competencia:' || new.escritorio_id || ':' || meses[i], 0));
+    perform pg_advisory_xact_lock_shared(hashtextextended('timesheet:competencia:' || linha.escritorio_id || ':' || meses[i], 0));
   end loop;
-  if exists (select 1 from public.fechamento_timesheet f where f.escritorio_id = new.escritorio_id and f.competencia = any (meses)) then
+  if exists (select 1 from public.fechamento_timesheet f where f.escritorio_id = linha.escritorio_id and f.competencia = any (meses)) then
     raise exception using errcode = 'HE001', message = format('A competência %s está fechada: o que foi fechado não muda.', meses[1]);
   end if;
-  return new;
+  return linha;
 end $$;
 
-create trigger competencia_fechada before insert or update on public.sessao_trabalho for each row execute function public.recusar_competencia_fechada();
-create trigger competencia_fechada before insert or update on public.item_confirmacao for each row execute function public.recusar_competencia_fechada();
-create trigger competencia_fechada before insert or update on public.custo_hora for each row execute function public.recusar_competencia_fechada();
+create trigger competencia_fechada before insert or update or delete on public.sessao_trabalho for each row execute function public.recusar_competencia_fechada();
+create trigger competencia_fechada before insert or update or delete on public.item_confirmacao for each row execute function public.recusar_competencia_fechada();
+create trigger competencia_fechada before insert or update or delete on public.custo_hora for each row execute function public.recusar_competencia_fechada();

@@ -55,12 +55,12 @@ const substituir = operacoes.get('sessoes.substituir')
 if (substituir) substituir.interna = true
 
 /**
- * Sessões e itens de confirmação: fora da demonstração, só as ferramentas tipadas escrevem. A
- * escrita genérica aceitaria qualquer campo da própria linha (hora declarada como medida, linha
- * de integrante com custo, contestação já decidida).
+ * Tempo, confirmações, ausência e o estado da extensão: fora da demonstração, só as ferramentas
+ * tipadas escrevem. A escrita genérica aceitaria qualquer campo da linha (hora declarada como
+ * medida, contestação já decidida, ausência de pessoa de outro setor com o motivo de volta).
  */
-const SO_TIPADAS = new Set(['sessao_trabalho', 'item_confirmacao'])
-for (const [nome, op] of operacoes) if (nome.startsWith('sessoes.') || nome.startsWith('itensConfirmacao.')) op.soNaDemonstracao = true
+const SO_TIPADAS = new Set(['sessao_trabalho', 'item_confirmacao', 'ausencia', 'vinculo_extensao', 'pulso_portal'])
+for (const [nome, op] of operacoes) if (/^(sessoes|itensConfirmacao|ausencias|vinculosExtensao|pulsos)\./.test(nome)) op.soNaDemonstracao = true
 
 /**
  * `/v1/operacoes` e a gravação por linhas escrevem nas tabelas do Timesheet só dentro destas
@@ -77,7 +77,7 @@ export function guardarTimesheet(bs: BancoServidor, ctx: Contexto): void {
   }
   for (const e of bs.escritas) {
     if (!TABELAS_DO_TIMESHEET.has(e.tabela)) continue
-    if (!config.demonstracao && SO_TIPADAS.has(e.tabela)) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: e.tabela, mensagem: 'Sessões e confirmações se escrevem pelas ferramentas timesheet.*.' })
+    if (!config.demonstracao && SO_TIPADAS.has(e.tabela)) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: e.tabela, mensagem: 'O Timesheet se escreve pelas ferramentas timesheet.*, ausencia.* e extensao.*.' })
     const antes = bs.antes(e.tabela, e.id) as unknown as Record<string, unknown> | undefined
     const linhas = [antes, e.linha as unknown as Record<string, unknown> | null].filter((l): l is Record<string, unknown> => !!l)
     if (e.tabela === 'sessao_trabalho' || e.tabela === 'item_confirmacao' || e.tabela === 'vinculo_extensao' || e.tabela === 'pulso_portal') {
@@ -100,11 +100,29 @@ export function guardarTimesheet(bs: BancoServidor, ctx: Contexto): void {
   }
 }
 
-/** O custo-hora é restrito e a linha do tempo é da equipe: o evento não leva o valor. */
+/**
+ * O que o evento pode contar: quem fez o quê. Hora, rótulo, motivo, tipo de ausência, observação e
+ * o valor do custo-hora ficam na linha, que tem a sua regra de leitura.
+ */
+const FRASES: [RegExp, string][] = [
+  [/^custo_hora\.definir$/, 'definiu o custo-hora do escritório'],
+  [/^timesheet\.confirmar_lote$/, 'confirmou itens do próprio tempo'],
+  [/^timesheet\.confirmar$/, 'registrou uma decisão sobre o próprio tempo'],
+  [/^timesheet\.contestar$/, 'contestou um registro de tempo'],
+  [/^timesheet\.decidir_contestacao$/, 'decidiu uma contestação'],
+  [/^timesheet\.(lancar|lancamento\..+|cronometro\..+)$/, 'lançou tempo à mão'],
+  [/^timesheet\.revisar_anomalia$/, 'revisou um registro de tempo'],
+  [/^timesheet\.atribuir_artefato$/, 'atribuiu um arquivo a uma pessoa'],
+  [/^timesheet\.registrar$/, 'encerrou um registro de tempo'],
+  [/^ausencia\./, 'registrou uma mudança de ausência'],
+]
+
 export function sanearEventos(eventos: Registro[], ctx: Contexto): void {
   for (const e of eventos as unknown as Record<string, unknown>[]) {
-    if (e.ferramenta !== 'custo_hora.definir' || e.resultado === 'negado' || e.resultado === 'erro') continue
-    e.texto = `${nomeDoAtor(ctx.ator)} definiu o custo-hora do escritório`
+    if (e.resultado === 'negado' || e.resultado === 'erro') continue
+    const frase = FRASES.find(([r]) => r.test(String(e.ferramenta)))?.[1]
+    if (!frase) continue
+    e.texto = `${nomeDoAtor(ctx.ator)} ${frase}`
     e.argumentos_resumo = null
   }
 }
@@ -132,6 +150,7 @@ function exigirVersao(v: unknown) {
 const DA_EXTENSAO = new Set(['extensao.pulso', 'extensao.configuracao', 'extensao.pausar', 'extensao.revogar', 'extensao.desvincular', 'timesheet.contexto_atual', 'documento.preparar_envio', 'documento.registrar'])
 /** Pulso: 2 chamadas por minuto por dispositivo (o que ficou no buffer vai numa só). */
 const LIMITE_PULSO = { porMinuto: Number(process.env.HEILD_LIMITE_PULSO ?? 2) }
+const LIMITE_RENOVACAO_POR_ENDERECO = { porMinuto: Number(process.env.HEILD_LIMITE_RENOVACAO_IP ?? 600) }
 
 export interface Ligacoes {
   sql: Sql
@@ -349,8 +368,10 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
    * `/v1/extensao/token` é o caminho antigo da mesma coisa.
    */
   const renovar = async (req: FastifyRequest) => {
-    const espera = consumir(`renovar:${req.ip}`, LIMITES.login)
-    if (espera) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: espera } })
+    // Várias extensões podem sair pelo mesmo endereço (proxy do escritório): o limite justo é por
+    // token; o do endereço é só um teto alto contra enxurrada.
+    const teto = consumir(`renovar-ip:${req.ip}`, LIMITE_RENOVACAO_POR_ENDERECO)
+    if (teto) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: teto } })
     const corpo = corpoDe(req)
     const b = z.object({ renovacao: z.string().min(20).max(100), versao_extensao: z.string().max(20).optional() }).strict().safeParse(corpo)
     if (!b.success) throw erroDeEntrada(b.error.issues)
@@ -358,6 +379,8 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
     const versao = versaoDe(req, corpo)
     exigirVersao(versao)
     const h = hashDoSegredo(b.data.renovacao)
+    const espera = consumir(`renovar:${h}`, LIMITES.login)
+    if (espera) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: espera } })
     const [c] = await sql.begin(async (tx) => {
       await tx`select set_config('role', 'api_executor', true)`
       return tx`select * from heild_interno.extensao_refresh_por_hash(${h})`

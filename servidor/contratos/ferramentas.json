@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "24f8cc5c694f27ce",
+  "catalogo_hash": "4bd2003dd5f97c6a",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -630,6 +630,45 @@
       "x-heild-exposta-mcp": false,
       "x-heild-erros": [],
       "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "ausencia_cancelar",
+      "nome": "ausencia.cancelar",
+      "description": "Cancela uma ausência registrada de alguém de um setor que você gere (fica no histórico).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ausencia_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          }
+        },
+        "required": [
+          "ausencia_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "COMPETENCIA_FECHADA"
+      ],
+      "x-heild-origem": "catalogo"
     },
     {
       "name": "ausencia_registrar",
@@ -6880,6 +6919,11 @@
             "minimum": 1,
             "maximum": 20
           },
+          "teto_medido_horas": {
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 24
+          },
           "sessoes_automaticas": {
             "type": "boolean"
           },
@@ -6947,7 +6991,7 @@
     {
       "name": "timesheet_confirmar",
       "nome": "timesheet.confirmar",
-      "description": "Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Com `partes`, corrige ou divide.",
+      "description": "Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7059,6 +7103,13 @@
               ],
               "additionalProperties": false
             }
+          },
+          "sobreposicao": {
+            "type": "string",
+            "enum": [
+              "manter",
+              "substituir"
+            ]
           }
         },
         "additionalProperties": false
@@ -7264,7 +7315,7 @@
     {
       "name": "timesheet_cronometro_parar",
       "nome": "timesheet.cronometro.parar",
-      "description": "Para o próprio cronômetro (o fim é o do servidor).",
+      "description": "Para o próprio cronômetro (o fim é o do servidor). Se cruzar tempo já registrado, diga `sobreposicao`.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7274,6 +7325,13 @@
             "minLength": 1,
             "maxLength": 120,
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "sobreposicao": {
+            "type": "string",
+            "enum": [
+              "manter",
+              "substituir"
+            ]
           }
         },
         "required": [
@@ -7506,7 +7564,7 @@
     {
       "name": "timesheet_fechar_mes",
       "nome": "timesheet.fechar_mes",
-      "description": "Fecha um mês que já terminou: fotografa horas, honorário, variáveis e custo-hora. Fechado não muda. Havendo sessão estimada sem confirmação, só fecha com `sem_estimadas` (elas ficam fora).",
+      "description": "Fecha um mês que já terminou: fotografa horas, honorário, variáveis e custo-hora. Fechado não muda. Havendo sessão estimada sem confirmação ou contestação sem decisão, só fecha com `sem_estimadas` (elas ficam fora).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8273,7 +8331,7 @@
     {
       "name": "timesheet_revisar_anomalia",
       "nome": "timesheet.revisar_anomalia",
-      "description": "Revisa uma sessão anômala: mantida, corrigida ou descartada.",
+      "description": "Revisa uma sessão anômala de outra pessoa: mantida, corrigida ou descartada (descartar exige `motivo`; a pessoa é avisada e pode contestar).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8291,6 +8349,11 @@
               "mantida",
               "corrigida"
             ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
           }
         },
         "required": [

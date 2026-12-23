@@ -1,6 +1,6 @@
 import { autorizar, ErroPermissao, ErroRegra, veCustoHora, type Contexto, type Perfil } from '@heild/dominio'
 import { buracos } from './derivar.ts'
-import { competenciasFechadas, escritorioDoTimesheet, type Escritorio_, type Tx } from './base.ts'
+import { competenciasFechadas, escritorioDoTimesheet, podeVerCliente, type Escritorio_, type Tx } from './base.ts'
 import { calcularFechamento, contaComoReal } from './operacoes.ts'
 import { competenciaIso, diaLocal, diasEntre, fimDaCompetencia, inicioDaCompetencia, instante, somarDias, util } from './tempo.ts'
 
@@ -10,8 +10,9 @@ import { competenciaIso, diaLocal, diasEntre, fimDaCompetencia, inicioDaCompeten
  *
  * Quem vê: cada um, o próprio; o Gestor, os setores que gere; a Rentabilidade, o Administrador e
  * o Gestor que gere Gestão ou Financeiro. Quem não vê o custo-hora (`veCustoHora`: com a
- * restrição ligada, o Gestor) recebe só a faixa da margem: custo ou margem em reais, divididos
- * pelas horas, entregariam o valor.
+ * restrição ligada, o Gestor) recebe só as horas e a faixa da margem: custo, margem, honorário ou
+ * variáveis em reais, divididos pelas horas, entregariam o valor. Com a carteira ligada, o Gestor
+ * não recebe cliente de fora dela.
  */
 
 export const PERIODO_MAXIMO_DIAS = 62
@@ -175,6 +176,13 @@ export async function relatorioCobertura(tx: Tx, ctx: Contexto, q: { de: string;
   return { linhas, cursor: pessoas.length > limite ? codificar([ids.at(-1)]) : null }
 }
 
+/** Os clientes que a carteira tira de quem não é Administrador. */
+async function clientesForaDaCarteira(tx: Tx, ctx: Contexto): Promise<string[]> {
+  if (perfilDe(ctx).papel === 'administrador') return []
+  const todos = await tx`select id from cliente`
+  return todos.map((c) => String(c.id)).filter((id) => !podeVerCliente(ctx, id))
+}
+
 /* ---------- rentabilidade ---------- */
 
 export interface LinhaRentabilidade {
@@ -241,7 +249,9 @@ export async function relatorioRentabilidade(
       fator = uteis(inicioDaCompetencia(competencia), diaLocal(agora, e.fuso)) / uteis(inicioDaCompetencia(competencia), fimDaCompetencia(competencia))
     }
   }
-  base = base.filter(doPacote)
+  const fora = await clientesForaDaCarteira(tx, ctx)
+  const escondidos = new Set(fora)
+  base = base.filter((l) => doPacote(l) && !escondidos.has(l.cliente_id))
   const horasDe = (l: Base) => l.horas - (q.so_medidas ? l.horas_estimadas : 0)
   const honorarioDe = (v: number | null) => (v === null ? null : dois(v * fator))
 
@@ -257,15 +267,16 @@ export async function relatorioRentabilidade(
   if ((q.agrupar ?? 'cliente') === 'setor') {
     const porSetor = await tx`
       select setor_id, case when pacote = 'bpo' then 'bpo' else 'contabil' end as pacote,
-        coalesce(sum(extract(epoch from fim - inicio)) filter (where ator_tipo = 'pessoa' and confianca <> 'contestada'), 0) / 3600 as horas,
-        coalesce(sum(extract(epoch from fim - inicio)) filter (where ator_tipo = 'pessoa' and confianca = 'estimada'), 0) / 3600 as estimadas,
-        coalesce(sum((custo->>'centavos')::numeric) filter (where ator_tipo = 'integrante'), 0) / 100 as variaveis
+        coalesce(sum(extract(epoch from fim - inicio)) filter (where ator_tipo = 'pessoa' and confianca <> 'contestada' and ${contaComoReal(tx)}), 0) / 3600 as horas,
+        coalesce(sum(extract(epoch from fim - inicio)) filter (where ator_tipo = 'pessoa' and confianca = 'estimada' and ${contaComoReal(tx)}), 0) / 3600 as estimadas,
+        coalesce(sum(extract(epoch from fim - inicio)) filter (where ator_tipo = 'pessoa' and confianca = 'estimada' and derivacao = 'eventos'), 0) / 3600 as a_confirmar,
+        coalesce(sum((custo->>'centavos')::numeric) filter (where ator_tipo = 'integrante' and ${contaComoReal(tx)}), 0) / 100 as variaveis
       from sessao_trabalho
-      where inicio >= ${desde} and inicio < ${antes} and cliente_id is not null and substituida_por is null and ${contaComoReal(tx)} ${recorte}
+      where inicio >= ${desde} and inicio < ${antes} and cliente_id is not null and cliente_id <> all (${fora}) and substituida_por is null ${recorte}
       group by 1, 2`
     const honorarios = await tx`
       select i.setor_id, sum(i.valor) as valor from contrato_honorarios c join item_contrato i on i.contrato_id = c.id
-      where c.situacao in ('ativo', 'encerrado')
+      where c.situacao in ('ativo', 'encerrado') and c.cliente_id <> all (${fora})
         and c.vigente_de <= ${competencia} and (c.vigente_ate is null or c.vigente_ate = '' or c.vigente_ate >= ${competencia})
         and i.vigente_de <= ${competencia} and (i.vigente_ate is null or i.vigente_ate = '' or i.vigente_ate >= ${competencia})
         ${pacote === 'todos' ? tx`` : pacote === 'bpo' ? tx`and i.setor_id = 'bpo_financeiro'` : tx`and i.setor_id <> 'bpo_financeiro'`}
@@ -278,7 +289,7 @@ export async function relatorioRentabilidade(
       const horasSetor = ls.reduce((t, l) => t + Number(l.horas) - (q.so_medidas ? Number(l.estimadas) : 0), 0)
       const variaveis = ls.reduce((t, l) => t + Number(l.variaveis), 0)
       const custo = ls.reduce((t, l) => t + (Number(l.horas) - (q.so_medidas ? Number(l.estimadas) : 0)) * valorDe(String(l.pacote)), 0) + variaveis
-      return linhaDe(setor, setor, { horas: horasSetor, horas_estimadas: ls.reduce((t, l) => t + Number(l.estimadas), 0), honorario: h ? honorarioDe(Number(h.valor)) : null, variaveis, custo })
+      return linhaDe(setor, setor, { horas: horasSetor, horas_estimadas: ls.reduce((t, l) => t + Number(l.estimadas) + Number(l.a_confirmar), 0), honorario: h ? honorarioDe(Number(h.valor)) : null, variaveis, custo })
     })
   } else {
     const clientes = [...new Set(base.map((l) => l.cliente_id))]
@@ -318,8 +329,14 @@ export async function relatorioRentabilidade(
   if ((q.agrupar ?? 'cliente') === 'cliente' && linhas.length) {
     const setores = await tx`
       select cliente_id, setor_id, sum(extract(epoch from fim - inicio)) / 3600 as horas from sessao_trabalho
-      where cliente_id in ${tx(linhas.map((l) => l.id))} and inicio >= ${desde} and inicio < ${antes} and ator_tipo = 'pessoa' and substituida_por is null and confianca <> 'contestada' ${recorte}
+      where cliente_id in ${tx(linhas.map((l) => l.id))} and inicio >= ${desde} and inicio < ${antes} and ator_tipo = 'pessoa' and substituida_por is null and confianca <> 'contestada' and ${contaComoReal(tx)} ${recorte}
       group by 1, 2 order by 1, 2`
+    // As que aguardam confirmação ficam fora das horas, mas aparecem como estimadas.
+    const aConfirmar = await tx`
+      select cliente_id, sum(extract(epoch from fim - inicio)) / 3600 as horas from sessao_trabalho
+      where cliente_id in ${tx(linhas.map((l) => l.id))} and inicio >= ${desde} and inicio < ${antes} and ator_tipo = 'pessoa' and substituida_por is null and derivacao = 'eventos' and confianca = 'estimada' ${recorte}
+      group by 1`
+    for (const l of linhas) l.horas_estimadas = dois(l.horas_estimadas + Number(aConfirmar.find((s) => s.cliente_id === l.id)?.horas ?? 0))
     for (const l of linhas) l.por_setor = setores.filter((s) => s.cliente_id === l.id).map((s) => ({ setor_id: String(s.setor_id), horas: dois(Number(s.horas)) }))
   }
 
@@ -327,7 +344,13 @@ export async function relatorioRentabilidade(
   const honorario = somaHonorario(todas.map((l) => l.honorario))
   const custo = dois(todas.reduce((t, l) => t + l.custo, 0))
   const vejo = veCustoHora(p.papel, (e.cfg as { custo_hora_so_administrador?: boolean }).custo_hora_so_administrador)
-  const semCusto = (l: LinhaRentabilidade) => (vejo ? l : { ...l, custo: null, margem: null, margem_pct: null, faixa_margem: faixaDe(l.margem_pct) })
+  const semCusto = (l: LinhaRentabilidade) => {
+    if (vejo) return l
+    const { honorario: _h, variaveis: _v, ...resto } = l
+    void _h
+    void _v
+    return { ...resto, custo: null, margem: null, margem_pct: null, faixa_margem: faixaDe(l.margem_pct) }
+  }
   return {
     competencia,
     fechada,
@@ -335,7 +358,7 @@ export async function relatorioRentabilidade(
     fator_honorario: dois(fator),
     ...(vejo ? { custo_hora: custoHora } : { nota: 'custo-hora definido pelo Administrador' }),
     sem_custo_hora: custoHora === null,
-    totais: { horas: dois(todas.reduce((t, l) => t + l.horas, 0)), honorario, custo: vejo ? custo : null, margem: !vejo || honorario === null || custoHora === null ? null : dois(honorario - custo), deficitarios: todas.filter((l) => l.deficitario).length, linhas: todas.length },
+    totais: { horas: dois(todas.reduce((t, l) => t + l.horas, 0)), ...(vejo ? { honorario } : {}), custo: vejo ? custo : null, margem: !vejo || honorario === null || custoHora === null ? null : dois(honorario - custo), deficitarios: todas.filter((l) => l.deficitario).length, linhas: todas.length },
     linhas: linhas.map(semCusto),
     cursor: ultimo && inicio + limite < todas.length ? codificar([ultimo.nome, ultimo.id]) : null,
   }
@@ -393,12 +416,14 @@ export async function exportar(tx: Tx, ctx: Contexto, q: { de: string; ate: stri
     : a.todos
       ? tx``
       : tx`and s.setor_id in ${tx(a.setores.length ? a.setores : [''])}`
+  const fora = proprio ? [] : await clientesForaDaCarteira(tx, ctx)
   const r = await tx`
     select s.id, s.usuario_dono_id, u.nome as pessoa, s.inicio, s.fim, s.cliente_id, c.nome as cliente, s.atividade_id, s.rotulo, s.setor_id, s.origem, s.confianca
     from sessao_trabalho s
     left join usuario u on u.id = s.usuario_dono_id
     left join cliente c on c.id = s.cliente_id
     where s.ator_tipo = 'pessoa' and s.substituida_por is null and s.inicio >= ${desde} and s.inicio < ${antes} ${escopo}
+      ${fora.length ? tx`and (s.cliente_id is null or s.cliente_id <> all (${fora}))` : tx``}
       ${q.usuario_id && !proprio ? tx`and s.usuario_dono_id = ${q.usuario_id}` : tx``}
       ${depois ? tx`and (s.inicio, s.id) > (${depois[0]}::timestamptz, ${depois[1]})` : tx``}
     order by s.inicio, s.id limit ${limite + 1}`

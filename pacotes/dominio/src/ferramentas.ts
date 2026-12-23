@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Alvo } from '@/nucleo/permissoes/autorizar'
+import type { Contexto } from '@/nucleo/permissoes/perfil'
 import type { NomeTabela, Registro } from '@/nucleo/modelo/entidades'
 import type { CodigoErro } from './erros'
 import { IdEsquema as Id, Visao } from './contrato'
@@ -51,7 +52,8 @@ export interface FerramentaLeitura<E extends z.ZodObject = z.ZodObject> extends 
   /** Ferramenta do catálogo com que cada linha é autorizada (nível ler). */
   autorizar_com: string
   alvo: (linha: Registro & Record<string, unknown>) => Alvo
-  filtros: (e: z.output<E>) => Filtro[]
+  /** Recebe quem lê para estreitar a consulta (a regra continua linha a linha, em `podeLerLinha`). */
+  filtros: (e: z.output<E>, ctx?: Contexto) => Filtro[]
   /** `obter`: uma linha pelo id, sem paginação. */
   unica?: (e: z.output<E>) => string
   compacta: (linha: Registro & Record<string, unknown>) => Record<string, unknown>

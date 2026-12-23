@@ -10,7 +10,7 @@
 - **Custo-hora:** só o Administrador define; o valor não vai ao texto nem aos argumentos do evento. Uma função só (`veCustoHora`) decide quem vê, na sincronização e nos relatórios: Gestor e Administrador; com `custo_hora_so_administrador: true` em `timesheet.configurar` (desligado por padrão), só o Administrador, e o Gestor que vê a rentabilidade recebe apenas a faixa da margem (nada de custo nem margem em reais, que divididos pelas horas entregariam o valor).
 - **Estimada não é hora real:** a sessão que só os eventos sustentam fica `estimada` (`derivacao = 'eventos'` e `confianca = 'estimada'`) e fora de custo, rentabilidade e fechamento até a pessoa confirmar. Quem mais ler sessão para custo ou cobrança aplica o mesmo filtro (`contaComoReal`). `timesheet.fechar_mes` diz quantas estão pendentes e só fecha com `sem_estimadas: true`.
 - **Quem lê:** o app do cliente não recebe nada do Timesheet; o estado da extensão é só da pessoa; ausência, sessão, item e portal são da pessoa, do Administrador e do Gestor do setor dela. A sincronização leva só a janela recente (sessões: 62 dias; itens: abertos e 30 dias; portais: 7 dias; ausências: 90 dias), contada do registro mais novo; o histórico sai pelos relatórios e por `timesheet.listar_sessoes`.
-- **Extensão:** vínculo por código de 60 s depois da ciência; token de dispositivo de 15 min; token de renovação que gira a cada uso (guardado só como hash), com revogação no reuso; desvincular; pulso fechado (sem campo para URL, título ou conteúdo), com descarte do que o plano manda descartar, um por minuto por dispositivo (restrição única no banco) e resultado por item no lote; CNPJ pela regra única do domínio e inscrição estadual pelo cadastro; versão mínima; configuração com a captura de downloads desligada por padrão.
+- **Extensão:** vínculo por código de 60 s depois da ciência; token de dispositivo de 15 min; token de renovação que gira a cada uso (guardado só como hash), com revogação no reuso; desvincular; pulso fechado (sem campo para URL, título ou conteúdo), com descarte do que o plano manda descartar, um por minuto por dispositivo (restrição única no banco) e resultado por item no lote; CNPJ pela regra única do domínio e inscrição estadual pelo cadastro; versão mínima; configuração com a captura de downloads desligada por padrão e os domínios de cada portal em lista (`portais[].dominios`).
 - **Relatórios:** cobertura, rentabilidade (por cliente ou setor), integrantes e exportação, paginados, com teto e sem N+1.
 
 Banco: `app/supabase/migrations/20261222140000_e7a_timesheet_servidor.sql`. Nada foi aplicado na nuvem.
@@ -40,7 +40,7 @@ npm run typecheck && npm run lint
 cd servidor && npx tsx --tsconfig tsconfig.json ../pacotes/timesheet/scripts/volume.ts 1    # e 10
 ```
 
-Testes do Timesheet: `servidor/test/timesheet-derivacao.test.ts` (repetição, evento fora de ordem, virada de dia no fuso, competência fechada, reconstrução), `timesheet-api.test.ts` (papéis, contestação, vazamento entre escritórios e do custo-hora, fechamento, relatórios) e `timesheet-extensao.test.ts` (vínculo, pulso, lote, giro do token, desvincular, captura).
+Testes do Timesheet: `servidor/test/timesheet-derivacao.test.ts` (repetição, evento fora de ordem, virada de dia no fuso, competência fechada, reconstrução), `timesheet-api.test.ts` (papéis, contestação, vazamento entre escritórios e do custo-hora, fechamento, relatórios), `timesheet-extensao.test.ts` (vínculo, pulso, lote, giro do token, desvincular, captura) e `timesheet-revisao.test.ts` (hora em dobro, anomalia, o que o colega lê, ausência).
 
 A extensão rodou os testes de ponta a ponta dela contra o commit `8adfdaf` (giro, desvincular, inscrição estadual, captura na configuração e CNPJ alfanumérico).
 
@@ -99,11 +99,42 @@ As datas dos testes de derivação passaram a ser relativas.
 
 A jornada e o almoço são os do escritório (`configuracao.timesheet`): o modelo ainda não tem jornada por pessoa.
 
+## Segunda revisão do PR #66: achado → o que foi feito
+
+| # | O que foi feito | Teste |
+| --- | --- | --- |
+| A1 | Ids opacos em `pulso_portal`, no fechamento e no vínculo (nenhum leva pessoa, cliente, data ou portal). A sessão de cliente não busca tabela `SO_EQUIPE` nem recebe os ids delas em `removidas` | carga com `desde`; formato dos ids |
+| A2 | Antes de gravar, `confirmar`, `confirmar_lote` e `decidir_contestacao` recusam sessão substituída, contestada ou de integrante; as partes seguem as regras de `lancar` (futuro, 24 h, cruzamento entre si e com o que conta); o item usa os minutos sugeridos; jornada e pacote recalculados | cada caso |
+| A3 | Item e sessão derivados levam o setor do vínculo da pessoa | portal sem tarefa |
+| A4 | Parar o cronômetro confere o que aconteceu enquanto ele corria; toda escrita da pessoa marca o dia para derivar de novo | cronômetro sobre hora confirmada |
+| M1 | `ausencia`, `vinculo_extensao` e `pulso_portal` só por ferramenta tipada; criada `ausencia.cancelar` | escrita genérica; Gestor de outro setor |
+| M2 | Texto do evento sem hora, motivo nem rótulo e sem argumentos; evento de tempo e de ausência é dado da pessoa (`podeLerLinha`) | colega não lê |
+| M3 | Quem não vê custo recebe faixa e horas: sem honorário nem variáveis | resposta sem os campos |
+| M4 | O pulso guarda a marca "identificador presente e não resolvido" (sem o número) e a derivação o trata como outro cliente | a sessão para no pulso; o CNPJ não é guardado |
+| M5 | Partes conferem cliente e tarefa no recorte da pessoa; exportar e rentabilidade aplicam a carteira | carteira ligada |
+| M6 | Cliente não varre as tabelas da equipe; `listar_sessoes` e `listar_itens` de Colaborador já filtram o dono no SQL | — |
+| M7 | `por_setor` só com o que conta; `horas_estimadas` inclui as derivadas pendentes | rentabilidade antes e depois de confirmar |
+| M8 | Renovação limitada pelo hash do token; o IP é só teto alto (`HEILD_LIMITE_RENOVACAO_IP`, 600) | dois tokens, um endereço |
+| M9 | Pulso recebido com mais de 5 minutos de atraso gera trecho estimado; teto diário de medido (14 h, `teto_medido_horas`), e o que passa vira estimado com anomalia | atraso e teto |
+| B1 | Ninguém revisa a própria anomalia; descartar a de outra pessoa exige `motivo`, avisa e ela pode contestar; aceitar restaura | ciclo completo |
+| B2 | Trava consultiva por pessoa (a mesma da derivação) | dois `lancar` ao mesmo tempo (falha sem a trava) |
+| B3 | O fechamento conta as contestadas pendentes e só fecha com `sem_estimadas` | fechamento |
+| B4 | O que a sessão medida do cliente já conta não vira item de portal | cliente aberto sem tarefa |
+| B5 | Com `sessoes_automaticas: false`, o medido fica estimado | — |
+| B6 | O gatilho de competência fechada cobre `DELETE` | apagar em mês fechado |
+| B7 | Pulso atrasado do período pausado é descartado depois de retomar | pausa e retomada |
+| Extensão | Portais com `dominios`; inscrição que é CPF válido é recusada (`invalido`); o lote já diz quantos foram descartados e por quê (`descartados` e `itens`) | domínios e CPF |
+| Decisão do dono (proposta) | A pessoa corrige a própria sessão enquanto o mês está aberto; depois de contestação recusada, só o Gestor | recusa |
+
+A corrida do fechamento passou a usar a trava que o gatilho toma; o teste do índice usa `EXPLAIN`.
+
 ## O que o adaptador `api` da tela precisa chamar
 
-**Fora da demonstração, `/v1/operacoes` recusa `sessoes.*` e `itensConfirmacao.*`:** toda escrita da tabela abaixo precisa estar trocada antes de a tela entrar no modo `api`.
+**Fora da demonstração, `/v1/operacoes` recusa `sessoes.*`, `itensConfirmacao.*`, `ausencias.*`, `vinculosExtensao.*` e `pulsos.*`:** toda escrita da tabela abaixo precisa estar trocada antes de a tela entrar no modo `api`.
 
 Mudanças que a tela precisa tratar: `timesheet.confirmar_lote` devolve `recusados`; `timesheet.fechar_mes` pode pedir `sem_estimadas`; `timesheet.lancamento.editar` aceita `sobreposicao`; a rentabilidade pode vir com `custo` e `margem` nulos e `faixa_margem`; a sincronização traz só a janela recente; a ausência de colega só chega a quem gere o setor (agenda e distribuição de trabalho precisam disso em conta).
+
+Da segunda revisão, **a tela de hoje não manda** e precisa passar a mandar: a escolha `sobreposicao` em `timesheet.confirmar` e em `timesheet.cronometro.parar` (a ferramenta recusa e diz qual escolha cabe); `motivo` em `timesheet.revisar_anomalia` quando descarta a sessão de outra pessoa; `ausencia.cancelar` para arquivar. Na rentabilidade de quem não vê custo, `honorario` e `variaveis` não vêm. A pessoa contesta o descarte do Gestor por `timesheet.contestar`.
 
 Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de permissões, as regras de leitura em `leitura.ts` e o valor `extensao` no tipo de origem. Todas as chamadas são `POST /v1/ferramentas/{nome}`; os esquemas estão em `GET /v1/ferramentas` e `servidor/contratos/`.
 
@@ -117,7 +148,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | `sessoes.reconstruir` | `timesheet.reconstruir` (do escritório inteiro, só agenda) |
 | `sessoes.abrirAoVivo`, `.estender`, `.fecharAoVivo` (`captura.tsx`) | **Desligar no modo `api`** e mandar `atividade.pulso` (`tela`, `cliente_id?`, `tarefa_id?`), no máximo 1 por minuto, com ação nos últimos 60 s |
 | `itensConfirmacao.criar` | Nada: os itens saem da derivação |
-| `ausencias.criar` | `ausencia.registrar` |
+| `ausencias.criar`, `ausencias.atualizar`/arquivar | `ausencia.registrar`, `ausencia.cancelar` |
 | `custosHora.criar` | `custo_hora.definir` |
 | `duracoesPadrao.atualizar`, ajustes do módulo | `timesheet.configurar` (e `timesheet.calibrar`) |
 | `equivalencias.atualizar`, `conectoresCore.*` | `core.equivalencia`, `core.conectar` |
@@ -133,7 +164,8 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | Arquivo | Acréscimo |
 | --- | --- |
 | `app/src/nucleo/permissoes/ferramentas.ts` | `timesheet.lancar` no catálogo |
-| `app/src/nucleo/permissoes/leitura.ts` e `servidor/src/executor/sincronizar.ts` | quem lê cada tabela do módulo, `veCustoHora` e a janela da sincronização |
+| `app/src/nucleo/permissoes/leitura.ts` e `servidor/src/executor/sincronizar.ts` | quem lê cada tabela do módulo, `veCustoHora`, `SO_EQUIPE` exportado, evento de tempo e ausência como dado da pessoa, e a janela da sincronização |
+| `pacotes/dominio/src/ferramentas.ts` e `servidor/src/executor/leitura.ts` | `filtros` da leitura recebe o contexto de quem chama |
 | `app/src/nucleo/permissoes/perfil.ts` e `modelo/entidades.ts` | origem `extensao` |
 | `pacotes/dominio/src/erros.ts` | código `RENOVACAO_EM_ANDAMENTO` (409) |
 | `pacotes/dominio/src/index.ts` | exporta `atividadeTs` (o setor de cada atividade) |
@@ -157,6 +189,10 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 | 8 | Ausência: a pessoa, o Administrador e o Gestor do setor dela | **Proposta** para "quem o plano autoriza": confirmar se a equipe deve ver férias de colega (sem tipo nem observação seria uma projeção própria) |
 | 9 | A renovação sucessiva estende o prazo de 30 dias | É o que dá sentido ao giro: aparelho em uso não pede vínculo novo |
 | 10 | Reconstruir o escritório inteiro agenda; fechar o mês recusa com mais de 200 dias na fila | Não cabem no tempo de um pedido |
+| 11 | **Proposta:** os domínios das SEFAZ são SP, MG, PR, SC e RS (`*.fazenda.sp.gov.br` e afins), a mesma lista que a extensão embute | O pedido de revisão falou em lista estruturada; a fonte dos domínios é minha e precisa de conferência no piloto |
+| 12 | Com `sessoes_automaticas: false`, tudo vira estimado (não some) | A configuração existia sem efeito |
+| 13 | `sem_estimadas: true` vale também para as contestadas pendentes | Um só sim para "fecho sem o que está em aberto" |
+| 14 | Contestar um descarte usa `timesheet.contestar` e a decisão usa `timesheet.decidir_contestacao` | Sem ferramenta nova |
 
 ## O que falta
 

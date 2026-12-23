@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { derivarPendentes } from '@heild/timesheet'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
+import { sqlAdmin } from '../src/banco/pg.ts'
 import { passoDoTimesheet } from '../src/timesheet.ts'
 import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
 import { derivar, eventoDePessoa, sessoesDe, sinais } from './timesheet-ajuda.ts'
@@ -177,8 +178,75 @@ describe('derivação', () => {
   })
 
   it('o encerramento da tarefa aberta se acha por índice', async () => {
-    const [i] = await banco()`select indexdef from pg_indexes where schemaname = 'public' and indexname = 'evento_por_resultado'`
-    expect(i.indexdef).toContain('(escritorio_id, resultado_ref, criado_em)')
+    const plano = await sqlAdmin().begin(async (tx) => {
+      await tx`set local enable_seqscan = off`
+      return tx`explain select 1 from evento where escritorio_id = ${ESC} and resultado_ref = 't3' and resultado = 'ok' and ferramenta in ('tarefa.concluir') and criado_em >= ${h('ter', '09:00')} and criado_em < ${h('qua', '09:00')} limit 1`
+    })
+    expect(plano.map((l) => String(l['QUERY PLAN'])).join('\n')).toContain('evento_por_resultado')
+  })
+
+  it('portal sem tarefa vira item do setor da pessoa, e o resumo do portal tem id opaco', async () => {
+    const dia = mais(-7)
+    const em = (hora: string) => `${dia}T${hora}:00-03:00`
+    await sinais(ESC, 'u9', em('10:00'), em('10:20'), { fonte: 'extensao', portal: 'eCAC', tela: null, naHora: true })
+    await derivar(ESC, 'u9', dia, dia)
+    const itens = await banco()`select setor_id, tipo from item_confirmacao where escritorio_id = ${ESC} and usuario_id = 'u9' and dia = ${dia}`
+    expect(itens.length).toBeGreaterThan(0)
+    expect([...new Set(itens.map((i) => i.setor_id))]).toEqual(['bpo_financeiro'])
+    const portais = await banco()`select id from pulso_portal where escritorio_id = ${ESC} and usuario_id = 'u9' and dia = ${dia}`
+    expect(portais.length).toBe(1)
+    expect(portais[0].id).toMatch(/^pp-[0-9a-f-]{36}$/)
+    await derivar(ESC, 'u9', dia, dia)
+    expect(await banco()`select id from pulso_portal where escritorio_id = ${ESC} and usuario_id = 'u9' and dia = ${dia}`).toEqual(portais)
+  })
+
+  it('portal com identificador que não se resolve encerra a sessão: não vira hora do cliente aberto', async () => {
+    const dia = mais(-6)
+    const em = (hora: string) => `${dia}T${hora}:00-03:00`
+    await sinais(ESC, 'u9', em('09:00'), em('09:30'), { tarefa_id: 't3', cliente_id: 'c3', naHora: true })
+    await sinais(ESC, 'u9', em('09:32'), em('09:50'), { fonte: 'extensao', portal: 'eCAC', tela: null, cliente_nao_resolvido: true, naHora: true, dispositivo_id: 'ext' })
+    await derivar(ESC, 'u9', dia, dia)
+    const s = await sessoesDe(ESC, 'u9', em('00:00'), em('23:00'))
+    expect(s.map((x) => [x.cliente_id, x.inicio, x.fim])).toEqual([['c3', iso(em('09:00')), iso(em('09:32'))]])
+  })
+
+  it('pulso que chega atrasado não mede: o que só ele sustenta é estimado', async () => {
+    const dia = mais(-5)
+    const em = (hora: string) => `${dia}T${hora}:00-03:00`
+    await sinais(ESC, 'u9', em('09:00'), em('09:20'), { tarefa_id: 't3', cliente_id: 'c3', naHora: true })
+    await sinais(ESC, 'u9', em('09:22'), em('09:40'), { fonte: 'extensao', portal: 'eCAC', tela: null, cliente_id: 'c3', dispositivo_id: 'ext' })
+    await derivar(ESC, 'u9', dia, dia)
+    const s = await sessoesDe(ESC, 'u9', em('00:00'), em('23:00'))
+    expect(s.map((x) => [x.confianca, x.inicio, x.fim])).toEqual([
+      ['automatica', iso(em('09:00')), iso(em('09:20'))],
+      ['estimada', iso(em('09:20')), iso(em('09:40'))],
+    ])
+  })
+
+  it('o medido tem teto por dia; o que passa fica para a pessoa confirmar', async () => {
+    const dia = mais(-4)
+    const em = (hora: string) => `${dia}T${hora}:00-03:00`
+    const configurar = async (teto: number) => expect((await ferramenta(app, adm, 'timesheet.configurar', { teto_medido_horas: teto })).status).toBe(200)
+    await configurar(4)
+    try {
+      await sinais(ESC, 'u9', em('08:00'), em('11:00'), { tarefa_id: 't3', cliente_id: 'c3', naHora: true })
+      await sinais(ESC, 'u9', em('13:00'), em('16:00'), { tarefa_id: 't3', cliente_id: 'c3', naHora: true })
+      await derivar(ESC, 'u9', dia, dia)
+      const s = await sessoesDe(ESC, 'u9', em('00:00'), em('23:00'))
+      const total = (c: string) => s.filter((x) => x.confianca === c).reduce((t, x) => t + (Date.parse(x.fim) - Date.parse(x.inicio)) / 3600_000, 0)
+      expect([total('automatica'), total('estimada')]).toEqual([4, 2])
+    } finally {
+      await configurar(14)
+    }
+  })
+
+  it('o que a sessão medida do cliente já conta não vira item de portal', async () => {
+    const dia = mais(-3)
+    const em = (hora: string) => `${dia}T${hora}:00-03:00`
+    await sinais(ESC, 'u9', em('10:00'), em('10:30'), { cliente_id: 'c3', tela: 'crm', naHora: true })
+    await sinais(ESC, 'u9', em('10:05'), em('10:25'), { fonte: 'extensao', portal: 'eCAC', tela: null, cliente_id: 'c3', naHora: true, dispositivo_id: 'ext' })
+    await derivar(ESC, 'u9', dia, dia)
+    expect(await banco()`select id from item_confirmacao where escritorio_id = ${ESC} and usuario_id = 'u9' and dia = ${dia} and tipo = 'portal'`).toEqual([])
   })
 
   it('a cadeia de eventos continua íntegra depois de tudo', async () => {

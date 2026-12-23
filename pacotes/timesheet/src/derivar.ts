@@ -1,5 +1,6 @@
-import { competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, SETOR_DA_ABA, SETOR_PADRAO, type ComEscritorio, type Escritorio_, type Tx } from './base.ts'
-import { derivarTrechos, subtrair, type Contexto, type Derivado, type Ponto, type Trecho } from './derivacao.ts'
+import { randomUUID } from 'node:crypto'
+import { competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, SETOR_DA_ABA, setorDaPessoa, TETO_MEDIDO_HORAS, type ComEscritorio, type Escritorio_, type Tx } from './base.ts'
+import { derivarTrechos, PORTAL_MINIMO_MS, subtrair, type Contexto, type Derivado, type Ponto, type Trecho } from './derivacao.ts'
 import { diaLocal, diasEntre, horaLocal, instante, somarDias, util } from './tempo.ts'
 
 /**
@@ -54,6 +55,8 @@ interface Pulso {
   tarefa_id: string | null
   conversa_id: string | null
   metodo: string | null
+  cliente_nao_resolvido: boolean
+  atrasado: boolean
 }
 
 interface Tarefa {
@@ -111,7 +114,9 @@ export async function pontosDaPessoa(tx: Tx, usuarioId: string, desde: string, a
       and ferramenta not like 'timesheet.%' and ferramenta not like 'extensao.%'
     order by criado_em, seq`) as unknown as Evento[]
   const pulsos = (await tx`
-    select em, dispositivo_id, fonte, tela, portal, cliente_id, tarefa_id, conversa_id, metodo from atividade_pulso
+    select em, dispositivo_id, fonte, tela, portal, cliente_id, tarefa_id, conversa_id, metodo, cliente_nao_resolvido,
+      (fonte = 'extensao' and recebido_em - em > interval '5 minutes') as atrasado
+    from atividade_pulso
     where usuario_id = ${usuarioId} and em >= ${desde} and em < ${ate}
     order by em, dispositivo_id`) as unknown as Pulso[]
 
@@ -132,7 +137,7 @@ export async function pontosDaPessoa(tx: Tx, usuarioId: string, desde: string, a
 
   const doPulso = (p: Pulso, ordem: number): Ponto => {
     const base = { t: Date.parse(p.em), ordem, evidencia: `${p.fonte === 'extensao' ? `extensao:${p.portal}` : 'presenca'}` }
-    if (p.fonte === 'extensao') return { ...base, tipo: 'extensao', cliente_id: p.cliente_id, tarefa_id: null, conversa_id: null, setor_id: null, atividade_id: null, rotulo: p.portal ?? 'portal', portal: p.portal }
+    if (p.fonte === 'extensao') return { ...base, tipo: 'extensao', cliente_id: p.cliente_id, tarefa_id: null, conversa_id: null, setor_id: null, atividade_id: null, rotulo: p.portal ?? 'portal', portal: p.portal, alheio: !!p.cliente_nao_resolvido, atrasado: !!p.atrasado }
     const tarefa = p.tarefa_id ? ts.get(p.tarefa_id) : undefined
     if (tarefa) return { ...base, ...daTarefa(tarefa), tipo: 'sinal' }
     const conversa = p.conversa_id ? cs.get(p.conversa_id) : undefined
@@ -181,7 +186,8 @@ export async function derivarPessoa(tx: Tx, usuarioId: string, de: string, ate: 
   const desde = new Date(instante(somarDias(de, -1), '00:00', e.fuso)).toISOString()
   const limite = new Date(Math.min(instante(somarDias(ate, 2), '00:00', e.fuso), agora + 1)).toISOString()
   const pontos = await pontosDaPessoa(tx, usuarioId, desde, limite)
-  const derivado = derivarTrechos(pontos, { fuso: e.fuso, inatividadeMs: e.inatividadeMs, almoco: { inicio: e.cfg.intervalo_inicio, fim: e.cfg.intervalo_fim } }, await tarefaAberta(tx, usuarioId, desde))
+  const teto = (e.cfg as { teto_medido_horas?: number }).teto_medido_horas ?? TETO_MEDIDO_HORAS
+  const derivado = derivarTrechos(pontos, { fuso: e.fuso, inatividadeMs: e.inatividadeMs, almoco: { inicio: e.cfg.intervalo_inicio, fim: e.cfg.intervalo_fim }, tetoMedidoMs: teto * 3600_000 }, await tarefaAberta(tx, usuarioId, desde))
   const noPeriodo = (ms: number) => {
     const d = diaLocal(ms, e.fuso)
     return d >= de && d <= ate && aberto(d)
@@ -213,6 +219,7 @@ async function reconciliar(tx: Tx, e: Escritorio_, usuarioId: string, de: string
     .map((l) => ({ inicio: Date.parse(l.inicio), fim: Date.parse(l.fim) }))
 
   const novos = trechos.flatMap((t) => subtrair(t, congelados)).sort((a, b) => a.inicio - b.inicio || chaveDe(a).localeCompare(chaveDe(b)))
+  const meuSetor = await setorDaPessoa(tx, usuarioId)
   const candidatas = linhas.filter(aberta)
   const usadas = new Set<string>()
   const hoje = diaLocal(agora, e.fuso)
@@ -220,17 +227,24 @@ async function reconciliar(tx: Tx, e: Escritorio_, usuarioId: string, de: string
   for (const t of novos) {
     const atual = candidatas.find((l) => !usadas.has(l.id) && chaveDe(l) === chaveDe(t) && Date.parse(l.inicio) <= t.fim && Date.parse(l.fim) >= t.inicio)
     const longa = t.fim - t.inicio > LONGA_MS
-    const anomalia = atual?.anomalia ?? (longa ? { tipo: 'sessao_longa', texto: `${Math.round((t.fim - t.inicio) / 3600_000)}h seguidas na mesma sessão` } : null)
+    const anomalia =
+      atual?.anomalia ??
+      (t.acimaDoTeto
+        ? { tipo: 'dia_longo', texto: 'acima do teto diário de tempo medido: confirme' }
+        : longa
+          ? { tipo: 'sessao_longa', texto: `${Math.round((t.fim - t.inicio) / 3600_000)}h seguidas na mesma sessão` }
+          : null)
     const linha = {
       cliente_id: t.cliente_id,
       tarefa_id: t.tarefa_id,
       conversa_id: t.conversa_id,
-      setor_id: t.setor_id ?? SETOR_PADRAO,
+      setor_id: t.setor_id ?? meuSetor,
       atividade_id: t.atividade_id,
       rotulo: t.rotulo,
       inicio: new Date(t.inicio).toISOString(),
       fim: new Date(t.fim).toISOString(),
-      confianca: t.medido ? 'automatica' : 'estimada',
+      // Com as sessões automáticas desligadas, o escritório quer que a pessoa confirme tudo.
+      confianca: t.medido && (e.cfg as { sessoes_automaticas?: boolean }).sessoes_automaticas !== false ? 'automatica' : 'estimada',
       pacote: pacoteDe(t.atividade_id, t.setor_id),
       fora_da_jornada: foraDaJornada(t.inicio, t.fim, e),
       ao_vivo: agora - t.fim <= e.inatividadeMs && diaLocal(t.inicio, e.fuso) === hoje,
@@ -288,8 +302,13 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
   const sugestoes = new Map<string, string>()
   if (derivado.portais.length) for (const p of await tx`select portal, atividade_sugerida from portal_extensao`) sugestoes.set(String(p.portal), String(p.atividade_sugerida))
 
+  const meuSetor = await setorDaPessoa(tx, usuarioId)
   const novos: ItemNovo[] = []
-  for (const p of derivado.portais.filter((x) => noPeriodo(x.inicio))) {
+  // O que a sessão medida do mesmo cliente já conta não vira candidato de novo.
+  const soDoPortal = derivado.portais.flatMap((p) =>
+    subtrair(p, p.alheio ? [] : derivado.trechos.filter((t) => t.medido && (!p.cliente_id || t.cliente_id === p.cliente_id))).filter((x) => x.fim - x.inicio >= PORTAL_MINIMO_MS),
+  )
+  for (const p of soDoPortal.filter((x) => noPeriodo(x.inicio))) {
     const dia = diaLocal(p.inicio, e.fuso)
     const nome = p.cliente_id ? (nomes.get(p.cliente_id) ?? p.cliente_id) : null
     novos.push({
@@ -300,7 +319,7 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
       chave: `portal:${new Date(p.inicio).toISOString()}:${p.portal}`,
       texto: `${faixa(p.inicio, p.fim, e.fuso)} · ${p.portal}${nome ? ` · ${nome}` : ''}`,
       pista: 'trabalho em portal sem tarefa aberta',
-      setor_id: SETOR_PADRAO,
+      setor_id: meuSetor,
       sugestao: { cliente_id: p.cliente_id, atividade_id: sugestoes.get(p.portal)?.match(/^[A-Z]{3}-\d{3}/)?.[0] ?? null, rotulo: p.portal, minutos: Math.round((p.fim - p.inicio) / 60_000) },
     })
   }
@@ -314,7 +333,7 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
       chave: `longa:${l.tarefa_id}:${new Date(l.inicio).toISOString()}`,
       texto: `${l.rotulo}: aberta às ${horaLocal(l.inicio, e.fuso)} e encerrada ${diaLocal(l.fim, e.fuso) === dia ? '' : 'noutro dia '}às ${horaLocal(l.fim, e.fuso)}`,
       pista: 'sem sinal de atividade no meio: quanto tempo foi?',
-      setor_id: l.setor_id ?? SETOR_PADRAO,
+      setor_id: l.setor_id ?? meuSetor,
       sugestao: { cliente_id: l.cliente_id, atividade_id: l.atividade_id, rotulo: l.rotulo, tarefa_id: l.tarefa_id, minutos: 15 },
     })
   }
@@ -339,7 +358,7 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
           chave: `buraco:${new Date(b.inicio).toISOString()}`,
           texto: `${faixa(b.inicio, b.fim, e.fuso)} sem registro`,
           pista: 'intervalo na jornada sem nenhuma sessão',
-          setor_id: SETOR_PADRAO,
+          setor_id: meuSetor,
           sugestao: { minutos: Math.round((b.fim - b.inicio) / 60_000) },
         })
     }
@@ -390,18 +409,26 @@ async function agregarPortais(tx: Tx, e: Escritorio_, usuarioId: string, dias: s
   if (!dias.length) return
   const de = new Date(instante(dias[0], '00:00', e.fuso)).toISOString()
   const ate = new Date(instante(somarDias(dias.at(-1)!, 1), '00:00', e.fuso)).toISOString()
-  await tx`
-    insert into pulso_portal (escritorio_id, id, usuario_id, dia, portal, cliente_id, metodo, minutos, primeiro, ultimo)
-    select ${e.id}, 'pp:' || usuario_id || ':' || dia || ':' || portal || ':' || coalesce(cliente_id, '-') || ':' || metodo,
-           usuario_id, dia, portal, cliente_id, metodo, count(distinct minuto), min(em), max(em)
+  const grupos = await tx`
+    select dia, portal, cliente_id, metodo, count(distinct minuto)::int as minutos, min(em) as primeiro, max(em) as ultimo
     from (
-      select usuario_id, (em at time zone ${e.fuso})::date as dia, portal, cliente_id, coalesce(metodo, 'nenhum') as metodo, minuto, em
+      select (em at time zone ${e.fuso})::date as dia, portal, cliente_id, coalesce(metodo, 'nenhum') as metodo, minuto, em
       from atividade_pulso
       where usuario_id = ${usuarioId} and fonte = 'extensao' and portal is not null and em >= ${de} and em < ${ate}
     ) x
-    group by usuario_id, dia, portal, cliente_id, metodo
-    on conflict (escritorio_id, id) do update set minutos = excluded.minutos, primeiro = excluded.primeiro, ultimo = excluded.ultimo
-      where pulso_portal.minutos is distinct from excluded.minutos or pulso_portal.ultimo is distinct from excluded.ultimo`
+    group by dia, portal, cliente_id, metodo`
+  // O id é opaco: a linha se acha pelo que ela é, sob a trava por pessoa da derivação.
+  for (const g of grupos) {
+    const [atual] = await tx`
+      select id, minutos, ultimo from pulso_portal
+      where usuario_id = ${usuarioId} and dia = ${g.dia as string} and portal = ${g.portal as string} and metodo = ${g.metodo as string} and cliente_id is not distinct from ${g.cliente_id as string | null}`
+    if (!atual)
+      await tx`
+        insert into pulso_portal (escritorio_id, id, usuario_id, dia, portal, cliente_id, metodo, minutos, primeiro, ultimo)
+        values (${e.id}, ${`pp-${randomUUID()}`}, ${usuarioId}, ${g.dia as string}, ${g.portal as string}, ${g.cliente_id as string | null}, ${g.metodo as string}, ${g.minutos as number}, ${g.primeiro as string}, ${g.ultimo as string})`
+    else if (Number(atual.minutos) !== Number(g.minutos) || String(atual.ultimo) !== String(g.ultimo))
+      await tx`update pulso_portal set minutos = ${g.minutos as number}, primeiro = ${g.primeiro as string}, ultimo = ${g.ultimo as string} where id = ${atual.id}`
+  }
 }
 
 /**

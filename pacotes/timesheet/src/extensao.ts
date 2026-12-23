@@ -1,7 +1,7 @@
 import { autorizar, bancoAtual, contextoAtual, ErroPermissao, ErroRegra, nomeDoAtor, normalizarCnpj, registrarEvento, repos, type Contexto, type Registro } from '@heild/dominio'
-import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { jwtVerify, SignJWT } from 'jose'
-import { escritorioDoTimesheet, podeVerCliente, podeVerTarefa, RETENCAO_PULSO_DIAS, type Tx } from './base.ts'
+import { escritorioDoTimesheet, podeVerCliente, podeVerTarefa, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, type Tx } from './base.ts'
 import type { OperacaoTimesheet, Preparo } from './operacoes.ts'
 import { diaLocal, somarDias } from './tempo.ts'
 
@@ -15,7 +15,6 @@ export const VALIDADE_CODIGO_MS = 60_000
 export const VALIDADE_ACESSO_S = 15 * 60
 export const VALIDADE_RENOVACAO_MS = 30 * 86_400_000
 /** O buffer local de 24 h (05, 3.6): pulso mais velho é descartado. */
-export const PULSO_MAIS_ANTIGO_MS = 24 * 3600_000
 const PULSO_MAIS_NOVO_MS = 2 * 60_000
 
 const EMISSOR = 'heild-extensao'
@@ -165,7 +164,7 @@ export const operacoesDaExtensao: OperacaoTimesheet[] = [
       const v = repos.vinculosExtensao.listar((x) => x.usuario_id === u)[0]
       const dados = { termo_versao: c.termo_versao, termo_aceito_em: quando, navegador: c.navegador, vinculada_em: quando }
       if (v) repos.vinculosExtensao.atualizar(v.id, dados, { ferramenta: 'extensao.vincular', texto: 'Extensão vinculada' })
-      else repos.vinculosExtensao.criar({ usuario_id: u, ...dados, pausas: [] }, { ferramenta: 'extensao.vincular', texto: 'Extensão vinculada' })
+      else repos.vinculosExtensao.criar({ id: `ve-${randomUUID()}`, usuario_id: u, ...dados, pausas: [] }, { ferramenta: 'extensao.vincular', texto: 'Extensão vinculada' })
       return { id: a.dispositivo_id }
     },
   },
@@ -232,14 +231,27 @@ export interface PortalConfigurado {
   id: string
   portal: string
   dominio: string
+  /** Os endereços, um a um: os escritos pelo Administrador e os das SEFAZ e da NFS-e que o nome cita. */
+  dominios: string[]
   leitura: string
+}
+
+/** As cinco SEFAZ e a NFS-e do plano 05 (3.2): os mesmos endereços que a extensão traz embutidos. */
+const DOMINIOS_DAS_SEFAZ: Record<string, string> = { SP: '*.fazenda.sp.gov.br', MG: '*.fazenda.mg.gov.br', PR: '*.fazenda.pr.gov.br', SC: '*.sef.sc.gov.br', RS: '*.sefaz.rs.gov.br' }
+const DOMINIO_DA_NFSE = '*.nfse.gov.br'
+
+/** "a.gov.br, b.gov.br e outros" vira ['a.gov.br', 'b.gov.br']. */
+export function dominiosDoPortal(portal: string, texto: string): string[] {
+  const escritos = texto.toLowerCase().split(/[\s,;]+/).filter((d) => /^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,}$/.test(d))
+  const ufs = /sefaz/i.test(portal) ? Object.entries(DOMINIOS_DAS_SEFAZ).filter(([uf]) => new RegExp(`\\b${uf}\\b`).test(portal)).map(([, d]) => d) : []
+  return [...new Set([...escritos, ...ufs, ...(/nfs-?e/i.test(portal) ? [DOMINIO_DA_NFSE] : [])])]
 }
 
 /** A lista de portais como dado versionado (MV3: nunca código). */
 export async function configuracaoDaExtensao(tx: Tx, usuarioId: string) {
   const e = await escritorioDoTimesheet(tx)
   const portais = (await tx`select id, portal, dominio, leitura, versao from portal_extensao where situacao = 'ativo' order by id`) as unknown as (PortalConfigurado & { versao: number })[]
-  const lista = portais.map((p) => ({ id: p.id, portal: p.portal, dominio: p.dominio, leitura: p.leitura }))
+  const lista = portais.map((p) => ({ id: p.id, portal: p.portal, dominio: p.dominio, dominios: dominiosDoPortal(p.portal, p.dominio), leitura: p.leitura }))
   const [ciencia] = await tx`select aceito_em from extensao_ciencia where usuario_id = ${usuarioId} and termo_versao = ${TERMO_CAPTURA} and retirado_em is null order by aceito_em desc limit 1`
   // Desligada por padrão: o Administrador liga no escritório e cada pessoa dá a própria ciência.
   const captura_downloads = { ligada: e.cfg.extensao && (e.cfg as { captura_downloads?: boolean }).captura_downloads === true, termo_versao: TERMO_CAPTURA, ciencia_aceita_em: (ciencia?.aceito_em as string | undefined) ?? null }
@@ -264,6 +276,20 @@ export interface ItemDoLote {
 }
 
 const soLetrasENumeros = (v: string) => v.replace(/[^0-9A-Za-z]/g, '').toUpperCase()
+
+/** CPF é dado de pessoa: não entra como "inscrição", nem completado com zeros. */
+function pareceCpf(inscricao: string): boolean {
+  const d = soLetrasENumeros(inscricao)
+  if (!/^0*\d{11}$/.test(d)) return false
+  const cpf = d.slice(-11)
+  if (/^(\d)\1{10}$/.test(cpf)) return false
+  const digito = (n: number) => {
+    let soma = 0
+    for (let i = 0; i < n; i++) soma += Number(cpf[i]) * (n + 1 - i)
+    return ((soma * 10) % 11) % 10
+  }
+  return digito(9) === Number(cpf[9]) && digito(10) === Number(cpf[10])
+}
 
 /**
  * Do identificador que o portal mostra ao cliente do escritório: CNPJ pela regra única do
@@ -313,13 +339,13 @@ export async function receberPulsos(tx: Tx, d: Dispositivo, ctx: Contexto, lote:
 
   const clienteDe = await clientesDosPulsos(tx, lote.filter((p): p is PulsoExtensao => !!p), ctx)
 
-  const linhas: Record<string, string | null>[] = []
+  const linhas: Record<string, string | boolean | null>[] = []
   // Minuto → posição no lote: um pulso por minuto por dispositivo (e o banco garante).
   const minutos = new Map<string, number>()
   const dias = new Set<string>()
   for (const [i, p] of lote.entries()) {
     // Fora do esquema: só o item é recusado (o resto do lote não fica preso na fila).
-    if (!p) {
+    if (!p || (p.inscricao_detectada && pareceCpf(p.inscricao_detectada))) {
       descartar(i, 'invalido')
       continue
     }
@@ -337,7 +363,9 @@ export async function receberPulsos(tx: Tx, d: Dispositivo, ctx: Contexto, lote:
         continue
       }
       minutos.set(minuto, i)
-      linhas.push({ escritorio_id: e.id, usuario_id: d.usuario_id, dispositivo_id: d.dispositivo_id, minuto, em: new Date(t).toISOString(), fonte: 'extensao', portal, cliente_id: clienteDe(p), metodo: p.metodo_deteccao })
+      const cliente = clienteDe(p)
+      const naoResolvido = !cliente && !!(p.cnpj_detectado || p.inscricao_detectada)
+      linhas.push({ escritorio_id: e.id, usuario_id: d.usuario_id, dispositivo_id: d.dispositivo_id, minuto, em: new Date(t).toISOString(), fonte: 'extensao', portal, cliente_id: cliente, cliente_nao_resolvido: naoResolvido, metodo: p.metodo_deteccao })
     }
   }
   let recebidos = 0

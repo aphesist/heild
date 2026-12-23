@@ -176,6 +176,8 @@ describe('o custo-hora não se deduz', () => {
         expect(d.custo_hora).toBeUndefined()
         expect([d.totais.custo, d.totais.margem]).toEqual([null, null])
         for (const l of d.linhas) expect([l.custo, l.margem, l.margem_pct]).toEqual([null, null, null])
+        // Sem valor em reais nenhum: com as horas, honorário ou variáveis exatos fechariam a conta.
+        expect(JSON.stringify(d)).not.toMatch(/"(honorario|variaveis)":/)
         expect(d.linhas.some((l: { faixa_margem: string | null }) => l.faixa_margem !== null)).toBe(true)
       }
       const doAdm = await ferramenta(app, adm, 'timesheet.relatorio.rentabilidade', q)
@@ -197,6 +199,10 @@ describe('quem recebe o Timesheet na sincronização', () => {
     expect(n).toBeGreaterThan(0)
     const t = await tabelas(cliente)
     for (const nome of DA_EQUIPE) expect(t[nome] ?? [], nome).toEqual([])
+    // Na carga incremental também: nem os ids do que ele não lê.
+    const inc = await app.inject({ method: 'GET', url: '/v1/sincronizar?desde=0', headers: { authorization: `Bearer ${cliente}` } })
+    expect(inc.statusCode).toBe(200)
+    expect((inc.json().removidas as { tabela: string }[]).filter((x) => DA_EQUIPE.includes(x.tabela))).toEqual([])
   })
 
   it('o estado da extensão é só da pessoa; a ausência, dela, do Administrador e de quem gere o setor dela', async () => {
@@ -241,6 +247,8 @@ describe('fora da demonstração, só as ferramentas tipadas escrevem o tempo', 
       { tipo: 'operacao', operacao: 'sessoes.abrirAoVivo', argumentos: [forjada] },
       { tipo: 'operacao', operacao: 'itensConfirmacao.atualizar', argumentos: ['ic-teste', { situacao: 'confirmado' }] },
       { tipo: 'linhas', gravar: [{ tabela: 'sessao_trabalho', linha: { ...forjada, id: 'ss-forjada' } }], remover: [] },
+      { tipo: 'operacao', operacao: 'ausencias.criar', argumentos: [{ usuario_id: 'u7', tipo: 'atestado', inicio: '2027-02-01', fim: '2027-02-02', registrada_por: 'u7', observacao: 'x' }] },
+      { tipo: 'operacao', operacao: 'vinculosExtensao.atualizar', argumentos: ['ve-u7', { pausada_ate: null }] },
     ]
     config.demonstracao = false
     try {
@@ -248,6 +256,10 @@ describe('fora da demonstração, só as ferramentas tipadas escrevem o tempo', 
         const r = await operacao(app, rafael, c)
         expect([r.status, r.corpo.codigo], JSON.stringify(c)).toEqual([400, 'USE_FERRAMENTA_TIPADA'])
       }
+      // Ausência por linha já cai no papel de quem chama.
+      const porLinha = await operacao(app, rafael, { tipo: 'linhas', gravar: [{ tabela: 'ausencia', linha: { id: 'au-forjada', usuario_id: 'u7', tipo: 'ferias', inicio: '2027-02-01', fim: '2027-02-02', registrada_por: 'u7' } }], remover: [] })
+      expect([400, 403]).toContain(porLinha.status)
+      expect((await banco()`select 1 from ausencia where id = 'au-forjada'`).length).toBe(0)
       // A ferramenta tipada continua valendo.
       ok(await ferramenta(app, rafael, 'timesheet.lancamento.editar', { sessao_id: s.id, fim: h('08', '10:15') }))
     } finally {
@@ -369,9 +381,18 @@ describe('estimativa não é hora real', () => {
       return r.corpo.dados.linhas.find((l: { id: string }) => l.id === id)?.horas ?? 0
     }
     const [cliente, setor] = [await horas('cliente', 'c5'), await horas('setor', 'fiscal')]
+    // A que aguarda confirmação aparece como estimada, e não entra na divisão por setor.
+    const linhaDoCliente = async () => {
+      const r = await ferramenta(app, adm, 'timesheet.relatorio.rentabilidade', { competencia: '2026-12', limite: 100 })
+      return r.corpo.dados.linhas.find((l: { id: string }) => l.id === 'c5') as { horas_estimadas: number; por_setor: { horas: number }[] } | undefined
+    }
+    const antes = await linhaDoCliente()
+    const somaPorSetor = (l: typeof antes) => (l?.por_setor ?? []).reduce((t, s) => t + s.horas, 0)
+    if (antes) expect(antes.horas_estimadas).toBeGreaterThanOrEqual(2)
     ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-estimada' }))
     expect(await horas('cliente', 'c5')).toBeCloseTo(cliente + 2, 2)
     expect(await horas('setor', 'fiscal')).toBeCloseTo(setor + 2, 2)
+    expect(somaPorSetor(await linhaDoCliente())).toBeCloseTo(somaPorSetor(antes) + 2, 2)
   })
 })
 
@@ -458,13 +479,17 @@ describe('o que o fechamento exige', () => {
     const pendente = await ferramenta(app, helena, 'timesheet.fechar_mes', { competencia: MES })
     expect([pendente.status, pendente.corpo.mensagem]).toEqual([422, expect.stringContaining('1 sessão estimada')])
     expect(pendente.corpo.mensagem).toContain('2,5 h')
-    // Quem está gravando na competência segura o fechamento até terminar (a mesma trava do gatilho).
+    await sessao('ss-contestada', { origem: 'plataforma', confianca: 'contestada', contestacao: banco().json({ status: 'pendente', motivo: 'tempo', correcao: 'x', por: 'h-u1', em: `${MES}-20T09:00:00-03:00`, confianca_antes: 'automatica' }), inicio: `${MES}-14T09:00:00-03:00`, fim: `${MES}-14T10:00:00-03:00` })
+    expect((await ferramenta(app, helena, 'timesheet.fechar_mes', { competencia: MES })).corpo.mensagem).toContain('1 contestação aguardando')
+    // Quem está gravando na competência segura o fechamento até terminar: a trava vem do gatilho,
+    // não de quem escreve.
     let soltar = () => {}
     let pegou = () => {}
     const segurando = new Promise<void>((r) => (soltar = r))
     const comTrava = new Promise<void>((r) => (pegou = r))
     const escritor = noEscritorio(sqlApi(), { sub: 'h-u1', escritorio_id: 'esc-horizonte' }, async (tx) => {
-      await tx`select pg_advisory_xact_lock_shared(hashtextextended(${`timesheet:competencia:esc-horizonte:${MES}`}, 0))`
+      await tx`insert into sessao_trabalho (escritorio_id, id, ator_tipo, ator_id, usuario_dono_id, cliente_id, setor_id, atividade_id, rotulo, origem, inicio, fim, confianca, pacote)
+        values ('esc-horizonte', 'ss-na-corrida', 'pessoa', 'h-u1', 'h-u1', 'h-c1', 'contabil', 'CTB-016', 'na corrida', 'confirmacao', ${`${MES}-12T09:00:00-03:00`}, ${`${MES}-12T10:00:00-03:00`}, 'confirmada', 'contabil')`
       pegou()
       await segurando
     })
@@ -476,6 +501,12 @@ describe('o que o fechamento exige', () => {
     soltar()
     await escritor
     ok(await pedido)
+    // O que foi gravado antes de o fechamento passar está na fotografia.
+    const [f] = await banco()`select sum(horas)::float as h from fechamento_timesheet where escritorio_id = 'esc-horizonte' and competencia = ${MES}`
+    expect(f.h).toBeGreaterThanOrEqual(1)
+    const ids = await banco()`select id from fechamento_timesheet where escritorio_id = 'esc-horizonte' and competencia = ${MES}`
+    for (const l of ids) expect(l.id).toMatch(/^ft-[0-9a-f-]{36}$/)
+    await expect(noEscritorio(sqlApi(), { sub: 'h-u1', escritorio_id: 'esc-horizonte' }, (tx) => tx`delete from sessao_trabalho where id = 'ss-na-corrida'`)).rejects.toThrow(/fechada/)
   })
 
   it('no mês fechado, item só pode vencer: nada mais muda junto, nem a data sai dele', async () => {

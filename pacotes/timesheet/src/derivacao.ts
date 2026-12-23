@@ -13,6 +13,10 @@ import { diaLocal, instante, somarDias } from './tempo.ts'
  *   Estimado: o que os eventos dão sozinhos, de um ao outro, até 6 h, fora do almoço e fora do
  *   que foi medido (proposta da BE-E7A). O sinal só acrescenta precisão: um pulso isolado, de
  *   outro portal ou atrasado nunca apaga hora estimada.
+ * - Pulso que chegou atrasado nunca mede: o que só ele sustenta é estimado. Medido tem teto
+ *   diário; o que passa vira estimado, com anomalia.
+ * - Portal com identificador que não se resolve (cliente fora do recorte) vale como outro
+ *   cliente: a sessão aberta termina ali.
  * - A extensão estende a sessão aberta, nunca cria: trabalho em portal sem tarefa aberta vira
  *   trecho de portal, candidato a confirmação.
  * - Virada de dia parte a sessão em duas; menos de 60 s é descartado.
@@ -35,6 +39,10 @@ export interface Ponto extends Contexto {
   /** `inicio` e `fim` de tarefa; `atividade` (evento); `sinal` (presença na plataforma); `extensao`. */
   tipo: 'inicio' | 'fim' | 'atividade' | 'sinal' | 'extensao'
   portal?: string | null
+  /** O portal mostrou um identificador que não é de cliente do recorte da pessoa. */
+  alheio?: boolean
+  /** O pulso chegou muito depois de acontecer: não serve de medida. */
+  atrasado?: boolean
   evidencia: string
 }
 
@@ -43,6 +51,8 @@ export interface Trecho extends Contexto {
   fim: number
   /** O trecho tem sinal de presença: a duração foi medida (automática), não estimada. */
   medido: boolean
+  /** Passou do teto diário de tempo medido. */
+  acimaDoTeto?: boolean
   evidencias: string[]
 }
 
@@ -51,6 +61,7 @@ export interface TrechoPortal {
   fim: number
   portal: string
   cliente_id: string | null
+  alheio?: boolean
 }
 
 export interface Derivado {
@@ -65,6 +76,8 @@ export interface Regras {
   inatividadeMs: number
   /** O almoço do escritório ('HH:mm'): não se estima hora nele. */
   almoco?: { inicio: string; fim: string }
+  /** Tempo medido que um dia aceita por pessoa. */
+  tetoMedidoMs?: number
 }
 
 export const SEM_SINAL_MS = 6 * 3600_000
@@ -101,8 +114,8 @@ function varrer(ordenados: Ponto[], teto: number, tarefaInicial: Contexto | null
   }
   const portal = (p: Ponto) => {
     const ultimo = portais.at(-1)
-    if (ultimo && ultimo.portal === p.portal && ultimo.cliente_id === p.cliente_id && p.t - ultimo.fim <= PORTAL_PAUSA_MS) ultimo.fim = p.t
-    else portais.push({ inicio: p.t, fim: p.t, portal: p.portal ?? 'portal', cliente_id: p.cliente_id })
+    if (ultimo && ultimo.portal === p.portal && ultimo.cliente_id === p.cliente_id && !!ultimo.alheio === !!p.alheio && p.t - ultimo.fim <= PORTAL_PAUSA_MS) ultimo.fim = p.t
+    else portais.push({ inicio: p.t, fim: p.t, portal: p.portal ?? 'portal', cliente_id: p.cliente_id, alheio: p.alheio })
   }
 
   for (const p of ordenados) {
@@ -121,7 +134,7 @@ function varrer(ordenados: Ponto[], teto: number, tarefaInicial: Contexto | null
       ctx = seg && tarefa && tarefa.tarefa_id !== p.tarefa_id && seg.tarefa_id !== p.tarefa_id ? contexto(seg) : contexto(p)
     } else if (p.tipo === 'extensao') {
       // Só estende: a tarefa aberta (se o cliente não for outro) ou a sessão do mesmo cliente.
-      const mesmo = (c: Contexto | null) => !!c && (!p.cliente_id || p.cliente_id === c.cliente_id)
+      const mesmo = (c: Contexto | null) => !!c && !p.alheio && (!p.cliente_id || p.cliente_id === c.cliente_id)
       ctx = mesmo(tarefa) ? tarefa : mesmo(seg) ? contexto(seg!) : null
       if (!ctx?.tarefa_id) portal(p)
       if (!ctx) {
@@ -174,24 +187,46 @@ function almocos(t: { inicio: number; fim: number }, regras: Regras): { inicio: 
   return dias.map((d) => ({ inicio: instante(d, a.inicio, regras.fuso), fim: instante(d, a.fim, regras.fuso) }))
 }
 
+/** O medido de cada dia até o teto; o excedente vira estimado, para a pessoa confirmar. */
+function comTeto(trechos: Trecho[], teto: number, fuso: string): Trecho[] {
+  const soma = new Map<string, number>()
+  return trechos.flatMap((t) => {
+    if (!t.medido) return [t]
+    const dia = diaLocal(t.inicio, fuso)
+    const antes = soma.get(dia) ?? 0
+    soma.set(dia, antes + t.fim - t.inicio)
+    if (antes + t.fim - t.inicio <= teto) return [t]
+    const corte = t.inicio + Math.max(0, teto - antes)
+    const resto = { ...t, inicio: corte, medido: false, acimaDoTeto: true, evidencias: [...t.evidencias, 'acima do teto diário de tempo medido'] }
+    return corte > t.inicio ? [{ ...t, fim: corte }, resto] : [resto]
+  })
+}
+
 export function derivarTrechos(pontos: Ponto[], regras: Regras, tarefaInicial: Contexto | null = null): Derivado {
   const ordenados = [...pontos].sort((a, b) => a.t - b.t || a.ordem - b.ordem || a.evidencia.localeCompare(b.evidencia))
-  const comSinais = varrer(ordenados, regras.inatividadeMs, tarefaInicial)
+  const aTempo = ordenados.filter((p) => !p.atrasado)
+  const comSinais = varrer(aTempo, regras.inatividadeMs, tarefaInicial)
+  const tudo = aTempo.length === ordenados.length ? comSinais : varrer(ordenados, regras.inatividadeMs, tarefaInicial)
   const medidos = comSinais.trechos.filter((t) => t.medido && t.fim - t.inicio >= MINIMO_MS)
   const soEventos = varrer(ordenados.filter((p) => !eSinal(p)), SEM_SINAL_MS, tarefaInicial)
 
   const estimados = soEventos.trechos.flatMap((t) => {
     // Portal de outro cliente, visto pelo pulso, também não é tempo deste trecho.
-    const outros = comSinais.portais.filter((p) => p.cliente_id && p.cliente_id !== t.cliente_id)
+    const outros = tudo.portais.filter((p) => p.alheio || (p.cliente_id && p.cliente_id !== t.cliente_id))
     const sobras = subtrair({ ...t, medido: false }, [...medidos, ...outros, ...almocos(t, regras)])
     const recortado = sobras.length !== 1 || sobras[0].inicio !== t.inicio || sobras[0].fim !== t.fim
     return recortado ? sobras.filter((x) => x.fim - x.inicio >= SOBRA_MINIMA_MS) : sobras
   })
 
-  const trechos = [...medidos, ...estimados].sort((a, b) => a.inicio - b.inicio || a.fim - b.fim)
+  // O que só o sinal atrasado sustenta entra como estimado.
+  const tardios =
+    tudo === comSinais ? [] : tudo.trechos.filter((t) => t.medido).flatMap((t) => subtrair({ ...t, medido: false }, [...medidos, ...estimados])).filter((t) => t.fim - t.inicio >= MINIMO_MS)
+
+  const trechos = [...medidos, ...estimados, ...tardios].sort((a, b) => a.inicio - b.inicio || a.fim - b.fim)
+  const porDia = trechos.flatMap((t) => partirNaVirada(t, regras.fuso))
   return {
-    trechos: trechos.flatMap((t) => partirNaVirada(t, regras.fuso)).filter((t) => t.fim - t.inicio >= MINIMO_MS),
-    portais: comSinais.portais,
+    trechos: comTeto(porDia, regras.tetoMedidoMs ?? Number.POSITIVE_INFINITY, regras.fuso).filter((t) => t.fim - t.inicio >= MINIMO_MS),
+    portais: tudo.portais,
     // Se houve sinal na tarefa, a duração está medida: não se pergunta quanto foi.
     longas: soEventos.longas.filter((l) => !medidos.some((m) => m.tarefa_id === l.tarefa_id && m.inicio < l.fim && m.fim > l.inicio)),
   }

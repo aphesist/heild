@@ -30,10 +30,12 @@ export async function eventoDePessoa(escritorio: string, usuarioId: string, ferr
 
 /** Sinais de presença de `de` até `ate`, um a cada dois minutos. */
 export async function sinais(escritorio: string, usuarioId: string, de: string, ate: string, extra: Record<string, unknown> = {}) {
+  // `naHora`: o pulso chegou quando aconteceu (sem isso, num dia passado ele conta como atrasado).
+  const { naHora, ...resto } = extra
   const linhas: Record<string, unknown>[] = []
   for (let t = Date.parse(de); t <= Date.parse(ate); t += 120_000) {
     const em = new Date(t).toISOString()
-    linhas.push({ escritorio_id: escritorio, usuario_id: usuarioId, dispositivo_id: 'web', minuto: new Date(Math.floor(t / 60_000) * 60_000).toISOString(), em, fonte: 'plataforma', tela: 'painel/tarefas', tarefa_id: null, cliente_id: null, ...extra })
+    linhas.push({ escritorio_id: escritorio, usuario_id: usuarioId, dispositivo_id: 'web', minuto: new Date(Math.floor(t / 60_000) * 60_000).toISOString(), em, fonte: 'plataforma', tela: 'painel/tarefas', tarefa_id: null, cliente_id: null, ...(naHora ? { recebido_em: em } : {}), ...resto })
   }
   await banco()`insert into atividade_pulso ${banco()(linhas as never[])} on conflict do nothing`
 }

@@ -3,6 +3,7 @@ import {
   CompetenciaEsquema,
   IdEsquema as Id,
   registrarFerramentaTipada,
+  type Contexto,
   SetorEsquema,
   Visao,
   type CodigoErro,
@@ -51,7 +52,7 @@ const Lancamento = {
 const Hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:MM.')
 
 export const ferramentasDeEscrita: FerramentaEscrita[] = [
-  escrita('timesheet.confirmar', 'confirmar', 'Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Com `partes`, corrige ou divide.', z.object({ ...Alvo, escolha: z.enum(['sugestao', 'alternativa']).optional(), partes: z.array(Parte).min(1).max(6).optional() }).strict()),
+  escrita('timesheet.confirmar', 'confirmar', 'Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).', z.object({ ...Alvo, escolha: z.enum(['sugestao', 'alternativa']).optional(), partes: z.array(Parte).min(1).max(6).optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita('timesheet.confirmar_lote', 'confirmar_lote', 'Confirma em lote os próprios itens marcados (até 50).', z.object({ item_ids: z.array(Id).min(1).max(50) }).strict()),
   escrita('timesheet.marcar', 'marcar', 'Marca (ou desmarca) um item próprio para confirmar em lote.', z.object({ item_id: Id, marcado: z.boolean() }).strict()),
   escrita('timesheet.descartar', 'descartar', 'Marca como "não era trabalho" um item de confirmação ou uma sessão própria: sai da contagem, sem apagar.', z.object({ ...Alvo, motivo: Texto(300).optional() }).strict()),
@@ -71,7 +72,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
   ),
   escrita('timesheet.decidir_contestacao', 'decidir_contestacao', 'Aceita ou recusa (com motivo) a contestação de outra pessoa.', z.object({ sessao_id: Id, aceita: z.boolean(), motivo_recusa: Texto(500).optional() }).strict()),
   escrita('timesheet.atribuir_artefato', 'atribuir_artefato', 'Diz quem fez um trabalho sem dono; a pessoa confirma.', z.object({ item_id: Id, usuario_id: Id }).strict()),
-  escrita('timesheet.revisar_anomalia', 'revisar_anomalia', 'Revisa uma sessão anômala: mantida, corrigida ou descartada.', z.object({ sessao_id: Id, revisao: z.enum(['descartada', 'mantida', 'corrigida']) }).strict()),
+  escrita('timesheet.revisar_anomalia', 'revisar_anomalia', 'Revisa uma sessão anômala de outra pessoa: mantida, corrigida ou descartada (descartar exige `motivo`; a pessoa é avisada e pode contestar).', z.object({ sessao_id: Id, revisao: z.enum(['descartada', 'mantida', 'corrigida']), motivo: Texto(300).optional() }).strict()),
   escrita(
     'timesheet.lancar',
     'lancar',
@@ -81,13 +82,14 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
   ),
   escrita('timesheet.lancamento.editar', 'editar_lancamento', 'Edita um lançamento manual próprio; a versão anterior fica guardada.', z.object({ sessao_id: Id, ...Lancamento, inicio: Instante.optional(), fim: Instante.optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita('timesheet.lancamento.duplicar', 'duplicar_lancamento', 'Repete um lançamento manual próprio em outro dia, nas mesmas horas.', z.object({ sessao_id: Id, dia: DataEsquema, sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
-  escrita('timesheet.cronometro.parar', 'parar_cronometro', 'Para o próprio cronômetro (o fim é o do servidor).', z.object({ sessao_id: Id }).strict()),
+  escrita('timesheet.cronometro.parar', 'parar_cronometro', 'Para o próprio cronômetro (o fim é o do servidor). Se cruzar tempo já registrado, diga `sobreposicao`.', z.object({ sessao_id: Id, sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita(
     'ausencia.registrar',
     'registrar_ausencia',
     'Registra férias, licença, atestado, folga ou treinamento externo de alguém de um setor que você gere.',
     z.object({ usuario_id: Id, tipo: z.enum(['ferias', 'licenca', 'atestado', 'folga', 'treinamento_externo']), inicio: DataEsquema, fim: DataEsquema, substituto_id: Id.optional(), observacao: z.string().trim().max(500).optional() }).strict(),
   ),
+  escrita('ausencia.cancelar', 'cancelar_ausencia', 'Cancela uma ausência registrada de alguém de um setor que você gere (fica no histórico).', z.object({ ausencia_id: Id }).strict()),
   escrita(
     'custo_hora.definir',
     'definir_custo_hora',
@@ -107,7 +109,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
       .strict(),
     ['COMPETENCIA_FECHADA', 'CAMPO_OBRIGATORIO'],
   ),
-  escrita('timesheet.fechar_mes', 'fechar_mes', 'Fecha um mês que já terminou: fotografa horas, honorário, variáveis e custo-hora. Fechado não muda. Havendo sessão estimada sem confirmação, só fecha com `sem_estimadas` (elas ficam fora).', z.object({ competencia: CompetenciaEsquema, sem_estimadas: z.boolean().optional() }).strict(), ['COMPETENCIA_FECHADA']),
+  escrita('timesheet.fechar_mes', 'fechar_mes', 'Fecha um mês que já terminou: fotografa horas, honorário, variáveis e custo-hora. Fechado não muda. Havendo sessão estimada sem confirmação ou contestação sem decisão, só fecha com `sem_estimadas` (elas ficam fora).', z.object({ competencia: CompetenciaEsquema, sem_estimadas: z.boolean().optional() }).strict(), ['COMPETENCIA_FECHADA']),
   escrita('timesheet.reconstruir', 'reconstruir', 'Deriva de novo as sessões de um período (até 62 dias) a partir dos eventos e dos sinais. Com `usuario_id`, na hora; sem, o escritório inteiro fica agendado.', z.object({ de: DataEsquema, ate: DataEsquema, usuario_id: Id.optional() }).strict()),
   escrita('timesheet.calibrar', 'calibrar', 'Recalcula a mediana medida por atividade (20 sessões ou mais, últimos 180 dias).', z.object({}).strict()),
   escrita(
@@ -123,6 +125,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
         intervalo_fim: Hora.optional(),
         lista_dia_hora: Hora.optional(),
         itens_dia: z.number().int().min(1).max(20).optional(),
+        teto_medido_horas: z.number().int().min(4).max(24).optional(),
         sessoes_automaticas: z.boolean().optional(),
         extensao: z.boolean().optional(),
         captura_downloads: z.boolean().optional(),
@@ -162,6 +165,13 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
 
 type Linha = Record<string, unknown>
 
+/** Quem não é Gestor nem Administrador só lê o próprio: a consulta já sai filtrada, sem varrer a tabela. */
+function soOMeu(ctx: Contexto | undefined, coluna: string) {
+  const a = ctx?.ator
+  if (a?.tipo !== 'pessoa' || a.perfil.papel === 'administrador' || a.perfil.papel === 'gestor') return []
+  return [{ coluna, op: '=' as const, valor: a.perfil.usuario_id }]
+}
+
 const Periodo = { de: Instante.optional(), ate: Instante.optional() }
 const entre = (e: { de?: string; ate?: string }) => [...(e.de ? [{ coluna: 'inicio', op: '>=' as const, valor: e.de }] : []), ...(e.ate ? [{ coluna: 'inicio', op: '<=' as const, valor: e.ate }] : [])]
 
@@ -179,9 +189,10 @@ export const ferramentasDeLeitura: FerramentaLeitura[] = [
     tabela: 'sessao_trabalho',
     autorizar_com: 'timesheet.listar_sessoes',
     alvo: (l: Linha) => ({ setor_id: (l.setor_id as string) ?? null, cliente_id: (l.cliente_id as string) ?? null }),
-    filtros: (x) => {
+    filtros: (x, ctx) => {
       const e = x as { de?: string; ate?: string; usuario_id?: string; cliente_id?: string; setor_id?: string; incluir_substituidas?: boolean }
       return [
+        ...soOMeu(ctx, 'usuario_dono_id'),
         ...entre(e),
         ...(e.usuario_id ? [{ coluna: 'usuario_dono_id', op: '=' as const, valor: e.usuario_id }] : []),
         ...(e.cliente_id ? [{ coluna: 'cliente_id', op: '=' as const, valor: e.cliente_id }] : []),
@@ -202,9 +213,10 @@ export const ferramentasDeLeitura: FerramentaLeitura[] = [
     tabela: 'item_confirmacao',
     autorizar_com: 'timesheet.listar_sessoes',
     alvo: (l: Linha) => ({ setor_id: (l.setor_id as string) ?? null }),
-    filtros: (x) => {
+    filtros: (x, ctx) => {
       const e = x as { usuario_id?: string; dia?: string; situacao?: string[] }
       return [
+        ...soOMeu(ctx, 'usuario_id'),
         ...(e.usuario_id ? [{ coluna: 'usuario_id', op: '=' as const, valor: e.usuario_id }] : []),
         ...(e.dia ? [{ coluna: 'dia', op: '=' as const, valor: e.dia }] : []),
         ...(e.situacao?.length ? [{ coluna: 'situacao', op: 'in' as const, valor: e.situacao }] : []),

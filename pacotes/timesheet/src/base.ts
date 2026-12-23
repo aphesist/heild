@@ -28,6 +28,8 @@ export async function escritorioDoTimesheet(tx: Tx): Promise<Escritorio_> {
 
 /** O pulso cru some depois disto (05, 10.5): reconstruir antes daria outro resultado, só estimado. */
 export const RETENCAO_PULSO_DIAS = 90
+/** A idade máxima do pulso que o servidor aceita (a fila da extensão sem conexão). */
+export const PULSO_MAIS_ANTIGO_MS = 24 * 3600_000
 
 /** O recorte de quem pede: a mesma regra com que a pessoa lê o cliente e a tarefa. */
 export const podeVerCliente = (ctx: Contexto, clienteId: string) => autorizar(ctx, 'cliente.listar', { cliente_id: clienteId }, 'ler').permitido
@@ -67,3 +69,12 @@ export const SETOR_DA_ABA: Record<string, string> = {
   gestao: 'gestao_atendimento',
 }
 export const SETOR_PADRAO = 'gestao_atendimento'
+
+/** O setor da pessoa (o em que executa, antes do que só gere): é o do Gestor que precisa ver o tempo dela. */
+export async function setorDaPessoa(tx: Tx, usuarioId: string): Promise<string> {
+  const [v] = await tx`select setor_id from vinculo_setor where usuario_id = ${usuarioId} and vigente_ate is null order by (modo = 'execucao') desc, vigente_de, id limit 1`
+  return v ? String(v.setor_id) : SETOR_PADRAO
+}
+
+/** Tempo medido que um dia aceita por pessoa, se o escritório não disser outro. */
+export const TETO_MEDIDO_HORAS = 14

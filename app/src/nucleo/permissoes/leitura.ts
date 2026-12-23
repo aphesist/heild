@@ -87,6 +87,8 @@ const CADASTRO_DA_EQUIPE = new Set<NomeTabela>(['usuario', 'vinculo_setor', 'exc
  */
 const CUSTO_DO_ESCRITORIO = new Set<NomeTabela>(['custo_hora', 'fechamento_timesheet'])
 const TIMESHEET_DA_PESSOA = new Set<NomeTabela>(['sessao_trabalho', 'item_confirmacao', 'pulso_portal', 'ausencia'])
+/** Os eventos sobre o tempo de alguém (os do mês e da configuração são do escritório). */
+const EVENTO_DA_PESSOA = /^(ausencia\.|timesheet\.(confirmar|confirmar_lote|contestar|decidir_contestacao|lancar|lancamento\.|cronometro\.|revisar_anomalia|atribuir_artefato|registrar|descartar|marcar))/
 const gereOuAdministra = (p: Perfil) => p.papel === 'administrador' || p.papel === 'gestor'
 
 /**
@@ -116,7 +118,7 @@ export function ferramentaDeLeitura(t: NomeTabela, alvo: Alvo): string | null {
 }
 
 /** Tabelas que a pessoa do cliente nunca recebe (configuração e trilha internas da equipe). */
-const SO_EQUIPE = new Set<NomeTabela>(['vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite', 'registro_tela', 'conversa_interna', 'participacao', 'mensagem_interna', 'item_fila', 'mensagem_integrante', 'evento', 'cartao_aprovacao', 'custo_hora',
+export const SO_EQUIPE: ReadonlySet<NomeTabela> = new Set<NomeTabela>(['vinculo_setor', 'excecao_tela', 'carteira_cliente', 'convite', 'registro_tela', 'conversa_interna', 'participacao', 'mensagem_interna', 'item_fila', 'mensagem_integrante', 'evento', 'cartao_aprovacao', 'custo_hora',
   // O tempo, o custo e a rotina da equipe nunca saem para o cliente, mesmo na linha do cliente dele.
   'sessao_trabalho', 'item_confirmacao', 'pulso_portal', 'fechamento_timesheet', 'vinculo_extensao', 'ausencia'])
 /** Tabelas sem cliente que o app do cliente precisa para montar a tela. */
@@ -166,6 +168,17 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
     const propria = daPessoa(t, l, perfil.usuario_id, e.participacoes ?? new Set())
     if (propria === false) return false
     if (t === 'mensagem_interna' && propria === null && !(e.canais ?? new Set()).has(String(l.conversa_interna_id))) return false
+  }
+  // O evento do tempo e da ausência de alguém é dado da pessoa, não linha do tempo da equipe
+  // (05, 8.2: o colega nunca vê horas nem contestações de outros).
+  if (t === 'evento' && EVENTO_DA_PESSOA.test(String(l.ferramenta))) {
+    if (!perfil) return false
+    const dono = String(l.usuario_dono_id ?? l.ator_id)
+    if (dono === perfil.usuario_id || l.ator_id === perfil.usuario_id || perfil.papel === 'administrador') return true
+    if (perfil.papel !== 'gestor') return false
+    const setor = typeof l.setor_id === 'string' ? l.setor_id : null
+    if (!setor) return !!e.equipeGerida?.has(dono)
+    return perfil.vinculos.some((v) => v.modo === 'gestao' && v.setor === setor)
   }
   if (CADASTRO_DA_EQUIPE.has(t)) return true
   if (CUSTO_DO_ESCRITORIO.has(t) && !(perfil && gereOuAdministra(perfil))) return false
