@@ -1,6 +1,6 @@
 import './validadores/contabil.ts'
 import type { Sql } from './banco.ts'
-import { conectar } from './banco.ts'
+import { comPapel, conectar, PAPEL_WORKER } from './banco.ts'
 import { Despachante } from './despachante.ts'
 import { PortaEventos } from './eventos.ts'
 import { FILAS, concederFila, criarBoss, criarFilas, type OpcoesFila } from './fila.ts'
@@ -61,6 +61,11 @@ export interface OpcoesProcessos {
    * pelo MCP) e consumidores de filas próprias. Recebem o motor já montado.
    */
   extensoes?: ExtensaoProcessos[]
+  /**
+   * Worker com o login dele (`app_worker`), que não é dono de nada: não cria fila nem publica versão,
+   * confere se o passo de publicação (`npm run publicar -w @heild/notas`) já fez isso.
+   */
+  publicado?: boolean
 }
 
 export interface BaseExtensao {
@@ -93,12 +98,13 @@ export interface ExtensaoProcessos {
  */
 export async function criarProcessos(o: OpcoesProcessos) {
   const url = o.url ?? process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild_b2'
-  const sql = o.sql ?? conectar(url)
   const modo = o.modo ?? 'worker'
-  const boss = await criarBoss(url, { supervisaoSegundos: o.supervisaoSegundos, produtor: modo === 'api' })
-  if (modo === 'worker') {
+  const sql = modo === 'worker' ? comPapel(o.sql ?? conectar(url), PAPEL_WORKER) : (o.sql ?? conectar(url))
+  const boss = await criarBoss(url, { supervisaoSegundos: o.supervisaoSegundos, produtor: modo === 'api', publicado: o.publicado })
+  const papeis = o.papeisProdutores ?? ['api_executor', 'app_api', 'worker_executor', 'app_worker']
+  if (modo === 'worker' && !o.publicado) {
     await criarFilas(boss, o.filas)
-    await concederFila(sql, o.papeisProdutores ?? ['api_executor', 'app_api'])
+    await concederFila(sql, papeis)
   }
   const eventos = new PortaEventos(boss)
   let registro: RegistroFerramentas
@@ -123,10 +129,11 @@ export async function criarProcessos(o: OpcoesProcessos) {
   for (const f of ferramentasDoMotor(motor, sql, eventos)) registro.registrar(f)
   const base: BaseExtensao = { sql, boss, eventos, motor, registro, fornecedor: o.fornecedor, modelos: o.modelos ?? configDemonstracao, modo }
   for (const x of o.extensoes ?? []) for (const f of x.ferramentas?.(base) ?? []) registro.registrar(f, x.nome)
-  if (modo === 'worker') {
+  if (modo === 'worker' && o.publicado) await motor.conferirVersoes()
+  if (modo === 'worker' && !o.publicado) {
     await motor.publicarVersoes()
     for (const x of o.extensoes ?? []) await x.criarFilas?.(base)
-    if (o.extensoes?.some((x) => x.criarFilas)) await concederFila(sql, o.papeisProdutores ?? ['api_executor', 'app_api'])
+    if (o.extensoes?.some((x) => x.criarFilas)) await concederFila(sql, papeis)
   }
   const despachante = new Despachante(sql, boss, motor, (o.extensoes ?? []).flatMap((x) => x.observadores?.(base) ?? []))
   return {

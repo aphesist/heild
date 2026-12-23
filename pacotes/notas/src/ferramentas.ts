@@ -2,10 +2,11 @@ import { z } from 'zod'
 import { comErroDeConector, ErroConector, FRASE_IMPEDIMENTO, FILAS_CONECTORES, type AlvoCaptura, type Conectores } from '@heild/conectores'
 import { carteiraDe, emDia, exigirPessoa } from '@heild/cofre'
 import { cnpjValido, normalizarCnpj } from '@heild/dominio'
-import { comEscritorio, definirFerramenta, ErroHeild, ErroRegra, metadadosDoCatalogo, type ContextoExec, type DefinicaoFerramenta, type Envelope, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { comEscritorio, definirFerramenta, ErroHeild, ErroRegra, metadadosDoCatalogo, nomeDoAtor, type ContextoExec, type DefinicaoFerramenta, type Envelope, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import type { CadastroCnpj } from './conectores/serpro.ts'
 import { DOCUMENTOS, listarNotas, obterNota, perfilDeCaptura, saudeDaCaptura, verificarCompletude } from './consultas.ts'
 import { metasNotas } from './metas.ts'
+import { EM_DUVIDA, listarSemConclusao, prazoDaConclusiva } from './prazo.ts'
 
 const Id = z.string().min(1).max(80)
 const Competencia = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
@@ -30,6 +31,9 @@ export function ferramentasDeNotas(d: () => DependenciasNotas): DefinicaoFerrame
       executar: (e: z.infer<E>, ctx: ContextoExec) => comErroDeConector(() => executar(e, ctx)),
     }) as unknown as DefinicaoFerramenta
 
+  const agora = () => d().conectores().d.agora()
+  /** O cliente da nota é o alvo: quem trabalha por carteira só alcança as dos clientes dele. */
+  const daNota = async (e: { nota_id: string }, ctx: ContextoExec) => ({ cliente_id: await noBanco(ctx, async (tx) => ((await tx`select cliente_id from nota where id = ${e.nota_id}`)[0]?.cliente_id as string | undefined) ?? null) })
   const Filtro = z.object({ cliente_id: Id, competencia: Competencia.optional(), modelo: Doc.optional(), situacao: z.enum(['autorizada', 'cancelada', 'denegada', 'substituida']).optional(), busca: z.string().trim().min(1).max(60).optional(), depois_de: z.string().max(300).optional() }).strict()
   const Capturar = z.object({ cliente_id: Id, documento: Doc.optional() }).strict()
   const capturarAgora = (nome: string) => async (e: z.infer<typeof Capturar>, ctx: ContextoExec): Promise<Envelope> => {
@@ -65,14 +69,27 @@ export function ferramentasDeNotas(d: () => DependenciasNotas): DefinicaoFerrame
   }
 
   return [
-    definir('nota.listar_entradas', 'Notas recebidas pelo cliente (NF-e, CT-e, NFS-e): totais do filtro e 20 linhas por vez. Não traz o XML.', Filtro, async (e, ctx) => ok(await noBanco(ctx, (tx) => listarNotas(tx, 'entrada', e)))),
-    definir('nota.listar_saidas', 'Notas emitidas pelo cliente: totais do filtro e 20 linhas por vez. Não traz o XML.', Filtro, async (e, ctx) => ok(await noBanco(ctx, (tx) => listarNotas(tx, 'saida', e)))),
-    definir('nota.obter', 'Uma nota com partes, valores, tributos e os eventos dela (cancelamento, manifestação, carta de correção).', z.object({ nota_id: Id }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => obterNota(tx, e.nota_id))), {
-      alvo: async (e, ctx) => ({ cliente_id: await noBanco(ctx, async (tx) => ((await tx`select cliente_id from nota where id = ${e.nota_id}`)[0]?.cliente_id as string | undefined) ?? null) }),
-    }),
-    definir('notas.verificar_completude', 'Confere se as notas do mês estão completas: buraco na numeração das saídas, nota só com resumo, captura parada e, se informada, a receita declarada contra as notas.', z.object({ cliente_id: Id, competencia: Competencia, receita_declarada_centavos: z.number().int().min(0).optional() }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => verificarCompletude(tx, e)))),
+    definir('nota.listar_entradas', 'Notas recebidas pelo cliente (NF-e, CT-e, NFS-e): totais do filtro e 20 linhas por vez. Não traz o XML.', Filtro, async (e, ctx) => ok(await noBanco(ctx, (tx) => listarNotas(tx, agora(), 'entrada', e)))),
+    definir('nota.listar_saidas', 'Notas emitidas pelo cliente: totais do filtro e 20 linhas por vez. Não traz o XML.', Filtro, async (e, ctx) => ok(await noBanco(ctx, (tx) => listarNotas(tx, agora(), 'saida', e)))),
+    definir('nota.obter', 'Uma nota com partes, valores, tributos e os eventos dela (cancelamento, manifestação, carta de correção).', z.object({ nota_id: Id }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => obterNota(tx, agora(), e.nota_id))), { alvo: daNota }),
+    definir('nota.listar_sem_conclusao', 'NF-e recebidas sem manifestação conclusiva, da que vence primeiro para a última, 20 por vez. Depois de 90 dias da autorização o silêncio vale como confirmação da operação. `prazo: "encerrado"` mostra as que já passaram.', z.object({ cliente_id: Id.optional(), prazo: z.enum(['aberto', 'encerrado']).optional(), so_nao_reconhecidas: z.boolean().optional(), depois_de: z.string().max(300).optional() }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => listarSemConclusao(tx, agora(), { ...e, carteira: carteiraDe(ctx) })))),
+    definir('nota.marcar_nao_reconhecida', 'Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`.', z.object({ nota_id: Id, nao_reconhece: z.boolean() }).strict(), async (e, ctx) => {
+      exigirPessoa(ctx, 'nota.marcar_nao_reconhecida')
+      return noBanco(ctx, async (tx) => {
+        const [n] = await tx`select id, cliente_id, numero, emitente_nome, emitente_documento, conclusiva_ate, situacao, manifestacao, nao_reconhecida_em, ${EM_DUVIDA(tx)} as aguardando from nota n where id = ${e.nota_id} for update of n`
+        if (!n) throw new ErroHeild('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
+        const antes = prazoDaConclusiva(n as never, agora())
+        if (!antes) throw new ErroRegra('NAO_MANIFESTAVEL', 'Só vale para NF-e autorizada, recebida pelo cliente e ainda sem manifestação conclusiva.', 'nota_id')
+        if (antes.nao_reconhecida === e.nao_reconhece) return ok({ nota_id: e.nota_id, conclusiva: antes, mudou: false })
+        const em = e.nao_reconhece ? agora() : null
+        await tx`update nota set nao_reconhecida_em = ${em}, nao_reconhecida_por = ${em ? nomeDoAtor(ctx.ator) : null} where id = ${e.nota_id}`
+        await d().eventos.gravar(tx, ctx, { nome: 'nota.marcar_nao_reconhecida', ferramenta: 'nota.marcar_nao_reconhecida', nivel: 'executar', resultado: 'ok', texto: `${e.nao_reconhece ? 'Anotou que o cliente não reconhece' : 'Desfez a anotação de que o cliente não reconhece'} a NF-e ${n.numero as string} de ${(n.emitente_nome ?? n.emitente_documento) as string}`, cliente_id: n.cliente_id as string, setor: 'notas', resultado_ref: e.nota_id, argumentos_resumo: { nota_id: e.nota_id, nao_reconhece: e.nao_reconhece } })
+        return ok({ nota_id: e.nota_id, conclusiva: prazoDaConclusiva({ ...n, nao_reconhecida_em: em } as never, agora()), mudou: true })
+      })
+    }, { alvo: daNota }),
+    definir('notas.verificar_completude', 'Confere se as notas do mês estão completas: buraco na numeração das saídas, nota só com resumo, captura parada e, se informada, a receita declarada contra as notas.', z.object({ cliente_id: Id, competencia: Competencia, receita_declarada_centavos: z.number().int().min(0).optional() }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => verificarCompletude(tx, agora(), e)))),
     definir('perfil_captura.obter', 'Por documento (NF-e de entrada e de saída, CT-e, NFS-e): o caminho da captura, a credencial e a cobertura; diz se falta o certificado A1.', z.object({ cliente_id: Id }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => perfilDeCaptura(tx, d().conectores().d.agora(), e.cliente_id)))),
-    definir('captura.saude', 'Situação da captura por cliente e documento: última consulta, NSU, falha e quando volta.', z.object({ cliente_id: Id.optional(), so_com_problema: z.boolean().optional(), depois_de: z.string().max(200).optional() }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => saudeDaCaptura(tx, d().conectores().d.agora(), { ...e, carteira: carteiraDe(ctx) })))),
+    definir('captura.saude', 'Situação da captura por cliente e documento: última consulta, NSU, falha e quando volta. Traz também as notas perto do prazo da manifestação conclusiva e as manifestações enviadas que o órgão ainda não confirmou.', z.object({ cliente_id: Id.optional(), so_com_problema: z.boolean().optional(), depois_de: z.string().max(200).optional() }).strict(), async (e, ctx) => ok(await noBanco(ctx, (tx) => saudeDaCaptura(tx, d().conectores().d.agora(), { ...e, carteira: carteiraDe(ctx) })))),
     definir('notas.capturar_agora', 'Procura notas novas do cliente agora. Se o órgão pediu para esperar, devolve LIMITE_EXTERNO com a hora em que dá para tentar.', Capturar, capturarAgora('notas.capturar_agora')),
     definir('notas.forcar_captura', 'O botão "Capturar agora" da tela de Notas: o mesmo que `notas.capturar_agora`.', Capturar, capturarAgora('notas.forcar_captura'), { mcp: false }),
     definir('notas.configurar_captura', 'Liga ou desliga a captura de um documento de um cliente (`nfe_autxml` é a do escritório, sem cliente). Desligar guarda o ponto; ligar continua dali. Se ela espera saber de outro sistema, ligar pede `outro_sistema`: "nao" se só a Heild busca, "convive" para seguir com os dois.', z.object({ cliente_id: Id.optional(), documento: z.enum(['nfe', 'cte', 'nfse', 'nfe_autxml']), ativa: z.boolean(), outro_sistema: z.enum(['nao', 'convive']).optional() }).strict(), async (e, ctx) => {

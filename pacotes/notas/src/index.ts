@@ -1,6 +1,7 @@
 export { conectorADN } from './conectores/adn.ts'
 export { conectorCTe } from './conectores/cte.ts'
-export { conectorNFe, PRAZO_CIENCIA_DIAS, PRAZO_CONCLUSIVA_DIAS } from './conectores/nfe.ts'
+export { conectorNFe } from './conectores/nfe.ts'
+export { PENDENTE_DIAS, PRAZO_CIENCIA_DIAS, PRAZO_CONCLUSIVA_DIAS, prazoDaConclusiva, URGENTE_DIAS, type PrazoConclusiva } from './prazo.ts'
 export { CadastroCnpj, conectorSerproCnpj } from './conectores/serpro.ts'
 export { lerDocumento, type EventoLido, type Modelo, type NotaLida } from './documentos.ts'
 export { conectoresDeNotas, extensaoNotas } from './extensao.ts'

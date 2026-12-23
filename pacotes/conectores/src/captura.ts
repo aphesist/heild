@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { avisar, emDia } from '@heild/cofre'
-import type { Tx } from '@heild/processos'
-import { acharCapacidade, comEscritorio, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, facilidades, FILAS_CONECTORES, lerCliente, mais, traduzirErro, type Dependencias, type Linha } from './base.ts'
+import { papelDe, type Tx } from '@heild/processos'
+import { acharCapacidade, comEscritorio, confirmarCredencial, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, facilidades, FILAS_CONECTORES, lerCliente, mais, mesDe, traduzirErro, type Dependencias, type Linha } from './base.ts'
 import { ErroConector, RESPOSTAS_DE_NEGOCIO, type Captura, type Cliente, type DefinicaoConector, type ItemBruto, type ItemGuardado, type PaginaCaptura, type PedidoWebhook, type ResultadoProcessamento } from './contrato.ts'
 import { pedirNaFila } from './chamada.ts'
 import { impedimentoDe, FRASE_IMPEDIMENTO, pedirResposta } from './inicio.ts'
@@ -133,15 +133,18 @@ export async function executarCaptura(d: Dependencias, a: AlvoCaptura, o: { pedi
       }
       custoTotal += preparo.custo
       const g = await comEscritorio(d.sql, a.escritorio_id, async (tx) => {
-        const [meu] = await tx`select 1 from conexao_cursor where ${onde(tx)} for update`
+        const [meu] = await tx`select ultima_consulta_em, cliente_id from conexao_cursor where ${onde(tx)} for update`
         if (!meu) throw new PossePerdida()
+        const buraco = semConsulta(cap, meu.ultima_consulta_em, d.agora())
+        if (buraco) await avisarBuraco(d, tx, def, conexao, a, meu.cliente_id, cliente, buraco)
         const g = await guardarItens(d, tx, a, k.cliente_id, pagina.itens)
-        await tx`update conexao_cursor set cursor = ${tx.json(pagina.cursor as never)}, pagina_em_voo = false, itens_total = itens_total + ${g.novos}, em_execucao_ate = ${mais(d.agora(), prazo(cap))} where ${onde(tx)}`
+        await tx`update conexao_cursor set cursor = ${tx.json(pagina.cursor as never)}, pagina_em_voo = false, bloqueios_seguidos = 0, primeira_consulta_em = coalesce(primeira_consulta_em, ${d.agora()}), ultima_consulta_em = ${d.agora()}, buracos = buracos || ${tx.json((buraco ? [buraco] : []) as never)}, itens_total = itens_total + ${g.novos}, em_execucao_ate = ${mais(d.agora(), prazo(cap))} where ${onde(tx)}`
         if (g.novos) await d.enfileirar(tx, FILAS_CONECTORES.processar, a, { singleton: chaveDe(a) })
         return g
       })
       cursor = pagina.cursor
       em_voo = false
+      await confirmarCredencial(d, { escritorio_id: a.escritorio_id, conector: def.id, capacidade: cap.nome, credencial: preparo.credencial! })
       r.paginas++
       r.novos += g.novos
       r.repetidos += g.repetidos
@@ -172,11 +175,11 @@ export async function executarCaptura(d: Dependencias, a: AlvoCaptura, o: { pedi
     }
     const erro = traduzirErro(e)
     d.registrar({ conector: def.id, capacidade: cap.nome, codigo: erro.codigo, externo: erro.codigo_externo, nome: e instanceof Error ? e.name : typeof e })
-    return falharCaptura(d, a, { def, cap, conexao, cliente, execucao_id, tentativas: Number(k.tentativas), erro, r, custoTotal, inicio, em_voo, convivencia: k.convivencia })
+    return falharCaptura(d, a, { def, cap, conexao, cliente, execucao_id, tentativas: Number(k.tentativas), erro, r, custoTotal, inicio, em_voo, convivencia: k.convivencia, bloqueios: Number(k.bloqueios_seguidos) })
   }
 }
 
-async function falharCaptura(d: Dependencias, a: AlvoCaptura, x: { def: DefinicaoConector; cap: Captura; conexao: Linha; cliente: Cliente | null; execucao_id: string; tentativas: number; erro: ErroConector; r: { paginas: number; novos: number; repetidos: number }; custoTotal: number; inicio: number; em_voo: boolean; convivencia: 'exclusiva' | 'compartilhada' | null }): Promise<ResultadoCaptura> {
+async function falharCaptura(d: Dependencias, a: AlvoCaptura, x: { def: DefinicaoConector; cap: Captura; conexao: Linha; cliente: Cliente | null; execucao_id: string; tentativas: number; erro: ErroConector; r: { paginas: number; novos: number; repetidos: number }; custoTotal: number; inicio: number; em_voo: boolean; convivencia: 'exclusiva' | 'compartilhada' | null; bloqueios: number }): Promise<ResultadoCaptura> {
   const { erro, def, conexao } = x
   const agora = d.agora()
   let situacao: ResultadoCaptura['situacao']
@@ -187,7 +190,13 @@ async function falharCaptura(d: Dependencias, a: AlvoCaptura, x: { def: Definica
   // fila, o trecho vira lacuna e a captura segue. Se não, há outro sistema: para e pergunta.
   const andou = erro.andou
   const seguir = Boolean(andou && (x.em_voo || !x.cap.fila_unica || x.convivencia === 'compartilhada'))
-  if (andou && !seguir) {
+  // O bloqueio que não diz onde a fila está pode ser só pressa nossa: espera uma vez. No segundo seguido,
+  // sem nenhuma consulta boa no meio, para e pergunta. Quem já disse que divide a fila é só avisado.
+  const bloqueou = erro.codigo === 'LIMITE_EXTERNO' && !/^(RITMO|HTTP)/.test(erro.codigo_externo ?? 'RITMO')
+  const bloqueios = x.bloqueios + (bloqueou ? 1 : 0)
+  const insiste = bloqueou && !andou && Boolean(x.cap.fila_unica) && bloqueios >= 2
+  const perguntar = (andou && !seguir) || (insiste && x.convivencia !== 'compartilhada')
+  if (perguntar) {
     situacao = 'pausada'
     cursor = 'pausado'
     tentativas = x.tentativas
@@ -208,8 +217,8 @@ async function falharCaptura(d: Dependencias, a: AlvoCaptura, x: { def: Definica
     // Fila morta de captura ainda sonda uma vez por dia: parar de vez faria a SEFAZ interromper o NSU.
     proxima_em = mais(agora, espera ?? 24 * 3600)
   }
-  const motivoNovo = andou && !seguir ? 'outro_sistema' : 'credencial'
-  const mensagem = motivoNovo === 'outro_sistema' ? FRASE_IMPEDIMENTO.divide : erro.message
+  const motivoNovo = perguntar ? 'outro_sistema' : 'credencial'
+  const mensagem = motivoNovo === 'outro_sistema' ? (andou ? FRASE_IMPEDIMENTO.divide : FRASE_IMPEDIMENTO.bloqueio) : erro.message
   // O órgão respondeu: nada ficou no ar. Queda e resposta ilegível podem ter levado uma página.
   const no_ar = erro.codigo === 'INDISPONIVEL' || erro.codigo === 'ESQUEMA_EXTERNO'
   const espera_ate = erro.codigo === 'LIMITE_EXTERNO' ? (erro.tentar_de_novo_em ?? mais(agora, 3600)) : null
@@ -219,7 +228,7 @@ async function falharCaptura(d: Dependencias, a: AlvoCaptura, x: { def: Definica
       const manter = antes.situacao === 'pausado'
       await tx`
         update conexao_cursor set execucao_id = null, em_execucao_ate = null, tentativas = ${tentativas}, situacao = ${manter ? 'pausado' : cursor}, motivo = ${manter ? antes.motivo : cursor === 'pausado' ? motivoNovo : null},
-          proxima_em = coalesce(${proxima_em}, proxima_em), nao_antes_de = ${espera_ate}, ultima_falha_codigo = ${erro.codigo}, ultima_falha_texto = ${mensagem}, pagina_em_voo = pagina_em_voo and ${no_ar},
+          proxima_em = coalesce(${proxima_em}, proxima_em), nao_antes_de = ${espera_ate}, bloqueado_ate = ${bloqueou ? espera_ate : tx`bloqueado_ate`}, bloqueios_seguidos = ${bloqueios}, ultima_falha_codigo = ${erro.codigo}, ultima_falha_texto = ${mensagem}, pagina_em_voo = pagina_em_voo and ${no_ar},
           cursor = coalesce(${seguir ? tx.json(andou!.cursor as never) : null}::jsonb, cursor), cursor_do_orgao = ${andou && !seguir ? tx.json(andou as never) : null}
         where conexao_id = ${a.conexao_id} and capacidade = ${a.capacidade} and alvo = ${a.alvo}`
       if (seguir) await abrirLacuna(d, tx, { ...a, cliente_id: antes.cliente_id, def, de: andou!.de, ate: andou!.ate, motivo: x.em_voo ? 'pagina_perdida' : 'outro_sistema' })
@@ -229,12 +238,46 @@ async function falharCaptura(d: Dependencias, a: AlvoCaptura, x: { def: Definica
         itens_novos = ${x.r.novos}, itens_repetidos = ${x.r.repetidos}, custo_centavos = ${x.custoTotal}, duracao_ms = ${Date.now() - x.inicio}, terminado_em = ${agora} where id = ${x.execucao_id}`
     if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'ESQUEMA_EXTERNO') await anotarFalha(d, tx, def, conexao, erro)
     if (antes && antes.situacao !== 'morta' && cursor === 'morta') await avisarFilaMorta(d, tx, def, conexao, { chave: `${a.conexao_id}:${a.capacidade}:${a.alvo}:${agora.toISOString().slice(0, 10)}`, oque: `a captura${x.cliente ? ` de ${x.cliente.nome}` : ''}`, erro: erro.message, cliente_id: x.cliente?.id ?? null })
+    if (antes && insiste && !perguntar) await avisar(tx, { chave: `captura-bloqueada:${a.conexao_id}:${a.alvo}:${agora.toISOString().slice(0, 10)}`, prioridade: 'normal', categoria: 'conectores', cliente_id: x.cliente?.id ?? null, setor_id: null, titulo: `${def.nome}: o órgão está bloqueando as consultas${x.cliente ? ` de ${x.cliente.nome}` : ''}`, corpo: `${FRASE_IMPEDIMENTO.bloqueio} A Heild segue tentando a cada hora.` })
     if (antes && antes.situacao !== 'pausado' && cursor === 'pausado') {
       await d.eventos.gravar(tx, ctxSistema(a.escritorio_id, 'Conectores'), { nome: 'conector.pausar', ferramenta: 'conector.pausar', nivel: 'executar', resultado: 'ok', texto: `${def.nome} parou${x.cliente ? ` para ${x.cliente.nome}` : ''}: ${mensagem}`, cliente_id: x.cliente?.id ?? null, resultado_ref: conexao.id, argumentos_resumo: { conector: def.id, capacidade: a.capacidade, codigo: erro.codigo, codigo_externo: erro.codigo_externo } })
       await avisar(tx, { chave: `captura-parada:${a.conexao_id}:${a.alvo}:${agora.toISOString().slice(0, 10)}`, prioridade: 'alta', categoria: 'conectores', cliente_id: x.cliente?.id ?? null, setor_id: null, titulo: `Captura parada${x.cliente ? `: ${x.cliente.nome}` : `: ${def.nome}`}`, corpo: motivoNovo === 'outro_sistema' ? `${mensagem} Diga em Notas, Captura, como quer seguir. Nada foi pulado.` : `${mensagem} Volta sozinha quando chegar uma credencial válida.` })
     }
   })
   return { ...x.r, situacao, proxima_em, codigo: erro.codigo, mensagem }
+}
+
+export interface SemConsulta {
+  de: string
+  ate: string
+}
+
+/**
+ * O que o órgão recebeu e já apagou sem que alguém consultasse: entre a última consulta e o começo da
+ * guarda dele. Vale para a captura que voltou e, agora mesmo, para a que segue parada.
+ */
+export function semConsulta(cap: Pick<Captura, 'guarda_dias'>, ultima: unknown, agora: Date): SemConsulta | null {
+  if (!cap.guarda_dias || !ultima) return null
+  const de = new Date(ultima as string)
+  const ate = new Date(agora.getTime() - cap.guarda_dias * 86_400_000)
+  return de < ate ? { de: de.toISOString(), ate: ate.toISOString() } : null
+}
+
+/** Os meses que um trecho sem consulta toca, no fuso de Brasília. */
+export function mesesDe(b: SemConsulta): string[] {
+  const [fim, meses] = [mesDe(new Date(b.ate)), [mesDe(new Date(b.de))]]
+  while (meses.at(-1)! < fim) {
+    const [ano, mes] = meses.at(-1)!.split('-').map(Number) as [number, number]
+    meses.push(mes === 12 ? `${ano + 1}-01` : `${ano}-${String(mes + 1).padStart(2, '0')}`)
+  }
+  return meses
+}
+
+async function avisarBuraco(d: Dependencias, tx: Tx, def: DefinicaoConector, conexao: Linha, a: AlvoCaptura, cliente_id: string | null, cliente: Cliente | null, b: SemConsulta) {
+  const meses = mesesDe(b).map((m) => m.split('-').reverse().join('/'))
+  const texto = `${def.nome}: ficou sem consultar por mais tempo do que o órgão guarda. Podem faltar documentos de ${meses.join(', ')}`
+  await d.eventos.gravar(tx, ctxSistema(a.escritorio_id, 'Conectores'), { nome: 'conector.sem_consulta', ferramenta: 'conector.sem_consulta', nivel: 'executar', resultado: 'ok', texto, cliente_id, resultado_ref: conexao.id, argumentos_resumo: { conector: def.id, capacidade: a.capacidade, de: b.de, ate: b.ate } })
+  await avisar(tx, { chave: `sem-consulta:${a.conexao_id}:${a.capacidade}:${a.alvo}:${b.de}`, prioridade: 'alta', categoria: 'conectores', cliente_id, setor_id: null, titulo: `Podem faltar notas${cliente ? `: ${cliente.nome}` : ''}`, corpo: `${texto}. Peça os XML desses meses ao cliente e confira.` })
 }
 
 const PARADA = {
@@ -318,7 +361,7 @@ export async function receberWebhook(d: Dependencias, conector: string, chave: s
   const def = d.conectores.get(conector)
   if (!def?.webhook || !/^[A-Za-z0-9_-]{16,80}$/.test(chave)) return { status: 404, novos: 0 }
   const [onde] = await d.sql.begin(async (tx) => {
-    await tx`select set_config('role', 'api_executor', true)`
+    await tx`select set_config('role', ${papelDe(d.sql)}, true)`
     return tx`select escritorio_id, conexao_id from heild_interno.conexao_do_webhook(${conector}, ${chave})`
   })
   if (!onde) return { status: 404, novos: 0 }
@@ -338,7 +381,7 @@ export async function receberWebhook(d: Dependencias, conector: string, chave: s
       hmac: async (o) => {
         const credencial = await comEscritorio(d.sql, escritorio_id, (tx) => escolherCredencial(d, tx, def, { ...cap, credencial: cap.credencial ?? def.credenciais_aceitas }, conexao, null))
         if (!credencial) return false
-        const r = await d.cofre.usar({ escritorio_id, credencial_id: credencial.id, conector: def.id, capacidade: w.capacidade, cliente_id: null, uso: { tipo: 'verificar_hmac', ...o } })
+        const r = await d.cofre.usar({ escritorio_id, credencial_id: credencial.id, conexao_id, conector: def.id, capacidade: w.capacidade, cliente_id: null, uso: { tipo: 'verificar_hmac', ...o } })
         return (r as { confere: boolean }).confere
       },
     })

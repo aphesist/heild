@@ -54,6 +54,8 @@ export function recusaDaSefaz(cStat: string, xMotivo: string | null, x: { agora(
   if (cStat === '656') return new ErroConector('LIMITE_EXTERNO', 'A SEFAZ bloqueou as consultas deste CNPJ por uma hora (consumo indevido).', { codigo_externo: cStat, tentar_de_novo_em: daquiAUmaHora(x) })
   if (CERTIFICADO.has(cStat)) return new ErroConector('CREDENCIAL', `A SEFAZ recusou o certificado: ${motivo}`, { codigo_externo: cStat })
   if (PARADO.has(cStat)) return new ErroConector('INDISPONIVEL', `A SEFAZ está fora do ar: ${motivo}`, { codigo_externo: cStat })
+  // Evento fora do prazo: é resposta, e não há o que repetir. O prazo do estado pode ser menor que o nacional.
+  if (cStat === '596') return new ErroConector('PRAZO_ENCERRADO', 'O prazo para este evento já terminou na SEFAZ. Procure a SEFAZ do estado para saber o que ainda cabe.', { codigo_externo: cStat })
   return new ErroConector('RECUSADO', `A SEFAZ recusou: ${motivo}`, { codigo_externo: cStat })
 }
 
@@ -63,6 +65,8 @@ const eNsu = (v: unknown): v is string => typeof v === 'string' && /^\d{1,15}$/.
 
 /** O órgão aceita 20 consultas por hora de cada CNPJ (NT 2014.002). A folga é para a captura do dia. */
 export const LACUNAS_POR_HORA = 18
+/** A distribuição devolve o que foi recebido nos últimos 90 dias (NT 2014.002). */
+export const GUARDA_DIAS = 90
 
 function codigoDaUf(x: ContextoConector): string {
   const codigo = x.cliente?.uf ? CODIGO_DA_UF[x.cliente.uf.trim().toUpperCase()] : undefined

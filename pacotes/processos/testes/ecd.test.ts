@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { verificarCadeia, bytesToHex } from '@heild/dominio'
-import { comEscritorio, type Envelope } from '../src/index.ts'
+import { comEscritorio, hashDe, type Envelope } from '../src/index.ts'
 import { contar, documentoEcd, esperar, integrante, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 
 /**
@@ -114,22 +114,27 @@ describe('CTB-ECD-TRANSMITIR', () => {
   })
 
   it('não transmite se o cartão no banco não foi decidido por pessoa ou se os argumentos mudaram', async () => {
-    for (const fraude of ['integrante_decidiu', 'argumento_trocado'] as const) {
+    // As duas últimas mexem na linha do cartão: numa, sem refazer o hash; na outra, tudo coerente entre si, e
+    // quem barra é a conferência dos argumentos repetida na hora de sair.
+    for (const fraude of ['integrante_decidiu', 'argumento_trocado', 'decidiu_quem_nao_podia', 'cartao_trocado', 'cartao_e_hash_trocados'] as const) {
       const s = await semear(admin)
       const enviosAntes = h.sped.envios
       const { execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
       const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
       const [c] = await admin`select * from cartao_aprovacao where id = ${ex.cartao_id}`
       // Simula um defeito que pulasse o aprovacao.decidir e escrevesse direto no banco.
-      const decidido_por = fraude === 'integrante_decidiu' ? 'i-contabil' : 'u-ana'
+      const decidido_por = fraude === 'integrante_decidiu' ? 'i-contabil' : fraude === 'decidiu_quem_nao_podia' ? 'u-gestora' : 'u-ana'
       await admin`update cartao_aprovacao set status = 'aprovado', decidido_por = ${decidido_por}, decidido_em = now() where id = ${c!.id}`
-      const argumentos = fraude === 'argumento_trocado' ? { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) } : c!.argumentos
+      const trocados = { ...c!.argumentos, hash_arquivo: 'f'.repeat(64) }
+      const argumentos = fraude === 'argumento_trocado' || fraude === 'cartao_e_hash_trocados' ? trocados : c!.argumentos
+      if (fraude === 'cartao_trocado') await admin`update cartao_aprovacao set argumentos = ${admin.json(trocados)} where id = ${c!.id}`
+      if (fraude === 'cartao_e_hash_trocados') await admin`update cartao_aprovacao set argumentos = ${admin.json(trocados)}, argumentos_hash = ${hashDe(trocados)} where id = ${c!.id}`
       await admin`update passo_execucao set estado = 'concluido', fim = now(), saida = ${admin.json({ cartao_id: c!.id, decisao: 'aprovado', argumentos, decidido_por } as never)}
                   where execucao_id = ${execucao_id} and ordem = 5 and estado = 'aguardando'`
       await admin`update execucao set estado = 'executando', passo_atual = 6, tentativa_passo = 0, cartao_id = null where id = ${execucao_id}`
       await h.boss.send('procedimento.passo', { escritorio_id: s.esc, execucao_id, ordem: 6, tentativa: 0 })
       const fim = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'falhou')
-      expect(fim.erro.codigo).toBe('SEM_APROVACAO')
+      expect(fim.erro.codigo, fraude).toBe(fraude === 'cartao_e_hash_trocados' ? 'ARQUIVO_DIFERENTE_DO_CONFERIDO' : 'SEM_APROVACAO')
       expect(h.sped.envios).toBe(enviosAntes)
       expect(await contar(admin, 'efeito_externo', { execucao_id })).toBe(0)
     }

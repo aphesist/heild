@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ContextoExec } from '@heild/processos'
-import { comA1, doBanco, eventosDe, montar, notas, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
+import { comA1, doBanco, eventosDe, montar, notas, rodar, semearNotas, TODOS, type Ambiente, type Semente } from './ambiente.ts'
 import { chaveNFe, chaveNFSe, eventoNFSe, FORNECEDOR, nfse, procCTe, procEventoCTe, procEventoNFe, procNFe, resEvento, resNFe } from './documentos.ts'
 import { errosDoEsquema } from './esquema.ts'
 import { simulador, type Simulador } from './simulador.ts'
@@ -106,7 +106,7 @@ describe('NF-e por NSU', () => {
     const mes = (dias: number) => antes(dias).toISOString().slice(0, 7)
     const k = await cursor('nfe.distribuir')
     // Cliente antigo, em dia até 200 dias atrás; o outro sistema levou o resto e a busca achou o órgão já vazio.
-    await a.sql`update conexao_cursor set criado_em = ${antes(900)}, ultimo_sucesso_em = ${agora} where escritorio_id = ${s.esc}`
+    await a.sql`update conexao_cursor set primeira_consulta_em = ${antes(900)}, ultimo_sucesso_em = ${agora} where escritorio_id = ${s.esc}`
     await a.sql`insert into conexao_lacuna (escritorio_id, conexao_id, capacidade, alvo, cliente_id, de, ate, proximo, motivo, situacao, terminada_em, em_dia_ate) values (${s.esc}, ${k.conexao_id as string}, 'nfe.distribuir', ${k.alvo as string}, ${s.cliente}, 10, 90, 40, 'outro_sistema', 'expirada', ${agora}, ${antes(200)})`
     const perdidos = async (dias: number) => ((await a.registro.chamar(s.admin, 'notas.verificar_completude', { cliente_id: s.cliente, competencia: mes(dias) })) as { dados: { alertas: string[] } }).dados.alertas.filter((x) => x.includes('90 dias'))
     expect(await perdidos(300)).toEqual([])
@@ -115,8 +115,80 @@ describe('NF-e por NSU', () => {
     const saude = (await a.registro.chamar(s.admin, 'captura.saude', { cliente_id: s.cliente })) as { dados: { capturas: { capacidade: string; faltam: number; perdidos_antes_de: Date | null }[] } }
     expect(saude.dados.capturas.find((x) => x.capacidade === 'nfe.distribuir')).toMatchObject({ situacao: 'ok', faltam: 0, perdidos_antes_de: antes(90) })
     // Quem começou há pouco também não tem os meses de antes.
-    await a.sql`update conexao_cursor set criado_em = ${agora} where escritorio_id = ${s.esc}`
+    await a.sql`update conexao_cursor set primeira_consulta_em = ${agora} where escritorio_id = ${s.esc}`
     expect(await perdidos(300)).toHaveLength(2)
+  })
+
+  it('captura parada por mais de 90 dias: o mês que o órgão apagou aparece enquanto está parada e depois que volta', async () => {
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(1)))
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    const [inicio, DIA] = [a.relogio.agora().getTime(), 86_400]
+    const mes = (dias: number) => new Date(inicio + dias * DIA * 1000).toISOString().slice(0, 7)
+    const chamar = async (nome: string, e: object) => ((await a.registro.chamar(s.admin, nome, { cliente_id: s.cliente, ...e })) as { dados: any }).dados
+    const perdidas = async (dias: number) => (await chamar('notas.verificar_completude', { competencia: mes(dias) })).alertas.filter((x: string) => /^NF-e.*90 dias.*entre/.test(x))
+    const avisos = async (prefixo: string) => (await a.sql`select prioridade from notificacao where escritorio_id = ${s.esc} and id like ${`${prefixo}%nfe.distribuir%`} order by criado_em`).map((l) => l.prioridade)
+    await a.sql`update conexao_cursor set situacao = 'pausado', motivo = 'outro_sistema' where escritorio_id = ${s.esc} and capacidade = 'nfe.distribuir'`
+    // Avisa antes de começar a perder: com 30 dias de sobra e, de novo, com 10.
+    a.relogio.passar(65 * DIA)
+    await a.c.ronda()
+    expect(await avisos('sem-consulta-perto:')).toEqual(['alta'])
+    expect(await perdidas(20)).toEqual([])
+    a.relogio.passar(20 * DIA)
+    await a.c.ronda()
+    await a.c.ronda()
+    expect(await avisos('sem-consulta-perto:')).toEqual(['alta', 'urgente'])
+    a.relogio.passar(65 * DIA)
+    // 150 dias parada: do dia 0 ao 60 já não há o que buscar.
+    expect(await perdidas(30)).toHaveLength(1)
+    expect(await perdidas(100)).toEqual([])
+    await a.sql`update conexao_cursor set situacao = 'ativo', motivo = null, proxima_em = now() where escritorio_id = ${s.esc} and capacidade = 'nfe.distribuir'`
+    await rodar(a, s.esc)
+    expect(await avisos('sem-consulta:')).toEqual(['alta'])
+    expect((await cursor('nfe.distribuir')).buracos).toHaveLength(1)
+    a.relogio.passar(HORA)
+    await rodar(a, s.esc)
+    expect((await cursor('nfe.distribuir')).buracos).toHaveLength(1)
+    expect(await perdidas(30)).toHaveLength(1)
+    expect(await perdidas(100)).toEqual([])
+    const nfe = (await chamar('captura.saude', {})).capturas.find((x: { capacidade: string }) => x.capacidade === 'nfe.distribuir')
+    expect(nfe.sem_consulta).toEqual([{ de: new Date((await a.sql`select (buracos->0->>'de')::timestamptz as d from conexao_cursor where escritorio_id = ${s.esc} and capacidade = 'nfe.distribuir'`)[0]!.d).toISOString(), ate: expect.any(String) }])
+  })
+
+  it('656 que não anda, duas vezes seguidas: para e pergunta, com a resposta que a SEFAZ dá de verdade', async () => {
+    m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe(compra(1)))
+    await comA1(a, s)
+    await rodar(a, s.esc)
+    const nfeDe = async () => (await rodar(a, s.esc)).find((x) => x.capacidade === 'nfe.distribuir')
+    for (const situacao of ['esperando', 'pausada']) {
+      a.relogio.passar(HORA)
+      m.fila('nfe', s.cnpj).bloqueada_ate = a.relogio.agora().getTime() + 60_000
+      expect(await nfeDe()).toMatchObject({ situacao })
+    }
+    expect(await cursor('nfe.distribuir')).toMatchObject({ situacao: 'pausado', motivo: 'outro_sistema', cursor_do_orgao: null })
+    expect(await a.registro.chamar(s.admin, 'notas.configurar_captura', { cliente_id: s.cliente, documento: 'nfe', ativa: true })).toMatchObject({ codigo: 'OUTRO_SISTEMA' })
+  })
+
+  it('certificado recusado dentro de um HTTP 200 não confirma a troca: o anterior continua guardado e volta', async () => {
+    const { credencial: velho } = await comA1(a, s)
+    await rodar(a, s.esc)
+    const confirmada = async (id: string) => Boolean((await a.sql`select confirmada_em from credencial where id = ${id}`)[0]!.confirmada_em)
+    expect(await confirmada(velho.id)).toBe(true)
+    const { credencial: novo } = await comA1(a, s)
+    const ns = 'http://www.portalfiscal.inf.br/nfe'
+    m.estado.antes = (p) => (p.caminho.includes('DistribuicaoDFe') || p.caminho.includes('DistDFe') ? { corpo: `<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeDistDFeInteresseResponse xmlns="${ns}/wsdl/NFeDistribuicaoDFe"><nfeDistDFeInteresseResult><retDistDFeInt xmlns="${ns}" versao="1.01"><tpAmb>1</tpAmb><verAplic>1</verAplic><cStat>281</cStat><xMotivo>Rejeicao: Certificado Transmissor revogado</xMotivo><dhResp>${ha(0)}</dhResp><ultNSU>000000000000000</ultNSU><maxNSU>000000000000000</maxNSU></retDistDFeInt></nfeDistDFeInteresseResult></nfeDistDFeInteresseResponse></soap:Body></soap:Envelope>` } : p.caminho.includes('contribuintes') || /dfe/i.test(p.caminho) ? { status: 503 } : null)
+    a.relogio.passar(HORA)
+    const nfe = (await rodar(a, s.esc)).find((x) => x.capacidade === 'nfe.distribuir')
+    expect(nfe).toMatchObject({ situacao: 'pausada', codigo: 'CREDENCIAL' })
+    expect((await a.sql`select situacao, status_http from credencial_uso where credencial_id = ${novo.id} and capacidade = 'nfe.distribuir'`)[0]).toMatchObject({ situacao: 'ok', status_http: 200 })
+    expect(await confirmada(novo.id)).toBe(false)
+    await a.cofre.faxina()
+    expect((await a.sql`select cofre_ref from credencial where id = ${velho.id}`)[0]!.cofre_ref).toBeTruthy()
+    await a.c.credenciais.vincular(s.admin, { credencial_id: velho.id, servicos_autorizados: TODOS, termo_versao: 'v1', outro_sistema: 'nao' })
+    await a.c.ligarPelaCredencial(s.esc, velho.id)
+    m.estado.antes = () => null
+    a.relogio.passar(HORA)
+    expect((await rodar(a, s.esc)).find((x) => x.capacidade === 'nfe.distribuir')).toMatchObject({ situacao: 'ok' })
   })
 
   it('sem a resposta sobre outro sistema, só a NFS-e liga: NF-e e CT-e esperam com a explicação', async () => {

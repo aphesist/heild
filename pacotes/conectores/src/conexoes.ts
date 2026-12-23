@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { exigirPessoa, type PoliticaConector } from '@heild/cofre'
 import { ErroHeild, ErroRegra, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { comEscritorio, contexto, ensaiado, exigirEnsaiado, mesDe, traduzirErro, type Dependencias, type Linha } from './base.ts'
+import { comEscritorio, confirmarCredencial, contexto, ensaiado, exigirEnsaiado, mesDe, traduzirErro, type Dependencias, type Linha } from './base.ts'
 import { ErroConector, type Captura, type DefinicaoConector, type FilaAndou } from './contrato.ts'
 import { politicaDe, TESTAR } from './definir.ts'
 import { FRASE_IMPEDIMENTO, impedimentoDe, pedirResposta, type Impedimento } from './inicio.ts'
@@ -180,8 +180,8 @@ export async function testar(d: Dependencias, ctx: ContextoExec, e: { conector: 
   recusarGlobal(def)
   const { conexao, credencial } = await comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
     const l = await acharConexao(d, tx, def, ctx.escritorio_id, e.conexao_id, true)
-    const [c] = l.credencial_id ? await tx`select id, titular_nome, titular_documento from credencial where id = ${l.credencial_id}` : []
-    return { conexao: l, credencial: c ? { id: c.id as string, nome: c.titular_nome as string | null, documento: c.titular_documento as string | null } : null }
+    const [c] = l.credencial_id ? await tx`select id, titular_nome, titular_documento, confirmada_em from credencial where id = ${l.credencial_id}` : []
+    return { conexao: l, credencial: c ? { id: c.id as string, nome: c.titular_nome as string | null, documento: c.titular_documento as string | null, confirmada: Boolean(c.confirmada_em) } : null }
   })
   if (!def.testar) return { ok: true, detalhe: 'Este conector não tem teste próprio: a primeira execução confirma.', situacao: conexao.situacao as string }
   const cap = { ...Object.values(def.capacidades)[0]!, nome: TESTAR, servico: def.testar.servico, custo: undefined }
@@ -190,6 +190,7 @@ export async function testar(d: Dependencias, ctx: ContextoExec, e: { conector: 
   try {
     exigirEnsaiado(d, def)
     detalhe = (await def.testar.executar(contexto(d, { def, cap, conexao, execucao_id: 'teste', cliente: null, credencial, tempo_ms: 30_000 }))).detalhe
+    await confirmarCredencial(d, { escritorio_id: ctx.escritorio_id, conector: def.id, capacidade: TESTAR, credencial })
   } catch (x) {
     falha = traduzirErro(x)
     detalhe = falha.message
@@ -229,17 +230,29 @@ async function criarCursor(d: Dependencias, tx: Tx, conexao: Linha, cap: Captura
     on conflict (escritorio_id, conexao_id, capacidade, alvo) do nothing`
 }
 
+/** Qual resposta do termo já foi levada em conta: de que credencial e qual era. */
+const refDaResposta = (c: { id: string; outro_sistema: string | null }) => `${c.id}:${c.outro_sistema ?? ''}`
+
 /** Cria o cursor ou solta o que esperava credencial ou resposta, se nada mais impede. Devolve 1 se ficou ligado. */
-async function ligarCursor(d: Dependencias, tx: Tx, def: DefinicaoConector, conexao: Linha, cap: Captura, cliente_id: string | null, outro_sistema: string | null): Promise<number> {
+async function ligarCursor(d: Dependencias, tx: Tx, def: DefinicaoConector, conexao: Linha, cap: Captura, c: { id: string; outro_sistema: string | null }, cliente_id: string | null): Promise<number> {
+  const { outro_sistema } = c
+  const resposta_ref = refDaResposta(c)
   const alvo = cliente_id ?? ''
-  const [antes] = await tx`select convivencia from conexao_cursor where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} for update`
+  let [antes] = await tx`select convivencia, resposta_ref from conexao_cursor where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} for update`
+  // Certificado novo com "sim, há outro sistema": a exclusividade de antes não vale mais, e a pergunta volta.
+  // A mesma resposta de antes (evento repetido, termo restringido) não desfaz o que a pessoa já decidiu aqui.
+  if (cap.fila_unica && outro_sistema === 'sim' && antes?.convivencia === 'exclusiva' && antes.resposta_ref !== resposta_ref) {
+    await tx`update conexao_cursor set convivencia = null, situacao = 'pausado', motivo = case when motivo = 'escritorio' then motivo else 'outro_sistema' end where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo}`
+    antes = { ...antes, convivencia: null }
+  }
   const impedimento = await impedimentoDe(d, tx, def, cap, { cliente_id, convivencia: (antes?.convivencia as string | null | undefined) ?? null, outro_sistema })
   await criarCursor(d, tx, conexao, cap, cliente_id, impedimento)
   // `outro_sistema` com convivência já respondida é a captura que parou no 656: só a pessoa solta.
   await tx`
     update conexao_cursor set situacao = ${impedimento ? 'pausado' : 'ativo'}, motivo = ${impedimento}, tentativas = 0, proxima_em = greatest(least(proxima_em, ${d.agora()}), nao_antes_de)
-    where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo}
+    where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} and motivo is distinct from 'escritorio'
       and (motivo = 'credencial' or (motivo = 'outro_sistema' and convivencia is null) or (situacao = 'morta' and ultima_falha_codigo = 'CREDENCIAL'))`
+  await tx`update conexao_cursor set resposta_ref = ${resposta_ref} where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo}`
   if (impedimento === 'outro_sistema') await pedirResposta(tx, def, conexao, cap, cliente_id)
   else if (!impedimento && cap.fila_unica) await tx`update conexao_cursor set convivencia = 'exclusiva' where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} and convivencia is null`
   return impedimento ? 0 : 1
@@ -264,7 +277,7 @@ export async function ligarPelaCredencial(d: Dependencias, escritorio_id: string
         if (!caps.length || !nasceSozinha(def)) continue
         const conexao = await garantirConexao(tx, def, escritorio_id)
         for (const k of caps) {
-          n += await ligarCursor(d, tx, def, conexao, k, c.cliente_id, c.outro_sistema)
+          n += await ligarCursor(d, tx, def, conexao, k, c as never, c.cliente_id)
         }
         continue
       }
@@ -273,7 +286,7 @@ export async function ligarPelaCredencial(d: Dependencias, escritorio_id: string
         if (!caps.length) continue
         const conexao = await garantirConexao(tx, def, escritorio_id)
         for (const k of caps) {
-          n += await ligarCursor(d, tx, def, conexao, k, null, c.outro_sistema)
+          n += await ligarCursor(d, tx, def, conexao, k, c as never, null)
         }
         continue
       }
@@ -326,14 +339,16 @@ export async function definirCaptura(d: Dependencias, tx: Tx, e: { escritorio_id
   const [k] = await tx`select * from conexao_cursor where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} for update`
   const resposta = e.outro_sistema === 'nao' ? 'exclusiva' : e.outro_sistema === 'convive' ? 'compartilhada' : null
   const parou = (k?.cursor_do_orgao as FilaAndou | null | undefined) ?? null
-  const impedimento = parou ? 'outro_sistema' : await impedimentoDe(d, tx, def, cap, { cliente_id: e.cliente_id, convivencia: (k?.convivencia as string | null | undefined) ?? null })
+  // Parada por bloqueio ou por fila que andou: a resposta antiga não serve, a pessoa responde de novo.
+  const esperaResposta = k?.situacao === 'pausado' && k.motivo === 'outro_sistema'
+  const impedimento = parou || esperaResposta ? 'outro_sistema' : await impedimentoDe(d, tx, def, cap, { cliente_id: e.cliente_id, convivencia: (k?.convivencia as string | null | undefined) ?? null })
   if (cap.fila_unica && !resposta && impedimento)
-    throw new ErroRegra('OUTRO_SISTEMA', `${parou ? FRASE_IMPEDIMENTO.divide : FRASE_IMPEDIMENTO.outro_sistema} Para ligar, informe outro_sistema: "nao" se só a Heild vai buscar (desligue o outro antes), ou "convive" para seguir com os dois; o que o outro levar é buscado um a um, até 18 por hora.`, 'outro_sistema')
+    throw new ErroRegra('OUTRO_SISTEMA', `${parou ? FRASE_IMPEDIMENTO.divide : k?.bloqueios_seguidos ? FRASE_IMPEDIMENTO.bloqueio : FRASE_IMPEDIMENTO.outro_sistema} Para ligar, informe outro_sistema: "nao" se só a Heild vai buscar (desligue o outro antes), ou "convive" para seguir com os dois; o que o outro levar é buscado um a um, até 18 por hora.`, 'outro_sistema')
   await criarCursor(d, tx, conexao, cap, e.cliente_id)
   const convivencia = cap.fila_unica ? (resposta ?? (k?.convivencia as string | null | undefined) ?? 'exclusiva') : null
   if (parou) await abrirLacuna(d, tx, { escritorio_id: e.escritorio_id, conexao_id: conexao.id, capacidade: cap.nome, alvo, cliente_id: e.cliente_id, def, de: parou.de, ate: parou.ate, motivo: 'outro_sistema' })
   const [n] = await tx`
-    update conexao_cursor set situacao = case when situacao = 'pausado' then 'ativo' else situacao end, motivo = null, tentativas = 0, convivencia = ${convivencia}, proxima_em = greatest(least(proxima_em, ${d.agora()}), nao_antes_de),
+    update conexao_cursor set situacao = case when situacao = 'pausado' then 'ativo' else situacao end, motivo = null, tentativas = 0, convivencia = ${convivencia}, bloqueios_seguidos = 0, proxima_em = greatest(least(proxima_em, ${d.agora()}), nao_antes_de),
       cursor = coalesce(${parou ? tx.json(parou.cursor as never) : null}::jsonb, cursor), cursor_do_orgao = null, ultima_falha_codigo = case when ${Boolean(parou)} then null else ultima_falha_codigo end, ultima_falha_texto = case when ${Boolean(parou)} then null else ultima_falha_texto end
     where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and alvo = ${alvo} returning convivencia`
   return !k || k.situacao === 'pausado' || k.convivencia !== n!.convivencia

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { definirProcedimento, definirValidador, ErroRegra, type Procedimento } from '@heild/processos'
-import { Chave, Justificativa, PRAZO_CONCLUSIVA_DIAS, RegistroManifestacao } from './conectores/nfe.ts'
+import { Chave, Justificativa, RegistroManifestacao } from './conectores/nfe.ts'
+import { conclusivaAte, EM_DUVIDA, PRAZO_CONCLUSIVA_DIAS } from './prazo.ts'
 
 const Evento = z.enum(['confirmada', 'desconhecida', 'nao_realizada'])
 const NOME = { confirmada: 'Confirmar a operação', desconhecida: 'Declarar desconhecimento da operação', nao_realizada: 'Declarar operação não realizada' } as const
@@ -40,18 +41,20 @@ export const manifestar = definirProcedimento({
       tipo: 'deterministico',
       nome: 'carregar',
       executar: async (s, { tx }) => {
-        const [n] = await tx`select n.id, n.cliente_id, n.chave, n.modelo, n.papel, n.situacao, n.manifestacao, n.emitida_em, n.numero, n.serie, n.emitente_nome, n.emitente_documento, n.valor_centavos, c.nome as cliente from nota n join cliente c on c.escritorio_id = n.escritorio_id and c.id = n.cliente_id where n.id = ${s.entrada.nota_id}`
+        const [n] = await tx`select n.id, n.cliente_id, n.chave, n.modelo, n.papel, n.situacao, n.manifestacao, n.emitida_em, n.conclusiva_ate, ${EM_DUVIDA(tx)} as aguardando, n.numero, n.serie, n.emitente_nome, n.emitente_documento, n.valor_centavos, c.nome as cliente from nota n join cliente c on c.escritorio_id = n.escritorio_id and c.id = n.cliente_id where n.id = ${s.entrada.nota_id}`
         if (!n) throw new ErroRegra('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
         // Quem pode mexer num cliente não alcança a nota de outro trocando o id.
         if (n.cliente_id !== s.entrada.cliente_id) throw new ErroRegra('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
         if (n.modelo !== 'nfe' || n.papel !== 'destinatario') throw new ErroRegra('NAO_MANIFESTAVEL', 'Só o destinatário manifesta, e só em NF-e.', 'nota_id')
         if (n.situacao !== 'autorizada') throw new ErroRegra('NAO_MANIFESTAVEL', `A nota está ${n.situacao}.`, 'nota_id')
         if (n.manifestacao !== 'nenhuma' && n.manifestacao !== 'ciencia') throw new ErroRegra('JA_MANIFESTADA', 'Esta nota já tem uma manifestação conclusiva.', 'nota_id')
-        if (Date.now() - new Date(n.emitida_em as string).getTime() > PRAZO_CONCLUSIVA_DIAS * 86_400_000) throw new ErroRegra('PRAZO_VENCIDO', `O prazo de ${PRAZO_CONCLUSIVA_DIAS} dias para manifestar passou.`, 'nota_id')
+        if (n.aguardando) throw new ErroRegra('MANIFESTACAO_EM_DUVIDA', 'Já saiu uma manifestação desta nota e o órgão ainda não confirmou. Ela se resolve quando o evento voltar pela distribuição; se demorar, confira no portal e responda em Configurações, Conectores.', 'nota_id')
+        const limite = n.conclusiva_ate ? new Date(n.conclusiva_ate as string) : conclusivaAte(new Date(n.emitida_em as string))
+        if (Date.now() > limite.getTime()) throw new ErroRegra('PRAZO_VENCIDO', `O prazo de ${PRAZO_CONCLUSIVA_DIAS} dias da autorização passou, e o silêncio vale como confirmação da operação. Procure a SEFAZ do estado.`, 'nota_id')
         if (s.entrada.evento === 'nao_realizada' && !s.entrada.justificativa) throw new ErroRegra('JUSTIFICATIVA_OBRIGATORIA', 'Operação não realizada pede uma justificativa.', 'justificativa')
         const [c] = await tx`select 1 from credencial where cliente_id = ${n.cliente_id} and tipo = 'a1_cliente' and situacao = 'ativa' and 'manifestacao_conclusiva' = any(servicos_autorizados)`
         if (!c) throw new ErroRegra('CREDENCIAL', 'O termo do certificado deste cliente não autoriza a manifestação conclusiva.')
-        return { nota_id: n.id, cliente_id: n.cliente_id, cliente: n.cliente, chave: n.chave, numero: n.numero, serie: n.serie, emitente: n.emitente_nome ?? n.emitente_documento, emitente_documento: n.emitente_documento, valor_centavos: Number(n.valor_centavos), emitida_em: new Date(n.emitida_em as string).toISOString().slice(0, 10) }
+        return { nota_id: n.id, cliente_id: n.cliente_id, cliente: n.cliente, chave: n.chave, numero: n.numero, serie: n.serie, emitente: n.emitente_nome ?? n.emitente_documento, emitente_documento: n.emitente_documento, valor_centavos: Number(n.valor_centavos), emitida_em: new Date(n.emitida_em as string).toISOString().slice(0, 10), prazo_ate: limite.toISOString().slice(0, 10) }
       },
     },
     {
@@ -68,7 +71,7 @@ export const manifestar = definirProcedimento({
       },
       cartoes: (s) => {
         const n = s.saidas.carregar
-        return [{ tipo: 'tabela', titulo: 'A nota', colunas: ['Item', 'Valor'], linhas: [['Emitente', `${n.emitente} (${n.emitente_documento})`], ['Número e série', `${n.numero} / ${n.serie}`], ['Emissão', n.emitida_em], ['Valor', reais(n.valor_centavos)], ['Chave', n.chave], ...(s.entrada.justificativa ? [['Justificativa', s.entrada.justificativa]] : [])] }]
+        return [{ tipo: 'tabela', titulo: 'A nota', colunas: ['Item', 'Valor'], linhas: [['Emitente', `${n.emitente} (${n.emitente_documento})`], ['Número e série', `${n.numero} / ${n.serie}`], ['Emissão', n.emitida_em], ['Prazo para manifestar', n.prazo_ate], ['Valor', reais(n.valor_centavos)], ['Chave', n.chave], ...(s.entrada.justificativa ? [['Justificativa', s.entrada.justificativa]] : [])] }]
       },
     },
     {

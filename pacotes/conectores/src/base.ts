@@ -64,6 +64,7 @@ export function traduzirErro(e: unknown): ErroConector {
     if (c === 'FALHA_DE_REDE' || c === 'TEMPO_ESGOTADO' || c === 'COFRE_INDISPONIVEL') return new ErroConector('INDISPONIVEL', e.message, { codigo_externo: c })
     if (c === 'RESPOSTA_GRANDE_DEMAIS') return new ErroConector('ESQUEMA_EXTERNO', e.message, { codigo_externo: c })
     if (c === 'SEM_CARTAO') return new ErroConector('DA_CIENCIA', e.message, { codigo_externo: c })
+    if (c === 'AGUARDANDO_ENSAIO') return new ErroConector('AGUARDANDO_ENSAIO', e.message, { codigo_externo: c })
     // Erro nosso ou de configuração: a credencial do cliente está boa, e nada para por causa dela.
     if (c === 'HOST_NAO_PERMITIDO' || c === 'CHAMADOR_NAO_AUTORIZADO') return new ErroConector('ENTRADA_INVALIDA', e.message, { codigo_externo: c })
     return new ErroConector('CREDENCIAL', e.message, { codigo_externo: c })
@@ -76,16 +77,37 @@ export interface Escolhida {
   id: string
   nome: string | null
   documento: string | null
+  /** O órgão já aceitou esta credencial alguma vez. */
+  confirmada?: boolean
+  /** Saiu ao menos um pedido autenticado com ela nesta chamada. */
+  usada?: boolean
+}
+
+/**
+ * Quem leu a resposta e a achou boa avisa o cofre: a credencial está provada (a anterior já pode ser
+ * apagada) e o cartão, gasto. HTTP 200 não serve de prova: a recusa do certificado vem dentro dele.
+ * Falhar aqui não desfaz o que já aconteceu lá fora; a próxima chamada confirma.
+ */
+export async function confirmarCredencial(d: Dependencias, o: { escritorio_id: string; conector: string; capacidade: string; credencial: Escolhida | null; cartao_id?: string | null }) {
+  const c = o.credencial
+  if (!c?.usada || (c.confirmada && !o.cartao_id)) return
+  try {
+    await d.cofre.confirmar({ escritorio_id: o.escritorio_id, credencial_id: c.id, conector: o.conector, capacidade: o.capacidade, cartao_id: o.cartao_id ?? null })
+    c.confirmada = true
+  } catch (e) {
+    d.registrar({ conector: o.conector, capacidade: o.capacidade, etapa: 'confirmar', codigo: traduzirErro(e).codigo })
+  }
 }
 
 /** O contexto que o conector recebe: rede só para os hosts dele, segredo só pelo cofre. */
-export function contexto(d: Dependencias, o: { def: DefinicaoConector; cap: Capacidade; conexao: Linha; execucao_id: string; cliente: Cliente | null; credencial: Escolhida | null; tempo_ms: number; cartao?: { id: string; entrada: Record<string, unknown> } | null }): ContextoConector {
+export function contexto(d: Dependencias, o: { def: DefinicaoConector; cap: Capacidade; conexao: Linha; execucao_id: string; cliente: Cliente | null; credencial: Escolhida | null; tempo_ms: number; cartao?: { id: string; entrada: Record<string, unknown> } | null; ao_pedir?: (metodo: string) => void }): ContextoConector {
   const hosts = o.conexao.ambiente === 'teste' ? (o.def.hosts_teste ?? []) : o.def.hosts
   const sinal = AbortSignal.timeout(o.tempo_ms)
   const inicio = Date.now()
   const usar = (uso: Parameters<UsoDoCofre['usar']>[0]['uso']) => {
     if (!o.credencial) throw new ErroConector('CREDENCIAL', 'Esta chamada precisa de credencial e a conexão não tem.')
-    return d.cofre.usar({ escritorio_id: o.conexao.escritorio_id, credencial_id: o.credencial.id, conector: o.def.id, capacidade: o.cap.nome, cliente_id: o.cliente?.id ?? null, cartao_id: o.cartao?.id ?? null, entrada: o.cartao?.entrada ?? null, uso })
+    if (uso.tipo === 'https') o.credencial.usada = true
+    return d.cofre.usar({ escritorio_id: o.conexao.escritorio_id, credencial_id: o.credencial.id, conexao_id: o.conexao.id as string, conector: o.def.id, capacidade: o.cap.nome, cliente_id: o.cliente?.id ?? null, cartao_id: o.cartao?.id ?? null, entrada: o.cartao?.entrada ?? null, uso })
   }
   const rodar = async <T>(f: () => Promise<T>): Promise<T> => {
     if (sinal.aborted) throw new ErroConector('INDISPONIVEL', `${o.def.nome} demorou demais.`)
@@ -112,9 +134,10 @@ export function contexto(d: Dependencias, o: { def: DefinicaoConector; cap: Capa
         if (!url || url.protocol !== 'https:' || !hosts.includes(url.hostname) || (url.port && url.port !== '443') || url.username) throw new ErroConector('ENTRADA_INVALIDA', 'O conector pediu um endereço fora da lista dele.')
         const sobra = Math.max(o.tempo_ms - (Date.now() - inicio), 1)
         const pedido = { ...resto, tempo_ms: Math.min(resto.tempo_ms ?? 30_000, sobra) }
+        o.ao_pedir?.(p.metodo)
         return credencial ? ((await usar({ tipo: 'https', pedido })) as Awaited<ReturnType<ContextoConector['http']>>) : pedirHttps(pedido, null, d.rede, sinal)
       }),
-    assinarEventoNfe: (e) => rodar(async () => ((await usar({ tipo: 'assinar_evento_nfe', evento: { ...e, ambiente: o.conexao.ambiente } })) as { xml: string }).xml),
+    assinarEventoNfe: (e) => rodar(async () => ((await usar({ tipo: 'assinar_evento_nfe', evento: e })) as { xml: string }).xml),
   }
 }
 
@@ -137,7 +160,7 @@ export async function escolherCredencial(d: Dependencias, tx: Tx, def: Definicao
   const l = await d.credenciais.escolher(tx, { tipos: cap.credencial as TipoCredencial[], cliente_id, credencial_id: conexao.credencial_id, destino: def.id })
   if (!l) throw new ErroConector('CREDENCIAL', cap.credencial.includes('a1_cliente') && cliente_id ? 'Este cliente ainda não tem certificado A1 ativo no cofre.' : `${def.nome} está sem credencial ativa.`)
   if (!(l.servicos_autorizados as string[]).includes(cap.servico)) throw new ErroConector('CREDENCIAL', 'O termo da credencial não autoriza este serviço.', { codigo_externo: 'SERVICO_NAO_AUTORIZADO' })
-  return { id: l.id, nome: l.titular_nome, documento: l.titular_documento }
+  return { id: l.id, nome: l.titular_nome, documento: l.titular_documento, confirmada: Boolean(l.confirmada_em) }
 }
 
 /** O que um conector pode fazer ao gravar: na transação do escritório, com evento e pedido para depois. */

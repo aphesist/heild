@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint -c ../../app/.oxlintrc.json src testes scripts",
     "test": "vitest run",
+    "publicar": "tsx scripts/publicar.ts",
     "worker": "tsx scripts/worker.ts",
     "ensaio": "tsx scripts/ensaio.ts"
   },

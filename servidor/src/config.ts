@@ -14,6 +14,9 @@ export const config = {
   pgAdmin: env.HEILD_PG_URL_ADMIN ?? `postgres://postgres@127.0.0.1:${porta}/${nomeBanco}`,
   /** Papel da API: sem BYPASSRLS, sem privilégio em tabela; assume `api_executor` por transação. */
   pgApi: env.HEILD_PG_URL_API ?? `postgres://app_api:app_api_local@127.0.0.1:${porta}/${nomeBanco}`,
+  /** O worker e o cofre têm cada um o seu login, que só assume o papel dele (`worker_executor`, `cofre_executor`). */
+  pgWorker: env.HEILD_PG_URL_WORKER ?? `postgres://app_worker:app_worker_local@127.0.0.1:${porta}/${nomeBanco}`,
+  pgCofre: env.HEILD_PG_URL_COFRE ?? `postgres://app_cofre:app_cofre_local@127.0.0.1:${porta}/${nomeBanco}`,
   nomeBanco,
   /** Segredo do token de demonstração (HS256). Em produção o token é o JWT do Supabase Auth (ES256, JWKS). */
   segredoToken: env.HEILD_SEGREDO_TOKEN ?? 'segredo-local-de-desenvolvimento-nao-usar-fora-daqui',

@@ -4,6 +4,7 @@ import { raizDoCnpj } from '@heild/dominio'
 import type { FacilidadesProcessamento, ItemGuardado, ResultadoProcessamento } from '@heild/conectores'
 import type { Tx } from '@heild/processos'
 import { lerDocumento, type EventoLido, type NotaLida } from './documentos.ts'
+import { conclusivaAte } from './prazo.ts'
 
 /**
  * A porta do armazenamento (E2): recebe o XML original e devolve o id do documento da plataforma.
@@ -61,7 +62,9 @@ async function gravarNota(f: FacilidadesProcessamento, item: ItemGuardado, c: Cl
   const hash = createHash('sha256').update(item.conteudo).digest('hex')
   const destinatario = n.completude === 'resumo' ? { documento: c.documento, nome: null } : n.destinatario
   const dados = {
-    papel, sentido: sentidoDe(n, papel), completude: n.completude, numero: n.numero, serie: n.serie, emitida_em: n.emitida_em, competencia: n.competencia,
+    papel, sentido: sentidoDe(n, papel), completude: n.completude, numero: n.numero, serie: n.serie, emitida_em: n.emitida_em, competencia: n.competencia, autorizada_em: n.autorizada_em,
+    // Sem a data da autorização, vale a da emissão, que vem antes: o prazo nunca aparece maior do que é.
+    conclusiva_ate: n.modelo === 'nfe' && papel === 'destinatario' ? conclusivaAte(n.autorizada_em ?? n.emitida_em) : null,
     emitente_documento: n.emitente.documento, emitente_nome: n.emitente.nome, destinatario_documento: destinatario.documento, destinatario_nome: destinatario.nome,
     valor_centavos: n.valor_centavos, tributos: tx.json(n.tributos as never), detalhe: tx.json(n.detalhe as never), protocolo: n.protocolo, item_id: item.id, hash_xml: hash, origem: o.origem, nsu: item.id_externo,
   }
@@ -97,7 +100,7 @@ async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: 
   if (conclusiva)
     await tx`
       update conexao_execucao set situacao = 'ok', pode_ter_saido = false, erro_codigo = null, erro_texto = null, terminado_em = ${f.agora()}, resposta = ${tx.json({ protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null, repetido: true })}
-      where conexao_id = ${item.conexao_id} and capacidade = 'nfe.manifestar' and chave = ${`${e.chave}:${conclusiva}`} and cliente_id = ${c.id} and situacao = 'em_duvida'`
+      where conexao_id = ${item.conexao_id} and capacidade = 'nfe.manifestar' and chave = ${`${e.chave}:${conclusiva}`} and cliente_id = ${c.id} and situacao in ('em_duvida', 'na_fila') and pode_ter_saido`
   // Nota cancelada depois de capturada pode já estar escriturada: a linha do tempo mostra.
   if (nota && e.situacao) await f.evento({ nome: 'nota.cancelar', texto: `${NOME_DO_MODELO[e.modelo]} ${nota.numero ?? ''} de ${nota.emitente_nome ?? nota.emitente_documento ?? 'emitente'} foi ${e.situacao}`, cliente_id: c.id, setor: 'notas', resultado_ref: nota.id as string, argumentos_resumo: { nota_id: nota.id, chave: e.chave, tipo: e.tipo, competencia: nota.competencia, valor_centavos: Number(nota.valor_centavos) } })
   return { novo: true, ref: (nota?.id as string | undefined) ?? null }

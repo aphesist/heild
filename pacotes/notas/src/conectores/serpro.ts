@@ -54,7 +54,9 @@ const perfil = (nome: keyof typeof PERFIS, descricao: string): [string, Capacida
   `cnpj.${nome}`,
   consulta({
     nome: `cnpj.${nome}`, nivel: 'A$', descricao, servico: 'consultas', credencial: ['token_api'], custo: { centavos: PERFIS[nome], tabela_ref: `${TABELA}:${nome}` }, cache_segundos: 30 * 86_400, tempo_ms: 30_000,
-    pedidos: BASES.map((b) => ({ metodo: 'GET' as const, url: `https://${HOST}/${b}/${nome}/{cnpj}`, autenticacao: [{ forma: 'oauth2_cliente' as const, url_token: `https://${HOST}/token` }] })),
+    // O host é o mesmo nos dois ambientes: é o caminho que os separa.
+    mesmo_para_todos: true,
+    pedidos: BASES.map((b, i) => ({ ambiente: i === 0 ? ('producao' as const) : ('teste' as const), metodo: 'GET' as const, url: `https://${HOST}/${b}/${nome}/{cnpj}`, autenticacao: [{ forma: 'oauth2_cliente' as const, url_token: `https://${HOST}/token` }] })),
     entrada: z.object({ cnpj: z.string().regex(/^[0-9A-Z]{12}\d{2}$/) }).strict(), saida: CadastroCnpj,
     executar: async (e, x) => {
       const base = BASES[x.ambiente === 'producao' ? 0 : 1]

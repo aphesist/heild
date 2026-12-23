@@ -1,4 +1,5 @@
 import postgres from 'postgres'
+import { papelDe } from '@heild/processos'
 import { config } from '../config.ts'
 
 /**
@@ -77,7 +78,7 @@ export interface ClaimsBanco {
 export async function noEscritorio<T>(sql: Sql, claims: ClaimsBanco, fazer: (tx: Tx) => Promise<T>): Promise<T> {
   const jwt = JSON.stringify({ sub: claims.sub, role: 'authenticated', app_metadata: { escritorio_id: claims.escritorio_id } })
   return (await sql.begin(async (tx) => {
-    await tx`select set_config('request.jwt.claims', ${jwt}, true), set_config('role', 'api_executor', true)`
+    await tx`select set_config('request.jwt.claims', ${jwt}, true), set_config('role', ${papelDe(sql)}, true)`
     return fazer(tx)
   })) as T
 }

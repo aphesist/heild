@@ -44,6 +44,8 @@ export async function simulador() {
     recusa_evento: null as { cStat: string; xMotivo: string } | null,
     /** O evento entra e a resposta se perde. */
     derrubar_evento: false,
+    /** O evento entra e a resposta fica presa: quem pediu morre esperando. */
+    segurar_evento: false,
     /** O evento está no Ambiente Nacional e ainda não chegou à SEFAZ da UF. */
     uf_atrasada: false,
   }
@@ -119,6 +121,7 @@ export async function simulador() {
     const registro = responder('135', 'Evento registrado e vinculado a NF-e', true)
     registrar(inf.chNFe, `<procEventoNFe xmlns="${NFE}" versao="1.00">${evento}${/<retEvento[\s\S]*<\/retEvento>/.exec(String(registro.corpo))![0]}</procEventoNFe>`)
     if (estado.derrubar_evento) return { derrubar: true }
+    if (estado.segurar_evento) return { ...registro, atraso_ms: 60_000 }
     return registro
   }
 
@@ -175,7 +178,7 @@ export async function simulador() {
       eventos.clear()
       daNota.clear()
       cadastros.clear()
-      Object.assign(estado, { antes: () => null, recusa_evento: null, derrubar_evento: false, uf_atrasada: false })
+      Object.assign(estado, { antes: () => null, recusa_evento: null, derrubar_evento: false, segurar_evento: false, uf_atrasada: false })
     },
     rede: { ca: [AC_TESTE_PEM], resolver: (h: string) => todos.map((s) => s.resolver(h)).find((r) => r !== null) ?? null },
     fechar: () => Promise.all(todos.map((s) => s.fechar())),

@@ -1,12 +1,13 @@
 import { createHmac } from 'node:crypto'
 import { z } from 'zod'
-import { Cofre, GuardaMemoria, KmsLocal, type CredencialPublica } from '@heild/cofre'
-import { comEscritorio, conectar, criarProcessos, FornecedorDemonstracao, hashDe, type ContextoExec, type Sql } from '@heild/processos'
+import { CHAMADORES, Cofre, GuardaMemoria, KmsLocal, type CredencialPublica } from '@heild/cofre'
+import { comEscritorio, conectar, criarProcessos, FornecedorDemonstracao, type ContextoExec, type Sql } from '@heild/processos'
 import { esperar, integrante, pessoa, semear, type Semente } from '../../processos/testes/ambiente.ts'
 import { AC_TESTE_PEM, gerarA1, servidorHttps, type PedidoRecebido, type RespostaSimulada } from '../../cofre/testes/a1.ts'
 import { captura, consulta, definirConector, envio, ErroConector, extensaoConectores, politicasDoCofre, type AlvoCaptura, type DefinicaoConector } from '../src/index.ts'
 
 export const URL_BANCO = process.env.DATABASE_URL!
+export { cartao } from '../../cofre/testes/ambiente.ts'
 export { esperar, gerarA1, integrante, pessoa, semear, type Semente }
 
 const json = (r: { status: number; corpo: Uint8Array }) => {
@@ -177,9 +178,9 @@ export async function montar(m: Mundo, o: { workers?: boolean; conectores?: Defi
   const conectores = o.conectores ?? [orgao, pago, fonte]
   const sql = conectar(URL_BANCO, 12)
   let cofre: Cofre | null = null
-  const ext = extensaoConectores({ conectores, confirmados: o.confirmados ?? 'todos', sem_agenda: true, agora: relogio.agora, rede: m.rede, cofre: { usar: (p) => cofre!.usar(p) as never } })
+  const ext = extensaoConectores({ conectores, confirmados: o.confirmados ?? 'todos', sem_agenda: true, agora: relogio.agora, rede: m.rede, cofre: { usar: (p) => cofre!.usar(p, CHAMADORES.worker) as never, confirmar: (p) => cofre!.confirmar(p, CHAMADORES.worker) } })
   const p = await criarProcessos({ url: URL_BANCO, sql, fornecedor: new FornecedorDemonstracao(), extensoes: [ext], conectores: ext.paraOMotor })
-  cofre = new Cofre({ sql, eventos: p.eventos, kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), autoridades: [AC_TESTE_PEM], agora: relogio.agora, rede: m.rede })
+  cofre = new Cofre({ sql, eventos: p.eventos, kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: o.confirmados === undefined || o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados), autoridades: [AC_TESTE_PEM], agora: relogio.agora, rede: m.rede })
   // Os outros arquivos não têm worker e deixam eventos na fila: aqui ela começa vazia.
   if (o.workers) await sql`delete from pgboss.job`
   if (o.workers) await p.iniciarWorkers({ intervalo: 0.5 })
@@ -209,12 +210,4 @@ export async function alvoDe(sql: Sql, s: Semente, cliente_id = s.cliente, capac
   return { ...(k as unknown as AlvoCaptura) }
 }
 export const cursor = async (sql: Sql, a: AlvoCaptura) => (await sql`select * from conexao_cursor where escritorio_id = ${a.escritorio_id} and conexao_id = ${a.conexao_id} and capacidade = ${a.capacidade} and alvo = ${a.alvo}`)[0]!
-/** Um cartão como o motor deixa: aprovado por uma pessoa, com o hash dos argumentos. */
-export async function cartao(sql: Sql, esc: string, o: { ferramenta: string; argumentos: Record<string, unknown>; status?: string }) {
-  const status = o.status ?? 'aprovado'
-  const pendente = status === 'pendente'
-  return (await sql`
-    insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, decidido_por, decidido_em)
-    values (${esc}, ${o.ferramenta}, ${sql.json(o.argumentos as never)}, ${hashDe(o.argumentos)}, 'x', 'integrante', 'i-contabil', '{}', ${status}, ${pendente ? null : 'u-admin'}, ${pendente ? null : new Date()}) returning id`)[0]!.id as string
-}
 export const doBanco = <T>(sql: Sql, esc: string, f: Parameters<typeof comEscritorio<T>>[2]) => comEscritorio(sql, esc, f)

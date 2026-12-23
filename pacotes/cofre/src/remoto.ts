@@ -1,11 +1,11 @@
 import { timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import type { Cofre } from './cofre.ts'
-import { CHAMADORES, ErroCofre, NomeEventoNfe, type Chamador, type CodigoCofre, type PedidoUso, type ResultadoUso, type UsoCofre, type UsoDoCofre } from './contrato.ts'
+import { CHAMADORES, ErroCofre, NomeEventoNfe, type Chamador, type CodigoCofre, type Confirmacao, type PedidoUso, type ResultadoUso, type UsoCofre, type UsoDoCofre } from './contrato.ts'
 
 /**
- * O fio entre quem usa e o processo do cofre (STACK 9: serviço à parte, rede privada). Só `usar`
- * passa por aqui. Cada processo tem o próprio token, que diz quem ele é e o que pode pedir; o resto
+ * O fio entre quem usa e o processo do cofre (STACK 9: serviço à parte, rede privada). Só `usar` e
+ * `confirmar` passam por aqui. Cada processo tem o próprio token, que diz quem ele é e o que pode pedir; o resto
  * (serviço, endereço, autenticação, cartão) o cofre decide pela política e pelo banco.
  */
 const b64 = z.base64()
@@ -16,6 +16,7 @@ export const PedidoUsoFio = z
     credencial_id: z.string().min(1).max(80),
     conector: z.string().max(40),
     capacidade: z.string().max(80),
+    conexao_id: z.string().min(1).max(80),
     cliente_id: z.string().max(80).nullable(),
     cartao_id: z.string().max(80).nullish(),
     entrada: z.record(z.string().max(80), z.unknown()).nullish(),
@@ -24,16 +25,34 @@ export const PedidoUsoFio = z
         tipo: z.literal('https'),
         pedido: z.object({ metodo: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']), url: z.string().max(4000), cabecalhos: z.record(z.string(), z.string()).optional(), corpo_b64: b64.optional(), tempo_ms: z.number().int().positive().max(120_000).optional(), max_bytes: z.number().int().positive().max(TETO_DA_RESPOSTA).optional() }).strict(),
       }).strict(),
-      z.object({ tipo: z.literal('assinar_evento_nfe'), evento: z.object({ nome: NomeEventoNfe, chave: z.string().max(44), justificativa: z.string().max(255).nullable(), ambiente: z.enum(['producao', 'teste']) }).strict() }).strict(),
+      z.object({ tipo: z.literal('assinar_evento_nfe'), evento: z.object({ nome: NomeEventoNfe, chave: z.string().max(44), justificativa: z.string().max(255).nullable() }).strict() }).strict(),
       z.object({ tipo: z.literal('verificar_hmac'), mensagem_b64: b64, assinatura: z.string().max(200) }).strict(),
     ]),
   })
   .strict()
 
+const ConfirmacaoFio = z.object({ escritorio_id: z.string().min(1).max(80), credencial_id: z.string().min(1).max(80), conector: z.string().max(40), capacidade: z.string().max(80), cartao_id: z.string().max(80).nullish() }).strict()
+const recusa = (e: unknown, frase: string) => {
+  const erro = e instanceof ErroCofre ? e : new ErroCofre('COFRE_INDISPONIVEL', frase)
+  return { status: 422, corpo: { codigo: erro.codigo, mensagem: erro.message } }
+}
+const FORA_DO_FORMATO = { status: 400, corpo: { codigo: 'CREDENCIAL_INCOMPATIVEL', mensagem: 'Pedido ao cofre fora do formato.' } }
+
+export async function atenderConfirmacao(cofre: Pick<Cofre, 'confirmar'>, corpo: unknown, quem: Chamador): Promise<{ status: number; corpo: unknown }> {
+  const v = ConfirmacaoFio.safeParse(corpo)
+  if (!v.success) return FORA_DO_FORMATO
+  try {
+    await cofre.confirmar(v.data, quem)
+    return { status: 200, corpo: { ok: true } }
+  } catch (e) {
+    return recusa(e, 'O cofre não anotou a confirmação.')
+  }
+}
+
 /** Do lado do cofre: desfaz o fio, usa e devolve. */
 export async function atenderUso(cofre: Pick<Cofre, 'usar'>, corpo: unknown, quem: Chamador): Promise<{ status: number; corpo: unknown }> {
   const v = PedidoUsoFio.safeParse(corpo)
-  if (!v.success) return { status: 400, corpo: { codigo: 'CREDENCIAL_INCOMPATIVEL', mensagem: 'Pedido ao cofre fora do formato.' } }
+  if (!v.success) return FORA_DO_FORMATO
   const { uso, ...resto } = v.data
   const real: UsoCofre =
     uso.tipo === 'https'
@@ -46,8 +65,7 @@ export async function atenderUso(cofre: Pick<Cofre, 'usar'>, corpo: unknown, que
     if ('corpo' in r) return { status: 200, corpo: { status: r.status, cabecalhos: r.cabecalhos, corpo_b64: Buffer.from(r.corpo).toString('base64') } }
     return { status: 200, corpo: r }
   } catch (e) {
-    const erro = e instanceof ErroCofre ? e : new ErroCofre('COFRE_INDISPONIVEL', 'O cofre não conseguiu usar a credencial.')
-    return { status: 422, corpo: { codigo: erro.codigo, mensagem: erro.message } }
+    return recusa(e, 'O cofre não conseguiu usar a credencial.')
   }
 }
 
@@ -89,20 +107,29 @@ export class CofreRemoto implements UsoDoCofre {
           ? { ...u, mensagem: undefined, mensagem_b64: Buffer.from(u.mensagem).toString('base64') }
           : u
     const tempo = (u.tipo === 'https' ? (u.pedido.tempo_ms ?? 30_000) : 10_000) + 10_000
+    const corpo = await this.#pedir('usar', { ...p, uso }, tempo)
+    if (u.tipo === 'https') return { status: corpo.status, cabecalhos: corpo.cabecalhos, corpo: new Uint8Array(Buffer.from(corpo.corpo_b64, 'base64')) } as ResultadoUso<U>
+    return corpo as ResultadoUso<U>
+  }
+
+  async confirmar(p: Confirmacao): Promise<void> {
+    await this.#pedir('confirmar', p, 10_000)
+  }
+
+  async #pedir(oque: 'usar' | 'confirmar', dados: object, tempo: number): Promise<any> {
     let r: Response
     let corpo: any
     try {
-      r = await fetch(`${this.url}/interno/v1/usar`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${this.#token}` }, body: JSON.stringify({ ...p, uso }), signal: AbortSignal.timeout(tempo), redirect: 'error' })
+      r = await fetch(`${this.url}/interno/v1/${oque}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${this.#token}` }, body: JSON.stringify(dados), signal: AbortSignal.timeout(tempo), redirect: 'error' })
       corpo = await r.json()
     } catch {
       throw new ErroCofre('COFRE_INDISPONIVEL', 'O cofre não respondeu.')
     }
     if (r.status !== 200) throw new ErroCofre((typeof corpo?.codigo === 'string' ? corpo.codigo : 'COFRE_INDISPONIVEL') as CodigoCofre, typeof corpo?.mensagem === 'string' ? corpo.mensagem : 'O cofre não respondeu.')
-    if (u.tipo === 'https') return { status: corpo.status, cabecalhos: corpo.cabecalhos, corpo: new Uint8Array(Buffer.from(corpo.corpo_b64, 'base64')) } as ResultadoUso<U>
-    return corpo as ResultadoUso<U>
+    return corpo
   }
 }
 
 /** Processo sem cofre, ou com ele mal configurado: só quem precisa do cofre falha, com o que fazer. Nada mais quebra. */
-export const semCofre = (motivo: string): UsoDoCofre => ({ usar: () => Promise.reject(new ErroCofre('COFRE_INDISPONIVEL', motivo)) })
+export const semCofre = (motivo: string): UsoDoCofre => ({ usar: () => Promise.reject(new ErroCofre('COFRE_INDISPONIVEL', motivo)), confirmar: () => Promise.reject(new ErroCofre('COFRE_INDISPONIVEL', motivo)) })
 export const cofreAusente = semCofre('O cofre não está configurado neste ambiente: defina HEILD_COFRE_URL e HEILD_COFRE_TOKEN neste processo.')

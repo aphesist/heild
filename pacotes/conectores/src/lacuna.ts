@@ -20,7 +20,7 @@ export async function abrirLacuna(d: Dependencias, tx: Tx, l: AlvoCaptura & { cl
   if (l.ate < l.de) return
   await tx`
     insert into conexao_lacuna (escritorio_id, criado_em, conexao_id, capacidade, alvo, cliente_id, de, ate, proximo, motivo, proxima_em, em_dia_ate)
-    values (${l.escritorio_id}, ${d.agora()}, ${l.conexao_id}, ${l.capacidade}, ${l.alvo}, ${l.cliente_id}, ${l.de}, ${l.ate}, ${l.ate}, ${l.motivo}, ${d.agora()},
+    values (${l.escritorio_id}, ${d.agora()}, ${l.conexao_id}, ${l.capacidade}, ${l.alvo}, ${l.cliente_id}, ${l.de}, ${l.ate}, ${l.ate}, ${l.motivo}, greatest(${d.agora()}::timestamptz, (select bloqueado_ate from conexao_cursor where conexao_id = ${l.conexao_id} and capacidade = ${l.capacidade} and alvo = ${l.alvo})),
       (select ultimo_sucesso_em from conexao_cursor where conexao_id = ${l.conexao_id} and capacidade = ${l.capacidade} and alvo = ${l.alvo}))`
   await d.eventos.gravar(tx, ctxSistema(l.escritorio_id, 'Conectores'), {
     nome: 'conector.lacuna.abrir', ferramenta: 'conector.lacuna.abrir', nivel: 'executar', resultado: 'ok', cliente_id: l.cliente_id, resultado_ref: l.conexao_id,
@@ -44,15 +44,22 @@ export async function preencherLacuna(d: Dependencias, j: { escritorio_id: strin
     const agora = d.agora()
     const [l] = await tx`select * from conexao_lacuna where id = ${j.lacuna_id} and situacao = 'aberta' for update skip locked`
     if (!l || emDia(l.em_execucao_ate, agora)) return null
-    const [k] = await tx`select situacao, nao_antes_de from conexao_cursor where conexao_id = ${l.conexao_id} and capacidade = ${l.capacidade} and alvo = ${l.alvo}`
+    const [k] = await tx`select situacao, bloqueado_ate from conexao_cursor where conexao_id = ${l.conexao_id} and capacidade = ${l.capacidade} and alvo = ${l.alvo}`
     const [conexao] = await tx`select * from conexao where id = ${l.conexao_id}`
     if (!k || k.situacao === 'pausado' || !conexao || (conexao.situacao !== 'ativa' && conexao.situacao !== 'erro_fornecedor')) return null
+    // O bloqueio do órgão é do CNPJ inteiro: consultar antes da hora recomeça a contagem dele. Só o
+    // bloqueio conta aqui; a hora entre duas distribuições (`nao_antes_de`) não vale para a busca por número.
+    if (emDia(k.bloqueado_ate, agora)) {
+      await tx`update conexao_lacuna set proxima_em = ${k.bloqueado_ate} where id = ${l.id}`
+      return { bloqueada: new Date(k.bloqueado_ate as string) }
+    }
     const { def, cap } = acharCapacidade(d, conexao.conector_id, l.capacidade)
     if (cap.tipo !== 'captura' || !cap.preencher) return null
     await tx`update conexao_lacuna set execucao_id = ${execucao_id}, em_execucao_ate = ${mais(agora, 180)} where id = ${l.id}`
     return { l, conexao, def, cap, preencher: cap.preencher, a: { escritorio_id: j.escritorio_id, conexao_id: l.conexao_id, capacidade: l.capacidade, alvo: l.alvo } as AlvoCaptura }
   })
   if (!posse) return fora
+  if ('bloqueada' in posse) return { ...fora, proxima_em: posse.bloqueada!, codigo: 'LIMITE_EXTERNO' }
   const { l, conexao, def, cap, preencher, a } = posse
   const minha = (tx: Tx) => tx`id = ${l.id} and execucao_id = ${execucao_id}`
 
@@ -64,7 +71,7 @@ export async function preencherLacuna(d: Dependencias, j: { escritorio_id: strin
           terminada_em = ${o.situacao === 'aberta' ? null : d.agora()} where ${minha(tx)} returning *`
       if (!f) return
       // O bloqueio do órgão é do CNPJ inteiro: a captura do dia também espera, em vez de zerar a contagem dele.
-      if (o.erro?.codigo === 'LIMITE_EXTERNO' && o.erro.codigo_externo !== 'RITMO') await tx`update conexao_cursor set nao_antes_de = greatest(nao_antes_de, ${o.em}), proxima_em = greatest(proxima_em, ${o.em}) where conexao_id = ${a.conexao_id} and capacidade = ${a.capacidade} and alvo = ${a.alvo}`
+      if (o.erro?.codigo === 'LIMITE_EXTERNO' && o.erro.codigo_externo !== 'RITMO') await tx`update conexao_cursor set nao_antes_de = greatest(nao_antes_de, ${o.em}), bloqueado_ate = greatest(bloqueado_ate, ${o.em}), proxima_em = greatest(proxima_em, ${o.em}) where conexao_id = ${a.conexao_id} and capacidade = ${a.capacidade} and alvo = ${a.alvo}`
       if (o.situacao === 'aberta') return
       const fim = o.situacao === 'fechada' ? 'todos os números foram conferidos' : `os números abaixo de ${Number(f.proximo) + 1} já saíram do prazo de guarda do órgão`
       await d.eventos.gravar(tx, ctxSistema(j.escritorio_id, 'Conectores'), {

@@ -14,7 +14,9 @@ export const TESTAR = 'testar'
 
 /** A política do cofre sai das definições: o mesmo código que declara o pedido é o que libera. */
 export const politicaDe = (d: DefinicaoConector): PoliticaConector => ({
-  hosts: [...d.hosts, ...(d.hosts_teste ?? [])],
+  hosts: d.hosts,
+  hosts_teste: d.hosts_teste ?? [],
+  a_confirmar: Boolean(d.a_confirmar),
   capacidades: {
     ...Object.fromEntries(
       Object.values(d.capacidades).map((c) => {

@@ -1,4 +1,4 @@
-import { ErroCofre, type PedidoHttps, type PedidoPermitido, type PoliticaCapacidade, type PoliticaConector } from './contrato.ts'
+import { ErroCofre, type Ambiente, type PedidoHttps, type PedidoPermitido, type PoliticaCapacidade, type PoliticaConector } from './contrato.ts'
 
 const TIPOS_CERTIFICADO = new Set(['a1_cliente', 'ecnpj_escritorio'])
 export const eCertificado = (tipo: string) => TIPOS_CERTIFICADO.has(tipo)
@@ -19,21 +19,30 @@ function modelo(url: string): { host: string; caminho: string } | null {
   return m ? { host: m[1]!, caminho: m[2]! } : null
 }
 
+/** Em que ambiente este pedido vale: o declarado ou o do host. `null`: o host é dos dois e o pedido não disse. */
+function ambienteDe(p: PoliticaConector, q: PedidoPermitido): Ambiente | null {
+  const host = modelo(q.url)?.host ?? ''
+  const [producao, teste] = [p.hosts.includes(host), Boolean(p.hosts_teste?.includes(host))]
+  return producao && teste ? (q.ambiente ?? null) : teste ? 'teste' : 'producao'
+}
+
 /** O que há de errado numa política. Vazio: pode usar. Roda ao definir o conector e de novo quando o cofre sobe. */
 export function errosDaPolitica(id: string, p: PoliticaConector): string[] {
   const erros: string[] = []
+  const hosts = [...p.hosts, ...(p.hosts_teste ?? [])]
   for (const [nome, c] of Object.entries(p.capacidades)) {
     const onde = `${id}.${nome}`
     for (const q of c.pedidos) {
       const m = modelo(q.url)
       if (!m) erros.push(`${onde}: endereço inválido: ${q.url}`)
-      else if (!p.hosts.includes(m.host)) erros.push(`${onde}: ${m.host} não está nos hosts do conector`)
+      else if (!hosts.includes(m.host)) erros.push(`${onde}: ${m.host} não está nos hosts do conector`)
+      else if (!ambienteDe(p, q)) erros.push(`${onde}: ${m.host} atende produção e teste; o pedido tem de dizer o ambiente`)
       if (!q.autenticacao.length) erros.push(`${onde}: pedido autenticado sem forma de autenticação`)
       for (const a of q.autenticacao) {
         if (a.forma === 'mtls' && !c.tipos.some(eCertificado)) erros.push(`${onde}: certificado na conexão sem credencial de certificado`)
         if (!('url_token' in a)) continue
         const t = enderecoLimpo(a.url_token)
-        if (!t || !p.hosts.includes(t.hostname)) erros.push(`${onde}: o endereço do token não está nos hosts do conector`)
+        if (!t || !hosts.includes(t.hostname)) erros.push(`${onde}: o endereço do token não está nos hosts do conector`)
       }
     }
     if (c.assina && !c.tipos.some(eCertificado)) erros.push(`${onde}: assina sem credencial de certificado`)
@@ -42,14 +51,14 @@ export function errosDaPolitica(id: string, p: PoliticaConector): string[] {
   return erros
 }
 
-/** O pedido declarado que casa com este. O host fora da lista e o caminho fora do modelo dão o mesmo erro. */
-export function acharPedido(politica: PoliticaConector, cap: PoliticaCapacidade, p: Pick<PedidoHttps, 'metodo' | 'url'>): PedidoPermitido {
+/** O pedido declarado que casa com este, no ambiente da conexão. Host fora da lista, caminho fora do modelo e ambiente trocado dão o mesmo erro. */
+export function acharPedido(politica: PoliticaConector, cap: PoliticaCapacidade, p: Pick<PedidoHttps, 'metodo' | 'url'>, ambiente: Ambiente): PedidoPermitido {
   const url = enderecoLimpo(p.url)
   const achado =
-    url && politica.hosts.includes(url.hostname)
+    url
       ? cap.pedidos.find((q) => {
           const m = modelo(q.url)!
-          return q.metodo === p.metodo && m.host === url.hostname && padraoDoCaminho(m.caminho).test(url.pathname) && [...url.searchParams.keys()].every((k) => q.consulta?.includes(k))
+          return ambienteDe(politica, q) === ambiente && q.metodo === p.metodo && m.host === url.hostname && padraoDoCaminho(m.caminho).test(url.pathname) && [...url.searchParams.keys()].every((k) => q.consulta?.includes(k))
         })
       : undefined
   if (!achado) throw new ErroCofre('HOST_NAO_PERMITIDO', 'O endereço ou o método não está entre os desta capacidade.')

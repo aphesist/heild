@@ -27,29 +27,37 @@ export interface OpcoesFila {
   esperaInicialSegundos?: number
 }
 
+export const PUBLIQUE = 'Publique antes de subir o worker (npm run publicar -w @heild/notas)'
+
 /**
  * `produtor`: só enfileira (o processo da API). Não cria nem migra o esquema, não supervisiona
- * e não agenda: isso é do worker, dono do esquema `pgboss`.
+ * e não agenda: isso é do worker. `publicado`: o worker com o login dele (`app_worker`), que só tem DML
+ * na fila; quem cria e migra o esquema `pgboss` é o passo de publicação, com o dono.
  */
-export async function criarBoss(url: string, opcoes: { supervisaoSegundos?: number; produtor?: boolean } = {}) {
+export async function criarBoss(url: string, opcoes: { supervisaoSegundos?: number; produtor?: boolean; publicado?: boolean } = {}) {
   const boss = new PgBoss({
     connectionString: url,
     schema: 'pgboss',
     max: 5,
     ...(opcoes.produtor ? { supervise: false, migrate: false, createSchema: false, schedule: false } : {}),
+    ...(opcoes.publicado ? { migrate: false, createSchema: false } : {}),
     ...(opcoes.supervisaoSegundos ? { superviseIntervalSeconds: opcoes.supervisaoSegundos, monitorIntervalSeconds: opcoes.supervisaoSegundos } : {}),
   } as ConstructorParameters<typeof PgBoss>[0])
   boss.on('error', (e: unknown) => {
     if (process.env.HEILD_LOG_FILA) console.error('[pg-boss]', e)
   })
-  await boss.start()
+  await boss.start().catch((e: Error) => {
+    // Quem não é dono não cria nem migra a fila: diz o passo que faltou, em vez do erro da biblioteca.
+    if (opcoes.publicado && /not installed|requires migrations/.test(e.message)) throw new Error(`${PUBLIQUE}: a fila não existe ou é de outra versão neste banco.`)
+    throw e
+  })
   return boss
 }
 
 /**
  * Quem pode enfileirar sem ser dono do esquema: o papel de escrita (`api_executor`, a transação do
  * efeito) e o login da API (o pool do próprio pg-boss). Só DML nas tabelas da fila; nada de DDL.
- * Roda no worker, que é o dono do esquema.
+ * Roda com o dono do esquema: no passo de publicação, ou no worker que ainda sobe com o dono (local).
  */
 export async function concederFila(sql: import('./banco.ts').Sql, papeis: string[]) {
   for (const papel of papeis) {

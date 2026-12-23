@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { comEscritorio, type ContextoExec } from '@heild/processos'
+import { rondaDoEscritorio } from '../src/ronda.ts'
 import { captura, definirConector, politicaDe, type ErroConector } from '../src/index.ts'
 import type { PedidoRecebido, RespostaSimulada } from '../../cofre/testes/a1.ts'
 import { alvoDe, cartao, comA1, comPago, cursor, fila_unica, incerto, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
@@ -234,9 +235,9 @@ describe('formato sem fonte oficial', () => {
       // Ativo no banco não basta: a porta é conferida na hora de falar com o órgão.
       await a.sql`update conexao_cursor set situacao = 'ativo', motivo = null where escritorio_id = ${s.esc}`
       expect(await antes.c.capturar(k)).toMatchObject({ situacao: 'pausada', codigo: 'AGUARDANDO_ENSAIO' })
-      await antes.c.publicar()
+      await antes.c.religarEnsaiadas()
       expect((await cursor(a.sql, k)).situacao).toBe('pausado')
-      await depois.c.publicar()
+      await depois.c.religarEnsaiadas()
       expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', motivo: null })
       // Cada um destes dois tem o seu cofre de memória.
       await comA1(depois, s, admin)
@@ -301,5 +302,122 @@ describe('11. quem trabalha por carteira só alcança os clientes dela', () => {
     expect((await chamar(ana, 'credencial.listar', {})).dados.itens.map((c: any) => c.cliente_id)).toEqual(['c-1'])
     expect((await chamar(ana, 'consumo.por_cliente', {})).dados.linhas.map((c: any) => c.cliente_id)).toEqual(['c-1'])
     expect((await chamar(chefe, 'consumo.por_cliente', {})).dados.linhas).toHaveLength(2)
+  })
+})
+
+describe('segunda revisão: bloqueio do órgão sem dizer onde a fila está', () => {
+  const ligar = (outro_sistema?: 'nao' | 'convive') => comEscritorio(a.sql, s.esc, (tx) => a.c.definirCaptura(tx, { escritorio_id: s.esc, cliente_id: s.cliente, conector: 'fila', capacidade: 'leitura', ativa: true, ...(outro_sistema ? { outro_sistema } : {}) }))
+  /** 656 que não anda: o número que ele devolve é o mesmo que mandamos. */
+  const bloqueio = (p: PedidoRecebido) => respostaJson({ docs: [], ultimo: Number(new URL(p.caminho, 'https://x').searchParams.get('de') ?? 0) }, { status: 429 })
+
+  it('o primeiro espera; o segundo seguido para e pergunta; uma consulta boa no meio zera a conta', async () => {
+    await comA1(a, s, admin, { outro_sistema: 'nao' })
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    const f = orgaoComFila(0)
+    f.interferir = bloqueio
+    const r = await a.c.capturar(k)
+    expect(r).toMatchObject({ situacao: 'esperando', codigo: 'LIMITE_EXTERNO' })
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', bloqueios_seguidos: 1, bloqueado_ate: r.proxima_em })
+    a.relogio.passar(3601)
+    f.interferir = null
+    expect((await a.c.capturar(k)).situacao).toBe('ok')
+    expect((await cursor(a.sql, k)).bloqueios_seguidos).toBe(0)
+    f.interferir = bloqueio
+    for (const situacao of ['esperando', 'pausada']) {
+      a.relogio.passar(3601)
+      expect((await a.c.capturar(k)).situacao).toBe(situacao)
+    }
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'pausado', motivo: 'outro_sistema', cursor_do_orgao: null, ultima_falha_texto: expect.stringContaining('duas vezes seguidas') })
+    expect(await a.sql`select 1 from notificacao where escritorio_id = ${s.esc} and id like '%captura-parada:%'`).toHaveLength(1)
+    // Parada, nem ligar sem responder nem a varredura consultam de novo.
+    a.relogio.passar(3601)
+    m.limpar()
+    expect(await codigo(ligar())).toBe('OUTRO_SISTEMA')
+    expect((await a.c.capturar(k)).situacao).toBe('pausada')
+    expect(m.pedidos()).toHaveLength(0)
+    expect(await ligar('nao')).toBe(true)
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', convivencia: 'exclusiva', bloqueios_seguidos: 0 })
+  })
+
+  it('quem já disse que divide a fila é avisado, uma vez por dia, e segue tentando', async () => {
+    await comA1(a, s, admin, { outro_sistema: 'sim' })
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    await ligar('convive')
+    orgaoComFila(0).interferir = bloqueio
+    for (let i = 0; i < 3; i++) {
+      expect((await a.c.capturar(k)).situacao).toBe('esperando')
+      a.relogio.passar(3601)
+    }
+    expect((await cursor(a.sql, k)).situacao).toBe('ativo')
+    expect((await a.sql`select 1 from notificacao where escritorio_id = ${s.esc} and id like '%captura-bloqueada:%'`).length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('a lacuna que nasce no bloqueio espera ele acabar: não consulta antes, nem se a chamarem', async () => {
+    await comA1(a, s, admin, { outro_sistema: 'sim' })
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    await ligar('convive')
+    const f = orgaoComFila(30)
+    await a.c.capturar(k)
+    f.outroLeu(25)
+    a.relogio.passar(3601)
+    const r = await a.c.capturar(k)
+    expect(r).toMatchObject({ situacao: 'esperando', codigo: 'LIMITE_EXTERNO' })
+    const [l] = await lacunas()
+    m.limpar()
+    const j = { escritorio_id: s.esc, lacuna_id: l!.id as string }
+    expect(await a.c.lacuna(j)).toMatchObject({ consultados: 0, codigo: 'LIMITE_EXTERNO', proxima_em: r.proxima_em })
+    a.relogio.passar(3000)
+    expect(await a.c.lacuna(j)).toMatchObject({ consultados: 0, proxima_em: r.proxima_em })
+    expect(m.pedidos()).toHaveLength(0)
+    a.relogio.passar(700)
+    expect(await a.c.lacuna(j)).toMatchObject({ consultados: 15 })
+  })
+
+  it('certificado novo com "sim" onde era exclusiva: para e pergunta de novo; o evento repetido não desfaz a resposta', async () => {
+    await comA1(a, s, admin, { outro_sistema: 'nao' })
+    const k = await alvoDe(a.sql, s, s.cliente, 'leitura')
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', convivencia: 'exclusiva' })
+    const novo = await comA1(a, s, admin, { outro_sistema: 'sim' })
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'pausado', motivo: 'outro_sistema', convivencia: null })
+    expect(await a.sql`select 1 from notificacao where escritorio_id = ${s.esc} and id like '%outro-sistema:%'`).toHaveLength(1)
+    await ligar('nao')
+    await a.c.ligarPelaCredencial(s.esc, novo.id)
+    expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', convivencia: 'exclusiva' })
+  })
+})
+
+describe('segunda revisão: o que saiu e o que não saiu', () => {
+  const linha = async () => (await a.sql`select id, situacao, pode_ter_saido, erro_codigo from conexao_execucao where escritorio_id = ${s.esc} and tipo = 'envio'`)[0]!
+
+  it('falhar antes de o pedido sair não é dúvida', async () => {
+    await comPago(a, s, admin)
+    m.limpar()
+    const antes = definirConector({ ...pago, capacidades: { ...pago.capacidades, enviar_cego: { ...pago.capacidades.enviar_cego!, executar: () => Promise.reject(new Error('a montagem quebrou')) } as never } })
+    const x = await montar(m, { conectores: [antes] })
+    try {
+      expect(await codigo(x.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'enviar_cego', entrada: { id: 'm1' } }))).not.toBe('passou')
+      expect(await linha()).toMatchObject({ situacao: 'falhou', pode_ter_saido: false })
+      expect(m.pedidos()).toHaveLength(0)
+    } finally {
+      await x.parar()
+    }
+  })
+
+  it('em dúvida: dizer que saiu só vale onde há protocolo; esperando há mais de um dia, chama uma pessoa', async () => {
+    await comPago(a, s, admin)
+    m.estado.responder = () => ({ derrubar: true })
+    expect(await codigo(a.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'enviar_cego', entrada: { id: 'm1' } }))).toBe('INDISPONIVEL')
+    const l = await linha()
+    expect(l).toMatchObject({ situacao: 'em_duvida', pode_ter_saido: true })
+    const id = `envio:${l.id as string}`
+    expect(await codigo(a.c.reprocessar(admin, { id, saiu: { protocolo: '1'.repeat(15) } }))).toBe('NAO_SE_APLICA')
+    expect(await codigo(a.c.reprocessar(admin, { id, saiu: { protocolo: '1'.repeat(15) }, confirmo_que_nao_saiu: true }))).toBe('ENTRADA_INVALIDA')
+    const avisos = () => a.sql`select titulo from notificacao where escritorio_id = ${s.esc} and id = ${`em-duvida:${l.id as string}`}`
+    await rondaDoEscritorio(a.c.d, s.esc)
+    expect(await avisos()).toHaveLength(0)
+    a.relogio.passar(25 * 3600)
+    await rondaDoEscritorio(a.c.d, s.esc)
+    await rondaDoEscritorio(a.c.d, s.esc)
+    expect(await avisos()).toEqual([{ titulo: 'Envio sem confirmação há mais de um dia' }])
   })
 })

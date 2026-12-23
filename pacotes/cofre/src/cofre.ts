@@ -1,10 +1,10 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomUUID, timingSafeEqual, type KeyObject } from 'node:crypto'
 import { z } from 'zod'
 import { mesmaRaizDeCnpj } from '@heild/dominio'
-import { autorizarFerramenta, comEscritorio, ErroHeild, ErroPermissao, metadadosDoCatalogo, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { autorizarFerramenta, comEscritorio, comPapel, ErroHeild, ErroPermissao, metadadosDoCatalogo, PAPEL_COFRE, papelDe, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { cadeiaConfiavel } from './cadeia.ts'
 import { cartaoAutoriza } from './cartao.ts'
-import { CHAMADORES, ErroCofre, type Autenticacao, type Chamador, type CredencialPublica, type PedidoHttps, type PedidoUso, type PoliticaCapacidade, type PoliticaConector, type RespostaHttps, type ResultadoUso, type ServicoAutorizado, type TipoCredencial, type UsoCofre, type UsoDoCofre } from './contrato.ts'
+import { ErroCofre, type Ambiente, type Autenticacao, type Chamador, type Confirmacao, type CredencialPublica, type PedidoHttps, type PedidoUso, type PoliticaCapacidade, type PoliticaConector, type RespostaHttps, type ResultadoUso, type ServicoAutorizado, type TipoCredencial, type UsoCofre } from './contrato.ts'
 import { carteiraDe, emDia, exigirPessoa, NOME_DO_TIPO, publica } from './credenciais.ts'
 import { cifrar, decifrar } from './envelope.ts'
 import { assinarEventoNfe } from './evento-nfe.ts'
@@ -37,6 +37,10 @@ export interface OpcoesCofre {
    * `dispensada`: só na máquina de desenvolvimento, sem a lista.
    */
   autoridades: string[] | 'dispensada'
+  /** Conectores que já passaram pelo ensaio, pela configuração do PRÓPRIO cofre. Padrão: nenhum. */
+  confirmados?: ReadonlySet<string> | 'todos'
+  /** Confere o selo da decisão dos cartões. Sem ela, valem as conferências do banco. */
+  chave_do_selo?: KeyObject | null
   rede?: OpcoesRede
   agora?: () => Date
   /** Onde cai o aviso de que o desfecho de um uso não gravou (o início dele está gravado). Nunca recebe material. */
@@ -49,6 +53,9 @@ const CABECALHO_DA_CONEXAO = new Set(['host', 'content-length', 'transfer-encodi
 const SEM_DESFECHO_MS = 10 * 60_000
 const CABECALHO = /^[A-Za-z0-9-]{1,60}$/
 const CAMPO = /^[a-z][a-z0-9_]{0,39}$/
+/** Quanto tempo depois do uso ainda se aceita a confirmação dele. */
+const CONFIRMAR_ATE_MS = 10 * 60_000
+const CONEXAO_PARADA = new Set(['nao_habilitada', 'desligada', 'pausada'])
 
 /**
  * O cofre (STACK 9). Recebe segredo, guarda cifrado e USA o segredo a pedido; não existe método que
@@ -56,7 +63,7 @@ const CAMPO = /^[a-z][a-z0-9_]{0,39}$/
  * `credencial.usar` na cadeia do escritório. O que lida com o segredo é privado de verdade (`#`):
  * nem quem está no mesmo processo alcança.
  */
-export class Cofre implements UsoDoCofre {
+export class Cofre {
   readonly #o: OpcoesCofre
   private readonly agora: () => Date
   /** Token de OAuth em memória, pelo prazo que o fornecedor deu. */
@@ -65,7 +72,8 @@ export class Cofre implements UsoDoCofre {
   constructor(o: OpcoesCofre) {
     const erros = [...o.politicas].flatMap(([id, p]) => errosDaPolitica(id, p))
     if (erros.length) throw new Error(`Política do cofre inválida:\n- ${erros.join('\n- ')}`)
-    this.#o = o
+    // O papel do cofre, mesmo que a conexão seja dividida com outro (só nos testes).
+    this.#o = { ...o, sql: comPapel(o.sql, PAPEL_COFRE) }
     this.agora = o.agora ?? (() => new Date())
   }
 
@@ -124,37 +132,45 @@ export class Cofre implements UsoDoCofre {
 
     const id = randomUUID()
     const ref = `${ctx.escritorio_id.replaceAll(/[^A-Za-z0-9_-]/g, '_')}/${id}`
+    // A linha vem antes do objeto: o que cair no meio deixa uma referência que a faxina acha e apaga,
+    // e nunca um cifrado que ninguém conhece. Quem recebe não precisa de permissão para apagar.
+    const linha = await comEscritorio(this.#o.sql, ctx.escritorio_id, async (tx) => (await tx`
+          insert into credencial (escritorio_id, id, criado_em, tipo, titular_tipo, cliente_id, destino, titular_nome, titular_documento, emissor, impressao, valido_de, valido_ate, cofre_ref)
+          values (${ctx.escritorio_id}, ${id}, ${this.agora()}, ${d.tipo}, ${cliente_id ? 'cliente' : 'escritorio'}, ${cliente_id}, ${'destino' in d ? d.destino : null}, ${dados?.titular_nome ?? titular.nome},
+            ${dados?.titular_documento ?? null}, ${dados?.emissor ?? null}, ${dados?.impressao ?? null}, ${dados?.valido_de ?? null}, ${dados?.valido_ate ?? ('valido_ate' in d ? (d.valido_ate ?? null) : null)}, ${ref})
+          returning *`)[0]!)
     const claro = Buffer.from(JSON.stringify(segredo))
     try {
       await this.#o.guarda.gravar(ref, await cifrar(this.#o.kms, { escritorio_id: ctx.escritorio_id, credencial_id: id }, claro))
     } catch {
+      await this.#desistir(ctx.escritorio_id, id)
       throw new ErroCofre('COFRE_INDISPONIVEL', 'O cofre não respondeu. Tente de novo em instantes; nada foi guardado.')
     } finally {
       claro.fill(0)
     }
     try {
       return await comEscritorio(this.#o.sql, ctx.escritorio_id, async (tx) => {
-        const [l] = await tx`
-          insert into credencial (escritorio_id, id, criado_em, tipo, titular_tipo, cliente_id, destino, titular_nome, titular_documento, emissor, impressao, valido_de, valido_ate, cofre_ref)
-          values (${ctx.escritorio_id}, ${id}, ${this.agora()}, ${d.tipo}, ${cliente_id ? 'cliente' : 'escritorio'}, ${cliente_id}, ${'destino' in d ? d.destino : null}, ${dados?.titular_nome ?? titular.nome},
-            ${dados?.titular_documento ?? null}, ${dados?.emissor ?? null}, ${dados?.impressao ?? null}, ${dados?.valido_de ?? null}, ${dados?.valido_ate ?? ('valido_ate' in d ? (d.valido_ate ?? null) : null)}, ${ref})
-          returning *`
         await this.#o.eventos.gravar(tx, ctx, {
           nome: 'credencial.receber', ferramenta: 'credencial.vincular', nivel: 'executar', resultado: 'ok', visivel: false, despachar: false, cliente_id, resultado_ref: id,
           texto: `O cofre recebeu ${NOME_DO_TIPO[d.tipo]}${dados ? ` de ${dados.titular_nome}` : ''}`, argumentos_resumo: { credencial_id: id, tipo: d.tipo, valido_ate: dados?.valido_ate.toISOString() ?? null },
         })
-        return publica(l!)
+        return publica(linha)
       })
     } catch (e) {
-      await this.#o.guarda.apagar(ref).catch(() => {})
+      await this.#desistir(ctx.escritorio_id, id)
       throw e
     }
   }
 
+  /** O envio não terminou: a credencial morre aqui, e a faxina apaga o que tiver sido guardado. Se nem isto gravar, ela vence em um dia. */
+  async #desistir(escritorio_id: string, id: string) {
+    await comEscritorio(this.#o.sql, escritorio_id, (tx) => tx`update credencial set situacao = 'revogada' where id = ${id} and situacao = 'a_vincular'`).catch(() => {})
+  }
+
   /* ---------- Uso ---------- */
 
-  /** `quem` diz que processo pede; a porta interna passa o do token. */
-  async usar<U extends UsoCofre>(p: PedidoUso<U>, quem: Chamador = CHAMADORES.worker): Promise<ResultadoUso<U>> {
+  /** `quem` diz que processo pede, e não tem padrão: a porta interna passa o do token. */
+  async usar<U extends UsoCofre>(p: PedidoUso<U>, quem: Chamador): Promise<ResultadoUso<U>> {
     let aut: Autorizado
     try {
       aut = await this.autorizar(p, quem)
@@ -185,11 +201,15 @@ export class Cofre implements UsoDoCofre {
     const cap = politica && Object.hasOwn(politica.capacidades, p.capacidade) ? politica.capacidades[p.capacidade]! : null
     if (!politica || !cap) throw new ErroCofre('HOST_NAO_PERMITIDO', 'O cofre não conhece esta capacidade.')
     if (!quem.usos.includes(p.uso.tipo)) throw new ErroCofre('CHAMADOR_NAO_AUTORIZADO', 'Este processo não pode pedir este uso ao cofre.')
-    const autenticacao = p.uso.tipo === 'https' ? acharPedido(politica, cap, p.uso.pedido).autenticacao : []
+    if (politica.a_confirmar && this.#o.confirmados !== 'todos' && !this.#o.confirmados?.has(p.conector)) throw new ErroCofre('AGUARDANDO_ENSAIO', 'O cofre só usa a credencial neste conector depois do ensaio (HEILD_CONECTORES_CONFIRMADOS no processo do cofre).')
     if (p.uso.tipo === 'assinar_evento_nfe' && !cap.assina?.evento_nfe.includes(p.uso.evento.nome)) throw new ErroCofre('SERVICO_NAO_AUTORIZADO', 'Esta capacidade não assina este evento.')
     if (p.uso.tipo === 'verificar_hmac' && !cap.hmac) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'Esta capacidade não confere assinatura de webhook.')
-    const alvo = p.uso.tipo === 'https' ? { host: new URL(p.uso.pedido.url).hostname, metodo: p.uso.pedido.metodo } : null
     return comEscritorio(this.#o.sql, p.escritorio_id, async (tx) => {
+      const [x] = await tx`select conector_id, ambiente, situacao from conexao where id = ${p.conexao_id}`
+      if (!x || x.conector_id !== p.conector || CONEXAO_PARADA.has(x.situacao)) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'A conexão deste pedido não existe, é de outro conector ou está parada.')
+      const ambiente = x.ambiente as Ambiente
+      const autenticacao = p.uso.tipo === 'https' ? acharPedido(politica, cap, p.uso.pedido, ambiente).autenticacao : []
+      const alvo = p.uso.tipo === 'https' ? { host: new URL(p.uso.pedido.url).hostname, metodo: p.uso.pedido.metodo } : null
       const [l] = await tx`select id, tipo, titular_tipo, cliente_id, destino, situacao, servicos_autorizados, valido_ate, cofre_ref, versao from credencial where id = ${p.credencial_id}`
       if (!l) throw new ErroCofre('CREDENCIAL_INEXISTENTE', 'Credencial não encontrada.')
       if (l.situacao === 'vencida' || (l.valido_ate !== null && !emDia(l.valido_ate, this.agora()))) throw new ErroCofre('CREDENCIAL_VENCIDA', 'A credencial venceu.')
@@ -207,13 +227,13 @@ export class Cofre implements UsoDoCofre {
       const [u] = await tx`
         insert into credencial_uso (escritorio_id, criado_em, credencial_id, conector_id, capacidade, servico, cliente_id, uso, chamador, host, metodo, cartao_id, situacao)
         values (${p.escritorio_id}, ${this.agora()}, ${p.credencial_id}, ${p.conector}, ${p.capacidade}, ${cap.servico}, ${p.cliente_id}, ${p.uso.tipo}, ${quem.nome}, ${alvo?.host ?? null}, ${alvo?.metodo ?? null}, ${p.cartao_id ?? null}, 'iniciado') returning id`
-      return { uso_id: u!.id as string, ref: l.cofre_ref as string, versao: l.versao as number, cap, autenticacao, documento: (c?.documento as string | undefined) ?? null, alvo }
+      return { uso_id: u!.id as string, ref: l.cofre_ref as string, versao: l.versao as number, cap, autenticacao, documento: (c?.documento as string | undefined) ?? null, alvo, ambiente }
     })
   }
 
   /** O cartão é desta ferramenta e desta entrada; e o que se vai assinar é o que está na entrada. */
   private async cartaoServe(tx: Tx, p: PedidoUso, cartao: { ferramenta: string }): Promise<boolean> {
-    if (!(await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cartao.ferramenta, cliente_id: p.cliente_id, entrada: p.entrada }))) return false
+    if (!(await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cartao.ferramenta, cliente_id: p.cliente_id, entrada: p.entrada, chave_do_selo: this.#o.chave_do_selo }))) return false
     if (p.uso.tipo !== 'assinar_evento_nfe') return true
     const { evento } = p.uso
     return p.entrada!.chave === evento.chave && p.entrada!.evento === evento.nome && (p.entrada!.justificativa ?? null) === evento.justificativa
@@ -233,7 +253,7 @@ export class Cofre implements UsoDoCofre {
 
   async #executar(p: PedidoUso, s: Segredo, c: Autorizado): Promise<{ resultado: unknown; status: number | null }> {
     const u = p.uso
-    if (u.tipo === 'assinar_evento_nfe') return { resultado: { xml: assinarEventoNfe(u.evento, { documento: c.documento!, aberto: certificado(s), agora: this.agora() }) }, status: null }
+    if (u.tipo === 'assinar_evento_nfe') return { resultado: { xml: assinarEventoNfe(u.evento, { documento: c.documento!, aberto: certificado(s), agora: this.agora(), ambiente: c.ambiente }) }, status: null }
     if (u.tipo === 'verificar_hmac') {
       const h = c.cap.hmac!
       const calculado = createHmac(h.algoritmo, campo(s, h.campo)).update(u.mensagem).digest()
@@ -354,15 +374,32 @@ export class Cofre implements UsoDoCofre {
   /** Fecha o que `autorizar` abriu, com o que o outro lado respondeu. */
   private async fechar(p: PedidoUso, quem: Chamador, a: Autorizado, resultado: 'ok' | 'erro', codigo: string | null, status: number | null) {
     const agora = this.agora()
-    // O outro lado aceitou: a partir daqui a credencial anterior já pode ser apagada.
-    const aceita = resultado === 'ok' && status !== null && status < 400
     await this.insistir(p, () =>
       comEscritorio(this.#o.sql, p.escritorio_id, async (tx) => {
         await tx`update credencial_uso set situacao = ${resultado}, codigo = ${codigo}, status_http = ${status}, terminado_em = ${agora} where id = ${a.uso_id} and situacao = 'iniciado'`
-        if (resultado === 'ok') await tx`update credencial set ultimo_uso_em = ${agora}, usos = usos + 1, confirmada_em = coalesce(confirmada_em, ${aceita ? agora : null}) where id = ${p.credencial_id}`
+        if (resultado === 'ok') await tx`update credencial set ultimo_uso_em = ${agora}, usos = usos + 1 where id = ${p.credencial_id}`
         await this.anunciar(tx, this.dadosDoUso(p, quem, a.cap.servico, a.alvo), resultado, codigo, status)
       }),
     )
+  }
+
+  /**
+   * Quem pediu leu a resposta e ela é boa. Vale para um uso de verdade, deste mesmo processo e recente:
+   * a credencial fica confirmada (a anterior já pode ser apagada) e o cartão, gasto.
+   */
+  async confirmar(p: Confirmacao, quem: Chamador): Promise<void> {
+    const agora = this.agora()
+    await comEscritorio(this.#o.sql, p.escritorio_id, async (tx) => {
+      const [u] = await tx`
+        select id, aceito_em from credencial_uso
+        where credencial_id = ${p.credencial_id} and conector_id = ${p.conector} and capacidade = ${p.capacidade} and chamador = ${quem.nome} and uso = 'https' and situacao = 'ok'
+          and cartao_id is not distinct from ${p.cartao_id ?? null} and criado_em > ${new Date(agora.getTime() - CONFIRMAR_ATE_MS)}
+        order by ordem desc limit 1`
+      if (!u) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'Não há uso recente desta credencial para confirmar.')
+      if (u.aceito_em) return
+      await tx`update credencial_uso set aceito_em = ${agora} where id = ${u.id} and aceito_em is null`
+      await tx`update credencial set confirmada_em = ${agora} where id = ${p.credencial_id} and confirmada_em is null`
+    })
   }
 
   /**
@@ -379,7 +416,7 @@ export class Cofre implements UsoDoCofre {
   async fecharPendentes(limite = 200): Promise<number> {
     const antes = new Date(this.agora().getTime() - SEM_DESFECHO_MS)
     const alvos = await this.#o.sql.begin(async (tx) => {
-      await tx`select set_config('role', 'api_executor', true)`
+      await tx`select set_config('role', ${papelDe(this.#o.sql)}, true)`
       return tx`select escritorio_id, uso_id from heild_interno.usos_sem_desfecho(${antes}, ${limite})`
     })
     let n = 0
@@ -393,10 +430,10 @@ export class Cofre implements UsoDoCofre {
     return n
   }
 
-  /** Apaga o cifrado do que foi revogado, enviado e nunca confirmado, ou trocado por um que já funcionou. */
+  /** Apaga o cifrado do que foi revogado, venceu, foi enviado e nunca aceito, ou trocado por um que já funcionou. */
   async faxina(limite = 200): Promise<number> {
     const alvos = await this.#o.sql.begin(async (tx) => {
-      await tx`select set_config('role', 'api_executor', true)`
+      await tx`select set_config('role', ${papelDe(this.#o.sql)}, true)`
       return tx`select escritorio_id, credencial_id from heild_interno.cifrados_a_apagar(${this.agora()}, ${limite})`
     })
     let n = 0
@@ -419,9 +456,10 @@ interface Autorizado {
   autenticacao: Autenticacao[]
   documento: string | null
   alvo: { host: string; metodo: string } | null
+  ambiente: Ambiente
 }
 
-const NEGADOS = new Set(['SERVICO_NAO_AUTORIZADO', 'HOST_NAO_PERMITIDO', 'CREDENCIAL_INCOMPATIVEL', 'SEM_CARTAO', 'CHAMADOR_NAO_AUTORIZADO'])
+const NEGADOS = new Set(['SERVICO_NAO_AUTORIZADO', 'HOST_NAO_PERMITIDO', 'CREDENCIAL_INCOMPATIVEL', 'SEM_CARTAO', 'CHAMADOR_NAO_AUTORIZADO', 'AGUARDANDO_ENSAIO'])
 /** Fora do tipo próprio nada sai: a causa poderia trazer material. */
 const limpo = (e: unknown) => (e instanceof ErroCofre ? e : new ErroCofre('COFRE_INDISPONIVEL', 'O cofre não conseguiu usar a credencial.'))
 

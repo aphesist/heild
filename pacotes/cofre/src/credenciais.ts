@@ -124,7 +124,8 @@ export class Credenciais {
    * Aceite do termo: a credencial que chegou ao cofre passa a valer, com os serviços autorizados.
    * Se o titular já tinha uma ativa do mesmo tipo, ela vira `substituida` (rotação) e o arquivo dela
    * fica guardado até a nova funcionar uma vez: até lá, vincular a antiga de novo desfaz a troca.
-   * O que o cliente aceitou é o teto: a equipe pode restringir, nunca ampliar nem mudar o termo.
+   * O último aceite do cliente é o teto, mesmo que aquela credencial tenha vencido ou sido trocada: a
+   * equipe pode restringir, nunca ampliar nem mudar o termo. Se o cliente revogou, só ele aceita de novo.
    * Repetir não muda nada.
    */
   async vincular(ctx: ContextoExec, e: { credencial_id: string; servicos_autorizados: ServicoAutorizado[]; termo_versao: string; compartilhada_com?: string[]; outro_sistema?: OutroSistema; ferramenta?: string }): Promise<CredencialPublica> {
@@ -141,13 +142,19 @@ export class Credenciais {
       const [anterior] = l.situacao === 'ativa' ? [] : await tx`
         select * from credencial
         where situacao = 'ativa' and tipo = ${l.tipo} and coalesce(cliente_id, '') = ${l.cliente_id ?? ''} and coalesce(usuario_id, '') = ${l.usuario_id ?? ''} and coalesce(destino, '') = ${l.destino ?? ''} for update`
-      // O aceite do cliente continua valendo na troca e na restrição feitas pela equipe.
-      const doCliente = [l, anterior].find((x) => x?.termo_aceito_por === 'pessoa_cliente')
-      if (doCliente && ctx.ator.tipo !== 'pessoa_cliente') {
+      const daEquipe = ctx.ator.tipo !== 'pessoa_cliente'
+      // O aceite do cliente continua valendo na troca, na restrição e no reenvio feitos pela equipe.
+      const doMesmo = tx`tipo = ${l.tipo} and cliente_id = ${l.cliente_id}`
+      const [doCliente] = l.cliente_id && daEquipe ? await tx`select servicos_autorizados, termo_versao, termo_aceito_em from credencial where ${doMesmo} and termo_aceito_por = 'pessoa_cliente' order by termo_aceito_em desc, atualizado_em desc limit 1` : []
+      if (l.cliente_id && daEquipe) {
+        const [saiu] = await tx`select 1 from credencial where ${doMesmo} and revogada_por = 'pessoa_cliente' and revogada_em >= ${doCliente?.termo_aceito_em ?? new Date(0)} limit 1`
+        if (saiu) throw new ErroRegra('TERMO_DO_CLIENTE', 'O cliente revogou o certificado pelo app. Para voltar a usar, o próprio cliente aceita o termo no app dele.', 'credencial_id')
+      }
+      if (doCliente) {
         const amplia = e.servicos_autorizados.some((x) => !(doCliente.servicos_autorizados as string[]).includes(x))
         if (amplia || e.termo_versao !== doCliente.termo_versao) throw new ErroRegra('TERMO_DO_CLIENTE', 'O cliente aceitou este termo e estes serviços pelo app. A equipe pode restringir; para ampliar ou mudar o termo, o próprio cliente aceita no app dele.', amplia ? 'servicos_autorizados' : 'termo_versao')
       }
-      const aceite = doCliente && ctx.ator.tipo !== 'pessoa_cliente' ? { por: 'pessoa_cliente', em: doCliente.termo_aceito_em } : { por: ctx.ator.tipo, em: agora }
+      const aceite = doCliente ? { por: 'pessoa_cliente', em: doCliente.termo_aceito_em } : { por: ctx.ator.tipo, em: agora }
       if (anterior) await tx`update credencial set situacao = 'substituida', substituida_por = ${l.id} where id = ${anterior.id}`
       const [n] = await tx`
         update credencial set situacao = 'ativa', servicos_autorizados = ${e.servicos_autorizados}, termo_versao = ${e.termo_versao}, termo_aceito_em = ${aceite.em}, termo_aceito_por = ${aceite.por}, outro_sistema = ${outro_sistema ?? anterior?.outro_sistema ?? null},
@@ -168,15 +175,21 @@ export class Credenciais {
     })
   }
 
-  /** Revoga de vez. O histórico de uso fica; o cifrado é apagado pela faxina do cofre. */
+  /**
+   * Revoga de vez. O histórico de uso fica; o cifrado é apagado pela faxina do cofre. O cliente que
+   * revoga tira tudo o que é dele, inclusive o certificado anterior ainda guardado para desfazer a
+   * troca. A equipe revoga um por vez: revogar o novo que nunca funcionou não apaga o antigo.
+   */
   async revogar(ctx: ContextoExec, e: { credencial_id: string; motivo: string; ferramenta?: string }): Promise<CredencialPublica> {
     const ferramenta = e.ferramenta ?? 'credencial.revogar'
     exigirPessoa(ctx, ferramenta)
     return comEscritorio(this.sql, ctx.escritorio_id, async (tx) => {
       const l = await this.obter(tx, ctx, e.credencial_id, true)
       if (l.situacao === 'revogada') return publica(l)
-      if (l.situacao === 'substituida') throw new ErroRegra('CREDENCIAL_INATIVA', 'Esta credencial já foi trocada por outra.', 'credencial_id')
-      const [n] = await tx`update credencial set situacao = 'revogada', revogada_em = ${this.agora()}, revogada_motivo = ${e.motivo} where id = ${l.id} returning *`
+      const doCliente = ctx.ator.tipo === 'pessoa_cliente'
+      if (l.situacao === 'substituida' && !l.cofre_ref && !doCliente) throw new ErroRegra('CREDENCIAL_INATIVA', 'Esta credencial já foi trocada por outra.', 'credencial_id')
+      const [n] = await tx`update credencial set situacao = 'revogada', revogada_em = ${this.agora()}, revogada_motivo = ${e.motivo}, revogada_por = ${ctx.ator.tipo} where id = ${l.id} returning *`
+      if (doCliente) await tx`update credencial set situacao = 'revogada', revogada_em = ${this.agora()}, revogada_motivo = ${e.motivo}, revogada_por = 'pessoa_cliente' where tipo = ${l.tipo} and cliente_id = ${l.cliente_id} and situacao in ('substituida', 'a_vincular') and cofre_ref is not null`
       await this.eventos.gravar(tx, ctx, {
         nome: 'credencial.revogar', ferramenta, nivel: 'executar', resultado: 'ok', cliente_id: l.cliente_id, resultado_ref: l.id,
         texto: `${nomeDoAtor(ctx.ator)} revogou ${NOME_DO_TIPO[l.tipo as TipoCredencial]}${l.titular_nome ? ` de ${l.titular_nome}` : ''}`,

@@ -136,6 +136,18 @@ describe('CTB-COMPETENCIA-DOC', () => {
     expect((await documento(s, doc)).competencia).toBe('2026-10')
   })
 
+  it('editar o cartão revalida o que a pessoa escreveu: futura não passa, a corrigida vale', async () => {
+    const s = await preparar({ executa_sozinho: false })
+    const doc = await documentoSimples(admin, s, { tipo: 'nfe', metadados: { data_emissao: '2026-10-01' } })
+    await registrarDocumento(admin, s, doc, 'nfe')
+    const [ex] = await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'aguardando_cartao')
+    const editar = async (competencia: string) => h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: ex!.cartao_id, decisao: 'editar', argumentos_editados: { documento_id: doc, competencia } })
+    expect(await editar('2099-01')).toMatchObject({ resultado: 'erro', codigo: 'COMPETENCIA_FUTURA' })
+    expect((await editar('2026-09')).resultado).toBe('ok')
+    await esperar(() => execucoesDo(s), (l) => l[0]?.estado === 'concluida')
+    expect((await documento(s, doc)).competencia).toBe('2026-09')
+  })
+
   it('"Para quem quer rotear?": a pessoa escolhida vira responsável e o custo sai do plano dela', async () => {
     const s = await preparar({ perguntar: true, custo: 'responsavel' })
     await admin`insert into bolsa_setor (escritorio_id, setor, mes, saldo_centavos) values (${s.esc}, 'pessoa:u-bruno', to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM'), 300)`

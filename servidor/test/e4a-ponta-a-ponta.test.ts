@@ -9,7 +9,7 @@ import { normalizarCnpj } from '@heild/dominio'
 import { extensaoConectores, politicasDoCofre } from '@heild/conectores'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
 import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas } from '@heild/notas'
-import { conectar, criarProcessos, FornecedorDemonstracao, PortaEventos, type Processos } from '@heild/processos'
+import { comPapel, conectar, criarProcessos, FornecedorDemonstracao, PAPEL_COFRE, PortaEventos, type Processos } from '@heild/processos'
 import { AC_TESTE_PEM, gerarA1 } from '../../pacotes/cofre/testes/a1.ts'
 import { FORNECEDOR, procNFe } from '../../pacotes/notas/testes/documentos.ts'
 import { simulador, type Simulador } from '../../pacotes/notas/testes/simulador.ts'
@@ -17,12 +17,13 @@ import { criarApp } from '../src/app.ts'
 import { autoridadesDoCofre, guardaDoAmbiente, papelDoAmbiente } from '../src/cofre/ambiente.ts'
 import { criarCofreInterno, criarCofrePublico } from '../src/cofre/app.ts'
 import { config } from '../src/config.ts'
-import { sqlAdmin, sqlApi } from '../src/banco/pg.ts'
+import { conectar as conectarDaApi, sqlAdmin, sqlApi } from '../src/banco/pg.ts'
 import { desligarProcessos, ligarProcessos, type ProcessosDaApi } from '../src/b2.ts'
 import { entrar, ferramenta } from './ajuda.ts'
 
 /**
- * E4A pela API, com cada processo no seu lugar: o app manda o certificado ao cofre (HTTP), aceita o
+ * E4A pela API, com cada processo no seu lugar e no login dele do banco (`app_api`, `app_worker`,
+ * `app_cofre`; só a publicação usa o dono): o app manda o certificado ao cofre (HTTP), aceita o
  * termo na API, o worker captura pelo cofre (HTTP interno, com token de serviço) no governo
  * simulado, e as notas aparecem na API.
  */
@@ -41,6 +42,7 @@ let app: FastifyInstance
 let publico: FastifyInstance
 let interno: FastifyInstance
 let sqlCofre: ReturnType<typeof conectar>
+let sessoes: ReturnType<typeof conectarDaApi>
 let token: string
 let cnpj: string
 
@@ -53,14 +55,19 @@ async function esperar(ok: () => Promise<boolean>, ms = 25_000) {
 beforeAll(async () => {
   m = await simulador()
   const conectores = conectoresDeNotas()
-  sqlCofre = conectar(config.pgApi, 4)
-  const cofre = new Cofre({ sql: sqlCofre, eventos: new PortaEventos({ send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never), kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), autoridades: [AC_TESTE_PEM], rede: m.rede })
-  publico = criarCofrePublico({ cofre, sql: sqlApi(), logs })
+  sqlCofre = conectar(config.pgCofre, 4)
+  sessoes = conectarDaApi(config.pgCofre, 'heild-cofre-teste', 2)
+  const cofre = new Cofre({ sql: sqlCofre, eventos: new PortaEventos({ send: () => Promise.reject(new Error('O cofre não enfileira.')) } as never), kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: 'todos', autoridades: [AC_TESTE_PEM], rede: m.rede })
+  publico = criarCofrePublico({ cofre, sql: comPapel(sessoes, PAPEL_COFRE), logs })
   interno = criarCofreInterno({ cofre, tokens: TOKENS, logs })
   await interno.listen({ port: 0, host: '127.0.0.1' })
   const remoto = new CofreRemoto({ url: `http://127.0.0.1:${(interno.server.address() as AddressInfo).port}`, token: TOKENS.worker })
-  const ext = extensaoConectores({ conectores, confirmados: 'todos', cofre: remoto, rede: m.rede, sem_agenda: true })
-  worker = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, ...procedimentosDeNotas], extensoes: [extensaoIntegrantes(), ext, extensaoNotas({ conectores: () => ext.conectores })], conectores: ext.paraOMotor, filas: { esperaInicialSegundos: 1 } })
+  const montar = () => extensaoConectores({ conectores, confirmados: 'todos', cofre: remoto, rede: m.rede, sem_agenda: true })
+  const subir = (url: string, publicado: boolean, ext = montar()) => criarProcessos({ url, publicado, modo: 'worker', fornecedor: new FornecedorDemonstracao(), procedimentos: [...procedimentosDosIntegrantes, ...procedimentosDeNotas], extensoes: [extensaoIntegrantes(), ext, extensaoNotas({ conectores: () => ext.conectores })], conectores: ext.paraOMotor, filas: { esperaInicialSegundos: 1 } })
+  // O passo de publicação, com o dono; o worker que fica no ar não é dono de nada.
+  await (await subir(config.pgAdmin, false)).parar()
+  const ext = montar()
+  worker = await subir(config.pgWorker, true, ext)
   await worker.iniciarWorkers({ intervalo: 0.5 })
   // Sem o relógio do pg-boss: o teste faz o papel do minuto que passa.
   agendar = () => ext.conectores.agendar()
@@ -75,6 +82,7 @@ afterAll(async () => {
   await worker?.parar()
   await Promise.all([publico?.close(), interno?.close()])
   await sqlCofre?.end()
+  await sessoes?.end()
   await m?.fechar()
 })
 
@@ -113,6 +121,32 @@ describe('E4A pela API', () => {
     expect(await ferramenta(app, token, 'credencial.vincular', { credencial_id, servicos_autorizados: ['captura'], termo_versao: 'v1' })).toMatchObject({ status: 422, corpo: { codigo: 'CREDENCIAL_VENCIDA' } })
     const cadeia = await ferramenta(app, token, 'auditoria.verificar_cadeia', {}, { chave: null })
     expect(cadeia.corpo.dados).toMatchObject({ ok: true })
+  })
+
+  it('cada processo entra com o login dele e só assume o próprio papel', async () => {
+    const quem = async (sql: { unsafe: (t: string) => PromiseLike<unknown> }) => ((await sql.unsafe(`select session_user as login, (select rolsuper or rolbypassrls from pg_roles where rolname = session_user) as forte`)) as { login: string; forte: boolean }[])[0]
+    expect([await quem(sqlApi()), await quem(worker.sql), await quem(sqlCofre)]).toEqual([{ login: 'app_api', forte: false }, { login: 'app_worker', forte: false }, { login: 'app_cofre', forte: false }])
+    // Fora do papel, o login não lê nada; e trocar de papel só vale para o dele.
+    for (const sql of [sqlApi(), worker.sql, sqlCofre]) await expect(sql.unsafe('select 1 from credencial')).rejects.toThrow(/permission denied/)
+    for (const [sql, papel] of [[sqlApi(), 'worker_executor'], [sqlApi(), 'cofre_executor'], [worker.sql, 'cofre_executor'], [sqlCofre, 'api_executor'], [sqlCofre, 'worker_executor'], [sqlCofre, 'postgres']] as const) await expect(sql.unsafe(`set role ${papel}`), papel).rejects.toThrow(/permission denied/)
+  })
+
+  it('o token da API não usa certificado: recusado pela porta interna, com o registro de quem tentou', async () => {
+    const [c] = await adm`select c.id, x.id as conexao_id from credencial c join conexao x on x.escritorio_id = c.escritorio_id and x.conector_id = 'nfe_distribuicao' where c.escritorio_id = ${ESC} and c.tipo = 'a1_cliente' and c.cofre_ref is not null order by c.criado_em limit 1`
+    await adm`update credencial set situacao = 'ativa', valido_ate = now() + interval '90 days' where id = ${c!.id}`
+    const pedido = { escritorio_id: ESC, credencial_id: c!.id as string, conexao_id: c!.conexao_id as string, conector: 'nfe_distribuicao', capacidade: 'nfe.ciencia', cliente_id: CLIENTE, uso: { tipo: 'assinar_evento_nfe', evento: { nome: 'ciencia', chave: `3525${'0'.repeat(38)}12`, justificativa: null } } }
+    const pedir = (rota: string, t: string, corpo: object) => interno.inject({ method: 'POST', url: `/interno/v1/${rota}`, payload: corpo, headers: { authorization: `Bearer ${t}` } })
+    const negado = await pedir('usar', TOKENS.api, pedido)
+    expect(negado.json()).toMatchObject({ codigo: 'CHAMADOR_NAO_AUTORIZADO' })
+    expect(negado.statusCode).toBeGreaterThanOrEqual(400)
+    expect(await adm`select chamador, situacao, codigo from credencial_uso where credencial_id = ${c!.id} and capacidade = 'nfe.ciencia' order by ordem desc limit 1`).toEqual([{ chamador: 'api', situacao: 'negado', codigo: 'CHAMADOR_NAO_AUTORIZADO' }])
+    expect((await pedir('confirmar', TOKENS.api, { escritorio_id: ESC, credencial_id: c!.id, conector: 'nfe_distribuicao', capacidade: 'nfe.distribuir' })).statusCode).toBeGreaterThanOrEqual(400)
+    // O worker também não passa do que o termo autorizou (aqui, só a captura).
+    expect((await pedir('usar', TOKENS.worker, pedido)).json()).toMatchObject({ codigo: 'SERVICO_NAO_AUTORIZADO' })
+    await adm`update credencial set servicos_autorizados = '{captura,manifestacao_ciencia}' where id = ${c!.id}`
+    const assinado = await pedir('usar', TOKENS.worker, pedido)
+    expect(assinado.statusCode, assinado.body).toBe(200)
+    expect(assinado.body).toContain('<tpEvento>210210</tpEvento>')
   })
 
   it('a porta pública do cofre só recebe, e recusa sem expor o que veio', async () => {

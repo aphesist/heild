@@ -76,10 +76,11 @@ function tomar(claro: Uint8Array | undefined): Buffer {
 /**
  * AWS KMS (STACK 9). Uma chave simétrica por escritório, com troca anual ligada, achada pelo apelido
  * `alias/heild-<ambiente>-<escritorio>`. As credenciais da AWS vêm do papel da máquina, nunca de
- * arquivo. Permissões, com o contexto de cifra obrigatório:
- *  - quem recebe: DescribeKey, CreateKey, EnableKeyRotation, CreateAlias e GenerateDataKey;
- *  - quem usa: DescribeKey, Decrypt e GenerateDataKey (o refresh token que gira é regravado).
- * Nenhum dos dois tem ScheduleKeyDeletion nem DisableKey.
+ * arquivo. Permissões, com o contexto de cifra obrigatório em Decrypt e GenerateDataKey:
+ *  - `deposito`: KMS DescribeKey, CreateKey, EnableKeyRotation, CreateAlias e GenerateDataKey; S3 PutObject;
+ *  - `uso`: KMS DescribeKey, Decrypt e GenerateDataKey (o refresh token que gira é regravado); S3
+ *    GetObject, PutObject e DeleteObject (a faxina).
+ * Nenhum dos dois tem ScheduleKeyDeletion nem DisableKey. É a tabela de "Papéis na nuvem" do BE-E4A.md.
  */
 export class KmsAws implements Kms {
   readonly nome = 'aws'

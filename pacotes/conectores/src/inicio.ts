@@ -9,6 +9,7 @@ export type Impedimento = 'ensaio' | 'outro_sistema'
 export const FRASE_IMPEDIMENTO = {
   ensaio: 'Este serviço está desligado até o ensaio com o órgão confirmar o formato.',
   outro_sistema: 'Falta dizer se outro sistema já busca estas notas. O órgão mantém uma fila só por CNPJ: com dois lendo, cada um fica com parte.',
+  bloqueio: 'O órgão bloqueou as consultas deste CNPJ duas vezes seguidas. Quase sempre é outro sistema perguntando na mesma fila.',
   divide: 'Outro sistema está buscando as notas deste CNPJ no órgão, e a fila é uma só: parte delas foi para ele.',
 } as const
 

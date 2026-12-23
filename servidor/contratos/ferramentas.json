@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "becaf68979bc21b6",
+  "catalogo_hash": "cf66f5eea075a22c",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -645,7 +645,7 @@
     {
       "name": "captura_saude",
       "nome": "captura.saude",
-      "description": "Situação da captura por cliente e documento: última consulta, NSU, falha e quando volta.",
+      "description": "Situação da captura por cliente e documento: última consulta, NSU, falha e quando volta. Traz também as notas perto do prazo da manifestação conclusiva e as manifestações enviadas que o órgão ainda não confirmou.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4402,6 +4402,93 @@
       "x-heild-recorte": "notas"
     },
     {
+      "name": "nota_listar_sem_conclusao",
+      "nome": "nota.listar_sem_conclusao",
+      "description": "NF-e recebidas sem manifestação conclusiva, da que vence primeiro para a última, 20 por vez. Depois de 90 dias da autorização o silêncio vale como confirmação da operação. `prazo: \"encerrado\"` mostra as que já passaram.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "prazo": {
+            "type": "string",
+            "enum": [
+              "aberto",
+              "encerrado"
+            ]
+          },
+          "so_nao_reconhecidas": {
+            "type": "boolean"
+          },
+          "depois_de": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
+      "name": "nota_marcar_nao_reconhecida",
+      "nome": "nota.marcar_nao_reconhecida",
+      "description": "Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "nota_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "nao_reconhece": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nota_id",
+          "nao_reconhece"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "notas",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "notas"
+    },
+    {
       "name": "nota_obter",
       "nome": "nota.obter",
       "description": "Uma nota com partes, valores, tributos e os eventos dela (cancelamento, manifestação, carta de correção).",
@@ -5770,7 +5857,7 @@
     {
       "name": "rotina_reprocessar",
       "nome": "rotina.reprocessar",
-      "description": "Tenta de novo o que parou (captura, documento ou envio), pelo id que `conector.ver` lista em `parados`.",
+      "description": "Tenta de novo o que parou (captura, documento ou envio), pelo id que `conector.ver` lista em `parados`. Envio em dúvida que uma pessoa conferiu no portal: `saiu` com o protocolo conclui sem enviar de novo; `confirmo_que_nao_saiu` manda enviar.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5782,6 +5869,19 @@
           },
           "confirmo_que_nao_saiu": {
             "type": "boolean"
+          },
+          "saiu": {
+            "type": "object",
+            "properties": {
+              "protocolo": {
+                "type": "string",
+                "pattern": "^\\d{15}$"
+              }
+            },
+            "required": [
+              "protocolo"
+            ],
+            "additionalProperties": false
           },
           "motivo": {
             "type": "string",

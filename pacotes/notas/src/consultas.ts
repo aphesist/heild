@@ -1,6 +1,8 @@
 import { emDia } from '@heild/cofre'
-import { FRASE_IMPEDIMENTO } from '@heild/conectores'
+import { DUVIDA_AVISA_APOS_HORAS, FRASE_IMPEDIMENTO, semConsulta, type SemConsulta } from '@heild/conectores'
 import { ErroHeild, type Tx } from '@heild/processos'
+import { lerMarca, marca } from './marca.ts'
+import { conclusivasPorCliente, EM_DUVIDA, manifestacoesEmDuvida, prazoDaConclusiva } from './prazo.ts'
 
 /** Leituras sobre `nota`. Só SQL do escritório da transação (RLS); nenhuma fala com fora. */
 
@@ -9,8 +11,25 @@ const numero = (v: unknown) => Number(v ?? 0)
 const FALTAM = (tx: Tx) => tx`left join lateral (select sum(l.proximo - l.de + 1) filter (where l.situacao = 'aberta')::float8 as faltam, min(l.proxima_em) filter (where l.situacao = 'aberta') as lacuna_em, max(l.ultima_falha_texto) filter (where l.situacao = 'aberta') as lacuna_falha,
     max(l.terminada_em) filter (where l.situacao = 'expirada') as perdeu_em from conexao_lacuna l where l.escritorio_id = k.escritorio_id and l.conexao_id = k.conexao_id and l.capacidade = k.capacidade and l.alvo = k.alvo and l.situacao in ('aberta', 'expirada')) g on true`
 /** A SEFAZ só devolve o que recebeu nos últimos 90 dias (NT 2014.002). */
-const GUARDA_DO_ORGAO_MS = 90 * 86_400_000
-const foraDaGuarda = (em: Date) => new Date(em.getTime() - GUARDA_DO_ORGAO_MS)
+export const GUARDA_DO_ORGAO_DIAS = 90
+const foraDaGuarda = (em: Date) => new Date(em.getTime() - GUARDA_DO_ORGAO_DIAS * 86_400_000)
+
+/**
+ * O que o órgão recebeu e apagou sem que a Heild consultasse: antes do começo (a guarda contada da
+ * primeira consulta, não do dia em que o certificado chegou), nos intervalos sem consulta, e agora mesmo,
+ * se a captura está parada há mais tempo que a guarda.
+ */
+function perdidos(k: Record<string, any>, agora: Date): { de: Date | null; ate: Date }[] {
+  if (k.capacidade === DOCUMENTOS.nfse.capacidade) return []
+  const aberto = semConsulta({ guarda_dias: GUARDA_DO_ORGAO_DIAS }, k.ultima_consulta_em, agora)
+  const trechos = [
+    { de: null, ate: foraDaGuarda(k.primeira_consulta_em ? new Date(k.primeira_consulta_em) : agora) },
+    ...[...((k.buracos ?? []) as SemConsulta[]), ...(aberto ? [aberto] : [])].map((b) => ({ de: new Date(b.de), ate: new Date(b.ate) })),
+    // Trecho da fila que ficou por ler e o órgão já não guarda: do dia em que estávamos em dia até onde a guarda começava.
+    ...((k.expiradas ?? []) as { de: string | null; ate: string }[]).map((x) => ({ de: x.de ? new Date(x.de) : null, ate: foraDaGuarda(new Date(x.ate)) })),
+  ]
+  return trechos.filter((t) => !t.de || t.de < t.ate)
+}
 
 export const DOCUMENTOS = { nfe: { conector: 'nfe_distribuicao', capacidade: 'nfe.distribuir', nome: 'NF-e' }, cte: { conector: 'cte_distribuicao', capacidade: 'cte.distribuir', nome: 'CT-e' }, nfse: { conector: 'adn_nfse', capacidade: 'nfse.distribuir', nome: 'NFS-e' } } as const
 export type Documento = keyof typeof DOCUMENTOS
@@ -24,54 +43,42 @@ export interface FiltroNotas {
   depois_de?: string
 }
 
-const marca = (emitida: Date, id: string) => Buffer.from(JSON.stringify([emitida.toISOString(), id])).toString('base64url')
-function lerMarca(v: string | undefined): [string, string] | null {
-  if (!v) return null
-  try {
-    const [d, id] = JSON.parse(Buffer.from(v, 'base64url').toString()) as [string, string]
-    if (typeof id === 'string' && !Number.isNaN(Date.parse(d))) return [new Date(d).toISOString(), id]
-  } catch {
-    // cai no erro abaixo
-  }
-  throw new ErroHeild('CURSOR_INVALIDO', 'O cursor da lista não vale mais; comece do início.', 'depois_de')
-}
-
 const LINHAS = 20
 
 /** Totais do filtro e 20 linhas, da mais nova para a mais velha. O XML nunca sai por aqui. */
-export async function listarNotas(tx: Tx, sentido: 'entrada' | 'saida', f: FiltroNotas) {
+export async function listarNotas(tx: Tx, agora: Date, sentido: 'entrada' | 'saida', f: FiltroNotas) {
   const de = lerMarca(f.depois_de)
   const busca = f.busca ? `%${f.busca.replaceAll(/[\\%_]/g, '\\$&')}%` : null
   const onde = tx`cliente_id = ${f.cliente_id} and sentido = ${sentido}
     and (${f.competencia ?? null}::text is null or competencia = ${f.competencia ?? null}) and (${f.modelo ?? null}::text is null or modelo = ${f.modelo ?? null}) and (${f.situacao ?? null}::text is null or situacao = ${f.situacao ?? null})
     and (${busca}::text is null or ${sentido === 'entrada' ? tx`emitente_nome` : tx`destinatario_nome`} ilike ${busca} or numero = ${f.busca ?? null} or chave = ${f.busca ?? null})`
   const linhas = await tx`
-    select id, modelo, chave, numero, serie, emitida_em, competencia, emitente_nome, emitente_documento, destinatario_nome, destinatario_documento, valor_centavos, situacao, completude, manifestacao, papel
-    from nota where ${onde} and (${de?.[0] ?? null}::timestamptz is null or (emitida_em, id) < (${de?.[0] ?? null}::timestamptz, ${de?.[1] ?? null}::text)) order by emitida_em desc, id desc limit ${LINHAS + 1}`
+    select id, modelo, chave, numero, serie, emitida_em, competencia, emitente_nome, emitente_documento, destinatario_nome, destinatario_documento, valor_centavos, situacao, completude, manifestacao, papel, conclusiva_ate, nao_reconhecida_em, ${EM_DUVIDA(tx)} as aguardando
+    from nota n where ${onde} and (${de?.[0] ?? null}::timestamptz is null or (emitida_em, id) < (${de?.[0] ?? null}::timestamptz, ${de?.[1] ?? null}::text)) order by emitida_em desc, id desc limit ${LINHAS + 1}`
   const pagina = linhas.slice(0, LINHAS)
   const ultima = pagina.at(-1)
   // Os totais são do filtro inteiro e só vão na primeira página.
   const totais = de ? null : await tx`select modelo, count(*)::int as quantidade, coalesce(sum(valor_centavos) filter (where situacao = 'autorizada'), 0) as valor_centavos, count(*) filter (where situacao <> 'autorizada')::int as canceladas, count(*) filter (where completude = 'resumo')::int as so_resumo from nota where ${onde} group by modelo order by modelo`
   return {
     ...(totais ? { totais: totais.map((t) => ({ modelo: t.modelo, quantidade: t.quantidade, valor_centavos: numero(t.valor_centavos), canceladas: t.canceladas, so_resumo: t.so_resumo })) } : {}),
-    notas: pagina.map(({ emitida_em, valor_centavos, emitente_nome, emitente_documento, destinatario_nome, destinatario_documento, ...l }) => ({ ...l, emitida_em: (emitida_em as Date).toISOString(), valor_centavos: numero(valor_centavos), outra_parte: sentido === 'entrada' ? { nome: emitente_nome, documento: emitente_documento } : { nome: destinatario_nome, documento: destinatario_documento } })),
+    notas: pagina.map(({ emitida_em, valor_centavos, emitente_nome, emitente_documento, destinatario_nome, destinatario_documento, conclusiva_ate, nao_reconhecida_em, aguardando, ...l }) => ({ ...l, conclusiva: prazoDaConclusiva({ ...l, conclusiva_ate, nao_reconhecida_em, aguardando } as never, agora), emitida_em: (emitida_em as Date).toISOString(), valor_centavos: numero(valor_centavos), outra_parte: sentido === 'entrada' ? { nome: emitente_nome, documento: emitente_documento } : { nome: destinatario_nome, documento: destinatario_documento } })),
     proximo: linhas.length > LINHAS && ultima ? marca(ultima.emitida_em as Date, ultima.id as string) : null,
   }
 }
 
-export async function obterNota(tx: Tx, id: string) {
-  const [n] = await tx`select * from nota where id = ${id}`
+export async function obterNota(tx: Tx, agora: Date, id: string) {
+  const [n] = await tx`select n.*, ${EM_DUVIDA(tx)} as aguardando from nota n where id = ${id}`
   if (!n) throw new ErroHeild('NAO_ENCONTRADO', 'Nota não encontrada.', 'nota_id')
   const eventos = await tx`select tipo, sequencia, descricao, registrado_em, protocolo from nota_evento where cliente_id = ${n.cliente_id} and chave = ${n.chave} order by registrado_em nulls first, sequencia limit 50`
-  const { escritorio_id: _, item_id, valor_centavos, ...resto } = n
-  return { ...resto, valor_centavos: numero(valor_centavos), original_guardado: Boolean(item_id), eventos: eventos.map((e) => ({ ...e })) }
+  const { escritorio_id: _, item_id, valor_centavos, aguardando, conclusiva_ate, ...resto } = n
+  return { ...resto, valor_centavos: numero(valor_centavos), original_guardado: Boolean(item_id), conclusiva: prazoDaConclusiva({ ...resto, conclusiva_ate, aguardando } as never, agora), eventos: eventos.map((e) => ({ ...e })) }
 }
 
 /**
  * Completude da competência (NFE-020 a 022): buracos na numeração das saídas, resumos sem o XML
  * inteiro, trecho que a SEFAZ pulou e, quando informada, a receita declarada contra a das notas.
  */
-export async function verificarCompletude(tx: Tx, e: { cliente_id: string; competencia: string; receita_declarada_centavos?: number }) {
+export async function verificarCompletude(tx: Tx, agora: Date, e: { cliente_id: string; competencia: string; receita_declarada_centavos?: number }) {
   // Mês fechado só está completo se alguém consultou o órgão depois que ele acabou.
   const [ano, mes] = e.competencia.split('-').map(Number) as [number, number]
   const [inicio, fim] = [new Date(Date.UTC(ano, mes - 1, 1, 3)), new Date(Date.UTC(ano, mes, 1, 3))]
@@ -85,8 +92,8 @@ export async function verificarCompletude(tx: Tx, e: { cliente_id: string; compe
       coalesce(sum(valor_centavos) filter (where sentido = 'saida' and situacao = 'autorizada'), 0) as saidas, coalesce(sum(valor_centavos) filter (where sentido = 'entrada' and situacao = 'autorizada'), 0) as entradas
     from nota where cliente_id = ${e.cliente_id} and competencia = ${e.competencia}`
   const cursores = await tx`
-    select k.capacidade, k.situacao, k.motivo, k.criado_em, k.ultimo_sucesso_em, k.ultima_falha_texto, g.faltam,
-      (select max(l.terminada_em) from conexao_lacuna l where l.escritorio_id = k.escritorio_id and l.conexao_id = k.conexao_id and l.capacidade = k.capacidade and l.alvo = k.alvo and l.situacao = 'expirada' and (l.em_dia_ate is null or l.em_dia_ate < ${fim})) as perdeu_em
+    select k.capacidade, k.situacao, k.motivo, k.primeira_consulta_em, k.ultima_consulta_em, k.buracos, k.ultimo_sucesso_em, k.ultima_falha_texto, g.faltam,
+      (select jsonb_agg(jsonb_build_object('de', l.em_dia_ate, 'ate', l.terminada_em) order by l.terminada_em) from conexao_lacuna l where l.escritorio_id = k.escritorio_id and l.conexao_id = k.conexao_id and l.capacidade = k.capacidade and l.alvo = k.alvo and l.situacao = 'expirada') as expiradas
     from conexao_cursor k ${FALTAM(tx)} where k.cliente_id = ${e.cliente_id} order by k.capacidade`
   const alertas: string[] = []
   if (!cursores.length) alertas.push('Nenhuma captura automática ligada para este cliente.')
@@ -96,8 +103,8 @@ export async function verificarCompletude(tx: Tx, e: { cliente_id: string; compe
     else if (!c.ultimo_sucesso_em || new Date(c.ultimo_sucesso_em) < fim) alertas.push(`A captura de ${doc} ainda não consultou o órgão depois do fim do mês.`)
     if (c.faltam) alertas.push(`${doc}: até ${numero(c.faltam).toLocaleString('pt-BR')} documentos passaram pela fila do órgão sem chegar aqui e estão sendo buscados um a um.`)
     // O que o órgão já não guarda não chega mais por aqui: quem fecha o mês precisa saber, e trazer o XML de outro lugar.
-    const limite = c.capacidade === DOCUMENTOS.nfse.capacidade ? null : [c.criado_em, c.perdeu_em].filter(Boolean).map((x) => foraDaGuarda(new Date(x as string))).filter((x) => x > inicio).sort((a, b) => b.getTime() - a.getTime())[0]
-    if (limite) alertas.push(`${doc}: o órgão só guarda 90 dias. O que ele recebeu antes de ${dia.format(limite)} pode não ter chegado aqui; peça os XML ao cliente e confira.`)
+    for (const p of perdidos(c, agora).filter((p) => p.ate > inicio && (!p.de || p.de < fim)))
+      alertas.push(`${doc}: o órgão só guarda ${GUARDA_DO_ORGAO_DIAS} dias. O que ele recebeu ${p.de ? `entre ${dia.format(p.de)} e ${dia.format(p.ate)}` : `antes de ${dia.format(p.ate)}`} pode não ter chegado aqui; peça os XML ao cliente e confira.`)
   }
   const saidas = numero(t!.saidas)
   const diferenca = e.receita_declarada_centavos === undefined ? null : e.receita_declarada_centavos - saidas
@@ -151,7 +158,11 @@ export async function saudeDaCaptura(tx: Tx, agora: Date, f: { cliente_id?: stri
   return {
     capturas: pagina.map((k) => ({ cliente_id: k.cliente_id, cliente: k.cliente ?? 'Escritório (autXML)', capacidade: k.capacidade, ...fraseDaCaptura(k, agora), ultimo_sucesso_em: k.ultimo_sucesso_em, proxima_em: k.proxima_em, pode_consultar_em: emDia(k.nao_antes_de, agora) ? k.nao_antes_de : null, faltam: numero(k.faltam), busca_em: k.lacuna_em ?? null,
       /** Houve trecho que o órgão já não guarda: o que ele recebeu antes desta data pode não ter chegado. */
-      perdidos_antes_de: k.perdeu_em ? foraDaGuarda(new Date(k.perdeu_em as string)) : null, documentos: numero(k.itens_total), codigo: k.ultima_falha_codigo })),
+      perdidos_antes_de: k.perdeu_em ? foraDaGuarda(new Date(k.perdeu_em as string)) : null,
+      /** Trechos em que ninguém consultou por mais tempo do que o órgão guarda. */
+      sem_consulta: perdidos(k, agora).flatMap((p) => (p.de ? [{ de: p.de.toISOString(), ate: p.ate.toISOString() }] : [])), documentos: numero(k.itens_total), codigo: k.ultima_falha_codigo })),
+    // Só na primeira página: são do filtro inteiro, não da captura.
+    ...(f.depois_de ? {} : { conclusivas: await conclusivasPorCliente(tx, agora, f), manifestacoes_em_duvida: await manifestacoesEmDuvida(tx, DUVIDA_AVISA_APOS_HORAS, f) }),
     proximo: linhas.length > 100 && ultima ? `${ultima.alvo as string}:${ultima.capacidade as string}` : null,
   }
 }

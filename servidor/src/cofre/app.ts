@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { atenderUso, ErroCofre, chamadorDoToken, conferirTokens, type Chamador, type Cofre, type Deposito } from '@heild/cofre'
+import { atenderConfirmacao, atenderUso, ErroCofre, chamadorDoToken, conferirTokens, type Chamador, type Cofre, type Deposito } from '@heild/cofre'
 import { envelopeParaHttp, ErroHeild, ErroPermissao, type ContextoExec } from '@heild/processos'
 import { abrirSessao, verificarToken } from '../auth/sessao.ts'
 import { config } from '../config.ts'
@@ -59,7 +59,10 @@ export function criarCofrePublico(o: { cofre: Cofre; sql: Sql; logs?: Logs }): F
     const claims = await verificarToken(req.headers.authorization)
     const espera = consumir(`deposito:${claims.tipo}:${claims.escritorio_id}:${claims.sub}`, LIMITES.deposito)
     if (espera) throw new ErroApi('LIMITE_TAXA', { detalhes: { tentar_de_novo_em: espera } })
-    const s = await abrirSessao(o.sql, claims)
+    // Quem nunca entrou no app ainda não tem conta ativa, e o cofre não ativa conta: o banco recusa.
+    const s = await abrirSessao(o.sql, claims).catch((e: Error & { code?: string }) => {
+      throw e.code === '42501' ? new ErroApi('CONTA_INATIVA') : e
+    })
     const v = EntradaDeposito.safeParse(req.body)
     if (!v.success) throw erroDeEntrada(v.error.issues)
     const ctx: ContextoExec = { escritorio_id: claims.escritorio_id, ator: s.ctx.ator, origem: 'tela' }
@@ -76,7 +79,7 @@ export function criarCofrePublico(o: { cofre: Cofre; sql: Sql; logs?: Logs }): F
   return app
 }
 
-export function criarCofreInterno(o: { cofre: Pick<Cofre, 'usar'>; tokens: Partial<Record<Chamador['nome'], string>>; logs?: Logs }): FastifyInstance {
+export function criarCofreInterno(o: { cofre: Pick<Cofre, 'usar' | 'confirmar'>; tokens: Partial<Record<Chamador['nome'], string>>; logs?: Logs }): FastifyInstance {
   conferirTokens(o.tokens)
   // O pedido mais longo é o de um órgão lento (120 s); o corpo maior, o de um XML assinado em base64.
   const app = Fastify({ logger: registro(o.logs), bodyLimit: 8 * 1024 * 1024, requestTimeout: 135_000 })
@@ -86,14 +89,16 @@ export function criarCofreInterno(o: { cofre: Pick<Cofre, 'usar'>; tokens: Parti
     return rep.code(e.statusCode && e.statusCode < 500 ? e.statusCode : 500).send({ codigo: 'COFRE_INDISPONIVEL', mensagem: 'O cofre não conseguiu atender o pedido.' })
   })
   app.get('/interno/v1/saude', async () => ({ ok: true }))
-  app.post('/interno/v1/usar', {
-    // Antes de ler o corpo: sem o token, nada é lido.
-    onRequest: async (req, rep) => {
-      if (!chamadorDoToken(req.headers.authorization, o.tokens)) return rep.code(401).send({ codigo: 'SERVICO_NAO_AUTORIZADO', mensagem: 'Token de serviço inválido.' })
-    },
-  }, async (req, rep) => {
-    const r = await atenderUso(o.cofre, req.body, chamadorDoToken(req.headers.authorization, o.tokens)!)
-    return rep.code(r.status).send(r.corpo)
-  })
+  for (const [rota, atender] of [['usar', atenderUso], ['confirmar', atenderConfirmacao]] as const) {
+    app.post(`/interno/v1/${rota}`, {
+      // Antes de ler o corpo: sem o token, nada é lido.
+      onRequest: async (req, rep) => {
+        if (!chamadorDoToken(req.headers.authorization, o.tokens)) return rep.code(401).send({ codigo: 'SERVICO_NAO_AUTORIZADO', mensagem: 'Token de serviço inválido.' })
+      },
+    }, async (req, rep) => {
+      const r = await atender(o.cofre as Cofre, req.body, chamadorDoToken(req.headers.authorization, o.tokens)!)
+      return rep.code(r.status).send(r.corpo)
+    })
+  }
   return app
 }

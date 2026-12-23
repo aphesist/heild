@@ -1,7 +1,7 @@
 import type { PgBoss } from 'pg-boss'
 import { z } from 'zod'
 import type { Sql, Tx } from '../banco.ts'
-import { comEscritorio, hashDe, travarEfeito } from '../banco.ts'
+import { comEscritorio, hashDe, papelDe, travarEfeito } from '../banco.ts'
 import {
   ErroEntrada,
   ErroPassageiro,
@@ -20,7 +20,7 @@ import {
 } from '../contexto.ts'
 import { autorizarFerramenta, autorizarPerfil, exigeCartaoSempre, metadadosDoCatalogo, type Ferramenta } from '../dominio.ts'
 import type { PortaEventos } from '../eventos.ts'
-import { FILAS, enfileirar } from '../fila.ts'
+import { FILAS, PUBLIQUE, enfileirar } from '../fila.ts'
 import { estimar, centavosDe, modeloPara, type ConfigModelos, type FornecedorModelo } from '../operarios/fornecedor.ts'
 import { ErroOrcamento, acertar, reservar } from '../operarios/orcamento.ts'
 import { rodarValidadores, type ResultadoNomeado } from '../validadores/registro.ts'
@@ -136,6 +136,9 @@ const congelar = <T>(o: T): T => {
   return o
 }
 
+/** O que os validadores do cartão veem: os argumentos (soltos e em `argumentos`) e o que a execução preparou, que vale mais. */
+const dadosDaRevalidacao = (s: { saidas: Readonly<Record<string, unknown>> }, argumentos: unknown) => ({ ...(argumentos as object), ...s.saidas, argumentos })
+
 /**
  * O motor de procedimentos (AGENTICO 4.2). O estado de cada processo é dado do domínio, no banco:
  * cada passo é um job do pg-boss com chave (execução, passo, tentativa), o resultado é gravado
@@ -185,6 +188,17 @@ export class Motor {
         on conflict (id, versao) do update set id = excluded.id returning hash`
       if (linha!.hash !== p.hash) throw new Error(`${p.id} v${p.versao} mudou sem subir a versão (hash diferente do publicado).`)
     }
+  }
+
+  /** O worker que não é dono do banco não publica: confere se o publicado é o código que ele tem. */
+  async conferirVersoes() {
+    const linhas = await this.d.sql.begin(async (tx) => {
+      await tx`select set_config('role', ${papelDe(this.d.sql)}, true)`
+      return tx`select id, versao, hash from procedimento_versao`
+    })
+    const publicadas = new Map(linhas.map((l) => [`${l.id} v${l.versao}`, l.hash as string]))
+    const fora = [...this.procedimentos.values()].filter((p) => publicadas.get(`${p.id} v${p.versao}`) !== p.hash).map((p) => `${p.id} v${p.versao}`)
+    if (fora.length) throw new Error(`${PUBLIQUE}: ${fora.join(', ')}.`)
   }
 
   private ferramenta(nome: string): Ferramenta {
@@ -685,12 +699,21 @@ export class Motor {
       if (exigeCartaoSempre(f) && !(ap as { por_categoria?: string }).por_categoria) throw new ErroRegra('SEM_APROVACAO', `${f.nome} exige cartão humano; não pode ser dispensado.`)
       return null
     }
-    const [c] = await tx`select id, status, ferramenta, argumentos_hash, decidido_por, execucao_id from cartao_aprovacao where id = ${ap.cartao_id ?? ''}`
+    const [c] = await tx`select id, status, ferramenta, argumentos, argumentos_hash, decidido_por, pode_aprovar, execucao_id from cartao_aprovacao where id = ${ap.cartao_id ?? ''}`
     if (!argumentos) throw new ErroRegra('SEM_APROVACAO', `${f.nome}: argumentos aprovados ausentes.`)
     const hashEsperado = hashDe(argumentos)
     const [pessoa] = c?.decidido_por ? await tx`select id from usuario where id = ${c.decidido_por}` : []
-    if (!c || !['aprovado', 'editado_e_aprovado'].includes(c.status) || c.ferramenta !== f.nome || c.execucao_id !== ex.id || c.argumentos_hash !== hashEsperado || !pessoa)
+    if (!c || !['aprovado', 'editado_e_aprovado'].includes(c.status) || c.ferramenta !== f.nome || c.execucao_id !== ex.id || c.argumentos_hash !== hashEsperado || hashDe(c.argumentos) !== hashEsperado || !pessoa || !(c.pode_aprovar as string[]).includes(c.decidido_por))
       throw new ErroRegra('SEM_APROVACAO', `${f.nome} só sai com cartão aprovado por uma pessoa, com estes mesmos argumentos.`)
+    // Na hora de sair, os argumentos passam de novo pelo esquema e pelos validadores do cartão: o que foi
+    // aprovado tem de ser ainda o que esta execução preparou, mesmo que alguém tenha mexido na linha.
+    const passo = this.versao(ex.procedimento_id, ex.versao).passos.find((x) => x.nome === nomePasso)
+    if (passo?.tipo === 'aprovacao') {
+      const v = passo.esquema.safeParse(argumentos)
+      if (!v.success || hashDe(v.data) !== hashEsperado) throw new ErroRegra('ARGUMENTOS_INVALIDOS', `${f.nome}: os argumentos aprovados não passam mais na conferência.`)
+      const falhas = (await rodarValidadores(passo.revalidar ?? [], dadosDaRevalidacao(s, v.data), tx)).filter((r) => !r.ok)
+      if (falhas.length) throw new ErroRegra(falhas[0]!.codigo ?? 'VALIDACAO', falhas.map((r) => r.mensagem).join(' '))
+    }
     return c.id
   }
 
@@ -855,7 +878,7 @@ export class Motor {
       if (d.decisao === 'editar') {
         const v = passo.esquema.safeParse(d.argumentos_editados)
         if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.'), mensagem: i.message })))
-        const r = await rodarValidadores(passo.revalidar ?? [], { ...s.saidas, argumentos: v.data }, tx)
+        const r = await rodarValidadores(passo.revalidar ?? [], dadosDaRevalidacao(s, v.data), tx)
         const falhas = r.filter((x) => !x.ok)
         if (falhas.length) throw new ErroRegra(falhas[0]!.codigo ?? 'VALIDACAO', falhas.map((x) => x.mensagem).join(' '))
         argumentos = v.data as Record<string, unknown>

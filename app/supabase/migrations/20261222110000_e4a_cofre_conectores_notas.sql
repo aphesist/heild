@@ -5,7 +5,8 @@
 --   2. Conector (catálogo publicado pelo worker), conexão, cursor, execução, item bruto, cache,
 --      ritmo e consumo.
 --   3. Nota fiscal e os eventos dela.
---   4. Funções do worker que atravessam escritórios (só devolvem quem está vencido, nunca dado).
+--   4. Quem pode o quê: um papel para cada processo (API, worker e cofre).
+--   5. Funções do worker e do cofre que atravessam escritórios (só devolvem quem está vencido, nunca dado).
 
 -- 1. Credencial ---------------------------------------------------------------------------
 
@@ -41,12 +42,14 @@ create table public.credencial (
   substituida_por text,
   revogada_em timestamptz,
   revogada_motivo text,
+  -- Se foi o próprio cliente, só um aceite novo dele religa.
+  revogada_por text check (revogada_por is null or revogada_por in ('pessoa','pessoa_cliente','sistema')),
   -- Referência opaca do cifrado. Sem a chave do KMS e o depósito, não abre nada.
   cofre_ref text,
   avisos_enviados text[] not null default '{}',
   ultimo_uso_em timestamptz,
   usos bigint not null default 0,
-  -- Primeiro uso que o outro lado aceitou. Até lá, o cifrado da anterior não é apagado.
+  -- Primeira resposta boa, conferida por quem leu (a SEFAZ recusa com HTTP 200). Até lá, o cifrado da anterior não é apagado.
   confirmada_em timestamptz,
   primary key (escritorio_id, id),
   foreign key (escritorio_id, cliente_id) references public.cliente (escritorio_id, id),
@@ -56,7 +59,7 @@ create table public.credencial (
 -- Uma credencial ativa por titular, tipo e destino: trocar substitui, não acumula.
 create unique index credencial_ativa on public.credencial (escritorio_id, tipo, coalesce(cliente_id, ''), coalesce(usuario_id, ''), coalesce(destino, '')) where situacao = 'ativa';
 create index credencial_por_cliente on public.credencial (escritorio_id, cliente_id, criado_em desc) where cliente_id is not null;
-create index credencial_a_apagar on public.credencial (criado_em) where cofre_ref is not null and situacao in ('revogada','substituida','a_vincular');
+create index credencial_a_apagar on public.credencial (criado_em) where cofre_ref is not null and situacao in ('revogada','substituida','a_vincular','vencida');
 create index credencial_validade on public.credencial (valido_ate) where situacao = 'ativa' and valido_ate is not null;
 
 -- Cada uso do segredo, anotado ANTES de acontecer: `iniciado` sem fim é prova de que algo saiu e não
@@ -83,8 +86,11 @@ create table public.credencial_uso (
   codigo text,
   status_http integer,
   terminado_em timestamptz,
+  -- Quem pediu leu a resposta e o órgão aceitou. Com cartão, é o que o torna gasto.
+  aceito_em timestamptz,
   primary key (escritorio_id, id)
 );
+create index credencial_uso_cartao on public.credencial_uso (escritorio_id, cartao_id) where cartao_id is not null and aceito_em is not null;
 create index credencial_uso_lista on public.credencial_uso (escritorio_id, credencial_id, ordem desc);
 create index credencial_uso_aberto on public.credencial_uso (criado_em) where situacao = 'iniciado';
 
@@ -163,6 +169,15 @@ create table public.conexao_cursor (
   proxima_em timestamptz not null default now(),
   -- O órgão pediu para esperar até aqui (137, 656, 429): nem o pedido de uma pessoa consulta antes.
   nao_antes_de timestamptz,
+  -- O órgão bloqueou o CNPJ (656) até aqui, e quantas vezes seguidas: vale também para a busca por número.
+  bloqueado_ate timestamptz,
+  bloqueios_seguidos integer not null default 0,
+  -- A primeira e a última vez que o órgão respondeu, e os trechos que ele apagou antes de alguém consultar.
+  primeira_consulta_em timestamptz,
+  ultima_consulta_em timestamptz,
+  buracos jsonb not null default '[]',
+  -- A resposta sobre outro sistema que já foi levada em conta (credencial e valor).
+  resposta_ref text,
   tentativas integer not null default 0,
   -- Quem está com o cursor agora e até quando (o processo que cai solta sozinho).
   execucao_id text,
@@ -240,6 +255,8 @@ create table public.conexao_execucao (
   -- O efeito pode já ter chegado lá fora (queda, tempo esgotado): confere antes de repetir.
   pode_ter_saido boolean not null default false,
   resposta jsonb,
+  -- Envio em dúvida que uma pessoa conferiu lá fora: saiu (com o protocolo) ou não saiu. O worker conclui com isto.
+  resolucao jsonb,
   custo_centavos numeric(14,4) not null default 0,
   tabela_ref text,
   erro_codigo text,
@@ -386,6 +403,13 @@ create table public.nota (
   protocolo text,
   manifestacao text not null default 'nenhuma' check (manifestacao in ('nenhuma','ciencia','confirmada','desconhecida','nao_realizada')),
   manifestacao_em timestamptz,
+  -- Data da autorização de uso: é dela que correm os prazos da manifestação.
+  autorizada_em timestamptz,
+  -- Até quando cabe a conclusiva (autorização + 90 dias), só na NF-e em que o cliente é o destinatário. Depois, o silêncio confirma.
+  conclusiva_ate timestamptz,
+  -- O cliente disse que não reconhece a operação. Sem o evento registrado, o silêncio a confirma.
+  nao_reconhecida_em timestamptz,
+  nao_reconhecida_por text,
   -- Onde está o original (o item bruto) e, quando o armazenamento existir, o documento da plataforma.
   item_id text,
   hash_xml text,
@@ -400,6 +424,8 @@ create index nota_lista on public.nota (escritorio_id, cliente_id, sentido, emit
 create index nota_competencia on public.nota (escritorio_id, cliente_id, competencia, modelo, sentido);
 create index nota_sequencia on public.nota (escritorio_id, cliente_id, modelo, serie, numero) where sentido = 'saida';
 create index nota_resumo on public.nota (escritorio_id, cliente_id, emitida_em) where completude = 'resumo';
+
+create index nota_sem_conclusao on public.nota (escritorio_id, conclusiva_ate, id) where conclusiva_ate is not null and situacao = 'autorizada' and manifestacao in ('nenhuma','ciencia');
 
 create table public.nota_evento (
   escritorio_id text not null references public.escritorio (id) on delete cascade,
@@ -429,27 +455,20 @@ begin
     execute format('create policy %I on public.%I for select using (escritorio_id = public.escritorio_atual())', t || '_ler', t);
     execute format('create policy %I on public.%I for insert with check (escritorio_id = public.escritorio_atual())', t || '_inserir', t);
     execute format('create policy %I on public.%I for update using (escritorio_id = public.escritorio_atual()) with check (escritorio_id = public.escritorio_atual())', t || '_atualizar', t);
-    execute format('revoke all on public.%I from anon, authenticated', t);
-    execute format('grant select, insert, update on public.%I to api_executor', t);
+    -- `api_executor` nasce com tudo em toda tabela nova (privilégio padrão da B1): aqui começa do zero.
+    execute format('revoke all on public.%I from anon, authenticated, api_executor', t);
   end loop;
   foreach t in array array['credencial','conexao','conexao_cursor','conexao_lacuna','conexao_execucao','nota'] loop
     execute format('create trigger tocar before update on public.%I for each row execute function public.tocar_atualizado_em()', t);
   end loop;
 end $$;
 
--- O uso só muda enquanto está aberto: fechado, nem a API reescreve.
-drop policy credencial_uso_atualizar on public.credencial_uso;
-create policy credencial_uso_fechar on public.credencial_uso for update using (escritorio_id = public.escritorio_atual() and situacao = 'iniciado') with check (escritorio_id = public.escritorio_atual() and situacao <> 'iniciado');
-
--- O evento de uma nota não muda depois de gravado.
-revoke update on public.nota_evento from api_executor;
 
 alter table public.conector enable row level security;
 alter table public.conector force row level security;
 create policy conector_ler on public.conector for select using (true);
 create policy conector_publicar on public.conector for all to current_user using (true) with check (true);
-revoke all on public.conector from anon, authenticated;
-grant select on public.conector to api_executor;
+revoke all on public.conector from anon, authenticated, api_executor;
 
 do $$
 declare t text;
@@ -459,12 +478,100 @@ begin
     execute format('alter table public.%I force row level security', t);
     -- Sem escritório não há recorte a fazer: a porta é só da API e do worker.
     execute format('create policy %I on public.%I for all to api_executor using (true) with check (true)', t || '_servico', t);
-    execute format('revoke all on public.%I from anon, authenticated', t);
-    execute format('grant select, insert, update on public.%I to api_executor', t);
+    execute format('revoke all on public.%I from anon, authenticated, api_executor', t);
   end loop;
 end $$;
 
--- 4. Funções do worker ---------------------------------------------------------------------
+-- 4. Quem pode o quê ----------------------------------------------------------------------
+
+-- Três processos, três papéis, cada um com o seu login (`app_api`, `app_worker`, `app_cofre`). Quem
+-- toma a conexão de um não escreve o que é do outro:
+--   * api_executor: aceita termo, revoga, liga captura, pergunta. Não anota uso de credencial, não cria
+--     credencial, não muda nota e não põe envio na rua: só devolve à fila um envio que já existe.
+--   * worker_executor: o mesmo que a API, mais o que só a rotina grava (notas, envios, itens).
+--   * cofre_executor: não herda de ninguém. Lê o que precisa para decidir e grava a trilha do uso.
+-- Ninguém apaga linha destas tabelas; o que se apaga sai pela faxina, em função própria.
+do $$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'worker_executor') then create role worker_executor nologin nobypassrls inherit; end if;
+  if not exists (select 1 from pg_roles where rolname = 'cofre_executor') then create role cofre_executor nologin nobypassrls noinherit; end if;
+end $$;
+grant api_executor to worker_executor;
+grant usage on schema public, heild_interno to api_executor, worker_executor, cofre_executor;
+
+-- A mesma regra de antes (o escritório das claims), sem passar pelo esquema `auth`: usá-lo obrigaria o
+-- cofre a herdar de `authenticated`, que lê todas as tabelas.
+create or replace function public.escritorio_atual() returns text
+language sql stable as $$
+  select nullif(nullif(current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'escritorio_id', '')
+$$;
+
+grant select on public.credencial, public.credencial_uso, public.conector, public.nota, public.nota_evento to api_executor;
+grant update (situacao, servicos_autorizados, termo_versao, termo_aceito_em, termo_aceito_por, outro_sistema, compartilhada_com, substituida_por, versao, revogada_em, revogada_motivo, revogada_por) on public.credencial to api_executor;
+grant select, insert, update on public.conexao, public.conexao_cursor, public.conexao_lacuna, public.conexao_execucao, public.conexao_cache, public.conexao_ritmo, public.conexao_consumo, public.conector_teto, public.conector_cache_global, public.conector_ritmo_global to api_executor;
+grant select, insert on public.conexao_item to api_executor;
+grant update (situacao, tentativas, proxima_em, erro_codigo, erro_texto) on public.conexao_item to api_executor;
+grant update (nao_reconhecida_em, nao_reconhecida_por) on public.nota to api_executor;
+
+grant update (avisos_enviados) on public.credencial to worker_executor;
+grant update on public.conexao_item to worker_executor;
+grant insert, update on public.nota to worker_executor;
+-- O evento de uma nota não muda depois de gravado.
+grant insert on public.nota_evento to worker_executor;
+
+grant select, insert on public.credencial to cofre_executor;
+grant update (situacao, cofre_ref, ultimo_uso_em, usos, confirmada_em) on public.credencial to cofre_executor;
+grant select, insert, update on public.credencial_uso to cofre_executor;
+grant select (escritorio_id, id, conector_id, ambiente, situacao) on public.conexao to cofre_executor;
+grant select (escritorio_id, id, nome, documento) on public.cliente to cofre_executor;
+grant select on public.cartao_aprovacao to cofre_executor;
+grant select (escritorio_id, id, estado) on public.execucao to cofre_executor;
+-- O perfil de quem envia o certificado (a mesma conta da API) e o fecho da trilha na cadeia do escritório.
+grant select on public.escritorio, public.usuario, public.vinculo_setor, public.excecao_tela, public.carteira_cliente, public.assinatura to cofre_executor;
+grant insert on public.evento to cofre_executor;
+grant usage on sequence public.versao_linha to cofre_executor;
+grant select, insert on public.mudanca to cofre_executor;
+grant select, insert, update on public.cadeia_evento to cofre_executor;
+
+-- O que cada papel faz com uma credencial: revogada não volta; o cofre só recebe e desiste.
+create or replace function public.credencial_ciclo() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.situacao <> 'a_vincular' or new.confirmada_em is not null then raise exception 'Credencial nasce sem termo e sem confirmação.' using errcode = '42501'; end if;
+    return new;
+  end if;
+  if old.situacao = 'revogada' and new.situacao <> 'revogada' then raise exception 'Credencial revogada não volta (%).', old.id using errcode = '42501'; end if;
+  if current_user = 'cofre_executor' and new.situacao <> old.situacao and not (old.situacao = 'a_vincular' and new.situacao = 'revogada') then raise exception 'O cofre não aceita termo nem troca credencial.' using errcode = '42501'; end if;
+  return new;
+end $$;
+create trigger ciclo before insert or update on public.credencial for each row execute function public.credencial_ciclo();
+
+-- O uso fecha uma vez, e depois só ganha a hora em que o órgão aceitou.
+create or replace function public.credencial_uso_so_fecha() returns trigger language plpgsql as $$
+begin
+  if old.situacao = 'iniciado' and new.situacao <> 'iniciado' and (to_jsonb(new) - array['situacao','codigo','status_http','terminado_em']) = (to_jsonb(old) - array['situacao','codigo','status_http','terminado_em']) then return new; end if;
+  if old.situacao = 'ok' and old.aceito_em is null and (to_jsonb(new) - 'aceito_em') = (to_jsonb(old) - 'aceito_em') then return new; end if;
+  raise exception 'O registro de uso não muda depois de fechado (%).', old.id using errcode = '42501';
+end $$;
+create trigger so_fecha before update on public.credencial_uso for each row execute function public.credencial_uso_so_fecha();
+
+-- A API pergunta (consulta) e, no envio que já existe, só o devolve à fila com o que a pessoa decidiu:
+-- não cria envio, não troca o que vai sair, a chave, o cartão nem a resposta.
+create or replace function public.conexao_execucao_da_api() returns trigger language plpgsql as $$
+declare livres text[] := array['situacao','tentativas','proxima_em','em_execucao_ate','terminado_em','motivo','pode_ter_saido','resolucao','erro_codigo','erro_texto','codigo_externo','atualizado_em'];
+begin
+  if current_user <> 'api_executor' then return new; end if;
+  if tg_op = 'INSERT' then
+    if new.tipo <> 'consulta' then raise exception 'A API não cria envio nem captura: isso é do worker.' using errcode = '42501'; end if;
+    return new;
+  end if;
+  if old.tipo = 'consulta' and new.tipo = 'consulta' then return new; end if;
+  if new.situacao <> 'na_fila' or (to_jsonb(new) - livres) <> (to_jsonb(old) - livres) then raise exception 'A API só devolve um envio à fila (%).', old.id using errcode = '42501'; end if;
+  return new;
+end $$;
+create trigger da_api before insert or update on public.conexao_execucao for each row execute function public.conexao_execucao_da_api();
+
+-- 5. Funções do worker e do cofre ---------------------------------------------------------------------
 
 -- Os cursores vencidos de todos os escritórios. Empurra `proxima_em` do que devolve, para a
 -- varredura seguinte não pedir de novo o que já está na fila (a posse do cursor é a trava de verdade).
@@ -551,17 +658,26 @@ language sql stable security definer set search_path = public as $$
   select distinct c.escritorio_id from public.credencial c where c.situacao = 'ativa' and c.valido_ate <= p_ate
 $$;
 
--- O cifrado que já não serve a ninguém: revogada, enviada e nunca aceita, ou substituída por uma que
--- já funcionou (antes disso a troca pode ser desfeita). O cofre apaga o objeto e limpa a referência.
+-- Escritórios com captura, para a ronda diária dos prazos.
+create or replace function heild_interno.escritorios_com_captura()
+returns table (escritorio_id text)
+language sql stable security definer set search_path = public as $$
+  select distinct k.escritorio_id from public.conexao_cursor k
+$$;
+
+-- O cifrado que já não serve a ninguém: revogada, vencida, enviada e nunca aceita, ou substituída por
+-- uma que já funcionou, esta ou uma posterior (antes disso a troca pode ser desfeita, e revogar a nova
+-- que nunca funcionou não libera a antiga). O cofre apaga o objeto e limpa a referência.
 create or replace function heild_interno.cifrados_a_apagar(p_agora timestamptz, p_limite integer)
 returns table (escritorio_id text, credencial_id text)
 language sql stable security definer set search_path = public as $$
   select c.escritorio_id, c.id from public.credencial c
-  left join public.credencial n on n.escritorio_id = c.escritorio_id and n.id = c.substituida_por
   where c.cofre_ref is not null and (
-    c.situacao = 'revogada'
+    c.situacao in ('revogada','vencida')
     or (c.situacao = 'a_vincular' and c.criado_em < p_agora - interval '1 day')
-    or (c.situacao = 'substituida' and (n.id is null or n.confirmada_em is not null or n.situacao = 'revogada' or c.valido_ate <= p_agora)))
+    or (c.situacao = 'substituida' and (c.valido_ate <= p_agora or exists (
+      select 1 from public.credencial n where n.escritorio_id = c.escritorio_id and n.confirmada_em is not null and (n.id = c.substituida_por or (
+        n.criado_em > c.criado_em and n.tipo = c.tipo and n.cliente_id is not distinct from c.cliente_id and n.usuario_id is not distinct from c.usuario_id and n.destino is not distinct from c.destino))))))
   limit least(p_limite, 1000)
 $$;
 
@@ -579,11 +695,11 @@ language sql security definer set search_path = public as $$
 $$;
 
 do $$
-declare f text;
+declare f text; papel text;
 begin
-  foreach f in array array['limpar_conectores(timestamptz)','lacunas_vencidas(timestamptz, integer)','religar_ensaiadas(timestamptz, text[])','usos_sem_desfecho(timestamptz, integer)','cifrados_a_apagar(timestamptz, integer)','capturas_vencidas(timestamptz, integer)','itens_vencidos(timestamptz, integer)','pedidos_vencidos(timestamptz, integer)','conexao_do_webhook(text, text)','escritorios_com_validade(timestamptz)'] loop
+  foreach f in array array['limpar_conectores(timestamptz)','lacunas_vencidas(timestamptz, integer)','religar_ensaiadas(timestamptz, text[])','usos_sem_desfecho(timestamptz, integer)','cifrados_a_apagar(timestamptz, integer)','capturas_vencidas(timestamptz, integer)','itens_vencidos(timestamptz, integer)','pedidos_vencidos(timestamptz, integer)','conexao_do_webhook(text, text)','escritorios_com_validade(timestamptz)','escritorios_com_captura()'] loop
+    papel := case when f like 'usos_sem%' or f like 'cifrados_a%' then 'cofre_executor' when f like 'conexao_do_webhook%' then 'api_executor' else 'worker_executor' end;
     execute 'revoke all on function heild_interno.' || f || ' from public';
-    execute 'grant execute on function heild_interno.' || f || ' to api_executor';
+    execute 'grant execute on function heild_interno.' || f || ' to ' || papel;
   end loop;
 end $$;
-grant usage on schema heild_interno to api_executor;

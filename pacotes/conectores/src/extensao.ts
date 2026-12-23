@@ -31,7 +31,8 @@ function redeOuPadrao(): OpcoesRede {
     return {}
   }
 }
-const confirmadosDoAmbiente = () => (process.env.HEILD_CONECTORES_CONFIRMADOS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+/** Os conectores que o dono já ensaiou contra o serviço real; o worker e o cofre leem a mesma variável. */
+export const confirmadosDoAmbiente = (env: NodeJS.ProcessEnv = process.env) => (env.HEILD_CONECTORES_CONFIRMADOS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 
 export interface ExtensaoConectores extends ExtensaoProcessos {
   /** Disponível depois do `criarProcessos`. */
@@ -102,6 +103,7 @@ export function extensaoConectores(o: OpcoesExtensaoConectores): ExtensaoConecto
     },
     iniciarWorkers: async (b, intervalo = 2) => {
       const c = estrutura()
+      await c.religarEnsaiadas()
       const trabalhar = <T>(fila: string, localConcurrency: number, porEscritorio: number | undefined, f: (dados: T) => Promise<unknown>) =>
         b.boss.work<T>(fila, { pollingIntervalSeconds: intervalo, localConcurrency, ...(porEscritorio ? { groupConcurrency: porEscritorio } : {}) }, async (jobs) => {
           for (const j of jobs) await f(j.data)

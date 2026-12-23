@@ -77,7 +77,6 @@ export interface EventoNfe {
   chave: string
   /** Só vai no XML da operação não realizada. */
   justificativa: string | null
-  ambiente: 'producao' | 'teste'
 }
 
 export type UsoCofre =
@@ -93,6 +92,8 @@ export interface PedidoUso<U extends UsoCofre = UsoCofre> {
   credencial_id: string
   conector: string
   capacidade: string
+  /** A conexão que está chamando. É dela, no banco, que o cofre tira o ambiente (produção ou teste). */
+  conexao_id: string
   cliente_id: string | null
   /** O cartão aprovado e a entrada que ele aprovou. Obrigatórios quando a capacidade exige cartão. */
   cartao_id?: string | null
@@ -111,7 +112,11 @@ export interface PedidoPermitido {
   consulta?: string[]
   /** Como o segredo entra, com os nomes dos campos. */
   autenticacao: Autenticacao[]
+  /** Só quando o mesmo host atende os dois ambientes; nos outros casos o host já diz. */
+  ambiente?: Ambiente
 }
+
+export type Ambiente = 'producao' | 'teste'
 
 export interface PoliticaCapacidade {
   servico: ServicoAutorizado
@@ -124,7 +129,11 @@ export interface PoliticaCapacidade {
 }
 
 export interface PoliticaConector {
+  /** Hosts de produção. Conexão em teste não fala com eles, e vice-versa. */
   hosts: string[]
+  hosts_teste?: string[]
+  /** O formato ainda não passou pelo ensaio: o cofre só usa a credencial se a configuração DELE confirmar. */
+  a_confirmar?: boolean
   capacidades: Record<string, PoliticaCapacidade>
 }
 
@@ -160,15 +169,23 @@ export interface CredencialPublica {
   versao: number
   /** Resposta de quem aceitou o termo: outro sistema já consulta a distribuição deste CNPJ? */
   outro_sistema: OutroSistema | null
-  /** Primeiro uso que o outro lado aceitou. Até lá, a anterior continua guardada. */
+  /** Primeira resposta boa, conferida por quem leu. Até lá, a anterior continua guardada. */
   confirmada_em: string | null
   ultimo_uso_em: string | null
   usos: number
 }
 
-/** O que os conectores enxergam do cofre: só o uso. */
+/** A resposta que veio pelo cofre foi conferida e é boa: a credencial funciona, e o cartão está gasto. */
+export type Confirmacao = Pick<PedidoUso, 'escritorio_id' | 'credencial_id' | 'conector' | 'capacidade' | 'cartao_id'>
+
+/** O que os conectores enxergam do cofre: o uso, e o aviso de que ele deu certo. */
 export interface UsoDoCofre {
   usar<U extends UsoCofre>(p: PedidoUso<U>): Promise<ResultadoUso<U>>
+  /**
+   * Só quem leu a resposta sabe se o órgão aceitou: a SEFAZ recusa certificado com HTTP 200. Antes
+   * desta confirmação a credencial anterior não é apagada. Repetir não muda nada.
+   */
+  confirmar(p: Confirmacao): Promise<void>
 }
 
 export type CodigoCofre =
@@ -191,6 +208,8 @@ export type CodigoCofre =
   | 'SEM_CARTAO'
   /** Este processo não pode pedir este uso. */
   | 'CHAMADOR_NAO_AUTORIZADO'
+  /** O conector ainda não passou pelo ensaio, pela configuração do cofre. */
+  | 'AGUARDANDO_ENSAIO'
 
 /** Erro do cofre: código estável e frase para a pessoa. Nunca carrega a causa original (poderia trazer material). */
 export class ErroCofre extends Error {

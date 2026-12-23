@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import postgres from 'postgres'
 import { config } from '../config.ts'
+import { sqlDoLogin } from './logins.ts'
 
 /**
  * Aplica o esquema no Postgres local: primeiro o que o Supabase já traz (papéis e
@@ -51,17 +52,11 @@ export async function migrar(urlAdmin = config.pgAdmin, opcoes: { silencioso?: b
       aplicadas.push(arquivo)
       dizer(`aplicada ${arquivo}`)
     }
-    // O papel de login da API: só pode assumir api_executor (e só isso grava).
-    const api = new URL(config.pgApi)
-    const usuarioApi = decodeURIComponent(api.username)
-    const senhaApi = decodeURIComponent(api.password)
-    await sql.unsafe(`do $$ begin
-      if not exists (select 1 from pg_roles where rolname = '${usuarioApi}') then
-        create role "${usuarioApi}" login noinherit nobypassrls password '${senhaApi.replace(/'/g, "''")}';
-      end if;
-    end $$`)
-    await sql.unsafe(`grant api_executor to "${usuarioApi}"`)
-    await sql.unsafe(`grant usage on schema public to "${usuarioApi}"`)
+    // Um login para cada processo; cada um só assume o papel dele (e só o papel grava).
+    for (const [processo, url] of [['api', config.pgApi], ['worker', config.pgWorker], ['cofre', config.pgCofre]] as const) {
+      const u = new URL(url)
+      await sql.unsafe(sqlDoLogin(processo, decodeURIComponent(u.password), { usuario: decodeURIComponent(u.username), trocar_senha: false }))
+    }
     if (!aplicadas.length) dizer('Esquema em dia.')
   } finally {
     await sql.end()

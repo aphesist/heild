@@ -37,11 +37,13 @@ export async function listarParados(d: Dependencias, ctx: ContextoExec, f: { con
 /**
  * "Tentar de novo": põe o item parado na fila, com as tentativas zeradas. O envio em dúvida só volta
  * com `confirmo_que_nao_saiu`, porque repetir pode duplicar o efeito lá fora. Quando há como perguntar
- * ao fornecedor, a pergunta vem antes de repetir, a não ser que a pessoa já tenha confirmado.
+ * ao fornecedor, a pergunta vem antes de repetir, a não ser que a pessoa já tenha confirmado. Quem
+ * conferiu no portal que o envio entrou informa o protocolo em `saiu`: ele é concluído sem sair de novo.
  */
-export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: string; confirmo_que_nao_saiu?: boolean; motivo?: string }) {
+export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: string; confirmo_que_nao_saiu?: boolean; saiu?: { protocolo: string }; motivo?: string }) {
   exigirPessoa(ctx, 'rotina.reprocessar')
   const [tipo, ...resto] = e.id.split(':')
+  if (e.saiu && (tipo !== 'envio' || e.confirmo_que_nao_saiu)) throw new ErroHeild('ENTRADA_INVALIDA', 'Ou o envio saiu, com o protocolo, ou não saiu. E isto só vale para envio.', 'saiu')
   const naoAchou = () => new ErroHeild('NAO_ENCONTRADO', 'Isto não está parado. Atualize a lista.', 'id')
   return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
     const agora = d.agora()
@@ -70,18 +72,19 @@ export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: s
       const [l] = await tx`select * from conexao_execucao where id = ${resto[0]!} and situacao in ('morta', 'em_duvida') for update`
       if (!l) throw naoAchou()
       const { cap } = acharCapacidade(d, l.conector_id, l.capacidade)
-      const semComoConferir = l.pode_ter_saido && !(cap.tipo === 'envio' && cap.consultar)
+      if (e.saiu && !(l.situacao === 'em_duvida' && cap.tipo === 'envio' && cap.conferidoPorPessoa)) throw new ErroRegra('NAO_SE_APLICA', 'Só o envio em dúvida, de um serviço que tem protocolo, pode ser dado como feito.', 'saiu')
+      const semComoConferir = !e.saiu && l.pode_ter_saido && !(cap.tipo === 'envio' && cap.consultar)
       if (semComoConferir && !e.confirmo_que_nao_saiu) throw new ErroRegra('EM_DUVIDA', 'Este envio pode já ter saído. Confira no fornecedor e confirme que não saiu antes de repetir.', 'confirmo_que_nao_saiu')
-      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, pode_ter_saido = ${l.pode_ter_saido && !e.confirmo_que_nao_saiu}, motivo = ${e.motivo ?? null} where id = ${l.id}`
+      await tx`update conexao_execucao set situacao = 'na_fila', tentativas = 0, proxima_em = ${agora}, terminado_em = null, pode_ter_saido = ${l.pode_ter_saido && !e.confirmo_que_nao_saiu}, motivo = ${e.motivo ?? null}, resolucao = ${e.saiu ? tx.json({ saiu: true, protocolo: e.saiu.protocolo, por: nomeDoAtor(ctx.ator), em: agora.toISOString() }) : null} where id = ${l.id}`
       await d.enfileirar(tx, FILAS_CONECTORES.pedido, { escritorio_id: ctx.escritorio_id, execucao_id: l.id }, { singleton: l.id })
       conexao_id = l.conexao_id
       cliente_id = l.cliente_id
-      texto = 'um envio'
+      texto = e.saiu ? `que um envio em dúvida entrou, com o protocolo ${e.saiu.protocolo}` : 'um envio'
     } else throw naoAchou()
     // Fora da carteira é como se não existisse: a transação desfaz.
     const carteira = carteiraDe(ctx)
     if (carteira && cliente_id && !carteira.includes(cliente_id)) throw naoAchou()
-    await d.eventos.gravar(tx, ctx, { nome: 'rotina.reprocessar', ferramenta: 'rotina.reprocessar', nivel: 'executar', resultado: 'ok', texto: `${nomeDoAtor(ctx.ator)} mandou tentar de novo ${texto}`, cliente_id, resultado_ref: conexao_id, argumentos_resumo: { id: e.id, motivo: e.motivo ?? null } })
+    await d.eventos.gravar(tx, ctx, { nome: 'rotina.reprocessar', ferramenta: 'rotina.reprocessar', nivel: 'executar', resultado: 'ok', texto: `${nomeDoAtor(ctx.ator)} ${e.saiu ? 'informou' : 'mandou tentar de novo'} ${texto}`, cliente_id, resultado_ref: conexao_id, argumentos_resumo: { id: e.id, motivo: e.motivo ?? null, ...(e.saiu ? { protocolo: e.saiu.protocolo } : {}) } })
     return { id: e.id, situacao: 'na_fila' as const }
   })
 }

@@ -3,8 +3,9 @@ import { captura, definirConector, envio, ErroConector, type ContextoConector, t
 import { CHAVE_NFE, EVENTOS_NFE, NS_NFE as NS, type NomeEventoNfe } from '@heild/cofre'
 import { aplicarEvento, anunciarLote, processarDocumento, type DepositarOriginal } from '../gravar.ts'
 import { dataHora, foraDoFormato, texto, type No } from '../xml.ts'
+import { avisarPrazos, PRAZO_CIENCIA_DIAS } from '../prazo.ts'
 import { eventosNaSefaz, HOSTS_CONSULTA, PEDIDOS_CONSULTA } from './protocolo.ts'
-import { buscarNsu, chamarSoap, comCertificado, distribuir, LACUNAS_POR_HORA, pedidosDaDistribuicao, recusaDaSefaz, type ServicoDistribuicao } from './dfe.ts'
+import { buscarNsu, chamarSoap, comCertificado, distribuir, GUARDA_DIAS, LACUNAS_POR_HORA, pedidosDaDistribuicao, recusaDaSefaz, type ServicoDistribuicao } from './dfe.ts'
 
 const WSDL_EVENTO = `${NS}/wsdl/NFeRecepcaoEvento4`
 const DISTRIBUICAO: ServicoDistribuicao = {
@@ -14,10 +15,6 @@ const DISTRIBUICAO: ServicoDistribuicao = {
 const URL_EVENTO = { producao: 'https://www.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx', teste: 'https://hom1.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx' }
 
 const PEDIDOS_EVENTO = [comCertificado('POST', URL_EVENTO.producao), comCertificado('POST', URL_EVENTO.teste)]
-
-/** Prazos da NT 2020.001 v1.60, contados da autorização. O da conclusiva era 180 até o Ajuste SINIEF 14/2026. */
-export const PRAZO_CIENCIA_DIAS = 10
-export const PRAZO_CONCLUSIVA_DIAS = 90
 
 export const Chave = z.string().regex(CHAVE_NFE)
 export const Justificativa = z.string().trim().min(15).max(255)
@@ -72,7 +69,7 @@ async function pedirCiencia(item: ItemGuardado, nota_id: string | null | undefin
   if (!item.cliente_id || !nota_id) return
   const desde = new Date(f.agora().getTime() - PRAZO_CIENCIA_DIAS * 86_400_000)
   const [n] = await f.tx`
-    select n.chave from nota n where n.id = ${nota_id} and n.completude = 'resumo' and n.papel = 'destinatario' and n.situacao = 'autorizada' and n.manifestacao = 'nenhuma' and n.emitida_em > ${desde}
+    select n.chave from nota n where n.id = ${nota_id} and n.completude = 'resumo' and n.papel = 'destinatario' and n.situacao = 'autorizada' and n.manifestacao = 'nenhuma' and coalesce(n.autorizada_em, n.emitida_em) > ${desde}
       and exists (select 1 from credencial c where c.cliente_id = n.cliente_id and c.tipo = 'a1_cliente' and c.situacao = 'ativa' and 'manifestacao_ciencia' = any(c.servicos_autorizados))`
   if (n) await f.pedir({ capacidade: 'nfe.ciencia', entrada: { chave: n.chave as string } })
 }
@@ -87,9 +84,10 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
     id: 'nfe_distribuicao', nome: 'NF-e (Ambiente Nacional)', familia: 'governo_federal', perfil: 'nacional', versao_adaptador: '1.0.0', versao_api_externa: 'NT 2014.002 (distDFeInt 1.01)', setor: 'notas',
     hosts: ['www1.nfe.fazenda.gov.br', 'www.nfe.fazenda.gov.br', ...HOSTS_CONSULTA.producao], hosts_teste: ['hom1.nfe.fazenda.gov.br', ...HOSTS_CONSULTA.teste],
     credenciais_aceitas: ['a1_cliente', 'ecnpj_escritorio'], modo_teste: 'producao_restrita', risco_mudanca: 'medio',
+    ronda: (f) => avisarPrazos(f.tx, f.agora()),
     capacidades: {
       'nfe.distribuir': captura({
-        nome: 'nfe.distribuir', nivel: 'A', descricao: 'NF-e de interesse do cliente, pelo certificado dele', servico: 'captura', credencial: ['a1_cliente'], por: 'cliente', cursor_inicial: { ult_nsu: '0' }, frequencia_segundos: 3 * 3600, fila_unica: true, pedidos: pedidosDaDistribuicao(DISTRIBUICAO),
+        nome: 'nfe.distribuir', nivel: 'A', descricao: 'NF-e de interesse do cliente, pelo certificado dele', servico: 'captura', credencial: ['a1_cliente'], por: 'cliente', cursor_inicial: { ult_nsu: '0' }, frequencia_segundos: 3 * 3600, fila_unica: true, guarda_dias: GUARDA_DIAS, pedidos: pedidosDaDistribuicao(DISTRIBUICAO),
         buscar: (cursor, x) => distribuir(DISTRIBUICAO, x.cliente!.documento, cursor, x),
         preencher: { maximo_por_hora: LACUNAS_POR_HORA, buscar: (nsu, x) => buscarNsu(DISTRIBUICAO, x.cliente!.documento, nsu, x) },
         processar: async (item, f) => {
@@ -100,7 +98,7 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
         aoConcluirLote: (r, f) => anunciarLote('nfe', r, f),
       }),
       'nfe.distribuir_autxml': captura({
-        nome: 'nfe.distribuir_autxml', nivel: 'A', descricao: 'NF-e em que o escritório está autorizado a baixar o XML (autXML)', servico: 'captura', credencial: ['ecnpj_escritorio'], por: 'conexao', cursor_inicial: { ult_nsu: '0' }, frequencia_segundos: 3 * 3600, fila_unica: true, pedidos: pedidosDaDistribuicao(DISTRIBUICAO),
+        nome: 'nfe.distribuir_autxml', nivel: 'A', descricao: 'NF-e em que o escritório está autorizado a baixar o XML (autXML)', servico: 'captura', credencial: ['ecnpj_escritorio'], por: 'conexao', cursor_inicial: { ult_nsu: '0' }, frequencia_segundos: 3 * 3600, fila_unica: true, guarda_dias: GUARDA_DIAS, pedidos: pedidosDaDistribuicao(DISTRIBUICAO),
         buscar: (cursor, x) => distribuir(DISTRIBUICAO, documentoDoEscritorio(x), cursor, x),
         preencher: { maximo_por_hora: LACUNAS_POR_HORA, buscar: (nsu, x) => buscarNsu(DISTRIBUICAO, documentoDoEscritorio(x), nsu, x) },
         processar: (item, f) => processarDocumento(item, f, { origem: 'nfe_autxml', depositar: o.depositar }),
@@ -122,6 +120,7 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
           return registrarEvento(x, e.chave, e.evento, e.justificativa)
         },
         consultar: (_chave, e, x) => conclusivaRegistrada(x, e.chave, e.evento),
+        conferidoPorPessoa: ({ protocolo }) => ({ protocolo, registrado_em: null, repetido: true }),
         aoConcluir: (r, f) => gravarManifestacao({ chave: r.entrada.chave, nome: r.entrada.evento, dados: r.dados, cliente_id: r.cliente_id }, f),
       }),
     },

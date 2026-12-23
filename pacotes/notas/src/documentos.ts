@@ -16,6 +16,8 @@ export interface NotaLida {
   numero: string | null
   serie: string | null
   emitida_em: Date
+  /** Quando o fisco autorizou: é daqui que correm os prazos da manifestação. */
+  autorizada_em: Date | null
   competencia: string
   emitente: Parte
   destinatario: Parte
@@ -70,7 +72,7 @@ function resumoNFe(r: No): NotaLida {
   const emitente = parte(r)
   if (!emitente.documento) throw foraDoFormato('O resumo da NF-e')
   return {
-    oque: 'nota', modelo: 'nfe', ...b, ...daChave(b.chave), completude: 'resumo', situacao: r.cSitNFe === '3' ? 'cancelada' : r.cSitNFe === '2' ? 'denegada' : 'autorizada',
+    oque: 'nota', modelo: 'nfe', ...b, ...daChave(b.chave), completude: 'resumo', autorizada_em: dataHora(r.dhRecbto), situacao: r.cSitNFe === '3' ? 'cancelada' : r.cSitNFe === '2' ? 'denegada' : 'autorizada',
     emitente, destinatario: { documento: null, nome: null }, valor_centavos: centavos(r.vNF), tributos: {}, detalhe: {}, protocolo: texto(r.nProt), partes: partesDe(['emitente', emitente.documento]), invertida: r.tpNF === '0',
   }
 }
@@ -85,7 +87,7 @@ function notaNFe(raiz: No): NotaLida {
   const ibs = inf!.total?.IBSCBSTot as No | undefined
   const itens = (inf!.det ?? []) as No[]
   return {
-    oque: 'nota', modelo: 'nfe', ...b, ...daChave(b.chave), completude: 'completa', situacao: ['110', '301', '302', '303'].includes(raiz.protNFe?.infProt?.cStat) ? 'denegada' : 'autorizada',
+    oque: 'nota', modelo: 'nfe', ...b, ...daChave(b.chave), completude: 'completa', autorizada_em: dataHora(raiz.protNFe?.infProt?.dhRecbto), situacao: ['110', '301', '302', '303'].includes(raiz.protNFe?.infProt?.cStat) ? 'denegada' : 'autorizada',
     emitente, destinatario, valor_centavos: centavos(t.vNF),
     tributos: {
       produtos: centavos(t.vProd), icms: centavos(t.vICMS), icms_st: centavos(t.vST), ipi: centavos(t.vIPI), pis: centavos(t.vPIS), cofins: centavos(t.vCOFINS),
@@ -107,7 +109,7 @@ function notaCTe(raiz: No): NotaLida {
   const tomador = parte(i.ide.toma4 ?? i.toma ?? [i.rem, i.exped, i.receb, i.dest][Number(i.ide.toma3?.toma ?? NaN)])
   const icms = Object.values((i.imp?.ICMS ?? {}) as No)[0] as No | undefined
   return {
-    oque: 'nota', modelo: 'cte', ...b, ...daChave(b.chave), completude: 'completa', situacao: 'autorizada', emitente,
+    oque: 'nota', modelo: 'cte', ...b, ...daChave(b.chave), completude: 'completa', autorizada_em: dataHora((raiz.protCTe ?? raiz.protCTeOS)?.infProt?.dhRecbto), situacao: 'autorizada', emitente,
     // Quem paga o frete é a outra ponta da operação; sem tomador, o destinatário da carga.
     destinatario: tomador.documento ? tomador : parte(i.dest), valor_centavos: centavos(i.vPrest?.vTPrest ?? i.total?.vTPrest),
     tributos: { icms: centavos(icms?.vICMS) },
@@ -143,7 +145,7 @@ function notaNFSe(n: No): NotaLida {
   const fed = (trib.tribFed ?? {}) as No
   const ibs = inf!.IBSCBS?.totCIBS as No | undefined
   return {
-    oque: 'nota', modelo: 'nfse', ...b, completude: 'completa', situacao: 'autorizada', numero: texto(inf!.nNFSe), serie: null,
+    oque: 'nota', modelo: 'nfse', ...b, autorizada_em: dataHora(inf!.dhProc), completude: 'completa', situacao: 'autorizada', numero: texto(inf!.nNFSe), serie: null,
     // A competência da NFS-e é declarada, e pode ser de outro mês que o da emissão.
     competencia: competenciaDe(dps!.dCompet) ?? b.competencia,
     emitente: prestador, destinatario: tomador, valor_centavos: centavos(dps!.valores?.vServPrest?.vServ),

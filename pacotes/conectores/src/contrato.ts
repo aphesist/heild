@@ -60,6 +60,8 @@ export type CodigoConector =
   | 'NAO_ENCONTRADO'
   /** A fonte respondeu: o período pedido ainda não saiu. Também é resposta; `tentar_de_novo_em` diz quando sai, se ela disser. */
   | 'DADO_NAO_PUBLICADO'
+  /** O órgão respondeu: o prazo do ato já terminou. Não repete nem vai à fila morta. */
+  | 'PRAZO_ENCERRADO'
   | 'CAPTCHA'
   /** A capacidade dá ciência e precisa de cartão aprovado. */
   | 'DA_CIENCIA'
@@ -72,7 +74,7 @@ export type CodigoConector =
   | 'ENTRADA_INVALIDA'
 
 /** Códigos que são resposta da fonte: ela está de pé e atendeu. Contam como sucesso para a saúde e para o custo. */
-export const RESPOSTAS_DE_NEGOCIO: ReadonlySet<CodigoConector> = new Set(['NAO_ENCONTRADO', 'DADO_NAO_PUBLICADO'])
+export const RESPOSTAS_DE_NEGOCIO: ReadonlySet<CodigoConector> = new Set(['NAO_ENCONTRADO', 'DADO_NAO_PUBLICADO', 'PRAZO_ENCERRADO'])
 
 export interface FilaAndou {
   /** O cursor na posição em que o órgão está. */
@@ -180,6 +182,8 @@ export interface Consulta<E extends z.ZodObject = z.ZodObject, S extends z.ZodTy
   saida: S
   /** Resposta guardada: repetir dentro da janela custa zero e volta com `cache: true` (API_INTERNA 2.8). */
   cache_segundos?: number
+  /** A resposta não depende do cliente (o cadastro de um CNPJ): a guardada serve ao escritório inteiro. */
+  mesmo_para_todos?: boolean
   /**
    * Se a fonte cair, a resposta guardada pode ser servida por mais este tempo depois de vencer, sempre
    * marcada (`vencido` na resposta) e só a quem pediu com `aceita_vencido`. Sem este campo, nunca: é o
@@ -201,6 +205,11 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
    * Sem ela, um envio em dúvida para em `em_duvida` e uma pessoa decide: nunca repete às cegas.
    */
   consultar?: (chave: string, entrada: z.output<E>, x: ContextoConector) => Promise<z.input<S> | null>
+  /**
+   * O envio ficou em dúvida e uma pessoa conferiu no portal do órgão que ele entrou: o que se registra a
+   * partir do protocolo que ela informou. Sem isto, só dá para dizer que não saiu.
+   */
+  conferidoPorPessoa?: (r: { protocolo: string }) => z.input<S>
   /** Grava o efeito na plataforma, na mesma transação que marca o envio como feito. Roda uma vez por chave. */
   aoConcluir?: (r: { entrada: z.output<E>; dados: z.output<S>; cliente_id: string | null }, f: FacilidadesProcessamento) => Promise<void>
 }
@@ -241,6 +250,8 @@ export interface Captura extends CapacidadeBase {
    * quando alguém disser que não há outro, ou quiser ligar assim mesmo.
    */
   fila_unica?: boolean
+  /** Por quantos dias o órgão guarda o que distribui. Ficar mais que isso sem consultar perde documento de vez. */
+  guarda_dias?: number
   buscar: (cursor: Record<string, unknown>, x: ContextoConector) => Promise<PaginaCaptura>
   /** Busca um número só da fila, para preencher o que passou sem ser lido. `null`: o órgão não tem mais. */
   preencher?: { maximo_por_hora: number; buscar: (numero: number, x: ContextoConector) => Promise<ItemBruto | null> }
@@ -328,6 +339,8 @@ export interface DefinicaoConector {
   risco_mudanca: 'baixo' | 'medio' | 'alto'
   /** Teto mensal que a conexão nasce com (centavos). Sem custo, não se aplica. */
   teto_padrao_centavos?: number
+  /** Uma vez por dia, em cada escritório com captura, na transação dele: prazos que correm mesmo sem documento novo. */
+  ronda?: (f: FacilidadesProcessamento & { escritorio_id: string }) => Promise<void>
   /** Esquema da configuração da conexão (nunca segredo). */
   configuracao?: z.ZodObject
   capacidades: Record<string, Capacidade>

@@ -1,5 +1,5 @@
 import { Credenciais, REGUA_VENCIMENTO, type OpcoesRede, type UsoDoCofre } from '@heild/cofre'
-import { ErroRegra, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
+import { ErroRegra, papelDe, type Conector as ConectorDoMotor, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { comEscritorio, ensaiado, FILAS_CONECTORES, traduzirErro, type Dependencias, type Enfileirar } from './base.ts'
 import { chaveDe, executarCaptura, processarPendentes, receberWebhook, type AlvoCaptura } from './captura.ts'
 import { chamar, executarPedido } from './chamada.ts'
@@ -7,6 +7,7 @@ import { preencherLacuna } from './lacuna.ts'
 import * as conexoes from './conexoes.ts'
 import type { DefinicaoConector, PedidoChamada, PedidoWebhook, RespostaChamada } from './contrato.ts'
 import { listarParados, reprocessar } from './fila-morta.ts'
+import { rondaDoEscritorio } from './ronda.ts'
 
 export interface OpcoesEstrutura {
   sql: Sql
@@ -75,7 +76,7 @@ export class Conectores {
     const agora = this.d.agora()
     return this.d.sql.begin(async (t) => {
       const tx = t as unknown as Tx
-      await tx`select set_config('role', 'api_executor', true)`
+      await tx`select set_config('role', ${papelDe(this.d.sql)}, true)`
       const capturas = await tx`select * from heild_interno.capturas_vencidas(${agora}, ${limite})`
       const itens = await tx`select * from heild_interno.itens_vencidos(${agora}, ${limite})`
       const pedidos = await tx`select * from heild_interno.pedidos_vencidos(${agora}, ${limite})`
@@ -88,17 +89,18 @@ export class Conectores {
     }) as Promise<{ capturas: number; itens: number; pedidos: number; lacunas: number }>
   }
 
-  /** Uma vez por dia: validade das credenciais (30, 15 e 5 dias) e limpeza. */
+  /** Uma vez por dia: validade das credenciais (30, 15 e 5 dias), captura sem consulta, envio em dúvida, prazos e limpeza. */
   async ronda(): Promise<{ escritorios: number }> {
     const agora = this.d.agora()
     const escritorios = (await this.d.sql.begin(async (tx) => {
-      await tx`select set_config('role', 'api_executor', true)`
+      await tx`select set_config('role', ${papelDe(this.d.sql)}, true)`
       await tx`select heild_interno.limpar_conectores(${agora})`
-      return tx`select escritorio_id from heild_interno.escritorios_com_validade(${new Date(agora.getTime() + REGUA_VENCIMENTO[0] * 86_400_000)})`
+      return tx`select escritorio_id from heild_interno.escritorios_com_validade(${new Date(agora.getTime() + REGUA_VENCIMENTO[0] * 86_400_000)}) union select escritorio_id from heild_interno.escritorios_com_captura()`
     })) as unknown as { escritorio_id: string }[]
     for (const { escritorio_id } of escritorios) {
       try {
         await this.d.credenciais.rondaDeValidade(escritorio_id)
+        await rondaDoEscritorio(this.d, escritorio_id)
       } catch (e) {
         // Um escritório com problema não deixa os outros sem aviso.
         this.d.registrar({ etapa: 'ronda', nome: e instanceof Error ? e.name : typeof e })
@@ -107,11 +109,19 @@ export class Conectores {
     return { escritorios: escritorios.length }
   }
 
-  /** Grava o catálogo no banco (na subida do worker, com o dono do esquema) e solta o que só esperava o ensaio. */
-  async publicar() {
+  /** Solta o que só esperava o ensaio, quando o worker sobe com o conector na lista de confirmados. */
+  async religarEnsaiadas() {
     const ensaiadas = [...this.d.conectores.values()].filter((c) => c.a_confirmar && ensaiado(this.d, c)).flatMap((c) => Object.keys(c.capacidades).map((k) => `${c.id}|${k}`))
     // A captura de fila única ainda pergunta do outro sistema: a conferência é de novo na hora de rodar.
-    if (ensaiadas.length) await this.d.sql`select heild_interno.religar_ensaiadas(${this.d.agora()}, ${ensaiadas})`
+    if (!ensaiadas.length) return
+    await this.d.sql.begin(async (tx) => {
+      await tx`select set_config('role', ${papelDe(this.d.sql)}, true)`
+      await tx`select heild_interno.religar_ensaiadas(${this.d.agora()}, ${ensaiadas})`
+    })
+  }
+
+  /** Grava o catálogo no banco: é do passo de publicação, com o dono do esquema. */
+  async publicar() {
     for (const c of this.d.conectores.values()) {
       const capacidades = Object.values(c.capacidades).map((k) => ({ nome: k.nome, tipo: k.tipo, nivel: k.nivel, descricao: k.descricao, servico: k.servico, irreversivel: Boolean(k.irreversivel), da_ciencia: Boolean(k.da_ciencia), custo: k.custo ?? null }))
       const linha = { id: c.id, nome: c.nome, familia: c.familia, perfil: c.perfil, versao_adaptador: c.versao_adaptador, versao_api_externa: c.versao_api_externa, setor: c.setor, credenciais_aceitas: c.credenciais_aceitas, modo_teste: c.modo_teste, risco_mudanca: c.risco_mudanca, escopo: c.escopo ?? 'escritorio', capacidades: this.d.sql.json(capacidades as never), publicado_em: new Date() }

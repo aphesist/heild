@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { cartaoAutoriza } from '@heild/cofre'
 import { hashDe, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { acharCapacidade, comEscritorio, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, exigirEnsaiado, facilidades, lerCliente, mais, traduzirErro, type Dependencias, type Escolhida, type Linha } from './base.ts'
+import { acharCapacidade, comEscritorio, confirmarCredencial, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, exigirEnsaiado, facilidades, lerCliente, mais, traduzirErro, type Dependencias, type Escolhida, type Linha } from './base.ts'
 import { acharConexao } from './conexoes.ts'
 import { ErroConector, RESPOSTAS_DE_NEGOCIO, type Capacidade, type Cliente, type CodigoConector, type Consulta, type DefinicaoConector, type Envio, type PedidoChamada, type RespostaChamada } from './contrato.ts'
 import { cobrado, consumirRitmo, devolverCusto, reservarCusto } from './limites.ts'
@@ -55,7 +55,7 @@ async function preparar(d: Dependencias, tx: Tx, def: DefinicaoConector, cap: Co
   return { def, cap, conexao, cliente, credencial, execucao_id: execucao.id, custo, tentativa: execucao.tentativa, cartao: cap.cartao && p.cartao_id ? { id: p.cartao_id, entrada: p.entrada } : null }
 }
 
-const contextoDe = (d: Dependencias, x: Preparo) => contexto(d, { def: x.def, cap: x.cap, conexao: x.conexao, execucao_id: x.execucao_id, cliente: x.def.escopo === 'global' ? null : x.cliente, credencial: x.credencial, tempo_ms: x.cap.tempo_ms ?? 60_000, cartao: x.cartao })
+const contextoDe = (d: Dependencias, x: Preparo, ao_pedir?: (metodo: string) => void) => contexto(d, { ao_pedir, def: x.def, cap: x.cap, conexao: x.conexao, execucao_id: x.execucao_id, cliente: x.def.escopo === 'global' ? null : x.cliente, credencial: x.credencial, tempo_ms: x.cap.tempo_ms ?? 60_000, cartao: x.cartao })
 
 /** O teto recusa DEPOIS de gravar o aviso dele: a transação fecha, e só então o erro sobe. */
 async function ateOTeto<T>(f: () => Promise<T>): Promise<T | { recusa: ErroConector }> {
@@ -68,7 +68,7 @@ async function ateOTeto<T>(f: () => Promise<T>): Promise<T | { recusa: ErroConec
 }
 
 /** Confere a saída contra o esquema: fora dele é mudança do outro lado, nunca dado (08, 2.5). */
-function conferirSaida(x: Preparo, bruto: unknown) {
+function conferirSaida(x: Pick<Preparo, 'def' | 'cap'>, bruto: unknown) {
   const v = x.cap.saida.safeParse(bruto)
   if (!v.success) throw new ErroConector('ESQUEMA_EXTERNO', `${x.def.nome} respondeu num formato que não conhecemos (${v.error.issues.slice(0, 3).map((i) => i.path.join('.') || 'resposta').join(', ')}).`)
   return v.data as unknown
@@ -132,7 +132,7 @@ async function juntar(d: Dependencias, chave: string, f: () => Promise<unknown>)
 
 async function consultar(d: Dependencias, def: DefinicaoConector, cap: Consulta, entrada: Record<string, unknown>, p: PedidoChamada, ctx?: ContextoExec): Promise<RespostaChamada> {
   const global = def.escopo === 'global'
-  const chaveCache = hashDe({ v: def.versao_adaptador, c: global ? null : (p.cliente_id ?? null), e: entrada })
+  const chaveCache = hashDe({ v: def.versao_adaptador, c: global || cap.mesmo_para_todos ? null : (p.cliente_id ?? null), e: entrada })
   const guarda = guardaDe(d, def, cap, chaveCache, p.escritorio_id)
   const inicio = Date.now()
   const anotar = (tx: Tx, id: string, conexao: Linha, o: { situacao: 'ok' | 'em_andamento'; custo: number; do_cache: boolean }) => tx`
@@ -186,6 +186,7 @@ async function consultar(d: Dependencias, def: DefinicaoConector, cap: Consulta,
       await tx`update conexao_execucao set situacao = 'ok', do_cache = ${carona}, custo_centavos = ${custo}, duracao_ms = ${Date.now() - inicio}, terminado_em = ${em} where id = ${x.execucao_id}`
       await anotarSucesso(d, tx, def, x.conexao)
     })
+    await confirmar(d, x)
     return { dados, cache: carona, obtido_em: em, vencido: null, repetido: false, custo_centavos: custo, execucao_id: x.execucao_id }
   } catch (e) {
     const erro = traduzirErro(e)
@@ -233,6 +234,12 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     const [l] = await tx`select * from conexao_execucao where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and chave = ${chave} for update`
     const linha = l!
     if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora) } }
+    // Uma pessoa conferiu no portal que entrou: conclui com o protocolo dela, sem enviar de novo.
+    if (linha.resolucao?.saiu && cap.conferidoPorPessoa) {
+      const dados = conferirSaida({ def, cap }, cap.conferidoPorPessoa({ protocolo: linha.resolucao.protocolo }))
+      await concluirEnvio(d, tx, { def, cap, conexao, entrada: linha.entrada, cliente_id: linha.cliente_id, execucao_id: linha.id, dados, duracao_ms: null })
+      return { pronto: { dados, execucao_id: linha.id, em: agora } }
+    }
     if (linha.situacao === 'em_andamento' && new Date(linha.em_execucao_ate).getTime() > agora.getTime()) throw new ErroConector('INDISPONIVEL', 'Este mesmo envio já está em andamento.', { tentar_de_novo_em: new Date(linha.em_execucao_ate), codigo_externo: 'EM_ANDAMENTO' })
     // Em andamento com o prazo vencido: o processo caiu no meio. É dúvida, como o tempo esgotado.
     const duvida = linha.pode_ter_saido as boolean
@@ -259,8 +266,11 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     return { dados: posse.pronto.dados, cache: false, obtido_em: posse.pronto.em, vencido: null, repetido: true, custo_centavos: 0, execucao_id: posse.pronto.execucao_id }
   }
   const { x } = posse
-  const cc = contextoDe(d, x)
+  // Só conta como enviado quando o pedido que tem efeito começa a sair: se a assinatura ou o cofre
+  // falham antes, nada foi lá para fora.
+  let executando = false
   let enviou = false
+  const cc = contextoDe(d, x, (metodo) => void (enviou ||= executando && metodo !== 'GET'))
   try {
     let bruto: unknown = null
     let jaTinha = false
@@ -269,15 +279,15 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       jaTinha = bruto !== null
     }
     if (!jaTinha) {
-      enviou = true
+      executando = true
       bruto = await cap.executar(entrada as never, Object.assign({}, cc, { chave }))
     }
     const dados = conferirSaida(x, bruto)
     await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
-      await tx`update conexao_execucao set situacao = 'ok', resposta = ${tx.json(dados as never)}, erro_codigo = null, erro_texto = null, codigo_externo = null, em_execucao_ate = null, duracao_ms = ${Date.now() - inicio}, terminado_em = ${d.agora()} where id = ${x.execucao_id}`
-      await cap.aoConcluir?.({ entrada: entrada as never, dados: dados as never, cliente_id: x.cliente?.id ?? null }, facilidades(d, tx, { escritorio_id: p.escritorio_id, def, cliente_id: x.cliente?.id ?? null, pedir: (q) => pedirNaFila(d, tx, { escritorio_id: p.escritorio_id, conexao_id: x.conexao.id, conector: def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? (x.cliente?.id ?? null) : q.cliente_id, depois: q.depois }) }))
+      await concluirEnvio(d, tx, { def, cap, conexao: x.conexao, entrada, cliente_id: x.cliente?.id ?? null, execucao_id: x.execucao_id, dados, duracao_ms: Date.now() - inicio })
       await anotarSucesso(d, tx, def, x.conexao)
     })
+    await confirmar(d, x)
     return { dados, cache: false, obtido_em: d.agora(), vencido: null, repetido: jaTinha, custo_centavos: x.custo, execucao_id: x.execucao_id }
   } catch (e) {
     const erro = traduzirErro(e)
@@ -297,6 +307,14 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
 }
 
 const EM_DUVIDA = Symbol('em dúvida')
+const confirmar = (d: Dependencias, x: Preparo) => confirmarCredencial(d, { escritorio_id: x.conexao.escritorio_id, conector: x.def.id, capacidade: x.cap.nome, credencial: x.credencial, cartao_id: x.cartao?.id })
+
+/** O envio está feito: a resposta fica guardada (é o que a repetição recebe) e o efeito, gravado. */
+async function concluirEnvio(d: Dependencias, tx: Tx, o: { def: DefinicaoConector; cap: Envio; conexao: Linha; entrada: Record<string, unknown>; cliente_id: string | null; execucao_id: string; dados: unknown; duracao_ms: number | null }) {
+  const escritorio_id = o.conexao.escritorio_id as string
+  await tx`update conexao_execucao set situacao = 'ok', pode_ter_saido = false, resposta = ${tx.json(o.dados as never)}, erro_codigo = null, erro_texto = null, codigo_externo = null, em_execucao_ate = null, proxima_em = null, duracao_ms = coalesce(${o.duracao_ms}, duracao_ms), terminado_em = ${d.agora()} where id = ${o.execucao_id}`
+  await o.cap.aoConcluir?.({ entrada: o.entrada as never, dados: o.dados as never, cliente_id: o.cliente_id }, facilidades(d, tx, { escritorio_id, def: o.def, cliente_id: o.cliente_id, pedir: (q) => pedirNaFila(d, tx, { escritorio_id, conexao_id: o.conexao.id, conector: o.def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? o.cliente_id : q.cliente_id, depois: q.depois }) }))
+}
 
 /** O que fazer com um pedido da fila que falhou: esperar, tentar de novo com espera crescente, ou parar. */
 function proximaTentativa(d: Dependencias, erro: ErroConector, tentativa: number, duvidaSemConferir: boolean): { situacao: 'na_fila' | 'morta' | 'em_duvida' | 'falhou'; em: Date | null } {

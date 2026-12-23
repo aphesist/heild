@@ -1,7 +1,8 @@
 /**
  * O worker completo: motor, integrantes (B3), conectores e captura de notas (E4A).
  *
- * Uso: npm run worker -w @heild/notas   (DATABASE_URL padrão: o banco `heild` da API local)
+ * Uso: npm run publicar -w @heild/notas   (uma vez por versão do código, com o dono do banco)
+ *      npm run worker -w @heild/notas     (HEILD_PG_URL_WORKER; padrão: o login `app_worker` do banco `heild` local)
  *
  * Sem HEILD_COFRE_URL e HEILD_COFRE_TOKEN, nenhuma chamada a órgão sai daqui: toda captura precisa
  * do certificado, e só o cofre o usa. O token é o do worker (no cofre, HEILD_COFRE_TOKEN_WORKER).
@@ -9,19 +10,21 @@
  * Em produção, HEILD_ICP_CADEIA aponta para as raízes da ICP-Brasil.
  */
 import { extensaoConectores } from '@heild/conectores'
-import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
+import { extensaoIntegrantes, modelosDosIntegrantes } from '@heild/integrantes'
 import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
-import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas } from '../src/index.ts'
+import { conectoresDeNotas, extensaoNotas } from '../src/index.ts'
+import { procedimentosDoWorker } from './procedimentos.ts'
 
-const url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild'
+const url = process.env.HEILD_PG_URL_WORKER ?? 'postgres://app_worker:app_worker_local@127.0.0.1:54329/heild'
 const real = fornecedorDoAmbiente()
 const conectores = extensaoConectores({ conectores: conectoresDeNotas(), registrar: (d) => console.log(JSON.stringify(d)) })
 const p = await criarProcessos({
   url,
   modo: 'worker',
+  publicado: true,
   fornecedor: real?.fornecedor ?? new FornecedorDemonstracao(),
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
-  procedimentos: [...procedimentosDosIntegrantes, ...procedimentosDeNotas],
+  procedimentos: procedimentosDoWorker,
   extensoes: [extensaoIntegrantes(), conectores, extensaoNotas({ conectores: () => conectores.conectores })],
   conectores: conectores.paraOMotor,
 })
