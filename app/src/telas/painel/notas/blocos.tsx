@@ -19,7 +19,6 @@ import { IconeSituacao, Linha, Numero, Tabela } from '../Tabela'
 import { contatoDocs, nomeCliente } from './acoes'
 import { GavetaAbrirZip, GavetaConfigurarCaptura, GavetaDivergencia, GavetaRegistrarNfse, caminhos, modelos } from './gavetas'
 import { useForcarCaptura, usePodeNotas } from './hooks'
-import { SaudeCaptura } from './saude'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
 const botaoAcao = 'h-6 rounded-full px-2 text-xs'
@@ -36,15 +35,6 @@ function CapturaDoMes({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
   if (e.captura.situacao === 'sem_configuracao') return <EstadoVazio compacto titulo="Captura não configurada" descricao="Cadastre CNPJs, inscrições e certificado em Configuração de captura." />
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <SaudeCaptura clienteId={clienteId} />
-        {pode.capturar && (
-          <Button size="sm" variant="outline" className={botaoAcao} disabled={rodando} onClick={() => cap.forcar([clienteId])}>
-            <ArrowClockwiseIcon className={cn(rodando && 'animate-spin')} /> {rodando ? 'Capturando…' : 'Forçar captura · executar'}
-          </Button>
-        )}
-        {cap.fonte && !rodando && <SeloDemonstracao fonte={cap.fonte} />}
-      </div>
       {cap.erro?.clienteId === clienteId && (
         <div role="alert" className="bg-destructive/12 text-foreground flex items-start gap-2 rounded-md px-3 py-2 text-xs">
           <span className="flex-1">{cap.erro.texto}</span>
@@ -90,6 +80,15 @@ function CapturaDoMes({ clienteId, t }: { clienteId: string; t: TamanhoWidget })
           {e.migracao_aberta && ' · migração do SIEG aberta: a paridade fecha após 3 meses iguais'}
         </p>
       )}
+      {/* A saúde da captura já está no cabeçalho da aba: aqui ficam os números e a ação. */}
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {pode.capturar && (
+          <Button size="sm" variant="outline" className={botaoAcao} disabled={rodando} onClick={() => cap.forcar([clienteId])}>
+            <ArrowClockwiseIcon className={cn(rodando && 'animate-spin')} /> {rodando ? 'Capturando…' : 'Forçar captura · executar'}
+          </Button>
+        )}
+        {cap.fonte && !rodando && <SeloDemonstracao fonte={cap.fonte} />}
+      </div>
     </div>
   )
 }
