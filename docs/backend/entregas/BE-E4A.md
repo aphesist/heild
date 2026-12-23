@@ -65,7 +65,7 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 | Cofre | 42 |
 | Conectores | 65 |
 | Notas | 56 |
-| API (com 8 novos, de ponta a ponta) | 163, mais 2 que só rodam na nuvem |
+| API (com 8 novos, de ponta a ponta) | 164, mais 2 que só rodam na nuvem |
 | Motor (B2), sem mudança | 38 |
 | Integrantes (B3), sem mudança | 78 |
 
