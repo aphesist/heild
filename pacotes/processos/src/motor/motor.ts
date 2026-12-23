@@ -154,6 +154,12 @@ const pessoasDoSetor = (tx: Tx, setor: string) => tx`
   join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id
   where s.codigo = ${setor} and u.situacao = 'ativo' and u.arquivado_em is null order by u.nome`
 
+/** O hash dos argumentos do cartão, calculado de novo do que a execução gravou nos passos dela. */
+function preparado(passo: Extract<Passo, { tipo: 'aprovacao' }>, s: Estado): string | null {
+  const v = passo.esquema.safeParse(passo.argumentos(s))
+  return v.success ? hashDe(v.data) : null
+}
+
 export class Motor {
   readonly procedimentos = new Map<string, Procedimento>()
   private readonly limites: LimitesPadrao
@@ -687,7 +693,8 @@ export class Motor {
   /**
    * Defesa em profundidade: antes de um efeito que pede aprovação, confere NO BANCO que há um cartão
    * desta execução, desta ferramenta, decidido por uma pessoa, com o hash exato dos argumentos que
-   * vão sair. Cartão dispensado só vale para ferramenta que a regra deixa fazer sozinho.
+   * vão sair. Aprovado sem edição, eles são também os que a execução preparou: trocar argumentos e
+   * hash juntos no cartão não passa. Cartão dispensado só vale para ferramenta que a regra deixa fazer sozinho.
    */
   private async conferirAprovacao(tx: Tx, ex: LinhaExecucao, s: Estado, nomePasso: string, f: Ferramenta, argumentos: Record<string, unknown> | null): Promise<string | null> {
     const ap = s.saidas[nomePasso] as { dispensada?: boolean; cartao_id?: string; argumentos?: Record<string, unknown> } | undefined
@@ -703,6 +710,9 @@ export class Motor {
     const [pessoa] = c?.decidido_por ? await tx`select id from usuario where id = ${c.decidido_por}` : []
     if (!c || !['aprovado', 'editado_e_aprovado'].includes(c.status) || c.ferramenta !== f.nome || c.execucao_id !== ex.id || c.argumentos_hash !== hashEsperado || !pessoa)
       throw new ErroRegra('SEM_APROVACAO', `${f.nome} só sai com cartão aprovado por uma pessoa, com estes mesmos argumentos.`)
+    const passo = this.versao(ex.procedimento_id, ex.versao).passos.find((x) => x.nome === nomePasso)
+    if (c.status === 'aprovado' && (passo?.tipo !== 'aprovacao' || preparado(passo, s) !== hashEsperado))
+      throw new ErroRegra('CARTAO_ALTERADO', `${f.nome}: o cartão aprovado não é o que a execução preparou.`)
     return c.id
   }
 
@@ -867,10 +877,14 @@ export class Motor {
       }
       let argumentos = c.argumentos as Record<string, unknown>
       let status = 'aprovado'
+      // O que a pessoa leu tem de ser o que a execução preparou, também quando ela edita a partir dele.
+      const original = preparado(passo, s)
+      if (c.argumentos_hash !== original || hashDe(argumentos) !== original) throw new ErroRegra('CARTAO_ALTERADO', 'O cartão não é mais o que a execução preparou: não executo. Recuse e peça de novo.')
       if (d.decisao === 'editar') {
         const v = passo.esquema.safeParse(d.argumentos_editados)
         if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.'), mensagem: i.message })))
-        const r = await rodarValidadores(passo.revalidar ?? [], { ...s.saidas, argumentos: v.data }, tx)
+        // O validador acha o campo editado com o mesmo nome do passo que valida; a saída de um passo nunca é encoberta.
+        const r = await rodarValidadores(passo.revalidar ?? [], { ...(v.data as object), ...s.saidas, argumentos: v.data }, tx)
         const falhas = r.filter((x) => !x.ok)
         if (falhas.length) throw new ErroRegra(falhas[0]!.codigo ?? 'VALIDACAO', falhas.map((x) => x.mensagem).join(' '))
         argumentos = v.data as Record<string, unknown>

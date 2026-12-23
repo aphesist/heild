@@ -193,7 +193,7 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 
 - `servidor/src/executor/executor.ts`: `pedirAprovacao` ganha o parâmetro opcional `deFora`, e `aplicar` chama `protegerCartao` ao gravar em `cartao_aprovacao`. **Vale para todo cartão que guarda ação** (`argumentos_hash`, `execucao_id`, `tipo` diferente de `aprovacao`); o cartão comum da tela segue como antes.
 - `servidor/src/executor/aprovacao.ts`: decidir reconhece a proposta de fora; `recusarPropostas`, e a gravação da decisão virou função própria (`gravarDecisao`). O sistema só pode recusar (`recusarPorSeguranca`).
-- `pacotes/processos/src/motor/motor.ts`, em `decidirCartao`: a execução precisa esperar aquele cartão; e nos cartões `orcamento`, `nao_consegui` e `escolha_responsavel`, quem decide (e quem é escolhido) precisa poder agora, pela mesma regra que montou a lista. Antes só valia a lista gravada.
+- `pacotes/processos/src/motor/motor.ts`, em `decidirCartao`: a execução precisa esperar aquele cartão; e nos cartões `orcamento`, `nao_consegui` e `escolha_responsavel`, quem decide (e quem é escolhido) precisa poder agora, pela mesma regra que montou a lista. Antes só valia a lista gravada. No cartão de ato, os argumentos e o hash precisam ser os que a execução preparou (calculados de novo do que ela gravou nos passos), na decisão e antes de o efeito sair: só `editado_e_aprovado` pode diferir. Trocar os dois juntos no cartão dá `CARTAO_ALTERADO`, e só resta recusar. Junto, um defeito antigo: a edição no cartão de competência era sempre recusada, porque o validador não recebia o campo editado.
 - **Copiado da BE-E7B (`02a1ac1`, PR #64), sem o Financeiro:** `pacotes/dominio/src/{alcada,erros,index}.ts`, `carregarPerfis` em `servidor/src/auth/sessao.ts`, `quemDecide` e `exigirAlcada` no executor, e `servidor/test/alcada.test.ts`. Ao juntar, há conflito esperado em `pedirAprovacao`, `decidir` e `pedirDeNovo`: ficam as duas partes, a de fora antes. Mantenha também a exigência de `a.alcada` para rodar como pessoa.
 - `servidor/src/executor/leitura.ts`: `ler` ganha o parâmetro opcional `recorte`.
 - `servidor/src/executor/assinatura.ts` e `servidor/test/cartao-assinatura.test.ts` (novos), duas palavras em `servidor/test/aprovacao-executor.test.ts`, e um caso em `pacotes/processos/testes/ecd.test.ts`.
@@ -251,7 +251,7 @@ Leu o `01950a6`.
 
 A trava na gravação é a da BE-SYNC (`servidor/src/executor/cartao.ts` e um gatilho). A que este PR tinha saiu. Ficam por cima, porque são só daqui:
 
-- a assinatura (`assinatura.ts`), a conferência de quem decide (`exigirPoderDeQuemDecide`) e as duas do motor;
+- a assinatura (`assinatura.ts`), a conferência de quem decide (`exigirPoderDeQuemDecide`) e as três do motor;
 - a recusa em massa ao revogar uma conexão (`gravarRecusa`): quem revoga pode não estar em `pode_aprovar`, então o servidor grava a recusa, com o autor de verdade no cartão e no evento. Só recusa, nunca aprova;
 - as sete tabelas `mcp_*` declaradas em `TABELAS_DO_SERVIDOR`: não vão à sincronização e a porta genérica não as conhece.
 
@@ -279,7 +279,7 @@ Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, com o `backend` e
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 166 passaram |
 | API (`npm test`) | 178 passaram, 2 pulados (os da nuvem) |
-| Motor (`npm run test:b2`) | 38 passaram |
+| Motor (`npm run test:b2`) | 40 passaram |
 | Integrantes (`npm run test:b3`) | 78 passaram |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
