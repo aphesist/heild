@@ -59,6 +59,8 @@ export const gestao = {
   },
 
   fechar(e: E<'fechamento.fechar'>) {
+    // Antes de qualquer resposta: o que impede fechar traz cliente e valor.
+    autorizado('fechamento.fechar')
     if (e.competencia >= hoje().slice(0, 7)) recusar('O mês ainda não terminou.')
     const fs = banco().ler('fechamento_financeiro')
     const f = fs.find((x) => x.competencia === e.competencia)
@@ -68,9 +70,13 @@ export const gestao = {
     // Contado no banco: o mês pode ter milhares de movimentos, e o extrato do BPO não entra nem é travado.
     const soltos = banco().contar('lancamento', { igual: { titular_tipo: 'escritorio' }, em: { coluna: 'situacao', valores: ['nao_conciliado', 'sugerido'] }, entre: { coluna: 'data', de: `${e.competencia}-01`, ate: `${somarMeses(e.competencia, 1)}-01` } })
     if (soltos && !e.aceitar_pendencias) recusar(`Há ${soltos} lançamentos sem conciliar em ${e.competencia}. Concilie, ou feche aceitando as pendências com um motivo.`)
-    // O caixa do mês não se fecha com dinheiro que talvez já esteja registrado.
-    const duvidas = banco().contar('recebimento', { igual: { competencia_caixa: e.competencia }, em: { coluna: 'situacao', valores: ['nao_localizado'] }, presente: 'talvez_igual_a' })
-    if (duvidas) recusar(`Há ${duvidas} ${duvidas === 1 ? 'pagamento' : 'pagamentos'} de ${e.competencia} que ${duvidas === 1 ? 'pode' : 'podem'} ser a baixa manual já feita: responda antes de fechar.`)
+    // O caixa do mês não se fecha com dinheiro que talvez já esteja registrado, nem aceitando pendências: mês fechado não muda.
+    const duvidas = banco().lerPor('recebimento', 'a_confirmar_em', e.competencia).filter((r) => r.talvez_igual_a && !r.arquivado_em)
+    if (duvidas.length) {
+      const a_confirmar = duvidas.slice(0, 50).map((r) => ({ recebimento_id: r.id, cliente_id: r.cliente_id, cliente: String((r.cliente_id && banco().obter('cliente', r.cliente_id)?.nome) || r.pagador), valor_centavos: deReais(r.valor), moeda: 'BRL', pago_em: dia(r.pago_em), baixa_manual_id: r.talvez_igual_a }))
+      const lista = a_confirmar.slice(0, 10).map((r) => `${r.cliente}, ${emReais(r.valor_centavos)} em ${dataCurta(r.pago_em)} (${r.recebimento_id})`).join('; ')
+      recusar(`Há ${duvidas.length} ${duvidas.length === 1 ? 'pagamento' : 'pagamentos'} de ${e.competencia} que ${duvidas.length === 1 ? 'pode' : 'podem'} ser a baixa manual já feita. Responda cada um antes de fechar: ${lista}${duvidas.length > 10 ? `; e mais ${duvidas.length - 10}` : ''}.`, 'REGRA_DE_NEGOCIO', { ferramenta: 'recebimento.resolver_duvida', total: duvidas.length, a_confirmar })
+    }
     exigirCartao({ ferramenta: 'fechamento.fechar', papel: 'administrador', ...(f ? { registro: { tabela: 'fechamento_financeiro', id: f.id } } : {}), resumo: `Fechar ${e.competencia}: nada mais muda no mês${soltos ? `. Ficam ${soltos} lançamentos sem conciliar: ${e.aceitar_pendencias}` : ''}` })
     const linha: Reg = { ...(f ?? { id: novoId('ff'), competencia: e.competencia }), situacao: 'fechado', fechado_por: quem(), fechado_por_id: quemId(), fechado_em: agora().toISOString() }
     const seguinte = somarMeses(e.competencia, 1)

@@ -17,8 +17,6 @@ export interface Contagem {
   em: { coluna: string; valores: string[] }
   /** `de` entra, `ate` não. */
   entre?: { coluna: string; de: string; ate: string }
-  /** Só as linhas com esta coluna preenchida. */
-  presente?: string
 }
 
 export class PrecisaCarregar extends Error {

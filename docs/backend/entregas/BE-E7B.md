@@ -35,7 +35,7 @@ Quem já foi ao provedor uma vez não volta a `pendente`, e a dúvida é resolvi
 | `fora`, ou já conciliada com o extrato | é outro pagamento, sempre: os dois contam no caixa, e o que sobra é crédito do cliente (`nao_localizado`, com `cliente_id`), com aviso alto |
 | antiga, sem a informação; ou `provedor` em outra parcela, do mesmo valor, até 10 dias | não se junta sozinho: fica pendente (`talvez_igual_a`), fora do caixa e à parte em `a_confirmar_centavos`, e uma pessoa responde com `recebimento.resolver_duvida` (`mesmo` ou `outro`) |
 
-Enquanto há resposta pendente, a régua não cobra, a baixa não se estorna e o mês não fecha. **Estornar um pagamento não reabre a cobrança se outro dela continua de pé:** o crédito ou o que sobrou do outro cobre a parcela, e só reabre o que faltar. Em acordo, a baixa manual exige a parcela. Se já há recebimento do cliente com o mesmo valor (bruto ou líquido) em até 10 dias, a baixa pede `confirmar_outro` com o motivo.
+Enquanto há resposta pendente, a régua não cobra, a baixa não se estorna e o mês não fecha, nem aceitando pendências (decisão da coordenação: caixa de mês fechado não muda). **Prazo e dono:** a gestão do Financeiro é avisada na chegada; a partir do segundo dia útil seguinte sem resposta, o Administrador recebe um aviso por dia útil, com todos os que esperam. `fechamento.conferir` dá à tela a contagem e a lista antes de tentar fechar. O erro do `fechamento.fechar` traz a mesma lista, na mensagem e em `detalhes.a_confirmar`: id, cliente, valor e data de cada um, para responder dali. **Estornar um pagamento não reabre a cobrança se outro dela continua de pé:** o crédito ou o que sobrou do outro cobre a parcela, e só reabre o que faltar. Em acordo, a baixa manual exige a parcela. Se já há recebimento do cliente com o mesmo valor (bruto ou líquido) em até 10 dias, a baixa pede `confirmar_outro` com o motivo.
 
 O extrato procura primeiro o dinheiro que já entrou (id do pagamento, `endToEndId`, ou valor bruto ou líquido e data próxima) e só depois sugere cobrança em aberto. **Recebimento do provedor só casa com o repasse dele** (o nome do provedor no extrato, ou a conta que é dele, na Efí e no Inter). Crédito em nome do cliente é outro pagamento. Quando o extrato não diz de quem é, `conciliacao.confirmar` pede `mesmo_dinheiro`.
 
@@ -52,7 +52,7 @@ O extrato procura primeiro o dinheiro que já entrou (id do pagamento, `endToEnd
 | `financeiro.ler_contas_pagar` | `conta_pagar.listar` |
 | `financeiro.ler_conciliacao` | `lancamento.listar` |
 | `financeiro.ler_resultado` | `resultado.apurar`, `rentabilidade.listar`, `orcamento.comparar`: Administrador e Gestor do Financeiro, nunca por exceção |
-| `financeiro.ler` (gestão do setor) | `contrato.conferir_cobranca`, `caixa.projetar`, `financeiro.conferir_alcada`: juntam abas |
+| `financeiro.ler` (gestão do setor) | `contrato.conferir_cobranca`, `caixa.projetar`, `financeiro.conferir_alcada`, `fechamento.conferir`: juntam abas |
 | só Administrador | `custo_hora.apurar`, `conexao_cobranca.listar` |
 
 No Resultado e no orçado, o Gestor do Financeiro não vê distribuição, vê o que é pago a pessoas somado em `Pessoal` e não vê o que entra no custo-hora. Na rentabilidade, não vê as horas (09, 10.6).
@@ -81,7 +81,7 @@ Escrita: `POST /v1/ferramentas/{nome}` com `Idempotency-Key`. Resposta 200 é fe
 
 Sem par na tela de hoje: `cobranca.resolver_emissao` e `emissao_cobranca.listar_paradas` (cobranças que não saíram), `conexao_cobranca.configurar` e `.listar` (conexão e endereço do webhook), `repasse_custo.*`, `orcamento.salvar`, `.aprovar` e `.comparar`.
 
-Leituras de tela: `cobranca.listar`, `cobranca.obter`, `recebimento.listar`, `conta_pagar.listar`, `lancamento.listar`, `contrato_honorarios.listar`, `contrato.honorario_na_competencia`, `contrato.conferir_cobranca`, `despesa.listar_pendentes`, `inadimplencia.apurar`, `caixa.projetar`, `resultado.apurar`, `custo_hora.apurar`, `rentabilidade.listar`, `financeiro.conferir_alcada`. As listas andam por cursor (`limite`, `cursor`, `proximo`). Quem lê cada uma está na seção 1.
+Leituras de tela: `cobranca.listar`, `cobranca.obter`, `recebimento.listar`, `conta_pagar.listar`, `lancamento.listar`, `contrato_honorarios.listar`, `contrato.honorario_na_competencia`, `contrato.conferir_cobranca`, `despesa.listar_pendentes`, `inadimplencia.apurar`, `caixa.projetar`, `resultado.apurar`, `custo_hora.apurar`, `rentabilidade.listar`, `financeiro.conferir_alcada`, `fechamento.conferir` (mostrar antes do botão de fechar). As listas andam por cursor (`limite`, `cursor`, `proximo`). Quem lê cada uma está na seção 1.
 
 Contas bancárias, centros de custo, categorias e tabela de avulsos ainda não têm ferramenta de escrita: seguem pelas operações genéricas na demonstração e ficam sem escrita no modo estrito.
 
@@ -331,4 +331,4 @@ Os testes estão no bloco "terceira leitura" de `servidor/test/financeiro.test.t
 
 Os cinco testes que afirmavam menos do que o nome foram completados ou cobertos pelos novos: ordem inversa do honorário, edição de valor, bordas de data e líquido, acordo com parcela e teto por IP.
 
-**Mudou no comum do servidor:** `aprovacao.ts` (alvo do cartão do sistema), `cancelar-cartao.ts` (vencer cartões do sistema), `banco-servidor.ts` e `executor.ts` (contar linhas com uma coluna preenchida), `app.ts` e `limites.ts` (ordem do teto por IP).
+**Mudou no comum do servidor:** `aprovacao.ts` (alvo do cartão do sistema), `cancelar-cartao.ts` (vencer cartões do sistema), `executor.ts` (a recusa de uma regra pode levar `detalhes`), `app.ts` e `limites.ts` (ordem do teto por IP).

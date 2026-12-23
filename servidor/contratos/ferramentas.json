@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "7a4cb20ab0bd25b1",
+  "catalogo_hash": "d897ebb203a0ba03",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -6301,6 +6301,41 @@
       "x-heild-modulo": "financeiro",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "fechamento_conferir",
+      "nome": "fechamento.conferir",
+      "description": "O que falta para fechar uma competência: pagamentos que esperam resposta (impedem) e lançamentos sem conciliar (dá para aceitar com motivo).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [],

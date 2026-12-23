@@ -1,7 +1,7 @@
 import { ErroConector } from '@heild/conectores'
 import { comEscritorio, enfileirar, ErroPassageiro, type BaseExtensao, type ContextoExec, type NovoEvento, type Tx } from '@heild/processos'
 import { FILAS_FIN, novoId } from './banco-pedido.ts'
-import { agora, comPrazo, diaUtil, dataCurta, deReais, dia, atrasadoAntesDe, emReais, hoje, paraReais, type Centavos } from './dinheiro.ts'
+import { agora, comPrazo, diaUtil, dataCurta, deReais, dia, atrasadoAntesDe, emReais, hoje, paraReais, somarDiasUteis, type Centavos } from './dinheiro.ts'
 import type { PortaCartoes, PortaConectores, PortaNotas } from './portas.ts'
 import { Achado, NAO_CONFIRMADO, provedores, Titulo, type AvisoPagamento } from './provedores/index.ts'
 import { aceitaPagamento, canalDe, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
@@ -376,8 +376,8 @@ async function receber(b: Base, tx: Tx, esc: string, o: { recebimento: L; cobran
     const dela = o.fila.find((x) => x.id === manual.cobranca_id)!
     const impede = e.e === 'mesmo' ? await confirmarManual(b, tx, esc, { manual, cobranca: dela, via: via!, recebimento: o.recebimento, valor: o.valor, pol }) : null
     if (e.e === 'mesmo' && !impede) return `${dela.numero}: é a baixa manual`
-    await inserir(tx, esc, 'recebimento', [{ ...o.recebimento, cobranca_id: null, situacao: 'nao_localizado', sugestao_cobranca_id: c!.id, talvez_igual_a: manual.id }])
-    await avisar(tx, esc, { id: `fin-duvida-${o.recebimento.id}`, cliente_id: c!.cliente_id, titulo: 'É o mesmo pagamento ou são dois?', corpo: impede ?? `${c!.numero}: o provedor avisou ${emReais(o.valor)} pagos em ${dataCurta(dia(o.recebimento.pago_em))}, e há uma baixa manual de ${emReais(deReais(manual.valor))} de ${dataCurta(dia(manual.pago_em))}. Responda se é o mesmo dinheiro: até lá, ele não conta no caixa.`, acao: { modulo: 'financeiro', recebimento_id: o.recebimento.id } })
+    await inserir(tx, esc, 'recebimento', [{ ...o.recebimento, cobranca_id: null, situacao: 'nao_localizado', sugestao_cobranca_id: c!.id, talvez_igual_a: manual.id, extras: { duvida_desde: hoje() } }])
+    await avisar(tx, esc, { id: `fin-duvida-${o.recebimento.id}`, cliente_id: c!.cliente_id, titulo: 'É o mesmo pagamento ou são dois?', corpo: impede ?? `${c!.numero}: o provedor avisou ${emReais(o.valor)} pagos em ${dataCurta(dia(o.recebimento.pago_em))}, e há uma baixa manual de ${emReais(deReais(manual.valor))} de ${dataCurta(dia(manual.pago_em))}. Responda se é o mesmo dinheiro: até lá, ele não conta no caixa, e o mês não fecha.`, acao: { modulo: 'financeiro', recebimento_id: o.recebimento.id } })
     await evento(b, tx, esc, { nome: 'recebimento.em_duvida', ferramenta: 'recebimento.baixar', cliente_id: c!.cliente_id, resultado_ref: o.recebimento.id, texto: `${c!.numero}: o provedor avisou ${emReais(o.valor)}, que pode ser a baixa manual já feita: uma pessoa responde`, argumentos_resumo: { valor_centavos: o.valor, baixa_manual: manual.id } })
     return 'pode ser a baixa manual: foi para uma pessoa'
   }
@@ -633,6 +633,20 @@ export async function vencerCartoes(b: Base, j: { escritorio_id: string }): Prom
       await evento(b, tx, esc, { nome: 'cobranca.regua_expirou', ferramenta: 'cobranca.pausar_regua', cliente_id: p.cliente_id, resultado_ref: p.cobranca_id, texto: `Régua de ${p.numero}: a aprovação do passo D${p.dias >= 0 ? '+' : ''}${p.dias} venceu sem resposta`, argumentos_resumo: { passo: p.passo, cartao_id: p.cartao_id } })
     }
     return fora.length
+  })
+}
+
+/** Dias úteis para a gestão responder se o pagamento é a baixa manual; depois, a cobrança da resposta sobe ao Administrador. */
+const DIAS_DA_RESPOSTA = 2
+/** Pagamento sem resposta no prazo: um aviso por dia útil ao Administrador, com todos os que esperam, até alguém responder. */
+export async function cobrarRespostas(b: Base, j: { escritorio_id: string }): Promise<number> {
+  if (!diaUtil(hoje())) return 0
+  return comEscritorio(b.sql, j.escritorio_id, async (tx) => {
+    const rs = (await tx`select r.id, r.valor, r.pago_em, r.cliente_id, r.pagador, r.extras->>'duvida_desde' as desde, k.nome from recebimento r left join cliente k on k.escritorio_id = r.escritorio_id and k.id = r.cliente_id where r.a_confirmar_em is not null order by r.pago_em, r.id limit 1000`).filter((r) => hoje() >= somarDiasUteis(r.desde ?? dia(r.pago_em), DIAS_DA_RESPOSTA))
+    if (!rs.length) return 0
+    const lista = rs.slice(0, 10).map((r) => `${r.nome ?? r.pagador}, ${emReais(deReais(r.valor))} em ${dataCurta(dia(r.pago_em))} (${r.id})`).join('; ')
+    await avisar(tx, j.escritorio_id, { id: `fin-duvidas-${hoje()}`, ao_administrador: true, cliente_id: rs.length === 1 ? rs[0]!.cliente_id : null, titulo: rs.length === 1 ? 'Pagamento sem resposta há dois dias úteis' : `${rs.length} pagamentos sem resposta há dois dias úteis`, corpo: `Ninguém respondeu se é a baixa manual já feita ou outro pagamento. Até a resposta, não conta no caixa e o mês não fecha: ${lista}${rs.length > 10 ? `; e mais ${rs.length - 10}` : ''}.`, acao: { modulo: 'financeiro', recebimento_id: rs[0]!.id } })
+    return rs.length
   })
 }
 

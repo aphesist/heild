@@ -207,11 +207,10 @@ async function carregar(tx: Tx, bs: BancoServidor, e: PrecisaCarregar) {
       : await tx`select * from ${tx(e.tabela)} where id = ${e.id} for update`
     bs.carregarLinha(e.tabela, e.id, linha ? (paraJson(linha) as unknown as Registro) : undefined)
   } else if (e.contagem) {
-    const { igual, em, entre, presente } = e.contagem
-    for (const c of [...Object.keys(igual), em.coluna, ...(entre ? [entre.coluna] : []), ...(presente ? [presente] : [])]) if (!colunas.get(e.tabela)!.has(c)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Contagem em coluna inexistente: ${c}` })
+    const { igual, em, entre } = e.contagem
+    for (const c of [...Object.keys(igual), em.coluna, ...(entre ? [entre.coluna] : [])]) if (!colunas.get(e.tabela)!.has(c)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Contagem em coluna inexistente: ${c}` })
     let onde = tx`${tx(em.coluna)} = any(${em.valores})`
     if (entre) onde = tx`${onde} and ${tx(entre.coluna)} >= ${entre.de} and ${tx(entre.coluna)} < ${entre.ate}`
-    if (presente) onde = tx`${onde} and ${tx(presente)} is not null`
     for (const [c, v] of Object.entries(igual)) onde = tx`${onde} and ${tx(c)} = ${v}`
     const [n] = await tx`select count(*)::int as n from ${tx(e.tabela)} where ${onde}`
     bs.carregarContagem(e.tabela, e.contagem, n!.n)
@@ -437,7 +436,7 @@ export function resumirRetorno(v: unknown): unknown {
 export function traduzir(e: unknown): ErroApi {
   if (e instanceof ErroApi) return e
   if (e instanceof ErroPermissao) return new ErroApi(codigoDaNegacao(e.message), { mensagem: e.message, ferramenta: e.ferramenta })
-  if (e instanceof ErroRegra) return new ErroApi(codigoDaRegra(e.message, e.codigo), { mensagem: e.message })
+  if (e instanceof ErroRegra) return new ErroApi(codigoDaRegra(e.message, e.codigo), { mensagem: e.message, detalhes: (e as { detalhes?: Record<string, unknown> }).detalhes })
   const pg = e as { code?: string; message?: string; constraint_name?: string; column_name?: string; table_name?: string }
   if (pg && typeof pg.code === 'string') {
     const onde = pg.table_name ? `${pg.table_name}${pg.column_name ? `.${pg.column_name}` : pg.constraint_name ? `.${pg.constraint_name}` : ''}` : (pg.constraint_name ?? null)

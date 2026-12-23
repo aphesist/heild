@@ -14,7 +14,7 @@ interface BancoPedido {
   /** Só os filhos de um registro (extensão da E7-B no BancoServidor). */
   lerPor(t: string, coluna: string, valor: string): Reg[]
   /** Quantas linhas atendem ao filtro, sem carregar nem travar (extensão da E7-B no BancoServidor). */
-  contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre?: { coluna: string; de: string; ate: string }; presente?: string }): number
+  contar(t: string, c: { igual: Record<string, string>; em: { coluna: string; valores: string[] }; entre?: { coluna: string; de: string; ate: string } }): number
   transacao(f: (tx: { gravar(t: string, l: Reg): void }) => void): void
   /** Cartões do sistema que perderam o motivo: o executor cancela ao aplicar. */
   cancelamentos: { cartao_ids: string[]; motivo: string }[]
@@ -28,8 +28,10 @@ export function exigirLinha(t: string, id: string, oque: string): Reg {
   if (!r || r.arquivado_em) throw new ErroRegra(`Não encontrei ${oque} ${id}.`, 'NAO_ENCONTRADO')
   return r
 }
-export const recusar = (m: string, codigo = 'REGRA_DE_NEGOCIO'): never => {
-  throw new ErroRegra(m, codigo)
+/** `detalhes` vai na resposta do erro, para a tela mostrar o que impede. */
+export const recusar = (m: string, codigo = 'REGRA_DE_NEGOCIO', detalhes?: Fila): never => {
+  const e = new ErroRegra(m, codigo)
+  throw detalhes ? Object.assign(e, { detalhes }) : e
 }
 
 /** Autoriza pela função única. Devolve se a decisão pede uma pessoa (integrante em ação irreversível). */

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEscritorio, criarProcessos, FornecedorDemonstracao, type Processos } from '@heild/processos'
-import { andarRegua, avisarAcordosVencidos, chaveDeEmissao, definirDemonstracao, definirRelogio, emitir, extensaoFinanceiro, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, vencerCartoes, type Base, type PortaNotas } from '@heild/financeiro'
+import { andarRegua, avisarAcordosVencidos, cobrarRespostas, chaveDeEmissao, definirDemonstracao, definirRelogio, emitir, extensaoFinanceiro, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, vencerCartoes, type Base, type PortaNotas } from '@heild/financeiro'
 import { ErroConector } from '@heild/conectores'
 import { LIMITES } from '../src/limites.ts'
 import { AsaasSimulado, EfiSimulado, InterSimulado } from '../../pacotes/financeiro/testes/simuladores.ts'
@@ -132,7 +132,7 @@ describe('quem pode', () => {
     cobrancas: { 'cobranca.listar': {}, 'cobranca.obter': { cobranca_id: 'cb-c5-11' }, 'emissao_cobranca.listar_paradas': {}, 'recebimento.listar': {}, 'cobranca.simular_acordo': { cobranca_id: 'cb-c5-11', parcelas: 2 }, 'inadimplencia.apurar': {}, 'lote_faturamento.obter': { lote_id: 'nao-existe' } },
     contas_pagar: { 'conta_pagar.listar': {} },
     conciliacao: { 'lancamento.listar': {} },
-    geral: { 'contrato.conferir_cobranca': mes, 'caixa.projetar': {}, 'financeiro.conferir_alcada': {} },
+    geral: { 'contrato.conferir_cobranca': mes, 'caixa.projetar': {}, 'financeiro.conferir_alcada': {}, 'fechamento.conferir': mes },
     resultado: { 'resultado.apurar': mes, 'rentabilidade.listar': mes, 'orcamento.comparar': mes },
     custo: { 'custo_hora.apurar': mes },
     conexao: { 'conexao_cobranca.listar': {} },
@@ -1688,8 +1688,30 @@ describe('terceira leitura: um cenário por item', () => {
     expect(await adm`select id from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${a.c.id}`).toEqual([])
     for (const [n, e] of [['recebimento.estornar', { recebimento_id: a.manual.id, motivo: 'Devolvida' }], ['recebimento.vincular', { recebimento_id: a.pendente.id, cobranca_id: a.c.id }], ['recebimento.baixar', { cobranca_id: a.c.id, valor_centavos: 199, pago_em: '2026-11-23', meio: 'TED', pagador: 'x', comprovante: 'x', entrou_por: 'fora' }]] as const) expect(mensagem(await f(fabia, n, e)), n).toContain('respon')
     await em('2026-12-02T15:00:00Z', async () => expect(mensagem(await f(fernanda, 'fechamento.fechar', { competencia: '2026-11', aceitar_pendencias: 'Conferido' }))).toContain('ser a baixa manual já feita'))
+    // Prazo e dono: na chegada, a gestão; dois dias úteis depois (segunda para quarta), o Administrador, uma vez por dia útil.
+    const cobrancas = () => adm`select id, prioridade, destinatario_ids, corpo from notificacao where escritorio_id = ${ESC} and id like 'fin-duvidas-%' order by id`
+    for (const d of ['24', '25', '25', '26', '28']) await em(`2026-11-${d}T15:00:00Z`, async () => void (await cobrarRespostas(base, { escritorio_id: ESC })))
+    const pedidos = await cobrancas()
+    expect(pedidos.map((x) => x.id)).toEqual(['fin-duvidas-2026-11-25', 'fin-duvidas-2026-11-26'])
+    for (const x of pedidos) expect(x).toMatchObject({ prioridade: 'alta', corpo: expect.stringContaining(a.pendente.id) })
+    for (const x of pedidos) expect(x.destinatario_ids).toEqual(['u1'])
+    // O fechamento diz o que falta antes de tentar, e o erro traz com que responder.
+    const falta = ok(await f(fabia, 'fechamento.conferir', { competencia: '2026-11' }))
+    expect(falta).toMatchObject({ pagamentos_a_confirmar: 1, a_confirmar: [{ recebimento_id: a.pendente.id, cliente_id: 'c1', valor_centavos: 100_000, pago_em: '2026-11-23', espera_desde: '2026-11-23' }] })
+    await em('2026-12-02T15:00:00Z', async () => {
+      const r = await f(fernanda, 'fechamento.fechar', { competencia: '2026-11', aceitar_pendencias: 'Conferido' })
+      expect(r.status).toBe(422)
+      for (const x of [a.pendente.id, falta.a_confirmar[0].cliente, '1.000,00', '23/11/2026']) expect(mensagem(r)).toContain(x)
+      expect((r.corpo.erro?.detalhes ?? r.corpo.detalhes).a_confirmar).toMatchObject([{ recebimento_id: a.pendente.id, valor_centavos: 100_000 }])
+      // Quem não fecha o mês não lê a lista pelo erro.
+      const alheio = await f(joao, 'fechamento.fechar', { competencia: '2026-11', aceitar_pendencias: 'Conferido' })
+      expect(alheio.status).toBe(403)
+      expect(JSON.stringify(alheio.corpo)).not.toContain(a.pendente.id)
+    })
     ok(await f(fabia, 'recebimento.resolver_duvida', { recebimento_id: a.pendente.id, resposta: 'mesmo' }))
     expect((await caixaDe()).recebido_centavos! - a.antes).toBe(199)
+    expect(ok(await f(fabia, 'fechamento.conferir', { competencia: '2026-11' })).pagamentos_a_confirmar).toBe(0)
+    await em('2026-11-27T15:00:00Z', async () => expect(await cobrarRespostas(base, { escritorio_id: ESC })).toBe(0))
     expect(await cobranca(a.c.id)).toMatchObject({ situacao: 'paga', valor_pago: 1000 })
     expect(await recebimentos(a.c)).toMatchObject([{ id: a.manual.id, valor: 1000, tarifa: 1.99, entrou_por: 'provedor', id_externo: a.pendente.id_externo }])
     // O provedor devolve depois: é a baixa que cai, e a cobrança reabre.

@@ -53,6 +53,9 @@ alter table public.recebimento
   add column competencia_caixa text,
   add column estornado_em date,
   add column motivo text;
+-- O mês do caixa que espera a resposta (`talvez_igual_a`): é por aqui que o fechamento acha as pendências.
+alter table public.recebimento add column a_confirmar_em text
+  generated always as (case when talvez_igual_a is not null and arquivado_em is null then competencia_caixa end) stored;
 
 alter table public.nota_servico_escritorio
   add column moeda text not null default 'BRL' check (moeda = 'BRL'),
@@ -542,7 +545,7 @@ create index cobranca_aberta_por_vencimento on public.cobranca (escritorio_id, v
 create index cobranca_por_competencia on public.cobranca (escritorio_id, competencia);
 create index cobranca_recentes on public.cobranca (escritorio_id, criado_em desc, id desc);
 create unique index recebimento_externo_unico on public.recebimento (escritorio_id, id_externo) where id_externo is not null and arquivado_em is null;
-create index recebimento_a_confirmar on public.recebimento (escritorio_id, talvez_igual_a) where talvez_igual_a is not null;
+create index recebimento_a_confirmar on public.recebimento (escritorio_id, a_confirmar_em) where a_confirmar_em is not null;
 create index recebimento_por_cobranca on public.recebimento (escritorio_id, cobranca_id);
 create index recebimento_por_cliente on public.recebimento (escritorio_id, cliente_id) where cliente_id is not null;
 create index recebimento_sem_extrato on public.recebimento (escritorio_id, pago_em) where lancamento_id is null;

@@ -22,8 +22,10 @@ export async function aprovadoresSql(tx: Tx): Promise<Aprovador[]> {
     order by u.id`) as unknown as Aprovador[]
 }
 /** Aviso no sino de quem cuida do Financeiro. `id` fixo: o mesmo problema não avisa duas vezes. */
-export async function avisar(tx: Tx, escritorio_id: string, a: { id: string; titulo: string; corpo: string; cliente_id?: string | null; prioridade?: 'alta' | 'normal'; acao?: unknown }) {
-  const quem = (await aprovadoresSql(tx)).map((x) => x.id)
+export async function avisar(tx: Tx, escritorio_id: string, a: { id: string; titulo: string; corpo: string; cliente_id?: string | null; prioridade?: 'alta' | 'normal'; acao?: unknown; /** Só para os Administradores (para toda a gestão, se não houver nenhum ativo). */ ao_administrador?: boolean }) {
+  const todos = await aprovadoresSql(tx)
+  const adms = a.ao_administrador ? todos.filter((x) => x.papel === 'administrador') : []
+  const quem = (adms.length ? adms : todos).map((x) => x.id)
   if (!quem.length) return
   await tx`
     insert into notificacao (escritorio_id, id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, acao, publicada_por_tipo, quando)
