@@ -13,6 +13,21 @@ create index remocao_transacao on public.remocao (escritorio_id, transacao);
 -- O índice comparava o texto: o mesmo CNPJ sem os pontos entrava de novo, e as notas dele iam aos dois clientes.
 -- E o texto "CNPJ a confirmar" só cabia em um cliente. Agora só o que tem a forma de um documento é único,
 -- inclusive entre os arquivados.
+-- Se já houver repetidos, recusa antes de mudar qualquer coisa e diz em quais clientes (os ids, não o documento).
+do $conferir$
+declare repetidos text;
+begin
+  select string_agg(escritorio_id || ': ' || ids, '; ') into repetidos from (
+    select escritorio_id, string_agg(id, ', ' order by id) as ids
+    from public.cliente
+    where upper(regexp_replace(documento, '[^0-9A-Za-z]', '', 'g')) ~ '^([0-9]{11}|[0-9A-Z]{12}[0-9]{2})$'
+    group by escritorio_id, upper(regexp_replace(documento, '[^0-9A-Za-z]', '', 'g'))
+    having count(*) > 1
+  ) r;
+  if repetidos is not null then
+    raise exception 'Há clientes com o mesmo CNPJ ou CPF no mesmo escritório: %. Junte ou corrija antes de aplicar esta migração. Nada foi mudado.', repetidos using errcode = '23505';
+  end if;
+end $conferir$;
 create unique index cliente_documento_unico on public.cliente (escritorio_id, upper(regexp_replace(documento, '[^0-9A-Za-z]', '', 'g')))
   where upper(regexp_replace(documento, '[^0-9A-Za-z]', '', 'g')) ~ '^([0-9]{11}|[0-9A-Z]{12}[0-9]{2})$';
 drop index public.cliente_documento_por_escritorio;

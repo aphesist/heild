@@ -569,7 +569,19 @@ Cada evento da semente marcava o dia da pessoa para o relógio do Timesheet deri
 
 ### Migrações desta leva
 
-`20261223140000`, `20261223140001` e `20261223140002`, depois das do Timesheet (#83). Nenhuma foi aplicada na nuvem, e nenhuma vai ao HEILD-PROD (tabela da seção 6). A última falha se o banco já tiver dois clientes com o mesmo CNPJ ou CPF no mesmo escritório: antes de aplicar, conferir com a consulta do índice.
+`20261223140000`, `20261223140001` e `20261223140002`, depois das do Timesheet (#83). Nenhuma foi aplicada na nuvem, e nenhuma vai ao HEILD-PROD (tabela da seção 6).
+
+**A `20261223140002` recusa o banco que já tem o mesmo CNPJ ou CPF em dois clientes do mesmo escritório,** contando os arquivados. Ela para antes de mudar qualquer coisa e diz os ids. Para conferir antes, só leitura:
+
+```sql
+select escritorio_id, string_agg(id, ', ' order by id) as clientes
+from public.cliente
+where upper(regexp_replace(documento, '[^0-9A-Za-z]', '', 'g')) ~ '^([0-9]{11}|[0-9A-Z]{12}[0-9]{2})$'
+group by escritorio_id, upper(regexp_replace(documento, '[^0-9A-Za-z]', '', 'g'))
+having count(*) > 1;
+```
+
+A coordenação conferiu o HEILD-BACKEND em 23/12: nenhum repetido.
 
 ## 8. Desvios e propostas (para a coordenação)
 
