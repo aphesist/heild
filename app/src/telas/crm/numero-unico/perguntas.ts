@@ -37,7 +37,10 @@ export const perguntaAprovada = (id?: string) => lerPerguntas().find((p) => p.id
 
 const normalizar = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-/** A mesma regra do servidor (`pedeDadoDoCliente`): pergunta por data, valor ou situação de um cliente. */
+/**
+ * Pergunta por data, valor ou situação de um cliente. É a versão da demonstração: a do servidor
+ * (`pedeDadoDoCliente`, BE-E6) pega mais casos e é a que vale quando as telas usarem a API.
+ */
 const DADO_DO_CLIENTE = [
   /\bvenc(e|em|eu|eram|er|ido|ida|idos|idas|imento|imentos)\b/,
   /\b(valor|valores)\b|\bquanto\b(?! tempo)|\bprazo (para|pra|de) pag|\b(tenho que|preciso|devo) pagar\b/,

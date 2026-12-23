@@ -6,6 +6,8 @@
  *   espera(ms)      a pausa de sempre e, depois dela, até a tela parar de mudar (no máximo 3 s a mais);
  *   ate(fn, prazo)  repete `fn` até dar verdadeiro; devolve se deu. Para o que tem resultado certo:
  *                   a contagem que cai, a resposta do integrante que chega;
+ *   acionar(botao)  aciona pelo teclado (foco e Enter): não depende dos avisos do canto, que por alguns
+ *                   segundos cobrem as ações da direita;
  *   recarregar(ms)  recarrega depois de o banco local gravar (ele grava com 120 ms de atraso).
  */
 async function esperasDe(p) {
@@ -42,7 +44,9 @@ async function esperasDe(p) {
     await espera(ms)
   }
 
-  return { espera, ate, recarregar }
+  const acionar = (botao) => botao.press('Enter')
+
+  return { espera, ate, recarregar, acionar }
 }
 
 /**

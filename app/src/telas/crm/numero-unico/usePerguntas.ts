@@ -6,6 +6,16 @@ import { CHAVE_PERGUNTAS, exemplosDePerguntas, pedeDadoDoCliente, perguntasInici
 import { agoraCrm } from './relogio'
 
 type Base = PerguntaFrequente[]
+/** O que o último aviso de retirada desfaz: as perguntas, na ordem em que saíram, e o lugar de cada uma. */
+interface Retirada {
+  texto: string
+  saidas: { p: PerguntaFrequente; lugar: number }[]
+  volta: boolean
+}
+/** Fora do hook: quem sai da tela e volta ainda encontra o mesmo aviso. */
+let retirada: Retirada | null = null
+
+const curta = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).trimEnd()}…` : s)
 
 /** A base de perguntas do escritório e o que se faz com ela. Toda mudança fica no histórico e pode ser desfeita. */
 export function usePerguntas() {
@@ -14,7 +24,7 @@ export function usePerguntas() {
   const loja = useLoja()
   const { usuario } = useSessao()
 
-  const gravar = (fazer: (xs: Base) => Base, desfazer: (xs: Base) => Base, aviso: string, evento: string, ferramenta = 'memoria.propor') => {
+  const gravar = (fazer: (xs: Base) => Base, desfazer: (xs: Base) => Base, aviso: string, evento: string, ferramenta = 'base_perguntas.salvar') => {
     // Sem nenhuma aprovada não há o que mandar sozinho: o automático volta ao cartão.
     const volta = envio.resposta_factual === 'automatico' && !fazer(perguntas).some((p) => p.aprovada)
     setPerguntas(fazer)
@@ -47,12 +57,31 @@ export function usePerguntas() {
     },
     aprovar: (id: string) => {
       const p = achar(id)
-      if (p && !pedeDadoDoCliente(p.pergunta)) gravar(trocar({ ...p, aprovada: { por: usuario.nome, em: agoraCrm() } }), trocar(p), 'Aprovada: o integrante já pode responder com ela.', `aprovou a pergunta frequente “${p.pergunta}”`, 'memoria.aprovar')
+      if (p && !pedeDadoDoCliente(p.pergunta)) gravar(trocar({ ...p, aprovada: { por: usuario.nome, em: agoraCrm() } }), trocar(p), 'Aprovada: o integrante já pode responder com ela.', `aprovou a pergunta frequente “${p.pergunta}”`, 'base_perguntas.aprovar')
     },
+    /** Retiradas seguidas trocam o aviso em vez de empilhar: um só, que diz o que saiu e desfaz tudo. */
     tirar: (id: string) => {
       const p = achar(id)
-      const k = perguntas.findIndex((x) => x.id === id)
-      if (p) gravar((xs) => xs.filter((x) => x.id !== id), (xs) => [...xs.slice(0, k), p, ...xs.slice(k)], 'Pergunta tirada da base.', `tirou da base a pergunta frequente “${p.pergunta}”`)
+      if (!p) return
+      const anterior = retirada && loja.estado.toasts.find((t) => t.texto === retirada?.texto)
+      const antes = anterior ? retirada : null
+      const saidas = [...(antes?.saidas ?? []), { p, lugar: perguntas.indexOf(p) }]
+      const caiu = envio.resposta_factual === 'automatico' && !perguntas.some((x) => x.id !== id && x.aprovada)
+      const volta = caiu || !!antes?.volta
+      const cartao = volta ? ' O envio voltou ao cartão.' : ''
+      const texto = saidas.length > 1 ? `${saidas.length} perguntas tiradas da base.${cartao}` : `Tirada da base: ${curta(p.pergunta, volta ? 26 : 40)}${cartao}`
+
+      setPerguntas((xs) => xs.filter((x) => x.id !== id))
+      if (caiu) setEnvio((x) => ({ ...x, resposta_factual: 'cartao' }))
+      registrar(`${usuario.nome} tirou da base a pergunta frequente “${p.pergunta}”`, 'base_perguntas.tirar', { setor_id: 'gestao_atendimento' })
+      if (anterior) loja.fecharToast(anterior.id)
+      retirada = { texto, saidas, volta }
+      loja.toastDesfazer(texto, () => {
+        retirada = null
+        setPerguntas((xs) => saidas.reduceRight((ys, s) => [...ys.slice(0, s.lugar), s.p, ...ys.slice(s.lugar)], xs))
+        if (volta) setEnvio((x) => ({ ...x, resposta_factual: 'automatico' }))
+        for (const s of saidas) registrar(`${usuario.nome} desfez: a pergunta frequente “${s.p.pergunta}” voltou à base`, 'base_perguntas.tirar', { setor_id: 'gestao_atendimento' })
+      })
     },
   }
 }

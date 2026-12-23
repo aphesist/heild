@@ -30,7 +30,11 @@ Para ver ao vivo: painel Demonstração (Ctrl+Shift+D), bloco do CRM: cliente es
 - **Aviso automático fora das 8h às 20h:** "na fila: sai às 8h", com o dia quando não é hoje.
 - **Fim da conversa:** a última mensagem não fica mais atrás do botão do chat.
 
-Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (duas linhas: `memoria.propor` e `memoria.aprovar`), `dados/crm.ts` (campos opcionais), `ambiente/lab-s05.tsx` (três botões de demonstração). O arquivo do horário (`AbaHorario.tsx`) solta a fila quando o relógio de "Testar" anda.
+Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (quatro linhas: `base_perguntas.listar`, `.salvar`, `.tirar` e `.aprovar`, os nomes do servidor), `dados/crm.ts` (campos opcionais), `ambiente/lab-s05.tsx` (três botões de demonstração). O arquivo do horário (`AbaHorario.tsx`) solta a fila quando o relógio de "Testar" anda.
+
+**Defeito do componente comum, encontrado pelo `s05b`:** a pilha de avisos do canto cobre as ações da direita das listas por até 8 segundos. Está com a WF-QA-A; ver o DECISOES.
+
+**Roteiros sem depender do tempo:** `scripts/lib/esperas.cjs` espera o resultado em vez de contar milissegundos, aciona pelo teclado o que os avisos podem cobrir e desloca só a data. O `clock.install` do Playwright atrasava os cronômetros da página, e os avisos demoravam a sair.
 
 ## Onde está o código
 
@@ -57,8 +61,8 @@ Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (duas linhas: `memor
 | Verificação | Resultado |
 | --- | --- |
 | `npm run build` (regras de rolagem e raios) e typecheck | passam |
-| `s05b-crm-numero-unico.cjs` (todos os itens; nove blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado) | 282 de 282 |
-| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 18 de 18 testes, 1.093 verificações, nenhuma falha |
+| `s05b-crm-numero-unico.cjs` (todos os itens; nove blocos repetidos com o navegador em 15/06/2027, às 3h, e dois num sábado, com o mesmo resultado) | 288 de 288, três vezes seguidas; passa também com o processador 8 vezes mais lento e com avisos que nunca somem |
+| Suíte completa (`fundacao-fumaca`, `s01` a `s10`, `s05b`, `s06b`, `s08a` a `s08d`, `s09b`), modo local | 18 de 18 testes, 1.099 verificações, nenhuma falha |
 | `ui-lab-qa.cjs`, fichas do CRM, do `Segmentado` e das abas, cinco larguras | 3.670 casos, 0 achados |
 | `ui-lab-qa.cjs`, as quatro telas do CRM e Configurações › Integrantes, em 390, 1024 e 1440, quatro variantes | 60 casos, 0 achados |
 | Mesmo detector em todas as abas de Números e nas gavetas, claro e escuro (rodada do segundo PR) | 228 telas, em seis larguras, 0 achados |
@@ -68,6 +72,6 @@ Arquivos compartilhados: `nucleo/permissoes/ferramentas.ts` (duas linhas: `memor
 ## O que falta
 
 - `conversa.confirmar_remetente` existe no branch `be-e6-crm`, ainda fora do `backend`. A ligação das telas ao servidor (adaptador `api`) fica para depois: até lá, a trava do remetente, a base de perguntas e a fila valem só na tela.
-- Base de perguntas vazia: o servidor ainda responde com exemplos da Heild no cartão e vai seguir a tela, que manda a uma pessoa (decisão da coordenação).
+- A regra que reconhece pergunta sobre dado do cliente (`pedeDadoDoCliente`) está mais completa no servidor do que na demonstração. O servidor também não deixa sair sozinha a resposta com data, valor ou número; a tela só alerta. As duas chegam com o adaptador `api` (`base_perguntas.listar` traz `pede_dado_do_cliente` e `sempre_com_cartao`).
 - O serviço de WhatsApp, o QR e a leitura da saúde do número são simulados; o texto do aceite é o do plano e precisa da revisão jurídica prevista.
 - O modo Supabase não foi exercitado nesta sessão (sem `.env.local`, por regra da onda); usa o mesmo caminho de gravação das outras telas.

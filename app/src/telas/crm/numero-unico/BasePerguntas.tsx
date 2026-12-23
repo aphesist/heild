@@ -167,8 +167,8 @@ function NovaPergunta({ base, podeAprovar, onFechar, onCriar }: { base: Pergunta
 export function BasePerguntas() {
   const b = usePerguntas()
   const [aberta, setAberta] = useState(false)
-  const podeEditar = usePode('memoria.propor', { setor_id: 'gestao_atendimento' })
-  const podeAprovar = usePode('memoria.aprovar', { setor_id: 'gestao_atendimento' })
+  const podeEditar = usePode('base_perguntas.salvar', { setor_id: 'gestao_atendimento' })
+  const podeAprovar = usePode('base_perguntas.aprovar', { setor_id: 'gestao_atendimento' })
   const rascunhos = b.perguntas.length - b.aprovadas.length
   return (
     <div className="flex min-w-0 flex-col gap-2">

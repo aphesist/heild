@@ -1560,10 +1560,10 @@ Formato de cada registro:
 
 - **Decisão:** na linha "Pergunta frequente", "Base de perguntas (N)" abre a lista de perguntas e respostas do escritório. Cria-se numa gaveta e corrige-se no lugar. Toda pergunta nasce em rascunho; só Gestor ou Administrador aprova, e a tela guarda quem e quando. Mudar a pergunta ou a resposta volta a rascunho. O cliente recebe o texto aprovado, sem alteração. Um aviso fixo diz que ali não entra data, valor nem situação de cliente; pergunta que pede isso não pode ser aprovada. "Automático" só habilita com ao menos uma pergunta aprovada e volta ao cartão quando a última sai. Um cartão à espera cuja resposta voltou a rascunho não pode ser aprovado.
 - **Por quê:** o plano (04, A.15) diz que o texto é fixo, escrito e aprovado pelo escritório, e não havia onde escrever nem aprovar. Sem a tela, a categoria não funciona.
-- **Telas e ações:** CRM › Números › Respostas do integrante e Configurações › Integrantes. `memoria.propor` (escrever) e `memoria.aprovar` (aprovar), no setor Gestão e Atendimento.
-- **Além do pedido:** "Tirar da base", com Desfazer, e "Começar com 3 exemplos" na base vazia, que entram em rascunho.
+- **Telas e ações:** CRM › Números › Respostas do integrante e Configurações › Integrantes. `base_perguntas.listar`, `.salvar`, `.tirar` e `.aprovar`, no setor Gestão e Atendimento, com os nomes do servidor. `memoria.propor` não serve: no motor, propõe a memória inteira de um setor.
+- **Além do pedido:** "Tirar da base", com Desfazer (o aviso diz qual pergunta saiu; retiradas seguidas viram um aviso só, que desfaz todas), e "Começar com 3 exemplos" na base vazia, que entram em rascunho.
 - **Impacto no plano:** a tela entra no 04 (A.15).
-- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (duas linhas).
+- **Arquivos compartilhados:** `nucleo/permissoes/ferramentas.ts` (quatro linhas).
 - **Situação:** proposta da coordenação; espera o dono. Decidido pela coordenação: o servidor segue a tela. Sem pergunta aprovada pelo escritório, uma pessoa responde; os exemplos da Heild só existem como rascunho que o escritório adota.
 
 #### 2026-12-23 · WF-CRM · Quem escreveu não é contato do cliente
@@ -1584,3 +1584,10 @@ Formato de cada registro:
 - **Arquivos compartilhados:** `dados/crm.ts` (campo opcional), `ambiente/lab-s05.tsx` (demonstração).
 - **Quem escreveu na última hora:** a mensagem sai na hora, mesmo fora do período, porque é resposta, e não aviso iniciado pelo sistema. Não precisa de estado próprio na tela.
 - **Situação:** pedido da coordenação, que também decidiu o caso de quem escreveu na última hora.
+
+#### 2026-12-23 · WF-CRM · Defeito do componente comum: a pilha de avisos cobre as ações da direita
+
+- **O que acontece:** no computador, até três avisos empilham no canto de baixo e, com "Desfazer" ou "Ver", ficam 8 segundos. Com três, a pilha cobre os botões da direita das listas, como a lixeira da base de perguntas. O `s05b` encontrou o caso.
+- **Quem corrige:** WF-QA-A, dona do componente (`ambiente/interface.tsx`), com a pilha recolhida. Esta trilha não mexeu nele.
+- **Enquanto isso:** a base de perguntas troca o aviso em vez de empilhar, e o roteiro aciona esses botões pelo teclado, sem depender de os avisos saírem.
+- **Situação:** encaminhado pela coordenação.

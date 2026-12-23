@@ -319,7 +319,7 @@ const blocos = {
     ok(!/fora do horário/.test(await p.getByRole('region', { name: 'Conversa', exact: true }).innerText()), 'dentro do horário, nenhuma resposta fixa')
   },
 
-  async envio({ p, ok, espera, shot, visivel, demo }) {
+  async envio({ p, ok, espera, acionar, shot, visivel, demo }) {
     await p.goto(base + '#/config/integrantes')
     await espera(1200)
     const linha = p.locator('[data-categoria-envio="guia_emitida"]')
@@ -348,14 +348,14 @@ const blocos = {
     // A mesma lista em CRM › Números: automático e desligado.
     await p.goto(base + '#/crm/numeros')
     await espera(900)
-    await linha.getByRole('radio', { name: 'Automático' }).click()
+    await acionar(linha.getByRole('radio', { name: 'Automático' }))
     await espera(300)
     await demo('Guia emitida: avisar o cliente')
     await espera(600)
     ok((await p.locator('[data-quem-fala="integrante"]').count()) === enviadas + 1 && (await p.locator('[data-cartao-envio]').count()) === 1, 'no automático, a mensagem sai sozinha, sem cartão')
     await p.goto(base + '#/crm/numeros')
     await espera(900)
-    await linha.getByRole('radio', { name: 'Desligado' }).click()
+    await acionar(linha.getByRole('radio', { name: 'Desligado' }))
     await espera(300)
     await demo('Guia emitida: avisar o cliente', false)
     ok(await visivel(p.getByText(/está desligado: nada foi ao cliente/)), 'desligado: nada vai ao cliente')
@@ -389,7 +389,7 @@ const blocos = {
   },
 
   // A base de perguntas frequentes: escrever, aprovar, voltar a rascunho e o automático que depende dela.
-  async perguntas({ p, ok, espera, ate, recarregar, shot, visivel, demo }) {
+  async perguntas({ p, ok, espera, acionar, ate, recarregar, shot, visivel, demo }) {
     const abrir = async () => {
       await p.goto(base + '#/crm/numeros')
       await espera(900)
@@ -418,7 +418,7 @@ const blocos = {
     await espera(500)
     const nova = itens.filter({ hasText: 'estacionamento' })
     ok((await nova.getAttribute('data-situacao')) === 'rascunho', 'pergunta criada na gaveta entra como rascunho')
-    await nova.getByRole('button', { name: 'Aprovar' }).click()
+    await acionar(nova.getByRole('button', { name: 'Aprovar' }))
     await espera(400)
     ok((await nova.getAttribute('data-situacao')) === 'aprovada' && /por Fernanda Lima, 18\/11/.test(await nova.innerText()), 'aprovar guarda quem aprovou e quando')
     await nova.getByRole('button', { name: /^Resposta/ }).click()
@@ -438,25 +438,40 @@ const blocos = {
     ok(await ate(async () => (await cartao.getByRole('button', { name: /^Aprovar/ }).count()) === 1), 'pergunta aprovada: o cartão espera a pessoa')
     const conversa = await p.evaluate(() => location.hash)
     await abrir()
-    await itens.filter({ hasText: 'documentos do mês' }).getByRole('button', { name: /^Tirar da base/ }).click()
+    await acionar(itens.filter({ hasText: 'documentos do mês' }).getByRole('button', { name: /^Tirar da base/ }))
     await espera(400)
+    ok(/Tirada da base: Como envio os documentos/.test(await p.getByLabel('Notificações', { exact: true }).innerText()), 'o aviso da retirada diz qual pergunta saiu')
     await p.goto(base + conversa)
     await espera(900)
     ok((await cartao.getByRole('button', { name: /^Aprovar/ }).count()) === 0 && /espera aprovar a resposta na base/.test(await cartao.innerText()), 'a resposta saiu da base: o cartão explica e não oferece aprovar')
 
     // Automático só com pergunta aprovada; sem nenhuma, volta ao cartão.
     await abrir()
-    await automatico.click()
+    await acionar(automatico)
     await espera(400)
     ok((await linha.getAttribute('data-modo')) === 'automatico', 'com pergunta aprovada, o automático liga')
+    // Começa sem avisos: a retirada de antes, se ainda estiver à vista, entraria na conta.
+    const avisos = p.getByLabel('Notificações', { exact: true })
+    const fechar = avisos.getByRole('button', { name: 'Fechar notificação' })
+    await ate(async () => !(await fechar.count()) || (await fechar.last().press('Enter', { timeout: 1000 }).catch(() => {})))
     while (await itens.count()) {
       const n = await itens.count()
-      await itens.first().getByRole('button', { name: /^Tirar da base/ }).click()
+      await acionar(itens.first().getByRole('button', { name: /^Tirar da base/ }))
       if (!(await ate(async () => (await itens.count()) < n))) throw new Error('a pergunta tirada não saiu da lista')
     }
+    await espera(400)
+    ok(/3 perguntas tiradas da base\. O envio voltou ao cartão/.test(await avisos.innerText()) && (await avisos.getByText(/tirad.* da base/i).count()) === 1, 'retiradas seguidas trocam o aviso: um só, com a quantidade')
     ok((await linha.getAttribute('data-modo')) === 'cartao' && (await automatico.isDisabled()), 'sem nenhuma aprovada, volta ao cartão e o automático fica impedido')
     ok(/Sem pergunta aprovada, uma pessoa responde/.test(await linha.innerText()) && (await visivel(linha.getByRole('button', { name: 'Escrever a primeira' }))), 'a base vazia diz o que é e dá o primeiro passo')
     await shot('63-perguntas-vazia')
+    await avisos.getByRole('button', { name: 'Desfazer' }).last().click()
+    await espera(400)
+    ok((await itens.count()) === 3 && (await linha.getAttribute('data-modo')) === 'automatico' && /segunda via/.test(await itens.first().innerText()), 'desfazer devolve as três, no lugar, e o automático volta')
+    while (await itens.count()) {
+      const n = await itens.count()
+      await acionar(itens.first().getByRole('button', { name: /^Tirar da base/ }))
+      if (!(await ate(async () => (await itens.count()) < n))) throw new Error('a pergunta tirada não saiu da lista')
+    }
     await linha.getByRole('button', { name: /3 exemplos/ }).click()
     await espera(400)
     ok((await itens.count()) === 3 && (await p.locator('[data-situacao="aprovada"]').count()) === 0 && (await automatico.isDisabled()), 'os exemplos entram em rascunho: nada sai sem aprovação')
@@ -504,11 +519,11 @@ const blocos = {
   },
 
   // Aviso automático só sai entre 8h e 20h.
-  async fila({ p, ok, espera, recarregar, shot, demo }) {
+  async fila({ p, ok, espera, acionar, recarregar, shot, demo }) {
     const historico = p.getByRole('region', { name: 'Conversa', exact: true })
     await p.goto(base + '#/crm/numeros')
     await espera(900)
-    await p.locator('[data-categoria-envio="guia_emitida"]').getByRole('radio', { name: 'Automático' }).click()
+    await acionar(p.locator('[data-categoria-envio="guia_emitida"]').getByRole('radio', { name: 'Automático' }))
     await espera(300)
     await demo('Guia emitida: avisar o cliente')
     ok((await p.locator('[data-na-fila]').count()) === 0 && /guia de DAS de 10\/2026 está pronta/.test(await historico.innerText()), 'às 10h o aviso sai na hora')
@@ -525,7 +540,7 @@ const blocos = {
   },
 
   // Pergunta frequente, e-mail sem remetente confirmado e mensagem editada no aparelho.
-  async remetente({ p, ok, espera, ate, recarregar, shot, visivel, demo }) {
+  async remetente({ p, ok, espera, acionar, ate, recarregar, shot, visivel, demo }) {
     await p.goto(base + '#/crm/numeros')
     await espera(1000)
     const ids = await p.locator('[data-categoria-envio]').evaluateAll((xs) => xs.map((x) => x.dataset.categoriaEnvio))
@@ -542,7 +557,7 @@ const blocos = {
     // O automático ligado não manda nada a quem não foi confirmado.
     await p.goto(base + '#/crm/numeros')
     await espera(900)
-    await p.locator('[data-categoria-envio="resposta_guia"]').getByRole('radio', { name: 'Automático' }).click()
+    await acionar(p.locator('[data-categoria-envio="resposta_guia"]').getByRole('radio', { name: 'Automático' }))
     await espera(300)
     await demo('E-mail chega sem o endereço confirmado')
     await espera(900)
@@ -589,7 +604,7 @@ const blocos = {
 
     await conversa.getByRole('button', { name: 'Mais ações' }).click()
     await espera(250)
-    await p.getByRole('menuitem', { name: /Registrar autorização/ }).click()
+    await acionar(p.getByRole('menuitem', { name: /Registrar autorização/ }))
     await espera(300)
     ok(/não serve de prova/.test(await p.getByRole('dialog').last().innerText()), 'mesmo confirmada, a mensagem não vira prova de autorização')
     await p.keyboard.press('Escape')
@@ -698,15 +713,15 @@ const blocos = {
         if (!r) falhas++
         linhas.push(`${r ? 'ok   ' : 'FALHA'} ${m}`)
       }
-      const { espera, ate, recarregar } = await esperasDe(p)
+      const { espera, ate, recarregar, acionar } = await esperasDe(p)
       const visivel = async (loc) => (await loc.count()) > 0 && (await loc.first().isVisible())
       const shot = (n) => p.screenshot({ path: `${out}/s05b-${n}${relogio ? `-${relogio}` : ''}.png` })
       /** Botão do painel Demonstração; abre a conversa que ele cria pelo aviso "Ver". */
       const demo = async (rotulo, abrir = true) => {
         if (!(await p.getByRole('button', { name: /Demonstração/ }).count())) await p.keyboard.press('Control+Shift+D')
-        await p.getByRole('button', { name: /Demonstração/ }).first().click()
+        await acionar(p.getByRole('button', { name: /Demonstração/ }).first())
         await espera(300)
-        await p.getByRole('button', { name: rotulo, exact: true }).click()
+        await acionar(p.getByRole('button', { name: rotulo, exact: true }))
         await espera(350)
         if (!abrir) return
         await p.getByText('Ver', { exact: true }).last().click()
@@ -714,7 +729,7 @@ const blocos = {
       }
       try {
         await entrar(p, base, bloco === 'semPermissao' ? { pessoa: /João Pereira/ } : {})
-        await blocos[bloco]({ p, ok, espera, ate, recarregar, shot, visivel, demo })
+        await blocos[bloco]({ p, ok, espera, ate, recarregar, acionar, shot, visivel, demo })
       } catch (e) {
         ok(false, `parou: ${String(e.message).split('\n').slice(0, 3).join(' ')}`)
         await shot(`erro-${nome}`).catch(() => {})
