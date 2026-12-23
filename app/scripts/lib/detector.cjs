@@ -485,6 +485,23 @@ function detectar(opcoes) {
     const vazias = Math.round((area / ((xs[0][1] - xs[0][0]) * 172)) * 10) / 10
     if (vazias >= 0.5) add('vao', `${String(vazias).replace('.', ',')} célula(s) vazia(s) no meio da grade de widgets`, g)
   }
+
+  // Controle coberto por outro que flutua (o botão Chat sobre o "enviar"). Só conta onde rolar não resolve:
+  // o que está numa área com rolagem sai de baixo; gaveta, menu e aviso cobrem de propósito.
+  const controle = 'button, a[href], input, select, textarea'
+  for (const el of document.querySelectorAll(controle)) {
+    if (!visivel(el) || el.disabled) continue
+    const b = el.getBoundingClientRect()
+    const x = (b.left + b.right) / 2
+    const y = (b.top + b.bottom) / 2
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue
+    const cobre = document.elementFromPoint(x, y)?.closest(controle)
+    if (!cobre || cobre === el || cobre.contains(el) || el.contains(cobre) || cobre.closest('label')?.contains(el)) continue
+    if (cobre.closest('[role=dialog], [role=menu], [role=listbox], [role=status], [role=alert], [data-radix-popper-content-wrapper]')) continue
+    let rola = false
+    for (let a = el.parentElement; a && !rola; a = a.parentElement) rola = /auto|scroll/.test(cs(a).overflowY) && a.scrollHeight > a.clientHeight + 1
+    if (!rola) add('sobreposicao', `controle coberto: ${desc(cobre)} sobre ${desc(el)}`, el)
+  }
   return achados
 }
 
