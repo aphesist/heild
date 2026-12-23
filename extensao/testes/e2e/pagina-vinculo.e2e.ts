@@ -44,12 +44,20 @@ describe.skipIf(!temFerramentas)('a página de vínculo do aplicativo', () => {
     await pagina.evaluate(() => sessionStorage.setItem('heild:sessao', 'u7'))
     await pagina.reload()
     await pagina.waitForSelector('[data-portais] li')
+    // Quem está sendo vinculado, o termo inteiro e os endereços um a um, como o servidor os manda.
+    expect(await pagina.locator('[data-conta]').innerText()).toMatch(/A extensão será vinculada a .+ \(.+@.+\), de .+\./)
+    for (const trecho of ['Quem vê', '90 dias', 'contestar']) expect(await pagina.locator('body').innerText()).toContain(trecho)
+    expect(await pagina.locator('[data-portais]').innerText()).toContain('cav.receita.fazenda.gov.br')
     await pagina.click('button:has-text("Li e estou ciente")')
     await pagina.waitForSelector('[data-vinculada]')
     // O vínculo é da conta que entrou (u7), não de quem o contexto global apontar.
     expect(quem).toEqual(['u7'])
     await ateQue(async () => (await armazem()).vinculo, 'vínculo gravado')
     await ateQue(async () => (await armazem()).configuracao, 'configuração')
+    // A extensão mede exatamente o que a página mostrou.
+    const medidos = ((await armazem()).configuracao as { portais: { dominios: string[] }[] }).portais.flatMap((p) => p.dominios).sort()
+    const mostrados = (await pagina.locator('[data-portais] li').allInnerTexts()).flatMap((t) => t.slice(t.lastIndexOf(': ') + 2).split(', ')).sort()
+    expect(medidos).toEqual(mostrados)
 
     await pagina.goto('https://app.heild.test/#/inicio')
     await pagina.getByRole('button', { name: 'Conta', exact: true }).click()

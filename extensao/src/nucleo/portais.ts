@@ -60,17 +60,17 @@ const embutidosDe = (dominios: string[]) =>
   PORTAIS_PADRAO.filter((b) => b.dominios.some((bd) => dominios.some((d) => casaDominio(d.replace(/^\*\./, ''), bd))))
 
 /**
- * A lista do servidor virando portais. O domínio é texto livre do Administrador ("a.gov.br,
- * b.gov.br e outros"): só entra o que passa por `aceito`, somado aos domínios embutidos do mesmo
- * portal. Os rótulos de identificação vêm dos embutidos, porque o servidor ainda não os manda.
+ * A lista do servidor virando portais. Com `dominios` (os endereços um a um, que a página de
+ * ciência mostra), mede só eles: é o que a pessoa aceitou. Sem `dominios` (servidor antigo), o
+ * texto do Administrador, somado aos endereços embutidos do mesmo portal. Só entra o que passa por
+ * `aceito`. Os rótulos de identificação vêm dos embutidos, porque o servidor ainda não os manda.
  */
 export function portaisDoServidor(lista: { id: string; portal: string; dominio: string; dominios?: string[] | undefined }[]): Portal[] {
   return lista.flatMap((x) => {
-    // O servidor novo manda os endereços um a um; o antigo, só o texto.
-    const escritos = [...new Set([...pedacos(x.dominio), ...(x.dominios ?? [])])].filter(aceito)
+    const escritos = [...new Set(x.dominios ?? pedacos(x.dominio))].filter(aceito)
     if (!escritos.length) return []
     const base = embutidosDe(escritos)
-    const dominios = [...new Set([...escritos, ...base.flatMap((b) => b.dominios)])]
+    const dominios = x.dominios ? escritos : [...new Set([...escritos, ...base.flatMap((b) => b.dominios)])]
     const rotulos = [...new Set(base.flatMap((b) => b.identificacao.rotulos))]
     return [{ id: x.id, nome: x.portal.trim() || escritos[0]!, dominios, ligado: true, identificacao: { seletores: [], rotulos } }]
   })

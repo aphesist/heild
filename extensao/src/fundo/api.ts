@@ -140,7 +140,13 @@ export const desligarDispositivo = (token: string, dispositivo_id: string) =>
   post('/v1/ferramentas/extensao.desvincular', {}, { Authorization: `Bearer ${token}`, 'Idempotency-Key': `desvincular:${dispositivo_id}` })
 
 export async function chamar(nome: string, entrada: object, chave?: string): Promise<unknown> {
-  const cabecalhos = async () => ({ Authorization: `Bearer ${await renovar()}`, ...(chave ? { 'Idempotency-Key': chave } : {}) })
+  // O que se vai enviar é do vínculo de agora: trocado no meio, não sai com o token do outro.
+  const { geracao } = await ler('geracao')
+  const cabecalhos = async () => {
+    const token = await renovar()
+    if ((await ler('geracao')).geracao !== geracao) throw new FalhaApi(503, 'VINCULO_MUDOU', 'O vínculo mudou: tente de novo.')
+    return { Authorization: `Bearer ${token}`, ...(chave ? { 'Idempotency-Key': chave } : {}) }
+  }
   const caminho = `/v1/ferramentas/${nome}`
   try {
     return await post(caminho, entrada, await cabecalhos())

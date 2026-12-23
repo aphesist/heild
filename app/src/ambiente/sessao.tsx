@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { usuariosCfg, type UsuarioCfg } from '@/dados/configuracoes'
 import { banco } from '@/nucleo/banco'
-import type { AdaptadorApi } from '@/nucleo/banco/api'
 import type { Papel } from '@/nucleo/modelo/entidades'
 import { permissoesDoPerfil, rotuloSetorCurto, type Contexto, type Perfil, type Permissoes } from '@/nucleo/permissoes'
 import { perfilDeConta } from '@/nucleo/mapeadores'
@@ -9,6 +8,7 @@ import { definirContexto } from '@/nucleo/repositorios'
 import { useTabela } from '@/nucleo/react'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useContas } from './loja'
+import { revogacoesPendentes, revogarExtensao, type ApiDaSaida } from './saida'
 
 /**
  * Sessão do escritório de demonstração: quem entrou e o que essa conta pode
@@ -62,13 +62,6 @@ interface Sessao {
   definirVerComo: (v: VerComo | null) => void
 }
 
-/** Só ligado à API. Sem resposta em 3 s, a saída não espera. */
-async function revogarExtensao(usuarioId: string | null) {
-  const api = banco.adaptador as Partial<AdaptadorApi>
-  if (api.nome !== 'api' || !usuarioId) return
-  await api.chamarFerramenta?.('extensao.revogar', {}, { escreve: true, usuarioId, sinal: AbortSignal.timeout(3_000) }).catch(() => {})
-}
-
 const Ctx = createContext<Sessao | null>(null)
 const CHAVE = 'heild:sessao'
 
@@ -87,6 +80,23 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
     }
   })
   const [verComo, setVerComo] = useState<VerComo | null>(null)
+  const [falhouRevogar, setFalhouRevogar] = useState(false)
+  // Revogação que não saiu: tenta ao abrir, quando a conexão volta e de tempos em tempos.
+  useEffect(() => {
+    const tentar = async () => {
+      const pendentes = revogacoesPendentes()
+      if (!pendentes.length) return
+      const feitas = await Promise.all(pendentes.map((u) => revogarExtensao(banco.adaptador as ApiDaSaida, u)))
+      setFalhouRevogar(feitas.includes(false))
+    }
+    void tentar()
+    const relogio = window.setInterval(() => void tentar(), 30_000)
+    window.addEventListener('online', tentar)
+    return () => {
+      window.clearInterval(relogio)
+      window.removeEventListener('online', tentar)
+    }
+  }, [])
   const contas = useContas()
   const escritorio = useTabela('escritorio')[0]
   const assinatura = useTabela('assinatura')[0]
@@ -114,12 +124,11 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
         setId(novo)
       },
       sair: () => {
-        // O "Sair" também revoga a extensão da pessoa (EXTENSAO.md, 3.2), antes de trocar de conta.
-        void revogarExtensao(id).finally(() => {
-          setVerComo(null)
-          lembrar(null)
-          setId(null)
-        })
+        setVerComo(null)
+        lembrar(null)
+        setId(null)
+        // O "Sair" também revoga a extensão da pessoa: depois, sem prender a saída.
+        if (id) void revogarExtensao(banco.adaptador as ApiDaSaida, id).then((ok) => setFalhouRevogar(!ok))
       },
       verComo,
       definirVerComo: setVerComo,
@@ -129,7 +138,16 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
   const ctx: Contexto | null = contextoExterno ?? (valor.perfil ? { ator: { tipo: 'pessoa', perfil: valor.perfil }, origem: 'tela' } : null)
   definirContexto(ctx)
   useEffect(() => () => definirContexto(null), [])
-  return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
+  return (
+    <Ctx.Provider value={valor}>
+      {children}
+      {falhouRevogar && (
+        <p role="alert" data-revogacao-pendente className="bg-card text-foreground border-destructive fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg rounded-lg border px-3 py-2.5 text-sm">
+          Não consegui desligar a extensão de quem saiu: o navegador vinculado pode seguir registrando. Se este aviso voltar, peça ao Administrador.
+        </p>
+      )}
+    </Ctx.Provider>
+  )
 }
 
 /** Sessão atual. Fora do provider (stories antigas), cai na Administradora. */

@@ -62,8 +62,9 @@ async function vistoNoPortal(portal: string, quando: number) {
   // O navegador não diz de qual aba veio o download: com mais de uma do mesmo portal, nenhuma confirma.
   // A consulta é só pelos endereços do portal, coberta pela permissão de host (sem `tabs`).
   const dominios = portais.find((p) => p.id === portal)?.dominios ?? []
-  const abertas = (await chrome.tabs.query({ url: dominios.map(padraoDeHost) }).catch(() => [])).filter((a) => doPortal(a.url))
-  const aqui = abertas.length <= 1 && doPortal(aba?.url) ? aba!.id : undefined
+  // Sem saber quantas há, nenhuma confirma.
+  const abertas = await chrome.tabs.query({ url: dominios.map(padraoDeHost) }).then((r) => r.filter((a) => doPortal(a.url)), () => null)
+  const aqui = abertas && abertas.length <= 1 && doPortal(aba?.url) ? aba!.id : undefined
   const agora = aqui === undefined ? null : await perguntarAba(aqui)
   const pistas = ((await lerSessao('deteccoes'))[portal] ?? []).filter((d) => quando - d.em < PISTA_MS)
   return { cnpjPortal: Cnpj.safeParse(agora?.cnpj_detectado).data ?? null, cnpjsAntes: [...new Set(pistas.map((d) => d.cnpj))] }

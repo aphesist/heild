@@ -107,7 +107,7 @@ function Escritorios({ modo, setModo }: { modo: ModoCor; setModo: (m: ModoCor | 
 function Extensao({ hash }: { hash: string }) {
   const sessao = useSessaoBruta()!
   if (!sessao.usuario) return <LoginTela onEntrar={sessao.entrar} />
-  return <VincularExtensao hash={hash} usuarioId={sessao.usuario.id} />
+  return <VincularExtensao hash={hash} usuario={sessao.usuario} onTrocar={sessao.sair} />
 }
 
 function Escritorio({ onAlternarModo }: { onAlternarModo: () => void }) {
