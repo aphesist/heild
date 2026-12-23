@@ -1,0 +1,79 @@
+// Teste da onda 2 (WF-QA-C): Arquivos, Configurações e app do cliente com volume
+// (`?cenario=`) e as Configurações no celular (só leitura de verdade).
+// Uso: app servido em http://localhost:6100/ e
+//      node scripts/s09c-volume-e-celular.cjs <pasta-das-capturas>
+const fs = require('fs')
+const { chromium } = require('playwright')
+const { entrar, entrarApp } = require('./lib/entrar.cjs')
+
+;(async () => {
+  const out = process.argv[2] || '.'
+  fs.mkdirSync(out, { recursive: true })
+  const base = process.env.URL_APP || 'http://localhost:6100/'
+  const volume = `${base}?cenario=i50.tl.ve`
+  const b = await chromium.launch()
+  const erros = []
+  let falhas = 0
+  const ok = (r, m) => {
+    if (!r) falhas++
+    console.log((r ? 'ok   ' : 'FALHA') + ' ' + m)
+  }
+  const nova = async (opcoes) => {
+    const p = await (await b.newContext(opcoes)).newPage()
+    p.setDefaultTimeout(10000)
+    p.on('pageerror', (e) => erros.push(e.message))
+    return p
+  }
+  const espera = (p, ms = 900) => p.waitForTimeout(ms)
+  const sobra = (p) => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+  // Volume, no computador.
+  const p = await nova({ viewport: { width: 1440, height: 900 } })
+  await entrar(p, volume)
+  await p.goto(`${volume}#/arquivos/pastas`)
+  await espera(p, 4500)
+  await p.screenshot({ path: `${out}/s09c-pastas.png` })
+  ok((await p.getByRole('button', { name: /^Ver todos \(/ }).count()) > 0, 'Arquivos com 50 itens: lista com teto e "Ver todos"')
+  ok((await sobra(p)) <= 0, 'Arquivos com nomes enormes: sem rolagem lateral')
+  for (const rota of ['config/conectores', 'config/armazenamento', 'config/integrantes', 'config/assinatura']) {
+    await p.goto(`${volume}#/${rota}`)
+    await espera(p, 2000)
+    ok((await sobra(p)) <= 0, `${rota} com volume: sem rolagem lateral`)
+  }
+  await entrarApp(p, volume)
+  await p.goto(`${volume}#/app/documentos`)
+  await espera(p, 2000)
+  await p.screenshot({ path: `${out}/s09c-app.png` })
+  ok((await sobra(p)) <= 0, 'app do cliente com volume: sem rolagem lateral')
+
+  // Celular.
+  const c = await nova({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  await entrar(c, base)
+  await c.goto(`${base}#/arquivos/pastas`)
+  await espera(c, 1800)
+  await c.goto(`${base}#/config/assinatura`)
+  await espera(c, 1800)
+  ok(c.url().includes('#/config/assinatura'), 'celular: sair de Arquivos para Configurações pelo endereço fica em Configurações')
+  const ativa = c.getByRole('tab', { selected: true }).filter({ hasText: 'Assinatura' })
+  const caixa = (await ativa.count()) ? await ativa.first().boundingBox() : null
+  ok(caixa && caixa.x >= 0 && caixa.x + caixa.width <= 390, 'celular: a aba ativa aparece inteira na faixa')
+  await c.screenshot({ path: `${out}/s09c-celular-assinatura.png` })
+  const valor = c.locator('.valor-editavel').first()
+  const estilo = await valor.evaluate((e) => ({ linha: getComputedStyle(e).textDecorationLine, toque: getComputedStyle(e).pointerEvents }))
+  ok(estilo.linha === 'none' && estilo.toque === 'none', 'celular: o valor não parece nem é editável')
+  await c.goto(`${base}#/config/conectores`)
+  await espera(c, 1800)
+  const cofre = c.getByRole('button', { name: /^Cofre/ }).first()
+  await cofre.tap()
+  await espera(c, 600)
+  ok((await cofre.getAttribute('aria-pressed')) === 'true', 'celular: o filtro de seção continua funcionando')
+  const todos = c.getByRole('button', { name: /^Ver todos \(/ }).first()
+  await todos.tap()
+  await espera(c, 800)
+  ok((await c.getByRole('dialog').count()) > 0, 'celular: "Ver todos" abre a lista completa')
+
+  console.log('erros', JSON.stringify([...new Set(erros)].slice(0, 5)))
+  console.log(falhas || erros.length ? `${falhas} falha(s), ${erros.length} erro(s) de página` : 'tudo certo')
+  process.exitCode = falhas || erros.length ? 1 : 0
+  await b.close()
+})()
