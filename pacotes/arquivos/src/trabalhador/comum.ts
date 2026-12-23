@@ -37,11 +37,11 @@ export function posicao(doc: L, arq: L, marcas: (id: string) => Marca | undefine
 /** A conexão e a raiz, prontas para o conector (sem credencial: ele a busca no cofre). */
 export async function conectorDaRaiz(b: Base, escritorio_id: string, raiz_id: string): Promise<{ conector: ConectorArmazenamento; raiz: L } | null> {
   const r = await em(b, escritorio_id, async (tx) => {
-    const [raiz] = await tx`select r.*, c.tipo, clock_timestamp() as agora from raiz_armazenamento r join conexao_armazenamento c on c.escritorio_id = r.escritorio_id and c.id = r.conexao_id where r.id = ${raiz_id} and r.situacao = 'ativa' and c.situacao = 'ativa'`
+    const [raiz] = await tx`select r.*, c.tipo, c.credencial_ref, clock_timestamp() as agora from raiz_armazenamento r join conexao_armazenamento c on c.escritorio_id = r.escritorio_id and c.id = r.conexao_id where r.id = ${raiz_id} and r.situacao = 'ativa' and c.situacao = 'ativa'`
     return raiz ?? null
   })
   if (!r) return null
-  return { raiz: r, conector: abrirConector({ escritorio_id, conexao_id: r.conexao_id, tipo: r.tipo, raizes: [{ id: r.id, localizacao: r.localizacao, gravaveis: [r.pasta_recebidos, r.pasta_entregas] }] }) }
+  return { raiz: r, conector: abrirConector({ escritorio_id, conexao_id: r.conexao_id, tipo: r.tipo, credencial_ref: r.credencial_ref, raizes: [{ id: r.id, localizacao: r.localizacao, gravaveis: [r.pasta_recebidos, r.pasta_entregas] }] }) }
 }
 
 /** Chama o conector com prazo; o que não for `ErroConector` vira origem fora do ar. */

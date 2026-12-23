@@ -226,11 +226,13 @@ export interface RaizConexao {
   gravaveis: string[]
 }
 
-/** A conexão de um escritório com a origem. Credencial não vem aqui: o conector a pega no cofre. */
+/** A conexão de um escritório com a origem. O segredo não vem aqui: só a referência, e o conector o pega no cofre. */
 export interface ConexaoArmazenamento {
   escritorio_id: string
   conexao_id: string
   tipo: TipoConector
+  /** A referência guardada na conexão: a credencial no cofre ou, no `agente_local`, o id do dispositivo. */
+  credencial_ref?: string | null
   raizes: RaizConexao[]
 }
 
