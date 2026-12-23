@@ -1,4 +1,4 @@
-import { canonizar } from '@heild/dominio'
+import { canonizar, idDoAtor } from '@heild/dominio'
 import type { BancoServidor } from './banco-servidor.ts'
 import { config } from '../config.ts'
 import { ErroApi } from './erro.ts'
@@ -18,34 +18,78 @@ const PAGAMENTO = ['valor', 'contraparte', 'vencimento', 'fornecedor_id', 'clien
 const ALCADA = ['cliente_id', 'faixa1', 'faixa2', 'pessoas', 'extras'] as const
 const COM_O_CLIENTE = new Set(['aguardando_cliente', 'aprovada', 'liberada', 'paga'])
 
-/** O que manda dinheiro à decisão, decide ou dá como pago. O resto do BPO (capturar, conferir, fila de pedidos) segue valendo. */
-const MOVE_DINHEIRO = /^(?:bpo\.(?:lotes|alcadas)\.|bpo\.contas\.marcarPaga$|arquivos\.(?:pagamento|alcada))/
-const MODO = ['modo_pagamento', 'teto_m2'] as const
-
 /**
  * A aprovação de pagamento só existe na demonstração até a entrega própria do BPO no servidor, com os
- * requisitos de docs/backend/entregas/BE-E2.md, "O que a entrega do BPO tem de fechar". Fora dela, a
- * recusa vem antes de rodar, pelo nome da operação, e de novo antes de gravar, pelo que mudou na linha:
- * nenhuma porta fica de fora, nem a do cartão aprovado, nem a escrita de tabela.
+ * requisitos de docs/backend/entregas/BE-E2.md, "O que a entrega do BPO tem de fechar". Fora dela vale a
+ * lista do que PODE: as operações abaixo, e nelas só os campos abaixo. O resto não passa, o que ainda não
+ * existe também. A recusa vem antes de rodar, pelo comando (nem cartão sai), e de novo antes de gravar,
+ * pelo que mudou na linha: nenhuma porta fica de fora, nem a do cartão aprovado, nem a escrita de tabela.
  */
+const DO_BPO = /^(?:bpo|documentosBpo|filaOperacao|conciliacaoOperacao|fechamentoOperacao)\.|^arquivos\.(?:pagamento|alcada)/
+const PODE = /^(?:bpo\.contas\.(?:capturar|conferir|cancelar|atualizar)|bpo\.perfis\.atualizar|bpo\.(?:fila|rotinas)\.\w+|filaOperacao\.\w+|documentosBpo\.(?:receber|registrarLeitura|anexar|descartar))$/
+const DE_CONTROLE = ['id', 'escritorio_id', 'criado_em', 'atualizado_em', 'versao_linha', 'ordem']
+const CONTA_NOVA = [...PAGAMENTO, 'categoria', 'origem', 'etapa', 'digitado_por_id', 'digitado_por_nome', 'conferencias', 'alerta', 'lancar_no_erp']
+const PERFIL = ['responsavel_nome', 'analista_nome', 'onboarding', 'sla', 'volume', 'honorario', 'horas_mes']
+/** Antes de qualquer conferência; depois dela, o que será pago não muda mais. */
+const SEM_CONFERENCIA = new Set(['capturada', 'aberta', 'atrasada'])
+
 const bpoDesligado = (campo: string) => new ErroApi('DEMONSTRACAO_DESLIGADA', { campo, mensagem: 'O BPO financeiro no servidor ainda não está disponível.' })
+const doBpo = (tabela: string) => tabela.startsWith('bpo_')
+
 export function conferirPortaDoBpo(p: Pedido): void {
-  if (!config.demonstracao && p.comando.tipo === 'operacao' && MOVE_DINHEIRO.test(p.comando.operacao)) throw bpoDesligado('comando')
+  if (config.demonstracao) return
+  const c = p.comando
+  if (c.tipo === 'operacao' && DO_BPO.test(c.operacao) && !PODE.test(c.operacao)) throw bpoDesligado('comando')
+  // Escrita de tabela não diz qual operação é: no BPO, só pelas operações.
+  const direta = c.tipo === 'linhas' ? [...c.gravar, ...c.remover].find((x) => doBpo(x.tabela)) : undefined
+  if (direta) throw bpoDesligado(direta.tabela)
 }
-function recusarBpoDesligado(bs: BancoServidor) {
+
+/** O primeiro campo que mudou e não está na lista. */
+const foraDaLista = (pode: readonly string[], antes: Linha, linha: Linha) => [...new Set([...Object.keys(antes), ...Object.keys(linha)])].find((k) => !DE_CONTROLE.includes(k) && !pode.includes(k) && canonizar(antes[k] ?? null) !== canonizar(linha[k] ?? null))
+
+function recusarBpoDesligado(bs: BancoServidor, p: Pedido) {
+  const op = p.comando.tipo === 'operacao' ? p.comando.operacao : ''
   for (const e of bs.escritas) {
     const antes = bs.antes(e.tabela, e.id) as Linha | undefined
     const linha = e.linha as Linha | null
-    if (e.tabela === 'bpo_lote' || e.tabela === 'bpo_alcada') throw bpoDesligado(e.tabela)
-    if (e.tabela === 'bpo_conta' && (COM_O_CLIENTE.has(antes?.etapa) || COM_O_CLIENTE.has(linha?.etapa))) throw bpoDesligado('bpo_conta.etapa')
-    if (e.tabela === 'bpo_perfil' && linha && mudou(MODO, antes ?? { modo_pagamento: 'M1' }, linha)) throw bpoDesligado('bpo_perfil.modo_pagamento')
+    if (e.tabela === 'cliente') conferirAlcadaDaFicha(antes, linha)
+    if (!doBpo(e.tabela) || e.tabela === 'bpo_item_fila' || e.tabela === 'bpo_rotina') continue
+    const campo = !linha ? 'id' : e.tabela === 'bpo_conta' ? foraDaConta(op, antes, linha, idDoAtor(p.sessao.ctx.ator)) : e.tabela === 'bpo_perfil' ? (antes ? foraDaLista(PERFIL, antes, linha) : 'id') : e.tabela === 'bpo_documento' ? mudou(['conta_id', 'lancado_por'], antes ?? {}, linha) : 'id'
+    if (campo) throw bpoDesligado(`${e.tabela}.${campo}`)
   }
+}
+
+function foraDaConta(op: string, antes: Linha | undefined, linha: Linha, eu: string | null): string | undefined {
+  if (!antes) {
+    // Quem digita é quem está na sessão: é por aí que se sabe quem não pode conferir.
+    if (op !== 'bpo.contas.capturar' || !SEM_CONFERENCIA.has(linha.etapa) || linha.conferencias?.length || (linha.digitado_por_id ?? null) !== eu) return 'etapa'
+    return foraDaLista(CONTA_NOVA, {}, linha)
+  }
+  if (COM_O_CLIENTE.has(antes.etapa) || antes.lote_id) return 'etapa'
+  if (op === 'bpo.contas.conferir') return foraDaLista(['conferencias', 'etapa'], antes, linha)
+  if (op === 'bpo.contas.cancelar') return antes.etapa === 'recebida' ? 'etapa' : foraDaLista(['etapa', 'motivo'], antes, linha)
+  if (op !== 'bpo.contas.atualizar') return 'id'
+  const livre = SEM_CONFERENCIA.has(antes.etapa) && !antes.conferencias?.length
+  return foraDaLista(['alerta', 'categoria', ...(livre ? PAGAMENTO.filter((k) => k !== 'tipo' && k !== 'cliente_id') : [])], antes, linha)
+}
+
+/** Quanto cada contato aprova mora na ficha do cliente, e é por ela que o pagamento sai: não muda. Tirar o contato pode. */
+function conferirAlcadaDaFicha(antes: Linha | undefined, linha: Linha | null) {
+  const contatos = (l: Linha | null | undefined) => {
+    const c = l?.extras?.ficha?.contatos
+    return (Array.isArray(c) ? c : []).map((x: Linha) => ({ nome: String(x?.nome), alcada: canonizar([x?.alcadaPagamento ?? null, x?.reforcada ?? null]) }))
+  }
+  // Contato a contato: um segundo com o mesmo nome também não entra com outra alçada.
+  const tinha = contatos(antes)
+  const nenhuma = canonizar([null, null])
+  if (contatos(linha).some((c) => c.alcada !== (tinha.find((x) => x.nome === c.nome)?.alcada ?? nenhuma))) throw bpoDesligado('cliente.extras.ficha.contatos')
 }
 
 const mudou = <K extends string>(campos: readonly K[], antes: Linha, linha: Linha): K | undefined => campos.find((k) => canonizar(antes[k] ?? null) !== canonizar(linha[k] ?? null))
 
 export function conferirBpo(bs: BancoServidor, p: Pedido): void {
-  if (!config.demonstracao) return recusarBpoDesligado(bs)
+  if (!config.demonstracao) return recusarBpoDesligado(bs, p)
   const op = p.comando.tipo === 'operacao' ? p.comando.operacao : ''
   const doLote = DO_LOTE.has(op)
   if (doLote) soltarAlheias(bs)

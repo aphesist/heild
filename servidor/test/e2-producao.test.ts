@@ -5,7 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { tokenDe } from '@heild/arquivos'
 import { authAdminMemoria, definirAuthAdmin } from '../src/auth/contas.ts'
 import { esquecerTokens } from '../src/auth/sessao.ts'
+import { sqlApi } from '../src/banco/pg.ts'
 import { config } from '../src/config.ts'
+import { executar, type Pedido } from '../src/executor/executor.ts'
 import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, entrar, ferramenta, lerLote, montarMundo, type Mundo } from './e2-ajuda.ts'
 
@@ -156,7 +158,12 @@ describe('app do cliente em produção', () => {
     const op = (t: string, operacao_: string, ...argumentos: unknown[]) => operacao(app, t, { tipo: 'operacao', operacao: operacao_, argumentos })
     const nova = (id: string) => banco()`insert into bpo_conta (escritorio_id, id, criado_em, atualizado_em, cliente_id, tipo, contraparte, categoria, valor, vencimento, origem, etapa, digitado_por_nome, conferencias, lancar_no_erp)
       select escritorio_id, ${id}, now(), now(), cliente_id, tipo, 'Fornecedor', categoria, 100, vencimento, origem, 'conferida', digitado_por_nome, conferencias, lancar_no_erp from bpo_conta where escritorio_id = ${ESC} and id = 'mc1'`
-    for (const id of ['bp-1', 'bp-2', 'bp-3']) await nova(id)
+    for (const id of ['bp-1', 'bp-2', 'bp-3', 'bp-4', 'bp-5', 'bp-r']) await nova(id)
+    await banco()`update bpo_conta set etapa = 'capturada', conferencias = '[]', digitado_por_id = 'u-outra' where escritorio_id = ${ESC} and id = any(${['bp-4', 'bp-5']})`
+    await banco()`update bpo_conta set etapa = 'aberta', tipo = 'receber', conferencias = '[]' where escritorio_id = ${ESC} and id = 'bp-r'`
+    const [transacao] = await banco()`select id from bpo_transacao where escritorio_id = ${ESC} and cliente_id = 'c8' and situacao = 'pendente' order by id limit 1`
+    const [fornecedor] = await banco()`select id from bpo_fornecedor where escritorio_id = ${ESC} and cliente_id = 'c8' order by id limit 1`
+    const captura = { cliente_id: 'c8', contraparte: 'Papelaria', categoria: 'Materiais', valor: 50, vencimento: '2027-01-10', origem: 'lançada à mão' }
     const socio = await convidarEAceitar(m, adm, { cliente_id: 'c8', nome: 'Rogério Almeida', email: 'rogerio.prod@exemplo.test', papel: 'socio', servico: 'bpo_financeiro' })
     const montar = async (id: string) => {
       const r = await op(adm, 'bpo.lotes.montarEEnviar', 'c8', [id], { saldo: 1000, modo: 'M1', expiraEm: new Date(Date.now() + 86_400_000).toISOString(), podeAprovar: ['Rogério Almeida'] })
@@ -187,6 +194,9 @@ describe('app do cliente em produção', () => {
     const antes = await retrato()
     const gravar = (tabela: string, linha: object) => operacao(app, gestor, { tipo: 'linhas', gravar: [{ tabela, linha: { escritorio_id: ESC, criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString(), ...linha } }], remover: [] })
     const [perfil] = await banco()`select * from bpo_perfil where escritorio_id = ${ESC} and cliente_id = 'c8'`
+    const [ficha] = await banco()`select * from cliente where escritorio_id = ${ESC} and id = 'c8'`
+    const comContatos = (muda: (c: Record<string, any>, i: number) => object) => ({ extras: { ...ficha!.extras, ficha: { ...ficha!.extras.ficha, contatos: ficha!.extras.ficha.contatos.flatMap(muda) } } })
+    const naFicha = (campos: object) => gravar('cliente', { ...JSON.parse(JSON.stringify(ficha)), ...campos })
     const recusas: Record<string, () => Promise<{ status: number; corpo: Record<string, unknown> }>> = {
       'cliente aprova': () => ferramenta(app, cliente, 'pagamento_lote.aprovar', visto),
       'cliente recusa': () => ferramenta(app, cliente, 'pagamento_lote.recusar', { lote_id: aberto, motivo: 'Conta suspeita' }),
@@ -202,6 +212,28 @@ describe('app do cliente em produção', () => {
       'equipe cancela a conta do lote': () => op(gestor, 'bpo.contas.cancelar', 'bp-1', 'Duplicada'),
       'equipe troca o modo': () => op(gestor, 'bpo.perfis.atualizar', perfil!.id, { modo_pagamento: perfil!.modo_pagamento === 'M2' ? 'M1' : 'M2' }),
       'equipe troca o teto': () => op(gestor, 'bpo.perfis.atualizar', perfil!.id, { teto_m2: 999_999 }),
+      'equipe dá a receber como recebida': () => op(gestor, 'bpo.contas.atualizar', 'bp-r', { etapa: 'recebida' }),
+      'equipe baixa a receber': () => op(gestor, 'bpo.contas.marcarPaga', 'bp-r'),
+      'equipe concilia': () => op(gestor, 'conciliacaoOperacao.conciliar', transacao!.id, 'Vendas'),
+      'equipe lança a baixa': () => op(gestor, 'conciliacaoOperacao.marcarBaixaLancada', transacao!.id),
+      'equipe concilia pelo repositório': () => op(gestor, 'bpo.transacoes.atualizar', transacao!.id, { situacao: 'conciliada' }),
+      'equipe põe no próximo lote': () => op(gestor, 'bpo.contas.porNoProximoLote', 'bp-3'),
+      'equipe passa a conferência ao cliente': () => op(gestor, 'bpo.contas.clienteConfere', 'bp-4'),
+      'equipe confere à mão': () => op(gestor, 'bpo.contas.atualizar', 'bp-4', { etapa: 'conferida' }),
+      'equipe escreve a conferência': () => op(gestor, 'bpo.contas.atualizar', 'bp-4', { conferencias: [{ id: 'x', nome: 'Outra', gestor: true, em: new Date().toISOString() }] }),
+      'equipe captura já conferida': () => op(gestor, 'bpo.contas.capturar', { ...captura, etapa: 'conferida' }),
+      'equipe captura em nome de outra pessoa': () => op(gestor, 'bpo.contas.capturar', { ...captura, digitado_por_id: 'u-outra' }),
+      'equipe muda o valor depois da conferência': () => op(gestor, 'bpo.contas.atualizar', 'bp-3', { valor: 9 }),
+      'etapa e campo que ainda não existem': () => op(gestor, 'bpo.contas.atualizar', 'bp-4', { agendada_para: '2027-01-10' }),
+      'teto que ainda não existe': () => op(gestor, 'bpo.perfis.atualizar', perfil!.id, { teto_m3: 1 }),
+      'equipe troca o aprovador': () => op(gestor, 'bpo.perfis.atualizar', perfil!.id, { escalonamento: { ...perfil!.escalonamento, aprovador: 'Outra' } }),
+      'equipe cria fornecedor com banco': () => op(gestor, 'bpo.fornecedores.criar', { cliente_id: 'c8', nome: 'Novo', banco: '001 / 1 / 1', risco: 'recorrente' }),
+      'equipe troca o banco do fornecedor': () => op(gestor, 'bpo.fornecedores.atualizar', fornecedor!.id, { banco: '001 / 1 / 1' }),
+      'equipe sobe a alçada na ficha': () => naFicha(comContatos((x) => (x.alcadaPagamento ? { ...x, alcadaPagamento: x.alcadaPagamento * 10 } : x))),
+      'equipe dá alçada a outro contato': () => naFicha(comContatos((x, i) => (i ? [x] : [x, { nome: 'Outra Pessoa', papel: 'financeiro', assuntos: [], alcadaPagamento: 5 }]))),
+      'equipe repete um contato com outra alçada': () => naFicha(comContatos((x) => [{ ...x, alcadaPagamento: 1 }, x])),
+      'equipe põe alguém na aprovação reforçada': () => naFicha(comContatos((x) => ({ ...x, reforcada: !x.reforcada }))),
+      'equipe troca o nome de quem tem alçada': () => naFicha(comContatos((x) => ({ ...x, nome: `${x.nome} Neto` }))),
       'tabela: lote': () => gravar('bpo_lote', { id: aberto, situacao: 'aprovado' }),
       'tabela: conta': () => gravar('bpo_conta', { id: 'bp-3', etapa: 'liberada' }),
       'tabela: alçada': () => gravar('bpo_alcada', { id: alcada, situacao: 'vigente' }),
@@ -211,6 +243,12 @@ describe('app do cliente em produção', () => {
       const r = await chamar()
       expect([r.status, r.corpo.codigo, r.corpo.mensagem], `${nome}: ${JSON.stringify(r.corpo)}`).toEqual([404, 'DEMONSTRACAO_DESLIGADA', 'O BPO financeiro no servidor ainda não está disponível.'])
     }
+    expect(await retrato()).toEqual(antes)
+    // O integrante chega ao executor pelo orquestrador (B3), sem passar pela porta HTTP. A recusa vem antes de existir cartão.
+    const doIntegrante = (comando: object) => executar(sqlApi(), { sessao: { claims: { sub: randomUUID(), escritorio_id: ESC }, ctx: { ator: { tipo: 'integrante', id: 'i-atendimento', nome: 'Atendimento' }, origem: 'orquestrador' } }, comando, rotulo: 'teste', chave: randomUUID(), validarApenas: false, entradaOriginal: comando } as unknown as Pedido)
+    const pelaTabela = ['bpo_lote', 'bpo_conta', 'bpo_alcada', 'bpo_perfil', 'bpo_transacao', 'bpo_agendamento'].flatMap((tabela) => [{ tipo: 'linhas', gravar: [{ tabela, linha: { id: 'bp-novo', cliente_id: 'c8' } }], remover: [] }, { tipo: 'linhas', gravar: [], remover: [{ tabela, id: 'bp-novo' }] }])
+    const pelaOperacao = ['bpo.lotes.montarEEnviar', 'bpo.alcadas.propor', 'bpo.contas.marcarPaga', 'conciliacaoOperacao.conciliar', 'bpo.agendamentos.criar'].map((operacao_) => ({ tipo: 'operacao', operacao: operacao_, argumentos: ['c8', ['bp-3'], {}], ids: [] }))
+    for (const comando of [...pelaTabela, ...pelaOperacao]) expect(await doIntegrante(comando), JSON.stringify(comando)).toMatchObject({ status: 404, corpo: { codigo: 'DEMONSTRACAO_DESLIGADA' } })
     expect(await retrato()).toEqual(antes)
     // O cartão que ficou velho também não pede outro.
     await banco()`update bpo_alcada set versao_linha = versao_linha + 1 where escritorio_id = ${ESC} and id = ${alcada}`
@@ -223,6 +261,17 @@ describe('app do cliente em produção', () => {
     // O que não decide nem move dinheiro segue valendo.
     expect((await op(gestor, 'bpo.contas.atualizar', 'bp-3', { alerta: 'conferir dados bancários' })).status).toBe(200)
     expect((await op(gestor, 'bpo.perfis.atualizar', perfil!.id, { sla: 'no dia' })).status).toBe(200)
+    expect((await op(gestor, 'bpo.contas.atualizar', 'bp-4', { valor: 60 })).status).toBe(200)
+    // Quem propôs a alçada não confere: aqui foi outra pessoa.
+    await banco()`update bpo_alcada set proposta_por_id = 'u-outra' where escritorio_id = ${ESC} and id = ${alcada}`
+    const pode: Record<string, unknown[]> = { 'bpo.contas.capturar': [captura], 'bpo.contas.conferir': ['bp-4'], 'bpo.contas.cancelar': ['bp-5', 'Duplicada'] }
+    for (const [n, argumentos] of Object.entries(pode)) {
+      const r = await op(gestor, n, ...argumentos)
+      expect(r.status, `${n}: ${JSON.stringify(r.corpo)}`).toBe(200)
+    }
+    // O resto da ficha muda, com a alçada de cada um como estava.
+    const daFicha = await naFicha(comContatos((x) => ({ ...x, whatsapp: '+55 11 90000-0000' })))
+    expect(daFicha.status, JSON.stringify(daFicha.corpo)).toBe(200)
     expect((await sessao(cliente)).statusCode).toBe(200)
   })
 
