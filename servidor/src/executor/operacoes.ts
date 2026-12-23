@@ -12,6 +12,12 @@ export interface Operacao {
   /** O repositório, ou o objeto de operações (S08b: `filaOperacao`, `documentosBpo`...). */
   repositorio: Repositorio<NomeTabela> | Record<string, unknown>
   metodo: string
+  /** Só o servidor chama (ferramenta tipada): `/v1/operacoes` recusa. */
+  interna?: boolean
+  /** Aceita por `/v1/operacoes` só na demonstração; fora dela, só a ferramenta tipada escreve. */
+  soNaDemonstracao?: boolean
+  /** Carrega antes da operação (assíncrono) o recorte que ela precisa. */
+  preparar?: (p: { tx: import('../banco/pg.ts').Tx; bs: import('./banco-servidor.ts').BancoServidor; argumentos: unknown[]; usuarioId: string | null; ctx: import('@heild/dominio').Contexto; validarApenas: boolean }) => Promise<void>
 }
 
 /** Métodos que só leem, ajudam por dentro ou não fazem sentido vindos de fora. */

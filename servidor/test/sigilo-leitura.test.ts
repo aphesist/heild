@@ -361,7 +361,13 @@ describe('Timesheet: o tempo é da pessoa', () => {
     const tudo = await sinc(adm)
     for (const t of ['sessao_trabalho', 'item_confirmacao', 'pulso_portal', 'vinculo_extensao', 'ausencia']) {
       expect(tudo.tabelas[t].some((l) => (l.usuario_dono_id ?? l.usuario_id) !== 'u7'), t).toBe(true)
-      expect(f.tabelas[t].filter((l) => (l.usuario_dono_id ?? l.usuario_id) !== 'u7'), t).toEqual([])
+      // Da ausência do colega vem só "ausente" (05, 8.2): quem e quando, nunca o motivo.
+      const alheias = f.tabelas[t].filter((l) => (l.usuario_dono_id ?? l.usuario_id) !== 'u7')
+      expect(alheias.filter((l) => l.tipo !== 'ausente'), t).toEqual([])
+      for (const l of alheias) {
+        expect(t).toBe('ausencia')
+        expect(Object.keys(l).sort()).toEqual(['atualizado_em', 'criado_em', 'escritorio_id', 'fim', 'id', 'inicio', 'tipo', 'usuario_id', 'versao_linha'])
+      }
     }
     expect((await sinc(await conta('u8'))).tabelas.ausencia.length).toBe(tudo.tabelas.ausencia.length)
   })
