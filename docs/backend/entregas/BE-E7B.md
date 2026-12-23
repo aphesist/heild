@@ -220,6 +220,8 @@ Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a m
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
+Com o `backend` de 23/12 (agente local, #62, e extensão, #57) trazido por merge, as três rodadas foram refeitas.
+
 Não testado: provedores reais, a junção em execução com a BE-E4A e a BE-E7A, e o mTLS na borda.
 
 ## 9. O que mudou com os pedidos da coordenação

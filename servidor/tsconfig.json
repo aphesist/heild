@@ -18,7 +18,9 @@
       "@heild/integrantes": ["../pacotes/integrantes/src/index.ts"],
       "@heild/financeiro": ["../pacotes/financeiro/src/index.ts"],
       "@heild/conectores": ["../pacotes/conectores/src/index.ts"],
-      "@heild/cofre": ["../pacotes/cofre/src/index.ts"]
+      "@heild/cofre": ["../pacotes/cofre/src/index.ts"],
+      "@heild/agente-servidor": ["../pacotes/agente-servidor/src/index.ts"],
+      "@heild/arquivos/contrato": ["../pacotes/arquivos/src/armazenamento/contrato.ts"]
     }
   },
   "include": ["src", "test", "scripts", "../pacotes/dominio/src", "../pacotes/processos/src"]

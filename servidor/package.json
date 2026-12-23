@@ -27,7 +27,8 @@
     "@heild/dominio": "0.1.0",
     "@heild/processos": "0.1.0",
     "@heild/integrantes": "0.1.0",
-    "@heild/financeiro": "0.1.0"
+    "@heild/financeiro": "0.1.0",
+    "@heild/agente-servidor": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
