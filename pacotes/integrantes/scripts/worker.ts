@@ -12,12 +12,14 @@ import { extensaoFinanceiro } from '@heild/financeiro'
 // O cartão de aprovação só nasce pelo executor, que é do servidor.
 import { encaixarFila } from '../../../servidor/src/b2.ts'
 import { cartoesDoSistema } from '../../../servidor/src/cartoes-do-sistema.ts'
-import { modoDemonstracao } from '../../../servidor/src/config.ts'
+import { config, exigirSegredos, foraDoLocal, modoDemonstracao } from '../../../servidor/src/config.ts'
 import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '../src/index.ts'
 
 const url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild'
 // A mesma exigência da API: com o banco em outra máquina, `HEILD_DEMONSTRACAO` tem de estar escrita (0 ou 1).
-modoDemonstracao({ ...process.env, HEILD_PG_URL_ADMIN: url })
+const ambiente = { ...process.env, HEILD_PG_URL_ADMIN: url }
+// E o segredo próprio dos cartões: a régua assina aqui o cartão que a API confere, e o segredo tem de ser o mesmo.
+exigirSegredos({ demonstracao: modoDemonstracao(ambiente), foraDoLocal: foraDoLocal(ambiente), segredoCartao: config.segredoCartao })
 const real = fornecedorDoAmbiente()
 const p = await criarProcessos({
   url,

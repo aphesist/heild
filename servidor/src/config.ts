@@ -19,7 +19,7 @@ const bancoFora = (e: Ambiente) => [e.HEILD_PG_URL_API, e.HEILD_PG_URL_ADMIN].so
 /** A API atende fora desta máquina? Escuta vazia é a rede inteira. */
 const abertaARede = (e: Ambiente) => e.HEILD_API_HOST !== undefined && !DESTA_MAQUINA.includes(e.HEILD_API_HOST)
 /** Fora do ambiente local: API aberta à rede, banco em outra máquina, projeto Supabase ou `NODE_ENV=production`. */
-const foraDoLocal = (e: Ambiente) => abertaARede(e) || bancoFora(e) || !!e.HEILD_SUPABASE_URL || !!e.HEILD_SUPABASE_JWKS_URL || e.NODE_ENV === 'production'
+export const foraDoLocal = (e: Ambiente) => abertaARede(e) || bancoFora(e) || !!e.HEILD_SUPABASE_URL || !!e.HEILD_SUPABASE_JWKS_URL || e.NODE_ENV === 'production'
 
 const SEM_PROXY = 'nenhum'
 

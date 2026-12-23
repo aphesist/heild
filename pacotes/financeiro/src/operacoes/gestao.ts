@@ -52,9 +52,9 @@ export const gestao = {
     const n = exigirLinha('nota_servico_escritorio', e.nota_id, 'a nota')
     if (n.situacao !== 'emitida' && n.situacao !== 'rascunho') recusar('Esta nota não está valendo.')
     exigirMesAberto(n.competencia)
-    exigirCartao({ ferramenta: 'nfse.escritorio.cancelar', papel: 'financeiro', cliente_id: n.cliente_id, registro: { tabela: 'nota_servico_escritorio', id: n.id }, resumo: `Cancelar a NFS-e ${n.numero} (${emReais(deReais(n.valor))}). Motivo: ${e.motivo}` })
+    const x = exigirCartao({ ferramenta: 'nfse.escritorio.cancelar', papel: 'financeiro', outraPessoa: true, cliente_id: n.cliente_id, registro: { tabela: 'nota_servico_escritorio', id: n.id }, resumo: `Cancelar a NFS-e ${n.numero} (${emReais(deReais(n.valor))}). Motivo: ${e.motivo}` })
     const c = n.cobranca_id ? banco().obter('cobranca', n.cobranca_id) : undefined
-    gravar([['nota_servico_escritorio', encerrarNota(n, e.motivo)], ...(c ? [['cobranca', { ...c, historico: [...(c.historico ?? []), { quando: agora().toISOString(), texto: `NFS-e ${n.numero} cancelada: ${e.motivo}` }] }] as [string, Reg]] : [])], { nome: 'nfse.escritorio.cancelar', ferramenta: 'nfse.escritorio.cancelar', cliente_id: n.cliente_id, ref: n.id, texto: `${quem()} aprovou cancelar a NFS-e ${n.numero}: ${e.motivo}` })
+    gravar([['nota_servico_escritorio', encerrarNota(n, e.motivo)], ...(c ? [['cobranca', { ...c, historico: [...(c.historico ?? []), { quando: agora().toISOString(), texto: `NFS-e ${n.numero} cancelada: ${e.motivo}` }] }] as [string, Reg]] : [])], { nome: 'nfse.escritorio.cancelar', ferramenta: 'nfse.escritorio.cancelar', cliente_id: n.cliente_id, ref: n.id, texto: `${quem()} aprovou cancelar a NFS-e ${n.numero}: ${e.motivo}`, dados: { motivo: e.motivo, ...x } })
     return { id: n.id }
   },
 
@@ -79,10 +79,10 @@ export const gestao = {
       const lista = a_confirmar.slice(0, 10).map((r) => `${r.cliente}, ${emReais(r.valor_centavos)} em ${dataCurta(r.pago_em)} (${r.recebimento_id})`).join('; ')
       recusar(`Há ${total} ${total === 1 ? 'pagamento' : 'pagamentos'} até ${e.competencia} que ${total === 1 ? 'pode' : 'podem'} ser a baixa manual já feita. Responda cada um antes de fechar: ${lista}${total > 10 ? `; e mais ${total - 10}` : ''}.`, 'REGRA_DE_NEGOCIO', { ferramenta: 'recebimento.resolver_duvida', total, a_confirmar })
     }
-    exigirCartao({ ferramenta: 'fechamento.fechar', papel: 'administrador', ...(f ? { registro: { tabela: 'fechamento_financeiro', id: f.id } } : {}), resumo: `Fechar ${e.competencia}: nada mais muda no mês${soltos ? `. Ficam ${soltos} lançamentos sem conciliar: ${e.aceitar_pendencias}` : ''}` })
+    const x = exigirCartao({ ferramenta: 'fechamento.fechar', papel: 'administrador', outraPessoa: true, ...(f ? { registro: { tabela: 'fechamento_financeiro', id: f.id } } : {}), resumo: `Fechar ${e.competencia}: nada mais muda no mês${soltos ? `. Ficam ${soltos} lançamentos sem conciliar: ${e.aceitar_pendencias}` : ''}` })
     const linha: Reg = { ...(f ?? { id: novoId('ff'), competencia: e.competencia }), situacao: 'fechado', fechado_por: quem(), fechado_por_id: quemId(), fechado_em: agora().toISOString() }
     const seguinte = somarMeses(e.competencia, 1)
-    gravar([['fechamento_financeiro', linha], ...(fs.some((x) => x.competencia === seguinte) ? [] : [['fechamento_financeiro', { id: novoId('ff'), competencia: seguinte, situacao: 'aberto' }] as [string, Reg]])], { nome: 'fechamento.fechar', ferramenta: 'fechamento.fechar', ref: linha.id, texto: `${quem()} fechou ${e.competencia}`, dados: { pendencias: soltos, ...(e.aceitar_pendencias ? { motivo: e.aceitar_pendencias } : {}) } })
+    gravar([['fechamento_financeiro', linha], ...(fs.some((x) => x.competencia === seguinte) ? [] : [['fechamento_financeiro', { id: novoId('ff'), competencia: seguinte, situacao: 'aberto' }] as [string, Reg]])], { nome: 'fechamento.fechar', ferramenta: 'fechamento.fechar', ref: linha.id, texto: `${quem()} fechou ${e.competencia}`, dados: { pendencias: soltos, ...(e.aceitar_pendencias ? { motivo: e.aceitar_pendencias } : {}), ...x } })
     return { id: linha.id }
   },
 

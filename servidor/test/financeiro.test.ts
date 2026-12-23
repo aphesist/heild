@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { digitosDoCnpj } from '@heild/dominio'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -638,6 +640,69 @@ describe('régua', () => {
     const x = await f(fabia, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' })
     expect([x.status, x.corpo.mensagem]).toEqual([403, expect.stringContaining('Quem pediu não decide')])
     expect((await um(adm`select status from cartao_aprovacao where escritorio_id = ${ESC} and id = ${id}`)).status).toBe('pendente')
+  })
+  it('fechar o mês, cancelar NFS-e e pausar o cliente: quem pediu só decide se for o único com alçada', async () => {
+    const c = await cobrar({ cliente_id: 'c2' })
+    await adm`update cobranca set vencimento = '2026-10-05', aviso_formal_em = '2026-11-05' where escritorio_id = ${ESC} and id = ${c.id}`
+    const n = await um(adm`select id from nota_servico_escritorio where escritorio_id = ${ESC} and cobranca_id = ${c.id}`)
+    const pausa = ['suspensao.aplicar', { cobranca_id: c.id, medida: 'pausa_parcial' }] as const
+    const formal = ['suspensao.aplicar', { cobranca_id: c.id, medida: 'aviso_formal' }] as const
+    const nota = ['nfse.escritorio.cancelar', { nota_id: n.id, motivo: 'Tomador errado' }] as const
+    const mes = ['fechamento.fechar', { competencia: '2026-11', aceitar_pendencias: 'Conferido à mão' }] as const
+    const erro = (r: { corpo: { mensagem?: string } }) => String(r.corpo.mensagem)
+    const pedir = async (t: string, [nome, e]: readonly [string, Record<string, unknown>]) => {
+      // O mês só se fecha depois de terminar.
+      if (nome === 'fechamento.fechar') definirRelogio(() => new Date('2026-12-02T15:00:00Z'))
+      const r = await f(t, nome, e).finally(() => definirRelogio(() => new Date('2026-11-23T15:00:00Z')))
+      expect(r.status, `${nome}: ${JSON.stringify(r.corpo)}`).toBe(202)
+      const k = await um(adm`select pode_aprovar, argumentos -> 'alcada' as alcada from cartao_aprovacao where escritorio_id = ${ESC} and id = ${r.corpo.cartao_id}`)
+      return { id: r.corpo.cartao_id as string, podem: k.pode_aprovar as string[], alcada: k.alcada as Record<string, unknown> }
+    }
+    const decidir = (t: string, id: string, decisao = 'aprovado') => f(t, 'aprovacao.decidir', { cartao_id: id, decisao })
+    // Uma Administradora só: é ela quem decide, e isso está escrito no cartão.
+    for (const x of [pausa, mes]) expect(await pedir(fernanda, x), x[0]).toMatchObject({ podem: ['u1'], alcada: { fora: [], quem_pede_decide: true } })
+    const sozinha = await pedir(fernanda, pausa)
+    await adm`insert into usuario (escritorio_id, id, pessoa_id, nome, papel, email_login, situacao) values (${ESC}, 'u-segunda', 'p-segunda', 'Segunda Administradora', 'administrador', 'segunda@teste.invalid', 'ativo')`
+    try {
+      for (const [t, eu, x] of [[fernanda, 'u1', pausa], [fernanda, 'u1', mes], [fernanda, 'u1', nota], [fabia, 'u-fabia', nota]] as const) {
+        const k = await pedir(t, x)
+        expect(k.podem, x[0]).toContain('u-segunda')
+        expect(k.podem, x[0]).not.toContain(eu)
+        expect(k.alcada, x[0]).toMatchObject({ fora: [eu] })
+        expect(k.alcada, x[0]).not.toHaveProperty('quem_pede_decide')
+        expect((await decidir(t, k.id)).status, x[0]).toBe(403)
+      }
+      // O cartão de quando ela era a única não vale depois que há outra.
+      expect((await decidir(fernanda, sozinha.id)).status).toBe(403)
+      // O aviso formal fica como estava: quem pediu decide.
+      expect(await pedir(fernanda, formal)).toMatchObject({ podem: expect.arrayContaining(['u1', 'u-segunda']), alcada: { fora: [], quem_pede_decide: true } })
+      // Pôr o campo à mão não adianta: o banco não deixa mudar a alçada, e a assinatura a cobre.
+      const k = await pedir(fernanda, pausa)
+      const mudada = (tx: typeof adm) => tx`update cartao_aprovacao set pode_aprovar = ${['u1']}, argumentos = jsonb_set(argumentos, '{alcada}', '{"papel_minimo":"administrador","fora":[],"quem_pede_decide":true}') where escritorio_id = ${ESC} and id = ${k.id}`
+      await expect(mudada(adm)).rejects.toThrow('quem decide não mudam')
+      await adm.begin(async (tx) => {
+        await tx`set local session_replication_role = replica`
+        await mudada(tx as never)
+      })
+      const r = await decidir(fernanda, k.id)
+      expect([r.status, erro(r)]).toEqual([422, expect.stringContaining('assinatura')])
+    } finally {
+      await adm`update usuario set situacao = 'desativado' where escritorio_id = ${ESC} and id = 'u-segunda'`
+    }
+    ok(await decidir(fernanda, sozinha.id))
+    expect((await cobranca(c.id)).pausa_parcial_em).not.toBeNull()
+    expect(JSON.stringify(await um(adm`select argumentos_resumo from evento where escritorio_id = ${ESC} and nome = 'suspensao.pausa_parcial' and resultado_ref = ${c.id}`))).toContain('excecao_segregacao')
+  })
+  it('pelo integrante, na operação em que quem pede decide, o dono continua podendo decidir', async () => {
+    const r = await f(fabia, 'cobranca.criar', { cliente_id: 'c1', competencia: '2026-11', vencimento: '2026-12-10', meio: 'pix', linhas: [{ descricao: `Serviço ${chave('x')}`, valor_centavos: 5000 }] }, { integrante: 'i-financeiro' })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(202)
+    ok(await f(fabia, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' }))
+  })
+  it('o worker não sobe fora do ambiente local sem o segredo dos cartões', () => {
+    const { HEILD_SEGREDO_CARTAO: _, ...env } = process.env
+    const r = spawnSync(process.execPath, ['--import', 'tsx', '../pacotes/integrantes/scripts/worker.ts'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...env, HEILD_DEMONSTRACAO: '0', DATABASE_URL: 'postgres://ninguem@10.255.255.1:1/nada' }, encoding: 'utf8', timeout: 25_000 })
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('HEILD_SEGREDO_CARTAO')
   })
   it('pelo integrante, o cartão segue a mesma alçada: o dono, que é quem pede, fica de fora', async () => {
     const pelaFabia = { integrante: 'i-financeiro' }
@@ -2143,6 +2208,10 @@ describe('terceira leitura: um cenário por item', () => {
         expect([r.status, r.corpo.codigo ?? r.corpo.erro?.codigo], k).toEqual([422, 'CAMPO_NAO_EDITAVEL'])
       }
       expect((await cartaoDe(p.cartao_id)).status).toBe('pendente')
+      ok(await editar({ texto: 'Olá! Segue a cobrança, com o texto corrigido.' }))
+      expect(await cartaoDe(p.cartao_id)).toMatchObject({ status: 'editado_e_aprovado' })
+      const m = await um(adm`select m.corpo from mensagem m join passo_regua x on x.escritorio_id = m.escritorio_id and x.mensagem_id = m.id where x.escritorio_id = ${ESC} and x.cobranca_id = ${c.id}`)
+      expect(m.corpo).toContain('com o texto corrigido')
     } finally {
       await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
     }

@@ -22,7 +22,7 @@ interface BancoPedido {
   transacao(f: (tx: { gravar(t: string, l: Reg): void }) => void): void
   /** Cartões do sistema que perderam o motivo: o executor cancela ao aplicar. */
   cancelamentos: { cartao_ids: string[]; motivo: string }[]
-  decisao?: { cartao_id: string; ferramentas: ReadonlySet<string>; /** Quem aprovou mudou a entrada do cartão. */ editado?: boolean } | null
+  decisao?: { cartao_id: string; ferramentas: ReadonlySet<string> } | null
 }
 export const banco = () => bancoAtual() as unknown as BancoPedido
 export const novoId = (p: string) => `${p}-${randomUUID().replaceAll('-', '').slice(0, 20)}`
@@ -60,10 +60,10 @@ export const aprovadores = () => aprovadoresDe({ usuarios: banco().ler('usuario'
  * ator. Sem decisão, para aqui e o executor acha quem decide (regra comum de alçada); com decisão,
  * a alçada que vale agora é conferida em quem aprovou.
  *
- * `outraPessoa`: o que reduz o que o cliente deve, ou mexe no caixa, não é aprovado por quem pediu.
+ * `outraPessoa`: o que reduz o que o cliente deve, mexe no caixa ou não tem volta (fechar o mês, cancelar
+ * NFS-e, pausar o cliente) não é aprovado por quem pediu. Nas demais, a alçada diz `quem_pede_decide`.
  * Se não há outra pessoa com alçada, quem pediu aprova, e o evento guarda a exceção.
- * Nas operações que têm essa regra (o campo presente, verdadeiro ou não), quem aprova não edita: trocar o
- * registro, o valor ou o desconto seria decidir sozinho. Quer diferente, recusa e pede de novo.
+ * Quem aprova não edita: só o texto do lembrete se muda no cartão (`editaveis`, em ferramentas.ts).
  */
 export function exigirCartao(o: { ferramenta: string; papel: 'financeiro' | 'administrador'; resumo: string; cliente_id?: string | null; registro?: { tabela: string; id?: string }; outraPessoa?: boolean; congelado?: Fila }): { excecao_segregacao?: string } {
   autorizado(o.ferramenta, o.cliente_id ?? null)
@@ -72,11 +72,10 @@ export function exigirCartao(o: { ferramenta: string; papel: 'financeiro' | 'adm
   const pediu = o.outraPessoa ? quemPediu(o.ferramenta) : null
   const podem = pediu ? aprovadores().filter((a) => papel_minimo === 'gestor' || a.papel === 'administrador').map((a) => a.id) : []
   const sozinho = !!pediu && podem.includes(pediu) && podem.length === 1
-  const alcada: Alcada = { papel_minimo, fora: pediu && !sozinho ? [pediu] : [] }
+  const alcada: Alcada = { papel_minimo, fora: pediu && !sozinho ? [pediu] : [], ...(!o.outraPessoa || sozinho ? { quem_pede_decide: true } : {}) }
   const dec = banco().decisao
   const a = contextoAtual().ator
   if (dec?.ferramentas.has(o.ferramenta) && a.tipo === 'pessoa') {
-    if (dec.editado && o.outraPessoa !== undefined) recusar('Quem aprova não muda este pedido: recuse o cartão e peça de novo como deve ser.')
     if (!podeAprovar(a.perfil, ferramentaDoCatalogo(o.ferramenta), alvo, alcada)) throw new ErroPermissao(o.ferramenta, 'Sua alçada mudou: este cartão é de outra pessoa.')
     return sozinho ? { excecao_segregacao: 'Quem pediu aprovou: não há outra pessoa com alçada no escritório.' } : {}
   }

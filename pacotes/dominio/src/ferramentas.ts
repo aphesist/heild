@@ -44,6 +44,8 @@ export interface FerramentaEscrita<E extends z.ZodObject = z.ZodObject> extends 
    * mandou no envelope (só as ferramentas de entidade usam; quem e quando são do servidor).
    */
   chamada: (e: z.output<E>, tela?: { texto?: string }) => { operacao: string; argumentos: unknown[] }
+  /** O que quem aprova pode mudar no cartão desta ferramenta, quando ela não está no catálogo com o próprio nome. Sem declarar, nada. */
+  editaveis?: string[]
 }
 
 export interface FerramentaLeitura<E extends z.ZodObject = z.ZodObject> extends Base<E> {

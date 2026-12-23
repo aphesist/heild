@@ -121,10 +121,10 @@ describe('quem pode aprovar', () => {
 
 describe('quem pediu e a alçada do cartão', () => {
   const ctx = { ator: { tipo: 'pessoa', perfil: { usuario_id: 'x', nome: 'X', papel: 'administrador', vinculos: [], excecoes: [], carteira: [], carteira_ligada: false, modulos: ['painel'] } }, origem: 'ui' } as never
-  const c = (mais = {}) => ({ ferramenta: 'cobranca.criar', pode_aprovar: ['x'], pedido_por_tipo: 'usuario', pedido_por_id: 'x', argumentos_hash: 'h', argumentos: { alcada: { papel_minimo: 'gestor', fora: [] } }, ...mais })
-  it('só decide o próprio pedido quando a operação, no servidor, não o excluiu', () => {
+  const c = (mais = {}) => ({ ferramenta: 'cobranca.criar', pode_aprovar: ['x'], pedido_por_tipo: 'usuario', pedido_por_id: 'x', argumentos_hash: 'h', argumentos: { alcada: { papel_minimo: 'gestor', fora: [], quem_pede_decide: true } }, ...mais })
+  it('só decide o próprio pedido quando a alçada do servidor diz quem_pede_decide, e ainda assim só na lista e fora de "fora"', () => {
     expect(motivoParaNaoDecidir(ctx, c())).toBeNull()
-    for (const x of [{ argumentos: { alcada: { papel_minimo: 'gestor', fora: ['x'] } } }, { argumentos: {} }, { argumentos: { alcada: {} } }, { pode_aprovar: ['administrador'] }, { pode_aprovar: [] }, { argumentos_hash: null }]) expect(motivoParaNaoDecidir(ctx, c(x)), JSON.stringify(x)).toMatch(/Quem pediu não decide/)
+    for (const x of [{ argumentos: { alcada: { papel_minimo: 'gestor', fora: [] } } }, { argumentos: { alcada: { papel_minimo: 'gestor', fora: [], quem_pede_decide: 'sim' } } }, { argumentos: { alcada: { papel_minimo: 'gestor', fora: ['x'], quem_pede_decide: true } } }, { argumentos: {} }, { argumentos: { alcada: {} } }, { pode_aprovar: ['administrador'] }, { pode_aprovar: [] }, { argumentos_hash: null }]) expect(motivoParaNaoDecidir(ctx, c(x)), JSON.stringify(x)).toMatch(/Quem pediu não decide/)
   })
 })
 

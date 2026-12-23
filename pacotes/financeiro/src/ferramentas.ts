@@ -66,12 +66,14 @@ const tabela: { [N in NomeEscrita]: [(e: E<N>) => unknown, string] } = {
   'caixa.salvar_cenario': [gestao.salvarCenario, 'Salva um cenário de caixa (ajuste de entradas e saídas, em %).'],
 }
 
+/** O que quem aprova pode mudar no cartão: só o texto do lembrete. Valor, cliente e cobrança, nunca: recusa e pede de novo. */
+const EDITAVEIS: Partial<Record<NomeEscrita, string[]>> = { 'cobranca.enviar_lembrete': ['texto'] }
 /** Fora do MCP: configuração e atos que são só da tela. */
 const SO_TELA = new Set<string>(['financeiro.configurar', 'conexao_cobranca.configurar', 'fechamento.reabrir', 'cobranca.resolver_emissao', 'orcamento.aprovar'])
 const ERROS = ['NAO_ENCONTRADO', 'NEGADO', 'REGRA_DE_NEGOCIO', 'COMPETENCIA_FECHADA', 'JA_DECIDIDO', 'SO_PESSOA_DECIDE'] as const
 
 export const ferramentasDoFinanceiro: FerramentaEscrita[] = (Object.keys(tabela) as NomeEscrita[]).map((nome) => ({
-  tipo: 'escrita', nome, versao: 1, descricao_modelo: tabela[nome][1], entrada: entradas[nome], erros: [...ERROS] as never, exposta_mcp: !SO_TELA.has(nome), chamada: (e) => ({ operacao: `financeiro.${nome}`, argumentos: [e] }),
+  tipo: 'escrita', nome, versao: 1, descricao_modelo: tabela[nome][1], entrada: entradas[nome], erros: [...ERROS] as never, exposta_mcp: !SO_TELA.has(nome), editaveis: EDITAVEIS[nome], chamada: (e) => ({ operacao: `financeiro.${nome}`, argumentos: [e] }),
 }))
 
 /** As mesmas, como operações do executor. A entrada é validada de novo: o cartão pode ter sido editado. */

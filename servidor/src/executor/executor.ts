@@ -77,8 +77,6 @@ export interface Pedido {
   aprovadas?: string[]
   /** O cartão decidido que liberou este pedido: vai em `aprovacao_id` de cada evento (correlação). */
   aprovacaoId?: string
-  /** Quem aprovou mudou a entrada do cartão (E7-B: há operações em que isso não vale). */
-  editado?: boolean
   /** Frase do evento que a tela mandou (ferramenta tipada): o cartão guarda para rodar igual depois. */
   texto?: string
 }
@@ -161,7 +159,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
 /** Roda a operação no banco do pedido; carrega o que ela pedir e roda de novo (sem efeito até o fim). */
 export async function rodar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<unknown> {
   await prepararOperacao(tx, bs, p)
-  bs.decisao = p.aprovacaoId && p.aprovadas?.length ? { cartao_id: p.aprovacaoId, ferramentas: new Set(p.aprovadas), editado: p.editado === true } : null
+  bs.decisao = p.aprovacaoId && p.aprovadas?.length ? { cartao_id: p.aprovacaoId, ferramentas: new Set(p.aprovadas) } : null
   for (let i = 0; i < MAX_TENTATIVAS; i++) {
     bs.recomecar()
     try {
@@ -445,7 +443,8 @@ export interface CartaoDeFora {
  * Quem decide o cartão. Integrante: o dono dele (que o `autorizar` já conferiu), salvo se a regra pede outra
  * pessoa quando o próprio dono faz a ação: aí vale a mesma alçada, com o dono fora. Pessoa, sistema,
  * integrante sem dono ou operação com alçada: quem o `autorizar` deixa usar a ferramenta e tem a
- * alçada pedida (sem ela: Gestor do setor ou Administrador, nunca quem pediu). Ninguém: recusa, em
+ * alçada pedida (sem ela: Gestor do setor ou Administrador, nunca quem pediu). A operação que deixa quem
+ * pediu decidir diz isso na alçada (`quem_pede_decide`), e vale também para o dono. Ninguém: recusa, em
  * vez de um cartão que pessoa alguma poderia decidir.
  */
 async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_aprovar: string[]; alcada?: Alcada }> {
@@ -456,7 +455,7 @@ async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_a
     if (!d.permitido || !d.aprovacao) return { pode_aprovar: [dono.usuario_id] }
   }
   const quemPediu = ator.tipo === 'pessoa' ? ator.perfil : dono
-  const alcada: Alcada = e instanceof ErroAlcada ? { ...e.alcada, fora: [...new Set([...e.alcada.fora, ...(dono ? [dono.usuario_id] : [])])] } : { papel_minimo: 'gestor', fora: quemPediu ? [quemPediu.usuario_id] : [] }
+  const alcada: Alcada = e instanceof ErroAlcada ? e.alcada.quem_pede_decide ? e.alcada : { ...e.alcada, fora: [...new Set([...e.alcada.fora, ...(dono ? [dono.usuario_id] : [])])] } : { papel_minimo: 'gestor', fora: quemPediu ? [quemPediu.usuario_id] : [] }
   const f = ferramentaDoCatalogo(e.ferramenta)
   const pode_aprovar = (await carregarPerfis(tx, { cliente_id: e.alvo.cliente_id })).filter((x) => podeAprovar(x, f, e.alvo, alcada)).map((x) => x.usuario_id)
   if (!pode_aprovar.length) {

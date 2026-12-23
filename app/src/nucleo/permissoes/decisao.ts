@@ -10,7 +10,7 @@ import type { Contexto, Perfil } from './perfil'
  *  - sem lista, vale a autorização no alvo do cartão (papel, setor e carteira). Sem setor e sem
  *    cliente, só o Administrador;
  *  - com lista ou sem, a pessoa que pediu não decide o próprio pedido, salvo ferramenta que declare
- *    `quem_pede_decide`, a operação com alçada que não o exclua e a proposta de um assistente de fora (`extras.mcp_aberto`), que ela só confirma.
+ *    `quem_pede_decide`, a alçada do cartão que o declare e a proposta de um assistente de fora (`extras.mcp_aberto`), que ela só confirma.
  * Devolve o motivo da recusa, ou null quando pode.
  */
 export interface CartaoADecidir {
@@ -37,13 +37,13 @@ export function alvoDoCartao(c: CartaoADecidir): Alvo {
 }
 
 /**
- * No cartão com alçada (BE-E7B), que só o servidor grava, a segregação é a da operação: `fora` diz quem não
- * decide. Quem pediu só passa quando a operação não o pôs ali e o deixou na lista de quem aprova.
+ * No cartão que guarda uma ação (BE-E7B), a exceção é explícita: a alçada gravada e assinada pelo servidor diz
+ * `quem_pede_decide`. Mesmo assim, quem pediu precisa estar na lista de quem aprova e não estar em `fora`.
  */
 function alcadaDeixa(c: CartaoADecidir): boolean {
-  const fora = (c.argumentos?.alcada as { fora?: unknown } | undefined)?.fora
+  const a = c.argumentos?.alcada as { fora?: unknown; quem_pede_decide?: unknown } | undefined
   const quem = c.pedido_por_id
-  return !!c.argumentos_hash && !!quem && Array.isArray(fora) && !fora.includes(quem) && !!c.pode_aprovar?.includes(quem)
+  return !!c.argumentos_hash && !!quem && a?.quem_pede_decide === true && Array.isArray(a.fora) && !a.fora.includes(quem) && !!c.pode_aprovar?.includes(quem)
 }
 const confirmaOProprio = (c: CartaoADecidir) => !!c.extras?.mcp_aberto || alcadaDeixa(c) || ferramentas.some((f) => f.nome === c.ferramenta && f.quem_pede_decide)
 

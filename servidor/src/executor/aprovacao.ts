@@ -1,4 +1,4 @@
-import { campoNaoEditavel, canonizar, catalogo, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { campoNaoEditavel, canonizar, catalogo, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type FerramentaEscrita, type Registro } from '@heild/dominio'
 import { carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
@@ -166,7 +166,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     )
   }
 
-  // Edição antes de aprovar: só o que a ferramenta do catálogo declara em `editaveis`, conferido antes de tudo.
+  // Edição antes de aprovar: só o que a ferramenta (tipada ou do catálogo) declara em `editaveis`, conferido antes de tudo.
   // Pedido de ferramenta tipada: a entrada nova passa pelo esquema dela. Pedido de operação: só os campos que
   // já existem no objeto principal do comando (o que o cartão mostra), e a operação limpa e valida os
   // argumentos ao rodar, como em qualquer pedido.
@@ -177,7 +177,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     const original = f ? a.entrada! : a.comando.tipo === 'operacao' && objetoSimples(a.comando.argumentos[0]) ? (a.comando.argumentos[0] as Record<string, unknown>) : null
     if (!original || (f && f.tipo === 'leitura')) throw new ErroApi('ENTRADA_INVALIDA', { campo: 'argumentos_editados', mensagem: 'Este cartão não aceita edição: o pedido não tem campos editáveis.' })
     const nome = f ? a.rotulo : String(c.ferramenta)
-    const editaveis = catalogo.find((x) => x.nome === nome)?.editaveis
+    const editaveis = (f as FerramentaEscrita | undefined)?.editaveis ?? catalogo.find((x) => x.nome === nome)?.editaveis
     const fora = campoNaoEditavel(original, { ...original, ...editados }, editaveis)
     if (fora !== null) throw new ErroApi('CAMPO_NAO_EDITAVEL', { campo: `argumentos_editados.${fora}`, mensagem: `Quem aprova não muda ${fora} neste cartão: recuse e peça de novo.`, detalhes: { editaveis: editaveis ?? [] } })
     const desconhecido = !f && Object.keys(editados).find((k) => !(k in original))
@@ -211,7 +211,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
   let executado: { aplicado: Aplicado; retorno: unknown } | null = null
   let outraAprovacao: { aplicado: Aplicado; cartao: Record<string, unknown> } | null = null
   if (aprovar) {
-    const p = deFora ? { ...pedidoDoIntegrante(comando, []), aprovacaoId: String(c.id) } : { ...pedidoDoIntegrante(comando, [String(c.ferramenta)]), editado: !!diferenca }
+    const p = deFora ? { ...pedidoDoIntegrante(comando, []), aprovacaoId: String(c.id) } : pedidoDoIntegrante(comando, [String(c.ferramenta)])
     // Quando o comando já roda como quem decide, a própria execução confere.
     if (!deFora && !porAlcada) await exigirPoderDeQuemDecide(tx, s, p)
     const bs = new BancoServidor(s.claims.escritorio_id)

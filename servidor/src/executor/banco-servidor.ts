@@ -62,7 +62,7 @@ export class BancoServidor extends Banco {
   /** Filtros já carregados por `lerPor`: "tabela|coluna|valor". */
   private readonly filtrados = new Set<string>()
   /** O cartão que uma pessoa decidiu e que liberou este pedido (aprovacao.decidir). */
-  decisao: { cartao_id: string; ferramentas: ReadonlySet<string>; /** Quem aprovou mudou a entrada. */ editado: boolean } | null = null
+  decisao: { cartao_id: string; ferramentas: ReadonlySet<string> } | null = null
 
   constructor(escritorioId: Id) {
     super(adaptadorMemoria())
