@@ -656,7 +656,7 @@ function FichaListaRolavel({ p }: { p: ParamsLab }) {
           <ul>
             {Array.from({ length: n }, (_, i) => (
               <li key={i} className="flex h-12 items-center gap-3 text-sm">
-                <span className="min-w-0 flex-1 truncate">{textoDe(p.texto, i)}</span>
+                <TextoLinha className="flex-1">{textoDe(p.texto, i)}</TextoLinha>
                 <span className="text-muted-foreground shrink-0 tabular-nums">{brl(120 + i * 37)}</span>
               </li>
             ))}

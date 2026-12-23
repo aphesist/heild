@@ -1,5 +1,6 @@
 import { CaretLeftIcon, CaretRightIcon, CheckIcon, MagnifyingGlassIcon, MinusIcon, PlusIcon } from '@phosphor-icons/react'
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -98,7 +99,7 @@ function SeletorLista({ config, valor, rotulo, aplicar }: PropsSeletor) {
               {o.icone ? <o.icone className="text-muted-foreground size-4 shrink-0" aria-hidden /> : null}
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{o.rotulo}</span>
-                {o.detalhe && <span className="text-muted-foreground block truncate text-xs">{o.detalhe}</span>}
+                {o.detalhe && <TextoLinha className="text-muted-foreground text-xs">{o.detalhe}</TextoLinha>}
               </span>
               {o.valor === valor && <CheckIcon className="size-4 shrink-0" weight="bold" aria-hidden />}
             </button>

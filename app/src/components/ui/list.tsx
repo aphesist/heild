@@ -1,3 +1,4 @@
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import type { ComponentProps, ReactNode } from 'react'
 import { cn, textoDoNo } from '@/lib/utils'
 
@@ -29,7 +30,7 @@ export function ListItem({
       {inicio && <div className="shrink-0">{inicio}</div>}
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium" title={textoDoNo(titulo) || undefined}>{titulo}</div>
-        {descricao && <div className="text-muted-foreground truncate text-xs" title={textoDoNo(descricao) || undefined}>{descricao}</div>}
+        {descricao && <TextoLinha className="text-muted-foreground text-xs">{descricao}</TextoLinha>}
       </div>
       {fim && <div className="shrink-0">{fim}</div>}
     </>

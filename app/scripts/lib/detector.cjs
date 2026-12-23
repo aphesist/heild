@@ -327,7 +327,8 @@ function detectar(opcoes) {
         if (abaixo && fim < 1) add('rolagem-sem-esmaecido', `há conteúdo abaixo e o fim não esmaece: ${desc(el)}`, el)
         // Lista dentro da página: o esmaecido precisa cair sobre algo que se vê. Se cai no respiro entre duas linhas, nada diz que há mais.
         // Vale a metade de baixo da faixa: na de cima o texto ainda está quase inteiro e não parece cortado.
-        else if (abaixo && el.tagName !== 'MAIN' && el.clientHeight < innerHeight * 0.8 && el.querySelector('li, tr') && !el.querySelector('.pagina, [data-area-rolagem=y]')) {
+        // Só em repouso: depois de rolar, o corte cai onde a pessoa parou. Com menos de 16px de sobra não há o que esmaecer.
+        else if (abaixo && fim >= 16 && el.scrollTop < 1 && el.tagName !== 'MAIN' && el.clientHeight < innerHeight * 0.8 && el.querySelector('li, tr') && !el.querySelector('.pagina, [data-area-rolagem=y]')) {
           const b = el.getBoundingClientRect()
           const naFaixa = (r) => r.width > 2 && Math.min(r.bottom, b.bottom - 4) - Math.max(r.top, b.bottom - fim / 2) >= 4
           const visto = [...el.querySelectorAll('*')].some((f) => {
