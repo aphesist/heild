@@ -80,7 +80,7 @@ export function Conversa({ ctx }: { ctx: Ctx }) {
           <button key={c.id} type="button" onClick={() => ctx.abrirConversa(c.setor)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-3 text-left">
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2 text-sm font-medium">{nomeSetor[c.setor] ?? c.setor}</span>
-              <span className="text-muted-foreground line-clamp-1 text-xs">{ultima ? `${ultima.de === 'cliente' ? 'Você: ' : ''}${ultima.texto ?? (ultima.audio ? 'Áudio' : 'Anexo')}` : c.previa}</span>
+              <span data-corte-livre className="text-muted-foreground line-clamp-1 text-xs">{ultima ? `${ultima.de === 'cliente' ? 'Você: ' : ''}${ultima.texto ?? (ultima.audio ? 'Áudio' : 'Anexo')}` : c.previa}</span>
             </span>
             <Selo tom={st.tom}>{st.rotulo}</Selo>
           </button>

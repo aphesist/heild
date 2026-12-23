@@ -81,7 +81,7 @@ Sobre os números:
 ## Terceira rodada (depois de #71, #79, #70, #76 e #80)
 
 - **Cenário:** as telas do grupo usam o mecanismo comum (`MODULOS` e `cen:<nome>`); o `?cenario=` saiu.
-- **Datas e valores cortados:** em Arquivos, nome e detalhe do arquivo quebram linha a 390 e 768, e sem largura para o nome o resto da linha desce. Ficam com reticências, de propósito, as prévias de conversa do app (o texto inteiro está a um toque) e a prévia do modelo de texto em Tema.
+- **Datas e valores cortados:** em Arquivos, nome e detalhe do arquivo quebram linha a 390 e 768, e sem largura para o nome o resto da linha desce. Ficam com reticências, de propósito, as prévias de conversa do app (o texto inteiro está a um toque) e a prévia do modelo de texto em Tema, marcadas com `data-corte-livre` (exceção declarada: prévia de mensagem, com o texto inteiro a um toque).
 - **Card esticado:** "Limites" e "Modelos do escritório", em Integrantes, viraram duas pilhas.
 
 ## O que falta
