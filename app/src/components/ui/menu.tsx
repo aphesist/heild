@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { AreaRolagem } from './area-rolagem'
 import { Popover, PopoverContent, PopoverTrigger } from './popover'
 
 const Fechar = createContext<() => void>(() => {})
@@ -10,11 +11,12 @@ export function Menu({ gatilho, children, align = 'start', className }: { gatilh
   return (
     <Popover open={aberto} onOpenChange={setAberto}>
       <PopoverTrigger asChild>{gatilho}</PopoverTrigger>
-      <PopoverContent align={align} className={cn('w-60 p-1', className)}>
+      <PopoverContent align={align} collisionPadding={8} className={cn('w-60 p-1', className)}>
         <Fechar.Provider value={() => setAberto(false)}>
-          <div role="menu" className="flex flex-col">
+          {/* Perto do pé o menu abre para cima; se não couber em lado nenhum, rola por dentro em vez de sair da tela. */}
+          <AreaRolagem role="menu" data-sem-recuo className="flex max-h-[calc(var(--radix-popover-content-available-height)-0.5rem)] flex-col">
             {children}
-          </div>
+          </AreaRolagem>
         </Fechar.Provider>
       </PopoverContent>
     </Popover>

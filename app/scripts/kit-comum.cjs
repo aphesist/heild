@@ -156,6 +156,48 @@ const ok = (certo, texto) => {
   await espera(m, 700)
   ok(/inicio\/visao/.test(await rota()), `Voltar depois do negado chega à tela anterior (${await rota()})`)
 
+  // 7. Menu perto do pé da tela: abre para cima; na tela baixa, rola por dentro. Nunca sai da vista.
+  for (const [largura, altura] of [[1440, 900], [1440, 260], [390, 844], [390, 300]]) {
+    const n = await nova(largura, altura)
+    for (const [rota, nome] of [['#/painel/obrigacoes?cliente=c1', /^Ações de /], ...(largura > 640 ? [['#/config/conectores', /^Mais ações/]] : [])]) {
+      // (No celular, Configurações é só leitura.)
+      await n.goto(base + rota)
+      await espera(n, 1200)
+      const botoes = n.getByRole('button', { name: nome })
+      const total = await botoes.count()
+      if (!total) {
+        ok(false, `menu no pé (${largura}×${altura}, ${rota}): não achei o botão`)
+        continue
+      }
+      const botao = botoes.nth(Math.min(total - 1, 5))
+      // Encosta o botão no pé da área que rola.
+      await botao.evaluate((e) => e.scrollIntoView({ block: 'end' }))
+      await espera(n, 300)
+      await botao.click()
+      await espera(n, 400)
+      const r = await n.getByRole('menu').last().evaluate((m) => {
+        const c = m.getBoundingClientRect()
+        const itens = [...m.querySelectorAll('[role=menuitem]')]
+        itens.at(-1).scrollIntoView({ block: 'nearest' })
+        const u = itens.at(-1).getBoundingClientRect()
+        return { dentro: c.top >= 0 && c.bottom <= innerHeight && c.left >= 0 && c.right <= innerWidth, ultimo: u.top >= 0 && u.bottom <= innerHeight, de: Math.round(c.top), ate: Math.round(c.bottom), itens: itens.length }
+      })
+      ok(r.dentro && r.ultimo, `menu no pé (${largura}×${altura}, ${rota}): inteiro na tela, e o último de ${r.itens} se alcança (${r.de} a ${r.ate})`)
+      await n.keyboard.press('Escape')
+    }
+    await n.close()
+  }
+
+  // 8. O menu da conta diz o papel e os setores uma vez só.
+  const g = await nova(1440, 900)
+  await g.waitForFunction(() => window.__demonstracao && window.__demonstracao.verComo)
+  await g.evaluate(() => window.__demonstracao.verComo({ papel: 'gestor', vinculos: [{ setor: 'contabil', modo: 'gestao' }, { setor: 'fiscal', modo: 'execucao' }] }))
+  await espera(g, 500)
+  await g.getByRole('button', { name: 'Conta', exact: true }).click()
+  await espera(g, 300)
+  const conta = await g.getByText(/^Gestor · /).last().innerText()
+  ok((conta.match(/Contábil/g) || []).length === 1 && /Fiscal/.test(conta), `menu da conta: "${conta}"`)
+
   await b.close()
   for (const e of erros) falhas++, console.log(`FALHA erro de JavaScript: ${e}`)
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo')
