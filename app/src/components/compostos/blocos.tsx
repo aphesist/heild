@@ -11,12 +11,21 @@ export function Caixa({ children, className, ...props }: { children: ReactNode; 
   )
 }
 
-/** Número com rótulo, para faixas de resumo. */
-export function Numero({ valor, rotulo, detalhe }: { valor: ReactNode; rotulo: string; detalhe?: ReactNode }) {
+/** O número grande sozinho, numa linha só: a letra diminui quando não cabe (`useNumeroInteiro`). */
+export function NumeroInteiro({ valor, className }: { valor: ReactNode; className?: string }) {
   const numero = useNumeroInteiro<HTMLSpanElement>(valor)
   return (
+    <span ref={numero} className={cn('font-heading block min-w-0 font-light tabular-nums', className)}>
+      {valor}
+    </span>
+  )
+}
+
+/** Número com rótulo, para faixas de resumo. */
+export function Numero({ valor, rotulo, detalhe }: { valor: ReactNode; rotulo: string; detalhe?: ReactNode }) {
+  return (
     <div className="flex min-w-0 flex-col">
-      <span ref={numero} className="font-heading text-2xl font-light tabular-nums sm:text-3xl">{valor}</span>
+      <NumeroInteiro valor={valor} className="text-2xl sm:text-3xl" />
       <span className="text-muted-foreground text-xs">{rotulo}</span>
       {detalhe && <span className="text-muted-foreground text-xs">{detalhe}</span>}
     </div>

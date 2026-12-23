@@ -2,6 +2,7 @@ import { useFluxos } from '@/ambiente/fluxos'
 import { useNavegacao, type Destino } from '@/ambiente/loja'
 import { WarningIcon, ArrowRightIcon, CheckIcon, PaperPlaneTiltIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
+import { NumeroInteiro } from '@/components/compostos/blocos'
 import { Button } from '@/components/ui/button'
 import type { EventoLinhaDoTempo, Indicador, ItemAgenda, Pendencia } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
@@ -13,7 +14,7 @@ export function ConteudoIndicador({ indicador: i }: { indicador: Indicador }) {
   const t = useTamanhoWidget()
   return (
     <div className="flex h-full flex-col justify-end gap-0.5">
-      <span className="font-heading text-4xl leading-none font-light tracking-tight tabular-nums baixa:text-3xl">{i.valor}</span>
+      <NumeroInteiro valor={i.valor} className="text-4xl leading-none tracking-tight baixa:text-3xl" />
       {i.detalhe && (
         <span className={cn('text-muted-foreground flex items-center gap-1 text-xs', t === 'P' && 'truncate')}>
           {i.tom === 'atencao' && <WarningIcon className="text-warning size-3.5 shrink-0" aria-label="atenção" />}

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
-/** "1.234,56", "R$ 9.999.999,99", "19.997 h", "87%": um número com a unidade, sem frase junto. */
-const SO_NUMERO = /^(R\$\s?)?[−+-]?[\d.,]+\s?(h|min|%|mil|mi)?$/
+/** "1.234,56", "R$ 9.999.999,99", "19.997 h", "87%", "117/698": um número com a unidade, sem frase junto. */
+const SO_NUMERO = /^(R\$\s?)?[−+-]?[\d.,]+(\/[\d.,]+)?\s?(h|min|%|mil|mi)?$/
 
 /**
  * O número grande fica numa linha só: se não cabe na coluna, a letra diminui o

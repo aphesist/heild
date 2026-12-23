@@ -4,6 +4,7 @@ import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { NumeroInteiro } from '@/components/compostos/blocos'
 import { TextoLinha, semQuebrarCodigo } from '@/components/compostos/texto-linha'
 import { AvisoIntegrante } from '@/components/compostos/aviso-integrante'
 import { AvisoCompacto } from '@/components/compostos/aviso-compacto'
@@ -84,7 +85,7 @@ interface CtxVivo {
 function Numero({ valor, detalhe, tom, onAbrir }: { valor: string; detalhe?: string; tom?: 'atencao' | 'bom'; onAbrir?: () => void }) {
   return (
     <button type="button" onClick={onAbrir} disabled={!onAbrir} className="group flex h-full w-full cursor-pointer flex-col justify-end gap-0.5 text-left disabled:cursor-default">
-      <span className="font-heading text-4xl leading-none font-light tracking-tight tabular-nums group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4 baixa:text-3xl">{valor}</span>
+      <NumeroInteiro valor={valor} className="w-full text-4xl leading-none tracking-tight group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4 baixa:text-3xl" />
       {detalhe && (
         <span className="text-muted-foreground flex items-center gap-1 text-xs">
           {tom === 'atencao' && <WarningIcon className="text-warning size-3.5 shrink-0" aria-label="atenção" />}
