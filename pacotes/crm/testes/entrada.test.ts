@@ -350,9 +350,18 @@ describe('fora do horário', () => {
       expect(auto).toHaveLength(1)
       expect(auto[0]).toMatchObject({ autor_tipo: 'sistema', extras: { tipo: 'fora_do_horario' } })
       expect(auto[0].corpo).toMatch(/segunda a sexta/)
+      // Treze horas depois, ainda fechado: é o mesmo período.
+      m.relogio.agora = new Date('2026-12-21T04:00:00Z')
+      await escreve(m, c.sessao, { de, texto: 'e agora?' })
+      expect(await entregasDe(sql, c.esc)).toHaveLength(1)
       m.relogio.agora = new Date('2026-12-21T15:00:00Z') // segunda, meio-dia em São Paulo
       await escreve(m, c.sessao, { de: novoContato(), texto: 'oi' })
       expect((await entregasDe(sql, c.esc))).toHaveLength(1)
+      // Fechou de novo: outro período, outra resposta.
+      m.relogio.agora = new Date('2026-12-22T01:00:00Z')
+      await escreve(m, c.sessao, { de, texto: 'boa noite' })
+      await escreve(m, c.sessao, { de, texto: 'oi?' })
+      expect((await entregasDe(sql, c.esc))).toHaveLength(2)
     } finally { m.relogio.agora = null }
   })
 })
@@ -385,6 +394,19 @@ describe('texto próprio de fora do horário', () => {
   })
 })
 
+describe('lote da Meta com um item torto', () => {
+  it('o torto entra bruto e o resto do lote segue', () => {
+    const lote = avisoMeta('123', { mensagens: [{ de: '5541999990001', texto: 'a', id: 'w1' }, { de: '5541999990002', texto: 'b', id: 'w2' }] }) as any
+    lote.entry[0].changes[0].value.messages[0] = { from: 5, estranho: true }
+    const meta = m.d.adaptadores.get('whatsapp_cloud')!
+    const itens = meta.webhook!.extrair(pedidoMeta(lote))
+    expect(itens).toHaveLength(2)
+    expect(itens[0]!.id_externo).toMatch(/^bruto:/)
+    expect(() => meta.normalizar({ tipo: itens[0]!.tipo, conteudo: JSON.parse(itens[0]!.conteudo) })).toThrow()
+    expect(meta.normalizar({ tipo: itens[1]!.tipo, conteudo: JSON.parse(itens[1]!.conteudo) })).toMatchObject({ tipo: 'mensagem', texto: 'b' })
+  })
+})
+
 describe('número oficial (Meta)', () => {
   async function oficial() {
     const s = await semear(sql)
@@ -398,6 +420,8 @@ describe('número oficial (Meta)', () => {
     const o = await oficial()
     expect(await chamar(m, o.esc, 'u-admin', 'canal.conectar', { canal_id: o.id })).toMatchObject({ resultado: 'erro', codigo: 'CREDENCIAL' })
     m.segredos[`HEILD_SEGREDO_CANAL_${o.id.replace(/\W/g, '_').toUpperCase()}_TOKEN`] = 'token-meta-1'
+    // O identificador é de outro número: não liga e diz de qual é.
+    expect(await chamar(m, o.esc, 'u-admin', 'canal.conectar', { canal_id: o.id })).toMatchObject({ codigo: 'NUMERO_DIFERENTE' })
     m.sim.numerosMeta.set(o.numero, `+${o.endereco}`)
     expect(await ok(m, o.esc, 'u-admin', 'canal.conectar', { canal_id: o.id })).toMatchObject({ situacao: 'conectado' })
   })

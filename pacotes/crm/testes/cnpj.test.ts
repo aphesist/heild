@@ -31,6 +31,22 @@ describe('cliente reconhecido pelo CNPJ escrito na conversa', () => {
     expect((await ultima(c.esc)).cliente_id).toBe('c-1')
   })
 
+  it('em conversa já ligada a um cliente, o CNPJ de outra empresa não troca, não sugere nem revela nada', async () => {
+    const c = await cenario()
+    const de = novoContato()
+    await contatoDoCliente(sql, c.esc, de, ['c-1'])
+    await escreve(m, c.sessao, { de, texto: 'oi' })
+    const antes = await ultima(c.esc)
+    expect(antes).toMatchObject({ cliente_id: 'c-1', cliente_inferido: false })
+    await escreve(m, c.sessao, { de, texto: 'e a guia da 11.222.333/0001-81?' })
+    const cv = await ultima(c.esc)
+    expect(cv).toMatchObject({ id: antes.id, cliente_id: 'c-1', cliente_inferido: false })
+    expect(cv.extras?.cliente_sugerido).toBeUndefined()
+    expect(await sql`select 1 from contato_cliente where escritorio_id = ${c.esc} and cliente_id = 'c-2'`).toHaveLength(0)
+    expect(await sql`select 1 from entrega_mensagem where escritorio_id = ${c.esc}`).toHaveLength(0)
+    expect(JSON.stringify(await ok(m, c.esc, 'u-gestora', 'conversa.obter', { conversa_id: cv.id, visao: 'tela' }))).not.toContain('Outra Ltda')
+  })
+
   it('desconhecido que escreve o CNPJ de um cliente só gera sugestão; uma pessoa confirma', async () => {
     const c = await cenario()
     const de = novoContato()

@@ -8,7 +8,7 @@ import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
 import { sqlAdmin, sqlApi } from '../src/banco/pg.ts'
 import { desligarProcessos, ligarProcessos } from '../src/b2.ts'
-import { chave, entrar, ferramenta } from './ajuda.ts'
+import { chave, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /** E6 pela API da B1: o webhook sem sessão, as ferramentas do CRM na mesma rota e o cartão do CRM. */
 
@@ -126,15 +126,40 @@ describe('ferramentas do CRM na rota', () => {
   })
 })
 
+describe('porta genérica', () => {
+  it('conversa e mensagem de canal não mudam por /v1/operacoes, por nome nem por linha, nem por colaborador nem por Administrador', async () => {
+    await adm`insert into conversa (escritorio_id, id, canal_id, setor_id, status, assunto, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-cv-porta', 'canal-api', 'fiscal', 'em_atendimento', 'Guia', 'whatsapp', now()), (${ESC}, 'zz-cv-interna', null, 'fiscal', 'em_atendimento', 'Sem canal', 'whatsapp', now())`
+    const [g] = await adm`
+      with marca as materialized (select set_config('heild.mensagem_do_crm', gen_random_uuid()::text, true) as id)
+      insert into mensagem (id, escritorio_id, conversa_id, direcao, canal, autor_tipo, corpo) select marca.id, ${ESC}, 'zz-cv-porta', 'entrada', 'whatsapp', 'pessoa', 'original' from marca returning id`
+    const [f] = await adm`select u.id from usuario u join vinculo_setor v on v.usuario_id = u.id and v.escritorio_id = u.escritorio_id where u.escritorio_id = ${ESC} and u.papel = 'colaborador' and u.situacao = 'ativo' and v.setor_id = 'fiscal' and v.vigente_ate is null limit 1`
+    const forjada = { conversa_id: 'zz-cv-porta', direcao: 'saida', canal: 'whatsapp', autor_tipo: 'integrante', corpo: 'forjada', origem_externa: false }
+    for (const quem of [admin, await entrar(app, { escritorio_id: ESC, usuario_id: String(f!.id) })])
+      for (const c of [
+        { tipo: 'operacao', operacao: 'mensagens.criar', argumentos: [forjada] },
+        { tipo: 'operacao', operacao: 'mensagens.atualizar', argumentos: [g!.id, { corpo: 'trocado' }] },
+        { tipo: 'operacao', operacao: 'conversas.atualizar', argumentos: ['zz-cv-porta', { cliente_id: null }] },
+        { tipo: 'operacao', operacao: 'conversas.atualizar', argumentos: ['zz-cv-interna', { canal_id: 'canal-api' }] },
+        { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha: { id: 'm-forjada', ...forjada } }], remover: [] },
+        { tipo: 'linhas', gravar: [{ tabela: 'conversa', linha: { id: 'zz-cv-porta', identidade_id: 'outra' } }], remover: [] },
+      ]) {
+        const r = await operacao(app, quem, c)
+        expect([r.status, r.corpo.codigo], JSON.stringify(c)).toEqual([400, 'USE_FERRAMENTA_TIPADA'])
+      }
+    expect(await adm`select corpo from mensagem where conversa_id = 'zz-cv-porta'`).toEqual([{ corpo: 'original' }])
+    expect(await adm`select 1 from entrega_mensagem where conversa_id = 'zz-cv-porta'`).toHaveLength(0)
+  })
+})
+
 describe('cartão do CRM', () => {
   it('integrante pede, a pessoa certa decide pela mesma rota e a mensagem entra na saída uma vez', async () => {
     // Um contato que já escreveu: a janela existe e responder não é iniciar conversa.
     const chat = '554199990001@c.us'
     await adm`insert into identidade (escritorio_id, id, pessoa_id, tipo, valor) select ${ESC}, 'ident-api', id, 'telefone', '554199990001' from pessoa where escritorio_id = ${ESC} order by id limit 1`
-    await adm`insert into conversa (escritorio_id, id, canal_id, setor_id, status, assunto, identidade_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'cv-api', 'canal-api', 'gestao_atendimento', 'em_atendimento', 'Guia', 'ident-api', 'whatsapp', now())`
+    await adm`insert into conversa (escritorio_id, id, canal_id, setor_id, status, assunto, identidade_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-cv-api', 'canal-api', 'gestao_atendimento', 'em_atendimento', 'Guia', 'ident-api', 'whatsapp', now())`
     await adm`insert into contato_canal (escritorio_id, canal_id, identidade_id, chat_id, ultima_entrada_em) values (${ESC}, 'canal-api', 'ident-api', ${chat}, now())`
     const [i] = await adm`select id from integrante where escritorio_id = ${ESC} and setor = 'gestao_atendimento' and situacao = 'ativo' limit 1`
-    const r = await ferramenta(app, admin, 'conversa.responder', { conversa_id: 'cv-api', texto: 'Sua guia vence dia 20.' }, { integrante: i!.id })
+    const r = await ferramenta(app, admin, 'conversa.responder', { conversa_id: 'zz-cv-api', texto: 'Sua guia vence dia 20.' }, { integrante: i!.id })
     expect(r.status, JSON.stringify(r.corpo)).toBe(202)
     expect(r.corpo.resultado).toBe('aguardando_aprovacao')
     const cartao_id = r.corpo.cartao_id as string

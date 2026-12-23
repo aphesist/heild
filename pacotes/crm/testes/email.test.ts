@@ -96,6 +96,23 @@ describe('Gmail', () => {
   })
 })
 
+describe('remetente forjado, nos dois provedores', () => {
+  it.each(['gmail', 'graph'] as const)('%s: sem DMARC aprovado, não herda o cliente do endereço', async (conector) => {
+    const c = await caixa(m, conector)
+    await clienteCom(c.esc, 'dona@padaria.test')
+    await ler(c)
+    const chegar = (id: string, autenticacao?: string | null) => (conector === 'gmail' ? m.sim.chegarNoGmail({ id: `${conector}-${id}`, fio: `${conector}-f${id}`, de: 'dona@padaria.test', assunto: id, texto: 'oi', autenticacao }) : m.sim.chegarNoGraph({ id: `${conector}-${id}`, fio: `${conector}-f${id}`, de: 'dona@padaria.test', assunto: id, texto: 'oi', autenticacao }))
+    chegar('certo')
+    chegar('falso', `${conector === 'gmail' ? 'mx.google.com; ' : ''}spf=pass smtp.mailfrom=atacante.test; dmarc=fail header.from=padaria.test`)
+    chegar('mudo', null)
+    await ler(c)
+    const l = await conversasDe(sql, c.esc)
+    expect(Object.fromEntries(l.filter((x) => ['certo', 'falso', 'mudo'].includes(x.assunto)).map((x) => [x.assunto, x.cliente_id]))).toEqual({ certo: 'c-1', falso: null, mudo: null })
+    // A caixa simulada é uma só: o teste seguinte a quer vazia.
+    m.sim.graph.entrada.length = 0
+  })
+})
+
 describe('Microsoft Graph', () => {
   it('lê a caixa por delta, com anexo; resposta nasce da mensagem recebida; estado vencido recomeça', async () => {
     const c = await caixa(m, 'graph')
@@ -164,6 +181,24 @@ describe('caixa local e e-mail que vira tarefa', () => {
     const [t] = await esperar(() => tarefas(c.esc), (l) => l.length === 1, 60_000)
     expect(t).toMatchObject({ cliente_id: null })
     expect(t!.descricao).toContain('O e-mail cita o CNPJ 12.ABC.345/01DE-35')
+  })
+  it('remetente que o provedor não confirmou é um terceiro: sem cliente, sem documento do cliente, e a tarefa avisa', async () => {
+    const c = await caixa(w, 'email_local')
+    await clienteCom(c.esc, 'marina@padaria.test')
+    await chega(c, { id: 'f1', assunto: 'Guia', texto: 'Mudei de conta, paguem nesta', autenticado: false, anexos: [{ nome: 'contrato.pdf', mime: 'application/pdf', base64: Buffer.from('%PDF').toString('base64') }] })
+    const [t] = await esperar(() => tarefas(c.esc), (l) => l.length === 1, 60_000)
+    expect(t).toMatchObject({ cliente_id: null })
+    expect(t!.descricao).toContain('não confirmou que o remetente')
+    const [doc] = await esperar(() => sql`select id, cliente_id from documento where escritorio_id = ${c.esc} and nome_arquivo = 'contrato.pdf'`, (l) => l.length === 1)
+    expect(doc!.cliente_id).toBeNull()
+    const [cv] = await conversasDe(sql, c.esc)
+    expect(cv.cliente_id).toBeNull()
+    const vista = await ok(w, c.esc, 'u-gestora', 'conversa.obter', { conversa_id: cv.id, visao: 'tela' })
+    expect(vista.cliente_sugerido).toMatchObject({ cliente_id: 'c-1' })
+    expect(vista.mensagens[0].remetente_nao_confirmado).toBe(true)
+    // Só uma pessoa confirma.
+    await ok(w, c.esc, 'u-gestora', 'conversa.ligar_cliente', { conversa_id: cv.id, cliente_id: 'c-1' })
+    expect((await sql`select cliente_id from documento where id = ${doc!.id}`)[0]!.cliente_id).toBe('c-1')
   })
   it('propaganda é arquivada sem tarefa; na dúvida pede a uma pessoa e nada é criado', async () => {
     const c = await caixa(w, 'email_local')

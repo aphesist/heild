@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "7d829202f79e819d",
+    "version": "ecae1b777a29b32e",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -5498,7 +5498,7 @@
     "/v1/ferramentas/atendimento.configurar_horario": {
       "post": {
         "operationId": "atendimento_configurar_horario",
-        "summary": "Liga ou desliga o horário de atendimento do escritório (desligado por padrão). Ligado, fora dele o cliente recebe a resposta automática fixa.",
+        "summary": "Liga ou desliga o horário de atendimento do escritório (desligado por padrão). Ligado, fora dele o cliente recebe a resposta automática: o texto próprio do escritório, que aceita {nome}, {horario} e {escritorio}, ou o padrão.",
         "tags": [
           "crm"
         ],
@@ -5531,6 +5531,18 @@
                   "fim": {
                     "type": "string",
                     "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  },
+                  "mensagem": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 600
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "validar_apenas": {
                     "type": "boolean"
@@ -5595,6 +5607,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -5723,6 +5737,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -5851,6 +5867,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -5979,6 +5997,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -6107,6 +6127,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -8029,6 +8051,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -8157,6 +8181,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -8285,6 +8311,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -8413,6 +8441,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -8541,6 +8571,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -8800,6 +8832,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -8928,6 +8962,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -9056,6 +9092,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -9184,6 +9222,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -9312,6 +9352,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -9584,6 +9626,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -9712,6 +9756,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -9840,6 +9886,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -9968,6 +10016,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -10096,6 +10146,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -10289,6 +10341,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -10417,6 +10471,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -10545,6 +10601,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -10673,6 +10731,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -10801,6 +10861,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -10974,6 +11036,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -11102,6 +11166,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -11230,6 +11296,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -11358,6 +11426,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -11486,6 +11556,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -11683,6 +11755,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -11811,6 +11885,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -11939,6 +12015,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -12067,6 +12145,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -12195,6 +12275,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -12377,6 +12459,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -12505,6 +12589,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -12633,6 +12719,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -12761,6 +12849,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -12889,6 +12979,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -13068,6 +13160,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -13196,6 +13290,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -13324,6 +13420,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -13452,6 +13550,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -13580,6 +13680,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -27781,6 +27883,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -27909,6 +28013,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -28037,6 +28143,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -28165,6 +28273,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -28293,6 +28403,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -28486,6 +28598,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -28614,6 +28728,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -28742,6 +28858,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -28870,6 +28988,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -28998,6 +29118,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -29171,6 +29293,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -29299,6 +29423,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -29427,6 +29553,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -29555,6 +29683,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -29683,6 +29813,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -29890,6 +30022,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -30018,6 +30152,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -30146,6 +30282,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -30274,6 +30412,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -30402,6 +30542,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -30613,6 +30755,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -30741,6 +30885,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -30869,6 +31015,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -30997,6 +31145,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -31125,6 +31275,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -31324,6 +31476,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -31452,6 +31606,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -31580,6 +31736,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -31708,6 +31866,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -31836,6 +31996,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -32095,6 +32257,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -32223,6 +32387,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -32351,6 +32517,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -32479,6 +32647,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -32607,6 +32777,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -32818,6 +32990,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -32946,6 +33120,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -33074,6 +33250,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -33202,6 +33380,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -33330,6 +33510,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -33539,6 +33721,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -33667,6 +33851,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -33795,6 +33981,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -33923,6 +34111,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -34051,6 +34241,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -34250,6 +34442,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -34378,6 +34572,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -34506,6 +34702,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -34634,6 +34832,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -34762,6 +34962,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -34961,6 +35163,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -35089,6 +35293,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -35217,6 +35423,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -35345,6 +35553,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -35473,6 +35683,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -35684,6 +35896,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -35812,6 +36026,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -35940,6 +36156,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -36068,6 +36286,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -36196,6 +36416,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -36405,6 +36627,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -36533,6 +36757,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -36661,6 +36887,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -36789,6 +37017,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -36917,6 +37147,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -37115,6 +37347,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -37243,6 +37477,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -37371,6 +37607,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -37499,6 +37737,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -37627,6 +37867,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -37841,6 +38083,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -37969,6 +38213,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -38097,6 +38343,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -38225,6 +38473,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -38353,6 +38603,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -38560,6 +38812,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -38688,6 +38942,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -38816,6 +39072,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -38944,6 +39202,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -39072,6 +39332,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -39291,6 +39553,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -39419,6 +39683,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -39547,6 +39813,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -39675,6 +39943,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -39803,6 +40073,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -40049,6 +40321,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -40177,6 +40451,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -40305,6 +40581,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -40433,6 +40711,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -40561,6 +40841,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -44391,6 +44673,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -44519,6 +44803,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -44647,6 +44933,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -44775,6 +45063,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -44903,6 +45193,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -45236,6 +45528,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -45364,6 +45658,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -45492,6 +45788,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -45620,6 +45918,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -45748,6 +46048,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -45880,7 +46182,11 @@
                       "documento_faltando",
                       "prazo_chegando",
                       "tarefa_concluida",
-                      "admissao_feita"
+                      "admissao_feita",
+                      "resposta_guia",
+                      "resposta_prazo",
+                      "resposta_documento",
+                      "resposta_andamento"
                     ]
                   },
                   "modo": {
@@ -45895,6 +46201,717 @@
                 "required": [
                   "categoria",
                   "modo"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "em_execucao ou aguardando_aprovacao (envelope do motor, AGENTICO 8)"
+          },
+          "400": {
+            "description": "Entrada inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sem sessão ou token inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Negado pela função autorizar (gera evento)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Chave reusada, versão desatualizada ou id em uso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Regra de negócio (gera evento)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-heild-nivel": "executar",
+        "x-heild-setor": "geral",
+        "x-heild-modulo": "agentes",
+        "x-heild-aprovacao": "nunca",
+        "x-heild-idempotencia": "pelo_motor",
+        "x-heild-versao": 1,
+        "x-heild-exposta-mcp": false,
+        "x-heild-erros": [],
+        "x-heild-origem": "motor",
+        "x-heild-recorte": "geral"
+      }
+    },
+    "/v1/ferramentas/envio_cliente.definir_pilotos": {
+      "post": {
+        "operationId": "envio_cliente_definir_pilotos",
+        "summary": "Troca a lista de clientes-piloto (só o Administrador). Lista vazia: nenhum envio automático.",
+        "tags": [
+          "agentes"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "cliente_ids": {
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "required": [
+                  "cliente_ids"
                 ],
                 "additionalProperties": false
               }
@@ -47268,6 +48285,701 @@
         "x-heild-idempotencia": "natural",
         "x-heild-versao": 1,
         "x-heild-exposta-mcp": true,
+        "x-heild-erros": [],
+        "x-heild-origem": "motor",
+        "x-heild-recorte": "geral"
+      }
+    },
+    "/v1/ferramentas/envio_cliente.pilotos": {
+      "post": {
+        "operationId": "envio_cliente_pilotos",
+        "summary": "Os clientes-piloto: os únicos que recebem mensagem automática do integrante.",
+        "tags": [
+          "agentes"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Entrada inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sem sessão ou token inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Negado pela função autorizar (gera evento)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Chave reusada, versão desatualizada ou id em uso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Regra de negócio (gera evento)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "resultado": {
+                      "type": "string",
+                      "enum": [
+                        "erro",
+                        "negado"
+                      ]
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "enum": [
+                        "ENTRADA_INVALIDA",
+                        "FALTA_CHAVE_IDEMPOTENCIA",
+                        "FERRAMENTA_DESCONHECIDA",
+                        "OPERACAO_DESCONHECIDA",
+                        "NAO_ENCONTRADO",
+                        "FORA_DO_ESCRITORIO",
+                        "TABELA_SEM_REGRA",
+                        "USE_FERRAMENTA_TIPADA",
+                        "SEM_SESSAO",
+                        "SESSAO_INVALIDA",
+                        "CONTA_INATIVA",
+                        "EXIGE_MFA",
+                        "CONTA_SEM_VINCULO",
+                        "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
+                        "NEGADO",
+                        "MODULO_NAO_CONTRATADO",
+                        "PAPEL_INSUFICIENTE",
+                        "SEM_SETOR",
+                        "EXIGE_GESTAO",
+                        "SEM_CARTEIRA",
+                        "BLOQUEADO_POR_EXCECAO",
+                        "NIVEL_INSUFICIENTE",
+                        "FORA_DO_APP_CLIENTE",
+                        "EXIGE_APROVACAO",
+                        "REGRA_DE_NEGOCIO",
+                        "EXCLUSAO_PROIBIDA",
+                        "IMUTAVEL",
+                        "MOTIVO_OBRIGATORIO",
+                        "TAREFA_FINAL",
+                        "JA_DECIDIDO",
+                        "SO_PESSOA_DECIDE",
+                        "SO_AUTOR_EDITA",
+                        "COMPETENCIA_FECHADA",
+                        "CAMPO_OBRIGATORIO",
+                        "CHAVE_REUSADA",
+                        "VERSAO_DESATUALIZADA",
+                        "ID_EM_USO",
+                        "RESTRICAO_DO_BANCO",
+                        "CURSOR_INVALIDO",
+                        "LIMITE_TAXA",
+                        "DEMONSTRACAO_DESLIGADA",
+                        "ERRO_INTERNO"
+                      ]
+                    },
+                    "campo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "acao_sugerida": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ferramenta": {
+                              "type": "string"
+                            },
+                            "entrada": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "ferramenta",
+                            "entrada"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tentar_de_novo_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detalhes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "evento_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resultado",
+                    "codigo",
+                    "campo",
+                    "mensagem",
+                    "acao_sugerida",
+                    "tentar_de_novo_em"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-heild-nivel": "ler",
+        "x-heild-setor": "geral",
+        "x-heild-modulo": "agentes",
+        "x-heild-aprovacao": "nunca",
+        "x-heild-idempotencia": "natural",
+        "x-heild-versao": 1,
+        "x-heild-exposta-mcp": false,
         "x-heild-erros": [],
         "x-heild-origem": "motor",
         "x-heild-recorte": "geral"
@@ -55540,6 +57252,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -55668,6 +57382,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -55796,6 +57512,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -55924,6 +57642,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -56052,6 +57772,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -56240,6 +57962,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -56368,6 +58092,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -56496,6 +58222,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -56624,6 +58352,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -56752,6 +58482,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -56945,6 +58677,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -57073,6 +58807,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -57201,6 +58937,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -57329,6 +59067,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -57457,6 +59197,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -57656,6 +59398,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -57784,6 +59528,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -57912,6 +59658,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -58040,6 +59788,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -58168,6 +59918,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -59030,6 +60782,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -59158,6 +60912,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -59286,6 +61042,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -59414,6 +61172,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -59542,6 +61302,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -60648,6 +62410,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -60776,6 +62540,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -60904,6 +62670,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -61032,6 +62800,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -61160,6 +62930,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -62280,6 +64052,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -62408,6 +64182,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -62536,6 +64312,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -62664,6 +64442,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -62792,6 +64572,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -62974,6 +64756,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -63102,6 +64886,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -63230,6 +65016,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -63358,6 +65146,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -63486,6 +65276,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -65157,6 +66949,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -65285,6 +67079,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -65413,6 +67209,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -65541,6 +67339,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -65669,6 +67469,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -65872,6 +67674,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -66000,6 +67804,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -66128,6 +67934,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -66256,6 +68064,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -66384,6 +68194,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -66669,6 +68481,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -66797,6 +68611,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -66925,6 +68741,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -67053,6 +68871,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -67181,6 +69001,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -67454,6 +69276,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -67582,6 +69406,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -67710,6 +69536,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -67838,6 +69666,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -67966,6 +69796,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -68170,6 +70002,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -68298,6 +70132,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -68426,6 +70262,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -68554,6 +70392,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -68682,6 +70522,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -68897,6 +70739,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -69025,6 +70869,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -69153,6 +70999,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -69281,6 +71129,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -69409,6 +71259,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -69617,6 +71469,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -69745,6 +71599,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -69873,6 +71729,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -70001,6 +71859,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -70129,6 +71989,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -74448,6 +76310,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -74576,6 +76440,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -74704,6 +76570,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -74832,6 +76700,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -74960,6 +76830,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -75159,6 +77031,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -75287,6 +77161,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -75415,6 +77291,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -75543,6 +77421,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -75671,6 +77551,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -75870,6 +77752,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -75998,6 +77882,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -76126,6 +78012,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -76254,6 +78142,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -76382,6 +78272,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -76575,6 +78467,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -76703,6 +78597,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -76831,6 +78727,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -76959,6 +78857,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -77087,6 +78987,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -77265,6 +79167,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -77393,6 +79297,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -77521,6 +79427,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -77649,6 +79557,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -77777,6 +79687,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -77949,7 +79861,11 @@
                           "documento_faltando",
                           "prazo_chegando",
                           "tarefa_concluida",
-                          "admissao_feita"
+                          "admissao_feita",
+                          "resposta_guia",
+                          "resposta_prazo",
+                          "resposta_documento",
+                          "resposta_andamento"
                         ]
                       },
                       {
@@ -78031,6 +79947,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -78159,6 +80077,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -78287,6 +80207,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -78415,6 +80337,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -78543,6 +80467,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -113963,6 +115889,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -114091,6 +116019,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -114219,6 +116149,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -114347,6 +116279,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -114475,6 +116409,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -114678,6 +116614,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -114806,6 +116744,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -114934,6 +116874,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -115062,6 +117004,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -115190,6 +117134,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -115363,6 +117309,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -115491,6 +117439,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -115619,6 +117569,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -115747,6 +117699,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -115875,6 +117829,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -116057,6 +118013,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -116185,6 +118143,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -116313,6 +118273,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -116441,6 +118403,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",
@@ -116569,6 +118533,8 @@
                         "EXIGE_MFA",
                         "CONTA_SEM_VINCULO",
                         "CODIGO_INVALIDO",
+                        "CODIGO_VENCIDO",
+                        "CODIGO_JA_USADO",
                         "NEGADO",
                         "MODULO_NAO_CONTRATADO",
                         "PAPEL_INSUFICIENTE",

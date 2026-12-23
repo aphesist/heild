@@ -384,12 +384,14 @@ create or replace function public.mensagem_para_a_caixa_de_saida() returns trigg
 language plpgsql as $$
 declare c record;
 begin
-  if new.direcao <> 'saida' or new.canal not in ('whatsapp', 'email') or new.status_entrega is not null or new.origem_externa then return new; end if;
+  if new.direcao = 'nota_interna' then return new; end if;
   select canal_id into c from public.conversa where escritorio_id = new.escritorio_id and id = new.conversa_id;
   if c.canal_id is null or current_setting('heild.restaurando', true) is not distinct from 'sim' then return new; end if;
   if current_setting('heild.mensagem_do_crm', true) is distinct from new.id then
+    -- Nem a que diz já ter saído, nem a que diz ter chegado: o histórico com o cliente é só o que o canal provou.
     raise exception 'mensagem ao cliente só sai pelas ferramentas do CRM' using errcode = 'restrict_violation';
   end if;
+  if new.direcao <> 'saida' or new.canal not in ('whatsapp', 'email') or new.status_entrega is not null or new.origem_externa then return new; end if;
   insert into public.entrega_mensagem (escritorio_id, mensagem_id, criado_em, canal_id, conversa_id, natureza, em_lote, sair_em)
   values (new.escritorio_id, new.id, new.criado_em, coalesce(new.canal_id, c.canal_id), new.conversa_id,
           case when new.extras->>'natureza' = 'resposta' then 'resposta' else 'iniciada' end,
