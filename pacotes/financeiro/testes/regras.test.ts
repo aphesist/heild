@@ -335,6 +335,13 @@ describe('A, B e E: o aviso do provedor e a baixa manual', () => {
   const politica = { juros_mes: 0, multa: 0 }
   const p = (x: object = {}) => ({ id: 'p1', numero: 1, vencimento: '2026-12-10', valor: 100_000, pago: 99_801, situacao: 'aberta', ...x }) as never
   const mesmo = (x: object = {}) => planejarMesmo({ manual: { valor: 99_801, excedente: 0, alocacao: [{ parcela_id: 'p1', centavos: 99_801 }] }, aviso: { valor: 100_000, tarifa: 199, pago_em: '2026-11-16', parcela_id: 'p1' }, parcelas: [p()], acordo: false, aberta: true, mes_fechado: false, politica, encargos_da_via: 0, ...x })
+  it('numa cobrança que não se refaz, a sobra e o que faltou saem do que a baixa cobre, e não do valor dela', () => {
+    const manual = { valor: 30_000, excedente: 0, encargos: 1_000, alocacao: [{ parcela_id: 'p1', centavos: 59_000 }] }
+    const com = (valor: number) => mesmo({ aberta: false, manual, aviso: { valor, tarifa: 0, pago_em: '2026-11-16', parcela_id: 'p1' } })
+    expect(com(30_000)).toMatchObject({ valor: 30_000, plano: null, excedente: 0, faltou: 30_000 })
+    expect(com(60_000)).toMatchObject({ valor: 60_000, plano: null, excedente: 0, faltou: 0 })
+    expect(com(70_000)).toMatchObject({ valor: 70_000, plano: null, excedente: 10_000, faltou: 0 })
+  })
   it('a baixa pelo líquido passa a valer pelo bruto e quita; em mês fechado o caixa fica como estava', () => {
     expect(mesmo()).toMatchObject({ valor: 100_000, tarifa: 199, excedente: 0, plano: { situacao: 'paga', pago_total: 100_000 } })
     expect(mesmo({ mes_fechado: true })).toMatchObject({ valor: 99_801, tarifa: 0, plano: { situacao: 'paga' } })

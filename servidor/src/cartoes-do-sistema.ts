@@ -3,7 +3,7 @@ import { extensaoFinanceiro, type PortaCartoes } from '@heild/financeiro'
 import type { Tx } from './banco/pg.ts'
 // Pelas operações que ele registra na carga: o cartão guarda uma delas.
 import './b2.ts'
-import { config, exigirSegredoDoCartao, foraDoLocal, modoDemonstracao } from './config.ts'
+import { config, exigirSegredoDoSistema, foraDoLocal, modoDemonstracao } from './config.ts'
 import { BancoServidor } from './executor/banco-servidor.ts'
 import { cancelarCartoesDoSistema, vencerCartoesDoSistema } from './executor/cancelar-cartao.ts'
 import { ErroApi } from './executor/erro.ts'
@@ -50,12 +50,12 @@ export function cartoesDoSistema(nome: string): PortaCartoes {
 }
 
 /**
- * O Financeiro no worker, com os cartões que a régua pede. O segredo próprio dos cartões é o da API: ela
- * confere o que o worker assina. Com o banco em outra máquina, `HEILD_DEMONSTRACAO` tem de estar escrita.
+ * O Financeiro no worker, com os cartões que a régua pede. Ele só tem a chave dos cartões do
+ * sistema: a API confere com ela o que a régua pede, e nada mais (executor/assinatura.ts). Com o banco em outra máquina, `HEILD_DEMONSTRACAO` tem de estar escrita.
  */
 export function financeiroDoWorker(url: string, env: NodeJS.ProcessEnv = process.env) {
   const ambiente = { ...env, HEILD_PG_URL_ADMIN: url }
-  exigirSegredoDoCartao({ demonstracao: modoDemonstracao(ambiente), foraDoLocal: foraDoLocal(ambiente), segredoCartao: config.segredoCartao })
+  exigirSegredoDoSistema({ demonstracao: modoDemonstracao(ambiente), foraDoLocal: foraDoLocal(ambiente), segredoCartaoSistema: config.segredoCartaoSistema })
   // As portas da cobrança e da nota entram aqui quando as conexões delas forem ligadas (BE-E7B.md).
   return extensaoFinanceiro({ conectores: null, notas: null, cartoes: cartoesDoSistema('Financeiro') })
 }

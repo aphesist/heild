@@ -7,13 +7,13 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 | Parte | Onde |
 |---|---|
 | Regras puras (dinheiro, baixa, encargos, alçada, régua, conciliação) | `pacotes/financeiro/src/{dinheiro,regras}.ts` |
-| Escritas, como ferramentas tipadas no executor (53) | `src/ferramentas.ts`, `src/entradas.ts`, `src/operacoes/` |
+| Escritas, como ferramentas tipadas no executor (55) | `src/ferramentas.ts`, `src/entradas.ts`, `src/operacoes/` |
 | Leituras (25), na lista das ferramentas da B2 | `src/leituras.ts`, `src/extrato.ts` |
 | Trabalhos da fila: emitir, avisos, notas, lote, régua, varredura | `src/trabalho.ts`, `src/extensao.ts` |
 | Webhook `POST /v1/webhooks/cobranca/:endereco` | `src/webhook.ts`, `servidor/src/app.ts` |
 | Provedores Asaas, Efí e Inter, com a mesma interface | `src/provedores/` |
 | Portas para fora (conectores e notas) | `src/portas.ts` |
-| Banco | `app/supabase/migrations/20261222150000_e7b_financeiro.sql` |
+| Banco | `app/supabase/migrations/20261223210000_e7b_financeiro.sql` |
 
 **Dinheiro.** Conta em centavos inteiros, moeda `BRL` explícita, meio centavo arredonda para longe do zero, rateio nunca perde centavo. As tabelas antigas seguem em `numeric(14,2)`; as novas, em centavos.
 
@@ -85,7 +85,7 @@ Escrita: `POST /v1/ferramentas/{nome}` com `Idempotency-Key`. Resposta 200 é fe
 | `servicosAvulsos.*`, `despesasAdiantadas.*` | `avulso.registrar`, `avulso.decidir`, `despesa.registrar`, `despesa.conferir`, `despesa.perdoar` |
 | `lotesFaturamento.*` | `faturamento.preparar_lote`, `lote_faturamento.obter`, `faturamento.aprovar_lote` |
 | `cobrancas.criar`, `.cancelar`, `.anotar`, `parcelas.*` | `cobranca.criar`, `.cancelar`, `.substituir`, `.segunda_via`, `.simular_acordo`, `.propor_acordo`, `acordo.quebrar`, `cobranca.pausar_regua`, `.enviar_lembrete`, `.baixar_perda`, `suspensao.aplicar` |
-| `recebimentos.*` | `recebimento.informar`, `.baixar` (com `entrou_por`), `.resolver_duvida`, `.separar_excedente`, `.vincular`, `.estornar` |
+| `recebimentos.*` | `recebimento.informar`, `.baixar` (com `entrou_por`), `.resolver_duvida`, `.trocar_resposta`, `.separar_excedente`, `.vincular`, `.estornar`, `.decidir_retido` |
 | `notasEscritorio.*` | `nfse.escritorio.emitir`, `nfse.escritorio.cancelar` |
 | `contasPagar.*` | `conta_pagar.capturar`, `.classificar`, `.aprovar`, `.baixar`, `.cancelar`, `.contestar` |
 | `lancamentos.*`, `regrasCategorizacao.*` | `extrato.importar`, `conciliacao.confirmar`, `conciliacao.desfazer`, `conciliacao.ajustar`, `regra_categorizacao.propor`, `regra_categorizacao.aprovar` |
@@ -103,9 +103,10 @@ Contas bancárias, centros de custo, categorias e tabela de avulsos ainda não t
 Antes de qualquer provedor:
 
 0. `HEILD_PROXIES_CONFIAVEIS` com os proxies da borda (vem com a BE-MCP). **Obrigatória antes da produção:** sem ela todos os provedores chegam com o IP do proxy, e quem sorteia endereços de webhook faria os avisos legítimos serem recusados. O Asaas pausa a fila depois de 15 falhas seguidas.
-0. `HEILD_DEMONSTRACAO=0` na API **e** no worker, e `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais, nos dois se tiverem as variáveis do projeto Supabase. Sem a primeira, nenhum dos dois sobe com o banco em outra máquina. É ela que exige CNPJ com dígito válido e recusa conexão de teste. Para ensaiar no ambiente de testes do provedor, usar um ambiente em demonstração.
+0. `HEILD_SEGREDO_CARTAO_SISTEMA`, de 32 caracteres ou mais (`openssl rand -hex 32`), com o mesmo valor na API e no worker, e diferente de `HEILD_SEGREDO_CARTAO`, que fica só na API. É a chave dos cartões que a régua pede.
+0. `HEILD_DEMONSTRACAO=0` na API **e** no worker, e `HEILD_SEGREDO_TOKEN` próprio, de 32 caracteres ou mais, só na API. Sem a primeira, nenhum dos dois sobe com o banco em outra máquina. É ela que exige CNPJ com dígito válido e recusa conexão de teste. Para ensaiar no ambiente de testes do provedor, usar um ambiente em demonstração.
 1. Aplicar a migração no projeto do backend (nunca no HEILD-PROD, onde o wireframe grava pelo navegador).
-2. Ligar a execução dos conectores (seção 4). Sem ela, as cobranças ficam `pendente`, à vista.
+2. **Condição do piloto:** ligar a emissão ao cofre (seção 4), numa rodada própria depois deste merge. Até lá, toda cobrança fica `pendente`, à vista, e nenhum boleto nem Pix sai: o Financeiro não entra em piloto sem isso.
 3. Guardar a credencial no cofre. Ela nunca passa por `conexao_cobranca.configurar`, que recebe só a referência (`conexao_ref`).
 4. Deixar a régua sem aprovar (`financeiro.configurar` com `aprovar_regua`) até o ensaio terminar.
 
@@ -141,7 +142,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 2. Em `financeiroDoWorker` (`servidor/src/cartoes-do-sistema.ts`), trocar `conectores: null` por `portaDaEstrutura((p) => conectores.chamar(p))`. O `conexao_ref` daqui é o `conexao_id` de lá.
 3. Guardar no cofre o certificado que o banco emite, para o Pix da Efí e o Inter. O Asaas não depende disso.
 
-Até lá a emissão fica `pendente`, à vista. `EM_DUVIDA` chama uma pessoa, e `AGUARDANDO_ENSAIO` espera, sem perder a cobrança. Não testado: a emissão passando pelo cofre de verdade.
+**Até lá a emissão fica `pendente`, à vista, e isso é condição do piloto** (decisão da coordenação: a ligação é uma rodada própria, depois do merge, e o certificado emitido pelo banco é da BE-E4A). `EM_DUVIDA` chama uma pessoa, e `AGUARDANDO_ENSAIO` espera, sem perder a cobrança. Não testado: a emissão passando pelo cofre de verdade.
 
 **NFS-e (BE-E4A).** `pacotes/notas` captura e manifesta notas dos clientes; **não emite**. O Financeiro pede por `PortaNotas` (`emitir`, `consultar`, `cancelar`), com uma chave fixa por nota. Falta quem implemente. Sem a porta, a nota fica `pendente`, à vista. A alíquota e o código de tributação municipal não estão no pedido: precisam vir da configuração da emissão.
 
@@ -164,7 +165,7 @@ Até lá a emissão fica `pendente`, à vista. `EM_DUVIDA` chama uma pessoa, e `
 - `servidor/src/executor/operacoes.ts` e `contratos.ts`: campo `interna`.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: os ids das primeiras linhas de um filtro, sem travar (`achar`), e colunas vazias no filtro (`nulas`). É o que lista as outras baixas e cobranças do mesmo valor.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: contagem no banco sem carregar nem travar linhas (`contar`) e o campo `congelado` no cartão (o dia em que a conta do acordo foi feita, para aprovar o total que a pessoa viu).
-- `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. **O worker precisa do mesmo `HEILD_SEGREDO_CARTAO` da API**: a régua assina ali o cartão que a API confere. Fora do ambiente local, ele não sobe sem um segredo próprio (`exigirSegredoDoCartao`).
+- `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. **O worker precisa de `HEILD_SEGREDO_CARTAO_SISTEMA`, o mesmo da API**: a régua assina ali o cartão que a API confere. Fora do ambiente local, ele não sobe sem um segredo próprio (`exigirSegredoDoSistema`).
 - `servidor/src/app.ts` e `limites.ts` (`esgotou`): o limite do webhook é por endereço. O teto por IP (`HEILD_LIMITE_WEBHOOK_ERRADO`, 120 por minuto) conta só endereço desconhecido ou segredo errado. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS` (seção 3).
 - `servidor/src/executor/relogio.ts` (novo), usado em `executor.ts`, `aprovacao.ts`, `cancelar-cartao.ts` e `cartoes-do-sistema.ts`: o prazo do cartão usa um relógio que o teste injeta. Em produção é o relógio de verdade.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: `espiar`, as linhas de uma lista de ids, numa volta só, só para mostrar, sem travar.
@@ -174,9 +175,9 @@ Até lá a emissão fica `pendente`, à vista. `EM_DUVIDA` chama uma pessoa, e `
 - `servidor/src/config.ts`: `foraDoLocal` exportada, para o worker.
 - `pacotes/notas/scripts/worker.ts` e `publicar.ts`: o worker completo e o passo de publicação ganham o Financeiro. `servidor/src/cartoes-do-sistema.ts`: `financeiroDoWorker`, usado pelos dois workers. `pacotes/cofre/src/index.ts`: exporta `acharPedido`, a regra com que a execução local dos testes confere os pedidos.
 - `servidor/test/e4a-ponta-a-ponta.test.ts`: a lista das tabelas do cofre sai pelo começo do nome (`cone…`), e `conexao_cobranca` é daqui: entra na exceção que já existia para `conector_core`.
-- `servidor/src/config.ts`: `exigirSegredoDoCartao`, separado de `exigirSegredos`. A chave privada do selo é só da API, e o worker não pode exigi-la.
+- `servidor/src/config.ts` e `servidor/src/executor/assinatura.ts`: `HEILD_SEGREDO_CARTAO_SISTEMA`, a chave dos cartões que o sistema pede (seção 18). `segredoToken` passou a ser lido quando se usa: o worker carrega a configuração e não precisa dele. `cartao-assinatura.test.ts`, `config.test.ts` e o ponta a ponta do MCP acompanham; `backend-nuvem.yml` sorteia o segredo novo. Nos documentos, as linhas dos segredos de `BE-E4A.md` e `BE-MCP.md`.
 - `servidor/src/limites.ts`: `HEILD_LIMITE_WEBHOOK`.
-- `app/src/nucleo/permissoes/regras-leitura.ts`: as nove tabelas. `decisao.ts`: a exceção da alçada em "quem pediu não decide" (seção 15).
+- `app/src/nucleo/permissoes/regras-leitura.ts`: as dez tabelas. `decisao.ts`: a exceção da alçada em "quem pediu não decide" (seção 15).
 - `servidor/src/executor/cartao.ts`: o prazo usa o relógio de `relogio.ts`.
 - `servidor/vitest.config.ts`, `test/preparar.ts` e `test/banco-por-arquivo.ts`: iguais aos do #68 (BE-E2), menos o pacote dela.
 - `pacotes/processos/src/dominio.ts`: **correção**. Com nome repetido no catálogo, `metadadosDoCatalogo` pegava o primeiro, do BPO, e a tela usa o último. O Gestor do Financeiro era recusado em `conciliacao.confirmar`.
@@ -270,24 +271,24 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 
 | Suíte | Resultado |
 |---|---|
-| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 78 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 225 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 725 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 79 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 243 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 809 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 55 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 79 passam, 3 rodadas seguidas |
 | `npm run test:e4a`: cofre, conectores e notas | 82, 89 e 116 passam, 3 rodadas seguidas |
 | `npm run test:mcp` | 170 passam, 3 rodadas seguidas |
-| Tela, modo `local` | 17 de 17 roteiros, 812 checagens |
-| Tela, modo `api` | 17 de 19 roteiros, 883 checagens. O `s07` (Financeiro) passa inteiro, 72. Falham só o `s06` (4) e o `s06b` (2), do Timesheet, conhecidos e tratados no #83 |
+| Tela, modo `local` | 17 de 17 roteiros, 813 checagens |
+| Tela, modo `api` | 19 de 19 roteiros, 891 checagens |
 | Agente no servidor e fontes abertas | 22 (1 pulado) e 80 passam, 3 rodadas seguidas |
-| Teste por modelo, fora do CI | Sobre o código desta entrega, com o 1e1bd11: 1.000 roteiros inteiros (sementes 105 a 108, 250 cada) e 1.600 da marca em dinheiro (101 a 104, 400 cada), sem falha. Antes da junção: 80 a 98, sem falha no código final; a 83 e a 88 acharam casos que hoje são roteiros fixos. As sementes de 11 a 73 e o que acharam estão nas seções 14 e 16 |
+| Teste por modelo, fora do CI | No código final, 800 roteiros inteiros (sementes 312, 341, 343 e 344, 200 cada) e 3.200 da marca em dinheiro (as mesmas, 200 cada, e 321 a 324 e 331 a 334, 300 cada), sem falha. A 312 falhava antes da correção que está na tabela da seção 18. As sementes das rodadas anteriores e o que acharam estão nas seções 14 e 16 |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois Administradores; lote repetido; mês fechado; vazamento entre escritórios; encerrar a cobrança com a chamada de emissão no ar; edição pelo aprovador; troca de credencial; baixa manual antes do aviso. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
-As três rodadas foram refeitas com o `backend` 1e1bd11 (#65) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
+As três rodadas foram refeitas com o `backend` ef095cf (#83, o Timesheet) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
 
-Não testado: provedores reais, a emissão pelo cofre e pela execução dos conectores (seção 4), a junção com a BE-E7A e o mTLS na borda.
+Não testado: provedores reais, a emissão pelo cofre e pela execução dos conectores (seção 4) e o mTLS na borda.
 
 ## 9. O que mudou com os pedidos da coordenação
 
@@ -466,7 +467,7 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 
 **Eventos equivalentes nos outros provedores.** Na Efí, `settled` é a confirmação manual, é final e não se desfaz, e não traz valor: o adaptador só baixa com `paid`, então não há o que tratar. No Inter, a documentação pública não foi encontrada: continua sem conferir e travado para produção.
 
-## 15. Encaixe na fundação (`backend` 6898ab3, b4ad4c5, d7025fc e 1e1bd11)
+## 15. Encaixe na fundação (`backend` 6898ab3, b4ad4c5, d7025fc, 1e1bd11 e ef095cf)
 
 | Regra da fundação | Como ficou aqui |
 |---|---|
@@ -515,6 +516,8 @@ Cada linha tem regressão no bloco "quinta leitura" de `financeiro.test.ts`; tod
 - Todo worker local, o dos testes também, pede `HEILD_WORKER_LOCAL=1`.
 - As duas portas de webhook convivem: a daqui é `/v1/webhooks/cobranca/:endereco`, e a dos conectores, `/v1/webhooks/:conector/:chave`.
 
+**Com o Timesheet (ef095cf, #83):** as tabelas `custo_hora` e `fechamento_timesheet` são as dele; `custo_hora.apurar` lê a fotografia do mês fechado (seção 18). Os roteiros `s06` e `s06b`, que falhavam antes, passam. A migração desta entrega foi renomeada para depois das dele; se outra entrar antes do merge, muda de novo.
+
 ## 16. Sexta leitura: item → o que foi feito
 
 Cada linha tem regressão no bloco "sexta leitura" de `financeiro.test.ts`; 22 dos 26 testes falham com o código anterior (c65c390), e os outros quatro são os casos que já davam certo.
@@ -557,4 +560,40 @@ Cada linha tem regressão em `financeiro.test.ts` ("7ª leitura", ou no teste da
 - Quem pode lançar conta consegue criar a pendência de mês fechado dizendo origem `dda` ou `email`. O efeito é só travar o fechamento até uma pessoa classificar ou descartar a conta.
 - A porta do Asaas aceita o conteúdo do aviso com o segredo certo, sem consultar o provedor de volta. Quem tiver o segredo consegue forjar pagamento; por isso ele é guardado só como hash, e se troca em `conexao_cobranca.configurar`.
 - No item 2, a coordenação pediu nenhuma escrita. Ficou uma: saem a ligação com o provedor e a origem que a marca tinha dito, pelo motivo da tabela. Nada do que conta no dinheiro muda.
-- No item 3, se o crédito falso já voltou ao cliente, desfazer a conciliação não pergunta: o dinheiro saiu, e o acerto é com o cliente.
+- No item 3, se o crédito falso já voltou ao cliente, desfazer a conciliação não pergunta: o dinheiro saiu, e o acerto é com o cliente. Desde a oitava leitura, a gestão é avisada, com o valor.
+
+## 18. Oitava leitura: item → o que foi feito
+
+Cada linha tem regressão em `financeiro.test.ts` ("8ª leitura"), e a do segredo em `cartao-assinatura.test.ts`. As correções dos itens 1, 2, 3, 6 e 7 foram desfeitas uma a uma: em todas, a regressão falha.
+
+| Item | O que foi feito |
+|---|---|
+| 1. A resposta dada sobre a marca valia depois para o boleto | A resposta guardada pertence a um aviso. Quando um aviso se junta sozinho à baixa, a resposta antiga sai dela. `recebimento.trocar_resposta` recusa se a baixa não tem mais aviso ligado, ou se o ligado não é aquele de que se respondeu |
+| 2. Marca, marca, desfeito, com valores diferentes | A marca mais nova, com outro valor ou outro dia, desfaz a anterior e entra no lugar dela, com aviso que diz os dois valores. Se a anterior estava numa baixa manual, a baixa volta ao que era e a nova é perguntada. Se a hora não diz qual é a última, fica a registrada, a gestão é avisada e a régua espera. Testado nas seis ordens de chegada, com a certa maior e com a certa menor |
+| 2, achado aqui pelo modelo (semente 312). Cobrança já fora do contas a receber, e um aviso menor que a baixa | A cobrança não se refaz, e a baixa passava a valer menos sem ninguém saber; um aviso maior depois criava crédito que nunca entrou. Agora a gestão recebe aviso com o que faltou, e a sobra se conta sobre o que a baixa cobre |
+| 3. A pausa por dúvida apagava pausas de outros, e não segurava o lembrete já pedido | Cada pausa é uma linha de `pausa_regua`, com dono (`marca`, `informado`, `pessoa`) e motivo. A régua só anda quando não resta nenhuma. `cobranca.regua_pausada_ate` e o motivo passaram a ser o resumo, a mais longa, para a tela. Detalhes abaixo |
+| 4. O modelo da marca nunca fechava o mês | Fecha: pedia como Gestora, e fechar é da Administradora. Cada passo tem um mínimo de vezes que tem de dar certo, senão o teste falha. Entraram o caixa mês a mês, a régua, o pagamento informado, a pausa combinada, a dúvida sem hora, a correção da marca (três avisos, valores e ordem sorteados) e o crédito retido |
+| 5. O worker exigia o segredo dos cartões da API | Chave própria para o cartão pedido pelo sistema, `HEILD_SEGREDO_CARTAO_SISTEMA`, a única que vai ao worker. A API confere com ela só cartão cujo ator é o sistema, sem pessoa, integrante nem conexão por trás, e de uma operação da lista fechada (lembrete, aviso formal e pausa parcial). O cartão chega à pessoa como pedido pelo sistema (`pedido_por_tipo`). O worker sobe em produção sem o segredo dos cartões de pessoa e sem o do token |
+| 6. Crédito que só a marca criou continuava livre | Fica retido (`recebimento.credito_retido`): não abate, não se separa e não se devolve, e o saldo do cliente não o conta. O aviso diz o valor, e quanto dele já tinha sido usado. A gestão decide com `recebimento.decidir_retido`: entrou, e vira crédito; ou nunca entrou, e sai do caixa no dia da decisão. O boleto pago que confirma a baixa também o libera |
+| 7. Conciliação desfeita com o crédito falso já devolvido | A gestão recebe aviso com o valor devolvido. A conciliação se desfaz como antes |
+| "O crédito derruba os cartões" falhando sozinho | Era o filtro: o teste dependia da aprovação da régua, feita por outro. Agora ele mesmo a faz, e passa sozinho e na suíte |
+
+**Quando cada pausa acaba:**
+
+| Dono | Vale para | Sai quando |
+|---|---|---|
+| `marca` | todas as cobranças do cliente, inclusive as que nascerem depois | o provedor diz o que valeu (boleto pago, ou marca ou desfazer com hora mais nova); a cobrança da dúvida fica paga; uma pessoa a retira; ou 90 dias |
+| `informado` | a cobrança | ela fica paga inteira (pagamento em parte não solta); uma pessoa a retira; ou o prazo da política |
+| `pessoa` | a cobrança | a data combinada, ou uma pessoa |
+
+- Segurar derruba, no executor, os cartões que a régua já tinha pedido. E `cobranca.enviar_lembrete` recusa em pausa, para o cartão que tenha escapado. O aviso formal e a pausa parcial recusam só nas duas primeiras: a pausa combinada para os lembretes, não a decisão do Administrador.
+- Retomar (`cobranca.pausar_regua` com data nula) tira uma pausa por vez: a que se disser em `pausa_id` ou, sem ele, a que a tela mostra. `cobranca.obter` lista as que restam, em `pausas`.
+- Na substituição da cobrança, as pausas seguem para a nova. No acordo, só a da marca: o que se combinou sobre a dívida antiga acaba com ele.
+- A pausa que estava só na cobrança (de antes desta entrega, ou gravada pela tela da demonstração) conta como da pessoa.
+
+**O modelo.** `roteiroDaMarca` confere, além do que já conferia: M7, a resposta guardada é sobre o aviso ligado à baixa; M8, a régua não cobra quem pagou, informou que pagou, tem crédito, dúvida ou pausa; M9, vale o valor da última marca. "Idêntico" compara também a resposta, a origem, a ligação com o provedor e o lançamento. As exceções são as do desvio aceito na sétima leitura: sai a ligação com o provedor, a origem volta à que a pessoa disse, e o crédito que só a marca criou fica retido. Os quatro roteiros fixos correm com o sorteio de quando foram achados, sem os passos novos. Quatro dessas correções, desfeitas uma a uma (resposta que ficava, segunda marca ignorada, pausas soltas juntas, cartão que ficava esperando), fazem o modelo falhar em 150 roteiros. Volume nesta rodada: no código final, 800 roteiros inteiros (sementes 312, 341, 343 e 344, 200 cada) e 3.200 da marca em dinheiro (as mesmas, 200 cada, e 321 a 324 e 331 a 334, 300 cada), sem falha. A 312 falhava antes da correção que está na tabela da seção 18.
+
+**Para saber:**
+
+- **Custo da hora.** Num mês que o Timesheet já fechou, `custo_hora.apurar` lê o valor da fotografia do fechamento, e as horas produtivas da definição que existia quando ela foi tirada: uma definição nova que valha desde antes não muda mês fechado (combinado com a BE-E7A; `financeiro-custo-hora.test.ts`). Limite: enquanto o mês não fecha, o Administrador ainda pode mudar `horas_produtivas` de uma definição passada pela operação genérica `custosHora.atualizar`. A trava no banco é da BE-E7A.
+- **Crédito retido que já foi usado.** O que só a marca criou e já pagou cobrança, ou já voltou ao cliente, não se desfaz: o aviso diz quanto foi, e uma pessoa decide.

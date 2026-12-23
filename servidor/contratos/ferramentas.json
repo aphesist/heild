@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "d218827f0fe5dff0",
+  "catalogo_hash": "a458a438c0a9e9d8",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -3136,7 +3136,7 @@
     {
       "name": "cobranca_obter",
       "nome": "cobranca.obter",
-      "description": "Uma cobrança com linhas, parcelas, vias, recebimentos, notas e régua, e quanto custa pagar hoje.",
+      "description": "Uma cobrança com linhas, parcelas, vias, recebimentos, notas, régua e as pausas dela, e quanto custa pagar hoje.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3172,7 +3172,7 @@
     {
       "name": "cobranca_pausar_regua",
       "nome": "cobranca.pausar_regua",
-      "description": "Pausa (ou retoma, com data nula) os lembretes de uma cobrança.",
+      "description": "Pausa os lembretes de uma cobrança ou, com data nula, tira uma pausa. A régua só anda quando não resta nenhuma.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3198,6 +3198,12 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 500
+          },
+          "pausa_id": {
+            "description": "Ao retomar, qual pausa sai. Sem ela, sai a mais longa, que é a que a cobrança mostra; as outras continuam.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
           }
         },
         "required": [
@@ -6570,7 +6576,7 @@
     {
       "name": "credito_cliente_listar",
       "nome": "credito_cliente.listar",
-      "description": "Quanto cada cliente tem de crédito para abater ou devolver, e quanto espera resposta. Com `cliente_id`, também de que recebimentos ele vem.",
+      "description": "Quanto cada cliente tem de crédito para abater ou devolver, quanto espera resposta e quanto está retido (só existia por uma marca em dinheiro desfeita: `recebimento.decidir_retido`). Com `cliente_id`, também de que recebimentos ele vem.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11606,6 +11612,59 @@
       "x-heild-nivel": "executar",
       "x-heild-setor": "financeiro_escritorio",
       "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_decidir_retido",
+      "nome": "recebimento.decidir_retido",
+      "description": "Diz se entrou mesmo o crédito que só existia por uma marca em dinheiro desfeita no provedor: verdadeiro o libera, falso o tira do caixa. Só o Administrador ou o Gestor do Financeiro, com motivo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recebimento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "entrou": {
+            "type": "boolean",
+            "description": "O dinheiro entrou mesmo? Verdadeiro: vira crédito do cliente. Falso: sai do caixa."
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "recebimento_id",
+          "entrou",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "por_chave",
       "x-heild-versao": 1,

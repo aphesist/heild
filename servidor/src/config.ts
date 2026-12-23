@@ -58,6 +58,7 @@ function alcancaIpv4(ip: string, bits: number): boolean {
 }
 
 const SEGREDO_CARTAO_LOCAL = 'segredo-local-dos-cartoes-nao-usar-fora-daqui'
+const SEGREDO_CARTAO_SISTEMA_LOCAL = 'segredo-local-dos-cartoes-do-sistema-nao-usar-fora-daqui'
 
 /**
  * A demonstração liga o login por papel e abre a porta genérica, então esquecê-la em produção abriria tudo.
@@ -101,12 +102,20 @@ export const config = {
   pgDeposito: env.HEILD_PG_URL_DEPOSITO ?? `postgres://app_deposito:app_deposito_local@127.0.0.1:${porta}/${nomeBanco}`,
   nomeBanco,
   /** Segredo do token de demonstração (HS256). Em produção o token é o JWT do Supabase Auth (ES256, JWKS). */
-  segredoToken: segredoDoToken(env),
+  // Lido quando se usa: o worker carrega esta configuração, não usa o token e não recebe o segredo dele. A API confere na partida (`exigirSegredos`).
+  get segredoToken() {
+    return segredoDoToken(env)
+  },
   /**
    * Segredo que assina os cartões de aprovação (HMAC): sem ele, quem escrevesse no banco poderia plantar um
    * cartão que executa. O mesmo em todas as instâncias. Trocar invalida os cartões pendentes (duram 48 h).
    */
   segredoCartao: env.HEILD_SEGREDO_CARTAO || SEGREDO_CARTAO_LOCAL,
+  /**
+   * O mesmo, só para o cartão que o sistema pede (a régua, BE-E7B). É o único dos dois que vai ao worker: com ele só se
+   * assina cartão do sistema, e só das operações de `OPERACOES_DO_SISTEMA` (executor/assinatura.ts).
+   */
+  segredoCartaoSistema: env.HEILD_SEGREDO_CARTAO_SISTEMA || SEGREDO_CARTAO_SISTEMA_LOCAL,
   /**
    * Chave privada que assina a decisão do cartão (`pacotes/processos/src/selo.ts`), só neste processo: o
    * worker e o cofre conferem com a pública. Vazia só no desenvolvimento, e aí nada é selado.
@@ -162,14 +171,17 @@ export type Config = typeof config
  * Chamado na partida: a API não sobe com o segredo de desenvolvimento nem com um curto, fora da demonstração
  * e também na demonstração fora do ambiente local, a mesma regra do segredo do token.
  */
-export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartao' | 'chaveDoCartao'> = config): void {
-  exigirSegredoDoCartao(c)
+export function exigirSegredos(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartao' | 'segredoCartaoSistema' | 'chaveDoCartao'> = config): void {
+  segredoDoToken(env)
   if (c.demonstracao && !c.foraDoLocal) return
+  if (!segredoProprio(c.segredoCartao)) throw new Error('Defina HEILD_SEGREDO_CARTAO com 32 caracteres ou mais, e nenhum dos segredos do repositório (por exemplo, `openssl rand -hex 32`): é o que assina os cartões de aprovação.')
+  exigirSegredoDoSistema(c)
+  if (c.segredoCartao === c.segredoCartaoSistema) throw new Error('HEILD_SEGREDO_CARTAO e HEILD_SEGREDO_CARTAO_SISTEMA têm de ser diferentes: o segundo vai ao worker, e com o primeiro ele assinaria cartão de pessoa.')
   if (!c.chaveDoCartao) throw new Error('Defina HEILD_CARTAO_CHAVE_PRIVADA (Ed25519 em base64, DER PKCS8; docs/backend/entregas/BE-E4A.md diz como sortear o par): sem ela o worker e o cofre recusam todo cartão, porque ninguém assina a decisão.')
 }
 
-/** Só o segredo dos cartões: é o que o worker que pede cartão (E7-B) tem de ter. A chave do selo é da API, e nele não entra. */
-export function exigirSegredoDoCartao(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartao'>): void {
+/** O segredo dos cartões que o sistema pede: é o que o worker da régua (E7-B) tem de ter. O dos cartões de pessoa e a chave do selo são da API, e nele não entram. */
+export function exigirSegredoDoSistema(c: Pick<Config, 'demonstracao' | 'foraDoLocal' | 'segredoCartaoSistema'>): void {
   if (c.demonstracao && !c.foraDoLocal) return
-  if (!segredoProprio(c.segredoCartao)) throw new Error('Defina HEILD_SEGREDO_CARTAO com 32 caracteres ou mais, e nenhum dos segredos do repositório (por exemplo, `openssl rand -hex 32`): é o que assina os cartões de aprovação.')
+  if (!segredoProprio(c.segredoCartaoSistema)) throw new Error('Defina HEILD_SEGREDO_CARTAO_SISTEMA com 32 caracteres ou mais, e nenhum dos segredos do repositório (por exemplo, `openssl rand -hex 32`): é o que assina os cartões que a régua pede. O mesmo na API e no worker.')
 }

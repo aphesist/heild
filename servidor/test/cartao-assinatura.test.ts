@@ -4,7 +4,7 @@ import { canonizar, sha256Hex } from '@heild/dominio'
 import { colunasDaDecisao, seloConfere, type DecisaoDoCartao } from '@heild/processos'
 import { config, exigirSegredos } from '../src/config.ts'
 import { naDecisaoDoCartao } from '../src/executor/cartao.ts'
-import { assinarCartao } from '../src/executor/assinatura.ts'
+import { assinarCartao, assinaturaConfere } from '../src/executor/assinatura.ts'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -205,15 +205,55 @@ describe('cartão forjado', () => {
     }
   })
 
+  it('a chave do sistema, que vai ao worker, só vale para cartão do sistema e só das operações da régua', async () => {
+    const cartao = (id: string, mais: Record<string, unknown>) => ({ ...forjado(id), expira_em: null, ...mais })
+    const lembrete = (operacao: string) => ({ rotulo: operacao, comando: { tipo: 'operacao', operacao, argumentos: [{}], ids: [] } })
+    const sistema = { pedido_por_tipo: 'sistema', pedido_por_id: null, usuario_dono_id: null }
+    // Quem só tem a chave do sistema assina com ela o que quiser.
+    const comAChaveDoSistema = (c: Record<string, unknown>): Record<string, unknown> => {
+      const antes = config.segredoCartao
+      config.segredoCartao = config.segredoCartaoSistema
+      try {
+        return { ...c, argumentos_hash: assinarCartao(E, c) }
+      } finally {
+        config.segredoCartao = antes
+      }
+    }
+    for (const mais of [{}, { pedido_por_tipo: 'usuario', pedido_por_id: 'u1', usuario_dono_id: null }]) expect(assinaturaConfere(E, comAChaveDoSistema(cartao('x', mais))), JSON.stringify(mais)).toBe(false)
+    // O da régua confere, e só com a chave do sistema.
+    const bom = cartao('x', { ...sistema, argumentos: lembrete('financeiro.cobranca.enviar_lembrete') })
+    const assinado = { ...bom, argumentos_hash: assinarCartao(E, bom) }
+    expect(assinaturaConfere(E, assinado)).toBe(true)
+    // Trocar quem pediu depois de assinar não passa para a outra chave.
+    expect(assinaturaConfere(E, { ...assinado, pedido_por_tipo: 'usuario' })).toBe(false)
+    expect(assinaturaConfere(E, { ...assinado, pedido_por_id: 'u1' })).toBe(false)
+    // Fora da lista, nem se assina nem se confere, ainda que o hash esteja certo para a chave.
+    for (const operacao of ['tarefas.atualizar', 'financeiro.pagar.aprovar']) {
+      const fora = cartao('x', { ...sistema, argumentos: lembrete(operacao) })
+      expect(() => assinarCartao(E, fora), operacao).toThrow('não pede cartão')
+      expect(assinaturaConfere(E, { ...fora, argumentos_hash: comAChaveDoSistema({ ...fora, pedido_por_tipo: 'usuario' }).argumentos_hash }), operacao).toBe(false)
+    }
+    // E pela porta da API: o cartão de pessoa assinado com a chave do worker não roda.
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { expira_em: _, ...plantado } = comAChaveDoSistema(cartao('pela-chave-do-sistema', {}))
+    await plantar(plantado)
+    recusado(await decidir('pela-chave-do-sistema'), 'REGRA_DE_NEGOCIO', 'pela chave do sistema')
+    expect(await tituloDeAgora()).toBe(titulo)
+    await encerrar('pela-chave-do-sistema')
+    log.mockRestore()
+  })
+
   it('fora da demonstração, a API não sobe sem um segredo próprio e longo', () => {
-    const segredoCartao = 'a'.repeat(32)
+    const [segredoCartao, segredoCartaoSistema] = ['a'.repeat(32), 'b'.repeat(32)]
     const chaveDoCartao = generateKeyPairSync('ed25519').privateKey
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: config.segredoCartao, chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: 'curto', chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: config.segredoCartao, segredoCartaoSistema, chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: 'curto', segredoCartaoSistema, chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, segredoCartaoSistema: config.segredoCartaoSistema, chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO_SISTEMA')
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, segredoCartaoSistema: segredoCartao, chaveDoCartao })).toThrow('têm de ser diferentes')
     // Sem a chave que assina a decisão, o worker e o cofre recusariam todo cartão: melhor saber na partida.
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, chaveDoCartao: null })).toThrow('HEILD_CARTAO_CHAVE_PRIVADA')
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, chaveDoCartao })).not.toThrow()
-    expect(() => exigirSegredos({ demonstracao: true, foraDoLocal: false, segredoCartao: config.segredoCartao, chaveDoCartao: null })).not.toThrow()
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, segredoCartaoSistema, chaveDoCartao: null })).toThrow('HEILD_CARTAO_CHAVE_PRIVADA')
+    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, segredoCartaoSistema, chaveDoCartao })).not.toThrow()
+    expect(() => exigirSegredos({ demonstracao: true, foraDoLocal: false, segredoCartao: config.segredoCartao, segredoCartaoSistema: config.segredoCartaoSistema, chaveDoCartao: null })).not.toThrow()
     // A partida chama a conferência.
     config.demonstracao = false
     try {

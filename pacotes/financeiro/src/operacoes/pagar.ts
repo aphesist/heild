@@ -67,6 +67,16 @@ function creditoQueEraOBoleto(r: Reg) {
   const dele = banco().lerPor('recebimento', 'cliente_id', r.cliente_id).find((x) => x.id !== r.id && !x.arquivado_em && !x.parte_de && !x.id_externo && x.origem === 'conciliacao' && !x.entrou_por && x.lancamento_id && x.situacao !== 'estornado' && deReais(x.valor) === liquido && mesmoDinheiro({ bruto: deReais(r.valor), liquido, pago_em: diaNoProvedor(r) }, { valor: liquido, data: dia(x.pago_em) }))
   if (dele) recusar(`Sem esta conciliação, o boleto de ${emReais(deReais(r.valor))} fica sem o extrato, e há um crédito de ${emReais(liquido)} em ${dataCurta(dia(dele.pago_em))} que não diz de quem é e tem o líquido exato dele. Se é o repasse do boleto, desfaça antes a conciliação dele (${dele.lancamento_id}) e concilie de novo depois desta. Se é outro dinheiro, confirme com \`mesmo_dinheiro\` falso.`)
 }
+/** O mesmo crédito, já devolvido ao cliente antes de a conciliação errada ser desfeita: o dinheiro saiu, e só a gestão acerta. */
+function devolvidoQueEraOBoleto(r: Reg): [string, Reg][] {
+  if (!r.id_externo || !r.cliente_id || !['confirmado', 'nao_localizado'].includes(r.situacao)) return []
+  const liquido = deReais(r.valor) - deReais(r.tarifa)
+  const rs = banco().lerPor('recebimento', 'cliente_id', r.cliente_id).filter((x) => x.id !== r.id && !x.arquivado_em)
+  const voltou = (x: Reg) => somar(rs.filter((y) => y.situacao === 'estornado' && (y.id === x.id || y.parte_de === x.id)).map((y) => deReais(y.valor_estornado ?? y.valor)))
+  const dele = rs.find((x) => !x.parte_de && !x.id_externo && x.origem === 'conciliacao' && !x.entrou_por && x.lancamento_id && deReais(x.valor) === liquido && voltou(x) > 0 && mesmoDinheiro({ bruto: deReais(r.valor), liquido, pago_em: diaNoProvedor(r) }, { valor: liquido, data: dia(x.pago_em) }))
+  if (!dele) return []
+  return [avisoDaGestao({ id: `fin-devolvido-boleto-${dele.id}`, cliente_id: r.cliente_id, titulo: 'Pode ter voltado ao cliente dinheiro que não era crédito', corpo: `Sem esta conciliação, o boleto de ${emReais(deReais(r.valor))} fica sem o extrato, e o crédito de ${emReais(liquido)} de ${dataCurta(dia(dele.pago_em))} tem o líquido exato dele. ${emReais(voltou(dele))} desse crédito já voltaram ao cliente: se era o repasse do boleto, ele recebeu de volta o que não pagou a mais. Confira no extrato, e decida como cobrar.`, acao: { modulo: 'financeiro', recebimento_id: dele.id } })]
+}
 /** Dinheiro vivo nunca tem linha própria no extrato, e o cheque só quando compensa: o crédito do banco pode ser outro. */
 const emEspecie = (r: Reg) => /\b(DINHEIRO|ESPECIE|CHEQUE)\b/.test(normalizar(String(r.meio ?? '')))
 
@@ -333,7 +343,10 @@ export const pagarContas = {
         const fora = { arquivado_em: agora().toISOString(), motivo: `Conciliação desfeita: ${e.motivo}` }
         linhas.push(['recebimento', { ...r, ...fora }], ...partes.map((p) => ['recebimento', { ...p, ...fora }] as [string, Reg]), ...semEsteRecebimento(c, r, e.motivo, 'desfeito'))
       } else {
-        if (e.mesmo_dinheiro !== false) creditoQueEraOBoleto(r)
+        if (e.mesmo_dinheiro !== false) {
+          creditoQueEraOBoleto(r)
+          linhas.push(...devolvidoQueEraOBoleto(r))
+        }
         const solta: Reg = { ...r, lancamento_id: null, extras, ...(entrou_por_antes !== undefined && !r.id_externo ? { entrou_por: entrou_por_antes } : {}) }
         linhas.push(['recebimento', solta], ...(c ? devolvidoEnquantoErrada(c, solta) : []))
       }

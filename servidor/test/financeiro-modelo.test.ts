@@ -77,8 +77,8 @@ const ok = (r: Chamada) => {
   return r.corpo.dados
 }
 /** Faz e, se virar cartão, outra pessoa aprova. */
-async function comAprovacao(nome: string, e: Record<string, unknown>): Promise<Chamada> {
-  const r = await f(fabia, nome, e)
+async function comAprovacao(nome: string, e: Record<string, unknown>, quem = fabia): Promise<Chamada> {
+  const r = await f(quem, nome, e)
   return r.status === 202 ? f(fernanda, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' }) : r
 }
 const em = async <T>(quando: string, fazer: () => Promise<T>): Promise<T> => {
@@ -576,15 +576,22 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
 
 /**
  * Segundo modelo, só da marca em dinheiro do provedor. Entre a resposta sobre a marca e o desfazer dela acontece o que acontece
- * num escritório: o saldo vira acordo ou perda, o mês fecha e reabre, o crédito e a sobra pagam outra cobrança ou voltam ao cliente.
+ * num escritório: o saldo vira acordo ou perda, o mês fecha e reabre, o crédito e a sobra pagam outra cobrança ou voltam ao cliente,
+ * o cliente diz que pagou, alguém combina uma pausa, a régua anda, e a marca é corrigida por outra, com avisos em qualquer ordem.
  * Depois de cada passo:
  *   M1 cada recebimento se explica: o que paga, o que sobra e o que já se separou dele somam o valor dele;
  *   M2 a cobrança que ainda se refaz tem pago o que os recebimentos dela pagam, e as parcelas dela também;
- *   M3 o crédito é o que sobrou e o que não tem cobrança, e o caixa é a soma do que está de pé;
- *   M4 desfeita a marca, cada baixa volta ao valor que a pessoa escreveu; se não dá para voltar, a gestão é avisada, e o dinheiro fica idêntico;
+ *   M3 o crédito é o que sobrou e o que não tem cobrança, menos o retido, e o caixa de cada mês é o que entrou nele menos o que saiu nele;
+ *   M4 desfeita a marca, cada baixa volta ao valor que a pessoa escreveu; se não dá para voltar, a gestão é avisada, e a baixa fica idêntica, menos a ligação com o provedor, que sai;
  *   M5 a baixa que paga cobrança que não se refaz mais continua nela;
- *   M6 no fim, devolvido tudo, não sobra crédito nem cobrança paga.
+ *   M6 no fim, devolvido tudo, não sobra crédito nem cobrança paga;
+ *   M7 a resposta guardada é sempre sobre o aviso que está ligado à baixa;
+ *   M8 a régua não pede para cobrar quem pagou, quem informou que pagou, quem tem crédito ou dúvida, nem quem está em pausa, e segurar derruba o que ela já tinha pedido;
+ *   M9 de várias marcas, vale o valor da última.
+ * Os roteiros fixos correm como quando foram achados, sem o que veio depois.
  */
+const feitos = new Map<string, number>()
+const feito = (nome: string) => feitos.set(nome, (feitos.get(nome) ?? 0) + 1)
 async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   const s = sorteio(semente * 1000 + n + 700_000_000)
   const fixo = FIXOS_DA_MARCA.some(([x, y]) => x === semente && y === n)
@@ -593,27 +600,40 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   relogio = HOJE
   definirRelogio(() => new Date(relogio))
   await adm`insert into cliente select (jsonb_populate_record(c, ${adm.json({ id: cliente, codigo: `MOD-${marca}`, nome: `${marca} Modelo`, documento: cnpj((fixo ? 80_000 : 90_000) + n) })})).* from cliente c where escritorio_id = ${ESC} and id = 'c2'`
-  const cobrar = async (valor: number) => {
-    const { id } = ok(await comAprovacao('cobranca.criar', { cliente_id: cliente, competencia: '2026-11', vencimento: '2026-12-10', meio: 'boleto', linhas: [{ descricao: `Marca ${n} de ${valor}`, valor_centavos: valor }] })).executado
+  const cobrar = async (valor: number, vencimento = '2026-12-10') => {
+    const { id } = ok(await comAprovacao('cobranca.criar', { cliente_id: cliente, competencia: '2026-11', vencimento, meio: 'boleto', linhas: [{ descricao: `Marca ${n} de ${valor}`, valor_centavos: valor }] })).executado
     const [e] = await adm`select id, chave from emissao_cobranca where escritorio_id = ${ESC} and cobranca_id = ${id}`
     await emitir(base, { escritorio_id: ESC, emissao_id: e!.id })
     return { id: id as string, chave: e!.chave as string }
   }
   const V = 100_000 + n * 10
   const [c, segunda] = [await cobrar(V), await cobrar(s.um([30_000 + n, V + 5]))]
+  // A terceira é a do cliente que diz que pagou e da pausa combinada: vence antes, para a régua ter o que pedir.
+  const terceira = fixo ? null : await cobrar(47_000 + n, '2026-11-25')
+  if (!fixo) await adm`insert into conversa select (jsonb_populate_record(v, ${adm.json({ id: `cv-${cliente}`, cliente_id: cliente })})).* from conversa v where escritorio_id = ${ESC} and id = (select min(id) from conversa where escritorio_id = ${ESC} and cliente_id not like 'cli-modelo-%' and arquivado_em is null)`
   const zero = await caixa()
   const escrito = new Map<string, number>()
   let fechado = false
   let marcada = false
   let boleto = false
+  /** O que o modelo sabe das pausas, sem ler o sistema: até quando, por cobrança; e a dúvida da marca, que é do cliente inteiro. */
+  const combinada = new Map<string, string>()
+  const informada = new Map<string, string>()
+  let duvida = false
+  /** Por onde a pessoa disse que entrou, e o mês em que cada dinheiro entrou e saiu. */
+  const origem = new Map<string, string | null>()
+  const [entrouEm, saiuEm] = [new Map<string, keyof Meses>(), new Map<string, keyof Meses>()]
+  let minuto = 0
+  const hora = () => `2026-11-23 ${String(9 + Math.floor(++minuto / 60)).padStart(2, '0')}:${String(minuto % 60).padStart(2, '0')}:00`
+  const maisDias = (d: string, k: number) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 86_400_000).toISOString().slice(0, 10)
 
   const recebimentos = () => adm`select * from recebimento where escritorio_id = ${ESC} and cliente_id = ${cliente} and arquivado_em is null order by criado_em, id`
   const cobrancas = () => adm`select id, valor, valor_pago, situacao, sucessora_id from cobranca where escritorio_id = ${ESC} and cliente_id = ${cliente} and arquivado_em is null order by id`
   const refaz = (x: Record<string, any>) => !x.sucessora_id && ['emitida', 'paga_parcial', 'paga', 'em_acordo'].includes(x.situacao)
-  const dinheiro = (r: Record<string, any>) => ({ id: r.id, valor: centavos(r.valor), tarifa: centavos(r.tarifa), excedente: centavos(r.excedente), devolvido: r.valor_estornado, situacao: r.situacao, cobranca: r.cobranca_id, parcela: r.parcela_id, parte_de: r.parte_de, alocacao: r.extras?.alocacao, encargos: r.extras?.encargos_centavos })
+  const dinheiro = (r: Record<string, any>) => ({ id: r.id, valor: centavos(r.valor), tarifa: centavos(r.tarifa), excedente: centavos(r.excedente), devolvido: r.valor_estornado, situacao: r.situacao, cobranca: r.cobranca_id, parcela: r.parcela_id, parte_de: r.parte_de, alocacao: r.extras?.alocacao, encargos: r.extras?.encargos_centavos, retido: r.credito_retido, respondido: r.extras?.respondido, entrou_por: r.entrou_por, id_externo: r.id_externo, lancamento: r.lancamento_id, em_dinheiro: r.extras?.em_dinheiro })
   const semVolta = async () => (await adm`select id from notificacao where escritorio_id = ${ESC} and cliente_id = ${cliente} and corpo like '%não deu para voltar ao de antes%'`).length
-  const avisar = async (event: string, o: { em_dinheiro?: boolean; valor?: number } = {}) => {
-    const r = await app.inject({ method: 'POST', url: caminho, payload: asaas.evento(event, c.chave, { pago_em: '2026-11-18', id: `evt_m_${c.chave}_${++nAviso}`, em_dinheiro: o.em_dinheiro, ...(o.valor ? { valor: o.valor / 100 } : {}) }), headers: { 'content-type': 'application/json', 'asaas-access-token': SEGREDO } })
+  const avisar = async (event: string, o: { em_dinheiro?: boolean; valor?: number; quando?: string | null; de?: { chave: string } } = {}) => {
+    const r = await app.inject({ method: 'POST', url: caminho, payload: asaas.evento(event, (o.de ?? c).chave, { pago_em: '2026-11-18', id: `evt_m_${c.chave}_${++nAviso}`, em_dinheiro: o.em_dinheiro, quando: o.quando === undefined ? hora() : o.quando, ...(o.valor ? { valor: o.valor / 100 } : {}) }), headers: { 'content-type': 'application/json', 'asaas-access-token': SEGREDO } })
     expect(r.statusCode).toBe(200)
     for (const e of await adm`select id from evento_provedor where escritorio_id = ${ESC} and situacao = 'recebido' order by criado_em`) await processarAviso(base, { escritorio_id: ESC, evento_id: e.id })
   }
@@ -623,8 +643,31 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     return r.status === 200
   }
 
+  /** Hoje ou em `d`, o que o modelo sabe que segura a régua desta cobrança. */
+  const segura = (id: string, d: string) => duvida || (combinada.get(id) ?? '') >= d || (informada.get(id) ?? '') >= d
+  const passos = () => adm`select id, cobranca_id, situacao, cartao_id from passo_regua where escritorio_id = ${ESC} and cliente_id = ${cliente} order by criado_em, id`
+  /** O dia em que a régua fez cada pedido: ela anda adiante do relógio, e a pausa que já tinha acabado naquele dia não o impede. */
+  const pedidoEm = new Map<string, string>()
+  const nenhumPedido = async () => {
+    const estado = new Map((await cobrancas()).map((x) => [x.id as string, x.situacao as string]))
+    for (const x of await passos()) if (x.situacao === 'cartao') expect(segura(x.cobranca_id, pedidoEm.get(x.id) ?? relogio.slice(0, 10)) || !['emitida', 'paga_parcial'].includes(estado.get(x.cobranca_id)!), `M8: há lembrete esperando aprovação para ${x.cobranca_id}, que não se cobra`).toBe(false)
+  }
+
   async function conferir() {
-    const rs = (await recebimentos()) as Record<string, any>[]
+    const rs = ((await recebimentos()) as Record<string, any>[]).filter((r) => r.situacao !== 'informado')
+    for (const r of rs) {
+      // O mês em que entrou é o que estava aberto quando se soube dele; o em que saiu, o de quando se devolveu.
+      if (!entrouEm.has(r.id)) entrouEm.set(r.id, fechado ? '2026-12' : '2026-11')
+      if (r.situacao !== 'estornado') saiuEm.delete(r.id)
+      else if (!saiuEm.has(r.id)) saiuEm.set(r.id, mesDeAgora())
+      const dada = r.extras?.respondido as { aviso?: string } | undefined
+      if (!dada?.aviso || !r.id_externo) continue
+      const [a] = await adm`select id_externo, extras from recebimento where escritorio_id = ${ESC} and id = ${dada.aviso}`
+      expect([a?.id_externo, !!a?.extras?.em_dinheiro], `M7: a resposta guardada em ${r.id} é sobre outro aviso`).toEqual([r.id_externo, !!r.extras?.em_dinheiro])
+    }
+    for (const x of await cobrancas()) if (x.situacao === 'paga') informada.delete(x.id)
+    if (duvida && (await cobrancas()).find((x) => x.id === segunda.id)!.situacao === 'paga') duvida = false
+    await nenhumPedido()
     const vivos = rs.filter((r) => !r.talvez_igual_a)
     const partes = (id: string) => rs.filter((x) => x.parte_de === id).reduce((t, x) => t + centavos(x.valor), 0)
     const paga = (r: Record<string, any>) => ((r.extras?.alocacao as { centavos: number }[] | undefined) ?? []).reduce((t, a) => t + a.centavos, 0)
@@ -632,7 +675,9 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     for (const r of depe) {
       const explicado = paga(r) + Number(r.extras?.encargos_centavos ?? 0) + centavos(r.excedente) + partes(r.id)
       // O provedor avisou menos do que a baixa, e a sobra dela já tinha sido usada: a diferença é de uma pessoa decidir, e ela foi avisada.
-      const avisada = explicado > centavos(r.valor) && partes(r.id) > 0 && (await adm`select 1 from notificacao where escritorio_id = ${ESC} and cliente_id = ${cliente} and (id like ${`fin-credito-a-mais-${r.cobranca_id}%`} or id like ${`fin-credito-a-mais-${r.id}%`})`).length > 0
+      // Ou a cobrança já tinha saído do contas a receber, e não se refaz com o valor menor.
+      const faltou = explicado > centavos(r.valor) && (await adm`select 1 from notificacao where escritorio_id = ${ESC} and cliente_id = ${cliente} and id like ${`fin-faltou-${r.id}-${centavos(r.valor)}%`}`).length > 0
+      const avisada = faltou || explicado > centavos(r.valor) && partes(r.id) > 0 && (await adm`select 1 from notificacao where escritorio_id = ${ESC} and cliente_id = ${cliente} and (id like ${`fin-credito-a-mais-${r.cobranca_id}%`} or id like ${`fin-credito-a-mais-${r.id}%`})`).length > 0
       if (!avisada) expect(explicado, `M1: ${r.id} de ${r.valor} não se explica`).toBe(centavos(r.valor))
     }
     for (const x of await cobrancas()) {
@@ -643,18 +688,25 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       expect(centavos(x.valor_pago)).toBeLessThanOrEqual(centavos(x.valor))
     }
     const credito = (ok(await f(fabia, 'credito_cliente.listar', { cliente_id: cliente })).itens[0]?.credito_centavos ?? 0) as number
-    expect(credito, 'M3: crédito').toBe(depe.reduce((t, r) => t + centavos(r.excedente), 0) + vivos.filter((r) => r.situacao === 'nao_localizado').reduce((t, r) => t + centavos(r.valor), 0))
+    const livre = (r: Record<string, any>) => (r.situacao === 'confirmado' ? centavos(r.excedente) : r.situacao === 'nao_localizado' ? centavos(r.valor) : 0)
+    const retido = vivos.reduce((t, r) => t + Math.min(livre(r), centavos(r.credito_retido)), 0)
+    expect(credito, 'M3: crédito').toBe(vivos.reduce((t, r) => t + livre(r), 0) - retido)
     const agoraNoCaixa = await caixa()
-    // O que se devolveu em parte ainda está de pé no resto; a parte devolvida saiu do inteiro.
-    const saiu = vivos.filter((r) => r.situacao === 'estornado').reduce((t, r) => t + (r.parte_de ? centavos(r.valor) : -(centavos(r.valor) - centavos(r.valor_estornado ?? r.valor))), 0)
-    const entrou = vivos.filter((r) => !r.parte_de && r.situacao !== 'estornado').reduce((t, r) => t + centavos(r.valor), 0)
-    const deCaida = vivos.filter((r) => r.parte_de && r.situacao === 'estornado' && rs.find((x) => x.id === r.parte_de)?.situacao === 'estornado').length > 0
-    if (!deCaida) expect(agoraNoCaixa['2026-11'] + agoraNoCaixa['2026-12'] - zero['2026-11'] - zero['2026-12'], 'M3: caixa').toBe(entrou - saiu)
-    return { credito }
+    const certo: Meses = { '2026-11': 0, '2026-12': 0 }
+    for (const r of vivos) {
+      // A parte separada não é dinheiro novo; devolvida, saiu do inteiro.
+      if (!r.parte_de) certo[entrouEm.get(r.id)!] += centavos(r.valor)
+      if (r.situacao === 'estornado') certo[saiuEm.get(r.id)!] -= centavos(r.valor_estornado ?? r.valor)
+    }
+    expect({ '2026-11': agoraNoCaixa['2026-11'] - zero['2026-11'], '2026-12': agoraNoCaixa['2026-12'] - zero['2026-12'] }, 'M3: o caixa de cada mês').toEqual(certo)
+    return { credito, retido }
   }
 
+  // O que é raro no sorteio vem por rodízio, para nenhuma execução ficar sem: as seis ordens da correção, o acordo e a perda.
+  const rodizio = fixo ? null : n % 5 < 2 ? { ordem: 2 * Math.floor(n / 5) + (n % 5) } : n % 10 === 3 ? 'o saldo vira acordo' : n % 10 === 8 ? 'o saldo é dado por perdido' : null
+  const emParte = typeof rodizio === 'string'
   const baixar = async () => {
-    const valor = s.um([V, Math.round(V * 0.9), Math.round(V / 2), V + 20_000])
+    const valor = emParte ? Math.round(V / 2) : s.um([V, Math.round(V * 0.9), Math.round(V / 2), V + 20_000])
     const entrou_por = s.um(['fora', 'provedor', null] as const)
     const antes = new Set((await recebimentos()).map((r) => r.id))
     trilha.push(`baixa de ${valor}, ${entrou_por ?? 'sem origem'}`)
@@ -662,6 +714,8 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     const id = (await recebimentos()).find((r) => !antes.has(r.id))!.id as string
     if (!entrou_por) await adm`update recebimento set entrou_por = null where escritorio_id = ${ESC} and id = ${id}`
     escrito.set(id, valor)
+    origem.set(id, entrou_por)
+    feito('baixa')
   }
   const responder = async () => {
     for (let i = 0; i < 4; i++) {
@@ -670,34 +724,159 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       const resposta = s.um(['mesmo', 'mesmo', 'outro'] as const)
       trilha.push(`  responde ${resposta}`)
       if (!(await tentar(await f(fabia, 'recebimento.resolver_duvida', { recebimento_id: r.id, resposta })))) return
+      feito(`responder ${resposta}`)
     }
   }
   const usarSobra = async (como: 'outra' | 'cliente') => {
-    let r = (await recebimentos()).find((x) => !x.talvez_igual_a && (x.situacao === 'nao_localizado' || (x.situacao === 'confirmado' && Number(x.excedente) > 0)))
+    let r = (await recebimentos()).find((x) => !x.talvez_igual_a && !Number(x.credito_retido) && (x.situacao === 'nao_localizado' || (x.situacao === 'confirmado' && Number(x.excedente) > 0)))
     if (!r) return void trilha.push('  não há crédito')
     if (r.situacao === 'confirmado') {
       const q = await f(fabia, 'recebimento.separar_excedente', { recebimento_id: r.id })
       if (!(await tentar(q))) return
       r = (await recebimentos()).find((x) => x.id === q.corpo.dados.id)!
     }
-    await tentar(como === 'outra' ? await f(fabia, 'recebimento.vincular', { recebimento_id: r.id, cobranca_id: segunda.id }) : await comAprovacao('recebimento.estornar', { recebimento_id: r.id, motivo: 'Crédito devolvido' }))
+    if (await tentar(como === 'outra' ? await f(fabia, 'recebimento.vincular', { recebimento_id: r.id, cobranca_id: segunda.id }) : await comAprovacao('recebimento.estornar', { recebimento_id: r.id, motivo: 'Crédito devolvido' }))) feito(`crédito: ${como}`)
   }
   const fechar = async () => {
     relogio = DEZEMBRO
-    if (await tentar(await comAprovacao('fechamento.fechar', { competencia: '2026-11', aceitar_pendencias: 'Modelo' }))) fechado = true
+    if (await tentar(await comAprovacao('fechamento.fechar', { competencia: '2026-11', aceitar_pendencias: 'Modelo' }, fixo ? fabia : fernanda))) {
+      fechado = true
+      feito('fechar o mês')
+    }
   }
   const reabrir = async () => {
     ok(await f(fernanda, 'fechamento.reabrir', { competencia: '2026-11', motivo: 'Modelo' }))
     fechado = false
+    feito('reabrir o mês')
+  }
+  /** Segurar derruba o que a régua já tinha pedido: nem o cartão visto antes serve. */
+  const segurando = async (fazer: () => Promise<boolean>) => {
+    const hoje = relogio.slice(0, 10)
+    const abertos = (await passos()).filter((x) => x.situacao === 'cartao' && !segura(x.cobranca_id, hoje))
+    if (!(await fazer())) return
+    for (const x of abertos) {
+      if (!segura(x.cobranca_id, hoje)) continue
+      expect((await f(fabia, 'aprovacao.decidir', { cartao_id: x.cartao_id, decisao: 'aprovado' })).status, `M8: o lembrete pedido antes ainda saiu para ${x.cobranca_id}`).not.toBe(200)
+      feito('lembrete derrubado')
+    }
+  }
+  const alvo = () => s.um([c, segunda, terceira!, terceira!])
+  const informar = () => {
+    const x = alvo()
+    return segurando(async () => {
+      if (!(await tentar(await f(fabia, 'recebimento.informar', { cobranca_id: x.id, pago_em: '2026-11-18', meio: 'TED', pagador: 'Cliente' })))) return false
+      // São dias úteis de espera: dois corridos cabem sempre.
+      informada.set(x.id, maisDias(relogio.slice(0, 10), 2))
+      feito('informar pagamento')
+      return true
+    })
+  }
+  const pausar = () => {
+    const [x, ate] = [alvo(), s.um(['2026-12-05', '2027-01-10'])]
+    return segurando(async () => {
+      if (!(await tentar(await f(fabia, 'cobranca.pausar_regua', { cobranca_id: x.id, ate, motivo: 'Combinado' })))) return false
+      combinada.set(x.id, ate)
+      feito('pausar')
+      return true
+    })
+  }
+  /** Na segunda, marcaram e desmarcaram, sem dizer a hora. */
+  const duvidar = async () => {
+    const x = (await cobrancas()).find((y) => y.id === segunda.id)!
+    if (duvida || !['emitida', 'paga_parcial'].includes(x.situacao) || (await adm`select 1 from recebimento where escritorio_id = ${ESC} and cliente_id = ${cliente} and talvez_igual_a is not null and arquivado_em is null`).length) return
+    await segurando(async () => {
+      for (const y of s.um([['PAYMENT_RECEIVED', 'PAYMENT_RECEIVED_IN_CASH_UNDONE'], ['PAYMENT_RECEIVED_IN_CASH_UNDONE', 'PAYMENT_RECEIVED']])) await avisar(y, { em_dinheiro: y === 'PAYMENT_RECEIVED', quando: null, de: segunda })
+      duvida = true
+      // Se a marca chegou primeiro e uma baixa parecida já existia, a pergunta sai com ela.
+      feito('marca sem hora')
+      return true
+    })
+  }
+  const pagarBoleto = async (de: { id: string; chave: string }) => {
+    if ((await adm`select 1 from recebimento where escritorio_id = ${ESC} and cliente_id = ${cliente} and id_externo like 'asaas:%' and emissao_id = (select id from emissao_cobranca where escritorio_id = ${ESC} and chave = ${de.chave})`).length) return
+    await avisar('PAYMENT_RECEIVED', { de })
+    if (de === segunda) duvida = false
+    feito('boleto de outra cobrança')
+    await responder()
+  }
+  /** A régua anda num dia adiante. O que ela pede, e o que não pede. */
+  const andar = async () => {
+    const hoje = relogio.slice(0, 10)
+    const d = s.um([maisDias(hoje, 2), '2026-12-15'])
+    const antes = new Set((await passos()).map((x) => x.id))
+    const { credito } = await conferir()
+    const quadro = new Map((await cobrancas()).map((x) => [x.id as string, x]))
+    const comPergunta = new Set((await recebimentos()).filter((r) => r.talvez_igual_a).map((r) => r.sugestao_cobranca_id))
+    await em(`${d}T15:00:00Z`, () => andarRegua(base, { escritorio_id: ESC }))
+    const novos = (await passos()).filter((x) => !antes.has(x.id))
+    for (const x of novos) {
+      const q = quadro.get(x.cobranca_id)!
+      expect({ pausa: segura(x.cobranca_id, d), aberta: ['emitida', 'paga_parcial'].includes(q.situacao), credito, pergunta: comPergunta.has(x.cobranca_id) }, `M8: a régua cobrou ${x.cobranca_id} em ${d}`).toEqual({ pausa: false, aberta: true, credito: 0, pergunta: false })
+    }
+    for (const x of novos) pedidoEm.set(x.id, d)
+    trilha.push(`  a régua andou em ${d}: ${novos.length} passo(s)`)
+    if (novos.length) feito('a régua pediu')
+    if ([...quadro.values()].some((q) => ['emitida', 'paga_parcial'].includes(q.situacao) && segura(q.id, d))) feito('a régua segurou')
+    const cartao = novos.find((x) => x.situacao === 'cartao')
+    // O aviso formal é do Administrador; o lembrete, do Financeiro.
+    if (cartao && s.chance(0.3) && (await em(`${d}T16:00:00Z`, () => f(fernanda, 'aprovacao.decidir', { cartao_id: cartao.cartao_id, decisao: 'aprovado' }))).status === 200) feito('lembrete enviado')
   }
   const marcar = async () => {
-    await avisar('PAYMENT_RECEIVED', { em_dinheiro: true, valor: s.um([V, V, Math.round(V * 0.6), V + 20_000]) })
+    await avisar('PAYMENT_RECEIVED', { em_dinheiro: true, valor: emParte ? Math.round(V * 0.6) : s.um([V, V, Math.round(V * 0.6), V + 20_000]) })
     marcada = true
     await responder()
+  }
+  /** A marca errada, o desfazer dela e a marca certa, chegando em qualquer ordem, com respostas no meio. */
+  const corrigir = async (qual?: number) => {
+    const valores = [V, Math.round(V * 0.6), V + 20_000, Math.round(V * 0.3)]
+    const certa = s.um(valores)
+    const errada = s.um(valores.filter((x) => x !== certa))
+    const avisos = [{ nome: 'errada', valor: errada, quando: hora() }, { nome: 'desfeito', valor: errada, quando: hora() }, { nome: 'certa', valor: certa, quando: hora() }]
+    const ordens = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+    const ordem = (qual === undefined ? s.um(ordens) : ordens[qual % 6]!).map((i) => avisos[i]!)
+    trilha.push(`marca de ${errada} corrigida para ${certa}: chegam ${ordem.map((x) => x.nome).join(', ')}`)
+    for (const x of ordem) {
+      const [antes, cobradas, doCaixa, avisados] = [((await recebimentos()) as Record<string, any>[]).map(dinheiro), await cobrancas(), await caixa(), await semVolta()]
+      await avisar(x.nome === 'desfeito' ? 'PAYMENT_RECEIVED_IN_CASH_UNDONE' : 'PAYMENT_RECEIVED', { em_dinheiro: x.nome !== 'desfeito', valor: x.valor, quando: x.quando })
+      if ((await semVolta()) > avisados) await naoVoltou(antes, cobradas, doCaixa)
+      await conferir()
+      await responder()
+      await conferir()
+    }
+    const dela = (await recebimentos()).filter((r) => r.id_externo && r.extras?.em_dinheiro && r.emissao_id && r.emissao_id === emissaoDaPrimeira)
+    // A baixa que já tinha sido devolvida, dita a mesma, não encolhe: o que voltou ao cliente voltou.
+    expect(dela.map((r) => (r.situacao === 'estornado' && centavos(r.valor) > certa ? certa : centavos(r.valor))), 'M9: não vale o valor da última marca').toEqual([certa])
+    marcada = true
+    feito(`corrigir: ${ordem.map((x) => x.nome).join(', ')}`)
+  }
+  const [{ id: emissaoDaPrimeira }] = (await adm`select id from emissao_cobranca where escritorio_id = ${ESC} and cobranca_id = ${c.id}`) as unknown as [{ id: string }]
+  /** Não deu para voltar: a conta não se mexe, e a baixa fica idêntica. Exceções: sai a ligação com o provedor, a origem volta à que a pessoa disse, e o crédito que só a marca criou fica retido. */
+  const naoVoltou = async (antes: ReturnType<typeof dinheiro>[], cobradas: unknown, doCaixa: Meses) => {
+    trilha.push('  não deu para voltar')
+    feito('não deu para voltar')
+    expect([await cobrancas(), await caixa()], 'M4: não deu para voltar, e a conta mudou').toEqual([cobradas, doCaixa])
+    const depois = new Map(((await recebimentos()) as Record<string, any>[]).map((r) => [r.id, dinheiro(r)]))
+    for (const r of antes.filter((x) => escrito.has(x.id) || escrito.has(x.parte_de))) {
+      const agora_ = depois.get(r.id)!
+      const daMarca_ = r.id_externo && r.em_dinheiro
+      expect(agora_, 'M4: não deu para voltar, e a baixa mudou').toEqual({ ...r, retido: agora_.retido, entrou_por: agora_.entrou_por, ...(daMarca_ ? { id_externo: null, em_dinheiro: agora_.em_dinheiro } : {}) })
+      // Também a baixa de que se disse "outro" sobre a marca volta à origem de antes.
+      if (escrito.has(r.id)) expect(daMarca_ ? [origem.get(r.id)] : [origem.get(r.id), r.entrou_por], 'M4: não deu para voltar, e a origem ficou a da marca').toContain(agora_.entrou_por)
+    }
+    // O que não voltou uma vez fica com o valor de agora.
+    for (const id of escrito.keys()) if (depois.has(id)) escrito.set(id, depois.get(id)!.valor)
+    if ([...depois.values()].some((r) => Number(r.retido) > 0)) feito('crédito retido')
+  }
+  const decidirRetido = async () => {
+    const r = (await recebimentos()).find((x) => Number(x.credito_retido) > 0 && x.situacao !== 'estornado')
+    if (!r) return
+    const entrou = s.chance(0.5)
+    if (await tentar(await f(fernanda, 'recebimento.decidir_retido', { recebimento_id: r.id, entrou, motivo: 'Modelo' }))) feito(`retido: ${entrou ? 'entrou' : 'não entrou'}`)
   }
   /** A marca sai: pelo desfazer, ou porque o boleto foi pago (ou pago e devolvido). */
   const tirar = async (como: 'desfeito' | 'boleto' | 'devolvido') => {
     const antes = ((await recebimentos()) as Record<string, any>[]).map(dinheiro)
+    const ligadas = new Set(antes.filter((r) => r.id_externo).map((r) => r.id))
     const cobradas = await cobrancas()
     const [avisos, doCaixa] = [await semVolta(), await caixa()]
     const trancadas = new Set(cobradas.filter((x) => !refaz(x)).map((x) => x.id as string))
@@ -705,13 +884,20 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     if (como !== 'desfeito') boleto = true
     const depois = new Map(((await recebimentos()) as Record<string, any>[]).map((r) => [r.id, dinheiro(r)]))
     const naoDeu = (await semVolta()) > avisos
-    if (naoDeu) trilha.push('  não deu para voltar')
     for (const r of antes) if (escrito.has(r.id) && r.cobranca && trancadas.has(r.cobranca)) expect(depois.get(r.id)?.cobranca, 'M5: a baixa saiu da cobrança que não se refaz').toBe(r.cobranca)
     if (naoDeu && como === 'desfeito') {
       // O boleto pago ou devolvido pode ser, em seguida, a própria baixa: aí ela muda por ele.
-      expect([await cobrancas(), await caixa()], 'M4: não deu para voltar, e a conta mudou').toEqual([cobradas, doCaixa])
-      for (const r of antes.filter((x) => escrito.has(x.id) || escrito.has(x.parte_de))) expect(depois.get(r.id), 'M4: não deu para voltar, e a baixa mudou').toEqual(r)
-    } else if (marcada) for (const [id, valor] of escrito) if (como === 'desfeito' && depois.has(id)) expect(depois.get(id)!.valor, 'M4: a baixa não voltou ao valor dela, e ninguém foi avisado').toBe(valor)
+      await naoVoltou(antes, cobradas, doCaixa)
+    } else if (naoDeu) {
+      trilha.push('  não deu para voltar')
+      feito('não deu para voltar')
+    } else if (marcada && como === 'desfeito') {
+      for (const [id, valor] of escrito) {
+        const r = depois.get(id)
+        if (r) expect([r.valor, r.entrou_por, r.id_externo, ligadas.has(id) && r.respondido?.aviso ? 'com resposta' : 'sem resposta'], 'M4: a baixa não voltou ao que a pessoa escreveu, e ninguém foi avisado').toEqual([valor, origem.get(id) ?? null, null, 'sem resposta'])
+      }
+    }
+    feito(`tirar a marca: ${como}`)
     // O que não voltou uma vez fica com o valor de agora.
     if (naoDeu) for (const id of escrito.keys()) if (depois.has(id)) escrito.set(id, depois.get(id)!.valor)
     marcada = false
@@ -728,19 +914,37 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   await conferir()
   const voltas = s.um([1, 1, 2])
   for (let v = 0; v < voltas && !boleto; v++) {
-    trilha.push('marcada em dinheiro')
-    await marcar()
+    const de_vez = v === 0 && typeof rodizio === 'object' ? rodizio?.ordem : undefined
+    if (de_vez !== undefined || (v > 0 && !fixo && s.chance(0.4))) await corrigir(de_vez)
+    else {
+      trilha.push('marcada em dinheiro')
+      await marcar()
+    }
     await conferir()
     const entre: Record<string, () => Promise<unknown>> = {
-      'o saldo vira acordo': async () => tentar(await comAprovacao('cobranca.propor_acordo', { cobranca_id: c.id, parcelas: 2, primeiro_vencimento: '2027-01-11' })),
-      'o saldo é dado por perdido': async () => tentar(await comAprovacao('cobranca.baixar_perda', { cobranca_id: c.id, motivo: 'Modelo' })),
+      'o saldo vira acordo': async () => tentar(await comAprovacao('cobranca.propor_acordo', { cobranca_id: c.id, parcelas: 2, primeiro_vencimento: '2027-01-11' })).then((x) => x && feito('acordo')),
+      'o saldo é dado por perdido': async () => tentar(await comAprovacao('cobranca.baixar_perda', { cobranca_id: c.id, motivo: 'Modelo' })).then((x) => x && feito('perda')),
       'o mês fecha': async () => (fechado ? undefined : fechar()),
       'o mês reabre': async () => (fechado ? reabrir() : undefined),
       'o crédito paga a segunda': () => usarSobra('outra'),
       'o crédito volta ao cliente': () => usarSobra('cliente'),
+      ...(fixo
+        ? {}
+        : {
+            'o cliente informa um pagamento': informar,
+            'alguém combina uma pausa': pausar,
+            'a segunda é marcada e desmarcada, sem hora': duvidar,
+            'o boleto da segunda é pago': () => pagarBoleto(segunda),
+            'o boleto da terceira é pago': () => pagarBoleto(terceira!),
+            'a régua anda': andar,
+            'a régua anda de novo': andar,
+            'a gestão decide o retido': decidirRetido,
+          }),
     }
-    for (let i = s.um([0, 1, 2, 3]); i > 0; i--) {
-      const nome = s.um(Object.keys(entre))
+    let primeiro = true
+    for (let i = Math.max(emParte ? 1 : 0, s.um(fixo ? [0, 1, 2, 3] : [0, 2, 3, 4, 6])); i > 0; i--) {
+      const nome = v === 0 && emParte && primeiro ? rodizio : s.um(Object.keys(entre))
+      primeiro = false
       trilha.push(`entre: ${nome}`)
       await entre[nome]!()
       await conferir()
@@ -749,6 +953,12 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     trilha.push(`tira a marca: ${como}`)
     await tirar(como)
     await conferir()
+    if (!fixo) {
+      if (s.chance(0.5)) await decidirRetido()
+      await conferir()
+      await andar()
+      await conferir()
+    }
   }
   if (fechado) {
     trilha.push('o mês reabre')
@@ -762,6 +972,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     await conferir()
   }
   trilha.push('fim: tudo volta ao cliente')
+  for (let i = 0; i < 4 && (await recebimentos()).some((x) => Number(x.credito_retido) > 0 && x.situacao !== 'estornado'); i++) await decidirRetido()
   for (let i = 0; i < 6; i++) {
     const r = (await recebimentos()).find((x) => x.talvez_igual_a)
     if (!r) break
@@ -781,8 +992,8 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       trilha.push('  já tinha voltado tudo')
     } else ok(q)
   }
-  const { credito } = await conferir()
-  expect(credito, 'M6: devolvido tudo, e sobrou crédito').toBe(0)
+  const { credito, retido } = await conferir()
+  expect([credito, retido], 'M6: devolvido tudo, e sobrou crédito').toEqual([0, 0])
   for (const x of await cobrancas()) if (refaz(x) && !semNada.size) expect(centavos(x.valor_pago), `M6: devolvido tudo, e ${x.id} ainda tem pagamento`).toBe(0)
   await adm`update cobranca set regua_pausada_ate = '2027-12-31' where escritorio_id = ${ESC} and cliente_id = ${cliente}`
   relogio = HOJE
@@ -836,6 +1047,14 @@ describe('teste por modelo: o dinheiro que entra', () => {
   }, 300_000)
   it('o sorteio da marca passa pelo caso em que não dá para voltar', () => {
     if (ROTEIROS >= 100) expect(semVolta).toBeGreaterThan(0)
+  })
+  // Um passo que o sistema recusa sempre não confere nada: cada um tem de dar certo um mínimo de vezes.
+  it('cada passo do roteiro da marca deu certo vezes bastantes, o mês fechou, e a régua pediu e segurou', () => {
+    const passos = ['baixa', 'responder mesmo', 'responder outro', 'crédito: outra', 'crédito: cliente', 'fechar o mês', 'reabrir o mês', 'acordo', 'perda', 'informar pagamento', 'pausar', 'marca sem hora', 'boleto de outra cobrança', 'a régua pediu', 'a régua segurou', 'lembrete enviado', 'não deu para voltar', 'tirar a marca: desfeito', 'tirar a marca: boleto', 'tirar a marca: devolvido', ...['errada, desfeito, certa', 'errada, certa, desfeito', 'desfeito, errada, certa', 'desfeito, certa, errada', 'certa, errada, desfeito', 'certa, desfeito, errada'].map((x) => `corrigir: ${x}`)]
+    if (process.env.HEILD_MODELO_CONTAGEM) console.log(JSON.stringify(Object.fromEntries([...feitos].sort())))
+    if (ROTEIROS < 100) return
+    const minimo = Math.max(1, Math.floor(ROTEIROS / 100))
+    expect(passos.filter((x) => (feitos.get(x) ?? 0) < minimo), `menos de ${minimo}: ${JSON.stringify(Object.fromEntries(feitos))}`).toEqual([])
   })
   it('o sorteio exercita os dois lados: gente que acerta e gente que erra', () => {
     if (ROTEIROS < 100) return

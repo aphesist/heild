@@ -185,6 +185,7 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   evento_provedor: 'financeiro: avisos recebidos do provedor',
   lote_item: 'financeiro: itens do lote de faturamento',
   passo_regua: 'financeiro: passos já dados pela régua',
+  pausa_regua: 'financeiro: pausas da régua, com dono e motivo',
   numerador: 'financeiro: próximo número de fatura',
   orcamento: 'financeiro: lido por orcamento.comparar',
   orcamento_linha: 'financeiro: lido por orcamento.comparar',

@@ -263,7 +263,7 @@ export function estornarComOutros(o: { parcelas: ParcelaBaixa[]; alocacao: { par
 export const outrosPagamentos = (rs: readonly any[], cobranca_id: string, exceto: string): OutroPagamento[] =>
   rs
     .filter((r) => r.id !== exceto && r.parte_de !== exceto && !r.arquivado_em && !r.talvez_igual_a && (r.situacao === 'confirmado' ? r.cobranca_id === cobranca_id : r.situacao === 'nao_localizado' && !!r.cliente_id && r.sugestao_cobranca_id === cobranca_id))
-    .map((r) => ({ id: r.id as string, livre: deReais(r.situacao === 'confirmado' ? r.excedente : r.valor), pago_em: dia(r.pago_em) }))
+    .map((r) => ({ id: r.id as string, livre: deReais(r.situacao === 'confirmado' ? r.excedente : r.valor) - retidoDe(r), pago_em: dia(r.pago_em) }))
     .filter((r) => r.livre > 0)
 /** Situações em que a baixa de uma cobrança ainda se refaz: fora delas (perda, cancelada, com outra no lugar) o que foi pago fica como está. */
 export const refazBaixa = (c: { situacao: string; sucessora_id?: string | null }) => !c.sucessora_id && ['emitida', 'paga_parcial', 'paga', 'em_acordo'].includes(c.situacao)
@@ -287,10 +287,12 @@ export interface Resposta {
   baixa?: string
   sugestao?: string
 }
-const DA_BAIXA = ['valor', 'tarifa', 'excedente', 'entrou_por', 'situacao', 'valor_estornado', 'lancamento_id', 'parcela_id', 'cobranca_id', 'sugestao_cobranca_id'] as const
+const DA_BAIXA = ['valor', 'tarifa', 'excedente', 'entrou_por', 'situacao', 'valor_estornado', 'credito_retido', 'lancamento_id', 'parcela_id', 'cobranca_id', 'sugestao_cobranca_id'] as const
 /** A baixa antes de se juntar ao aviso. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const guardarBaixa = (m: any, aviso: string): { respondido: Resposta } => ({ respondido: { resposta: 'mesmo', aviso, antes: { ...Object.fromEntries(DA_BAIXA.map((k) => [k, m[k] ?? null])), alocacao: m.extras?.alocacao ?? null, encargos_centavos: m.extras?.encargos_centavos ?? null } } })
+/** Tudo o que a marca em dinheiro deixou nesta baixa e que sai com ela. `respondido` responde por um aviso: quando o aviso é outro, ou nenhum, não vale mais. */
+export const SEM_RESPOSTA = { respondido: undefined, em_dinheiro: undefined }
 /** Como ela era: o que se guardou, por cima do que está. Sem resposta guardada, é ela mesma. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const comoEra = <T extends Record<string, any>>(m: T): T => {
@@ -341,9 +343,29 @@ export function ajustarPartes(sobra: Centavos, partes: { id: string; valor: Cent
   }
   return { excedente: 0, mudar, falta: passa }
 }
-/** O crédito que o cliente tem: o que sobrou de um pagamento e o que entrou sem ter o que pagar. O que espera resposta não conta. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const creditoLivre = (rs: readonly any[]): Centavos => somar(rs.filter((r) => !r.arquivado_em && !r.talvez_igual_a).map((r) => (r.situacao === 'confirmado' ? deReais(r.excedente ?? 0) : r.situacao === 'nao_localizado' && r.cliente_id ? deReais(r.valor) : 0)))
+const creditoDe = (r: any): Centavos => (r.situacao === 'confirmado' ? deReais(r.excedente ?? 0) : r.situacao === 'nao_localizado' && r.cliente_id ? deReais(r.valor) : 0)
+/** Do crédito deste recebimento, o que só existia pela marca em dinheiro desfeita e espera a gestão. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const retidoDe = (r: any): Centavos => Math.min(deReais(r.credito_retido ?? 0), creditoDe(r))
+/** O crédito que o cliente tem: o que sobrou de um pagamento e o que entrou sem ter o que pagar. O que espera resposta e o que está retido não contam. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const creditoLivre = (rs: readonly any[]): Centavos => somar(rs.filter((r) => !r.arquivado_em && !r.talvez_igual_a).map((r) => creditoDe(r) - retidoDe(r)))
+
+/** Uma pausa da régua. `marca` é do cliente inteiro; as outras, da cobrança. */
+export interface Pausa {
+  id: string
+  cliente_id: string
+  cobranca_id: string
+  dono: 'marca' | 'informado' | 'pessoa'
+  motivo: string
+  ref?: string | null
+  ate: unknown
+  encerrada_em?: unknown
+}
+/** As pausas que seguram a régua desta cobrança em `d`, a mais longa primeiro. */
+export const pausasQueValem = <P extends Pausa>(ps: readonly P[], cobranca_id: string, d: string): P[] =>
+  ps.filter((p) => !p.encerrada_em && dia(p.ate) >= d && (p.dono === 'marca' || p.cobranca_id === cobranca_id)).sort((a, b) => dia(b.ate).localeCompare(dia(a.ate)) || a.id.localeCompare(b.id))
 /** Baixa dita pelo provedor que ele ainda não avisou: o que falta na cobrança pode ser só a tarifa. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const esperaAviso = (r: any): boolean => r.entrou_por === 'provedor' && !r.id_externo && !r.parte_de && !r.arquivado_em && r.situacao === 'confirmado'
@@ -388,7 +410,7 @@ export function deQuemEOAviso(o: { manuais: BaixaManual[]; cobranca_id: string; 
  */
 export function planejarMesmo(o: {
   /** `excedente`: tudo o que tinha sobrado dela; `usado`: o que disso já pagou outra cobrança ou voltou ao cliente, e não paga esta. */
-  manual: { valor: Centavos; excedente: Centavos; usado?: Centavos; alocacao: { parcela_id: string | null; centavos: Centavos }[] }
+  manual: { valor: Centavos; excedente: Centavos; usado?: Centavos; encargos?: Centavos; alocacao: { parcela_id: string | null; centavos: Centavos }[] }
   aviso: { valor: Centavos; tarifa: Centavos; pago_em: string; parcela_id: string | null }
   parcelas: ParcelaBaixa[]
   acordo: boolean
@@ -397,20 +419,28 @@ export function planejarMesmo(o: {
   mes_fechado: boolean
   politica: PoliticaEncargos
   encargos_da_via: Centavos
-}): { impede: string } | { valor: Centavos; tarifa: Centavos; plano: PlanoBaixa | null; excedente: Centavos } {
+}): { impede: string } | { valor: Centavos; tarifa: Centavos; plano: PlanoBaixa | null; excedente: Centavos; /** A cobrança não se refaz mais, e tem como pago isto além do que entrou. */ faltou: Centavos } {
   const { manual: m, aviso: a } = o
   const igual = m.valor === a.valor
   if (o.mes_fechado && !igual && m.valor !== a.valor - a.tarifa) return { impede: `A baixa manual foi de ${emReais(m.valor)} e o provedor avisou ${emReais(a.valor)}, num mês já fechado: reabra o mês antes de juntar as duas.` }
   const fixo = o.mes_fechado && !igual
   const valores = { valor: fixo ? m.valor : a.valor, tarifa: fixo ? 0 : a.tarifa }
-  const sobra = Math.max(0, m.excedente + a.valor - m.valor)
-  if (!o.aberta || !m.alocacao.length) return { ...valores, plano: null, excedente: sobra }
+  // O que ela cobre, e não o valor dela menos a sobra: numa cobrança que não se refaz, um aviso de antes pode ter diminuído só o valor.
+  const cobre = m.alocacao.length ? somar(m.alocacao.map((x) => x.centavos)) + (m.encargos ?? 0) : m.valor - m.excedente
+  const sobra = Math.max(0, a.valor - cobre)
+  if (!o.aberta || !m.alocacao.length) return { ...valores, plano: null, excedente: sobra, faltou: m.alocacao.length ? Math.max(0, cobre - a.valor) : 0 }
   const parcelas = juntarParcelas(o.parcelas, planejarEstorno({ parcelas: o.parcelas, alocacao: m.alocacao, acordo: o.acordo }).parcelas)
   const usado = Math.min(m.usado ?? 0, a.valor)
   const plano = usado === a.valor ? null : [a.parcela_id, m.alocacao[0]!.parcela_id].map((parcela_id) => planejarBaixa({ parcelas, parcela_id, acordo: o.acordo, valor: a.valor - usado, pago_em: a.pago_em, politica: o.politica, encargos_da_via: o.encargos_da_via })).find((p) => p) ?? null
-  return { ...valores, plano, excedente: plano ? plano.excedente + usado : sobra }
+  return { ...valores, plano, excedente: plano ? plano.excedente + usado : sobra, faltou: 0 }
 }
 
+/** A cobrança já saiu do contas a receber com mais pago do que entrou: ninguém a refaz sozinho, e a gestão decide. */
+export const avisoDoQueFaltou = (o: { id: string; numero: string; valor: Centavos; faltou: Centavos; cliente_id: string; recebimento_id: string }) => ({
+  id: `fin-faltou-${o.id}-${o.valor}`, cliente_id: o.cliente_id, titulo: 'Entrou menos do que a cobrança tem como pago',
+  corpo: `${o.numero}: o provedor avisou ${emReais(o.valor)}, e a baixa pagava ${emReais(o.valor + o.faltou)} desta cobrança. Ela já saiu do contas a receber (perda, acordo ou outra no lugar) e não se refaz sozinha. Faltam ${emReais(o.faltou)}: decida como cobrar.`,
+  acao: { modulo: 'financeiro', recebimento_id: o.recebimento_id },
+})
 export const perguntaDaBaixa = (o: { numero: string; valor: Centavos; pago_em: string; baixa: Centavos; baixada_em: string; conciliada: boolean }) =>
   `${o.numero}: o provedor avisou ${emReais(o.valor)} pagos em ${dataCurta(o.pago_em)}, e há ${o.conciliada ? 'um crédito do extrato' : 'uma baixa manual'} de ${emReais(o.baixa)} de ${dataCurta(o.baixada_em)}. Responda se é o mesmo dinheiro: até lá, ele não conta no caixa, e o mês não fecha.`
 export const perguntaDeDevolvido = (o: { numero: string; valor: Centavos; pago_em: string; devolvido: Centavos; entrou_em: string; saiu_em: string }) =>

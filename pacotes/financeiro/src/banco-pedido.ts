@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { autorizar, bancoAtual, contextoAtual, ErroAlcada, ErroPermissao, ErroRegra, ferramentaDoCatalogo, idDoAtor, nomeDoAtor, pedirJob, podeAprovar, registrarEvento, type Alcada } from '@heild/dominio'
-import { agora, hoje, somarMeses } from './dinheiro.ts'
-import { creditoLivre, SETOR, type Aprovador } from './regras.ts'
+import { agora, hoje, somarMeses, dia } from './dinheiro.ts'
+import { creditoLivre, pausasQueValem, SETOR, type Aprovador, type Pausa } from './regras.ts'
 
 /** O banco de um pedido (executor da B1), visto daqui: síncrono, sem efeito até o fim. */
 export type Fila = Record<string, unknown>
@@ -118,10 +118,46 @@ function cartoesQueCaem(linhas: [string, Reg][]): [string, Reg][] {
   })
 }
 
+type LinhaPausa = Reg & Pausa
+const ABERTAS = ['emitida', 'paga_parcial']
+/** A pausa gravada só na cobrança (de antes da tabela, ou pela gravação genérica) é da pessoa: sem isto, a primeira pausa de outro dono a apagaria. */
+function pausaSemDono(c: Reg, ps: readonly LinhaPausa[]): LinhaPausa[] {
+  if (!c.regua_pausada_ate || ps.some((p) => dia(p.ate) === dia(c.regua_pausada_ate) && (p.dono === 'marca' || p.cobranca_id === c.id))) return []
+  return [{ id: `pu-${c.id}`, cliente_id: c.cliente_id, cobranca_id: c.id, dono: 'pessoa', motivo: String(c.regua_pausa_motivo ?? 'sem motivo'), ref: null, ate: dia(c.regua_pausada_ate), encerrada_em: null }]
+}
+const doCliente = (cliente_id: string) => banco().lerPor('pausa_regua', 'cliente_id', cliente_id) as LinhaPausa[]
+/** As pausas ainda não encerradas que tocam esta cobrança, vencidas ou não. */
+export function pausasDe(c: Reg): LinhaPausa[] {
+  const ps = doCliente(c.cliente_id)
+  return [...ps, ...pausaSemDono(c, ps)].filter((p) => !p.encerrada_em && (p.dono === 'marca' || p.cobranca_id === c.id))
+}
+export const encerrarPausa = (p: LinhaPausa, por: string): [string, Reg] => ['pausa_regua', { ...p, encerrada_em: agora().toISOString(), encerrada_por: por }]
+/**
+ * `regua_pausada_ate` e o motivo são o resumo das pausas, para a tela: nenhuma operação os grava. Aqui eles se refazem em toda
+ * cobrança que muda (a nova já nasce com a pausa do cliente) e nas que uma pausa mexida alcança.
+ */
+function comPausas(linhas: [string, Reg][]): [string, Reg][] {
+  const mexidas = linhas.filter(([t]) => t === 'pausa_regua').map(([, p]) => p as LinhaPausa)
+  const nelas = new Set(linhas.filter(([t]) => t === 'cobranca').map(([, c]) => c.id))
+  const tocadas = mexidas.flatMap((p) => (p.dono === 'marca' ? banco().lerPor('cobranca', 'cliente_id', p.cliente_id) : [banco().obter('cobranca', p.cobranca_id)])).filter((c): c is Reg => !!c && ABERTAS.includes(c.situacao) && !nelas.has(c.id))
+  const semDono: LinhaPausa[] = []
+  const resumir = (c: Reg): Reg => {
+    if (!ABERTAS.includes(c.situacao)) return { ...c, regua_pausada_ate: null, regua_pausa_motivo: c.situacao === 'em_acordo' ? 'acordo' : null }
+    const gravadas = doCliente(c.cliente_id)
+    const antiga = mexidas.some((p) => p.id === `pu-${c.id}`) ? [] : pausaSemDono(c, gravadas)
+    semDono.push(...antiga)
+    const novas = new Map([...gravadas, ...antiga, ...mexidas.filter((p) => p.cliente_id === c.cliente_id)].map((p) => [p.id, p]))
+    const [p] = pausasQueValem([...novas.values()], c.id, hoje())
+    return { ...c, regua_pausada_ate: p ? dia(p.ate) : null, regua_pausa_motivo: p?.motivo ?? null }
+  }
+  const prontas = [...linhas, ...[...new Map(tocadas.map((c) => [c.id, c])).values()].map((c) => ['cobranca', c] as [string, Reg])].map(([t, l]) => (t === 'cobranca' ? [t, resumir(l)] : [t, l]) as [string, Reg])
+  return [...prontas, ...semDono.map((p) => ['pausa_regua', p] as [string, Reg])]
+}
+
 /** Grava linhas e o evento numa transação só. Linha nova recebe id de quem chama. */
 export function gravar(linhas: [string, Reg][], ev: { nome: string; ferramenta: string; texto: string; cliente_id?: string | null; ref?: string | null; dados?: Record<string, unknown> }) {
   const quando = agora().toISOString()
-  linhas = [...linhas, ...cartoesQueCaem(linhas)]
+  linhas = comPausas([...linhas, ...cartoesQueCaem(linhas)])
   banco().transacao((tx) => {
     for (const [t, l] of linhas) tx.gravar(t, { criado_em: quando, ...l, atualizado_em: quando })
     registrarEvento(tx as never, contextoAtual(), { nome: ev.nome, ferramenta: ev.ferramenta, texto: ev.texto, cliente_id: ev.cliente_id ?? null, setor_id: SETOR, resultado_ref: ev.ref ?? null, argumentos_resumo: ev.dados })

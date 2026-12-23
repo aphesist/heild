@@ -51,6 +51,8 @@ alter table public.recebimento
   add column talvez_igual_a text,
   -- O que sobrou de outro recebimento e virou crédito do cliente: abate-se ou devolve-se sozinho. O dinheiro é o do recebimento de origem, e só ele soma no caixa.
   add column parte_de text,
+  -- Do crédito deste recebimento, quanto só existia por uma marca em dinheiro que o provedor desfez: não abate nem se devolve até a gestão decidir.
+  add column credito_retido numeric(14,2) not null default 0 check (credito_retido >= 0),
   -- Quanto saiu no estorno, quando não foi tudo: o que tinha sobrado já havia sido devolvido antes. Nulo: o valor inteiro.
   add column valor_estornado numeric(14,2) check (valor_estornado > 0 and valor_estornado <= valor),
   -- Mês em que o dinheiro conta no caixa: o de `pago_em`, ou o primeiro aberto depois dele.
@@ -222,6 +224,28 @@ create table public.passo_regua (
   primary key (escritorio_id, id)
 );
 
+-- Pausa da régua: cada uma tem dono e motivo, e soltar uma não solta as outras. `marca` vale para o cliente inteiro, inclusive para a
+-- cobrança que nascer depois; `informado` e `pessoa`, para a cobrança. `cobranca.regua_pausada_ate` é só o resumo que a tela mostra.
+create table public.pausa_regua (
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  id text not null default gen_random_uuid()::text,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  arquivado_em timestamptz,
+  ordem double precision,
+  extras jsonb,
+  cliente_id text not null,
+  cobranca_id text not null,
+  dono text not null check (dono in ('marca','informado','pessoa')),
+  motivo text not null,
+  -- O pagamento no provedor (marca) ou o recebimento informado.
+  ref text,
+  ate date not null,
+  encerrada_em timestamptz,
+  encerrada_por text,
+  primary key (escritorio_id, id)
+);
+
 -- Numeração sem buraco nem repetição (a linha travada serializa quem numera).
 create table public.numerador (
   escritorio_id text not null references public.escritorio (id) on delete cascade,
@@ -291,7 +315,7 @@ create table public.repasse_custo (
 do $$
 declare t text;
 begin
-  foreach t in array array['conexao_cobranca','emissao_cobranca','evento_provedor','lote_item','passo_regua','numerador','orcamento','orcamento_linha','repasse_custo'] loop
+  foreach t in array array['conexao_cobranca','emissao_cobranca','evento_provedor','lote_item','passo_regua','pausa_regua','numerador','orcamento','orcamento_linha','repasse_custo'] loop
     execute format('alter table public.%I add column versao_linha bigint not null default nextval(''public.versao_linha'')', t);
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
@@ -558,6 +582,12 @@ create unique index lote_item_unico on public.lote_item (escritorio_id, lote_id,
 create index lote_item_recentes on public.lote_item (escritorio_id, lote_id, criado_em desc, id desc);
 create index passo_regua_do_cliente on public.passo_regua (escritorio_id, cliente_id);
 create unique index passo_regua_unico on public.passo_regua (escritorio_id, cobranca_id, passo, vencimento) where situacao <> 'expirado';
+create index pausa_regua_do_cliente on public.pausa_regua (escritorio_id, cliente_id);
+create unique index pausa_regua_viva on public.pausa_regua (escritorio_id, dono, cobranca_id, coalesce(ref, '')) where encerrada_em is null;
+-- A pausa que já existia passa a ter dono.
+insert into public.pausa_regua (escritorio_id, cliente_id, cobranca_id, dono, motivo, ate)
+  select escritorio_id, cliente_id, id, case when regua_pausa_motivo = 'pagamento informado' then 'informado' else 'pessoa' end, coalesce(regua_pausa_motivo, 'sem motivo'), regua_pausada_ate
+  from public.cobranca where regua_pausada_ate is not null and situacao in ('emitida','paga_parcial') and arquivado_em is null;
 create unique index orcamento_unico on public.orcamento (escritorio_id, ano, versao);
 create unique index orcamento_linha_unica on public.orcamento_linha (escritorio_id, orcamento_id, competencia, categoria, coalesce(centro_custo_id, ''));
 create unique index repasse_custo_unico on public.repasse_custo (escritorio_id, competencia, cliente_id, origem, descricao);
