@@ -111,7 +111,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 
 ## 4. Como ligar as outras trilhas
 
-**Conectores e cofre (BE-E4A).** O contrato já está em uso (`definirConector`). A execução existe no branch `be-e4a-cofre-notas`, mas ainda não em `backend`. Ao entrar: passar `extensaoFinanceiro({ conectores: portaDaEstrutura((p) => conectores.chamar(p)), notas })` em `pacotes/integrantes/scripts/worker.ts` e registrar `provedores.*.conector` na lista de conectores dela. O código `EM_DUVIDA` de lá já é tratado como "uma pessoa confere". O `conexao_ref` daqui é o `conexao_id` de lá. Falta testar as duas juntas.
+**Conectores e cofre (BE-E4A).** O contrato já está em uso (`definirConector`). A execução existe no branch `be-e4a-cofre-notas`, mas ainda não em `backend`. Ao entrar: trocar `conectores` e `notas` em `extensaoFinanceiro({ conectores: portaDaEstrutura((p) => conectores.chamar(p)), notas, cartoes })`, em `pacotes/integrantes/scripts/worker.ts` e registrar `provedores.*.conector` na lista de conectores dela. O código `EM_DUVIDA` de lá já é tratado como "uma pessoa confere". O `conexao_ref` daqui é o `conexao_id` de lá. Falta testar as duas juntas.
 
 **NFS-e (BE-E4A).** `pacotes/notas` (no branch `be-e4a-cofre-notas`, lido em 22/12/2026) captura e manifesta notas dos clientes; **não emite**. O Financeiro pede por `PortaNotas` (`emitir`, `consultar`, `cancelar`), com uma chave fixa por nota. Falta quem implemente. Sem a porta, a nota fica `pendente`, à vista. A alíquota e o código de tributação municipal não estão no pedido: precisam vir da configuração da emissão.
 
@@ -132,6 +132,7 @@ A documentação do Inter não pôde ser lida (a página é montada no navegador
 - `app/src/nucleo/cnpj.ts` e `servidor/test/cnpj.test.ts`: vieram do PR 61, por cherry-pick (d2f621c).
 - `servidor/src/executor/operacoes.ts` e `contratos.ts`: campo `interna`.
 - `servidor/src/executor/banco-servidor.ts` e `executor.ts`: contagem no banco sem carregar nem travar linhas (`contar`) e o campo `congelado` no cartão (o dia em que a conta do acordo foi feita, para aprovar o total que a pessoa viu).
+- `servidor/src/cartoes-do-sistema.ts` e `servidor/src/executor/cancelar-cartao.ts` (novos), `executor.ts` (prazo do cartão do sistema e `cancelamentos`), `banco-servidor.ts` (`cancelamentos`) e `b2.ts` (`encaixarFila`): a fila pede cartão pelo executor. `pacotes/integrantes/scripts/worker.ts` passa a carregar o servidor. Quando a assinatura do cartão (BE-MCP) entrar, **o worker precisa do mesmo `HEILD_SEGREDO_CARTAO` da API**, e de `exigirSegredos` na partida.
 - `servidor/src/app.ts`: o limite do webhook é por endereço, e o teto por IP é dez vezes maior. Atrás de proxy, o IP certo depende de `HEILD_PROXIES_CONFIAVEIS`, que vem com a BE-MCP; não dupliquei.
 - `servidor/src/config.ts` e `limites.ts`: `HEILD_FINANCEIRO_ESTRITO`, `HEILD_LIMITE_WEBHOOK`.
 - `pacotes/processos/src/dominio.ts`: **correção**. Com nome repetido no catálogo, `metadadosDoCatalogo` pegava o primeiro, do BPO, e a tela usa o último. O Gestor do Financeiro era recusado em `conciliacao.confirmar`.
@@ -180,7 +181,8 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - Cartão da régua recusado deixa o passo como `cartao` até o passo seguinte cancelá-lo. Nada é enviado.
 - Devolução parcial, contestação e cobrança apagada no painel do Asaas avisam uma pessoa; nada muda sozinho.
 - CNPJ alfanumérico usa a regra única do domínio no pagador, no tomador da NFS-e e na conciliação, e vai como texto. Se Asaas, Efí e Inter o aceitam é item do ensaio. **Na entrada, fora da demonstração, o dígito verificador é conferido** (`cnpjValido`): na captura de conta a pagar, antes de incluir no lote, de emitir a cobrança e de emitir a nota. Na demonstração ele não é exigido, porque a semente tem CNPJ fictício. Para casar com cadastro que já existe, a comparação é pelo número normalizado, sem conferir o dígito.
-- O cartão da régua nasce no worker, em SQL, com a mesma alçada gravada; a conferência na decisão é a comum.
+- **Cartão só pelo executor.** Nenhum arquivo do pacote escreve em `cartao_aprovacao` (`testes/cartao.test.ts` falha se alguém voltar a fazer). O cartão da régua, do aviso formal e da pausa nasce por `pedirAprovacao`, em nome do sistema: quem decide, o resumo e a alçada saem da regra da operação. Dura cinco dias, para atravessar o fim de semana; os outros duram 48 horas. Ao pagar, cancelar ou andar a régua, o executor cancela o cartão, e só se foi o sistema que pediu e ninguém decidiu.
+- Se a regra recusa o pedido da régua, o passo não é gravado, um aviso chega a quem cuida do Financeiro, as outras cobranças seguem e o passo tenta de novo na rodada seguinte.
 - O desconto dado num acordo não reduz a NFS-e da cobrança de origem: a nota sai pelo valor dos serviços. A confirmar com o contador.
 - Feriados são os nacionais e os bancários (Carnaval, Sexta-feira Santa, Corpus Christi). Municipais e estaduais não entram.
 - Na rentabilidade, o que se recebe de um acordo conta na competência do acordo, não na da cobrança de origem.
@@ -196,8 +198,8 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 
 | Suíte | Resultado |
 |---|---|
-| `npm run test:e7b`: regras, provedores, workers reais, RLS e índices | 49 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 70 testes do Financeiro de ponta a ponta e 9 da alçada comum | 235 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 50 passam, 3 rodadas seguidas |
+| `npm test`: servidor, com 73 testes do Financeiro de ponta a ponta e 9 da alçada comum | 238 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 38 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 78 passam, 3 rodadas seguidas |
 
