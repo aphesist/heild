@@ -38,6 +38,8 @@ create table public.mcp_conector (
   primary key (escritorio_id, id)
 );
 create unique index mcp_conector_ativo on public.mcp_conector (escritorio_id, valor) where removido_em is null;
+-- A limpeza dos registros pergunta, em todos os escritórios, se o aplicativo está liberado.
+create index mcp_conector_por_aplicativo on public.mcp_conector (valor) where removido_em is null and tipo = 'aplicativo';
 
 -- 2. Aplicativos ---------------------------------------------------------------------------
 
@@ -102,6 +104,8 @@ create table public.mcp_codigo (
   escopos text[] not null,
   aal text not null check (aal in ('aal1', 'aal2')),
   auth_id text,
+  -- De onde a pessoa autorizou: vai no aviso da conexão nova. Sai com o código.
+  endereco text,
   criado_em timestamptz not null default now(),
   expira_em timestamptz not null,
   usado_em timestamptz,
@@ -121,6 +125,9 @@ create table public.mcp_token (
   criado_em timestamptz not null default now(),
   expira_em timestamptz not null,
   usado_em timestamptz,
+  -- Renovação trocada ao mesmo tempo que outra, que foi a usada. Fica marcada: se voltar, alguém mais a tem.
+  descartado_em timestamptz,
+  reaparecido_em timestamptz,
   primary key (token_hash),
   foreign key (escritorio_id, conexao_id) references public.mcp_conexao (escritorio_id, id) on delete cascade
 );
@@ -210,28 +217,32 @@ language sql stable security definer set search_path = public as $$
   where t.token_hash = h and t.tipo = 'acesso'
 $$;
 
--- Abre lugar para um registro dinâmico (o endpoint é aberto): sai o que não tem conexão e está sem
--- uso há 30 dias; no teto, sai o mais antigo que nunca foi usado e já passou de uma hora. Devolve se
--- cabe mais um. A conta olha as conexões de todos os escritórios, por isso mora aqui.
+-- O registro está em uso: tem conexão, ou um escritório o liberou pelo client_id (e a pessoa ainda
+-- não se conectou). Não conta no teto nem sai na limpeza.
+create or replace function heild_interno.mcp_registro_em_uso(aplicativo_id text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.mcp_conexao x where x.client_id = aplicativo_id)
+      or exists (select 1 from public.mcp_conector k where k.valor = aplicativo_id and k.tipo = 'aplicativo' and k.removido_em is null)
+$$;
+
+-- Abre lugar para um registro dinâmico (o endpoint é aberto): sai o que não está em uso e passou 30
+-- dias parado; no teto, sai o mais antigo que nunca foi usado e já passou de uma hora. Devolve se
+-- cabe mais um. A conta olha todos os escritórios, por isso mora aqui.
 create or replace function heild_interno.mcp_vaga_de_registro(teto integer) returns boolean
 language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
   perform pg_advisory_xact_lock(hashtextextended('heild-mcp-registro', 0));
   delete from public.mcp_cliente c
-  where c.tipo = 'registro' and coalesce(c.ultimo_uso_em, c.criado_em) < now() - interval '30 days'
-    and not exists (select 1 from public.mcp_conexao x where x.client_id = c.client_id);
-  select count(*) into n from public.mcp_cliente c
-  where c.tipo = 'registro' and not exists (select 1 from public.mcp_conexao x where x.client_id = c.client_id);
+  where c.tipo = 'registro' and coalesce(c.ultimo_uso_em, c.criado_em) < now() - interval '30 days' and not heild_interno.mcp_registro_em_uso(c.client_id);
+  select count(*) into n from public.mcp_cliente c where c.tipo = 'registro' and not heild_interno.mcp_registro_em_uso(c.client_id);
   if n < teto then return true; end if;
   delete from public.mcp_cliente where client_id in (
     select c.client_id from public.mcp_cliente c
-    where c.tipo = 'registro' and c.ultimo_uso_em is null and c.criado_em < now() - interval '1 hour'
-      and not exists (select 1 from public.mcp_conexao x where x.client_id = c.client_id)
+    where c.tipo = 'registro' and c.ultimo_uso_em is null and c.criado_em < now() - interval '1 hour' and not heild_interno.mcp_registro_em_uso(c.client_id)
     order by c.criado_em limit n - teto + 1);
-  return found and (select count(*) from public.mcp_cliente c
-    where c.tipo = 'registro' and not exists (select 1 from public.mcp_conexao x where x.client_id = c.client_id)) < teto;
+  return found and (select count(*) from public.mcp_cliente c where c.tipo = 'registro' and not heild_interno.mcp_registro_em_uso(c.client_id)) < teto;
 end $$;
 
-revoke all on function heild_interno.mcp_escritorio_do_codigo(text), heild_interno.mcp_escritorio_do_token(text), heild_interno.mcp_acesso_por_hash(text), heild_interno.mcp_vaga_de_registro(integer) from public;
+revoke all on function heild_interno.mcp_escritorio_do_codigo(text), heild_interno.mcp_escritorio_do_token(text), heild_interno.mcp_acesso_por_hash(text), heild_interno.mcp_registro_em_uso(text), heild_interno.mcp_vaga_de_registro(integer) from public;
 grant execute on function heild_interno.mcp_escritorio_do_codigo(text), heild_interno.mcp_escritorio_do_token(text), heild_interno.mcp_acesso_por_hash(text), heild_interno.mcp_vaga_de_registro(integer) to api_executor;

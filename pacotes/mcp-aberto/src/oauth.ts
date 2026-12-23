@@ -217,15 +217,17 @@ export function rotasOAuth(app: FastifyInstance, p: Portas, c: Configuracao, bus
       const tela = await montarConsentimento(cliente, pedido, sessao.perfil, 'Escolha pelo menos um setor, ou recuse.')
       return 'recusa' in tela ? recusar(rep, tela.recusa, 'Ainda não está ligado', 403) : pagina(rep, 400, tela.html, pedido.retorno)
     }
-    const codigo = await criarCodigo(p, c, { pedido, pessoa: quem, conector: o.conector, escopos: escoposConcedidos(setores, o.propor && form.get('propor') === '1') })
+    const codigo = await criarCodigo(p, c, { pedido, pessoa: quem, conector: o.conector, escopos: escoposConcedidos(setores, o.propor && form.get('propor') === '1'), endereco: req.ip })
     return voltar(rep, pedido.retorno, pedido.estado, { code: codigo })
   })
 
   /** O que esta pessoa pode dar a este aplicativo: os setores dela dentro do que ele pediu. */
-  async function opcoes(cliente: Cliente, pedido: PedidoAssinado, escritorio_id: string, perfil: Perfil): Promise<{ recusa: string } | { conector: Conector; escritorio: string; setores: { id: string; nome: string }[]; propor: boolean }> {
-    const [estado, conector, nome, linhas] = await p.noEscritorio(escritorio_id, perfil.usuario_id, async (tx) => {
+  async function opcoes(cliente: Cliente, pedido: PedidoAssinado, escritorio_id: string, perfil: Perfil): Promise<{ recusa: string } | { conector: Conector; escritorio: string; setores: { id: string; nome: string }[]; propor: boolean; jaTem: number }> {
+    const [estado, conector, nome, linhas, jaTem] = await p.noEscritorio(escritorio_id, perfil.usuario_id, async (tx) => {
       const [e] = await tx`select coalesce(nullif(nome_fantasia, ''), razao_social) as nome from escritorio limit 1`
-      return [await escritorioAceita(tx, cliente.fornecedor), await conectorDoPedido(tx, cliente, pedido.retorno), String(e?.nome ?? ''), await tx`select id, nome_exibido from setor where ativo and arquivado_em is null order by ordem nulls last, nome_exibido`] as const
+      const k = await conectorDoPedido(tx, cliente, pedido.retorno)
+      const [n] = k ? await tx`select count(*)::int as n from mcp_conexao where usuario_id = ${perfil.usuario_id} and conector_id = ${k.id} and revogado_em is null and expira_em > now()` : []
+      return [await escritorioAceita(tx, cliente.fornecedor), k, String(e?.nome ?? ''), await tx`select id, nome_exibido from setor where ativo and arquivado_em is null order by ordem nulls last, nome_exibido`, Number(n?.n ?? 0)] as const
     })
     const quem = fornecedor(cliente.fornecedor)!
     if (estado === 'desligado') return { recusa: 'O seu escritório não ligou a conexão com assistentes de IA. Quem liga é o Administrador, em Configurações.' }
@@ -239,7 +241,7 @@ export function rotasOAuth(app: FastifyInstance, p: Portas, c: Configuracao, bus
       ...linhas.filter((s) => conhecidos.has(String(s.id)) && autorizar(ctx, 'tarefa.listar', { setor_id: String(s.id) }, 'ler').permitido).map((s) => ({ id: String(s.id), nome: String(s.nome_exibido) })),
     ].filter((s) => !escopo.setores || escopo.setores.includes(s.id))
     if (!setores.length) return { recusa: 'O assistente pediu setores que a sua conta não tem.' }
-    return { conector, escritorio: nome, setores, propor: escopo.propor }
+    return { conector, escritorio: nome, setores, propor: escopo.propor, jaTem }
   }
 
   async function montarConsentimento(cliente: Cliente, pedido: PedidoAssinado, perfil: Perfil, erro?: string): Promise<{ recusa: string } | { html: string }> {
@@ -259,6 +261,7 @@ export function rotasOAuth(app: FastifyInstance, p: Portas, c: Configuracao, bus
       setores: o.setores,
       propor: o.propor,
       dias: c.conexaoDias,
+      jaTem: o.jaTem,
       erro,
     })
     return { html }

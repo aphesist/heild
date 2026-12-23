@@ -68,7 +68,7 @@ export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: Pedi
         throw e
       }
       exigirRecorte(bs, p, false)
-      const campos = camposDoComando(ch.argumentos, lida)
+      const campos = camposDoComando(ch.argumentos, lida, (e) => f.chamada(e as never, {}).argumentos)
       const resumo = `${s.perfil.nome}, pelo assistente ${s.origem.aplicativo}, propôs ${p.titulo}`
       const r = await pedirAprovacao(tx, pedido, propostaDe(f.nome), bs, {
         resumo_humano: resumo,
@@ -152,19 +152,39 @@ function achatar(v: unknown, caminho: string): { caminho: string; valor: unknown
   return Object.entries(v).flatMap(([k, x]) => achatar(x, caminho ? `${caminho}.${k}` : k))
 }
 
+/** A mesma entrada com um campo trocado por um valor que não aparece em mais nenhum. */
+function trocar(entrada: unknown, caminho: string[]): { entrada: unknown; valor: unknown } {
+  const copia = structuredClone(entrada) as Record<string, unknown>
+  const ultimo = caminho.at(-1)!
+  const onde = caminho.slice(0, -1).reduce((o, k) => o[k] as Record<string, unknown>, copia)
+  onde[ultimo] = `\u0000${caminho.join('.')}`
+  return { entrada: copia, valor: onde[ultimo] }
+}
+
 /**
  * O que a pessoa vê antes de aprovar, tirado do comando que vai rodar (os argumentos da operação, já
  * com o que o esquema completou), e não do que o assistente escreveu. O nome do campo é o da
  * ferramenta quando o valor veio de lá; o que o servidor acrescentou aparece com o nome da operação.
+ *
+ * Dois campos com o mesmo valor não se distinguem pelo valor. Quem diz de qual veio é a própria
+ * ferramenta: troca-se um campo da entrada por vez e olha-se se aquele argumento mudou. Sem resposta
+ * certa, sai "argumento N", que não engana.
  */
-export function camposDoComando(argumentos: unknown[], entrada: unknown): Campo[] {
+export function camposDoComando(argumentos: unknown[], entrada: unknown, montar: (entrada: unknown) => unknown[]): Campo[] {
   const daEntrada = achatar(entrada, '')
+  const veioDe = (origem: string, i: number, caminho: string, texto: string) => {
+    try {
+      const troca = trocar(entrada, origem.split('.'))
+      const agora = achatar(montar(troca.entrada)[i], '').find((x) => x.caminho === caminho)
+      return JSON.stringify(agora?.valor) === JSON.stringify(troca.valor) && JSON.stringify(agora?.valor) !== texto
+    } catch {
+      return false
+    }
+  }
   return argumentos.flatMap((a, i) =>
     achatar(a, '').map(({ caminho, valor }) => {
       const texto = JSON.stringify(valor)
-      const iguais = daEntrada.filter((e) => JSON.stringify(e.valor) === texto)
-      const nome = iguais.find((e) => caminho && (e.caminho === caminho || e.caminho.endsWith(`.${caminho}`) || e.caminho.endsWith(`_${caminho}`))) ?? (caminho ? undefined : iguais[0])
-      if (nome) daEntrada.splice(daEntrada.indexOf(nome), 1)
+      const nome = daEntrada.find((e) => JSON.stringify(e.valor) === texto && veioDe(e.caminho, i, caminho, texto))
       return { rotulo: nome?.caminho || caminho || `argumento ${i + 1}`, valor: valor === null ? '(vazio)' : typeof valor === 'string' ? valor : texto }
     }),
   )

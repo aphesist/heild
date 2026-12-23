@@ -265,6 +265,27 @@ describe('ritmo antes do banco e das buscas', () => {
     await curto.close()
   })
 
+  it('depois do token, quem reparte é a conexão e o escritório: um não gasta o do outro, no mesmo endereço', async () => {
+    await ligar(app, 'esc-horizonte')
+    const curto = api({ porConexaoMinuto: 3, porEscritorioMinuto: 5 })
+    const [a, b, h] = [await conectar(curto, { usuario: 'u1' }), await conectar(curto, { usuario: 'u1' }), await conectar(curto, { usuario: 'h-u1', esc: 'esc-horizonte' })]
+    const vezes = async (acesso: string, n: number) => {
+      const r = []
+      for (let i = 0; i < n; i++) r.push((await rpc(curto, acesso, 'tools/list')).statusCode)
+      return r
+    }
+    // Um minuto adiante: a conta do escritório começa do zero, sem o que os outros testes gastaram.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 })
+    try {
+      expect(await vezes(a.acesso, 4)).toEqual([200, 200, 200, 429])
+      expect(await vezes(b.acesso, 3)).toEqual([200, 200, 429])
+      expect(await vezes(h.acesso, 3)).toEqual([200, 200, 200])
+    } finally {
+      vi.useRealTimers()
+    }
+    await curto.close()
+  })
+
   it('documento que falha não é buscado de novo por alguns minutos', async () => {
     const id = 'https://claude.ai/oauth/nao-existe.json'
     for (let i = 0; i < 4; i++) expect((await abrir({ client_id: id })).statusCode).toBe(400)
@@ -333,6 +354,24 @@ describe('ritmo antes do banco e das buscas', () => {
     expect(r.map((x) => x.statusCode).sort()).toEqual([201, 503, 503])
     const ficaram = (await banco()`select client_id from mcp_cliente where client_id = any(${feitos})`).map((x) => x.client_id)
     expect(ficaram.sort()).toEqual([feitos[0], feitos[2]].sort())
+    await curto.close()
+  })
+
+  it('registro liberado pelo Administrador não sai, nem velho nem com o teto cheio, até o conector ser removido', async () => {
+    const registrar = (a: typeof app) => a.inject({ method: 'POST', url: '/oauth/registrar', payload: { redirect_uris: [COPILOT], token_endpoint_auth_method: 'none' }, remoteAddress: outroIp() })
+    await banco()`delete from mcp_cliente c where tipo = 'registro' and not exists (select 1 from mcp_conexao x where x.client_id = c.client_id) and not exists (select 1 from mcp_conector k where k.valor = c.client_id)`
+    const curto = api({ maximoRegistros: 1 })
+    const liberado = (await registrar(curto)).json().client_id
+    const conector_id = await liberar(app, 'Pelo código', { client_id: liberado })
+    await banco()`update mcp_cliente set criado_em = now() - interval '40 days' where client_id = ${liberado}`
+    const existe = async () => (await banco()`select 1 from mcp_cliente where client_id = ${liberado}`).length === 1
+    // Não ocupa vaga: cabe outro, e o seguinte é que não cabe.
+    expect((await registrar(curto)).statusCode).toBe(201)
+    expect((await registrar(curto)).statusCode).toBe(503)
+    expect(await existe()).toBe(true)
+    expect((await chamarApi(app, await sessao(app, 'u1'), 'POST', '/v1/mcp-aberto/conectores/remover', { conector_id })).status).toBe(200)
+    await registrar(app)
+    expect(await existe()).toBe(false)
     await curto.close()
   })
 })

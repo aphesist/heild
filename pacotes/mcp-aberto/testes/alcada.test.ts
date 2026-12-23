@@ -66,6 +66,38 @@ describe('a decisão de quem autorizou equivale a ela mesma pedir', () => {
     expect((await tarefa()).titulo).toBe(t.titulo)
   })
 
+  it('de ponta a ponta: proposta, a dona aprova, nasce o segundo cartão com aprovador, ele decide e executa', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    const t = await tarefa()
+    regra.exigem.add('tarefa.atualizar')
+    const p = await chamar(app, c.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Com duas aprovações' } })
+    const r = await decidir('u3', p.corpo.cartao_id)
+    const segundo = await cartao(r.corpo.dados.aguardando_aprovacao)
+    // Quem pode: o Administrador (ninguém mais gere o DP). Nunca quem pediu, nunca vazio.
+    expect(segundo).toMatchObject({ pedido_por_tipo: 'usuario', pedido_por_id: 'u3', usuario_dono_id: null, pode_aprovar: ['u1'], status: 'pendente' })
+    for (const u of ['u2', 'u3', 'u4']) expect((await decidir(u, String(segundo.id))).corpo.codigo, u).toBe('NEGADO')
+    expect((await tarefa()).titulo).toBe(t.titulo)
+    const fim = await decidir('u1', String(segundo.id))
+    expect(fim.status, JSON.stringify(fim.corpo)).toBe(200)
+    expect((await tarefa()).titulo).toBe('Com duas aprovações')
+    // Roda como quem pediu; quem aprovou fica na decisão.
+    const ev = await banco()`select ator_id, nome from evento where escritorio_id = 'esc-andrade' and aprovacao_id = ${segundo.id} order by seq`
+    expect(ev.map((x) => [x.ator_id, x.nome])).toEqual([['u3', 'tarefa.atualizar'], ['u1', 'aprovacao.decidir']])
+    await banco()`update tarefa set titulo = ${t.titulo} where id = ${t.id} and escritorio_id = 'esc-andrade'`
+  })
+
+  it('ninguém pode dar a outra aprovação: a decisão é recusada com o motivo, e a proposta segue pendente', async () => {
+    // No DP só a Administradora aprova, e é dela o assistente.
+    const c = await conectar(app, { usuario: 'u1' })
+    const t = await tarefa()
+    regra.exigem.add('tarefa.atualizar')
+    const p = await chamar(app, c.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Sem aprovador' } })
+    const r = await decidir('u1', p.corpo.cartao_id)
+    expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([422, 'SEM_APROVADOR'])
+    expect((await cartao(p.corpo.cartao_id)).status).toBe('pendente')
+    expect((await tarefa()).titulo).toBe(t.titulo)
+  })
+
   it('editar antes de aprovar também não passa por cima da regra', async () => {
     const c = await conectar(app, { usuario: 'u3' })
     const t = await tarefa()

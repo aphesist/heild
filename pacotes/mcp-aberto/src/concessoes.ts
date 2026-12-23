@@ -28,6 +28,7 @@ export interface Tokens {
 }
 
 const em = (segundos: number) => new Date(Date.now() + segundos * 1000).toISOString()
+const quandoFoi = (d: unknown) => new Date(String(d)).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })
 const passou = (d: unknown) => new Date(String(d)) <= new Date()
 
 /** A chave do escritório está ligada, e este fornecedor foi aceito? */
@@ -38,13 +39,13 @@ export async function escritorioAceita(tx: Tx, fornecedor: string, travar = fals
   return (e.fornecedores as string[]).includes(fornecedor) ? 'sim' : 'fornecedor'
 }
 
-export async function criarCodigo(p: Portas, c: Configuracao, o: { pedido: PedidoAssinado; pessoa: NonNullable<PedidoAssinado['pessoa']>; conector: Conector; escopos: string[] }): Promise<string> {
+export async function criarCodigo(p: Portas, c: Configuracao, o: { pedido: PedidoAssinado; pessoa: NonNullable<PedidoAssinado['pessoa']>; conector: Conector; escopos: string[]; endereco: string }): Promise<string> {
   const codigo = novoSegredo(PREFIXO.codigo)
   const u = o.pessoa
   await p.noEscritorio(u.escritorio_id, u.usuario_id, async (tx) => {
     await tx`delete from mcp_codigo where escritorio_id = ${u.escritorio_id} and expira_em < now() - interval '1 day'`
-    await tx`insert into mcp_codigo (escritorio_id, codigo_hash, usuario_id, client_id, conector_id, redirecionamento, desafio, recurso, escopos, aal, auth_id, expira_em)
-      values (${u.escritorio_id}, ${sha256(codigo)}, ${u.usuario_id}, ${o.pedido.client_id}, ${o.conector.id}, ${o.pedido.retorno}, ${o.pedido.desafio}, ${c.recurso}, ${o.escopos}, ${u.aal}, ${u.auth_id}, ${em(c.codigoSegundos)})`
+    await tx`insert into mcp_codigo (escritorio_id, codigo_hash, usuario_id, client_id, conector_id, redirecionamento, desafio, recurso, escopos, aal, auth_id, endereco, expira_em)
+      values (${u.escritorio_id}, ${sha256(codigo)}, ${u.usuario_id}, ${o.pedido.client_id}, ${o.conector.id}, ${o.pedido.retorno}, ${o.pedido.desafio}, ${c.recurso}, ${o.escopos}, ${u.aal}, ${u.auth_id}, ${o.endereco}, ${em(c.codigoSegundos)})`
     await marcarUso(tx, o.pedido.client_id)
   })
   return codigo
@@ -103,19 +104,23 @@ export async function trocarCodigo(p: Portas, c: Configuracao, cliente: Cliente,
         returning id, expira_em`
       await tx`update mcp_codigo set conexao_id = ${conexao.id} where codigo_hash = ${h}`
       // Quem foi enganado a autorizar descobre aqui, e o Administrador também. Na mesma transação: sem aviso, sem conexão.
-      await p.avisarConexao(tx, { escritorio_id: esc, usuario_id: String(k.usuario_id), conexao_id: String(conexao.id), titulo: `Um assistente foi conectado à conta de ${sessao.perfil.nome}`, corpo: `Conector: ${nome}. Se não foi você, ou se ninguém reconhece esta conexão, revogue agora.` })
-      await p.evento(tx, { escritorio_id: esc, perfil: sessao.perfil, sessao: `mcp:${conexao.id}`, origem: 'tela' }, { nome: 'mcp.conexao.autorizar', texto: `${sessao.perfil.nome} ligou o assistente ${nome} (${(k.escopos as string[]).join(', ')})`, ref: String(conexao.id) })
+      await p.avisarConexao(tx, { escritorio_id: esc, usuario_id: String(k.usuario_id), conexao_id: String(conexao.id), titulo: `Um assistente foi conectado à conta de ${sessao.perfil.nome}`, corpo: `Conector: ${nome}. Autorizado em ${quandoFoi(k.criado_em)}, do endereço ${k.endereco}. Se não foi você, ou se ninguém reconhece esta conexão, revogue agora.` })
+      await p.evento(tx, { escritorio_id: esc, perfil: sessao.perfil, sessao: `mcp:${conexao.id}`, origem: 'tela' }, { visivel: true, nome: 'mcp.conexao.autorizar', texto: `${sessao.perfil.nome} ligou o assistente ${nome} (${(k.escopos as string[]).join(', ')})`, ref: String(conexao.id) })
       await tx`delete from mcp_token where escritorio_id = ${esc} and expira_em < now() - interval '1 day'`
       return emitir(tx, c, { escritorio_id: esc, conexao_id: String(conexao.id), client_id: cliente.client_id, pai: null, escopos: k.escopos as string[], ate: String(conexao.expira_em) })
     }),
   )
 }
 
+/** Pares que uma mesma renovação dá, no máximo. */
+const IRMAOS = 2
+
 /**
  * Troca o token de renovação por outro par. O velho ainda serve por um minuto, enquanto nenhum dos
  * que saíram dele foi usado: é a janela de duas trocas ao mesmo tempo ou de uma resposta que se
- * perdeu. O primeiro sucessor usado confirma a troca e apaga os irmãos. Fora disso, o velho de volta
- * é vazamento.
+ * perdeu, e por isso dá no máximo dois pares. O primeiro sucessor usado confirma a troca e descarta o
+ * irmão. Fora disso, o velho de volta é vazamento. O irmão descartado que volta pode ser só o mesmo
+ * assistente atrasado ou alguém que copiou o token: não vale, e a pessoa e o Administrador são avisados.
  */
 export async function renovar(p: Portas, c: Configuracao, cliente: Cliente, corpo: Record<string, string>): Promise<Tokens> {
   if (corpo.resource !== undefined && corpo.resource !== c.recurso) throw new ErroDeConcessao('invalid_target', 'O token só vale para o MCP da Heild.')
@@ -132,14 +137,23 @@ export async function renovar(p: Portas, c: Configuracao, cliente: Cliente, corp
     await p.noEscritorio(esc, 'mcp-aberto', async (tx): Promise<Desfecho> => {
       // A conexão trava primeiro: duas renovações ao mesmo tempo entram em fila, e a segunda vê a primeira.
       const [x] = await tx`select c.* from mcp_conexao c where c.id = (select t.conexao_id from mcp_token t where t.token_hash = ${h} and t.tipo = 'renovacao') for update`
-      const [t] = await tx`select k.usado_em, k.expira_em, k.pai_hash,
+      const [t] = await tx`select k.usado_em, k.expira_em, k.pai_hash, k.descartado_em, k.reaparecido_em,
+          (select count(*)::int from mcp_token s where s.escritorio_id = k.escritorio_id and s.conexao_id = k.conexao_id and s.tipo = 'renovacao' and s.pai_hash = k.token_hash) as sucessores,
           k.usado_em > now() - make_interval(secs => ${c.renovacaoJanelaSegundos}) and not exists (select 1 from mcp_token s where s.escritorio_id = k.escritorio_id and s.conexao_id = k.conexao_id and s.tipo = 'renovacao' and s.pai_hash = k.token_hash and s.usado_em is not null) as na_janela
         from mcp_token k where k.token_hash = ${h} and k.tipo = 'renovacao'`
       if (!x || !t || x.client_id !== cliente.client_id) return falha('invalid_grant', INVALIDO)
+      if (t.descartado_em) {
+        if (!t.reaparecido_em && !x.revogado_em) {
+          await tx`update mcp_token set reaparecido_em = now() where token_hash = ${h}`
+          await reapareceu(p, tx, { escritorio_id: esc, conexao_id: String(x.id), usuario_id: String(x.usuario_id), aplicativo: String(x.aplicativo) })
+        }
+        return falha('invalid_grant', INVALIDO)
+      }
       if (t.usado_em && !t.na_janela) {
         await derrubar(p, tx, { escritorio_id: esc, conexao_id: String(x.id), por: null, motivo: 'renovacao_reusada', perfil: null })
         return falha('invalid_grant', INVALIDO)
       }
+      if (t.usado_em && Number(t.sucessores) >= IRMAOS) return falha('invalid_grant', INVALIDO)
       if (x.revogado_em || passou(x.expira_em) || passou(t.expira_em) || x.recurso !== c.recurso || !sessao) return falha('invalid_grant', INVALIDO)
       if ((await escritorioAceita(tx, String(x.fornecedor))) !== 'sim') return falha('invalid_grant', INVALIDO)
       if (!(await tx`select 1 from mcp_conector where id = ${x.conector_id} and removido_em is null`).length) return falha('invalid_grant', INVALIDO)
@@ -156,16 +170,24 @@ export async function renovar(p: Portas, c: Configuracao, cliente: Cliente, corp
       if (!t.usado_em) {
         await tx`update mcp_token set usado_em = now() where token_hash = ${h}`
         if (t.pai_hash) {
-          // Confirmou a troca: os irmãos e os acessos que saíram com eles deixam de existir.
-          const irmaos = (await tx`delete from mcp_token where escritorio_id = ${esc} and conexao_id = ${x.id} and tipo = 'renovacao' and pai_hash = ${t.pai_hash} and token_hash <> ${h} returning token_hash`).map((i) => String(i.token_hash))
+          // Confirmou a troca: o irmão deixa de valer (e fica marcado), e o acesso que saiu com ele some.
+          const irmaos = (await tx`update mcp_token set descartado_em = now() where escritorio_id = ${esc} and conexao_id = ${x.id} and tipo = 'renovacao' and pai_hash = ${t.pai_hash} and token_hash <> ${h} returning token_hash`).map((i) => String(i.token_hash))
           if (irmaos.length) await tx`delete from mcp_token where escritorio_id = ${esc} and conexao_id = ${x.id} and tipo = 'acesso' and pai_hash = any(${irmaos})`
         }
       }
       // A renovação já trocada fica 30 dias, para o reuso dela ainda ser reconhecido; depois sai.
-      await tx`delete from mcp_token where escritorio_id = ${esc} and conexao_id = ${x.id} and ((tipo = 'acesso' and expira_em < now()) or (tipo = 'renovacao' and usado_em < now() - interval '30 days'))`
+      await tx`delete from mcp_token where escritorio_id = ${esc} and conexao_id = ${x.id} and ((tipo = 'acesso' and expira_em < now()) or (tipo = 'renovacao' and coalesce(usado_em, descartado_em) < now() - interval '30 days'))`
       return emitir(tx, c, { escritorio_id: esc, conexao_id: String(x.id), client_id: cliente.client_id, pai: h, escopos, ate: String(x.expira_em) })
     }),
   )
+}
+
+/** Duas mãos usaram a mesma renovação. Uma vez por token: evento à vista e aviso, sem derrubar quem está usando. */
+async function reapareceu(p: Portas, tx: Tx, x: { escritorio_id: string; conexao_id: string; usuario_id: string; aplicativo: string }): Promise<void> {
+  const [u] = await tx`select nome from usuario where id = ${x.usuario_id}`
+  const nome = String(u?.nome ?? x.usuario_id)
+  await p.avisarConexao(tx, { ...x, titulo: `Uso duplicado na conexão de ${nome} com um assistente`, corpo: `Conector: ${x.aplicativo}. O mesmo token foi usado em dois lugares. Pode ser o próprio assistente repetindo um pedido. Se você não reconhece, revogue agora e conecte de novo.` })
+  await p.evento(tx, { escritorio_id: x.escritorio_id, perfil: null, sessao: `mcp:${x.conexao_id}`, origem: 'api_externa' }, { visivel: true, nome: 'mcp.conexao.uso_duplicado', texto: `A conexão do assistente ${x.aplicativo}, de ${nome}, teve um token de renovação usado em dois lugares: o segundo foi recusado`, ref: x.conexao_id })
 }
 
 async function emitir(tx: Tx, c: Configuracao, o: { escritorio_id: string; conexao_id: string; client_id: string; pai: string | null; escopos: string[]; ate: string }): Promise<Tokens> {
@@ -206,20 +228,25 @@ export async function travarPropostas(tx: Tx, escritorio_id: string, conexoes: s
 export async function derrubar(p: Portas, tx: Tx, o: { escritorio_id: string; conexao_id: string; por: string | null; motivo: string; perfil: Perfil | null }): Promise<boolean> {
   await travarPropostas(tx, o.escritorio_id, [o.conexao_id])
   const [x] = await tx`update mcp_conexao set revogado_em = now(), revogado_por = ${o.por}, revogado_motivo = ${o.motivo} where id = ${o.conexao_id} and revogado_em is null returning aplicativo, usuario_id`
-  if (!x) return false
-  await tx`delete from mcp_token where escritorio_id = ${o.escritorio_id} and conexao_id = ${o.conexao_id}`
   const seguranca = POR_SEGURANCA[o.motivo]
+  if (x) await tx`delete from mcp_token where escritorio_id = ${o.escritorio_id} and conexao_id = ${o.conexao_id}`
+  // Já estava revogada: só o sinal de vazamento ainda tem o que fazer, com as propostas que ficaram.
+  else if (!seguranca?.vazamento) return false
   // Vazamento: o que estava pendente pode não ter vindo do assistente da pessoa, e é recusado junto.
   const recusadas = seguranca?.vazamento ? await p.recusarPorSeguranca(tx, o.escritorio_id, o.conexao_id, `Recusada por segurança: ${seguranca.texto}.`) : 0
-  // Nos outros casos as propostas pendentes seguem de pé, e o cartão avisa quem vai decidir.
-  await tx`update cartao_aprovacao set resumo_humano = resumo_humano || to_char(now() at time zone 'America/Sao_Paulo', '" (conexão revogada em "DD/MM/YYYY")"'), extras = jsonb_set(extras, '{mcp_aberto,conexao_revogada_em}', to_jsonb(now()))
-    where escritorio_id = ${o.escritorio_id} and status = 'pendente' and pedido_por_tipo = 'usuario' and extras ? 'mcp_aberto' and extras -> 'mcp_aberto' ->> 'conexao_id' = ${o.conexao_id}`
+  // Nos outros casos as propostas pendentes seguem de pé, e o cartão avisa quem vai decidir. Também o que
+  // não deu para recusar (a recusa de cada um tem o próprio ponto de retorno, e a revogação vale igual).
+  const sobraram = (await tx`update cartao_aprovacao set resumo_humano = case when extras -> 'mcp_aberto' ? 'conexao_revogada_em' then resumo_humano else resumo_humano || to_char(now() at time zone 'America/Sao_Paulo', '" (conexão revogada em "DD/MM/YYYY")"') end,
+      extras = jsonb_set(extras, '{mcp_aberto,conexao_revogada_em}', coalesce(extras -> 'mcp_aberto' -> 'conexao_revogada_em', to_jsonb(now())))
+    where escritorio_id = ${o.escritorio_id} and status = 'pendente' and pedido_por_tipo = 'usuario' and extras ? 'mcp_aberto' and extras -> 'mcp_aberto' ->> 'conexao_id' = ${o.conexao_id} returning id`).length
   if (seguranca) {
-    const [u] = await tx`select nome from usuario where id = ${x.usuario_id}`
-    const pendentes = recusadas ? `, e ${recusadas === 1 ? 'a proposta pendente foi recusada' : `as ${recusadas} propostas pendentes foram recusadas`}` : ''
-    await p.evento(tx, { escritorio_id: o.escritorio_id, perfil: null, sessao: `mcp:${o.conexao_id}`, origem: 'api_externa' }, { nome: 'mcp.conexao.revogar', texto: `A conexão do assistente ${x.aplicativo}, de ${u?.nome ?? x.usuario_id}, foi revogada por segurança (${seguranca.texto})${pendentes}`, ref: o.conexao_id })
-  } else if (o.perfil) await p.evento(tx, { escritorio_id: o.escritorio_id, perfil: o.perfil, sessao: `mcp:${o.conexao_id}`, origem: o.motivo === 'pessoa' || o.motivo === 'administrador' || o.motivo === 'escritorio_desligado' || o.motivo === 'conector_removido' ? 'tela' : 'api_externa' }, { nome: 'mcp.conexao.revogar', texto: `${o.perfil.nome} ${MOTIVOS[o.motivo]} a conexão do assistente ${x.aplicativo}`, ref: o.conexao_id })
-  return true
+    if (!x && !recusadas && !sobraram) return false
+    const [k] = await tx`select c.aplicativo, coalesce(u.nome, c.usuario_id) as nome from mcp_conexao c left join usuario u on u.escritorio_id = c.escritorio_id and u.id = c.usuario_id where c.id = ${o.conexao_id}`
+    const pendentes = (recusadas ? `, e ${recusadas === 1 ? 'a proposta pendente foi recusada' : `as ${recusadas} propostas pendentes foram recusadas`}` : '') + (seguranca.vazamento && sobraram ? `. Não deu para recusar ${sobraram}: confira na central de aprovações` : '')
+    const conexao = `A conexão do assistente ${k.aplicativo}, de ${k.nome},`
+    await p.evento(tx, { escritorio_id: o.escritorio_id, perfil: null, sessao: `mcp:${o.conexao_id}`, origem: 'api_externa' }, { visivel: true, nome: x ? 'mcp.conexao.revogar' : 'mcp.conexao.vazamento', texto: `${conexao} ${x ? 'foi revogada por segurança' : 'já revogada, deu sinal de vazamento'} (${seguranca.texto})${pendentes}`, ref: o.conexao_id })
+  } else if (o.perfil) await p.evento(tx, { escritorio_id: o.escritorio_id, perfil: o.perfil, sessao: `mcp:${o.conexao_id}`, origem: o.motivo === 'pessoa' || o.motivo === 'administrador' || o.motivo === 'escritorio_desligado' || o.motivo === 'conector_removido' ? 'tela' : 'api_externa' }, { nome: 'mcp.conexao.revogar', texto: `${o.perfil.nome} ${MOTIVOS[o.motivo]} a conexão do assistente ${x!.aplicativo}`, ref: o.conexao_id })
+  return !!x
 }
 
 /** RFC 7009: o assistente avisa que não usa mais o token. Vale para os dois tipos e derruba a conexão. */

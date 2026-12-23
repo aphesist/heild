@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api, ateCodigo, banco, chamar, chamarApi, conectar, ligar, renovarToken, rpc, sessao, trocar } from './ajuda.ts'
 
 /** Renovação concorrente, resposta perdida e reuso de verdade; e o que a revogação por segurança leva junto. */
@@ -18,19 +18,31 @@ const par = async (t: string) => {
 }
 
 describe('a janela da troca', () => {
-  it('trocas ao mesmo tempo: todas recebem par válido; o primeiro sucessor usado confirma e apaga os irmãos', async () => {
+  it('trocas ao mesmo tempo: no máximo dois pares; o primeiro sucessor usado confirma e descarta o irmão', async () => {
     const c = await conectar(app)
-    const pares = await Promise.all([1, 2, 3].map(() => par(c.renovacao)))
-    expect(new Set(pares.map((x) => x.renovacao)).size).toBe(3)
-    for (const x of pares) expect(await vale(x.acesso)).toBe(true)
-    const [a, b, d] = pares
+    const r = await Promise.all([1, 2, 3, 4, 5].map(() => renovarToken(app, c.renovacao)))
+    expect(r.map((x) => x.statusCode).sort()).toEqual([200, 200, 400, 400, 400])
+    expect(await motivo(c.id)).toBeNull()
+    const [a, b] = r.filter((x) => x.statusCode === 200).map((x) => ({ acesso: x.json().access_token as string, renovacao: x.json().refresh_token as string }))
+    for (const x of [a, b]) expect(await vale(x.acesso)).toBe(true)
     const depois = await par(a.renovacao)
     expect(await vale(a.acesso)).toBe(true)
-    for (const irmao of [b, d]) {
-      expect(await vale(irmao.acesso)).toBe(false)
-      // Nunca foi usado: não é sinal de vazamento, só não vale mais.
-      expect((await renovarToken(app, irmao.renovacao)).json().error).toBe('invalid_grant')
-    }
+    expect(await vale(b.acesso)).toBe(false)
+    expect(await vale(depois.acesso)).toBe(true)
+  })
+
+  it('o irmão descartado que volta: não vale, deixa evento e avisa a pessoa e o Administrador, uma vez só', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    // Quem copiou a renovação a usa junto com o assistente: cada um sai com um par.
+    const [assistente, copia] = [await par(c.renovacao), await par(c.renovacao)]
+    const depois = await par(assistente.renovacao)
+    const avisos = () => banco()`select titulo, destinatario_ids, acao from notificacao where acao ->> 'conexao_mcp' = ${c.id} and titulo like 'Uso duplicado%'`
+    expect(await avisos()).toHaveLength(0)
+    for (let i = 0; i < 3; i++) expect((await renovarToken(app, copia.renovacao)).json().error).toBe('invalid_grant')
+    expect(await avisos()).toMatchObject([{ destinatario_ids: ['u1', 'u3'] }])
+    const ev = await banco()`select ator_tipo, visivel_na_linha_do_tempo as visivel, hash is not null as na_cadeia from evento where nome = 'mcp.conexao.uso_duplicado' and resultado_ref = ${c.id}`
+    expect(ev).toEqual([{ ator_tipo: 'sistema', visivel: true, na_cadeia: true }])
+    // Quem estava usando segue: não dá para saber qual dos dois é o de verdade.
     expect(await motivo(c.id)).toBeNull()
     expect(await vale(depois.acesso)).toBe(true)
   })
@@ -103,6 +115,8 @@ describe('limpeza', () => {
 })
 
 describe('revogação por segurança', () => {
+  const situacao = async (id: string) => (await banco()`select status, resumo_humano from cartao_aprovacao where id = ${id}`)[0]
+
   const propor = async (acesso: string, titulo: string) => {
     const [t] = await banco()`select id from tarefa where escritorio_id = 'esc-andrade' and setor_id = 'dp' and status = 'a_fazer' order by id limit 1`
     const r = await chamar(app, acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo } })
@@ -147,6 +161,41 @@ describe('revogação por segurança', () => {
       await banco()`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u3'`
     }
     await conferir(x.conexao_id, [id], /código de autorização usado duas vezes/)
+  })
+
+  it('conexão já revogada: o sinal de vazamento que chega depois ainda recusa as que ficaram', async () => {
+    const { codigo, verificador } = await ateCodigo(app, { usuario: 'u3' })
+    const t = (await trocar(app, { code: codigo, code_verifier: verificador })).json()
+    const [x] = await banco()`select conexao_id from mcp_token where token_hash = ${hash(t.access_token)}`
+    const id = await propor(t.access_token, 'Ficou depois de revogar')
+    expect((await chamarApi(app, await sessao(app, 'u3'), 'POST', '/v1/mcp-aberto/conexoes/revogar', { conexao_id: x.conexao_id, recusar_pendentes: false })).status).toBe(200)
+    expect((await situacao(id)).status).toBe('pendente')
+    for (let i = 0; i < 2; i++) await trocar(app, { code: codigo, code_verifier: verificador })
+    expect((await situacao(id)).status).toBe('recusado')
+    const ev = await banco()`select texto from evento where nome = 'mcp.conexao.vazamento' and resultado_ref = ${x.conexao_id}`
+    expect(ev).toHaveLength(1)
+    expect(ev[0].texto).toMatch(/já revogada.*código de autorização usado duas vezes.*a proposta pendente foi recusada/)
+  })
+
+  it('uma proposta que não dá para recusar não segura a revogação nem as outras', async () => {
+    const c = await conectar(app, { usuario: 'u3' })
+    const [ruim, boa] = [await propor(c.acesso, 'Trava ao recusar'), await propor(c.acesso, 'Recusa normal')]
+    await par((await par(c.renovacao)).renovacao)
+    await banco().unsafe(`create function public.teste_trava() returns trigger language plpgsql as $$ begin if new.id = '${ruim}' and new.status = 'recusado' then raise exception 'falha de teste'; end if; return new; end $$; create trigger teste_trava before update on public.cartao_aprovacao for each row execute function public.teste_trava()`)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect((await renovarToken(app, c.renovacao)).json().error).toBe('invalid_grant')
+      expect(log).toHaveBeenCalledOnce()
+    } finally {
+      log.mockRestore()
+      await banco().unsafe('drop trigger teste_trava on public.cartao_aprovacao; drop function public.teste_trava()')
+    }
+    expect(await motivo(c.id)).toBe('renovacao_reusada')
+    expect(await vale(c.acesso)).toBe(false)
+    expect((await situacao(boa)).status).toBe('recusado')
+    expect(await situacao(ruim)).toMatchObject({ status: 'pendente', resumo_humano: expect.stringContaining('conexão revogada em') })
+    const [e] = await banco()`select texto from evento where nome = 'mcp.conexao.revogar' and resultado_ref = ${c.id}`
+    expect(e.texto).toContain('a proposta pendente foi recusada. Não deu para recusar 1')
   })
 
   it('reuso e decisão da pessoa ao mesmo tempo: uma decisão só, sem trava', async () => {

@@ -14,7 +14,9 @@ const SEM_PROXY = 'nenhum'
 /**
  * A lista de proxies confiáveis: só IP ou rede escrita por extenso. "Confiar em todos" (`true`, `*`,
  * `/0`, número de saltos) derruba a subida: qualquer um escolheria o próprio endereço no cabeçalho
- * e passaria pelos limites por endereço. `nenhum` declara que não há proxy na frente.
+ * e passaria pelos limites por endereço. O IPv4 também se escreve dentro do IPv6 (`::ffff:a.b.c.d`),
+ * e a rede que o contém vale para ele: aí o mínimo é o mesmo do IPv4. `nenhum` declara que não há
+ * proxy na frente.
  */
 export function lerProxies(v: string | undefined): string[] {
   if (v?.trim() === SEM_PROXY) return []
@@ -22,11 +24,24 @@ export function lerProxies(v: string | undefined): string[] {
   for (const x of lista) {
     const [ip, rede, ...resto] = x.split('/')
     const versao = isIP(ip)
-    const minimo = versao === 4 ? 8 : 16
-    const bits = rede === undefined ? minimo : /^\d{1,3}$/.test(rede) ? Number(rede) : -1
-    if (!versao || resto.length || bits < minimo || bits > (versao === 4 ? 32 : 128)) throw new Error(`HEILD_PROXIES_CONFIAVEIS: "${x}" não vale. Use IPs ou redes por extenso (ex.: 10.0.0.5, 10.1.0.0/16), nunca "todos"; sem proxy, "nenhum".`)
+    const maximo = versao === 4 ? 32 : 128
+    const bits = rede === undefined ? maximo : /^\d{1,3}$/.test(rede) ? Number(rede) : -1
+    const minimo = versao === 4 ? 8 : versao === 6 && alcancaIpv4(ip, bits) ? 96 + 8 : 16
+    if (!versao || resto.length || bits < minimo || bits > maximo) throw new Error(`HEILD_PROXIES_CONFIAVEIS: "${x}" não vale. Use IPs ou redes por extenso (ex.: 10.0.0.5, 10.1.0.0/16), nunca "todos"; sem proxy, "nenhum".`)
   }
   return lista
+}
+
+/** A rede IPv6 tem em comum com `::ffff:0:0/96` (o IPv4 mapeado) algum endereço? Na dúvida, sim. */
+function alcancaIpv4(ip: string, bits: number): boolean {
+  if (bits < 0 || bits > 128 || !URL.canParse(`http://[${ip}]`)) return true
+  // O URL devolve a forma canônica, só com grupos em hexadecimal.
+  const [antes, depois] = new URL(`http://[${ip}]`).hostname.slice(1, -1).split('::')
+  const grupos = (x: string | undefined) => (x ? x.split(':') : [])
+  const zeros = Array<string>(8 - grupos(antes).length - grupos(depois).length).fill('0')
+  const n = BigInt('0x' + [...grupos(antes), ...zeros, ...grupos(depois)].map((g) => g.padStart(4, '0')).join(''))
+  const fora = BigInt(128 - Math.min(bits, 96))
+  return n >> fora === (0xffffn << 32n) >> fora
 }
 
 export const config = {

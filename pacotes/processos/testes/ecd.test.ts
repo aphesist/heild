@@ -273,6 +273,13 @@ describe('CTB-ECD-TRANSMITIR', () => {
     expect(c!.pode_aprovar).toEqual(expect.arrayContaining(['u-admin', 'u-gestora']))
     expect(c!.pode_aprovar).not.toContain('u-ana')
     await admin`update bolsa_setor set saldo_centavos = 500 where escritorio_id = ${s.esc}`
+    // Outro cartão com o id desta execução gravado nele não a retoma, de nenhum tipo.
+    for (const tipo of ['orcamento', 'escolha_responsavel', 'nao_consegui']) {
+      const falso = `falso-${tipo}-${execucao_id}`
+      await admin`insert into cartao_aprovacao (escritorio_id, id, ferramenta, resumo_humano, pedido_por_tipo, pode_aprovar, status, execucao_id, tipo, opcoes) values (${s.esc}, ${falso}, 'tarefa.atualizar', 'Outro assunto', 'usuario', '{u-ana}', 'pendente', ${execucao_id}, ${tipo}, '[{"usuario_id":"u-ana"}]')`
+      for (const decisao of ['aprovar', 'recusar']) expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-ana'), 'aprovacao.decidir', { cartao_id: falso, decisao }), `${tipo} ${decisao}`).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_FORA_DE_HORA' })
+    }
+    expect((await estado(s.esc, execucao_id)).estado).toBe('parcial')
     await h.registro.chamar(await pessoa(admin, s.esc, 'u-gestora'), 'aprovacao.decidir', { cartao_id: c!.id, decisao: 'aprovar' })
     await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
     expect(await contar(admin, 'chamada_modelo', { execucao_id })).toBe(1)

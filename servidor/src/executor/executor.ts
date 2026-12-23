@@ -7,25 +7,29 @@ import {
   comoAtor,
   definirGeradorId,
   definirModoAprovacao,
+  ErroAlcada,
   ErroAprovacao,
   ErroPermissao,
   ErroRegra,
+  ferramentaDoCatalogo,
   nomeDoAtor,
   novoIdPadrao,
+  podeAprovar,
   registrarEvento,
   repos,
   sha256Hex,
+  type Alcada,
   type ComandoValidado,
   type NomeTabela,
   type Registro,
   type RespostaOk,
   type RespostaValidado,
 } from '@heild/dominio'
-import type { Sessao } from '../auth/sessao.ts'
+import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
-import { protegerCartaoDeFora } from './cartao-de-fora.ts'
+import { protegerCartao, type EscritaDoCartao } from './cartao-de-fora.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
@@ -211,7 +215,7 @@ export interface Aplicado {
 }
 
 /** Grava o que a operação fez, na ordem: linhas (inserir, atualizar com a versão lida, excluir) e depois os eventos na cadeia. */
-export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInterno = false): Promise<Aplicado> {
+export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartao: EscritaDoCartao = null): Promise<Aplicado> {
   const esc = p.sessao.claims.escritorio_id
   const colunas = await colunasDe(tx)
   // A última escrita de cada (tabela, id) vale; a ordem é a da primeira.
@@ -245,7 +249,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
       ;(r.removidas[tabela] ??= []).push(id)
       continue
     }
-    if (tabela === 'cartao_aprovacao' && !cartaoInterno) protegerCartaoDeFora(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>)
+    if (tabela === 'cartao_aprovacao') protegerCartao(antes as unknown as Record<string, unknown> | undefined, linha as unknown as Record<string, unknown>, cartao, p.sessao.ctx.ator.tipo === 'pessoa' ? p.sessao.ctx.ator.perfil.usuario_id : null)
     const pronta = prepararLinha(tx, tabela, linha, cols, esc)
     if (!antes) {
       const [nova] = await tx`insert into ${tx(tabela)} ${tx(pronta.valores, pronta.colunas)} returning *`
@@ -302,17 +306,42 @@ export interface CartaoDeFora {
 }
 
 /**
- * Integrante pediu algo irreversível (ou que pede aprovação): vira cartão para o dono decidir
- * (Fundações 3.3, 6.4). O cartão guarda o comando exato (e o hash dele), a entrada da ferramenta
- * tipada (para editar antes de aprovar) e as versões das linhas lidas.
+ * Quem decide o cartão. Integrante: o dono dele (que o `autorizar` já conferiu). Pessoa, sistema,
+ * integrante sem dono ou operação com alçada: quem o `autorizar` deixa usar a ferramenta e tem a
+ * alçada pedida (sem ela: Gestor do setor ou Administrador, nunca quem pediu). Ninguém: recusa, em
+ * vez de um cartão que pessoa alguma poderia decidir.
+ */
+async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_aprovar: string[]; alcada?: Alcada }> {
+  const ator = p.sessao.ctx.ator
+  if (!(e instanceof ErroAlcada) && ator.tipo === 'integrante' && ator.dono) return { pode_aprovar: [ator.dono.usuario_id] }
+  const alcada: Alcada = e instanceof ErroAlcada ? e.alcada : { papel_minimo: 'gestor', fora: ator.tipo === 'pessoa' ? [ator.perfil.usuario_id] : [] }
+  const f = ferramentaDoCatalogo(e.ferramenta)
+  const pode_aprovar = (await carregarPerfis(tx, { cliente_id: e.alvo.cliente_id })).filter((x) => podeAprovar(x, f, e.alvo, alcada)).map((x) => x.usuario_id)
+  if (!pode_aprovar.length) {
+    const quem = alcada.papel_minimo === 'administrador' ? 'um Administrador' : 'um Administrador ou um Gestor do setor'
+    throw new ErroApi('SEM_APROVADOR', {
+      ferramenta: e.ferramenta,
+      mensagem: `Isto precisa da aprovação de ${quem}${alcada.fora.length ? ', que não seja quem pediu, lançou ou já aprovou' : ''}, e não há ninguém ativo assim no escritório. Dê o papel ou o setor a outra pessoa em Configurações e peça de novo.`,
+      detalhes: { papel_minimo: alcada.papel_minimo, nao_podem: alcada.fora },
+    })
+  }
+  return { pode_aprovar, alcada }
+}
+
+/**
+ * Algo pede a aprovação de uma pessoa: vira cartão (Fundações 3.3, 6.4), para o dono do integrante
+ * ou para quem tem alçada. O cartão guarda o comando exato (e o hash dele), a entrada da ferramenta
+ * tipada (para editar antes de aprovar), as versões das linhas lidas e a alçada, conferida de novo
+ * na decisão.
  */
 export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?: BancoServidor, deFora?: CartaoDeFora): Promise<Resultado> {
   const esc = p.sessao.claims.escritorio_id
   const ator = p.sessao.ctx.ator
   const dono = deFora ? deFora.usuario_id : ator.tipo === 'integrante' ? (ator.dono?.usuario_id ?? null) : null
+  const { pode_aprovar, alcada }: { pode_aprovar: string[]; alcada?: Alcada } = deFora ? { pode_aprovar: [deFora.usuario_id] } : await quemDecide(tx, p, e)
   const bs = new BancoServidor(esc)
   const expira = new Date(Date.now() + 48 * 3600_000).toISOString()
-  const resumo = deFora?.resumo_humano ?? `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
+  const resumo = deFora ? deFora.resumo_humano : e instanceof ErroAlcada ? e.resumo : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {
     bs.recomecar()
@@ -329,10 +358,12 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
               ...(p.confiavel ? { entrada: p.entradaOriginal } : {}),
               ...(p.texto !== undefined ? { texto: p.texto } : {}),
               versoes: lido ? versoesLidas(lido, e.registro) : {},
+              ...(alcada ? { alcada } : {}),
+              ...(e instanceof ErroAlcada ? { executa_como: 'decisor' } : {}),
             },
             // Coluna da B2 (o hash do que o cartão executa), fora do tipo do wireframe.
             ...({ argumentos_hash: hashDoComando(p.rotulo, p.comando) } as object),
-            resumo_humano: resumo, pedido_por_tipo: deFora ? 'usuario' : 'integrante', pedido_por_id: deFora ? deFora.usuario_id : ator.tipo === 'integrante' ? ator.id : null, ...(deFora ? { extras: deFora.extras } : {}), usuario_dono_id: dono, pode_aprovar: dono ? [dono] : [], status: 'pendente', expira_em: expira },
+            resumo_humano: resumo, pedido_por_tipo: ator.tipo === 'pessoa' ? 'usuario' : ator.tipo === 'sistema' ? 'sistema' : 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, ...(deFora ? { extras: deFora.extras } : {}), usuario_dono_id: dono, pode_aprovar, status: 'pendente', expira_em: expira },
           { ctx: p.sessao.ctx, semAutorizar: true, texto: deFora ? resumo : `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
         ),
       )
@@ -344,7 +375,7 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   if (!cartao) throw new ErroApi('ERRO_INTERNO')
   // O evento do cartão registra que a ferramenta ficou aguardando aprovação.
   for (const esc2 of bs.escritas) if (esc2.tabela === 'evento' && esc2.linha) Object.assign(esc2.linha, { resultado: 'aguardando_aprovacao', ferramenta: e.ferramenta })
-  const aplicado = await aplicar(tx, bs, p, !!deFora)
+  const aplicado = await aplicar(tx, bs, p, 'nasce')
   const corpo = { resultado: 'aguardando_aprovacao', cartao_id: cartao.id, resumo_humano: resumo, expira_em: expira, linhas: aplicado.linhas, eventos: aplicado.eventos, evento_id: aplicado.eventos.at(-1) ?? null }
   if (p.chave) await tx`update idempotencia set status_http = 202, resposta = ${tx.json(corpo as never)} where escritorio_id = ${esc} and chave = ${p.chave}`
   return { status: 202, corpo }

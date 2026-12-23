@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { api, ateCodigo, ateConsentimento, banco, chamar, chamarApi, conectar, ligar, renovarToken, postar, CLAUDE_WEB, rpc, sessao, trocar } from './ajuda.ts'
+import { api, ateCodigo, ateConsentimento, banco, chamar, chamarApi, CLAUDE, conectar, ligar, renovarToken, postar, CLAUDE_WEB, rpc, sessao, trocar } from './ajuda.ts'
 
 const app = api()
 beforeAll(async () => {
@@ -171,7 +171,9 @@ describe('conexões', () => {
     const [a, ...resto] = await avisos(c.id)
     expect(resto).toHaveLength(0)
     expect(a).toMatchObject({ destinatario_tipo: 'usuario', destinatario_ids: ['u1', 'u3'], titulo: `Um assistente foi conectado à conta de ${ana.nome}`, prioridade: 'alta', publicada_por_tipo: 'sistema', lida_por: [], acao: { modulo: 'config', aba: 'conectores', conexao_mcp: c.id } })
-    expect(a.corpo).toContain('Conector: Claude.')
+    expect(a.corpo).toMatch(/^Conector: Claude\. Autorizado em \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}, do endereço 10\.9\.\d+\.\d+\. /)
+    // E o evento fica à vista, na linha do tempo.
+    expect(await banco()`select ator_id, visivel_na_linha_do_tempo as visivel from evento where nome = 'mcp.conexao.autorizar' and resultado_ref = ${c.id}`).toEqual([{ ator_id: 'u3', visivel: true }])
     expect((await renovarToken(app, c.renovacao)).statusCode).toBe(200)
     expect(await avisos(c.id)).toHaveLength(1)
     // Chega ao sino de quem deve, e só a eles.
@@ -202,6 +204,18 @@ describe('conexões', () => {
   it('as duas telas dizem, em destaque, para só continuar quem começou a ligação', async () => {
     const { inicio, tela } = await ateConsentimento(app, { usuario: 'u3' })
     for (const t of [inicio, tela]) expect(t.body).toContain('<strong>Só continue se foi você que iniciou esta conexão agora, no seu assistente.</strong>')
+  })
+
+  it('o consentimento diz quantas conexões a pessoa já tem com aquele conector: só as dela, vivas e dele', async () => {
+    const tela = async () => (await ateConsentimento(app, { usuario: 'u7' })).tela.body
+    expect(await tela()).not.toContain('Você já tem')
+    const a = await conectar(app, { usuario: 'u7' })
+    await conectar(app, { usuario: 'u7', client_id: CLAUDE, retorno: 'http://localhost:4000/callback' })
+    expect(await tela()).toContain('Você já tem uma conexão ativa com este conector')
+    await conectar(app, { usuario: 'u7' })
+    expect(await tela()).toContain('Você já tem 2 conexões ativas com este conector')
+    expect((await como('u7', 'POST', '/conexoes/revogar', { conexao_id: a.id, recusar_pendentes: false })).status).toBe(200)
+    expect(await tela()).toContain('Você já tem uma conexão ativa')
   })
 
   it('proposta e revogação ao mesmo tempo: não sobra pendente de conexão revogada, nem trava', async () => {

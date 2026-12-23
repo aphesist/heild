@@ -79,7 +79,7 @@ export function ligarMcpAberto(app: FastifyInstance, sql: Sql, leituras: Registr
     async evento(tx, p, e) {
       const bs = new BancoServidor(p.escritorio_id)
       const ctx: Contexto = { ator: p.perfil ? { tipo: 'pessoa', perfil: p.perfil } : SISTEMA, origem: p.origem }
-      comBanco(bs, () => bs.transacao((t) => registrarEvento(t, ctx, { nome: e.nome, ferramenta: 'escritorio.configurar', texto: e.texto, resultado_ref: e.ref, visivel_na_linha_do_tempo: false })))
+      comBanco(bs, () => bs.transacao((t) => registrarEvento(t, ctx, { nome: e.nome, ferramenta: 'escritorio.configurar', texto: e.texto, resultado_ref: e.ref, visivel_na_linha_do_tempo: !!e.visivel })))
       const linhas = bs.escritas.filter((x) => x.tabela === 'evento' && x.linha).map((x) => x.linha!) as Registro[]
       await gravarEventos(tx as never, p.escritorio_id, linhas, { sessao_auth_id: p.sessao, idempotencia_chave: null })
     },

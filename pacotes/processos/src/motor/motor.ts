@@ -773,6 +773,8 @@ export class Motor {
       }
       const ex = c.execucao_id ? await this.travar(tx, c.execucao_id) : null
       if (!ex) throw new ErroRegra('CARTAO_SEM_EXECUCAO', 'Cartão sem execução: decida pelo executor geral.')
+      // Vale para todo tipo de cartão: outro cartão, com o id desta execução gravado nele, não a retoma.
+      if (ex.cartao_id !== c.id) throw new ErroRegra('CARTAO_FORA_DE_HORA', 'A execução não está esperando este cartão.')
       const p = this.versao(ex.procedimento_id, ex.versao)
       const s = await this.estado(tx, ex, p)
       const decidir = async (status: string, argumentos?: unknown) => {

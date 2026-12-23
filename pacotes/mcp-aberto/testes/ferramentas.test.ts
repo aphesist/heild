@@ -206,8 +206,10 @@ describe('proposta', () => {
     const { corpo } = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Forjado' } })
     await banco()`insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar, status, expira_em, extras, id)
       select escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, 'usuario', 'u1', 'u1', '{u4}', 'pendente', expira_em, extras, 'cartao-forjado' from cartao_aprovacao where id = ${corpo.cartao_id}`
+    // Tudo no cartão está certo (comando, hash, prazo, quem decide), menos a conexão, que é de outra pessoa.
     const r = await decidir('u4', 'cartao-forjado')
-    expect(r.status).toBeGreaterThanOrEqual(400)
+    expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'NEGADO'])
+    expect(r.corpo.mensagem).toContain('não confere com a conexão')
     expect((await banco()`select titulo from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0].titulo).not.toBe('Forjado')
   })
 
@@ -223,9 +225,7 @@ describe('proposta', () => {
       ['/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: ['cartao-que-nao-existe', 'aprovado', { criarSeFaltar: falso }], ids: [] } }],
       ['/v1/operacoes', { comando: { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha: { ...falso, id: 'cartao-pela-linha' } }], remover: [] } }],
     ] as [string, Record<string, unknown>][]) {
-      const r = await chamarApi(app, quem, 'POST', url, d)
-      expect(r.status, `${url}: ${JSON.stringify(r.corpo)}`).toBeGreaterThanOrEqual(400)
-      barrado(r, JSON.stringify(d).slice(0, 120))
+      barrado(await chamarApi(app, quem, 'POST', url, d), JSON.stringify(d).slice(0, 120))
     }
     expect(await banco()`select 1 from cartao_aprovacao where resumo_humano = 'Forjado'`).toHaveLength(0)
   })
@@ -241,17 +241,18 @@ describe('proposta', () => {
       { ...antes.extras, mcp_aberto: { ...antes.extras.mcp_aberto, aplicativo: 'Heild' } },
       semMarca,
       {},
+      // Lista do que pode, e não do que não pode: chave nova também não entra.
+      { ...antes.extras, decidido_por_nome: 'Ana' },
+      { ...antes.extras, chave_nova: 1 },
     ]
     for (const u of ['u4', 'u3', 'u1']) {
       const quem = await sessao(app, u)
       for (const extras of trocas) {
-        const r = await chamarApi(app, quem, 'POST', '/v1/ferramentas/cartao.atualizar', { cartao_id: corpo.cartao_id, campos: { extras } })
-        expect(r.status, `${u}: ${JSON.stringify(r.corpo)}`).toBeGreaterThanOrEqual(400)
-        expect(r.status).toBeLessThan(500)
+        barrado(await chamarApi(app, quem, 'POST', '/v1/ferramentas/cartao.atualizar', { cartao_id: corpo.cartao_id, campos: { extras } }), `${u} por ferramenta`)
         barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'cartoes.atualizar', argumentos: [corpo.cartao_id, { extras }], ids: [] } }), `${u} por operação`)
         barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha: { id: corpo.cartao_id, extras } }], remover: [] } }), `${u} por linha`)
       }
-      for (const linha of [{ resumo_humano: 'Inofensivo' }, { pode_aprovar: ['u4'] }, { usuario_dono_id: 'u4' }, { expira_em: '2099-01-01T00:00:00Z' }, { ferramenta: 'tarefa.cancelar' }, { argumentos: {} }, { status: 'aprovado' }, { status: 'recusado', decidido_por: 'u3', decidido_em: new Date().toISOString() }, { decidido_por: 'u3' }, { comentario: 'x' }])
+      for (const linha of [{ resumo_humano: 'Inofensivo' }, { pode_aprovar: ['u4'] }, { usuario_dono_id: 'u4' }, { expira_em: '2099-01-01T00:00:00Z' }, { ferramenta: 'tarefa.cancelar' }, { argumentos: {} }, { status: 'aprovado' }, { status: 'recusado', decidido_por: 'u3', decidido_em: new Date().toISOString() }, { decidido_por: 'u3' }, { comentario: 'x' }, { tipo: 'orcamento' }, { execucao_id: 'ex-de-outra' }, { tipo: 'orcamento', execucao_id: 'ex-de-outra' }, { opcoes: [] }, { resposta: {} }, { argumentos_editados: {} }, { argumentos_hash: 'x' }, { arquivado_em: new Date().toISOString() }, { ordem: 9 }])
         barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'linhas', gravar: [{ tabela: 'cartao_aprovacao', linha: { id: corpo.cartao_id, ...linha } }], remover: [] } }), `${u} ${JSON.stringify(linha)}`)
       barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'linhas', gravar: [], remover: [{ tabela: 'cartao_aprovacao', id: corpo.cartao_id }] } }), `${u} remover`)
       // A decisão só pela ferramenta dela, que confere quem decide e executa o comando: nem a dona marca à mão.
@@ -259,8 +260,10 @@ describe('proposta', () => {
         barrado(await chamarApi(app, quem, 'POST', '/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: [corpo.cartao_id, status, {}], ids: [] } }), `${u} decidir ${status}`)
     }
     expect((await cartoesDe(ana.id)).find((x) => x.id === corpo.cartao_id)).toEqual(antes)
-    // O rascunho da edição, que a tela grava em `extras`, continua funcionando, e a decisão também.
-    const rascunho = await chamarApi(app, await sessao(app, 'u3'), 'POST', '/v1/ferramentas/cartao.atualizar', { cartao_id: corpo.cartao_id, campos: { extras: { ...antes.extras, argumentos_editados: { campos: { titulo: 'Rascunho' } } } } })
+    // O rascunho da edição, que a tela grava em `extras`, é só da dona. Ele não muda o que roda.
+    const rascunhar = async (u: string) => chamarApi(app, await sessao(app, u), 'POST', '/v1/ferramentas/cartao.atualizar', { cartao_id: corpo.cartao_id, campos: { extras: { ...antes.extras, argumentos_editados: { campos: { titulo: 'Rascunho' } } } } })
+    for (const u of ['u4', 'u1']) barrado(await rascunhar(u), `${u} rascunho`)
+    const rascunho = await rascunhar('u3')
     expect(rascunho.status, JSON.stringify(rascunho.corpo)).toBe(200)
     expect((await decidir('u3', corpo.cartao_id)).status).toBe(200)
     expect((await banco()`select titulo from tarefa where id = ${t.id} and escritorio_id = 'esc-andrade'`)[0].titulo).toBe('Título verdadeiro')
@@ -272,18 +275,50 @@ describe('proposta', () => {
     const { corpo } = await chamar(app, fernanda.acesso, 'propor_tarefa_criar', { setor_id: 'dp', atividade_id: base.atividade_id, titulo: 'Prévia', cliente_id: cli.id })
     const c = (await cartoesDe(fernanda.id)).find((x) => x.id === corpo.cartao_id)!
     const tela = c.extras.argumentos_tela as { rotulo: string; valor: string }[]
-    // Tudo que está no comando guardado aparece na tela, e nada além.
-    const porNome = (x: { rotulo: string }[]) => [...x].sort((a, b) => a.rotulo.localeCompare(b.rotulo))
-    expect(porNome(tela)).toEqual(porNome(camposDoComando(c.argumentos.comando.argumentos, c.argumentos.entrada)))
-    expect(tela).toEqual(expect.arrayContaining([{ rotulo: 'titulo', valor: 'Prévia' }, { rotulo: 'cliente_id', valor: String(cli.id) }]))
-    expect(camposDoComando(['t1', { prioridade: 'alta', etiquetas: ['a', 'b'], prazo: null }, {}], { tarefa_id: 't1', campos: { prioridade: 'alta', etiquetas: ['a', 'b'], prazo: null } })).toEqual([
-      { rotulo: 'tarefa_id', valor: 't1' },
-      { rotulo: 'campos.prioridade', valor: 'alta' },
-      { rotulo: 'campos.etiquetas', valor: '["a","b"]' },
-      { rotulo: 'campos.prazo', valor: '(vazio)' },
+    // Escrito à mão, campo a campo: os quatro do assistente e os que o servidor completou.
+    const desde = c.argumentos.comando.argumentos[0].status_desde
+    expect(new Date(desde).getTime()).toBeGreaterThan(Date.now() - 60_000)
+    expect(tela.map((x) => [x.rotulo, x.valor])).toEqual([
+      ['setor_id', 'dp'],
+      ['atividade_id', base.atividade_id],
+      ['titulo', 'Prévia'],
+      ['cliente_id', cli.id],
+      ['prioridade', 'normal'],
+      ['quem_conclui', 'pessoa'],
+      ['origem', 'pessoa'],
+      ['status', 'a_fazer'],
+      ['checklist', '[]'],
+      ['risco', 'false'],
+      ['status_desde', desde],
     ])
-    // O que o servidor acrescentou aparece mesmo sem ter vindo do assistente.
-    expect(camposDoComando([{ nome: 'X', situacao: 'ativo' }, 'fixo'], { nome: 'X' })).toEqual([{ rotulo: 'nome', valor: 'X' }, { rotulo: 'situacao', valor: 'ativo' }, { rotulo: 'argumento 2', valor: 'fixo' }])
+  })
+
+  it('a prévia de quem muda o estado mostra a data e a ferramenta que o servidor pôs, e que o assistente não mandou', async () => {
+    const [cli] = await banco()`select id from cliente where escritorio_id = 'esc-andrade' and estado_ciclo = 'ativo' order by id limit 1`
+    const { corpo, texto } = await chamar(app, fernanda.acesso, 'propor_cliente_mudar_estado', { cliente_id: cli.id, estado_ciclo: 'inativo' })
+    expect(corpo.cartao_id, texto).toBeTruthy()
+    const c = (await cartoesDe(fernanda.id)).find((x) => x.id === corpo.cartao_id)!
+    const desde = c.argumentos.comando.argumentos[1].estado_ciclo_desde
+    expect(desde).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(c.extras.argumentos_tela).toEqual([
+      { rotulo: 'cliente_id', valor: cli.id },
+      { rotulo: 'estado_ciclo', valor: 'inativo' },
+      { rotulo: 'estado_ciclo_desde', valor: desde },
+      { rotulo: 'ferramenta', valor: 'cliente.mudar_estado' },
+    ])
+  })
+
+  it('o nome de cada campo é o da entrada de onde ele veio, mesmo com valores iguais', () => {
+    type E = Record<string, any>
+    const campos = (entrada: E, montar: (e: E) => unknown[]) => camposDoComando(montar(entrada), entrada, montar as (e: unknown) => unknown[]).map((x) => [x.rotulo, x.valor])
+    expect(campos({ tarefa_id: 't1', campos: { prioridade: 'alta', etiquetas: ['a', 'b'], prazo: null } }, (e) => [e.tarefa_id, e.campos, {}])).toEqual([['tarefa_id', 't1'], ['campos.prioridade', 'alta'], ['campos.etiquetas', '["a","b"]'], ['campos.prazo', '(vazio)']])
+    // Mesmo valor em dois campos, com o comando na ordem contrária à da entrada: pela igualdade sairia trocado.
+    expect(campos({ de_id: 'x', para_id: 'x' }, (e) => [e.para_id, e.de_id])).toEqual([['para_id', 'x'], ['de_id', 'x']])
+    expect(campos({ de_id: 'x', para_id: 'x' }, (e) => [e.para_id, { id: e.de_id }])).toEqual([['para_id', 'x'], ['de_id', 'x']])
+    // O que o servidor pôs não ganha o nome de um campo que por acaso tem o mesmo valor.
+    expect(campos({ nome: 'ativo' }, (e) => [{ nome: e.nome, situacao: 'ativo' }, 'ativo'])).toEqual([['nome', 'ativo'], ['situacao', 'ativo'], ['argumento 2', 'ativo']])
+    // Sem resposta certa, o nome é neutro.
+    expect(campos({ quando: '2026-01-02' }, (e) => { new Date(e.quando).toISOString(); return [e.quando] })).toEqual([['argumento 1', '2026-01-02']])
   })
 
   it('campo demais: a tela diz quantos faltam, e a lista inteira vai junto', () => {

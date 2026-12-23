@@ -75,8 +75,8 @@ export interface Portas {
   recusarPropostas(tx: Tx, u: Pessoa, conexao_id: string, comentario: string): Promise<number>
   /** Recusa, como o sistema, as propostas pendentes de uma conexão derrubada por segurança. Devolve quantas. */
   recusarPorSeguranca(tx: Tx, escritorio_id: string, conexao_id: string, comentario: string): Promise<number>
-  /** Evento na cadeia do escritório, na transação. Sem perfil, quem age é o sistema. */
-  evento(tx: Tx, p: { escritorio_id: string; perfil: Perfil | null; sessao: string | null; origem: 'tela' | 'api_externa' }, e: { nome: string; texto: string; ref: string }): Promise<void>
+  /** Evento na cadeia do escritório, na transação. Sem perfil, quem age é o sistema. `visivel`: na linha do tempo. */
+  evento(tx: Tx, p: { escritorio_id: string; perfil: Perfil | null; sessao: string | null; origem: 'tela' | 'api_externa' }, e: { nome: string; texto: string; ref: string; visivel?: boolean }): Promise<void>
   /** Aviso no sino da própria pessoa e dos Administradores ativos, com o atalho para as conexões. */
   avisarConexao(tx: Tx, p: { escritorio_id: string; usuario_id: string; conexao_id: string; titulo: string; corpo: string }): Promise<void>
   /** Limite por minuto: nulo se cabe, ou quando tentar de novo (ISO). */

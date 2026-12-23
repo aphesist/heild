@@ -18,7 +18,10 @@ export interface Configuracao {
   aplicativoLocal: boolean
   /** Tentativas de login por conta na tela de consentimento. */
   entradasPorMinuto: number
-  /** Teto por endereço no MCP, antes de conferir o token (os assistentes saem de poucos endereços). */
+  /**
+   * Freio por endereço no MCP, antes de conferir o token. Alto de propósito: os escritórios todos
+   * chegam pelos poucos endereços do fornecedor. Quem reparte o uso é o limite por conexão e por escritório.
+   */
   porEnderecoMinuto: number
   porConexaoMinuto: number
   porEscritorioMinuto: number
@@ -53,7 +56,7 @@ const Ambiente = z.object({
     .optional(),
   HEILD_MCP_SEGREDO: z.string().min(32, 'precisa de pelo menos 32 caracteres').optional(),
   HEILD_SUPABASE_PUBLISHABLE_KEY: z.string().min(1, 'está vazia').optional(),
-  HEILD_MCP_LIMITE_ENDERECO: inteiro(3_000, 1_000_000),
+  HEILD_MCP_LIMITE_ENDERECO: inteiro(30_000, 1_000_000),
   HEILD_MCP_LIMITE_CONEXAO: inteiro(120, 100_000),
   HEILD_MCP_LIMITE_ESCRITORIO: inteiro(600, 1_000_000),
   HEILD_MCP_PROPOSTAS_PENDENTES: inteiro(30, 1_000),

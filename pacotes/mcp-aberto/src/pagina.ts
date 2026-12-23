@@ -104,6 +104,8 @@ export interface DadosDoConsentimento {
   setores: { id: string; nome: string }[]
   propor: boolean
   dias: number
+  /** Quantas conexões vivas a pessoa já tem com este conector. */
+  jaTem: number
   erro?: string
 }
 
@@ -117,6 +119,7 @@ ${SO_SE_FOI_VOCE}
 <dt>Conector</dt><dd>${escapar(o.aplicativo)}, liberado pelo Administrador (${escapar(o.fornecedor)}, ${escapar(o.empresa)})</dd>
 <dt>Identificação</dt><dd>${escapar(o.origem)}</dd>
 <dt>Volta para</dt><dd><strong>${escapar(o.destino)}</strong></dd></dl>
+${o.jaTem ? `<p class="atencao">Você já tem ${o.jaTem === 1 ? 'uma conexão ativa' : `${o.jaTem} conexões ativas`} com este conector. Autorizar cria outra, e não troca a anterior.</p>` : ''}
 ${o.local ? '<p class="atencao">Este aplicativo roda no seu computador.</p>' : ''}
 ${o.erro ? `<p class="erro" role="alert">${escapar(o.erro)}</p>` : ''}
 <form method="post" action="/oauth/autorizar/decidir">

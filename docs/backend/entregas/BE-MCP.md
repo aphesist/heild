@@ -11,7 +11,7 @@ Vem **desligado por escritório**. Nada foi aplicado em nuvem.
 | Servidor MCP, OAuth, telas e gestão | `pacotes/mcp-aberto/src` |
 | Encaixe na API (sessão, leitura, evento) | `servidor/src/mcp-aberto.ts` |
 | Proposta (confere e cria o cartão) | `servidor/src/executor/proposta.ts` |
-| Trava do cartão de proposta | `servidor/src/executor/cartao-de-fora.ts` |
+| Trava do cartão que guarda ação | `servidor/src/executor/cartao-de-fora.ts` |
 | Tabelas `mcp_*` | `app/supabase/migrations/20261222160000_mcp_aberto.sql` |
 | Testes | `pacotes/mcp-aberto/testes` (`npm run test:mcp`) |
 
@@ -36,15 +36,15 @@ Vem **desligado por escritório**. Nada foi aplicado em nuvem.
 ### Quem decide, e o que a decisão vale
 
 - Só quem autorizou o assistente decide a proposta, e a decisão **vale como a própria pessoa pedir a ação pela tela**: roda como ela, com o perfil de agora, sem nada pré-liberado.
-- Se a regra exigir a aprovação de outra pessoa, nada executa: nasce o mesmo cartão que o pedido pela tela criaria, e a resposta traz `dados.executado: null` e `dados.aguardando_aprovacao`. A segregação que mora nas regras do domínio também é conferida de novo.
+- Se a regra exigir a aprovação de outra pessoa, nada executa: nasce o mesmo cartão que o pedido pela tela criaria, com quem pode aprovar já escolhido (nunca quem pediu), e a resposta traz `dados.executado: null` e `dados.aguardando_aprovacao`. Esse segundo cartão, aprovado, roda como quem pediu. Se ninguém puder aprovar, a decisão é recusada com `SEM_APROVADOR` e a proposta segue pendente. A segregação que mora nas regras do domínio também é conferida de novo.
 - O assistente só vê a proposta que a pessoa poderia pedir hoje, inclusive nos processos de setor.
-- **Limite de hoje:** `autorizar` ainda não pede a aprovação de outra pessoa quando quem age é uma pessoa (só quando é integrante), e o cartão do caminho normal nasceria sem ninguém em `pode_aprovar`. A BE-E7B resolve isso no caminho comum, em `pedirAprovacao` (PR #64). Ao juntar: a proposta de fora (`deFora`) pula essa escolha e segue com `pode_aprovar` só de quem autorizou; o segundo cartão, o que nasce depois da decisão, passa por ela. O teste (`testes/alcada.test.ts`) liga a regra dentro do próprio `autorizar`.
+- **Limite de hoje:** `autorizar` ainda não pede a aprovação de outra pessoa quando quem age é uma pessoa (só quando é integrante). Os testes (`testes/alcada.test.ts`) ligam a regra dentro do próprio `autorizar`. A escolha de quem aprova é a da BE-E7B (`02a1ac1`, PR #64), trazida para cá no caminho comum; a proposta de fora pula essa escolha, porque quem a decide é só quem autorizou.
 
 ### Revogação e propostas pendentes
 
 Na revogação comum, as pendentes continuam, e o cartão passa a dizer "(conexão revogada em DD/MM/AAAA)", com a data também em `extras.mcp_aberto.conexao_revogada_em`.
 
-Quando a Heild revoga **por sinal de vazamento** (código ou renovação reusados), as pendentes da conexão são recusadas junto, pelo sistema, com o motivo no cartão e um evento por cartão. A proposta pode não ter vindo do assistente da pessoa. Com `recusar_pendentes: true`, quem revoga (a pessoa ou o Administrador) recusa junto todas as daquela conexão, com um evento por cartão e um da recusa em conjunto. Funciona também em conexão já revogada. A pessoa pode revogar todas as suas de uma vez. Proposta e revogação usam a mesma trava: depois de revogar, nenhuma proposta nasce.
+Quando a Heild revoga **por sinal de vazamento** (código ou renovação reusados), as pendentes da conexão são recusadas junto, pelo sistema, com o motivo no cartão e um evento por cartão. A proposta pode não ter vindo do assistente da pessoa. Vale também quando o sinal chega com a conexão já revogada. Cada recusa é isolada: se uma falhar, a revogação e as outras valem, e o evento diz quantas ficaram. Com `recusar_pendentes: true`, quem revoga (a pessoa ou o Administrador) recusa junto todas as daquela conexão, com um evento por cartão e um da recusa em conjunto. Funciona também em conexão já revogada. A pessoa pode revogar todas as suas de uma vez. Proposta e revogação usam a mesma trava: depois de revogar, nenhuma proposta nasce.
 
 **Trocar a senha não revoga a conexão**, nem encerrar as sessões no Supabase: o token do MCP é da Heild. A lista de conexões e a tela de consentimento dizem isso. A cada renovação (15 min) a Heild confere se o login que autorizou ainda é o daquela conta em `conta_auth`; se não for, a conexão cai. Desligar a pessoa corta na chamada seguinte.
 
@@ -72,7 +72,7 @@ O nome declarado não vale nada. Há dois caminhos, e nos dois o código de auto
 | OpenAI | `https://chatgpt.com/connector_platform_oauth_redirect` e `https://chatgpt.com/connector/oauth/<id>` |
 | Microsoft | `https://global.consent.azure-apim.net/redirect/<sufixo>` |
 
-**O que ainda não fica provado.** Na Microsoft o sufixo separa um conector do outro, e o cadastro resolve. No Claude, e no retorno único do ChatGPT, o endereço é o mesmo para todos os clientes: o cadastro prova o fornecedor, não a conta. Quem protege aí é o fornecedor, ao conferir o `state` de quem começou a ligação, e a própria pessoa. Por isso as duas telas dizem em destaque para só continuar quem iniciou a conexão, e toda conexão nova vira um aviso no sino da pessoa e dos Administradores ativos, com o atalho para revogar. O aviso grava junto com a conexão: se ele falhar, ela não nasce. No ChatGPT, prefira cadastrar `https://chatgpt.com/connector/oauth/<id>`, se for esse o retorno mostrado. Com localhost, a prova é só de que o código fica na máquina de quem autorizou.
+**O que ainda não fica provado.** Na Microsoft o sufixo separa um conector do outro, e o cadastro resolve. No Claude, e no retorno único do ChatGPT, o endereço é o mesmo para todos os clientes: o cadastro prova o fornecedor, não a conta. Quem protege aí é o fornecedor, ao conferir o `state` de quem começou a ligação, e a própria pessoa. Por isso as duas telas dizem em destaque para só continuar quem iniciou a conexão, a de consentimento diz quantas conexões a pessoa já tem com aquele conector, e toda conexão nova vira um evento na linha do tempo e um aviso no sino da pessoa e dos Administradores ativos (conector, hora, endereço de onde autorizou), com o atalho para revogar. O aviso grava junto com a conexão: se ele falhar, ela não nasce. No ChatGPT, prefira cadastrar `https://chatgpt.com/connector/oauth/<id>`, se for esse o retorno mostrado. Com localhost, a prova é só de que o código fica na máquina de quem autorizou.
 
 **O comportamento real dos retornos não foi conferido** em nenhum dos três: a lista vem da documentação oficial. Se o sufixo da Microsoft mudar a cada conexão, o cadastro pelo retorno não serve, e o caminho é o `client_id`.
 
@@ -85,10 +85,11 @@ Cada linha tem teste, quase todas em `testes/seguranca.test.ts`.
 | Redirecionamento aberto | Retorno comparado letra por letra antes de qualquer redirecionamento; em localhost só a porta varia |
 | Troca de servidor ou aplicativo (mix-up) | `iss` em toda resposta de autorização, também no erro; código e renovação presos ao aplicativo |
 | Reuso de código | Uso único, 60 s; o segundo uso derruba a conexão; PKCE errado consome o código |
-| Reuso de renovação | Rotativa. Por 60 s, e enquanto nenhum sucessor foi usado, o token velho dá outro par (duas trocas ao mesmo tempo, ou resposta perdida). O primeiro sucessor usado apaga os irmãos. Fora disso, o velho de volta derruba a conexão |
+| Reuso de renovação | Rotativa. Por 60 s, e enquanto nenhum sucessor foi usado, o token velho dá mais um par, no máximo dois ao todo (duas trocas ao mesmo tempo, ou resposta perdida). O primeiro sucessor usado descarta o irmão, que fica marcado: se voltar, não vale, grava evento e avisa a pessoa e o Administrador. Fora disso, o velho de volta derruba a conexão |
 | Phishing pelo retorno compartilhado | Conector cadastrado pelo Administrador, um a um; nome dele na tela |
 | Prévia adulterada | O que a pessoa lê sai do comando que vai rodar, e ninguém edita o cartão de proposta (nem a dona) |
-| Decisão marcada à mão | O cartão de proposta só é decidido pela ferramenta de decisão, que confere quem decide e executa. Pela porta genérica, antes, qualquer conta da equipe o marcava como aprovado, até em nome da dona, sem executar |
+| Cartão desviado ou decidido à mão | No cartão de proposta, a lista é do que **pode** mudar: a decisão, só por `aprovacao.decidir`, e o rascunho da edição, só por quem decide. O motor só retoma a execução pelo cartão que ela espera |
+| Cartão falso com poder de outra pessoa | Cartão que guarda ação só nasce pelo executor, e por fora não muda o que ele roda, em nome de quem nem quem decide. Vale para todos os cartões, não só os do MCP |
 | Token de outro recurso | O do MCP não abre `/v1`, o login não abre o MCP, e o `resource` é conferido |
 | CSRF e roubo de clique | Pedido assinado (10 min) preso a cookie `HttpOnly; SameSite=Strict`, `Origin` conferido, CSP sem script e sem moldura |
 | SSRF na leitura do documento do aplicativo | Domínio da lista, só https/443, endereço público fixado na conexão, sem redirecionamento, 32 KB, 5 s |
@@ -99,7 +100,7 @@ Cada linha tem teste, quase todas em `testes/seguranca.test.ts`.
 | Atalho para alçada | A decisão não libera a ferramenta: a regra é conferida de novo como se a pessoa pedisse |
 | Cartão forjado | A marca `mcp_aberto` só nasce no caminho interno da proposta; decidir confere a conexão no banco e o dono do cartão |
 | Segundo fator | Quem tem fator verificado, de qualquer tipo, só autoriza em `aal2`. A tela aceita aplicativo autenticador; com outro tipo, recusa e explica |
-| Consumo | 3.000 chamadas/min por endereço, antes de conferir o token; 120 por conexão, 600 por escritório, 30 propostas pendentes por conexão, 10 logins/min por conta. Documento de aplicativo: uma busca por vez, falha guardada por 3 min, 10 endereços novos/min por IP e 120 no total. Registro dinâmico: sai após 30 dias sem uso, teto de 5.000 sem conexão |
+| Consumo | Depois do token, 120 chamadas/min por conexão e 600 por escritório. Antes dele, um freio de 30.000/min por endereço, alto porque todos os escritórios chegam pelos poucos endereços do fornecedor; 30 propostas pendentes por conexão, 10 logins/min por conta. Documento de aplicativo: uma busca por vez, falha guardada por 3 min, 10 endereços novos/min por IP e 120 no total. Registro dinâmico: sai após 30 dias sem uso, teto de 5.000; o que tem conexão ou foi liberado pelo Administrador não conta nem sai |
 
 Prazos: acesso 15 min, conexão 90 dias sem esticar. A trilha `mcp_chamada` (quem, assistente, ferramenta, linhas, bytes, resultado) é só de inserção e gravada **antes** de responder: se falhar, o dado não sai. Autorizar, revogar, ligar, desligar, propor e decidir são eventos na cadeia. As leituras também entram em `evento_leitura`.
 
@@ -114,10 +115,10 @@ Prazos: acesso 15 min, conexão 90 dias sem esticar. A trilha `mcp_chamada` (que
 | `HEILD_MCP_SEGREDO` | aleatório, 32 caracteres ou mais |
 | `HEILD_SUPABASE_PUBLISHABLE_KEY` | chave publicável do projeto (login na tela de consentimento) |
 | `HEILD_PROXIES_CONFIAVEIS` | os IPs ou redes do proxy, ou `nenhum` |
-| `HEILD_MCP_LIMITE_ENDERECO`, `HEILD_MCP_LIMITE_CONEXAO`, `HEILD_MCP_LIMITE_ESCRITORIO`, `HEILD_MCP_PROPOSTAS_PENDENTES`, `HEILD_MCP_REGISTROS_MAXIMO` | opcionais (3000, 120, 600, 30, 5000) |
+| `HEILD_MCP_LIMITE_ENDERECO`, `HEILD_MCP_LIMITE_CONEXAO`, `HEILD_MCP_LIMITE_ESCRITORIO`, `HEILD_MCP_PROPOSTAS_PENDENTES`, `HEILD_MCP_REGISTROS_MAXIMO` | opcionais (30000, 120, 600, 30, 5000) |
 
    Sem as duas primeiras ou sem a dos proxies, fora da demonstração, o MCP não sobe e o resto da API segue normal. Valor malformado (vazio, texto, zero, negativo) derruba a subida da API e a mensagem diz qual variável.
-3. **Atrás de proxy**, preencher `HEILD_PROXIES_CONFIAVEIS` com os IPs ou redes do proxy, por vírgula (ex.: `10.0.0.5, 10.1.0.0/16`). Sem proxy na frente, escrever `nenhum`. Vazio, que é o padrão, a API ignora o `X-Forwarded-For`, enxerga todo mundo com o endereço do proxy, e os limites por endereço (login 30/min, registro 60/min, autorização 60/min) ficam divididos entre todos. "Confiar em todos" (`true`, `*`, `/0`, número de saltos) derruba a subida: cada um escolheria o próprio endereço. Vale para a API inteira.
+3. **Atrás de proxy**, preencher `HEILD_PROXIES_CONFIAVEIS` com os IPs ou redes do proxy, por vírgula (ex.: `10.0.0.5, 10.1.0.0/16`). Sem proxy na frente, escrever `nenhum`. Vazio, que é o padrão, a API ignora o `X-Forwarded-For`, enxerga todo mundo com o endereço do proxy, e os limites por endereço (login 30/min, registro 60/min, autorização 60/min) ficam divididos entre todos. "Confiar em todos" (`true`, `*`, `/0`, número de saltos, ou a faixa `::ffff:0:0/96`, que é todo o IPv4) derruba a subida: cada um escolheria o próprio endereço. Vale para a API inteira.
 4. **Limite de login do Supabase.** Os logins da tela de consentimento saem todos do IP da API, e o Supabase limita `/token` e a verificação do segundo fator **por IP**, sem ajuste nesses dois. Muita gente entrando junto recebe 429; a tela diz que a senha não foi recusada e pede para esperar. Para o limite contar por pessoa é preciso **as duas coisas**: ligar "IP address forwarding" (Authentication › Rate Limits) e a API mandar `Sb-Forwarded-For` com uma chave secreta `sb_secret_...`. Hoje a API usa a chave publicável, e só ligar a opção não muda nada. Fica como está: a troca põe uma chave secreta do projeto na API, e é decisão do dono. Fonte: `supabase.com/docs/guides/auth/rate-limits`.
 5. O Administrador liga em Configurações, aceitando cada fornecedor, e cadastra os conectores.
 
@@ -187,9 +188,12 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 
 ## Arquivos compartilhados alterados
 
-- `servidor/src/executor/executor.ts`: `pedirAprovacao` ganha o parâmetro opcional `deFora`, e `aplicar` chama `protegerCartaoDeFora` ao gravar em `cartao_aprovacao`. Só atinge cartão com `extras.mcp_aberto`; os demais seguem como antes. A criação da proposta e a decisão passam por um parâmetro interno.
-- `servidor/src/executor/aprovacao.ts`: decidir reconhece a proposta de fora; `recusarPropostas`, e a gravação da decisão virou função própria (`gravarDecisao`), sem mudar o caminho dos integrantes. O sistema só pode recusar (`recusarPorSeguranca`).
+- `servidor/src/executor/executor.ts`: `pedirAprovacao` ganha o parâmetro opcional `deFora`, e `aplicar` chama `protegerCartao` ao gravar em `cartao_aprovacao`. **Vale para todo cartão que guarda ação** (`argumentos_hash`, `execucao_id`, `tipo` diferente de `aprovacao`); o cartão comum da tela segue como antes.
+- `servidor/src/executor/aprovacao.ts`: decidir reconhece a proposta de fora; `recusarPropostas`, e a gravação da decisão virou função própria (`gravarDecisao`). O sistema só pode recusar (`recusarPorSeguranca`).
+- `pacotes/processos/src/motor/motor.ts`: uma linha em `decidirCartao`, que confere se a execução espera aquele cartão.
+- **Copiado da BE-E7B (`02a1ac1`, PR #64), sem o Financeiro:** `pacotes/dominio/src/{alcada,erros,index}.ts`, `carregarPerfis` em `servidor/src/auth/sessao.ts`, `quemDecide` e `exigirAlcada` no executor, e `servidor/test/alcada.test.ts`. Ao juntar, há conflito esperado em `pedirAprovacao`, `decidir` e `pedirDeNovo`: ficam as duas partes, a de fora antes. Mantenha também a exigência de `a.alcada` para rodar como pessoa.
 - `servidor/src/executor/leitura.ts`: `ler` ganha o parâmetro opcional `recorte`.
+- `servidor/test/cartao-forjado.test.ts`, e um caso em `pacotes/processos/testes/ecd.test.ts`.
 - `servidor/src/config.ts` (`HEILD_PROXIES_CONFIAVEIS`), `servidor/src/app.ts` (montagem e `trustProxy`) e `contratos.ts` (rotas de gestão no OpenAPI; `openapi.json` regenerado).
 - `servidor/{package.json,tsconfig.json,vitest.config.ts}`, `package.json`, `package-lock.json` e `.github/workflows/backend.yml` (suíte nova).
 
@@ -218,11 +222,31 @@ A revisão leu o `da2c025`. O que faltava entrou no `2daf3bc`.
 | 14 | Testes que podiam passar sem provar | Não | Cartão forjado e editado pela API; RLS com linhas dos dois escritórios em todas as tabelas | `ferramentas`, `seguranca` |
 
 - **Achado 7, conferido:** `cartao.atualizar` pede `aprovacao.decidir`, que não tem papel mínimo, e aceita `extras` inteiro. Qualquer conta ativa da equipe podia trocar a prévia do cartão de outra. A trava vale para todos os caminhos de escrita, porque fica no ponto único de gravação.
-- **Achado além da lista:** ao refazer os testes do achado 7 pela porta genérica (`/v1/operacoes`), vi que ela também aceitava decidir o cartão de outra pessoa. Fechado para o cartão de proposta. Para os demais cartões, depende da BE-SYNC.
 - **Aberto, do núcleo:** qualquer conta da equipe apaga (comando `linhas`) ou marca como lido (`notificacao.ler` com o `usuario_id` de outra pessoa) o aviso de outra. Vale para todos os avisos, inclusive o de assistente conectado. A lista de conexões e os eventos na cadeia não têm esse problema.
 - **Achado 14, conferido:** o teste antigo de RLS mandava o escritório no lugar errado do token e recebia lista vazia: passava sem provar nada. A separação em si estava certa.
 - **Os oito processos de setor** rodam a operação para conferir a proposta. O teste compara todas as tabelas antes e depois: só mudam o cartão, o evento, a trilha e o aviso de sincronização, e nada sai pela rede.
 - Seis das travas foram desligadas uma a uma, e em todas os testes delas falharam.
+
+### Segunda leitura (23/12/2026)
+
+Leu o `01950a6`.
+
+| # | Achado | O que foi feito | Teste |
+|---|---|---|---|
+| N1 | Outra conta decidia ou desviava o cartão de proposta | Lista do que pode mudar, no ponto único de gravação; o motor confere o cartão da execução | `ferramentas`, `ecd` |
+| N2 | `::ffff:0:0/96` fazia confiar em todo o IPv4 | Rede IPv6 que alcança o IPv4 mapeado exige /104 ou mais | `proxies` |
+| N3 | Janela da renovação apagava o sinal de roubo | No máximo dois pares; o descartado fica marcado e avisa se voltar | `renovacao` |
+| N4 | Conexão nova sem aviso | Aviso no sino, evento visível e contagem na tela | `gestao` |
+| N5 | Vazamento depois de revogar não recusava as pendentes | Recusa e grava evento próprio | `renovacao` |
+| N6 | Falha ao recusar desfazia a revogação | Um ponto de retorno por cartão | `renovacao` |
+| N7 | Registro liberado podia sair no teto | Não conta nem sai enquanto o conector existir | `seguranca` |
+| N8 | Segundo cartão nascia sem aprovador | Alçada da BE-E7B; ponta a ponta até executar | `alcada` (MCP e API) |
+| N9 | Limite por endereço dividido entre escritórios | Virou só freio; reparte por conexão e por escritório | `seguranca` |
+| N10 | Nome do campo escolhido por valor igual | A própria ferramenta diz de que campo veio; na dúvida, "argumento N" | `ferramentas` |
+
+**Achado além da lista, grave.** Pela porta genérica (`/v1/operacoes`, comando `linhas`), qualquer conta da equipe criava um cartão com um comando à escolha, o próprio nome em `pode_aprovar` e o Administrador como dono do integrante. Aprovava, e o comando rodava com o poder dele. Com a alçada do #64 dava para fazer o mesmo pondo o Administrador como quem pediu. Fechado para todos os cartões que guardam ação (`servidor/test/cartao-forjado.test.ts`). O `linhas` no cartão comum da tela segue com a BE-SYNC.
+
+**Prova dos testes.** Cada defesa desta tabela, a do cartão falso e a da prévia foram retiradas uma a uma (21 retiradas), com o arquivo de teste verde antes: em todas, o teste dela falhou. Os três testes que a revisão apontou foram refeitos: o do cartão forjado exige o código e o motivo certos; o da edição cobre as três portas de escrita e todos os campos; o da prévia compara com uma lista escrita à mão.
 
 ## Testes
 
@@ -230,7 +254,7 @@ Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, já com o #60 e o
 
 | Suíte | Resultado |
 |---|---|
-| MCP aberto (`npm run test:mcp`) | 152 passaram |
+| MCP aberto (`npm run test:mcp`) | 165 passaram |
 | API (`npm test`) | 158 passaram, 2 pulados (os da nuvem) |
 | Motor (`npm run test:b2`) | 38 passaram |
 | Integrantes (`npm run test:b3`) | 78 passaram |
