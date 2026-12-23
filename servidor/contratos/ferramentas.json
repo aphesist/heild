@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "319729f349fef0a5",
+  "catalogo_hash": "6f6ab72f2a6ad701",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -711,6 +711,578 @@
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "bcb_serie",
+      "nome": "bcb.serie",
+      "description": "Série do Banco Central (SGS): Selic (meta, diária, mensal), IPCA, INPC e IGP-M, por período.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "indice": {
+            "type": "string",
+            "enum": [
+              "selic_meta",
+              "selic_diaria",
+              "selic_mensal",
+              "ipca",
+              "inpc",
+              "igpm"
+            ]
+          },
+          "de": {
+            "type": "string"
+          },
+          "ate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "indice",
+          "de",
+          "ate"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "cadastro_buscar_municipio",
+      "nome": "cadastro.buscar_municipio",
+      "description": "Municípios e códigos do IBGE, por código, nome ou UF.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "codigo_ibge": {
+            "type": "string",
+            "pattern": "^\\d{7}$"
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "uf": {
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MG",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "PR",
+              "RJ",
+              "RN",
+              "RO",
+              "RR",
+              "RS",
+              "SC",
+              "SE",
+              "SP",
+              "TO"
+            ]
+          },
+          "limite": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "cadastro_consultar_cep",
+      "nome": "cadastro.consultar_cep",
+      "description": "Endereço e código IBGE do município de um CEP.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cep": {
+            "type": "string",
+            "pattern": "^\\d{5}-?\\d{3}$"
+          }
+        },
+        "required": [
+          "cep"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "cadastro_consultar_cnae",
+      "nome": "cadastro.consultar_cnae",
+      "description": "Subclasses da CNAE (IBGE), por código de 7 dígitos ou por palavras da descrição.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "maxLength": 12
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80
+          },
+          "limite": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calculo_cambio",
+      "nome": "calculo.cambio",
+      "description": "Câmbio do Banco Central (PTAX de fechamento) numa data, com conversão para reais. Em dia não útil, usa o anterior e diz qual; dia útil ainda sem fechamento é erro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "moeda": {
+            "type": "string",
+            "enum": [
+              "USD",
+              "EUR",
+              "GBP",
+              "CHF",
+              "JPY",
+              "CAD",
+              "AUD",
+              "DKK",
+              "NOK",
+              "SEK"
+            ]
+          },
+          "data": {
+            "type": "string"
+          },
+          "lado": {
+            "default": "venda",
+            "type": "string",
+            "enum": [
+              "compra",
+              "venda"
+            ]
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          }
+        },
+        "required": [
+          "moeda"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calculo_correcao_selic",
+      "nome": "calculo.correcao_selic",
+      "description": "Corrige um valor pela Selic: `diaria` (composta, de data_inicial inclusive a data_final exclusive) ou `mora_federal` (soma mensal mais 1% no mês do pagamento).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "valor_centavos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "data_inicial": {
+            "type": "string"
+          },
+          "data_final": {
+            "type": "string"
+          },
+          "metodo": {
+            "default": "diaria",
+            "type": "string",
+            "enum": [
+              "diaria",
+              "mora_federal"
+            ]
+          }
+        },
+        "required": [
+          "valor_centavos",
+          "data_inicial",
+          "data_final"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calculo_dias_uteis",
+      "nome": "calculo.dias_uteis",
+      "description": "Dias úteis com feriados: `contar` (depois de `data` até `ate`), `somar` (`dias`, aceita negativo) ou `ajustar` (cai em dia não útil: próximo ou anterior).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "operacao": {
+            "type": "string",
+            "enum": [
+              "contar",
+              "somar",
+              "ajustar"
+            ]
+          },
+          "data": {
+            "type": "string"
+          },
+          "ate": {
+            "type": "string"
+          },
+          "dias": {
+            "type": "integer",
+            "minimum": -750,
+            "maximum": 750
+          },
+          "sentido": {
+            "default": "proximo",
+            "type": "string",
+            "enum": [
+              "proximo",
+              "anterior"
+            ]
+          },
+          "calendario": {
+            "default": "bancario",
+            "type": "string",
+            "enum": [
+              "bancario",
+              "nacional"
+            ]
+          },
+          "feriados_adicionais": {
+            "maxItems": 60,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "operacao",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calculo_indice_acumulado",
+      "nome": "calculo.indice_acumulado",
+      "description": "Acumulado de IPCA, INPC ou IGP-M entre duas competências (inclusive), com o valor reajustado.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "indice": {
+            "type": "string",
+            "enum": [
+              "ipca",
+              "inpc",
+              "igpm"
+            ]
+          },
+          "competencia_inicial": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "competencia_final": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          }
+        },
+        "required": [
+          "indice",
+          "competencia_inicial",
+          "competencia_final"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calculo_multa_juros",
+      "nome": "calculo.multa_juros",
+      "description": "Multa e juros de mora de tributo FEDERAL pago em atraso (Lei 9.430/1996, art. 61). `tributo` define o que acontece com o vencimento em dia sem expediente bancário; ISS, ICMS, FGTS e as guias do eSocial doméstico e do MEI (DAE, que inclui FGTS) são recusados. INSS retido pela empresa de autônomo é `inss_dctfweb`. `irrf_mensal` é só o de vencimento mensal: não use para remessa ao exterior, que vence no fato gerador. Em `irpj` e `csll` informe `quota`; 2ª e 3ª quotas e ajuste anual têm juros mesmo em dia e ainda não são calculados. `iof`: informe a data da guia (dia útil).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tributo": {
+            "type": "string",
+            "enum": [
+              "inss_dctfweb",
+              "contribuinte_individual_por_conta_propria",
+              "pis_cofins",
+              "ipi",
+              "irpj",
+              "csll",
+              "irrf_mensal",
+              "retencoes_pis_cofins_csll",
+              "iof",
+              "das",
+              "empregador_domestico",
+              "dae_mei_empregado",
+              "iss",
+              "icms",
+              "fgts"
+            ]
+          },
+          "quota": {
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "trimestral_unica",
+              "estimativa",
+              "ajuste_anual"
+            ]
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "vencimento": {
+            "type": "string"
+          },
+          "pagamento": {
+            "type": "string"
+          },
+          "feriados_adicionais": {
+            "maxItems": 60,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "tributo",
+          "valor_centavos",
+          "vencimento",
+          "pagamento"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "calendario_feriados",
+      "nome": "calendario.feriados",
+      "description": "Feriados nacionais do ano (calendário bancário ou só os de lei). Sem estaduais e municipais. O último dia útil do ano não é feriado, mas não tem expediente bancário (`calculo.dias_uteis` considera).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ano": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 2100
+          },
+          "calendario": {
+            "default": "bancario",
+            "type": "string",
+            "enum": [
+              "bancario",
+              "nacional"
+            ]
+          }
+        },
+        "required": [
+          "ano"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "cartao_atualizar",
@@ -2958,6 +3530,52 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "fiscal_consultar_ncm",
+      "nome": "fiscal.consultar_ncm",
+      "description": "NCM vigente na data (Portal Único Siscomex), por código ou por palavras da descrição, com a hierarquia do código.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "maxLength": 12
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80
+          },
+          "data": {
+            "type": "string"
+          },
+          "limite": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "fiscal_guia_conferir_e_enviar",
       "nome": "fiscal.guia.conferir_e_enviar",
       "description": "Confere a guia (tributo, competência e valor contra a apuração) e, com cartão aprovado, envia ao cliente.",
@@ -3241,6 +3859,60 @@
       "x-heild-nivel": "ler",
       "x-heild-setor": "geral",
       "x-heild-modulo": "agentes",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "legislacao_norma_federal",
+      "nome": "legislacao.norma_federal",
+      "description": "Identifica uma norma federal (Senado): nome, ementa e apelidos. Não traz o texto nem interpreta.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "LEI",
+              "LCP",
+              "DEC",
+              "DEL",
+              "MPV",
+              "EMC"
+            ]
+          },
+          "numero": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "ano": {
+            "type": "integer",
+            "minimum": 1889,
+            "maximum": 2100
+          }
+        },
+        "required": [
+          "tipo",
+          "numero",
+          "ano"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "natural",
       "x-heild-versao": 1,
@@ -4573,6 +5245,155 @@
       "x-heild-nivel": "ler",
       "x-heild-setor": "geral",
       "x-heild-modulo": "agentes",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "reforma_simular",
+      "nome": "reforma.simular",
+      "description": "Simula CBS, IBS e IS na Calculadora de Tributos da Receita (piloto). Fato gerador a partir de 2027 exige as alíquotas nominais.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "data_hora_fato_gerador": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "codigo_municipio": {
+            "type": "string",
+            "pattern": "^\\d{7}$"
+          },
+          "uf": {
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MG",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "PR",
+              "RJ",
+              "RN",
+              "RO",
+              "RR",
+              "RS",
+              "SC",
+              "SE",
+              "SP",
+              "TO"
+            ]
+          },
+          "itens": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "numero": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 990
+                },
+                "ncm": {
+                  "type": "string",
+                  "pattern": "^\\d{8}$"
+                },
+                "nbs": {
+                  "type": "string",
+                  "pattern": "^\\d{9}$"
+                },
+                "cst": {
+                  "type": "string",
+                  "pattern": "^\\d{3}$"
+                },
+                "cclasstrib": {
+                  "type": "string",
+                  "pattern": "^\\d{6}$"
+                },
+                "base_calculo_centavos": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000000
+                },
+                "quantidade": {
+                  "type": "string",
+                  "pattern": "^\\d{1,3}(\\.\\d{1,8})?$"
+                },
+                "unidade": {
+                  "type": "string",
+                  "maxLength": 6
+                },
+                "aliquotas": {
+                  "type": "object",
+                  "properties": {
+                    "cbs": {
+                      "type": "string",
+                      "pattern": "^\\d{1,3}(\\.\\d{1,8})?$"
+                    },
+                    "ibs_estadual": {
+                      "type": "string",
+                      "pattern": "^\\d{1,3}(\\.\\d{1,8})?$"
+                    },
+                    "ibs_municipal": {
+                      "type": "string",
+                      "pattern": "^\\d{1,3}(\\.\\d{1,8})?$"
+                    }
+                  },
+                  "required": [
+                    "cbs",
+                    "ibs_estadual",
+                    "ibs_municipal"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "numero",
+                "cst",
+                "cclasstrib",
+                "base_calculo_centavos"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "data_hora_fato_gerador",
+          "codigo_municipio",
+          "uf",
+          "itens"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "natural",
       "x-heild-versao": 1,

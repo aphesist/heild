@@ -1,0 +1,31 @@
+{
+  "name": "@heild/conectores-abertos",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Conectores das fontes públicas e gratuitas (sem credencial nem cadastro), carga dos dados abertos do CNPJ e ferramentas calculo.* que dependem delas (trilha BE-ABERTOS).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "ao-vivo": "NODE_USE_ENV_PROXY=1 tsx scripts/ao-vivo.ts",
+    "cnpj": "tsx scripts/carregar-cnpj.ts"
+  },
+  "dependencies": {
+    "@heild/dominio": "0.1.0",
+    "@heild/processos": "0.1.0",
+    "postgres": "^3.4.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0"
+  }
+}
