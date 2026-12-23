@@ -57,8 +57,12 @@ create table public.credencial (
   primary key (escritorio_id, id),
   foreign key (escritorio_id, cliente_id) references public.cliente (escritorio_id, id),
   constraint credencial_titular check ((titular_tipo = 'cliente') = (cliente_id is not null)),
-  constraint credencial_a1_de_cliente check (tipo <> 'a1_cliente' or titular_tipo = 'cliente')
+  constraint credencial_a1_de_cliente check (tipo <> 'a1_cliente' or titular_tipo = 'cliente'),
+  -- A referência é sempre a da própria linha: apontar para o arquivo de outra faria a faxina apagá-lo.
+  constraint credencial_ref_da_linha check (cofre_ref is null or (id ~ '^[A-Za-z0-9_-]{1,120}$' and cofre_ref = regexp_replace(escritorio_id, '[^A-Za-z0-9_-]', '_', 'g') || '/' || id))
 );
+-- Dois escritórios com nomes parecidos podem dar a mesma pasta: o mesmo arquivo nunca é de duas linhas.
+create unique index credencial_ref_unica on public.credencial (cofre_ref) where cofre_ref is not null;
 -- Uma credencial ativa por titular, tipo e destino: trocar substitui, não acumula.
 create unique index credencial_ativa on public.credencial (escritorio_id, tipo, coalesce(cliente_id, ''), coalesce(usuario_id, ''), coalesce(destino, '')) where situacao = 'ativa';
 create index credencial_por_cliente on public.credencial (escritorio_id, cliente_id, criado_em desc) where cliente_id is not null;
@@ -114,6 +118,8 @@ create table public.conector (
   capacidades jsonb not null,
   -- `global`: fonte pública sem credencial. Não tem conexão por escritório, e a resposta guardada serve a todos.
   escopo text not null default 'escritorio' check (escopo in ('escritorio','global')),
+  -- A capacidade que recebe os avisos do fornecedor. Sem ela, a API não inclui documento deste conector.
+  webhook text,
   publicado_em timestamptz not null default now()
 );
 
@@ -520,7 +526,7 @@ grant select on public.credencial, public.credencial_uso, public.conector, publi
 grant update (situacao, servicos_autorizados, termo_versao, termo_aceito_em, termo_aceito_por, outro_sistema, compartilhada_com, substituida_por, versao, revogada_em, revogada_motivo, revogada_por) on public.credencial to api_executor;
 grant select, insert, update on public.conexao, public.conexao_cursor, public.conexao_lacuna, public.conexao_execucao, public.conexao_cache, public.conexao_ritmo, public.conexao_consumo, public.conector_teto, public.conector_cache_global, public.conector_ritmo_global to api_executor;
 grant select, insert on public.conexao_item to api_executor;
-grant update (situacao, tentativas, proxima_em, erro_codigo, erro_texto) on public.conexao_item to api_executor;
+grant update (situacao, tentativas, proxima_em) on public.conexao_item to api_executor;
 grant update (nao_reconhecida_em, nao_reconhecida_por) on public.nota to api_executor;
 
 grant update (avisos_enviados) on public.credencial to worker_executor;
@@ -559,6 +565,14 @@ create or replace function public.credencial_ciclo() returns trigger language pl
 begin
   if tg_op = 'INSERT' then
     if new.situacao <> 'a_vincular' or new.confirmada_em is not null or new.termo_aceito_em is not null or new.servicos_autorizados <> '{}' or new.apagar_em is not null then raise exception 'Credencial nasce sem termo e sem confirmação.' using errcode = '42501'; end if;
+    if current_user = 'deposito_executor' then
+      -- O depósito diz o que recebeu, e mais nada. A hora é a do banco: com uma data antiga, a faxina a levaria.
+      new.criado_em := now();
+      if new.versao <> 1 or new.usos <> 0 or new.avisos_enviados <> '{}' or new.compartilhada_com <> '{}'
+        or num_nonnulls(new.termo_versao, new.termo_aceito_por, new.outro_sistema, new.substituida_por, new.revogada_em, new.revogada_motivo, new.revogada_por, new.ultimo_uso_em) > 0 then
+        raise exception 'O depósito só diz o que recebeu.' using errcode = '42501';
+      end if;
+    end if;
     return new;
   end if;
   if new.situacao = old.situacao then
@@ -593,8 +607,9 @@ create trigger so_fecha before update on public.credencial_uso for each row exec
 -- troca o que vai sair, a chave, o cartão nem a resposta, e não apaga a dúvida de um envio.
 create or replace function public.conexao_execucao_da_api() returns trigger language plpgsql as $$
 declare
-  livres text[] := array['situacao','tentativas','proxima_em','em_execucao_ate','terminado_em','motivo','resolucao','erro_codigo','erro_texto','codigo_externo','atualizado_em'];
-  do_fecho text[] := livres || array['do_cache','custo_centavos','duracao_ms'];
+  livres text[] := array['situacao','tentativas','proxima_em','em_execucao_ate','terminado_em','motivo','resolucao','atualizado_em'];
+  -- A recusa do órgão que a pessoa viu fica como o worker gravou: é com ela que a decisão é comparada.
+  do_fecho text[] := livres || array['erro_codigo','erro_texto','codigo_externo','do_cache','custo_centavos','duracao_ms'];
 begin
   if current_user <> 'api_executor' then return new; end if;
   if tg_op = 'INSERT' then
@@ -606,6 +621,22 @@ begin
   raise exception 'A API só devolve à fila o que já parou (%).', old.id using errcode = '42501';
 end $$;
 create trigger da_api before insert or update on public.conexao_execucao for each row execute function public.conexao_execucao_da_api();
+
+-- O documento capturado é do worker. A API só inclui o que chega por webhook, no conector e na capacidade
+-- que o catálogo diz ter um (nenhum dos atuais tem), e do que parou só devolve à fila.
+create or replace function public.conexao_item_da_api() returns trigger language plpgsql as $$
+begin
+  if current_user <> 'api_executor' then return new; end if;
+  if tg_op = 'INSERT' then
+    if new.situacao <> 'recebido' or new.ref is not null or not exists (select 1 from public.conexao x join public.conector c on c.id = x.conector_id where x.escritorio_id = new.escritorio_id and x.id = new.conexao_id and c.webhook = new.capacidade) then
+      raise exception 'A API só inclui documento que chega por webhook.' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  if old.situacao = 'morta' and new.situacao = 'recebido' then return new; end if;
+  raise exception 'A API só devolve à fila o documento que parou (%).', old.id using errcode = '42501';
+end $$;
+create trigger da_api before insert or update on public.conexao_item for each row execute function public.conexao_item_da_api();
 
 -- 5. Funções do worker e do cofre ---------------------------------------------------------------------
 

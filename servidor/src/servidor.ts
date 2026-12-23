@@ -9,7 +9,7 @@ import { desligarProcessos, ligarProcessos } from './b2.ts'
  * (`npm run worker -w @heild/processos`), liga o pg-boss no modo produtor; sem ela, a API sobe
  * sem as operações de processo (que respondem que a fila não está ligada).
  */
-if ((await conferirDataApi({ url: config.supabaseUrl, chave: config.supabaseChaveServico, demonstracao: config.demonstracao })) === 'sem_resposta') console.warn('[heild] não deu para conferir se a Data API está desligada: o projeto não respondeu.')
+if ((await conferirDataApi({ url: config.supabaseUrl, chave: config.supabaseChaveServico, demonstracao: config.demonstracao })) === 'sem_resposta') console.warn('[heild] não deu para conferir se a Data API está desligada: ela não respondeu, ou o banco do projeto está fora. Confira em Settings › API.')
 const processos = await ligarProcessos(sqlApi()).catch((e: Error) => {
   console.warn(`[heild] fila da B2 não ligada: ${e.message}`)
   return null

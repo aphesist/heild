@@ -93,17 +93,29 @@ export async function habilitar(d: Dependencias, ctx: ContextoExec, e: { conecto
   if (!def) throw new ErroHeild('NAO_ENCONTRADO', 'Este conector não existe.', 'conector')
   recusarGlobal(def)
   const conf = configuracao(def, e.configuracao ?? {})
+  // Quem não disse, ensaia: produção é sempre uma escolha escrita.
+  if (e.ambiente !== 'producao' && !def.hosts_teste?.length) throw new ErroHeild('ENTRADA_INVALIDA', `${def.nome} não tem ambiente de teste. Para ligar valendo, diga ambiente "producao".`, 'ambiente')
+  const ambiente = e.ambiente ?? 'teste'
   return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
     const apelido = e.apelido ?? 'principal'
     const [novo] = await tx`
       insert into conexao (escritorio_id, conector_id, apelido, situacao, ambiente, configuracao, teto_centavos, termo_aceito_em, termo_aceito_por, webhook_chave)
-      values (${ctx.escritorio_id}, ${def.id}, ${apelido}, 'nao_habilitada', ${e.ambiente ?? 'producao'}, ${tx.json(conf as never)}, ${def.teto_padrao_centavos ?? null}, ${d.agora()}, ${nomeDoAtor(ctx.ator)}, ${def.webhook ? randomBytes(24).toString('base64url') : null})
+      values (${ctx.escritorio_id}, ${def.id}, ${apelido}, 'nao_habilitada', ${ambiente}, ${tx.json(conf as never)}, ${def.teto_padrao_centavos ?? null}, ${d.agora()}, ${nomeDoAtor(ctx.ator)}, ${def.webhook ? randomBytes(24).toString('base64url') : null})
       on conflict (escritorio_id, conector_id, apelido) do nothing returning *`
     const [l] = await tx`select * from conexao where conector_id = ${def.id} and apelido = ${apelido} for update`
     // Repetir com a conexão já de pé não muda nada; desligada ou nunca ligada, liga de novo.
-    if (!novo && l!.situacao !== 'desligada' && l!.situacao !== 'nao_habilitada') return conexaoPublica(l!)
+    const troca = !novo && Boolean(e.ambiente) && l!.ambiente !== e.ambiente
+    if (!novo && !troca && l!.situacao !== 'desligada' && l!.situacao !== 'nao_habilitada') return conexaoPublica(l!)
+    if (troca) {
+      // A numeração do órgão recomeça no outro ambiente: o documento 1 de lá seria tomado como repetido do 1 daqui.
+      const [usada] = await tx`select 1 from conexao_item where conexao_id = ${l!.id} union all select 1 from conexao_execucao where conexao_id = ${l!.id} and tipo = 'envio' limit 1`
+      if (usada) throw new ErroRegra('AMBIENTE_EM_USO', `Esta conexão já trouxe documentos ou fez envios no ambiente de ${l!.ambiente === 'teste' ? 'teste' : 'produção'}, e os dois não se misturam. O ensaio se faz no banco de homologação; aqui, a conexão fica no ambiente em que começou.`, 'ambiente')
+      await tx`update conexao set ambiente = ${ambiente} where id = ${l!.id}`
+      // O ponto da captura é de um ambiente só: no outro, começa do início.
+      for (const c of capturas(def)) await tx`update conexao_cursor set cursor = ${tx.json(c.cursor_inicial as never)} where conexao_id = ${l!.id} and capacidade = ${c.nome}`
+    }
     const atual = await ligar(d, tx, def, l!)
-    await gravar(d, tx, ctx, 'conector.habilitar', `habilitou ${def.nome}`, atual, { apelido, situacao: atual.situacao })
+    await gravar(d, tx, ctx, 'conector.habilitar', `habilitou ${def.nome}${atual.ambiente === 'teste' ? ' no ambiente de teste' : ''}`, atual, { apelido, ambiente: atual.ambiente, situacao: atual.situacao })
     return { ...conexaoPublica(atual), ...(def.webhook ? { webhook: `/v1/webhooks/${def.id}/${atual.webhook_chave}` } : {}) }
   })
 }

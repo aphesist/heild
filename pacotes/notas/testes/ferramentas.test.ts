@@ -110,21 +110,27 @@ describe('leitura', () => {
     await rodar(a, s.esc)
     await esperar(async () => (await notas(a, s.esc)).length === 7, 10_000)
     // Recém-ligado, o mês de antes da janela do órgão não pode sair como completo; em quem já estava ligado, sim.
-    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(5) }))).toMatchObject({ completa: false, buracos: [], alertas: [expect.stringContaining('captura do escritório (autXML) não está ligada'), expect.stringContaining('só guarda 90 dias'), expect.stringContaining('só guarda 90 dias')] })
+    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(5) }))).toMatchObject({ completa: false, buracos: [], alertas: [expect.stringContaining('captura do escritório (autXML) não está ligada'), expect.stringContaining('só guarda 90 dias'), expect.stringContaining('só guarda 90 dias'), expect.stringContaining('sem a receita declarada')] })
     // Sem a captura do escritório, nota emitida falta sem deixar buraco: nenhum mês é dado como completo.
     await a.sql`update conexao_cursor set primeira_consulta_em = now() - interval '400 days' where escritorio_id = ${s.esc}`
-    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(3) }))).toMatchObject({ completa: false, alertas: [expect.stringContaining('autXML')] })
+    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(3) }))).toMatchObject({ completa: false, alertas: [expect.stringContaining('autXML'), expect.stringContaining('sem a receita declarada')] })
     const escritorio = `${s.cnpj.slice(0, 8)}000271`.replace(/^../, '55')
     await a.sql`update escritorio set cnpj = ${escritorio} where id = ${s.esc}`
     await comA1(a, s, { tipo: 'ecnpj_escritorio', cnpj: escritorio, servicos: ['captura'] })
     await rodar(a, s.esc)
     await a.sql`update conexao_cursor set primeira_consulta_em = now() - interval '400 days' where escritorio_id = ${s.esc}`
     const r = await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(2), receita_declarada_centavos: 6_000 }))
-    expect(r).toMatchObject({ completa: false, notas: 6, so_resumo: 1, saidas_centavos: 5_000, alertas: [], receita: { diferenca_centavos: 1_000 } })
+    expect(r).toMatchObject({ completa: false, notas: 6, so_resumo: 1, saidas_centavos: 5_000, alertas: [expect.stringContaining('Nenhuma NF-e de saída deste cliente chegou pela captura do escritório')], receita: { diferenca_centavos: 1_000 } })
     expect(r.buracos).toEqual([{ modelo: 'nfe', serie: '1', de: '9', ate: '9', faltam: 1 }, { modelo: 'nfe', serie: '1', de: '12', ate: '14', faltam: 3 }])
-    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(3) }))).toMatchObject({ completa: true, buracos: [], alertas: [] })
+    // A nota do dia 28 é a última que chegou, e nada diz se houve outra depois dela: só a receita declarada prova que não.
+    const marco = (receita?: number) => dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(3), ...(receita === undefined ? {} : { receita_declarada_centavos: receita }) }))
+    expect(await marco()).toMatchObject({ completa: false, saidas_completas: false, buracos: [], receita: null, alertas: [expect.stringContaining('A última nota emitida pode faltar sem deixar buraco'), expect.stringContaining('Nenhuma NF-e de saída')] })
+    expect(await marco(3_000)).toMatchObject({ completa: false, buracos: [], receita: { diferenca_centavos: 2_000 }, alertas: [expect.stringContaining('Nenhuma NF-e de saída')] })
+    expect(await marco(1_000)).toMatchObject({ completa: true, saidas_completas: true, buracos: [], alertas: [] })
+    await a.sql`update nota set origem = 'nfe_autxml' where escritorio_id = ${s.esc} and numero = '8'`
+    expect(await marco(3_000)).toMatchObject({ completa: false, alertas: [] })
     await a.sql`update conexao_cursor set situacao = 'morta', ultima_falha_texto = 'O órgão recusou.' where escritorio_id = ${s.esc} and capacidade = 'nfe.distribuir_autxml'`
-    expect(await dados(chamar('notas.verificar_completude', { cliente_id: s.cliente, competencia: mesPassado(3) }))).toMatchObject({ completa: false, alertas: [expect.stringContaining('NF-e de saída (autXML do escritório)')] })
+    expect(await marco(1_000)).toMatchObject({ completa: false, alertas: [expect.stringContaining('NF-e de saída (autXML do escritório)')] })
   })
 
   it('perfil: sem A1 diz o que falta; com A1 e autXML, a cobertura das saídas', async () => {
@@ -146,6 +152,10 @@ describe('leitura', () => {
     const fiscal = await pessoa(a.sql, s.esc, 'u-ana', 'tela')
     expect(await chamar('nota.listar_entradas', { cliente_id: s.cliente }, fiscal)).toMatchObject({ resultado: 'negado' })
     expect(await chamar('notas.capturar_agora', { cliente_id: s.cliente }, fiscal)).toMatchObject({ resultado: 'negado' })
+    // Desligar a captura é decisão de pessoa: o integrante não faz, nem a pedido de quem pode.
+    await a.sql`insert into integrante (escritorio_id, id, tipo, setor, nome_exibido, canal_aviso, situacao) values (${s.esc}, 'i-notas', 'padrao_setor', 'notas', 'Notas', 'chat', 'ativo')`
+    const robo = await integrante(a, s.esc, 'i-notas')
+    expect(await chamar('notas.configurar_captura', { cliente_id: s.cliente, documento: 'nfe', ativa: false }, robo)).toMatchObject({ resultado: 'negado', motivo: expect.stringContaining('só uma pessoa') })
   })
 })
 
@@ -212,13 +222,62 @@ describe('manifestação conclusiva', () => {
   const perguntas = () => m.pedidos('nfe').filter((p) => p.caminho === '/ws/nfeconsultaprotocolo4.asmx')
   const envios = () => m.pedidos('nfe').filter((p) => p.caminho.includes('RecepcaoEvento'))
 
+  /** O que outro programa registrou na SEFAZ para a nota 1: tipo, e dia do registro. */
+  const porFora = (tipo: string, em = ha(1)) => procEventoNFe(compra(1, { valor: 70_000 }), em).replaceAll('110111', tipo).replaceAll(FORNECEDOR, (d, i, t: string) => (t.slice(i - 6, i) === '<CNPJ>' ? s.cnpj : d)).replace(/^<\?xml[^>]*>/, '')
+  const parados = async () => (await dados(chamar('conector.ver', {}))).parados as { id: string; codigo: string; codigo_externo: string; texto: string }[]
+  const linhaDoEnvio = async () => (await a.sql`select situacao, pode_ter_saido, resolucao from conexao_execucao where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`)[0]!
+
+  it('antes do primeiro envio a SEFAZ é perguntada: com o contrário lá, nada sai; com a mesma lá, nada se repete', async () => {
+    const n = await comNota()
+    m.registrar(n.chave as string, porFora('210220'))
+    const x = await aprovada(n.id)
+    await x.em('falhou')
+    expect((await x.ver()).erro).toMatchObject({ codigo: 'RECUSADO', mensagem: expect.stringMatching(/desconhecimento da operação \(\d\d\/\d\d\/\d{4}\)\. Nada foi enviado/) })
+    expect([envios().length, m.eventos.size]).toEqual([0, 0])
+    // Nada saiu: não é dúvida, e não há o que mandar repetir.
+    expect(await linhaDoEnvio()).toMatchObject({ situacao: 'falhou', pode_ter_saido: false })
+    expect(await parados()).toEqual([])
+    // O que se quer registrar já é o que está lá: conclui com o protocolo de lá.
+    const y = await aprovada(n.id, 'desconhecida')
+    await y.em('concluida')
+    expect(envios()).toHaveLength(0)
+    expect((await notas(a, s.esc))[0]!.manifestacao).toBe('desconhecida')
+  })
+
+  it('a mesma já estava lá, mas outra veio depois: não conta como feita', async () => {
+    const n = await comNota()
+    m.registrar(n.chave as string, porFora('210200', ha(2)))
+    m.registrar(n.chave as string, porFora('210220', ha(1)))
+    const x = await aprovada(n.id)
+    await x.em('falhou')
+    expect((await x.ver()).erro).toMatchObject({ codigo: 'RECUSADO', mensagem: expect.stringContaining('desconhecimento') })
+    expect(envios()).toHaveLength(0)
+  })
+
+  it('duas conclusivas na mesma nota: vale a registrada por último, na ordem em que chegarem', async () => {
+    const n = await comNota()
+    const manifestacao = async () => (await notas(a, s.esc))[0]!.manifestacao
+    const chega = async (tipo: string, em: string) => {
+      m.publicar('nfe', s.cnpj, 'procEventoNFe_v1.00.xsd', porFora(tipo, em))
+      a.relogio.passar(3700)
+      await rodar(a, s.esc)
+      await esperar(async () => (await a.sql`select 1 from nota_evento where chave = ${n.chave} and tipo = ${tipo} and escritorio_id = ${s.esc}`).length === 1, 10_000)
+    }
+    await chega('210220', ha(1))
+    await chega('210200', ha(2))
+    expect(await manifestacao()).toBe('desconhecida')
+    await chega('210240', ha(0))
+    expect(await manifestacao()).toBe('nao_realizada')
+  })
+
   it('a resposta se perdeu: pergunta à SEFAZ da UF da nota, acha o evento e não envia de novo', async () => {
     const n = await comNota()
     m.estado.derrubar_evento = true
     const x = await aprovada(n.id)
     await x.em('concluida')
     expect((await x.ver()).saida).toMatchObject({ manifestacao: 'confirmada', protocolo: expect.stringMatching(/^891/) })
-    expect([envios().length, perguntas().length, m.eventos.size]).toEqual([1, 1, 1])
+    // Uma pergunta antes de enviar, e outra no lugar de repetir.
+    expect([envios().length, perguntas().length, m.eventos.size]).toEqual([1, 2, 1])
     expect(perguntas()[0]!.cabecalhos.host).toBe('nfe.fazenda.sp.gov.br')
     expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
     expect(await errosDoEsquema('nfe/consSitNFe_v4.00.xsd', [...m.xmls.consSitNFe])).toEqual([])
@@ -230,24 +289,40 @@ describe('manifestação conclusiva', () => {
     Object.assign(m.estado, { uf_atrasada: true, derrubar_evento: true })
     const x = await aprovada(n.id)
     await x.em('concluida')
-    expect([envios().length, perguntas().length, m.eventos.size]).toEqual([2, 1, 1])
+    expect([envios().length, perguntas().length, m.eventos.size]).toEqual([2, 2, 1])
     expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
   })
 
   it('alguém declarou outra coisa por fora: não passa por cima, e só sai se uma pessoa mandar', async () => {
     const n = await comNota()
-    m.estado.antes = (p) => (p.caminho.includes('RecepcaoEvento') ? { derrubar: true } : null)
-    const porFora = procEventoNFe(compra(1, { valor: 70_000 })).replaceAll('110111', '210220').replaceAll(FORNECEDOR, (d, i, t: string) => (t.slice(i - 6, i) === '<CNPJ>' ? s.cnpj : d))
-    m.registrar(n.chave as string, porFora.replace(/^<\?xml[^>]*>/, ''))
+    // Entre a pergunta e o envio, outro programa registra o contrário, e a nossa resposta se perde.
+    m.estado.antes = (p) => (p.caminho.includes('RecepcaoEvento') ? (m.registrar(n.chave as string, porFora('210220')), { derrubar: true }) : null)
     const x = await aprovada(n.id)
     await x.em('falhou')
     expect((await x.ver()).erro).toMatchObject({ codigo: 'RECUSADO', mensagem: expect.stringContaining('outra manifestação') })
     expect([envios().length, m.eventos.size]).toEqual([1, 0])
     expect((await notas(a, s.esc))[0]!.manifestacao).toBe('nenhuma')
     m.estado.antes = () => null
-    const [parado] = (await dados(chamar('conector.ver', {}))).parados
-    expect(parado).toMatchObject({ tipo: 'envio', codigo: 'EM_DUVIDA' })
-    await dados(chamar('rotina.reprocessar', { id: parado.id, confirmo_que_nao_saiu: true, motivo: 'a certa é a confirmação' }))
+    const parou = async (codigo_externo: string) => {
+      await esperar(async () => (await linhaDoEnvio()).situacao === 'em_duvida')
+      const [p] = await parados()
+      expect(p).toMatchObject({ tipo: 'envio', codigo: 'EM_DUVIDA', codigo_externo })
+      return p!
+    }
+    const { id } = await parou('210220')
+    const repetir = (recusa_vista?: string) => chamar('rotina.reprocessar', { id, confirmo_que_nao_saiu: true, motivo: 'a certa é a confirmação', ...(recusa_vista ? { recusa_vista } : {}) })
+    // Afirmar que não saiu não basta: a decisão é sobre a recusa que está lá.
+    expect(await repetir()).toMatchObject({ codigo: 'RECUSA_NAO_VISTA', campo: 'recusa_vista', mensagem: expect.stringContaining('desconhecimento da operação') })
+    expect(await repetir('210240')).toMatchObject({ codigo: 'RECUSA_NAO_VISTA' })
+    // Depois que a pessoa olhou, apareceu mais uma: para de novo, sem enviar, e a lista mostra as duas.
+    m.registrar(n.chave as string, porFora('210240', ha(0)))
+    await dados(repetir('210220'))
+    expect((await parou('210220,210240')).texto).toMatch(/desconhecimento.*operação não realizada/)
+    expect(await repetir('210220')).toMatchObject({ codigo: 'RECUSA_NAO_VISTA' })
+    expect(envios()).toHaveLength(1)
+    await dados(repetir('210220,210240'))
+    const [ultimo] = await a.sql`select argumentos_resumo from evento where escritorio_id = ${s.esc} and nome = 'rotina.reprocessar' order by criado_em desc limit 1`
+    expect(ultimo!.argumentos_resumo).toMatchObject({ confirmou_que_nao_saiu: true, codigo_externo: '210220,210240', recusa: expect.stringContaining('operação não realizada') })
     await esperar(async () => m.eventos.size === 1)
     await esperar(async () => (await notas(a, s.esc))[0]!.manifestacao === 'confirmada')
   })
@@ -294,7 +369,7 @@ describe('manifestação conclusiva', () => {
   it('com um envio em dúvida, parado em qualquer situação, o contrário não sai por caminho nenhum', async () => {
     const n = await comNota()
     m.estado.derrubar_evento = true
-    m.estado.antes = (p) => (/nfeconsulta/i.test(p.caminho) ? { status: 503 } : null)
+    m.estado.antes = (p) => (/nfeconsulta/i.test(p.caminho) && m.eventos.size ? { status: 503 } : null)
     const enviar = async (evento: string) => {
       const entrada = { nota_id: n.id as string, chave: n.chave as string, evento, justificativa: null }
       const cartao_id = await cartao(a.sql, s.esc, { ferramenta: 'notas.manifestar', argumentos: { cliente_id: s.cliente, ...entrada } })
@@ -334,6 +409,15 @@ describe('manifestação conclusiva', () => {
     expect(await Promise.all([erro({ cliente_id: 'c-2' }), erro({ evento: 'nao_realizada' }), erro({ nota_id: (await notas(a, s.esc))[0]!.id })])).toEqual(['NAO_ENCONTRADO', 'JUSTIFICATIVA_OBRIGATORIA', 'NAO_MANIFESTAVEL'])
     await a.sql`update credencial set servicos_autorizados = '{captura}' where escritorio_id = ${s.esc}`
     expect(await erro({})).toBe('CREDENCIAL')
+    // Foi a equipe que aceitou: ela inclui. Foi o cliente, pelo app: só ele, e a mensagem diz isso com o prazo.
+    const mensagem = async () => {
+      const x = await execucao(await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'confirmada' }))
+      await x.em('falhou')
+      return ((await x.ver()).erro as { mensagem: string }).mensagem
+    }
+    expect(await mensagem()).toMatch(/Inclua este serviço em Configurações/)
+    await a.sql`update credencial set termo_aceito_por = 'pessoa_cliente' where escritorio_id = ${s.esc}`
+    expect(await mensagem()).toMatch(/só ele amplia.*O prazo é \d\d\/\d\d\/\d{4}/)
   })
 })
 
@@ -381,7 +465,7 @@ describe('o prazo da conclusiva: 90 dias da autorização, e o silêncio confirm
     await a.c.ronda()
     await a.c.ronda()
     expect(await avisos('conclusiva-')).toMatchObject([{ prioridade: 'normal' }, { prioridade: 'urgente', titulo: expect.stringContaining('2 notas'), corpo: expect.stringContaining('não reconhece uma delas') }])
-    // Desfeita a anotação, volta ao prazo. A que já passou não se marca, e nem cartão se oferece.
+    // Desfeita a anotação, volta ao prazo. Na que já passou, nem cartão se oferece.
     expect(await dados(chamar('nota.marcar_nao_reconhecida', { nota_id: n1, nao_reconhece: false }))).toMatchObject({ conclusiva: { nivel: 'no_prazo' } })
     const x = (await chamar('notas.manifestar', { cliente_id: s.cliente, nota_id: n4, evento: 'desconhecida' })) as unknown as { execucao_id: string }
     const execucao = async () => (await a.sql`select estado, erro from execucao where id = ${x.execucao_id}`)[0]!
@@ -418,8 +502,10 @@ describe('o prazo da conclusiva: 90 dias da autorização, e o silêncio confirm
     await a.c.ronda()
     await a.c.ronda()
     expect(await avisos('conclusiva-perdida')).toMatchObject([{ titulo: expect.stringContaining('2 notas que o cliente não reconhece'), corpo: expect.stringContaining('SEFAZ do estado') }])
-    // Anotar engano tem volta sempre; marcar depois do prazo, não.
+    // Anotar tem volta, e também se marca depois do prazo: o cliente avisou tarde, e alguém precisa ir à SEFAZ.
     expect(await dados(chamar('nota.marcar_nao_reconhecida', { nota_id: n1, nao_reconhece: false }))).toMatchObject({ mudou: true, conclusiva: { nivel: 'encerrado' } })
+    expect(await dados(chamar('nota.marcar_nao_reconhecida', { nota_id: n1, nao_reconhece: true }))).toMatchObject({ mudou: true, conclusiva: { nivel: 'perdido', frase: expect.stringContaining('procure a SEFAZ') } })
+    expect(await dados(chamar('nota.marcar_nao_reconhecida', { nota_id: n1, nao_reconhece: false }))).toMatchObject({ mudou: true })
     await a.sql`update nota set manifestacao = 'desconhecida' where id = ${n2}`
     expect(await semConclusao()).toEqual([])
   })
@@ -437,13 +523,13 @@ describe('o prazo da conclusiva: 90 dias da autorização, e o silêncio confirm
     expect([...vistos].sort()).toEqual([...ids].sort())
   })
 
-  it('manifestação em dúvida tem nome e prazo, não deixa pedir outra, e a pessoa conclui com o protocolo do portal', async () => {
+  it('manifestação em dúvida tem nome e prazo, não deixa pedir outra; o protocolo do portal fica à vista, e quem conclui é a SEFAZ', async () => {
     const [id] = await comNotas(1)
     await faltando(id!, 5)
     const [n] = await notas(a, s.esc)
     // O evento entrou, a resposta se perdeu e a consulta da UF está fora do ar.
     m.estado.derrubar_evento = true
-    m.estado.antes = (p) => (/nfeconsulta/i.test(p.caminho) ? { status: 503 } : null)
+    m.estado.antes = (p) => (/nfeconsulta/i.test(p.caminho) && m.eventos.size ? { status: 503 } : null)
     const entrada = { nota_id: id!, chave: n!.chave as string, evento: 'confirmada', justificativa: null }
     const cartao_id = await cartao(a.sql, s.esc, { ferramenta: 'notas.manifestar', argumentos: { cliente_id: s.cliente, ...entrada } })
     await expect(a.c.chamar({ escritorio_id: s.esc, conector: 'nfe_distribuicao', capacidade: 'nfe.manifestar', cliente_id: s.cliente, entrada, cartao_id }, s.admin)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
@@ -459,23 +545,54 @@ describe('o prazo da conclusiva: 90 dias da autorização, e o silêncio confirm
     const enviados = () => m.pedidos('nfe').filter((p) => p.caminho.includes('RecepcaoEvento')).length
     const antes = enviados()
     expect(await chamar('rotina.reprocessar', { id: duvida.id, saiu: { protocolo: '123' } })).toMatchObject({ codigo: 'ENTRADA_INVALIDA' })
+    // O protocolo que aparece primeiro no portal é o da autorização da nota, e não prova manifestação nenhuma.
+    const [{ protocolo: daNota }] = (await a.sql`select protocolo from nota where id = ${id!}`) as unknown as [{ protocolo: string }]
+    expect(await chamar('rotina.reprocessar', { id: duvida.id, saiu: { protocolo: daNota } })).toMatchObject({ codigo: 'PROTOCOLO_NAO_CONFERE', campo: 'saiu' })
+    // A palavra da pessoa não conclui: a SEFAZ é perguntada, ainda não mostra, e o envio segue à vista, sem sair de novo.
+    m.estado.antes = () => null
+    m.estado.uf_atrasada = true
+    const perguntas = () => m.pedidos('nfe').filter((p) => /nfeconsulta/i.test(p.caminho)).length
+    const aindaNao = async () => {
+      const n = perguntas()
+      return async () => {
+        await esperar(async () => perguntas() > n && (await a.sql`select situacao from conexao_execucao where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`)[0]!.situacao === 'em_duvida')
+        expect((await notas(a, s.esc))[0]!.manifestacao).toBe('nenhuma')
+        expect(enviados()).toBe(antes)
+        expect((await saude()).manifestacoes_em_duvida).toMatchObject([{ id: duvida.id, protocolo_informado: '891260000012345', frase: expect.stringMatching(/informou que entrou, com o protocolo 891260000012345; aguardando o órgão mostrar/) }])
+      }
+    }
+    let conferir = await aindaNao()
     await dados(chamar('rotina.reprocessar', { id: duvida.id, saiu: { protocolo: '891260000012345' }, motivo: 'vi no portal' }))
+    await conferir()
+    // "Tentar de novo", sem dizer mais nada, não apaga o que foi informado: continua sem sair.
+    conferir = await aindaNao()
+    await dados(chamar('rotina.reprocessar', { id: duvida.id }))
+    await conferir()
+    expect((await eventosDe(a, s.esc, 'rotina.reprocessar')).map((e) => e.texto).join()).toContain('891260000012345')
+    // Apareceu na SEFAZ: conclui com o protocolo dela, e não com o digitado.
+    m.estado.uf_atrasada = false
+    await dados(chamar('rotina.reprocessar', { id: duvida.id }))
     await esperar(async () => (await notas(a, s.esc))[0]!.manifestacao === 'confirmada')
     expect(enviados()).toBe(antes)
-    expect((await dados(chamar('nota.obter', { nota_id: id }))).eventos).toMatchObject([{ protocolo: '891260000012345' }])
+    const [registrado] = (await dados(chamar('nota.obter', { nota_id: id }))).eventos
+    expect(registrado.protocolo).toMatch(/^891/)
+    expect(registrado.protocolo).not.toBe('891260000012345')
     expect((await saude()).manifestacoes_em_duvida).toEqual([])
-    expect((await eventosDe(a, s.esc, 'rotina.reprocessar'))[0]!.texto).toContain('891260000012345')
   })
 
   it('a assinatura que falhou não deixa dúvida: nada saiu, e dá para pedir de novo', async () => {
     const [id] = await comNotas(1)
     const [n] = await notas(a, s.esc)
     const [c] = await a.sql`select id, cofre_ref from credencial where escritorio_id = ${s.esc} and situacao = 'ativa'`
-    await a.sql`update credencial set cofre_ref = 'sem/cifrado' where id = ${c!.id}`
+    // A pergunta passa; o arquivo some antes da assinatura.
+    let sumiu: Promise<unknown> | null = null
+    m.estado.antes = (p) => (/nfeconsulta/i.test(p.caminho) ? ((sumiu = a.sql`update credencial set cofre_ref = null where id = ${c!.id}`.then(() => null)), { atraso_ms: 300 }) : null)
     const entrada = { nota_id: id!, chave: n!.chave as string, evento: 'confirmada', justificativa: null }
     const cartao_id = await cartao(a.sql, s.esc, { ferramenta: 'notas.manifestar', argumentos: { cliente_id: s.cliente, ...entrada } })
     const enviar = () => a.c.chamar({ escritorio_id: s.esc, conector: 'nfe_distribuicao', capacidade: 'nfe.manifestar', cliente_id: s.cliente, entrada, cartao_id }, s.admin)
     await expect(enviar()).rejects.toThrow()
+    await sumiu
+    m.estado.antes = () => null
     expect((await a.sql`select situacao, pode_ter_saido from conexao_execucao where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`)[0]).toEqual({ situacao: 'falhou', pode_ter_saido: false })
     await a.sql`update credencial set cofre_ref = ${c!.cofre_ref} where id = ${c!.id}`
     expect(await enviar()).toMatchObject({ repetido: false })
@@ -489,7 +606,7 @@ describe('Consulta CNPJ', () => {
   const comSerpro = async () => {
     const d = await a.cofre.depositar(s.admin, { tipo: 'token_api', destino: 'serpro_cnpj', campos: { client_id: 'consumidor', client_secret: 'segredo-do-consumidor' } })
     await a.c.credenciais.vincular(s.admin, { credencial_id: d.id, servicos_autorizados: ['consultas'], termo_versao: 'v1' })
-    await a.c.habilitar(s.admin, { conector: 'serpro_cnpj', aceita_termo: true })
+    await a.c.habilitar(s.admin, { conector: 'serpro_cnpj', ambiente: 'producao', aceita_termo: true })
   }
 
   it('paga uma vez, guarda 30 dias, mascara o CPF do sócio e respeita o teto', async () => {

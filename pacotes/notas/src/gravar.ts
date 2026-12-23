@@ -79,7 +79,7 @@ async function gravarNota(f: FacilidadesProcessamento, item: ItemGuardado, c: Cl
   }
   if (n.situacao !== 'autorizada' && atual!.situacao === 'autorizada') await tx`update nota set situacao = ${n.situacao} where id = ${id}`
   // O evento pode ter chegado antes da nota.
-  if (criada) for (const e of await tx`select tipo from nota_evento where cliente_id = ${c.id} and chave = ${n.chave} order by registrado_em nulls first`) await aplicarEvento(tx, c.id, n.chave, n.modelo, e.tipo as string, null)
+  if (criada) for (const e of await tx`select tipo, registrado_em from nota_evento where cliente_id = ${c.id} and chave = ${n.chave} order by registrado_em nulls first`) await aplicarEvento(tx, c.id, n.chave, n.modelo, e.tipo as string, e.registrado_em ? new Date(e.registrado_em as string) : null)
   if (novo && n.completude === 'completa' && o.depositar) {
     const documento_id = await o.depositar(tx, { escritorio_id: item.escritorio_id, cliente_id: c.id, nota_id: id, modelo: n.modelo, chave: n.chave, competencia: n.competencia, xml: item.conteudo, hash })
     if (documento_id) await tx`update nota set documento_id = ${documento_id} where id = ${id}`
@@ -116,14 +116,21 @@ const EFEITO: Record<string, { situacao?: 'cancelada' | 'substituida'; manifesta
   'nfe:210210': { manifestacao: 'ciencia' }, 'nfe:210200': { manifestacao: 'confirmada' }, 'nfe:210220': { manifestacao: 'desconhecida' }, 'nfe:210240': { manifestacao: 'nao_realizada' },
 }
 
-/** O efeito de um evento na nota. Ciência nunca rebaixa uma manifestação conclusiva. */
+const valeMenos = (tx: Tx, m: string | null, em: Date | null) =>
+  tx`(${m}::text is null or (${m} = 'ciencia' and manifestacao <> 'nenhuma') or (manifestacao not in ('nenhuma', 'ciencia') and manifestacao <> ${m} and manifestacao_em > ${em}::timestamptz))`
+
+/**
+ * O efeito de um evento na nota. Ciência nunca rebaixa uma manifestação conclusiva, e entre duas
+ * conclusivas vale a última registrada no órgão, e não a última que chegou aqui.
+ */
 export async function aplicarEvento(tx: Tx, cliente_id: string, chave: string, modelo: string, tipo: string, em: Date | null) {
   const ef = EFEITO[`${modelo}:${tipo}`]
+  const m = ef?.manifestacao ?? null
   const [n] = ef
     ? await tx`
         update nota set situacao = coalesce(${ef.situacao ?? null}, situacao),
-          manifestacao = case when ${ef.manifestacao ?? null}::text is null or (${ef.manifestacao ?? null} = 'ciencia' and manifestacao <> 'nenhuma') then manifestacao else ${ef.manifestacao ?? null} end,
-          manifestacao_em = case when ${ef.manifestacao ?? null}::text is null then manifestacao_em else coalesce(${em}, manifestacao_em, now()) end
+          manifestacao = case when ${valeMenos(tx, m, em)} then manifestacao else ${m} end,
+          manifestacao_em = case when ${valeMenos(tx, m, em)} then manifestacao_em else coalesce(${em}, manifestacao_em, now()) end
         where cliente_id = ${cliente_id} and chave = ${chave} returning id, numero, emitente_nome, emitente_documento, competencia, valor_centavos`
     : await tx`select id, numero, emitente_nome, emitente_documento, competencia, valor_centavos from nota where cliente_id = ${cliente_id} and chave = ${chave}`
   return n ?? null

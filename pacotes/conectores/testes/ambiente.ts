@@ -26,7 +26,7 @@ const bearer = [{ forma: 'bearer' as const }]
 const doPago = (caminho: string, metodo: 'GET' | 'POST' = 'GET') => ({ metodo, url: `https://api.pago.teste/${caminho}`, autenticacao: bearer })
 
 export const orgao = definirConector({
-  id: 'orgao', nome: 'Órgão de Teste', familia: 'governo_federal', perfil: 'nacional', versao_adaptador: '1', versao_api_externa: '1', setor: 'fiscal',
+  id: 'orgao', nome: 'Órgão de Teste', a_confirmar: null, familia: 'governo_federal', perfil: 'nacional', versao_adaptador: '1', versao_api_externa: '1', setor: 'fiscal',
   hosts: ['orgao.gov.teste'], credenciais_aceitas: ['a1_cliente'], modo_teste: 'nenhum', risco_mudanca: 'baixo',
   capacidades: {
     documentos: captura({
@@ -62,7 +62,7 @@ export const orgao = definirConector({
 
 /** Fornecedor pago, com chave de API, webhook e envio. */
 export const pago = definirConector({
-  id: 'pago', nome: 'Fornecedor Pago', familia: 'mercado', perfil: 'nacional', versao_adaptador: '1', versao_api_externa: '2', setor: 'contabil',
+  id: 'pago', nome: 'Fornecedor Pago', a_confirmar: null, familia: 'mercado', perfil: 'nacional', versao_adaptador: '1', versao_api_externa: '2', setor: 'contabil',
   hosts: ['api.pago.teste'], credenciais_aceitas: ['token_api'], modo_teste: 'nenhum', risco_mudanca: 'medio', teto_padrao_centavos: 1000, configuracao: z.object({ remetente: z.string().optional() }).strict(),
   capacidades: {
     consultar: consulta({
@@ -105,7 +105,7 @@ const serie = (nome: string, o: object) =>
 
 /** Fonte pública: sem credencial, uma resposta para todos os escritórios. */
 export const fonte = definirConector({
-  id: 'fonte', nome: 'Fonte Aberta', familia: 'governo_federal', escopo: 'global', perfil: 'nacional', versao_adaptador: '1', versao_api_externa: '1', setor: 'fiscal',
+  id: 'fonte', nome: 'Fonte Aberta', a_confirmar: null, familia: 'governo_federal', escopo: 'global', perfil: 'nacional', versao_adaptador: '1', versao_api_externa: '1', setor: 'fiscal',
   hosts: ['dados.fonte.teste'], credenciais_aceitas: [], modo_teste: 'nenhum', risco_mudanca: 'baixo', teto_padrao_centavos: 250,
   capacidades: {
     serie: serie('serie', { dado_vencido: { ate_segundos: 86_400 } }),
@@ -120,7 +120,7 @@ export const fonte = definirConector({
  * trecho, `/numero/{n}` devolve um só. A recusa 425 diz em que número a fila está.
  */
 export const fila_unica = definirConector({
-  id: 'fila', nome: 'Fila Única', familia: 'governo_federal', perfil: 'nacional', versao_adaptador: '1', versao_api_externa: '1', setor: 'fiscal',
+  id: 'fila', nome: 'Fila Única', a_confirmar: null, familia: 'governo_federal', perfil: 'nacional', versao_adaptador: '1', versao_api_externa: '1', setor: 'fiscal',
   hosts: ['fila.gov.teste'], credenciais_aceitas: ['a1_cliente'], modo_teste: 'nenhum', risco_mudanca: 'baixo',
   capacidades: {
     leitura: captura({
@@ -200,7 +200,7 @@ export async function comA1(a: Ambiente, s: Semente, admin: ContextoExec, o: { c
 export async function comPago(a: Ambiente, s: Semente, admin: ContextoExec) {
   const d = await a.cofre.depositar(admin, { tipo: 'token_api', destino: 'pago', campos: { token: `tok-${s.esc}`, segredo_webhook: SEGREDO_WEBHOOK } })
   await a.c.credenciais.vincular(admin, { credencial_id: d.id, servicos_autorizados: ['consultas', 'mensagens', 'transmissao'], termo_versao: 'v1' })
-  const h = (await a.c.habilitar(admin, { conector: 'pago', aceita_termo: true })) as unknown as { id: string; webhook: string }
+  const h = (await a.c.habilitar(admin, { conector: 'pago', ambiente: 'producao', aceita_termo: true })) as unknown as { id: string; webhook: string }
   await a.sql`update conexao set situacao = 'ativa' where id = ${h.id}`
   return h
 }

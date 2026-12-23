@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { comEscritorio, type ContextoExec } from '@heild/processos'
+import { comEscritorio, comPapel, PAPEL_ESCRITA, type ContextoExec } from '@heild/processos'
 import { rondaDoEscritorio } from '../src/ronda.ts'
 import { captura, definirConector, politicaDe, type ErroConector } from '../src/index.ts'
 import type { PedidoRecebido, RespostaSimulada } from '../../cofre/testes/a1.ts'
@@ -404,6 +404,79 @@ describe('segunda revisão: bloqueio do órgão sem dizer onde a fila está', ()
     await ligar('nao')
     await a.c.ligarPelaCredencial(s.esc, novo.id)
     expect(await cursor(a.sql, k)).toMatchObject({ situacao: 'ativo', convivencia: 'exclusiva' })
+  })
+})
+
+describe('quarta revisão', () => {
+  it('conector sem `a_confirmar` não se define: quem escreve tem de dizer se o formato foi conferido', () => {
+    const { a_confirmar: _, ...calado } = pago
+    expect(() => definirConector(calado as never)).toThrow(/a_confirmar/)
+    expect(() => definirConector({ ...pago, a_confirmar: '' })).toThrow(/a_confirmar/)
+    // Envio que se contradiz com outro tem de perguntar ao órgão antes de sair.
+    expect(() => definirConector({ ...pago, capacidades: { ...pago.capacidades, enviar_cego: { ...pago.capacidades.enviar_cego!, excludentes: () => ['x'] } as never } })).toThrow(/perguntar ao órgão/)
+  })
+
+  it('sem dizer o ambiente, liga no de teste; produção é escolha escrita, e os dois não se misturam', async () => {
+    expect(await codigo(a.c.habilitar(admin, { conector: 'pago', aceita_termo: true }))).toBe('ENTRADA_INVALIDA')
+    expect(await codigo(a.c.habilitar(admin, { conector: 'pago', ambiente: 'teste', aceita_termo: true }))).toBe('ENTRADA_INVALIDA')
+    const x = await montar(m, { conectores: [definirConector({ ...pago, hosts_teste: ['hom.pago.teste'], modo_teste: 'sandbox' })] })
+    try {
+      const d = await x.cofre.depositar(admin, { tipo: 'token_api', destino: 'pago', campos: { token: 'tok-1234567890', segredo_webhook: 'segredo-do-webhook' } })
+      await x.c.credenciais.vincular(admin, { credencial_id: d.id, servicos_autorizados: ['consultas', 'mensagens'], termo_versao: 'v1' })
+      const h = (await x.c.habilitar(admin, { conector: 'pago', aceita_termo: true })) as { id: string }
+      expect(h).toMatchObject({ ambiente: 'teste' })
+      await a.sql`insert into conexao_cursor (escritorio_id, conexao_id, capacidade, alvo, cursor) values (${s.esc}, ${h.id}, 'recebidas', '-', '{"n":9}') on conflict (escritorio_id, conexao_id, capacidade, alvo) do update set cursor = excluded.cursor`
+      // Repetir sem dizer o ambiente não troca o que está ligado.
+      expect(await x.c.habilitar(admin, { conector: 'pago', ambiente: 'producao', aceita_termo: true })).toMatchObject({ id: h.id, ambiente: 'producao' })
+      expect(await a.sql`select cursor from conexao_cursor where conexao_id = ${h.id}`).toEqual([{ cursor: {} }])
+      expect(await x.c.habilitar(admin, { conector: 'pago', aceita_termo: true })).toMatchObject({ ambiente: 'producao' })
+      await a.sql`insert into conexao_execucao (escritorio_id, conexao_id, conector_id, capacidade, tipo, situacao, chave, entrada, versao_adaptador) values (${s.esc}, ${h.id}, 'pago', 'enviar', 'envio', 'ok', 'k-1', '{}', '1')`
+      expect(await codigo(x.c.habilitar(admin, { conector: 'pago', ambiente: 'teste', aceita_termo: true }))).toBe('AMBIENTE_EM_USO')
+    } finally {
+      await x.parar()
+    }
+  })
+
+  it('a API só inclui documento pelo webhook que o catálogo diz existir, e do que parou só devolve à fila', async () => {
+    await comA1(a, s, admin)
+    const h = await comPago(a, s, admin)
+    const k = await alvoDe(a.sql, s)
+    const tentar = (texto: string) => comEscritorio(comPapel(a.sql, PAPEL_ESCRITA), s.esc, (tx) => tx.unsafe(texto)).then((r) => r.count, (e: { code: string }) => e.code)
+    const item = (conexao_id: string, capacidade: string, id_externo: string, situacao = 'recebido') => `insert into conexao_item (escritorio_id, conexao_id, capacidade, id_externo, tipo, conteudo_gz, hash_sha256, situacao) values ('${s.esc}', '${conexao_id}', '${capacidade}', '${id_externo}', 'x', 'x', 'x', '${situacao}')`
+    // Nota inventada na captura do órgão, ou em outra capacidade do fornecedor: não entra.
+    expect(await tentar(item(k.conexao_id, 'documentos', 'falso'))).toBe('42501')
+    expect(await tentar(item(h.id, 'consultar', 'falso'))).toBe('42501')
+    expect(await tentar(item(h.id, 'recebidas', 'falso', 'processado'))).toBe('42501')
+    expect(await tentar(item(h.id, 'recebidas', 'm-1'))).toBe(1)
+    expect(await tentar(`update conexao_item set situacao = 'processado'`)).toBe('42501')
+    expect(await tentar(`update conexao_item set erro_texto = 'x'`)).toBe('42501')
+    await a.sql`update conexao_item set situacao = 'morta' where escritorio_id = ${s.esc}`
+    expect(await tentar(`update conexao_item set situacao = 'processado'`)).toBe('42501')
+    expect(await tentar(`update conexao_item set situacao = 'recebido', tentativas = 0`)).toBe(1)
+  })
+
+  it('reprocessar pede o setor do que parou, e não só a tela de conectores', async () => {
+    await comA1(a, s, admin)
+    await a.sql`update conexao_cursor set situacao = 'morta', motivo = null where escritorio_id = ${s.esc}`
+    const [fiscal] = await a.sql`select conexao_id, capacidade, alvo from conexao_cursor where escritorio_id = ${s.esc} and capacidade = 'leitura'`
+    const id = `captura:${fiscal!.conexao_id}:leitura:${fiscal!.alvo}`
+    const com = async (usuario: string) => {
+      const ctx = await pessoa(a.sql, s.esc, usuario, 'tela')
+      ;(ctx.ator as { perfil: { excecoes: object[] } }).perfil.excecoes.push({ tela: 'config.conectores', efeito: 'liberar', nivel_max: 'executar' })
+      return a.registro.chamar(ctx, 'rotina.reprocessar', { id })
+    }
+    expect(await com('u-ana')).toMatchObject({ resultado: 'negado' })
+    expect((await a.sql`select situacao from conexao_cursor where escritorio_id = ${s.esc} and capacidade = 'leitura'`)[0]).toEqual({ situacao: 'morta' })
+    expect(await com('u-fiscal')).toMatchObject({ resultado: 'ok' })
+  })
+
+  it('uma ou duas revogadas, abaixo do alarme da série, também aparecem para o Administrador enquanto dá para desfazer', async () => {
+    const c = await comA1(a, s, admin)
+    // Como faria quem tomou a API: direto no banco, sem o aviso que a ferramenta manda.
+    await comEscritorio(comPapel(a.sql, PAPEL_ESCRITA), s.esc, (tx) => tx`update credencial set situacao = 'revogada', revogada_em = now() where id = ${c.id}`)
+    await rondaDoEscritorio(a.c.d, s.esc)
+    await rondaDoEscritorio(a.c.d, s.esc)
+    expect(await a.sql`select titulo, prioridade from notificacao where escritorio_id = ${s.esc} and id like 'credencial-na-carencia:%'`).toMatchObject([{ prioridade: 'alta', titulo: expect.stringMatching(/^Certificado fora de uso, a apagar em/) }])
   })
 })
 

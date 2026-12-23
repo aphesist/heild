@@ -90,7 +90,7 @@ export async function verificarCompletude(tx: Tx, agora: Date, e: { cliente_id: 
       m as (select modelo, serie, n, competencia, lag(n) over (partition by modelo, serie order by n) as anterior from s)
     select modelo, serie, (anterior + 1)::text as de, (n - 1)::text as ate, (n - anterior - 1)::float8 as faltam from m where competencia = ${e.competencia} and n > anterior + 1 order by modelo, serie, n limit 51`
   const [t] = await tx`
-    select count(*)::int as notas, count(*) filter (where completude = 'resumo' and situacao = 'autorizada')::int as so_resumo,
+    select count(*)::int as notas, count(*) filter (where completude = 'resumo' and situacao = 'autorizada')::int as so_resumo, count(*) filter (where sentido = 'saida' and modelo = 'nfe' and origem = 'nfe_autxml')::int as pelo_autxml,
       coalesce(sum(valor_centavos) filter (where sentido = 'saida' and situacao = 'autorizada'), 0) as saidas, coalesce(sum(valor_centavos) filter (where sentido = 'entrada' and situacao = 'autorizada'), 0) as entradas
     from nota where cliente_id = ${e.cliente_id} and competencia = ${e.competencia}`
   // A saída não vem pela captura do cliente (a SEFAZ não devolve a nota a quem a emitiu): vem pela do
@@ -113,9 +113,13 @@ export async function verificarCompletude(tx: Tx, agora: Date, e: { cliente_id: 
   }
   const saidas = numero(t!.saidas)
   const diferenca = e.receita_declarada_centavos === undefined ? null : e.receita_declarada_centavos - saidas
+  // O que falta nas saídas pode não deixar sinal nenhum: a receita declarada é a única prova de que estão todas.
+  const saidas_completas = diferenca === 0
+  if (diferenca === null) alertas.push('Saídas: sem a receita declarada do mês, não dá para afirmar que estão completas. A última nota emitida pode faltar sem deixar buraco na numeração.')
+  if (!saidas_completas && !t!.pelo_autxml && cursores.some((c) => c.capacidade === AUTXML)) alertas.push('Nenhuma NF-e de saída deste cliente chegou pela captura do escritório neste mês. Ou ele não emitiu, ou o emissor dele não informa o CNPJ do escritório (autXML): confira com o cliente.')
   const lista = buracos.slice(0, 50).map((b) => ({ ...b }))
   return {
-    competencia: e.competencia, completa: !lista.length && !t!.so_resumo && !alertas.length && !diferenca,
+    competencia: e.competencia, completa: !lista.length && !t!.so_resumo && !alertas.length && saidas_completas, saidas_completas,
     notas: t!.notas, entradas_centavos: numero(t!.entradas), saidas_centavos: saidas,
     /** Número que falta pode ter sido inutilizado: a pessoa confere antes de cobrar o cliente. */
     buracos: lista, mais_buracos: buracos.length > 50, so_resumo: t!.so_resumo, alertas,

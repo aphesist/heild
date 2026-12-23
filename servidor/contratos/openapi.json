@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "068a4bcc2cc4d845",
+    "version": "588252ee8c69069a",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -19842,7 +19842,7 @@
     "/v1/ferramentas/conector.habilitar": {
       "post": {
         "operationId": "conector_habilitar",
-        "summary": "Habilita um fornecedor e registra o aceite do termo dele. Governo gratuito não precisa: liga sozinho com o certificado.",
+        "summary": "Habilita um fornecedor e registra o aceite do termo dele. Sem `ambiente`, liga no de teste; para valer, diga \"producao\". Governo gratuito não precisa: liga sozinho com o certificado.",
         "tags": [
           "plataforma"
         ],
@@ -36910,7 +36910,7 @@
     "/v1/ferramentas/credencial.vincular_minha": {
       "post": {
         "operationId": "credencial_vincular_minha",
-        "summary": "O cliente aceita o termo do certificado que enviou e escolhe os serviços.",
+        "summary": "O cliente aceita o termo do certificado que enviou e escolhe os serviços. A manifestação conclusiva não tem volta e pede um aceite à parte: `aceite_conclusiva` com a versão do texto que `credencial.listar_minhas` devolve.",
         "tags": [
           "plataforma"
         ],
@@ -36930,13 +36930,14 @@
                   },
                   "servicos_autorizados": {
                     "minItems": 1,
-                    "maxItems": 4,
+                    "maxItems": 5,
                     "type": "array",
                     "items": {
                       "type": "string",
                       "enum": [
                         "captura",
                         "manifestacao_ciencia",
+                        "manifestacao_conclusiva",
                         "emissao",
                         "consultas"
                       ]
@@ -36945,6 +36946,10 @@
                   "termo_versao": {
                     "type": "string",
                     "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "aceite_conclusiva": {
+                    "type": "string",
                     "maxLength": 40
                   },
                   "outro_sistema": {
@@ -57015,7 +57020,7 @@
     "/v1/ferramentas/nota.marcar_nao_reconhecida": {
       "post": {
         "operationId": "nota_marcar_nao_reconhecida",
-        "summary": "Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`.",
+        "summary": "Anota que o cliente não reconhece a operação desta nota (ou desfaz a anotação). Não é a manifestação: ela põe a nota como urgente até alguém registrar o desconhecimento em `notas.manifestar`. Depois do prazo também vale: a nota fica à vista como perdida, para resolver na SEFAZ.",
         "tags": [
           "painel"
         ],
@@ -61461,7 +61466,7 @@
     "/v1/ferramentas/notas.verificar_completude": {
       "post": {
         "operationId": "notas_verificar_completude",
-        "summary": "Confere se as notas do mês estão completas: buraco na numeração das saídas, nota só com resumo, captura parada e, se informada, a receita declarada contra as notas.",
+        "summary": "Confere se as notas do mês estão completas: buraco na numeração das saídas, nota só com resumo, captura parada e a receita declarada contra as notas. Sem `receita_declarada_centavos`, as saídas nunca saem como completas: a última nota do mês pode faltar sem deixar buraco.",
         "tags": [
           "painel"
         ],
@@ -74273,7 +74278,7 @@
     "/v1/ferramentas/rotina.reprocessar": {
       "post": {
         "operationId": "rotina_reprocessar",
-        "summary": "Tenta de novo o que parou (captura, documento ou envio), pelo id que `conector.ver` lista em `parados`. Envio em dúvida que uma pessoa conferiu no portal: `saiu` com o protocolo conclui sem enviar de novo; `confirmo_que_nao_saiu` manda enviar.",
+        "summary": "Tenta de novo o que parou (captura, documento ou envio), pelo id que `conector.ver` lista em `parados`. Envio em dúvida que uma pessoa conferiu no portal: `saiu` com o protocolo registra que entrou, e ele conclui quando o órgão mostrar; `confirmo_que_nao_saiu` manda enviar. Se o órgão recusou, mande em `recusa_vista` o `codigo_externo` da lista.",
         "tags": [
           "plataforma"
         ],
@@ -74293,6 +74298,10 @@
                   },
                   "confirmo_que_nao_saiu": {
                     "type": "boolean"
+                  },
+                  "recusa_vista": {
+                    "type": "string",
+                    "maxLength": 80
                   },
                   "saiu": {
                     "type": "object",

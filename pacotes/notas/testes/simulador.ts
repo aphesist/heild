@@ -39,7 +39,7 @@ export async function simulador() {
   const daNota = new Map<string, string[]>()
   const estado = {
     agora: () => new Date(),
-    /** Resposta que atravessa tudo (fora do ar, recusa), ou `null` para o serviço responder. */
+    /** Resposta que atravessa tudo (fora do ar, recusa), `null` para o serviço responder, ou só um atraso para ele responder depois. */
     antes: (_p: PedidoRecebido): RespostaSimulada | null => null,
     recusa_evento: null as { cStat: string; xMotivo: string } | null,
     /** O evento entra e a resposta se perde. */
@@ -154,7 +154,10 @@ export async function simulador() {
     return c ? { corpo: JSON.stringify(c) } : { status: 404, corpo: '{"mensagem":"nao encontrado"}' }
   }
 
-  const passar = (f: (p: PedidoRecebido) => RespostaSimulada) => (p: PedidoRecebido) => estado.antes(p) ?? f(p)
+  const passar = (f: (p: PedidoRecebido) => RespostaSimulada) => (p: PedidoRecebido) => {
+    const r = estado.antes(p)
+    return r && Object.keys(r).join() !== 'atraso_ms' ? r : { ...f(p), ...r }
+  }
   const [nfeSrv, cteSrv, adnSrv, serproSrv] = await Promise.all([
     servidorHttps([...conectores[0]!.hosts, ...conectores[0]!.hosts_teste!], passar((p) => (p.caminho.includes('RecepcaoEvento') ? recepcao(p) : /nfeconsulta/i.test(p.caminho) ? protocolo(p) : distribuicao('nfe', p))), { mtls: true }),
     servidorHttps([...conectores[1]!.hosts, ...conectores[1]!.hosts_teste!], passar((p) => distribuicao('cte', p)), { mtls: true }),

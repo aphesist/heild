@@ -34,12 +34,14 @@ export function definirConector(d: DefinicaoConector): DefinicaoConector {
   if (!/^[a-z][a-z0-9_]{1,39}$/.test(d.id)) erros.push(`id inválido: ${d.id}`)
   for (const h of [...d.hosts, ...(d.hosts_teste ?? [])]) if (!HOST.test(h)) erros.push(`host tem de ser exato, sem curinga, porta ou caminho: ${h}`)
   if (d.configuracao && !estrito(d.configuracao)) erros.push('configuracao precisa ser z.object(...).strict()')
+  if (d.a_confirmar === undefined || d.a_confirmar === '') erros.push('a_confirmar: diga o que falta conferir com o serviço real, ou `null` se o formato veio de fonte oficial')
   const global = d.escopo === 'global'
   if (global && (d.credenciais_aceitas.length || d.webhook || d.testar || d.configuracao)) erros.push('conector global não tem credencial, webhook, teste nem configuração')
   for (const [chave, c] of Object.entries(d.capacidades)) {
     if (chave === TESTAR) erros.push(`${chave}: nome reservado`)
     if ((c.irreversivel || c.da_ciencia) && !c.cartao) erros.push(`${chave}: ato sem volta ou que dá ciência precisa declarar a ferramenta do cartão`)
     if (c.pedidos?.length && !c.credencial?.length) erros.push(`${chave}: pedido autenticado sem credencial`)
+    if (c.tipo === 'envio' && c.excludentes && !c.consultar) erros.push(`${chave}: envio que se contradiz com outro precisa perguntar ao órgão antes de sair`)
     if (c.nome !== chave) erros.push(`capacidade ${chave}: o nome tem de ser igual à chave`)
     if (c.nivel === 'A$' && !c.custo) erros.push(`${chave}: nível A$ sem custo declarado`)
     if (c.custo && !(c.custo.centavos > 0)) erros.push(`${chave}: custo tem de ser maior que zero`)

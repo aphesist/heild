@@ -135,12 +135,12 @@ export class Cofre {
     }
 
     const id = randomUUID()
-    const ref = `${ctx.escritorio_id.replaceAll(/[^A-Za-z0-9_-]/g, '_')}/${id}`
+    const ref = refDe(ctx.escritorio_id, id)
     // A linha vem antes do objeto: o que cair no meio deixa uma referência que a faxina acha e apaga,
     // e nunca um cifrado que ninguém conhece. Quem recebe não apaga, não muda e não lê credencial:
     // só inclui, e por isso a resposta sai do que foi incluído, e não de uma leitura.
     const linha = {
-      escritorio_id: ctx.escritorio_id, id, criado_em: this.agora(), tipo: d.tipo, titular_tipo: cliente_id ? 'cliente' : 'escritorio', cliente_id, destino: 'destino' in d ? d.destino : null, titular_nome: dados?.titular_nome ?? titular.nome,
+      escritorio_id: ctx.escritorio_id, id, tipo: d.tipo, titular_tipo: cliente_id ? 'cliente' : 'escritorio', cliente_id, destino: 'destino' in d ? d.destino : null, titular_nome: dados?.titular_nome ?? titular.nome,
       titular_documento: dados?.titular_documento ?? null, emissor: dados?.emissor ?? null, impressao: dados?.impressao ?? null, valido_de: dados?.valido_de ?? null, valido_ate: dados?.valido_ate ?? ('valido_ate' in d ? (d.valido_ate ?? null) : null), cofre_ref: ref,
     }
     await comEscritorio(this.#o.sql_deposito, ctx.escritorio_id, (tx) => tx`insert into credencial ${tx(linha as never)}`)
@@ -452,13 +452,17 @@ export class Cofre {
     for (const a of alvos) {
       const ref = await comEscritorio(this.#o.sql, a.escritorio_id, async (tx) => (await tx`select cofre_ref from credencial where id = ${a.credencial_id}`)[0]?.cofre_ref as string | undefined)
       if (!ref) continue
-      await this.#o.guarda.apagar(ref)
+      // O arquivo apagado é sempre o da própria credencial, diga a linha o que disser.
+      await this.#o.guarda.apagar(refDe(a.escritorio_id, a.credencial_id))
       await comEscritorio(this.#o.sql, a.escritorio_id, (tx) => tx`update credencial set cofre_ref = null, situacao = case when situacao = 'a_vincular' then 'revogada' else situacao end where id = ${a.credencial_id}`)
       n++
     }
     return n
   }
 }
+
+/** Onde fica o cifrado de uma credencial: a pasta do escritório e o id dela. O banco confere a mesma regra. */
+const refDe = (escritorio_id: string, credencial_id: string) => `${escritorio_id.replaceAll(/[^A-Za-z0-9_-]/g, '_')}/${credencial_id}`
 
 interface Autorizado {
   uso_id: string

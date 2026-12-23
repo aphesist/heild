@@ -501,7 +501,7 @@ export class Motor {
               await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, { ...ef.resultado, ja_feito: ef.execucao_id !== ex.id, por_execucao: ef.execucao_id })
               return
             }
-            if (ef && ef.estado === 'reservado' && ef.execucao_id !== ex.id) throw new ErroPassageiro(`Outra execução (${ef.execucao_id}) está com este envio em andamento.`)
+            if (ef && ef.estado === 'reservado' && ef.execucao_id !== ex.id) throw new ErroPassageiro(`Outra execução (${ef.execucao_id}) está com este envio em andamento. Se ela parou, ele não anda sozinho: só \`execucao.retomar\` nela destrava. Confira se há prazo legal correndo.`)
             if (!ef) {
               await tx`insert into efeito_externo (escritorio_id, chave, execucao_id, ferramenta, cartao_id, argumentos_hash, estado, tentativas)
                        values (${ex.escritorio_id}, ${chave}, ${ex.id}, ${passo.ferramenta}, ${cartao_id}, ${args_hash}, 'reservado', 1)`

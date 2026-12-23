@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { carteiraDe, OutroSistema, ServicoAutorizado, TipoCredencial } from '@heild/cofre'
-import { definirFerramenta, ErroPermissao, metadadosDoCatalogo, type ContextoExec, type DefinicaoFerramenta, type Envelope } from '@heild/processos'
+import { definirFerramenta, ErroPermissao, ErroRegra, metadadosDoCatalogo, type ContextoExec, type DefinicaoFerramenta, type Envelope } from '@heild/processos'
 import { comEscritorio, mesDe } from './base.ts'
 import { ErroConector } from './contrato.ts'
 import type { Conectores } from './estrutura.ts'
@@ -20,6 +20,15 @@ export async function comErroDeConector(f: () => Promise<Envelope>): Promise<Env
   }
 }
 
+/**
+ * O aceite próprio da manifestação conclusiva, que o cliente dá no app. PROPOSTA: o texto espera a revisão
+ * do dono da Heild (e do jurídico) antes do primeiro cliente. Mudou o texto, muda a versão.
+ */
+export const ACEITE_CONCLUSIVA = {
+  versao: 'conclusiva-proposta-1',
+  texto: 'Autorizo o escritório a registrar na SEFAZ, com o meu certificado, a manifestação das notas emitidas contra a minha empresa: confirmação da operação, desconhecimento ou operação não realizada. Cada registro é aprovado por uma pessoa do escritório, vale perante o fisco e o fornecedor, e não se desfaz.',
+} as const
+
 const doApp = (ctx: ContextoExec, nome: string) => {
   if (ctx.ator.tipo !== 'pessoa_cliente' || !ctx.ator.cliente_id) throw new ErroPermissao(nome, 'Isto é do app do cliente.')
 }
@@ -38,12 +47,12 @@ export function ferramentasDosConectores(c: () => Conectores): DefinicaoFerramen
 
   return [
     definir('conector.ver', 'Conectores do escritório: situação, saúde, custo do mês contra o teto e o que está parado esperando uma pessoa.', z.object({ conector: NomeConector.optional() }).strict(), async (e, ctx) => ok({ ...(await c().ver(ctx, e)), parados: await c().parados(ctx, e) }), { mcp: true }),
-    definir('conector.habilitar', 'Habilita um fornecedor e registra o aceite do termo dele. Governo gratuito não precisa: liga sozinho com o certificado.', z.object({ conector: NomeConector, apelido: z.string().min(1).max(40).optional(), configuracao: Configuracao.optional(), ambiente: z.enum(['producao', 'teste']).optional(), aceita_termo: z.literal(true) }).strict(), async (e, ctx) => ok(await c().habilitar(ctx, e))),
+    definir('conector.habilitar', 'Habilita um fornecedor e registra o aceite do termo dele. Sem `ambiente`, liga no de teste; para valer, diga "producao". Governo gratuito não precisa: liga sozinho com o certificado.', z.object({ conector: NomeConector, apelido: z.string().min(1).max(40).optional(), configuracao: Configuracao.optional(), ambiente: z.enum(['producao', 'teste']).optional(), aceita_termo: z.literal(true) }).strict(), async (e, ctx) => ok(await c().habilitar(ctx, e))),
     definir('conector.configurar', 'Muda a configuração de uma conexão (nunca segredo: esse vai pelo cofre).', z.object({ ...Conexao, configuracao: Configuracao }).strict(), async (e, ctx) => ok(await c().configurar(ctx, e))),
     definir('conector.testar', 'Faz uma chamada barata ao fornecedor para provar que a conexão funciona.', z.object(Conexao).strict(), async (e, ctx) => ok(await c().testar(ctx, e))),
     definir('conector.pausar', 'Pausa, retoma ou desliga uma conexão. Pausar guarda o ponto da captura; retomar continua dali.', z.object({ ...Conexao, acao: z.enum(['pausar', 'retomar', 'desligar']), motivo: z.string().min(3).max(300).optional() }).strict(), async (e, ctx) => ok(await c().mudarSituacao(ctx, e))),
     definir('conector.teto', 'Teto de gasto do mês, de um conector ou do escritório inteiro (sem `conector`). Em 80% avisa; em 100% as chamadas automáticas param.', z.object({ conector: NomeConector.optional(), conexao_id: Id.optional(), teto_centavos: z.number().int().min(0).max(100_000_000).nullable() }).strict(), async (e, ctx) => ok(await c().mudarTeto(ctx, e))),
-    definir('rotina.reprocessar', 'Tenta de novo o que parou (captura, documento ou envio), pelo id que `conector.ver` lista em `parados`. Envio em dúvida que uma pessoa conferiu no portal: `saiu` com o protocolo conclui sem enviar de novo; `confirmo_que_nao_saiu` manda enviar.', z.object({ id: z.string().min(3).max(300), confirmo_que_nao_saiu: z.boolean().optional(), saiu: z.object({ protocolo: z.string().regex(/^\d{15}$/, 'O protocolo tem 15 números.') }).strict().optional(), motivo: z.string().min(3).max(300).optional() }).strict(), async (e, ctx) => ok(await c().reprocessar(ctx, e))),
+    definir('rotina.reprocessar', 'Tenta de novo o que parou (captura, documento ou envio), pelo id que `conector.ver` lista em `parados`. Envio em dúvida que uma pessoa conferiu no portal: `saiu` com o protocolo registra que entrou, e ele conclui quando o órgão mostrar; `confirmo_que_nao_saiu` manda enviar. Se o órgão recusou, mande em `recusa_vista` o `codigo_externo` da lista.', z.object({ id: z.string().min(3).max(300), confirmo_que_nao_saiu: z.boolean().optional(), recusa_vista: z.string().max(80).optional(), saiu: z.object({ protocolo: z.string().regex(/^\d{15}$/, 'O protocolo tem 15 números.') }).strict().optional(), motivo: z.string().min(3).max(300).optional() }).strict(), async (e, ctx) => ok(await c().reprocessar(ctx, e))),
 
     definir('credencial.listar', 'Credenciais do escritório e dos clientes: titular, validade, situação e serviços autorizados. Nunca o segredo.', z.object({ cliente_id: Id.optional(), tipo: TipoCredencial.optional(), situacao: z.enum(['a_vincular', 'ativa', 'vencida', 'revogada', 'substituida']).optional(), limite: z.number().int().min(1).max(100).optional(), depois_de: Id.optional() }).strict(), async (e, ctx) => ok(await c().credenciais.listar(ctx, e)), { mcp: true, alvo: async (e) => ({ cliente_id: e.cliente_id ?? null }) }),
     definir('credencial.usar', 'A trilha de uso de uma credencial: quem usou, para quê, quando e com que resultado. Não usa nem mostra o segredo.', z.object({ credencial_id: Id, limite: z.number().int().min(1).max(100).optional(), antes_de: z.number().int().positive().optional() }).strict(), async (e, ctx) => ok(await c().credenciais.usos(ctx, e.credencial_id, e)), { mcp: true, alvo: daCredencial }),
@@ -54,11 +63,13 @@ export function ferramentasDosConectores(c: () => Conectores): DefinicaoFerramen
 
     definir('credencial.listar_minhas', 'O certificado da empresa do cliente: validade, serviços autorizados e situação.', z.object({}).strict(), async (_e, ctx) => {
       doApp(ctx, 'credencial.listar_minhas')
-      return ok(await c().credenciais.listar(ctx, {}))
+      return ok({ ...(await c().credenciais.listar(ctx, {})), aceites: { manifestacao_conclusiva: ACEITE_CONCLUSIVA } })
     }),
-    definir('credencial.vincular_minha', 'O cliente aceita o termo do certificado que enviou e escolhe os serviços.', z.object({ credencial_id: Id, servicos_autorizados: z.array(z.enum(['captura', 'manifestacao_ciencia', 'emissao', 'consultas'])).min(1).max(4), termo_versao: z.string().min(1).max(40), outro_sistema: OutroSistema.optional() }).strict(), async (e, ctx) => {
+    definir('credencial.vincular_minha', 'O cliente aceita o termo do certificado que enviou e escolhe os serviços. A manifestação conclusiva não tem volta e pede um aceite à parte: `aceite_conclusiva` com a versão do texto que `credencial.listar_minhas` devolve.', z.object({ credencial_id: Id, servicos_autorizados: z.array(z.enum(['captura', 'manifestacao_ciencia', 'manifestacao_conclusiva', 'emissao', 'consultas'])).min(1).max(5), termo_versao: z.string().min(1).max(40), aceite_conclusiva: z.string().max(40).optional(), outro_sistema: OutroSistema.optional() }).strict(), async ({ aceite_conclusiva, ...e }, ctx) => {
       doApp(ctx, 'credencial.vincular_minha')
-      return ok(await c().credenciais.vincular(ctx, { ...e, ferramenta: 'credencial.vincular_minha' }))
+      const conclusiva = e.servicos_autorizados.includes('manifestacao_conclusiva')
+      if (conclusiva && aceite_conclusiva !== ACEITE_CONCLUSIVA.versao) throw new ErroRegra('ACEITE_CONCLUSIVA', `Para autorizar a manifestação conclusiva, leia e aceite: ${ACEITE_CONCLUSIVA.texto}`, 'aceite_conclusiva')
+      return ok(await c().credenciais.vincular(ctx, { ...e, ...(conclusiva ? { aceites: [ACEITE_CONCLUSIVA.versao] } : {}), ferramenta: 'credencial.vincular_minha' }))
     }),
     definir('credencial.revogar_minha', 'O cliente revoga o próprio certificado. Para na hora; o arquivo é apagado em 7 dias, e até lá ele pode desfazer.', z.object({ credencial_id: Id, motivo: z.string().min(3).max(300).optional() }).strict(), async (e, ctx) => {
       doApp(ctx, 'credencial.revogar_minha')

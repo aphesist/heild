@@ -44,13 +44,26 @@ it('do certificado ao dado, sem configurar nada: o cliente envia e aceita, e a c
   expect(m.pedidos()).toHaveLength(1)
 })
 
+it('a manifestação conclusiva, no app, pede um aceite só dela, com a versão do texto que o cliente leu', async () => {
+  const a1 = gerarA1({ cnpj: s.cnpj })
+  const d = await a.cofre.depositar(cliente(), { tipo: 'a1_cliente', pfx: a1.pfx, senha: a1.senha })
+  const vincular = (e: object) => a.registro.chamar(cliente(), 'credencial.vincular_minha', { credencial_id: d.id, servicos_autorizados: ['captura', 'manifestacao_conclusiva'], termo_versao: 'v1', ...e })
+  const { aceites } = dados(await a.registro.chamar(cliente(), 'credencial.listar_minhas', {}))
+  const { versao, texto } = aceites.manifestacao_conclusiva as { versao: string; texto: string }
+  expect(texto).toContain('não se desfaz')
+  expect(await vincular({})).toMatchObject({ codigo: 'ACEITE_CONCLUSIVA', campo: 'aceite_conclusiva', mensagem: expect.stringContaining(texto) })
+  expect(await vincular({ aceite_conclusiva: 'outra' })).toMatchObject({ codigo: 'ACEITE_CONCLUSIVA' })
+  expect(dados(await vincular({ aceite_conclusiva: versao }))).toMatchObject({ situacao: 'ativa', servicos_autorizados: ['captura', 'manifestacao_conclusiva'] })
+  expect((await a.sql`select argumentos_resumo from evento where escritorio_id = ${s.esc} and nome = 'credencial.vincular' order by criado_em desc limit 1`)[0]!.argumentos_resumo).toMatchObject({ aceites: [versao] })
+})
+
 describe('quem pode', () => {
   it('colaborador, integrante e cliente não mexem em conexão nem em credencial do escritório', async () => {
     const ana = await pessoa(a.sql, s.esc, 'u-ana', 'tela')
     const robo = await integrante(a.sql, s.esc, 'u-admin')
     const r = async (ctx: ContextoExec, nome: string, e: object) => (await a.registro.chamar(ctx, nome, e)).resultado
     const casos: [string, object][] = [
-      ['conector.habilitar', { conector: 'pago', aceita_termo: true }],
+      ['conector.habilitar', { conector: 'pago', ambiente: 'producao', aceita_termo: true }],
       ['conector.pausar', { conector: 'orgao', acao: 'pausar' }],
       ['conector.teto', { teto_centavos: 100 }],
       ['conector.configurar', { conector: 'pago', configuracao: {} }],
@@ -74,7 +87,7 @@ describe('quem pode', () => {
 describe('habilitar um fornecedor', () => {
   it('sem credencial espera; com ela pede o teste; o teste ativa; pausar e retomar; o segredo do webhook não sai em conector.ver', async () => {
     m.estado.responder = () => respostaJson({ nome: 'ok' })
-    const h = dados(await a.registro.chamar(admin, 'conector.habilitar', { conector: 'pago', aceita_termo: true, configuracao: { remetente: 'x' } }))
+    const h = dados(await a.registro.chamar(admin, 'conector.habilitar', { conector: 'pago', ambiente: 'producao', aceita_termo: true, configuracao: { remetente: 'x' } }))
     expect(h).toMatchObject({ situacao: 'aguardando_credencial', teto_centavos: 1000 })
     expect(h.webhook).toMatch(/^\/v1\/webhooks\/pago\/[\w-]{32}$/)
     expect(await a.registro.chamar(admin, 'conector.testar', { conector: 'pago' })).toMatchObject({ resultado: 'erro', codigo: 'CONEXAO_INATIVA' })
@@ -96,7 +109,7 @@ describe('habilitar um fornecedor', () => {
     m.estado.responder = () => ({ status: 401 })
     const d = await a.cofre.depositar(admin, { tipo: 'token_api', destino: 'pago', campos: { token: 'chave-errada-12345' } })
     await a.c.credenciais.vincular(admin, { credencial_id: d.id, servicos_autorizados: ['consultas'], termo_versao: 'v1' })
-    await a.c.habilitar(admin, { conector: 'pago', aceita_termo: true })
+    await a.c.habilitar(admin, { conector: 'pago', ambiente: 'producao', aceita_termo: true })
     expect(dados(await a.registro.chamar(admin, 'conector.testar', { conector: 'pago' }))).toMatchObject({ ok: false, codigo: 'CREDENCIAL', situacao: 'erro_credencial' })
   })
 })
@@ -104,7 +117,7 @@ describe('habilitar um fornecedor', () => {
 it('consumo por cliente soma por conector e mostra só o do escritório', async () => {
   const d = await a.cofre.depositar(admin, { tipo: 'token_api', destino: 'pago', campos: { token: 'chave-de-teste-123' } })
   await a.c.credenciais.vincular(admin, { credencial_id: d.id, servicos_autorizados: ['consultas'], termo_versao: 'v1' })
-  await a.c.habilitar(admin, { conector: 'pago', aceita_termo: true })
+  await a.c.habilitar(admin, { conector: 'pago', ambiente: 'producao', aceita_termo: true })
   await a.sql`update conexao set situacao = 'ativa' where escritorio_id = ${s.esc}`
   m.estado.responder = () => respostaJson({ nome: 'x' })
   for (const doc of ['1', '2']) await a.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'consultar', entrada: { doc }, cliente_id: s.cliente })

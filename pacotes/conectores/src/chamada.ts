@@ -213,7 +213,7 @@ async function fecharComErro(d: Dependencias, tx: Tx, x: Preparo, erro: ErroCone
   if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'ESQUEMA_EXTERNO') await anotarFalha(d, tx, x.def, x.conexao, erro)
 }
 
-type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date } } | { x: Preparo; conferir: boolean; negada: boolean; ja_vista: string | null }
+type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; ja_vista: string | null; informado: string | null }
 
 /**
  * Dois envios que se contradizem (confirmar e desconhecer a mesma nota) nunca saem os dois: o primeiro
@@ -248,9 +248,11 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     const [l] = await tx`select * from conexao_execucao where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and chave = ${chave} for update`
     const linha = l!
     if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora) } }
-    // Uma pessoa conferiu no portal que entrou: conclui com o protocolo dela, sem enviar de novo.
-    if (linha.resolucao?.saiu && cap.conferidoPorPessoa) {
-      const dados = conferirSaida({ def, cap }, cap.conferidoPorPessoa({ protocolo: linha.resolucao.protocolo }))
+    // Uma pessoa conferiu no portal que entrou. Sem a quem perguntar, conclui com o protocolo dela; havendo,
+    // o órgão é perguntado, e só ele conclui. De um jeito ou de outro, não sai de novo.
+    const informado = linha.resolucao?.saiu ? String(linha.resolucao.protocolo ?? 'sem número') : null
+    if (informado && cap.conferidoPorPessoa && !cap.consultar) {
+      const dados = conferirSaida({ def, cap }, cap.conferidoPorPessoa({ protocolo: informado }))
       await concluirEnvio(d, tx, { def, cap, conexao, entrada: linha.entrada, cliente_id: linha.cliente_id, execucao_id: linha.id, dados, duracao_ms: null })
       return { pronto: { dados, execucao_id: linha.id, em: agora } }
     }
@@ -274,9 +276,10 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     }
     await tx`
       update conexao_execucao set situacao = 'em_andamento', tentativas = tentativas + 1, em_execucao_ate = ${mais(agora, tempo / 1000 + 30)}, custo_centavos = ${x.custo}, tabela_ref = ${cap.custo?.tabela_ref ?? null}, pode_ter_saido = true,
-        entrada = ${tx.json(entrada as never)}, cartao_id = coalesce(${p.cartao_id ?? null}, cartao_id), proxima_em = null, resolucao = null where id = ${linha.id}`
+        entrada = ${tx.json(entrada as never)}, cartao_id = coalesce(${p.cartao_id ?? null}, cartao_id), proxima_em = null, resolucao = ${informado ? tx.json(linha.resolucao) : null} where id = ${linha.id}`
     // A recusa que estava na tela quando a pessoa mandou repetir assim mesmo.
-    return { x, conferir: duvida && Boolean(cap.consultar), negada, ja_vista: negada && linha.erro_codigo === 'RECUSADO' ? (linha.codigo_externo as string | null) : null }
+    // O ato que tem contrário nunca sai sem perguntar: outro programa pode ter registrado o oposto.
+    return { x, conferir: (duvida || Boolean(cap.excludentes) || Boolean(informado)) && Boolean(cap.consultar), duvida: duvida || Boolean(informado), negada, informado, ja_vista: negada && linha.erro_codigo === 'RECUSADO' ? (linha.codigo_externo as string | null) : null }
   })
   if ('recusa' in posse) throw posse.recusa
   if ('pronto' in posse) {
@@ -289,20 +292,21 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
   let executando = false
   let enviou = false
   // A pessoa disse que o anterior não saiu e o órgão, perguntado agora, também: a dúvida acabou.
-  let afastada = posse.negada && !posse.conferir
+  let afastada = !posse.duvida || (posse.negada && !posse.conferir)
   const cc = contextoDe(d, x, (metodo) => void (enviou ||= executando && metodo !== 'GET'))
   try {
     let bruto: unknown = null
     let jaTinha = false
     if (posse.conferir) {
-      bruto = await cap.consultar!(chave, entrada as never, cc).catch((e: unknown) => {
+      bruto = await cap.consultar!(chave, entrada as never, Object.assign({}, cc, { primeira: !posse.duvida })).catch((e: unknown) => {
         // O órgão repetiu a mesma recusa que a pessoa já tinha visto ao mandar repetir: o nosso não entrou,
         // e a decisão é dela. Recusa nova para de novo, para ela ver.
         if (e instanceof ErroConector && e.codigo === 'RECUSADO' && e.codigo_externo && e.codigo_externo === posse.ja_vista) return null
         throw e
       })
       jaTinha = bruto !== null
-      afastada = !jaTinha && posse.negada
+      if (!jaTinha && posse.informado) throw new ErroConector('EM_DUVIDA', `Uma pessoa informou que entrou, com o protocolo ${posse.informado}, e o órgão ainda não mostra. Fica à vista até ele confirmar, e não sai de novo.`)
+      afastada ||= !jaTinha && posse.negada
     }
     if (!jaTinha) {
       executando = true
@@ -320,7 +324,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     d.registrar({ conector: def.id, capacidade: cap.nome, codigo: erro.codigo, externo: erro.codigo_externo })
     // A dúvida que já havia não some porque o reenvio falhou: o primeiro pode ter entrado. Só a resposta
     // do órgão (sim, ou não com a pessoa dizendo o mesmo) a resolve. Se repetir não faz mal, não há dúvida.
-    const incerto = !cap.repetivel && ((posse.conferir && !afastada) || (enviou && !NAO_SAIU.has(erro.codigo)))
+    const incerto = !cap.repetivel && (!afastada || (enviou && !NAO_SAIU.has(erro.codigo)))
     await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
       // O evento pode ter voltado pela captura enquanto isto falhava: já está resolvido.
       const [atual] = await tx`select situacao from conexao_execucao where id = ${x.execucao_id} for update`

@@ -3,7 +3,7 @@ import { captura, definirConector, envio, ErroConector, type ContextoConector, t
 import { CHAVE_NFE, EVENTOS_NFE, NS_NFE as NS, type NomeEventoNfe } from '@heild/cofre'
 import { aplicarEvento, anunciarLote, processarDocumento, type DepositarOriginal } from '../gravar.ts'
 import { dataHora, foraDoFormato, texto, type No } from '../xml.ts'
-import { avisarPrazos, PRAZO_CIENCIA_DIAS } from '../prazo.ts'
+import { avisarPrazos, diaEmBrasilia, PRAZO_CIENCIA_DIAS } from '../prazo.ts'
 import { eventosNaSefaz, HOSTS_CONSULTA, PEDIDOS_CONSULTA } from './protocolo.ts'
 import { buscarNsu, chamarSoap, comCertificado, distribuir, GUARDA_DIAS, LACUNAS_POR_HORA, pedidosDaDistribuicao, recusaDaSefaz, type ServicoDistribuicao } from './dfe.ts'
 
@@ -39,18 +39,32 @@ async function registrarEvento(x: ContextoConector, chave: string, nome: NomeEve
 }
 
 /**
- * O envio incerto entrou? Quem responde é a SEFAZ que autorizou a nota. Não achar não prova que não
+ * Perguntado antes de toda conclusiva: a nota já tem uma, a nossa ou a que outro programa registrou? Vale
+ * a última, então mandar às cegas passaria por cima do que o cliente já declarou.
+ *
+ * E o envio incerto, entrou? Quem responde é a SEFAZ que autorizou a nota. Não achar não prova que não
  * entrou (o evento é registrado no Ambiente Nacional e chega à UF depois), mas repetir é seguro: sai o
  * mesmo evento, com a mesma sequência, e o Ambiente Nacional devolve 573. O que não pode é passar por
  * cima do que alguém declarou por fora nesse meio tempo: aí para e uma pessoa decide.
  */
-async function conclusivaRegistrada(x: ContextoConector, chave: string, nome: 'confirmada' | 'desconhecida' | 'nao_realizada'): Promise<z.input<typeof Registro> | null> {
+async function conclusivaRegistrada(x: ContextoConector & { primeira: boolean }, chave: string, nome: 'confirmada' | 'desconhecida' | 'nao_realizada'): Promise<z.input<typeof Registro> | null> {
   const conclusivas = (await eventosNaSefaz(x, chave)).filter((e) => e.documento === x.cliente?.documento && CONCLUSIVAS.has(e.tipo))
-  const nosso = conclusivas.find((e) => e.tipo === EVENTOS_NFE[nome].tipo && e.sequencia === 1)
-  if (nosso) return { protocolo: nosso.protocolo, registrado_em: nosso.registrado_em?.toISOString() ?? null, repetido: true }
-  if (conclusivas.length) throw new ErroConector('RECUSADO', 'A SEFAZ já tem outra manifestação conclusiva para esta nota. Confira qual vale antes de repetir.', { codigo_externo: conclusivas[0]!.tipo })
+  // Da mesma podem ter saído várias, com sequências diferentes: conta a mais recente.
+  const nosso = conclusivas.filter((e) => e.tipo === EVENTOS_NFE[nome].tipo).sort((p, q) => (q.registrado_em?.getTime() ?? 0) - (p.registrado_em?.getTime() ?? 0))[0]
+  const contrarias = conclusivas.filter((e) => e.tipo !== EVENTOS_NFE[nome].tipo)
+  // A mesma já estava lá, mas outra veio depois: o que vale hoje é a outra, e não a que se está pedindo.
+  const superada = x.primeira && nosso && contrarias.some((e) => !e.registrado_em || !nosso.registrado_em || e.registrado_em > nosso.registrado_em)
+  if (nosso && !superada) return { protocolo: nosso.protocolo, registrado_em: nosso.registrado_em?.toISOString() ?? null, repetido: true }
+  if (contrarias.length) {
+    // O código leva todas: se aparecer mais uma depois que a pessoa olhou, a recusa é outra.
+    const codigo_externo = [...new Set(contrarias.map((e) => e.tipo))].sort().join(',')
+    const quais = contrarias.map((e) => `${NOME_CONCLUSIVA[e.tipo]}${e.registrado_em ? ` (${diaEmBrasilia(e.registrado_em).split('-').reverse().join('/')})` : ''}`).join(' e ')
+    throw new ErroConector('RECUSADO', `A SEFAZ já tem outra manifestação conclusiva para esta nota: ${quais}. ${x.primeira ? 'Nada foi enviado.' : 'Confira qual vale antes de repetir.'}`, { codigo_externo })
+  }
   return null
 }
+
+const NOME_CONCLUSIVA: Record<string, string> = { [EVENTOS_NFE.confirmada.tipo]: 'confirmação da operação', [EVENTOS_NFE.desconhecida.tipo]: 'desconhecimento da operação', [EVENTOS_NFE.nao_realizada.tipo]: 'operação não realizada' }
 
 /** Grava a manifestação que saiu, sem esperar o evento voltar pela distribuição. */
 async function gravarManifestacao(r: { chave: string; nome: NomeEventoNfe; dados: z.output<typeof Registro>; cliente_id: string | null }, f: FacilidadesProcessamento) {
@@ -83,7 +97,7 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
   definirConector({
     id: 'nfe_distribuicao', nome: 'NF-e (Ambiente Nacional)', familia: 'governo_federal', perfil: 'nacional', versao_adaptador: '1.0.0', versao_api_externa: 'NT 2014.002 (distDFeInt 1.01)', setor: 'notas',
     hosts: ['www1.nfe.fazenda.gov.br', 'www.nfe.fazenda.gov.br', ...HOSTS_CONSULTA.producao], hosts_teste: ['hom1.nfe.fazenda.gov.br', ...HOSTS_CONSULTA.teste],
-    credenciais_aceitas: ['a1_cliente', 'ecnpj_escritorio'], modo_teste: 'producao_restrita', risco_mudanca: 'medio',
+    credenciais_aceitas: ['a1_cliente', 'ecnpj_escritorio'], modo_teste: 'producao_restrita', risco_mudanca: 'medio', a_confirmar: null,
     ronda: (f) => avisarPrazos(f.tx, f.agora()),
     capacidades: {
       'nfe.distribuir': captura({
@@ -122,6 +136,11 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
         },
         excludentes: (e) => ['confirmada', 'desconhecida', 'nao_realizada'].map((x) => `${e.chave}:${x}`),
         consultar: (_chave, e, x) => conclusivaRegistrada(x, e.chave, e.evento),
+        // O protocolo de autorização da nota tem os mesmos 15 números, e é o que aparece primeiro no portal.
+        recusarProtocolo: async (tx, r) => {
+          const [n] = await tx`select 1 from nota where cliente_id = ${r.cliente_id} and chave = ${r.entrada.chave} and protocolo = ${r.protocolo}`
+          return n ? 'Este é o protocolo de autorização da nota, e não o da manifestação. No portal, abra os eventos da nota e copie o protocolo do evento.' : null
+        },
         conferidoPorPessoa: ({ protocolo }) => ({ protocolo, registrado_em: null, repetido: true }),
         aoConcluir: (r, f) => gravarManifestacao({ chave: r.entrada.chave, nome: r.entrada.evento, dados: r.dados, cliente_id: r.cliente_id }, f),
       }),

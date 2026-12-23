@@ -1,4 +1,4 @@
-import { avisar, avisarRevogacoesEmSerie } from '@heild/cofre'
+import { avisar, avisarNaCarencia, avisarRevogacoesEmSerie } from '@heild/cofre'
 import { comEscritorio, facilidades, mais, type Dependencias, type Linha } from './base.ts'
 import { pedirNaFila } from './chamada.ts'
 
@@ -16,6 +16,7 @@ export async function rondaDoEscritorio(d: Dependencias, escritorio_id: string):
   const agora = d.agora()
   await comEscritorio(d.sql, escritorio_id, async (tx) => {
     await avisarRevogacoesEmSerie(tx, agora)
+    await avisarNaCarencia(tx, agora)
     // Captura que ninguém consulta: antes de o órgão começar a apagar o que ela ainda não leu.
     const cursores = await tx`
       select k.conexao_id, k.capacidade, k.alvo, k.cliente_id, k.ultima_consulta_em, k.motivo, x.conector_id, c.nome from conexao_cursor k

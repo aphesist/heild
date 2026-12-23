@@ -124,7 +124,7 @@ export class Conectores {
   async publicar() {
     for (const c of this.d.conectores.values()) {
       const capacidades = Object.values(c.capacidades).map((k) => ({ nome: k.nome, tipo: k.tipo, nivel: k.nivel, descricao: k.descricao, servico: k.servico, irreversivel: Boolean(k.irreversivel), da_ciencia: Boolean(k.da_ciencia), custo: k.custo ?? null }))
-      const linha = { id: c.id, nome: c.nome, familia: c.familia, perfil: c.perfil, versao_adaptador: c.versao_adaptador, versao_api_externa: c.versao_api_externa, setor: c.setor, credenciais_aceitas: c.credenciais_aceitas, modo_teste: c.modo_teste, risco_mudanca: c.risco_mudanca, escopo: c.escopo ?? 'escritorio', capacidades: this.d.sql.json(capacidades as never), publicado_em: new Date() }
+      const linha = { id: c.id, nome: c.nome, familia: c.familia, perfil: c.perfil, versao_adaptador: c.versao_adaptador, versao_api_externa: c.versao_api_externa, setor: c.setor, credenciais_aceitas: c.credenciais_aceitas, modo_teste: c.modo_teste, risco_mudanca: c.risco_mudanca, escopo: c.escopo ?? 'escritorio', webhook: c.webhook?.capacidade ?? null, capacidades: this.d.sql.json(capacidades as never), publicado_em: new Date() }
       await this.d.sql`insert into conector ${this.d.sql(linha as never)} on conflict (id) do update set ${this.d.sql(linha as never)}`
     }
   }

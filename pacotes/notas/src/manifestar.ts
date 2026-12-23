@@ -97,7 +97,11 @@ export const manifestar = definirProcedimento({
         if (Date.now() > limite.getTime()) throw new ErroRegra('PRAZO_VENCIDO', PRAZO_PASSOU, 'nota_id')
         if (s.entrada.evento === 'nao_realizada' && !s.entrada.justificativa) throw new ErroRegra('JUSTIFICATIVA_OBRIGATORIA', 'Operação não realizada pede uma justificativa.', 'justificativa')
         const [c] = await tx`select 1 from credencial where cliente_id = ${n.cliente_id} and tipo = 'a1_cliente' and situacao = 'ativa' and 'manifestacao_conclusiva' = any(servicos_autorizados)`
-        if (!c) throw new ErroRegra('CREDENCIAL', 'O termo do certificado deste cliente não autoriza a manifestação conclusiva.')
+        if (!c) {
+          // O que o cliente aceitou no app só ele amplia: mandar a equipe tentar de novo faria o prazo correr à toa.
+          const [app] = await tx`select 1 from credencial where cliente_id = ${n.cliente_id} and tipo = 'a1_cliente' and termo_aceito_por = 'pessoa_cliente' limit 1`
+          throw new ErroRegra('CREDENCIAL', `O termo do certificado deste cliente não autoriza a manifestação conclusiva. ${app ? 'Foi o cliente que aceitou o termo pelo app, e só ele amplia: peça que abra Certificado no app e autorize a manifestação conclusiva' : 'Inclua este serviço em Configurações, Conectores, no certificado do cliente'}. O prazo é ${diaEmBrasilia(limite).split('-').reverse().join('/')}.`)
+        }
         return { evento: s.entrada.evento, justificativa: s.entrada.justificativa ?? null, nota_id: n.id, cliente_id: n.cliente_id, cliente: n.cliente, chave: n.chave, numero: n.numero, serie: n.serie, emitente: n.emitente_nome ?? n.emitente_documento, emitente_documento: n.emitente_documento, valor_centavos: Number(n.valor_centavos), emitida_em: diaEmBrasilia(new Date(n.emitida_em as string)), prazo_ate: diaEmBrasilia(limite) }
       },
     },

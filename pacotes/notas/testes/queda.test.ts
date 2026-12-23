@@ -71,7 +71,8 @@ it.each(Object.entries(casos))('worker morto depois de a SEFAZ registrar o event
     // Passou o prazo em que o envio ainda poderia estar em andamento no outro processo.
     b.relogio.passar(300)
     if (caso.depois) {
-      await esperar(async () => m.pedidos('nfe').some((p) => /nfeconsulta/i.test(p.caminho)), 40_000)
+      // A primeira pergunta foi antes do envio; a segunda é a de quem retomou.
+      await esperar(async () => m.pedidos('nfe').filter((p) => /nfeconsulta/i.test(p.caminho)).length > 1, 40_000)
       await esperar(async () => (await a.sql`select situacao from conexao_execucao where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`)[0]!.situacao === 'em_duvida')
       // Sem resposta, ninguém dá o ato como feito nem como perdido, e nada sai de novo.
       expect((await execucao()).estado).not.toBe('concluida')

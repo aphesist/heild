@@ -118,13 +118,13 @@ export async function conclusivasPorCliente(tx: Tx, agora: Date, f: { cliente_id
 /** Manifestações que saíram e o órgão ainda não confirmou: o que são e até quando se espera antes de uma pessoa conferir. */
 export async function manifestacoesEmDuvida(tx: Tx, espera_horas: number, f: { cliente_id?: string; carteira?: string[] | null } = {}) {
   const linhas = await tx`
-    select e.id, e.cliente_id, c.nome as cliente, n.id as nota_id, n.numero, e.chave, coalesce(e.terminado_em, e.criado_em) as desde from conexao_execucao e
+    select e.id, e.cliente_id, c.nome as cliente, n.id as nota_id, n.numero, e.chave, e.resolucao, e.codigo_externo, e.erro_texto, coalesce(e.terminado_em, e.criado_em) as desde from conexao_execucao e
     join cliente c on c.escritorio_id = e.escritorio_id and c.id = e.cliente_id left join nota n on n.escritorio_id = e.escritorio_id and n.cliente_id = e.cliente_id and n.chave = split_part(e.chave, ':', 1)
     where e.tipo = 'envio' and e.pode_ter_saido and e.capacidade = 'nfe.manifestar' and (${f.cliente_id ?? null}::text is null or e.cliente_id = ${f.cliente_id ?? null}) and (${f.carteira ?? null}::text[] is null or e.cliente_id = any(${f.carteira ?? null})) order by e.criado_em limit 100`
   return linhas.map((l) => {
     const [chave, evento] = String(l.chave).split(':')
     const desde = new Date(l.desde as string)
-    return { id: `envio:${l.id as string}`, cliente_id: l.cliente_id as string, cliente: l.cliente as string, nota_id: l.nota_id as string | null, numero: l.numero as string | null, chave: chave!, evento: evento!, situacao: 'aguardando_confirmacao' as const, frase: 'enviada, aguardando confirmação pela distribuição', desde: desde.toISOString(), conferir_a_partir_de: new Date(desde.getTime() + espera_horas * 3_600_000).toISOString() }
+    return { id: `envio:${l.id as string}`, cliente_id: l.cliente_id as string, cliente: l.cliente as string, nota_id: l.nota_id as string | null, numero: l.numero as string | null, chave: chave!, evento: evento!, situacao: 'aguardando_confirmacao' as const, frase: l.resolucao?.saiu ? `${l.resolucao.por as string} informou que entrou, com o protocolo ${l.resolucao.protocolo as string}; aguardando o órgão mostrar` : 'enviada, aguardando confirmação pela distribuição', protocolo_informado: l.resolucao?.saiu ? (l.resolucao.protocolo as string) : null, recusa: l.codigo_externo ? { codigo_externo: l.codigo_externo as string, texto: l.erro_texto as string } : null, desde: desde.toISOString(), conferir_a_partir_de: new Date(desde.getTime() + espera_horas * 3_600_000).toISOString() }
   })
 }
 

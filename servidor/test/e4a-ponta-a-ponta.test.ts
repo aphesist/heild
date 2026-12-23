@@ -220,14 +220,25 @@ describe('E4A pela API', () => {
 
   it('a API confere que a Data API está desligada, e só avisa quando o projeto não responde', async () => {
     const pedidos: string[] = []
-    const responder = (status: number) => ((url: string) => (pedidos.push(url), Promise.resolve(new Response(status === 503 ? 'x' : '[]', { status })))) as unknown as typeof fetch
-    const o = { url: 'https://projeto.exemplo', chave: 'chave-de-servico', demonstracao: false }
-    expect(await conferirDataApi({ ...o, buscar: responder(503) })).toBe('desligada')
-    await expect(conferirDataApi({ ...o, buscar: responder(200) })).rejects.toThrow(/ligada \(respondeu 200\)/)
-    await expect(conferirDataApi({ ...o, buscar: responder(401) })).rejects.toThrow(/ligada/)
+    const erro = (code: string) => JSON.stringify({ code, details: null, hint: null, message: 'x' })
+    /** Uma resposta por pergunta; a última se repete. */
+    const responder = (...rs: [number, string?][]) => ((url: string) => {
+      pedidos.push(url)
+      const [status, corpo] = rs.length > 1 ? rs.shift()! : rs[0]!
+      return Promise.resolve(new Response(corpo ?? '[]', { status }))
+    }) as unknown as typeof fetch
+    const o = { url: 'https://projeto.exemplo', chave: 'chave-de-servico', demonstracao: false, espera_ms: 1 }
+    expect(await conferirDataApi({ ...o, buscar: responder([503, erro('PGRST002')]) })).toBe('desligada')
+    expect(pedidos).toHaveLength(2)
+    // O banco fora do ar e o serviço caído também respondem 503, e não são prova de que está desligada.
+    for (const corpo of [erro('PGRST000'), erro('PGRST001'), '<html>fora do ar</html>']) expect(await conferirDataApi({ ...o, buscar: responder([503, corpo]) }), corpo).toBe('sem_resposta')
+    // Ligada, recarregando o esquema: a primeira resposta engana, a segunda não.
+    await expect(conferirDataApi({ ...o, buscar: responder([503, erro('PGRST002')], [200]) })).rejects.toThrow(/ligada/)
+    await expect(conferirDataApi({ ...o, buscar: responder([200]) })).rejects.toThrow(/ligada \(respondeu 200\)/)
+    await expect(conferirDataApi({ ...o, buscar: responder([401]) })).rejects.toThrow(/ligada/)
     expect(await conferirDataApi({ ...o, buscar: (() => Promise.reject(new Error('fora'))) as never })).toBe('sem_resposta')
     expect(pedidos[0]).toBe('https://projeto.exemplo/rest/v1/credencial?select=id&limit=0')
-    for (const fora of [{ demonstracao: true }, { url: null }, { chave: null }]) expect(await conferirDataApi({ ...o, ...fora, buscar: responder(200) })).toBe('nao_se_aplica')
+    for (const fora of [{ demonstracao: true }, { url: null }, { chave: null }]) expect(await conferirDataApi({ ...o, ...fora, buscar: responder([200]) })).toBe('nao_se_aplica')
   })
 
   it('configuração torta do cofre não derruba a API: só o que depende dele responde o que falta', async () => {

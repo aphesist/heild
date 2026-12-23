@@ -202,18 +202,22 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
   executar: (entrada: z.output<E>, x: ContextoConector & { chave: string }) => Promise<z.input<S>>
   /**
    * Pergunta ao fornecedor se a chave já entrou, antes de repetir um envio que caiu no meio.
-   * Sem ela, um envio em dúvida para em `em_duvida` e uma pessoa decide: nunca repete às cegas.
+   * Sem ela, um envio em dúvida para em `em_duvida` e uma pessoa decide: nunca repete às cegas. Com
+   * `excludentes`, a pergunta é feita antes de todo envio: `primeira` diz que nada nosso pode ter saído.
    */
-  consultar?: (chave: string, entrada: z.output<E>, x: ContextoConector) => Promise<z.input<S> | null>
+  consultar?: (chave: string, entrada: z.output<E>, x: ContextoConector & { primeira: boolean }) => Promise<z.input<S> | null>
   /** Repetir não faz mal nem deixa dúvida: o fornecedor responde que já tinha (a ciência da NF-e). */
   repetivel?: boolean
   /** As chaves que se contradizem, esta inclusive (confirmar e desconhecer a mesma nota): só uma delas sai. */
   excludentes?: (entrada: z.output<E>) => string[]
   /**
    * O envio ficou em dúvida e uma pessoa conferiu no portal do órgão que ele entrou: o que se registra a
-   * partir do protocolo que ela informou. Sem isto, só dá para dizer que não saiu.
+   * partir do protocolo que ela informou. Sem isto, só dá para dizer que não saiu. Havendo `consultar`, a
+   * palavra dela não conclui: o órgão é perguntado, e o envio segue em dúvida, à vista, até ele mostrar.
    */
   conferidoPorPessoa?: (r: { protocolo: string }) => z.input<S>
+  /** O que há de errado com o protocolo que a pessoa informou (é o da nota, e não o do evento), ou `null`. */
+  recusarProtocolo?: (tx: Tx, r: { entrada: z.output<E>; protocolo: string; cliente_id: string | null }) => Promise<string | null>
   /** Grava o efeito na plataforma, na mesma transação que marca o envio como feito. Roda uma vez por chave. */
   aoConcluir?: (r: { entrada: z.output<E>; dados: z.output<S>; cliente_id: string | null }, f: FacilidadesProcessamento) => Promise<void>
 }
@@ -332,9 +336,10 @@ export interface DefinicaoConector {
   setor: string
   /**
    * O que falta confirmar contra o serviço real (não há fonte oficial do formato). Com isto, o conector
-   * nasce desligado e só anda quando a configuração o listar em `HEILD_CONECTORES_CONFIRMADOS`.
+   * nasce desligado e só anda quando a configuração o listar em `HEILD_CONECTORES_CONFIRMADOS`. `null` diz
+   * que o formato foi conferido em fonte oficial: quem define um conector tem de responder a isto.
    */
-  a_confirmar?: string
+  a_confirmar: string | null
   /** Lista fechada de hosts. A do ambiente de teste vale só em `ambiente: 'teste'`. */
   hosts: string[]
   hosts_teste?: string[]
