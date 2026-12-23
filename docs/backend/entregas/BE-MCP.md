@@ -327,16 +327,16 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `6898ab3` (#77 e #78 dentro). Três rodadas completas, uma suíte por vez. Na primeira, um teste do MCP caiu porque o evento da decisão passou a levar a ferramenta do cartão (mudança do #77): era só o teste, foi ajustado, e a suíte dele rodou de novo.
+Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `11899cf` (Timesheet, #66, dentro). Três rodadas completas, uma suíte por vez, todas verdes.
 
 | Suíte | Resultado (igual nas três) |
 |---|---|
-| MCP aberto (`npm run test:mcp`) | 166 passaram |
-| API (`npm test`) | 271 passaram, 2 pulados (os da nuvem) |
+| MCP aberto (`npm run test:mcp`) | 168 passaram |
+| API (`npm test`) | 430 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
-| Motor (`npm run test:b2`) | 40 passaram |
-| Integrantes (`npm run test:b3`) | 78 passaram |
+| Motor (`npm run test:b2`) | 43 passaram |
+| Integrantes (`npm run test:b3`) | 79 passaram |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
 O teste de ponta a ponta usa o cliente oficial (`@modelcontextprotocol/client`) por HTTP: descobre os metadados, autoriza com PKCE, entra com senha e segundo fator (Supabase falso, com o contrato do verdadeiro), consente, lista, lê, propõe e renova. No fim, confere que as tarefas não mudaram e que o cartão nasceu.
