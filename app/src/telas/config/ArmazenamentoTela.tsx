@@ -136,8 +136,9 @@ export function ArmazenamentoTela() {
           )}
         </Caixa>
 
-        {/* Árvore de um lado; Raio-X e Manutenção empilhados do outro (mesma altura, sem vão). */}
+        {/* Duas pilhas: a árvore de um lado; Raio-X e Manutenção do outro, cada uma com a altura do que carrega. */}
         <div className="grid items-start gap-4 xl:grid-cols-2">
+          <div data-pilha className="flex min-w-0 flex-col gap-4">
           <Caixa>
             <TituloBloco descricao="Vale para clientes novos; dá para ajustar por cliente. Marcar uma pasta vale para tudo dentro dela, por qualquer caminho que o arquivo chegue.">Árvore-modelo e o que o cliente vê</TituloBloco>
             <ul className="flex flex-col">
@@ -163,6 +164,7 @@ export function ArmazenamentoTela() {
               Quem vê dentro da empresa segue o papel: a pasta de folha aparece para o RH e o sócio, não para o financeiro. Um arquivo pode ser forçado (ocultar ou mostrar) com registro de quem forçou.
             </p>
           </Caixa>
+          </div>
           <div data-pilha className="flex min-w-0 flex-col gap-4">
             <BlocoRaioX />
             <BlocoManutencao />

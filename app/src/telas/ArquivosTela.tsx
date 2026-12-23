@@ -147,14 +147,15 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
             )}
           </Caixa>
         ) : (
-          // A-1: a árvore tem a altura da pasta aberta (no mínimo 20rem) e rola por dentro; nenhum vão ao lado da árvore alta.
-          <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-stretch">
+          // A-1: a árvore tem a altura do que lista, até a da pasta aberta (ou 20rem), e rola por dentro.
+          <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
             {/* No celular a árvore vira um seletor: a lista de clientes não empurra a pasta para fora da tela. */}
             <div className="lg:hidden">
               <CampoEscolha rotulo="Pasta de" valor={raiz ?? ''} onMudar={(v) => irPara(v, [])} opcoes={raizes.map((r) => ({ valor: r.id, rotulo: r.nome }))} />
             </div>
-            <Caixa className="hidden overflow-hidden lg:flex lg:h-0 lg:min-h-[max(100%,20rem)]">
-              <AreaRolagem as="ul" className="-mx-1 flex flex-col px-1 text-sm">
+            <div data-pilha className="relative hidden lg:block lg:min-h-[20rem]">
+            <Caixa className="absolute inset-x-0 top-0 max-h-full overflow-hidden">
+              <AreaRolagem as="ul" className="-mx-1 flex min-h-0 flex-col px-1 text-sm">
                 {raizes.map((r) => {
                   const aberto = abertos.includes(r.id)
                   return (
@@ -177,6 +178,7 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
                 })}
               </AreaRolagem>
             </Caixa>
+            </div>
 
             <Caixa>
               <nav aria-label="Pasta atual" className="flex flex-wrap items-center gap-1 text-sm">

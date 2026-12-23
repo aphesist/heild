@@ -237,7 +237,7 @@ export function auditoria(creds: Credencial[]): AchadoAuditoria[] {
     if (c.situacao === 'revogada') continue
     const sit = situacaoPelaValidade(c)
     if (/há (9\d|1\d\d) dias/.test(c.ultimo_uso) || (c.usos_mes === 0 && !c.validade)) r.push({ id: `${c.id}-uso`, tipo: 'sem_uso', credencial: c.id, texto: `${c.titular}: sem uso há mais de 90 dias` })
-    if (sit === 'vencendo' || sit === 'vencida') r.push({ id: `${c.id}-val`, tipo: 'vencendo', credencial: c.id, texto: `${c.titular}: ${sit === 'vencida' ? 'vencida' : `vence em ${diasAte(c.validade)} dias`}` })
+    if (sit === 'vencendo' || sit === 'vencida') r.push({ id: `${c.id}-val`, tipo: 'vencendo', credencial: c.id, texto: `${c.titular}: ${sit === 'vencida' ? 'vencida' : `vence em ${diasAte(c.validade)} ${diasAte(c.validade) === 1 ? 'dia' : 'dias'}`}` })
     if (c.compartilhada_com.length && !c.termo) r.push({ id: `${c.id}-termo`, tipo: 'sem_termo', credencial: c.id, texto: `${c.titular}: compartilhada com ${c.compartilhada_com.join(', ')} sem termo assinado` })
     if ((c.tipo === 'token_api' || c.tipo === 'chave_nuvem' || c.tipo === 'senha_portal') && c.rotacionada_em && Number(c.rotacionada_em.slice(-4)) < hoje.getFullYear()) r.push({ id: `${c.id}-rot`, tipo: 'sem_rotacao', credencial: c.id, texto: `${c.titular}: segredo sem rotação desde ${c.rotacionada_em}` })
   }

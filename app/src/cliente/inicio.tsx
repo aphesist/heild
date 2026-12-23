@@ -14,7 +14,7 @@ import { agoraTexto, brl, comunicados, implantacaoPorCliente, textosDoApp } from
 import { estadoDoc, useDocsDoCliente, useEntrega } from './documentos'
 import { useAcesso, useAssinaturas, useEstadoPendencias, useGuiasInformadas, usePedidosExtra } from './estado'
 import { defDoItem, usePendencias } from './pendencias'
-import { Bloco, Faixa, Folha, Progresso, Selo } from './pecas'
+import { Bloco, Faixa, Folha, Progresso, Selo, emDias } from './pecas'
 import { exportarTudo, registrarPush } from './simulados'
 import { useServicos } from './servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -102,7 +102,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
                 <span className="min-w-0 flex-1">
                   <span className="block">{oQueMandar(t)}</span>
                   <span className="text-muted-foreground block text-xs">
-                    {t.diasAguardando ? `há ${t.diasAguardando} dias` : 'hoje'}
+                    {t.diasAguardando ? `há ${emDias(t.diasAguardando)}` : 'hoje'}
                     {estados[t.id]?.situacao === 'devolvida' && ' · devolvido, mande de novo'}
                   </span>
                 </span>
@@ -164,7 +164,7 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
       )}
 
       {cert && cert.dias < 30 && ctx.areas.includes('societario') && !ctx.leitura && (
-        <Bloco titulo="Certificado digital" acao={<Selo tom={cert.dias <= 5 ? 'erro' : 'atencao'}>vence em {cert.dias} dias</Selo>}>
+        <Bloco titulo="Certificado digital" acao={<Selo tom={cert.dias <= 5 ? 'erro' : 'atencao'}>vence em {emDias(cert.dias)}</Selo>}>
           <p className="text-sm">O {cert.tipo} vence em {cert.validade}. Sem ele, a captura de notas para.</p>
           <Button size="sm" className="w-fit rounded-full" onClick={() => ctx.ir('empresa', 'certificado')}>
             <ShieldCheckIcon /> Renovar agora

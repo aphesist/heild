@@ -9,7 +9,7 @@ import { dpDe, fiscalDe } from '@/dados/painel'
 import { catalogoServicos, certidoesDe, emissorDe, painelSocioDe, rotuloEstadoServico, type EstadoServico, type ServicoExtra } from '@/dados/servicos-extras'
 import { cn } from '@/lib/utils'
 import { idDoUsuario, primeiroNome, type Ctx } from './contexto'
-import { Bloco, Faixa, Folha, Progresso, TituloTela } from './pecas'
+import { Bloco, Faixa, Folha, Progresso, TituloTela, emDias } from './pecas'
 import { useConsultorApp, type MsgConsultor } from './estado'
 import { EstadoErro, SeloDemonstracao } from '@/components/kit'
 import { P } from '@/dados/arquivos'
@@ -502,7 +502,7 @@ function Certidoes({ ctx }: { ctx: Ctx }) {
                 {dias < 0 ? <WarningIcon className="text-destructive size-4 shrink-0" weight="fill" /> : dias < 15 ? <WarningIcon className="text-warning size-4 shrink-0" /> : <CheckCircleIcon className="text-success size-4 shrink-0" weight="fill" />}
                 <span className="min-w-0 flex-1">
                   <span className="block">{c.nome}</span>
-                  <span className="text-muted-foreground block text-xs">{nova ? `${nova.situacao.replace(/_/g, ' ')} · nº ${nova.numero} · vale até ${nova.valida}` : dias < 0 ? `vencida há ${-dias} dias` : `vale por mais ${dias} dias`}</span>
+                  <span className="text-muted-foreground block text-xs">{nova ? `${nova.situacao.replace(/_/g, ' ')} · nº ${nova.numero} · vale até ${nova.valida}` : dias < 0 ? `vencida há ${emDias(-dias)}` : `vale por mais ${emDias(dias)}`}</span>
                 </span>
                 <Button size="sm" variant={dias < 15 ? 'default' : 'ghost'} className="rounded-full" disabled={emitindo === c.id || ctx.leitura !== null} onClick={() => emitir(c)}>
                   {emitindo === c.id ? 'Emitindo…' : nova ? 'Emitir de novo' : 'Emitir'}

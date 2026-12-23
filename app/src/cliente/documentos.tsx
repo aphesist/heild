@@ -4,7 +4,7 @@ import { useLoja } from '@/ambiente/loja'
 import { EstadoErro, EstadoVazio, SeloDemonstracao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { PaginaDocumento } from '@/components/compostos/visualizador-documento'
-import { visivelAoCliente, type Documento } from '@/dados/arquivos'
+import { rotuloTipoDoc, visivelAoCliente, type Documento } from '@/dados/arquivos'
 import { servicos } from '@/servicos'
 import { cn } from '@/lib/utils'
 import { ator, type Area, type Ctx } from './contexto'
@@ -155,7 +155,7 @@ function LinhaDoc({ d, ctx, onAbrir }: { d: Documento; ctx: Ctx; onAbrir: () => 
       <span className="min-w-0 flex-1">
         <span className="block truncate">{d.nome}</span>
         <span className="text-muted-foreground block text-xs">
-          {grupoDoc(d) === 'permanentes' ? 'permanente' : d.tipo} · {d.quando}
+          {grupoDoc(d) === 'permanentes' ? 'permanente' : rotuloTipoDoc[d.tipo]} · {d.quando}
           {enviado ? ' · enviado por você' : ''}
         </span>
       </span>

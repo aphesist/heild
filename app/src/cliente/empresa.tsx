@@ -12,7 +12,7 @@ import { agoraTexto, HOJE, itensPorCodigo, procuracoesPadrao, tiposPedido } from
 import { historicoEntradas, rotuloCategoria, useAcesso, useAssinaturas, useConvites, useEmpresaApp, useLinks, usePreferencias, useRecibos, useSessoes, type CanalAviso, type CategoriaAviso, type Recibo } from './estado'
 import { useAbrirPedido } from './pedidos'
 import { FolhaRecibo, usePendencias } from './pendencias'
-import { AreaTexto, Bloco, Campo, Escolha, Faixa, Folha, Linha, Selo, TituloTela } from './pecas'
+import { AreaTexto, Bloco, Campo, Escolha, Faixa, Folha, Linha, Selo, TituloTela, emDias } from './pecas'
 import { registrarPush, validarCertificado } from './simulados'
 
 /**
@@ -319,7 +319,7 @@ function Certificado({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
           Certificado novo no cofre desde {c.enviadoNovo.em}: o CNPJ confere e vale até {c.enviadoNovo.validade}.
         </Faixa>
       )}
-      <Bloco titulo={cert ? cert.tipo : 'Sem certificado'} acao={c.revogado ? <Selo tom="erro">revogado</Selo> : cert ? <Selo tom={cert.dias < 15 && !c.enviadoNovo ? 'atencao' : 'ok'}>{c.enviadoNovo ? 'ativo (novo)' : `vence em ${cert.dias} dias`}</Selo> : undefined}>
+      <Bloco titulo={cert ? cert.tipo : 'Sem certificado'} acao={c.revogado ? <Selo tom="erro">revogado</Selo> : cert ? <Selo tom={cert.dias < 15 && !c.enviadoNovo ? 'atencao' : 'ok'}>{c.enviadoNovo ? 'ativo (novo)' : `vence em ${emDias(cert.dias)}`}</Selo> : undefined}>
         {cert && (
           <>
             <p className="text-sm">

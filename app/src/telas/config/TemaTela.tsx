@@ -10,10 +10,10 @@ import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { Orb } from '@/components/ui/orb'
 import { versoesTema as versoesIniciais } from '@/dados/configuracoes'
-import { rotuloSetor } from '@/dados/crm'
+import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import { useTema } from '@/theme/ThemeProvider'
 import type { ModoCor, SetorIntegrante, Tema, TokensTema } from '@/theme/tipos'
-import { textoSobre, tokensDoModo, variaveisCss } from '@/theme/variaveis'
+import { atencaoPadrao, textoSobre, tokensDoModo, variaveisCss } from '@/theme/variaveis'
 import { CabecalhoConfig } from './EscritorioTela'
 import { EstadoComplemento, ModelosDocumento, NomeWhatsapp, SeletorTema } from './tema-s09'
 import { useMarcaBranca } from './marca-branca'
@@ -213,7 +213,7 @@ export function TemaTela() {
               </TituloBloco>
               <ul className="grid gap-2 sm:grid-cols-2 sm:[&>li:last-child:nth-child(odd)]:col-span-2">
                 {camposCor.map((c) => {
-                  const valor = (t[c.chave] as string) || '#999999'
+                  const valor = (t[c.chave] as string) || (c.chave === 'atencao' ? atencaoPadrao(modo === 'escuro') : '#999999')
                   return (
                     <li key={c.chave} className="bg-sunken/50 flex min-w-0 flex-col gap-1 rounded-md px-2.5 py-2">
                       <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
@@ -333,7 +333,7 @@ export function TemaTela() {
             <Previa tema={r} modo={modo} />
             <Caixa>
               <TituloBloco descricao="Nome e cor do orb de cada setor (toque no orb para trocar a cor). Vale para quem não deu outro nome ao seu. O Assistente é sempre o contraste do tema.">Integrantes padrão</TituloBloco>
-              <ul className="largo:grid-cols-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
+              <ul className="largo:grid-cols-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2">
                 {setores.map((s) => {
                   const i = r.integrantes_padrao[s]!
                   return (
@@ -343,10 +343,10 @@ export function TemaTela() {
                         <Orb cor={(modo === 'escuro' && i.avatar.cor_escuro) || i.avatar.cor} corOlhos={i.avatar.cor_olhos} tamanho={26} cutucavel={false} extras={false} />
                       </ValorEditavel>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">
-                          <ValorEditavel rotulo={`Nome do integrante do ${rotuloSetor[s] ?? s}`} valor={i.nome} config={{ tipo: 'texto', validar: exigeTexto }} onMudar={(v) => setIntegrante(s, { nome: v.trim() })} />
+                        <span className="block text-sm break-words">
+                          <ValorEditavel rotulo={`Nome do integrante do ${rotuloSetorCurto[s] ?? s}`} valor={i.nome} config={{ tipo: 'texto', validar: exigeTexto }} onMudar={(v) => setIntegrante(s, { nome: v.trim() })} />
                         </span>
-                        <span className="text-muted-foreground block truncate text-xs">{rotuloSetor[s] ?? (s === 'financeiro_escritorio' ? 'Financeiro' : s)}</span>
+                        <span className="text-muted-foreground block text-xs break-words">{s.startsWith('bpo_') && s !== 'bpo_financeiro' ? 'BPO' : (rotuloSetorCurto[s] ?? s)}</span>
                       </span>
                     </li>
                   )

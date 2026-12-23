@@ -45,7 +45,8 @@ export function useCentral(ctx: Ctx) {
             id: `cv:${i.id}`,
             categoria: 'conversa' as const,
             prioridade: 'alta' as const,
-            titulo: `Resposta de ${i.de === 'integrante' ? `${i.autor} (assistente)` : i.autor} · ${nomeSetor[c.setor] ?? c.setor}`,
+            // A mensagem automática não tem autor: o título diz o que ela é.
+            titulo: `${i.de === 'auto' ? 'Mensagem automática' : `Resposta de ${i.de === 'integrante' ? `${i.autor} (assistente)` : i.autor}`} · ${nomeSetor[c.setor] ?? c.setor}`,
             corpo: (i.texto ?? (i.audio ? 'Mensagem de áudio' : 'Anexo')).slice(0, 90),
             quando: `hoje ${i.hora}`,
             destino: { tela: 'conversa', item: c.setor },

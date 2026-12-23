@@ -26,11 +26,13 @@ export function AvisoEditeNoComputador({ className, texto }: { className?: strin
 
 export function SoLeituraNoCelular({ children, texto, ativo = true }: { children: ReactNode; texto?: string; ativo?: boolean }) {
   const celular = useCelular()
-  if (!celular || !ativo) return <>{children}</>
+  const trava = celular && ativo
+  // A mesma árvore com e sem a trava (`contents` não cria caixa): trocar de estrutura remontava a
+  // tela que estava saindo, e ela regravava o próprio endereço por cima do novo.
   return (
-    <div className="flex h-full min-h-0 flex-col" data-so-leitura>
-      <AvisoEditeNoComputador className="mx-3 mt-2 mb-1 shrink-0" texto={texto} />
-      <div aria-readonly className="min-h-0 flex-1 [&_button:not([data-leitura-livre])]:pointer-events-none [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_[role=switch]]:pointer-events-none">
+    <div className={trava ? 'flex h-full min-h-0 flex-col' : 'contents'} data-so-leitura={trava || undefined}>
+      {trava && <AvisoEditeNoComputador className="mx-3 mt-2 mb-1 shrink-0" texto={texto} />}
+      <div aria-readonly={trava || undefined} className={trava ? 'min-h-0 flex-1 [&_button:not([data-leitura-livre])]:pointer-events-none [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_[role=switch]]:pointer-events-none' : 'contents'}>
         {children}
       </div>
     </div>
