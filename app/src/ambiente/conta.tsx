@@ -3,6 +3,8 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
 import { escritorio } from '@/dados/configuracoes'
+import { VerificacaoDoPerfil } from '@/telas/login/BlocoVerificacao'
+import { PerfilDeTrabalho } from '@/telas/equipe/PerfilDeTrabalho'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { useLoja, usePersistente } from './loja'
@@ -13,7 +15,9 @@ import { papelExibido, useSessao } from './sessao'
  * Minha conta (S01-T08; 01, 8 e ad. 22; 03, 2.2): o que é da pessoa.
  * - avisos por categoria: canais em ordem (sistema sempre; WhatsApp; e-mail),
  *   silêncio, resumo diário com hora e o mínimo para canal externo;
- * - senha (com validação), segundo fator (travado quando o escritório obriga, com o motivo);
+ * - foto e telefone de trabalho (o que o diretório da equipe mostra);
+ * - senha (com validação) e verificação em duas etapas (ligar, trocar, códigos
+ *   de recuperação; obrigatória para Administrador e Gestor);
  * - sessões abertas: encerrar uma ou todas, com efeito;
  * - claro e escuro (alterna e lembra); papel e setores só leitura.
  * Guardado por pessoa no escritório (`s01:conta:<usuário>`).
@@ -68,11 +72,9 @@ export function MinhaConta({ onFechar, onAlternarModo }: { onFechar: () => void;
   const { usuario, permissoes } = useSessao()
   const loja = useLoja()
   const { modo } = useTema()
-  const obrigatorio = escritorio.segundoFator === 'todos' || (escritorio.segundoFator === 'administradores' && usuario.papel === 'administrador')
   const [salvas, setSalvas] = usePersistente<Preferencias | null>(`s01:conta:${usuario.id}`, null)
   const [p, setP] = useState<Preferencias>(salvas ?? padrao(usuario.papel))
   const [sessoes, setSessoes] = usePersistente<Sessao[]>(`s01:sessoes:${usuario.id}`, sessoesIniciais)
-  const [fator, setFator] = usePersistente<boolean>(`s01:segundo-fator:${usuario.id}`, usuario.segundoFator || obrigatorio)
   const [senhaAtual, setSenhaAtual] = useState('')
   const [senhaNova, setSenhaNova] = useState('')
   const [senhaConfirma, setSenhaConfirma] = useState('')
@@ -114,9 +116,15 @@ export function MinhaConta({ onFechar, onAlternarModo }: { onFechar: () => void;
         <span className="text-sm font-medium">Papel e setores</span>
         <span className="bg-sunken/60 flex items-center gap-2 rounded-md px-3 py-2.5 text-sm">
           <LockSimpleIcon className="text-muted-foreground size-4 shrink-0" />
-          {papelExibido(usuario)} · {permissoes.resumo}
+          {/* O rótulo do Gestor já traz o setor que ele gere: o resumo diz todos, uma vez. */}
+          {usuario.papel === 'gestor' ? 'Gestor' : papelExibido(usuario)} · {permissoes.resumo}
         </span>
-        <span className="text-muted-foreground text-xs">E-mail, papel e setores são editados pelo Administrador (Configurações › Usuários).</span>
+        <span className="text-muted-foreground text-xs">E-mail, papel e setores são editados pelo Administrador (Configurações › Equipe).</span>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h3 className="text-sm font-medium">No diretório da equipe</h3>
+        <PerfilDeTrabalho usuarioId={usuario.id} />
       </section>
 
       <section className="flex flex-col gap-2">
@@ -209,16 +217,8 @@ export function MinhaConta({ onFechar, onAlternarModo }: { onFechar: () => void;
 
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">Segurança</h3>
-        <Interruptor
-          ligado={fator}
-          onMudar={(v) => {
-            setFator(v)
-            loja.registrar(usuario.nome, v ? 'Ligou o segundo fator' : 'Desligou o segundo fator')
-          }}
-          desabilitado={obrigatorio}
-          rotulo="Segundo fator no login"
-          detalhe={obrigatorio ? 'Obrigatório para administradores neste escritório (Configurações › Escritório).' : 'App autenticador; recomendado.'}
-        />
+        <span className="text-muted-foreground -mt-1 text-xs">Verificação em duas etapas</span>
+        <VerificacaoDoPerfil usuarioId={usuario.id} />
         <Campo rotulo="Senha atual">{(id) => <CampoTexto id={id} tipo="password" valor={senhaAtual} onMudar={setSenhaAtual} />}</Campo>
         <Campo rotulo="Nova senha" erro={erroSenha}>
           {(id) => <CampoTexto id={id} tipo="password" valor={senhaNova} onMudar={setSenhaNova} />}

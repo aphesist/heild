@@ -101,6 +101,18 @@ export const ferramentas: Ferramenta[] = [
   f('conta.excecao.remover', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
   f('escritorio.configurar', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
   f('setor.configurar', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
+  // Contas da equipe (01, 2.4, 2.5 e adendo de 15/11): criação manual, primeiro acesso e verificação em duas etapas
+  f('conta.codigo_acesso.gerar', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
+  f('conta.codigo_acesso.revogar', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
+  f('conta.codigo_acesso.usar', 'plataforma', 'executar', 'geral'),
+  f('conta.convite.aceitar', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.ligar', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.trocar', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.desligar', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.gerar_codigos', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.usar_codigo', 'plataforma', 'executar', 'geral'),
+  f('conta.segundo_fator.redefinir', 'plataforma', 'executar', 'geral', { papel_minimo: 'administrador' }),
+  f('conta.perfil.atualizar', 'plataforma', 'executar', 'geral'),
   // Notas (app do cliente e Painel › Notas)
   f('nfse.emitir', 'painel', 'executar', 'geral', { irreversivel: true, exposta_ao_cliente: true }),
   f('nfse.cancelar', 'painel', 'executar', 'geral', { irreversivel: true, exposta_ao_cliente: true }),

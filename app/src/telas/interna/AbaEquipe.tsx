@@ -1,4 +1,4 @@
-import { ArrowsOutIcon } from '@phosphor-icons/react'
+import { AddressBookIcon, ArrowsOutIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useMinhasConversasInternas, useSincronizarCanais } from '@/ambiente/interna'
 import { useNavegacao } from '@/ambiente/loja'
@@ -53,9 +53,20 @@ export function AbaEquipe({ conversa, onConversa, onFechar }: { conversa: string
             }}
             onNova={setNova}
           />
-          <div className="border-t p-3">
-            <Button variant="outline" className="w-full rounded-full" onClick={() => telaCheia()}>
+          <div className="flex flex-wrap gap-2 border-t p-3">
+            <Button variant="outline" className="grow rounded-full" onClick={() => telaCheia()}>
               <ArrowsOutIcon /> Abrir em tela cheia
+            </Button>
+            {/* WF-EQUIPE: porta do diretório da equipe. */}
+            <Button
+              variant="outline"
+              className="grow rounded-full"
+              onClick={() => {
+                onFechar?.()
+                nav.irPara({ modulo: 'interna', aba: 'diretorio' })
+              }}
+            >
+              <AddressBookIcon /> Diretório
             </Button>
           </div>
         </>
