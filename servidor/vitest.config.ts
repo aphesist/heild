@@ -12,6 +12,9 @@ export default defineConfig({
       '@heild/dominio': path.resolve(import.meta.dirname, '../pacotes/dominio/src/index.ts'),
       '@heild/processos': path.resolve(import.meta.dirname, '../pacotes/processos/src/index.ts'),
       '@heild/integrantes': path.resolve(import.meta.dirname, '../pacotes/integrantes/src/index.ts'),
+      '@heild/cofre': path.resolve(import.meta.dirname, '../pacotes/cofre/src/index.ts'),
+      '@heild/conectores': path.resolve(import.meta.dirname, '../pacotes/conectores/src/index.ts'),
+      '@heild/notas': path.resolve(import.meta.dirname, '../pacotes/notas/src/index.ts'),
       '@heild/mcp-aberto': path.resolve(import.meta.dirname, '../pacotes/mcp-aberto/src/index.ts'),
       '@heild/timesheet': path.resolve(import.meta.dirname, '../pacotes/timesheet/src/index.ts'),
       '@heild/agente-servidor': path.resolve(import.meta.dirname, '../pacotes/agente-servidor/src/index.ts'),
@@ -21,7 +24,7 @@ export default defineConfig({
     },
   },
   test: {
-    env: { HEILD_PG_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_TESTE_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_DEMONSTRACAO: '1', HEILD_LOGS: 'silent', HEILD_CACHE_PERFIL_MS: '0' },
+    env: { HEILD_PG_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_TESTE_BANCO: process.env.HEILD_TESTE_BANCO, HEILD_DEMONSTRACAO: '1', HEILD_LOGS: 'silent', HEILD_CACHE_PERFIL_MS: '0', HEILD_WORKER_LOCAL: '1' },
     globalSetup: ['./test/preparar.ts'],
     // Um banco por arquivo, copiado do que o preparo deixou pronto: nada passa de um para o outro.
     setupFiles: ['./test/banco-por-arquivo.ts'],

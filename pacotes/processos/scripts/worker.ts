@@ -6,8 +6,9 @@
  * Desde a B3, a API expõe os procedimentos de todos os integrantes: para rodar junto com ela, use o
  * worker dos integrantes (`npm run worker -w @heild/integrantes`), que é este com a extensão da B3.
  *
- * Uso: npm run worker   (DATABASE_URL padrão: o banco `heild` da API local, como superusuário)
- * Com o modelo real: HEILD_IA_FORNECEDOR=anthropic HEILD_DOLAR_REAIS=... ANTHROPIC_API_KEY=... npm run worker
+ * Uso: HEILD_WORKER_LOCAL=1 npm run worker   (DATABASE_URL padrão: o banco `heild` da API local, como superusuário)
+ * Fora da máquina de desenvolvimento: HEILD_CARTAO_CHAVE_PUBLICA no lugar de HEILD_WORKER_LOCAL (sem ela não sobe).
+ * Com o modelo real: HEILD_IA_FORNECEDOR=anthropic HEILD_DOLAR_REAIS=... ANTHROPIC_API_KEY=... HEILD_WORKER_LOCAL=1 npm run worker
  */
 import { criarProcessos, FornecedorDemonstracao } from '../src/index.ts'
 import { fornecedorDoAmbiente } from '../src/operarios/anthropic.ts'
