@@ -112,7 +112,7 @@ describe.skipIf(!API)('extensão contra o servidor do Timesheet', () => {
   })
 
   it('o vínculo e o contexto atual vêm no formato do contrato', async () => {
-    const gerado = await a.servidor.comSessao('/v1/ferramentas/extensao.vincular', { termo_versao: '2026-12', navegador: 'chrome' })
+    const gerado = await a.servidor.comSessao('/v1/ferramentas/extensao.vincular', { termo_versao: '2026-11-07', navegador: 'chrome' })
     const post = async (caminho: string, corpo: unknown, token?: string) => {
       const r = await fetch(`${API}${caminho}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(corpo) })
       return (await r.json()) as { dados: unknown }

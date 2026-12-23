@@ -194,7 +194,11 @@ describe('extensão', () => {
     // A próxima chamada renova com o token que está gravado, que ainda vale.
     await pedir({ tipo: 'atualizar' })
     await ateQue(() => chamadas('token').length >= antes + 2, 'renovação repetida')
-    expect(chamadas('token')[antes + 1]!.entrada.renovacao).toBe(chamadas('token')[antes]!.entrada.renovacao)
+    // A repetição imediata recebe 409 (o giro é recente); a seguinte, com o mesmo token, passa.
+    await ateQue(() => chamadas('token').length === antes + 3, 'nova tentativa depois do 409')
+    const usados = chamadas('token').slice(antes).map((c) => c.entrada.renovacao)
+    expect(new Set(usados).size).toBe(1)
+    await ateQue(async () => ((await armazem()).fila as unknown[]).length === 0, 'fila em dia')
     expect(a.servidor.estado.revogado).toBe(false)
     expect((await armazem()).revogada).not.toBe(true)
   })

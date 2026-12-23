@@ -71,20 +71,36 @@ export function esquecerAcesso() {
 /**
  * Giro do token: o anterior vale no servidor enquanto o sucessor nunca foi usado. Por isso, se
  * o service worker morrer entre a resposta e a gravação, a próxima renovação usa o que está
- * gravado e nada se perde.
+ * gravado e nada se perde. Logo depois de um giro (5 s), o anterior recebe 409: espera e tenta
+ * de novo com o que estiver gravado então.
  */
+const ESPERA_DO_GIRO_MS = 5_500
+/** Uma renovação com o token que está gravado agora. */
+async function renovarCom() {
+  const { renovacao } = await ler('renovacao')
+  if (!renovacao) throw new FalhaApi(401, 'SEM_SESSAO', 'A extensão não está vinculada.')
+  const t = SaidaRenovar.parse(await post('/v1/extensao/token', { renovacao: await decifrar(renovacao) }, {}))
+  // O token novo vai para o disco antes de qualquer uso; o antigo só sai nessa gravação.
+  await guardarTokens({ token: t.token, expira_em: t.expira_em, renovacao: t.renovacao, renovacao_expira_em: t.renovacao_expira_em })
+  return t.token
+}
+
+const emAndamento = (e: unknown) => e instanceof FalhaApi && e.codigo === 'RENOVACAO_EM_ANDAMENTO'
+
 export const renovar = () =>
   emSerie('renovacao', async () => {
     if (acesso && acesso.expira - Date.now() > 30_000) return acesso.token
-    const { renovacao } = await ler('renovacao')
-    if (!renovacao) throw new FalhaApi(401, 'SEM_SESSAO', 'A extensão não está vinculada.')
     try {
-      const atual = await decifrar(renovacao)
-      const t = SaidaRenovar.parse(await post('/v1/extensao/token', { renovacao: atual }, {}))
-      // O token novo vai para o disco antes de qualquer uso; o antigo só sai nessa gravação.
-      await guardarTokens({ token: t.token, expira_em: t.expira_em, renovacao: t.renovacao, renovacao_expira_em: t.renovacao_expira_em })
-      return t.token
+      try {
+        return await renovarCom()
+      } catch (e) {
+        if (!emAndamento(e)) throw e
+        await new Promise((r) => setTimeout(r, ESPERA_DO_GIRO_MS))
+        return await renovarCom()
+      }
     } catch (e) {
+      // Não é recusa do que se ia enviar: o item fica na fila.
+      if (emAndamento(e)) throw new FalhaApi(503, 'RENOVACAO_EM_ANDAMENTO', 'Tente de novo em instantes.')
       if (e instanceof FalhaApi && (e.status === 401 || e.status === 403)) await revogar()
       throw e
     }

@@ -68,7 +68,7 @@ export async function subirServidor(apiReal?: string) {
     const r = await fetch(`${apiReal}${caminho}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await sessaoReal(usuario)}`, 'idempotency-key': `teste-${randomBytes(8).toString('hex')}` }, body: JSON.stringify(corpo) })
     return (await r.json()) as { resultado: string; dados: Record<string, unknown> }
   }
-  const codigoReal = async () => String((await comSessao('/v1/ferramentas/extensao.vincular', { termo_versao: '2026-12', navegador: 'chrome' })).dados.codigo)
+  const codigoReal = async () => String((await comSessao('/v1/ferramentas/extensao.vincular', { termo_versao: '2026-11-07', navegador: 'chrome' })).dados.codigo)
   const codigos = new Set<string>()
   const acessos = new Set<string>()
   const em = (ms: number) => new Date(Date.now() + ms).toISOString()
@@ -79,6 +79,7 @@ export async function subirServidor(apiReal?: string) {
    */
   let atual = ''
   let anterior = ''
+  let girouEm = 0
   const emitidos = new Set<string>()
   const envios = new Map<string, z.infer<typeof c.EntradaPrepararEnvio>>()
 
@@ -115,6 +116,9 @@ export async function subirServidor(apiReal?: string) {
     const t = e.data.renovacao
     if (!estado.revogado && t !== atual && t !== anterior && emitidos.has(t)) estado.revogado = true
     if (estado.revogado || (t !== atual && t !== anterior)) return falha(401, 'SESSAO_INVALIDA')
+    // O mesmo anterior logo depois de um giro não gira de novo.
+    if (t === anterior && Date.now() - girouEm < 5_000) return falha(409, 'RENOVACAO_EM_ANDAMENTO')
+    girouEm = Date.now()
     // Usar o sucessor mata o anterior. Repetir o anterior gera outro sucessor e mata o não usado.
     anterior = t
     return ok({ dispositivo_id: 'dsp-1', ...acesso(), ...renovacaoNova() })

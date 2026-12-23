@@ -10,7 +10,7 @@
 - **Pulso:** aba ativa de portal da lista, janela em foco, tecla ou clique nos últimos 60 s, no máximo 1 por minuto. Vai o id do portal, o método e o CNPJ ou a inscrição; nunca URL, título ou conteúdo.
 - **Pausa** a um clique (30 min, até o fim do dia, até religar); também desliga os downloads.
 - **Fila local** com reenvio, 24 h e 1.500 itens no máximo. O pulso do minuto vai sozinho; o atraso vai em lote (um por minuto, até 60); em erro, a espera cresce (1, 2, 4, 8, 15 min). Lote recusado em definitivo é dividido até sobrar o item ruim, que sai.
-- **Renovação do token:** o novo é gravado antes de qualquer uso; se o service worker morrer no meio, a próxima renovação usa o que está gravado.
+- **Renovação do token:** o novo é gravado antes de qualquer uso; se o service worker morrer no meio, a próxima renovação usa o que está gravado. As renovações são em série; no 409 `RENOVACAO_EM_ANDAMENTO` espera 5,5 s, relê o gravado e tenta de novo, sem tirar nada da fila.
 - **Desvincular** revoga o próprio dispositivo no servidor e apaga chave, token e fila mesmo que a chamada falhe.
 - **Downloads:** só de portal da lista; a extensão busca de novo o arquivo, lê o CNPJ no navegador, mostra o destino e só envia com o clique. `blob:`, `data:` e o que não se repete vão para a página de arrastar. CNPJ divergente não sugere destino.
 - **Interface** em português com tokens, fontes e `<heild-logo>` do design system. Estados: desvinculada, aguardando ciência, capturando, pausada, sem conexão, credencial revogada, desligada pelo escritório e versão desatualizada.
