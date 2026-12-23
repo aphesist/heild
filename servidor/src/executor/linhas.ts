@@ -1,5 +1,6 @@
 import { autorizar, camposEditaveis, canonizar, ENTIDADES_F1, recusaDaLinha, REGRAS_DE_ESCRITA, ErroPermissao, ErroRegra, idDoAtor, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
 import { PrecisaCarregar, type BancoServidor } from './banco-servidor.ts'
+import { conferirObrigatorias } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import { repositorioDaTabela } from './operacoes.ts'
 import { portaFechada, recusar } from './porta-generica.ts'
@@ -65,6 +66,7 @@ export function aplicarLinhas(bs: BancoServidor, ctx: Contexto, c: ComandoLinhas
       // A mensagem do CRM só entra por linha na demonstração, pelo motor simulado, que atende todo setor na sessão de quem estiver na tela.
       autorizarCom(ferramenta, linha, g.tabela === 'mensagem' ? {} : (r.alvo?.(linha as never) ?? {}))
       if (antes && r.antesDeAtualizar) linha = r.antesDeAtualizar(antes as never, linha as never, ctx) as Registro
+      conferirObrigatorias(g.tabela, linha as unknown as Record<string, unknown>)
       const erro = r.validar?.(linha as never)
       if (erro) throw new ErroRegra(erro)
       tx.gravar(g.tabela as NomeTabela, linha as never)

@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { comColetorDeJobs, pedirJob } from '@heild/dominio'
-import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
-import { operacoes } from '../src/executor/operacoes.ts'
+import { api, banco, entrar, ferramenta, operacao, tabelasDoBanco } from './ajuda.ts'
+import { operacoes, repositorioDaTabela } from '../src/executor/operacoes.ts'
 import { enfileirarNaTransacao } from '../src/executor/jobs.ts'
 
 /** As duas formas de chamar (ferramentas tipadas e operações), a leitura paginada e a sincronização. */
@@ -117,6 +117,22 @@ describe('escrita direta da tela (linhas)', () => {
     const noBanco = await operacao(app, adm, { tipo: 'linhas', gravar: [{ tabela: 'conversa', linha: { id: ld.id, campo_que_nao_existe: 1 } }], remover: [] })
     expect(noBanco.status).toBe(400)
     expect(noBanco.corpo).toMatchObject({ codigo: 'ENTRADA_INVALIDA', campo: 'conversa.campo_que_nao_existe' })
+  })
+
+  it('linha sem um texto obrigatório é recusa com o nome do campo, nunca erro interno, em toda tabela', async () => {
+    const mandar = (tabela: string, linha: object) => operacao(app, adm, { tipo: 'linhas', gravar: [{ tabela, linha }], remover: [] }, { validar_apenas: true })
+    const errou = (r: Awaited<ReturnType<typeof operacao>>) => (r.corpo.erros?.[0] ?? r.corpo) as { codigo: string; campo: string }
+    expect(errou(await mandar('pessoa', { id: 'pe-sem-nome', tipo: 'contato_cliente' }))).toMatchObject({ codigo: 'CAMPO_OBRIGATORIO', campo: 'pessoa.nome' })
+    expect(errou(await mandar('pessoa', { id: 'pe-nome-numero', tipo: 'contato_cliente', nome: 5 }))).toMatchObject({ codigo: 'ENTRADA_INVALIDA', campo: 'pessoa.nome' })
+    expect((await operacao(app, adm, { tipo: 'linhas', gravar: [{ tabela: 'pessoa', linha: { id: 'pe-sem-nome', tipo: 'contato_cliente' } }], remover: [] })).status).toBe(422)
+    const quebraram: string[] = []
+    const tabelas = (await tabelasDoBanco()).filter((t) => repositorioDaTabela(t))
+    expect(tabelas.length).toBeGreaterThan(40)
+    for (const t of tabelas) {
+      const r = await mandar(t, { id: 'linha-vazia' })
+      if (r.status >= 500 || errou(r)?.codigo === 'ERRO_INTERNO') quebraram.push(t)
+    }
+    expect(quebraram).toEqual([])
   })
 })
 

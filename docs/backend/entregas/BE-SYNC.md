@@ -412,6 +412,10 @@ Confirmado, e só no `npm run app` (React de desenvolvimento). Depois de recarre
 
 A sessão comum lia conta, vínculo, exceção e carteira sem olhar `arquivado_em`: arquivar não tirava o acesso. Agora tira, na API e na tela, como a B2 já fazia. Fora da demonstração, a exceção também só vale entre `vigente_de` e `vigente_ate`; antes, a vencida continuava valendo. As consultas de `pacotes/timesheet` que listam a equipe de um setor ainda não olham `arquivado_em` do vínculo: fica para a BE-E7A.
 
+### Linha sem campo obrigatório
+
+Em `/v1/operacoes` com `linhas`, faltar um texto obrigatório respondia 500: a `validar` do repositório contava com o campo. Acontecia em 22 tabelas. Agora o servidor confere antes o que o banco exige e responde 422 `CAMPO_OBRIGATORIO`, com o nome do campo. O teste passa por toda tabela que tem repositório.
+
 ### O que ainda falta
 
 1. **Espera longa do motor (pedido da BE-E4A): depende do #58.** A decisão de repetir está em `motor.ts` (`tratarErroDePasso`), não em `fila.ts`, e o #58 mexe ali. Proposta: erro `INDISPONIVEL` com nada enviado devolve o passo à fila com 5, 15 e 60 minutos, depois de hora em hora, até o prazo que o procedimento informar. Qualquer outro erro, e o que já saiu, seguem como hoje.
