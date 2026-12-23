@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Tx } from '@heild/processos'
+import { ErroRegra, modoDaCategoria, pilotosDe, type Tx } from '@heild/processos'
 
 /**
  * Envio ao cliente, configurável por categoria (subplano 02, adendo "Envio ao cliente: configurável
@@ -7,7 +7,8 @@ import type { Tx } from '@heild/processos'
  * padronizada, o Administrador escolhe:
  *   - `cartao` (padrão de toda categoria, D-33): a IA prepara, uma pessoa aprova no cartão e o
  *     aprovar executa o envio pelo CRM, na conversa do cliente;
- *   - `automatico`: a IA envia sozinha a mensagem padronizada, registrada na conversa;
+ *   - `automatico`: a IA envia sozinha a mensagem padronizada, registrada na conversa. Só para os
+ *     clientes-piloto (D-31); sem a lista definida não se liga, e fora dela vale o cartão;
  *   - `desligado`: a IA não envia essa categoria; o aviso fica com a pessoa.
  * Mora em `escritorio.configuracao.envio_ao_cliente` ({ categoria: modo }); o motor lê na aprovação
  * `por_categoria`. A triagem conversando não entra aqui (sai sem aprovação, por ser só triagem), e o
@@ -41,7 +42,33 @@ export async function modosDeEnvio(tx: Tx): Promise<Record<CategoriaEnvio, ModoE
   ) as Record<CategoriaEnvio, ModoEnvio>
 }
 
+/** O modo que vale para um cliente: fora da lista de clientes-piloto, `automatico` vira cartão. */
+export async function modoDeEnvioPara(tx: Tx, categoria: CategoriaEnvio, cliente_id: string | null): Promise<ModoEnvio> {
+  const [e] = await tx`select configuracao from escritorio where id = escritorio_atual()`
+  return modoDaCategoria(e?.configuracao, categoria, cliente_id)
+}
+
+export async function pilotosDoEscritorio(tx: Tx): Promise<{ definida: boolean; clientes: { id: string; nome: string }[] }> {
+  const [e] = await tx`select configuracao from escritorio where id = escritorio_atual()`
+  const ids = pilotosDe(e?.configuracao)
+  const clientes = ids.length ? await tx`select id, nome from cliente where id = any(${ids}) and arquivado_em is null order by nome` : []
+  return { definida: ids.length > 0, clientes: clientes.map((c) => ({ id: String(c.id), nome: String(c.nome) })) }
+}
+
+/** Troca a lista inteira. Lista vazia é "não definida": nenhuma categoria fica automática para ninguém. */
+export async function definirPilotos(tx: Tx, cliente_ids: string[]) {
+  const ids = [...new Set(cliente_ids)]
+  const achados = ids.length ? await tx`select id from cliente where id = any(${ids}) and arquivado_em is null and fundido_em is null` : []
+  if (achados.length !== ids.length) throw new ErroRegra('CLIENTE_INEXISTENTE', 'Um dos clientes não existe ou está arquivado.', 'cliente_ids')
+  await tx`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${tx.json({ envio_pilotos: ids } as never)} where id = escritorio_atual()`
+  return pilotosDoEscritorio(tx)
+}
+
 export async function configurarEnvio(tx: Tx, categoria: CategoriaEnvio, modo: ModoEnvio) {
+  // A trava é da linha do escritório: a lista não some entre a conferência e a gravação.
+  const [e] = await tx`select configuracao from escritorio where id = escritorio_atual() for update`
+  if (modo === 'automatico' && !pilotosDe(e?.configuracao).length)
+    throw new ErroRegra('SEM_CLIENTES_PILOTO', 'Defina os clientes-piloto antes de ligar o envio automático.', 'modo', 'Escolha os clientes com envio_cliente.definir_pilotos.')
   await tx`
     update escritorio set configuracao = jsonb_set(coalesce(configuracao, '{}'::jsonb), '{envio_ao_cliente}',
       coalesce(configuracao->'envio_ao_cliente', '{}'::jsonb) || jsonb_build_object(${categoria}::text, ${modo}::text))

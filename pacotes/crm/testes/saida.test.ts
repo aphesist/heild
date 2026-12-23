@@ -332,7 +332,7 @@ describe('integrante: cartão, automático ou desligado', () => {
     const ctx = await comoIntegrante(m, c.esc)
     const e = { conversa_id: cv.id, modelo_id: mod }
     expect(((await m.registro.chamar(ctx, 'mensagem.enviar_modelo', e)) as any).resultado).toBe('aguardando_aprovacao')
-    const modo = (v: string) => sql`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${sql.json({ envio_ao_cliente: { guia_emitida: v } })} where id = ${c.esc}`
+    const modo = (v: string) => sql`update escritorio set configuracao = coalesce(configuracao, '{}'::jsonb) || ${sql.json({ envio_ao_cliente: { guia_emitida: v }, envio_pilotos: ['c-1'] })} where id = ${c.esc}`
     await modo('desligado')
     expect(await m.registro.chamar(ctx, 'mensagem.enviar_modelo', e)).toMatchObject({ resultado: 'erro', codigo: 'ENVIO_DESLIGADO' })
     await modo('automatico')

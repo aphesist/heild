@@ -1,3 +1,4 @@
+import { CategoriaEnvio, modoDeEnvioPara } from './envio.ts'
 import './validadores.ts'
 import { z } from 'zod'
 import { contratoRevisar, definirProcedimento, ErroRegra, linhaDaRevisao, type CartaoVisual, type Contrato, type Estado, type Passo, type Procedimento, type ResolverFerramenta } from '@heild/processos'
@@ -199,7 +200,9 @@ export function procedimentoDeEscolha(o: OpcoesEscolha): Procedimento {
             const decisao = Object.fromEntries(campos.map((c) => [c, (args[c] ?? null) as ValorEscolha]))
             const origem = escolhida(s.saidas, campos).origem
             // Envio por categoria: o modo que a aprovação aplicou (cartão quando a pessoa aprovou).
-            const modo = (s.saidas.aprovar as { modo?: string }).modo ?? 'cartao'
+            // Relido agora: a categoria desligada enquanto o cartão esperava não envia.
+            const agora = o.aprovacao.exigida === 'por_categoria' ? await modoDeEnvioPara(tx, CategoriaEnvio.parse(o.aprovacao.categoria), s.entrada.cliente_id) : null
+            const modo = agora === 'desligado' ? 'desligado' : ((s.saidas.aprovar as { modo?: string }).modo ?? 'cartao')
             let enviada = false
             if (o.aprovacao.mensagem_ao_cliente && modo !== 'desligado') {
               const [cv] = await tx`select m.conversa_id from documento d join mensagem m on m.id = d.mensagem_id where d.id = ${s.entrada.documento_id}`

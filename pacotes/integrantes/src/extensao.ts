@@ -5,7 +5,7 @@ import { Anexos, type Integrante } from './contrato.ts'
 import { aprenderComCartao } from './execucao.ts'
 import { observadorDeDecisoes } from './decisoes.ts'
 import { FORMATOS_RESPOSTA } from './resposta.ts'
-import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, configurarEnvio, ModoEnvio, modosDeEnvio } from './envio.ts'
+import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, configurarEnvio, definirPilotos, ModoEnvio, modosDeEnvio, pilotosDoEscritorio } from './envio.ts'
 import { integrantesContabil } from './integrantes.ts'
 import { metasB3 } from './metas.ts'
 import { ROTEADOR_BARATO_NO_HAIKU } from './modelos.ts'
@@ -129,6 +129,33 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
           executar: async (_e, ctx) => {
             const modos = await comEscritorio(b.sql, ctx.escritorio_id, (tx) => modosDeEnvio(tx))
             return { resultado: 'ok', dados: (Object.keys(CATEGORIAS_DE_ENVIO) as CategoriaEnvio[]).map((c) => ({ categoria: c, ...CATEGORIAS_DE_ENVIO[c], modo: modos[c] })) }
+          },
+        }),
+        definirFerramenta({
+          nome: 'envio_cliente.pilotos',
+          versao: 1,
+          descricao_modelo: 'Os clientes-piloto: os únicos que recebem mensagem automática do integrante.',
+          entrada: z.object({}).strict(),
+          meta: meta('envio_cliente.pilotos'),
+          exposta_mcp: false,
+          recorte: 'geral',
+          executar: async (_e, ctx) => ({ resultado: 'ok', dados: await comEscritorio(b.sql, ctx.escritorio_id, (tx) => pilotosDoEscritorio(tx)) }),
+        }),
+        definirFerramenta({
+          nome: 'envio_cliente.definir_pilotos',
+          versao: 1,
+          descricao_modelo: 'Troca a lista de clientes-piloto (só o Administrador). Lista vazia: nenhum envio automático.',
+          entrada: z.object({ cliente_ids: z.array(z.string().min(1).max(80)).max(500) }).strict(),
+          meta: meta('envio_cliente.definir_pilotos'),
+          exposta_mcp: false,
+          recorte: 'geral',
+          executar: async (e, ctx) => {
+            const dados = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+              const r = await definirPilotos(tx, e.cliente_ids)
+              await b.eventos.gravar(tx, ctx, { nome: 'envio_cliente.definir_pilotos', ferramenta: 'envio_cliente.definir_pilotos', nivel: 'executar', resultado: 'ok', texto: r.definida ? `Clientes-piloto do envio automático: ${r.clientes.length}` : 'Lista de clientes-piloto esvaziada', argumentos_resumo: { cliente_ids: e.cliente_ids } })
+              return r
+            })
+            return { resultado: 'ok', dados }
           },
         }),
         definirFerramenta({

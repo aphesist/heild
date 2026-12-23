@@ -39,6 +39,8 @@ async function perguntaNaConversa(s: Semente, texto: string) {
 
 const configurar = async (s: Semente, usuario: string, categoria: string, modo: string) => h.registro.chamar(await pessoa(admin, s.esc, usuario), 'envio_cliente.configurar', { categoria, modo })
 
+const pilotos = async (s: Semente, ids: string[], usuario = 'u-admin') => h.registro.chamar(await pessoa(admin, s.esc, usuario), 'envio_cliente.definir_pilotos', { cliente_ids: ids })
+
 describe('configuração do envio por categoria', () => {
   it('toda categoria começa em cartão; só o Administrador muda, e a mudança vai à cadeia', async () => {
     const s = await semear(admin)
@@ -49,11 +51,18 @@ describe('configuração do envio por categoria', () => {
     expect(dados.map((d) => d.categoria)).toEqual(expect.arrayContaining(['guia_emitida', 'resposta_factual', 'tarefa_concluida', 'resposta_guia', 'resposta_prazo', 'resposta_documento', 'resposta_andamento']))
 
     expect(await configurar(s, 'u-ana', 'resposta_factual', 'automatico')).toMatchObject({ resultado: 'negado' })
+    // Sem a lista de clientes-piloto, "automático" é recusado com o que fazer; cartão e desligado, não.
+    expect(await configurar(s, 'u-admin', 'resposta_factual', 'automatico')).toMatchObject({ resultado: 'erro', codigo: 'SEM_CLIENTES_PILOTO', mensagem: expect.stringContaining('Defina os clientes-piloto antes') })
+    expect(await configurar(s, 'u-admin', 'guia_emitida', 'desligado')).toMatchObject({ resultado: 'ok' })
+    expect(await configurar(s, 'u-admin', 'guia_emitida', 'cartao')).toMatchObject({ resultado: 'ok' })
+    expect(await pilotos(s, ['c-1'], 'u-ana')).toMatchObject({ resultado: 'negado' })
+    expect(await pilotos(s, ['c-1', 'cliente-inventado'])).toMatchObject({ resultado: 'erro', codigo: 'CLIENTE_INEXISTENTE' })
+    expect(await pilotos(s, ['c-1'])).toMatchObject({ resultado: 'ok', dados: { definida: true, clientes: [{ id: 'c-1' }] } })
     expect(await configurar(s, 'u-admin', 'resposta_factual', 'automatico')).toMatchObject({ resultado: 'ok', dados: { categoria: 'resposta_factual', modo: 'automatico' } })
     expect(await configurar(s, 'u-admin', 'categoria_inventada', 'automatico')).toMatchObject({ resultado: 'erro', codigo: 'ENTRADA_INVALIDA' })
     const [esc] = await admin`select configuracao from escritorio where id = ${s.esc}`
-    expect(esc!.configuracao.envio_ao_cliente).toEqual({ resposta_factual: 'automatico' })
-    const [ev] = await admin`select texto from evento where escritorio_id = ${s.esc} and ferramenta = 'envio_cliente.configurar' and resultado = 'ok'`
+    expect(esc!.configuracao.envio_ao_cliente).toEqual({ guia_emitida: 'cartao', resposta_factual: 'automatico' })
+    const [ev] = await admin`select texto from evento where escritorio_id = ${s.esc} and ferramenta = 'envio_cliente.configurar' and resultado = 'ok' order by criado_em desc limit 1`
     expect(ev!.texto).toContain('em envio automático')
   })
 })
@@ -77,6 +86,7 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
 
   it('envio automático: sem cartão, a mensagem padronizada vai à conversa e o evento diz o modo', async () => {
     const s = await semear(admin)
+    await pilotos(s, ['c-1'])
     await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
     const { conversa_id, doc } = await perguntaNaConversa(s, 'Pode me mandar a segunda via do boleto?')
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
@@ -88,6 +98,21 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     expect(ev!.texto).toContain('mensagem na conversa do cliente (automatico)')
     // O revisor de risco continua antes do envio.
     expect(await admin`select 1 from chamada_modelo where execucao_id = ${ex.id} and classe = 'revisor'`).toHaveLength(1)
+  })
+
+  it('automático, mas o cliente não é piloto (ou saiu da lista): segue por cartão', async () => {
+    const s = await semear(admin)
+    await pilotos(s, ['c-1'])
+    await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
+    await pilotos(s, [])
+    const { conversa_id, doc } = await perguntaNaConversa(s, 'Pode me mandar a segunda via do boleto?')
+    const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
+    expect(ex.estado).toBe('aguardando_cartao')
+    // Desligada enquanto o cartão esperava: aprovar não envia.
+    await configurar(s, 'u-admin', 'resposta_factual', 'desligado')
+    await h.motor.decidirCartao(await pessoa(admin, s.esc, 'u-ana'), { cartao_id: ex.cartao_id!, decisao: 'aprovar' })
+    await esperar(() => lerExecucao(admin, s.esc, ex.id), (e) => e.estado === 'concluida')
+    expect(await admin`select 1 from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`).toHaveLength(0)
   })
 
   it('desligado: a decisão fica registrada, nada vai ao cliente e o aviso fica com a pessoa', async () => {
@@ -103,6 +128,7 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
 
   it('a guia em envio automático sai sem cartão; a categoria de outra mensagem não muda o cartão da guia', async () => {
     const s = await semear(admin)
+    await pilotos(s, ['c-1'])
     await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
     const guia = { texto_extraido: 'DAS do Simples Nacional. Período de apuração: 10/2026.', valor_centavos: 123456, apuracao: { DAS: { '2026-10': 123456 } } }
     const ex1 = await rodar(s.esc, 'u-fiscal', 'FIS-GUIA-CONFERIR', await documento(admin, s, 'guia', guia))

@@ -24,6 +24,8 @@ export const metasB3: Ferramenta[] = [
   { nome: 'conversa.triagem_responder', modulo: 'crm', nivel: 'executar', setor: 'alvo', exposta_ao_cliente: true },
   // Envio ao cliente por categoria (subplano 02, adendo de 15/11/2026): o Administrador escolhe o modo.
   { nome: 'envio_cliente.listar', modulo: 'agentes', nivel: 'ler', setor: 'geral' },
+  { nome: 'envio_cliente.pilotos', modulo: 'agentes', nivel: 'ler', setor: 'geral', papel_minimo: 'administrador' },
+  { nome: 'envio_cliente.definir_pilotos', modulo: 'agentes', nivel: 'executar', setor: 'geral', papel_minimo: 'administrador' },
   { nome: 'envio_cliente.configurar', modulo: 'agentes', nivel: 'executar', setor: 'geral', papel_minimo: 'administrador' },
 ]
 

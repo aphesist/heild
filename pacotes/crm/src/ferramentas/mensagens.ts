@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { normalizarCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
-import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modosDeEnvio } from '@heild/integrantes'
+import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modoDeEnvioPara } from '@heild/integrantes'
 import { ehEmail, type Canal } from '../canal.ts'
 import { alvoDa, canalDoSetor, contatoDaIdentidade, criarConversa, documentoLimpo, lerConversa, quemFala, responsavelDaCarteira, type Contato, type Conversa } from '../conversa.ts'
 import { ErroConector } from '../externo.ts'
@@ -51,7 +51,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       dispensa_cartao: async (tx, _e, s) => {
         const c = CategoriaEnvio.safeParse(s.modelo.categoria)
         if (!c.success) return false
-        const modo = (await modosDeEnvio(tx))[c.data]
+        const modo = await modoDeEnvioPara(tx, c.data, (s.conversa ?? s.contato)?.cliente_inferido ? null : s.cliente_id)
         if (modo === 'desligado') throw new ErroRegra('ENVIO_DESLIGADO', `O envio de "${CATEGORIAS_DE_ENVIO[c.data].nome}" pela IA está desligado: o aviso fica com uma pessoa.`)
         return modo === 'automatico'
       },

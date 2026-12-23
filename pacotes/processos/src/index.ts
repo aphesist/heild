@@ -152,3 +152,4 @@ export async function criarProcessos(o: OpcoesProcessos) {
 
 export type Processos = Awaited<ReturnType<typeof criarProcessos>>
 export { FILAS }
+export { modoDaCategoria, pilotosDe, type ModoDaCategoria } from './motor/envio.ts'
