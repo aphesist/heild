@@ -43,6 +43,7 @@ describe('restaurar a demonstração', () => {
         expect((await tx`select heild.em_restauracao() as em`)[0].em).toBe(false)
         await tx`delete from ${tx(tabela)}`
       })
+    expect((await ferramenta(app, adm, 'tarefa.criar', { setor_id: 'fiscal', atividade_id: 'FIS-001', titulo: 'Deixa um evento no histórico' })).status).toBe(200)
     for (const t of ['cartao_aprovacao', 'evento', 'cobranca']) {
       const [antes] = await banco()`select count(*)::int as n from ${banco()(t)} where escritorio_id = ${ESC}`
       expect(antes.n, t).toBeGreaterThan(0)
@@ -50,6 +51,17 @@ describe('restaurar a demonstração', () => {
       const [depois] = await banco()`select count(*)::int as n from ${banco()(t)} where escritorio_id = ${ESC}`
       expect(depois.n, t).toBe(antes.n)
     }
+  })
+
+  it('nem abre a competência fechada do Timesheet', async () => {
+    const [aberta] = await banco()`select id, to_char(inicio at time zone 'America/Sao_Paulo', 'YYYY-MM') as mes from sessao_trabalho where escritorio_id = ${ESC} order by inicio limit 1`
+    await banco()`insert into fechamento_timesheet (escritorio_id, id, competencia, cliente_id, pacote, horas, custo_hora) values (${ESC}, 'ft-fronteira', ${aberta.mes}, 'c1', 'contabil', 1, 0)`
+    const tentar = sqlApi().begin(async (tx) => {
+      await tx`select set_config('request.jwt.claims', ${JSON.stringify({ escritorio_id: ESC, sub: 'u1', app_metadata: { escritorio_id: ESC } })}, true), set_config('heild.restaurando', 'sim', true)`
+      await tx`set local role api_executor`
+      await tx`update sessao_trabalho set rotulo = 'mudou depois de fechar' where id = ${aberta.id}`
+    })
+    await expect(tentar).rejects.toMatchObject({ code: 'HE001' })
   })
 
   it('a função só é do login da API, e recusa em banco que o dono não marcou como demonstração', async () => {

@@ -69,6 +69,7 @@ export const JANELA_FORA_DA_DEMO: Partial<Record<NomeTabela, { dias: number; cam
   conversa: { dias: 60, campo: 'ultima_mensagem_em', aberta: { campo: 'status', valores: ['nova', 'em_atendimento', 'aguardando_cliente', 'aguardando_interno'] } },
   sessao_trabalho: { dias: 62, campo: 'inicio' },
   item_confirmacao: { dias: 60, campo: 'inicio', aberta: { campo: 'situacao', valores: ['pendente', 'marcado'] } },
+  ausencia: { dias: 90, campo: 'fim' },
   notificacao: { dias: 60, campo: 'criado_em' },
   mensagem_integrante: { dias: 60, campo: 'criado_em' },
 }
@@ -113,6 +114,15 @@ const SETORES_DE_TODOS = new Set(['geral', 'consultor'])
  */
 const gereOuAdministra = (p: Perfil) => p.papel === 'administrador' || p.papel === 'gestor'
 
+/**
+ * Quem vê o custo-hora do escritório, na sincronização e nos relatórios: Administrador e Gestor;
+ * com a restrição ligada na configuração do Timesheet, só o Administrador.
+ */
+export const veCustoHora = (papel: string | undefined, soAdministrador: boolean | undefined) => papel === 'administrador' || (papel === 'gestor' && !soAdministrador)
+
+/** Os eventos sobre o tempo de alguém (os do mês e da configuração são do escritório). */
+const EVENTO_DA_PESSOA = /^(ausencia\.|extensao\.(?!portal)|timesheet\.(confirmar|confirmar_lote|contestar|decidir_contestacao|lancar|lancamento\.|cronometro\.|revisar_anomalia|atribuir_artefato|registrar|descartar|marcar))/
+
 /** O alvo de autorização de uma linha: setor e cliente, quando a linha tem. */
 export function alvoDaLinha(t: NomeTabela, l: Linha): Alvo {
   if (t === 'cliente') return { cliente_id: l.id }
@@ -150,6 +160,8 @@ function ferramentasDeLeitura(t: NomeTabela, l: Linha, alvo: Alvo): string[] | '
 /** O que é da pessoa: só ela recebe (aviso, conversa interna de que participa). */
 function daPessoa(t: NomeTabela, l: Linha, usuarioId: string, participacoes: ReadonlySet<string>): boolean | null {
   if (t === 'registro_tela' && l.id.startsWith(TELA_PARTICULAR)) return l.id === TELA_PARTICULAR + usuarioId
+  // O estado da extensão e a pausa são só da pessoa: pausar é direito, não é dado de gestão.
+  if (t === 'vinculo_extensao') return l.usuario_id === usuarioId
   if (t === 'notificacao') {
     const ids = Array.isArray(l.destinatario_ids) ? (l.destinatario_ids as string[]) : []
     return l.destinatario_tipo !== 'usuario' || ids.includes(usuarioId)
@@ -173,6 +185,10 @@ export interface EscopoLeitura {
   conversas?: ReadonlySet<string>
   /** O setor de cada integrante, para a conversa do time com ele. */
   integrantes?: ReadonlyMap<string, string>
+  /** Ligado pelo escritório: o custo-hora só o Administrador lê (desligado: Gestor e Administrador). */
+  custoSoAdmin?: boolean
+  /** Do Gestor: quem está num setor que ele gere (para a linha que é da pessoa e não tem setor). */
+  equipeGerida?: ReadonlySet<string>
 }
 
 /** A conversa com um integrante: a do Assistente é de quem escreveu; a do time, de quem tem o setor dele. */
@@ -214,14 +230,31 @@ export function podeLerLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean
     if (propria === false) return false
     if (t === 'mensagem_interna' && propria === null && !(e.canais ?? new Set()).has(String(l.conversa_interna_id))) return false
   }
+  // O evento do tempo e da ausência de alguém é dado da pessoa, não linha do tempo da equipe
+  // (05, 8.2: o colega nunca vê horas nem contestações de outros).
+  // Pausar a extensão é direito, não é dado de gestão: nem a tentativa recusada sai da pessoa.
+  if (t === 'evento' && l.ferramenta === 'extensao.pausar') return !!perfil && l.ator_id === perfil.usuario_id
+  if (t === 'evento' && EVENTO_DA_PESSOA.test(String(l.ferramenta))) {
+    if (!perfil) return false
+    const dono = String(l.usuario_dono_id ?? l.ator_id)
+    if (dono === perfil.usuario_id || l.ator_id === perfil.usuario_id || perfil.papel === 'administrador') return true
+    if (perfil.papel !== 'gestor') return false
+    const setor = typeof l.setor_id === 'string' ? l.setor_id : null
+    if (!setor) return !!e.equipeGerida?.has(dono)
+    return perfil.vinculos.some((v) => v.modo === 'gestao' && v.setor === setor)
+  }
   if (t === 'conversa' && e.conversas?.has(l.id)) return true
   if (regra.equipe === 'conversa') return !perfil || perfil.papel === 'administrador' || !!e.conversas?.has(String(l.conversa_id))
   if (regra.equipe === 'gestores' && !(perfil && gereOuAdministra(perfil))) return false
+  if (t === 'custo_hora' && !veCustoHora(perfil?.papel, e.custoSoAdmin)) return false
   if (regra.equipe === 'pessoa') {
     if (!perfil) return false
     if ((l.usuario_dono_id ?? l.usuario_id) === perfil.usuario_id || perfil.papel === 'administrador') return true
     const setor = typeof l.setor_id === 'string' ? l.setor_id : null
-    return perfil.papel === 'gestor' && perfil.vinculos.some((v) => v.modo === 'gestao' && (!setor || v.setor === setor))
+    if (perfil.papel !== 'gestor') return false
+    // Linha sem setor (pulso, ausência): vale o setor da pessoa.
+    if (!setor && e.equipeGerida) return e.equipeGerida.has(String(l.usuario_dono_id ?? l.usuario_id))
+    return perfil.vinculos.some((v) => v.modo === 'gestao' && (!setor || v.setor === setor))
   }
   // O que é da própria pessoa (a sessão de trabalho dela, o que um integrante fez em nome dela) ela sempre vê.
   if (perfil && (l.usuario_id === perfil.usuario_id || l.usuario_dono_id === perfil.usuario_id)) return true
@@ -345,6 +378,15 @@ export function projetarLinha(e: EscopoLeitura, t: NomeTabela, l: Linha): Linha 
   if (a.tipo === 'pessoa_cliente') return projetarParaOCliente(t, l)
   // O honorário guardado na versão do perfil é do contrato: a carteira abre o cadastro, não o que a empresa paga.
   if (t === 'versao_perfil' && l.honorario != null && !autorizar(e.ctx, FIN.contratos, alvoDaLinha(t, l), 'ler').permitido) return { ...l, honorario: null } as Linha
+  // Com o custo-hora restrito ao Administrador, o custo não sai nem se deduz: o da máquina (sessão de
+  // integrante e evento) e, no fechamento, o custo-hora, o honorário e o variável, de onde ele se calcula.
+  if (e.custoSoAdmin) {
+    if ((t === 'sessao_trabalho' || t === 'evento') && l.custo) return { ...l, custo: { ...(l.custo as object), centavos: undefined } } as Linha
+    if (t === 'fechamento_timesheet') {
+      const { custo_hora: _hora, honorario: _honorario, variaveis: _variaveis, ...resto } = l as Linha & Record<string, unknown>
+      return resto as Linha
+    }
+  }
   const campos = HONORARIO_DO_BPO[t]
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.dono
   if (!campos || !perfil || perfil.papel === 'administrador') return l

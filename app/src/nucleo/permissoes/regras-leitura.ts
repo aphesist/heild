@@ -179,6 +179,14 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   agente_arquivo: 'agente: índice dos arquivos do servidor do escritório',
   agente_comando: 'agente: fila de comandos',
   agente_nonce: 'agente: números já usados',
+  // Timesheet (BE-E7A)
+  atividade_pulso: 'timesheet: sinais crus de presença; só a derivação lê',
+  derivacao_pendente: 'timesheet: fila da derivação',
+  extensao_codigo: 'extensão: código de vínculo (só o hash)',
+  extensao_dispositivo: 'extensão: navegadores vinculados (só o hash do token); lidos por extensao.* da própria pessoa',
+  extensao_token_morto: 'extensão: tokens trocados (só o hash)',
+  extensao_ciencia: 'extensão: ciência da captura de downloads',
+  extensao_busca: 'extensão: contagem das buscas de cliente (limite de uso)',
   // Fora do esquema `public`, que é o único que o executor enxerga: declaradas com o esquema na frente
   'heild_interno.migracao': 'controle das migrações aplicadas',
   'heild_interno.ambiente': 'se o banco é de demonstração (só o dono do banco grava)',

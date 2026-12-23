@@ -28,7 +28,7 @@ export type Ator =
 
 export interface Contexto {
   ator: Ator
-  origem: 'tela' | 'chat' | 'job' | 'evento' | 'core' | 'api_externa' | 'migracao'
+  origem: 'tela' | 'chat' | 'job' | 'evento' | 'core' | 'api_externa' | 'migracao' | 'extensao'
 }
 
 export const contextoSistema: Contexto = { ator: { tipo: 'sistema', nome: 'Sistema' }, origem: 'job' }

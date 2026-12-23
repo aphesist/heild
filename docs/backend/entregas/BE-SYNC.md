@@ -385,7 +385,7 @@ Setor, carteira, exceção, papel ou conversa de que saiu: nenhuma linha muda, e
 
 ### Restauração e a marca
 
-- **`heild.em_restauracao()`** está pronta. **As trilhas usam a função nos gatilhos delas, nunca `heild.restaurando`.** Ela exige a marca e o dono do banco: o login da API pode ligar a marca que nada muda. O teste falha se um gatilho citar a marca.
+- **`heild.em_restauracao()`** está pronta. **As trilhas usam a função nos gatilhos delas, nunca `heild.restaurando`.** Ela exige a marca e o dono do banco: o login da API pode ligar a marca que nada muda. O teste falha se um gatilho citar a marca. A migração já troca a do Timesheet (`recusar_competencia_fechada`, do #66), que abria a competência fechada para quem ligasse a marca.
 - **`restaurar_demonstracao()`** recusa sem a linha em `heild_interno.ambiente`, que só o dono grava. `npm run migrar` grava conforme `HEILD_DEMONSTRACAO`; na nuvem, `aplicar-projeto --aplicar --demonstracao`. Só o login da API a chama.
 - Em projeto de demonstração já migrado, falta gravar a marca antes de semear. O `backend-nuvem.yml` só a grava quando roda com `HEILD_TESTE_REMOTO_MIGRAR=1`.
 
@@ -413,9 +413,8 @@ Confirmado, e só no `npm run app` (React de desenvolvimento). Depois de recarre
 1. **Espera longa do motor (pedido da BE-E4A): depende do #58.** A decisão de repetir está em `motor.ts` (`tratarErroDePasso`), não em `fila.ts`, e o #58 mexe ali. Proposta: erro `INDISPONIVEL` com nada enviado devolve o passo à fila com 5, 15 e 60 minutos, depois de hora em hora, até o prazo que o procedimento informar. Qualquer outro erro, e o que já saiu, seguem como hoje.
 2. **Argumentos e hash do cartão já decidido** ainda mudam com a marca da decisão, porque é assim que o motor grava a edição. Fecha com a edição à parte da BE-MCP (#58).
 3. **Cartão simulado do chat** grava os argumentos antes de decidir. Só na demonstração.
-4. **Linha `ausente` do Timesheet** (BE-E7A): chega reduzida, sem o motivo, e o navegador não pode descartá-la. Conferir quando o #66 entrar.
-5. **`DECIDEM`** ganha `arquivos.pagamentoLoteAprovar` e `arquivos.pagamentoLoteRecusar` quando o #68 entrar.
-6. **Aviso publicado na demonstração** continua aceito para qualquer pessoa: é assim que a tela avisa.
+4. **`DECIDEM`** ganha `arquivos.pagamentoLoteAprovar` e `arquivos.pagamentoLoteRecusar` quando o #68 entrar.
+5. **Aviso publicado na demonstração** continua aceito para qualquer pessoa: é assim que a tela avisa.
 
 ## 8. Desvios e propostas (para a coordenação)
 
@@ -435,7 +434,7 @@ Contra o Postgres local, na segunda leva:
 | Tela, modo `api` | 19 de 19 scripts, 880 checagens, 0 falhas | s01 a s10 inteiros |
 | Tela, modo local | 17 de 17 scripts, 812 checagens, 0 falhas | |
 | `qa-edicao.cjs` | 198 casos, 0 falhas | |
-| Servidor | 269 passaram, 2 pulados (precisam da nuvem) | 146 |
+| Servidor | 418 passaram, 2 pulados (precisam da nuvem) | 146 |
 | B2 / B3 | 38 / 78 | 38 / 78 |
 | Agente local (`test:e4b`) | 22 passaram, 1 pulado | veio com o #62 |
 | Fontes públicas (`test:abertos`) | 80 | veio com o #59 |

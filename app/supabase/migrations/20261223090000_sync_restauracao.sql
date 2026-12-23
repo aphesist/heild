@@ -31,6 +31,25 @@ begin
   raise exception 'Operação DELETE não permitida em cartao_aprovacao: o cartão de aprovação não se apaga' using errcode = '42501';
 end $$;
 
+-- E dentro das funções de gatilho: a do Timesheet abria a competência fechada para quem ligasse a marca.
+do $$
+declare
+  f record;
+  novo text;
+begin
+  for f in
+    select distinct p.oid, p.proname, pg_get_functiondef(p.oid) as def
+    from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+    where not t.tgisinternal and p.pronamespace = 'public'::regnamespace and p.prosrc like '%heild.restaurando%'
+  loop
+    novo := replace(f.def, 'current_setting(''heild.restaurando'', true) = ''sim''', 'heild.em_restauracao()');
+    if novo like '%heild.restaurando%' then
+      raise exception 'A função % usa a marca de um jeito que esta migração não conhece', f.proname;
+    end if;
+    execute novo;
+  end loop;
+end $$;
+
 -- 2. Restaurar só no banco de demonstração -------------------------------------------------
 -- Quem diz que o banco é de demonstração é o dono dele: `npm run migrar` no ambiente local e
 -- `aplicar-projeto --demonstracao` na nuvem. Sem a linha, não é.
