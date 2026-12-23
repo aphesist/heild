@@ -78,7 +78,14 @@ describe('webhook', () => {
     expect((await app.inject(assinado('isto não é json'))).statusCode).toBe(400)
     expect((await app.inject({ method: 'POST', url: '/v1/webhooks/outro', payload: '{}' })).statusCode).toBe(404)
     expect((await app.inject({ method: 'POST', url: '/v1/webhooks/email_local', payload: '{}' })).statusCode).toBe(404)
-    expect((await app.inject(assinado('x'.repeat(1024 * 1024 + 1)))).statusCode).toBeGreaterThanOrEqual(400)
+    const grande = await app.inject(assinado('x'.repeat(4 * 1024 * 1024 + 1)))
+    expect(grande.statusCode).toBe(400)
+    expect(grande.body).toMatch(/too large/i)
+  })
+  it('lote da Meta de 3 MB (o máximo que ela manda) entra', async () => {
+    const corpo = JSON.stringify({ object: 'whatsapp_business_account', entry: [], enchimento: 'x'.repeat(3 * 1024 * 1024) })
+    const r = await app.inject({ method: 'POST', url: '/v1/webhooks/whatsapp_cloud', payload: corpo, headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${createHmac('sha256', APP_SECRET).update(corpo).digest('hex')}` } })
+    expect(r.statusCode).toBe(200)
   })
   it('sessão que não é nossa: 200 e nada guardado', async () => {
     expect((await app.inject(assinado(mensagem('sessao-de-ninguem', 'CCC1')))).statusCode).toBe(200)

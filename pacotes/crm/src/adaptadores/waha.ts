@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { corpoJson, ErroConector, esperaDe, lerJson, type Autenticacao, type ContextoCanal, type RespostaHttps } from '../externo.ts'
+import { corpoJson, duvidaNoEnvio, ErroConector, esperaDe, lerJson, type Autenticacao, type ContextoCanal, type RespostaHttps } from '../externo.ts'
 import type { AdaptadorCanal, EventoCanal, ItemEntrada, Restricao, SituacaoSessao } from './contrato.ts'
 
 /**
@@ -75,6 +75,7 @@ function conferirEnvio(r: RespostaHttps): { id: string } {
     if (r.status === 429) throw new ErroConector('LIMITE_EXTERNO', 'O gateway pediu para esperar.', { codigo_externo: '429', tentar_de_novo_em: esperaDe(r) })
     // 422: a sessão não está em WORKING. A mensagem espera na fila; não é culpa dela.
     if (r.status === 422) throw new ErroConector('CONEXAO_INATIVA', 'A sessão do número não está conectada.', { codigo_externo: '422' })
+    duvidaNoEnvio(r)
   }
   return lerJson(r, z.looseObject({ id: z.string().min(1) }))
 }

@@ -32,6 +32,23 @@ export class ErroEmDuvida extends ErroConector {
   }
 }
 
+/**
+ * O passo final do envio. Erro 5xx não diz se a mensagem saiu: o fornecedor pode ter mandado e caído ao
+ * responder. Só o código que garante a recusa, lido antes daqui, volta para a fila; o resto é dúvida.
+ */
+export function duvidaNoEnvio(r: RespostaHttps) {
+  if (r.status >= 500) throw new ErroEmDuvida(`O fornecedor respondeu ${r.status} ao envio: não dá para saber se a mensagem saiu.`)
+}
+/** Falha antes do passo final nunca é dúvida: nada saiu, e pode tentar de novo. */
+export async function antesDeEnviar<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (e) {
+    if (e instanceof ErroEmDuvida || (e instanceof ErroConector && e.codigo === 'ESQUEMA_EXTERNO')) throw new ErroConector('INDISPONIVEL', e.message, { codigo_externo: e.codigo_externo })
+    throw e
+  }
+}
+
 export type Autenticacao = { forma: 'bearer'; campo?: string } | { forma: 'cabecalho'; nome: string; campo?: string; prefixo?: string } | { forma: 'oauth2_renovacao'; url_token: string }
 
 export interface PedidoHttps {
@@ -178,9 +195,9 @@ export function criarHttp(o: OpcoesHttp): ContextoCanal['http'] {
     const ja = tokens.get(chave)
     if (ja && ja.ate > Date.now()) return ja.token
     const corpo = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: await segredo('client_id'), client_secret: await segredo('client_secret') }).toString()
-    const r = await pedir({ metodo: 'POST', url: url_token, corpo }, { 'content-type': 'application/x-www-form-urlencoded' })
+    const r = await antesDeEnviar(() => pedir({ metodo: 'POST', url: url_token, corpo }, { 'content-type': 'application/x-www-form-urlencoded' }))
     if (r.status === 400 || r.status === 401) throw new ErroConector('CREDENCIAL', 'A autorização da caixa venceu ou foi revogada.')
-    const t = lerJson(r, TokenOAuth)
+    const t = await antesDeEnviar(async () => lerJson(r, TokenOAuth))
     tokens.set(chave, { token: t.access_token, ate: Date.now() + (t.expires_in - 60) * 1000 })
     return t.access_token
   }

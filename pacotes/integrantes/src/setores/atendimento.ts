@@ -9,7 +9,8 @@ import { resolverCom } from '../metas.ts'
  * modelo. Enviar ao cliente é irreversível: cartão sempre. Sem resposta na base, uma pessoa responde.
  * Só responde o que é igual para todo cliente. O que tem data, valor ou situação de um cliente nunca
  * sai de texto pronto: vem do dado dele (outra categoria de envio) ou de uma pessoa (`pedeDadoDoCliente`).
- * A base é memória do setor (muda só por proposta aprovada, decisão 6); sem ela, vale a padrão.
+ * A base é memória do setor (muda só por proposta aprovada, decisão 6). Sem ela, valem os exemplos de
+ * `BASE_PADRAO`, sempre com cartão: o envio automático só liga com a base do próprio escritório.
  */
 
 export interface PerguntaFrequente {
@@ -70,7 +71,8 @@ export const contratoFaq = definirContrato({
 const baseDe = (memoria: Readonly<Record<string, unknown>>) => {
   const m = z.array(z.object({ id: z.string(), pergunta: z.string(), palavras: z.array(z.string()), resposta: z.string().max(1500) }).strict()).safeParse(memoria.faq)
   // Pergunta da base que pede dado do cliente não vale, mesmo aprovada antes desta regra.
-  return (m.success && m.data.length ? m.data : BASE_PADRAO).filter((f) => !pedeDadoDoCliente(f.pergunta))
+  // Quem já tem a própria base nunca volta aos exemplos, mesmo que ela fique vazia ou fora do formato.
+  return (memoria.faq === undefined ? BASE_PADRAO : m.success ? m.data : []).filter((f) => !pedeDadoDoCliente(f.pergunta))
 }
 
 const opcoesFaq = {

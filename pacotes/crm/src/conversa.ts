@@ -229,12 +229,20 @@ export async function reconhecerPeloCnpj(d: DepsCrm, tx: Tx, c: Conversa, pessoa
 
 export async function contatoDaIdentidade(tx: Tx, identidade_id: string): Promise<Contato> {
   const [i] = await tx`
-    select i.id, i.pessoa_id, i.bloqueada_em, i.opt_out_em, p.tipo, (select l.id from lead l where l.pessoa_id = i.pessoa_id and l.arquivado_em is null order by l.criado_em desc limit 1) as lead_id
+    select i.id, i.pessoa_id, i.bloqueada_em, ${descadastro(tx, tx`${identidade_id}`)} as opt_out_em, p.tipo, (select l.id from lead l where l.pessoa_id = i.pessoa_id and l.arquivado_em is null order by l.criado_em desc limit 1) as lead_id
     from identidade i join pessoa p on p.id = i.pessoa_id where i.id = ${identidade_id}`
   if (!i) throw new ErroRegra('NAO_ENCONTRADO', 'Contato não encontrado.', 'identidade_id')
   const c = await clienteDaPessoa(tx, String(i.pessoa_id))
   return { identidade_id: String(i.id), pessoa_id: String(i.pessoa_id), pessoa_tipo: String(i.tipo), bloqueada: Boolean(i.bloqueada_em), opt_out: Boolean(i.opt_out_em), cliente_id: c.cliente_id, cliente_inferido: c.inferido, lead_id: c.cliente_id ? null : ((i.lead_id as string | null) ?? null), conhecido: i.tipo !== 'lead' }
 }
+
+/**
+ * Quando o número (ou o endereço de e-mail) da identidade pediu para não receber avisos. Vale para o
+ * número no escritório inteiro: o mesmo telefone cadastrado em outra pessoa também está descadastrado.
+ */
+export const descadastro = (tx: Tx, identidade: ReturnType<Tx>) => tx`(
+  select max(o.opt_out_em) from identidade i join identidade o on o.escritorio_id = i.escritorio_id and identidade_chave(o.tipo, o.valor) = identidade_chave(i.tipo, i.valor)
+  where i.escritorio_id = escritorio_atual() and i.id = ${identidade})`
 
 /** Busca pela chave normalizada: "+55 41 99812-3344" e "554198123344@c.us" são a mesma pessoa. */
 export async function acharIdentidade(tx: Tx, q: { telefone?: string | null; email?: string | null; chat_id?: string | null }): Promise<string | null> {

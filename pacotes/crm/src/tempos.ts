@@ -43,7 +43,8 @@ export async function vencerEsperas(d: DepsCrm): Promise<number> {
 /** Envio que ficou no meio (worker caiu) ou em dúvida há tempo demais. */
 export async function resolverPresas(d: DepsCrm): Promise<number> {
   const l = await semEscritorio(d, (tx) => tx`select * from heild_interno.crm_entregas_presas(100)`)
-  for (const x of l) await tirarDuvida(d, String(x.escritorio_id), String(x.mensagem_id))
+  // Uma com defeito não segura as outras: fica para a volta seguinte.
+  for (const x of l) await tirarDuvida(d, String(x.escritorio_id), String(x.mensagem_id)).catch((e: Error) => console.error(JSON.stringify({ quando: new Date().toISOString(), modulo: 'crm', mensagem_id: x.mensagem_id, erro: e.message.slice(0, 200) })))
   return l.length
 }
 

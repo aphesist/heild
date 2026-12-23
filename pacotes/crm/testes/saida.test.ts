@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { resolverPresas } from '../src/tempos.ts'
 import { conferirSaude } from '../src/canal.ts'
 import { estadoWaha, mensagemWaha } from './simuladores.ts'
-import { aceitar, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, documento, drenar, entregar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, novoNumero, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
+import { aceitar, arquivo, chamar, comoIntegrante, contatoDoCliente, conversasDe, decidir, drenar, entregar, entregasDe, escreve, ligarNumero, mensagensDe, montar, novoContato, novoNumero, ok, semear, sqlAdmin, type Montagem } from './ambiente.ts'
 
 const sql = sqlAdmin()
 let m: Montagem
@@ -123,14 +123,10 @@ describe('envio', () => {
   it('um arquivo por mensagem no WhatsApp, só do cliente da conversa', async () => {
     const c = await cenario()
     const { de, cv } = await conversa(c)
-    const d1 = await documento(sql, c, 'guia', {}), d2 = await documento(sql, c, 'guia', {})
-    for (const id of [d1, d2]) {
-      const g = await m.d.armazem.guardar({ escritorio_id: c.esc, documento_id: id, bytes: Buffer.from(`pdf ${id}`) })
-      await sql`update documento set caminho = ${typeof g === 'string' ? g : (g as { caminho: string }).caminho} where escritorio_id = ${c.esc} and id = ${id}`
-    }
+    const d1 = await arquivo(m, sql, c, Buffer.from('primeira')), d2 = await arquivo(m, sql, c, Buffer.from('segunda'))
     await ok(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto: 'Seguem as guias', documento_ids: [d1, d2] })
     await drenar(m, c.esc, c.id)
-    expect(enviadas(de).map((x) => [x.tipo, x.arquivo?.nome, x.arquivo?.bytes.toString()])).toEqual([['arquivo', `${d1}.pdf`, `pdf ${d1}`], ['arquivo', `${d2}.pdf`, `pdf ${d2}`]])
+    expect(enviadas(de).map((x) => [x.tipo, x.arquivo?.nome, x.arquivo?.bytes.toString()])).toEqual([['arquivo', `${d1}.pdf`, 'primeira'], ['arquivo', `${d2}.pdf`, 'segunda']])
     await sql`insert into cliente (escritorio_id, id, tipo, codigo, documento, nome, estado_ciclo, estado_ciclo_desde, regime) values (${c.esc}, 'c-2', 'pj', '002', '11222333000181', 'Outra Ltda', 'ativo', '2024-01-01', 'simples')`
     await sql`update documento set cliente_id = 'c-2' where escritorio_id = ${c.esc} and id = ${d1}`
     expect(await chamar(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto: 'guia', documento_ids: [d1] })).toMatchObject({ resultado: 'erro', codigo: 'DOCUMENTO_DE_OUTRO_CLIENTE' })
@@ -169,9 +165,7 @@ describe('envio', () => {
   it('arquivo em dúvida, sem confirmação em 15 min: não repete, avisa quem escreveu', async () => {
     const c = await cenario()
     const { cv, de } = await conversa(c)
-    const id = await documento(sql, c, 'guia', {})
-    const g = await m.d.armazem.guardar({ escritorio_id: c.esc, documento_id: id, bytes: Buffer.from('x') })
-    await sql`update documento set caminho = ${typeof g === 'string' ? g : (g as { caminho: string }).caminho} where escritorio_id = ${c.esc} and id = ${id}`
+    const id = await arquivo(m, sql, c)
     m.sim.falhar(/POST \/api\/sendFile/, 'cai_depois')
     await ok(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto: 'Segue', documento_ids: [id] })
     await drenar(m, c.esc, c.id)

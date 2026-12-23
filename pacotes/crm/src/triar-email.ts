@@ -79,6 +79,8 @@ interface Lido {
   cnpj_citado?: string | null
   /** O provedor não provou o remetente: o e-mail pode ser de qualquer um. */
   sem_prova?: boolean
+  /** Por que falta a prova: o provedor não confirmou, ou quem escreveu não é contato do cliente. */
+  motivo?: string | null
 }
 const lido = (s: Estado) => s.saidas.ler_email as Lido
 interface Decisao { origem: z.infer<typeof Origem>; acao: 'tarefa' | 'arquivar' | 'juntar'; setor: Setor | null; titulo: string | null; urgente: boolean; confianca: number | null }
@@ -112,7 +114,7 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
             from mensagem m join conversa c on c.id = m.conversa_id left join canal k on k.id = m.canal_id where m.id = ${s.entrada.mensagem_id}`
           if (!m) throw new ErroRegra('EMAIL_INEXISTENTE', 'E-mail não encontrado.', 'mensagem_id')
           if (m.canal !== 'email' || m.direcao !== 'entrada') throw new ErroRegra('NAO_E_EMAIL_DE_ENTRADA', 'Só se tria e-mail que chegou.', 'mensagem_id')
-          const extras = (m.extras ?? {}) as { assunto?: string; midias?: { nome: string | null }[]; triagem_email?: unknown }
+          const extras = (m.extras ?? {}) as { assunto?: string; midias?: { nome: string | null }[]; triagem_email?: unknown; remetente_motivo?: string }
           const sem_prova = semProva(extras)
           if (extras.triagem_email) throw new ErroRegra('JA_TRIADO', 'Este e-mail já foi triado.')
           // Sem prova do remetente, nada entra calado na tarefa do cliente: nasce outra, com o aviso.
@@ -132,6 +134,7 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
             em: new Date(m.criado_em).toISOString(),
             cnpj_citado: m.cnpj_citado as string | null,
             sem_prova,
+            motivo: extras.remetente_motivo ?? null,
           }
         },
       },
@@ -157,22 +160,26 @@ export const gesEmailTriar: Procedimento = definirProcedimento(
         executar: async (s, { tx }) => {
           const l = lido(s)
           const d = decisao(s)
-          const [c] = await tx`select id, responsavel_id, tarefa_id from conversa where id = ${l.conversa_id} for update`
+          const [c] = await tx`select id, setor_id, responsavel_id, tarefa_id from conversa where id = ${l.conversa_id} for update`
           if (!c) throw new ErroRegra('CONVERSA_INEXISTENTE', 'A conversa do e-mail sumiu.')
           const [ainda] = await tx`select extras ? 'triagem_email' as feita from mensagem where id = ${s.entrada.mensagem_id} for update`
           if (ainda?.feita) throw new ErroRegra('JA_TRIADO', 'Este e-mail foi tratado por outra via enquanto era triado.')
+          // Sem prova de quem escreveu, a conversa que já existia fica como está: nem setor, nem responsável, nem
+          // tarefa, nem encerramento. A que nasceu deste e-mail não é de ninguém ainda e pode ser encaminhada.
+          const [outra] = l.sem_prova ? await tx`select 1 from mensagem where conversa_id = ${l.conversa_id} and direcao <> 'nota_interna' and not coalesce(extras ? 'remetente_nao_confirmado', false) limit 1` : []
+          const mexe = !outra
           let tarefa_id = l.tarefa_aberta
           if (d.acao === 'tarefa') {
             const setor = d.setor!
-            const responsavel = (c.responsavel_id as string | null) ?? (await responsavelDaCarteira(tx, l.cliente_id, setor))
+            const responsavel = (mexe || c.setor_id === setor ? (c.responsavel_id as string | null) : null) ?? (await responsavelDaCarteira(tx, l.cliente_id, setor))
             const titulo = cortar(d.titulo ?? (l.assunto || 'Ver e-mail recebido'), 120)
             const [t] = await tx`
               insert into tarefa (escritorio_id, cliente_id, setor_id, atividade_id, titulo, descricao, origem, origem_ref, responsavel_tipo, responsavel_id, quem_conclui, status, status_desde, prioridade, conversa_id)
-              values (${s.execucao.escritorio_id}, ${l.cliente_id}, ${setor}, ${ATIVIDADE_EMAIL}, ${titulo}, ${`E-mail recebido: “${l.assunto || 'sem assunto'}”\n\n${cortar(l.texto, 1000)}${l.cnpj_citado ? `\n\nO e-mail cita o CNPJ ${formatarCnpj(l.cnpj_citado)}, de um cliente do escritório. Confirme quem escreveu antes de ligar a conversa a ele.` : ''}${l.sem_prova ? '\n\nO provedor de e-mail não confirmou que o remetente é o dono deste endereço. Confira por outro canal antes de tratar como pedido do cliente.' : ''}`}, 'conversa', ${s.entrada.mensagem_id},
+              values (${s.execucao.escritorio_id}, ${l.cliente_id}, ${setor}, ${ATIVIDADE_EMAIL}, ${titulo}, ${`E-mail recebido: “${l.assunto || 'sem assunto'}”\n\n${cortar(l.texto, 1000)}${l.cnpj_citado ? `\n\nO e-mail cita o CNPJ ${formatarCnpj(l.cnpj_citado)}, de um cliente do escritório. Confirme quem escreveu antes de ligar a conversa a ele.` : ''}${l.sem_prova && l.motivo === 'nao_e_contato' ? '\n\nQuem escreveu entrou na conversa do cliente, mas não está no cadastro como contato dele. Confira antes de tratar como pedido do cliente.' : l.sem_prova ? '\n\nO provedor de e-mail não confirmou que o remetente é o dono deste endereço. Confira por outro canal antes de tratar como pedido do cliente.' : ''}`}, 'conversa', ${s.entrada.mensagem_id},
                 ${responsavel ? 'usuario' : null}, ${responsavel}, 'pessoa', 'a_fazer', now(), ${d.urgente ? 'alta' : 'normal'}, ${l.conversa_id}) returning id`
             tarefa_id = String(t!.id)
-            await tx`update conversa set tarefa_id = ${tarefa_id}, setor_id = ${setor}, responsavel_id = ${responsavel}, origem_roteamento = coalesce(origem_roteamento, ${d.origem === 'pessoa' ? 'pessoa' : 'integrante'}), etiquetas = array_append(array_remove(etiquetas, 'triada'), 'triada') where id = ${l.conversa_id}`
-          } else if (d.acao === 'arquivar') await tx`update conversa set status = 'resolvida', resolvida_em = now(), motivo_resolucao = 'sem_acao', etiquetas = array_append(array_remove(etiquetas, 'triada'), 'triada') where id = ${l.conversa_id} and status <> 'resolvida' and responsavel_id is null`
+            if (mexe) await tx`update conversa set tarefa_id = ${tarefa_id}, setor_id = ${setor}, responsavel_id = ${responsavel}, origem_roteamento = coalesce(origem_roteamento, ${d.origem === 'pessoa' ? 'pessoa' : 'integrante'}), etiquetas = array_append(array_remove(etiquetas, 'triada'), 'triada') where id = ${l.conversa_id}`
+          } else if (d.acao === 'arquivar' && mexe) await tx`update conversa set status = 'resolvida', resolvida_em = now(), motivo_resolucao = 'sem_acao', etiquetas = array_append(array_remove(etiquetas, 'triada'), 'triada') where id = ${l.conversa_id} and status <> 'resolvida' and responsavel_id is null`
           if (tarefa_id) await tx`update documento set tarefa_id = ${tarefa_id} where mensagem_id = ${s.entrada.mensagem_id} and tarefa_id is null`
           await tx`update mensagem set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ triagem_email: { acao: d.acao, setor: d.setor, tarefa_id, origem: d.origem, confianca: d.confianca, execucao_id: s.execucao.id } } as never)} where id = ${s.entrada.mensagem_id}`
           const texto = d.acao === 'tarefa' ? `E-mail virou tarefa no setor ${NOME_DO_SETOR[d.setor!] ?? d.setor}` : d.acao === 'juntar' ? 'E-mail juntado à tarefa aberta do mesmo assunto' : 'E-mail arquivado sem tarefa: nada a fazer'

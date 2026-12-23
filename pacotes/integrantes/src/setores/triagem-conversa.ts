@@ -305,6 +305,19 @@ async function falar(tx: Tx, s: Estado, quem: QuemFala, autor: { tipo: 'integran
   const r = await falarAoCliente(tx, { escritorio_id: s.execucao.escritorio_id, conversa_id: s.entrada.conversa_id, quem, autor, corpo, extras: { ...extras, execucao_id: s.execucao.id } })
   return r.enviada ? null : r.motivo
 }
+/**
+ * Relida com trava em cada efeito: a leitura da conversa é de antes da chamada do modelo (e, no repasse,
+ * de antes do cartão). Se uma pessoa assumiu ou alguém já encaminhou, a triagem se cala e nada muda.
+ */
+async function quemPegou(tx: Tx, s: Estado): Promise<string | null> {
+  const [c] = await tx`select responsavel_id, status, setor_id, etiquetas from conversa where id = ${s.entrada.conversa_id} for update`
+  if (!c) throw new ErroRegra('CONVERSA_INEXISTENTE', 'A conversa sumiu enquanto era triada.')
+  if (c.responsavel_id) return 'uma pessoa assumiu a conversa'
+  if ((c.etiquetas as string[]).includes('triada') || c.setor_id !== lida(s).setor_entrada) return 'a conversa já foi encaminhada'
+  return c.status === 'resolvida' ? 'a conversa foi encerrada' : null
+}
+const calada = (motivo: string) => ({ dados: { calou: motivo }, texto_evento: `Triagem: ${motivo}; o integrante não fez nada` })
+const seCalou = (s: Estado, passo: string) => Boolean((s.saidas[passo] as { calou?: string } | undefined)?.calou)
 const integranteDe = (l: Lida): QuemFala => ({ tipo: 'integrante', nome: l.integrante.nome })
 
 const caminho = (...acoes: Decisao['acao'][]) => (s: Estado) => !acoes.includes(decisao(s).acao)
@@ -474,6 +487,8 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         executar: async (s, { tx, enfileirar }) => {
           const l = lida(s)
           if (!enfileirar) throw new ErroRegra('SEM_FILA', 'O motor não ofereceu a fila para retomar a triagem.')
+          const pegou = await quemPegou(tx, s)
+          if (pegou) return calada(pegou)
           if (!l.ja_avisou_fora) {
             const texto = l.texto_fora ?? `Olá! Recebemos sua mensagem. Nosso horário de atendimento é ${l.horario_texto}. Assim que abrirmos, alguém responde por aqui.`
             const quem: QuemFala = { tipo: 'sistema', escritorio: l.assina_automatica ?? l.escritorio }
@@ -542,8 +557,9 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         pular_se: caminho('perguntar'),
         executar: async (s, { tx }) => {
           const l = lida(s)
+          const pegou = await quemPegou(tx, s)
+          if (pegou) return calada(pegou)
           // Uma triagem por vez fala na conversa: se outra perguntou enquanto esta pensava, esta se cala.
-          await tx`select 1 from conversa where id = ${l.conversa_id} for update`
           const [p] = await tx`select id from mensagem where conversa_id = ${l.conversa_id} and direcao = 'saida' and extras->>'tipo' = 'triagem_conversa' order by criado_em desc, id desc limit 1`
           if (l.ultima_pergunta !== undefined && p && p.id !== l.ultima_pergunta) return { dados: { pergunta: l.perguntas_feitas, repetida: true }, texto_evento: 'Triagem: outra execução já perguntou ao cliente; esta não repetiu' }
           const motivo = await falar(tx, s, integranteDe(l), { tipo: 'integrante', id: l.integrante.id }, decisao(s).mensagem!, { tipo: 'triagem_conversa', pergunta: l.perguntas_feitas + 1 })
@@ -576,6 +592,8 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
           const a = (s.saidas.aprovar as { argumentos: { conversa_id: string; setor: SetorDestino; resumo: string } }).argumentos
           const l = lida(s)
           const d = decisao(s)
+          const pegou = await quemPegou(tx, s)
+          if (pegou) return calada(pegou)
           const { responsavel_id, integrante_id } = await responsavelNoSetor(tx, l.cliente_id, a.setor)
           const etiquetas = ['triada', ...(d.acao === 'pessoa' ? ['precisa_pessoa'] : []), ...(d.motivo_pessoa === 'irritado' ? ['urgente'] : [])]
           const extras = { origem_roteamento: d.origem === 'integrante' ? 'integrante' : d.origem, triagem: { motivo_regra: d.motivo_regra, motivo_pessoa: d.motivo_pessoa, confianca: d.confianca, perguntas: l.perguntas_feitas, execucao_id: s.execucao.id } }
@@ -604,9 +622,13 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         tipo: 'efeito',
         nome: 'avisar',
         ferramenta: 'conversa.triagem_responder',
-        pular_se: (s) => !['repassar', 'pessoa'].includes(decisao(s).acao) || !decisao(s).mensagem,
+        pular_se: (s) => !['repassar', 'pessoa'].includes(decisao(s).acao) || !decisao(s).mensagem || seCalou(s, 'repassar'),
         executar: async (s, { tx }) => {
           const l = lida(s)
+          // Depois do repasse a conversa já tem setor e, às vezes, responsável: vale se ninguém mexeu nela desde então.
+          const r = s.saidas.repassar as { setor: string; responsavel_id: string | null }
+          const [c] = await tx`select setor_id, responsavel_id, status, assumida_em from conversa where id = ${l.conversa_id} for update`
+          if (!c || c.assumida_em || c.status !== 'nova' || c.setor_id !== r.setor || c.responsavel_id !== r.responsavel_id) return calada('uma pessoa já pegou a conversa')
           const motivo = await falar(tx, s, integranteDe(l), { tipo: 'integrante', id: l.integrante.id }, decisao(s).mensagem!, { tipo: 'aviso_repasse' })
           return { dados: { avisado: !motivo, ...(motivo ? { motivo } : {}) }, texto_evento: motivo ? `Triagem: o aviso do repasse não foi enviado (${motivo})` : `Triagem: cliente avisado do repasse ao setor ${decisao(s).setor}` }
         },
@@ -618,7 +640,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
           const l = lida(s)
           const d = decisao(s)
           const r = s.saidas.repassar as { pulado?: boolean; integrante_id?: string | null; responsavel_id?: string | null }
-          const roteou = r && !r.pulado
+          const roteou = r && !r.pulado && !seCalou(s, 'repassar')
           return {
             conversa_id: s.entrada.conversa_id,
             acao: d.acao,
@@ -626,7 +648,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
             origem: d.origem,
             motivo_regra: d.motivo_regra,
             motivo_pessoa: d.motivo_pessoa,
-            perguntas: l.perguntas_feitas + (d.acao === 'perguntar' ? 1 : 0),
+            perguntas: l.perguntas_feitas + (d.acao === 'perguntar' && !seCalou(s, 'perguntar') ? 1 : 0),
             retomar_em: l.retomar_em,
             integrante_id: roteou ? (r.integrante_id ?? null) : null,
             responsavel_id: roteou ? (r.responsavel_id ?? null) : null,
@@ -635,7 +657,7 @@ export const gesTriarRepassarV3: Procedimento = definirProcedimento(
         },
         acordar: (s) => {
           const d = decisao(s)
-          if (d.acao === 'perguntar' || d.acao === 'fora_do_horario') return null
+          if (d.acao === 'perguntar' || d.acao === 'fora_do_horario' || seCalou(s, 'repassar')) return null
           return { titulo: d.acao === 'pessoa' ? 'Conversa precisa de uma pessoa do Atendimento' : `Conversa repassada ao setor ${d.setor}`, dados: { conversa_id: s.entrada.conversa_id, setor: d.setor } }
         },
       },

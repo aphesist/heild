@@ -7,7 +7,7 @@ import type { Buscar } from '../src/externo.ts'
  * a validação por esquema são os de verdade.
  */
 export interface Chamada { metodo: string; url: URL; cabecalhos: Headers; corpo: any }
-type Falha = { status: number; corpo: unknown; cabecalhos?: Record<string, string> } | 'cai_antes' | 'cai_depois'
+type Falha = { status: number; corpo: unknown; cabecalhos?: Record<string, string>; depois?: boolean } | 'cai_antes' | 'cai_depois'
 
 const json = (corpo: unknown, status = 200, cabecalhos: Record<string, string> = {}) => new Response(status === 202 || status === 204 ? null : JSON.stringify(corpo), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...cabecalhos } })
 
@@ -35,7 +35,7 @@ export class Simulador {
   graph = { caixa: '', entrada: [] as any[], enviados: [] as any[], anexos: new Map<string, any[]>(), rascunhos: [] as any[], enviadas: [] as string[], vencido: false }
   private falhas: { casa: RegExp; falha: Falha }[] = []
 
-  /** A próxima chamada que casar falha assim. `cai_depois`: o fornecedor fez, a resposta se perdeu. */
+  /** A próxima chamada que casar falha assim. `cai_depois`: o fornecedor fez, a resposta se perdeu; `depois`: fez e respondeu erro. */
   falhar(casa: RegExp, falha: Falha) {
     this.falhas.push({ casa, falha })
   }
@@ -52,6 +52,7 @@ export class Simulador {
     const i = this.falhas.findIndex((f) => f.casa.test(`${metodo} ${url.pathname}${url.search}`))
     const falha = i >= 0 ? this.falhas.splice(i, 1)[0]!.falha : null
     if (falha === 'cai_antes') throw new TypeError('fetch failed')
+    if (falha && falha !== 'cai_depois' && falha.depois) this.responder(c)
     if (falha && falha !== 'cai_depois') return json(falha.corpo, falha.status, falha.cabecalhos)
     const r = this.responder(c)
     if (falha === 'cai_depois') throw new TypeError('fetch failed')

@@ -1,5 +1,8 @@
 import { z } from 'zod'
-import { ErroRegra, modoDaCategoria, pilotosDe, type Tx } from '@heild/processos'
+import { ErroRegra, pilotosDe, temBasePropria, type Tx } from '@heild/processos'
+
+/** O modo que vale para um cliente, relido na hora (a mesma regra que o motor usa no cartão). */
+export { modoDeEnvioPara } from '@heild/processos'
 
 /**
  * Envio ao cliente, configurável por categoria (subplano 02, adendo "Envio ao cliente: configurável
@@ -43,12 +46,6 @@ export async function modosDeEnvio(tx: Tx): Promise<Record<CategoriaEnvio, ModoE
   ) as Record<CategoriaEnvio, ModoEnvio>
 }
 
-/** O modo que vale para um cliente: fora da lista de clientes-piloto, `automatico` vira cartão. */
-export async function modoDeEnvioPara(tx: Tx, categoria: CategoriaEnvio, cliente_id: string | null): Promise<ModoEnvio> {
-  const [e] = await tx`select configuracao from escritorio where id = escritorio_atual()`
-  return modoDaCategoria(e?.configuracao, categoria, cliente_id)
-}
-
 export async function pilotosDoEscritorio(tx: Tx): Promise<{ definida: boolean; clientes: { id: string; nome: string }[] }> {
   const [e] = await tx`select configuracao from escritorio where id = escritorio_atual()`
   const ids = pilotosDe(e?.configuracao)
@@ -70,6 +67,9 @@ export async function configurarEnvio(tx: Tx, categoria: CategoriaEnvio, modo: M
   const [e] = await tx`select configuracao from escritorio where id = escritorio_atual() for update`
   if (modo === 'automatico' && !pilotosDe(e?.configuracao).length)
     throw new ErroRegra('SEM_CLIENTES_PILOTO', 'Defina os clientes-piloto antes de ligar o envio automático.', 'modo', 'Escolha os clientes com envio_cliente.definir_pilotos.')
+  if (modo === 'automatico' && categoria === 'resposta_factual' && !(await temBasePropria(tx)))
+    // Os exemplos da Heild dizem horário e caminhos que podem não ser os do escritório: sozinho, só sai o texto dele.
+    throw new ErroRegra('SEM_BASE_PROPRIA', 'Escreva as perguntas frequentes do escritório antes de ligar o envio automático.', 'modo', 'Proponha a base com memoria.propor (setor gestao_atendimento, chave faq).')
   await tx`
     update escritorio set configuracao = jsonb_set(coalesce(configuracao, '{}'::jsonb), '{envio_ao_cliente}',
       coalesce(configuracao->'envio_ao_cliente', '{}'::jsonb) || jsonb_build_object(${categoria}::text, ${modo}::text))

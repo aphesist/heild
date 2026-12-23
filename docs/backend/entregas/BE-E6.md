@@ -8,13 +8,14 @@ Branch `be-e6-crm`, a partir de `backend`. Fonte: `docs/planos/subplanos/04-CRM.
 
 | Item | Como ficou |
 | --- | --- |
-| Núcleo do CRM | 54 ferramentas novas em `/v1/ferramentas/{nome}`: `conversa.*`, `mensagem.*`, `lead.*`, `canal.*`, `fluxo.*`, `identidade.*`, `email.*`, `modelo_mensagem.*`. Cursor, visão compacta, autorização por setor e carteira, evento na cadeia e idempotência. Escrita pela rota sem `Idempotency-Key` é recusada. |
+| Núcleo do CRM | 55 ferramentas novas em `/v1/ferramentas/{nome}`: `conversa.*`, `mensagem.*`, `lead.*`, `canal.*`, `fluxo.*`, `identidade.*`, `email.*`, `modelo_mensagem.*`. Cursor, visão compacta, autorização por setor e carteira, evento na cadeia e idempotência. Escrita pela rota sem `Idempotency-Key` é recusada. |
 | Mensagem | Nunca é apagada nem reescrita (gatilhos no banco). O que o contato apaga no WhatsApp fica marcado; o que ele edita guarda as versões em `mensagem_versao`, só de inserção. Toda saída diz quem falou: pessoa, integrante "(IA)" ou, na resposta automática, o nome do número. |
 | Número único | Modo por número (de um setor ou compartilhado). Transferir fecha na origem, abre no destino com a conversa anterior ligada e mantém o número. |
 | Triagem | Padrão: o integrante de Atendimento conversa, com o procedimento da B3. Sem integrante ativo: fluxo de menu, sem IA. Ou manual. |
 | Fluxo sem IA | Motor em função pura. Aceita e devolve o formato que o construtor da tela grava. Não publica com laço, beco sem saída, mais de 3 mensagens seguidas, mais de 3 níveis, palavra repetida ou setor que o número não atende. |
 | Horário | Desligado por padrão. Ligado, quem escreve fora dele recebe a resposta automática, uma vez por período fechado: o texto próprio do escritório, com `{nome}`, `{horario}` e `{escritorio}`, ou o padrão. |
-| Envio por categoria | Usa a configuração da B3, agora com as quatro categorias de resposta da tela: cartão por padrão, automático ou desligado. O automático exige a lista de clientes-piloto e só vale para eles. Aprovar o cartão envia uma vez só, com o modo relido na hora. |
+| Envio por categoria | Usa a configuração da B3, agora com as quatro categorias de resposta da tela: cartão por padrão, automático ou desligado. O automático exige a lista de clientes-piloto e só vale para eles. Aprovar o cartão envia uma vez só. Modo, piloto, descadastro, restrição e horário são relidos na hora de cada envio. |
+| Aviso automático | O que o sistema manda sozinho só sai entre 8h e 20h, no fuso do escritório; fora disso, espera. Quem escreveu na última hora é respondido a qualquer hora, e o que uma pessoa escreveu ou aprovou também sai. |
 | WhatsApp não oficial | **Não liga fora de desenvolvimento** até a exceção do HTTP interno entrar no contrato dos conectores. Adaptador do WAHA: sessão por QR, saúde, ritmo, opt-out e webhook com HMAC. Sem aceite do Administrador não há QR. Compose em `pacotes/crm/compose/wa-gateway`. |
 | WhatsApp oficial | Adaptador da Cloud API: assinatura, desafio, envio, modelos e janela de 24 h. |
 | E-mail | Adaptadores Gmail, Microsoft Graph e caixa local. `email.triar` transforma o e-mail em tarefa e pede a uma pessoa quando há dúvida. |
@@ -103,7 +104,7 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Assumir, repassar a alguém, transferir de setor | `conversa.assumir`, `conversa.repassar`, `conversa.transferir` |
 | Aguardando, resolver, etiquetas, lembrete | `conversa.marcar_aguardando`, `conversa.resolver`, `conversa.etiquetar`, `conversa.agendar_lembrete` |
 | Confirmar o cliente sugerido pelo CNPJ | `cliente_sugerido` de `conversa.obter` → `conversa.ligar_cliente` |
-| Confirmar quem escreveu um e-mail marcado | `conversa.ligar_cliente` com o cliente e `mensagens_confirmadas` (os ids conferidos por outro canal). Só pessoa. O anexo passa ao cliente e a mensagem ganha `remetente_confirmado` (quem e quando) |
+| Confirmar quem escreveu um e-mail marcado | `conversa.confirmar_remetente` (`conversa_id`, `mensagem_ids` conferidos por outro canal). Só pessoa, com acesso ao setor da conversa. Cada mensagem ganha `remetente_confirmado` (quem e quando); os anexos dela passam ao cliente se a conversa já está ligada a ele. As próximas mensagens chegam marcadas de novo |
 | Identificar o contato, bloquear, autorizar avisos | `identidade.resolver`, `conversa.ligar_cliente`, `identidade.bloquear`, `identidade.registrar_consentimento` |
 | Virar tarefa, mover mensagem, transcrever | `conversa.virar_tarefa`, `mensagem.mover`, `mensagem.transcrever` |
 | Começar conversa com modelo; antes, ver a janela do oficial | `mensagem.enviar_modelo`, `modelo_mensagem.listar`, `whatsapp_cloud.janela` |
@@ -129,7 +130,7 @@ Conferido com o branch `wf-crm-numero-unico` em `1ddd917`; os nomes e níveis da
 | Limite de 3 mensagens seguidas | Não conta o aviso de fora do horário | Conta | Nada: a API devolve o problema em `problemas` |
 | Clientes-piloto | O automático vale só para eles | Igual: `envio_cliente.pilotos` e `envio_cliente.definir_pilotos` (`cliente_ids`). Sem lista, ligar o automático é recusado (`SEM_CLIENTES_PILOTO`). A triagem vale para todos | A tela troca `cfg.pilotos` pelas duas ferramentas |
 | Operação de triagem | `atendimento.triar_numero_compartilhado` (A.7) | `atendimento.conversa.triar_e_repassar` (B3), nome decidido pela coordenação | A tela troca no catálogo |
-| E-mail sem remetente confirmado | Não mostra | `remetente_a_confirmar` na conversa (`conversa.obter` e `conversa.listar` na visão `tela`), enquanto a última recebida estiver sem prova; `remetente_nao_confirmado` e `remetente_confirmado` em cada mensagem; o cliente provável em `cliente_sugerido` | A tela precisa mostrar o aviso e a confirmação |
+| E-mail sem remetente confirmado | Não mostra | `remetente_a_confirmar` na conversa (`conversa.obter` e `conversa.listar` na visão `tela`), enquanto a última recebida estiver sem prova; `remetente_nao_confirmado`, `remetente_motivo` (`sem_prova`: o provedor não confirmou; `nao_e_contato`: outra pessoa entrou na conversa do cliente) e `remetente_confirmado` em cada mensagem; o cliente provável em `cliente_sugerido` | A tela precisa mostrar o aviso e a confirmação |
 | Saída editada no aparelho | Não mostra | `editada_no_aparelho` na mensagem; o texto original fica | A tela pode mostrar |
 
 O texto da cláusula é igual nos dois lados, letra por letra; há teste do hash.
@@ -151,7 +152,7 @@ Os mesmos ids nos dois lados. Todas nascem em `cartao`.
 | `resposta_andamento` | Andamento de um serviço | "Como está a minha alteração?" |
 | `resposta_factual` | Pergunta frequente | Texto fixo do escritório, igual para todo cliente |
 
-**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente. O modelo nem é chamado, e uma pessoa responde. A pergunta `prazo_guias` saiu da base padrão, e uma igual na base do escritório é ignorada. As quatro primeiras `resposta_*` ainda não têm procedimento que as use: valem para modelo de mensagem com a categoria.
+**Fronteira, em código** (`pedeDadoDoCliente`, na B3): mensagem que pede data, valor ou situação de um cliente nunca recebe a pergunta frequente. O modelo nem é chamado, e uma pessoa responde. **O automático só liga com a base do próprio escritório** (memória do setor `gestao_atendimento`, chave `faq`): sem ela, `envio_cliente.configurar` responde `SEM_BASE_PROPRIA`, e se ela sumir depois a resposta volta a pedir cartão. Os exemplos da Heild só saem com cartão. A pergunta `prazo_guias` saiu da base padrão, e uma igual na base do escritório é ignorada. As quatro primeiras `resposta_*` ainda não têm procedimento que as use: valem para modelo de mensagem com a categoria.
 
 A regra é larga de propósito: "o boleto dos honorários venceu, gera outro?" também vai a uma pessoa. No gabarito, sete casos passaram a esperar uma pessoa. A medição com modelo de verdade (55 de 60) é de antes disso e precisa ser refeita.
 
@@ -170,7 +171,7 @@ Testes em `pacotes/crm/testes/revisao.test.ts`, salvo onde a linha diz outro lug
 | 7. Cartão troca o alvo | Só `texto` e `variaveis` mudam. Na aprovação, categoria desligada recusa. |
 | 8. Clientes-piloto | Lista na B3 (`pacotes/integrantes/testes/envio.test.ts`). |
 | 9. Remetente de e-mail forjado | Lê o `Authentication-Results` do próprio provedor. Sem `dmarc=pass` do domínio do remetente: sem cliente, sem documento do cliente, tarefa com aviso, não serve de prova de autorização, e só uma pessoa liga ao cliente (`email.test.ts`). |
-| 9. E-mail forjado em fio já ligado ao cliente | A conversa continua ligada, com `remetente_a_confirmar`. Enquanto a última recebida estiver sem prova, nenhum integrante escreve ao cliente: nem automático, nem com cartão, nem por procedimento; quem atende é avisado. O anexo fica sem cliente até uma pessoa confirmar aquela mensagem; ligar a conversa não basta (`email.test.ts`). |
+| 9. E-mail forjado em fio já ligado ao cliente | A conversa continua ligada, sem mudar de setor, responsável, tarefa ou situação, com `remetente_a_confirmar`. Enquanto a última recebida estiver sem prova, nenhum integrante escreve ao cliente: nem automático, nem com cartão, nem por procedimento; quem atende é avisado. O anexo fica sem cliente até uma pessoa confirmar aquela mensagem; ligar a conversa não basta, e o banco recusa o documento no cliente por qualquer caminho (`email.test.ts`). |
 | 10. Oficial com número diferente | Recusa ligar e diz de qual número é (`entrada.test.ts`). |
 | 10. Fora do horário a cada 12 h | Uma por período fechado e por contato, até a próxima abertura (`entrada.test.ts`). |
 | 10. `conversa.criar` em canal de outro setor | Recusado, salvo o número principal. |
@@ -188,7 +189,38 @@ Testes em `pacotes/crm/testes/revisao.test.ts`, salvo onde a linha diz outro lug
 | P7. Worker antigo | `registrarFilasDoCrm` exposta. |
 | Testes instáveis | Um banco por rodada, com o pid, em CRM, B3 e B2. O da API continua único. |
 
+## Segunda revisão independente: achado → o que foi feito
+
+Testes em `pacotes/crm/testes/segunda-revisao.test.ts`, salvo onde a linha diz outro lugar. Retirei cada correção, uma de cada vez, e conferi que o teste dela cai.
+
+| Achado | O que foi feito |
+| --- | --- |
+| A1. Remetente do Gmail forjável | O `From` é lido pela gramática da RFC 5322: aspas e comentários não valem como endereço. Dois endereços, dois `From` ou dois resultados de DMARC são "sem prova". Texto entre aspas no resultado do provedor não conta. |
+| A2. Mensagem agendada fura o descadastro | Toda agendada é iniciativa do escritório. Na hora de sair, tudo é decidido de novo: natureza, descadastro, categoria, piloto, restrição, teto, janela e horário. |
+| A3. Mensagem adiada trava a conversa | Só segura a vez quem já podia sair, quem está saindo e quem falhou há pouco e volta em até 5 minutos e meio (para a ordem não se perder). |
+| A4. Reenvio a cada 5 s na restrição | WAHA 463 e Meta 368 e 131031 esperam o prazo da restrição, também para contato antigo. Conta como tentativa; no limite (5), falha com aviso. |
+| A5. Cartão forjado pela sincronização | Fechado pela BE-SYNC. O teste cruzado entra aqui quando o `be-sync` estiver no `backend`. |
+| M1. 5xx no envio repetia a mensagem | No passo final, 5xx é dúvida: não repete, confere e, sem resposta em 15 minutos, avisa. Falha antes dele (subir o arquivo, criar o rascunho, renovar o acesso) tenta de novo. |
+| M2. Número sem prova parava a entrada de todos | A função do banco devolve só a primeira mensagem de cada conversa. Mensagem de número sem prova sai da fila até ele provar, e a equipe é avisada depois de 5 minutos, uma vez. |
+| M3. Outra pessoa no fio do cliente | A mensagem é marcada (`nao_e_contato`), o anexo fica sem cliente, não serve de prova de autorização e nenhum integrante responde até alguém confirmar. |
+| M4. Triagem atropela quem assumiu | Cada mensagem ou repasse relê a conversa com trava. Se alguém assumiu ou encaminhou, a triagem se cala e nada muda (`triagem.test.ts`, com a pessoa assumindo durante a chamada do modelo). |
+| M5. E-mail forjado muda a conversa | Vira tarefa para conferir, sem tocar na conversa que já existia (`email.test.ts`). |
+| M6. Anexo mudava depois da aprovação | O hash do arquivo fica na mensagem e é conferido no cadastro e nos bytes ao enviar (`ANEXO_MUDOU`). O banco congela anexos, quem fala, aprovação, categoria, modo e modelo; canal, id externo, transcrição e remetente só mudam pelo CRM. |
+| B1. Dúvida voltava à fila sem limite | Conta como tentativa, com espera crescente, e falha com aviso no limite. |
+| B2. Envio confirmado pelo eco fora do teto | Teto e ritmo contam na primeira notícia de que saiu, venha de onde vier. |
+| B3. Uma dúvida com defeito parava as outras | Cada uma falha sozinha. |
+| B4. Descadastro ficava no cadastro | Vale para o número, ou endereço, no escritório inteiro, com ou sem o nono dígito. Autorizar de novo limpa todos. |
+| "SAIR" por e-mail | A primeira linha igual a um pedido de saída descadastra o endereço dos avisos por e-mail. Só de remetente com prova. O e-mail continua na caixa. |
+| Gmail fora do formato | Entra bruto e falha com aviso; a caixa segue. |
+| Número oficial antes da prova | Nada entra por ele até a Meta confirmar de quem é. |
+| Limite do webhook | 4 MB. A Meta manda até 3 MB por aviso e repete por até 7 dias o que não for aceito ([documentação](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview), lida em 23/12/2026) (`servidor/test/crm.test.ts`). |
+
+**Muda para quem usa:** se o cliente manda "SAIR" com uma resposta ainda na fila, ela também não sai, e quem escreveu é avisado.
+
 ## Decisões da coordenação já aplicadas
+
+- **Confirmação do remetente** em ferramenta própria, `conversa.confirmar_remetente`: só pessoa, por mensagem, na trilha.
+- **Aviso automático entre 8h e 20h:** vale desde já, como proposta ao dono.
 
 - **Clientes-piloto** na B3, em `modosDeEnvio`.
 - **Nome da triagem:** fica o da B3.
@@ -205,7 +237,8 @@ Segui com estas decisões para não parar:
 5. **WhatsApp:** um arquivo por mensagem, o primeiro com o texto. No e-mail vão todos juntos.
 6. **E-mail de desconhecido** cria uma pessoa do tipo `terceiro`, sem lead. A tarefa sai com origem `conversa`, porque `email` não existe na lista de origens.
 7. **Dado pedido no fluxo:** depois de duas tentativas erradas, o fluxo segue sem ele.
-8. **Nomes que o plano não tem:** `modelo_mensagem.*`, `conversa.contar`, `canal.pausar`, `atendimento.configurar_horario`, `identidade.registrar_consentimento`.
+8. **"Acabou de escrever"** é quem escreveu na última hora (`conversando_min`): esse recebe resposta automática fora das 8h às 20h.
+9. **Nomes que o plano não tem:** `modelo_mensagem.*`, `conversa.contar`, `canal.pausar`, `atendimento.configurar_horario`, `identidade.registrar_consentimento`.
 
 ## O que falta
 
@@ -237,11 +270,12 @@ Segui com estas decisões para não parar:
   - `src/envio.ts`: quatro categorias novas e a lista de clientes-piloto, cada uma em commit próprio. `src/metas.ts` e `src/extensao.ts`: as duas ferramentas dos pilotos e a retomada da triagem.
   - `src/saida-cliente.ts` (novo): a porta por onde os procedimentos falam com o cliente. `src/escolha.ts`, `src/setores/triagem.ts` e `src/setores/triagem-conversa.ts` passam por ela.
   - `src/horario.ts`, `src/identificacao.ts` e `src/setores/triagem-conversa.ts`: texto próprio de fora do horário e assinatura com o nome do número.
-  - `src/setores/atendimento.ts`, `src/validadores.ts` e `src/avaliacao/`: a trava da pergunta frequente e o gabarito dela.
+  - `src/setores/atendimento.ts`, `src/envio.ts`, `src/validadores.ts` e `src/avaliacao/`: a trava da pergunta frequente, a exigência da base do escritório e o gabarito.
+  - `src/setores/triagem-conversa.ts`: a triagem se cala quando alguém assume.
   - `testes/envio.test.ts`, `testes/triagem.test.ts`, `testes/preparar.ts` e `vitest.config.ts`.
-- `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos; `scripts/banco-teste.ts` (novo), `testes/preparar.ts` e `vitest.config.ts`, o banco por rodada.
+- `pacotes/processos` (B2): `src/motor/envio.ts` (novo) e `src/motor/motor.ts`, o modo da categoria com os pilotos e a base de perguntas do escritório; `scripts/banco-teste.ts` (novo), `testes/preparar.ts` e `vitest.config.ts`, o banco por rodada.
 - `servidor/contratos/*`: gerados pelo script.
-- Migração `20261222130000_e6_crm.sql`: tabelas novas e colunas em `identidade`, `conversa` e `mensagem`.
+- Migração `20261222130000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e um gatilho em `documento` (anexo de remetente sem prova não entra no cliente).
 
 ## Roteiro do ensaio real
 
@@ -262,7 +296,7 @@ Só depois da exceção do HTTP interno no contrato dos conectores (ver "O que f
    - texto, foto, PDF e áudio, nos dois sentidos;
    - mensagem apagada e editada pelo contato;
    - mensagem digitada no próprio celular do número;
-   - "SAIR": nenhum aviso novo sai, e responder continua possível;
+   - "SAIR": nenhum aviso novo sai; quando o contato escreve de novo, dá para responder;
    - transferência de setor, com o contato vendo o mesmo número;
    - triagem sem integrante, pelo menu.
 5. Derrubar de propósito: reiniciar o gateway (deve voltar sozinho, sem QR) e tirar o aparelho pelo celular (deve pedir QR e avisar depois de 15 minutos).

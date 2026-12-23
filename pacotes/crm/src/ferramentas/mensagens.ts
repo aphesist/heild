@@ -3,7 +3,7 @@ import { normalizarCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, modoDeEnvioPara } from '@heild/integrantes'
 import { ehEmail, type Canal } from '../canal.ts'
-import { alvoDa, canalDoSetor, contatoDaIdentidade, criarConversa, documentoLimpo, exigirRemetente, lerConversa, liberarMudanca, quemFala, responsavelDaCarteira, type Contato, type Conversa } from '../conversa.ts'
+import { alvoDa, canalDoSetor, contatoDaIdentidade, criarConversa, descadastro, documentoLimpo, exigirRemetente, lerConversa, liberarMudanca, quemFala, responsavelDaCarteira, type Contato, type Conversa } from '../conversa.ts'
 import { ErroConector } from '../externo.ts'
 import { ferramentaCrm, Id, setoresVisiveis, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
 import { conversaDoAviso } from '../saida-integrantes.ts'
@@ -74,15 +74,17 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         const natureza = await conferirEnvio(d, tx, c, canal, { tem_modelo: Boolean(s.modelo.nome_externo) })
         if (e.em_lote) {
           // Muitos destinatários só com consentimento registrado (WHATSAPP.md, 3).
-          const [i] = await tx`select opt_in_em, opt_out_em from identidade where id = ${c.identidade_id}`
+          const [i] = await tx`select opt_in_em, ${descadastro(tx, tx`${c.identidade_id}`)} as opt_out_em from identidade where id = ${c.identidade_id}`
           if (!i?.opt_in_em || i.opt_out_em) throw new ErroRegra('SEM_OPT_IN', 'O contato não autorizou receber avisos em lote.', 'identidade_id')
         }
         const anexos = await conferirAnexos(tx, c, e.documento_ids)
         const quando = e.quando ? new Date(e.quando) : null
         if (quando && quando.getTime() > d.agora().getTime() + 90 * 86_400_000) throw new ErroRegra('DATA_INVALIDA', 'Agende para no máximo 90 dias.', 'quando')
+        const agendada = quando !== null && quando > d.agora()
         const { quem, autor } = quemFala(ctx, c.setor_id)
         const mensagem_id = await mandar(tx, c, canal, quem, autor, texto, {
-          tipo: 'modelo', modelo_id: s.modelo.id, categoria: s.modelo.categoria, natureza: e.em_lote ? 'iniciada' : natureza, ...(e.em_lote ? { em_lote: true } : {}), ...(quando && quando > d.agora() ? { sair_em: quando.toISOString() } : {}), ...(aprovada_por ? { aprovada_por } : {}),
+          // O que sai depois é sempre iniciativa do escritório: descadastro, restrição e ritmo valem na hora de sair.
+          tipo: 'modelo', modelo_id: s.modelo.id, categoria: s.modelo.categoria, natureza: e.em_lote || agendada ? 'iniciada' : natureza, ...(e.em_lote ? { em_lote: true } : {}), ...(agendada ? { sair_em: quando.toISOString() } : {}), ...(aprovada_por ? { aprovada_por } : {}),
           ...(s.modelo.nome_externo && canal.conector === 'whatsapp_cloud' ? { modelo: { nome: s.modelo.nome_externo, idioma: s.modelo.idioma, variaveis: s.modelo.variaveis.map((v) => e.variaveis[v]!) } } : {}),
         }, anexos)
         await evento({ nome: 'mensagem.enviar', texto: `${nomeDoAtor(ctx.ator)} enviou o modelo ${s.modelo.nome}`, cliente_id: c.cliente_id, setor: c.setor_id, resultado_ref: c.id, argumentos_resumo: { conversa_id: c.id, mensagem_id, modelo_id: s.modelo.id, categoria: s.modelo.categoria, natureza, quando: e.quando ?? null, aprovada_por: aprovada_por?.usuario_id ?? null } })
@@ -186,6 +188,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       executar: async ({ tx, e, s, r, evento }) => {
         if (r === null) return { mensagem_id: e.mensagem_id, transcricao: s.transcricao }
         const texto = cortar(r.trim(), 20_000)
+        await liberarMudanca(tx, e.mensagem_id)
         await tx`update mensagem set transcricao = ${texto} where id = ${e.mensagem_id}`
         await evento({ nome: 'mensagem.transcrever', texto: 'Áudio transcrito', resultado_ref: String(s.conversa_id), argumentos_resumo: { mensagem_id: e.mensagem_id, letras: texto.length } })
         return { mensagem_id: e.mensagem_id, transcricao: texto }
@@ -239,7 +242,7 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
           order by p.nome, p.id limit 10`
         const ids = l.map((x) => String(x.pessoa_id))
         const clientes = await tx`select cc.pessoa_id, cl.id, cl.nome, ${visivelCliente} as visivel from contato_cliente cc join cliente cl on cl.escritorio_id = cc.escritorio_id and cl.id = cc.cliente_id where cc.pessoa_id = any(${ids}) and cc.arquivado_em is null order by cl.nome limit 100`
-        const identidades = await tx`select id, pessoa_id, tipo, valor, opt_in_em, opt_out_em, bloqueada_em from identidade where pessoa_id = any(${ids}) and tipo in ('telefone', 'whatsapp_id', 'email') and ativa and arquivado_em is null order by principal desc limit 100`
+        const identidades = await tx`select id, pessoa_id, tipo, valor, opt_in_em, ${descadastro(tx, tx`identidade.id`)} as opt_out_em, bloqueada_em from identidade where pessoa_id = any(${ids}) and tipo in ('telefone', 'whatsapp_id', 'email') and ativa and arquivado_em is null order by principal desc limit 100`
         const conversas = await tx`select c.id, c.pessoa_id, c.setor_id, c.status from conversa c where c.pessoa_id = any(${ids}) and c.status <> 'resolvida' and c.arquivado_em is null and (c.setor_id = any(${v.livres}) or (c.setor_id = any(${v.restritos}) and (c.cliente_id is null or c.cliente_id = any(${v.carteira})))) order by c.ultima_mensagem_em desc limit 50`
         const da = (x: Iterable<Record<string, unknown>>, id: unknown) => [...x].filter((y) => y.pessoa_id === id).map(({ pessoa_id: _p, visivel: _v, ...r }) => r)
         const some = (id: unknown) => { const c = clientes.filter((x) => x.pessoa_id === id); return c.length > 0 && !c.some((x) => x.visivel) }
@@ -274,7 +277,11 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       },
       executar: async ({ tx, e, s: c, evento }) => {
         if (!c.identidade_id) throw new ErroRegra('SEM_CONTATO', 'A conversa não tem contato.', 'conversa_id')
-        if (e.autorizou) await tx`update identidade set opt_in_em = ${d.agora()}, opt_in_origem = ${e.origem}, opt_out_em = null, opt_out_texto = null where id = ${c.identidade_id}`
+        if (e.autorizou) {
+          await tx`update identidade set opt_in_em = ${d.agora()}, opt_in_origem = ${e.origem} where id = ${c.identidade_id}`
+          // O descadastro é do número: autorizar de novo o tira de todo cadastro que o tenha.
+          await tx`update identidade set opt_out_em = null, opt_out_texto = null where opt_out_em is not null and identidade_chave(tipo, valor) = (select identidade_chave(i.tipo, i.valor) from identidade i where i.id = ${c.identidade_id})`
+        }
         else await tx`update identidade set opt_out_em = ${d.agora()}, opt_out_texto = ${cortar(e.origem, 60)} where id = ${c.identidade_id}`
         await evento({ nome: e.autorizou ? 'opt_in.registrar' : 'opt_in.revogar', texto: e.autorizou ? 'Consentimento para avisos registrado' : 'Consentimento para avisos revogado', resultado_ref: c.identidade_id, argumentos_resumo: { conversa_id: c.id, origem: e.origem } })
         return { identidade_id: c.identidade_id, autorizou: e.autorizou }

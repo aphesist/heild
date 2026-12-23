@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
-import { corpoJson, ErroConector, esperaDe, lerJson, type Autenticacao, type ContextoCanal, type RespostaHttps } from '../externo.ts'
+import { antesDeEnviar, corpoJson, ErroConector, ErroEmDuvida, esperaDe, lerJson, type Autenticacao, type ContextoCanal, type RespostaHttps } from '../externo.ts'
 import type { AdaptadorCanal, EventoCanal, ItemEntrada, MidiaExterna } from './contrato.ts'
 
 /** `whatsapp_cloud`: a API oficial da Meta (Cloud API v27.0), pronta para o número de teste. */
@@ -72,9 +72,11 @@ function foraDoFormato(ref_canal: string, tipo: string, bruto: unknown): ItemEnt
 
 export function adaptadorMeta(): AdaptadorCanal {
   const id = (x: ContextoCanal) => encodeURIComponent(String(x.configuracao.phone_number_id))
-  const post = async <S extends z.ZodType>(x: ContextoCanal, url: string, corpo: string | Uint8Array, tipo: string, esquema: S) => {
+  const post = async <S extends z.ZodType>(x: ContextoCanal, url: string, corpo: string | Uint8Array, tipo: string, esquema: S, final = false) => {
     const r = await x.http({ metodo: 'POST', url, cabecalhos: { 'content-type': tipo }, corpo, autenticacao: AUT })
     const e = erroDaMeta(r)
+    // Fora do ar no passo final (500, 131000, 131016): a mensagem pode ter saído. Limite e recusa têm código próprio.
+    if (e && final && e.codigo === 'INDISPONIVEL') throw new ErroEmDuvida('A Meta falhou ao responder o envio: não dá para saber se a mensagem saiu.')
     if (e) throw e
     return lerJson(r, esquema)
   }
@@ -106,7 +108,7 @@ export function adaptadorMeta(): AdaptadorCanal {
           a.bytes,
           Buffer.from(`\r\n--${divisa}--\r\n`),
         ])
-        const m = await post(x, `${GRAPH}/${id(x)}/media`, corpo, `multipart/form-data; boundary=${divisa}`, z.looseObject({ id: z.string().min(1) }))
+        const m = await antesDeEnviar(() => post(x, `${GRAPH}/${id(x)}/media`, corpo, `multipart/form-data; boundary=${divisa}`, z.looseObject({ id: z.string().min(1) })))
         const tipo = /^image\/(jpeg|png)$/.test(a.mime) ? 'image' : 'document'
         conteudo = { type: tipo, [tipo]: { id: m.id, ...(s.texto ? { caption: s.texto } : {}), ...(tipo === 'document' ? { filename: a.nome } : {}) } }
       } else conteudo = { type: 'text', text: { preview_url: false, body: s.texto } }
@@ -116,6 +118,7 @@ export function adaptadorMeta(): AdaptadorCanal {
         JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: s.chat_id, ...(s.responde_a ? { context: { message_id: s.responde_a } } : {}), ...conteudo, biz_opaque_callback_data: s.mensagem_id }),
         'application/json',
         z.looseObject({ messages: z.array(z.looseObject({ id: z.string().min(1) })).min(1) }),
+        true,
       )
       return { id_externo: r.messages[0]!.id }
     },

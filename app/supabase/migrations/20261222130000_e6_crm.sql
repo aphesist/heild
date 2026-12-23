@@ -36,7 +36,7 @@ alter table public.identidade
   add column bloqueada_em timestamptz,
   add column bloqueada_motivo text,
   add column bloqueada_por text;
-create index identidade_por_chave on public.identidade (escritorio_id, public.identidade_chave(tipo, valor)) where ativa and arquivado_em is null;
+create index identidade_por_chave on public.identidade (escritorio_id, public.identidade_chave(tipo, valor));
 
 -- Quem fala por qual cliente (04, 5.4): a pessoa pode responder por várias empresas.
 create table public.contato_cliente (
@@ -310,7 +310,9 @@ create index mensagem_versao_da_mensagem on public.mensagem_versao (escritorio_i
 
 create or replace function public.mensagem_nao_se_reescreve() returns trigger
 language plpgsql as $$
-declare do_crm boolean := current_setting('heild.mensagem_do_crm', true) is not distinct from new.id;
+declare
+  do_crm boolean := current_setting('heild.mensagem_do_crm', true) is not distinct from new.id;
+  chave text;
 begin
   if current_setting('heild.restaurando', true) is not distinct from 'sim' then return new; end if;
   if row(new.id, new.escritorio_id, new.direcao, new.autor_tipo, new.autor_id, new.criado_em) is distinct from row(old.id, old.escritorio_id, old.direcao, old.autor_tipo, old.autor_id, old.criado_em) then
@@ -323,9 +325,37 @@ begin
   if new.conversa_id is distinct from old.conversa_id and not do_crm then
     raise exception 'mensagem só muda de conversa pela ferramenta mensagem.mover' using errcode = 'restrict_violation';
   end if;
+  -- O que saiu, quem falou e quem aprovou: nem o CRM muda depois.
+  foreach chave in array array['anexos', 'quem_fala', 'aprovada_por', 'categoria', 'modo', 'modelo', 'natureza', 'em_lote', 'assunto', 'responde_a'] loop
+    if new.extras->chave is distinct from old.extras->chave then
+      raise exception 'a mensagem do CRM não muda de % depois de gravada', chave using errcode = 'restrict_violation';
+    end if;
+  end loop;
+  -- Por onde saiu, o que o áudio diz e quem provou o remetente: só pelo CRM.
+  if not do_crm and (row(new.canal_id, new.id_externo, new.transcricao) is distinct from row(old.canal_id, old.id_externo, old.transcricao)
+    or row(new.extras->'remetente_nao_confirmado', new.extras->'remetente_motivo', new.extras->'remetente_confirmado') is distinct from row(old.extras->'remetente_nao_confirmado', old.extras->'remetente_motivo', old.extras->'remetente_confirmado')) then
+    raise exception 'canal, transcrição e remetente de uma mensagem só mudam pelas ferramentas do CRM' using errcode = 'restrict_violation';
+  end if;
   return new;
 end $$;
 create trigger nao_se_reescreve before update on public.mensagem for each row execute function public.mensagem_nao_se_reescreve();
+
+-- O anexo de um e-mail sem prova de quem mandou não vira documento do cliente, por caminho nenhum, até uma
+-- pessoa confirmar o remetente (conversa.confirmar_remetente).
+create or replace function public.documento_de_remetente_provado() returns trigger
+language plpgsql as $$
+begin
+  if current_setting('heild.restaurando', true) is not distinct from 'sim' or new.cliente_id is null then return new; end if;
+  if tg_op = 'UPDATE' and new.mensagem_id is not distinct from old.mensagem_id and new.cliente_id is not distinct from old.cliente_id then return new; end if;
+  if exists (
+    select 1 from public.mensagem m where m.escritorio_id = new.escritorio_id and m.id in (new.mensagem_id, case when tg_op = 'UPDATE' then old.mensagem_id end)
+      and m.extras ? 'remetente_nao_confirmado' and not m.extras ? 'remetente_confirmado'
+  ) then
+    raise exception 'o remetente do e-mail não foi confirmado: o anexo não entra no cliente' using errcode = 'restrict_violation';
+  end if;
+  return new;
+end $$;
+create trigger remetente_provado before insert or update of cliente_id, mensagem_id on public.documento for each row when (new.mensagem_id is not null or new.cliente_id is not null) execute function public.documento_de_remetente_provado();
 
 -- 5. Entrada e saída ----------------------------------------------------------------------
 
@@ -438,15 +468,23 @@ $$;
 create or replace function heild_interno.crm_canal_por_ref(p_conector text, p_ref text)
 returns table (escritorio_id text, canal_id text)
 language sql stable security definer set search_path = public as $$
-  select c.escritorio_id, c.id from public.canal c where c.conector = p_conector and c.ref_externa = p_ref and c.arquivado_em is null and c.situacao not in ('nao_conectado', 'desligado') limit 1
+  select c.escritorio_id, c.id from public.canal c where c.conector = p_conector and c.ref_externa = p_ref and c.arquivado_em is null and c.situacao not in ('nao_conectado', 'desligado')
+    -- No número oficial, a referência é digitada: antes de o fornecedor provar de quem é, nada entra por ela.
+    and (c.conector <> 'whatsapp_cloud' or c.conectado_em is not null) limit 1
 $$;
 
 create or replace function heild_interno.crm_entradas_pendentes(p_limite integer)
 returns table (escritorio_id text, canal_id text, chave_ordem text)
 language sql stable security definer set search_path = public as $$
-  select w.escritorio_id, w.canal_id, w.chave_ordem from (
-    select * from public.webhook_recebido where situacao = 'pendente' and processar_em <= now() order by processar_em limit p_limite * 4
-  ) w group by 1, 2, 3 order by min(w.processar_em) limit p_limite
+  -- Só a primeira de cada chave: a que espera não esconde as outras. A mensagem que já foi tentada num
+  -- número ainda sem prova sai da fila até a prova chegar, para não tomar a vez de quem pode entrar.
+  select w.escritorio_id, w.canal_id, w.chave_ordem from public.webhook_recebido w
+  join public.canal c on c.escritorio_id = w.escritorio_id and c.id = w.canal_id
+  where w.situacao = 'pendente' and w.processar_em <= now()
+    and not (c.conector = 'whatsapp_web' and w.tipo = 'message' and w.tentativas > 0 and c.situacao not in ('nao_conectado', 'desligado') and (c.conectado_em is null or c.situacao in ('conectando', 'aguardando_qr')))
+    and not exists (
+      select 1 from public.webhook_recebido a where a.escritorio_id = w.escritorio_id and a.canal_id = w.canal_id and a.chave_ordem = w.chave_ordem and a.situacao = 'pendente' and (a.ocorrido_em, a.id) < (w.ocorrido_em, w.id))
+  order by w.processar_em limit p_limite
 $$;
 
 create or replace function heild_interno.crm_canais_com_saida(p_limite integer)

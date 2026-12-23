@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -15,8 +16,8 @@ import { estadoWaha, mensagemWaha, pedidoWaha, SEGREDOS, Simulador } from './sim
 
 export { documento, esperar, fornecedorSimulado, pessoa, semear, sqlAdmin, type Semente }
 
-/** Ritmo de teste: sem digitação nem intervalo, salvo onde o teste mede o ritmo. */
-export const RITMO_ZERO: Partial<ConfigCrm> = { digitando: { ms_por_letra: 0, minimo_ms: 0, maximo_ms: 0 }, intervalo_iniciadas_s: [0, 0], juntar_mensagens_s: 1 }
+/** Ritmo de teste: sem digitação, intervalo nem hora de aviso, salvo onde o teste mede o ritmo. */
+export const RITMO_ZERO: Partial<ConfigCrm> = { digitando: { ms_por_letra: 0, minimo_ms: 0, maximo_ms: 0 }, intervalo_iniciadas_s: [0, 0], juntar_mensagens_s: 1, avisos: { inicio: '00:00', fim: '24:00', dias: [0, 1, 2, 3, 4, 5, 6] } }
 
 export async function montar(o: { workers?: boolean; config?: Partial<ConfigCrm>; responder?: (f: ReturnType<typeof fornecedorSimulado>) => void; transcrever?: (a: { bytes: Uint8Array; mime: string }) => Promise<string> } = {}) {
   const raiz = await mkdtemp(path.join(tmpdir(), 'heild-crm-'))
@@ -89,6 +90,14 @@ export async function entregar(m: Montagem, ...eventos: unknown[]) {
 }
 export const escreve = (m: Montagem, sessao: string, o: Parameters<typeof mensagemWaha>[1]) => entregar(m, mensagemWaha(sessao, o))
 export const drenar = (m: Montagem, esc: string, canal: string) => drenarCanal(m.d, esc, canal)
+
+/** Documento do cliente com o arquivo no armazenamento e o hash dele, como o upload grava. */
+export async function arquivo(m: Montagem, sql: Sql, s: Semente, bytes: Buffer = Buffer.from(`pdf ${randomUUID()}`)) {
+  const id = await documento(sql, s, 'guia', {})
+  const g = (await m.d.armazem.guardar({ escritorio_id: s.esc, documento_id: id, bytes })) as string | { caminho: string }
+  await sql`update documento set caminho = ${typeof g === 'string' ? g : g.caminho}, hash_sha256 = ${createHash('sha256').update(bytes).digest('hex')} where escritorio_id = ${s.esc} and id = ${id}`
+  return id
+}
 
 let contato = 10_000_000 + Math.floor(Math.random() * 80_000_000)
 export const novoContato = () => `554199${String(contato++).slice(-7)}`.padEnd(13, '0') + '@c.us'

@@ -32,7 +32,7 @@ describe('vazamento entre setores', () => {
     const t: [string, unknown][] = [
       ['conversa.obter', { conversa_id: x.id }], ['mensagem.listar', { conversa_id: x.id }], ['conversa.assumir', { conversa_id: x.id }], ['conversa.responder', { conversa_id: x.id, texto: 'oi' }],
       ['conversa.transferir', { conversa_ids: [x.id], setor: 'dp' }], ['conversa.repassar', { conversa_ids: [x.id], usuario_id: 'u-dp' }], ['conversa.nota_interna', { conversa_id: x.id, texto: 'oi' }], ['conversa.resolver', { conversa_id: x.id }],
-      ['conversa.etiquetar', { conversa_id: x.id, por: ['vip'] }], ['conversa.virar_tarefa', { conversa_id: x.id, titulo: 'Tarefa nova' }], ['conversa.ligar_cliente', { conversa_id: x.id, cliente_id: 'c-1' }], ['mensagem.transcrever', { mensagem_id: msg.id }], ['identidade.bloquear', { conversa_id: x.id, motivo: 'teste' }],
+      ['conversa.etiquetar', { conversa_id: x.id, por: ['vip'] }], ['conversa.virar_tarefa', { conversa_id: x.id, titulo: 'Tarefa nova' }], ['conversa.ligar_cliente', { conversa_id: x.id, cliente_id: 'c-1' }], ['conversa.confirmar_remetente', { conversa_id: x.id, mensagem_ids: [msg.id] }], ['mensagem.transcrever', { mensagem_id: msg.id }], ['identidade.bloquear', { conversa_id: x.id, motivo: 'teste' }],
     ]
     for (const [nome, e] of t) {
       const r = await chamar(m, c.esc, 'u-dp', nome, e)

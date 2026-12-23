@@ -223,6 +223,13 @@ export async function conferirSaude(d: DepsCrm, escritorio_id: string, canal_id:
       await tx`update canal set alerta_queda_em = now() where id = ${canal_id}`
       await avisar(tx, escritorio_id, await gestores(tx, atual.setores_atendidos), { categoria: 'canal', prioridade: 'urgente', titulo: `${atual.nome} está fora do ar há mais de ${d.config.alerta_queda_min} min`, corpo: s.motivo ?? 'O número não envia nem recebe até a sessão voltar.', setor_id: atual.setor_entrada_id, acao: { tela: 'crm.numeros', canal_id } })
     }
+    const [parada] = await tx`
+      select 1 from canal c where c.id = ${canal_id} and c.conector = 'whatsapp_web' and c.situacao <> 'desligado' and c.alerta_queda_em is null and (c.conectado_em is null or c.situacao in ('conectando', 'aguardando_qr'))
+        and exists (select 1 from webhook_recebido w where w.canal_id = c.id and w.situacao = 'pendente' and w.tipo = 'message' and w.tentativas > 0 and w.recebido_em < now() - make_interval(mins => ${d.config.alerta_sem_prova_min}))`
+    if (parada) {
+      await tx`update canal set alerta_queda_em = now() where id = ${canal_id}`
+      await avisar(tx, escritorio_id, await gestores(tx, atual.setores_atendidos), { categoria: 'canal', prioridade: 'urgente', titulo: `${atual.nome}: mensagens esperando`, corpo: 'Chegaram mensagens, mas o WhatsApp ainda não confirmou de que número é a sessão. Elas entram assim que ele confirmar. Confira no celular se o aparelho está conectado.', setor_id: atual.setor_entrada_id, acao: { tela: 'crm.numeros', canal_id } })
+    }
     await tx`update canal set proxima_leitura_em = case when sessao_a_encerrar then null else now() + interval '60 seconds' end where id = ${canal_id}`
   })
 }

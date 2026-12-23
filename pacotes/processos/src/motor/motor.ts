@@ -1,4 +1,4 @@
-import { modoDaCategoria } from './envio.ts'
+import { modoDeEnvioPara } from './envio.ts'
 import type { PgBoss } from 'pg-boss'
 import { z } from 'zod'
 import type { Sql, Tx } from '../banco.ts'
@@ -609,8 +609,7 @@ export class Motor {
     if (!dec.permitido) throw new ErroPermissao(passo.ferramenta, dec.motivo)
     if (passo.exigida === 'por_categoria') {
       // O escritório escolheu o modo desta categoria de mensagem; sem escolha, vale o cartão (D-33).
-      const [cfg] = await tx`select configuracao from escritorio where id = ${ex.escritorio_id}`
-      const modo = modoDaCategoria(cfg?.configuracao, passo.categoria!, ex.cliente_id)
+      const modo = await modoDeEnvioPara(tx, passo.categoria!, ex.cliente_id)
       if (modo !== 'cartao') {
         await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, {
           dispensada: true, por_categoria: passo.categoria, modo, argumentos: parsed.data,

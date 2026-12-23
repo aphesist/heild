@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { ErroConector, lerJson, type Autenticacao, type ContextoCanal } from '../externo.ts'
+import { duvidaNoEnvio, ErroConector, lerJson, type Autenticacao, type ContextoCanal } from '../externo.ts'
 import type { AdaptadorCanal, EventoCanal, ItemEntrada, MidiaExterna } from './contrato.ts'
-import { CABECALHO_HEILD, lerEndereco, MAX_CORPO, montarMime, remetenteAutenticado, textoDeHtml } from './mime.ts'
+import { CABECALHO_HEILD, lerEnderecos, lerRemetente, MAX_CORPO, montarMime, remetenteAutenticado, textoDeHtml } from './mime.ts'
 
 /** `gmail`: API do Gmail v1. O OAuth do escritório ainda não existe; o adaptador lê `refresh_token` do segredo. */
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me'
@@ -29,7 +29,11 @@ export function adaptadorGmail(): AdaptadorCanal {
   const perfil = async (x: ContextoCanal) => lerJson(await get(x, '/profile'), z.looseObject({ emailAddress: z.string(), historyId: z.string() }))
   const obter = async (x: ContextoCanal, id: string) => {
     const r = await get(x, `/messages/${encodeURIComponent(id)}?format=full`, 30 * 1024 * 1024)
-    return r.status === 404 ? null : lerJson(r, Mensagem)
+    if (r.status === 404) return null
+    // Fora do formato: entra bruta e falha no processamento, com aviso. Parar aqui prenderia a caixa nela para sempre.
+    const bruta = lerJson(r, z.unknown())
+    const m = Mensagem.safeParse(bruta)
+    return m.success ? m.data : { fora_do_formato: { id, bruta } }
   }
   const conferir = async (x: ContextoCanal) => {
     const p = await perfil(x)
@@ -46,7 +50,9 @@ export function adaptadorGmail(): AdaptadorCanal {
 
     async enviar(x, s) {
       const raw = Buffer.from(montarMime(String(x.configuracao.caixa), s)).toString('base64url')
-      const r = lerJson(await x.http({ metodo: 'POST', url: `${API}/messages/send`, cabecalhos: { 'content-type': 'application/json' }, corpo: JSON.stringify({ raw, ...(s.email?.fio ? { threadId: s.email.fio } : {}) }), autenticacao: AUT, tempo_ms: 60_000 }), z.looseObject({ id: z.string().min(1), threadId: z.string().min(1) }))
+      const e = await x.http({ metodo: 'POST', url: `${API}/messages/send`, cabecalhos: { 'content-type': 'application/json' }, corpo: JSON.stringify({ raw, ...(s.email?.fio ? { threadId: s.email.fio } : {}) }), autenticacao: AUT, tempo_ms: 60_000 })
+      duvidaNoEnvio(e)
+      const r = lerJson(e, z.looseObject({ id: z.string().min(1), threadId: z.string().min(1) }))
       return { id_externo: r.id, fio: r.threadId }
     },
 
@@ -74,6 +80,11 @@ export function adaptadorGmail(): AdaptadorCanal {
       const itens: ItemEntrada[] = []
       for (let i = 0; i < unicos.length; i += 5)
         for (const m of await Promise.all(unicos.slice(i, i + 5).map((id) => obter(x, id)))) {
+          if (m && 'fora_do_formato' in m) {
+            const { id, bruta } = m.fora_do_formato as { id: string; bruta: unknown }
+            itens.push({ ref_canal: String(x.configuracao.caixa), tipo: 'email', id_externo: `bruto:${id}`, chave_ordem: `bruto:${id}`, ocorrido_em: x.agora(), conteudo: JSON.stringify(bruta ?? null) })
+            continue
+          }
           if (!m || m.labelIds?.some((l) => FORA.includes(l))) continue
           itens.push({ ref_canal: String(x.configuracao.caixa), tipo: 'email', id_externo: `msg:${m.id}`, chave_ordem: `fio:${m.threadId}`, ocorrido_em: new Date(Number(m.internalDate)), conteudo: JSON.stringify(m) })
         }
@@ -83,7 +94,7 @@ export function adaptadorGmail(): AdaptadorCanal {
     normalizar({ conteudo }): EventoCanal | null {
       const m = Mensagem.parse(conteudo)
       const enviado = Boolean(m.labelIds?.includes('SENT'))
-      const quem = lerEndereco(cabecalho(m.payload, enviado ? 'To' : 'From') ?? '')
+      const quem = enviado ? lerEnderecos(cabecalho(m.payload, 'To') ?? '').lista[0] : lerRemetente(cabecalho(m.payload, 'From') ?? '')
       if (!quem) return null
       const partes = todas(m.payload)
       const corpo = (tipo: string) => partes.find((p) => p.mimeType === tipo && !p.filename && p.body?.data)?.body?.data

@@ -14,7 +14,7 @@ import { comEscritorio, ErroEntrada, ErroHeild, ErroPermissao, type ContextoExec
  *
  * Plugin próprio porque o corpo aqui é lido como bytes: reserializar o JSON muda a assinatura.
  */
-const LIMITE_CORPO = 1024 * 1024
+const LIMITE_CORPO = 4 * 1024 * 1024
 const doConector = (req: FastifyRequest): Conector | null => {
   const { conector } = req.params as { conector: string }
   return (CONECTORES as readonly string[]).includes(conector) ? (conector as Conector) : null

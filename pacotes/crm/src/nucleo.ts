@@ -45,6 +45,12 @@ export interface ConfigCrm {
   tentativas_envio: number
   /** Expediente dos envios em lote quando o escritório não ligou o horário de atendimento. */
   comercial: { inicio: string; fim: string; dias: number[] }
+  /** Quando sai o que o sistema manda sozinho, no fuso do escritório (proposta da coordenação ao dono). */
+  avisos: { inicio: string; fim: string; dias: number[] }
+  /** Quem escreveu há menos que isto está conversando: a resposta automática sai a qualquer hora. */
+  conversando_min: number
+  /** Mensagem parada porque o número da sessão ainda não foi provado: avisa a equipe depois disto. */
+  alerta_sem_prova_min: number
 }
 export const CONFIG_PADRAO: ConfigCrm = {
   intervalo_iniciadas_s: [30, 60],
@@ -58,6 +64,9 @@ export const CONFIG_PADRAO: ConfigCrm = {
   midia_max_bytes: 50 * 1024 * 1024,
   tentativas_envio: 5,
   comercial: { inicio: '08:00', fim: '18:00', dias: [1, 2, 3, 4, 5] },
+  avisos: { inicio: '08:00', fim: '20:00', dias: [0, 1, 2, 3, 4, 5, 6] },
+  conversando_min: 60,
+  alerta_sem_prova_min: 5,
 }
 
 export interface DepsCrm {

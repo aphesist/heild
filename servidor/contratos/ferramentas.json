@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "87bf493e3bab796e",
+  "catalogo_hash": "4c9c5f6ad97dff2b",
   "ferramentas": [
     {
       "name": "aprovacao_decidir",
@@ -2410,6 +2410,61 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "conversa_confirmar_remetente",
+      "nome": "conversa.confirmar_remetente",
+      "description": "Diz que uma pessoa da equipe conferiu, por outro canal, quem mandou os e-mails marcados com remetente não confirmado. Vale só para as mensagens indicadas: as próximas chegam marcadas de novo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "mensagem_ids": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "mensagem_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "conversa_contar",
       "nome": "conversa.contar",
       "description": "Contagem das conversas abertas por setor e situação, mais quantas há em outros setores, sem conteúdo.",
@@ -2559,7 +2614,7 @@
     {
       "name": "conversa_ligar_cliente",
       "nome": "conversa.ligar_cliente",
-      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele. O anexo de e-mail com remetente não confirmado só passa ao cliente com a mensagem em mensagens_confirmadas.",
+      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2573,17 +2628,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 80
-          },
-          "mensagens_confirmadas": {
-            "default": [],
-            "description": "E-mails com remetente não confirmado que a pessoa conferiu por outro canal.",
-            "maxItems": 20,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 80
-            }
           },
           "validar_apenas": {
             "type": "boolean"

@@ -40,6 +40,9 @@ async function perguntaNaConversa(s: Semente, texto: string) {
 
 const configurar = async (s: Semente, usuario: string, categoria: string, modo: string) => h.registro.chamar(await pessoa(admin, s.esc, usuario), 'envio_cliente.configurar', { categoria, modo })
 
+/** A base do próprio escritório: sem ela, a pergunta frequente não sai sozinha. */
+const baseDoEscritorio = (s: Semente, faq: unknown = BASE_PADRAO) => comEscritorio(admin, s.esc, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor, versao) values (${s.esc}, 'gestao_atendimento', 'faq', ${tx.json(faq as never)}, 1)`)
+
 const pilotos = async (s: Semente, ids: string[], usuario = 'u-admin') => h.registro.chamar(await pessoa(admin, s.esc, usuario), 'envio_cliente.definir_pilotos', { cliente_ids: ids })
 
 describe('configuração do envio por categoria', () => {
@@ -59,6 +62,9 @@ describe('configuração do envio por categoria', () => {
     expect(await pilotos(s, ['c-1'], 'u-ana')).toMatchObject({ resultado: 'negado' })
     expect(await pilotos(s, ['c-1', 'cliente-inventado'])).toMatchObject({ resultado: 'erro', codigo: 'CLIENTE_INEXISTENTE' })
     expect(await pilotos(s, ['c-1'])).toMatchObject({ resultado: 'ok', dados: { definida: true, clientes: [{ id: 'c-1' }] } })
+    // Os exemplos da Heild não são o texto do escritório.
+    expect(await configurar(s, 'u-admin', 'resposta_factual', 'automatico')).toMatchObject({ resultado: 'erro', codigo: 'SEM_BASE_PROPRIA' })
+    await baseDoEscritorio(s)
     expect(await configurar(s, 'u-admin', 'resposta_factual', 'automatico')).toMatchObject({ resultado: 'ok', dados: { categoria: 'resposta_factual', modo: 'automatico' } })
     expect(await configurar(s, 'u-admin', 'categoria_inventada', 'automatico')).toMatchObject({ resultado: 'erro', codigo: 'ENTRADA_INVALIDA' })
     const [esc] = await admin`select configuracao from escritorio where id = ${s.esc}`
@@ -88,6 +94,7 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
   it('envio automático: sem cartão, a mensagem padronizada vai à conversa e o evento diz o modo', async () => {
     const s = await semear(admin)
     await pilotos(s, ['c-1'])
+    await baseDoEscritorio(s)
     await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
     const { conversa_id, doc } = await perguntaNaConversa(s, 'Pode me mandar a segunda via do boleto?')
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
@@ -101,9 +108,21 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
     expect(await admin`select 1 from chamada_modelo where execucao_id = ${ex.id} and classe = 'revisor'`).toHaveLength(1)
   })
 
+  it('automático ligado e a base própria sumiu: volta a pedir o cartão, sem mandar o exemplo', async () => {
+    const s = await semear(admin)
+    await pilotos(s, ['c-1'])
+    await baseDoEscritorio(s)
+    await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
+    await admin`delete from memoria_setor where escritorio_id = ${s.esc} and chave = 'faq'`
+    const { conversa_id, doc } = await perguntaNaConversa(s, 'Pode me mandar a segunda via do boleto?')
+    expect((await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)).estado).toBe('aguardando_cartao')
+    expect(await admin`select 1 from mensagem where conversa_id = ${conversa_id} and direcao = 'saida'`).toHaveLength(0)
+  })
+
   it('automático, mas o cliente não é piloto (ou saiu da lista): segue por cartão', async () => {
     const s = await semear(admin)
     await pilotos(s, ['c-1'])
+    await baseDoEscritorio(s)
     await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
     await pilotos(s, [])
     const { conversa_id, doc } = await perguntaNaConversa(s, 'Pode me mandar a segunda via do boleto?')
@@ -130,10 +149,10 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
   it.each(['Quando vence o DAS?', 'Qual o valor da guia?', 'Minha guia saiu?'])('"%s" nunca é pergunta frequente, mesmo com a categoria em automático', async (texto) => {
     const s = await semear(admin)
     await pilotos(s, ['c-1'])
-    await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
     // Nem com uma base antiga do escritório que ainda tenha essa pergunta.
     const faq = [{ id: 'prazo_guias', pergunta: 'Quando recebo as guias do mês?', palavras: ['guia', 'das', 'quando'], resposta: 'Até o dia 10.' }]
-    await comEscritorio(admin, s.esc, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor, versao) values (${s.esc}, 'gestao_atendimento', 'faq', ${tx.json(faq as never)}, 1)`)
+    await baseDoEscritorio(s, faq)
+    expect(await configurar(s, 'u-admin', 'resposta_factual', 'automatico')).toMatchObject({ resultado: 'ok' })
     // Cliente identificado: uma pessoa responde; nem o modelo é chamado.
     const { conversa_id, doc } = await perguntaNaConversa(s, texto)
     const ex = await rodar(s.esc, 'u-ana', 'GES-FAQ-RESPONDER', doc)
@@ -157,6 +176,7 @@ describe('GES-FAQ-RESPONDER v3 e FIS-GUIA-CONFERIR v3 leem o modo da categoria',
   it('a guia em envio automático sai sem cartão; a categoria de outra mensagem não muda o cartão da guia', async () => {
     const s = await semear(admin)
     await pilotos(s, ['c-1'])
+    await baseDoEscritorio(s)
     await configurar(s, 'u-admin', 'resposta_factual', 'automatico')
     const guia = { texto_extraido: 'DAS do Simples Nacional. Período de apuração: 10/2026.', valor_centavos: 123456, apuracao: { DAS: { '2026-10': 123456 } } }
     const ex1 = await rodar(s.esc, 'u-fiscal', 'FIS-GUIA-CONFERIR', await documento(admin, s, 'guia', guia))

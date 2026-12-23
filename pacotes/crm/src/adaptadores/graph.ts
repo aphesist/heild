@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ErroConector, lerJson, type Autenticacao, type ContextoCanal } from '../externo.ts'
+import { antesDeEnviar, duvidaNoEnvio, ErroConector, lerJson, type Autenticacao, type ContextoCanal } from '../externo.ts'
 import type { AdaptadorCanal, EventoCanal, ItemEntrada, MidiaExterna } from './contrato.ts'
 import { CABECALHO_HEILD, MAX_CORPO, remetenteAutenticado, textoDeHtml } from './mime.ts'
 
@@ -52,9 +52,9 @@ export function adaptadorGraph(): AdaptadorCanal {
         ...(s.anexos.length ? { attachments: s.anexos.map((a) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.nome, contentType: a.mime, contentBytes: Buffer.from(a.bytes).toString('base64') })) } : {}),
       }
       // Rascunho e envio em dois passos: o `sendMail` direto não devolve o id da mensagem.
-      const r = await pedir(x, 'POST', s.responde_a ? `${API}/messages/${encodeURIComponent(s.responde_a)}/createReply` : `${API}/messages`, s.responde_a ? { message: mensagem } : mensagem)
-      const rascunho = lerJson(r, z.looseObject({ id: z.string().min(1), conversationId: z.string().min(1) }))
+      const rascunho = await antesDeEnviar(async () => lerJson(await pedir(x, 'POST', s.responde_a ? `${API}/messages/${encodeURIComponent(s.responde_a)}/createReply` : `${API}/messages`, s.responde_a ? { message: mensagem } : mensagem), z.looseObject({ id: z.string().min(1), conversationId: z.string().min(1) })))
       const e = await pedir(x, 'POST', `${API}/messages/${encodeURIComponent(rascunho.id)}/send`)
+      duvidaNoEnvio(e)
       if (e.status !== 202) lerJson(e, z.never())
       return { id_externo: rascunho.id, fio: rascunho.conversationId }
     },

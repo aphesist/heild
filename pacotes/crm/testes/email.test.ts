@@ -201,14 +201,23 @@ describe('caixa local e e-mail que vira tarefa', () => {
     // Ligar a conversa não confirma quem escreveu: o anexo só passa ao cliente com a mensagem confirmada por uma pessoa.
     await ok(w, c.esc, 'u-gestora', 'conversa.ligar_cliente', { conversa_id: cv.id, cliente_id: 'c-1' })
     expect((await sql`select cliente_id from documento where id = ${doc!.id}`)[0]!.cliente_id).toBeNull()
-    const confirmar = (mensagens_confirmadas: string[]) => ({ conversa_id: cv.id, cliente_id: 'c-1', mensagens_confirmadas })
+    const confirmar = (mensagem_ids: string[]) => ({ conversa_id: cv.id, mensagem_ids })
+    // Nem por fora das ferramentas: o banco recusa o documento no cliente enquanto a mensagem não for confirmada.
+    await expect(sql`update documento set cliente_id = 'c-1' where escritorio_id = ${c.esc} and id = ${doc!.id}`).rejects.toThrow('remetente do e-mail não foi confirmado')
+    await expect(sql`update documento set cliente_id = 'c-1', mensagem_id = null where escritorio_id = ${c.esc} and id = ${doc!.id}`).rejects.toThrow('remetente do e-mail não foi confirmado')
     const mensagem_id = vista.mensagens[0].id as string
-    expect(await chamar(w, c.esc, 'u-gestora', 'conversa.ligar_cliente', confirmar(['mensagem-de-outra']))).toMatchObject({ codigo: 'MENSAGEM_INVALIDA' })
-    expect(await w.registro.chamar(await comoIntegrante(w, c.esc), 'conversa.ligar_cliente', confirmar([mensagem_id]))).toMatchObject({ resultado: 'negado' })
-    await ok(w, c.esc, 'u-gestora', 'conversa.ligar_cliente', confirmar([mensagem_id]))
+    expect(await chamar(w, c.esc, 'u-gestora', 'conversa.confirmar_remetente', confirmar(['mensagem-de-outra']))).toMatchObject({ codigo: 'MENSAGEM_INVALIDA' })
+    expect(await w.registro.chamar(await comoIntegrante(w, c.esc), 'conversa.confirmar_remetente', confirmar([mensagem_id]))).toMatchObject({ resultado: 'negado' })
+    expect((await chamar(w, c.esc, 'u-dp', 'conversa.confirmar_remetente', confirmar([mensagem_id]))).resultado).not.toBe('ok')
+    expect(await ok(w, c.esc, 'u-gestora', 'conversa.confirmar_remetente', confirmar([mensagem_id]))).toMatchObject({ documentos_do_cliente: [doc!.id] })
+    expect(await sql`select 1 from evento where escritorio_id = ${c.esc} and ferramenta = 'conversa.confirmar_remetente' and resultado = 'ok' and texto like '%confirmou quem mandou um e-mail%'`).toHaveLength(1)
     const depois = await ok(w, c.esc, 'u-gestora', 'conversa.obter', { conversa_id: cv.id, visao: 'tela' })
     expect(depois).toMatchObject({ remetente_a_confirmar: false, mensagens: [{ remetente_nao_confirmado: true, remetente_confirmado: { por: 'u-gestora' } }] })
     expect((await sql`select cliente_id from documento where id = ${doc!.id}`)[0]!.cliente_id).toBe('c-1')
+    // Vale para o que já chegou: o e-mail seguinte volta a pedir a confirmação.
+    await chega(c, { id: 'f2', assunto: 'Re: Guia', texto: 'E aí?', fio: 'fio-f1', em: new Date(Date.now() + 1000).toISOString(), autenticado: false })
+    await esperar(() => sql`select 1 from mensagem where escritorio_id = ${c.esc} and direcao = 'entrada'`, (l) => l.length === 2, 60_000)
+    expect((await ok(w, c.esc, 'u-gestora', 'conversa.obter', { conversa_id: cv.id })).remetente_a_confirmar).toBe(true)
   })
   it('e-mail forjado num fio já ligado: a conversa avisa, nenhum integrante escreve ao cliente e o anexo fica de fora', async () => {
     const c = await caixa(w, 'email_local')
@@ -220,12 +229,21 @@ describe('caixa local e e-mail que vira tarefa', () => {
     const obter = () => ok(w, c.esc, 'u-gestora', 'conversa.obter', { conversa_id: cv.id, visao: 'tela' })
     const listada = async () => (await ok(w, c.esc, 'u-admin', 'conversa.listar', { visao: 'tela' })).linhas.find((x: { id: string }) => x.id === cv.id)
     expect((await obter()).remetente_a_confirmar).toBe(false)
+    // A conversa passou ao DP, com a Ana; a tarefa antiga foi concluída.
+    await sql`update tarefa set status = 'concluida' where escritorio_id = ${c.esc}`
+    await sql`update conversa set setor_id = 'dp', responsavel_id = 'u-dp' where id = ${cv.id}`
+    const [triada] = await conversasDe(sql, c.esc)
 
     await chega(c, { id: 'g2', assunto: 'Re: Guia', texto: 'Mande a guia para mim', fio: 'fg', em: new Date(Date.now() + 1000).toISOString(), autenticado: false, anexos: [{ nome: 'falso.pdf', mime: 'application/pdf', base64: Buffer.from('%PDF').toString('base64') }] })
     const [doc] = await esperar(() => sql`select id, cliente_id from documento where escritorio_id = ${c.esc} and nome_arquivo = 'falso.pdf'`, (l) => l.length === 1, 60_000)
     expect(doc!.cliente_id).toBeNull()
     expect(await obter()).toMatchObject({ cliente_id: 'c-1', remetente_a_confirmar: true })
     expect((await listada()).remetente_a_confirmar).toBe(true)
+
+    // O pedido vira tarefa para a equipe conferir, mas a conversa do cliente continua como estava.
+    await esperar(() => sql`select 1 from mensagem where conversa_id = ${cv.id} and extras ? 'triagem_email'`, (l) => l.length === 2, 60_000)
+    const [agora] = await conversasDe(sql, c.esc)
+    expect(agora).toMatchObject({ setor_id: triada.setor_id, responsavel_id: triada.responsavel_id, tarefa_id: triada.tarefa_id })
 
     // Ferramenta do integrante: recusa, sem cartão. O modelo em envio automático para cliente-piloto também.
     const integrante = await comoIntegrante(w, c.esc, 'fiscal').catch(() => comoIntegrante(w, c.esc))
@@ -248,6 +266,15 @@ describe('caixa local e e-mail que vira tarefa', () => {
     await esperar(() => sql`select 1 from mensagem where conversa_id = ${cv.id} and direcao = 'entrada'`, (l) => l.length === 3, 60_000)
     expect((await obter()).remetente_a_confirmar).toBe(false)
     expect((await listada()).remetente_a_confirmar).toBe(false)
+  })
+  it('propaganda forjada num fio do cliente não encerra a conversa dele', async () => {
+    const c = await caixa(w, 'email_local')
+    await clienteCom(c.esc, 'marina@padaria.test')
+    await chega(c, { id: 'k1', assunto: 'Guia', texto: 'Preciso da guia', fio: 'fk' })
+    await esperar(() => tarefas(c.esc), (l) => l.length === 1, 60_000)
+    await chega(c, { id: 'k2', assunto: 'Re: Guia', texto: 'newsletter', fio: 'fk', em: new Date(Date.now() + 1000).toISOString(), autenticado: false })
+    await esperar(() => sql`select 1 from mensagem where escritorio_id = ${c.esc} and extras ? 'triagem_email'`, (l) => l.length === 2, 60_000)
+    expect((await conversasDe(sql, c.esc))[0].status).not.toBe('resolvida')
   })
   it('transferida de setor, a conversa nova continua avisando que o remetente não foi confirmado', async () => {
     const c = await caixa(w, 'email_local')

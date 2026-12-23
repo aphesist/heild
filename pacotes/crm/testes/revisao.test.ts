@@ -91,6 +91,7 @@ describe('3. o que os procedimentos mandam passa pelas regras do CRM', () => {
     expect(await avisar(c, cv.id, 'Sua guia está pronta.')).toMatchObject({ enviada: true })
     expect(await avisar(c, cv.id, 'Pague em http://bit.ly/x')).toMatchObject({ enviada: false })
     expect(await avisar(c, cv.id, 'Guia da outra empresa.', { cliente_id: 'c-9' })).toMatchObject({ enviada: false })
+    await drenar(m, c.esc, c.id)
     await escreve(m, c.sessao, { de, texto: 'SAIR' })
     await sql`update contato_canal set ultima_entrada_em = now() - interval '30 days' where escritorio_id = ${c.esc}`
     await sql`update conversa set status = 'resolvida', resolvida_em = now(), motivo_resolucao = 'atendido' where id = ${cv.id}`
