@@ -156,7 +156,7 @@ export function LinhasEmpilhadas({ dados, unidade = 'h', titulo, onClicar }: { d
       render={(d) => {
         const tot = d.partes.reduce((s, p) => s + p.v, 0)
         return (
-          <div className="grid grid-cols-[6rem_minmax(0,1fr)_max-content] items-center gap-3 text-sm sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(3.5rem,max-content)]">
+          <div className="grid grid-cols-[6.75rem_minmax(0,1fr)_max-content] items-center gap-3 text-sm sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(3.5rem,max-content)]">
             {onClicar ? (
               <button type="button" title={d.rotulo} className="cursor-pointer truncate text-left hover:underline" onClick={() => onClicar(d.id ?? d.rotulo)}>
                 {d.rotulo}
@@ -299,7 +299,7 @@ export function Capacidade({ dados }: { dados: { id?: string; nome: string; usad
         const pct = d.disponivel ? Math.round((d.usadas / d.disponivel) * 100) : 0
         const acima = pct > 100
         return (
-          <div className="grid grid-cols-[6rem_minmax(0,1fr)_6.5rem] items-center gap-3 text-sm sm:grid-cols-[7.5rem_minmax(0,1fr)_7rem]">
+          <div className="grid grid-cols-[6.75rem_minmax(0,1fr)_6.5rem] items-center gap-3 text-sm sm:grid-cols-[7.5rem_minmax(0,1fr)_7rem]">
             <span className="truncate" title={d.nome}>{d.nome}</span>
             <span className="bg-sunken relative h-3 rounded-full">
               <span className="bg-success/20 absolute inset-y-0 rounded-sm" style={{ left: '85%', width: '15%' }} title="faixa de 85 a 100%" />

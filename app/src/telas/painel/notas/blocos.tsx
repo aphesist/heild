@@ -217,13 +217,11 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
             <span className="flex h-5 items-center">
               <IconeSituacao s={l.s} />
             </span>
-            <span className="min-w-0 flex-1 truncate" title={l.item}>
-              {l.item}
-            </span>
+            <span className="min-w-20 flex-1 text-pretty">{l.item}</span>
             {edita && l.editor ? (
               <span className="text-muted-foreground flex max-w-[62%] min-w-0 flex-wrap justify-end gap-x-2.5 gap-y-1 text-right text-xs leading-5">{l.editor}</span>
             ) : (
-              <span className="text-muted-foreground max-w-[55%] shrink-0 truncate text-right text-xs leading-5" title={l.valor}>
+              <span className="text-muted-foreground max-w-[60%] min-w-0 truncate text-right text-xs leading-5" title={l.valor}>
                 {l.valor}
               </span>
             )}

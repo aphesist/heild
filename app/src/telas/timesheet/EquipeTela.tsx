@@ -262,7 +262,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                   classeLista="flex flex-col gap-2 text-sm"
                   vazio={<p className="text-muted-foreground text-sm">Ninguém lançou tempo à mão neste período.</p>}
                   render={(p) => (
-                    <div className="grid grid-cols-[6rem_minmax(0,1fr)_minmax(6rem,max-content)] items-center gap-3 sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(7rem,max-content)]">
+                    <div className="grid grid-cols-[6.75rem_minmax(0,1fr)_minmax(6rem,max-content)] items-center gap-3 sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(7rem,max-content)]">
                       <span className="truncate" title={p.nome}>
                         {p.nome}
                       </span>

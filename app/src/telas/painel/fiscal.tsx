@@ -25,7 +25,7 @@ import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { MedidorSublimite } from '@/components/compostos/painel-aba'
-import { Carregando, EstadoErro, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
+import { Carregando, EstadoErro, SeloDemonstracao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, GavetaFormulario, Passos } from '@/components/ui/formulario'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
@@ -677,7 +677,7 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
                     <Rotulo tom={g.paga ? 'ok' : vencida ? 'erro' : 'neutro'}>{g.paga && <CheckIcon weight="bold" className="text-success size-3" />}{vencida ? 'vencida' : 'paga'}</Rotulo>
                   </span>
                 ) : (
-                  <Rotulo tom="neutro">guia não gerada</Rotulo>
+                  <Rotulo tom="neutro" className="max-w-full">guia não gerada</Rotulo>
                 )}
                 {pend && <CartaoPendente id={pend} className="mt-1" />}
               </td>
@@ -918,12 +918,13 @@ function ReinfBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
 function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWidget }) {
   const { f, estado, atualizar } = useFiscal(cliente)
   const postar = usePostarS03()
-  const [editar, setEditar] = useState(false)
   const [texto, setTexto] = useState(f.resumoMes)
   const pend = estado.pendentes['resumo']
   return (
     <div className="flex h-full flex-col gap-2">
-      <p className="bg-raised line-clamp-4 rounded-md px-3 py-2 text-sm leading-relaxed">{texto}</p>
+      <p className="bg-raised rounded-md px-3 py-2 text-sm leading-relaxed">
+        <ValorEditavel rotulo="Resumo do mês" valor={texto} config={{ tipo: 'texto', multilinha: true, validar: (v) => (v.trim() ? null : 'Escreva o resumo que o cliente recebe.') }} desabilitado={!!pend || estado.resumo === 'enviado'} onMudar={(v: string) => setTexto(v)} />
+      </p>
       {tamanho !== 'M' && (
         <div className="text-muted-foreground text-xs">
           Respostas recorrentes (FIS-044): “como pago o DAS?”, “o que é a DCTFWeb?”, “por que a guia mudou de valor?”
@@ -938,9 +939,6 @@ function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
         ) : (
           !pend && (
             <>
-              <Button size="sm" variant="ghost" onClick={() => setEditar(true)}>
-                Editar
-              </Button>
               <BotaoNivel
                 compacto
                 nivel="executar com aprovação"
@@ -957,11 +955,6 @@ function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
           )
         )}
       </div>
-      {editar && (
-        <GavetaFormulario aberta onFechar={() => setEditar(false)} titulo="Resumo do mês" descricao="Prévia do que o cliente recebe pelo canal do assunto “guias”." acao="Salvar" onAcao={() => setEditar(false)}>
-          <Campo rotulo="Texto">{(id) => <CampoArea id={id} valor={texto} onMudar={setTexto} linhas={6} />}</Campo>
-        </GavetaFormulario>
-      )}
     </div>
   )
 }

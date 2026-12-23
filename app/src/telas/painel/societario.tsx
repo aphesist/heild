@@ -981,11 +981,11 @@ function EstadosCarteira({ t }: { t: TamanhoWidget }) {
   const porEstado = estadosCarteiraLista.map((e) => [e, ativos.filter((c) => c.estado_ciclo === e)] as const).filter(([e, l]) => l.length || ['prospect', 'em_implantacao', 'ativo', 'em_saida'].includes(e))
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className={cn('grid gap-2', t === 'M' ? 'grid-cols-4' : 'grid-cols-3 sm:grid-cols-4')}>
+      <div className={cn('grid gap-1', t === 'M' ? 'grid-cols-4' : 'grid-cols-3 sm:grid-cols-4')}>
         {porEstado.slice(0, t === 'M' ? 4 : 8).map(([e, l]) => (
-          <button key={e} type="button" aria-pressed={aberto === e} onClick={() => setAberto(aberto === e ? null : e)} className={cn('flex min-w-0 cursor-pointer flex-col rounded-md px-2 py-1 text-left', aberto === e ? 'bg-raised shadow-cartao' : 'hover:bg-sunken')}>
+          <button key={e} type="button" aria-pressed={aberto === e} onClick={() => setAberto(aberto === e ? null : e)} className={cn('flex min-w-0 cursor-pointer flex-col rounded-md px-1.5 py-1 text-left', aberto === e ? 'bg-raised shadow-cartao' : 'hover:bg-sunken')}>
             <span className="font-heading text-2xl font-light tabular-nums">{l.length}</span>
-            <span className="text-muted-foreground truncate text-xs">{rotuloEstado[e]}</span>
+            <span lang="pt-BR" className="text-muted-foreground text-xs leading-4 hyphens-auto">{rotuloEstado[e]}</span>
           </button>
         ))}
       </div>
