@@ -16,6 +16,11 @@ Achado em 23/12/2026: os endereços dos dois projetos deixaram de existir na int
 - [ ] HEILD-PROD restaurado
 - [ ] HEILD-BACKEND restaurado
 
+## 0.1 Pequenas conferências que só uma pessoa de fora consegue fazer (23/12/2026)
+
+- [ ] **Um cálculo no Sicalc, por um contador do piloto.** Falta saber se o Sicalc trunca ou arredonda a fração de centavo na multa e nos juros de mora (não achamos fonte oficial). Pedir a um dos contadores um DARF em atraso cujo cálculo dê fração (por exemplo, principal de R$ 100,70 com 3 dias de atraso: a multa de 0,99% dá R$ 0,99693; o Sicalc mostra R$ 0,99 ou R$ 1,00?) e mandar o print. Até lá, as ferramentas de cálculo respondem com a marca "não conferido com o Sicalc".
+- [ ] **Qual é o sistema do servidor do escritório que guarda os arquivos localmente** (Windows, Linux ou um NAS, e qual): o instalador do agente local muda conforme a resposta, e para NAS ainda não existe pacote.
+
 ## 1. Lista do dia 1 do piloto (caminho crítico)
 
 Os prazos de terceiros não aceleram com IA. Pedir cedo evita travar o piloto em bloco (2 escritórios, 5 clientes cada, todos os setores).
