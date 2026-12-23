@@ -584,3 +584,13 @@ Decisão do Enzo de 15/11/2026, transmitida pela coordenação. Motivos dele: ma
 | **Cartões de aprovação** | Os argumentos do cartão também se editam in-line antes de aprovar; o cartão guarda o que foi alterado (`argumentos_editados`, Fundações 6.4) e o evento registra a diferença. Os botões passam a ser **Aprovar** e **Recusar**; "Editar e aprovar" deixa de ser botão, porque editar é tocar no valor |
 
 O formato padrão de resposta dos integrantes ganha os campos **suposições** e **lacunas** (subplano 02, adendo de 15/11/2026). O detalhe por tela está nos adendos do mesmo dia dos subplanos 03 (Painel), 02 (integrantes e cartões), 01 (cartão de aprovação) e 06 (Consultor da empresa, como passo posterior).
+
+## Adendo: o que quem aprova pode mudar no cartão (23/12/2026)
+
+Regra fixada pela coordenação depois da terceira leitura independente do acesso de assistentes externos, que mostrou no servidor que quem aprovava um cartão conseguia trocar qualquer campo dele (a escrituração de um cliente chegando ao órgão como a de outro; a triagem movendo a conversa de um setor que a pessoa não atende). Completa o adendo "feedforward, lacunas e edição in-line", de 15/11/2026. Segue como proposta até a confirmação do Enzo.
+
+- **A edição é fechada por padrão.** No cartão só se muda o que ele mostra como valor editável ou lacuna. No servidor, cada passo que pede aprovação declara esses campos; mudança em qualquer outro é recusada, com o nome do campo, antes de qualquer validação.
+- **A edição nunca muda sobre o que o ato recai:** o setor e o cliente do cartão e o registro (a conversa, a nota, o documento, a escrituração) ficam como foram pedidos. Para outro cliente ou outro registro, é outro pedido e outro cartão.
+- **O que sai é o que foi aprovado.** Depois de editado, o efeito e a mensagem ao cliente usam o texto e os valores aprovados; o pedido original fica guardado à parte, na trilha.
+- **O valor editado passa pelas mesmas regras do pedido** (competência aberta, prazo, limite): editar não é caminho para o que o procedimento recusaria.
+

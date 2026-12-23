@@ -47,6 +47,9 @@ Nenhuma trava o trabalho: cada uma segue com a proposta abaixo até você dizer 
 - [ ] **Texto do aceite do cliente para a manifestação conclusiva de notas.** Hoje o cliente que aceita o termo pelo app autoriza a captura e a ciência, mas não a manifestação conclusiva (confirmar, desconhecer), e a equipe não pode ampliar por ele. Proposta em aplicação: o app oferece esse serviço com um texto de aceite próprio; o texto é proposta e pede a sua leitura (e a de um advogado, se quiser).
 - [ ] **Certificado que volta ao uso.** Quando a equipe desfaz a revogação de um certificado, ou tenta desfazer uma revogação feita pelo cliente e é recusada, o cliente é avisado no app. O que o cliente revogou, só ele desfaz.
 - [ ] **Horário do suporte da Heild (D11).** Proposta: segunda a sexta, das 8h às 18h.
+- [ ] **O que quem aprova pode mudar no cartão.** Proposta em vigor na construção: só os valores editáveis e as lacunas que o cartão mostra; nunca o cliente, o setor nem o registro (para outro cliente, é outro pedido). Ver o adendo de 23/12/2026 no Desenho do Sistema.
+- [ ] **Nome do serviço nas mensagens que saem sozinhas.** Proposta em vigor: só o nome público do catálogo; título de tarefa é interno e, sem nome público, a mensagem vai a cartão. Ver o adendo de 23/12/2026 no plano 04.
+
 
 ## 1. Lista do dia 1 do piloto (caminho crítico)
 
