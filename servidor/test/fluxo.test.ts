@@ -81,6 +81,25 @@ afterAll(async () => {
 })
 
 describe('SSE de mudanças, filtrado pela regra de leitura', () => {
+  it('quem abriu um holerite, e quando, só chega a quem lê holerite', async () => {
+    const [c] = await banco()`select u.id from usuario u where u.escritorio_id = 'esc-andrade' and u.papel = 'colaborador' and u.situacao = 'ativo'
+      and not exists (select 1 from vinculo_setor v join setor s on s.escritorio_id = v.escritorio_id and s.id = v.setor_id where v.escritorio_id = u.escritorio_id and v.usuario_id = u.id and s.codigo = 'dp') order by u.id limit 1`
+    const semFolha = await abrir(await entrar(app, { escritorio_id: 'esc-andrade', usuario_id: String(c!.id) }))
+    const gestao = await abrir(adm)
+    const em = new Date().toISOString()
+    for (const [tipo, id] of [['holerite', 'fx-hol'], ['contrato', 'fx-con']] as const) {
+      await banco()`insert into documento (escritorio_id, id, cliente_id, tipo, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, enviado_por_tipo, backend_id, caminho, visivel_ao_cliente) values ('esc-andrade', ${id}, 'c2', ${tipo}, 'a.pdf', 'application/pdf', 1, 'x', 'email', 'pessoa', 'crm:fx', 'a.pdf', false)`
+      await banco()`insert into registro_entrega ${banco()({ escritorio_id: 'esc-andrade', id: `re-${id}`, criado_em: em, atualizado_em: em, documento_id: id, hash_no_momento: 'x', acao: 'visto', em } as never)}`
+    }
+    await volta()
+    const ids = (x: { avisos: Aviso[] }) => x.avisos.filter((a) => a.dados.tabela === 'registro_entrega').flatMap((a) => a.dados.ids as string[]).sort()
+    expect(ids(gestao)).toEqual(['re-fx-con', 're-fx-hol'])
+    expect(ids(semFolha)).toEqual(['re-fx-con'])
+    expect(JSON.stringify(semFolha.avisos)).not.toContain('fx-hol')
+    semFolha.fechar()
+    gestao.fechar()
+  })
+
   it('o Membro recebe a tarefa do setor dele, não a de outro setor; outro escritório não recebe nada', async () => {
     const [doFiscal] = await banco()`select id from tarefa where escritorio_id = 'esc-andrade' and setor_id = 'fiscal' and status = 'a_fazer' order by id limit 1`
     const [doDp] = await banco()`select id from tarefa where escritorio_id = 'esc-andrade' and setor_id = 'dp' and status not in ('concluida','cancelada') order by id limit 1`

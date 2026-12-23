@@ -336,6 +336,7 @@ Os testes estão em `servidor/test/e2-acesso.test.ts`, `servidor/test/e2-captura
 | 9 | Extrato com a linha "FOLHA DE PAGAMENTO" virava folha, calado | Continua extrato. O relatório de pessoal com cara de extrato continua folha e avisa |
 | 10 | Coluna `Tipo` da maquininha, blocos do OFX fora de ordem, rodapé que tirava o saldo final, imagem | `Tipo` = Débito é o cartão, e não prova; vale o bloco do OFX de data mais nova; o rodapé não mexe no saldo; de imagem, só sai sem marca o que a conta do saldo prova |
 | — | O aceite da alçada gravava só o nome | Grava também `pessoa_id` e `login_id`, em `extras.decidida_por` |
+| — | No fluxo ao vivo, quem não lê holerite recebia o id e a hora do registro de quem abriu um (leitura da BE-SYNC) | `fluxo.ts` olha o documento por trás do registro, como o `sincronizar` já fazia |
 
 **Quem vê um documento, num ponto só** (`pacotes/arquivos/src/acesso.ts`). Dizem quem o vê: tipo, área, pasta, visibilidade, conferência, identificação da captura, origem, cliente, versão, mensagem e arquivamento. Integrante, MCP, agente e automação **não mudam nenhum deles, nem para abrir nem para esconder**:
 

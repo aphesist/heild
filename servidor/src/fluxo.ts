@@ -1,6 +1,6 @@
 import type { ServerResponse } from 'node:http'
 import { TABELAS_INTERNAS } from '@heild/arquivos'
-import { type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { podeLerDocumento, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import { abrirSessao, type Sessao } from './auth/sessao.ts'
 import { escritoriosComPerfil, invalidarEscritorio, TABELAS_DO_PERFIL } from './auth/cache-perfil.ts'
 import { config } from './config.ts'
@@ -139,6 +139,9 @@ export class Fluxo {
       const porTabela = new Map<NomeTabela, string[]>()
       for (const m of novas) if (!('removida' in m)) porTabela.set(m.tabela, [...(porTabela.get(m.tabela) ?? []), m.id])
       for (const [t, ids] of porTabela) for (const l of await tx`select * from ${tx(t)} where id = any(${ids})`) linhas.set(`${t}\u0000${l.id}`, paraJson(l) as Registro & Record<string, unknown>)
+      // A linha de quem abriu não diz de que tipo é o documento, e é o tipo que diz quem a lê.
+      const abertos = [...new Set([...linhas].flatMap(([k, l]) => (k.startsWith('registro_entrega\u0000') ? [String(l.documento_id)] : [])))]
+      if (abertos.length) for (const d of await tx`select * from documento where id = any(${abertos})`) linhas.set(`documento\u0000${d.id}`, paraJson(d) as Registro & Record<string, unknown>)
       return { mudancas: novas, linhas }
     })
     const agora = Date.now()
@@ -166,6 +169,8 @@ export class Fluxo {
         if (TABELAS_INTERNAS.has(m.tabela)) continue
         const l = linhas.get(`${m.tabela}\u0000${m.id}`)
         if (removida ? !podeSaberDaSaida(c.sessao.ctx, m.tabela, m) : !l || !podeLer(c.escopo, m.tabela, l)) continue
+        const aberto = m.tabela === 'registro_entrega' ? linhas.get(`documento\u0000${l?.documento_id}`) : undefined
+        if (aberto && !podeLerDocumento(c.sessao.ctx, aberto)) continue
         const chave = removida ? `${m.tabela}\u0000-` : m.tabela
         const g = porTabela.get(chave) ?? { ids: [], versao: 0, ...(removida ? { marcas: [] } : {}) }
         if (g.marcas) g.marcas.push({ marca: marcaDaLinha(m.tabela, m.id), versao: m.versao })
